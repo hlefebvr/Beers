@@ -85,6 +85,13 @@ class HighsSearch {
     std::shared_ptr<const StabilizerOrbits> stabilizerOrbits;
     HighsDomainChange branchingdecision;
     HighsInt domgchgStackPos;
+    // For complementarity branching: index of the second (sibling) column to
+    // fix in the second child (-1 for regular integer branching).
+    HighsInt compl_sibling_col;
+    // LP value of the sibling column at branch time (needed for pseudocost
+    // update of the second child — branching_point would otherwise be 0.0
+    // matching boundval, causing the observation to be skipped).
+    double compl_sibling_branching_point;
     uint8_t skipDepthCount;
     uint8_t opensubtrees;
 
@@ -100,6 +107,8 @@ class HighsSearch {
           stabilizerOrbits(std::move(stabilizerOrbits)),
           branchingdecision{0.0, -1, HighsBoundType::kLower},
           domgchgStackPos(-1),
+          compl_sibling_col(-1),
+          compl_sibling_branching_point(0.0),
           skipDepthCount(0),
           opensubtrees(2) {}
   };

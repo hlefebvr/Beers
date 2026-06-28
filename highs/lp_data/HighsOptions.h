@@ -481,6 +481,8 @@ struct HighsOptionsStruct {
   HighsInt mip_pool_age_limit;
   HighsInt mip_pool_soft_limit;
   HighsInt mip_pscost_minreliable;
+  HighsInt mip_best_bound_node_interval;
+  HighsInt mip_complementarity_branching_rule;
   HighsInt mip_min_cliquetable_entries_for_parallelism;
   HighsInt mip_report_level;
   double mip_feasibility_tolerance;
@@ -644,6 +646,8 @@ struct HighsOptionsStruct {
         mip_pool_age_limit(0),
         mip_pool_soft_limit(0),
         mip_pscost_minreliable(0),
+        mip_best_bound_node_interval(0),
+        mip_complementarity_branching_rule(0),
         mip_min_cliquetable_entries_for_parallelism(0),
         mip_report_level(0),
         mip_feasibility_tolerance(0.0),
@@ -1182,6 +1186,22 @@ class HighsOptions : public HighsOptionsStruct {
         "Minimal number of observations before "
         "MIP solver pseudo costs are considered reliable",
         advanced, &mip_pscost_minreliable, 0, 8, kHighsIInf);
+    records.push_back(record_int);
+
+    record_int = new OptionRecordInt(
+        "mip_best_bound_node_interval",
+        "Every this many node queue pops, force selection of the best-bound "
+        "node to improve the dual bound. 1 = always best-bound (pure "
+        "dual-focused search). 0 = use the default (10).",
+        advanced, &mip_best_bound_node_interval, 0, 0, kHighsIInf);
+    records.push_back(record_int);
+
+    record_int = new OptionRecordInt(
+        "mip_complementarity_branching_rule",
+        "Branching rule for complementarity pairs: 0 = maximum product "
+        "(select pair with largest s*lambda in LP solution), "
+        "1 = pseudocost (select pair with best estimated dual improvement)",
+        advanced, &mip_complementarity_branching_rule, 0, 0, 1);
     records.push_back(record_int);
 
     record_int = new OptionRecordInt(

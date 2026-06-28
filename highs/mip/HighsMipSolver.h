@@ -97,6 +97,7 @@ class HighsMipSolver {
   }
 
   HighsVarType variableType(HighsInt col) const {
+    if (model_->integrality_.empty()) return HighsVarType::kContinuous;
     return model_->integrality_[col];
   }
 

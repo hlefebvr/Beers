@@ -239,6 +239,20 @@ class HighsPseudocost {
     return down * pseudocostdown[col];
   }
 
+  // Returns estimated objective improvement for pushing col down by delta
+  // (e.g. from its current LP value to 0). Used for complementarity branching
+  // where the push distance is not necessarily a fractional part in [0,1].
+  double getPseudocostDownByDelta(HighsInt col, double delta) const {
+    if (nsamplesdown[col] == 0 || nsamplesdown[col] < minreliable) {
+      double w = nsamplesdown[col] == 0
+                     ? 0.0
+                     : 0.9 + 0.1 * nsamplesdown[col] /
+                                 static_cast<double>(minreliable);
+      return delta * (w * pseudocostdown[col] + (1.0 - w) * cost_total);
+    }
+    return delta * pseudocostdown[col];
+  }
+
   double getConflictScoreUp(HighsInt col) const {
     return conflictscoreup[col] / conflict_weight;
   }

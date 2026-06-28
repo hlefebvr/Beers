@@ -380,6 +380,7 @@ void HighsMipSolverData::startAnalyticCenterComputation(
     HighsLp lpmodel(*mipsolver.model_);
     lpmodel.col_cost_.assign(lpmodel.num_col_, 0.0);
     lpmodel.integrality_.clear();
+    lpmodel.complementarity_pairs_.clear();
     ipm.passModel(std::move(lpmodel));
     const bool dump_ipm_lp = false;
     if (dump_ipm_lp && !mipsolver.submip) {
@@ -757,6 +758,10 @@ void HighsMipSolverData::runMipPresolve(
   if (!presolve.okSetInput(mipsolver, presolve_reduction_limit)) {
     mipsolver.modelstatus_ = HighsModelStatus::kMemoryLimit;
     presolve_status = HighsPresolveStatus::kOutOfMemory;
+  } else if (!mipsolver.model_->complementarity_pairs_.empty()) {
+    // Skip presolve when complementarity pairs are present; the pair column
+    // indices refer to the (un-presolved) model and would become stale.
+    presolve_status = HighsPresolveStatus::kNotPresolved;
   } else {
     mipsolver.modelstatus_ = presolve.run(postSolveStack);
     presolve_status = presolve.getPresolveStatus();
@@ -1120,14 +1125,12 @@ try_again:
       mipsolver_quad_objective_value);
   double mipsolver_objective_value = double(mipsolver_quad_objective_value);
   if (!feasible && allow_try_again) {
-    // printf(
-    //     "trying to repair sol that is violated by %.12g bounds, %.12g "
-    //     "integrality, %.12g rows\n",
-    //     bound_violation_, integrality_violation_, row_violation_);
     HighsLp fixedModel = *mipsolver.orig_model_;
     fixedModel.integrality_.clear();
+    fixedModel.complementarity_pairs_.clear();
     for (HighsInt i = 0; i != mipsolver.orig_model_->num_col_; ++i) {
-      if (mipsolver.orig_model_->integrality_[i] == HighsVarType::kInteger) {
+      if (!mipsolver.orig_model_->integrality_.empty() &&
+          mipsolver.orig_model_->integrality_[i] == HighsVarType::kInteger) {
         double solval = std::round(solution.col_value[i]);
         fixedModel.col_lower_[i] = std::max(fixedModel.col_lower_[i], solval);
         fixedModel.col_upper_[i] = std::min(fixedModel.col_upper_[i], solval);
@@ -1254,6 +1257,19 @@ try_again:
 }
 
 double HighsMipSolverData::percentageInactiveIntegers() const {
+  if (numintegercols == 0) {
+    const HighsInt n_pairs =
+        (HighsInt)mipsolver.model_->complementarity_pairs_.size();
+    if (n_pairs == 0) return 0.0;
+    const double feastol = mipsolver.options_mip_->mip_feasibility_tolerance;
+    HighsInt n_resolved = 0;
+    for (const auto& pair : mipsolver.model_->complementarity_pairs_) {
+      if (domain.col_upper_[pair.first] <= feastol ||
+          domain.col_upper_[pair.second] <= feastol)
+        ++n_resolved;
+    }
+    return 100.0 * static_cast<double>(n_resolved) / n_pairs;
+  }
   return 100.0 *
          (1.0 - static_cast<double>(integer_cols.size() -
                                     cliquetable.getSubstitutions().size()) /
@@ -1280,10 +1296,16 @@ void HighsMipSolverData::performRestart() {
   HighsInt numCuts = numLpRows - numModelRows;
   if (numCuts > 0) postSolveStack.appendCutsToModel(numCuts);
   auto integrality = std::move(presolvedModel.integrality_);
+  auto complementarity_pairs =
+      std::move(presolvedModel.complementarity_pairs_);
   double offset = presolvedModel.offset_;
   presolvedModel = lp.getLp();
   presolvedModel.offset_ = offset;
   presolvedModel.integrality_ = std::move(integrality);
+  // The B&B LP relaxation clears complementarity_pairs_ (it only stores LP
+  // structure). Restore them so runMipPresolve() continues to skip presolve,
+  // preventing it from treating this as a plain LP and returning obj=0.
+  presolvedModel.complementarity_pairs_ = std::move(complementarity_pairs);
 #ifdef HIGHS_DEBUGSOL
   bool debugSolActive = false;
   std::swap(debugSolution.debugSolActive, debugSolActive);
@@ -1436,6 +1458,16 @@ bool HighsMipSolverData::addIncumbent(const std::vector<double>& sol,
                                       double solobj, const int solution_source,
                                       const bool print_display_line,
                                       const bool is_user_solution) {
+  // Reject solutions that violate complementarity pairs.
+  if (!sol.empty() && !mipsolver.model_->complementarity_pairs_.empty()) {
+    for (const auto& pair : mipsolver.model_->complementarity_pairs_) {
+      if (pair.first >= (HighsInt)sol.size() ||
+          pair.second >= (HighsInt)sol.size())
+        continue;
+      if (sol[pair.first] * sol[pair.second] > feastol)
+        return false;
+    }
+  }
   const bool execute_mip_solution_callback =
       !is_user_solution && !mipsolver.submip &&
       (mipsolver.callback_->user_callback

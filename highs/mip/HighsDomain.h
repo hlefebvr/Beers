@@ -438,12 +438,27 @@ class HighsDomain {
   }
 
   void removeContinuousChangedCols() {
+    // Mark each changed column: 1 = integral (keep), 2 = continuous (tentative remove).
     for (HighsInt i : changedcols_)
-      changedcolsflags_[i] = mipsolver->isColIntegral(i);
+      changedcolsflags_[i] = mipsolver->isColIntegral(i) ? 1 : 2;
 
+    // Protect complementarity pair columns: their branching bounds (fixing s_i or
+    // λ_i to 0) are decisions on continuous variables that must reach the LP solver.
+    for (const auto& pair : mipsolver->model_->complementarity_pairs_) {
+      if (changedcolsflags_[pair.first] == 2) changedcolsflags_[pair.first] = 1;
+      if (changedcolsflags_[pair.second] == 2) changedcolsflags_[pair.second] = 1;
+    }
+
+    // Erase continuous non-protected cols and reset their flag to 0.
     changedcols_.erase(
         std::remove_if(changedcols_.begin(), changedcols_.end(),
-                       [&](HighsInt i) { return !isChangedCol(i); }),
+                       [this](HighsInt i) {
+                         if (changedcolsflags_[i] == 2) {
+                           changedcolsflags_[i] = 0;
+                           return true;
+                         }
+                         return false;
+                       }),
         changedcols_.end());
   }
 

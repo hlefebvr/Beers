@@ -964,18 +964,33 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
 
       if (lp->unscaledPrimalFeasible(status)) {
         if (lp->getFractionalIntegers().empty()) {
-          double cutoffbnd = getCutoffBound();
-          mipsolver.mipdata_->addIncumbent(
-              lp->getLpSolver().getSolution().col_value, lp->getObjective(),
-              inheuristic ? kSolutionSourceHeuristic
-                          : kSolutionSourceEvaluateNode);
-          if (mipsolver.mipdata_->upper_limit < cutoffbnd)
-            lp->setObjectiveLimit(mipsolver.mipdata_->upper_limit);
-
-          if (lp->unscaledDualFeasible(status)) {
-            addBoundExceedingConflict();
-            result = NodeResult::kBoundExceeding;
+          // For complementarity branching: verify all pairs before incumbent.
+          bool compl_feasible = true;
+          if (!mipsolver.model_->complementarity_pairs_.empty()) {
+            const auto& sol = lp->getLpSolver().getSolution().col_value;
+            for (const auto& pair : mipsolver.model_->complementarity_pairs_) {
+              double prod = sol[pair.first] * sol[pair.second];
+              if (prod > mipsolver.mipdata_->feastol) {
+                compl_feasible = false;
+                break;
+              }
+            }
           }
+          if (compl_feasible) {
+            double cutoffbnd = getCutoffBound();
+            mipsolver.mipdata_->addIncumbent(
+                lp->getLpSolver().getSolution().col_value, lp->getObjective(),
+                inheuristic ? kSolutionSourceHeuristic
+                            : kSolutionSourceEvaluateNode);
+            if (mipsolver.mipdata_->upper_limit < cutoffbnd)
+              lp->setObjectiveLimit(mipsolver.mipdata_->upper_limit);
+
+            if (lp->unscaledDualFeasible(status)) {
+              addBoundExceedingConflict();
+              result = NodeResult::kBoundExceeding;
+            }
+          }
+          // If !compl_feasible: result stays kOpen so branch() handles it.
         }
       }
 
@@ -1411,6 +1426,53 @@ HighsSearch::NodeResult HighsSearch::branch() {
     pseudocost.setDegeneracyFactor(1);
   }
 
+  // Complementarity branching: if no integer column was selected but
+  // complementarity pairs are present, branch on the best pair according to
+  // the configured rule (max-product or pseudocost scoring).
+  if (currnode.branchingdecision.column == -1 &&
+      !mipsolver.model_->complementarity_pairs_.empty()) {
+    const auto& sol = lp->getLpSolver().getSolution().col_value;
+    if (!sol.empty()) {
+      HighsInt best_s = -1, best_lam = -1;
+      double best_score = mipsolver.mipdata_->feastol;
+      const bool use_pseudocost =
+          mipsolver.options_mip_->mip_complementarity_branching_rule == 1 &&
+          pseudocost.getAvgPseudocost() > 0.0;
+      for (const auto& pair : mipsolver.model_->complementarity_pairs_) {
+        if (pair.first >= (HighsInt)sol.size() ||
+            pair.second >= (HighsInt)sol.size())
+          continue;
+        double v_s = sol[pair.first];
+        double v_lam = sol[pair.second];
+        double prod = v_s * v_lam;
+        if (prod <= mipsolver.mipdata_->feastol) continue;
+        double score;
+        if (use_pseudocost) {
+          double score_s = pseudocost.getPseudocostDownByDelta(pair.first, v_s);
+          double score_lam =
+              pseudocost.getPseudocostDownByDelta(pair.second, v_lam);
+          score = score_s * score_lam;
+        } else {
+          score = prod;
+        }
+        if (score > best_score) {
+          best_score = score;
+          best_s = pair.first;
+          best_lam = pair.second;
+        }
+      }
+      if (best_s != -1) {
+        currnode.branchingdecision.column = best_s;
+        currnode.branchingdecision.boundtype = HighsBoundType::kUpper;
+        currnode.branchingdecision.boundval = 0.0;
+        currnode.branching_point = sol[best_s];
+        currnode.compl_sibling_col = best_lam;
+        currnode.compl_sibling_branching_point = sol[best_lam];
+        currnode.other_child_lb = childLb;
+      }
+    }
+  }
+
   if (currnode.branchingdecision.column == -1) {
     if (lp->getStatus() == HighsLpRelaxation::Status::kOptimal) {
       // if the LP was solved to optimality and all columns are fixed, then this
@@ -1551,7 +1613,15 @@ bool HighsSearch::backtrack(bool recoverBasis) {
     bool fallbackbranch =
         currnode.branchingdecision.boundval == currnode.branching_point;
     HighsInt domchgPos = localdom.getDomainChangeStack().size();
-    if (currnode.branchingdecision.boundtype == HighsBoundType::kLower) {
+    if (currnode.compl_sibling_col != -1) {
+      // Complementarity branch: second child fixes the sibling (dual) variable.
+      currnode.branchingdecision.column = currnode.compl_sibling_col;
+      currnode.branchingdecision.boundtype = HighsBoundType::kUpper;
+      currnode.branchingdecision.boundval = 0.0;
+      currnode.branching_point = currnode.compl_sibling_branching_point;
+      currnode.compl_sibling_col = -1;
+      currnode.compl_sibling_branching_point = 0.0;
+    } else if (currnode.branchingdecision.boundtype == HighsBoundType::kLower) {
       currnode.branchingdecision.boundtype = HighsBoundType::kUpper;
       currnode.branchingdecision.boundval =
           std::floor(currnode.branchingdecision.boundval - 0.5);
@@ -1674,7 +1744,16 @@ bool HighsSearch::backtrackPlunge(HighsNodeQueue& nodequeue) {
     bool fallbackbranch =
         currnode.branchingdecision.boundval == currnode.branching_point;
     double nodeScore;
-    if (currnode.branchingdecision.boundtype == HighsBoundType::kLower) {
+    if (currnode.compl_sibling_col != -1) {
+      // Complementarity branch: second child fixes the sibling (dual) variable.
+      currnode.branchingdecision.column = currnode.compl_sibling_col;
+      currnode.branchingdecision.boundtype = HighsBoundType::kUpper;
+      currnode.branchingdecision.boundval = 0.0;
+      currnode.branching_point = currnode.compl_sibling_branching_point;
+      currnode.compl_sibling_col = -1;
+      currnode.compl_sibling_branching_point = 0.0;
+      nodeScore = 0.0;
+    } else if (currnode.branchingdecision.boundtype == HighsBoundType::kLower) {
       currnode.branchingdecision.boundtype = HighsBoundType::kUpper;
       currnode.branchingdecision.boundval =
           std::floor(currnode.branchingdecision.boundval - 0.5);

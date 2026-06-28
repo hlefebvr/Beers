@@ -372,6 +372,11 @@ void HighsPrimalHeuristics::RENS(const std::vector<double>& tmp) {
                                  return mipsolver.mipdata_->domain.isFixed(i);
                                }),
                 intcols.end());
+  // RENS fixes integer variables to their LP relaxation values; without integer
+  // variables it degenerates into an unguarded B&B sub-tree. Skip when
+  // complementarity branching handles branching decisions instead.
+  if (intcols.empty() && !mipsolver.model_->complementarity_pairs_.empty())
+    return;
 
   HighsLpRelaxation heurlp(mipsolver.mipdata_->lp);
   // only use the global upper limit as LP limit so that dual proofs are valid
@@ -609,6 +614,8 @@ void HighsPrimalHeuristics::RINS(const std::vector<double>& relaxationsol) {
                                  return mipsolver.mipdata_->domain.isFixed(i);
                                }),
                 intcols.end());
+  if (intcols.empty() && !mipsolver.model_->complementarity_pairs_.empty())
+    return;
 
   HighsPseudocost pscost(mipsolver.mipdata_->pseudocost);
   HighsSearch heur(mipsolver, pscost);

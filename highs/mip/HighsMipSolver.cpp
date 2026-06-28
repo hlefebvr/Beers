@@ -501,7 +501,11 @@ restart:
       // (HighsInt)nodequeue.size());
       assert(!search.hasNode());
 
-      if (numQueueLeaves - lastLbLeave >= 10) {
+      const HighsInt bb_interval =
+          options_mip_->mip_best_bound_node_interval > 0
+              ? options_mip_->mip_best_bound_node_interval
+              : 10;
+      if (numQueueLeaves - lastLbLeave >= bb_interval) {
         search.installNode(mipdata_->nodequeue.popBestBoundNode());
         lastLbLeave = numQueueLeaves;
       } else {
@@ -921,7 +925,8 @@ bool HighsMipSolver::solutionFeasible(const HighsLp* lp,
     const double value = col_value[i];
     obj += lp->col_cost_[i] * value;
 
-    if (lp->integrality_[i] == HighsVarType::kInteger) {
+    if (!lp->integrality_.empty() &&
+        lp->integrality_[i] == HighsVarType::kInteger) {
       integrality_violation =
           std::max(fractionality(value), integrality_violation);
     }

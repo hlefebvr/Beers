@@ -1091,6 +1091,13 @@ class Highs {
                       const HighsInt* starts, const HighsInt* indices,
                       const double* values);
 
+  /**
+   * @brief Registers a complementarity pair (s_col, lam_col) requiring
+   * s_col * lam_col = 0.  Triggers MIP-solver routing and native
+   * complementarity branching instead of big-M binary variables.
+   */
+  HighsStatus addComplementarityPair(HighsInt s_col, HighsInt lam_col);
+
   HighsStatus ensureColwise() {
     this->model_.lp_.ensureColwise();
     return HighsStatus::kOk;

@@ -47,6 +47,10 @@ class HighsLp {
 
   std::vector<HighsVarType> integrality_;
 
+  // Complementarity pairs (s_i, lambda_i) requiring s_i * lambda_i = 0.
+  // Triggers MIP solver routing and native complementarity branching.
+  std::vector<std::pair<HighsInt, HighsInt>> complementarity_pairs_;
+
   HighsNameHash col_hash_;
   HighsNameHash row_hash_;
 

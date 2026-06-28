@@ -2732,6 +2732,24 @@ HighsStatus Highs::addRows(const HighsInt num_new_row,
   return returnFromHighs(return_status);
 }
 
+HighsStatus Highs::addComplementarityPair(HighsInt s_col, HighsInt lam_col) {
+  if (s_col < 0 || s_col >= model_.lp_.num_col_ ||
+      lam_col < 0 || lam_col >= model_.lp_.num_col_) {
+    highsLogUser(options_.log_options, HighsLogType::kError,
+                 "addComplementarityPair: column index out of range\n");
+    return HighsStatus::kError;
+  }
+  // MIP solver code assumes integrality_ is populated when isMip() is true.
+  // Populate it with kContinuous on the first pair registration.
+  if (model_.lp_.complementarity_pairs_.empty() &&
+      model_.lp_.integrality_.empty()) {
+    model_.lp_.integrality_.assign(model_.lp_.num_col_,
+                                   HighsVarType::kContinuous);
+  }
+  model_.lp_.complementarity_pairs_.push_back({s_col, lam_col});
+  return HighsStatus::kOk;
+}
+
 HighsStatus Highs::changeObjectiveSense(const ObjSense sense) {
   if ((sense == ObjSense::kMinimize) !=
       (model_.lp_.sense_ == ObjSense::kMinimize)) {
