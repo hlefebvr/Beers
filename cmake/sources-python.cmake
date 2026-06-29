@@ -229,6 +229,7 @@ set(highs_sources_python
     highs/mip/HighsSeparation.cpp
     highs/mip/HighsSeparator.cpp
     highs/mip/HighsTableauSeparator.cpp
+    highs/mip/HighsComplementarityCuts.cpp
     highs/mip/HighsTransformedLp.cpp
     highs/model/HighsHessian.cpp
     highs/model/HighsHessianUtils.cpp
@@ -353,6 +354,7 @@ set(highs_headers_python
     highs/mip/HighsSeparation.h
     highs/mip/HighsSeparator.h
     highs/mip/HighsTableauSeparator.h
+    highs/mip/HighsComplementarityCuts.h
     highs/mip/HighsTransformedLp.h
     highs/mip/MipTimer.h
     highs/model/HighsHessian.h

@@ -246,6 +246,7 @@ _srcs = [
     'mip/HighsSeparation.cpp',
     'mip/HighsSeparator.cpp',
     'mip/HighsTableauSeparator.cpp',
+    'mip/HighsComplementarityCuts.cpp',
     'mip/HighsTransformedLp.cpp',
     'model/HighsHessian.cpp',
     'model/HighsHessianUtils.cpp',

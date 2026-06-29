@@ -21,6 +21,7 @@
 #include "mip/HighsPathSeparator.h"
 #include "mip/HighsTableauSeparator.h"
 #include "mip/HighsTransformedLp.h"
+#include "mip/HighsComplementarityCuts.h"
 
 HighsSeparation::HighsSeparation(const HighsMipSolver& mipsolver) {
   if (mipsolver.analysis_.analyse_mip_time) {
@@ -31,6 +32,8 @@ HighsSeparation::HighsSeparation(const HighsMipSolver& mipsolver) {
   separators.emplace_back(new HighsTableauSeparator(mipsolver));
   separators.emplace_back(new HighsPathSeparator(mipsolver));
   separators.emplace_back(new HighsModkSeparator(mipsolver));
+  if (!mipsolver.model_->complementarity_pairs_.empty())
+    separators.emplace_back(new HighsComplementarityCuts(mipsolver));
 }
 
 HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
@@ -143,11 +146,33 @@ HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
   return ncuts;
 }
 
+/// Check whether the current LP solution has any violated complementarity pair:
+/// both s_i* > feastol AND λ_i* > feastol.
+static bool hasViolatedComplementarityPair(const HighsMipSolver& mipsolver,
+                                           const HighsLpRelaxation& lp) {
+  const auto& pairs = mipsolver.model_->complementarity_pairs_;
+  if (pairs.empty()) return false;
+  const HighsSolution& sol = lp.getLpSolver().getSolution();
+  const double feastol = mipsolver.mipdata_->feastol;
+  for (const auto& [col_s, col_l] : pairs)
+    if (sol.col_value[col_s] > feastol && sol.col_value[col_l] > feastol)
+      return true;
+  return false;
+}
+
 void HighsSeparation::separate(HighsDomain& propdomain) {
   HighsLpRelaxation::Status status = lp->getStatus();
   const HighsMipSolver& mipsolver = lp->getMipSolver();
 
-  if (lp->scaledOptimal(status) && !lp->getFractionalIntegers().empty()) {
+  // Determine whether to run separation:
+  //  (a) standard MIP case: fractional integer variables exist, OR
+  //  (b) complementarity case: the LP is optimal but some pair (s_i, λ_i) has
+  //      both components strictly positive (violated complementarity).
+  const bool hasFractional = !lp->getFractionalIntegers().empty();
+  const bool hasCompl = lp->scaledOptimal(status) &&
+                        hasViolatedComplementarityPair(mipsolver, *lp);
+
+  if (lp->scaledOptimal(status) && (hasFractional || hasCompl)) {
     // double firstobj = lp->getObjective();
     double firstobj = mipsolver.mipdata_->rootlpsolobj;
 
@@ -166,8 +191,12 @@ void HighsSeparation::separate(HighsDomain& propdomain) {
       //     added %" HIGHSINT_FORMAT " cuts objective changed " "from %g to %g,
       //     first obj is %g\n", nrounds, (HighsInt)nnodes, ncuts, lastobj,
       //     lp->getObjective(), firstobj);
-      if (ncuts == 0 || !lp->scaledOptimal(status) ||
-          lp->getFractionalIntegers().empty())
+      if (ncuts == 0 || !lp->scaledOptimal(status)) break;
+
+      // For the standard MIP case, we stop if no fractional integers remain.
+      // For the complementarity-only case, re-check violation.
+      if (hasFractional && lp->getFractionalIntegers().empty()) break;
+      if (!hasFractional && !hasViolatedComplementarityPair(mipsolver, *lp))
         break;
 
       // if the objective improved considerably we continue
