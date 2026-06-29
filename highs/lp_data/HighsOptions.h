@@ -507,6 +507,9 @@ struct HighsOptionsStruct {
   bool mip_root_presolve_only;
   HighsInt mip_lifting_for_probing;
   bool mip_allow_cut_separation_at_nodes;
+  bool mip_complementarity_cuts;
+  HighsInt mip_complementarity_cut_limit;
+  HighsInt mip_complementarity_cut_frequency;
 
   // Logging callback identifiers
   HighsLogOptions log_options;
@@ -672,7 +675,10 @@ struct HighsOptionsStruct {
         mip_root_presolve_only(false),
         mip_lifting_for_probing(-1),
         // clang-format off
-        mip_allow_cut_separation_at_nodes(true) {};
+        mip_allow_cut_separation_at_nodes(true),
+        mip_complementarity_cuts(true),
+        mip_complementarity_cut_limit(10),
+        mip_complementarity_cut_frequency(1) {};
   // clang-format on
 };
 
@@ -1266,6 +1272,30 @@ class HighsOptions : public HighsOptionsStruct {
         "Whether cut separation at nodes other than the root node is permitted",
         advanced, &mip_allow_cut_separation_at_nodes, true);
     records.push_back(record_bool);
+
+    record_bool = new OptionRecordBool(
+        "mip_complementarity_cuts",
+        "Whether to generate Balas intersection cuts for complementarity pairs "
+        "in LP-LP bilevel problems. Has no effect when no complementarity pairs "
+        "are present.",
+        advanced, &mip_complementarity_cuts, true);
+    records.push_back(record_bool);
+
+    record_int = new OptionRecordInt(
+        "mip_complementarity_cut_limit",
+        "Maximum number of complementarity intersection cuts generated per "
+        "separation round. Pairs are sorted by s_i*lambda_i violation and the "
+        "most violated are processed first.",
+        advanced, &mip_complementarity_cut_limit, 0, 10, kHighsIInf);
+    records.push_back(record_int);
+
+    record_int = new OptionRecordInt(
+        "mip_complementarity_cut_frequency",
+        "Generate complementarity intersection cuts every this many B&B nodes. "
+        "1 = every node (default). 0 disables cuts (same as "
+        "mip_complementarity_cuts=false).",
+        advanced, &mip_complementarity_cut_frequency, 0, 1, kHighsIInf);
+    records.push_back(record_int);
 
     record_double = new OptionRecordDouble(
         "mip_rel_gap",

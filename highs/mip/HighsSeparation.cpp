@@ -32,7 +32,9 @@ HighsSeparation::HighsSeparation(const HighsMipSolver& mipsolver) {
   separators.emplace_back(new HighsTableauSeparator(mipsolver));
   separators.emplace_back(new HighsPathSeparator(mipsolver));
   separators.emplace_back(new HighsModkSeparator(mipsolver));
-  if (!mipsolver.model_->complementarity_pairs_.empty())
+  if (!mipsolver.model_->complementarity_pairs_.empty() &&
+      mipsolver.options_mip_->mip_complementarity_cuts &&
+      mipsolver.options_mip_->mip_complementarity_cut_frequency > 0)
     separators.emplace_back(new HighsComplementarityCuts(mipsolver));
 }
 

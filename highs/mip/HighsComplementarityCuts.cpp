@@ -53,8 +53,8 @@ static constexpr double kEpsRel = 1e-7;
 // Step values outside [kMinStep, kMaxStep] are treated as infinite.
 static constexpr double kMinStep = 1e-10;
 static constexpr double kMaxStep = 1e10;
-// Maximum cuts generated per separation call across all pairs.
-static constexpr HighsInt kMaxCutsPerRound = 10;
+// Default cut cap (overridden at runtime by mip_complementarity_cut_limit).
+static constexpr HighsInt kDefaultCutLimit = 10;
 
 void HighsComplementarityCuts::separateLpSolution(
     HighsLpRelaxation& lpRelaxation, HighsLpAggregator& /*lpAggregator*/,
@@ -65,6 +65,12 @@ void HighsComplementarityCuts::separateLpSolution(
   const HighsMipSolver& mip = lpRelaxation.getMipSolver();
   const auto& pairs = mip.model_->complementarity_pairs_;
   if (pairs.empty()) return;
+
+  // Respect the enable/disable flag and frequency setting.
+  if (!mip.options_mip_->mip_complementarity_cuts) return;
+  const HighsInt freq = mip.options_mip_->mip_complementarity_cut_frequency;
+  if (freq <= 0) return;
+  if (freq > 1 && (mip.mipdata_->num_nodes % freq) != 0) return;
 
   if (cutpool.getNumAvailableCuts() > mip.options_mip_->mip_pool_soft_limit)
     return;
@@ -111,8 +117,11 @@ void HighsComplementarityCuts::separateLpSolution(
             [](const ViolatedPair& a, const ViolatedPair& b) {
               return a.violation > b.violation;
             });
-  if ((HighsInt)violated.size() > kMaxCutsPerRound)
-    violated.resize(kMaxCutsPerRound);
+  const HighsInt cut_limit = mip.options_mip_->mip_complementarity_cut_limit > 0
+                                 ? mip.options_mip_->mip_complementarity_cut_limit
+                                 : kDefaultCutLimit;
+  if ((HighsInt)violated.size() > cut_limit)
+    violated.resize(cut_limit);
 
   // Reusable dense buffers.
   std::vector<double> tableau_row_s(numCol), tableau_row_l(numCol);
