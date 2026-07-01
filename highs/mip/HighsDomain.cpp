@@ -1851,19 +1851,23 @@ void HighsDomain::markPropagateCut(Reason reason) {
 
 void HighsDomain::markPropagate(HighsInt row) {
   if (!propagateflags_[row]) {
-    bool proplower = mipsolver->rowLower(row) != -kHighsInf &&
+    // Use node-local row bounds (equal to the model bounds unless row-active
+    // branching tightened this row) so a tightened row keeps re-propagating.
+    const double rowlower = row_lower_[row];
+    const double rowupper = row_upper_[row];
+    bool proplower = rowlower != -kHighsInf &&
                      (activitymininf_[row] != 0 ||
-                      activitymin_[row] < mipsolver->rowLower(row) -
-                                              mipsolver->mipdata_->feastol) &&
+                      activitymin_[row] <
+                          rowlower - mipsolver->mipdata_->feastol) &&
                      (activitymaxinf_[row] == 1 ||
-                      (double(activitymax_[row]) - mipsolver->rowLower(row)) <=
+                      (double(activitymax_[row]) - rowlower) <=
                           capacityThreshold_[row]);
-    bool propupper = mipsolver->rowUpper(row) != kHighsInf &&
+    bool propupper = rowupper != kHighsInf &&
                      (activitymaxinf_[row] != 0 ||
-                      activitymax_[row] > mipsolver->rowUpper(row) +
-                                              mipsolver->mipdata_->feastol) &&
+                      activitymax_[row] >
+                          rowupper + mipsolver->mipdata_->feastol) &&
                      (activitymininf_[row] == 1 ||
-                      (mipsolver->rowUpper(row) - double(activitymin_[row])) <=
+                      (rowupper - double(activitymin_[row])) <=
                           capacityThreshold_[row]);
 
     if (proplower || propupper) {
@@ -1918,9 +1922,18 @@ double HighsDomain::doChangeRowBound(const HighsDomainChange& boundchg) {
     oldbound = row_upper_[row];
     row_upper_[row] = boundchg.boundval;
   }
-  if (oldbound != boundchg.boundval && !changedrowsflags_[row]) {
-    changedrowsflags_[row] = 1;
-    changedrows_.push_back(row);
+  if (oldbound != boundchg.boundval) {
+    if (!changedrowsflags_[row]) {
+      changedrowsflags_[row] = 1;
+      changedrows_.push_back(row);
+    }
+    // A tightened row bound must be propagated to re-derive implied column
+    // bounds.  Row activities are unchanged, so markPropagate's activity-based
+    // heuristic may decline to queue it; force it onto the propagation queue.
+    if (!propagateflags_[row]) {
+      propagateflags_[row] = 1;
+      propagateinds_.push_back(row);
+    }
   }
   return oldbound;
 }
@@ -2127,7 +2140,12 @@ void HighsDomain::setDomainChangeStack(
 
   if (!domchgstack_.empty()) {
     for (const HighsDomainChange& domchg : domchgstack_) {
-      if (domchg.boundtype == HighsBoundType::kLower)
+      if (domchg.isRow) {
+        if (domchg.boundtype == HighsBoundType::kLower)
+          rowLowerPos_[domchg.column] = -1;
+        else
+          rowUpperPos_[domchg.column] = -1;
+      } else if (domchg.boundtype == HighsBoundType::kLower)
         colLowerPos_[domchg.column] = -1;
       else
         colUpperPos_[domchg.column] = -1;
@@ -2141,10 +2159,10 @@ void HighsDomain::setDomainChangeStack(
   HighsInt stacksize = domchgstack.size();
   for (HighsInt k = 0; k != stacksize; ++k) {
     if (domchgstack[k].boundtype == HighsBoundType::kLower &&
-        domchgstack[k].boundval <= col_lower_[domchgstack[k].column])
+        domchgstack[k].boundval <= curLower(domchgstack[k]))
       continue;
     if (domchgstack[k].boundtype == HighsBoundType::kUpper &&
-        domchgstack[k].boundval >= col_upper_[domchgstack[k].column])
+        domchgstack[k].boundval >= curUpper(domchgstack[k]))
       continue;
 
     changeBound(domchgstack[k], Reason::unspecified());
@@ -2161,7 +2179,12 @@ void HighsDomain::setDomainChangeStack(
 
   if (!domchgstack_.empty()) {
     for (const HighsDomainChange& domchg : domchgstack_) {
-      if (domchg.boundtype == HighsBoundType::kLower)
+      if (domchg.isRow) {
+        if (domchg.boundtype == HighsBoundType::kLower)
+          rowLowerPos_[domchg.column] = -1;
+        else
+          rowUpperPos_[domchg.column] = -1;
+      } else if (domchg.boundtype == HighsBoundType::kLower)
         colLowerPos_[domchg.column] = -1;
       else
         colUpperPos_[domchg.column] = -1;
@@ -2177,10 +2200,10 @@ void HighsDomain::setDomainChangeStack(
   for (HighsInt branchPos : branchingPositions) {
     for (; k < branchPos; ++k) {
       if (domchgstack[k].boundtype == HighsBoundType::kLower &&
-          domchgstack[k].boundval <= col_lower_[domchgstack[k].column])
+          domchgstack[k].boundval <= curLower(domchgstack[k]))
         continue;
       if (domchgstack[k].boundtype == HighsBoundType::kUpper &&
-          domchgstack[k].boundval >= col_upper_[domchgstack[k].column])
+          domchgstack[k].boundval >= curUpper(domchgstack[k]))
         continue;
 
       changeBound(domchgstack[k], Reason::unspecified());
@@ -2199,16 +2222,16 @@ void HighsDomain::setDomainChangeStack(
     // is already a local bound change that makes the branching change
     // redundant.
     if (domchgstack[k].boundtype == HighsBoundType::kLower) {
-      if (domchgstack[k].boundval <= col_lower_[domchgstack[k].column]) {
-        if (domchgstack[k].boundval < col_lower_[domchgstack[k].column])
+      if (domchgstack[k].boundval <= curLower(domchgstack[k])) {
+        if (domchgstack[k].boundval < curLower(domchgstack[k]))
           continue;
-        if (colLowerPos_[domchgstack[k].column] != -1) continue;
+        if (lowerPosRef(domchgstack[k]) != -1) continue;
       }
     } else {
-      if (domchgstack[k].boundval >= col_upper_[domchgstack[k].column]) {
-        if (domchgstack[k].boundval > col_upper_[domchgstack[k].column])
+      if (domchgstack[k].boundval >= curUpper(domchgstack[k])) {
+        if (domchgstack[k].boundval > curUpper(domchgstack[k]))
           continue;
-        if (colUpperPos_[domchgstack[k].column] != -1) continue;
+        if (upperPosRef(domchgstack[k]) != -1) continue;
       }
     }
 
@@ -2219,10 +2242,10 @@ void HighsDomain::setDomainChangeStack(
 
   for (; k < stacksize; ++k) {
     if (domchgstack[k].boundtype == HighsBoundType::kLower &&
-        domchgstack[k].boundval <= col_lower_[domchgstack[k].column])
+        domchgstack[k].boundval <= curLower(domchgstack[k]))
       continue;
     if (domchgstack[k].boundtype == HighsBoundType::kUpper &&
-        domchgstack[k].boundval >= col_upper_[domchgstack[k].column])
+        domchgstack[k].boundval >= curUpper(domchgstack[k]))
       continue;
 
     mipsolver->mipdata_->debugSolution.boundChangeAdded(*this, domchgstack[k],
@@ -2254,7 +2277,15 @@ void HighsDomain::backtrackToGlobal() {
     mipsolver->mipdata_->debugSolution.boundChangeRemoved(*this,
                                                           domchgstack_[k]);
 
-    if (domchgstack_[k].boundtype == HighsBoundType::kLower) {
+    if (domchgstack_[k].isRow) {
+      if (domchgstack_[k].boundtype == HighsBoundType::kLower) {
+        assert(rowLowerPos_[domchgstack_[k].column] == k);
+        rowLowerPos_[domchgstack_[k].column] = prevpos;
+      } else {
+        assert(rowUpperPos_[domchgstack_[k].column] == k);
+        rowUpperPos_[domchgstack_[k].column] = prevpos;
+      }
+    } else if (domchgstack_[k].boundtype == HighsBoundType::kLower) {
       assert(colLowerPos_[domchgstack_[k].column] == k);
       colLowerPos_[domchgstack_[k].column] = prevpos;
     } else {
@@ -2264,8 +2295,8 @@ void HighsDomain::backtrackToGlobal() {
 
     if (prevbound != domchgstack_[k].boundval) {
       // change back to global bound
-      doChangeBound(
-          {prevbound, domchgstack_[k].column, domchgstack_[k].boundtype});
+      doChangeBound({prevbound, domchgstack_[k].column,
+                     domchgstack_[k].boundtype, domchgstack_[k].isRow});
     }
 
     if (infeasible_ && infeasible_pos == k) {
@@ -2444,31 +2475,27 @@ bool HighsDomain::propagate() {
           const double* Rvalue = mipsolver->mipdata_->ARvalue_.data() + start;
           bool recomputeCapThreshold = false;
 
-          if (mipsolver->rowUpper(i) != kHighsInf &&
+          // Use the node-local (mutable) row bounds so that row-active
+          // complementarity branching, which tightens row_upper_/row_lower_,
+          // propagates to implied column bounds.  These equal the model row
+          // bounds for every row that has not been branched on.
+          if (row_upper_[i] != kHighsInf &&
               (activitymaxinf_[i] != 0 ||
-               activitymax_[i] >
-                   mipsolver->rowUpper(i) + mipsolver->mipdata_->feastol)) {
-            // computeMinActivity(start, end, mipsolver->ARstart_.data(),
-            // mipsolver->ARvalue_.data(), activitymininf_[i],
-            //           activitymin_[i]);
+               activitymax_[i] > row_upper_[i] + mipsolver->mipdata_->feastol)) {
             activitymin_[i].renormalize();
             propRowNumChangedBounds_[k].first = propagateRowUpper(
-                Rindex, Rvalue, Rlen, mipsolver->rowUpper(i), activitymin_[i],
+                Rindex, Rvalue, Rlen, row_upper_[i], activitymin_[i],
                 activitymininf_[i], &changedbounds[2 * start]);
 
             recomputeCapThreshold = true;
           }
 
-          if (mipsolver->rowLower(i) != -kHighsInf &&
+          if (row_lower_[i] != -kHighsInf &&
               (activitymininf_[i] != 0 ||
-               activitymin_[i] <
-                   mipsolver->rowLower(i) - mipsolver->mipdata_->feastol)) {
-            // computeMaxActivity(start, end, mipsolver->ARstart_.data(),
-            // mipsolver->ARvalue_.data(), activitymaxinf_[i],
-            //           activitymax_[i]);
+               activitymin_[i] < row_lower_[i] - mipsolver->mipdata_->feastol)) {
             activitymax_[i].renormalize();
             propRowNumChangedBounds_[k].second = propagateRowLower(
-                Rindex, Rvalue, Rlen, mipsolver->rowLower(i), activitymax_[i],
+                Rindex, Rvalue, Rlen, row_lower_[i], activitymax_[i],
                 activitymaxinf_[i],
                 &changedbounds[2 * start + propRowNumChangedBounds_[k].first]);
 
@@ -2595,6 +2622,7 @@ double HighsDomain::getColUpperPos(HighsInt col, HighsInt stackpos,
 void HighsDomain::conflictAnalysis(HighsConflictPool& conflictPool) {
   if (&mipsolver->mipdata_->domain == this) return;
   if (mipsolver->mipdata_->domain.infeasible() || !infeasible_) return;
+  if (stackHasRowChange()) return;
 
   mipsolver->mipdata_->domain.propagate();
   if (mipsolver->mipdata_->domain.infeasible()) return;
@@ -2611,6 +2639,7 @@ void HighsDomain::conflictAnalysis(const HighsInt* proofinds,
   if (&mipsolver->mipdata_->domain == this) return;
 
   if (mipsolver->mipdata_->domain.infeasible()) return;
+  if (stackHasRowChange()) return;
 
   mipsolver->mipdata_->domain.propagate();
   if (mipsolver->mipdata_->domain.infeasible()) return;

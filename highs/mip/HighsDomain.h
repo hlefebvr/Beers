@@ -335,6 +335,28 @@ class HighsDomain {
   // Row-active branching helpers (mirror the column path for row bounds).
   double doChangeRowBound(const HighsDomainChange& boundchg);
   void changeRowBound(HighsDomainChange boundchg, Reason reason);
+  // Current node-local bound / stack position for a domain change that may
+  // target a row (isRow) or a column.
+  double curLower(const HighsDomainChange& c) const {
+    return c.isRow ? row_lower_[c.column] : col_lower_[c.column];
+  }
+  double curUpper(const HighsDomainChange& c) const {
+    return c.isRow ? row_upper_[c.column] : col_upper_[c.column];
+  }
+  HighsInt& lowerPosRef(const HighsDomainChange& c) {
+    return c.isRow ? rowLowerPos_[c.column] : colLowerPos_[c.column];
+  }
+  HighsInt& upperPosRef(const HighsDomainChange& c) {
+    return c.isRow ? rowUpperPos_[c.column] : colUpperPos_[c.column];
+  }
+  // True if any row-active branching change is on the domain-change stack.
+  // Row literals cannot be represented in the column-literal conflict
+  // machinery, so conflict analysis is skipped when one is present.
+  bool stackHasRowChange() const {
+    for (const HighsDomainChange& c : domchgstack_)
+      if (c.isRow) return true;
+    return false;
+  }
 
   std::vector<HighsInt> colLowerPos_;
   std::vector<HighsInt> colUpperPos_;
