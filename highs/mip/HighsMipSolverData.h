@@ -253,6 +253,9 @@ struct HighsMipSolverData {
   void basisTransfer();
   void checkObjIntegrality();
   void runMipPresolve(const HighsInt presolve_reduction_limit);
+  // Remap complementarity_pairs_ indices from original to presolved column
+  // space after presolve.  Pairs where either side was eliminated are dropped.
+  void remapComplementarityPairs();
   void setupDomainPropagation();
   void saveReportMipSolution(const double new_upper_limit = -kHighsInf);
   void runSetup();

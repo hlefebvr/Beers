@@ -758,13 +758,14 @@ void HighsMipSolverData::runMipPresolve(
   if (!presolve.okSetInput(mipsolver, presolve_reduction_limit)) {
     mipsolver.modelstatus_ = HighsModelStatus::kMemoryLimit;
     presolve_status = HighsPresolveStatus::kOutOfMemory;
-  } else if (!mipsolver.model_->complementarity_pairs_.empty()) {
-    // Skip presolve when complementarity pairs are present; the pair column
-    // indices refer to the (un-presolved) model and would become stale.
-    presolve_status = HighsPresolveStatus::kNotPresolved;
   } else {
+    // Presolve runs even when complementarity pairs are present.
+    // HPresolve::complementarityBoundTighten (called inside fastPresolveLoop)
+    // fixes dual variables whose slack is provably positive.  After presolve,
+    // pair indices are remapped from original to presolved column space.
     mipsolver.modelstatus_ = presolve.run(postSolveStack);
     presolve_status = presolve.getPresolveStatus();
+    remapComplementarityPairs();
   }
   mipsolver.timer_.stop(mipsolver.timer_.presolve_clock);
 
@@ -773,6 +774,40 @@ void HighsMipSolverData::runMipPresolve(
     reportPresolveReductions(mipsolver.options_mip_->log_options,
                              presolve_status, *mipsolver.orig_model_,
                              *mipsolver.model_);
+}
+
+void HighsMipSolverData::remapComplementarityPairs() {
+  // The postsolve stack is cumulative: it is initialised once in init() with
+  // the original dimensions, and getOrigColsIndex()[j] maps presolved column j
+  // back to the *original* model column across all (restart) presolve rounds.
+  //
+  // Therefore we must always remap from the immutable original pairs (which
+  // presolve never modifies) rather than from presolvedModel's pairs.  The
+  // latter get overwritten with presolved indices here, and on a restart round
+  // re-mapping them as if they were original indices would corrupt the result.
+  const auto& orig_pairs = mipsolver.orig_model_->complementarity_pairs_;
+  if (orig_pairs.empty()) return;
+
+  // origColIndex[presolved_col] = original_col.  Build the inverse.
+  const HighsInt n_orig = mipsolver.orig_model_->num_col_;
+  const HighsInt n_pres = presolvedModel.num_col_;
+  const HighsInt* orig_col = postSolveStack.getOrigColsIndex();
+
+  std::vector<HighsInt> presolved_of(n_orig, -1);
+  for (HighsInt j = 0; j < n_pres; ++j)
+    presolved_of[orig_col[j]] = j;
+
+  // Keep only pairs where both sides survive presolve.  A side that was fixed
+  // (necessarily to 0, since member columns are protected from substitution)
+  // satisfies complementarity trivially, so dropping that pair is correct.
+  auto& pairs = presolvedModel.complementarity_pairs_;
+  pairs.clear();
+  pairs.reserve(orig_pairs.size());
+  for (const auto& [s, lam] : orig_pairs) {
+    const HighsInt ps = (s >= 0 && s < n_orig) ? presolved_of[s] : -1;
+    const HighsInt pl = (lam >= 0 && lam < n_orig) ? presolved_of[lam] : -1;
+    if (ps >= 0 && pl >= 0) pairs.push_back({ps, pl});
+  }
 }
 
 void HighsMipSolverData::runSetup() {

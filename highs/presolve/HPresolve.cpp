@@ -121,6 +121,15 @@ bool HPresolve::okSetInput(HighsLp& model_, const HighsOptions& options_,
   if (!okReserve(changedRowIndices, model->num_row_)) return false;
   if (!okResize(changedColFlag, model->num_col_, uint8_t{1})) return false;
   if (!okResize(colDeleted, model->num_col_)) return false;
+  // Mark columns participating in complementarity pairs so that presolve does
+  // not substitute them out or fix them (which would destroy the pair).
+  if (!model->complementarity_pairs_.empty()) {
+    if (!okResize(colComplMember, model->num_col_)) return false;
+    for (const auto& [s_col, lam_col] : model->complementarity_pairs_) {
+      if (s_col >= 0 && s_col < model->num_col_) colComplMember[s_col] = 1;
+      if (lam_col >= 0 && lam_col < model->num_col_) colComplMember[lam_col] = 1;
+    }
+  }
   if (!okReserve(changedColIndices, model->num_col_)) return false;
   if (!okReserve(liftingOpportunities, model->num_row_)) return false;
   numDeletedCols = 0;
@@ -2879,6 +2888,10 @@ void HPresolve::scaleStoredRow(HighsInt row, double scale, bool integral) {
 }
 
 void HPresolve::substitute(HighsInt row, HighsInt col, double rhs) {
+  // Complementarity-member columns must never reach here: they are excluded
+  // from free-column substitution and from being the substituted column in
+  // doubleton equations (see isComplMember guards).
+  assert(!isComplMember(col));
   assert(!rowDeleted[row]);
   assert(!colDeleted[col]);
   HighsInt pos = findNonzero(row, col);
@@ -3107,6 +3120,14 @@ HPresolve::Result HPresolve::doubletonEq(HighsPostsolveStack& postsolve_stack,
 
     substcoef = Avalue[nzPos2];
     staycoef = Avalue[nzPos1];
+  }
+
+  // Never substitute out a complementarity-pair column.  Prefer substituting
+  // the other column; if both are pair members, skip this reduction.
+  if (isComplMember(substcol)) {
+    if (isComplMember(staycol)) return Result::kOk;
+    std::swap(substcol, staycol);
+    std::swap(substcoef, staycoef);
   }
 
   double rhs = model->row_upper_[row];
@@ -3378,8 +3399,9 @@ HPresolve::Result HPresolve::singletonCol(HighsPostsolveStack& postsolve_stack,
     updateRowDualImpliedBounds(row, col, colCoef);
 
   // now check if column is implied free within an equation and substitute the
-  // column if that is the case
-  if (isDualImpliedFree(row) && isImpliedFree(col) &&
+  // column if that is the case.  Never substitute out a complementarity-pair
+  // column: its branchable variable must survive presolve.
+  if (isDualImpliedFree(row) && isImpliedFree(col) && !isComplMember(col) &&
       analysis_.allow_rule_[kPresolveRuleFreeColSubstitution]) {
     if (model->integrality_[col] == HighsVarType::kInteger) {
       StatusResult impliedIntegral = isImpliedIntegral(col);
@@ -5699,7 +5721,57 @@ HPresolve::Result HPresolve::fastPresolveLoop(
 
     HPRESOLVE_CHECKED_CALL(presolveChangedCols(postsolve_stack));
 
+    if (!model->complementarity_pairs_.empty())
+      HPRESOLVE_CHECKED_CALL(complementarityBoundTighten(postsolve_stack));
+
   } while (problemSizeReduction() > 0.01);
+
+  return Result::kOk;
+}
+
+HPresolve::Result HPresolve::complementarityBoundTighten(
+    HighsPostsolveStack& postsolve_stack) {
+  const double eps = primal_feastol;
+
+  for (const auto& [s_col, lam_col] : model->complementarity_pairs_) {
+    // Skip if either variable was already eliminated by a presolve pass
+    if (colDeleted[s_col] || colDeleted[lam_col]) continue;
+    // Skip if lam_col is already fixed to zero (pair trivially satisfied)
+    if (model->col_upper_[lam_col] <= eps) continue;
+
+    // Phase 1: try to prove lb(s_col) > 0 from implied row-activity bounds.
+    // s_col is a non-negative slack, so its hard lower bound is already ≥ 0.
+    // For each row that contains s_col with a positive coefficient val and a
+    // finite lower bound rowLower:
+    //   lb(s_col) ≥ (rowLower - maxActivity(row \ s_col)) / val
+    // If any such bound exceeds primal_feastol, s_col is always positive, so
+    // lam_col = 0 by complementarity.
+    double lb_s = model->col_lower_[s_col];
+
+    for (HighsInt pos = colhead[s_col]; pos != -1; pos = Anext[pos]) {
+      const HighsInt row = Arow[pos];
+      const double   val = Avalue[pos];
+      if (rowDeleted[row] || val <= 0.0) continue;
+
+      const double rowLower = model->row_lower_[row];
+      if (rowLower <= -kHighsInf) continue;
+
+      // Max activity of the row excluding s_col's contribution
+      const double resMax =
+          impliedRowBounds.getResidualSumUpperOrig(row, s_col, val);
+      if (resMax >= kHighsInf) continue;
+
+      const double lb_from_row = (rowLower - resMax) / val;
+      if (lb_from_row > lb_s) lb_s = lb_from_row;
+    }
+
+    if (lb_s > eps) {
+      // s_col is provably positive: fix lam_col = 0.
+      // changeColUpper marks all rows containing lam_col as changed, so the
+      // next presolveChangedRows pass will propagate the fixing further.
+      HPRESOLVE_CHECKED_CALL(changeColUpper(lam_col, 0.0));
+    }
+  }
 
   return Result::kOk;
 }
@@ -6648,7 +6720,7 @@ HPresolve::Result HPresolve::aggregator(HighsPostsolveStack& postsolve_stack) {
     HighsInt col = substitutionOpportunities[i].second;
 
     if (rowDeleted[row] || colDeleted[col] || !isImpliedFree(col) ||
-        !isDualImpliedFree(row)) {
+        !isDualImpliedFree(row) || isComplMember(col)) {
       substitutionOpportunities[i].first = -1;
       continue;
     }
@@ -6725,6 +6797,8 @@ HPresolve::Result HPresolve::aggregator(HighsPostsolveStack& postsolve_stack) {
 
 void HPresolve::substitute(HighsInt substcol, HighsInt staycol, double offset,
                            double scale) {
+  // Complementarity-member columns are never chosen as the substituted column.
+  assert(!isComplMember(substcol));
   // substitute the column in each row where it occurs
   for (HighsInt coliter = colhead[substcol]; coliter != -1;) {
     HighsInt colrow = Arow[coliter];
@@ -7282,6 +7356,10 @@ HPresolve::Result HPresolve::detectParallelRowsAndCols(
       // we want to check if the columns are parallel, first rule out
       // hash collisions with different size columns
       if (colsize[i] != colsize[parallelColCandidate]) continue;
+      // Skip if either column is a complementarity-pair member: merging would
+      // eliminate one column and dominance fixing could remove its branchable
+      // variable.
+      if (isComplMember(i) || isComplMember(parallelColCandidate)) continue;
       // The columns have the same length. Next we determine whether domination
       // is possible in one of the directions, and if it is we designate the
       // dominating column as column 2. The first thing we check is whether the

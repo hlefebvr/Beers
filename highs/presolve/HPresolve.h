@@ -117,6 +117,12 @@ class HPresolve {
   std::vector<uint8_t> rowDeleted;
   std::vector<uint8_t> colDeleted;
 
+  // flag marking columns that participate in a complementarity pair.  These
+  // must not be substituted out or fixed by presolve, otherwise the pair would
+  // be lost (or its branchable column eliminated).  Bound tightening on them is
+  // still allowed.
+  std::vector<uint8_t> colComplMember;
+
   std::vector<uint16_t> numProbes;
 
   int64_t probingContingent;
@@ -328,6 +334,28 @@ class HPresolve {
                                          HighsInt& numDelCol);
 
   Result fastPresolveLoop(HighsPostsolveStack& postsolve_stack);
+
+  // Complementarity bound tightening: for each pair (s, λ), if lb(s) > 0
+  // can be proved from row activity bounds, fix ub(λ) = 0.  Written via
+  // changeColUpper so affected rows are automatically queued for the next
+  // presolveChangedRows pass.
+  Result complementarityBoundTighten(HighsPostsolveStack& postsolve_stack);
+
+  // True if column is a member of a complementarity pair and so must be kept
+  // (not substituted out or fixed) by presolve.
+  bool isComplMember(HighsInt col) const {
+    return !colComplMember.empty() && colComplMember[col];
+  }
+
+  // True if the model carries complementarity pairs.  In that case the LP
+  // relaxation omits complementarity (enforced later by branching), so the
+  // LP optimum is not the problem being solved and *dual* presolve reductions
+  // (dual fixing, dominated/forcing columns, dual-implied bound tightening)
+  // are unsound: they may fix variables off the value the true optimum needs.
+  // Only primal reductions (bound tightening, redundant rows) remain valid.
+  bool hasComplementarity() const {
+    return model != nullptr && !model->complementarity_pairs_.empty();
+  }
 
   Result presolve(HighsPostsolveStack& postsolve_stack);
 
