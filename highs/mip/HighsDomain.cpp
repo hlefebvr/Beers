@@ -73,6 +73,14 @@ HighsDomain::HighsDomain(HighsMipSolver& mipsolver) : mipsolver(&mipsolver) {
   colUpperPos_.assign(mipsolver.numCol(), -1);
   changedcolsflags_.resize(mipsolver.numCol());
   changedcols_.reserve(mipsolver.numCol());
+  // Node-local row bounds start as the model's row bounds; tightened only by
+  // row-active complementarity branching.
+  row_lower_ = mipsolver.model_->row_lower_;
+  row_upper_ = mipsolver.model_->row_upper_;
+  rowLowerPos_.assign(mipsolver.numRow(), -1);
+  rowUpperPos_.assign(mipsolver.numRow(), -1);
+  changedrowsflags_.resize(mipsolver.numRow());
+  changedrows_.reserve(mipsolver.numRow());
   infeasible_reason = Reason::unspecified();
   infeasible_ = false;
 }
@@ -1896,7 +1904,30 @@ void HighsDomain::computeRowActivities() {
   }
 }
 
+double HighsDomain::doChangeRowBound(const HighsDomainChange& boundchg) {
+  // boundchg.column is a row index here.  Row-bound tightenings do not alter
+  // column activities; they constrain the row and are flushed to the LP (and,
+  // once wired, drive row -> column propagation).  We only record the change
+  // and mark the row for flushing.
+  const HighsInt row = boundchg.column;
+  double oldbound;
+  if (boundchg.boundtype == HighsBoundType::kLower) {
+    oldbound = row_lower_[row];
+    row_lower_[row] = boundchg.boundval;
+  } else {
+    oldbound = row_upper_[row];
+    row_upper_[row] = boundchg.boundval;
+  }
+  if (oldbound != boundchg.boundval && !changedrowsflags_[row]) {
+    changedrowsflags_[row] = 1;
+    changedrows_.push_back(row);
+  }
+  return oldbound;
+}
+
 double HighsDomain::doChangeBound(const HighsDomainChange& boundchg) {
+  if (boundchg.isRow) return doChangeRowBound(boundchg);
+
   double oldbound;
 
   if (boundchg.boundtype == HighsBoundType::kLower) {
@@ -1928,7 +1959,71 @@ double HighsDomain::doChangeBound(const HighsDomainChange& boundchg) {
   return oldbound;
 }
 
+void HighsDomain::changeRowBound(HighsDomainChange boundchg, Reason reason) {
+  // Row-active branching: tighten a node-local row bound (boundchg.column is a
+  // row index).  Mirrors the column path but on row_lower_/row_upper_, without
+  // the column-only clique/binary/debug machinery.
+  const HighsInt row = boundchg.column;
+  assert(row >= 0 && row < (HighsInt)row_upper_.size());
+
+  HighsInt prevPos;
+  if (boundchg.boundtype == HighsBoundType::kLower) {
+    if (boundchg.boundval <= row_lower_[row]) {
+      if (reason.type != Reason::kBranching) return;
+      boundchg.boundval = row_lower_[row];
+    }
+    if (boundchg.boundval > row_upper_[row]) {
+      if (boundchg.boundval - row_upper_[row] > mipsolver->mipdata_->feastol) {
+        if (!infeasible_) {
+          infeasible_pos = domchgstack_.size();
+          infeasible_ = true;
+          infeasible_reason = Reason::conflictingBounds(domchgstack_.size());
+        }
+      } else {
+        boundchg.boundval = row_upper_[row];
+        if (boundchg.boundval == row_lower_[row]) return;
+      }
+    }
+    prevPos = rowLowerPos_[row];
+    rowLowerPos_[row] = domchgstack_.size();
+  } else {
+    if (boundchg.boundval >= row_upper_[row]) {
+      if (reason.type != Reason::kBranching) return;
+      boundchg.boundval = row_upper_[row];
+    }
+    if (boundchg.boundval < row_lower_[row]) {
+      if (row_lower_[row] - boundchg.boundval > mipsolver->mipdata_->feastol) {
+        if (!infeasible_) {
+          infeasible_pos = domchgstack_.size();
+          infeasible_ = true;
+          infeasible_reason = Reason::conflictingBounds(domchgstack_.size());
+        }
+      } else {
+        boundchg.boundval = row_lower_[row];
+        if (boundchg.boundval == row_upper_[row]) return;
+      }
+    }
+    prevPos = rowUpperPos_[row];
+    rowUpperPos_[row] = domchgstack_.size();
+  }
+
+  if (reason.type == Reason::kBranching)
+    branchPos_.push_back(domchgstack_.size());
+
+  assert(prevPos < (HighsInt)domchgstack_.size());
+
+  double oldbound = doChangeBound(boundchg);
+
+  prevboundval_.emplace_back(oldbound, prevPos);
+  domchgstack_.push_back(boundchg);
+  domchgreason_.push_back(reason);
+}
+
 void HighsDomain::changeBound(HighsDomainChange boundchg, Reason reason) {
+  if (boundchg.isRow) {
+    changeRowBound(boundchg, reason);
+    return;
+  }
   assert(boundchg.column >= 0);
   assert(boundchg.column < (HighsInt)col_upper_.size());
   // assert(infeasible_ == 0);
@@ -2218,7 +2313,15 @@ HighsDomainChange HighsDomain::backtrack() {
     mipsolver->mipdata_->debugSolution.boundChangeRemoved(*this,
                                                           domchgstack_[k]);
 
-    if (domchgstack_[k].boundtype == HighsBoundType::kLower) {
+    if (domchgstack_[k].isRow) {
+      if (domchgstack_[k].boundtype == HighsBoundType::kLower) {
+        assert(rowLowerPos_[domchgstack_[k].column] == k);
+        rowLowerPos_[domchgstack_[k].column] = prevpos;
+      } else {
+        assert(rowUpperPos_[domchgstack_[k].column] == k);
+        rowUpperPos_[domchgstack_[k].column] = prevpos;
+      }
+    } else if (domchgstack_[k].boundtype == HighsBoundType::kLower) {
       assert(colLowerPos_[domchgstack_[k].column] == k);
       colLowerPos_[domchgstack_[k].column] = prevpos;
     } else {
@@ -2227,8 +2330,8 @@ HighsDomainChange HighsDomain::backtrack() {
     }
 
     // change back to global bound
-    doChangeBound(
-        {prevbound, domchgstack_[k].column, domchgstack_[k].boundtype});
+    doChangeBound({prevbound, domchgstack_[k].column,
+                   domchgstack_[k].boundtype, domchgstack_[k].isRow});
 
     if (infeasible_ && infeasible_pos == k) {
       assert(old_infeasible);

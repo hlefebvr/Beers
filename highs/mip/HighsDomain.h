@@ -287,6 +287,11 @@ class HighsDomain {
   std::vector<uint8_t> changedcolsflags_;
   std::vector<HighsInt> changedcols_;
 
+  // Rows whose node-local bounds were tightened by row-active complementarity
+  // branching, pending flush to the LP relaxation.  Mirrors changedcols_.
+  std::vector<uint8_t> changedrowsflags_;
+  std::vector<HighsInt> changedrows_;
+
   std::vector<std::pair<HighsInt, HighsInt>> propRowNumChangedBounds_;
 
   std::vector<HighsDomainChange> domchgstack_;
@@ -327,9 +332,14 @@ class HighsDomain {
   void updateRedundantRows(HighsInt row);
 
   double doChangeBound(const HighsDomainChange& boundchg);
+  // Row-active branching helpers (mirror the column path for row bounds).
+  double doChangeRowBound(const HighsDomainChange& boundchg);
+  void changeRowBound(HighsDomainChange boundchg, Reason reason);
 
   std::vector<HighsInt> colLowerPos_;
   std::vector<HighsInt> colUpperPos_;
+  std::vector<HighsInt> rowLowerPos_;
+  std::vector<HighsInt> rowUpperPos_;
   std::vector<HighsInt> branchPos_;
   HighsHashTable<HighsInt> redundantRows_;
   bool recordRedundantRows_ = false;
@@ -337,12 +347,19 @@ class HighsDomain {
  public:
   std::vector<double> col_lower_;
   std::vector<double> col_upper_;
+  // Node-local row bounds: start as the model's row bounds and are tightened by
+  // row-active complementarity branching (one child forces a <= row to
+  // equality).  Flushed to the LP relaxation alongside column bounds.
+  std::vector<double> row_lower_;
+  std::vector<double> row_upper_;
 
   HighsDomain(HighsMipSolver& mipsolver);
 
   HighsDomain(const HighsDomain& other)
       : changedcolsflags_(other.changedcolsflags_),
         changedcols_(other.changedcols_),
+        changedrowsflags_(other.changedrowsflags_),
+        changedrows_(other.changedrows_),
         domchgstack_(other.domchgstack_),
         domchgreason_(other.domchgreason_),
         prevboundval_(other.prevboundval_),
@@ -362,9 +379,13 @@ class HighsDomain {
         infeasible_pos(other.infeasible_pos),
         colLowerPos_(other.colLowerPos_),
         colUpperPos_(other.colUpperPos_),
+        rowLowerPos_(other.rowLowerPos_),
+        rowUpperPos_(other.rowUpperPos_),
         branchPos_(other.branchPos_),
         col_lower_(other.col_lower_),
-        col_upper_(other.col_upper_) {
+        col_upper_(other.col_upper_),
+        row_lower_(other.row_lower_),
+        row_upper_(other.row_upper_) {
     for (CutpoolPropagation& cutpoolprop : cutpoolpropagation)
       cutpoolprop.domain = this;
     for (ConflictPoolPropagation& conflictprop : conflictPoolPropagation)
@@ -375,6 +396,8 @@ class HighsDomain {
   HighsDomain& operator=(const HighsDomain& other) {
     changedcolsflags_ = other.changedcolsflags_;
     changedcols_ = other.changedcols_;
+    changedrowsflags_ = other.changedrowsflags_;
+    changedrows_ = other.changedrows_;
     domchgstack_ = other.domchgstack_;
     domchgreason_ = other.domchgreason_;
     prevboundval_ = other.prevboundval_;
@@ -393,9 +416,13 @@ class HighsDomain {
     infeasible_reason = other.infeasible_reason;
     colLowerPos_ = other.colLowerPos_;
     colUpperPos_ = other.colUpperPos_;
+    rowLowerPos_ = other.rowLowerPos_;
+    rowUpperPos_ = other.rowUpperPos_;
     branchPos_ = other.branchPos_;
     col_lower_ = other.col_lower_;
     col_upper_ = other.col_upper_;
+    row_lower_ = other.row_lower_;
+    row_upper_ = other.row_upper_;
     for (CutpoolPropagation& cutpoolprop : cutpoolpropagation)
       cutpoolprop.domain = this;
     for (ConflictPoolPropagation& conflictprop : conflictPoolPropagation)
@@ -427,6 +454,14 @@ class HighsDomain {
                              HighsDomainChange* boundchgs) const;
 
   const std::vector<HighsInt>& getChangedCols() const { return changedcols_; }
+
+  // Rows whose node-local bounds changed since the last flush to the LP.
+  const std::vector<HighsInt>& getChangedRows() const { return changedrows_; }
+
+  void clearChangedRows() {
+    for (HighsInt i : changedrows_) changedrowsflags_[i] = 0;
+    changedrows_.clear();
+  }
 
   void addCutpool(HighsCutPool& cutpool);
 

@@ -727,18 +727,35 @@ void HighsLpRelaxation::flushDomain(HighsDomain& domain, bool continuous) {
     currentbasisstored = false;
     if (!continuous) domain.removeContinuousChangedCols();
     HighsInt numChgCols = domain.getChangedCols().size();
-    if (numChgCols == 0) return;
-    const HighsInt* chgCols = domain.getChangedCols().data();
-    for (HighsInt i = 0; i < numChgCols; ++i) {
-      HighsInt col = chgCols[i];
-      colLbBuffer[i] = domain.col_lower_[col];
-      colUbBuffer[i] = domain.col_upper_[col];
+    if (numChgCols != 0) {
+      const HighsInt* chgCols = domain.getChangedCols().data();
+      for (HighsInt i = 0; i < numChgCols; ++i) {
+        HighsInt col = chgCols[i];
+        colLbBuffer[i] = domain.col_lower_[col];
+        colUbBuffer[i] = domain.col_upper_[col];
+      }
+
+      lpsolver.changeColsBounds(numChgCols, chgCols, colLbBuffer.data(),
+                                colUbBuffer.data());
     }
-
-    lpsolver.changeColsBounds(numChgCols, domain.getChangedCols().data(),
-                              colLbBuffer.data(), colUbBuffer.data());
-
     domain.clearChangedCols();
+  }
+
+  // Row-active complementarity branching tightens node-local row bounds; push
+  // them to the LP relaxation so the node LP enforces the forced equality.
+  if (!domain.getChangedRows().empty()) {
+    currentbasisstored = false;
+    HighsInt numChgRows = domain.getChangedRows().size();
+    const HighsInt* chgRows = domain.getChangedRows().data();
+    std::vector<double> rowLbBuffer(numChgRows), rowUbBuffer(numChgRows);
+    for (HighsInt i = 0; i < numChgRows; ++i) {
+      HighsInt row = chgRows[i];
+      rowLbBuffer[i] = domain.row_lower_[row];
+      rowUbBuffer[i] = domain.row_upper_[row];
+    }
+    lpsolver.changeRowsBounds(numChgRows, chgRows, rowLbBuffer.data(),
+                              rowUbBuffer.data());
+    domain.clearChangedRows();
   }
 }
 
