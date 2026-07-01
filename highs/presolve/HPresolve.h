@@ -123,6 +123,12 @@ class HPresolve {
   // still allowed.
   std::vector<uint8_t> colComplMember;
 
+  // flag marking rows that are the primal side of a row-based complementarity
+  // pair (row_i, lambda_i).  These rows are branched on (forced active), so
+  // presolve must not remove them or use them to substitute a variable;
+  // bound tightening on them is still allowed.
+  std::vector<uint8_t> rowComplMember;
+
   std::vector<uint16_t> numProbes;
 
   int64_t probingContingent;
@@ -345,6 +351,12 @@ class HPresolve {
   // (not substituted out or fixed) by presolve.
   bool isComplMember(HighsInt col) const {
     return !colComplMember.empty() && colComplMember[col];
+  }
+
+  // True if row is the primal side of a row-based complementarity pair and so
+  // must be kept (not removed or used as a substitution row) by presolve.
+  bool isComplRow(HighsInt row) const {
+    return !rowComplMember.empty() && rowComplMember[row];
   }
 
   // True if the model carries complementarity pairs.  In that case the LP

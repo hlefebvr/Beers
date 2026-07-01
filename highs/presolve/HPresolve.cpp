@@ -130,6 +130,16 @@ bool HPresolve::okSetInput(HighsLp& model_, const HighsOptions& options_,
       if (lam_col >= 0 && lam_col < model->num_col_) colComplMember[lam_col] = 1;
     }
   }
+  // Row-based complementarity pairs (row_i, lambda_i): protect both the row
+  // (branched on -- forced active) and its dual column from presolve removal.
+  if (!model->complementarity_row_pairs_.empty()) {
+    if (!okResize(rowComplMember, model->num_row_)) return false;
+    if (!okResize(colComplMember, model->num_col_)) return false;
+    for (const auto& [row, lam_col] : model->complementarity_row_pairs_) {
+      if (row >= 0 && row < model->num_row_) rowComplMember[row] = 1;
+      if (lam_col >= 0 && lam_col < model->num_col_) colComplMember[lam_col] = 1;
+    }
+  }
   if (!okReserve(changedColIndices, model->num_col_)) return false;
   if (!okReserve(liftingOpportunities, model->num_row_)) return false;
   numDeletedCols = 0;
@@ -137,6 +147,7 @@ bool HPresolve::okSetInput(HighsLp& model_, const HighsOptions& options_,
   // initialize substitution opportunities
   for (HighsInt row = 0; row != model->num_row_; ++row) {
     if (!isDualImpliedFree(row)) continue;
+    if (isComplRow(row)) continue;  // never substitute through a complementarity row
     for (const HighsSliceNonzero& nonzero : getRowVector(row)) {
       if (isImpliedFree(nonzero.index()))
         substitutionOpportunities.emplace_back(row, nonzero.index());
@@ -3400,8 +3411,10 @@ HPresolve::Result HPresolve::singletonCol(HighsPostsolveStack& postsolve_stack,
 
   // now check if column is implied free within an equation and substitute the
   // column if that is the case.  Never substitute out a complementarity-pair
-  // column: its branchable variable must survive presolve.
+  // column, nor use a complementarity row as the pivot row (it would be
+  // removed): both must survive presolve.
   if (isDualImpliedFree(row) && isImpliedFree(col) && !isComplMember(col) &&
+      !isComplRow(row) &&
       analysis_.allow_rule_[kPresolveRuleFreeColSubstitution]) {
     if (model->integrality_[col] == HighsVarType::kInteger) {
       StatusResult impliedIntegral = isImpliedIntegral(col);
@@ -3490,12 +3503,17 @@ HPresolve::Result HPresolve::rowPresolve(HighsPostsolveStack& postsolve_stack,
     default:
       break;
     case 1:
-      return singletonRow(postsolve_stack, row);
+      // A complementarity row must survive (it is branched on); do not collapse
+      // a singleton complementarity row into a bound.
+      if (!isComplRow(row)) return singletonRow(postsolve_stack, row);
+      break;
   }
 
-  // check for redundancy
-  HPRESOLVE_CHECKED_CALL(checkRowRedundant(row));
-  if (rowDeleted[row]) return Result::kOk;
+  // check for redundancy (but never remove a complementarity row)
+  if (!isComplRow(row)) {
+    HPRESOLVE_CHECKED_CALL(checkRowRedundant(row));
+    if (rowDeleted[row]) return Result::kOk;
+  }
 
   if (rowsizeInteger[row] != 0 || rowsizeImplInt[row] != 0) {
     // check if setting variable to opposite bound (with respect to bound used
@@ -4299,6 +4317,9 @@ HPresolve::Result HPresolve::rowPresolve(HighsPostsolveStack& postsolve_stack,
                              double impliedRowBound,
                              const HighsCDouble& dynamism,
                              HighsPostsolveStack::RowType rowType) {
+    // A complementarity row is branched on and must survive; never treat it as
+    // a forcing row (which would fix its variables and remove it).
+    if (isComplRow(row)) return Result::kOk;
     // 1. direction =  1 (>=): forcing row if upper bound on constraint activity
     //                         is equal to row's lower bound
     // 2. direction = -1 (<=): forcing row if lower bound on constraint activity

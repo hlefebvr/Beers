@@ -787,7 +787,9 @@ void HighsMipSolverData::remapComplementarityPairs() {
   // latter get overwritten with presolved indices here, and on a restart round
   // re-mapping them as if they were original indices would corrupt the result.
   const auto& orig_pairs = mipsolver.orig_model_->complementarity_pairs_;
-  if (orig_pairs.empty()) return;
+  const auto& orig_row_pairs =
+      mipsolver.orig_model_->complementarity_row_pairs_;
+  if (orig_pairs.empty() && orig_row_pairs.empty()) return;
 
   // origColIndex[presolved_col] = original_col.  Build the inverse.
   const HighsInt n_orig = mipsolver.orig_model_->num_col_;
@@ -808,6 +810,27 @@ void HighsMipSolverData::remapComplementarityPairs() {
     const HighsInt ps = (s >= 0 && s < n_orig) ? presolved_of[s] : -1;
     const HighsInt pl = (lam >= 0 && lam < n_orig) ? presolved_of[lam] : -1;
     if (ps >= 0 && pl >= 0) pairs.push_back({ps, pl});
+  }
+
+  // Row-based pairs: remap the row via origRowIndex and the dual column via
+  // origColIndex.  The row and dual column are both protected from presolve
+  // removal (rowComplMember / colComplMember), so surviving pairs keep both.
+  auto& row_pairs = presolvedModel.complementarity_row_pairs_;
+  row_pairs.clear();
+  if (!orig_row_pairs.empty()) {
+    const HighsInt n_orig_row = mipsolver.orig_model_->num_row_;
+    const HighsInt n_pres_row = presolvedModel.num_row_;
+    const HighsInt* orig_row = postSolveStack.getOrigRowsIndex();
+    std::vector<HighsInt> presolved_row_of(n_orig_row, -1);
+    for (HighsInt i = 0; i < n_pres_row; ++i)
+      presolved_row_of[orig_row[i]] = i;
+    row_pairs.reserve(orig_row_pairs.size());
+    for (const auto& [row, lam] : orig_row_pairs) {
+      const HighsInt pr =
+          (row >= 0 && row < n_orig_row) ? presolved_row_of[row] : -1;
+      const HighsInt pl = (lam >= 0 && lam < n_orig) ? presolved_of[lam] : -1;
+      if (pr >= 0 && pl >= 0) row_pairs.push_back({pr, pl});
+    }
   }
 }
 
