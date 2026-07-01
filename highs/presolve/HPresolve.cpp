@@ -135,8 +135,13 @@ bool HPresolve::okSetInput(HighsLp& model_, const HighsOptions& options_,
   if (!model->complementarity_row_pairs_.empty()) {
     if (!okResize(rowComplMember, model->num_row_)) return false;
     if (!okResize(colComplMember, model->num_col_)) return false;
+    if (!okResize(rowComplDual, model->num_row_)) return false;
+    std::fill(rowComplDual.begin(), rowComplDual.end(), HighsInt{-1});
     for (const auto& [row, lam_col] : model->complementarity_row_pairs_) {
-      if (row >= 0 && row < model->num_row_) rowComplMember[row] = 1;
+      if (row >= 0 && row < model->num_row_) {
+        rowComplMember[row] = 1;
+        rowComplDual[row] = lam_col;
+      }
       if (lam_col >= 0 && lam_col < model->num_col_) colComplMember[lam_col] = 1;
     }
   }
@@ -3509,8 +3514,14 @@ HPresolve::Result HPresolve::rowPresolve(HighsPostsolveStack& postsolve_stack,
       break;
   }
 
-  // check for redundancy (but never remove a complementarity row)
-  if (!isComplRow(row)) {
+  // Check for redundancy.  A complementarity row may be removed only once its
+  // dual is fixed to zero (complementarityBoundTighten does this when the row
+  // is provably non-binding); dropping the pair is then correct.  Otherwise the
+  // row can still bind (dual free) and must be kept for branching.
+  const bool complRowDualFixed =
+      isComplRow(row) && rowComplDual[row] >= 0 &&
+      model->col_upper_[rowComplDual[row]] <= primal_feastol;
+  if (!isComplRow(row) || complRowDualFixed) {
     HPRESOLVE_CHECKED_CALL(checkRowRedundant(row));
     if (rowDeleted[row]) return Result::kOk;
   }
@@ -5742,7 +5753,8 @@ HPresolve::Result HPresolve::fastPresolveLoop(
 
     HPRESOLVE_CHECKED_CALL(presolveChangedCols(postsolve_stack));
 
-    if (!model->complementarity_pairs_.empty())
+    if (!model->complementarity_pairs_.empty() ||
+        !model->complementarity_row_pairs_.empty())
       HPRESOLVE_CHECKED_CALL(complementarityBoundTighten(postsolve_stack));
 
   } while (problemSizeReduction() > 0.01);
@@ -5792,6 +5804,26 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
       // next presolveChangedRows pass will propagate the fixing further.
       HPRESOLVE_CHECKED_CALL(changeColUpper(lam_col, 0.0));
     }
+  }
+
+  // Row-based pairs (row_i, lambda_i): the "slack" is the row residual.  If the
+  // row provably cannot bind (its implied max activity is strictly below the
+  // <= bound, or implied min strictly above the >= bound), the residual is
+  // always > 0, so lambda_i = 0 by complementarity.  Once lambda_i is fixed the
+  // row may be removed as redundant (see rowPresolve), dropping the pair.
+  for (const auto& [row, lam_col] : model->complementarity_row_pairs_) {
+    if (rowDeleted[row] || colDeleted[lam_col]) continue;
+    if (model->col_upper_[lam_col] <= eps) continue;  // already fixed
+
+    const double ru = model->row_upper_[row];
+    const double rl = model->row_lower_[row];
+    bool nonbinding = false;
+    if (ru != kHighsInf && impliedRowBounds.getSumUpper(row) < ru - eps)
+      nonbinding = true;  // <= row: max activity below the bound
+    if (rl != -kHighsInf && impliedRowBounds.getSumLower(row) > rl + eps)
+      nonbinding = true;  // >= row: min activity above the bound
+
+    if (nonbinding) HPRESOLVE_CHECKED_CALL(changeColUpper(lam_col, 0.0));
   }
 
   return Result::kOk;

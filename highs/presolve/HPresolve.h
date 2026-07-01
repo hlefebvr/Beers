@@ -128,6 +128,9 @@ class HPresolve {
   // presolve must not remove them or use them to substitute a variable;
   // bound tightening on them is still allowed.
   std::vector<uint8_t> rowComplMember;
+  // For a complementarity row, its dual column (-1 otherwise).  A complementarity
+  // row may be removed as redundant only once this dual is fixed to zero.
+  std::vector<HighsInt> rowComplDual;
 
   std::vector<uint16_t> numProbes;
 
