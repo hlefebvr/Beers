@@ -862,9 +862,12 @@ void HighsMipSolverData::remapComplementarityPairs() {
       (!orig_pairs.empty() || !orig_row_pairs.empty()))
     highsLogUser(
         mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-        "Complementarity presolve: column pairs %d (kept %d, primal LL var "
-        "fixed %d, dual LL col fixed %d); row pairs %d (kept %d, primal LL row "
-        "forced active %d, dual LL col fixed %d)\n",
+        "Complementarity presolve\n"
+        "  pair type       total     kept   primal fixed    dual fixed\n"
+        "  column pairs   %6d   %6d         %6d        %6d\n"
+        "  row pairs      %6d   %6d         %6d        %6d\n"
+        "  (column: primal = lower-level variable, dual = lambda;\n"
+        "   row:    primal = row forced active,    dual = lambda)\n",
         (int)orig_pairs.size(), (int)col_kept, (int)col_primal_fixed,
         (int)col_dual_fixed, (int)orig_row_pairs.size(), (int)row_kept,
         (int)row_primal_active, (int)row_dual_fixed);
