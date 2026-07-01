@@ -5766,6 +5766,16 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
     HighsPostsolveStack& postsolve_stack) {
   const double eps = primal_feastol;
 
+  // Phase 2 (dual-side) is DISABLED by default.  Its trigger uses implColLower
+  // (an implied/soft bound, not a committed global bound on lambda), so hard-
+  // fixing the complementary side from it is unsound and produces spurious
+  // infeasibility on instances where it fires (e.g. the whole bmilplib family).
+  // The implementation is kept for future work (a sound variant would gate on a
+  // committed hard bound, or on derived finite lambda bounds); opt in for
+  // experiments with HBS_ENABLE_PHASE2.  Phase 1 (fix lambda=0 from a provably
+  // positive slack) is always on and is unaffected.
+  const bool phase2_enabled = std::getenv("HBS_ENABLE_PHASE2") != nullptr;
+
   for (const auto& [s_col, lam_col] : model->complementarity_pairs_) {
     // Skip if either variable was already eliminated by a presolve pass
     if (colDeleted[s_col] || colDeleted[lam_col]) continue;
@@ -5803,7 +5813,7 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
       // changeColUpper marks all rows containing lam_col as changed, so the
       // next presolveChangedRows pass will propagate the fixing further.
       HPRESOLVE_CHECKED_CALL(changeColUpper(lam_col, 0.0));
-    } else if (implColLower[lam_col] > eps &&
+    } else if (phase2_enabled && implColLower[lam_col] > eps &&
                model->col_lower_[s_col] > -kHighsInf &&
                model->col_upper_[s_col] > model->col_lower_[s_col] + eps) {
       // Phase 2 (weaker path): lam_col is provably strictly positive.  Its
@@ -5841,7 +5851,8 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
 
     if (nonbinding) {
       HPRESOLVE_CHECKED_CALL(changeColUpper(lam_col, 0.0));
-    } else if (implColLower[lam_col] > eps && !isEquation(row)) {
+    } else if (phase2_enabled && implColLower[lam_col] > eps &&
+               !isEquation(row)) {
       // Phase 2 (weaker path) for row pairs: lam_i is provably strictly
       // positive (implied lower bound from the stationarity equalities), so
       // complementarity forces the row residual to 0 -- the row must bind.  Pin
