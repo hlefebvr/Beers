@@ -381,6 +381,7 @@ void HighsMipSolverData::startAnalyticCenterComputation(
     lpmodel.col_cost_.assign(lpmodel.num_col_, 0.0);
     lpmodel.integrality_.clear();
     lpmodel.complementarity_pairs_.clear();
+    lpmodel.complementarity_row_pairs_.clear();
     ipm.passModel(std::move(lpmodel));
     const bool dump_ipm_lp = false;
     if (dump_ipm_lp && !mipsolver.submip) {
@@ -1163,6 +1164,7 @@ try_again:
     HighsLp fixedModel = *mipsolver.orig_model_;
     fixedModel.integrality_.clear();
     fixedModel.complementarity_pairs_.clear();
+    fixedModel.complementarity_row_pairs_.clear();
     for (HighsInt i = 0; i != mipsolver.orig_model_->num_col_; ++i) {
       if (!mipsolver.orig_model_->integrality_.empty() &&
           mipsolver.orig_model_->integrality_[i] == HighsVarType::kInteger) {
@@ -1499,7 +1501,31 @@ bool HighsMipSolverData::addIncumbent(const std::vector<double>& sol,
       if (pair.first >= (HighsInt)sol.size() ||
           pair.second >= (HighsInt)sol.size())
         continue;
-      if (sol[pair.first] * sol[pair.second] > feastol)
+      // Per-part test (by magnitude): violated only if both sides are
+      // meaningfully nonzero (a product test is scale-sensitive and rejects
+      // valid optima; LP tolerance can make a part slightly negative).
+      if (std::min(std::fabs(sol[pair.first]), std::fabs(sol[pair.second])) >
+          feastol)
+        return false;
+    }
+  }
+  // Reject solutions that violate row-based complementarity: the residual of
+  // the inequality row must be complementary to its dual column.
+  if (!sol.empty() && !mipsolver.model_->complementarity_row_pairs_.empty()) {
+    for (const auto& pair : mipsolver.model_->complementarity_row_pairs_) {
+      HighsInt row = pair.first;
+      HighsInt lam = pair.second;
+      if (lam >= (HighsInt)sol.size() || row + 1 >= (HighsInt)ARstart_.size())
+        continue;
+      double a = 0.0;
+      for (HighsInt k = ARstart_[row]; k < ARstart_[row + 1]; ++k)
+        a += ARvalue_[k] * sol[ARindex_[k]];
+      double ru = mipsolver.model_->row_upper_[row];
+      double rl = mipsolver.model_->row_lower_[row];
+      double resid = rl <= -kHighsInf
+                         ? ru - a
+                         : (ru >= kHighsInf ? a - rl : std::min(ru - a, a - rl));
+      if (std::min(std::fabs(resid), std::fabs(sol[lam])) > feastol)
         return false;
     }
   }

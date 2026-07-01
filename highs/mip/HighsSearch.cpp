@@ -957,6 +957,7 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
       currnode.lp_objective = lp->getObjective();
 
       if (parent != nullptr && parent->lp_objective != -kHighsInf &&
+          !parent->branchingdecision.isRow &&
           parent->branching_point != parent->branchingdecision.boundval) {
         double delta =
             parent->branchingdecision.boundval - parent->branching_point;
@@ -971,11 +972,52 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
         if (lp->getFractionalIntegers().empty()) {
           // For complementarity branching: verify all pairs before incumbent.
           bool compl_feasible = true;
+          const auto& sol = lp->getLpSolver().getSolution().col_value;
           if (!mipsolver.model_->complementarity_pairs_.empty()) {
-            const auto& sol = lp->getLpSolver().getSolution().col_value;
             for (const auto& pair : mipsolver.model_->complementarity_pairs_) {
-              double prod = sol[pair.first] * sol[pair.second];
-              if (prod > mipsolver.mipdata_->feastol) {
+              // Complementarity is violated only if BOTH sides are meaningfully
+              // nonzero.  A product test (s*lambda) is scale-sensitive: a tiny
+              // residual times a large dual falsely trips it, wrongly rejecting
+              // the optimum.
+              if (std::min(std::fabs(sol[pair.first]),
+                           std::fabs(sol[pair.second])) >
+                  mipsolver.mipdata_->feastol) {
+                compl_feasible = false;
+                break;
+              }
+            }
+          }
+          // Row-based complementarity: residual of the inequality row must be
+          // complementary to its dual column.  Row activity is computed from
+          // the column solution and the row-wise matrix (getSolution().row_value
+          // is not reliably populated in the node-LP context).
+          if (compl_feasible &&
+              !mipsolver.model_->complementarity_row_pairs_.empty()) {
+            const auto& ARstart = mipsolver.mipdata_->ARstart_;
+            const auto& ARindex = mipsolver.mipdata_->ARindex_;
+            const auto& ARvalue = mipsolver.mipdata_->ARvalue_;
+            for (const auto& pair :
+                 mipsolver.model_->complementarity_row_pairs_) {
+              HighsInt row = pair.first;
+              if (pair.second >= (HighsInt)sol.size() ||
+                  row + 1 >= (HighsInt)ARstart.size())
+                continue;
+              double a = 0.0;
+              for (HighsInt k = ARstart[row]; k < ARstart[row + 1]; ++k)
+                a += ARvalue[k] * sol[ARindex[k]];
+              double ru = mipsolver.model_->row_upper_[row];
+              double rl = mipsolver.model_->row_lower_[row];
+              double resid = rl <= -kHighsInf
+                                 ? ru - a
+                                 : (ru >= kHighsInf ? a - rl
+                                                    : std::min(ru - a, a - rl));
+              // Per-part test (see column-pair comment above): violated only if
+              // both the row residual and its dual are meaningfully nonzero.
+              // Compare magnitudes: LP tolerance can make either part slightly
+              // negative, which would otherwise dominate the min and hide a
+              // real violation.
+              if (std::min(std::fabs(resid), std::fabs(sol[pair.second])) >
+                  mipsolver.mipdata_->feastol) {
                 compl_feasible = false;
                 break;
               }
@@ -1435,11 +1477,18 @@ HighsSearch::NodeResult HighsSearch::branch() {
   // complementarity pairs are present, branch on the best pair according to
   // the configured rule (max-product or pseudocost scoring).
   if (currnode.branchingdecision.column == -1 &&
-      !mipsolver.model_->complementarity_pairs_.empty()) {
+      (!mipsolver.model_->complementarity_pairs_.empty() ||
+       !mipsolver.model_->complementarity_row_pairs_.empty())) {
     const auto& sol = lp->getLpSolver().getSolution().col_value;
     if (!sol.empty()) {
       HighsInt best_s = -1, best_lam = -1;
       double best_score = mipsolver.mipdata_->feastol;
+      // Winning row pair (if a row-active branch scores highest).
+      bool best_is_row = false;
+      HighsInt best_row = -1;
+      double best_row_boundval = 0.0;
+      double best_row_point = 0.0;
+      HighsBoundType best_row_boundtype = HighsBoundType::kLower;
       const bool use_pseudocost =
           mipsolver.options_mip_->mip_complementarity_branching_rule == 1 &&
           pseudocost.getAvgPseudocost() > 0.0;
@@ -1449,8 +1498,12 @@ HighsSearch::NodeResult HighsSearch::branch() {
           continue;
         double v_s = sol[pair.first];
         double v_lam = sol[pair.second];
-        double prod = v_s * v_lam;
-        if (prod <= mipsolver.mipdata_->feastol) continue;
+        // A pair is a branching candidate only if both sides are nonzero
+        // (per-part test, by magnitude); the product is used only for scoring.
+        if (std::min(std::fabs(v_s), std::fabs(v_lam)) <=
+            mipsolver.mipdata_->feastol)
+          continue;
+        double prod = std::fabs(v_s) * std::fabs(v_lam);
         double score;
         if (use_pseudocost) {
           double score_s = pseudocost.getPseudocostDownByDelta(pair.first, v_s);
@@ -1464,12 +1517,81 @@ HighsSearch::NodeResult HighsSearch::branch() {
           best_score = score;
           best_s = pair.first;
           best_lam = pair.second;
+          best_is_row = false;
         }
       }
-      if (best_s != -1) {
+      // Row-based complementarity pairs: score by (row residual) * lambda; the
+      // primal-tight child forces the inequality row to equality.  Row activity
+      // is computed from the column solution and the row-wise matrix, since
+      // getSolution().row_value is not reliably populated here.
+      if (!mipsolver.model_->complementarity_row_pairs_.empty()) {
+        const auto& ARstart = mipsolver.mipdata_->ARstart_;
+        const auto& ARindex = mipsolver.mipdata_->ARindex_;
+        const auto& ARvalue = mipsolver.mipdata_->ARvalue_;
+        for (const auto& pair : mipsolver.model_->complementarity_row_pairs_) {
+          HighsInt row = pair.first;
+          HighsInt lam = pair.second;
+          if (lam >= (HighsInt)sol.size() || row + 1 >= (HighsInt)ARstart.size())
+            continue;
+          double ru = mipsolver.model_->row_upper_[row];
+          double rl = mipsolver.model_->row_lower_[row];
+          double a = 0.0;
+          for (HighsInt k = ARstart[row]; k < ARstart[row + 1]; ++k)
+            a += ARvalue[k] * sol[ARindex[k]];
+          double resid;
+          HighsBoundType bt;
+          double bv;
+          if (rl <= -kHighsInf) {  // <= row: force row_lower up to row_upper
+            resid = ru - a;
+            bt = HighsBoundType::kLower;
+            bv = ru;
+          } else if (ru >= kHighsInf) {  // >= row: force row_upper down to lower
+            resid = a - rl;
+            bt = HighsBoundType::kUpper;
+            bv = rl;
+          } else {  // ranged: force to the nearer side
+            double du = ru - a, dl = a - rl;
+            if (du <= dl) {
+              resid = du;
+              bt = HighsBoundType::kLower;
+              bv = ru;
+            } else {
+              resid = dl;
+              bt = HighsBoundType::kUpper;
+              bv = rl;
+            }
+          }
+          // Per-part test: branch only if both the residual and dual are
+          // nonzero (by magnitude); the product is used only for scoring.
+          if (std::min(std::fabs(resid), std::fabs(sol[lam])) <=
+              mipsolver.mipdata_->feastol)
+            continue;
+          double prod = std::fabs(resid) * std::fabs(sol[lam]);
+          if (prod > best_score) {
+            best_score = prod;
+            best_is_row = true;
+            best_row = row;
+            best_lam = lam;
+            best_row_boundval = bv;
+            best_row_boundtype = bt;
+            best_row_point = a;
+          }
+        }
+      }
+      if (best_is_row) {
+        currnode.branchingdecision.column = best_row;
+        currnode.branchingdecision.boundtype = best_row_boundtype;
+        currnode.branchingdecision.boundval = best_row_boundval;
+        currnode.branchingdecision.isRow = true;
+        currnode.branching_point = best_row_point;
+        currnode.compl_sibling_col = best_lam;
+        currnode.compl_sibling_branching_point = sol[best_lam];
+        currnode.other_child_lb = childLb;
+      } else if (best_s != -1) {
         currnode.branchingdecision.column = best_s;
         currnode.branchingdecision.boundtype = HighsBoundType::kUpper;
         currnode.branchingdecision.boundval = 0.0;
+        currnode.branchingdecision.isRow = false;
         currnode.branching_point = sol[best_s];
         currnode.compl_sibling_col = best_lam;
         currnode.compl_sibling_branching_point = sol[best_lam];
@@ -1623,9 +1745,12 @@ bool HighsSearch::backtrack(bool recoverBasis) {
     HighsInt domchgPos = localdom.getDomainChangeStack().size();
     if (currnode.compl_sibling_col != -1) {
       // Complementarity branch: second child fixes the sibling (dual) variable.
+      // Reset isRow: the dual side is always a column bound change even when the
+      // primal-tight side was a row-active branch.
       currnode.branchingdecision.column = currnode.compl_sibling_col;
       currnode.branchingdecision.boundtype = HighsBoundType::kUpper;
       currnode.branchingdecision.boundval = 0.0;
+      currnode.branchingdecision.isRow = false;
       currnode.branching_point = currnode.compl_sibling_branching_point;
       currnode.compl_sibling_col = -1;
       currnode.compl_sibling_branching_point = 0.0;
@@ -1757,9 +1882,12 @@ bool HighsSearch::backtrackPlunge(HighsNodeQueue& nodequeue) {
     double nodeScore;
     if (currnode.compl_sibling_col != -1) {
       // Complementarity branch: second child fixes the sibling (dual) variable.
+      // Reset isRow: the dual side is always a column bound change even when the
+      // primal-tight side was a row-active branch.
       currnode.branchingdecision.column = currnode.compl_sibling_col;
       currnode.branchingdecision.boundtype = HighsBoundType::kUpper;
       currnode.branchingdecision.boundval = 0.0;
+      currnode.branchingdecision.isRow = false;
       currnode.branching_point = currnode.compl_sibling_branching_point;
       currnode.compl_sibling_col = -1;
       currnode.compl_sibling_branching_point = 0.0;

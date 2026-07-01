@@ -51,6 +51,12 @@ class HighsLp {
   // Triggers MIP solver routing and native complementarity branching.
   std::vector<std::pair<HighsInt, HighsInt>> complementarity_pairs_;
 
+  // Row-based complementarity pairs (row_i, lambda_i) requiring the residual of
+  // inequality row_i to be complementary to dual column lambda_i.  Branching
+  // forces the row to equality (row-active) or fixes lambda_i to zero; no slack
+  // column is introduced.  See HighsDomain row-active branching.
+  std::vector<std::pair<HighsInt, HighsInt>> complementarity_row_pairs_;
+
   HighsNameHash col_hash_;
   HighsNameHash row_hash_;
 

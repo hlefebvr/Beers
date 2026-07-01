@@ -1098,6 +1098,14 @@ class Highs {
    */
   HighsStatus addComplementarityPair(HighsInt s_col, HighsInt lam_col);
 
+  /**
+   * @brief Registers a row-based complementarity pair (row, lam_col): the
+   * residual of inequality `row` is complementary to dual column `lam_col`.
+   * Branching forces the row to equality or fixes lam_col to zero, with no
+   * slack column introduced.
+   */
+  HighsStatus addComplementarityRowPair(HighsInt row, HighsInt lam_col);
+
   HighsStatus ensureColwise() {
     this->model_.lp_.ensureColwise();
     return HighsStatus::kOk;

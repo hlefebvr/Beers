@@ -485,6 +485,16 @@ class HighsDomain {
     changedrows_.clear();
   }
 
+  // True if any row-active branching change is on the domain-change stack.
+  // Callers that build conflicts/cuts from the domain must skip them: the
+  // column-literal conflict machinery and dual proofs cannot represent a
+  // node-local row-bound tightening, so the derived cut would be invalid.
+  bool hasRowChangeOnStack() const {
+    for (const HighsDomainChange& c : domchgstack_)
+      if (c.isRow) return true;
+    return false;
+  }
+
   void addCutpool(HighsCutPool& cutpool);
 
   void addConflictPool(HighsConflictPool& conflictPool);
@@ -503,6 +513,10 @@ class HighsDomain {
     // λ_i to 0) are decisions on continuous variables that must reach the LP solver.
     for (const auto& pair : mipsolver->model_->complementarity_pairs_) {
       if (changedcolsflags_[pair.first] == 2) changedcolsflags_[pair.first] = 1;
+      if (changedcolsflags_[pair.second] == 2) changedcolsflags_[pair.second] = 1;
+    }
+    // Likewise protect the dual column of each row-based complementarity pair.
+    for (const auto& pair : mipsolver->model_->complementarity_row_pairs_) {
       if (changedcolsflags_[pair.second] == 2) changedcolsflags_[pair.second] = 1;
     }
 

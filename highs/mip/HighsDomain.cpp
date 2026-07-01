@@ -2479,6 +2479,10 @@ bool HighsDomain::propagate() {
           // complementarity branching, which tightens row_upper_/row_lower_,
           // propagates to implied column bounds.  These equal the model row
           // bounds for every row that has not been branched on.
+          // Use the node-local (mutable) row bounds so that row-active
+          // complementarity branching, which tightens row_upper_/row_lower_,
+          // propagates to implied column bounds.  These equal the model row
+          // bounds for every row that has not been branched on.
           if (row_upper_[i] != kHighsInf &&
               (activitymaxinf_[i] != 0 ||
                activitymax_[i] > row_upper_[i] + mipsolver->mipdata_->feastol)) {

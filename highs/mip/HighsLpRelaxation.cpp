@@ -243,6 +243,7 @@ void HighsLpRelaxation::loadModel() {
     lprows.push_back(LpRow::model(i));
   lpmodel.integrality_.clear();
   lpmodel.complementarity_pairs_.clear();
+  lpmodel.complementarity_row_pairs_.clear();
   HighsInt num_col = lpmodel.num_col_;
   lpsolver.clearSolver();
   lpsolver.clearModel();

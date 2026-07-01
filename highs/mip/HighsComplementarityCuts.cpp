@@ -66,6 +66,14 @@ void HighsComplementarityCuts::separateLpSolution(
   const auto& pairs = mip.model_->complementarity_pairs_;
   if (pairs.empty()) return;
 
+  // This intersection-cut derivation supports only column-based pairs.  With
+  // row-based (constraint) complementarity, row-active branching tightens LL
+  // rows to equalities in the node LP; the cut derived from that basis is not
+  // valid on the rest of the subtree and can cut off the true optimum.  Skip
+  // complementarity cuts when row pairs are present -- making them row-aware
+  // is future work.
+  if (!mip.model_->complementarity_row_pairs_.empty()) return;
+
   // Respect the enable/disable flag and frequency setting.
   if (!mip.options_mip_->mip_complementarity_cuts) return;
 
