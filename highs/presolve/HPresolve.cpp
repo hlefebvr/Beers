@@ -1063,6 +1063,10 @@ void HPresolve::shrinkProblem(HighsPostsolveStack& postsolve_stack) {
 
 HPresolve::Result HPresolve::dominatedColumns(
     HighsPostsolveStack& postsolve_stack) {
+  // Dual reduction: unsound when complementarity is enforced outside the LP
+  // (see hasComplementarity()). Domination fixes columns from the (leader)
+  // objective / column duals, which do not govern the follower/dual columns.
+  if (hasComplementarity()) return Result::kOk;
   // See section 6.4 "Dominated columns", Achterberg et al., Presolve Reductions
   // in Mixed Integer Programming, INFORMS Journal on Computing 32(2):473-506.
   // See also Gamrath, G., Koch, T., Martin, A. et al., Progress in presolving
@@ -3418,8 +3422,12 @@ HPresolve::Result HPresolve::singletonCol(HighsPostsolveStack& postsolve_stack,
   // column if that is the case.  Never substitute out a complementarity-pair
   // column, nor use a complementarity row as the pivot row (it would be
   // removed): both must survive presolve.
+  // The "implied free" test here uses isDualImpliedFree (a dual reduction),
+  // so it is unsound when complementarity is enforced outside the LP relaxation
+  // (it can substitute out a non-member column via a stationarity/dual row on
+  // the basis of leader-objective duals). See hasComplementarity().
   if (isDualImpliedFree(row) && isImpliedFree(col) && !isComplMember(col) &&
-      !isComplRow(row) &&
+      !isComplRow(row) && !hasComplementarity() &&
       analysis_.allow_rule_[kPresolveRuleFreeColSubstitution]) {
     if (model->integrality_[col] == HighsVarType::kInteger) {
       StatusResult impliedIntegral = isImpliedIntegral(col);
@@ -4559,6 +4567,10 @@ HPresolve::Result HPresolve::detectDominatedCol(
     HighsPostsolveStack& postsolve_stack, HighsInt col,
     bool handleSingletonRows) {
   assert(!colDeleted[col]);
+
+  // Dual reduction (dominated / forcing column): unsound when complementarity
+  // is enforced outside the LP relaxation. See hasComplementarity().
+  if (hasComplementarity()) return Result::kOk;
 
   // get bounds on column dual
   double colDualUpper =
@@ -6094,7 +6106,10 @@ HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
           HPRESOLVE_CHECKED_CALL(removeDependentEquations(postsolve_stack));
           dependentEquationsCalled = true;
         }
-        if (analysis_.allow_rule_[kPresolveRuleDependentFreeCols])
+        // removeDependentFreeCols is a dual reduction (free columns via dual
+        // reasoning); unsound under complementarity. See hasComplementarity().
+        if (analysis_.allow_rule_[kPresolveRuleDependentFreeCols] &&
+            !hasComplementarity())
           HPRESOLVE_CHECKED_CALL(removeDependentFreeCols(postsolve_stack));
         if (problemSizeReduction() > 0.05) continue;
       }
