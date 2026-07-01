@@ -874,6 +874,8 @@ void HPresolve::shrinkProblem(HighsPostsolveStack& postsolve_stack) {
         if (have_col_names)
           model->col_names_[newColIndex[i]] = std::move(model->col_names_[i]);
         changedColFlag[newColIndex[i]] = changedColFlag[i];
+        if (!colComplMember.empty())
+          colComplMember[newColIndex[i]] = colComplMember[i];
       }
     }
   }
@@ -891,6 +893,7 @@ void HPresolve::shrinkProblem(HighsPostsolveStack& postsolve_stack) {
   colsize.resize(model->num_col_);
   if (have_col_names) model->col_names_.resize(model->num_col_);
   changedColFlag.resize(model->num_col_);
+  if (!colComplMember.empty()) colComplMember.resize(model->num_col_);
   numDeletedCols = 0;
   HighsInt oldNumRow = model->num_row_;
   const bool have_row_names = model->row_names_.size() > 0;
@@ -922,6 +925,10 @@ void HPresolve::shrinkProblem(HighsPostsolveStack& postsolve_stack) {
         if (have_row_names)
           model->row_names_[newRowIndex[i]] = std::move(model->row_names_[i]);
         changedRowFlag[newRowIndex[i]] = changedRowFlag[i];
+        if (!rowComplMember.empty()) {
+          rowComplMember[newRowIndex[i]] = rowComplMember[i];
+          rowComplDual[newRowIndex[i]] = rowComplDual[i];
+        }
       }
     }
   }
@@ -937,6 +944,9 @@ void HPresolve::shrinkProblem(HighsPostsolveStack& postsolve_stack) {
       rowDualLowerSource[i] = newColIndex[rowDualLowerSource[i]];
     if (rowDualUpperSource[i] != -1)
       rowDualUpperSource[i] = newColIndex[rowDualUpperSource[i]];
+    // rowComplDual holds a *column* index (the pair's dual col); remap its value
+    if (!rowComplMember.empty() && rowComplDual[i] != -1)
+      rowComplDual[i] = newColIndex[rowComplDual[i]];
   }
 
   for (HighsInt i = 0; i != model->num_col_; ++i) {
@@ -974,6 +984,10 @@ void HPresolve::shrinkProblem(HighsPostsolveStack& postsolve_stack) {
   rowsizeImplInt.resize(model->num_row_);
   if (have_row_names) model->row_names_.resize(model->num_row_);
   changedRowFlag.resize(model->num_row_);
+  if (!rowComplMember.empty()) {
+    rowComplMember.resize(model->num_row_);
+    rowComplDual.resize(model->num_row_);
+  }
 
   numDeletedRows = 0;
   postsolve_stack.compressIndexMaps(newRowIndex, newColIndex);
@@ -1028,6 +1042,34 @@ void HPresolve::shrinkProblem(HighsPostsolveStack& postsolve_stack) {
   eqiters.assign(model->num_row_, equations.end());
   for (HighsInt i = 0; i != model->num_row_; ++i) {
     if (isEquation(i)) eqiters[i] = equations.emplace(rowsize[i], i).first;
+  }
+
+  // Remap the complementarity pair vectors to the shrunk indices so that
+  // complementarityBoundTighten (which iterates them during presolve) keeps
+  // referring to the correct columns/rows. A pair whose member was removed is
+  // dropped (its complementarity is trivially satisfied). The final
+  // presolved-model pairs are rebuilt from the original model in
+  // remapComplementarityPairs, so this only needs to keep in-presolve state
+  // consistent.
+  if (!model->complementarity_pairs_.empty()) {
+    std::vector<std::pair<HighsInt, HighsInt>> remapped;
+    remapped.reserve(model->complementarity_pairs_.size());
+    for (const auto& [s_col, lam_col] : model->complementarity_pairs_) {
+      const HighsInt ns = newColIndex[s_col];
+      const HighsInt nl = newColIndex[lam_col];
+      if (ns != -1 && nl != -1) remapped.push_back({ns, nl});
+    }
+    model->complementarity_pairs_ = std::move(remapped);
+  }
+  if (!model->complementarity_row_pairs_.empty()) {
+    std::vector<std::pair<HighsInt, HighsInt>> remapped;
+    remapped.reserve(model->complementarity_row_pairs_.size());
+    for (const auto& [row, lam_col] : model->complementarity_row_pairs_) {
+      const HighsInt nr = newRowIndex[row];
+      const HighsInt nl = newColIndex[lam_col];
+      if (nr != -1 && nl != -1) remapped.push_back({nr, nl});
+    }
+    model->complementarity_row_pairs_ = std::move(remapped);
   }
 
   if (mipsolver != nullptr) {
