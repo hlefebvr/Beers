@@ -4773,6 +4773,13 @@ HPresolve::Result HPresolve::dualFixing(HighsPostsolveStack& postsolve_stack,
   // INFORMS Journal on Computing 32(2):473-506.
   assert(!colDeleted[col]);
 
+  // Dual reduction: unsound when complementarity is enforced outside the LP
+  // (see hasComplementarity()). Dual fixing/substitution/bound strengthening
+  // argue from the (leader) objective and reduced costs, which do not govern
+  // the bilevel optimum; this is the reduction SOS/complementarity locks
+  // disable in CPLEX/SCIP.
+  if (hasComplementarity()) return Result::kOk;
+
   // return if variable is already fixed
   if (model->col_lower_[col] == model->col_upper_[col]) return Result::kOk;
 
@@ -5086,6 +5093,10 @@ HPresolve::Result HPresolve::singletonColStuffing(
   // singleton column stuffing
   // see Gamrath, G., Koch, T., Martin, A. et al., Progress in presolving
   // for mixed integer programming, Math. Prog. Comp. 7, 367–398 (2015).
+
+  // Dual reduction (stuffing argues from the objective): unsound when
+  // complementarity is enforced outside the LP. See hasComplementarity().
+  if (hasComplementarity()) return Result::kOk;
 
   // count number of fixed columns
   HighsInt numFixedCols = 0;
