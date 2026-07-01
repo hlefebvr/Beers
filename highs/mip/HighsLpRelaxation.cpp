@@ -41,7 +41,7 @@ void HighsLpRelaxation::getCutPool(HighsInt& num_col, HighsInt& num_cut,
     cut_upper[cut_num] = lp.row_upper_[iRow];
     cut_num++;
   }
-  assert(cut_num == num_cut);
+  num_cut = cut_num;
 
   cut_matrix.num_col_ = lp.num_col_;
   cut_matrix.num_row_ = num_cut;
@@ -137,10 +137,13 @@ double HighsLpRelaxation::slackLower(HighsInt row) const {
     case LpRow::kCutPool:
       return mipsolver.mipdata_->domain.getMinCutActivity(
           mipsolver.mipdata_->cutpool, lprows[row].index);
-    case LpRow::kModel:
+    case LpRow::kModel: {
       double rowlower = rowLower(row);
       if (rowlower != -kHighsInf) return rowlower;
       return mipsolver.mipdata_->domain.getMinActivity(lprows[row].index);
+    }
+    case LpRow::kLocal:
+      return lpsolver.getLp().row_lower_[row];
   };
 
   assert(false);
@@ -155,6 +158,8 @@ double HighsLpRelaxation::slackUpper(HighsInt row) const {
     case LpRow::kModel:
       if (rowupper != kHighsInf) return rowupper;
       return mipsolver.mipdata_->domain.getMaxActivity(lprows[row].index);
+    case LpRow::kLocal:
+      return rowupper;
   };
 
   assert(false);
@@ -202,6 +207,8 @@ HighsLpRelaxation::HighsLpRelaxation(const HighsMipSolver& mipsolver)
 HighsLpRelaxation::HighsLpRelaxation(const HighsLpRelaxation& other)
     : mipsolver(other.mipsolver),
       lprows(other.lprows),
+      localCutInds_(other.localCutInds_),
+      localCutVals_(other.localCutVals_),
       fractionalints(other.fractionalints),
       objective(other.objective),
       basischeckpoint(other.basischeckpoint),
@@ -527,6 +534,7 @@ void HighsLpRelaxation::removeObsoleteRows(bool notifyPool) {
 
   HighsInt ndelcuts = 0;
   for (HighsInt i = nummodelrows; i != nlprows; ++i) {
+    if (lprows[i].origin == LpRow::Origin::kLocal) continue;
     assert(lprows[i].origin == LpRow::Origin::kCutPool);
     if (lpsolver.getBasis().row_status[i] == HighsBasisStatus::kBasic) {
       if (ndelcuts == 0) deletemask.resize(nlprows);
@@ -537,6 +545,52 @@ void HighsLpRelaxation::removeObsoleteRows(bool notifyPool) {
   }
 
   removeCuts(ndelcuts, deletemask);
+}
+
+HighsInt HighsLpRelaxation::numLocalCutRows() const {
+  HighsInt count = 0;
+  for (const auto& row : lprows)
+    if (row.origin == LpRow::Origin::kLocal) ++count;
+  return count;
+}
+
+void HighsLpRelaxation::addLocalCut(const HighsInt* Rindex,
+                                     const double* Rvalue, HighsInt Rlen,
+                                     double rhs) {
+  status = Status::kNotSet;
+  currentbasisstored = false;
+  basischeckpoint.reset();
+  LpRow lrow = LpRow::local();
+  lrow.index = (HighsInt)localCutInds_.size();
+  lprows.push_back(lrow);
+  localCutInds_.emplace_back(Rindex, Rindex + Rlen);
+  localCutVals_.emplace_back(Rvalue, Rvalue + Rlen);
+  // Intersection cut: ∑ coeff * x ≥ rhs (lower-bound constraint).
+  bool ok =
+      lpsolver.addRow(rhs, kHighsInf, Rlen, Rindex, Rvalue) == HighsStatus::kOk;
+  assert(ok);
+  (void)ok;
+}
+
+void HighsLpRelaxation::removeLocalCutsAfter(HighsInt keepCount) {
+  HighsInt nlprows = (HighsInt)lprows.size();
+  HighsInt ndelcuts = 0;
+  HighsInt localIdx = 0;
+  std::vector<HighsInt> deletemask;
+  for (HighsInt i = 0; i < nlprows; ++i) {
+    if (lprows[i].origin != LpRow::Origin::kLocal) continue;
+    if (localIdx >= keepCount) {
+      if (ndelcuts == 0) deletemask.resize(nlprows);
+      ++ndelcuts;
+      deletemask[i] = 1;
+    }
+    ++localIdx;
+  }
+  if (ndelcuts > 0) {
+    localCutInds_.resize(keepCount);
+    localCutVals_.resize(keepCount);
+    removeCuts(ndelcuts, deletemask);
+  }
 }
 
 void HighsLpRelaxation::removeCuts(HighsInt ndelcuts,
@@ -589,6 +643,8 @@ void HighsLpRelaxation::removeCuts() {
       mipsolver.mipdata_->cutpool.lpCutRemoved(lprows[i].index);
   }
   lprows.resize(modelrows);
+  localCutInds_.clear();
+  localCutVals_.clear();
   assert(lpsolver.getLp().num_row_ ==
          (HighsInt)lpsolver.getLp().row_lower_.size());
 }
@@ -624,6 +680,7 @@ void HighsLpRelaxation::performAging(bool deleteRows) {
 
   HighsInt ndelcuts = 0;
   for (HighsInt i = nummodelrows; i != nlprows; ++i) {
+    if (lprows[i].origin == LpRow::Origin::kLocal) continue;
     assert(lprows[i].origin == LpRow::Origin::kCutPool);
     if (lpsolver.getBasis().row_status[i] == HighsBasisStatus::kBasic) {
       lprows[i].age += (deleteRows || lprows[i].age != 0);
@@ -655,6 +712,7 @@ void HighsLpRelaxation::resetAges() {
   HighsInt nummodelrows = getNumModelRows();
 
   for (HighsInt i = nummodelrows; i != nlprows; ++i) {
+    if (lprows[i].origin == LpRow::Origin::kLocal) continue;
     assert(lprows[i].origin == LpRow::Origin::kCutPool);
     if (lpsolver.getBasis().row_status[i] != HighsBasisStatus::kBasic &&
         std::abs(lpsolver.getSolution().row_dual[i]) >

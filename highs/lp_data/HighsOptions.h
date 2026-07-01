@@ -508,6 +508,8 @@ struct HighsOptionsStruct {
   HighsInt mip_lifting_for_probing;
   bool mip_allow_cut_separation_at_nodes;
   bool mip_complementarity_cuts;
+  bool mip_complementarity_root_cuts;
+  bool mip_complementarity_node_cuts;
   HighsInt mip_complementarity_cut_limit;
   HighsInt mip_complementarity_cut_frequency;
 
@@ -677,6 +679,8 @@ struct HighsOptionsStruct {
         // clang-format off
         mip_allow_cut_separation_at_nodes(true),
         mip_complementarity_cuts(true),
+        mip_complementarity_root_cuts(false),
+        mip_complementarity_node_cuts(true),
         mip_complementarity_cut_limit(10),
         mip_complementarity_cut_frequency(1) {};
   // clang-format on
@@ -1279,6 +1283,22 @@ class HighsOptions : public HighsOptionsStruct {
         "in LP-LP bilevel problems. Has no effect when no complementarity pairs "
         "are present.",
         advanced, &mip_complementarity_cuts, true);
+    records.push_back(record_bool);
+
+    record_bool = new OptionRecordBool(
+        "mip_complementarity_root_cuts",
+        "Whether to also generate complementarity intersection cuts at the root "
+        "node. Disabled by default because root cuts do not improve the dual "
+        "bound on typical LP-LP bilevel instances (the upper-level objective "
+        "does not directly penalise complementarity violations).",
+        advanced, &mip_complementarity_root_cuts, false);
+    records.push_back(record_bool);
+
+    record_bool = new OptionRecordBool(
+        "mip_complementarity_node_cuts",
+        "Whether to generate complementarity intersection cuts at interior B&B "
+        "nodes (as locally valid cuts). Enabled by default.",
+        advanced, &mip_complementarity_node_cuts, true);
     records.push_back(record_bool);
 
     record_int = new OptionRecordInt(

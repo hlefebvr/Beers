@@ -68,11 +68,17 @@ void HighsComplementarityCuts::separateLpSolution(
 
   // Respect the enable/disable flag and frequency setting.
   if (!mip.options_mip_->mip_complementarity_cuts) return;
+
+  const bool atRoot = (mip.mipdata_->num_nodes == 0);
+  if (atRoot && !mip.options_mip_->mip_complementarity_root_cuts) return;
+  if (!atRoot && !mip.options_mip_->mip_complementarity_node_cuts) return;
+
   const HighsInt freq = mip.options_mip_->mip_complementarity_cut_frequency;
   if (freq <= 0) return;
   if (freq > 1 && (mip.mipdata_->num_nodes % freq) != 0) return;
 
-  if (cutpool.getNumAvailableCuts() > mip.options_mip_->mip_pool_soft_limit)
+  if (atRoot &&
+      cutpool.getNumAvailableCuts() > mip.options_mip_->mip_pool_soft_limit)
     return;
 
   const HighsSolution& sol = lp.getSolution();
@@ -110,18 +116,28 @@ void HighsComplementarityCuts::separateLpSolution(
     if (r_s < 0 || r_l < 0) continue;
     violated.push_back({col_s, col_l, r_s, r_l, s_val * l_val});
   }
+  const HighsInt cut_limit = mip.options_mip_->mip_complementarity_cut_limit > 0
+                                 ? mip.options_mip_->mip_complementarity_cut_limit
+                                 : kDefaultCutLimit;
+
   if (violated.empty()) return;
 
-  // Process most-violated pairs first, capped at kMaxCutsPerRound.
+  // Process most-violated pairs first.
+  // At the root node (num_nodes == 0) use a larger cap (100) for aggressive
+  // root cutting; at interior nodes use the configured cut_limit.
   std::sort(violated.begin(), violated.end(),
             [](const ViolatedPair& a, const ViolatedPair& b) {
               return a.violation > b.violation;
             });
-  const HighsInt cut_limit = mip.options_mip_->mip_complementarity_cut_limit > 0
-                                 ? mip.options_mip_->mip_complementarity_cut_limit
-                                 : kDefaultCutLimit;
-  if ((HighsInt)violated.size() > cut_limit)
-    violated.resize(cut_limit);
+
+  const HighsInt n_violated = static_cast<HighsInt>(violated.size());
+  const HighsInt effective_limit =
+      (atRoot && mip.options_mip_->mip_complementarity_root_cuts)
+          ? HighsInt{100}
+          : cut_limit;
+
+  if (n_violated > effective_limit)
+    violated.resize(effective_limit);
 
   // Reusable dense buffers.
   std::vector<double> tableau_row_s(numCol), tableau_row_l(numCol);
@@ -269,10 +285,27 @@ void HighsComplementarityCuts::separateLpSolution(
     }
     if (cut_inds.empty()) continue;
 
-    cutpool.addCut(mip, cut_inds.data(), cut_vals.data(),
-                   static_cast<HighsInt>(cut_inds.size()), cut_rhs,
-                   /*integral=*/false, /*propagate=*/true,
-                   /*extractCliques=*/false);
+    // Normalize by max coefficient to improve LP numerical conditioning.
+    double maxc = 0.0;
+    for (double v : cut_vals) maxc = std::max(maxc, std::abs(v));
+    if (maxc > 1e-10) {
+      for (double& v : cut_vals) v /= maxc;
+      cut_rhs /= maxc;
+    }
+
+    if (atRoot) {
+      // Intersection cut is a'x >= rhs; cut pool stores as a'x <= rhs.
+      // Negate to get -a'x <= -rhs (equivalent).
+      for (double& v : cut_vals) v = -v;
+      cutpool.addCut(mip, cut_inds.data(), cut_vals.data(),
+                     static_cast<HighsInt>(cut_inds.size()), -cut_rhs,
+                     /*integral=*/false, /*propagate=*/false,
+                     /*extractCliques=*/false);
+      for (double& v : cut_vals) v = -v;
+    } else {
+      lpRelaxation.addLocalCut(cut_inds.data(), cut_vals.data(),
+                               static_cast<HighsInt>(cut_inds.size()), cut_rhs);
+    }
     ++cutsAdded;
   }
   (void)cutsAdded;

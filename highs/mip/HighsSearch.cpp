@@ -124,6 +124,7 @@ void HighsSearch::setRENSNeighbourhood(const std::vector<double>& lpsol) {
 void HighsSearch::createNewNode() {
   nodestack.emplace_back();
   nodestack.back().domgchgStackPos = localdom.getDomainChangeStack().size();
+  nodestack.back().localCutStart = lp ? lp->numLocalCutRows() : 0;
 }
 
 void HighsSearch::cutoffNode() { nodestack.back().opensubtrees = 0; }
@@ -153,6 +154,7 @@ void HighsSearch::branchDownwards(HighsInt col, double newub,
       currnode.lower_bound, currnode.estimate, currnode.nodeBasis,
       passStabilizerToChildNode ? currnode.stabilizerOrbits : nullptr);
   nodestack.back().domgchgStackPos = domchgPos;
+  nodestack.back().localCutStart = lp ? lp->numLocalCutRows() : 0;
 }
 
 void HighsSearch::branchUpwards(HighsInt col, double newlb,
@@ -176,6 +178,7 @@ void HighsSearch::branchUpwards(HighsInt col, double newlb,
       currnode.lower_bound, currnode.estimate, currnode.nodeBasis,
       passStabilizerToChildNode ? currnode.stabilizerOrbits : nullptr);
   nodestack.back().domgchgStackPos = domchgPos;
+  nodestack.back().localCutStart = lp ? lp->numLocalCutRows() : 0;
 }
 
 void HighsSearch::addBoundExceedingConflict() {
@@ -836,6 +839,7 @@ void HighsSearch::resetLocalDomain() {
 }
 
 void HighsSearch::installNode(HighsNodeQueue::OpenNode&& node) {
+  if (lp) lp->removeLocalCutsAfter(0);
   localdom.setDomainChangeStack(node.domchgstack, node.branchings);
   bool globalSymmetriesValid = true;
   if (mipsolver.mipdata_->globalOrbits) {
@@ -857,6 +861,7 @@ void HighsSearch::installNode(HighsNodeQueue::OpenNode&& node) {
   nodestack.emplace_back(
       node.lower_bound, node.estimate, nullptr,
       globalSymmetriesValid ? mipsolver.mipdata_->globalOrbits : nullptr);
+  nodestack.back().localCutStart = 0;
   subrootsol.clear();
   depthoffset = node.depth - 1;
 }
@@ -1546,6 +1551,7 @@ HighsSearch::NodeResult HighsSearch::branch() {
       currnode.nodeBasis,
       passStabilizerToChildNode ? currnode.stabilizerOrbits : nullptr);
   nodestack.back().domgchgStackPos = domchgPos;
+  nodestack.back().localCutStart = lp ? lp->numLocalCutRows() : 0;
 
   return NodeResult::kBranched;
 }
@@ -1561,6 +1567,7 @@ bool HighsSearch::backtrack(bool recoverBasis) {
       if (nodestack.size() == 1) {
         if (recoverBasis && nodestack.back().nodeBasis)
           lp->setStoredBasis(std::move(nodestack.back().nodeBasis));
+        lp->removeLocalCutsAfter(nodestack.back().localCutStart);
         nodestack.pop_back();
         localdom.backtrackToGlobal();
         lp->flushDomain(localdom);
@@ -1568,6 +1575,7 @@ bool HighsSearch::backtrack(bool recoverBasis) {
         return false;
       }
 
+      lp->removeLocalCutsAfter(nodestack.back().localCutStart);
       nodestack.pop_back();
 #ifndef NDEBUG
       HighsDomainChange branchchg =
@@ -1665,6 +1673,7 @@ bool HighsSearch::backtrack(bool recoverBasis) {
 
     lp->flushDomain(localdom);
     nodestack.back().domgchgStackPos = domchgPos;
+    nodestack.back().localCutStart = lp ? lp->numLocalCutRows() : 0;
     break;
   }
 
@@ -1692,6 +1701,7 @@ bool HighsSearch::backtrackPlunge(HighsNodeQueue& nodequeue) {
       if (nodestack.size() == 1) {
         if (nodestack.back().nodeBasis)
           lp->setStoredBasis(std::move(nodestack.back().nodeBasis));
+        lp->removeLocalCutsAfter(nodestack.back().localCutStart);
         nodestack.pop_back();
         localdom.backtrackToGlobal();
         lp->flushDomain(localdom);
@@ -1699,6 +1709,7 @@ bool HighsSearch::backtrackPlunge(HighsNodeQueue& nodequeue) {
         return false;
       }
 
+      lp->removeLocalCutsAfter(nodestack.back().localCutStart);
       nodestack.pop_back();
 #ifndef NDEBUG
       HighsDomainChange branchchg =
@@ -1854,6 +1865,7 @@ bool HighsSearch::backtrackPlunge(HighsNodeQueue& nodequeue) {
 
     lp->flushDomain(localdom);
     nodestack.back().domgchgStackPos = domchgPos;
+    nodestack.back().localCutStart = lp ? lp->numLocalCutRows() : 0;
     break;
   }
 
@@ -1872,6 +1884,7 @@ bool HighsSearch::backtrackUntilDepth(HighsInt targetDepth) {
 
   while (nodestack.back().opensubtrees == 0) {
     depthoffset += nodestack.back().skipDepthCount;
+    if (lp) lp->removeLocalCutsAfter(nodestack.back().localCutStart);
     nodestack.pop_back();
 
 #ifndef NDEBUG
@@ -1921,6 +1934,7 @@ bool HighsSearch::backtrackUntilDepth(HighsInt targetDepth) {
 
   lp->flushDomain(localdom);
   nodestack.back().domgchgStackPos = domchgPos;
+  nodestack.back().localCutStart = lp ? lp->numLocalCutRows() : 0;
   if (nodestack.back().nodeBasis &&
       (HighsInt)nodestack.back().nodeBasis->row_status.size() ==
           lp->getLp().num_row_)

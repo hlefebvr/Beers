@@ -1942,9 +1942,17 @@ void HighsMipSolverData::evaluateRootNode() {
   const bool compute_analytic_centre = true;
   if (!compute_analytic_centre) printf("NOT COMPUTING ANALYTIC CENTRE!\n");
   HighsInt maxSepaRounds = mipsolver.submip ? 5 : kHighsIInf;
-  if (numRestarts == 0)
+  if (numRestarts == 0) {
+    // For LP-LP bilevel (no integer vars, only complementarity pairs),
+    // maxTreeSizeLog2 == 0 → 2*sqrt(0) == 0 → no root separation rounds.
+    // Use the number of complementarity pairs to bound the tree size instead.
+    const HighsInt effectiveLog2 =
+        maxTreeSizeLog2 > 0
+            ? maxTreeSizeLog2
+            : (HighsInt)mipsolver.model_->complementarity_pairs_.size();
     maxSepaRounds =
-        std::min(HighsInt(2 * std::sqrt(maxTreeSizeLog2)), maxSepaRounds);
+        std::min(HighsInt(2 * std::sqrt(effectiveLog2)), maxSepaRounds);
+  }
   std::unique_ptr<SymmetryDetectionData> symData;
   highs::parallel::TaskGroup tg;
   HighsMipAnalysis& analysis = mipsolver.analysis_;
@@ -2118,8 +2126,31 @@ restart:
   HighsSeparation sepa(mipsolver);
   sepa.setLpRelaxation(&lp);
 
-  while (lp.scaledOptimal(status) && !lp.getFractionalIntegers().empty() &&
-         stall < 3) {
+  // For LP-LP bilevel: no integer vars → getFractionalIntegers() is always empty.
+  // Also trigger root separation when complementarity pairs are violated.
+  // Root separation only fires when mip_complementarity_root_cuts=true
+  // (mip_complementarity_root_cuts=true also raises the stall limit to 25).
+  auto hasViolatedComplementarityPairs = [&]() -> bool {
+    if (!mipsolver.options_mip_->mip_complementarity_root_cuts) return false;
+    const auto& pairs = mipsolver.model_->complementarity_pairs_;
+    if (pairs.empty() || !mipsolver.options_mip_->mip_complementarity_cuts)
+      return false;
+    const auto& sol = lp.getLpSolver().getSolution();
+    const double ftol = mipsolver.mipdata_->feastol;
+    for (const auto& [cs, cl] : pairs)
+      if (sol.col_value[cs] > ftol && sol.col_value[cl] > ftol) return true;
+    return false;
+  };
+
+  // mip_complementarity_root_cuts=true:  25 rounds (aggressive root cutting).
+  // mip_complementarity_root_cuts=false:  3 rounds (standard, but complementarity
+  //   root separation is disabled via hasViolatedComplementarityPairs anyway).
+  const HighsInt rootStallLimit =
+      mipsolver.options_mip_->mip_complementarity_root_cuts ? 25 : 3;
+  while (lp.scaledOptimal(status) &&
+         (!lp.getFractionalIntegers().empty() ||
+          hasViolatedComplementarityPairs()) &&
+         stall < rootStallLimit) {
     printDisplayLine();
 
     if (checkLimits()) {

@@ -8,8 +8,11 @@
 #ifndef HIGHS_LP_RELAXATION_H_
 #define HIGHS_LP_RELAXATION_H_
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <memory>
+#include <vector>
 
 #include "Highs.h"
 #include "mip/HighsMipSolver.h"
@@ -36,6 +39,7 @@ class HighsLpRelaxation {
     enum Origin {
       kModel,
       kCutPool,
+      kLocal,
     };
 
     Origin origin;
@@ -53,12 +57,18 @@ class HighsLpRelaxation {
 
     static LpRow cut(HighsInt index) { return LpRow{kCutPool, index, 0}; }
     static LpRow model(HighsInt index) { return LpRow{kModel, index, 0}; }
+    static LpRow local() { return LpRow{kLocal, -1, 0}; }
   };
 
   const HighsMipSolver& mipsolver;
   Highs lpsolver;
 
   std::vector<LpRow> lprows;
+
+  // Data storage for locally-valid cuts (not kept in global pool).
+  // lprows[i].index for kLocal rows is the index into these vectors.
+  std::vector<std::vector<HighsInt>> localCutInds_;
+  std::vector<std::vector<double>> localCutVals_;
 
   std::vector<std::pair<HighsInt, double>> fractionalints;
   std::vector<double> dualproofvals;
@@ -150,6 +160,14 @@ class HighsLpRelaxation {
 
   void getRow(HighsInt row, HighsInt& len, const HighsInt*& inds,
               const double*& vals) const {
+    if (lprows[row].origin == LpRow::Origin::kLocal) {
+      const auto& iv = localCutInds_[lprows[row].index];
+      const auto& vv = localCutVals_[lprows[row].index];
+      len = (HighsInt)iv.size();
+      inds = iv.data();
+      vals = vv.data();
+      return;
+    }
     if (row < mipsolver.numRow())
       assert(lprows[row].origin == LpRow::Origin::kModel);
     else
@@ -159,7 +177,24 @@ class HighsLpRelaxation {
 
   bool isRowIntegral(HighsInt row) const {
     assert(row < (HighsInt)lprows.size());
+    if (lprows[row].origin == LpRow::Origin::kLocal) return false;
     return lprows[row].isIntegral(mipsolver);
+  }
+
+  HighsInt getRowLen(HighsInt row) const {
+    if (lprows[row].origin == LpRow::Origin::kLocal)
+      return (HighsInt)localCutInds_[lprows[row].index].size();
+    return lprows[row].getRowLen(mipsolver);
+  }
+
+  double getMaxAbsRowVal(HighsInt row) const {
+    if (lprows[row].origin == LpRow::Origin::kLocal) {
+      double mx = 0.0;
+      for (double v : localCutVals_[lprows[row].index])
+        mx = std::max(mx, std::abs(v));
+      return mx;
+    }
+    return lprows[row].getMaxAbsVal(mipsolver);
   }
 
   void setAdjustSymmetricBranchingCol(bool adjustSymBranchingCol) {
@@ -172,14 +207,6 @@ class HighsLpRelaxation {
                                    HighsDomain* localdom = nullptr);
 
   double getAvgSolveIters() { return avgSolveIters; }
-
-  HighsInt getRowLen(HighsInt row) const {
-    return lprows[row].getRowLen(mipsolver);
-  }
-
-  double getMaxAbsRowVal(HighsInt row) const {
-    return lprows[row].getMaxAbsVal(mipsolver);
-  }
 
   const HighsLp& getLp() const { return lpsolver.getLp(); }
 
@@ -301,6 +328,11 @@ class HighsLpRelaxation {
   HighsInt numCols() const { return lpsolver.getNumCol(); }
 
   HighsInt numNonzeros() const { return lpsolver.getNumNz(); }
+
+  void addLocalCut(const HighsInt* Rindex, const double* Rvalue,
+                   HighsInt Rlen, double rhs);
+  void removeLocalCutsAfter(HighsInt keepCount);
+  HighsInt numLocalCutRows() const;
 
   void addCuts(HighsCutSet& cutset);
 
