@@ -1,0 +1,31 @@
+name: ci
+
+# Minimal CI for the bilevel HiGHS fork.
+#
+# This is a private fork maintained solely as the HiGHS dependency of the
+# bilevel-solvers project (complementarity branching / cuts / presolve), not
+# for upstream contribution.  The full upstream HiGHS CI matrix (cross-platform
+# builds, Python wheels, nuget, julia, sanitizers, valgrind, clang-format, ...)
+# was removed; a single Linux build + ctest run is kept as a safety net to
+# catch breakage of the fork's own build.
+
+on: [push, pull_request]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Test
+        run: ctest --test-dir build --parallel --timeout 300 --output-on-failure
