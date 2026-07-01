@@ -5803,6 +5803,22 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
       // changeColUpper marks all rows containing lam_col as changed, so the
       // next presolveChangedRows pass will propagate the fixing further.
       HPRESOLVE_CHECKED_CALL(changeColUpper(lam_col, 0.0));
+    } else if (implColLower[lam_col] > eps &&
+               model->col_lower_[s_col] > -kHighsInf &&
+               model->col_upper_[s_col] > model->col_lower_[s_col] + eps) {
+      // Phase 2 (weaker path): lam_col is provably strictly positive.  Its
+      // implied lower bound is derived by ordinary HiGHS propagation on the
+      // stationarity equalities and dual-feasibility rows -- no global upper
+      // bound on lambda is required; it fires wherever the row signs (and any
+      // duals already fixed to 0 by Phase 1) leave lam_col bounded away from 0.
+      // The complementarity s_col . lam_col = 0 is not a row HiGHS sees, so this
+      // bound cannot circularly assume s_col = 0.  With lam_col > 0 everywhere
+      // feasible, complementarity forces s_col to its lower bound: for a
+      // CONSTRAINT/VAR_UB pair this pins the row/upper bound active, and for a
+      // Tier-1 VAR_LB pair (s_col == y_j) it fixes y_j to its lower bound.  The
+      // fixed column is later removed and remapComplementarityPairs drops the
+      // pair (reported as "primal fixed").
+      HPRESOLVE_CHECKED_CALL(changeColUpper(s_col, model->col_lower_[s_col]));
     }
   }
 
@@ -5823,7 +5839,25 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
     if (rl != -kHighsInf && impliedRowBounds.getSumLower(row) > rl + eps)
       nonbinding = true;  // >= row: min activity above the bound
 
-    if (nonbinding) HPRESOLVE_CHECKED_CALL(changeColUpper(lam_col, 0.0));
+    if (nonbinding) {
+      HPRESOLVE_CHECKED_CALL(changeColUpper(lam_col, 0.0));
+    } else if (implColLower[lam_col] > eps && !isEquation(row)) {
+      // Phase 2 (weaker path) for row pairs: lam_i is provably strictly
+      // positive (implied lower bound from the stationarity equalities), so
+      // complementarity forces the row residual to 0 -- the row must bind.  Pin
+      // it active by converting to an equality at its finite side.  The row is
+      // protected from removal (rowComplMember), and remapComplementarityPairs
+      // detects the equality and reports it as "row primal active".
+      if (ru != kHighsInf && rl == -kHighsInf) {
+        model->row_lower_[row] = ru;
+        changeRowDualLower(row, -kHighsInf);
+        markChangedRow(row);
+      } else if (rl != -kHighsInf && ru == kHighsInf) {
+        model->row_upper_[row] = rl;
+        changeRowDualUpper(row, kHighsInf);
+        markChangedRow(row);
+      }
+    }
   }
 
   return Result::kOk;
