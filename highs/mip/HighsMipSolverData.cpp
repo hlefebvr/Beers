@@ -803,18 +803,30 @@ void HighsMipSolverData::remapComplementarityPairs() {
   // Keep only pairs where both sides survive presolve.  A side that was fixed
   // (necessarily to 0, since member columns are protected from substitution)
   // satisfies complementarity trivially, so dropping that pair is correct.
+  // While remapping, categorise how presolve resolved each pair for reporting:
+  // did it fix the primal lower-level variable, or the dual lower-level column?
+  const double eps = feastol;
+  HighsInt col_kept = 0, col_primal_fixed = 0, col_dual_fixed = 0;
   auto& pairs = presolvedModel.complementarity_pairs_;
   pairs.clear();
   pairs.reserve(orig_pairs.size());
   for (const auto& [s, lam] : orig_pairs) {
     const HighsInt ps = (s >= 0 && s < n_orig) ? presolved_of[s] : -1;
     const HighsInt pl = (lam >= 0 && lam < n_orig) ? presolved_of[lam] : -1;
-    if (ps >= 0 && pl >= 0) pairs.push_back({ps, pl});
+    if (ps >= 0 && pl >= 0) {
+      pairs.push_back({ps, pl});
+      ++col_kept;
+    } else if (pl < 0) {
+      ++col_dual_fixed;  // dual lower-level column fixed to 0 (removed)
+    } else {
+      ++col_primal_fixed;  // primal lower-level variable fixed to 0 (removed)
+    }
   }
 
   // Row-based pairs: remap the row via origRowIndex and the dual column via
   // origColIndex.  The row and dual column are both protected from presolve
   // removal (rowComplMember / colComplMember), so surviving pairs keep both.
+  HighsInt row_kept = 0, row_primal_active = 0, row_dual_fixed = 0;
   auto& row_pairs = presolvedModel.complementarity_row_pairs_;
   row_pairs.clear();
   if (!orig_row_pairs.empty()) {
@@ -829,9 +841,33 @@ void HighsMipSolverData::remapComplementarityPairs() {
       const HighsInt pr =
           (row >= 0 && row < n_orig_row) ? presolved_row_of[row] : -1;
       const HighsInt pl = (lam >= 0 && lam < n_orig) ? presolved_of[lam] : -1;
-      if (pr >= 0 && pl >= 0) row_pairs.push_back({pr, pl});
+      if (pr >= 0 && pl >= 0) {
+        row_pairs.push_back({pr, pl});
+        // A surviving row pinned to equality has its primal (row) side fixed
+        // active; otherwise it still needs branching.
+        if (presolvedModel.row_lower_[pr] >=
+            presolvedModel.row_upper_[pr] - eps)
+          ++row_primal_active;
+        else
+          ++row_kept;
+      } else {
+        // Row removed (redundant, dual already fixed) or dual column removed:
+        // in both cases the dual lower-level column is fixed to 0.
+        ++row_dual_fixed;
+      }
     }
   }
+
+  if (!mipsolver.submip &&
+      (!orig_pairs.empty() || !orig_row_pairs.empty()))
+    highsLogUser(
+        mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+        "Complementarity presolve: column pairs %d (kept %d, primal LL var "
+        "fixed %d, dual LL col fixed %d); row pairs %d (kept %d, primal LL row "
+        "forced active %d, dual LL col fixed %d)\n",
+        (int)orig_pairs.size(), (int)col_kept, (int)col_primal_fixed,
+        (int)col_dual_fixed, (int)orig_row_pairs.size(), (int)row_kept,
+        (int)row_primal_active, (int)row_dual_fixed);
 }
 
 void HighsMipSolverData::runSetup() {
