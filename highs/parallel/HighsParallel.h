@@ -22,7 +22,11 @@ inline void initialize_scheduler(int numThreads = 0) {
 #ifdef HIGHS_NO_DEFAULT_THREADS
     numThreads = 1;
 #else
-    numThreads = (std::thread::hardware_concurrency() + 1) / 2;
+    // hardware_concurrency() reads /sys on glibc (three syscalls);
+    // this runs on every Highs::run() call, so query it once
+    static const int default_threads =
+        (std::thread::hardware_concurrency() + 1) / 2;
+    numThreads = default_threads;
 #endif
   }
   HighsTaskExecutor::initialize(numThreads);
