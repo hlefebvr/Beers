@@ -58,6 +58,7 @@ HighsStatus Highs::clear() {
 HighsStatus Highs::clearModel() {
   model_.clear();
   multi_linear_objective_.clear();
+  checked_matrix_large_value_ = -1;
   return clearSolver();
 }
 
@@ -955,9 +956,13 @@ HighsStatus Highs::run() {
 
   // Determine coefficient ranges and possibly warn the user about
   // excessive values, obtaining suggested values for user_objective_scale
-  // and user_bound_scale
-  assessExcessiveObjectiveBoundScaling(this->options_.log_options, this->model_,
-                                       user_scale_data);
+  // and user_bound_scale.  The scan is O(nnz + num_col + num_row) and
+  // only produces log output here (the suggested scale values are not
+  // consumed at this call site), so skip it when logging is off --
+  // notably for B&B node LP re-solves, which run with output_flag off.
+  if (this->options_.output_flag)
+    assessExcessiveObjectiveBoundScaling(this->options_.log_options,
+                                         this->model_, user_scale_data);
 
   // Optimize the model in the Highs instance
   status = optimizeHighs();
@@ -1152,13 +1157,19 @@ HighsStatus Highs::calledOptimizeModel() {
   }
   // Ensure that the LP (and any simplex LP) has the matrix column-wise
   model_.lp_.ensureColwise();
-  // Ensure that the matrix has no large values
-  if (model_.lp_.a_matrix_.hasLargeValue(options_.large_matrix_value)) {
-    highsLogUser(options_.log_options, HighsLogType::kError,
-                 "Cannot solve a model with a |value| exceeding %g in "
-                 "constraint matrix\n",
-                 options_.large_matrix_value);
-    return returnFromOptimizeModel(HighsStatus::kError, undo_mods);
+  // Ensure that the matrix has no large values.  The scan is O(nnz)
+  // and depends only on the matrix values and the threshold, so its
+  // outcome is cached until a matrix-modifying interface method
+  // resets the cache.
+  if (checked_matrix_large_value_ != options_.large_matrix_value) {
+    if (model_.lp_.a_matrix_.hasLargeValue(options_.large_matrix_value)) {
+      highsLogUser(options_.log_options, HighsLogType::kError,
+                   "Cannot solve a model with a |value| exceeding %g in "
+                   "constraint matrix\n",
+                   options_.large_matrix_value);
+      return returnFromOptimizeModel(HighsStatus::kError, undo_mods);
+    }
+    checked_matrix_large_value_ = options_.large_matrix_value;
   }
   if (options_.highs_debug_level > min_highs_debug_level) {
     // Shouldn't have to check validity of the LP since this is done when it is

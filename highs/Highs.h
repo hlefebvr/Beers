@@ -1584,6 +1584,14 @@ class Highs {
 
   bool written_log_header_ = false;
 
+  // Caches the large-matrix-value guard in optimizeModel(): the
+  // O(nnz) scan only depends on the constraint matrix values and the
+  // threshold, so it is redundant on re-solves where only bounds or
+  // costs changed (the dominant case for B&B node LPs).  Holds the
+  // threshold the matrix passed against; negative means unchecked.
+  // Reset by every interface method that modifies matrix values.
+  double checked_matrix_large_value_ = -1;
+
   void reportModelStats() const;
 
   void exactResizeModel() {

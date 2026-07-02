@@ -30,9 +30,13 @@ const bool printf_kkt = false;  // true;  //
 void getKktFailures(const HighsOptions& options, const HighsModel& model,
                     const HighsSolution& solution, const HighsBasis& basis,
                     HighsInfo& highs_info) {
-  HighsPrimalDualErrors primal_dual_errors;
-  getKktFailures(options, model, solution, basis, highs_info,
-                 primal_dual_errors);
+  // This overload discards the basis and glpsol error norms, so only
+  // the inner KKT failures (which fill highs_info) are computed: the
+  // two error passes are O(nnz) each and would be thrown away.
+  vector<double> gradient;
+  model.objectiveGradient(solution.col_value, gradient);
+  getKktFailures(options, model.isQp(), model.lp_, gradient, solution,
+                 highs_info);
 }
 
 void getKktFailures(const HighsOptions& options, const HighsModel& model,
@@ -53,9 +57,8 @@ void getKktFailures(const HighsOptions& options, const HighsModel& model,
 void getLpKktFailures(const HighsOptions& options, const HighsLp& lp,
                       const HighsSolution& solution, const HighsBasis& basis,
                       HighsInfo& highs_info) {
-  HighsPrimalDualErrors primal_dual_errors;
-  getLpKktFailures(options, lp, solution, basis, highs_info,
-                   primal_dual_errors);
+  // As for getKktFailures above: skip the discarded error passes.
+  getKktFailures(options, false, lp, lp.col_cost_, solution, highs_info);
 }
 
 void getLpKktFailures(const HighsOptions& options, const HighsLp& lp,
