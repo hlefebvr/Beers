@@ -56,6 +56,7 @@
 #include "lp_data/HConst.h"
 #include "lp_data/HighsLp.h"
 #include "mip/HighsCutPool.h"
+#include "util/HighsCDouble.h"
 #include "mip/HighsLpRelaxation.h"
 #include "mip/HighsMipSolverData.h"
 
@@ -69,6 +70,38 @@ static constexpr double kMinStep = 1e-10;
 static constexpr double kMaxStep = 1e10;
 // Default cut cap (overridden at runtime by mip_complementarity_cut_limit).
 static constexpr HighsInt kDefaultCutLimit = 10;
+// Reject cuts whose coefficient dynamism (max|a| / min|a|) exceeds this.
+// (temporary env overrides for A/B experiments)
+static double maxDynamism() {
+  static double v = [] {
+    const char* p = std::getenv("HIGHS_COMPL_DYN");
+    return p ? std::atof(p) : 1e7;
+  }();
+  return v;
+}
+// Node-cut selection: reject a candidate whose cosine to an already accepted
+// cut exceeds this (near-parallel duplicate).  > 1 disables the filter.
+static double maxParallelism() {
+  static double v = [] {
+    const char* p = std::getenv("HIGHS_COMPL_PAR");
+    return p ? std::atof(p) : 0.9;
+  }();
+  return v;
+}
+// Node-cut selection: build candidates for this multiple of the cut limit.
+// Default 1: A/B experiments (general20-20-10-20-20-4, general20-20-20-20-8)
+// showed that expanding the candidate set and picking by efficacy score
+// explodes the tree -- node cuts must target the most-violated pairs, the
+// same disjunctions branching resolves; geometrically deeper cuts elsewhere
+// leave those pairs open.  The scoring below then only orders the set and
+// feeds the parallelism/dynamism filters.
+static HighsInt candidateMult() {
+  static HighsInt v = [] {
+    const char* p = std::getenv("HIGHS_COMPL_CAND_MULT");
+    return p ? (HighsInt)std::atoi(p) : (HighsInt)1;
+  }();
+  return v;
+}
 
 // Debug: when HIGHS_COMPL_CUT_CHECK_SOL names a file with one column value
 // per line (a known complementarity-feasible solution in the LP's column
@@ -199,7 +232,10 @@ void HighsComplementarityCuts::separateLpSolution(
 
   // Process most-violated pairs first.
   // At the root node (num_nodes == 0) use a larger cap (100) for aggressive
-  // root cutting; at interior nodes use the configured cut_limit.
+  // root cutting; the cut pool performs the actual efficacy-based selection
+  // there.  At interior nodes the cuts bypass the pool (addLocalCut), so we
+  // build candidates for more pairs than the cut_limit and select the best
+  // ourselves by an efficacy score with an orthogonality filter (below).
   std::sort(violated.begin(), violated.end(),
             [](const ViolatedPair& a, const ViolatedPair& b) {
               return a.violation > b.violation;
@@ -210,9 +246,12 @@ void HighsComplementarityCuts::separateLpSolution(
       (atRoot && mip.options_mip_->mip_complementarity_root_cuts)
           ? HighsInt{100}
           : cut_limit;
+  const HighsInt candidate_limit =
+      atRoot ? effective_limit
+             : std::min(n_violated, candidateMult() * effective_limit);
 
-  if (n_violated > effective_limit)
-    violated.resize(effective_limit);
+  if (n_violated > candidate_limit)
+    violated.resize(candidate_limit);
 
   // Reusable dense buffers.
   std::vector<double> tableau_row_s(numCol), tableau_row_l(numCol);
@@ -221,6 +260,17 @@ void HighsComplementarityCuts::separateLpSolution(
   std::vector<double> row_inv_t(numRow);
   std::vector<HighsInt> cut_inds;
   std::vector<double> cut_vals;
+
+  // Node-cut candidates kept for scoring/selection after the build loop.
+  struct Candidate {
+    std::vector<HighsInt> inds;
+    std::vector<double> vals;
+    double rhs;
+    double score;  // viol / (support * ||a||), as in HighsCutPool::separate
+    double norm;
+  };
+  std::vector<Candidate> candidates;
+  if (!atRoot) candidates.reserve(violated.size());
 
   HighsInt cutsAdded = 0;
   for (const auto& vp : violated) {
@@ -389,6 +439,14 @@ void HighsComplementarityCuts::separateLpSolution(
       cut_rhs /= maxc;
     }
 
+    // Reject numerically unreliable cuts: after normalization the largest
+    // magnitude is 1, so the dynamism is 1 / min |a_j|.
+    {
+      double minc = kHighsInf;
+      for (double v : cut_vals) minc = std::min(minc, std::abs(v));
+      if (minc * maxDynamism() < 1.0) continue;
+    }
+
     // Debug validity check against a known-feasible reference solution.
     {
       const std::vector<double>& ref = debugCheckSolution();
@@ -409,18 +467,69 @@ void HighsComplementarityCuts::separateLpSolution(
 
     if (atRoot) {
       // Intersection cut is a'x >= rhs; cut pool stores as a'x <= rhs.
-      // Negate to get -a'x <= -rhs (equivalent).
+      // Negate to get -a'x <= -rhs (equivalent).  The pool's own separation
+      // performs efficacy-based selection among the stored cuts.
       for (double& v : cut_vals) v = -v;
       cutpool.addCut(mip, cut_inds.data(), cut_vals.data(),
                      static_cast<HighsInt>(cut_inds.size()), -cut_rhs,
                      /*integral=*/false, /*propagate=*/false,
                      /*extractCliques=*/false);
       for (double& v : cut_vals) v = -v;
+      ++cutsAdded;
     } else {
-      lpRelaxation.addLocalCut(cut_inds.data(), cut_vals.data(),
-                               static_cast<HighsInt>(cut_inds.size()), cut_rhs);
+      // Keep as a candidate; scoring and selection happen after the loop.
+      Candidate cand;
+      cand.inds = cut_inds;
+      cand.vals = cut_vals;
+      cand.rhs = cut_rhs;
+      HighsCDouble viol = cut_rhs;
+      HighsCDouble sqnorm = 0.0;
+      for (size_t i = 0; i < cand.inds.size(); ++i) {
+        viol -= cand.vals[i] * sol.col_value[cand.inds[i]];
+        sqnorm += cand.vals[i] * cand.vals[i];
+      }
+      if (double(viol) <= feastol) continue;  // defensive; should not happen
+      cand.norm = std::sqrt(double(sqnorm));
+      cand.score =
+          double(viol) / (double(cand.inds.size()) * std::max(cand.norm, 1e-30));
+      candidates.push_back(std::move(cand));
     }
-    ++cutsAdded;
+  }
+
+  // Node cuts bypass the cut pool, so select here: greedily accept the
+  // best-scored candidates (efficacy with a support penalty, the same score
+  // HighsCutPool::separate uses) while rejecting candidates nearly parallel
+  // to an already accepted cut.
+  if (!atRoot && !candidates.empty()) {
+    std::sort(candidates.begin(), candidates.end(),
+              [](const Candidate& a, const Candidate& b) {
+                return a.score > b.score;
+              });
+    std::vector<std::vector<double>> accepted_dense;
+    std::vector<double> accepted_norms;
+    std::vector<double> dense(numCol, 0.0);
+    for (const Candidate& cand : candidates) {
+      if (cutsAdded >= effective_limit) break;
+      bool parallel = false;
+      for (size_t a = 0; a < accepted_dense.size() && !parallel; ++a) {
+        double dot = 0.0;
+        for (size_t i = 0; i < cand.inds.size(); ++i)
+          dot += cand.vals[i] * accepted_dense[a][cand.inds[i]];
+        parallel =
+            std::abs(dot) > maxParallelism() * cand.norm * accepted_norms[a];
+      }
+      if (parallel) continue;
+
+      lpRelaxation.addLocalCut(cand.inds.data(), cand.vals.data(),
+                               static_cast<HighsInt>(cand.inds.size()),
+                               cand.rhs);
+      ++cutsAdded;
+      std::fill(dense.begin(), dense.end(), 0.0);
+      for (size_t i = 0; i < cand.inds.size(); ++i)
+        dense[cand.inds[i]] = cand.vals[i];
+      accepted_dense.push_back(dense);
+      accepted_norms.push_back(cand.norm);
+    }
   }
   (void)cutsAdded;
 }
