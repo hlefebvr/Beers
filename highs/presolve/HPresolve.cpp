@@ -5851,110 +5851,163 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
     HighsPostsolveStack& postsolve_stack) {
   const double eps = primal_feastol;
 
-  // Phase 2 (dual-side) is DISABLED by default.  Its trigger uses implColLower
-  // (an implied/soft bound, not a committed global bound on lambda), so hard-
-  // fixing the complementary side from it is unsound and produces spurious
-  // infeasibility on instances where it fires (e.g. the whole bmilplib family).
-  // The implementation is kept for future work (a sound variant would gate on a
-  // committed hard bound, or on derived finite lambda bounds); opt in for
-  // experiments with HBS_ENABLE_PHASE2.  Phase 1 (fix lambda=0 from a provably
-  // positive slack) is always on and is unaffected.
-  const bool phase2_enabled = std::getenv("HBS_ENABLE_PHASE2") != nullptr;
+  // Complementarity bound tightening over the registered pairs, iterated to a
+  // fixpoint.  All certificates are *fresh* interval arithmetic over the
+  // current committed hard bounds -- never the stored implied bounds
+  // (implColLower/Upper), which are soft, may be stale, and are not
+  // maintained for members at all.  (The original soft-bound Phase 2 fixed
+  // the complementary side from implColLower and measurably produced
+  // spurious infeasibility; the freshly computed hard-bound certificate
+  // below is its sound replacement.)
+  //
+  // Deductions per pair (s, lam), all sound for the complementarity problem:
+  //   1. a side provably zero      -> commit it (pure primal certificate);
+  //   2. a side provably positive  -> the partner must be zero;
+  //   3. row pairs: residual provably positive (row can never bind) -> dual
+  //      is zero; residual provably zero or dual provably positive -> pin the
+  //      row active (equality), which resolves the pair.
+  // Every fixing shrinks a hard bound, which strengthens the residual bounds
+  // of the remaining pairs -- hence the fixpoint loop (this chained
+  // propagation is what an SOS-aware presolve does when it "eliminates
+  // redundant SOS constraints" wholesale).
 
-  for (const auto& [s_col, lam_col] : model->complementarity_pairs_) {
-    // Skip if either variable was already eliminated by a presolve pass
-    if (colDeleted[s_col] || colDeleted[lam_col]) continue;
-    // Skip if lam_col is already fixed to zero (pair trivially satisfied)
-    if (model->col_upper_[lam_col] <= eps) continue;
-
-    // Phase 1: try to prove lb(s_col) > 0 from implied row-activity bounds.
-    // s_col is a non-negative slack, so its hard lower bound is already ≥ 0.
-    // For each row that contains s_col with a positive coefficient val and a
-    // finite lower bound rowLower:
-    //   lb(s_col) ≥ (rowLower - maxActivity(row \ s_col)) / val
-    // If any such bound exceeds primal_feastol, s_col is always positive, so
-    // lam_col = 0 by complementarity.
-    double lb_s = model->col_lower_[s_col];
-
-    for (HighsInt pos = colhead[s_col]; pos != -1; pos = Anext[pos]) {
+  // Fresh implied bounds of a column from the rows it appears in, using only
+  // committed hard bounds of the other columns (Orig variants).
+  auto freshImpliedBounds = [&](HighsInt col, double& lb, double& ub) {
+    lb = model->col_lower_[col];
+    ub = model->col_upper_[col];
+    for (HighsInt pos = colhead[col]; pos != -1; pos = Anext[pos]) {
       const HighsInt row = Arow[pos];
-      const double   val = Avalue[pos];
-      if (rowDeleted[row] || val <= 0.0) continue;
-
+      const double val = Avalue[pos];
+      if (rowDeleted[row]) continue;
       const double rowLower = model->row_lower_[row];
-      if (rowLower <= -kHighsInf) continue;
-
-      // Max activity of the row excluding s_col's contribution
-      const double resMax =
-          impliedRowBounds.getResidualSumUpperOrig(row, s_col, val);
-      if (resMax >= kHighsInf) continue;
-
-      const double lb_from_row = (rowLower - resMax) / val;
-      if (lb_from_row > lb_s) lb_s = lb_from_row;
-    }
-
-    if (lb_s > eps) {
-      // s_col is provably positive: fix lam_col = 0.
-      // changeColUpper marks all rows containing lam_col as changed, so the
-      // next presolveChangedRows pass will propagate the fixing further.
-      HPRESOLVE_CHECKED_CALL(changeColUpper(lam_col, 0.0));
-    } else if (phase2_enabled && implColLower[lam_col] > eps &&
-               model->col_lower_[s_col] > -kHighsInf &&
-               model->col_upper_[s_col] > model->col_lower_[s_col] + eps) {
-      // Phase 2 (weaker path): lam_col is provably strictly positive.  Its
-      // implied lower bound is derived by ordinary HiGHS propagation on the
-      // stationarity equalities and dual-feasibility rows -- no global upper
-      // bound on lambda is required; it fires wherever the row signs (and any
-      // duals already fixed to 0 by Phase 1) leave lam_col bounded away from 0.
-      // The complementarity s_col . lam_col = 0 is not a row HiGHS sees, so this
-      // bound cannot circularly assume s_col = 0.  With lam_col > 0 everywhere
-      // feasible, complementarity forces s_col to its lower bound: for a
-      // CONSTRAINT/VAR_UB pair this pins the row/upper bound active, and for a
-      // Tier-1 VAR_LB pair (s_col == y_j) it fixes y_j to its lower bound.  The
-      // fixed column is later removed and remapComplementarityPairs drops the
-      // pair (reported as "primal fixed").
-      HPRESOLVE_CHECKED_CALL(changeColUpper(s_col, model->col_lower_[s_col]));
-    }
-  }
-
-  // Row-based pairs (row_i, lambda_i): the "slack" is the row residual.  If the
-  // row provably cannot bind (its implied max activity is strictly below the
-  // <= bound, or implied min strictly above the >= bound), the residual is
-  // always > 0, so lambda_i = 0 by complementarity.  Once lambda_i is fixed the
-  // row may be removed as redundant (see rowPresolve), dropping the pair.
-  for (const auto& [row, lam_col] : model->complementarity_row_pairs_) {
-    if (rowDeleted[row] || colDeleted[lam_col]) continue;
-    if (model->col_upper_[lam_col] <= eps) continue;  // already fixed
-
-    const double ru = model->row_upper_[row];
-    const double rl = model->row_lower_[row];
-    bool nonbinding = false;
-    if (ru != kHighsInf && impliedRowBounds.getSumUpper(row) < ru - eps)
-      nonbinding = true;  // <= row: max activity below the bound
-    if (rl != -kHighsInf && impliedRowBounds.getSumLower(row) > rl + eps)
-      nonbinding = true;  // >= row: min activity above the bound
-
-    if (nonbinding) {
-      HPRESOLVE_CHECKED_CALL(changeColUpper(lam_col, 0.0));
-    } else if (phase2_enabled && implColLower[lam_col] > eps &&
-               !isEquation(row)) {
-      // Phase 2 (weaker path) for row pairs: lam_i is provably strictly
-      // positive (implied lower bound from the stationarity equalities), so
-      // complementarity forces the row residual to 0 -- the row must bind.  Pin
-      // it active by converting to an equality at its finite side.  The row is
-      // protected from removal (rowComplMember), and remapComplementarityPairs
-      // detects the equality and reports it as "row primal active".
-      if (ru != kHighsInf && rl == -kHighsInf) {
-        model->row_lower_[row] = ru;
-        changeRowDualLower(row, -kHighsInf);
-        markChangedRow(row);
-      } else if (rl != -kHighsInf && ru == kHighsInf) {
-        model->row_upper_[row] = rl;
-        changeRowDualUpper(row, kHighsInf);
-        markChangedRow(row);
+      const double rowUpper = model->row_upper_[row];
+      if (val > 0) {
+        if (rowLower != -kHighsInf) {
+          const double resMax =
+              impliedRowBounds.getResidualSumUpperOrig(row, col, val);
+          if (resMax < kHighsInf) lb = std::max(lb, (rowLower - resMax) / val);
+        }
+        if (rowUpper != kHighsInf) {
+          const double resMin =
+              impliedRowBounds.getResidualSumLowerOrig(row, col, val);
+          if (resMin > -kHighsInf) ub = std::min(ub, (rowUpper - resMin) / val);
+        }
+      } else {
+        if (rowUpper != kHighsInf) {
+          const double resMin =
+              impliedRowBounds.getResidualSumLowerOrig(row, col, val);
+          if (resMin > -kHighsInf) lb = std::max(lb, (rowUpper - resMin) / val);
+        }
+        if (rowLower != -kHighsInf) {
+          const double resMax =
+              impliedRowBounds.getResidualSumUpperOrig(row, col, val);
+          if (resMax < kHighsInf) ub = std::min(ub, (rowLower - resMax) / val);
+        }
       }
     }
-  }
+  };
+
+  size_t numFixed;
+  do {
+    numFixed = 0;
+
+    for (const auto& [s_col, lam_col] : model->complementarity_pairs_) {
+      // Skip pairs already resolved or with an eliminated member
+      if (colDeleted[s_col] || colDeleted[lam_col]) continue;
+      if (model->col_upper_[lam_col] <= eps) continue;
+      if (model->col_upper_[s_col] <= eps && model->col_lower_[s_col] >= -eps)
+        continue;
+
+      double lb_s, ub_s, lb_l, ub_l;
+      freshImpliedBounds(s_col, lb_s, ub_s);
+      freshImpliedBounds(lam_col, lb_l, ub_l);
+
+      if (ub_l <= eps) {
+        // dual provably zero
+        HPRESOLVE_CHECKED_CALL(changeColUpper(lam_col, 0.0));
+        ++numFixed;
+      } else if (ub_s <= eps && model->col_lower_[s_col] >= -eps) {
+        // slack side provably zero
+        HPRESOLVE_CHECKED_CALL(changeColUpper(s_col, 0.0));
+        ++numFixed;
+      } else if (lb_s > eps) {
+        // slack side provably positive: dual must be zero.
+        // changeColUpper marks all rows containing lam_col as changed, so the
+        // next presolveChangedRows pass propagates the fixing further.
+        HPRESOLVE_CHECKED_CALL(changeColUpper(lam_col, 0.0));
+        ++numFixed;
+      } else if (lb_l > eps) {
+        // dual provably positive: the slack side must be zero.  For a
+        // CONSTRAINT/VAR_UB pair this pins the row/upper bound active; for a
+        // Tier-1 VAR_LB pair (s_col == y_j) it fixes y_j = 0.  A crossing
+        // with a positive hard lower bound of s_col is caught as primal
+        // infeasibility inside changeColUpper.
+        HPRESOLVE_CHECKED_CALL(changeColUpper(s_col, 0.0));
+        ++numFixed;
+      }
+    }
+
+    // Row-based pairs (row_i, lambda_i): the "slack" is the row residual.
+    for (const auto& [row, lam_col] : model->complementarity_row_pairs_) {
+      if (rowDeleted[row] || colDeleted[lam_col]) continue;
+      if (model->col_upper_[lam_col] <= eps) continue;  // resolved
+      if (isEquation(row)) continue;  // residual identically zero: resolved
+
+      const double ru = model->row_upper_[row];
+      const double rl = model->row_lower_[row];
+
+      // dual provably zero from its own rows (stationarity arithmetic)
+      double lb_l, ub_l;
+      freshImpliedBounds(lam_col, lb_l, ub_l);
+      if (ub_l <= eps) {
+        HPRESOLVE_CHECKED_CALL(changeColUpper(lam_col, 0.0));
+        ++numFixed;
+        continue;
+      }
+
+      // residual provably positive (row can never bind) -> dual is zero.
+      // Once lambda_i is fixed the row may be removed as redundant (see
+      // rowPresolve), dropping the pair.
+      bool nonbinding = false;
+      if (ru != kHighsInf && impliedRowBounds.getSumUpper(row) < ru - eps)
+        nonbinding = true;  // <= row: max activity below the bound
+      if (rl != -kHighsInf && impliedRowBounds.getSumLower(row) > rl + eps)
+        nonbinding = true;  // >= row: min activity above the bound
+      if (nonbinding) {
+        HPRESOLVE_CHECKED_CALL(changeColUpper(lam_col, 0.0));
+        ++numFixed;
+        continue;
+      }
+
+      // residual provably zero (row always binds; pinning changes nothing
+      // feasible), or dual provably positive (the row must bind): pin the row
+      // active at its finite side.  The equality resolves the pair -- the
+      // release sweep drops it, or remapComplementarityPairs reports a
+      // survivor as "row primal active".
+      bool pinActive = false;
+      if (ru != kHighsInf && rl == -kHighsInf &&
+          (lb_l > eps || impliedRowBounds.getSumLowerOrig(row) >= ru - eps)) {
+        model->row_lower_[row] = ru;
+        changeRowDualLower(row, -kHighsInf);
+        pinActive = true;
+      } else if (rl != -kHighsInf && ru == kHighsInf &&
+                 (lb_l > eps ||
+                  impliedRowBounds.getSumUpperOrig(row) <= rl + eps)) {
+        model->row_upper_[row] = rl;
+        changeRowDualUpper(row, kHighsInf);
+        pinActive = true;
+      }
+      if (pinActive) {
+        markChangedRow(row);
+        // a newly created equation must enter the equation set
+        // (reinsertEquation only handles rows that are already in it)
+        if (eqiters[row] == equations.end())
+          eqiters[row] = equations.emplace(rowsize[row], row).first;
+        ++numFixed;
+      }
+    }
+  } while (numFixed > 0);
 
   // Release the pairs that the passes above (or any generic reduction) have
   // resolved, so that the surviving sides become ordinary columns/rows again.
