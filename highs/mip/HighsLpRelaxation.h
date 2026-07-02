@@ -360,6 +360,11 @@ class HighsLpRelaxation {
                         std::vector<HighsInt>& inds, std::vector<double>& vals,
                         double& rhs, bool extractCliques = true) const;
 
+  // True if a complementarity row pair's bounds are node-locally pinned in
+  // the current LP; dual proofs are then only subtree-valid and must not be
+  // stored/used globally.
+  bool rowBoundsLocallyModified() const;
+
   bool computeDualInfProof(const HighsDomain& globaldomain,
                            std::vector<HighsInt>& inds,
                            std::vector<double>& vals, double& rhs) const;

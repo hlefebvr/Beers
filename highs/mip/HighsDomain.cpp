@@ -2624,6 +2624,14 @@ double HighsDomain::getColUpperPos(HighsInt col, HighsInt stackpos,
 }
 
 void HighsDomain::conflictAnalysis(HighsConflictPool& conflictPool) {
+  // Complementarity branchings are disjunctions over PAIRS of variables
+  // (ub(s)=0 OR ub(lambda)=0); the conflict machinery assumes the negation of
+  // a branching bound is the complementary bound of the SAME variable, which
+  // does not hold here -- derived conflicts can cut off feasible regions.
+  if (!mipsolver->model_->complementarity_pairs_.empty() ||
+      !mipsolver->model_->complementarity_row_pairs_.empty())
+    return;
+
   if (&mipsolver->mipdata_->domain == this) return;
   if (mipsolver->mipdata_->domain.infeasible() || !infeasible_) return;
   if (stackHasRowChange()) return;
@@ -2640,6 +2648,14 @@ void HighsDomain::conflictAnalysis(const HighsInt* proofinds,
                                    const double* proofvals, HighsInt prooflen,
                                    double proofrhs,
                                    HighsConflictPool& conflictPool) {
+  // Complementarity branchings are disjunctions over PAIRS of variables
+  // (ub(s)=0 OR ub(lambda)=0); the conflict machinery assumes the negation of
+  // a branching bound is the complementary bound of the SAME variable, which
+  // does not hold here -- derived conflicts can cut off feasible regions.
+  if (!mipsolver->model_->complementarity_pairs_.empty() ||
+      !mipsolver->model_->complementarity_row_pairs_.empty())
+    return;
+
   if (&mipsolver->mipdata_->domain == this) return;
 
   if (mipsolver->mipdata_->domain.infeasible()) return;
@@ -2657,6 +2673,14 @@ void HighsDomain::conflictAnalyzeReconvergence(
     const HighsDomainChange& domchg, const HighsInt* proofinds,
     const double* proofvals, HighsInt prooflen, double proofrhs,
     HighsConflictPool& conflictPool) {
+  // Complementarity branchings are disjunctions over PAIRS of variables
+  // (ub(s)=0 OR ub(lambda)=0); the conflict machinery assumes the negation of
+  // a branching bound is the complementary bound of the SAME variable, which
+  // does not hold here -- derived conflicts can cut off feasible regions.
+  if (!mipsolver->model_->complementarity_pairs_.empty() ||
+      !mipsolver->model_->complementarity_row_pairs_.empty())
+    return;
+
   if (&mipsolver->mipdata_->domain == this) return;
 
   if (mipsolver->mipdata_->domain.infeasible()) return;

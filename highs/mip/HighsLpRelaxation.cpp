@@ -760,6 +760,28 @@ void HighsLpRelaxation::flushDomain(HighsDomain& domain, bool continuous) {
   }
 }
 
+
+bool HighsLpRelaxation::rowBoundsLocallyModified() const {
+  // Row-active complementarity branching pins a model row's bounds
+  // node-locally (the LP receives the tightened bounds via flushDomain).  A
+  // dual proof -- Farkas certificate of an infeasible node LP, or the
+  // objective-bound proof -- built from those bounds is valid only inside
+  // that subtree; using it as a global conflict/cut silently removes
+  // feasible regions (observed as spurious global infeasibility on
+  // general20-20-10-20-20-4).  Only the complementarity row pairs can be
+  // pinned, so checking those rows suffices.
+  if (mipsolver.model_->complementarity_row_pairs_.empty()) return false;
+  const HighsLp& lp = lpsolver.getLp();
+  for (const auto& pair : mipsolver.model_->complementarity_row_pairs_) {
+    const HighsInt row = pair.first;
+    if (row < 0 || row >= mipsolver.numRow() || row >= lp.num_row_) continue;
+    if (lp.row_lower_[row] != mipsolver.model_->row_lower_[row] ||
+        lp.row_upper_[row] != mipsolver.model_->row_upper_[row])
+      return true;
+  }
+  return false;
+}
+
 bool HighsLpRelaxation::computeDualProof(const HighsDomain& globaldomain,
                                          double upperbound,
                                          std::vector<HighsInt>& inds,
@@ -865,6 +887,8 @@ bool HighsLpRelaxation::computeDualProof(const HighsDomain& globaldomain,
 
   return true;
 #else
+  if (rowBoundsLocallyModified()) return false;
+
   std::vector<double> row_dual = lpsolver.getSolution().row_dual;
 
   const HighsLp& lp = lpsolver.getLp();
@@ -959,6 +983,7 @@ bool HighsLpRelaxation::computeDualProof(const HighsDomain& globaldomain,
 void HighsLpRelaxation::storeDualInfProof() {
   assert(lpsolver.getModelStatus() == HighsModelStatus::kInfeasible);
   hasdualproof = false;
+  if (rowBoundsLocallyModified()) return;
   if (lpsolver.getInfo().basis_validity == kBasisValidityInvalid) return;
   HighsInt num_row = lpsolver.getNumRow();
   HighsInt num_col = lpsolver.getNumCol();

@@ -14,6 +14,12 @@
 #include "mip/HighsDomainChange.h"
 #include "mip/HighsMipSolverData.h"
 
+static bool hbsBnbTrace() {
+  static const bool on = std::getenv("HBS_BNB_TRACE") != nullptr;
+  return on;
+}
+
+
 HighsSearch::HighsSearch(HighsMipSolver& mipsolver, HighsPseudocost& pseudocost)
     : mipsolver(mipsolver),
       lp(nullptr),
@@ -1482,7 +1488,13 @@ HighsSearch::NodeResult HighsSearch::branch() {
     const auto& sol = lp->getLpSolver().getSolution().col_value;
     if (!sol.empty()) {
       HighsInt best_s = -1, best_lam = -1;
-      double best_score = mipsolver.mipdata_->feastol;
+      // Any pair that fails the leaf feasibility test (min(|s|,|lam|) >
+      // feastol, see evaluateNode) MUST become a branching candidate, else
+      // the node falls through to the all-columns-fixed pruning path below
+      // and a feasible subtree is lost.  The score is only a preference: a
+      // violated pair with a sub-feastol *product* (e.g. s ~ 2e-6,
+      // lambda ~ 1e-2 on badly scaled instances) must still be branched on.
+      double best_score = -kHighsInf;
       // Winning row pair (if a row-active branch scores highest).
       bool best_is_row = false;
       HighsInt best_row = -1;
@@ -1763,6 +1775,9 @@ bool HighsSearch::backtrack(bool recoverBasis) {
       currnode.branchingdecision.boundval =
           std::ceil(currnode.branchingdecision.boundval + 0.5);
     }
+    if (hbsBnbTrace() && !mipsolver.isColIntegral(currnode.branchingdecision.column))
+      fprintf(stderr, "[bnb] !!! int-flip cont col %d in %s\n",
+              (int)currnode.branchingdecision.column, __FUNCTION__);
 
     if (fallbackbranch)
       currnode.branching_point = currnode.branchingdecision.boundval;
@@ -1907,6 +1922,9 @@ bool HighsSearch::backtrackPlunge(HighsNodeQueue& nodequeue) {
           currnode.branchingdecision.column,
           fallbackbranch ? 0.5 : currnode.branching_point);
     }
+    if (hbsBnbTrace() && !mipsolver.isColIntegral(currnode.branchingdecision.column))
+      fprintf(stderr, "[bnb] !!! int-flip cont col %d in %s\n",
+              (int)currnode.branchingdecision.column, __FUNCTION__);
 
     if (fallbackbranch)
       currnode.branching_point = currnode.branchingdecision.boundval;
@@ -2039,7 +2057,22 @@ bool HighsSearch::backtrackUntilDepth(HighsInt targetDepth) {
   currnode.opensubtrees = 0;
   bool fallbackbranch =
       currnode.branchingdecision.boundval == currnode.branching_point;
-  if (currnode.branchingdecision.boundtype == HighsBoundType::kLower) {
+  if (currnode.compl_sibling_col != -1) {
+    // Complementarity branch: the second child fixes the sibling (dual)
+    // variable -- NEVER the integer-complement flip below, which would turn
+    // the disjunction (s = 0 OR lambda = 0) into (s <= 0 OR s >= 1) on a
+    // continuous column and silently lose every solution with s in (0,1).
+    // The other two backtrack variants had this handling; its omission here
+    // made whole feasible regions disappear and produced spurious
+    // Infeasible results (e.g. general20-20-10-20-20-4).
+    currnode.branchingdecision.column = currnode.compl_sibling_col;
+    currnode.branchingdecision.boundtype = HighsBoundType::kUpper;
+    currnode.branchingdecision.boundval = 0.0;
+    currnode.branchingdecision.isRow = false;
+    currnode.branching_point = currnode.compl_sibling_branching_point;
+    currnode.compl_sibling_col = -1;
+    currnode.compl_sibling_branching_point = 0.0;
+  } else if (currnode.branchingdecision.boundtype == HighsBoundType::kLower) {
     currnode.branchingdecision.boundtype = HighsBoundType::kUpper;
     currnode.branchingdecision.boundval =
         std::floor(currnode.branchingdecision.boundval - 0.5);
@@ -2048,6 +2081,9 @@ bool HighsSearch::backtrackUntilDepth(HighsInt targetDepth) {
     currnode.branchingdecision.boundval =
         std::ceil(currnode.branchingdecision.boundval + 0.5);
   }
+    if (hbsBnbTrace() && !mipsolver.isColIntegral(currnode.branchingdecision.column))
+      fprintf(stderr, "[bnb] !!! int-flip cont col %d in %s\n",
+              (int)currnode.branchingdecision.column, __FUNCTION__);
 
   if (fallbackbranch)
     currnode.branching_point = currnode.branchingdecision.boundval;
