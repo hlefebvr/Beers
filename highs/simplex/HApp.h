@@ -184,8 +184,12 @@ inline HighsStatus solveLpSimplex(HighsLpSolverObject& solver_object) {
   assert(!incumbent_lp.is_moved_);
   // Consider scaling the LP - either with any existing scaling, or by
   // considering computing scaling factors if there are none - and
-  // then move to EKK
-  considerScaling(options, incumbent_lp);
+  // then move to EKK.  If new scaling factors were determined (or
+  // previous ones cleared), the scaled values EKK derived data was
+  // built from are stale, so invalidate it -- moveLp otherwise
+  // preserves the partitioned row-wise matrix across re-solves.
+  const bool new_scaling = considerScaling(options, incumbent_lp);
+  if (new_scaling) ekk_instance.updateStatus(LpAction::kScale);
   //
   const bool was_scaled = incumbent_lp.is_scaled_;
   if (!status.has_basis && !basis.valid && basis.useful) {

@@ -407,11 +407,29 @@ void HEkk::ftran(HVector& rhs, const double expected_density) {
 void HEkk::moveLp(HighsLpSolverObject& solver_object) {
   // Move the incumbent LP to EKK
   HighsLp& incumbent_lp = solver_object.lp_;
+  //
+  // The partitioned row-wise matrix remains valid across re-solves
+  // where only bounds or costs changed -- the dominant pattern for
+  // B&B node LPs, where rebuilding it (O(nnz)) dominated the fixed
+  // cost per solve.  Structural and value changes invalidate it
+  // through updateStatus(LpAction) or invalidateEkk, and its
+  // partition follows nonbasicFlag_, which is maintained by pivoting
+  // and untouched by bound changes.  It must still be rebuilt when
+  // the incoming LP is not the one it was created from in the same
+  // (scaled vs unscaled) space: solveLpSimplex moves the unscaled LP
+  // in for a cleanup solve with identical dimensions but different
+  // values.
+  const bool keep_ar_matrix =
+      this->status_.has_ar_matrix &&
+      this->simplex_in_scaled_space_ == incumbent_lp.is_scaled_ &&
+      this->ar_matrix_.num_col_ == incumbent_lp.num_col_ &&
+      this->ar_matrix_.num_row_ == incumbent_lp.num_row_ &&
+      this->ar_matrix_.value_.size() == incumbent_lp.a_matrix_.value_.size();
   this->lp_ = std::move(incumbent_lp);
   incumbent_lp.is_moved_ = true;
   //
-  // Invalidate the row-wise matrix
-  this->status_.has_ar_matrix = false;
+  // Invalidate the row-wise matrix unless it provably still matches
+  this->status_.has_ar_matrix = keep_ar_matrix;
   //
   // The simplex algorithm runs in the same space as the LP that has
   // just been moved in. This is a scaled space if the LP is scaled.
