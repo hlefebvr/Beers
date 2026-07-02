@@ -379,6 +379,15 @@ class HPresolve {
   // i.e. the partner side must be zero.  Implied/soft bounds do not count.
   bool complSidePositive(HighsInt col) const;
 
+  // Probing on complementarity pairs: tentatively impose each side of a
+  // pair's disjunction (dual = 0 / slack = 0 or row active), propagate with a
+  // temporary bound overlay, and commit what holds regardless: a side whose
+  // assumption is infeasible forces the other side; bounds tightened under
+  // BOTH assumptions are valid for the complementarity-feasible set and are
+  // committed (this can derive finite bounds on otherwise unbounded duals).
+  // numCommits reports how many bounds/fixings were committed.
+  Result complementarityProbing(HighsInt& numCommits);
+
   // True if column is a member of a complementarity pair and so must be kept
   // (not substituted out or fixed) by presolve.
   bool isComplMember(HighsInt col) const {

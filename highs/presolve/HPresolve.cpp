@@ -5989,16 +5989,19 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
       if (ru != kHighsInf && rl == -kHighsInf &&
           (lb_l > eps || impliedRowBounds.getSumLowerOrig(row) >= ru - eps)) {
         model->row_lower_[row] = ru;
-        changeRowDualLower(row, -kHighsInf);
         pinActive = true;
       } else if (rl != -kHighsInf && ru == kHighsInf &&
                  (lb_l > eps ||
                   impliedRowBounds.getSumUpperOrig(row) <= rl + eps)) {
         model->row_upper_[row] = rl;
-        changeRowDualUpper(row, kHighsInf);
         pinActive = true;
       }
       if (pinActive) {
+        // the row is an equality now: drop the inequality's dual sign claim
+        // (freeing both sides is always sound; the claim would be invalid
+        // when the pin comes from the complementarity certificate)
+        changeRowDualLower(row, -kHighsInf);
+        changeRowDualUpper(row, kHighsInf);
         markChangedRow(row);
         // a newly created equation must enter the equation set
         // (reinsertEquation only handles rows that are already in it)
@@ -6072,13 +6075,15 @@ HPresolve::Result HPresolve::releaseResolvedComplementarityPairs() {
     const double rl = model->row_lower_[row];
     if (ru != kHighsInf && rl == -kHighsInf) {
       model->row_lower_[row] = ru;
-      changeRowDualLower(row, -kHighsInf);
     } else if (rl != -kHighsInf && ru == kHighsInf) {
       model->row_upper_[row] = rl;
-      changeRowDualUpper(row, kHighsInf);
     } else {
       continue;  // ranged row: cannot pin a single side
     }
+    // equality now: drop the inequality's dual sign claim (see the fixpoint
+    // pass -- freeing both sides is always sound)
+    changeRowDualLower(row, -kHighsInf);
+    changeRowDualUpper(row, kHighsInf);
     markChangedRow(row);
     // a newly created equation must enter the equation set (reinsertEquation
     // only handles rows that are already in it)
@@ -6156,6 +6161,310 @@ void HPresolve::dropResolvedComplementarityPairs() {
     if (oldRowMember[row] && !rowComplMember[row] && !rowDeleted[row])
       markChangedRow(row);
   }
+}
+
+HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
+  numCommits = 0;
+  const double eps = primal_feastol;
+
+  // Infeasibility margin: a probe declared infeasible commits the opposite
+  // side permanently, so require a clear violation (10x feastol, scaled).
+  auto violated = [&](double excess, double bound) {
+    return excess > 10.0 * eps * (1.0 + std::fabs(bound));
+  };
+
+  // Temporary bound overlay, epoch-stamped so consecutive probes reuse the
+  // scratch vectors without clearing them.
+  std::vector<double> probeLb(model->num_col_);
+  std::vector<double> probeUb(model->num_col_);
+  std::vector<HighsInt> probeEpoch(model->num_col_, -1);
+  std::vector<HighsInt> touched;  // columns with overlay bounds, this probe
+  HighsInt epoch = -1;
+
+  auto colLb = [&](HighsInt c) {
+    return probeEpoch[c] == epoch ? probeLb[c] : model->col_lower_[c];
+  };
+  auto colUb = [&](HighsInt c) {
+    return probeEpoch[c] == epoch ? probeUb[c] : model->col_upper_[c];
+  };
+
+  // Global work budget over the whole pass (nonzeros visited); each probe
+  // stops when exhausted -- a truncated probe is still valid, just weaker.
+  int64_t nzBudget = std::max(int64_t{1000000}, 20 * (int64_t)numNonzeros());
+
+  std::vector<HighsInt> queue;
+  std::vector<uint8_t> inQueue(model->num_row_, 0);
+
+  // Propagate one assumption.  seedCol/seedUb impose ub(seedCol) = seedUb;
+  // pinnedRow >= 0 additionally pins that row to [pinnedVal, pinnedVal].
+  // Returns false if the assumption is provably infeasible.
+  auto probe = [&](HighsInt seedCol, double seedUb, HighsInt pinnedRow,
+                   double pinnedVal) -> bool {
+    ++epoch;
+    touched.clear();
+    queue.clear();
+    std::fill(inQueue.begin(), inQueue.end(), uint8_t{0});
+
+    auto setOverlay = [&](HighsInt c, double lb, double ub) {
+      if (probeEpoch[c] != epoch) {
+        probeEpoch[c] = epoch;
+        touched.push_back(c);
+      }
+      probeLb[c] = lb;
+      probeUb[c] = ub;
+    };
+    auto enqueueRowsOfCol = [&](HighsInt c) {
+      for (HighsInt pos = colhead[c]; pos != -1; pos = Anext[pos]) {
+        const HighsInt row = Arow[pos];
+        if (rowDeleted[row] || inQueue[row]) continue;
+        inQueue[row] = 1;
+        queue.push_back(row);
+      }
+    };
+
+    if (seedCol >= 0) {
+      if (model->col_lower_[seedCol] > seedUb + eps) return false;
+      setOverlay(seedCol, model->col_lower_[seedCol], seedUb);
+      enqueueRowsOfCol(seedCol);
+    }
+    if (pinnedRow >= 0 && !inQueue[pinnedRow]) {
+      inQueue[pinnedRow] = 1;
+      queue.push_back(pinnedRow);
+    }
+
+    // Propagation: row sweeps interleaved with complementarity-pair rules
+    // (a side provably positive under the assumption forces its partner to
+    // zero under the assumption) -- the pair rules are where implications
+    // between different pairs come from.
+    bool pairRulesPending = true;
+    while (pairRulesPending && nzBudget > 0) {
+      for (size_t qi = 0; qi < queue.size() && nzBudget > 0; ++qi) {
+        const HighsInt row = queue[qi];
+        inQueue[row] = 0;
+        const double rl =
+            row == pinnedRow ? pinnedVal : model->row_lower_[row];
+        const double ru =
+            row == pinnedRow ? pinnedVal : model->row_upper_[row];
+        if (rl == -kHighsInf && ru == kHighsInf) continue;
+
+        nzBudget -= rowsize[row];
+
+        // activity bounds under the overlay, with infinity counting
+        HighsCDouble minAct = 0.0, maxAct = 0.0;
+        HighsInt numInfMin = 0, numInfMax = 0;
+        for (const HighsSliceNonzero& nz : getRowVector(row)) {
+          const double l = colLb(nz.index());
+          const double u = colUb(nz.index());
+          const double a = nz.value();
+          const double cmin = a > 0 ? a * l : a * u;
+          const double cmax = a > 0 ? a * u : a * l;
+          if (cmin == -kHighsInf)
+            ++numInfMin;
+          else
+            minAct += cmin;
+          if (cmax == kHighsInf)
+            ++numInfMax;
+          else
+            maxAct += cmax;
+        }
+
+        if (numInfMin == 0 && ru != kHighsInf &&
+            violated(double(minAct) - ru, ru))
+          return false;
+        if (numInfMax == 0 && rl != -kHighsInf &&
+            violated(rl - double(maxAct), rl))
+          return false;
+
+        // column deductions from the row residuals
+        if (numInfMin > 1 && numInfMax > 1) continue;
+        for (const HighsSliceNonzero& nz : getRowVector(row)) {
+          const HighsInt c = nz.index();
+          const double a = nz.value();
+          const double l = colLb(c);
+          const double u = colUb(c);
+          const double cmin = a > 0 ? a * l : a * u;
+          const double cmax = a > 0 ? a * u : a * l;
+
+          // residual min/max activity of the row without column c
+          double resMin, resMax;
+          if (numInfMin == 0)
+            resMin = double(minAct - cmin);
+          else if (numInfMin == 1 && cmin == -kHighsInf)
+            resMin = double(minAct);
+          else
+            resMin = -kHighsInf;
+          if (numInfMax == 0)
+            resMax = double(maxAct - cmax);
+          else if (numInfMax == 1 && cmax == kHighsInf)
+            resMax = double(maxAct);
+          else
+            resMax = kHighsInf;
+
+          double newLb = -kHighsInf, newUb = kHighsInf;
+          if (a > 0) {
+            if (ru != kHighsInf && resMin != -kHighsInf)
+              newUb = (ru - resMin) / a;
+            if (rl != -kHighsInf && resMax != kHighsInf)
+              newLb = (rl - resMax) / a;
+          } else {
+            if (ru != kHighsInf && resMin != -kHighsInf)
+              newLb = (ru - resMin) / a;
+            if (rl != -kHighsInf && resMax != kHighsInf)
+              newUb = (rl - resMax) / a;
+          }
+
+          // require a meaningful improvement before iterating
+          bool improved = false;
+          double lb2 = l, ub2 = u;
+          if (newUb < ub2 - std::max(1000.0 * eps, 1e-3 * std::fabs(ub2)) ||
+              (ub2 == kHighsInf && newUb != kHighsInf)) {
+            ub2 = newUb;
+            improved = true;
+          }
+          if (newLb > lb2 + std::max(1000.0 * eps, 1e-3 * std::fabs(lb2)) ||
+              (lb2 == -kHighsInf && newLb != -kHighsInf)) {
+            lb2 = newLb;
+            improved = true;
+          }
+          if (!improved) continue;
+          if (violated(lb2 - ub2, ub2)) return false;
+          setOverlay(c, lb2, ub2);
+          enqueueRowsOfCol(c);
+        }
+      }
+      queue.clear();
+      std::fill(inQueue.begin(), inQueue.end(), uint8_t{0});
+
+      // complementarity-pair rules under the overlay
+      pairRulesPending = false;
+      auto applyPairRule = [&](HighsInt a, HighsInt b) {
+        // a provably positive under the assumption -> b = 0 under it
+        if (colDeleted[a] || colDeleted[b]) return true;
+        if (colLb(a) > eps && colUb(b) > eps) {
+          if (colLb(b) > eps) return false;  // both positive: infeasible
+          setOverlay(b, colLb(b), 0.0);
+          enqueueRowsOfCol(b);
+          pairRulesPending = true;
+        }
+        return true;
+      };
+      for (const auto& [s_col, lam_col] : model->complementarity_pairs_) {
+        if (!applyPairRule(s_col, lam_col)) return false;
+        if (!applyPairRule(lam_col, s_col)) return false;
+      }
+      // row pairs: only the "row cannot bind -> dual zero" direction is
+      // cheap to evaluate here; skip it (the main fixpoint pass covers it).
+    }
+    return true;
+  };
+
+  // Save the overlay of a finished probe so it can be intersected with the
+  // other side's probe.
+  std::vector<std::pair<HighsInt, std::pair<double, double>>> sideBounds;
+  auto snapshotOverlay = [&]() {
+    sideBounds.clear();
+    sideBounds.reserve(touched.size());
+    for (HighsInt c : touched)
+      sideBounds.push_back({c, {probeLb[c], probeUb[c]}});
+  };
+
+  // Commit every bound that holds under both assumptions: the union of the
+  // two branch feasible sets contains all complementarity-feasible points.
+  auto commitIntersection = [&]() -> Result {
+    for (const auto& [c, bA] : sideBounds) {
+      if (probeEpoch[c] != epoch) continue;  // not tightened on side B
+      if (colDeleted[c]) continue;
+      const double newUb = std::max(bA.second, probeUb[c]);
+      const double newLb = std::min(bA.first, probeLb[c]);
+      const double oldUb = model->col_upper_[c];
+      const double oldLb = model->col_lower_[c];
+      if (newUb < oldUb - std::max(1000.0 * eps, 1e-3 * std::fabs(oldUb)) ||
+          (oldUb == kHighsInf && newUb != kHighsInf)) {
+        HPRESOLVE_CHECKED_CALL(changeColUpper(c, newUb));
+        ++numCommits;
+      }
+      if (newLb > oldLb + std::max(1000.0 * eps, 1e-3 * std::fabs(oldLb)) ||
+          (oldLb == -kHighsInf && newLb != -kHighsInf)) {
+        HPRESOLVE_CHECKED_CALL(changeColLower(c, newLb));
+        ++numCommits;
+      }
+    }
+    return Result::kOk;
+  };
+
+  // ---- column pairs ----
+  for (size_t k = 0; k < model->complementarity_pairs_.size(); ++k) {
+    if (nzBudget <= 0) break;
+    const HighsInt s_col = model->complementarity_pairs_[k].first;
+    const HighsInt lam_col = model->complementarity_pairs_[k].second;
+    if (colDeleted[s_col] || colDeleted[lam_col]) continue;
+    if (complSideFixedAtZero(s_col) || complSideFixedAtZero(lam_col))
+      continue;
+
+    // side A: dual = 0
+    const bool feasA = probe(lam_col, 0.0, -1, 0.0);
+    if (feasA) snapshotOverlay();
+    // side B: slack side = 0
+    const bool feasB = probe(s_col, 0.0, -1, 0.0);
+
+    if (!feasA && !feasB) return Result::kPrimalInfeasible;
+    if (!feasA) {
+      HPRESOLVE_CHECKED_CALL(changeColUpper(s_col, 0.0));
+      ++numCommits;
+    } else if (!feasB) {
+      HPRESOLVE_CHECKED_CALL(changeColUpper(lam_col, 0.0));
+      ++numCommits;
+    } else {
+      HPRESOLVE_CHECKED_CALL(commitIntersection());
+    }
+  }
+
+  // ---- row pairs ----
+  for (size_t k = 0; k < model->complementarity_row_pairs_.size(); ++k) {
+    if (nzBudget <= 0) break;
+    const HighsInt row = model->complementarity_row_pairs_[k].first;
+    const HighsInt lam_col = model->complementarity_row_pairs_[k].second;
+    if (rowDeleted[row] || colDeleted[lam_col]) continue;
+    if (complSideFixedAtZero(lam_col) || isEquation(row)) continue;
+
+    const double ru = model->row_upper_[row];
+    const double rl = model->row_lower_[row];
+    double pinnedVal;
+    if (ru != kHighsInf && rl == -kHighsInf)
+      pinnedVal = ru;
+    else if (rl != -kHighsInf && ru == kHighsInf)
+      pinnedVal = rl;
+    else
+      continue;  // ranged row: no single active side to probe
+
+    // side A: dual = 0
+    const bool feasA = probe(lam_col, 0.0, -1, 0.0);
+    if (feasA) snapshotOverlay();
+    // side B: row active
+    const bool feasB = probe(-1, 0.0, row, pinnedVal);
+
+    if (!feasA && !feasB) return Result::kPrimalInfeasible;
+    if (!feasA) {
+      // the dual cannot vanish: the row must bind
+      if (ru != kHighsInf)
+        model->row_lower_[row] = ru;
+      else
+        model->row_upper_[row] = rl;
+      changeRowDualLower(row, -kHighsInf);
+      changeRowDualUpper(row, kHighsInf);
+      markChangedRow(row);
+      if (eqiters[row] == equations.end())
+        eqiters[row] = equations.emplace(rowsize[row], row).first;
+      ++numCommits;
+    } else if (!feasB) {
+      HPRESOLVE_CHECKED_CALL(changeColUpper(lam_col, 0.0));
+      ++numCommits;
+    } else {
+      HPRESOLVE_CHECKED_CALL(commitIntersection());
+    }
+  }
+
+  return Result::kOk;
 }
 
 HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
@@ -6250,6 +6559,7 @@ HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
         mipsolver != nullptr || !options->lp_presolve_requires_basis_postsolve;
 #endif
     bool tryProbing = mipsolver != nullptr;
+    bool tryComplProbing = true;
     HighsInt numCliquesBeforeProbing = -1;
     bool domcolAfterProbingCalled = false;
     bool dependentEquationsCalled = mipsolver != nullptr;
@@ -6361,6 +6671,27 @@ HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
         trySparsify = true;
         if (problemSizeReduction() > 0.05 || tryProbing) continue;
         HPRESOLVE_CHECKED_CALL(fastPresolveLoop(postsolve_stack));
+      }
+
+      // Probing on the complementarity disjunctions.  Runs once, late in the
+      // main loop so it benefits from all committed tightenings; any commit
+      // re-enters the loop (complementarityBoundTighten then releases the
+      // pairs the probing resolved).
+      if (tryComplProbing && hasComplementarity()) {
+        tryComplProbing = false;
+        storeCurrentProblemSize();
+        HighsInt numComplCommits = 0;
+        HPRESOLVE_CHECKED_CALL(complementarityProbing(numComplCommits));
+        if (std::getenv("HBS_PROBING_TRACE"))
+          fprintf(stderr, "[compl-probing] commits: %d\n",
+                  (int)numComplCommits);
+        if (numComplCommits > 0) {
+          highsLogDev(options->log_options, HighsLogType::kInfo,
+                      "Complementarity probing committed %d bounds/fixings\n",
+                      (int)numComplCommits);
+          HPRESOLVE_CHECKED_CALL(fastPresolveLoop(postsolve_stack));
+          if (problemSizeReduction() > 0.05) continue;
+        }
       }
 
       if (!dependentEquationsCalled) {
