@@ -128,6 +128,14 @@ class HPresolve {
   // presolve must not remove them or use them to substitute a variable;
   // bound tightening on them is still allowed.
   std::vector<uint8_t> rowComplMember;
+  // Fix values of complementarity-member columns that presolve removed
+  // (recorded by removeFixedCol).  A member column can only leave the problem
+  // at a fixed value (it is protected from substitution), and this value
+  // decides whether its pair is resolved (fixed at zero) or forces the
+  // partner to zero (fixed strictly positive).  Cleared on shrinkProblem,
+  // where all remaining entries refer to pairs that were dropped anyway.
+  std::unordered_map<HighsInt, double> complColFixValue;
+
   // For a complementarity row, its dual column (-1 otherwise).  A complementarity
   // row may be removed as redundant only once this dual is fixed to zero.
   std::vector<HighsInt> rowComplDual;
@@ -349,6 +357,27 @@ class HPresolve {
   // changeColUpper so affected rows are automatically queued for the next
   // presolveChangedRows pass.
   Result complementarityBoundTighten(HighsPostsolveStack& postsolve_stack);
+
+  // Release complementarity pairs that presolve has resolved: force the
+  // partner of a side that is bounded away from zero, then drop every pair
+  // with a side pinned at zero (releasing the surviving side to the generic
+  // reductions).  Runs at the end of complementarityBoundTighten.
+  Result releaseResolvedComplementarityPairs();
+
+  // The flags-only part of the release: erase resolved pairs from the model's
+  // pair vectors and clear colComplMember/rowComplMember/rowComplDual for the
+  // members that no longer participate in any live pair.  No bound changes.
+  // Safe to call from shrinkProblem.
+  void dropResolvedComplementarityPairs();
+
+  // True if this side of a complementarity pair is pinned at zero (fixed by
+  // bounds, or removed at fix value zero), i.e. the pair is resolved.
+  bool complSideFixedAtZero(HighsInt col) const;
+
+  // True if this side of a complementarity pair is bounded away from zero by
+  // a committed hard bound (or was removed at a strictly positive fix value),
+  // i.e. the partner side must be zero.  Implied/soft bounds do not count.
+  bool complSidePositive(HighsInt col) const;
 
   // True if column is a member of a complementarity pair and so must be kept
   // (not substituted out or fixed) by presolve.

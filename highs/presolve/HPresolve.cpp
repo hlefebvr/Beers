@@ -123,6 +123,7 @@ bool HPresolve::okSetInput(HighsLp& model_, const HighsOptions& options_,
   if (!okResize(colDeleted, model->num_col_)) return false;
   // Mark columns participating in complementarity pairs so that presolve does
   // not substitute them out or fix them (which would destroy the pair).
+  complColFixValue.clear();
   if (!model->complementarity_pairs_.empty()) {
     if (!okResize(colComplMember, model->num_col_)) return false;
     for (const auto& [s_col, lam_col] : model->complementarity_pairs_) {
@@ -846,6 +847,13 @@ HighsInt HPresolve::findNonzero(HighsInt row, HighsInt col) {
 }
 
 void HPresolve::shrinkProblem(HighsPostsolveStack& postsolve_stack) {
+  // Release resolved pairs before compressing indices, so that surviving
+  // partners of resolved pairs do not stay flagged as members.  Any entry
+  // left in complColFixValue afterwards belongs to a pair that the remap
+  // below drops anyway (its column is deleted), so the map can be cleared.
+  if (hasComplementarity()) dropResolvedComplementarityPairs();
+  complColFixValue.clear();
+
   HighsInt oldNumCol = model->num_col_;
   model->num_col_ = 0;
   std::vector<HighsInt> newColIndex(oldNumCol);
@@ -3474,12 +3482,14 @@ HPresolve::Result HPresolve::singletonCol(HighsPostsolveStack& postsolve_stack,
   // column if that is the case.  Never substitute out a complementarity-pair
   // column, nor use a complementarity row as the pivot row (it would be
   // removed): both must survive presolve.
-  // The "implied free" test here uses isDualImpliedFree (a dual reduction),
-  // so it is unsound when complementarity is enforced outside the LP relaxation
-  // (it can substitute out a non-member column via a stationarity/dual row on
-  // the basis of leader-objective duals). See hasComplementarity().
+  // Under complementarity, substitution is allowed only through an equation
+  // row (exact Gaussian elimination, feasible-set-preserving).  For a
+  // non-equation row, isDualImpliedFree rests on implied row-dual bounds
+  // derived from the leader objective -- a dual reduction, unsound when
+  // complementarity is enforced outside the LP relaxation.  See
+  // hasComplementarity().
   if (isDualImpliedFree(row) && isImpliedFree(col) && !isComplMember(col) &&
-      !isComplRow(row) && !hasComplementarity() &&
+      !isComplRow(row) && (isEquation(row) || !hasComplementarity()) &&
       analysis_.allow_rule_[kPresolveRuleFreeColSubstitution]) {
     if (model->integrality_[col] == HighsVarType::kInteger) {
       StatusResult impliedIntegral = isImpliedIntegral(col);
@@ -5946,7 +5956,153 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
     }
   }
 
+  // Release the pairs that the passes above (or any generic reduction) have
+  // resolved, so that the surviving sides become ordinary columns/rows again.
+  HPRESOLVE_CHECKED_CALL(releaseResolvedComplementarityPairs());
+
   return Result::kOk;
+}
+
+bool HPresolve::complSideFixedAtZero(HighsInt col) const {
+  const double eps = primal_feastol;
+  if (colDeleted[col]) {
+    auto it = complColFixValue.find(col);
+    return it != complColFixValue.end() && std::fabs(it->second) <= eps;
+  }
+  return model->col_upper_[col] <= eps && model->col_lower_[col] >= -eps;
+}
+
+bool HPresolve::complSidePositive(HighsInt col) const {
+  const double eps = primal_feastol;
+  if (colDeleted[col]) {
+    auto it = complColFixValue.find(col);
+    return it != complColFixValue.end() && it->second > eps;
+  }
+  return model->col_lower_[col] > eps;
+}
+
+HPresolve::Result HPresolve::releaseResolvedComplementarityPairs() {
+  // A complementarity pair is resolved once one side is pinned at zero: the
+  // product condition then holds for every feasible point, branching on the
+  // pair is unnecessary, and -- crucially -- the surviving side no longer
+  // needs member protection.  Releasing it re-opens substitution,
+  // aggregation, parallel-column detection and implied-bound recording for
+  // that column/row, so the generic reductions can cascade (the
+  // complementarity analogue of eliminating a redundant SOS1 constraint).
+  //
+  // Before dropping, commit the forced side of half-decided pairs: a side
+  // bounded away from zero by a *committed hard* bound (or removed at a
+  // strictly positive fix value) forces the partner to zero.  Soft/implied
+  // bounds must not trigger this (see the Phase-2 note above): they are not
+  // committed statements about the feasible set.
+  for (const auto& [s_col, lam_col] : model->complementarity_pairs_) {
+    const bool sPos = complSidePositive(s_col);
+    const bool lamPos = complSidePositive(lam_col);
+    if (sPos && lamPos) return Result::kPrimalInfeasible;
+    if (sPos && !colDeleted[lam_col] && !complSideFixedAtZero(lam_col)) {
+      HPRESOLVE_CHECKED_CALL(changeColUpper(lam_col, 0.0));
+    } else if (lamPos && !colDeleted[s_col] && !complSideFixedAtZero(s_col)) {
+      // the primal side must sit at zero; bounds crossing is caught by
+      // checkColBounds inside changeColUpper
+      HPRESOLVE_CHECKED_CALL(changeColUpper(s_col, 0.0));
+    }
+  }
+
+  // Row pairs: a dual bounded away from zero pins the row active.  Convert a
+  // one-sided row to an equality at its finite side (the sound, hard-bound
+  // version of the disabled Phase 2) -- the residual is then identically
+  // zero and the pair is resolved.
+  for (const auto& [row, lam_col] : model->complementarity_row_pairs_) {
+    if (rowDeleted[row] || isEquation(row)) continue;
+    if (!complSidePositive(lam_col)) continue;
+    const double ru = model->row_upper_[row];
+    const double rl = model->row_lower_[row];
+    if (ru != kHighsInf && rl == -kHighsInf) {
+      model->row_lower_[row] = ru;
+      changeRowDualLower(row, -kHighsInf);
+    } else if (rl != -kHighsInf && ru == kHighsInf) {
+      model->row_upper_[row] = rl;
+      changeRowDualUpper(row, kHighsInf);
+    } else {
+      continue;  // ranged row: cannot pin a single side
+    }
+    markChangedRow(row);
+    // a newly created equation must enter the equation set (reinsertEquation
+    // only handles rows that are already in it)
+    if (eqiters[row] == equations.end())
+      eqiters[row] = equations.emplace(rowsize[row], row).first;
+  }
+
+  dropResolvedComplementarityPairs();
+
+  return Result::kOk;
+}
+
+void HPresolve::dropResolvedComplementarityPairs() {
+  bool anyReleased = false;
+
+  auto& pairs = model->complementarity_pairs_;
+  for (size_t k = 0; k < pairs.size();) {
+    if (complSideFixedAtZero(pairs[k].first) ||
+        complSideFixedAtZero(pairs[k].second)) {
+      pairs[k] = pairs.back();
+      pairs.pop_back();
+      anyReleased = true;
+    } else {
+      ++k;
+    }
+  }
+
+  auto& rowPairs = model->complementarity_row_pairs_;
+  for (size_t k = 0; k < rowPairs.size();) {
+    const HighsInt row = rowPairs[k].first;
+    const HighsInt lam = rowPairs[k].second;
+    // Resolved when the dual is pinned at zero, when the row was removed
+    // (rowPresolve only allows that once the dual is fixed to zero), or when
+    // the row is an equality (residual identically zero).
+    if (complSideFixedAtZero(lam) || rowDeleted[row] || isEquation(row)) {
+      rowPairs[k] = rowPairs.back();
+      rowPairs.pop_back();
+      anyReleased = true;
+    } else {
+      ++k;
+    }
+  }
+
+  if (!anyReleased) return;
+
+  // Rebuild the member flags from the surviving pairs and queue every
+  // released column/row (and the rows it appears in) for another pass of the
+  // generic reductions, which may now act on it.
+  std::vector<uint8_t> oldColMember = colComplMember;
+  std::vector<uint8_t> oldRowMember = rowComplMember;
+
+  std::fill(colComplMember.begin(), colComplMember.end(), uint8_t{0});
+  std::fill(rowComplMember.begin(), rowComplMember.end(), uint8_t{0});
+  std::fill(rowComplDual.begin(), rowComplDual.end(), HighsInt{-1});
+
+  for (const auto& [s_col, lam_col] : pairs) {
+    colComplMember[s_col] = 1;
+    colComplMember[lam_col] = 1;
+  }
+  for (const auto& [row, lam_col] : rowPairs) {
+    rowComplMember[row] = 1;
+    rowComplDual[row] = lam_col;
+    colComplMember[lam_col] = 1;
+  }
+
+  for (HighsInt col = 0; col < HighsInt(oldColMember.size()); ++col) {
+    if (!oldColMember[col] || colComplMember[col]) continue;
+    complColFixValue.erase(col);
+    if (colDeleted[col]) continue;
+    markChangedCol(col);
+    for (const HighsSliceNonzero& nonzero : getColumnVector(col))
+      markChangedRow(nonzero.index());
+  }
+  for (HighsInt row = 0; row < HighsInt(oldRowMember.size()); ++row) {
+    if (oldRowMember[row] && !rowComplMember[row] && !rowDeleted[row])
+      markChangedRow(row);
+  }
 }
 
 HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
@@ -6896,7 +7052,13 @@ HPresolve::Result HPresolve::aggregator(HighsPostsolveStack& postsolve_stack) {
     HighsInt col = substitutionOpportunities[i].second;
 
     if (rowDeleted[row] || colDeleted[col] || !isImpliedFree(col) ||
-        !isDualImpliedFree(row) || isComplMember(col)) {
+        !isDualImpliedFree(row) || isComplMember(col) || isComplRow(row) ||
+        (hasComplementarity() && !isEquation(row))) {
+      // Complementarity: a complementarity row must never be the pivot (it
+      // is branched on and would be deleted), and substitution through a
+      // non-equation row rests on implied row-dual bounds from the leader
+      // objective -- a dual reduction, unsound while complementarity is
+      // enforced outside the LP.  Equation pivots are exact and stay allowed.
       substitutionOpportunities[i].first = -1;
       continue;
     }
@@ -7082,6 +7244,10 @@ void HPresolve::removeFixedCol(HighsInt col) {
 }
 
 void HPresolve::removeFixedCol(HighsInt col, double fixval) {
+  // remember the fix value of a complementarity member: it decides whether
+  // its pair is resolved (zero) or forces the partner to zero (positive) --
+  // see releaseResolvedComplementarityPairs
+  if (isComplMember(col)) complColFixValue[col] = fixval;
   // mark the column as deleted first so that it is not registered as singleton
   // column upon removing its non-zeros
   markColDeleted(col);
