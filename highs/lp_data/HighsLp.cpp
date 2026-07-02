@@ -233,6 +233,9 @@ void HighsLp::clear() {
 }
 
 void HighsLp::clearScale() {
+  // The other-space value cache is paired to the current factors
+  this->scale_space_value_cache_.clear();
+  this->scale_space_value_cache_valid_ = false;
   this->scale_.strategy = kSimplexScaleStrategyOff;
   this->scale_.has_scaling = false;
   this->scale_.num_col = 0;
@@ -269,7 +272,18 @@ void HighsLp::applyScale() {
       this->row_lower_[iRow] *= scale.row[iRow];
       this->row_upper_[iRow] *= scale.row[iRow];
     }
-    this->a_matrix_.applyScale(scale);
+    // The matrix values in the other scale space are cached across
+    // apply/unapply round-trips, so a warm re-solve swaps arrays
+    // instead of multiplying all nonzeros
+    if (this->scale_space_value_cache_valid_ &&
+        this->scale_space_value_cache_.size() ==
+            this->a_matrix_.value_.size()) {
+      this->a_matrix_.value_.swap(this->scale_space_value_cache_);
+    } else {
+      this->scale_space_value_cache_ = this->a_matrix_.value_;
+      this->a_matrix_.applyScale(scale);
+      this->scale_space_value_cache_valid_ = true;
+    }
     this->is_scaled_ = true;
   }
 }
@@ -294,7 +308,15 @@ void HighsLp::unapplyScale() {
     this->row_lower_[iRow] /= scale.row[iRow];
     this->row_upper_[iRow] /= scale.row[iRow];
   }
-  this->a_matrix_.unapplyScale(scale);
+  // See applyScale: swap with the cached other-space values if possible
+  if (this->scale_space_value_cache_valid_ &&
+      this->scale_space_value_cache_.size() == this->a_matrix_.value_.size()) {
+    this->a_matrix_.value_.swap(this->scale_space_value_cache_);
+  } else {
+    this->scale_space_value_cache_ = this->a_matrix_.value_;
+    this->a_matrix_.unapplyScale(scale);
+    this->scale_space_value_cache_valid_ = true;
+  }
   this->is_scaled_ = false;
 }
 
