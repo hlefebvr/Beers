@@ -698,6 +698,57 @@ void HighsMipSolver::cleanupSolve() {
   else
     feasible = false;
 
+  // Verify the original-space solution against the ORIGINAL model's
+  // complementarity pairs (column- and row-based).  The search checks pairs
+  // in the presolved space; a violation here means a presolve reduction or
+  // pair remapping lost a complementarity, so warn loudly.
+  if (havesolution && (HighsInt)solution_.size() == orig_model_->num_col_ &&
+      (!orig_model_->complementarity_pairs_.empty() ||
+       !orig_model_->complementarity_row_pairs_.empty())) {
+    const double ctol = options_mip_->mip_feasibility_tolerance;
+    HighsInt num_viol = 0;
+    double max_viol = 0.0;
+    for (const auto& pair : orig_model_->complementarity_pairs_) {
+      if (pair.first >= (HighsInt)solution_.size() ||
+          pair.second >= (HighsInt)solution_.size())
+        continue;
+      const double viol = std::min(std::fabs(solution_[pair.first]),
+                                   std::fabs(solution_[pair.second]));
+      if (viol > ctol) {
+        ++num_viol;
+        max_viol = std::max(max_viol, viol);
+      }
+    }
+    if (!orig_model_->complementarity_row_pairs_.empty()) {
+      std::vector<double> activity(orig_model_->num_row_, 0.0);
+      orig_model_->a_matrix_.product(activity, solution_);
+      for (const auto& pair : orig_model_->complementarity_row_pairs_) {
+        HighsInt row = pair.first;
+        if (row < 0 || row >= orig_model_->num_row_ ||
+            pair.second >= (HighsInt)solution_.size())
+          continue;
+        const double rl = orig_model_->row_lower_[row];
+        const double ru = orig_model_->row_upper_[row];
+        const double a = activity[row];
+        const double resid =
+            rl <= -kHighsInf
+                ? ru - a
+                : (ru >= kHighsInf ? a - rl : std::min(ru - a, a - rl));
+        const double viol =
+            std::min(std::fabs(resid), std::fabs(solution_[pair.second]));
+        if (viol > ctol) {
+          ++num_viol;
+          max_viol = std::max(max_viol, viol);
+        }
+      }
+    }
+    if (num_viol > 0)
+      highsLogUser(options_mip_->log_options, HighsLogType::kWarning,
+                   "MIP solution violates %d complementarity pair(s) of the "
+                   "original model (max violation %g)\n",
+                   (int)num_viol, max_viol);
+  }
+
   dual_bound_ = mipdata_->lower_bound;
   if (mipdata_->objectiveFunction.isIntegral()) {
     double rounded_lower_bound =

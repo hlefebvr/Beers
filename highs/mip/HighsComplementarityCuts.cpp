@@ -8,35 +8,47 @@
 /**@file mip/HighsComplementarityCuts.cpp
  * @brief Balas (1971) intersection cuts from complementarity disjunctions.
  *
- * For each violated complementarity pair (s_i, λ_i) with s_i* > 0 AND λ_i* > 0
- * at the current LP vertex x*, both variables are basic.  Let r_s and r_λ be
- * their respective basis-row indices.
+ * Complementarity is represented in two forms:
+ *  - column pairs (s, λ): both are columns, s * λ = 0 required;
+ *  - row pairs (r, λ): the residual of inequality row r (distance of the
+ *    activity from its finite bound) must be complementary to column λ.
  *
- * For each non-basic variable v at its lower bound lb_v:
- *   ȳ_{r,v} = (B^{-1}A)_{r,v}   (reduced row entry from getReducedRow)
- *   t_{s,v} = s_i* / ȳ_{r_s,v}  if ȳ_{r_s,v} > ε_rel * max(1, s_i*)
- *   t_{λ,v} = λ_i* / ȳ_{r_λ,v}  if ȳ_{r_λ,v} > ε_rel * max(1, λ_i*)
- *   t_v = min(t_{s,v}, t_{λ,v})
- *   Cut term: (x_v − lb_v) / t_v
+ * At an LP vertex x* where a pair has both members > feastol, the pair
+ * defines the convex set Q = {s > 0 AND λ > 0} whose interior contains x*
+ * but no bilevel-feasible point.  The intersection cut is the supporting
+ * hyperplane of Q at the vertex, obtained by intersecting each extreme ray
+ * of the basis cone with the boundary of Q.
  *
- * For non-basics at their upper bound ub_v, the direction is reversed
- * (ȳ must be negative to drive a basic variable down to 0):
- *   t_{s,v} = s_i* / (−ȳ_{r_s,v})  if −ȳ_{r_s,v} > ε_rel * max(1, s_i*)
- *   Cut term: (ub_v − x_v) / t_v
+ * Ray/step derivation.  HiGHS's simplex works on [A I][x; s_log] = 0 with
+ * logical s_log(k) = -activity(k) in [-U_k, -L_k], so for a basic variable
+ * at basis position p and a nonbasic entity moved by δ >= 0 into its
+ * feasible direction the basic value changes by
+ *   structural j at lower  (x_j += δ):  Δbasic_p = -δ (B^{-1}A)_{p,j}
+ *   structural j at upper  (x_j -= δ):  Δbasic_p = +δ (B^{-1}A)_{p,j}
+ *   row k at lower  (activity += δ):    Δbasic_p = +δ (B^{-1})_{p,k}
+ *   row k at upper  (activity -= δ):    Δbasic_p = -δ (B^{-1})_{p,k}
  *
- * Non-basic row slacks follow the same pattern using B^{-1} rows directly.
+ * Column-pair sides and the residual of a <= row (res = U - act, which
+ * equals U + s_log so Δres = Δbasic) decrease like the basic variable;
+ * the residual of a >= row (res = act - L = -s_log - L) moves opposite,
+ * handled by a sign flip on the tableau entries.  The step for ray j is
+ *   t_j = min over both pair sides of  value / τ_j   (τ_j > 0 required),
+ * where τ_j is the (sign-adjusted) rate of decrease, and the cut is
+ *   Σ_j (ray displacement of ray j) / t_j  >=  1.
  *
- * The intersection cut is: ∑_{v: t_v < ∞} cut_term(v) ≥ 1
- *
- * Validity: any bilevel-feasible solution has s_i = 0 or λ_i = 0, so it lies
- * outside Q = {s_i > 0 AND λ_i > 0}.  The intersection-cut theorem (Balas 1971)
- * guarantees that such points satisfy the cut.  No integrality is needed.
+ * Validity: any bilevel-feasible solution lies outside int Q, hence
+ * satisfies the intersection cut (Balas 1971).  No integrality is needed.
+ * Cuts separated at interior nodes use node-local bounds and are added as
+ * local cuts (removed on backtrack); root cuts are globally valid.
  */
 
 #include "mip/HighsComplementarityCuts.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
 #include <utility>
 #include <vector>
 
@@ -50,11 +62,32 @@
 // Relative threshold for tableau / B^{-1} entries to suppress numerical noise.
 // Applied as ε_rel * max(1, |variable_value|) to handle large dual values.
 static constexpr double kEpsRel = 1e-7;
-// Step values outside [kMinStep, kMaxStep] are treated as infinite.
+// A step below kMinStep would produce a huge, numerically meaningless
+// coefficient: the whole cut is abandoned.  Steps above kMaxStep are treated
+// as infinite (coefficient 0).
 static constexpr double kMinStep = 1e-10;
 static constexpr double kMaxStep = 1e10;
 // Default cut cap (overridden at runtime by mip_complementarity_cut_limit).
 static constexpr HighsInt kDefaultCutLimit = 10;
+
+// Debug: when HIGHS_COMPL_CUT_CHECK_SOL names a file with one column value
+// per line (a known complementarity-feasible solution in the LP's column
+// space, so only usable with presolve off), every generated cut is evaluated
+// at that point and violations are reported.  Diagnostic only.
+static const std::vector<double>& debugCheckSolution() {
+  static std::vector<double> sol = [] {
+    std::vector<double> s;
+    if (const char* p = std::getenv("HIGHS_COMPL_CUT_CHECK_SOL")) {
+      std::ifstream in(p);
+      double v;
+      while (in >> v) s.push_back(v);
+      std::fprintf(stderr, "[compl-cut-check] loaded %zu values from %s\n",
+                   s.size(), p);
+    }
+    return s;
+  }();
+  return sol;
+}
 
 void HighsComplementarityCuts::separateLpSolution(
     HighsLpRelaxation& lpRelaxation, HighsLpAggregator& /*lpAggregator*/,
@@ -64,15 +97,8 @@ void HighsComplementarityCuts::separateLpSolution(
 
   const HighsMipSolver& mip = lpRelaxation.getMipSolver();
   const auto& pairs = mip.model_->complementarity_pairs_;
-  if (pairs.empty()) return;
-
-  // This intersection-cut derivation supports only column-based pairs.  With
-  // row-based (constraint) complementarity, row-active branching tightens LL
-  // rows to equalities in the node LP; the cut derived from that basis is not
-  // valid on the rest of the subtree and can cut off the true optimum.  Skip
-  // complementarity cuts when row pairs are present -- making them row-aware
-  // is future work.
-  if (!mip.model_->complementarity_row_pairs_.empty()) return;
+  const auto& row_pairs = mip.model_->complementarity_row_pairs_;
+  if (pairs.empty() && row_pairs.empty()) return;
 
   // Respect the enable/disable flag and frequency setting.
   if (!mip.options_mip_->mip_complementarity_cuts) return;
@@ -98,37 +124,78 @@ void HighsComplementarityCuts::separateLpSolution(
   const HighsInt numRow = lp.getNumRow();
   const double feastol = mip.mipdata_->feastol;
 
-  // Map LP column → basis row (-1 if non-basic).
+  // Map LP column / LP row logical → basis position (-1 if non-basic).
   std::vector<HighsInt> col_to_basis_row(numCol, -1);
+  std::vector<HighsInt> row_to_basis_row(numRow, -1);
   {
     const HighsInt* basisinds = lp.getBasicVariablesArray();
     for (HighsInt r = 0; r < numRow; ++r) {
       HighsInt bv = basisinds[r];
-      if (bv >= 0 && bv < numCol) col_to_basis_row[bv] = r;
+      if (bv >= 0 && bv < numCol)
+        col_to_basis_row[bv] = r;
+      else if (bv >= numCol && bv < numCol + numRow)
+        row_to_basis_row[bv - numCol] = r;
     }
   }
 
-  // Collect violated pairs sorted by product s_i * λ_i (largest first).
+  // Collect violated pairs sorted by product s * λ (largest first).  Both
+  // sides must be basic; s_sign is -1 when the s side is the residual of a
+  // >= row (which moves opposite to the basic logical).
   struct ViolatedPair {
-    HighsInt col_s, col_l, r_s, r_l;
+    HighsInt p_s, p_l;      // basis positions of the two sides
+    double s_val, l_val;    // current values (s_val is the row residual for
+                            // row pairs)
+    double s_sign;          // +1 column / <= row residual, -1 for >= row
     double violation;
+    HighsInt id_s;          // debug: column index, or row index for row pairs
+    bool s_is_row;          // debug: s side is a row residual
   };
   std::vector<ViolatedPair> violated;
-  violated.reserve(pairs.size());
+  violated.reserve(pairs.size() + row_pairs.size());
   for (const auto& [col_s, col_l] : pairs) {
     double s_val = sol.col_value[col_s];
     double l_val = sol.col_value[col_l];
     if (s_val <= feastol || l_val <= feastol) continue;
-    HighsInt r_s = col_to_basis_row[col_s];
-    HighsInt r_l = col_to_basis_row[col_l];
-    if (r_s < 0 || r_l < 0) continue;
-    violated.push_back({col_s, col_l, r_s, r_l, s_val * l_val});
+    HighsInt p_s = col_to_basis_row[col_s];
+    HighsInt p_l = col_to_basis_row[col_l];
+    if (p_s < 0 || p_l < 0) continue;
+    violated.push_back(
+        {p_s, p_l, s_val, l_val, 1.0, s_val * l_val, col_s, false});
   }
+  if (!row_pairs.empty() &&
+      (HighsInt)sol.row_value.size() == numRow) {
+    for (const auto& [row, col_l] : row_pairs) {
+      if (row < 0 || row >= numRow || col_l < 0 || col_l >= numCol) continue;
+      const double rl = model_lp.row_lower_[row];
+      const double ru = model_lp.row_upper_[row];
+      const double act = sol.row_value[row];
+      double res, s_sign;
+      if (rl <= -kHighsInf && ru < kHighsInf) {
+        res = ru - act;   // <= row: residual to the upper bound
+        s_sign = 1.0;
+      } else if (ru >= kHighsInf && rl > -kHighsInf) {
+        res = act - rl;   // >= row: residual to the lower bound
+        s_sign = -1.0;
+      } else {
+        // Equality (including rows pinned by row-active branching) or ranged
+        // rows: residual is zero or the complementary side is ambiguous.
+        continue;
+      }
+      const double l_val = sol.col_value[col_l];
+      if (res <= feastol || l_val <= feastol) continue;
+      HighsInt p_s = row_to_basis_row[row];
+      HighsInt p_l = col_to_basis_row[col_l];
+      if (p_s < 0 || p_l < 0) continue;
+      violated.push_back(
+          {p_s, p_l, res, l_val, s_sign, res * l_val, row, true});
+    }
+  }
+
+  if (violated.empty()) return;
+
   const HighsInt cut_limit = mip.options_mip_->mip_complementarity_cut_limit > 0
                                  ? mip.options_mip_->mip_complementarity_cut_limit
                                  : kDefaultCutLimit;
-
-  if (violated.empty()) return;
 
   // Process most-violated pairs first.
   // At the root node (num_nodes == 0) use a larger cap (100) for aggressive
@@ -157,108 +224,129 @@ void HighsComplementarityCuts::separateLpSolution(
 
   HighsInt cutsAdded = 0;
   for (const auto& vp : violated) {
-    const HighsInt col_s = vp.col_s, col_l = vp.col_l;
-    const HighsInt r_s = vp.r_s, r_l = vp.r_l;
-    const double s_val = sol.col_value[col_s];
-    const double l_val = sol.col_value[col_l];
+    const HighsInt p_s = vp.p_s, p_l = vp.p_l;
+    const double s_val = vp.s_val;
+    const double l_val = vp.l_val;
+    const double s_sign = vp.s_sign;
 
     const double eps_s = kEpsRel * std::max(1.0, s_val);
     const double eps_l = kEpsRel * std::max(1.0, l_val);
 
-    // Tableau rows (B^{-1}A)_{r,:} for structural column steps.
-    if (lp.getReducedRow(r_s, tableau_row_s.data()) != HighsStatus::kOk)
+    // Tableau rows (B^{-1}A)_{p,:} for structural column steps.
+    if (lp.getReducedRow(p_s, tableau_row_s.data()) != HighsStatus::kOk)
       continue;
-    if (lp.getReducedRow(r_l, tableau_row_l.data()) != HighsStatus::kOk)
+    if (lp.getReducedRow(p_l, tableau_row_l.data()) != HighsStatus::kOk)
       continue;
 
-    // B^{-1} rows for row-slack steps.
-    if (lp.getBasisInverseRow(r_s, bi_row_s.data()) != HighsStatus::kOk)
+    // B^{-1} rows for row (logical) steps.
+    if (lp.getBasisInverseRow(p_s, bi_row_s.data()) != HighsStatus::kOk)
       continue;
-    if (lp.getBasisInverseRow(r_l, bi_row_l.data()) != HighsStatus::kOk)
+    if (lp.getBasisInverseRow(p_l, bi_row_l.data()) != HighsStatus::kOk)
       continue;
 
     std::fill(cut_coeff.begin(), cut_coeff.end(), 0.0);
     std::fill(row_inv_t.begin(), row_inv_t.end(), 0.0);
     double cut_rhs = 1.0;
     bool has_finite = false;
+    bool abandon = false;
+
+    // Step along one ray: τ_s / τ_l are the rates at which the two pair
+    // sides decrease.  Returns +inf when the ray never leaves Q, and -1
+    // (abandon) when the exit step is below kMinStep.
+    auto rayStep = [&](double tau_s, double tau_l) -> double {
+      const double t_s = (tau_s > eps_s) ? s_val / tau_s : kHighsInf;
+      const double t_l = (tau_l > eps_l) ? l_val / tau_l : kHighsInf;
+      const double t = std::min(t_s, t_l);
+      if (t > kMaxStep) return kHighsInf;
+      if (t < kMinStep) return -1.0;
+      return t;
+    };
 
     // --- Structural (column) non-basics ---
     for (HighsInt j = 0; j < numCol; ++j) {
       const HighsBasisStatus st = basis.col_status[j];
       if (st == HighsBasisStatus::kBasic) continue;
+      // Fixed columns cannot move: no ray.
+      if (model_lp.col_upper_[j] - model_lp.col_lower_[j] <= 0.0) continue;
 
-      const double ys = tableau_row_s[j];
+      const double ys = s_sign * tableau_row_s[j];
       const double yl = tableau_row_l[j];
 
-      if (st == HighsBasisStatus::kLower || st == HighsBasisStatus::kZero) {
-        // Non-basic at lower bound: increasing x_j decreases basic vars.
-        const double t_s = (ys > eps_s) ? s_val / ys : kHighsInf;
-        const double t_l = (yl > eps_l) ? l_val / yl : kHighsInf;
-        const double t_j = std::min(t_s, t_l);
-        if (t_j < kMinStep || t_j > kMaxStep) continue;
+      if (st == HighsBasisStatus::kZero) {
+        // Free non-basic at 0: it can move in both directions, so no single
+        // linear coefficient covers both rays unless neither side of the
+        // pair is affected at all.
+        if (std::abs(ys) > eps_s || std::abs(yl) > eps_l) {
+          abandon = true;
+          break;
+        }
+        continue;
+      }
+
+      if (st == HighsBasisStatus::kLower) {
+        // Non-basic at lower bound: x_j increases, basic values move by -ȳ.
+        const double t_j = rayStep(ys, yl);
+        if (t_j < 0.0) { abandon = true; break; }
+        if (t_j == kHighsInf) continue;
 
         const double inv_t = 1.0 / t_j;
-        const double lb_j = model_lp.col_lower_[j];
         cut_coeff[j] += inv_t;
-        cut_rhs += lb_j * inv_t;
+        cut_rhs += model_lp.col_lower_[j] * inv_t;
         has_finite = true;
 
       } else if (st == HighsBasisStatus::kUpper) {
-        // Non-basic at upper bound: decreasing x_j decreases basic vars
-        // when ys < 0 (equivalently, -ys > 0).
-        const double neg_ys = -ys;
-        const double neg_yl = -yl;
-        const double t_s = (neg_ys > eps_s) ? s_val / neg_ys : kHighsInf;
-        const double t_l = (neg_yl > eps_l) ? l_val / neg_yl : kHighsInf;
-        const double t_j = std::min(t_s, t_l);
-        if (t_j < kMinStep || t_j > kMaxStep) continue;
+        // Non-basic at upper bound: x_j decreases, basic values move by +ȳ.
+        const double t_j = rayStep(-ys, -yl);
+        if (t_j < 0.0) { abandon = true; break; }
+        if (t_j == kHighsInf) continue;
 
         const double inv_t = 1.0 / t_j;
-        const double ub_j = model_lp.col_upper_[j];
         cut_coeff[j] -= inv_t;
-        cut_rhs -= ub_j * inv_t;
+        cut_rhs -= model_lp.col_upper_[j] * inv_t;
         has_finite = true;
       }
     }
+    if (abandon) continue;
 
-    // --- Row-slack non-basics ---
+    // --- Row (logical) non-basics ---
     for (HighsInt k = 0; k < numRow; ++k) {
       const HighsBasisStatus rst = basis.row_status[k];
       if (rst == HighsBasisStatus::kBasic) continue;
+      // Equality rows (including rows pinned by row-active branching)
+      // cannot move: no ray.
       if (model_lp.row_upper_[k] - model_lp.row_lower_[k] <= feastol) continue;
 
-      const double bi_s = bi_row_s[k];
+      const double bi_s = s_sign * bi_row_s[k];
       const double bi_l = bi_row_l[k];
 
       double t_k, sign, bound;
       if (rst == HighsBasisStatus::kLower) {
-        const double t_s = (bi_s > eps_s) ? s_val / bi_s : kHighsInf;
-        const double t_l = (bi_l > eps_l) ? l_val / bi_l : kHighsInf;
-        t_k = std::min(t_s, t_l);
+        // Activity at the lower bound moves up by δ: basic values change by
+        // +δ B^{-1}, so the decrease rate is -B^{-1}.
+        t_k = rayStep(-bi_s, -bi_l);
         sign = 1.0;
         bound = model_lp.row_lower_[k];
       } else if (rst == HighsBasisStatus::kUpper) {
-        const double neg_bi_s = -bi_s;
-        const double neg_bi_l = -bi_l;
-        const double t_s = (neg_bi_s > eps_s) ? s_val / neg_bi_s : kHighsInf;
-        const double t_l = (neg_bi_l > eps_l) ? l_val / neg_bi_l : kHighsInf;
-        t_k = std::min(t_s, t_l);
+        // Activity at the upper bound moves down by δ: basic values change
+        // by -δ B^{-1}, so the decrease rate is +B^{-1}.
+        t_k = rayStep(bi_s, bi_l);
         sign = -1.0;
         bound = model_lp.row_upper_[k];
       } else {
         continue;
       }
 
-      if (t_k < kMinStep || t_k > kMaxStep) continue;
+      if (t_k < 0.0) { abandon = true; break; }
+      if (t_k == kHighsInf) continue;
 
       row_inv_t[k] = sign / t_k;
       cut_rhs += sign * bound / t_k;
       has_finite = true;
     }
+    if (abandon || !has_finite) continue;
 
-    if (!has_finite) continue;
-
-    // Expand row-slack contributions into column coefficients via A.
+    // Expand row displacement terms (a_k'x - bound)/t into column
+    // coefficients via A.
     bool any_row_slack = false;
     for (HighsInt k = 0; k < numRow; ++k)
       if (row_inv_t[k] != 0.0) { any_row_slack = true; break; }
@@ -299,6 +387,24 @@ void HighsComplementarityCuts::separateLpSolution(
     if (maxc > 1e-10) {
       for (double& v : cut_vals) v /= maxc;
       cut_rhs /= maxc;
+    }
+
+    // Debug validity check against a known-feasible reference solution.
+    {
+      const std::vector<double>& ref = debugCheckSolution();
+      if ((HighsInt)ref.size() >= numCol) {
+        double act = 0.0;
+        for (size_t i = 0; i < cut_inds.size(); ++i)
+          act += cut_vals[i] * ref[cut_inds[i]];
+        if (act < cut_rhs - 1e-6)
+          std::fprintf(stderr,
+                       "[compl-cut-check] VIOLATED cut from %s pair "
+                       "(id_s=%d s_sign=%+.0f s_val=%g l_val=%g) atRoot=%d: "
+                       "act=%.10g rhs=%.10g viol=%.3g\n",
+                       vp.s_is_row ? "row" : "col", (int)vp.id_s, vp.s_sign,
+                       s_val, l_val, (int)atRoot, act, cut_rhs,
+                       cut_rhs - act);
+      }
     }
 
     if (atRoot) {

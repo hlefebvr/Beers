@@ -1409,14 +1409,22 @@ void HighsMipSolverData::performRestart() {
   auto integrality = std::move(presolvedModel.integrality_);
   auto complementarity_pairs =
       std::move(presolvedModel.complementarity_pairs_);
+  auto complementarity_row_pairs =
+      std::move(presolvedModel.complementarity_row_pairs_);
   double offset = presolvedModel.offset_;
   presolvedModel = lp.getLp();
   presolvedModel.offset_ = offset;
   presolvedModel.integrality_ = std::move(integrality);
-  // The B&B LP relaxation clears complementarity_pairs_ (it only stores LP
-  // structure). Restore them so runMipPresolve() continues to skip presolve,
-  // preventing it from treating this as a plain LP and returning obj=0.
+  // The B&B LP relaxation clears complementarity_pairs_ and
+  // complementarity_row_pairs_ (it only stores LP structure). Restore both so
+  // runMipPresolve() continues to skip presolve, preventing it from treating
+  // this as a plain LP, and so the restarted presolve round keeps protecting
+  // pair members (without the row pairs it would drop LL rows as redundant
+  // and silently lose their complementarity).  Cut rows are appended after
+  // the model rows, so the row indices stay valid.
   presolvedModel.complementarity_pairs_ = std::move(complementarity_pairs);
+  presolvedModel.complementarity_row_pairs_ =
+      std::move(complementarity_row_pairs);
 #ifdef HIGHS_DEBUGSOL
   bool debugSolActive = false;
   std::swap(debugSolution.debugSolActive, debugSolActive);
@@ -2084,7 +2092,8 @@ void HighsMipSolverData::evaluateRootNode() {
     const HighsInt effectiveLog2 =
         maxTreeSizeLog2 > 0
             ? maxTreeSizeLog2
-            : (HighsInt)mipsolver.model_->complementarity_pairs_.size();
+            : (HighsInt)(mipsolver.model_->complementarity_pairs_.size() +
+                         mipsolver.model_->complementarity_row_pairs_.size());
     maxSepaRounds =
         std::min(HighsInt(2 * std::sqrt(effectiveLog2)), maxSepaRounds);
   }
@@ -2268,12 +2277,29 @@ restart:
   auto hasViolatedComplementarityPairs = [&]() -> bool {
     if (!mipsolver.options_mip_->mip_complementarity_root_cuts) return false;
     const auto& pairs = mipsolver.model_->complementarity_pairs_;
-    if (pairs.empty() || !mipsolver.options_mip_->mip_complementarity_cuts)
+    const auto& row_pairs = mipsolver.model_->complementarity_row_pairs_;
+    if ((pairs.empty() && row_pairs.empty()) ||
+        !mipsolver.options_mip_->mip_complementarity_cuts)
       return false;
     const auto& sol = lp.getLpSolver().getSolution();
     const double ftol = mipsolver.mipdata_->feastol;
     for (const auto& [cs, cl] : pairs)
       if (sol.col_value[cs] > ftol && sol.col_value[cl] > ftol) return true;
+    const HighsLp& lplp = lp.getLpSolver().getLp();
+    if ((HighsInt)sol.row_value.size() == lplp.num_row_) {
+      for (const auto& [row, cl] : row_pairs) {
+        if (row < 0 || row >= lplp.num_row_) continue;
+        if (sol.col_value[cl] <= ftol) continue;
+        const double rl = lplp.row_lower_[row];
+        const double ru = lplp.row_upper_[row];
+        const double act = sol.row_value[row];
+        const double res =
+            rl <= -kHighsInf
+                ? ru - act
+                : (ru >= kHighsInf ? act - rl : std::min(ru - act, act - rl));
+        if (res > ftol) return true;
+      }
+    }
     return false;
   };
 

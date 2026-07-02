@@ -32,7 +32,8 @@ HighsSeparation::HighsSeparation(const HighsMipSolver& mipsolver) {
   separators.emplace_back(new HighsTableauSeparator(mipsolver));
   separators.emplace_back(new HighsPathSeparator(mipsolver));
   separators.emplace_back(new HighsModkSeparator(mipsolver));
-  if (!mipsolver.model_->complementarity_pairs_.empty() &&
+  if ((!mipsolver.model_->complementarity_pairs_.empty() ||
+       !mipsolver.model_->complementarity_row_pairs_.empty()) &&
       mipsolver.options_mip_->mip_complementarity_cuts &&
       mipsolver.options_mip_->mip_complementarity_cut_frequency > 0)
     separators.emplace_back(new HighsComplementarityCuts(mipsolver));
@@ -148,17 +149,35 @@ HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
   return ncuts;
 }
 
-/// Check whether the current LP solution has any violated complementarity pair:
-/// both s_i* > feastol AND λ_i* > feastol.
+/// Check whether the current LP solution has any violated complementarity
+/// pair: both members > feastol.  Covers column pairs (s_i, λ_i) and row
+/// pairs (row_i, λ_i), where the row member is the residual of the
+/// inequality row.
 static bool hasViolatedComplementarityPair(const HighsMipSolver& mipsolver,
                                            const HighsLpRelaxation& lp) {
   const auto& pairs = mipsolver.model_->complementarity_pairs_;
-  if (pairs.empty()) return false;
+  const auto& row_pairs = mipsolver.model_->complementarity_row_pairs_;
+  if (pairs.empty() && row_pairs.empty()) return false;
   const HighsSolution& sol = lp.getLpSolver().getSolution();
   const double feastol = mipsolver.mipdata_->feastol;
   for (const auto& [col_s, col_l] : pairs)
     if (sol.col_value[col_s] > feastol && sol.col_value[col_l] > feastol)
       return true;
+  const HighsLp& lplp = lp.getLpSolver().getLp();
+  if ((HighsInt)sol.row_value.size() == lplp.num_row_) {
+    for (const auto& [row, col_l] : row_pairs) {
+      if (row < 0 || row >= lplp.num_row_) continue;
+      if (sol.col_value[col_l] <= feastol) continue;
+      const double rl = lplp.row_lower_[row];
+      const double ru = lplp.row_upper_[row];
+      const double act = sol.row_value[row];
+      const double res = rl <= -kHighsInf
+                             ? ru - act
+                             : (ru >= kHighsInf ? act - rl
+                                                : std::min(ru - act, act - rl));
+      if (res > feastol) return true;
+    }
+  }
   return false;
 }
 
