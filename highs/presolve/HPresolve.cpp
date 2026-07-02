@@ -8572,6 +8572,13 @@ HPresolve::Result HPresolve::detectParallelRowsAndCols(
 
   for (HighsInt i = 0; i != model->num_row_; ++i) {
     if (rowDeleted[i]) continue;
+    // A complementarity row is branched on and must survive: keep it out of
+    // the parallel-row buckets entirely, so it is neither merged into a
+    // candidate nor used to modify one.  (A pair-aware merge of two exactly
+    // parallel complementarity rows -- residuals coincide, so their duals
+    // can be aggregated and one pair dropped -- would be a valid future
+    // reduction, but requires merging the pairs as well.)
+    if (isComplRow(i)) continue;
     if (rowsize[i] <= 1 || (rowsize[i] == 2 && isEquation(i))) {
       HPRESOLVE_CHECKED_CALL(rowPresolve(postsolve_stack, i));
       continue;
