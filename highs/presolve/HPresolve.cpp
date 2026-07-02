@@ -5885,11 +5885,17 @@ HPresolve::Result HPresolve::fastPresolveLoop(
 
     HPRESOLVE_CHECKED_CALL(presolveChangedCols(postsolve_stack));
 
+    complTightenProgress = 0;
     if (!model->complementarity_pairs_.empty() ||
         !model->complementarity_row_pairs_.empty())
       HPRESOLVE_CHECKED_CALL(complementarityBoundTighten(postsolve_stack));
 
-  } while (problemSizeReduction() > 0.01);
+    // keep looping while the complementarity pass makes progress: its bound
+    // commits and pair releases do not delete rows/cols by themselves, so
+    // the size-based condition alone would stop before the generic passes
+    // (which run first in the next round) get to exploit them -- and vice
+    // versa their propagation feeds the next tightening round.
+  } while (problemSizeReduction() > 0.01 || complTightenProgress > 0);
 
   return Result::kOk;
 }
@@ -6061,6 +6067,7 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
         ++numFixed;
       }
     }
+    complTightenProgress += (HighsInt)numFixed;
   } while (numFixed > 0);
 
   if (complTiming.enabled) complTiming.tighten += complTiming.now() - timeStart;
@@ -6068,7 +6075,12 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
   // Release the pairs that the passes above (or any generic reduction) have
   // resolved, so that the surviving sides become ordinary columns/rows again.
   const double timeRelease = complTiming.enabled ? complTiming.now() : 0.0;
+  const size_t pairsBefore = model->complementarity_pairs_.size() +
+                             model->complementarity_row_pairs_.size();
   HPRESOLVE_CHECKED_CALL(releaseResolvedComplementarityPairs());
+  complTightenProgress +=
+      (HighsInt)(pairsBefore - model->complementarity_pairs_.size() -
+                 model->complementarity_row_pairs_.size());
   if (complTiming.enabled)
     complTiming.release += complTiming.now() - timeRelease;
 

@@ -814,8 +814,18 @@ void HighsMipSolverData::remapComplementarityPairs() {
     const HighsInt ps = (s >= 0 && s < n_orig) ? presolved_of[s] : -1;
     const HighsInt pl = (lam >= 0 && lam < n_orig) ? presolved_of[lam] : -1;
     if (ps >= 0 && pl >= 0) {
-      pairs.push_back({ps, pl});
-      ++col_kept;
+      // both sides survive; a side pinned at zero by bounds (fixed but not
+      // removed, e.g. at a reduction limit) still satisfies the pair
+      // trivially -- do not register it for branching
+      if (presolvedModel.col_upper_[pl] <= eps) {
+        ++col_dual_fixed;
+      } else if (presolvedModel.col_upper_[ps] <= eps &&
+                 presolvedModel.col_lower_[ps] >= -eps) {
+        ++col_primal_fixed;
+      } else {
+        pairs.push_back({ps, pl});
+        ++col_kept;
+      }
     } else if (pl < 0) {
       ++col_dual_fixed;  // dual lower-level column fixed to 0 (removed)
     } else {
@@ -842,14 +852,18 @@ void HighsMipSolverData::remapComplementarityPairs() {
           (row >= 0 && row < n_orig_row) ? presolved_row_of[row] : -1;
       const HighsInt pl = (lam >= 0 && lam < n_orig) ? presolved_of[lam] : -1;
       if (pr >= 0 && pl >= 0) {
-        row_pairs.push_back({pr, pl});
-        // A surviving row pinned to equality has its primal (row) side fixed
-        // active; otherwise it still needs branching.
+        // A surviving row pinned to equality has its residual identically
+        // zero -- the pair is trivially satisfied and must not be branched
+        // on; likewise a dual pinned at zero by bounds.
         if (presolvedModel.row_lower_[pr] >=
-            presolvedModel.row_upper_[pr] - eps)
+            presolvedModel.row_upper_[pr] - eps) {
           ++row_primal_active;
-        else
+        } else if (presolvedModel.col_upper_[pl] <= eps) {
+          ++row_dual_fixed;
+        } else {
+          row_pairs.push_back({pr, pl});
           ++row_kept;
+        }
       } else {
         // Row removed (redundant, dual already fixed) or dual column removed:
         // in both cases the dual lower-level column is fixed to 0.

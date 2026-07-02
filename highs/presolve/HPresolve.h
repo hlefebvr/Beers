@@ -144,6 +144,12 @@ class HPresolve {
 
   int64_t probingContingent;
   HighsInt probingNumDelCol;
+
+  // progress made by the last complementarityBoundTighten call (bound
+  // commits + released pairs); keeps fastPresolveLoop iterating so the
+  // generic reductions and the complementarity reductions feed each other
+  // even when the per-round deletion percentage is small
+  HighsInt complTightenProgress = 0;
   HighsInt numProbed;
 
   // counters for number of deleted rows and columns
