@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <limits>
 
@@ -66,6 +67,49 @@ void HPresolve::debugPrintRow(HighsPostsolveStack& postsolve_stack,
          impliedRowBounds.getSumUpper(row));
 }
 #endif
+
+// Env-gated (HBS_PRESOLVE_TIMING) wall-clock breakdown of the
+// complementarity presolve components, accumulated across presolve rounds
+// and reported to stderr at the end of each HPresolve::presolve call.
+namespace {
+struct ComplPresolveTiming {
+  bool enabled = std::getenv("HBS_PRESOLVE_TIMING") != nullptr;
+  double presolve = 0.0, tighten = 0.0, release = 0.0, probing = 0.0;
+  double fastLoop = 0.0, aggregatorT = 0.0, parallelRC = 0.0, sparsifyT = 0.0,
+         strengthenT = 0.0, mipPassesT = 0.0;
+  int64_t tightenCalls = 0, tightenRounds = 0, probes = 0;
+  double now() const {
+    return std::chrono::duration<double>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+  }
+  void report() const {
+    if (!enabled) return;
+    fprintf(stderr,
+            "[compl-timing] presolve %.3fs | tighten %.3fs (%lld calls, %lld "
+            "rounds) | release %.3fs | probing %.3fs (%lld probes)\n"
+            "[generic-timing] fastLoop %.3fs | aggregator %.3fs | parallelRC "
+            "%.3fs | sparsify %.3fs | strengthen %.3fs | mipPasses %.3fs\n",
+            presolve, tighten, (long long)tightenCalls,
+            (long long)tightenRounds, release, probing, (long long)probes,
+            fastLoop, aggregatorT, parallelRC, sparsifyT, strengthenT,
+            mipPassesT);
+  }
+};
+ComplPresolveTiming complTiming;
+
+// Time a presolve component into an accumulator (no-op unless
+// HBS_PRESOLVE_TIMING is set).  Usable around HPRESOLVE_CHECKED_CALL.
+struct ComplTimeScope {
+  double& acc;
+  double start;
+  ComplTimeScope(double& acc)
+      : acc(acc), start(complTiming.enabled ? complTiming.now() : 0.0) {}
+  ~ComplTimeScope() {
+    if (complTiming.enabled) acc += complTiming.now() - start;
+  }
+};
+}  // namespace
 
 bool HPresolve::okSetInput(HighsLp& model_, const HighsOptions& options_,
                            const HighsInt presolve_reduction_limit,
@@ -1113,6 +1157,7 @@ void HPresolve::shrinkProblem(HighsPostsolveStack& postsolve_stack) {
 
 HPresolve::Result HPresolve::dominatedColumns(
     HighsPostsolveStack& postsolve_stack) {
+  ComplTimeScope complTimeScope(complTiming.mipPassesT);
   // Dual reduction: unsound when complementarity is enforced outside the LP
   // (see hasComplementarity()). Domination fixes columns from the (leader)
   // objective / column duals, which do not govern the follower/dual columns.
@@ -1668,6 +1713,7 @@ std::pair<int64_t, HighsInt> HPresolve::computeProbingScore(
 }
 
 HPresolve::Result HPresolve::runProbing(HighsPostsolveStack& postsolve_stack) {
+  ComplTimeScope complTimeScope(complTiming.mipPassesT);
   mipsolver->analysis_.mipTimerStart(kMipClockProbingPresolve);
   probingEarlyAbort = false;
 
@@ -5825,6 +5871,7 @@ HPresolve::Result HPresolve::initialRowAndColPresolve(
 
 HPresolve::Result HPresolve::fastPresolveLoop(
     HighsPostsolveStack& postsolve_stack) {
+  ComplTimeScope complTimeScope(complTiming.fastLoop);
   do {
     storeCurrentProblemSize();
 
@@ -5908,9 +5955,13 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
     }
   };
 
+  const double timeStart = complTiming.enabled ? complTiming.now() : 0.0;
+  ++complTiming.tightenCalls;
+
   size_t numFixed;
   do {
     numFixed = 0;
+    ++complTiming.tightenRounds;
 
     for (const auto& [s_col, lam_col] : model->complementarity_pairs_) {
       // Skip pairs already resolved or with an eliminated member
@@ -6012,9 +6063,14 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
     }
   } while (numFixed > 0);
 
+  if (complTiming.enabled) complTiming.tighten += complTiming.now() - timeStart;
+
   // Release the pairs that the passes above (or any generic reduction) have
   // resolved, so that the surviving sides become ordinary columns/rows again.
+  const double timeRelease = complTiming.enabled ? complTiming.now() : 0.0;
   HPRESOLVE_CHECKED_CALL(releaseResolvedComplementarityPairs());
+  if (complTiming.enabled)
+    complTiming.release += complTiming.now() - timeRelease;
 
   return Result::kOk;
 }
@@ -6166,6 +6222,14 @@ void HPresolve::dropResolvedComplementarityPairs() {
 HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
   numCommits = 0;
   const double eps = primal_feastol;
+  const double timeStart = complTiming.enabled ? complTiming.now() : 0.0;
+  struct TimeGuard {
+    double start;
+    ~TimeGuard() {
+      if (complTiming.enabled)
+        complTiming.probing += complTiming.now() - start;
+    }
+  } timeGuard{timeStart};
 
   // Infeasibility margin: a probe declared infeasible commits the opposite
   // side permanently, so require a clear violation (10x feastol, scaled).
@@ -6190,7 +6254,20 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
 
   // Global work budget over the whole pass (nonzeros visited); each probe
   // stops when exhausted -- a truncated probe is still valid, just weaker.
+  // The per-probe cap keeps one cascading probe from eating the whole budget
+  // so that every pair gets its share; the row-size cap keeps dense rows
+  // (whose residual bounds are loose and rarely deduce anything) out of the
+  // propagation queue.
   int64_t nzBudget = std::max(int64_t{1000000}, 20 * (int64_t)numNonzeros());
+  const int64_t kProbeNzCap = 50000;
+  const HighsInt kProbeMaxRowSize = 500;
+  int64_t probeBudget = 0;
+  // Unproductive-abort: if a quarter of the budget is gone without a single
+  // commit, the instance's structure does not support probing -- stop.
+  const int64_t nzBudgetStart = nzBudget;
+  auto unproductive = [&]() {
+    return numCommits == 0 && nzBudgetStart - nzBudget > nzBudgetStart / 4;
+  };
 
   std::vector<HighsInt> queue;
   std::vector<uint8_t> inQueue(model->num_row_, 0);
@@ -6200,10 +6277,12 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
   // Returns false if the assumption is provably infeasible.
   auto probe = [&](HighsInt seedCol, double seedUb, HighsInt pinnedRow,
                    double pinnedVal) -> bool {
+    ++complTiming.probes;
     ++epoch;
     touched.clear();
     queue.clear();
     std::fill(inQueue.begin(), inQueue.end(), uint8_t{0});
+    probeBudget = std::min(nzBudget, kProbeNzCap);
 
     auto setOverlay = [&](HighsInt c, double lb, double ub) {
       if (probeEpoch[c] != epoch) {
@@ -6217,6 +6296,7 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
       for (HighsInt pos = colhead[c]; pos != -1; pos = Anext[pos]) {
         const HighsInt row = Arow[pos];
         if (rowDeleted[row] || inQueue[row]) continue;
+        if (rowsize[row] > kProbeMaxRowSize) continue;
         inQueue[row] = 1;
         queue.push_back(row);
       }
@@ -6237,8 +6317,8 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
     // zero under the assumption) -- the pair rules are where implications
     // between different pairs come from.
     bool pairRulesPending = true;
-    while (pairRulesPending && nzBudget > 0) {
-      for (size_t qi = 0; qi < queue.size() && nzBudget > 0; ++qi) {
+    while (pairRulesPending && probeBudget > 0) {
+      for (size_t qi = 0; qi < queue.size() && probeBudget > 0; ++qi) {
         const HighsInt row = queue[qi];
         inQueue[row] = 0;
         const double rl =
@@ -6248,6 +6328,7 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
         if (rl == -kHighsInf && ru == kHighsInf) continue;
 
         nzBudget -= rowsize[row];
+        probeBudget -= rowsize[row];
 
         // activity bounds under the overlay, with infinity counting
         HighsCDouble minAct = 0.0, maxAct = 0.0;
@@ -6313,15 +6394,17 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
               newUb = (rl - resMax) / a;
           }
 
-          // require a meaningful improvement before iterating
+          // require a meaningful improvement before iterating (a strict
+          // threshold: sub-percent tightenings cascade through dense blocks
+          // at real cost and buy nothing downstream)
           bool improved = false;
           double lb2 = l, ub2 = u;
-          if (newUb < ub2 - std::max(1000.0 * eps, 1e-3 * std::fabs(ub2)) ||
+          if (newUb < ub2 - std::max(1000.0 * eps, 1e-2 * std::fabs(ub2)) ||
               (ub2 == kHighsInf && newUb != kHighsInf)) {
             ub2 = newUb;
             improved = true;
           }
-          if (newLb > lb2 + std::max(1000.0 * eps, 1e-3 * std::fabs(lb2)) ||
+          if (newLb > lb2 + std::max(1000.0 * eps, 1e-2 * std::fabs(lb2)) ||
               (lb2 == -kHighsInf && newLb != -kHighsInf)) {
             lb2 = newLb;
             improved = true;
@@ -6394,7 +6477,7 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
 
   // ---- column pairs ----
   for (size_t k = 0; k < model->complementarity_pairs_.size(); ++k) {
-    if (nzBudget <= 0) break;
+    if (nzBudget <= 0 || unproductive()) break;
     const HighsInt s_col = model->complementarity_pairs_[k].first;
     const HighsInt lam_col = model->complementarity_pairs_[k].second;
     if (colDeleted[s_col] || colDeleted[lam_col]) continue;
@@ -6421,7 +6504,7 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
 
   // ---- row pairs ----
   for (size_t k = 0; k < model->complementarity_row_pairs_.size(); ++k) {
-    if (nzBudget <= 0) break;
+    if (nzBudget <= 0 || unproductive()) break;
     const HighsInt row = model->complementarity_row_pairs_[k].first;
     const HighsInt lam_col = model->complementarity_row_pairs_[k].second;
     if (rowDeleted[row] || colDeleted[lam_col]) continue;
@@ -6468,6 +6551,16 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
 }
 
 HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
+  struct PresolveTimeGuard {
+    double start;
+    PresolveTimeGuard() : start(complTiming.enabled ? complTiming.now() : 0.0) {}
+    ~PresolveTimeGuard() {
+      if (!complTiming.enabled) return;
+      complTiming.presolve += complTiming.now() - start;
+      complTiming.report();
+    }
+  } presolveTimeGuard;
+
   // for the inner most loop we take the order roughly from the old presolve
   // but we nest the rounds with a new outer loop which layers the newer
   // presolvers
@@ -7392,6 +7485,7 @@ HPresolve::Result HPresolve::removeDependentFreeCols(
 }
 
 HPresolve::Result HPresolve::aggregator(HighsPostsolveStack& postsolve_stack) {
+  ComplTimeScope complTimeScope(complTiming.aggregatorT);
   assert(analysis_.allow_rule_[kPresolveRuleAggregator]);
   const bool logging_on = analysis_.logging_on_;
   if (logging_on) analysis_.startPresolveRuleLog(kPresolveRuleAggregator);
@@ -7740,6 +7834,7 @@ HPresolve::Result HPresolve::removeDoubletonEquations(
 
 HPresolve::Result HPresolve::strengthenInequalities(
     HighsPostsolveStack& postsolve_stack, HighsInt& num_strengthened) {
+  ComplTimeScope complTimeScope(complTiming.strengthenT);
   std::vector<int8_t> complementation;
   std::vector<double> reducedcost;
   std::vector<double> upper;
@@ -7984,6 +8079,7 @@ HPresolve::Result HPresolve::detectImpliedIntegers() {
 
 HPresolve::Result HPresolve::detectParallelRowsAndCols(
     HighsPostsolveStack& postsolve_stack) {
+  ComplTimeScope complTimeScope(complTiming.parallelRC);
   assert(analysis_.allow_rule_[kPresolveRuleParallelRowsAndCols]);
   const bool logging_on = analysis_.logging_on_;
   if (logging_on)
@@ -9021,6 +9117,7 @@ void HPresolve::debug(const HighsLp& lp, const HighsOptions& options) {
 }
 
 HPresolve::Result HPresolve::sparsify(HighsPostsolveStack& postsolve_stack) {
+  ComplTimeScope complTimeScope(complTiming.sparsifyT);
   assert(analysis_.allow_rule_[kPresolveRuleSparsify]);
   std::vector<HighsPostsolveStack::Nonzero> sparsifyRows;
   const bool logging_on = analysis_.logging_on_;
