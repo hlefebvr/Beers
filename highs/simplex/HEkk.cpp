@@ -127,6 +127,8 @@ void HEkk::clearEkkData() {
   this->simplex_in_scaled_space_ = false;
   this->ar_matrix_.clear();
   this->scaled_a_matrix_.clear();
+  this->fresh_dual_basic_index_.clear();
+  this->fresh_dual_effective_cost_.clear();
 
   this->cost_scale_ = 1;
   this->iteration_count_ = 0;
@@ -1138,6 +1140,9 @@ HighsStatus HEkk::solve(const bool force_phase2) {
 }
 
 HighsStatus HEkk::setBasis() {
+  // A newly installed basis decouples workDual_ from the computeDual
+  // snapshot (the values could coincide on a different LP)
+  fresh_dual_basic_index_.clear();
   // Set up nonbasicFlag and basicIndex for a logical basis
   const HighsInt num_col = lp_.num_col_;
   const HighsInt num_row = lp_.num_row_;
@@ -1191,6 +1196,9 @@ HighsStatus HEkk::setBasis() {
 }
 
 HighsStatus HEkk::setBasis(const HighsBasis& highs_basis) {
+  // A newly installed basis decouples workDual_ from the computeDual
+  // snapshot (the values could coincide on a different LP)
+  fresh_dual_basic_index_.clear();
   // Shouldn't have to check the incoming basis since this is an
   // internal call, but it may be a basis that's set up internally
   // with errors :-) ...
@@ -1622,9 +1630,29 @@ void HEkk::initialiseForSolve() {
   initialiseCost(SimplexAlgorithm::kPrimal, kSolvePhaseUnknown, false);
   initialiseBound(SimplexAlgorithm::kPrimal, kSolvePhaseUnknown, false);
   initialiseNonbasicValueAndMove();
-  computePrimal();                // Timed
-  computeDual();                  // Timed
-  computeSimplexInfeasible();     // Timed
+  computePrimal();  // Timed
+  // workDual_ is a pure function of the basis and the effective costs
+  // (workCost_ + workShift_): when both match the snapshot taken by
+  // the last computeDual() -- the bound-only warm re-solve pattern --
+  // the stored duals are still exact and the O(nnz) full PRICE in
+  // computeDual() is skipped.  The comparison is by value, so any
+  // unnotified change fails safe to the recompute.
+  bool reuse_dual_values =
+      fresh_dual_basic_index_ == basis_.basicIndex_ &&
+      fresh_dual_effective_cost_.size() ==
+          static_cast<size_t>(lp_.num_col_ + lp_.num_row_);
+  if (reuse_dual_values) {
+    const HighsInt num_tot = lp_.num_col_ + lp_.num_row_;
+    for (HighsInt i = 0; i < num_tot; i++) {
+      if (fresh_dual_effective_cost_[i] !=
+          info_.workCost_[i] + info_.workShift_[i]) {
+        reuse_dual_values = false;
+        break;
+      }
+    }
+  }
+  if (!reuse_dual_values) computeDual();  // Timed
+  computeSimplexInfeasible();             // Timed
   computeDualObjectiveValue();    // Timed
   computePrimalObjectiveValue();  // Timed
   status_.initialised_for_solve = true;
@@ -3009,6 +3037,14 @@ void HEkk::computeDual() {
   info_.max_dual_infeasibility = kHighsIllegalInfeasibilityMeasure;
   info_.sum_dual_infeasibilities = kHighsIllegalInfeasibilityMeasure;
 
+  // Snapshot the inputs these duals were computed from, so that a
+  // later re-solve whose basis and effective costs are unchanged can
+  // reuse workDual_ (see initialiseForSolve)
+  fresh_dual_basic_index_ = basis_.basicIndex_;
+  fresh_dual_effective_cost_.resize(num_tot);
+  for (HighsInt i = 0; i < num_tot; i++)
+    fresh_dual_effective_cost_[i] = info_.workCost_[i] + info_.workShift_[i];
+
   analysis_.simplexTimerStop(ComputeDualClock);
 }
 
@@ -3119,6 +3155,11 @@ void HEkk::updatePivots(const HighsInt variable_in, const HighsInt row_out,
                         const HighsInt move_out) {
   analysis_.simplexTimerStart(UpdatePivotsClock);
   HighsInt variable_out = basis_.basicIndex_[row_out];
+
+  // workDual_ is now maintained incrementally, so the computeDual
+  // snapshot no longer certifies it -- even if pivoting returns to
+  // the snapshot basis, the updated duals have drifted
+  fresh_dual_basic_index_.clear();
 
   // update hash value of basis
   HighsHashHelpers::sparse_inverse_combine(basis_.hash, variable_out);

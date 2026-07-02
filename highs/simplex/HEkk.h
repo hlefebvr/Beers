@@ -195,6 +195,17 @@ class HEkk {
   HighsSparseMatrix scaled_a_matrix_;
   HSimplexNla simplex_nla_;
 
+  // Snapshot of the inputs workDual_ was last computed from by
+  // computeDual(): the basic variables and the effective costs
+  // (workCost_ + workShift_).  While these match the current state --
+  // the bound-only warm re-solve pattern -- initialiseForSolve can
+  // reuse workDual_ and skip computeDual()'s O(nnz) full PRICE.
+  // Cleared on pivoting and with the rest of the EKK data; matching
+  // is by value, so any missed invalidation fails safe to a
+  // recompute.
+  std::vector<HighsInt> fresh_dual_basic_index_;
+  std::vector<double> fresh_dual_effective_cost_;
+
   // Unused, but retained since there is a const reference to this in
   // a deprecated method
   HotStart hot_start_;
