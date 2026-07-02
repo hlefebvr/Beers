@@ -897,6 +897,13 @@ bool HighsLpRelaxation::computeDualProof(const HighsDomain& globaldomain,
   HighsCDouble upper = upperbound;
 
   for (HighsInt i = 0; i != lp.num_row_; ++i) {
+    // A local cut row (complementarity intersection cut added below the
+    // root) is only valid inside the subtree where it was separated.  A
+    // proof that aggregates it with nonzero dual weight is subtree-local,
+    // but the callers store proofs in the global conflict/cut pools, so
+    // refuse to build one.
+    if (row_dual[i] != 0.0 && lprows[i].origin == LpRow::Origin::kLocal)
+      return false;
     // @FlipRowDual row_dual[i] < 0 became row_dual[i] > 0
     if (row_dual[i] > 0) {
       if (lp.row_lower_[i] != -kHighsInf)
@@ -1022,7 +1029,14 @@ void HighsLpRelaxation::storeDualInfProof() {
     if (std::fabs(weight) * getMaxAbsRowVal(iRow) <=
         mipsolver.mipdata_->epsilon)
       continue;
-    else if (weight > 0) {
+    // A Farkas certificate that uses a local cut row (only valid inside the
+    // subtree where the cut was separated) is subtree-local; it must not be
+    // stored as a global dual proof.
+    if (lprows[iRow].origin == LpRow::Origin::kLocal) {
+      hasdualproof = false;
+      return;
+    }
+    if (weight > 0) {
       if (lp.row_upper_[iRow] == kHighsInf) continue;
       upper += weight * lp.row_upper_[iRow];
     } else {
