@@ -79,6 +79,10 @@ static double maxDynamism() {
   }();
   return v;
 }
+// Tilt far-bound guard: skip a tilt when the gap to the bound exceeds this
+// multiple of the value scale (the sacrificed margin would buy negligible
+// slope).
+static constexpr double kTiltFarBound = 1e3;
 // Node-cut selection: reject a candidate whose cosine to an already accepted
 // cut exceeds this (near-parallel duplicate).  > 1 disables the filter.
 static double maxParallelism() {
@@ -101,6 +105,19 @@ static double tiltFraction() {
   static double v = [] {
     const char* p = std::getenv("HIGHS_COMPL_TILT");
     return p ? std::atof(p) : 0.5;
+  }();
+  return v;
+}
+// The lambda-bound (beta) tilt is DISABLED by default: dual upper bounds are
+// typically large (1e5+, e.g. interdiction levers or Slater certificates),
+// and a tilt always sacrifices the fraction of the s margin while a far
+// bound buys negligible slope -- with Slater bounds applied the beta tilt
+// exploded general20-20-10-20-20-4 from ~1e3 to >2e5 nodes.  The s-side
+// (alpha) tilt uses residual/variable bounds of sane magnitude and stays on.
+static double tiltLambdaFraction() {
+  static double v = [] {
+    const char* p = std::getenv("HIGHS_COMPL_TILT_L");
+    return p ? std::atof(p) : 0.0;
   }();
   return v;
 }
@@ -385,17 +402,31 @@ void HighsComplementarityCuts::separateLpSolution(
     // constraint becomes λ + α(s - s̄) > 0, with finite λ̄ the s constraint
     // becomes s + β(λ - λ̄) > 0.  v_s / v_l are the constraint margins at the
     // vertex; the fraction keeps the vertex strictly interior.
+    // A tilt always sacrifices a (1 - tilt) fraction of the constraint
+    // margin (alpha (s_ub - s*) = tilt lambda* identically), while its
+    // benefit -- the added slope -- vanishes as the bound moves away.  Far
+    // bounds would therefore give pure cost, so skip the tilt when the gap
+    // to the bound exceeds kTiltFarBound times the value scale (observed:
+    // Slater bounds of ~4e7 on general20-20-10-20-20-4 exploded the tree
+    // through margin-halving beta tilts with negligible slope).
     const double tilt = tiltFraction();
     double alpha = 0.0, beta = 0.0;
     double v_s = s_val, v_l = l_val;
     if (tilt > 0.0) {
-      if (vp.s_ub < kHighsInf && vp.s_ub - s_val > feastol) {
-        alpha = tilt * l_val / (vp.s_ub - s_val);
-        v_l = l_val - alpha * (vp.s_ub - s_val);
+      const double s_gap = vp.s_ub - s_val;
+      if (vp.s_ub < kHighsInf && s_gap > feastol &&
+          s_gap <= kTiltFarBound * std::max(1.0, s_val)) {
+        alpha = tilt * l_val / s_gap;
+        v_l = l_val - alpha * s_gap;
       }
-      if (vp.l_ub < kHighsInf && vp.l_ub - l_val > feastol) {
-        beta = tilt * s_val / (vp.l_ub - l_val);
-        v_s = s_val - beta * (vp.l_ub - l_val);
+    }
+    const double tilt_l = tiltLambdaFraction();
+    if (tilt_l > 0.0) {
+      const double l_gap = vp.l_ub - l_val;
+      if (vp.l_ub < kHighsInf && l_gap > feastol &&
+          l_gap <= kTiltFarBound * std::max(1.0, l_val)) {
+        beta = tilt_l * s_val / l_gap;
+        v_s = s_val - beta * l_gap;
       }
     }
 
