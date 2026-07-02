@@ -175,6 +175,11 @@ double HighsLpRelaxation::slackUpper(HighsInt row) const {
 HighsLpRelaxation::HighsLpRelaxation(const HighsMipSolver& mipsolver)
     : mipsolver(mipsolver) {
   lpsolver.setOptionValue("output_flag", false);
+  // (temporary A/B experiment) node LPs pay an O(nnz) scale/unscale
+  // round-trip on every solve; presolved MIP matrices are usually
+  // well-scaled already.
+  if (std::getenv("HIGHS_MIP_LP_NO_SCALING"))
+    lpsolver.setOptionValue("simplex_scale_strategy", 0);
   lpsolver.setOptionValue("random_seed", mipsolver.options_mip_->random_seed);
   // Set primal feasibility tolerance for LP solves according to
   // mip_feasibility_tolerance, and smaller tolerance for dual
