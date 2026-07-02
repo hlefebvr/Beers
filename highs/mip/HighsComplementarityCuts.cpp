@@ -108,16 +108,15 @@ static double tiltFraction() {
   }();
   return v;
 }
-// The lambda-bound (beta) tilt is DISABLED by default: dual upper bounds are
-// typically large (1e5+, e.g. interdiction levers or Slater certificates),
-// and a tilt always sacrifices the fraction of the s margin while a far
-// bound buys negligible slope -- with Slater bounds applied the beta tilt
-// exploded general20-20-10-20-20-4 from ~1e3 to >2e5 nodes.  The s-side
-// (alpha) tilt uses residual/variable bounds of sane magnitude and stays on.
+// Candidate fraction for the lambda-bound (beta) tilt.  A beta tilt always
+// sacrifices this fraction of the s margin while a far bound buys negligible
+// slope, so it is never applied blindly: the separator builds the cut with
+// and without it (the tableau work is shared) and keeps the better-scored
+// variant.  0 disables the attempt entirely.
 static double tiltLambdaFraction() {
   static double v = [] {
     const char* p = std::getenv("HIGHS_COMPL_TILT_L");
-    return p ? std::atof(p) : 0.0;
+    return p ? std::atof(p) : 0.5;
   }();
   return v;
 }
@@ -398,41 +397,6 @@ void HighsComplementarityCuts::separateLpSolution(
     const double l_val = vp.l_val;
     const double s_sign = vp.s_sign;
 
-    // Tilt strengthening (see tiltFraction above): with finite s̄ the λ
-    // constraint becomes λ + α(s - s̄) > 0, with finite λ̄ the s constraint
-    // becomes s + β(λ - λ̄) > 0.  v_s / v_l are the constraint margins at the
-    // vertex; the fraction keeps the vertex strictly interior.
-    // A tilt always sacrifices a (1 - tilt) fraction of the constraint
-    // margin (alpha (s_ub - s*) = tilt lambda* identically), while its
-    // benefit -- the added slope -- vanishes as the bound moves away.  Far
-    // bounds would therefore give pure cost, so skip the tilt when the gap
-    // to the bound exceeds kTiltFarBound times the value scale (observed:
-    // Slater bounds of ~4e7 on general20-20-10-20-20-4 exploded the tree
-    // through margin-halving beta tilts with negligible slope).
-    const double tilt = tiltFraction();
-    double alpha = 0.0, beta = 0.0;
-    double v_s = s_val, v_l = l_val;
-    if (tilt > 0.0) {
-      const double s_gap = vp.s_ub - s_val;
-      if (vp.s_ub < kHighsInf && s_gap > feastol &&
-          s_gap <= kTiltFarBound * std::max(1.0, s_val)) {
-        alpha = tilt * l_val / s_gap;
-        v_l = l_val - alpha * s_gap;
-      }
-    }
-    const double tilt_l = tiltLambdaFraction();
-    if (tilt_l > 0.0) {
-      const double l_gap = vp.l_ub - l_val;
-      if (vp.l_ub < kHighsInf && l_gap > feastol &&
-          l_gap <= kTiltFarBound * std::max(1.0, l_val)) {
-        beta = tilt_l * s_val / l_gap;
-        v_s = s_val - beta * l_gap;
-      }
-    }
-
-    const double eps_s = kEpsRel * std::max(1.0, v_s);
-    const double eps_l = kEpsRel * std::max(1.0, v_l);
-
     // Tableau rows (B^{-1}A)_{p,:} for structural column steps.
     if (lp.getReducedRow(p_s, tableau_row_s.data()) != HighsStatus::kOk)
       continue;
@@ -445,178 +409,237 @@ void HighsComplementarityCuts::separateLpSolution(
     if (lp.getBasisInverseRow(p_l, bi_row_l.data()) != HighsStatus::kOk)
       continue;
 
-    std::fill(cut_coeff.begin(), cut_coeff.end(), 0.0);
-    std::fill(row_inv_t.begin(), row_inv_t.end(), 0.0);
-    double cut_rhs = 1.0;
-    bool has_finite = false;
-    bool abandon = false;
-
-    // Step along one ray: τ_s / τ_l are the rates at which the two pair
-    // sides decrease.  With tilting, the constraint expressions decrease at
-    // the combined rates τ_s + β τ_l and τ_l + α τ_s from margins v_s / v_l.
-    // Returns +inf when the ray never leaves S, and -1 (abandon) when the
-    // exit step is below kMinStep.
-    auto rayStep = [&](double tau_s, double tau_l) -> double {
-      const double te_s = tau_s + beta * tau_l;
-      const double te_l = tau_l + alpha * tau_s;
-      const double t_s = (te_s > eps_s) ? v_s / te_s : kHighsInf;
-      const double t_l = (te_l > eps_l) ? v_l / te_l : kHighsInf;
-      const double t = std::min(t_s, t_l);
-      if (t > kMaxStep) return kHighsInf;
-      if (t < kMinStep) return -1.0;
-      return t;
+    // Build one cut for a given tilt configuration (see tiltFraction): with
+    // finite s̄ the λ constraint becomes λ + α(s - s̄) > 0, with finite λ̄
+    // the s constraint becomes s + β(λ - λ̄) > 0; v_s / v_l are the
+    // constraint margins at the vertex.  The expensive tableau data above is
+    // shared between configurations -- only this dense pass differs.
+    struct Built {
+      std::vector<HighsInt> inds;
+      std::vector<double> vals;
+      double rhs;
+      double norm;
+      double score;  // viol / (support * ||a||), as HighsCutPool::separate
     };
+    auto buildCut = [&](double alpha, double beta, double v_s, double v_l,
+                        Built& out) -> bool {
+      const double eps_s = kEpsRel * std::max(1.0, v_s);
+      const double eps_l = kEpsRel * std::max(1.0, v_l);
 
-    // --- Structural (column) non-basics ---
-    for (HighsInt j = 0; j < numCol; ++j) {
-      const HighsBasisStatus st = basis.col_status[j];
-      if (st == HighsBasisStatus::kBasic) continue;
-      // Fixed columns cannot move: no ray.
-      if (model_lp.col_upper_[j] - model_lp.col_lower_[j] <= 0.0) continue;
+      std::fill(cut_coeff.begin(), cut_coeff.end(), 0.0);
+      std::fill(row_inv_t.begin(), row_inv_t.end(), 0.0);
+      double cut_rhs = 1.0;
+      bool has_finite = false;
 
-      const double ys = s_sign * tableau_row_s[j];
-      const double yl = tableau_row_l[j];
+      // Step along one ray: τ_s / τ_l are the rates at which the two pair
+      // sides decrease.  With tilting, the constraint expressions decrease
+      // at the combined rates τ_s + β τ_l and τ_l + α τ_s from margins
+      // v_s / v_l.  Returns +inf when the ray never leaves S, and -1
+      // (abandon) when the exit step is below kMinStep.
+      auto rayStep = [&](double tau_s, double tau_l) -> double {
+        const double te_s = tau_s + beta * tau_l;
+        const double te_l = tau_l + alpha * tau_s;
+        const double t_s = (te_s > eps_s) ? v_s / te_s : kHighsInf;
+        const double t_l = (te_l > eps_l) ? v_l / te_l : kHighsInf;
+        const double t = std::min(t_s, t_l);
+        if (t > kMaxStep) return kHighsInf;
+        if (t < kMinStep) return -1.0;
+        return t;
+      };
 
-      if (st == HighsBasisStatus::kZero) {
-        // Free non-basic at 0: it can move in both directions, so no single
-        // linear coefficient covers both rays unless neither side of the
-        // pair is affected at all.
-        if (std::abs(ys) > eps_s || std::abs(yl) > eps_l) {
-          abandon = true;
-          break;
+      // --- Structural (column) non-basics ---
+      for (HighsInt j = 0; j < numCol; ++j) {
+        const HighsBasisStatus st = basis.col_status[j];
+        if (st == HighsBasisStatus::kBasic) continue;
+        // Fixed columns cannot move: no ray.
+        if (model_lp.col_upper_[j] - model_lp.col_lower_[j] <= 0.0) continue;
+
+        const double ys = s_sign * tableau_row_s[j];
+        const double yl = tableau_row_l[j];
+
+        if (st == HighsBasisStatus::kZero) {
+          // Free non-basic at 0: it can move in both directions, so no
+          // single linear coefficient covers both rays unless neither side
+          // of the pair is affected at all.
+          if (std::abs(ys) > eps_s || std::abs(yl) > eps_l) return false;
+          continue;
         }
-        continue;
+
+        if (st == HighsBasisStatus::kLower) {
+          // Non-basic at lower bound: x_j increases, basic values move -ȳ.
+          const double t_j = rayStep(ys, yl);
+          if (t_j < 0.0) return false;
+          if (t_j == kHighsInf) continue;
+
+          const double inv_t = 1.0 / t_j;
+          cut_coeff[j] += inv_t;
+          cut_rhs += model_lp.col_lower_[j] * inv_t;
+          has_finite = true;
+
+        } else if (st == HighsBasisStatus::kUpper) {
+          // Non-basic at upper bound: x_j decreases, basic values move +ȳ.
+          const double t_j = rayStep(-ys, -yl);
+          if (t_j < 0.0) return false;
+          if (t_j == kHighsInf) continue;
+
+          const double inv_t = 1.0 / t_j;
+          cut_coeff[j] -= inv_t;
+          cut_rhs -= model_lp.col_upper_[j] * inv_t;
+          has_finite = true;
+        }
       }
 
-      if (st == HighsBasisStatus::kLower) {
-        // Non-basic at lower bound: x_j increases, basic values move by -ȳ.
-        const double t_j = rayStep(ys, yl);
-        if (t_j < 0.0) { abandon = true; break; }
-        if (t_j == kHighsInf) continue;
+      // --- Row (logical) non-basics ---
+      for (HighsInt k = 0; k < numRow; ++k) {
+        const HighsBasisStatus rst = basis.row_status[k];
+        if (rst == HighsBasisStatus::kBasic) continue;
+        // Equality rows (including rows pinned by row-active branching)
+        // cannot move: no ray.
+        if (model_lp.row_upper_[k] - model_lp.row_lower_[k] <= feastol)
+          continue;
 
-        const double inv_t = 1.0 / t_j;
-        cut_coeff[j] += inv_t;
-        cut_rhs += model_lp.col_lower_[j] * inv_t;
+        const double bi_s = s_sign * bi_row_s[k];
+        const double bi_l = bi_row_l[k];
+
+        double t_k, sign, bound;
+        if (rst == HighsBasisStatus::kLower) {
+          // Activity at the lower bound moves up by δ: basic values change
+          // by +δ B^{-1}, so the decrease rate is -B^{-1}.
+          t_k = rayStep(-bi_s, -bi_l);
+          sign = 1.0;
+          bound = model_lp.row_lower_[k];
+        } else if (rst == HighsBasisStatus::kUpper) {
+          // Activity at the upper bound moves down by δ: basic values change
+          // by -δ B^{-1}, so the decrease rate is +B^{-1}.
+          t_k = rayStep(bi_s, bi_l);
+          sign = -1.0;
+          bound = model_lp.row_upper_[k];
+        } else {
+          continue;
+        }
+
+        if (t_k < 0.0) return false;
+        if (t_k == kHighsInf) continue;
+
+        row_inv_t[k] = sign / t_k;
+        cut_rhs += sign * bound / t_k;
         has_finite = true;
-
-      } else if (st == HighsBasisStatus::kUpper) {
-        // Non-basic at upper bound: x_j decreases, basic values move by +ȳ.
-        const double t_j = rayStep(-ys, -yl);
-        if (t_j < 0.0) { abandon = true; break; }
-        if (t_j == kHighsInf) continue;
-
-        const double inv_t = 1.0 / t_j;
-        cut_coeff[j] -= inv_t;
-        cut_rhs -= model_lp.col_upper_[j] * inv_t;
-        has_finite = true;
       }
-    }
-    if (abandon) continue;
+      if (!has_finite) return false;
 
-    // --- Row (logical) non-basics ---
-    for (HighsInt k = 0; k < numRow; ++k) {
-      const HighsBasisStatus rst = basis.row_status[k];
-      if (rst == HighsBasisStatus::kBasic) continue;
-      // Equality rows (including rows pinned by row-active branching)
-      // cannot move: no ray.
-      if (model_lp.row_upper_[k] - model_lp.row_lower_[k] <= feastol) continue;
+      // Expand row displacement terms (a_k'x - bound)/t into column
+      // coefficients via A.
+      bool any_row_slack = false;
+      for (HighsInt k = 0; k < numRow; ++k)
+        if (row_inv_t[k] != 0.0) { any_row_slack = true; break; }
 
-      const double bi_s = s_sign * bi_row_s[k];
-      const double bi_l = bi_row_l[k];
-
-      double t_k, sign, bound;
-      if (rst == HighsBasisStatus::kLower) {
-        // Activity at the lower bound moves up by δ: basic values change by
-        // +δ B^{-1}, so the decrease rate is -B^{-1}.
-        t_k = rayStep(-bi_s, -bi_l);
-        sign = 1.0;
-        bound = model_lp.row_lower_[k];
-      } else if (rst == HighsBasisStatus::kUpper) {
-        // Activity at the upper bound moves down by δ: basic values change
-        // by -δ B^{-1}, so the decrease rate is +B^{-1}.
-        t_k = rayStep(bi_s, bi_l);
-        sign = -1.0;
-        bound = model_lp.row_upper_[k];
-      } else {
-        continue;
-      }
-
-      if (t_k < 0.0) { abandon = true; break; }
-      if (t_k == kHighsInf) continue;
-
-      row_inv_t[k] = sign / t_k;
-      cut_rhs += sign * bound / t_k;
-      has_finite = true;
-    }
-    if (abandon || !has_finite) continue;
-
-    // Expand row displacement terms (a_k'x - bound)/t into column
-    // coefficients via A.
-    bool any_row_slack = false;
-    for (HighsInt k = 0; k < numRow; ++k)
-      if (row_inv_t[k] != 0.0) { any_row_slack = true; break; }
-
-    if (any_row_slack) {
-      if (A.isColwise()) {
-        for (HighsInt j = 0; j < numCol; ++j) {
-          for (HighsInt el = A.start_[j]; el < A.start_[j + 1]; ++el) {
-            const HighsInt k = A.index_[el];
-            if (row_inv_t[k] != 0.0)
-              cut_coeff[j] += row_inv_t[k] * A.value_[el];
+      if (any_row_slack) {
+        if (A.isColwise()) {
+          for (HighsInt j = 0; j < numCol; ++j) {
+            for (HighsInt el = A.start_[j]; el < A.start_[j + 1]; ++el) {
+              const HighsInt k = A.index_[el];
+              if (row_inv_t[k] != 0.0)
+                cut_coeff[j] += row_inv_t[k] * A.value_[el];
+            }
+          }
+        } else {
+          for (HighsInt k = 0; k < numRow; ++k) {
+            if (row_inv_t[k] == 0.0) continue;
+            for (HighsInt el = A.start_[k]; el < A.start_[k + 1]; ++el)
+              cut_coeff[A.index_[el]] += row_inv_t[k] * A.value_[el];
           }
         }
-      } else {
-        for (HighsInt k = 0; k < numRow; ++k) {
-          if (row_inv_t[k] == 0.0) continue;
-          for (HighsInt el = A.start_[k]; el < A.start_[k + 1]; ++el)
-            cut_coeff[A.index_[el]] += row_inv_t[k] * A.value_[el];
+      }
+
+      // Collect nonzeros.
+      out.inds.clear();
+      out.vals.clear();
+      for (HighsInt j = 0; j < numCol; ++j) {
+        if (std::abs(cut_coeff[j]) > 1e-10) {
+          out.inds.push_back(j);
+          out.vals.push_back(cut_coeff[j]);
         }
       }
-      std::fill(row_inv_t.begin(), row_inv_t.end(), 0.0);
-    }
+      if (out.inds.empty()) return false;
 
-    // Collect nonzeros and add to cut pool.
-    cut_inds.clear();
-    cut_vals.clear();
-    for (HighsInt j = 0; j < numCol; ++j) {
-      if (std::abs(cut_coeff[j]) > 1e-10) {
-        cut_inds.push_back(j);
-        cut_vals.push_back(cut_coeff[j]);
+      // Normalize by max coefficient to improve LP numerical conditioning.
+      double maxc = 0.0;
+      for (double v : out.vals) maxc = std::max(maxc, std::abs(v));
+      if (maxc > 1e-10) {
+        for (double& v : out.vals) v /= maxc;
+        cut_rhs /= maxc;
+      }
+
+      // Reject numerically unreliable cuts: after normalization the largest
+      // magnitude is 1, so the dynamism is 1 / min |a_j|.
+      double minc = kHighsInf;
+      for (double v : out.vals) minc = std::min(minc, std::abs(v));
+      if (minc * maxDynamism() < 1.0) return false;
+
+      out.rhs = cut_rhs;
+      HighsCDouble viol = cut_rhs;
+      HighsCDouble sqnorm = 0.0;
+      for (size_t i = 0; i < out.inds.size(); ++i) {
+        viol -= out.vals[i] * sol.col_value[out.inds[i]];
+        sqnorm += out.vals[i] * out.vals[i];
+      }
+      if (double(viol) <= feastol) return false;  // defensive
+      out.norm = std::sqrt(double(sqnorm));
+      out.score = double(viol) /
+                  (double(out.inds.size()) * std::max(out.norm, 1e-30));
+      return true;
+    };
+
+    // Tilt configurations.  The α (s̄-side) tilt is applied per the far-bound
+    // guard.  The β (λ̄-side) tilt always sacrifices tiltLambdaFraction of
+    // the s margin while a far bound buys little slope, so instead of a
+    // fixed policy the cut is built with and without it and the deeper
+    // (better-scored) variant wins -- the tableau work above is shared, only
+    // the dense pass repeats.
+    const double tilt = tiltFraction();
+    double alpha = 0.0;
+    double v_l = l_val;
+    if (tilt > 0.0) {
+      const double s_gap = vp.s_ub - s_val;
+      if (vp.s_ub < kHighsInf && s_gap > feastol &&
+          s_gap <= kTiltFarBound * std::max(1.0, s_val)) {
+        alpha = tilt * l_val / s_gap;
+        v_l = l_val - alpha * s_gap;
       }
     }
-    if (cut_inds.empty()) continue;
 
-    // Normalize by max coefficient to improve LP numerical conditioning.
-    double maxc = 0.0;
-    for (double v : cut_vals) maxc = std::max(maxc, std::abs(v));
-    if (maxc > 1e-10) {
-      for (double& v : cut_vals) v /= maxc;
-      cut_rhs /= maxc;
+    Built base, tilted;
+    const bool have_base = buildCut(alpha, 0.0, s_val, v_l, base);
+    bool have_tilted = false;
+    const double tilt_l = tiltLambdaFraction();
+    if (tilt_l > 0.0) {
+      const double l_gap = vp.l_ub - l_val;
+      if (vp.l_ub < kHighsInf && l_gap > feastol) {
+        const double beta = tilt_l * s_val / l_gap;
+        have_tilted =
+            buildCut(alpha, beta, s_val - beta * l_gap, v_l, tilted);
+      }
     }
-
-    // Reject numerically unreliable cuts: after normalization the largest
-    // magnitude is 1, so the dynamism is 1 / min |a_j|.
-    {
-      double minc = kHighsInf;
-      for (double v : cut_vals) minc = std::min(minc, std::abs(v));
-      if (minc * maxDynamism() < 1.0) continue;
-    }
+    if (!have_base && !have_tilted) continue;
+    const Built& win =
+        (!have_tilted || (have_base && base.score >= tilted.score)) ? base
+                                                                    : tilted;
 
     // Debug validity check against a known-feasible reference solution.
     {
       const std::vector<double>& ref = debugCheckSolution();
       if ((HighsInt)ref.size() >= numCol) {
         double act = 0.0;
-        for (size_t i = 0; i < cut_inds.size(); ++i)
-          act += cut_vals[i] * ref[cut_inds[i]];
-        if (act < cut_rhs - 1e-6)
+        for (size_t i = 0; i < win.inds.size(); ++i)
+          act += win.vals[i] * ref[win.inds[i]];
+        if (act < win.rhs - 1e-6)
           std::fprintf(stderr,
                        "[compl-cut-check] VIOLATED cut from %s pair "
                        "(id_s=%d s_sign=%+.0f s_val=%g l_val=%g) atRoot=%d: "
                        "act=%.10g rhs=%.10g viol=%.3g\n",
                        vp.s_is_row ? "row" : "col", (int)vp.id_s, vp.s_sign,
-                       s_val, l_val, (int)atRoot, act, cut_rhs,
-                       cut_rhs - act);
+                       s_val, l_val, (int)atRoot, act, win.rhs,
+                       win.rhs - act);
       }
     }
 
@@ -624,29 +647,22 @@ void HighsComplementarityCuts::separateLpSolution(
       // Intersection cut is a'x >= rhs; cut pool stores as a'x <= rhs.
       // Negate to get -a'x <= -rhs (equivalent).  The pool's own separation
       // performs efficacy-based selection among the stored cuts.
+      cut_inds = win.inds;
+      cut_vals = win.vals;
       for (double& v : cut_vals) v = -v;
       cutpool.addCut(mip, cut_inds.data(), cut_vals.data(),
-                     static_cast<HighsInt>(cut_inds.size()), -cut_rhs,
+                     static_cast<HighsInt>(cut_inds.size()), -win.rhs,
                      /*integral=*/false, /*propagate=*/false,
                      /*extractCliques=*/false);
-      for (double& v : cut_vals) v = -v;
       ++cutsAdded;
     } else {
       // Keep as a candidate; scoring and selection happen after the loop.
       Candidate cand;
-      cand.inds = cut_inds;
-      cand.vals = cut_vals;
-      cand.rhs = cut_rhs;
-      HighsCDouble viol = cut_rhs;
-      HighsCDouble sqnorm = 0.0;
-      for (size_t i = 0; i < cand.inds.size(); ++i) {
-        viol -= cand.vals[i] * sol.col_value[cand.inds[i]];
-        sqnorm += cand.vals[i] * cand.vals[i];
-      }
-      if (double(viol) <= feastol) continue;  // defensive; should not happen
-      cand.norm = std::sqrt(double(sqnorm));
-      cand.score =
-          double(viol) / (double(cand.inds.size()) * std::max(cand.norm, 1e-30));
+      cand.inds = win.inds;
+      cand.vals = win.vals;
+      cand.rhs = win.rhs;
+      cand.norm = win.norm;
+      cand.score = win.score;
       candidates.push_back(std::move(cand));
     }
   }
