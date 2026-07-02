@@ -88,6 +88,22 @@ static double maxParallelism() {
   }();
   return v;
 }
+// Tilt (bound) strengthening: with a valid upper bound s̄ on the s side, the
+// disjunctive set Q = {s > 0, λ > 0} enlarges to
+//   S = {s > 0, λ + α (s - s̄) > 0},  0 < α < λ*/(s̄ - s*),
+// whose interior still avoids every feasible point (on the s-arm of the
+// complementarity "L", λ = 0 and s <= s̄ give λ + α(s - s̄) <= 0; the λ-arm
+// fails s > 0).  Rays along which s increases now exit later -> deeper cut;
+// rays decreasing s exit sooner, so α trades depth between directions.  A
+// finite λ̄ symmetrically tilts the s-constraint.  α is chosen as a fraction
+// of its maximum (which would put the vertex on the boundary): 0 disables.
+static double tiltFraction() {
+  static double v = [] {
+    const char* p = std::getenv("HIGHS_COMPL_TILT");
+    return p ? std::atof(p) : 0.5;
+  }();
+  return v;
+}
 // Node-cut selection: build candidates for this multiple of the cut limit.
 // Default 1: A/B experiments (general20-20-10-20-20-4, general20-20-20-20-8)
 // showed that expanding the candidate set and picking by efficacy score
@@ -171,6 +187,87 @@ void HighsComplementarityCuts::separateLpSolution(
     }
   }
 
+  // Upper bound on the residual of a row pair via interval arithmetic on the
+  // row's activity, using the (node-local) column bounds.  Returns kHighsInf
+  // when the activity is unbounded on the relevant side.
+  auto rowResidualUpperBound = [&](HighsInt row, double s_sign) -> double {
+    const auto& ARstart = mip.mipdata_->ARstart_;
+    const auto& ARindex = mip.mipdata_->ARindex_;
+    const auto& ARvalue = mip.mipdata_->ARvalue_;
+    if (row + 1 >= (HighsInt)ARstart.size()) return kHighsInf;
+    HighsCDouble act = 0.0;
+    for (HighsInt k = ARstart[row]; k < ARstart[row + 1]; ++k) {
+      const HighsInt j = ARindex[k];
+      const double a = ARvalue[k];
+      // <= row (s_sign +1): res = U - a'x, need the activity minimum.
+      // >= row (s_sign -1): res = a'x - L, need the activity maximum.
+      const double b = (a > 0) == (s_sign > 0) ? model_lp.col_lower_[j]
+                                               : model_lp.col_upper_[j];
+      if (b <= -kHighsInf || b >= kHighsInf) return kHighsInf;
+      act += a * b;
+    }
+    return s_sign > 0 ? model_lp.row_upper_[row] - double(act)
+                      : double(act) - model_lp.row_lower_[row];
+  };
+
+  // One-shot analytics (HIGHS_COMPL_ANALYTICS=1): how many pair sides carry
+  // finite upper bounds -- i.e. how much tilt-strengthening potential exists
+  // on the λ side and the s side -- and how large the λ bounds are.  Bounds
+  // are read from the LP at the first separation call (root bounds unless
+  // node cuts fire first).
+  static bool analytics_done = false;
+  if (!analytics_done && std::getenv("HIGHS_COMPL_ANALYTICS")) {
+    analytics_done = true;
+    auto stats = [](std::vector<double>& v) {
+      std::sort(v.begin(), v.end());
+      std::fprintf(stderr, "min %.3g / med %.3g / max %.3g", v.front(),
+                   v[v.size() / 2], v.back());
+    };
+    std::vector<double> lub;
+    HighsInt col_l_fin = 0, col_s_fin = 0;
+    for (const auto& [col_s, col_l] : pairs) {
+      if (model_lp.col_upper_[col_l] < kHighsInf) {
+        ++col_l_fin;
+        lub.push_back(model_lp.col_upper_[col_l]);
+      }
+      if (model_lp.col_upper_[col_s] < kHighsInf) ++col_s_fin;
+    }
+    HighsInt row_l_fin = 0, row_s_fin = 0;
+    for (const auto& [row, col_l] : row_pairs) {
+      if (row < 0 || row >= numRow || col_l < 0 || col_l >= numCol) continue;
+      if (model_lp.col_upper_[col_l] < kHighsInf) {
+        ++row_l_fin;
+        lub.push_back(model_lp.col_upper_[col_l]);
+      }
+      const double rl = model_lp.row_lower_[row];
+      const double ru = model_lp.row_upper_[row];
+      double s_sign = 0.0;
+      if (rl <= -kHighsInf && ru < kHighsInf)
+        s_sign = 1.0;
+      else if (ru >= kHighsInf && rl > -kHighsInf)
+        s_sign = -1.0;
+      if (s_sign != 0.0 && rowResidualUpperBound(row, s_sign) < kHighsInf)
+        ++row_s_fin;
+    }
+    std::fprintf(stderr,
+                 "[compl-analytics] col pairs %d: finite λ-ub %d, finite "
+                 "s-ub %d | row pairs %d: finite λ-ub %d, finite res-ub %d\n",
+                 (int)pairs.size(), (int)col_l_fin, (int)col_s_fin,
+                 (int)row_pairs.size(), (int)row_l_fin, (int)row_s_fin);
+    std::fprintf(stderr,
+                 "[compl-analytics] λ-side tilt potential: %d/%d pairs; "
+                 "s-side tilt potential: %d/%d pairs",
+                 (int)(col_l_fin + row_l_fin),
+                 (int)(pairs.size() + row_pairs.size()),
+                 (int)(col_s_fin + row_s_fin),
+                 (int)(pairs.size() + row_pairs.size()));
+    if (!lub.empty()) {
+      std::fprintf(stderr, "; finite λ-ub magnitudes: ");
+      stats(lub);
+    }
+    std::fprintf(stderr, "\n");
+  }
+
   // Collect violated pairs sorted by product s * λ (largest first).  Both
   // sides must be basic; s_sign is -1 when the s side is the residual of a
   // >= row (which moves opposite to the basic logical).
@@ -178,10 +275,12 @@ void HighsComplementarityCuts::separateLpSolution(
     HighsInt p_s, p_l;      // basis positions of the two sides
     double s_val, l_val;    // current values (s_val is the row residual for
                             // row pairs)
+    double s_ub, l_ub;      // valid upper bounds on the two sides (kHighsInf
+                            // if none); used for tilt strengthening
     double s_sign;          // +1 column / <= row residual, -1 for >= row
     double violation;
-    HighsInt id_s;          // debug: column index, or row index for row pairs
-    bool s_is_row;          // debug: s side is a row residual
+    HighsInt id_s;          // column index, or row index for row pairs
+    bool s_is_row;          // s side is a row residual
   };
   std::vector<ViolatedPair> violated;
   violated.reserve(pairs.size() + row_pairs.size());
@@ -192,8 +291,9 @@ void HighsComplementarityCuts::separateLpSolution(
     HighsInt p_s = col_to_basis_row[col_s];
     HighsInt p_l = col_to_basis_row[col_l];
     if (p_s < 0 || p_l < 0) continue;
-    violated.push_back(
-        {p_s, p_l, s_val, l_val, 1.0, s_val * l_val, col_s, false});
+    violated.push_back({p_s, p_l, s_val, l_val, model_lp.col_upper_[col_s],
+                        model_lp.col_upper_[col_l], 1.0, s_val * l_val, col_s,
+                        false});
   }
   if (!row_pairs.empty() &&
       (HighsInt)sol.row_value.size() == numRow) {
@@ -219,8 +319,10 @@ void HighsComplementarityCuts::separateLpSolution(
       HighsInt p_s = row_to_basis_row[row];
       HighsInt p_l = col_to_basis_row[col_l];
       if (p_s < 0 || p_l < 0) continue;
-      violated.push_back(
-          {p_s, p_l, res, l_val, s_sign, res * l_val, row, true});
+      violated.push_back({p_s, p_l, res, l_val,
+                          rowResidualUpperBound(row, s_sign),
+                          model_lp.col_upper_[col_l], s_sign, res * l_val, row,
+                          true});
     }
   }
 
@@ -279,8 +381,26 @@ void HighsComplementarityCuts::separateLpSolution(
     const double l_val = vp.l_val;
     const double s_sign = vp.s_sign;
 
-    const double eps_s = kEpsRel * std::max(1.0, s_val);
-    const double eps_l = kEpsRel * std::max(1.0, l_val);
+    // Tilt strengthening (see tiltFraction above): with finite s̄ the λ
+    // constraint becomes λ + α(s - s̄) > 0, with finite λ̄ the s constraint
+    // becomes s + β(λ - λ̄) > 0.  v_s / v_l are the constraint margins at the
+    // vertex; the fraction keeps the vertex strictly interior.
+    const double tilt = tiltFraction();
+    double alpha = 0.0, beta = 0.0;
+    double v_s = s_val, v_l = l_val;
+    if (tilt > 0.0) {
+      if (vp.s_ub < kHighsInf && vp.s_ub - s_val > feastol) {
+        alpha = tilt * l_val / (vp.s_ub - s_val);
+        v_l = l_val - alpha * (vp.s_ub - s_val);
+      }
+      if (vp.l_ub < kHighsInf && vp.l_ub - l_val > feastol) {
+        beta = tilt * s_val / (vp.l_ub - l_val);
+        v_s = s_val - beta * (vp.l_ub - l_val);
+      }
+    }
+
+    const double eps_s = kEpsRel * std::max(1.0, v_s);
+    const double eps_l = kEpsRel * std::max(1.0, v_l);
 
     // Tableau rows (B^{-1}A)_{p,:} for structural column steps.
     if (lp.getReducedRow(p_s, tableau_row_s.data()) != HighsStatus::kOk)
@@ -301,11 +421,15 @@ void HighsComplementarityCuts::separateLpSolution(
     bool abandon = false;
 
     // Step along one ray: τ_s / τ_l are the rates at which the two pair
-    // sides decrease.  Returns +inf when the ray never leaves Q, and -1
-    // (abandon) when the exit step is below kMinStep.
+    // sides decrease.  With tilting, the constraint expressions decrease at
+    // the combined rates τ_s + β τ_l and τ_l + α τ_s from margins v_s / v_l.
+    // Returns +inf when the ray never leaves S, and -1 (abandon) when the
+    // exit step is below kMinStep.
     auto rayStep = [&](double tau_s, double tau_l) -> double {
-      const double t_s = (tau_s > eps_s) ? s_val / tau_s : kHighsInf;
-      const double t_l = (tau_l > eps_l) ? l_val / tau_l : kHighsInf;
+      const double te_s = tau_s + beta * tau_l;
+      const double te_l = tau_l + alpha * tau_s;
+      const double t_s = (te_s > eps_s) ? v_s / te_s : kHighsInf;
+      const double t_l = (te_l > eps_l) ? v_l / te_l : kHighsInf;
       const double t = std::min(t_s, t_l);
       if (t > kMaxStep) return kHighsInf;
       if (t < kMinStep) return -1.0;
