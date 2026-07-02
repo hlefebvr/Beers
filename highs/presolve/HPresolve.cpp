@@ -4483,11 +4483,6 @@ HPresolve::Result HPresolve::rowPresolve(HighsPostsolveStack& postsolve_stack,
 
 HPresolve::Result HPresolve::emptyCol(HighsPostsolveStack& postsolve_stack,
                                       HighsInt col) {
-  // Never fix a complementarity member by objective/emptiness: its value is
-  // governed by complementarity (enforced by branching), not by the leader
-  // objective, so fixing an empty member to a cost-preferred bound can exclude
-  // the bilevel optimum. See hasComplementarity().
-  if (hasComplementarity() && isComplMember(col)) return Result::kOk;
   const bool logging_on = analysis_.logging_on_;
   if (logging_on) analysis_.startPresolveRuleLog(kPresolveRuleEmptyCol);
   if ((model->col_cost_[col] > 0 && model->col_lower_[col] == -kHighsInf) ||
