@@ -669,6 +669,14 @@ class HighsDomain {
 
   bool propagate();
 
+  // Complementarity propagation over the registered pairs, from the current
+  // domain bounds: a side provably positive fixes the partner to zero; a
+  // row-pair residual provably positive fixes the dual to zero; a dual
+  // provably positive pins the row active.  Returns true if any bound
+  // changed (the changes re-seed the propagation queues).  Called by
+  // propagate() whenever the generic queues drain.
+  bool propagateComplementarity();
+
   double getColLowerPos(HighsInt col, HighsInt stackpos, HighsInt& pos) const;
 
   double getColUpperPos(HighsInt col, HighsInt stackpos, HighsInt& pos) const;

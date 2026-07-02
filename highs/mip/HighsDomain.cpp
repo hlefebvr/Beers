@@ -2596,9 +2596,128 @@ bool HighsDomain::propagate() {
         propagateinds.clear();
       }
     }
+
+    // After the generic queues have drained, complementarity deductions from
+    // the tightened bounds may fix additional pair sides; their bound
+    // changes re-seed the queues, so the loop continues to a joint fixpoint.
+    // Terminates: every deduction sets an upper bound to zero or pins a row,
+    // each of which can happen at most once per pair.
+    if (!infeasible_ && !havePropagationRows()) propagateComplementarity();
   }
 
   return true;
+}
+
+bool HighsDomain::propagateComplementarity() {
+  const auto& pairs = mipsolver->model_->complementarity_pairs_;
+  const auto& row_pairs = mipsolver->model_->complementarity_row_pairs_;
+  if (pairs.empty() && row_pairs.empty()) return false;
+  if (infeasible_) return false;
+
+  // Node-level analogue of HPresolve::complementarityBoundTighten, using the
+  // domain's own (node-local) bounds and incrementally maintained row
+  // activities as certificates.  Sound in any (sub)domain: the deductions
+  // only claim validity relative to this domain's bounds.  If both sides are
+  // provably positive, changeBound detects the bound crossing and marks the
+  // domain infeasible, pruning the node.
+  // Deduction classes, maskable for experiments via HIGHS_COMPL_PROP:
+  // 1 = column pairs, 2 = row residual nonbinding -> dual zero,
+  // 4 = dual positive -> pin row active.
+  //
+  // Default 5 (1+4): deduction 2 is DISABLED by default.  Each deduction is
+  // sound in exact arithmetic, but 1 and 2 together chain through the
+  // stationarity rows: an exact lambda=0 fixing feeds generic propagation,
+  // whose derived bounds trigger the next fixing.  The solver accepts
+  // eps-complementary solutions (per-part test), and on badly scaled
+  // instances (dual bounds ~1e5) each feastol-level gap is amplified by the
+  // row coefficients until every acceptable optimum is excluded -- observed
+  // as "no incumbent in 100k+ nodes" on general20-20-10-20-20-4 with mask 3
+  // or 7, while masks 1, 2, 4, 5 and 6 are all correct and 5 is the fastest
+  // sound combination.
+  static const int prop_mask = [] {
+    const char* p = std::getenv("HIGHS_COMPL_PROP");
+    return p ? std::atoi(p) : 5;
+  }();
+  if (prop_mask == 0) return false;
+
+  static const bool prop_verbose =
+      std::getenv("HIGHS_COMPL_PROP_VERBOSE") != nullptr;
+  static size_t prop_calls = 0, prop_changes = 0;
+  ++prop_calls;
+  if (prop_verbose && (prop_calls <= 20 || prop_calls % 1000 == 0))
+    fprintf(stderr, "[compl-prop] calls=%zu changes=%zu stack=%zu infeas=%d\n",
+            prop_calls, prop_changes, domchgstack_.size(), (int)infeasible_);
+
+  const double feastol = mipsolver->mipdata_->feastol;
+  const HighsInt numCol = mipsolver->numCol();
+  bool changed = false;
+
+  if (prop_mask & 1) {
+    for (const auto& pair : pairs) {
+      if (infeasible_) return changed;
+      const HighsInt s = pair.first;
+      const HighsInt lam = pair.second;
+      if (s < 0 || s >= numCol || lam < 0 || lam >= numCol) continue;
+      if (col_lower_[s] > feastol && col_upper_[lam] > 0.0) {
+        // s provably positive: the dual must be zero.
+        changeBound({0.0, lam, HighsBoundType::kUpper}, Reason::unspecified());
+        changed = true;
+        ++prop_changes;
+      } else if (col_lower_[lam] > feastol && col_upper_[s] > 0.0) {
+        // dual provably positive: the s side must be zero.
+        changeBound({0.0, s, HighsBoundType::kUpper}, Reason::unspecified());
+        changed = true;
+        ++prop_changes;
+      }
+    }
+  }
+
+  for (const auto& pair : row_pairs) {
+    if (!(prop_mask & 6)) break;
+    if (infeasible_) return changed;
+    const HighsInt row = pair.first;
+    const HighsInt lam = pair.second;
+    if (row < 0 || row >= (HighsInt)row_upper_.size() || lam < 0 ||
+        lam >= numCol)
+      continue;
+    // Node-local row bounds: equal for rows already pinned active.
+    const double ru = row_upper_[row];
+    const double rl = row_lower_[row];
+    if (ru - rl <= feastol) continue;  // equality/pinned: pair resolved
+    double s_sign;
+    if (rl == -kHighsInf && ru != kHighsInf)
+      s_sign = 1.0;  // <= row: residual to the upper bound
+    else if (ru == kHighsInf && rl != -kHighsInf)
+      s_sign = -1.0;  // >= row: residual to the lower bound
+    else
+      continue;  // ranged: ambiguous side
+
+    // Residual provably positive (the row can never bind under the current
+    // bounds): the dual must be zero.
+    const bool nonbinding = s_sign > 0
+                                ? getMaxActivity(row) < ru - feastol
+                                : getMinActivity(row) > rl + feastol;
+    if (nonbinding) {
+      if ((prop_mask & 2) && col_upper_[lam] > 0.0) {
+        changeBound({0.0, lam, HighsBoundType::kUpper}, Reason::unspecified());
+        changed = true;
+      }
+      continue;
+    }
+
+    // Dual provably positive: the row must bind; pin it active exactly like
+    // the primal-tight child of row-active branching.
+    if ((prop_mask & 4) && col_lower_[lam] > feastol) {
+      const HighsDomainChange rowChg =
+          s_sign > 0
+              ? HighsDomainChange{ru, row, HighsBoundType::kLower, true}
+              : HighsDomainChange{rl, row, HighsBoundType::kUpper, true};
+      changeBound(rowChg, Reason::unspecified());
+      changed = true;
+    }
+  }
+
+  return changed;
 }
 
 double HighsDomain::getColLowerPos(HighsInt col, HighsInt stackpos,
