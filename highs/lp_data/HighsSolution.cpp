@@ -1020,10 +1020,13 @@ void lpKktCheck(HighsModelStatus& model_status, HighsInfo& info,
     optimality_tolerance = options.kkt_tolerance;
   }
   info.objective_function_value = lp.objectiveValue(solution.col_value);
-  HighsPrimalDualErrors primal_dual_errors;
   const bool get_residuals = !basis.valid;
-  getLpKktFailures(options, lp, solution, basis, info, primal_dual_errors,
-                   get_residuals);
+  // Only the KKT failures that fill info are consumed below; the basis
+  // and glpsol error norms of getLpKktFailures were computed into a
+  // local HighsPrimalDualErrors that was never read -- two O(nnz)
+  // passes on every solve.
+  getKktFailures(options, false, lp, lp.col_cost_, solution, info,
+                 get_residuals);
   if (model_status == HighsModelStatus::kOptimal)
     reportKktFailures(lp, options, info, message);
   // get_residuals is false when there is a valid basis, since
