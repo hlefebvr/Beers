@@ -2082,8 +2082,12 @@ static void clockOff(HighsMipAnalysis& analysis) {
 }
 
 void HighsMipSolverData::evaluateRootNode() {
-  const bool compute_analytic_centre = true;
-  if (!compute_analytic_centre) printf("NOT COMPUTING ANALYTIC CENTRE!\n");
+  // The analytic centre only feeds central rounding (a heuristic that cannot
+  // produce complementarity-feasible points) and bound fixing; skip the IPM
+  // solve entirely when complementarity pairs are present.
+  const bool compute_analytic_centre =
+      mipsolver.model_->complementarity_pairs_.empty() &&
+      mipsolver.model_->complementarity_row_pairs_.empty();
   HighsInt maxSepaRounds = mipsolver.submip ? 5 : kHighsIInf;
   if (numRestarts == 0) {
     // For LP-LP bilevel (no integer vars, only complementarity pairs),

@@ -29,14 +29,20 @@ HighsSeparation::HighsSeparation(const HighsMipSolver& mipsolver) {
         mipsolver.analysis_.getSepaClockIndex(kImplboundSepaString);
     cliqueClock = mipsolver.analysis_.getSepaClockIndex(kCliqueSepaString);
   }
-  separators.emplace_back(new HighsTableauSeparator(mipsolver));
-  separators.emplace_back(new HighsPathSeparator(mipsolver));
-  separators.emplace_back(new HighsModkSeparator(mipsolver));
-  if ((!mipsolver.model_->complementarity_pairs_.empty() ||
-       !mipsolver.model_->complementarity_row_pairs_.empty()) &&
-      mipsolver.options_mip_->mip_complementarity_cuts &&
-      mipsolver.options_mip_->mip_complementarity_cut_frequency > 0)
+  // With complementarity pairs, the intersection/Balas cuts are the only
+  // separator that knows about the disjunctions; the generic MIP separators
+  // target integrality structure that is absent (or subordinate) here and
+  // only burn time, so they are not registered.
+  const bool compl_mode = !mipsolver.model_->complementarity_pairs_.empty() ||
+                          !mipsolver.model_->complementarity_row_pairs_.empty();
+  if (!compl_mode) {
+    separators.emplace_back(new HighsTableauSeparator(mipsolver));
+    separators.emplace_back(new HighsPathSeparator(mipsolver));
+    separators.emplace_back(new HighsModkSeparator(mipsolver));
+  } else if (mipsolver.options_mip_->mip_complementarity_cuts &&
+             mipsolver.options_mip_->mip_complementarity_cut_frequency > 0) {
     separators.emplace_back(new HighsComplementarityCuts(mipsolver));
+  }
 }
 
 HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
@@ -84,10 +90,18 @@ HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
     return numBoundChgs;
   };
 
-  lp->getMipSolver().analysis_.mipTimerStart(implBoundClock);
-  mipdata.implications.separateImpliedBounds(*lp, lp->getSolution().col_value,
-                                             mipdata.cutpool, mipdata.feastol);
-  lp->getMipSolver().analysis_.mipTimerStop(implBoundClock);
+  // Implied-bound and clique separation derive from integrality structure;
+  // with complementarity pairs present they are switched off along with the
+  // generic separators (only the complementarity cuts remain).
+  const bool compl_mode =
+      !lp->getMipSolver().model_->complementarity_pairs_.empty() ||
+      !lp->getMipSolver().model_->complementarity_row_pairs_.empty();
+  if (!compl_mode) {
+    lp->getMipSolver().analysis_.mipTimerStart(implBoundClock);
+    mipdata.implications.separateImpliedBounds(
+        *lp, lp->getSolution().col_value, mipdata.cutpool, mipdata.feastol);
+    lp->getMipSolver().analysis_.mipTimerStop(implBoundClock);
+  }
 
   HighsInt ncuts = 0;
   HighsInt numboundchgs = propagateAndResolve();
@@ -96,16 +110,18 @@ HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
   else
     ncuts += numboundchgs;
 
-  lp->getMipSolver().analysis_.mipTimerStart(cliqueClock);
-  mipdata.cliquetable.separateCliques(lp->getMipSolver(), sol.col_value,
-                                      mipdata.cutpool, mipdata.feastol);
-  lp->getMipSolver().analysis_.mipTimerStop(cliqueClock);
+  if (!compl_mode) {
+    lp->getMipSolver().analysis_.mipTimerStart(cliqueClock);
+    mipdata.cliquetable.separateCliques(lp->getMipSolver(), sol.col_value,
+                                        mipdata.cutpool, mipdata.feastol);
+    lp->getMipSolver().analysis_.mipTimerStop(cliqueClock);
 
-  numboundchgs = propagateAndResolve();
-  if (numboundchgs == -1)
-    return 0;
-  else
-    ncuts += numboundchgs;
+    numboundchgs = propagateAndResolve();
+    if (numboundchgs == -1)
+      return 0;
+    else
+      ncuts += numboundchgs;
+  }
 
   if (&propdomain != &mipdata.domain)
     lp->computeBasicDegenerateDuals(mipdata.feastol, &propdomain);

@@ -32,6 +32,15 @@
 #define FP_32BIT_VOLATILE
 #endif
 
+// With complementarity pairs present, no primal heuristic can produce a
+// complementarity-feasible point (addIncumbent rejects violators), so every
+// heuristic is disabled wholesale: the only incumbent source is node
+// evaluation in the B&B search.
+static bool complementarityPresent(const HighsMipSolver& mipsolver) {
+  return !mipsolver.model_->complementarity_pairs_.empty() ||
+         !mipsolver.model_->complementarity_row_pairs_.empty();
+}
+
 HighsPrimalHeuristics::HighsPrimalHeuristics(HighsMipSolver& mipsolver)
     : mipsolver(mipsolver),
       total_repair_lp(0),
@@ -282,6 +291,7 @@ class HeuristicNeighbourhood {
 };
 
 void HighsPrimalHeuristics::rootReducedCost() {
+  if (complementarityPresent(mipsolver)) return;
   std::vector<std::pair<double, HighsDomainChange>> lurkingBounds =
       mipsolver.mipdata_->redcostfixing.getLurkingBounds(mipsolver);
   if (10 * lurkingBounds.size() < mipsolver.mipdata_->integral_cols.size())
@@ -359,6 +369,7 @@ static double calcFixVal(double rootchange, double fracval, double cost) {
 }
 
 void HighsPrimalHeuristics::RENS(const std::vector<double>& tmp) {
+  if (complementarityPresent(mipsolver)) return;
   // return if domain is infeasible
   if (mipsolver.mipdata_->domain.infeasible()) return;
 
@@ -372,11 +383,6 @@ void HighsPrimalHeuristics::RENS(const std::vector<double>& tmp) {
                                  return mipsolver.mipdata_->domain.isFixed(i);
                                }),
                 intcols.end());
-  // RENS fixes integer variables to their LP relaxation values; without integer
-  // variables it degenerates into an unguarded B&B sub-tree. Skip when
-  // complementarity branching handles branching decisions instead.
-  if (intcols.empty() && !mipsolver.model_->complementarity_pairs_.empty())
-    return;
 
   HighsLpRelaxation heurlp(mipsolver.mipdata_->lp);
   // only use the global upper limit as LP limit so that dual proofs are valid
@@ -604,6 +610,7 @@ retry:
 }
 
 void HighsPrimalHeuristics::RINS(const std::vector<double>& relaxationsol) {
+  if (complementarityPresent(mipsolver)) return;
   // return if domain is infeasible
   if (mipsolver.mipdata_->domain.infeasible()) return;
 
@@ -614,8 +621,6 @@ void HighsPrimalHeuristics::RINS(const std::vector<double>& relaxationsol) {
                                  return mipsolver.mipdata_->domain.isFixed(i);
                                }),
                 intcols.end());
-  if (intcols.empty() && !mipsolver.model_->complementarity_pairs_.empty())
-    return;
 
   HighsPseudocost pscost(mipsolver.mipdata_->pseudocost);
   HighsSearch heur(mipsolver, pscost);
@@ -1028,6 +1033,7 @@ bool HighsPrimalHeuristics::linesearchRounding(
 
 void HighsPrimalHeuristics::randomizedRounding(
     const std::vector<double>& relaxationsol) {
+  if (complementarityPresent(mipsolver)) return;
   if (relaxationsol.size() != static_cast<size_t>(mipsolver.numCol())) return;
 
   auto localdom = mipsolver.mipdata_->domain;
@@ -1104,6 +1110,7 @@ void HighsPrimalHeuristics::randomizedRounding(
 }
 
 void HighsPrimalHeuristics::shifting(const std::vector<double>& relaxationsol) {
+  if (complementarityPresent(mipsolver)) return;
   if (relaxationsol.size() != static_cast<size_t>(mipsolver.numCol())) return;
 
   std::vector<double> current_relax_solution = relaxationsol;
@@ -1359,6 +1366,7 @@ void HighsPrimalHeuristics::shifting(const std::vector<double>& relaxationsol) {
 }
 
 void HighsPrimalHeuristics::ziRound(const std::vector<double>& relaxationsol) {
+  if (complementarityPresent(mipsolver)) return;
   // if (mipsolver.submip) return;
   if (relaxationsol.size() != static_cast<size_t>(mipsolver.numCol())) return;
 
@@ -1472,6 +1480,7 @@ void HighsPrimalHeuristics::ziRound(const std::vector<double>& relaxationsol) {
 }
 
 void HighsPrimalHeuristics::feasibilityPump() {
+  if (complementarityPresent(mipsolver)) return;
   HighsLpRelaxation lprelax(mipsolver.mipdata_->lp);
   std::unordered_set<std::vector<HighsInt>, HighsVectorHasher, HighsVectorEqual>
       referencepoints;
@@ -1579,6 +1588,7 @@ void HighsPrimalHeuristics::feasibilityPump() {
 }
 
 void HighsPrimalHeuristics::centralRounding() {
+  if (complementarityPresent(mipsolver)) return;
   if (mipsolver.mipdata_->analyticCenter.size() !=
       static_cast<size_t>(mipsolver.numCol()))
     return;
@@ -1599,6 +1609,7 @@ void HighsPrimalHeuristics::centralRounding() {
 
 #if 0
 void HighsPrimalHeuristics::clique() {
+  if (complementarityPresent(mipsolver)) return;
   HighsHashTable<HighsInt, double> entries;
   double offset = 0.0;
 

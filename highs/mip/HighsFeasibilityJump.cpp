@@ -10,6 +10,11 @@
 #include "util/HighsSparseMatrix.h"
 
 HighsModelStatus HighsMipSolverData::feasibilityJump() {
+  // Feasibility jump is blind to complementarity pairs: any point it finds
+  // is rejected by addIncumbent, so the run is pure wasted time. Skip it.
+  if (!mipsolver.model_->complementarity_pairs_.empty() ||
+      !mipsolver.model_->complementarity_row_pairs_.empty())
+    return HighsModelStatus::kNotset;
   // This is the (presolved) model being solved
   const HighsLp* model = this->mipsolver.model_;
   const HighsLogOptions& log_options = mipsolver.options_mip_->log_options;
