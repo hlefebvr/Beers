@@ -2331,6 +2331,13 @@ void HPresolve::changeRowDualLower(HighsInt row, double newLower) {
 
 void HPresolve::changeImplColUpper(HighsInt col, double newUpper,
                                    HighsInt originRow) {
+  // Do not record implied bounds for a complementarity member. The LP
+  // relaxation omits complementarity, so an implied bound on a member
+  // (slack/dual) can be invalid; recording it lets downstream reductions treat
+  // the member as implied-free / push its bound, ultimately fixing it or
+  // collapsing the (KKT) row it lives in. Member bounds are managed only by
+  // complementarityBoundTighten. See hasComplementarity().
+  if (hasComplementarity() && isComplMember(col)) return;
   double oldImplUpper = implColUpper[col];
   HighsInt oldUpperSource = colUpperSource[col];
   if (oldImplUpper >= model->col_upper_[col] - primal_feastol &&
@@ -2375,6 +2382,9 @@ void HPresolve::changeImplColUpper(HighsInt col, double newUpper,
 
 void HPresolve::changeImplColLower(HighsInt col, double newLower,
                                    HighsInt originRow) {
+  // See changeImplColUpper: never record implied bounds for a complementarity
+  // member (they can be invalid under complementarity and drive it empty/fixed).
+  if (hasComplementarity() && isComplMember(col)) return;
   double oldImplLower = implColLower[col];
   HighsInt oldLowerSource = colLowerSource[col];
   if (oldImplLower <= model->col_lower_[col] + primal_feastol &&
@@ -4473,6 +4483,11 @@ HPresolve::Result HPresolve::rowPresolve(HighsPostsolveStack& postsolve_stack,
 
 HPresolve::Result HPresolve::emptyCol(HighsPostsolveStack& postsolve_stack,
                                       HighsInt col) {
+  // Never fix a complementarity member by objective/emptiness: its value is
+  // governed by complementarity (enforced by branching), not by the leader
+  // objective, so fixing an empty member to a cost-preferred bound can exclude
+  // the bilevel optimum. See hasComplementarity().
+  if (hasComplementarity() && isComplMember(col)) return Result::kOk;
   const bool logging_on = analysis_.logging_on_;
   if (logging_on) analysis_.startPresolveRuleLog(kPresolveRuleEmptyCol);
   if ((model->col_cost_[col] > 0 && model->col_lower_[col] == -kHighsInf) ||
