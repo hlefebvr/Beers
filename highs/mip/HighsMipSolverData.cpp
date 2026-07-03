@@ -825,27 +825,58 @@ void HighsMipSolverData::complementarityAddRootRedcost(
   }
 }
 
-HighsInt HighsMipSolverData::complementarityRootProbe() {
-  // HIGHS_COMPL_PROBE bitmask: bit 0 = column-pair decisions, bit 1 =
-  // row-pin decisions; 0 disables.  Default 3.
-  static const int mode = [] {
+// HIGHS_COMPL_PROBE bitmask: bit 0 = column-pair decisions, bit 1 =
+// row-pin decisions, bit 2 = LP-backed probes, bit 3 = also probe
+// mid-search (per incumbent improvement); 0 disables.  Default 7:
+// mid-search passes are opt-in -- their cutoff-valid decisions reshape
+// the tree with instance-dependent sign (interdiction40-7 bound 48->58
+// at 60s, interdiction40-9 48->35, both reproducible).
+static int complProbeMode() {
+  static const int v = [] {
     const char* p = std::getenv("HIGHS_COMPL_PROBE");
-    return p ? std::atoi(p) : 3;
+    return p ? std::atoi(p) : 7;
   }();
+  return v;
+}
+
+void HighsMipSolverData::complementarityProbeSeedLp(
+    HighsLpRelaxation& lprelax) {
+  if (!(complProbeMode() & 4) || !(complProbeMode() & 3)) return;
+  const HighsLp* model = mipsolver.model_;
+  if (model->complementarity_pairs_.empty() &&
+      model->complementarity_row_pairs_.empty())
+    return;
+  // Refresh the seed on every root LP until the first probe consumed it,
+  // so the probe LP carries the latest root cuts; keep it stable after.
+  if (complprobelp && complprobeupperlimit != kHighsInf) return;
+  complprobelp =
+      std::unique_ptr<HighsLpRelaxation>(new HighsLpRelaxation(lprelax));
+  complprobelp->setIterationLimit(1000);
+}
+
+HighsInt HighsMipSolverData::complementarityRootProbe(
+    HighsLpRelaxation* rootlp) {
+  const int mode = complProbeMode();
   // Cumulative wall-clock budget (seconds) across all probe passes of a
   // run: probing re-fires on every incumbent improvement, and a single
-  // pass is O(pairs) domain propagations, which on cascade-heavy
-  // instances (general20-20-10-20-20-4) is far from free.
+  // pass is O(pairs) domain propagations plus warm-started LP re-solves.
   static const double budget = [] {
     const char* p = std::getenv("HIGHS_COMPL_PROBE_TIME");
     return p ? std::atof(p) : 5.0;
   }();
-  if (!mode || budget <= 0 || complprobetime >= budget) return 0;
+  if (!(mode & 3) || budget <= 0 || complprobetime >= budget) return 0;
   if (upper_limit == kHighsInf || domain.infeasible()) return 0;
+  // Probe passes run while the tree is empty (initial root processing,
+  // post-restart); mid-search passes are opt-in via bit 3.
+  if (num_nodes != num_nodes_before_run && !(mode & 8)) return 0;
   const HighsLp* model = mipsolver.model_;
   const auto& pairs = model->complementarity_pairs_;
   const auto& row_pairs = model->complementarity_row_pairs_;
   if (pairs.empty() && row_pairs.empty()) return 0;
+  // With LP-backed probing requested but no root LP seen yet (incumbent
+  // loaded before root processing), wait: evaluateRootLp probes moments
+  // later with the LP available.
+  if ((mode & 4) && !complprobelp && !rootlp) return 0;
   // one probing pass per incumbent improvement
   if (upper_limit >= complprobeupperlimit) return 0;
   complprobeupperlimit = upper_limit;
@@ -858,55 +889,67 @@ HighsInt HighsMipSolverData::complementarityRootProbe() {
     return complprobetime + (mipsolver.timer_.read() - probe_t0) >= budget;
   };
 
-  const HighsInt num_col = mipsolver.numCol();
-  const size_t changedend0 = domain.getChangedCols().size();
+  // The private LP copy is taken from the root relaxation (with all cuts
+  // added so far) the first time it is available and kept for the whole
+  // run: later global bound changes reach it only through the probe
+  // domain's changed columns, so its remaining bounds can be stale ==
+  // looser -- which only weakens probes, never their validity.
+  if ((mode & 4) && !complprobelp && rootlp) complementarityProbeSeedLp(*rootlp);
+  const bool use_lp = (mode & 4) && complprobelp != nullptr;
+  if (use_lp) complprobelp->setObjectiveLimit(upper_limit);
 
-  // Temporarily apply the full, unfiltered reduced-cost caps from the
-  // root snapshot as backtrackable branching changes.  Individually they
-  // are too weak to be worth their permanent propagation cost (see the
-  // strength filter in complementarityRedcostTighten), but they are valid
-  // under the cutoff and let the probes below cascade the way a
-  // node-presolve would.  Everything is unwound before the recorded
-  // decisions are re-applied.
-  HighsInt num_caps = 0;
+  const HighsInt num_col = mipsolver.numCol();
+
+  // All probing happens on a private copy of the global domain (the
+  // pattern heuristics use): branching probes and the temporary caps
+  // below never touch the global domain; only the recorded decisions are
+  // applied back at the end.
+  HighsDomain probedom(domain);
+  probedom.propagate();
   bool proved_no_improvement = false;
-  if ((HighsInt)complrootredcost.size() >= num_col &&
+
+  // Apply the full, unfiltered reduced-cost caps from the root snapshot.
+  // Individually they are too weak to be worth their permanent
+  // propagation cost (see the strength filter in
+  // complementarityRedcostTighten), but they are valid under the cutoff
+  // and let the probes cascade the way a node-presolve would.
+  if (!probedom.infeasible() && (HighsInt)complrootredcost.size() >= num_col &&
       (HighsInt)complrootvalue.size() >= num_col &&
       (HighsInt)complrootlower.size() >= num_col) {
     const double gap = upper_limit - complrootlpobj;
     if (gap > 0 && gap < kHighsInf) {
       const double tolerance = std::max(10 * feastol, epsilon * gap);
       auto capCol = [&](HighsInt col) {
-        if (proved_no_improvement || col < 0 || col >= num_col) return;
+        if (probedom.infeasible() || col < 0 || col >= num_col) return;
         const double d = complrootredcost[col];
         if (d <= tolerance) return;
         const double base = std::max(complrootvalue[col], complrootlower[col]);
         if (base >= kHighsInf) return;
         const double newub = base + gap / d;
-        const double oldub = domain.col_upper_[col];
+        const double oldub = probedom.col_upper_[col];
         if (newub >= oldub - feastol * std::max(1.0, std::fabs(oldub))) return;
-        domain.changeBound({newub, col, HighsBoundType::kUpper},
-                           HighsDomain::Reason::branching());
-        ++num_caps;
-        if (domain.infeasible()) proved_no_improvement = true;
+        probedom.changeBound({newub, col, HighsBoundType::kUpper},
+                             HighsDomain::Reason::unspecified());
       };
       for (const auto& pair : pairs) {
         capCol(pair.first);
         capCol(pair.second);
       }
       for (const auto& pair : row_pairs) capCol(pair.second);
-      if (num_caps && !proved_no_improvement) {
-        domain.propagate();
-        proved_no_improvement = domain.infeasible();
-      }
+      if (!probedom.infeasible()) probedom.propagate();
     }
   }
+  // The caps (and the copy itself) are valid for every improving
+  // solution: infeasibility here already proves no solution below
+  // upper_limit exists.
+  proved_no_improvement = probedom.infeasible();
 
-  // Probe one side of a pair: force it (branching change), propagate --
-  // the global domain includes objective propagation against upper_limit
-  // -- and if that is infeasible, the opposite side holds in every
-  // improving solution.  Record it (for re-application after the unwind)
-  // and apply it immediately so later probes build on it.
+  // Probe one side of a pair: force it (branching change on the private
+  // domain), propagate, and optionally re-solve the private LP under the
+  // probed bounds with the cutoff as objective limit.  A refuted side
+  // means the opposite side holds in every improving solution: record it
+  // (for application to the global domain) and apply it to the probe
+  // domain so later probes build on it.
   std::vector<HighsDomainChange> decisions;
   bool out_of_time = false;
   auto probeSide = [&](const HighsDomainChange& force,
@@ -916,17 +959,23 @@ HighsInt HighsMipSolverData::complementarityRootProbe() {
       out_of_time = true;
       return;
     }
-    const size_t changedend = domain.getChangedCols().size();
-    domain.changeBound(force, HighsDomain::Reason::branching());
-    if (!domain.infeasible()) domain.propagate();
-    const bool infeas = domain.infeasible();
-    domain.backtrack();
-    domain.clearChangedCols(changedend);
-    if (!infeas) return;
+    probedom.changeBound(force, HighsDomain::Reason::branching());
+    if (!probedom.infeasible()) probedom.propagate();
+    bool refuted = probedom.infeasible();
+    if (!refuted && use_lp && !outOfTime()) {
+      HighsLpRelaxation::Status st = complprobelp->resolveLp(&probedom);
+      refuted = st == HighsLpRelaxation::Status::kInfeasible ||
+                (complprobelp->unscaledDualFeasible(st) &&
+                 complprobelp->getObjective() >= upper_limit);
+    }
+    probedom.backtrack();
+    // sync the reverted bounds back into the private LP
+    if (use_lp) complprobelp->flushDomain(probedom);
+    if (!refuted) return;
     decisions.push_back(opposite);
-    domain.changeBound(opposite, HighsDomain::Reason::unspecified());
-    if (!domain.infeasible()) domain.propagate();
-    if (domain.infeasible()) proved_no_improvement = true;
+    probedom.changeBound(opposite, HighsDomain::Reason::unspecified());
+    if (!probedom.infeasible()) probedom.propagate();
+    if (probedom.infeasible()) proved_no_improvement = true;
   };
 
   const HighsInt max_rounds = 3;
@@ -938,12 +987,14 @@ HighsInt HighsMipSolverData::complementarityRootProbe() {
       const HighsInt s = pair.first;
       const HighsInt lam = pair.second;
       if (s < 0 || s >= num_col || lam < 0 || lam >= num_col) continue;
-      if (domain.col_upper_[s] <= feastol || domain.col_upper_[lam] <= feastol)
+      if (probedom.col_upper_[s] <= feastol ||
+          probedom.col_upper_[lam] <= feastol)
         continue;
       probeSide({0.0, lam, HighsBoundType::kUpper},
                 {0.0, s, HighsBoundType::kUpper});
       if (proved_no_improvement) break;
-      if (domain.col_upper_[s] <= feastol || domain.col_upper_[lam] <= feastol)
+      if (probedom.col_upper_[s] <= feastol ||
+          probedom.col_upper_[lam] <= feastol)
         continue;
       probeSide({0.0, s, HighsBoundType::kUpper},
                 {0.0, lam, HighsBoundType::kUpper});
@@ -960,10 +1011,10 @@ HighsInt HighsMipSolverData::complementarityRootProbe() {
       const HighsInt row = pair.first;
       const HighsInt lam = pair.second;
       if (lam < 0 || lam >= num_col) continue;
-      if (row < 0 || row >= (HighsInt)domain.row_upper_.size()) continue;
-      if (domain.col_upper_[lam] <= feastol) continue;
-      const double ru = domain.row_upper_[row];
-      const double rl = domain.row_lower_[row];
+      if (row < 0 || row >= (HighsInt)probedom.row_upper_.size()) continue;
+      if (probedom.col_upper_[lam] <= feastol) continue;
+      const double ru = probedom.row_upper_[row];
+      const double rl = probedom.row_lower_[row];
       if (ru - rl <= feastol) continue;  // equality/pinned: pair resolved
       HighsDomainChange pin;
       if (rl == -kHighsInf && ru != kHighsInf)
@@ -974,26 +1025,20 @@ HighsInt HighsMipSolverData::complementarityRootProbe() {
         continue;  // ranged: ambiguous side
       probeSide({0.0, lam, HighsBoundType::kUpper}, pin);
       if (proved_no_improvement) break;
-      if (domain.col_upper_[lam] <= feastol ||
-          domain.row_upper_[row] - domain.row_lower_[row] <= feastol)
+      if (probedom.col_upper_[lam] <= feastol ||
+          probedom.row_upper_[row] - probedom.row_lower_[row] <= feastol)
         continue;
       probeSide(pin, {0.0, lam, HighsBoundType::kUpper});
     }
     if (decisions.size() == decisions_before) break;
   }
 
-  // Unwind the temporary caps (this also pops the decisions applied above
-  // them on the stack), then re-apply the recorded decisions permanently.
-  for (HighsInt i = 0; i < num_caps; ++i) domain.backtrack();
-  domain.clearChangedCols(changedend0);
   complprobetime += mipsolver.timer_.read() - probe_t0;
   if (proved_no_improvement) {
-    // The caps are valid for every improving solution, so infeasibility
-    // under them proves no solution below upper_limit exists.
+    // Valid under the cutoff: no solution below upper_limit exists.
     domain.markInfeasible();
     if (complRedcostLog())
-      printf("[compl-probe] proved no improvement below cutoff (caps=%d)\n",
-             (int)num_caps);
+      printf("[compl-probe] proved no improvement below cutoff\n");
     return (HighsInt)decisions.size();
   }
   for (const auto& d : decisions) {
@@ -1002,8 +1047,8 @@ HighsInt HighsMipSolverData::complementarityRootProbe() {
   }
   if (!decisions.empty() && !domain.infeasible()) domain.propagate();
   if (complRedcostLog() && !decisions.empty())
-    printf("[compl-probe] %d sides decided (caps=%d%s)\n",
-           (int)decisions.size(), (int)num_caps,
+    printf("[compl-probe] %d sides decided (%s%s)\n", (int)decisions.size(),
+           use_lp ? "lp-backed" : "propagation-only",
            domain.infeasible() ? ", domain infeasible" : "");
   return (HighsInt)decisions.size();
 }
@@ -1326,6 +1371,7 @@ void HighsMipSolverData::runSetup() {
   complrootlpobj = -kHighsInf;
   complprobeupperlimit = kHighsInf;
   complprobetime = 0.0;
+  complprobelp.reset();
   pseudocost = HighsPseudocost(mipsolver);
   nodequeue.setNumCol(mipsolver.numCol());
   nodequeue.setOptimalityLimit(optimality_limit);
@@ -2426,10 +2472,11 @@ HighsLpRelaxation::Status HighsMipSolverData::evaluateRootLp() {
                 gap + std::max(10 * feastol, epsilon * gap), &domain);
         }
         complementarityAddRootRedcost(lp);
+        complementarityProbeSeedLp(lp);
         if (upper_limit != kHighsInf) {
           redcostfixing.propagateRootRedcost(mipsolver);
           complementarityPropagateRootRedcost();
-          if (!domain.infeasible()) complementarityRootProbe();
+          if (!domain.infeasible()) complementarityRootProbe(&lp);
         }
       }
     }

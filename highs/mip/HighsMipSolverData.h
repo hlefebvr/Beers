@@ -9,6 +9,7 @@
 #ifndef HIGHS_MIP_SOLVER_DATA_H_
 #define HIGHS_MIP_SOLVER_DATA_H_
 
+#include <memory>
 #include <vector>
 
 #include "mip/HighsCliqueTable.h"
@@ -124,9 +125,11 @@ struct HighsMipSolverData {
   std::vector<double> complrootlower;
   double complrootlpobj;
   // upper_limit at the last complementarityRootProbe run (probe only on
-  // improvement) and cumulative probing time against its budget
+  // improvement), cumulative probing time against its budget, and the
+  // private LP copy used for LP-backed probes (seeded from the root LP)
   double complprobeupperlimit;
   double complprobetime;
+  std::unique_ptr<HighsLpRelaxation> complprobelp;
   HighsInt numintegercols;
   HighsInt maxTreeSizeLog2;
 
@@ -288,12 +291,19 @@ struct HighsMipSolverData {
   // domain and propagate (analogue of propagateRootRedcost).
   HighsInt complementarityPropagateRootRedcost();
   // Cutoff-driven probing on complementarity pairs: tentatively force one
-  // side of each undecided pair on the global domain (under temporarily
-  // applied reduced-cost caps from the root snapshot), propagate, and when
-  // that is infeasible apply the opposite side globally.  Marks the domain
-  // infeasible when no improving solution exists.  Runs once per incumbent
-  // improvement; returns the number of decided sides.
-  HighsInt complementarityRootProbe();
+  // side of each undecided pair on a private copy of the global domain
+  // (under temporarily applied reduced-cost caps from the root snapshot),
+  // propagate, optionally re-solve a private LP copy against the cutoff,
+  // and when the probe is refuted apply the opposite side globally.
+  // Marks the global domain infeasible when no improving solution exists.
+  // Runs once per incumbent improvement; rootlp (when available) seeds
+  // the private LP copy on first use.  Returns the number of decided
+  // sides.
+  HighsInt complementarityRootProbe(HighsLpRelaxation* rootlp = nullptr);
+  // Seed (or refresh, until first consumed) the private probing LP from a
+  // dual-feasible root LP so incumbent-triggered probes can be LP-backed
+  // even when the incumbent arrives after root processing.
+  void complementarityProbeSeedLp(HighsLpRelaxation& lprelax);
   void init();
   void basisTransfer();
   void checkObjIntegrality();
