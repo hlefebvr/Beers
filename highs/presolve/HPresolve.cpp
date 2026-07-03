@@ -3600,6 +3600,19 @@ HPresolve::Result HPresolve::rowPresolve(HighsPostsolveStack& postsolve_stack,
 
   auto checkRowRedundant = [&](HighsInt row) {
     if (isRedundant(row)) {
+      // A complementarity row may be removed only once its dual is fixed to
+      // zero (complementarityBoundTighten does this when the row is provably
+      // non-binding); dropping the pair is then correct.  Otherwise the row
+      // can still bind (dual free) and must be kept for branching.  This
+      // guard must live HERE, inside the lambda: rowPresolve re-checks
+      // redundancy after bound tightening at several later points, and an
+      // unguarded call there silently deletes the row while its dual roams
+      // free -- the pair is then dropped in remapComplementarityPairs and
+      // the model is relaxed (observed as a false optimum on restart).
+      if (isComplRow(row) &&
+          !(rowComplDual[row] >= 0 &&
+            model->col_upper_[rowComplDual[row]] <= primal_feastol))
+        return Result::kOk;
       // row is redundant
       int presolveRule =
           rowsize[row] != 0 ? kPresolveRuleRedundantRow : kPresolveRuleEmptyRow;
@@ -3630,17 +3643,10 @@ HPresolve::Result HPresolve::rowPresolve(HighsPostsolveStack& postsolve_stack,
       break;
   }
 
-  // Check for redundancy.  A complementarity row may be removed only once its
-  // dual is fixed to zero (complementarityBoundTighten does this when the row
-  // is provably non-binding); dropping the pair is then correct.  Otherwise the
-  // row can still bind (dual free) and must be kept for branching.
-  const bool complRowDualFixed =
-      isComplRow(row) && rowComplDual[row] >= 0 &&
-      model->col_upper_[rowComplDual[row]] <= primal_feastol;
-  if (!isComplRow(row) || complRowDualFixed) {
-    HPRESOLVE_CHECKED_CALL(checkRowRedundant(row));
-    if (rowDeleted[row]) return Result::kOk;
-  }
+  // Check for redundancy (checkRowRedundant itself keeps complementarity
+  // rows alive until their dual is fixed to zero).
+  HPRESOLVE_CHECKED_CALL(checkRowRedundant(row));
+  if (rowDeleted[row]) return Result::kOk;
 
   if (rowsizeInteger[row] != 0 || rowsizeImplInt[row] != 0) {
     // check if setting variable to opposite bound (with respect to bound used
