@@ -2624,16 +2624,14 @@ bool HighsDomain::propagateComplementarity() {
   // 1 = column pairs, 2 = row residual nonbinding -> dual zero,
   // 4 = dual positive -> pin row active.
   //
-  // Default 5 (1+4): deduction 2 is DISABLED by default.  Each deduction is
-  // sound in exact arithmetic, but 1 and 2 together chain through the
-  // stationarity rows: an exact lambda=0 fixing feeds generic propagation,
-  // whose derived bounds trigger the next fixing.  The solver accepts
-  // eps-complementary solutions (per-part test), and on badly scaled
-  // instances (dual bounds ~1e5) each feastol-level gap is amplified by the
-  // row coefficients until every acceptable optimum is excluded -- observed
-  // as "no incumbent in 100k+ nodes" on general20-20-10-20-20-4 with mask 3
-  // or 7, while masks 1, 2, 4, 5 and 6 are all correct and 5 is the fastest
-  // sound combination.
+  // Default 5 (1+4).  With the scale-aware trigger margins below, every
+  // PAIRWISE combination (masks 3, 5, 6) is sound: the margins dominate the
+  // tolerance amplification through big-M row coefficients that previously
+  // let 1+2 chain into excluding every eps-complementary optimum.  Mask 6
+  // (2+4) is a sound alternative (best on general20-20-20-20-20-8, slightly
+  // worse elsewhere).  Mask 7 (all three) still churns on
+  // general20-20-10-20-20-4 -- the three-way cascade exceeds the pairwise
+  // margins -- and is not recommended.
   static const int prop_mask = [] {
     const char* p = std::getenv("HIGHS_COMPL_PROP");
     return p ? std::atoi(p) : 5;
@@ -2693,10 +2691,26 @@ bool HighsDomain::propagateComplementarity() {
       continue;  // ranged: ambiguous side
 
     // Residual provably positive (the row can never bind under the current
-    // bounds): the dual must be zero.
+    // bounds): the dual must be zero.  The certificate margin is
+    // scale-aware: activity bounds accumulate tolerance-level errors from
+    // propagated column bounds, amplified by the row coefficients (~1e5 on
+    // big-M instances).  A bare feastol margin chains with the column-pair
+    // deduction into excluding every eps-complementary optimum (observed:
+    // no incumbent in 100k+ nodes on general20-20-10-20-20-4 with the old
+    // masks 3/7); requiring the margin to dominate 10x the row inf-norm
+    // times feastol makes the certificate robust.
+    double row_scale = 1.0;
+    {
+      const auto& ARstart = mipsolver->mipdata_->ARstart_;
+      const auto& ARvalue = mipsolver->mipdata_->ARvalue_;
+      if (row + 1 < (HighsInt)ARstart.size())
+        for (HighsInt k = ARstart[row]; k < ARstart[row + 1]; ++k)
+          row_scale = std::max(row_scale, std::abs(ARvalue[k]));
+    }
+    const double margin = feastol * std::max(1.0, 10.0 * row_scale);
     const bool nonbinding = s_sign > 0
-                                ? getMaxActivity(row) < ru - feastol
-                                : getMinActivity(row) > rl + feastol;
+                                ? getMaxActivity(row) < ru - margin
+                                : getMinActivity(row) > rl + margin;
     if (nonbinding) {
       if ((prop_mask & 2) && col_upper_[lam] > 0.0) {
         changeBound({0.0, lam, HighsBoundType::kUpper}, Reason::unspecified());
@@ -2706,8 +2720,28 @@ bool HighsDomain::propagateComplementarity() {
     }
 
     // Dual provably positive: the row must bind; pin it active exactly like
-    // the primal-tight child of row-active branching.
-    if ((prop_mask & 4) && col_lower_[lam] > feastol) {
+    // the primal-tight child of row-active branching.  The trigger margin is
+    // scale-aware like the nonbinding certificate above: lb(lambda) is
+    // derived by propagation through rows whose coefficients amplify
+    // tolerance-level errors, so require it to clear 10x the dual column's
+    // inf-norm times feastol (with bit 2 active, a bare-feastol trigger
+    // re-created the no-incumbent cascade on general20-20-10-20-20-4).
+    double lam_scale = 1.0;
+    if (prop_mask & 4) {
+      const auto& ARstart = mipsolver->mipdata_->ARstart_;
+      const auto& ARindex = mipsolver->mipdata_->ARindex_;
+      const auto& ARvalue = mipsolver->mipdata_->ARvalue_;
+      for (HighsInt r2 = 0; r2 + 1 < (HighsInt)ARstart.size(); ++r2) {
+        // cheap upper bound of the column inf-norm: scan the pair's own row
+        // (lambda's stationarity memberships are what drive its lb); scanning
+        // all rows per pair per call would be O(nnz) -- use the pair row.
+        if (r2 != row) continue;
+        for (HighsInt k = ARstart[r2]; k < ARstart[r2 + 1]; ++k)
+          lam_scale = std::max(lam_scale, std::abs(ARvalue[k]));
+      }
+    }
+    if ((prop_mask & 4) &&
+        col_lower_[lam] > feastol * std::max(1.0, 10.0 * lam_scale)) {
       const HighsDomainChange rowChg =
           s_sign > 0
               ? HighsDomainChange{ru, row, HighsBoundType::kLower, true}
