@@ -123,6 +123,10 @@ struct HighsMipSolverData {
   std::vector<double> complrootvalue;
   std::vector<double> complrootlower;
   double complrootlpobj;
+  // upper_limit at the last complementarityRootProbe run (probe only on
+  // improvement) and cumulative probing time against its budget
+  double complprobeupperlimit;
+  double complprobetime;
   HighsInt numintegercols;
   HighsInt maxTreeSizeLog2;
 
@@ -191,6 +195,8 @@ struct HighsMipSolverData {
         firstlpsolobj(-kHighsInf),
         rootlpsolobj(-kHighsInf),
         complrootlpobj(-kHighsInf),
+        complprobeupperlimit(kHighsInf),
+        complprobetime(0.0),
         numintegercols(0),
         maxTreeSizeLog2(0),
         pruned_treeweight(0),
@@ -281,6 +287,13 @@ struct HighsMipSolverData {
   // Replay the snapshot against the current upper_limit on the global
   // domain and propagate (analogue of propagateRootRedcost).
   HighsInt complementarityPropagateRootRedcost();
+  // Cutoff-driven probing on complementarity pairs: tentatively force one
+  // side of each undecided pair on the global domain (under temporarily
+  // applied reduced-cost caps from the root snapshot), propagate, and when
+  // that is infeasible apply the opposite side globally.  Marks the domain
+  // infeasible when no improving solution exists.  Runs once per incumbent
+  // improvement; returns the number of decided sides.
+  HighsInt complementarityRootProbe();
   void init();
   void basisTransfer();
   void checkObjIntegrality();
