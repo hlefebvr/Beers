@@ -181,6 +181,21 @@ HighsLpRelaxation::HighsLpRelaxation(const HighsMipSolver& mipsolver)
   if (std::getenv("HIGHS_MIP_LP_NO_SCALING"))
     lpsolver.setOptionValue("simplex_scale_strategy", 0);
   lpsolver.setOptionValue("random_seed", mipsolver.options_mip_->random_seed);
+  // Forward the simplex tuning options to the node LP solver: they are
+  // set on the MIP-level Highs instance, which otherwise only passes
+  // logging, seed and tolerances through.
+  lpsolver.setOptionValue(
+      "simplex_dual_edge_weight_strategy",
+      mipsolver.options_mip_->simplex_dual_edge_weight_strategy);
+  lpsolver.setOptionValue(
+      "dual_simplex_cost_perturbation_multiplier",
+      mipsolver.options_mip_->dual_simplex_cost_perturbation_multiplier);
+  lpsolver.setOptionValue("simplex_price_strategy",
+                          mipsolver.options_mip_->simplex_price_strategy);
+  lpsolver.setOptionValue("simplex_update_limit",
+                          mipsolver.options_mip_->simplex_update_limit);
+  lpsolver.setOptionValue("simplex_scale_strategy",
+                          mipsolver.options_mip_->simplex_scale_strategy);
   // Set primal feasibility tolerance for LP solves according to
   // mip_feasibility_tolerance, and smaller tolerance for dual
   // feasibility
