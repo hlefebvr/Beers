@@ -276,6 +276,18 @@ void HighsLpRelaxation::resetToGlobalDomain() {
   lpsolver.changeColsBounds(0, mipsolver.numCol() - 1,
                             mipsolver.mipdata_->domain.col_lower_.data(),
                             mipsolver.mipdata_->domain.col_upper_.data());
+  // Rows get the same hard resync as columns.  Without it, LP row bounds
+  // rely entirely on the incremental changedrows_ flush discipline
+  // (row-active pins, their backtracks, and pending markers carried by
+  // domain copies); a single missed marker would leave stale row bounds
+  // in the LP with no periodic correction.  Only the model rows are
+  // touched -- cut rows are appended behind them.
+  if (mipsolver.numRow() > 0 &&
+      (HighsInt)mipsolver.mipdata_->domain.row_lower_.size() >=
+          mipsolver.numRow())
+    lpsolver.changeRowsBounds(0, mipsolver.numRow() - 1,
+                              mipsolver.mipdata_->domain.row_lower_.data(),
+                              mipsolver.mipdata_->domain.row_upper_.data());
 }
 
 void HighsLpRelaxation::computeBasicDegenerateDuals(double threshold,
