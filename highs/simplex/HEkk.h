@@ -206,6 +206,10 @@ class HEkk {
   std::vector<HighsInt> fresh_dual_basic_index_;
   std::vector<double> fresh_dual_effective_cost_;
 
+  // Per-row max |a_ij| of ar_matrix_, computed lazily in
+  // getMaxAbsRowValue and cleared with the row-wise matrix
+  std::vector<double> ar_matrix_max_abs_value_;
+
   // Unused, but retained since there is a const reference to this in
   // a deprecated method
   HotStart hot_start_;

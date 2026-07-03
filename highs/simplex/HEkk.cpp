@@ -129,6 +129,7 @@ void HEkk::clearEkkData() {
   this->scaled_a_matrix_.clear();
   this->fresh_dual_basic_index_.clear();
   this->fresh_dual_effective_cost_.clear();
+  this->ar_matrix_max_abs_value_.clear();
 
   this->cost_scale_ = 1;
   this->iteration_count_ = 0;
@@ -2317,6 +2318,9 @@ void HEkk::resetSyntheticClock() {
 void HEkk::initialisePartitionedRowwiseMatrix() {
   if (status_.has_ar_matrix) return;
   analysis_.simplexTimerStart(matrixSetupClock);
+  // Row maxima cached from a previous row-wise matrix may correspond
+  // to different values (e.g. another scale space)
+  ar_matrix_max_abs_value_.clear();
   ar_matrix_.createRowwisePartitioned(lp_.a_matrix_,
                                       basis_.nonbasicFlag_.data());
   assert(ar_matrix_.debugPartitionOk(basis_.nonbasicFlag_.data()));
@@ -4325,11 +4329,20 @@ double HEkk::getValueScale(const HighsInt count,
 double HEkk::getMaxAbsRowValue(HighsInt row) {
   if (!status_.has_ar_matrix) initialisePartitionedRowwiseMatrix();
 
-  double val = -1.0;
-  for (HighsInt i = ar_matrix_.start_[row]; i < ar_matrix_.start_[row + 1]; ++i)
-    val = std::max(val, std::abs(ar_matrix_.value_[i]));
-
-  return val;
+  // The row maxima are static properties of the matrix, but this is
+  // called per nonzero of every infeasibility proof, so compute them
+  // once per row-wise matrix (re)build
+  if (ar_matrix_max_abs_value_.empty()) {
+    ar_matrix_max_abs_value_.assign(lp_.num_row_, -1.0);
+    for (HighsInt iRow = 0; iRow < lp_.num_row_; ++iRow) {
+      double val = -1.0;
+      for (HighsInt i = ar_matrix_.start_[iRow];
+           i < ar_matrix_.start_[iRow + 1]; ++i)
+        val = std::max(val, std::abs(ar_matrix_.value_[i]));
+      ar_matrix_max_abs_value_[iRow] = val;
+    }
+  }
+  return ar_matrix_max_abs_value_[row];
 }
 
 void HEkk::unitBtranIterativeRefinement(const HighsInt row_out,
