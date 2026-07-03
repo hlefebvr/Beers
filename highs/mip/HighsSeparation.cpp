@@ -82,8 +82,14 @@ HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
       if (&propdomain == &mipdata.domain && lp->unscaledDualFeasible(status)) {
         mipdata.redcostfixing.addRootRedcost(
             mipdata.mipsolver, lp->getSolution().col_dual, lp->getObjective());
-        if (mipdata.upper_limit != kHighsInf)
+        mipdata.complementarityAddRootRedcost(*lp);
+        if (mipdata.upper_limit != kHighsInf) {
           mipdata.redcostfixing.propagateRootRedcost(mipdata.mipsolver);
+          // Any bound changes join propdomain's changed columns, so the
+          // enclosing loop re-solves the LP and re-tightens with the
+          // fresh gap until the fixpoint
+          mipdata.complementarityPropagateRootRedcost();
+        }
       }
     }
 
@@ -157,8 +163,11 @@ HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
     if (&propdomain == &mipdata.domain && lp->unscaledDualFeasible(status)) {
       mipdata.redcostfixing.addRootRedcost(
           mipdata.mipsolver, lp->getSolution().col_dual, lp->getObjective());
-      if (mipdata.upper_limit != kHighsInf)
+      mipdata.complementarityAddRootRedcost(*lp);
+      if (mipdata.upper_limit != kHighsInf) {
         mipdata.redcostfixing.propagateRootRedcost(mipdata.mipsolver);
+        mipdata.complementarityPropagateRootRedcost();
+      }
     }
   }
 

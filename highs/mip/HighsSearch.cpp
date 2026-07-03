@@ -1064,6 +1064,7 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
                   &localdom);
             }
             HighsRedcostFixing::propagateRedCost(mipsolver, localdom, *lp);
+            mipsolver.mipdata_->complementarityRedcostTighten(*lp, localdom);
             localdom.propagate();
             if (localdom.infeasible()) {
               result = NodeResult::kDomainInfeasible;

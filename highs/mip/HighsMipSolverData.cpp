@@ -7,6 +7,8 @@
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 #include "mip/HighsMipSolverData.h"
 
+#include <cstdio>
+#include <cstdlib>
 #include <random>
 #include <sstream>
 
@@ -674,6 +676,169 @@ bool HighsMipSolverData::moreHeuristicsAllowed() const {
   return false;
 }
 
+// (temporary env overrides for A/B experiments, matching the
+// HIGHS_COMPL_* hooks in HighsComplementarityCuts.cpp)
+// HIGHS_COMPL_REDCOST is a bitmask: bit 0 = root replay (global bound
+// changes), bit 1 = node-level tightening (local domain), bit 2 =
+// also accept weak infinite->finite flips (see strength filter in
+// complementarityRedcostTighten), bit 3 = degenerate-duals pass on the
+// root LP before the snapshot.  Default 3.
+static int complRedcostMode() {
+  static const int v = [] {
+    const char* p = std::getenv("HIGHS_COMPL_REDCOST");
+    return p ? std::atoi(p) : 3;
+  }();
+  return v;
+}
+static bool complRedcostLog() {
+  static const bool v = [] {
+    const char* p = std::getenv("HIGHS_COMPL_REDCOST_LOG");
+    return p && std::atoi(p) != 0;
+  }();
+  return v;
+}
+
+HighsInt HighsMipSolverData::complementarityRedcostTighten(
+    const std::vector<double>& redcost, const std::vector<double>& value,
+    const std::vector<double>& lower, double lpobj, HighsDomain& dom) {
+  // For a dual-feasible LP with objective z and reduced costs d, every
+  // solution x within the bounds the LP was solved over satisfies
+  //   obj(x) >= z + sum_{d_j > 0} d_j (x_j - v_j),
+  // so with a cutoff z* any improving solution obeys, per column with
+  // d_j > 0,
+  //   x_j <= v_j + (z* - z) / d_j.
+  // The reference point v_j is the LP value: for nonbasic-at-lower
+  // columns it equals lb_j, but computeBasicDegenerateDuals also
+  // produces reduced costs for BASIC columns, whose valid bound is
+  // anchored at their (possibly large) LP value -- using lb_j there
+  // would be an unsound cut.  v_j is clamped from below by lb_j since
+  // the LP value can dip below the bound when the solve ended
+  // kUnscaledPrimalInfeasible.
+  // For complementarity pair members -- continuous, lower bound 0,
+  // typically without finite upper bounds -- this creates the finite
+  // dual bounds that complementarity propagation needs, and decides
+  // pairs outright when the bound collapses to (tolerance) zero.
+  // Negative reduced costs would analogously raise lower bounds off a
+  // finite upper bound, but pair members rarely have one; left out.
+  if (dom.infeasible()) return 0;
+  if (upper_limit == kHighsInf) return 0;
+  const HighsLp* model = mipsolver.model_;
+  if (model->complementarity_pairs_.empty() &&
+      model->complementarity_row_pairs_.empty())
+    return 0;
+  const double gap = upper_limit - lpobj;
+  if (!(gap > 0) || gap >= kHighsInf) return 0;
+  const double tolerance = std::max(10 * feastol, epsilon * gap);
+  const HighsInt num_col = mipsolver.numCol();
+  if ((HighsInt)redcost.size() < num_col ||
+      (HighsInt)value.size() < num_col || (HighsInt)lower.size() < num_col)
+    return 0;
+  HighsInt num_changes = 0;
+  auto tightenCol = [&](HighsInt col) {
+    if (dom.infeasible()) return;
+    if (col < 0 || col >= num_col) return;
+    const double d = redcost[col];
+    if (d <= tolerance) return;
+    const double lb = lower[col];
+    if (lb == -kHighsInf) return;
+    const double base = std::max(value[col], lb);
+    if (base >= kHighsInf) return;
+    const double oldub = dom.col_upper_[col];
+    const double newub = base + gap / d;
+    // Strength filter.  Finite bounds are not free: every finite upper
+    // bound makes all subsequent domain propagation more expensive
+    // (dense row-activity updates), so a weak infinite -> finite flip
+    // (newub = lb + gap/d with small d) can cost far more than it
+    // prunes.  Accept a tightening only when it does real work:
+    //  - it decides the member (newub ~ lb, forcing the column to its
+    //    bound and thereby settling the pair), or
+    //  - it clearly cuts an already-finite bound, or
+    //  - bit 2 of HIGHS_COMPL_REDCOST allows weak flips (experiments).
+    // A newub below dom's current lower bound is applied as-is; the
+    // domain flags the infeasibility.
+    const bool decides = newub <= lb + feastol;
+    const bool tightens =
+        oldub >= kHighsInf
+            ? decides || ((complRedcostMode() & 4) && newub < kHighsInf)
+            : newub < oldub - feastol * std::max(1.0, std::fabs(oldub));
+    if (!tightens) return;
+    dom.changeBound(HighsBoundType::kUpper, col, newub,
+                    HighsDomain::Reason::unspecified());
+    ++num_changes;
+  };
+  for (const auto& pair : model->complementarity_pairs_) {
+    tightenCol(pair.first);
+    tightenCol(pair.second);
+    if (dom.infeasible()) break;
+  }
+  if (!dom.infeasible())
+    for (const auto& pair : model->complementarity_row_pairs_) {
+      tightenCol(pair.second);
+      if (dom.infeasible()) break;
+    }
+  return num_changes;
+}
+
+HighsInt HighsMipSolverData::complementarityRedcostTighten(
+    HighsLpRelaxation& lprelax, HighsDomain& dom) {
+  if (!(complRedcostMode() & 2)) return 0;
+  if (!lprelax.unscaledDualFeasible(lprelax.getStatus())) return 0;
+  const HighsSolution& sol = lprelax.getLpSolver().getSolution();
+  if (!sol.dual_valid || !sol.value_valid) return 0;
+  HighsInt num_changes = complementarityRedcostTighten(
+      sol.col_dual, sol.col_value, dom.col_lower_, lprelax.getObjective(),
+      dom);
+  if (num_changes && complRedcostLog())
+    printf("[compl-redcost] node: %d tightenings (gap=%g%s)\n",
+           (int)num_changes, upper_limit - lprelax.getObjective(),
+           dom.infeasible() ? ", infeasible" : "");
+  return num_changes;
+}
+
+void HighsMipSolverData::complementarityAddRootRedcost(
+    HighsLpRelaxation& lprelax) {
+  const HighsLp* model = mipsolver.model_;
+  if (model->complementarity_pairs_.empty() &&
+      model->complementarity_row_pairs_.empty())
+    return;
+  const HighsSolution& sol = lprelax.getLpSolver().getSolution();
+  if (!sol.dual_valid || !sol.value_valid) return;
+  // Latest root LP wins: each successive root LP carries more cuts,
+  // hence the tightest objective and the smallest gap at replay time
+  complrootredcost = sol.col_dual;
+  complrootvalue = sol.col_value;
+  complrootlower = domain.col_lower_;
+  complrootlpobj = lprelax.getObjective();
+  if (complRedcostLog()) {
+    double maxd = 0.0;
+    const HighsInt num_col = mipsolver.numCol();
+    auto upd = [&](HighsInt c) {
+      if (c >= 0 && c < num_col) maxd = std::max(maxd, sol.col_dual[c]);
+    };
+    for (const auto& pair : model->complementarity_pairs_) {
+      upd(pair.first);
+      upd(pair.second);
+    }
+    for (const auto& pair : model->complementarity_row_pairs_) upd(pair.second);
+    printf("[compl-redcost] root snapshot: obj=%g max pair redcost=%g\n",
+           complrootlpobj, maxd);
+  }
+}
+
+HighsInt HighsMipSolverData::complementarityPropagateRootRedcost() {
+  if (!(complRedcostMode() & 1)) return 0;
+  if (complrootredcost.empty()) return 0;
+  HighsInt num_changes = complementarityRedcostTighten(
+      complrootredcost, complrootvalue, complrootlower, complrootlpobj,
+      domain);
+  if (num_changes && complRedcostLog())
+    printf("[compl-redcost] root: %d tightenings (gap=%g%s)\n",
+           (int)num_changes, upper_limit - complrootlpobj,
+           domain.infeasible() ? ", infeasible" : "");
+  if (num_changes && !domain.infeasible()) domain.propagate();
+  return num_changes;
+}
+
 void HighsMipSolverData::removeFixedIndices() {
   integral_cols.erase(
       std::remove_if(integral_cols.begin(), integral_cols.end(),
@@ -867,6 +1032,17 @@ void HighsMipSolverData::remapComplementarityPairs() {
       } else {
         // Row removed (redundant, dual already fixed) or dual column removed:
         // in both cases the dual lower-level column is fixed to 0.
+        // HPresolve::checkRowRedundant guarantees a complementarity row is
+        // only removed once its dual is pinned at zero; if the dual survives
+        // unfixed the model just lost a complementarity constraint -- shout,
+        // because the resulting "optimum" can be arbitrarily wrong.
+        if (pl >= 0 && presolvedModel.col_upper_[pl] > eps)
+          highsLogUser(mipsolver.options_mip_->log_options,
+                       HighsLogType::kWarning,
+                       "complementarity row pair (row %d, dual col %d) "
+                       "dropped by presolve while its dual is not fixed; "
+                       "model may be relaxed\n",
+                       (int)row, (int)lam);
         ++row_dual_fixed;
       }
     }
@@ -961,6 +1137,10 @@ void HighsMipSolverData::runSetup() {
     addIncumbent(std::vector<double>(), 0, kSolutionSourceEmptyMip);
 
   redcostfixing = HighsRedcostFixing();
+  complrootredcost.clear();
+  complrootvalue.clear();
+  complrootlower.clear();
+  complrootlpobj = -kHighsInf;
   pseudocost = HighsPseudocost(mipsolver);
   nodequeue.setNumCol(mipsolver.numCol());
   nodequeue.setOptimalityLimit(optimality_limit);
@@ -1678,6 +1858,7 @@ bool HighsMipSolverData::addIncumbent(const std::vector<double>& sol,
       debugSolution.newIncumbentFound();
       domain.propagate();
       if (!domain.infeasible()) redcostfixing.propagateRootRedcost(mipsolver);
+      if (!domain.infeasible()) complementarityPropagateRootRedcost();
 
       // Two calls to printDisplayLine added for completeness,
       // ensuring that when the root node has an integer solution, a
@@ -2046,8 +2227,23 @@ HighsLpRelaxation::Status HighsMipSolverData::evaluateRootLp() {
         redcostfixing.addRootRedcost(mipsolver,
                                      lp.getLpSolver().getSolution().col_dual,
                                      lp.getObjective());
-        if (upper_limit != kHighsInf)
+        // The root LP vertex is typically degenerate: pair members sit at
+        // zero reduced cost, so cutoff-driven tightening finds nothing.
+        // Price basic columns via alternative optimal bases first (same
+        // pass HighsSearch runs before node-level reduced-cost fixing),
+        // so the snapshot below carries usable duals (bit 3 of
+        // HIGHS_COMPL_REDCOST).
+        if ((complRedcostMode() & 8) && upper_limit != kHighsInf) {
+          double gap = upper_limit - lp.getObjective();
+          if (gap > 0 && gap < kHighsInf)
+            lp.computeBasicDegenerateDuals(
+                gap + std::max(10 * feastol, epsilon * gap), &domain);
+        }
+        complementarityAddRootRedcost(lp);
+        if (upper_limit != kHighsInf) {
           redcostfixing.propagateRootRedcost(mipsolver);
+          complementarityPropagateRootRedcost();
+        }
       }
     }
 

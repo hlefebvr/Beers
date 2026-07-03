@@ -116,6 +116,13 @@ struct HighsMipSolverData {
   double firstlpsolobj;
   HighsBasis firstrootbasis;
   double rootlpsolobj;
+  // Root LP snapshot for complementarityPropagateRootRedcost: reduced
+  // costs, values, the lower bounds the LP was solved over, and its
+  // objective
+  std::vector<double> complrootredcost;
+  std::vector<double> complrootvalue;
+  std::vector<double> complrootlower;
+  double complrootlpobj;
   HighsInt numintegercols;
   HighsInt maxTreeSizeLog2;
 
@@ -183,6 +190,7 @@ struct HighsMipSolverData {
         dispfreq(0),
         firstlpsolobj(-kHighsInf),
         rootlpsolobj(-kHighsInf),
+        complrootlpobj(-kHighsInf),
         numintegercols(0),
         maxTreeSizeLog2(0),
         pruned_treeweight(0),
@@ -249,6 +257,30 @@ struct HighsMipSolverData {
                               double mip_rel_gap) const;
   bool moreHeuristicsAllowed() const;
   void removeFixedIndices();
+  // Cutoff-driven reduced-cost bound tightening for complementarity
+  // pair members (continuous analogue of integer reduced-cost fixing):
+  // for reduced costs d, values v, and objective z of a dual-feasible
+  // LP solved over `lower`, any solution below the cutoff z* obeys
+  // x_j <= max(v_j, lower_j) + (z* - z) / d_j for d_j > 0 (the LP
+  // value anchors the bound; basic columns priced by
+  // computeBasicDegenerateDuals sit above their lower bound).  Applies
+  // upper-bound tightenings to dom and returns their number; does not
+  // propagate.
+  HighsInt complementarityRedcostTighten(const std::vector<double>& redcost,
+                                         const std::vector<double>& value,
+                                         const std::vector<double>& lower,
+                                         double lpobj, HighsDomain& dom);
+  // Overload reading reduced costs from a dual-feasible LP relaxation
+  // solved over dom's bounds (node-level use with the local domain).
+  HighsInt complementarityRedcostTighten(HighsLpRelaxation& lprelax,
+                                         HighsDomain& dom);
+  // Snapshot the root LP's reduced costs so the tightening can be
+  // replayed whenever the incumbent improves (analogue of
+  // HighsRedcostFixing::addRootRedcost).
+  void complementarityAddRootRedcost(HighsLpRelaxation& lprelax);
+  // Replay the snapshot against the current upper_limit on the global
+  // domain and propagate (analogue of propagateRootRedcost).
+  HighsInt complementarityPropagateRootRedcost();
   void init();
   void basisTransfer();
   void checkObjIntegrality();
