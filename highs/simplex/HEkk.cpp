@@ -170,6 +170,8 @@ void HEkk::clearEkkData() {
 
 void HEkk::clearEkkDataInfo() {
   HighsSimplexInfo& info = this->info_;
+  // Densities must be relearned for a structurally different LP
+  info.densities_initialised = false;
   info.workCost_.clear();
   info.workDual_.clear();
   info.workShift_.clear();
@@ -254,6 +256,7 @@ void HEkk::clearEkkDataInfo() {
 void HEkk::clearEkkControlInfo() {
   HighsSimplexInfo& info = this->info_;
   info.control_iteration_count0 = 0;
+  info.densities_initialised = false;
   info.col_aq_density = 0.0;
   info.row_ep_density = 0.0;
   info.row_ap_density = 0.0;

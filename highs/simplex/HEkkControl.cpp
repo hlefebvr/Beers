@@ -19,19 +19,29 @@ void HEkk::initialiseControl() {
   info_.dual_steepest_edge_weight_log_error_threshold =
       options_->dual_steepest_edge_weight_log_error_threshold;
   info_.control_iteration_count0 = iteration_count_;
-  // Initialise the densities
-  info_.col_aq_density = 0;
-  info_.row_ep_density = 0;
-  info_.row_ap_density = 0;
-  info_.row_DSE_density = 0;
-  info_.col_steepest_edge_density = 0;
-  info_.col_basic_feasibility_change_density = 0;
-  info_.row_basic_feasibility_change_density = 0;
-  info_.col_BFRT_density = 0;
-  info_.primal_col_density = 0;
-  // Set the row_dual_density to 1 since it's assumed all costs are at
-  // least perturbed from zero, if not initially nonzero
-  info_.dual_col_density = 1;
+  // Initialise the densities, but only once per LP: they estimate the
+  // factor/matrix sparsity, which bound changes don't alter, and they
+  // steer the hyper-sparse vs dense FTRAN/BTRAN/PRICE choices.
+  // Resetting them to zero on every solve sends the first iterations
+  // of each warm B&B node re-solve down the hyper-sparse paths
+  // regardless of the data -- and at ~20 iterations per node solve the
+  // running averages never converge, so a MIP on a dense LP pays the
+  // sparse-path overhead on almost every iteration.
+  if (!info_.densities_initialised) {
+    info_.col_aq_density = 0;
+    info_.row_ep_density = 0;
+    info_.row_ap_density = 0;
+    info_.row_DSE_density = 0;
+    info_.col_steepest_edge_density = 0;
+    info_.col_basic_feasibility_change_density = 0;
+    info_.row_basic_feasibility_change_density = 0;
+    info_.col_BFRT_density = 0;
+    info_.primal_col_density = 0;
+    // Set the row_dual_density to 1 since it's assumed all costs are at
+    // least perturbed from zero, if not initially nonzero
+    info_.dual_col_density = 1;
+    info_.densities_initialised = true;
+  }
   // Initialise the data used to determine the switch from DSE to
   // Devex
   info_.costly_DSE_frequency = 0;
