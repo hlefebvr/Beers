@@ -1410,6 +1410,27 @@ bool HighsSparseMatrix::debugPartitionOk(const int8_t* in_partition) const {
   return ok;
 }
 
+void HighsSparseMatrix::priceByColumnSelect(const int8_t* select,
+                                            HVector& result,
+                                            const HVector& column) const {
+  // As priceByColumn (double precision), but skips columns with
+  // select[iCol] == 0: used to price only nonbasic columns when the
+  // basic results would be discarded.
+  assert(this->isColwise());
+  result.count = 0;
+  for (HighsInt iCol = 0; iCol < this->num_col_; iCol++) {
+    if (!select[iCol]) continue;
+    double value = 0;
+    for (HighsInt iEl = this->start_[iCol]; iEl < this->start_[iCol + 1];
+         iEl++)
+      value += column.array[this->index_[iEl]] * this->value_[iEl];
+    if (fabs(value) > kHighsTiny) {
+      result.array[iCol] = value;
+      result.index[result.count++] = iCol;
+    }
+  }
+}
+
 void HighsSparseMatrix::priceByColumn(const bool quad_precision,
                                       HVector& result, const HVector& column,
                                       const HighsInt debug_report) const {

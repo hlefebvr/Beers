@@ -3026,11 +3026,21 @@ void HEkk::computeDual() {
     // Create a local buffer for the values of reduced costs
     HVector dual_row;
     dual_row.setup(lp_.num_col_);
-    fullPrice(dual_col, dual_row);
+    // Only nonbasic reduced costs are consumed (dual infeasibility,
+    // dual objective, pricing); basic duals are zero by definition
+    // and are written as such below, so don't price basic columns.
+    analysis_.simplexTimerStart(PriceFullClock);
+    lp_.a_matrix_.priceByColumnSelect(basis_.nonbasicFlag_.data(), dual_row,
+                                      dual_col);
+    analysis_.simplexTimerStop(PriceFullClock);
     for (HighsInt i = 0; i < lp_.num_col_; i++)
-      info_.workDual_[i] -= dual_row.array[i];
+      if (basis_.nonbasicFlag_[i]) info_.workDual_[i] -= dual_row.array[i];
     for (HighsInt i = lp_.num_col_; i < num_tot; i++)
-      info_.workDual_[i] -= dual_col.array[i - lp_.num_col_];
+      if (basis_.nonbasicFlag_[i])
+        info_.workDual_[i] -= dual_col.array[i - lp_.num_col_];
+    // Basic duals are exactly zero
+    for (HighsInt iRow = 0; iRow < lp_.num_row_; iRow++)
+      info_.workDual_[basis_.basicIndex_[iRow]] = 0;
     if (debug_compute_dual) {
       debugComputeDual();
       debugSimplexDualInfeasible("(new duals)", true);

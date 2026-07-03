@@ -106,6 +106,8 @@ class HighsSparseMatrix {
   void createRowwisePartitioned(const HighsSparseMatrix& matrix,
                                 const int8_t* in_partition = NULL);
   bool debugPartitionOk(const int8_t* in_partition) const;
+  void priceByColumnSelect(const int8_t* select, HVector& result,
+                           const HVector& column) const;
   void priceByColumn(const bool quad_precision, HVector& result,
                      const HVector& column,
                      const HighsInt debug_report = kDebugReportOff) const;
