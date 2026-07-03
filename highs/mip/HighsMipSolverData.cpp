@@ -999,13 +999,15 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
       probeSide({0.0, s, HighsBoundType::kUpper},
                 {0.0, lam, HighsBoundType::kUpper});
     }
-    // Row-pin decisions change global ROW bounds, which live search
-    // structures do not pick up coherently mid-search (observed: 1.6s ->
-    // 100s+ on general20-20-10-20-20-4 when pinned from addIncumbent).
-    // Only allow them while the tree is empty: during initial root
-    // processing and right after a restart.
+    // Row-pin decisions change global ROW bounds.  By default they are
+    // only applied while the tree is empty (initial root processing,
+    // post-restart); bit 4 also allows them mid-search now that
+    // rowBoundsLocallyModified() baselines dual-proof validity on the
+    // global domain (a mid-search pin reaches search structures at the
+    // next resetLocalDomain; until then the conservative proof guard
+    // covers the stale window).
     const bool allow_row_pins =
-        (mode & 2) && num_nodes == num_nodes_before_run;
+        (mode & 2) && (num_nodes == num_nodes_before_run || (mode & 16));
     for (const auto& pair : row_pairs) {
       if (proved_no_improvement || out_of_time || !allow_row_pins) break;
       const HighsInt row = pair.first;

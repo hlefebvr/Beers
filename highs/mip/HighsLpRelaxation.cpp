@@ -790,13 +790,24 @@ bool HighsLpRelaxation::rowBoundsLocallyModified() const {
   // feasible regions (observed as spurious global infeasibility on
   // general20-20-10-20-20-4).  Only the complementarity row pairs can be
   // pinned, so checking those rows suffices.
+  //
+  // The baseline is the GLOBAL DOMAIN's row bounds, not the model's: pair
+  // probing pins rows globally (valid for every improving solution, the
+  // same cutoff-conditional class as reduced-cost fixing), and proofs
+  // derived under those pins are valid for the remaining search.
+  // Comparing against the model instead permanently disabled all dual
+  // proofs after the first global pin (observed: probing regressed the
+  // 60s bound on interdiction40-9 from 49 to 35 although its pins were
+  // applied at the root).
   if (mipsolver.model_->complementarity_row_pairs_.empty()) return false;
   const HighsLp& lp = lpsolver.getLp();
+  const HighsDomain& gdom = mipsolver.mipdata_->domain;
   for (const auto& pair : mipsolver.model_->complementarity_row_pairs_) {
     const HighsInt row = pair.first;
     if (row < 0 || row >= mipsolver.numRow() || row >= lp.num_row_) continue;
-    if (lp.row_lower_[row] != mipsolver.model_->row_lower_[row] ||
-        lp.row_upper_[row] != mipsolver.model_->row_upper_[row])
+    if (row >= (HighsInt)gdom.row_lower_.size()) continue;
+    if (lp.row_lower_[row] != gdom.row_lower_[row] ||
+        lp.row_upper_[row] != gdom.row_upper_[row])
       return true;
   }
   return false;
