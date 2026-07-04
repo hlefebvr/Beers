@@ -1756,7 +1756,8 @@ bool HighsSearch::backtrack(bool recoverBasis) {
     bool fallbackbranch =
         currnode.branchingdecision.boundval == currnode.branching_point;
     HighsInt domchgPos = localdom.getDomainChangeStack().size();
-    if (currnode.compl_sibling_col != -1) {
+    const bool complFlip = currnode.compl_sibling_col != -1;
+    if (complFlip) {
       // Complementarity branch: second child fixes the sibling (dual) variable.
       // Reset isRow: the dual side is always a column bound change even when the
       // primal-tight side was a row-active branch.
@@ -1776,9 +1777,16 @@ bool HighsSearch::backtrack(bool recoverBasis) {
       currnode.branchingdecision.boundval =
           std::ceil(currnode.branchingdecision.boundval + 0.5);
     }
-    if (hbsBnbTrace() && !mipsolver.isColIntegral(currnode.branchingdecision.column))
-      fprintf(stderr, "[bnb] !!! int-flip cont col %d in %s\n",
-              (int)currnode.branchingdecision.column, __FUNCTION__);
+    // A genuine integer-complement flip on a continuous column corrupts a
+    // complementarity disjunction (see backtrackUntilDepth); the correct
+    // sibling flip above is exempt.
+    if (hbsBnbTrace() && !complFlip &&
+        !mipsolver.isColIntegral(currnode.branchingdecision.column))
+      fprintf(stderr, "[bnb] !!! int-flip cont col %d bt=%d bv=%g bp=%g in %s\n",
+              (int)currnode.branchingdecision.column,
+              (int)currnode.branchingdecision.boundtype,
+              currnode.branchingdecision.boundval, currnode.branching_point,
+              __FUNCTION__);
 
     if (fallbackbranch)
       currnode.branching_point = currnode.branchingdecision.boundval;
@@ -1896,7 +1904,8 @@ bool HighsSearch::backtrackPlunge(HighsNodeQueue& nodequeue) {
     bool fallbackbranch =
         currnode.branchingdecision.boundval == currnode.branching_point;
     double nodeScore;
-    if (currnode.compl_sibling_col != -1) {
+    const bool complFlip = currnode.compl_sibling_col != -1;
+    if (complFlip) {
       // Complementarity branch: second child fixes the sibling (dual) variable.
       // Reset isRow: the dual side is always a column bound change even when the
       // primal-tight side was a row-active branch.
@@ -1923,9 +1932,14 @@ bool HighsSearch::backtrackPlunge(HighsNodeQueue& nodequeue) {
           currnode.branchingdecision.column,
           fallbackbranch ? 0.5 : currnode.branching_point);
     }
-    if (hbsBnbTrace() && !mipsolver.isColIntegral(currnode.branchingdecision.column))
-      fprintf(stderr, "[bnb] !!! int-flip cont col %d in %s\n",
-              (int)currnode.branchingdecision.column, __FUNCTION__);
+    // The correct sibling flip above is exempt; see backtrack().
+    if (hbsBnbTrace() && !complFlip &&
+        !mipsolver.isColIntegral(currnode.branchingdecision.column))
+      fprintf(stderr, "[bnb] !!! int-flip cont col %d bt=%d bv=%g bp=%g in %s\n",
+              (int)currnode.branchingdecision.column,
+              (int)currnode.branchingdecision.boundtype,
+              currnode.branchingdecision.boundval, currnode.branching_point,
+              __FUNCTION__);
 
     if (fallbackbranch)
       currnode.branching_point = currnode.branchingdecision.boundval;
@@ -2058,7 +2072,8 @@ bool HighsSearch::backtrackUntilDepth(HighsInt targetDepth) {
   currnode.opensubtrees = 0;
   bool fallbackbranch =
       currnode.branchingdecision.boundval == currnode.branching_point;
-  if (currnode.compl_sibling_col != -1) {
+  const bool complFlip = currnode.compl_sibling_col != -1;
+  if (complFlip) {
     // Complementarity branch: the second child fixes the sibling (dual)
     // variable -- NEVER the integer-complement flip below, which would turn
     // the disjunction (s = 0 OR lambda = 0) into (s <= 0 OR s >= 1) on a
@@ -2082,9 +2097,14 @@ bool HighsSearch::backtrackUntilDepth(HighsInt targetDepth) {
     currnode.branchingdecision.boundval =
         std::ceil(currnode.branchingdecision.boundval + 0.5);
   }
-    if (hbsBnbTrace() && !mipsolver.isColIntegral(currnode.branchingdecision.column))
-      fprintf(stderr, "[bnb] !!! int-flip cont col %d in %s\n",
-              (int)currnode.branchingdecision.column, __FUNCTION__);
+  // The correct sibling flip above is exempt; see backtrack().
+  if (hbsBnbTrace() && !complFlip &&
+      !mipsolver.isColIntegral(currnode.branchingdecision.column))
+    fprintf(stderr, "[bnb] !!! int-flip cont col %d bt=%d bv=%g bp=%g in %s\n",
+            (int)currnode.branchingdecision.column,
+            (int)currnode.branchingdecision.boundtype,
+            currnode.branchingdecision.boundval, currnode.branching_point,
+            __FUNCTION__);
 
   if (fallbackbranch)
     currnode.branching_point = currnode.branchingdecision.boundval;
