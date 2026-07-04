@@ -114,6 +114,9 @@ struct HighsMipSolverData {
   std::vector<double> analyticCenter;
   std::vector<double> firstlpsol;
   std::vector<double> rootlpsol;
+  // BeforeDive queries seen, for HIGHS_USERSOL_DIVE_FREQ cadence gating of
+  // the LP-point publishing in queryExternalSolution
+  int64_t num_usersol_dive_queries_ = 0;
   double firstlpsolobj;
   HighsBasis firstrootbasis;
   double rootlpsolobj;

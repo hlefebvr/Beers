@@ -3341,19 +3341,38 @@ void HighsMipSolverData::queryExternalSolution(
     setCallbackDataOut(mipsolver_objective_value);
     callback->data_out.external_solution_query_origin =
         external_solution_query_origin;
-    // Publish the root LP relaxation point, postsolved to the original
-    // model space, so an external heuristic can warm-start from it.  Only
-    // at the end-of-root origin: undoPrimal replays the whole reduction
-    // stack, too costly for the per-dive BeforeDive queries.
+    // Publish an LP relaxation point, postsolved to the original model
+    // space, so an external heuristic can warm-start from it: the root
+    // point at the end-of-root origin, and -- with HIGHS_USERSOL_DIVE_FREQ
+    // = K > 0 -- the current LP point at every K-th BeforeDive query.
+    // undoPrimal replays the whole reduction stack, so the per-dive
+    // publishing stays off unless requested.
     callback->data_out.mip_solution.clear();
+    const std::vector<double>* publish_src = nullptr;
     if (external_solution_query_origin ==
             kExternalMipSolutionQueryOriginEvaluateRootNode4 &&
         rootlpsol.size() == static_cast<size_t>(mipsolver.numCol())) {
-      HighsSolution root_solution;
-      root_solution.col_value = rootlpsol;
-      root_solution.value_valid = true;
-      postSolveStack.undoPrimal(*mipsolver.options_mip_, root_solution);
-      callback->data_out.mip_solution = std::move(root_solution.col_value);
+      publish_src = &rootlpsol;
+    } else if (external_solution_query_origin ==
+               kExternalMipSolutionQueryOriginBeforeDive) {
+      static const int64_t usersol_dive_freq = [] {
+        const char* p = std::getenv("HIGHS_USERSOL_DIVE_FREQ");
+        return p ? std::atoll(p) : int64_t{0};
+      }();
+      if (usersol_dive_freq > 0 &&
+          (++num_usersol_dive_queries_ % usersol_dive_freq) == 0) {
+        const std::vector<double>& lpsol =
+            lp.getLpSolver().getSolution().col_value;
+        if (lpsol.size() == static_cast<size_t>(mipsolver.numCol()))
+          publish_src = &lpsol;
+      }
+    }
+    if (publish_src) {
+      HighsSolution publish_solution;
+      publish_solution.col_value = *publish_src;
+      publish_solution.value_valid = true;
+      postSolveStack.undoPrimal(*mipsolver.options_mip_, publish_solution);
+      callback->data_out.mip_solution = std::move(publish_solution.col_value);
     }
     callback->clearHighsCallbackInput();
 
