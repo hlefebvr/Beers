@@ -1147,6 +1147,10 @@ HighsStatus HEkk::setBasis() {
   // A newly installed basis decouples workDual_ from the computeDual
   // snapshot (the values could coincide on a different LP)
   fresh_dual_basic_index_.clear();
+  // The preserved partitioned row-wise matrix follows nonbasicFlag_;
+  // a wholesale basis install invalidates its partition (stale
+  // partitions crash HighsSparseMatrix::update on the next pivot).
+  status_.has_ar_matrix = false;
   // Set up nonbasicFlag and basicIndex for a logical basis
   const HighsInt num_col = lp_.num_col_;
   const HighsInt num_row = lp_.num_row_;
@@ -1203,6 +1207,9 @@ HighsStatus HEkk::setBasis(const HighsBasis& highs_basis) {
   // A newly installed basis decouples workDual_ from the computeDual
   // snapshot (the values could coincide on a different LP)
   fresh_dual_basic_index_.clear();
+  // Wholesale basis install: the preserved partitioned row-wise
+  // matrix no longer matches nonbasicFlag_ (see setBasis() above).
+  status_.has_ar_matrix = false;
   // Shouldn't have to check the incoming basis since this is an
   // internal call, but it may be a basis that's set up internally
   // with errors :-) ...
@@ -1927,6 +1934,9 @@ bool HEkk::getNonsingularInverse(const HighsInt solve_phase) {
 bool HEkk::getBacktrackingBasis() {
   if (!info_.valid_backtracking_basis_) return false;
   basis_ = info_.backtracking_basis_;
+  // Wholesale basis install (see setBasis): the preserved partitioned
+  // row-wise matrix no longer matches nonbasicFlag_.
+  status_.has_ar_matrix = false;
   info_.costs_shifted = (info_.backtracking_basis_costs_shifted_ != 0);
   info_.costs_perturbed = (info_.backtracking_basis_costs_perturbed_ != 0);
   info_.bounds_shifted = (info_.backtracking_basis_bounds_shifted_ != 0);
@@ -3898,6 +3908,9 @@ HighsStatus HEkk::getIterate() {
   if (!iterate.valid_) return HighsStatus::kError;
   this->simplex_nla_.getInvert();
   this->basis_ = iterate.basis_;
+  // Wholesale basis install (see setBasis): the preserved partitioned
+  // row-wise matrix no longer matches nonbasicFlag_.
+  this->status_.has_ar_matrix = false;
   if (iterate.dual_edge_weight_.size()) {
     this->dual_edge_weight_ = iterate.dual_edge_weight_;
   } else {
