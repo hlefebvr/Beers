@@ -114,9 +114,10 @@ struct HighsMipSolverData {
   std::vector<double> analyticCenter;
   std::vector<double> firstlpsol;
   std::vector<double> rootlpsol;
-  // BeforeDive queries seen, for HIGHS_USERSOL_DIVE_FREQ cadence gating of
-  // the LP-point publishing in queryExternalSolution
-  int64_t num_usersol_dive_queries_ = 0;
+  // node cadence for publishing LP points to the user-solution callback
+  // (HIGHS_USERSOL_NODE_FREQ, read in runSetup; 0 = off)
+  int64_t usersol_node_freq_ = 0;
+  int64_t usersol_node_count_ = 0;
   double firstlpsolobj;
   HighsBasis firstrootbasis;
   double rootlpsolobj;
@@ -362,6 +363,9 @@ struct HighsMipSolverData {
   void queryExternalSolution(
       const double mipsolver_objective_value,
       const ExternalMipSolutionQueryOrigin external_solution_query_origin);
+  // per-node cadence wrapper around queryExternalSolution, called from the
+  // dive loop on every evaluated open node
+  void possiblyQueryExternalSolutionAtNode();
 
   HighsInt terminatorConcurrency() const;
   bool terminatorActive() const { return terminatorConcurrency() > 0; }

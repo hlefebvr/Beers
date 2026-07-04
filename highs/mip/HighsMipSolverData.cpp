@@ -1294,6 +1294,10 @@ void HighsMipSolverData::remapComplementarityPairs() {
 void HighsMipSolverData::runSetup() {
   const HighsLp& model = *mipsolver.model_;
 
+  // node cadence for publishing LP points to the user-solution callback
+  if (const char* p = std::getenv("HIGHS_USERSOL_NODE_FREQ"))
+    usersol_node_freq_ = std::atoll(p);
+
   // Indicate that the first LP has not been solved
   this->lp.setSolvedFirstLp(false);
 
@@ -3330,6 +3334,13 @@ bool HighsMipSolverData::interruptFromCallbackWithData(
   return mipsolver.callback_->callbackAction(callback_type, message);
 }
 
+void HighsMipSolverData::possiblyQueryExternalSolutionAtNode() {
+  if (usersol_node_freq_ <= 0) return;
+  if ((++usersol_node_count_ % usersol_node_freq_) != 0) return;
+  queryExternalSolution(mipsolver.solution_objective_,
+                        kExternalMipSolutionQueryOriginDive);
+}
+
 void HighsMipSolverData::queryExternalSolution(
     const double mipsolver_objective_value,
     const ExternalMipSolutionQueryOrigin external_solution_query_origin) {
@@ -3343,10 +3354,11 @@ void HighsMipSolverData::queryExternalSolution(
         external_solution_query_origin;
     // Publish an LP relaxation point, postsolved to the original model
     // space, so an external heuristic can warm-start from it: the root
-    // point at the end-of-root origin, and -- with HIGHS_USERSOL_DIVE_FREQ
-    // = K > 0 -- the current LP point at every K-th BeforeDive query.
-    // undoPrimal replays the whole reduction stack, so the per-dive
-    // publishing stays off unless requested.
+    // point at the end-of-root origin, and -- with HIGHS_USERSOL_NODE_FREQ
+    // = K > 0 -- the node LP point at every K-th evaluated open node (the
+    // Dive origin, fired from HighsSearch::dive).  undoPrimal replays the
+    // whole reduction stack, so the per-node publishing stays off unless
+    // requested.
     callback->data_out.mip_solution.clear();
     const std::vector<double>* publish_src = nullptr;
     if (external_solution_query_origin ==
@@ -3354,18 +3366,12 @@ void HighsMipSolverData::queryExternalSolution(
         rootlpsol.size() == static_cast<size_t>(mipsolver.numCol())) {
       publish_src = &rootlpsol;
     } else if (external_solution_query_origin ==
-               kExternalMipSolutionQueryOriginBeforeDive) {
-      static const int64_t usersol_dive_freq = [] {
-        const char* p = std::getenv("HIGHS_USERSOL_DIVE_FREQ");
-        return p ? std::atoll(p) : int64_t{0};
-      }();
-      if (usersol_dive_freq > 0 &&
-          (++num_usersol_dive_queries_ % usersol_dive_freq) == 0) {
-        const std::vector<double>& lpsol =
-            lp.getLpSolver().getSolution().col_value;
-        if (lpsol.size() == static_cast<size_t>(mipsolver.numCol()))
-          publish_src = &lpsol;
-      }
+               kExternalMipSolutionQueryOriginDive) {
+      // node cadence already applied by possiblyQueryExternalSolutionAtNode
+      const std::vector<double>& lpsol =
+          lp.getLpSolver().getSolution().col_value;
+      if (lpsol.size() == static_cast<size_t>(mipsolver.numCol()))
+        publish_src = &lpsol;
     }
     if (publish_src) {
       HighsSolution publish_solution;

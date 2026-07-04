@@ -27,7 +27,10 @@ enum ExternalMipSolutionQueryOrigin {
   kExternalMipSolutionQueryOriginEvaluateRootNode1,
   kExternalMipSolutionQueryOriginEvaluateRootNode2,
   kExternalMipSolutionQueryOriginEvaluateRootNode3,
-  kExternalMipSolutionQueryOriginEvaluateRootNode4
+  kExternalMipSolutionQueryOriginEvaluateRootNode4,
+  // fork addition: fired from inside the dive loop every K-th evaluated
+  // open node (HIGHS_USERSOL_NODE_FREQ), publishing the node LP point
+  kExternalMipSolutionQueryOriginDive
 };
 
 /**
