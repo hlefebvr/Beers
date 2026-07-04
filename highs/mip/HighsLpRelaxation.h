@@ -181,6 +181,13 @@ class HighsLpRelaxation {
     return lprows[row].isIntegral(mipsolver);
   }
 
+  // Whether an LP row is a locally-valid cut (bounds not valid outside the
+  // current subtree).  Model rows and cut-pool rows are globally valid.
+  bool isRowLocalCut(HighsInt row) const {
+    assert(row < (HighsInt)lprows.size());
+    return lprows[row].origin == LpRow::Origin::kLocal;
+  }
+
   HighsInt getRowLen(HighsInt row) const {
     if (lprows[row].origin == LpRow::Origin::kLocal)
       return (HighsInt)localCutInds_[lprows[row].index].size();

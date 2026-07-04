@@ -24,9 +24,28 @@
 #ifndef MIP_HIGHS_COMPLEMENTARITY_CUTS_H_
 #define MIP_HIGHS_COMPLEMENTARITY_CUTS_H_
 
+#include <vector>
+
 #include "mip/HighsSeparator.h"
 
 class HighsComplementarityCuts : public HighsSeparator {
+  // Adaptive kill-switch for node-cut globalization: when a large fraction
+  // of shifted-apex attempts die at the margin check, the node domains are
+  // too deeply tightened for local cones to transfer globally and the few
+  // surviving (far-shifted, weak) cuts only churn the tree.  During the
+  // probing window the would-be-pooled cuts are BUFFERED, not pooled: a
+  // handful of weak global cuts reaching the pool before the kill decision
+  // is enough to freeze the bound on knife-edge instances (general*), so
+  // nothing may enter the pool until the regime is known.  Tracked per
+  // search phase (this object's lifetime).
+  enum class GlobalizePhase { kProbing, kActive, kDisabled };
+  GlobalizePhase globalize_phase_ = GlobalizePhase::kProbing;
+  HighsInt globalize_attempts_ = 0;
+  HighsInt globalize_margin_dead_ = 0;
+  std::vector<std::vector<HighsInt>> gbuf_inds_;
+  std::vector<std::vector<double>> gbuf_vals_;
+  std::vector<double> gbuf_rhs_;
+
  public:
   void separateLpSolution(HighsLpRelaxation& lpRelaxation,
                           HighsLpAggregator& lpAggregator,
