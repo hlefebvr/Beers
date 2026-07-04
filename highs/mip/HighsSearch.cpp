@@ -2141,9 +2141,11 @@ HighsSearch::NodeResult HighsSearch::dive() {
     if (result != NodeResult::kOpen) return result;
 
     // Possibly publish this node's LP point to the user-solution callback
-    // (external heuristic re-seeding, HIGHS_USERSOL_NODE_FREQ cadence)
+    // (external heuristic re-seeding, HIGHS_USERSOL_NODE_FREQ cadence with
+    // an optional HIGHS_USERSOL_MIN_DEPTH gate)
     if (!mipsolver.submip)
-      mipsolver.mipdata_->possiblyQueryExternalSolutionAtNode();
+      mipsolver.mipdata_->possiblyQueryExternalSolutionAtNode(
+          getCurrentDepth());
 
     result = branch();
     if (result != NodeResult::kBranched) return result;

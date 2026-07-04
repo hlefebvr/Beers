@@ -1297,6 +1297,8 @@ void HighsMipSolverData::runSetup() {
   // node cadence for publishing LP points to the user-solution callback
   if (const char* p = std::getenv("HIGHS_USERSOL_NODE_FREQ"))
     usersol_node_freq_ = std::atoll(p);
+  if (const char* p = std::getenv("HIGHS_USERSOL_MIN_DEPTH"))
+    usersol_min_depth_ = std::atoll(p);
 
   // Indicate that the first LP has not been solved
   this->lp.setSolvedFirstLp(false);
@@ -3334,8 +3336,10 @@ bool HighsMipSolverData::interruptFromCallbackWithData(
   return mipsolver.callback_->callbackAction(callback_type, message);
 }
 
-void HighsMipSolverData::possiblyQueryExternalSolutionAtNode() {
+void HighsMipSolverData::possiblyQueryExternalSolutionAtNode(
+    const HighsInt depth) {
   if (usersol_node_freq_ <= 0) return;
+  if (depth < usersol_min_depth_) return;
   if ((++usersol_node_count_ % usersol_node_freq_) != 0) return;
   queryExternalSolution(mipsolver.solution_objective_,
                         kExternalMipSolutionQueryOriginDive);
