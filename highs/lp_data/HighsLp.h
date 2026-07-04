@@ -57,6 +57,20 @@ class HighsLp {
   // column is introduced.  See HighsDomain row-active branching.
   std::vector<std::pair<HighsInt, HighsInt>> complementarity_row_pairs_;
 
+  // Product links z = u * (a'x): column z is DEFINED as the product of
+  // column u and the linear expression a'x, so its bounds are node-locally
+  // tightenable from the interval product of u's bounds and the expression's
+  // activity bounds (HighsDomain::propagateProductTriples).  Indices refer
+  // to THIS model's columns: the caller must disable presolve and restarts
+  // (no remapping is implemented).
+  struct HighsProductTriple {
+    HighsInt z_col;
+    HighsInt u_col;
+    std::vector<HighsInt> expr_index;
+    std::vector<double> expr_value;
+  };
+  std::vector<HighsProductTriple> product_triples_;
+
   HighsNameHash col_hash_;
   HighsNameHash row_hash_;
 

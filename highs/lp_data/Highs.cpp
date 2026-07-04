@@ -2761,6 +2761,33 @@ HighsStatus Highs::addComplementarityPair(HighsInt s_col, HighsInt lam_col) {
   return HighsStatus::kOk;
 }
 
+HighsStatus Highs::addProductTriple(HighsInt z_col, HighsInt u_col,
+                                    HighsInt num_nz, const HighsInt* index,
+                                    const double* value) {
+  if (z_col < 0 || z_col >= model_.lp_.num_col_ || u_col < 0 ||
+      u_col >= model_.lp_.num_col_) {
+    highsLogUser(options_.log_options, HighsLogType::kError,
+                 "addProductTriple: column index out of range\n");
+    return HighsStatus::kError;
+  }
+  HighsLp::HighsProductTriple triple;
+  triple.z_col = z_col;
+  triple.u_col = u_col;
+  triple.expr_index.reserve(num_nz);
+  triple.expr_value.reserve(num_nz);
+  for (HighsInt k = 0; k < num_nz; ++k) {
+    if (index[k] < 0 || index[k] >= model_.lp_.num_col_) {
+      highsLogUser(options_.log_options, HighsLogType::kError,
+                   "addProductTriple: expression index out of range\n");
+      return HighsStatus::kError;
+    }
+    triple.expr_index.push_back(index[k]);
+    triple.expr_value.push_back(value[k]);
+  }
+  model_.lp_.product_triples_.push_back(std::move(triple));
+  return HighsStatus::kOk;
+}
+
 HighsStatus Highs::addComplementarityRowPair(HighsInt row, HighsInt lam_col) {
   if (row < 0 || row >= model_.lp_.num_row_ || lam_col < 0 ||
       lam_col >= model_.lp_.num_col_) {

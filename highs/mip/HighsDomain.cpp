@@ -2603,9 +2603,92 @@ bool HighsDomain::propagate() {
     // Terminates: every deduction sets an upper bound to zero or pins a row,
     // each of which can happen at most once per pair.
     if (!infeasible_ && !havePropagationRows()) propagateComplementarity();
+    // Product-link tightening joins the same fixpoint.  Terminates: bounds
+    // only ever tighten, and each tightening requires a strict scale-aware
+    // improvement.
+    if (!infeasible_ && !havePropagationRows()) propagateProductTriples();
   }
 
   return true;
+}
+
+bool HighsDomain::propagateProductTriples() {
+  const auto& triples = mipsolver->model_->product_triples_;
+  if (triples.empty() || infeasible_) return false;
+  // triple indices refer to the ORIGINAL model and are not remapped by
+  // presolve: never propagate on a presolved model copy (run with
+  // presolve off and restarts disabled to activate the tightening)
+  if (mipsolver->model_ != mipsolver->orig_model_) return false;
+  // HIGHS_PRODUCT_PROP=0 disables (default on when triples are registered)
+  static const bool enabled = [] {
+    const char* p = std::getenv("HIGHS_PRODUCT_PROP");
+    return !p || std::atoi(p) != 0;
+  }();
+  if (!enabled) return false;
+
+  const HighsInt numCol = mipsolver->numCol();
+  const double feastol = mipsolver->mipdata_->feastol;
+  bool changed = false;
+
+  // interval product with proper infinity handling
+  auto prod = [](double a, double b) -> double {
+    if (a == 0.0 || b == 0.0) return 0.0;
+    if (std::fabs(a) >= kHighsInf || std::fabs(b) >= kHighsInf)
+      return ((a > 0) == (b > 0)) ? kHighsInf : -kHighsInf;
+    return a * b;
+  };
+
+  for (const auto& t : triples) {
+    if (infeasible_) return changed;
+    if (t.z_col < 0 || t.z_col >= numCol || t.u_col < 0 || t.u_col >= numCol)
+      continue;
+    // local activity bounds of the expression a'x
+    double elo = 0.0, ehi = 0.0;
+    bool bad = false;
+    for (size_t k = 0; k < t.expr_index.size(); ++k) {
+      const HighsInt c = t.expr_index[k];
+      if (c < 0 || c >= numCol) {
+        bad = true;
+        break;
+      }
+      const double v = t.expr_value[k];
+      const double lo_term = v > 0 ? v * col_lower_[c] : v * col_upper_[c];
+      const double hi_term = v > 0 ? v * col_upper_[c] : v * col_lower_[c];
+      elo = (std::fabs(lo_term) >= kHighsInf || std::fabs(elo) >= kHighsInf)
+                ? -kHighsInf
+                : elo + lo_term;
+      ehi = (std::fabs(hi_term) >= kHighsInf || std::fabs(ehi) >= kHighsInf)
+                ? kHighsInf
+                : ehi + hi_term;
+    }
+    if (bad) continue;
+    const double ulo = col_lower_[t.u_col];
+    const double uhi = col_upper_[t.u_col];
+    const double cands[4] = {prod(ulo, elo), prod(ulo, ehi), prod(uhi, elo),
+                             prod(uhi, ehi)};
+    double zlb = cands[0], zub = cands[0];
+    for (int k = 1; k < 4; ++k) {
+      zlb = std::min(zlb, cands[k]);
+      zub = std::max(zub, cands[k]);
+    }
+    // require a strict scale-aware improvement to avoid churn near the
+    // fixpoint; the margins also dominate activity-bound tolerance noise
+    const double margin_ub = 10 * feastol * std::max(1.0, std::fabs(zub));
+    if (zub < kHighsInf && zub < col_upper_[t.z_col] - margin_ub) {
+      changeBound({zub, t.z_col, HighsBoundType::kUpper},
+                  Reason::unspecified());
+      changed = true;
+      if (infeasible_) return changed;
+    }
+    const double margin_lb = 10 * feastol * std::max(1.0, std::fabs(zlb));
+    if (zlb > -kHighsInf && zlb > col_lower_[t.z_col] + margin_lb) {
+      changeBound({zlb, t.z_col, HighsBoundType::kLower},
+                  Reason::unspecified());
+      changed = true;
+      if (infeasible_) return changed;
+    }
+  }
+  return changed;
 }
 
 bool HighsDomain::propagateComplementarity() {

@@ -1099,6 +1099,15 @@ class Highs {
   HighsStatus addComplementarityPair(HighsInt s_col, HighsInt lam_col);
 
   /**
+   * @brief Register a product link z = u * (a'x) for node-local bound
+   * tightening of z (see HighsLp::product_triples_).  Requires presolve
+   * and MIP restarts to be off: indices are not remapped.
+   */
+  HighsStatus addProductTriple(HighsInt z_col, HighsInt u_col,
+                               HighsInt num_nz, const HighsInt* index,
+                               const double* value);
+
+  /**
    * @brief Registers a row-based complementarity pair (row, lam_col): the
    * residual of inequality `row` is complementary to dual column `lam_col`.
    * Branching forces the row to equality or fixes lam_col to zero, with no
