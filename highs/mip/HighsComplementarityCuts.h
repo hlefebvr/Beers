@@ -24,6 +24,8 @@
 #ifndef MIP_HIGHS_COMPLEMENTARITY_CUTS_H_
 #define MIP_HIGHS_COMPLEMENTARITY_CUTS_H_
 
+#include <map>
+#include <utility>
 #include <vector>
 
 #include "mip/HighsSeparator.h"
@@ -45,6 +47,10 @@ class HighsComplementarityCuts : public HighsSeparator {
   std::vector<std::vector<HighsInt>> gbuf_inds_;
   std::vector<std::vector<double>> gbuf_vals_;
   std::vector<double> gbuf_rhs_;
+  // Bound-product cuts s/s_ub + l/l_ub <= 1 (see .cpp): the (s_ub, l_ub)
+  // last emitted per pair, keyed by (is_row, id); a pair is re-emitted only
+  // when one of its bounds improved meaningfully since.
+  std::map<std::pair<bool, HighsInt>, std::pair<double, double>> bpc_last_;
 
  public:
   void separateLpSolution(HighsLpRelaxation& lpRelaxation,

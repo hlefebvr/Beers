@@ -198,18 +198,31 @@ static double globalizeMaxMarginDead() {
 // enough for general30-20-10-20-20-9's early clean streak to slip through
 // a decision its 48% overall death rate contradicts.
 static constexpr HighsInt kGlobalizeMinAttempts = 50;
+// Bound-product cuts (s/s_ub + l/l_ub <= 1 from finite globally valid
+// bounds on BOTH pair sides): 0 disables.  The bounds appear dynamically --
+// cutoff-driven redcost tightening flips l bounds from inf to finite on
+// incumbent improvements (Slater bounds, when applied, provide them
+// statically) -- so the cuts are emitted from the separator whenever a
+// violated pair has both bounds, and re-emitted when a bound improves.
+static bool bpcEnabled() {
+  static bool v = [] {
+    const char* p = std::getenv("HIGHS_COMPL_BPC");
+    return p ? std::atoi(p) != 0 : true;
+  }();
+  return v;
+}
 // Exit-time one-liner under HIGHS_COMPL_GLOBAL_STATS=1: outcome counts of
 // node-cut globalization attempts (diagnostic only, single-threaded MIP).
 struct GlobalizeStats {
   long attempts = 0, pooled = 0, margin_dead = 0, build_dead = 0,
-       score_dead = 0;
+       score_dead = 0, bpc = 0;
   const bool enabled = std::getenv("HIGHS_COMPL_GLOBAL_STATS") != nullptr;
   ~GlobalizeStats() {
-    if (enabled && attempts)
+    if (enabled && (attempts || bpc))
       std::fprintf(stderr,
                    "[compl-globalize] attempts %ld pooled %ld margin-dead %ld "
-                   "build-dead %ld score-dead %ld\n",
-                   attempts, pooled, margin_dead, build_dead, score_dead);
+                   "build-dead %ld score-dead %ld bpc %ld\n",
+                   attempts, pooled, margin_dead, build_dead, score_dead, bpc);
   }
 };
 static GlobalizeStats gstats;
@@ -396,6 +409,7 @@ void HighsComplementarityCuts::separateLpSolution(
     double violation;
     HighsInt id_s;          // column index, or row index for row pairs
     bool s_is_row;          // s side is a row residual
+    HighsInt col_l;         // column index of the dual (λ) side
   };
   std::vector<ViolatedPair> violated;
   violated.reserve(pairs.size() + row_pairs.size());
@@ -408,7 +422,7 @@ void HighsComplementarityCuts::separateLpSolution(
     if (p_s < 0 || p_l < 0) continue;
     violated.push_back({p_s, p_l, s_val, l_val, model_lp.col_upper_[col_s],
                         model_lp.col_upper_[col_l], 1.0, s_val * l_val, col_s,
-                        false});
+                        false, col_l});
   }
   if (!row_pairs.empty() &&
       (HighsInt)sol.row_value.size() == numRow) {
@@ -437,7 +451,7 @@ void HighsComplementarityCuts::separateLpSolution(
       violated.push_back({p_s, p_l, res, l_val,
                           rowResidualUpperBound(row, s_sign, false),
                           model_lp.col_upper_[col_l], s_sign, res * l_val, row,
-                          true});
+                          true, col_l});
     }
   }
 
@@ -457,6 +471,154 @@ void HighsComplementarityCuts::separateLpSolution(
             [](const ViolatedPair& a, const ViolatedPair& b) {
               return a.violation > b.violation;
             });
+
+  // Pool a globally valid cut (a'x >= rhs; the pool stores a'x <= rhs).
+  std::vector<HighsInt> pool_inds;
+  std::vector<double> pool_vals;
+  auto addGlobalCutToPool = [&](const std::vector<HighsInt>& inds,
+                                const std::vector<double>& vals, double rhs) {
+    pool_inds = inds;
+    pool_vals = vals;
+    for (double& v : pool_vals) v = -v;
+    cutpool.addCut(mip, pool_inds.data(), pool_vals.data(),
+                   static_cast<HighsInt>(pool_inds.size()), -rhs,
+                   /*integral=*/false, /*propagate=*/false,
+                   /*extractCliques=*/false);
+    ++gstats.pooled;
+  };
+  // Phase-aware sink: while probing, cuts wait in the buffer so that NOTHING
+  // reaches the pool before the margin-death regime is known (see header).
+  auto poolGlobalCut = [&](std::vector<HighsInt> inds,
+                           std::vector<double> vals, double rhs) {
+    switch (globalize_phase_) {
+      case GlobalizePhase::kProbing:
+        gbuf_inds_.push_back(std::move(inds));
+        gbuf_vals_.push_back(std::move(vals));
+        gbuf_rhs_.push_back(rhs);
+        break;
+      case GlobalizePhase::kActive:
+        addGlobalCutToPool(inds, vals, rhs);
+        break;
+      case GlobalizePhase::kDisabled:
+        break;
+    }
+  };
+  // Regime decision once the probing window closes: flush the buffer when
+  // healthy, discard it when the margin-death rate marks a non-transferring
+  // family.
+  auto decideGlobalizePhase = [&]() {
+    if (globalize_phase_ != GlobalizePhase::kProbing ||
+        globalize_attempts_ < kGlobalizeMinAttempts)
+      return;
+    if (globalize_margin_dead_ >
+        globalizeMaxMarginDead() * globalize_attempts_) {
+      globalize_phase_ = GlobalizePhase::kDisabled;
+    } else {
+      globalize_phase_ = GlobalizePhase::kActive;
+      for (size_t i = 0; i < gbuf_inds_.size(); ++i)
+        addGlobalCutToPool(gbuf_inds_[i], gbuf_vals_[i], gbuf_rhs_[i]);
+    }
+    gbuf_inds_.clear();
+    gbuf_vals_.clear();
+    gbuf_rhs_.clear();
+    gbuf_inds_.shrink_to_fit();
+    gbuf_vals_.shrink_to_fit();
+    gbuf_rhs_.shrink_to_fit();
+  };
+
+  // --- Bound-product cuts --------------------------------------------
+  // For a pair whose BOTH sides carry finite, globally valid upper bounds,
+  // s * l = 0 implies the linear cut  s/s_ub + l/l_ub <= 1  (each disjunct
+  // zeroes one term, the other is at most 1; only upper bounds are needed).
+  // These are McCormick-type "simple cuts" of the LPCC literature, made
+  // dynamic: the l bounds appear during the search via cutoff-driven
+  // redcost tightening (optimality-valid, like the rest of the pool).  For
+  // a row pair the residual is expanded through the row: e.g. a <= row with
+  // global bound U gives  -a'x/res_ub + l/l_ub <= 1 - U/res_ub.  Emitted
+  // over the FULL violated list (before the candidate resize), only when
+  // violated at the current point, and re-emitted only when a bound
+  // improved by >1% since the pair's last emission.
+  if (bpcEnabled() &&
+      cutpool.getNumAvailableCuts() <= mip.options_mip_->mip_pool_soft_limit) {
+    std::vector<HighsInt> bpc_inds;
+    std::vector<double> bpc_vals;
+    for (const ViolatedPair& vp : violated) {
+      const double l_ub = gdom.col_upper_[vp.col_l];
+      if (l_ub >= kHighsInf || l_ub <= feastol) continue;
+      const double s_ub = vp.s_is_row
+                              ? rowResidualUpperBound(vp.id_s, vp.s_sign, true)
+                              : gdom.col_upper_[vp.id_s];
+      if (s_ub >= kHighsInf || s_ub <= feastol) continue;
+      // Violation at the current LP point.
+      if (vp.s_val / s_ub + vp.l_val / l_ub <= 1.0 + feastol) continue;
+      // Emit once per bound level.
+      auto& last = bpc_last_[{vp.s_is_row, vp.id_s}];
+      if (last.first != 0.0 && s_ub > 0.99 * last.first &&
+          l_ub > 0.99 * last.second)
+        continue;
+
+      bpc_inds.clear();
+      bpc_vals.clear();
+      double bpc_rhs = 1.0;
+      bool numerics_ok = true;
+      if (!vp.s_is_row) {
+        bpc_inds = {vp.id_s, vp.col_l};
+        bpc_vals = {1.0 / s_ub, 1.0 / l_ub};
+      } else {
+        // Expand the residual through the row's coefficients.
+        const auto& ARstart = mip.mipdata_->ARstart_;
+        const auto& ARindex = mip.mipdata_->ARindex_;
+        const auto& ARvalue = mip.mipdata_->ARvalue_;
+        if (vp.id_s + 1 >= (HighsInt)ARstart.size()) continue;
+        // s_sign +1: res = U - a'x; s_sign -1: res = a'x - L.
+        const double asign = -vp.s_sign / s_ub;
+        const double bound = vp.s_sign > 0 ? growUpper[vp.id_s]
+                                           : growLower[vp.id_s];
+        bpc_rhs = 1.0 - vp.s_sign * bound / s_ub;
+        double lam_coef = 1.0 / l_ub;
+        for (HighsInt k = ARstart[vp.id_s]; k < ARstart[vp.id_s + 1]; ++k) {
+          if (ARindex[k] == vp.col_l) {
+            lam_coef += asign * ARvalue[k];
+            continue;
+          }
+          bpc_inds.push_back(ARindex[k]);
+          bpc_vals.push_back(asign * ARvalue[k]);
+        }
+        bpc_inds.push_back(vp.col_l);
+        bpc_vals.push_back(lam_coef);
+      }
+      // Same dynamism screen as the intersection cuts.
+      double maxc = 0.0, minc = kHighsInf;
+      for (double v : bpc_vals) {
+        const double a = std::abs(v);
+        if (a <= 1e-12) continue;
+        maxc = std::max(maxc, a);
+        minc = std::min(minc, a);
+      }
+      numerics_ok = maxc > 0.0 && maxc <= minc * maxDynamism();
+      if (!numerics_ok) continue;
+
+      last = {s_ub, l_ub};
+      // The BPC sweep showed the same family split as globalization: 2-3x
+      // wins where local cones transfer, general*-family churn (2 fresh
+      // TLs) where they don't.  So BPC pooling follows the same regime
+      // decision: route through the phase-aware sink (buffer while
+      // probing, pool when healthy, drop when disabled).  The sink takes
+      // cuts as a'x >= rhs and negates, so pass the negated <= form.  With
+      // globalization disabled entirely there is no regime signal and the
+      // cut is pooled directly (explicit override).
+      if (globalizeNodeCuts() == 0) {
+        cutpool.addCut(mip, bpc_inds.data(), bpc_vals.data(),
+                       static_cast<HighsInt>(bpc_inds.size()), bpc_rhs,
+                       /*integral=*/false, /*propagate=*/false,
+                       /*extractCliques=*/false);
+      } else {
+        for (double& v : bpc_vals) v = -v;
+        poolGlobalCut(bpc_inds, bpc_vals, -bpc_rhs);
+      }
+      ++gstats.bpc;
+    }
+  }
 
   const HighsInt n_violated = static_cast<HighsInt>(violated.size());
   const HighsInt effective_limit =
@@ -596,59 +758,6 @@ void HighsComplementarityCuts::separateLpSolution(
     double grhs = 0.0;
   };
 
-  // Pool a globally valid cut (a'x >= rhs; the pool stores a'x <= rhs).
-  std::vector<HighsInt> pool_inds;
-  std::vector<double> pool_vals;
-  auto addGlobalCutToPool = [&](const std::vector<HighsInt>& inds,
-                                const std::vector<double>& vals, double rhs) {
-    pool_inds = inds;
-    pool_vals = vals;
-    for (double& v : pool_vals) v = -v;
-    cutpool.addCut(mip, pool_inds.data(), pool_vals.data(),
-                   static_cast<HighsInt>(pool_inds.size()), -rhs,
-                   /*integral=*/false, /*propagate=*/false,
-                   /*extractCliques=*/false);
-    ++gstats.pooled;
-  };
-  // Phase-aware sink: while probing, cuts wait in the buffer so that NOTHING
-  // reaches the pool before the margin-death regime is known (see header).
-  auto poolGlobalCut = [&](std::vector<HighsInt> inds,
-                           std::vector<double> vals, double rhs) {
-    switch (globalize_phase_) {
-      case GlobalizePhase::kProbing:
-        gbuf_inds_.push_back(std::move(inds));
-        gbuf_vals_.push_back(std::move(vals));
-        gbuf_rhs_.push_back(rhs);
-        break;
-      case GlobalizePhase::kActive:
-        addGlobalCutToPool(inds, vals, rhs);
-        break;
-      case GlobalizePhase::kDisabled:
-        break;
-    }
-  };
-  // Regime decision once the probing window closes: flush the buffer when
-  // healthy, discard it when the margin-death rate marks a non-transferring
-  // family.
-  auto decideGlobalizePhase = [&]() {
-    if (globalize_phase_ != GlobalizePhase::kProbing ||
-        globalize_attempts_ < kGlobalizeMinAttempts)
-      return;
-    if (globalize_margin_dead_ >
-        globalizeMaxMarginDead() * globalize_attempts_) {
-      globalize_phase_ = GlobalizePhase::kDisabled;
-    } else {
-      globalize_phase_ = GlobalizePhase::kActive;
-      for (size_t i = 0; i < gbuf_inds_.size(); ++i)
-        addGlobalCutToPool(gbuf_inds_[i], gbuf_vals_[i], gbuf_rhs_[i]);
-    }
-    gbuf_inds_.clear();
-    gbuf_vals_.clear();
-    gbuf_rhs_.clear();
-    gbuf_inds_.shrink_to_fit();
-    gbuf_vals_.shrink_to_fit();
-    gbuf_rhs_.shrink_to_fit();
-  };
   std::vector<Candidate> candidates;
   if (!atRoot) candidates.reserve(violated.size());
 
