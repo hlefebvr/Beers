@@ -22,6 +22,7 @@
 #include "mip/HighsTableauSeparator.h"
 #include "mip/HighsTransformedLp.h"
 #include "mip/HighsComplementarityCuts.h"
+#include "mip/HighsProductMcCormickCuts.h"
 
 HighsSeparation::HighsSeparation(const HighsMipSolver& mipsolver) {
   if (mipsolver.analysis_.analyse_mip_time) {
@@ -43,6 +44,12 @@ HighsSeparation::HighsSeparation(const HighsMipSolver& mipsolver) {
              mipsolver.options_mip_->mip_complementarity_cut_frequency > 0) {
     separators.emplace_back(new HighsComplementarityCuts(mipsolver));
   }
+  // Lazy McCormick separation for registered bilinear product links: a
+  // generic separator, independent of the complementarity machinery, that
+  // fires only when links are present (the wrapper registers them for the
+  // strong-duality z variables under the auto-SD lazy mode).
+  if (!mipsolver.model_->product_triples_.empty())
+    separators.emplace_back(new HighsProductMcCormickCuts(mipsolver));
 }
 
 HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,

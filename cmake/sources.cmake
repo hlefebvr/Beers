@@ -384,6 +384,7 @@ set(highs_sources
     mip/HighsSeparator.cpp
     mip/HighsTableauSeparator.cpp
     mip/HighsComplementarityCuts.cpp
+    mip/HighsProductMcCormickCuts.cpp
     mip/HighsTransformedLp.cpp
     model/HighsHessian.cpp
     model/HighsHessianUtils.cpp
@@ -512,6 +513,7 @@ set(highs_headers
     mip/HighsSeparator.h
     mip/HighsTableauSeparator.h
     mip/HighsComplementarityCuts.h
+    mip/HighsProductMcCormickCuts.h
     mip/HighsTransformedLp.h
     mip/MipTimer.h
     model/HighsHessian.h

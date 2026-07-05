@@ -1,0 +1,172 @@
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+/*                                                                       */
+/*    This file is part of the HiGHS linear optimization suite           */
+/*                                                                       */
+/*    Available as open-source under the MIT License                     */
+/*                                                                       */
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+/**@file mip/HighsProductMcCormickCuts.cpp
+ * @brief Lazy McCormick separation for registered bilinear product links.
+ */
+
+#include "mip/HighsProductMcCormickCuts.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <map>
+#include <vector>
+
+#include "Highs.h"
+#include "lp_data/HConst.h"
+#include "mip/HighsCutPool.h"
+#include "mip/HighsLpRelaxation.h"
+#include "mip/HighsMipSolverData.h"
+
+// Reject a facet whose coefficient dynamism (max/min |a|) exceeds this.
+static double productCutMaxDynamism() {
+  static double v = [] {
+    const char* p = std::getenv("HIGHS_PRODUCT_CUT_DYN");
+    return p ? std::atof(p) : 1e8;
+  }();
+  return v;
+}
+
+void HighsProductMcCormickCuts::separateLpSolution(
+    HighsLpRelaxation& lpRelaxation, HighsLpAggregator& /*lpAggregator*/,
+    HighsTransformedLp& /*transLp*/, HighsCutPool& cutpool) {
+  const HighsMipSolver& mip = lpRelaxation.getMipSolver();
+  const auto& triples = mip.model_->product_triples_;
+  if (triples.empty()) return;
+
+  static const bool enabled = [] {
+    const char* p = std::getenv("HIGHS_PRODUCT_CUTS");
+    return !p || std::atoi(p) != 0;
+  }();
+  if (!enabled) return;
+
+  // Product-triple indices refer to the original model and are not remapped
+  // by presolve, so the separator only runs on the unpresolved model (the
+  // wrapper disables presolve when links are registered).
+  if (mip.model_ != mip.orig_model_) return;
+
+  Highs& lp = lpRelaxation.getLpSolver();
+  const HighsSolution& sol = lp.getSolution();
+  if ((HighsInt)sol.col_value.size() < mip.numCol()) return;
+
+  const HighsInt numCol = mip.numCol();
+  const double feastol = mip.mipdata_->feastol;
+  const bool atRoot = (mip.mipdata_->num_nodes == 0);
+
+  // Box comes from the current domain: global at the root / when separating
+  // on mipdata.domain (pooled, globally/optimality valid), node-local at
+  // interior nodes (added as local cuts).
+  const HighsDomain& dom = mip.mipdata_->domain;
+  if ((HighsInt)dom.col_lower_.size() < numCol) return;
+  const std::vector<double>& clo = dom.col_lower_;
+  const std::vector<double>& cup = dom.col_upper_;
+
+  const HighsInt cut_limit =
+      mip.options_mip_->mip_complementarity_cut_limit > 0
+          ? mip.options_mip_->mip_complementarity_cut_limit
+          : 10;
+  if (atRoot &&
+      cutpool.getNumAvailableCuts() > mip.options_mip_->mip_pool_soft_limit)
+    return;
+
+  std::vector<HighsInt> cut_inds;
+  std::vector<double> cut_vals;
+  HighsInt cutsAdded = 0;
+
+  // Emit one overestimator facet:  z - a_u*u - sum a_w*w_j <= rhs, given at
+  // the current point the violation was already checked.  Column-keyed
+  // accumulation folds coincident indices (u appearing in the expression,
+  // etc.).  Returns false on a numerically unreliable facet.
+  auto emitFacet = [&](HighsInt z_col, HighsInt u_col, double a_u,
+                       const std::vector<HighsInt>& e_idx,
+                       const std::vector<double>& e_val, double a_w_scale,
+                       double rhs) -> bool {
+    std::map<HighsInt, double> coeff;
+    coeff[z_col] += 1.0;
+    coeff[u_col] += -a_u;
+    for (size_t k = 0; k < e_idx.size(); ++k)
+      coeff[e_idx[k]] += -a_w_scale * e_val[k];
+
+    cut_inds.clear();
+    cut_vals.clear();
+    double maxc = 0.0, minc = kHighsInf;
+    for (const auto& [c, v] : coeff) {
+      if (std::abs(v) <= 1e-11) continue;
+      cut_inds.push_back(c);
+      cut_vals.push_back(v);
+      maxc = std::max(maxc, std::abs(v));
+      minc = std::min(minc, std::abs(v));
+    }
+    if (cut_inds.empty()) return false;
+    if (maxc > minc * productCutMaxDynamism()) return false;
+
+    if (atRoot) {
+      cutpool.addCut(mip, cut_inds.data(), cut_vals.data(),
+                     static_cast<HighsInt>(cut_inds.size()), rhs,
+                     /*integral=*/false, /*propagate=*/false,
+                     /*extractCliques=*/false);
+    } else {
+      lpRelaxation.addLocalCut(cut_inds.data(), cut_vals.data(),
+                               static_cast<HighsInt>(cut_inds.size()), rhs);
+    }
+    ++cutsAdded;
+    return true;
+  };
+
+  for (const auto& t : triples) {
+    if (cutsAdded >= cut_limit) break;
+    if (t.z_col < 0 || t.z_col >= numCol || t.u_col < 0 || t.u_col >= numCol)
+      continue;
+
+    // Expression activity bounds [wlo, whi] over the current box.
+    double wlo = 0.0, whi = 0.0;
+    bool bad = false;
+    for (size_t k = 0; k < t.expr_index.size(); ++k) {
+      const HighsInt c = t.expr_index[k];
+      if (c < 0 || c >= numCol) {
+        bad = true;
+        break;
+      }
+      const double v = t.expr_value[k];
+      const double lo_term = v > 0 ? v * clo[c] : v * cup[c];
+      const double hi_term = v > 0 ? v * cup[c] : v * clo[c];
+      wlo = (std::abs(lo_term) >= kHighsInf || std::abs(wlo) >= kHighsInf)
+                ? -kHighsInf
+                : wlo + lo_term;
+      whi = (std::abs(hi_term) >= kHighsInf || std::abs(whi) >= kHighsInf)
+                ? kHighsInf
+                : whi + hi_term;
+    }
+    if (bad) continue;
+
+    const double ulo = clo[t.u_col];
+    const double uhi = cup[t.u_col];
+
+    // Values at the current LP point.
+    const double z_val = sol.col_value[t.z_col];
+    const double u_val = sol.col_value[t.u_col];
+    double w_val = 0.0;
+    for (size_t k = 0; k < t.expr_index.size(); ++k)
+      w_val += t.expr_value[k] * sol.col_value[t.expr_index[k]];
+
+    // OE1: z <= uhi*w + wlo*u - uhi*wlo
+    if (uhi < kHighsInf && wlo > -kHighsInf) {
+      const double bound = uhi * w_val + wlo * u_val - uhi * wlo;
+      if (z_val > bound + feastol)
+        emitFacet(t.z_col, t.u_col, /*a_u=*/wlo, t.expr_index, t.expr_value,
+                  /*a_w_scale=*/uhi, /*rhs=*/-uhi * wlo);
+    }
+    // OE2: z <= ulo*w + whi*u - ulo*whi
+    if (cutsAdded < cut_limit && ulo > -kHighsInf && whi < kHighsInf) {
+      const double bound = ulo * w_val + whi * u_val - ulo * whi;
+      if (z_val > bound + feastol)
+        emitFacet(t.z_col, t.u_col, /*a_u=*/whi, t.expr_index, t.expr_value,
+                  /*a_w_scale=*/ulo, /*rhs=*/-ulo * whi);
+    }
+  }
+}
