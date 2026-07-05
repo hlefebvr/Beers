@@ -1127,6 +1127,14 @@ class Highs {
   HighsStatus clearComplementarityData();
 
   /**
+   * @brief Install a strong-duality projected-cut template (see
+   * HighsLp::sd_template_): the base linear form + per-link data from which
+   * HighsSdProjectedCuts separates z-free McCormick cuts on demand.  Indices
+   * are this model's columns; requires presolve/restarts off (no remap yet).
+   */
+  HighsStatus setSdTemplate(const HighsLp::HighsSdTemplate& tmpl);
+
+  /**
    * @brief Registers a row-based complementarity pair (row, lam_col): the
    * residual of inequality `row` is complementary to dual column `lam_col`.
    * Branching forces the row to equality or fixes lam_col to zero, with no

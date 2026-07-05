@@ -78,6 +78,31 @@ class HighsLp {
   };
   std::vector<HighsProductTriple> product_triples_;
 
+  // Strong-duality projected-cut template (z-free lazy SD separation).
+  // The valid inequality  base'v + sum_i u_i*(expr_i . x) >= 0  is
+  // linearized WITHOUT auxiliary z columns: a separator picks, per link and
+  // per LP point, the pointwise-tighter McCormick overestimator of the
+  // bilinear term u_i*(expr_i . x) and assembles a single linear cut
+  // base + sum_i OE_i >= 0 (valid for any selection since each OE
+  // dominates its term).  Only the base linear form and the per-link data
+  // are stored -- no z columns, no lin_sd row, no product links -- so the
+  // model and presolve are untouched and the separator self-gates by
+  // violation.  See HighsSdProjectedCuts.
+  struct HighsSdLink {
+    HighsInt u_col;                 // the multiplier column (lambda_i)
+    std::vector<HighsInt> expr_index;
+    std::vector<double> expr_value; // expr_i = a'x
+    double expr_lb = -kHighsInf;    // valid bounds on expr_i (e.g. root LP)
+    double expr_ub = kHighsInf;
+  };
+  struct HighsSdTemplate {
+    std::vector<HighsInt> base_index;  // base linear form over columns
+    std::vector<double> base_value;
+    double base_const = 0.0;
+    std::vector<HighsSdLink> links;
+  };
+  HighsSdTemplate sd_template_;
+
   // Seeded cuts a'x <= rhs, FEASIBILITY-valid in THIS model's column space.
   // They are remapped into the presolved space after each presolve round
   // (from the MIP solver's orig_model_, like the complementarity pairs) and

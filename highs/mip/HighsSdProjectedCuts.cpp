@@ -1,0 +1,179 @@
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+/*                                                                       */
+/*    This file is part of the HiGHS linear optimization suite           */
+/*                                                                       */
+/*    Available as open-source under the MIT License                     */
+/*                                                                       */
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+/**@file mip/HighsSdProjectedCuts.cpp
+ * @brief z-free lazy separation of a strong-duality projected cut.
+ */
+
+#include "mip/HighsSdProjectedCuts.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <map>
+#include <vector>
+
+#include "Highs.h"
+#include "lp_data/HConst.h"
+#include "mip/HighsCutPool.h"
+#include "mip/HighsLpRelaxation.h"
+#include "mip/HighsMipSolverData.h"
+
+static double sdProjCutMaxDynamism() {
+  static double v = [] {
+    const char* p = std::getenv("HIGHS_SD_PROJ_DYN");
+    return p ? std::atof(p) : 1e8;
+  }();
+  return v;
+}
+
+void HighsSdProjectedCuts::separateLpSolution(
+    HighsLpRelaxation& lpRelaxation, HighsLpAggregator& /*lpAggregator*/,
+    HighsTransformedLp& /*transLp*/, HighsCutPool& cutpool) {
+  const HighsMipSolver& mip = lpRelaxation.getMipSolver();
+  const HighsLp::HighsSdTemplate& tmpl = mip.model_->sd_template_;
+  if (tmpl.links.empty() && tmpl.base_index.empty()) return;
+
+  static const bool enabled = [] {
+    const char* p = std::getenv("HIGHS_SD_PROJ_CUTS");
+    return !p || std::atoi(p) != 0;
+  }();
+  if (!enabled) return;
+
+  // Template indices refer to the original model and are not remapped by
+  // presolve (Stage A: the wrapper runs presolve off when it installs a
+  // template).
+  if (mip.model_ != mip.orig_model_) return;
+
+  Highs& lp = lpRelaxation.getLpSolver();
+  const HighsSolution& sol = lp.getSolution();
+  const HighsInt numCol = mip.numCol();
+  if ((HighsInt)sol.col_value.size() < numCol) return;
+
+  const double feastol = mip.mipdata_->feastol;
+  const bool atRoot = (mip.mipdata_->num_nodes == 0);
+  // Node-level re-derivation churns (the z-free relaxation violates the SD
+  // inequality almost everywhere, so a cut is separated every node);
+  // default to root-only pooling and let the pool re-select/age, as the
+  // globalized cuts do.  HIGHS_SD_PROJ_NODE=1 re-enables node separation.
+  static const bool node_ok = [] {
+    const char* p = std::getenv("HIGHS_SD_PROJ_NODE");
+    return p && std::atoi(p) != 0;
+  }();
+  if (!atRoot && !node_ok) return;
+  if (atRoot &&
+      cutpool.getNumAvailableCuts() > mip.options_mip_->mip_pool_soft_limit)
+    return;
+
+  const HighsDomain& dom = mip.mipdata_->domain;
+  if ((HighsInt)dom.col_lower_.size() < numCol) return;
+  const std::vector<double>& clo = dom.col_lower_;
+  const std::vector<double>& cup = dom.col_upper_;
+
+  // Assemble the cut  coeff'v + constant >= 0  in a column-keyed map,
+  // starting from the base linear form.
+  std::map<HighsInt, double> coeff;
+  double constant = tmpl.base_const;
+  for (size_t k = 0; k < tmpl.base_index.size(); ++k)
+    coeff[tmpl.base_index[k]] += tmpl.base_value[k];
+
+  // Per link: choose the pointwise-tighter overestimator of u*(expr) and
+  // fold it in.  Every link must contribute a valid (finite) OE, else the
+  // bilinear term is unbounded and no valid linear cut exists this round.
+  bool ok = true;
+  for (const auto& link : tmpl.links) {
+    if (link.u_col < 0 || link.u_col >= numCol) {
+      ok = false;
+      break;
+    }
+    // expr activity bounds over the current box, tightened by the supplied
+    // (e.g. root-LP) bounds -- both valid, take the tightest.
+    double wlo = 0.0, whi = 0.0, w_val = 0.0;
+    bool bad = false;
+    for (size_t k = 0; k < link.expr_index.size(); ++k) {
+      const HighsInt c = link.expr_index[k];
+      if (c < 0 || c >= numCol) {
+        bad = true;
+        break;
+      }
+      const double a = link.expr_value[k];
+      const double lo_t = a > 0 ? a * clo[c] : a * cup[c];
+      const double hi_t = a > 0 ? a * cup[c] : a * clo[c];
+      wlo = (std::abs(lo_t) >= kHighsInf || std::abs(wlo) >= kHighsInf)
+                ? -kHighsInf : wlo + lo_t;
+      whi = (std::abs(hi_t) >= kHighsInf || std::abs(whi) >= kHighsInf)
+                ? kHighsInf : whi + hi_t;
+      w_val += a * sol.col_value[c];
+    }
+    if (bad) {
+      ok = false;
+      break;
+    }
+    if (link.expr_ub < whi) whi = link.expr_ub;
+    if (link.expr_lb > wlo) wlo = link.expr_lb;
+
+    const double ulo = clo[link.u_col];
+    const double uhi = cup[link.u_col];
+    const double u_val = sol.col_value[link.u_col];
+
+    // OE1: u*w <= uhi*w + wlo*u - uhi*wlo   (needs uhi, wlo finite)
+    // OE2: u*w <= ulo*w + whi*u - ulo*whi   (needs ulo, whi finite)
+    const bool have1 = uhi < kHighsInf && wlo > -kHighsInf;
+    const bool have2 = ulo > -kHighsInf && whi < kHighsInf;
+    if (!have1 && !have2) {
+      ok = false;  // term unbounded -> no valid linear cut
+      break;
+    }
+    const double v1 = have1 ? uhi * w_val + wlo * u_val - uhi * wlo : kHighsInf;
+    const double v2 = have2 ? ulo * w_val + whi * u_val - ulo * whi : kHighsInf;
+
+    // Fold in the tighter (smaller) overestimator at the current point.
+    if (have1 && (!have2 || v1 <= v2)) {
+      for (size_t k = 0; k < link.expr_index.size(); ++k)
+        coeff[link.expr_index[k]] += uhi * link.expr_value[k];
+      coeff[link.u_col] += wlo;
+      constant += -uhi * wlo;
+    } else {
+      for (size_t k = 0; k < link.expr_index.size(); ++k)
+        coeff[link.expr_index[k]] += ulo * link.expr_value[k];
+      coeff[link.u_col] += whi;
+      constant += -ulo * whi;
+    }
+  }
+  if (!ok) return;
+
+  // Cut is  coeff'v + constant >= 0.  Violation at v* :
+  //   act = coeff'v* + constant < -feastol.
+  double act = constant;
+  for (const auto& [c, v] : coeff)
+    if (std::abs(v) > 1e-11) act += v * sol.col_value[c];
+  if (act >= -feastol) return;  // satisfied -- self-gate, add nothing
+
+  // Pool form  a'v <= rhs :  (-coeff)'v <= constant.
+  std::vector<HighsInt> inds;
+  std::vector<double> vals;
+  double maxc = 0.0, minc = kHighsInf;
+  for (const auto& [c, v] : coeff) {
+    if (std::abs(v) <= 1e-11) continue;
+    inds.push_back(c);
+    vals.push_back(-v);
+    maxc = std::max(maxc, std::abs(v));
+    minc = std::min(minc, std::abs(v));
+  }
+  if (inds.empty()) return;
+  if (maxc > minc * sdProjCutMaxDynamism()) return;
+
+  if (atRoot) {
+    cutpool.addCut(mip, inds.data(), vals.data(),
+                   static_cast<HighsInt>(inds.size()), constant,
+                   /*integral=*/false, /*propagate=*/false,
+                   /*extractCliques=*/false);
+  } else {
+    lpRelaxation.addLocalCut(inds.data(), vals.data(),
+                             static_cast<HighsInt>(inds.size()), constant);
+  }
+}

@@ -222,6 +222,7 @@ void HighsLp::clear() {
   this->complementarity_row_pairs_.clear();
   this->product_triples_.clear();
   this->seeded_cuts_.clear();
+  this->sd_template_ = HighsSdTemplate();
 
   this->col_hash_.clear();
   this->row_hash_.clear();

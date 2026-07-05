@@ -23,6 +23,7 @@
 #include "mip/HighsTransformedLp.h"
 #include "mip/HighsComplementarityCuts.h"
 #include "mip/HighsProductMcCormickCuts.h"
+#include "mip/HighsSdProjectedCuts.h"
 
 HighsSeparation::HighsSeparation(const HighsMipSolver& mipsolver) {
   if (mipsolver.analysis_.analyse_mip_time) {
@@ -50,6 +51,10 @@ HighsSeparation::HighsSeparation(const HighsMipSolver& mipsolver) {
   // strong-duality z variables under the auto-SD lazy mode).
   if (!mipsolver.model_->product_triples_.empty())
     separators.emplace_back(new HighsProductMcCormickCuts(mipsolver));
+  // z-free strong-duality projected cuts: active when a template is present
+  // (installed by the wrapper's lazy-SD mode).  Self-gates by violation.
+  if (!mipsolver.model_->sd_template_.links.empty())
+    separators.emplace_back(new HighsSdProjectedCuts(mipsolver));
 }
 
 HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
