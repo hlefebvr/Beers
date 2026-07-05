@@ -94,6 +94,14 @@ class HighsLp {
     std::vector<double> expr_value; // expr_i = a'x
     double expr_lb = -kHighsInf;    // valid bounds on expr_i (e.g. root LP)
     double expr_ub = kHighsInf;
+    // Valid bounds on u_i from the dual-feasibility relaxation (e.g. root
+    // LP min/max of lambda_i), used as the tightest-with-domain McCormick
+    // u-box.  These matter as much as the expr bounds: with the loose
+    // domain box [0, +inf] the overestimator collapses to Cix_max*u, which
+    // weak duality dominates -- the LP-optimized u_lb (often > 0 from
+    // stationarity) and u_ub are what make the cut bite.
+    double u_lb = -kHighsInf;
+    double u_ub = kHighsInf;
   };
   struct HighsSdTemplate {
     std::vector<HighsInt> base_index;  // base linear form over columns

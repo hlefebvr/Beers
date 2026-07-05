@@ -144,8 +144,11 @@ void HighsSdProjectedCuts::separateLpSolution(
     if (link.expr_ub < whi) whi = link.expr_ub;
     if (link.expr_lb > wlo) wlo = link.expr_lb;
 
-    const double ulo = clo[link.u_col];
-    const double uhi = cup[link.u_col];
+    // u-box: tightest of the live domain and the LP-supplied bounds.
+    double ulo = clo[link.u_col];
+    double uhi = cup[link.u_col];
+    if (link.u_lb > ulo) ulo = link.u_lb;
+    if (link.u_ub < uhi) uhi = link.u_ub;
     const double u_val = sol.col_value[link.u_col];
 
     // OE1: u*w <= uhi*w + wlo*u - uhi*wlo   (needs uhi, wlo finite)
