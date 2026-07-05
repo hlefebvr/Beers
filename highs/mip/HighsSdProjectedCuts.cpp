@@ -64,10 +64,13 @@ void HighsSdProjectedCuts::separateLpSolution(
   }();
   if (!enabled) return;
 
-  // Template indices refer to the original model and are not remapped by
-  // presolve (Stage A: the wrapper runs presolve off when it installs a
-  // template).
-  if (mip.model_ != mip.orig_model_) return;
+  // Template indices are original-space and not remapped by presolve.  The
+  // solving model_ is a copy of orig_model_ with IDENTICAL column indexing
+  // when presolve is off (the mode's precondition), so the indices are
+  // valid against model_'s solution/domain even though model_ != orig_model_
+  // as pointers.  Guard on matching column count -- if presolve ever
+  // reduced columns, the indices would be invalid and we must not fire.
+  if (mip.model_->num_col_ != mip.orig_model_->num_col_) return;
 
   Highs& lp = lpRelaxation.getLpSolver();
   const HighsSolution& sol = lp.getSolution();
