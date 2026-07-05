@@ -2763,7 +2763,8 @@ HighsStatus Highs::addComplementarityPair(HighsInt s_col, HighsInt lam_col) {
 
 HighsStatus Highs::addProductTriple(HighsInt z_col, HighsInt u_col,
                                     HighsInt num_nz, const HighsInt* index,
-                                    const double* value) {
+                                    const double* value, double expr_lb,
+                                    double expr_ub) {
   if (z_col < 0 || z_col >= model_.lp_.num_col_ || u_col < 0 ||
       u_col >= model_.lp_.num_col_) {
     highsLogUser(options_.log_options, HighsLogType::kError,
@@ -2784,6 +2785,8 @@ HighsStatus Highs::addProductTriple(HighsInt z_col, HighsInt u_col,
     triple.expr_index.push_back(index[k]);
     triple.expr_value.push_back(value[k]);
   }
+  triple.expr_lb = expr_lb;
+  triple.expr_ub = expr_ub;
   model_.lp_.product_triples_.push_back(std::move(triple));
   return HighsStatus::kOk;
 }

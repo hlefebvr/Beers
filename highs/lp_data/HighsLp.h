@@ -68,6 +68,13 @@ class HighsLp {
     HighsInt u_col;
     std::vector<HighsInt> expr_index;
     std::vector<double> expr_value;
+    // Optional externally-supplied bounds on the expression a'x, e.g. from
+    // maximizing/minimizing it over the root relaxation (much tighter than
+    // interval arithmetic over the column box).  Valid at every node (the
+    // node relaxation is a subset), so a consumer takes the tightest of
+    // these and the live interval bounds.  +/-inf = not supplied.
+    double expr_lb = -kHighsInf;
+    double expr_ub = kHighsInf;
   };
   std::vector<HighsProductTriple> product_triples_;
 

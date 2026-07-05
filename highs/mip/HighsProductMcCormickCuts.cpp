@@ -144,6 +144,13 @@ void HighsProductMcCormickCuts::separateLpSolution(
     }
     if (bad) continue;
 
+    // Tighten with externally supplied expression bounds (e.g. root-LP
+    // max/min of a'x, far tighter than interval arithmetic and valid at
+    // every node since the node relaxation is a subset).  Both sources are
+    // valid, so take the tightest.
+    if (t.expr_ub < whi) whi = t.expr_ub;
+    if (t.expr_lb > wlo) wlo = t.expr_lb;
+
     const double ulo = clo[t.u_col];
     const double uhi = cup[t.u_col];
 

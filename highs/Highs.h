@@ -1105,7 +1105,9 @@ class Highs {
    */
   HighsStatus addProductTriple(HighsInt z_col, HighsInt u_col,
                                HighsInt num_nz, const HighsInt* index,
-                               const double* value);
+                               const double* value,
+                               double expr_lb = -kHighsInf,
+                               double expr_ub = kHighsInf);
 
   /**
    * @brief Register a seeded cut a'x <= rhs, FEASIBILITY-valid in the
