@@ -220,6 +220,8 @@ void HighsLp::clear() {
   this->integrality_.clear();
   this->complementarity_pairs_.clear();
   this->complementarity_row_pairs_.clear();
+  this->product_triples_.clear();
+  this->seeded_cuts_.clear();
 
   this->col_hash_.clear();
   this->row_hash_.clear();

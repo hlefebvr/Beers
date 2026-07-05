@@ -1108,6 +1108,23 @@ class Highs {
                                const double* value);
 
   /**
+   * @brief Register a seeded cut a'x <= rhs, FEASIBILITY-valid in the
+   * incumbent model's column space.  After each presolve round it is
+   * remapped into the presolved space and added to the global MIP cut
+   * pool (efficacy selection and aging decide its use); it is dropped if
+   * any support column was removed or linearly transformed by presolve.
+   */
+  HighsStatus addSeededCut(HighsInt num_nz, const HighsInt* index,
+                           const double* value, double rhs);
+
+  /**
+   * @brief Clears all complementarity metadata (column and row pairs,
+   * product triples, seeded cuts) from the incumbent model.  Use on model
+   * copies that must solve as plain LPs (side/bounding models).
+   */
+  HighsStatus clearComplementarityData();
+
+  /**
    * @brief Registers a row-based complementarity pair (row, lam_col): the
    * residual of inequality `row` is complementary to dual column `lam_col`.
    * Branching forces the row to equality or fixes lam_col to zero, with no

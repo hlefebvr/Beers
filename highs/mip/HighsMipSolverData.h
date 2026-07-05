@@ -318,6 +318,13 @@ struct HighsMipSolverData {
   // Remap complementarity_pairs_ indices from original to presolved column
   // space after presolve.  Pairs where either side was eliminated are dropped.
   void remapComplementarityPairs();
+
+  // Map the original model's seeded cuts (HighsLp::seeded_cuts_) into the
+  // presolved column space and add them to the global cut pool; a cut is
+  // dropped if any support column was removed or transformed by presolve.
+  // Called once, at the end of the first runSetup (restart rounds carry
+  // surviving pool cuts through the standard restart machinery).
+  void seedCutPool();
   void setupDomainPropagation();
   void saveReportMipSolution(const double new_upper_limit = -kHighsInf);
   void runSetup();

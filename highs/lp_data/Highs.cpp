@@ -2788,6 +2788,33 @@ HighsStatus Highs::addProductTriple(HighsInt z_col, HighsInt u_col,
   return HighsStatus::kOk;
 }
 
+HighsStatus Highs::addSeededCut(HighsInt num_nz, const HighsInt* index,
+                                const double* value, double rhs) {
+  HighsLp::HighsSeededCut cut;
+  cut.index.reserve(num_nz);
+  cut.value.reserve(num_nz);
+  for (HighsInt k = 0; k < num_nz; ++k) {
+    if (index[k] < 0 || index[k] >= model_.lp_.num_col_) {
+      highsLogUser(options_.log_options, HighsLogType::kError,
+                   "addSeededCut: index out of range\n");
+      return HighsStatus::kError;
+    }
+    cut.index.push_back(index[k]);
+    cut.value.push_back(value[k]);
+  }
+  cut.rhs = rhs;
+  model_.lp_.seeded_cuts_.push_back(std::move(cut));
+  return HighsStatus::kOk;
+}
+
+HighsStatus Highs::clearComplementarityData() {
+  model_.lp_.complementarity_pairs_.clear();
+  model_.lp_.complementarity_row_pairs_.clear();
+  model_.lp_.product_triples_.clear();
+  model_.lp_.seeded_cuts_.clear();
+  return HighsStatus::kOk;
+}
+
 HighsStatus Highs::addComplementarityRowPair(HighsInt row, HighsInt lam_col) {
   if (row < 0 || row >= model_.lp_.num_row_ || lam_col < 0 ||
       lam_col >= model_.lp_.num_col_) {

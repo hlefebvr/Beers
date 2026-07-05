@@ -248,6 +248,9 @@ class HighsPostsolveStack {
   HighsDataStack reductionValues;
   std::vector<std::pair<ReductionType, size_t>> reductions;
   std::vector<HighsInt> origColIndex;
+  // per ORIGINAL column: presolve applied a linear transform (see
+  // linearTransform / origColTransformed)
+  std::vector<uint8_t> origColTransformed_;
   std::vector<HighsInt> origRowIndex;
   std::vector<uint8_t> linearlyTransformable;
 
@@ -308,8 +311,21 @@ class HighsPostsolveStack {
   /// transform a column x by a linear mapping with a new column x'.
   /// I.e. substitute x = scale * x' + constant
   void linearTransform(HighsInt col, double scale, double constant) {
+    // Record the transform against the ORIGINAL column: consumers that map
+    // original-space data onto surviving presolved columns 1:1 (seeded
+    // cuts) must not treat a transformed column as identity-mapped.
+    if (origColIndex[col] >= 0 &&
+        origColIndex[col] < (HighsInt)origColTransformed_.size())
+      origColTransformed_[origColIndex[col]] = true;
     reductionValues.push(LinearTransform{scale, constant, origColIndex[col]});
     reductionAdded(ReductionType::kLinearTransform);
+  }
+
+  /// whether presolve applied a linear transform to this ORIGINAL column
+  /// (its surviving counterpart is then not an identity image)
+  bool origColTransformed(HighsInt origCol) const {
+    return origCol >= 0 && origCol < (HighsInt)origColTransformed_.size() &&
+           origColTransformed_[origCol];
   }
 
   template <typename RowStorageFormat, typename ColStorageFormat>
@@ -531,6 +547,14 @@ class HighsPostsolveStack {
     //        duplicateColIntegral});
 
     reductionAdded(ReductionType::kDuplicateColumn);
+
+    // The kept column absorbs the duplicate: its meaning changes, so it is
+    // no longer an identity image of its original (see origColTransformed).
+    if (origCol >= 0 && origCol < (HighsInt)origColTransformed_.size())
+      origColTransformed_[origCol] = true;
+    if (origDuplicateCol >= 0 &&
+        origDuplicateCol < (HighsInt)origColTransformed_.size())
+      origColTransformed_[origDuplicateCol] = true;
 
     // mark columns as not linearly transformable
     linearlyTransformable[origCol] = false;

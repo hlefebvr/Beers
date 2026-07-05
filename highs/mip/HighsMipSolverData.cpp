@@ -3249,6 +3249,58 @@ void HighsMipSolverData::setupDomainPropagation() {
 
   domain = HighsDomain(mipsolver);
   domain.computeRowActivities();
+
+  if (numRestarts == 0) seedCutPool();
+}
+
+void HighsMipSolverData::seedCutPool() {
+  const auto& orig_cuts = mipsolver.orig_model_->seeded_cuts_;
+  if (orig_cuts.empty()) return;
+
+  // origColIndex[presolved_col] = original_col; build the inverse (identity
+  // when presolve is off).
+  const HighsInt n_orig = mipsolver.orig_model_->num_col_;
+  const HighsInt n_pres = mipsolver.model_->num_col_;
+  const HighsInt* orig_col = postSolveStack.getOrigColsIndex();
+  std::vector<HighsInt> presolved_of(n_orig, -1);
+  for (HighsInt j = 0; j < n_pres; ++j) presolved_of[orig_col[j]] = j;
+
+  std::vector<HighsInt> inds;
+  std::vector<double> vals;
+  HighsInt kept = 0, dropped = 0;
+  for (const auto& cut : orig_cuts) {
+    inds.clear();
+    vals.clear();
+    bool ok = true;
+    for (size_t k = 0; k < cut.index.size(); ++k) {
+      const HighsInt oc = cut.index[k];
+      const HighsInt pc = (oc >= 0 && oc < n_orig) ? presolved_of[oc] : -1;
+      // Conservative: never map through a removed or transformed column --
+      // dropping a valid cut is safe, mapping one wrongly is not.
+      if (pc < 0 || postSolveStack.origColTransformed(oc)) {
+        ok = false;
+        break;
+      }
+      if (cut.value[k] == 0.0) continue;
+      inds.push_back(pc);
+      vals.push_back(cut.value[k]);
+    }
+    if (!ok || inds.empty()) {
+      ++dropped;
+      continue;
+    }
+    cutpool.addCut(mipsolver, inds.data(), vals.data(),
+                   static_cast<HighsInt>(inds.size()), cut.rhs,
+                   /*integral=*/false, /*propagate=*/false,
+                   /*extractCliques=*/false);
+    ++kept;
+  }
+  highsLogDev(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+              "seeded cuts: %d pooled, %d dropped by presolve mapping\n",
+              (int)kept, (int)dropped);
+  if (std::getenv("HBS_SEEDED_CUTS_LOG"))
+    std::fprintf(stderr, "[seeded-cuts] %d pooled, %d dropped\n", (int)kept,
+                 (int)dropped);
 }
 
 void HighsMipSolverData::saveReportMipSolution(const double new_upper_limit) {

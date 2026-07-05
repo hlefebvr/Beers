@@ -29,6 +29,7 @@ void HighsPostsolveStack::initializeIndexMaps(HighsInt numRow,
   std::iota(origColIndex.begin(), origColIndex.end(), 0);
 
   linearlyTransformable.resize(numCol, true);
+  origColTransformed_.assign(numCol, false);
 }
 
 void HighsPostsolveStack::compressIndexMaps(
