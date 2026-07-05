@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <map>
 #include <vector>
@@ -31,11 +32,30 @@ static double sdProjCutMaxDynamism() {
   return v;
 }
 
+// Diagnostic (HIGHS_SD_PROJ_STATS=1): how often the separator fired, how
+// many cuts it added, and how many were at the root vs nodes -- tells
+// churn (many node cuts) from a stable set (few, mostly root).
+struct SdProjStats {
+  long calls = 0, root_cuts = 0, node_cuts = 0, satisfied = 0;
+  const bool enabled = std::getenv("HIGHS_SD_PROJ_STATS") != nullptr;
+  ~SdProjStats() {
+    if (enabled && calls)
+      std::fprintf(stderr,
+                   "[sd-proj] calls %ld root-cuts %ld node-cuts %ld "
+                   "already-satisfied %ld\n",
+                   calls, root_cuts, node_cuts, satisfied);
+  }
+};
+static SdProjStats sdstats;
+
 void HighsSdProjectedCuts::separateLpSolution(
     HighsLpRelaxation& lpRelaxation, HighsLpAggregator& /*lpAggregator*/,
     HighsTransformedLp& /*transLp*/, HighsCutPool& cutpool) {
   const HighsMipSolver& mip = lpRelaxation.getMipSolver();
-  const HighsLp::HighsSdTemplate& tmpl = mip.model_->sd_template_;
+  // The template lives on orig_model_ (not copied into presolvedModel);
+  // this separator only runs with presolve off, so model_ == orig_model_
+  // and the original-space template indices are valid.
+  const HighsLp::HighsSdTemplate& tmpl = mip.orig_model_->sd_template_;
   if (tmpl.links.empty() && tmpl.base_index.empty()) return;
 
   static const bool enabled = [] {
@@ -60,14 +80,19 @@ void HighsSdProjectedCuts::separateLpSolution(
   // inequality almost everywhere, so a cut is separated every node);
   // default to root-only pooling and let the pool re-select/age, as the
   // globalized cuts do.  HIGHS_SD_PROJ_NODE=1 re-enables node separation.
+  // Node separation IS wanted here: with fixed root bounds the cut is not
+  // re-violated at children, but as redcost fixing tightens u and node
+  // domains tighten x, the re-derived (stronger) cut can cut the node
+  // point.  Default on; HIGHS_SD_PROJ_NODE=0 restricts to root.
   static const bool node_ok = [] {
     const char* p = std::getenv("HIGHS_SD_PROJ_NODE");
-    return p && std::atoi(p) != 0;
+    return !p || std::atoi(p) != 0;
   }();
   if (!atRoot && !node_ok) return;
   if (atRoot &&
       cutpool.getNumAvailableCuts() > mip.options_mip_->mip_pool_soft_limit)
     return;
+  ++sdstats.calls;
 
   const HighsDomain& dom = mip.mipdata_->domain;
   if ((HighsInt)dom.col_lower_.size() < numCol) return;
@@ -151,7 +176,10 @@ void HighsSdProjectedCuts::separateLpSolution(
   double act = constant;
   for (const auto& [c, v] : coeff)
     if (std::abs(v) > 1e-11) act += v * sol.col_value[c];
-  if (act >= -feastol) return;  // satisfied -- self-gate, add nothing
+  if (act >= -feastol) {  // satisfied -- self-gate, add nothing
+    ++sdstats.satisfied;
+    return;
+  }
 
   // Pool form  a'v <= rhs :  (-coeff)'v <= constant.
   std::vector<HighsInt> inds;
@@ -172,8 +200,10 @@ void HighsSdProjectedCuts::separateLpSolution(
                    static_cast<HighsInt>(inds.size()), constant,
                    /*integral=*/false, /*propagate=*/false,
                    /*extractCliques=*/false);
+    ++sdstats.root_cuts;
   } else {
     lpRelaxation.addLocalCut(inds.data(), vals.data(),
                              static_cast<HighsInt>(inds.size()), constant);
+    ++sdstats.node_cuts;
   }
 }

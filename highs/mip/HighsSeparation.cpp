@@ -5,6 +5,8 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+#include <cstdio>
+#include <cstdlib>
 #include "mip/HighsSeparation.h"
 
 #include <algorithm>
@@ -53,7 +55,9 @@ HighsSeparation::HighsSeparation(const HighsMipSolver& mipsolver) {
     separators.emplace_back(new HighsProductMcCormickCuts(mipsolver));
   // z-free strong-duality projected cuts: active when a template is present
   // (installed by the wrapper's lazy-SD mode).  Self-gates by violation.
-  if (!mipsolver.model_->sd_template_.links.empty())
+  // Template lives on orig_model_ (it is not copied to presolvedModel);
+  // the separator only runs with presolve off, where model_ == orig_model_.
+  if (!mipsolver.orig_model_->sd_template_.links.empty())
     separators.emplace_back(new HighsSdProjectedCuts(mipsolver));
 }
 
