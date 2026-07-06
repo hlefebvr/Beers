@@ -156,60 +156,96 @@ void HighsSdProjectedCuts::separateLpSolution(
     if (link.u_ub < uhi) uhi = link.u_ub;
     const double u_val = sol.col_value[link.u_col];
 
-    // McCormick UNDERestimators of u*w:
-    //   UE1 = ulo*w + wlo*u - ulo*wlo   (needs ulo, wlo finite)
-    //   UE2 = uhi*w + whi*u - uhi*whi   (needs uhi, whi finite)
-    const bool have1 = ulo > -kHighsInf && wlo > -kHighsInf;
-    const bool have2 = uhi < kHighsInf && whi < kHighsInf;
-    if (!have1 && !have2) {
-      ok = false;  // no finite underestimator -> no valid linear cut
-      break;
-    }
-    const double v1 = have1 ? ulo * w_val + wlo * u_val - ulo * wlo : -kHighsInf;
-    const double v2 = have2 ? uhi * w_val + whi * u_val - uhi * whi : -kHighsInf;
-
-    // Fold in the LARGER (tighter) underestimator at the current point.
-    if (have1 && (!have2 || v1 >= v2)) {
-      for (size_t k = 0; k < link.expr_index.size(); ++k)
-        coeff[link.expr_index[k]] += ulo * link.expr_value[k];
-      coeff[link.u_col] += wlo;
-      constant += -ulo * wlo;
+    // McCormick estimator of z = u*w folded into the SD-cut LHS.  Two
+    // variants, chosen by HIGHS_SD_PROJ_OVER, so the harness (validity at
+    // the feasible reference) + the root-bound measurement decide which is
+    // correct rather than a hand-derived sign:
+    //
+    //   default (underestimator, LHS = base + sum UE, cut LHS <= 0)
+    //   OVER=1  (overestimator, matching static -R's first OE:
+    //            z <= whi*u + ulo*w - ulo*whi ; cut base + sum OE >= 0)
+    static const bool over = [] {
+      const char* p = std::getenv("HIGHS_SD_PROJ_OVER");
+      return p && std::atoi(p) != 0;
+    }();
+    if (!over) {
+      // UNDERestimators: UE1=ulo*w+wlo*u-ulo*wlo, UE2=uhi*w+whi*u-uhi*whi.
+      const bool h1 = ulo > -kHighsInf && wlo > -kHighsInf;
+      const bool h2 = uhi < kHighsInf && whi < kHighsInf;
+      if (!h1 && !h2) { ok = false; break; }
+      const double v1 = h1 ? ulo * w_val + wlo * u_val - ulo * wlo : -kHighsInf;
+      const double v2 = h2 ? uhi * w_val + whi * u_val - uhi * whi : -kHighsInf;
+      if (h1 && (!h2 || v1 >= v2)) {
+        for (size_t k = 0; k < link.expr_index.size(); ++k)
+          coeff[link.expr_index[k]] += ulo * link.expr_value[k];
+        coeff[link.u_col] += wlo;
+        constant += -ulo * wlo;
+      } else {
+        for (size_t k = 0; k < link.expr_index.size(); ++k)
+          coeff[link.expr_index[k]] += uhi * link.expr_value[k];
+        coeff[link.u_col] += whi;
+        constant += -uhi * whi;
+      }
     } else {
-      for (size_t k = 0; k < link.expr_index.size(); ++k)
-        coeff[link.expr_index[k]] += uhi * link.expr_value[k];
-      coeff[link.u_col] += whi;
-      constant += -uhi * whi;
+      // OVERestimators (static -R form): z <= OE.
+      //   OE1 = uhi*w + wlo*u - uhi*wlo   (needs uhi, wlo finite)
+      //   OE2 = whi*u + ulo*w - ulo*whi   (needs ulo, whi finite; -R's first)
+      const bool h1 = uhi < kHighsInf && wlo > -kHighsInf;
+      const bool h2 = ulo > -kHighsInf && whi < kHighsInf;
+      if (!h1 && !h2) { ok = false; break; }
+      const double v1 = h1 ? uhi * w_val + wlo * u_val - uhi * wlo : kHighsInf;
+      const double v2 = h2 ? whi * u_val + ulo * w_val - ulo * whi : kHighsInf;
+      if (h1 && (!h2 || v1 <= v2)) {
+        for (size_t k = 0; k < link.expr_index.size(); ++k)
+          coeff[link.expr_index[k]] += wlo * link.expr_value[k];
+        coeff[link.u_col] += uhi;
+        constant += -uhi * wlo;
+      } else {
+        for (size_t k = 0; k < link.expr_index.size(); ++k)
+          coeff[link.expr_index[k]] += ulo * link.expr_value[k];
+        coeff[link.u_col] += whi;
+        constant += -ulo * whi;
+      }
     }
   }
   if (!ok) return;
 
-  // LHS(v*) = coeff'v* + constant.  Cut is LHS <= 0; violated if LHS > tol.
+  // Underestimator: cut is (base + sum UE) <= 0, violated if LHS > tol.
+  // Overestimator: cut is (base + sum OE) >= 0, violated if LHS < -tol.
+  static const bool over_sign = [] {
+    const char* p = std::getenv("HIGHS_SD_PROJ_OVER");
+    return p && std::atoi(p) != 0;
+  }();
   double act = constant;
   for (const auto& [c, v] : coeff)
     if (std::abs(v) > 1e-11) act += v * sol.col_value[c];
-  if (act <= feastol) {  // not violated -- self-gate, add nothing
+  const bool violated = over_sign ? (act < -feastol) : (act > feastol);
+  if (!violated) {  // self-gate, add nothing
     ++sdstats.satisfied;
     return;
   }
 
-  // Pool form a'v <= rhs:  coeff'v <= -constant.
+  // Cut LHS = coeff'v + constant.  Pool stores a'v <= rhs.
+  //   underestimator: LHS <= 0  ->  coeff'v <= -constant   (a=coeff)
+  //   overestimator:  LHS >= 0  ->  -coeff'v <= constant   (a=-coeff)
+  const double sgn = over_sign ? -1.0 : 1.0;
   std::vector<HighsInt> inds;
   std::vector<double> vals;
   double maxc = 0.0, minc = kHighsInf;
   for (const auto& [c, v] : coeff) {
     if (std::abs(v) <= 1e-11) continue;
     inds.push_back(c);
-    vals.push_back(v);
+    vals.push_back(sgn * v);
     maxc = std::max(maxc, std::abs(v));
     minc = std::min(minc, std::abs(v));
   }
   if (inds.empty()) return;
   if (maxc > minc * sdProjCutMaxDynamism()) return;
+  const double rhs = sgn * (-constant);
 
   // Per-cut validity check against a known bilevel-feasible reference
-  // (HIGHS_COMPL_CUT_CHECK_SOL): the cut coeff'v <= -constant MUST hold
-  // there.  A violation means the cut is invalid (a derivation bug) -- do
-  // not add it, and shout.
+  // (HIGHS_COMPL_CUT_CHECK_SOL): the cut a'v <= rhs MUST hold there.  A
+  // violation means the cut is invalid (a derivation bug) -- don't add it.
   static const std::vector<double>& ref = [] () -> const std::vector<double>& {
     static std::vector<double> r;
     if (const char* p = std::getenv("HIGHS_COMPL_CUT_CHECK_SOL")) {
@@ -220,12 +256,13 @@ void HighsSdProjectedCuts::separateLpSolution(
     return r;
   }();
   if ((HighsInt)ref.size() >= numCol) {
-    double lhs = constant;
+    double lhs = 0.0;
     for (size_t i = 0; i < inds.size(); ++i) lhs += vals[i] * ref[inds[i]];
-    if (lhs > 1e-6) {
+    if (lhs > rhs + 1e-6) {
       std::fprintf(stderr,
                    "[sd-proj] INVALID cut: violates reference by %.3g "
-                   "(atRoot=%d) -- not adding\n", lhs, (int)atRoot);
+                   "(atRoot=%d over=%d) -- not adding\n",
+                   lhs - rhs, (int)atRoot, (int)over_sign);
       ++sdstats.invalid;
       return;
     }
@@ -233,13 +270,13 @@ void HighsSdProjectedCuts::separateLpSolution(
 
   if (atRoot) {
     cutpool.addCut(mip, inds.data(), vals.data(),
-                   static_cast<HighsInt>(inds.size()), -constant,
+                   static_cast<HighsInt>(inds.size()), rhs,
                    /*integral=*/false, /*propagate=*/false,
                    /*extractCliques=*/false);
     ++sdstats.root_cuts;
   } else {
     lpRelaxation.addLocalCut(inds.data(), vals.data(),
-                             static_cast<HighsInt>(inds.size()), -constant);
+                             static_cast<HighsInt>(inds.size()), rhs);
     ++sdstats.node_cuts;
   }
 }
