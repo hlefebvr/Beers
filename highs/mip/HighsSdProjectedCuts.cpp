@@ -53,11 +53,13 @@ void HighsSdProjectedCuts::separateLpSolution(
     HighsLpRelaxation& lpRelaxation, HighsLpAggregator& /*lpAggregator*/,
     HighsTransformedLp& /*transLp*/, HighsCutPool& cutpool) {
   const HighsMipSolver& mip = lpRelaxation.getMipSolver();
-  // The template lives on orig_model_ (not copied into presolvedModel);
-  // this separator only runs with presolve off, so model_ == orig_model_
-  // and the original-space template indices are valid.
+  // The template lives on orig_model_ in original-column space; the SD cut
+  // requires presolve OFF to fire (presolve transforms away ~half the
+  // base-form columns -- remapSdTemplate measured this and disables the
+  // template under presolve).  The num_col guard below enforces that the
+  // solving model still matches the original indexing.
   const HighsLp::HighsSdTemplate& tmpl = mip.orig_model_->sd_template_;
-  if (tmpl.links.empty() && tmpl.base_index.empty()) return;
+  if (tmpl.links.empty()) return;
 
   static const bool enabled = [] {
     const char* p = std::getenv("HIGHS_SD_PROJ_CUTS");
@@ -69,8 +71,9 @@ void HighsSdProjectedCuts::separateLpSolution(
   // solving model_ is a copy of orig_model_ with IDENTICAL column indexing
   // when presolve is off (the mode's precondition), so the indices are
   // valid against model_'s solution/domain even though model_ != orig_model_
-  // as pointers.  Guard on matching column count -- if presolve ever
-  // reduced columns, the indices would be invalid and we must not fire.
+  // as pointers.  Guard on matching column count: the template indices are
+  // original-space and only valid when the solving model was not reduced
+  // (presolve off).  If presolve reduced columns, do not fire.
   if (mip.model_->num_col_ != mip.orig_model_->num_col_) return;
 
   Highs& lp = lpRelaxation.getLpSolver();

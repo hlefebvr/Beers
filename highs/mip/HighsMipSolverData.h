@@ -325,6 +325,11 @@ struct HighsMipSolverData {
   // Called once, at the end of the first runSetup (restart rounds carry
   // surviving pool cuts through the standard restart machinery).
   void seedCutPool();
+
+  // Map the SD projected-cut template into the presolved column space so the
+  // separator can run with presolve on; drops the template if presolve broke
+  // the base form.  See remapSdTemplate / HighsSdProjectedCuts.
+  void remapSdTemplate();
   void setupDomainPropagation();
   void saveReportMipSolution(const double new_upper_limit = -kHighsInf);
   void runSetup();

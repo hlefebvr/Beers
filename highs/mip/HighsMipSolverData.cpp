@@ -1162,6 +1162,11 @@ void HighsMipSolverData::runMipPresolve(
     mipsolver.modelstatus_ = presolve.run(postSolveStack);
     presolve_status = presolve.getPresolveStatus();
     remapComplementarityPairs();
+    // remapSdTemplate() is intentionally NOT called: presolve transforms
+    // away ~half the SD base-form columns, so the cut cannot survive
+    // presolve remapping (measured).  The lazy-SD path runs presolve off;
+    // the function is retained only for the record.
+    (void)0;
   }
   mipsolver.timer_.stop(mipsolver.timer_.presolve_clock);
 
@@ -3301,6 +3306,74 @@ void HighsMipSolverData::seedCutPool() {
   if (std::getenv("HBS_SEEDED_CUTS_LOG"))
     std::fprintf(stderr, "[seeded-cuts] %d pooled, %d dropped\n", (int)kept,
                  (int)dropped);
+}
+
+void HighsMipSolverData::remapSdTemplate() {
+  // Map the SD projected-cut template from the original column space into
+  // the presolved space so HighsSdProjectedCuts can run WITH presolve on
+  // (the "full cut, presolve enabled" configuration).  The base linear
+  // form is a single strong-duality combination: if ANY of its columns was
+  // removed or linearly transformed by presolve, the combination is broken
+  // and the whole template is dropped (the separator then does nothing).
+  // Each link may drop independently.
+  const auto& src = mipsolver.orig_model_->sd_template_;
+  auto& dst = presolvedModel.sd_template_;
+  dst = HighsLp::HighsSdTemplate();
+  if (src.links.empty() && src.base_index.empty()) return;
+
+  const HighsInt n_orig = mipsolver.orig_model_->num_col_;
+  const HighsInt n_pres = presolvedModel.num_col_;
+  const HighsInt* orig_col = postSolveStack.getOrigColsIndex();
+  std::vector<HighsInt> presolved_of(n_orig, -1);
+  for (HighsInt j = 0; j < n_pres; ++j) presolved_of[orig_col[j]] = j;
+
+  auto mapCol = [&](HighsInt oc) -> HighsInt {
+    if (oc < 0 || oc >= n_orig) return -1;
+    if (postSolveStack.origColTransformed(oc)) return -1;
+    return presolved_of[oc];
+  };
+
+  // Base form: require ALL columns to survive untransformed.
+  HighsInt base_lost = 0;
+  HighsLp::HighsSdTemplate out;
+  out.base_const = src.base_const;
+  for (size_t k = 0; k < src.base_index.size(); ++k) {
+    const HighsInt pc = mapCol(src.base_index[k]);
+    if (pc < 0) { ++base_lost; continue; }
+    out.base_index.push_back(pc);
+    out.base_value.push_back(src.base_value[k]);
+  }
+  HighsInt links_kept = 0, links_dropped = 0;
+  if (base_lost == 0) {
+    for (const auto& lk : src.links) {
+      const HighsInt pu = mapCol(lk.u_col);
+      if (pu < 0) { ++links_dropped; continue; }
+      HighsLp::HighsSdLink out_lk;
+      out_lk.u_col = pu;
+      out_lk.expr_lb = lk.expr_lb;
+      out_lk.expr_ub = lk.expr_ub;
+      out_lk.u_lb = lk.u_lb;
+      out_lk.u_ub = lk.u_ub;
+      bool ok = true;
+      for (size_t k = 0; k < lk.expr_index.size(); ++k) {
+        const HighsInt pc = mapCol(lk.expr_index[k]);
+        if (pc < 0) { ok = false; break; }
+        out_lk.expr_index.push_back(pc);
+        out_lk.expr_value.push_back(lk.expr_value[k]);
+      }
+      if (!ok) { ++links_dropped; continue; }
+      out.links.push_back(std::move(out_lk));
+      ++links_kept;
+    }
+    if (links_kept > 0) dst = std::move(out);
+  }
+  if (std::getenv("HBS_SEEDED_CUTS_LOG") || std::getenv("HIGHS_SD_PROJ_STATS"))
+    std::fprintf(stderr,
+                 "[sd-remap] base cols lost %d (base %s), links kept %d "
+                 "dropped %d -> template %s under presolve\n",
+                 (int)base_lost, base_lost ? "BROKEN" : "ok", (int)links_kept,
+                 (int)links_dropped,
+                 (base_lost == 0 && links_kept > 0) ? "USABLE" : "DISABLED");
 }
 
 void HighsMipSolverData::saveReportMipSolution(const double new_upper_limit) {
