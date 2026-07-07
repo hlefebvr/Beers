@@ -27,12 +27,19 @@
 #include "mip/HighsProductMcCormickCuts.h"
 #include "mip/HighsSdProjectedCuts.h"
 
-HighsSeparation::HighsSeparation(const HighsMipSolver& mipsolver) {
-  if (mipsolver.analysis_.analyse_mip_time) {
+HighsSeparation::HighsSeparation(HighsMipWorker& mipworker)
+    : mipworker_(mipworker) {
+  /*
+  if (mipworker.mipsolver_.profiling_->mip_) {
     implBoundClock =
-        mipsolver.analysis_.getSepaClockIndex(kImplboundSepaString);
-    cliqueClock = mipsolver.analysis_.getSepaClockIndex(kCliqueSepaString);
+        mipworker.mipsolver_.profiling_->getSepaClockIndex(kImplboundSepaString);
+    cliqueClock =
+        mipworker.mipsolver_.profiling_->getSepaClockIndex(kCliqueSepaString);
   }
+  */
+  implBoundClock = 990;
+  cliqueClock = 991;
+  const HighsMipSolver& mipsolver = mipworker.getMipSolver();
   // With complementarity pairs, the intersection/Balas cuts are the only
   // separator that knows about the disjunctions; the generic MIP separators
   // target integrality structure that is absent (or subordinate) here and
@@ -68,7 +75,7 @@ HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
   HighsMipSolverData& mipdata = *lp->getMipSolver().mipdata_;
 
   auto propagateAndResolve = [&]() {
-    if (propdomain.infeasible() || mipdata.domain.infeasible()) {
+    if (propdomain.infeasible() || mipworker_.getGlobalDomain().infeasible()) {
       status = HighsLpRelaxation::Status::kInfeasible;
       propdomain.clearChangedCols();
       return -1;
@@ -81,8 +88,11 @@ HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
       return -1;
     }
 
-    mipdata.cliquetable.cleanupFixed(mipdata.domain);
-    if (mipdata.domain.infeasible()) {
+    // only modify cliquetable for master worker.
+    if (&propdomain == &mipdata.getDomain())
+      mipdata.cliquetable.cleanupFixed(mipdata.getDomain());
+
+    if (mipworker_.getGlobalDomain().infeasible()) {
       status = HighsLpRelaxation::Status::kInfeasible;
       propdomain.clearChangedCols();
       return -1;
@@ -91,15 +101,16 @@ HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
     int numBoundChgs = (int)propdomain.getChangedCols().size();
 
     while (!propdomain.getChangedCols().empty()) {
-      lp->setObjectiveLimit(mipdata.upper_limit);
+      lp->setObjectiveLimit(mipworker_.upper_limit);
       status = lp->resolveLp(&propdomain);
       if (!lp->scaledOptimal(status)) return -1;
 
-      if (&propdomain == &mipdata.domain && lp->unscaledDualFeasible(status)) {
+      if (&propdomain == &mipdata.getDomain() &&
+          lp->unscaledDualFeasible(status)) {
         mipdata.redcostfixing.addRootRedcost(
             mipdata.mipsolver, lp->getSolution().col_dual, lp->getObjective());
         mipdata.complementarityAddRootRedcost(*lp);
-        if (mipdata.upper_limit != kHighsInf) {
+        if (mipworker_.upper_limit != kHighsInf) {
           mipdata.redcostfixing.propagateRootRedcost(mipdata.mipsolver);
           // Any bound changes join propdomain's changed columns, so the
           // enclosing loop re-solves the LP and re-tightens with the
@@ -119,11 +130,16 @@ HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
       !lp->getMipSolver().model_->complementarity_pairs_.empty() ||
       !lp->getMipSolver().model_->complementarity_row_pairs_.empty();
   if (!compl_mode) {
-    lp->getMipSolver().analysis_.mipTimerStart(implBoundClock);
+    if (!mipdata.parallelLockActive())
+      lp->getMipSolver().profiling_->start(implBoundClock);
     mipdata.implications.separateImpliedBounds(
-        *lp, lp->getSolution().col_value, mipdata.cutpool, mipdata.feastol);
-    lp->getMipSolver().analysis_.mipTimerStop(implBoundClock);
+        *lp, lp->getSolution().col_value, mipworker_.getCutPool(),
+        mipdata.feastol, mipworker_.getGlobalDomain(),
+        mipdata.parallelLockActive());
+    if (!mipdata.parallelLockActive())
+      lp->getMipSolver().profiling_->stop(implBoundClock);
   }
+
 
   HighsInt ncuts = 0;
   HighsInt numboundchgs = propagateAndResolve();
@@ -133,10 +149,18 @@ HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
     ncuts += numboundchgs;
 
   if (!compl_mode) {
-    lp->getMipSolver().analysis_.mipTimerStart(cliqueClock);
-    mipdata.cliquetable.separateCliques(lp->getMipSolver(), sol.col_value,
-                                        mipdata.cutpool, mipdata.feastol);
-    lp->getMipSolver().analysis_.mipTimerStop(cliqueClock);
+    if (!mipdata.parallelLockActive())
+      lp->getMipSolver().profiling_->start(cliqueClock);
+    mipdata.cliquetable.separateCliques(
+        lp->getMipSolver(), sol.col_value, mipworker_.getCutPool(),
+        mipdata.feastol,
+        mipdata.parallelLockActive() ? mipworker_.randgen
+                                     : mipdata.cliquetable.getRandgen(),
+        mipdata.parallelLockActive()
+            ? mipworker_.getNumNeighbourhoodQueries()
+            : mipdata.cliquetable.getNumNeighbourhoodQueries());
+    if (!mipdata.parallelLockActive())
+      lp->getMipSolver().profiling_->stop(cliqueClock);
 
     numboundchgs = propagateAndResolve();
     if (numboundchgs == -1)
@@ -145,19 +169,22 @@ HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
       ncuts += numboundchgs;
   }
 
-  if (&propdomain != &mipdata.domain)
-    lp->computeBasicDegenerateDuals(mipdata.feastol, &propdomain);
+  if (&propdomain != &mipworker_.getGlobalDomain())
+    lp->computeBasicDegenerateDuals(
+        mipdata.feastol, propdomain, mipworker_.getGlobalDomain(),
+        mipworker_.getConflictPool(), mipworker_.getPseudocost(), true);
 
-  HighsTransformedLp transLp(*lp, mipdata.implications);
-  if (mipdata.domain.infeasible()) {
+  HighsTransformedLp transLp(*lp, mipdata.implications,
+                             mipworker_.getGlobalDomain());
+  if (mipworker_.getGlobalDomain().infeasible()) {
     status = HighsLpRelaxation::Status::kInfeasible;
     return 0;
   }
   HighsLpAggregator lpAggregator(*lp);
 
   for (const std::unique_ptr<HighsSeparator>& separator : separators) {
-    separator->run(*lp, lpAggregator, transLp, mipdata.cutpool);
-    if (mipdata.domain.infeasible()) {
+    separator->run(*lp, lpAggregator, transLp, mipworker_.getCutPool());
+    if (mipworker_.getGlobalDomain().infeasible()) {
       status = HighsLpRelaxation::Status::kInfeasible;
       return 0;
     }
@@ -169,14 +196,23 @@ HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
   else
     ncuts += numboundchgs;
 
-  mipdata.cutpool.separate(sol.col_value, propdomain, cutset, mipdata.feastol);
+  mipworker_.getCutPool().separate(sol.col_value, propdomain, cutset,
+                                   mipdata.feastol, mipdata.cutpools);
+  // Also separate the global cut pool
+  if (&mipworker_.getCutPool() != &mipdata.getCutPool()) {
+    mipdata.getCutPool().separate(sol.col_value, propdomain, cutset,
+                                  mipdata.feastol, mipdata.cutpools, true);
+  }
 
   if (cutset.numCuts() > 0) {
     ncuts += cutset.numCuts();
     lp->addCuts(cutset);
     status = lp->resolveLp(&propdomain);
     lp->performAging(true);
-    if (&propdomain == &mipdata.domain && lp->unscaledDualFeasible(status)) {
+
+    // only for the master domain.
+    if (&propdomain == &mipdata.getDomain() &&
+        lp->unscaledDualFeasible(status)) {
       mipdata.redcostfixing.addRootRedcost(
           mipdata.mipsolver, lp->getSolution().col_dual, lp->getObjective());
       mipdata.complementarityAddRootRedcost(*lp);
@@ -238,14 +274,20 @@ void HighsSeparation::separate(HighsDomain& propdomain) {
     // double firstobj = lp->getObjective();
     double firstobj = mipsolver.mipdata_->rootlpsolobj;
 
-    while (lp->getObjective() < mipsolver.mipdata_->optimality_limit) {
+    while (lp->getObjective() < mipworker_.optimality_limit) {
       double lastobj = lp->getObjective();
 
-      size_t nlpiters = -lp->getNumLpIterations();
+      int64_t nlpiters = -lp->getNumLpIterations();
       HighsInt ncuts = separationRound(propdomain, status);
       nlpiters += lp->getNumLpIterations();
-      mipsolver.mipdata_->sepa_lp_iterations += nlpiters;
-      mipsolver.mipdata_->total_lp_iterations += nlpiters;
+
+      if (mipsolver.mipdata_->parallelLockActive()) {
+        mipworker_.getSepaLpIterations() += nlpiters;
+      } else {
+        mipsolver.mipdata_->sepa_lp_iterations += nlpiters;
+        mipsolver.mipdata_->total_lp_iterations += nlpiters;
+      }
+
       // printf("separated %" HIGHSINT_FORMAT " cuts\n", ncuts);
 
       // printf(
@@ -272,6 +314,7 @@ void HighsSeparation::separate(HighsDomain& propdomain) {
     // printf("no separation, just aging. status: %" HIGHSINT_FORMAT "\n",
     //        (HighsInt)status);
     lp->performAging(true);
-    mipsolver.mipdata_->cutpool.performAging();
+
+    mipworker_.getCutPool().performAging();
   }
 }

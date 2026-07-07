@@ -298,7 +298,7 @@ void HighsComplementarityCuts::separateLpSolution(
   // Globally valid bounds: the global domain for columns; for the model rows
   // the domain's row bounds when row-active branching maintains them (see
   // resetToGlobalDomain), else the model's static row bounds.
-  const HighsDomain& gdom = mip.mipdata_->domain;
+  const HighsDomain& gdom = mip.mipdata_->getDomain();
   const HighsInt numModelRow = mip.numRow();
   const std::vector<double>& growLower =
       (HighsInt)gdom.row_lower_.size() >= numModelRow ? gdom.row_lower_

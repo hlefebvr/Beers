@@ -140,6 +140,10 @@ class HPresolve {
   // row may be removed as redundant only once this dual is fixed to zero.
   std::vector<HighsInt> rowComplDual;
 
+  // flags to skip repeated single-equation handling (dual fixing) on unchanged
+  // rows
+  std::vector<uint8_t> singleEquationChecked;
+
   std::vector<uint16_t> numProbes;
 
   int64_t probingContingent;
@@ -584,6 +588,9 @@ class HPresolve {
 
   HighsInt debugGetCheckCol() const;
   HighsInt debugGetCheckRow() const;
+
+  Result presolveRuleTest(HighsPostsolveStack& postsolve_stack);
+  Result presolveRuleTestColStuffing(HighsPostsolveStack& postsolve_stack);
 
   // Not currently called
   static void debug(const HighsLp& lp, const HighsOptions& options);

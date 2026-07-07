@@ -101,7 +101,7 @@ void HighsSdProjectedCuts::separateLpSolution(
     return;
   ++sdstats.calls;
 
-  const HighsDomain& dom = mip.mipdata_->domain;
+  const HighsDomain& dom = mip.mipdata_->getDomain();
   if ((HighsInt)dom.col_lower_.size() < numCol) return;
   const std::vector<double>& clo = dom.col_lower_;
   const std::vector<double>& cup = dom.col_upper_;
