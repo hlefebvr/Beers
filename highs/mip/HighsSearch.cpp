@@ -1510,9 +1510,21 @@ HighsSearch::NodeResult HighsSearch::branch() {
       double best_row_boundval = 0.0;
       double best_row_point = 0.0;
       HighsBoundType best_row_boundtype = HighsBoundType::kLower;
+      const HighsInt branch_rule =
+          mipsolver.options_mip_->mip_complementarity_branching_rule;
+      // Rules 1 and 2 both branch by pseudocost; rule 2 additionally seeds the
+      // pseudocosts from LP-backed probing at the root (done in
+      // complementarityRootProbe), so the estimates are warm from node 1 and
+      // then update dynamically like any pseudocost.
       const bool use_pseudocost =
-          mipsolver.options_mip_->mip_complementarity_branching_rule == 1 &&
+          (branch_rule == 1 || branch_rule == 2) &&
           pseudocost.getAvgPseudocost() > 0.0;
+      // Rule 3 (maxminviolation): score each pair by min(|s|,|lambda|) and
+      // (via the argmax selection below) branch on the pair with the largest
+      // such value -- the most two-sided-infeasible pair. Unlike the product,
+      // a large-magnitude side cannot inflate the score of a pair that is
+      // nearly satisfied on its other side (scale-robust).
+      const bool use_min = branch_rule == 3;
       for (const auto& pair : mipsolver.model_->complementarity_pairs_) {
         if (pair.first >= (HighsInt)sol.size() ||
             pair.second >= (HighsInt)sol.size())
@@ -1531,6 +1543,8 @@ HighsSearch::NodeResult HighsSearch::branch() {
           double score_lam =
               pseudocost.getPseudocostDownByDelta(pair.second, v_lam);
           score = score_s * score_lam;
+        } else if (use_min) {
+          score = std::min(std::fabs(v_s), std::fabs(v_lam));
         } else {
           score = prod;
         }
@@ -1587,9 +1601,10 @@ HighsSearch::NodeResult HighsSearch::branch() {
           if (std::min(std::fabs(resid), std::fabs(sol[lam])) <=
               mipsolver.mipdata_->feastol)
             continue;
-          double prod = std::fabs(resid) * std::fabs(sol[lam]);
-          if (prod > best_score) {
-            best_score = prod;
+          double rscore = use_min ? std::min(std::fabs(resid), std::fabs(sol[lam]))
+                                   : std::fabs(resid) * std::fabs(sol[lam]);
+          if (rscore > best_score) {
+            best_score = rscore;
             best_is_row = true;
             best_row = row;
             best_lam = lam;

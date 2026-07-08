@@ -1226,8 +1226,15 @@ class HighsOptions : public HighsOptionsStruct {
         "mip_complementarity_branching_rule",
         "Branching rule for complementarity pairs: 0 = maximum product "
         "(select pair with largest s*lambda in LP solution), "
-        "1 = pseudocost (select pair with best estimated dual improvement)",
-        advanced, &mip_complementarity_branching_rule, 0, 0, 1);
+        "1 = pseudocost (select pair with best estimated dual improvement), "
+        "2 = probe-seeded pseudocost (same as 1, but the pseudocosts are warm "
+        "-started from LP-backed root probing: each probe's per-side objective "
+        "degradation is injected as a down-branch observation; needs "
+        "HIGHS_COMPL_PROBE bit 2), "
+        "3 = maxminviolation (branch on argmax over pairs of "
+        "min(|s|,|lambda|), i.e. the most two-sided-infeasible pair; "
+        "scale-robust vs the product, which a large side can inflate)",
+        advanced, &mip_complementarity_branching_rule, 0, 0, 3);
     records.push_back(record_int);
 
     record_int = new OptionRecordInt(

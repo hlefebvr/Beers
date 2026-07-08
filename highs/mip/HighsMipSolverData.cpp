@@ -7,6 +7,7 @@
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 #include "mip/HighsMipSolverData.h"
 
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <random>
@@ -968,6 +969,13 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
 
   const HighsInt num_col = mipsolver.numCol();
 
+  // Only harvest per-side bounds for pseudocost seeding when the probe-seeded
+  // pseudocost branching rule is selected; otherwise the store is never built.
+  const bool seed_pseudocost =
+      mipsolver.options_mip_->mip_complementarity_branching_rule == 2;
+  if (seed_pseudocost)
+    compl_force0_degradation_.assign(num_col, -1.0);
+
   // All probing happens on a private copy of the global domain (the
   // pattern heuristics use): branching probes and the temporary caps
   // below never touch the global domain; only the recorded decisions are
@@ -1028,13 +1036,23 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   // it is valid against the root domain regardless of the order in which
   // slices run -- which is what lets slices run concurrently (see the parallel
   // path below) and have their decisions merged.
+  // Cooperative cancellation across parallel slices: once any slice proves no
+  // improvement (root-closing, a globally valid conclusion), it sets this and
+  // the others bail at their next per-pair / per-probe check. There is no
+  // preemptive task cancellation -- an in-flight LP resolve still finishes --
+  // but the polling points below are fine-grained. Unused by the sequential
+  // path (single slice).
+  std::atomic<bool> probe_cancel{false};
+  auto cancelled = [&]() {
+    return probe_cancel.load(std::memory_order_relaxed);
+  };
   auto probeSlice = [&](HighsDomain& dom, HighsLpRelaxation* lp,
                         std::vector<HighsDomainChange>& dec, bool& proved,
                         bool& oot, size_t p0, size_t p1, size_t r0, size_t r1) {
     const bool slice_use_lp = lp != nullptr;
     auto probeSide = [&](const HighsDomainChange& force,
                          const HighsDomainChange& opposite) {
-      if (proved || oot) return;
+      if (proved || oot || cancelled()) return;
       if (outOfTime()) {
         oot = true;
         return;
@@ -1047,6 +1065,15 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
         refuted = st == HighsLpRelaxation::Status::kInfeasible ||
                   (lp->unscaledDualFeasible(st) &&
                    lp->getObjective() >= upper_limit);
+        // Harvest the one-sided bound to seed pseudocosts (rule 2 only): when
+        // not refuted the LP solved to optimality strictly below the cutoff,
+        // so getObjective() is the true bound of forcing this column to 0.
+        // Distinct columns per slice (pairs are partitioned), so the writes
+        // touch distinct indices -> race-free.
+        if (seed_pseudocost && !refuted && lp->unscaledDualFeasible(st) &&
+            !force.isRow && force.column >= 0 && force.column < num_col)
+          compl_force0_degradation_[force.column] =
+              std::max(0.0, lp->getObjective() - complrootlpobj);
       }
       dom.backtrack();
       // sync the reverted bounds back into the private LP
@@ -1055,10 +1082,14 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
       dec.push_back(opposite);
       dom.changeBound(opposite, HighsDomain::Reason::unspecified());
       if (!dom.infeasible()) dom.propagate();
-      if (dom.infeasible()) proved = true;
+      if (dom.infeasible()) {
+        proved = true;
+        // Root-closing: signal the other slices to stop.
+        probe_cancel.store(true, std::memory_order_relaxed);
+      }
     };
     for (size_t i = p0; i < p1 && (mode & 1); ++i) {
-      if (proved || oot) break;
+      if (proved || oot || cancelled()) break;
       const HighsInt s = pairs[i].first;
       const HighsInt lam = pairs[i].second;
       if (s < 0 || s >= num_col || lam < 0 || lam >= num_col) continue;
@@ -1082,7 +1113,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
     const bool allow_row_pins =
         (mode & 2) && (num_nodes == num_nodes_before_run || (mode & 16));
     for (size_t i = r0; i < r1 && allow_row_pins; ++i) {
-      if (proved || oot) break;
+      if (proved || oot || cancelled()) break;
       const HighsInt row = row_pairs[i].first;
       const HighsInt lam = row_pairs[i].second;
       if (lam < 0 || lam >= num_col) continue;
@@ -1200,6 +1231,22 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
                  proved_no_improvement, out_of_time, 0, pairs.size(), 0,
                  row_pairs.size());
       if (decisions.size() == decisions_before) break;
+    }
+  }
+
+  // Seed pseudocosts from the harvested one-sided bounds (rule 2 only): each
+  // forced column moved from its root LP value down to 0 with the observed
+  // objective degradation -- exactly a down-branch pseudocost observation. Done
+  // serially here (after any parallel merge), so the addObservation calls on
+  // the shared pseudocost are single-threaded.
+  if (seed_pseudocost && (HighsInt)complrootvalue.size() >= num_col) {
+    HighsPseudocost& ps = getPseudoCost();
+    for (HighsInt col = 0; col < num_col; ++col) {
+      const double deg = compl_force0_degradation_[col];
+      if (deg < 0.0) continue;              // unprobed / no LP bound
+      const double v = complrootvalue[col];
+      if (v <= feastol) continue;           // need a nonzero down-move
+      ps.addObservation(col, -v, deg);      // delta<0 => down observation
     }
   }
 

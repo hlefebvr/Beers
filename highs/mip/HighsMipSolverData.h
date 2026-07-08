@@ -169,6 +169,13 @@ struct HighsMipSolverData {
   // from complprobelp and reused across probe passes (keeps warm bases). Reset
   // whenever complprobelp is reseeded/reset so they never outlive their seed.
   std::vector<std::unique_ptr<HighsLpRelaxation>> complprobe_workers_;
+  // Strong-branching scores harvested from LP-backed probing: for each column,
+  // the root-LP objective degradation from forcing that column to zero (a
+  // free by-product of the probe LP solves, valid because a non-refuted probe
+  // solved to optimality below the cutoff). Indexed by column; -1 = no score.
+  // Consumed by mip_complementarity_branching_rule == 2. Sized/filled in
+  // complementarityRootProbe.
+  std::vector<double> compl_force0_degradation_;
   HighsInt numintegercols;
   HighsInt maxTreeSizeLog2;
 
