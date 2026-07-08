@@ -165,6 +165,10 @@ struct HighsMipSolverData {
   // the [root-timing] block and must stay purely cumulative -- do NOT reset
   // them in runSetup (internal restarts call runSetup mid-root evaluation).
   std::unique_ptr<HighsLpRelaxation> complprobelp;
+  // Per-worker LP copies for parallel probing (HIGHS_COMPL_PROBE_PAR), cloned
+  // from complprobelp and reused across probe passes (keeps warm bases). Reset
+  // whenever complprobelp is reseeded/reset so they never outlive their seed.
+  std::vector<std::unique_ptr<HighsLpRelaxation>> complprobe_workers_;
   HighsInt numintegercols;
   HighsInt maxTreeSizeLog2;
 

@@ -912,6 +912,8 @@ void HighsMipSolverData::complementarityProbeSeedLp(
   if (complprobelp && complprobeupperlimit != kHighsInf) return;
   complprobelp =
       std::unique_ptr<HighsLpRelaxation>(new HighsLpRelaxation(lprelax));
+  // A fresh seed invalidates any cached per-worker clones.
+  complprobe_workers_.clear();
   // The copy constructor does not propagate the profiling pointer to the
   // inner LP solver; HiGHS 1.15's solveLp dereferences it unconditionally,
   // so it must be re-attached on every copied relaxation (matches the
@@ -1018,49 +1020,54 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   // domain so later probes build on it.
   std::vector<HighsDomainChange> decisions;
   bool out_of_time = false;
-  auto probeSide = [&](const HighsDomainChange& force,
-                       const HighsDomainChange& opposite) {
-    if (proved_no_improvement || out_of_time) return;
-    if (outOfTime()) {
-      out_of_time = true;
-      return;
-    }
-    probedom.changeBound(force, HighsDomain::Reason::branching());
-    if (!probedom.infeasible()) probedom.propagate();
-    bool refuted = probedom.infeasible();
-    if (!refuted && use_lp && !outOfTime()) {
-      HighsLpRelaxation::Status st = complprobelp->resolveLp(&probedom);
-      refuted = st == HighsLpRelaxation::Status::kInfeasible ||
-                (complprobelp->unscaledDualFeasible(st) &&
-                 complprobelp->getObjective() >= upper_limit);
-    }
-    probedom.backtrack();
-    // sync the reverted bounds back into the private LP
-    if (use_lp) complprobelp->flushDomain(probedom);
-    if (!refuted) return;
-    decisions.push_back(opposite);
-    probedom.changeBound(opposite, HighsDomain::Reason::unspecified());
-    if (!probedom.infeasible()) probedom.propagate();
-    if (probedom.infeasible()) proved_no_improvement = true;
-  };
 
-  const HighsInt max_rounds = 3;
-  for (HighsInt round = 0;
-       round < max_rounds && !proved_no_improvement && !out_of_time; ++round) {
-    const size_t decisions_before = decisions.size();
-    for (const auto& pair : pairs) {
-      if (proved_no_improvement || out_of_time || !(mode & 1)) break;
-      const HighsInt s = pair.first;
-      const HighsInt lam = pair.second;
+  // Per-slice probing on a private (domain, LP-copy) pair over a contiguous
+  // range of column pairs [p0,p1) and row pairs [r0,r1). Refuted sides are
+  // recorded in `dec` and applied to `dom` so probes within this slice
+  // cascade. Each recorded decision removes only cutoff-dominated regions, so
+  // it is valid against the root domain regardless of the order in which
+  // slices run -- which is what lets slices run concurrently (see the parallel
+  // path below) and have their decisions merged.
+  auto probeSlice = [&](HighsDomain& dom, HighsLpRelaxation* lp,
+                        std::vector<HighsDomainChange>& dec, bool& proved,
+                        bool& oot, size_t p0, size_t p1, size_t r0, size_t r1) {
+    const bool slice_use_lp = lp != nullptr;
+    auto probeSide = [&](const HighsDomainChange& force,
+                         const HighsDomainChange& opposite) {
+      if (proved || oot) return;
+      if (outOfTime()) {
+        oot = true;
+        return;
+      }
+      dom.changeBound(force, HighsDomain::Reason::branching());
+      if (!dom.infeasible()) dom.propagate();
+      bool refuted = dom.infeasible();
+      if (!refuted && slice_use_lp && !outOfTime()) {
+        HighsLpRelaxation::Status st = lp->resolveLp(&dom);
+        refuted = st == HighsLpRelaxation::Status::kInfeasible ||
+                  (lp->unscaledDualFeasible(st) &&
+                   lp->getObjective() >= upper_limit);
+      }
+      dom.backtrack();
+      // sync the reverted bounds back into the private LP
+      if (slice_use_lp) lp->flushDomain(dom);
+      if (!refuted) return;
+      dec.push_back(opposite);
+      dom.changeBound(opposite, HighsDomain::Reason::unspecified());
+      if (!dom.infeasible()) dom.propagate();
+      if (dom.infeasible()) proved = true;
+    };
+    for (size_t i = p0; i < p1 && (mode & 1); ++i) {
+      if (proved || oot) break;
+      const HighsInt s = pairs[i].first;
+      const HighsInt lam = pairs[i].second;
       if (s < 0 || s >= num_col || lam < 0 || lam >= num_col) continue;
-      if (probedom.col_upper_[s] <= feastol ||
-          probedom.col_upper_[lam] <= feastol)
+      if (dom.col_upper_[s] <= feastol || dom.col_upper_[lam] <= feastol)
         continue;
       probeSide({0.0, lam, HighsBoundType::kUpper},
                 {0.0, s, HighsBoundType::kUpper});
-      if (proved_no_improvement) break;
-      if (probedom.col_upper_[s] <= feastol ||
-          probedom.col_upper_[lam] <= feastol)
+      if (proved) break;
+      if (dom.col_upper_[s] <= feastol || dom.col_upper_[lam] <= feastol)
         continue;
       probeSide({0.0, s, HighsBoundType::kUpper},
                 {0.0, lam, HighsBoundType::kUpper});
@@ -1074,15 +1081,15 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
     // covers the stale window).
     const bool allow_row_pins =
         (mode & 2) && (num_nodes == num_nodes_before_run || (mode & 16));
-    for (const auto& pair : row_pairs) {
-      if (proved_no_improvement || out_of_time || !allow_row_pins) break;
-      const HighsInt row = pair.first;
-      const HighsInt lam = pair.second;
+    for (size_t i = r0; i < r1 && allow_row_pins; ++i) {
+      if (proved || oot) break;
+      const HighsInt row = row_pairs[i].first;
+      const HighsInt lam = row_pairs[i].second;
       if (lam < 0 || lam >= num_col) continue;
-      if (row < 0 || row >= (HighsInt)probedom.row_upper_.size()) continue;
-      if (probedom.col_upper_[lam] <= feastol) continue;
-      const double ru = probedom.row_upper_[row];
-      const double rl = probedom.row_lower_[row];
+      if (row < 0 || row >= (HighsInt)dom.row_upper_.size()) continue;
+      if (dom.col_upper_[lam] <= feastol) continue;
+      const double ru = dom.row_upper_[row];
+      const double rl = dom.row_lower_[row];
       if (ru - rl <= feastol) continue;  // equality/pinned: pair resolved
       HighsDomainChange pin;
       if (rl == -kHighsInf && ru != kHighsInf)
@@ -1092,13 +1099,108 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
       else
         continue;  // ranged: ambiguous side
       probeSide({0.0, lam, HighsBoundType::kUpper}, pin);
-      if (proved_no_improvement) break;
-      if (probedom.col_upper_[lam] <= feastol ||
-          probedom.row_upper_[row] - probedom.row_lower_[row] <= feastol)
+      if (proved) break;
+      if (dom.col_upper_[lam] <= feastol ||
+          dom.row_upper_[row] - dom.row_lower_[row] <= feastol)
         continue;
       probeSide(pin, {0.0, lam, HighsBoundType::kUpper});
     }
-    if (decisions.size() == decisions_before) break;
+  };
+
+  const HighsInt max_rounds = 3;
+  // Optional parallel probing (HIGHS_COMPL_PROBE_PAR): partition the column
+  // pairs across W private (domain, LP-copy) slices, cascade within each
+  // slice, and merge the (order-independent, globally valid) decisions into
+  // probedom after each round. Convergence to the same fixpoint is by rounds;
+  // a single parallel pass sees fewer cross-slice interactions per round than
+  // the sequential cascade, so it may need more rounds for the same closure.
+  HighsInt par_workers = 1;
+  if (const char* pp = std::getenv("HIGHS_COMPL_PROBE_PAR"))
+    if (std::atoi(pp) != 0)
+      par_workers = std::max(
+          HighsInt{1}, std::min<HighsInt>(highs::parallel::num_threads(),
+                                          (HighsInt)pairs.size()));
+
+  if (par_workers > 1) {
+    const HighsInt W = par_workers;
+    std::vector<HighsDomain> wdom(W, probedom);
+    std::vector<std::vector<HighsDomainChange>> wdec(W);
+    std::vector<char> wproved(W, 0), woot(W, 0);
+    // Per-worker LP copies persist across probe passes (warm bases); build the
+    // cache lazily and only rebuild when the worker count changes.
+    if (use_lp) {
+      if ((HighsInt)complprobe_workers_.size() != W) {
+        complprobe_workers_.clear();
+        for (HighsInt w = 0; w < W; ++w) {
+          complprobe_workers_.emplace_back(
+              new HighsLpRelaxation(*complprobelp));
+          complprobe_workers_.back()->setProfiling(mipsolver.profiling_);
+          complprobe_workers_.back()->setIterationLimit(1000);
+        }
+      }
+      for (HighsInt w = 0; w < W; ++w)
+        complprobe_workers_[w]->setObjectiveLimit(upper_limit);
+    }
+    auto wlp = [&](HighsInt w) -> HighsLpRelaxation* {
+      return use_lp ? complprobe_workers_[w].get() : nullptr;
+    };
+    // contiguous partition of the column pairs; the (few) row pairs all go to
+    // worker 0 so their row-pin cascade stays within one slice.
+    auto pbound = [&](HighsInt w) -> size_t {
+      return (pairs.size() * (size_t)w) / (size_t)W;
+    };
+    // Worker w probes its column-pair slice; worker 0 also takes all row pairs.
+    auto runWorker = [&](HighsInt w) {
+      bool pr = false, ot = false;
+      probeSlice(wdom[w], wlp(w), wdec[w], pr, ot, pbound(w), pbound(w + 1), 0,
+                 w == 0 ? row_pairs.size() : 0);
+      wproved[w] = pr ? 1 : 0;
+      woot[w] = ot ? 1 : 0;
+    };
+    for (HighsInt round = 0;
+         round < max_rounds && !proved_no_improvement && !out_of_time;
+         ++round) {
+      const size_t decisions_before = decisions.size();
+      for (HighsInt w = 0; w < W; ++w) {
+        wdom[w] = probedom;
+        if (use_lp) wlp(w)->flushDomain(wdom[w]);
+        wdec[w].clear();
+        wproved[w] = 0;
+        woot[w] = 0;
+      }
+      // Spawn with a minimal capture (reference to runWorker + index) so the
+      // task fits the split-deque slot; runWorker itself is only invoked, not
+      // stored, so its wide capture never enters the deque.
+      highs::parallel::TaskGroup tg;
+      for (HighsInt w = 1; w < W; ++w)
+        tg.spawn([&runWorker, w]() { runWorker(w); });
+      runWorker(0);
+      tg.taskWait();
+      // merge: every slice's decisions are valid against the round-start
+      // probedom, so applying them all (and propagating) is valid.
+      for (HighsInt w = 0; w < W; ++w) {
+        if (wproved[w]) proved_no_improvement = true;
+        if (woot[w]) out_of_time = true;
+        for (const auto& d : wdec[w]) {
+          decisions.push_back(d);
+          if (!probedom.infeasible())
+            probedom.changeBound(d, HighsDomain::Reason::unspecified());
+        }
+      }
+      if (!proved_no_improvement && !probedom.infeasible()) probedom.propagate();
+      if (probedom.infeasible()) proved_no_improvement = true;
+      if (decisions.size() == decisions_before) break;
+    }
+  } else {
+    for (HighsInt round = 0;
+         round < max_rounds && !proved_no_improvement && !out_of_time;
+         ++round) {
+      const size_t decisions_before = decisions.size();
+      probeSlice(probedom, use_lp ? complprobelp.get() : nullptr, decisions,
+                 proved_no_improvement, out_of_time, 0, pairs.size(), 0,
+                 row_pairs.size());
+      if (decisions.size() == decisions_before) break;
+    }
   }
 
   {
@@ -1458,6 +1560,7 @@ void HighsMipSolverData::runSetup() {
   // are read via deltas in the [root-timing] block and runSetup may run mid
   // root evaluation (internal restart), which would clobber a live delta.
   complprobelp.reset();
+  complprobe_workers_.clear();
   getPseudoCost() = HighsPseudocost(mipsolver);
   nodequeue.setNumCol(mipsolver.numCol());
   nodequeue.setOptimalityLimit(optimality_limit);
