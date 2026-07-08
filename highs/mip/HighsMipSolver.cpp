@@ -7,6 +7,7 @@
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 #include "mip/HighsMipSolver.h"
 
+#include <iomanip>
 #include <iostream>
 
 #include "lp_data/HighsLpUtils.h"
@@ -261,14 +262,31 @@ restart:
       // buckets approximate a partition of the root-phase wall time.
       const double rt_other = std::max(
           0.0, rt_total - rt_lp - rt_sep - rt_rc - rt_pr - rt_padm);
-      if (root_eval_index == 0)
-        std::cout << "[root-timing] restart=0 presolve=" << root_timing_presolve
-                  << "s setup=" << root_timing_setup << "s\n";
-      std::cout << "[root-timing] restart=" << root_eval_index
-                << " root=" << rt_total << "s | root-lp=" << rt_lp
-                << "s separation=" << rt_sep << "s compl-redcost=" << rt_rc
-                << "s compl-probe=" << rt_pr << "s padm=" << rt_padm
-                << "s other=" << rt_other << "s\n";
+      // Single per-restart entry, printed as a two-column table rounded to 4
+      // decimals. presolve/setup are one-time (shown only on the initial root).
+      const std::ios_base::fmtflags _f = std::cout.flags();
+      const std::streamsize _p = std::cout.precision();
+      auto row = [](const char* name, double v) {
+        std::cout << "  " << std::left << std::setw(14) << name << std::right
+                  << std::setw(10) << v << '\n';
+      };
+      std::cout << "[root-timing] restart=" << root_eval_index << '\n';
+      std::cout << std::fixed << std::setprecision(4);
+      std::cout << "  " << std::left << std::setw(14) << "component"
+                << std::right << std::setw(10) << "time(s)" << '\n';
+      if (root_eval_index == 0) {
+        row("presolve", root_timing_presolve);
+        row("setup", root_timing_setup);
+      }
+      row("root-lp", rt_lp);
+      row("separation", rt_sep);
+      row("compl-redcost", rt_rc);
+      row("compl-probe", rt_pr);
+      row("padm", rt_padm);
+      row("other", rt_other);
+      row("root(total)", rt_total);
+      std::cout.flags(_f);
+      std::cout.precision(_p);
       ++root_eval_index;
     }
     if (this->terminate()) {
