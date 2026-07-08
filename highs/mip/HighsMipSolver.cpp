@@ -7,6 +7,8 @@
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 #include "mip/HighsMipSolver.h"
 
+#include <iostream>
+
 #include "lp_data/HighsLpUtils.h"
 #include "lp_data/HighsModelUtils.h"
 #include "mip/HighsCliqueTable.h"
@@ -111,6 +113,10 @@ void HighsMipSolver::run() {
   assert(profiling_);
   // The solve time clock shouldn't be running on entry
   assert(!profiling_->running(kSolveTime));
+  // Wall time of the top-level presolve and setup phases, surfaced once in the
+  // first [root-timing] block below (always on, independent of MIP profiling).
+  double root_timing_presolve = 0.0;
+  double root_timing_setup = 0.0;
   profiling_->start(kPresolveTime);
   profiling_->start(kMipClockInit);
   mipdata_->init();
@@ -121,7 +127,11 @@ void HighsMipSolver::run() {
 #endif
   profiling_->stop(kMipClockInit);
   profiling_->start(kMipClockRunPresolve);
-  mipdata_->runMipPresolve(options_mip_->presolve_reduction_limit);
+  {
+    const double _t0 = timer_.read();
+    mipdata_->runMipPresolve(options_mip_->presolve_reduction_limit);
+    root_timing_presolve = timer_.read() - _t0;
+  }
   profiling_->stop(kMipClockRunPresolve);
   profiling_->stop(kPresolveTime);
   if (profiling_->mip_ && !submip)
@@ -154,7 +164,11 @@ void HighsMipSolver::run() {
 #ifdef HIGHS_DEBUGSOL
   mipdata_->debugSolution.debugSolActive = debugSolActive;
 #endif
-  mipdata_->runSetup();
+  {
+    const double _t0 = timer_.read();
+    mipdata_->runSetup();
+    root_timing_setup = timer_.read() - _t0;
+  }
   profiling_->stop(kMipClockRunSetup);
   if (profiling_->mip_ && !submip)
     highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
@@ -172,6 +186,10 @@ void HighsMipSolver::run() {
 
   HighsMipWorker& master_worker = mipdata_->workers[0];
 
+  // Index of the current root evaluation: 0 for the initial root, then
+  // incremented on every restart (the root is re-evaluated per restart).
+  HighsInt root_eval_index = 0;
+
 restart:
   if (modelstatus_ == HighsModelStatus::kNotset) {
     // Check limits have not been reached before evaluating root node
@@ -179,6 +197,15 @@ restart:
       cleanupSolve();
       return;
     }
+    // --- [root-timing] snapshot (start of the root phase) ---
+    // Taken before the AfterSetup external-solution query because PADM (the
+    // user-solution callback) may fire at that origin on some instances.
+    const double rt_lp0 = mipdata_->root_lp_time_;
+    const double rt_sep0 = mipdata_->root_sep_time_;
+    const double rt_rc0 = mipdata_->compl_redcost_time_;
+    const double rt_pr0 = mipdata_->root_probe_time_;
+    const double rt_padm0 = mipdata_->user_solution_cb_time_;
+    const double rt_t0 = timer_.read();
     // Possibly query existence of an external solution
     if (!submip)
       mipdata_->queryExternalSolution(
@@ -216,6 +243,34 @@ restart:
     profiling_->start(kMipClockEvaluateRootNode);
     mipdata_->evaluateRootNode(master_worker);
     profiling_->stop(kMipClockEvaluateRootNode);
+    // --- [root-timing] block (per root evaluation, always on stdout) ---
+    if (!submip) {
+      const double rt_total = timer_.read() - rt_t0;
+      // evaluateRootLp time includes the compl redcost/probe calls made within
+      // it; subtract them so root-lp shows the pure LP-solve+propagation time.
+      const double rt_lp_phase = mipdata_->root_lp_time_ - rt_lp0;
+      const double rt_sep = mipdata_->root_sep_time_ - rt_sep0;
+      const double rt_rc = mipdata_->compl_redcost_time_ - rt_rc0;
+      const double rt_pr = mipdata_->root_probe_time_ - rt_pr0;
+      const double rt_lp = std::max(0.0, rt_lp_phase - rt_rc - rt_pr);
+      // PADM runs inside the user-solution callback, which the fork invokes
+      // during the root evaluation; time it there and break it out here.
+      const double rt_padm = mipdata_->user_solution_cb_time_ - rt_padm0;
+      // "other" = trivial/feasibility-jump + root heuristics + propagation +
+      // misc, i.e. the residual after the accounted sub-steps. Clamped: the
+      // buckets approximate a partition of the root-phase wall time.
+      const double rt_other = std::max(
+          0.0, rt_total - rt_lp - rt_sep - rt_rc - rt_pr - rt_padm);
+      if (root_eval_index == 0)
+        std::cout << "[root-timing] restart=0 presolve=" << root_timing_presolve
+                  << "s setup=" << root_timing_setup << "s\n";
+      std::cout << "[root-timing] restart=" << root_eval_index
+                << " root=" << rt_total << "s | root-lp=" << rt_lp
+                << "s separation=" << rt_sep << "s compl-redcost=" << rt_rc
+                << "s compl-probe=" << rt_pr << "s padm=" << rt_padm
+                << "s other=" << rt_other << "s\n";
+      ++root_eval_index;
+    }
     if (this->terminate()) {
       modelstatus_ = this->terminationStatus();
       cleanupSolve();

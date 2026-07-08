@@ -141,6 +141,29 @@ struct HighsMipSolverData {
   // private LP copy used for LP-backed probes (seeded from the root LP)
   double complprobeupperlimit;
   double complprobetime;
+  // Cumulative wall time spent in root reduced-cost tightening
+  // (complementarityAddRootRedcost + complementarityPropagateRootRedcost),
+  // reported per root evaluation via the [root-timing] block. complprobetime
+  // already tracks the probing time.
+  double compl_redcost_time_ = 0.0;
+  // Cumulative wall time in evaluateRootLp (the root LP-evaluation phase, which
+  // also contains the compl redcost/probe calls -- subtracted out for display)
+  // and in the cut-generation call sepa.separationRound. Both feed the
+  // [root-timing] block.
+  double root_lp_time_ = 0.0;
+  double root_sep_time_ = 0.0;
+  // Cumulative wall time in complementarityRootProbe. Distinct from
+  // complprobetime, which is the 5s *budget* tracker reset every runSetup;
+  // this one is never reset so the [root-timing] delta stays valid across the
+  // internal restarts that call runSetup mid-root.
+  double root_probe_time_ = 0.0;
+  // Cumulative wall time in the MIP user-solution callback (which in the
+  // bilevel wrapper runs the PADM root heuristic); reported as "padm" and
+  // subtracted from "other" in the [root-timing] block.
+  double user_solution_cb_time_ = 0.0;
+  // NOTE: the *_time_ accumulators above are read via before/after deltas in
+  // the [root-timing] block and must stay purely cumulative -- do NOT reset
+  // them in runSetup (internal restarts call runSetup mid-root evaluation).
   std::unique_ptr<HighsLpRelaxation> complprobelp;
   HighsInt numintegercols;
   HighsInt maxTreeSizeLog2;

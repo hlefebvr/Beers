@@ -1101,7 +1101,11 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
     if (decisions.size() == decisions_before) break;
   }
 
-  complprobetime += mipsolver.timer_.read() - probe_t0;
+  {
+    const double _probe_dt = mipsolver.timer_.read() - probe_t0;
+    complprobetime += _probe_dt;    // budget tracker (reset per runSetup)
+    root_probe_time_ += _probe_dt;  // cumulative timing (never reset)
+  }
   if (proved_no_improvement) {
     // Valid under the cutoff: no solution below upper_limit exists.
     getDomain().markInfeasible();
@@ -1449,7 +1453,10 @@ void HighsMipSolverData::runSetup() {
   complrootlower.clear();
   complrootlpobj = -kHighsInf;
   complprobeupperlimit = kHighsInf;
-  complprobetime = 0.0;
+  complprobetime = 0.0;  // probe budget tracker; reset per setup by design.
+  // The *_time_ timing accumulators are intentionally NOT reset here -- they
+  // are read via deltas in the [root-timing] block and runSetup may run mid
+  // root evaluation (internal restart), which would clobber a live delta.
   complprobelp.reset();
   getPseudoCost() = HighsPseudocost(mipsolver);
   nodequeue.setNumCol(mipsolver.numCol());
@@ -2183,7 +2190,11 @@ bool HighsMipSolverData::addIncumbent(const std::vector<double>& sol,
       getDomain().propagate();
       if (!getDomain().infeasible())
         redcostfixing.propagateRootRedcost(mipsolver);
-      if (!getDomain().infeasible()) complementarityPropagateRootRedcost();
+      if (!getDomain().infeasible()) {
+        const double _rc_t0 = mipsolver.timer_.read();
+        complementarityPropagateRootRedcost();
+        compl_redcost_time_ += mipsolver.timer_.read() - _rc_t0;
+      }
       if (!getDomain().infeasible()) complementarityRootProbe();
 
       // Two calls to printDisplayLine added for completeness,
@@ -2452,7 +2463,9 @@ bool HighsMipSolverData::rootSeparationRound(
     HighsMipWorker& worker, HighsSeparation& sepa, HighsInt& ncuts,
     HighsLpRelaxation::Status& status) {
   int64_t tmpLpIters = -getLp().getNumLpIterations();
+  const double _sep_t0 = mipsolver.timer_.read();
   ncuts = sepa.separationRound(getDomain(), status);
+  root_sep_time_ += mipsolver.timer_.read() - _sep_t0;
   tmpLpIters += getLp().getNumLpIterations();
   avgrootlpiters = getLp().getAvgSolveIters();
   total_lp_iterations += tmpLpIters;
@@ -2478,6 +2491,15 @@ bool HighsMipSolverData::rootSeparationRound(
 
 HighsLpRelaxation::Status HighsMipSolverData::evaluateRootLp(
     HighsMipWorker& worker) {
+  // Accumulate wall time of the whole root LP-evaluation phase on every return
+  // path (for the [root-timing] block). The compl redcost/probe calls made
+  // within are tracked separately and subtracted at display time.
+  struct LpTimeAccum {
+    HighsTimer& t;
+    double& acc;
+    double t0;
+    ~LpTimeAccum() { acc += t.read() - t0; }
+  } _lp_accum{mipsolver.timer_, root_lp_time_, mipsolver.timer_.read()};
   do {
     getDomain().propagate();
 
@@ -2570,11 +2592,19 @@ HighsLpRelaxation::Status HighsMipSolverData::evaluateRootLp(
                 gap + std::max(10 * feastol, epsilon * gap), getDomain(),
                 getDomain(), getConflictPool(), getPseudoCost(), true);
         }
-        complementarityAddRootRedcost(getLp());
+        {
+          const double _rc_t0 = mipsolver.timer_.read();
+          complementarityAddRootRedcost(getLp());
+          compl_redcost_time_ += mipsolver.timer_.read() - _rc_t0;
+        }
         complementarityProbeSeedLp(getLp());
         if (upper_limit != kHighsInf) {
           redcostfixing.propagateRootRedcost(mipsolver);
-          complementarityPropagateRootRedcost();
+          {
+            const double _rc_t0 = mipsolver.timer_.read();
+            complementarityPropagateRootRedcost();
+            compl_redcost_time_ += mipsolver.timer_.read() - _rc_t0;
+          }
           if (!getDomain().infeasible()) complementarityRootProbe(&getLp());
         }
       }
@@ -3600,8 +3630,10 @@ void HighsMipSolverData::queryExternalSolution(
     }
     callback->clearHighsCallbackInput();
 
+    const double _cb_t0 = mipsolver.timer_.read();
     const bool interrupt =
         callback->callbackAction(kCallbackMipUserSolution, "MIP User solution");
+    user_solution_cb_time_ += mipsolver.timer_.read() - _cb_t0;
     assert(!interrupt);
     if (callback->data_in.user_has_solution) {
       // Objective is assumed to be original_offset +
