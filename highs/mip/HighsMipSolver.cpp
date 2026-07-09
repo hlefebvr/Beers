@@ -195,8 +195,14 @@ void HighsMipSolver::run() {
                            !model_->complementarity_row_pairs_.empty();
     const bool probe_par =
         has_pairs && nthreads > 1 && (pp ? std::atoi(pp) != 0 : true);
+    // PADM portfolio is a wrapper-side root heuristic (LP-LP / complementarity
+    // path); report its intended state from the same signals.
+    const char* pf = std::getenv("HBS_PADM_PORTFOLIO");
+    const bool padm_portfolio =
+        has_pairs && nthreads > 1 && (pf ? std::atoi(pf) != 0 : true);
     std::cout << "[parallel] threads=" << nthreads
               << "  probing=" << (probe_par ? "on" : "off")
+              << "  padm-portfolio=" << (padm_portfolio ? "on" : "off")
               << "  tree-search=" << (getMaxNumWorkers() > 1 ? "on" : "off")
               << '\n';
   }
