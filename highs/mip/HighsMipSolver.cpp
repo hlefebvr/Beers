@@ -219,13 +219,13 @@ restart:
       return;
     }
     // --- [root-timing] snapshot (start of the root phase) ---
-    // Taken before the AfterSetup external-solution query because PADM (the
-    // user-solution callback) may fire at that origin on some instances.
+    // Taken before the AfterSetup external-solution query because the root
+    // heuristics (the user-solution callback) may fire at that origin.
     const double rt_lp0 = mipdata_->root_lp_time_;
     const double rt_sep0 = mipdata_->root_sep_time_;
     const double rt_rc0 = mipdata_->compl_redcost_time_;
     const double rt_pr0 = mipdata_->root_probe_time_;
-    const double rt_padm0 = mipdata_->user_solution_cb_time_;
+    const double rt_heur0 = mipdata_->user_solution_cb_time_;
     const double rt_t0 = timer_.read();
     // Possibly query existence of an external solution
     if (!submip)
@@ -274,14 +274,15 @@ restart:
       const double rt_rc = mipdata_->compl_redcost_time_ - rt_rc0;
       const double rt_pr = mipdata_->root_probe_time_ - rt_pr0;
       const double rt_lp = std::max(0.0, rt_lp_phase - rt_rc - rt_pr);
-      // PADM runs inside the user-solution callback, which the fork invokes
-      // during the root evaluation; time it there and break it out here.
-      const double rt_padm = mipdata_->user_solution_cb_time_ - rt_padm0;
+      // The root heuristics (PADM + greedy) run inside the user-solution
+      // callback, which the fork invokes during root evaluation; time them
+      // there and break them out here.
+      const double rt_heur = mipdata_->user_solution_cb_time_ - rt_heur0;
       // "other" = trivial/feasibility-jump + root heuristics + propagation +
       // misc, i.e. the residual after the accounted sub-steps. Clamped: the
       // buckets approximate a partition of the root-phase wall time.
       const double rt_other = std::max(
-          0.0, rt_total - rt_lp - rt_sep - rt_rc - rt_pr - rt_padm);
+          0.0, rt_total - rt_lp - rt_sep - rt_rc - rt_pr - rt_heur);
       // Single per-restart entry, printed as a two-column table rounded to 4
       // decimals. presolve/setup are one-time (shown only on the initial root).
       const std::ios_base::fmtflags _f = std::cout.flags();
@@ -302,7 +303,7 @@ restart:
       row("separation", rt_sep);
       row("compl-redcost", rt_rc);
       row("compl-probe", rt_pr);
-      row("padm", rt_padm);
+      row("heuristics", rt_heur);
       row("other", rt_other);
       row("root(total)", rt_total);
       std::cout.flags(_f);
