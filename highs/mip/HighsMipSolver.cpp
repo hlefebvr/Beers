@@ -1100,6 +1100,27 @@ restart:
 }
 
 void HighsMipSolver::cleanupSolve() {
+  if (!submip && std::getenv("HBS_NODE_PROFILE") && mipdata_->node_eval_count_) {
+    const double p = mipdata_->node_prop_time_;
+    const double l = mipdata_->node_lp_time_;
+    const int64_t n = mipdata_->node_eval_count_;
+    const int64_t bc = mipdata_->node_prop_boundchg_;
+    const int64_t inf = mipdata_->node_prop_infeas_;
+    std::cout << "[node-profile] nodes=" << n << "  entry-propagate=" << p
+              << "s (" << (1e3 * p / n) << "ms/node)  node-lp=" << l << "s ("
+              << (1e3 * l / n) << "ms/node)  prop/lp="
+              << (l > 0 ? p / l : 0.0) << "  yield: boundchg/node="
+              << (double(bc) / n) << "  infeas-prune="
+              << (100.0 * inf / n) << "% of nodes\n";
+    const int64_t cc = mipdata_->compl_prop_calls_;
+    if (cc)
+      std::cout << "[node-profile]   of which compl-propagate: "
+                << mipdata_->compl_prop_time_ << "s over " << cc
+                << " calls  yield: changes/call="
+                << (double(mipdata_->compl_prop_changes_) / cc)
+                << "  infeas-prune=" << mipdata_->compl_prop_infeas_
+                << " calls\n";
+  }
   for (HighsMipWorker& worker : mipdata_->workers) {
     assert(worker.solutions_.empty());
   }

@@ -176,6 +176,26 @@ struct HighsMipSolverData {
   // Consumed by mip_complementarity_branching_rule == 2. Sized/filled in
   // complementarityRootProbe.
   std::vector<double> compl_force0_degradation_;
+  // HBS_NODE_PROFILE diagnostic: cumulative wall time in the per-node entry
+  // FBBT propagation (localdom.propagate() at evaluateNode entry -- the dense
+  // KKT-row propagation) vs the node LP resolve, and the node count. Reported
+  // once at cleanup. Serial only (the solver runs single-threaded).
+  double node_prop_time_ = 0.0;
+  double node_lp_time_ = 0.0;
+  int64_t node_eval_count_ = 0;
+  // Yield of the entry propagation: bound changes it derives, and how often it
+  // detects infeasibility (pruning the node before the LP solve). Low yield +
+  // high time => the dense FBBT is mostly redundant re-derivation.
+  int64_t node_prop_boundchg_ = 0;
+  int64_t node_prop_infeas_ = 0;
+  // Same yield split for the complementarity propagator alone (called inside
+  // propagate()): its time, the bound changes it derives, how often it prunes,
+  // and its call count. Lets us separate the compl-propagate yield from the
+  // generic KKT FBBT yield. HBS_NODE_PROFILE only.
+  double compl_prop_time_ = 0.0;
+  int64_t compl_prop_changes_ = 0;
+  int64_t compl_prop_infeas_ = 0;
+  int64_t compl_prop_calls_ = 0;
   HighsInt numintegercols;
   HighsInt maxTreeSizeLog2;
 

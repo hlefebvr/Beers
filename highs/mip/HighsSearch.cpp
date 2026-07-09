@@ -891,7 +891,20 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
   if (!inheuristic && currnode.lower_bound > getOptimalityLimit())
     return NodeResult::kSubOptimal;
 
-  localdom.propagate();
+  // HBS_NODE_PROFILE: time the entry FBBT propagation vs the node LP resolve.
+  static const bool node_profile = std::getenv("HBS_NODE_PROFILE") != nullptr;
+  if (node_profile && !inheuristic) {
+    ++mipsolver.mipdata_->node_eval_count_;
+    const size_t _nchg0 = domchgstack.size();
+    const double _t0 = mipsolver.timer_.read();
+    localdom.propagate();
+    mipsolver.mipdata_->node_prop_time_ += mipsolver.timer_.read() - _t0;
+    mipsolver.mipdata_->node_prop_boundchg_ +=
+        (int64_t)(domchgstack.size() - _nchg0);
+    if (localdom.infeasible()) ++mipsolver.mipdata_->node_prop_infeas_;
+  } else {
+    localdom.propagate();
+  }
 
   if (!inheuristic && !localdom.infeasible()) {
     if (getSymmetries().numPerms > 0 && !currnode.stabilizerOrbits &&
@@ -944,7 +957,11 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
     }
 #endif
     int64_t oldnumiters = lp->getNumLpIterations();
+    const double _lp_t0 =
+        node_profile && !inheuristic ? mipsolver.timer_.read() : 0.0;
     HighsLpRelaxation::Status status = lp->resolveLp(&localdom);
+    if (node_profile && !inheuristic)
+      mipsolver.mipdata_->node_lp_time_ += mipsolver.timer_.read() - _lp_t0;
     lpiterations += lp->getNumLpIterations() - oldnumiters;
 
     currnode.lower_bound =

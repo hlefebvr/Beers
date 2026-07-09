@@ -2695,7 +2695,22 @@ bool HighsDomain::propagate() {
     // changes re-seed the queues, so the loop continues to a joint fixpoint.
     // Terminates: every deduction sets an upper bound to zero or pins a row,
     // each of which can happen at most once per pair.
-    if (!infeasible_ && !havePropagationRows()) propagateComplementarity();
+    static const bool node_profile = std::getenv("HBS_NODE_PROFILE") != nullptr;
+    if (!infeasible_ && !havePropagationRows()) {
+      if (node_profile) {
+        const size_t _c0 = domchgstack_.size();
+        const bool _inf0 = infeasible_;
+        const double _t0 = mipsolver->timer_.read();
+        propagateComplementarity();
+        mipsolver->mipdata_->compl_prop_time_ += mipsolver->timer_.read() - _t0;
+        mipsolver->mipdata_->compl_prop_changes_ +=
+            (int64_t)(domchgstack_.size() - _c0);
+        if (!_inf0 && infeasible_) ++mipsolver->mipdata_->compl_prop_infeas_;
+        ++mipsolver->mipdata_->compl_prop_calls_;
+      } else {
+        propagateComplementarity();
+      }
+    }
     // Product-link tightening joins the same fixpoint.  Terminates: bounds
     // only ever tighten, and each tightening requires a strict scale-aware
     // improvement.
