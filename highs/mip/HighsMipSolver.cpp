@@ -187,6 +187,20 @@ void HighsMipSolver::run() {
 
   HighsMipWorker& master_worker = mipdata_->workers[0];
 
+  // One-time summary of the parallel configuration (before the restart loop).
+  if (!submip) {
+    const int nthreads = highs::parallel::num_threads();
+    const char* pp = std::getenv("HIGHS_COMPL_PROBE_PAR");
+    const bool has_pairs = !model_->complementarity_pairs_.empty() ||
+                           !model_->complementarity_row_pairs_.empty();
+    const bool probe_par =
+        has_pairs && nthreads > 1 && (pp ? std::atoi(pp) != 0 : true);
+    std::cout << "[parallel] threads=" << nthreads
+              << "  probing=" << (probe_par ? "on" : "off")
+              << "  tree-search=" << (getMaxNumWorkers() > 1 ? "on" : "off")
+              << '\n';
+  }
+
   // Index of the current root evaluation: 0 for the initial root, then
   // incremented on every restart (the root is re-evaluated per restart).
   HighsInt root_eval_index = 0;

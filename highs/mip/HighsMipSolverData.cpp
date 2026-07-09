@@ -1145,12 +1145,18 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   // probedom after each round. Convergence to the same fixpoint is by rounds;
   // a single parallel pass sees fewer cross-slice interactions per round than
   // the sequential cascade, so it may need more rounds for the same closure.
-  HighsInt par_workers = 1;
+  // Parallel probing is ON by default (HIGHS_COMPL_PROBE_PAR=0 opts out). It
+  // only actually engages when the scheduler has >1 thread (i.e. -j N, N>1);
+  // with a single thread par_workers collapses to 1 (sequential path).
+  bool par_enabled = true;
   if (const char* pp = std::getenv("HIGHS_COMPL_PROBE_PAR"))
-    if (std::atoi(pp) != 0)
-      par_workers = std::max(
-          HighsInt{1}, std::min<HighsInt>(highs::parallel::num_threads(),
-                                          (HighsInt)pairs.size()));
+    par_enabled = std::atoi(pp) != 0;
+  HighsInt par_workers =
+      par_enabled
+          ? std::max(HighsInt{1},
+                     std::min<HighsInt>(highs::parallel::num_threads(),
+                                        (HighsInt)pairs.size()))
+          : 1;
 
   if (par_workers > 1) {
     const HighsInt W = par_workers;
