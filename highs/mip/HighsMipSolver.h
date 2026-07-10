@@ -8,6 +8,8 @@
 #ifndef MIP_HIGHS_MIP_SOLVER_H_
 #define MIP_HIGHS_MIP_SOLVER_H_
 
+#include <cstdlib>
+
 #include "Highs.h"
 #include "lp_data/HighsCallback.h"
 #include "lp_data/HighsOptions.h"
@@ -164,8 +166,22 @@ class HighsMipSolver {
         options_mip_->parallel != kHighsOnString || submip) {
       return 1;
     }
-    return static_cast<HighsInt>(
-        std::ceil(1.7 * highs::parallel::num_threads()));
+    const HighsInt nthreads =
+        static_cast<HighsInt>(highs::parallel::num_threads());
+    // Explicit override (for A/B on the worker count).
+    if (const char* w = std::getenv("HBS_TREE_WORKERS"))
+      return std::max(HighsInt{1}, static_cast<HighsInt>(std::atoi(w)));
+    // Complementarity (bilevel) nodes are heavyweight: each worker keeps a full
+    // LP-relaxation + cut/conflict pool + domain copy (dense KKT). The upstream
+    // 1.7x oversubscription then just multiplies memory -- ceil(1.7*4)=7 copies
+    // at -j4 OOMs on hard instances -- for little scheduling gain, since node
+    // LPs are long enough that idle threads are rare. Cap at nthreads + 1 (one
+    // spare to cover a stalled worker without a 7x memory blow-up).
+    const bool has_pairs =
+        model_ && (!model_->complementarity_pairs_.empty() ||
+                   !model_->complementarity_row_pairs_.empty());
+    if (has_pairs) return nthreads + 1;
+    return static_cast<HighsInt>(std::ceil(1.7 * nthreads));
   }
 };
 

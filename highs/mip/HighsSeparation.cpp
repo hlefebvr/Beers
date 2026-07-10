@@ -148,6 +148,39 @@ HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
   else
     ncuts += numboundchgs;
 
+  // Cut-usefulness detector (node separation, complementarity mode): remember the
+  // node's LP bound before the cut round so we can tell at the end whether the
+  // round actually lifted it. See recordCutRound() at the return below.
+  const bool cutuse_measure =
+      compl_mode && mipdata.num_nodes != 0 && lp->scaledOptimal(lp->getStatus());
+  const double cutuse_obj_before =
+      cutuse_measure ? lp->getObjective() : -kHighsInf;
+  auto recordCutRound = [&](bool forceImproved) {
+    if (!cutuse_measure) return;
+    static const HighsInt window = [] {
+      const char* p = std::getenv("HBS_CUTUSE_WINDOW");
+      return p ? std::max(1, std::atoi(p)) : 50;
+    }();
+    static const double minfrac = [] {
+      const char* p = std::getenv("HBS_CUTUSE_MINFRAC");
+      return p ? std::atof(p) : 0.15;
+    }();
+    const double tol =
+        100.0 * mipdata.feastol * std::max(1.0, std::fabs(cutuse_obj_before));
+    const bool improved =
+        forceImproved || (lp->scaledOptimal(lp->getStatus()) &&
+                          lp->getObjective() - cutuse_obj_before > tol);
+    const HighsInt r = ++mipdata.cutuse_rounds_;
+    if (improved) ++mipdata.cutuse_improving_;
+    if (mipdata.cutuse_phase_.load(std::memory_order_relaxed) == 0 &&
+        r >= window) {
+      const int decision =
+          mipdata.cutuse_improving_.load() < minfrac * r ? 2 : 1;
+      int expected = 0;
+      mipdata.cutuse_phase_.compare_exchange_strong(expected, decision);
+    }
+  };
+
   if (!compl_mode) {
     if (!mipdata.parallelLockActive())
       lp->getMipSolver().profiling_->start(cliqueClock);
@@ -178,6 +211,7 @@ HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
                              mipworker_.getGlobalDomain());
   if (mipworker_.getGlobalDomain().infeasible()) {
     status = HighsLpRelaxation::Status::kInfeasible;
+    recordCutRound(/*forceImproved=*/true);
     return 0;
   }
   HighsLpAggregator lpAggregator(*lp);
@@ -186,14 +220,16 @@ HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
     separator->run(*lp, lpAggregator, transLp, mipworker_.getCutPool());
     if (mipworker_.getGlobalDomain().infeasible()) {
       status = HighsLpRelaxation::Status::kInfeasible;
+      recordCutRound(/*forceImproved=*/true);
       return 0;
     }
   }
 
   numboundchgs = propagateAndResolve();
-  if (numboundchgs == -1)
+  if (numboundchgs == -1) {
+    recordCutRound(/*forceImproved=*/true);
     return 0;
-  else
+  } else
     ncuts += numboundchgs;
 
   mipworker_.getCutPool().separate(sol.col_value, propdomain, cutset,
@@ -223,6 +259,7 @@ HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
     }
   }
 
+  recordCutRound(/*forceImproved=*/false);
   return ncuts;
 }
 

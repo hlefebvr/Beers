@@ -263,6 +263,13 @@ void HighsComplementarityCuts::separateLpSolution(
   const bool atRoot = (mip.mipdata_->num_nodes == 0);
   if (atRoot && !mip.options_mip_->mip_complementarity_root_cuts) return;
   if (!atRoot && !mip.options_mip_->mip_complementarity_node_cuts) return;
+  // Cut-usefulness kill-switch (node cuts only): if the detector found these cuts
+  // are bound-neutral churn on this instance (general* family), stop generating
+  // them. Root cuts are exempt -- they are measured/decided separately and are
+  // not the churn source. See HighsMipSolverData cutuse_*.
+  if (!atRoot &&
+      mip.mipdata_->cutuse_phase_.load(std::memory_order_relaxed) == 2)
+    return;
 
   const HighsInt freq = mip.options_mip_->mip_complementarity_cut_frequency;
   if (freq <= 0) return;
@@ -490,40 +497,62 @@ void HighsComplementarityCuts::separateLpSolution(
   // reaches the pool before the margin-death regime is known (see header).
   auto poolGlobalCut = [&](std::vector<HighsInt> inds,
                            std::vector<double> vals, double rhs) {
-    switch (globalize_phase_) {
-      case GlobalizePhase::kProbing:
+    switch (mip.mipdata_->globalize_phase_.load(std::memory_order_relaxed)) {
+      case 0:  // probing: hold in this worker's buffer until the regime is known
         gbuf_inds_.push_back(std::move(inds));
         gbuf_vals_.push_back(std::move(vals));
         gbuf_rhs_.push_back(rhs);
         break;
-      case GlobalizePhase::kActive:
+      case 1:  // active
         addGlobalCutToPool(inds, vals, rhs);
         break;
-      case GlobalizePhase::kDisabled:
+      default:  // 2 = disabled
         break;
     }
   };
-  // Regime decision once the probing window closes: flush the buffer when
-  // healthy, discard it when the margin-death rate marks a non-transferring
-  // family.
-  auto decideGlobalizePhase = [&]() {
-    if (globalize_phase_ != GlobalizePhase::kProbing ||
-        globalize_attempts_ < kGlobalizeMinAttempts)
-      return;
-    if (globalize_margin_dead_ >
-        globalizeMaxMarginDead() * globalize_attempts_) {
-      globalize_phase_ = GlobalizePhase::kDisabled;
-    } else {
-      globalize_phase_ = GlobalizePhase::kActive;
+  // Discard or flush this worker's probing-window buffer once the shared regime
+  // is decided.
+  auto drainGlobalBuffer = [&](bool pool) {
+    if (gbuf_inds_.empty()) return;
+    if (pool)
       for (size_t i = 0; i < gbuf_inds_.size(); ++i)
         addGlobalCutToPool(gbuf_inds_[i], gbuf_vals_[i], gbuf_rhs_[i]);
-    }
     gbuf_inds_.clear();
     gbuf_vals_.clear();
     gbuf_rhs_.clear();
     gbuf_inds_.shrink_to_fit();
     gbuf_vals_.shrink_to_fit();
     gbuf_rhs_.shrink_to_fit();
+  };
+  // Regime decision on the AGGREGATE cross-worker sample (HighsMipSolverData).
+  // Two robustness points over the old per-separator one-shot:
+  //  - The probing window scales with the worker count. Margin-death grows with
+  //    node depth (deep general* domains); N workers each reach ~1/N the depth in
+  //    the first kGlobalizeMinAttempts aggregate attempts, so an early shallow
+  //    "clean streak" would wrongly activate. Requiring N x more attempts makes
+  //    the sample depth-comparable to serial's (N=1 keeps serial behaviour).
+  //  - The kill-switch is re-evaluatable: probing->active->disabled is allowed
+  //    (never the reverse), so a family whose death rate only reveals itself at
+  //    depth is still shut off rather than locked active by a lucky start.
+  auto decideGlobalizePhase = [&]() {
+    auto& md = *mip.mipdata_;
+    int cur = md.globalize_phase_.load(std::memory_order_relaxed);
+    if (cur == 2) return;  // terminal
+    const int64_t att = md.globalize_attempts_.load();
+    const HighsInt nworkers =
+        std::max(HighsInt{1}, static_cast<HighsInt>(md.workers.size()));
+    if (att < static_cast<int64_t>(kGlobalizeMinAttempts) * nworkers) return;
+    const bool pathological =
+        md.globalize_margin_dead_.load() > globalizeMaxMarginDead() * att;
+    if (pathological) {
+      // Advance to disabled from wherever we are (probing or active).
+      while (cur != 2 && !md.globalize_phase_.compare_exchange_weak(cur, 2)) {
+      }
+      drainGlobalBuffer(/*pool=*/false);
+    } else {
+      if (cur == 0) md.globalize_phase_.compare_exchange_strong(cur, 1);
+      drainGlobalBuffer(/*pool=*/md.globalize_phase_.load() == 1);
+    }
   };
 
   // --- Bound-product cuts --------------------------------------------
@@ -658,7 +687,7 @@ void HighsComplementarityCuts::separateLpSolution(
 
   const bool globalize =
       !atRoot && globalizeNodeCuts() &&
-      globalize_phase_ != GlobalizePhase::kDisabled &&
+      mip.mipdata_->globalize_phase_.load(std::memory_order_relaxed) != 2 &&
       (HighsInt)sol.row_value.size() == numRow &&
       cutpool.getNumAvailableCuts() <= mip.options_mip_->mip_pool_soft_limit;
 
@@ -1065,13 +1094,13 @@ void HighsComplementarityCuts::separateLpSolution(
       const double gs = s_val + double(dv_s);
       const double glam = l_val + double(dv_l);
       ++gstats.attempts;
-      ++globalize_attempts_;
+      ++mip.mipdata_->globalize_attempts_;
       // Both margins must survive the shift: otherwise the shifted apex has
       // left int Q and this basis yields no globally valid cut.  The
       // margin-death rate drives the probing-window regime decision.
       if (gs <= feastol || glam <= feastol) {
         ++gstats.margin_dead;
-        ++globalize_margin_dead_;
+        ++mip.mipdata_->globalize_margin_dead_;
       }
       decideGlobalizePhase();
       if (gs > feastol && glam > feastol) {

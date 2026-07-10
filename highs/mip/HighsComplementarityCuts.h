@@ -38,12 +38,13 @@ class HighsComplementarityCuts : public HighsSeparator {
   // probing window the would-be-pooled cuts are BUFFERED, not pooled: a
   // handful of weak global cuts reaching the pool before the kill decision
   // is enough to freeze the bound on knife-edge instances (general*), so
-  // nothing may enter the pool until the regime is known.  Tracked per
-  // search phase (this object's lifetime).
-  enum class GlobalizePhase { kProbing, kActive, kDisabled };
-  GlobalizePhase globalize_phase_ = GlobalizePhase::kProbing;
-  HighsInt globalize_attempts_ = 0;
-  HighsInt globalize_margin_dead_ = 0;
+  // nothing may enter the pool until the regime is known.  The regime decision
+  // (attempt/margin-dead counters and the resulting phase) is AGGREGATED across
+  // workers in HighsMipSolverData (globalize_attempts_/_margin_dead_/_phase_):
+  // a per-separator sample fragments across parallel workers and diverges from
+  // serial, wrongly re-enabling the general* pathology.  The cut BUFFER below
+  // stays per-worker (each holds its own probing-window cuts and flushes or
+  // discards them once the shared phase is decided).
   std::vector<std::vector<HighsInt>> gbuf_inds_;
   std::vector<std::vector<double>> gbuf_vals_;
   std::vector<double> gbuf_rhs_;
