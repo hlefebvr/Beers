@@ -933,7 +933,42 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
     const char* p = std::getenv("HIGHS_COMPL_PROBE_TIME");
     return p ? std::atof(p) : 5.0;
   }();
-  if (!(mode & 3) || budget <= 0 || complprobetime >= budget) return 0;
+  // Per-pass budget. `complprobetime` is reset per runSetup, so it is the time
+  // spent probing in THIS root pass (root eval), while `root_probe_time_` is
+  // cumulative across passes; their difference is the time spent in PRIOR
+  // passes. The first pass (numRestarts==0, the productive fixing pass) gets
+  // the full limit. Each subsequent pass -- entered after an internal root
+  // restart, which re-arms complprobetime -- gets only what is left of the
+  // cumulative limit, floored at a small follow-up so the post-restart pass
+  // (load-bearing: it re-drives the complementarity separation to a fixpoint,
+  // see runSetup) still runs. Env HIGHS_COMPL_PROBE_MIN_FOLLOWUP overrides the
+  // floor (default max(1, limit/5)).
+  //
+  // Only for SERIAL probing: a *parallel* probe pass truncated below its
+  // fixpoint leaves a partial (order-dependent) decision set that sends root
+  // separation into a grind (eil33 -j2 never converges with a reduced
+  // follow-up, only with the full budget). So parallel probing keeps the full
+  // per-pass budget -- its cost is the pre-existing behaviour and it is an
+  // opt-in, non-default path.
+  double pass_budget = budget;
+  if (numRestarts > 0 && budget > 0) {
+    bool probe_par = true;
+    if (const char* pp = std::getenv("HIGHS_COMPL_PROBE_PAR"))
+      probe_par = std::atoi(pp) != 0;
+    const bool parallel_active =
+        probe_par && highs::parallel::num_threads() > 1 &&
+        !(mipsolver.model_->complementarity_pairs_.empty() &&
+          mipsolver.model_->complementarity_row_pairs_.empty());
+    if (!parallel_active) {
+      static const double min_followup = [] {
+        const char* p = std::getenv("HIGHS_COMPL_PROBE_MIN_FOLLOWUP");
+        return p ? std::atof(p) : std::max(1.0, budget / 5.0);
+      }();
+      const double prior = std::max(0.0, root_probe_time_ - complprobetime);
+      pass_budget = std::max(budget - prior, min_followup);
+    }
+  }
+  if (!(mode & 3) || budget <= 0 || complprobetime >= pass_budget) return 0;
   if (upper_limit == kHighsInf || getDomain().infeasible()) return 0;
   // Probe passes run while the tree is empty (initial root processing,
   // post-restart); mid-search passes are opt-in via bit 3.
@@ -955,7 +990,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
 
   const double probe_t0 = mipsolver.timer_.read();
   auto outOfTime = [&]() {
-    return complprobetime + (mipsolver.timer_.read() - probe_t0) >= budget;
+    return complprobetime + (mipsolver.timer_.read() - probe_t0) >= pass_budget;
   };
 
   // The private LP copy is taken from the root relaxation (with all cuts
