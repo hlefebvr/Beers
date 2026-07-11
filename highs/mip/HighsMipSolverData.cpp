@@ -1085,34 +1085,52 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
                         std::vector<HighsDomainChange>& dec, bool& proved,
                         bool& oot, size_t p0, size_t p1, size_t r0, size_t r1) {
     const bool slice_use_lp = lp != nullptr;
-    // Adaptive stall cutoff: probing this slice yields diminishing returns once
-    // a long run of pairs produces no new decision. Stop scanning when the
-    // number of consecutive pairs since the last recorded decision exceeds a
-    // limit scaled to the slice size (a fruitless tail is pure LP-resolve cost
-    // with ~0 yield -- on eil33 the tail dominated the wall time). The stop is
-    // signalled through `oot` so the round loop also stops (no productive
-    // cross-slice cascade remains once the slice has stalled).
-    // HIGHS_COMPL_PROBE_STALL overrides: 0 = adaptive default, N>0 = fixed
-    // limit, N<0 = disabled.
-    static const long stall_env = [] {
-      const char* p = std::getenv("HIGHS_COMPL_PROBE_STALL");
-      return p ? std::atol(p) : 0L;
+    // Adaptive stall cutoff: end this slice once the number of consecutive pairs
+    // probed since the last recorded decision reaches a fraction of the TOTAL
+    // complementarity pairs -- probing has stopped finding reductions, so the
+    // rest of the pass is pure LP-resolve cost with ~0 yield. Expressed as a
+    // fraction of the total (not the slice, not an absolute count) it is
+    // LP-speed-independent and, being a yield metric, makes a tight time budget
+    // redundant: it fires on instances that yield a few early decisions then
+    // nothing (eil33: 2 decisions then a long dead tail) but NOT on
+    // decision-dense instances (bmilplib: decisions keep resetting the counter).
+    // HIGHS_COMPL_PROBE_STALL_FRAC = fraction of total pairs (default 0.02);
+    // <= 0 disables. The stop is signalled through `oot` so the round loop also
+    // stops (no productive cross-slice cascade remains once the slice stalled).
+    static const double stall_frac = [] {
+      const char* p = std::getenv("HIGHS_COMPL_PROBE_STALL_FRAC");
+      return p ? std::atof(p) : 0.02;
     }();
-    const size_t slice_pairs =
-        (p1 > p0 ? p1 - p0 : 0) + (r1 > r0 ? r1 - r0 : 0);
+    // Floor so the fraction cannot fire on small-pair instances (bmilplib has
+    // ~260 pairs; 2% = 5 would stall almost immediately). The counter also only
+    // runs AFTER the first decision (see stallCheck): the big no-decision run
+    // that matters is a DEAD TAIL after decisions (eil33: 2 decisions early,
+    // then 147 dead), not a slow WARM-UP before the first decision (bmilplib_360
+    // finds its first decision only at pair ~180, xuLarge500 at ~259). Counting
+    // only post-first-decision separates the two, so the floor need only clear
+    // the inter-decision gaps of dense instances (bmilplib_260 max gap ~34).
+    static const size_t stall_floor = [] {
+      const char* p = std::getenv("HIGHS_COMPL_PROBE_STALL_MIN");
+      return p ? (size_t)std::max(1L, std::atol(p)) : (size_t)80;
+    }();
+    const size_t total_pairs = pairs.size() + row_pairs.size();
     const size_t stall_limit =
-        stall_env < 0 ? ~size_t(0)
-        : stall_env > 0 ? (size_t)stall_env
-                        : std::max<size_t>(256, slice_pairs / 8);
+        stall_frac > 0.0
+            ? std::max(stall_floor, (size_t)(stall_frac * (double)total_pairs))
+            : ~size_t(0);
     size_t dec_hwm = dec.size();
     size_t pairs_since_dec = 0;
+    bool seen_decision = false;
     // Called once per probed pair: reset the counter when a decision landed,
     // else advance it and trip `oot` (adaptive stop) once the limit is hit.
     auto stallCheck = [&]() {
       if (dec.size() > dec_hwm) {
         dec_hwm = dec.size();
         pairs_since_dec = 0;
-      } else if (++pairs_since_dec >= stall_limit) {
+        seen_decision = true;
+      } else if (seen_decision && ++pairs_since_dec >= stall_limit) {
+        // Only a dead tail AFTER a decision stalls; a warm-up before the first
+        // decision is not counted (it may be a slow-starting productive pass).
         oot = true;
       }
     };
