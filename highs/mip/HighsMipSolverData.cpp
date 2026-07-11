@@ -1050,6 +1050,37 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
                         std::vector<HighsDomainChange>& dec, bool& proved,
                         bool& oot, size_t p0, size_t p1, size_t r0, size_t r1) {
     const bool slice_use_lp = lp != nullptr;
+    // Adaptive stall cutoff: probing this slice yields diminishing returns once
+    // a long run of pairs produces no new decision. Stop scanning when the
+    // number of consecutive pairs since the last recorded decision exceeds a
+    // limit scaled to the slice size (a fruitless tail is pure LP-resolve cost
+    // with ~0 yield -- on eil33 the tail dominated the wall time). The stop is
+    // signalled through `oot` so the round loop also stops (no productive
+    // cross-slice cascade remains once the slice has stalled).
+    // HIGHS_COMPL_PROBE_STALL overrides: 0 = adaptive default, N>0 = fixed
+    // limit, N<0 = disabled.
+    static const long stall_env = [] {
+      const char* p = std::getenv("HIGHS_COMPL_PROBE_STALL");
+      return p ? std::atol(p) : 0L;
+    }();
+    const size_t slice_pairs =
+        (p1 > p0 ? p1 - p0 : 0) + (r1 > r0 ? r1 - r0 : 0);
+    const size_t stall_limit =
+        stall_env < 0 ? ~size_t(0)
+        : stall_env > 0 ? (size_t)stall_env
+                        : std::max<size_t>(256, slice_pairs / 8);
+    size_t dec_hwm = dec.size();
+    size_t pairs_since_dec = 0;
+    // Called once per probed pair: reset the counter when a decision landed,
+    // else advance it and trip `oot` (adaptive stop) once the limit is hit.
+    auto stallCheck = [&]() {
+      if (dec.size() > dec_hwm) {
+        dec_hwm = dec.size();
+        pairs_since_dec = 0;
+      } else if (++pairs_since_dec >= stall_limit) {
+        oot = true;
+      }
+    };
     auto probeSide = [&](const HighsDomainChange& force,
                          const HighsDomainChange& opposite) {
       if (proved || oot || cancelled()) return;
@@ -1102,6 +1133,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
         continue;
       probeSide({0.0, s, HighsBoundType::kUpper},
                 {0.0, lam, HighsBoundType::kUpper});
+      stallCheck();
     }
     // Row-pin decisions change global ROW bounds.  By default they are
     // only applied while the tree is empty (initial root processing,
@@ -1135,6 +1167,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
           dom.row_upper_[row] - dom.row_lower_[row] <= feastol)
         continue;
       probeSide(pin, {0.0, lam, HighsBoundType::kUpper});
+      stallCheck();
     }
   };
 
@@ -1618,9 +1651,16 @@ void HighsMipSolverData::runSetup() {
   complrootlpobj = -kHighsInf;
   complprobeupperlimit = kHighsInf;
   complprobetime = 0.0;  // probe budget tracker; reset per setup by design.
-  // The *_time_ timing accumulators are intentionally NOT reset here -- they
-  // are read via deltas in the [root-timing] block and runSetup may run mid
-  // root evaluation (internal restart), which would clobber a live delta.
+  // NOTE: a cumulative (never-reset) budget was tried to avoid the mid-eval
+  // restart granting a full second probe pass (eil33 -j1: 5s spent twice = 10s
+  // under restart=0). It must NOT be done: the post-restart probe pass is
+  // load-bearing -- it drives the root complementarity separation to a
+  // fixpoint. Skipping it leaves the LP at a degenerate vertex where root
+  // separation grinds all maxSepaRounds without lifting the bound (eil33 -j2
+  // with parallel probing: root never converges). Keep the per-setup reset.
+  // The *_time_ timing accumulators are NOT reset here -- they are read via
+  // deltas in the [root-timing] block and a mid-eval reset would clobber a
+  // live delta.
   complprobelp.reset();
   complprobe_workers_.clear();
   getPseudoCost() = HighsPseudocost(mipsolver);
