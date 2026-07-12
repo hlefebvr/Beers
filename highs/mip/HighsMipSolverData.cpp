@@ -989,10 +989,14 @@ std::vector<size_t> HighsMipSolverData::complementarityProbeOrder() const {
 // background side-probe. On CALLER-OWNED copies under `cutoff`: applies the
 // reduced-cost caps, warms the LP against the capped base domain (so forced
 // re-solves terminate at the objective bound instead of solving cold to the
-// true optimum), then forces each column-pair side in `order` and each row pin,
-// refuting cutoff-dominated sides into `out` and cascading via `dom`. A refuted
-// side is globally valid against the root domain regardless of order and under
-// any tighter cutoff (so a stale `cutoff` only costs aggressiveness). Stops on
+// true optimum), then evaluates BOTH sides of each column pair (and row pin) on
+// the base domain. Every solution takes one side, so opt >= min(zA, zB): if
+// both sides price out at >= cutoff the pass proves root closure (no improving
+// solution) -- caught even when neither fixing propagates to infeasibility,
+// which single-sided probing misses; if exactly one side is cutoff-dominated,
+// its opposite is decided into `out` and cascaded via `dom`. A decided side is
+// globally valid against the root domain regardless of order and under any
+// tighter cutoff (so a stale `cutoff` only costs aggressiveness). Stops on
 // `cancel` or the yield-stall. `seed_pseudocost` harvests one-sided bounds into
 // compl_force0_degradation_ (serial only -- member write, not thread-safe).
 // Returns true iff root closure was proved.
@@ -1026,34 +1030,55 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   bool proved = false;
   size_t dbg_scanned = 0, dbg_prop = 0, dbg_lpref = 0;
   double dbg_minobj = kHighsInf, dbg_maxobj = -kHighsInf;
-  auto probeSide = [&](const HighsDomainChange& force,
-                       const HighsDomainChange& opposite) {
-    if (proved || cancel.load(std::memory_order_relaxed)) return;
+  // Evaluate one forced side on the base domain and return a VALID lower bound
+  // on the objective over {improving solutions with this side forced}: +inf if
+  // the side is refuted (propagation-infeasible, LP-infeasible, or a
+  // dual-feasible LP bound >= cutoff), the LP objective when dual-feasible and
+  // below the cutoff, or -inf when no valid bound is available (LP not
+  // dual-feasible / propagation-only mode). Leaves `dom` unchanged -- the force
+  // is backtracked. A returned bound >= cutoff means the side is refuted.
+  auto evalSide = [&](const HighsDomainChange& force) -> double {
     ++dbg_scanned;
     dom.changeBound(force, HighsDomain::Reason::branching());
     if (!dom.infeasible()) dom.propagate();
-    bool refuted = dom.infeasible();
-    if (refuted) ++dbg_prop;
-    if (!refuted && use_lp) {
+    double z;
+    if (dom.infeasible()) {
+      ++dbg_prop;
+      z = kHighsInf;
+    } else if (use_lp) {
       HighsLpRelaxation::Status st = lp->resolveLp(&dom);
       const double o = lp->getObjective();
-      if (lp->unscaledDualFeasible(st) && o < kHighsInf) {
+      const bool dfeas = lp->unscaledDualFeasible(st);
+      if (dfeas && o < kHighsInf) {
         dbg_minobj = std::min(dbg_minobj, o);
         dbg_maxobj = std::max(dbg_maxobj, o);
       }
-      refuted = st == HighsLpRelaxation::Status::kInfeasible ||
-                (lp->unscaledDualFeasible(st) && lp->getObjective() >= cutoff);
-      if (refuted) ++dbg_lpref;
-      if (seed_pseudocost && !refuted && lp->unscaledDualFeasible(st) &&
-          !force.isRow && force.column >= 0 && force.column < num_col)
-        compl_force0_degradation_[force.column] =
-            std::max(0.0, lp->getObjective() - complrootlpobj);
+      if (st == HighsLpRelaxation::Status::kInfeasible) {
+        z = kHighsInf;
+        ++dbg_lpref;
+      } else if (dfeas) {
+        z = o;
+        if (o >= cutoff)
+          ++dbg_lpref;
+        else if (seed_pseudocost && !force.isRow && force.column >= 0 &&
+                 force.column < num_col)
+          compl_force0_degradation_[force.column] =
+              std::max(0.0, o - complrootlpobj);
+      } else {
+        z = -kHighsInf;  // no valid bound
+      }
+    } else {
+      z = -kHighsInf;  // propagation-only, feasible: no numeric bound
     }
     dom.backtrack();
     if (use_lp) lp->flushDomain(dom);
-    if (!refuted) return;
-    out.push_back(opposite);
-    dom.changeBound(opposite, HighsDomain::Reason::unspecified());
+    return z;
+  };
+  // Apply a decided side globally (record it + cascade its propagation). Sets
+  // `proved` if the decision makes the domain infeasible (root closure).
+  auto applyDecision = [&](const HighsDomainChange& side) {
+    out.push_back(side);
+    dom.changeBound(side, HighsDomain::Reason::unspecified());
     if (!dom.infeasible()) dom.propagate();
     if (dom.infeasible()) proved = true;
   };
@@ -1078,12 +1103,25 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     const HighsInt s = pairs[i].first, lam = pairs[i].second;
     if (s < 0 || s >= num_col || lam < 0 || lam >= num_col) continue;
     if (dom.col_upper_[s] <= feastol || dom.col_upper_[lam] <= feastol) continue;
-    probeSide({0.0, lam, HighsBoundType::kUpper},
-              {0.0, s, HighsBoundType::kUpper});
+    // Evaluate BOTH sides on the base domain: side A forces lambda=0 (opposite
+    // s=0), side B forces s=0 (opposite lambda=0). Every solution takes one
+    // side, so opt >= min(zA, zB); both >= cutoff proves no improving solution
+    // (root closure) even when neither fixing propagates to infeasibility --
+    // the case single-sided probing misses. Exactly one side >= cutoff refutes
+    // it, so its opposite is decided.
+    const double zA = evalSide({0.0, lam, HighsBoundType::kUpper});
+    if (cancel.load(std::memory_order_relaxed)) break;
+    const double zB = evalSide({0.0, s, HighsBoundType::kUpper});
+    const bool rA = zA >= cutoff, rB = zB >= cutoff;
+    if (rA && rB) {
+      proved = true;
+      break;
+    }
+    if (rA)
+      applyDecision({0.0, s, HighsBoundType::kUpper});
+    else if (rB)
+      applyDecision({0.0, lam, HighsBoundType::kUpper});
     if (proved) break;
-    if (dom.col_upper_[s] <= feastol || dom.col_upper_[lam] <= feastol) continue;
-    probeSide({0.0, s, HighsBoundType::kUpper},
-              {0.0, lam, HighsBoundType::kUpper});
     if (stallCheck()) break;
   }
   // Row-pin decisions change global ROW bounds. The serial root probe applies
@@ -1112,12 +1150,21 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       pin = {rl, row, HighsBoundType::kUpper, true};
     else
       continue;  // ranged: ambiguous side
-    probeSide({0.0, lam, HighsBoundType::kUpper}, pin);
+    // side A forces lambda=0 (opposite = the row pin), side B forces the pin
+    // (opposite lambda=0); closure/decision logic mirrors the column pairs.
+    const double zA = evalSide({0.0, lam, HighsBoundType::kUpper});
+    if (cancel.load(std::memory_order_relaxed)) break;
+    const double zB = evalSide(pin);
+    const bool rA = zA >= cutoff, rB = zB >= cutoff;
+    if (rA && rB) {
+      proved = true;
+      break;
+    }
+    if (rA)
+      applyDecision(pin);
+    else if (rB)
+      applyDecision({0.0, lam, HighsBoundType::kUpper});
     if (proved) break;
-    if (dom.col_upper_[lam] <= feastol ||
-        dom.row_upper_[row] - dom.row_lower_[row] <= feastol)
-      continue;
-    probeSide(pin, {0.0, lam, HighsBoundType::kUpper});
     if (stallCheck()) break;
   }
   if (std::getenv("HBS_PROBE_TRACE"))
