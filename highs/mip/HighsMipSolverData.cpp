@@ -994,7 +994,12 @@ std::vector<size_t> HighsMipSolverData::complementarityProbeOrder() const {
 // If even the full commit stays far below the cutoff, no side-combination can
 // refute and multi-literal dual-proof cuts are dead on the instance; if a
 // combination jumps toward the cutoff there is a cut to harvest. HBS_PROBE_DEPTH2
-// = K (top pairs to scan; default 40). No-op when unset.
+// = K (top pairs to scan; default 40); HBS_PROBE_DEPTH3=K3 adds a subsumption-
+// pruned triple scan (irreducible 3-conflicts only). No-op when unset.
+// WARNING: this runs O(K^2)/O(K3^3) LP solves at the root PER root restart, so
+// it consumes root wall-time and distorts solve timing/node counts -- use it for
+// the structure signal (refuted counts), NOT for measuring how fast an instance
+// solves. Time instances cleanly with the env unset.
 void HighsMipSolverData::complementarityProbeDepth2Diag(HighsLpRelaxation* lp,
                                                         double cutoff) {
   const char* e = std::getenv("HBS_PROBE_DEPTH2");
@@ -1066,17 +1071,47 @@ void HighsMipSolverData::complementarityProbeDepth2Diag(HighsLpRelaxation* lp,
     if (z >= kHighsInf) ++inf1;
     else if (finite(z)) best1 = std::max(best1, z);
   }
-  // Double-side max over pairs of top-K pairs.
+  // Double-side max over pairs of top-K pairs. Record which pairs (a,b) are
+  // jointly infeasible so depth-3 can skip triples already subsumed by a
+  // 2-literal conflict.
   double best2 = -kHighsInf;
   size_t inf2 = 0, combos = 0;
+  std::vector<char> bad2(K * K, 0);
   for (size_t a = 0; a < K; ++a)
     for (size_t b = a + 1; b < K; ++b) {
       ++combos;
       const double z =
           forceAndSolve({pairs[order[a]].second, pairs[order[b]].second});
-      if (z >= kHighsInf) ++inf2;
-      else if (finite(z)) best2 = std::max(best2, z);
+      if (z >= kHighsInf) {
+        ++inf2;
+        bad2[a * K + b] = bad2[b * K + a] = 1;
+      } else if (finite(z))
+        best2 = std::max(best2, z);
     }
+  // Depth-3 (HBS_PROBE_DEPTH3=K3, default min(K,25)): count IRREDUCIBLE
+  // 3-literal conflicts -- triples jointly infeasible whose every sub-pair is
+  // NOT already a 2-literal conflict. Only these add pruning power beyond the
+  // depth-2 clique. Skipped unless the env is set.
+  size_t inf3 = 0, tried3 = 0, subsumed3 = 0;
+  size_t K3 = 0;
+  if (const char* e3 = std::getenv("HBS_PROBE_DEPTH3")) {
+    K3 = std::min<size_t>(std::atoi(e3) > 1 ? std::atoi(e3) : 25, K);
+    for (size_t a = 0; a < K3; ++a)
+      for (size_t b = a + 1; b < K3; ++b) {
+        if (bad2[a * K + b]) continue;  // (a,b) already a 2-conflict
+        for (size_t c = b + 1; c < K3; ++c) {
+          if (bad2[a * K + c] || bad2[b * K + c]) {
+            ++subsumed3;
+            continue;
+          }
+          ++tried3;
+          const double z = forceAndSolve({pairs[order[a]].second,
+                                          pairs[order[b]].second,
+                                          pairs[order[c]].second});
+          if (z >= kHighsInf) ++inf3;
+        }
+      }
+  }
   // Full-commit ceilings: force every pair to one side, then the other.
   std::vector<HighsInt> all_lam, all_s;
   for (const auto& p : pairs) {
@@ -1101,6 +1136,11 @@ void HighsMipSolverData::complementarityProbeDepth2Diag(HighsLpRelaxation* lp,
           pairs.size(), K, cutoff, fmt(best1).c_str(), inf1, K,
           fmt(best2).c_str(), inf2, combos, fmt(commit_lam).c_str(),
           fmt(commit_s).c_str());
+  if (K3)
+    fprintf(stderr,
+            "[depth2]   triple: irreducible refuted=%zu/%zu tried (topK3=%zu, "
+            "%zu subsumed by a 2-conflict)\n",
+            inf3, tried3, K3, subsumed3);
 }
 
 // THE one complementarity probe pass, shared by the serial root probe and the
