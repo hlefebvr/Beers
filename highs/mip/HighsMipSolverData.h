@@ -11,6 +11,8 @@
 
 #include <atomic>
 #include <memory>
+#include <mutex>
+#include <thread>
 #include <vector>
 
 #include "mip/HighsCliqueTable.h"
@@ -207,6 +209,27 @@ struct HighsMipSolverData {
   // from complprobelp and reused across probe passes (keeps warm bases). Reset
   // whenever complprobelp is reseeded/reset so they never outlive their seed.
   std::vector<std::unique_ptr<HighsLpRelaxation>> complprobe_workers_;
+
+  // --- Background side-probe (HIGHS_COMPL_PROBE_BACKGROUND, j>=2) ---
+  // A fully independent side thread (its OWN thread-local HiGHS scheduler, so
+  // its LP solves are safe -- see initialize_scheduler in backgroundProbeLoop)
+  // probes private copies (root-domain snapshot + LP copy) under the latest
+  // incumbent cutoff, appending globally-valid fixings to bgprobe_queue_ under
+  // bgprobe_mutex_. It is NOT coupled to plunges/barriers. The MAIN tree thread
+  // is the sole writer of getDomain()/the node queue: it drains + applies the
+  // fixings at the sync barrier (required regardless). bgprobe_cancel_ tears the
+  // probe down (tree done / restart); bgprobe_cutoff_ is re-armed on incumbent
+  // improvement; bgprobe_active_ guards the spawn/join lifecycle.
+  std::thread bgprobe_thread_;
+  std::vector<HighsDomainChange> bgprobe_queue_;
+  std::mutex bgprobe_mutex_;
+  std::atomic<bool> bgprobe_cancel_{false};
+  std::atomic<double> bgprobe_cutoff_{kHighsInf};
+  std::atomic<bool> bgprobe_proved_{false};
+  bool bgprobe_active_ = false;
+  // Cumulative side-probe impact, reported at solve end (main thread only).
+  int64_t bgprobe_fixings_total = 0;
+  int64_t bgprobe_nodes_killed = 0;
   // Strong-branching scores harvested from LP-backed probing: for each column,
   // the root-LP objective degradation from forcing that column to zero (a
   // free by-product of the probe LP solves, valid because a non-refuted probe
@@ -341,6 +364,38 @@ struct HighsMipSolverData {
   // the private LP copy on first use.  Returns the number of decided
   // sides.
   HighsInt complementarityRootProbe(HighsLpRelaxation* rootlp = nullptr);
+  // Self-contained, thread-safe single probe pass for the background side-probe
+  // (HIGHS_COMPL_PROBE_BACKGROUND). Operates on caller-owned copies, emits
+  // globally-valid fixings to `out`, touches no member mutable state. Returns
+  // true iff it proved no improvement below `cutoff`. See the .cpp for the
+  // validity argument.
+  // Apply the root reduced-cost caps to `dom` under `cutoff` (cap each pair
+  // column with reduced cost d>tol at base + (cutoff-rootlpobj)/d). Valid under
+  // the cutoff; lets probes cascade like a node presolve. Reads only root
+  // snapshots -> safe off-thread. Shared by the serial root probe and the
+  // background side-probe (so the latter is not a weaker copy).
+  void applyRootRedcostCaps(HighsDomain& dom, double cutoff);
+  // THE one complementarity probe pass -- shared by the serial root probe and
+  // the background side-probe (caps + LP warm-up + column/row probing +
+  // yield-stall). `seed_pseudocost` harvests one-sided bounds (serial only,
+  // member write). Returns true iff root closure was proved. See the .cpp.
+  bool probePass(HighsDomain& dom, HighsLpRelaxation* lp, double cutoff,
+                 const std::vector<size_t>& order, size_t stall_limit,
+                 std::atomic<bool>& cancel, bool seed_pseudocost,
+                 bool force_row_pins, std::vector<HighsDomainChange>& out);
+  // Whether the background side-probe owns complementarity probing (default for
+  // j>=2): the tree starts immediately and the bg probes concurrently instead of
+  // the serial root probe blocking the root for ~5s. When true, the serial root
+  // probe is skipped. Needs a spare thread (num_threads>=2);
+  // HIGHS_COMPL_PROBE_BACKGROUND=0/1 overrides the default.
+  bool complementarityBackgroundEnabled() const;
+  // Background side-probe lifecycle (see the members above and the .cpp).
+  void backgroundProbeLoop(HighsDomain& dom, HighsLpRelaxation& lp,
+                           const std::vector<size_t>& order, size_t stall_limit);
+  void startBackgroundProbe(HighsLpRelaxation& rootlp);
+  void stopBackgroundProbe();
+  void backgroundProbeSetCutoff(double cutoff);
+  bool backgroundProbeDrain(std::vector<HighsDomainChange>& out);
   // Seed (or refresh, until first consumed) the private probing LP from a
   // dual-feasible root LP so incumbent-triggered probes can be LP-backed
   // even when the incumbent arrives after root processing.

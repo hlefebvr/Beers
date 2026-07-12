@@ -383,6 +383,13 @@ restart:
   mipdata_->updateLowerBound(mipdata_->nodequeue.getBestLowerBound());
   mipdata_->printDisplayLine();
 
+  // Start the background side-probe (default-on for j>=2; the serial root probe
+  // is skipped in that case, so the tree starts immediately and the side probe
+  // front-loads the same fixings concurrently). Root eval (incl. any internal
+  // restart) is complete and the incumbent exists, so the probe has a valid
+  // cutoff and a stable root-domain snapshot; its fixings apply at the barrier.
+  if (!submip) mipdata_->startBackgroundProbe(mipdata_->getLp());
+
   // Worker count (incl. the complementarity nthreads+1 cap and the
   // HBS_TREE_WORKERS override) is decided in getMaxNumWorkers().
   const HighsInt max_num_workers = getMaxNumWorkers();
@@ -710,6 +717,10 @@ restart:
   auto performRestart = [&] {
     highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
                  "\nRestarting search from the root node\n");
+    // The side-probe's root-domain snapshot is stale after a restart
+    // (re-presolve may renumber columns); stop it here and let the post-restart
+    // root eval re-spawn it with a fresh snapshot.
+    mipdata_->stopBackgroundProbe();
     mipdata_->performRestart();
     profiling_->stop(kMipClockSearch);
   };
@@ -1318,6 +1329,10 @@ restart:
 
     syncSolutions();
 
+    // Re-arm the background side-probe with the latest incumbent (tighter
+    // cutoff -> more refutations). Monotone; no-op if the probe is inactive.
+    if (!submip) mipdata_->backgroundProbeSetCutoff(mipdata_->upper_limit);
+
     limit_reached = mipdata_->checkLimits();
     if (limit_reached) {
       mipdata_->printDisplayLine();
@@ -1337,6 +1352,44 @@ restart:
     mipdata_->pruned_treeweight += mipdata_->nodequeue.pruneInfeasibleNodes(
         mipdata_->getDomain(), mipdata_->feastol);
     profiling_->stop(kMipClockPruneInfeasibleNodes);
+
+    // Apply background side-probe fixings (main thread is the sole domain
+    // writer): add them to the global domain, propagate, and prune the
+    // now-redundant open nodes. A separate prune from the one above so the
+    // node-kill count is attributable to the probe (logged when it kills
+    // nodes). A proof of no improvement below the cutoff closes the tree.
+    if (!submip) {
+      std::vector<HighsDomainChange> bgfix;
+      const bool bgproved = mipdata_->backgroundProbeDrain(bgfix);
+      if (bgproved) {
+        mipdata_->getDomain().markInfeasible();
+        std::cout << "[probe-bg] side-probe proved no improvement below the "
+                     "cutoff -> tree closed\n";
+      } else if (!bgfix.empty()) {
+        const int64_t nodes_before = mipdata_->nodequeue.numActiveNodes();
+        for (const auto& d : bgfix) {
+          if (mipdata_->getDomain().infeasible()) break;
+          mipdata_->getDomain().changeBound(
+              d, HighsDomain::Reason::unspecified());
+        }
+        if (!mipdata_->getDomain().infeasible())
+          mipdata_->getDomain().propagate();
+        mipdata_->pruned_treeweight += mipdata_->nodequeue.pruneInfeasibleNodes(
+            mipdata_->getDomain(), mipdata_->feastol);
+        const int64_t killed =
+            nodes_before - mipdata_->nodequeue.numActiveNodes();
+        mipdata_->bgprobe_fixings_total += (int64_t)bgfix.size();
+        mipdata_->bgprobe_nodes_killed += killed;
+        // Report every time the side probe lands fixings on the tree. `removed`
+        // is the DIRECT effect (open nodes that contradict a fixing, pruned now);
+        // the larger, indirect effect is the tightened global domain shrinking
+        // the nodes branched after this point, which shows up in the final node
+        // count rather than here.
+        std::cout << "[probe-bg] side-probe applied " << bgfix.size()
+                  << " global fixings (removed " << killed
+                  << " open tree nodes directly)\n";
+      }
+    }
 
     if (mipdata_->getDomain().infeasible()) {
       mipdata_->nodequeue.clear();
@@ -1381,8 +1434,12 @@ restart:
     resetGlobalDomain(spawn_more_workers || sticky,
                       mipdata_->hasMultipleWorkers());
 
-    if (nodeLim == kHighsIInf && checkWorkerRestartVotes(workerRestartVotes))
+    if (nodeLim == kHighsIInf && checkWorkerRestartVotes(workerRestartVotes)) {
+      // Side-probe's root snapshot is stale after a restart; stop+join it here,
+      // the post-restart root eval re-spawns it fresh.
+      mipdata_->stopBackgroundProbe();
       goto restart;
+    }
 
     if (spawn_more_workers) {
       HighsInt new_max_num_workers =
@@ -1403,6 +1460,15 @@ restart:
 }
 
 void HighsMipSolver::cleanupSolve() {
+  // Catch-all: stop and join the background side-probe on every exit path.
+  mipdata_->stopBackgroundProbe();
+  // Cumulative side-probe impact (whenever it landed any fixings on the tree).
+  if (!submip && mipdata_->bgprobe_fixings_total > 0)
+    std::cout << "[probe-bg] side-probe applied "
+              << mipdata_->bgprobe_fixings_total
+              << " global fixings total, removed "
+              << mipdata_->bgprobe_nodes_killed
+              << " open tree nodes directly\n";
   // Per-worker busy time / idleness (only meaningful when >1 worker ran).
   if (!submip && mipdata_->worker_busy_time_.size() > 1) {
     double busiest = 0.0, total = 0.0;
