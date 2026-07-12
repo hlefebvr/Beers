@@ -379,6 +379,13 @@ struct HighsMipSolverData {
                  const std::vector<size_t>& order, size_t stall_limit,
                  std::atomic<bool>& cancel, bool seed_pseudocost,
                  bool force_row_pins, std::vector<HighsDomainChange>& out);
+  // Column-pair scan order for a probe pass: pairs sorted by largest
+  // |root-LP value| first (falls back to index order before the root snapshot
+  // exists). Value-ordered scans find more total decisions on some instances
+  // (eil33, bmilplib_460_5) and never fewer -- the ordering is a pure
+  // aggressiveness knob, not a validity one. Shared by the serial root probe
+  // and the background side-probe.
+  std::vector<size_t> complementarityProbeOrder() const;
   // Whether the background side-probe owns complementarity probing (default for
   // j>=2): the tree starts immediately and the bg probes concurrently instead of
   // the serial root probe blocking the root for ~5s. When true, the serial root

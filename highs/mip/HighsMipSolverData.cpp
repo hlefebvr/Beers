@@ -966,6 +966,25 @@ void HighsMipSolverData::applyRootRedcostCaps(HighsDomain& dom, double cutoff) {
   if (!dom.infeasible()) dom.propagate();
 }
 
+// Column-pair scan order: largest |root-LP value| first (stable), falling back
+// to index order when the root snapshot is not yet available. See the header.
+std::vector<size_t> HighsMipSolverData::complementarityProbeOrder() const {
+  const auto& pairs = mipsolver.model_->complementarity_pairs_;
+  const HighsInt num_col = mipsolver.numCol();
+  std::vector<size_t> order(pairs.size());
+  for (size_t i = 0; i < pairs.size(); ++i) order[i] = i;
+  if ((HighsInt)complrootvalue.size() < num_col) return order;
+  auto prio = [&](size_t k) -> double {
+    auto v = [&](HighsInt c) {
+      return (c >= 0 && c < num_col) ? std::fabs(complrootvalue[c]) : 0.0;
+    };
+    return std::max(v(pairs[k].first), v(pairs[k].second));
+  };
+  std::stable_sort(order.begin(), order.end(),
+                   [&](size_t a, size_t b) { return prio(a) > prio(b); });
+  return order;
+}
+
 // THE one complementarity probe pass, shared by the serial root probe and the
 // background side-probe. On CALLER-OWNED copies under `cutoff`: applies the
 // reduced-cost caps, warms the LP against the capped base domain (so forced
@@ -1127,21 +1146,29 @@ void HighsMipSolverData::backgroundProbeLoop(HighsDomain& dom,
   // is serial and produces identical results to the main scheduler).
   highs::parallel::initialize_scheduler(1);
   double last_cutoff = kHighsInf;
+  bool sweep_again = false;  // last sweep at the current cutoff landed fixings
   while (!bgprobe_cancel_.load(std::memory_order_relaxed)) {
     const double cutoff = bgprobe_cutoff_.load(std::memory_order_relaxed);
-    // Re-arm on a strictly tighter cutoff (and on the first pass). Fixings from
-    // a looser cutoff stay valid, so `dom` keeps its accumulated tightenings and
-    // the fresh pass just finds more. A pass that ends by stall/fixpoint idles
-    // until the incumbent improves.
-    if (cutoff < last_cutoff) {
+    // Sweep when the cutoff just tightened (fresh work) OR the previous sweep at
+    // this cutoff landed fixings. One sweep is NOT the fixpoint: the yield-stall
+    // truncates its dead tail, and a fixing recorded late in `order` tightens
+    // columns an earlier sweep already passed -- so re-sweeping the (now tighter)
+    // `dom` at the same cutoff can only refute more. Idle only once a sweep adds
+    // nothing new. Terminates: each fixing collapses a pair column to its bound
+    // (re-probe guarded), so total fixings <= #pair-columns and `found` empties
+    // out. The side thread is otherwise asleep, so iterating to the fixpoint is
+    // free wall-clock. Accumulated `dom` tightenings from a looser cutoff stay
+    // valid, so a later tighter-cutoff sweep just finds still more.
+    if (cutoff < last_cutoff || sweep_again) {
       last_cutoff = cutoff;
       std::vector<HighsDomainChange> found;
       const bool proved = probePass(dom, &lp, cutoff, order, stall_limit,
                                     bgprobe_cancel_, /*seed_pseudocost=*/false,
                                     /*force_row_pins=*/true, found);
+      sweep_again = !found.empty();
       if (!found.empty()) {
         if (std::getenv("HBS_PROBE_TRACE"))
-          fprintf(stderr, "[probe-bg] pass found %zu fixings (cutoff=%g)\n",
+          fprintf(stderr, "[probe-bg] sweep found %zu fixings (cutoff=%g)\n",
                   found.size(), cutoff);
         std::lock_guard<std::mutex> lk(bgprobe_mutex_);
         for (const auto& d : found) bgprobe_queue_.push_back(d);
@@ -1176,7 +1203,6 @@ void HighsMipSolverData::startBackgroundProbe(HighsLpRelaxation& rootlp) {
   if (model->complementarity_pairs_.empty()) return;
   if (upper_limit == kHighsInf || getDomain().infeasible()) return;
 
-  const HighsInt num_col = mipsolver.numCol();
   const auto& pairs = model->complementarity_pairs_;
   // Private copies owned by the thread (kept alive via shared_ptr capture).
   auto dom = std::make_shared<HighsDomain>(getDomain());
@@ -1187,20 +1213,10 @@ void HighsMipSolverData::startBackgroundProbe(HighsLpRelaxation& rootlp) {
                 : std::make_shared<HighsLpRelaxation>(rootlp);
   lp->setProfiling(mipsolver.profiling_);
   lp->setIterationLimit(1000);
-  // Value-ordered scan (largest |root-LP value| first): free upside on the side.
-  auto order = std::make_shared<std::vector<size_t>>(pairs.size());
-  for (size_t i = 0; i < pairs.size(); ++i) (*order)[i] = i;
-  if ((HighsInt)complrootvalue.size() >= num_col) {
-    auto prio = [&](size_t k) -> double {
-      const HighsInt s = pairs[k].first, l = pairs[k].second;
-      auto v = [&](HighsInt c) {
-        return (c >= 0 && c < num_col) ? std::fabs(complrootvalue[c]) : 0.0;
-      };
-      return std::max(v(s), v(l));
-    };
-    std::stable_sort(order->begin(), order->end(),
-                     [&](size_t a, size_t b) { return prio(a) > prio(b); });
-  }
+  // Value-ordered scan (largest |root-LP value| first): shared with the serial
+  // root probe -- free upside on the side.
+  auto order =
+      std::make_shared<std::vector<size_t>>(complementarityProbeOrder());
   const size_t stall_limit =
       std::max<size_t>(80, (size_t)(0.02 * (double)pairs.size()));
 
@@ -1335,9 +1351,10 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   // All probing happens on a private copy of the global domain; only the
   // recorded decisions are applied back to the global domain at the end.
   HighsDomain probedom(getDomain());
-  // Index-order scan (the serial root probe historically used index order).
-  std::vector<size_t> order(pairs.size());
-  for (size_t i = 0; i < pairs.size(); ++i) order[i] = i;
+  // Value-ordered scan (shared with the background side-probe): finds more
+  // decisions on some instances, never fewer -- ordering is aggressiveness, not
+  // validity.
+  const std::vector<size_t> order = complementarityProbeOrder();
   // Yield-stall limit as a fraction of total pairs (floored) -- shared with the
   // background side-probe (HIGHS_COMPL_PROBE_STALL_FRAC / _MIN).
   static const double stall_frac = [] {
