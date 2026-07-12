@@ -386,6 +386,11 @@ struct HighsMipSolverData {
   // aggressiveness knob, not a validity one. Shared by the serial root probe
   // and the background side-probe.
   std::vector<size_t> complementarityProbeOrder() const;
+  // DIAGNOSTIC (HBS_PROBE_DEPTH2): measure whether forcing combinations of
+  // complementarity sides (depth-2 + full-commit ceilings) reaches the cutoff
+  // where single sides do not -- the go/no-go for multi-literal dual-proof
+  // cuts. No-op unless the env is set. See the .cpp.
+  void complementarityProbeDepth2Diag(HighsLpRelaxation* lp, double cutoff);
   // Whether the background side-probe owns complementarity probing (default for
   // j>=2): the tree starts immediately and the bg probes concurrently instead of
   // the serial root probe blocking the root for ~5s. When true, the serial root

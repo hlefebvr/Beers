@@ -985,6 +985,124 @@ std::vector<size_t> HighsMipSolverData::complementarityProbeOrder() const {
   return order;
 }
 
+// Multi-literal probing diagnostic (HBS_PROBE_DEPTH2). Reuses the seeded probe
+// LP + reduced-cost caps and forces SETS of complementarity sides on a scratch
+// domain, reporting the max LP objective reached vs the cutoff:
+//   * single: force one side (baseline -- should match the ordinary probe),
+//   * double: force pairs of sides over the top-K pairs (C(K,2) combos),
+//   * full-commit: force EVERY pair's lambda=0 side, then every s=0 side.
+// If even the full commit stays far below the cutoff, no side-combination can
+// refute and multi-literal dual-proof cuts are dead on the instance; if a
+// combination jumps toward the cutoff there is a cut to harvest. HBS_PROBE_DEPTH2
+// = K (top pairs to scan; default 40). No-op when unset.
+void HighsMipSolverData::complementarityProbeDepth2Diag(HighsLpRelaxation* lp,
+                                                        double cutoff) {
+  const char* e = std::getenv("HBS_PROBE_DEPTH2");
+  if (!e || std::atoi(e) == 0) return;
+  if (!lp) {
+    fprintf(stderr, "[depth2] no LP (need LP-backed probing, bit 2)\n");
+    return;
+  }
+  const auto& pairs = mipsolver.model_->complementarity_pairs_;
+  const HighsInt num_col = mipsolver.numCol();
+  if (pairs.empty() || cutoff >= kHighsInf) return;
+  const std::vector<size_t> order = complementarityProbeOrder();
+  const size_t K = std::min<size_t>(std::max(2, std::atoi(e)), order.size());
+
+  HighsDomain dom(getDomain());
+  dom.propagate();
+  if (dom.infeasible()) {
+    fprintf(stderr, "[depth2] base domain infeasible\n");
+    return;
+  }
+  applyRootRedcostCaps(dom, cutoff);
+  lp->setObjectiveLimit(cutoff);
+  lp->resolveLp(&dom);
+
+  // Force the listed columns to 0 (branching bounds), propagate, solve, return
+  // the LP objective (+inf if infeasible/LP-infeasible, -inf if not dual
+  // feasible), then backtrack all forces so `dom` is restored.
+  auto forceAndSolve = [&](const std::vector<HighsInt>& cols) -> double {
+    int applied = 0;
+    bool infeas = false;
+    for (HighsInt c : cols) {
+      if (c < 0 || c >= num_col) continue;
+      dom.changeBound({0.0, c, HighsBoundType::kUpper},
+                      HighsDomain::Reason::branching());
+      ++applied;
+      if (dom.infeasible()) {
+        infeas = true;
+        break;
+      }
+    }
+    double z;
+    if (infeas) {
+      z = kHighsInf;
+    } else {
+      dom.propagate();
+      if (dom.infeasible()) {
+        z = kHighsInf;
+      } else {
+        HighsLpRelaxation::Status st = lp->resolveLp(&dom);
+        z = lp->unscaledDualFeasible(st)
+                ? lp->getObjective()
+                : (st == HighsLpRelaxation::Status::kInfeasible ? kHighsInf
+                                                                : -kHighsInf);
+      }
+    }
+    for (int i = 0; i < applied; ++i) dom.backtrack();
+    lp->flushDomain(dom);
+    return z;
+  };
+
+  auto finite = [](double v) {
+    return v < kHighsInf && v > -kHighsInf;
+  };
+  // Single-side max (lambda=0 side of each top-K pair).
+  double best1 = -kHighsInf;
+  size_t inf1 = 0;
+  for (size_t a = 0; a < K; ++a) {
+    const double z = forceAndSolve({pairs[order[a]].second});
+    if (z >= kHighsInf) ++inf1;
+    else if (finite(z)) best1 = std::max(best1, z);
+  }
+  // Double-side max over pairs of top-K pairs.
+  double best2 = -kHighsInf;
+  size_t inf2 = 0, combos = 0;
+  for (size_t a = 0; a < K; ++a)
+    for (size_t b = a + 1; b < K; ++b) {
+      ++combos;
+      const double z =
+          forceAndSolve({pairs[order[a]].second, pairs[order[b]].second});
+      if (z >= kHighsInf) ++inf2;
+      else if (finite(z)) best2 = std::max(best2, z);
+    }
+  // Full-commit ceilings: force every pair to one side, then the other.
+  std::vector<HighsInt> all_lam, all_s;
+  for (const auto& p : pairs) {
+    all_lam.push_back(p.second);
+    all_s.push_back(p.first);
+  }
+  const double commit_lam = forceAndSolve(all_lam);
+  const double commit_s = forceAndSolve(all_s);
+
+  auto fmt = [&](double v) -> std::string {
+    if (v >= kHighsInf) return "INFEAS(>=cutoff)";
+    if (v <= -kHighsInf) return "n/a";
+    char buf[64];
+    snprintf(buf, sizeof(buf), "%.6g", v);
+    return std::string(buf);
+  };
+  fprintf(stderr,
+          "[depth2] pairs=%zu topK=%zu cutoff=%.6g\n"
+          "[depth2]   single: max=%s  refuted=%zu/%zu\n"
+          "[depth2]   double: max=%s  refuted=%zu/%zu combos\n"
+          "[depth2]   full-commit lambda=0(all): %s   s=0(all): %s\n",
+          pairs.size(), K, cutoff, fmt(best1).c_str(), inf1, K,
+          fmt(best2).c_str(), inf2, combos, fmt(commit_lam).c_str(),
+          fmt(commit_s).c_str());
+}
+
 // THE one complementarity probe pass, shared by the serial root probe and the
 // background side-probe. On CALLER-OWNED copies under `cutoff`: applies the
 // reduced-cost caps, warms the LP against the capped base domain (so forced
@@ -1419,6 +1537,12 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
           : ~size_t(0);
   std::atomic<bool> no_cancel{false};
   std::vector<HighsDomainChange> decisions;
+  // Multi-literal (depth-2) probing DIAGNOSTIC, env-gated -- measures whether
+  // forcing COMBINATIONS of complementarity sides reaches the cutoff where
+  // single sides do not. Run with `-j 1 HBS_PROBE_DEPTH2=1` (needs the serial
+  // path + LP-backed probing). Zero cost when the env is unset.
+  complementarityProbeDepth2Diag(use_lp ? complprobelp.get() : nullptr,
+                                 upper_limit);
   // THE shared probe pass -- identical code to the background side-probe. The
   // serial root probe applies its decisions directly to the live domain, so it
   // keeps the num_nodes guard on row pins (force_row_pins=false).
