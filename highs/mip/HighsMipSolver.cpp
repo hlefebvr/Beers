@@ -205,11 +205,13 @@ void HighsMipSolver::run() {
   // One-time summary of the parallel configuration (before the restart loop).
   if (!submip) {
     const int nthreads = highs::parallel::num_threads();
-    const char* pp = std::getenv("HIGHS_COMPL_PROBE_PAR");
+    const char* pb = std::getenv("HIGHS_COMPL_PROBE_BACKGROUND");
     const bool has_pairs = !model_->complementarity_pairs_.empty() ||
                            !model_->complementarity_row_pairs_.empty();
+    // The real parallel probe is the background side-probe (default-on for
+    // j>=2); it owns complementarity probing and reports here.
     const bool probe_par =
-        has_pairs && nthreads > 1 && (pp ? std::atoi(pp) != 0 : true);
+        has_pairs && nthreads > 1 && (pb ? std::atoi(pb) != 0 : true);
     // PADM portfolio is a wrapper-side root heuristic (LP-LP / complementarity
     // path); report its intended state from the same signals.
     const char* pf = std::getenv("HBS_PADM_PORTFOLIO");
@@ -248,7 +250,8 @@ void HighsMipSolver::run() {
               << " freq=" << options_mip_->mip_complementarity_cut_frequency
               << " globalize=" << ev("HIGHS_COMPL_GLOBALIZE", "2")
               << " redcost=" << ev("HIGHS_COMPL_REDCOST", "3") << "\n";
-    std::cout << "[config] probe-par=" << ev("HIGHS_COMPL_PROBE_PAR", "auto")
+    std::cout << "[config] probe-bg="
+              << ev("HIGHS_COMPL_PROBE_BACKGROUND", "auto")
               << " padm-portfolio=" << ev("HBS_PADM_PORTFOLIO", "auto")
               << " presolve=" << ev("HBS_PRESOLVE", "on") << "\n";
   }

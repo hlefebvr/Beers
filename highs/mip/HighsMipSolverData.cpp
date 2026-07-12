@@ -913,8 +913,6 @@ void HighsMipSolverData::complementarityProbeSeedLp(
   if (complprobelp && complprobeupperlimit != kHighsInf) return;
   complprobelp =
       std::unique_ptr<HighsLpRelaxation>(new HighsLpRelaxation(lprelax));
-  // A fresh seed invalidates any cached per-worker clones.
-  complprobe_workers_.clear();
   // The copy constructor does not propagate the profiling pointer to the
   // inner LP solver; HiGHS 1.15's solveLp dereferences it unconditionally,
   // so it must be re-attached on every copied relaxation (matches the
@@ -1282,31 +1280,17 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   // cumulative limit, floored at a small follow-up so the post-restart pass
   // (load-bearing: it re-drives the complementarity separation to a fixpoint,
   // see runSetup) still runs. Env HIGHS_COMPL_PROBE_MIN_FOLLOWUP overrides the
-  // floor (default max(1, limit/5)).
-  //
-  // Only for SERIAL probing: a *parallel* probe pass truncated below its
-  // fixpoint leaves a partial (order-dependent) decision set that sends root
-  // separation into a grind (eil33 -j2 never converges with a reduced
-  // follow-up, only with the full budget). So parallel probing keeps the full
-  // per-pass budget -- its cost is the pre-existing behaviour and it is an
-  // opt-in, non-default path.
+  // floor (default max(1, limit/5)). This path is always serial now (the
+  // background side-probe owns the parallel case and returns early above), so
+  // the follow-up is always capped.
   double pass_budget = budget;
   if (numRestarts > 0 && budget > 0) {
-    bool probe_par = true;
-    if (const char* pp = std::getenv("HIGHS_COMPL_PROBE_PAR"))
-      probe_par = std::atoi(pp) != 0;
-    const bool parallel_active =
-        probe_par && highs::parallel::num_threads() > 1 &&
-        !(mipsolver.model_->complementarity_pairs_.empty() &&
-          mipsolver.model_->complementarity_row_pairs_.empty());
-    if (!parallel_active) {
-      static const double min_followup = [] {
-        const char* p = std::getenv("HIGHS_COMPL_PROBE_MIN_FOLLOWUP");
-        return p ? std::atof(p) : std::max(1.0, budget / 5.0);
-      }();
-      const double prior = std::max(0.0, root_probe_time_ - complprobetime);
-      pass_budget = std::max(budget - prior, min_followup);
-    }
+    static const double min_followup = [] {
+      const char* p = std::getenv("HIGHS_COMPL_PROBE_MIN_FOLLOWUP");
+      return p ? std::atof(p) : std::max(1.0, budget / 5.0);
+    }();
+    const double prior = std::max(0.0, root_probe_time_ - complprobetime);
+    pass_budget = std::max(budget - prior, min_followup);
   }
   if (!(mode & 3) || budget <= 0 || complprobetime >= pass_budget) return 0;
   if (upper_limit == kHighsInf || getDomain().infeasible()) return 0;
@@ -1774,7 +1758,6 @@ void HighsMipSolverData::runSetup() {
   // deltas in the [root-timing] block and a mid-eval reset would clobber a
   // live delta.
   complprobelp.reset();
-  complprobe_workers_.clear();
   getPseudoCost() = HighsPseudocost(mipsolver);
   nodequeue.setNumCol(mipsolver.numCol());
   nodequeue.setOptimalityLimit(optimality_limit);
