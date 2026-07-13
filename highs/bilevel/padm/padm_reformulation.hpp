@@ -26,7 +26,6 @@
 
 #include <bilevel/data/mip_solver_exit_codes.hpp>
 #include <bilevel/data/pbc.hpp>
-#include <bilevel/data/mps_aux_data_factory.hpp>
 #include <bilevel/data/model_builder.hpp>
 #include <bilevel/data/model_sanity_checker.hpp>
 #include <bilevel/data/highs_model_ops.hpp>

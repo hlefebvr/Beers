@@ -1,14 +1,15 @@
 // -----------------------------------------------------------------------------
 /// @file
-/// @brief  Factory class for bilevel data given in MPS-AUX format.
+/// @brief  Loads a bilevel instance in MPS+AUX format directly into an
+///         Instance_Data (parse aux + read MPS + resolve names to indices).
 ///
 /// @author  Martin Schmidt
 /// @author  Thomas Kleinert
 /// @author  Fränk Plein
 // -----------------------------------------------------------------------------
 
-#ifndef UTIL_MPS_AUX_FACTORY_CCT
-#define UTIL_MPS_AUX_FACTORY_CCT 1
+#ifndef UTIL_INSTANCE_LOADER_CCT
+#define UTIL_INSTANCE_LOADER_CCT 1
 
 // ----------------------------------------------------------------------------
 // includes
@@ -40,7 +41,7 @@ namespace highs::bilevel
     /**
      * @brief Provides all model data of a bilevel problem given in MPS-AUX format.
      */
-    class MPS_AUX_Data_Factory
+    class Instance_Loader
     {
     public:
 
@@ -65,9 +66,9 @@ namespace highs::bilevel
       using Instance_Data = highs::bilevel::util::Instance_Data<double, int, int>;
       //@}
 
-      MPS_AUX_Data_Factory() {};
+      Instance_Loader() {};
 
-      MPS_AUX_Data_Factory(const std::string& mps_filename,
+      Instance_Loader(const std::string& mps_filename,
 			   const std::string& aux_filename)
 	: mps_model_(),
 	  num_vars_(0),
@@ -76,7 +77,6 @@ namespace highs::bilevel
 	  num_constrs_(0),
 	  ul_num_constrs_(0),
 	  ll_num_constrs_(0),
-	  ll_num_complementarities_(0),
 	  ll_orig_vars_idxs_(),
 	  ll_var_names_(),
 	  ll_constr_names_(),
@@ -84,35 +84,7 @@ namespace highs::bilevel
 	  ll_orig_constrs_idxs_(),
 	  orig_constraint_idx_to_ordered_constraint_idx_(),
 	  ll_obj_coeffs_(),
-	  ll_obj_sense_(0),
-	  ul_var_with_lb_idxs_(),
-	  ul_var_with_ub_idxs_(),
-	  ll_var_with_lb_idxs_(),
-	  ll_var_with_ub_idxs_(),
-	  Hu_(),
-	  Gu_(),
-	  Hl_(),
-	  Gl_(),
-	  cu_(),
-	  du_(),
-	  cl_(),
-	  dl_(),
-	  A_(),
-	  B_(),
-	  a_(),
-	  C_(),
-	  D_(),
-	  b_(),
-	  var_vector_(),
-	  constraint_sense_(),
-	  ul_num_integer_vars_(0),
-	  ul_num_binary_vars_(0),
-	  ll_num_integer_vars_(0),
-	  ll_num_binary_vars_(0),
-	  link_num_integer_vars_(0),
-	  link_num_binary_vars_(0),
-	  min_lb_linking_vars_(),
-	  max_ub_linking_vars_()
+	  ll_obj_sense_(0)
       {
 	::highs::bilevel::util::hgs_init(mps_model_);
 	aux_filename_ = aux_filename;
@@ -130,64 +102,25 @@ namespace highs::bilevel
 
 	get_mps_data();
 
-	Instance_Data d;
+	// The matrices, vectors, index lists and stats have already been written
+	// straight into result_ (the members above are references into it).  Only
+	// the derived sizes remain to be filled in.
+	result_.num_primal_vars           = ul_num_vars_ + ll_num_vars_;
+	result_.ul_num_primal_vars        = ul_num_vars_;
+	result_.ll_num_primal_vars        = ll_num_vars_;
+	result_.num_primal_constraints    = ul_num_constrs_ + ll_num_constrs_;
+	result_.ul_num_primal_constraints = ul_num_constrs_;
+	result_.ll_num_primal_constraints = ll_num_constrs_;
 
-	// store matrices and vectors
-	d.Hu = Hu_;
-	d.Gu = Gu_;
-	d.cu = cu_;
-	d.du = du_;
-	d.A  = A_;
-	d.B  = B_;
-	d.a  = a_;
-	d.Hl = Hl_;
-	d.Gl = Gl_;
-	d.cl = cl_;
-	d.dl = dl_;
-	d.C  = C_;
-	d.D  = D_;
-	d.b  = b_;
+	result_.linking_vars_idxs   = result_.C.unique_cols();
 
-	// constraint sense
-	d.constraint_sense = constraint_sense_;
+	result_.ul_num_var_with_lb  = ul_var_with_lb_idxs_.size();
+	result_.ul_num_var_with_ub  = ul_var_with_ub_idxs_.size();
+	result_.ll_num_var_with_lb  = ll_var_with_lb_idxs_.size();
+	result_.ll_num_var_with_ub  = ll_var_with_ub_idxs_.size();
+	result_.num_linking_variables = result_.linking_vars_idxs.size();
 
-	// variables
-	d.primal_vars = var_vector_;
-
-	// store some sizes
-	d.num_primal_vars = ul_num_vars_ + ll_num_vars_;
-	d.ul_num_primal_vars = ul_num_vars_;
-	d.ll_num_primal_vars = ll_num_vars_;
-	d.num_primal_constraints = ul_num_constrs_ + ll_num_constrs_;
-	d.ul_num_primal_constraints = ul_num_constrs_;
-	d.ll_num_primal_constraints = ll_num_constrs_;
-	d.ll_num_complementarities = ll_num_complementarities_;
-
-	// store some convenience vectors
-	d.ul_var_with_lb_idxs = ul_var_with_lb_idxs_;
-	d.ul_var_with_ub_idxs = ul_var_with_ub_idxs_;
-	d.ll_var_with_lb_idxs = ll_var_with_lb_idxs_;
-	d.ll_var_with_ub_idxs = ll_var_with_ub_idxs_;
-	d.linking_vars_idxs   = C_.unique_cols();
-
-	// store some values for stats
-	d.min_lb_linking_vars   = min_lb_linking_vars_;
-	d.max_ub_linking_vars   = max_ub_linking_vars_;
-	d.ul_num_integer_vars   = ul_num_integer_vars_;
-	d.ul_num_binary_vars	= ul_num_binary_vars_;
-	d.ll_num_integer_vars	= ll_num_integer_vars_;
-	d.ll_num_binary_vars	= ll_num_binary_vars_;
-	d.link_num_integer_vars = link_num_integer_vars_;
-	d.link_num_binary_vars	= link_num_binary_vars_;
-
-	// store some more sizes for convenient access
-	d.ul_num_var_with_lb = ul_var_with_lb_idxs_.size();
-	d.ul_num_var_with_ub = ul_var_with_ub_idxs_.size();
-	d.ll_num_var_with_lb = ll_var_with_lb_idxs_.size();
-	d.ll_num_var_with_ub = ll_var_with_ub_idxs_.size();
-	d.num_linking_variables = d.linking_vars_idxs.size();
-
-	return d;
+	return std::move(result_);
       }
       //@}
 
@@ -228,7 +161,7 @@ namespace highs::bilevel
 	    auto it = var_name_to_idx.find(name);
 	    if (it == var_name_to_idx.end())
 	      {
-		std::string e_where("MPS_AUX_Data_Factory");
+		std::string e_where("Instance_Loader");
 		std::string e_msg = std::string("Lower-level variable name not found in instance: ") + name;
 		throw highs::bilevel::util::Default_Exception(e_where, e_msg);
 	      }
@@ -255,7 +188,7 @@ namespace highs::bilevel
 	    auto it = constr_name_to_idx.find(name);
 	    if (it == constr_name_to_idx.end())
 	      {
-		std::string e_where("MPS_AUX_Data_Factory");
+		std::string e_where("Instance_Loader");
 		std::string e_msg = std::string("Lower-level constraint name not found in instance: ") + name;
 		throw highs::bilevel::util::Default_Exception(e_where, e_msg);
 	      }
@@ -834,6 +767,11 @@ namespace highs::bilevel
 
       // private members
       //@{
+      // The product is built directly into result_; the fields below are
+      // references INTO it, so the parse steps write straight into the
+      // Instance_Data -- no separate mirror storage, no wholesale copy.
+      Instance_Data result_;
+
       std::string mps_filename_;
       std::string aux_filename_;
       Highs mps_model_;
@@ -845,7 +783,7 @@ namespace highs::bilevel
       Dimension num_constrs_;
       Dimension ul_num_constrs_;
       Dimension ll_num_constrs_;
-      Dimension ll_num_complementarities_;
+      Dimension& ll_num_complementarities_ = result_.ll_num_complementarities;
 
       // stuff for index conversion
       Index_Vector ll_orig_vars_idxs_;   //< ll var indices (sorted, resolved from aux names)
@@ -860,47 +798,47 @@ namespace highs::bilevel
       IntValue ll_obj_sense_;
 
       // vectors for ll variable bounds
-      Index_Vector ul_var_with_lb_idxs_;
-      Index_Vector ul_var_with_ub_idxs_;
-      Index_Vector ll_var_with_lb_idxs_;
-      Index_Vector ll_var_with_ub_idxs_;
+      Index_Vector& ul_var_with_lb_idxs_ = result_.ul_var_with_lb_idxs;
+      Index_Vector& ul_var_with_ub_idxs_ = result_.ul_var_with_ub_idxs;
+      Index_Vector& ll_var_with_lb_idxs_ = result_.ll_var_with_lb_idxs;
+      Index_Vector& ll_var_with_ub_idxs_ = result_.ll_var_with_ub_idxs;
 
       // all matrices and vectors
-      Sparse_Matrix Hu_;
-      Sparse_Matrix Gu_;
-      Sparse_Matrix Hl_;
-      Sparse_Matrix Gl_;
-      Sparse_Vector cu_;
-      Sparse_Vector du_;
-      Sparse_Vector cl_;
-      Sparse_Vector dl_;
-      Sparse_Matrix A_;
-      Sparse_Matrix B_;
-      Sparse_Vector a_;
-      Sparse_Matrix C_;
-      Sparse_Matrix D_;
-      Sparse_Vector b_;
+      Sparse_Matrix& Hu_ = result_.Hu;
+      Sparse_Matrix& Gu_ = result_.Gu;
+      Sparse_Matrix& Hl_ = result_.Hl;
+      Sparse_Matrix& Gl_ = result_.Gl;
+      Sparse_Vector& cu_ = result_.cu;
+      Sparse_Vector& du_ = result_.du;
+      Sparse_Vector& cl_ = result_.cl;
+      Sparse_Vector& dl_ = result_.dl;
+      Sparse_Matrix& A_ = result_.A;
+      Sparse_Matrix& B_ = result_.B;
+      Sparse_Vector& a_ = result_.a;
+      Sparse_Matrix& C_ = result_.C;
+      Sparse_Matrix& D_ = result_.D;
+      Sparse_Vector& b_ = result_.b;
 
       // aditional stuff for variables and constraints
-      Variable_Vector var_vector_;
-      Char_Vector constraint_sense_;
+      Variable_Vector& var_vector_ = result_.primal_vars;
+      Char_Vector& constraint_sense_ = result_.constraint_sense;
 
       // some more statistics
-      Dimension ul_num_integer_vars_;
-      Dimension ul_num_binary_vars_;
-      Dimension ll_num_integer_vars_;
-      Dimension ll_num_binary_vars_;
-      Dimension link_num_integer_vars_;
-      Dimension link_num_binary_vars_;
-      Real min_lb_linking_vars_;
-      Real max_ub_linking_vars_;
+      Dimension& ul_num_integer_vars_ = result_.ul_num_integer_vars;
+      Dimension& ul_num_binary_vars_ = result_.ul_num_binary_vars;
+      Dimension& ll_num_integer_vars_ = result_.ll_num_integer_vars;
+      Dimension& ll_num_binary_vars_ = result_.ll_num_binary_vars;
+      Dimension& link_num_integer_vars_ = result_.link_num_integer_vars;
+      Dimension& link_num_binary_vars_ = result_.link_num_binary_vars;
+      Real& min_lb_linking_vars_ = result_.min_lb_linking_vars;
+      Real& max_ub_linking_vars_ = result_.max_ub_linking_vars;
       //@}
 
-    }; // class MPS_AUX_Factory<Problem>
+    }; // class Instance_Loader
 
   } // namespace util
 } // namespace highs::bilevel
-#endif // UTIL_MPS_AUX_FACTORY_CCT
+#endif // UTIL_INSTANCE_LOADER_CCT
 
 // Local Variables:
 // mode:C++

@@ -34,7 +34,7 @@
 #include <bilevel/data/mip_solver_exit_codes.hpp>
 #include <bilevel/data/pbc.hpp>
 #include <bilevel/data/instance_data.hpp>
-#include <bilevel/data/mps_aux_data_factory.hpp>
+#include <bilevel/data/instance_loader.hpp>
 #include <bilevel/data/model_builder.hpp>
 #include <bilevel/data/model_sanity_checker.hpp>
 #include <bilevel/data/solution_handler.hpp>
@@ -80,7 +80,7 @@ namespace highs::bilevel
       using Sparse_Vector   = highs::bilevel::util::Sparse_Vector<Real, Dimension, Count>;
       using Variable_Vector = highs::bilevel::util::Variable_Vector<Real, Dimension, Count>;
 
-      using Data_Factory         = highs::bilevel::util::MPS_AUX_Data_Factory;
+      using Instance_Loader      = highs::bilevel::util::Instance_Loader;
       using Instance_Data        = highs::bilevel::util::Instance_Data<Real, Dimension, Count>;
       using Model_Builder        = highs::bilevel::util::Model_Builder;
       using Model_Sanity_Checker = highs::bilevel::util::Model_Sanity_Checker;
@@ -110,8 +110,8 @@ namespace highs::bilevel
         ::highs::bilevel::util::hgs_init(model_);
         ::highs::bilevel::util::hgs_init(separation_model_);
         ::highs::bilevel::util::hgs_init(sep_dual_model_);
-        Data_Factory factory(mps_filename, aux_filename);
-        data_ = factory.get_instance_data();
+        Instance_Loader loader(mps_filename, aux_filename);
+        data_ = loader.get_instance_data();
       }
 
       // ---------------------------------------------------------------------
