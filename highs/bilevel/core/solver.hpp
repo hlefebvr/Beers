@@ -15,7 +15,7 @@
 #include <bilevel/data/mip_solver_exit_codes.hpp>
 #include <bilevel/core/status_codes.hpp>
 #include <bilevel/data/pbc.hpp>
-#include <bilevel/core/mps_aux_problem.hpp>
+#include <bilevel/core/kkt_reformulation.hpp>
 #include <bilevel/core/options.hpp>
 #include <bilevel/core/default_visitor.hpp>
 
@@ -30,7 +30,7 @@ namespace highs::bilevel
     class HiGHS_Bilevel_Solver
     {
     public:
-      using Problem = MPS_AUX_Problem;
+      using Problem = KktReformulation;
       using Options = core::Options<double, int>;
       using Visitor = Default_Visitor;
 

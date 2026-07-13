@@ -6,8 +6,8 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#ifndef PADM_HEURISTIC_MPS_AUX_PROBLEM_CCT
-#define PADM_HEURISTIC_MPS_AUX_PROBLEM_CCT 1
+#ifndef PADM_HEURISTIC_PADM_REFORMULATION_CCT
+#define PADM_HEURISTIC_PADM_REFORMULATION_CCT 1
 
 
 // ----------------------------------------------------------------------------
@@ -53,14 +53,14 @@ namespace highs::bilevel
      */
     enum class RelaxationMode { NONE, MIP_LP, LP_LP };
 
-    class MPS_AUX_Problem
+    class PadmReformulation
     {
 
     public:
 
       /** @name  Type definitions. */
       //@{
-      using Self = MPS_AUX_Problem;
+      using Self = PadmReformulation;
 
       using Real      = double;
       using IntValue  = int;
@@ -95,7 +95,7 @@ namespace highs::bilevel
        *  @param  aux_filename: specifies the aux-file
        *  @param  relaxation_mode: relax integer/binary to continuous (NONE, MIP_LP, LP_LP)
        */
-      MPS_AUX_Problem(const std::string& mps_filename, const std::string& aux_filename,
+      PadmReformulation(const std::string& mps_filename, const std::string& aux_filename,
 		      RelaxationMode relaxation_mode = RelaxationMode::NONE)
 	:	  M_data(),
 	  M_map_Gl_index_to_Gl_unique_pos(),
@@ -119,7 +119,7 @@ namespace highs::bilevel
        *  @param  instance_data: specifies the instance data
        *  @param  relaxation_mode: relax integer/binary to continuous (NONE, MIP_LP, LP_LP)
        */
-      MPS_AUX_Problem(const Instance_Data& instance_data,
+      PadmReformulation(const Instance_Data& instance_data,
 		      RelaxationMode relaxation_mode = RelaxationMode::NONE)
 	:	  M_data(),
 	  M_map_Gl_index_to_Gl_unique_pos(),
@@ -1005,7 +1005,7 @@ namespace highs::bilevel
   } // namespace padm_heuristics
 } // namespace highs::bilevel
 
-#endif // PADM_HEURISTIC_MPS_AUX_PROBLEM_CCT
+#endif // PADM_HEURISTIC_PADM_REFORMULATION_CCT
 
 // Local Variables:
 // mode:C++

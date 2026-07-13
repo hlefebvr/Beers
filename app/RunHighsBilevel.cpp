@@ -17,7 +17,7 @@
 #include <stdlib.h>
 #include <string>
 
-#include <bilevel/core/mps_aux_problem.hpp>
+#include <bilevel/core/kkt_reformulation.hpp>
 #include <bilevel/core/solver.hpp>
 #include <bilevel/data/file_handling.hpp>
 #include <bilevel/data/default_exception.hpp>
@@ -26,7 +26,7 @@ int
 main(int argc, char** argv)
 {
   using Real            = double;
-  using Problem         = highs::bilevel::core::MPS_AUX_Problem;
+  using Problem         = highs::bilevel::core::KktReformulation;
   using Solver          = highs::bilevel::core::HiGHS_Bilevel_Solver;
   using File_Handling   = highs::bilevel::util::File_Handling;
   using RelaxationMode  = highs::bilevel::core::RelaxationMode;

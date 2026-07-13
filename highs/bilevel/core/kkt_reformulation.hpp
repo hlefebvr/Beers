@@ -7,8 +7,8 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#ifndef HIGHS_BILEVEL_MPS_AUX_PROBLEM_CCT
-#define HIGHS_BILEVEL_MPS_AUX_PROBLEM_CCT 1
+#ifndef HIGHS_BILEVEL_KKT_REFORMULATION_CCT
+#define HIGHS_BILEVEL_KKT_REFORMULATION_CCT 1
 
 #include <map>
 #include <vector>
@@ -48,7 +48,7 @@
 #include <bilevel/data/variable_vector.hpp>
 #include <bilevel/core/strategy_cuts.hpp>
 #include <bilevel/core/bilevel_greedy.hpp>
-#include <bilevel/padm/mps_aux_problem.hpp>
+#include <bilevel/padm/padm_reformulation.hpp>
 #include <bilevel/padm/padm_heuristic.hpp>
 #include <bilevel/padm/padm_portfolio.hpp>
 #include <bilevel/padm/default_policy.hpp>
@@ -60,10 +60,10 @@ namespace highs::bilevel
   {
     using RelaxationMode = highs::bilevel::padm_heuristic::RelaxationMode;
 
-    class MPS_AUX_Problem
+    class KktReformulation
     {
     public:
-      using Self = MPS_AUX_Problem;
+      using Self = KktReformulation;
 
       using Real            = double;
       using IntValue        = int;
@@ -97,7 +97,7 @@ namespace highs::bilevel
       // Kind of a complementarity pair, in lockstep with M_compl_pairs.
       enum class Compl_Kind { CONSTRAINT, VAR_LB, VAR_UB };
 
-      MPS_AUX_Problem(std::string mps_filename, std::string aux_filename,
+      KktReformulation(std::string mps_filename, std::string aux_filename,
                       RelaxationMode relaxation_mode = RelaxationMode::LP_LP)
         : M_data()
         , M_mps_filename(mps_filename)
@@ -1973,7 +1973,7 @@ namespace highs::bilevel
       // ---------------------------------------------------------------------
 
       using Padm_Problem =
-        highs::bilevel::padm_heuristic::MPS_AUX_Problem;
+        highs::bilevel::padm_heuristic::PadmReformulation;
       struct Padm_Policy
         : highs::bilevel::padm_heuristic::Default_Policy<Padm_Problem>
       {
@@ -2702,8 +2702,8 @@ namespace highs::bilevel
       // optimize (formerly wrapper Start()/optimize()).
       Real_Vector M_mip_start;
 
-    }; // class MPS_AUX_Problem
+    }; // class KktReformulation
   } // namespace core
 } // namespace highs::bilevel
 
-#endif // HIGHS_BILEVEL_MPS_AUX_PROBLEM_CCT
+#endif // HIGHS_BILEVEL_KKT_REFORMULATION_CCT
