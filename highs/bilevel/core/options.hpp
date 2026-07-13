@@ -15,7 +15,7 @@
 
 namespace highs::bilevel
 {
-  namespace highs_bilevel
+  namespace core
   {
     template<typename T_Real, typename T_Count>
     class Options
@@ -146,7 +146,7 @@ namespace highs::bilevel
       bool  M_padm_node_pattern;   //< Node runs fix the node point's pattern
     };
 
-  } // namespace highs_bilevel
+  } // namespace core
 } // namespace highs::bilevel
 
 #endif // HIGHS_BILEVEL_OPTIONS_CCT

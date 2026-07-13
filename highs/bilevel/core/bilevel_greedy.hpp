@@ -43,7 +43,7 @@
 
 namespace highs::bilevel
 {
-  namespace highs_bilevel
+  namespace core
   {
     namespace greedy
     {
@@ -465,7 +465,7 @@ namespace highs::bilevel
       };
 
     } // namespace greedy
-  } // namespace highs_bilevel
+  } // namespace core
 } // namespace highs::bilevel
 
 #endif // HIGHS_BILEVEL_BILEVEL_GREEDY_CCT

@@ -26,10 +26,10 @@ int
 main(int argc, char** argv)
 {
   using Real            = double;
-  using Problem         = highs::bilevel::highs_bilevel::MPS_AUX_Problem;
-  using Solver          = highs::bilevel::highs_bilevel::HiGHS_Bilevel_Solver;
+  using Problem         = highs::bilevel::core::MPS_AUX_Problem;
+  using Solver          = highs::bilevel::core::HiGHS_Bilevel_Solver;
   using File_Handling   = highs::bilevel::util::File_Handling;
-  using RelaxationMode  = highs::bilevel::highs_bilevel::RelaxationMode;
+  using RelaxationMode  = highs::bilevel::core::RelaxationMode;
 
   const option long_opts[] = {
     { "instance",             required_argument, nullptr, 'i' },

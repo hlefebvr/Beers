@@ -25,7 +25,7 @@
 
 namespace highs::bilevel
 {
-  namespace highs_bilevel
+  namespace core
   {
     namespace strategy_cuts
     {
@@ -610,7 +610,7 @@ namespace highs::bilevel
       }
 
     } // namespace strategy_cuts
-  } // namespace highs_bilevel
+  } // namespace core
 } // namespace highs::bilevel
 
 #endif // HIGHS_BILEVEL_STRATEGY_CUTS_CCT

@@ -18,7 +18,7 @@
 
 namespace highs::bilevel
 {
-  namespace highs_bilevel
+  namespace core
   {
     struct Default_Visitor : Solver_Basic_Visitor
     {
@@ -89,7 +89,7 @@ namespace highs::bilevel
       }
     };
 
-  } // namespace highs_bilevel
+  } // namespace core
 } // namespace highs::bilevel
 
 #endif // HIGHS_BILEVEL_DEFAULT_VISITOR_CCT

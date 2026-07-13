@@ -56,7 +56,7 @@
 
 namespace highs::bilevel
 {
-  namespace highs_bilevel
+  namespace core
   {
     using RelaxationMode = highs::bilevel::padm_heuristic::RelaxationMode;
 
@@ -2703,7 +2703,7 @@ namespace highs::bilevel
       Real_Vector M_mip_start;
 
     }; // class MPS_AUX_Problem
-  } // namespace highs_bilevel
+  } // namespace core
 } // namespace highs::bilevel
 
 #endif // HIGHS_BILEVEL_MPS_AUX_PROBLEM_CCT

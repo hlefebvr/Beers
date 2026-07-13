@@ -10,7 +10,7 @@
 
 namespace highs::bilevel
 {
-  namespace highs_bilevel
+  namespace core
   {
     enum class Status_Code : int
     {
@@ -24,7 +24,7 @@ namespace highs::bilevel
       NUMERIC              = 7,
       OUT_OF_MEMORY        = 8
     };
-  } // namespace highs_bilevel
+  } // namespace core
 } // namespace highs::bilevel
 
 #endif // HIGHS_BILEVEL_STATUS_CODES_CCT

@@ -21,7 +21,7 @@
 
 namespace highs::bilevel
 {
-  namespace highs_bilevel
+  namespace core
   {
     /**
      * @class HiGHS_Bilevel_Solver
@@ -31,7 +31,7 @@ namespace highs::bilevel
     {
     public:
       using Problem = MPS_AUX_Problem;
-      using Options = highs_bilevel::Options<double, int>;
+      using Options = core::Options<double, int>;
       using Visitor = Default_Visitor;
 
       using Real    = typename Problem::Real;
@@ -305,7 +305,7 @@ namespace highs::bilevel
 
     }; // class HiGHS_Bilevel_Solver
 
-  } // namespace highs_bilevel
+  } // namespace core
 } // namespace highs::bilevel
 
 #endif // HIGHS_BILEVEL_SOLVER_CCT
