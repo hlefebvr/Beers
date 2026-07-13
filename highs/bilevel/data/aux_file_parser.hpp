@@ -23,7 +23,6 @@
 #include <algorithm>
 #include <cctype>
 
-#include "bilevel/data/aux_data.hpp"
 #include "bilevel/data/default_exception.hpp"
 
 // ----------------------------------------------------------------------------
@@ -58,16 +57,23 @@ namespace highs::bilevel
 
       AUX_File_Parser() = delete;
 
+      // Parse the .aux file directly into the caller's storage (the factory's
+      // lower-level fields).  No intermediate object: the aux file gives the
+      // lower level by name; the factory later resolves those names to MPS
+      // indices when building the Instance_Data.
       static
-      AUX_Data<Real, IntValue, Dimension, Count>
-      parse_aux_file(const std::string& filename)
+      void
+      parse_aux_file(const std::string& filename,
+		     Dimension& N, Dimension& M,
+		     String_Vector& ll_var_names, String_Vector& ll_constr_names,
+		     Real_Vector& LO, IntValue& OS)
       {
-	Dimension N(-1);
-	Dimension M(-1);
-	String_Vector ll_var_names;
-	String_Vector ll_constr_names;
-	Real_Vector LO;
-	IntValue OS(1);  // default: minimize
+	N = Dimension(-1);
+	M = Dimension(-1);
+	ll_var_names.clear();
+	ll_constr_names.clear();
+	LO.clear();
+	OS = IntValue(1);  // default: minimize
 
 	bool N_seen = false;
 	bool seen_ = false;
@@ -294,8 +300,6 @@ namespace highs::bilevel
 	    throw highs::bilevel::util::Default_Exception(e_where, e_msg);
 	  }
 
-	AUX_Data<Real, IntValue, Dimension, Count> aux_data(N, M, ll_var_names, ll_constr_names, LO, OS);
-	return aux_data;
       }
     };
 

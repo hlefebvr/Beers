@@ -84,7 +84,6 @@ namespace highs::bilevel
       using Variable_Vector = highs::bilevel::util::Variable_Vector<Real, Dimension, Count>;
 
       using Instance_Data        = highs::bilevel::util::Instance_Data<Real, Dimension, Count>;
-      using Data_Factory         = highs::bilevel::util::MPS_AUX_Data_Factory;
       using Model_Builder        = highs::bilevel::util::Model_Builder;
       using Model_Sanity_Checker = highs::bilevel::util::Model_Sanity_Checker;
       //@}

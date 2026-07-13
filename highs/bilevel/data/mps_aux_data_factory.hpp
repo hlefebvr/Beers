@@ -21,7 +21,6 @@
 #include <algorithm> // for std::find
 
 #include <bilevel/data/aux_file_parser.hpp>
-#include <bilevel/data/aux_data.hpp>
 #include <bilevel/data/default_exception.hpp>
 #include <bilevel/data/highs_model_ops.hpp>
 #include <bilevel/data/instance_data.hpp>
@@ -63,7 +62,6 @@ namespace highs::bilevel
       using Sparse_Matrix   = highs::bilevel::util::Sparse_Matrix<double, int, int>;
       using Variable_Vector = highs::bilevel::util::Variable_Vector<double, int, int>;
 
-      using Aux_Data = typename highs::bilevel::util::AUX_Data<Real, IntValue, Dimension, Count>;
       using Instance_Data = highs::bilevel::util::Instance_Data<double, int, int>;
       //@}
 
@@ -202,13 +200,9 @@ namespace highs::bilevel
       void
       get_aux_data()
       {
-	Aux_Data aux_data = util::AUX_File_Parser<Real, IntValue, Dimension, Count>::parse_aux_file(aux_filename_);
-	ll_num_vars_ = aux_data.N();
-	ll_num_constrs_ = aux_data.M();
-	ll_var_names_ = aux_data.LL_var_names();
-	ll_constr_names_ = aux_data.LL_constr_names();
-	ll_obj_coeffs_ = aux_data.LO();
-	ll_obj_sense_ = aux_data.OS();
+	util::AUX_File_Parser<Real, IntValue, Dimension, Count>::parse_aux_file(
+	  aux_filename_, ll_num_vars_, ll_num_constrs_, ll_var_names_,
+	  ll_constr_names_, ll_obj_coeffs_, ll_obj_sense_);
       }
 
       /**
