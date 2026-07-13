@@ -20,6 +20,8 @@
 
 #include <bilevel/data/mip_solver_exit_codes.hpp>
 #include <bilevel/data/sparse_vector.hpp>
+#include <bilevel/data/instance_data.hpp>
+#include <bilevel/data/highs_model_ops.hpp>
 
 namespace bilevel_solver
 {
@@ -27,6 +29,7 @@ namespace bilevel_solver
   {
     namespace strategy_cuts
     {
+      using Instance_Data = bilevel_solver::util::Instance_Data<double, int, int>;
       // -----------------------------------------------------------------
       // Detected structure.  The lower level owns "influence" columns a_v
       // (weight w_v > 0 in the MAX-convention LL objective) and "gate"
@@ -55,11 +58,10 @@ namespace bilevel_solver
       // y_p <= 1.  Other LL columns keep their actual values -- no matched
       // row mixes them with a/gate columns.)
       // -----------------------------------------------------------------
-      template<class T_Model_Interface>
       struct Consensus
       {
-        using Real  = typename T_Model_Interface::Real;
-        using Index = typename T_Model_Interface::Dimension;
+        using Real  = double;
+        using Index = int;
 
         struct Edge
         {
@@ -83,15 +85,14 @@ namespace bilevel_solver
       // Strict structural detection; on any mismatch returns ok = false.
       // Bounds and senses are read from `model`, which must contain the
       // primal rows/columns with the instance-data indexing (the HPR).
-      template<class T_Model_Interface, class T_Instance_Data>
-      Consensus<T_Model_Interface>
-      detect(T_Model_Interface& model, const T_Instance_Data& data)
+      inline Consensus
+      detect(Highs& model, const Instance_Data& data)
       {
-        using Real  = typename T_Model_Interface::Real;
-        using Index = typename T_Model_Interface::Dimension;
-        using Count = typename T_Model_Interface::Count;
+        using Real  = double;
+        using Index = int;
+        using Count = int;
 
-        Consensus<T_Model_Interface> S;
+        Consensus S;
         const Real eps = Real(1e-9);
         const Index n_ll   = data.ll_num_primal_constraints;
         const Index ul_row = data.ul_num_primal_constraints;
@@ -127,7 +128,7 @@ namespace bilevel_solver
         for (Index r = 0; r < n_ll; ++r)
           {
             if (!Cr[r].empty() || Dr[r].size() != 3) continue;
-            if (model.ConstrSense(ul_row + r) != model.less_equal()) continue;
+            if (::bilevel_solver::util::hgs_constr_sense(model, ul_row + r) != ::bilevel_solver::util::hgs_less_equal()) continue;
             if (std::abs(rhs[r]) > eps) continue;
             Index head = Index(-1), tail = Index(-1), gate = Index(-1);
             bool shape = true;
@@ -182,8 +183,8 @@ namespace bilevel_solver
             {
               if (node_id.count(c) || is_gate[c]) continue;
               if (dl[c] <= eps) continue;
-              if (model.LB(c) < -eps || model.LB(c) > eps ||
-                  std::abs(model.UB(c) - Real(1)) > eps)
+              if (::bilevel_solver::util::hgs_lb(model, c) < -eps || ::bilevel_solver::util::hgs_lb(model, c) > eps ||
+                  std::abs(::bilevel_solver::util::hgs_ub(model, c) - Real(1)) > eps)
                 continue;
               bool caps_only = true;
               for (Index r : col_rows[c])
@@ -193,7 +194,7 @@ namespace bilevel_solver
                       std::abs(Dr[r][0].second - Real(1)) > eps ||
                       std::abs(Cr[r][0].second - Real(1)) > eps ||
                       std::abs(rhs[r] - Real(1)) > eps ||
-                      model.ConstrSense(ul_row + r) != model.less_equal())
+                      ::bilevel_solver::util::hgs_constr_sense(model, ul_row + r) != ::bilevel_solver::util::hgs_less_equal())
                     {
                       caps_only = false;
                       break;
@@ -211,9 +212,9 @@ namespace bilevel_solver
         for (const auto& kv : node_id)
           {
             // a_v in [0,1] with positive LL weight
-            if (model.LB(kv.first) < -eps ||
-                model.LB(kv.first) > eps ||
-                std::abs(model.UB(kv.first) - Real(1)) > eps)
+            if (::bilevel_solver::util::hgs_lb(model, kv.first) < -eps ||
+                ::bilevel_solver::util::hgs_lb(model, kv.first) > eps ||
+                std::abs(::bilevel_solver::util::hgs_ub(model, kv.first) - Real(1)) > eps)
               return S;
             S.node_col[kv.second] = kv.first;
             S.node_w[kv.second]   = dl[kv.first];
@@ -222,8 +223,8 @@ namespace bilevel_solver
           if (is_gate[c])
             {
               // gates in [0, >= 1], no LL objective weight (checked above)
-              if (model.LB(c) < -eps || model.LB(c) > eps ||
-                  model.UB(c) < Real(1) - eps)
+              if (::bilevel_solver::util::hgs_lb(model, c) < -eps || ::bilevel_solver::util::hgs_lb(model, c) > eps ||
+                  ::bilevel_solver::util::hgs_ub(model, c) < Real(1) - eps)
                 return S;
             }
 
@@ -238,7 +239,7 @@ namespace bilevel_solver
               if (node_id.count(e.first) || is_gate[e.first])
                 touches = true;
             if (!touches) continue;  // unrelated LL row: harmless
-            if (model.ConstrSense(ul_row + r) != model.less_equal())
+            if (::bilevel_solver::util::hgs_constr_sense(model, ul_row + r) != ::bilevel_solver::util::hgs_less_equal())
               return S;
             // cap row  a_v + y_p <= 1 ?
             if (Dr[r].size() == 1 && Cr[r].size() == 1 &&
@@ -248,7 +249,7 @@ namespace bilevel_solver
                 node_id.count(Dr[r][0].first))
               {
                 const Index y = Cr[r][0].first;
-                if (model.LB(y) < -eps || model.UB(y) > Real(1) + eps)
+                if (::bilevel_solver::util::hgs_lb(model, y) < -eps || ::bilevel_solver::util::hgs_ub(model, y) > Real(1) + eps)
                   return S;
                 const int v = node_id[Dr[r][0].first];
                 if (S.node_y[v] != Index(-1)) return S;  // two caps
@@ -296,7 +297,7 @@ namespace bilevel_solver
             if (it == edge_of.end())
               {
                 edge_of[key] = int(S.edges.size());
-                typename Consensus<T_Model_Interface>::Edge e;
+                Consensus::Edge e;
                 e.u = key.first;
                 e.v = key.second;
                 S.edges.push_back(e);
@@ -363,11 +364,10 @@ namespace bilevel_solver
       // knapsack across components.  Cyclic components contribute only the
       // whole-component region.
       // -----------------------------------------------------------------
-      template<class T_Consensus, class T_Real>
-      std::pair<T_Real, std::vector<std::vector<int>>>
-      separate(const T_Consensus& S, const std::vector<T_Real>& yhat)
+      inline std::pair<double, std::vector<std::vector<int>>>
+      separate(const Consensus& S, const std::vector<double>& yhat)
       {
-        using Real = T_Real;
+        using Real = double;
         struct Cell
         {
           Real val = Real(0);
@@ -490,16 +490,14 @@ namespace bilevel_solver
       // that point would tighten).  `structured` reports whether the family
       // applies to the instance at all.
       // -----------------------------------------------------------------
-      template<class T_Model_Interface, class T_Instance_Data>
-      typename T_Model_Interface::Real
-      family_cut_violation(T_Model_Interface& model,
-                           const T_Instance_Data& data,
-                           const std::vector<typename T_Model_Interface::Real>&
-                               sol,
+      inline double
+      family_cut_violation(Highs& model,
+                           const Instance_Data& data,
+                           const std::vector<double>& sol,
                            bool& structured)
       {
-        using Real  = typename T_Model_Interface::Real;
-        using Index = typename T_Model_Interface::Dimension;
+        using Real  = double;
+        using Index = int;
         auto S = detect(model, data);
         structured = S.ok;
         if (!S.ok) return Real(0);
@@ -524,18 +522,15 @@ namespace bilevel_solver
       // every separated cut is also added to `target` (the B&B model).
       // Returns the number of cuts added.
       // -----------------------------------------------------------------
-      template<class T_Model_Interface, class T_Instance_Data>
-      typename T_Model_Interface::Count
-      add_root_cuts(T_Model_Interface& target, T_Model_Interface& kel,
-                    const T_Instance_Data& data,
-                    typename T_Model_Interface::Real time_cap)
+      inline int
+      add_root_cuts(Highs& target, Highs& kel,
+                    const Instance_Data& data,
+                    double time_cap)
       {
-        using Real  = typename T_Model_Interface::Real;
-        using Index = typename T_Model_Interface::Dimension;
-        using Count = typename T_Model_Interface::Count;
-        using Sparse_Vector = bilevel_solver::util::Sparse_Vector<
-          Real, typename T_Model_Interface::Dimension,
-          typename T_Model_Interface::Count>;
+        using Real  = double;
+        using Index = int;
+        using Count = int;
+        using Sparse_Vector = bilevel_solver::util::Sparse_Vector<double, int, int>;
 
         const auto t0 = std::chrono::steady_clock::now();
         auto S = detect(kel, data);
@@ -554,21 +549,21 @@ namespace bilevel_solver
         const int max_iter = 400;
         for (int it = 0; it < max_iter; ++it)
           {
-            kel.optimize();
-            if (kel.Status() != MIP_Solver_Exit_Code::OPTIMAL)
+            ::bilevel_solver::util::hgs_optimize(kel);
+            if (::bilevel_solver::util::hgs_status(kel) != MIP_Solver_Exit_Code::OPTIMAL)
               {
                 std::cout << "[strat-cuts] kelley LP not optimal; stop\n";
                 break;
               }
-            bound = kel.ObjVal();
+            bound = ::bilevel_solver::util::hgs_obj_val(kel);
             if (it == 0) bound0 = bound;
             std::vector<Real> yhat(n, Real(0));
             Real cur = Real(0);
             for (int v = 0; v < n; ++v)
               {
                 if (S.node_y[v] != Index(-1))
-                  yhat[v] = kel.X(S.node_y[v]);
-                cur += S.node_w[v] * kel.X(S.node_col[v]);
+                  yhat[v] = ::bilevel_solver::util::hgs_x(kel, S.node_y[v]);
+                cur += S.node_w[v] * ::bilevel_solver::util::hgs_x(kel, S.node_col[v]);
               }
             const auto sep = separate(S, yhat);
             if (sep.first - cur <=
@@ -593,10 +588,10 @@ namespace bilevel_solver
               row.add_entry(kv.first, kv.second);
             const std::string cname =
               "strat_cut_" + std::to_string(n_cuts);
-            kel.addConstr(row.num_nonzeros(), row.indices(), row.values(),
-                          kel.greater_equal(), cut_rhs, cname);
-            target.addConstr(row.num_nonzeros(), row.indices(), row.values(),
-                             target.greater_equal(), cut_rhs, cname);
+            ::bilevel_solver::util::hgs_add_constr(kel, row.num_nonzeros(), row.indices(), row.values(),
+                          ::bilevel_solver::util::hgs_greater_equal(), cut_rhs, cname);
+            ::bilevel_solver::util::hgs_add_constr(target, row.num_nonzeros(), row.indices(), row.values(),
+                             ::bilevel_solver::util::hgs_greater_equal(), cut_rhs, cname);
             ++n_cuts;
             const Real elapsed = std::chrono::duration<Real>(
               std::chrono::steady_clock::now() - t0).count();
@@ -606,7 +601,7 @@ namespace bilevel_solver
                 break;
               }
           }
-        if (n_cuts > 0) target.update();
+        if (n_cuts > 0) ::bilevel_solver::util::hgs_update(target);
         const Real elapsed = std::chrono::duration<Real>(
           std::chrono::steady_clock::now() - t0).count();
         std::cout << "[strat-cuts] root bound " << bound0 << " -> " << bound

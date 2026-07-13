@@ -15,6 +15,9 @@
 
 #include <iostream>
 
+#include <bilevel/data/highs_model_ops.hpp>
+#include <bilevel/data/instance_data.hpp>
+
 // ----------------------------------------------------------------------------
 // class definitions
 // ----------------------------------------------------------------------------
@@ -26,23 +29,20 @@ namespace bilevel_solver
   namespace util
   {
 
-    template<class Problem>
     struct Model_Sanity_Checker
     {
 
       /** @name  Type definitions. */
       //@{
-      using Real = typename Problem::Real;
-      using IntValue  = typename Problem::IntValue;
-      using Index     = typename Problem::Index;
-      using Dimension = typename Problem::Dimension;
-      using Count     = typename Problem::Count;
+      using Real      = double;
+      using IntValue  = int;
+      using Index     = int;
+      using Dimension = int;
+      using Count     = int;
 
-      using Model_Interface = typename Problem::Model_Interface;
+      using Index_Vector = std::vector<int>;
 
-      using Index_Vector = typename Problem::Index_Vector;
-
-      using Instance_Data = typename Problem::Instance_Data;
+      using Instance_Data = bilevel_solver::util::Instance_Data<double, int, int>;
       //@}
 
       /**
@@ -55,11 +55,11 @@ namespace bilevel_solver
        */
       static
       bool
-      sizes_are_sane(const Model_Interface& model,
+      sizes_are_sane(const Highs& model,
 		     const Instance_Data& data)
       {
-	return (data.num_primal_vars == model.NumVars())
-	  && (data.num_primal_constraints == model.NumConstrs());
+	return (data.num_primal_vars == ::bilevel_solver::util::hgs_num_vars(model))
+	  && (data.num_primal_constraints == ::bilevel_solver::util::hgs_num_constrs(model));
       }
 
       /**
@@ -67,13 +67,13 @@ namespace bilevel_solver
        */
       static
       bool
-      linking_vars_all_integer(const Model_Interface& model,
+      linking_vars_all_integer(const Highs& model,
 			       const Index_Vector& linking_vars_idxs)
       {
 	for (Index var_idx : linking_vars_idxs)
 	  {
-	    const char var_type = model.VType(var_idx);
-	    if (var_type != model.integer() && var_type != model.binary())
+	    const char var_type = ::bilevel_solver::util::hgs_vtype(model, var_idx);
+	    if (var_type != ::bilevel_solver::util::hgs_integer() && var_type != ::bilevel_solver::util::hgs_binary())
 	      {
 		std::cout << "Linking Variables are not integer.\n";
 		return false;
@@ -87,19 +87,19 @@ namespace bilevel_solver
        */
       static
       bool
-      linking_vars_all_bounded(const Model_Interface& model,
+      linking_vars_all_bounded(const Highs& model,
 			       const Index_Vector& linking_vars_idxs)
       {
 	for (Index var_idx : linking_vars_idxs)
 	  {
-	    Real lb = model.LB(var_idx);
-	    Real ub = model.UB(var_idx);
-	    if (lb == -model.infinity())
+	    Real lb = ::bilevel_solver::util::hgs_lb(model, var_idx);
+	    Real ub = ::bilevel_solver::util::hgs_ub(model, var_idx);
+	    if (lb == -::bilevel_solver::util::hgs_infinity())
 	      {
 		std::cout << "Linking Variables are not bounded from below.\n";
 		return false;
 	      }
-	    if (ub == model.infinity())
+	    if (ub == ::bilevel_solver::util::hgs_infinity())
 	      {
 		std::cout << "Linking Variables are not bounded from above.\n";
 		return false;
@@ -123,12 +123,12 @@ namespace bilevel_solver
        */
       static
       bool
-      linking_vars_greater_equal_zero(const Model_Interface& model,
+      linking_vars_greater_equal_zero(const Highs& model,
 				      const Index_Vector& linking_vars_idxs)
       {
 	for (Index var_idx : linking_vars_idxs)
 	  {
-	    Real lb = model.LB(var_idx);
+	    Real lb = ::bilevel_solver::util::hgs_lb(model, var_idx);
 	    if (lb < 0.0)
 	      {
 		std::cout << "Linking Variables are not bounded by 0.0.\n";
@@ -143,9 +143,9 @@ namespace bilevel_solver
        */
       static
       bool
-      constraints_all_linear(const Model_Interface& model)
+      constraints_all_linear(const Highs& model)
       {
-	const bool is_qcp = model.isQCP();
+	const bool is_qcp = ::bilevel_solver::util::hgs_is_qcp(model);
 	if (is_qcp)
 	  {
 	    std::cout << "Model has quadratic constraints.\n";
@@ -159,13 +159,13 @@ namespace bilevel_solver
        */
       static
       bool
-      inequalities_have_correct_sense(const Model_Interface& model,
+      inequalities_have_correct_sense(const Highs& model,
 				      Dimension ul_num_primal_constraints,
 				      Dimension ll_num_primal_constraints)
       {
 	for (Index constr_idx = 0; constr_idx < Index(ul_num_primal_constraints); ++constr_idx)
 	  {
-	    if (model.ConstrSense(constr_idx) == model.less_equal())
+	    if (::bilevel_solver::util::hgs_constr_sense(model, constr_idx) == ::bilevel_solver::util::hgs_less_equal())
 	      {
 		std::cout << "Upper level constraint has wrong sense: <" << std::endl;
 		return false;
@@ -175,7 +175,7 @@ namespace bilevel_solver
 	     constr_idx < Index(ul_num_primal_constraints + ll_num_primal_constraints);
 	     ++constr_idx)
 	  {
-	    if (model.ConstrSense(constr_idx) == model.greater_equal())
+	    if (::bilevel_solver::util::hgs_constr_sense(model, constr_idx) == ::bilevel_solver::util::hgs_greater_equal())
 	      {
 		std::cout << "Lower level constraint has wrong sense: >" << std::endl;
 		return false;
@@ -189,13 +189,13 @@ namespace bilevel_solver
        */
       static
       bool
-      ul_vars_all_continuous(const Model_Interface& model,
+      ul_vars_all_continuous(const Highs& model,
 			     Dimension ul_num_primal_vars)
       {
 	for (Index var_idx = 0; var_idx < Index(ul_num_primal_vars); ++var_idx)
 	  {
-	    const char var_type = model.VType(var_idx);
-	    if (var_type != model.continuous())
+	    const char var_type = ::bilevel_solver::util::hgs_vtype(model, var_idx);
+	    if (var_type != ::bilevel_solver::util::hgs_continuous())
 	      {
 		std::cout << "Upper level variables are not continuous.\n";
 		return false;
@@ -209,12 +209,12 @@ namespace bilevel_solver
        */
       static
       bool
-      ul_vars_all_non_negative(const Model_Interface& model,
+      ul_vars_all_non_negative(const Highs& model,
 			       Dimension ul_num_primal_vars)
       {
 	for (Index var_idx = 0; var_idx < Index(ul_num_primal_vars); ++var_idx)
 	  {
-	    const Real lb = model.LB(var_idx);
+	    const Real lb = ::bilevel_solver::util::hgs_lb(model, var_idx);
 	    if (lb < 0.0)
 	      {
 		std::cout << "Upper level variable is not bounded by zero.\n";
@@ -229,7 +229,7 @@ namespace bilevel_solver
        */
       static
       bool
-      ll_vars_all_continuous(const Model_Interface& model,
+      ll_vars_all_continuous(const Highs& model,
 			     Dimension ul_num_primal_vars,
 			     Dimension ll_num_primal_vars)
       {
@@ -237,8 +237,8 @@ namespace bilevel_solver
 	     var_idx < Index(ul_num_primal_vars + ll_num_primal_vars);
 	     ++var_idx)
 	  {
-	    const char var_type = model.VType(var_idx);
-	    if (var_type != model.continuous() ) // || var_type == model.binary())
+	    const char var_type = ::bilevel_solver::util::hgs_vtype(model, var_idx);
+	    if (var_type != ::bilevel_solver::util::hgs_continuous() ) // || var_type == ::bilevel_solver::util::hgs_binary())
 	      {
 		std::cout << var_idx << " has type " << var_type << std::endl;
 		std::cout << "Lower level variables are not continuous.\n";
@@ -253,11 +253,11 @@ namespace bilevel_solver
        */
       static
       bool
-      all_variables_non_negative(const Model_Interface& model, Dimension num_vars)
+      all_variables_non_negative(const Highs& model, Dimension num_vars)
       {
 	for (Index var_idx=0; var_idx < Index(num_vars); ++var_idx)
 	  {
-	    const Real lb = model.LB(var_idx);
+	    const Real lb = ::bilevel_solver::util::hgs_lb(model, var_idx);
 	    if (lb < 0.0)
 	      {
 		std::cerr << "Variable " << var_idx << " has lower bound " << var_idx << std::endl;
@@ -272,11 +272,11 @@ namespace bilevel_solver
        */
       static
       bool
-      all_constraints_inequalities(const Model_Interface& model, Dimension num_constraints)
+      all_constraints_inequalities(const Highs& model, Dimension num_constraints)
       {
 	for (Index constraint_idx=0; constraint_idx < Index(num_constraints); ++constraint_idx)
 	  {
-	    if (model.ConstrSense(constraint_idx) == model.equal())
+	    if (::bilevel_solver::util::hgs_constr_sense(model, constraint_idx) == ::bilevel_solver::util::hgs_equal())
 	      {
 		std::cerr << "Constraint " << constraint_idx << " is equality." << std::endl;
 		return false;

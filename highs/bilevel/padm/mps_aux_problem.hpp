@@ -28,6 +28,8 @@
 #include <bilevel/data/mps_aux_data_factory.hpp>
 #include <bilevel/data/model_builder.hpp>
 #include <bilevel/data/model_sanity_checker.hpp>
+#include <bilevel/data/highs_model_ops.hpp>
+#include <bilevel/data/hgs_options.hpp>
 #include <bilevel/data/solver_parameters.hpp>
 
 #include <bilevel/data/instance_data.hpp>
@@ -51,7 +53,6 @@ namespace bilevel_solver
      */
     enum class RelaxationMode { NONE, MIP_LP, LP_LP };
 
-    template<typename T_Model_Interface>
     class MPS_AUX_Problem
     {
 
@@ -60,17 +61,16 @@ namespace bilevel_solver
       /** @name  Type definitions. */
       //@{
       using Self = MPS_AUX_Problem;
-      using Model_Interface = T_Model_Interface;
 
-      using Real      = typename Model_Interface::Real;
-      using IntValue  = typename Model_Interface::IntValue;
-      using Dimension = typename Model_Interface::Dimension;
-      using Count     = typename Model_Interface::Count;
-      using Index     = typename Model_Interface::Index;
+      using Real      = double;
+      using IntValue  = int;
+      using Dimension = int;
+      using Count     = int;
+      using Index     = int;
 
       // @TK so far it looks like PADM's MIP Solver is never configured,
       // but I but it in here anyways, just in case
-      using Solver_Options = typename Model_Interface::Solver_Options;
+      using Solver_Options = bilevel_solver::util::HGS_Options;
 
       using Real_Vector   = std::vector<Real>;
       using Index_Vector  = std::vector<Index>;
@@ -83,9 +83,9 @@ namespace bilevel_solver
       using Variable_Vector = bilevel_solver::util::Variable_Vector<Real, Dimension, Count>;
 
       using Instance_Data        = bilevel_solver::util::Instance_Data<Real, Dimension, Count>;
-      using Data_Factory         = bilevel_solver::util::MPS_AUX_Data_Factory<Self>;
-      using Model_Builder        = bilevel_solver::util::Model_Builder<Self>;
-      using Model_Sanity_Checker = bilevel_solver::util::Model_Sanity_Checker<Self>;
+      using Data_Factory         = bilevel_solver::util::MPS_AUX_Data_Factory;
+      using Model_Builder        = bilevel_solver::util::Model_Builder;
+      using Model_Sanity_Checker = bilevel_solver::util::Model_Sanity_Checker;
       //@}
 
       /**
@@ -97,9 +97,7 @@ namespace bilevel_solver
        */
       MPS_AUX_Problem(const std::string& mps_filename, const std::string& aux_filename,
 		      RelaxationMode relaxation_mode = RelaxationMode::NONE)
-	: M_model_1st(0),
-	  M_model_2nd(0),
-	  M_data(),
+	:	  M_data(),
 	  M_map_Gl_index_to_Gl_unique_pos(),
 	  M_relaxation_mode(relaxation_mode),
 	  M_has_objective_cut(false),
@@ -109,6 +107,8 @@ namespace bilevel_solver
 	  M_ul_p_objective_value(0),
 	  M_ll_objective_value(0)
       {
+	::bilevel_solver::util::hgs_init(M_model_1st);
+	::bilevel_solver::util::hgs_init(M_model_2nd);
 	Data_Factory factory = Data_Factory(mps_filename, aux_filename);
 	M_data = factory.get_instance_data();
       }
@@ -121,9 +121,7 @@ namespace bilevel_solver
        */
       MPS_AUX_Problem(const Instance_Data& instance_data,
 		      RelaxationMode relaxation_mode = RelaxationMode::NONE)
-	: M_model_1st(0),
-	  M_model_2nd(0),
-	  M_data(),
+	:	  M_data(),
 	  M_map_Gl_index_to_Gl_unique_pos(),
 	  M_relaxation_mode(relaxation_mode),
 	  M_has_objective_cut(false),
@@ -133,6 +131,8 @@ namespace bilevel_solver
 	  M_ul_p_objective_value(0),
 	  M_ll_objective_value(0)
       {
+	::bilevel_solver::util::hgs_init(M_model_1st);
+	::bilevel_solver::util::hgs_init(M_model_2nd);
 	M_data = instance_data;
       }
 
@@ -171,15 +171,15 @@ namespace bilevel_solver
 	// use_primal_simplex() switches back to simplex for the warm re-solves
 	if (std::getenv("PADM_IPM_INIT"))
 	  {
-	    M_model_1st.Param(util::Solver_Int_Param::LP_METHOD, IntValue(3), false);
-	    M_model_2nd.Param(util::Solver_Int_Param::LP_METHOD, IntValue(3), false);
+	    ::bilevel_solver::util::hgs_param(M_model_1st, util::Solver_Int_Param::LP_METHOD, IntValue(3), false);
+	    ::bilevel_solver::util::hgs_param(M_model_2nd, util::Solver_Int_Param::LP_METHOD, IntValue(3), false);
 	  }
 
 	// diagnostics: enable solver logging via environment variable
 	if (std::getenv("PADM_SOLVER_LOG"))
 	  {
-	    M_model_1st.Param(util::Solver_Int_Param::OUTPUT_FLAG, IntValue(1), false);
-	    M_model_2nd.Param(util::Solver_Int_Param::OUTPUT_FLAG, IntValue(1), false);
+	    ::bilevel_solver::util::hgs_param(M_model_1st, util::Solver_Int_Param::OUTPUT_FLAG, IntValue(1), false);
+	    ::bilevel_solver::util::hgs_param(M_model_2nd, util::Solver_Int_Param::OUTPUT_FLAG, IntValue(1), false);
 	    auto unique_pairs = [](const Sparse_Matrix& m) {
 	      std::set<std::pair<Index, Index>> s;
 	      for (Count pos = 0; pos < m.num_nonzeros(); ++pos)
@@ -198,8 +198,8 @@ namespace bilevel_solver
 		      << ", dl " << M_data.dl.num_nonzeros()
 		      << ", ll_lb " << M_data.ll_num_var_with_lb
 		      << ", ll_ub " << M_data.ll_num_var_with_ub
-		      << " | model1 " << M_model_1st.NumVars() << "x" << M_model_1st.NumConstrs()
-		      << ", model2 " << M_model_2nd.NumVars() << "x" << M_model_2nd.NumConstrs()
+		      << " | model1 " << ::bilevel_solver::util::hgs_num_vars(M_model_1st) << "x" << ::bilevel_solver::util::hgs_num_constrs(M_model_1st)
+		      << ", model2 " << ::bilevel_solver::util::hgs_num_vars(M_model_2nd) << "x" << ::bilevel_solver::util::hgs_num_constrs(M_model_2nd)
 		      << std::endl;
 	  }
       }
@@ -216,17 +216,17 @@ namespace bilevel_solver
 	  {
 	    // cold first solve by barrier (crossover yields the basis the
 	    // primal-simplex re-solves warm-start from)
-	    M_model_1st.Param(util::Solver_Int_Param::LP_METHOD, IntValue(3), false);
+	    ::bilevel_solver::util::hgs_param(M_model_1st, util::Solver_Int_Param::LP_METHOD, IntValue(3), false);
 	  }
-	M_model_1st.Param(util::Solver_Real_Param::TIME_LIMIT, Real(time_limit), false);
-	M_model_1st.optimize();
+	::bilevel_solver::util::hgs_param(M_model_1st, util::Solver_Real_Param::TIME_LIMIT, Real(time_limit), false);
+	::bilevel_solver::util::hgs_optimize(M_model_1st);
 	if (M_ipm_pending_1st)
 	  {
-	    M_model_1st.Param(util::Solver_Int_Param::LP_METHOD, IntValue(1), false);
+	    ::bilevel_solver::util::hgs_param(M_model_1st, util::Solver_Int_Param::LP_METHOD, IntValue(1), false);
 	    M_ipm_pending_1st = false;
 	  }
 
-	return M_model_1st.Status();
+	return ::bilevel_solver::util::hgs_status(M_model_1st);
       }
 
       /**
@@ -239,17 +239,17 @@ namespace bilevel_solver
 	M_seeded_2nd.clear();
 	if (M_ipm_pending_2nd)
 	  {
-	    M_model_2nd.Param(util::Solver_Int_Param::LP_METHOD, IntValue(3), false);
+	    ::bilevel_solver::util::hgs_param(M_model_2nd, util::Solver_Int_Param::LP_METHOD, IntValue(3), false);
 	  }
-	M_model_2nd.Param(util::Solver_Real_Param::TIME_LIMIT, Real(time_limit), false);
-	M_model_2nd.optimize();
+	::bilevel_solver::util::hgs_param(M_model_2nd, util::Solver_Real_Param::TIME_LIMIT, Real(time_limit), false);
+	::bilevel_solver::util::hgs_optimize(M_model_2nd);
 	if (M_ipm_pending_2nd)
 	  {
-	    M_model_2nd.Param(util::Solver_Int_Param::LP_METHOD, IntValue(1), false);
+	    ::bilevel_solver::util::hgs_param(M_model_2nd, util::Solver_Int_Param::LP_METHOD, IntValue(1), false);
 	    M_ipm_pending_2nd = false;
 	  }
 
-	return M_model_2nd.Status();
+	return ::bilevel_solver::util::hgs_status(M_model_2nd);
       }
 
       /**
@@ -276,7 +276,7 @@ namespace bilevel_solver
       void
       seed_2nd_solution(const Real_Vector& duals)
       {
-	require(Dimension(duals.size()) == M_model_2nd.NumVars());
+	require(Dimension(duals.size()) == ::bilevel_solver::util::hgs_num_vars(M_model_2nd));
 	M_seeded_2nd = duals;
       }
 
@@ -290,7 +290,7 @@ namespace bilevel_solver
       void
       seed_1st_solution(const Real_Vector& primals)
       {
-	require(Dimension(primals.size()) == M_model_1st.NumVars());
+	require(Dimension(primals.size()) == ::bilevel_solver::util::hgs_num_vars(M_model_1st));
 	M_seeded_1st = primals;
       }
 
@@ -313,17 +313,17 @@ namespace bilevel_solver
 	    M_tr_orig_ub.resize(M_data.ul_num_primal_vars);
 	    for (Index v = 0; v < M_data.ul_num_primal_vars; ++v)
 	      {
-		M_tr_orig_lb[v] = M_model_1st.LB(v);
-		M_tr_orig_ub[v] = M_model_1st.UB(v);
+		M_tr_orig_lb[v] = ::bilevel_solver::util::hgs_lb(M_model_1st, v);
+		M_tr_orig_ub[v] = ::bilevel_solver::util::hgs_ub(M_model_1st, v);
 	      }
 	  }
 	for (Index v = 0; v < M_data.ul_num_primal_vars; ++v)
 	  {
 	    const Real r = r_rel * std::max(Real(1), std::fabs(center[v]));
-	    M_model_1st.LB(v, std::max(M_tr_orig_lb[v], center[v] - r));
-	    M_model_1st.UB(v, std::min(M_tr_orig_ub[v], center[v] + r));
+	    ::bilevel_solver::util::hgs_lb(M_model_1st, v, std::max(M_tr_orig_lb[v], center[v] - r));
+	    ::bilevel_solver::util::hgs_ub(M_model_1st, v, std::min(M_tr_orig_ub[v], center[v] + r));
 	  }
-	M_model_1st.update();
+	::bilevel_solver::util::hgs_update(M_model_1st);
 	M_tr_active = true;
       }
 
@@ -333,10 +333,10 @@ namespace bilevel_solver
 	if (!M_tr_active) return;
 	for (Index v = 0; v < M_data.ul_num_primal_vars; ++v)
 	  {
-	    M_model_1st.LB(v, M_tr_orig_lb[v]);
-	    M_model_1st.UB(v, M_tr_orig_ub[v]);
+	    ::bilevel_solver::util::hgs_lb(M_model_1st, v, M_tr_orig_lb[v]);
+	    ::bilevel_solver::util::hgs_ub(M_model_1st, v, M_tr_orig_ub[v]);
 	  }
-	M_model_1st.update();
+	::bilevel_solver::util::hgs_update(M_model_1st);
 	M_tr_active = false;
       }
 
@@ -387,25 +387,25 @@ namespace bilevel_solver
 	for (Index pos = 0; pos < M_data.ll_num_primal_constraints; ++pos)
 	  {
 	    const Index row_idx = ul_rows + pos;
-	    const char sense = M_model_1st.ConstrSense(row_idx);
-	    if (sense == M_model_1st.equal()) continue;
+	    const char sense = ::bilevel_solver::util::hgs_constr_sense(M_model_1st, row_idx);
+	    if (sense == ::bilevel_solver::util::hgs_equal()) continue;
 	    Real act = Real(0);
 	    for (Count q = 0; q < M_pat_rows[pos].num_nonzeros(); ++q)
 	      act += M_pat_rows[pos].value(q) * xy[M_pat_rows[pos].index(q)];
-	    const Real slack = (sense == M_model_1st.greater_equal())
+	    const Real slack = (sense == ::bilevel_solver::util::hgs_greater_equal())
 	      ? act - M_pat_b[pos] : M_pat_b[pos] - act;
 	    const Real lam = duals[pos];
 	    if (lam <= tol_zero && slack >= tol_active)
 	      {
 		// row clearly slack: its dual is zero
-		M_pat_col2_ub.push_back({pos, M_model_2nd.UB(pos)});
-		M_model_2nd.UB(pos, Real(0));
+		M_pat_col2_ub.push_back({pos, ::bilevel_solver::util::hgs_ub(M_model_2nd, pos)});
+		::bilevel_solver::util::hgs_ub(M_model_2nd, pos, Real(0));
 	      }
 	    else if (slack <= tol_zero && lam >= tol_active)
 	      {
 		// dual clearly positive: the row is active
 		M_pat_row_sense.push_back({row_idx, sense});
-		M_model_1st.ConstrSense(row_idx, M_model_1st.equal());
+		::bilevel_solver::util::hgs_constr_sense(M_model_1st, row_idx, ::bilevel_solver::util::hgs_equal());
 	      }
 	  }
 
@@ -414,40 +414,40 @@ namespace bilevel_solver
 	for (Index pos = 0; pos < M_data.ll_num_var_with_lb; ++pos, ++dual_idx)
 	  {
 	    const Index var_idx = M_data.ll_var_with_lb_idxs[pos];
-	    const Real lb = M_model_1st.LB(var_idx);
+	    const Real lb = ::bilevel_solver::util::hgs_lb(M_model_1st, var_idx);
 	    const Real s = xy[var_idx] - lb;
 	    const Real lam = duals[dual_idx];
 	    if (lam <= tol_zero && s >= tol_active)
 	      {
-		M_pat_col2_ub.push_back({dual_idx, M_model_2nd.UB(dual_idx)});
-		M_model_2nd.UB(dual_idx, Real(0));
+		M_pat_col2_ub.push_back({dual_idx, ::bilevel_solver::util::hgs_ub(M_model_2nd, dual_idx)});
+		::bilevel_solver::util::hgs_ub(M_model_2nd, dual_idx, Real(0));
 	      }
 	    else if (s <= tol_zero && lam >= tol_active)
 	      {
-		M_pat_col1_ub.push_back({var_idx, M_model_1st.UB(var_idx)});
-		M_model_1st.UB(var_idx, lb);
+		M_pat_col1_ub.push_back({var_idx, ::bilevel_solver::util::hgs_ub(M_model_1st, var_idx)});
+		::bilevel_solver::util::hgs_ub(M_model_1st, var_idx, lb);
 	      }
 	  }
 	for (Index pos = 0; pos < M_data.ll_num_var_with_ub; ++pos, ++dual_idx)
 	  {
 	    const Index var_idx = M_data.ll_var_with_ub_idxs[pos];
-	    const Real ub = M_model_1st.UB(var_idx);
+	    const Real ub = ::bilevel_solver::util::hgs_ub(M_model_1st, var_idx);
 	    const Real s = ub - xy[var_idx];
 	    const Real lam = duals[dual_idx];
 	    if (lam <= tol_zero && s >= tol_active)
 	      {
-		M_pat_col2_ub.push_back({dual_idx, M_model_2nd.UB(dual_idx)});
-		M_model_2nd.UB(dual_idx, Real(0));
+		M_pat_col2_ub.push_back({dual_idx, ::bilevel_solver::util::hgs_ub(M_model_2nd, dual_idx)});
+		::bilevel_solver::util::hgs_ub(M_model_2nd, dual_idx, Real(0));
 	      }
 	    else if (s <= tol_zero && lam >= tol_active)
 	      {
-		M_pat_col1_lb.push_back({var_idx, M_model_1st.LB(var_idx)});
-		M_model_1st.LB(var_idx, ub);
+		M_pat_col1_lb.push_back({var_idx, ::bilevel_solver::util::hgs_lb(M_model_1st, var_idx)});
+		::bilevel_solver::util::hgs_lb(M_model_1st, var_idx, ub);
 	      }
 	  }
 
-	M_model_1st.update();
-	M_model_2nd.update();
+	::bilevel_solver::util::hgs_update(M_model_1st);
+	::bilevel_solver::util::hgs_update(M_model_2nd);
 	M_pat_active = !(M_pat_row_sense.empty() && M_pat_col1_lb.empty()
 			 && M_pat_col1_ub.empty() && M_pat_col2_ub.empty());
       }
@@ -457,19 +457,19 @@ namespace bilevel_solver
       {
 	if (!M_pat_active) return;
 	for (const auto& rs : M_pat_row_sense)
-	  M_model_1st.ConstrSense(rs.first, rs.second);
+	  ::bilevel_solver::util::hgs_constr_sense(M_model_1st, rs.first, rs.second);
 	for (const auto& cb : M_pat_col1_lb)
-	  M_model_1st.LB(cb.first, cb.second);
+	  ::bilevel_solver::util::hgs_lb(M_model_1st, cb.first, cb.second);
 	for (const auto& cb : M_pat_col1_ub)
-	  M_model_1st.UB(cb.first, cb.second);
+	  ::bilevel_solver::util::hgs_ub(M_model_1st, cb.first, cb.second);
 	for (const auto& cb : M_pat_col2_ub)
-	  M_model_2nd.UB(cb.first, cb.second);
+	  ::bilevel_solver::util::hgs_ub(M_model_2nd, cb.first, cb.second);
 	M_pat_row_sense.clear();
 	M_pat_col1_lb.clear();
 	M_pat_col1_ub.clear();
 	M_pat_col2_ub.clear();
-	M_model_1st.update();
-	M_model_2nd.update();
+	::bilevel_solver::util::hgs_update(M_model_1st);
+	::bilevel_solver::util::hgs_update(M_model_2nd);
 	M_pat_active = false;
       }
 
@@ -487,11 +487,11 @@ namespace bilevel_solver
       void
       configure_models(IntValue threads, bool output)
       {
-	M_model_1st.Param(util::Solver_Int_Param::NUM_THREADS, threads, false);
-	M_model_1st.Param(util::Solver_Int_Param::OUTPUT_FLAG,
+	::bilevel_solver::util::hgs_param(M_model_1st, util::Solver_Int_Param::NUM_THREADS, threads, false);
+	::bilevel_solver::util::hgs_param(M_model_1st, util::Solver_Int_Param::OUTPUT_FLAG,
 			  IntValue(output ? 1 : 0), false);
-	M_model_2nd.Param(util::Solver_Int_Param::NUM_THREADS, threads, false);
-	M_model_2nd.Param(util::Solver_Int_Param::OUTPUT_FLAG,
+	::bilevel_solver::util::hgs_param(M_model_2nd, util::Solver_Int_Param::NUM_THREADS, threads, false);
+	::bilevel_solver::util::hgs_param(M_model_2nd, util::Solver_Int_Param::OUTPUT_FLAG,
 			  IntValue(output ? 1 : 0), false);
       }
 
@@ -505,7 +505,7 @@ namespace bilevel_solver
 	// cu^T x + du^T y (cached on first call)
 	if (M_base_coeffs_1st.empty())
 	  {
-	    M_base_coeffs_1st.assign(M_model_1st.NumVars(), 0);
+	    M_base_coeffs_1st.assign(::bilevel_solver::util::hgs_num_vars(M_model_1st), 0);
 
 	    /// c_u ^T x
 	    for (Count pos=0; pos<M_data.cu.num_nonzeros(); ++pos)
@@ -546,7 +546,7 @@ namespace bilevel_solver
 	  }
 
 	// set linear objective coefficents
-	M_model_1st.ObjCoeffs(coeffs);
+	::bilevel_solver::util::hgs_obj_coeffs(M_model_1st, coeffs);
 
 	// 2. update the quadratic coeffs
 	///   this depends whether or not the lower level is quadratic!
@@ -555,7 +555,7 @@ namespace bilevel_solver
 	  {
 	    // the full quadratic objective is 0.5 x Hu x + 0.5 y Gu y - 0.5 mu y Gl y
 	    /// first, delete quadratic objective
-	    M_model_1st.removeQObj();
+	    ::bilevel_solver::util::hgs_remove_qobj(M_model_1st);
 	    // set the parts belonging to the upper level objective
 	    // build 0.5 * Matrix
 	    Real_Vector Hu_values = M_data.Hu.values();
@@ -569,20 +569,20 @@ namespace bilevel_solver
 				     std::placeholders::_1,
 				     0.5));
 	    // add terms
-	    M_model_1st.addQObjCoeffs(M_data.Hu.rows(), M_data.Hu.cols(), Hu_values);
-	    M_model_1st.addQObjCoeffs(M_data.Gu.rows(), M_data.Gu.cols(), Gu_values);
+	    ::bilevel_solver::util::hgs_add_qobj_coeffs(M_model_1st, M_data.Hu.rows(), M_data.Hu.cols(), Hu_values);
+	    ::bilevel_solver::util::hgs_add_qobj_coeffs(M_model_1st, M_data.Gu.rows(), M_data.Gu.cols(), Gu_values);
 	    // then add the parts belonging to the penalty term
 	    Real_Vector Gl_values = M_data.Gl.values();
 	    std::transform(Gl_values.begin(), Gl_values.end(), Gl_values.begin(),
 			   std::bind(std::multiplies<Real>(),
 					std::placeholders::_1,
 					- 0.5 * penalty_param));
-	    M_model_1st.addQObjCoeffs(M_data.Gl.rows(), M_data.Gl.cols(), Gl_values);
+	    ::bilevel_solver::util::hgs_add_qobj_coeffs(M_model_1st, M_data.Gl.rows(), M_data.Gl.cols(), Gl_values);
 	    // @todo: this can be improved by adding only the difference -(mu-mu_last) 0.5 y Gl y
 	    //        however, up to now, we don't observe any performance issues...
 	  }
 
-	M_model_1st.update();
+	::bilevel_solver::util::hgs_update(M_model_1st);
       }
 
       /**
@@ -596,7 +596,7 @@ namespace bilevel_solver
 	// first call; the model bounds never change during the iteration)
 	if (M_base_coeffs_2nd.empty())
 	  {
-	    M_base_coeffs_2nd.assign(M_model_2nd.NumVars(), 0);
+	    M_base_coeffs_2nd.assign(::bilevel_solver::util::hgs_num_vars(M_model_2nd), 0);
 
 	    /// b^T * \lambda
 	    for (Count pos = 0; pos < M_data.b.num_nonzeros(); ++pos)
@@ -610,14 +610,14 @@ namespace bilevel_solver
 	    for (Index pos = 0; pos < M_data.ll_num_var_with_lb; ++pos)
 	      {
 		const Index primal_var_idx = M_data.ll_var_with_lb_idxs[pos];
-		const Real coeff = M_model_1st.LB(primal_var_idx);
+		const Real coeff = ::bilevel_solver::util::hgs_lb(M_model_1st, primal_var_idx);
 		const Index dual_var_idx = M_data.ll_num_primal_constraints + pos;
 		M_base_coeffs_2nd[dual_var_idx] -= coeff;
 	      }
 	    for (Index pos = 0; pos < M_data.ll_num_var_with_ub; ++pos)
 	      {
 		const Index primal_var_idx = M_data.ll_var_with_ub_idxs[pos];
-		const Real coeff = M_model_1st.UB(primal_var_idx);
+		const Real coeff = ::bilevel_solver::util::hgs_ub(M_model_1st, primal_var_idx);
 		const Index dual_var_idx = M_data.ll_num_primal_constraints +
 		  M_data.ll_num_var_with_lb + pos;
 		M_base_coeffs_2nd[dual_var_idx] += coeff;
@@ -638,7 +638,7 @@ namespace bilevel_solver
 	  }
 
 	/// set linear objective of the 2nd padm problem
-	M_model_2nd.ObjCoeffs(coeffs);
+	::bilevel_solver::util::hgs_obj_coeffs(M_model_2nd, coeffs);
 
 	// 2. update/set the quadratic objective
 	// @todo: this only needs to be done once and can be thus moved to somewhere outside
@@ -648,7 +648,7 @@ namespace bilevel_solver
 	if (M_data.Gl.num_nonzeros() > 0)
 	  {
 	    /// first, remove all quadratic terms
-	    M_model_2nd.removeQObj();
+	    ::bilevel_solver::util::hgs_remove_qobj(M_model_2nd);
 	    // second, add -0.5 * mu Gl mu
 	    // this does nothing for linear lower levels (with empty Gl)
 	    /// construct -0.5 * coefficients
@@ -668,14 +668,14 @@ namespace bilevel_solver
 	      {
 		Gl_cols[pos] = M_map_Gl_index_to_Gl_unique_pos[M_data.Gl.col(pos)] + idx_shift;
 		ensure(Gl_cols[pos] >= 0);
-		ensure(Gl_cols[pos] < M_model_2nd.NumVars());
+		ensure(Gl_cols[pos] < ::bilevel_solver::util::hgs_num_vars(M_model_2nd));
 		Gl_rows[pos] = M_map_Gl_index_to_Gl_unique_pos[M_data.Gl.row(pos)] + idx_shift;
 		ensure(Gl_rows[pos] >= 0);
-		ensure(Gl_rows[pos] < M_model_2nd.NumVars());
+		ensure(Gl_rows[pos] < ::bilevel_solver::util::hgs_num_vars(M_model_2nd));
 	      }
-	    M_model_2nd.addQObjCoeffs(Gl_rows, Gl_cols, Gl_values);
+	    ::bilevel_solver::util::hgs_add_qobj_coeffs(M_model_2nd, Gl_rows, Gl_cols, Gl_values);
 	  }
-	M_model_2nd.update();
+	::bilevel_solver::util::hgs_update(M_model_2nd);
       }
 
 
@@ -690,8 +690,8 @@ namespace bilevel_solver
       void
       use_primal_simplex()
       {
-	M_model_1st.Param(util::Solver_Int_Param::LP_METHOD, IntValue(1), false);
-	M_model_2nd.Param(util::Solver_Int_Param::LP_METHOD, IntValue(1), false);
+	::bilevel_solver::util::hgs_param(M_model_1st, util::Solver_Int_Param::LP_METHOD, IntValue(1), false);
+	::bilevel_solver::util::hgs_param(M_model_2nd, util::Solver_Int_Param::LP_METHOD, IntValue(1), false);
       }
 
       /**
@@ -718,7 +718,7 @@ namespace bilevel_solver
 	if (!M_has_objective_cut)
 	  {
 	    // accumulate cu^T x + du^T y into dense coefficients
-	    Real_Vector dense_coeffs(M_model_1st.NumVars(), 0);
+	    Real_Vector dense_coeffs(::bilevel_solver::util::hgs_num_vars(M_model_1st), 0);
 	    for (Count pos = 0; pos < M_data.cu.num_nonzeros(); ++pos)
 	      {
 		dense_coeffs[M_data.cu.index(pos)] += M_data.cu.value(pos);
@@ -738,16 +738,16 @@ namespace bilevel_solver
 		    cut_coeffs.push_back(dense_coeffs[var_idx]);
 		  }
 	      }
-	    M_objective_cut_row = M_model_1st.NumConstrs();
-	    M_model_1st.addConstr(cut_coeffs.size(), cut_idxs, cut_coeffs,
-				  M_model_1st.less_equal(), rhs, "ul_objective_cut");
+	    M_objective_cut_row = ::bilevel_solver::util::hgs_num_constrs(M_model_1st);
+	    ::bilevel_solver::util::hgs_add_constr(M_model_1st, cut_coeffs.size(), cut_idxs, cut_coeffs,
+				  ::bilevel_solver::util::hgs_less_equal(), rhs, "ul_objective_cut");
 	    M_has_objective_cut = true;
 	  }
 	else
 	  {
-	    M_model_1st.RHS(M_objective_cut_row, rhs);
+	    ::bilevel_solver::util::hgs_rhs(M_model_1st, M_objective_cut_row, rhs);
 	  }
-	M_model_1st.update();
+	::bilevel_solver::util::hgs_update(M_model_1st);
       }
 
       /**
@@ -758,12 +758,12 @@ namespace bilevel_solver
       {
 	M_strong_duality_error = 0;
 	// -0.5 mu * Gl * mu + (b-Cx)^T \lambda + bounds_stuff
-	M_strong_duality_error += M_model_2nd.ObjVal();
+	M_strong_duality_error += ::bilevel_solver::util::hgs_obj_val(M_model_2nd);
 
 	// -dl^T y
       	for(Count pos=0; pos < M_data.dl.num_nonzeros(); ++pos)
       	{
-      	  M_strong_duality_error -= M_data.dl.value(pos) * M_model_1st.X(M_data.dl.index(pos));
+      	  M_strong_duality_error -= M_data.dl.value(pos) * ::bilevel_solver::util::hgs_x(M_model_1st, M_data.dl.index(pos));
       	}
 
 	// additional stuff if lower level is quadratic
@@ -771,8 +771,8 @@ namespace bilevel_solver
 	// -0.5 y^T Gl y
 	for (Count pos = 0; pos < M_data.Gl.num_nonzeros(); ++pos)
 	  {
-	    const Real y_l = M_model_1st.X(M_data.Gl.row(pos));
-	    const Real y_r = M_model_1st.X(M_data.Gl.col(pos));
+	    const Real y_l = ::bilevel_solver::util::hgs_x(M_model_1st, M_data.Gl.row(pos));
+	    const Real y_r = ::bilevel_solver::util::hgs_x(M_model_1st, M_data.Gl.col(pos));
 	    M_strong_duality_error -= y_l * 0.5 * M_data.Gl.value(pos) * y_r;
 	  }
 	return M_strong_duality_error;
@@ -785,13 +785,13 @@ namespace bilevel_solver
 	// dl^T y
       	for(Count pos=0; pos < M_data.dl.num_nonzeros(); ++pos)
       	{
-      	  M_ll_objective_value += M_data.dl.value(pos) * M_model_1st.X(M_data.dl.index(pos));
+      	  M_ll_objective_value += M_data.dl.value(pos) * ::bilevel_solver::util::hgs_x(M_model_1st, M_data.dl.index(pos));
       	}
 	// 0.5 y^T Gl y
 	for (Count pos = 0; pos < M_data.Gl.num_nonzeros(); ++pos)
 	  {
-	    const Real y_l = M_model_1st.X(M_data.Gl.row(pos));
-	    const Real y_r = M_model_1st.X(M_data.Gl.col(pos));
+	    const Real y_l = ::bilevel_solver::util::hgs_x(M_model_1st, M_data.Gl.row(pos));
+	    const Real y_r = ::bilevel_solver::util::hgs_x(M_model_1st, M_data.Gl.col(pos));
 	    M_ll_objective_value += y_l * M_data.Gl.value(pos) * y_r;
 	  }
       }
@@ -806,7 +806,7 @@ namespace bilevel_solver
 	  {
 	    Index var_idx   = M_data.cu.index(pos);
 	    Real  coeff     = M_data.cu.value(pos);
-	    Real  var_value = M_model_1st.X(var_idx);
+	    Real  var_value = ::bilevel_solver::util::hgs_x(M_model_1st, var_idx);
 	    M_ul_objective_value += coeff*var_value;
 	  }
 	// du^T y
@@ -814,21 +814,21 @@ namespace bilevel_solver
 	  {
 	    Index var_idx   = M_data.du.index(pos);
 	    Real coeff     = M_data.du.value(pos);
-	    Real var_value = M_model_1st.X(var_idx);
+	    Real var_value = ::bilevel_solver::util::hgs_x(M_model_1st, var_idx);
 	    M_ul_objective_value += coeff*var_value;
 	  }
 	// 0.5 * x Hu x
 	for (Count pos=0; pos<M_data.Hu.num_nonzeros(); ++pos)
 	  {
-	    const Real x_l = M_model_1st.X(M_data.Hu.row(pos));
-	    const Real x_r = M_model_1st.X(M_data.Hu.col(pos));
+	    const Real x_l = ::bilevel_solver::util::hgs_x(M_model_1st, M_data.Hu.row(pos));
+	    const Real x_r = ::bilevel_solver::util::hgs_x(M_model_1st, M_data.Hu.col(pos));
 	    M_ul_objective_value += 0.5 * x_l * M_data.Hu.value(pos) * x_r;
 	  }
 	// 0.5 * y Gu y
 	for (Count pos=0; pos<M_data.Gu.num_nonzeros(); ++pos)
 	  {
-	    const Real y_l = M_model_1st.X(M_data.Gu.row(pos));
-	    const Real y_r = M_model_1st.X(M_data.Gu.col(pos));
+	    const Real y_l = ::bilevel_solver::util::hgs_x(M_model_1st, M_data.Gu.row(pos));
+	    const Real y_r = ::bilevel_solver::util::hgs_x(M_model_1st, M_data.Gu.col(pos));
 	    M_ul_objective_value += 0.5 * y_l * M_data.Gu.value(pos) * y_r;
 	  }
       }
@@ -843,11 +843,11 @@ namespace bilevel_solver
       /** @name  Accessor for scalar data. */
       //@{
       const Instance_Data& instance_data() const { return M_data; }
-      Count num_qnzs()                     const { return M_model_1st.NumQNZs(); }
+      Count num_qnzs()                     const { return ::bilevel_solver::util::hgs_num_qnzs(M_model_1st); }
       Real ul_objective_value()            const { return M_ul_objective_value; }
       Real ul_p_objective_value()          const { return M_ul_p_objective_value; }
       Real ll_objective_value()            const { return M_ll_objective_value; }
-      std::string solver_name()            const { return M_model_1st.version(); }
+      std::string solver_name()            const { return ::bilevel_solver::util::hgs_version(M_model_1st); }
       //@}
 
 
@@ -862,10 +862,10 @@ namespace bilevel_solver
 	  {
 	    return M_seeded_1st;
 	  }
-	Real_Vector solution_1st(M_model_1st.NumVars());
-	for(Index i = 0; i < M_model_1st.NumVars(); ++i)
+	Real_Vector solution_1st(::bilevel_solver::util::hgs_num_vars(M_model_1st));
+	for(Index i = 0; i < ::bilevel_solver::util::hgs_num_vars(M_model_1st); ++i)
 	{
-	  solution_1st[i] = M_model_1st.X(i);
+	  solution_1st[i] = ::bilevel_solver::util::hgs_x(M_model_1st, i);
 	}
 	return solution_1st;
       }
@@ -877,10 +877,10 @@ namespace bilevel_solver
 	  {
 	    return M_seeded_2nd;
 	  }
-	Real_Vector solution_2nd(M_model_2nd.NumVars());
-	for(Index i = 0; i < M_model_2nd.NumVars(); ++i)
+	Real_Vector solution_2nd(::bilevel_solver::util::hgs_num_vars(M_model_2nd));
+	for(Index i = 0; i < ::bilevel_solver::util::hgs_num_vars(M_model_2nd); ++i)
 	{
-	  solution_2nd[i] = M_model_2nd.X(i);
+	  solution_2nd[i] = ::bilevel_solver::util::hgs_x(M_model_2nd, i);
 	}
 	return solution_2nd;
       }
@@ -888,15 +888,15 @@ namespace bilevel_solver
       Real_Vector
       solution_1st_and_2nd()
       {
-	Real_Vector solution(M_model_1st.NumVars() + M_model_2nd.NumVars());
-	for(Index i = 0; i < M_model_1st.NumVars(); ++i)
+	Real_Vector solution(::bilevel_solver::util::hgs_num_vars(M_model_1st) + ::bilevel_solver::util::hgs_num_vars(M_model_2nd));
+	for(Index i = 0; i < ::bilevel_solver::util::hgs_num_vars(M_model_1st); ++i)
 	{
-	  solution[i] = M_model_1st.X(i);
+	  solution[i] = ::bilevel_solver::util::hgs_x(M_model_1st, i);
 	}
-	for(Index i = 0; i < M_model_2nd.NumVars(); ++i)
+	for(Index i = 0; i < ::bilevel_solver::util::hgs_num_vars(M_model_2nd); ++i)
 	{
-	  Dimension shift = M_model_1st.NumVars();
-	  solution[shift + i] = M_model_2nd.X(i);
+	  Dimension shift = ::bilevel_solver::util::hgs_num_vars(M_model_1st);
+	  solution[shift + i] = ::bilevel_solver::util::hgs_x(M_model_2nd, i);
 	}
 	return solution;
       }
@@ -941,9 +941,9 @@ namespace bilevel_solver
 	const Index end = ul + ll;
 	for (Index var_idx = start; var_idx < end; ++var_idx)
 	  {
-	    const char vtype = M_model_1st.VType(var_idx);
-	    if (vtype == M_model_1st.integer() || vtype == M_model_1st.binary())
-	      M_model_1st.VType(var_idx, M_model_1st.continuous());
+	    const char vtype = ::bilevel_solver::util::hgs_vtype(M_model_1st, var_idx);
+	    if (vtype == ::bilevel_solver::util::hgs_integer() || vtype == ::bilevel_solver::util::hgs_binary())
+	      ::bilevel_solver::util::hgs_vtype(M_model_1st, var_idx, ::bilevel_solver::util::hgs_continuous());
 	  }
       }
 	/**
@@ -954,11 +954,11 @@ namespace bilevel_solver
       {
 	Model_Builder::dual_lower_level_native(M_model_2nd, M_data, Index(0));
 	/// delete objective of the 2nd padm problem
-	Real_Vector coeffs(M_model_2nd.NumVars(), 0);
-	M_model_2nd.ObjCoeffs(coeffs);
+	Real_Vector coeffs(::bilevel_solver::util::hgs_num_vars(M_model_2nd), 0);
+	::bilevel_solver::util::hgs_obj_coeffs(M_model_2nd, coeffs);
 	if (M_data.Gl.num_nonzeros() > 0)
 	  {
-	    M_model_2nd.removeQObj();
+	    ::bilevel_solver::util::hgs_remove_qobj(M_model_2nd);
 	  }
 
       } // M_build_2nd
@@ -966,8 +966,8 @@ namespace bilevel_solver
 
       /** @name  Filenames and Gurobi models init. */
       //@{
-      Model_Interface M_model_1st;
-      Model_Interface M_model_2nd;
+      Highs M_model_1st;
+      Highs M_model_2nd;
       Instance_Data M_data;
       Index_Vector M_map_Gl_index_to_Gl_unique_pos;
       RelaxationMode M_relaxation_mode;

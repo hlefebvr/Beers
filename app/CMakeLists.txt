@@ -122,11 +122,6 @@ if(FAST_BUILD)
       set_target_properties(highs-bilevel-bin PROPERTIES OUTPUT_NAME highs-bilevel)
       set_target_properties(highs-bilevel-bin PROPERTIES UNITY_BUILD OFF)
 
-      # HGS_HAS_COMPLEMENTARITY activates BilevelModel's complementarity-pair
-      # registration (addComplementarityPair etc.); without it the reformulation
-      # would build the KKT LP but never register the pairs -> silently wrong.
-      target_compile_definitions(highs-bilevel-bin PRIVATE HAVE_HIGHS=1 HGS_HAS_COMPLEMENTARITY=1)
-
       target_compile_features(highs-bilevel-bin PRIVATE cxx_std_17)
       target_link_libraries(highs-bilevel-bin PRIVATE ${PROJECT_NAMESPACE}::highs)
 

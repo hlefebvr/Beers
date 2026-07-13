@@ -18,6 +18,8 @@
 
 #include <bilevel/data/default_exception.hpp>
 #include <bilevel/data/solver_parameters.hpp>
+#include <bilevel/data/highs_model_ops.hpp>
+#include <bilevel/data/instance_data.hpp>
 
 // ----------------------------------------------------------------------------
 // class definitions
@@ -32,30 +34,22 @@ namespace bilevel_solver
     /**
      * @brief  Static solution handling class.
      */
-    template<class Problem>
     struct Solution_Handler
     {
 
       /** @name  Type definitions. */
       //@{
-      using Real      = typename Problem::Real;
-      using IntValue  = typename Problem::IntValue;
-      using Index     = typename Problem::Index;
-      using Dimension = typename Problem::Dimension;
-      using Count     = typename Problem::Count;
+      using Real      = double;
+      using IntValue  = int;
+      using Index     = int;
+      using Dimension = int;
+      using Count     = int;
 
-      using Model_Interface = typename Problem::Model_Interface;
+      using Real_Vector  = std::vector<double>;
+      using Index_Vector = std::vector<int>;
+      using Char_Vector  = std::vector<char>;
 
-      using Real_Vector  = typename Problem::Real_Vector;
-      using Index_Vector = typename Problem::Index_Vector;
-      using Char_Vector  = typename Problem::Char_Vector;
-
-      using Variable_Vector = typename Problem::Variable_Vector;
-      using Sparse_Matrix   = typename Problem::Sparse_Matrix;
-      using Sparse_Vector   = typename Problem::Sparse_Vector;
-
-      using Model_Builder = typename Problem::Model_Builder;
-      using Instance_Data = typename Problem::Instance_Data;
+      using Instance_Data = bilevel_solver::util::Instance_Data<double, int, int>;
       //@}
 
       /**
@@ -70,7 +64,7 @@ namespace bilevel_solver
       static
       void
       solution(Real_Vector& solution,
-	       Model_Interface& model,
+	       Highs& model,
 	       const Instance_Data& data,
 	       IntValue solution_number=0, // gurobis solution number!
 	       bool polish=true,
@@ -78,18 +72,18 @@ namespace bilevel_solver
 	       Real feasibility_tol=1e-6,
 	       Real bound_polishing_tol=1e-12)
       {
-	model.Param(Solver_Int_Param::SOLUTION_NUMBER, solution_number, false);
+	::bilevel_solver::util::hgs_param(model, Solver_Int_Param::SOLUTION_NUMBER, solution_number, false);
 
 	// query solution from Gurobi model
-	for (Index idx = 0; idx < model.NumVars(); ++idx)
+	for (Index idx = 0; idx < ::bilevel_solver::util::hgs_num_vars(model); ++idx)
 	  {
 	    if (solution_number == 0)
 	      {
-		solution[idx] = model.X(idx);
+		solution[idx] = ::bilevel_solver::util::hgs_x(model, idx);
 	      }
 	    else
 	      {
-		solution[idx] = model.Xn(idx);
+		solution[idx] = ::bilevel_solver::util::hgs_x(model, idx);
 	      }
 	  }
 
@@ -99,8 +93,8 @@ namespace bilevel_solver
 	// polish integer linking variables
 	for (Index linking_var_idx : data.linking_vars_idxs)
 	  {
-	    char varType = model.VType(linking_var_idx);
-	    if (varType == model.integer() || varType == model.binary())
+	    char varType = ::bilevel_solver::util::hgs_vtype(model, linking_var_idx);
+	    if (varType == ::bilevel_solver::util::hgs_integer() || varType == ::bilevel_solver::util::hgs_binary())
 	      {
 		Real solution_value = solution[linking_var_idx];
 		Real integer_diff = std::fabs(solution_value - std::round(solution_value));
@@ -118,7 +112,7 @@ namespace bilevel_solver
 	for (Index var_idx : data.ll_var_with_lb_idxs)
 	  {
 	    Real solution_value = solution[var_idx];
-	    Real lb_diff = solution_value - model.LB(var_idx);
+	    Real lb_diff = solution_value - ::bilevel_solver::util::hgs_lb(model, var_idx);
 	    // polish to lower bound
 	    if (lb_diff < -feasibility_tol)
 	      {
@@ -128,13 +122,13 @@ namespace bilevel_solver
 	      }
 	    else if (std::fabs(lb_diff) <= bound_polishing_tol)
 	      {
-		solution[var_idx] = model.LB(var_idx);
+		solution[var_idx] = ::bilevel_solver::util::hgs_lb(model, var_idx);
 	      }
 	  }
 	for (Index var_idx : data.ll_var_with_ub_idxs)
 	  {
 	    Real solution_value = solution[var_idx];
-	    Real ub_diff = model.UB(var_idx) - solution_value;
+	    Real ub_diff = ::bilevel_solver::util::hgs_ub(model, var_idx) - solution_value;
 	    if (ub_diff < -feasibility_tol)
 	      {
 		std::cout << "WARNING! Lower level variable " << var_idx
@@ -143,7 +137,7 @@ namespace bilevel_solver
 	      }
 	    else if (std::fabs(ub_diff) <= bound_polishing_tol)
 	      {
-		solution[var_idx] = model.UB(var_idx);
+		solution[var_idx] = ::bilevel_solver::util::hgs_ub(model, var_idx);
 	      }
 	  }
       }

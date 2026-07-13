@@ -19,6 +19,9 @@
 
 #include <bilevel/data/mip_solver_exit_codes.hpp>
 #include <bilevel/data/default_exception.hpp>
+#include <bilevel/data/highs_model_ops.hpp>
+#include <bilevel/data/instance_data.hpp>
+#include <bilevel/data/solution_handler.hpp>
 
 // ----------------------------------------------------------------------------
 // class definitions
@@ -33,28 +36,20 @@ namespace bilevel_solver
     /**
      * @brief  Static solution checker class.
      */
-    template<class Problem>
     struct Solution_Checker
     {
 
       /** @name  Type definitions. */
       //@{
-      using Real      = typename Problem::Real;
-      using Index     = typename Problem::Index;
+      using Real      = double;
+      using Index     = int;
 
-      using Model_Interface = typename Problem::Model_Interface;
+      using Index_Vector = std::vector<int>;
+      using Real_Vector  = std::vector<double>;
+      using Char_Vector  = std::vector<char>;
 
-      using Index_Vector = typename Problem::Index_Vector;
-      using Real_Vector  = typename Problem::Real_Vector;
-      using Char_Vector  = typename Problem::Char_Vector;
-
-      using Variable_Vector = typename Problem::Variable_Vector;
-      using Sparse_Matrix   = typename Problem::Sparse_Matrix;
-      using Sparse_Vector   = typename Problem::Sparse_Vector;
-
-      using Model_Builder    = typename Problem::Model_Builder;
-      using Instance_Data    = typename Problem::Instance_Data;
-      using Solution_Handler = typename Problem::Solution_Handler;
+      using Instance_Data    = bilevel_solver::util::Instance_Data<double, int, int>;
+      using Solution_Handler = bilevel_solver::util::Solution_Handler;
       //@}
 
       /**
@@ -123,7 +118,7 @@ namespace bilevel_solver
        */
       static
       bool
-      check_complementarity(const Model_Interface& model,
+      check_complementarity(const Highs& model,
 			    const Instance_Data& data,
 			    const Real_Vector& solution,
 			    Index first_dual_var_idx,
@@ -147,7 +142,7 @@ namespace bilevel_solver
 	     constr_idx < Index(data.num_primal_constraints);
 	     ++constr_idx)
 	  {
-	    Real slack = model.Slack(constr_idx);
+	    Real slack = ::bilevel_solver::util::hgs_slack(model, constr_idx);
 	    Index dual_var_idx = first_dual_var_idx + constr_idx - data.ul_num_primal_constraints;
 	    if (violated(slack, solution[dual_var_idx], "constraint"))
 	      return false;
@@ -166,7 +161,7 @@ namespace bilevel_solver
 	  {
 	    Index dual_var_idx = first_dual_var_idx + data.ll_num_primal_constraints +
 	      bound_dual_pos++;
-	    Real lb = model.LB(ll_primal_var_idx);
+	    Real lb = ::bilevel_solver::util::hgs_lb(model, ll_primal_var_idx);
 	    Real var_slack = solution[ll_primal_var_idx] - lb;
 	    if (violated(var_slack, solution[dual_var_idx], "var lower bound"))
 	      return false;
@@ -178,7 +173,7 @@ namespace bilevel_solver
 	  {
 	    Index dual_var_idx = first_dual_var_idx + data.ll_num_primal_constraints +
 	      data.ll_num_var_with_lb + bound_dual_pos++;
-	    Real ub = model.UB(ll_primal_var_idx);
+	    Real ub = ::bilevel_solver::util::hgs_ub(model, ll_primal_var_idx);
 	    Real var_slack = solution[ll_primal_var_idx] - ub;
 	    if (violated(var_slack, solution[dual_var_idx], "var upper bound"))
 	      return false;

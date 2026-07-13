@@ -23,6 +23,11 @@
 #include <bilevel/data/aux_file_parser.hpp>
 #include <bilevel/data/aux_data.hpp>
 #include <bilevel/data/default_exception.hpp>
+#include <bilevel/data/highs_model_ops.hpp>
+#include <bilevel/data/instance_data.hpp>
+#include <bilevel/data/sparse_matrix.hpp>
+#include <bilevel/data/sparse_vector.hpp>
+#include <bilevel/data/variable_vector.hpp>
 
 // ----------------------------------------------------------------------------
 // class definitions
@@ -36,7 +41,6 @@ namespace bilevel_solver
     /**
      * @brief Provides all model data of a bilevel problem given in MPS-AUX format.
      */
-    template<class T_MPS_AUX_Problem>
     class MPS_AUX_Data_Factory
     {
     public:
@@ -44,25 +48,23 @@ namespace bilevel_solver
       /** @name  Type definitions. */
       //@{
 
-      using Real      = typename T_MPS_AUX_Problem::Real;
-      using IntValue  = typename T_MPS_AUX_Problem::IntValue;
-      using Index     = typename T_MPS_AUX_Problem::Index;
-      using Dimension = typename T_MPS_AUX_Problem::Dimension;
-      using Count     = typename T_MPS_AUX_Problem::Count;
+      using Real      = double;
+      using IntValue  = int;
+      using Index     = int;
+      using Dimension = int;
+      using Count     = int;
 
-      using Model_Interface = typename T_MPS_AUX_Problem::Model_Interface;
+      using Real_Vector   = std::vector<double>;
+      using Index_Vector  = std::vector<int>;
+      using Char_Vector   = std::vector<char>;
+      using String_Vector = std::vector<std::string>;
 
-      using Real_Vector   = typename T_MPS_AUX_Problem::Real_Vector;
-      using Index_Vector  = typename T_MPS_AUX_Problem::Index_Vector;
-      using Char_Vector   = typename T_MPS_AUX_Problem::Char_Vector;
-      using String_Vector = typename T_MPS_AUX_Problem::String_Vector;
-
-      using Sparse_Vector   = typename T_MPS_AUX_Problem::Sparse_Vector;
-      using Sparse_Matrix   = typename T_MPS_AUX_Problem::Sparse_Matrix;
-      using Variable_Vector = typename T_MPS_AUX_Problem::Variable_Vector;
+      using Sparse_Vector   = bilevel_solver::util::Sparse_Vector<double, int, int>;
+      using Sparse_Matrix   = bilevel_solver::util::Sparse_Matrix<double, int, int>;
+      using Variable_Vector = bilevel_solver::util::Variable_Vector<double, int, int>;
 
       using Aux_Data = typename bilevel_solver::util::AUX_Data<Real, IntValue, Dimension, Count>;
-      using Instance_Data = typename T_MPS_AUX_Problem::Instance_Data;
+      using Instance_Data = bilevel_solver::util::Instance_Data<double, int, int>;
       //@}
 
       MPS_AUX_Data_Factory() {};
@@ -114,6 +116,7 @@ namespace bilevel_solver
 	  M_min_lb_linking_vars(),
 	  M_max_ub_linking_vars()
       {
+	::bilevel_solver::util::hgs_init(M_mps_model);
 	M_aux_filename = aux_filename;
 	M_mps_filename = mps_filename;
       }
@@ -210,18 +213,18 @@ namespace bilevel_solver
 
       /**
        *  @brief  Resolve lower-level variable and constraint names to MPS model indices.
-       *          Must be called after M_mps_model.read(). Fills M_ll_orig_vars_idxs and
+       *          Must be called after ::bilevel_solver::util::hgs_read(M_mps_model, ). Fills M_ll_orig_vars_idxs and
        *          M_ll_orig_constrs_idxs (sorted) and reorders M_ll_obj_coeffs to match.
        */
       void
       M_resolve_aux_names_to_indices()
       {
 	std::map<std::string, Index> var_name_to_idx;
-	for (Index j = 0; j < M_mps_model.NumVars(); ++j)
-	  var_name_to_idx[M_mps_model.VarName(j)] = j;
+	for (Index j = 0; j < ::bilevel_solver::util::hgs_num_vars(M_mps_model); ++j)
+	  var_name_to_idx[::bilevel_solver::util::hgs_var_name(M_mps_model, j)] = j;
 	std::map<std::string, Index> constr_name_to_idx;
-	for (Index i = 0; i < M_mps_model.NumConstrs(); ++i)
-	  constr_name_to_idx[M_mps_model.ConstrName(i)] = i;
+	for (Index i = 0; i < ::bilevel_solver::util::hgs_num_constrs(M_mps_model); ++i)
+	  constr_name_to_idx[::bilevel_solver::util::hgs_constr_name(M_mps_model, i)] = i;
 
 	std::vector<std::pair<Index, Real>> var_idx_coeff;
 	var_idx_coeff.reserve(M_ll_var_names.size());
@@ -274,20 +277,20 @@ namespace bilevel_solver
       M_get_mps_data()
       {
 	// 1. read mps-file
-	M_mps_model.read(M_mps_filename);
+	::bilevel_solver::util::hgs_read(M_mps_model, M_mps_filename);
 
 	// 2. resolve aux variable/constraint names to model indices (sorted)
 	M_resolve_aux_names_to_indices();
 
 	// 3. get missing basic model sizes
-	M_num_vars = M_mps_model.NumVars();
+	M_num_vars = ::bilevel_solver::util::hgs_num_vars(M_mps_model);
 	M_ul_num_vars = M_num_vars - M_ll_num_vars;
-	M_num_constrs = M_mps_model.NumConstrs();
+	M_num_constrs = ::bilevel_solver::util::hgs_num_constrs(M_mps_model);
 	M_ul_num_constrs = M_num_constrs - M_ll_num_constrs;
 
 	// 4. init some more stuff
 	/// some resizing
-	M_constraint_sense.resize(M_num_constrs, M_mps_model.equal());
+	M_constraint_sense.resize(M_num_constrs, ::bilevel_solver::util::hgs_equal());
 	/// get map to convert original variable indicies to ordered variable indices
 	M_orig_var_idx_to_ordered_var_idx = M_get_variable_index_conversion_map();
 	/// generate maps to reorder constraints
@@ -313,14 +316,14 @@ namespace bilevel_solver
 	for (Index orig_var_idx = 0; orig_var_idx < M_num_vars; ++orig_var_idx)
 	  {
 	    // 0. get some variable data
-	    Real lb = M_mps_model.LB(orig_var_idx);
-	    Real ub = M_mps_model.UB(orig_var_idx);
-	    char type = M_mps_model.VType(orig_var_idx);
-	    std::string name = M_mps_model.VarName(orig_var_idx);
+	    Real lb = ::bilevel_solver::util::hgs_lb(M_mps_model, orig_var_idx);
+	    Real ub = ::bilevel_solver::util::hgs_ub(M_mps_model, orig_var_idx);
+	    char type = ::bilevel_solver::util::hgs_vtype(M_mps_model, orig_var_idx);
+	    std::string name = ::bilevel_solver::util::hgs_var_name(M_mps_model, orig_var_idx);
 	    // 1. Integer to Binary conversion
-	    if (type == M_mps_model.integer() && lb == 0 && ub == 1) type = M_mps_model.binary();
-	    if (type == M_mps_model.integer() && lb == 0 && ub == 0) type = M_mps_model.binary();
-	    if (type == M_mps_model.integer() && lb == 1 && ub == 1) type = M_mps_model.binary();
+	    if (type == ::bilevel_solver::util::hgs_integer() && lb == 0 && ub == 1) type = ::bilevel_solver::util::hgs_binary();
+	    if (type == ::bilevel_solver::util::hgs_integer() && lb == 0 && ub == 0) type = ::bilevel_solver::util::hgs_binary();
+	    if (type == ::bilevel_solver::util::hgs_integer() && lb == 1 && ub == 1) type = ::bilevel_solver::util::hgs_binary();
 
 	    // 2. store variables in variable vector
 	    Index ordered_var_idx = M_orig_var_idx_to_ordered_var_idx[orig_var_idx];
@@ -328,7 +331,7 @@ namespace bilevel_solver
 
 	    // 3. also store variables with bounds separately
 	    const Real soft_bound = 1e6;
-	    if (lb > -M_mps_model.infinity())
+	    if (lb > -::bilevel_solver::util::hgs_infinity())
 	      {
 		// ensure that we have a reasonably scaled bound
 		if (lb < -soft_bound)
@@ -344,7 +347,7 @@ namespace bilevel_solver
 		  }
 		else M_ul_var_with_lb_idxs.push_back(ordered_var_idx);
 	      }
-	    if (ub < M_mps_model.infinity())
+	    if (ub < ::bilevel_solver::util::hgs_infinity())
 	      {
 		// ensure that we have a reasonably scaled bound
 		if (ub > soft_bound)
@@ -362,10 +365,10 @@ namespace bilevel_solver
 	      }
 
 	    // 4. count variable types
-	    if (type == M_mps_model.integer() && ordered_var_idx < M_ul_num_vars) M_ul_num_integer_vars  += 1;
-	    if (type == M_mps_model.integer() && ordered_var_idx >= M_ul_num_vars) M_ll_num_integer_vars  += 1;
-	    if (type == M_mps_model.binary() && ordered_var_idx < M_ul_num_vars) M_ul_num_binary_vars  += 1;
-	    if (type == M_mps_model.binary() && ordered_var_idx >= M_ul_num_vars) M_ll_num_binary_vars  += 1;
+	    if (type == ::bilevel_solver::util::hgs_integer() && ordered_var_idx < M_ul_num_vars) M_ul_num_integer_vars  += 1;
+	    if (type == ::bilevel_solver::util::hgs_integer() && ordered_var_idx >= M_ul_num_vars) M_ll_num_integer_vars  += 1;
+	    if (type == ::bilevel_solver::util::hgs_binary() && ordered_var_idx < M_ul_num_vars) M_ul_num_binary_vars  += 1;
+	    if (type == ::bilevel_solver::util::hgs_binary() && ordered_var_idx >= M_ul_num_vars) M_ll_num_binary_vars  += 1;
 	  }
       }
 
@@ -438,10 +441,10 @@ namespace bilevel_solver
 		 ++ul_orig_constraint_idx)
 	      {
 		// get rid of constraint if it is empty
-		const Count num_nz = M_mps_model.ConstrNumNZ(ul_orig_constraint_idx);
+		const Count num_nz = ::bilevel_solver::util::hgs_constr_num_nz(M_mps_model, ul_orig_constraint_idx);
 		if (num_nz == 0.0)
 		  {
-		    M_mps_model.removeConstr(ul_orig_constraint_idx);
+		    ::bilevel_solver::util::hgs_remove_constr(M_mps_model, ul_orig_constraint_idx);
 		    M_ul_num_constrs -= 1;
 		    M_num_constrs -= 1;
 		  }
@@ -453,10 +456,10 @@ namespace bilevel_solver
 	      }
 	    // 2. set lower level index
 	    // get rid of constraint if it is empty
-	    const Count num_nz = M_mps_model.ConstrNumNZ(ll_orig_constraint_idx);
+	    const Count num_nz = ::bilevel_solver::util::hgs_constr_num_nz(M_mps_model, ll_orig_constraint_idx);
 	    if (num_nz == 0.0)
 	      {
-		M_mps_model.removeConstr(ll_orig_constraint_idx);
+		::bilevel_solver::util::hgs_remove_constr(M_mps_model, ll_orig_constraint_idx);
 		M_ll_num_constrs -= 1;
 		M_num_constrs -= 1;
 	      }
@@ -474,10 +477,10 @@ namespace bilevel_solver
 	     ul_orig_constraint_idx < M_num_constrs; ++ul_orig_constraint_idx)
 	  {
 	    // get rid of constraint if it is empty
-	    const Count num_nz = M_mps_model.ConstrNumNZ(ul_orig_constraint_idx);
+	    const Count num_nz = ::bilevel_solver::util::hgs_constr_num_nz(M_mps_model, ul_orig_constraint_idx);
 	    if (num_nz == 0.0)
 	      {
-		M_mps_model.removeConstr(ul_orig_constraint_idx);
+		::bilevel_solver::util::hgs_remove_constr(M_mps_model, ul_orig_constraint_idx);
 		M_ul_num_constrs -= 1;
 		M_num_constrs -= 1;
 	      }
@@ -519,10 +522,10 @@ namespace bilevel_solver
 	       ++ orig_constraint_idx)
 	  {
 	    // get constraint sense
-	    const char sense = M_mps_model.ConstrSense(orig_constraint_idx);
+	    const char sense = ::bilevel_solver::util::hgs_constr_sense(M_mps_model, orig_constraint_idx);
 
 	    // get number of non-zeros to know array sizes
-	    const Count num_nz = M_mps_model.ConstrNumNZ(orig_constraint_idx);
+	    const Count num_nz = ::bilevel_solver::util::hgs_constr_num_nz(M_mps_model, orig_constraint_idx);
 
 	    // if constraint is empty print warning!
 	    // think about deleting these constraints
@@ -542,7 +545,7 @@ namespace bilevel_solver
 	    Index_Vector orig_var_idxs(num_nz);
 	    Real_Vector coeffs(num_nz);
 	    /// get constraint, i.e., fill arrays
-	    M_mps_model.LHS(orig_constraint_idx, num_nz, orig_var_idxs, coeffs);
+	    ::bilevel_solver::util::hgs_lhs(M_mps_model, orig_constraint_idx, num_nz, orig_var_idxs, coeffs);
 
 	    /// write the constraint to my data structure
 	    for (Count pos = 0; pos < num_nz; ++pos)
@@ -558,7 +561,7 @@ namespace bilevel_solver
 		// upper level constraint...
 		if (ordered_constraint_idx < M_ul_num_constrs)
 		  {
-		    const int sign = (sense == M_mps_model.less_equal()) ? -1 : 1;
+		    const int sign = (sense == ::bilevel_solver::util::hgs_less_equal()) ? -1 : 1;
 		    const Real signed_coeff = sign * coeff;
 		    //  ...and upper level var: A
 		    if (ordered_var_idx < M_ul_num_vars)
@@ -574,7 +577,7 @@ namespace bilevel_solver
 		// lower level constraint...
 		else
 		  {
-		    const int sign = (sense == M_mps_model.greater_equal()) ? -1 : 1;
+		    const int sign = (sense == ::bilevel_solver::util::hgs_greater_equal()) ? -1 : 1;
 		    const Real signed_coeff = sign * coeff;
 		    // ...and upper level var: C
 		    if (ordered_var_idx < M_ul_num_vars)
@@ -590,17 +593,17 @@ namespace bilevel_solver
 	      } // run through specific constraint
 
 	    // store RHS vectors
-	    const Real rhs = M_mps_model.RHS(orig_constraint_idx);
+	    const Real rhs = ::bilevel_solver::util::hgs_rhs(M_mps_model, orig_constraint_idx);
 	    // upper level constraint: a
 	    if ((rhs != 0) && (ordered_constraint_idx < M_ul_num_constrs))
 	      {
-		const int sign = (sense == M_mps_model.less_equal()) ? -1 : 1;
+		const int sign = (sense == ::bilevel_solver::util::hgs_less_equal()) ? -1 : 1;
 		M_a.add_entry(ordered_constraint_idx, sign * rhs);
 	      }
 	    // lower level constraint: b
 	    else if ((rhs != 0) && (ordered_constraint_idx >= M_ul_num_constrs))
 	      {
-		const int sign = (sense == M_mps_model.greater_equal()) ? -1 : 1;
+		const int sign = (sense == ::bilevel_solver::util::hgs_greater_equal()) ? -1 : 1;
 		M_b.add_entry(ordered_constraint_idx, sign * rhs);
 	      }
 
@@ -608,14 +611,14 @@ namespace bilevel_solver
 	    // upper level
 	    if (ordered_constraint_idx < M_ul_num_constrs)
 	      {
-		M_constraint_sense[ordered_constraint_idx] = (sense != M_mps_model.equal()) ? M_mps_model.greater_equal() : M_mps_model.equal();
+		M_constraint_sense[ordered_constraint_idx] = (sense != ::bilevel_solver::util::hgs_equal()) ? ::bilevel_solver::util::hgs_greater_equal() : ::bilevel_solver::util::hgs_equal();
 	      }
 	    // lower level
 	    else
 	      {
 		ensure(ordered_constraint_idx >= M_ul_num_constrs);
-		M_constraint_sense[ordered_constraint_idx] = (sense != M_mps_model.equal()) ? M_mps_model.less_equal() : M_mps_model.equal();
-		if (sense != M_mps_model.equal()) M_ll_num_complementarities++;
+		M_constraint_sense[ordered_constraint_idx] = (sense != ::bilevel_solver::util::hgs_equal()) ? ::bilevel_solver::util::hgs_less_equal() : ::bilevel_solver::util::hgs_equal();
+		if (sense != ::bilevel_solver::util::hgs_equal()) M_ll_num_complementarities++;
 	      }
 
 	  } // run through all constraints
@@ -628,8 +631,8 @@ namespace bilevel_solver
       void
       M_get_linking_vars_information()
       {
-	M_min_lb_linking_vars = M_mps_model.infinity();
-	M_max_ub_linking_vars = -M_mps_model.infinity();
+	M_min_lb_linking_vars = ::bilevel_solver::util::hgs_infinity();
+	M_max_ub_linking_vars = -::bilevel_solver::util::hgs_infinity();
 	for (Index ordered_var_idx : M_C.unique_cols())
 	  {
 	    Real lb = M_var_vector.lb(ordered_var_idx);
@@ -639,8 +642,8 @@ namespace bilevel_solver
 	    if (ub > M_max_ub_linking_vars) M_max_ub_linking_vars = ub;
 
 	    char type = M_var_vector.type(ordered_var_idx);
-	    if (type == M_mps_model.integer()) M_link_num_integer_vars += 1;
-	    if (type == M_mps_model.binary()) M_link_num_binary_vars += 1;
+	    if (type == ::bilevel_solver::util::hgs_integer()) M_link_num_integer_vars += 1;
+	    if (type == ::bilevel_solver::util::hgs_binary()) M_link_num_binary_vars += 1;
 	  }
       }
 
@@ -648,17 +651,17 @@ namespace bilevel_solver
       M_HuGu()
       {
 	// get number of quadratic non-zeros in objective
-	Count num_qnzs = M_mps_model.NumQNZs();
+	Count num_qnzs = ::bilevel_solver::util::hgs_num_qnzs(M_mps_model);
 
 	// build vectors of appropriate size
 	Index_Vector col_var_idxs(num_qnzs);
 	Index_Vector row_var_idxs(num_qnzs);
 
 	// fill vectors, i.e., get coeffs
-	Real_Vector coeffs = M_mps_model.QObjCoeffs(num_qnzs, col_var_idxs, row_var_idxs);
+	Real_Vector coeffs = ::bilevel_solver::util::hgs_qobj_coeffs(M_mps_model, num_qnzs, col_var_idxs, row_var_idxs);
 
 	// get optimization sense
-	int model_sense = M_mps_model.ModelSense();
+	int model_sense = ::bilevel_solver::util::hgs_model_sense(M_mps_model);
 
 	// convert original variable indices to ordered variable indices
 	Count col_pos = 0;
@@ -683,14 +686,14 @@ namespace bilevel_solver
       {
 	// HlGl is stored as a quadratic constraint
 	// there is at most one quadratic constraint
-	const Dimension num_q_constrs = M_mps_model.NumQConstrs();
+	const Dimension num_q_constrs = ::bilevel_solver::util::hgs_num_qconstrs(M_mps_model);
 	if (num_q_constrs == 1)
 	  {
 	    const Index q_const_idx = 0; // the only one qc has index 0
 
 	    // get number of linear and quadratic non-zeros to specify array sizes
 	    Count num_lnz(0), num_qnz(0);
-	    M_mps_model.QConstrNumNZ(q_const_idx, num_lnz, num_qnz);
+	    ::bilevel_solver::util::hgs_qconstr_num_nz(M_mps_model, q_const_idx, num_lnz, num_qnz);
 	    // ensure that QC holds no linear terms
 	    ensure(num_lnz == 0);
 	    Index_Vector l_var_idxs(num_lnz);
@@ -700,7 +703,7 @@ namespace bilevel_solver
 	    Real_Vector q_coeffs(num_qnz);
 
 	    // according to the input format, the sense of the qc is always ">"
-	    ensure(M_mps_model.QCSense(q_const_idx) == M_mps_model.greater_equal());
+	    ensure(::bilevel_solver::util::hgs_qcsense(M_mps_model, q_const_idx) == ::bilevel_solver::util::hgs_greater_equal());
 
 	    // optimization sense
 	    // we want the lower level to be a maximization problem
@@ -708,7 +711,7 @@ namespace bilevel_solver
 	    int sense = -M_ll_obj_sense;
 
 	    // get coefficients
-	    M_mps_model.QLHS(q_const_idx, num_lnz, l_var_idxs, l_coeffs,
+	    ::bilevel_solver::util::hgs_qlhs(M_mps_model, q_const_idx, num_lnz, l_var_idxs, l_coeffs,
 			     num_qnz, q_row_var_idxs, q_col_var_idxs, q_coeffs);
 
 	    // convert original variable indices to ordered variable indices
@@ -736,8 +739,8 @@ namespace bilevel_solver
       void
       M_cu_du()
       {
-	IntValue ul_obj_sense = M_mps_model.ModelSense();
-	Real_Vector coeffs = M_mps_model.ObjCoeffs(M_num_vars);
+	IntValue ul_obj_sense = ::bilevel_solver::util::hgs_model_sense(M_mps_model);
+	Real_Vector coeffs = ::bilevel_solver::util::hgs_obj_coeffs(M_mps_model, M_num_vars);
 	for (Index orig_var_idx = 0; orig_var_idx < M_num_vars; ++orig_var_idx)
 	  {
 	    Index ordered_var_idx = M_orig_var_idx_to_ordered_var_idx[orig_var_idx];
@@ -839,7 +842,7 @@ namespace bilevel_solver
       //@{
       std::string M_mps_filename;
       std::string M_aux_filename;
-      Model_Interface M_mps_model;
+      Highs M_mps_model;
 
       // some general model sizes
       Dimension M_num_vars;

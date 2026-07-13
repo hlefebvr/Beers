@@ -15,6 +15,9 @@
 #include <bilevel/data/mip_solver_exit_codes.hpp>
 #include <bilevel/core/status_codes.hpp>
 #include <bilevel/data/pbc.hpp>
+#include <bilevel/core/mps_aux_problem.hpp>
+#include <bilevel/core/options.hpp>
+#include <bilevel/core/default_visitor.hpp>
 
 namespace bilevel_solver
 {
@@ -24,13 +27,12 @@ namespace bilevel_solver
      * @class HiGHS_Bilevel_Solver
      * @brief Delegates complementarity B&B entirely to HiGHS's MIP engine.
      */
-    template<class Policy>
     class HiGHS_Bilevel_Solver
     {
     public:
-      using Problem = typename Policy::Problem;
-      using Options = typename Policy::Options;
-      using Visitor = typename Policy::Visitor;
+      using Problem = MPS_AUX_Problem;
+      using Options = highs_bilevel::Options<double, int>;
+      using Visitor = Default_Visitor;
 
       using Real    = typename Problem::Real;
       using Index   = typename Problem::Index;

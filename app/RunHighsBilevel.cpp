@@ -3,10 +3,10 @@
 /// @brief  Standalone LP-LP bilevel solver using HiGHS's native complementarity
 ///         branch-and-bound (no big-M).
 ///
-///         Internalized into the fork from the wrapper repo; the solver targets
-///         a fork-internal Highs directly via bilevel_solver::util::BilevelModel
-///         (the de-templated successor of HGS_C_Wrapper). See
-///         docs/bilevel_internalization_plan.md.
+///         Internalized into the fork from the wrapper repo. The reformulation
+///         targets the fork-internal Highs directly (no model-interface template,
+///         no wrapper facade) via the hgs_* helpers in bilevel/data/highs_model_ops.hpp.
+///         See docs/bilevel_internalization_plan.md.
 ///
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
@@ -18,20 +18,16 @@
 #include <string>
 
 #include <bilevel/core/mps_aux_problem.hpp>
-#include <bilevel/core/default_policy.hpp>
 #include <bilevel/core/solver.hpp>
 #include <bilevel/data/file_handling.hpp>
 #include <bilevel/data/default_exception.hpp>
-#include <bilevel/data/bilevel_model.hpp>
 
 int
 main(int argc, char** argv)
 {
   using Real            = double;
-  using Model_Interface = bilevel_solver::util::BilevelModel;
-  using Problem         = bilevel_solver::highs_bilevel::MPS_AUX_Problem<Model_Interface>;
-  using Policy          = bilevel_solver::highs_bilevel::Default_Policy<Problem>;
-  using Solver          = bilevel_solver::highs_bilevel::HiGHS_Bilevel_Solver<Policy>;
+  using Problem         = bilevel_solver::highs_bilevel::MPS_AUX_Problem;
+  using Solver          = bilevel_solver::highs_bilevel::HiGHS_Bilevel_Solver;
   using File_Handling   = bilevel_solver::util::File_Handling;
   using RelaxationMode  = bilevel_solver::highs_bilevel::RelaxationMode;
 
