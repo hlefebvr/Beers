@@ -1,0 +1,621 @@
+// -----------------------------------------------------------------------------
+/// @file
+/// @brief  Strategy-value root cuts for consensus-interdiction structure
+///         (KNP tree-* family): linear minorants of the follower value
+///         function, separated by exact tree DP -- no LPs.
+///
+/// @author  Thomas Kleinert
+// -----------------------------------------------------------------------------
+
+#ifndef HIGHS_BILEVEL_STRATEGY_CUTS_CCT
+#define HIGHS_BILEVEL_STRATEGY_CUTS_CCT 1
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <iostream>
+#include <map>
+#include <utility>
+#include <vector>
+
+#include <bilevel/data/mip_solver_exit_codes.hpp>
+#include <bilevel/data/sparse_vector.hpp>
+
+namespace bilevel_solver
+{
+  namespace highs_bilevel
+  {
+    namespace strategy_cuts
+    {
+      // -----------------------------------------------------------------
+      // Detected structure.  The lower level owns "influence" columns a_v
+      // (weight w_v > 0 in the MAX-convention LL objective) and "gate"
+      // columns x (weight 0), tied together by
+      //   edge rows    a_i - a_j - x_g <= 0          (C-empty, rhs 0)
+      //   cap rows     a_v + y_p <= 1                (y_p a leader column)
+      //   budget row   sum of gates <= LAM           (single, all coeffs 1)
+      // with a_v in [0,1], gates in [0,>=1], y_p in [0,1].  Every LL row
+      // touching an a- or gate column must be one of the three shapes; the
+      // undirected support graph of the edge rows must be a forest for
+      // gated subtree regions (whole components need no gate and are used
+      // on cyclic components too).
+      //
+      // Why the HPR bound is weak here: all rows only UPPER-bound a, so
+      // the relaxation plays an LL-suboptimal a (typically 0).  Lower-level
+      // optimality yields linear minorants of the follower value function:
+      // the follower can always shield a region R whose entering edge rows
+      // are covered by gates (a one-boundary-edge subtree costs one unit
+      // gate at the head of its entering row; a whole component costs
+      // none), which keeps a_v >= 1 - y(R) on R feasible.  Hence for
+      // disjoint regions R_i with total gate cost <= floor(LAM), at EVERY
+      // bilevel-feasible point
+      //   sum_v w_v a_v  >=  sum_i W(R_i) (1 - sum_{v in R_i} y_{p(v)}),
+      // W(R) = sum_{v in R} w_v.  (Constructive feasibility of the shield
+      // point a = 1 - y(R_i) on R_i, 0 elsewhere, x = gates; uses
+      // y_p <= 1.  Other LL columns keep their actual values -- no matched
+      // row mixes them with a/gate columns.)
+      // -----------------------------------------------------------------
+      template<class T_Model_Interface>
+      struct Consensus
+      {
+        using Real  = typename T_Model_Interface::Real;
+        using Index = typename T_Model_Interface::Dimension;
+
+        struct Edge
+        {
+          int  u, v;          // node ids (undirected support edge)
+          bool into_u = false; // an edge row with head u, tail v exists
+          bool into_v = false;
+        };
+
+        bool  ok     = false;
+        int   budget = 0;                 // floor(gate budget rhs)
+        std::vector<Index> node_col;      // model column of a_v
+        std::vector<Real>  node_w;        // LL objective weight w_v > 0
+        std::vector<Index> node_y;        // leader cap partner, -1 if none
+        std::vector<Edge>  edges;
+        std::vector<std::vector<std::pair<int, int>>> adj; // (nbr, edge id)
+        std::vector<int>   comp;          // component id per node
+        std::vector<char>  comp_is_tree;  // per component
+        int num_comps = 0;
+      };
+
+      // Strict structural detection; on any mismatch returns ok = false.
+      // Bounds and senses are read from `model`, which must contain the
+      // primal rows/columns with the instance-data indexing (the HPR).
+      template<class T_Model_Interface, class T_Instance_Data>
+      Consensus<T_Model_Interface>
+      detect(T_Model_Interface& model, const T_Instance_Data& data)
+      {
+        using Real  = typename T_Model_Interface::Real;
+        using Index = typename T_Model_Interface::Dimension;
+        using Count = typename T_Model_Interface::Count;
+
+        Consensus<T_Model_Interface> S;
+        const Real eps = Real(1e-9);
+        const Index n_ll   = data.ll_num_primal_constraints;
+        const Index ul_row = data.ul_num_primal_constraints;
+        if (n_ll == 0) return S;
+
+        // Dense LL objective (MAX convention) over primal columns.
+        std::vector<Real> dl(data.num_primal_vars, Real(0));
+        for (Count p = 0; p < data.dl.num_nonzeros(); ++p)
+          if (data.dl.index(p) < data.num_primal_vars)
+            dl[data.dl.index(p)] = data.dl.value(p);
+
+        // Per-LL-row D and C entries and rhs.
+        std::vector<std::vector<std::pair<Index, Real>>> Dr(n_ll), Cr(n_ll);
+        for (Count p = 0; p < data.D.num_nonzeros(); ++p)
+          Dr[data.D.row(p) - ul_row].push_back({data.D.col(p),
+                                                data.D.value(p)});
+        for (Count p = 0; p < data.C.num_nonzeros(); ++p)
+          Cr[data.C.row(p) - ul_row].push_back({data.C.col(p),
+                                                data.C.value(p)});
+        std::vector<Real> rhs(n_ll, Real(0));
+        for (Count p = 0; p < data.b.num_nonzeros(); ++p)
+          {
+            const Index pos = data.b.index(p) - ul_row;
+            if (pos < n_ll) rhs[pos] = data.b.value(p);
+          }
+
+        // Pass 1: edge rows  a_i - a_j - x_g <= 0.  The two negative
+        // columns are told apart by the LL objective: the tail carries
+        // weight (> 0) like the head, the gate carries none.
+        struct EdgeRow { Index head, tail, gate; };
+        std::vector<EdgeRow> edge_rows;
+        std::vector<char> row_kind(n_ll, 0);  // 1 edge, 2 cap, 3 budget
+        for (Index r = 0; r < n_ll; ++r)
+          {
+            if (!Cr[r].empty() || Dr[r].size() != 3) continue;
+            if (model.ConstrSense(ul_row + r) != model.less_equal()) continue;
+            if (std::abs(rhs[r]) > eps) continue;
+            Index head = Index(-1), tail = Index(-1), gate = Index(-1);
+            bool shape = true;
+            for (const auto& e : Dr[r])
+              {
+                if (std::abs(e.second - Real(1)) <= eps &&
+                    head == Index(-1) && dl[e.first] > eps)
+                  head = e.first;
+                else if (std::abs(e.second + Real(1)) <= eps &&
+                         dl[e.first] > eps && tail == Index(-1))
+                  tail = e.first;
+                else if (std::abs(e.second + Real(1)) <= eps &&
+                         std::abs(dl[e.first]) <= eps && gate == Index(-1))
+                  gate = e.first;
+                else
+                  shape = false;
+              }
+            if (!shape || head == Index(-1) || tail == Index(-1) ||
+                gate == Index(-1))
+              continue;
+            row_kind[r] = 1;
+            edge_rows.push_back({head, tail, gate});
+          }
+        if (edge_rows.empty()) return S;
+
+        // Node and gate column sets.
+        std::map<Index, int> node_id;
+        std::vector<char> is_gate(data.num_primal_vars, 0);
+        for (const auto& er : edge_rows)
+          {
+            if (node_id.find(er.head) == node_id.end())
+              node_id[er.head] = int(node_id.size());
+            if (node_id.find(er.tail) == node_id.end())
+              node_id[er.tail] = int(node_id.size());
+            is_gate[er.gate] = 1;
+          }
+        for (const auto& kv : node_id)
+          if (is_gate[kv.first]) return S;  // column both node and gate
+
+        // Adopt isolated influence columns: positive-weight [0,1] LL
+        // columns outside the edge structure whose every LL row membership
+        // is cap-shaped (a + y <= 1).  They are their own zero-gate
+        // components (the follower keeps them at 1 - y(v) for free);
+        // discovering nodes only through edge rows would silently weaken
+        // every cut by their weight.
+        {
+          std::vector<std::vector<Index>> col_rows(data.num_primal_vars);
+          for (Index r = 0; r < n_ll; ++r)
+            for (const auto& e : Dr[r])
+              col_rows[e.first].push_back(r);
+          for (Index c = 0; c < data.num_primal_vars; ++c)
+            {
+              if (node_id.count(c) || is_gate[c]) continue;
+              if (dl[c] <= eps) continue;
+              if (model.LB(c) < -eps || model.LB(c) > eps ||
+                  std::abs(model.UB(c) - Real(1)) > eps)
+                continue;
+              bool caps_only = true;
+              for (Index r : col_rows[c])
+                {
+                  if (row_kind[r] != 0 || Dr[r].size() != 1 ||
+                      Cr[r].size() != 1 ||
+                      std::abs(Dr[r][0].second - Real(1)) > eps ||
+                      std::abs(Cr[r][0].second - Real(1)) > eps ||
+                      std::abs(rhs[r] - Real(1)) > eps ||
+                      model.ConstrSense(ul_row + r) != model.less_equal())
+                    {
+                      caps_only = false;
+                      break;
+                    }
+                }
+              if (caps_only)
+                node_id[c] = int(node_id.size());
+            }
+        }
+
+        const int n = int(node_id.size());
+        S.node_col.resize(n);
+        S.node_w.resize(n);
+        S.node_y.assign(n, Index(-1));
+        for (const auto& kv : node_id)
+          {
+            // a_v in [0,1] with positive LL weight
+            if (model.LB(kv.first) < -eps ||
+                model.LB(kv.first) > eps ||
+                std::abs(model.UB(kv.first) - Real(1)) > eps)
+              return S;
+            S.node_col[kv.second] = kv.first;
+            S.node_w[kv.second]   = dl[kv.first];
+          }
+        for (Index c = 0; c < data.num_primal_vars; ++c)
+          if (is_gate[c])
+            {
+              // gates in [0, >= 1], no LL objective weight (checked above)
+              if (model.LB(c) < -eps || model.LB(c) > eps ||
+                  model.UB(c) < Real(1) - eps)
+                return S;
+            }
+
+        // Pass 2: classify every remaining LL row touching a node or gate
+        // column; anything unmatched rejects the structure.
+        Index budget_row = Index(-1);
+        for (Index r = 0; r < n_ll; ++r)
+          {
+            if (row_kind[r] == 1) continue;
+            bool touches = false;
+            for (const auto& e : Dr[r])
+              if (node_id.count(e.first) || is_gate[e.first])
+                touches = true;
+            if (!touches) continue;  // unrelated LL row: harmless
+            if (model.ConstrSense(ul_row + r) != model.less_equal())
+              return S;
+            // cap row  a_v + y_p <= 1 ?
+            if (Dr[r].size() == 1 && Cr[r].size() == 1 &&
+                std::abs(Dr[r][0].second - Real(1)) <= eps &&
+                std::abs(Cr[r][0].second - Real(1)) <= eps &&
+                std::abs(rhs[r] - Real(1)) <= eps &&
+                node_id.count(Dr[r][0].first))
+              {
+                const Index y = Cr[r][0].first;
+                if (model.LB(y) < -eps || model.UB(y) > Real(1) + eps)
+                  return S;
+                const int v = node_id[Dr[r][0].first];
+                if (S.node_y[v] != Index(-1)) return S;  // two caps
+                S.node_y[v] = y;
+                row_kind[r] = 2;
+                continue;
+              }
+            // budget row  sum of gates (+ possibly idle columns) <= LAM ?
+            if (Cr[r].empty() && rhs[r] > Real(1) - eps)
+              {
+                bool unit = true;
+                for (const auto& e : Dr[r])
+                  {
+                    if (std::abs(e.second - Real(1)) > eps) unit = false;
+                    if (node_id.count(e.first)) unit = false;
+                  }
+                if (unit && budget_row == Index(-1))
+                  {
+                    budget_row = r;
+                    row_kind[r] = 3;
+                    continue;
+                  }
+              }
+            return S;
+          }
+        if (budget_row == Index(-1)) return S;
+        // every gate must be priced by the budget row
+        {
+          std::vector<char> in_budget(data.num_primal_vars, 0);
+          for (const auto& e : Dr[budget_row]) in_budget[e.first] = 1;
+          for (Index c = 0; c < data.num_primal_vars; ++c)
+            if (is_gate[c] && !in_budget[c]) return S;
+        }
+        S.budget = int(std::min(Real(64), std::floor(rhs[budget_row] + eps)));
+        if (S.budget < 0) return S;
+
+        // Undirected support edges; one row per direction at most.
+        std::map<std::pair<int, int>, int> edge_of;
+        for (const auto& er : edge_rows)
+          {
+            const int h = node_id[er.head], t = node_id[er.tail];
+            if (h == t) return S;
+            const auto key = std::make_pair(std::min(h, t), std::max(h, t));
+            auto it = edge_of.find(key);
+            if (it == edge_of.end())
+              {
+                edge_of[key] = int(S.edges.size());
+                typename Consensus<T_Model_Interface>::Edge e;
+                e.u = key.first;
+                e.v = key.second;
+                S.edges.push_back(e);
+                it = edge_of.find(key);
+              }
+            auto& e = S.edges[it->second];
+            if (h == e.u)
+              {
+                if (e.into_u) return S;  // duplicate direction
+                e.into_u = true;
+              }
+            else
+              {
+                if (e.into_v) return S;
+                e.into_v = true;
+              }
+          }
+
+        // Components and per-component acyclicity.
+        S.adj.assign(n, {});
+        for (int i = 0; i < int(S.edges.size()); ++i)
+          {
+            S.adj[S.edges[i].u].push_back({S.edges[i].v, i});
+            S.adj[S.edges[i].v].push_back({S.edges[i].u, i});
+          }
+        S.comp.assign(n, -1);
+        std::vector<int> comp_nodes, comp_edges;
+        for (int s = 0; s < n; ++s)
+          {
+            if (S.comp[s] != -1) continue;
+            const int c = S.num_comps++;
+            comp_nodes.push_back(0);
+            comp_edges.push_back(0);
+            std::vector<int> stack{s};
+            S.comp[s] = c;
+            while (!stack.empty())
+              {
+                const int u = stack.back();
+                stack.pop_back();
+                ++comp_nodes[c];
+                comp_edges[c] += int(S.adj[u].size());
+                for (const auto& nb : S.adj[u])
+                  if (S.comp[nb.first] == -1)
+                    {
+                      S.comp[nb.first] = c;
+                      stack.push_back(nb.first);
+                    }
+              }
+          }
+        S.comp_is_tree.resize(S.num_comps);
+        for (int c = 0; c < S.num_comps; ++c)
+          S.comp_is_tree[c] = (comp_edges[c] / 2 == comp_nodes[c] - 1);
+
+        S.ok = true;
+        return S;
+      }
+
+      // -----------------------------------------------------------------
+      // Exact separation: best disjoint region packing within the gate
+      // budget, against the current leader point (yhat per node = value of
+      // its cap partner).  Tree DP per component (branch = subtree below a
+      // vertex; its cost is 1 if an edge row enters it from its parent,
+      // else 0; the root branch = whole component at cost 0), then a
+      // knapsack across components.  Cyclic components contribute only the
+      // whole-component region.
+      // -----------------------------------------------------------------
+      template<class T_Consensus, class T_Real>
+      std::pair<T_Real, std::vector<std::vector<int>>>
+      separate(const T_Consensus& S, const std::vector<T_Real>& yhat)
+      {
+        using Real = T_Real;
+        struct Cell
+        {
+          Real val = Real(0);
+          std::vector<std::vector<int>> regs;
+        };
+        const int n = int(S.node_col.size());
+        const int B = S.budget;
+        auto knap_combine = [B](std::vector<Cell>& cur,
+                                const std::vector<Cell>& add)
+        {
+          std::vector<Cell> nxt(B + 1);
+          for (int j = 0; j <= B; ++j)
+            for (int jc = 0; jc <= j; ++jc)
+              {
+                const Real v = cur[j - jc].val + add[jc].val;
+                if (v > nxt[j].val + Real(1e-12))
+                  {
+                    nxt[j].val  = v;
+                    nxt[j].regs = cur[j - jc].regs;
+                    nxt[j].regs.insert(nxt[j].regs.end(),
+                                       add[jc].regs.begin(),
+                                       add[jc].regs.end());
+                  }
+              }
+          cur = std::move(nxt);
+        };
+
+        std::vector<std::vector<int>> comp_members(S.num_comps);
+        for (int v = 0; v < n; ++v)
+          comp_members[S.comp[v]].push_back(v);
+
+        std::vector<Cell> total(B + 1);
+        for (int c = 0; c < S.num_comps; ++c)
+          {
+            const auto& members = comp_members[c];
+            std::vector<Cell> best(B + 1);
+            Real w_comp = Real(0), y_comp = Real(0), wsum = Real(0);
+            for (int v : members)
+              {
+                wsum   += S.node_w[v];
+                y_comp += yhat[v];
+              }
+            w_comp = wsum * (Real(1) - y_comp);
+            if (S.comp_is_tree[c] && members.size() > 1)
+              {
+                // rooted orientation
+                const int root = members[0];
+                std::vector<int> order{root}, parent(n, -1), pedge(n, -1);
+                std::vector<char> seen(n, 0);
+                seen[root] = 1;
+                for (std::size_t q = 0; q < order.size(); ++q)
+                  {
+                    const int u = order[q];
+                    for (const auto& nb : S.adj[u])
+                      if (!seen[nb.first])
+                        {
+                          seen[nb.first]  = 1;
+                          parent[nb.first] = u;
+                          pedge[nb.first]  = nb.second;
+                          order.push_back(nb.first);
+                        }
+                  }
+                std::vector<std::vector<Cell>> h(n);
+                std::vector<Real> wsub(n), ysub(n);
+                std::vector<std::vector<int>> sub(n);
+                for (auto it = order.rbegin(); it != order.rend(); ++it)
+                  {
+                    const int u = *it;
+                    wsub[u] = S.node_w[u];
+                    ysub[u] = yhat[u];
+                    sub[u]  = {u};
+                    std::vector<Cell> cur(B + 1);
+                    for (const auto& nb : S.adj[u])
+                      if (parent[nb.first] == u)
+                        {
+                          const int ch = nb.first;
+                          wsub[u] += wsub[ch];
+                          ysub[u] += ysub[ch];
+                          sub[u].insert(sub[u].end(), sub[ch].begin(),
+                                        sub[ch].end());
+                          knap_combine(cur, h[ch]);
+                          h[ch].clear();
+                        }
+                    // branch option: shield subtree(u); entering row from
+                    // the parent side costs one gate if present
+                    int cost = 0;
+                    if (parent[u] != -1)
+                      {
+                        const auto& e = S.edges[pedge[u]];
+                        const bool enters = (e.u == u) ? e.into_u : e.into_v;
+                        cost = enters ? 1 : 0;
+                      }
+                    const Real bval = wsub[u] * (Real(1) - ysub[u]);
+                    for (int j = cost; j <= B; ++j)
+                      if (bval > cur[j].val + Real(1e-12))
+                        {
+                          cur[j].val  = bval;
+                          cur[j].regs = {sub[u]};
+                        }
+                    h[u] = std::move(cur);
+                  }
+                best = std::move(h[root]);
+              }
+            else if (w_comp > Real(1e-12))
+              for (int j = 0; j <= B; ++j)
+                {
+                  best[j].val  = w_comp;
+                  best[j].regs = {members};
+                }
+            knap_combine(total, best);
+          }
+        return {total[B].val, total[B].regs};
+      }
+
+      // -----------------------------------------------------------------
+      // Diagnostic: maximum violation of the strategy-value cut family at a
+      // given full solution `sol` (indexed over the primal columns).  Runs the
+      // exact separator against the point and returns best_minorant - current,
+      // i.e. > 0 iff some family cut is violated there (so re-separating at
+      // that point would tighten).  `structured` reports whether the family
+      // applies to the instance at all.
+      // -----------------------------------------------------------------
+      template<class T_Model_Interface, class T_Instance_Data>
+      typename T_Model_Interface::Real
+      family_cut_violation(T_Model_Interface& model,
+                           const T_Instance_Data& data,
+                           const std::vector<typename T_Model_Interface::Real>&
+                               sol,
+                           bool& structured)
+      {
+        using Real  = typename T_Model_Interface::Real;
+        using Index = typename T_Model_Interface::Dimension;
+        auto S = detect(model, data);
+        structured = S.ok;
+        if (!S.ok) return Real(0);
+        const int n = int(S.node_col.size());
+        std::vector<Real> yhat(n, Real(0));
+        Real cur = Real(0);
+        for (int v = 0; v < n; ++v)
+          {
+            if (S.node_y[v] != Index(-1) &&
+                Index(sol.size()) > S.node_y[v])
+              yhat[v] = sol[S.node_y[v]];
+            if (Index(sol.size()) > S.node_col[v])
+              cur += S.node_w[v] * sol[S.node_col[v]];
+          }
+        const auto sep = separate(S, yhat);
+        return sep.first - cur;
+      }
+
+      // -----------------------------------------------------------------
+      // Kelley root closure.  `kel` is a fresh HPR LP (integrality
+      // relaxed, presolve off) used to equilibrate the cut family;
+      // every separated cut is also added to `target` (the B&B model).
+      // Returns the number of cuts added.
+      // -----------------------------------------------------------------
+      template<class T_Model_Interface, class T_Instance_Data>
+      typename T_Model_Interface::Count
+      add_root_cuts(T_Model_Interface& target, T_Model_Interface& kel,
+                    const T_Instance_Data& data,
+                    typename T_Model_Interface::Real time_cap)
+      {
+        using Real  = typename T_Model_Interface::Real;
+        using Index = typename T_Model_Interface::Dimension;
+        using Count = typename T_Model_Interface::Count;
+        using Sparse_Vector = bilevel_solver::util::Sparse_Vector<
+          Real, typename T_Model_Interface::Dimension,
+          typename T_Model_Interface::Count>;
+
+        const auto t0 = std::chrono::steady_clock::now();
+        auto S = detect(kel, data);
+        if (!S.ok) return Count(0);
+        const int n = int(S.node_col.size());
+        int n_tree = 0;
+        for (int c = 0; c < S.num_comps; ++c)
+          if (S.comp_is_tree[c]) ++n_tree;
+        std::cout << "[strat-cuts] consensus structure: " << n << " nodes, "
+                  << S.edges.size() << " edges, " << S.num_comps
+                  << " components (" << n_tree << " trees), gate budget "
+                  << S.budget << "\n";
+
+        Count n_cuts = 0;
+        Real bound0 = Real(0), bound = Real(0);
+        const int max_iter = 400;
+        for (int it = 0; it < max_iter; ++it)
+          {
+            kel.optimize();
+            if (kel.Status() != MIP_Solver_Exit_Code::OPTIMAL)
+              {
+                std::cout << "[strat-cuts] kelley LP not optimal; stop\n";
+                break;
+              }
+            bound = kel.ObjVal();
+            if (it == 0) bound0 = bound;
+            std::vector<Real> yhat(n, Real(0));
+            Real cur = Real(0);
+            for (int v = 0; v < n; ++v)
+              {
+                if (S.node_y[v] != Index(-1))
+                  yhat[v] = kel.X(S.node_y[v]);
+                cur += S.node_w[v] * kel.X(S.node_col[v]);
+              }
+            const auto sep = separate(S, yhat);
+            if (sep.first - cur <=
+                Real(1e-6) * std::max(Real(1), std::abs(sep.first)))
+              break;
+            // cut: sum_v w_v a_v + sum_i W_i y(R_i) >= sum_i W_i
+            std::map<Index, Real> coef;
+            Real cut_rhs = Real(0);
+            for (int v = 0; v < n; ++v)
+              coef[S.node_col[v]] += S.node_w[v];
+            for (const auto& reg : sep.second)
+              {
+                Real W = Real(0);
+                for (int v : reg) W += S.node_w[v];
+                cut_rhs += W;
+                for (int v : reg)
+                  if (S.node_y[v] != Index(-1))
+                    coef[S.node_y[v]] += W;
+              }
+            Sparse_Vector row;
+            for (const auto& kv : coef)
+              row.add_entry(kv.first, kv.second);
+            const std::string cname =
+              "strat_cut_" + std::to_string(n_cuts);
+            kel.addConstr(row.num_nonzeros(), row.indices(), row.values(),
+                          kel.greater_equal(), cut_rhs, cname);
+            target.addConstr(row.num_nonzeros(), row.indices(), row.values(),
+                             target.greater_equal(), cut_rhs, cname);
+            ++n_cuts;
+            const Real elapsed = std::chrono::duration<Real>(
+              std::chrono::steady_clock::now() - t0).count();
+            if (elapsed > time_cap)
+              {
+                std::cout << "[strat-cuts] time cap hit\n";
+                break;
+              }
+          }
+        if (n_cuts > 0) target.update();
+        const Real elapsed = std::chrono::duration<Real>(
+          std::chrono::steady_clock::now() - t0).count();
+        std::cout << "[strat-cuts] root bound " << bound0 << " -> " << bound
+                  << " with " << n_cuts << " cuts (" << elapsed << "s)\n";
+        return n_cuts;
+      }
+
+    } // namespace strategy_cuts
+  } // namespace highs_bilevel
+} // namespace bilevel_solver
+
+#endif // HIGHS_BILEVEL_STRATEGY_CUTS_CCT

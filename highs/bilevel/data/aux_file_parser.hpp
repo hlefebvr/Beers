@@ -1,0 +1,308 @@
+// -----------------------------------------------------------------------------
+/// @file
+/// @brief  Parser for .aux files (bilevel instance auxiliary data).
+///         Format: @NUMVARS / @NUMCONSTR, @VARSBEGIN..@VARSEND (name coeff),
+///         @CONSTRBEGIN..@CONSTREND (name per line), @MPS or @LP, optional @NAME.
+///
+/// @author  Martin Schmidt
+/// @author  Thomas Kleinert
+// -----------------------------------------------------------------------------
+
+#ifndef UTIL_AUX_FILE_PARSER_CCT
+#define UTIL_AUX_FILE_PARSER_CCT 1
+
+// ----------------------------------------------------------------------------
+// includes
+// ----------------------------------------------------------------------------
+
+#include <fstream>
+#include <iostream>
+#include <sstream>
+#include <string>
+#include <vector>
+#include <algorithm>
+#include <cctype>
+
+#include "bilevel/data/aux_data.hpp"
+#include "bilevel/data/default_exception.hpp"
+
+// ----------------------------------------------------------------------------
+// class definitions
+// ----------------------------------------------------------------------------
+
+namespace bilevel_solver
+{
+  namespace util
+  {
+
+    /**
+     * @brief  Static parser class for .aux files (keyword format with @).
+     */
+    template<typename T_Real, typename T_IntValue, typename T_Dimension, typename T_Count>
+    struct AUX_File_Parser
+    {
+    public:
+
+      /** @name  Type definitions. */
+      //@{
+      using Real        = T_Real;
+      using IntValue    = T_IntValue;
+      using Dimension   = T_Dimension;
+      using Count       = T_Count;
+      using Index       = Dimension;
+
+      using Real_Vector   = std::vector<Real>;
+      using Index_Vector  = std::vector<Index>;
+      using String_Vector = std::vector<std::string>;
+      //@}
+
+      AUX_File_Parser() = delete;
+
+      static
+      AUX_Data<Real, IntValue, Dimension, Count>
+      parse_aux_file(const std::string& filename)
+      {
+	Dimension N(-1);
+	Dimension M(-1);
+	String_Vector ll_var_names;
+	String_Vector ll_constr_names;
+	Real_Vector LO;
+	IntValue OS(1);  // default: minimize
+
+	bool N_seen = false;
+	bool M_seen = false;
+	bool in_vars = false;
+	bool in_constr = false;
+
+	std::ifstream file(filename);
+	if (!file.is_open())
+	  {
+	    std::string e_where("AUX_FILE_PARSER");
+	    std::string e_msg("Couldn't open .aux file.");
+	    throw bilevel_solver::util::Default_Exception(e_where, e_msg);
+	  }
+
+	std::string line;
+	while (std::getline(file, line))
+	  {
+	    // trim trailing whitespace
+	    while (!line.empty() && std::isspace(static_cast<unsigned char>(line.back())))
+	      line.pop_back();
+	    // strip UTF-8 BOM at start of line (so "\xEF\xBB\xBF@NUMVARS" matches)
+	    if (line.size() >= 3u
+		&& static_cast<unsigned char>(line[0]) == 0xEF
+		&& static_cast<unsigned char>(line[1]) == 0xBB
+		&& static_cast<unsigned char>(line[2]) == 0xBF)
+	      line = line.substr(3);
+	    // trim leading whitespace (so "  @NUMVARS" matches)
+	    size_t start = 0;
+	    while (start < line.size() && std::isspace(static_cast<unsigned char>(line[start])))
+	      ++start;
+	    if (start > 0)
+	      line = line.substr(start);
+	    // skip empty lines
+	    if (line.empty())
+	      continue;
+
+	    if (in_vars)
+	      {
+		if (line == "@VARSEND")
+		  {
+		    in_vars = false;
+		    continue;
+		  }
+		// line is "var_name coeff" (name may contain spaces; coeff is last token)
+		std::istringstream iss(line);
+		std::string token;
+		std::vector<std::string> tokens;
+		while (iss >> token)
+		  tokens.push_back(token);
+		if (tokens.size() < 2)
+		  {
+		    std::string e_where("AUX_FILE_PARSER");
+		    std::string e_msg("Variable line must contain name and objective coefficient.");
+		    throw bilevel_solver::util::Default_Exception(e_where, e_msg);
+		  }
+		Real coeff = Real(0);
+		try
+		  {
+		    coeff = static_cast<Real>(std::stod(tokens.back()));
+		  }
+		catch (...)
+		  {
+		    std::string e_where("AUX_FILE_PARSER");
+		    std::string e_msg("Invalid objective coefficient in variable line.");
+		    throw bilevel_solver::util::Default_Exception(e_where, e_msg);
+		  }
+		tokens.pop_back();
+		std::string var_name;
+		for (size_t i = 0; i < tokens.size(); ++i)
+		  {
+		    if (i > 0) var_name += ' ';
+		    var_name += tokens[i];
+		  }
+		ll_var_names.push_back(var_name);
+		LO.push_back(coeff);
+		continue;
+	      }
+
+	    if (in_constr)
+	      {
+		if (line == "@CONSTRSEND")
+		  {
+		    in_constr = false;
+		    continue;
+		  }
+		ll_constr_names.push_back(line);
+		continue;
+	      }
+
+	    if (line.compare(0, 8, "@NUMVARS") == 0 && (line.size() == 8 || std::isspace(static_cast<unsigned char>(line[8]))))
+	      {
+		std::string value_part = (line.size() > 8) ? line.substr(8) : std::string("");
+		// trim value_part
+		start = 0;
+		while (start < value_part.size() && std::isspace(static_cast<unsigned char>(value_part[start]))) ++start;
+		value_part = value_part.substr(start);
+		while (!value_part.empty() && std::isspace(static_cast<unsigned char>(value_part.back()))) value_part.pop_back();
+		while (value_part.empty())
+		  {
+		    if (!std::getline(file, line))
+		      {
+			std::string e_where("AUX_FILE_PARSER");
+			std::string e_msg("Missing value after @NUMVARS.");
+			throw bilevel_solver::util::Default_Exception(e_where, e_msg);
+		      }
+		    while (!line.empty() && std::isspace(static_cast<unsigned char>(line.back()))) line.pop_back();
+		    start = 0;
+		    while (start < line.size() && std::isspace(static_cast<unsigned char>(line[start]))) ++start;
+		    value_part = line.substr(start);
+		  }
+		try
+		  {
+		    N = static_cast<Dimension>(std::stoll(value_part));
+		  }
+		catch (...)
+		  {
+		    std::string e_where("AUX_FILE_PARSER");
+		    std::string e_msg("Invalid number after @NUMVARS.");
+		    throw bilevel_solver::util::Default_Exception(e_where, e_msg);
+		  }
+		if (N_seen)
+		  {
+		    std::string e_where("AUX_FILE_PARSER");
+		    std::string e_msg("Duplicate @NUMVARS.");
+		    throw bilevel_solver::util::Default_Exception(e_where, e_msg);
+		  }
+		N_seen = true;
+		continue;
+	      }
+
+	    // @NUMCONSTRS (number of lower-level constraints)
+	    if (size_t kw_len = (line.compare(0, 11, "@NUMCONSTRS") == 0 && (line.size() == 11u || std::isspace(static_cast<unsigned char>(line[11])))) ? 11u : 0u)
+	      {
+		std::string value_part = (line.size() > kw_len) ? line.substr(kw_len) : std::string("");
+		start = 0;
+		while (start < value_part.size() && std::isspace(static_cast<unsigned char>(value_part[start]))) ++start;
+		value_part = value_part.substr(start);
+		while (!value_part.empty() && std::isspace(static_cast<unsigned char>(value_part.back()))) value_part.pop_back();
+		while (value_part.empty())
+		  {
+		    if (!std::getline(file, line))
+		      {
+			std::string e_where("AUX_FILE_PARSER");
+			std::string e_msg("Missing value after @NUMCONSTRS.");
+			throw bilevel_solver::util::Default_Exception(e_where, e_msg);
+		      }
+		    while (!line.empty() && std::isspace(static_cast<unsigned char>(line.back()))) line.pop_back();
+		    start = 0;
+		    while (start < line.size() && std::isspace(static_cast<unsigned char>(line[start]))) ++start;
+		    value_part = line.substr(start);
+		  }
+		try
+		  {
+		    M = static_cast<Dimension>(std::stoll(value_part));
+		  }
+		catch (...)
+		  {
+		    std::string e_where("AUX_FILE_PARSER");
+		    std::string e_msg("Invalid number after @NUMCONSTRS.");
+		    throw bilevel_solver::util::Default_Exception(e_where, e_msg);
+		  }
+		if (M_seen)
+		  {
+		    std::string e_where("AUX_FILE_PARSER");
+		    std::string e_msg("Duplicate @NUMCONSTRS.");
+		    throw bilevel_solver::util::Default_Exception(e_where, e_msg);
+		  }
+		M_seen = true;
+		continue;
+	      }
+
+	    if (line == "@VARSBEGIN")
+	      {
+		if (!N_seen || !M_seen)
+		  {
+		    std::string e_where("AUX_FILE_PARSER");
+		    std::string e_msg = std::string("@NUMVARS and @NUMCONSTRS must appear before @VARSBEGIN. Missing: ");
+		    if (!N_seen) e_msg += "@NUMVARS ";
+		    if (!M_seen) e_msg += "@NUMCONSTRS";
+		    throw bilevel_solver::util::Default_Exception(e_where, e_msg);
+		  }
+		in_vars = true;
+		continue;
+	      }
+	    if (line == "@CONSTRSBEGIN")
+	      {
+		if (!N_seen || !M_seen)
+		  {
+		    std::string e_where("AUX_FILE_PARSER");
+		    std::string e_msg = std::string("@NUMVARS and @NUMCONSTRS must appear before @CONSTRBEGIN. Missing: ");
+		    if (!N_seen) e_msg += "@NUMVARS ";
+		    if (!M_seen) e_msg += "@NUMCONSTRS";
+		    throw bilevel_solver::util::Default_Exception(e_where, e_msg);
+		  }
+		in_constr = true;
+		continue;
+	      }
+	    // @MPS, @LP, @NAME: ignore (optional)
+	    if (line == "@MPS" || line == "@LP" || line.compare(0, 5, "@NAME") == 0)
+	      continue;
+	    // unknown @ keyword: ignore or error? Specification says "typically" and "keywords summarized in Table 2", so we ignore unknown
+	    if (line[0] == '@')
+	      continue;
+	  }
+
+	file.close();
+
+	if (!N_seen || !M_seen)
+	  {
+	    std::string e_where("AUX_FILE_PARSER");
+	    std::string e_msg("Aux file must specify @NUMVARS and @NUMCONSTRS before variable and constraint sections.");
+	    throw bilevel_solver::util::Default_Exception(e_where, e_msg);
+	  }
+	if (Dimension(ll_var_names.size()) != N)
+	  {
+	    std::string e_where("AUX_FILE_PARSER");
+	    std::string e_msg("Number of variable names in @VARSBEGIN..@VARSEND does not match @NUMVARS.");
+	    throw bilevel_solver::util::Default_Exception(e_where, e_msg);
+	  }
+	if (Dimension(ll_constr_names.size()) != M)
+	  {
+	    std::string e_where("AUX_FILE_PARSER");
+	    std::string e_msg("Number of constraint names in @CONSTRBEGIN..@CONSTREND does not match @NUMCONSTRS.");
+	    throw bilevel_solver::util::Default_Exception(e_where, e_msg);
+	  }
+
+	AUX_Data<Real, IntValue, Dimension, Count> aux_data(N, M, ll_var_names, ll_constr_names, LO, OS);
+	return aux_data;
+      }
+    };
+
+  } // namespace util
+} // namespace bilevel_solver
+#endif // UTIL_AUX_FILE_PARSER_CCT
+
+// Local Variables:
+// mode:C++
+// End:

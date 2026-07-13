@@ -99,6 +99,60 @@ if(FAST_BUILD)
       endif ()
     endif()
 
+    # ----------------------------------------------------------------------
+    # Standalone HiGHS bilevel solver (highs-bilevel).
+    # Internalized from the wrapper repo; mirrors the highs-bin wiring.
+    # See docs/bilevel_internalization_plan.md.
+    # ----------------------------------------------------------------------
+    if(BUILD_BILEVEL)
+      add_executable(highs-bilevel-bin)
+      target_sources(highs-bilevel-bin PRIVATE RunHighsBilevel.cpp)
+
+      target_include_directories(highs-bilevel-bin PRIVATE
+        $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/app>
+      )
+
+      set_target_properties(highs-bilevel-bin PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+      if(UNIX)
+        target_compile_options(highs-bilevel-bin PUBLIC "-Wno-unused-variable")
+        target_compile_options(highs-bilevel-bin PUBLIC "-Wno-unused-const-variable")
+      endif()
+
+      set_target_properties(highs-bilevel-bin PROPERTIES OUTPUT_NAME highs-bilevel)
+      set_target_properties(highs-bilevel-bin PROPERTIES UNITY_BUILD OFF)
+
+      # HGS_HAS_COMPLEMENTARITY activates BilevelModel's complementarity-pair
+      # registration (addComplementarityPair etc.); without it the reformulation
+      # would build the KKT LP but never register the pairs -> silently wrong.
+      target_compile_definitions(highs-bilevel-bin PRIVATE HAVE_HIGHS=1 HGS_HAS_COMPLEMENTARITY=1)
+
+      target_compile_features(highs-bilevel-bin PRIVATE cxx_std_17)
+      target_link_libraries(highs-bilevel-bin PRIVATE ${PROJECT_NAMESPACE}::highs)
+
+      if (NOT BUILD_STATIC_EXE)
+        if(APPLE)
+          set_target_properties(highs-bilevel-bin PROPERTIES INSTALL_RPATH
+            "@loader_path/../${CMAKE_INSTALL_LIBDIR};@loader_path")
+        elseif (UNIX)
+          set_target_properties(highs-bilevel-bin PROPERTIES INSTALL_RPATH
+            "$ORIGIN:$ORIGIN/../${CMAKE_INSTALL_LIBDIR}")
+        endif()
+      endif()
+
+      if (APPLE OR UNIX)
+        if(BUILD_SHARED_LIBS)
+          set_target_properties(highs-bilevel-bin PROPERTIES
+            BUILD_RPATH "$<TARGET_FILE_DIR:highs>")
+        endif()
+      endif()
+
+      install(TARGETS highs-bilevel-bin
+        EXPORT highs-target
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+        COMPONENT cli)
+    endif()
+
   endif()
 else()
   # create highs binary using library without pic

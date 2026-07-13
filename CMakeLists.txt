@@ -80,6 +80,9 @@ message(STATUS "Build C++ library: ${BUILD_CXX}")
 option(BUILD_CXX_EXE "Build C++ executable" ON)
 message(STATUS "Build C++ executable: ${BUILD_CXX_EXE}")
 
+option(BUILD_BILEVEL "Build the standalone HiGHS bilevel solver (highs-bilevel)" ON)
+message(STATUS "Build bilevel solver: ${BUILD_BILEVEL}")
+
 option(BUILD_TESTING "Build Tests" ON)
 option(BUILD_SHARED_EXTRAS_LIB "Build shared extras library" ON)
 message(STATUS "Build shared extras library: ${BUILD_SHARED_EXTRAS_LIB}")
