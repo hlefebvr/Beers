@@ -151,7 +151,7 @@ namespace highs::bilevel
 	    };
 
 	// format tuples to json dict-like string and dump it
-	std::string json_string = M_dump_data_to_json_dict(to_write);
+	std::string json_string = dump_data_to_json_dict(to_write);
 	std::ofstream json_file(json_path.c_str());
 	if (json_file.is_open())
 	  {
@@ -176,7 +176,7 @@ namespace highs::bilevel
        *  @brief Dump vector of Str_Real_Pairs to a JSON-dict like string
        */
       std::string
-      M_dump_data_to_json_dict(std::vector<Str_Real_Pair>& data_vector)
+      dump_data_to_json_dict(std::vector<Str_Real_Pair>& data_vector)
       {
 	std::ostringstream json_string;
 	std::string one_indent = "  ";
@@ -185,13 +185,13 @@ namespace highs::bilevel
 	typename std::vector<Str_Real_Pair>::const_iterator it = data_vector.begin();
 
 	json_string << "{\n" << one_indent
-		    << M_dump_tuple(*it); // dump the first tuple
+		    << dump_tuple(*it); // dump the first tuple
 
 	// iterate over the rest
 	for (++it; it != data_vector.end(); ++it)
 	  {
 	    json_string << ",\n" << one_indent
-			<< M_dump_tuple(*it);
+			<< dump_tuple(*it);
 	  }
 	// close json dict
 	json_string << "\n}";
@@ -204,7 +204,7 @@ namespace highs::bilevel
        *  @brief Dump tuples.
        */
       std::string
-      M_dump_tuple(Str_Real_Pair tuple)
+      dump_tuple(Str_Real_Pair tuple)
       {
 	std::ostringstream tuple_string;
 	tuple_string << "\"" << tuple.first << "\"" << ": " << tuple.second;

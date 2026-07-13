@@ -71,46 +71,46 @@ namespace highs::bilevel
 	       const String_Vector& ll_constr_names,
 	       const Real_Vector& LO,
 	       IntValue OS)
-	: M_N(N),
-	  M_M(M),
-	  M_ll_var_names(ll_var_names),
-	  M_ll_constr_names(ll_constr_names),
-	  M_LO(LO),
-	  M_OS(OS)
+	: N_(N),
+	  M_(M),
+	  ll_var_names_(ll_var_names),
+	  ll_constr_names_(ll_constr_names),
+	  LO_(LO),
+	  OS_(OS)
       {
-	M_check_input();
+	check_input();
       }
 
       /** @name  Getter methods. */
       //@{
-      Dimension N()  const { return M_N; }
-      Dimension M()  const { return M_M; }
-      IntValue  OS() const { return M_OS; }
-      const String_Vector& LL_var_names()    const { return M_ll_var_names; }
-      const String_Vector& LL_constr_names() const { return M_ll_constr_names; }
-      const Real_Vector& LO()  const { return M_LO; }
+      Dimension N()  const { return N_; }
+      Dimension M()  const { return M_; }
+      IntValue  OS() const { return OS_; }
+      const String_Vector& LL_var_names()    const { return ll_var_names_; }
+      const String_Vector& LL_constr_names() const { return ll_constr_names_; }
+      const Real_Vector& LO()  const { return LO_; }
       //@}
 
     private:
 
       bool
-      M_check_input()
+      check_input()
       {
-	if (Dimension(M_ll_var_names.size()) != M_N)
+	if (Dimension(ll_var_names_.size()) != N_)
 	  {
 	    std::string e_where("AUX_DATA");
 	    std::string e_msg("Number of ll variables does not match variable names.");
 
 	    throw highs::bilevel::util::Default_Exception(e_where, e_msg);
 	  }
-	if (Dimension(M_ll_constr_names.size()) != M_M)
+	if (Dimension(ll_constr_names_.size()) != M_)
 	  {
 	    std::string e_where("AUX_DATA");
 	    std::string e_msg("Number of ll constraints does not match constraint names.");
 
 	    throw highs::bilevel::util::Default_Exception(e_where, e_msg);
 	  }
-	if (Dimension(M_LO.size()) != M_N)
+	if (Dimension(LO_.size()) != N_)
 	  {
 	    std::string e_where("AUX_DATA");
 	    std::string e_msg("Number of ll variables does not match objective coefficients.");
@@ -120,12 +120,12 @@ namespace highs::bilevel
 	return true;
       }
 
-      Dimension M_N;
-      Dimension M_M;
-      String_Vector M_ll_var_names;
-      String_Vector M_ll_constr_names;
-      Real_Vector M_LO;
-      IntValue M_OS;
+      Dimension N_;
+      Dimension M_;
+      String_Vector ll_var_names_;
+      String_Vector ll_constr_names_;
+      Real_Vector LO_;
+      IntValue OS_;
 
     }; // class AUX_Data
 

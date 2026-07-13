@@ -36,20 +36,20 @@ namespace highs::bilevel
        *  @brief  Constructor.
        */
       Default_Exception(std::string where, std::string error_msg)
-	: M_where(where),
-	  M_error_msg(error_msg)
+	: where_(where),
+	  error_msg_(error_msg)
       {}
 
       /** @name  Accessor. */
       //@{
-      std::string where()   const { return M_where; }
-      std::string message() const { return M_error_msg; }
+      std::string where()   const { return where_; }
+      std::string message() const { return error_msg_; }
       //@}
 
     private:
 
-      std::string M_where;
-      std::string M_error_msg;
+      std::string where_;
+      std::string error_msg_;
 
     };
   } // namespace util

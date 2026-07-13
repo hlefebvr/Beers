@@ -45,13 +45,13 @@ namespace highs::bilevel
       using Time_Duration = std::chrono::duration<Real>;
 
       explicit HiGHS_Bilevel_Solver(Problem& problem)
-        : M_problem(problem)
-        , M_status(Status_Code::INPROGRESS)
-        , M_incumbent(std::numeric_limits<Real>::infinity())
-        , M_best_bound(-std::numeric_limits<Real>::infinity())
-        , M_nodes_explored(0)
-        , M_solution_time(0.0)
-        , M_total_time(0.0)
+        : problem_(problem)
+        , status_(Status_Code::INPROGRESS)
+        , incumbent_(std::numeric_limits<Real>::infinity())
+        , best_bound_(-std::numeric_limits<Real>::infinity())
+        , nodes_explored_(0)
+        , solution_time_(0.0)
+        , total_time_(0.0)
       {}
 
       HiGHS_Bilevel_Solver() = delete;
@@ -60,20 +60,20 @@ namespace highs::bilevel
       void
       solve(const Options& options, Visitor& visitor)
       {
-        M_time_start = std::chrono::system_clock::now();
+        time_start_ = std::chrono::system_clock::now();
 
         visitor.initialization_start(*this);
 
         // Build the LP model: HPR + dual lower level
-        M_problem.build_model();
+        problem_.build_model();
         // Register complementarity conditions (column- and row-based) with
         // HiGHS for native complementarity branching.
-        M_problem.add_complementarity_slacks();
+        problem_.add_complementarity_slacks();
 
         // Configure HiGHS for LP solving (must happen before any optimization,
         // including VI separation solves, so the global thread scheduler is
         // initialized with the correct thread count).
-        M_problem.configure(options.threads(), options.verbose());
+        problem_.configure(options.threads(), options.verbose());
 
         // Slater-type dual bounds (HBS_SLATER=1 report only, =apply
         // tightens the dual column upper bounds, =row additionally adds the
@@ -83,7 +83,7 @@ namespace highs::bilevel
         if (const char* sl = std::getenv("HBS_SLATER"))
           {
             const std::string s(sl);
-            M_problem.compute_slater_dual_bounds(s == "apply" || s == "row",
+            problem_.compute_slater_dual_bounds(s == "apply" || s == "row",
                                                  s == "row",
                                                  options.threads());
           }
@@ -92,16 +92,16 @@ namespace highs::bilevel
         // and initial McCormick overestimators
         if (options.add_initial_vis())
           {
-            M_problem.add_linearized_sd();
-            M_problem.setup_separation_model();
-            Count foes = M_problem.add_initial_first_overestimators(
+            problem_.add_linearized_sd();
+            problem_.setup_separation_model();
+            Count foes = problem_.add_initial_first_overestimators(
               options.initial_lambda_bounds());
             std::cout << "\nAdded " << foes
                       << " initial first overestimators.\n";
             Count soes = 0;
             if (!options.initial_lambda_bounds() && !options.first_mccormick_only())
               {
-                soes = M_problem.add_initial_second_overestimators();
+                soes = problem_.add_initial_second_overestimators();
                 std::cout << "Added " << soes
                           << " initial second overestimators.\n";
               }
@@ -136,13 +136,13 @@ namespace highs::bilevel
             // slack, so no probe is needed.  No z columns / lin_sd row, so
             // the model stays plain (Stage A runs presolve off since the
             // template is original-space; the base model is unaffected).
-            M_problem.setup_lazy_sd_projected();
+            problem_.setup_lazy_sd_projected();
             // Root intersection cuts synergize with SD in principle, but
             // they also fill the pool and dominate the runtime on this
             // family -- keep them OFF by default so the SD separator is
             // measured in isolation; HBS_LAZY_SD_ROOTCUTS=1 re-enables.
             const char* rc = std::getenv("HBS_LAZY_SD_ROOTCUTS");
-            M_auto_root_cuts = rc && std::atoi(rc) != 0;
+            auto_root_cuts_ = rc && std::atoi(rc) != 0;
           }
         else
           {
@@ -154,8 +154,8 @@ namespace highs::bilevel
                 const Real lift = lf ? (Real)std::atof(lf) : Real(0.75);
                 const Real cap =
                   std::max(Real(2.0), Real(0.02) * options.time_limit());
-                M_auto_root_cuts =
-                  M_problem.auto_sd_probe_and_seed(options.threads(), lift,
+                auto_root_cuts_ =
+                  problem_.auto_sd_probe_and_seed(options.threads(), lift,
                                                    mode, cap);
               }
           }
@@ -169,7 +169,7 @@ namespace highs::bilevel
         {
           const char* sc = std::getenv("HBS_STRATCUTS");
           if (!sc || std::atoi(sc) != 0)
-            M_problem.add_strategy_value_root_cuts(options.time_limit(),
+            problem_.add_strategy_value_root_cuts(options.time_limit(),
                                                    options.threads());
         }
 
@@ -191,31 +191,31 @@ namespace highs::bilevel
           padm_opts.node_freq       = options.padm_node_freq();
           padm_opts.node_min_depth  = options.padm_node_min_depth();
           padm_opts.node_pattern    = options.padm_node_pattern();
-          M_problem.setup_padm_root_heuristic(padm_opts);
+          problem_.setup_padm_root_heuristic(padm_opts);
         }
 
         visitor.initialization_end(*this);
 
-        M_run_native_bnb(options);
+        run_native_bnb(options);
 
-        M_time_end    = std::chrono::system_clock::now();
-        M_total_time  = M_time_end - M_time_start;
-        M_solution_time = M_total_time;
+        time_end_    = std::chrono::system_clock::now();
+        total_time_  = time_end_ - time_start_;
+        solution_time_ = total_time_;
 
         visitor.optimization_end(*this);
       }
 
       // ---- Accessors for visitor ----
 
-      Status_Code status_code()         const { return M_status; }
-      Real        incumbent()           const { return M_incumbent; }
-      Real        best_bound()          const { return M_best_bound; }
-      Count       nodes_explored()      const { return M_nodes_explored; }
-      Time_Duration total_time()        const { return M_total_time; }
-      Time_Duration solution_time()     const { return M_solution_time; }
-      const Real_Vector& solution()     const { return M_best_solution; }
-      Problem& problem()                      { return M_problem; }
-      const Problem& problem()          const { return M_problem; }
+      Status_Code status_code()         const { return status_; }
+      Real        incumbent()           const { return incumbent_; }
+      Real        best_bound()          const { return best_bound_; }
+      Count       nodes_explored()      const { return nodes_explored_; }
+      Time_Duration total_time()        const { return total_time_; }
+      Time_Duration solution_time()     const { return solution_time_; }
+      const Real_Vector& solution()     const { return best_solution_; }
+      Problem& problem()                      { return problem_; }
+      const Problem& problem()          const { return problem_; }
 
       static std::string exit_msg(Status_Code code)
       {
@@ -236,7 +236,7 @@ namespace highs::bilevel
       std::string algorithm_info() const
       {
         return "HiGHS Bilevel Solver " + version()
-          + " using " + M_problem.version() + ".";
+          + " using " + problem_.version() + ".";
       }
 
     private:
@@ -246,62 +246,62 @@ namespace highs::bilevel
       // ------------------------------------------------------------------
 
       void
-      M_run_native_bnb(const Options& options)
+      run_native_bnb(const Options& options)
       {
         const Real inf = std::numeric_limits<Real>::infinity();
 
-        MIP_Solver_Exit_Code rc = M_problem.run_mip(options.time_limit(),
+        MIP_Solver_Exit_Code rc = problem_.run_mip(options.time_limit(),
                                                        options.branching_rule(),
                                                        options.complementarity_root_cuts()
-                                                         || M_auto_root_cuts,
+                                                         || auto_root_cuts_,
                                                        options.complementarity_node_cuts(),
                                                        options.complementarity_cuts());
 
         switch (rc)
           {
           case MIP_Solver_Exit_Code::OPTIMAL:
-            M_status        = Status_Code::OPTIMAL;
-            M_incumbent     = M_problem.mip_obj_val();
-            M_best_bound    = M_problem.mip_dual_bound();
-            M_nodes_explored = Count(M_problem.mip_node_count());
-            M_best_solution = M_problem.mip_solution();
+            status_        = Status_Code::OPTIMAL;
+            incumbent_     = problem_.mip_obj_val();
+            best_bound_    = problem_.mip_dual_bound();
+            nodes_explored_ = Count(problem_.mip_node_count());
+            best_solution_ = problem_.mip_solution();
             break;
           case MIP_Solver_Exit_Code::INFEASIBLE:
           case MIP_Solver_Exit_Code::INFEASIBLE_OR_UNBOUNDED:
-            M_status     = Status_Code::INFEASIBLE;
-            M_incumbent  = inf;
-            M_best_bound = inf;
+            status_     = Status_Code::INFEASIBLE;
+            incumbent_  = inf;
+            best_bound_ = inf;
             break;
           case MIP_Solver_Exit_Code::TIME_LIMIT:
-            M_status     = Status_Code::TIME_LIMIT;
-            M_incumbent  = M_problem.mip_obj_val();
-            M_best_bound = M_problem.mip_dual_bound();
-            M_nodes_explored = Count(M_problem.mip_node_count());
-            if (M_incumbent < inf)
-              M_best_solution = M_problem.mip_solution();
+            status_     = Status_Code::TIME_LIMIT;
+            incumbent_  = problem_.mip_obj_val();
+            best_bound_ = problem_.mip_dual_bound();
+            nodes_explored_ = Count(problem_.mip_node_count());
+            if (incumbent_ < inf)
+              best_solution_ = problem_.mip_solution();
             break;
           default:
-            M_status = Status_Code::NUMERIC;
-            M_incumbent  = inf;
-            M_best_bound = -inf;
+            status_ = Status_Code::NUMERIC;
+            incumbent_  = inf;
+            best_bound_ = -inf;
             break;
           }
       }
 
       // ---- Data ----
-      Problem&      M_problem;
-      Status_Code   M_status;
+      Problem&      problem_;
+      Status_Code   status_;
       // Auto-SD probe fired: force root intersection-cut separation on.
-      bool          M_auto_root_cuts = false;
-      Real          M_incumbent;
-      Real          M_best_bound;
-      Count         M_nodes_explored;
-      Real_Vector   M_best_solution;
+      bool          auto_root_cuts_ = false;
+      Real          incumbent_;
+      Real          best_bound_;
+      Count         nodes_explored_;
+      Real_Vector   best_solution_;
 
-      Time_Point    M_time_start;
-      Time_Point    M_time_end;
-      Time_Duration M_total_time;
-      Time_Duration M_solution_time;
+      Time_Point    time_start_;
+      Time_Point    time_end_;
+      Time_Duration total_time_;
+      Time_Duration solution_time_;
 
     }; // class HiGHS_Bilevel_Solver
 

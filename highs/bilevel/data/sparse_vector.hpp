@@ -52,8 +52,8 @@ namespace highs::bilevel
        */
       Sparse_Vector(Count nnz, Real default_value)
       {
-	M_indices.resize(nnz);
-	M_values.resize(nnz, default_value);
+	indices_.resize(nnz);
+	values_.resize(nnz, default_value);
       }
 
 
@@ -62,8 +62,8 @@ namespace highs::bilevel
        */
       Sparse_Vector(const Sparse_Vector& vec)
       {
-	M_indices = vec.indices();
-	M_values = vec.values();
+	indices_ = vec.indices();
+	values_ = vec.values();
       }
 
       Sparse_Vector& operator=(const Sparse_Vector&) = default;
@@ -71,8 +71,8 @@ namespace highs::bilevel
       void
       add_entry(Index index, Real value)
       {
-	M_indices.push_back(index);
-	M_values.push_back(value);
+	indices_.push_back(index);
+	values_.push_back(value);
       }
 
       void
@@ -88,16 +88,16 @@ namespace highs::bilevel
       set_entry_at_pos(Index index, Real value, Count pos)
       {
 	require(pos < num_nonzeros());
-	M_indices[pos] = index;
-	M_values[pos] = value;
+	indices_[pos] = index;
+	values_[pos] = value;
       }
 
       void
       add_value_at_pos(Index index, Real value, Count pos)
       {
 	require(pos < num_nonzeros());
-	require(M_indices[pos] == index);
-	M_values[pos] += value;
+	require(indices_[pos] == index);
+	values_[pos] += value;
       }
 
       void
@@ -105,33 +105,33 @@ namespace highs::bilevel
       {
 	for(Count pos=0; pos<num_nonzeros(); pos++)
 	  {
-	    M_indices[pos] += offset;
+	    indices_[pos] += offset;
 	  }
       }
 
-      Count num_nonzeros() const { return Count(M_values.size()); }
+      Count num_nonzeros() const { return Count(values_.size()); }
 
       void
       resize(Count nnz)
       {
-	M_indices.resize(nnz);
-	M_values.resize(nnz);
+	indices_.resize(nnz);
+	values_.resize(nnz);
       }
 
       void
       clear()
       {
-	M_indices.clear();
-	M_values.clear();
+	indices_.clear();
+	values_.clear();
       }
 
       /** @name Getter methods. */
       //@{
-      const Index_Vector& indices() const { return M_indices; }
-      const Real_Vector&  values()  const { return M_values; }
+      const Index_Vector& indices() const { return indices_; }
+      const Real_Vector&  values()  const { return values_; }
 
-      Index index(Count pos) const { require(pos < num_nonzeros()); return M_indices[pos]; }
-      Real  value(Count pos) const { require(pos < num_nonzeros()); return M_values[pos]; }
+      Index index(Count pos) const { require(pos < num_nonzeros()); return indices_[pos]; }
+      Real  value(Count pos) const { require(pos < num_nonzeros()); return values_[pos]; }
       //@}
 
       /** @name Setter methods. */
@@ -140,7 +140,7 @@ namespace highs::bilevel
       void set_row(Count pos, Index idx) // @todo  TK  "set_" is not required
       {
 	require(pos < num_nonzeros());
-	M_indices[pos] = idx;
+	indices_[pos] = idx;
       }
       //@}
 
@@ -149,8 +149,8 @@ namespace highs::bilevel
 
       /** @name  Vector data. */
       //@{
-      Index_Vector M_indices; //< Vector of non-zero entries
-      Real_Vector  M_values;  //< Vector of values
+      Index_Vector indices_; //< Vector of non-zero entries
+      Real_Vector  values_;  //< Vector of values
       //@}
 
     }; // class Sparse_Vector

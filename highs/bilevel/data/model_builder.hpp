@@ -82,11 +82,11 @@ namespace highs::bilevel
       hpr(Highs& model, const Instance_Data& data)
       {
         // add all primal variables x, y; they are already ordered: first upper, then lower
-        M_variables(model, data.primal_vars);
+        variables(model, data.primal_vars);
 
         // add all primal constraints; they are already ordered: first upper, then lower
         /// Ax + By >= a
-        M_constraints(model, data.A, data.B, data.a, data.constraint_sense, "upper_");
+        constraints(model, data.A, data.B, data.a, data.constraint_sense, "upper_");
 
         // some sanity checks
         ::highs::bilevel::util::hgs_update(model);
@@ -94,16 +94,16 @@ namespace highs::bilevel
         require(::highs::bilevel::util::hgs_num_constrs(model) == data.ul_num_primal_constraints);
 
         /// Cx_I + Dy <= b
-        M_constraints(model, data.C, data.D, data.b, data.constraint_sense, "lower_");
+        constraints(model, data.C, data.D, data.b, data.constraint_sense, "lower_");
 
         // add upper level objective
         /// c_u^T x + d_u^T y
-        M_linear_objective(model, data.cu, data.du);
+        linear_objective(model, data.cu, data.du);
 
         /// 0.5 * x^T H_u x + 0.5 * y^T G_u y
 	if (data.Hu.num_nonzeros()>0 || data.Gu.num_nonzeros()>0)
 	  {
-	    M_quadratic_objective(model, data.Hu, data.Gu);
+	    quadratic_objective(model, data.Hu, data.Gu);
 	  }
 
 	::highs::bilevel::util::hgs_update(model);
@@ -125,19 +125,19 @@ namespace highs::bilevel
       upper_level(Highs& upper_level_model, const Instance_Data& data)
       {
         // add all primal variables x, y; they are already ordered: first upper, then lower
-        M_variables(upper_level_model, data.primal_vars);
+        variables(upper_level_model, data.primal_vars);
 
         // add all primal upper level constraints
         /// Ax + By >= a
-        M_constraints(upper_level_model, data.A, data.B, data.a,
+        constraints(upper_level_model, data.A, data.B, data.a,
                       data.constraint_sense,
                       "upper_");
 
         // add upper level objective
         /// c_u^T x + d_u^T y
-        M_linear_objective(upper_level_model, data.cu, data.du);
+        linear_objective(upper_level_model, data.cu, data.du);
         /// 0.5 * x^T H_u x + 0.5 * y^T G_u y
-        M_quadratic_objective(upper_level_model, data.Hu, data.Gu);
+        quadratic_objective(upper_level_model, data.Hu, data.Gu);
 
         ::highs::bilevel::util::hgs_update(upper_level_model);
         require(::highs::bilevel::util::hgs_num_constrs(upper_level_model) == data.ul_num_primal_constraints);
@@ -155,23 +155,23 @@ namespace highs::bilevel
       lower_level(Highs& lower_level_model, const Instance_Data& data)
       {
         // add all primal variables x, y; they are already ordered: first upper, then lower
-        M_variables(lower_level_model, data.primal_vars);
+        variables(lower_level_model, data.primal_vars);
 
         // add all primal lower level constraints
         /// Cx_I + Dy <= b
-        M_constraints(lower_level_model, data.C, data.D, data.b,
+        constraints(lower_level_model, data.C, data.D, data.b,
                       data.constraint_sense,
                       "lower_");
 
         // add lower level objective
         /// d_l^T y
         Sparse_Vector empty_cl;
-        M_linear_objective(lower_level_model, empty_cl, data.dl);
+        linear_objective(lower_level_model, empty_cl, data.dl);
 
 	if( data.Hl.num_nonzeros()>0 || data.Gl.num_nonzeros()>0)
 	  {
 	    /// 0.5 * x^T H_l x + 0.5 * y^T G_l y
-	    M_quadratic_objective(lower_level_model, data.Hl, data.Gl);
+	    quadratic_objective(lower_level_model, data.Hl, data.Gl);
 	  }
 
         // set lower level to maximization
@@ -196,15 +196,15 @@ namespace highs::bilevel
                        Index first_dual_var_idx)
       {
         // add dual variables for all lower level constraints
-        M_ll_dual_variables_for_primal_constraints(model, data);
+        ll_dual_variables_for_primal_constraints(model, data);
 
         // add dual variables for primal variable bounds
-        M_ll_dual_variables_for_primal_var_bounds(model, data);
+        ll_dual_variables_for_primal_var_bounds(model, data);
 
         // By interpreting mu = -y the dual lower level constraints are
         // exactly the stationarity constraints of the lower level
         // this avoids using additional dual variables mu
-        M_ll_stationarity_constraints(model, data, first_dual_var_idx);
+        ll_stationarity_constraints(model, data, first_dual_var_idx);
 
         ::highs::bilevel::util::hgs_update(model);
 
@@ -224,17 +224,17 @@ namespace highs::bilevel
                               Index first_dual_var_idx)
       {
         // add dual variables for all lower level constraints
-        M_ll_dual_variables_for_primal_constraints(model, data);
+        ll_dual_variables_for_primal_constraints(model, data);
 
         // add dual variables for primal variable bounds
-        M_ll_dual_variables_for_primal_var_bounds(model, data);
+        ll_dual_variables_for_primal_var_bounds(model, data);
 
         // add dual variables for quadratic terms
-        M_ll_dual_variables_for_quadratic_terms(model, data);
+        ll_dual_variables_for_quadratic_terms(model, data);
 
 	// add all lower-level dual constraints to the second model:
 	// Gl mu + D^T lambda = dl
-	M_ll_dual_constraints(model, data, first_dual_var_idx);
+	ll_dual_constraints(model, data, first_dual_var_idx);
 
         ::highs::bilevel::util::hgs_update(model);
 
@@ -258,10 +258,10 @@ namespace highs::bilevel
                                       Real big_m)
       {
         // add the indicator binaries
-        M_ll_kkt_complementarity_binaries(model, data);
+        ll_kkt_complementarity_binaries(model, data);
 
         // add all constraints
-        M_ll_kkt_complementarity_constraints(model,
+        ll_kkt_complementarity_constraints(model,
                                              data,
                                              first_dual_var_idx,
                                              first_compl_bin_var_idx,
@@ -471,11 +471,11 @@ namespace highs::bilevel
                                                   Index& first_aux_cont_var_idx,
                                                   Real big_m)
       {
-        M_binary_linking_variables_and_constraints(model, data.linking_vars_idxs);
+        binary_linking_variables_and_constraints(model, data.linking_vars_idxs);
         ::highs::bilevel::util::hgs_update(model);
 
         first_aux_cont_var_idx = ::highs::bilevel::util::hgs_num_vars(model);
-        M_linearization_binary_cont_products(model,
+        linearization_binary_cont_products(model,
                                              data,
                                              first_dual_var_idx,
                                              first_binary_linking_var_idx,
@@ -618,7 +618,7 @@ namespace highs::bilevel
        */
       static
       void
-      M_variables(Highs& model,
+      variables(Highs& model,
                   const Variable_Vector& vars)
       {
         ::highs::bilevel::util::hgs_add_vars(model, vars.size(), vars.lbs(), vars.ubs(), vars.types(), vars.names());
@@ -639,7 +639,7 @@ namespace highs::bilevel
        */
       static
       void
-      M_constraints(Highs& model,
+      constraints(Highs& model,
 		    const Sparse_Matrix& x_mat,
 		    const Sparse_Matrix& y_mat,
 		    const Sparse_Vector& rhs,
@@ -744,7 +744,7 @@ namespace highs::bilevel
        */
       static
       Real_Vector
-      M_linear_objective(Highs& model,
+      linear_objective(Highs& model,
                          const Sparse_Vector& x_coeffs,
                          const Sparse_Vector& y_coeffs)
       {
@@ -774,7 +774,7 @@ namespace highs::bilevel
        */
       static
       Real_Vector
-      M_linear_objective(Highs& model,
+      linear_objective(Highs& model,
                          const Sparse_Vector& x_coeffs)
       {
         const Dimension num_vars = ::highs::bilevel::util::hgs_num_vars(model);
@@ -798,7 +798,7 @@ namespace highs::bilevel
        */
       static
       void
-      M_quadratic_objective(Highs& model,
+      quadratic_objective(Highs& model,
                             const Sparse_Matrix& x_mat,
                             const Sparse_Matrix& y_mat)
       {
@@ -829,7 +829,7 @@ namespace highs::bilevel
        */
       static
       void
-      M_ll_dual_variables_for_primal_constraints(Highs& model,
+      ll_dual_variables_for_primal_constraints(Highs& model,
                                                  const Instance_Data& data)
       {
         for (Dimension row_idx = data.ul_num_primal_constraints;
@@ -859,7 +859,7 @@ namespace highs::bilevel
        */
       static
       void
-      M_ll_dual_variables_for_primal_var_bounds(Highs& model,
+      ll_dual_variables_for_primal_var_bounds(Highs& model,
                                                 const Instance_Data& data)
       {
         for (Index var_idx : data.ll_var_with_lb_idxs)
@@ -886,7 +886,7 @@ namespace highs::bilevel
        */
       static
       void
-      M_ll_dual_variables_for_quadratic_terms(Highs& model,
+      ll_dual_variables_for_quadratic_terms(Highs& model,
                                               Instance_Data& data)
       {
         for (Index ll_primal_var_idx : data.Gl.unique_indices())
@@ -908,7 +908,7 @@ namespace highs::bilevel
        */
       static
       void
-      M_ll_dual_constraints(Highs& model,
+      ll_dual_constraints(Highs& model,
                             Instance_Data& data,
                             Index first_dual_var_idx)
       {
@@ -1001,7 +1001,7 @@ namespace highs::bilevel
        */
       static
       void
-      M_ll_stationarity_constraints(Highs& model,
+      ll_stationarity_constraints(Highs& model,
                                     const Instance_Data& data,
                                     Index first_dual_var_idx)
       {
@@ -1079,7 +1079,7 @@ namespace highs::bilevel
        */
       static
       void
-      M_binary_linking_variables_and_constraints(Highs& model,
+      binary_linking_variables_and_constraints(Highs& model,
                                                  const Index_Vector& linking_vars_idxs)
       {
         // init the global var index here once and update it manually
@@ -1129,7 +1129,7 @@ namespace highs::bilevel
        */
       static
       void
-      M_linearization_binary_cont_products(Highs& model,
+      linearization_binary_cont_products(Highs& model,
                                            Instance_Data& data,
                                            Index first_dual_var_idx,
                                            Index first_binary_linking_var_idx,
@@ -1256,7 +1256,7 @@ namespace highs::bilevel
        */
       static
       void
-      M_ll_kkt_complementarity_binaries(Highs& model,
+      ll_kkt_complementarity_binaries(Highs& model,
                                         const Instance_Data& data)
       {
        for (Index row_idx = data.ul_num_primal_constraints;
@@ -1295,7 +1295,7 @@ namespace highs::bilevel
        */
       static
       void
-      M_ll_kkt_complementarity_constraints(Highs& model,
+      ll_kkt_complementarity_constraints(Highs& model,
                                            const Instance_Data& data,
                                            Index first_dual_var_idx,
                                            Index first_compl_bin_var_idx,

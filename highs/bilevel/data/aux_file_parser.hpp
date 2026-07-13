@@ -70,7 +70,7 @@ namespace highs::bilevel
 	IntValue OS(1);  // default: minimize
 
 	bool N_seen = false;
-	bool M_seen = false;
+	bool seen_ = false;
 	bool in_vars = false;
 	bool in_constr = false;
 
@@ -229,24 +229,24 @@ namespace highs::bilevel
 		    std::string e_msg("Invalid number after @NUMCONSTRS.");
 		    throw highs::bilevel::util::Default_Exception(e_where, e_msg);
 		  }
-		if (M_seen)
+		if (seen_)
 		  {
 		    std::string e_where("AUX_FILE_PARSER");
 		    std::string e_msg("Duplicate @NUMCONSTRS.");
 		    throw highs::bilevel::util::Default_Exception(e_where, e_msg);
 		  }
-		M_seen = true;
+		seen_ = true;
 		continue;
 	      }
 
 	    if (line == "@VARSBEGIN")
 	      {
-		if (!N_seen || !M_seen)
+		if (!N_seen || !seen_)
 		  {
 		    std::string e_where("AUX_FILE_PARSER");
 		    std::string e_msg = std::string("@NUMVARS and @NUMCONSTRS must appear before @VARSBEGIN. Missing: ");
 		    if (!N_seen) e_msg += "@NUMVARS ";
-		    if (!M_seen) e_msg += "@NUMCONSTRS";
+		    if (!seen_) e_msg += "@NUMCONSTRS";
 		    throw highs::bilevel::util::Default_Exception(e_where, e_msg);
 		  }
 		in_vars = true;
@@ -254,12 +254,12 @@ namespace highs::bilevel
 	      }
 	    if (line == "@CONSTRSBEGIN")
 	      {
-		if (!N_seen || !M_seen)
+		if (!N_seen || !seen_)
 		  {
 		    std::string e_where("AUX_FILE_PARSER");
 		    std::string e_msg = std::string("@NUMVARS and @NUMCONSTRS must appear before @CONSTRBEGIN. Missing: ");
 		    if (!N_seen) e_msg += "@NUMVARS ";
-		    if (!M_seen) e_msg += "@NUMCONSTRS";
+		    if (!seen_) e_msg += "@NUMCONSTRS";
 		    throw highs::bilevel::util::Default_Exception(e_where, e_msg);
 		  }
 		in_constr = true;
@@ -275,7 +275,7 @@ namespace highs::bilevel
 
 	file.close();
 
-	if (!N_seen || !M_seen)
+	if (!N_seen || !seen_)
 	  {
 	    std::string e_where("AUX_FILE_PARSER");
 	    std::string e_msg("Aux file must specify @NUMVARS and @NUMCONSTRS before variable and constraint sections.");

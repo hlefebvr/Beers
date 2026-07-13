@@ -26,23 +26,23 @@ namespace highs::bilevel
     template<class Real, class Real_Vector>
     struct Shared_Incumbent
     {
-      std::mutex  M_mutex;
-      bool        M_has = false;
-      Real        M_best_ub = Real(0);
-      Real_Vector M_solution_1st;
-      Real_Vector M_solution_2nd;
+      std::mutex  mutex_;
+      bool        has_ = false;
+      Real        best_ub_ = Real(0);
+      Real_Vector solution_1st_;
+      Real_Vector solution_2nd_;
 
       /// Publish an improving point. Returns true if it became the new best.
       bool
       publish(Real ub, const Real_Vector& sol_1st, const Real_Vector& sol_2nd)
       {
-        std::lock_guard<std::mutex> lock(M_mutex);
-        if (!M_has || ub < M_best_ub)
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!has_ || ub < best_ub_)
           {
-            M_has = true;
-            M_best_ub = ub;
-            M_solution_1st = sol_1st;
-            M_solution_2nd = sol_2nd;
+            has_ = true;
+            best_ub_ = ub;
+            solution_1st_ = sol_1st;
+            solution_2nd_ = sol_2nd;
             return true;
           }
         return false;
@@ -52,23 +52,23 @@ namespace highs::bilevel
       bool
       best(Real& ub)
       {
-        std::lock_guard<std::mutex> lock(M_mutex);
-        if (M_has) ub = M_best_ub;
-        return M_has;
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (has_) ub = best_ub_;
+        return has_;
       }
 
       /// Read the current global best UB and its solution vectors.
       bool
       best(Real& ub, Real_Vector& sol_1st, Real_Vector& sol_2nd)
       {
-        std::lock_guard<std::mutex> lock(M_mutex);
-        if (M_has)
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (has_)
           {
-            ub = M_best_ub;
-            sol_1st = M_solution_1st;
-            sol_2nd = M_solution_2nd;
+            ub = best_ub_;
+            sol_1st = solution_1st_;
+            sol_2nd = solution_2nd_;
           }
-        return M_has;
+        return has_;
       }
     };
   } // namespace padm_heuristic

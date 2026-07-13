@@ -79,11 +79,11 @@ namespace highs::bilevel
        */
       explicit
       PadmHeuristic(Problem& problem)
-	: M_problem(problem),
-	  M_terminator(),
-	  M_initial_solution_time(Real(0)),
-	  M_solution_time(Real(0)),
-	  M_gurobi_solution_time(Real(0))
+	: problem_(problem),
+	  terminator_(),
+	  initial_solution_time_(Real(0)),
+	  solution_time_(Real(0)),
+	  gurobi_solution_time_(Real(0))
       {
 	reset();
       }
@@ -98,42 +98,42 @@ namespace highs::bilevel
        *  @brief  Resetting algorithmic data.
        *
        *  This @c reset method is independent of the algorithmic options.
-       *  For options-depending operations, @see Solver::M_configure.
+       *  For options-depending operations, @see Solver::configure.
        */
       void
       reset()
       {
-	M_strong_duality_error     = Real(4.2 * 1e42);
-	M_rel_strong_duality_error = Real(4.2 * 1e42);
-	M_ul_objective_value       = Real(4.2 * 1e42);
-	M_ul_objective_str         = "--";
-	M_ul_p_objective_value     = Real(4.2 * 1e42);
-	M_ll_objective_value       = Real(-4.2 * 1e42);
-	M_best_upper_bound         = Real(4.2 * 1e42);
-	M_iteration                = Count(0);
-	M_inner_iteration          = Count(0);
-	M_unimproved_obj_iteration = Count(0);
-	M_penalty_updates          = Count(0);
-	M_iterates_dist            = Real(0);
-	M_iterates_dist_valid      = false;
-	M_status_code              = Status_Code::INPROGRESS;
-	M_is_partial_minimum       = false;
-	M_is_bilevel_feasible      = false;
-	M_objective_cut_enabled    = false;
-	M_improvement_rounds       = Count(0);
-	M_incumbent_solution.clear();
-	M_incumbent_solution_2nd.clear();
-	M_compute_hpr_bound_enabled = true;
-	M_local_improvement_mode   = Count(0);
-	M_recover_localization_enabled = true;
-	M_tr_radius_initial        = Real(0.1);
-	M_tr_radius                = Real(0.1);
-	M_tr_expansions            = Count(0);
-	M_lower_bound              = Real(-4.2 * 1e42);
-	M_has_lower_bound          = false;
-	M_last_cut_rhs             = Real(-4.2 * 1e42);
-	M_stalled_penalty_updates  = Count(0);
-	M_solution_at_penalty_update.clear();
+	strong_duality_error_     = Real(4.2 * 1e42);
+	rel_strong_duality_error_ = Real(4.2 * 1e42);
+	ul_objective_value_       = Real(4.2 * 1e42);
+	ul_objective_str_         = "--";
+	ul_p_objective_value_     = Real(4.2 * 1e42);
+	ll_objective_value_       = Real(-4.2 * 1e42);
+	best_upper_bound_         = Real(4.2 * 1e42);
+	iteration_                = Count(0);
+	inner_iteration_          = Count(0);
+	unimproved_obj_iteration_ = Count(0);
+	penalty_updates_          = Count(0);
+	iterates_dist_            = Real(0);
+	iterates_dist_valid_      = false;
+	status_code_              = Status_Code::INPROGRESS;
+	is_partial_minimum_       = false;
+	is_bilevel_feasible_      = false;
+	objective_cut_enabled_    = false;
+	improvement_rounds_       = Count(0);
+	incumbent_solution_.clear();
+	incumbent_solution_2nd_.clear();
+	compute_hpr_bound_enabled_ = true;
+	local_improvement_mode_   = Count(0);
+	recover_localization_enabled_ = true;
+	tr_radius_initial_        = Real(0.1);
+	tr_radius_                = Real(0.1);
+	tr_expansions_            = Count(0);
+	lower_bound_              = Real(-4.2 * 1e42);
+	has_lower_bound_          = false;
+	last_cut_rhs_             = Real(-4.2 * 1e42);
+	stalled_penalty_updates_  = Count(0);
+	solution_at_penalty_update_.clear();
       } // reset
 
       /**
@@ -144,18 +144,18 @@ namespace highs::bilevel
       void
       solve(const Options& options)
       {
-	M_time_start = std::chrono::system_clock::now();
-	M_configure(options);
+	time_start_ = std::chrono::system_clock::now();
+	configure(options);
 
 	// the objective cut requires a linear upper-level objective
-	if (M_objective_cut_enabled && !M_problem.ul_objective_is_linear())
+	if (objective_cut_enabled_ && !problem_.ul_objective_is_linear())
 	  {
 	    std::cout << "WARNING: The objective cut requires a linear upper-level "
 		      << "objective. Objective cut disabled." << std::endl;
-	    M_objective_cut_enabled = false;
+	    objective_cut_enabled_ = false;
 	  }
 
-	M_problem.build_models();
+	problem_.build_models();
 	// Note: at this point the objective functions are empty
 
 	resume(options);
@@ -170,7 +170,7 @@ namespace highs::bilevel
       void
       resume(const Options& options)
       {
-	M_time_resume = std::chrono::system_clock::now();
+	time_resume_ = std::chrono::system_clock::now();
 
 	// generate a feasible start solution for the 2nd problem
 	// @todo: I could also solve the extended HPR here...
@@ -181,38 +181,38 @@ namespace highs::bilevel
 	  {
 	    // barrier for each model's first (cold) solve; crossover leaves
 	    // the basis the primal-simplex re-solves warm-start from
-	    M_problem.use_ipm_init();
+	    problem_.use_ipm_init();
 	  }
-	if (!M_warmstart_1st.empty())
+	if (!warmstart_1st_.empty())
 	  {
 	    // externally provided primal warm start: seed the 1st-block
 	    // solution and open the alternation with the 2nd (dual) problem,
 	    // i.e. compute exact lower-level duals for the seeded x first
-	    M_problem.seed_1st_solution(M_warmstart_1st);
-	    M_problem.update_2nd();
-	    MIP_Solver_Exit_Code initial_exit_code = M_problem.solve_2nd(M_remaining_time(options));
-	    M_status_code = M_2nd_padm_exit_code_to_status_code(initial_exit_code);
+	    problem_.seed_1st_solution(warmstart_1st_);
+	    problem_.update_2nd();
+	    MIP_Solver_Exit_Code initial_exit_code = problem_.solve_2nd(remaining_time(options));
+	    status_code_ = padm_2nd_exit_code_to_status_code(initial_exit_code);
 	  }
-	else if (!M_warmstart_2nd.empty())
+	else if (!warmstart_2nd_.empty())
 	  {
 	    // externally provided dual warm start (e.g. the root LP point of
 	    // a KKT reformulation): seed the 2nd-block solution and skip the
 	    // cold initial solve
-	    M_problem.seed_2nd_solution(M_warmstart_2nd);
-	    M_status_code = Status_Code::INPROGRESS;
+	    problem_.seed_2nd_solution(warmstart_2nd_);
+	    status_code_ = Status_Code::INPROGRESS;
 	  }
 	else
 	  {
-	    MIP_Solver_Exit_Code initial_exit_code = M_problem.solve_2nd(M_remaining_time(options));
-	    M_status_code = M_2nd_padm_exit_code_to_status_code(initial_exit_code);
+	    MIP_Solver_Exit_Code initial_exit_code = problem_.solve_2nd(remaining_time(options));
+	    status_code_ = padm_2nd_exit_code_to_status_code(initial_exit_code);
 	  }
-	M_initial_solution_time = std::chrono::system_clock::now() - M_time_resume;
+	initial_solution_time_ = std::chrono::system_clock::now() - time_resume_;
 
 	// HPR lower bound: solve the 1st model once with the pure upper-level
 	// objective (penalty parameter 0); every later solve warm-starts off it
-	if (M_status_code == Status_Code::INPROGRESS && M_compute_hpr_bound_enabled)
+	if (status_code_ == Status_Code::INPROGRESS && compute_hpr_bound_enabled_)
 	  {
-	    M_compute_hpr_bound(options);
+	    compute_hpr_bound_(options);
 	  }
 
 	// from here on only objective coefficients change between solves, so
@@ -220,18 +220,18 @@ namespace highs::bilevel
 	// phase 1 (PADM_DUAL_RESOLVE=1 keeps the solver default instead)
 	if (!std::getenv("PADM_DUAL_RESOLVE"))
 	  {
-	    M_problem.use_primal_simplex();
+	    problem_.use_primal_simplex();
 	  }
 
 
-	while (!M_terminator.terminate(M_status_code, *this, options))
+	while (!terminator_.terminate(status_code_, *this, options))
 	  {
 	    // update and solve 1st PADM problem
-	    M_problem.update_1st(M_penalty_parameter);
+	    problem_.update_1st(penalty_parameter_);
 	    Time_Point gurobi_time_start = std::chrono::system_clock::now();
-	    MIP_Solver_Exit_Code exit_code_1st = M_problem.solve_1st(M_remaining_time(options));
-	    M_status_code = M_1st_padm_exit_code_to_status_code(exit_code_1st);
-	    M_gurobi_solution_time += std::chrono::system_clock::now() - gurobi_time_start;
+	    MIP_Solver_Exit_Code exit_code_1st = problem_.solve_1st(remaining_time(options));
+	    status_code_ = padm_1st_exit_code_to_status_code(exit_code_1st);
+	    gurobi_solution_time_ += std::chrono::system_clock::now() - gurobi_time_start;
 
 	    // locality recovery: an infeasible 1st model under an active
 	    // trust region or pattern only means the restriction is too
@@ -239,208 +239,208 @@ namespace highs::bilevel
 	    // the loop.  The eps-optimality certificate below stays valid
 	    // since infeasibility can only escape the loop once every
 	    // restriction is gone.
-	    if ((M_status_code == Status_Code::INFEASIBILITY_DETECTED
-		 || M_status_code == Status_Code::INFEASIBLE_OR_UNBOUNDED)
-		&& M_recover_localization_enabled
-		&& (M_problem.trust_region_active()
-		    || M_problem.pattern_active()))
+	    if ((status_code_ == Status_Code::INFEASIBILITY_DETECTED
+		 || status_code_ == Status_Code::INFEASIBLE_OR_UNBOUNDED)
+		&& recover_localization_enabled_
+		&& (problem_.trust_region_active()
+		    || problem_.pattern_active()))
 	      {
-		if (M_problem.pattern_active())
+		if (problem_.pattern_active())
 		  {
-		    M_problem.clear_pattern();
+		    problem_.clear_pattern();
 		  }
-		else if (M_tr_expansions < Count(2))
+		else if (tr_expansions_ < Count(2))
 		  {
-		    M_tr_radius *= Real(10);
-		    ++M_tr_expansions;
-		    M_problem.set_trust_region(M_incumbent_solution, M_tr_radius);
+		    tr_radius_ *= Real(10);
+		    ++tr_expansions_;
+		    problem_.set_trust_region(incumbent_solution_, tr_radius_);
 		  }
 		else
 		  {
-		    M_problem.clear_trust_region();
+		    problem_.clear_trust_region();
 		  }
-		M_status_code = Status_Code::INPROGRESS;
+		status_code_ = Status_Code::INPROGRESS;
 		continue;
 	      }
 
 	    // break, if 1st model is not solved
-	    if (M_terminator.terminate(M_status_code, *this, options))
+	    if (terminator_.terminate(status_code_, *this, options))
 	      {
 		break;
 	      }
 
 	    // update and solve 2nd PADM problem
-	    M_problem.update_2nd();
+	    problem_.update_2nd();
 	    gurobi_time_start = std::chrono::system_clock::now();
-	    MIP_Solver_Exit_Code exit_code_2nd = M_problem.solve_2nd(M_remaining_time(options));
-	    M_status_code = M_2nd_padm_exit_code_to_status_code(exit_code_2nd);
-	    M_gurobi_solution_time += std::chrono::system_clock::now() - gurobi_time_start;
+	    MIP_Solver_Exit_Code exit_code_2nd = problem_.solve_2nd(remaining_time(options));
+	    status_code_ = padm_2nd_exit_code_to_status_code(exit_code_2nd);
+	    gurobi_solution_time_ += std::chrono::system_clock::now() - gurobi_time_start;
 
 	    // pattern recovery: fixed duals can make the dual model
 	    // infeasible (no certificate with that lambda pattern exists);
 	    // drop the pattern instead of terminating
-	    if ((M_status_code == Status_Code::INFEASIBILITY_DETECTED
-		 || M_status_code == Status_Code::SECOND_PADM_UNBOUNDED)
-		&& M_recover_localization_enabled
-		&& M_problem.pattern_active())
+	    if ((status_code_ == Status_Code::INFEASIBILITY_DETECTED
+		 || status_code_ == Status_Code::SECOND_PADM_UNBOUNDED)
+		&& recover_localization_enabled_
+		&& problem_.pattern_active())
 	      {
-		M_problem.clear_pattern();
-		M_status_code = Status_Code::INPROGRESS;
+		problem_.clear_pattern();
+		status_code_ = Status_Code::INPROGRESS;
 		continue;
 	      }
 
 	    // break, if 2nd model is not solved
-	    if (M_terminator.terminate(M_status_code, *this, options))
+	    if (terminator_.terminate(status_code_, *this, options))
 	      {
 		break;
 	      }
 
 	    // eval some stuff
-	    M_eval_objective_values();
-	    M_eval_relative_strong_duality_error();
-	    M_eval_bilevel_feasible(); // needs to be placed here for logging purposes
-	    M_eval_best_upper_bound();
-	    M_eval_partial_minimum();
+	    eval_objective_values();
+	    eval_relative_strong_duality_error();
+	    eval_bilevel_feasible(); // needs to be placed here for logging purposes
+	    eval_best_upper_bound();
+	    eval_partial_minimum();
 
 	    // increase iteration counter
-	    ++M_iteration;
-	    ++M_inner_iteration;
+	    ++iteration_;
+	    ++inner_iteration_;
 
 	    // log this iteration
-	    M_solution_time = std::chrono::system_clock::now() - M_time_resume;
+	    solution_time_ = std::chrono::system_clock::now() - time_resume_;
 
 	    // feasible point found that is also partial minimum
 	    // or first feasible point is found and option to terminate with this one is set
-	    if (M_is_bilevel_feasible
-		&& (M_terminate_first_feasible || M_is_partial_minimum))
+	    if (is_bilevel_feasible_
+		&& (terminate_first_feasible_ || is_partial_minimum_))
 	      {
-		if (M_objective_cut_enabled)
+		if (objective_cut_enabled_)
 		  {
-		    M_begin_improvement_round();
+		    begin_improvement_round();
 		  }
 		else
 		  {
-		    if (!M_is_partial_minimum && !M_quiet)
+		    if (!is_partial_minimum_ && !quiet_)
 		      {
 			std::cout << "\nTerminate with first bilevel feasible point."  << std::endl;
 		      }
-		    M_status_code = Status_Code::FEASIBLE_POINT_FOUND;
+		    status_code_ = Status_Code::FEASIBLE_POINT_FOUND;
 		  }
 	      }
 	    // feasible point found and objective function is stable long enough
-	    else if (M_is_bilevel_feasible
-		     && M_unimproved_obj_iteration >= options.min_unimproved_obj_iteration())
+	    else if (is_bilevel_feasible_
+		     && unimproved_obj_iteration_ >= options.min_unimproved_obj_iteration())
 	      {
-		if (M_objective_cut_enabled)
+		if (objective_cut_enabled_)
 		  {
-		    M_begin_improvement_round();
+		    begin_improvement_round();
 		  }
 		else
 		  {
-		    if (!M_quiet)
+		    if (!quiet_)
 		      std::cout << "\nObjective does not improve. Terminate." << std::endl;
-		    M_status_code = Status_Code::FEASIBLE_POINT_FOUND;
+		    status_code_ = Status_Code::FEASIBLE_POINT_FOUND;
 		  }
 	      }
 	    // otherwise no feasible point is found that satisfies termination criteria
 	    // thus, update penalty parameter if necessary
 	    else
 	      {
-		if (M_is_partial_minimum
-		    || M_inner_iteration >= options.max_inner_iteration())
+		if (is_partial_minimum_
+		    || inner_iteration_ >= options.max_inner_iteration())
 		  {
-		    M_update_penalty_parameter(options);
-		    M_inner_iteration = Count(0);
+		    update_penalty_parameter(options);
+		    inner_iteration_ = Count(0);
 		  }
 	      }
 	  }
 
 	// leave the models unrestricted for any later use (persistent instances)
-	M_problem.clear_trust_region();
-	M_problem.clear_pattern();
+	problem_.clear_trust_region();
+	problem_.clear_pattern();
 
 	// improvement phase: once the cut is active, the loop can only exit via
 	// infeasibility (no bilevel feasible point below the cut in the HPR),
 	// max penalty, max iterations, or the time limit -- with an incumbent at
 	// hand, all of these mean "return the incumbent"
-	if (M_objective_cut_enabled && !M_incumbent_solution.empty()
-	    && (M_status_code == Status_Code::INFEASIBILITY_DETECTED
-		|| M_status_code == Status_Code::INFEASIBLE_OR_UNBOUNDED
-		|| M_status_code == Status_Code::MAX_ITER_REACHED
-		|| M_status_code == Status_Code::MAX_PENALTY_PARAM_REACHED
-		|| M_status_code == Status_Code::TIME_LIMIT_REACHED))
+	if (objective_cut_enabled_ && !incumbent_solution_.empty()
+	    && (status_code_ == Status_Code::INFEASIBILITY_DETECTED
+		|| status_code_ == Status_Code::INFEASIBLE_OR_UNBOUNDED
+		|| status_code_ == Status_Code::MAX_ITER_REACHED
+		|| status_code_ == Status_Code::MAX_PENALTY_PARAM_REACHED
+		|| status_code_ == Status_Code::TIME_LIMIT_REACHED))
 	  {
 	    // eps-optimality certificate: the objective cut is the only
 	    // modification of the 1st model, so an infeasible 1st LP proves
 	    // that no HPR point -- in particular no bilevel feasible point --
 	    // attains the cut rhs. Hence the rhs is a valid lower bound and
 	    // the incumbent is eps-optimal.
-	    if (M_status_code == Status_Code::INFEASIBILITY_DETECTED
-		&& M_improvement_rounds > Count(0))
+	    if (status_code_ == Status_Code::INFEASIBILITY_DETECTED
+		&& improvement_rounds_ > Count(0))
 	      {
-		M_lower_bound = M_has_lower_bound
-		  ? std::max(M_lower_bound, M_last_cut_rhs) : M_last_cut_rhs;
-		M_has_lower_bound = true;
-		if (!M_quiet)
+		lower_bound_ = has_lower_bound_
+		  ? std::max(lower_bound_, last_cut_rhs_) : last_cut_rhs_;
+		has_lower_bound_ = true;
+		if (!quiet_)
 		  std::cout << "\nObjective cut renders the HPR infeasible: "
 			    << "incumbent is eps-optimal (lower bound "
-			    << M_lower_bound << ")." << std::endl;
+			    << lower_bound_ << ")." << std::endl;
 	      }
-	    else if (!M_quiet)
+	    else if (!quiet_)
 	      {
-		std::cout << "\nImprovement phase ended (" << exit_msg(M_status_code)
+		std::cout << "\nImprovement phase ended (" << exit_msg(status_code_)
 			  << "). Returning incumbent." << std::endl;
 	      }
-	    M_status_code = Status_Code::FEASIBLE_POINT_FOUND;
-	    M_ul_objective_value = M_best_upper_bound;
-	    M_ul_objective_str = std::to_string(M_ul_objective_value);
+	    status_code_ = Status_Code::FEASIBLE_POINT_FOUND;
+	    ul_objective_value_ = best_upper_bound_;
+	    ul_objective_str_ = std::to_string(ul_objective_value_);
 	  }
 
-	M_time_end = std::chrono::system_clock::now();
-	M_solution_time = M_time_end - M_time_resume;
-	M_total_time = M_time_end - M_time_start;
+	time_end_ = std::chrono::system_clock::now();
+	solution_time_ = time_end_ - time_resume_;
+	total_time_ = time_end_ - time_start_;
 
       } // resume
 
       /** @name  Accessor methods for the problem. */
       //@{
-      Problem&       problem()       { return M_problem; }
-      const Problem& problem() const { return M_problem; }
+      Problem&       problem()       { return problem_; }
+      const Problem& problem() const { return problem_; }
       //@}
 
       /** @name  Getter for scalar data. */
       //@{
-      Count         iteration()                 const { return M_iteration; }
-      Count         inner_iteration()           const { return M_inner_iteration; }
-      Real          iterates_dist()             const { return M_iterates_dist; }
-      bool          iterates_dist_valid()       const { return M_iterates_dist_valid; }
-      Status_Code   status_code()               const { return M_status_code; }
-      Real          strong_duality_error()      const { return M_strong_duality_error; }
-      Real          rel_strong_duality_error()  const { return M_rel_strong_duality_error; }
-      Real          ul_objective_value()        const { return M_ul_objective_value; }
-      std::string   ul_objective_str()          const { return M_ul_objective_str; }
-      Real          p_ul_objective_value()      const { return M_ul_p_objective_value; }
-      Real          ll_objective_value()        const { return M_ll_objective_value; }
-      Real          best_upper_bound()          const { return M_best_upper_bound; }
-      Real          lower_bound()               const { return M_lower_bound; }
-      bool          has_lower_bound()           const { return M_has_lower_bound; }
-      Real          penalty_parameter()         const { return M_penalty_parameter; }
-      Real          initial_penalty_parameter() const { return M_initial_penalty_parameter; }
-      Count         penalty_updates()           const { return M_penalty_updates; }
-      Time_Point    time_start()                const { return M_time_start; }
-      Time_Point    time_resume()               const { return M_time_resume; }
-      Time_Duration total_time()                const { return M_total_time; }
-      Time_Duration initial_solution_time()     const { return M_initial_solution_time; }
-      Time_Duration solution_time()             const { return M_solution_time; }
-      Time_Duration mip_solver_time()           const { return M_gurobi_solution_time; }
-      std::string   solver_name()               const { return M_problem.solver_name(); }
-      bool          is_partial_minimum()        const { return M_is_partial_minimum; }
-      bool          is_bilevel_feasible()       const { return M_is_bilevel_feasible; }
-      bool          objective_cut_enabled()     const { return M_objective_cut_enabled; }
-      Count         improvement_rounds()        const { return M_improvement_rounds; }
+      Count         iteration()                 const { return iteration_; }
+      Count         inner_iteration()           const { return inner_iteration_; }
+      Real          iterates_dist()             const { return iterates_dist_; }
+      bool          iterates_dist_valid()       const { return iterates_dist_valid_; }
+      Status_Code   status_code()               const { return status_code_; }
+      Real          strong_duality_error()      const { return strong_duality_error_; }
+      Real          rel_strong_duality_error()  const { return rel_strong_duality_error_; }
+      Real          ul_objective_value()        const { return ul_objective_value_; }
+      std::string   ul_objective_str()          const { return ul_objective_str_; }
+      Real          p_ul_objective_value()      const { return ul_p_objective_value_; }
+      Real          ll_objective_value()        const { return ll_objective_value_; }
+      Real          best_upper_bound()          const { return best_upper_bound_; }
+      Real          lower_bound()               const { return lower_bound_; }
+      bool          has_lower_bound()           const { return has_lower_bound_; }
+      Real          penalty_parameter()         const { return penalty_parameter_; }
+      Real          initial_penalty_parameter() const { return initial_penalty_parameter_; }
+      Count         penalty_updates()           const { return penalty_updates_; }
+      Time_Point    time_start()                const { return time_start_; }
+      Time_Point    time_resume()               const { return time_resume_; }
+      Time_Duration total_time()                const { return total_time_; }
+      Time_Duration initial_solution_time()     const { return initial_solution_time_; }
+      Time_Duration solution_time()             const { return solution_time_; }
+      Time_Duration mip_solver_time()           const { return gurobi_solution_time_; }
+      std::string   solver_name()               const { return problem_.solver_name(); }
+      bool          is_partial_minimum()        const { return is_partial_minimum_; }
+      bool          is_bilevel_feasible()       const { return is_bilevel_feasible_; }
+      bool          objective_cut_enabled()     const { return objective_cut_enabled_; }
+      Count         improvement_rounds()        const { return improvement_rounds_; }
       Real_Vector   primal_solution()           const
-      { return M_incumbent_solution.empty() ? M_solution_1st_prev : M_incumbent_solution; }
-      const Real_Vector& incumbent_solution_2nd() const { return M_incumbent_solution_2nd; }
+      { return incumbent_solution_.empty() ? solution_1st_prev_ : incumbent_solution_; }
+      const Real_Vector& incumbent_solution_2nd() const { return incumbent_solution_2nd_; }
       //@}
 
       /**
@@ -453,7 +453,7 @@ namespace highs::bilevel
       void
       warmstart_2nd(const Real_Vector& duals)
       {
-	M_warmstart_2nd = duals;
+	warmstart_2nd_ = duals;
       }
 
       /**
@@ -466,7 +466,7 @@ namespace highs::bilevel
       void
       warmstart_1st(const Real_Vector& primals)
       {
-	M_warmstart_1st = primals;
+	warmstart_1st_ = primals;
       }
 
       /**
@@ -477,11 +477,11 @@ namespace highs::bilevel
        *  best (across all portfolio workers), not just this run's own best.
        */
       using Shared = Shared_Incumbent<Real, Real_Vector>;
-      void set_shared_incumbent(Shared* shared) { M_shared_incumbent = shared; }
+      void set_shared_incumbent(Shared* shared) { shared_incumbent_ = shared; }
 
       /// Suppress this run's stdout (portfolio workers print nothing; the
       /// caller reports the winning point).
-      void set_quiet(bool quiet) { M_quiet = quiet; }
+      void set_quiet(bool quiet) { quiet_ = quiet; }
 
       /**
        * @brief  Exit message of iteration
@@ -553,29 +553,29 @@ namespace highs::bilevel
        */
       // @TK same here, no template ?
       template<class Options>
-      void M_configure(const Options& options)
+      void configure(const Options& options)
       {
-	M_initial_penalty_parameter = options.penalty_param();
-	M_penalty_parameter = M_initial_penalty_parameter;
-	M_penalty_param_update_factor = options.penalty_param_update_factor();
-	M_partial_minimum_tol = options.partial_minimum_tol();
-	M_terminate_first_feasible = options.terminate_first_feasible();
-	M_strong_duality_error_tol = options.strong_duality_error_tol();
-	M_rel_objective_tolerance = options.rel_objective_tolerance();
-	M_objective_cut_enabled = options.objective_cut();
-	M_objective_cut_rel_eps = options.objective_cut_rel_eps();
-	M_compute_hpr_bound_enabled = options.compute_hpr_bound();
-	M_local_improvement_mode = Count(options.local_improvement());
-	M_tr_radius_initial = options.trust_region_radius();
-	M_tr_radius = M_tr_radius_initial;
-	M_recover_localization_enabled = options.recover_localization();
+	initial_penalty_parameter_ = options.penalty_param();
+	penalty_parameter_ = initial_penalty_parameter_;
+	penalty_param_update_factor_ = options.penalty_param_update_factor();
+	partial_minimum_tol_ = options.partial_minimum_tol();
+	terminate_first_feasible_ = options.terminate_first_feasible();
+	strong_duality_error_tol_ = options.strong_duality_error_tol();
+	rel_objective_tolerance_ = options.rel_objective_tolerance();
+	objective_cut_enabled_ = options.objective_cut();
+	objective_cut_rel_eps_ = options.objective_cut_rel_eps();
+	compute_hpr_bound_enabled_ = options.compute_hpr_bound();
+	local_improvement_mode_ = Count(options.local_improvement());
+	tr_radius_initial_ = options.trust_region_radius();
+	tr_radius_ = tr_radius_initial_;
+	recover_localization_enabled_ = options.recover_localization();
       }
 
       /**
        *  @brief  Convert exit code of the first PADM problem to algorithm's status code.
        */
       Status_Code
-      M_1st_padm_exit_code_to_status_code(MIP_Solver_Exit_Code exit_code)
+      padm_1st_exit_code_to_status_code(MIP_Solver_Exit_Code exit_code)
       {
 	switch(exit_code)
 	  {
@@ -616,7 +616,7 @@ namespace highs::bilevel
        *  @brief  Convert exit code of the second PADM problem to algorithm's status code.
        */
       Status_Code
-      M_2nd_padm_exit_code_to_status_code(MIP_Solver_Exit_Code exit_code)
+      padm_2nd_exit_code_to_status_code(MIP_Solver_Exit_Code exit_code)
       {
 	switch(exit_code)
 	  {
@@ -658,37 +658,37 @@ namespace highs::bilevel
        *  @brief  Evalution of the upper level objective function value
        */
       void
-      M_eval_objective_values()
+      eval_objective_values()
       {
-	Real ul_objective_value_last = M_ul_objective_value;
+	Real ul_objective_value_last = ul_objective_value_;
 
-	M_problem.eval_upper_level_objective_value(); // has to be called before p_obj_val
-	M_problem.eval_upper_level_p_objective_value(M_penalty_parameter);
-	M_problem.eval_lower_level_objective_value();
-	M_ul_objective_value = M_problem.ul_objective_value();
-	M_ul_p_objective_value = M_problem.ul_p_objective_value();
-	M_ul_objective_str = std::to_string(M_ul_objective_value);
-	M_ll_objective_value = M_problem.ll_objective_value();
+	problem_.eval_upper_level_objective_value(); // has to be called before p_obj_val
+	problem_.eval_upper_level_p_objective_value(penalty_parameter_);
+	problem_.eval_lower_level_objective_value();
+	ul_objective_value_ = problem_.ul_objective_value();
+	ul_p_objective_value_ = problem_.ul_p_objective_value();
+	ul_objective_str_ = std::to_string(ul_objective_value_);
+	ll_objective_value_ = problem_.ll_objective_value();
 
 	// the gap should at best be positive since we want an improvement
-	Real abs_objective_gap = std::fabs(ul_objective_value_last - M_ul_objective_value);
+	Real abs_objective_gap = std::fabs(ul_objective_value_last - ul_objective_value_);
 
 	// handle case when objective is zero -> absolute gap
 	if ((std::fabs(ul_objective_value_last) <= 1e-6)
-	    && (abs_objective_gap <= M_rel_objective_tolerance))
+	    && (abs_objective_gap <= rel_objective_tolerance_))
 	  {
-	    M_unimproved_obj_iteration += 1;
+	    unimproved_obj_iteration_ += 1;
 	  }
 	// and the case when objective is non-zero -> relative gap
 	else if ((std::fabs(ul_objective_value_last) > 1e-6)
 		 && ((abs_objective_gap / std::fabs(ul_objective_value_last))
-		     <= M_rel_objective_tolerance))
+		     <= rel_objective_tolerance_))
 	  {
-	    M_unimproved_obj_iteration += 1;
+	    unimproved_obj_iteration_ += 1;
 	  }
 	else
 	  {
-	    M_unimproved_obj_iteration = 0;
+	    unimproved_obj_iteration_ = 0;
 	  }
       }
 
@@ -696,16 +696,16 @@ namespace highs::bilevel
        *  @brief  Evaluation of the error in the strong duality equation
        */
       void
-      M_eval_relative_strong_duality_error()
+      eval_relative_strong_duality_error()
       {
-	M_strong_duality_error = M_problem.eval_strong_duality_error();
-	if (std::fabs(M_ll_objective_value) <= 1e-6)
+	strong_duality_error_ = problem_.eval_strong_duality_error();
+	if (std::fabs(ll_objective_value_) <= 1e-6)
 	  {
-	    M_rel_strong_duality_error = M_strong_duality_error;
+	    rel_strong_duality_error_ = strong_duality_error_;
 	  }
 	else
 	  {
-	    M_rel_strong_duality_error = (M_strong_duality_error / std::fabs(M_ll_objective_value));
+	    rel_strong_duality_error_ = (strong_duality_error_ / std::fabs(ll_objective_value_));
 	  }
       }
 
@@ -713,26 +713,26 @@ namespace highs::bilevel
        *  @brief  Check if point is bilevel feasible.
        */
       void
-      M_eval_bilevel_feasible()
+      eval_bilevel_feasible()
       {
-	M_is_bilevel_feasible = (std::fabs(M_rel_strong_duality_error) <= M_strong_duality_error_tol);
+	is_bilevel_feasible_ = (std::fabs(rel_strong_duality_error_) <= strong_duality_error_tol_);
       }
 
       void
-      M_eval_best_upper_bound()
+      eval_best_upper_bound()
       {
-	if (M_is_bilevel_feasible && (M_ul_objective_value < M_best_upper_bound))
+	if (is_bilevel_feasible_ && (ul_objective_value_ < best_upper_bound_))
 	  {
-	    M_best_upper_bound = M_ul_objective_value;
+	    best_upper_bound_ = ul_objective_value_;
 	    // keep the (primal, dual) pair of the best feasible iterate: the
 	    // improvement phase moves past it, and an embedding caller needs
 	    // the matching duals to assemble a KKT-space point
-	    M_incumbent_solution = M_problem.solution_1st();
-	    M_incumbent_solution_2nd = M_problem.solution_2nd();
+	    incumbent_solution_ = problem_.solution_1st();
+	    incumbent_solution_2nd_ = problem_.solution_2nd();
 	    // portfolio: publish to the shared global incumbent
-	    if (M_shared_incumbent)
-	      M_shared_incumbent->publish(M_best_upper_bound, M_incumbent_solution,
-					  M_incumbent_solution_2nd);
+	    if (shared_incumbent_)
+	      shared_incumbent_->publish(best_upper_bound_, incumbent_solution_,
+					  incumbent_solution_2nd_);
 	  }
       }
 
@@ -744,27 +744,27 @@ namespace highs::bilevel
        *  optimal value is a valid lower bound on the bilevel optimal value.
        */
       void
-      M_compute_hpr_bound(const Options& options)
+      compute_hpr_bound_(const Options& options)
       {
-	M_problem.update_1st(Real(0));
+	problem_.update_1st(Real(0));
 	Time_Point solver_time_start = std::chrono::system_clock::now();
-	MIP_Solver_Exit_Code exit_code = M_problem.solve_1st(M_remaining_time(options));
-	M_gurobi_solution_time += std::chrono::system_clock::now() - solver_time_start;
+	MIP_Solver_Exit_Code exit_code = problem_.solve_1st(remaining_time(options));
+	gurobi_solution_time_ += std::chrono::system_clock::now() - solver_time_start;
 
 	switch (exit_code)
 	  {
 	  case MIP_Solver_Exit_Code::OPTIMAL:
-	    M_problem.eval_upper_level_objective_value();
-	    M_lower_bound = M_problem.ul_objective_value();
-	    M_has_lower_bound = true;
-	    std::cout << "HPR lower bound: " << M_lower_bound << std::endl << std::endl;
+	    problem_.eval_upper_level_objective_value();
+	    lower_bound_ = problem_.ul_objective_value();
+	    has_lower_bound_ = true;
+	    std::cout << "HPR lower bound: " << lower_bound_ << std::endl << std::endl;
 	    break;
 	  case MIP_Solver_Exit_Code::INFEASIBLE:
 	    // HPR infeasible -> bilevel problem infeasible
-	    M_status_code = Status_Code::INFEASIBILITY_DETECTED;
+	    status_code_ = Status_Code::INFEASIBILITY_DETECTED;
 	    break;
 	  case MIP_Solver_Exit_Code::TIME_LIMIT:
-	    M_status_code = Status_Code::TIME_LIMIT_REACHED;
+	    status_code_ = Status_Code::TIME_LIMIT_REACHED;
 	    break;
 	  default:
 	    // unbounded HPR objective, suboptimal termination, numerical
@@ -784,19 +784,19 @@ namespace highs::bilevel
        *  the 1st problem has changed.
        */
       void
-      M_begin_improvement_round()
+      begin_improvement_round()
       {
 	// Portfolio: cut against the GLOBAL best incumbent (and localize around
 	// its solution), so a lagging worker immediately targets below the
 	// portfolio-wide leader rather than only its own local best.
-	Real cut_base = M_best_upper_bound;
-	Real_Vector loc_sol = M_incumbent_solution;
-	Real_Vector loc_sol_2nd = M_incumbent_solution_2nd;
-	if (M_shared_incumbent)
+	Real cut_base = best_upper_bound_;
+	Real_Vector loc_sol = incumbent_solution_;
+	Real_Vector loc_sol_2nd = incumbent_solution_2nd_;
+	if (shared_incumbent_)
 	  {
 	    Real g_ub;
 	    Real_Vector g_sol, g_sol_2nd;
-	    if (M_shared_incumbent->best(g_ub, g_sol, g_sol_2nd) && g_ub < cut_base)
+	    if (shared_incumbent_->best(g_ub, g_sol, g_sol_2nd) && g_ub < cut_base)
 	      {
 		cut_base = g_ub;
 		loc_sol = g_sol;
@@ -804,9 +804,9 @@ namespace highs::bilevel
 	      }
 	  }
 	const Real cut_rhs = cut_base
-	  - M_objective_cut_rel_eps * std::max(Real(1), std::fabs(cut_base));
-	M_problem.add_or_update_objective_cut(cut_rhs);
-	M_last_cut_rhs = cut_rhs;
+	  - objective_cut_rel_eps_ * std::max(Real(1), std::fabs(cut_base));
+	problem_.add_or_update_objective_cut(cut_rhs);
+	last_cut_rhs_ = cut_rhs;
 	// local improvement: restrict the round to a neighbourhood of the
 	// incumbent so the alternation searches (and re-solves) locally
 	// first; the loop's recovery relaxes and finally drops the
@@ -814,27 +814,27 @@ namespace highs::bilevel
 	// Mode 1 boxes the upper-level variables (metric locality), mode 2
 	// fixes the incumbent's decisive complementarity pattern
 	// (combinatorial locality; only near-degenerate pairs stay free).
-	if (M_local_improvement_mode == Count(1) && !loc_sol.empty())
+	if (local_improvement_mode_ == Count(1) && !loc_sol.empty())
 	  {
-	    M_tr_radius = M_tr_radius_initial;
-	    M_tr_expansions = Count(0);
-	    M_problem.set_trust_region(loc_sol, M_tr_radius);
+	    tr_radius_ = tr_radius_initial_;
+	    tr_expansions_ = Count(0);
+	    problem_.set_trust_region(loc_sol, tr_radius_);
 	  }
-	else if (M_local_improvement_mode == Count(2)
+	else if (local_improvement_mode_ == Count(2)
 		 && !loc_sol.empty()
 		 && !loc_sol_2nd.empty())
 	  {
-	    M_problem.apply_incumbent_pattern(loc_sol, loc_sol_2nd);
+	    problem_.apply_incumbent_pattern(loc_sol, loc_sol_2nd);
 	  }
-	M_penalty_parameter = M_initial_penalty_parameter;
-	M_inner_iteration = Count(0);
-	M_unimproved_obj_iteration = Count(0);
+	penalty_parameter_ = initial_penalty_parameter_;
+	inner_iteration_ = Count(0);
+	unimproved_obj_iteration_ = Count(0);
 	// the feasible region changed: restart the penalty stall detection
-	M_stalled_penalty_updates = Count(0);
-	M_solution_at_penalty_update.clear();
-	++M_improvement_rounds;
-	if (!M_quiet)
-	  std::cout << "\nImprovement round " << M_improvement_rounds
+	stalled_penalty_updates_ = Count(0);
+	solution_at_penalty_update_.clear();
+	++improvement_rounds_;
+	if (!quiet_)
+	  std::cout << "\nImprovement round " << improvement_rounds_
 		    << ": cutting off incumbent " << cut_base
 		    << " (objective cut <= " << cut_rhs << ")." << std::endl;
       }
@@ -844,41 +844,41 @@ namespace highs::bilevel
        *  @brief  Check if partial minimum is reached.
        */
       void
-      M_eval_partial_minimum()
+      eval_partial_minimum()
       {
 	// get current solution
-	Real_Vector solution_1st = M_problem.solution_1st();
-	Real_Vector solution_2nd = M_problem.solution_2nd();
+	Real_Vector solution_1st = problem_.solution_1st();
+	Real_Vector solution_2nd = problem_.solution_2nd();
 
 	// this is necessary since it could be set to "true" in
 	// previous outer iteration
-	M_is_partial_minimum = false;
-	M_iterates_dist = Real(0);
-	M_iterates_dist_valid = false;
+	is_partial_minimum_ = false;
+	iterates_dist_ = Real(0);
+	iterates_dist_valid_ = false;
 	// the previous iterate is comparable from the 2nd inner iteration on:
 	// only the pass at inner_iteration == 0 has a predecessor produced
 	// under a different penalty parameter (and the very first pass has no
 	// predecessor at all)
- 	if(M_inner_iteration >= 1)
+ 	if(inner_iteration_ >= 1)
 	  {
 	    Dimension dim_sol_1st = solution_1st.size();
 	    for(Index pos = 0; pos < dim_sol_1st; ++pos)
 	      {
-		M_iterates_dist = std::max(fabs(solution_1st[pos] - M_solution_1st_prev[pos]),
-					   M_iterates_dist);
+		iterates_dist_ = std::max(fabs(solution_1st[pos] - solution_1st_prev_[pos]),
+					   iterates_dist_);
 	      }
 	    Dimension dim_sol_2nd = solution_2nd.size();
 	    for(Index pos = 0; pos < dim_sol_2nd; ++pos)
 	      {
-		M_iterates_dist = std::max(fabs(solution_2nd[pos] - M_solution_2nd_prev[pos]),
-					   M_iterates_dist);
+		iterates_dist_ = std::max(fabs(solution_2nd[pos] - solution_2nd_prev_[pos]),
+					   iterates_dist_);
 	      }
-	    M_is_partial_minimum = (M_iterates_dist <= M_partial_minimum_tol);
-	    M_iterates_dist_valid = true;
+	    is_partial_minimum_ = (iterates_dist_ <= partial_minimum_tol_);
+	    iterates_dist_valid_ = true;
 	  }
 	// store solution
-	M_solution_1st_prev = solution_1st;
-	M_solution_2nd_prev = solution_2nd;
+	solution_1st_prev_ = solution_1st;
+	solution_2nd_prev_ = solution_2nd;
       }
 
 
@@ -891,54 +891,54 @@ namespace highs::bilevel
        *  instead of ramping through the remaining doublings.
        */
       void
-      M_update_penalty_parameter(const Options& options)
+      update_penalty_parameter(const Options& options)
       {
 	// stall detection: compare the settled iterate with the one at the
 	// previous penalty update
 	if (options.stalled_penalty_jump() > Count(0)
-	    && M_penalty_parameter < options.max_penalty_parameter())
+	    && penalty_parameter_ < options.max_penalty_parameter())
 	  {
-	    Real_Vector solution_1st = M_problem.solution_1st();
-	    bool stalled = !M_solution_at_penalty_update.empty()
-	      && solution_1st.size() == M_solution_at_penalty_update.size();
+	    Real_Vector solution_1st = problem_.solution_1st();
+	    bool stalled = !solution_at_penalty_update_.empty()
+	      && solution_1st.size() == solution_at_penalty_update_.size();
 	    if (stalled)
 	      {
 		for (Index pos = 0; pos < Index(solution_1st.size()); ++pos)
 		  {
-		    if (std::fabs(solution_1st[pos] - M_solution_at_penalty_update[pos])
-			> M_partial_minimum_tol)
+		    if (std::fabs(solution_1st[pos] - solution_at_penalty_update_[pos])
+			> partial_minimum_tol_)
 		      {
 			stalled = false;
 			break;
 		      }
 		  }
 	      }
-	    M_stalled_penalty_updates = stalled ? M_stalled_penalty_updates + 1 : Count(0);
-	    M_solution_at_penalty_update = solution_1st;
+	    stalled_penalty_updates_ = stalled ? stalled_penalty_updates_ + 1 : Count(0);
+	    solution_at_penalty_update_ = solution_1st;
 
-	    if (M_stalled_penalty_updates >= options.stalled_penalty_jump())
+	    if (stalled_penalty_updates_ >= options.stalled_penalty_jump())
 	      {
-		std::cout << "\nIterate ignored " << M_stalled_penalty_updates
+		std::cout << "\nIterate ignored " << stalled_penalty_updates_
 			  << " consecutive penalty updates. Jumping to max penalty "
 			  << options.max_penalty_parameter() << "." << std::endl;
-		M_penalty_parameter = options.max_penalty_parameter();
-		M_stalled_penalty_updates = Count(0);
-		++M_penalty_updates;
+		penalty_parameter_ = options.max_penalty_parameter();
+		stalled_penalty_updates_ = Count(0);
+		++penalty_updates_;
 		return;
 	      }
 	  }
 
-	M_penalty_parameter = M_penalty_param_update_factor * M_penalty_parameter;
-	++M_penalty_updates;
+	penalty_parameter_ = penalty_param_update_factor_ * penalty_parameter_;
+	++penalty_updates_;
       }
 
       /**
        *  @brief  Compute Remaining time.
        */
       Real
-      M_remaining_time(const Options& options)
+      remaining_time(const Options& options)
       {
-	Time_Duration elapsed_time = std::chrono::system_clock::now() - M_time_resume;
+	Time_Duration elapsed_time = std::chrono::system_clock::now() - time_resume_;
 	Time_Duration remaining_time = options.time_limit() - elapsed_time;
 	return std::max(0.0, remaining_time.count());
       }
@@ -948,76 +948,76 @@ namespace highs::bilevel
        */
 
       /// The relaxed (and successively tightened) MIQP-QP bilevel problem
-      Problem& M_problem;
+      Problem& problem_;
 
       /// Sub-algorithm: Solver termination criterion.
-      Terminator M_terminator;
+      Terminator terminator_;
 
       /** @name  Scalar algorithmic data. */
       //@{
-      Real        M_strong_duality_error; //< Error in the strong duality equation
-      Real        M_rel_strong_duality_error; //< relative error in the sd equation
-      Real        M_ul_objective_value;   //< Upper level objective function value
-      std::string M_ul_objective_str;   //< Upper level objective function as string
-      Real        M_ul_p_objective_value; //< Upper level objective function value
-      Real        M_ll_objective_value;   //< Lower level objective function value
-      Real        M_best_upper_bound;     //< Best(=smallest) upper level value
-      Count       M_iteration;            //< Iteration counter
-      Count       M_inner_iteration;      //< Iteration counter of the inner (ADM) loop
-      Count       M_unimproved_obj_iteration;  //< Iteration counter for constant ul objective
-      Real        M_iterates_dist;        //< Max-norm distance of two consecutive iterates
-      bool        M_iterates_dist_valid;  //< Whether the distance was measured this iteration
-      Status_Code M_status_code;            //< Solution status
-      Real	  M_partial_minimum_tol;  //< Tolerance for partial minimum indication
-      Real	  M_strong_duality_error_tol; //< Tolerance for the strong duality error
-      Real	  M_rel_objective_tolerance; //< Tolerance for the upper level objective
-      bool        M_terminate_first_feasible; //< First bilevel feas. check flag
-      Real        M_initial_penalty_parameter;  //< Penalty parameter of the PADM
-      Real        M_penalty_parameter;    //< Penalty parameter of the PADM
-      Real        M_penalty_param_update_factor; //< Penalty parameter update factor
-      bool        M_is_bilevel_feasible;  //< Indicates bilevel feasibility
-      bool        M_is_partial_minimum;   //< Indicates partial minimum
-      Count	  M_penalty_updates;	//< Counts the penalty updates
-      bool        M_objective_cut_enabled; //< Improvement phase via objective cut
-      Real        M_objective_cut_rel_eps; //< Relative improvement required per round
-      Count       M_improvement_rounds;  //< Counts the improvement rounds (objective cuts)
-      Real        M_lower_bound;         //< Proven lower bound (HPR or cut certificate)
-      bool        M_has_lower_bound;     //< Whether a valid lower bound is available
-      Real        M_last_cut_rhs;        //< Rhs of the most recent objective cut
-      Count       M_stalled_penalty_updates; //< Consecutive penalty updates without movement
-      bool        M_compute_hpr_bound_enabled; //< Solve the HPR for a lower bound before the loop
-      Count       M_local_improvement_mode; //< 0 = plain cut, 1 = box, 2 = pattern
-      bool        M_recover_localization_enabled; //< Relax restrictions on infeasibility
-      Real        M_tr_radius_initial;  //< Relative trust-region radius per round
-      Real        M_tr_radius;          //< Current (possibly expanded) radius
-      Count       M_tr_expansions;      //< Expansions in the current round
+      Real        strong_duality_error_; //< Error in the strong duality equation
+      Real        rel_strong_duality_error_; //< relative error in the sd equation
+      Real        ul_objective_value_;   //< Upper level objective function value
+      std::string ul_objective_str_;   //< Upper level objective function as string
+      Real        ul_p_objective_value_; //< Upper level objective function value
+      Real        ll_objective_value_;   //< Lower level objective function value
+      Real        best_upper_bound_;     //< Best(=smallest) upper level value
+      Count       iteration_;            //< Iteration counter
+      Count       inner_iteration_;      //< Iteration counter of the inner (ADM) loop
+      Count       unimproved_obj_iteration_;  //< Iteration counter for constant ul objective
+      Real        iterates_dist_;        //< Max-norm distance of two consecutive iterates
+      bool        iterates_dist_valid_;  //< Whether the distance was measured this iteration
+      Status_Code status_code_;            //< Solution status
+      Real	  partial_minimum_tol_;  //< Tolerance for partial minimum indication
+      Real	  strong_duality_error_tol_; //< Tolerance for the strong duality error
+      Real	  rel_objective_tolerance_; //< Tolerance for the upper level objective
+      bool        terminate_first_feasible_; //< First bilevel feas. check flag
+      Real        initial_penalty_parameter_;  //< Penalty parameter of the PADM
+      Real        penalty_parameter_;    //< Penalty parameter of the PADM
+      Real        penalty_param_update_factor_; //< Penalty parameter update factor
+      bool        is_bilevel_feasible_;  //< Indicates bilevel feasibility
+      bool        is_partial_minimum_;   //< Indicates partial minimum
+      Count	  penalty_updates_;	//< Counts the penalty updates
+      bool        objective_cut_enabled_; //< Improvement phase via objective cut
+      Real        objective_cut_rel_eps_; //< Relative improvement required per round
+      Count       improvement_rounds_;  //< Counts the improvement rounds (objective cuts)
+      Real        lower_bound_;         //< Proven lower bound (HPR or cut certificate)
+      bool        has_lower_bound_;     //< Whether a valid lower bound is available
+      Real        last_cut_rhs_;        //< Rhs of the most recent objective cut
+      Count       stalled_penalty_updates_; //< Consecutive penalty updates without movement
+      bool        compute_hpr_bound_enabled_; //< Solve the HPR for a lower bound before the loop
+      Count       local_improvement_mode_; //< 0 = plain cut, 1 = box, 2 = pattern
+      bool        recover_localization_enabled_; //< Relax restrictions on infeasibility
+      Real        tr_radius_initial_;  //< Relative trust-region radius per round
+      Real        tr_radius_;          //< Current (possibly expanded) radius
+      Count       tr_expansions_;      //< Expansions in the current round
       //@}
 
       /** @name  Solved variable vectors. */
       //@{
-      Real_Vector M_solution_1st_prev;	//< Solution variables of 1st problem of iteration k-1
-      Real_Vector M_solution_2nd_prev;	//< Solution variables of 2nd problem of iteration k-1
-      Real_Vector M_incumbent_solution;	//< Best bilevel feasible solution of the 1st problem
-      Real_Vector M_incumbent_solution_2nd; //< Matching 2nd-problem (dual) solution
-      Real_Vector M_solution_at_penalty_update; //< 1st solution at the last penalty update
-      Real_Vector M_warmstart_2nd;      //< External dual warm start for the ADM loop
-      Real_Vector M_warmstart_1st;      //< External primal warm start (opens with the 2nd problem)
+      Real_Vector solution_1st_prev_;	//< Solution variables of 1st problem of iteration k-1
+      Real_Vector solution_2nd_prev_;	//< Solution variables of 2nd problem of iteration k-1
+      Real_Vector incumbent_solution_;	//< Best bilevel feasible solution of the 1st problem
+      Real_Vector incumbent_solution_2nd_; //< Matching 2nd-problem (dual) solution
+      Real_Vector solution_at_penalty_update_; //< 1st solution at the last penalty update
+      Real_Vector warmstart_2nd_;      //< External dual warm start for the ADM loop
+      Real_Vector warmstart_1st_;      //< External primal warm start (opens with the 2nd problem)
       //@}
 
       /// Portfolio sharing (null = standalone run). Set via setters after
       /// construction, so not touched by reset().
-      Shared_Incumbent<Real, Real_Vector>* M_shared_incumbent = nullptr;
-      bool M_quiet = false;  //< Suppress stdout (portfolio workers)
+      Shared_Incumbent<Real, Real_Vector>* shared_incumbent_ = nullptr;
+      bool quiet_ = false;  //< Suppress stdout (portfolio workers)
 
       /** @name  Time measurement. */
       //@{
-      Time_Point M_time_start;
-      Time_Point M_time_resume;
-      Time_Point M_time_end;
-      Time_Duration M_initial_solution_time;
-      Time_Duration M_solution_time;
-      Time_Duration M_gurobi_solution_time;
-      Time_Duration M_total_time;
+      Time_Point time_start_;
+      Time_Point time_resume_;
+      Time_Point time_end_;
+      Time_Duration initial_solution_time_;
+      Time_Duration solution_time_;
+      Time_Duration gurobi_solution_time_;
+      Time_Duration total_time_;
       //@}
 
     }; // class PadmHeuristic

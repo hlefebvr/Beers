@@ -56,20 +56,20 @@ namespace highs::bilevel
       reset()
 	override
       {
-	M_cuts_factor           = Real(-1);    // HiGHS does not have this
-	M_int_feas_tol		= Real(1e-6);  // HiGHS default mip_feasibility_tolerance
-	M_feasibility_tol	= Real(1e-7);  // HiGHS default primal_feasibility_tolerance
-	M_heuristic_time_perc   = Real(-1);    // HiGHS does not have a direct equivalent
-	M_pre_sos1_bigM         = Real(-1);    // HiGHS does not have this
+	cuts_factor_           = Real(-1);    // HiGHS does not have this
+	int_feas_tol_		= Real(1e-6);  // HiGHS default mip_feasibility_tolerance
+	feasibility_tol_	= Real(1e-7);  // HiGHS default primal_feasibility_tolerance
+	heuristic_time_perc_   = Real(-1);    // HiGHS does not have a direct equivalent
+	pre_sos1_bigM_         = Real(-1);    // HiGHS does not have this
 
-	M_presolve              = IntValue(1); // HiGHS default: on
-	M_cb_presolved_model    = IntValue(-1);// HiGHS does not have this
-	M_node_presolve         = IntValue(-1);// HiGHS does not have this
-	M_repeat_presolve       = IntValue(-1);// HiGHS does not have this
-	M_num_threads           = IntValue(0); // HiGHS default: automatic
-	M_numeric_focus		= IntValue(-1);// HiGHS does not have this
-	M_mip_focus		= IntValue(-1);// HiGHS does not have this
-	M_heuristic_node_freq   = IntValue(-1);// HiGHS does not have this
+	presolve_              = IntValue(1); // HiGHS default: on
+	cb_presolved_model_    = IntValue(-1);// HiGHS does not have this
+	node_presolve_         = IntValue(-1);// HiGHS does not have this
+	repeat_presolve_       = IntValue(-1);// HiGHS does not have this
+	num_threads_           = IntValue(0); // HiGHS default: automatic
+	numeric_focus_		= IntValue(-1);// HiGHS does not have this
+	mip_focus_		= IntValue(-1);// HiGHS does not have this
+	heuristic_node_freq_   = IntValue(-1);// HiGHS does not have this
 
 	return *this;
       } // reset
@@ -77,62 +77,62 @@ namespace highs::bilevel
 
       /** @name  Getter methods. */
       //@{
-      Real cuts_factor()         const override { return M_cuts_factor; }
-      Real int_feas_tol()	 const override { return M_int_feas_tol; }
-      Real feasibility_tol()	 const override { return M_feasibility_tol; }
-      Real heuristic_time_perc() const override { return M_heuristic_time_perc; }
-      Real pre_sos1_bigM()       const override { return M_pre_sos1_bigM; }
+      Real cuts_factor()         const override { return cuts_factor_; }
+      Real int_feas_tol()	 const override { return int_feas_tol_; }
+      Real feasibility_tol()	 const override { return feasibility_tol_; }
+      Real heuristic_time_perc() const override { return heuristic_time_perc_; }
+      Real pre_sos1_bigM()       const override { return pre_sos1_bigM_; }
 
-      IntValue presolve()            const override { return M_presolve; }
-      IntValue cb_presolved_model()  const override { return M_cb_presolved_model; }
-      IntValue node_presolve()       const override { return M_node_presolve; }
-      IntValue repeat_presolve()     const override { return M_repeat_presolve; }
-      IntValue num_threads()         const override { return M_num_threads; }
-      IntValue numeric_focus()	     const override { return M_numeric_focus; }
-      IntValue mip_focus()	     const override { return M_mip_focus; }
-      IntValue heuristic_node_freq() const override { return M_heuristic_node_freq; }
+      IntValue presolve()            const override { return presolve_; }
+      IntValue cb_presolved_model()  const override { return cb_presolved_model_; }
+      IntValue node_presolve()       const override { return node_presolve_; }
+      IntValue repeat_presolve()     const override { return repeat_presolve_; }
+      IntValue num_threads()         const override { return num_threads_; }
+      IntValue numeric_focus()	     const override { return numeric_focus_; }
+      IntValue mip_focus()	     const override { return mip_focus_; }
+      IntValue heuristic_node_freq() const override { return heuristic_node_freq_; }
       //@}
 
       /** @name  Setter methods. */
       //@{
       HGS_Options& cuts_factor(const Real& cuts_factor) override
-      { M_cuts_factor = cuts_factor; return *this; }
+      { cuts_factor_ = cuts_factor; return *this; }
 
       HGS_Options& int_feas_tol(const Real& int_feas_tol) override
-      { M_int_feas_tol = int_feas_tol; return *this; }
+      { int_feas_tol_ = int_feas_tol; return *this; }
 
       HGS_Options& feasibility_tol(const Real& feasibility_tol) override
-      { M_feasibility_tol = feasibility_tol; return *this; }
+      { feasibility_tol_ = feasibility_tol; return *this; }
 
       HGS_Options& heuristic_time_perc(const Real& heur_perc) override
-      { M_heuristic_time_perc = heur_perc; return *this; }
+      { heuristic_time_perc_ = heur_perc; return *this; }
 
       HGS_Options& pre_sos1_bigM(const Real& pre_sos1_bigM) override
-      { M_pre_sos1_bigM = pre_sos1_bigM; return *this; }
+      { pre_sos1_bigM_ = pre_sos1_bigM; return *this; }
 
       HGS_Options& presolve(const IntValue& presolve) override
-      { M_presolve = presolve; return *this; }
+      { presolve_ = presolve; return *this; }
 
       HGS_Options& cb_presolved_model(const IntValue& cb_pres_model) override
-      { M_cb_presolved_model = cb_pres_model; return *this; }
+      { cb_presolved_model_ = cb_pres_model; return *this; }
 
       HGS_Options& node_presolve(const IntValue& node_presolve) override
-      { M_node_presolve = node_presolve; return *this; }
+      { node_presolve_ = node_presolve; return *this; }
 
       HGS_Options& repeat_presolve(const IntValue& repeat_presolve) override
-      { M_repeat_presolve = repeat_presolve; return *this; }
+      { repeat_presolve_ = repeat_presolve; return *this; }
 
       HGS_Options& num_threads(const IntValue& num_threads) override
-      { M_num_threads = num_threads; return *this; }
+      { num_threads_ = num_threads; return *this; }
 
       HGS_Options& numeric_focus(const IntValue& numeric_focus) override
-      { M_numeric_focus = numeric_focus; return *this; }
+      { numeric_focus_ = numeric_focus; return *this; }
 
       HGS_Options& mip_focus(const IntValue& mip_focus) override
-      { M_mip_focus = mip_focus; return *this; }
+      { mip_focus_ = mip_focus; return *this; }
 
       HGS_Options& heuristic_node_freq(const IntValue& heur_freq) override
-      { M_heuristic_node_freq = heur_freq; return *this; }
+      { heuristic_node_freq_ = heur_freq; return *this; }
 
       //@}
 
@@ -140,32 +140,32 @@ namespace highs::bilevel
     private:
 
       /// blow up factor for solver-added cuts (unused in HiGHS)
-      Real M_cuts_factor;
+      Real cuts_factor_;
       /// integer feasibility tolerance
-      Real M_int_feas_tol;
+      Real int_feas_tol_;
       /// primal feasibility tolerance
-      Real M_feasibility_tol;
+      Real feasibility_tol_;
       /// heuristic time percentage (unused in HiGHS)
-      Real M_heuristic_time_perc;
+      Real heuristic_time_perc_;
       /// SOS1 presolve BigM (unused in HiGHS)
-      Real M_pre_sos1_bigM;
+      Real pre_sos1_bigM_;
 
       /// presolve flag (1 = on, 0 = off)
-      IntValue M_presolve;
+      IntValue presolve_;
       /// callback model flag (unused in HiGHS)
-      IntValue M_cb_presolved_model;
+      IntValue cb_presolved_model_;
       /// node presolve flag (unused in HiGHS)
-      IntValue M_node_presolve;
+      IntValue node_presolve_;
       /// repeat presolve flag (unused in HiGHS)
-      IntValue M_repeat_presolve;
+      IntValue repeat_presolve_;
       /// number of threads (0 = automatic)
-      IntValue M_num_threads;
+      IntValue num_threads_;
       /// numeric focus (unused in HiGHS)
-      IntValue M_numeric_focus;
+      IntValue numeric_focus_;
       /// MIP focus (unused in HiGHS)
-      IntValue M_mip_focus;
+      IntValue mip_focus_;
       /// heuristic node frequency (unused in HiGHS)
-      IntValue M_heuristic_node_freq;
+      IntValue heuristic_node_freq_;
 
 
       }; // class HGS_Options
