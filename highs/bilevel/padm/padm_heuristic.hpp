@@ -83,7 +83,7 @@ namespace highs::bilevel
 	  terminator_(),
 	  initial_solution_time_(Real(0)),
 	  solution_time_(Real(0)),
-	  gurobi_solution_time_(Real(0))
+	  subsolver_time_(Real(0))
       {
 	reset();
       }
@@ -228,10 +228,10 @@ namespace highs::bilevel
 	  {
 	    // update and solve 1st PADM problem
 	    problem_.update_1st(penalty_parameter_);
-	    Time_Point gurobi_time_start = std::chrono::system_clock::now();
+	    Time_Point solver_time_start = std::chrono::system_clock::now();
 	    MIP_Solver_Exit_Code exit_code_1st = problem_.solve_1st(remaining_time(options));
 	    status_code_ = padm_1st_exit_code_to_status_code(exit_code_1st);
-	    gurobi_solution_time_ += std::chrono::system_clock::now() - gurobi_time_start;
+	    subsolver_time_ += std::chrono::system_clock::now() - solver_time_start;
 
 	    // locality recovery: an infeasible 1st model under an active
 	    // trust region or pattern only means the restriction is too
@@ -271,10 +271,10 @@ namespace highs::bilevel
 
 	    // update and solve 2nd PADM problem
 	    problem_.update_2nd();
-	    gurobi_time_start = std::chrono::system_clock::now();
+	    solver_time_start = std::chrono::system_clock::now();
 	    MIP_Solver_Exit_Code exit_code_2nd = problem_.solve_2nd(remaining_time(options));
 	    status_code_ = padm_2nd_exit_code_to_status_code(exit_code_2nd);
-	    gurobi_solution_time_ += std::chrono::system_clock::now() - gurobi_time_start;
+	    subsolver_time_ += std::chrono::system_clock::now() - solver_time_start;
 
 	    // pattern recovery: fixed duals can make the dual model
 	    // infeasible (no certificate with that lambda pattern exists);
@@ -432,7 +432,7 @@ namespace highs::bilevel
       Time_Duration total_time()                const { return total_time_; }
       Time_Duration initial_solution_time()     const { return initial_solution_time_; }
       Time_Duration solution_time()             const { return solution_time_; }
-      Time_Duration mip_solver_time()           const { return gurobi_solution_time_; }
+      Time_Duration subsolver_time()           const { return subsolver_time_; }
       std::string   solver_name()               const { return problem_.solver_name(); }
       bool          is_partial_minimum()        const { return is_partial_minimum_; }
       bool          is_bilevel_feasible()       const { return is_bilevel_feasible_; }
@@ -749,7 +749,7 @@ namespace highs::bilevel
 	problem_.update_1st(Real(0));
 	Time_Point solver_time_start = std::chrono::system_clock::now();
 	MIP_Solver_Exit_Code exit_code = problem_.solve_1st(remaining_time(options));
-	gurobi_solution_time_ += std::chrono::system_clock::now() - solver_time_start;
+	subsolver_time_ += std::chrono::system_clock::now() - solver_time_start;
 
 	switch (exit_code)
 	  {
@@ -1016,7 +1016,7 @@ namespace highs::bilevel
       Time_Point time_end_;
       Time_Duration initial_solution_time_;
       Time_Duration solution_time_;
-      Time_Duration gurobi_solution_time_;
+      Time_Duration subsolver_time_;
       Time_Duration total_time_;
       //@}
 

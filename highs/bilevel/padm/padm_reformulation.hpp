@@ -942,7 +942,7 @@ namespace highs::bilevel
       } // build_2nd
 
 
-      /** @name  Filenames and Gurobi models init. */
+      /** @name  PADM models init. */
       //@{
       Highs model_1st_;
       Highs model_2nd_;
