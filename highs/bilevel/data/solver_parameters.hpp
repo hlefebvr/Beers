@@ -13,7 +13,7 @@
 // ------------------------------------------------------------------------------
 // class definitions
 // ------------------------------------------------------------------------------
-namespace bilevel_solver
+namespace highs::bilevel
 {
   namespace util
   {
@@ -50,7 +50,7 @@ namespace bilevel_solver
        CUTOFF,
       }; // Solver_Real_Param
   } // namespace util
-} // namespace bilevel_solver
+} // namespace highs::bilevel
 
 #endif // UTIL_SOLVER_PARAMETERS_CCT
 

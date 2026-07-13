@@ -30,7 +30,7 @@
 // class definitions
 // ----------------------------------------------------------------------------
 
-namespace bilevel_solver
+namespace highs::bilevel
 {
   namespace util
   {
@@ -79,7 +79,7 @@ namespace bilevel_solver
 	  {
 	    std::string e_where("AUX_FILE_PARSER");
 	    std::string e_msg("Couldn't open .aux file.");
-	    throw bilevel_solver::util::Default_Exception(e_where, e_msg);
+	    throw highs::bilevel::util::Default_Exception(e_where, e_msg);
 	  }
 
 	std::string line;
@@ -121,7 +121,7 @@ namespace bilevel_solver
 		  {
 		    std::string e_where("AUX_FILE_PARSER");
 		    std::string e_msg("Variable line must contain name and objective coefficient.");
-		    throw bilevel_solver::util::Default_Exception(e_where, e_msg);
+		    throw highs::bilevel::util::Default_Exception(e_where, e_msg);
 		  }
 		Real coeff = Real(0);
 		try
@@ -132,7 +132,7 @@ namespace bilevel_solver
 		  {
 		    std::string e_where("AUX_FILE_PARSER");
 		    std::string e_msg("Invalid objective coefficient in variable line.");
-		    throw bilevel_solver::util::Default_Exception(e_where, e_msg);
+		    throw highs::bilevel::util::Default_Exception(e_where, e_msg);
 		  }
 		tokens.pop_back();
 		std::string var_name;
@@ -171,7 +171,7 @@ namespace bilevel_solver
 		      {
 			std::string e_where("AUX_FILE_PARSER");
 			std::string e_msg("Missing value after @NUMVARS.");
-			throw bilevel_solver::util::Default_Exception(e_where, e_msg);
+			throw highs::bilevel::util::Default_Exception(e_where, e_msg);
 		      }
 		    while (!line.empty() && std::isspace(static_cast<unsigned char>(line.back()))) line.pop_back();
 		    start = 0;
@@ -186,13 +186,13 @@ namespace bilevel_solver
 		  {
 		    std::string e_where("AUX_FILE_PARSER");
 		    std::string e_msg("Invalid number after @NUMVARS.");
-		    throw bilevel_solver::util::Default_Exception(e_where, e_msg);
+		    throw highs::bilevel::util::Default_Exception(e_where, e_msg);
 		  }
 		if (N_seen)
 		  {
 		    std::string e_where("AUX_FILE_PARSER");
 		    std::string e_msg("Duplicate @NUMVARS.");
-		    throw bilevel_solver::util::Default_Exception(e_where, e_msg);
+		    throw highs::bilevel::util::Default_Exception(e_where, e_msg);
 		  }
 		N_seen = true;
 		continue;
@@ -212,7 +212,7 @@ namespace bilevel_solver
 		      {
 			std::string e_where("AUX_FILE_PARSER");
 			std::string e_msg("Missing value after @NUMCONSTRS.");
-			throw bilevel_solver::util::Default_Exception(e_where, e_msg);
+			throw highs::bilevel::util::Default_Exception(e_where, e_msg);
 		      }
 		    while (!line.empty() && std::isspace(static_cast<unsigned char>(line.back()))) line.pop_back();
 		    start = 0;
@@ -227,13 +227,13 @@ namespace bilevel_solver
 		  {
 		    std::string e_where("AUX_FILE_PARSER");
 		    std::string e_msg("Invalid number after @NUMCONSTRS.");
-		    throw bilevel_solver::util::Default_Exception(e_where, e_msg);
+		    throw highs::bilevel::util::Default_Exception(e_where, e_msg);
 		  }
 		if (M_seen)
 		  {
 		    std::string e_where("AUX_FILE_PARSER");
 		    std::string e_msg("Duplicate @NUMCONSTRS.");
-		    throw bilevel_solver::util::Default_Exception(e_where, e_msg);
+		    throw highs::bilevel::util::Default_Exception(e_where, e_msg);
 		  }
 		M_seen = true;
 		continue;
@@ -247,7 +247,7 @@ namespace bilevel_solver
 		    std::string e_msg = std::string("@NUMVARS and @NUMCONSTRS must appear before @VARSBEGIN. Missing: ");
 		    if (!N_seen) e_msg += "@NUMVARS ";
 		    if (!M_seen) e_msg += "@NUMCONSTRS";
-		    throw bilevel_solver::util::Default_Exception(e_where, e_msg);
+		    throw highs::bilevel::util::Default_Exception(e_where, e_msg);
 		  }
 		in_vars = true;
 		continue;
@@ -260,7 +260,7 @@ namespace bilevel_solver
 		    std::string e_msg = std::string("@NUMVARS and @NUMCONSTRS must appear before @CONSTRBEGIN. Missing: ");
 		    if (!N_seen) e_msg += "@NUMVARS ";
 		    if (!M_seen) e_msg += "@NUMCONSTRS";
-		    throw bilevel_solver::util::Default_Exception(e_where, e_msg);
+		    throw highs::bilevel::util::Default_Exception(e_where, e_msg);
 		  }
 		in_constr = true;
 		continue;
@@ -279,19 +279,19 @@ namespace bilevel_solver
 	  {
 	    std::string e_where("AUX_FILE_PARSER");
 	    std::string e_msg("Aux file must specify @NUMVARS and @NUMCONSTRS before variable and constraint sections.");
-	    throw bilevel_solver::util::Default_Exception(e_where, e_msg);
+	    throw highs::bilevel::util::Default_Exception(e_where, e_msg);
 	  }
 	if (Dimension(ll_var_names.size()) != N)
 	  {
 	    std::string e_where("AUX_FILE_PARSER");
 	    std::string e_msg("Number of variable names in @VARSBEGIN..@VARSEND does not match @NUMVARS.");
-	    throw bilevel_solver::util::Default_Exception(e_where, e_msg);
+	    throw highs::bilevel::util::Default_Exception(e_where, e_msg);
 	  }
 	if (Dimension(ll_constr_names.size()) != M)
 	  {
 	    std::string e_where("AUX_FILE_PARSER");
 	    std::string e_msg("Number of constraint names in @CONSTRBEGIN..@CONSTREND does not match @NUMCONSTRS.");
-	    throw bilevel_solver::util::Default_Exception(e_where, e_msg);
+	    throw highs::bilevel::util::Default_Exception(e_where, e_msg);
 	  }
 
 	AUX_Data<Real, IntValue, Dimension, Count> aux_data(N, M, ll_var_names, ll_constr_names, LO, OS);
@@ -300,7 +300,7 @@ namespace bilevel_solver
     };
 
   } // namespace util
-} // namespace bilevel_solver
+} // namespace highs::bilevel
 #endif // UTIL_AUX_FILE_PARSER_CCT
 
 // Local Variables:

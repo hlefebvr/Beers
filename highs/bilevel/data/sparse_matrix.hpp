@@ -24,7 +24,7 @@
 // class definitions
 // ----------------------------------------------------------------------------
 
-namespace bilevel_solver
+namespace highs::bilevel
 {
   namespace util
   {
@@ -225,7 +225,7 @@ namespace bilevel_solver
     }; // class Sparse_Matrix
 
   } // namespace util
-} // namespace bilevel_solver
+} // namespace highs::bilevel
 #endif // UTIL_SPARSE_MATRIX_CCT
 
 // Local Variables:

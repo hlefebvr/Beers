@@ -16,7 +16,7 @@
 #include <bilevel/core/basic_visitor.hpp>
 #include <bilevel/core/status_codes.hpp>
 
-namespace bilevel_solver
+namespace highs::bilevel
 {
   namespace highs_bilevel
   {
@@ -90,6 +90,6 @@ namespace bilevel_solver
     };
 
   } // namespace highs_bilevel
-} // namespace bilevel_solver
+} // namespace highs::bilevel
 
 #endif // HIGHS_BILEVEL_DEFAULT_VISITOR_CCT

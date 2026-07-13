@@ -28,7 +28,7 @@
 // ----------------------------------------------------------------------------
 
 
-namespace bilevel_solver
+namespace highs::bilevel
 {
   namespace util
   {
@@ -48,8 +48,8 @@ namespace bilevel_solver
       using Real_Vector  = std::vector<double>;
       using Char_Vector  = std::vector<char>;
 
-      using Instance_Data    = bilevel_solver::util::Instance_Data<double, int, int>;
-      using Solution_Handler = bilevel_solver::util::Solution_Handler;
+      using Instance_Data    = highs::bilevel::util::Instance_Data<double, int, int>;
+      using Solution_Handler = highs::bilevel::util::Solution_Handler;
       //@}
 
       /**
@@ -142,7 +142,7 @@ namespace bilevel_solver
 	     constr_idx < Index(data.num_primal_constraints);
 	     ++constr_idx)
 	  {
-	    Real slack = ::bilevel_solver::util::hgs_slack(model, constr_idx);
+	    Real slack = ::highs::bilevel::util::hgs_slack(model, constr_idx);
 	    Index dual_var_idx = first_dual_var_idx + constr_idx - data.ul_num_primal_constraints;
 	    if (violated(slack, solution[dual_var_idx], "constraint"))
 	      return false;
@@ -161,7 +161,7 @@ namespace bilevel_solver
 	  {
 	    Index dual_var_idx = first_dual_var_idx + data.ll_num_primal_constraints +
 	      bound_dual_pos++;
-	    Real lb = ::bilevel_solver::util::hgs_lb(model, ll_primal_var_idx);
+	    Real lb = ::highs::bilevel::util::hgs_lb(model, ll_primal_var_idx);
 	    Real var_slack = solution[ll_primal_var_idx] - lb;
 	    if (violated(var_slack, solution[dual_var_idx], "var lower bound"))
 	      return false;
@@ -173,7 +173,7 @@ namespace bilevel_solver
 	  {
 	    Index dual_var_idx = first_dual_var_idx + data.ll_num_primal_constraints +
 	      data.ll_num_var_with_lb + bound_dual_pos++;
-	    Real ub = ::bilevel_solver::util::hgs_ub(model, ll_primal_var_idx);
+	    Real ub = ::highs::bilevel::util::hgs_ub(model, ll_primal_var_idx);
 	    Real var_slack = solution[ll_primal_var_idx] - ub;
 	    if (violated(var_slack, solution[dual_var_idx], "var upper bound"))
 	      return false;
@@ -185,7 +185,7 @@ namespace bilevel_solver
     }; // struct Solution_Checker
 
   } // namespace util
-} // namespace bilevel_solver
+} // namespace highs::bilevel
 
 #endif // UTIL_SOLUTION_CHECKER_CCT
 

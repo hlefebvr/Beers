@@ -21,7 +21,7 @@
 // class definitions
 // ----------------------------------------------------------------------------
 
-namespace bilevel_solver
+namespace highs::bilevel
 {
   /**
    * @brief Abstract problem class.
@@ -72,7 +72,7 @@ namespace bilevel_solver
 
 
   }; // class Subsolver
-} // namespace bilevel_solver
+} // namespace highs::bilevel
 
 #endif // PROBLEM_CCT
 

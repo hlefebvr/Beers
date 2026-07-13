@@ -26,7 +26,7 @@
 // ----------------------------------------------------------------------------
 
 
-namespace bilevel_solver
+namespace highs::bilevel
 {
   namespace util
   {
@@ -49,7 +49,7 @@ namespace bilevel_solver
       using Index_Vector = std::vector<int>;
       using Char_Vector  = std::vector<char>;
 
-      using Instance_Data = bilevel_solver::util::Instance_Data<double, int, int>;
+      using Instance_Data = highs::bilevel::util::Instance_Data<double, int, int>;
       //@}
 
       /**
@@ -72,18 +72,18 @@ namespace bilevel_solver
 	       Real feasibility_tol=1e-6,
 	       Real bound_polishing_tol=1e-12)
       {
-	::bilevel_solver::util::hgs_param(model, Solver_Int_Param::SOLUTION_NUMBER, solution_number, false);
+	::highs::bilevel::util::hgs_param(model, Solver_Int_Param::SOLUTION_NUMBER, solution_number, false);
 
 	// query solution from Gurobi model
-	for (Index idx = 0; idx < ::bilevel_solver::util::hgs_num_vars(model); ++idx)
+	for (Index idx = 0; idx < ::highs::bilevel::util::hgs_num_vars(model); ++idx)
 	  {
 	    if (solution_number == 0)
 	      {
-		solution[idx] = ::bilevel_solver::util::hgs_x(model, idx);
+		solution[idx] = ::highs::bilevel::util::hgs_x(model, idx);
 	      }
 	    else
 	      {
-		solution[idx] = ::bilevel_solver::util::hgs_x(model, idx);
+		solution[idx] = ::highs::bilevel::util::hgs_x(model, idx);
 	      }
 	  }
 
@@ -93,8 +93,8 @@ namespace bilevel_solver
 	// polish integer linking variables
 	for (Index linking_var_idx : data.linking_vars_idxs)
 	  {
-	    char varType = ::bilevel_solver::util::hgs_vtype(model, linking_var_idx);
-	    if (varType == ::bilevel_solver::util::hgs_integer() || varType == ::bilevel_solver::util::hgs_binary())
+	    char varType = ::highs::bilevel::util::hgs_vtype(model, linking_var_idx);
+	    if (varType == ::highs::bilevel::util::hgs_integer() || varType == ::highs::bilevel::util::hgs_binary())
 	      {
 		Real solution_value = solution[linking_var_idx];
 		Real integer_diff = std::fabs(solution_value - std::round(solution_value));
@@ -112,7 +112,7 @@ namespace bilevel_solver
 	for (Index var_idx : data.ll_var_with_lb_idxs)
 	  {
 	    Real solution_value = solution[var_idx];
-	    Real lb_diff = solution_value - ::bilevel_solver::util::hgs_lb(model, var_idx);
+	    Real lb_diff = solution_value - ::highs::bilevel::util::hgs_lb(model, var_idx);
 	    // polish to lower bound
 	    if (lb_diff < -feasibility_tol)
 	      {
@@ -122,13 +122,13 @@ namespace bilevel_solver
 	      }
 	    else if (std::fabs(lb_diff) <= bound_polishing_tol)
 	      {
-		solution[var_idx] = ::bilevel_solver::util::hgs_lb(model, var_idx);
+		solution[var_idx] = ::highs::bilevel::util::hgs_lb(model, var_idx);
 	      }
 	  }
 	for (Index var_idx : data.ll_var_with_ub_idxs)
 	  {
 	    Real solution_value = solution[var_idx];
-	    Real ub_diff = ::bilevel_solver::util::hgs_ub(model, var_idx) - solution_value;
+	    Real ub_diff = ::highs::bilevel::util::hgs_ub(model, var_idx) - solution_value;
 	    if (ub_diff < -feasibility_tol)
 	      {
 		std::cout << "WARNING! Lower level variable " << var_idx
@@ -137,7 +137,7 @@ namespace bilevel_solver
 	      }
 	    else if (std::fabs(ub_diff) <= bound_polishing_tol)
 	      {
-		solution[var_idx] = ::bilevel_solver::util::hgs_ub(model, var_idx);
+		solution[var_idx] = ::highs::bilevel::util::hgs_ub(model, var_idx);
 	      }
 	  }
       }
@@ -259,7 +259,7 @@ namespace bilevel_solver
     }; // struct Solution_Handler
 
   } // namespace util
-} // namespace bilevel_solver
+} // namespace highs::bilevel
 
 #endif // UTIL_SOLUTION_HANDLER_CCT
 

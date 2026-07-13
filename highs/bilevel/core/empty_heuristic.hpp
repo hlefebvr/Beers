@@ -13,7 +13,7 @@
 // class definitions
 // ----------------------------------------------------------------------------
 
-namespace bilevel_solver
+namespace highs::bilevel
 {
 
   template<class T_Problem>
@@ -43,7 +43,7 @@ namespace bilevel_solver
 
   }; // class Empty_Heuristic
 
-} // namespace bilevel_solver
+} // namespace highs::bilevel
 
 #endif // Empty_HEURISTIC_CCT
 

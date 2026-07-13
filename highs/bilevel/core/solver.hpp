@@ -19,7 +19,7 @@
 #include <bilevel/core/options.hpp>
 #include <bilevel/core/default_visitor.hpp>
 
-namespace bilevel_solver
+namespace highs::bilevel
 {
   namespace highs_bilevel
   {
@@ -306,6 +306,6 @@ namespace bilevel_solver
     }; // class HiGHS_Bilevel_Solver
 
   } // namespace highs_bilevel
-} // namespace bilevel_solver
+} // namespace highs::bilevel
 
 #endif // HIGHS_BILEVEL_SOLVER_CCT

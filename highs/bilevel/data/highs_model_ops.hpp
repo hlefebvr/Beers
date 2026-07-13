@@ -2,7 +2,7 @@
 /// @file
 /// @brief  Free-function operations on a fork-native Highs / HighsLp.
 ///
-///         These replace the (now deleted) bilevel_solver::util::BilevelModel
+///         These replace the (now deleted) highs::bilevel::util::BilevelModel
 ///         facade.  Each hgs_* free function is the exact native Highs/HighsLp
 ///         operation the old wrapper method performed; overloads are keyed by
 ///         arity so a uniform `recv.Method(...)` -> `hgs_method(recv, ...)`
@@ -38,7 +38,7 @@
 #include <bilevel/data/solver_parameters.hpp>
 #include <bilevel/data/mip_solver_exit_codes.hpp>
 
-namespace bilevel_solver
+namespace highs::bilevel
 {
   namespace util
   {
@@ -61,7 +61,7 @@ namespace bilevel_solver
     inline void hgs_check(HighsStatus status, const char* where)
     {
       if (status == HighsStatus::kError)
-        throw bilevel_solver::util::Default_Exception(
+        throw highs::bilevel::util::Default_Exception(
           std::string("HGS_MODEL_OPS::") + where,
           "HiGHS returned an error status");
     }
@@ -144,7 +144,7 @@ namespace bilevel_solver
     {
       const HighsSolution& sol = m.getSolution();
       if (idx >= int(sol.col_value.size()))
-        throw bilevel_solver::util::Default_Exception("HGS_MODEL_OPS", "X: index out of range");
+        throw highs::bilevel::util::Default_Exception("HGS_MODEL_OPS", "X: index out of range");
       return sol.col_value[idx];
     }
 
@@ -372,7 +372,7 @@ namespace bilevel_solver
                                 int, const std::vector<int>&, const std::vector<int>&,
                                 const std::vector<double>&, char, double, std::string = "")
     {
-      throw bilevel_solver::util::Default_Exception(
+      throw highs::bilevel::util::Default_Exception(
         "HGS_MODEL_OPS", "addQConstr: HiGHS does not support quadratic constraints");
     }
 
@@ -481,18 +481,18 @@ namespace bilevel_solver
 
     inline void hgs_qconstr_num_nz(const Highs&, int, int&, int&)
     {
-      throw bilevel_solver::util::Default_Exception(
+      throw highs::bilevel::util::Default_Exception(
         "HGS_MODEL_OPS", "QConstrNumNZ: HiGHS does not support quadratic constraints");
     }
     inline void hgs_qlhs(const Highs&, int, int, std::vector<int>&, std::vector<double>&,
                          int, std::vector<int>&, std::vector<int>&, std::vector<double>&)
     {
-      throw bilevel_solver::util::Default_Exception(
+      throw highs::bilevel::util::Default_Exception(
         "HGS_MODEL_OPS", "QLHS: HiGHS does not support quadratic constraints");
     }
     inline char hgs_qcsense(const Highs&, int)
     {
-      throw bilevel_solver::util::Default_Exception(
+      throw highs::bilevel::util::Default_Exception(
         "HGS_MODEL_OPS", "QCSense: HiGHS does not support quadratic constraints");
     }
 
@@ -645,7 +645,7 @@ namespace bilevel_solver
         case HighsModelStatus::kSolveError:            return MIP_Solver_Exit_Code::NUMERIC;
         case HighsModelStatus::kUnknown:               return MIP_Solver_Exit_Code::SUBOPTIMAL;
         default:
-          throw bilevel_solver::util::Default_Exception(
+          throw highs::bilevel::util::Default_Exception(
             "HGS_MODEL_OPS",
             std::string("Unknown HiGHS model status = ")
               + std::to_string(static_cast<int>(status)));
@@ -659,7 +659,7 @@ namespace bilevel_solver
           char tmp_base[] = "/tmp/highs_mps_XXXXXX";
           int fd = mkstemp(tmp_base);
           if (fd == -1)
-            throw bilevel_solver::util::Default_Exception("HGS_MODEL_OPS::read", "mkstemp failed");
+            throw highs::bilevel::util::Default_Exception("HGS_MODEL_OPS::read", "mkstemp failed");
           ::close(fd);
           std::string tmp_file = std::string(tmp_base) + ".mps";
           std::string cmd = "gunzip -c " + filename + " > " + tmp_file;
@@ -667,7 +667,7 @@ namespace bilevel_solver
           if (rc != 0)
             {
               std::remove(tmp_base);
-              throw bilevel_solver::util::Default_Exception(
+              throw highs::bilevel::util::Default_Exception(
                 "HGS_MODEL_OPS::read", "gunzip failed for " + filename);
             }
           HighsStatus status = m.readModel(tmp_file);
@@ -759,6 +759,6 @@ namespace bilevel_solver
     }
 
   } // namespace util
-} // namespace bilevel_solver
+} // namespace highs::bilevel
 
 #endif // HIGHS_BILEVEL_DATA_HIGHS_MODEL_OPS_HPP

@@ -23,13 +23,13 @@
 #include <bilevel/data/instance_data.hpp>
 #include <bilevel/data/highs_model_ops.hpp>
 
-namespace bilevel_solver
+namespace highs::bilevel
 {
   namespace highs_bilevel
   {
     namespace strategy_cuts
     {
-      using Instance_Data = bilevel_solver::util::Instance_Data<double, int, int>;
+      using Instance_Data = highs::bilevel::util::Instance_Data<double, int, int>;
       // -----------------------------------------------------------------
       // Detected structure.  The lower level owns "influence" columns a_v
       // (weight w_v > 0 in the MAX-convention LL objective) and "gate"
@@ -128,7 +128,7 @@ namespace bilevel_solver
         for (Index r = 0; r < n_ll; ++r)
           {
             if (!Cr[r].empty() || Dr[r].size() != 3) continue;
-            if (::bilevel_solver::util::hgs_constr_sense(model, ul_row + r) != ::bilevel_solver::util::hgs_less_equal()) continue;
+            if (::highs::bilevel::util::hgs_constr_sense(model, ul_row + r) != ::highs::bilevel::util::hgs_less_equal()) continue;
             if (std::abs(rhs[r]) > eps) continue;
             Index head = Index(-1), tail = Index(-1), gate = Index(-1);
             bool shape = true;
@@ -183,8 +183,8 @@ namespace bilevel_solver
             {
               if (node_id.count(c) || is_gate[c]) continue;
               if (dl[c] <= eps) continue;
-              if (::bilevel_solver::util::hgs_lb(model, c) < -eps || ::bilevel_solver::util::hgs_lb(model, c) > eps ||
-                  std::abs(::bilevel_solver::util::hgs_ub(model, c) - Real(1)) > eps)
+              if (::highs::bilevel::util::hgs_lb(model, c) < -eps || ::highs::bilevel::util::hgs_lb(model, c) > eps ||
+                  std::abs(::highs::bilevel::util::hgs_ub(model, c) - Real(1)) > eps)
                 continue;
               bool caps_only = true;
               for (Index r : col_rows[c])
@@ -194,7 +194,7 @@ namespace bilevel_solver
                       std::abs(Dr[r][0].second - Real(1)) > eps ||
                       std::abs(Cr[r][0].second - Real(1)) > eps ||
                       std::abs(rhs[r] - Real(1)) > eps ||
-                      ::bilevel_solver::util::hgs_constr_sense(model, ul_row + r) != ::bilevel_solver::util::hgs_less_equal())
+                      ::highs::bilevel::util::hgs_constr_sense(model, ul_row + r) != ::highs::bilevel::util::hgs_less_equal())
                     {
                       caps_only = false;
                       break;
@@ -212,9 +212,9 @@ namespace bilevel_solver
         for (const auto& kv : node_id)
           {
             // a_v in [0,1] with positive LL weight
-            if (::bilevel_solver::util::hgs_lb(model, kv.first) < -eps ||
-                ::bilevel_solver::util::hgs_lb(model, kv.first) > eps ||
-                std::abs(::bilevel_solver::util::hgs_ub(model, kv.first) - Real(1)) > eps)
+            if (::highs::bilevel::util::hgs_lb(model, kv.first) < -eps ||
+                ::highs::bilevel::util::hgs_lb(model, kv.first) > eps ||
+                std::abs(::highs::bilevel::util::hgs_ub(model, kv.first) - Real(1)) > eps)
               return S;
             S.node_col[kv.second] = kv.first;
             S.node_w[kv.second]   = dl[kv.first];
@@ -223,8 +223,8 @@ namespace bilevel_solver
           if (is_gate[c])
             {
               // gates in [0, >= 1], no LL objective weight (checked above)
-              if (::bilevel_solver::util::hgs_lb(model, c) < -eps || ::bilevel_solver::util::hgs_lb(model, c) > eps ||
-                  ::bilevel_solver::util::hgs_ub(model, c) < Real(1) - eps)
+              if (::highs::bilevel::util::hgs_lb(model, c) < -eps || ::highs::bilevel::util::hgs_lb(model, c) > eps ||
+                  ::highs::bilevel::util::hgs_ub(model, c) < Real(1) - eps)
                 return S;
             }
 
@@ -239,7 +239,7 @@ namespace bilevel_solver
               if (node_id.count(e.first) || is_gate[e.first])
                 touches = true;
             if (!touches) continue;  // unrelated LL row: harmless
-            if (::bilevel_solver::util::hgs_constr_sense(model, ul_row + r) != ::bilevel_solver::util::hgs_less_equal())
+            if (::highs::bilevel::util::hgs_constr_sense(model, ul_row + r) != ::highs::bilevel::util::hgs_less_equal())
               return S;
             // cap row  a_v + y_p <= 1 ?
             if (Dr[r].size() == 1 && Cr[r].size() == 1 &&
@@ -249,7 +249,7 @@ namespace bilevel_solver
                 node_id.count(Dr[r][0].first))
               {
                 const Index y = Cr[r][0].first;
-                if (::bilevel_solver::util::hgs_lb(model, y) < -eps || ::bilevel_solver::util::hgs_ub(model, y) > Real(1) + eps)
+                if (::highs::bilevel::util::hgs_lb(model, y) < -eps || ::highs::bilevel::util::hgs_ub(model, y) > Real(1) + eps)
                   return S;
                 const int v = node_id[Dr[r][0].first];
                 if (S.node_y[v] != Index(-1)) return S;  // two caps
@@ -530,7 +530,7 @@ namespace bilevel_solver
         using Real  = double;
         using Index = int;
         using Count = int;
-        using Sparse_Vector = bilevel_solver::util::Sparse_Vector<double, int, int>;
+        using Sparse_Vector = highs::bilevel::util::Sparse_Vector<double, int, int>;
 
         const auto t0 = std::chrono::steady_clock::now();
         auto S = detect(kel, data);
@@ -549,21 +549,21 @@ namespace bilevel_solver
         const int max_iter = 400;
         for (int it = 0; it < max_iter; ++it)
           {
-            ::bilevel_solver::util::hgs_optimize(kel);
-            if (::bilevel_solver::util::hgs_status(kel) != MIP_Solver_Exit_Code::OPTIMAL)
+            ::highs::bilevel::util::hgs_optimize(kel);
+            if (::highs::bilevel::util::hgs_status(kel) != MIP_Solver_Exit_Code::OPTIMAL)
               {
                 std::cout << "[strat-cuts] kelley LP not optimal; stop\n";
                 break;
               }
-            bound = ::bilevel_solver::util::hgs_obj_val(kel);
+            bound = ::highs::bilevel::util::hgs_obj_val(kel);
             if (it == 0) bound0 = bound;
             std::vector<Real> yhat(n, Real(0));
             Real cur = Real(0);
             for (int v = 0; v < n; ++v)
               {
                 if (S.node_y[v] != Index(-1))
-                  yhat[v] = ::bilevel_solver::util::hgs_x(kel, S.node_y[v]);
-                cur += S.node_w[v] * ::bilevel_solver::util::hgs_x(kel, S.node_col[v]);
+                  yhat[v] = ::highs::bilevel::util::hgs_x(kel, S.node_y[v]);
+                cur += S.node_w[v] * ::highs::bilevel::util::hgs_x(kel, S.node_col[v]);
               }
             const auto sep = separate(S, yhat);
             if (sep.first - cur <=
@@ -588,10 +588,10 @@ namespace bilevel_solver
               row.add_entry(kv.first, kv.second);
             const std::string cname =
               "strat_cut_" + std::to_string(n_cuts);
-            ::bilevel_solver::util::hgs_add_constr(kel, row.num_nonzeros(), row.indices(), row.values(),
-                          ::bilevel_solver::util::hgs_greater_equal(), cut_rhs, cname);
-            ::bilevel_solver::util::hgs_add_constr(target, row.num_nonzeros(), row.indices(), row.values(),
-                             ::bilevel_solver::util::hgs_greater_equal(), cut_rhs, cname);
+            ::highs::bilevel::util::hgs_add_constr(kel, row.num_nonzeros(), row.indices(), row.values(),
+                          ::highs::bilevel::util::hgs_greater_equal(), cut_rhs, cname);
+            ::highs::bilevel::util::hgs_add_constr(target, row.num_nonzeros(), row.indices(), row.values(),
+                             ::highs::bilevel::util::hgs_greater_equal(), cut_rhs, cname);
             ++n_cuts;
             const Real elapsed = std::chrono::duration<Real>(
               std::chrono::steady_clock::now() - t0).count();
@@ -601,7 +601,7 @@ namespace bilevel_solver
                 break;
               }
           }
-        if (n_cuts > 0) ::bilevel_solver::util::hgs_update(target);
+        if (n_cuts > 0) ::highs::bilevel::util::hgs_update(target);
         const Real elapsed = std::chrono::duration<Real>(
           std::chrono::steady_clock::now() - t0).count();
         std::cout << "[strat-cuts] root bound " << bound0 << " -> " << bound
@@ -611,6 +611,6 @@ namespace bilevel_solver
 
     } // namespace strategy_cuts
   } // namespace highs_bilevel
-} // namespace bilevel_solver
+} // namespace highs::bilevel
 
 #endif // HIGHS_BILEVEL_STRATEGY_CUTS_CCT

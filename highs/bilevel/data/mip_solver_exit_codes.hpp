@@ -14,7 +14,7 @@
 // class definitions
 // ------------------------------------------------------------------------------
 
-namespace bilevel_solver
+namespace highs::bilevel
 {
   /// Exit codes
   enum class MIP_Solver_Exit_Code : unsigned int
@@ -38,7 +38,7 @@ namespace bilevel_solver
 
   }; // MIP_Solver_Exit_Code
 
-} // namespace bilevel_solver
+} // namespace highs::bilevel
 
 #endif // MIP_SOLVER_EXIT_CODES_CCT
 

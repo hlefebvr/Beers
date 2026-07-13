@@ -20,7 +20,7 @@
 #include <bilevel/padm/padm_heuristic.hpp>
 #include <bilevel/padm/shared_incumbent.hpp>
 
-namespace bilevel_solver
+namespace highs::bilevel
 {
   namespace padm_heuristic
   {
@@ -75,6 +75,6 @@ namespace bilevel_solver
       }
     };
   } // namespace padm_heuristic
-} // namespace bilevel_solver
+} // namespace highs::bilevel
 
 #endif // PADM_HEURISTIC_PADM_PORTFOLIO_CCT

@@ -33,7 +33,7 @@
 // class definitions
 // ----------------------------------------------------------------------------
 
-namespace bilevel_solver
+namespace highs::bilevel
 {
   namespace util
   {
@@ -61,10 +61,10 @@ namespace bilevel_solver
       using Char_Vector   = std::vector<char>;
       using String_Vector = std::vector<std::string>;
 
-      using Instance_Data   = bilevel_solver::util::Instance_Data<double, int, int>;
-      using Variable_Vector = bilevel_solver::util::Variable_Vector<double, int, int>;
-      using Sparse_Matrix   = bilevel_solver::util::Sparse_Matrix<double, int, int>;
-      using Sparse_Vector   = bilevel_solver::util::Sparse_Vector<double, int, int>;
+      using Instance_Data   = highs::bilevel::util::Instance_Data<double, int, int>;
+      using Variable_Vector = highs::bilevel::util::Variable_Vector<double, int, int>;
+      using Sparse_Matrix   = highs::bilevel::util::Sparse_Matrix<double, int, int>;
+      using Sparse_Vector   = highs::bilevel::util::Sparse_Vector<double, int, int>;
       //@}
 
       /**
@@ -89,9 +89,9 @@ namespace bilevel_solver
         M_constraints(model, data.A, data.B, data.a, data.constraint_sense, "upper_");
 
         // some sanity checks
-        ::bilevel_solver::util::hgs_update(model);
-        require(::bilevel_solver::util::hgs_num_vars(model) == data.num_primal_vars);
-        require(::bilevel_solver::util::hgs_num_constrs(model) == data.ul_num_primal_constraints);
+        ::highs::bilevel::util::hgs_update(model);
+        require(::highs::bilevel::util::hgs_num_vars(model) == data.num_primal_vars);
+        require(::highs::bilevel::util::hgs_num_constrs(model) == data.ul_num_primal_constraints);
 
         /// Cx_I + Dy <= b
         M_constraints(model, data.C, data.D, data.b, data.constraint_sense, "lower_");
@@ -106,11 +106,11 @@ namespace bilevel_solver
 	    M_quadratic_objective(model, data.Hu, data.Gu);
 	  }
 
-	::bilevel_solver::util::hgs_update(model);
+	::highs::bilevel::util::hgs_update(model);
 
         // some more sanity checks
-        require(::bilevel_solver::util::hgs_num_constrs(model) - data.ul_num_primal_constraints == data.ll_num_primal_constraints);
-        require(::bilevel_solver::util::hgs_num_constrs(model) == data.num_primal_constraints);
+        require(::highs::bilevel::util::hgs_num_constrs(model) - data.ul_num_primal_constraints == data.ll_num_primal_constraints);
+        require(::highs::bilevel::util::hgs_num_constrs(model) == data.num_primal_constraints);
 
       }
 
@@ -139,8 +139,8 @@ namespace bilevel_solver
         /// 0.5 * x^T H_u x + 0.5 * y^T G_u y
         M_quadratic_objective(upper_level_model, data.Hu, data.Gu);
 
-        ::bilevel_solver::util::hgs_update(upper_level_model);
-        require(::bilevel_solver::util::hgs_num_constrs(upper_level_model) == data.ul_num_primal_constraints);
+        ::highs::bilevel::util::hgs_update(upper_level_model);
+        require(::highs::bilevel::util::hgs_num_constrs(upper_level_model) == data.ul_num_primal_constraints);
 
       } // upper_level
 
@@ -175,10 +175,10 @@ namespace bilevel_solver
 	  }
 
         // set lower level to maximization
-        ::bilevel_solver::util::hgs_model_sense(lower_level_model, ::bilevel_solver::util::hgs_maximize());
+        ::highs::bilevel::util::hgs_model_sense(lower_level_model, ::highs::bilevel::util::hgs_maximize());
 
-        ::bilevel_solver::util::hgs_update(lower_level_model);
-        require(::bilevel_solver::util::hgs_num_constrs(lower_level_model) == data.ll_num_primal_constraints);
+        ::highs::bilevel::util::hgs_update(lower_level_model);
+        require(::highs::bilevel::util::hgs_num_constrs(lower_level_model) == data.ll_num_primal_constraints);
 
       } // lower_level
 
@@ -206,7 +206,7 @@ namespace bilevel_solver
         // this avoids using additional dual variables mu
         M_ll_stationarity_constraints(model, data, first_dual_var_idx);
 
-        ::bilevel_solver::util::hgs_update(model);
+        ::highs::bilevel::util::hgs_update(model);
 
       }
 
@@ -236,7 +236,7 @@ namespace bilevel_solver
 	// Gl mu + D^T lambda = dl
 	M_ll_dual_constraints(model, data, first_dual_var_idx);
 
-        ::bilevel_solver::util::hgs_update(model);
+        ::highs::bilevel::util::hgs_update(model);
 
       }
 
@@ -266,7 +266,7 @@ namespace bilevel_solver
                                              first_dual_var_idx,
                                              first_compl_bin_var_idx,
                                              big_m);
-	::bilevel_solver::util::hgs_update(model);
+	::highs::bilevel::util::hgs_update(model);
       }
 
       /**
@@ -308,7 +308,7 @@ namespace bilevel_solver
 	    Index primal_var_idx = data.ll_var_with_lb_idxs[ll_var_with_lb_count];
 	    Index dual_var_idx = first_dual_var_idx + data.ll_num_primal_constraints +
 	      ll_var_with_lb_count;
-	    Real coeff = ::bilevel_solver::util::hgs_lb(model, primal_var_idx);
+	    Real coeff = ::highs::bilevel::util::hgs_lb(model, primal_var_idx);
 	    if (coeff != 0.0)
 	      {
 		linear_cut_coeffs.add_entry(dual_var_idx, coeff);
@@ -322,7 +322,7 @@ namespace bilevel_solver
 	    Index primal_var_idx = data.ll_var_with_ub_idxs[ll_var_with_ub_count];
 	    Index dual_var_idx = first_dual_var_idx + data.ll_num_primal_constraints +
 	      data.ll_num_var_with_lb + ll_var_with_ub_count;
-	    Real coeff = -::bilevel_solver::util::hgs_ub(model, primal_var_idx);
+	    Real coeff = -::highs::bilevel::util::hgs_ub(model, primal_var_idx);
 	    if (coeff != 0.0)
 	      {
 		linear_cut_coeffs.add_entry(dual_var_idx, coeff);
@@ -351,13 +351,13 @@ namespace bilevel_solver
       	  }
 
 	// add quadratic terms
-	::bilevel_solver::util::hgs_add_qconstr(model, linear_cut_coeffs.num_nonzeros(),
+	::highs::bilevel::util::hgs_add_qconstr(model, linear_cut_coeffs.num_nonzeros(),
 			 linear_cut_coeffs.indices(),
 			 linear_cut_coeffs.values(),
 			 num_qnz, q_row_var_idxs, q_col_var_idxs, q_coeffs,
-			 ::bilevel_solver::util::hgs_greater_equal(), Real(0) - rhs_epsilon, "strong_duality_inequality");
+			 ::highs::bilevel::util::hgs_greater_equal(), Real(0) - rhs_epsilon, "strong_duality_inequality");
 
-	::bilevel_solver::util::hgs_update(model);
+	::highs::bilevel::util::hgs_update(model);
       }  // lower_level_strong_duality_inequality_nonconvex
 
 
@@ -416,7 +416,7 @@ namespace bilevel_solver
 	    Index primal_var_idx = data.ll_var_with_lb_idxs[ll_var_with_lb_count];
 	    Index dual_var_idx = first_dual_var_idx + data.ll_num_primal_constraints +
 	      ll_var_with_lb_count;
-	    Real coeff = ::bilevel_solver::util::hgs_lb(model, primal_var_idx);
+	    Real coeff = ::highs::bilevel::util::hgs_lb(model, primal_var_idx);
 	    if (coeff != 0.0)
 	      {
 		linear_cut_coeffs.add_entry(dual_var_idx, coeff);
@@ -430,7 +430,7 @@ namespace bilevel_solver
 	    Index primal_var_idx = data.ll_var_with_ub_idxs[ll_var_with_ub_count];
 	    Index dual_var_idx = first_dual_var_idx + data.ll_num_primal_constraints +
 	      data.ll_num_var_with_lb + ll_var_with_ub_count;
-	    Real coeff = -::bilevel_solver::util::hgs_ub(model, primal_var_idx);
+	    Real coeff = -::highs::bilevel::util::hgs_ub(model, primal_var_idx);
 	    if (coeff != 0.0)
 	      {
 		linear_cut_coeffs.add_entry(dual_var_idx, coeff);
@@ -443,13 +443,13 @@ namespace bilevel_solver
 	Index_Vector q_col_var_idxs = data.Gl.cols();
 	Real_Vector q_coeffs = data.Gl.values();
 
-	::bilevel_solver::util::hgs_add_qconstr(model, linear_cut_coeffs.num_nonzeros(),
+	::highs::bilevel::util::hgs_add_qconstr(model, linear_cut_coeffs.num_nonzeros(),
 			 linear_cut_coeffs.indices(),
 			 linear_cut_coeffs.values(),
 			 num_qnz, q_row_var_idxs, q_col_var_idxs, q_coeffs,
-			 ::bilevel_solver::util::hgs_greater_equal(), Real(0) - rhs_epsilon, "strong_duality_inequality");
+			 ::highs::bilevel::util::hgs_greater_equal(), Real(0) - rhs_epsilon, "strong_duality_inequality");
 
-	::bilevel_solver::util::hgs_update(model);
+	::highs::bilevel::util::hgs_update(model);
       }  // lower_level_strong_duality_inequality
 
 
@@ -472,15 +472,15 @@ namespace bilevel_solver
                                                   Real big_m)
       {
         M_binary_linking_variables_and_constraints(model, data.linking_vars_idxs);
-        ::bilevel_solver::util::hgs_update(model);
+        ::highs::bilevel::util::hgs_update(model);
 
-        first_aux_cont_var_idx = ::bilevel_solver::util::hgs_num_vars(model);
+        first_aux_cont_var_idx = ::highs::bilevel::util::hgs_num_vars(model);
         M_linearization_binary_cont_products(model,
                                              data,
                                              first_dual_var_idx,
                                              first_binary_linking_var_idx,
                                              big_m);
-        ::bilevel_solver::util::hgs_update(model);
+        ::highs::bilevel::util::hgs_update(model);
       }  // int_link_dual_lower_level_var_linearization
 
 
@@ -502,8 +502,8 @@ namespace bilevel_solver
                                Index& lin_sd_var_idx)
       {
         // add auxiliary variable z
-        lin_sd_var_idx = ::bilevel_solver::util::hgs_num_vars(model);
-        ::bilevel_solver::util::hgs_add_var(model, -::bilevel_solver::util::hgs_infinity(), ::bilevel_solver::util::hgs_infinity(), 0.0, ::bilevel_solver::util::hgs_continuous(), std::string("lin_sd"));
+        lin_sd_var_idx = ::highs::bilevel::util::hgs_num_vars(model);
+        ::highs::bilevel::util::hgs_add_var(model, -::highs::bilevel::util::hgs_infinity(), ::highs::bilevel::util::hgs_infinity(), 0.0, ::highs::bilevel::util::hgs_continuous(), std::string("lin_sd"));
 
         // set up indices and values vectors
         Index_Vector indices;
@@ -547,7 +547,7 @@ namespace bilevel_solver
              ++ll_var_with_lb_count)
           {
             Index primal_var_idx = data.ll_var_with_lb_idxs[ll_var_with_lb_count];
-            Real coeff = ::bilevel_solver::util::hgs_lb(model, primal_var_idx);
+            Real coeff = ::highs::bilevel::util::hgs_lb(model, primal_var_idx);
             Index dual_var_idx = first_dual_var_idx + data.ll_num_primal_constraints +
               ll_var_with_lb_count;
             if (coeff != 0.0)
@@ -561,7 +561,7 @@ namespace bilevel_solver
              ++ll_var_with_ub_count)
           {
             Index primal_var_idx = data.ll_var_with_ub_idxs[ll_var_with_ub_count];
-            Real coeff = -::bilevel_solver::util::hgs_ub(model, primal_var_idx);
+            Real coeff = -::highs::bilevel::util::hgs_ub(model, primal_var_idx);
             Index dual_var_idx = first_dual_var_idx + data.ll_num_primal_constraints +
               data.ll_num_var_with_lb + ll_var_with_ub_count;
             if (coeff != 0.0)
@@ -576,10 +576,10 @@ namespace bilevel_solver
         indices.push_back(lin_sd_var_idx);
 
         // add constraint
-        ::bilevel_solver::util::hgs_add_constr(model, coeffs.size(), indices, coeffs, ::bilevel_solver::util::hgs_equal(), 0, "lin_sd_constraint");
+        ::highs::bilevel::util::hgs_add_constr(model, coeffs.size(), indices, coeffs, ::highs::bilevel::util::hgs_equal(), 0, "lin_sd_constraint");
 
         // update the model
-        ::bilevel_solver::util::hgs_update(model);
+        ::highs::bilevel::util::hgs_update(model);
       } // linear_sd_cut_constraint
 
 
@@ -595,8 +595,8 @@ namespace bilevel_solver
       num_required_binaries(const Highs& model,
                             const Index var_idx)
       {
-        Real lb = ::bilevel_solver::util::hgs_lb(model, var_idx);
-        Real ub = ::bilevel_solver::util::hgs_ub(model, var_idx);
+        Real lb = ::highs::bilevel::util::hgs_lb(model, var_idx);
+        Real ub = ::highs::bilevel::util::hgs_ub(model, var_idx);
         // only works for lb >= 0 and ub >= 0
         ensure(lb >= 0);
         ensure(ub >= lb);
@@ -621,8 +621,8 @@ namespace bilevel_solver
       M_variables(Highs& model,
                   const Variable_Vector& vars)
       {
-        ::bilevel_solver::util::hgs_add_vars(model, vars.size(), vars.lbs(), vars.ubs(), vars.types(), vars.names());
-        ::bilevel_solver::util::hgs_update(model);
+        ::highs::bilevel::util::hgs_add_vars(model, vars.size(), vars.lbs(), vars.ubs(), vars.types(), vars.names());
+        ::highs::bilevel::util::hgs_update(model);
       } // variables(...)
 
 
@@ -651,7 +651,7 @@ namespace bilevel_solver
 	// init the global constraint index here once and
 	// then count it manually since I do not update
 	// the model after every added constraint
-	Index global_constr_idx = ::bilevel_solver::util::hgs_num_constrs(model);
+	Index global_constr_idx = ::highs::bilevel::util::hgs_num_constrs(model);
 
 	// get all unique row idxs
 	// @todo: this can be improved maybe?!
@@ -730,7 +730,7 @@ namespace bilevel_solver
 	  }
 	ensure(xy_senses.size() == xy_rhs.size());
 	ensure(xy_senses.size() == xy_row_begin.size());
-	::bilevel_solver::util::hgs_add_constrs(model, xy_senses.size(), total_size, xy_row_begin, xy_cols,
+	::highs::bilevel::util::hgs_add_constrs(model, xy_senses.size(), total_size, xy_row_begin, xy_cols,
 			 xy_coeffs, xy_senses, xy_rhs, names);
 
       } // constraints(...)
@@ -748,7 +748,7 @@ namespace bilevel_solver
                          const Sparse_Vector& x_coeffs,
                          const Sparse_Vector& y_coeffs)
       {
-        Dimension num_vars = ::bilevel_solver::util::hgs_num_vars(model);
+        Dimension num_vars = ::highs::bilevel::util::hgs_num_vars(model);
         Real_Vector coeffs(num_vars, 0);
         for (Count pos = 0; pos < x_coeffs.num_nonzeros(); pos++)
           {
@@ -762,7 +762,7 @@ namespace bilevel_solver
             Real coeff    = y_coeffs.value(pos);
             coeffs[var_idx] = coeff;
           }
-        ::bilevel_solver::util::hgs_obj_coeffs(model, coeffs);
+        ::highs::bilevel::util::hgs_obj_coeffs(model, coeffs);
         return coeffs;
       } // linear_objective
 
@@ -777,7 +777,7 @@ namespace bilevel_solver
       M_linear_objective(Highs& model,
                          const Sparse_Vector& x_coeffs)
       {
-        const Dimension num_vars = ::bilevel_solver::util::hgs_num_vars(model);
+        const Dimension num_vars = ::highs::bilevel::util::hgs_num_vars(model);
         Real_Vector coeffs(num_vars, 0);
         for (Count pos = 0; pos < x_coeffs.num_nonzeros(); ++pos)
           {
@@ -785,7 +785,7 @@ namespace bilevel_solver
             Real coeff = x_coeffs.value(pos);
             coeffs[var_idx] = coeff;
           }
-        ::bilevel_solver::util::hgs_obj_coeffs(model, coeffs);
+        ::highs::bilevel::util::hgs_obj_coeffs(model, coeffs);
         return coeffs;
       } // linear_objective
 
@@ -807,7 +807,7 @@ namespace bilevel_solver
 	// see, e.g. CPXXcopyquad documentation
 
         // first, delete quadratic objective
-        ::bilevel_solver::util::hgs_remove_qobj(model);
+        ::highs::bilevel::util::hgs_remove_qobj(model);
         // build 0.5 * Matrix
         Real_Vector x_values = x_mat.values();
         std::transform(x_values.begin(), x_values.end(), x_values.begin(),
@@ -817,8 +817,8 @@ namespace bilevel_solver
                        std::bind(std::multiplies<Real>(),std::placeholders::_1, 0.5));
 
         // add terms
-        ::bilevel_solver::util::hgs_add_qobj_coeffs(model, x_mat.rows(), x_mat.cols(), x_values);
-        ::bilevel_solver::util::hgs_add_qobj_coeffs(model, y_mat.rows(), y_mat.cols(), y_values);
+        ::highs::bilevel::util::hgs_add_qobj_coeffs(model, x_mat.rows(), x_mat.cols(), x_values);
+        ::highs::bilevel::util::hgs_add_qobj_coeffs(model, y_mat.rows(), y_mat.cols(), y_values);
       }
 
 
@@ -838,14 +838,14 @@ namespace bilevel_solver
           {
             char constr_sense = data.constraint_sense[row_idx];
             std::string var_name = std::string("lambda_") + std::to_string(row_idx);
-            if (constr_sense == ::bilevel_solver::util::hgs_less_equal())
+            if (constr_sense == ::highs::bilevel::util::hgs_less_equal())
               {
-                ::bilevel_solver::util::hgs_add_var(model, 0.0, ::bilevel_solver::util::hgs_infinity(), 0.0, ::bilevel_solver::util::hgs_continuous(), var_name);
+                ::highs::bilevel::util::hgs_add_var(model, 0.0, ::highs::bilevel::util::hgs_infinity(), 0.0, ::highs::bilevel::util::hgs_continuous(), var_name);
               }
             else
               {
-                ensure(constr_sense == ::bilevel_solver::util::hgs_equal());
-                ::bilevel_solver::util::hgs_add_var(model, -::bilevel_solver::util::hgs_infinity(), ::bilevel_solver::util::hgs_infinity(), 0.0, ::bilevel_solver::util::hgs_continuous(), var_name);
+                ensure(constr_sense == ::highs::bilevel::util::hgs_equal());
+                ::highs::bilevel::util::hgs_add_var(model, -::highs::bilevel::util::hgs_infinity(), ::highs::bilevel::util::hgs_infinity(), 0.0, ::highs::bilevel::util::hgs_continuous(), var_name);
               }
           }
       } // ll_dual_variables_for_primal_constraints
@@ -866,13 +866,13 @@ namespace bilevel_solver
           {
             std::string primal_var_name = data.primal_vars.name(var_idx);
             std::string var_name = std::string("lambda_lb_") + primal_var_name;
-            ::bilevel_solver::util::hgs_add_var(model, 0.0, ::bilevel_solver::util::hgs_infinity(), 0.0, ::bilevel_solver::util::hgs_continuous(), var_name);
+            ::highs::bilevel::util::hgs_add_var(model, 0.0, ::highs::bilevel::util::hgs_infinity(), 0.0, ::highs::bilevel::util::hgs_continuous(), var_name);
           }
         for (Index var_idx : data.ll_var_with_ub_idxs)
           {
             std::string primal_var_name = data.primal_vars.name(var_idx);
             std::string var_name = std::string("lambda_ub_") + primal_var_name;
-            ::bilevel_solver::util::hgs_add_var(model, 0.0, ::bilevel_solver::util::hgs_infinity(), 0.0, ::bilevel_solver::util::hgs_continuous(), var_name);
+            ::highs::bilevel::util::hgs_add_var(model, 0.0, ::highs::bilevel::util::hgs_infinity(), 0.0, ::highs::bilevel::util::hgs_continuous(), var_name);
           }
       } // ll_dual_variables_for_primal_var_bounds
 
@@ -894,7 +894,7 @@ namespace bilevel_solver
             std::string var_name = std::string("mu_for_") + std::to_string(ll_primal_var_idx);
             Real lb = -data.primal_vars.ub(ll_primal_var_idx);
             Real ub = -data.primal_vars.lb(ll_primal_var_idx);
-            ::bilevel_solver::util::hgs_add_var(model, lb, ub, 0.0, ::bilevel_solver::util::hgs_continuous(), var_name);
+            ::highs::bilevel::util::hgs_add_var(model, lb, ub, 0.0, ::highs::bilevel::util::hgs_continuous(), var_name);
           }
       }
 
@@ -987,7 +987,7 @@ namespace bilevel_solver
 	    Count numnz = coeffs.size();
 	    Real rhs = rhs_vector[ll_primal_var_idx - data.ul_num_primal_vars];
 	    std::string name = "stationarity_constr_for_var_" + std::to_string(ll_primal_var_idx);
-	    ::bilevel_solver::util::hgs_add_constr(model, numnz, vars, coeffs, ::bilevel_solver::util::hgs_equal(), rhs, name);
+	    ::highs::bilevel::util::hgs_add_constr(model, numnz, vars, coeffs, ::highs::bilevel::util::hgs_equal(), rhs, name);
 	  }
 
       } // ll_dual_constraints
@@ -1066,7 +1066,7 @@ namespace bilevel_solver
 	    Count numnz = coeffs.size();
 	    Real rhs = rhs_vector[ll_primal_var_idx - data.ul_num_primal_vars];
 	    std::string name = "stationarity_constr_for_var_" + std::to_string(ll_primal_var_idx);
-	    ::bilevel_solver::util::hgs_add_constr(model, numnz, vars, coeffs, ::bilevel_solver::util::hgs_equal(), rhs, name);
+	    ::highs::bilevel::util::hgs_add_constr(model, numnz, vars, coeffs, ::highs::bilevel::util::hgs_equal(), rhs, name);
 	  }
 
       } // stationarity_constraints
@@ -1084,11 +1084,11 @@ namespace bilevel_solver
       {
         // init the global var index here once and update it manually
         // because constraints are added on the fly without updating the model
-        Index global_var_idx = ::bilevel_solver::util::hgs_num_vars(model);
+        Index global_var_idx = ::highs::bilevel::util::hgs_num_vars(model);
 
       	for (Index linking_var_idx : linking_vars_idxs)
       	  {
-            require(::bilevel_solver::util::hgs_lb(model, linking_var_idx) == 0.0);
+            require(::highs::bilevel::util::hgs_lb(model, linking_var_idx) == 0.0);
             // stuff for the constraint
             Real_Vector constraint_coeffs;
             Index_Vector constraint_idxs;
@@ -1098,10 +1098,10 @@ namespace bilevel_solver
               {
                 // add variable
                 std::string var_name;
-                std::string primal_var_name = ::bilevel_solver::util::hgs_var_name(model, linking_var_idx);
+                std::string primal_var_name = ::highs::bilevel::util::hgs_var_name(model, linking_var_idx);
                 var_name += "binary_for_integer_linking_var_" +\
                   primal_var_name + "_" + std::to_string(r);
-                ::bilevel_solver::util::hgs_add_var(model, 0.0, 1.0, 0.0, ::bilevel_solver::util::hgs_binary(), var_name);
+                ::highs::bilevel::util::hgs_add_var(model, 0.0, 1.0, 0.0, ::highs::bilevel::util::hgs_binary(), var_name);
 
                 // handle constraint on the fly
                 Real coeff = pow(2,r-1);
@@ -1114,8 +1114,8 @@ namespace bilevel_solver
             constraint_coeffs.push_back(-1);
             constraint_idxs.push_back(linking_var_idx);
             std::string constr_name = "Link_int_to_bin_for_" + std::to_string(linking_var_idx);
-            ::bilevel_solver::util::hgs_add_constr(model, constraint_coeffs.size(), constraint_idxs, constraint_coeffs,
-                            ::bilevel_solver::util::hgs_equal(), 0.0, constr_name);
+            ::highs::bilevel::util::hgs_add_constr(model, constraint_coeffs.size(), constraint_idxs, constraint_coeffs,
+                            ::highs::bilevel::util::hgs_equal(), 0.0, constr_name);
       	  }
       } // binary_linking_variables_and_constraints
 
@@ -1137,7 +1137,7 @@ namespace bilevel_solver
 
       {
         // I need to track them since I do not update the model after each added variable
-        Index global_var_idx = ::bilevel_solver::util::hgs_num_vars(model);
+        Index global_var_idx = ::highs::bilevel::util::hgs_num_vars(model);
 
         Index_Vector linking_vars_idxs = data.C.unique_cols();
         // get all columns of C
@@ -1159,7 +1159,7 @@ namespace bilevel_solver
                 /// add an aux. continuous variable
                 std::string var_name = "aux_cont_var_for_" + std::to_string(linking_var_idx) +\
                   "_" + std::to_string(r);
-                ::bilevel_solver::util::hgs_add_var(model, -::bilevel_solver::util::hgs_infinity(), ::bilevel_solver::util::hgs_infinity(), 0.0, ::bilevel_solver::util::hgs_continuous(), var_name);
+                ::highs::bilevel::util::hgs_add_var(model, -::highs::bilevel::util::hgs_infinity(), ::highs::bilevel::util::hgs_infinity(), 0.0, ::highs::bilevel::util::hgs_continuous(), var_name);
                 const Index aux_var_idx = global_var_idx;
 
                 /// add four constraints for each variable
@@ -1169,7 +1169,7 @@ namespace bilevel_solver
                 //// 1. constraint: w_jr <= ub * binary
                 Index_Vector idxs_st_constraint = {aux_var_idx, bin_link_var_idx};
                 Real_Vector coeffs_st_constraint = {Real(1.0), -big_m};
-                ::bilevel_solver::util::hgs_add_constr(model, 2, idxs_st_constraint, coeffs_st_constraint, ::bilevel_solver::util::hgs_less_equal(), 0.0);
+                ::highs::bilevel::util::hgs_add_constr(model, 2, idxs_st_constraint, coeffs_st_constraint, ::highs::bilevel::util::hgs_less_equal(), 0.0);
 
                 //// 2. constraint: w_jr <= sum_over_i (Cij * lambda_i) + lb * (binary - 1)
                 ///// w_jr
@@ -1189,15 +1189,15 @@ namespace bilevel_solver
                 coeffs_nd_constraint.push_back(big_m);
                 ///// rhs = -lb = bigM
                 //// add constraint
-                ::bilevel_solver::util::hgs_add_constr(model, coeffs_nd_constraint.size(),
+                ::highs::bilevel::util::hgs_add_constr(model, coeffs_nd_constraint.size(),
                                 idxs_nd_constraint,
                                 coeffs_nd_constraint,
-                                ::bilevel_solver::util::hgs_less_equal(), big_m);
+                                ::highs::bilevel::util::hgs_less_equal(), big_m);
 
                 //// 3. constraint: w_jr >= lb * binary
                 Index_Vector idxs_rd_constraint = {aux_var_idx, bin_link_var_idx};
                 Real_Vector  coeffs_rd_constraint = {Real(1.0), big_m};
-                ::bilevel_solver::util::hgs_add_constr(model, 2, idxs_rd_constraint, coeffs_rd_constraint, ::bilevel_solver::util::hgs_greater_equal(), 0.0);
+                ::highs::bilevel::util::hgs_add_constr(model, 2, idxs_rd_constraint, coeffs_rd_constraint, ::highs::bilevel::util::hgs_greater_equal(), 0.0);
 
                 //// 4. constraint: w_jr >= sum_over_i (Cij * lambda_i) + ub * (binary - 1)
                 ///// w_jr
@@ -1217,10 +1217,10 @@ namespace bilevel_solver
                 coeffs_th_constraint.push_back(-big_m);
                 ///// rhs = -ub
                 //// add constraint
-                ::bilevel_solver::util::hgs_add_constr(model, coeffs_th_constraint.size(),
+                ::highs::bilevel::util::hgs_add_constr(model, coeffs_th_constraint.size(),
                                 idxs_th_constraint,
                                 coeffs_th_constraint,
-                                ::bilevel_solver::util::hgs_greater_equal(), -big_m);
+                                ::highs::bilevel::util::hgs_greater_equal(), -big_m);
 
                 ++binary_linking_vars_count;
                 ++global_var_idx;
@@ -1244,7 +1244,7 @@ namespace bilevel_solver
               const Real rhs,
               std::string name = "user_cut")
       {
-        ::bilevel_solver::util::hgs_add_constr(model, cut_coeffs.num_nonzeros(), cut_coeffs.indices(),
+        ::highs::bilevel::util::hgs_add_constr(model, cut_coeffs.num_nonzeros(), cut_coeffs.indices(),
                         cut_coeffs.values(), sign, rhs, name);
       }
 
@@ -1268,19 +1268,19 @@ namespace bilevel_solver
           // for inequalities. But this makes it easier to track the indices.
           // The preprocessing will get rid of the additional variables (that do not
           // appear in any constraint...)
-          ::bilevel_solver::util::hgs_add_var(model, 0.0, 1.0, 0.0, ::bilevel_solver::util::hgs_binary(), var_name);
+          ::highs::bilevel::util::hgs_add_var(model, 0.0, 1.0, 0.0, ::highs::bilevel::util::hgs_binary(), var_name);
          }
        for (Index pos = 0; pos < data.ll_num_var_with_lb; ++pos)
          {
           Index var_idx = data.ll_var_with_lb_idxs[pos];
           std::string var_name = "kkt_bin_for_lb_for_var_" + std::to_string(var_idx);
-          ::bilevel_solver::util::hgs_add_var(model, 0.0, 1.0, 0.0, ::bilevel_solver::util::hgs_binary(), var_name);
+          ::highs::bilevel::util::hgs_add_var(model, 0.0, 1.0, 0.0, ::highs::bilevel::util::hgs_binary(), var_name);
          }
        for (Index pos = 0; pos < data.ll_num_var_with_ub; ++pos)
          {
           Index var_idx = data.ll_var_with_ub_idxs[pos];
           std::string var_name = "kkt_bin_for_ub_for_var_" + std::to_string(var_idx);
-          ::bilevel_solver::util::hgs_add_var(model, 0.0, 1.0, 0.0, ::bilevel_solver::util::hgs_binary(), var_name);
+          ::highs::bilevel::util::hgs_add_var(model, 0.0, 1.0, 0.0, ::highs::bilevel::util::hgs_binary(), var_name);
          }
       } // ll_kkt_complementarity_binaries
 
@@ -1307,43 +1307,43 @@ namespace bilevel_solver
             row_idx < data.num_primal_constraints;
             ++row_idx)
          {
-          char constr_sense = ::bilevel_solver::util::hgs_constr_sense(model, row_idx);
-          if (constr_sense != ::bilevel_solver::util::hgs_equal())
+          char constr_sense = ::highs::bilevel::util::hgs_constr_sense(model, row_idx);
+          if (constr_sense != ::highs::bilevel::util::hgs_equal())
             {
-              ensure(::bilevel_solver::util::hgs_constr_sense(model, row_idx) == ::bilevel_solver::util::hgs_less_equal());
+              ensure(::highs::bilevel::util::hgs_constr_sense(model, row_idx) == ::highs::bilevel::util::hgs_less_equal());
               // get gurobi constraint
-              const Count numnz = ::bilevel_solver::util::hgs_constr_num_nz(model, row_idx);
+              const Count numnz = ::highs::bilevel::util::hgs_constr_num_nz(model, row_idx);
               Index_Vector var_idxs(numnz+1);
               Real_Vector coeffs(numnz+1);
-              ::bilevel_solver::util::hgs_lhs(model, row_idx, numnz, var_idxs, coeffs);
-              Real rhs = ::bilevel_solver::util::hgs_rhs(model, row_idx);
+              ::highs::bilevel::util::hgs_lhs(model, row_idx, numnz, var_idxs, coeffs);
+              Real rhs = ::highs::bilevel::util::hgs_rhs(model, row_idx);
               // get correct binary variable
               var_idxs[numnz] = first_compl_bin_var_idx + row_idx - data.ul_num_primal_constraints;
               coeffs[numnz] = big_m;
               std::string name = "kkt_compl_" + std::to_string(row_idx) + "_1";
-              ::bilevel_solver::util::hgs_add_constr(model, numnz+1, var_idxs, coeffs, ::bilevel_solver::util::hgs_greater_equal(), rhs, name);
+              ::highs::bilevel::util::hgs_add_constr(model, numnz+1, var_idxs, coeffs, ::highs::bilevel::util::hgs_greater_equal(), rhs, name);
             }
          }
        for (Index pos = 0; pos < data.ll_num_var_with_lb; ++pos)
          {
           Index primal_var_idx = data.ll_var_with_lb_idxs[pos];
           Index bin_var_idx = first_compl_bin_var_idx + data.ll_num_primal_constraints + pos;
-          Real lb = ::bilevel_solver::util::hgs_lb(model, primal_var_idx);
+          Real lb = ::highs::bilevel::util::hgs_lb(model, primal_var_idx);
           Index_Vector var_idxs {primal_var_idx, bin_var_idx};
           Real_Vector coeffs {-1, big_m};
           std::string name = "kkt_compl_for_lb_" + std::to_string(primal_var_idx) + "_1";
-          ::bilevel_solver::util::hgs_add_constr(model, 2, var_idxs, coeffs, ::bilevel_solver::util::hgs_greater_equal(), -lb, name);
+          ::highs::bilevel::util::hgs_add_constr(model, 2, var_idxs, coeffs, ::highs::bilevel::util::hgs_greater_equal(), -lb, name);
          }
        for (Index pos = 0; pos < data.ll_num_var_with_ub; ++pos)
          {
           Index primal_var_idx = data.ll_var_with_ub_idxs[pos];
           Index bin_var_idx = first_compl_bin_var_idx + data.ll_num_primal_constraints +
           data.ll_num_var_with_lb + pos;
-          Real ub = ::bilevel_solver::util::hgs_ub(model, primal_var_idx);
+          Real ub = ::highs::bilevel::util::hgs_ub(model, primal_var_idx);
           Index_Vector var_idxs {primal_var_idx, bin_var_idx};
           Real_Vector coeffs {1, big_m};
           std::string name = "kkt_compl_for_ub_" + std::to_string(primal_var_idx) + "_1";
-          ::bilevel_solver::util::hgs_add_constr(model, 2, var_idxs, coeffs, ::bilevel_solver::util::hgs_greater_equal(), ub, name);
+          ::highs::bilevel::util::hgs_add_constr(model, 2, var_idxs, coeffs, ::highs::bilevel::util::hgs_greater_equal(), ub, name);
          }
 
        // add second constraint type
@@ -1352,8 +1352,8 @@ namespace bilevel_solver
             row_idx < data.num_primal_constraints;
             ++row_idx)
          {
-          char constr_sense = ::bilevel_solver::util::hgs_constr_sense(model, row_idx);
-          if (constr_sense != ::bilevel_solver::util::hgs_equal())
+          char constr_sense = ::highs::bilevel::util::hgs_constr_sense(model, row_idx);
+          if (constr_sense != ::highs::bilevel::util::hgs_equal())
             {
               Index_Vector var_idxs(2);
               Real_Vector coeffs(2);
@@ -1362,13 +1362,13 @@ namespace bilevel_solver
               var_idxs[1] = first_compl_bin_var_idx + row_idx - data.ul_num_primal_constraints;
               coeffs[0] = 1;
               coeffs[1] = big_m;
-              Real dual_bound = ::bilevel_solver::util::hgs_ub(model, dual_var_idx);
+              Real dual_bound = ::highs::bilevel::util::hgs_ub(model, dual_var_idx);
               if ( dual_bound <= big_m)
                 {
                   coeffs[1] = dual_bound;
                 }
               std::string name = "kkt_compl_" + std::to_string(row_idx) + "_2";
-              ::bilevel_solver::util::hgs_add_constr(model, 2, var_idxs, coeffs, ::bilevel_solver::util::hgs_less_equal(), coeffs[1], name);
+              ::highs::bilevel::util::hgs_add_constr(model, 2, var_idxs, coeffs, ::highs::bilevel::util::hgs_less_equal(), coeffs[1], name);
             }
          }
 
@@ -1382,13 +1382,13 @@ namespace bilevel_solver
           Real_Vector coeffs(2);
           coeffs[0] = 1;
           coeffs[1] = big_m;
-          Real dual_bound = ::bilevel_solver::util::hgs_ub(model, dual_var_idx);
+          Real dual_bound = ::highs::bilevel::util::hgs_ub(model, dual_var_idx);
           if ( dual_bound <= big_m)
             {
               coeffs[1] = dual_bound;
             }
           std::string name = "kkt_compl_for_lb_" + std::to_string(primal_var_idx) + "_2";
-          ::bilevel_solver::util::hgs_add_constr(model, 2, var_idxs, coeffs, ::bilevel_solver::util::hgs_less_equal(), coeffs[1], name);
+          ::highs::bilevel::util::hgs_add_constr(model, 2, var_idxs, coeffs, ::highs::bilevel::util::hgs_less_equal(), coeffs[1], name);
          }
 
        for (Index pos = 0; pos < data.ll_num_var_with_ub; ++pos)
@@ -1401,20 +1401,20 @@ namespace bilevel_solver
           Real_Vector coeffs(2);
           coeffs[0] = 1;
           coeffs[1] = big_m;
-          Real dual_bound = ::bilevel_solver::util::hgs_ub(model, dual_var_idx);
+          Real dual_bound = ::highs::bilevel::util::hgs_ub(model, dual_var_idx);
           if ( dual_bound <= big_m)
             {
               coeffs[1] = dual_bound;
             }
           std::string name = "kkt_compl_for_ub_" + std::to_string(primal_var_idx) + "_2";
-          ::bilevel_solver::util::hgs_add_constr(model, 2, var_idxs, coeffs, ::bilevel_solver::util::hgs_less_equal(), coeffs[1], name);
+          ::highs::bilevel::util::hgs_add_constr(model, 2, var_idxs, coeffs, ::highs::bilevel::util::hgs_less_equal(), coeffs[1], name);
          }
       } // ll_kkt_complementarity_constraints
 
     }; // class Model_Builder
 
   } // namespace util
-} // namespace bilevel_solver
+} // namespace highs::bilevel
 #endif // UTIL_MODEL_BUILDER_CCT
 
 // Local Variables:

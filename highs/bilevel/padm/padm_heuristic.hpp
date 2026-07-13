@@ -31,7 +31,7 @@
 // class definitions
 // ----------------------------------------------------------------------------
 
-namespace bilevel_solver
+namespace highs::bilevel
 {
   namespace padm_heuristic
   {
@@ -612,7 +612,7 @@ namespace bilevel_solver
 	      std::string e_where("1ST_PADM");
 	      std::string e_msg = std::string("Model status = ") + std::to_string(IntValue(exit_code));
 
-	      throw bilevel_solver::util::Default_Exception(e_where, e_msg);
+	      throw highs::bilevel::util::Default_Exception(e_where, e_msg);
 	    }
 	  }
 
@@ -652,7 +652,7 @@ namespace bilevel_solver
 	      std::string e_where("2ND_PADM");
 	      std::string e_msg = std::string("Model status = ") + std::to_string(IntValue(exit_code));
 
-	      throw bilevel_solver::util::Default_Exception(e_where, e_msg);
+	      throw highs::bilevel::util::Default_Exception(e_where, e_msg);
 	    }
 	  }
 
@@ -1029,7 +1029,7 @@ namespace bilevel_solver
 
     }; // class PADM_Heuristic
   } // namespace padm_heuristic
-} // namespace bilevel_solver
+} // namespace highs::bilevel
 
 #endif // PADM_HEURISTIC_HEURISTIC_CCT
 

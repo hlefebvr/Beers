@@ -41,7 +41,7 @@
 #include <bilevel/data/solver_parameters.hpp>
 #include <bilevel/data/highs_model_ops.hpp>
 
-namespace bilevel_solver
+namespace highs::bilevel
 {
   namespace highs_bilevel
   {
@@ -165,10 +165,10 @@ namespace bilevel_solver
           M_ub.assign(M_data.ul_num_primal_vars, Real(0));
           for (Index v = 0; v < M_data.ul_num_primal_vars; ++v)
             {
-              M_lb[v] = ::bilevel_solver::util::hgs_lb(src, v);
-              M_ub[v] = ::bilevel_solver::util::hgs_ub(src, v);
-              const char t = ::bilevel_solver::util::hgs_vtype(src, v);
-              M_is_integer[v] = (t == ::bilevel_solver::util::hgs_binary()) || (t == ::bilevel_solver::util::hgs_integer());
+              M_lb[v] = ::highs::bilevel::util::hgs_lb(src, v);
+              M_ub[v] = ::highs::bilevel::util::hgs_ub(src, v);
+              const char t = ::highs::bilevel::util::hgs_vtype(src, v);
+              M_is_integer[v] = (t == ::highs::bilevel::util::hgs_binary()) || (t == ::highs::bilevel::util::hgs_integer());
               if (M_lb[v] > -Real(1e29) && M_ub[v] < Real(1e29) &&
                   M_ub[v] > M_lb[v] + Real(1e-9))
                 M_cand.push_back(v);
@@ -279,14 +279,14 @@ namespace bilevel_solver
         void
         M_build_follower(const Highs& src)
         {
-          M_foll.reset(new Highs()); ::bilevel_solver::util::hgs_init(*M_foll);
-          ::bilevel_solver::util::hgs_param(*M_foll, bilevel_solver::util::Solver_Int_Param::OUTPUT_FLAG,
+          M_foll.reset(new Highs()); ::highs::bilevel::util::hgs_init(*M_foll);
+          ::highs::bilevel::util::hgs_param(*M_foll, highs::bilevel::util::Solver_Int_Param::OUTPUT_FLAG,
                         IntValue(0), false);
-          ::bilevel_solver::util::hgs_param(*M_foll, bilevel_solver::util::Solver_Int_Param::PRESOLVE,
+          ::highs::bilevel::util::hgs_param(*M_foll, highs::bilevel::util::Solver_Int_Param::PRESOLVE,
                         IntValue(0), false);
           // single-threaded: greedy may run concurrently with PADM's root
           // portfolio, so keep its tiny LP off the shared work-stealing pool
-          ::bilevel_solver::util::hgs_param(*M_foll, bilevel_solver::util::Solver_Int_Param::NUM_THREADS,
+          ::highs::bilevel::util::hgs_param(*M_foll, highs::bilevel::util::Solver_Int_Param::NUM_THREADS,
                         IntValue(1), false);
 
           // d_l is stored in MAX convention (the follower maximizes d_l^T y,
@@ -297,8 +297,8 @@ namespace bilevel_solver
               obj[M_data.dl.index(p)] = -M_data.dl.value(p);
 
           for (Index v = 0; v < M_data.num_primal_vars; ++v)
-            ::bilevel_solver::util::hgs_add_var(*M_foll, ::bilevel_solver::util::hgs_lb(src, v), ::bilevel_solver::util::hgs_ub(src, v), obj[v], ::bilevel_solver::util::hgs_continuous());
-          ::bilevel_solver::util::hgs_update(*M_foll);
+            ::highs::bilevel::util::hgs_add_var(*M_foll, ::highs::bilevel::util::hgs_lb(src, v), ::highs::bilevel::util::hgs_ub(src, v), obj[v], ::highs::bilevel::util::hgs_continuous());
+          ::highs::bilevel::util::hgs_update(*M_foll);
 
           const Index ul_rows = M_data.ul_num_primal_constraints;
           std::vector<std::vector<std::pair<Index, Real>>> rows(
@@ -325,17 +325,17 @@ namespace bilevel_solver
                   idxs.push_back(e.first);
                   vals.push_back(e.second);
                 }
-              ::bilevel_solver::util::hgs_add_constr(*M_foll, Count(idxs.size()), idxs, vals,
-                                ::bilevel_solver::util::hgs_constr_sense(src, ul_rows + r), rhs[r],
+              ::highs::bilevel::util::hgs_add_constr(*M_foll, Count(idxs.size()), idxs, vals,
+                                ::highs::bilevel::util::hgs_constr_sense(src, ul_rows + r), rhs[r],
                                 "llr_" + std::to_string(r));
             }
-          ::bilevel_solver::util::hgs_update(*M_foll);
+          ::highs::bilevel::util::hgs_update(*M_foll);
 
           // UL rows (all matrices are global-indexed) for the bilevel
           // feasibility test of a completed point
           M_ul_rows.resize(ul_rows);
           for (Index r = 0; r < ul_rows; ++r)
-            M_ul_rows[r].sense = ::bilevel_solver::util::hgs_constr_sense(src, r);
+            M_ul_rows[r].sense = ::highs::bilevel::util::hgs_constr_sense(src, r);
           for (Count p = 0; p < M_data.a.num_nonzeros(); ++p)
             if (M_data.a.index(p) < ul_rows)
               M_ul_rows[M_data.a.index(p)].rhs = M_data.a.value(p);
@@ -363,17 +363,17 @@ namespace bilevel_solver
         {
           for (Index v = 0; v < M_data.ul_num_primal_vars; ++v)
             {
-              ::bilevel_solver::util::hgs_lb(*M_foll, v, leader[v]);
-              ::bilevel_solver::util::hgs_ub(*M_foll, v, leader[v]);
+              ::highs::bilevel::util::hgs_lb(*M_foll, v, leader[v]);
+              ::highs::bilevel::util::hgs_ub(*M_foll, v, leader[v]);
             }
-          ::bilevel_solver::util::hgs_update(*M_foll);
-          ::bilevel_solver::util::hgs_optimize(*M_foll);
-          if (::bilevel_solver::util::hgs_status(*M_foll) != MIP_Solver_Exit_Code::OPTIMAL)
+          ::highs::bilevel::util::hgs_update(*M_foll);
+          ::highs::bilevel::util::hgs_optimize(*M_foll);
+          if (::highs::bilevel::util::hgs_status(*M_foll) != MIP_Solver_Exit_Code::OPTIMAL)
             return false;
 
           foll_out.assign(M_data.ll_num_primal_vars, Real(0));
           for (Index j = 0; j < M_data.ll_num_primal_vars; ++j)
-            foll_out[j] = ::bilevel_solver::util::hgs_x(*M_foll, M_data.ul_num_primal_vars + j);
+            foll_out[j] = ::highs::bilevel::util::hgs_x(*M_foll, M_data.ul_num_primal_vars + j);
 
           F_out = Real(0);
           for (Index v = 0; v < M_data.ul_num_primal_vars; ++v)
@@ -466,6 +466,6 @@ namespace bilevel_solver
 
     } // namespace greedy
   } // namespace highs_bilevel
-} // namespace bilevel_solver
+} // namespace highs::bilevel
 
 #endif // HIGHS_BILEVEL_BILEVEL_GREEDY_CCT

@@ -23,7 +23,7 @@
 // class definitions
 // ----------------------------------------------------------------------------
 
-namespace bilevel_solver
+namespace highs::bilevel
 {
   namespace util
   {
@@ -101,21 +101,21 @@ namespace bilevel_solver
 	    std::string e_where("AUX_DATA");
 	    std::string e_msg("Number of ll variables does not match variable names.");
 
-	    throw bilevel_solver::util::Default_Exception(e_where, e_msg);
+	    throw highs::bilevel::util::Default_Exception(e_where, e_msg);
 	  }
 	if (Dimension(M_ll_constr_names.size()) != M_M)
 	  {
 	    std::string e_where("AUX_DATA");
 	    std::string e_msg("Number of ll constraints does not match constraint names.");
 
-	    throw bilevel_solver::util::Default_Exception(e_where, e_msg);
+	    throw highs::bilevel::util::Default_Exception(e_where, e_msg);
 	  }
 	if (Dimension(M_LO.size()) != M_N)
 	  {
 	    std::string e_where("AUX_DATA");
 	    std::string e_msg("Number of ll variables does not match objective coefficients.");
 
-	    throw bilevel_solver::util::Default_Exception(e_where, e_msg);
+	    throw highs::bilevel::util::Default_Exception(e_where, e_msg);
 	  }
 	return true;
       }
@@ -130,7 +130,7 @@ namespace bilevel_solver
     }; // class AUX_Data
 
   } // namespace util
-} // namespace bilevel_solver
+} // namespace highs::bilevel
 #endif // UTIL_AUX_DATA_CCT
 
 // Local Variables:

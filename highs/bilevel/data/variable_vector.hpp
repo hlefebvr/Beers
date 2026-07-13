@@ -21,7 +21,7 @@
 // class definitions
 // ----------------------------------------------------------------------------
 
-namespace bilevel_solver
+namespace highs::bilevel
 {
 
   namespace util
@@ -112,7 +112,7 @@ namespace bilevel_solver
     }; // class Variable_Vector
 
   } // namespace util
-} // namespace bilevel_solver
+} // namespace highs::bilevel
 #endif // UTIL_VARIABLE_VECTOR_CCT
 
 // Local Variables:

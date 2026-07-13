@@ -26,10 +26,10 @@ int
 main(int argc, char** argv)
 {
   using Real            = double;
-  using Problem         = bilevel_solver::highs_bilevel::MPS_AUX_Problem;
-  using Solver          = bilevel_solver::highs_bilevel::HiGHS_Bilevel_Solver;
-  using File_Handling   = bilevel_solver::util::File_Handling;
-  using RelaxationMode  = bilevel_solver::highs_bilevel::RelaxationMode;
+  using Problem         = highs::bilevel::highs_bilevel::MPS_AUX_Problem;
+  using Solver          = highs::bilevel::highs_bilevel::HiGHS_Bilevel_Solver;
+  using File_Handling   = highs::bilevel::util::File_Handling;
+  using RelaxationMode  = highs::bilevel::highs_bilevel::RelaxationMode;
 
   const option long_opts[] = {
     { "instance",             required_argument, nullptr, 'i' },
@@ -247,7 +247,7 @@ main(int argc, char** argv)
           }
       }
     }
-  catch (const bilevel_solver::util::Default_Exception& e)
+  catch (const highs::bilevel::util::Default_Exception& e)
     {
       std::cerr << "\nEXCEPTION IN " << e.where() << ": " << e.message()
                 << "\n\n";

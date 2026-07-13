@@ -23,7 +23,7 @@
 // class definitions
 // ----------------------------------------------------------------------------
 
-namespace bilevel_solver
+namespace highs::bilevel
 {
   namespace padm_heuristic
   {
@@ -47,15 +47,15 @@ namespace bilevel_solver
       using Solver_Options = typename T_Problem::Solver_Options;
 
       // These are the default values
-      using T_Start_Heuristic = bilevel_solver::Empty_Heuristic<Problem>;
-      using T_Terminator      = bilevel_solver::padm_heuristic::Default_Terminator;
-      using T_Options         = bilevel_solver::padm_heuristic::Options<Real, IntValue, Count, Solver_Options>;
-      using T_Subsolver       = bilevel_solver::Subsolver<Problem>;
-      using T_Visitor         = bilevel_solver::padm_heuristic::Default_Visitor;
+      using T_Start_Heuristic = highs::bilevel::Empty_Heuristic<Problem>;
+      using T_Terminator      = highs::bilevel::padm_heuristic::Default_Terminator;
+      using T_Options         = highs::bilevel::padm_heuristic::Options<Real, IntValue, Count, Solver_Options>;
+      using T_Subsolver       = highs::bilevel::Subsolver<Problem>;
+      using T_Visitor         = highs::bilevel::padm_heuristic::Default_Visitor;
 
     }; // struct Default_Policy
   } // namespace padm_heuristic
-} // namespace bilevel_solver
+} // namespace highs::bilevel
 
 #endif // PADM_HEURISTIC_DEFAULT_POLICY_CCT
 

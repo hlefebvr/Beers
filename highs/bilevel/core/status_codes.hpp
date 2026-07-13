@@ -8,7 +8,7 @@
 #ifndef HIGHS_BILEVEL_STATUS_CODES_CCT
 #define HIGHS_BILEVEL_STATUS_CODES_CCT 1
 
-namespace bilevel_solver
+namespace highs::bilevel
 {
   namespace highs_bilevel
   {
@@ -25,6 +25,6 @@ namespace bilevel_solver
       OUT_OF_MEMORY        = 8
     };
   } // namespace highs_bilevel
-} // namespace bilevel_solver
+} // namespace highs::bilevel
 
 #endif // HIGHS_BILEVEL_STATUS_CODES_CCT

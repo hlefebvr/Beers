@@ -23,7 +23,7 @@
 // class definitions
 // ----------------------------------------------------------------------------
 
-namespace bilevel_solver
+namespace highs::bilevel
 {
   namespace padm_heuristic
   {
@@ -94,7 +94,7 @@ namespace bilevel_solver
 
     }; // struct Silent_Visitor
   } // namespace padm_heuristic
-} // namespace bilevel_solver
+} // namespace highs::bilevel
 
 #endif // PADM_HEURISTIC_SILENT_VISITOR_CCT
 

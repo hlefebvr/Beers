@@ -19,7 +19,7 @@
 // class definitions
 // ----------------------------------------------------------------------------
 
-namespace bilevel_solver
+namespace highs::bilevel
 {
 
   /**
@@ -112,7 +112,7 @@ namespace bilevel_solver
 
   }; // struct Solver_Basic_Visitor
 
-} // namespace bilevel_solver
+} // namespace highs::bilevel
 
 #endif // BASIC_VISITOR_CCT
 

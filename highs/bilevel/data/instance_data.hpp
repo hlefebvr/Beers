@@ -28,7 +28,7 @@
 // class definitions
 // ----------------------------------------------------------------------------
 
-namespace bilevel_solver
+namespace highs::bilevel
 {
   namespace util
   {
@@ -56,9 +56,9 @@ namespace bilevel_solver
       using Real_Vector  = std::vector<Real>;
       using Char_Vector  = std::vector<char>;
 
-      using Sparse_Matrix   = bilevel_solver::util::Sparse_Matrix<Real, Dimension, Count>;
-      using Sparse_Vector   = bilevel_solver::util::Sparse_Vector<Real, Dimension, Count>;
-      using Variable_Vector = bilevel_solver::util::Variable_Vector<Real, Dimension, Count>;
+      using Sparse_Matrix   = highs::bilevel::util::Sparse_Matrix<Real, Dimension, Count>;
+      using Sparse_Vector   = highs::bilevel::util::Sparse_Vector<Real, Dimension, Count>;
+      using Variable_Vector = highs::bilevel::util::Variable_Vector<Real, Dimension, Count>;
 
       using Str_Real_Pair = std::pair<std::string, Real>;
       //@}
@@ -215,7 +215,7 @@ namespace bilevel_solver
     }; // class Instance_Data
 
   } // namespace util
-} // namespace bilevel_solver
+} // namespace highs::bilevel
 #endif // UTIL_INSTANCE_DATA_CCT
 
 // Local Variables:

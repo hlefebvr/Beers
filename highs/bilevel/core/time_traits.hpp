@@ -19,7 +19,7 @@
 // class definitions
 // ----------------------------------------------------------------------------
 
-namespace bilevel_solver
+namespace highs::bilevel
 {
 
   /**
@@ -35,7 +35,7 @@ namespace bilevel_solver
 
   }; // struct Time_Traits<...>
 
-} // namespace bilevel_solver
+} // namespace highs::bilevel
 
 #endif // TIME_TRAITS_CCT
 

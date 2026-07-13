@@ -13,7 +13,7 @@
 #include <iostream>
 #include <iomanip>
 
-namespace bilevel_solver
+namespace highs::bilevel
 {
   namespace highs_bilevel
   {
@@ -147,6 +147,6 @@ namespace bilevel_solver
     };
 
   } // namespace highs_bilevel
-} // namespace bilevel_solver
+} // namespace highs::bilevel
 
 #endif // HIGHS_BILEVEL_OPTIONS_CCT

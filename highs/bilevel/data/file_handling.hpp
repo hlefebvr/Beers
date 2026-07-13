@@ -20,7 +20,7 @@
 // class definitions
 // ----------------------------------------------------------------------------
 
-namespace bilevel_solver
+namespace highs::bilevel
 {
 
   namespace util
@@ -117,7 +117,7 @@ namespace bilevel_solver
 
   } // namespace util
 
-} // namespace bilevel_solver
+} // namespace highs::bilevel
 
 #endif // FILE_HANDLING_CCT
 

@@ -13,7 +13,7 @@
 // class definitions
 // ------------------------------------------------------------------------------
 
-namespace bilevel_solver
+namespace highs::bilevel
 {
   namespace padm_heuristic
   {
@@ -32,7 +32,7 @@ namespace bilevel_solver
       INPROGRESS
     }; // Exit_Code
   } // namespace padm_heuristic
-} // namespace bilevel_solver
+} // namespace highs::bilevel
 
 #endif // HEURISTICS_EXIT_CODES_CCT
 

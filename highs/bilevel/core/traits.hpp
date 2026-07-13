@@ -19,7 +19,7 @@
 // class definitions
 // ----------------------------------------------------------------------------
 
-namespace bilevel_solver
+namespace highs::bilevel
 {
 
   /**
@@ -49,13 +49,13 @@ namespace bilevel_solver
     using Real_Vector  = typename Problem::Real_Vector;
     using Index_Vector = typename Problem::Index_Vector;
 
-    using Time_Traits    = bilevel_solver::Time_Traits<Real>;
+    using Time_Traits    = highs::bilevel::Time_Traits<Real>;
     using Time_Point     = typename Time_Traits::Time_Point;
     using Time_Duration  = typename Time_Traits::Time_Duration;
 
   }; // struct Traits<Policy>
 
-} // namespace bilevel_solver
+} // namespace highs::bilevel
 
 #endif // TRAITS_CCT
 

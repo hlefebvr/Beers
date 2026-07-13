@@ -13,7 +13,7 @@
 
 #include <mutex>
 
-namespace bilevel_solver
+namespace highs::bilevel
 {
   namespace padm_heuristic
   {
@@ -72,6 +72,6 @@ namespace bilevel_solver
       }
     };
   } // namespace padm_heuristic
-} // namespace bilevel_solver
+} // namespace highs::bilevel
 
 #endif // PADM_HEURISTIC_SHARED_INCUMBENT_CCT

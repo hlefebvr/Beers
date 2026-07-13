@@ -20,7 +20,7 @@
 // class definitions
 // ----------------------------------------------------------------------------
 
-namespace bilevel_solver
+namespace highs::bilevel
 {
   namespace padm_heuristic
   {
@@ -42,7 +42,7 @@ namespace bilevel_solver
       using Count    	   = typename Base::Count;
       using Solver_Options = typename Base::Solver_Options;
 
-      using Time_Traits   = bilevel_solver::Time_Traits<Real>;
+      using Time_Traits   = highs::bilevel::Time_Traits<Real>;
       using Time_Duration = typename Time_Traits::Time_Duration;
       //@}
 
@@ -252,7 +252,7 @@ namespace bilevel_solver
 
   } // namespace padm_heuristic
 
-} // namespace bilevel_solver
+} // namespace highs::bilevel
 
 #endif // OPTIONS_CCT
 
