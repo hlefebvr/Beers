@@ -161,6 +161,20 @@ cc_binary(
     ],
 )
 
+# Standalone bilevel solver. CMake is the canonical/verified build for this
+# target (see app/CMakeLists.txt); this Bazel target is best-effort and has not
+# been exercised in the dev environment. The bilevel headers are header-only and
+# not part of the :highs hdrs glob, so they are globbed into srcs here; the
+# "highs" include dir exported by :highs resolves the bilevel/ prefix.
+cc_binary(
+    name = "highs-bilevel",
+    srcs = ["app/RunHighsBilevel.cpp"] + glob(["highs/bilevel/**/*.hpp"]),
+    visibility = ["//visibility:public"],
+    deps = [
+        "//:highs",
+    ],
+)
+
 ## Add tests
 copy_file(
     name = "highs-check-config",
