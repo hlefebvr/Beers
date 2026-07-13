@@ -2,7 +2,7 @@
 /// @file
 /// @brief  Thread-shared incumbent for the parallel PADM portfolio.
 ///
-/// A single instance is shared across the concurrent PADM_Heuristic runs of a
+/// A single instance is shared across the concurrent PadmHeuristic runs of a
 /// portfolio. Each run publishes an improving bilevel-feasible point here, and
 /// each run's improvement rounds read the global best so every worker cuts
 /// below the portfolio-wide incumbent (not just its own local one).

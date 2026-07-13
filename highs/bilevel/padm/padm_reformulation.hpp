@@ -1,6 +1,7 @@
 // -----------------------------------------------------------------------------
 /// @file
-/// @brief  An mps_aux bilevel interface for the PADM heuristic solver.
+/// @brief  PADM penalty-split reformulation: builds the two alternating models
+///         from the shared bilevel instance for the PADM heuristic solver.
 ///
 /// @author  Martin Schmidt
 /// @author  Thomas Kleinert
@@ -120,7 +121,7 @@ namespace highs::bilevel
       build_models()
       {
 	// idempotent: a persistent instance (in-tree node heuristic) is
-	// solved repeatedly through PADM_Heuristic::solve, which calls
+	// solved repeatedly through PadmHeuristic::solve, which calls
 	// build_models each time
 	if (M_models_built) return;
 	M_models_built = true;
@@ -945,6 +946,12 @@ namespace highs::bilevel
       //@{
       Highs M_model_1st;
       Highs M_model_2nd;
+      // A working copy of the shared parsed instance.  NOT a re-parse: it is
+      // copied once (in memory) from the single Instance_Data the host
+      // KktReformulation parsed.  A copy (not a shared ref) is required because
+      // model building mutates the instance (Model_Builder::dual_lower_level_native
+      // takes a non-const Instance_Data&, and Sparse_Matrix caches unique
+      // indices lazily), and portfolio workers build concurrently.
       Instance_Data M_data;
       Index_Vector M_map_Gl_index_to_Gl_unique_pos;
       RelaxationMode M_relaxation_mode;

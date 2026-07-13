@@ -51,8 +51,6 @@
 #include <bilevel/padm/padm_reformulation.hpp>
 #include <bilevel/padm/padm_heuristic.hpp>
 #include <bilevel/padm/padm_portfolio.hpp>
-#include <bilevel/padm/default_policy.hpp>
-#include <bilevel/padm/silent_visitor.hpp>
 
 namespace highs::bilevel
 {
@@ -1970,13 +1968,8 @@ namespace highs::bilevel
 
       using Padm_Problem =
         highs::bilevel::padm_heuristic::PadmReformulation;
-      struct Padm_Policy
-        : highs::bilevel::padm_heuristic::Default_Policy<Padm_Problem>
-      {
-        using T_Visitor = highs::bilevel::padm_heuristic::Silent_Visitor;
-      };
       using Padm_Solver =
-        highs::bilevel::padm_heuristic::PADM_Heuristic<Padm_Policy>;
+        highs::bilevel::padm_heuristic::PadmHeuristic;
 
       using Greedy_Heuristic =
         greedy::Bilevel_Greedy<Instance_Data>;
@@ -2011,23 +2004,9 @@ namespace highs::bilevel
           }
       }
 
-      // node runs re-fire on the tree cadence; keep them silent
-      struct Padm_Quiet_Visitor
-      {
-        template<class T> void initialization_start(const T&) {}
-        template<class T> void initialization_end(const T&) {}
-        template<class T> void initial_solution_end(const T&) {}
-        template<class T> void iteration_start(const T&) {}
-        template<class T> void iteration_data(const T&) {}
-        template<class T> void iteration_end(const T&) {}
-      };
-      struct Padm_Node_Policy
-        : highs::bilevel::padm_heuristic::Default_Policy<Padm_Problem>
-      {
-        using T_Visitor = Padm_Quiet_Visitor;
-      };
-      using Padm_Node_Solver =
-        highs::bilevel::padm_heuristic::PADM_Heuristic<Padm_Node_Policy>;
+      // node runs re-fire on the tree cadence but are the same concrete,
+      // always-quiet heuristic as the root run.
+      using Padm_Node_Solver = Padm_Solver;
 
       void
       M_padm_callback(const HighsCallbackOutput* data_out,
@@ -2213,7 +2192,7 @@ namespace highs::bilevel
             // persistent single instance, so build it here too.
             M_ensure_padm_problem();
             M_ensure_padm_portfolio(n_workers);
-            using Portfolio = padm_heuristic::PADM_Portfolio<Padm_Policy>;
+            using Portfolio = padm_heuristic::PadmPortfolio;
             typename Portfolio::Incumbent shared;
             std::vector<typename Portfolio::Entry> entries(n_workers);
             for (int i = 0; i < n_workers; ++i)
@@ -2288,10 +2267,9 @@ namespace highs::bilevel
           padm.warmstart_1st(root_primals);
         else
           padm.warmstart_2nd(root_duals);
-        typename Padm_Solver::Visitor padm_visitor;
         try
           {
-            padm.solve(padm_options, padm_visitor);
+            padm.solve(padm_options);
           }
         catch (const std::exception&)
           {
@@ -2443,11 +2421,10 @@ namespace highs::bilevel
           padm.warmstart_1st(node_primals);
         else
           padm.warmstart_2nd(node_duals);
-        typename Padm_Node_Solver::Visitor padm_visitor;
         try
           {
             Cout_Silencer silence;   // hide native PADM solver output
-            padm.solve(padm_options, padm_visitor);
+            padm.solve(padm_options);
           }
         catch (const std::exception&)
           {

@@ -14,16 +14,19 @@
 // ----------------------------------------------------------------------------
 
 #include <chrono>
-#include <bilevel/core/traits.hpp>
 #include <vector>
 #include <iostream>
 #include <iomanip>
 #include <cmath>
 #include <cstdlib>
 
+#include <bilevel/core/time_traits.hpp>
 #include <bilevel/data/mip_solver_exit_codes.hpp>
 #include <bilevel/data/pbc.hpp>
 #include <bilevel/data/default_exception.hpp>
+#include <bilevel/padm/padm_reformulation.hpp>
+#include <bilevel/padm/options.hpp>
+#include <bilevel/padm/default_terminator.hpp>
 #include <bilevel/padm/status_codes.hpp>
 #include <bilevel/padm/shared_incumbent.hpp>
 
@@ -40,31 +43,33 @@ namespace highs::bilevel
      *
      *  @brief Main class of the PADM heuristic solver.
      */
-    template<class Policy>
-    class PADM_Heuristic
+    class PadmHeuristic
     {
     public:
 
       /** @name  Type definitions. */
       //@{
-      using Traits = TraitsBase<Policy>;
+      // Concrete: the PADM root/node heuristic operates directly on the shared
+      // PadmReformulation with a fixed stop rule.  (The former templated
+      // Policy/Traits/Visitor harness only ever ran one, always-silent, way.)
+      using Problem        = PadmReformulation;
+      using Terminator     = Default_Terminator;
 
-      using Problem    = typename Traits::Problem;
-      using Terminator = typename Traits::Terminator;
-      using Options    = typename Traits::Options;
-      using Visitor    = typename Traits::Visitor;
+      using Real           = typename Problem::Real;
+      using IntValue       = typename Problem::IntValue;
+      using Index          = typename Problem::Index;
+      using Dimension      = typename Problem::Dimension;
+      using Count          = typename Problem::Count;
+      using Solver_Options = typename Problem::Solver_Options;
 
-      using Real      = typename Traits::Real;
-      using IntValue  = typename Traits::IntValue;
-      using Index     = typename Traits::Index;
-      using Dimension = typename Traits::Dimension;
-      using Count     = typename Traits::Count;
+      using Options = highs::bilevel::padm_heuristic::Options<Real, IntValue, Count, Solver_Options>;
 
-      using Real_Vector  = typename Traits::Real_Vector;
-      using Index_Vector = typename Traits::Index_Vector;
+      using Real_Vector  = typename Problem::Real_Vector;
+      using Index_Vector = typename Problem::Index_Vector;
 
-      using Time_Point    = typename Traits::Time_Point;
-      using Time_Duration = typename Traits::Time_Duration;
+      using Time_Traits   = highs::bilevel::Time_Traits<Real>;
+      using Time_Point    = typename Time_Traits::Time_Point;
+      using Time_Duration = typename Time_Traits::Time_Duration;
       //@}
 
       /**
@@ -73,7 +78,7 @@ namespace highs::bilevel
        *  @param  problem  The padm problem
        */
       explicit
-      PADM_Heuristic(Problem& problem)
+      PadmHeuristic(Problem& problem)
 	: M_problem(problem),
 	  M_terminator(),
 	  M_initial_solution_time(Real(0)),
@@ -84,10 +89,10 @@ namespace highs::bilevel
       }
 
       /// Deleted empty c'tor
-      PADM_Heuristic() = delete;
+      PadmHeuristic() = delete;
 
       /// Deleted copy constructor.
-      PADM_Heuristic(const PADM_Heuristic& other) = delete;
+      PadmHeuristic(const PadmHeuristic& other) = delete;
 
       /**
        *  @brief  Resetting algorithmic data.
@@ -135,13 +140,11 @@ namespace highs::bilevel
        * @brief  Apply the heuristic.
        *
        *  @param  options  Solver options.
-       *  @param  visitor  Visitor.
        */
       void
-      solve(const Options& options, Visitor& visitor)
+      solve(const Options& options)
       {
 	M_time_start = std::chrono::system_clock::now();
-	if (!M_quiet) visitor.initialization_start(M_visitor_data());
 	M_configure(options);
 
 	// the objective cut requires a linear upper-level objective
@@ -155,9 +158,7 @@ namespace highs::bilevel
 	M_problem.build_models();
 	// Note: at this point the objective functions are empty
 
-	visitor.initialization_end(M_visitor_data());
-
-	resume(options, visitor);
+	resume(options);
 
       } // solve
 
@@ -165,12 +166,9 @@ namespace highs::bilevel
        *  @brief  Main method for the iteration of the heuristic.
        *
        *  @param  options   Solver options.
-       *  @param  visitor   Visitor.
        */
-      // @TK  no use for template here, correct?
-      template<class Options, class Visitor>
       void
-      resume(const Options& options, Visitor& visitor)
+      resume(const Options& options)
       {
 	M_time_resume = std::chrono::system_clock::now();
 
@@ -209,7 +207,6 @@ namespace highs::bilevel
 	    M_status_code = M_2nd_padm_exit_code_to_status_code(initial_exit_code);
 	  }
 	M_initial_solution_time = std::chrono::system_clock::now() - M_time_resume;
-	visitor.initial_solution_end(M_visitor_data());
 
 	// HPR lower bound: solve the 1st model once with the pure upper-level
 	// objective (penalty parameter 0); every later solve warm-starts off it
@@ -226,7 +223,6 @@ namespace highs::bilevel
 	    M_problem.use_primal_simplex();
 	  }
 
-	visitor.iteration_start(M_visitor_data());
 
 	while (!M_terminator.terminate(M_status_code, *this, options))
 	  {
@@ -312,7 +308,6 @@ namespace highs::bilevel
 
 	    // log this iteration
 	    M_solution_time = std::chrono::system_clock::now() - M_time_resume;
-	    visitor.iteration_data(M_visitor_data());
 
 	    // feasible point found that is also partial minimum
 	    // or first feasible point is found and option to terminate with this one is set
@@ -404,7 +399,6 @@ namespace highs::bilevel
 	M_time_end = std::chrono::system_clock::now();
 	M_solution_time = M_time_end - M_time_resume;
 	M_total_time = M_time_end - M_time_start;
-	if (!M_quiet) visitor.iteration_end(M_visitor_data());
 
       } // resume
 
@@ -952,7 +946,6 @@ namespace highs::bilevel
       /**
        * @brief  Data passed to Visitor at each event point.
        */
-      const PADM_Heuristic& M_visitor_data() const { return *this; }
 
       /// The relaxed (and successively tightened) MIQP-QP bilevel problem
       Problem& M_problem;
@@ -1027,7 +1020,7 @@ namespace highs::bilevel
       Time_Duration M_total_time;
       //@}
 
-    }; // class PADM_Heuristic
+    }; // class PadmHeuristic
   } // namespace padm_heuristic
 } // namespace highs::bilevel
 

@@ -1,12 +1,12 @@
 // -----------------------------------------------------------------------------
 /// @file
-/// @brief  Parallel PADM portfolio: run several diversified PADM_Heuristic
+/// @brief  Parallel PADM portfolio: run several diversified PadmHeuristic
 ///         instances concurrently, sharing one global incumbent.
 ///
 /// Each worker owns a distinct Problem (the models carry mutable per-solve
 /// state, so they must not be shared) and a distinct config/seed. Improving
 /// points are published to a shared incumbent, and every worker's improvement
-/// rounds cut against the global best (see PADM_Heuristic hooks). Workers run
+/// rounds cut against the global best (see PadmHeuristic hooks). Workers run
 /// quiet; the caller reports the winning point.
 // -----------------------------------------------------------------------------
 
@@ -24,14 +24,12 @@ namespace highs::bilevel
 {
   namespace padm_heuristic
   {
-    template<class Policy>
-    class PADM_Portfolio
+    class PadmPortfolio
     {
     public:
-      using Heur        = PADM_Heuristic<Policy>;
+      using Heur        = PadmHeuristic;
       using Problem     = typename Heur::Problem;
       using Options     = typename Heur::Options;
-      using Visitor     = typename Heur::Visitor;
       using Real        = typename Heur::Real;
       using Real_Vector = typename Heur::Real_Vector;
       using Incumbent   = Shared_Incumbent<Real, Real_Vector>;
@@ -63,8 +61,7 @@ namespace highs::bilevel
                 h.set_shared_incumbent(&shared);
                 h.set_quiet(true);
                 if (e.seed) e.seed(h);
-                Visitor visitor;
-                h.solve(e.options, visitor);
+                h.solve(e.options);
               }
             catch (...)
               {
