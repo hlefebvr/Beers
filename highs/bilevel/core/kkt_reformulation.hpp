@@ -100,8 +100,6 @@ namespace highs::bilevel
       KktReformulation(std::string mps_filename, std::string aux_filename,
                       RelaxationMode relaxation_mode = RelaxationMode::LP_LP)
         : M_data()
-        , M_mps_filename(mps_filename)
-        , M_aux_filename(aux_filename)
         , M_first_dual_var_idx(0)
         , M_first_slack_var_idx(0)
         , M_first_lb_slack_var_idx(0)
@@ -1203,8 +1201,6 @@ namespace highs::bilevel
       // Accessors
       const Instance_Data& instance_data()  const { return M_data; }
       RelaxationMode        relaxation_mode() const { return M_relaxation_mode; }
-      const std::string&    mps_filename()   const { return M_mps_filename; }
-      const std::string&    aux_filename()   const { return M_aux_filename; }
 
       Count num_qnzs()       const { return ::highs::bilevel::util::hgs_num_qnzs(M_model); }
       Real  best_bound()     const { return Real(0.0); } // unused
@@ -2606,8 +2602,6 @@ namespace highs::bilevel
       // projected z-free SD cut): Cix+/-, lambda-/+ (infinity = absent).
       Real_Vector M_vi_cix_plus, M_vi_cix_minus, M_vi_lam_lo, M_vi_lam_hi;
       Instance_Data   M_data;
-      std::string     M_mps_filename;
-      std::string     M_aux_filename;
 
       Index M_first_dual_var_idx;
       Index M_first_slack_var_idx;

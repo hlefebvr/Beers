@@ -89,34 +89,11 @@ namespace highs::bilevel
       //@}
 
       /**
-       *  @brief  Constructor.
+       *  @brief  Constructor.  Takes the shared, already-parsed instance data
+       *          (parsed once by the host KktReformulation) rather than a file
+       *          pair, so the bilevel problem is never parsed twice.
        *
-       *  @param  mps_filename: specifies the mps-file
-       *  @param  aux_filename: specifies the aux-file
-       *  @param  relaxation_mode: relax integer/binary to continuous (NONE, MIP_LP, LP_LP)
-       */
-      PadmReformulation(const std::string& mps_filename, const std::string& aux_filename,
-		      RelaxationMode relaxation_mode = RelaxationMode::NONE)
-	:	  M_data(),
-	  M_map_Gl_index_to_Gl_unique_pos(),
-	  M_relaxation_mode(relaxation_mode),
-	  M_has_objective_cut(false),
-	  M_objective_cut_row(0),
-	  M_strong_duality_error(4.2e6),
-	  M_ul_objective_value(0),
-	  M_ul_p_objective_value(0),
-	  M_ll_objective_value(0)
-      {
-	::highs::bilevel::util::hgs_init(M_model_1st);
-	::highs::bilevel::util::hgs_init(M_model_2nd);
-	Data_Factory factory = Data_Factory(mps_filename, aux_filename);
-	M_data = factory.get_instance_data();
-      }
-
-      /**
-       *  @brief  Overloaded constructor that takes the instance data.
-       *
-       *  @param  instance_data: specifies the instance data
+       *  @param  instance_data: the shared parsed bilevel instance
        *  @param  relaxation_mode: relax integer/binary to continuous (NONE, MIP_LP, LP_LP)
        */
       PadmReformulation(const Instance_Data& instance_data,
