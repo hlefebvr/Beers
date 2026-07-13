@@ -66,7 +66,7 @@ namespace highs::bilevel
       solution(Real_Vector& solution,
 	       Highs& model,
 	       const Instance_Data& data,
-	       IntValue solution_number=0, // gurobis solution number!
+	       IntValue solution_number=0, // solution number
 	       bool polish=true,
 	       Real int_feas_tol=1e-5,
 	       Real feasibility_tol=1e-6,
@@ -74,7 +74,7 @@ namespace highs::bilevel
       {
 	::highs::bilevel::util::hgs_param(model, Solver_Int_Param::SOLUTION_NUMBER, solution_number, false);
 
-	// query solution from Gurobi model
+	// query solution from the Highs model
 	for (Index idx = 0; idx < ::highs::bilevel::util::hgs_num_vars(model); ++idx)
 	  {
 	    if (solution_number == 0)

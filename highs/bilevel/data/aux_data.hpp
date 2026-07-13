@@ -1,6 +1,7 @@
 // -----------------------------------------------------------------------------
 /// @file
-/// @brief  Gurobi factory class for MIQP-QP bilevel matrices and vectors
+/// @brief  Parsed .aux-file contents (lower-level variables, constraints,
+///         objective, and sense) for a bilevel problem
 ///
 /// @author  Martin Schmidt
 /// @author  Thomas Kleinert

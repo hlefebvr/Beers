@@ -1,6 +1,7 @@
 // ------------------------------------------------------------------------------
 /// @file
-/// @brief  Exit codes of a MIP solver (e.g., CPLEX or Gurobi)
+/// @brief  Normalized solve-status codes for the bilevel solver (produced from
+///         HiGHS's HighsModelStatus by the hgs_status() wrapper)
 ///
 /// @author  Martin Schmidt
 /// @author  Thomas Kleinert

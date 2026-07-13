@@ -1,6 +1,6 @@
 // -----------------------------------------------------------------------------
 /// @file
-/// @brief  C++ exception class for Gurobi
+/// @brief  C++ exception class for the bilevel solver
 ///
 /// @author  Martin Schmidt
 /// @author  Thomas Kleinert

@@ -781,7 +781,7 @@ namespace highs::bilevel
 
 
       /**
-       *  @brief  Helper function to factorize quadratic gurobi expression to matrix conversion
+       *  @brief  Helper function to factorize quadratic Highs expression to matrix conversion
        */
       void
       quadratic_expression_to_matrices(Sparse_Matrix& x_mat,

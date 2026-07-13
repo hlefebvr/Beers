@@ -74,7 +74,7 @@ namespace highs::bilevel
 
       /**
        *  @brief Build HPR.
-       *  @param  model   The Gurobi object to which the model is added.
+       *  @param  model   The Highs object to which the model is added.
        *  @param  data    The instance data.
        */
       void
@@ -117,7 +117,7 @@ namespace highs::bilevel
 
       /**
        *  @brief Build primal upper level.
-       *  @param  model   The Gurobi object to which the model is added.
+       *  @param  model   The Highs object to which the model is added.
        *  @param  data    The instance data.
        */
       void
@@ -147,7 +147,7 @@ namespace highs::bilevel
 
       /**
        *  @brief Build primal lower level.
-       *  @param  model   The Gurobi object to which the model is added.
+       *  @param  model   The Highs object to which the model is added.
        *  @param  data    The instance data.
        */
       void
@@ -185,7 +185,7 @@ namespace highs::bilevel
 
       /**
        *  @brief Build dual lower level.
-       *  @param  model               The Gurobi object to which the model is added.
+       *  @param  model               The Highs object to which the model is added.
        *  @param  data                The instance data.
        *  @param  first_dual_var_idx  The first dual variable index.
        */
@@ -213,7 +213,7 @@ namespace highs::bilevel
 
       /**
        *  @brief Build dual lower level without assuming y = -mu.
-       *  @param  model               The Gurobi object to which the model is added.
+       *  @param  model               The Highs object to which the model is added.
        *  @param  data                The instance data.
        *  @param  first_dual_var_idx  The first dual variable index.
        */
@@ -243,7 +243,7 @@ namespace highs::bilevel
 
       /**
        *  @brief Adds KKT complementarity conditions for the lower level.
-       *  @param  model                    The gurobi model that is edited.
+       *  @param  model                    The Highs model that is edited.
        *  @param  data                     The instance data.
        *  @param  first_dual_var_idx       The index of the first dual variable.
        *  @param  first_compl_bin_var_idx  The index of the first compl. binary indicator variable.
@@ -271,7 +271,7 @@ namespace highs::bilevel
 
       /**
        *  @brief  Add the nonconvex strong duality inequality of the lower level.
-       *  @param  model     The gurobi model that is edited.
+       *  @param  model     The Highs model that is edited.
        *  @param  data      The instance data.
        */
       static
@@ -281,7 +281,7 @@ namespace highs::bilevel
 						      Index first_dual_var_idx,
 						      Real rhs_epsilon=0.0)
       {
-	// fill vectors for gurobi input
+	// fill vectors for Highs input
 	Sparse_Vector linear_cut_coeffs;
 
 	// d^T y
@@ -363,7 +363,7 @@ namespace highs::bilevel
 
       /**
        *  @brief  Add the strong duality inequality of the lower level in primal form.
-       *  @param  model     The gurobi model that is edited.
+       *  @param  model     The Highs model that is edited.
        *  @param  data      The instance data.
        */
       static
@@ -374,7 +374,7 @@ namespace highs::bilevel
                                             Index first_aux_cont_var_idx,
                                             Real rhs_epsilon=0.0)
       {
-	// fill vectors for gurobi input
+	// fill vectors for Highs input
 	Sparse_Vector linear_cut_coeffs;
 
 	// d^T y
@@ -455,7 +455,7 @@ namespace highs::bilevel
 
       /**
        *  @brief  Build linearization of integer linking variables and dual lower level variables.
-       *  @param  model                         The Gurobi object to which the model is added.
+       *  @param  model                         The Highs object to which the model is added.
        *  @param  data                          The instance data.
        *  @param  first_dual_var_idx            The first dual variable index.
        *  @param  first_binary_linking_var_idx  The first binary linking variable index.
@@ -486,7 +486,7 @@ namespace highs::bilevel
 
       /**
        *  @brief  Adds linear parts of sd cut as constraint.
-       *  @param  model                   The gurobi C model.
+       *  @param  model                   The Highs C model.
        *  @param  data                    The primal instance data.
        *  @param  first_dual_var_idx      Index of the first dual variable.
        *  @param  first_aux_cont_var_idx  Index of the first aux cont. variable.
@@ -586,7 +586,7 @@ namespace highs::bilevel
       /**
        *  @brief  Helper function that computes the number of required binary variables.
        *          Needed for the linearization of binary and continuous products.
-       *  @param  model   The underlying gurobi model.
+       *  @param  model   The underlying Highs model.
        *  @param  var_idx The variable index for which the amount needs to be computed.
        *
        */
@@ -613,7 +613,7 @@ namespace highs::bilevel
       /**
        *  @brief  Add variables.
        *
-       *  @param  model    The Gurobi model to which the constrains should be added
+       *  @param  model    The Highs model to which the constrains should be added
        *  @param  vars     The variable vector that contains lbs, ubs, types, and names
        */
       static
@@ -629,7 +629,7 @@ namespace highs::bilevel
       /**
        *  @brief  Add constraint of the form Ax + By <>= b.
        *
-       *  @param  model             The Gurobi model to which the constrains should be added
+       *  @param  model             The Highs model to which the constrains should be added
        *  @param  x_mat             Sparse Matrix A belonging to the upper level variables
        *  @param  y_mat             Sparse Matrix B belonging to the lower level variables
        *  @param  rhs               Sparse Vector of right-hand side
@@ -661,7 +661,7 @@ namespace highs::bilevel
 	std::copy(y_mat_rows.begin(), y_mat_rows.end(),
 		  std::inserter( row_idxs, row_idxs.end()));
 
-	// gurobi needs compressed row format
+	// Highs needs compressed row format
 	Index_Vector xy_cols(total_size);
 	Real_Vector xy_coeffs(total_size);
 	Count_Vector xy_row_begin;
@@ -738,7 +738,7 @@ namespace highs::bilevel
       /**
        *  @brief  Build linear objective terms for two vectors.
        *          This sets all unset variables to zero.
-       *  @param  model      The gurobi model that is edited.
+       *  @param  model      The Highs model that is edited.
        *  @param  x_coeffs   Sparse Vector of indices and coeffs.
        *  @param  y_coeffs   Sparse Vector of indices and coeffs.
        */
@@ -769,7 +769,7 @@ namespace highs::bilevel
       /**
        *  @brief  Build linear objective terms for given sparse vector.
        *          This sets all unset indices to zero.
-       *  @param  model      The gurobi model that is edited.
+       *  @param  model      The Highs model that is edited.
        *  @param  x_coeffs   Sparse Vector of indices and coeffs.
        */
       static
@@ -881,7 +881,7 @@ namespace highs::bilevel
        *  @brief Add dual variables mu needed in case the lower level is quadratic.
        *         Usually, the interpretation mu = -y holds.
        *         Mu variables occur in the dual constraint Gl*mu + D^T lambda = dl.
-       *  @param model  The gurobi c model to add the vars to.
+       *  @param model  The Highs c model to add the vars to.
        *  @param data   The primal instance data.
        */
       static
@@ -902,7 +902,7 @@ namespace highs::bilevel
       /**
        *  @brief  Build dual constraints Gl*mu + D^T lambda = dl
        *          This assumes that we first added mu, then lambda, then lambda_bounds
-       *  @param  model               The gurobi C model.
+       *  @param  model               The Highs C model.
        *  @param  data                The primal instance data.
        *  @param  first_dual_var_idx  The first dual variable index.
        */
@@ -995,7 +995,7 @@ namespace highs::bilevel
 
       /**
        *  @brief  Build the lower level stationarity constraints Gl * y - D^T lambda = -dl.
-       *  @param  model               The gurobi C model.
+       *  @param  model               The Highs C model.
        *  @param  data                The primal instance data.
        *  @param  first_dual_var_idx  The first dual variable index.
        */
@@ -1074,7 +1074,7 @@ namespace highs::bilevel
       /**
        *  @brief  Build binary variables for integer linking variables.
        *          ATTENTION: requires that lb = 0 for all linking variables.
-       *  @param  model              The gurobi model that is edited.
+       *  @param  model              The Highs model that is edited.
        *  @param  linking_vars_idxs  The indices of the linking variables.
        */
       static
@@ -1122,7 +1122,7 @@ namespace highs::bilevel
 
       /**
        *  @brief  Build linearization of primal binary and dual continuous products.
-       *  @param  model    			The gurobi model that is edited.
+       *  @param  model    			The Highs model that is edited.
        *  @param  data				The primal instance data.
        *  @param  first_dual_var_idx            The index of the first dual variable.
        *  @param  first_binary_linking_var_idx  The index of the first binary linking variable.
@@ -1231,7 +1231,7 @@ namespace highs::bilevel
 
       /**
        *  @brief  Add a cut given as coefficients and rhs.
-       *  @param  model       The gurobi model.
+       *  @param  model       The Highs model.
        *  @param  cut_coeffs  Sparse_Vector that denotes coefficients and variable indices.
        *  @param  sign        Char that specifies the sign of the inequality.
        *  @param  name        std::string name for the inequality.
@@ -1251,7 +1251,7 @@ namespace highs::bilevel
 
       /**
        *  @brief  Add binary complementarity indicator variables for every lower level constraint.
-       *  @param  model  The gurobi model
+       *  @param  model  The Highs model
        *  @param  data   The instance data
        */
       static
@@ -1287,7 +1287,7 @@ namespace highs::bilevel
 
       /**
        *  @brief  Add KKT complementarity constraints for the lower level.
-       *  @param  model                    The Gurobi model.
+       *  @param  model                    The Highs model.
        *  @param  data                     The instance data.
        *  @param  first_dual_var_idx       The model index of the first dual variable.
        *  @param  first_compl_bin_var_idx  The model index of the first binary compl. variable.
@@ -1311,7 +1311,7 @@ namespace highs::bilevel
           if (constr_sense != ::highs::bilevel::util::hgs_equal())
             {
               ensure(::highs::bilevel::util::hgs_constr_sense(model, row_idx) == ::highs::bilevel::util::hgs_less_equal());
-              // get gurobi constraint
+              // get Highs constraint
               const Count numnz = ::highs::bilevel::util::hgs_constr_num_nz(model, row_idx);
               Index_Vector var_idxs(numnz+1);
               Real_Vector coeffs(numnz+1);

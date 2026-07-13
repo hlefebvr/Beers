@@ -384,7 +384,7 @@ namespace highs::bilevel
 
     // ------------------------------------------------------------------
     // quadratic objective staging (preserved for correctness; unused on
-    // LP-LP).  addQObjCoeffs merges Gurobi-style triplets into the model's
+    // LP-LP).  addQObjCoeffs merges (i,j,value) triplets into the model's
     // HiGHS (upper-triangular CSC) hessian immediately:
     //   diagonal (r==c): H[r,r] += 2*v ;  off-diagonal: H[min,max] += v.
     // ------------------------------------------------------------------
@@ -454,7 +454,7 @@ namespace highs::bilevel
 
     inline int hgs_num_qconstrs(const Highs&) { return 0; }
 
-    // Quadratic objective read (wrapper QObjCoeffs): reconstruct Gurobi-style
+    // Quadratic objective read (wrapper QObjCoeffs): reconstruct (i,j,value)
     // triplets from the HiGHS triangular hessian (diagonal /2).  On LP-LP the
     // hessian is empty and this returns nothing.
     inline std::vector<double> hgs_qobj_coeffs(const Highs& m, int numQNZs,

@@ -1,6 +1,6 @@
 // -----------------------------------------------------------------------------
 /// @file
-/// @brief  Solution checker methods for Gurobi bilevel problems.
+/// @brief  Solution checker methods for bilevel problems.
 ///
 /// @author  Martin Schmidt
 /// @author  Thomas Kleinert
@@ -110,7 +110,7 @@ namespace highs::bilevel
        *  CPLEX's correct optimum), while a pair with both sides ~1e-4 --
        *  which no branching leaf contains -- passes it.
        *
-       *  @param  model                The gurobi model (needed to get the slacks)
+       *  @param  model                The Highs model (needed to get the slacks)
        *  @param  data                 The instance data.
        *  @param  solution             The solution that needs to be checked.
        *  @param  first_dual_var_idx   The first dual variable index.
