@@ -575,3 +575,6 @@ if (BUILD_EXTRA_UNIT_TESTS AND BUILD_EXTRA_UNIT_ONLY)
     endif()
 
 endif()
+
+# Standalone bilevel solver CTest cases (guarded by BUILD_BILEVEL internally).
+add_subdirectory(bilevel)

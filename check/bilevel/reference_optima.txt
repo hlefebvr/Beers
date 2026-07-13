@@ -1,0 +1,29 @@
+# Reference optimal objectives for the LP-LP relaxation (relaxation=lp-lp).
+#
+# Ground truth from the independent CPLEX SOS1-KKT solver (sos1_kkt_solver) and
+# cross-checked against HiGHS with presolve OFF (HBS_PRESOLVE=off). Consumed by
+# check_kkt_bounds.py: for any instance listed here it asserts the returned
+# objective equals this value (and that the solver does NOT report Infeasible),
+# turning the bound-consistency test into a real correctness/regression test.
+#
+# Only list instances whose optimum is known exactly (converged in CPLEX and/or
+# presolve-off). Do NOT list instances that only hit the time limit.
+#
+# Format:  <instance-basename>  <expected-optimal-objective>
+#
+# Regression coverage:
+#   - T1-*   : the pure-integer family that presolve wrongly reported Infeasible
+#              before the complementarity-aware guards.
+#   - miblp_*: pure-integer, previously silently sub-optimal.
+#   - general*: big-M interdiction, previously silently super/sub-optimal.
+#   - bmilplib_*: the mixed-integer family broken by the (now-disabled) Phase 2.
+
+T1-6-2                      -134.688889
+bmilplib_110_10             -216.680918
+bmilplib_410_8              -163.319412
+miblp_20_20_50_0110_15_5    -285.819983
+miblp_20_20_50_0110_15_6    -566.719901
+general20-20-20-20-20-2       71.210526
+general20-20-20-20-20-5      -49.633141
+general20-20-20-20-20-8      106.373973
+general20-20-10-20-20-4     -201.513514
