@@ -114,11 +114,6 @@ if(FAST_BUILD)
 
       set_target_properties(highs-bilevel-bin PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
-      if(UNIX)
-        target_compile_options(highs-bilevel-bin PUBLIC "-Wno-unused-variable")
-        target_compile_options(highs-bilevel-bin PUBLIC "-Wno-unused-const-variable")
-      endif()
-
       set_target_properties(highs-bilevel-bin PROPERTIES OUTPUT_NAME highs-bilevel)
       set_target_properties(highs-bilevel-bin PROPERTIES UNITY_BUILD OFF)
 

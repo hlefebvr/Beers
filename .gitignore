@@ -220,6 +220,8 @@ $RECYCLE.BIN/
 dist/
 build/
 build_release*/
+build_native/
+build_pgo/
 eggs/
 parts/
 var/

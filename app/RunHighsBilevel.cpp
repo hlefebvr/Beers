@@ -251,14 +251,17 @@ main(int argc, char** argv)
     {
       std::cerr << "\nEXCEPTION IN " << e.where() << ": " << e.message()
                 << "\n\n";
+      return 1;
     }
   catch (const std::exception& e)
     {
       std::cerr << "\nEXCEPTION: " << e.what() << "\n\n";
+      return 1;
     }
   catch (...)
     {
       std::cerr << "\nUNDEFINED_EXCEPTION\n";
+      return 1;
     }
 
   return 0;
