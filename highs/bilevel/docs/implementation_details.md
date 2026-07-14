@@ -1,0 +1,109 @@
+# Implementation details
+
+## Two kinds of complementarity pair
+
+Lower-level KKT complementarity comes in two forms, handled differently:
+
+- **Column pairs** `(col, λ)` — `HighsLp::complementarity_pairs_`. Used for
+  **variable-bound** complementarities `y_j ⊥ λ_lb_j` (and upper bounds). The
+  primal side is a *column*: either the lower-level variable itself when its
+  bound is 0 (Tier 1 drop-in, no slack), or an explicit slack column when the
+  bound is nonzero. Branching fixes a **column** to a bound: child A sets the
+  primal column to its bound (`UB→0` for the `lb==0` case), child B sets `λ→0`.
+  A variable bound is a *bound*, not a matrix row, so this is the natural and
+  cheapest handling — column-pair branching remains essential (on bmilplib, 460
+  of 644 pairs are column pairs).
+
+- **Row pairs** `(row, λ)` — `HighsLp::complementarity_row_pairs_`. Used for
+  **constraint** complementarities `λ_i ⊥ (b_i − C_i x − D_i y)`, with no slack
+  column (Tier 2+3). The primal side is a *row*; branching fixes a **row** bound
+  (see below).
+
+The complementarity feasibility test compares magnitudes per part —
+`min(|part_a|, |part_b|) > feastol` means violated — not the product
+`part_a·part_b`, which is scale-sensitive (a tiny residual times a large dual, or
+LP-tolerance sign noise, would otherwise trip it). Branch selection scores by the
+product (max-product rule, default); pseudocost scoring exists for column pairs
+only (see `todo.md`).
+
+## Row-active complementarity branching (Tier 2+3)
+
+Constraint complementarities `λ_i ⊥ (b_i − C_i x − D_i y)` are modelled *without* a
+slack column: the lower-level inequality row is kept as `C_i x + D_i y ≤ b_i` and
+the pair is registered as a **row pair** `(row_i, λ_i)`
+(`HighsLp::complementarity_row_pairs_`). Branching is:
+
+- **primal-tight child** — force the row active by tightening its node-local
+  bound to equality (`row_lower_[i] = row_upper_[i] = b_i`), a *row* bound change
+  (`HighsDomainChange::isRow`), propagated and backtracked like a column bound;
+- **dual child** — fix `λ_i = 0` (a normal column bound change).
+
+The row residual is computed from the column solution and the row-wise matrix
+(`getSolution().row_value` is not reliably populated in the node-LP context).
+
+## Correctness guards for row-active branching
+
+Several HiGHS routines were written assuming complementarity branching is a
+**column-bound fix** (`s_k = 0` or `λ_k = 0`). Row-active branching instead
+tightens a *row* bound, which those routines cannot represent, so their derived
+cuts/conflicts become invalid. Two guards are required; a third turned out to be
+unnecessary. Each was verified empirically (bmilplib_110_10/260_9/410_8/460_9,
+presolve off):
+
+1. **Complementarity intersection cuts** —
+   `HighsComplementarityCuts::separateLpSolution` returns early when
+   `complementarity_row_pairs_` is non-empty. The Balas intersection-cut
+   derivation (see `intersection_cuts.md`, §3) assumes every branch restriction
+   on the path is a column-bound fix; its validity/lifting argument (§3.1–3.3)
+   does not model a row forced to equality. With row-active branches present the
+   derived cut is not valid on the optimum's subtree and removes it.
+   *Necessary:* removing the guard (or `-N`) reproduces a wrong, too-high bound
+   (e.g. bmilplib_460_9 → −176.743 instead of −176.861733).
+   *Future work:* make the cut derivation row-aware instead of skipping.
+
+2. **Infeasibility conflict analysis** — both `HighsDomain::conflictAnalysis`
+   overloads return early when `hasRowChangeOnStack()`. Conflicts are resolved
+   over column-bound branching literals; a row-active literal cannot be
+   represented, so the conflict is invalid.
+   *Necessary:* disabling both guards prunes the whole tree — every instance
+   reports INFEASIBLE.
+
+3. **Bound-exceeding conflict** (`HighsSearch::addBoundExceedingConflict`) —
+   *no guard needed.* Its dual proof is built against the **global** domain
+   (`computeDualProof(mipsolver.mipdata_->domain, …)`), so the resulting cut is
+   globally valid regardless of node-local row tightenings.
+   *Verified:* results stay correct without a guard here.
+
+The local-cut wiring itself is intact (non-root complementarity cuts use
+`addLocalCut`, removed on backtrack via `removeLocalCutsAfter`); the issue is the
+cut's *validity assumption*, not its scope.
+
+## Presolve of row pairs
+
+Row-based complementarity pairs register absolute row indices, which presolve
+would invalidate by renumbering/removing rows. Two pieces make presolve safe
+(the row analogue of the existing column machinery):
+
+- **Protection.** `HPresolve` marks each complementarity row (`rowComplMember`,
+  with its dual in `rowComplDual`) and its λ-column (`colComplMember`), and skips
+  them in the rules that would remove/transform them while the pair is still
+  live: singleton-row collapse in `rowPresolve`, free-column substitution (as
+  pivot row), forcing rows, and substitution-opportunity seeding. Bound
+  tightening is still allowed.
+- **Redundant rows.** A complementarity row that provably cannot bind (implied
+  max activity strictly below its `≤` bound, or min above its `≥` bound) has
+  residual `> 0` everywhere, so `complementarityBoundTighten` fixes `λ_i = 0`.
+  Once the dual is fixed, `rowPresolve` is allowed to remove the row as
+  redundant and the remap drops the pair — the correct reduction. A row that is
+  redundant but can still bind (max activity equal to the bound) is *not*
+  removed: the dual stays free and the row is kept for branching.
+- **Remap.** `HighsMipSolverData::remapComplementarityPairs` remaps row pairs
+  from original to presolved indices (`getOrigRowsIndex` for the row,
+  `getOrigColsIndex` for λ), keeping only pairs where both survive.
+
+With this, the default (presolve-on) path is correct. On the bmilplib instances
+presolve still removes no rows, because none of the complementarity rows are
+provably non-binding (they can all bind) and the λ-containing stationarity rows
+are protected; column reductions still apply. Recovering more row shrink would
+require aggregating the protected rows/duals, which conflicts with keeping them
+branchable — a trade-off inherent to the row-active approach.
