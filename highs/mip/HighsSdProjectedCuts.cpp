@@ -246,12 +246,26 @@ void HighsSdProjectedCuts::separateLpSolution(
   }
 
   HighsLp::HighsSdBoundRefiner* refiner = tmpl.refiner.get();
+
+  // Two channels, two independent aggregated cuts: the row slicing
+  // (tmpl.links, with refiner + compl candidates) and the column slicing
+  // (tmpl.col_links -- the SAME bilinear block partitioned per leader
+  // column, u = x_j, expr = C_.j' lambda; a different partition cannot be
+  // mixed per-term with the row slicing, so it separates in parallel).
+  // The column channel is over-mode only (its validity derivation is) and
+  // empty for row-carried templates.
+  for (int channel = 0; channel < 2; ++channel) {
+  const std::vector<HighsLp::HighsSdLink>& ch_links =
+      channel == 0 ? tmpl.links : tmpl.col_links;
+  if (channel == 1 && (ch_links.empty() || !over || row_mode)) break;
+  bool channel_bad = false;
+
   std::vector<LinkEval> evals;
-  evals.reserve(tmpl.links.size());
+  evals.reserve(ch_links.size());
   double act = base_act;
   double true_gap = base_act;
-  for (size_t li = 0; li < tmpl.links.size(); ++li) {
-    const auto& link = tmpl.links[li];
+  for (size_t li = 0; li < ch_links.size(); ++li) {
+    const auto& link = ch_links[li];
     if (link.u_col < 0 || link.u_col >= numCol) return;
     LinkEval e;
     e.lk = &link;
@@ -302,7 +316,8 @@ void HighsSdProjectedCuts::separateLpSolution(
     }
     if (link.expr_ub < e.whi) e.whi = link.expr_ub;
     if (link.expr_lb > e.wlo) e.wlo = link.expr_lb;
-    if (refiner) e.whi = std::min(e.whi, refiner->exprUb(e.k));
+    if (refiner && channel == 0)
+      e.whi = std::min(e.whi, refiner->exprUb(e.k));
 
     // Compl-substituted candidate data: v = D_i y at the point, boxed from
     // the live domain (+ shift), merged with the template bounds.
@@ -345,11 +360,16 @@ void HighsSdProjectedCuts::separateLpSolution(
     e.u_val = us * sol.col_value[link.u_col];
 
     e.est = chooseEst(e);
-    if (std::abs(e.est) >= kHighsInf) return;  // no valid estimator for link
+    if (std::abs(e.est) >= kHighsInf) {  // no valid estimator for this link
+      channel_bad = true;                // an incomplete sum is not a cut
+      break;
+    }
     act += e.est;
     true_gap += e.u_val * e.w_val;
     evals.push_back(e);
   }
+
+  if (channel_bad) continue;
 
   bool violated = over ? (act < -feastol) : (act > feastol);
 
@@ -358,7 +378,7 @@ void HighsSdProjectedCuts::separateLpSolution(
   // point -- skip, that is the xuLarge regime).  Greedy in McCormick-slack
   // order; each refined bound persists in the refiner, so later calls (and
   // deeper nodes) start from the tightened box.
-  if (!violated && over && refiner && refine_enabled &&
+  if (!violated && over && refiner && refine_enabled && channel == 0 &&
       true_gap < -feastol) {
     std::vector<size_t> order(evals.size());
     for (size_t i = 0; i < order.size(); ++i) order[i] = i;
@@ -389,9 +409,9 @@ void HighsSdProjectedCuts::separateLpSolution(
     }
   }
 
-  if (!violated) {  // self-gate, add nothing
+  if (!violated) {  // self-gate, add nothing for this channel
     ++sdstats.satisfied;
-    return;
+    continue;
   }
 
   // Phase 3: assemble the chosen estimators into  coeff'v + constant.
@@ -457,8 +477,8 @@ void HighsSdProjectedCuts::separateLpSolution(
     maxc = std::max(maxc, std::abs(v));
     minc = std::min(minc, std::abs(v));
   }
-  if (inds.empty()) return;
-  if (maxc > minc * sdProjCutMaxDynamism()) return;
+  if (inds.empty()) continue;
+  if (maxc > minc * sdProjCutMaxDynamism()) continue;
   const double rhs = sgn * (-constant);
 
   // Per-cut validity check against a known bilevel-feasible reference
@@ -488,7 +508,7 @@ void HighsSdProjectedCuts::separateLpSolution(
                    "(atRoot=%d over=%d) -- not adding\n",
                    lhs - rhs, (int)atRoot, (int)over_sign);
       ++sdstats.invalid;
-      return;
+      continue;
     }
   }
 
@@ -503,4 +523,5 @@ void HighsSdProjectedCuts::separateLpSolution(
                              static_cast<HighsInt>(inds.size()), rhs);
     ++sdstats.node_cuts;
   }
+  }  // channel loop
 }
