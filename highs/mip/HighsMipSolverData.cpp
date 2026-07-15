@@ -3706,6 +3706,7 @@ restart:
 
     HighsInt ncuts;
 
+    const HighsInt pool_cuts_before_round = getCutPool().getNumCuts();
     profiling->start(kMipClockRootSeparationRound);
     const bool root_separation_round_result =
         rootSeparationRound(worker, sepa, ncuts, status);
@@ -3714,6 +3715,21 @@ restart:
       profiling->stop(kMipClockRootSeparation);
       return clockOff(profiling);
     }
+    // Round-exit for template-only rounds: when the SD template is the SOLE
+    // reason this loop is running (no fractional integers, no flag-enabled
+    // complementarity root cuts) and the round added no CUT, exit instead
+    // of spending the stall allowance.  The check is on cut-pool growth,
+    // not on rootSeparationRound's ncuts, which also counts propagation
+    // bound changes -- the root redcost fixpoint yields those every round
+    // on some instances (xuLarge) and would keep an SD-slack loop spinning.
+    // Node separation is unaffected: a root-slack template still separates
+    // in the tree (hp1/K5030 win via node cuts with zero root cuts), and
+    // default mode never entered this loop at all, so exiting early only
+    // converges to default behavior.
+    if (hasSdTemplate && getCutPool().getNumCuts() == pool_cuts_before_round &&
+        getLp().getFractionalIntegers().empty() &&
+        !hasViolatedComplementarityPairs())
+      break;
     if (nseparounds >= 5 && !mipsolver.submip && !analyticCenterComputed &&
         compute_analytic_centre) {
       if (checkLimits()) {
