@@ -1300,20 +1300,23 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       if (lp->getLpSolver().probeAnchorStore() != HighsStatus::kOk)
         anchor_on = false;
     }
-    // Per-eval propagation of the force (HBS_PROBE_EVALPROP: 1 = always,
-    // the pre-existing behavior and default; 0 = never; 2 = adaptive).
+    // Per-eval propagation of the force (HBS_PROBE_EVALPROP: 2 = adaptive,
+    // the default; 1 = always, the pre-2026-07 behavior; 0 = never).
     // It is backtracked with the force, so its only value is (a) propagation
     // refutations and (b) tightening the forced LP for a stronger bound.
-    // On LP-decided regimes (prop=0 -- both measured families) it delivers
-    // neither, yet costs ~37% of the pass wall (dense-KKT FBBT ~31ms/eval):
-    // measured xu1000-1 probe 79->46s with IDENTICAL decisions when skipped.
-    // Skipping is VALID: the LP solves a weaker relaxation, so z can only be
-    // weaker -- fewer decisions at worst, never a wrong one. Adaptive mode
-    // propagates for a warm-up window and drops it for the rest of the pass
-    // if it refuted nothing (prop-active families keep it: dbg_prop > 0).
+    // On LP-decided regimes it delivers neither, yet costs ~37% of the pass
+    // wall (dense-KKT FBBT ~31ms/eval). Skipping is VALID: the LP solves a
+    // weaker relaxation, so z can only be weaker -- fewer decisions at
+    // worst, never a wrong one. Adaptive propagates for a warm-up window and
+    // drops it for the rest of the pass if it refuted nothing (prop-active
+    // instances keep it: dbg_prop > 0). Cross-family sweep (18 instances,
+    // 10 families): prop refuted 0 EVERYWHERE; adaptive never lost a
+    // decision, cut xu probe walls 11-34%, and under the root time budget
+    // scans further -- on xuLarge900-1/1000-9 it found 88/135 MORE fixings
+    // and turned a 900-1 timeout into a solve.
     static const int eval_prop_mode = [] {
       const char* p = std::getenv("HBS_PROBE_EVALPROP");
-      return p ? std::atoi(p) : 1;
+      return p ? std::atoi(p) : 2;
     }();
     const bool eval_prop =
         eval_prop_mode == 1 ||
