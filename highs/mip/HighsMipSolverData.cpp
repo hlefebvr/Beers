@@ -1805,11 +1805,13 @@ void HighsMipSolverData::runMipPresolve(
     mipsolver.modelstatus_ = presolve.run(postSolveStack);
     presolve_status = presolve.getPresolveStatus();
     remapComplementarityPairs();
-    // remapSdTemplate() is intentionally NOT called: presolve transforms
-    // away ~half the SD base-form columns, so the cut cannot survive
-    // presolve remapping (measured).  The lazy-SD path runs presolve off;
-    // the function is retained only for the record.
-    (void)0;
+    // Row-carried SD templates survive presolve (protected carrier rows,
+    // pure index remap); remap them so HighsSdProjectedCuts runs WITH
+    // presolve on, at the root and at tree nodes.  Legacy column-list
+    // templates are NOT remapped: presolve transforms away ~half the SD
+    // base-form columns, so that representation cannot survive (measured);
+    // its path runs presolve off and reads orig_model_'s template directly.
+    if (mipsolver.orig_model_->sd_template_.base_row >= 0) remapSdTemplate();
   }
   mipsolver.timer_.stop(mipsolver.timer_.presolve_clock);
 
@@ -4027,17 +4029,47 @@ void HighsMipSolverData::seedCutPool() {
 }
 
 void HighsMipSolverData::remapSdTemplate() {
-  // Map the SD projected-cut template from the original column space into
-  // the presolved space so HighsSdProjectedCuts can run WITH presolve on
-  // (the "full cut, presolve enabled" configuration).  The base linear
-  // form is a single strong-duality combination: if ANY of its columns was
+  const auto& src = mipsolver.orig_model_->sd_template_;
+  auto& dst = presolvedModel.sd_template_;
+
+  // Row-carried template: maintained IN presolve -- carrier rows are
+  // protected (rowComplMember, unconditional), their indices are remapped
+  // at every shrink and their constant shifts are accumulated at every
+  // constant-moving reduction (sdCarrierShift hooks in HPresolve).  So
+  // presolvedModel.sd_template_ already IS the correct presolved-space
+  // template when this runs (and cumulative across restarts, since restart
+  // presolve starts from the previous presolved template).  Validate only;
+  // do NOT rebuild from src -- that would discard the accumulated shifts.
+  if (src.base_row >= 0) {
+    bool ok = dst.base_row >= 0 && dst.base_row < presolvedModel.num_row_ &&
+              !dst.links.empty();
+    if (ok) {
+      for (const auto& lk : dst.links) {
+        if (lk.expr_row < 0 || lk.expr_row >= presolvedModel.num_row_ ||
+            lk.u_col < 0 || lk.u_col >= presolvedModel.num_col_) {
+          ok = false;
+          break;
+        }
+      }
+    }
+    if (!ok) dst = HighsLp::HighsSdTemplate();
+    if (std::getenv("HBS_SEEDED_CUTS_LOG") ||
+        std::getenv("HIGHS_SD_PROJ_STATS"))
+      std::fprintf(stderr,
+                   "[sd-remap] row-carried template %s under presolve "
+                   "(%d links)\n",
+                   ok ? "USABLE" : "DISABLED", (int)dst.links.size());
+    return;
+  }
+
+  dst = HighsLp::HighsSdTemplate();
+  if (src.links.empty() && src.base_index.empty()) return;
+
+  // Legacy column-list template: map column indices; the base linear form
+  // is a single strong-duality combination, so if ANY of its columns was
   // removed or linearly transformed by presolve, the combination is broken
   // and the whole template is dropped (the separator then does nothing).
   // Each link may drop independently.
-  const auto& src = mipsolver.orig_model_->sd_template_;
-  auto& dst = presolvedModel.sd_template_;
-  dst = HighsLp::HighsSdTemplate();
-  if (src.links.empty() && src.base_index.empty()) return;
 
   const HighsInt n_orig = mipsolver.orig_model_->num_col_;
   const HighsInt n_pres = presolvedModel.num_col_;

@@ -130,28 +130,22 @@ namespace highs::bilevel
         else if (const char* lz = std::getenv("HBS_LAZY_SD");
                  lz && std::atoi(lz) != 0)
           {
-            if (std::atoi(lz) == 2)
-              {
-                // Root-Kelley SD cuts: derive the violated SD cuts at the
-                // original-space root LP and add them as MODEL ROWS before
-                // the MIP solve.  No template is installed, so presolve and
-                // restarts stay fully ON (the template mode's only measured
-                // harm -- xuLarge1000-1: 95s default vs 141s from
-                // presolve-off alone).  Trade-off: no node-level
-                // re-derivation; follow-up is the compositional seeded-cut
-                // transform through the postsolve stack.
-                problem_.add_root_sd_cuts_kelley();
-              }
+            // Three lazy-SD variants (measured 2026-07-15 per family):
+            //  =1 legacy column-list template, presolve+restarts OFF.
+            //     Best where presolve doesn't matter (small instances).
+            //  =2 root-Kelley: SD cuts derived pre-presolve as model rows,
+            //     presolve ON, no in-tree re-derivation.  Best on clique
+            //     (0.77s/2.3s node-0), no-harm on xuLarge (97s = default).
+            //  =3 row-carried template: protected free carrier rows survive
+            //     presolve; in-kernel separation at root AND nodes with
+            //     presolve ON (hp1 0.67s beats default 0.93s via 2 node
+            //     cuts).  COST: presolve fill-in through the carrier rows
+            //     (xuLarge 2.7x) -- pick when in-tree SD cuts should pay.
+            const int lz_mode = std::atoi(lz);
+            if (lz_mode == 2)
+              problem_.add_root_sd_cuts_kelley();
             else
-              {
-                // z-free lazy SD (=1): install the projected-cut template
-                // and let HighsSdProjectedCuts separate on demand,
-                // self-gating by violation.  No z columns / lin_sd row, so
-                // the model stays plain -- but presolve + restarts are
-                // disabled (the template is original-space and does not
-                // survive presolve's column transforms).
-                problem_.setup_lazy_sd_projected();
-              }
+              problem_.setup_lazy_sd_projected(/*row_carried=*/lz_mode >= 3);
             // Root intersection cuts synergize with SD in principle, but
             // they also fill the pool and dominate the runtime on this
             // family -- keep them OFF by default so the SD separator is

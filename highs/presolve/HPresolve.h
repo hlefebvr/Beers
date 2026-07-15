@@ -540,6 +540,10 @@ class HPresolve {
 
   void removeFixedCol(HighsInt col);
 
+  // Track constants moved out of SD carrier-row forms by column
+  // fixing/substitution (original form value = current form value + shift).
+  void sdCarrierShift(HighsInt row, double delta);
+
   void removeFixedCol(HighsInt col, double fixval);
 
   void removeRow(HighsInt row);

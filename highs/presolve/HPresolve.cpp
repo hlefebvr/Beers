@@ -190,6 +190,27 @@ bool HPresolve::okSetInput(HighsLp& model_, const HighsOptions& options_,
       if (lam_col >= 0 && lam_col < model->num_col_) colComplMember[lam_col] = 1;
     }
   }
+  // SD projected-cut carrier rows (base form + per-link C_i x): protect them
+  // exactly like complementarity rows so the template survives presolve.
+  // rowComplDual stays -1, which makes every guard unconditional (never
+  // deleted as redundant, never a forcing/singleton reduction, never
+  // substituted through, never a sparsify target).  Column substitutions
+  // still REWRITE these rows -- that is presolve transforming the carried
+  // linear form for us; constant shifts land in the row bounds and are
+  // recovered in remapSdTemplate.  The u (lambda) columns are already
+  // protected as complementarity pair members.
+  if (model->sd_template_.base_row >= 0) {
+    if (!okResize(rowComplMember, model->num_row_)) return false;
+    if (rowComplDual.size() < (size_t)model->num_row_) {
+      if (!okResize(rowComplDual, model->num_row_)) return false;
+      std::fill(rowComplDual.begin(), rowComplDual.end(), HighsInt{-1});
+    }
+    const auto& sdt = model->sd_template_;
+    if (sdt.base_row < model->num_row_) rowComplMember[sdt.base_row] = 1;
+    for (const auto& lk : sdt.links)
+      if (lk.expr_row >= 0 && lk.expr_row < model->num_row_)
+        rowComplMember[lk.expr_row] = 1;
+  }
   if (!okReserve(changedColIndices, model->num_col_)) return false;
   if (!okReserve(liftingOpportunities, model->num_row_)) return false;
   if (!okResize(singleEquationChecked, model->num_row_)) return false;
@@ -1128,6 +1149,18 @@ void HPresolve::shrinkProblem(HighsPostsolveStack& postsolve_stack) {
       if (nr != -1 && nl != -1) remapped.push_back({nr, nl});
     }
     model->complementarity_row_pairs_ = std::move(remapped);
+  }
+  // Keep the SD carrier-row/column references in step with the shrunk
+  // indices (the protection flags are compressed alongside; the FINAL
+  // template is rebuilt from the immutable original in remapSdTemplate).
+  // Protected rows/cols are never deleted, but guard with -1 anyway.
+  if (model->sd_template_.base_row >= 0) {
+    auto& sdt = model->sd_template_;
+    sdt.base_row = newRowIndex[sdt.base_row];
+    for (auto& lk : sdt.links) {
+      if (lk.expr_row >= 0) lk.expr_row = newRowIndex[lk.expr_row];
+      if (lk.u_col >= 0) lk.u_col = newColIndex[lk.u_col];
+    }
   }
 
   if (mipsolver != nullptr) {
@@ -2574,10 +2607,20 @@ void HPresolve::changeImplRowDualLower(HighsInt row, double newLower,
 }
 
 HPresolve::Result HPresolve::scaleMIP(HighsPostsolveStack& postsolve_stack) {
+  // SD carrier rows track only a constant SHIFT of their form; a row scale
+  // would need a scale factor too.  They are free rows carrying data, so
+  // exempt them (compl-pair rows scale consistently and stay eligible).
+  std::set<HighsInt> sd_carrier;
+  if (model->sd_template_.base_row >= 0) {
+    sd_carrier.insert(model->sd_template_.base_row);
+    for (const auto& lk : model->sd_template_.links)
+      if (lk.expr_row >= 0) sd_carrier.insert(lk.expr_row);
+  }
   for (HighsInt i = 0; i < model->num_row_; ++i) {
     if (rowDeleted[i] || rowsize[i] < 1 ||
         rowsizeInteger[i] + rowsizeImplInt[i] == rowsize[i])
       continue;
+    if (sd_carrier.count(i)) continue;
 
     storeRow(i);
 
@@ -2973,6 +3016,8 @@ HPresolve::Result HPresolve::transformColumn(
       model->row_lower_[row] -= rowConstant;
     if (model->row_upper_[row] != kHighsInf)
       model->row_upper_[row] -= rowConstant;
+    // x = scale*x' + constant: form lost the constant val*constant
+    sdCarrierShift(row, rowConstant);
   }
 
   // finally, use utility methods for rounding scaled bounds of
@@ -3073,6 +3118,10 @@ void HPresolve::substitute(HighsInt row, HighsInt col, double rhs) {
 
     if (model->row_upper_[colrow] != kHighsInf)
       model->row_upper_[colrow] += scale * rhs;
+
+    // form gained scale*(subst row form), whose value at feasible points is
+    // scale*rhs
+    sdCarrierShift(colrow, -scale * rhs);
 
     for (HighsInt rowiter : rowpositions) {
       assert(Arow[rowiter] == row);
@@ -6295,6 +6344,16 @@ void HPresolve::dropResolvedComplementarityPairs() {
     rowComplDual[row] = lam_col;
     colComplMember[lam_col] = 1;
   }
+  // SD carrier rows keep their unconditional protection across the flag
+  // rebuild (their in-presolve indices are remapped at every shrink).
+  if (model->sd_template_.base_row >= 0) {
+    const auto& sdt = model->sd_template_;
+    if (sdt.base_row < (HighsInt)rowComplMember.size())
+      rowComplMember[sdt.base_row] = 1;
+    for (const auto& lk : sdt.links)
+      if (lk.expr_row >= 0 && lk.expr_row < (HighsInt)rowComplMember.size())
+        rowComplMember[lk.expr_row] = 1;
+  }
 
   for (HighsInt col = 0; col < HighsInt(oldColMember.size()); ++col) {
     if (!oldColMember[col] || colComplMember[col]) continue;
@@ -7734,6 +7793,9 @@ void HPresolve::substitute(HighsInt substcol, HighsInt staycol, double offset,
     if (model->row_upper_[colrow] != kHighsInf)
       model->row_upper_[colrow] -= colval * offset;
 
+    // x_subst = offset + scale*x_stay: form lost the constant colval*offset
+    sdCarrierShift(colrow, colval * offset);
+
     addToMatrix(colrow, staycol, scale * colval);
     // printf("after substitution: ");
     // debugPrintRow(colrow);
@@ -7821,6 +7883,26 @@ void HPresolve::removeFixedCol(HighsInt col) {
   if (logging_on) analysis_.stopPresolveRuleLog(kPresolveRuleFixedCol);
 }
 
+void HPresolve::sdCarrierShift(HighsInt row, double delta) {
+  // Track constants moved out of SD carrier-row forms by column fixing /
+  // substitution:  original form value = current form value + shift  (at
+  // feasible points; equation-row additions also only shift by constants
+  // there).  Carrier rows are compl-flagged, so the isComplRow pre-filter
+  // keeps this O(1) for every other row.
+  if (delta == 0.0 || model->sd_template_.base_row < 0 || !isComplRow(row))
+    return;
+  auto& sdt = model->sd_template_;
+  if (sdt.base_row == row) {
+    sdt.base_shift += delta;
+    return;
+  }
+  for (auto& lk : sdt.links)
+    if (lk.expr_row == row) {
+      lk.expr_shift += delta;
+      return;
+    }
+}
+
 void HPresolve::removeFixedCol(HighsInt col, double fixval) {
   // remember the fix value of a complementarity member: it decides whether
   // its pair is resolved (zero) or forces the partner to zero (positive) --
@@ -7843,6 +7925,9 @@ void HPresolve::removeFixedCol(HighsInt col, double fixval) {
 
     if (model->row_upper_[colrow] != kHighsInf)
       model->row_upper_[colrow] -= colval * fixval;
+
+    // form lost the constant term colval*fixval
+    sdCarrierShift(colrow, colval * fixval);
 
     unlink(colpos);
 
@@ -9453,6 +9538,9 @@ HPresolve::Result HPresolve::sparsify(HighsPostsolveStack& postsolve_stack) {
 
       if (model->row_upper_[row] != kHighsInf)
         model->row_upper_[row] += scale * rhs;
+
+      // form gained scale*(equality row form), = scale*rhs at feasible points
+      sdCarrierShift(row, -scale * rhs);
 
       for (HighsInt pos : rowpositions)
         addToMatrix(row, Acol[pos], scale * Avalue[pos]);

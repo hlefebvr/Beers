@@ -91,9 +91,14 @@ class HighsLp {
   // violation.  See HighsSdProjectedCuts.
   struct HighsSdLink {
     HighsInt u_col;                 // the multiplier column (lambda_i)
+    // Carrier row holding expr_i = C_i x (see HighsSdTemplate: the linear
+    // form is carried as a protected wide-bounded model row so presolve
+    // transforms it correctly; the separator expands the presolved row's
+    // coefficients when assembling a cut).  -1 in legacy column-list mode.
+    HighsInt expr_row = -1;
     std::vector<HighsInt> expr_index;
-    std::vector<double> expr_value; // expr_i = a'x
-    double expr_lb = -kHighsInf;    // valid bounds on expr_i (e.g. root LP)
+    std::vector<double> expr_value; // expr_i = a'x (legacy column-list mode)
+    double expr_lb = -kHighsInf;    // valid bounds on ORIGINAL expr_i
     double expr_ub = kHighsInf;
     // Valid bounds on u_i from the dual-feasibility relaxation (e.g. root
     // LP min/max of lambda_i), used as the tightest-with-domain McCormick
@@ -103,6 +108,10 @@ class HighsLp {
     // stationarity) and u_ub are what make the cut bite.
     double u_lb = -kHighsInf;
     double u_ub = kHighsInf;
+    // Constant shift accumulated by presolve on the carrier row (column
+    // substitutions move constants into the row bounds):
+    //   original expr value = presolved row form value + expr_shift.
+    double expr_shift = 0.0;
   };
   // Dynamic bound refiner for the SD projected cuts: implemented by the
   // bilevel wrapper, which owns the warm-basis separation LP.  The separator
@@ -115,19 +124,35 @@ class HighsLp {
     virtual ~HighsSdBoundRefiner() {}
     // Best expr upper bound known so far for link k (+inf if none).
     virtual double exprUb(HighsInt k) const = 0;
+    // True once link k's bound LP has been attempted (successful, capped or
+    // unbounded); callers skip done links instead of re-requesting.
+    virtual bool exprUbDone(HighsInt k) const = 0;
     // Attempt to tighten expr_ub for link k with one budgeted LP; returns
     // the (possibly unchanged) best bound.  A capped-out or unbounded LP
     // leaves +inf and marks the link done so the budget is not re-spent.
     virtual double refineExprUb(HighsInt k) = 0;
   };
   struct HighsSdTemplate {
-    std::vector<HighsInt> base_index;  // base linear form over columns
+    std::vector<HighsInt> base_index;  // base linear form (legacy col mode)
     std::vector<double> base_value;
     double base_const = 0.0;
+    // Row-carried mode: the base form and each link expr are FREE model
+    // rows (bounds -inf/+inf, so they never constrain).  Presolve keeps
+    // them (rowComplMember protection, like complementarity rows, which
+    // also blocks their deletion as redundant free rows), rewrites them
+    // correctly under column substitutions, and remaps their indices at
+    // every shrink -- so the template survives presolve and restarts, and
+    // the separator works natively in the presolved space at the root AND
+    // at tree nodes.  Constant terms that reductions move out of the row
+    // forms are accumulated in base_shift/expr_shift by the sdCarrierShift
+    // hooks in HPresolve:  original form value = current form value + shift
+    // (at feasible points).
+    HighsInt base_row = -1;   // -1: legacy column-list mode
+    double base_shift = 0.0;  // original base value = row form + shift
     std::vector<HighsSdLink> links;
     // Shared: copies of the template (presolvedModel etc.) see the same
-    // refined bounds.  Null when refinement is unavailable (e.g. the
-    // remapped presolved-space template, whose link indices differ).
+    // refined bounds.  Refiner bounds are scalars on the ORIGINAL expr
+    // values, so they stay valid across the row remap.
     std::shared_ptr<HighsSdBoundRefiner> refiner;
   };
   HighsSdTemplate sd_template_;

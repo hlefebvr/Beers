@@ -56,12 +56,16 @@ void HighsSdProjectedCuts::separateLpSolution(
     HighsLpRelaxation& lpRelaxation, HighsLpAggregator& /*lpAggregator*/,
     HighsTransformedLp& /*transLp*/, HighsCutPool& cutpool) {
   const HighsMipSolver& mip = lpRelaxation.getMipSolver();
-  // The template lives on orig_model_ in original-column space; the SD cut
-  // requires presolve OFF to fire (presolve transforms away ~half the
-  // base-form columns -- remapSdTemplate measured this and disables the
-  // template under presolve).  The num_col guard below enforces that the
-  // solving model still matches the original indexing.
-  const HighsLp::HighsSdTemplate& tmpl = mip.orig_model_->sd_template_;
+  // Template source.  Row-carried templates (base_row >= 0) live on the
+  // SOLVING model in ITS index space: with presolve on they were remapped
+  // there by remapSdTemplate (protected carrier rows, pure index remap);
+  // with presolve off the solving model's copy carries the install indices
+  // unchanged.  Legacy column-list templates live on orig_model_ in
+  // original-column space and require presolve OFF (presolve transforms
+  // away ~half the base-form columns); the num_col guard enforces that.
+  const bool row_mode = mip.model_->sd_template_.base_row >= 0;
+  const HighsLp::HighsSdTemplate& tmpl =
+      row_mode ? mip.model_->sd_template_ : mip.orig_model_->sd_template_;
   if (tmpl.links.empty()) return;
 
   static const bool enabled = [] {
@@ -70,14 +74,7 @@ void HighsSdProjectedCuts::separateLpSolution(
   }();
   if (!enabled) return;
 
-  // Template indices are original-space and not remapped by presolve.  The
-  // solving model_ is a copy of orig_model_ with IDENTICAL column indexing
-  // when presolve is off (the mode's precondition), so the indices are
-  // valid against model_'s solution/domain even though model_ != orig_model_
-  // as pointers.  Guard on matching column count: the template indices are
-  // original-space and only valid when the solving model was not reduced
-  // (presolve off).  If presolve reduced columns, do not fire.
-  if (mip.model_->num_col_ != mip.orig_model_->num_col_) return;
+  if (!row_mode && mip.model_->num_col_ != mip.orig_model_->num_col_) return;
 
   Highs& lp = lpRelaxation.getLpSolver();
   const HighsSolution& sol = lp.getSolution();
@@ -173,11 +170,29 @@ void HighsSdProjectedCuts::separateLpSolution(
     return std::max(v1, v2);
   };
 
+  // Row-mode: the carrier rows are MODEL rows of the solving LP, so their
+  // activities come straight from the LP solution and their coefficients
+  // from mipdata's row-wise matrix; expr_shift converts presolved row form
+  // values back to ORIGINAL expr values (all template/refiner bounds are
+  // original-space scalars).
+  const HighsInt numModelRow = mip.numRow();
+  if (row_mode) {
+    if (tmpl.base_row >= numModelRow ||
+        (HighsInt)sol.row_value.size() <= tmpl.base_row)
+      return;
+    for (const auto& link : tmpl.links)
+      if (link.expr_row < 0 || link.expr_row >= numModelRow) return;
+  }
+
   double base_act = tmpl.base_const;
-  for (size_t k = 0; k < tmpl.base_index.size(); ++k) {
-    const HighsInt c = tmpl.base_index[k];
-    if (c < 0 || c >= numCol) return;
-    base_act += tmpl.base_value[k] * sol.col_value[c];
+  if (row_mode) {
+    base_act += sol.row_value[tmpl.base_row] + tmpl.base_shift;
+  } else {
+    for (size_t k = 0; k < tmpl.base_index.size(); ++k) {
+      const HighsInt c = tmpl.base_index[k];
+      if (c < 0 || c >= numCol) return;
+      base_act += tmpl.base_value[k] * sol.col_value[c];
+    }
   }
 
   HighsLp::HighsSdBoundRefiner* refiner = tmpl.refiner.get();
@@ -194,17 +209,39 @@ void HighsSdProjectedCuts::separateLpSolution(
     e.wlo = 0.0;
     e.whi = 0.0;
     e.w_val = 0.0;
-    for (size_t k = 0; k < link.expr_index.size(); ++k) {
-      const HighsInt c = link.expr_index[k];
-      if (c < 0 || c >= numCol) return;
-      const double a = link.expr_value[k];
-      const double lo_t = a > 0 ? a * clo[c] : a * cup[c];
-      const double hi_t = a > 0 ? a * cup[c] : a * clo[c];
-      e.wlo = (std::abs(lo_t) >= kHighsInf || std::abs(e.wlo) >= kHighsInf)
-                  ? -kHighsInf : e.wlo + lo_t;
-      e.whi = (std::abs(hi_t) >= kHighsInf || std::abs(e.whi) >= kHighsInf)
-                  ? kHighsInf : e.whi + hi_t;
-      e.w_val += a * sol.col_value[c];
+    if (row_mode) {
+      HighsInt len;
+      const HighsInt* inds;
+      const double* vals;
+      mip.mipdata_->getRow(link.expr_row, len, inds, vals);
+      for (HighsInt k = 0; k < len; ++k) {
+        const HighsInt c = inds[k];
+        if (c < 0 || c >= numCol) return;
+        const double a = vals[k];
+        const double lo_t = a > 0 ? a * clo[c] : a * cup[c];
+        const double hi_t = a > 0 ? a * cup[c] : a * clo[c];
+        e.wlo = (std::abs(lo_t) >= kHighsInf || std::abs(e.wlo) >= kHighsInf)
+                    ? -kHighsInf : e.wlo + lo_t;
+        e.whi = (std::abs(hi_t) >= kHighsInf || std::abs(e.whi) >= kHighsInf)
+                    ? kHighsInf : e.whi + hi_t;
+      }
+      // Shift the presolved-form box and value into original expr space.
+      if (e.wlo > -kHighsInf) e.wlo += link.expr_shift;
+      if (e.whi < kHighsInf) e.whi += link.expr_shift;
+      e.w_val = sol.row_value[link.expr_row] + link.expr_shift;
+    } else {
+      for (size_t k = 0; k < link.expr_index.size(); ++k) {
+        const HighsInt c = link.expr_index[k];
+        if (c < 0 || c >= numCol) return;
+        const double a = link.expr_value[k];
+        const double lo_t = a > 0 ? a * clo[c] : a * cup[c];
+        const double hi_t = a > 0 ? a * cup[c] : a * clo[c];
+        e.wlo = (std::abs(lo_t) >= kHighsInf || std::abs(e.wlo) >= kHighsInf)
+                    ? -kHighsInf : e.wlo + lo_t;
+        e.whi = (std::abs(hi_t) >= kHighsInf || std::abs(e.whi) >= kHighsInf)
+                    ? kHighsInf : e.whi + hi_t;
+        e.w_val += a * sol.col_value[c];
+      }
     }
     if (link.expr_ub < e.whi) e.whi = link.expr_ub;
     if (link.expr_lb > e.wlo) e.wlo = link.expr_lb;
@@ -243,6 +280,7 @@ void HighsSdProjectedCuts::separateLpSolution(
       LinkEval& e = evals[order[oi]];
       const double slack = e.est - e.u_val * e.w_val;
       if (slack <= feastol) break;  // sorted: nothing useful remains
+      if (refiner->exprUbDone(e.k)) continue;  // already attempted: skip
       const double nb = refiner->refineExprUb(e.k);
       ++lps;
       ++sdstats.refine_lps;
@@ -269,10 +307,28 @@ void HighsSdProjectedCuts::separateLpSolution(
   const bool over_sign = over;
   std::map<HighsInt, double> coeff;
   double constant = tmpl.base_const;
-  for (size_t k = 0; k < tmpl.base_index.size(); ++k)
-    coeff[tmpl.base_index[k]] += tmpl.base_value[k];
+  if (row_mode) {
+    HighsInt len;
+    const HighsInt* inds_b;
+    const double* vals_b;
+    mip.mipdata_->getRow(tmpl.base_row, len, inds_b, vals_b);
+    for (HighsInt k = 0; k < len; ++k) coeff[inds_b[k]] += vals_b[k];
+    constant += tmpl.base_shift;
+  } else {
+    for (size_t k = 0; k < tmpl.base_index.size(); ++k)
+      coeff[tmpl.base_index[k]] += tmpl.base_value[k];
+  }
   for (const LinkEval& e : evals) {
     const auto& link = *e.lk;
+    // Per chosen estimator: contribution = w_scale*w + u_coeff*u + cterm,
+    // matching chooseEst's value branches exactly.
+    //   over : OE1 = uhi*w + wlo*u - uhi*wlo   OE2 = ulo*w + whi*u - ulo*whi
+    //   under: UE1 = ulo*w + wlo*u - ulo*wlo   UE2 = uhi*w + whi*u - uhi*whi
+    // (An earlier version of the over/OE1 branch had w_scale and u_coeff
+    // swapped; it never fired at the root -- OE1 needs a finite u upper
+    // bound -- but would have assembled an invalid cut at nodes once
+    // redcost fixing bounded a lambda.)
+    double w_scale, u_coeff, cterm;
     if (over) {
       const bool h1 = e.uhi < kHighsInf && e.wlo > -kHighsInf;
       const bool h2 = e.ulo > -kHighsInf && e.whi < kHighsInf;
@@ -281,15 +337,9 @@ void HighsSdProjectedCuts::separateLpSolution(
       const double v2 =
           h2 ? e.whi * e.u_val + e.ulo * e.w_val - e.ulo * e.whi : kHighsInf;
       if (h1 && (!h2 || v1 <= v2)) {
-        for (size_t k = 0; k < link.expr_index.size(); ++k)
-          coeff[link.expr_index[k]] += e.wlo * link.expr_value[k];
-        coeff[link.u_col] += e.uhi;
-        constant += -e.uhi * e.wlo;
+        w_scale = e.uhi; u_coeff = e.wlo; cterm = -e.uhi * e.wlo;
       } else {
-        for (size_t k = 0; k < link.expr_index.size(); ++k)
-          coeff[link.expr_index[k]] += e.ulo * link.expr_value[k];
-        coeff[link.u_col] += e.whi;
-        constant += -e.ulo * e.whi;
+        w_scale = e.ulo; u_coeff = e.whi; cterm = -e.ulo * e.whi;
       }
     } else {
       const bool h1 = e.ulo > -kHighsInf && e.wlo > -kHighsInf;
@@ -299,17 +349,28 @@ void HighsSdProjectedCuts::separateLpSolution(
       const double v2 =
           h2 ? e.uhi * e.w_val + e.whi * e.u_val - e.uhi * e.whi : -kHighsInf;
       if (h1 && (!h2 || v1 >= v2)) {
-        for (size_t k = 0; k < link.expr_index.size(); ++k)
-          coeff[link.expr_index[k]] += e.ulo * link.expr_value[k];
-        coeff[link.u_col] += e.wlo;
-        constant += -e.ulo * e.wlo;
+        w_scale = e.ulo; u_coeff = e.wlo; cterm = -e.ulo * e.wlo;
       } else {
-        for (size_t k = 0; k < link.expr_index.size(); ++k)
-          coeff[link.expr_index[k]] += e.uhi * link.expr_value[k];
-        coeff[link.u_col] += e.whi;
-        constant += -e.uhi * e.whi;
+        w_scale = e.uhi; u_coeff = e.whi; cterm = -e.uhi * e.whi;
       }
     }
+    // w is the ORIGINAL expr value.  In row mode the model row carries the
+    // presolved form (w = row form + expr_shift), so w_scale*w expands to
+    // w_scale*(row coefficients) plus the constant w_scale*expr_shift.
+    if (row_mode) {
+      HighsInt len;
+      const HighsInt* inds_r;
+      const double* vals_r;
+      mip.mipdata_->getRow(link.expr_row, len, inds_r, vals_r);
+      for (HighsInt k = 0; k < len; ++k)
+        coeff[inds_r[k]] += w_scale * vals_r[k];
+      constant += cterm + w_scale * link.expr_shift;
+    } else {
+      for (size_t k = 0; k < link.expr_index.size(); ++k)
+        coeff[link.expr_index[k]] += w_scale * link.expr_value[k];
+      constant += cterm;
+    }
+    coeff[link.u_col] += u_coeff;
   }
 
   // Cut LHS = coeff'v + constant.  Pool stores a'v <= rhs.
@@ -342,7 +403,12 @@ void HighsSdProjectedCuts::separateLpSolution(
     }
     return r;
   }();
-  if ((HighsInt)ref.size() >= numCol) {
+  // In row mode the cut indices are presolved-space; the reference file is
+  // original-space, so the check is only meaningful when presolve did not
+  // reduce columns.
+  const bool ref_space_ok =
+      !row_mode || mip.model_->num_col_ == mip.orig_model_->num_col_;
+  if (ref_space_ok && (HighsInt)ref.size() >= numCol) {
     double lhs = 0.0;
     for (size_t i = 0; i < inds.size(); ++i) lhs += vals[i] * ref[inds[i]];
     if (lhs > rhs + 1e-6) {

@@ -97,6 +97,13 @@ namespace highs::bilevel
         return best_[k];
       }
 
+      bool exprUbDone(HighsInt k) const override
+      {
+        std::lock_guard<std::mutex> guard(mu_);
+        if (k < 0 || (std::size_t)k >= done_.size()) return true;
+        return done_[k] != 0;
+      }
+
       double refineExprUb(HighsInt k) override
       {
         std::lock_guard<std::mutex> guard(mu_);
@@ -361,15 +368,17 @@ namespace highs::bilevel
                               complementarity_cuts);
         if (const char* p = std::getenv("HBS_PRESOLVE"))
           ::highs::bilevel::util::hgs_set_string_option(model_, "presolve", std::string(p));
-        if (product_triples_registered_ || sd_template_installed_)
+        if (product_triples_registered_ || sd_template_legacy_installed_)
           {
-            // product-link / SD-template indices are not remapped through
-            // presolve or restarts; the fork refuses presolved models
-            // (Stage A -- remapping is the Stage B follow-up).
+            // product-link / legacy column-template indices are not
+            // remapped through presolve or restarts; those modes refuse
+            // presolved models.  (Row-carried SD templates DO survive
+            // presolve -- protected carrier rows + in-presolve shift
+            // tracking -- and do not take this branch.)
             ::highs::bilevel::util::hgs_set_string_option(model_, "presolve", "off");
             ::highs::bilevel::util::hgs_set_bool_option(model_, "mip_allow_restart", false);
             std::cout << "["
-                      << (sd_template_installed_ ? "lazy-sd" : "product-prop")
+                      << (sd_template_legacy_installed_ ? "lazy-sd" : "product-prop")
                       << "] presolve + restarts disabled\n";
           }
         // Diagnostic: enable HiGHS analysis clocks (bitmask, see
@@ -744,7 +753,7 @@ namespace highs::bilevel
       // that sank the z-persistent mode cannot occur).  The separator
       // self-gates by violation, so no root probe is needed.
       void
-      setup_lazy_sd_projected()
+      setup_lazy_sd_projected(bool row_carried = true)
       {
         setup_separation_model();
 
@@ -836,9 +845,70 @@ namespace highs::bilevel
           refiner = std::make_shared<Sd_Expr_Bound_Refiner>(
               &separation_model_, link_expr_idx, link_expr_val);
 
-        ::highs::bilevel::util::hgs_set_sd_template(model_, base_idx, base_val, Real(0.0), link_u,
-                              link_expr_idx, link_expr_val, link_expr_lb,
-                              link_expr_ub, link_u_lb, link_u_ub, refiner);
+        if (!row_carried)
+          {
+            // Legacy column-list template: original-space indices, requires
+            // presolve OFF (the configure gate keys on
+            // sd_template_legacy_installed_).
+            ::highs::bilevel::util::hgs_set_sd_template(model_, base_idx,
+                                  base_val, Real(0.0), link_u,
+                                  link_expr_idx, link_expr_val, link_expr_lb,
+                                  link_expr_ub, link_u_lb, link_u_ub, refiner);
+            sd_template_legacy_installed_ = true;
+          }
+        else
+          {
+        // Carrier rows: add the base form and each link expr as FREE model
+        // rows.  Presolve protects them (rowComplMember, unconditional),
+        // rewrites them under column substitutions, remaps their indices
+        // and tracks their constant shifts -- so the template survives
+        // presolve/restarts and HighsSdProjectedCuts separates natively in
+        // the presolved space, at the root AND at tree nodes, with presolve
+        // fully ON.  Free rows never constrain, so validity of the model is
+        // untouched.  COST: presolve fill-in -- every column substitution
+        // splices its expression into every carrier row containing it
+        // (measured 2.7x on xuLarge1000-1); pick this mode when in-tree SD
+        // cuts are expected to pay.
+        const Real hinf = ::highs::bilevel::util::hgs_infinity();
+        const HighsInt base_row = model_.getNumRow();
+        {
+          std::vector<HighsInt> bi(base_idx.begin(), base_idx.end());
+          std::vector<double> bv(base_val.begin(), base_val.end());
+          model_.addRow(-hinf, hinf, (HighsInt)bi.size(), bi.data(),
+                        bv.data());
+        }
+        std::vector<HighsInt> link_rows;
+        link_rows.reserve(link_u.size());
+        for (std::size_t i = 0; i < link_u.size(); ++i)
+          {
+            std::vector<HighsInt> ri(link_expr_idx[i].begin(),
+                                     link_expr_idx[i].end());
+            std::vector<double> rv(link_expr_val[i].begin(),
+                                   link_expr_val[i].end());
+            link_rows.push_back(model_.getNumRow());
+            model_.addRow(-hinf, hinf, (HighsInt)ri.size(), ri.data(),
+                          rv.data());
+          }
+
+        HighsLp::HighsSdTemplate t;
+        t.base_const = Real(0.0);
+        t.base_row = base_row;
+        t.refiner = refiner;
+        t.links.reserve(link_u.size());
+        for (std::size_t i = 0; i < link_u.size(); ++i)
+          {
+            HighsLp::HighsSdLink lk;
+            lk.u_col = (HighsInt)link_u[i];
+            lk.expr_row = link_rows[i];
+            lk.expr_lb = link_expr_lb[i];
+            lk.expr_ub = link_expr_ub[i];
+            lk.u_lb = link_u_lb[i];
+            lk.u_ub = link_u_ub[i];
+            t.links.push_back(std::move(lk));
+          }
+        ::highs::bilevel::util::hgs_check(model_.setSdTemplate(t),
+                                          "setSdTemplate");
+          }
         sd_template_installed_ = true;
 
         // Primitive validation: at a KNOWN bilevel-feasible reference point
@@ -1072,6 +1142,7 @@ namespace highs::bilevel
                   {
                     Ev& e = evs[order[oi]];
                     if (e.est - e.u_val * e.w_val <= tol) break;
+                    if (refiner.exprUbDone(order[oi])) continue;
                     const Real nb = (Real)refiner.refineExprUb(order[oi]);
                     ++lps;
                     ++refine_lps;
@@ -1102,11 +1173,16 @@ namespace highs::bilevel
                   h1 ? e.uhi * e.w_val + e.wlo * e.u_val - e.uhi * e.wlo : inf;
                 const Real v2 =
                   h2 ? e.whi * e.u_val + e.ulo * e.w_val - e.ulo * e.whi : inf;
+                // OE1 = uhi*w + wlo*u - uhi*wlo ; OE2 = ulo*w + whi*u -
+                // ulo*whi (w_scale on the expr, u_coeff on lambda -- an
+                // earlier version had OE1's two coefficients swapped; OE1
+                // needs a finite lambda upper bound and so never fired at
+                // the root, but the assembled cut would have been invalid).
                 if (h1 && (!h2 || v1 <= v2))
                   {
                     for (Count k = 0; k < (Count)link_expr_idx[i].size(); ++k)
-                      coeff[link_expr_idx[i][k]] += e.wlo * link_expr_val[i][k];
-                    coeff[link_u[i]] += e.uhi;
+                      coeff[link_expr_idx[i][k]] += e.uhi * link_expr_val[i][k];
+                    coeff[link_u[i]] += e.wlo;
                     constant += -e.uhi * e.wlo;
                   }
                 else
@@ -2958,6 +3034,7 @@ namespace highs::bilevel
       bool has_lin_sd_;                 // lin_sd row + z auxiliaries present (-R)
       bool product_triples_registered_ = false;  // z=lambda*(Cx) links registered
       bool sd_template_installed_ = false;        // z-free SD projected-cut template
+      bool sd_template_legacy_installed_ = false; // column-list template (presolve off)
       bool padm_done_;                  // PADM root heuristic already ran
       Padm_Root_Options padm_opts_;
       std::unique_ptr<Padm_Problem> padm_problem_;  // persistent across invocations
