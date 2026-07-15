@@ -736,9 +736,12 @@ namespace highs::bilevel
                                     const std::vector<double>& link_expr_lb,
                                     const std::vector<double>& link_expr_ub,
                                     const std::vector<double>& link_u_lb,
-                                    const std::vector<double>& link_u_ub)
+                                    const std::vector<double>& link_u_ub,
+                                    std::shared_ptr<HighsLp::HighsSdBoundRefiner>
+                                        refiner = nullptr)
     {
       HighsLp::HighsSdTemplate t;
+      t.refiner = std::move(refiner);
       t.base_index.assign(base_idx.begin(), base_idx.end());
       t.base_value.assign(base_val.begin(), base_val.end());
       t.base_const = base_const;

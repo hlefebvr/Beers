@@ -11,6 +11,7 @@
 #ifndef LP_DATA_HIGHS_LP_H_
 #define LP_DATA_HIGHS_LP_H_
 
+#include <memory>
 #include <string>
 
 #include "lp_data/HStruct.h"
@@ -103,11 +104,31 @@ class HighsLp {
     double u_lb = -kHighsInf;
     double u_ub = kHighsInf;
   };
+  // Dynamic bound refiner for the SD projected cuts: implemented by the
+  // bilevel wrapper, which owns the warm-basis separation LP.  The separator
+  // merges exprUb() into the per-link McCormick box and calls refineExprUb()
+  // to request a budgeted tightening of max C_i x when the true bilinear SD
+  // gap at the LP point is violated but the box-bound cut is still slack.
+  // Implementations must be thread-safe (node separation runs in workers).
+  class HighsSdBoundRefiner {
+   public:
+    virtual ~HighsSdBoundRefiner() {}
+    // Best expr upper bound known so far for link k (+inf if none).
+    virtual double exprUb(HighsInt k) const = 0;
+    // Attempt to tighten expr_ub for link k with one budgeted LP; returns
+    // the (possibly unchanged) best bound.  A capped-out or unbounded LP
+    // leaves +inf and marks the link done so the budget is not re-spent.
+    virtual double refineExprUb(HighsInt k) = 0;
+  };
   struct HighsSdTemplate {
     std::vector<HighsInt> base_index;  // base linear form over columns
     std::vector<double> base_value;
     double base_const = 0.0;
     std::vector<HighsSdLink> links;
+    // Shared: copies of the template (presolvedModel etc.) see the same
+    // refined bounds.  Null when refinement is unavailable (e.g. the
+    // remapped presolved-space template, whose link indices differ).
+    std::shared_ptr<HighsSdBoundRefiner> refiner;
   };
   HighsSdTemplate sd_template_;
 

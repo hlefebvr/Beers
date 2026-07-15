@@ -3462,9 +3462,21 @@ restart:
   //   root separation is disabled via hasViolatedComplementarityPairs anyway).
   const HighsInt rootStallLimit =
       mipsolver.options_mip_->mip_complementarity_root_cuts ? 25 : 3;
+  // An installed SD projected-cut template also demands root rounds: the
+  // separator lives in the generic separators vector and self-gates by
+  // violation, but the loop gate below knows nothing about it -- without
+  // this clause an LP-LP model (no fractional integers) whose
+  // complementarity pairs happen to be root-satisfied (or with
+  // mip_complementarity_root_cuts off, e.g. the lazy-SD default) never
+  // enters the loop and the SD cut never gets its root shot, though a
+  // single root cut can close the gap outright (clique family).  The
+  // intersection/Balas separator still self-gates at the root on
+  // mip_complementarity_root_cuts (HighsComplementarityCuts.cpp), so this
+  // does not re-enable root intersection cuts.
+  const bool hasSdTemplate = !mipsolver.orig_model_->sd_template_.links.empty();
   while (getLp().scaledOptimal(status) &&
          (!getLp().getFractionalIntegers().empty() ||
-          hasViolatedComplementarityPairs()) &&
+          hasViolatedComplementarityPairs() || hasSdTemplate) &&
          stall < rootStallLimit) {
     printDisplayLine();
 

@@ -38,13 +38,16 @@ static double sdProjCutMaxDynamism() {
 // churn (many node cuts) from a stable set (few, mostly root).
 struct SdProjStats {
   long calls = 0, root_cuts = 0, node_cuts = 0, satisfied = 0, invalid = 0;
+  long refine_lps = 0, refine_wins = 0;
   const bool enabled = std::getenv("HIGHS_SD_PROJ_STATS") != nullptr;
   ~SdProjStats() {
     if (enabled && calls)
       std::fprintf(stderr,
                    "[sd-proj] calls %ld root-cuts %ld node-cuts %ld "
-                   "already-satisfied %ld invalid %ld\n",
-                   calls, root_cuts, node_cuts, satisfied, invalid);
+                   "already-satisfied %ld invalid %ld refine-lps %ld "
+                   "refine-wins %ld\n",
+                   calls, root_cuts, node_cuts, satisfied, invalid,
+                   refine_lps, refine_wins);
   }
 };
 static SdProjStats sdstats;
@@ -106,126 +109,207 @@ void HighsSdProjectedCuts::separateLpSolution(
   const std::vector<double>& clo = dom.col_lower_;
   const std::vector<double>& cup = dom.col_upper_;
 
-  // The strong-duality VI is  base + sum_i lambda_i*(C_i x) <= 0  (call the
-  // LHS the "gap": >= 0 on the whole relaxation by weak duality, = 0 at
-  // bilevel-feasible points).  Linearize each bilinear term by a McCormick
-  // UNDERestimator UE_i <= lambda_i*(C_i x); then base + sum UE_i <=
-  // base + sum lambda(Cx), so the cut  base + sum UE_i <= 0  is satisfied
-  // at every bilevel-feasible point (where base + sum lambda(Cx) = 0) and
-  // is violated at a relaxation point when base + sum UE_i > 0.  Picking
-  // the LARGER (tighter) underestimator per term maximizes the chance of a
-  // violation while staying valid.
+  // McCormick estimator variant, chosen by HIGHS_SD_PROJ_OVER.  The
+  // root-bound measurement (BOBILib clique/normalClique40-70-1, lp-lp)
+  // decided it: the OVERestimator variant matches static -R and closes the
+  // root gap with a single cut, while the underestimator LHS satisfies
+  // base + sum UE <= base + sum u*(Cx) <= 0 at EVERY relaxation point by
+  // weak duality, so that cut can never be violated (measured: 118/118
+  // separation calls "already-satisfied", bound frozen).
   //
-  // Assemble  LHS = base_lin + sum UE_i  as coeff'v + constant; the cut is
-  // LHS <= 0, violated when LHS(v*) > feastol.
+  //   default (overestimator, matching static -R's first OE:
+  //            z <= whi*u + ulo*w - ulo*whi ; cut base + sum OE >= 0)
+  //   OVER=0  (underestimator, LHS = base + sum UE, cut LHS <= 0;
+  //            provably inert for this base form, kept for A/B only)
+  static const bool over = [] {
+    const char* p = std::getenv("HIGHS_SD_PROJ_OVER");
+    return !p || std::atoi(p) != 0;
+  }();
+  // Dynamic bound refinement (over mode; HIGHS_SD_REFINE=0 disables): when
+  // the box-bound cut is slack but the TRUE bilinear SD gap at the point is
+  // violated, tighter expr bounds can convert the miss into a cut.  The
+  // per-link McCormick slack  est_i - u_i*(C_i x)  says exactly which links'
+  // loose bounds are responsible, so refine in slack order until the cut
+  // goes violated or the per-call LP budget (HIGHS_SD_REFINE_K) runs out.
+  static const bool refine_enabled = [] {
+    const char* p = std::getenv("HIGHS_SD_REFINE");
+    return !p || std::atoi(p) != 0;
+  }();
+  static const HighsInt refine_k = [] {
+    const char* p = std::getenv("HIGHS_SD_REFINE_K");
+    return p ? (HighsInt)std::atoi(p) : (HighsInt)32;
+  }();
+
+  // Phase 1: evaluate.  Per link, merge the McCormick box from the live
+  // domain, the template bounds and any refined bounds, pick the tighter
+  // estimator at the current point, and accumulate the cut activity plus
+  // the true bilinear gap (base + sum u_i*(C_i x) at the point -- needs no
+  // bounds; tells whether refinement can possibly help).
+  struct LinkEval {
+    const HighsLp::HighsSdLink* lk;
+    HighsInt k;                    // link index (refiner key)
+    double u_val, w_val;
+    double ulo, uhi, wlo, whi;
+    double est;                    // chosen estimator value at the point
+  };
+  auto chooseEst = [&](const LinkEval& e) -> double {
+    if (over) {
+      const bool h1 = e.uhi < kHighsInf && e.wlo > -kHighsInf;
+      const bool h2 = e.ulo > -kHighsInf && e.whi < kHighsInf;
+      if (!h1 && !h2) return kHighsInf;  // no valid overestimator
+      const double v1 =
+          h1 ? e.uhi * e.w_val + e.wlo * e.u_val - e.uhi * e.wlo : kHighsInf;
+      const double v2 =
+          h2 ? e.whi * e.u_val + e.ulo * e.w_val - e.ulo * e.whi : kHighsInf;
+      return std::min(v1, v2);
+    }
+    const bool h1 = e.ulo > -kHighsInf && e.wlo > -kHighsInf;
+    const bool h2 = e.uhi < kHighsInf && e.whi < kHighsInf;
+    if (!h1 && !h2) return -kHighsInf;  // no valid underestimator
+    const double v1 =
+        h1 ? e.ulo * e.w_val + e.wlo * e.u_val - e.ulo * e.wlo : -kHighsInf;
+    const double v2 =
+        h2 ? e.uhi * e.w_val + e.whi * e.u_val - e.uhi * e.whi : -kHighsInf;
+    return std::max(v1, v2);
+  };
+
+  double base_act = tmpl.base_const;
+  for (size_t k = 0; k < tmpl.base_index.size(); ++k) {
+    const HighsInt c = tmpl.base_index[k];
+    if (c < 0 || c >= numCol) return;
+    base_act += tmpl.base_value[k] * sol.col_value[c];
+  }
+
+  HighsLp::HighsSdBoundRefiner* refiner = tmpl.refiner.get();
+  std::vector<LinkEval> evals;
+  evals.reserve(tmpl.links.size());
+  double act = base_act;
+  double true_gap = base_act;
+  for (size_t li = 0; li < tmpl.links.size(); ++li) {
+    const auto& link = tmpl.links[li];
+    if (link.u_col < 0 || link.u_col >= numCol) return;
+    LinkEval e;
+    e.lk = &link;
+    e.k = (HighsInt)li;
+    e.wlo = 0.0;
+    e.whi = 0.0;
+    e.w_val = 0.0;
+    for (size_t k = 0; k < link.expr_index.size(); ++k) {
+      const HighsInt c = link.expr_index[k];
+      if (c < 0 || c >= numCol) return;
+      const double a = link.expr_value[k];
+      const double lo_t = a > 0 ? a * clo[c] : a * cup[c];
+      const double hi_t = a > 0 ? a * cup[c] : a * clo[c];
+      e.wlo = (std::abs(lo_t) >= kHighsInf || std::abs(e.wlo) >= kHighsInf)
+                  ? -kHighsInf : e.wlo + lo_t;
+      e.whi = (std::abs(hi_t) >= kHighsInf || std::abs(e.whi) >= kHighsInf)
+                  ? kHighsInf : e.whi + hi_t;
+      e.w_val += a * sol.col_value[c];
+    }
+    if (link.expr_ub < e.whi) e.whi = link.expr_ub;
+    if (link.expr_lb > e.wlo) e.wlo = link.expr_lb;
+    if (refiner) e.whi = std::min(e.whi, refiner->exprUb(e.k));
+
+    e.ulo = clo[link.u_col];
+    e.uhi = cup[link.u_col];
+    if (link.u_lb > e.ulo) e.ulo = link.u_lb;
+    if (link.u_ub < e.uhi) e.uhi = link.u_ub;
+    e.u_val = sol.col_value[link.u_col];
+
+    e.est = chooseEst(e);
+    if (std::abs(e.est) >= kHighsInf) return;  // no valid estimator for link
+    act += e.est;
+    true_gap += e.u_val * e.w_val;
+    evals.push_back(e);
+  }
+
+  bool violated = over ? (act < -feastol) : (act > feastol);
+
+  // Phase 2: refine.  Only worthwhile when the true bilinear gap is
+  // violated (otherwise NO bound choice can produce a violated cut at this
+  // point -- skip, that is the xuLarge regime).  Greedy in McCormick-slack
+  // order; each refined bound persists in the refiner, so later calls (and
+  // deeper nodes) start from the tightened box.
+  if (!violated && over && refiner && refine_enabled &&
+      true_gap < -feastol) {
+    std::vector<size_t> order(evals.size());
+    for (size_t i = 0; i < order.size(); ++i) order[i] = i;
+    std::sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+      return (evals[a].est - evals[a].u_val * evals[a].w_val) >
+             (evals[b].est - evals[b].u_val * evals[b].w_val);
+    });
+    HighsInt lps = 0;
+    for (size_t oi = 0; oi < order.size() && lps < refine_k; ++oi) {
+      LinkEval& e = evals[order[oi]];
+      const double slack = e.est - e.u_val * e.w_val;
+      if (slack <= feastol) break;  // sorted: nothing useful remains
+      const double nb = refiner->refineExprUb(e.k);
+      ++lps;
+      ++sdstats.refine_lps;
+      if (nb < e.whi) {
+        e.whi = nb;
+        const double est_new = chooseEst(e);
+        act += est_new - e.est;
+        e.est = est_new;
+        if (over ? (act < -feastol) : (act > feastol)) {
+          violated = true;
+          ++sdstats.refine_wins;
+          break;
+        }
+      }
+    }
+  }
+
+  if (!violated) {  // self-gate, add nothing
+    ++sdstats.satisfied;
+    return;
+  }
+
+  // Phase 3: assemble the chosen estimators into  coeff'v + constant.
+  const bool over_sign = over;
   std::map<HighsInt, double> coeff;
   double constant = tmpl.base_const;
   for (size_t k = 0; k < tmpl.base_index.size(); ++k)
     coeff[tmpl.base_index[k]] += tmpl.base_value[k];
-
-  bool ok = true;
-  for (const auto& link : tmpl.links) {
-    if (link.u_col < 0 || link.u_col >= numCol) {
-      ok = false;
-      break;
-    }
-    double wlo = 0.0, whi = 0.0, w_val = 0.0;
-    bool bad = false;
-    for (size_t k = 0; k < link.expr_index.size(); ++k) {
-      const HighsInt c = link.expr_index[k];
-      if (c < 0 || c >= numCol) {
-        bad = true;
-        break;
-      }
-      const double a = link.expr_value[k];
-      const double lo_t = a > 0 ? a * clo[c] : a * cup[c];
-      const double hi_t = a > 0 ? a * cup[c] : a * clo[c];
-      wlo = (std::abs(lo_t) >= kHighsInf || std::abs(wlo) >= kHighsInf)
-                ? -kHighsInf : wlo + lo_t;
-      whi = (std::abs(hi_t) >= kHighsInf || std::abs(whi) >= kHighsInf)
-                ? kHighsInf : whi + hi_t;
-      w_val += a * sol.col_value[c];
-    }
-    if (bad) {
-      ok = false;
-      break;
-    }
-    if (link.expr_ub < whi) whi = link.expr_ub;
-    if (link.expr_lb > wlo) wlo = link.expr_lb;
-
-    double ulo = clo[link.u_col];
-    double uhi = cup[link.u_col];
-    if (link.u_lb > ulo) ulo = link.u_lb;
-    if (link.u_ub < uhi) uhi = link.u_ub;
-    const double u_val = sol.col_value[link.u_col];
-
-    // McCormick estimator of z = u*w folded into the SD-cut LHS.  Two
-    // variants, chosen by HIGHS_SD_PROJ_OVER, so the harness (validity at
-    // the feasible reference) + the root-bound measurement decide which is
-    // correct rather than a hand-derived sign:
-    //
-    //   default (underestimator, LHS = base + sum UE, cut LHS <= 0)
-    //   OVER=1  (overestimator, matching static -R's first OE:
-    //            z <= whi*u + ulo*w - ulo*whi ; cut base + sum OE >= 0)
-    static const bool over = [] {
-      const char* p = std::getenv("HIGHS_SD_PROJ_OVER");
-      return p && std::atoi(p) != 0;
-    }();
-    if (!over) {
-      // UNDERestimators: UE1=ulo*w+wlo*u-ulo*wlo, UE2=uhi*w+whi*u-uhi*whi.
-      const bool h1 = ulo > -kHighsInf && wlo > -kHighsInf;
-      const bool h2 = uhi < kHighsInf && whi < kHighsInf;
-      if (!h1 && !h2) { ok = false; break; }
-      const double v1 = h1 ? ulo * w_val + wlo * u_val - ulo * wlo : -kHighsInf;
-      const double v2 = h2 ? uhi * w_val + whi * u_val - uhi * whi : -kHighsInf;
-      if (h1 && (!h2 || v1 >= v2)) {
-        for (size_t k = 0; k < link.expr_index.size(); ++k)
-          coeff[link.expr_index[k]] += ulo * link.expr_value[k];
-        coeff[link.u_col] += wlo;
-        constant += -ulo * wlo;
-      } else {
-        for (size_t k = 0; k < link.expr_index.size(); ++k)
-          coeff[link.expr_index[k]] += uhi * link.expr_value[k];
-        coeff[link.u_col] += whi;
-        constant += -uhi * whi;
-      }
-    } else {
-      // OVERestimators (static -R form): z <= OE.
-      //   OE1 = uhi*w + wlo*u - uhi*wlo   (needs uhi, wlo finite)
-      //   OE2 = whi*u + ulo*w - ulo*whi   (needs ulo, whi finite; -R's first)
-      const bool h1 = uhi < kHighsInf && wlo > -kHighsInf;
-      const bool h2 = ulo > -kHighsInf && whi < kHighsInf;
-      if (!h1 && !h2) { ok = false; break; }
-      const double v1 = h1 ? uhi * w_val + wlo * u_val - uhi * wlo : kHighsInf;
-      const double v2 = h2 ? whi * u_val + ulo * w_val - ulo * whi : kHighsInf;
+  for (const LinkEval& e : evals) {
+    const auto& link = *e.lk;
+    if (over) {
+      const bool h1 = e.uhi < kHighsInf && e.wlo > -kHighsInf;
+      const bool h2 = e.ulo > -kHighsInf && e.whi < kHighsInf;
+      const double v1 =
+          h1 ? e.uhi * e.w_val + e.wlo * e.u_val - e.uhi * e.wlo : kHighsInf;
+      const double v2 =
+          h2 ? e.whi * e.u_val + e.ulo * e.w_val - e.ulo * e.whi : kHighsInf;
       if (h1 && (!h2 || v1 <= v2)) {
         for (size_t k = 0; k < link.expr_index.size(); ++k)
-          coeff[link.expr_index[k]] += wlo * link.expr_value[k];
-        coeff[link.u_col] += uhi;
-        constant += -uhi * wlo;
+          coeff[link.expr_index[k]] += e.wlo * link.expr_value[k];
+        coeff[link.u_col] += e.uhi;
+        constant += -e.uhi * e.wlo;
       } else {
         for (size_t k = 0; k < link.expr_index.size(); ++k)
-          coeff[link.expr_index[k]] += ulo * link.expr_value[k];
-        coeff[link.u_col] += whi;
-        constant += -ulo * whi;
+          coeff[link.expr_index[k]] += e.ulo * link.expr_value[k];
+        coeff[link.u_col] += e.whi;
+        constant += -e.ulo * e.whi;
+      }
+    } else {
+      const bool h1 = e.ulo > -kHighsInf && e.wlo > -kHighsInf;
+      const bool h2 = e.uhi < kHighsInf && e.whi < kHighsInf;
+      const double v1 =
+          h1 ? e.ulo * e.w_val + e.wlo * e.u_val - e.ulo * e.wlo : -kHighsInf;
+      const double v2 =
+          h2 ? e.uhi * e.w_val + e.whi * e.u_val - e.uhi * e.whi : -kHighsInf;
+      if (h1 && (!h2 || v1 >= v2)) {
+        for (size_t k = 0; k < link.expr_index.size(); ++k)
+          coeff[link.expr_index[k]] += e.ulo * link.expr_value[k];
+        coeff[link.u_col] += e.wlo;
+        constant += -e.ulo * e.wlo;
+      } else {
+        for (size_t k = 0; k < link.expr_index.size(); ++k)
+          coeff[link.expr_index[k]] += e.uhi * link.expr_value[k];
+        coeff[link.u_col] += e.whi;
+        constant += -e.uhi * e.whi;
       }
     }
-  }
-  if (!ok) return;
-
-  // Underestimator: cut is (base + sum UE) <= 0, violated if LHS > tol.
-  // Overestimator: cut is (base + sum OE) >= 0, violated if LHS < -tol.
-  static const bool over_sign = [] {
-    const char* p = std::getenv("HIGHS_SD_PROJ_OVER");
-    return p && std::atoi(p) != 0;
-  }();
-  double act = constant;
-  for (const auto& [c, v] : coeff)
-    if (std::abs(v) > 1e-11) act += v * sol.col_value[c];
-  const bool violated = over_sign ? (act < -feastol) : (act > feastol);
-  if (!violated) {  // self-gate, add nothing
-    ++sdstats.satisfied;
-    return;
   }
 
   // Cut LHS = coeff'v + constant.  Pool stores a'v <= rhs.

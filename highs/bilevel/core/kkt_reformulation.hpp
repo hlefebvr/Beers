@@ -22,7 +22,9 @@
 #include <atomic>
 #include <chrono>
 #include <future>
+#include <limits>
 #include <memory>
+#include <mutex>
 #include <cstdlib>
 
 // HiGHS types for the user-solution callback (PADM root heuristic)
@@ -57,6 +59,80 @@ namespace highs::bilevel
   namespace core
   {
     using RelaxationMode = highs::bilevel::padm_heuristic::RelaxationMode;
+
+    // Warm-basis dynamic refiner for the SD projected-cut expr bounds
+    // (max C_i x over the HPR relaxation).  Handed to the separator via
+    // HighsLp::HighsSdTemplate::refiner; the separator calls refineExprUb
+    // only when the true bilinear SD gap at the LP point is violated but the
+    // box-bound cut is still slack (see HighsSdProjectedCuts.cpp), ranked by
+    // McCormick slack, under a per-call budget.  Solves run on the wrapper's
+    // separation model -- presolve off, simplex_strategy=4 (primal) -- so
+    // objective-only changes warm-start from the retained basis.  A
+    // COMPLETED solve yields the exact (valid) bound; an iteration-capped or
+    // unbounded solve yields nothing (a truncated PRIMAL iterate only bounds
+    // max C_i x from BELOW, invalid as an upper bound) and the link is
+    // marked done either way so a hopeless LP is never re-paid.  The raw
+    // Highs* stays valid for the whole solve: the refiner lives on the
+    // master model's template and dies with the enclosing KktReformulation
+    // that owns the separation model.  Thread-safe (node separation may run
+    // in MIP workers).
+    class Sd_Expr_Bound_Refiner final : public HighsLp::HighsSdBoundRefiner
+    {
+    public:
+      Sd_Expr_Bound_Refiner(Highs* sep_model,
+                            std::vector<std::vector<int>> expr_idx,
+                            std::vector<std::vector<double>> expr_val)
+        : model_(sep_model),
+          idx_(std::move(expr_idx)),
+          val_(std::move(expr_val)),
+          best_(idx_.size(), std::numeric_limits<double>::infinity()),
+          done_(idx_.size(), 0)
+      {}
+
+      double exprUb(HighsInt k) const override
+      {
+        std::lock_guard<std::mutex> guard(mu_);
+        if (k < 0 || (std::size_t)k >= best_.size())
+          return std::numeric_limits<double>::infinity();
+        return best_[k];
+      }
+
+      double refineExprUb(HighsInt k) override
+      {
+        std::lock_guard<std::mutex> guard(mu_);
+        if (k < 0 || (std::size_t)k >= best_.size())
+          return std::numeric_limits<double>::infinity();
+        if (done_[k]) return best_[k];
+        done_[k] = 1;
+        static const int iter_cap = [] {
+          const char* p = std::getenv("HIGHS_SD_REFINE_ITERS");
+          return p ? std::atoi(p) : 2000;
+        }();
+        const HighsInt n = model_->getNumCol();
+        if (n <= 0) return best_[k];
+        std::vector<double> c((std::size_t)n, 0.0);
+        for (std::size_t t = 0; t < idx_[k].size(); ++t)
+          if (idx_[k][t] >= 0 && idx_[k][t] < n) c[idx_[k][t]] = val_[k][t];
+        model_->changeColsCost(0, n - 1, c.data());
+        model_->changeObjectiveSense(ObjSense::kMaximize);
+        model_->setOptionValue("output_flag", false);
+        model_->setOptionValue("simplex_iteration_limit", iter_cap);
+        model_->run();
+        const HighsModelStatus st = model_->getModelStatus();
+        model_->setOptionValue("simplex_iteration_limit", kHighsIInf);
+        if (st == HighsModelStatus::kOptimal)
+          best_[k] = model_->getInfo().objective_function_value;
+        return best_[k];
+      }
+
+    private:
+      Highs* model_;
+      std::vector<std::vector<int>> idx_;
+      std::vector<std::vector<double>> val_;
+      std::vector<double> best_;
+      std::vector<char> done_;
+      mutable std::mutex mu_;
+    };
 
     class KktReformulation
     {
@@ -700,6 +776,27 @@ namespace highs::bilevel
           C_rows[data_.C.row(p) - data_.ul_num_primal_constraints]
             .add_entry(data_.C.col(p), data_.C.value(p));
 
+        // Bound-mode knobs (measured 2026-07-15 on BOBILib clique: box
+        // bounds give IDENTICAL cuts to the full sweep at zero install
+        // cost, so the sweep is no longer the default):
+        //   default                  box bounds at install (0 LPs) + dynamic
+        //                            refiner -- the separator requests
+        //                            warm-started bound LPs only when the
+        //                            true bilinear SD gap is violated but
+        //                            the box-bound cut is slack.
+        //   HBS_LAZY_SD_BOXBOUNDS=1  box bounds, NO refiner (static box).
+        //   HBS_LAZY_SD_SWEEP=1      classic full upfront LP sweep
+        //                            (4 LPs/link), no refiner.
+        static const bool box_static = [] {
+          const char* p = std::getenv("HBS_LAZY_SD_BOXBOUNDS");
+          return p && std::atoi(p) != 0;
+        }();
+        static const bool sweep = [] {
+          const char* p = std::getenv("HBS_LAZY_SD_SWEEP");
+          return p && std::atoi(p) != 0;
+        }();
+        const Real inf = std::numeric_limits<Real>::infinity();
+
         std::vector<Index> link_u;
         std::vector<Index_Vector> link_expr_idx;
         std::vector<Real_Vector> link_expr_val;
@@ -710,6 +807,14 @@ namespace highs::bilevel
             link_u.push_back(data_.num_primal_vars + p);
             link_expr_idx.push_back(C_rows[p].indices());
             link_expr_val.push_back(C_rows[p].values());
+            if (!sweep)
+              {
+                link_expr_ub.push_back(inf);
+                link_expr_lb.push_back(-inf);
+                link_u_ub.push_back(inf);
+                link_u_lb.push_back(-inf);
+                continue;
+              }
             link_expr_ub.push_back(optimize_over(
                 separation_model_, C_rows[p], ::highs::bilevel::util::hgs_maximize()));
             link_expr_lb.push_back(optimize_over(
@@ -726,9 +831,14 @@ namespace highs::bilevel
                 optimize_over(sep_dual_model_, lv, ::highs::bilevel::util::hgs_minimize()));
           }
 
+        std::shared_ptr<HighsLp::HighsSdBoundRefiner> refiner;
+        if (!sweep && !box_static)
+          refiner = std::make_shared<Sd_Expr_Bound_Refiner>(
+              &separation_model_, link_expr_idx, link_expr_val);
+
         ::highs::bilevel::util::hgs_set_sd_template(model_, base_idx, base_val, Real(0.0), link_u,
                               link_expr_idx, link_expr_val, link_expr_lb,
-                              link_expr_ub, link_u_lb, link_u_ub);
+                              link_expr_ub, link_u_lb, link_u_ub, refiner);
         sd_template_installed_ = true;
 
         // Primitive validation: at a KNOWN bilevel-feasible reference point
@@ -778,7 +888,11 @@ namespace highs::bilevel
               }
           }
         std::cout << "[lazy-sd] installed projected-cut template: "
-                  << link_u.size() << " links\n";
+                  << link_u.size() << " links"
+                  << (sweep ? " (upfront LP sweep)"
+                            : box_static ? " (box bounds, no LPs)"
+                                         : " (box bounds + dynamic refiner)")
+                  << "\n";
       }
 
       void
