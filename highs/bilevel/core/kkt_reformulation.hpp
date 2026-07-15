@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <map>
+#include <unordered_set>
 #include <vector>
 #include <utility>
 #include <numeric>
@@ -52,6 +53,7 @@
 #include <bilevel/core/strategy_cuts.hpp>
 #include <bilevel/core/bilevel_greedy.hpp>
 #include <bilevel/core/bilevel_rounding.hpp>
+#include <bilevel/core/bilevel_fj.hpp>
 #include <bilevel/padm/padm_reformulation.hpp>
 #include <bilevel/padm/padm_heuristic.hpp>
 #include <bilevel/padm/padm_portfolio.hpp>
@@ -684,10 +686,20 @@ namespace highs::bilevel
             greedy_enabled_ = false;
 
         // LP-point rounding (side-fix + polish), the cheapest peer: one
-        // warm LP per root point.  HBS_ROUND=0 opts out.
+        // warm LP per root point.  HBS_ROUND=0 opts out; HBS_ROUND_NODES=0
+        // keeps the root run but disables the node re-fires.
         rounding_enabled_ = true;
         if (const char* r = std::getenv("HBS_ROUND"))
           rounding_enabled_ = std::atoi(r) != 0;
+        round_nodes_enabled_ = rounding_enabled_;
+        if (const char* rn = std::getenv("HBS_ROUND_NODES"))
+          round_nodes_enabled_ = rounding_enabled_ && std::atoi(rn) != 0;
+
+        // Pair-aware Feasibility Jump, seeded from the best root candidate
+        // (needs the rounding polisher).  HBS_FJ=0 opts out.
+        fj_enabled_ = rounding_enabled_;
+        if (const char* f = std::getenv("HBS_FJ"))
+          fj_enabled_ = rounding_enabled_ && std::atoi(f) != 0;
 
         if (opts.mode == 0 && !greedy_enabled_ && !rounding_enabled_)
           return;
@@ -718,8 +730,10 @@ namespace highs::bilevel
 
         // the fork publishes the node LP point at every K-th evaluated open
         // node when this is set (read in the fork's runSetup), optionally
-        // gated to nodes at or below a minimum depth
-        if (opts.mode != 0 && opts.node_freq > 0)
+        // gated to nodes at or below a minimum depth; node-level rounding
+        // consumes the same publications, so it keeps them on when PADM is
+        // disabled
+        if ((opts.mode != 0 || round_nodes_enabled_) && opts.node_freq > 0)
           setenv("HIGHS_USERSOL_NODE_FREQ",
                  std::to_string(opts.node_freq).c_str(), 1);
         if (opts.mode != 0 && opts.node_min_depth > 0)
@@ -1037,6 +1051,26 @@ namespace highs::bilevel
             for (Count p = 0; p < data_.b.num_nonzeros(); ++p)
               b_of[data_.b.index(p) - data_.ul_num_primal_constraints] =
                 data_.b.value(p);
+            if (std::getenv("HBS_SD_DEBUG_B"))
+              {
+                const HighsLp& mlp = model_.getLp();
+                for (Index p = 0;
+                     p < std::min(data_.ll_num_primal_constraints, Index(12));
+                     ++p)
+                  {
+                    const Index r = data_.ul_num_primal_constraints + p;
+                    HighsInt got_rows = 0, rlen = 0;
+                    double rl = 0.0, ru = 0.0;
+                    model_.getRows(r, r, got_rows, &rl, &ru, rlen, nullptr,
+                                   nullptr, nullptr);
+                    std::cerr << "[sd-debug-b] row " << p << " data_b "
+                              << b_of[p] << " model_lo " << mlp.row_lower_[r]
+                              << " model_up " << mlp.row_upper_[r]
+                              << " model_nnz " << rlen << " C_nnz "
+                              << C_rows[p].num_nonzeros() << " D_nnz "
+                              << D_rows[p].num_nonzeros() << "\n";
+                  }
+              }
             {
               // link position -> lower-level constraint index: rebuild the
               // same skip-empty-C-row order used for link_u above.
@@ -2819,6 +2853,13 @@ namespace highs::bilevel
                   // construction and can only improve -- the polish frees
                   // x where the source heuristic had it pinned.
                   cands.push_back(polish_candidate(cands, data_out));
+
+                  // Pair-aware FJ: seeded at the best candidate with the
+                  // objective-cutoff row armed, so any feasible polish it
+                  // finds is a strict improvement; unseeded (no candidate)
+                  // it hunts a first incumbent from the root LP point.
+                  if (fj_enabled_)
+                    cands.push_back(fj_root(cands, data_out));
                 }
             }
             inject_best(cands, data_in);
@@ -2831,6 +2872,93 @@ namespace highs::bilevel
                         << data_out->mip_solution.size() << "\n";
             stratcut_diag("node", data_out);
             padm_run_node(data_out, data_in);
+            round_run_node(data_out, data_in);
+          }
+      }
+
+      // Node-level rounding: decode sigma from the published node LP point
+      // (argmin -- branching has already pinned many pair sides at nodes,
+      // so the decode is well supported there) and polish against the
+      // GLOBAL model; a feasible polish below the incumbent is a global
+      // improvement (the node point is only the sigma source, so no
+      // subtree-validity concern).  Budgeted like padm_run_node: cumulative
+      // wall pool, exponential backoff after dry runs, and a sigma dedup so
+      // revisiting the same face never pays a second LP.
+      void
+      round_run_node(const HighsCallbackOutput* data_out,
+                     HighsCallbackInput* data_in)
+      {
+        if (!rounding_enabled_ || !round_nodes_enabled_)
+          return;
+        if (Dimension(data_out->mip_solution.size())
+            != ::highs::bilevel::util::hgs_num_vars(model_))
+          return;  // no point published for this dive
+        const Real pool = Real(0.05) * padm_opts_.bnb_time_limit;
+        if (round_node_secs_ >= pool)
+          return;
+        if ((++round_node_seen_ % round_node_backoff_) != 0)
+          return;
+        if (!rounding_)
+          rounding_.reset(new rounding::Bilevel_Rounding(
+            model_, compl_pairs_, compl_row_pairs_));
+
+        // sigma dedup BEFORE paying the LP (decode-only, engine thread ok)
+        const std::string key = rounding_->decode_key(data_out->mip_solution);
+        if (!round_node_sigmas_.insert(key).second)
+          return;
+
+        Real cap = Real(1);
+        if (const char* s = std::getenv("HBS_ROUND_NODE_SECS"))
+          cap = Real(std::atof(s));
+        cap = std::max(Real(0.1),
+          std::min(cap, std::min(pool - round_node_secs_,
+            padm_opts_.bnb_time_limit - data_out->running_time)));
+
+        const auto t0 = std::chrono::steady_clock::now();
+        // fresh thread: aux solves must not run on the engine thread
+        // (thread-local scheduler mismatch; see polish_candidate)
+        auto fut = std::async(std::launch::async,
+          [this, data_out, cap]
+          { return rounding_->run(data_out->mip_solution, cap,
+                                  /*kkt_consistent=*/true); });
+        bool found = false;
+        try { found = fut.get(); }
+        catch (const std::exception&) {}
+        const Real secs = std::chrono::duration<Real>(
+          std::chrono::steady_clock::now() - t0).count();
+        round_node_secs_ += secs;
+        ++round_node_runs_;
+
+        const Real ub = data_out->mip_primal_bound;
+        const bool have_ub = std::fabs(ub) < Real(1e30);
+        const bool improved = found
+          && (!have_ub
+              || rounding_->best_obj()
+                   < ub - Real(1e-6) * std::max(Real(1), std::fabs(ub)));
+        bool injected = false;
+        if (improved)
+          {
+            const Real_Vector& full = rounding_->best_full();
+            injected = data_in->setSolution(HighsInt(full.size()),
+                                            full.data())
+                       == HighsStatus::kOk;
+          }
+        if (injected)
+          {
+            round_node_backoff_ = Count(1);
+            round_node_nonimp_ = Count(0);
+            std::cout << "[round-node] run " << round_node_runs_
+                      << ": improved incumbent to "
+                      << rounding_->best_obj() << " (" << secs
+                      << "s, pool " << round_node_secs_ << "/" << pool
+                      << "s)\n";
+          }
+        else if (++round_node_nonimp_ >= Count(2))
+          {
+            // self-throttle: repeated dry runs double the skip cadence
+            round_node_backoff_ = std::min(Count(64),
+                                           round_node_backoff_ * Count(2));
+            round_node_nonimp_ = Count(0);
           }
       }
 
@@ -2927,6 +3055,68 @@ namespace highs::bilevel
         heur_results_.push_back(
           {"round-polish", pc.found, pc.found ? pc.obj : Real(0), pc.secs});
         return pc;
+      }
+
+      // Pair-aware FJ root run: seed at the best found candidate (cutoff
+      // armed -> any hit is a strict improvement) or, with no candidate,
+      // at the root LP point hunting a first incumbent.  Main thread
+      // orchestration; the FJ loop and its polish LPs run on a fresh
+      // thread (scheduler rule).
+      Heur_Candidate
+      fj_root(const std::vector<Heur_Candidate>& cands,
+              const HighsCallbackOutput* data_out)
+      {
+        Heur_Candidate fc;
+        fc.tag = "[fj-root]";
+        const auto t0 = std::chrono::steady_clock::now();
+
+        const Heur_Candidate* best = nullptr;
+        for (const auto& c : cands)
+          if (c.found && (!best || c.obj < best->obj))
+            best = &c;
+        Real_Vector seed;
+        Real inc = Real(1e300);
+        if (best)
+          {
+            seed = best->full.empty()
+              ? assemble_kkt_solution(best->xy, best->duals)
+              : best->full;
+            inc = best->obj;
+          }
+        else if (Dimension(data_out->mip_solution.size())
+                 == ::highs::bilevel::util::hgs_num_vars(model_))
+          seed = data_out->mip_solution;
+
+        if (!rounding_)
+          rounding_.reset(new rounding::Bilevel_Rounding(
+            model_, compl_pairs_, compl_row_pairs_));
+        if (!fj_)
+          fj_.reset(new fj::Fj_Heuristic(model_, compl_pairs_,
+                                         compl_row_pairs_));
+
+        Real cap = Real(2);
+        if (const char* s = std::getenv("HBS_FJ_SECS"))
+          cap = Real(std::atof(s));
+        cap = std::max(Real(0.5),
+          std::min(cap, padm_opts_.bnb_time_limit - data_out->running_time));
+
+        auto fut = std::async(std::launch::async,
+          [this, &seed, inc, cap]
+          { return fj_->run(seed, inc, *rounding_, cap); });
+        bool found = false;
+        try { found = fut.get(); }
+        catch (const std::exception&) {}
+        fc.secs = std::chrono::duration<Real>(
+          std::chrono::steady_clock::now() - t0).count();
+        if (found)
+          {
+            fc.found = true;
+            fc.obj = fj_->best_obj();
+            fc.full = fj_->best_full();
+          }
+        heur_results_.push_back(
+          {"fj-root", fc.found, fc.found ? fc.obj : Real(0), fc.secs});
+        return fc;
       }
 
       // Rounding compute step (thread-safe: reads data_out / model_ /
@@ -3492,6 +3682,21 @@ namespace highs::bilevel
       // there).  Reuses compl_pairs_/compl_row_pairs_ directly.
       bool rounding_enabled_ = false;
       std::unique_ptr<rounding::Bilevel_Rounding> rounding_;
+
+      // pair-aware Feasibility Jump (root peer, seeded from the best
+      // candidate; see bilevel_fj.hpp)
+      bool fj_enabled_ = false;
+      std::unique_ptr<fj::Fj_Heuristic> fj_;
+
+      // node-level rounding re-fires (Dive origin), padm_run_node-style
+      // budgeting plus a sigma dedup across fires
+      bool  round_nodes_enabled_ = false;
+      Real  round_node_secs_ = Real(0);
+      Count round_node_runs_ = Count(0);
+      Count round_node_seen_ = Count(0);
+      Count round_node_backoff_ = Count(1);
+      Count round_node_nonimp_ = Count(0);
+      std::unordered_set<std::string> round_node_sigmas_;
       int  sc_diag_nodes_ = 0;             // strat-cut diagnostic node counter
 
       // One aggregated root-heuristics table instead of per-heuristic spew.

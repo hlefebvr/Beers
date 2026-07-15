@@ -214,12 +214,33 @@ void HighsSdProjectedCuts::separateLpSolution(
       // claimed only at bilevel-feasible points, so candidates valid THERE
       // are admissible.  Empty expr2 (D_i = 0) gives v = vlo = vhi = 0 and
       // the exact candidate z = b*u.
-      if (e.lk->has_compl_form) {
+      // OPT-IN (default OFF): on miblp_20_20_50_0110_15_5 (lp-lp,
+      // row-pair reformulation, <= rows) the c1 candidate cuts off the
+      // known optimum (-245.5 converged vs -285.8 true) even though every
+      // ingredient checks out in isolation (b matches the model rhs, C+D
+      // reconstruct the rows exactly, indices are global, the McCormick
+      // underestimator algebra is standard).  Root cause open -- suspect
+      // the pair/dual semantics on this reformulation variant differ from
+      // the lambda_i*r_i=0 assumption.  Candidates were performance-neutral
+      // on all measured families, so nothing is lost by gating them.
+      static const bool compl_cands = [] {
+        const char* p = std::getenv("HIGHS_SD_COMPL_CANDS");
+        return p && std::atoi(p) != 0;
+      }();
+      if (compl_cands && e.lk->has_compl_form) {
+        static const bool c1_on = [] {
+          const char* p = std::getenv("HIGHS_SD_COMPL_C1");
+          return !p || std::atoi(p) != 0;
+        }();
+        static const bool c2_on = [] {
+          const char* p = std::getenv("HIGHS_SD_COMPL_C2");
+          return !p || std::atoi(p) != 0;
+        }();
         const double b = e.lk->compl_b;
-        consider(e.ulo > -kHighsInf && e.vlo > -kHighsInf, b - e.vlo, 0.0,
-                 -e.ulo, e.ulo * e.vlo);
-        consider(e.uhi < kHighsInf && e.vhi < kHighsInf, b - e.vhi, 0.0,
-                 -e.uhi, e.uhi * e.vhi);
+        consider(c1_on && e.ulo > -kHighsInf && e.vlo > -kHighsInf, b - e.vlo,
+                 0.0, -e.ulo, e.ulo * e.vlo);
+        consider(c2_on && e.uhi < kHighsInf && e.vhi < kHighsInf, b - e.vhi,
+                 0.0, -e.uhi, e.uhi * e.vhi);
       }
       return best;
     }
@@ -278,7 +299,12 @@ void HighsSdProjectedCuts::separateLpSolution(
   for (int channel = 0; channel < 2; ++channel) {
   const std::vector<HighsLp::HighsSdLink>& ch_links =
       channel == 0 ? tmpl.links : tmpl.col_links;
-  if (channel == 1 && (ch_links.empty() || !over || row_mode)) break;
+  static const bool col_channel = [] {
+    const char* p = std::getenv("HIGHS_SD_COL_CHANNEL");
+    return !p || std::atoi(p) != 0;
+  }();
+  if (channel == 1 && (ch_links.empty() || !over || row_mode || !col_channel))
+    break;
   bool channel_bad = false;
 
   std::vector<LinkEval> evals;

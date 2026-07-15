@@ -1,0 +1,1 @@
+/usr/bin/gcc  -Wno-implicit-function-declaration -O3 -DNDEBUG -flto=auto -fno-fat-lto-objects CMakeFiles/call_highs_from_c_minimal.dir/call_highs_from_c_minimal.c.o -o ../bin/call_highs_from_c_minimal  -Wl,-rpath,/home/kleinerd/repositories/highs-bilevel/build-fj/lib ../lib/libhighs.so.1.15.1 

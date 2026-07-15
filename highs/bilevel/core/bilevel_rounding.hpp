@@ -27,6 +27,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <memory>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -147,6 +148,17 @@ namespace highs::bilevel
         const std::vector<Real>& best_full() const { return best_full_; }
         Real best_obj() const { return best_obj_; }
 
+        // canonical sigma string of the last decode (for dedup across fires)
+        const std::string& last_key() const { return last_key_; }
+
+        // decode-only (no model mutation, no LP): the argmin sigma key of
+        // `point` -- cheap enough for the engine thread
+        const std::string& decode_key(const std::vector<Real>& point)
+        {
+          decode(point, Mode::kArgmin, /*apply=*/false);
+          return last_key_;
+        }
+
       private:
         Real
         remaining(const std::chrono::steady_clock::time_point& t0,
@@ -220,13 +232,17 @@ namespace highs::bilevel
         //                  (partial fixing for the refinement round).
         enum class Mode { kPrimalTrust, kArgmin, kClearOnly };
 
-        // Decode the side assignment at `point` and apply it to the polish
-        // model.
+        // Decode the side assignment at `point`; when `apply` is set the
+        // fixings are applied to the polish model.  Always records the
+        // assignment as a canonical string in last_key_ (for callers that
+        // dedup sigmas across fires).
         void
-        decode(const std::vector<Real>& point, Mode mode)
+        decode(const std::vector<Real>& point, Mode mode, bool apply = true)
         {
           const Real eps = Real(1e-9);
           Count n_col_fix = 0, n_lam_fix = 0, n_row_active = 0;
+          last_key_.clear();
+          last_key_.reserve(col_pairs_.size() + row_pairs_.size() + 1);
 
           for (const auto& p : col_pairs_)
             {
@@ -237,7 +253,7 @@ namespace highs::bilevel
                 {
                   if (std::min(a, b) > Real(1e-7) * std::max(Real(1),
                                                              std::max(a, b)))
-                    continue;
+                    { last_key_.push_back('-'); continue; }
                   fix = (a < b - eps) ? p.first : p.second;
                 }
               else if (mode == Mode::kPrimalTrust)
@@ -248,9 +264,12 @@ namespace highs::bilevel
                 // zero the smaller side; on a 0-0 tie prefer the dual side
                 // (keeps the primal free to satisfy the follower rows)
                 fix = (a < b - eps) ? p.first : p.second;
-              polish_->changeColBounds(fix, Real(0), Real(0));
+              last_key_.push_back(fix == p.first ? 'a' : 'b');
+              if (apply)
+                polish_->changeColBounds(fix, Real(0), Real(0));
               ++n_col_fix;
             }
+          last_key_.push_back('|');
 
           // row pairs need the row activities at the point
           const HighsLp& lp = src_.getLp();
@@ -277,7 +296,7 @@ namespace highs::bilevel
               else if (lo > -kHighsInf && hi >= kHighsInf)
                 { slack = act[p.first] - lo; bnd = lo; }
               else
-                continue;
+                { last_key_.push_back('-'); continue; }
               const Real lam = std::fabs(point[p.second]);
               bool fix_lam;
               if (mode == Mode::kClearOnly)
@@ -286,7 +305,7 @@ namespace highs::bilevel
                         Real(1e-7) * std::max(Real(1),
                                               std::max(lam,
                                                        std::fabs(slack))))
-                    continue;
+                    { last_key_.push_back('-'); continue; }
                   fix_lam = lam <= slack + eps;
                 }
               else if (mode == Mode::kPrimalTrust)
@@ -295,6 +314,9 @@ namespace highs::bilevel
                                                         std::fabs(bnd));
               else
                 fix_lam = lam <= slack + eps;
+              last_key_.push_back(fix_lam ? 'l' : 'r');
+              if (!apply)
+                continue;
               if (fix_lam)
                 {
                   polish_->changeColBounds(p.second, Real(0), Real(0));
@@ -362,6 +384,7 @@ namespace highs::bilevel
         std::vector<Row_Bounds> row_orig_;
         std::vector<Real> best_full_;
         Real best_obj_ = Real(0);
+        std::string last_key_;
         bool debug_ = false;
       };
     } // namespace rounding

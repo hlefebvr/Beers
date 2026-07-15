@@ -1,0 +1,1336 @@
+
+---
+events:
+  -
+    kind: "message-v1"
+    backtrace:
+      - "/usr/share/cmake-3.28/Modules/CMakeDetermineSystem.cmake:233 (message)"
+      - "CMakeLists.txt:26 (project)"
+    message: |
+      The system is: Linux - 6.8.0-94-generic - x86_64
+  -
+    kind: "message-v1"
+    backtrace:
+      - "/usr/share/cmake-3.28/Modules/CMakeDetermineCompilerId.cmake:17 (message)"
+      - "/usr/share/cmake-3.28/Modules/CMakeDetermineCompilerId.cmake:64 (__determine_compiler_id_test)"
+      - "/usr/share/cmake-3.28/Modules/CMakeDetermineCXXCompiler.cmake:126 (CMAKE_DETERMINE_COMPILER_ID)"
+      - "CMakeLists.txt:26 (project)"
+    message: |
+      Compiling the CXX compiler identification source file "CMakeCXXCompilerId.cpp" succeeded.
+      Compiler: /usr/bin/g++ 
+      Build flags: 
+      Id flags:  
+      
+      The output was:
+      0
+      
+      
+      Compilation of the CXX compiler identification source "CMakeCXXCompilerId.cpp" produced "a.out"
+      
+      The CXX compiler identification is GNU, found in:
+        /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/3.28.3/CompilerIdCXX/a.out
+      
+  -
+    kind: "message-v1"
+    backtrace:
+      - "/usr/share/cmake-3.28/Modules/CMakeDetermineCompilerId.cmake:17 (message)"
+      - "/usr/share/cmake-3.28/Modules/CMakeDetermineCompilerId.cmake:64 (__determine_compiler_id_test)"
+      - "/usr/share/cmake-3.28/Modules/CMakeDetermineCCompiler.cmake:123 (CMAKE_DETERMINE_COMPILER_ID)"
+      - "CMakeLists.txt:26 (project)"
+    message: |
+      Compiling the C compiler identification source file "CMakeCCompilerId.c" succeeded.
+      Compiler: /usr/bin/gcc 
+      Build flags: 
+      Id flags:  
+      
+      The output was:
+      0
+      
+      
+      Compilation of the C compiler identification source "CMakeCCompilerId.c" produced "a.out"
+      
+      The C compiler identification is GNU, found in:
+        /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/3.28.3/CompilerIdC/a.out
+      
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.28/Modules/CMakeDetermineCompilerABI.cmake:57 (try_compile)"
+      - "/usr/share/cmake-3.28/Modules/CMakeTestCXXCompiler.cmake:26 (CMAKE_DETERMINE_COMPILER_ABI)"
+      - "CMakeLists.txt:26 (project)"
+    checks:
+      - "Detecting CXX compiler ABI info"
+    directories:
+      source: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-EGw9Jl"
+      binary: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-EGw9Jl"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: ""
+      CMAKE_CXX_FLAGS_DEBUG: "-g"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_MODULE_PATH: "/home/kleinerd/repositories/highs-bilevel/cmake"
+    buildResult:
+      variable: "CMAKE_CXX_ABI_COMPILED"
+      cached: true
+      stdout: |
+        Change Dir: '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-EGw9Jl'
+        
+        Run Build Command(s): /usr/bin/cmake -E env VERBOSE=1 /usr/bin/gmake -f Makefile cmTC_074ab/fast
+        /usr/bin/gmake  -f CMakeFiles/cmTC_074ab.dir/build.make CMakeFiles/cmTC_074ab.dir/build
+        gmake[1]: Entering directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-EGw9Jl'
+        Building CXX object CMakeFiles/cmTC_074ab.dir/CMakeCXXCompilerABI.cpp.o
+        /usr/bin/g++   -v -o CMakeFiles/cmTC_074ab.dir/CMakeCXXCompilerABI.cpp.o -c /usr/share/cmake-3.28/Modules/CMakeCXXCompilerABI.cpp
+        Using built-in specs.
+        COLLECT_GCC=/usr/bin/g++
+        OFFLOAD_TARGET_NAMES=nvptx-none:amdgcn-amdhsa
+        OFFLOAD_TARGET_DEFAULT=1
+        Target: x86_64-linux-gnu
+        Configured with: ../src/configure -v --with-pkgversion='Ubuntu 13.3.0-6ubuntu2~24.04.1' --with-bugurl=file:///usr/share/doc/gcc-13/README.Bugs --enable-languages=c,ada,c++,go,d,fortran,objc,obj-c++,m2 --prefix=/usr --with-gcc-major-version-only --program-suffix=-13 --program-prefix=x86_64-linux-gnu- --enable-shared --enable-linker-build-id --libexecdir=/usr/libexec --without-included-gettext --enable-threads=posix --libdir=/usr/lib --enable-nls --enable-bootstrap --enable-clocale=gnu --enable-libstdcxx-debug --enable-libstdcxx-time=yes --with-default-libstdcxx-abi=new --enable-libstdcxx-backtrace --enable-gnu-unique-object --disable-vtable-verify --enable-plugin --enable-default-pie --with-system-zlib --enable-libphobos-checking=release --with-target-system-zlib=auto --enable-objc-gc=auto --enable-multiarch --disable-werror --enable-cet --with-arch-32=i686 --with-abi=m64 --with-multilib-list=m32,m64,mx32 --enable-multilib --with-tune=generic --enable-offload-targets=nvptx-none=/build/gcc-13-EldibY/gcc-13-13.3.0/debian/tmp-nvptx/usr,amdgcn-amdhsa=/build/gcc-13-EldibY/gcc-13-13.3.0/debian/tmp-gcn/usr --enable-offload-defaulted --without-cuda-driver --enable-checking=release --build=x86_64-linux-gnu --host=x86_64-linux-gnu --target=x86_64-linux-gnu --with-build-config=bootstrap-lto-lean --enable-link-serialization=2
+        Thread model: posix
+        Supported LTO compression algorithms: zlib zstd
+        gcc version 13.3.0 (Ubuntu 13.3.0-6ubuntu2~24.04.1) 
+        COLLECT_GCC_OPTIONS='-v' '-o' 'CMakeFiles/cmTC_074ab.dir/CMakeCXXCompilerABI.cpp.o' '-c' '-shared-libgcc' '-mtune=generic' '-march=x86-64' '-dumpdir' 'CMakeFiles/cmTC_074ab.dir/'
+         /usr/libexec/gcc/x86_64-linux-gnu/13/cc1plus -quiet -v -imultiarch x86_64-linux-gnu -D_GNU_SOURCE /usr/share/cmake-3.28/Modules/CMakeCXXCompilerABI.cpp -quiet -dumpdir CMakeFiles/cmTC_074ab.dir/ -dumpbase CMakeCXXCompilerABI.cpp.cpp -dumpbase-ext .cpp -mtune=generic -march=x86-64 -version -fasynchronous-unwind-tables -fstack-protector-strong -Wformat -Wformat-security -fstack-clash-protection -fcf-protection -o /tmp/ccqgomQu.s
+        GNU C++17 (Ubuntu 13.3.0-6ubuntu2~24.04.1) version 13.3.0 (x86_64-linux-gnu)
+        	compiled by GNU C version 13.3.0, GMP version 6.3.0, MPFR version 4.2.1, MPC version 1.3.1, isl version isl-0.26-GMP
+        
+        GGC heuristics: --param ggc-min-expand=100 --param ggc-min-heapsize=131072
+        ignoring duplicate directory "/usr/include/x86_64-linux-gnu/c++/13"
+        ignoring nonexistent directory "/usr/local/include/x86_64-linux-gnu"
+        ignoring nonexistent directory "/usr/lib/gcc/x86_64-linux-gnu/13/include-fixed/x86_64-linux-gnu"
+        ignoring nonexistent directory "/usr/lib/gcc/x86_64-linux-gnu/13/include-fixed"
+        ignoring nonexistent directory "/usr/lib/gcc/x86_64-linux-gnu/13/../../../../x86_64-linux-gnu/include"
+        #include "..." search starts here:
+        #include <...> search starts here:
+         /usr/include/c++/13
+         /usr/include/x86_64-linux-gnu/c++/13
+         /usr/include/c++/13/backward
+         /usr/lib/gcc/x86_64-linux-gnu/13/include
+         /usr/local/include
+         /usr/include/x86_64-linux-gnu
+         /usr/include
+        End of search list.
+        Compiler executable checksum: 7896445e4990772fdae9dc0659a99266
+        COLLECT_GCC_OPTIONS='-v' '-o' 'CMakeFiles/cmTC_074ab.dir/CMakeCXXCompilerABI.cpp.o' '-c' '-shared-libgcc' '-mtune=generic' '-march=x86-64' '-dumpdir' 'CMakeFiles/cmTC_074ab.dir/'
+         as -v --64 -o CMakeFiles/cmTC_074ab.dir/CMakeCXXCompilerABI.cpp.o /tmp/ccqgomQu.s
+        GNU assembler version 2.42 (x86_64-linux-gnu) using BFD version (GNU Binutils for Ubuntu) 2.42
+        COMPILER_PATH=/usr/libexec/gcc/x86_64-linux-gnu/13/:/usr/libexec/gcc/x86_64-linux-gnu/13/:/usr/libexec/gcc/x86_64-linux-gnu/:/usr/lib/gcc/x86_64-linux-gnu/13/:/usr/lib/gcc/x86_64-linux-gnu/
+        LIBRARY_PATH=/usr/lib/gcc/x86_64-linux-gnu/13/:/usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/:/usr/lib/gcc/x86_64-linux-gnu/13/../../../../lib/:/lib/x86_64-linux-gnu/:/lib/../lib/:/usr/lib/x86_64-linux-gnu/:/usr/lib/../lib/:/usr/lib/gcc/x86_64-linux-gnu/13/../../../:/lib/:/usr/lib/
+        COLLECT_GCC_OPTIONS='-v' '-o' 'CMakeFiles/cmTC_074ab.dir/CMakeCXXCompilerABI.cpp.o' '-c' '-shared-libgcc' '-mtune=generic' '-march=x86-64' '-dumpdir' 'CMakeFiles/cmTC_074ab.dir/CMakeCXXCompilerABI.cpp.'
+        Linking CXX executable cmTC_074ab
+        /usr/bin/cmake -E cmake_link_script CMakeFiles/cmTC_074ab.dir/link.txt --verbose=1
+        /usr/bin/g++  -v CMakeFiles/cmTC_074ab.dir/CMakeCXXCompilerABI.cpp.o -o cmTC_074ab 
+        Using built-in specs.
+        COLLECT_GCC=/usr/bin/g++
+        COLLECT_LTO_WRAPPER=/usr/libexec/gcc/x86_64-linux-gnu/13/lto-wrapper
+        OFFLOAD_TARGET_NAMES=nvptx-none:amdgcn-amdhsa
+        OFFLOAD_TARGET_DEFAULT=1
+        Target: x86_64-linux-gnu
+        Configured with: ../src/configure -v --with-pkgversion='Ubuntu 13.3.0-6ubuntu2~24.04.1' --with-bugurl=file:///usr/share/doc/gcc-13/README.Bugs --enable-languages=c,ada,c++,go,d,fortran,objc,obj-c++,m2 --prefix=/usr --with-gcc-major-version-only --program-suffix=-13 --program-prefix=x86_64-linux-gnu- --enable-shared --enable-linker-build-id --libexecdir=/usr/libexec --without-included-gettext --enable-threads=posix --libdir=/usr/lib --enable-nls --enable-bootstrap --enable-clocale=gnu --enable-libstdcxx-debug --enable-libstdcxx-time=yes --with-default-libstdcxx-abi=new --enable-libstdcxx-backtrace --enable-gnu-unique-object --disable-vtable-verify --enable-plugin --enable-default-pie --with-system-zlib --enable-libphobos-checking=release --with-target-system-zlib=auto --enable-objc-gc=auto --enable-multiarch --disable-werror --enable-cet --with-arch-32=i686 --with-abi=m64 --with-multilib-list=m32,m64,mx32 --enable-multilib --with-tune=generic --enable-offload-targets=nvptx-none=/build/gcc-13-EldibY/gcc-13-13.3.0/debian/tmp-nvptx/usr,amdgcn-amdhsa=/build/gcc-13-EldibY/gcc-13-13.3.0/debian/tmp-gcn/usr --enable-offload-defaulted --without-cuda-driver --enable-checking=release --build=x86_64-linux-gnu --host=x86_64-linux-gnu --target=x86_64-linux-gnu --with-build-config=bootstrap-lto-lean --enable-link-serialization=2
+        Thread model: posix
+        Supported LTO compression algorithms: zlib zstd
+        gcc version 13.3.0 (Ubuntu 13.3.0-6ubuntu2~24.04.1) 
+        COMPILER_PATH=/usr/libexec/gcc/x86_64-linux-gnu/13/:/usr/libexec/gcc/x86_64-linux-gnu/13/:/usr/libexec/gcc/x86_64-linux-gnu/:/usr/lib/gcc/x86_64-linux-gnu/13/:/usr/lib/gcc/x86_64-linux-gnu/
+        LIBRARY_PATH=/usr/lib/gcc/x86_64-linux-gnu/13/:/usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/:/usr/lib/gcc/x86_64-linux-gnu/13/../../../../lib/:/lib/x86_64-linux-gnu/:/lib/../lib/:/usr/lib/x86_64-linux-gnu/:/usr/lib/../lib/:/usr/lib/gcc/x86_64-linux-gnu/13/../../../:/lib/:/usr/lib/
+        COLLECT_GCC_OPTIONS='-v' '-o' 'cmTC_074ab' '-shared-libgcc' '-mtune=generic' '-march=x86-64' '-dumpdir' 'cmTC_074ab.'
+         /usr/libexec/gcc/x86_64-linux-gnu/13/collect2 -plugin /usr/libexec/gcc/x86_64-linux-gnu/13/liblto_plugin.so -plugin-opt=/usr/libexec/gcc/x86_64-linux-gnu/13/lto-wrapper -plugin-opt=-fresolution=/tmp/ccUCxsAw.res -plugin-opt=-pass-through=-lgcc_s -plugin-opt=-pass-through=-lgcc -plugin-opt=-pass-through=-lc -plugin-opt=-pass-through=-lgcc_s -plugin-opt=-pass-through=-lgcc --build-id --eh-frame-hdr -m elf_x86_64 --hash-style=gnu --as-needed -dynamic-linker /lib64/ld-linux-x86-64.so.2 -pie -z now -z relro -o cmTC_074ab /usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/Scrt1.o /usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/crti.o /usr/lib/gcc/x86_64-linux-gnu/13/crtbeginS.o -L/usr/lib/gcc/x86_64-linux-gnu/13 -L/usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu -L/usr/lib/gcc/x86_64-linux-gnu/13/../../../../lib -L/lib/x86_64-linux-gnu -L/lib/../lib -L/usr/lib/x86_64-linux-gnu -L/usr/lib/../lib -L/usr/lib/gcc/x86_64-linux-gnu/13/../../.. CMakeFiles/cmTC_074ab.dir/CMakeCXXCompilerABI.cpp.o -lstdc++ -lm -lgcc_s -lgcc -lc -lgcc_s -lgcc /usr/lib/gcc/x86_64-linux-gnu/13/crtendS.o /usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/crtn.o
+        COLLECT_GCC_OPTIONS='-v' '-o' 'cmTC_074ab' '-shared-libgcc' '-mtune=generic' '-march=x86-64' '-dumpdir' 'cmTC_074ab.'
+        gmake[1]: Leaving directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-EGw9Jl'
+        
+      exitCode: 0
+  -
+    kind: "message-v1"
+    backtrace:
+      - "/usr/share/cmake-3.28/Modules/CMakeDetermineCompilerABI.cmake:127 (message)"
+      - "/usr/share/cmake-3.28/Modules/CMakeTestCXXCompiler.cmake:26 (CMAKE_DETERMINE_COMPILER_ABI)"
+      - "CMakeLists.txt:26 (project)"
+    message: |
+      Parsed CXX implicit include dir info: rv=done
+        found start of include info
+        found start of implicit include info
+          add: [/usr/include/c++/13]
+          add: [/usr/include/x86_64-linux-gnu/c++/13]
+          add: [/usr/include/c++/13/backward]
+          add: [/usr/lib/gcc/x86_64-linux-gnu/13/include]
+          add: [/usr/local/include]
+          add: [/usr/include/x86_64-linux-gnu]
+          add: [/usr/include]
+        end of search list found
+        collapse include dir [/usr/include/c++/13] ==> [/usr/include/c++/13]
+        collapse include dir [/usr/include/x86_64-linux-gnu/c++/13] ==> [/usr/include/x86_64-linux-gnu/c++/13]
+        collapse include dir [/usr/include/c++/13/backward] ==> [/usr/include/c++/13/backward]
+        collapse include dir [/usr/lib/gcc/x86_64-linux-gnu/13/include] ==> [/usr/lib/gcc/x86_64-linux-gnu/13/include]
+        collapse include dir [/usr/local/include] ==> [/usr/local/include]
+        collapse include dir [/usr/include/x86_64-linux-gnu] ==> [/usr/include/x86_64-linux-gnu]
+        collapse include dir [/usr/include] ==> [/usr/include]
+        implicit include dirs: [/usr/include/c++/13;/usr/include/x86_64-linux-gnu/c++/13;/usr/include/c++/13/backward;/usr/lib/gcc/x86_64-linux-gnu/13/include;/usr/local/include;/usr/include/x86_64-linux-gnu;/usr/include]
+      
+      
+  -
+    kind: "message-v1"
+    backtrace:
+      - "/usr/share/cmake-3.28/Modules/CMakeDetermineCompilerABI.cmake:159 (message)"
+      - "/usr/share/cmake-3.28/Modules/CMakeTestCXXCompiler.cmake:26 (CMAKE_DETERMINE_COMPILER_ABI)"
+      - "CMakeLists.txt:26 (project)"
+    message: |
+      Parsed CXX implicit link information:
+        link line regex: [^( *|.*[/\\])(ld|CMAKE_LINK_STARTFILE-NOTFOUND|([^/\\]+-)?ld|collect2)[^/\\]*( |$)]
+        ignore line: [Change Dir: '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-EGw9Jl']
+        ignore line: []
+        ignore line: [Run Build Command(s): /usr/bin/cmake -E env VERBOSE=1 /usr/bin/gmake -f Makefile cmTC_074ab/fast]
+        ignore line: [/usr/bin/gmake  -f CMakeFiles/cmTC_074ab.dir/build.make CMakeFiles/cmTC_074ab.dir/build]
+        ignore line: [gmake[1]: Entering directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-EGw9Jl']
+        ignore line: [Building CXX object CMakeFiles/cmTC_074ab.dir/CMakeCXXCompilerABI.cpp.o]
+        ignore line: [/usr/bin/g++   -v -o CMakeFiles/cmTC_074ab.dir/CMakeCXXCompilerABI.cpp.o -c /usr/share/cmake-3.28/Modules/CMakeCXXCompilerABI.cpp]
+        ignore line: [Using built-in specs.]
+        ignore line: [COLLECT_GCC=/usr/bin/g++]
+        ignore line: [OFFLOAD_TARGET_NAMES=nvptx-none:amdgcn-amdhsa]
+        ignore line: [OFFLOAD_TARGET_DEFAULT=1]
+        ignore line: [Target: x86_64-linux-gnu]
+        ignore line: [Configured with: ../src/configure -v --with-pkgversion='Ubuntu 13.3.0-6ubuntu2~24.04.1' --with-bugurl=file:///usr/share/doc/gcc-13/README.Bugs --enable-languages=c ada c++ go d fortran objc obj-c++ m2 --prefix=/usr --with-gcc-major-version-only --program-suffix=-13 --program-prefix=x86_64-linux-gnu- --enable-shared --enable-linker-build-id --libexecdir=/usr/libexec --without-included-gettext --enable-threads=posix --libdir=/usr/lib --enable-nls --enable-bootstrap --enable-clocale=gnu --enable-libstdcxx-debug --enable-libstdcxx-time=yes --with-default-libstdcxx-abi=new --enable-libstdcxx-backtrace --enable-gnu-unique-object --disable-vtable-verify --enable-plugin --enable-default-pie --with-system-zlib --enable-libphobos-checking=release --with-target-system-zlib=auto --enable-objc-gc=auto --enable-multiarch --disable-werror --enable-cet --with-arch-32=i686 --with-abi=m64 --with-multilib-list=m32 m64 mx32 --enable-multilib --with-tune=generic --enable-offload-targets=nvptx-none=/build/gcc-13-EldibY/gcc-13-13.3.0/debian/tmp-nvptx/usr amdgcn-amdhsa=/build/gcc-13-EldibY/gcc-13-13.3.0/debian/tmp-gcn/usr --enable-offload-defaulted --without-cuda-driver --enable-checking=release --build=x86_64-linux-gnu --host=x86_64-linux-gnu --target=x86_64-linux-gnu --with-build-config=bootstrap-lto-lean --enable-link-serialization=2]
+        ignore line: [Thread model: posix]
+        ignore line: [Supported LTO compression algorithms: zlib zstd]
+        ignore line: [gcc version 13.3.0 (Ubuntu 13.3.0-6ubuntu2~24.04.1) ]
+        ignore line: [COLLECT_GCC_OPTIONS='-v' '-o' 'CMakeFiles/cmTC_074ab.dir/CMakeCXXCompilerABI.cpp.o' '-c' '-shared-libgcc' '-mtune=generic' '-march=x86-64' '-dumpdir' 'CMakeFiles/cmTC_074ab.dir/']
+        ignore line: [ /usr/libexec/gcc/x86_64-linux-gnu/13/cc1plus -quiet -v -imultiarch x86_64-linux-gnu -D_GNU_SOURCE /usr/share/cmake-3.28/Modules/CMakeCXXCompilerABI.cpp -quiet -dumpdir CMakeFiles/cmTC_074ab.dir/ -dumpbase CMakeCXXCompilerABI.cpp.cpp -dumpbase-ext .cpp -mtune=generic -march=x86-64 -version -fasynchronous-unwind-tables -fstack-protector-strong -Wformat -Wformat-security -fstack-clash-protection -fcf-protection -o /tmp/ccqgomQu.s]
+        ignore line: [GNU C++17 (Ubuntu 13.3.0-6ubuntu2~24.04.1) version 13.3.0 (x86_64-linux-gnu)]
+        ignore line: [	compiled by GNU C version 13.3.0  GMP version 6.3.0  MPFR version 4.2.1  MPC version 1.3.1  isl version isl-0.26-GMP]
+        ignore line: []
+        ignore line: [GGC heuristics: --param ggc-min-expand=100 --param ggc-min-heapsize=131072]
+        ignore line: [ignoring duplicate directory "/usr/include/x86_64-linux-gnu/c++/13"]
+        ignore line: [ignoring nonexistent directory "/usr/local/include/x86_64-linux-gnu"]
+        ignore line: [ignoring nonexistent directory "/usr/lib/gcc/x86_64-linux-gnu/13/include-fixed/x86_64-linux-gnu"]
+        ignore line: [ignoring nonexistent directory "/usr/lib/gcc/x86_64-linux-gnu/13/include-fixed"]
+        ignore line: [ignoring nonexistent directory "/usr/lib/gcc/x86_64-linux-gnu/13/../../../../x86_64-linux-gnu/include"]
+        ignore line: [#include "..." search starts here:]
+        ignore line: [#include <...> search starts here:]
+        ignore line: [ /usr/include/c++/13]
+        ignore line: [ /usr/include/x86_64-linux-gnu/c++/13]
+        ignore line: [ /usr/include/c++/13/backward]
+        ignore line: [ /usr/lib/gcc/x86_64-linux-gnu/13/include]
+        ignore line: [ /usr/local/include]
+        ignore line: [ /usr/include/x86_64-linux-gnu]
+        ignore line: [ /usr/include]
+        ignore line: [End of search list.]
+        ignore line: [Compiler executable checksum: 7896445e4990772fdae9dc0659a99266]
+        ignore line: [COLLECT_GCC_OPTIONS='-v' '-o' 'CMakeFiles/cmTC_074ab.dir/CMakeCXXCompilerABI.cpp.o' '-c' '-shared-libgcc' '-mtune=generic' '-march=x86-64' '-dumpdir' 'CMakeFiles/cmTC_074ab.dir/']
+        ignore line: [ as -v --64 -o CMakeFiles/cmTC_074ab.dir/CMakeCXXCompilerABI.cpp.o /tmp/ccqgomQu.s]
+        ignore line: [GNU assembler version 2.42 (x86_64-linux-gnu) using BFD version (GNU Binutils for Ubuntu) 2.42]
+        ignore line: [COMPILER_PATH=/usr/libexec/gcc/x86_64-linux-gnu/13/:/usr/libexec/gcc/x86_64-linux-gnu/13/:/usr/libexec/gcc/x86_64-linux-gnu/:/usr/lib/gcc/x86_64-linux-gnu/13/:/usr/lib/gcc/x86_64-linux-gnu/]
+        ignore line: [LIBRARY_PATH=/usr/lib/gcc/x86_64-linux-gnu/13/:/usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/:/usr/lib/gcc/x86_64-linux-gnu/13/../../../../lib/:/lib/x86_64-linux-gnu/:/lib/../lib/:/usr/lib/x86_64-linux-gnu/:/usr/lib/../lib/:/usr/lib/gcc/x86_64-linux-gnu/13/../../../:/lib/:/usr/lib/]
+        ignore line: [COLLECT_GCC_OPTIONS='-v' '-o' 'CMakeFiles/cmTC_074ab.dir/CMakeCXXCompilerABI.cpp.o' '-c' '-shared-libgcc' '-mtune=generic' '-march=x86-64' '-dumpdir' 'CMakeFiles/cmTC_074ab.dir/CMakeCXXCompilerABI.cpp.']
+        ignore line: [Linking CXX executable cmTC_074ab]
+        ignore line: [/usr/bin/cmake -E cmake_link_script CMakeFiles/cmTC_074ab.dir/link.txt --verbose=1]
+        ignore line: [/usr/bin/g++  -v CMakeFiles/cmTC_074ab.dir/CMakeCXXCompilerABI.cpp.o -o cmTC_074ab ]
+        ignore line: [Using built-in specs.]
+        ignore line: [COLLECT_GCC=/usr/bin/g++]
+        ignore line: [COLLECT_LTO_WRAPPER=/usr/libexec/gcc/x86_64-linux-gnu/13/lto-wrapper]
+        ignore line: [OFFLOAD_TARGET_NAMES=nvptx-none:amdgcn-amdhsa]
+        ignore line: [OFFLOAD_TARGET_DEFAULT=1]
+        ignore line: [Target: x86_64-linux-gnu]
+        ignore line: [Configured with: ../src/configure -v --with-pkgversion='Ubuntu 13.3.0-6ubuntu2~24.04.1' --with-bugurl=file:///usr/share/doc/gcc-13/README.Bugs --enable-languages=c ada c++ go d fortran objc obj-c++ m2 --prefix=/usr --with-gcc-major-version-only --program-suffix=-13 --program-prefix=x86_64-linux-gnu- --enable-shared --enable-linker-build-id --libexecdir=/usr/libexec --without-included-gettext --enable-threads=posix --libdir=/usr/lib --enable-nls --enable-bootstrap --enable-clocale=gnu --enable-libstdcxx-debug --enable-libstdcxx-time=yes --with-default-libstdcxx-abi=new --enable-libstdcxx-backtrace --enable-gnu-unique-object --disable-vtable-verify --enable-plugin --enable-default-pie --with-system-zlib --enable-libphobos-checking=release --with-target-system-zlib=auto --enable-objc-gc=auto --enable-multiarch --disable-werror --enable-cet --with-arch-32=i686 --with-abi=m64 --with-multilib-list=m32 m64 mx32 --enable-multilib --with-tune=generic --enable-offload-targets=nvptx-none=/build/gcc-13-EldibY/gcc-13-13.3.0/debian/tmp-nvptx/usr amdgcn-amdhsa=/build/gcc-13-EldibY/gcc-13-13.3.0/debian/tmp-gcn/usr --enable-offload-defaulted --without-cuda-driver --enable-checking=release --build=x86_64-linux-gnu --host=x86_64-linux-gnu --target=x86_64-linux-gnu --with-build-config=bootstrap-lto-lean --enable-link-serialization=2]
+        ignore line: [Thread model: posix]
+        ignore line: [Supported LTO compression algorithms: zlib zstd]
+        ignore line: [gcc version 13.3.0 (Ubuntu 13.3.0-6ubuntu2~24.04.1) ]
+        ignore line: [COMPILER_PATH=/usr/libexec/gcc/x86_64-linux-gnu/13/:/usr/libexec/gcc/x86_64-linux-gnu/13/:/usr/libexec/gcc/x86_64-linux-gnu/:/usr/lib/gcc/x86_64-linux-gnu/13/:/usr/lib/gcc/x86_64-linux-gnu/]
+        ignore line: [LIBRARY_PATH=/usr/lib/gcc/x86_64-linux-gnu/13/:/usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/:/usr/lib/gcc/x86_64-linux-gnu/13/../../../../lib/:/lib/x86_64-linux-gnu/:/lib/../lib/:/usr/lib/x86_64-linux-gnu/:/usr/lib/../lib/:/usr/lib/gcc/x86_64-linux-gnu/13/../../../:/lib/:/usr/lib/]
+        ignore line: [COLLECT_GCC_OPTIONS='-v' '-o' 'cmTC_074ab' '-shared-libgcc' '-mtune=generic' '-march=x86-64' '-dumpdir' 'cmTC_074ab.']
+        link line: [ /usr/libexec/gcc/x86_64-linux-gnu/13/collect2 -plugin /usr/libexec/gcc/x86_64-linux-gnu/13/liblto_plugin.so -plugin-opt=/usr/libexec/gcc/x86_64-linux-gnu/13/lto-wrapper -plugin-opt=-fresolution=/tmp/ccUCxsAw.res -plugin-opt=-pass-through=-lgcc_s -plugin-opt=-pass-through=-lgcc -plugin-opt=-pass-through=-lc -plugin-opt=-pass-through=-lgcc_s -plugin-opt=-pass-through=-lgcc --build-id --eh-frame-hdr -m elf_x86_64 --hash-style=gnu --as-needed -dynamic-linker /lib64/ld-linux-x86-64.so.2 -pie -z now -z relro -o cmTC_074ab /usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/Scrt1.o /usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/crti.o /usr/lib/gcc/x86_64-linux-gnu/13/crtbeginS.o -L/usr/lib/gcc/x86_64-linux-gnu/13 -L/usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu -L/usr/lib/gcc/x86_64-linux-gnu/13/../../../../lib -L/lib/x86_64-linux-gnu -L/lib/../lib -L/usr/lib/x86_64-linux-gnu -L/usr/lib/../lib -L/usr/lib/gcc/x86_64-linux-gnu/13/../../.. CMakeFiles/cmTC_074ab.dir/CMakeCXXCompilerABI.cpp.o -lstdc++ -lm -lgcc_s -lgcc -lc -lgcc_s -lgcc /usr/lib/gcc/x86_64-linux-gnu/13/crtendS.o /usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/crtn.o]
+          arg [/usr/libexec/gcc/x86_64-linux-gnu/13/collect2] ==> ignore
+          arg [-plugin] ==> ignore
+          arg [/usr/libexec/gcc/x86_64-linux-gnu/13/liblto_plugin.so] ==> ignore
+          arg [-plugin-opt=/usr/libexec/gcc/x86_64-linux-gnu/13/lto-wrapper] ==> ignore
+          arg [-plugin-opt=-fresolution=/tmp/ccUCxsAw.res] ==> ignore
+          arg [-plugin-opt=-pass-through=-lgcc_s] ==> ignore
+          arg [-plugin-opt=-pass-through=-lgcc] ==> ignore
+          arg [-plugin-opt=-pass-through=-lc] ==> ignore
+          arg [-plugin-opt=-pass-through=-lgcc_s] ==> ignore
+          arg [-plugin-opt=-pass-through=-lgcc] ==> ignore
+          arg [--build-id] ==> ignore
+          arg [--eh-frame-hdr] ==> ignore
+          arg [-m] ==> ignore
+          arg [elf_x86_64] ==> ignore
+          arg [--hash-style=gnu] ==> ignore
+          arg [--as-needed] ==> ignore
+          arg [-dynamic-linker] ==> ignore
+          arg [/lib64/ld-linux-x86-64.so.2] ==> ignore
+          arg [-pie] ==> ignore
+          arg [-znow] ==> ignore
+          arg [-zrelro] ==> ignore
+          arg [-o] ==> ignore
+          arg [cmTC_074ab] ==> ignore
+          arg [/usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/Scrt1.o] ==> obj [/usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/Scrt1.o]
+          arg [/usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/crti.o] ==> obj [/usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/crti.o]
+          arg [/usr/lib/gcc/x86_64-linux-gnu/13/crtbeginS.o] ==> obj [/usr/lib/gcc/x86_64-linux-gnu/13/crtbeginS.o]
+          arg [-L/usr/lib/gcc/x86_64-linux-gnu/13] ==> dir [/usr/lib/gcc/x86_64-linux-gnu/13]
+          arg [-L/usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu] ==> dir [/usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu]
+          arg [-L/usr/lib/gcc/x86_64-linux-gnu/13/../../../../lib] ==> dir [/usr/lib/gcc/x86_64-linux-gnu/13/../../../../lib]
+          arg [-L/lib/x86_64-linux-gnu] ==> dir [/lib/x86_64-linux-gnu]
+          arg [-L/lib/../lib] ==> dir [/lib/../lib]
+          arg [-L/usr/lib/x86_64-linux-gnu] ==> dir [/usr/lib/x86_64-linux-gnu]
+          arg [-L/usr/lib/../lib] ==> dir [/usr/lib/../lib]
+          arg [-L/usr/lib/gcc/x86_64-linux-gnu/13/../../..] ==> dir [/usr/lib/gcc/x86_64-linux-gnu/13/../../..]
+          arg [CMakeFiles/cmTC_074ab.dir/CMakeCXXCompilerABI.cpp.o] ==> ignore
+          arg [-lstdc++] ==> lib [stdc++]
+          arg [-lm] ==> lib [m]
+          arg [-lgcc_s] ==> lib [gcc_s]
+          arg [-lgcc] ==> lib [gcc]
+          arg [-lc] ==> lib [c]
+          arg [-lgcc_s] ==> lib [gcc_s]
+          arg [-lgcc] ==> lib [gcc]
+          arg [/usr/lib/gcc/x86_64-linux-gnu/13/crtendS.o] ==> obj [/usr/lib/gcc/x86_64-linux-gnu/13/crtendS.o]
+          arg [/usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/crtn.o] ==> obj [/usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/crtn.o]
+        collapse obj [/usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/Scrt1.o] ==> [/usr/lib/x86_64-linux-gnu/Scrt1.o]
+        collapse obj [/usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/crti.o] ==> [/usr/lib/x86_64-linux-gnu/crti.o]
+        collapse obj [/usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/crtn.o] ==> [/usr/lib/x86_64-linux-gnu/crtn.o]
+        collapse library dir [/usr/lib/gcc/x86_64-linux-gnu/13] ==> [/usr/lib/gcc/x86_64-linux-gnu/13]
+        collapse library dir [/usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu] ==> [/usr/lib/x86_64-linux-gnu]
+        collapse library dir [/usr/lib/gcc/x86_64-linux-gnu/13/../../../../lib] ==> [/usr/lib]
+        collapse library dir [/lib/x86_64-linux-gnu] ==> [/lib/x86_64-linux-gnu]
+        collapse library dir [/lib/../lib] ==> [/lib]
+        collapse library dir [/usr/lib/x86_64-linux-gnu] ==> [/usr/lib/x86_64-linux-gnu]
+        collapse library dir [/usr/lib/../lib] ==> [/usr/lib]
+        collapse library dir [/usr/lib/gcc/x86_64-linux-gnu/13/../../..] ==> [/usr/lib]
+        implicit libs: [stdc++;m;gcc_s;gcc;c;gcc_s;gcc]
+        implicit objs: [/usr/lib/x86_64-linux-gnu/Scrt1.o;/usr/lib/x86_64-linux-gnu/crti.o;/usr/lib/gcc/x86_64-linux-gnu/13/crtbeginS.o;/usr/lib/gcc/x86_64-linux-gnu/13/crtendS.o;/usr/lib/x86_64-linux-gnu/crtn.o]
+        implicit dirs: [/usr/lib/gcc/x86_64-linux-gnu/13;/usr/lib/x86_64-linux-gnu;/usr/lib;/lib/x86_64-linux-gnu;/lib]
+        implicit fwks: []
+      
+      
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.28/Modules/CMakeDetermineCompilerABI.cmake:57 (try_compile)"
+      - "/usr/share/cmake-3.28/Modules/CMakeTestCCompiler.cmake:26 (CMAKE_DETERMINE_COMPILER_ABI)"
+      - "CMakeLists.txt:26 (project)"
+    checks:
+      - "Detecting C compiler ABI info"
+    directories:
+      source: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-r1WbWB"
+      binary: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-r1WbWB"
+    cmakeVariables:
+      CMAKE_C_FLAGS: ""
+      CMAKE_C_FLAGS_DEBUG: "-g"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_MODULE_PATH: "/home/kleinerd/repositories/highs-bilevel/cmake"
+    buildResult:
+      variable: "CMAKE_C_ABI_COMPILED"
+      cached: true
+      stdout: |
+        Change Dir: '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-r1WbWB'
+        
+        Run Build Command(s): /usr/bin/cmake -E env VERBOSE=1 /usr/bin/gmake -f Makefile cmTC_9e228/fast
+        /usr/bin/gmake  -f CMakeFiles/cmTC_9e228.dir/build.make CMakeFiles/cmTC_9e228.dir/build
+        gmake[1]: Entering directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-r1WbWB'
+        Building C object CMakeFiles/cmTC_9e228.dir/CMakeCCompilerABI.c.o
+        /usr/bin/gcc   -v -o CMakeFiles/cmTC_9e228.dir/CMakeCCompilerABI.c.o -c /usr/share/cmake-3.28/Modules/CMakeCCompilerABI.c
+        Using built-in specs.
+        COLLECT_GCC=/usr/bin/gcc
+        OFFLOAD_TARGET_NAMES=nvptx-none:amdgcn-amdhsa
+        OFFLOAD_TARGET_DEFAULT=1
+        Target: x86_64-linux-gnu
+        Configured with: ../src/configure -v --with-pkgversion='Ubuntu 13.3.0-6ubuntu2~24.04.1' --with-bugurl=file:///usr/share/doc/gcc-13/README.Bugs --enable-languages=c,ada,c++,go,d,fortran,objc,obj-c++,m2 --prefix=/usr --with-gcc-major-version-only --program-suffix=-13 --program-prefix=x86_64-linux-gnu- --enable-shared --enable-linker-build-id --libexecdir=/usr/libexec --without-included-gettext --enable-threads=posix --libdir=/usr/lib --enable-nls --enable-bootstrap --enable-clocale=gnu --enable-libstdcxx-debug --enable-libstdcxx-time=yes --with-default-libstdcxx-abi=new --enable-libstdcxx-backtrace --enable-gnu-unique-object --disable-vtable-verify --enable-plugin --enable-default-pie --with-system-zlib --enable-libphobos-checking=release --with-target-system-zlib=auto --enable-objc-gc=auto --enable-multiarch --disable-werror --enable-cet --with-arch-32=i686 --with-abi=m64 --with-multilib-list=m32,m64,mx32 --enable-multilib --with-tune=generic --enable-offload-targets=nvptx-none=/build/gcc-13-EldibY/gcc-13-13.3.0/debian/tmp-nvptx/usr,amdgcn-amdhsa=/build/gcc-13-EldibY/gcc-13-13.3.0/debian/tmp-gcn/usr --enable-offload-defaulted --without-cuda-driver --enable-checking=release --build=x86_64-linux-gnu --host=x86_64-linux-gnu --target=x86_64-linux-gnu --with-build-config=bootstrap-lto-lean --enable-link-serialization=2
+        Thread model: posix
+        Supported LTO compression algorithms: zlib zstd
+        gcc version 13.3.0 (Ubuntu 13.3.0-6ubuntu2~24.04.1) 
+        COLLECT_GCC_OPTIONS='-v' '-o' 'CMakeFiles/cmTC_9e228.dir/CMakeCCompilerABI.c.o' '-c' '-mtune=generic' '-march=x86-64' '-dumpdir' 'CMakeFiles/cmTC_9e228.dir/'
+         /usr/libexec/gcc/x86_64-linux-gnu/13/cc1 -quiet -v -imultiarch x86_64-linux-gnu /usr/share/cmake-3.28/Modules/CMakeCCompilerABI.c -quiet -dumpdir CMakeFiles/cmTC_9e228.dir/ -dumpbase CMakeCCompilerABI.c.c -dumpbase-ext .c -mtune=generic -march=x86-64 -version -fasynchronous-unwind-tables -fstack-protector-strong -Wformat -Wformat-security -fstack-clash-protection -fcf-protection -o /tmp/ccvF2xtj.s
+        GNU C17 (Ubuntu 13.3.0-6ubuntu2~24.04.1) version 13.3.0 (x86_64-linux-gnu)
+        	compiled by GNU C version 13.3.0, GMP version 6.3.0, MPFR version 4.2.1, MPC version 1.3.1, isl version isl-0.26-GMP
+        
+        GGC heuristics: --param ggc-min-expand=100 --param ggc-min-heapsize=131072
+        ignoring nonexistent directory "/usr/local/include/x86_64-linux-gnu"
+        ignoring nonexistent directory "/usr/lib/gcc/x86_64-linux-gnu/13/include-fixed/x86_64-linux-gnu"
+        ignoring nonexistent directory "/usr/lib/gcc/x86_64-linux-gnu/13/include-fixed"
+        ignoring nonexistent directory "/usr/lib/gcc/x86_64-linux-gnu/13/../../../../x86_64-linux-gnu/include"
+        #include "..." search starts here:
+        #include <...> search starts here:
+         /usr/lib/gcc/x86_64-linux-gnu/13/include
+         /usr/local/include
+         /usr/include/x86_64-linux-gnu
+         /usr/include
+        End of search list.
+        Compiler executable checksum: b220a7f1a1f69970d969d254ad9ec166
+        COLLECT_GCC_OPTIONS='-v' '-o' 'CMakeFiles/cmTC_9e228.dir/CMakeCCompilerABI.c.o' '-c' '-mtune=generic' '-march=x86-64' '-dumpdir' 'CMakeFiles/cmTC_9e228.dir/'
+         as -v --64 -o CMakeFiles/cmTC_9e228.dir/CMakeCCompilerABI.c.o /tmp/ccvF2xtj.s
+        GNU assembler version 2.42 (x86_64-linux-gnu) using BFD version (GNU Binutils for Ubuntu) 2.42
+        COMPILER_PATH=/usr/libexec/gcc/x86_64-linux-gnu/13/:/usr/libexec/gcc/x86_64-linux-gnu/13/:/usr/libexec/gcc/x86_64-linux-gnu/:/usr/lib/gcc/x86_64-linux-gnu/13/:/usr/lib/gcc/x86_64-linux-gnu/
+        LIBRARY_PATH=/usr/lib/gcc/x86_64-linux-gnu/13/:/usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/:/usr/lib/gcc/x86_64-linux-gnu/13/../../../../lib/:/lib/x86_64-linux-gnu/:/lib/../lib/:/usr/lib/x86_64-linux-gnu/:/usr/lib/../lib/:/usr/lib/gcc/x86_64-linux-gnu/13/../../../:/lib/:/usr/lib/
+        COLLECT_GCC_OPTIONS='-v' '-o' 'CMakeFiles/cmTC_9e228.dir/CMakeCCompilerABI.c.o' '-c' '-mtune=generic' '-march=x86-64' '-dumpdir' 'CMakeFiles/cmTC_9e228.dir/CMakeCCompilerABI.c.'
+        Linking C executable cmTC_9e228
+        /usr/bin/cmake -E cmake_link_script CMakeFiles/cmTC_9e228.dir/link.txt --verbose=1
+        /usr/bin/gcc  -v CMakeFiles/cmTC_9e228.dir/CMakeCCompilerABI.c.o -o cmTC_9e228 
+        Using built-in specs.
+        COLLECT_GCC=/usr/bin/gcc
+        COLLECT_LTO_WRAPPER=/usr/libexec/gcc/x86_64-linux-gnu/13/lto-wrapper
+        OFFLOAD_TARGET_NAMES=nvptx-none:amdgcn-amdhsa
+        OFFLOAD_TARGET_DEFAULT=1
+        Target: x86_64-linux-gnu
+        Configured with: ../src/configure -v --with-pkgversion='Ubuntu 13.3.0-6ubuntu2~24.04.1' --with-bugurl=file:///usr/share/doc/gcc-13/README.Bugs --enable-languages=c,ada,c++,go,d,fortran,objc,obj-c++,m2 --prefix=/usr --with-gcc-major-version-only --program-suffix=-13 --program-prefix=x86_64-linux-gnu- --enable-shared --enable-linker-build-id --libexecdir=/usr/libexec --without-included-gettext --enable-threads=posix --libdir=/usr/lib --enable-nls --enable-bootstrap --enable-clocale=gnu --enable-libstdcxx-debug --enable-libstdcxx-time=yes --with-default-libstdcxx-abi=new --enable-libstdcxx-backtrace --enable-gnu-unique-object --disable-vtable-verify --enable-plugin --enable-default-pie --with-system-zlib --enable-libphobos-checking=release --with-target-system-zlib=auto --enable-objc-gc=auto --enable-multiarch --disable-werror --enable-cet --with-arch-32=i686 --with-abi=m64 --with-multilib-list=m32,m64,mx32 --enable-multilib --with-tune=generic --enable-offload-targets=nvptx-none=/build/gcc-13-EldibY/gcc-13-13.3.0/debian/tmp-nvptx/usr,amdgcn-amdhsa=/build/gcc-13-EldibY/gcc-13-13.3.0/debian/tmp-gcn/usr --enable-offload-defaulted --without-cuda-driver --enable-checking=release --build=x86_64-linux-gnu --host=x86_64-linux-gnu --target=x86_64-linux-gnu --with-build-config=bootstrap-lto-lean --enable-link-serialization=2
+        Thread model: posix
+        Supported LTO compression algorithms: zlib zstd
+        gcc version 13.3.0 (Ubuntu 13.3.0-6ubuntu2~24.04.1) 
+        COMPILER_PATH=/usr/libexec/gcc/x86_64-linux-gnu/13/:/usr/libexec/gcc/x86_64-linux-gnu/13/:/usr/libexec/gcc/x86_64-linux-gnu/:/usr/lib/gcc/x86_64-linux-gnu/13/:/usr/lib/gcc/x86_64-linux-gnu/
+        LIBRARY_PATH=/usr/lib/gcc/x86_64-linux-gnu/13/:/usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/:/usr/lib/gcc/x86_64-linux-gnu/13/../../../../lib/:/lib/x86_64-linux-gnu/:/lib/../lib/:/usr/lib/x86_64-linux-gnu/:/usr/lib/../lib/:/usr/lib/gcc/x86_64-linux-gnu/13/../../../:/lib/:/usr/lib/
+        COLLECT_GCC_OPTIONS='-v' '-o' 'cmTC_9e228' '-mtune=generic' '-march=x86-64' '-dumpdir' 'cmTC_9e228.'
+         /usr/libexec/gcc/x86_64-linux-gnu/13/collect2 -plugin /usr/libexec/gcc/x86_64-linux-gnu/13/liblto_plugin.so -plugin-opt=/usr/libexec/gcc/x86_64-linux-gnu/13/lto-wrapper -plugin-opt=-fresolution=/tmp/ccsJaMXd.res -plugin-opt=-pass-through=-lgcc -plugin-opt=-pass-through=-lgcc_s -plugin-opt=-pass-through=-lc -plugin-opt=-pass-through=-lgcc -plugin-opt=-pass-through=-lgcc_s --build-id --eh-frame-hdr -m elf_x86_64 --hash-style=gnu --as-needed -dynamic-linker /lib64/ld-linux-x86-64.so.2 -pie -z now -z relro -o cmTC_9e228 /usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/Scrt1.o /usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/crti.o /usr/lib/gcc/x86_64-linux-gnu/13/crtbeginS.o -L/usr/lib/gcc/x86_64-linux-gnu/13 -L/usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu -L/usr/lib/gcc/x86_64-linux-gnu/13/../../../../lib -L/lib/x86_64-linux-gnu -L/lib/../lib -L/usr/lib/x86_64-linux-gnu -L/usr/lib/../lib -L/usr/lib/gcc/x86_64-linux-gnu/13/../../.. CMakeFiles/cmTC_9e228.dir/CMakeCCompilerABI.c.o -lgcc --push-state --as-needed -lgcc_s --pop-state -lc -lgcc --push-state --as-needed -lgcc_s --pop-state /usr/lib/gcc/x86_64-linux-gnu/13/crtendS.o /usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/crtn.o
+        COLLECT_GCC_OPTIONS='-v' '-o' 'cmTC_9e228' '-mtune=generic' '-march=x86-64' '-dumpdir' 'cmTC_9e228.'
+        gmake[1]: Leaving directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-r1WbWB'
+        
+      exitCode: 0
+  -
+    kind: "message-v1"
+    backtrace:
+      - "/usr/share/cmake-3.28/Modules/CMakeDetermineCompilerABI.cmake:127 (message)"
+      - "/usr/share/cmake-3.28/Modules/CMakeTestCCompiler.cmake:26 (CMAKE_DETERMINE_COMPILER_ABI)"
+      - "CMakeLists.txt:26 (project)"
+    message: |
+      Parsed C implicit include dir info: rv=done
+        found start of include info
+        found start of implicit include info
+          add: [/usr/lib/gcc/x86_64-linux-gnu/13/include]
+          add: [/usr/local/include]
+          add: [/usr/include/x86_64-linux-gnu]
+          add: [/usr/include]
+        end of search list found
+        collapse include dir [/usr/lib/gcc/x86_64-linux-gnu/13/include] ==> [/usr/lib/gcc/x86_64-linux-gnu/13/include]
+        collapse include dir [/usr/local/include] ==> [/usr/local/include]
+        collapse include dir [/usr/include/x86_64-linux-gnu] ==> [/usr/include/x86_64-linux-gnu]
+        collapse include dir [/usr/include] ==> [/usr/include]
+        implicit include dirs: [/usr/lib/gcc/x86_64-linux-gnu/13/include;/usr/local/include;/usr/include/x86_64-linux-gnu;/usr/include]
+      
+      
+  -
+    kind: "message-v1"
+    backtrace:
+      - "/usr/share/cmake-3.28/Modules/CMakeDetermineCompilerABI.cmake:159 (message)"
+      - "/usr/share/cmake-3.28/Modules/CMakeTestCCompiler.cmake:26 (CMAKE_DETERMINE_COMPILER_ABI)"
+      - "CMakeLists.txt:26 (project)"
+    message: |
+      Parsed C implicit link information:
+        link line regex: [^( *|.*[/\\])(ld|CMAKE_LINK_STARTFILE-NOTFOUND|([^/\\]+-)?ld|collect2)[^/\\]*( |$)]
+        ignore line: [Change Dir: '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-r1WbWB']
+        ignore line: []
+        ignore line: [Run Build Command(s): /usr/bin/cmake -E env VERBOSE=1 /usr/bin/gmake -f Makefile cmTC_9e228/fast]
+        ignore line: [/usr/bin/gmake  -f CMakeFiles/cmTC_9e228.dir/build.make CMakeFiles/cmTC_9e228.dir/build]
+        ignore line: [gmake[1]: Entering directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-r1WbWB']
+        ignore line: [Building C object CMakeFiles/cmTC_9e228.dir/CMakeCCompilerABI.c.o]
+        ignore line: [/usr/bin/gcc   -v -o CMakeFiles/cmTC_9e228.dir/CMakeCCompilerABI.c.o -c /usr/share/cmake-3.28/Modules/CMakeCCompilerABI.c]
+        ignore line: [Using built-in specs.]
+        ignore line: [COLLECT_GCC=/usr/bin/gcc]
+        ignore line: [OFFLOAD_TARGET_NAMES=nvptx-none:amdgcn-amdhsa]
+        ignore line: [OFFLOAD_TARGET_DEFAULT=1]
+        ignore line: [Target: x86_64-linux-gnu]
+        ignore line: [Configured with: ../src/configure -v --with-pkgversion='Ubuntu 13.3.0-6ubuntu2~24.04.1' --with-bugurl=file:///usr/share/doc/gcc-13/README.Bugs --enable-languages=c ada c++ go d fortran objc obj-c++ m2 --prefix=/usr --with-gcc-major-version-only --program-suffix=-13 --program-prefix=x86_64-linux-gnu- --enable-shared --enable-linker-build-id --libexecdir=/usr/libexec --without-included-gettext --enable-threads=posix --libdir=/usr/lib --enable-nls --enable-bootstrap --enable-clocale=gnu --enable-libstdcxx-debug --enable-libstdcxx-time=yes --with-default-libstdcxx-abi=new --enable-libstdcxx-backtrace --enable-gnu-unique-object --disable-vtable-verify --enable-plugin --enable-default-pie --with-system-zlib --enable-libphobos-checking=release --with-target-system-zlib=auto --enable-objc-gc=auto --enable-multiarch --disable-werror --enable-cet --with-arch-32=i686 --with-abi=m64 --with-multilib-list=m32 m64 mx32 --enable-multilib --with-tune=generic --enable-offload-targets=nvptx-none=/build/gcc-13-EldibY/gcc-13-13.3.0/debian/tmp-nvptx/usr amdgcn-amdhsa=/build/gcc-13-EldibY/gcc-13-13.3.0/debian/tmp-gcn/usr --enable-offload-defaulted --without-cuda-driver --enable-checking=release --build=x86_64-linux-gnu --host=x86_64-linux-gnu --target=x86_64-linux-gnu --with-build-config=bootstrap-lto-lean --enable-link-serialization=2]
+        ignore line: [Thread model: posix]
+        ignore line: [Supported LTO compression algorithms: zlib zstd]
+        ignore line: [gcc version 13.3.0 (Ubuntu 13.3.0-6ubuntu2~24.04.1) ]
+        ignore line: [COLLECT_GCC_OPTIONS='-v' '-o' 'CMakeFiles/cmTC_9e228.dir/CMakeCCompilerABI.c.o' '-c' '-mtune=generic' '-march=x86-64' '-dumpdir' 'CMakeFiles/cmTC_9e228.dir/']
+        ignore line: [ /usr/libexec/gcc/x86_64-linux-gnu/13/cc1 -quiet -v -imultiarch x86_64-linux-gnu /usr/share/cmake-3.28/Modules/CMakeCCompilerABI.c -quiet -dumpdir CMakeFiles/cmTC_9e228.dir/ -dumpbase CMakeCCompilerABI.c.c -dumpbase-ext .c -mtune=generic -march=x86-64 -version -fasynchronous-unwind-tables -fstack-protector-strong -Wformat -Wformat-security -fstack-clash-protection -fcf-protection -o /tmp/ccvF2xtj.s]
+        ignore line: [GNU C17 (Ubuntu 13.3.0-6ubuntu2~24.04.1) version 13.3.0 (x86_64-linux-gnu)]
+        ignore line: [	compiled by GNU C version 13.3.0  GMP version 6.3.0  MPFR version 4.2.1  MPC version 1.3.1  isl version isl-0.26-GMP]
+        ignore line: []
+        ignore line: [GGC heuristics: --param ggc-min-expand=100 --param ggc-min-heapsize=131072]
+        ignore line: [ignoring nonexistent directory "/usr/local/include/x86_64-linux-gnu"]
+        ignore line: [ignoring nonexistent directory "/usr/lib/gcc/x86_64-linux-gnu/13/include-fixed/x86_64-linux-gnu"]
+        ignore line: [ignoring nonexistent directory "/usr/lib/gcc/x86_64-linux-gnu/13/include-fixed"]
+        ignore line: [ignoring nonexistent directory "/usr/lib/gcc/x86_64-linux-gnu/13/../../../../x86_64-linux-gnu/include"]
+        ignore line: [#include "..." search starts here:]
+        ignore line: [#include <...> search starts here:]
+        ignore line: [ /usr/lib/gcc/x86_64-linux-gnu/13/include]
+        ignore line: [ /usr/local/include]
+        ignore line: [ /usr/include/x86_64-linux-gnu]
+        ignore line: [ /usr/include]
+        ignore line: [End of search list.]
+        ignore line: [Compiler executable checksum: b220a7f1a1f69970d969d254ad9ec166]
+        ignore line: [COLLECT_GCC_OPTIONS='-v' '-o' 'CMakeFiles/cmTC_9e228.dir/CMakeCCompilerABI.c.o' '-c' '-mtune=generic' '-march=x86-64' '-dumpdir' 'CMakeFiles/cmTC_9e228.dir/']
+        ignore line: [ as -v --64 -o CMakeFiles/cmTC_9e228.dir/CMakeCCompilerABI.c.o /tmp/ccvF2xtj.s]
+        ignore line: [GNU assembler version 2.42 (x86_64-linux-gnu) using BFD version (GNU Binutils for Ubuntu) 2.42]
+        ignore line: [COMPILER_PATH=/usr/libexec/gcc/x86_64-linux-gnu/13/:/usr/libexec/gcc/x86_64-linux-gnu/13/:/usr/libexec/gcc/x86_64-linux-gnu/:/usr/lib/gcc/x86_64-linux-gnu/13/:/usr/lib/gcc/x86_64-linux-gnu/]
+        ignore line: [LIBRARY_PATH=/usr/lib/gcc/x86_64-linux-gnu/13/:/usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/:/usr/lib/gcc/x86_64-linux-gnu/13/../../../../lib/:/lib/x86_64-linux-gnu/:/lib/../lib/:/usr/lib/x86_64-linux-gnu/:/usr/lib/../lib/:/usr/lib/gcc/x86_64-linux-gnu/13/../../../:/lib/:/usr/lib/]
+        ignore line: [COLLECT_GCC_OPTIONS='-v' '-o' 'CMakeFiles/cmTC_9e228.dir/CMakeCCompilerABI.c.o' '-c' '-mtune=generic' '-march=x86-64' '-dumpdir' 'CMakeFiles/cmTC_9e228.dir/CMakeCCompilerABI.c.']
+        ignore line: [Linking C executable cmTC_9e228]
+        ignore line: [/usr/bin/cmake -E cmake_link_script CMakeFiles/cmTC_9e228.dir/link.txt --verbose=1]
+        ignore line: [/usr/bin/gcc  -v CMakeFiles/cmTC_9e228.dir/CMakeCCompilerABI.c.o -o cmTC_9e228 ]
+        ignore line: [Using built-in specs.]
+        ignore line: [COLLECT_GCC=/usr/bin/gcc]
+        ignore line: [COLLECT_LTO_WRAPPER=/usr/libexec/gcc/x86_64-linux-gnu/13/lto-wrapper]
+        ignore line: [OFFLOAD_TARGET_NAMES=nvptx-none:amdgcn-amdhsa]
+        ignore line: [OFFLOAD_TARGET_DEFAULT=1]
+        ignore line: [Target: x86_64-linux-gnu]
+        ignore line: [Configured with: ../src/configure -v --with-pkgversion='Ubuntu 13.3.0-6ubuntu2~24.04.1' --with-bugurl=file:///usr/share/doc/gcc-13/README.Bugs --enable-languages=c ada c++ go d fortran objc obj-c++ m2 --prefix=/usr --with-gcc-major-version-only --program-suffix=-13 --program-prefix=x86_64-linux-gnu- --enable-shared --enable-linker-build-id --libexecdir=/usr/libexec --without-included-gettext --enable-threads=posix --libdir=/usr/lib --enable-nls --enable-bootstrap --enable-clocale=gnu --enable-libstdcxx-debug --enable-libstdcxx-time=yes --with-default-libstdcxx-abi=new --enable-libstdcxx-backtrace --enable-gnu-unique-object --disable-vtable-verify --enable-plugin --enable-default-pie --with-system-zlib --enable-libphobos-checking=release --with-target-system-zlib=auto --enable-objc-gc=auto --enable-multiarch --disable-werror --enable-cet --with-arch-32=i686 --with-abi=m64 --with-multilib-list=m32 m64 mx32 --enable-multilib --with-tune=generic --enable-offload-targets=nvptx-none=/build/gcc-13-EldibY/gcc-13-13.3.0/debian/tmp-nvptx/usr amdgcn-amdhsa=/build/gcc-13-EldibY/gcc-13-13.3.0/debian/tmp-gcn/usr --enable-offload-defaulted --without-cuda-driver --enable-checking=release --build=x86_64-linux-gnu --host=x86_64-linux-gnu --target=x86_64-linux-gnu --with-build-config=bootstrap-lto-lean --enable-link-serialization=2]
+        ignore line: [Thread model: posix]
+        ignore line: [Supported LTO compression algorithms: zlib zstd]
+        ignore line: [gcc version 13.3.0 (Ubuntu 13.3.0-6ubuntu2~24.04.1) ]
+        ignore line: [COMPILER_PATH=/usr/libexec/gcc/x86_64-linux-gnu/13/:/usr/libexec/gcc/x86_64-linux-gnu/13/:/usr/libexec/gcc/x86_64-linux-gnu/:/usr/lib/gcc/x86_64-linux-gnu/13/:/usr/lib/gcc/x86_64-linux-gnu/]
+        ignore line: [LIBRARY_PATH=/usr/lib/gcc/x86_64-linux-gnu/13/:/usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/:/usr/lib/gcc/x86_64-linux-gnu/13/../../../../lib/:/lib/x86_64-linux-gnu/:/lib/../lib/:/usr/lib/x86_64-linux-gnu/:/usr/lib/../lib/:/usr/lib/gcc/x86_64-linux-gnu/13/../../../:/lib/:/usr/lib/]
+        ignore line: [COLLECT_GCC_OPTIONS='-v' '-o' 'cmTC_9e228' '-mtune=generic' '-march=x86-64' '-dumpdir' 'cmTC_9e228.']
+        link line: [ /usr/libexec/gcc/x86_64-linux-gnu/13/collect2 -plugin /usr/libexec/gcc/x86_64-linux-gnu/13/liblto_plugin.so -plugin-opt=/usr/libexec/gcc/x86_64-linux-gnu/13/lto-wrapper -plugin-opt=-fresolution=/tmp/ccsJaMXd.res -plugin-opt=-pass-through=-lgcc -plugin-opt=-pass-through=-lgcc_s -plugin-opt=-pass-through=-lc -plugin-opt=-pass-through=-lgcc -plugin-opt=-pass-through=-lgcc_s --build-id --eh-frame-hdr -m elf_x86_64 --hash-style=gnu --as-needed -dynamic-linker /lib64/ld-linux-x86-64.so.2 -pie -z now -z relro -o cmTC_9e228 /usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/Scrt1.o /usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/crti.o /usr/lib/gcc/x86_64-linux-gnu/13/crtbeginS.o -L/usr/lib/gcc/x86_64-linux-gnu/13 -L/usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu -L/usr/lib/gcc/x86_64-linux-gnu/13/../../../../lib -L/lib/x86_64-linux-gnu -L/lib/../lib -L/usr/lib/x86_64-linux-gnu -L/usr/lib/../lib -L/usr/lib/gcc/x86_64-linux-gnu/13/../../.. CMakeFiles/cmTC_9e228.dir/CMakeCCompilerABI.c.o -lgcc --push-state --as-needed -lgcc_s --pop-state -lc -lgcc --push-state --as-needed -lgcc_s --pop-state /usr/lib/gcc/x86_64-linux-gnu/13/crtendS.o /usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/crtn.o]
+          arg [/usr/libexec/gcc/x86_64-linux-gnu/13/collect2] ==> ignore
+          arg [-plugin] ==> ignore
+          arg [/usr/libexec/gcc/x86_64-linux-gnu/13/liblto_plugin.so] ==> ignore
+          arg [-plugin-opt=/usr/libexec/gcc/x86_64-linux-gnu/13/lto-wrapper] ==> ignore
+          arg [-plugin-opt=-fresolution=/tmp/ccsJaMXd.res] ==> ignore
+          arg [-plugin-opt=-pass-through=-lgcc] ==> ignore
+          arg [-plugin-opt=-pass-through=-lgcc_s] ==> ignore
+          arg [-plugin-opt=-pass-through=-lc] ==> ignore
+          arg [-plugin-opt=-pass-through=-lgcc] ==> ignore
+          arg [-plugin-opt=-pass-through=-lgcc_s] ==> ignore
+          arg [--build-id] ==> ignore
+          arg [--eh-frame-hdr] ==> ignore
+          arg [-m] ==> ignore
+          arg [elf_x86_64] ==> ignore
+          arg [--hash-style=gnu] ==> ignore
+          arg [--as-needed] ==> ignore
+          arg [-dynamic-linker] ==> ignore
+          arg [/lib64/ld-linux-x86-64.so.2] ==> ignore
+          arg [-pie] ==> ignore
+          arg [-znow] ==> ignore
+          arg [-zrelro] ==> ignore
+          arg [-o] ==> ignore
+          arg [cmTC_9e228] ==> ignore
+          arg [/usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/Scrt1.o] ==> obj [/usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/Scrt1.o]
+          arg [/usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/crti.o] ==> obj [/usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/crti.o]
+          arg [/usr/lib/gcc/x86_64-linux-gnu/13/crtbeginS.o] ==> obj [/usr/lib/gcc/x86_64-linux-gnu/13/crtbeginS.o]
+          arg [-L/usr/lib/gcc/x86_64-linux-gnu/13] ==> dir [/usr/lib/gcc/x86_64-linux-gnu/13]
+          arg [-L/usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu] ==> dir [/usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu]
+          arg [-L/usr/lib/gcc/x86_64-linux-gnu/13/../../../../lib] ==> dir [/usr/lib/gcc/x86_64-linux-gnu/13/../../../../lib]
+          arg [-L/lib/x86_64-linux-gnu] ==> dir [/lib/x86_64-linux-gnu]
+          arg [-L/lib/../lib] ==> dir [/lib/../lib]
+          arg [-L/usr/lib/x86_64-linux-gnu] ==> dir [/usr/lib/x86_64-linux-gnu]
+          arg [-L/usr/lib/../lib] ==> dir [/usr/lib/../lib]
+          arg [-L/usr/lib/gcc/x86_64-linux-gnu/13/../../..] ==> dir [/usr/lib/gcc/x86_64-linux-gnu/13/../../..]
+          arg [CMakeFiles/cmTC_9e228.dir/CMakeCCompilerABI.c.o] ==> ignore
+          arg [-lgcc] ==> lib [gcc]
+          arg [--push-state] ==> ignore
+          arg [--as-needed] ==> ignore
+          arg [-lgcc_s] ==> lib [gcc_s]
+          arg [--pop-state] ==> ignore
+          arg [-lc] ==> lib [c]
+          arg [-lgcc] ==> lib [gcc]
+          arg [--push-state] ==> ignore
+          arg [--as-needed] ==> ignore
+          arg [-lgcc_s] ==> lib [gcc_s]
+          arg [--pop-state] ==> ignore
+          arg [/usr/lib/gcc/x86_64-linux-gnu/13/crtendS.o] ==> obj [/usr/lib/gcc/x86_64-linux-gnu/13/crtendS.o]
+          arg [/usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/crtn.o] ==> obj [/usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/crtn.o]
+        collapse obj [/usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/Scrt1.o] ==> [/usr/lib/x86_64-linux-gnu/Scrt1.o]
+        collapse obj [/usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/crti.o] ==> [/usr/lib/x86_64-linux-gnu/crti.o]
+        collapse obj [/usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/crtn.o] ==> [/usr/lib/x86_64-linux-gnu/crtn.o]
+        collapse library dir [/usr/lib/gcc/x86_64-linux-gnu/13] ==> [/usr/lib/gcc/x86_64-linux-gnu/13]
+        collapse library dir [/usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu] ==> [/usr/lib/x86_64-linux-gnu]
+        collapse library dir [/usr/lib/gcc/x86_64-linux-gnu/13/../../../../lib] ==> [/usr/lib]
+        collapse library dir [/lib/x86_64-linux-gnu] ==> [/lib/x86_64-linux-gnu]
+        collapse library dir [/lib/../lib] ==> [/lib]
+        collapse library dir [/usr/lib/x86_64-linux-gnu] ==> [/usr/lib/x86_64-linux-gnu]
+        collapse library dir [/usr/lib/../lib] ==> [/usr/lib]
+        collapse library dir [/usr/lib/gcc/x86_64-linux-gnu/13/../../..] ==> [/usr/lib]
+        implicit libs: [gcc;gcc_s;c;gcc;gcc_s]
+        implicit objs: [/usr/lib/x86_64-linux-gnu/Scrt1.o;/usr/lib/x86_64-linux-gnu/crti.o;/usr/lib/gcc/x86_64-linux-gnu/13/crtbeginS.o;/usr/lib/gcc/x86_64-linux-gnu/13/crtendS.o;/usr/lib/x86_64-linux-gnu/crtn.o]
+        implicit dirs: [/usr/lib/gcc/x86_64-linux-gnu/13;/usr/lib/x86_64-linux-gnu;/usr/lib;/lib/x86_64-linux-gnu;/lib]
+        implicit fwks: []
+      
+      
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.28/Modules/CheckIncludeFileCXX.cmake:89 (try_compile)"
+      - "/usr/share/cmake-3.28/Modules/CheckTypeSize.cmake:254 (check_include_file_cxx)"
+      - "CMakeLists.txt:326 (check_type_size)"
+    checks:
+      - "Looking for C++ include sys/types.h"
+    directories:
+      source: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-hPtsN1"
+      binary: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-hPtsN1"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: " -std=c++11"
+      CMAKE_CXX_FLAGS_DEBUG: "-g"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_MODULE_PATH: "/home/kleinerd/repositories/highs-bilevel/cmake"
+    buildResult:
+      variable: "HAVE_SYS_TYPES_H"
+      cached: true
+      stdout: |
+        Change Dir: '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-hPtsN1'
+        
+        Run Build Command(s): /usr/bin/cmake -E env VERBOSE=1 /usr/bin/gmake -f Makefile cmTC_6f7b4/fast
+        /usr/bin/gmake  -f CMakeFiles/cmTC_6f7b4.dir/build.make CMakeFiles/cmTC_6f7b4.dir/build
+        gmake[1]: Entering directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-hPtsN1'
+        Building CXX object CMakeFiles/cmTC_6f7b4.dir/CheckIncludeFile.cxx.o
+        /usr/bin/g++   -std=c++11  -std=c++11 -o CMakeFiles/cmTC_6f7b4.dir/CheckIncludeFile.cxx.o -c /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-hPtsN1/CheckIncludeFile.cxx
+        Linking CXX executable cmTC_6f7b4
+        /usr/bin/cmake -E cmake_link_script CMakeFiles/cmTC_6f7b4.dir/link.txt --verbose=1
+        /usr/bin/g++  -std=c++11  CMakeFiles/cmTC_6f7b4.dir/CheckIncludeFile.cxx.o -o cmTC_6f7b4 
+        gmake[1]: Leaving directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-hPtsN1'
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.28/Modules/CheckIncludeFileCXX.cmake:89 (try_compile)"
+      - "/usr/share/cmake-3.28/Modules/CheckTypeSize.cmake:259 (check_include_file_cxx)"
+      - "CMakeLists.txt:326 (check_type_size)"
+    checks:
+      - "Looking for C++ include stdint.h"
+    directories:
+      source: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-tGhmJW"
+      binary: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-tGhmJW"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: " -std=c++11"
+      CMAKE_CXX_FLAGS_DEBUG: "-g"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_MODULE_PATH: "/home/kleinerd/repositories/highs-bilevel/cmake"
+    buildResult:
+      variable: "HAVE_STDINT_H"
+      cached: true
+      stdout: |
+        Change Dir: '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-tGhmJW'
+        
+        Run Build Command(s): /usr/bin/cmake -E env VERBOSE=1 /usr/bin/gmake -f Makefile cmTC_2875a/fast
+        /usr/bin/gmake  -f CMakeFiles/cmTC_2875a.dir/build.make CMakeFiles/cmTC_2875a.dir/build
+        gmake[1]: Entering directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-tGhmJW'
+        Building CXX object CMakeFiles/cmTC_2875a.dir/CheckIncludeFile.cxx.o
+        /usr/bin/g++   -std=c++11  -std=c++11 -o CMakeFiles/cmTC_2875a.dir/CheckIncludeFile.cxx.o -c /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-tGhmJW/CheckIncludeFile.cxx
+        Linking CXX executable cmTC_2875a
+        /usr/bin/cmake -E cmake_link_script CMakeFiles/cmTC_2875a.dir/link.txt --verbose=1
+        /usr/bin/g++  -std=c++11  CMakeFiles/cmTC_2875a.dir/CheckIncludeFile.cxx.o -o cmTC_2875a 
+        gmake[1]: Leaving directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-tGhmJW'
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.28/Modules/CheckIncludeFileCXX.cmake:89 (try_compile)"
+      - "/usr/share/cmake-3.28/Modules/CheckTypeSize.cmake:260 (check_include_file_cxx)"
+      - "CMakeLists.txt:326 (check_type_size)"
+    checks:
+      - "Looking for C++ include stddef.h"
+    directories:
+      source: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-gEiwbV"
+      binary: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-gEiwbV"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: " -std=c++11"
+      CMAKE_CXX_FLAGS_DEBUG: "-g"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_MODULE_PATH: "/home/kleinerd/repositories/highs-bilevel/cmake"
+    buildResult:
+      variable: "HAVE_STDDEF_H"
+      cached: true
+      stdout: |
+        Change Dir: '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-gEiwbV'
+        
+        Run Build Command(s): /usr/bin/cmake -E env VERBOSE=1 /usr/bin/gmake -f Makefile cmTC_a1371/fast
+        /usr/bin/gmake  -f CMakeFiles/cmTC_a1371.dir/build.make CMakeFiles/cmTC_a1371.dir/build
+        gmake[1]: Entering directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-gEiwbV'
+        Building CXX object CMakeFiles/cmTC_a1371.dir/CheckIncludeFile.cxx.o
+        /usr/bin/g++   -std=c++11  -std=c++11 -o CMakeFiles/cmTC_a1371.dir/CheckIncludeFile.cxx.o -c /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-gEiwbV/CheckIncludeFile.cxx
+        Linking CXX executable cmTC_a1371
+        /usr/bin/cmake -E cmake_link_script CMakeFiles/cmTC_a1371.dir/link.txt --verbose=1
+        /usr/bin/g++  -std=c++11  CMakeFiles/cmTC_a1371.dir/CheckIncludeFile.cxx.o -o cmTC_a1371 
+        gmake[1]: Leaving directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-gEiwbV'
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.28/Modules/CheckTypeSize.cmake:146 (try_compile)"
+      - "/usr/share/cmake-3.28/Modules/CheckTypeSize.cmake:271 (__check_type_size_impl)"
+      - "CMakeLists.txt:326 (check_type_size)"
+    checks:
+      - "Check size of long"
+    directories:
+      source: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-FepSpP"
+      binary: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-FepSpP"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: " -std=c++11"
+      CMAKE_CXX_FLAGS_DEBUG: "-g"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_MODULE_PATH: "/home/kleinerd/repositories/highs-bilevel/cmake"
+    buildResult:
+      variable: "HAVE_SIZEOF_LONG"
+      cached: true
+      stdout: |
+        Change Dir: '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-FepSpP'
+        
+        Run Build Command(s): /usr/bin/cmake -E env VERBOSE=1 /usr/bin/gmake -f Makefile cmTC_857d0/fast
+        /usr/bin/gmake  -f CMakeFiles/cmTC_857d0.dir/build.make CMakeFiles/cmTC_857d0.dir/build
+        gmake[1]: Entering directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-FepSpP'
+        Building CXX object CMakeFiles/cmTC_857d0.dir/SIZEOF_LONG.cpp.o
+        /usr/bin/g++   -std=c++11  -std=c++11 -o CMakeFiles/cmTC_857d0.dir/SIZEOF_LONG.cpp.o -c /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-FepSpP/SIZEOF_LONG.cpp
+        Linking CXX executable cmTC_857d0
+        /usr/bin/cmake -E cmake_link_script CMakeFiles/cmTC_857d0.dir/link.txt --verbose=1
+        /usr/bin/g++  -std=c++11  CMakeFiles/cmTC_857d0.dir/SIZEOF_LONG.cpp.o -o cmTC_857d0 
+        gmake[1]: Leaving directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-FepSpP'
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.28/Modules/CheckTypeSize.cmake:146 (try_compile)"
+      - "/usr/share/cmake-3.28/Modules/CheckTypeSize.cmake:271 (__check_type_size_impl)"
+      - "CMakeLists.txt:328 (check_type_size)"
+    checks:
+      - "Check size of long long"
+    directories:
+      source: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-jXNY3C"
+      binary: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-jXNY3C"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: " -std=c++11"
+      CMAKE_CXX_FLAGS_DEBUG: "-g"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_MODULE_PATH: "/home/kleinerd/repositories/highs-bilevel/cmake"
+    buildResult:
+      variable: "HAVE_SIZEOF_LONG_LONG"
+      cached: true
+      stdout: |
+        Change Dir: '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-jXNY3C'
+        
+        Run Build Command(s): /usr/bin/cmake -E env VERBOSE=1 /usr/bin/gmake -f Makefile cmTC_2087b/fast
+        /usr/bin/gmake  -f CMakeFiles/cmTC_2087b.dir/build.make CMakeFiles/cmTC_2087b.dir/build
+        gmake[1]: Entering directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-jXNY3C'
+        Building CXX object CMakeFiles/cmTC_2087b.dir/SIZEOF_LONG_LONG.cpp.o
+        /usr/bin/g++   -std=c++11  -std=c++11 -o CMakeFiles/cmTC_2087b.dir/SIZEOF_LONG_LONG.cpp.o -c /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-jXNY3C/SIZEOF_LONG_LONG.cpp
+        Linking CXX executable cmTC_2087b
+        /usr/bin/cmake -E cmake_link_script CMakeFiles/cmTC_2087b.dir/link.txt --verbose=1
+        /usr/bin/g++  -std=c++11  CMakeFiles/cmTC_2087b.dir/SIZEOF_LONG_LONG.cpp.o -o cmTC_2087b 
+        gmake[1]: Leaving directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-jXNY3C'
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.28/Modules/CheckTypeSize.cmake:146 (try_compile)"
+      - "/usr/share/cmake-3.28/Modules/CheckTypeSize.cmake:271 (__check_type_size_impl)"
+      - "CMakeLists.txt:330 (check_type_size)"
+    checks:
+      - "Check size of int64_t"
+    directories:
+      source: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-gSoi6G"
+      binary: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-gSoi6G"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: " -std=c++11"
+      CMAKE_CXX_FLAGS_DEBUG: "-g"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_MODULE_PATH: "/home/kleinerd/repositories/highs-bilevel/cmake"
+    buildResult:
+      variable: "HAVE_SIZEOF_INT64_T"
+      cached: true
+      stdout: |
+        Change Dir: '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-gSoi6G'
+        
+        Run Build Command(s): /usr/bin/cmake -E env VERBOSE=1 /usr/bin/gmake -f Makefile cmTC_385dd/fast
+        /usr/bin/gmake  -f CMakeFiles/cmTC_385dd.dir/build.make CMakeFiles/cmTC_385dd.dir/build
+        gmake[1]: Entering directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-gSoi6G'
+        Building CXX object CMakeFiles/cmTC_385dd.dir/SIZEOF_INT64_T.cpp.o
+        /usr/bin/g++   -std=c++11  -std=c++11 -o CMakeFiles/cmTC_385dd.dir/SIZEOF_INT64_T.cpp.o -c /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-gSoi6G/SIZEOF_INT64_T.cpp
+        Linking CXX executable cmTC_385dd
+        /usr/bin/cmake -E cmake_link_script CMakeFiles/cmTC_385dd.dir/link.txt --verbose=1
+        /usr/bin/g++  -std=c++11  CMakeFiles/cmTC_385dd.dir/SIZEOF_INT64_T.cpp.o -o cmTC_385dd 
+        gmake[1]: Leaving directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-gSoi6G'
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.28/Modules/CheckTypeSize.cmake:146 (try_compile)"
+      - "/usr/share/cmake-3.28/Modules/CheckTypeSize.cmake:271 (__check_type_size_impl)"
+      - "CMakeLists.txt:333 (check_type_size)"
+    checks:
+      - "Check size of unsigned long"
+    directories:
+      source: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-rruSiK"
+      binary: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-rruSiK"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: " -std=c++11"
+      CMAKE_CXX_FLAGS_DEBUG: "-g"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_MODULE_PATH: "/home/kleinerd/repositories/highs-bilevel/cmake"
+    buildResult:
+      variable: "HAVE_SIZEOF_ULONG"
+      cached: true
+      stdout: |
+        Change Dir: '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-rruSiK'
+        
+        Run Build Command(s): /usr/bin/cmake -E env VERBOSE=1 /usr/bin/gmake -f Makefile cmTC_0b372/fast
+        /usr/bin/gmake  -f CMakeFiles/cmTC_0b372.dir/build.make CMakeFiles/cmTC_0b372.dir/build
+        gmake[1]: Entering directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-rruSiK'
+        Building CXX object CMakeFiles/cmTC_0b372.dir/SIZEOF_ULONG.cpp.o
+        /usr/bin/g++   -std=c++11  -std=c++11 -o CMakeFiles/cmTC_0b372.dir/SIZEOF_ULONG.cpp.o -c /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-rruSiK/SIZEOF_ULONG.cpp
+        Linking CXX executable cmTC_0b372
+        /usr/bin/cmake -E cmake_link_script CMakeFiles/cmTC_0b372.dir/link.txt --verbose=1
+        /usr/bin/g++  -std=c++11  CMakeFiles/cmTC_0b372.dir/SIZEOF_ULONG.cpp.o -o cmTC_0b372 
+        gmake[1]: Leaving directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-rruSiK'
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.28/Modules/CheckTypeSize.cmake:146 (try_compile)"
+      - "/usr/share/cmake-3.28/Modules/CheckTypeSize.cmake:271 (__check_type_size_impl)"
+      - "CMakeLists.txt:335 (check_type_size)"
+    checks:
+      - "Check size of unsigned long long"
+    directories:
+      source: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-lDlD3Z"
+      binary: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-lDlD3Z"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: " -std=c++11"
+      CMAKE_CXX_FLAGS_DEBUG: "-g"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_MODULE_PATH: "/home/kleinerd/repositories/highs-bilevel/cmake"
+    buildResult:
+      variable: "HAVE_SIZEOF_ULONG_LONG"
+      cached: true
+      stdout: |
+        Change Dir: '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-lDlD3Z'
+        
+        Run Build Command(s): /usr/bin/cmake -E env VERBOSE=1 /usr/bin/gmake -f Makefile cmTC_e151e/fast
+        /usr/bin/gmake  -f CMakeFiles/cmTC_e151e.dir/build.make CMakeFiles/cmTC_e151e.dir/build
+        gmake[1]: Entering directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-lDlD3Z'
+        Building CXX object CMakeFiles/cmTC_e151e.dir/SIZEOF_ULONG_LONG.cpp.o
+        /usr/bin/g++   -std=c++11  -std=c++11 -o CMakeFiles/cmTC_e151e.dir/SIZEOF_ULONG_LONG.cpp.o -c /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-lDlD3Z/SIZEOF_ULONG_LONG.cpp
+        Linking CXX executable cmTC_e151e
+        /usr/bin/cmake -E cmake_link_script CMakeFiles/cmTC_e151e.dir/link.txt --verbose=1
+        /usr/bin/g++  -std=c++11  CMakeFiles/cmTC_e151e.dir/SIZEOF_ULONG_LONG.cpp.o -o cmTC_e151e 
+        gmake[1]: Leaving directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-lDlD3Z'
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.28/Modules/CheckTypeSize.cmake:146 (try_compile)"
+      - "/usr/share/cmake-3.28/Modules/CheckTypeSize.cmake:271 (__check_type_size_impl)"
+      - "CMakeLists.txt:337 (check_type_size)"
+    checks:
+      - "Check size of uint64_t"
+    directories:
+      source: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-FEmEWm"
+      binary: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-FEmEWm"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: " -std=c++11"
+      CMAKE_CXX_FLAGS_DEBUG: "-g"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_MODULE_PATH: "/home/kleinerd/repositories/highs-bilevel/cmake"
+    buildResult:
+      variable: "HAVE_SIZEOF_UINT64_T"
+      cached: true
+      stdout: |
+        Change Dir: '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-FEmEWm'
+        
+        Run Build Command(s): /usr/bin/cmake -E env VERBOSE=1 /usr/bin/gmake -f Makefile cmTC_d49f0/fast
+        /usr/bin/gmake  -f CMakeFiles/cmTC_d49f0.dir/build.make CMakeFiles/cmTC_d49f0.dir/build
+        gmake[1]: Entering directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-FEmEWm'
+        Building CXX object CMakeFiles/cmTC_d49f0.dir/SIZEOF_UINT64_T.cpp.o
+        /usr/bin/g++   -std=c++11  -std=c++11 -o CMakeFiles/cmTC_d49f0.dir/SIZEOF_UINT64_T.cpp.o -c /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-FEmEWm/SIZEOF_UINT64_T.cpp
+        Linking CXX executable cmTC_d49f0
+        /usr/bin/cmake -E cmake_link_script CMakeFiles/cmTC_d49f0.dir/link.txt --verbose=1
+        /usr/bin/g++  -std=c++11  CMakeFiles/cmTC_d49f0.dir/SIZEOF_UINT64_T.cpp.o -o cmTC_d49f0 
+        gmake[1]: Leaving directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-FEmEWm'
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.28/Modules/CheckTypeSize.cmake:146 (try_compile)"
+      - "/usr/share/cmake-3.28/Modules/CheckTypeSize.cmake:271 (__check_type_size_impl)"
+      - "CMakeLists.txt:340 (check_type_size)"
+    checks:
+      - "Check size of int *"
+    directories:
+      source: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-AeXVW6"
+      binary: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-AeXVW6"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: " -std=c++11"
+      CMAKE_CXX_FLAGS_DEBUG: "-g"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_MODULE_PATH: "/home/kleinerd/repositories/highs-bilevel/cmake"
+    buildResult:
+      variable: "HAVE_SIZEOF_INT_P"
+      cached: true
+      stdout: |
+        Change Dir: '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-AeXVW6'
+        
+        Run Build Command(s): /usr/bin/cmake -E env VERBOSE=1 /usr/bin/gmake -f Makefile cmTC_b7a52/fast
+        /usr/bin/gmake  -f CMakeFiles/cmTC_b7a52.dir/build.make CMakeFiles/cmTC_b7a52.dir/build
+        gmake[1]: Entering directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-AeXVW6'
+        Building CXX object CMakeFiles/cmTC_b7a52.dir/SIZEOF_INT_P.cpp.o
+        /usr/bin/g++   -std=c++11  -std=c++11 -o CMakeFiles/cmTC_b7a52.dir/SIZEOF_INT_P.cpp.o -c /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-AeXVW6/SIZEOF_INT_P.cpp
+        Linking CXX executable cmTC_b7a52
+        /usr/bin/cmake -E cmake_link_script CMakeFiles/cmTC_b7a52.dir/link.txt --verbose=1
+        /usr/bin/g++  -std=c++11  CMakeFiles/cmTC_b7a52.dir/SIZEOF_INT_P.cpp.o -o cmTC_b7a52 
+        gmake[1]: Leaving directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-AeXVW6'
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.28/Modules/CheckIPOSupported.cmake:138 (try_compile)"
+      - "/usr/share/cmake-3.28/Modules/CheckIPOSupported.cmake:266 (_ipo_run_language_check)"
+      - "CMakeLists.txt:366 (check_ipo_supported)"
+    directories:
+      source: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-CXX/src"
+      binary: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-CXX/bin"
+    buildResult:
+      variable: "_IPO_LANGUAGE_CHECK_RESULT"
+      cached: true
+      stdout: |
+        Change Dir: '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-CXX/bin'
+        
+        Run Build Command(s): /usr/bin/cmake -E env VERBOSE=1 /usr/bin/gmake -f Makefile
+        /usr/bin/cmake -S/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-CXX/src -B/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-CXX/bin --check-build-system CMakeFiles/Makefile.cmake 0
+        /usr/bin/cmake -E cmake_progress_start /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-CXX/bin/CMakeFiles /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-CXX/bin//CMakeFiles/progress.marks
+        /usr/bin/gmake  -f CMakeFiles/Makefile2 all
+        gmake[1]: Entering directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-CXX/bin'
+        /usr/bin/gmake  -f CMakeFiles/foo.dir/build.make CMakeFiles/foo.dir/depend
+        gmake[2]: Entering directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-CXX/bin'
+        cd /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-CXX/bin && /usr/bin/cmake -E cmake_depends "Unix Makefiles" /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-CXX/src /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-CXX/src /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-CXX/bin /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-CXX/bin /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-CXX/bin/CMakeFiles/foo.dir/DependInfo.cmake
+        Dependee "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-CXX/bin/CMakeFiles/foo.dir/DependInfo.cmake" is newer than depender "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-CXX/bin/CMakeFiles/foo.dir/depend.internal".
+        Dependee "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-CXX/bin/CMakeFiles/CMakeDirectoryInformation.cmake" is newer than depender "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-CXX/bin/CMakeFiles/foo.dir/depend.internal".
+        Scanning dependencies of target foo
+        gmake[2]: Leaving directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-CXX/bin'
+        /usr/bin/gmake  -f CMakeFiles/foo.dir/build.make CMakeFiles/foo.dir/build
+        gmake[2]: Entering directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-CXX/bin'
+        [ 25%] Building CXX object CMakeFiles/foo.dir/foo.cpp.o
+        /usr/bin/g++   -std=c++11 -g -flto=auto -fno-fat-lto-objects -o CMakeFiles/foo.dir/foo.cpp.o -c /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-CXX/src/foo.cpp
+        [ 50%] Linking CXX static library libfoo.a
+        /usr/bin/cmake -P CMakeFiles/foo.dir/cmake_clean_target.cmake
+        /usr/bin/cmake -E cmake_link_script CMakeFiles/foo.dir/link.txt --verbose=1
+        "/usr/bin/gcc-ar-13" cr libfoo.a CMakeFiles/foo.dir/foo.cpp.o
+        "/usr/bin/gcc-ranlib-13" libfoo.a
+        gmake[2]: Leaving directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-CXX/bin'
+        [ 50%] Built target foo
+        /usr/bin/gmake  -f CMakeFiles/boo.dir/build.make CMakeFiles/boo.dir/depend
+        gmake[2]: Entering directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-CXX/bin'
+        cd /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-CXX/bin && /usr/bin/cmake -E cmake_depends "Unix Makefiles" /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-CXX/src /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-CXX/src /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-CXX/bin /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-CXX/bin /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-CXX/bin/CMakeFiles/boo.dir/DependInfo.cmake
+        Dependee "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-CXX/bin/CMakeFiles/boo.dir/DependInfo.cmake" is newer than depender "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-CXX/bin/CMakeFiles/boo.dir/depend.internal".
+        Dependee "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-CXX/bin/CMakeFiles/CMakeDirectoryInformation.cmake" is newer than depender "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-CXX/bin/CMakeFiles/boo.dir/depend.internal".
+        Scanning dependencies of target boo
+        gmake[2]: Leaving directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-CXX/bin'
+        /usr/bin/gmake  -f CMakeFiles/boo.dir/build.make CMakeFiles/boo.dir/build
+        gmake[2]: Entering directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-CXX/bin'
+        [ 75%] Building CXX object CMakeFiles/boo.dir/main.cpp.o
+        /usr/bin/g++   -std=c++11 -g -flto=auto -fno-fat-lto-objects -o CMakeFiles/boo.dir/main.cpp.o -c /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-CXX/src/main.cpp
+        [100%] Linking CXX executable boo
+        /usr/bin/cmake -E cmake_link_script CMakeFiles/boo.dir/link.txt --verbose=1
+        /usr/bin/g++  -std=c++11 -g -flto=auto -fno-fat-lto-objects CMakeFiles/boo.dir/main.cpp.o -o boo  libfoo.a 
+        gmake[2]: Leaving directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-CXX/bin'
+        [100%] Built target boo
+        gmake[1]: Leaving directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-CXX/bin'
+        /usr/bin/cmake -E cmake_progress_start /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-CXX/bin/CMakeFiles 0
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.28/Modules/CheckIPOSupported.cmake:138 (try_compile)"
+      - "/usr/share/cmake-3.28/Modules/CheckIPOSupported.cmake:266 (_ipo_run_language_check)"
+      - "CMakeLists.txt:366 (check_ipo_supported)"
+    directories:
+      source: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-C/src"
+      binary: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-C/bin"
+    buildResult:
+      variable: "_IPO_LANGUAGE_CHECK_RESULT"
+      cached: true
+      stdout: |
+        Change Dir: '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-C/bin'
+        
+        Run Build Command(s): /usr/bin/cmake -E env VERBOSE=1 /usr/bin/gmake -f Makefile
+        /usr/bin/cmake -S/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-C/src -B/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-C/bin --check-build-system CMakeFiles/Makefile.cmake 0
+        /usr/bin/cmake -E cmake_progress_start /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-C/bin/CMakeFiles /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-C/bin//CMakeFiles/progress.marks
+        /usr/bin/gmake  -f CMakeFiles/Makefile2 all
+        gmake[1]: Entering directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-C/bin'
+        /usr/bin/gmake  -f CMakeFiles/foo.dir/build.make CMakeFiles/foo.dir/depend
+        gmake[2]: Entering directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-C/bin'
+        cd /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-C/bin && /usr/bin/cmake -E cmake_depends "Unix Makefiles" /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-C/src /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-C/src /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-C/bin /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-C/bin /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-C/bin/CMakeFiles/foo.dir/DependInfo.cmake
+        Dependee "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-C/bin/CMakeFiles/foo.dir/DependInfo.cmake" is newer than depender "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-C/bin/CMakeFiles/foo.dir/depend.internal".
+        Dependee "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-C/bin/CMakeFiles/CMakeDirectoryInformation.cmake" is newer than depender "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-C/bin/CMakeFiles/foo.dir/depend.internal".
+        Scanning dependencies of target foo
+        gmake[2]: Leaving directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-C/bin'
+        /usr/bin/gmake  -f CMakeFiles/foo.dir/build.make CMakeFiles/foo.dir/build
+        gmake[2]: Entering directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-C/bin'
+        [ 25%] Building C object CMakeFiles/foo.dir/foo.c.o
+        /usr/bin/gcc   -g -flto=auto -fno-fat-lto-objects -o CMakeFiles/foo.dir/foo.c.o -c /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-C/src/foo.c
+        [ 50%] Linking C static library libfoo.a
+        /usr/bin/cmake -P CMakeFiles/foo.dir/cmake_clean_target.cmake
+        /usr/bin/cmake -E cmake_link_script CMakeFiles/foo.dir/link.txt --verbose=1
+        "/usr/bin/gcc-ar-13" cr libfoo.a CMakeFiles/foo.dir/foo.c.o
+        "/usr/bin/gcc-ranlib-13" libfoo.a
+        gmake[2]: Leaving directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-C/bin'
+        [ 50%] Built target foo
+        /usr/bin/gmake  -f CMakeFiles/boo.dir/build.make CMakeFiles/boo.dir/depend
+        gmake[2]: Entering directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-C/bin'
+        cd /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-C/bin && /usr/bin/cmake -E cmake_depends "Unix Makefiles" /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-C/src /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-C/src /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-C/bin /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-C/bin /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-C/bin/CMakeFiles/boo.dir/DependInfo.cmake
+        Dependee "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-C/bin/CMakeFiles/boo.dir/DependInfo.cmake" is newer than depender "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-C/bin/CMakeFiles/boo.dir/depend.internal".
+        Dependee "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-C/bin/CMakeFiles/CMakeDirectoryInformation.cmake" is newer than depender "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-C/bin/CMakeFiles/boo.dir/depend.internal".
+        Scanning dependencies of target boo
+        gmake[2]: Leaving directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-C/bin'
+        /usr/bin/gmake  -f CMakeFiles/boo.dir/build.make CMakeFiles/boo.dir/build
+        gmake[2]: Entering directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-C/bin'
+        [ 75%] Building C object CMakeFiles/boo.dir/main.c.o
+        /usr/bin/gcc   -g -flto=auto -fno-fat-lto-objects -o CMakeFiles/boo.dir/main.c.o -c /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-C/src/main.c
+        [100%] Linking C executable boo
+        /usr/bin/cmake -E cmake_link_script CMakeFiles/boo.dir/link.txt --verbose=1
+        /usr/bin/gcc -g -flto=auto -fno-fat-lto-objects CMakeFiles/boo.dir/main.c.o -o boo  libfoo.a 
+        gmake[2]: Leaving directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-C/bin'
+        [100%] Built target boo
+        gmake[1]: Leaving directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-C/bin'
+        /usr/bin/cmake -E cmake_progress_start /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/_CMakeLTOTest-C/bin/CMakeFiles 0
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.28/Modules/Internal/CheckSourceCompiles.cmake:101 (try_compile)"
+      - "/usr/share/cmake-3.28/Modules/CheckCXXSourceCompiles.cmake:52 (cmake_check_source_compiles)"
+      - "CMakeLists.txt:422 (check_cxx_source_compiles)"
+    checks:
+      - "Performing Test HIGHS_HAVE_MM_PAUSE"
+    directories:
+      source: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-8Bsadd"
+      binary: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-8Bsadd"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: " -std=c++11"
+      CMAKE_CXX_FLAGS_DEBUG: "-g"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_MODULE_PATH: "/home/kleinerd/repositories/highs-bilevel/cmake"
+    buildResult:
+      variable: "HIGHS_HAVE_MM_PAUSE"
+      cached: true
+      stdout: |
+        Change Dir: '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-8Bsadd'
+        
+        Run Build Command(s): /usr/bin/cmake -E env VERBOSE=1 /usr/bin/gmake -f Makefile cmTC_c3605/fast
+        /usr/bin/gmake  -f CMakeFiles/cmTC_c3605.dir/build.make CMakeFiles/cmTC_c3605.dir/build
+        gmake[1]: Entering directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-8Bsadd'
+        Building CXX object CMakeFiles/cmTC_c3605.dir/src.cxx.o
+        /usr/bin/g++ -DHIGHS_HAVE_MM_PAUSE  -std=c++11  -std=c++11 -o CMakeFiles/cmTC_c3605.dir/src.cxx.o -c /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-8Bsadd/src.cxx
+        Linking CXX executable cmTC_c3605
+        /usr/bin/cmake -E cmake_link_script CMakeFiles/cmTC_c3605.dir/link.txt --verbose=1
+        /usr/bin/g++  -std=c++11  CMakeFiles/cmTC_c3605.dir/src.cxx.o -o cmTC_c3605 
+        gmake[1]: Leaving directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-8Bsadd'
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.28/Modules/Internal/CheckSourceCompiles.cmake:101 (try_compile)"
+      - "/usr/share/cmake-3.28/Modules/CheckCXXSourceCompiles.cmake:52 (cmake_check_source_compiles)"
+      - "CMakeLists.txt:444 (check_cxx_source_compiles)"
+    checks:
+      - "Performing Test HIGHS_HAVE_BUILTIN_CLZ"
+    directories:
+      source: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-h6BeVV"
+      binary: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-h6BeVV"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: " -std=c++11"
+      CMAKE_CXX_FLAGS_DEBUG: "-g"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_MODULE_PATH: "/home/kleinerd/repositories/highs-bilevel/cmake"
+    buildResult:
+      variable: "HIGHS_HAVE_BUILTIN_CLZ"
+      cached: true
+      stdout: |
+        Change Dir: '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-h6BeVV'
+        
+        Run Build Command(s): /usr/bin/cmake -E env VERBOSE=1 /usr/bin/gmake -f Makefile cmTC_90e5d/fast
+        /usr/bin/gmake  -f CMakeFiles/cmTC_90e5d.dir/build.make CMakeFiles/cmTC_90e5d.dir/build
+        gmake[1]: Entering directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-h6BeVV'
+        Building CXX object CMakeFiles/cmTC_90e5d.dir/src.cxx.o
+        /usr/bin/g++ -DHIGHS_HAVE_BUILTIN_CLZ  -std=c++11  -std=c++11 -o CMakeFiles/cmTC_90e5d.dir/src.cxx.o -c /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-h6BeVV/src.cxx
+        Linking CXX executable cmTC_90e5d
+        /usr/bin/cmake -E cmake_link_script CMakeFiles/cmTC_90e5d.dir/link.txt --verbose=1
+        /usr/bin/g++  -std=c++11  CMakeFiles/cmTC_90e5d.dir/src.cxx.o -o cmTC_90e5d 
+        gmake[1]: Leaving directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-h6BeVV'
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.28/Modules/Internal/CheckSourceCompiles.cmake:101 (try_compile)"
+      - "/usr/share/cmake-3.28/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/usr/share/cmake-3.28/Modules/CheckCXXCompilerFlag.cmake:34 (cmake_check_compiler_flag)"
+      - "CMakeLists.txt:488 (check_cxx_compiler_flag)"
+    checks:
+      - "Performing Test COMPILER_SUPPORTS_POPCNT"
+    directories:
+      source: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-2S8Azm"
+      binary: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-2S8Azm"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: " -std=c++11"
+      CMAKE_CXX_FLAGS_DEBUG: "-g"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_MODULE_PATH: "/home/kleinerd/repositories/highs-bilevel/cmake"
+    buildResult:
+      variable: "COMPILER_SUPPORTS_POPCNT"
+      cached: true
+      stdout: |
+        Change Dir: '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-2S8Azm'
+        
+        Run Build Command(s): /usr/bin/cmake -E env VERBOSE=1 /usr/bin/gmake -f Makefile cmTC_7279d/fast
+        /usr/bin/gmake  -f CMakeFiles/cmTC_7279d.dir/build.make CMakeFiles/cmTC_7279d.dir/build
+        gmake[1]: Entering directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-2S8Azm'
+        Building CXX object CMakeFiles/cmTC_7279d.dir/src.cxx.o
+        /usr/bin/g++ -DCOMPILER_SUPPORTS_POPCNT  -std=c++11  -std=c++11   -mpopcnt -o CMakeFiles/cmTC_7279d.dir/src.cxx.o -c /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-2S8Azm/src.cxx
+        Linking CXX executable cmTC_7279d
+        /usr/bin/cmake -E cmake_link_script CMakeFiles/cmTC_7279d.dir/link.txt --verbose=1
+        /usr/bin/g++  -std=c++11  CMakeFiles/cmTC_7279d.dir/src.cxx.o -o cmTC_7279d 
+        gmake[1]: Leaving directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-2S8Azm'
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.28/Modules/Internal/CheckSourceCompiles.cmake:101 (try_compile)"
+      - "/usr/share/cmake-3.28/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/usr/share/cmake-3.28/Modules/CheckCXXCompilerFlag.cmake:34 (cmake_check_compiler_flag)"
+      - "highs/CMakeLists.txt:370 (check_cxx_compiler_flag)"
+    checks:
+      - "Performing Test COMPILER_SUPPORTS_INVALID_OFFSET"
+    directories:
+      source: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-qs3uAK"
+      binary: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-qs3uAK"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: " -std=c++11"
+      CMAKE_CXX_FLAGS_DEBUG: "-g"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_MODULE_PATH: "/home/kleinerd/repositories/highs-bilevel/cmake"
+    buildResult:
+      variable: "COMPILER_SUPPORTS_INVALID_OFFSET"
+      cached: true
+      stdout: |
+        Change Dir: '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-qs3uAK'
+        
+        Run Build Command(s): /usr/bin/cmake -E env VERBOSE=1 /usr/bin/gmake -f Makefile cmTC_1a602/fast
+        /usr/bin/gmake  -f CMakeFiles/cmTC_1a602.dir/build.make CMakeFiles/cmTC_1a602.dir/build
+        gmake[1]: Entering directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-qs3uAK'
+        Building CXX object CMakeFiles/cmTC_1a602.dir/src.cxx.o
+        /usr/bin/g++ -DCOMPILER_SUPPORTS_INVALID_OFFSET  -std=c++11  -std=c++11   -Wno-invalid-offsetof -o CMakeFiles/cmTC_1a602.dir/src.cxx.o -c /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-qs3uAK/src.cxx
+        Linking CXX executable cmTC_1a602
+        /usr/bin/cmake -E cmake_link_script CMakeFiles/cmTC_1a602.dir/link.txt --verbose=1
+        /usr/bin/g++  -std=c++11  CMakeFiles/cmTC_1a602.dir/src.cxx.o -o cmTC_1a602 
+        gmake[1]: Leaving directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-qs3uAK'
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.28/Modules/Internal/CheckSourceCompiles.cmake:101 (try_compile)"
+      - "/usr/share/cmake-3.28/Modules/CheckCSourceCompiles.cmake:52 (cmake_check_source_compiles)"
+      - "/usr/share/cmake-3.28/Modules/FindThreads.cmake:97 (CHECK_C_SOURCE_COMPILES)"
+      - "/usr/share/cmake-3.28/Modules/FindThreads.cmake:163 (_threads_check_libc)"
+      - "highs/CMakeLists.txt:459 (find_package)"
+    checks:
+      - "Performing Test CMAKE_HAVE_LIBC_PTHREAD"
+    directories:
+      source: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-xLgeX4"
+      binary: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-xLgeX4"
+    cmakeVariables:
+      CMAKE_C_FLAGS: " -Wno-implicit-function-declaration"
+      CMAKE_C_FLAGS_DEBUG: "-g"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_MODULE_PATH: "/home/kleinerd/repositories/highs-bilevel/cmake"
+    buildResult:
+      variable: "CMAKE_HAVE_LIBC_PTHREAD"
+      cached: true
+      stdout: |
+        Change Dir: '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-xLgeX4'
+        
+        Run Build Command(s): /usr/bin/cmake -E env VERBOSE=1 /usr/bin/gmake -f Makefile cmTC_e726e/fast
+        /usr/bin/gmake  -f CMakeFiles/cmTC_e726e.dir/build.make CMakeFiles/cmTC_e726e.dir/build
+        gmake[1]: Entering directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-xLgeX4'
+        Building C object CMakeFiles/cmTC_e726e.dir/src.c.o
+        /usr/bin/gcc -DCMAKE_HAVE_LIBC_PTHREAD  -Wno-implicit-function-declaration  -o CMakeFiles/cmTC_e726e.dir/src.c.o -c /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-xLgeX4/src.c
+        Linking C executable cmTC_e726e
+        /usr/bin/cmake -E cmake_link_script CMakeFiles/cmTC_e726e.dir/link.txt --verbose=1
+        /usr/bin/gcc  -Wno-implicit-function-declaration  CMakeFiles/cmTC_e726e.dir/src.c.o -o cmTC_e726e 
+        gmake[1]: Leaving directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-xLgeX4'
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.28/Modules/Internal/CheckSourceCompiles.cmake:101 (try_compile)"
+      - "/usr/share/cmake-3.28/Modules/CheckCXXSourceCompiles.cmake:52 (cmake_check_source_compiles)"
+      - "cmake/CheckAtomic.cmake:8 (CHECK_CXX_SOURCE_COMPILES)"
+      - "cmake/CheckAtomic.cmake:42 (check_working_cxx_atomics)"
+      - "highs/CMakeLists.txt:461 (include)"
+    checks:
+      - "Performing Test HAVE_CXX_ATOMICS_WITHOUT_LIB"
+    directories:
+      source: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-ef6qrt"
+      binary: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-ef6qrt"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: " -std=c++11"
+      CMAKE_CXX_FLAGS_DEBUG: "-g"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_MODULE_PATH: "/home/kleinerd/repositories/highs-bilevel/cmake"
+    buildResult:
+      variable: "HAVE_CXX_ATOMICS_WITHOUT_LIB"
+      cached: true
+      stdout: |
+        Change Dir: '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-ef6qrt'
+        
+        Run Build Command(s): /usr/bin/cmake -E env VERBOSE=1 /usr/bin/gmake -f Makefile cmTC_a7a56/fast
+        /usr/bin/gmake  -f CMakeFiles/cmTC_a7a56.dir/build.make CMakeFiles/cmTC_a7a56.dir/build
+        gmake[1]: Entering directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-ef6qrt'
+        Building CXX object CMakeFiles/cmTC_a7a56.dir/src.cxx.o
+        /usr/bin/g++ -DHAVE_CXX_ATOMICS_WITHOUT_LIB  -std=c++11  -std=c++11 -std=c++11 -o CMakeFiles/cmTC_a7a56.dir/src.cxx.o -c /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-ef6qrt/src.cxx
+        Linking CXX executable cmTC_a7a56
+        /usr/bin/cmake -E cmake_link_script CMakeFiles/cmTC_a7a56.dir/link.txt --verbose=1
+        /usr/bin/g++  -std=c++11  -std=c++11 CMakeFiles/cmTC_a7a56.dir/src.cxx.o -o cmTC_a7a56 
+        gmake[1]: Leaving directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-ef6qrt'
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.28/Modules/Internal/CheckSourceCompiles.cmake:101 (try_compile)"
+      - "/usr/share/cmake-3.28/Modules/CheckCXXSourceCompiles.cmake:52 (cmake_check_source_compiles)"
+      - "cmake/CheckAtomic.cmake:25 (CHECK_CXX_SOURCE_COMPILES)"
+      - "cmake/CheckAtomic.cmake:61 (check_working_cxx_atomics64)"
+      - "highs/CMakeLists.txt:461 (include)"
+    checks:
+      - "Performing Test HAVE_CXX_ATOMICS64_WITHOUT_LIB"
+    directories:
+      source: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-6guB3m"
+      binary: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-6guB3m"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: " -std=c++11"
+      CMAKE_CXX_FLAGS_DEBUG: "-g"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_MODULE_PATH: "/home/kleinerd/repositories/highs-bilevel/cmake"
+    buildResult:
+      variable: "HAVE_CXX_ATOMICS64_WITHOUT_LIB"
+      cached: true
+      stdout: |
+        Change Dir: '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-6guB3m'
+        
+        Run Build Command(s): /usr/bin/cmake -E env VERBOSE=1 /usr/bin/gmake -f Makefile cmTC_79eaa/fast
+        /usr/bin/gmake  -f CMakeFiles/cmTC_79eaa.dir/build.make CMakeFiles/cmTC_79eaa.dir/build
+        gmake[1]: Entering directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-6guB3m'
+        Building CXX object CMakeFiles/cmTC_79eaa.dir/src.cxx.o
+        /usr/bin/g++ -DHAVE_CXX_ATOMICS64_WITHOUT_LIB  -std=c++11 -std=c++11 -std=c++11 -o CMakeFiles/cmTC_79eaa.dir/src.cxx.o -c /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-6guB3m/src.cxx
+        Linking CXX executable cmTC_79eaa
+        /usr/bin/cmake -E cmake_link_script CMakeFiles/cmTC_79eaa.dir/link.txt --verbose=1
+        /usr/bin/g++  -std=c++11 -std=c++11 CMakeFiles/cmTC_79eaa.dir/src.cxx.o -o cmTC_79eaa 
+        gmake[1]: Leaving directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-6guB3m'
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.28/Modules/Internal/CheckSourceCompiles.cmake:101 (try_compile)"
+      - "/usr/share/cmake-3.28/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/usr/share/cmake-3.28/Modules/CheckCompilerFlag.cmake:52 (cmake_check_compiler_flag)"
+      - "/usr/share/cmake-3.28/Modules/GenerateExportHeader.cmake:238 (check_compiler_flag)"
+      - "/usr/share/cmake-3.28/Modules/GenerateExportHeader.cmake:419 (_test_compiler_hidden_visibility)"
+      - "cmake/cpp-highs.cmake:47 (GENERATE_EXPORT_HEADER)"
+      - "CMakeLists.txt:880 (include)"
+    checks:
+      - "Performing Test COMPILER_HAS_HIDDEN_VISIBILITY"
+    directories:
+      source: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-R5lqja"
+      binary: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-R5lqja"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: " -std=c++11"
+      CMAKE_CXX_FLAGS_DEBUG: "-g"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_MODULE_PATH: "/home/kleinerd/repositories/highs-bilevel/cmake"
+    buildResult:
+      variable: "COMPILER_HAS_HIDDEN_VISIBILITY"
+      cached: true
+      stdout: |
+        Change Dir: '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-R5lqja'
+        
+        Run Build Command(s): /usr/bin/cmake -E env VERBOSE=1 /usr/bin/gmake -f Makefile cmTC_12f24/fast
+        /usr/bin/gmake  -f CMakeFiles/cmTC_12f24.dir/build.make CMakeFiles/cmTC_12f24.dir/build
+        gmake[1]: Entering directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-R5lqja'
+        Building CXX object CMakeFiles/cmTC_12f24.dir/src.cxx.o
+        /usr/bin/g++ -DCOMPILER_HAS_HIDDEN_VISIBILITY  -std=c++11  -std=c++11   -fvisibility=hidden -o CMakeFiles/cmTC_12f24.dir/src.cxx.o -c /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-R5lqja/src.cxx
+        Linking CXX executable cmTC_12f24
+        /usr/bin/cmake -E cmake_link_script CMakeFiles/cmTC_12f24.dir/link.txt --verbose=1
+        /usr/bin/g++  -std=c++11  CMakeFiles/cmTC_12f24.dir/src.cxx.o -o cmTC_12f24 
+        gmake[1]: Leaving directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-R5lqja'
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.28/Modules/Internal/CheckSourceCompiles.cmake:101 (try_compile)"
+      - "/usr/share/cmake-3.28/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/usr/share/cmake-3.28/Modules/CheckCompilerFlag.cmake:52 (cmake_check_compiler_flag)"
+      - "/usr/share/cmake-3.28/Modules/GenerateExportHeader.cmake:239 (check_compiler_flag)"
+      - "/usr/share/cmake-3.28/Modules/GenerateExportHeader.cmake:419 (_test_compiler_hidden_visibility)"
+      - "cmake/cpp-highs.cmake:47 (GENERATE_EXPORT_HEADER)"
+      - "CMakeLists.txt:880 (include)"
+    checks:
+      - "Performing Test COMPILER_HAS_HIDDEN_INLINE_VISIBILITY"
+    directories:
+      source: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-Y9yuzS"
+      binary: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-Y9yuzS"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: " -std=c++11"
+      CMAKE_CXX_FLAGS_DEBUG: "-g"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_MODULE_PATH: "/home/kleinerd/repositories/highs-bilevel/cmake"
+    buildResult:
+      variable: "COMPILER_HAS_HIDDEN_INLINE_VISIBILITY"
+      cached: true
+      stdout: |
+        Change Dir: '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-Y9yuzS'
+        
+        Run Build Command(s): /usr/bin/cmake -E env VERBOSE=1 /usr/bin/gmake -f Makefile cmTC_cba54/fast
+        /usr/bin/gmake  -f CMakeFiles/cmTC_cba54.dir/build.make CMakeFiles/cmTC_cba54.dir/build
+        gmake[1]: Entering directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-Y9yuzS'
+        Building CXX object CMakeFiles/cmTC_cba54.dir/src.cxx.o
+        /usr/bin/g++ -DCOMPILER_HAS_HIDDEN_INLINE_VISIBILITY  -std=c++11  -std=c++11   -fvisibility-inlines-hidden -o CMakeFiles/cmTC_cba54.dir/src.cxx.o -c /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-Y9yuzS/src.cxx
+        Linking CXX executable cmTC_cba54
+        /usr/bin/cmake -E cmake_link_script CMakeFiles/cmTC_cba54.dir/link.txt --verbose=1
+        /usr/bin/g++  -std=c++11  CMakeFiles/cmTC_cba54.dir/src.cxx.o -o cmTC_cba54 
+        gmake[1]: Leaving directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-Y9yuzS'
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.28/Modules/Internal/CheckSourceCompiles.cmake:101 (try_compile)"
+      - "/usr/share/cmake-3.28/Modules/CheckSourceCompiles.cmake:77 (cmake_check_source_compiles)"
+      - "/usr/share/cmake-3.28/Modules/GenerateExportHeader.cmake:206 (check_source_compiles)"
+      - "/usr/share/cmake-3.28/Modules/GenerateExportHeader.cmake:263 (_check_cxx_compiler_attribute)"
+      - "/usr/share/cmake-3.28/Modules/GenerateExportHeader.cmake:420 (_test_compiler_has_deprecated)"
+      - "cmake/cpp-highs.cmake:47 (GENERATE_EXPORT_HEADER)"
+      - "CMakeLists.txt:880 (include)"
+    checks:
+      - "Performing Test COMPILER_HAS_DEPRECATED_ATTR"
+    directories:
+      source: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-EjwDZU"
+      binary: "/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-EjwDZU"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: " -std=c++11"
+      CMAKE_CXX_FLAGS_DEBUG: "-g"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_MODULE_PATH: "/home/kleinerd/repositories/highs-bilevel/cmake"
+    buildResult:
+      variable: "COMPILER_HAS_DEPRECATED_ATTR"
+      cached: true
+      stdout: |
+        Change Dir: '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-EjwDZU'
+        
+        Run Build Command(s): /usr/bin/cmake -E env VERBOSE=1 /usr/bin/gmake -f Makefile cmTC_346b7/fast
+        /usr/bin/gmake  -f CMakeFiles/cmTC_346b7.dir/build.make CMakeFiles/cmTC_346b7.dir/build
+        gmake[1]: Entering directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-EjwDZU'
+        Building CXX object CMakeFiles/cmTC_346b7.dir/src.cxx.o
+        /usr/bin/g++ -DCOMPILER_HAS_DEPRECATED_ATTR  -std=c++11  -std=c++11 -o CMakeFiles/cmTC_346b7.dir/src.cxx.o -c /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-EjwDZU/src.cxx
+        /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-EjwDZU/src.cxx: In function ‘int main()’:
+        /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-EjwDZU/src.cxx:2:33: warning: ‘int somefunc()’ is deprecated [-Wdeprecated-declarations]
+            2 |     int main() { return somefunc();}
+              |                         ~~~~~~~~^~
+        /home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-EjwDZU/src.cxx:1:37: note: declared here
+            1 | __attribute__((__deprecated__)) int somefunc() { return 0; }
+              |                                     ^~~~~~~~
+        Linking CXX executable cmTC_346b7
+        /usr/bin/cmake -E cmake_link_script CMakeFiles/cmTC_346b7.dir/link.txt --verbose=1
+        /usr/bin/g++  -std=c++11  CMakeFiles/cmTC_346b7.dir/src.cxx.o -o cmTC_346b7 
+        gmake[1]: Leaving directory '/home/kleinerd/repositories/highs-bilevel/build-fj/CMakeFiles/CMakeScratch/TryCompile-EjwDZU'
+        
+      exitCode: 0
+...

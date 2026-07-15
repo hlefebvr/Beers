@@ -127,8 +127,19 @@ namespace highs::bilevel
         // is infrastructure for dynamic re-emission); the standing verdict
         // is that SD cuts do not pay as an automatic default in HBS.
         // Explicit -R keeps its classic behavior and skips the probe.
-        else if (const char* lz = std::getenv("HBS_LAZY_SD");
-                 lz && std::atoi(lz) != 0)
+        // Lazy SD is ON BY DEFAULT (user decision 2026-07-16, ahead of the
+        // full-collection sweep): the mapped template + gap-triggered
+        // refinement + dry-out combination is transformative on
+        // SD-bound-critical families (clique: unsolvable -> node-0
+        // seconds), at-or-near default elsewhere, with the known worst
+        // case capped by the dry-out (xuLarge +26%, sweep to tune).
+        // HBS_LAZY_SD=0 opts out; =2/3/5 select the A/B variants.
+        else if (const int lz_mode =
+                     [] {
+                       const char* lz = std::getenv("HBS_LAZY_SD");
+                       return lz ? std::atoi(lz) : 1;  // default ON
+                     }();
+                 lz_mode != 0)
           {
             // Lazy-SD variants (measured 2026-07-15 per family).  The
             // DEFAULT (=1, =4, any other nonzero) is the mapped template:
@@ -146,7 +157,6 @@ namespace highs::bilevel
             // 30/37 in-tree node cuts; if slack-instance overhead ever
             // matters, add a dry-out counter (stop separating after N calls
             // with the TRUE bilinear gap non-violated), not a root gate.
-            const int lz_mode = std::atoi(lz);
             if (lz_mode == 2)
               problem_.add_root_sd_cuts_kelley();
             else
