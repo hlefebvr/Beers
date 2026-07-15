@@ -90,6 +90,16 @@ HighsInt HSimplexNla::invert() {
   // Must not have timed out
   assert(rank_deficiency >= 0);
   build_synthetic_tick_ = factor_.build_synthetic_tick;
+  num_invert_++;
+  if (update_.valid_) {
+    // Product-form etas represent B = B0*E1..Ek relative to the LAST
+    // factorized basis: a fresh INVERT makes them stale, so re-arm the (still
+    // active) update against the new B0. The probe anchor detects the base
+    // change via num_invert_ and refactorizes at its own basis on restore.
+    const HighsInt num_row = factor_.num_row;
+    update_.clear();
+    update_.setup(num_row, 0.05);
+  }
   return rank_deficiency;
 }
 
@@ -110,6 +120,10 @@ void HSimplexNla::ftran(HVector& rhs, const double expected_density,
 void HSimplexNla::btranInScaledSpace(
     HVector& rhs, const double expected_density,
     HighsTimerClock* factor_timer_clock_pointer) const {
+  // With NLA-level product-form updates active (probe anchor), B = B0*E1..Ek
+  // where B0 is the untouched factorized base: apply the eta transposes
+  // before the base BTRAN. No-op (early return) when update_ is inactive.
+  update_.btran(rhs);
   factor_.btranCall(rhs, expected_density, factor_timer_clock_pointer);
 }
 
@@ -117,6 +131,8 @@ void HSimplexNla::ftranInScaledSpace(
     HVector& rhs, const double expected_density,
     HighsTimerClock* factor_timer_clock_pointer) const {
   factor_.ftranCall(rhs, expected_density, factor_timer_clock_pointer);
+  // B = B0*E1..Ek => x = Ek^-1..E1^-1 (B0^-1 rhs); no-op when inactive.
+  update_.ftran(rhs);
 }
 
 void HSimplexNla::update(HVector* aq, HVector* ep, HighsInt* iRow,

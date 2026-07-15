@@ -147,6 +147,10 @@ class HSimplexNla {
 
   ProductFormUpdate update_;
 
+  // Count of successful INVERTs. Lets the probe anchor (HEkk) detect that the
+  // frozen base LU was overwritten by a mid-solve refactorization.
+  HighsInt num_invert_ = 0;
+
   // Simplex iterate data
   SimplexIterate simplex_iterate_;
 

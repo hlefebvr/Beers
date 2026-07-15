@@ -752,9 +752,15 @@ namespace highs::bilevel
       // stays a plain KKT model (the SD-structure x presolve-off blowup
       // that sank the z-persistent mode cannot occur).  The separator
       // self-gates by violation, so no root probe is needed.
+      // sd_mode: 1 = legacy column-list template, presolve OFF;
+      //          3 = row-carried template (protected carrier rows);
+      //          4 = mapped column-list template -- remapSdTemplate pushes
+      //              the original forms through the affine postsolve map,
+      //              so presolve stays ON with NO carrier rows (no fill-in).
       void
-      setup_lazy_sd_projected(bool row_carried = true)
+      setup_lazy_sd_projected(int sd_mode = 4)
       {
+        const bool row_carried = sd_mode == 3;
         setup_separation_model();
 
         // Base linear form:  d_l^T y - b^T lambda + lb^T lambda_lb
@@ -847,14 +853,18 @@ namespace highs::bilevel
 
         if (!row_carried)
           {
-            // Legacy column-list template: original-space indices, requires
-            // presolve OFF (the configure gate keys on
+            // Column-list template.  Mode 4 marks it presolve_transform:
+            // remapSdTemplate pushes it through the affine postsolve map
+            // after every presolve round, so presolve stays ON with no
+            // carrier rows.  Mode 1 (legacy) keeps original indices and
+            // requires presolve OFF (the configure gate keys on
             // sd_template_legacy_installed_).
             ::highs::bilevel::util::hgs_set_sd_template(model_, base_idx,
                                   base_val, Real(0.0), link_u,
                                   link_expr_idx, link_expr_val, link_expr_lb,
-                                  link_expr_ub, link_u_lb, link_u_ub, refiner);
-            sd_template_legacy_installed_ = true;
+                                  link_expr_ub, link_u_lb, link_u_ub, refiner,
+                                  /*presolve_transform=*/sd_mode == 4);
+            if (sd_mode != 4) sd_template_legacy_installed_ = true;
           }
         else
           {
@@ -962,6 +972,9 @@ namespace highs::bilevel
                   << (sweep ? " (upfront LP sweep)"
                             : box_static ? " (box bounds, no LPs)"
                                          : " (box bounds + dynamic refiner)")
+                  << (sd_mode == 4 ? " [mapped: presolve on, no carrier rows]"
+                      : row_carried ? " [carrier rows]"
+                                    : " [legacy: presolve off]")
                   << "\n";
       }
 

@@ -64,8 +64,16 @@ void HighsSdProjectedCuts::separateLpSolution(
   // original-column space and require presolve OFF (presolve transforms
   // away ~half the base-form columns); the num_col guard enforces that.
   const bool row_mode = mip.model_->sd_template_.base_row >= 0;
+  // Mapped column-list templates (presolve_transform) live on the SOLVING
+  // model in presolved coordinates (produced by remapSdTemplate's affine
+  // transform); legacy column-list templates live on orig_model_ and
+  // require presolve OFF (num_col guard).
+  const bool mapped_mode =
+      !row_mode && mip.model_->sd_template_.presolve_transform &&
+      !mip.model_->sd_template_.links.empty();
   const HighsLp::HighsSdTemplate& tmpl =
-      row_mode ? mip.model_->sd_template_ : mip.orig_model_->sd_template_;
+      (row_mode || mapped_mode) ? mip.model_->sd_template_
+                                : mip.orig_model_->sd_template_;
   if (tmpl.links.empty()) return;
 
   static const bool enabled = [] {
@@ -74,7 +82,9 @@ void HighsSdProjectedCuts::separateLpSolution(
   }();
   if (!enabled) return;
 
-  if (!row_mode && mip.model_->num_col_ != mip.orig_model_->num_col_) return;
+  if (!row_mode && !mapped_mode &&
+      mip.model_->num_col_ != mip.orig_model_->num_col_)
+    return;
 
   Highs& lp = lpRelaxation.getLpSolver();
   const HighsSolution& sol = lp.getSolution();
@@ -242,16 +252,33 @@ void HighsSdProjectedCuts::separateLpSolution(
                     ? kHighsInf : e.whi + hi_t;
         e.w_val += a * sol.col_value[c];
       }
+      // Mapped templates carry the affine transform constant in expr_shift
+      // (0 for legacy): original expr value = presolved form + shift.
+      if (link.expr_shift != 0.0) {
+        if (e.wlo > -kHighsInf) e.wlo += link.expr_shift;
+        if (e.whi < kHighsInf) e.whi += link.expr_shift;
+        e.w_val += link.expr_shift;
+      }
     }
     if (link.expr_ub < e.whi) e.whi = link.expr_ub;
     if (link.expr_lb > e.wlo) e.wlo = link.expr_lb;
     if (refiner) e.whi = std::min(e.whi, refiner->exprUb(e.k));
 
-    e.ulo = clo[link.u_col];
-    e.uhi = cup[link.u_col];
+    // u is the ORIGINAL multiplier value; mapped templates recover it as
+    // u_scale * z[u_col] (scale 1 elsewhere).  Domain box scales (and
+    // swaps for negative scale) before merging the original-space
+    // template bounds.
+    const double us = link.u_scale;
+    if (us >= 0) {
+      e.ulo = us * clo[link.u_col];
+      e.uhi = us * cup[link.u_col];
+    } else {
+      e.ulo = us * cup[link.u_col];
+      e.uhi = us * clo[link.u_col];
+    }
     if (link.u_lb > e.ulo) e.ulo = link.u_lb;
     if (link.u_ub < e.uhi) e.uhi = link.u_ub;
-    e.u_val = sol.col_value[link.u_col];
+    e.u_val = us * sol.col_value[link.u_col];
 
     e.est = chooseEst(e);
     if (std::abs(e.est) >= kHighsInf) return;  // no valid estimator for link
@@ -368,9 +395,9 @@ void HighsSdProjectedCuts::separateLpSolution(
     } else {
       for (size_t k = 0; k < link.expr_index.size(); ++k)
         coeff[link.expr_index[k]] += w_scale * link.expr_value[k];
-      constant += cterm;
+      constant += cterm + w_scale * link.expr_shift;
     }
-    coeff[link.u_col] += u_coeff;
+    coeff[link.u_col] += u_coeff * link.u_scale;
   }
 
   // Cut LHS = coeff'v + constant.  Pool stores a'v <= rhs.
@@ -407,7 +434,8 @@ void HighsSdProjectedCuts::separateLpSolution(
   // original-space, so the check is only meaningful when presolve did not
   // reduce columns.
   const bool ref_space_ok =
-      !row_mode || mip.model_->num_col_ == mip.orig_model_->num_col_;
+      (!row_mode && !mapped_mode) ||
+      mip.model_->num_col_ == mip.orig_model_->num_col_;
   if (ref_space_ok && (HighsInt)ref.size() >= numCol) {
     double lhs = 0.0;
     for (size_t i = 0; i < inds.size(); ++i) lhs += vals[i] * ref[inds[i]];

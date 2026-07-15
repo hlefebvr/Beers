@@ -105,6 +105,19 @@ class HEkk {
   void putIterate();
   HighsStatus getIterate();
 
+  // Probe anchor (frozen-base product-form probing, used by the bilevel
+  // complementarity probe): freeze the current fresh INVERT as an immutable
+  // base B0, record subsequent pivots as NLA-level product-form etas
+  // (HSimplexNla::update_) so the LU is never modified, and rewind to the
+  // anchored iterate by dropping the etas + reinstalling the basis and DSE
+  // weights -- O(num_row+num_col) per restore, no LU copy (putIterate) and no
+  // refactorization (setBasis). A mid-solve INVERT (eta limit or numerical
+  // safeguard) overwrites B0; restore detects it via the NLA invert counter
+  // and refactorizes at the anchor basis instead.
+  HighsStatus probeAnchorStore();
+  HighsStatus probeAnchorRestore();
+  void probeAnchorClear();
+
   void addCols(const HighsLp& lp, const HighsSparseMatrix& scaled_a_matrix);
   void addRows(const HighsLp& lp, const HighsSparseMatrix& scaled_ar_matrix);
   void deleteCols(const HighsIndexCollection& index_collection);
@@ -205,6 +218,15 @@ class HEkk {
   // recompute.
   std::vector<HighsInt> fresh_dual_basic_index_;
   std::vector<double> fresh_dual_effective_cost_;
+
+  // Probe anchor state (see probeAnchorStore/Restore/Clear).
+  struct ProbeAnchor {
+    bool valid = false;
+    SimplexBasis basis;
+    std::vector<double> dual_edge_weight;
+    bool has_dse_weights = false;
+    HighsInt num_invert = 0;
+  } probe_anchor_;
 
   // Per-row max |a_ij| of ar_matrix_, computed lazily in
   // getMaxAbsRowValue and cleared with the row-wise matrix

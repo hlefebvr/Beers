@@ -130,22 +130,24 @@ namespace highs::bilevel
         else if (const char* lz = std::getenv("HBS_LAZY_SD");
                  lz && std::atoi(lz) != 0)
           {
-            // Three lazy-SD variants (measured 2026-07-15 per family):
+            // Lazy-SD variants (measured 2026-07-15 per family):
             //  =1 legacy column-list template, presolve+restarts OFF.
-            //     Best where presolve doesn't matter (small instances).
             //  =2 root-Kelley: SD cuts derived pre-presolve as model rows,
-            //     presolve ON, no in-tree re-derivation.  Best on clique
-            //     (0.77s/2.3s node-0), no-harm on xuLarge (97s = default).
+            //     presolve ON, no in-tree re-derivation.
             //  =3 row-carried template: protected free carrier rows survive
-            //     presolve; in-kernel separation at root AND nodes with
-            //     presolve ON (hp1 0.67s beats default 0.93s via 2 node
-            //     cuts).  COST: presolve fill-in through the carrier rows
-            //     (xuLarge 2.7x) -- pick when in-tree SD cuts should pay.
+            //     presolve; in-tree separation with presolve ON, but the
+            //     carrier rows cause presolve fill-in (xuLarge 2.7x).
+            //  =4 mapped template (default recommendation): the original
+            //     column-list template is pushed through the affine
+            //     postsolve map after every presolve round -- in-tree
+            //     separation with presolve ON, NO carrier rows, no fill-in.
             const int lz_mode = std::atoi(lz);
             if (lz_mode == 2)
               problem_.add_root_sd_cuts_kelley();
             else
-              problem_.setup_lazy_sd_projected(/*row_carried=*/lz_mode >= 3);
+              problem_.setup_lazy_sd_projected(lz_mode == 3 ? 3
+                                               : lz_mode == 1 ? 1
+                                                              : 4);
             // Root intersection cuts synergize with SD in principle, but
             // they also fill the pool and dominate the runtime on this
             // family -- keep them OFF by default so the SD separator is

@@ -112,6 +112,10 @@ class HighsLp {
     // substitutions move constants into the row bounds):
     //   original expr value = presolved row form value + expr_shift.
     double expr_shift = 0.0;
+    // Mapped templates: the original multiplier recovers as
+    // lambda = u_scale * z[u_col] (+ any constant part folded into the base
+    // form by remapSdTemplate).  1.0 for all other modes.
+    double u_scale = 1.0;
   };
   // Dynamic bound refiner for the SD projected cuts: implemented by the
   // bilevel wrapper, which owns the warm-basis separation LP.  The separator
@@ -147,8 +151,16 @@ class HighsLp {
     // forms are accumulated in base_shift/expr_shift by the sdCarrierShift
     // hooks in HPresolve:  original form value = current form value + shift
     // (at feasible points).
-    HighsInt base_row = -1;   // -1: legacy column-list mode
+    HighsInt base_row = -1;   // -1: column-list mode
     double base_shift = 0.0;  // original base value = row form + shift
+    // Column-list mode with presolve ON: remapSdTemplate pushes the
+    // original-space forms through the affine postsolve map
+    // (HighsPostsolveStack::buildAffinePrimalMap) into presolved-space
+    // column lists, with the affine constants folded into base_const /
+    // expr_shift.  No carrier rows, no presolve interference -- links
+    // supported on non-affine recoveries (ForcingColumn/DuplicateColumn)
+    // are dropped conservatively.
+    bool presolve_transform = false;
     std::vector<HighsSdLink> links;
     // Shared: copies of the template (presolvedModel etc.) see the same
     // refined bounds.  Refiner bounds are scalars on the ORIGINAL expr

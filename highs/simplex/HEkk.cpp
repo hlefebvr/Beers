@@ -130,6 +130,8 @@ void HEkk::clearEkkData() {
   this->fresh_dual_basic_index_.clear();
   this->fresh_dual_effective_cost_.clear();
   this->ar_matrix_max_abs_value_.clear();
+  // Deactivate any probe anchor: the LP/EKK data it froze is going away.
+  this->probeAnchorClear();
 
   this->cost_scale_ = 1;
   this->iteration_count_ = 0;
@@ -3923,6 +3925,81 @@ HighsStatus HEkk::getIterate() {
   }
   this->status_.has_invert = true;
   return HighsStatus::kOk;
+}
+
+HighsStatus HEkk::probeAnchorStore() {
+  if (!status_.has_invert) return HighsStatus::kError;
+  // The anchor must be a fresh INVERT: with updates pending, the factor holds
+  // FT-modified L/U which cannot be rewound. computeFactor is a no-op when the
+  // invert is already fresh; nonzero return = rank deficiency.
+  if (computeFactor()) return HighsStatus::kError;
+  // Activate NLA-level product-form updates: from here pivots accumulate as
+  // etas in HSimplexNla::update_ and never touch the anchored LU.
+  simplex_nla_.update_.clear();
+  simplex_nla_.update_.setup(lp_.num_row_,
+                             std::max(0.05, info_.col_aq_density));
+  probe_anchor_.valid = true;
+  probe_anchor_.basis = basis_;
+  probe_anchor_.has_dse_weights = status_.has_dual_steepest_edge_weights;
+  if (probe_anchor_.has_dse_weights)
+    probe_anchor_.dual_edge_weight = dual_edge_weight_;
+  else
+    probe_anchor_.dual_edge_weight.clear();
+  probe_anchor_.num_invert = simplex_nla_.num_invert_;
+  return HighsStatus::kOk;
+}
+
+HighsStatus HEkk::probeAnchorRestore() {
+  if (!probe_anchor_.valid) return HighsStatus::kError;
+  basis_ = probe_anchor_.basis;
+  // Wholesale basis install (see setBasis/getIterate): the preserved
+  // partitioned row-wise matrix no longer matches nonbasicFlag_.
+  status_.has_ar_matrix = false;
+  if (simplex_nla_.num_invert_ == probe_anchor_.num_invert) {
+    // Fast path: the anchored LU is intact, so dropping the accumulated etas
+    // makes the factor once again an exact fresh INVERT of the anchor basis.
+    simplex_nla_.update_.clear();
+    simplex_nla_.update_.setup(lp_.num_row_,
+                               std::max(0.05, info_.col_aq_density));
+    status_.has_invert = true;
+    status_.has_fresh_invert = true;
+  } else {
+    // A mid-solve INVERT (eta limit / numerical safeguard) overwrote the
+    // anchored LU: refactorize at the anchor basis and re-anchor. invert()
+    // re-arms update_ and bumps num_invert_.
+    status_.has_invert = false;
+    status_.has_fresh_invert = false;
+    if (computeFactor()) {
+      probe_anchor_.valid = false;
+      return HighsStatus::kError;
+    }
+    probe_anchor_.num_invert = simplex_nla_.num_invert_;
+  }
+  if (probe_anchor_.has_dse_weights) {
+    dual_edge_weight_ = probe_anchor_.dual_edge_weight;
+    status_.has_dual_steepest_edge_weights = true;
+  } else {
+    status_.has_dual_steepest_edge_weights = false;
+  }
+  info_.update_count = 0;
+  return HighsStatus::kOk;
+}
+
+void HEkk::probeAnchorClear() {
+  if (!probe_anchor_.valid) {
+    simplex_nla_.update_.clear();
+    return;
+  }
+  probe_anchor_.valid = false;
+  probe_anchor_.basis.clear();
+  probe_anchor_.dual_edge_weight.clear();
+  if (simplex_nla_.update_.update_count_ > 0) {
+    // Etas pending: the bare LU no longer represents the current basis, so
+    // the next solve must refactorize.
+    status_.has_invert = false;
+    status_.has_fresh_invert = false;
+  }
+  simplex_nla_.update_.clear();
 }
 
 double HEkk::factorSolveError() {

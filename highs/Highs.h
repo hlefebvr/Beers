@@ -1445,6 +1445,27 @@ class Highs {
   HighsStatus getIterate();
 
   /**
+   * @brief Freeze the current fresh INVERT as an immutable base for
+   * probing: subsequent pivots accumulate as product-form etas, so
+   * probeAnchorRestore() rewinds to this iterate without copying or
+   * recomputing the LU. Advanced method: for the bilevel
+   * complementarity probe (bound-change-only re-solves).
+   */
+  HighsStatus probeAnchorStore();
+
+  /**
+   * @brief Rewind basis, factorization and dual edge weights to the
+   * stored probe anchor. Advanced method: see probeAnchorStore().
+   */
+  HighsStatus probeAnchorRestore();
+
+  /**
+   * @brief Drop the probe anchor and return to in-place factor
+   * updates. Advanced method: see probeAnchorStore().
+   */
+  void probeAnchorClear();
+
+  /**
    * @brief Get the dual edge weights (steepest/devex) in the order of
    * the basic indices or nullptr when they are not available.
    */

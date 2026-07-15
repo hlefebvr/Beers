@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <map>
 #include <numeric>
 #include <tuple>
 #include <vector>
@@ -799,6 +800,31 @@ class HighsPostsolveStack {
     assert(!containsNanOrInf(solution.row_dual));
 #endif
   }
+
+  // Affine primal-recovery map, restricted to a requested set of ORIGINAL
+  // columns:  x_orig[j] = constant[j] + sum_k coef[j][k] * z[presolved k].
+  // Built by composing the reduction records in postsolve order.  Recovery
+  // is affine for LinearTransform, FreeColSubstitution, DoubletonEquation,
+  // FixedCol and SlackColSubstitution; ForcingColumn and DuplicateColumn
+  // recoveries are piecewise (undo picks a feasible completion), so columns
+  // whose recovery passes through them are flagged poisoned and callers
+  // must drop anything supported on them.  Used to transform original-space
+  // linear forms (SD templates, seeded cuts) into valid presolved-space
+  // forms:  a'x_orig = (composed coef)'z + composed constant  at every
+  // feasible point.
+  struct AffinePrimalMap {
+    // per requested original column (keyed by the map below)
+    struct Expr {
+      std::vector<std::pair<HighsInt, double>> lin;  // (presolved col, coef)
+      double constant = 0.0;
+      bool poisoned = false;
+    };
+    std::map<HighsInt, Expr> expr;  // original col -> expression
+  };
+  // Non-const: replays the reduction stream (resetPosition + pops), like
+  // undoPrimal.  Returns false only on an internal inconsistency.
+  bool buildAffinePrimalMap(const std::vector<HighsInt>& requested_cols,
+                            AffinePrimalMap& out);
 
   /// undo presolve steps for primal solution
   void undoPrimal(const HighsOptions& options, HighsSolution& solution,

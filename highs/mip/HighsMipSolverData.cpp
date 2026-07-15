@@ -1176,10 +1176,12 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   applyRootRedcostCaps(dom, cutoff);
   if (dom.infeasible()) return true;
   const bool use_lp = lp != nullptr;
+  HighsLpRelaxation::Status warm_status = HighsLpRelaxation::Status::kNotSet;
   if (use_lp) {
     lp->setObjectiveLimit(cutoff);
     HighsLpRelaxation::Status wst =
         lp->resolveLp(&dom);  // warm the LP against the capped base domain
+    warm_status = wst;
     if (std::getenv("HBS_PROBE_TRACE"))
       fprintf(stderr,
               "[probe] warm: rows=%d st=%d dualfeas=%d obj=%.6g cutoff=%.6g\n",
@@ -1189,6 +1191,82 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   bool proved = false;
   size_t dbg_scanned = 0, dbg_prop = 0, dbg_lpref = 0;
   double dbg_minobj = kHighsInf, dbg_maxobj = -kHighsInf;
+  // --- Primal witness cache (HBS_PROBE_WITNESS, experiment). A stored
+  // primal-feasible LP solution with obj < cutoff certifies, for every side it
+  // already satisfies (under the CURRENT probe domain), that forcing the side
+  // cannot be refuted: the forced LP's min <= witness obj < cutoff. That makes
+  // the full-optimality "prove obj<cutoff then discard" solve -- the measured
+  // 78-88% cost sink -- skippable at a vector-compare cost. Pool is pass-local
+  // and screened newest-first (recent solutions match the drifted domain best).
+  // 1 = count-only (solve anyway, verify the prediction), 2 = skip the LP.
+  static const int witness_mode = [] {
+    const char* p = std::getenv("HBS_PROBE_WITNESS");
+    return p ? std::atoi(p) : 0;
+  }();
+  struct ProbeWitness {
+    std::vector<double> col, row;
+    double obj;
+  };
+  std::vector<ProbeWitness> wpool;
+  size_t dbg_wit_lp_evals = 0, dbg_wit_hits = 0, dbg_wit_wrong = 0,
+         dbg_wit_checks = 0;
+  int64_t dbg_wit_iters_hit = 0, dbg_wit_iters_miss = 0;  // count mode only
+  auto harvestWitness = [&](HighsLpRelaxation::Status st) {
+    if (witness_mode == 0 || !use_lp) return;
+    if (st != HighsLpRelaxation::Status::kOptimal) return;  // need primal feas
+    const double o = lp->getObjective();
+    if (!(o < cutoff)) return;
+    const auto& sol = lp->getSolution();
+    if ((HighsInt)sol.col_value.size() < num_col) return;
+    wpool.push_back({sol.col_value, sol.row_value, o});
+  };
+  // Called with the force applied + propagated on `dom`: true iff some cached
+  // solution lies inside the current domain box (cols AND model rows), i.e. it
+  // is feasible for the exact LP about to be solved, proving min < cutoff.
+  // Scan cap: check only the newest entries (drift locality -- recent solutions
+  // match the current domain best); a full-pool scan on no-hit evals costs more
+  // than it saves. HBS_PROBE_WITNESS_CAP overrides (default 48).
+  static const size_t wit_cap = [] {
+    const char* p = std::getenv("HBS_PROBE_WITNESS_CAP");
+    return p ? (size_t)std::max(1L, std::atol(p)) : (size_t)48;
+  }();
+  auto findWitness = [&]() -> bool {
+    const HighsInt nrow = (HighsInt)dom.row_lower_.size();
+    const size_t lo = wpool.size() > wit_cap ? wpool.size() - wit_cap : 0;
+    for (size_t k = wpool.size(); k-- > lo;) {
+      const auto& w = wpool[k];
+      ++dbg_wit_checks;
+      bool ok = w.obj < cutoff;
+      for (HighsInt c = 0; ok && c < num_col; ++c) {
+        const double tol = feastol * std::max(1.0, std::fabs(w.col[c]));
+        ok = w.col[c] >= dom.col_lower_[c] - tol &&
+             w.col[c] <= dom.col_upper_[c] + tol;
+      }
+      const HighsInt rlim = std::min(nrow, (HighsInt)w.row.size());
+      for (HighsInt r = 0; ok && r < rlim; ++r) {
+        const double tol = feastol * std::max(1.0, std::fabs(w.row[r]));
+        ok = w.row[r] >= dom.row_lower_[r] - tol &&
+             w.row[r] <= dom.row_upper_[r] + tol;
+      }
+      if (ok) return true;
+    }
+    return false;
+  };
+  if (use_lp) harvestWitness(warm_status);  // the base solution is a witness
+  // --- Frozen-base probing (HBS_PROBE_FROZEN_BASE, experiment). Anchor the
+  // warm base iterate; each probe re-solve then warm-starts from the BASE
+  // basis (not the previous forced basis) via an O(n+m) rewind: pivots land
+  // in product-form etas that the restore simply drops. Cuts the measured
+  // ~47 chained iters/probe toward the ~19-iter restore floor without the
+  // ~m^2 LU copy that made getIterate-restore a net loss. Purely a
+  // warm-start change: solve results (and thus decisions) stay valid either
+  // way. Restore failure falls back to chaining.
+  static const bool frozen_base = [] {
+    const char* p = std::getenv("HBS_PROBE_FROZEN_BASE");
+    return p ? std::atoi(p) != 0 : false;
+  }();
+  bool anchor_on = frozen_base && use_lp &&
+                   lp->getLpSolver().probeAnchorStore() == HighsStatus::kOk;
   // Evaluate one forced side on the base domain and return a VALID lower bound
   // on the objective over {improving solutions with this side forced}: +inf if
   // the side is refuted (propagation-infeasible, LP-infeasible, or a
@@ -1202,11 +1280,23 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     dom.changeBound(force, HighsDomain::Reason::branching());
     if (!dom.infeasible()) dom.propagate();
     double z;
+    bool wit_hit = false;
+    bool ran_lp = false;
+    if (!dom.infeasible() && use_lp && lp_allowed && witness_mode) {
+      ++dbg_wit_lp_evals;
+      wit_hit = findWitness();
+      if (wit_hit) ++dbg_wit_hits;
+    }
     if (dom.infeasible()) {
       ++dbg_prop;
       z = kHighsInf;
-    } else if (use_lp && lp_allowed) {
+    } else if (use_lp && lp_allowed && !(wit_hit && witness_mode >= 2)) {
+      ran_lp = true;
+      const int64_t it0 = witness_mode ? lp->getNumLpIterations() : 0;
       HighsLpRelaxation::Status st = lp->resolveLp(&dom);
+      if (witness_mode)
+        (wit_hit ? dbg_wit_iters_hit : dbg_wit_iters_miss) +=
+            lp->getNumLpIterations() - it0;
       const double o = lp->getObjective();
       const bool dfeas = lp->unscaledDualFeasible(st);
       if (dfeas && o < kHighsInf) {
@@ -1227,11 +1317,22 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       } else {
         z = -kHighsInf;  // no valid bound
       }
+      // Count-mode soundness check: a witnessed side must never refute.
+      if (wit_hit && z >= cutoff) ++dbg_wit_wrong;
+      harvestWitness(st);
     } else {
-      z = -kHighsInf;  // LP skipped (aborted direction) or unavailable: no bound
+      // LP skipped: witnessed (mode 2, cannot refute), aborted direction, or
+      // unavailable. No valid lower bound either way.
+      z = -kHighsInf;
     }
     dom.backtrack();
     if (use_lp && lp_allowed) lp->flushDomain(dom);
+    // Frozen-base rewind: drop this probe's pivots so the next solve
+    // warm-starts from the anchored base basis. On failure fall back to
+    // chaining for the rest of the pass (correctness unaffected).
+    if (anchor_on && ran_lp &&
+        lp->getLpSolver().probeAnchorRestore() != HighsStatus::kOk)
+      anchor_on = false;
     return z;
   };
   // Apply a decided side globally (record it + cascade its propagation). Sets
@@ -1316,6 +1417,9 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       applyDecision({0.0, lam, HighsBoundType::kUpper});
     if (proved) break;
     if (adapt) {
+      // Witness-skips count as misses: a hit means the LP would have returned
+      // z<cutoff (a miss), so this reproduces the baseline scan/abort behavior
+      // exactly -- the scan itself is not free (dense propagation per eval).
       updateSide(rA, doA, missA_c, abortA_c);
       updateSide(rB, doB, missB_c, abortB_c);
       if (abortA_c && abortB_c) break;   // both column-loop sides unproductive
@@ -1382,6 +1486,29 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
             "decided=%zu forced-obj[min=%.6g max=%.6g] cutoff=%.6g\n",
             dbg_scanned, dbg_prop + dbg_lpref, dbg_prop, dbg_lpref, out.size(),
             dbg_minobj, dbg_maxobj, cutoff);
+  // Drop the frozen-base anchor: the LP object outlives the pass (bg sweeps,
+  // depth-2 diag, -R bound LPs) and must go back to in-place factor updates.
+  if (frozen_base && use_lp) lp->getLpSolver().probeAnchorClear();
+  if (witness_mode && dbg_wit_lp_evals) {
+    fprintf(stderr,
+            "[probe-wit] mode=%d lp_evals=%zu hits=%zu (%.1f%%) wrong=%zu "
+            "pool=%zu checks=%zu\n",
+            witness_mode, dbg_wit_lp_evals, dbg_wit_hits,
+            100.0 * (double)dbg_wit_hits / (double)dbg_wit_lp_evals,
+            dbg_wit_wrong, wpool.size(), dbg_wit_checks);
+    if (witness_mode == 1)
+      fprintf(stderr,
+              "[probe-wit] iters/solve: witnessed=%.1f (n=%zu) "
+              "unwitnessed=%.1f (n=%zu)\n",
+              dbg_wit_hits ? (double)dbg_wit_iters_hit / (double)dbg_wit_hits
+                           : 0.0,
+              dbg_wit_hits,
+              dbg_wit_lp_evals > dbg_wit_hits
+                  ? (double)dbg_wit_iters_miss /
+                        (double)(dbg_wit_lp_evals - dbg_wit_hits)
+                  : 0.0,
+              dbg_wit_lp_evals - dbg_wit_hits);
+  }
   return proved;
 }
 
@@ -1811,7 +1938,9 @@ void HighsMipSolverData::runMipPresolve(
     // templates are NOT remapped: presolve transforms away ~half the SD
     // base-form columns, so that representation cannot survive (measured);
     // its path runs presolve off and reads orig_model_'s template directly.
-    if (mipsolver.orig_model_->sd_template_.base_row >= 0) remapSdTemplate();
+    if (mipsolver.orig_model_->sd_template_.base_row >= 0 ||
+        mipsolver.orig_model_->sd_template_.presolve_transform)
+      remapSdTemplate();
   }
   mipsolver.timer_.stop(mipsolver.timer_.presolve_clock);
 
@@ -4059,6 +4188,139 @@ void HighsMipSolverData::remapSdTemplate() {
                    "[sd-remap] row-carried template %s under presolve "
                    "(%d links)\n",
                    ok ? "USABLE" : "DISABLED", (int)dst.links.size());
+    return;
+  }
+
+  // Mapped column-list template (presolve_transform): push the ORIGINAL
+  // forms through the affine postsolve map into presolved-space column
+  // lists.  x_orig = P(z) is affine per column (except ForcingColumn /
+  // DuplicateColumn recoveries -- poisoned, dropped conservatively), so
+  //   a'x_orig = (composed)'z + constant
+  // is exact at every feasible point.  Constants fold into base_const /
+  // expr_shift.  Always transforms FROM the immutable original template via
+  // the cumulative stack, so restarts compose (same rule as the pairs).
+  if (src.base_row < 0 && src.presolve_transform && !src.links.empty()) {
+    dst = HighsLp::HighsSdTemplate();
+    std::vector<HighsInt> support;
+    for (HighsInt c : src.base_index) support.push_back(c);
+    for (const auto& lk : src.links) {
+      support.push_back(lk.u_col);
+      for (HighsInt c : lk.expr_index) support.push_back(c);
+    }
+    presolve::HighsPostsolveStack::AffinePrimalMap amap;
+    if (!postSolveStack.buildAffinePrimalMap(support, amap)) return;
+
+    // Compose a linear form; returns false if any support column is
+    // poisoned.  Result written as (index, value) lists + constant.
+    auto transformForm = [&](const std::vector<HighsInt>& idx,
+                             const std::vector<double>& val,
+                             std::vector<HighsInt>& out_idx,
+                             std::vector<double>& out_val,
+                             double& out_const) -> bool {
+      std::map<HighsInt, double> acc;
+      double cst = 0.0;
+      for (size_t k = 0; k < idx.size(); ++k) {
+        auto it = amap.expr.find(idx[k]);
+        if (it == amap.expr.end() || it->second.poisoned) return false;
+        cst += val[k] * it->second.constant;
+        for (const auto& t : it->second.lin) acc[t.first] += val[k] * t.second;
+      }
+      out_idx.clear();
+      out_val.clear();
+      for (const auto& t : acc) {
+        if (std::abs(t.second) <= 1e-13) continue;
+        out_idx.push_back(t.first);
+        out_val.push_back(t.second);
+      }
+      out_const = cst;
+      return true;
+    };
+
+    // SOUNDNESS: the SD identity needs EVERY bilinear term, so a link may
+    // only be dropped when its term provably vanishes (lambda fixed to 0).
+    // A lambda fixed at nonzero c, or recovered as an affine c + s*z, has
+    // its constant part  c * expr  folded into the base form; the scaled
+    // part rides as u_scale.  Any link that fits none of these disables the
+    // WHOLE template -- an incomplete sum is not a valid inequality.
+    HighsLp::HighsSdTemplate out;
+    out.presolve_transform = true;
+    out.refiner = src.refiner;  // bounds are original-space scalars: valid
+    double base_cst = 0.0;
+    HighsInt links_kept = 0, links_zero = 0, links_folded = 0;
+    bool usable = transformForm(src.base_index, src.base_value,
+                                out.base_index, out.base_value, base_cst);
+    std::map<HighsInt, double> base_acc;
+    if (usable) {
+      for (size_t k = 0; k < out.base_index.size(); ++k)
+        base_acc[out.base_index[k]] += out.base_value[k];
+      for (const auto& lk : src.links) {
+        auto uit = amap.expr.find(lk.u_col);
+        if (uit == amap.expr.end() || uit->second.poisoned) {
+          usable = false;
+          break;
+        }
+        const auto& ue = uit->second;
+        HighsLp::HighsSdLink out_lk;
+        double cst = 0.0;
+        if (!transformForm(lk.expr_index, lk.expr_value, out_lk.expr_index,
+                           out_lk.expr_value, cst)) {
+          // Expr unmappable: sound only if the term vanishes anyway.
+          if (ue.lin.empty() && std::abs(ue.constant) <= 1e-12) {
+            ++links_zero;
+            continue;
+          }
+          usable = false;
+          break;
+        }
+        // Constant part of lambda: fold  c * expr_orig  (= c * (form +
+        // shift)) into the base.
+        if (ue.constant != 0.0) {
+          for (size_t k = 0; k < out_lk.expr_index.size(); ++k)
+            base_acc[out_lk.expr_index[k]] +=
+                ue.constant * out_lk.expr_value[k];
+          base_cst += ue.constant * cst;
+        }
+        if (ue.lin.empty()) {
+          // lambda fully fixed: term is a pure base contribution (or zero).
+          if (ue.constant == 0.0)
+            ++links_zero;
+          else
+            ++links_folded;
+          continue;
+        }
+        if (ue.lin.size() != 1) {
+          usable = false;  // multi-column lambda recovery: not representable
+          break;
+        }
+        out_lk.u_col = ue.lin[0].first;
+        out_lk.u_scale = ue.lin[0].second;
+        out_lk.expr_shift = cst;
+        out_lk.expr_lb = lk.expr_lb;
+        out_lk.expr_ub = lk.expr_ub;
+        out_lk.u_lb = lk.u_lb;
+        out_lk.u_ub = lk.u_ub;
+        out.links.push_back(std::move(out_lk));
+        ++links_kept;
+      }
+    }
+    if (usable && links_kept > 0) {
+      out.base_index.clear();
+      out.base_value.clear();
+      for (const auto& t : base_acc) {
+        if (std::abs(t.second) <= 1e-13) continue;
+        out.base_index.push_back(t.first);
+        out.base_value.push_back(t.second);
+      }
+      out.base_const = src.base_const + base_cst;
+      dst = std::move(out);
+    }
+    if (std::getenv("HBS_SEEDED_CUTS_LOG") ||
+        std::getenv("HIGHS_SD_PROJ_STATS"))
+      std::fprintf(stderr,
+                   "[sd-remap] mapped template: links kept %d zero %d "
+                   "folded %d -> %s under presolve\n",
+                   (int)links_kept, (int)links_zero, (int)links_folded,
+                   (usable && links_kept > 0) ? "USABLE" : "DISABLED");
     return;
   }
 
