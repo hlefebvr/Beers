@@ -130,23 +130,28 @@ namespace highs::bilevel
         else if (const char* lz = std::getenv("HBS_LAZY_SD");
                  lz && std::atoi(lz) != 0)
           {
-            // Lazy-SD variants (measured 2026-07-15 per family):
-            //  =1 legacy column-list template, presolve+restarts OFF.
+            // Lazy-SD variants (measured 2026-07-15 per family).  The
+            // DEFAULT (=1, =4, any other nonzero) is the mapped template:
+            // the original column-list template is pushed through the
+            // affine postsolve map after every presolve round -- in-tree
+            // separation with presolve ON, no carrier rows, no fill-in;
+            // at-or-near best-known on every measured family.  A/B modes:
             //  =2 root-Kelley: SD cuts derived pre-presolve as model rows,
             //     presolve ON, no in-tree re-derivation.
-            //  =3 row-carried template: protected free carrier rows survive
-            //     presolve; in-tree separation with presolve ON, but the
-            //     carrier rows cause presolve fill-in (xuLarge 2.7x).
-            //  =4 mapped template (default recommendation): the original
-            //     column-list template is pushed through the affine
-            //     postsolve map after every presolve round -- in-tree
-            //     separation with presolve ON, NO carrier rows, no fill-in.
+            //  =3 row-carried template: protected free carrier rows (cause
+            //     presolve fill-in, xuLarge 2.7x -- superseded by mapped).
+            //  =5 legacy column-list template, presolve+restarts OFF.
+            // NOTE a root gate ("skip SD if root-slack") was considered and
+            // REJECTED: hp1/K5030 are root-slack under presolve yet won via
+            // 30/37 in-tree node cuts; if slack-instance overhead ever
+            // matters, add a dry-out counter (stop separating after N calls
+            // with the TRUE bilinear gap non-violated), not a root gate.
             const int lz_mode = std::atoi(lz);
             if (lz_mode == 2)
               problem_.add_root_sd_cuts_kelley();
             else
               problem_.setup_lazy_sd_projected(lz_mode == 3 ? 3
-                                               : lz_mode == 1 ? 1
+                                               : lz_mode == 5 ? 1
                                                               : 4);
             // Root intersection cuts synergize with SD in principle, but
             // they also fill the pool and dominate the runtime on this
