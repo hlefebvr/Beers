@@ -152,6 +152,21 @@ class HighsLp {
     // the (possibly unchanged) best bound.  A capped-out or unbounded LP
     // leaves +inf and marks the link done so the budget is not re-spent.
     virtual double refineExprUb(HighsInt k) = 0;
+    // Lambda lower bound over the dual-feasibility relaxation (row-channel
+    // link k): raising lambda_lb above 0 strengthens the OE2 facet by the
+    // -lambda_lb*(C_i x) term (the paper's (8b)-over-(9) tightening, now
+    // gap-triggered instead of paid upfront).
+    virtual double uLb(HighsInt k) const = 0;
+    virtual bool uLbDone(HighsInt k) const = 0;
+    virtual double refineULb(HighsInt k) = 0;
+    // Column-channel dual-form bounds:  lo/hi of  C_.j' lambda  over the
+    // dual-feasibility relaxation (col-link k).  These are what give the
+    // column slicing its teeth: the live lambda domain box is [0, inf), so
+    // mixed-sign columns have no finite facet without them.
+    virtual double colLo(HighsInt k) const = 0;
+    virtual double colHi(HighsInt k) const = 0;
+    virtual bool colDone(HighsInt k) const = 0;
+    virtual void refineCol(HighsInt k) = 0;
   };
   struct HighsSdTemplate {
     std::vector<HighsInt> base_index;  // base linear form (legacy col mode)

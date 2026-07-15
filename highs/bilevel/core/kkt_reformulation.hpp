@@ -81,14 +81,26 @@ namespace highs::bilevel
     class Sd_Expr_Bound_Refiner final : public HighsLp::HighsSdBoundRefiner
     {
     public:
-      Sd_Expr_Bound_Refiner(Highs* sep_model,
+      Sd_Expr_Bound_Refiner(Highs* sep_model, Highs* dual_model,
                             std::vector<std::vector<int>> expr_idx,
-                            std::vector<std::vector<double>> expr_val)
+                            std::vector<std::vector<double>> expr_val,
+                            std::vector<int> u_dual_idx,
+                            std::vector<std::vector<int>> col_idx,
+                            std::vector<std::vector<double>> col_val)
         : model_(sep_model),
+          dual_model_(dual_model),
           idx_(std::move(expr_idx)),
           val_(std::move(expr_val)),
+          u_idx_(std::move(u_dual_idx)),
+          col_idx_(std::move(col_idx)),
+          col_val_(std::move(col_val)),
           best_(idx_.size(), std::numeric_limits<double>::infinity()),
-          done_(idx_.size(), 0)
+          done_(idx_.size(), 0),
+          u_lb_(idx_.size(), -std::numeric_limits<double>::infinity()),
+          u_done_(idx_.size(), 0),
+          col_lo_(col_idx_.size(), -std::numeric_limits<double>::infinity()),
+          col_hi_(col_idx_.size(), std::numeric_limits<double>::infinity()),
+          col_done_(col_idx_.size(), 0)
       {}
 
       double exprUb(HighsInt k) const override
@@ -134,12 +146,123 @@ namespace highs::bilevel
         return best_[k];
       }
 
+      double uLb(HighsInt k) const override
+      {
+        std::lock_guard<std::mutex> guard(mu_);
+        if (k < 0 || (std::size_t)k >= u_lb_.size())
+          return -std::numeric_limits<double>::infinity();
+        return u_lb_[k];
+      }
+
+      bool uLbDone(HighsInt k) const override
+      {
+        std::lock_guard<std::mutex> guard(mu_);
+        if (k < 0 || (std::size_t)k >= u_done_.size()) return true;
+        return u_done_[k] != 0;
+      }
+
+      double refineULb(HighsInt k) override
+      {
+        std::lock_guard<std::mutex> guard(mu_);
+        if (k < 0 || (std::size_t)k >= u_lb_.size() ||
+            (std::size_t)k >= u_idx_.size() || !dual_model_)
+          return -std::numeric_limits<double>::infinity();
+        if (u_done_[k]) return u_lb_[k];
+        u_done_[k] = 1;
+        bool solved = false;
+        std::vector<int> one_idx{u_idx_[k]};
+        std::vector<double> one_val{1.0};
+        const double v =
+            M_solveDir(dual_model_, one_idx, one_val, /*maximize=*/false,
+                       solved);
+        if (solved) u_lb_[k] = v;
+        return u_lb_[k];
+      }
+
+      double colLo(HighsInt k) const override
+      {
+        std::lock_guard<std::mutex> guard(mu_);
+        if (k < 0 || (std::size_t)k >= col_lo_.size())
+          return -std::numeric_limits<double>::infinity();
+        return col_lo_[k];
+      }
+
+      double colHi(HighsInt k) const override
+      {
+        std::lock_guard<std::mutex> guard(mu_);
+        if (k < 0 || (std::size_t)k >= col_hi_.size())
+          return std::numeric_limits<double>::infinity();
+        return col_hi_[k];
+      }
+
+      bool colDone(HighsInt k) const override
+      {
+        std::lock_guard<std::mutex> guard(mu_);
+        if (k < 0 || (std::size_t)k >= col_done_.size()) return true;
+        return col_done_[k] != 0;
+      }
+
+      void refineCol(HighsInt k) override
+      {
+        std::lock_guard<std::mutex> guard(mu_);
+        if (k < 0 || (std::size_t)k >= col_done_.size() || !dual_model_)
+          return;
+        if (col_done_[k]) return;
+        col_done_[k] = 1;
+        bool solved = false;
+        double v = M_solveDir(dual_model_, col_idx_[k], col_val_[k],
+                              /*maximize=*/false, solved);
+        if (solved) col_lo_[k] = v;
+        v = M_solveDir(dual_model_, col_idx_[k], col_val_[k],
+                       /*maximize=*/true, solved);
+        if (solved) col_hi_[k] = v;
+      }
+
     private:
+      // One budgeted warm-primal solve on `m` (caller holds the mutex).
+      // Only a COMPLETED solve is accepted (a truncated primal iterate
+      // bounds from the wrong side); capped/unbounded yields solved=false.
+      double M_solveDir(Highs* m, const std::vector<int>& idx,
+                        const std::vector<double>& val, bool maximize,
+                        bool& solved)
+      {
+        solved = false;
+        static const int iter_cap = [] {
+          const char* p = std::getenv("HIGHS_SD_REFINE_ITERS");
+          return p ? std::atoi(p) : 2000;
+        }();
+        const HighsInt n = m->getNumCol();
+        if (n <= 0) return 0.0;
+        std::vector<double> c((std::size_t)n, 0.0);
+        for (std::size_t t = 0; t < idx.size(); ++t)
+          if (idx[t] >= 0 && idx[t] < n) c[idx[t]] = val[t];
+        m->changeColsCost(0, n - 1, c.data());
+        m->changeObjectiveSense(maximize ? ObjSense::kMaximize
+                                         : ObjSense::kMinimize);
+        m->setOptionValue("output_flag", false);
+        m->setOptionValue("simplex_iteration_limit", iter_cap);
+        m->run();
+        const HighsModelStatus st = m->getModelStatus();
+        m->setOptionValue("simplex_iteration_limit", kHighsIInf);
+        if (st != HighsModelStatus::kOptimal) return 0.0;
+        solved = true;
+        return m->getInfo().objective_function_value;
+      }
+
       Highs* model_;
+      Highs* dual_model_;
       std::vector<std::vector<int>> idx_;
       std::vector<std::vector<double>> val_;
+      std::vector<int> u_idx_;
+      std::vector<std::vector<int>> col_idx_;
+      std::vector<std::vector<double>> col_val_;
       std::vector<double> best_;
       std::vector<char> done_;
+      std::vector<double> u_lb_;
+      std::vector<char> u_done_;
+      std::vector<double> col_lo_;
+      std::vector<double> col_hi_;
+      std::vector<char> col_done_;
       mutable std::mutex mu_;
     };
 
@@ -860,10 +983,34 @@ namespace highs::bilevel
                 optimize_over(sep_dual_model_, lv, ::highs::bilevel::util::hgs_minimize()));
           }
 
+        // Refiner data in dual-model-local indices: per kept row-link the
+        // lambda column (= constraint position p), and per leader column j
+        // the dual form C_.j (entries (p, C_pj)) for the column channel.
+        std::vector<int> u_dual_idx;
+        for (Index p = 0; p < data_.ll_num_primal_constraints; ++p)
+          if (C_rows[p].num_nonzeros() != 0) u_dual_idx.push_back((int)p);
+        std::map<Index, std::pair<std::vector<int>, std::vector<double>>>
+            col_dual_forms;
+        for (Count p = 0; p < data_.C.num_nonzeros(); ++p)
+          {
+            auto& f = col_dual_forms[data_.C.col(p)];
+            f.first.push_back(
+                (int)(data_.C.row(p) - data_.ul_num_primal_constraints));
+            f.second.push_back(data_.C.value(p));
+          }
+        std::vector<std::vector<int>> col_didx;
+        std::vector<std::vector<double>> col_dval;
+        for (auto& [j, f] : col_dual_forms)
+          {
+            col_didx.push_back(std::move(f.first));
+            col_dval.push_back(std::move(f.second));
+          }
+
         std::shared_ptr<HighsLp::HighsSdBoundRefiner> refiner;
         if (!sweep && !box_static)
           refiner = std::make_shared<Sd_Expr_Bound_Refiner>(
-              &separation_model_, link_expr_idx, link_expr_val);
+              &separation_model_, &sep_dual_model_, link_expr_idx,
+              link_expr_val, u_dual_idx, col_didx, col_dval);
 
         if (!row_carried)
           {
@@ -1118,8 +1265,9 @@ namespace highs::bilevel
             link_expr_val.push_back(C_rows[p].values());
           }
 
-        Sd_Expr_Bound_Refiner refiner(&separation_model_, link_expr_idx,
-                                      link_expr_val);
+        Sd_Expr_Bound_Refiner refiner(&separation_model_, &sep_dual_model_,
+                                      link_expr_idx, link_expr_val, {}, {},
+                                      {});
 
         // Kelley LP: the master model's LP relaxation without any
         // complementarity machinery (clear the pair vectors so Highs::run

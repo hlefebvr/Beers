@@ -109,6 +109,27 @@ void HighsSdProjectedCuts::separateLpSolution(
   if (atRoot &&
       cutpool.getNumAvailableCuts() > mip.options_mip_->mip_pool_soft_limit)
     return;
+  // Dry-out: SD cuts are optimality cuts against the DUAL bound; if the
+  // bound has not improved over the last HIGHS_SD_DRYOUT added cuts, the
+  // remaining gap is not SD-linearizable at the points being visited
+  // (xuLarge: needs branching; rndgraph: structural) and further
+  // separation is churn -- stop for the rest of the solve.  Any bound
+  // improvement re-arms the counter, so productive phases (clique root,
+  // hp1/K5030 node cuts) are unaffected.
+  static const HighsInt dryout_limit = [] {
+    const char* p = std::getenv("HIGHS_SD_DRYOUT");
+    return p ? (HighsInt)std::atoi(p) : (HighsInt)12;
+  }();
+  {
+    HighsMipSolverData& md = *mip.mipdata_;
+    const double tol =
+        mip.mipdata_->feastol * std::max(1.0, std::abs(md.sd_dryout_ref_bound_));
+    if (md.lower_bound > md.sd_dryout_ref_bound_ + tol) {
+      md.sd_dryout_ref_bound_ = md.lower_bound;
+      md.sd_cuts_since_gain_ = 0;
+    }
+    if (md.sd_cuts_since_gain_ >= dryout_limit) return;
+  }
   ++sdstats.calls;
 
   const HighsDomain& dom = mip.mipdata_->getDomain();
@@ -316,8 +337,14 @@ void HighsSdProjectedCuts::separateLpSolution(
     }
     if (link.expr_ub < e.whi) e.whi = link.expr_ub;
     if (link.expr_lb > e.wlo) e.wlo = link.expr_lb;
-    if (refiner && channel == 0)
+    if (refiner && channel == 0) {
       e.whi = std::min(e.whi, refiner->exprUb(e.k));
+    } else if (refiner && channel == 1) {
+      // Dual-form OBBT bounds: what makes the column channel bite (the
+      // live lambda domain box is [0, inf)).
+      if (refiner->colLo(e.k) > e.wlo) e.wlo = refiner->colLo(e.k);
+      if (refiner->colHi(e.k) < e.whi) e.whi = refiner->colHi(e.k);
+    }
 
     // Compl-substituted candidate data: v = D_i y at the point, boxed from
     // the live domain (+ shift), merged with the template bounds.
@@ -357,6 +384,10 @@ void HighsSdProjectedCuts::separateLpSolution(
     }
     if (link.u_lb > e.ulo) e.ulo = link.u_lb;
     if (link.u_ub < e.uhi) e.uhi = link.u_ub;
+    if (refiner && channel == 0) {
+      const double rlb = refiner->uLb(e.k);
+      if (rlb > e.ulo) e.ulo = rlb;
+    }
     e.u_val = us * sol.col_value[link.u_col];
 
     e.est = chooseEst(e);
@@ -378,7 +409,7 @@ void HighsSdProjectedCuts::separateLpSolution(
   // point -- skip, that is the xuLarge regime).  Greedy in McCormick-slack
   // order; each refined bound persists in the refiner, so later calls (and
   // deeper nodes) start from the tightened box.
-  if (!violated && over && refiner && refine_enabled && channel == 0 &&
+  if (!violated && over && refiner && refine_enabled &&
       true_gap < -feastol) {
     std::vector<size_t> order(evals.size());
     for (size_t i = 0; i < order.size(); ++i) order[i] = i;
@@ -391,12 +422,45 @@ void HighsSdProjectedCuts::separateLpSolution(
       LinkEval& e = evals[order[oi]];
       const double slack = e.est - e.u_val * e.w_val;
       if (slack <= feastol) break;  // sorted: nothing useful remains
-      if (refiner->exprUbDone(e.k)) continue;  // already attempted: skip
-      const double nb = refiner->refineExprUb(e.k);
-      ++lps;
-      ++sdstats.refine_lps;
-      if (nb < e.whi) {
-        e.whi = nb;
+      bool improved = false;
+      if (channel == 0) {
+        // Row channel: expr upper bound first (usually the bigger lever),
+        // then the lambda lower bound (the (8b)-over-(9) tightening).
+        if (!refiner->exprUbDone(e.k)) {
+          const double nb = refiner->refineExprUb(e.k);
+          ++lps;
+          ++sdstats.refine_lps;
+          if (nb < e.whi) {
+            e.whi = nb;
+            improved = true;
+          }
+        } else if (!refiner->uLbDone(e.k)) {
+          const double nl = refiner->refineULb(e.k);
+          ++lps;
+          ++sdstats.refine_lps;
+          if (nl > e.ulo) {
+            e.ulo = nl;
+            improved = true;
+          }
+        } else {
+          continue;  // both bound LPs already attempted
+        }
+      } else {
+        // Column channel: one visit solves both dual-form bound LPs.
+        if (refiner->colDone(e.k)) continue;
+        refiner->refineCol(e.k);
+        lps += 2;
+        sdstats.refine_lps += 2;
+        if (refiner->colLo(e.k) > e.wlo) {
+          e.wlo = refiner->colLo(e.k);
+          improved = true;
+        }
+        if (refiner->colHi(e.k) < e.whi) {
+          e.whi = refiner->colHi(e.k);
+          improved = true;
+        }
+      }
+      if (improved) {
         const double est_new = chooseEst(e);
         act += est_new - e.est;
         e.est = est_new;
@@ -518,10 +582,12 @@ void HighsSdProjectedCuts::separateLpSolution(
                    /*integral=*/false, /*propagate=*/false,
                    /*extractCliques=*/false);
     ++sdstats.root_cuts;
+    ++mip.mipdata_->sd_cuts_since_gain_;
   } else {
     lpRelaxation.addLocalCut(inds.data(), vals.data(),
                              static_cast<HighsInt>(inds.size()), rhs);
     ++sdstats.node_cuts;
+    ++mip.mipdata_->sd_cuts_since_gain_;
   }
   }  // channel loop
 }
