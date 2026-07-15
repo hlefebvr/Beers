@@ -378,7 +378,8 @@ struct HighsMipSolverData {
   bool probePass(HighsDomain& dom, HighsLpRelaxation* lp, double cutoff,
                  const std::vector<size_t>& order, size_t stall_limit,
                  std::atomic<bool>& cancel, bool seed_pseudocost,
-                 bool force_row_pins, std::vector<HighsDomainChange>& out);
+                 bool force_row_pins, std::vector<HighsDomainChange>& out,
+                 bool stream_live = false);
   // Column-pair scan order for a probe pass: pairs sorted by largest
   // |root-LP value| first (falls back to index order before the root snapshot
   // exists). Value-ordered scans find more total decisions on some instances

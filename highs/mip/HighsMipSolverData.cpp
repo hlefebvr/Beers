@@ -1163,7 +1163,8 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
                                    const std::vector<size_t>& order,
                                    size_t stall_limit, std::atomic<bool>& cancel,
                                    bool seed_pseudocost, bool force_row_pins,
-                                   std::vector<HighsDomainChange>& out) {
+                                   std::vector<HighsDomainChange>& out,
+                                   bool stream_live) {
   const int mode = complProbeMode();
   const HighsLp* model = mipsolver.model_;
   const auto& pairs = model->complementarity_pairs_;
@@ -1195,7 +1196,8 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // below the cutoff, or -inf when no valid bound is available (LP not
   // dual-feasible / propagation-only mode). Leaves `dom` unchanged -- the force
   // is backtracked. A returned bound >= cutoff means the side is refuted.
-  auto evalSide = [&](const HighsDomainChange& force) -> double {
+  auto evalSide = [&](const HighsDomainChange& force,
+                      bool lp_allowed = true) -> double {
     ++dbg_scanned;
     dom.changeBound(force, HighsDomain::Reason::branching());
     if (!dom.infeasible()) dom.propagate();
@@ -1203,7 +1205,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     if (dom.infeasible()) {
       ++dbg_prop;
       z = kHighsInf;
-    } else if (use_lp) {
+    } else if (use_lp && lp_allowed) {
       HighsLpRelaxation::Status st = lp->resolveLp(&dom);
       const double o = lp->getObjective();
       const bool dfeas = lp->unscaledDualFeasible(st);
@@ -1226,16 +1228,24 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
         z = -kHighsInf;  // no valid bound
       }
     } else {
-      z = -kHighsInf;  // propagation-only, feasible: no numeric bound
+      z = -kHighsInf;  // LP skipped (aborted direction) or unavailable: no bound
     }
     dom.backtrack();
-    if (use_lp) lp->flushDomain(dom);
+    if (use_lp && lp_allowed) lp->flushDomain(dom);
     return z;
   };
   // Apply a decided side globally (record it + cascade its propagation). Sets
   // `proved` if the decision makes the domain infeasible (root closure).
   auto applyDecision = [&](const HighsDomainChange& side) {
     out.push_back(side);
+    // Live streaming (HBS_PROBE_STREAM): the background side-probe publishes each
+    // fixing to bgprobe_queue_ the moment it is found, so the main tree thread
+    // applies it at its next coordination point instead of waiting for the whole
+    // pass to finish. Globally valid + cutoff-monotone, so safe to inject anytime.
+    if (stream_live) {
+      std::lock_guard<std::mutex> lk(bgprobe_mutex_);
+      bgprobe_queue_.push_back(side);
+    }
     dom.changeBound(side, HighsDomain::Reason::unspecified());
     if (!dom.infeasible()) dom.propagate();
     if (dom.infeasible()) proved = true;
@@ -1254,6 +1264,29 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     }
     return false;
   };
+  // Value-ordered explore-then-commit (HBS_PROBE_ADAPT, default on): each of the
+  // two forced sides -- A (force the dual lambda=0) and B (force the primal
+  // s=0/row active) -- runs an INDEPENDENT yield-stall armed from the FIRST
+  // probe (unlike stallCheck, which only arms after the first decision and so
+  // scans everything on zero-decision instances). Because pairs are scanned in
+  // descending |root-LP-value| order, `stall_limit` consecutive misses on the
+  // highest-value pairs is sound evidence the side is unproductive: abort it
+  // (fall back to propagation-only, which is cheap and preserves root closure)
+  // and stop spending LP solves on it. When both sides of a loop are aborted,
+  // the loop breaks. A refutation revives a side. Skipping only ever forgoes a
+  // valid fixing (larger tree) -- never a wrong one -- so correctness holds
+  // regardless of stall_limit; stall_limit is the pre-existing generic constant,
+  // not tuned to the benchmark.
+  static const bool adapt = [] {
+    const char* p = std::getenv("HBS_PROBE_ADAPT");
+    return p ? std::atoi(p) != 0 : true;
+  }();
+  size_t missA_c = 0, missB_c = 0;      // column-loop per-side consecutive misses
+  bool abortA_c = false, abortB_c = false;
+  auto updateSide = [&](bool refuted, bool did_lp, size_t& miss, bool& aborted) {
+    if (refuted) { miss = 0; aborted = false; }
+    else if (did_lp && ++miss >= stall_limit) aborted = true;
+  };
   for (size_t ii = 0; ii < order.size() && !proved; ++ii) {
     if (cancel.load(std::memory_order_relaxed)) break;
     const size_t i = order[ii];
@@ -1267,9 +1300,11 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     // (root closure) even when neither fixing propagates to infeasibility --
     // the case single-sided probing misses. Exactly one side >= cutoff refutes
     // it, so its opposite is decided.
-    const double zA = evalSide({0.0, lam, HighsBoundType::kUpper});
+    const bool doA = !adapt || !abortA_c;   // LP-probe A unless that side aborted
+    const bool doB = !adapt || !abortB_c;
+    const double zA = evalSide({0.0, lam, HighsBoundType::kUpper}, doA);
     if (cancel.load(std::memory_order_relaxed)) break;
-    const double zB = evalSide({0.0, s, HighsBoundType::kUpper});
+    const double zB = evalSide({0.0, s, HighsBoundType::kUpper}, doB);
     const bool rA = zA >= cutoff, rB = zB >= cutoff;
     if (rA && rB) {
       proved = true;
@@ -1280,7 +1315,13 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     else if (rB)
       applyDecision({0.0, lam, HighsBoundType::kUpper});
     if (proved) break;
-    if (stallCheck()) break;
+    if (adapt) {
+      updateSide(rA, doA, missA_c, abortA_c);
+      updateSide(rB, doB, missB_c, abortB_c);
+      if (abortA_c && abortB_c) break;   // both column-loop sides unproductive
+    } else if (stallCheck()) {
+      break;
+    }
   }
   // Row-pin decisions change global ROW bounds. The serial root probe applies
   // them directly to the live domain, so it only pins while the tree is empty
@@ -1292,6 +1333,8 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   const bool allow_row_pins =
       (mode & 2) &&
       (force_row_pins || num_nodes == num_nodes_before_run || (mode & 16));
+  size_t missA_r = 0, missB_r = 0;      // row-loop per-side consecutive misses
+  bool abortA_r = false, abortB_r = false;
   for (size_t i = 0; i < row_pairs.size() && allow_row_pins && !proved; ++i) {
     if (cancel.load(std::memory_order_relaxed)) break;
     const HighsInt row = row_pairs[i].first;
@@ -1310,9 +1353,11 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       continue;  // ranged: ambiguous side
     // side A forces lambda=0 (opposite = the row pin), side B forces the pin
     // (opposite lambda=0); closure/decision logic mirrors the column pairs.
-    const double zA = evalSide({0.0, lam, HighsBoundType::kUpper});
+    const bool doA = !adapt || !abortA_r;
+    const bool doB = !adapt || !abortB_r;
+    const double zA = evalSide({0.0, lam, HighsBoundType::kUpper}, doA);
     if (cancel.load(std::memory_order_relaxed)) break;
-    const double zB = evalSide(pin);
+    const double zB = evalSide(pin, doB);
     const bool rA = zA >= cutoff, rB = zB >= cutoff;
     if (rA && rB) {
       proved = true;
@@ -1323,7 +1368,13 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     else if (rB)
       applyDecision({0.0, lam, HighsBoundType::kUpper});
     if (proved) break;
-    if (stallCheck()) break;
+    if (adapt) {
+      updateSide(rA, doA, missA_r, abortA_r);
+      updateSide(rB, doB, missB_r, abortB_r);
+      if (abortA_r && abortB_r) break;   // both row-loop sides unproductive
+    } else if (stallCheck()) {
+      break;
+    }
   }
   if (std::getenv("HBS_PROBE_TRACE"))
     fprintf(stderr,
@@ -1367,16 +1418,26 @@ void HighsMipSolverData::backgroundProbeLoop(HighsDomain& dom,
     if (cutoff < last_cutoff || sweep_again) {
       last_cutoff = cutoff;
       std::vector<HighsDomainChange> found;
+      // Publish each fixing live (inside probePass) as it is found rather than
+      // batching the whole sweep to the queue at pass-end, so the main tree
+      // thread prunes on them during search instead of after the pass. Default
+      // ON for the background probe (j>=2); HBS_PROBE_STREAM=0 reverts to batch.
+      static const bool stream = [] {
+        const char* p = std::getenv("HBS_PROBE_STREAM");
+        return p ? std::atoi(p) != 0 : true;
+      }();
       const bool proved = probePass(dom, &lp, cutoff, order, stall_limit,
                                     bgprobe_cancel_, /*seed_pseudocost=*/false,
-                                    /*force_row_pins=*/true, found);
+                                    /*force_row_pins=*/true, found, stream);
       sweep_again = !found.empty();
       if (!found.empty()) {
         if (std::getenv("HBS_PROBE_TRACE"))
-          fprintf(stderr, "[probe-bg] sweep found %zu fixings (cutoff=%g)\n",
-                  found.size(), cutoff);
-        std::lock_guard<std::mutex> lk(bgprobe_mutex_);
-        for (const auto& d : found) bgprobe_queue_.push_back(d);
+          fprintf(stderr, "[probe-bg] sweep found %zu fixings (cutoff=%g)%s\n",
+                  found.size(), cutoff, stream ? " [streamed live]" : "");
+        if (!stream) {  // streaming already pushed each fixing as it was found
+          std::lock_guard<std::mutex> lk(bgprobe_mutex_);
+          for (const auto& d : found) bgprobe_queue_.push_back(d);
+        }
       }
       if (proved) {
         bgprobe_proved_.store(true, std::memory_order_relaxed);
