@@ -157,27 +157,67 @@ void HighsSdProjectedCuts::separateLpSolution(
     HighsInt k;                    // link index (refiner key)
     double u_val, w_val;
     double ulo, uhi, wlo, whi;
+    // compl-substituted candidate data (v = D_i y at the point, boxed);
+    // meaningful only when lk->has_compl_form
+    double v_val = 0.0, vlo = 0.0, vhi = 0.0;
     double est;                    // chosen estimator value at the point
   };
-  auto chooseEst = [&](const LinkEval& e) -> double {
+  // Chosen-candidate coefficients: contribution = u_coeff*u + w_scale*w +
+  // v_scale*v + cconst, where u/w/v are the link's multiplier, expr and
+  // expr2 (D_i y) values.  Used for both the value (evaluation/refine) and
+  // the assembly, so the enumeration cannot drift between the two.
+  struct Cand {
+    double value;
+    double u_coeff, w_scale, v_scale, cconst;
+  };
+  auto chooseCand = [&](const LinkEval& e) -> Cand {
     if (over) {
-      const bool h1 = e.uhi < kHighsInf && e.wlo > -kHighsInf;
-      const bool h2 = e.ulo > -kHighsInf && e.whi < kHighsInf;
-      if (!h1 && !h2) return kHighsInf;  // no valid overestimator
-      const double v1 =
-          h1 ? e.uhi * e.w_val + e.wlo * e.u_val - e.uhi * e.wlo : kHighsInf;
-      const double v2 =
-          h2 ? e.whi * e.u_val + e.ulo * e.w_val - e.ulo * e.whi : kHighsInf;
-      return std::min(v1, v2);
+      Cand best{kHighsInf, 0, 0, 0, 0};
+      auto consider = [&](bool ok, double u_coeff, double w_scale,
+                          double v_scale, double cconst) {
+        if (!ok) return;
+        const double val = u_coeff * e.u_val + w_scale * e.w_val +
+                           v_scale * e.v_val + cconst;
+        if (val < best.value) best = {val, u_coeff, w_scale, v_scale, cconst};
+      };
+      // Classic McCormick facets of z = u*w:
+      //   OE1 = uhi*w + wlo*u - uhi*wlo,  OE2 = ulo*w + whi*u - ulo*whi
+      consider(e.uhi < kHighsInf && e.wlo > -kHighsInf, e.wlo, e.uhi, 0.0,
+               -e.uhi * e.wlo);
+      consider(e.ulo > -kHighsInf && e.whi < kHighsInf, e.whi, e.ulo, 0.0,
+               -e.ulo * e.whi);
+      // Compl-substituted candidates: at bilevel-feasible points
+      // z = b*u - u*v (v = D_i y), so overestimating z means
+      // UNDERestimating u*v:  UE1 = ulo*v + vlo*u - ulo*vlo,
+      // UE2 = uhi*v + vhi*u - uhi*vhi.  Validity of the aggregated cut is
+      // claimed only at bilevel-feasible points, so candidates valid THERE
+      // are admissible.  Empty expr2 (D_i = 0) gives v = vlo = vhi = 0 and
+      // the exact candidate z = b*u.
+      if (e.lk->has_compl_form) {
+        const double b = e.lk->compl_b;
+        consider(e.ulo > -kHighsInf && e.vlo > -kHighsInf, b - e.vlo, 0.0,
+                 -e.ulo, e.ulo * e.vlo);
+        consider(e.uhi < kHighsInf && e.vhi < kHighsInf, b - e.vhi, 0.0,
+                 -e.uhi, e.uhi * e.vhi);
+      }
+      return best;
     }
-    const bool h1 = e.ulo > -kHighsInf && e.wlo > -kHighsInf;
-    const bool h2 = e.uhi < kHighsInf && e.whi < kHighsInf;
-    if (!h1 && !h2) return -kHighsInf;  // no valid underestimator
-    const double v1 =
-        h1 ? e.ulo * e.w_val + e.wlo * e.u_val - e.ulo * e.wlo : -kHighsInf;
-    const double v2 =
-        h2 ? e.uhi * e.w_val + e.whi * e.u_val - e.uhi * e.whi : -kHighsInf;
-    return std::max(v1, v2);
+    // Underestimator mode (legacy A/B): classic facets only.
+    Cand best{-kHighsInf, 0, 0, 0, 0};
+    auto consider = [&](bool ok, double u_coeff, double w_scale,
+                        double cconst) {
+      if (!ok) return;
+      const double val = u_coeff * e.u_val + w_scale * e.w_val + cconst;
+      if (val > best.value) best = {val, u_coeff, w_scale, 0.0, cconst};
+    };
+    consider(e.ulo > -kHighsInf && e.wlo > -kHighsInf, e.wlo, e.ulo,
+             -e.ulo * e.wlo);
+    consider(e.uhi < kHighsInf && e.whi < kHighsInf, e.whi, e.uhi,
+             -e.uhi * e.whi);
+    return best;
+  };
+  auto chooseEst = [&](const LinkEval& e) -> double {
+    return chooseCand(e).value;
   };
 
   // Row-mode: the carrier rows are MODEL rows of the solving LP, so their
@@ -264,6 +304,30 @@ void HighsSdProjectedCuts::separateLpSolution(
     if (link.expr_lb > e.wlo) e.wlo = link.expr_lb;
     if (refiner) e.whi = std::min(e.whi, refiner->exprUb(e.k));
 
+    // Compl-substituted candidate data: v = D_i y at the point, boxed from
+    // the live domain (+ shift), merged with the template bounds.
+    if (link.has_compl_form) {
+      for (size_t k = 0; k < link.expr2_index.size(); ++k) {
+        const HighsInt c = link.expr2_index[k];
+        if (c < 0 || c >= numCol) return;
+        const double a = link.expr2_value[k];
+        const double lo_t = a > 0 ? a * clo[c] : a * cup[c];
+        const double hi_t = a > 0 ? a * cup[c] : a * clo[c];
+        e.vlo = (std::abs(lo_t) >= kHighsInf || std::abs(e.vlo) >= kHighsInf)
+                    ? -kHighsInf : e.vlo + lo_t;
+        e.vhi = (std::abs(hi_t) >= kHighsInf || std::abs(e.vhi) >= kHighsInf)
+                    ? kHighsInf : e.vhi + hi_t;
+        e.v_val += a * sol.col_value[c];
+      }
+      if (link.expr2_shift != 0.0) {
+        if (e.vlo > -kHighsInf) e.vlo += link.expr2_shift;
+        if (e.vhi < kHighsInf) e.vhi += link.expr2_shift;
+        e.v_val += link.expr2_shift;
+      }
+      if (link.expr2_ub < e.vhi) e.vhi = link.expr2_ub;
+      if (link.expr2_lb > e.vlo) e.vlo = link.expr2_lb;
+    }
+
     // u is the ORIGINAL multiplier value; mapped templates recover it as
     // u_scale * z[u_col] (scale 1 elsewhere).  Domain box scales (and
     // swaps for negative scale) before merging the original-space
@@ -347,40 +411,13 @@ void HighsSdProjectedCuts::separateLpSolution(
   }
   for (const LinkEval& e : evals) {
     const auto& link = *e.lk;
-    // Per chosen estimator: contribution = w_scale*w + u_coeff*u + cterm,
-    // matching chooseEst's value branches exactly.
-    //   over : OE1 = uhi*w + wlo*u - uhi*wlo   OE2 = ulo*w + whi*u - ulo*whi
-    //   under: UE1 = ulo*w + wlo*u - ulo*wlo   UE2 = uhi*w + whi*u - uhi*whi
-    // (An earlier version of the over/OE1 branch had w_scale and u_coeff
-    // swapped; it never fired at the root -- OE1 needs a finite u upper
-    // bound -- but would have assembled an invalid cut at nodes once
-    // redcost fixing bounded a lambda.)
-    double w_scale, u_coeff, cterm;
-    if (over) {
-      const bool h1 = e.uhi < kHighsInf && e.wlo > -kHighsInf;
-      const bool h2 = e.ulo > -kHighsInf && e.whi < kHighsInf;
-      const double v1 =
-          h1 ? e.uhi * e.w_val + e.wlo * e.u_val - e.uhi * e.wlo : kHighsInf;
-      const double v2 =
-          h2 ? e.whi * e.u_val + e.ulo * e.w_val - e.ulo * e.whi : kHighsInf;
-      if (h1 && (!h2 || v1 <= v2)) {
-        w_scale = e.uhi; u_coeff = e.wlo; cterm = -e.uhi * e.wlo;
-      } else {
-        w_scale = e.ulo; u_coeff = e.whi; cterm = -e.ulo * e.whi;
-      }
-    } else {
-      const bool h1 = e.ulo > -kHighsInf && e.wlo > -kHighsInf;
-      const bool h2 = e.uhi < kHighsInf && e.whi < kHighsInf;
-      const double v1 =
-          h1 ? e.ulo * e.w_val + e.wlo * e.u_val - e.ulo * e.wlo : -kHighsInf;
-      const double v2 =
-          h2 ? e.uhi * e.w_val + e.whi * e.u_val - e.uhi * e.whi : -kHighsInf;
-      if (h1 && (!h2 || v1 >= v2)) {
-        w_scale = e.ulo; u_coeff = e.wlo; cterm = -e.ulo * e.wlo;
-      } else {
-        w_scale = e.uhi; u_coeff = e.whi; cterm = -e.uhi * e.whi;
-      }
-    }
+    // Re-derive the chosen candidate through the SAME enumeration used for
+    // evaluation (chooseCand), so value and assembly cannot drift.  (An
+    // earlier hand-written OE1 assembly had the w/u coefficients swapped;
+    // it never fired at the root -- OE1 needs a finite u upper bound --
+    // but would have assembled an invalid node cut once redcost fixing
+    // bounded a lambda.)
+    const Cand cand = chooseCand(e);
     // w is the ORIGINAL expr value.  In row mode the model row carries the
     // presolved form (w = row form + expr_shift), so w_scale*w expands to
     // w_scale*(row coefficients) plus the constant w_scale*expr_shift.
@@ -390,14 +427,20 @@ void HighsSdProjectedCuts::separateLpSolution(
       const double* vals_r;
       mip.mipdata_->getRow(link.expr_row, len, inds_r, vals_r);
       for (HighsInt k = 0; k < len; ++k)
-        coeff[inds_r[k]] += w_scale * vals_r[k];
-      constant += cterm + w_scale * link.expr_shift;
+        coeff[inds_r[k]] += cand.w_scale * vals_r[k];
     } else {
       for (size_t k = 0; k < link.expr_index.size(); ++k)
-        coeff[link.expr_index[k]] += w_scale * link.expr_value[k];
-      constant += cterm + w_scale * link.expr_shift;
+        coeff[link.expr_index[k]] += cand.w_scale * link.expr_value[k];
     }
-    coeff[link.u_col] += u_coeff * link.u_scale;
+    constant += cand.cconst + cand.w_scale * link.expr_shift;
+    // v = expr2 form (+ shift), only ever nonzero-scaled in over mode with
+    // a compl-substituted candidate chosen.
+    if (cand.v_scale != 0.0) {
+      for (size_t k = 0; k < link.expr2_index.size(); ++k)
+        coeff[link.expr2_index[k]] += cand.v_scale * link.expr2_value[k];
+      constant += cand.v_scale * link.expr2_shift;
+    }
+    coeff[link.u_col] += cand.u_coeff * link.u_scale;
   }
 
   // Cut LHS = coeff'v + constant.  Pool stores a'v <= rhs.

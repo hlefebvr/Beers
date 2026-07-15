@@ -116,6 +116,23 @@ class HighsLp {
     // lambda = u_scale * z[u_col] (+ any constant part folded into the base
     // form by remapSdTemplate).  1.0 for all other modes.
     double u_scale = 1.0;
+    // Complementarity-substituted estimator data (row-slicing links only):
+    // from row i (C_i x + D_i y +- s_i = b_i) and lambda_i*s_i = 0 at every
+    // bilevel-feasible point,  z_i = lambda_i*(C_i x) = b_i*lambda_i -
+    // lambda_i*(D_i y)  THERE -- which is where cut validity is claimed.
+    // Overestimating z_i then means UNDERestimating lambda_i*(D_i y), giving
+    // two extra McCormick candidates per link that chooseEst mixes freely
+    // with the classic facets (candidate-dropping is always sound; only
+    // TERM-dropping is not).  expr2 = D_i y; empty expr2 with
+    // has_compl_form=true is the D_i=0 case, where z_i = b_i*lambda_i
+    // exactly (zero overestimation error).
+    bool has_compl_form = false;
+    double compl_b = 0.0;
+    std::vector<HighsInt> expr2_index;
+    std::vector<double> expr2_value;
+    double expr2_lb = -kHighsInf;
+    double expr2_ub = kHighsInf;
+    double expr2_shift = 0.0;
   };
   // Dynamic bound refiner for the SD projected cuts: implemented by the
   // bilevel wrapper, which owns the warm-basis separation LP.  The separator
@@ -153,6 +170,15 @@ class HighsLp {
     // (at feasible points).
     HighsInt base_row = -1;   // -1: column-list mode
     double base_shift = 0.0;  // original base value = row form + shift
+    // Column-slicing links (second channel): the SAME bilinear block
+    // lambda'Cx re-sliced per LEADER column,  sum_j (C_.j' lambda) * x_j,
+    // with u = x_j (tightly boxed, e.g. [0,1]) and expr = C_.j' lambda over
+    // the dual columns.  A different PARTITION of the same sum, so it
+    // cannot be mixed per-term with `links`; it yields its own aggregated
+    // cut, separated in parallel.  Empty when the channel is unavailable
+    // (e.g. a leader column's recovery broke under presolve -- dropping a
+    // column TERM would be unsound, so the whole channel is dropped).
+    std::vector<HighsSdLink> col_links;
     // Column-list mode with presolve ON: remapSdTemplate pushes the
     // original-space forms through the affine postsolve map
     // (HighsPostsolveStack::buildAffinePrimalMap) into presolved-space

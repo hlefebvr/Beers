@@ -189,9 +189,10 @@ namespace highs::bilevel
                                                    options.threads());
         }
 
-        // PADM root heuristic: runs after root-node evaluation via the
-        // HiGHS user-solution callback, warm-started from the root LP point,
-        // and injects a first incumbent for the B&B.
+        // Root heuristics (PADM, greedy, LP-point rounding): run after
+        // root-node evaluation via the HiGHS user-solution callback,
+        // warm-started from the root LP point; the manager injects the best
+        // candidate as a first incumbent for the B&B.
         {
           typename Problem::Padm_Root_Options padm_opts;
           padm_opts.mode            = options.padm_mode();
@@ -207,7 +208,7 @@ namespace highs::bilevel
           padm_opts.node_freq       = options.padm_node_freq();
           padm_opts.node_min_depth  = options.padm_node_min_depth();
           padm_opts.node_pattern    = options.padm_node_pattern();
-          problem_.setup_padm_root_heuristic(padm_opts);
+          problem_.setup_root_heuristics(padm_opts);
         }
 
         visitor.initialization_end(*this);

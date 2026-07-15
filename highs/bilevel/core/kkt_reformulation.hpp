@@ -10,6 +10,7 @@
 #ifndef HIGHS_BILEVEL_KKT_REFORMULATION_CCT
 #define HIGHS_BILEVEL_KKT_REFORMULATION_CCT 1
 
+#include <algorithm>
 #include <map>
 #include <vector>
 #include <utility>
@@ -50,6 +51,7 @@
 #include <bilevel/data/variable_vector.hpp>
 #include <bilevel/core/strategy_cuts.hpp>
 #include <bilevel/core/bilevel_greedy.hpp>
+#include <bilevel/core/bilevel_rounding.hpp>
 #include <bilevel/padm/padm_reformulation.hpp>
 #include <bilevel/padm/padm_heuristic.hpp>
 #include <bilevel/padm/padm_portfolio.hpp>
@@ -187,7 +189,7 @@ namespace highs::bilevel
         , first_ub_slack_var_idx_(0)
         , first_aux_var_idx_(0)
         , has_lin_sd_(false)
-        , padm_done_(false)
+        , heur_root_done_(false)
         , relaxation_mode_(relaxation_mode)
       {
         ::highs::bilevel::util::hgs_init(model_);
@@ -541,8 +543,12 @@ namespace highs::bilevel
         bool  node_pattern    = false;    //< node runs fix the node point's pattern
       };
 
+      // Root-heuristic manager setup: registers the single user-solution
+      // callback under which every root heuristic (PADM portfolio, greedy
+      // follower-response, LP-point rounding) runs as an isolated peer; the
+      // manager collects their candidates and injects the best one.
       void
-      setup_padm_root_heuristic(const Padm_Root_Options& opts)
+      setup_root_heuristics(const Padm_Root_Options& opts)
       {
         // Greedy follower-response heuristic, peer of PADM.  Thread policy:
         //   j == 1 : PADM only (greedy off) -- no spare thread to run it on.
@@ -554,7 +560,13 @@ namespace highs::bilevel
           if (std::atoi(g) == 0)
             greedy_enabled_ = false;
 
-        if (opts.mode == 0 && !greedy_enabled_)
+        // LP-point rounding (side-fix + polish), the cheapest peer: one
+        // warm LP per root point.  HBS_ROUND=0 opts out.
+        rounding_enabled_ = true;
+        if (const char* r = std::getenv("HBS_ROUND"))
+          rounding_enabled_ = std::atoi(r) != 0;
+
+        if (opts.mode == 0 && !greedy_enabled_ && !rounding_enabled_)
           return;
         if (relaxation_mode_ != RelaxationMode::LP_LP)
           {
@@ -563,6 +575,8 @@ namespace highs::bilevel
             if (greedy_enabled_)
               std::cout << "[greedy-root] disabled (requires lp-lp "
                            "relaxation)\n";
+            greedy_enabled_ = false;
+            rounding_enabled_ = false;
             return;
           }
         padm_opts_ = opts;
@@ -595,7 +609,7 @@ namespace highs::bilevel
                  HighsCallbackInput* data_in, void*)
           {
             if (callback_type == kCallbackMipUserSolution)
-              padm_callback(data_out, data_in);
+              heuristics_callback(data_out, data_in);
           },
           nullptr);
         highs.startCallback(kCallbackMipUserSolution);
@@ -859,11 +873,74 @@ namespace highs::bilevel
             // carrier rows.  Mode 1 (legacy) keeps original indices and
             // requires presolve OFF (the configure gate keys on
             // sd_template_legacy_installed_).
-            ::highs::bilevel::util::hgs_set_sd_template(model_, base_idx,
-                                  base_val, Real(0.0), link_u,
-                                  link_expr_idx, link_expr_val, link_expr_lb,
-                                  link_expr_ub, link_u_lb, link_u_ub, refiner,
-                                  /*presolve_transform=*/sd_mode == 4);
+            HighsLp::HighsSdTemplate t;
+            t.presolve_transform = sd_mode == 4;
+            t.refiner = refiner;
+            t.base_const = Real(0.0);
+            t.base_index.assign(base_idx.begin(), base_idx.end());
+            t.base_value.assign(base_val.begin(), base_val.end());
+            // Channel-A links (row slicing), with the compl-substituted
+            // estimator data:  z_i = b_i*lambda_i - lambda_i*(D_i y)  at
+            // every bilevel-feasible point (lambda_i*s_i = 0 there).
+            std::vector<Sparse_Vector> D_rows(data_.ll_num_primal_constraints);
+            for (Count p = 0; p < data_.D.num_nonzeros(); ++p)
+              D_rows[data_.D.row(p) - data_.ul_num_primal_constraints]
+                .add_entry(data_.D.col(p), data_.D.value(p));
+            Real_Vector b_of(data_.ll_num_primal_constraints, Real(0.0));
+            for (Count p = 0; p < data_.b.num_nonzeros(); ++p)
+              b_of[data_.b.index(p) - data_.ul_num_primal_constraints] =
+                data_.b.value(p);
+            {
+              // link position -> lower-level constraint index: rebuild the
+              // same skip-empty-C-row order used for link_u above.
+              std::size_t li = 0;
+              for (Index p = 0; p < data_.ll_num_primal_constraints; ++p)
+                {
+                  if (C_rows[p].num_nonzeros() == 0) continue;
+                  HighsLp::HighsSdLink lk;
+                  lk.u_col = (HighsInt)link_u[li];
+                  lk.expr_index.assign(link_expr_idx[li].begin(),
+                                       link_expr_idx[li].end());
+                  lk.expr_value.assign(link_expr_val[li].begin(),
+                                       link_expr_val[li].end());
+                  lk.expr_lb = link_expr_lb[li];
+                  lk.expr_ub = link_expr_ub[li];
+                  lk.u_lb = link_u_lb[li];
+                  lk.u_ub = link_u_ub[li];
+                  lk.has_compl_form = true;
+                  lk.compl_b = b_of[p];
+                  lk.expr2_index.assign(D_rows[p].indices().begin(),
+                                        D_rows[p].indices().end());
+                  lk.expr2_value.assign(D_rows[p].values().begin(),
+                                        D_rows[p].values().end());
+                  t.links.push_back(std::move(lk));
+                  ++li;
+                }
+            }
+            // Channel-B links (column slicing): u = leader x_j, expr =
+            // C_.j' lambda over the dual columns.  Bounds are left to the
+            // live domain box (x_j is tightly boxed; the dual-form bounds
+            // improve via the refiner's dual-block OBBT).
+            {
+              std::map<Index, Sparse_Vector> C_cols;
+              for (Count p = 0; p < data_.C.num_nonzeros(); ++p)
+                C_cols[data_.C.col(p)].add_entry(
+                    Index(data_.num_primal_vars +
+                          (data_.C.row(p) - data_.ul_num_primal_constraints)),
+                    data_.C.value(p));
+              for (const auto& [j, form] : C_cols)
+                {
+                  HighsLp::HighsSdLink lk;
+                  lk.u_col = (HighsInt)j;
+                  lk.expr_index.assign(form.indices().begin(),
+                                       form.indices().end());
+                  lk.expr_value.assign(form.values().begin(),
+                                       form.values().end());
+                  t.col_links.push_back(std::move(lk));
+                }
+            }
+            ::highs::bilevel::util::hgs_check(model_.setSdTemplate(t),
+                                              "setSdTemplate");
             if (sd_mode != 4) sd_template_legacy_installed_ = true;
           }
         else
@@ -2461,42 +2538,63 @@ namespace highs::bilevel
       // always-quiet heuristic as the root run.
       using Padm_Node_Solver = Padm_Solver;
 
+      // A root-heuristic candidate as the manager sees it: each heuristic
+      // computes in isolation (no data_in access) and returns one of these;
+      // the manager compares objectives and performs the single injection.
+      // Either (xy, duals) -- assembled/gated through inject_padm_point --
+      // or a full original-space vector `full` handed to setSolution
+      // verbatim (used by heuristics whose point already satisfies every
+      // model row to LP tolerance, e.g. the rounding polish LP).
+      struct Heur_Candidate
+      {
+        const char* tag = "";
+        bool found = false;
+        Real obj = Real(1e300);
+        Real secs = Real(0);
+        Real_Vector xy, duals, full;
+      };
+
       void
-      padm_callback(const HighsCallbackOutput* data_out,
-                      HighsCallbackInput* data_in)
+      heuristics_callback(const HighsCallbackOutput* data_out,
+                          HighsCallbackInput* data_in)
       {
         const auto origin = data_out->external_solution_query_origin;
         if (origin == kExternalMipSolutionQueryOriginEvaluateRootNode4)
           {
             // root run: once (a restart re-fires this origin)
-            if (padm_done_)
+            if (heur_root_done_)
               return;
-            padm_done_ = true;
+            heur_root_done_ = true;
             stratcut_diag("root", data_out);
             root_best_obj_ = Real(1e300);
             heur_results_.clear();
-            // Middle-layer best-picker: greedy COMPUTES concurrently with PADM
-            // (own follower LP / own thread, no data_in access), PADM injects
-            // and records its objective, then -- under setSolution's last-wins
-            // semantics -- greedy overwrites the buffer only if strictly
-            // better.  A single setSolution reaches the B&B with the best of
-            // the two.  HBS_GREEDY_PARALLEL=0 forces sequential.
+            // Each peer COMPUTES in isolation (own models / own thread, no
+            // data_in access): greedy and rounding overlap the PADM
+            // portfolio on side threads, the manager then collects all
+            // candidates and injects the best through one setSolution.
+            // HBS_GREEDY_PARALLEL=0 forces the side lanes sequential.
             bool parallel = true;
             if (const char* p = std::getenv("HBS_GREEDY_PARALLEL"))
               parallel = std::atoi(p) != 0;
+            std::vector<Heur_Candidate> cands;
             {
               // silence native PADM solver output; each heuristic records its
               // result, and one aggregated table is printed below.
               Cout_Silencer silence;
               std::future<bool> gfut;
+              std::future<Heur_Candidate> rfut;
               greedy_cancel_.store(false);
               if (greedy_enabled_ && parallel)
                 gfut = std::async(std::launch::async,
                                   [this, data_out]
                                   { return greedy_compute_root(data_out); });
+              if (rounding_enabled_ && parallel)
+                rfut = std::async(std::launch::async,
+                                  [this, data_out]
+                                  { return rounding_compute_root(data_out); });
 
               if (padm_opts_.mode != 0)
-                padm_run_root(data_out, data_in);
+                cands.push_back(padm_run_root(data_out));
 
               if (greedy_enabled_)
                 {
@@ -2531,10 +2629,51 @@ namespace highs::bilevel
                       catch (const std::exception&) { gfound = false; }
                     }
                   else
-                    gfound = greedy_compute_root(data_out);
-                  greedy_inject_root(data_in, gfound);
+                    {
+                      // sequential still needs a fresh thread: an aux solve
+                      // on the engine thread hits the thread-local
+                      // scheduler mismatch (see polish_candidate)
+                      auto sfut = std::async(std::launch::async,
+                        [this, data_out]
+                        { return greedy_compute_root(data_out); });
+                      try { gfound = sfut.get(); }
+                      catch (const std::exception&) { gfound = false; }
+                    }
+                  cands.push_back(greedy_candidate(gfound));
+                }
+
+              if (rounding_enabled_)
+                {
+                  Heur_Candidate rc;
+                  if (parallel)
+                    {
+                      // bounded by the rounding heuristic's own time cap
+                      try { rc = rfut.get(); }
+                      catch (const std::exception&) {}
+                    }
+                  else
+                    {
+                      auto sfut = std::async(std::launch::async,
+                        [this, data_out]
+                        { return rounding_compute_root(data_out); });
+                      try { rc = sfut.get(); }
+                      catch (const std::exception&) {}
+                    }
+                  heur_results_.push_back(
+                    {"round-root", rc.found, rc.found ? rc.obj : Real(0),
+                     rc.secs});
+                  cands.push_back(std::move(rc));
+
+                  // Candidate polish: decode the side assignment from the
+                  // best candidate's own (KKT-consistent) point and
+                  // re-optimize the leader over that face.  LP(sigma)
+                  // contains the candidate, so this is feasible by
+                  // construction and can only improve -- the polish frees
+                  // x where the source heuristic had it pinned.
+                  cands.push_back(polish_candidate(cands, data_out));
                 }
             }
+            inject_best(cands, data_in);
             print_heuristics_table();
           }
         else if (origin == kExternalMipSolutionQueryOriginDive)
@@ -2545,6 +2684,134 @@ namespace highs::bilevel
             stratcut_diag("node", data_out);
             padm_run_node(data_out, data_in);
           }
+      }
+
+      // Manager injection: try candidates best-objective-first until one
+      // passes the injection gates; setSolution is called exactly once.
+      void
+      inject_best(std::vector<Heur_Candidate>& cands,
+                  HighsCallbackInput* data_in)
+      {
+        std::sort(cands.begin(), cands.end(),
+                  [](const Heur_Candidate& a, const Heur_Candidate& b)
+                  { return a.obj < b.obj; });
+        for (const Heur_Candidate& c : cands)
+          {
+            if (!c.found)
+              continue;
+            bool injected;
+            if (!c.full.empty())
+              injected = data_in->setSolution(HighsInt(c.full.size()),
+                                              c.full.data())
+                         == HighsStatus::kOk;
+            else
+              injected = inject_padm_point(c.xy, c.duals, data_in, c.tag);
+            if (injected)
+              {
+                root_best_obj_ = c.obj;
+                return;
+              }
+          }
+      }
+
+      // Polish every found candidate: assemble its full KKT vector, decode
+      // sigma from it (argmin -- exact on a KKT-consistent point) and solve
+      // LP(sigma); keep the best strict improvement over the incumbent
+      // candidate set.  Main thread, after all compute futures.
+      Heur_Candidate
+      polish_candidate(const std::vector<Heur_Candidate>& cands,
+                       const HighsCallbackOutput* data_out)
+      {
+        Heur_Candidate pc;
+        pc.tag = "[round-polish]";
+        Real best_obj = Real(1e300);
+        for (const auto& c : cands)
+          if (c.found)
+            best_obj = std::min(best_obj, c.obj);
+        if (best_obj >= Real(1e300))
+          return pc;
+        if (!rounding_)
+          rounding_.reset(new rounding::Bilevel_Rounding(
+            model_, compl_pairs_, compl_row_pairs_));
+
+        Real cap = Real(5);
+        if (const char* s = std::getenv("HBS_ROUND_SECS"))
+          cap = Real(std::atof(s));
+        cap = std::max(Real(1),
+          std::min(cap, padm_opts_.bnb_time_limit - data_out->running_time));
+
+        const auto t0 = std::chrono::steady_clock::now();
+        for (const auto& c : cands)
+          {
+            if (!c.found)
+              continue;
+            const Real_Vector vec = c.full.empty()
+              ? assemble_kkt_solution(c.xy, c.duals)
+              : c.full;
+            // NEVER solve an aux Highs on the engine's thread: its
+            // thread-local scheduler handle is the engine's j-thread
+            // executor and a threads=1 instance errors against it
+            // ("global scheduler has already been initialized").  A fresh
+            // thread gets its own thread-local executor (this is also why
+            // the greedy/rounding async lanes are safe).
+            auto fut = std::async(std::launch::async,
+              [&] { return rounding_->run(vec, cap,
+                                          /*kkt_consistent=*/true); });
+            bool ok = false;
+            try { ok = fut.get(); }
+            catch (const std::exception&) {}
+            if (!ok)
+              continue;
+            const Real obj = rounding_->best_obj();
+            const Real tol =
+              Real(1e-6) * std::max(Real(1), std::fabs(best_obj));
+            // only worth keeping when it strictly improves on everything
+            // already found (its source face optimum included)
+            if (obj < best_obj - tol && obj < pc.obj)
+              {
+                pc.found = true;
+                pc.obj = obj;
+                pc.full = rounding_->best_full();
+              }
+          }
+        pc.secs = std::chrono::duration<Real>(
+          std::chrono::steady_clock::now() - t0).count();
+        heur_results_.push_back(
+          {"round-polish", pc.found, pc.found ? pc.obj : Real(0), pc.secs});
+        return pc;
+      }
+
+      // Rounding compute step (thread-safe: reads data_out / model_ /
+      // the pair lists, owns its polish LP; never touches data_in, model_
+      // mutably, or heur_results_ -- the manager records the result).
+      Heur_Candidate
+      rounding_compute_root(const HighsCallbackOutput* data_out)
+      {
+        Heur_Candidate c;
+        c.tag = "[round-root]";
+        const auto t0 = std::chrono::steady_clock::now();
+        if (Dimension(data_out->mip_solution.size())
+            != ::highs::bilevel::util::hgs_num_vars(model_))
+          return c;  // no root point published
+        if (!rounding_)
+          rounding_.reset(new rounding::Bilevel_Rounding(
+            model_, compl_pairs_, compl_row_pairs_));
+
+        Real cap = Real(5);
+        if (const char* s = std::getenv("HBS_ROUND_SECS"))
+          cap = Real(std::atof(s));
+        cap = std::max(Real(1),
+          std::min(cap, padm_opts_.bnb_time_limit - data_out->running_time));
+
+        c.found = rounding_->run(data_out->mip_solution, cap);
+        if (c.found)
+          {
+            c.obj = rounding_->best_obj();
+            c.full = rounding_->best_full();
+          }
+        c.secs = std::chrono::duration<Real>(
+          std::chrono::steady_clock::now() - t0).count();
+        return c;
       }
 
       // Diagnostic (HBS_STRATCUT_DIAG): report the strategy-value family cut
@@ -2581,12 +2848,13 @@ namespace highs::bilevel
         if (std::string(where) == "node") ++sc_diag_nodes_;
       }
 
-      void
-      padm_run_root(const HighsCallbackOutput* data_out,
-                      HighsCallbackInput* data_in)
+      Heur_Candidate
+      padm_run_root(const HighsCallbackOutput* data_out)
       {
+        Heur_Candidate cand;
+        cand.tag = "[padm-root]";
         if (Dimension(data_out->mip_solution.size()) != ::highs::bilevel::util::hgs_num_vars(model_))
-          return;  // no root point available
+          return cand;  // no root point available
 
         const Index n_duals = data_.ll_num_primal_constraints
           + data_.ll_num_var_with_lb + data_.ll_num_var_with_ub;
@@ -2689,11 +2957,13 @@ namespace highs::bilevel
             heur_results_.push_back(
               {"padm-root", have_incumbent,
                have_incumbent ? shared.best_ub_ : Real(0), padm_secs});
-            if (!have_incumbent) return;
-            root_best_obj_ = shared.best_ub_;
-            inject_padm_point(shared.solution_1st_, shared.solution_2nd_,
-                                data_in, "[padm-root]");
-            return;
+            if (!have_incumbent) return cand;
+            cand.found = true;
+            cand.obj   = shared.best_ub_;
+            cand.secs  = padm_secs;
+            cand.xy    = shared.solution_1st_;
+            cand.duals = shared.solution_2nd_;
+            return cand;
           }
 
         // persistent: the value-function cut loop may have built the
@@ -2729,7 +2999,7 @@ namespace highs::bilevel
             const Real padm_secs = std::chrono::duration<Real>(
               std::chrono::steady_clock::now() - padm_t0).count();
             heur_results_.push_back({"padm-root", false, Real(0), padm_secs});
-            return;
+            return cand;
           }
 
         const Real padm_secs = std::chrono::duration<Real>(
@@ -2743,10 +3013,14 @@ namespace highs::bilevel
           {"padm-root", have_incumbent,
            have_incumbent ? padm.best_upper_bound() : Real(0), padm_secs});
         if (!have_incumbent)
-          return;
+          return cand;
 
-        root_best_obj_ = padm.best_upper_bound();
-        inject_padm_point(xy, duals, data_in, "[padm-root]");
+        cand.found = true;
+        cand.obj   = padm.best_upper_bound();
+        cand.secs  = padm_secs;
+        cand.xy    = xy;
+        cand.duals = duals;
+        return cand;
       }
 
       // Greedy compute step (thread-safe: reads data_out and data_, solves
@@ -2780,22 +3054,21 @@ namespace highs::bilevel
         return found;
       }
 
-      // Greedy inject step (main thread, after PADM): record its result, then
-      // overwrite the buffer only if greedy strictly beats the best injected
-      // so far this callback (root_best_obj_, i.e. PADM's point).  Resolves
-      // the LL dual-sign convention against strong duality; single setSolution.
-      void
-      greedy_inject_root(HighsCallbackInput* data_in, bool found)
+      // Greedy candidate step (main thread, after the compute future):
+      // record its result and package the point for the manager.  Resolves
+      // the LL dual-sign convention against strong duality.
+      Heur_Candidate
+      greedy_candidate(bool found)
       {
+        Heur_Candidate c;
+        c.tag = "[greedy-root]";
+        c.secs = greedy_secs_;
         if (!greedy_)
-          return;
+          return c;
         const Real obj = found ? greedy_->best_obj() : Real(0);
         heur_results_.push_back({"greedy-root", found, obj, greedy_secs_});
         if (!found)
-          return;
-        if (!(obj < root_best_obj_ - Real(1e-6) * std::max(Real(1),
-                                                            std::fabs(obj))))
-          return;   // PADM's injected point is at least as good; leave it
+          return c;
 
         Real_Vector xy(greedy_->best_primal().begin(),
                        greedy_->best_primal().end());
@@ -2808,8 +3081,11 @@ namespace highs::bilevel
           std::fabs(strong_duality_residual(xy, duals_neg))
             ? duals : duals_neg;
 
-        if (inject_padm_point(xy, d, data_in, "[greedy-root]"))
-          root_best_obj_ = obj;
+        c.found = true;
+        c.obj   = obj;
+        c.xy    = std::move(xy);
+        c.duals = (&d == &duals) ? std::move(duals) : std::move(duals_neg);
+        return c;
       }
 
       // Node-level PADM: re-invoked on the persistent instance from the LP
@@ -3048,7 +3324,7 @@ namespace highs::bilevel
       bool product_triples_registered_ = false;  // z=lambda*(Cx) links registered
       bool sd_template_installed_ = false;        // z-free SD projected-cut template
       bool sd_template_legacy_installed_ = false; // column-list template (presolve off)
-      bool padm_done_;                  // PADM root heuristic already ran
+      bool heur_root_done_;             // root heuristics already ran
       Padm_Root_Options padm_opts_;
       std::unique_ptr<Padm_Problem> padm_problem_;  // persistent across invocations
 
@@ -3062,6 +3338,12 @@ namespace highs::bilevel
       // longer than PADM is abandoned instead of blocking the callback.
       std::atomic<bool> greedy_cancel_{false};
       std::unique_ptr<Greedy_Heuristic> greedy_;
+
+      // LP-point rounding heuristic (side-fix + polish), peer of PADM and
+      // greedy; built lazily at the first root callback (model_ is final
+      // there).  Reuses compl_pairs_/compl_row_pairs_ directly.
+      bool rounding_enabled_ = false;
+      std::unique_ptr<rounding::Bilevel_Rounding> rounding_;
       int  sc_diag_nodes_ = 0;             // strat-cut diagnostic node counter
 
       // One aggregated root-heuristics table instead of per-heuristic spew.

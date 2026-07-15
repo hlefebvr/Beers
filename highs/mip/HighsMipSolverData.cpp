@@ -4298,6 +4298,11 @@ void HighsMipSolverData::remapSdTemplate() {
     for (const auto& lk : src.links) {
       support.push_back(lk.u_col);
       for (HighsInt c : lk.expr_index) support.push_back(c);
+      for (HighsInt c : lk.expr2_index) support.push_back(c);
+    }
+    for (const auto& lk : src.col_links) {
+      support.push_back(lk.u_col);
+      for (HighsInt c : lk.expr_index) support.push_back(c);
     }
     presolve::HighsPostsolveStack::AffinePrimalMap amap;
     if (!postSolveStack.buildAffinePrimalMap(support, amap)) return;
@@ -4391,9 +4396,87 @@ void HighsMipSolverData::remapSdTemplate() {
         out_lk.expr_ub = lk.expr_ub;
         out_lk.u_lb = lk.u_lb;
         out_lk.u_ub = lk.u_ub;
+        // Compl-substituted estimator data: OPTIONAL candidates, so an
+        // unmappable D_i y form just drops them for this link (sound --
+        // unlike term-dropping).
+        if (lk.has_compl_form) {
+          double cst2 = 0.0;
+          if (transformForm(lk.expr2_index, lk.expr2_value,
+                            out_lk.expr2_index, out_lk.expr2_value, cst2)) {
+            out_lk.has_compl_form = true;
+            out_lk.compl_b = lk.compl_b;
+            out_lk.expr2_shift = cst2;
+            out_lk.expr2_lb = lk.expr2_lb;
+            out_lk.expr2_ub = lk.expr2_ub;
+          }
+        }
         out.links.push_back(std::move(out_lk));
         ++links_kept;
       }
+    }
+    // Channel B (column slicing): a different partition of the SAME sum,
+    // so dropping one column term is as unsound as dropping a row term --
+    // any unmappable piece disables the whole channel (channel A survives
+    // independently).  A leader column fixed by presolve contributes
+    // c * (dual form) to this channel's cut only; since the channel shares
+    // the base with channel A, fold-ins cannot be shared -- keep it simple
+    // and require plain affine recoveries, disable otherwise.
+    if (usable && !src.col_links.empty()) {
+      bool col_ok = true;
+      std::vector<HighsLp::HighsSdLink> col_out;
+      double col_base_cst = 0.0;
+      std::map<HighsInt, double> col_base_acc;
+      for (const auto& lk : src.col_links) {
+        auto uit = amap.expr.find(lk.u_col);
+        if (uit == amap.expr.end() || uit->second.poisoned) {
+          col_ok = false;
+          break;
+        }
+        const auto& ue = uit->second;
+        HighsLp::HighsSdLink out_lk;
+        double cst = 0.0;
+        if (!transformForm(lk.expr_index, lk.expr_value, out_lk.expr_index,
+                           out_lk.expr_value, cst)) {
+          col_ok = false;
+          break;
+        }
+        if (ue.lin.empty()) {
+          // x_j fixed at a constant: term = c * (dual form) -- a linear
+          // base contribution PRIVATE to this channel.
+          for (size_t k = 0; k < out_lk.expr_index.size(); ++k)
+            col_base_acc[out_lk.expr_index[k]] +=
+                ue.constant * out_lk.expr_value[k];
+          col_base_cst += ue.constant * cst;
+          continue;
+        }
+        if (ue.lin.size() != 1) {
+          col_ok = false;
+          break;
+        }
+        out_lk.u_col = ue.lin[0].first;
+        out_lk.u_scale = ue.lin[0].second;
+        // constant part of an affine x_j recovery folds like a fixed part
+        if (ue.constant != 0.0) {
+          for (size_t k = 0; k < out_lk.expr_index.size(); ++k)
+            col_base_acc[out_lk.expr_index[k]] +=
+                ue.constant * out_lk.expr_value[k];
+          col_base_cst += ue.constant * cst;
+        }
+        out_lk.expr_shift = cst;
+        out_lk.expr_lb = lk.expr_lb;
+        out_lk.expr_ub = lk.expr_ub;
+        out_lk.u_lb = lk.u_lb;
+        out_lk.u_ub = lk.u_ub;
+        col_out.push_back(std::move(out_lk));
+      }
+      // Channel-private base contributions cannot be represented with the
+      // shared base -- fold them into one designated link's expr shift?
+      // No: they are LINEAR terms.  Attach them by adding a pseudo-link
+      // with u fixed... simplest sound route: if any fold-in was needed,
+      // disable the channel (rare: leader columns are branching/domain
+      // variables and rarely fixed by ROOT presolve on these models).
+      if (col_ok && col_base_acc.empty() && col_base_cst == 0.0)
+        out.col_links = std::move(col_out);
     }
     if (usable && links_kept > 0) {
       out.base_index.clear();

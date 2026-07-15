@@ -1,0 +1,371 @@
+// -----------------------------------------------------------------------------
+/// @file
+/// @brief  LP-point rounding ("side-fix + polish") primal heuristic for LP-LP
+///         bilevel problems on the KKT reformulation.
+///
+///         From a published LP relaxation point, decode a side assignment for
+///         every complementarity pair (the side with the smaller value is
+///         fixed to zero; row pairs choose between lambda = 0 and forcing the
+///         row active), then solve the KKT LP with those fixings under the
+///         leader objective ("polish").  A feasible polish LP is an EXACT
+///         bilevel-feasible point: the fixed sides are identically zero, so
+///         complementarity holds exactly, and the remaining rows are follower
+///         primal + dual feasibility, i.e. a KKT certificate of follower
+///         optimality.  Infeasible polishes are simply discarded -- the
+///         heuristic can never inject an unsound point.
+///
+///         This is the relaxation-driven recovery step of LPCC branch-and-cut
+///         (Yu-Mitchell-Pang) recast as a root heuristic, and the control any
+///         FJ-style side-pattern generator has to beat.
+// -----------------------------------------------------------------------------
+
+#ifndef HIGHS_BILEVEL_BILEVEL_ROUNDING_CCT
+#define HIGHS_BILEVEL_BILEVEL_ROUNDING_CCT 1
+
+#include <chrono>
+#include <cmath>
+#include <cstdlib>
+#include <iostream>
+#include <memory>
+#include <utility>
+#include <vector>
+
+#include <Highs.h>
+
+#include <bilevel/data/mip_solver_exit_codes.hpp>
+#include <bilevel/data/highs_model_ops.hpp>
+
+namespace highs::bilevel
+{
+  namespace core
+  {
+    namespace rounding
+    {
+      class Bilevel_Rounding
+      {
+      public:
+        using Real     = double;
+        using Index    = int;
+        using Count    = int;
+        using IntValue = int;
+        using Pair     = std::pair<Index, Index>;
+
+        // `src` is the full KKT model (leader objective, all rows); the pair
+        // lists are the reformulation's compl_pairs_ / compl_row_pairs_ in
+        // the same (original-space) index space.  The polish model is built
+        // lazily on the first run, after src is final.
+        Bilevel_Rounding(const Highs& src,
+                         const std::vector<Pair>& col_pairs,
+                         const std::vector<Pair>& row_pairs)
+          : src_(src), col_pairs_(col_pairs), row_pairs_(row_pairs)
+        {}
+
+        // Round-and-polish from `point` (original-space KKT LP point).
+        // Returns true and fills best_full()/best_obj() when a polish LP
+        // solved to optimality; the caller decides whether the objective
+        // beats its other candidates.  Never throws past its frame; bounds
+        // are always restored so the instance can be re-run.
+        //
+        // kkt_consistent: the point is already (near-)complementarity
+        // feasible (an incumbent from another heuristic).  One argmin
+        // decode is then exact -- per pair one side is ~0 -- and LP(sigma)
+        // contains the point itself, so the polish is feasible by
+        // construction and its optimum can only improve on the point
+        // (it re-optimizes the leader over the whole face, freeing x).
+        bool
+        run(const std::vector<Real>& point, Real time_cap,
+            bool kkt_consistent = false)
+        {
+          const auto t0 = std::chrono::steady_clock::now();
+          debug_ = std::getenv("HBS_ROUND_DEBUG") != nullptr;
+          if (!polish_)
+            build_polish();
+          if (Index(point.size()) != num_cols_)
+            {
+              if (debug_)
+                std::cerr << "[round-dbg] point size " << point.size()
+                          << " != " << num_cols_ << "\n";
+              return false;
+            }
+
+          if (kkt_consistent)
+            {
+              decode(point, Mode::kArgmin);
+              const bool found =
+                polish_solve(remaining(t0, time_cap), /*record=*/true);
+              restore_bounds();
+              return found;
+            }
+
+          int tries = 3;
+          if (const char* t = std::getenv("HBS_ROUND_TRIES"))
+            tries = std::atoi(t);
+
+          // Attempt 1 (primal trust): the point's active set decides.  A
+          // pair's primal side (slack / y / row residual) is fixed to zero
+          // only where the point says it is zero; everywhere else the dual
+          // side is fixed.  Comparing raw primal vs dual magnitudes instead
+          // is units-incommensurate (lambda scales are unrelated to slack
+          // scales) and over-forces rows active.
+          decode(point, Mode::kPrimalTrust);
+          bool found = polish_solve(remaining(t0, time_cap), /*record=*/true);
+          restore_bounds();
+          if (found || tries < 2)
+            return found;
+
+          // Attempt 2 (progressive): fix only the clearly decided pairs,
+          // re-decode the undecided ones from the partial polish point, then
+          // fix everything and solve again.  The partial solve is NOT a
+          // valid incumbent (free pairs may violate complementarity); it
+          // only refines the assignment, so it is never recorded.
+          decode(point, Mode::kClearOnly);
+          const bool partial =
+            polish_solve(remaining(t0, time_cap), /*record=*/false);
+          restore_bounds();
+          if (partial)
+            {
+              const std::vector<Real> refined =
+                polish_->getSolution().col_value;
+              decode(refined, Mode::kPrimalTrust);
+              found = polish_solve(remaining(t0, time_cap), /*record=*/true);
+              restore_bounds();
+              if (found || tries < 3)
+                return found;
+            }
+
+          // Attempt 3 (magnitude argmin): the raw min-side assignment.
+          decode(point, Mode::kArgmin);
+          found = polish_solve(remaining(t0, time_cap), /*record=*/true);
+          restore_bounds();
+          return found;
+        }
+
+        // Full original-space solution vector of the accepted polish LP --
+        // inject it verbatim (it satisfies every model row, including any
+        // lin_sd/z block, to LP tolerance; re-assembling z from exact
+        // products could violate the lin_sd row check instead).
+        const std::vector<Real>& best_full() const { return best_full_; }
+        Real best_obj() const { return best_obj_; }
+
+      private:
+        Real
+        remaining(const std::chrono::steady_clock::time_point& t0,
+                  Real cap) const
+        {
+          const Real used = std::chrono::duration<Real>(
+            std::chrono::steady_clock::now() - t0).count();
+          return std::max(Real(0.05), cap - used);
+        }
+
+        // Plain-LP copy of the KKT model.  The pair vectors MUST be cleared:
+        // they would route the polish solve into the complementarity B&B.
+        void
+        build_polish()
+        {
+          HighsLp lp = src_.getLp();
+          lp.integrality_.clear();
+          lp.complementarity_pairs_.clear();
+          lp.complementarity_row_pairs_.clear();
+          num_cols_ = Index(lp.num_col_);
+
+          polish_.reset(new Highs());
+          ::highs::bilevel::util::hgs_init(*polish_);
+          ::highs::bilevel::util::hgs_param(*polish_,
+            highs::bilevel::util::Solver_Int_Param::OUTPUT_FLAG,
+            IntValue(debug_ ? 1 : 0), false);
+          ::highs::bilevel::util::hgs_param(*polish_,
+            highs::bilevel::util::Solver_Int_Param::PRESOLVE,
+            IntValue(0), false);
+          // single-threaded: may run concurrently with the PADM portfolio,
+          // keep it off the shared work-stealing pool
+          ::highs::bilevel::util::hgs_param(*polish_,
+            highs::bilevel::util::Solver_Int_Param::NUM_THREADS,
+            IntValue(1), false);
+          polish_->passModel(lp);
+
+          // originals for restore_bounds(): only pair columns / pair rows
+          // are ever touched
+          const HighsLp& plp = polish_->getLp();
+          for (const auto& p : col_pairs_)
+            {
+              col_orig_.push_back({p.first,  plp.col_lower_[p.first],
+                                              plp.col_upper_[p.first]});
+              col_orig_.push_back({p.second, plp.col_lower_[p.second],
+                                              plp.col_upper_[p.second]});
+            }
+          for (const auto& p : row_pairs_)
+            {
+              col_orig_.push_back({p.second, plp.col_lower_[p.second],
+                                              plp.col_upper_[p.second]});
+              row_orig_.push_back({p.first,  plp.row_lower_[p.first],
+                                              plp.row_upper_[p.first]});
+            }
+        }
+
+        void
+        restore_bounds()
+        {
+          for (const auto& c : col_orig_)
+            polish_->changeColBounds(c.idx, c.lo, c.hi);
+          for (const auto& r : row_orig_)
+            polish_->changeRowBounds(r.idx, r.lo, r.hi);
+        }
+
+        // Side-assignment decode modes.
+        //  kPrimalTrust -- primal side fixed to 0 only where the point has
+        //                  it at 0 (active set of the point); dual side
+        //                  fixed everywhere else.
+        //  kArgmin      -- fix the side with the smaller magnitude.
+        //  kClearOnly   -- fix only pairs with one side essentially zero
+        //                  (partial fixing for the refinement round).
+        enum class Mode { kPrimalTrust, kArgmin, kClearOnly };
+
+        // Decode the side assignment at `point` and apply it to the polish
+        // model.
+        void
+        decode(const std::vector<Real>& point, Mode mode)
+        {
+          const Real eps = Real(1e-9);
+          Count n_col_fix = 0, n_lam_fix = 0, n_row_active = 0;
+
+          for (const auto& p : col_pairs_)
+            {
+              const Real a = std::fabs(point[p.first]);
+              const Real b = std::fabs(point[p.second]);
+              Index fix;
+              if (mode == Mode::kClearOnly)
+                {
+                  if (std::min(a, b) > Real(1e-7) * std::max(Real(1),
+                                                             std::max(a, b)))
+                    continue;
+                  fix = (a < b - eps) ? p.first : p.second;
+                }
+              else if (mode == Mode::kPrimalTrust)
+                // primal side at zero -> pin it; else zero the dual side
+                fix = (a <= Real(1e-6) * std::max(Real(1), b)) ? p.first
+                                                               : p.second;
+              else
+                // zero the smaller side; on a 0-0 tie prefer the dual side
+                // (keeps the primal free to satisfy the follower rows)
+                fix = (a < b - eps) ? p.first : p.second;
+              polish_->changeColBounds(fix, Real(0), Real(0));
+              ++n_col_fix;
+            }
+
+          // row pairs need the row activities at the point
+          const HighsLp& lp = src_.getLp();
+          std::vector<Real> act(lp.num_row_, Real(0));
+          for (Index j = 0; j < lp.num_col_; ++j)
+            {
+              const Real xj = point[j];
+              if (xj == Real(0)) continue;
+              for (HighsInt e = lp.a_matrix_.start_[j];
+                   e < lp.a_matrix_.start_[j + 1]; ++e)
+                act[lp.a_matrix_.index_[e]] += lp.a_matrix_.value_[e] * xj;
+            }
+          for (const auto& p : row_pairs_)
+            {
+              const Real lo = lp.row_lower_[p.first];
+              const Real hi = lp.row_upper_[p.first];
+              // registered row pairs are one-sided inequalities; anything
+              // else has no well-defined "active side" here -- leave free
+              // (an unfixed pair can only make the polish point violate the
+              // engine's pair certificate, never accept an unsound one)
+              Real slack, bnd;
+              if (hi < kHighsInf && lo <= -kHighsInf)
+                { slack = hi - act[p.first]; bnd = hi; }
+              else if (lo > -kHighsInf && hi >= kHighsInf)
+                { slack = act[p.first] - lo; bnd = lo; }
+              else
+                continue;
+              const Real lam = std::fabs(point[p.second]);
+              bool fix_lam;
+              if (mode == Mode::kClearOnly)
+                {
+                  if (std::min(lam, std::fabs(slack)) >
+                        Real(1e-7) * std::max(Real(1),
+                                              std::max(lam,
+                                                       std::fabs(slack))))
+                    continue;
+                  fix_lam = lam <= slack + eps;
+                }
+              else if (mode == Mode::kPrimalTrust)
+                // row active only where the point has it active
+                fix_lam = slack > Real(1e-6) * std::max(Real(1),
+                                                        std::fabs(bnd));
+              else
+                fix_lam = lam <= slack + eps;
+              if (fix_lam)
+                {
+                  polish_->changeColBounds(p.second, Real(0), Real(0));
+                  ++n_lam_fix;
+                }
+              else if (hi < kHighsInf)
+                {
+                  polish_->changeRowBounds(p.first, hi, hi);
+                  ++n_row_active;
+                }
+              else
+                {
+                  polish_->changeRowBounds(p.first, lo, lo);
+                  ++n_row_active;
+                }
+            }
+          if (debug_)
+            std::cerr << "[round-dbg] decode mode=" << int(mode)
+                      << " col_fix=" << n_col_fix << "/" << col_pairs_.size()
+                      << " lam_fix=" << n_lam_fix
+                      << " row_active=" << n_row_active
+                      << " (row pairs " << row_pairs_.size() << ")\n";
+        }
+
+        bool
+        polish_solve(Real time_cap, bool record)
+        {
+          polish_->setOptionValue("time_limit", double(time_cap));
+          try
+            {
+              ::highs::bilevel::util::hgs_optimize(*polish_);
+            }
+          catch (const std::exception& e)
+            {
+              if (debug_)
+                std::cerr << "[round-dbg] polish threw: " << e.what() << "\n";
+              return false;
+            }
+          if (debug_)
+            std::cerr << "[round-dbg] polish status = "
+                      << polish_->modelStatusToString(
+                           polish_->getModelStatus())
+                      << " obj = "
+                      << polish_->getInfo().objective_function_value << "\n";
+          if (::highs::bilevel::util::hgs_status(*polish_)
+              != MIP_Solver_Exit_Code::OPTIMAL)
+            return false;
+          if (record)
+            {
+              best_full_ = polish_->getSolution().col_value;
+              best_obj_  = polish_->getInfo().objective_function_value;
+            }
+          return true;
+        }
+
+        struct Col_Bounds { Index idx; Real lo, hi; };
+        struct Row_Bounds { Index idx; Real lo, hi; };
+
+        const Highs& src_;
+        const std::vector<Pair>& col_pairs_;
+        const std::vector<Pair>& row_pairs_;
+        std::unique_ptr<Highs> polish_;
+        Index num_cols_ = 0;
+        std::vector<Col_Bounds> col_orig_;
+        std::vector<Row_Bounds> row_orig_;
+        std::vector<Real> best_full_;
+        Real best_obj_ = Real(0);
+        bool debug_ = false;
+      };
+    } // namespace rounding
+  } // namespace core
+} // namespace highs::bilevel
+
+#endif // HIGHS_BILEVEL_BILEVEL_ROUNDING_CCT
