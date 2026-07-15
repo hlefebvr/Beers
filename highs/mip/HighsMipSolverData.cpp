@@ -1261,12 +1261,19 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // ~m^2 LU copy that made getIterate-restore a net loss. Purely a
   // warm-start change: solve results (and thus decisions) stay valid either
   // way. Restore failure falls back to chaining.
-  static const bool frozen_base = [] {
+  static const int frozen_base = [] {
     const char* p = std::getenv("HBS_PROBE_FROZEN_BASE");
-    return p ? std::atoi(p) != 0 : false;
+    return p ? std::atoi(p) : 0;  // 1 = rewind always, 2 = after refutes only
   }();
   bool anchor_on = frozen_base && use_lp &&
                    lp->getLpSolver().probeAnchorStore() == HighsStatus::kOk;
+  bool anchor_dirty = false;    // base domain tightened since the anchor
+  size_t dbg_reanchors = 0;
+  // Pass-level wall split (HBS_PROBE_TRACE): where the probe time actually
+  // goes -- forced-domain propagation vs LP solves vs everything else.
+  static const bool trace_time = std::getenv("HBS_PROBE_TRACE") != nullptr;
+  double dbg_t_prop = 0.0, dbg_t_lp = 0.0;
+  const double dbg_pass_t0 = trace_time ? mipsolver.timer_.read() : 0.0;
   // Evaluate one forced side on the base domain and return a VALID lower bound
   // on the objective over {improving solutions with this side forced}: +inf if
   // the side is refuted (propagation-infeasible, LP-infeasible, or a
@@ -1277,8 +1284,46 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   auto evalSide = [&](const HighsDomainChange& force,
                       bool lp_allowed = true) -> double {
     ++dbg_scanned;
+    // Re-anchor at the tightened base before probing: CHAIN from the current
+    // basis to the new base optimum and anchor there. dom holds the base
+    // domain here (the force is applied below). Restoring to the stale anchor
+    // first would pivot through the entire accumulated cascade (measured:
+    // iterations halved but wall flat -- the drift cost just moved into the
+    // re-anchor solves). After a decision the current basis is typically the
+    // just-solved opposite side, which IS the new base optimum, so this
+    // chained re-anchor solve is near-free.
+    if (anchor_on && anchor_dirty && use_lp && lp_allowed) {
+      anchor_dirty = false;
+      HighsLpRelaxation::Status st = lp->resolveLp(&dom);
+      harvestWitness(st);
+      ++dbg_reanchors;
+      if (lp->getLpSolver().probeAnchorStore() != HighsStatus::kOk)
+        anchor_on = false;
+    }
+    // Per-eval propagation of the force (HBS_PROBE_EVALPROP: 1 = always,
+    // the pre-existing behavior and default; 0 = never; 2 = adaptive).
+    // It is backtracked with the force, so its only value is (a) propagation
+    // refutations and (b) tightening the forced LP for a stronger bound.
+    // On LP-decided regimes (prop=0 -- both measured families) it delivers
+    // neither, yet costs ~37% of the pass wall (dense-KKT FBBT ~31ms/eval):
+    // measured xu1000-1 probe 79->46s with IDENTICAL decisions when skipped.
+    // Skipping is VALID: the LP solves a weaker relaxation, so z can only be
+    // weaker -- fewer decisions at worst, never a wrong one. Adaptive mode
+    // propagates for a warm-up window and drops it for the rest of the pass
+    // if it refuted nothing (prop-active families keep it: dbg_prop > 0).
+    static const int eval_prop_mode = [] {
+      const char* p = std::getenv("HBS_PROBE_EVALPROP");
+      return p ? std::atoi(p) : 1;
+    }();
+    const bool eval_prop =
+        eval_prop_mode == 1 ||
+        (eval_prop_mode == 2 && (dbg_scanned <= 50 || dbg_prop > 0));
     dom.changeBound(force, HighsDomain::Reason::branching());
-    if (!dom.infeasible()) dom.propagate();
+    if (!dom.infeasible() && eval_prop) {
+      const double t0 = trace_time ? mipsolver.timer_.read() : 0.0;
+      dom.propagate();
+      if (trace_time) dbg_t_prop += mipsolver.timer_.read() - t0;
+    }
     double z;
     bool wit_hit = false;
     bool ran_lp = false;
@@ -1293,7 +1338,9 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     } else if (use_lp && lp_allowed && !(wit_hit && witness_mode >= 2)) {
       ran_lp = true;
       const int64_t it0 = witness_mode ? lp->getNumLpIterations() : 0;
+      const double lp_t0 = trace_time ? mipsolver.timer_.read() : 0.0;
       HighsLpRelaxation::Status st = lp->resolveLp(&dom);
+      if (trace_time) dbg_t_lp += mipsolver.timer_.read() - lp_t0;
       if (witness_mode)
         (wit_hit ? dbg_wit_iters_hit : dbg_wit_iters_miss) +=
             lp->getNumLpIterations() - it0;
@@ -1328,9 +1375,14 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     dom.backtrack();
     if (use_lp && lp_allowed) lp->flushDomain(dom);
     // Frozen-base rewind: drop this probe's pivots so the next solve
-    // warm-starts from the anchored base basis. On failure fall back to
-    // chaining for the rest of the pass (correctness unaffected).
-    if (anchor_on && ran_lp &&
+    // warm-starts from the anchored base basis. Mode 1 rewinds after every
+    // solve (measured LOSS: from-base re-solves cost ~2x the pivots of
+    // chaining on the far solves); mode 2 rewinds only after refuted evals,
+    // whose objective-limit exit leaves the basis at a cutoff-crossing
+    // vertex -- a poor warm start for the next probe -- and keeps chaining
+    // locality for the rest. On failure fall back to chaining (correctness
+    // unaffected either way).
+    if (anchor_on && ran_lp && (frozen_base == 1 || z >= cutoff) &&
         lp->getLpSolver().probeAnchorRestore() != HighsStatus::kOk)
       anchor_on = false;
     return z;
@@ -1350,6 +1402,11 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     dom.changeBound(side, HighsDomain::Reason::unspecified());
     if (!dom.infeasible()) dom.propagate();
     if (dom.infeasible()) proved = true;
+    // The decision tightened the BASE domain, so the frozen anchor no longer
+    // sits at the base optimum: probes rewinding to it would re-pivot through
+    // every accumulated fixing (measured blow-up: 35 -> 70 iters/solve).
+    // Re-anchor at the new base before the next probe.
+    anchor_dirty = true;
   };
   size_t since_dec = 0, dec_hwm = out.size();
   bool seen_decision = false;
@@ -1488,7 +1545,23 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
             dbg_minobj, dbg_maxobj, cutoff);
   // Drop the frozen-base anchor: the LP object outlives the pass (bg sweeps,
   // depth-2 diag, -R bound LPs) and must go back to in-place factor updates.
-  if (frozen_base && use_lp) lp->getLpSolver().probeAnchorClear();
+  if (frozen_base && use_lp) {
+    lp->getLpSolver().probeAnchorClear();
+    if (std::getenv("HBS_PROBE_TRACE"))
+      fprintf(stderr, "[probe-fb] anchor=%d reanchors=%zu\n", (int)anchor_on,
+              dbg_reanchors);
+  }
+  if (trace_time) {
+    const double pass_dt = mipsolver.timer_.read() - dbg_pass_t0;
+    fprintf(stderr,
+            "[probe-time] pass=%.2fs lp=%.2fs (%.0f%%) prop=%.2fs (%.0f%%) "
+            "other=%.2fs (%.0f%%)\n",
+            pass_dt, dbg_t_lp, 100.0 * dbg_t_lp / std::max(1e-9, pass_dt),
+            dbg_t_prop, 100.0 * dbg_t_prop / std::max(1e-9, pass_dt),
+            pass_dt - dbg_t_lp - dbg_t_prop,
+            100.0 * (pass_dt - dbg_t_lp - dbg_t_prop) /
+                std::max(1e-9, pass_dt));
+  }
   if (witness_mode && dbg_wit_lp_evals) {
     fprintf(stderr,
             "[probe-wit] mode=%d lp_evals=%zu hits=%zu (%.1f%%) wrong=%zu "
