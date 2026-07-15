@@ -895,6 +895,256 @@ namespace highs::bilevel
                   << "\n";
       }
 
+      // Root-Kelley SD cuts (HBS_LAZY_SD=2): derive the violated SD
+      // projected cuts at the ORIGINAL-SPACE root LP, add them as model
+      // rows, and hand the model to the MIP solve with presolve/restarts
+      // fully ON -- rows are first-class citizens of presolve, so nothing
+      // needs to survive a coordinate change.  This is the paper's C&B done
+      // in the bilevel layer.  Motivation (measured 2026-07-15,
+      // xuLarge1000-1 lp-lp): the template mode's entire regression vs
+      // default (95s/95 nodes -> 141s/214 nodes with the separator OFF) is
+      // its presolve+restarts-off requirement; the cuts themselves cost ~6s.
+      // What this mode gives up is node-level re-derivation; the follow-up
+      // for that is the compositional seeded-cut transform through the
+      // postsolve stack (push an original-space cut row through the affine
+      // substitutions instead of seeded_cuts_'s conservative drop).
+      //
+      // Same evaluation math as HighsSdProjectedCuts (over-form): per link
+      // z = lambda_p*(C_p x), the pointwise-tighter overestimator over the
+      // McCormick box from the ORIGINAL column bounds, merged with
+      // slack-ranked gap-triggered refinement LPs (Sd_Expr_Bound_Refiner,
+      // warm primal on the separation model).  Cut: base + sum OE >= 0,
+      // feasibility-valid for the KKT model (SD holds with equality at every
+      // KKT point, OE >= lambda*(Cx) pointwise, bounds are globally valid).
+      Count
+      add_root_sd_cuts_kelley()
+      {
+        setup_separation_model();
+
+        // Base linear form (see setup_lazy_sd_projected for the derivation):
+        // d_l^T y - b^T lambda + lb^T lambda_lb - ub^T lambda_ub.
+        Index_Vector base_idx;
+        Real_Vector  base_val;
+        auto push = [&](Index j, Real v) {
+          if (v != Real(0.0)) { base_idx.push_back(j); base_val.push_back(v); }
+        };
+        for (Count p = 0; p < data_.dl.num_nonzeros(); ++p)
+          push(data_.dl.index(p), data_.dl.value(p));
+        for (Count p = 0; p < data_.b.num_nonzeros(); ++p)
+          push(data_.num_primal_vars
+                 + (data_.b.index(p) - data_.ul_num_primal_constraints),
+               -data_.b.value(p));
+        for (Index p = 0; p < data_.ll_num_var_with_lb; ++p)
+          push(data_.num_primal_vars + data_.ll_num_primal_constraints + p,
+               ::highs::bilevel::util::hgs_lb(model_, data_.ll_var_with_lb_idxs[p]));
+        for (Index p = 0; p < data_.ll_num_var_with_ub; ++p)
+          push(data_.num_primal_vars + data_.ll_num_primal_constraints
+                 + data_.ll_num_var_with_lb + p,
+               -::highs::bilevel::util::hgs_ub(model_, data_.ll_var_with_ub_idxs[p]));
+
+        std::vector<Sparse_Vector> C_rows(data_.ll_num_primal_constraints);
+        for (Count p = 0; p < data_.C.num_nonzeros(); ++p)
+          C_rows[data_.C.row(p) - data_.ul_num_primal_constraints]
+            .add_entry(data_.C.col(p), data_.C.value(p));
+
+        std::vector<Index> link_u;
+        std::vector<Index_Vector> link_expr_idx;
+        std::vector<Real_Vector> link_expr_val;
+        for (Index p = 0; p < data_.ll_num_primal_constraints; ++p)
+          {
+            if (C_rows[p].num_nonzeros() == 0) continue;
+            link_u.push_back(data_.num_primal_vars + p);
+            link_expr_idx.push_back(C_rows[p].indices());
+            link_expr_val.push_back(C_rows[p].values());
+          }
+
+        Sd_Expr_Bound_Refiner refiner(&separation_model_, link_expr_idx,
+                                      link_expr_val);
+
+        // Kelley LP: the master model's LP relaxation without any
+        // complementarity machinery (clear the pair vectors so Highs::run
+        // solves a plain LP; clear integrality too -- cf. the LP-copy
+        // gotcha that stale pair/integrality data flips the solve path).
+        HighsLp kelley_lp = model_.getLp();
+        kelley_lp.complementarity_pairs_.clear();
+        kelley_lp.complementarity_row_pairs_.clear();
+        kelley_lp.sd_template_ = HighsLp::HighsSdTemplate();
+        kelley_lp.integrality_.clear();
+        Highs kelley;
+        kelley.setOptionValue("output_flag", false);
+        // House rules for pre-solve LP instances (cf. setup_separation_model
+        // and the global-thread-scheduler note there): presolve off and a
+        // fixed simplex strategy, so this run neither initializes the global
+        // parallel scheduler differently from configure()'s settings nor
+        // re-presolves per Kelley round.  Warm bases across the row
+        // additions are the point; presolve would discard them anyway.
+        kelley.setOptionValue("presolve", "off");
+        kelley.setOptionValue("threads", 1);
+        kelley.passModel(kelley_lp);
+
+        const Real inf = std::numeric_limits<Real>::infinity();
+        const Real tol = Real(1e-6);
+        static const int max_rounds = [] {
+          const char* p = std::getenv("HBS_SD_KELLEY_ROUNDS");
+          return p ? std::atoi(p) : 100;
+        }();
+        static const int refine_k = [] {
+          const char* p = std::getenv("HIGHS_SD_REFINE_K");
+          return p ? std::atoi(p) : 32;
+        }();
+
+        struct Ev { Real u_val, w_val, ulo, uhi, wlo, whi, est; };
+        // Pointwise-tighter overestimator of u*w over the box (over-form
+        // only; mirrors HighsSdProjectedCuts::chooseEst).
+        auto chooseEst = [&](const Ev& e) -> Real {
+          const bool h1 = e.uhi < inf && e.wlo > -inf;
+          const bool h2 = e.ulo > -inf && e.whi < inf;
+          if (!h1 && !h2) return inf;
+          const Real v1 =
+            h1 ? e.uhi * e.w_val + e.wlo * e.u_val - e.uhi * e.wlo : inf;
+          const Real v2 =
+            h2 ? e.whi * e.u_val + e.ulo * e.w_val - e.ulo * e.whi : inf;
+          return std::min(v1, v2);
+        };
+
+        Count added = 0;
+        long refine_lps = 0;
+        int round = 0;
+        for (; round < max_rounds; ++round)
+          {
+            if (kelley.run() != HighsStatus::kOk ||
+                kelley.getModelStatus() != HighsModelStatus::kOptimal)
+              break;
+            const std::vector<double>& x = kelley.getSolution().col_value;
+            const HighsLp& klp = kelley.getLp();
+
+            Real base_act = Real(0.0);
+            for (Count k = 0; k < (Count)base_idx.size(); ++k)
+              base_act += base_val[k] * x[base_idx[k]];
+
+            std::vector<Ev> evs(link_u.size());
+            Real act = base_act, true_gap = base_act;
+            bool okall = true;
+            for (Count i = 0; i < (Count)link_u.size(); ++i)
+              {
+                Ev e{};
+                e.wlo = Real(0.0);
+                e.whi = Real(0.0);
+                e.w_val = Real(0.0);
+                for (Count k = 0; k < (Count)link_expr_idx[i].size(); ++k)
+                  {
+                    const Index c = link_expr_idx[i][k];
+                    const Real a = link_expr_val[i][k];
+                    const Real lo_t =
+                      a > 0 ? a * klp.col_lower_[c] : a * klp.col_upper_[c];
+                    const Real hi_t =
+                      a > 0 ? a * klp.col_upper_[c] : a * klp.col_lower_[c];
+                    e.wlo = (std::abs(lo_t) >= inf || std::abs(e.wlo) >= inf)
+                              ? -inf : e.wlo + lo_t;
+                    e.whi = (std::abs(hi_t) >= inf || std::abs(e.whi) >= inf)
+                              ? inf : e.whi + hi_t;
+                    e.w_val += a * x[c];
+                  }
+                e.whi = std::min(e.whi, (Real)refiner.exprUb(i));
+                e.ulo = klp.col_lower_[link_u[i]];
+                e.uhi = klp.col_upper_[link_u[i]];
+                e.u_val = x[link_u[i]];
+                e.est = chooseEst(e);
+                if (std::abs(e.est) >= inf) { okall = false; break; }
+                act += e.est;
+                true_gap += e.u_val * e.w_val;
+                evs[i] = e;
+              }
+            if (!okall) break;
+
+            bool violated = act < -tol;
+            if (!violated && true_gap < -tol)
+              {
+                std::vector<Count> order(evs.size());
+                for (Count i = 0; i < (Count)order.size(); ++i) order[i] = i;
+                std::sort(order.begin(), order.end(), [&](Count a, Count b) {
+                  return (evs[a].est - evs[a].u_val * evs[a].w_val) >
+                         (evs[b].est - evs[b].u_val * evs[b].w_val);
+                });
+                int lps = 0;
+                for (Count oi = 0;
+                     oi < (Count)order.size() && lps < refine_k; ++oi)
+                  {
+                    Ev& e = evs[order[oi]];
+                    if (e.est - e.u_val * e.w_val <= tol) break;
+                    const Real nb = (Real)refiner.refineExprUb(order[oi]);
+                    ++lps;
+                    ++refine_lps;
+                    if (nb < e.whi)
+                      {
+                        e.whi = nb;
+                        const Real est_new = chooseEst(e);
+                        act += est_new - e.est;
+                        e.est = est_new;
+                        if (act < -tol) { violated = true; break; }
+                      }
+                  }
+              }
+            if (!violated) break;
+
+            // Assemble  base + sum OE >= 0  as a row  coeff'v >= -constant
+            // and add it to BOTH the Kelley LP and the master model.
+            std::map<Index, Real> coeff;
+            Real constant = Real(0.0);
+            for (Count k = 0; k < (Count)base_idx.size(); ++k)
+              coeff[base_idx[k]] += base_val[k];
+            for (Count i = 0; i < (Count)link_u.size(); ++i)
+              {
+                const Ev& e = evs[i];
+                const bool h1 = e.uhi < inf && e.wlo > -inf;
+                const bool h2 = e.ulo > -inf && e.whi < inf;
+                const Real v1 =
+                  h1 ? e.uhi * e.w_val + e.wlo * e.u_val - e.uhi * e.wlo : inf;
+                const Real v2 =
+                  h2 ? e.whi * e.u_val + e.ulo * e.w_val - e.ulo * e.whi : inf;
+                if (h1 && (!h2 || v1 <= v2))
+                  {
+                    for (Count k = 0; k < (Count)link_expr_idx[i].size(); ++k)
+                      coeff[link_expr_idx[i][k]] += e.wlo * link_expr_val[i][k];
+                    coeff[link_u[i]] += e.uhi;
+                    constant += -e.uhi * e.wlo;
+                  }
+                else
+                  {
+                    for (Count k = 0; k < (Count)link_expr_idx[i].size(); ++k)
+                      coeff[link_expr_idx[i][k]] += e.ulo * link_expr_val[i][k];
+                    coeff[link_u[i]] += e.whi;
+                    constant += -e.ulo * e.whi;
+                  }
+              }
+            std::vector<HighsInt> inds;
+            std::vector<double> vals;
+            for (const auto& [c, v] : coeff)
+              {
+                if (std::abs(v) <= 1e-11) continue;
+                inds.push_back((HighsInt)c);
+                vals.push_back((double)v);
+              }
+            if (inds.empty()) break;
+            const double row_lower = (double)(-constant);
+            const HighsStatus st_k =
+              kelley.addRow(row_lower, kHighsInf, (HighsInt)inds.size(),
+                            inds.data(), vals.data());
+            const HighsStatus st_m =
+              model_.addRow(row_lower, kHighsInf, (HighsInt)inds.size(),
+                            inds.data(), vals.data());
+            if (st_k != HighsStatus::kOk || st_m != HighsStatus::kOk)
+              std::cerr << "[sd-kelley] addRow status kelley="
+                        << (int)st_k << " master=" << (int)st_m << "\n";
+            ++added;
+          }
+
+        std::cout << "[sd-kelley] added " << added << " SD root rows in "
+                  << (round + 1) << " rounds (" << refine_lps
+                  << " refine LPs); presolve + restarts stay ON\n";
+        return added;
+      }
+
       void
       setup_separation_model()
       {

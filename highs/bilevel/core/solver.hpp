@@ -130,13 +130,28 @@ namespace highs::bilevel
         else if (const char* lz = std::getenv("HBS_LAZY_SD");
                  lz && std::atoi(lz) != 0)
           {
-            // z-free lazy SD (no probe): install the projected-cut template
-            // and let HighsSdProjectedCuts separate on demand, self-gating
-            // by violation -- nothing is added where the SD inequality is
-            // slack, so no probe is needed.  No z columns / lin_sd row, so
-            // the model stays plain (Stage A runs presolve off since the
-            // template is original-space; the base model is unaffected).
-            problem_.setup_lazy_sd_projected();
+            if (std::atoi(lz) == 2)
+              {
+                // Root-Kelley SD cuts: derive the violated SD cuts at the
+                // original-space root LP and add them as MODEL ROWS before
+                // the MIP solve.  No template is installed, so presolve and
+                // restarts stay fully ON (the template mode's only measured
+                // harm -- xuLarge1000-1: 95s default vs 141s from
+                // presolve-off alone).  Trade-off: no node-level
+                // re-derivation; follow-up is the compositional seeded-cut
+                // transform through the postsolve stack.
+                problem_.add_root_sd_cuts_kelley();
+              }
+            else
+              {
+                // z-free lazy SD (=1): install the projected-cut template
+                // and let HighsSdProjectedCuts separate on demand,
+                // self-gating by violation.  No z columns / lin_sd row, so
+                // the model stays plain -- but presolve + restarts are
+                // disabled (the template is original-space and does not
+                // survive presolve's column transforms).
+                problem_.setup_lazy_sd_projected();
+              }
             // Root intersection cuts synergize with SD in principle, but
             // they also fill the pool and dominate the runtime on this
             // family -- keep them OFF by default so the SD separator is
