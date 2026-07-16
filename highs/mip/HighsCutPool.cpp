@@ -157,6 +157,40 @@ void HighsCutPool::lpCutRemoved(HighsInt cut, bool thread_safe) {
   ages_[cut] = 1;
   --numLpCuts;
   ++ageDistribution[1];
+  // Deferred retraction: the last LP just dropped a cut a separator had
+  // retracted while it was still in use.
+  if (isRetracted(cut)) deleteCutNow(cut);
+}
+
+// Delete a cut that is in the steady not-in-LP state (age >= 0, counted in
+// ageDistribution, propRows carries (age, cut) if propagated).  Mirrors the
+// aging-out path in performAging.
+void HighsCutPool::deleteCutNow(HighsInt cut) {
+  assert(ages_[cut] >= 0);
+  const bool isPropagated = matrix_.columnsLinked(cut);
+  if (isPropagated) {
+    propRows.erase(std::make_pair(ages_[cut], cut));
+    --numPropRows;
+    numPropNzs -= getRowLength(cut);
+  }
+  ageDistribution[ages_[cut]] -= 1;
+  for (HighsDomain::CutpoolPropagation* propagationdomain : propagationDomains)
+    propagationdomain->cutDeleted(cut);
+  matrix_.removeRow(cut);
+  ages_[cut] = -1;
+  rhs_[cut] = kHighsInf;
+  hasSynced_[cut] = false;
+}
+
+void HighsCutPool::retractCut(HighsInt cut) {
+  if (cut < 0 || cut >= (HighsInt)ages_.size()) return;
+  if (retracted_.size() < ages_.size()) retracted_.resize(ages_.size(), 0);
+  if (retracted_[cut]) return;
+  retracted_[cut] = 1;
+  // In an LP right now (age -1): deletion is deferred to lpCutRemoved /
+  // performAging; in-LP cuts are never selected, so the mark alone already
+  // takes it out of circulation.
+  if (ages_[cut] >= 0) deleteCutNow(cut);
 }
 
 void HighsCutPool::performAging() {
@@ -197,6 +231,13 @@ void HighsCutPool::performAging() {
     }
     ageResetWhileLocked_[i].store(0, std::memory_order_relaxed);
     if (ages_[i] < 0) continue;
+
+    // Retraction stragglers (e.g. the parallel deferred lpCutRemoved path
+    // resurrected the age before the mark was seen): delete now.
+    if (isRetracted(i)) {
+      deleteCutNow(i);
+      continue;
+    }
 
     bool isPropagated = matrix_.columnsLinked(i);
     if (isPropagated) propRows.erase(std::make_pair(ages_[i], i));

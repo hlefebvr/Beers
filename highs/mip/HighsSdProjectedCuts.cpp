@@ -41,17 +41,17 @@ static double sdProjCutMaxDynamism() {
 struct SdProjStats {
   std::atomic<long> calls{0}, root_cuts{0}, node_cuts{0}, satisfied{0},
       invalid{0};
-  std::atomic<long> refine_lps{0}, refine_wins{0};
+  std::atomic<long> refine_lps{0}, refine_wins{0}, retracted{0};
   const bool enabled = std::getenv("HIGHS_SD_PROJ_STATS") != nullptr;
   ~SdProjStats() {
     if (enabled && calls.load())
       std::fprintf(stderr,
                    "[sd-proj] calls %ld root-cuts %ld node-cuts %ld "
                    "already-satisfied %ld invalid %ld refine-lps %ld "
-                   "refine-wins %ld\n",
+                   "refine-wins %ld retracted %ld\n",
                    calls.load(), root_cuts.load(), node_cuts.load(),
                    satisfied.load(), invalid.load(), refine_lps.load(),
-                   refine_wins.load());
+                   refine_wins.load(), retracted.load());
   }
 };
 static SdProjStats sdstats;
@@ -97,6 +97,67 @@ void HighsSdProjectedCuts::separateLpSolution(
 
   const double feastol = mip.mipdata_->feastol;
   const bool atRoot = (mip.mipdata_->num_nodes == 0);
+
+  // Provisional-root acceptance (HIGHS_SD_PROVISIONAL, default on): root SD
+  // cuts are optimality cuts whose worth shows in the BOUND -- a violated
+  // cut that fails to lift the root LP objective is bound-neutral vertex
+  // churn (measured: ONE such cut inflates the tree ~4x on assignment
+  // interdiction).  The round loop resolved the LP between our calls, so
+  // check the cuts recorded last call: lifted -> accepted; not lifted ->
+  // RETRACT them from pool and LP before any tree is built, and strike.
+  // Two strikes latch root SD separation off for this solve.  Purely
+  // bound-response-driven; instances where the cuts bite (clique: root gap
+  // closed by the first cut) accept immediately and never strike.
+  static const bool provisional = [] {
+    const char* p = std::getenv("HIGHS_SD_PROVISIONAL");
+    return !p || std::atoi(p) != 0;
+  }();
+  {
+    HighsMipSolverData& md = *mip.mipdata_;
+    if (provisional && !md.sd_pending_cuts_.empty() &&
+        !md.parallelLockActive() &&
+        (!atRoot || lpRelaxation.scaledOptimal(lpRelaxation.getStatus()))) {
+      // Observed bound: the resolved root LP objective while still at the
+      // root; once the root loop has ended (pending outlived it -- the
+      // stall path: unproven cuts otherwise ride into the whole tree), the
+      // global dual bound at the first node call serves as the verdict.
+      const double obs =
+          atRoot ? lpRelaxation.getObjective() : md.lower_bound;
+      const double tol =
+          10.0 * feastol * std::max(1.0, std::abs(md.sd_pending_obj_));
+      if (sdstats.enabled)
+        std::fprintf(stderr,
+                     "[sd-provisional] pending %d obj %.10g -> %.10g "
+                     "(tol %.3g, %s) => %s\n",
+                     (int)md.sd_pending_cuts_.size(), md.sd_pending_obj_,
+                     obs, tol, atRoot ? "root" : "node",
+                     obs > md.sd_pending_obj_ + tol ? "ACCEPT" : "RETRACT");
+      if (obs > md.sd_pending_obj_ + tol) {
+        md.sd_pending_cuts_.clear();  // lifted: accepted, keep
+      } else {
+        for (HighsInt c : md.sd_pending_cuts_) cutpool.retractCut(c);
+        lpRelaxation.removePoolCuts(cutpool, md.sd_pending_cuts_);
+        sdstats.retracted += (long)md.sd_pending_cuts_.size();
+        md.sd_pending_cuts_.clear();
+        if (++md.sd_root_retract_strikes_ >= 2)
+          md.sd_root_churn_latch_ = true;
+        // Do NOT separate on the same call: the LP just returned to the
+        // pre-cut vertex, so we would re-derive the very cuts we
+        // retracted and re-add them unproven (if the root loop ends
+        // before our next call, they ride into the whole tree -- the
+        // stall this mechanism exists to prevent).
+        return;
+      }
+    }
+    if (provisional && atRoot && md.sd_root_churn_latch_) return;
+    // A root retraction strike is direct evidence that the SD inequality
+    // is bound-neutral on THIS instance; node re-derivations churn
+    // subtrees the same way (measured: 9 dry-out-capped node cuts cost
+    // ~10s extra on 2AP05-17), so any strike also stops node separation.
+    // Instances whose node cuts pay (hp1/K5030) are root-SLACK -- no root
+    // cut is ever derived there, so they cannot strike.
+    if (provisional && !atRoot && md.sd_root_retract_strikes_ > 0) return;
+  }
   // Node-level re-derivation churns (the z-free relaxation violates the SD
   // inequality almost everywhere, so a cut is separated every node);
   // default to root-only pooling and let the pool re-select/age, as the
@@ -787,10 +848,17 @@ void HighsSdProjectedCuts::separateLpSolution(
   }
 
   if (atRoot) {
-    cutpool.addCut(mip, inds.data(), vals.data(),
-                   static_cast<HighsInt>(inds.size()), rhs,
-                   /*integral=*/false, /*propagate=*/false,
-                   /*extractCliques=*/false);
+    const HighsInt cut_idx =
+        cutpool.addCut(mip, inds.data(), vals.data(),
+                       static_cast<HighsInt>(inds.size()), rhs,
+                       /*integral=*/false, /*propagate=*/false,
+                       /*extractCliques=*/false);
+    if (provisional && cut_idx >= 0) {
+      // Provisional until the next call sees the root LP objective lift
+      // (see the acceptance block above).
+      mip.mipdata_->sd_pending_cuts_.push_back(cut_idx);
+      mip.mipdata_->sd_pending_obj_ = lpRelaxation.getObjective();
+    }
     ++sdstats.root_cuts;
     ++mip.mipdata_->sd_cuts_since_gain_;
   } else {

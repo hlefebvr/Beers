@@ -71,6 +71,9 @@ class HighsCutPool {
   double minScoreFactor;
   double minDensityLim;
 
+  std::vector<uint8_t> retracted_;  // see retractCut
+  void deleteCutNow(HighsInt cut);  // shared by aging-out and retraction
+
   HighsInt agelim_;
   HighsInt softlimit_;
   HighsInt numLpCuts;
@@ -128,6 +131,20 @@ class HighsCutPool {
   void performAging();
 
   void lpCutRemoved(HighsInt cut, bool thread_safe = false);
+
+  // Force-forget a cut regardless of age: called by a separator that
+  // determined (from bound response, not validity) that its cut is
+  // bound-neutral vertex churn.  Not in any LP: deleted immediately.
+  // Currently in an LP (age -1): deletion is deferred -- the mark keeps it
+  // out of future selection (in-LP cuts are never selected) and the actual
+  // delete happens when the last LP drops it (lpCutRemoved) or at the next
+  // performAging.
+  void retractCut(HighsInt cut);
+
+  bool isRetracted(HighsInt cut) const {
+    return cut >= 0 && cut < (HighsInt)retracted_.size() &&
+           retracted_[cut] != 0;
+  }
 
   void addPropagationDomain(HighsDomain::CutpoolPropagation* domain) {
     propagationDomains.push_back(domain);

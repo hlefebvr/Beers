@@ -2237,6 +2237,11 @@ void HighsMipSolverData::runSetup() {
   cutuse_rounds_.store(0);
   cutuse_improving_.store(0);
   cutuse_phase_.store(0);
+  // Pending provisional SD root cuts refer to pool entries, which do not
+  // survive a restart; the retract strikes and latch DO persist (see
+  // HighsMipSolverData.h).
+  sd_pending_cuts_.clear();
+  sd_pending_obj_ = -kHighsInf;
   complrootredcost.clear();
   complrootvalue.clear();
   complrootlower.clear();

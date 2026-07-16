@@ -8,6 +8,7 @@
 #include "mip/HighsLpRelaxation.h"
 
 #include <algorithm>
+#include <set>
 
 #include "lp_data/HighsSolve.h"  // For useIpm()
 #include "mip/HighsCutPool.h"
@@ -594,6 +595,30 @@ void HighsLpRelaxation::removeObsoleteRows(bool notifyPool) {
   }
 
   removeCuts(ndelcuts, deletemask);
+}
+
+HighsInt HighsLpRelaxation::removePoolCuts(
+    const HighsCutPool& pool, const std::vector<HighsInt>& poolIdx) {
+  if (poolIdx.empty()) return 0;
+  const std::set<HighsInt> wanted(poolIdx.begin(), poolIdx.end());
+  HighsInt nlprows = numRows();
+  HighsInt nummodelrows = getNumModelRows();
+  std::vector<HighsInt> deletemask;
+
+  HighsInt ndelcuts = 0;
+  for (HighsInt i = nummodelrows; i != nlprows; ++i) {
+    if (lprows[i].origin != LpRow::Origin::kCutPool) continue;
+    if (lprows[i].cutpoolindex != pool.index_) continue;
+    if (!wanted.count(lprows[i].index)) continue;
+    if (ndelcuts == 0) deletemask.resize(nlprows);
+    ++ndelcuts;
+    deletemask[i] = 1;
+    mipsolver.mipdata_->cutpools[lprows[i].cutpoolindex].lpCutRemoved(
+        lprows[i].index, mipsolver.mipdata_->parallelLockActive());
+  }
+
+  removeCuts(ndelcuts, deletemask);
+  return ndelcuts;
 }
 
 HighsInt HighsLpRelaxation::numLocalCutRows() const {

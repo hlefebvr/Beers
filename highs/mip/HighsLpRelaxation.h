@@ -364,6 +364,14 @@ class HighsLpRelaxation {
 
   void removeObsoleteRows(bool notifyPool = true);
 
+  // Remove specific cut-pool rows from the LP (used by retraction: a
+  // separator withdrawing bound-neutral cuts it added earlier).  poolIdx
+  // holds pool cut indices of `pool`; rows of other pools are untouched.
+  // Notifies lpCutRemoved and re-optimizes if anything was removed.
+  // Returns the number of rows removed.
+  HighsInt removePoolCuts(const HighsCutPool& pool,
+                          const std::vector<HighsInt>& poolIdx);
+
   void removeWorkerSpecificRows();
 
   void removeCuts(HighsInt ndelcuts, std::vector<HighsInt>& deletemask);

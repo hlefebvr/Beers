@@ -123,6 +123,21 @@ struct HighsMipSolverData {
   // the counter is benign; torn reads are what the atomics prevent.
   std::atomic<double> sd_dryout_ref_bound_{-kHighsInf};
   std::atomic<HighsInt> sd_cuts_since_gain_{0};
+  // Provisional root SD cuts (HighsSdProjectedCuts): pool indices of the
+  // cuts added by the most recent ROOT separator call plus the root LP
+  // objective at add time.  On the separator's next call (the round loop
+  // resolved the LP in between) no objective lift means the cuts were
+  // bound-neutral vertex churn -- measured on a single root cut to inflate
+  // the tree ~4x on assignment interdiction -- and they are RETRACTED from
+  // pool and LP; two retraction strikes latch root SD separation off for
+  // this solve.  Purely bound-response-driven: no instance or family
+  // knowledge.  Root eval is serial, so plain members; pending indices are
+  // cleared in runSetup (pools are rebuilt across restarts), the strike
+  // count and latch persist (instance-level evidence).
+  std::vector<HighsInt> sd_pending_cuts_;
+  double sd_pending_obj_ = -kHighsInf;
+  HighsInt sd_root_retract_strikes_ = 0;
+  bool sd_root_churn_latch_ = false;
 
   // Per-worker cumulative time (seconds) spent inside processNode, to surface
   // worker idleness/imbalance in the [worker-profile] summary. Index = worker id;
