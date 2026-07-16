@@ -3816,6 +3816,31 @@ namespace highs::bilevel
         bool bursts = ladder_secs <= Real(0) && fj_enabled_;
         if (const char* b = std::getenv("HBS_FJ_BURST"))
           bursts = bursts && std::atoi(b) != 0;
+        // Gate 1 -- nothing left to gain: any burst hit is a feasible
+        // point, so its gain is bounded by best minus the host's dual
+        // bound.  When that gap is already below 1e-3 relative, skip the
+        // burst -- this is what kills the measured dry-burst tax (+18%
+        // sgm total time at 0.5 s) on the easy families, where the root
+        // bound sits at the optimum by the time the heuristics fire,
+        // while tree/rndgraph (bound far below the incumbent) keep
+        // bursting.  Loss bounded by 0.1% of the objective scale.
+        // (PADM's own eps-certificate is useless as this gate: it bounds
+        // against the HPR optimum, which the cut only exhausts when the
+        // HPR-bilevel gap is ~0 -- never on interdiction/tree.)
+        if (bursts)
+          {
+            const Real no_gain_tol =
+              Real(1e-3) * std::max(Real(1), std::fabs(best));
+            const bool no_gain =
+              best - data_out->mip_dual_bound <= no_gain_tol;
+            if (std::getenv("HBS_FJ_DEBUG"))
+              std::fprintf(stderr,
+                "[fj-burst] dual bound %.6g, best %.6g%s\n",
+                double(data_out->mip_dual_bound), double(best),
+                no_gain ? " -- gated: nothing to gain" : "");
+            if (no_gain)
+              bursts = false;
+          }
         if (bursts)
           {
             Real burst_secs = Real(0.5);
@@ -3824,6 +3849,17 @@ namespace highs::bilevel
             int max_rounds = 4;
             if (const char* s = std::getenv("HBS_FJ_BURST_MAX"))
               max_rounds = std::atoi(s);
+            // Gate 2 -- root-time tax cap: cumulative burst wall must stay
+            // under this fraction of the remaining B&B time, so bursts are
+            // only bought where they are effectively free (long TLs).
+            // Measured at TL 45: the 3 s bursts' root-incumbent gains
+            // (13/2/9 vs pre-B) did NOT survive to the finals -- the tree
+            // search losing 7-25% of its time washed them out.  <= 0
+            // disables the gate.
+            Real burst_frac = Real(0.02);
+            if (const char* s = std::getenv("HBS_FJ_BURST_FRAC"))
+              burst_frac = Real(std::atof(s));
+            Real burst_spent = Real(0);
             // B+: hand FJ's learned per-pair difficulty profile (cumulative
             // GLS bump counts) to PADM as per-pair penalty weights for the
             // re-solves, focusing the penalty on the pairs FJ kept finding
@@ -3898,10 +3934,26 @@ namespace highs::bilevel
                 const Real b_secs = std::min(burst_secs, time_cap - used);
                 if (b_secs < Real(0.25))
                   break;
+                if (burst_frac > Real(0))
+                  {
+                    const Real bnb_left = padm_opts_.bnb_time_limit
+                      - data_out->running_time - used;
+                    if (burst_spent + b_secs > burst_frac * bnb_left)
+                      {
+                        if (std::getenv("HBS_FJ_DEBUG"))
+                          std::fprintf(stderr,
+                            "[fj-burst] gated: budget (%.2fs + %.2fs > "
+                            "%.0f%% of %.1fs left)\n",
+                            double(burst_spent), double(b_secs),
+                            double(100 * burst_frac), double(bnb_left));
+                        break;
+                      }
+                  }
                 const Real_Vector seed = best_full.empty()
                   ? assemble_kkt_solution(xy, duals) : best_full;
                 const Real inc = best;
                 // fresh thread for the burst (scheduler rule)
+                const auto burst_t0 = std::chrono::steady_clock::now();
                 auto fut = std::async(std::launch::async,
                   [this, &seed, inc, b_secs]
                   { return fj_->run(seed, inc, *fj_polisher_,
@@ -3909,6 +3961,8 @@ namespace highs::bilevel
                 bool hit = false;
                 try { hit = fut.get(); }
                 catch (const std::exception&) {}
+                burst_spent += std::chrono::duration<Real>(
+                  std::chrono::steady_clock::now() - burst_t0).count();
                 if (!hit)
                   break;   // FJ dry: the alternation has converged
                 ++improved;
