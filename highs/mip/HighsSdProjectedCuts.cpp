@@ -12,6 +12,7 @@
 #include "mip/HighsSdProjectedCuts.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -35,19 +36,22 @@ static double sdProjCutMaxDynamism() {
 
 // Diagnostic (HIGHS_SD_PROJ_STATS=1): how often the separator fired, how
 // many cuts it added, and how many were at the root vs nodes -- tells
-// churn (many node cuts) from a stable set (few, mostly root).
+// churn (many node cuts) from a stable set (few, mostly root).  Atomic:
+// separation runs in MIP workers under parallel tree search.
 struct SdProjStats {
-  long calls = 0, root_cuts = 0, node_cuts = 0, satisfied = 0, invalid = 0;
-  long refine_lps = 0, refine_wins = 0;
+  std::atomic<long> calls{0}, root_cuts{0}, node_cuts{0}, satisfied{0},
+      invalid{0};
+  std::atomic<long> refine_lps{0}, refine_wins{0};
   const bool enabled = std::getenv("HIGHS_SD_PROJ_STATS") != nullptr;
   ~SdProjStats() {
-    if (enabled && calls)
+    if (enabled && calls.load())
       std::fprintf(stderr,
                    "[sd-proj] calls %ld root-cuts %ld node-cuts %ld "
                    "already-satisfied %ld invalid %ld refine-lps %ld "
                    "refine-wins %ld\n",
-                   calls, root_cuts, node_cuts, satisfied, invalid,
-                   refine_lps, refine_wins);
+                   calls.load(), root_cuts.load(), node_cuts.load(),
+                   satisfied.load(), invalid.load(), refine_lps.load(),
+                   refine_wins.load());
   }
 };
 static SdProjStats sdstats;
@@ -122,20 +126,36 @@ void HighsSdProjectedCuts::separateLpSolution(
   }();
   {
     HighsMipSolverData& md = *mip.mipdata_;
-    const double tol =
-        mip.mipdata_->feastol * std::max(1.0, std::abs(md.sd_dryout_ref_bound_));
-    if (md.lower_bound > md.sd_dryout_ref_bound_ + tol) {
-      md.sd_dryout_ref_bound_ = md.lower_bound;
-      md.sd_cuts_since_gain_ = 0;
+    const double ref = md.sd_dryout_ref_bound_.load(std::memory_order_relaxed);
+    const double tol = mip.mipdata_->feastol * std::max(1.0, std::abs(ref));
+    if (md.lower_bound > ref + tol) {
+      // Racing workers may both take this branch; a double reset of the
+      // counter is benign (the bound DID improve).
+      md.sd_dryout_ref_bound_.store(md.lower_bound, std::memory_order_relaxed);
+      md.sd_cuts_since_gain_.store(0, std::memory_order_relaxed);
     }
-    if (md.sd_cuts_since_gain_ >= dryout_limit) return;
+    if (md.sd_cuts_since_gain_.load(std::memory_order_relaxed) >= dryout_limit)
+      return;
   }
   ++sdstats.calls;
 
   const HighsDomain& dom = mip.mipdata_->getDomain();
   if ((HighsInt)dom.col_lower_.size() < numCol) return;
-  const std::vector<double>& clo = dom.col_lower_;
-  const std::vector<double>& cup = dom.col_upper_;
+  // McCormick box source.  Root cuts go to the GLOBAL pool, so they must
+  // use the global domain box.  Node cuts are added via addLocalCut (valid
+  // only in the subtree), so they may -- and should -- use the NODE LP's
+  // column bounds: branching and local propagation shrink the boxes far
+  // below the global ones (a lambda_i fixed to 0 zeroes its term exactly),
+  // which is what makes a re-derived node cut stronger than the pooled
+  // root cuts.  The node LP carries the local bound changes (the search
+  // domain flushes into it), so its col bounds ARE the local box.
+  const HighsLp& node_lp = lp.getLp();
+  const bool use_local =
+      !atRoot && (HighsInt)node_lp.col_lower_.size() >= numCol;
+  const std::vector<double>& clo =
+      use_local ? node_lp.col_lower_ : dom.col_lower_;
+  const std::vector<double>& cup =
+      use_local ? node_lp.col_upper_ : dom.col_upper_;
 
   // McCormick estimator variant, chosen by HIGHS_SD_PROJ_OVER.  The
   // root-bound measurement (BOBILib clique/normalClique40-70-1, lp-lp)
@@ -175,7 +195,12 @@ void HighsSdProjectedCuts::separateLpSolution(
   // bounds; tells whether refinement can possibly help).
   struct LinkEval {
     const HighsLp::HighsSdLink* lk;
-    HighsInt k;                    // link index (refiner key)
+    HighsInt k;                    // refiner key (ORIGINAL install position,
+                                   // NOT the position in tmpl.links: the
+                                   // remap may drop links, shifting
+                                   // positions while the shared refiner's
+                                   // slots stay put; -1 = no slot, refiner
+                                   // returns no-information values)
     double u_val, w_val;
     double ulo, uhi, wlo, whi;
     // compl-substituted candidate data (v = D_i y at the point, boxed);
@@ -289,22 +314,81 @@ void HighsSdProjectedCuts::separateLpSolution(
 
   HighsLp::HighsSdBoundRefiner* refiner = tmpl.refiner.get();
 
-  // Two channels, two independent aggregated cuts: the row slicing
-  // (tmpl.links, with refiner + compl candidates) and the column slicing
-  // (tmpl.col_links -- the SAME bilinear block partitioned per leader
-  // column, u = x_j, expr = C_.j' lambda; a different partition cannot be
-  // mixed per-term with the row slicing, so it separates in parallel).
-  // The column channel is over-mode only (its validity derivation is) and
-  // empty for row-carried templates.
-  for (int channel = 0; channel < 2; ++channel) {
+  // OBBT push-back (HIGHS_SD_OBBT_PUSH, default on): a completed refine LP
+  // is a GLOBALLY valid linear fact -- the side models are frozen global
+  // relaxations of the KKT model, never touched by node bounds -- so push
+  // it into the cut pool (propagate=true) and let domain propagation,
+  // other separators and branching profit instead of keeping it private to
+  // this separator's McCormick boxes.  Emitted at the synchronous refine
+  // sites only (exactly once per bound: the refine loop checks !Done
+  // before paying the LP); background-completed bounds still serve the
+  // boxes but are not pushed (the worker thread must not touch the pool).
+  // NOT counted against the SD dry-out: these are feasibility-valid
+  // tightenings, not SD optimality cuts.
+  static const bool obbt_push = [] {
+    const char* p = std::getenv("HIGHS_SD_OBBT_PUSH");
+    return !p || std::atoi(p) != 0;
+  }();
+  auto pushGlobalFact = [&](std::vector<HighsInt>& inds,
+                            std::vector<double>& vals, double rhs) {
+    if (!obbt_push || inds.empty()) return;
+    cutpool.addCut(mip, inds.data(), vals.data(), (HighsInt)inds.size(), rhs,
+                   /*integral=*/false, /*propagate=*/true,
+                   /*extractCliques=*/false);
+  };
+  // expr form (current solving space) <= ub  /  >= lb; the template forms
+  // carry the affine constant in expr_shift.  Empty forms (row-carried
+  // links) fall through pushGlobalFact's empty guard.
+  auto pushLinkExprUb = [&](const HighsLp::HighsSdLink& lk, double ub) {
+    if (std::abs(ub) >= kHighsInf) return;
+    std::vector<HighsInt> ii(lk.expr_index);
+    std::vector<double> vv(lk.expr_value);
+    pushGlobalFact(ii, vv, ub - lk.expr_shift);
+  };
+  auto pushLinkExprLb = [&](const HighsLp::HighsSdLink& lk, double lb) {
+    if (std::abs(lb) >= kHighsInf) return;
+    std::vector<HighsInt> ii(lk.expr_index);
+    std::vector<double> vv(lk.expr_value);
+    for (double& v : vv) v = -v;
+    pushGlobalFact(ii, vv, -(lb - lk.expr_shift));
+  };
+  // lambda-space bound b on u = u_scale*z[u_col] + u_shift, rewritten as a
+  // single-column cut on z (propagate=true makes it an effective bound).
+  auto pushLinkUBound = [&](const HighsLp::HighsSdLink& lk, double b,
+                            bool upper) {
+    if (std::abs(b) >= kHighsInf || lk.u_scale == 0.0) return;
+    std::vector<HighsInt> ii{lk.u_col};
+    std::vector<double> vv{upper ? lk.u_scale : -lk.u_scale};
+    pushGlobalFact(ii, vv, upper ? b - lk.u_shift : -(b - lk.u_shift));
+  };
+
+  // Three channels, three independent aggregated cuts -- three PARTITIONS
+  // of the same bilinear block lambda'Cx, which cannot be mixed per-term:
+  //   0 row slicing   (tmpl.links, with refiner + compl candidates)
+  //   1 column slicing (tmpl.col_links: per leader column, u = x_j,
+  //     expr = C_.j' lambda)
+  //   2 pair slicing  (tmpl.pair_links: per C nonzero, u = lambda_i,
+  //     expr = C_ij*x_j -- no bound LPs, boxes straight from the domain;
+  //     reads the row links' lambda-corner OBBT via shared refiner_key)
+  // Channels 1 and 2 are over-mode only (their validity derivations are)
+  // and empty for row-carried templates.
+  for (int channel = 0; channel < 3; ++channel) {
   const std::vector<HighsLp::HighsSdLink>& ch_links =
-      channel == 0 ? tmpl.links : tmpl.col_links;
+      channel == 0   ? tmpl.links
+      : channel == 1 ? tmpl.col_links
+                     : tmpl.pair_links;
   static const bool col_channel = [] {
     const char* p = std::getenv("HIGHS_SD_COL_CHANNEL");
     return !p || std::atoi(p) != 0;
   }();
-  if (channel == 1 && (ch_links.empty() || !over || row_mode || !col_channel))
-    break;
+  static const bool pair_channel = [] {
+    const char* p = std::getenv("HIGHS_SD_PAIR_CHANNEL");
+    return !p || std::atoi(p) != 0;
+  }();
+  if (channel > 0 && (ch_links.empty() || !over || row_mode ||
+                      (channel == 1 && !col_channel) ||
+                      (channel == 2 && !pair_channel)))
+    continue;
   bool channel_bad = false;
 
   std::vector<LinkEval> evals;
@@ -316,7 +400,7 @@ void HighsSdProjectedCuts::separateLpSolution(
     if (link.u_col < 0 || link.u_col >= numCol) return;
     LinkEval e;
     e.lk = &link;
-    e.k = (HighsInt)li;
+    e.k = link.refiner_key;
     e.wlo = 0.0;
     e.whi = 0.0;
     e.w_val = 0.0;
@@ -365,6 +449,8 @@ void HighsSdProjectedCuts::separateLpSolution(
     if (link.expr_lb > e.wlo) e.wlo = link.expr_lb;
     if (refiner && channel == 0) {
       e.whi = std::min(e.whi, refiner->exprUb(e.k));
+      const double rwlo = refiner->exprLb(e.k);
+      if (rwlo > e.wlo) e.wlo = rwlo;
     } else if (refiner && channel == 1) {
       // Dual-form OBBT bounds: what makes the column channel bite (the
       // live lambda domain box is [0, inf)).
@@ -397,9 +483,10 @@ void HighsSdProjectedCuts::separateLpSolution(
     }
 
     // u is the ORIGINAL multiplier value; mapped templates recover it as
-    // u_scale * z[u_col] (scale 1 elsewhere).  Domain box scales (and
-    // swaps for negative scale) before merging the original-space
-    // template bounds.
+    // u_scale * z[u_col] + u_shift (scale 1, shift 0 elsewhere).  Domain
+    // box scales (and swaps for negative scale) and shifts before merging
+    // the original-space template/refiner bounds -- all of which are
+    // lambda-space and need u to BE lambda.
     const double us = link.u_scale;
     if (us >= 0) {
       e.ulo = us * clo[link.u_col];
@@ -408,13 +495,22 @@ void HighsSdProjectedCuts::separateLpSolution(
       e.ulo = us * cup[link.u_col];
       e.uhi = us * clo[link.u_col];
     }
+    if (link.u_shift != 0.0) {
+      if (e.ulo > -kHighsInf) e.ulo += link.u_shift;
+      if (e.uhi < kHighsInf) e.uhi += link.u_shift;
+    }
     if (link.u_lb > e.ulo) e.ulo = link.u_lb;
     if (link.u_ub < e.uhi) e.uhi = link.u_ub;
-    if (refiner && channel == 0) {
+    // Channel 2 shares the row links' lambda-corner slots via refiner_key
+    // (u IS lambda_i there); its expr is a single leader column, so the
+    // aggregate expr corners do not apply.
+    if (refiner && (channel == 0 || channel == 2)) {
       const double rlb = refiner->uLb(e.k);
       if (rlb > e.ulo) e.ulo = rlb;
+      const double rub = refiner->uUb(e.k);
+      if (rub < e.uhi) e.uhi = rub;
     }
-    e.u_val = us * sol.col_value[link.u_col];
+    e.u_val = us * sol.col_value[link.u_col] + link.u_shift;
 
     e.est = chooseEst(e);
     if (std::abs(e.est) >= kHighsInf) {  // no valid estimator for this link
@@ -434,8 +530,11 @@ void HighsSdProjectedCuts::separateLpSolution(
   // violated (otherwise NO bound choice can produce a violated cut at this
   // point -- skip, that is the xuLarge regime).  Greedy in McCormick-slack
   // order; each refined bound persists in the refiner, so later calls (and
-  // deeper nodes) start from the tightened box.
-  if (!violated && over && refiner && refine_enabled &&
+  // deeper nodes) start from the tightened box.  Channel 2 requests no
+  // LPs of its own: its only refinable bounds are the row links'
+  // lambda corners, which channel 0 populates (and channel 2 reads via
+  // refiner_key in phase 1).
+  if (!violated && over && refiner && refine_enabled && channel != 2 &&
       true_gap < -feastol) {
     std::vector<size_t> order(evals.size());
     for (size_t i = 0; i < order.size(); ++i) order[i] = i;
@@ -443,6 +542,20 @@ void HighsSdProjectedCuts::separateLpSolution(
       return (evals[a].est - evals[a].u_val * evals[a].w_val) >
              (evals[b].est - evals[b].u_val * evals[b].w_val);
     });
+    // Local OBBT (HIGHS_SD_LOCAL_OBBT, default OFF): when a link's four
+    // global corner LPs are exhausted and the cut is still slack at a
+    // NODE, re-solve min lambda_k with the node's lambda boxes imposed on
+    // the dual block.  The boxes are the evals' merged u boxes (ORIGINAL
+    // lambda space, node-local since the McCormick box source is the node
+    // LP).  The result is subtree-valid only: it feeds THIS cut (added via
+    // addLocalCut) and is never persisted, so it re-fires per call --
+    // strictly budgeted by refine_k and opt-in.
+    static const bool local_obbt = [] {
+      const char* p = std::getenv("HIGHS_SD_LOCAL_OBBT");
+      return p && std::atoi(p) != 0;
+    }();
+    std::vector<double> lam_lo, lam_hi;
+    bool lam_built = false;
     HighsInt lps = 0;
     for (size_t oi = 0; oi < order.size() && lps < refine_k; ++oi) {
       LinkEval& e = evals[order[oi]];
@@ -450,12 +563,17 @@ void HighsSdProjectedCuts::separateLpSolution(
       if (slack <= feastol) break;  // sorted: nothing useful remains
       bool improved = false;
       if (channel == 0) {
-        // Row channel: expr upper bound first (usually the bigger lever),
-        // then the lambda lower bound (the (8b)-over-(9) tightening).
+        // Row channel corner chain: expr upper bound first (usually the
+        // bigger lever), then the lambda lower bound (the (8b)-over-(9)
+        // tightening) -- these strengthen OE2 -- then the OE1 pair:
+        // lambda upper bound and expr lower bound (OE1 needs BOTH finite,
+        // so they only pay off together; uUb first since a finite lambda
+        // ub also arms the pair channel).
         if (!refiner->exprUbDone(e.k)) {
           const double nb = refiner->refineExprUb(e.k);
           ++lps;
           ++sdstats.refine_lps;
+          pushLinkExprUb(*e.lk, nb);
           if (nb < e.whi) {
             e.whi = nb;
             improved = true;
@@ -464,12 +582,51 @@ void HighsSdProjectedCuts::separateLpSolution(
           const double nl = refiner->refineULb(e.k);
           ++lps;
           ++sdstats.refine_lps;
+          pushLinkUBound(*e.lk, nl, /*upper=*/false);
+          if (nl > e.ulo) {
+            e.ulo = nl;
+            improved = true;
+          }
+        } else if (!refiner->uUbDone(e.k)) {
+          const double nu = refiner->refineUUb(e.k);
+          ++lps;
+          ++sdstats.refine_lps;
+          pushLinkUBound(*e.lk, nu, /*upper=*/true);
+          if (nu < e.uhi) {
+            e.uhi = nu;
+            improved = true;
+          }
+        } else if (!refiner->exprLbDone(e.k)) {
+          const double nw = refiner->refineExprLb(e.k);
+          ++lps;
+          ++sdstats.refine_lps;
+          pushLinkExprLb(*e.lk, nw);
+          if (nw > e.wlo) {
+            e.wlo = nw;
+            improved = true;
+          }
+        } else if (local_obbt && !atRoot) {
+          if (!lam_built) {
+            lam_built = true;
+            HighsInt maxkey = -1;
+            for (const LinkEval& le : evals) maxkey = std::max(maxkey, le.k);
+            lam_lo.assign(maxkey + 1, -kHighsInf);
+            lam_hi.assign(maxkey + 1, kHighsInf);
+            for (const LinkEval& le : evals)
+              if (le.k >= 0) {
+                lam_lo[le.k] = le.ulo;
+                lam_hi[le.k] = le.uhi;
+              }
+          }
+          const double nl = refiner->refineULbLocal(e.k, lam_lo, lam_hi);
+          ++lps;
+          ++sdstats.refine_lps;
           if (nl > e.ulo) {
             e.ulo = nl;
             improved = true;
           }
         } else {
-          continue;  // both bound LPs already attempted
+          continue;  // all four corner LPs already attempted
         }
       } else {
         // Column channel: one visit solves both dual-form bound LPs.
@@ -477,6 +634,8 @@ void HighsSdProjectedCuts::separateLpSolution(
         refiner->refineCol(e.k);
         lps += 2;
         sdstats.refine_lps += 2;
+        pushLinkExprLb(*e.lk, refiner->colLo(e.k));
+        pushLinkExprUb(*e.lk, refiner->colHi(e.k));
         if (refiner->colLo(e.k) > e.wlo) {
           e.wlo = refiner->colLo(e.k);
           improved = true;
@@ -495,6 +654,28 @@ void HighsSdProjectedCuts::separateLpSolution(
           ++sdstats.refine_wins;
           break;
         }
+      }
+    }
+    // Background prefetch (HIGHS_SD_REFINE_BG, default on): whatever the
+    // synchronous budget could not pay is queued for the refiner's worker
+    // thread, so the NEXT call -- same node or deeper -- starts from
+    // tighter boxes without blocking separation.  Only when this call
+    // ends unviolated: a violated call already got its cut.
+    static const bool bg_prefetch = [] {
+      const char* p = std::getenv("HIGHS_SD_REFINE_BG");
+      return !p || std::atoi(p) != 0;
+    }();
+    static const HighsInt bg_max = [] {
+      const char* p = std::getenv("HIGHS_SD_REFINE_BG_MAX");
+      return p ? (HighsInt)std::atoi(p) : (HighsInt)32;
+    }();
+    if (bg_prefetch && !violated) {
+      HighsInt queued = 0;
+      for (size_t oi = 0; oi < order.size() && queued < bg_max; ++oi) {
+        const LinkEval& pe = evals[order[oi]];
+        if (pe.est - pe.u_val * pe.w_val <= feastol) break;
+        refiner->requestAsync(channel == 0 ? 0 : 1, pe.k);
+        ++queued;
       }
     }
   }
@@ -550,7 +731,10 @@ void HighsSdProjectedCuts::separateLpSolution(
         coeff[link.expr2_index[k]] += cand.v_scale * link.expr2_value[k];
       constant += cand.v_scale * link.expr2_shift;
     }
+    // u = u_scale*z[u_col] + u_shift, so u_coeff*u expands to a column
+    // coefficient plus a constant.
     coeff[link.u_col] += cand.u_coeff * link.u_scale;
+    constant += cand.u_coeff * link.u_shift;
   }
 
   // Cut LHS = coeff'v + constant.  Pool stores a'v <= rhs.

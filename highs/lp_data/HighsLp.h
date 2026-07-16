@@ -113,9 +113,22 @@ class HighsLp {
     //   original expr value = presolved row form value + expr_shift.
     double expr_shift = 0.0;
     // Mapped templates: the original multiplier recovers as
-    // lambda = u_scale * z[u_col] (+ any constant part folded into the base
-    // form by remapSdTemplate).  1.0 for all other modes.
+    // lambda = u_scale * z[u_col] + u_shift.  Keeping the affine constant
+    // ON the link (instead of folding c*expr into the base) means u IS the
+    // original multiplier, so the lambda-space bounds (u_lb/u_ub, refiner
+    // uLb/uUb) merge into the McCormick box without any offset; the
+    // separator adds u_coeff*u_shift to the cut constant at assembly.
+    // 1.0 / 0.0 for all other modes.
     double u_scale = 1.0;
+    double u_shift = 0.0;
+    // Key into the HighsSdBoundRefiner's per-link arrays, assigned at
+    // install time as the link's position in the ORIGINAL link list (row
+    // and column channels each have their own key space).  remapSdTemplate
+    // may DROP links (lambda fixed by presolve), so positions in the
+    // remapped list do not identify refiner slots -- this key does.  -1
+    // means "no refiner slot": the refiner returns its no-information
+    // values for it, so such a link is simply never refined.
+    HighsInt refiner_key = -1;
     // Complementarity-substituted estimator data (row-slicing links only):
     // from row i (C_i x + D_i y +- s_i = b_i) and lambda_i*s_i = 0 at every
     // bilevel-feasible point,  z_i = lambda_i*(C_i x) = b_i*lambda_i -
@@ -167,6 +180,37 @@ class HighsLp {
     virtual double colHi(HighsInt k) const = 0;
     virtual bool colDone(HighsInt k) const = 0;
     virtual void refineCol(HighsInt k) = 0;
+    // The remaining two corners of the row-channel box: lambda upper bound
+    // (max lambda_k over the dual-feasibility relaxation) and expr lower
+    // bound (min C_k x).  Together they enable the OE1 facet
+    // (uhi*w + wlo*u - uhi*wlo), which needs BOTH to be finite -- without
+    // them only OE2 is refinable.  Non-pure with no-information defaults so
+    // implementations opt in per corner.
+    virtual double uUb(HighsInt) const { return kHighsInf; }
+    virtual bool uUbDone(HighsInt) const { return true; }
+    virtual double refineUUb(HighsInt) { return kHighsInf; }
+    virtual double exprLb(HighsInt) const { return -kHighsInf; }
+    virtual bool exprLbDone(HighsInt) const { return true; }
+    virtual double refineExprLb(HighsInt) { return -kHighsInf; }
+    // Background prefetch (default no-op): request that link k's remaining
+    // not-done bound LPs be solved off the engine thread; results land in
+    // the same persistence arrays for a LATER call.  kind: 0 = row-channel
+    // corner chain, 1 = column-channel pair.
+    virtual void requestAsync(int /*kind*/, HighsInt /*k*/) {}
+    // Local OBBT (opt-in, HIGHS_SD_LOCAL_OBBT): min lambda_k over the
+    // dual-feasibility block with the NODE's lambda boxes imposed
+    // (ORIGINAL lambda space, indexed by refiner key; short vectors mean
+    // "no box" for the tail).  Captures cross-lambda coupling -- a
+    // branching-fixed lambda_i = 0 tightens others via stationarity --
+    // that the plain node box cannot.  The result is valid only under
+    // those boxes (the node's subtree): callers may use it for LOCAL cuts
+    // only, and implementations must not persist it.  Default: no
+    // information.
+    virtual double refineULbLocal(HighsInt /*k*/,
+                                  const std::vector<double>& /*lam_lo*/,
+                                  const std::vector<double>& /*lam_hi*/) {
+      return -kHighsInf;
+    }
   };
   struct HighsSdTemplate {
     std::vector<HighsInt> base_index;  // base linear form (legacy col mode)
@@ -194,6 +238,20 @@ class HighsLp {
     // (e.g. a leader column's recovery broke under presolve -- dropping a
     // column TERM would be unsound, so the whole channel is dropped).
     std::vector<HighsSdLink> col_links;
+    // Pair-slicing links (third channel): the FINEST partition of the same
+    // bilinear block -- one link per C nonzero,  C_ij * lambda_i * x_j,
+    // with u = lambda_i and expr = C_ij * x_j (a single column).  No
+    // aggregate expressions, so no bound LPs: the boxes are the live
+    // column boxes.  Inert while lambda_i has no finite upper bound (the
+    // only affordable facet collapses to the weak-duality-dominated
+    // Cx_max*u), so it bites at NODES (branching fixes lambda_i = 0
+    // locally, an exact zero-width box) and at the root once the refiner's
+    // uUb corner lands.  refiner_key points at the ROW link of the same
+    // constraint so the u-corner OBBT results are shared (u bounds only;
+    // expr bounds are per-aggregate and do not transfer).  Like the column
+    // channel it is a partition: term-dropping is unsound, so an
+    // unmappable piece disables the whole channel.
+    std::vector<HighsSdLink> pair_links;
     // Column-list mode with presolve ON: remapSdTemplate pushes the
     // original-space forms through the affine postsolve map
     // (HighsPostsolveStack::buildAffinePrimalMap) into presolved-space

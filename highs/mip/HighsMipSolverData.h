@@ -118,8 +118,11 @@ struct HighsMipSolverData {
   // separator disables itself for the rest of the solve -- cut yield
   // without bound progress is churn (measured: xuLarge 44 root cuts/1409
   // refine LPs to a frozen bound; rndgraph 578 node cuts, bound 0.0).
-  double sd_dryout_ref_bound_ = -kHighsInf;
-  HighsInt sd_cuts_since_gain_ = 0;
+  // Atomic (like globalize_*/cutuse_*): written from separation, which
+  // parallel tree search would run in workers.  A racing double-reset of
+  // the counter is benign; torn reads are what the atomics prevent.
+  std::atomic<double> sd_dryout_ref_bound_{-kHighsInf};
+  std::atomic<HighsInt> sd_cuts_since_gain_{0};
 
   // Per-worker cumulative time (seconds) spent inside processNode, to surface
   // worker idleness/imbalance in the [worker-profile] summary. Index = worker id;

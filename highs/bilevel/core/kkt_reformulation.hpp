@@ -24,9 +24,13 @@
 #include <atomic>
 #include <chrono>
 #include <future>
+#include <condition_variable>
+#include <deque>
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <set>
+#include <thread>
 #include <cstdlib>
 
 // HiGHS types for the user-solution callback (PADM root heuristic)
@@ -102,7 +106,11 @@ namespace highs::bilevel
           u_done_(idx_.size(), 0),
           col_lo_(col_idx_.size(), -std::numeric_limits<double>::infinity()),
           col_hi_(col_idx_.size(), std::numeric_limits<double>::infinity()),
-          col_done_(col_idx_.size(), 0)
+          col_done_(col_idx_.size(), 0),
+          u_ub_(idx_.size(), std::numeric_limits<double>::infinity()),
+          u_ub_done_(idx_.size(), 0),
+          expr_lb_(idx_.size(), -std::numeric_limits<double>::infinity()),
+          expr_lb_done_(idx_.size(), 0)
       {}
 
       double exprUb(HighsInt k) const override
@@ -127,25 +135,73 @@ namespace highs::bilevel
           return std::numeric_limits<double>::infinity();
         if (done_[k]) return best_[k];
         done_[k] = 1;
-        static const int iter_cap = [] {
-          const char* p = std::getenv("HIGHS_SD_REFINE_ITERS");
-          return p ? std::atoi(p) : 2000;
-        }();
-        const HighsInt n = model_->getNumCol();
-        if (n <= 0) return best_[k];
-        std::vector<double> c((std::size_t)n, 0.0);
-        for (std::size_t t = 0; t < idx_[k].size(); ++t)
-          if (idx_[k][t] >= 0 && idx_[k][t] < n) c[idx_[k][t]] = val_[k][t];
-        model_->changeColsCost(0, n - 1, c.data());
-        model_->changeObjectiveSense(ObjSense::kMaximize);
-        model_->setOptionValue("output_flag", false);
-        model_->setOptionValue("simplex_iteration_limit", iter_cap);
-        model_->run();
-        const HighsModelStatus st = model_->getModelStatus();
-        model_->setOptionValue("simplex_iteration_limit", kHighsIInf);
-        if (st == HighsModelStatus::kOptimal)
-          best_[k] = model_->getInfo().objective_function_value;
+        bool solved = false;
+        const double v =
+            M_solveDir(model_, idx_[k], val_[k], /*maximize=*/true, solved);
+        if (solved) best_[k] = v;
         return best_[k];
+      }
+
+      double exprLb(HighsInt k) const override
+      {
+        std::lock_guard<std::mutex> guard(mu_);
+        if (k < 0 || (std::size_t)k >= expr_lb_.size())
+          return -std::numeric_limits<double>::infinity();
+        return expr_lb_[k];
+      }
+
+      bool exprLbDone(HighsInt k) const override
+      {
+        std::lock_guard<std::mutex> guard(mu_);
+        if (k < 0 || (std::size_t)k >= expr_lb_done_.size()) return true;
+        return expr_lb_done_[k] != 0;
+      }
+
+      double refineExprLb(HighsInt k) override
+      {
+        std::lock_guard<std::mutex> guard(mu_);
+        if (k < 0 || (std::size_t)k >= expr_lb_.size())
+          return -std::numeric_limits<double>::infinity();
+        if (expr_lb_done_[k]) return expr_lb_[k];
+        expr_lb_done_[k] = 1;
+        bool solved = false;
+        const double v =
+            M_solveDir(model_, idx_[k], val_[k], /*maximize=*/false, solved);
+        if (solved) expr_lb_[k] = v;
+        return expr_lb_[k];
+      }
+
+      double uUb(HighsInt k) const override
+      {
+        std::lock_guard<std::mutex> guard(mu_);
+        if (k < 0 || (std::size_t)k >= u_ub_.size())
+          return std::numeric_limits<double>::infinity();
+        return u_ub_[k];
+      }
+
+      bool uUbDone(HighsInt k) const override
+      {
+        std::lock_guard<std::mutex> guard(mu_);
+        if (k < 0 || (std::size_t)k >= u_ub_done_.size()) return true;
+        return u_ub_done_[k] != 0;
+      }
+
+      double refineUUb(HighsInt k) override
+      {
+        std::lock_guard<std::mutex> guard(mu_);
+        if (k < 0 || (std::size_t)k >= u_ub_.size() ||
+            (std::size_t)k >= u_idx_.size() || !dual_model_)
+          return std::numeric_limits<double>::infinity();
+        if (u_ub_done_[k]) return u_ub_[k];
+        u_ub_done_[k] = 1;
+        bool solved = false;
+        std::vector<int> one_idx{u_idx_[k]};
+        std::vector<double> one_val{1.0};
+        const double v =
+            M_solveDir(dual_model_, one_idx, one_val, /*maximize=*/true,
+                       solved);
+        if (solved) u_ub_[k] = v;
+        return u_ub_[k];
       }
 
       double uLb(HighsInt k) const override
@@ -220,7 +276,130 @@ namespace highs::bilevel
         if (solved) col_hi_[k] = v;
       }
 
+      double refineULbLocal(HighsInt k, const std::vector<double>& lam_lo,
+                            const std::vector<double>& lam_hi) override
+      {
+        std::lock_guard<std::mutex> guard(mu_);
+        const double ninf = -std::numeric_limits<double>::infinity();
+        if (k < 0 || (std::size_t)k >= u_idx_.size() || !dual_model_)
+          return ninf;
+        const HighsInt n = dual_model_->getNumCol();
+        // Snapshot the STATIC dual-model bounds once; every local call
+        // imposes-and-restores against this snapshot, so local boxes can
+        // never leak into the global refine LPs.
+        if (saved_dual_lo_.empty())
+          {
+            const HighsLp& dlp = dual_model_->getLp();
+            saved_dual_lo_ = dlp.col_lower_;
+            saved_dual_up_ = dlp.col_upper_;
+          }
+        for (std::size_t i = 0; i < u_idx_.size(); ++i)
+          {
+            const int c = u_idx_[i];
+            if (c < 0 || c >= n) continue;
+            double lo = saved_dual_lo_[c];
+            double up = saved_dual_up_[c];
+            if (i < lam_lo.size() && lam_lo[i] > lo) lo = lam_lo[i];
+            if (i < lam_hi.size() && lam_hi[i] < up) up = lam_hi[i];
+            dual_model_->changeColBounds(c, lo, up);
+          }
+        bool solved = false;
+        std::vector<int> one_idx{u_idx_[k]};
+        std::vector<double> one_val{1.0};
+        const double v =
+            M_solveDir(dual_model_, one_idx, one_val, /*maximize=*/false,
+                       solved);
+        for (std::size_t i = 0; i < u_idx_.size(); ++i)
+          {
+            const int c = u_idx_[i];
+            if (c < 0 || c >= n) continue;
+            dual_model_->changeColBounds(c, saved_dual_lo_[c],
+                                         saved_dual_up_[c]);
+          }
+        // An infeasible boxed dual block means the subtree has no
+        // KKT-feasible point at all; returning ninf (no information) is
+        // simply conservative.
+        return solved ? v : ninf;
+      }
+
+      // Background prefetch: queue link k's remaining bound LPs for the
+      // worker thread (lazily started), so a LATER separation call finds
+      // the bounds ready in the persistence arrays instead of paying them
+      // synchronously.  Duplicate and done requests are cheap no-ops; the
+      // queue is capped as a backstop.
+      void requestAsync(int kind, HighsInt k) override
+      {
+        // Fully-done links are pure queue churn (the worker would no-op
+        // through the done checks); measured 66k such re-enqueues on a
+        // 42-instance sweep.  Checked BEFORE taking qmu_ so the two locks
+        // never nest.
+        if (kind == 0 ? (exprUbDone(k) && uLbDone(k) && uUbDone(k) &&
+                         exprLbDone(k))
+                      : colDone(k))
+          return;
+        std::lock_guard<std::mutex> qguard(qmu_);
+        if (stop_ || queue_.size() >= 512) return;
+        const auto item = std::make_pair(kind, k);
+        if (!queued_.insert(item).second) return;
+        queue_.push_back(item);
+        if (!worker_.joinable())
+          worker_ = std::thread([this] { M_workerLoop(); });
+        qcv_.notify_one();
+      }
+
+      // Stop the worker and join.  Idempotent.  Called by the destructor
+      // AND by the owning KktReformulation's destructor: the bound LPs run
+      // on the owner's side models, so a template shared_ptr copy that
+      // outlives the owner must never leave the worker solving on dangling
+      // Highs instances.
+      void shutdown()
+      {
+        {
+          std::lock_guard<std::mutex> qguard(qmu_);
+          if (stop_) return;
+          stop_ = true;
+        }
+        qcv_.notify_all();
+        if (worker_.joinable()) worker_.join();
+        if (std::getenv("HIGHS_SD_PROJ_STATS") && bg_items_)
+          std::fprintf(stderr, "[sd-refine-bg] background items %ld\n",
+                       bg_items_);
+      }
+
+      ~Sd_Expr_Bound_Refiner() override { shutdown(); }
+
     private:
+      void M_workerLoop()
+      {
+        for (;;)
+          {
+            std::pair<int, HighsInt> item;
+            {
+              std::unique_lock<std::mutex> qlock(qmu_);
+              qcv_.wait(qlock, [this] { return stop_ || !queue_.empty(); });
+              if (stop_) return;
+              item = queue_.front();
+              queue_.pop_front();
+              queued_.erase(item);
+            }
+            // Public methods take mu_ and skip done corners; each solve
+            // runs std::async on a fresh thread (engine-thread house rule
+            // holds trivially here, but the wrap costs nothing).
+            if (item.first == 0)
+              {
+                refineExprUb(item.second);
+                refineULb(item.second);
+                refineUUb(item.second);
+                refineExprLb(item.second);
+              }
+            else
+              {
+                refineCol(item.second);
+              }
+            ++bg_items_;
+          }
+      }
+
       // One budgeted warm-primal solve on `m` (caller holds the mutex).
       // Only a COMPLETED solve is accepted (a truncated primal iterate
       // bounds from the wrong side); capped/unbounded yields solved=false.
@@ -243,7 +422,8 @@ namespace highs::bilevel
                                          : ObjSense::kMinimize);
         m->setOptionValue("output_flag", false);
         m->setOptionValue("simplex_iteration_limit", iter_cap);
-        m->run();
+        // fresh thread, as in refineExprUb (engine-thread house rule)
+        std::async(std::launch::async, [m] { m->run(); }).get();
         const HighsModelStatus st = m->getModelStatus();
         m->setOptionValue("simplex_iteration_limit", kHighsIInf);
         if (st != HighsModelStatus::kOptimal) return 0.0;
@@ -265,7 +445,23 @@ namespace highs::bilevel
       std::vector<double> col_lo_;
       std::vector<double> col_hi_;
       std::vector<char> col_done_;
+      std::vector<double> u_ub_;
+      std::vector<char> u_ub_done_;
+      std::vector<double> expr_lb_;
+      std::vector<char> expr_lb_done_;
+      // static dual-model bound snapshot for refineULbLocal impose/restore
+      std::vector<double> saved_dual_lo_;
+      std::vector<double> saved_dual_up_;
       mutable std::mutex mu_;
+      // background prefetch state (guarded by qmu_, NOT mu_: enqueue must
+      // never block behind a running bound LP)
+      std::mutex qmu_;
+      std::condition_variable qcv_;
+      std::deque<std::pair<int, HighsInt>> queue_;
+      std::set<std::pair<int, HighsInt>> queued_;
+      std::thread worker_;
+      bool stop_ = false;
+      long bg_items_ = 0;
     };
 
     class KktReformulation
@@ -322,6 +518,15 @@ namespace highs::bilevel
         ::highs::bilevel::util::hgs_init(sep_dual_model_);
         Instance_Loader loader(mps_filename, aux_filename);
         data_ = loader.get_instance_data();
+      }
+
+      ~KktReformulation()
+      {
+        // The SD bound refiner's background worker solves on
+        // separation_model_/sep_dual_model_, which die with this object;
+        // stop it first (idempotent -- the refiner's own destructor also
+        // calls shutdown, but template shared_ptr copies may outlive us).
+        if (sd_refiner_) sd_refiner_->shutdown();
       }
 
       // ---------------------------------------------------------------------
@@ -1022,9 +1227,15 @@ namespace highs::bilevel
 
         std::shared_ptr<HighsLp::HighsSdBoundRefiner> refiner;
         if (!sweep && !box_static)
-          refiner = std::make_shared<Sd_Expr_Bound_Refiner>(
-              &separation_model_, &sep_dual_model_, link_expr_idx,
-              link_expr_val, u_dual_idx, col_didx, col_dval);
+          {
+            // Retained as a member: the destructor must shut down the
+            // refiner's background worker before the side models it solves
+            // on die with this object.
+            sd_refiner_ = std::make_shared<Sd_Expr_Bound_Refiner>(
+                &separation_model_, &sep_dual_model_, link_expr_idx,
+                link_expr_val, u_dual_idx, col_didx, col_dval);
+            refiner = sd_refiner_;
+          }
 
         if (!row_carried)
           {
@@ -1080,6 +1291,7 @@ namespace highs::bilevel
                   if (C_rows[p].num_nonzeros() == 0) continue;
                   HighsLp::HighsSdLink lk;
                   lk.u_col = (HighsInt)link_u[li];
+                  lk.refiner_key = (HighsInt)li;
                   lk.expr_index.assign(link_expr_idx[li].begin(),
                                        link_expr_idx[li].end());
                   lk.expr_value.assign(link_expr_val[li].begin(),
@@ -1109,15 +1321,47 @@ namespace highs::bilevel
                     Index(data_.num_primal_vars +
                           (data_.C.row(p) - data_.ul_num_primal_constraints)),
                     data_.C.value(p));
+              // Both this map and the refiner's col_dual_forms iterate the
+              // SAME key set (leader columns with C nonzeros) in ascending
+              // order, so position aligns -- recorded as refiner_key.
+              HighsInt col_key = 0;
               for (const auto& [j, form] : C_cols)
                 {
                   HighsLp::HighsSdLink lk;
                   lk.u_col = (HighsInt)j;
+                  lk.refiner_key = col_key++;
                   lk.expr_index.assign(form.indices().begin(),
                                        form.indices().end());
                   lk.expr_value.assign(form.values().begin(),
                                        form.values().end());
                   t.col_links.push_back(std::move(lk));
+                }
+            }
+            // Channel-C links (pair slicing): one link per C nonzero,
+            // u = lambda_i, expr = C_ij * x_j.  refiner_key = the ROW
+            // link's key for constraint i, so the pair links read the
+            // lambda-corner OBBT results (see HighsSdLink::pair_links doc).
+            {
+              std::vector<HighsInt> key_of_p(data_.ll_num_primal_constraints,
+                                             -1);
+              {
+                HighsInt li2 = 0;
+                for (Index p = 0; p < data_.ll_num_primal_constraints; ++p)
+                  {
+                    if (C_rows[p].num_nonzeros() == 0) continue;
+                    key_of_p[p] = li2++;
+                  }
+              }
+              for (Count p = 0; p < data_.C.num_nonzeros(); ++p)
+                {
+                  const Index r =
+                    data_.C.row(p) - data_.ul_num_primal_constraints;
+                  HighsLp::HighsSdLink lk;
+                  lk.u_col = (HighsInt)(data_.num_primal_vars + r);
+                  lk.refiner_key = key_of_p[r];
+                  lk.expr_index.assign(1, (HighsInt)data_.C.col(p));
+                  lk.expr_value.assign(1, data_.C.value(p));
+                  t.pair_links.push_back(std::move(lk));
                 }
             }
             ::highs::bilevel::util::hgs_check(model_.setSdTemplate(t),
@@ -1167,6 +1411,7 @@ namespace highs::bilevel
           {
             HighsLp::HighsSdLink lk;
             lk.u_col = (HighsInt)link_u[i];
+            lk.refiner_key = (HighsInt)i;
             lk.expr_row = link_rows[i];
             lk.expr_lb = link_expr_lb[i];
             lk.expr_ub = link_expr_ub[i];
@@ -3820,6 +4065,9 @@ namespace highs::bilevel
       bool product_triples_registered_ = false;  // z=lambda*(Cx) links registered
       bool sd_template_installed_ = false;        // z-free SD projected-cut template
       bool sd_template_legacy_installed_ = false; // column-list template (presolve off)
+      // Retained SD bound refiner (also handed to templates as the base
+      // interface); see ~KktReformulation.
+      std::shared_ptr<Sd_Expr_Bound_Refiner> sd_refiner_;
       bool heur_root_done_;             // root heuristics already ran
       Padm_Root_Options padm_opts_;
       std::unique_ptr<Padm_Problem> padm_problem_;  // persistent across invocations

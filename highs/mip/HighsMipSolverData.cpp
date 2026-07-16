@@ -4288,8 +4288,10 @@ void HighsMipSolverData::remapSdTemplate() {
   // lists.  x_orig = P(z) is affine per column (except ForcingColumn /
   // DuplicateColumn recoveries -- poisoned, dropped conservatively), so
   //   a'x_orig = (composed)'z + constant
-  // is exact at every feasible point.  Constants fold into base_const /
-  // expr_shift.  Always transforms FROM the immutable original template via
+  // is exact at every feasible point.  Expr constants fold into base_const /
+  // expr_shift; multiplier constants ride on the link as u_shift (kept
+  // links) or fold into the base (fully fixed lambda, links_folded).
+  // Always transforms FROM the immutable original template via
   // the cumulative stack, so restarts compose (same rule as the pairs).
   if (src.base_row < 0 && src.presolve_transform && !src.links.empty()) {
     dst = HighsLp::HighsSdTemplate();
@@ -4369,20 +4371,18 @@ void HighsMipSolverData::remapSdTemplate() {
           usable = false;
           break;
         }
-        // Constant part of lambda: fold  c * expr_orig  (= c * (form +
-        // shift)) into the base.
-        if (ue.constant != 0.0) {
-          for (size_t k = 0; k < out_lk.expr_index.size(); ++k)
-            base_acc[out_lk.expr_index[k]] +=
-                ue.constant * out_lk.expr_value[k];
-          base_cst += ue.constant * cst;
-        }
         if (ue.lin.empty()) {
-          // lambda fully fixed: term is a pure base contribution (or zero).
-          if (ue.constant == 0.0)
+          // lambda fully fixed at c: the whole term is the linear base
+          // contribution  c * expr_orig  (= c * (form + shift)), or zero.
+          if (ue.constant == 0.0) {
             ++links_zero;
-          else
+          } else {
+            for (size_t k = 0; k < out_lk.expr_index.size(); ++k)
+              base_acc[out_lk.expr_index[k]] +=
+                  ue.constant * out_lk.expr_value[k];
+            base_cst += ue.constant * cst;
             ++links_folded;
+          }
           continue;
         }
         if (ue.lin.size() != 1) {
@@ -4391,11 +4391,23 @@ void HighsMipSolverData::remapSdTemplate() {
         }
         out_lk.u_col = ue.lin[0].first;
         out_lk.u_scale = ue.lin[0].second;
+        // Affine recovery lambda = c + s*z keeps its constant ON the link
+        // (u_shift), so u remains the ORIGINAL lambda and the lambda-space
+        // bounds below merge without offset.  (Folding c*expr into the base
+        // and merging unshifted bounds into the (lambda - c) box was
+        // inconsistent -- an invalid McCormick box whenever c != 0.)
+        out_lk.u_shift = ue.constant;
         out_lk.expr_shift = cst;
         out_lk.expr_lb = lk.expr_lb;
         out_lk.expr_ub = lk.expr_ub;
         out_lk.u_lb = lk.u_lb;
         out_lk.u_ub = lk.u_ub;
+        // The refiner is shared unchanged (out.refiner = src.refiner), so
+        // its slots must be addressed by the ORIGINAL install position:
+        // dropped links (links_zero/links_folded above) shift positions in
+        // out.links, and positional keying would refine the WRONG link's
+        // bound -- an invalid McCormick box.
+        out_lk.refiner_key = lk.refiner_key;
         // Compl-substituted estimator data: OPTIONAL candidates, so an
         // unmappable D_i y form just drops them for this link (sound --
         // unlike term-dropping).
@@ -4442,11 +4454,14 @@ void HighsMipSolverData::remapSdTemplate() {
         }
         if (ue.lin.empty()) {
           // x_j fixed at a constant: term = c * (dual form) -- a linear
-          // base contribution PRIVATE to this channel.
-          for (size_t k = 0; k < out_lk.expr_index.size(); ++k)
-            col_base_acc[out_lk.expr_index[k]] +=
-                ue.constant * out_lk.expr_value[k];
-          col_base_cst += ue.constant * cst;
+          // base contribution PRIVATE to this channel (c == 0: the term
+          // vanishes, drop the link without poisoning the channel).
+          if (ue.constant != 0.0) {
+            for (size_t k = 0; k < out_lk.expr_index.size(); ++k)
+              col_base_acc[out_lk.expr_index[k]] +=
+                  ue.constant * out_lk.expr_value[k];
+            col_base_cst += ue.constant * cst;
+          }
           continue;
         }
         if (ue.lin.size() != 1) {
@@ -4455,18 +4470,15 @@ void HighsMipSolverData::remapSdTemplate() {
         }
         out_lk.u_col = ue.lin[0].first;
         out_lk.u_scale = ue.lin[0].second;
-        // constant part of an affine x_j recovery folds like a fixed part
-        if (ue.constant != 0.0) {
-          for (size_t k = 0; k < out_lk.expr_index.size(); ++k)
-            col_base_acc[out_lk.expr_index[k]] +=
-                ue.constant * out_lk.expr_value[k];
-          col_base_cst += ue.constant * cst;
-        }
+        // affine x_j recovery: constant rides on the link (u_shift), same
+        // consistency rule as the row channel
+        out_lk.u_shift = ue.constant;
         out_lk.expr_shift = cst;
         out_lk.expr_lb = lk.expr_lb;
         out_lk.expr_ub = lk.expr_ub;
         out_lk.u_lb = lk.u_lb;
         out_lk.u_ub = lk.u_ub;
+        out_lk.refiner_key = lk.refiner_key;
         col_out.push_back(std::move(out_lk));
       }
       // Channel-private base contributions cannot be represented with the
@@ -4477,6 +4489,51 @@ void HighsMipSolverData::remapSdTemplate() {
       // variables and rarely fixed by ROOT presolve on these models).
       if (col_ok && col_base_acc.empty() && col_base_cst == 0.0)
         out.col_links = std::move(col_out);
+    }
+    // Channel C (pair slicing): also a partition, same all-or-nothing rule.
+    // A lambda fixed at 0 vanishes its term (drop the link, sound); a
+    // lambda fixed at NONZERO leaves a linear term needing a
+    // channel-private base -- disable the channel (channels A/B survive).
+    // A fixed x_j needs nothing special: transformForm folds it into
+    // expr_shift and the term evaluates exactly (zero-width w box).
+    if (usable && !src.pair_links.empty()) {
+      bool pair_ok = true;
+      std::vector<HighsLp::HighsSdLink> pair_out;
+      for (const auto& lk : src.pair_links) {
+        auto uit = amap.expr.find(lk.u_col);
+        if (uit == amap.expr.end() || uit->second.poisoned) {
+          pair_ok = false;
+          break;
+        }
+        const auto& ue = uit->second;
+        if (ue.lin.empty()) {
+          if (std::abs(ue.constant) <= 1e-12) continue;  // term vanishes
+          pair_ok = false;
+          break;
+        }
+        if (ue.lin.size() != 1) {
+          pair_ok = false;
+          break;
+        }
+        HighsLp::HighsSdLink out_lk;
+        double cst = 0.0;
+        if (!transformForm(lk.expr_index, lk.expr_value, out_lk.expr_index,
+                           out_lk.expr_value, cst)) {
+          pair_ok = false;
+          break;
+        }
+        out_lk.u_col = ue.lin[0].first;
+        out_lk.u_scale = ue.lin[0].second;
+        out_lk.u_shift = ue.constant;
+        out_lk.expr_shift = cst;
+        out_lk.expr_lb = lk.expr_lb;
+        out_lk.expr_ub = lk.expr_ub;
+        out_lk.u_lb = lk.u_lb;
+        out_lk.u_ub = lk.u_ub;
+        out_lk.refiner_key = lk.refiner_key;
+        pair_out.push_back(std::move(out_lk));
+      }
+      if (pair_ok) out.pair_links = std::move(pair_out);
     }
     if (usable && links_kept > 0) {
       out.base_index.clear();
@@ -4541,6 +4598,7 @@ void HighsMipSolverData::remapSdTemplate() {
       out_lk.expr_ub = lk.expr_ub;
       out_lk.u_lb = lk.u_lb;
       out_lk.u_ub = lk.u_ub;
+      out_lk.refiner_key = lk.refiner_key;
       bool ok = true;
       for (size_t k = 0; k < lk.expr_index.size(); ++k) {
         const HighsInt pc = mapCol(lk.expr_index[k]);
