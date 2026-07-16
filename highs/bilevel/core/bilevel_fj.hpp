@@ -727,7 +727,12 @@ namespace highs::bilevel
           if (const char* s = std::getenv("HBS_FJ_WALK_SECS"))
             walk_cap = std::max(stall, Real(std::atof(s)));
 
+          // HBS_FJ_SEED shifts the walk-RNG base seed: replicate studies
+          // need independent trajectories, and FJ outcomes are otherwise
+          // only perturbed by wall-clock jitter
           unsigned rng_seed = 42;
+          if (const char* s = std::getenv("HBS_FJ_SEED"))
+            rng_seed += unsigned(std::atoi(s)) * 1000003u;
           long bus_seen = 0;
           long long minima = 0, check_fails = 0;
           while (elapsed() < time_cap)

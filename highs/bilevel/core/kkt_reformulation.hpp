@@ -3844,16 +3844,22 @@ namespace highs::bilevel
               {
                 const Real used = std::chrono::duration<Real>(
                   std::chrono::steady_clock::now() - padm_t0).count();
-                if (used + burst_secs > time_cap)
+                // clamp the burst into the remaining PADM budget instead
+                // of skipping: with time_cap = 0.1 * TL a configured
+                // burst that exceeds the leftover would otherwise be a
+                // silent no-op (measured: HBS_FJ_BURST_SECS=3 never ran
+                // at TL 30)
+                const Real b_secs = std::min(burst_secs, time_cap - used);
+                if (b_secs < Real(0.25))
                   break;
                 const Real_Vector seed = best_full.empty()
                   ? assemble_kkt_solution(xy, duals) : best_full;
                 const Real inc = best;
                 // fresh thread for the burst (scheduler rule)
                 auto fut = std::async(std::launch::async,
-                  [this, &seed, inc, burst_secs]
+                  [this, &seed, inc, b_secs]
                   { return fj_->run(seed, inc, *fj_polisher_,
-                                    burst_secs); });
+                                    b_secs); });
                 bool hit = false;
                 try { hit = fut.get(); }
                 catch (const std::exception&) {}
