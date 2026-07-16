@@ -34,6 +34,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
 #include <random>
 #include <string>
 #include <unordered_set>
@@ -667,15 +668,27 @@ namespace highs::bilevel
           : problem_(src, col_pairs, row_pairs)
         {}
 
+        // Bus hooks (both optional): `publish` hands an FJ-certified
+        // improvement (obj, full vector) to the shared incumbent so PADM's
+        // improvement rounds cut below it; `snapshot` returns true with a
+        // better foreign point (epoch-guarded, cheap when nothing changed)
+        // which FJ adopts as its new seed + cutoff -- the lazy-seed side.
+        using Publish_Fn  = std::function<void(Real,
+                                               const std::vector<Real>&)>;
+        using Snapshot_Fn = std::function<bool(long&, Real&,
+                                               std::vector<Real>&)>;
+
         // Run FJ seeded at `seed` (a full original-space vector; empty ->
         // bound-projected zeros).  incumbent_obj < inf arms the cutoff row.
         // Polishing (sigma decode + LP) goes through `polisher`; the caller
         // must run this off the engine thread (the polish LPs solve here).
         // Returns true when a point strictly better than incumbent_obj was
-        // certified; best_full()/best_obj() hold it.
+        // certified; best_full()/best_obj() hold it.  `found` stays false
+        // when the current best is a foreign (bus) point.
         bool
         run(const std::vector<Real>& seed, Real incumbent_obj,
-            rounding::Bilevel_Rounding& polisher, Real time_cap)
+            rounding::Bilevel_Rounding& polisher, Real time_cap,
+            Publish_Fn publish = {}, Snapshot_Fn snapshot = {})
         {
           const auto t0 = std::chrono::steady_clock::now();
           auto elapsed = [&] {
@@ -706,19 +719,41 @@ namespace highs::bilevel
             walk_cap = std::max(stall, Real(std::atof(s)));
 
           unsigned rng_seed = 42;
+          long bus_seen = 0;
           long long minima = 0, check_fails = 0;
           while (elapsed() < time_cap)
             {
               Fj_Engine engine(problem_, rng_seed++);
               if (check)
                 engine.enable_check();
-              engine.set_point(found && !best_full_.empty() ? best_full_
-                                                            : seed);
+              engine.set_point(!best_full_.empty() ? best_full_ : seed);
               auto arm = [&](Real ub)
               { engine.set_cutoff(ub - Real(1e-4)
                                   * std::max(Real(1), std::fabs(ub))); };
               if (best < kInf)
                 arm(best);
+
+              // lazy-seed adoption: a better foreign incumbent becomes the
+              // new seed + cutoff; `found` drops (best is no longer ours)
+              auto adopt = [&]() -> bool
+              {
+                if (!snapshot) return false;
+                Real bobj;
+                std::vector<Real> bfull;
+                if (!snapshot(bus_seen, bobj, bfull)) return false;
+                if (!(bobj < best - Real(1e-6)
+                              * std::max(Real(1), std::fabs(bobj))))
+                  return false;
+                best = bobj;
+                best_full_ = std::move(bfull);
+                found = false;
+                sigmas_.insert(polisher.decode_key(best_full_));
+                engine.set_point(best_full_);
+                engine.reset_weights();
+                arm(best);
+                return true;
+              };
+              adopt();
 
               const Real walk_t0 = elapsed();
               Real last_progress = walk_t0;
@@ -736,6 +771,12 @@ namespace highs::bilevel
                     continue;
                   since_polish = 0;
                   ++triggers_;
+                  if (adopt())
+                    {
+                      last_progress = elapsed();
+                      progressed = true;
+                      continue;
+                    }
 
                   const std::string key =
                     polisher.decode_key(engine.point());
@@ -759,6 +800,8 @@ namespace highs::bilevel
                       best = obj;
                       best_full_ = polisher.best_full();
                       found = true;
+                      if (publish)
+                        publish(best, best_full_);
                     }
                   // improvement or tie-plateau walk: continue from the new
                   // face's point under the (re)armed cutoff pressure

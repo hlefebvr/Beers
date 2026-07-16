@@ -11,6 +11,7 @@
 #ifndef PADM_HEURISTIC_SHARED_INCUMBENT_CCT
 #define PADM_HEURISTIC_SHARED_INCUMBENT_CCT 1
 
+#include <atomic>
 #include <mutex>
 
 namespace highs::bilevel
@@ -32,6 +33,13 @@ namespace highs::bilevel
       Real_Vector solution_1st_;
       Real_Vector solution_2nd_;
 
+      // Cross-heuristic bus extensions: `epoch_` bumps on every accepted
+      // publish so foreign consumers (FJ, ladder-resuming PADM workers) can
+      // poll lock-free for "someone improved"; `helpers_` counts live
+      // non-PADM producers so waiters know when no more updates can come.
+      std::atomic<long> epoch_{0};
+      std::atomic<int>  helpers_{0};
+
       /// Publish an improving point. Returns true if it became the new best.
       bool
       publish(Real ub, const Real_Vector& sol_1st, const Real_Vector& sol_2nd)
@@ -43,6 +51,7 @@ namespace highs::bilevel
             best_ub_ = ub;
             solution_1st_ = sol_1st;
             solution_2nd_ = sol_2nd;
+            epoch_.fetch_add(1, std::memory_order_release);
             return true;
           }
         return false;

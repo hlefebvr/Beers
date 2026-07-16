@@ -2736,6 +2736,12 @@ namespace highs::bilevel
         Real_Vector xy, duals, full;
       };
 
+      // Cross-heuristic bus type: the portfolio's shared incumbent, extended
+      // with an epoch counter (see shared_incumbent.hpp).  PADM workers and
+      // FJ publish improving points here; PADM improvement rounds cut below
+      // the bus best, FJ adopts better bus points as seed + cutoff.
+      using Heur_Bus = padm_heuristic::PadmPortfolio::Incumbent;
+
       void
       heuristics_callback(const HighsCallbackOutput* data_out,
                           HighsCallbackInput* data_in)
@@ -2758,15 +2764,32 @@ namespace highs::bilevel
             bool parallel = true;
             if (const char* p = std::getenv("HBS_GREEDY_PARALLEL"))
               parallel = std::atoi(p) != 0;
+            // Lane plan (j = padm_opts_.threads):
+            //   j == 1: sequential -- PADM, then FJ seeded from the best
+            //           candidate (fj_root below).
+            //   j >= 2: FJ gets its own lane, running from the start:
+            //           UNSEEDED until PADM publishes a first incumbent to
+            //           the bus, then adopting it as seed + cutoff.  PADM
+            //           workers ladder-resume on FJ improvements.
+            //   greedy: own lane only at j >= 3 (FJ outranks it at j == 2);
+            //           at j == 2 it runs as a filler after FJ's lane ends.
+            const bool fj_par = fj_enabled_ && parallel
+              && padm_opts_.threads >= 2
+              && !(std::getenv("HBS_FJ_PAR")
+                   && std::atoi(std::getenv("HBS_FJ_PAR")) == 0);
+            const bool greedy_lane = greedy_enabled_
+              && (!fj_par || padm_opts_.threads >= 3);
+            Heur_Bus bus;
+            const Real fj_cap = fj_time_cap(data_out);
             std::vector<Heur_Candidate> cands;
             {
               // silence native PADM solver output; each heuristic records its
               // result, and one aggregated table is printed below.
               Cout_Silencer silence;
               std::future<bool> gfut;
-              std::future<Heur_Candidate> rfut;
+              std::future<Heur_Candidate> rfut, fjfut;
               greedy_cancel_.store(false);
-              if (greedy_enabled_ && parallel)
+              if (greedy_lane && parallel)
                 gfut = std::async(std::launch::async,
                                   [this, data_out]
                                   { return greedy_compute_root(data_out); });
@@ -2774,11 +2797,26 @@ namespace highs::bilevel
                 rfut = std::async(std::launch::async,
                                   [this, data_out]
                                   { return rounding_compute_root(data_out); });
+              if (fj_par)
+                {
+                  bus.helpers_.fetch_add(1);
+                  fjfut = std::async(std::launch::async,
+                    [this, data_out, &bus, fj_cap]
+                    {
+                      Heur_Candidate c;
+                      try { c = fj_root_bus(data_out, &bus, fj_cap); }
+                      catch (const std::exception&) {}
+                      bus.helpers_.fetch_sub(1);
+                      return c;
+                    });
+                }
 
               if (padm_opts_.mode != 0)
-                cands.push_back(padm_run_root(data_out));
+                cands.push_back(padm_run_root(
+                  data_out, &bus, fj_par ? fj_cap : Real(0),
+                  (greedy_lane && parallel ? 1 : 0) + (fj_par ? 1 : 0)));
 
-              if (greedy_enabled_)
+              if (greedy_lane)
                 {
                   bool gfound = false;
                   if (parallel)
@@ -2846,21 +2884,56 @@ namespace highs::bilevel
                      rc.secs});
                   cands.push_back(std::move(rc));
 
-                  // Candidate polish: decode the side assignment from the
-                  // best candidate's own (KKT-consistent) point and
-                  // re-optimize the leader over that face.  LP(sigma)
-                  // contains the candidate, so this is feasible by
-                  // construction and can only improve -- the polish frees
-                  // x where the source heuristic had it pinned.
-                  cands.push_back(polish_candidate(cands, data_out));
-
-                  // Pair-aware FJ: seeded at the best candidate with the
-                  // objective-cutoff row armed, so any feasible polish it
-                  // finds is a strict improvement; unseeded (no candidate)
-                  // it hunts a first incumbent from the root LP point.
-                  if (fj_enabled_)
-                    cands.push_back(fj_root(cands, data_out));
                 }
+
+              if (fj_par)
+                {
+                  Heur_Candidate fc;
+                  try { fc = fjfut.get(); }
+                  catch (const std::exception&) {}
+                  heur_results_.push_back(
+                    {"fj-root", fc.found, fc.found ? fc.obj : Real(0),
+                     fc.secs});
+                  cands.push_back(std::move(fc));
+
+                  // greedy filler at j == 2: FJ outranked it off its lane,
+                  // but an early FJ exit leaves budget -- spend a short
+                  // grace on greedy's completion, cancellable as usual
+                  if (greedy_enabled_ && !greedy_lane)
+                    {
+                      greedy_cancel_.store(false);
+                      auto sfut = std::async(std::launch::async,
+                        [this, data_out]
+                        { return greedy_compute_root(data_out); });
+                      Real floor_s = Real(2);
+                      if (const char* p = std::getenv("HBS_GREEDY_MIN_SECS"))
+                        floor_s = Real(std::atof(p));
+                      if (sfut.wait_for(std::chrono::duration<double>(
+                              double(floor_s))) != std::future_status::ready)
+                        greedy_cancel_.store(true);
+                      bool gfound = false;
+                      try { gfound = sfut.get(); }
+                      catch (const std::exception&) {}
+                      cands.push_back(greedy_candidate(gfound));
+                    }
+                }
+              else if (fj_enabled_)
+                {
+                  // sequential (j == 1): FJ seeded at the best candidate
+                  // with the objective-cutoff row armed; unseeded it hunts
+                  // a first incumbent from the root LP point
+                  cands.push_back(fj_root(cands, data_out));
+                }
+
+              // Candidate polish, after ALL lanes have joined (it owns the
+              // rounding_ polish instance): decode the side assignment
+              // from each found candidate's own (KKT-consistent) point and
+              // re-optimize the leader over that face.  LP(sigma) contains
+              // the candidate, so this is feasible by construction and can
+              // only improve -- the polish frees x where the source
+              // heuristic had it pinned.
+              if (rounding_enabled_)
+                cands.push_back(polish_candidate(cands, data_out));
             }
             inject_best(cands, data_in);
             print_heuristics_table();
@@ -3057,11 +3130,98 @@ namespace highs::bilevel
         return pc;
       }
 
-      // Pair-aware FJ root run: seed at the best found candidate (cutoff
-      // armed -> any hit is a strict improvement) or, with no candidate,
-      // at the root LP point hunting a first incumbent.  Main thread
-      // orchestration; the FJ loop and its polish LPs run on a fresh
-      // thread (scheduler rule).
+      Real
+      fj_time_cap(const HighsCallbackOutput* data_out) const
+      {
+        Real cap = Real(2);
+        if (const char* s = std::getenv("HBS_FJ_SECS"))
+          cap = Real(std::atof(s));
+        return std::max(Real(0.5),
+          std::min(cap, padm_opts_.bnb_time_limit - data_out->running_time));
+      }
+
+      void
+      ensure_fj()
+      {
+        // FJ owns its polish instance: its lane runs concurrently with the
+        // rounding lane, and Bilevel_Rounding mutates its polish model's
+        // bounds per run -- sharing would race
+        if (!fj_polisher_)
+          fj_polisher_.reset(new rounding::Bilevel_Rounding(
+            model_, compl_pairs_, compl_row_pairs_));
+        if (!fj_)
+          fj_.reset(new fj::Fj_Heuristic(model_, compl_pairs_,
+                                         compl_row_pairs_));
+      }
+
+      // Pair-aware FJ bus lane (j >= 2): runs from the start of the root
+      // phase on its own thread, UNSEEDED (root LP point) until PADM
+      // publishes a first incumbent to the bus, which it adopts as seed +
+      // cutoff; its own certified improvements are published back so PADM
+      // improvement rounds cut below them and ladder-resumes fire.
+      Heur_Candidate
+      fj_root_bus(const HighsCallbackOutput* data_out, Heur_Bus* bus,
+                  Real cap)
+      {
+        Heur_Candidate fc;
+        fc.tag = "[fj-root]";
+        const auto t0 = std::chrono::steady_clock::now();
+        ensure_fj();
+
+        Real_Vector seed;
+        if (Dimension(data_out->mip_solution.size())
+            == ::highs::bilevel::util::hgs_num_vars(model_))
+          seed = data_out->mip_solution;
+
+        const Index n_duals = data_.ll_num_primal_constraints
+          + data_.ll_num_var_with_lb + data_.ll_num_var_with_ub;
+        auto publish = [this, bus, n_duals](Real obj, const Real_Vector& f)
+        {
+          Real_Vector xy(f.begin(), f.begin() + data_.num_primal_vars);
+          Real_Vector duals(f.begin() + first_dual_var_idx_,
+                            f.begin() + first_dual_var_idx_ + n_duals);
+          bus->publish(obj, xy, duals);
+        };
+        auto snapshot = [this, bus](long& seen, Real& obj,
+                                    Real_Vector& full) -> bool
+        {
+          const long e = bus->epoch_.load(std::memory_order_acquire);
+          if (e == seen)
+            return false;
+          seen = e;
+          Real ub;
+          Real_Vector s1, s2;
+          if (!bus->best(ub, s1, s2)
+              || Index(s1.size()) < data_.num_primal_vars)
+            return false;
+          obj = ub;
+          full = assemble_kkt_solution(s1, s2);
+          return true;
+        };
+
+        bool found = false;
+        try
+          {
+            found = fj_->run(seed, Real(1e300), *fj_polisher_, cap,
+                             publish, snapshot);
+          }
+        catch (const std::exception&) {}
+        fc.secs = std::chrono::duration<Real>(
+          std::chrono::steady_clock::now() - t0).count();
+        if (found)
+          {
+            fc.found = true;
+            fc.obj = fj_->best_obj();
+            fc.full = fj_->best_full();
+          }
+        return fc;
+      }
+
+      // Pair-aware FJ root run (sequential, j == 1): seed at the best found
+      // candidate (cutoff armed -> any hit is a strict improvement) or,
+      // with no candidate, at the root LP point hunting a first incumbent.
+      // Main thread orchestration; the FJ loop and its polish LPs run on a
+      // fresh thread (scheduler rule).
       Heur_Candidate
       fj_root(const std::vector<Heur_Candidate>& cands,
               const HighsCallbackOutput* data_out)
@@ -3087,22 +3247,12 @@ namespace highs::bilevel
                  == ::highs::bilevel::util::hgs_num_vars(model_))
           seed = data_out->mip_solution;
 
-        if (!rounding_)
-          rounding_.reset(new rounding::Bilevel_Rounding(
-            model_, compl_pairs_, compl_row_pairs_));
-        if (!fj_)
-          fj_.reset(new fj::Fj_Heuristic(model_, compl_pairs_,
-                                         compl_row_pairs_));
-
-        Real cap = Real(2);
-        if (const char* s = std::getenv("HBS_FJ_SECS"))
-          cap = Real(std::atof(s));
-        cap = std::max(Real(0.5),
-          std::min(cap, padm_opts_.bnb_time_limit - data_out->running_time));
+        ensure_fj();
+        const Real cap = fj_time_cap(data_out);
 
         auto fut = std::async(std::launch::async,
           [this, &seed, inc, cap]
-          { return fj_->run(seed, inc, *rounding_, cap); });
+          { return fj_->run(seed, inc, *fj_polisher_, cap); });
         bool found = false;
         try { found = fut.get(); }
         catch (const std::exception&) {}
@@ -3187,7 +3337,8 @@ namespace highs::bilevel
       }
 
       Heur_Candidate
-      padm_run_root(const HighsCallbackOutput* data_out)
+      padm_run_root(const HighsCallbackOutput* data_out, Heur_Bus* bus,
+                    Real ladder_secs, int reserved_lanes)
       {
         Heur_Candidate cand;
         cand.tag = "[padm-root]";
@@ -3241,10 +3392,10 @@ namespace highs::bilevel
         bool portfolio_enabled = true;
         if (const char* pf = std::getenv("HBS_PADM_PORTFOLIO"))
           portfolio_enabled = std::atoi(pf) != 0;
-        // Reserve one thread for greedy when it runs concurrently, so
-        // greedy(1) + portfolio(j-1) = j threads total.
+        // Reserve threads for the concurrently running side lanes (greedy,
+        // FJ), so side-lanes + portfolio(j - reserved) = j threads total.
         const int n_workers = std::max(
-            1, int(padm_opts_.threads) - (greedy_enabled_ ? 1 : 0));
+            1, int(padm_opts_.threads) - reserved_lanes);
         if (n_workers > 1 && portfolio_enabled)
           {
             // node-level PADM (fired later during the search) reuses the
@@ -3252,7 +3403,7 @@ namespace highs::bilevel
             ensure_padm_problem();
             ensure_padm_portfolio(n_workers);
             using Portfolio = padm_heuristic::PadmPortfolio;
-            typename Portfolio::Incumbent shared;
+            Heur_Bus& shared = *bus;
             std::vector<typename Portfolio::Entry> entries(n_workers);
             for (int i = 0; i < n_workers; ++i)
               {
@@ -3285,22 +3436,25 @@ namespace highs::bilevel
                   entries[i].seed = [root_duals](typename Portfolio::Heur& h)
                     { h.warmstart_2nd(root_duals); };
               }
-            Portfolio::run(entries, shared);
+            Portfolio::run(entries, shared, double(ladder_secs));
 
             const Real padm_secs = std::chrono::duration<Real>(
               std::chrono::steady_clock::now() - padm_t0).count();
-            const bool have_incumbent = shared.has_
-              && Index(shared.solution_1st_.size()) >= data_.num_primal_vars
-              && Index(shared.solution_2nd_.size()) == n_duals;
+            // read under the bus mutex: the FJ lane may still be publishing
+            Real ub;
+            Real_Vector s1, s2;
+            const bool have_incumbent = shared.best(ub, s1, s2)
+              && Index(s1.size()) >= data_.num_primal_vars
+              && Index(s2.size()) == n_duals;
             heur_results_.push_back(
-              {"padm-root", have_incumbent,
-               have_incumbent ? shared.best_ub_ : Real(0), padm_secs});
+              {"padm-root", have_incumbent, have_incumbent ? ub : Real(0),
+               padm_secs});
             if (!have_incumbent) return cand;
             cand.found = true;
-            cand.obj   = shared.best_ub_;
+            cand.obj   = ub;
             cand.secs  = padm_secs;
-            cand.xy    = shared.solution_1st_;
-            cand.duals = shared.solution_2nd_;
+            cand.xy    = std::move(s1);
+            cand.duals = std::move(s2);
             return cand;
           }
 
@@ -3309,6 +3463,10 @@ namespace highs::bilevel
         // later solves warm-start off the existing bases
         ensure_padm_problem();
         Padm_Solver padm(*padm_problem_);
+        // serial path feeds the bus too: improvements publish incrementally
+        // so a parallel FJ lane can adopt them the moment they exist
+        if (bus)
+          padm.set_shared_incumbent(bus);
         typename Padm_Solver::Options padm_options;
         padm_options
           .time_limit(IntValue(time_cap))
@@ -3684,9 +3842,11 @@ namespace highs::bilevel
       std::unique_ptr<rounding::Bilevel_Rounding> rounding_;
 
       // pair-aware Feasibility Jump (root peer, seeded from the best
-      // candidate; see bilevel_fj.hpp)
+      // candidate; see bilevel_fj.hpp).  Owns a dedicated polisher: its
+      // lane overlaps the rounding lane, which mutates rounding_'s model.
       bool fj_enabled_ = false;
       std::unique_ptr<fj::Fj_Heuristic> fj_;
+      std::unique_ptr<rounding::Bilevel_Rounding> fj_polisher_;
 
       // node-level rounding re-fires (Dive origin), padm_run_node-style
       // budgeting plus a sigma dedup across fires
