@@ -1,1 +1,0 @@
-/usr/bin/g++  -std=c++11 -O3 -DNDEBUG -flto=auto -fno-fat-lto-objects "CMakeFiles/highs-bin.dir/RunHighs.cpp.o" -o ../bin/highs  -Wl,-rpath,/home/kleinerd/repositories/highs-bilevel/build-fj/lib: ../lib/libhighs.so.1.15.1 

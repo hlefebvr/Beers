@@ -1,1 +1,0 @@
-/usr/bin/g++ -fPIC  -std=c++11 -O3 -DNDEBUG -flto=auto -fno-fat-lto-objects -shared -Wl,-soname,libhighs_extras.so -o ../lib/libhighs_extras.so CMakeFiles/highs_extras.dir/HighsExtrasApi.cpp.o CMakeFiles/highs_extras.dir/HighsExtrasExternalDeps.cpp.o  -Wl,-rpath,"\$ORIGIN" 

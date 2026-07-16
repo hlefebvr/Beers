@@ -521,10 +521,20 @@ namespace highs::bilevel
           if (!seed.empty())
             sigmas_.insert(polisher.decode_key(seed));
 
+          // Adaptive stall exit: when the walk stops producing NEW side
+          // assignments it has nothing left to offer -- leave instead of
+          // burning the full cap (the fixed-cost trap on easy instances).
+          Real stall = Real(0.5);
+          if (const char* s = std::getenv("HBS_FJ_STALL_SECS"))
+            stall = Real(std::atof(s));
+          Real last_progress = 0;
+
           bool found = false;
           long long since_polish = 0;
           while (elapsed() < time_cap)
             {
+              if (elapsed() - last_progress > stall)
+                break;
               const bool pair_ok = engine.step(12, 25);
               ++since_polish;
               if (!pair_ok
@@ -536,6 +546,7 @@ namespace highs::bilevel
               const std::string key = polisher.decode_key(engine.point());
               if (!sigmas_.insert(key).second)
                 continue;
+              last_progress = elapsed();
               ++polish_tries_;
               const Real cap =
                 std::max(Real(0.2), std::min(Real(1), time_cap - elapsed()));
