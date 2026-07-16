@@ -163,6 +163,8 @@ namespace highs::bilevel
           w_row_.assign(p_.num_row, 1.0);
           w_cpair_.assign(p_.col_pairs.size(), 1.0);
           w_rpair_.assign(p_.row_pairs.size(), 1.0);
+          bump_cpair_.assign(p_.col_pairs.size(), 0.0);
+          bump_rpair_.assign(p_.row_pairs.size(), 0.0);
           cutoff_ub_ = kInf;
           w_cutoff_ = 1.0;
           dual_in_own_row_.assign(p_.row_pairs.size(), 0);
@@ -198,6 +200,8 @@ namespace highs::bilevel
         const std::vector<Real>& point() const { return x_; }
         long long moves() const { return n_moves_; }
         long long minima() const { return n_minima_; }
+        const std::vector<Real>& bump_cpair() const { return bump_cpair_; }
+        const std::vector<Real>& bump_rpair() const { return bump_rpair_; }
 
         // one iteration: sample, evaluate, move (or bump weights + kick);
         // returns true when the move landed pair-feasible (polish trigger)
@@ -617,8 +621,12 @@ namespace highs::bilevel
         void bump_weights()
         {
           for (int i : viol_rows_.items)   w_row_[i]   += 1.0;
-          for (int k : viol_cpairs_.items) w_cpair_[k] += 1.0;
-          for (int k : viol_rpairs_.items) w_rpair_[k] += 1.0;
+          // pair bumps also accumulate into never-reset counters: the
+          // cumulative per-pair difficulty profile handed to PADM (B+)
+          for (int k : viol_cpairs_.items)
+            { w_cpair_[k] += 1.0; bump_cpair_[k] += 1.0; }
+          for (int k : viol_rpairs_.items)
+            { w_rpair_[k] += 1.0; bump_rpair_[k] += 1.0; }
           if (cutoff_viol() > kFeasTol) w_cutoff_ += 1.0;
         }
 
@@ -641,6 +649,7 @@ namespace highs::bilevel
         const Fj_Problem& p_;
         std::mt19937 rng_;
         std::vector<Real> x_, act_, w_row_, w_cpair_, w_rpair_;
+        std::vector<Real> bump_cpair_, bump_rpair_;  // cumulative, never reset
         Real cutoff_ub_, w_cutoff_;
         Viol_Set viol_rows_, viol_cpairs_, viol_rpairs_;
         std::vector<int> cand_, obj_support_;
@@ -812,6 +821,15 @@ namespace highs::bilevel
               moves_ += engine.moves();
               minima += engine.minima();
               check_fails += engine.check_fails();
+              // fold this walk's pair bumps into the run-spanning profile
+              if (bumps_cpair_.size() != problem_.col_pairs.size())
+                bumps_cpair_.assign(problem_.col_pairs.size(), 0.0);
+              if (bumps_rpair_.size() != problem_.row_pairs.size())
+                bumps_rpair_.assign(problem_.row_pairs.size(), 0.0);
+              for (size_t k = 0; k < bumps_cpair_.size(); ++k)
+                bumps_cpair_[k] += engine.bump_cpair()[k];
+              for (size_t k = 0; k < bumps_rpair_.size(); ++k)
+                bumps_rpair_[k] += engine.bump_rpair()[k];
               if (!progressed)
                 break;   // neighbourhood dry; restarts would replay it
             }
@@ -831,6 +849,15 @@ namespace highs::bilevel
 
         Real best_obj() const { return best_obj_; }
         const std::vector<Real>& best_full() const { return best_full_; }
+        // Cumulative GLS bump counts per pair (aligned with the pair
+        // vectors the heuristic was constructed with), across all walks
+        // and run() calls -- the difficulty profile PADM's per-pair
+        // penalty weights are derived from (option B+). Empty until the
+        // first walk completes.
+        const std::vector<Real>& bump_counts_cpair() const
+        { return bumps_cpair_; }
+        const std::vector<Real>& bump_counts_rpair() const
+        { return bumps_rpair_; }
         long long moves() const { return moves_; }
         long long triggers() const { return triggers_; }
         long long polish_tries() const { return polish_tries_; }
@@ -839,6 +866,7 @@ namespace highs::bilevel
       private:
         Fj_Problem problem_;
         std::unordered_set<std::string> sigmas_;
+        std::vector<Real> bumps_cpair_, bumps_rpair_;
         std::vector<Real> best_full_;
         Real best_obj_ = kInf;
         long long moves_ = 0, triggers_ = 0;

@@ -3778,6 +3778,65 @@ namespace highs::bilevel
             int max_rounds = 4;
             if (const char* s = std::getenv("HBS_FJ_BURST_MAX"))
               max_rounds = std::atoi(s);
+            // B+: hand FJ's learned per-pair difficulty profile (cumulative
+            // GLS bump counts) to PADM as per-pair penalty weights for the
+            // re-solves, focusing the penalty on the pairs FJ kept finding
+            // violated at its local minima.  HBS_PADM_PW=0 restores the
+            // uniform-penalty option-B behavior.
+            bool pw_enabled = true;
+            if (const char* s = std::getenv("HBS_PADM_PW"))
+              pw_enabled = std::atoi(s) != 0;
+            Real pw_cap = Real(10);
+            if (const char* s = std::getenv("HBS_PADM_PW_CAP"))
+              pw_cap = std::max(Real(1), Real(std::atof(s)));
+            bool pw_set = false;
+            auto apply_fj_weights = [&]() {
+              if (!pw_enabled) return;
+              // fold both pair kinds onto the shared dual index space
+              // (dual column - first_dual_var_idx_ = 2nd-model variable)
+              std::vector<Real> cnt(n_duals, Real(0));
+              std::vector<char> covered(n_duals, 0);
+              const auto& cb = fj_->bump_counts_cpair();
+              for (size_t k = 0; k < cb.size(); ++k)
+                {
+                  const Index d = compl_pairs_[k].second
+                    - first_dual_var_idx_;
+                  if (d >= 0 && d < n_duals)
+                    { cnt[d] += cb[k]; covered[d] = 1; }
+                }
+              const auto& rb = fj_->bump_counts_rpair();
+              for (size_t k = 0; k < rb.size(); ++k)
+                {
+                  const Index d = compl_row_pairs_[k].second
+                    - first_dual_var_idx_;
+                  if (d >= 0 && d < n_duals)
+                    { cnt[d] += rb[k]; covered[d] = 1; }
+                }
+              Real mean = Real(0), maxc = Real(0);
+              Index ncov = 0;
+              for (Index i = 0; i < n_duals; ++i)
+                if (covered[i])
+                  {
+                    mean += cnt[i];
+                    maxc = std::max(maxc, cnt[i]);
+                    ++ncov;
+                  }
+              if (ncov == 0 || maxc <= Real(0))
+                return;   // no signal: stay on the uniform path
+              mean /= Real(ncov);
+              // self-normalizing: mean weight ~1 keeps the penalty ramp
+              // semantics comparable to the uniform run
+              Real_Vector w(n_duals, Real(1));
+              for (Index i = 0; i < n_duals; ++i)
+                if (covered[i])
+                  w[i] = std::min(pw_cap, std::max(Real(1) / pw_cap,
+                    (Real(1) + cnt[i]) / (Real(1) + mean)));
+              pw_set = padm_problem_->set_penalty_weights(w);
+              if (pw_set && std::getenv("HBS_FJ_DEBUG"))
+                std::fprintf(stderr,
+                  "[padm-pw] weights set: %d duals covered, max count %g, "
+                  "mean %g\n", int(ncov), double(maxc), double(mean));
+            };
             ensure_fj();
             const auto b_t0 = std::chrono::steady_clock::now();
             int improved = 0;
@@ -3819,6 +3878,8 @@ namespace highs::bilevel
                       std::chrono::steady_clock::now() - padm_t0).count();
                 if (left < Real(0.5))
                   break;
+                // refresh the per-pair weights with this burst's bumps
+                apply_fj_weights();
                 Padm_Solver p2(*padm_problem_);
                 if (bus)
                   p2.set_shared_incumbent(bus);
@@ -3845,6 +3906,10 @@ namespace highs::bilevel
                 // else: next burst continues from the burst point; the
                 // sigma dedup makes it explore new faces, not replay
               }
+            // the PADM instance is persistent (node runs reuse it):
+            // leave it on the uniform path
+            if (pw_set)
+              padm_problem_->clear_penalty_weights();
             if (improved > 0)
               heur_results_.push_back(
                 {"fj-burst", true, best,

@@ -472,6 +472,77 @@ namespace highs::bilevel
       }
 
       /**
+       *  @brief  Per-pair penalty weights (option B+).
+       *
+       *  The uniform penalty enters update_1st through the dual-feasibility
+       *  identity gap = -[(C^T lambda)^T x + dl^T y] + const, which only
+       *  exists for a single scalar weight. Per-pair weights instead expand
+       *  the strong-duality gap into its complementarity products,
+       *
+       *    gap = sum_i w_i lambda_i (b - Cx - Dy)_i
+       *        + sum_j w_lb,j lambda_lb,j (y_j - lb_j)
+       *        + sum_j w_ub,j lambda_ub,j (ub_j - y_j),
+       *
+       *  which stays linear per block (the other block fixed), so both
+       *  models remain LPs and the warm primal-simplex economics survive.
+       *  The weight vector is indexed like the 2nd model's variables:
+       *  lower-level rows, then lb duals, then ub duals.
+       *
+       *  Bilevel feasibility keeps being decided by the TRUE (unweighted)
+       *  gap -- eval_strong_duality_error computes it explicitly in this
+       *  mode -- so weights only steer the alternation, never soundness.
+       *  With all weights 1 the mode is mathematically equivalent to the
+       *  uniform path (same argmins at dual-feasible lambda); the uniform
+       *  code path itself is untouched when no weights are set.
+       *
+       *  Linear lower level only (the expansion above has no Gl terms);
+       *  returns false and stays uniform otherwise. Must be called after
+       *  build_models() with no incumbent pattern applied (the cached
+       *  original bounds must be the real ones).
+       */
+      bool
+      set_penalty_weights(const Real_Vector& weights)
+      {
+	if (data_.Gl.num_nonzeros() > 0) return false;
+	require(models_built_);
+	require(!pat_active_);
+	require(Dimension(weights.size())
+		== ::highs::bilevel::util::hgs_num_vars(model_2nd_));
+	if (pw_b_.empty())
+	  {
+	    // dense lower-level rhs, original bounds of the bound-paired
+	    // variables, and the equality-row mask (equality rows carry no
+	    // complementarity pair: their gap term is identically zero on
+	    // the 1st model's feasible set, and their free duals must get a
+	    // zero 2nd-model objective coefficient, or epsilon-sized primal
+	    // residuals would open unbounded rays)
+	    pw_b_.assign(data_.ll_num_primal_constraints, Real(0));
+	    for (Count p = 0; p < data_.b.num_nonzeros(); ++p)
+	      pw_b_[data_.b.index(p) - data_.ul_num_primal_constraints]
+		= data_.b.value(p);
+	    pw_eq_row_.assign(data_.ll_num_primal_constraints, 0);
+	    for (Index pos = 0; pos < data_.ll_num_primal_constraints; ++pos)
+	      pw_eq_row_[pos] =
+		(data_.constraint_sense[data_.ul_num_primal_constraints + pos]
+		 == ::highs::bilevel::util::hgs_equal()) ? 1 : 0;
+	    pw_lb_.resize(data_.ll_num_var_with_lb);
+	    for (Index pos = 0; pos < data_.ll_num_var_with_lb; ++pos)
+	      pw_lb_[pos] = ::highs::bilevel::util::hgs_lb(
+		model_1st_, data_.ll_var_with_lb_idxs[pos]);
+	    pw_ub_.resize(data_.ll_num_var_with_ub);
+	    for (Index pos = 0; pos < data_.ll_num_var_with_ub; ++pos)
+	      pw_ub_[pos] = ::highs::bilevel::util::hgs_ub(
+		model_1st_, data_.ll_var_with_ub_idxs[pos]);
+	  }
+	pw_ = weights;
+	pw_active_ = true;
+	return true;
+      }
+
+      void clear_penalty_weights() { pw_active_ = false; }
+      bool penalty_weights_active() const { return pw_active_; }
+
+      /**
        *  @brief  Update the objective of the 1st padm model.
        */
       void
@@ -504,6 +575,43 @@ namespace highs::bilevel
 	/// - (mu*C^T lambda)^T x
 	/// fetch the 2nd solution once instead of one X() call per nonzero
 	const Real_Vector lambda = solution_2nd();
+	if (pw_active_)
+	  {
+	    // weighted gap, (x, y)-dependent parts with lambda fixed:
+	    //   - rho sum_i w_i lambda_i (Cx + Dy)_i
+	    //   + rho sum_j w_lb,j lambda_lb,j y_j - rho sum_j w_ub,j lambda_ub,j y_j
+	    // (at w == 1 this collapses to the identity branch below via
+	    // dual feasibility D^T lambda - lambda_lb + lambda_ub = dl)
+	    for (Count pos = 0; pos < data_.C.num_nonzeros(); ++pos)
+	      {
+		const Index lambda_idx =
+		  data_.C.row(pos) - data_.ul_num_primal_constraints;
+		coeffs[data_.C.col(pos)] -= penalty_param * pw_[lambda_idx]
+		  * data_.C.value(pos) * lambda[lambda_idx];
+	      }
+	    for (Count pos = 0; pos < data_.D.num_nonzeros(); ++pos)
+	      {
+		const Index lambda_idx =
+		  data_.D.row(pos) - data_.ul_num_primal_constraints;
+		coeffs[data_.D.col(pos)] -= penalty_param * pw_[lambda_idx]
+		  * data_.D.value(pos) * lambda[lambda_idx];
+	      }
+	    for (Index pos = 0; pos < data_.ll_num_var_with_lb; ++pos)
+	      {
+		const Index dual_idx = data_.ll_num_primal_constraints + pos;
+		coeffs[data_.ll_var_with_lb_idxs[pos]] +=
+		  penalty_param * pw_[dual_idx] * lambda[dual_idx];
+	      }
+	    for (Index pos = 0; pos < data_.ll_num_var_with_ub; ++pos)
+	      {
+		const Index dual_idx = data_.ll_num_primal_constraints
+		  + data_.ll_num_var_with_lb + pos;
+		coeffs[data_.ll_var_with_ub_idxs[pos]] -=
+		  penalty_param * pw_[dual_idx] * lambda[dual_idx];
+	      }
+	  }
+	else
+	  {
 	for(Count pos=0; pos<data_.C.num_nonzeros(); ++pos)
 	  {
 	    Index col_idx = data_.C.col(pos); // this equals the variable index
@@ -519,6 +627,7 @@ namespace highs::bilevel
 	    Index idx = data_.dl.index(pos);
 	    Real val = data_.dl.value(pos);
 	    coeffs[idx] -= penalty_param*val;
+	  }
 	  }
 
 	// set linear objective coefficents
@@ -599,11 +708,50 @@ namespace highs::bilevel
 		base_coeffs_2nd_[dual_var_idx] += coeff;
 	      }
 	  }
-	Real_Vector coeffs = base_coeffs_2nd_;
-
-	/// - x^T * C^T * lambda == - (Cx)^T * lambda
+	Real_Vector coeffs;
 	/// fetch the 1st solution once instead of one X() call per nonzero
 	const Real_Vector x = solution_1st();
+	if (pw_active_)
+	  {
+	    // weighted gap, linear in lambda with (x, y) fixed:
+	    //   coeff[lambda_i]    = w_i * (b - Cx - Dy)_i     (0 on eq rows)
+	    //   coeff[lambda_lb,j] = w_lb,j * (y_j - lb_j)
+	    //   coeff[lambda_ub,j] = w_ub,j * (ub_j - y_j)
+	    // Slacks are clamped at 0: solver-tolerance residuals would put
+	    // epsilon-negative costs on nonnegative duals (and any cost on
+	    // the free equality duals), opening unbounded rays the identity
+	    // form never has. At exact primal feasibility the clamp is a
+	    // no-op, and boundedness follows term by term.
+	    coeffs.assign(base_coeffs_2nd_.size(), Real(0));
+	    pw_act_.assign(data_.ll_num_primal_constraints, Real(0));
+	    for (Count pos = 0; pos < data_.C.num_nonzeros(); ++pos)
+	      pw_act_[data_.C.row(pos) - data_.ul_num_primal_constraints]
+		+= data_.C.value(pos) * x[data_.C.col(pos)];
+	    for (Count pos = 0; pos < data_.D.num_nonzeros(); ++pos)
+	      pw_act_[data_.D.row(pos) - data_.ul_num_primal_constraints]
+		+= data_.D.value(pos) * x[data_.D.col(pos)];
+	    for (Index pos = 0; pos < data_.ll_num_primal_constraints; ++pos)
+	      coeffs[pos] = pw_eq_row_[pos] ? Real(0)
+		: pw_[pos] * std::max(Real(0), pw_b_[pos] - pw_act_[pos]);
+	    for (Index pos = 0; pos < data_.ll_num_var_with_lb; ++pos)
+	      {
+		const Index dual_idx = data_.ll_num_primal_constraints + pos;
+		coeffs[dual_idx] = pw_[dual_idx] * std::max(Real(0),
+		  x[data_.ll_var_with_lb_idxs[pos]] - pw_lb_[pos]);
+	      }
+	    for (Index pos = 0; pos < data_.ll_num_var_with_ub; ++pos)
+	      {
+		const Index dual_idx = data_.ll_num_primal_constraints
+		  + data_.ll_num_var_with_lb + pos;
+		coeffs[dual_idx] = pw_[dual_idx] * std::max(Real(0),
+		  pw_ub_[pos] - x[data_.ll_var_with_ub_idxs[pos]]);
+	      }
+	  }
+	else
+	  {
+	coeffs = base_coeffs_2nd_;
+
+	/// - x^T * C^T * lambda == - (Cx)^T * lambda
 	for (Count pos = 0; pos < data_.C.num_nonzeros(); ++pos)
 	  {
 	    const Index col_idx = data_.C.col(pos);
@@ -611,6 +759,7 @@ namespace highs::bilevel
 	    const Real c_ij = data_.C.value(pos);
 	    const Index lambda_idx = row_idx - data_.ul_num_primal_constraints;
 	    coeffs[lambda_idx] -= c_ij * x[col_idx];
+	  }
 	  }
 
 	/// set linear objective of the 2nd padm problem
@@ -732,6 +881,36 @@ namespace highs::bilevel
       Real
       eval_strong_duality_error()
       {
+	if (pw_active_)
+	  {
+	    // the 2nd model's objective is the WEIGHTED gap here (kept for
+	    // the penalized objective); feasibility must be decided by the
+	    // true unweighted gap, computed explicitly pair by pair
+	    weighted_gap_ = ::highs::bilevel::util::hgs_obj_val(model_2nd_);
+	    const Real_Vector xy = solution_1st();
+	    const Real_Vector lambda = solution_2nd();
+	    pw_act_.assign(data_.ll_num_primal_constraints, Real(0));
+	    for (Count pos = 0; pos < data_.C.num_nonzeros(); ++pos)
+	      pw_act_[data_.C.row(pos) - data_.ul_num_primal_constraints]
+		+= data_.C.value(pos) * xy[data_.C.col(pos)];
+	    for (Count pos = 0; pos < data_.D.num_nonzeros(); ++pos)
+	      pw_act_[data_.D.row(pos) - data_.ul_num_primal_constraints]
+		+= data_.D.value(pos) * xy[data_.D.col(pos)];
+	    strong_duality_error_ = 0;
+	    for (Index pos = 0; pos < data_.ll_num_primal_constraints; ++pos)
+	      strong_duality_error_ += lambda[pos] * (pw_b_[pos] - pw_act_[pos]);
+	    for (Index pos = 0; pos < data_.ll_num_var_with_lb; ++pos)
+	      strong_duality_error_ +=
+		lambda[data_.ll_num_primal_constraints + pos]
+		* (xy[data_.ll_var_with_lb_idxs[pos]] - pw_lb_[pos]);
+	    for (Index pos = 0; pos < data_.ll_num_var_with_ub; ++pos)
+	      strong_duality_error_ +=
+		lambda[data_.ll_num_primal_constraints
+		       + data_.ll_num_var_with_lb + pos]
+		* (pw_ub_[pos] - xy[data_.ll_var_with_ub_idxs[pos]]);
+	    return strong_duality_error_;
+	  }
+
 	strong_duality_error_ = 0;
 	// -0.5 mu * Gl * mu + (b-Cx)^T \lambda + bounds_stuff
 	strong_duality_error_ += ::highs::bilevel::util::hgs_obj_val(model_2nd_);
@@ -812,7 +991,10 @@ namespace highs::bilevel
       void
       eval_upper_level_p_objective_value(Real penalty_param)
       {
-	ul_p_objective_value_ = ul_objective_value_ + penalty_param * strong_duality_error_;
+	// the penalized objective the alternation actually minimizes: with
+	// per-pair weights active that is the weighted gap, not the true one
+	ul_p_objective_value_ = ul_objective_value_
+	  + penalty_param * (pw_active_ ? weighted_gap_ : strong_duality_error_);
       }
 
 
@@ -972,6 +1154,14 @@ namespace highs::bilevel
       std::vector<std::pair<Index, Real>> pat_col1_lb_;   //< 1st-model lb fixes (orig lb)
       std::vector<std::pair<Index, Real>> pat_col1_ub_;   //< 1st-model ub fixes (orig ub)
       std::vector<std::pair<Index, Real>> pat_col2_ub_;   //< 2nd-model dual ub fixes (orig ub)
+      bool pw_active_ = false;  //< Per-pair penalty weights in effect (option B+)
+      Real_Vector pw_;          //< The weights, indexed like the 2nd model's vars
+      Real_Vector pw_b_;        //< Dense lower-level rhs (built on first set)
+      std::vector<char> pw_eq_row_; //< 1 for equality lower-level rows
+      Real_Vector pw_lb_;       //< Original bounds of the bound-paired variables
+      Real_Vector pw_ub_;
+      Real_Vector pw_act_;      //< Scratch: dense lower-level row activities
+      Real weighted_gap_ = Real(0); //< Weighted gap of the last 2nd solve
       //@}
 
       /** @name  Scalar algorithmic data. */
