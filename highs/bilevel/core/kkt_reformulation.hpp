@@ -3745,9 +3745,9 @@ namespace highs::bilevel
 
         const Real padm_secs = std::chrono::duration<Real>(
           std::chrono::steady_clock::now() - padm_t0).count();
-        const Real_Vector xy = padm.primal_solution();
-        const Real_Vector& duals = padm.incumbent_solution_2nd();
-        const bool have_incumbent = padm.best_upper_bound() < Real(1e40)
+        Real_Vector xy = padm.primal_solution();
+        Real_Vector duals = padm.incumbent_solution_2nd();
+        bool have_incumbent = padm.best_upper_bound() < Real(1e40)
           && Index(xy.size()) >= data_.num_primal_vars
           && Index(duals.size()) == n_duals;
         heur_results_.push_back(
@@ -3755,12 +3755,113 @@ namespace highs::bilevel
            have_incumbent ? padm.best_upper_bound() : Real(0), padm_secs});
         if (!have_incumbent)
           return cand;
+        Real best = padm.best_upper_bound();
+        Real_Vector best_full;   // set when the alternation's best is FJ's
+
+        // --- FJ-burst alternation (option B, basin hopping at run level).
+        // Serial topology only: at j >= 2 the parallel FJ lane plus the
+        // worker ladder already implement this coupling through the bus,
+        // and the lane owns fj_/fj_polisher_.  PADM has stalled (its solve
+        // returned); a bounded FJ burst from its point hunts a strictly
+        // better face (cutoff armed); on a hit, PADM re-solves from the
+        // burst point (warm bases on the persistent problem) under the
+        // tighter objective cut, and the loop repeats until either side
+        // comes back dry.  HBS_FJ_BURST=0 restores the pre-burst behavior.
+        bool bursts = ladder_secs <= Real(0) && fj_enabled_;
+        if (const char* b = std::getenv("HBS_FJ_BURST"))
+          bursts = bursts && std::atoi(b) != 0;
+        if (bursts)
+          {
+            Real burst_secs = Real(0.5);
+            if (const char* s = std::getenv("HBS_FJ_BURST_SECS"))
+              burst_secs = Real(std::atof(s));
+            int max_rounds = 4;
+            if (const char* s = std::getenv("HBS_FJ_BURST_MAX"))
+              max_rounds = std::atoi(s);
+            ensure_fj();
+            const auto b_t0 = std::chrono::steady_clock::now();
+            int improved = 0;
+            for (int round = 0; round < max_rounds; ++round)
+              {
+                const Real used = std::chrono::duration<Real>(
+                  std::chrono::steady_clock::now() - padm_t0).count();
+                if (used + burst_secs > time_cap)
+                  break;
+                const Real_Vector seed = best_full.empty()
+                  ? assemble_kkt_solution(xy, duals) : best_full;
+                const Real inc = best;
+                // fresh thread for the burst (scheduler rule)
+                auto fut = std::async(std::launch::async,
+                  [this, &seed, inc, burst_secs]
+                  { return fj_->run(seed, inc, *fj_polisher_,
+                                    burst_secs); });
+                bool hit = false;
+                try { hit = fut.get(); }
+                catch (const std::exception&) {}
+                if (!hit)
+                  break;   // FJ dry: the alternation has converged
+                ++improved;
+                best = fj_->best_obj();
+                best_full = fj_->best_full();
+                if (bus)
+                  {
+                    Real_Vector bxy(best_full.begin(),
+                                    best_full.begin()
+                                      + data_.num_primal_vars);
+                    Real_Vector bd(best_full.begin() + first_dual_var_idx_,
+                                   best_full.begin() + first_dual_var_idx_
+                                     + n_duals);
+                    bus->publish(best, bxy, bd);
+                  }
+                // PADM retry from the burst's basin, cut below its value
+                const Real left = time_cap
+                  - std::chrono::duration<Real>(
+                      std::chrono::steady_clock::now() - padm_t0).count();
+                if (left < Real(0.5))
+                  break;
+                Padm_Solver p2(*padm_problem_);
+                if (bus)
+                  p2.set_shared_incumbent(bus);
+                typename Padm_Solver::Options o2 = padm_options;
+                o2.time_limit(IntValue(std::max(Real(1), left)));
+                Real_Vector bxy(best_full.begin(),
+                                best_full.begin() + data_.num_primal_vars);
+                p2.warmstart_1st(bxy);
+                try { p2.solve(o2); }
+                catch (const std::exception&) { break; }
+                const Real_Vector p_xy = p2.primal_solution();
+                const Real_Vector& p_d = p2.incumbent_solution_2nd();
+                if (p2.best_upper_bound()
+                      < best - Real(1e-6) * std::max(Real(1),
+                                                     std::fabs(best))
+                    && Index(p_xy.size()) >= data_.num_primal_vars
+                    && Index(p_d.size()) == n_duals)
+                  {
+                    best = p2.best_upper_bound();
+                    xy = p_xy;
+                    duals = p_d;
+                    best_full.clear();
+                  }
+                // else: next burst continues from the burst point; the
+                // sigma dedup makes it explore new faces, not replay
+              }
+            if (improved > 0)
+              heur_results_.push_back(
+                {"fj-burst", true, best,
+                 std::chrono::duration<Real>(
+                   std::chrono::steady_clock::now() - b_t0).count()});
+          }
 
         cand.found = true;
-        cand.obj   = padm.best_upper_bound();
+        cand.obj   = best;
         cand.secs  = padm_secs;
-        cand.xy    = xy;
-        cand.duals = duals;
+        if (best_full.empty())
+          {
+            cand.xy    = std::move(xy);
+            cand.duals = std::move(duals);
+          }
+        else
+          cand.full = std::move(best_full);
         return cand;
       }
 
