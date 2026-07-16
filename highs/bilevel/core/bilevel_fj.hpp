@@ -32,6 +32,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <random>
 #include <string>
@@ -110,6 +111,35 @@ namespace highs::bilevel
             {
               var_dual_row_pairs[row_pairs[k].second].push_back(k);
               row_row_pair[row_pairs[k].first] = k;
+            }
+        }
+      };
+
+      // Indexed set with O(1) insert / swap-remove and random access --
+      // the violated-constraint sets, maintained incrementally per move.
+      struct Viol_Set
+      {
+        std::vector<int> items;
+        std::vector<int> pos;   // pos[i] = index in items, or -1
+
+        void init(int n) { items.clear(); pos.assign(n, -1); }
+        size_t size() const { return items.size(); }
+        void set(int i, bool v)
+        {
+          const bool in = pos[i] >= 0;
+          if (v == in) return;
+          if (v)
+            {
+              pos[i] = int(items.size());
+              items.push_back(i);
+            }
+          else
+            {
+              const int p = pos[i], last = items.back();
+              items[p] = last;
+              pos[last] = p;
+              items.pop_back();
+              pos[i] = -1;
             }
         }
       };
@@ -263,15 +293,15 @@ namespace highs::bilevel
 
         void refresh_violated()
         {
-          viol_rows_.clear();
-          viol_cpairs_.clear();
-          viol_rpairs_.clear();
+          viol_rows_.init(p_.num_row);
+          viol_cpairs_.init(int(p_.col_pairs.size()));
+          viol_rpairs_.init(int(p_.row_pairs.size()));
           for (int i = 0; i < p_.num_row; ++i)
-            if (row_viol(i) > kFeasTol) viol_rows_.push_back(i);
+            viol_rows_.set(i, row_viol(i) > kFeasTol);
           for (int k = 0; k < (int)p_.col_pairs.size(); ++k)
-            if (cpair_viol(k) > kFeasTol) viol_cpairs_.push_back(k);
+            viol_cpairs_.set(k, cpair_viol(k) > kFeasTol);
           for (int k = 0; k < (int)p_.row_pairs.size(); ++k)
-            if (rpair_viol(k) > kFeasTol) viol_rpairs_.push_back(k);
+            viol_rpairs_.set(k, rpair_viol(k) > kFeasTol);
         }
 
         void collect_candidates(int sample_constraints, int max_candidates)
@@ -287,15 +317,15 @@ namespace highs::bilevel
             {
               size_t r = rng_() % nv;
               if (r < viol_rows_.size())
-                add_row_vars(viol_rows_[r], max_candidates);
+                add_row_vars(viol_rows_.items[r], max_candidates);
               else if ((r -= viol_rows_.size()) < viol_cpairs_.size())
                 {
-                  const auto& cp = p_.col_pairs[viol_cpairs_[r]];
+                  const auto& cp = p_.col_pairs[viol_cpairs_.items[r]];
                   add_var(cp.first); add_var(cp.second);
                 }
               else if ((r -= viol_cpairs_.size()) < viol_rpairs_.size())
                 {
-                  const auto& rp = p_.row_pairs[viol_rpairs_[r]];
+                  const auto& rp = p_.row_pairs[viol_rpairs_.items[r]];
                   add_var(rp.second);
                   add_row_vars(rp.first, max_candidates);
                 }
@@ -321,74 +351,203 @@ namespace highs::bilevel
                               + (len <= 10 ? s : (int)(rng_() % len))]);
         }
 
-        // exact 1-D minimization over the breakpoint-candidate set; best_t
-        // is the best NON-current value (usable as an uphill kick), gain
-        // relative to the current value decides improvement
+        // Exact 1-D minimization of the local weighted violation via an
+        // analytic EVENT SWEEP: each term contributes its slope-change
+        // events (negative deltas from the concave min(a,b) pair terms are
+        // fine -- the sweep tracks values, not convexity), the sorted
+        // events are walked once accumulating the value, and the minimum
+        // over all kinks/bounds is exact.  O(E log E) per jump with
+        // E = O(col nnz + pairs of j), against O(E^2) for evaluating every
+        // candidate from scratch -- this is what makes dense KKT columns
+        // affordable, and the old 64-candidate subsample cap is gone.
+        //
+        // best_t is the best NON-current value (usable as an uphill kick),
+        // gain relative to the current value decides improvement.
         bool best_jump(int j, Real& best_t, Real& gain)
         {
           const Real lo = p_.col_lo[j], hi = p_.col_hi[j];
-          ts_.clear();
-          auto push_t = [&](Real t)
-          {
-            if (t >= lo - 1e-12 && t <= hi + 1e-12)
-              ts_.push_back(clamp(t, lo, hi));
-          };
-          if (lo > -kInf) push_t(lo);
-          if (hi <  kInf) push_t(hi);
-          push_t(0);
+          ev_.clear();
+          Real base_slope = 0;
+          auto event = [&](Real t, Real d) { ev_.push_back({t, d}); };
 
           for (int e = p_.cstart[j]; e < p_.cstart[j + 1]; ++e)
             {
               const int  i = p_.cindex[e];
               const Real a = p_.cvalue[e];
               if (a == 0) continue;
+              const Real w = w_row_[i];
               const Real rest = act_[i] - a * x_[j];
-              if (p_.row_hi[i] <  kInf) push_t((p_.row_hi[i] - rest) / a);
-              if (p_.row_lo[i] > -kInf) push_t((p_.row_lo[i] - rest) / a);
+              // row hinge: slope -w|a| left of the feasible band, 0 inside,
+              // +w|a| right of it (band endpoints from the finite bounds)
+              if (p_.row_hi[i] < kInf)
+                {
+                  event((p_.row_hi[i] - rest) / a, w * std::fabs(a));
+                  if (a < 0) base_slope -= w * std::fabs(a);
+                }
+              if (p_.row_lo[i] > -kInf)
+                {
+                  event((p_.row_lo[i] - rest) / a, w * std::fabs(a));
+                  if (a > 0) base_slope -= w * std::fabs(a);
+                }
+              // row-pair term on this row: min(pos(s(t)), dual)
               const int rp = p_.row_row_pair[i];
               if (rp >= 0)
                 {
-                  const Real d = x_[p_.row_pairs[rp].second];
-                  if (p_.row_hi[i] < kInf)
-                    push_t((p_.row_hi[i] - d - rest) / a);
-                  else if (p_.row_lo[i] > -kInf)
-                    push_t((p_.row_lo[i] + d - rest) / a);
+                  const Real wp = w_rpair_[rp];
+                  Real s0, s1;   // slack s(t) = s0 + s1 t (one-sided rows)
+                  if (p_.row_hi[i] < kInf && p_.row_lo[i] <= -kInf)
+                    { s0 = p_.row_hi[i] - rest; s1 = -a; }
+                  else if (p_.row_lo[i] > -kInf && p_.row_hi[i] >= kInf)
+                    { s0 = rest - p_.row_lo[i]; s1 = a; }
+                  else
+                    goto colpairs_done_row;   // two-sided: term is 0
+                  {
+                    const int d = p_.row_pairs[rp].second;
+                    if (d != j)
+                      {
+                        const Real dv = pos(x_[d]);
+                        if (dv > 0)
+                          {
+                            // slope wp*s1 inside the band 0 < s(t) < dv
+                            const Real r1 = -s0 / s1, r2 = (dv - s0) / s1;
+                            event(std::min(r1, r2),  wp * s1);
+                            event(std::max(r1, r2), -wp * s1);
+                          }
+                      }
+                    else
+                      {
+                        // dual in its own row: min(pos(s0+s1 t), pos(t)) --
+                        // probe the slope on each segment between the <=3
+                        // breakpoints (arm roots + arm crossing)
+                        bp_.clear();
+                        bp_.push_back(0.0);
+                        bp_.push_back(-s0 / s1);
+                        if (std::fabs(1 - s1) > 1e-12)
+                          bp_.push_back(s0 / (1 - s1));
+                        std::sort(bp_.begin(), bp_.end());
+                        auto seg_slope = [&](Real m)
+                        {
+                          const Real u = s0 + s1 * m;
+                          const Real su = u > 0 ? s1 : 0;
+                          const Real sv = m > 0 ? 1.0 : 0.0;
+                          return wp * (pos(u) < pos(m) ? su
+                                       : pos(u) > pos(m) ? sv
+                                       : std::min(su, sv));
+                        };
+                        Real left = seg_slope(bp_.front() - 1);
+                        base_slope += left;
+                        for (size_t q = 0; q < bp_.size(); ++q)
+                          {
+                            const Real m = (q + 1 < bp_.size())
+                              ? Real(0.5) * (bp_[q] + bp_[q + 1])
+                              : bp_[q] + 1;
+                            const Real right = seg_slope(m);
+                            if (right != left)
+                              event(bp_[q], right - left);
+                            left = right;
+                          }
+                      }
+                  }
+                colpairs_done_row:;
                 }
             }
           for (int k : p_.var_col_pairs[j])
             {
               const auto& cp = p_.col_pairs[k];
-              push_t(x_[cp.first == j ? cp.second : cp.first]);
+              const Real beta = pos(x_[cp.first == j ? cp.second
+                                                     : cp.first]);
+              if (beta > 0)
+                {
+                  event(0.0,   w_cpair_[k]);
+                  event(beta, -w_cpair_[k]);
+                }
             }
           for (int k : p_.var_dual_row_pairs[j])
-            push_t(pos(row_slack(p_.row_pairs[k].first)));
-          if (cutoff_ub_ < kInf && p_.obj[j] != 0)
-            push_t(x_[j] + (cutoff_ub_ - cutoff_val()) / p_.obj[j]);
-
-          std::sort(ts_.begin(), ts_.end());
-          ts_.erase(std::unique(ts_.begin(), ts_.end()), ts_.end());
-          // dense columns: bound the per-jump cost by subsampling
-          if ((int)ts_.size() > 64)
             {
-              for (int s = 0; s < 64; ++s)
-                ts_[s] = ts_[s + rng_() % (ts_.size() - s)];
-              ts_.resize(64);
+              if (dual_in_own_row_[k]) continue;   // handled via the row
+              const Real sp = pos(row_slack(p_.row_pairs[k].first));
+              if (sp > 0)
+                {
+                  event(0.0, w_rpair_[k]);
+                  event(sp, -w_rpair_[k]);
+                }
             }
+          if (cutoff_ub_ < kInf && p_.obj[j] != 0)
+            {
+              const Real a = p_.obj[j];
+              const Real rest = cutoff_val() - a * x_[j];
+              event((cutoff_ub_ - rest) / a, w_cutoff_ * std::fabs(a));
+              if (a < 0) base_slope -= w_cutoff_ * std::fabs(a);
+            }
+          event(0.0, 0.0);   // t = 0 is always a candidate jump target
 
+          std::sort(ev_.begin(), ev_.end());
+
+          // anchor at the domain start (virtual when lb = -inf)
+          const Real t_start = lo > -kInf
+            ? lo : std::min(std::min(x_[j], ev_.front().first), Real(0)) - 1;
           const Real f0 = local_f(j, x_[j]);
+          Real cur_t = t_start;
+          Real cur_f = local_f(j, t_start);
+          Real slope = base_slope;
+          size_t idx = 0;
+          while (idx < ev_.size() && ev_[idx].first <= t_start + 1e-12)
+            slope += ev_[idx++].second;
+
           Real best_f = kInf;
           bool have = false;
-          for (Real t : ts_)
+          auto consider = [&](Real t, Real f)
+          {
+            if (t < lo - 1e-12 || t > hi + 1e-12) return;
+            if (std::fabs(t - x_[j]) < 1e-12) return;
+            if (!have || f < best_f - 1e-12)
+              { best_f = f; best_t = clamp(t, lo, hi); have = true; }
+            if (check_) ts_.push_back(clamp(t, lo, hi));
+          };
+          if (check_) ts_.clear();
+          if (lo > -kInf)
+            consider(t_start, cur_f);
+          while (idx < ev_.size() && ev_[idx].first < hi + 1e-12)
             {
-              if (std::fabs(t - x_[j]) < 1e-12) continue;
-              const Real f = local_f(j, t);
-              if (!have || f < best_f - 1e-12)
-                { best_f = f; best_t = t; have = true; }
+              const Real tau = ev_[idx].first;
+              cur_f += slope * (tau - cur_t);
+              cur_t = tau;
+              while (idx < ev_.size() && ev_[idx].first <= tau + 1e-12)
+                slope += ev_[idx++].second;
+              consider(tau, cur_f);
+            }
+          if (hi < kInf)
+            {
+              cur_f += slope * (hi - cur_t);
+              consider(hi, cur_f);
             }
           if (!have) return false;
+
+          if (check_ && checks_ < 200000)
+            {
+              ++checks_;
+              Real brute = kInf;
+              for (Real t : ts_)
+                brute = std::min(brute, local_f(j, t));
+              if (std::fabs(brute - best_f)
+                  > 1e-6 * std::max(Real(1), std::fabs(brute)))
+                {
+                  ++check_fails_;
+                  std::fprintf(stderr,
+                    "[fj-check] j=%d sweep=%.12g brute=%.12g (fail %lld)\n",
+                    j, best_f, brute, check_fails_);
+                }
+            }
+
           gain = f0 - best_f;
           return gain > 0;
         }
+
+      public:
+        void enable_check() { check_ = true; }
+        long long check_fails() const { return check_fails_; }
+
+      private:
 
         Real local_f(int j, Real t)
         {
@@ -433,20 +592,32 @@ namespace highs::bilevel
           return f;
         }
 
+        // incremental: only rows/pairs the moved variable touches are
+        // re-classified -- O(col nnz + pairs of j) instead of O(m + pairs)
         void apply(int j, Real t)
         {
           const Real dt = t - x_[j];
           x_[j] = t;
           for (int e = p_.cstart[j]; e < p_.cstart[j + 1]; ++e)
-            act_[p_.cindex[e]] += p_.cvalue[e] * dt;
-          refresh_violated();
+            {
+              const int i = p_.cindex[e];
+              act_[i] += p_.cvalue[e] * dt;
+              viol_rows_.set(i, row_viol(i) > kFeasTol);
+              const int rp = p_.row_row_pair[i];
+              if (rp >= 0)
+                viol_rpairs_.set(rp, rpair_viol(rp) > kFeasTol);
+            }
+          for (int k : p_.var_col_pairs[j])
+            viol_cpairs_.set(k, cpair_viol(k) > kFeasTol);
+          for (int k : p_.var_dual_row_pairs[j])
+            viol_rpairs_.set(k, rpair_viol(k) > kFeasTol);
         }
 
         void bump_weights()
         {
-          for (int i : viol_rows_)   w_row_[i]   += 1.0;
-          for (int k : viol_cpairs_) w_cpair_[k] += 1.0;
-          for (int k : viol_rpairs_) w_rpair_[k] += 1.0;
+          for (int i : viol_rows_.items)   w_row_[i]   += 1.0;
+          for (int k : viol_cpairs_.items) w_cpair_[k] += 1.0;
+          for (int k : viol_rpairs_.items) w_rpair_[k] += 1.0;
           if (cutoff_viol() > kFeasTol) w_cutoff_ += 1.0;
         }
 
@@ -470,10 +641,13 @@ namespace highs::bilevel
         std::mt19937 rng_;
         std::vector<Real> x_, act_, w_row_, w_cpair_, w_rpair_;
         Real cutoff_ub_, w_cutoff_;
-        std::vector<int> viol_rows_, viol_cpairs_, viol_rpairs_;
+        Viol_Set viol_rows_, viol_cpairs_, viol_rpairs_;
         std::vector<int> cand_, obj_support_;
         std::vector<char> seen_, dual_in_own_row_;
-        std::vector<Real> ts_;
+        std::vector<Real> ts_, bp_;
+        std::vector<std::pair<Real, Real>> ev_;   // (t, slope delta)
+        bool check_ = false;                      // HBS_FJ_CHECK cross-check
+        long long checks_ = 0, check_fails_ = 0;
         long long n_moves_ = 0, n_minima_ = 0;
       };
 
@@ -509,83 +683,106 @@ namespace highs::bilevel
               std::chrono::steady_clock::now() - t0).count();
           };
 
-          Fj_Engine engine(problem_, 42);
-          engine.set_point(seed);
+          const bool check = std::getenv("HBS_FJ_CHECK") != nullptr;
           Real best = incumbent_obj;
-          const bool improving_mode = best < kInf;
-          auto arm = [&](Real ub)
-          { engine.set_cutoff(ub - Real(1e-4)
-                              * std::max(Real(1), std::fabs(ub))); };
-          if (improving_mode)
-            arm(best);
+          bool found = false;
           if (!seed.empty())
             sigmas_.insert(polisher.decode_key(seed));
 
-          // Adaptive stall exit: when the walk stops producing NEW side
-          // assignments it has nothing left to offer -- leave instead of
-          // burning the full cap (the fixed-cost trap on easy instances).
+          // Adaptive stall handling: when a walk stops producing NEW side
+          // assignments for HBS_FJ_STALL_SECS this trajectory is done --
+          // RESTART with a fresh RNG seed (diversity across walks) while
+          // time remains.  A walk that stalled without a single new sigma
+          // exhausted its seed's neighbourhood: exit entirely, so easy
+          // instances never burn the full cap.
           Real stall = Real(0.5);
           if (const char* s = std::getenv("HBS_FJ_STALL_SECS"))
             stall = Real(std::atof(s));
-          Real last_progress = 0;
+          // per-walk cap: even a continuously-progressing walk restarts a
+          // few times per run -- trajectory diversity beats one long walk
+          // (the sigma dedup makes every restart explore new ground)
+          Real walk_cap = std::max(stall, time_cap / Real(4));
+          if (const char* s = std::getenv("HBS_FJ_WALK_SECS"))
+            walk_cap = std::max(stall, Real(std::atof(s)));
 
-          bool found = false;
-          long long since_polish = 0;
+          unsigned rng_seed = 42;
+          long long minima = 0, check_fails = 0;
           while (elapsed() < time_cap)
             {
-              if (elapsed() - last_progress > stall)
-                break;
-              const bool pair_ok = engine.step(12, 25);
-              ++since_polish;
-              if (!pair_ok
-                  && !(engine.minima() > 0 && since_polish >= 2000))
-                continue;
-              since_polish = 0;
-              ++triggers_;
+              Fj_Engine engine(problem_, rng_seed++);
+              if (check)
+                engine.enable_check();
+              engine.set_point(found && !best_full_.empty() ? best_full_
+                                                            : seed);
+              auto arm = [&](Real ub)
+              { engine.set_cutoff(ub - Real(1e-4)
+                                  * std::max(Real(1), std::fabs(ub))); };
+              if (best < kInf)
+                arm(best);
 
-              const std::string key = polisher.decode_key(engine.point());
-              if (!sigmas_.insert(key).second)
-                continue;
-              last_progress = elapsed();
-              ++polish_tries_;
-              const Real cap =
-                std::max(Real(0.2), std::min(Real(1), time_cap - elapsed()));
-              if (!polisher.run(engine.point(), cap,
-                                /*kkt_consistent=*/true))
-                continue;
-              ++polish_feas_;
-              const Real obj = polisher.best_obj();
-              if (obj < best - Real(1e-6) * std::max(Real(1),
-                                                     std::fabs(best)))
+              const Real walk_t0 = elapsed();
+              Real last_progress = walk_t0;
+              long long since_polish = 0;
+              bool progressed = false;
+              while (elapsed() < time_cap)
                 {
-                  best = obj;
-                  best_full_ = polisher.best_full();
-                  found = true;
-                  engine.set_point(best_full_);
-                  engine.reset_weights();
-                  arm(best);
-                }
-              else if (best < kInf)
-                {
-                  // feasible but not better: walk the tie plateau from the
-                  // new face's point under the same cutoff pressure
+                  if (elapsed() - last_progress > stall
+                      || elapsed() - walk_t0 > walk_cap)
+                    break;
+                  const bool pair_ok = engine.step(12, 25);
+                  ++since_polish;
+                  if (!pair_ok
+                      && !(engine.minima() > 0 && since_polish >= 2000))
+                    continue;
+                  since_polish = 0;
+                  ++triggers_;
+
+                  const std::string key =
+                    polisher.decode_key(engine.point());
+                  if (!sigmas_.insert(key).second)
+                    continue;
+                  last_progress = elapsed();
+                  progressed = true;
+                  ++polish_tries_;
+                  const Real cap = std::max(Real(0.2),
+                    std::min(Real(1), time_cap - elapsed()));
+                  if (!polisher.run(engine.point(), cap,
+                                    /*kkt_consistent=*/true))
+                    continue;
+                  ++polish_feas_;
+                  const Real obj = polisher.best_obj();
+                  const bool better =
+                    obj < best - Real(1e-6) * std::max(Real(1),
+                                                       std::fabs(best));
+                  if (better || best >= kInf)
+                    {
+                      best = obj;
+                      best_full_ = polisher.best_full();
+                      found = true;
+                    }
+                  // improvement or tie-plateau walk: continue from the new
+                  // face's point under the (re)armed cutoff pressure
                   engine.set_point(polisher.best_full());
                   engine.reset_weights();
                   arm(best);
                 }
-              else
-                {
-                  // no incumbent yet: adopt the first feasible point
-                  best = obj;
-                  best_full_ = polisher.best_full();
-                  found = true;
-                  engine.set_point(best_full_);
-                  engine.reset_weights();
-                  arm(best);
-                }
+              moves_ += engine.moves();
+              minima += engine.minima();
+              check_fails += engine.check_fails();
+              if (!progressed)
+                break;   // neighbourhood dry; restarts would replay it
             }
-          moves_ = engine.moves();
           best_obj_ = best;
+          if (check_fails > 0)
+            std::fprintf(stderr, "[fj-check] %lld sweep mismatches!\n",
+                         check_fails);
+          if (std::getenv("HBS_FJ_DEBUG"))
+            std::fprintf(stderr,
+              "[fj-dbg] moves=%lld (%.0f/s) minima=%lld triggers=%lld "
+              "polish=%lld/%lld sigmas=%zu restarts=%u secs=%.2f\n",
+              moves_, moves_ / std::max(Real(1e-9), elapsed()), minima,
+              triggers_, polish_feas_, polish_tries_, sigmas_.size(),
+              rng_seed - 43, elapsed());
           return found;
         }
 
