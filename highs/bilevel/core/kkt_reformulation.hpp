@@ -3213,7 +3213,14 @@ namespace highs::bilevel
                   // sequential (j == 1): FJ seeded at the best candidate
                   // with the objective-cutoff row armed; unseeded it hunts
                   // a first incumbent from the root LP point
-                  cands.push_back(fj_root(cands, data_out));
+                  Heur_Candidate fc = fj_root(cands, data_out);
+                  // option B, restructured: an fj-root HIT proves the
+                  // basin has more to give -- alternate PADM re-solves
+                  // and further bursts from it.  A dry fj-root is the
+                  // pre-B behavior bit-for-bit (no burst tax).
+                  if (fc.found)
+                    fj_padm_ladder(fc, data_out, &bus);
+                  cands.push_back(std::move(fc));
                 }
 
               // Candidate polish, after ALL lanes have joined (it owns the
@@ -3560,6 +3567,236 @@ namespace highs::bilevel
         return fc;
       }
 
+      // Option B, restructured (2026-07-16): the serial fj-root run IS the
+      // first burst -- seeded at the best candidate with the cutoff armed
+      // and self-limiting via the stall exit.  fj-root is a pre-B
+      // component, so a dry run leaves pre-B behavior bit-for-bit: the
+      // former standalone first burst (whose dry runs taxed every easy
+      // instance ~0.5 s, +18% sgm total time, and whose nothing-to-gain
+      // dual-bound gate proved vacuous -- the root bound is still unlifted
+      // when heuristics fire) is gone.  Only an fj-root HIT, which proves
+      // the basin has more to give, buys the coupling ladder: PADM
+      // re-solves warm from the FJ point under the tighter objective cut
+      // (with the B+ per-pair penalty weights from FJ's bump profile),
+      // a further burst hunts from the improved basin, and the loop
+      // repeats until either side comes back dry.  Mutates `fc` (the
+      // [fj-root] candidate) in place when the ladder improves it.
+      void
+      fj_padm_ladder(Heur_Candidate& fc,
+                     const HighsCallbackOutput* data_out, Heur_Bus* bus)
+      {
+        if (padm_opts_.mode == 0)
+          return;   // PADM disabled: nothing to alternate with
+        bool enabled = true;
+        if (const char* b = std::getenv("HBS_FJ_BURST"))
+          enabled = std::atoi(b) != 0;
+        if (!enabled || fc.full.empty())
+          return;
+        Real burst_secs = Real(0.5);
+        if (const char* s = std::getenv("HBS_FJ_BURST_SECS"))
+          burst_secs = Real(std::atof(s));
+        int max_rounds = 4;
+        if (const char* s = std::getenv("HBS_FJ_BURST_MAX"))
+          max_rounds = std::atoi(s);
+        // root-time tax cap: cumulative burst wall stays under this
+        // fraction of the remaining B&B time, so ladder bursts only run
+        // where they are effectively free (replicates at TL 45: root
+        // gains did not survive the tree search losing 7-25% of its time)
+        Real burst_frac = Real(0.02);
+        if (const char* s = std::getenv("HBS_FJ_BURST_FRAC"))
+          burst_frac = Real(std::atof(s));
+        // B+: hand FJ's learned per-pair difficulty profile (cumulative
+        // GLS bump counts) to PADM as per-pair penalty weights for the
+        // re-solves.  HBS_PADM_PW=0 keeps the re-solves uniform.
+        bool pw_enabled = true;
+        if (const char* s = std::getenv("HBS_PADM_PW"))
+          pw_enabled = std::atoi(s) != 0;
+        Real pw_cap = Real(10);
+        if (const char* s = std::getenv("HBS_PADM_PW_CAP"))
+          pw_cap = std::max(Real(1), Real(std::atof(s)));
+        const Index n_duals = data_.ll_num_primal_constraints
+          + data_.ll_num_var_with_lb + data_.ll_num_var_with_ub;
+        bool pw_set = false;
+        auto apply_fj_weights = [&]() {
+          if (!pw_enabled) return;
+          // fold both pair kinds onto the shared dual index space
+          // (dual column - first_dual_var_idx_ = 2nd-model variable)
+          std::vector<Real> cnt(n_duals, Real(0));
+          std::vector<char> covered(n_duals, 0);
+          const auto& cb = fj_->bump_counts_cpair();
+          for (size_t k = 0; k < cb.size(); ++k)
+            {
+              const Index d = compl_pairs_[k].second - first_dual_var_idx_;
+              if (d >= 0 && d < n_duals)
+                { cnt[d] += cb[k]; covered[d] = 1; }
+            }
+          const auto& rb = fj_->bump_counts_rpair();
+          for (size_t k = 0; k < rb.size(); ++k)
+            {
+              const Index d = compl_row_pairs_[k].second
+                - first_dual_var_idx_;
+              if (d >= 0 && d < n_duals)
+                { cnt[d] += rb[k]; covered[d] = 1; }
+            }
+          Real mean = Real(0), maxc = Real(0);
+          Index ncov = 0;
+          for (Index i = 0; i < n_duals; ++i)
+            if (covered[i])
+              {
+                mean += cnt[i];
+                maxc = std::max(maxc, cnt[i]);
+                ++ncov;
+              }
+          if (ncov == 0 || maxc <= Real(0))
+            return;   // no signal: stay on the uniform path
+          mean /= Real(ncov);
+          // self-normalizing: mean weight ~1 keeps the penalty ramp
+          // semantics comparable to the uniform run
+          Real_Vector w(n_duals, Real(1));
+          for (Index i = 0; i < n_duals; ++i)
+            if (covered[i])
+              w[i] = std::min(pw_cap, std::max(Real(1) / pw_cap,
+                (Real(1) + cnt[i]) / (Real(1) + mean)));
+          pw_set = padm_problem_->set_penalty_weights(w);
+          if (pw_set && std::getenv("HBS_FJ_DEBUG"))
+            std::fprintf(stderr,
+              "[padm-pw] weights set: %d duals covered, max count %g, "
+              "mean %g\n", int(ncov), double(maxc), double(mean));
+        };
+        ensure_padm_problem();
+        ensure_fj();
+
+        const auto t0 = std::chrono::steady_clock::now();
+        auto elapsed = [&] {
+          return std::chrono::duration<Real>(
+            std::chrono::steady_clock::now() - t0).count();
+        };
+        // one root budget for the whole heuristic phase: the same cap
+        // PADM's own run used, minus what the serial heuristics already
+        // spent (their rows are all recorded by this point)
+        Real time_cap = padm_opts_.time_limit;
+        if (time_cap <= Real(0))
+          time_cap = Real(0.1) * padm_opts_.bnb_time_limit;
+        time_cap = std::min(time_cap,
+          padm_opts_.bnb_time_limit - data_out->running_time);
+        for (const auto& r : heur_results_)
+          time_cap -= r.secs;
+
+        Real best = fc.obj;
+        Real_Vector best_full = fc.full;
+        Real_Vector xy, duals;   // set when a p2 re-solve wins the round
+        int improved = 0;
+        Real burst_spent = Real(0);
+        for (int round = 0; round < max_rounds; ++round)
+          {
+            // PADM re-solve from the current FJ basin (the ladder is
+            // entered holding a hit), cut below its value
+            const Real left = time_cap - elapsed();
+            if (left < Real(0.5))
+              break;
+            apply_fj_weights();
+            Padm_Solver p2(*padm_problem_);
+            if (bus)
+              p2.set_shared_incumbent(bus);
+            typename Padm_Solver::Options o2;
+            o2.time_limit(IntValue(std::max(Real(1), left)))
+              .max_iteration(IntValue(padm_opts_.max_iteration))
+              .initial_penalty_param(padm_penalty0_)
+              .terminate_first_feasible(padm_opts_.mode == 1)
+              .objective_cut(padm_opts_.mode == 3)
+              .local_improvement(IntValue(padm_opts_.local_improve))
+              .compute_hpr_bound(false)
+              .strong_duality_error_tol(Real(1e-8));
+            if (!best_full.empty())
+              {
+                Real_Vector bxy(best_full.begin(),
+                                best_full.begin() + data_.num_primal_vars);
+                p2.warmstart_1st(bxy);
+              }
+            try { p2.solve(o2); }
+            catch (const std::exception&) { break; }
+            const Real_Vector p_xy = p2.primal_solution();
+            const Real_Vector& p_d = p2.incumbent_solution_2nd();
+            if (p2.best_upper_bound()
+                  < best - Real(1e-6) * std::max(Real(1), std::fabs(best))
+                && Index(p_xy.size()) >= data_.num_primal_vars
+                && Index(p_d.size()) == n_duals)
+              {
+                best = p2.best_upper_bound();
+                xy = p_xy;
+                duals = p_d;
+                best_full.clear();
+                ++improved;
+              }
+            // else: the next burst continues from the burst point; the
+            // sigma dedup makes it explore new faces, not replay
+
+            const Real used = elapsed();
+            const Real b_secs = std::min(burst_secs, time_cap - used);
+            if (b_secs < Real(0.25))
+              break;
+            if (burst_frac > Real(0))
+              {
+                const Real bnb_left = padm_opts_.bnb_time_limit
+                  - data_out->running_time - used;
+                if (burst_spent + b_secs > burst_frac * bnb_left)
+                  {
+                    if (std::getenv("HBS_FJ_DEBUG"))
+                      std::fprintf(stderr,
+                        "[fj-burst] gated: budget (%.2fs + %.2fs > "
+                        "%.0f%% of %.1fs left)\n",
+                        double(burst_spent), double(b_secs),
+                        double(100 * burst_frac), double(bnb_left));
+                    break;
+                  }
+              }
+            const Real_Vector seed = best_full.empty()
+              ? assemble_kkt_solution(xy, duals) : best_full;
+            const Real inc = best;
+            // fresh thread for the burst (scheduler rule)
+            const auto burst_t0 = std::chrono::steady_clock::now();
+            auto fut = std::async(std::launch::async,
+              [this, &seed, inc, b_secs]
+              { return fj_->run(seed, inc, *fj_polisher_, b_secs); });
+            bool hit = false;
+            try { hit = fut.get(); }
+            catch (const std::exception&) {}
+            burst_spent += std::chrono::duration<Real>(
+              std::chrono::steady_clock::now() - burst_t0).count();
+            if (!hit)
+              break;   // FJ dry: the alternation has converged
+            ++improved;
+            best = fj_->best_obj();
+            best_full = fj_->best_full();
+            if (bus)
+              {
+                Real_Vector bxy(best_full.begin(),
+                                best_full.begin() + data_.num_primal_vars);
+                Real_Vector bd(best_full.begin() + first_dual_var_idx_,
+                               best_full.begin() + first_dual_var_idx_
+                                 + n_duals);
+                bus->publish(best, bxy, bd);
+              }
+          }
+        // the PADM instance is persistent (node runs reuse it):
+        // leave it on the uniform path
+        if (pw_set)
+          padm_problem_->clear_penalty_weights();
+        if (improved > 0)
+          {
+            fc.obj = best;
+            if (best_full.empty())
+              {
+                fc.full.clear();
+                fc.xy = std::move(xy);
+                fc.duals = std::move(duals);
+              }
+            else
+              fc.full = std::move(best_full);
+            heur_results_.push_back({"fj-burst", true, best, elapsed()});
+          }
+      }
+
       // Rounding compute step (thread-safe: reads data_out / model_ /
       // the pair lists, owns its polish LP; never touches data_in, model_
       // mutably, or heur_results_ -- the manager records the result).
@@ -3801,238 +4038,14 @@ namespace highs::bilevel
            have_incumbent ? padm.best_upper_bound() : Real(0), padm_secs});
         if (!have_incumbent)
           return cand;
-        Real best = padm.best_upper_bound();
-        Real_Vector best_full;   // set when the alternation's best is FJ's
-
-        // --- FJ-burst alternation (option B, basin hopping at run level).
-        // Serial topology only: at j >= 2 the parallel FJ lane plus the
-        // worker ladder already implement this coupling through the bus,
-        // and the lane owns fj_/fj_polisher_.  PADM has stalled (its solve
-        // returned); a bounded FJ burst from its point hunts a strictly
-        // better face (cutoff armed); on a hit, PADM re-solves from the
-        // burst point (warm bases on the persistent problem) under the
-        // tighter objective cut, and the loop repeats until either side
-        // comes back dry.  HBS_FJ_BURST=0 restores the pre-burst behavior.
-        bool bursts = ladder_secs <= Real(0) && fj_enabled_;
-        if (const char* b = std::getenv("HBS_FJ_BURST"))
-          bursts = bursts && std::atoi(b) != 0;
-        // Gate 1 -- nothing left to gain: any burst hit is a feasible
-        // point, so its gain is bounded by best minus the host's dual
-        // bound.  When that gap is already below 1e-3 relative, skip the
-        // burst -- this is what kills the measured dry-burst tax (+18%
-        // sgm total time at 0.5 s) on the easy families, where the root
-        // bound sits at the optimum by the time the heuristics fire,
-        // while tree/rndgraph (bound far below the incumbent) keep
-        // bursting.  Loss bounded by 0.1% of the objective scale.
-        // (PADM's own eps-certificate is useless as this gate: it bounds
-        // against the HPR optimum, which the cut only exhausts when the
-        // HPR-bilevel gap is ~0 -- never on interdiction/tree.)
-        if (bursts)
-          {
-            const Real no_gain_tol =
-              Real(1e-3) * std::max(Real(1), std::fabs(best));
-            const bool no_gain =
-              best - data_out->mip_dual_bound <= no_gain_tol;
-            if (std::getenv("HBS_FJ_DEBUG"))
-              std::fprintf(stderr,
-                "[fj-burst] dual bound %.6g, best %.6g%s\n",
-                double(data_out->mip_dual_bound), double(best),
-                no_gain ? " -- gated: nothing to gain" : "");
-            if (no_gain)
-              bursts = false;
-          }
-        if (bursts)
-          {
-            Real burst_secs = Real(0.5);
-            if (const char* s = std::getenv("HBS_FJ_BURST_SECS"))
-              burst_secs = Real(std::atof(s));
-            int max_rounds = 4;
-            if (const char* s = std::getenv("HBS_FJ_BURST_MAX"))
-              max_rounds = std::atoi(s);
-            // Gate 2 -- root-time tax cap: cumulative burst wall must stay
-            // under this fraction of the remaining B&B time, so bursts are
-            // only bought where they are effectively free (long TLs).
-            // Measured at TL 45: the 3 s bursts' root-incumbent gains
-            // (13/2/9 vs pre-B) did NOT survive to the finals -- the tree
-            // search losing 7-25% of its time washed them out.  <= 0
-            // disables the gate.
-            Real burst_frac = Real(0.02);
-            if (const char* s = std::getenv("HBS_FJ_BURST_FRAC"))
-              burst_frac = Real(std::atof(s));
-            Real burst_spent = Real(0);
-            // B+: hand FJ's learned per-pair difficulty profile (cumulative
-            // GLS bump counts) to PADM as per-pair penalty weights for the
-            // re-solves, focusing the penalty on the pairs FJ kept finding
-            // violated at its local minima.  HBS_PADM_PW=0 restores the
-            // uniform-penalty option-B behavior.
-            bool pw_enabled = true;
-            if (const char* s = std::getenv("HBS_PADM_PW"))
-              pw_enabled = std::atoi(s) != 0;
-            Real pw_cap = Real(10);
-            if (const char* s = std::getenv("HBS_PADM_PW_CAP"))
-              pw_cap = std::max(Real(1), Real(std::atof(s)));
-            bool pw_set = false;
-            auto apply_fj_weights = [&]() {
-              if (!pw_enabled) return;
-              // fold both pair kinds onto the shared dual index space
-              // (dual column - first_dual_var_idx_ = 2nd-model variable)
-              std::vector<Real> cnt(n_duals, Real(0));
-              std::vector<char> covered(n_duals, 0);
-              const auto& cb = fj_->bump_counts_cpair();
-              for (size_t k = 0; k < cb.size(); ++k)
-                {
-                  const Index d = compl_pairs_[k].second
-                    - first_dual_var_idx_;
-                  if (d >= 0 && d < n_duals)
-                    { cnt[d] += cb[k]; covered[d] = 1; }
-                }
-              const auto& rb = fj_->bump_counts_rpair();
-              for (size_t k = 0; k < rb.size(); ++k)
-                {
-                  const Index d = compl_row_pairs_[k].second
-                    - first_dual_var_idx_;
-                  if (d >= 0 && d < n_duals)
-                    { cnt[d] += rb[k]; covered[d] = 1; }
-                }
-              Real mean = Real(0), maxc = Real(0);
-              Index ncov = 0;
-              for (Index i = 0; i < n_duals; ++i)
-                if (covered[i])
-                  {
-                    mean += cnt[i];
-                    maxc = std::max(maxc, cnt[i]);
-                    ++ncov;
-                  }
-              if (ncov == 0 || maxc <= Real(0))
-                return;   // no signal: stay on the uniform path
-              mean /= Real(ncov);
-              // self-normalizing: mean weight ~1 keeps the penalty ramp
-              // semantics comparable to the uniform run
-              Real_Vector w(n_duals, Real(1));
-              for (Index i = 0; i < n_duals; ++i)
-                if (covered[i])
-                  w[i] = std::min(pw_cap, std::max(Real(1) / pw_cap,
-                    (Real(1) + cnt[i]) / (Real(1) + mean)));
-              pw_set = padm_problem_->set_penalty_weights(w);
-              if (pw_set && std::getenv("HBS_FJ_DEBUG"))
-                std::fprintf(stderr,
-                  "[padm-pw] weights set: %d duals covered, max count %g, "
-                  "mean %g\n", int(ncov), double(maxc), double(mean));
-            };
-            ensure_fj();
-            const auto b_t0 = std::chrono::steady_clock::now();
-            int improved = 0;
-            for (int round = 0; round < max_rounds; ++round)
-              {
-                const Real used = std::chrono::duration<Real>(
-                  std::chrono::steady_clock::now() - padm_t0).count();
-                // clamp the burst into the remaining PADM budget instead
-                // of skipping: with time_cap = 0.1 * TL a configured
-                // burst that exceeds the leftover would otherwise be a
-                // silent no-op (measured: HBS_FJ_BURST_SECS=3 never ran
-                // at TL 30)
-                const Real b_secs = std::min(burst_secs, time_cap - used);
-                if (b_secs < Real(0.25))
-                  break;
-                if (burst_frac > Real(0))
-                  {
-                    const Real bnb_left = padm_opts_.bnb_time_limit
-                      - data_out->running_time - used;
-                    if (burst_spent + b_secs > burst_frac * bnb_left)
-                      {
-                        if (std::getenv("HBS_FJ_DEBUG"))
-                          std::fprintf(stderr,
-                            "[fj-burst] gated: budget (%.2fs + %.2fs > "
-                            "%.0f%% of %.1fs left)\n",
-                            double(burst_spent), double(b_secs),
-                            double(100 * burst_frac), double(bnb_left));
-                        break;
-                      }
-                  }
-                const Real_Vector seed = best_full.empty()
-                  ? assemble_kkt_solution(xy, duals) : best_full;
-                const Real inc = best;
-                // fresh thread for the burst (scheduler rule)
-                const auto burst_t0 = std::chrono::steady_clock::now();
-                auto fut = std::async(std::launch::async,
-                  [this, &seed, inc, b_secs]
-                  { return fj_->run(seed, inc, *fj_polisher_,
-                                    b_secs); });
-                bool hit = false;
-                try { hit = fut.get(); }
-                catch (const std::exception&) {}
-                burst_spent += std::chrono::duration<Real>(
-                  std::chrono::steady_clock::now() - burst_t0).count();
-                if (!hit)
-                  break;   // FJ dry: the alternation has converged
-                ++improved;
-                best = fj_->best_obj();
-                best_full = fj_->best_full();
-                if (bus)
-                  {
-                    Real_Vector bxy(best_full.begin(),
-                                    best_full.begin()
-                                      + data_.num_primal_vars);
-                    Real_Vector bd(best_full.begin() + first_dual_var_idx_,
-                                   best_full.begin() + first_dual_var_idx_
-                                     + n_duals);
-                    bus->publish(best, bxy, bd);
-                  }
-                // PADM retry from the burst's basin, cut below its value
-                const Real left = time_cap
-                  - std::chrono::duration<Real>(
-                      std::chrono::steady_clock::now() - padm_t0).count();
-                if (left < Real(0.5))
-                  break;
-                // refresh the per-pair weights with this burst's bumps
-                apply_fj_weights();
-                Padm_Solver p2(*padm_problem_);
-                if (bus)
-                  p2.set_shared_incumbent(bus);
-                typename Padm_Solver::Options o2 = padm_options;
-                o2.time_limit(IntValue(std::max(Real(1), left)));
-                Real_Vector bxy(best_full.begin(),
-                                best_full.begin() + data_.num_primal_vars);
-                p2.warmstart_1st(bxy);
-                try { p2.solve(o2); }
-                catch (const std::exception&) { break; }
-                const Real_Vector p_xy = p2.primal_solution();
-                const Real_Vector& p_d = p2.incumbent_solution_2nd();
-                if (p2.best_upper_bound()
-                      < best - Real(1e-6) * std::max(Real(1),
-                                                     std::fabs(best))
-                    && Index(p_xy.size()) >= data_.num_primal_vars
-                    && Index(p_d.size()) == n_duals)
-                  {
-                    best = p2.best_upper_bound();
-                    xy = p_xy;
-                    duals = p_d;
-                    best_full.clear();
-                  }
-                // else: next burst continues from the burst point; the
-                // sigma dedup makes it explore new faces, not replay
-              }
-            // the PADM instance is persistent (node runs reuse it):
-            // leave it on the uniform path
-            if (pw_set)
-              padm_problem_->clear_penalty_weights();
-            if (improved > 0)
-              heur_results_.push_back(
-                {"fj-burst", true, best,
-                 std::chrono::duration<Real>(
-                   std::chrono::steady_clock::now() - b_t0).count()});
-          }
-
+        // option B (FJ-burst basin hopping) moved to fj_padm_ladder: it now
+        // fires only off a serial fj-root HIT, so PADM's own candidate step
+        // carries no burst logic (and no dry-burst tax)
         cand.found = true;
-        cand.obj   = best;
+        cand.obj   = padm.best_upper_bound();
         cand.secs  = padm_secs;
-        if (best_full.empty())
-          {
-            cand.xy    = std::move(xy);
-            cand.duals = std::move(duals);
-          }
-        else
-          cand.full = std::move(best_full);
+        cand.xy    = std::move(xy);
+        cand.duals = std::move(duals);
         return cand;
       }
 
