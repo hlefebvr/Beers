@@ -2009,13 +2009,15 @@ void HighsMipSolverData::runMipPresolve(
     presolve_status = presolve.getPresolveStatus();
     remapComplementarityPairs();
     // Row-carried SD templates survive presolve (protected carrier rows,
-    // pure index remap); remap them so HighsSdProjectedCuts runs WITH
+    // pure index remap); mapped column-list templates are pushed through
+    // the affine postsolve map.  Both let HighsSdProjectedCuts run WITH
     // presolve on, at the root and at tree nodes.  Legacy column-list
-    // templates are NOT remapped: presolve transforms away ~half the SD
-    // base-form columns, so that representation cannot survive (measured);
-    // its path runs presolve off and reads orig_model_'s template directly.
+    // templates are only CLEARED off the presolve copy: presolve transforms
+    // away ~half the SD base-form columns, so that representation cannot
+    // survive (measured); its path runs presolve off and reads
+    // orig_model_'s template directly.
     if (mipsolver.orig_model_->sd_template_.base_row >= 0 ||
-        mipsolver.orig_model_->sd_template_.presolve_transform)
+        !mipsolver.orig_model_->sd_template_.links.empty())
       remapSdTemplate();
   }
   mipsolver.timer_.stop(mipsolver.timer_.presolve_clock);
@@ -2242,6 +2244,12 @@ void HighsMipSolverData::runSetup() {
   // HighsMipSolverData.h).
   sd_pending_cuts_.clear();
   sd_pending_obj_ = -kHighsInf;
+  // Same offset round-trip as upper_limit/lower_bound above: the
+  // retraction reference survives restarts in the current objective space,
+  // so the same-vertex guard stays armed at the restarted root (a restart
+  // does not move the LP vertex the way another separator's lift does).
+  // -inf on the first setup stays -inf.
+  sd_retract_obj_ -= mipsolver.model_->offset_;
   complrootredcost.clear();
   complrootvalue.clear();
   complrootlower.clear();
@@ -2755,6 +2763,7 @@ void HighsMipSolverData::performRestart() {
 
   upper_bound += mipsolver.model_->offset_;
   lower_bound += mipsolver.model_->offset_;
+  sd_retract_obj_ += mipsolver.model_->offset_;
 
   // remove the current incumbent. Any incumbent is already transformed into the
   // original space and kept there
@@ -4332,7 +4341,12 @@ void HighsMipSolverData::remapSdTemplate() {
       out_idx.clear();
       out_val.clear();
       for (const auto& t : acc) {
-        if (std::abs(t.second) <= 1e-13) continue;
+        // Keep every nonzero: the composed form is an exact affine identity
+        // used for both cut assembly and box computation, and dropping even
+        // cancellation noise without bound-aware rhs compensation breaks
+        // exactness.  (The separator's assembly does the sound, compensated
+        // drop of tiny coefficients.)
+        if (t.second == 0.0) continue;
         out_idx.push_back(t.first);
         out_val.push_back(t.second);
       }
@@ -4544,7 +4558,8 @@ void HighsMipSolverData::remapSdTemplate() {
       out.base_index.clear();
       out.base_value.clear();
       for (const auto& t : base_acc) {
-        if (std::abs(t.second) <= 1e-13) continue;
+        // Same rule as transformForm: exact identity, keep every nonzero.
+        if (t.second == 0.0) continue;
         out.base_index.push_back(t.first);
         out.base_value.push_back(t.second);
       }
@@ -4561,69 +4576,16 @@ void HighsMipSolverData::remapSdTemplate() {
     return;
   }
 
+  // Legacy column-list template (sd_mode 1 / HBS_LAZY_SD=5): it lives on
+  // orig_model_ in original-column space and the separator reads it there,
+  // guarded by num_col equality (i.e. presolve OFF -- presolve transforms
+  // away ~half the SD base-form columns, so that representation cannot
+  // survive it).  There is nothing sound to remap into the presolved space
+  // per-link (dropping a link whose columns were transformed would drop a
+  // bilinear TERM, and an incomplete sum is not a valid inequality), so
+  // just make sure the presolve copy of the template is cleared -- the
+  // separator must never see original-space indices on the presolved model.
   dst = HighsLp::HighsSdTemplate();
-  if (src.links.empty() && src.base_index.empty()) return;
-
-  // Legacy column-list template: map column indices; the base linear form
-  // is a single strong-duality combination, so if ANY of its columns was
-  // removed or linearly transformed by presolve, the combination is broken
-  // and the whole template is dropped (the separator then does nothing).
-  // Each link may drop independently.
-
-  const HighsInt n_orig = mipsolver.orig_model_->num_col_;
-  const HighsInt n_pres = presolvedModel.num_col_;
-  const HighsInt* orig_col = postSolveStack.getOrigColsIndex();
-  std::vector<HighsInt> presolved_of(n_orig, -1);
-  for (HighsInt j = 0; j < n_pres; ++j) presolved_of[orig_col[j]] = j;
-
-  auto mapCol = [&](HighsInt oc) -> HighsInt {
-    if (oc < 0 || oc >= n_orig) return -1;
-    if (postSolveStack.origColTransformed(oc)) return -1;
-    return presolved_of[oc];
-  };
-
-  // Base form: require ALL columns to survive untransformed.
-  HighsInt base_lost = 0;
-  HighsLp::HighsSdTemplate out;
-  out.base_const = src.base_const;
-  for (size_t k = 0; k < src.base_index.size(); ++k) {
-    const HighsInt pc = mapCol(src.base_index[k]);
-    if (pc < 0) { ++base_lost; continue; }
-    out.base_index.push_back(pc);
-    out.base_value.push_back(src.base_value[k]);
-  }
-  HighsInt links_kept = 0, links_dropped = 0;
-  if (base_lost == 0) {
-    for (const auto& lk : src.links) {
-      const HighsInt pu = mapCol(lk.u_col);
-      if (pu < 0) { ++links_dropped; continue; }
-      HighsLp::HighsSdLink out_lk;
-      out_lk.u_col = pu;
-      out_lk.expr_lb = lk.expr_lb;
-      out_lk.expr_ub = lk.expr_ub;
-      out_lk.u_lb = lk.u_lb;
-      out_lk.u_ub = lk.u_ub;
-      out_lk.refiner_key = lk.refiner_key;
-      bool ok = true;
-      for (size_t k = 0; k < lk.expr_index.size(); ++k) {
-        const HighsInt pc = mapCol(lk.expr_index[k]);
-        if (pc < 0) { ok = false; break; }
-        out_lk.expr_index.push_back(pc);
-        out_lk.expr_value.push_back(lk.expr_value[k]);
-      }
-      if (!ok) { ++links_dropped; continue; }
-      out.links.push_back(std::move(out_lk));
-      ++links_kept;
-    }
-    if (links_kept > 0) dst = std::move(out);
-  }
-  if (std::getenv("HBS_SEEDED_CUTS_LOG") || std::getenv("HIGHS_SD_PROJ_STATS"))
-    std::fprintf(stderr,
-                 "[sd-remap] base cols lost %d (base %s), links kept %d "
-                 "dropped %d -> template %s under presolve\n",
-                 (int)base_lost, base_lost ? "BROKEN" : "ok", (int)links_kept,
-                 (int)links_dropped,
-                 (base_lost == 0 && links_kept > 0) ? "USABLE" : "DISABLED");
 }
 
 void HighsMipSolverData::saveReportMipSolution(const double new_upper_limit) {

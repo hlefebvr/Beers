@@ -134,10 +134,25 @@ struct HighsMipSolverData {
   // knowledge.  Root eval is serial, so plain members; pending indices are
   // cleared in runSetup (pools are rebuilt across restarts), the strike
   // count and latch persist (instance-level evidence).
-  std::vector<HighsInt> sd_pending_cuts_;
+  // Pending entries carry the pool rhs recorded at add time: pool slots can
+  // be aged out and reused between record and verdict (5x performAging after
+  // root eval, OBBT pushes at nodes), so an index alone may point at an
+  // unrelated cut by verdict time -- retract only when the rhs still matches.
+  std::vector<std::pair<HighsInt, double>> sd_pending_cuts_;
   double sd_pending_obj_ = -kHighsInf;
   HighsInt sd_root_retract_strikes_ = 0;
   bool sd_root_churn_latch_ = false;
+  // Root LP objective at the last retraction: while the root LP still sits
+  // at this level the vertex is unchanged and re-deriving would reproduce
+  // the very cut just retracted -- another pointless exposure round.  The
+  // second strike (and the latch) is reserved for a genuinely moved vertex.
+  double sd_retract_obj_ = -kHighsInf;
+  // True exactly while evaluateRootNode runs (set around the single call in
+  // HighsMipSolver::run, so mid-eval restarts stay inside the window).  The
+  // reliable root-vs-node signal for separators: num_nodes is only flushed
+  // after a plunge completes and reads 0 for the entire first plunge.
+  // Written serially before workers start; workers only read.
+  bool root_eval_active_ = false;
 
   // Per-worker cumulative time (seconds) spent inside processNode, to surface
   // worker idleness/imbalance in the [worker-profile] summary. Index = worker id;

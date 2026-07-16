@@ -652,6 +652,10 @@ HighsInt HighsCutPool::addCut(const HighsMipSolver& mipsolver, HighsInt* Rindex,
 
   // set the right hand side and reset the age
   rhs_[rowindex] = rhs;
+  // The matrix reuses freed row slots: a slot whose previous occupant was
+  // retracted must not pass the mark on to the new cut (performAging would
+  // silently delete every future occupant).
+  if (rowindex < (HighsInt)retracted_.size()) retracted_[rowindex] = 0;
   ages_[rowindex] = std::max(HighsInt{0}, agelim_ - 5);
   ++ageDistribution[ages_[rowindex]];
   rowintegral[rowindex] = integral;

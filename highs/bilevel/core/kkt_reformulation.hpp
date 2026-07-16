@@ -293,6 +293,24 @@ namespace highs::bilevel
             saved_dual_lo_ = dlp.col_lower_;
             saved_dual_up_ = dlp.col_upper_;
           }
+        // Restore MUST run even if the solve throws (std::async can throw
+        // system_error, .get() rethrows anything Highs::run throws): the
+        // dual model is shared with the GLOBAL corner LPs, and node boxes
+        // left imposed would silently turn their persisted -- and
+        // OBBT-pushed -- results into subtree-only bounds.  Scope guard,
+        // not a post-solve loop.
+        struct RestoreBounds {
+          Sd_Expr_Bound_Refiner* r;
+          HighsInt n;
+          ~RestoreBounds() {
+            for (std::size_t i = 0; i < r->u_idx_.size(); ++i) {
+              const int c = r->u_idx_[i];
+              if (c < 0 || c >= n) continue;
+              r->dual_model_->changeColBounds(c, r->saved_dual_lo_[c],
+                                              r->saved_dual_up_[c]);
+            }
+          }
+        } restore{this, n};
         for (std::size_t i = 0; i < u_idx_.size(); ++i)
           {
             const int c = u_idx_[i];
@@ -309,13 +327,6 @@ namespace highs::bilevel
         const double v =
             M_solveDir(dual_model_, one_idx, one_val, /*maximize=*/false,
                        solved);
-        for (std::size_t i = 0; i < u_idx_.size(); ++i)
-          {
-            const int c = u_idx_[i];
-            if (c < 0 || c >= n) continue;
-            dual_model_->changeColBounds(c, saved_dual_lo_[c],
-                                         saved_dual_up_[c]);
-          }
         // An infeasible boxed dual block means the subtree has no
         // KKT-feasible point at all; returning ninf (no information) is
         // simply conservative.
@@ -1825,13 +1836,19 @@ namespace highs::bilevel
             const Sparse_Vector& C_i = C_rows_for_primal_var_idxs_[p];
             if (C_i.num_nonzeros() == 0) continue;
 
+            Real Cix_plus    = vi_cix_plus_[p];
+            Index dual_idx   = data_.num_primal_vars + p;
+
+            // The OE1 facet  z <= Cix_plus*lam + lam_lo*(C_i x)
+            // - lam_lo*Cix_plus  needs BOTH corners finite; an unbounded
+            // bound LP means the facet does not exist -- skip the row
+            // (omitting an overestimator only loosens the relaxation).
+            if (Cix_plus >= ::highs::bilevel::util::hgs_infinity()) continue;
+
             Sparse_Vector oe;
             Real rhs = Real(0.0);
 
             oe.add_entry(first_aux + p, Real(1.0));
-
-            Real Cix_plus    = vi_cix_plus_[p];
-            Index dual_idx   = data_.num_primal_vars + p;
 
             if (Cix_plus != 0)
               oe.add_entry_with_tolerance(dual_idx, -Cix_plus);
@@ -1845,6 +1862,11 @@ namespace highs::bilevel
                 Real lami_minus = optimize_over(sep_dual_model_, lv,
                                                   ::highs::bilevel::util::hgs_minimize());
                 vi_lam_lo_[p] = lami_minus;
+                // Unbounded-below lambda LP (should not happen for lambda
+                // >= 0, but optimize_over now reports it sense-correctly
+                // as -inf): no finite corner, no facet.
+                if (lami_minus <= -::highs::bilevel::util::hgs_infinity())
+                  continue;
                 if (lami_minus != 0)
                   for (Count e = 0; e < C_i.num_nonzeros(); ++e)
                     oe.add_entry_with_tolerance(C_i.index(e),
@@ -1890,6 +1912,9 @@ namespace highs::bilevel
             Real Cix_minus = optimize_over(separation_model_, C_i,
                                              ::highs::bilevel::util::hgs_minimize());
             vi_cix_minus_[p] = Cix_minus;
+            // Same finite-corner rule as the lami_plus guard above: an
+            // unbounded min C_i x (-inf) means the OE2 facet does not exist.
+            if (Cix_minus <= -::highs::bilevel::util::hgs_infinity()) continue;
             if (Cix_minus != 0)
               oe.add_entry_with_tolerance(dual_idx, -Cix_minus);
 
@@ -2024,15 +2049,31 @@ namespace highs::bilevel
             for (Count e = 0; e < C_i.num_nonzeros(); ++e)
               cix_val += C_i.value(e) * ::highs::bilevel::util::hgs_x(side, C_i.index(e));
 
-            const Real oe1 = vi_cix_plus_[p] * lam_val
-              + vi_lam_lo_[p] * cix_val - vi_lam_lo_[p] * vi_cix_plus_[p];
-            const bool have2 = vi_lam_hi_[p] < inf;
+            // Each OE needs both its box corners finite (unbounded bound
+            // LPs leave +-inf in the vi_ arrays).  A row with NEITHER
+            // overestimator cannot be substituted, and dropping the term
+            // would be unsound -- abandon the whole seeded cut.
+            const bool have1 =
+              vi_cix_plus_[p] < inf && vi_lam_lo_[p] > -inf;
+            const bool have2 =
+              vi_lam_hi_[p] < inf && vi_cix_minus_[p] > -inf;
+            if (!have1 && !have2)
+              {
+                if (log)
+                  std::cerr << "[auto-R] row " << p << " has no finite "
+                            << "overestimator -- NOT seeding\n";
+                return false;
+              }
+            const Real oe1 = have1
+              ? vi_cix_plus_[p] * lam_val
+                + vi_lam_lo_[p] * cix_val - vi_lam_lo_[p] * vi_cix_plus_[p]
+              : inf;
             const Real oe2 = have2
               ? vi_lam_hi_[p] * cix_val + vi_cix_minus_[p] * lam_val
                 - vi_lam_hi_[p] * vi_cix_minus_[p]
               : inf;
 
-            if (!have2 || oe1 <= oe2)
+            if (have1 && (!have2 || oe1 <= oe2))
               {
                 coeff[dual_idx] += vi_cix_plus_[p];
                 for (Count e = 0; e < C_i.num_nonzeros(); ++e)
@@ -2910,7 +2951,12 @@ namespace highs::bilevel
           return ::highs::bilevel::util::hgs_obj_val(model);
         if (st == MIP_Solver_Exit_Code::UNBOUNDED
             || st == MIP_Solver_Exit_Code::INFEASIBLE_OR_UNBOUNDED)
-          return ::highs::bilevel::util::hgs_infinity();
+          // Sense-correct infinity: an unbounded MINIMIZE has value -inf.
+          // (+inf regardless of sense would hand a minimize caller +inf as
+          // a LOWER bound -- an invalid tightening, the sos1_kkt sense bug.)
+          return sense == ::highs::bilevel::util::hgs_minimize()
+                     ? -::highs::bilevel::util::hgs_infinity()
+                     : ::highs::bilevel::util::hgs_infinity();
         std::cerr << "Separation LP exited with status "
                   << IntValue(st) << "\n";
         exit(1);

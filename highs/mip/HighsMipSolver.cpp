@@ -323,7 +323,14 @@ restart:
                    "MIP-Timing: %11.2g - starting evaluate root node\n",
                    timer_.read());
     profiling_->start(kMipClockEvaluateRootNode);
+    // Explicit root-eval window for separators: mipdata_->num_nodes is only
+    // flushed AFTER a plunge completes, so "num_nodes == 0" stays true for
+    // every node of the first plunge -- separators that key root vs node
+    // decisions (or persistent state, like the provisional SD cuts) on it
+    // would misclassify those calls.  Restarts happen inside this window.
+    mipdata_->root_eval_active_ = true;
     mipdata_->evaluateRootNode(master_worker);
+    mipdata_->root_eval_active_ = false;
     profiling_->stop(kMipClockEvaluateRootNode);
     // --- [root-timing] block (per root evaluation, always on stdout) ---
     if (!submip) {

@@ -698,6 +698,24 @@ void HighsLpRelaxation::removeCuts(HighsInt ndelcuts,
   if (ndelcuts > 0) {
     HighsBasis basis = lpsolver.getBasis();
     HighsInt nlprows = lpsolver.getNumRow();
+    // Deleting a BASIC row keeps the compacted basis consistent (one fewer
+    // row, one fewer basic).  Deleting a NONBASIC (tight) row -- the common
+    // case for a retracted provisional SD cut, whose face the re-solved LP
+    // sits on -- leaves one basic variable too many; repairing that needs a
+    // pivot, so don't hand the broken basis to setBasis (it would reject it
+    // with an error and possibly assert in debug).  Let optimizeLp start
+    // from the solver's own post-deleteRows state instead.
+    // (Before deleteRows the mask is 1 = delete / 0 = keep; deleteRows
+    // rewrites it to new-index / -1.)
+    bool allDeletedBasic = true;
+    if (basis.valid) {
+      for (HighsInt i = mipsolver.numRow(); i != nlprows; ++i)
+        if (deletemask[i] != 0 &&
+            basis.row_status[i] != HighsBasisStatus::kBasic) {
+          allDeletedBasic = false;
+          break;
+        }
+    }
     lpsolver.deleteRows(deletemask.data());
     for (HighsInt i = mipsolver.numRow(); i != nlprows; ++i) {
       if (deletemask[i] >= 0) {
@@ -713,8 +731,10 @@ void HighsLpRelaxation::removeCuts(HighsInt ndelcuts,
     lprows.resize(lprows.size() - ndelcuts);
 
     assert(lpsolver.getLp().num_row_ == (HighsInt)lprows.size());
-    basis.debug_origin_name = "HighsLpRelaxation::removeCuts";
-    lpsolver.setBasis(basis);
+    if (allDeletedBasic) {
+      basis.debug_origin_name = "HighsLpRelaxation::removeCuts";
+      lpsolver.setBasis(basis);
+    }
     mipsolver.profiling_->solveCall("LP0", mipsolver.submip);
     lpsolver.optimizeLp();
   }

@@ -96,7 +96,13 @@ void HighsSdProjectedCuts::separateLpSolution(
   if ((HighsInt)sol.col_value.size() < numCol) return;
 
   const double feastol = mip.mipdata_->feastol;
-  const bool atRoot = (mip.mipdata_->num_nodes == 0);
+  // Root-vs-node via the explicit root-eval window, NOT num_nodes == 0:
+  // num_nodes is only flushed after a plunge completes, so it reads 0 for
+  // every node of the FIRST plunge -- those calls would take the root branch
+  // (sound, global boxes, but pooled) and, worse, record provisional
+  // baselines from node LP objectives, turning the verdict below into noise
+  // strikes that latch productive node separation off.
+  const bool atRoot = mip.mipdata_->root_eval_active_;
 
   // Provisional-root acceptance (HIGHS_SD_PROVISIONAL, default on): root SD
   // cuts are optimality cuts whose worth shows in the BOUND -- a violated
@@ -114,42 +120,79 @@ void HighsSdProjectedCuts::separateLpSolution(
   }();
   {
     HighsMipSolverData& md = *mip.mipdata_;
-    if (provisional && !md.sd_pending_cuts_.empty() &&
-        !md.parallelLockActive() &&
-        (!atRoot || lpRelaxation.scaledOptimal(lpRelaxation.getStatus()))) {
-      // Observed bound: the resolved root LP objective while still at the
-      // root; once the root loop has ended (pending outlived it -- the
-      // stall path: unproven cuts otherwise ride into the whole tree), the
-      // global dual bound at the first node call serves as the verdict.
-      const double obs =
-          atRoot ? lpRelaxation.getObjective() : md.lower_bound;
-      const double tol =
-          10.0 * feastol * std::max(1.0, std::abs(md.sd_pending_obj_));
-      if (sdstats.enabled)
-        std::fprintf(stderr,
-                     "[sd-provisional] pending %d obj %.10g -> %.10g "
-                     "(tol %.3g, %s) => %s\n",
-                     (int)md.sd_pending_cuts_.size(), md.sd_pending_obj_,
-                     obs, tol, atRoot ? "root" : "node",
-                     obs > md.sd_pending_obj_ + tol ? "ACCEPT" : "RETRACT");
-      if (obs > md.sd_pending_obj_ + tol) {
-        md.sd_pending_cuts_.clear();  // lifted: accepted, keep
-      } else {
-        for (HighsInt c : md.sd_pending_cuts_) cutpool.retractCut(c);
-        lpRelaxation.removePoolCuts(cutpool, md.sd_pending_cuts_);
-        sdstats.retracted += (long)md.sd_pending_cuts_.size();
+    if (provisional && !md.sd_pending_cuts_.empty()) {
+      if (md.parallelLockActive()) {
+        // Retraction is a serial-mode mechanism: under parallel tree search
+        // the pending indices may refer to worker pools and the LP copies
+        // are shared, so neither the verdict nor the retraction is
+        // well-defined.  The cuts are valid inequalities -- accept them.
         md.sd_pending_cuts_.clear();
-        if (++md.sd_root_retract_strikes_ >= 2)
-          md.sd_root_churn_latch_ = true;
-        // Do NOT separate on the same call: the LP just returned to the
-        // pre-cut vertex, so we would re-derive the very cuts we
-        // retracted and re-add them unproven (if the root loop ends
-        // before our next call, they ride into the whole tree -- the
-        // stall this mechanism exists to prevent).
+      } else if (atRoot &&
+                 !lpRelaxation.scaledOptimal(lpRelaxation.getStatus())) {
+        // No usable objective to judge against.  Do NOT separate either:
+        // adding more cuts would overwrite the recorded baseline and mix
+        // verdict rounds (a later no-lift would then retract cuts that
+        // demonstrably lifted).  Keep pending for the next call.
         return;
+      } else {
+        // Observed bound: the resolved root LP objective while still at the
+        // root; once the root loop has ended (pending outlived it -- the
+        // stall path: unproven cuts otherwise ride into the whole tree), the
+        // global dual bound at the first node call serves as the verdict.
+        const double obs =
+            atRoot ? lpRelaxation.getObjective() : md.lower_bound;
+        const double tol =
+            10.0 * feastol * std::max(1.0, std::abs(md.sd_pending_obj_));
+        if (sdstats.enabled)
+          std::fprintf(stderr,
+                       "[sd-provisional] pending %d obj %.10g -> %.10g "
+                       "(tol %.3g, %s) => %s\n",
+                       (int)md.sd_pending_cuts_.size(), md.sd_pending_obj_,
+                       obs, tol, atRoot ? "root" : "node",
+                       obs > md.sd_pending_obj_ + tol ? "ACCEPT" : "RETRACT");
+        if (obs > md.sd_pending_obj_ + tol) {
+          md.sd_pending_cuts_.clear();  // lifted: accepted, keep
+        } else {
+          // Retract only entries whose pool slot still holds OUR cut: slots
+          // can be aged out and reused between record and verdict (5x
+          // performAging after root eval, OBBT pushes at nodes), and
+          // retracting a reused slot would delete an unrelated valid cut.
+          // The recorded rhs identifies the cut (deleted slots read +inf).
+          std::vector<HighsInt> retract;
+          const std::vector<double>& poolRhs = cutpool.getRhs();
+          for (const auto& [c, rhs_rec] : md.sd_pending_cuts_) {
+            if (c < 0 || c >= (HighsInt)poolRhs.size()) continue;
+            if (poolRhs[c] != rhs_rec) continue;  // aged out / slot reused
+            cutpool.retractCut(c);
+            retract.push_back(c);
+          }
+          lpRelaxation.removePoolCuts(cutpool, retract);
+          sdstats.retracted += (long)retract.size();
+          md.sd_pending_cuts_.clear();
+          md.sd_retract_obj_ = md.sd_pending_obj_;
+          if (++md.sd_root_retract_strikes_ >= 2)
+            md.sd_root_churn_latch_ = true;
+          // Do NOT separate on the same call: the LP just returned to the
+          // pre-cut vertex, so we would re-derive the very cuts we
+          // retracted and re-add them unproven (if the root loop ends
+          // before our next call, they ride into the whole tree -- the
+          // stall this mechanism exists to prevent).
+          return;
+        }
       }
     }
     if (provisional && atRoot && md.sd_root_churn_latch_) return;
+    // Same-vertex guard after a retraction: the removePoolCuts re-solve
+    // returns the root LP to the pre-cut vertex, where separation would
+    // re-derive the identical bound-neutral cut and burn the second strike
+    // on zero new information.  Only try again once the root objective has
+    // moved (another separator lifted it) -- that is a different vertex and
+    // deserves the designed second chance.
+    if (provisional && atRoot && md.sd_root_retract_strikes_ > 0 &&
+        lpRelaxation.getObjective() <=
+            md.sd_retract_obj_ +
+                10.0 * feastol * std::max(1.0, std::abs(md.sd_retract_obj_)))
+      return;
     // A root retraction strike is direct evidence that the SD inequality
     // is bound-neutral on THIS instance; node re-derivations churn
     // subtrees the same way (measured: 9 dry-out-capped node cuts cost
@@ -805,8 +848,22 @@ void HighsSdProjectedCuts::separateLpSolution(
   std::vector<HighsInt> inds;
   std::vector<double> vals;
   double maxc = 0.0, minc = kHighsInf;
+  double rhs = sgn * (-constant);
   for (const auto& [c, v] : coeff) {
-    if (std::abs(v) <= 1e-11) continue;
+    if (std::abs(v) <= 1e-11) {
+      if (v == 0.0) continue;
+      // Dropping a tiny term from a'x <= rhs is only sound with rhs
+      // compensation by the term's minimum over a valid box (the same box
+      // source as the cut: global at the root, node LP bounds at nodes --
+      // both valid wherever the cut applies).  Unbounded direction: no
+      // finite minimum exists, keep the coefficient instead.
+      const double a = sgn * v;
+      const double mn = a > 0 ? a * clo[c] : a * cup[c];
+      if (std::abs(mn) < kHighsInf) {
+        rhs -= mn;
+        continue;
+      }
+    }
     inds.push_back(c);
     vals.push_back(sgn * v);
     maxc = std::max(maxc, std::abs(v));
@@ -814,7 +871,6 @@ void HighsSdProjectedCuts::separateLpSolution(
   }
   if (inds.empty()) continue;
   if (maxc > minc * sdProjCutMaxDynamism()) continue;
-  const double rhs = sgn * (-constant);
 
   // Per-cut validity check against a known bilevel-feasible reference
   // (HIGHS_COMPL_CUT_CHECK_SOL): the cut a'v <= rhs MUST hold there.  A
@@ -853,10 +909,12 @@ void HighsSdProjectedCuts::separateLpSolution(
                        static_cast<HighsInt>(inds.size()), rhs,
                        /*integral=*/false, /*propagate=*/false,
                        /*extractCliques=*/false);
-    if (provisional && cut_idx >= 0) {
+    if (provisional && cut_idx >= 0 && !mip.mipdata_->parallelLockActive()) {
       // Provisional until the next call sees the root LP objective lift
-      // (see the acceptance block above).
-      mip.mipdata_->sd_pending_cuts_.push_back(cut_idx);
+      // (see the acceptance block above).  The rhs is recorded alongside so
+      // the verdict can tell whether the pool slot still holds this cut.
+      // Root eval is serial, so the parallel guard is only a backstop.
+      mip.mipdata_->sd_pending_cuts_.emplace_back(cut_idx, rhs);
       mip.mipdata_->sd_pending_obj_ = lpRelaxation.getObjective();
     }
     ++sdstats.root_cuts;
