@@ -379,3 +379,22 @@ below are the FUTURE ideas the review surfaced, parked here to pick up later.
   chunk applied 8.7s after probe start. So: serial-first kills (i); more
   frequent drains (or shorter plunges while a bg sweep is active) kill (ii)
   and also help the mid-search cutoff-re-armed sweeps.
+
+  Status 2026-07-17: PARKED as-is by decision -- the j2-slower-than-j1 effect
+  is confirmed on one instance (xuLarge800-2; xuLarge1000-1 unmeasured
+  post-lever) and HIGHS_COMPL_PROBE_SERIAL=1 is the per-run mitigation.
+  Revisit with the systematic j1-vs-j2 comparison; the addendum above lists
+  the signals to collect (un-fixed window, drain cadence, incumbent timing).
+
+- [ ] **Cut-extended PADM improve-mode (parked experiment).** The root
+  heuristics never see the separation cuts (verified: nothing under
+  bilevel/padm or bilevel/core reads the cut pool); rounding/PADM only
+  inherit cut information through the starting point/duals. Feeding the
+  pool's cuts into PADM improve-mode rounds is sound (globally valid cuts
+  restrict to valid block constraints) and piggybacks on the existing
+  objective-cut + elastic machinery. NOT worth it on xu/interdiction
+  (incumbent channel saturated: PADM lands within 0.14% on xu800-2);
+  target the stuck-incumbent families instead: A/B on rndgraph/tree at
+  short TL, metric = root incumbent at 3s + downstream tree size. Skip
+  greedy (exact follower LP, wrong space) and FJ (cuts auto-satisfied at
+  its targets; guidance value unclear, row cost real).
