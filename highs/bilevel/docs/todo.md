@@ -330,7 +330,10 @@ below are the FUTURE ideas the review surfaced, parked here to pick up later.
   the shared fixing queue. Order-independence of decisions (the removed
   slice-fan-out's validity argument) covers correctness. Blocked on the
   pool-detachment fix landing first (it multiplies the shared-pool exposure
-  otherwise). Ranked top remaining probe lever with HPR.
+  otherwise). Ranked THE top remaining probe-wall lever (the "HPR" lever
+  once listed beside it was retired 2026-07-17: its intent was never
+  recorded, and the first-crossing + DECPROP wins shrank the per-LP pie it
+  presumably targeted).
 
 - [ ] **Promote the depth-2 diagnostic to no-good propagation.** The
   irreducible 2-conflicts (`bad2` in `complementarityProbeDepth2Diag`) are
