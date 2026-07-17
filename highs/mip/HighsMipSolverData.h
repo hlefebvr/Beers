@@ -282,6 +282,18 @@ struct HighsMipSolverData {
     std::vector<double> vals;
     double rhs;
   };
+  // Cross-worker decision bus for the parallel root probe pass
+  // (HIGHS_COMPL_PROBE_PAR): each worker pushes the decisions it finds and
+  // drains the others' at pair boundaries, so the refutation cascade
+  // couples across slices. All decisions are globally cutoff-valid
+  // regardless of discovery order (the preserved slice-fan-out validity
+  // argument), so the bus is the only synchronization. `proved` is set on
+  // root closure and doubles as the workers' cancel flag.
+  struct ProbeShare {
+    std::mutex m;
+    std::vector<HighsDomainChange> decisions;
+    std::atomic<bool> proved{false};
+  };
   // Improving-solution lower bound harvested from probe passes: every
   // solution takes one side of each pair, so opt(improving) >= min(zA, zB)
   // per pair and the pass-wide max is a valid global lower bound once
@@ -462,7 +474,8 @@ struct HighsMipSolverData {
                  bool force_row_pins, std::vector<HighsDomainChange>& out,
                  bool stream_live = false, double* improving_lb = nullptr,
                  std::vector<ProbeProof>* proofs = nullptr,
-                 std::vector<double>* pair_z = nullptr);
+                 std::vector<double>* pair_z = nullptr,
+                 ProbeShare* share = nullptr, bool do_row_pairs = true);
   // One-shot FBBT of a harvested probe proof against the global domain
   // (main thread only): derives bound tightenings from sum vals*x <= rhs
   // over the current global bounds. Returns the number of changes.

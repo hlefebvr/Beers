@@ -1251,7 +1251,8 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
                                    std::vector<HighsDomainChange>& out,
                                    bool stream_live, double* improving_lb,
                                    std::vector<ProbeProof>* proofs,
-                                   std::vector<double>* pair_z) {
+                                   std::vector<double>* pair_z,
+                                   ProbeShare* share, bool do_row_pairs) {
   // Cap on harvested dual proofs per pass (memory bound for the bg queue;
   // each proof is one FBBT row on the main thread, so the cap is generous).
   constexpr size_t kProbeProofCap = 256;
@@ -1546,6 +1547,13 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       std::lock_guard<std::mutex> lk(bgprobe_mutex_);
       bgprobe_queue_.push_back(side);
     }
+    // Parallel root pass: publish to the cross-worker bus (peers drain at
+    // their pair boundaries; our own push comes back and is skipped by the
+    // already-tight guard).
+    if (share) {
+      std::lock_guard<std::mutex> lk(share->m);
+      share->decisions.push_back(side);
+    }
     dom.changeBound(side, HighsDomain::Reason::unspecified());
     if (!dom.infeasible() && dec_prop > 0 && ++dec_since_prop >= dec_prop) {
       dec_since_prop = 0;
@@ -1558,6 +1566,54 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     // Re-anchor at the new base before the next probe.
     anchor_dirty = true;
     if (trace_time) dbg_t_dec += mipsolver.timer_.read() - td0;
+  };
+  // Cross-worker bus drain (parallel root pass): apply the decisions other
+  // workers found since the last drain to this worker's private domain --
+  // the cascade coupling across slices. Skips bounds already at least as
+  // tight (own pushes come back through the bus). An infeasibility here is
+  // a genuine closure proof: the domain holds only cutoff-valid decisions.
+  size_t share_cursor = 0;
+  std::vector<HighsDomainChange> share_fresh;
+  auto drainShare = [&]() {
+    if (!share || dom.infeasible()) return;
+    share_fresh.clear();
+    {
+      std::lock_guard<std::mutex> lk(share->m);
+      for (size_t k = share_cursor; k < share->decisions.size(); ++k)
+        share_fresh.push_back(share->decisions[k]);
+      share_cursor = share->decisions.size();
+    }
+    for (const HighsDomainChange& d : share_fresh) {
+      if (dom.infeasible()) break;
+      if (!d.isRow) {
+        if (d.column < 0 || d.column >= num_col) continue;
+        if (d.boundtype == HighsBoundType::kUpper &&
+            dom.col_upper_[d.column] <= d.boundval + feastol)
+          continue;
+        if (d.boundtype == HighsBoundType::kLower &&
+            dom.col_lower_[d.column] >= d.boundval - feastol)
+          continue;
+      } else {
+        if (d.column < 0 || d.column >= (HighsInt)dom.row_upper_.size())
+          continue;
+        if (d.boundtype == HighsBoundType::kUpper &&
+            dom.row_upper_[d.column] <= d.boundval + feastol)
+          continue;
+        if (d.boundtype == HighsBoundType::kLower &&
+            dom.row_lower_[d.column] >= d.boundval - feastol)
+          continue;
+      }
+      dom.changeBound(d, HighsDomain::Reason::unspecified());
+      if (!dom.infeasible() && dec_prop > 0 && ++dec_since_prop >= dec_prop) {
+        dec_since_prop = 0;
+        dom.propagate();
+      }
+      anchor_dirty = true;
+    }
+    if (dom.infeasible()) {
+      proved = true;
+      share->proved.store(true, std::memory_order_relaxed);
+    }
   };
   size_t since_dec = 0, dec_hwm = out.size();
   bool seen_decision = false;
@@ -1598,6 +1654,8 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   };
   for (size_t ii = 0; ii < order.size() && !proved; ++ii) {
     if (cancel.load(std::memory_order_relaxed)) break;
+    drainShare();
+    if (proved) break;
     const size_t i = order[ii];
     if (i >= pairs.size()) continue;
     const HighsInt s = pairs[i].first, lam = pairs[i].second;
@@ -1658,12 +1716,14 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // instances whose refutations come entirely from row pins (e.g. bmilplib_460_5),
   // this is what makes the side-probe productive at all.
   const bool allow_row_pins =
-      (mode & 2) &&
+      do_row_pairs && (mode & 2) &&
       (force_row_pins || num_nodes == num_nodes_before_run || (mode & 16));
   size_t missA_r = 0, missB_r = 0;      // row-loop per-side consecutive misses
   bool abortA_r = false, abortB_r = false;
   for (size_t i = 0; i < row_pairs.size() && allow_row_pins && !proved; ++i) {
     if (cancel.load(std::memory_order_relaxed)) break;
+    drainShare();
+    if (proved) break;
     const HighsInt row = row_pairs[i].first;
     const HighsInt lam = row_pairs[i].second;
     if (lam < 0 || lam >= num_col) continue;
@@ -1738,6 +1798,9 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
             dbg_t_dec, 100.0 * dbg_t_dec / std::max(1e-9, pass_dt),
             rest, 100.0 * rest / std::max(1e-9, pass_dt));
   }
+  // Signal closure to the peer workers of a parallel pass (their drains and
+  // the shared cancel pick it up).
+  if (share && proved) share->proved.store(true, std::memory_order_relaxed);
   if (witness_mode && dbg_wit_lp_evals) {
     fprintf(stderr,
             "[probe-wit] mode=%d lp_evals=%zu hits=%zu (%.1f%%) wrong=%zu "
@@ -2182,17 +2245,111 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   }();
   double improving_lb = -kHighsInf;
   std::vector<ProbeProof> proofs;
-  // THE shared probe pass -- identical code to the background side-probe. The
-  // serial root probe applies its decisions directly to the live domain, so it
-  // keeps the num_nodes guard on row pins (force_row_pins=false). On this
-  // path run() builds refutation proofs against the LIVE global domain
-  // (main thread), so they are already globalized.
-  const bool proved_no_improvement =
-      probePass(probedom, use_lp ? complprobelp.get() : nullptr, upper_limit,
-                order, stall_limit, no_cancel, seed_pseudocost,
-                /*force_row_pins=*/false, decisions, /*stream_live=*/false,
-                rootlb_on ? &improving_lb : nullptr,
-                dualproof_on ? &proofs : nullptr);
+  // Parallel root pass (HIGHS_COMPL_PROBE_PAR = N workers; DEFAULT OFF):
+  // fan the value-ordered scan out round-robin across k workers -- private
+  // detached domains + hardened LP copies (all constructed on this thread,
+  // destroyed after join), coupled through the decision bus so the cascade
+  // crosses slices. Row pairs and rule-2 pseudocost seeding stay serial
+  // (worker 0 / fallback). MEASURED NET-NEUTRAL-TO-LOSS on the 4-core dev
+  // box (xu800-2 pass: serial 13.0s, k=2 14.4s, k=4 17.5s -- dense-KKT
+  // probe LPs are memory-bandwidth-bound, so workers starve each other;
+  // decisions/results identical, 274/274 merged). Opt-in for hardware
+  // whose bandwidth actually scales with cores (multi-socket / wide
+  // memory); do not enable by default without re-measuring there.
+  static const int par_env = [] {
+    const char* p = std::getenv("HIGHS_COMPL_PROBE_PAR");
+    return p ? std::atoi(p) : 0;
+  }();
+  int num_workers = 1;
+  if (par_env != 0 && !seed_pseudocost && use_lp && pairs.size() >= 64) {
+    const int nt = (int)highs::parallel::num_threads();
+    if (nt >= 2)
+      num_workers = std::min(nt, par_env > 0 ? par_env : 4);
+  }
+  bool proved_no_improvement = false;
+  if (num_workers > 1) {
+    ProbeShare share;
+    std::vector<std::vector<size_t>> slices(num_workers);
+    for (size_t ii = 0; ii < order.size(); ++ii)
+      slices[ii % num_workers].push_back(order[ii]);
+    // Pristine proof baseline shared read-only by the side workers (worker 0
+    // runs on this thread and globalizes against the live domain as before).
+    HighsDomain par_proof_baseline(getDomain());
+    par_proof_baseline.detachFromPools();
+    struct ParWorker {
+      std::unique_ptr<HighsDomain> dom;
+      std::unique_ptr<HighsLpRelaxation> lp;
+      std::unique_ptr<HighsProfiling> prof;
+      std::vector<HighsDomainChange> dec;
+      std::vector<ProbeProof> proofs;
+      double lb = -kHighsInf;
+      bool proved = false;
+    };
+    std::vector<ParWorker> workers(num_workers);
+    for (int w = 1; w < num_workers; ++w) {
+      workers[w].dom.reset(new HighsDomain(probedom));
+      workers[w].dom->detachFromPools();
+      workers[w].lp.reset(new HighsLpRelaxation(*complprobelp));
+      workers[w].lp->setSideThreadMode();
+      workers[w].lp->setNoRecoveryResolve();
+      workers[w].prof.reset(new HighsProfiling());
+      workers[w].lp->getLpSolver().initializeSingleThreadedProfiling(
+          workers[w].prof.get());
+      if (dualproof_on)
+        workers[w].lp->setSideThreadProofContext(&par_proof_baseline,
+                                                 upper_limit);
+    }
+    {
+      std::vector<std::thread> threads;
+      for (int w = 1; w < num_workers; ++w) {
+        threads.emplace_back([&, w]() {
+          highs::parallel::initialize_scheduler(1);
+          workers[w].proved = probePass(
+              *workers[w].dom, workers[w].lp.get(), upper_limit, slices[w],
+              stall_limit, share.proved, /*seed_pseudocost=*/false,
+              /*force_row_pins=*/false, workers[w].dec,
+              /*stream_live=*/false, rootlb_on ? &workers[w].lb : nullptr,
+              dualproof_on ? &workers[w].proofs : nullptr,
+              /*pair_z=*/nullptr, &share, /*do_row_pairs=*/false);
+        });
+      }
+      // Worker 0: this thread, on probedom/complprobelp as in the serial
+      // path (live-domain proofs, row pairs allowed).
+      workers[0].proved = probePass(
+          probedom, use_lp ? complprobelp.get() : nullptr, upper_limit,
+          slices[0], stall_limit, share.proved, /*seed_pseudocost=*/false,
+          /*force_row_pins=*/false, workers[0].dec, /*stream_live=*/false,
+          rootlb_on ? &workers[0].lb : nullptr,
+          dualproof_on ? &workers[0].proofs : nullptr,
+          /*pair_z=*/nullptr, &share, /*do_row_pairs=*/true);
+      for (std::thread& t : threads) t.join();
+    }
+    // The bus holds every decision exactly once (each pushed by its finder).
+    decisions = std::move(share.decisions);
+    for (const ParWorker& w : workers) {
+      proved_no_improvement |= w.proved;
+      if (w.lb > improving_lb) improving_lb = w.lb;
+      for (const ProbeProof& p : w.proofs)
+        if (proofs.size() < 256) proofs.push_back(p);
+    }
+    proved_no_improvement |= share.proved.load(std::memory_order_relaxed);
+    if (std::getenv("HBS_PROBE_TRACE"))
+      fprintf(stderr, "[probe-par] %d workers, %zu decisions merged\n",
+              num_workers, decisions.size());
+  } else {
+    // THE shared probe pass -- identical code to the background side-probe.
+    // The serial root probe applies its decisions directly to the live
+    // domain, so it keeps the num_nodes guard on row pins
+    // (force_row_pins=false). On this path run() builds refutation proofs
+    // against the LIVE global domain (main thread), so they are already
+    // globalized.
+    proved_no_improvement =
+        probePass(probedom, use_lp ? complprobelp.get() : nullptr, upper_limit,
+                  order, stall_limit, no_cancel, seed_pseudocost,
+                  /*force_row_pins=*/false, decisions, /*stream_live=*/false,
+                  rootlb_on ? &improving_lb : nullptr,
+                  dualproof_on ? &proofs : nullptr);
+  }
 
   // Seed pseudocosts from the harvested one-sided bounds (rule 2 only): each
   // forced column moved from its root LP value down to 0 with the observed
