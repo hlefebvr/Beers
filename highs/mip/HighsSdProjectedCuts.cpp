@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -42,16 +43,24 @@ struct SdProjStats {
   std::atomic<long> calls{0}, root_cuts{0}, node_cuts{0}, satisfied{0},
       invalid{0};
   std::atomic<long> refine_lps{0}, refine_wins{0}, retracted{0};
+  std::atomic<long> refine_latched{0};
+  // Largest number of consecutive dry (win-less) refine LPs that immediately
+  // PRECEDED a win -- the empirical answer to "how big must the latch budget
+  // be so it never cuts off a reachable win". If this stays small across
+  // families, the latch is not a gamble.
+  std::atomic<long> max_lps_to_win{0};
   const bool enabled = std::getenv("HIGHS_SD_PROJ_STATS") != nullptr;
   ~SdProjStats() {
     if (enabled && calls.load())
       std::fprintf(stderr,
                    "[sd-proj] calls %ld root-cuts %ld node-cuts %ld "
                    "already-satisfied %ld invalid %ld refine-lps %ld "
-                   "refine-wins %ld retracted %ld\n",
+                   "refine-wins %ld retracted %ld refine-latched %ld "
+                   "max-lps-to-win %ld\n",
                    calls.load(), root_cuts.load(), node_cuts.load(),
                    satisfied.load(), invalid.load(), refine_lps.load(),
-                   refine_wins.load(), retracted.load());
+                   refine_wins.load(), retracted.load(),
+                   refine_latched.load(), max_lps_to_win.load());
   }
 };
 static SdProjStats sdstats;
@@ -237,6 +246,10 @@ void HighsSdProjectedCuts::separateLpSolution(
       // counter is benign (the bound DID improve).
       md.sd_dryout_ref_bound_.store(md.lower_bound, std::memory_order_relaxed);
       md.sd_cuts_since_gain_.store(0, std::memory_order_relaxed);
+      // A bound gain (branching, probe, other cuts) may open a region where
+      // refinement newly pays; re-arm the refine latch too.
+      md.sd_refine_micros_since_win_.store(0, std::memory_order_relaxed);
+      md.sd_refine_lps_since_win_.store(0, std::memory_order_relaxed);
     }
     if (md.sd_cuts_since_gain_.load(std::memory_order_relaxed) >= dryout_limit)
       return;
@@ -291,6 +304,30 @@ void HighsSdProjectedCuts::separateLpSolution(
     const char* p = std::getenv("HIGHS_SD_REFINE_K");
     return p ? (HighsInt)std::atoi(p) : (HighsInt)32;
   }();
+  // Refinement latch: two thresholds, AND-combined -- latch only once BOTH a
+  // wall-TIME floor (HIGHS_SD_REFINE_BUDGET_MS, default 1000) AND a
+  // non-firing-LP-COUNT ceiling (HIGHS_SD_REFINE_MAX_LPS, default 16) have
+  // been passed without a win. The two dimensions cover different regimes:
+  //   * the time floor protects CHEAP refinement -- interdiction does 64 OBBT
+  //     LPs but in 0.06s, never reaching the floor, so its (win-less but
+  //     bound-tightening) refinement runs in full;
+  //   * the count ceiling caps EXPENSIVE refinement -- xuLarge's 66ms LPs hit
+  //     16 at ~1s and stop, instead of grinding the full batch (the 13s bug);
+  //   * ANDing them also gives an "OBBT valuable but LPs hard" instance a fair
+  //     shot: the count floor guarantees >= max_lps LPs even when each is slow,
+  //     where a pure time cap would cut it at ~5. (No time/count rule can tell
+  //     expensive-useful from expensive-useless at 0 wins; this bounds the
+  //     damage while giving cheap/moderate cases full runway.)
+  // Either threshold set to 0 disables the latch. Reset on win / bound gain.
+  static const long refine_budget_us = [] {
+    const char* p = std::getenv("HIGHS_SD_REFINE_BUDGET_MS");
+    return p ? (long)std::atoi(p) * 1000L : 1000L * 1000L;
+  }();
+  static const HighsInt refine_max_lps = [] {
+    const char* p = std::getenv("HIGHS_SD_REFINE_MAX_LPS");
+    return p ? (HighsInt)std::atoi(p) : (HighsInt)16;
+  }();
+  const bool refine_latch_on = refine_budget_us > 0 && refine_max_lps > 0;
 
   // Phase 1: evaluate.  Per link, merge the McCormick box from the live
   // domain, the template bounds and any refined bounds, pick the tighter
@@ -638,8 +675,17 @@ void HighsSdProjectedCuts::separateLpSolution(
   // LPs of its own: its only refinable bounds are the row links'
   // lambda corners, which channel 0 populates (and channel 2 reads via
   // refiner_key in phase 1).
+  auto refineLatched = [&]() {
+    return refine_latch_on &&
+           mip.mipdata_->sd_refine_micros_since_win_.load(
+               std::memory_order_relaxed) >= refine_budget_us &&
+           mip.mipdata_->sd_refine_lps_since_win_.load(
+               std::memory_order_relaxed) >= refine_max_lps;
+  };
+  const bool refine_latched = refineLatched();
+  if (refine_latched) ++sdstats.refine_latched;
   if (!violated && over && refiner && refine_enabled && channel != 2 &&
-      true_gap < -feastol) {
+      !refine_latched && true_gap < -feastol) {
     std::vector<size_t> order(evals.size());
     for (size_t i = 0; i < order.size(); ++i) order[i] = i;
     std::sort(order.begin(), order.end(), [&](size_t a, size_t b) {
@@ -662,6 +708,18 @@ void HighsSdProjectedCuts::separateLpSolution(
     bool lam_built = false;
     HighsInt lps = 0;
     for (size_t oi = 0; oi < order.size() && lps < refine_k; ++oi) {
+      // Time-budgeted latch, checked LIVE (not just per call): a census with
+      // the latch off (max-lps-to-win stat) shows that where refinement pays
+      // it wins on its FIRST LP after a reset (bmilplib/milp: max-lps-to-win
+      // 0), so a winner never approaches the budget.  A futile instance
+      // (xuLarge: 0 wins ever) is stopped here once it has burned the wall
+      // budget instead of grinding the whole refine_k batch.  Charging by time
+      // (below) rather than LP count is what stops xuLarge's 66ms LPs fast
+      // while leaving interdiction's 0.3ms LPs -- whose bound tightening pays
+      // even at 0 wins -- to run freely.
+      if (refineLatched()) break;
+      const HighsInt lps0 = lps;
+      const auto refine_t0 = std::chrono::steady_clock::now();
       LinkEval& e = evals[order[oi]];
       const double slack = e.est - e.u_val * e.w_val;
       if (slack <= feastol) break;  // sorted: nothing useful remains
@@ -756,8 +814,35 @@ void HighsSdProjectedCuts::separateLpSolution(
         if (over ? (act < -feastol) : (act > feastol)) {
           violated = true;
           ++sdstats.refine_wins;
+          // Record how many dry LPs preceded this win, then re-arm the latch
+          // (this budget was well spent).
+          {
+            const long dry = (long)mip.mipdata_->sd_refine_lps_since_win_.load(
+                std::memory_order_relaxed);
+            long prev = sdstats.max_lps_to_win.load(std::memory_order_relaxed);
+            while (dry > prev && !sdstats.max_lps_to_win.compare_exchange_weak(
+                                     prev, dry, std::memory_order_relaxed)) {
+            }
+          }
+          mip.mipdata_->sd_refine_micros_since_win_.store(
+              0, std::memory_order_relaxed);
+          mip.mipdata_->sd_refine_lps_since_win_.store(
+              0, std::memory_order_relaxed);
           break;
         }
+      }
+      // Charge this iteration's LP wall against the latch (live, so a futile
+      // call is stopped mid-batch by the guard at the loop top). lps count is
+      // kept in parallel purely for the max-lps-to-win diagnostic.
+      if (lps > lps0) {
+        const long us =
+            std::chrono::duration_cast<std::chrono::microseconds>(
+                std::chrono::steady_clock::now() - refine_t0)
+                .count();
+        mip.mipdata_->sd_refine_micros_since_win_.fetch_add(
+            us, std::memory_order_relaxed);
+        mip.mipdata_->sd_refine_lps_since_win_.fetch_add(
+            lps - lps0, std::memory_order_relaxed);
       }
     }
     // Background prefetch (HIGHS_SD_REFINE_BG, default on): whatever the
@@ -773,7 +858,15 @@ void HighsSdProjectedCuts::separateLpSolution(
       const char* p = std::getenv("HIGHS_SD_REFINE_BG_MAX");
       return p ? (HighsInt)std::atoi(p) : (HighsInt)32;
     }();
-    if (bg_prefetch && !violated) {
+    // Respect the latch here too: the background worker solves the SAME
+    // OBBT models under the refiner's mutex, so a futile prefetch batch (up
+    // to bg_max LPs seeded on the very call that trips the latch) contends
+    // with foreground separation and dominates its wall -- that, not the
+    // foreground LP count, was the residual xuLarge cost.  A winning call is
+    // already `violated` and never prefetches, so gating on the latch costs
+    // productive instances nothing.
+    const bool latched_now = refineLatched();
+    if (bg_prefetch && !violated && !latched_now) {
       HighsInt queued = 0;
       for (size_t oi = 0; oi < order.size() && queued < bg_max; ++oi) {
         const LinkEval& pe = evals[order[oi]];

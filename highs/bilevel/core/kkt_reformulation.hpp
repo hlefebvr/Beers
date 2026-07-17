@@ -433,10 +433,32 @@ namespace highs::bilevel
                                          : ObjSense::kMinimize);
         m->setOptionValue("output_flag", false);
         m->setOptionValue("simplex_iteration_limit", iter_cap);
+        // Experiment (HIGHS_SD_REFINE_STRATEGY): override the simplex strategy
+        // for these OBBT re-solves. Models are built primal (strategy 4,
+        // warm-starts across the cost swap); dual (1) is worth an A/B since it
+        // maintains a valid OUTER bound at every iterate (see notes on early
+        // stop). Unset -> leave the model's configured strategy.
+        static const int strat = [] {
+          const char* p = std::getenv("HIGHS_SD_REFINE_STRATEGY");
+          return p ? std::atoi(p) : -1;
+        }();
+        if (strat >= 0) m->setOptionValue("simplex_strategy", strat);
+        // Per-LP diagnostic (HIGHS_SD_REFINE_DIAG=1): dims, simplex iters and
+        // wall per solve -- to see whether these OBBT re-solves warm-start.
+        static const bool diag = std::getenv("HIGHS_SD_REFINE_DIAG") != nullptr;
+        const double t0 = diag ? m->getRunTime() : 0.0;
+        const long it0 =
+            diag ? (long)m->getInfo().simplex_iteration_count : 0;
         // fresh thread, as in refineExprUb (engine-thread house rule)
         std::async(std::launch::async, [m] { m->run(); }).get();
         const HighsModelStatus st = m->getModelStatus();
         m->setOptionValue("simplex_iteration_limit", kHighsIInf);
+        if (diag)
+          std::fprintf(stderr,
+                       "[sd-lp] %s cols=%d rows=%d iters=%ld wall=%.4f st=%d\n",
+                       maximize ? "max" : "min", (int)n, (int)m->getNumRow(),
+                       (long)m->getInfo().simplex_iteration_count - it0,
+                       m->getRunTime() - t0, (int)st);
         if (st != HighsModelStatus::kOptimal) return 0.0;
         solved = true;
         return m->getInfo().objective_function_value;

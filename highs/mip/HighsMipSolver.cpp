@@ -259,6 +259,8 @@ void HighsMipSolver::run() {
                 << " dryout=" << ev("HIGHS_SD_DRYOUT", "12")
                 << " refine=" << ev("HIGHS_SD_REFINE", "1")
                 << " k=" << ev("HIGHS_SD_REFINE_K", "32")
+                << " refine-budget-ms=" << ev("HIGHS_SD_REFINE_BUDGET_MS", "1000")
+                << " refine-max-lps=" << ev("HIGHS_SD_REFINE_MAX_LPS", "16")
                 << " col-ch=" << ev("HIGHS_SD_COL_CHANNEL", "1")
                 << " pair-ch=" << ev("HIGHS_SD_PAIR_CHANNEL", "1")
                 << " obbt-push=" << ev("HIGHS_SD_OBBT_PUSH", "1")

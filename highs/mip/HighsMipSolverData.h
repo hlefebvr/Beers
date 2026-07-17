@@ -124,6 +124,27 @@ struct HighsMipSolverData {
   // the counter is benign; torn reads are what the atomics prevent.
   std::atomic<double> sd_dryout_ref_bound_{-kHighsInf};
   std::atomic<HighsInt> sd_cuts_since_gain_{0};
+  // Refinement latch (HIGHS_SD_REFINE_BUDGET_MS): the cut-dryout above keys on
+  // cuts ADDED since a bound gain, so on families that add zero cuts (xuLarge:
+  // the true bilinear gap is violated but no McCormick box tightening can flip
+  // a slack cut -- needs branching) it never trips, and phase-2 OBBT
+  // refinement burns its full LP budget every separation round to no effect
+  // (measured: xuLarge800-2 root separation 11.3s / 115 refine LPs / 0 wins).
+  //
+  // The latch budgets refinement by WALL TIME, not LP count: a refine LP is
+  // ~66ms on xuLarge's 1600-col KKT relaxation but ~0.3ms on interdiction55-10
+  // (166 cols), and an LP-count cap that stops xuLarge fast also starves
+  // interdiction, whose cheap refinement tightens OBBT bounds that strengthen
+  // its node cuts (measured: latching it cost 2633->3995 nodes at 0 wins). A
+  // time budget self-scales -- 1s buys ~15 futile xuLarge LPs (fixes the 13s)
+  // but thousands of interdiction LPs (never cuts its useful refinement).
+  // micros: refinement wall spent since the last win; when it passes the
+  // budget, phase-2 refinement (and its background prefetch) is skipped. lps:
+  // a parallel diagnostic count (feeds the max-lps-to-win census stat). Both
+  // reset on a refine win or any lower-bound gain so productive/branch-opened
+  // phases re-arm. Atomic for the same reason as the cut-dryout counter.
+  std::atomic<long> sd_refine_micros_since_win_{0};
+  std::atomic<HighsInt> sd_refine_lps_since_win_{0};
   // Provisional root SD cuts (HighsSdProjectedCuts): pool indices of the
   // cuts added by the most recent ROOT separator call plus the root LP
   // objective at add time.  On the separator's next call (the round loop
