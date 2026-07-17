@@ -300,3 +300,69 @@
   bound past the root closure value (pinned, as with product-prop);
   remaining-gap candidates: node-level re-separation as branching shrinks
   the y/x boxes, and 2-gate segment regions.
+
+## Probing review 2026-07 — pickup list
+
+Findings + fixes are tracked in the session review (2026-07-16); the "shady"
+defects and probe-level efficiency items are being fixed directly. The items
+below are the FUTURE ideas the review surfaced, parked here to pick up later.
+
+- [ ] **Root lower bound harvested from probe passes (free).** Each pair eval
+  already computes valid lower bounds `zA` (force λ=0) and `zB` (force s=0)
+  over the improving set; every improving solution takes one side, so
+  `opt(improving) ≥ min(zA, zB)` and the pass-wide `max` over pairs is a
+  valid `lower_bound` lift (refutation = the special case `min ≥ cutoff`).
+  Today the pass discards this. Delivery: track the running max in
+  `probePass`, hand it to the main thread with the queued fixings (bg) or
+  apply directly (serial). Helps exactly the instances where probing decides
+  nothing but both sides price above the LP bound.
+
+- [ ] **Dual-proof global cuts from refuted probe LPs.** A refuted side's LP
+  ends kInfeasible (Farkas ray) or dual-feasible ≥ cutoff (objective-bound
+  certificate); either yields a cutoff-valid globally valid cut over many
+  columns — strictly more than the single fixing we currently keep. These are
+  derived at the ROOT domain, so the subtree-local dual-proof leak that bit
+  the B&B completeness work does not apply. Deliver at the bg sync barrier
+  into the cut pool (propagate=false to keep bg-domain detachment clean).
+
+- [ ] **Parallel probe sweep fan-out.** Partition `complementarityProbeOrder()`
+  across 2–3 side threads, each with a private detached domain + LP copy and
+  the shared fixing queue. Order-independence of decisions (the removed
+  slice-fan-out's validity argument) covers correctness. Blocked on the
+  pool-detachment fix landing first (it multiplies the shared-pool exposure
+  otherwise). Ranked top remaining probe lever with HPR.
+
+- [ ] **Promote the depth-2 diagnostic to no-good propagation.** The
+  irreducible 2-conflicts (`bad2` in `complementarityProbeDepth2Diag`) are
+  valid pair-side no-goods: "side a AND side b jointly infeasible under
+  cutoff". Cheapest consumption: a tiny propagator (side a taken → side b's
+  opposite forced) or branching hints; the diagnostic already tells us
+  per-instance whether any exist before we spend anything.
+
+- [ ] **Pseudocost-ordered mid-search probe re-fires.** Static
+  |root-LP-value| order goes stale once the tree has history; reorder
+  re-probes by accumulated pseudocosts (revisit-probing note, the one
+  transferable idea from HiGHS native probing).
+
+- [ ] **HEkk probe-resolve levers** (phase 2 of the review, in flight):
+  (a) extend the fresh-dual reuse guard into `HEkkDual`'s first `rebuild()`
+  (skips one O(nnz) BTRAN+PRICE per eval — largest avoidable fixed cost);
+  (b) denser exact objective-bound check near the cutoff (overshoot today is
+  up to ~1/row_ap_density pivots per refuted side); (c) single-bound-change
+  fast entry — suppress cost perturbation via the near_optimal path and seed
+  the one created infeasibility; (d) kill per-resolve option-name scans
+  (time_limit/solver get-set dance ≈ 5 linear scans over ~130 records);
+  (e) partial pricing on the probe LP.
+
+- [ ] **Serial-probe-first at j>=2 (follow-up to the 2026-07 LP levers).** The
+  objective-bound first-crossing check (HBS_EKK_OBJBOUND_FIRSTCHECK) collapsed
+  the xuLarge800-2 serial probe pass from 212s/9 fixings (every degenerate
+  forced solve ground to the 1000-iter cap) to 21.5s/274 fixings, and -j1
+  solves it in ~102s. At -j2 the levers cut node-LP time too, so the tree now
+  OUTRUNS the bg probe's streamed cascade: 2/3 reps time out (vs ~105s
+  levers-off or old lib) while HIGHS_COMPL_PROBE_SERIAL=1 -j2 solves it
+  deterministically in ~104s. Candidate: run the (now-cheap) serial pass
+  before starting the tree at j>=2, then hand off to the bg probe — but
+  MEASURE xuLarge1000-1 first (its serial pass was a 128s net loss pre-lever;
+  if the lever collapses it the same way, serial-first wins across the xu
+  family; if not, gate by pass-progress).
