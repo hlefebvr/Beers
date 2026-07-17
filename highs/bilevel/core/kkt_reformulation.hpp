@@ -137,7 +137,7 @@ namespace highs::bilevel
         done_[k] = 1;
         bool solved = false;
         const double v =
-            M_solveDir(model_, idx_[k], val_[k], /*maximize=*/true, solved);
+            solveDir(model_, idx_[k], val_[k], /*maximize=*/true, solved);
         if (solved) best_[k] = v;
         return best_[k];
       }
@@ -166,7 +166,7 @@ namespace highs::bilevel
         expr_lb_done_[k] = 1;
         bool solved = false;
         const double v =
-            M_solveDir(model_, idx_[k], val_[k], /*maximize=*/false, solved);
+            solveDir(model_, idx_[k], val_[k], /*maximize=*/false, solved);
         if (solved) expr_lb_[k] = v;
         return expr_lb_[k];
       }
@@ -198,7 +198,7 @@ namespace highs::bilevel
         std::vector<int> one_idx{u_idx_[k]};
         std::vector<double> one_val{1.0};
         const double v =
-            M_solveDir(dual_model_, one_idx, one_val, /*maximize=*/true,
+            solveDir(dual_model_, one_idx, one_val, /*maximize=*/true,
                        solved);
         if (solved) u_ub_[k] = v;
         return u_ub_[k];
@@ -231,7 +231,7 @@ namespace highs::bilevel
         std::vector<int> one_idx{u_idx_[k]};
         std::vector<double> one_val{1.0};
         const double v =
-            M_solveDir(dual_model_, one_idx, one_val, /*maximize=*/false,
+            solveDir(dual_model_, one_idx, one_val, /*maximize=*/false,
                        solved);
         if (solved) u_lb_[k] = v;
         return u_lb_[k];
@@ -268,10 +268,10 @@ namespace highs::bilevel
         if (col_done_[k]) return;
         col_done_[k] = 1;
         bool solved = false;
-        double v = M_solveDir(dual_model_, col_idx_[k], col_val_[k],
+        double v = solveDir(dual_model_, col_idx_[k], col_val_[k],
                               /*maximize=*/false, solved);
         if (solved) col_lo_[k] = v;
-        v = M_solveDir(dual_model_, col_idx_[k], col_val_[k],
+        v = solveDir(dual_model_, col_idx_[k], col_val_[k],
                        /*maximize=*/true, solved);
         if (solved) col_hi_[k] = v;
       }
@@ -325,7 +325,7 @@ namespace highs::bilevel
         std::vector<int> one_idx{u_idx_[k]};
         std::vector<double> one_val{1.0};
         const double v =
-            M_solveDir(dual_model_, one_idx, one_val, /*maximize=*/false,
+            solveDir(dual_model_, one_idx, one_val, /*maximize=*/false,
                        solved);
         // An infeasible boxed dual block means the subtree has no
         // KKT-feasible point at all; returning ninf (no information) is
@@ -354,7 +354,7 @@ namespace highs::bilevel
         if (!queued_.insert(item).second) return;
         queue_.push_back(item);
         if (!worker_.joinable())
-          worker_ = std::thread([this] { M_workerLoop(); });
+          worker_ = std::thread([this] { workerLoop(); });
         qcv_.notify_one();
       }
 
@@ -380,7 +380,7 @@ namespace highs::bilevel
       ~Sd_Expr_Bound_Refiner() override { shutdown(); }
 
     private:
-      void M_workerLoop()
+      void workerLoop()
       {
         for (;;)
           {
@@ -414,7 +414,7 @@ namespace highs::bilevel
       // One budgeted warm-primal solve on `m` (caller holds the mutex).
       // Only a COMPLETED solve is accepted (a truncated primal iterate
       // bounds from the wrong side); capped/unbounded yields solved=false.
-      double M_solveDir(Highs* m, const std::vector<int>& idx,
+      double solveDir(Highs* m, const std::vector<int>& idx,
                         const std::vector<double>& val, bool maximize,
                         bool& solved)
       {
