@@ -1466,6 +1466,22 @@ class Highs {
   void probeAnchorClear();
 
   /**
+   * @brief Hot-loop setters for options set on every MIP LP re-solve
+   * (setOptionValue does a linear name scan over all option records --
+   * measurable against re-solves of a handful of pivots). Values are
+   * assigned directly; callers must pass legal values (time limit
+   * clamped nonnegative here; solver must be a legal solver string).
+   * Advanced methods: for HighsLpRelaxation::run.
+   */
+  void setTimeLimitFast(const double time_limit) {
+    options_.time_limit = std::max(time_limit, 0.0);
+  }
+  void setSolverFast(const std::string& solver) { options_.solver = solver; }
+  void setObjectiveBoundFast(const double objective_bound) {
+    options_.objective_bound = objective_bound;
+  }
+
+  /**
    * @brief Get the dual edge weights (steepest/devex) in the order of
    * the basic indices or nullptr when they are not available.
    */

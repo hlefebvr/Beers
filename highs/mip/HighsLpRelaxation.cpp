@@ -1322,7 +1322,9 @@ void HighsLpRelaxation::setObjectiveLimit(double objlim) {
     offset = std::max(1000.0 * mipsolver.mipdata_->feastol,
                       std::abs(objlim) * kHighsTiny);
 
-  lpsolver.setOptionValue("objective_bound", objlim + offset);
+  // Direct assignment (see setObjectiveBoundFast): this runs per node LP
+  // setup and per probe pass; the option-name scan was pure overhead.
+  lpsolver.setObjectiveBoundFast(objlim + offset);
 }
 
 HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
@@ -1331,7 +1333,9 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
       std::max(lpsolver.getRunTime() + mipsolver.options_mip_->time_limit -
                    mipsolver.timer_.read(),
                0.0);
-  lpsolver.setOptionValue("time_limit", this_time_limit);
+  // Direct assignment: setOptionValue("time_limit", ...) is a linear
+  // option-name scan per call, pure overhead on tiny warm re-solves.
+  lpsolver.setTimeLimitFast(this_time_limit);
   // lpsolver.setOptionValue("output_flag", true);
   const bool valid_basis = lpsolver.getBasis().valid;
 
@@ -1346,8 +1350,9 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
   // Currently use simplex by default, unless IPM is requested
   // explicitly and there is no basis. Later pass mip_lp_solver and
   // take action on failure in SolveLp
-  std::string solver;
-  lpsolver.getOptionValue("solver", solver);
+  // Read/write the solver option directly (see setSolverFast): the
+  // get/set/restore dance was ~3 more option-name scans per re-solve.
+  const std::string solver = lpsolver.getOptions().solver;
   std::string use_solver;
   if (valid_basis) {
     use_solver = kSimplexString;
@@ -1364,7 +1369,7 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
   }
   HighsStatus callstatus;
   // Now allowing the use of IPM at the root node
-  lpsolver.setOptionValue("solver", use_solver);
+  if (use_solver != solver) lpsolver.setSolverFast(use_solver);
   bool use_ipm = useIpm(use_solver);
   bool use_simplex = !use_ipm;
   if (use_ipm) {
@@ -1405,20 +1410,26 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
     }
   }
   if (use_simplex) {
-    const bool profiling_submip = mipsolver.profiling_->isSubMip();
-    mipsolver.profiling_->setSubMip(mipsolver.submip);
-    if (mipsolver.profiling_->running(kSubSolverSubMip))
-      printf(
-          "HighsLpRelaxation::run Sub-MIP sub-solver clock running on thread "
-          "%2d and this is %sMIP\n",
-          int(mipsolver.profiling_->myThread()),
-          mipsolver.submip ? "sub-" : "");
-    mipsolver.profiling_->setSubMip(profiling_submip);
-    mipsolver.profiling_->solveCall("LP2", mipsolver.submip);
+    // Side-thread copies (background probe) must not mutate the shared
+    // profiling object (setSubMip flips shared state).
+    if (!side_thread_mode_) {
+      const bool profiling_submip = mipsolver.profiling_->isSubMip();
+      mipsolver.profiling_->setSubMip(mipsolver.submip);
+      if (mipsolver.profiling_->running(kSubSolverSubMip))
+        printf(
+            "HighsLpRelaxation::run Sub-MIP sub-solver clock running on "
+            "thread "
+            "%2d and this is %sMIP\n",
+            int(mipsolver.profiling_->myThread()),
+            mipsolver.submip ? "sub-" : "");
+      mipsolver.profiling_->setSubMip(profiling_submip);
+      mipsolver.profiling_->solveCall("LP2", mipsolver.submip);
+    }
     callstatus = lpsolver.optimizeLp();
   }
-  // Revert the value of lpsolver.options_.solver
-  lpsolver.setOptionValue("solver", solver);
+  // Revert the value of lpsolver.options_.solver unconditionally: the
+  // IPM-failure path above may have switched it to simplex mid-call.
+  lpsolver.setSolverFast(solver);
   if (mipsolver.profiling_->mip_ && !mipsolver.submip &&
       !this->solved_first_lp) {
     highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
@@ -1446,7 +1457,7 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
     }
 #endif
 
-    if (resolve_on_error) {
+    if (resolve_on_error && allow_recovery_resolve_) {
       // still an error: now try to solve with presolve from scratch
       lpsolver.setOptionValue("simplex_strategy", kSimplexStrategyDual);
       lpsolver.setOptionValue("presolve", kHighsOnString);
@@ -1469,7 +1480,14 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
         avgSolveIters +=
             (itercount - avgSolveIters) / static_cast<double>(numSolved);
 
-      storeDualUBProof();
+      // Side-thread copies must not build dual proofs: computeDualProof /
+      // rowBoundsLocallyModified read the LIVE global domain's row bounds
+      // while the main thread propagates them (TSAN-confirmed). The probe
+      // only consumes the refutation status, never the proof.
+      if (side_thread_mode_)
+        hasdualproof = false;
+      else
+        storeDualUBProof();
       return Status::kInfeasible;
     case HighsModelStatus::kInfeasible: {
       ++numSolved;
@@ -1477,7 +1495,11 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
         avgSolveIters +=
             (itercount - avgSolveIters) / static_cast<double>(numSolved);
 
-      storeDualInfProof();
+      // See kObjectiveBound: no dual proofs on side-thread copies.
+      if (side_thread_mode_)
+        hasdualproof = false;
+      else
+        storeDualInfProof();
       if (true || checkDualProof()) return Status::kInfeasible;
       // /printf("infeasibility proof not valid\n");
       hasdualproof = false;
@@ -1523,7 +1545,8 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
                      HighsLogType::kWarning,
                      "HighsLpRelaxation::run LP is unbounded with no basis, "
                      "but not returning Status::kError\n");
-      if (info.primal_solution_status == kSolutionStatusFeasible) {
+      if (info.primal_solution_status == kSolutionStatusFeasible &&
+          !side_thread_mode_) {
         if (!mipsolver.mipdata_->parallelLockActive() || !worker_) {
           mipsolver.mipdata_->trySolution(lpsolver.getSolution().col_value,
                                           kSolutionSourceUnbounded);
@@ -1559,7 +1582,7 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
 
       return Status::kError;
     case HighsModelStatus::kIterationLimit: {
-      if (!mipsolver.submip && resolve_on_error) {
+      if (!mipsolver.submip && resolve_on_error && allow_recovery_resolve_) {
         // Highs instantiation
         Highs ipm;
         ipm.setProfiling(mipsolver.profiling_);
@@ -1666,7 +1689,15 @@ HighsLpRelaxation::Status HighsLpRelaxation::resolveLp(HighsDomain* domain) {
                 ? worker_->getGlobalDomain()
                 : mipsolver.mipdata_->getDomain();
 
-        for (HighsInt i : mipsolver.mipdata_->integral_cols) {
+        // Side-thread copies skip the fractionality scan entirely: it reads
+        // the shared cliquetable and the live global domain, and its
+        // roundable branch adds incumbents -- all main-thread state. The
+        // probe consumes only objective/status, and an empty fractionalints
+        // also keeps the incumbent branch below dead.
+        static const std::vector<HighsInt> kNoScanCols;
+        const std::vector<HighsInt>& scan_cols =
+            side_thread_mode_ ? kNoScanCols : mipsolver.mipdata_->integral_cols;
+        for (HighsInt i : scan_cols) {
           // for the fractionality we assume that LP bounds are not violated
           // bounds that are violated by the unscaled LP are indicated by the
           // return status already
@@ -1775,7 +1806,7 @@ HighsLpRelaxation::Status HighsLpRelaxation::resolveLp(HighsDomain* domain) {
               it.key(), it.value().first / (double)it.value().second);
         }
 
-        if (roundable && !fractionalints.empty()) {
+        if (roundable && !fractionalints.empty() && !side_thread_mode_) {
           std::vector<double> roundsol = sol.col_value;
 
           for (const std::pair<HighsInt, double>& fracint : fractionalints) {

@@ -512,6 +512,22 @@ class HighsDomain {
 
   void addConflictPool(HighsConflictPool& conflictPool);
 
+  // Sever this domain from every cut/conflict pool it propagates. Copying a
+  // domain re-registers the copy with the SAME shared pools (see the
+  // CutpoolPropagation/ConflictPoolPropagation copy constructors), so a copy
+  // handed to another thread gets mutated by main-thread pool callbacks
+  // (addCut/deleteCutNow/performAging iterate propagationDomains) -- a data
+  // race. Call this on the copy, on the owning (main) thread, BEFORE handing
+  // it over: the element destructors unregister here, and the detached domain
+  // simply loses cut/conflict-row propagation (weaker bounds, never wrong
+  // ones). Any stored domchg reasons referring to pool propagators must no
+  // longer be reachable (the background probe never backtracks past its own
+  // branching marks, so the copied stack prefix is never popped).
+  void detachFromPools() {
+    cutpoolpropagation.clear();
+    conflictPoolPropagation.clear();
+  }
+
   void clearChangedCols() {
     for (HighsInt i : changedcols_) changedcolsflags_[i] = 0;
     changedcols_.clear();

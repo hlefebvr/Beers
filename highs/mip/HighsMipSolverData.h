@@ -10,6 +10,7 @@
 #define HIGHS_MIP_SOLVER_DATA_H_
 
 #include <atomic>
+#include <condition_variable>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -259,6 +260,9 @@ struct HighsMipSolverData {
   std::thread bgprobe_thread_;
   std::vector<HighsDomainChange> bgprobe_queue_;
   std::mutex bgprobe_mutex_;
+  // Wakes the idle side-probe promptly on a cutoff re-arm or teardown
+  // (instead of a fixed sleep poll). Guarded by bgprobe_mutex_.
+  std::condition_variable bgprobe_cv_;
   std::atomic<bool> bgprobe_cancel_{false};
   std::atomic<double> bgprobe_cutoff_{kHighsInf};
   std::atomic<bool> bgprobe_proved_{false};
@@ -332,6 +336,13 @@ struct HighsMipSolverData {
   HighsDebugSol debugSolution;
 
   HighsMipSolverData(HighsMipSolver& mipsolver);
+
+  // Joins the background side-probe thread. Without this, any exception (or
+  // missed exit path) between startBackgroundProbe and cleanupSolve would
+  // destroy a joinable std::thread -> std::terminate, with the live thread
+  // touching freed members in the interim. cleanupSolve remains the normal
+  // teardown; this is the safety net.
+  ~HighsMipSolverData() { stopBackgroundProbe(); }
 
   bool solutionRowFeasible(const std::vector<double>& solution) const;
   HighsModelStatus feasibilityJump();

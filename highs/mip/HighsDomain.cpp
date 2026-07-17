@@ -8,6 +8,7 @@
 #include "mip/HighsDomain.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cassert>
 #include <numeric>
 #include <queue>
@@ -2831,11 +2832,16 @@ bool HighsDomain::propagateComplementarity() {
 
   static const bool prop_verbose =
       std::getenv("HIGHS_COMPL_PROP_VERBOSE") != nullptr;
-  static size_t prop_calls = 0, prop_changes = 0;
-  ++prop_calls;
-  if (prop_verbose && (prop_calls <= 20 || prop_calls % 1000 == 0))
+  // Atomics: this runs on the main tree thread AND on the background
+  // side-probe's private domain copy concurrently (TSAN-confirmed race as
+  // plain statics).
+  static std::atomic<size_t> prop_calls{0}, prop_changes{0};
+  const size_t my_call =
+      1 + prop_calls.fetch_add(1, std::memory_order_relaxed);
+  if (prop_verbose && (my_call <= 20 || my_call % 1000 == 0))
     fprintf(stderr, "[compl-prop] calls=%zu changes=%zu stack=%zu infeas=%d\n",
-            prop_calls, prop_changes, domchgstack_.size(), (int)infeasible_);
+            my_call, prop_changes.load(std::memory_order_relaxed),
+            domchgstack_.size(), (int)infeasible_);
 
   const double feastol = mipsolver->mipdata_->feastol;
   const HighsInt numCol = mipsolver->numCol();
@@ -2851,12 +2857,12 @@ bool HighsDomain::propagateComplementarity() {
         // s provably positive: the dual must be zero.
         changeBound({0.0, lam, HighsBoundType::kUpper}, Reason::unspecified());
         changed = true;
-        ++prop_changes;
+        prop_changes.fetch_add(1, std::memory_order_relaxed);
       } else if (col_lower_[lam] > feastol && col_upper_[s] > 0.0) {
         // dual provably positive: the s side must be zero.
         changeBound({0.0, s, HighsBoundType::kUpper}, Reason::unspecified());
         changed = true;
-        ++prop_changes;
+        prop_changes.fetch_add(1, std::memory_order_relaxed);
       }
     }
   }

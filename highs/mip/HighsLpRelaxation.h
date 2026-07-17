@@ -98,6 +98,17 @@ class HighsLpRelaxation {
   bool adjustSymBranchingCol;
   bool solved_first_lp;
   HighsMipWorker* worker_;
+  // Side-thread copy (background probe): run/resolveLp must never touch
+  // shared MIP state -- no addIncumbent/trySolution, no cliquetable or live
+  // global-domain reads, no shared-profiling calls. Not copied (in-class
+  // default); set explicitly on the handed-over copy.
+  bool side_thread_mode_ = false;
+  // When false, iteration-limit/error exits in run() return kError instead
+  // of the IPM / from-scratch-presolve recovery re-solves. Probe LPs set
+  // this: a recovery solve costs orders of magnitude more than the probe LP
+  // itself and replaces the warm basis wholesale; "no valid bound" is the
+  // correct probe semantics for a limit-out.
+  bool allow_recovery_resolve_ = true;
 
   void storeDualInfProof();
 
@@ -282,6 +293,13 @@ class HighsLpRelaxation {
   }
 
   void setMipWorker(HighsMipWorker& worker) { worker_ = &worker; };
+
+  // Mark this relaxation as a detached side-thread copy (background probe).
+  void setSideThreadMode() { side_thread_mode_ = true; }
+
+  // Disable the IPM / presolve recovery re-solves on limit/error exits
+  // (probe LPs: treat a limit-out as "no valid bound").
+  void setNoRecoveryResolve() { allow_recovery_resolve_ = false; }
 
   double computeBestEstimate(const HighsPseudocost& ps) const;
 
