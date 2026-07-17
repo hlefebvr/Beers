@@ -452,12 +452,17 @@ struct HighsMipSolverData {
   // `improving_lb`/`proofs` (optional) collect the pass by-products: the
   // max-over-pairs min(zA, zB) improving-solution bound, and globalized dual
   // proofs of refuted evals (built by the LP's run(); see ProbeProof).
+  // `pair_z` (optional, sized to the column-pair count, caller-initialized
+  // to -inf) accumulates each pair's best finite forced-LP objective -- the
+  // re-sweep ordering signal: pairs that came closest to the cutoff are the
+  // ones a tighter cutoff/domain refutes next.
   bool probePass(HighsDomain& dom, HighsLpRelaxation* lp, double cutoff,
                  const std::vector<size_t>& order, size_t stall_limit,
                  std::atomic<bool>& cancel, bool seed_pseudocost,
                  bool force_row_pins, std::vector<HighsDomainChange>& out,
                  bool stream_live = false, double* improving_lb = nullptr,
-                 std::vector<ProbeProof>* proofs = nullptr);
+                 std::vector<ProbeProof>* proofs = nullptr,
+                 std::vector<double>* pair_z = nullptr);
   // One-shot FBBT of a harvested probe proof against the global domain
   // (main thread only): derives bound tightenings from sum vals*x <= rhs
   // over the current global bounds. Returns the number of changes.

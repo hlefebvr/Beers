@@ -1250,7 +1250,8 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
                                    bool seed_pseudocost, bool force_row_pins,
                                    std::vector<HighsDomainChange>& out,
                                    bool stream_live, double* improving_lb,
-                                   std::vector<ProbeProof>* proofs) {
+                                   std::vector<ProbeProof>* proofs,
+                                   std::vector<double>* pair_z) {
   // Cap on harvested dual proofs per pass (memory bound for the bg queue;
   // each proof is one FBBT row on the main thread, so the cap is generous).
   constexpr size_t kProbeProofCap = 256;
@@ -1375,6 +1376,9 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // goes -- forced-domain propagation vs LP solves vs everything else.
   static const bool trace_time = std::getenv("HBS_PROBE_TRACE") != nullptr;
   double dbg_t_prop = 0.0, dbg_t_lp = 0.0;
+  // Decomposition of the non-LP pass wall (measured 53% on xu800/xu1000):
+  // force changeBound, backtrack+flushDomain, decision cascades.
+  double dbg_t_chg = 0.0, dbg_t_back = 0.0, dbg_t_dec = 0.0;
   const double dbg_pass_t0 = trace_time ? mipsolver.timer_.read() : 0.0;
   // Evaluate one forced side on the base domain and return a VALID lower bound
   // on the objective over {improving solutions with this side forced}: +inf if
@@ -1423,7 +1427,11 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     const bool eval_prop =
         eval_prop_mode == 1 ||
         (eval_prop_mode == 2 && (dbg_scanned <= 50 || dbg_prop > 0));
-    dom.changeBound(force, HighsDomain::Reason::branching());
+    {
+      const double tc0 = trace_time ? mipsolver.timer_.read() : 0.0;
+      dom.changeBound(force, HighsDomain::Reason::branching());
+      if (trace_time) dbg_t_chg += mipsolver.timer_.read() - tc0;
+    }
     if (!dom.infeasible() && eval_prop) {
       const double t0 = trace_time ? mipsolver.timer_.read() : 0.0;
       dom.propagate();
@@ -1493,8 +1501,12 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       // unavailable. No valid lower bound either way.
       z = -kHighsInf;
     }
-    dom.backtrack();
-    if (use_lp && lp_allowed) lp->flushDomain(dom);
+    {
+      const double tb0 = trace_time ? mipsolver.timer_.read() : 0.0;
+      dom.backtrack();
+      if (use_lp && lp_allowed) lp->flushDomain(dom);
+      if (trace_time) dbg_t_back += mipsolver.timer_.read() - tb0;
+    }
     // Frozen-base rewind: drop this probe's pivots so the next solve
     // warm-starts from the anchored base basis. Mode 1 rewinds after every
     // solve (measured LOSS: from-base re-solves cost ~2x the pivots of
@@ -1510,7 +1522,21 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   };
   // Apply a decided side globally (record it + cascade its propagation). Sets
   // `proved` if the decision makes the domain infeasible (root closure).
+  // Decision-cascade propagation policy (HBS_PROBE_DECPROP): the dense-KKT
+  // fixpoint after each applied decision was measured at 52% of the xu pass
+  // wall (24.4s of 46.5s on xuLarge1000-1: 349 decisions x ~70ms FBBT).
+  // 1 = propagate every decision (pre-2026-07 behavior), N>1 = batch: only
+  // every N-th decision, 0 = never. Skipping is VALID (the LP still gets
+  // the fixing itself via flushDomain; a weaker domain only weakens later
+  // z bounds -- fewer decisions at worst, never wrong ones), it only risks
+  // thinning the cascade.
+  static const int dec_prop = [] {
+    const char* p = std::getenv("HBS_PROBE_DECPROP");
+    return p ? std::atoi(p) : 8;
+  }();
+  int dec_since_prop = 0;
   auto applyDecision = [&](const HighsDomainChange& side) {
+    const double td0 = trace_time ? mipsolver.timer_.read() : 0.0;
     out.push_back(side);
     // Live streaming (HBS_PROBE_STREAM): the background side-probe publishes each
     // fixing to bgprobe_queue_ the moment it is found, so the main tree thread
@@ -1521,13 +1547,17 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       bgprobe_queue_.push_back(side);
     }
     dom.changeBound(side, HighsDomain::Reason::unspecified());
-    if (!dom.infeasible()) dom.propagate();
+    if (!dom.infeasible() && dec_prop > 0 && ++dec_since_prop >= dec_prop) {
+      dec_since_prop = 0;
+      dom.propagate();
+    }
     if (dom.infeasible()) proved = true;
     // The decision tightened the BASE domain, so the frozen anchor no longer
     // sits at the base optimum: probes rewinding to it would re-pivot through
     // every accumulated fixing (measured blow-up: 35 -> 70 iters/solve).
     // Re-anchor at the new base before the next probe.
     anchor_dirty = true;
+    if (trace_time) dbg_t_dec += mipsolver.timer_.read() - td0;
   };
   size_t since_dec = 0, dec_hwm = out.size();
   bool seen_decision = false;
@@ -1592,6 +1622,13 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     if (improving_lb) {
       const double pairV = std::min(zA, zB);
       if (pairV > *improving_lb && pairV < cutoff) *improving_lb = pairV;
+    }
+    // Re-sweep ordering signal: the pair's best finite forced objective.
+    // Decided pairs are re-scan-guarded anyway; +inf (refuted) not stored.
+    if (pair_z && i < pair_z->size()) {
+      const double zbest = std::max(zA, zB);
+      if (zbest > -kHighsInf && zbest < kHighsInf && zbest > (*pair_z)[i])
+        (*pair_z)[i] = zbest;
     }
     if (rA && rB) {
       proved = true;
@@ -1688,14 +1725,18 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   }
   if (trace_time) {
     const double pass_dt = mipsolver.timer_.read() - dbg_pass_t0;
+    const double rest =
+        pass_dt - dbg_t_lp - dbg_t_prop - dbg_t_chg - dbg_t_back - dbg_t_dec;
     fprintf(stderr,
             "[probe-time] pass=%.2fs lp=%.2fs (%.0f%%) prop=%.2fs (%.0f%%) "
-            "other=%.2fs (%.0f%%)\n",
+            "chg=%.2fs (%.0f%%) back+flush=%.2fs (%.0f%%) dec=%.2fs (%.0f%%) "
+            "rest=%.2fs (%.0f%%)\n",
             pass_dt, dbg_t_lp, 100.0 * dbg_t_lp / std::max(1e-9, pass_dt),
             dbg_t_prop, 100.0 * dbg_t_prop / std::max(1e-9, pass_dt),
-            pass_dt - dbg_t_lp - dbg_t_prop,
-            100.0 * (pass_dt - dbg_t_lp - dbg_t_prop) /
-                std::max(1e-9, pass_dt));
+            dbg_t_chg, 100.0 * dbg_t_chg / std::max(1e-9, pass_dt),
+            dbg_t_back, 100.0 * dbg_t_back / std::max(1e-9, pass_dt),
+            dbg_t_dec, 100.0 * dbg_t_dec / std::max(1e-9, pass_dt),
+            rest, 100.0 * rest / std::max(1e-9, pass_dt));
   }
   if (witness_mode && dbg_wit_lp_evals) {
     fprintf(stderr,
@@ -1739,6 +1780,23 @@ void HighsMipSolverData::backgroundProbeLoop(HighsDomain& dom,
   highs::parallel::initialize_scheduler(1);
   double last_cutoff = kHighsInf;
   bool sweep_again = false;  // last sweep at the current cutoff landed fixings
+  // Z-history re-sweep ordering (HBS_PROBE_ZORDER, default on): re-sweeps
+  // previously reused the stale spawn-time value order (measured waste on
+  // xu800-2: follow-up sweeps of 588 evals/11 finds, then 252/0 twice).
+  // Each pair's best forced-LP objective from prior sweeps is monotone
+  // under a tightening domain, so descending-z order front-loads the pairs
+  // a tighter cutoff refutes next and the existing per-side stall-abort
+  // truncates the dead tail. -inf (never bounded) sorts last, keeping the
+  // spawn order among themselves (stable sort). Pure aggressiveness knob,
+  // thread-private -- no shared pseudocost reads.
+  static const bool zorder_on = [] {
+    const char* p = std::getenv("HBS_PROBE_ZORDER");
+    return !p || std::atoi(p) != 0;
+  }();
+  std::vector<double> pair_z(
+      mipsolver.model_->complementarity_pairs_.size(), -kHighsInf);
+  std::vector<size_t> zorder;
+  size_t sweeps_done = 0;
   while (!bgprobe_cancel_.load(std::memory_order_relaxed)) {
     const double cutoff = bgprobe_cutoff_.load(std::memory_order_relaxed);
     // Sweep when the cutoff just tightened (fresh work) OR the previous sweep at
@@ -1778,12 +1836,24 @@ void HighsMipSolverData::backgroundProbeLoop(HighsDomain& dom,
         lp.setSideThreadProofContext(proof_baseline, cutoff);
       double sweep_lb = -kHighsInf;
       std::vector<ProbeProof> sweep_proofs;
+      // First sweep: spawn-time value order. Re-sweeps: descending best-z.
+      const std::vector<size_t>* use_order = &order;
+      if (zorder_on && sweeps_done > 0) {
+        zorder = order;
+        std::stable_sort(zorder.begin(), zorder.end(),
+                         [&](size_t a, size_t b) {
+                           return pair_z[a] > pair_z[b];
+                         });
+        use_order = &zorder;
+      }
       const bool proved =
-          probePass(dom, &lp, cutoff, order, stall_limit, bgprobe_cancel_,
+          probePass(dom, &lp, cutoff, *use_order, stall_limit, bgprobe_cancel_,
                     /*seed_pseudocost=*/false,
                     /*force_row_pins=*/true, found, stream,
                     rootlb_on ? &sweep_lb : nullptr,
-                    (dualproof_on && proof_baseline) ? &sweep_proofs : nullptr);
+                    (dualproof_on && proof_baseline) ? &sweep_proofs : nullptr,
+                    zorder_on ? &pair_z : nullptr);
+      ++sweeps_done;
       // Publish the by-products: monotone atomic max for the bound, the
       // shared queue (with a total cap) for the proofs.
       if (sweep_lb > -kHighsInf) {
