@@ -398,3 +398,14 @@ below are the FUTURE ideas the review surfaced, parked here to pick up later.
   short TL, metric = root incumbent at 3s + downstream tree size. Skip
   greedy (exact follower LP, wrong space) and FJ (cuts auto-satisfied at
   its targets; guidance value unclear, row cost real).
+
+  Pickup-list status 2026-07-17: root-LB harvest and dual-proof harvest are
+  BUILT (commit "probe by-products", HBS_PROBE_ROOTLB / HBS_PROBE_DUALPROOF
+  default on). Measured: neutral on the solved canaries -- on dense KKT the
+  infinite dual bounds decline every proof globalization and the harvested
+  LB equals the root LP bound (structural, expected); active on the
+  row-pair family (bmilplib_410_8: 150 proofs -> 150 tightenings, LB =
+  optimum) and positive-leaning on tree-50 at 60s (incumbent 28 vs 31,
+  single rep). The proofs' reach grows wherever finite dual bounds exist --
+  re-test after any finite-lambda-bounds work (the interdiction lever from
+  the pair-release notes).
