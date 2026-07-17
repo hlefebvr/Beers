@@ -2055,17 +2055,24 @@ double HighsMipSolverData::backgroundProbeDrainByproducts(
 HighsInt HighsMipSolverData::complementarityRootProbe(
     HighsLpRelaxation* rootlp) {
   const int mode = complProbeMode();
-  // For j>=2 the background side-probe owns complementarity probing by default,
-  // so skip the serial root probe: it otherwise blocks the root ~5s while the
-  // tree waits. The side probe front-loads the same fixings concurrently at the
-  // first sync barriers instead. Force the blocking serial probe back on with
-  // HIGHS_COMPL_PROBE_SERIAL=1 -- its root fixings also steer the search onto the
-  // exact optimum (the side-probe path is gap-optimal, within mip_rel_gap).
-  static const bool force_serial = [] {
+  // SERIAL-FIRST (default since 2026-07-17, measured across 14 instances /
+  // all families at j1/j2): the serial root probe runs at every thread
+  // count, and at j>=2 the background side-probe then owns the mid-search
+  // re-sweeps (it starts after root eval regardless, sees the serial
+  // fixings in its spawn snapshot, and re-arms on incumbent improvement).
+  // Rationale: the first-crossing + DECPROP levers collapsed the blocking
+  // pass cost that motivated bg-only probing (xu800 212s -> 13s), while
+  // bg-only probing let the tree start un-fixed and inflated it on every
+  // probe-decisive instance (bmilplib_410_8 3 -> 185 nodes, general20-9
+  // 187 -> 550, xu600 21 -> 215, xu800 194 -> 432 + ~28% wall, xu1000 95
+  // -> 288); serial-first matched or beat bg-only wall on 12/14 and even
+  // sharpened xu800 to the exact optimum. HIGHS_COMPL_PROBE_SERIAL=0
+  // restores bg-only probing (A/B); =1 forces serial (now redundant).
+  static const bool serial_first = [] {
     const char* p = std::getenv("HIGHS_COMPL_PROBE_SERIAL");
-    return p && std::atoi(p) != 0;
+    return !p || std::atoi(p) != 0;
   }();
-  if (complementarityBackgroundEnabled() && !force_serial) return 0;
+  if (complementarityBackgroundEnabled() && !serial_first) return 0;
   // Cumulative wall-clock budget (seconds) across all probe passes of a
   // run: probing re-fires on every incumbent improvement, and a single
   // pass is O(pairs) domain propagations plus warm-started LP re-solves.
