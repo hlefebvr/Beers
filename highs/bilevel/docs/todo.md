@@ -409,3 +409,27 @@ below are the FUTURE ideas the review surfaced, parked here to pick up later.
   single rep). The proofs' reach grows wherever finite dual bounds exist --
   re-test after any finite-lambda-bounds work (the interdiction lever from
   the pair-release notes).
+
+  Investigation 2026-07-17 (depth-2 / re-fire order / xu leftovers):
+  * depth-2 no-good promotion: NO-GO. Measured with HBS_PROBE_DEPTH2=40 +
+    DEPTH3=25: interdiction55-10, K5030, tree-50 have ZERO 2- or 3-conflicts
+    (0/780 doubles, 0/2300 triples, across every restart; tree's full-commit
+    ceiling sits exactly at the stratcuts root closure 17.91). Conflicts are
+    abundant only on xu600 (246/780) and bmilplib_410_8 (397-724/780) --
+    families the single-side cascade already crushes. Keep the diagnostic;
+    revisit only if some family shows doubles-without-singles (general30-*
+    untested).
+  * budget-bite pass1 / iter-cap / redcost pre-screen: OBSOLETE. xu1000-1
+    post-lever: probe ON 148.5s/95 nodes (pass 44.1s, 349 fixings) vs OFF
+    233.1s/893 nodes -- the pre-lever net-loss case is gone.
+  * NEW: probe-pass "other" overhead = 53% of pass wall on xu (23.2s/44.1s
+    on xu1000, 12.6s/22.8s on xu800; LP only 47%, prop 0%). Candidates:
+    dom.changeBound/backtrack incremental row-activity updates over dense
+    KKT columns (2 forces + backtracks per pair eval), flushDomain changed-
+    col scans, applyDecision propagation. Profile before optimizing.
+  * re-fire ordering: build Z-HISTORY ordering instead of branching
+    pseudocosts (racy for the bg thread, and pseudocost variants measured
+    negative for branching): store per-pair best z of the last sweep
+    (thread-private), re-sweep in descending-z order and screen out pairs
+    far below the cutoff unless never evaluated. Targets measured re-sweep
+    waste (xu800 follow-up sweeps: 588 evals/11 finds, then 252/0 twice).
