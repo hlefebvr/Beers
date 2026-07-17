@@ -27,8 +27,8 @@ main(int argc, char** argv)
 {
   using Real            = double;
   using Problem         = highs::bilevel::core::KktReformulation;
-  using Solver          = highs::bilevel::core::HiGHS_Bilevel_Solver;
-  using File_Handling   = highs::bilevel::util::File_Handling;
+  using Solver          = highs::bilevel::core::HiGHSBilevelSolver;
+  using FileHandling   = highs::bilevel::util::FileHandling;
   using RelaxationMode  = highs::bilevel::core::RelaxationMode;
 
   const option long_opts[] = {
@@ -185,8 +185,8 @@ main(int argc, char** argv)
 
   try
     {
-      std::string mps = File_Handling::get_mps_filename(instance_path);
-      std::string aux = File_Handling::get_aux_filename(instance_path);
+      std::string mps = FileHandling::get_mps_filename(instance_path);
+      std::string aux = FileHandling::get_aux_filename(instance_path);
       Problem problem(mps, aux, relaxation);
       Solver  solver(problem);
 
@@ -247,7 +247,7 @@ main(int argc, char** argv)
           }
       }
     }
-  catch (const highs::bilevel::util::Default_Exception& e)
+  catch (const highs::bilevel::util::DefaultException& e)
     {
       std::cerr << "\nEXCEPTION IN " << e.where() << ": " << e.message()
                 << "\n\n";

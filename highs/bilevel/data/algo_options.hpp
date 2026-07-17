@@ -1,6 +1,6 @@
 // -----------------------------------------------------------------------------
 /// @file
-/// @brief   Algorithmic Options for bilevel Solvers with a member Solver_Options.
+/// @brief   Algorithmic Options for bilevel Solvers with a member SolverOptions.
 ///
 /// @author  Martin Schmidt
 /// @author  Thomas Kleinert
@@ -25,7 +25,7 @@ namespace highs::bilevel
   {
 
     template<typename T_Real, typename T_IntValue, typename T_Count, typename T_Solver_Options, typename T_This>
-    class Algo_Options
+    class AlgoOptions
     {
     public:
 
@@ -34,31 +34,31 @@ namespace highs::bilevel
       using Real           = T_Real;
       using IntValue       = T_IntValue;
       using Count          = T_Count;
-      using Solver_Options = T_Solver_Options;
+      using SolverOptions = T_Solver_Options;
 
-      using This_Type = T_This; //< used to indicate the return type of setters
+      using ThisType = T_This; //< used to indicate the return type of setters
       //@}
 
 
 
       /** Constructor. */
-      Algo_Options():
+      AlgoOptions():
 	solver_options_()
       {}
 
       /**
        * @brief  Initialize algorithmic options etc.
        */
-      This_Type& reset() {solver_options_.reset(); return *derived(); }
+      ThisType& reset() {solver_options_.reset(); return *derived(); }
 
-      /** @name getter for Solver_Options. */
-      // this disallows to change the Options by getting the Solver_Options
-      // and changing those, so changes to Solver_Options should be taken
+      /** @name getter for SolverOptions. */
+      // this disallows to change the Options by getting the SolverOptions
+      // and changing those, so changes to SolverOptions should be taken
       // through the Options setters
-      const Solver_Options& solver_options() const { return solver_options_; }
+      const SolverOptions& solver_options() const { return solver_options_; }
 
 
-      /** @name  Wrapped getter methods for Solver_Options. */
+      /** @name  Wrapped getter methods for SolverOptions. */
       //@{
       Real      cuts_factor()         const { return solver_options_.cuts_factor(); }
       Real 	int_feas_tol()        const { return solver_options_.int_feas_tol(); }
@@ -74,58 +74,58 @@ namespace highs::bilevel
       IntValue 	heuristic_node_freq() const { return solver_options_.heuristic_node_freq(); }
       //@}
 
-      /** @name  setter for Solver_Options. */
-      This_Type& solver_options(const Solver_Options& solver_options)
+      /** @name  setter for SolverOptions. */
+      ThisType& solver_options(const SolverOptions& solver_options)
       { solver_options_ = solver_options; return *derived(); }
 
-      /** @name  Wrapped setter methods for Solver_Options. */
+      /** @name  Wrapped setter methods for SolverOptions. */
       //@{
-      This_Type& cuts_factor(const Real& cuts_factor)
+      ThisType& cuts_factor(const Real& cuts_factor)
       { solver_options_.cuts_factor(cuts_factor); return *derived(); }
 
-      This_Type& int_feas_tol(const Real& int_feas_tol)
+      ThisType& int_feas_tol(const Real& int_feas_tol)
       { solver_options_.int_feas_tol(int_feas_tol); return *derived(); }
 
-      This_Type& feasibility_tol(const Real& feas_tol)
+      ThisType& feasibility_tol(const Real& feas_tol)
       { solver_options_.feasibility_tol(feas_tol); return *derived(); }
 
-      This_Type& heuristic_time_perc(const Real& heur_perc)
+      ThisType& heuristic_time_perc(const Real& heur_perc)
       { solver_options_.heuristic_time_perc(heur_perc); return *derived(); }
 
-      This_Type& pre_sos1_bigM(const Real& bigM)
+      ThisType& pre_sos1_bigM(const Real& bigM)
       { solver_options_.pre_sos1_bigM(bigM); return *derived(); }
 
-      This_Type& presolve(const IntValue& presolve)
+      ThisType& presolve(const IntValue& presolve)
       { solver_options_.presolve(presolve); return *derived(); }
 
-      This_Type& node_presolve(const IntValue& node_presolve)
+      ThisType& node_presolve(const IntValue& node_presolve)
       { solver_options_.node_presolve(node_presolve); return *derived(); }
 
-      This_Type& repeat_presolve(const IntValue& repeat_presolve)
+      ThisType& repeat_presolve(const IntValue& repeat_presolve)
       { solver_options_.repeat_presolve(repeat_presolve); return *derived(); }
 
-      This_Type& num_threads(const IntValue& num_threads)
+      ThisType& num_threads(const IntValue& num_threads)
       { solver_options_.num_threads(num_threads); return *derived(); }
 
-      This_Type& numeric_focus(const IntValue& num_focus)
+      ThisType& numeric_focus(const IntValue& num_focus)
       { solver_options_.numeric_focus(num_focus); return *derived(); }
 
-      This_Type& mip_focus(const IntValue& mip_focus)
+      ThisType& mip_focus(const IntValue& mip_focus)
       { solver_options_.mip_focus(mip_focus); return *derived(); }
 
-      This_Type& heuristic_node_freq(const IntValue& heur_freq)
+      ThisType& heuristic_node_freq(const IntValue& heur_freq)
       { solver_options_.heuristic_node_freq(heur_freq); return *derived(); }
       //@}
 
     private:
 
-      /** @brief  Cast Algo_Options *this to This_Type *this */
-      This_Type* derived() { return static_cast<This_Type*>(this); }
+      /** @brief  Cast AlgoOptions *this to ThisType *this */
+      ThisType* derived() { return static_cast<ThisType*>(this); }
 
-      // Solver_Options with config for the MIP solver.
-      Solver_Options solver_options_;
+      // SolverOptions with config for the MIP solver.
+      SolverOptions solver_options_;
 
-    }; // class Solver_Options
+    }; // class SolverOptions
 
   } // namespace util
 

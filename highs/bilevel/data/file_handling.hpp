@@ -26,16 +26,16 @@ namespace highs::bilevel
   namespace util
   {
     /**
-     * @struct  File_Handling.
+     * @struct  FileHandling.
      * @brief   Basic file handling class.
      */
-    struct File_Handling
+    struct FileHandling
     {
 
       /**
        *  @brief  Delete empty constructor.
        */
-      File_Handling() = delete;
+      FileHandling() = delete;
 
       static
       void
@@ -113,7 +113,7 @@ namespace highs::bilevel
 	return aux_filename;
       }
 
-    }; // struct File_Handling
+    }; // struct FileHandling
 
   } // namespace util
 

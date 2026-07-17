@@ -47,8 +47,8 @@ namespace highs::bilevel
   {
     namespace greedy
     {
-      template<class T_Instance_Data>
-      class Bilevel_Greedy
+      template<class TInstanceData>
+      class BilevelGreedy
       {
       public:
         using Real     = double;
@@ -56,8 +56,8 @@ namespace highs::bilevel
         using Count    = int;
         using IntValue = int;
 
-        Bilevel_Greedy(const Highs& src,
-                       const T_Instance_Data& data)
+        BilevelGreedy(const Highs& src,
+                       const TInstanceData& data)
           : data_(data)
         {
           ok_ = detect(src);
@@ -280,13 +280,13 @@ namespace highs::bilevel
         build_follower(const Highs& src)
         {
           foll_.reset(new Highs()); ::highs::bilevel::util::hgs_init(*foll_);
-          ::highs::bilevel::util::hgs_param(*foll_, highs::bilevel::util::Solver_Int_Param::OUTPUT_FLAG,
+          ::highs::bilevel::util::hgs_param(*foll_, highs::bilevel::util::SolverIntParam::OUTPUT_FLAG,
                         IntValue(0), false);
-          ::highs::bilevel::util::hgs_param(*foll_, highs::bilevel::util::Solver_Int_Param::PRESOLVE,
+          ::highs::bilevel::util::hgs_param(*foll_, highs::bilevel::util::SolverIntParam::PRESOLVE,
                         IntValue(0), false);
           // single-threaded: greedy may run concurrently with PADM's root
           // portfolio, so keep its tiny LP off the shared work-stealing pool
-          ::highs::bilevel::util::hgs_param(*foll_, highs::bilevel::util::Solver_Int_Param::NUM_THREADS,
+          ::highs::bilevel::util::hgs_param(*foll_, highs::bilevel::util::SolverIntParam::NUM_THREADS,
                         IntValue(1), false);
 
           // d_l is stored in MAX convention (the follower maximizes d_l^T y,
@@ -368,7 +368,7 @@ namespace highs::bilevel
             }
           ::highs::bilevel::util::hgs_update(*foll_);
           ::highs::bilevel::util::hgs_optimize(*foll_);
-          if (::highs::bilevel::util::hgs_status(*foll_) != MIP_Solver_Exit_Code::OPTIMAL)
+          if (::highs::bilevel::util::hgs_status(*foll_) != MIPSolverExitCode::OPTIMAL)
             return false;
 
           foll_out.assign(data_.ll_num_primal_vars, Real(0));
@@ -443,20 +443,20 @@ namespace highs::bilevel
             }
         }
 
-        struct UL_Row
+        struct ULRow
         {
           char sense = '<';
           Real rhs = Real(0);
           std::vector<std::pair<Index, Real>> terms;   // global col, coeff
         };
 
-        const T_Instance_Data& data_;
+        const TInstanceData& data_;
         bool ok_ = false;
         std::vector<Index> cand_;               // finitely-bounded leader cols
         std::vector<bool>  is_integer_;         // per UL column (declared)
         std::vector<Real>  lb_, ub_;           // UL column bounds
         std::unique_ptr<Highs> foll_;
-        std::vector<UL_Row> ul_rows_;
+        std::vector<ULRow> ul_rows_;
         std::vector<Real> ul_obj_;
 
         std::vector<Real> best_primal_;

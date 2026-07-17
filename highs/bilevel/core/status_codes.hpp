@@ -12,7 +12,7 @@ namespace highs::bilevel
 {
   namespace core
   {
-    enum class Status_Code : int
+    enum class StatusCode : int
     {
       INPROGRESS           = 0,
       OPTIMAL              = 1,

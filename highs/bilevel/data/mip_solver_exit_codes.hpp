@@ -18,7 +18,7 @@
 namespace highs::bilevel
 {
   /// Exit codes
-  enum class MIP_Solver_Exit_Code : unsigned int
+  enum class MIPSolverExitCode : unsigned int
   {
     LOADED,
     OPTIMAL,
@@ -37,7 +37,7 @@ namespace highs::bilevel
     USER_OBJ_LIMIT,
     OUT_OF_MEMORY
 
-  }; // MIP_Solver_Exit_Code
+  }; // MIPSolverExitCode
 
 } // namespace highs::bilevel
 

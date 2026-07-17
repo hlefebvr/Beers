@@ -1,7 +1,7 @@
 // -----------------------------------------------------------------------------
 /// @file
 /// @brief  Loads a bilevel instance in MPS+AUX format directly into an
-///         Instance_Data (parse aux + read MPS + resolve names to indices).
+///         InstanceData (parse aux + read MPS + resolve names to indices).
 ///
 /// @author  Martin Schmidt
 /// @author  Thomas Kleinert
@@ -41,7 +41,7 @@ namespace highs::bilevel
     /**
      * @brief Provides all model data of a bilevel problem given in MPS-AUX format.
      */
-    class Instance_Loader
+    class InstanceLoader
     {
     public:
 
@@ -54,21 +54,21 @@ namespace highs::bilevel
       using Dimension = int;
       using Count     = int;
 
-      using Real_Vector   = std::vector<double>;
-      using Index_Vector  = std::vector<int>;
-      using Char_Vector   = std::vector<char>;
-      using String_Vector = std::vector<std::string>;
+      using RealVector   = std::vector<double>;
+      using IndexVector  = std::vector<int>;
+      using CharVector   = std::vector<char>;
+      using StringVector = std::vector<std::string>;
 
-      using Sparse_Vector   = highs::bilevel::util::Sparse_Vector<double, int, int>;
-      using Sparse_Matrix   = highs::bilevel::util::Sparse_Matrix<double, int, int>;
-      using Variable_Vector = highs::bilevel::util::Variable_Vector<double, int, int>;
+      using SparseVector   = highs::bilevel::util::SparseVector<double, int, int>;
+      using SparseMatrix   = highs::bilevel::util::SparseMatrix<double, int, int>;
+      using VariableVector = highs::bilevel::util::VariableVector<double, int, int>;
 
-      using Instance_Data = highs::bilevel::util::Instance_Data<double, int, int>;
+      using InstanceData = highs::bilevel::util::InstanceData<double, int, int>;
       //@}
 
-      Instance_Loader() {};
+      InstanceLoader() {};
 
-      Instance_Loader(const std::string& mps_filename,
+      InstanceLoader(const std::string& mps_filename,
 			   const std::string& aux_filename)
 	: mps_model_(),
 	  num_vars_(0),
@@ -95,7 +95,7 @@ namespace highs::bilevel
       /**
        *  @brief This method casts all relevant data into a struct and returns it.
        */
-      Instance_Data
+      InstanceData
       get_instance_data()
       {
 	get_aux_data();
@@ -133,7 +133,7 @@ namespace highs::bilevel
       void
       get_aux_data()
       {
-	util::AUX_File_Parser<Real, IntValue, Dimension, Count>::parse_aux_file(
+	util::AUXFileParser<Real, IntValue, Dimension, Count>::parse_aux_file(
 	  aux_filename_, ll_num_vars_, ll_num_constrs_, ll_var_names_,
 	  ll_constr_names_, ll_obj_coeffs_, ll_obj_sense_);
       }
@@ -161,9 +161,9 @@ namespace highs::bilevel
 	    auto it = var_name_to_idx.find(name);
 	    if (it == var_name_to_idx.end())
 	      {
-		std::string e_where("Instance_Loader");
+		std::string e_where("InstanceLoader");
 		std::string e_msg = std::string("Lower-level variable name not found in instance: ") + name;
-		throw highs::bilevel::util::Default_Exception(e_where, e_msg);
+		throw highs::bilevel::util::DefaultException(e_where, e_msg);
 	      }
 	    var_idx_coeff.push_back(std::make_pair(it->second, ll_obj_coeffs_[pos]));
 	  }
@@ -188,9 +188,9 @@ namespace highs::bilevel
 	    auto it = constr_name_to_idx.find(name);
 	    if (it == constr_name_to_idx.end())
 	      {
-		std::string e_where("Instance_Loader");
+		std::string e_where("InstanceLoader");
 		std::string e_msg = std::string("Lower-level constraint name not found in instance: ") + name;
-		throw highs::bilevel::util::Default_Exception(e_where, e_msg);
+		throw highs::bilevel::util::DefaultException(e_where, e_msg);
 	      }
 	    ll_orig_constrs_idxs_.push_back(it->second);
 	  }
@@ -302,10 +302,10 @@ namespace highs::bilevel
       /**
        *  @brief Construct and return a map that orders variables (first upper, then lower level)
        */
-      Index_Vector
+      IndexVector
       get_variable_index_conversion_map()
       {
-	Index_Vector orig_var_idxs_to_ordered_var_idxs(num_vars_);
+	IndexVector orig_var_idxs_to_ordered_var_idxs(num_vars_);
 
 	Index ul_ordered_var_idx = 0; // initial ul_ordered_idx
 	Index ll_ordered_var_idx = ul_num_vars_; // initial ll_ordered_idx
@@ -347,10 +347,10 @@ namespace highs::bilevel
       /**
        *  @brief Construct and return a map that orders constraint (first upper, then lower level)
        */
-      Index_Vector
+      IndexVector
       get_constraint_index_conversion_map()
       {
-	Index_Vector orig_constraint_idxs_to_ordered_constraint_idxs(num_constrs_);
+	IndexVector orig_constraint_idxs_to_ordered_constraint_idxs(num_constrs_);
 
 	Index ul_ordered_constraint_idx = 0; // initial ul_ordered_idx
 	Index ll_ordered_constraint_idx = ul_num_constrs_; // initial ll_ordered_idx
@@ -469,8 +469,8 @@ namespace highs::bilevel
 
 	    /// read out the constraint
 	    /// set up variable vectors and coefficient vectors
-	    Index_Vector orig_var_idxs(num_nz);
-	    Real_Vector coeffs(num_nz);
+	    IndexVector orig_var_idxs(num_nz);
+	    RealVector coeffs(num_nz);
 	    /// get constraint, i.e., fill arrays
 	    ::highs::bilevel::util::hgs_lhs(mps_model_, orig_constraint_idx, num_nz, orig_var_idxs, coeffs);
 
@@ -581,11 +581,11 @@ namespace highs::bilevel
 	Count num_qnzs = ::highs::bilevel::util::hgs_num_qnzs(mps_model_);
 
 	// build vectors of appropriate size
-	Index_Vector col_var_idxs(num_qnzs);
-	Index_Vector row_var_idxs(num_qnzs);
+	IndexVector col_var_idxs(num_qnzs);
+	IndexVector row_var_idxs(num_qnzs);
 
 	// fill vectors, i.e., get coeffs
-	Real_Vector coeffs = ::highs::bilevel::util::hgs_qobj_coeffs(mps_model_, num_qnzs, col_var_idxs, row_var_idxs);
+	RealVector coeffs = ::highs::bilevel::util::hgs_qobj_coeffs(mps_model_, num_qnzs, col_var_idxs, row_var_idxs);
 
 	// get optimization sense
 	int model_sense = ::highs::bilevel::util::hgs_model_sense(mps_model_);
@@ -623,11 +623,11 @@ namespace highs::bilevel
 	    ::highs::bilevel::util::hgs_qconstr_num_nz(mps_model_, q_const_idx, num_lnz, num_qnz);
 	    // ensure that QC holds no linear terms
 	    ensure(num_lnz == 0);
-	    Index_Vector l_var_idxs(num_lnz);
-	    Real_Vector l_coeffs(num_lnz);
-	    Index_Vector q_row_var_idxs(num_qnz);
-	    Index_Vector q_col_var_idxs(num_qnz);
-	    Real_Vector q_coeffs(num_qnz);
+	    IndexVector l_var_idxs(num_lnz);
+	    RealVector l_coeffs(num_lnz);
+	    IndexVector q_row_var_idxs(num_qnz);
+	    IndexVector q_col_var_idxs(num_qnz);
+	    RealVector q_coeffs(num_qnz);
 
 	    // according to the input format, the sense of the qc is always ">"
 	    ensure(::highs::bilevel::util::hgs_qcsense(mps_model_, q_const_idx) == ::highs::bilevel::util::hgs_greater_equal());
@@ -667,7 +667,7 @@ namespace highs::bilevel
       cu_du()
       {
 	IntValue ul_obj_sense = ::highs::bilevel::util::hgs_model_sense(mps_model_);
-	Real_Vector coeffs = ::highs::bilevel::util::hgs_obj_coeffs(mps_model_, num_vars_);
+	RealVector coeffs = ::highs::bilevel::util::hgs_obj_coeffs(mps_model_, num_vars_);
 	for (Index orig_var_idx = 0; orig_var_idx < num_vars_; ++orig_var_idx)
 	  {
 	    Index ordered_var_idx = orig_var_idx_to_ordered_var_idx_[orig_var_idx];
@@ -711,11 +711,11 @@ namespace highs::bilevel
        *  @brief  Helper function to factorize quadratic Highs expression to matrix conversion
        */
       void
-      quadratic_expression_to_matrices(Sparse_Matrix& x_mat,
-					 Sparse_Matrix& y_mat,
-					 Index_Vector& col_var_idxs,
-					 Index_Vector& row_var_idxs,
-					 Real_Vector& coeffs,
+      quadratic_expression_to_matrices(SparseMatrix& x_mat,
+					 SparseMatrix& y_mat,
+					 IndexVector& col_var_idxs,
+					 IndexVector& row_var_idxs,
+					 RealVector& coeffs,
 					 IntValue sense)
       {
 
@@ -769,8 +769,8 @@ namespace highs::bilevel
       //@{
       // The product is built directly into result_; the fields below are
       // references INTO it, so the parse steps write straight into the
-      // Instance_Data -- no separate mirror storage, no wholesale copy.
-      Instance_Data result_;
+      // InstanceData -- no separate mirror storage, no wholesale copy.
+      InstanceData result_;
 
       std::string mps_filename_;
       std::string aux_filename_;
@@ -786,42 +786,42 @@ namespace highs::bilevel
       Dimension& ll_num_complementarities_ = result_.ll_num_complementarities;
 
       // stuff for index conversion
-      Index_Vector ll_orig_vars_idxs_;   //< ll var indices (sorted, resolved from aux names)
-      String_Vector ll_var_names_;      //< ll var names from aux (used until resolved)
-      String_Vector ll_constr_names_;   //< ll constraint names from aux (used until resolved)
-      Index_Vector orig_var_idx_to_ordered_var_idx_;
-      Index_Vector ll_orig_constrs_idxs_; //< ll constraint indices (sorted, resolved from aux names)
-      Index_Vector orig_constraint_idx_to_ordered_constraint_idx_;
+      IndexVector ll_orig_vars_idxs_;   //< ll var indices (sorted, resolved from aux names)
+      StringVector ll_var_names_;      //< ll var names from aux (used until resolved)
+      StringVector ll_constr_names_;   //< ll constraint names from aux (used until resolved)
+      IndexVector orig_var_idx_to_ordered_var_idx_;
+      IndexVector ll_orig_constrs_idxs_; //< ll constraint indices (sorted, resolved from aux names)
+      IndexVector orig_constraint_idx_to_ordered_constraint_idx_;
 
       // lower level objective things
-      Real_Vector ll_obj_coeffs_;
+      RealVector ll_obj_coeffs_;
       IntValue ll_obj_sense_;
 
       // vectors for ll variable bounds
-      Index_Vector& ul_var_with_lb_idxs_ = result_.ul_var_with_lb_idxs;
-      Index_Vector& ul_var_with_ub_idxs_ = result_.ul_var_with_ub_idxs;
-      Index_Vector& ll_var_with_lb_idxs_ = result_.ll_var_with_lb_idxs;
-      Index_Vector& ll_var_with_ub_idxs_ = result_.ll_var_with_ub_idxs;
+      IndexVector& ul_var_with_lb_idxs_ = result_.ul_var_with_lb_idxs;
+      IndexVector& ul_var_with_ub_idxs_ = result_.ul_var_with_ub_idxs;
+      IndexVector& ll_var_with_lb_idxs_ = result_.ll_var_with_lb_idxs;
+      IndexVector& ll_var_with_ub_idxs_ = result_.ll_var_with_ub_idxs;
 
       // all matrices and vectors
-      Sparse_Matrix& Hu_ = result_.Hu;
-      Sparse_Matrix& Gu_ = result_.Gu;
-      Sparse_Matrix& Hl_ = result_.Hl;
-      Sparse_Matrix& Gl_ = result_.Gl;
-      Sparse_Vector& cu_ = result_.cu;
-      Sparse_Vector& du_ = result_.du;
-      Sparse_Vector& cl_ = result_.cl;
-      Sparse_Vector& dl_ = result_.dl;
-      Sparse_Matrix& A_ = result_.A;
-      Sparse_Matrix& B_ = result_.B;
-      Sparse_Vector& a_ = result_.a;
-      Sparse_Matrix& C_ = result_.C;
-      Sparse_Matrix& D_ = result_.D;
-      Sparse_Vector& b_ = result_.b;
+      SparseMatrix& Hu_ = result_.Hu;
+      SparseMatrix& Gu_ = result_.Gu;
+      SparseMatrix& Hl_ = result_.Hl;
+      SparseMatrix& Gl_ = result_.Gl;
+      SparseVector& cu_ = result_.cu;
+      SparseVector& du_ = result_.du;
+      SparseVector& cl_ = result_.cl;
+      SparseVector& dl_ = result_.dl;
+      SparseMatrix& A_ = result_.A;
+      SparseMatrix& B_ = result_.B;
+      SparseVector& a_ = result_.a;
+      SparseMatrix& C_ = result_.C;
+      SparseMatrix& D_ = result_.D;
+      SparseVector& b_ = result_.b;
 
       // aditional stuff for variables and constraints
-      Variable_Vector& var_vector_ = result_.primal_vars;
-      Char_Vector& constraint_sense_ = result_.constraint_sense;
+      VariableVector& var_vector_ = result_.primal_vars;
+      CharVector& constraint_sense_ = result_.constraint_sense;
 
       // some more statistics
       Dimension& ul_num_integer_vars_ = result_.ul_num_integer_vars;
@@ -834,7 +834,7 @@ namespace highs::bilevel
       Real& max_ub_linking_vars_ = result_.max_ub_linking_vars;
       //@}
 
-    }; // class Instance_Loader
+    }; // class InstanceLoader
 
   } // namespace util
 } // namespace highs::bilevel

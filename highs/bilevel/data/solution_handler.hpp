@@ -34,7 +34,7 @@ namespace highs::bilevel
     /**
      * @brief  Static solution handling class.
      */
-    struct Solution_Handler
+    struct SolutionHandler
     {
 
       /** @name  Type definitions. */
@@ -45,17 +45,17 @@ namespace highs::bilevel
       using Dimension = int;
       using Count     = int;
 
-      using Real_Vector  = std::vector<double>;
-      using Index_Vector = std::vector<int>;
-      using Char_Vector  = std::vector<char>;
+      using RealVector  = std::vector<double>;
+      using IndexVector = std::vector<int>;
+      using CharVector  = std::vector<char>;
 
-      using Instance_Data = highs::bilevel::util::Instance_Data<double, int, int>;
+      using InstanceData = highs::bilevel::util::InstanceData<double, int, int>;
       //@}
 
       /**
        *  @brief  Delete empty constructor.
        */
-      Solution_Handler() = delete;
+      SolutionHandler() = delete;
 
 
       /**
@@ -63,16 +63,16 @@ namespace highs::bilevel
        */
       static
       void
-      solution(Real_Vector& solution,
+      solution(RealVector& solution,
 	       Highs& model,
-	       const Instance_Data& data,
+	       const InstanceData& data,
 	       IntValue solution_number=0, // solution number
 	       bool polish=true,
 	       Real int_feas_tol=1e-5,
 	       Real feasibility_tol=1e-6,
 	       Real bound_polishing_tol=1e-12)
       {
-	::highs::bilevel::util::hgs_param(model, Solver_Int_Param::SOLUTION_NUMBER, solution_number, false);
+	::highs::bilevel::util::hgs_param(model, SolverIntParam::SOLUTION_NUMBER, solution_number, false);
 
 	// query solution from the Highs model
 	for (Index idx = 0; idx < ::highs::bilevel::util::hgs_num_vars(model); ++idx)
@@ -151,8 +151,8 @@ namespace highs::bilevel
        */
       static
       Real
-      strong_duality_error(const Instance_Data& data,
-			   const Real_Vector& solution,
+      strong_duality_error(const InstanceData& data,
+			   const RealVector& solution,
 			   Index first_dual_var_idx)
       {
       	Real strong_duality_error = 0;
@@ -232,8 +232,8 @@ namespace highs::bilevel
        */
       static
       Real
-      lower_level_objective_value(const Instance_Data& data,
-				  const Real_Vector& solution)
+      lower_level_objective_value(const InstanceData& data,
+				  const RealVector& solution)
       {
 	Real lower_level_obj_val = 0;
 
@@ -256,7 +256,7 @@ namespace highs::bilevel
       } // lower_level_objective_value
       //@} // solution evaluation methods.
 
-    }; // struct Solution_Handler
+    }; // struct SolutionHandler
 
   } // namespace util
 } // namespace highs::bilevel

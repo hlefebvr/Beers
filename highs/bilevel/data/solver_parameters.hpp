@@ -18,7 +18,7 @@ namespace highs::bilevel
   namespace util
   {
     // Integer valued parameters
-    enum class Solver_Int_Param: unsigned int
+    enum class SolverIntParam: unsigned int
       {
        OUTPUT_FLAG,
        OUTPUT_INTERVAL,
@@ -36,9 +36,9 @@ namespace highs::bilevel
        NODE_LIMIT,
        NONCONVEX_Q,
        LP_METHOD,   // 0 = automatic, 1 = primal simplex, 2 = dual simplex, 3 = barrier
-      }; // Solver_Int_Param
+      }; // SolverIntParam
 
-    enum class Solver_Real_Param: unsigned int
+    enum class SolverRealParam: unsigned int
       {
        TIME_LIMIT,
        CUTS_FACTOR,
@@ -48,7 +48,7 @@ namespace highs::bilevel
        PRESOLVE_SOS1_BIGM,
        BEST_OBJ_STOP,
        CUTOFF,
-      }; // Solver_Real_Param
+      }; // SolverRealParam
   } // namespace util
 } // namespace highs::bilevel
 

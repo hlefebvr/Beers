@@ -24,29 +24,29 @@ namespace highs::bilevel
   namespace core
   {
     /**
-     * @class HiGHS_Bilevel_Solver
+     * @class HiGHSBilevelSolver
      * @brief Delegates complementarity B&B entirely to HiGHS's MIP engine.
      */
-    class HiGHS_Bilevel_Solver
+    class HiGHSBilevelSolver
     {
     public:
       using Problem = KktReformulation;
       using Options = core::Options<double, int>;
-      using Visitor = Default_Visitor;
+      using Visitor = DefaultVisitor;
 
       using Real    = typename Problem::Real;
       using Index   = typename Problem::Index;
       using Count   = typename Problem::Count;
 
-      using Real_Vector  = typename Problem::Real_Vector;
-      using Index_Vector = typename Problem::Index_Vector;
+      using RealVector  = typename Problem::RealVector;
+      using IndexVector = typename Problem::IndexVector;
 
-      using Time_Point    = std::chrono::time_point<std::chrono::system_clock>;
-      using Time_Duration = std::chrono::duration<Real>;
+      using TimePoint    = std::chrono::time_point<std::chrono::system_clock>;
+      using TimeDuration = std::chrono::duration<Real>;
 
-      explicit HiGHS_Bilevel_Solver(Problem& problem)
+      explicit HiGHSBilevelSolver(Problem& problem)
         : problem_(problem)
-        , status_(Status_Code::INPROGRESS)
+        , status_(StatusCode::INPROGRESS)
         , incumbent_(std::numeric_limits<Real>::infinity())
         , best_bound_(-std::numeric_limits<Real>::infinity())
         , nodes_explored_(0)
@@ -54,8 +54,8 @@ namespace highs::bilevel
         , total_time_(0.0)
       {}
 
-      HiGHS_Bilevel_Solver() = delete;
-      HiGHS_Bilevel_Solver(const HiGHS_Bilevel_Solver&) = delete;
+      HiGHSBilevelSolver() = delete;
+      HiGHSBilevelSolver(const HiGHSBilevelSolver&) = delete;
 
       void
       solve(const Options& options, Visitor& visitor)
@@ -204,7 +204,7 @@ namespace highs::bilevel
         // warm-started from the root LP point; the manager injects the best
         // candidate as a first incumbent for the B&B.
         {
-          typename Problem::Padm_Root_Options padm_opts;
+          typename Problem::PadmRootOptions padm_opts;
           padm_opts.mode            = options.padm_mode();
           padm_opts.initial_penalty = options.padm_penalty();
           padm_opts.time_limit      = options.padm_time_limit();
@@ -234,25 +234,25 @@ namespace highs::bilevel
 
       // ---- Accessors for visitor ----
 
-      Status_Code status_code()         const { return status_; }
+      StatusCode status_code()         const { return status_; }
       Real        incumbent()           const { return incumbent_; }
       Real        best_bound()          const { return best_bound_; }
       Count       nodes_explored()      const { return nodes_explored_; }
-      Time_Duration total_time()        const { return total_time_; }
-      Time_Duration solution_time()     const { return solution_time_; }
-      const Real_Vector& solution()     const { return best_solution_; }
+      TimeDuration total_time()        const { return total_time_; }
+      TimeDuration solution_time()     const { return solution_time_; }
+      const RealVector& solution()     const { return best_solution_; }
       Problem& problem()                      { return problem_; }
       const Problem& problem()          const { return problem_; }
 
-      static std::string exit_msg(Status_Code code)
+      static std::string exit_msg(StatusCode code)
       {
         switch (code)
           {
-          case Status_Code::OPTIMAL:     return "Optimal";
-          case Status_Code::SUBOPTIMAL:  return "Suboptimal";
-          case Status_Code::INFEASIBLE:  return "Infeasible";
-          case Status_Code::TIME_LIMIT:  return "Time limit reached";
-          case Status_Code::NUMERIC:     return "Numerical trouble";
+          case StatusCode::OPTIMAL:     return "Optimal";
+          case StatusCode::SUBOPTIMAL:  return "Suboptimal";
+          case StatusCode::INFEASIBLE:  return "Infeasible";
+          case StatusCode::TIME_LIMIT:  return "Time limit reached";
+          case StatusCode::NUMERIC:     return "Numerical trouble";
           default:                       return "Unknown";
           }
       }
@@ -277,7 +277,7 @@ namespace highs::bilevel
       {
         const Real inf = std::numeric_limits<Real>::infinity();
 
-        MIP_Solver_Exit_Code rc = problem_.run_mip(options.time_limit(),
+        MIPSolverExitCode rc = problem_.run_mip(options.time_limit(),
                                                        options.branching_rule(),
                                                        options.complementarity_root_cuts()
                                                          || auto_root_cuts_,
@@ -286,21 +286,21 @@ namespace highs::bilevel
 
         switch (rc)
           {
-          case MIP_Solver_Exit_Code::OPTIMAL:
-            status_        = Status_Code::OPTIMAL;
+          case MIPSolverExitCode::OPTIMAL:
+            status_        = StatusCode::OPTIMAL;
             incumbent_     = problem_.mip_obj_val();
             best_bound_    = problem_.mip_dual_bound();
             nodes_explored_ = Count(problem_.mip_node_count());
             best_solution_ = problem_.mip_solution();
             break;
-          case MIP_Solver_Exit_Code::INFEASIBLE:
-          case MIP_Solver_Exit_Code::INFEASIBLE_OR_UNBOUNDED:
-            status_     = Status_Code::INFEASIBLE;
+          case MIPSolverExitCode::INFEASIBLE:
+          case MIPSolverExitCode::INFEASIBLE_OR_UNBOUNDED:
+            status_     = StatusCode::INFEASIBLE;
             incumbent_  = inf;
             best_bound_ = inf;
             break;
-          case MIP_Solver_Exit_Code::TIME_LIMIT:
-            status_     = Status_Code::TIME_LIMIT;
+          case MIPSolverExitCode::TIME_LIMIT:
+            status_     = StatusCode::TIME_LIMIT;
             incumbent_  = problem_.mip_obj_val();
             best_bound_ = problem_.mip_dual_bound();
             nodes_explored_ = Count(problem_.mip_node_count());
@@ -308,7 +308,7 @@ namespace highs::bilevel
               best_solution_ = problem_.mip_solution();
             break;
           default:
-            status_ = Status_Code::NUMERIC;
+            status_ = StatusCode::NUMERIC;
             incumbent_  = inf;
             best_bound_ = -inf;
             break;
@@ -317,20 +317,20 @@ namespace highs::bilevel
 
       // ---- Data ----
       Problem&      problem_;
-      Status_Code   status_;
+      StatusCode   status_;
       // Auto-SD probe fired: force root intersection-cut separation on.
       bool          auto_root_cuts_ = false;
       Real          incumbent_;
       Real          best_bound_;
       Count         nodes_explored_;
-      Real_Vector   best_solution_;
+      RealVector   best_solution_;
 
-      Time_Point    time_start_;
-      Time_Point    time_end_;
-      Time_Duration total_time_;
-      Time_Duration solution_time_;
+      TimePoint    time_start_;
+      TimePoint    time_end_;
+      TimeDuration total_time_;
+      TimeDuration solution_time_;
 
-    }; // class HiGHS_Bilevel_Solver
+    }; // class HiGHSBilevelSolver
 
   } // namespace core
 } // namespace highs::bilevel

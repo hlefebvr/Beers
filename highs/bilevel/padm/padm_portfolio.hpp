@@ -33,8 +33,8 @@ namespace highs::bilevel
       using Problem     = typename Heur::Problem;
       using Options     = typename Heur::Options;
       using Real        = typename Heur::Real;
-      using Real_Vector = typename Heur::Real_Vector;
-      using Incumbent   = Shared_Incumbent<Real, Real_Vector>;
+      using RealVector = typename Heur::RealVector;
+      using Incumbent   = SharedIncumbent<Real, RealVector>;
 
       /// One portfolio worker: a distinct problem, its options, and a seed
       /// action (a warmstart_1st/2nd call) applied before solve.
@@ -84,7 +84,7 @@ namespace highs::bilevel
                 Real own_best = h.best_upper_bound();
                 Real proven_lb = h.has_lower_bound()
                   ? h.lower_bound() : Real(-1e300);
-                Real_Vector own_point = h.primal_solution();
+                RealVector own_point = h.primal_solution();
                 long seen = shared.epoch_.load(std::memory_order_acquire);
                 int  rung = 0;
                 while (shared.helpers_.load(std::memory_order_acquire) > 0
@@ -99,7 +99,7 @@ namespace highs::bilevel
                       }
                     seen = shared.epoch_.load(std::memory_order_acquire);
                     Real g_ub;
-                    Real_Vector g1, g2;
+                    RealVector g1, g2;
                     if (!shared.best(g_ub, g1, g2))
                       continue;
                     const Real tol = Real(1e-6)

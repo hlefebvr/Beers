@@ -24,14 +24,14 @@ namespace highs::bilevel
      * Stores the best (smallest) upper-level objective and the matching 1st/2nd
      * problem solution vectors (needed for box/pattern localization).
      */
-    template<class Real, class Real_Vector>
-    struct Shared_Incumbent
+    template<class Real, class RealVector>
+    struct SharedIncumbent
     {
       std::mutex  mutex_;
       bool        has_ = false;
       Real        best_ub_ = Real(0);
-      Real_Vector solution_1st_;
-      Real_Vector solution_2nd_;
+      RealVector solution_1st_;
+      RealVector solution_2nd_;
 
       // Cross-heuristic bus extensions: `epoch_` bumps on every accepted
       // publish so foreign consumers (FJ, ladder-resuming PADM workers) can
@@ -42,7 +42,7 @@ namespace highs::bilevel
 
       /// Publish an improving point. Returns true if it became the new best.
       bool
-      publish(Real ub, const Real_Vector& sol_1st, const Real_Vector& sol_2nd)
+      publish(Real ub, const RealVector& sol_1st, const RealVector& sol_2nd)
       {
         std::lock_guard<std::mutex> lock(mutex_);
         if (!has_ || ub < best_ub_)
@@ -68,7 +68,7 @@ namespace highs::bilevel
 
       /// Read the current global best UB and its solution vectors.
       bool
-      best(Real& ub, Real_Vector& sol_1st, Real_Vector& sol_2nd)
+      best(Real& ub, RealVector& sol_1st, RealVector& sol_2nd)
       {
         std::lock_guard<std::mutex> lock(mutex_);
         if (has_)

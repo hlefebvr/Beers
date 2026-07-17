@@ -32,7 +32,7 @@ namespace highs::bilevel
      *
      */
     template<typename T_Real, typename T_Dimension, typename T_Count>
-    class Variable_Vector
+    class VariableVector
     {
     public:
 
@@ -43,20 +43,20 @@ namespace highs::bilevel
       using Count     = T_Count;
       using Index     = Dimension;
 
-      using Real_Vector  = std::vector<Real>;
-      using Char_Vector  = std::vector<char>;
-      using String_Vector = std::vector<std::string>;
+      using RealVector  = std::vector<Real>;
+      using CharVector  = std::vector<char>;
+      using StringVector = std::vector<std::string>;
       //@}
 
       /**
        *  @brief  Empty constructor.
        */
-      Variable_Vector() {}
+      VariableVector() {}
 
       /**
        *  @brief  Constructor.
        */
-      Variable_Vector(Dimension size)
+      VariableVector(Dimension size)
 	: lbs_(size),
 	  ubs_(size),
 	  types_(size),
@@ -88,10 +88,10 @@ namespace highs::bilevel
 
       /** @name Getter methods. */
       //@{
-      const Real_Vector lbs()     const { return lbs_; }
-      const Real_Vector ubs()     const { return ubs_; }
-      const Char_Vector types()   const { return types_; }
-      const String_Vector names() const { return names_; }
+      const RealVector lbs()     const { return lbs_; }
+      const RealVector ubs()     const { return ubs_; }
+      const CharVector types()   const { return types_; }
+      const StringVector names() const { return names_; }
 
       const Real lb(Index index)          const { require(index < size()); return lbs_[index]; }
       const Real ub(Index index)          const { require(index < size()); return ubs_[index]; }
@@ -103,13 +103,13 @@ namespace highs::bilevel
 
       /** @name  Vector data. */
       //@{
-      Real_Vector lbs_;     //< Vector of lower bounds
-      Real_Vector ubs_;     //< Vector of upper bounds
-      Char_Vector types_;   //< Vector of types
-      String_Vector names_; //< Vector of names
+      RealVector lbs_;     //< Vector of lower bounds
+      RealVector ubs_;     //< Vector of upper bounds
+      CharVector types_;   //< Vector of types
+      StringVector names_; //< Vector of names
       //@}
 
-    }; // class Variable_Vector
+    }; // class VariableVector
 
   } // namespace util
 } // namespace highs::bilevel

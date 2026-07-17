@@ -43,7 +43,7 @@ namespace highs::bilevel
      *
      */
     template<typename T_Real, typename T_Dimension, typename T_Count>
-    class Instance_Data
+    class InstanceData
     {
       /** @name  Type definitions. */
       //@{
@@ -52,15 +52,15 @@ namespace highs::bilevel
       using Count     = T_Count;
       using Index     = Dimension;
 
-      using Index_Vector = std::vector<Index>;
-      using Real_Vector  = std::vector<Real>;
-      using Char_Vector  = std::vector<char>;
+      using IndexVector = std::vector<Index>;
+      using RealVector  = std::vector<Real>;
+      using CharVector  = std::vector<char>;
 
-      using Sparse_Matrix   = highs::bilevel::util::Sparse_Matrix<Real, Dimension, Count>;
-      using Sparse_Vector   = highs::bilevel::util::Sparse_Vector<Real, Dimension, Count>;
-      using Variable_Vector = highs::bilevel::util::Variable_Vector<Real, Dimension, Count>;
+      using SparseMatrix   = highs::bilevel::util::SparseMatrix<Real, Dimension, Count>;
+      using SparseVector   = highs::bilevel::util::SparseVector<Real, Dimension, Count>;
+      using VariableVector = highs::bilevel::util::VariableVector<Real, Dimension, Count>;
 
-      using Str_Real_Pair = std::pair<std::string, Real>;
+      using StrRealPair = std::pair<std::string, Real>;
       //@}
 
     public:
@@ -68,26 +68,26 @@ namespace highs::bilevel
       /** @name:  Matrices, vectors and sizes, that are needed in any case. */
       //@{
       /// upper level objective
-      Sparse_Matrix Hu;
-      Sparse_Vector cu;
-      Sparse_Matrix Gu;
-      Sparse_Vector du;
+      SparseMatrix Hu;
+      SparseVector cu;
+      SparseMatrix Gu;
+      SparseVector du;
       /// upper level constraints
-      Sparse_Matrix A;
-      Sparse_Matrix B;
-      Sparse_Vector a;
+      SparseMatrix A;
+      SparseMatrix B;
+      SparseVector a;
       /// lower level objective
-      Sparse_Matrix Hl;
-      Sparse_Vector cl;
-      Sparse_Matrix Gl;
-      Sparse_Vector dl;
+      SparseMatrix Hl;
+      SparseVector cl;
+      SparseMatrix Gl;
+      SparseVector dl;
       /// lower level constraints
-      Sparse_Matrix C;
-      Sparse_Matrix D;
-      Sparse_Vector b;
+      SparseMatrix C;
+      SparseMatrix D;
+      SparseVector b;
       /// other stuff regarding constraints and variables
-      Char_Vector constraint_sense; //< this holds all constraint senses
-      Variable_Vector primal_vars;  //< this holds variable bounds etc.
+      CharVector constraint_sense; //< this holds all constraint senses
+      VariableVector primal_vars;  //< this holds variable bounds etc.
       /// some problem sizes
       Dimension num_primal_vars;
       Dimension ul_num_primal_vars;
@@ -96,11 +96,11 @@ namespace highs::bilevel
       Dimension ul_num_primal_constraints;
       Dimension ll_num_primal_constraints;
       /// some vectors for convenience to track bounds
-      Index_Vector linking_vars_idxs;
-      Index_Vector ul_var_with_lb_idxs;
-      Index_Vector ul_var_with_ub_idxs;
-      Index_Vector ll_var_with_lb_idxs;
-      Index_Vector ll_var_with_ub_idxs;
+      IndexVector linking_vars_idxs;
+      IndexVector ul_var_with_lb_idxs;
+      IndexVector ul_var_with_ub_idxs;
+      IndexVector ll_var_with_lb_idxs;
+      IndexVector ll_var_with_ub_idxs;
       /// some more characteristic values;
       Dimension ul_num_integer_vars;
       Dimension ul_num_binary_vars;
@@ -132,7 +132,7 @@ namespace highs::bilevel
       {
 
 	// set up vector with key-value tuples to write
-	std::vector<Str_Real_Pair> to_write{
+	std::vector<StrRealPair> to_write{
 	  std::make_pair("ulNumVariables", ul_num_primal_vars),
 	    std::make_pair("ulNumIntVariables", ul_num_integer_vars),
 	    std::make_pair("ulNumBinVariables", ul_num_binary_vars),
@@ -176,13 +176,13 @@ namespace highs::bilevel
        *  @brief Dump vector of Str_Real_Pairs to a JSON-dict like string
        */
       std::string
-      dump_data_to_json_dict(std::vector<Str_Real_Pair>& data_vector)
+      dump_data_to_json_dict(std::vector<StrRealPair>& data_vector)
       {
 	std::ostringstream json_string;
 	std::string one_indent = "  ";
 	std::string separator  = ": ";
 
-	typename std::vector<Str_Real_Pair>::const_iterator it = data_vector.begin();
+	typename std::vector<StrRealPair>::const_iterator it = data_vector.begin();
 
 	json_string << "{\n" << one_indent
 		    << dump_tuple(*it); // dump the first tuple
@@ -204,7 +204,7 @@ namespace highs::bilevel
        *  @brief Dump tuples.
        */
       std::string
-      dump_tuple(Str_Real_Pair tuple)
+      dump_tuple(StrRealPair tuple)
       {
 	std::ostringstream tuple_string;
 	tuple_string << "\"" << tuple.first << "\"" << ": " << tuple.second;
@@ -212,7 +212,7 @@ namespace highs::bilevel
       }
 
 
-    }; // class Instance_Data
+    }; // class InstanceData
 
   } // namespace util
 } // namespace highs::bilevel

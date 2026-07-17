@@ -36,7 +36,7 @@ namespace highs::bilevel
     /**
      * @brief  Static solution checker class.
      */
-    struct Solution_Checker
+    struct SolutionChecker
     {
 
       /** @name  Type definitions. */
@@ -44,18 +44,18 @@ namespace highs::bilevel
       using Real      = double;
       using Index     = int;
 
-      using Index_Vector = std::vector<int>;
-      using Real_Vector  = std::vector<double>;
-      using Char_Vector  = std::vector<char>;
+      using IndexVector = std::vector<int>;
+      using RealVector  = std::vector<double>;
+      using CharVector  = std::vector<char>;
 
-      using Instance_Data    = highs::bilevel::util::Instance_Data<double, int, int>;
-      using Solution_Handler = highs::bilevel::util::Solution_Handler;
+      using InstanceData    = highs::bilevel::util::InstanceData<double, int, int>;
+      using SolutionHandler = highs::bilevel::util::SolutionHandler;
       //@}
 
       /**
        *  @brief  Delete empty constructor.
        */
-      Solution_Checker() = delete;
+      SolutionChecker() = delete;
 
       /**
        *  @brief  Check if the strong duality error is small enough.
@@ -66,13 +66,13 @@ namespace highs::bilevel
        */
       static
       bool
-      check_relative_sd_error(const Instance_Data& data,
-			      const Real_Vector& solution,
+      check_relative_sd_error(const InstanceData& data,
+			      const RealVector& solution,
 			      Index first_dual_var_idx,
 			      Real sd_tolerance)
       {
-	Real sd_error   = Solution_Handler::strong_duality_error(data, solution, first_dual_var_idx);
-	Real ll_obj_val = Solution_Handler::lower_level_objective_value(data, solution);
+	Real sd_error   = SolutionHandler::strong_duality_error(data, solution, first_dual_var_idx);
+	Real ll_obj_val = SolutionHandler::lower_level_objective_value(data, solution);
 
 	Real rel_sd_error = 42;
 	if (fabs(ll_obj_val) < 1e-6)
@@ -119,8 +119,8 @@ namespace highs::bilevel
       static
       bool
       check_complementarity(const Highs& model,
-			    const Instance_Data& data,
-			    const Real_Vector& solution,
+			    const InstanceData& data,
+			    const RealVector& solution,
 			    Index first_dual_var_idx,
 			    Real comp_tol = 1e-6)
       {
@@ -150,7 +150,7 @@ namespace highs::bilevel
 
 	// complementarity for lower bounds of ll vars.
 	// The bound duals are created one per entry of ll_var_with_lb_idxs /
-	// ll_var_with_ub_idxs (see Model_Builder), i.e. packed by LIST
+	// ll_var_with_ub_idxs (see ModelBuilder), i.e. packed by LIST
 	// POSITION.  The former ordinal-based indexing
 	// (ll_primal_var_idx - ul_num_primal_vars) is only correct when every
 	// lower-level variable carries the bound; with a strict subset (e.g.
@@ -182,7 +182,7 @@ namespace highs::bilevel
 	return true;
       } // check_complementarity
 
-    }; // struct Solution_Checker
+    }; // struct SolutionChecker
 
   } // namespace util
 } // namespace highs::bilevel

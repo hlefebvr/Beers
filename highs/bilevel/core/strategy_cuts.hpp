@@ -29,7 +29,7 @@ namespace highs::bilevel
   {
     namespace strategy_cuts
     {
-      using Instance_Data = highs::bilevel::util::Instance_Data<double, int, int>;
+      using InstanceData = highs::bilevel::util::InstanceData<double, int, int>;
       // -----------------------------------------------------------------
       // Detected structure.  The lower level owns "influence" columns a_v
       // (weight w_v > 0 in the MAX-convention LL objective) and "gate"
@@ -86,7 +86,7 @@ namespace highs::bilevel
       // Bounds and senses are read from `model`, which must contain the
       // primal rows/columns with the instance-data indexing (the HPR).
       inline Consensus
-      detect(Highs& model, const Instance_Data& data)
+      detect(Highs& model, const InstanceData& data)
       {
         using Real  = double;
         using Index = int;
@@ -492,7 +492,7 @@ namespace highs::bilevel
       // -----------------------------------------------------------------
       inline double
       family_cut_violation(Highs& model,
-                           const Instance_Data& data,
+                           const InstanceData& data,
                            const std::vector<double>& sol,
                            bool& structured)
       {
@@ -524,13 +524,13 @@ namespace highs::bilevel
       // -----------------------------------------------------------------
       inline int
       add_root_cuts(Highs& target, Highs& kel,
-                    const Instance_Data& data,
+                    const InstanceData& data,
                     double time_cap)
       {
         using Real  = double;
         using Index = int;
         using Count = int;
-        using Sparse_Vector = highs::bilevel::util::Sparse_Vector<double, int, int>;
+        using SparseVector = highs::bilevel::util::SparseVector<double, int, int>;
 
         const auto t0 = std::chrono::steady_clock::now();
         auto S = detect(kel, data);
@@ -550,7 +550,7 @@ namespace highs::bilevel
         for (int it = 0; it < max_iter; ++it)
           {
             ::highs::bilevel::util::hgs_optimize(kel);
-            if (::highs::bilevel::util::hgs_status(kel) != MIP_Solver_Exit_Code::OPTIMAL)
+            if (::highs::bilevel::util::hgs_status(kel) != MIPSolverExitCode::OPTIMAL)
               {
                 std::cout << "[strat-cuts] kelley LP not optimal; stop\n";
                 break;
@@ -583,7 +583,7 @@ namespace highs::bilevel
                   if (S.node_y[v] != Index(-1))
                     coef[S.node_y[v]] += W;
               }
-            Sparse_Vector row;
+            SparseVector row;
             for (const auto& kv : coef)
               row.add_entry(kv.first, kv.second);
             const std::string cname =

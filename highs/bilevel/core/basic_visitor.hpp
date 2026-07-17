@@ -23,10 +23,10 @@ namespace highs::bilevel
 {
 
   /**
-   * @struct  Solver_Basic_Visitor.
+   * @struct  SolverBasicVisitor.
    * @brief   Basic visitor for the MIQP-QP bilevel solver.
    */
-  struct Solver_Basic_Visitor
+  struct SolverBasicVisitor
   {
     // Initialization event points
     template<class T> void initialization_start(const T&) { }
@@ -110,7 +110,7 @@ namespace highs::bilevel
       std::cout << std::endl;
     }
 
-  }; // struct Solver_Basic_Visitor
+  }; // struct SolverBasicVisitor
 
 } // namespace highs::bilevel
 

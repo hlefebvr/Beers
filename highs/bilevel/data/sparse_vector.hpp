@@ -27,7 +27,7 @@ namespace highs::bilevel
   {
 
     template<typename T_Real, typename T_Dimension, typename T_Count>
-    class Sparse_Vector
+    class SparseVector
     {
     public:
 
@@ -38,19 +38,19 @@ namespace highs::bilevel
       using Count     = T_Count;
       using Index     = Dimension;
 
-      using Index_Vector = std::vector<Index>;
-      using Real_Vector  = std::vector<Real>;
+      using IndexVector = std::vector<Index>;
+      using RealVector  = std::vector<Real>;
       //@}
 
       /**
        *  @brief  Empty constructor.
        */
-      Sparse_Vector() {}
+      SparseVector() {}
 
       /**
        *  @brief  Set initial length and values.
        */
-      Sparse_Vector(Count nnz, Real default_value)
+      SparseVector(Count nnz, Real default_value)
       {
 	indices_.resize(nnz);
 	values_.resize(nnz, default_value);
@@ -60,13 +60,13 @@ namespace highs::bilevel
       /**
        *  @brief  Copy constructor.
        */
-      Sparse_Vector(const Sparse_Vector& vec)
+      SparseVector(const SparseVector& vec)
       {
 	indices_ = vec.indices();
 	values_ = vec.values();
       }
 
-      Sparse_Vector& operator=(const Sparse_Vector&) = default;
+      SparseVector& operator=(const SparseVector&) = default;
 
       void
       add_entry(Index index, Real value)
@@ -127,8 +127,8 @@ namespace highs::bilevel
 
       /** @name Getter methods. */
       //@{
-      const Index_Vector& indices() const { return indices_; }
-      const Real_Vector&  values()  const { return values_; }
+      const IndexVector& indices() const { return indices_; }
+      const RealVector&  values()  const { return values_; }
 
       Index index(Count pos) const { require(pos < num_nonzeros()); return indices_[pos]; }
       Real  value(Count pos) const { require(pos < num_nonzeros()); return values_[pos]; }
@@ -149,11 +149,11 @@ namespace highs::bilevel
 
       /** @name  Vector data. */
       //@{
-      Index_Vector indices_; //< Vector of non-zero entries
-      Real_Vector  values_;  //< Vector of values
+      IndexVector indices_; //< Vector of non-zero entries
+      RealVector  values_;  //< Vector of values
       //@}
 
-    }; // class Sparse_Vector
+    }; // class SparseVector
 
   } // namespace util
 } // namespace highs::bilevel

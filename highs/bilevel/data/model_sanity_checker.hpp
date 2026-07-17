@@ -29,7 +29,7 @@ namespace highs::bilevel
   namespace util
   {
 
-    struct Model_Sanity_Checker
+    struct ModelSanityChecker
     {
 
       /** @name  Type definitions. */
@@ -40,15 +40,15 @@ namespace highs::bilevel
       using Dimension = int;
       using Count     = int;
 
-      using Index_Vector = std::vector<int>;
+      using IndexVector = std::vector<int>;
 
-      using Instance_Data = highs::bilevel::util::Instance_Data<double, int, int>;
+      using InstanceData = highs::bilevel::util::InstanceData<double, int, int>;
       //@}
 
       /**
        *  @brief  Delete empty constructor.
        */
-      Model_Sanity_Checker() = delete;
+      ModelSanityChecker() = delete;
 
       /**
        *  @brief Checker for the internal book keeping
@@ -56,7 +56,7 @@ namespace highs::bilevel
       static
       bool
       sizes_are_sane(const Highs& model,
-		     const Instance_Data& data)
+		     const InstanceData& data)
       {
 	return (data.num_primal_vars == ::highs::bilevel::util::hgs_num_vars(model))
 	  && (data.num_primal_constraints == ::highs::bilevel::util::hgs_num_constrs(model));
@@ -68,7 +68,7 @@ namespace highs::bilevel
       static
       bool
       linking_vars_all_integer(const Highs& model,
-			       const Index_Vector& linking_vars_idxs)
+			       const IndexVector& linking_vars_idxs)
       {
 	for (Index var_idx : linking_vars_idxs)
 	  {
@@ -88,7 +88,7 @@ namespace highs::bilevel
       static
       bool
       linking_vars_all_bounded(const Highs& model,
-			       const Index_Vector& linking_vars_idxs)
+			       const IndexVector& linking_vars_idxs)
       {
 	for (Index var_idx : linking_vars_idxs)
 	  {
@@ -124,7 +124,7 @@ namespace highs::bilevel
       static
       bool
       linking_vars_greater_equal_zero(const Highs& model,
-				      const Index_Vector& linking_vars_idxs)
+				      const IndexVector& linking_vars_idxs)
       {
 	for (Index var_idx : linking_vars_idxs)
 	  {
@@ -285,7 +285,7 @@ namespace highs::bilevel
 	return true;
       }
 
-    }; // struct Model_Sanity_Checker
+    }; // struct ModelSanityChecker
 
   } // namespace util
 } // namespace highs::bilevel

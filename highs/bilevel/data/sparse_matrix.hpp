@@ -30,7 +30,7 @@ namespace highs::bilevel
   {
 
     template<typename T_Real, typename T_Dimension, typename T_Count>
-    class Sparse_Matrix
+    class SparseMatrix
     {
     public:
 
@@ -41,26 +41,26 @@ namespace highs::bilevel
       using Count     = T_Count;
       using Index     = Dimension;
 
-      using Index_Vector = std::vector<Index>;
-      using Real_Vector  = std::vector<Real>;
+      using IndexVector = std::vector<Index>;
+      using RealVector  = std::vector<Real>;
       //@}
 
       /**
        *  @brief  Empty constructor.
        */
-      Sparse_Matrix() {}
+      SparseMatrix() {}
 
       /**
        *  @brief  Copy constructor.
        */
-      Sparse_Matrix(const Sparse_Matrix& mat)
+      SparseMatrix(const SparseMatrix& mat)
       {
 	cols_ = mat.cols();
 	rows_ = mat.rows();
 	values_ = mat.values();
       }
 
-      Sparse_Matrix& operator=(const Sparse_Matrix&) = default;
+      SparseMatrix& operator=(const SparseMatrix&) = default;
 
       void
       add_entry(Index col, Index row, Real value)
@@ -117,32 +117,32 @@ namespace highs::bilevel
 
       /** @name Getter methods. */
       //@{
-      const Index_Vector& cols()   const { return cols_; }
-      const Index_Vector& rows()   const { return rows_; }
-      const Real_Vector&  values() const { return values_; }
+      const IndexVector& cols()   const { return cols_; }
+      const IndexVector& rows()   const { return rows_; }
+      const RealVector&  values() const { return values_; }
 
       Index col(Count pos)   const { require(pos < num_nonzeros()); return cols_[pos]; }
       Index row(Count pos)   const { require(pos < num_nonzeros()); return rows_[pos]; }
       Real  value(Count pos) const { require(pos < num_nonzeros()); return values_[pos]; }
 
-      Index_Vector&
+      IndexVector&
       unique_indices()
       {
 	if (!unique_indices_are_there_) find_unique_indices();
 	return unique_indices_;
       }
 
-      Index_Vector&
+      IndexVector&
       unique_cols()
       {
         if (!unique_cols_are_there_) find_unique_cols();
         return unique_cols_;
       }
 
-      Sparse_Matrix
+      SparseMatrix
       transpose()
       {
-      	Sparse_Matrix transpose = Sparse_Matrix();
+      	SparseMatrix transpose = SparseMatrix();
       	transpose.resize(num_nonzeros());
       	for (Count pos=0; pos<num_nonzeros(); ++pos)
       	  {
@@ -212,17 +212,17 @@ namespace highs::bilevel
 	unique_cols_are_there_ = true;
       }
 
-      Index_Vector cols_;
-      Index_Vector rows_;
-      Real_Vector  values_;
+      IndexVector cols_;
+      IndexVector rows_;
+      RealVector  values_;
 
-      Index_Vector unique_indices_;
+      IndexVector unique_indices_;
       bool unique_indices_are_there_ = false;
 
-      Index_Vector unique_cols_;
+      IndexVector unique_cols_;
       bool unique_cols_are_there_ = false;
 
-    }; // class Sparse_Matrix
+    }; // class SparseMatrix
 
   } // namespace util
 } // namespace highs::bilevel

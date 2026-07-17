@@ -18,7 +18,7 @@ namespace highs::bilevel
   namespace padm_heuristic
   {
     /// Exit codes for the padm heuristic
-    enum class Status_Code : unsigned int
+    enum class StatusCode : unsigned int
     {
       FEASIBLE_POINT_FOUND,
       INFEASIBILITY_DETECTED,

@@ -61,7 +61,7 @@ namespace highs::bilevel
     inline void hgs_check(HighsStatus status, const char* where)
     {
       if (status == HighsStatus::kError)
-        throw highs::bilevel::util::Default_Exception(
+        throw highs::bilevel::util::DefaultException(
           std::string("HGS_MODEL_OPS::") + where,
           "HiGHS returned an error status");
     }
@@ -144,7 +144,7 @@ namespace highs::bilevel
     {
       const HighsSolution& sol = m.getSolution();
       if (idx >= int(sol.col_value.size()))
-        throw highs::bilevel::util::Default_Exception("HGS_MODEL_OPS", "X: index out of range");
+        throw highs::bilevel::util::DefaultException("HGS_MODEL_OPS", "X: index out of range");
       return sol.col_value[idx];
     }
 
@@ -372,7 +372,7 @@ namespace highs::bilevel
                                 int, const std::vector<int>&, const std::vector<int>&,
                                 const std::vector<double>&, char, double, std::string = "")
     {
-      throw highs::bilevel::util::Default_Exception(
+      throw highs::bilevel::util::DefaultException(
         "HGS_MODEL_OPS", "addQConstr: HiGHS does not support quadratic constraints");
     }
 
@@ -481,18 +481,18 @@ namespace highs::bilevel
 
     inline void hgs_qconstr_num_nz(const Highs&, int, int&, int&)
     {
-      throw highs::bilevel::util::Default_Exception(
+      throw highs::bilevel::util::DefaultException(
         "HGS_MODEL_OPS", "QConstrNumNZ: HiGHS does not support quadratic constraints");
     }
     inline void hgs_qlhs(const Highs&, int, int, std::vector<int>&, std::vector<double>&,
                          int, std::vector<int>&, std::vector<int>&, std::vector<double>&)
     {
-      throw highs::bilevel::util::Default_Exception(
+      throw highs::bilevel::util::DefaultException(
         "HGS_MODEL_OPS", "QLHS: HiGHS does not support quadratic constraints");
     }
     inline char hgs_qcsense(const Highs&, int)
     {
-      throw highs::bilevel::util::Default_Exception(
+      throw highs::bilevel::util::DefaultException(
         "HGS_MODEL_OPS", "QCSense: HiGHS does not support quadratic constraints");
     }
 
@@ -506,48 +506,48 @@ namespace highs::bilevel
     inline void hgs_set_string_option(Highs& m, const std::string& name, const std::string& value)
     { m.setOptionValue(name, value); }
 
-    inline std::string hgs_int_param_name(Solver_Int_Param name)
+    inline std::string hgs_int_param_name(SolverIntParam name)
     {
       switch (name)
         {
-        case Solver_Int_Param::OUTPUT_FLAG:    return "output_flag";
-        case Solver_Int_Param::NUM_THREADS:    return "threads";
-        case Solver_Int_Param::PRESOLVE:       return "presolve";
-        case Solver_Int_Param::SOLUTION_LIMIT: return "mip_max_improving_sols";
-        case Solver_Int_Param::NODE_LIMIT:     return "mip_max_nodes";
-        case Solver_Int_Param::LP_METHOD:      return "simplex_strategy";
+        case SolverIntParam::OUTPUT_FLAG:    return "output_flag";
+        case SolverIntParam::NUM_THREADS:    return "threads";
+        case SolverIntParam::PRESOLVE:       return "presolve";
+        case SolverIntParam::SOLUTION_LIMIT: return "mip_max_improving_sols";
+        case SolverIntParam::NODE_LIMIT:     return "mip_max_nodes";
+        case SolverIntParam::LP_METHOD:      return "simplex_strategy";
         default:                               return "";
         }
     }
 
-    inline std::string hgs_real_param_name(Solver_Real_Param name)
+    inline std::string hgs_real_param_name(SolverRealParam name)
     {
       switch (name)
         {
-        case Solver_Real_Param::TIME_LIMIT:                return "time_limit";
-        case Solver_Real_Param::FEASIBILITY_TOLERANCE:     return "primal_feasibility_tolerance";
-        case Solver_Real_Param::INT_FEASIBILITY_TOLERANCE: return "mip_feasibility_tolerance";
-        case Solver_Real_Param::BEST_OBJ_STOP:             return "objective_target";
-        case Solver_Real_Param::CUTOFF:                    return "objective_bound";
+        case SolverRealParam::TIME_LIMIT:                return "time_limit";
+        case SolverRealParam::FEASIBILITY_TOLERANCE:     return "primal_feasibility_tolerance";
+        case SolverRealParam::INT_FEASIBILITY_TOLERANCE: return "mip_feasibility_tolerance";
+        case SolverRealParam::BEST_OBJ_STOP:             return "objective_target";
+        case SolverRealParam::CUTOFF:                    return "objective_bound";
         default:                                           return "";
         }
     }
 
-    inline void hgs_param(Highs& m, Solver_Int_Param name, int val, bool output = true)
+    inline void hgs_param(Highs& m, SolverIntParam name, int val, bool output = true)
     {
       std::string param = hgs_int_param_name(name);
       if (param.empty()) return;
-      if (name == Solver_Int_Param::OUTPUT_FLAG)
+      if (name == SolverIntParam::OUTPUT_FLAG)
         {
           bool flag = (val != 0);
           m.setOptionValue("output_flag", flag);
           m.setOptionValue("log_to_console", flag);
         }
-      else if (name == Solver_Int_Param::PRESOLVE)
+      else if (name == SolverIntParam::PRESOLVE)
         {
           m.setOptionValue("presolve", val != 0 ? "on" : "off");
         }
-      else if (name == Solver_Int_Param::LP_METHOD)
+      else if (name == SolverIntParam::LP_METHOD)
         {
           if (val == 3)
             m.setOptionValue("solver", "ipm");
@@ -566,7 +566,7 @@ namespace highs::bilevel
         std::cout << "Set parameter " << param << " to " << val << "." << std::endl;
     }
 
-    inline void hgs_param(Highs& m, Solver_Real_Param name, double val, bool output = true)
+    inline void hgs_param(Highs& m, SolverRealParam name, double val, bool output = true)
     {
       std::string param = hgs_real_param_name(name);
       if (param.empty()) return;
@@ -575,7 +575,7 @@ namespace highs::bilevel
         std::cout << "Set parameter " << param << " to " << val << "." << std::endl;
     }
 
-    inline void hgs_configure(Highs& m, const HGS_Options& opts, bool output = true)
+    inline void hgs_configure(Highs& m, const HGSOptions& opts, bool output = true)
     {
       m.setOptionValue("primal_feasibility_tolerance", opts.feasibility_tol());
       if (output)
@@ -627,25 +627,25 @@ namespace highs::bilevel
       hgs_check(m.run(), "optimize");
     }
 
-    inline MIP_Solver_Exit_Code hgs_status(const Highs& m)
+    inline MIPSolverExitCode hgs_status(const Highs& m)
     {
       HighsModelStatus status = const_cast<Highs&>(m).getModelStatus();
       switch (status)
         {
-        case HighsModelStatus::kNotset:                return MIP_Solver_Exit_Code::LOADED;
-        case HighsModelStatus::kOptimal:               return MIP_Solver_Exit_Code::OPTIMAL;
-        case HighsModelStatus::kInfeasible:            return MIP_Solver_Exit_Code::INFEASIBLE;
-        case HighsModelStatus::kUnboundedOrInfeasible: return MIP_Solver_Exit_Code::INFEASIBLE_OR_UNBOUNDED;
-        case HighsModelStatus::kUnbounded:             return MIP_Solver_Exit_Code::UNBOUNDED;
-        case HighsModelStatus::kObjectiveBound:        return MIP_Solver_Exit_Code::USER_OBJ_LIMIT;
-        case HighsModelStatus::kObjectiveTarget:       return MIP_Solver_Exit_Code::USER_OBJ_LIMIT;
-        case HighsModelStatus::kTimeLimit:             return MIP_Solver_Exit_Code::TIME_LIMIT;
-        case HighsModelStatus::kIterationLimit:        return MIP_Solver_Exit_Code::ITERATION_LIMIT;
-        case HighsModelStatus::kSolutionLimit:         return MIP_Solver_Exit_Code::SOLUTION_LIMIT;
-        case HighsModelStatus::kSolveError:            return MIP_Solver_Exit_Code::NUMERIC;
-        case HighsModelStatus::kUnknown:               return MIP_Solver_Exit_Code::SUBOPTIMAL;
+        case HighsModelStatus::kNotset:                return MIPSolverExitCode::LOADED;
+        case HighsModelStatus::kOptimal:               return MIPSolverExitCode::OPTIMAL;
+        case HighsModelStatus::kInfeasible:            return MIPSolverExitCode::INFEASIBLE;
+        case HighsModelStatus::kUnboundedOrInfeasible: return MIPSolverExitCode::INFEASIBLE_OR_UNBOUNDED;
+        case HighsModelStatus::kUnbounded:             return MIPSolverExitCode::UNBOUNDED;
+        case HighsModelStatus::kObjectiveBound:        return MIPSolverExitCode::USER_OBJ_LIMIT;
+        case HighsModelStatus::kObjectiveTarget:       return MIPSolverExitCode::USER_OBJ_LIMIT;
+        case HighsModelStatus::kTimeLimit:             return MIPSolverExitCode::TIME_LIMIT;
+        case HighsModelStatus::kIterationLimit:        return MIPSolverExitCode::ITERATION_LIMIT;
+        case HighsModelStatus::kSolutionLimit:         return MIPSolverExitCode::SOLUTION_LIMIT;
+        case HighsModelStatus::kSolveError:            return MIPSolverExitCode::NUMERIC;
+        case HighsModelStatus::kUnknown:               return MIPSolverExitCode::SUBOPTIMAL;
         default:
-          throw highs::bilevel::util::Default_Exception(
+          throw highs::bilevel::util::DefaultException(
             "HGS_MODEL_OPS",
             std::string("Unknown HiGHS model status = ")
               + std::to_string(static_cast<int>(status)));
@@ -659,7 +659,7 @@ namespace highs::bilevel
           char tmp_base[] = "/tmp/highs_mps_XXXXXX";
           int fd = mkstemp(tmp_base);
           if (fd == -1)
-            throw highs::bilevel::util::Default_Exception("HGS_MODEL_OPS::read", "mkstemp failed");
+            throw highs::bilevel::util::DefaultException("HGS_MODEL_OPS::read", "mkstemp failed");
           ::close(fd);
           std::string tmp_file = std::string(tmp_base) + ".mps";
           std::string cmd = "gunzip -c " + filename + " > " + tmp_file;
@@ -667,7 +667,7 @@ namespace highs::bilevel
           if (rc != 0)
             {
               std::remove(tmp_base);
-              throw highs::bilevel::util::Default_Exception(
+              throw highs::bilevel::util::DefaultException(
                 "HGS_MODEL_OPS::read", "gunzip failed for " + filename);
             }
           HighsStatus status = m.readModel(tmp_file);

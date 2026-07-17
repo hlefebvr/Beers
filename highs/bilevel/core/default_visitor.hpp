@@ -20,7 +20,7 @@ namespace highs::bilevel
 {
   namespace core
   {
-    struct Default_Visitor : Solver_Basic_Visitor
+    struct DefaultVisitor : SolverBasicVisitor
     {
       template<class T>
       void initialization_start(const T& solver)

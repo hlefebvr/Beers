@@ -54,7 +54,7 @@ namespace highs::bilevel
       // ---------------------------------------------------------------
       // static problem data (arrays extracted once from the KKT model)
       // ---------------------------------------------------------------
-      struct Fj_Problem
+      struct FjProblem
       {
         using Real  = double;
         using Index = int;
@@ -78,7 +78,7 @@ namespace highs::bilevel
         std::vector<std::vector<int>> var_dual_row_pairs;
         std::vector<int> row_row_pair;
 
-        Fj_Problem(const Highs& src,
+        FjProblem(const Highs& src,
                    const std::vector<Pair>& cpairs,
                    const std::vector<Pair>& rpairs)
           : col_pairs(cpairs), row_pairs(rpairs)
@@ -118,7 +118,7 @@ namespace highs::bilevel
 
       // Indexed set with O(1) insert / swap-remove and random access --
       // the violated-constraint sets, maintained incrementally per move.
-      struct Viol_Set
+      struct ViolSet
       {
         std::vector<int> items;
         std::vector<int> pos;   // pos[i] = index in items, or -1
@@ -148,14 +148,14 @@ namespace highs::bilevel
       // ---------------------------------------------------------------
       // the pull-based FJ engine
       // ---------------------------------------------------------------
-      class Fj_Engine
+      class FjEngine
       {
       public:
-        using Real  = Fj_Problem::Real;
-        static constexpr Real kInf     = Fj_Problem::kInf;
+        using Real  = FjProblem::Real;
+        static constexpr Real kInf     = FjProblem::kInf;
         static constexpr Real kFeasTol = 1e-6;
 
-        Fj_Engine(const Fj_Problem& p, unsigned seed)
+        FjEngine(const FjProblem& p, unsigned seed)
           : p_(p), rng_(seed)
         {
           x_.assign(p_.num_col, 0.0);
@@ -646,12 +646,12 @@ namespace highs::bilevel
             apply(best_j, best_t);
         }
 
-        const Fj_Problem& p_;
+        const FjProblem& p_;
         std::mt19937 rng_;
         std::vector<Real> x_, act_, w_row_, w_cpair_, w_rpair_;
         std::vector<Real> bump_cpair_, bump_rpair_;  // cumulative, never reset
         Real cutoff_ub_, w_cutoff_;
-        Viol_Set viol_rows_, viol_cpairs_, viol_rpairs_;
+        ViolSet viol_rows_, viol_cpairs_, viol_rpairs_;
         std::vector<int> cand_, obj_support_;
         std::vector<char> seen_, dual_in_own_row_;
         std::vector<Real> ts_, bp_;
@@ -662,16 +662,16 @@ namespace highs::bilevel
       };
 
       // ---------------------------------------------------------------
-      // the driver: FJ loop + sigma dedup + polish via Bilevel_Rounding
+      // the driver: FJ loop + sigma dedup + polish via BilevelRounding
       // ---------------------------------------------------------------
-      class Fj_Heuristic
+      class FjHeuristic
       {
       public:
         using Real = double;
-        using Pair = Fj_Problem::Pair;
-        static constexpr Real kInf = Fj_Problem::kInf;
+        using Pair = FjProblem::Pair;
+        static constexpr Real kInf = FjProblem::kInf;
 
-        Fj_Heuristic(const Highs& src,
+        FjHeuristic(const Highs& src,
                      const std::vector<Pair>& col_pairs,
                      const std::vector<Pair>& row_pairs)
           : problem_(src, col_pairs, row_pairs)
@@ -682,9 +682,9 @@ namespace highs::bilevel
         // improvement rounds cut below it; `snapshot` returns true with a
         // better foreign point (epoch-guarded, cheap when nothing changed)
         // which FJ adopts as its new seed + cutoff -- the lazy-seed side.
-        using Publish_Fn  = std::function<void(Real,
+        using PublishFn  = std::function<void(Real,
                                                const std::vector<Real>&)>;
-        using Snapshot_Fn = std::function<bool(long&, Real&,
+        using SnapshotFn = std::function<bool(long&, Real&,
                                                std::vector<Real>&)>;
 
         // Run FJ seeded at `seed` (a full original-space vector; empty ->
@@ -696,8 +696,8 @@ namespace highs::bilevel
         // when the current best is a foreign (bus) point.
         bool
         run(const std::vector<Real>& seed, Real incumbent_obj,
-            rounding::Bilevel_Rounding& polisher, Real time_cap,
-            Publish_Fn publish = {}, Snapshot_Fn snapshot = {})
+            rounding::BilevelRounding& polisher, Real time_cap,
+            PublishFn publish = {}, SnapshotFn snapshot = {})
         {
           const auto t0 = std::chrono::steady_clock::now();
           auto elapsed = [&] {
@@ -737,7 +737,7 @@ namespace highs::bilevel
           long long minima = 0, check_fails = 0;
           while (elapsed() < time_cap)
             {
-              Fj_Engine engine(problem_, rng_seed++);
+              FjEngine engine(problem_, rng_seed++);
               if (check)
                 engine.enable_check();
               engine.set_point(!best_full_.empty() ? best_full_ : seed);
@@ -869,7 +869,7 @@ namespace highs::bilevel
         long long polish_feas() const { return polish_feas_; }
 
       private:
-        Fj_Problem problem_;
+        FjProblem problem_;
         std::unordered_set<std::string> sigmas_;
         std::vector<Real> bumps_cpair_, bumps_rpair_;
         std::vector<Real> best_full_;

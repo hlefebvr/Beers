@@ -41,36 +41,36 @@ namespace highs::bilevel
     /**
      * @brief  Static model builder class.
      */
-    class Model_Builder
+    class ModelBuilder
     {
 
     public:
 
       /** @name  Type definitions. */
       //@{
-      using Self  = Model_Builder;
+      using Self  = ModelBuilder;
       using Real      = double;
       using IntValue  = int;
       using Dimension = int;
       using Count     = int;
       using Index     = int;
 
-      using Real_Vector   = std::vector<double>;
-      using Index_Vector  = std::vector<int>;
-      using Count_Vector  = std::vector<int>;
-      using Char_Vector   = std::vector<char>;
-      using String_Vector = std::vector<std::string>;
+      using RealVector   = std::vector<double>;
+      using IndexVector  = std::vector<int>;
+      using CountVector  = std::vector<int>;
+      using CharVector   = std::vector<char>;
+      using StringVector = std::vector<std::string>;
 
-      using Instance_Data   = highs::bilevel::util::Instance_Data<double, int, int>;
-      using Variable_Vector = highs::bilevel::util::Variable_Vector<double, int, int>;
-      using Sparse_Matrix   = highs::bilevel::util::Sparse_Matrix<double, int, int>;
-      using Sparse_Vector   = highs::bilevel::util::Sparse_Vector<double, int, int>;
+      using InstanceData   = highs::bilevel::util::InstanceData<double, int, int>;
+      using VariableVector = highs::bilevel::util::VariableVector<double, int, int>;
+      using SparseMatrix   = highs::bilevel::util::SparseMatrix<double, int, int>;
+      using SparseVector   = highs::bilevel::util::SparseVector<double, int, int>;
       //@}
 
       /**
        *  @brief Delete empty constructor.
        */
-      Model_Builder() = delete;
+      ModelBuilder() = delete;
 
       /**
        *  @brief Build HPR.
@@ -79,7 +79,7 @@ namespace highs::bilevel
        */
       void
       static
-      hpr(Highs& model, const Instance_Data& data)
+      hpr(Highs& model, const InstanceData& data)
       {
         // add all primal variables x, y; they are already ordered: first upper, then lower
         variables(model, data.primal_vars);
@@ -122,7 +122,7 @@ namespace highs::bilevel
        */
       void
       static
-      upper_level(Highs& upper_level_model, const Instance_Data& data)
+      upper_level(Highs& upper_level_model, const InstanceData& data)
       {
         // add all primal variables x, y; they are already ordered: first upper, then lower
         variables(upper_level_model, data.primal_vars);
@@ -152,7 +152,7 @@ namespace highs::bilevel
        */
       void
       static
-      lower_level(Highs& lower_level_model, const Instance_Data& data)
+      lower_level(Highs& lower_level_model, const InstanceData& data)
       {
         // add all primal variables x, y; they are already ordered: first upper, then lower
         variables(lower_level_model, data.primal_vars);
@@ -165,7 +165,7 @@ namespace highs::bilevel
 
         // add lower level objective
         /// d_l^T y
-        Sparse_Vector empty_cl;
+        SparseVector empty_cl;
         linear_objective(lower_level_model, empty_cl, data.dl);
 
 	if( data.Hl.num_nonzeros()>0 || data.Gl.num_nonzeros()>0)
@@ -192,7 +192,7 @@ namespace highs::bilevel
       void
       static
       dual_lower_level(Highs& model,
-                       const Instance_Data& data,
+                       const InstanceData& data,
                        Index first_dual_var_idx)
       {
         // add dual variables for all lower level constraints
@@ -220,7 +220,7 @@ namespace highs::bilevel
       void
       static
       dual_lower_level_native(Highs& model,
-                              Instance_Data& data,
+                              InstanceData& data,
                               Index first_dual_var_idx)
       {
         // add dual variables for all lower level constraints
@@ -252,7 +252,7 @@ namespace highs::bilevel
       static
       void
       lower_level_kkt_complementarity(Highs& model,
-                                      const Instance_Data& data,
+                                      const InstanceData& data,
                                       Index first_dual_var_idx,
                                       Index first_compl_bin_var_idx,
                                       Real big_m)
@@ -277,12 +277,12 @@ namespace highs::bilevel
       static
       void
       lower_level_strong_duality_inequality_nonconvex(Highs& model,
-						      Instance_Data& data,
+						      InstanceData& data,
 						      Index first_dual_var_idx,
 						      Real rhs_epsilon=0.0)
       {
 	// fill vectors for Highs input
-	Sparse_Vector linear_cut_coeffs;
+	SparseVector linear_cut_coeffs;
 
 	// d^T y
 	for (Count pos = 0; pos < data.dl.num_nonzeros(); ++pos)
@@ -331,9 +331,9 @@ namespace highs::bilevel
 
 	// quadratic terms for y
 	Count num_qnz = data.Gl.num_nonzeros();
-	Index_Vector q_row_var_idxs = data.Gl.rows();
-	Index_Vector q_col_var_idxs = data.Gl.cols();
-	Real_Vector q_coeffs = data.Gl.values();
+	IndexVector q_row_var_idxs = data.Gl.rows();
+	IndexVector q_col_var_idxs = data.Gl.cols();
+	RealVector q_coeffs = data.Gl.values();
 
 
       	// also add quadratic terms for x_L^T * C^T * lambda
@@ -369,13 +369,13 @@ namespace highs::bilevel
       static
       void
       lower_level_strong_duality_inequality(Highs& model,
-                                            const Instance_Data& data,
+                                            const InstanceData& data,
                                             Index first_dual_var_idx,
                                             Index first_aux_cont_var_idx,
                                             Real rhs_epsilon=0.0)
       {
 	// fill vectors for Highs input
-	Sparse_Vector linear_cut_coeffs;
+	SparseVector linear_cut_coeffs;
 
 	// d^T y
 	for (Count pos = 0; pos < data.dl.num_nonzeros(); ++pos)
@@ -439,9 +439,9 @@ namespace highs::bilevel
 
 	// quadratic term
 	Count num_qnz = data.Gl.num_nonzeros();
-	Index_Vector q_row_var_idxs = data.Gl.rows();
-	Index_Vector q_col_var_idxs = data.Gl.cols();
-	Real_Vector q_coeffs = data.Gl.values();
+	IndexVector q_row_var_idxs = data.Gl.rows();
+	IndexVector q_col_var_idxs = data.Gl.cols();
+	RealVector q_coeffs = data.Gl.values();
 
 	::highs::bilevel::util::hgs_add_qconstr(model, linear_cut_coeffs.num_nonzeros(),
 			 linear_cut_coeffs.indices(),
@@ -465,7 +465,7 @@ namespace highs::bilevel
       static
       void
       int_link_dual_lower_level_var_linearization(Highs& model,
-                                                  Instance_Data& data,
+                                                  InstanceData& data,
                                                   Index first_dual_var_idx,
                                                   Index first_binary_linking_var_idx,
                                                   Index& first_aux_cont_var_idx,
@@ -496,7 +496,7 @@ namespace highs::bilevel
       static
       void
       linear_sd_cut_constraint(Highs& model,
-                               const Instance_Data& data,
+                               const InstanceData& data,
                                Index first_dual_var_idx,
                                Index first_aux_cont_var_idx,
                                Index& lin_sd_var_idx)
@@ -506,8 +506,8 @@ namespace highs::bilevel
         ::highs::bilevel::util::hgs_add_var(model, -::highs::bilevel::util::hgs_infinity(), ::highs::bilevel::util::hgs_infinity(), 0.0, ::highs::bilevel::util::hgs_continuous(), std::string("lin_sd"));
 
         // set up indices and values vectors
-        Index_Vector indices;
-        Real_Vector coeffs;
+        IndexVector indices;
+        RealVector coeffs;
 
         // d^T y
         for (Count pos = 0; pos < data.dl.num_nonzeros(); ++pos)
@@ -619,7 +619,7 @@ namespace highs::bilevel
       static
       void
       variables(Highs& model,
-                  const Variable_Vector& vars)
+                  const VariableVector& vars)
       {
         ::highs::bilevel::util::hgs_add_vars(model, vars.size(), vars.lbs(), vars.ubs(), vars.types(), vars.names());
         ::highs::bilevel::util::hgs_update(model);
@@ -640,10 +640,10 @@ namespace highs::bilevel
       static
       void
       constraints(Highs& model,
-		    const Sparse_Matrix& x_mat,
-		    const Sparse_Matrix& y_mat,
-		    const Sparse_Vector& rhs,
-		    const Char_Vector& constraint_sense,
+		    const SparseMatrix& x_mat,
+		    const SparseMatrix& y_mat,
+		    const SparseVector& rhs,
+		    const CharVector& constraint_sense,
 		    std::string name_pre="")
       {
 	Count total_size =  x_mat.num_nonzeros() + y_mat.num_nonzeros();
@@ -655,18 +655,18 @@ namespace highs::bilevel
 
 	// get all unique row idxs
 	// @todo: this can be improved maybe?!
-	Index_Vector x_mat_rows = x_mat.rows();
-	Index_Vector y_mat_rows = y_mat.rows();
+	IndexVector x_mat_rows = x_mat.rows();
+	IndexVector y_mat_rows = y_mat.rows();
 	std::set<Index> row_idxs(x_mat_rows.begin(), x_mat_rows.end());
 	std::copy(y_mat_rows.begin(), y_mat_rows.end(),
 		  std::inserter( row_idxs, row_idxs.end()));
 
 	// Highs needs compressed row format
-	Index_Vector xy_cols(total_size);
-	Real_Vector xy_coeffs(total_size);
-	Count_Vector xy_row_begin;
-	Real_Vector xy_rhs;
-	Char_Vector xy_senses;
+	IndexVector xy_cols(total_size);
+	RealVector xy_coeffs(total_size);
+	CountVector xy_row_begin;
+	RealVector xy_rhs;
+	CharVector xy_senses;
 
 	// sizes to track position of all vectors
 	Count x_pos = 0;
@@ -675,7 +675,7 @@ namespace highs::bilevel
 	Count rhs_pos = 0;
 
 	// init the name vector
-	String_Vector names;
+	StringVector names;
 
 	// loop through all entries of x_mat and y_mat
 	for (Index current_row_idx : row_idxs)
@@ -743,13 +743,13 @@ namespace highs::bilevel
        *  @param  y_coeffs   Sparse Vector of indices and coeffs.
        */
       static
-      Real_Vector
+      RealVector
       linear_objective(Highs& model,
-                         const Sparse_Vector& x_coeffs,
-                         const Sparse_Vector& y_coeffs)
+                         const SparseVector& x_coeffs,
+                         const SparseVector& y_coeffs)
       {
         Dimension num_vars = ::highs::bilevel::util::hgs_num_vars(model);
-        Real_Vector coeffs(num_vars, 0);
+        RealVector coeffs(num_vars, 0);
         for (Count pos = 0; pos < x_coeffs.num_nonzeros(); pos++)
           {
             Index var_idx = x_coeffs.index(pos);
@@ -773,12 +773,12 @@ namespace highs::bilevel
        *  @param  x_coeffs   Sparse Vector of indices and coeffs.
        */
       static
-      Real_Vector
+      RealVector
       linear_objective(Highs& model,
-                         const Sparse_Vector& x_coeffs)
+                         const SparseVector& x_coeffs)
       {
         const Dimension num_vars = ::highs::bilevel::util::hgs_num_vars(model);
-        Real_Vector coeffs(num_vars, 0);
+        RealVector coeffs(num_vars, 0);
         for (Count pos = 0; pos < x_coeffs.num_nonzeros(); ++pos)
           {
             Index var_idx = x_coeffs.index(pos);
@@ -799,8 +799,8 @@ namespace highs::bilevel
       static
       void
       quadratic_objective(Highs& model,
-                            const Sparse_Matrix& x_mat,
-                            const Sparse_Matrix& y_mat)
+                            const SparseMatrix& x_mat,
+                            const SparseMatrix& y_mat)
       {
 	// @TK here you create the 1/2 quadratic objective,
 	// somehow CPLEX claims to do this internally
@@ -809,10 +809,10 @@ namespace highs::bilevel
         // first, delete quadratic objective
         ::highs::bilevel::util::hgs_remove_qobj(model);
         // build 0.5 * Matrix
-        Real_Vector x_values = x_mat.values();
+        RealVector x_values = x_mat.values();
         std::transform(x_values.begin(), x_values.end(), x_values.begin(),
                        std::bind(std::multiplies<Real>(),std::placeholders::_1, 0.5));
-        Real_Vector y_values = y_mat.values();
+        RealVector y_values = y_mat.values();
         std::transform(y_values.begin(), y_values.end(), y_values.begin(),
                        std::bind(std::multiplies<Real>(),std::placeholders::_1, 0.5));
 
@@ -830,7 +830,7 @@ namespace highs::bilevel
       static
       void
       ll_dual_variables_for_primal_constraints(Highs& model,
-                                                 const Instance_Data& data)
+                                                 const InstanceData& data)
       {
         for (Dimension row_idx = data.ul_num_primal_constraints;
              row_idx < data.ul_num_primal_constraints + data.ll_num_primal_constraints;
@@ -860,7 +860,7 @@ namespace highs::bilevel
       static
       void
       ll_dual_variables_for_primal_var_bounds(Highs& model,
-                                                const Instance_Data& data)
+                                                const InstanceData& data)
       {
         for (Index var_idx : data.ll_var_with_lb_idxs)
           {
@@ -887,7 +887,7 @@ namespace highs::bilevel
       static
       void
       ll_dual_variables_for_quadratic_terms(Highs& model,
-                                              Instance_Data& data)
+                                              InstanceData& data)
       {
         for (Index ll_primal_var_idx : data.Gl.unique_indices())
           {
@@ -909,18 +909,18 @@ namespace highs::bilevel
       static
       void
       ll_dual_constraints(Highs& model,
-                            Instance_Data& data,
+                            InstanceData& data,
                             Index first_dual_var_idx)
       {
 	// init helper maps to get row format
-	std::map<Index, Index_Vector> row_to_vars_map;
-	std::map<Index, Real_Vector> row_to_coeffs_map;
+	std::map<Index, IndexVector> row_to_vars_map;
+	std::map<Index, RealVector> row_to_coeffs_map;
 
 	// collect coefficients and vars of G_l*mu
 	// first do some mapping...@todo: think about if you can do that better
 	// the problem is that you don't know which variables are in G_unique_indices and
 	// in particular you do not know, which are not...
-	Index_Vector map_Gl_index_to_Gl_unique_pos(data.num_primal_vars);
+	IndexVector map_Gl_index_to_Gl_unique_pos(data.num_primal_vars);
 	Count Gl_unique_pos = 0;
 	for (Index global_var_idx : data.Gl.unique_indices())
 	  {
@@ -969,7 +969,7 @@ namespace highs::bilevel
 	  }
 
 	// build rhs vector
-	Real_Vector rhs_vector(data.ll_num_primal_vars, 0);
+	RealVector rhs_vector(data.ll_num_primal_vars, 0);
 	for (Count pos = 0; pos < data.dl.num_nonzeros(); ++pos)
 	  {
 	    Index var_idx = data.dl.index(pos);
@@ -982,8 +982,8 @@ namespace highs::bilevel
 	     ++ll_primal_var_idx)
 	  {
 	    // extract specific constraint
-	    Real_Vector coeffs = row_to_coeffs_map[ll_primal_var_idx];
-	    Index_Vector vars = row_to_vars_map[ll_primal_var_idx];
+	    RealVector coeffs = row_to_coeffs_map[ll_primal_var_idx];
+	    IndexVector vars = row_to_vars_map[ll_primal_var_idx];
 	    Count numnz = coeffs.size();
 	    Real rhs = rhs_vector[ll_primal_var_idx - data.ul_num_primal_vars];
 	    std::string name = "stationarity_constr_for_var_" + std::to_string(ll_primal_var_idx);
@@ -1002,12 +1002,12 @@ namespace highs::bilevel
       static
       void
       ll_stationarity_constraints(Highs& model,
-                                    const Instance_Data& data,
+                                    const InstanceData& data,
                                     Index first_dual_var_idx)
       {
 	// init helper maps to get row format
-	std::map<Index, Index_Vector> row_to_vars_map;
-	std::map<Index, Real_Vector> row_to_coeffs_map;
+	std::map<Index, IndexVector> row_to_vars_map;
+	std::map<Index, RealVector> row_to_coeffs_map;
 
 	// collect coefficients and vars of G_l*y
 	for (Count pos = 0; pos < data.Gl.num_nonzeros(); ++pos)
@@ -1048,7 +1048,7 @@ namespace highs::bilevel
 	  }
 
 	// build rhs vector
-	Real_Vector rhs_vector(data.ll_num_primal_vars, 0);
+	RealVector rhs_vector(data.ll_num_primal_vars, 0);
 	for (Count pos = 0; pos < data.dl.num_nonzeros(); ++pos)
 	  {
 	    Index var_idx = data.dl.index(pos);
@@ -1061,8 +1061,8 @@ namespace highs::bilevel
 	     ++ll_primal_var_idx)
 	  {
 	    // extract specific constraint
-	    Real_Vector coeffs = row_to_coeffs_map[ll_primal_var_idx];
-	    Index_Vector vars = row_to_vars_map[ll_primal_var_idx];
+	    RealVector coeffs = row_to_coeffs_map[ll_primal_var_idx];
+	    IndexVector vars = row_to_vars_map[ll_primal_var_idx];
 	    Count numnz = coeffs.size();
 	    Real rhs = rhs_vector[ll_primal_var_idx - data.ul_num_primal_vars];
 	    std::string name = "stationarity_constr_for_var_" + std::to_string(ll_primal_var_idx);
@@ -1080,7 +1080,7 @@ namespace highs::bilevel
       static
       void
       binary_linking_variables_and_constraints(Highs& model,
-                                                 const Index_Vector& linking_vars_idxs)
+                                                 const IndexVector& linking_vars_idxs)
       {
         // init the global var index here once and update it manually
         // because constraints are added on the fly without updating the model
@@ -1090,8 +1090,8 @@ namespace highs::bilevel
       	  {
             require(::highs::bilevel::util::hgs_lb(model, linking_var_idx) == 0.0);
             // stuff for the constraint
-            Real_Vector constraint_coeffs;
-            Index_Vector constraint_idxs;
+            RealVector constraint_coeffs;
+            IndexVector constraint_idxs;
 
             // add variables and store constraint coefficients on the fly
             for (Count r = 1; r <= num_required_binaries(model, linking_var_idx); ++r)
@@ -1130,7 +1130,7 @@ namespace highs::bilevel
       static
       void
       linearization_binary_cont_products(Highs& model,
-                                           Instance_Data& data,
+                                           InstanceData& data,
                                            Index first_dual_var_idx,
                                            Index first_binary_linking_var_idx,
                                            Real big_m)
@@ -1139,10 +1139,10 @@ namespace highs::bilevel
         // I need to track them since I do not update the model after each added variable
         Index global_var_idx = ::highs::bilevel::util::hgs_num_vars(model);
 
-        Index_Vector linking_vars_idxs = data.C.unique_cols();
+        IndexVector linking_vars_idxs = data.C.unique_cols();
         // get all columns of C
         // @todo: this should be a Sparse Matrix option!
-        std::vector<Index_Vector> pos_to_cols_of_C(data.ul_num_primal_vars);
+        std::vector<IndexVector> pos_to_cols_of_C(data.ul_num_primal_vars);
         for (Count pos = 0; pos < data.C.num_nonzeros(); ++pos)
           {
             Index col = data.C.col(pos);
@@ -1167,14 +1167,14 @@ namespace highs::bilevel
                   binary_linking_vars_count;
 
                 //// 1. constraint: w_jr <= ub * binary
-                Index_Vector idxs_st_constraint = {aux_var_idx, bin_link_var_idx};
-                Real_Vector coeffs_st_constraint = {Real(1.0), -big_m};
+                IndexVector idxs_st_constraint = {aux_var_idx, bin_link_var_idx};
+                RealVector coeffs_st_constraint = {Real(1.0), -big_m};
                 ::highs::bilevel::util::hgs_add_constr(model, 2, idxs_st_constraint, coeffs_st_constraint, ::highs::bilevel::util::hgs_less_equal(), 0.0);
 
                 //// 2. constraint: w_jr <= sum_over_i (Cij * lambda_i) + lb * (binary - 1)
                 ///// w_jr
-                Index_Vector idxs_nd_constraint = {aux_var_idx};
-                Real_Vector coeffs_nd_constraint = {Real(1.0)};
+                IndexVector idxs_nd_constraint = {aux_var_idx};
+                RealVector coeffs_nd_constraint = {Real(1.0)};
                 ///// - sum_over_i (Cij * lambda_i)
                 for (Count pos : pos_to_cols_of_C[linking_var_idx])
                   {
@@ -1195,14 +1195,14 @@ namespace highs::bilevel
                                 ::highs::bilevel::util::hgs_less_equal(), big_m);
 
                 //// 3. constraint: w_jr >= lb * binary
-                Index_Vector idxs_rd_constraint = {aux_var_idx, bin_link_var_idx};
-                Real_Vector  coeffs_rd_constraint = {Real(1.0), big_m};
+                IndexVector idxs_rd_constraint = {aux_var_idx, bin_link_var_idx};
+                RealVector  coeffs_rd_constraint = {Real(1.0), big_m};
                 ::highs::bilevel::util::hgs_add_constr(model, 2, idxs_rd_constraint, coeffs_rd_constraint, ::highs::bilevel::util::hgs_greater_equal(), 0.0);
 
                 //// 4. constraint: w_jr >= sum_over_i (Cij * lambda_i) + ub * (binary - 1)
                 ///// w_jr
-                Index_Vector idxs_th_constraint = {aux_var_idx};
-                Real_Vector  coeffs_th_constraint = {Real(1.0)};
+                IndexVector idxs_th_constraint = {aux_var_idx};
+                RealVector  coeffs_th_constraint = {Real(1.0)};
                 ///// - sum_over_i (Cij * lambda_i)
                 for (Count pos : pos_to_cols_of_C[linking_var_idx])
                   {
@@ -1232,14 +1232,14 @@ namespace highs::bilevel
       /**
        *  @brief  Add a cut given as coefficients and rhs.
        *  @param  model       The Highs model.
-       *  @param  cut_coeffs  Sparse_Vector that denotes coefficients and variable indices.
+       *  @param  cut_coeffs  SparseVector that denotes coefficients and variable indices.
        *  @param  sign        Char that specifies the sign of the inequality.
        *  @param  name        std::string name for the inequality.
        */
       static
       void
       add_cut(Highs& model,
-              const Sparse_Vector& cut_coeffs,
+              const SparseVector& cut_coeffs,
               char sign,
               const Real rhs,
               std::string name = "user_cut")
@@ -1257,7 +1257,7 @@ namespace highs::bilevel
       static
       void
       ll_kkt_complementarity_binaries(Highs& model,
-                                        const Instance_Data& data)
+                                        const InstanceData& data)
       {
        for (Index row_idx = data.ul_num_primal_constraints;
             row_idx < data.num_primal_constraints;
@@ -1296,7 +1296,7 @@ namespace highs::bilevel
       static
       void
       ll_kkt_complementarity_constraints(Highs& model,
-                                           const Instance_Data& data,
+                                           const InstanceData& data,
                                            Index first_dual_var_idx,
                                            Index first_compl_bin_var_idx,
                                            Real big_m)
@@ -1313,8 +1313,8 @@ namespace highs::bilevel
               ensure(::highs::bilevel::util::hgs_constr_sense(model, row_idx) == ::highs::bilevel::util::hgs_less_equal());
               // get Highs constraint
               const Count numnz = ::highs::bilevel::util::hgs_constr_num_nz(model, row_idx);
-              Index_Vector var_idxs(numnz+1);
-              Real_Vector coeffs(numnz+1);
+              IndexVector var_idxs(numnz+1);
+              RealVector coeffs(numnz+1);
               ::highs::bilevel::util::hgs_lhs(model, row_idx, numnz, var_idxs, coeffs);
               Real rhs = ::highs::bilevel::util::hgs_rhs(model, row_idx);
               // get correct binary variable
@@ -1329,8 +1329,8 @@ namespace highs::bilevel
           Index primal_var_idx = data.ll_var_with_lb_idxs[pos];
           Index bin_var_idx = first_compl_bin_var_idx + data.ll_num_primal_constraints + pos;
           Real lb = ::highs::bilevel::util::hgs_lb(model, primal_var_idx);
-          Index_Vector var_idxs {primal_var_idx, bin_var_idx};
-          Real_Vector coeffs {-1, big_m};
+          IndexVector var_idxs {primal_var_idx, bin_var_idx};
+          RealVector coeffs {-1, big_m};
           std::string name = "kkt_compl_for_lb_" + std::to_string(primal_var_idx) + "_1";
           ::highs::bilevel::util::hgs_add_constr(model, 2, var_idxs, coeffs, ::highs::bilevel::util::hgs_greater_equal(), -lb, name);
          }
@@ -1340,8 +1340,8 @@ namespace highs::bilevel
           Index bin_var_idx = first_compl_bin_var_idx + data.ll_num_primal_constraints +
           data.ll_num_var_with_lb + pos;
           Real ub = ::highs::bilevel::util::hgs_ub(model, primal_var_idx);
-          Index_Vector var_idxs {primal_var_idx, bin_var_idx};
-          Real_Vector coeffs {1, big_m};
+          IndexVector var_idxs {primal_var_idx, bin_var_idx};
+          RealVector coeffs {1, big_m};
           std::string name = "kkt_compl_for_ub_" + std::to_string(primal_var_idx) + "_1";
           ::highs::bilevel::util::hgs_add_constr(model, 2, var_idxs, coeffs, ::highs::bilevel::util::hgs_greater_equal(), ub, name);
          }
@@ -1355,8 +1355,8 @@ namespace highs::bilevel
           char constr_sense = ::highs::bilevel::util::hgs_constr_sense(model, row_idx);
           if (constr_sense != ::highs::bilevel::util::hgs_equal())
             {
-              Index_Vector var_idxs(2);
-              Real_Vector coeffs(2);
+              IndexVector var_idxs(2);
+              RealVector coeffs(2);
               Index dual_var_idx = first_dual_var_idx + row_idx - data.ul_num_primal_constraints;
               var_idxs[0] = dual_var_idx;
               var_idxs[1] = first_compl_bin_var_idx + row_idx - data.ul_num_primal_constraints;
@@ -1378,8 +1378,8 @@ namespace highs::bilevel
           Index idx_shift = data.ll_num_primal_constraints + pos;
           Index dual_var_idx = first_dual_var_idx + idx_shift;
           Index compl_bin_var_idx = first_compl_bin_var_idx + idx_shift;
-          Index_Vector var_idxs {dual_var_idx, compl_bin_var_idx};
-          Real_Vector coeffs(2);
+          IndexVector var_idxs {dual_var_idx, compl_bin_var_idx};
+          RealVector coeffs(2);
           coeffs[0] = 1;
           coeffs[1] = big_m;
           Real dual_bound = ::highs::bilevel::util::hgs_ub(model, dual_var_idx);
@@ -1397,8 +1397,8 @@ namespace highs::bilevel
           Index idx_shift = data.ll_num_primal_constraints + data.ll_num_var_with_lb + pos;
           Index dual_var_idx = first_dual_var_idx + idx_shift;
           Index compl_bin_var_idx = first_compl_bin_var_idx + idx_shift;
-          Index_Vector var_idxs {dual_var_idx, compl_bin_var_idx};
-          Real_Vector coeffs(2);
+          IndexVector var_idxs {dual_var_idx, compl_bin_var_idx};
+          RealVector coeffs(2);
           coeffs[0] = 1;
           coeffs[1] = big_m;
           Real dual_bound = ::highs::bilevel::util::hgs_ub(model, dual_var_idx);
@@ -1411,7 +1411,7 @@ namespace highs::bilevel
          }
       } // ll_kkt_complementarity_constraints
 
-    }; // class Model_Builder
+    }; // class ModelBuilder
 
   } // namespace util
 } // namespace highs::bilevel

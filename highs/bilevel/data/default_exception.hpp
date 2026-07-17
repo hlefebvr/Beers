@@ -28,14 +28,14 @@ namespace highs::bilevel
      * @brief  A default exception class
      *
      */
-    class Default_Exception
+    class DefaultException
     {
     public:
 
       /**
        *  @brief  Constructor.
        */
-      Default_Exception(std::string where, std::string error_msg)
+      DefaultException(std::string where, std::string error_msg)
 	: where_(where),
 	  error_msg_(error_msg)
       {}

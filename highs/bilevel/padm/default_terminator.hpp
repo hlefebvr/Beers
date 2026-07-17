@@ -25,62 +25,62 @@ namespace highs::bilevel
 {
   namespace padm_heuristic
   {
-    struct Default_Terminator
+    struct DefaultTerminator
     {
       /**
        * @brief  Empty constructor.
        */
-      Default_Terminator() { }
+      DefaultTerminator() { }
 
       /**
        * @brief  Checking the termination criterion.
        */
       template<typename T_Heuristic, typename T_Options>
       bool
-      terminate(Status_Code& status_code,
+      terminate(StatusCode& status_code,
 		const T_Heuristic& heuristic,
 		const T_Options& options)
       {
 	if (heuristic.rel_strong_duality_error() < - options.strong_duality_error_tol())
 	  {
-	    status_code = Status_Code::NUMERIC;
+	    status_code = StatusCode::NUMERIC;
 	    return true;
 	  }
 
 	if (heuristic.iteration() >= options.max_iteration())
 	  {
-	    status_code = Status_Code::MAX_ITER_REACHED;
+	    status_code = StatusCode::MAX_ITER_REACHED;
 	    return true;
 	  }
 
 	if (heuristic.penalty_parameter() > options.max_penalty_parameter())
 	  {
-	    status_code = Status_Code::MAX_PENALTY_PARAM_REACHED;
+	    status_code = StatusCode::MAX_PENALTY_PARAM_REACHED;
 	    return true;
 	  }
 
 	if (std::chrono::system_clock::now() - heuristic.time_resume() > options.time_limit())
 	  {
-	    status_code = Status_Code::TIME_LIMIT_REACHED;
+	    status_code = StatusCode::TIME_LIMIT_REACHED;
 	    return true;
 	  }
 
-	if (status_code == Status_Code::FEASIBLE_POINT_FOUND)
+	if (status_code == StatusCode::FEASIBLE_POINT_FOUND)
 	  {
 	    return true;
 	  }
 
-	if (status_code == Status_Code::INFEASIBILITY_DETECTED)
+	if (status_code == StatusCode::INFEASIBILITY_DETECTED)
 	  {
 	    return true;
 	  }
 
-	if (status_code == Status_Code::INFEASIBLE_OR_UNBOUNDED)
+	if (status_code == StatusCode::INFEASIBLE_OR_UNBOUNDED)
 	  {
 	    return true;
 	  }
 
-	if (status_code == Status_Code::SECOND_PADM_UNBOUNDED)
+	if (status_code == StatusCode::SECOND_PADM_UNBOUNDED)
 	  {
 	    return true;
 	  }
@@ -88,7 +88,7 @@ namespace highs::bilevel
 	return false;
       }
 
-    }; // class Default_Terminator
+    }; // class DefaultTerminator
 
   } // namespace heuristics
 

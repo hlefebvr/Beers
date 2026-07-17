@@ -27,23 +27,23 @@ namespace highs::bilevel
 
     template<typename T_Real, typename T_IntValue, typename T_Count, typename T_Solver_Options>
     class Options:
-      public util::Algo_Options<T_Real, T_IntValue, T_Count, T_Solver_Options,
+      public util::AlgoOptions<T_Real, T_IntValue, T_Count, T_Solver_Options,
 				Options<T_Real, T_IntValue, T_Count, T_Solver_Options>>
     {
     public:
 
       /** @name  Type definitions. */
       //@{
-      using Base = util::Algo_Options<T_Real, T_IntValue, T_Count, T_Solver_Options,
+      using Base = util::AlgoOptions<T_Real, T_IntValue, T_Count, T_Solver_Options,
 				      Options<T_Real, T_IntValue, T_Count, T_Solver_Options>>;
 
       using Real     	   = typename Base::Real;
       using IntValue       = typename Base::IntValue;
       using Count    	   = typename Base::Count;
-      using Solver_Options = typename Base::Solver_Options;
+      using SolverOptions = typename Base::SolverOptions;
 
-      using Time_Traits   = highs::bilevel::Time_Traits<Real>;
-      using Time_Duration = typename Time_Traits::Time_Duration;
+      using TimeTraits   = highs::bilevel::TimeTraits<Real>;
+      using TimeDuration = typename TimeTraits::TimeDuration;
       //@}
 
       /**
@@ -66,7 +66,7 @@ namespace highs::bilevel
 
       /** @name  Getter methods. */
       //@{
-      Time_Duration time_limit()                   const { return time_limit_; }
+      TimeDuration time_limit()                   const { return time_limit_; }
       Count	    max_iteration()		   const { return max_iteration_; }
       Count	    max_inner_iteration()	   const { return max_inner_iteration_; }
       Real	    strong_duality_error_tol()	   const { return strong_duality_error_tol_; }
@@ -182,7 +182,7 @@ namespace highs::bilevel
       Count max_inner_iteration_;
 
       /// Time limit
-      Time_Duration time_limit_;
+      TimeDuration time_limit_;
 
       /// Tolerance for the error in the strong duality equation.
       Real strong_duality_error_tol_;

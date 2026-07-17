@@ -25,7 +25,7 @@ namespace highs::bilevel
   {
 
     template<typename T_Real, typename T_IntValue, typename T_Count>
-    class Solver_Options
+    class SolverOptions
     {
     public:
 
@@ -39,7 +39,7 @@ namespace highs::bilevel
       /**
        * @brief  Initialize algorithmic options etc.
        */
-      virtual Solver_Options& reset() = 0;
+      virtual SolverOptions& reset() = 0;
 
       /** @name  Getter methods. */
       //@{
@@ -64,24 +64,24 @@ namespace highs::bilevel
       /** @name  Setter methods. */
       //@{
       // Real Parameters
-      virtual Solver_Options& cuts_factor(const Real& cuts_factor)       = 0;
-      virtual Solver_Options& int_feas_tol(const Real& int_feas_tol)     = 0;
-      virtual Solver_Options& feasibility_tol(const Real& feas_tol)      = 0;
-      virtual Solver_Options& heuristic_time_perc(const Real& heur_perc) = 0;
-      virtual Solver_Options& pre_sos1_bigM(const Real& bigM)            = 0;
+      virtual SolverOptions& cuts_factor(const Real& cuts_factor)       = 0;
+      virtual SolverOptions& int_feas_tol(const Real& int_feas_tol)     = 0;
+      virtual SolverOptions& feasibility_tol(const Real& feas_tol)      = 0;
+      virtual SolverOptions& heuristic_time_perc(const Real& heur_perc) = 0;
+      virtual SolverOptions& pre_sos1_bigM(const Real& bigM)            = 0;
 
       // Int Parameters
-      virtual Solver_Options& presolve(const IntValue& presolve)               = 0;
-      virtual Solver_Options& cb_presolved_model(const IntValue& cb_pres_model)= 0;
-      virtual Solver_Options& node_presolve(const IntValue& node_presolve)     = 0;
-      virtual Solver_Options& repeat_presolve(const IntValue& repeat_presolve) = 0;
-      virtual Solver_Options& num_threads(const IntValue& num_threads)         = 0;
-      virtual Solver_Options& numeric_focus(const IntValue& num_focus)         = 0;
-      virtual Solver_Options& mip_focus(const IntValue& mip_focus)	       = 0;
-      virtual Solver_Options& heuristic_node_freq(const IntValue& heur_freq)   = 0;
+      virtual SolverOptions& presolve(const IntValue& presolve)               = 0;
+      virtual SolverOptions& cb_presolved_model(const IntValue& cb_pres_model)= 0;
+      virtual SolverOptions& node_presolve(const IntValue& node_presolve)     = 0;
+      virtual SolverOptions& repeat_presolve(const IntValue& repeat_presolve) = 0;
+      virtual SolverOptions& num_threads(const IntValue& num_threads)         = 0;
+      virtual SolverOptions& numeric_focus(const IntValue& num_focus)         = 0;
+      virtual SolverOptions& mip_focus(const IntValue& mip_focus)	       = 0;
+      virtual SolverOptions& heuristic_node_freq(const IntValue& heur_freq)   = 0;
       //@}
 
-      }; // class Solver_Options
+      }; // class SolverOptions
 
   } // namespace util
 

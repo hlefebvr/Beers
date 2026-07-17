@@ -84,10 +84,10 @@ namespace highs::bilevel
     // master model's template and dies with the enclosing KktReformulation
     // that owns the separation model.  Thread-safe (node separation may run
     // in MIP workers).
-    class Sd_Expr_Bound_Refiner final : public HighsLp::HighsSdBoundRefiner
+    class SdExprBoundRefiner final : public HighsLp::HighsSdBoundRefiner
     {
     public:
-      Sd_Expr_Bound_Refiner(Highs* sep_model, Highs* dual_model,
+      SdExprBoundRefiner(Highs* sep_model, Highs* dual_model,
                             std::vector<std::vector<int>> expr_idx,
                             std::vector<std::vector<double>> expr_val,
                             std::vector<int> u_dual_idx,
@@ -300,7 +300,7 @@ namespace highs::bilevel
         // OBBT-pushed -- results into subtree-only bounds.  Scope guard,
         // not a post-solve loop.
         struct RestoreBounds {
-          Sd_Expr_Bound_Refiner* r;
+          SdExprBoundRefiner* r;
           HighsInt n;
           ~RestoreBounds() {
             for (std::size_t i = 0; i < r->u_idx_.size(); ++i) {
@@ -377,7 +377,7 @@ namespace highs::bilevel
                        bg_items_);
       }
 
-      ~Sd_Expr_Bound_Refiner() override { shutdown(); }
+      ~SdExprBoundRefiner() override { shutdown(); }
 
     private:
       void workerLoop()
@@ -507,32 +507,32 @@ namespace highs::bilevel
       using Dimension       = int;
       using Count           = int;
       using Index           = int;
-      using Solver_Options  = highs::bilevel::util::HGS_Options;
+      using SolverOptions  = highs::bilevel::util::HGSOptions;
 
-      using Real_Vector     = std::vector<double>;
-      using Index_Vector    = std::vector<int>;
-      using Count_Vector    = std::vector<int>;
-      using Char_Vector     = std::vector<char>;
-      using String_Vector   = std::vector<std::string>;
+      using RealVector     = std::vector<double>;
+      using IndexVector    = std::vector<int>;
+      using CountVector    = std::vector<int>;
+      using CharVector     = std::vector<char>;
+      using StringVector   = std::vector<std::string>;
 
-      using Sparse_Matrix   = highs::bilevel::util::Sparse_Matrix<Real, Dimension, Count>;
-      using Sparse_Vector   = highs::bilevel::util::Sparse_Vector<Real, Dimension, Count>;
-      using Variable_Vector = highs::bilevel::util::Variable_Vector<Real, Dimension, Count>;
+      using SparseMatrix   = highs::bilevel::util::SparseMatrix<Real, Dimension, Count>;
+      using SparseVector   = highs::bilevel::util::SparseVector<Real, Dimension, Count>;
+      using VariableVector = highs::bilevel::util::VariableVector<Real, Dimension, Count>;
 
-      using Instance_Loader      = highs::bilevel::util::Instance_Loader;
-      using Instance_Data        = highs::bilevel::util::Instance_Data<Real, Dimension, Count>;
-      using Model_Builder        = highs::bilevel::util::Model_Builder;
-      using Model_Sanity_Checker = highs::bilevel::util::Model_Sanity_Checker;
-      using Solution_Handler     = highs::bilevel::util::Solution_Handler;
-      using Solution_Checker     = highs::bilevel::util::Solution_Checker;
+      using InstanceLoader      = highs::bilevel::util::InstanceLoader;
+      using InstanceData        = highs::bilevel::util::InstanceData<Real, Dimension, Count>;
+      using ModelBuilder        = highs::bilevel::util::ModelBuilder;
+      using ModelSanityChecker = highs::bilevel::util::ModelSanityChecker;
+      using SolutionHandler     = highs::bilevel::util::SolutionHandler;
+      using SolutionChecker     = highs::bilevel::util::SolutionChecker;
 
       // A complementarity pair: (primal_col, dual_var_idx).  For constraint and
       // (lb!=0 / ub) complementarities primal_col is an explicit slack column;
       // for the Tier-1 lb==0 case it is the lower-level variable itself.
-      using Compl_Pair = std::pair<Index, Index>;
+      using ComplPair = std::pair<Index, Index>;
 
       // Kind of a complementarity pair, in lockstep with compl_pairs_.
-      enum class Compl_Kind { CONSTRAINT, VAR_LB, VAR_UB };
+      enum class ComplKind { CONSTRAINT, VAR_LB, VAR_UB };
 
       KktReformulation(std::string mps_filename, std::string aux_filename,
                       RelaxationMode relaxation_mode = RelaxationMode::LP_LP)
@@ -549,7 +549,7 @@ namespace highs::bilevel
         ::highs::bilevel::util::hgs_init(model_);
         ::highs::bilevel::util::hgs_init(separation_model_);
         ::highs::bilevel::util::hgs_init(sep_dual_model_);
-        Instance_Loader loader(mps_filename, aux_filename);
+        InstanceLoader loader(mps_filename, aux_filename);
         data_ = loader.get_instance_data();
       }
 
@@ -560,6 +560,14 @@ namespace highs::bilevel
         // stop it first (idempotent -- the refiner's own destructor also
         // calls shutdown, but template shared_ptr copies may outlive us).
         if (sd_refiner_) sd_refiner_->shutdown();
+        // One-line node-heuristic activity summary (otherwise these are
+        // invisible unless they improve the incumbent). Only when something
+        // fired, so it stays quiet on root-only solves.
+        if (padm_node_runs_ || round_node_runs_ || fj_node_runs_)
+          std::cout << "[node-heuristics] padm=" << padm_node_runs_
+                    << " round=" << round_node_runs_
+                    << " fj=" << fj_node_runs_ << " (runs; improvements "
+                       "logged inline above)\n";
       }
 
       // ---------------------------------------------------------------------
@@ -570,14 +578,14 @@ namespace highs::bilevel
       build_model()
       {
         // Build HPR (upper + lower level constraints + UL objective)
-        Model_Builder::hpr(model_, data_);
+        ModelBuilder::hpr(model_, data_);
         // Relax all integer/binary variables (LP-LP mode)
         relax_all_vars();
         // Check model sanity
         require(hpr_model_is_sane());
         // Add dual lower-level variables and stationarity constraints
         first_dual_var_idx_ = ::highs::bilevel::util::hgs_num_vars(model_);
-        Model_Builder::dual_lower_level(model_, data_, first_dual_var_idx_);
+        ModelBuilder::dual_lower_level(model_, data_, first_dual_var_idx_);
       }
 
       // Register complementarity conditions with HiGHS for native branching.
@@ -625,7 +633,7 @@ namespace highs::bilevel
               {
                 // Drop-in: complementarity is y_j >= 0  perp  lambda_lb_j >= 0.
                 compl_pairs_.push_back({var_idx, dual_var_idx});
-                compl_kind_.push_back(Compl_Kind::VAR_LB);
+                compl_kind_.push_back(ComplKind::VAR_LB);
               }
             else
               {
@@ -633,14 +641,14 @@ namespace highs::bilevel
                 ::highs::bilevel::util::hgs_add_var(model_, 0.0, ::highs::bilevel::util::hgs_infinity(), 0.0, ::highs::bilevel::util::hgs_continuous(), slack_name);
 
                 // Constraint: y_j - s_lb_j = lb_j  =>  y_j = lb_j + s_lb_j
-                Sparse_Vector constr;
+                SparseVector constr;
                 constr.add_entry(var_idx,       Real(1.0));
                 constr.add_entry(slack_var_idx, Real(-1.0));
                 ::highs::bilevel::util::hgs_add_constr(model_, constr.num_nonzeros(), constr.indices(), constr.values(),
                                   ::highs::bilevel::util::hgs_equal(), lb, "lb_compl_constr_" + std::to_string(var_idx));
 
                 compl_pairs_.push_back({slack_var_idx, dual_var_idx});
-                compl_kind_.push_back(Compl_Kind::VAR_LB);
+                compl_kind_.push_back(ComplKind::VAR_LB);
                 ++slack_var_idx;
               }
             ++pos;
@@ -655,7 +663,7 @@ namespace highs::bilevel
             ::highs::bilevel::util::hgs_add_var(model_, 0.0, ::highs::bilevel::util::hgs_infinity(), 0.0, ::highs::bilevel::util::hgs_continuous(), slack_name);
 
             // Constraint: y_j + s_ub_j = ub_j  =>  s_ub_j = ub_j - y_j
-            Sparse_Vector constr;
+            SparseVector constr;
             constr.add_entry(var_idx,      Real(1.0));
             constr.add_entry(slack_var_idx, Real(1.0));
             Real ub = ::highs::bilevel::util::hgs_ub(model_, var_idx);
@@ -668,7 +676,7 @@ namespace highs::bilevel
               + data_.ll_num_var_with_lb
               + pos;
             compl_pairs_.push_back({slack_var_idx, dual_var_idx});
-            compl_kind_.push_back(Compl_Kind::VAR_UB);
+            compl_kind_.push_back(ComplKind::VAR_UB);
 
             ++slack_var_idx;
             ++pos;
@@ -692,7 +700,7 @@ namespace highs::bilevel
             Count n_lb = 0, n_ub = 0, lb_dropin = 0;
             for (Count k = 0; k < (Count)compl_pairs_.size(); ++k)
               {
-                if (compl_kind_[k] == Compl_Kind::VAR_UB) { ++n_ub; continue; }
+                if (compl_kind_[k] == ComplKind::VAR_UB) { ++n_ub; continue; }
                 ++n_lb;
                 if (compl_pairs_[k].first < first_slack_var_idx_) ++lb_dropin;
               }
@@ -708,13 +716,13 @@ namespace highs::bilevel
       // Run HiGHS native MIP B&B (complementarity branching inside HiGHS).
       // branching_rule: 0 = max-product (default), 1 = pseudocost,
       // 2 = probe strong-branching scores (needs LP-backed probing).
-      MIP_Solver_Exit_Code
+      MIPSolverExitCode
       run_mip(Real time_limit, int branching_rule = 0,
               bool complementarity_root_cuts = false,
               bool complementarity_node_cuts = true,
               bool complementarity_cuts = true)
       {
-        ::highs::bilevel::util::hgs_param(model_, util::Solver_Real_Param::TIME_LIMIT, time_limit, false);
+        ::highs::bilevel::util::hgs_param(model_, util::SolverRealParam::TIME_LIMIT, time_limit, false);
         // Parallelism (-j sets the thread count; N>1 needed for both):
         //  - background side-probe: on by default for -j N (opt out with
         //    HIGHS_COMPL_PROBE_BACKGROUND=0) -- runs the complementarity probe
@@ -775,7 +783,7 @@ namespace highs::bilevel
         if (const char* fp = std::getenv("HBS_LOAD_SOL"))
           {
             std::ifstream in(fp);
-            Real_Vector vals;
+            RealVector vals;
             Real v;
             while (in >> v) vals.push_back(v);
             Dimension n = ::highs::bilevel::util::hgs_num_vars(model_);
@@ -831,13 +839,13 @@ namespace highs::bilevel
       int64_t      mip_node_count() const { return ::highs::bilevel::util::hgs_mip_node_count(model_); }
 
       // Accessors for debugging
-      const std::vector<Compl_Pair>& compl_pairs() const { return compl_pairs_; }
+      const std::vector<ComplPair>& compl_pairs() const { return compl_pairs_; }
       Dimension num_vars() const { return ::highs::bilevel::util::hgs_num_vars(model_); }
 
-      Real_Vector
+      RealVector
       mip_solution() const
       {
-        Real_Vector sol(::highs::bilevel::util::hgs_num_vars(model_));
+        RealVector sol(::highs::bilevel::util::hgs_num_vars(model_));
         for (Index i = 0; i < ::highs::bilevel::util::hgs_num_vars(model_); ++i)
           sol[i] = ::highs::bilevel::util::hgs_x(model_, i);
         return sol;
@@ -859,12 +867,12 @@ namespace highs::bilevel
       add_strategy_value_root_cuts(Real bnb_time_limit, Count threads)
       {
         Highs kel; ::highs::bilevel::util::hgs_init(kel);
-        ::highs::bilevel::util::hgs_param(kel, util::Solver_Int_Param::NUM_THREADS, IntValue(threads),
+        ::highs::bilevel::util::hgs_param(kel, util::SolverIntParam::NUM_THREADS, IntValue(threads),
                   false);
-        ::highs::bilevel::util::hgs_param(kel, util::Solver_Int_Param::OUTPUT_FLAG, IntValue(0), false);
+        ::highs::bilevel::util::hgs_param(kel, util::SolverIntParam::OUTPUT_FLAG, IntValue(0), false);
         // rows are appended between solves: keep the basis warm
-        ::highs::bilevel::util::hgs_param(kel, util::Solver_Int_Param::PRESOLVE, IntValue(0), false);
-        Model_Builder::hpr(kel, data_);
+        ::highs::bilevel::util::hgs_param(kel, util::SolverIntParam::PRESOLVE, IntValue(0), false);
+        ModelBuilder::hpr(kel, data_);
         for (Index v = 0; v < data_.num_primal_vars; ++v)
           {
             const char vtype = ::highs::bilevel::util::hgs_vtype(kel, v);
@@ -889,7 +897,7 @@ namespace highs::bilevel
       // so both directions of the mapping are direct copies.
       // ---------------------------------------------------------------------
 
-      struct Padm_Root_Options
+      struct PadmRootOptions
       {
         int   mode            = 1;        //< 0=off, 1=first feasible, 2=partial minimum, 3=objective-cut rounds
         Real  initial_penalty = Real(0);  //< 0 => scale-aware default
@@ -911,7 +919,7 @@ namespace highs::bilevel
       // follower-response, LP-point rounding) runs as an isolated peer; the
       // manager collects their candidates and injects the best one.
       void
-      setup_root_heuristics(const Padm_Root_Options& opts)
+      setup_root_heuristics(const PadmRootOptions& opts)
       {
         // Greedy follower-response heuristic, peer of PADM.  Thread policy:
         //   j == 1 : PADM only (greedy off) -- no spare thread to run it on.
@@ -939,6 +947,17 @@ namespace highs::bilevel
         if (const char* f = std::getenv("HBS_FJ"))
           fj_enabled_ = rounding_enabled_ && std::atoi(f) != 0;
 
+        // Node-level FJ burst (Dive origin): seed a short pair-aware FJ walk
+        // from the published node LP point, polish, inject any strict global
+        // improvement -- a distinct primal move from padm_run_node (penalty
+        // re-solve) and round_run_node (single-sigma polish). Inline like
+        // its siblings, same budget/backoff/dedup scaffolding. Default OFF
+        // pending the rndgraph/tree measurement (HBS_FJ_NODE=1 to enable);
+        // needs the FJ engine, so gated on fj_enabled_.
+        fj_nodes_enabled_ = false;
+        if (const char* fn = std::getenv("HBS_FJ_NODE"))
+          fj_nodes_enabled_ = fj_enabled_ && std::atoi(fn) != 0;
+
         if (opts.mode == 0 && !greedy_enabled_ && !rounding_enabled_)
           return;
         if (relaxation_mode_ != RelaxationMode::LP_LP)
@@ -956,7 +975,7 @@ namespace highs::bilevel
 
         if (greedy_enabled_)
           {
-            greedy_.reset(new Greedy_Heuristic(model_, data_));
+            greedy_.reset(new GreedyHeuristic(model_, data_));
             if (!greedy_->ok())
               {
                 std::cout << "[greedy-root] no lower level detected; "
@@ -971,7 +990,8 @@ namespace highs::bilevel
         // gated to nodes at or below a minimum depth; node-level rounding
         // consumes the same publications, so it keeps them on when PADM is
         // disabled
-        if ((opts.mode != 0 || round_nodes_enabled_) && opts.node_freq > 0)
+        if ((opts.mode != 0 || round_nodes_enabled_ || fj_nodes_enabled_) &&
+            opts.node_freq > 0)
           setenv("HIGHS_USERSOL_NODE_FREQ",
                  std::to_string(opts.node_freq).c_str(), 1);
         if (opts.mode != 0 && opts.node_min_depth > 0)
@@ -1002,7 +1022,7 @@ namespace highs::bilevel
       Index
       add_linearized_sd_to(Highs& m)
       {
-        Sparse_Vector vi_coeffs;
+        SparseVector vi_coeffs;
 
         // d_l^T y
         for (Count p = 0; p < data_.dl.num_nonzeros(); ++p)
@@ -1086,7 +1106,7 @@ namespace highs::bilevel
       void
       register_product_triples(bool tight_cix = false)
       {
-        std::vector<Sparse_Vector> C_rows(data_.ll_num_primal_constraints);
+        std::vector<SparseVector> C_rows(data_.ll_num_primal_constraints);
         for (Count p = 0; p < data_.C.num_nonzeros(); ++p)
           C_rows[data_.C.row(p) - data_.ul_num_primal_constraints]
             .add_entry(data_.C.col(p), data_.C.value(p));
@@ -1154,8 +1174,8 @@ namespace highs::bilevel
 
         // Base linear form:  d_l^T y - b^T lambda + lb^T lambda_lb
         //                    - ub^T lambda_ub.
-        Index_Vector base_idx;
-        Real_Vector  base_val;
+        IndexVector base_idx;
+        RealVector  base_val;
         auto push = [&](Index j, Real v) {
           if (v != Real(0.0)) { base_idx.push_back(j); base_val.push_back(v); }
         };
@@ -1175,7 +1195,7 @@ namespace highs::bilevel
 
         // Per-link data: u = lambda_p, expr = C_p x, with tight root-LP
         // bounds on C_p x.
-        std::vector<Sparse_Vector> C_rows(data_.ll_num_primal_constraints);
+        std::vector<SparseVector> C_rows(data_.ll_num_primal_constraints);
         for (Count p = 0; p < data_.C.num_nonzeros(); ++p)
           C_rows[data_.C.row(p) - data_.ul_num_primal_constraints]
             .add_entry(data_.C.col(p), data_.C.value(p));
@@ -1202,9 +1222,9 @@ namespace highs::bilevel
         const Real inf = std::numeric_limits<Real>::infinity();
 
         std::vector<Index> link_u;
-        std::vector<Index_Vector> link_expr_idx;
-        std::vector<Real_Vector> link_expr_val;
-        Real_Vector link_expr_lb, link_expr_ub, link_u_lb, link_u_ub;
+        std::vector<IndexVector> link_expr_idx;
+        std::vector<RealVector> link_expr_val;
+        RealVector link_expr_lb, link_expr_ub, link_u_lb, link_u_ub;
         for (Index p = 0; p < data_.ll_num_primal_constraints; ++p)
           {
             if (C_rows[p].num_nonzeros() == 0) continue;
@@ -1227,7 +1247,7 @@ namespace highs::bilevel
             // relaxation (dual-block model; its columns start at 0, so the
             // dual index p maps directly).  These, not the domain [0,inf],
             // are what make the McCormick cut bite (see HighsSdLink).
-            Sparse_Vector lv;
+            SparseVector lv;
             lv.add_entry(Index(p), Real(1.0));
             link_u_ub.push_back(
                 optimize_over(sep_dual_model_, lv, ::highs::bilevel::util::hgs_maximize()));
@@ -1264,7 +1284,7 @@ namespace highs::bilevel
             // Retained as a member: the destructor must shut down the
             // refiner's background worker before the side models it solves
             // on die with this object.
-            sd_refiner_ = std::make_shared<Sd_Expr_Bound_Refiner>(
+            sd_refiner_ = std::make_shared<SdExprBoundRefiner>(
                 &separation_model_, &sep_dual_model_, link_expr_idx,
                 link_expr_val, u_dual_idx, col_didx, col_dval);
             refiner = sd_refiner_;
@@ -1287,11 +1307,11 @@ namespace highs::bilevel
             // Channel-A links (row slicing), with the compl-substituted
             // estimator data:  z_i = b_i*lambda_i - lambda_i*(D_i y)  at
             // every bilevel-feasible point (lambda_i*s_i = 0 there).
-            std::vector<Sparse_Vector> D_rows(data_.ll_num_primal_constraints);
+            std::vector<SparseVector> D_rows(data_.ll_num_primal_constraints);
             for (Count p = 0; p < data_.D.num_nonzeros(); ++p)
               D_rows[data_.D.row(p) - data_.ul_num_primal_constraints]
                 .add_entry(data_.D.col(p), data_.D.value(p));
-            Real_Vector b_of(data_.ll_num_primal_constraints, Real(0.0));
+            RealVector b_of(data_.ll_num_primal_constraints, Real(0.0));
             for (Count p = 0; p < data_.b.num_nonzeros(); ++p)
               b_of[data_.b.index(p) - data_.ul_num_primal_constraints] =
                 data_.b.value(p);
@@ -1348,7 +1368,7 @@ namespace highs::bilevel
             // live domain box (x_j is tightly boxed; the dual-form bounds
             // improve via the refiner's dual-block OBBT).
             {
-              std::map<Index, Sparse_Vector> C_cols;
+              std::map<Index, SparseVector> C_cols;
               for (Count p = 0; p < data_.C.num_nonzeros(); ++p)
                 C_cols[data_.C.col(p)].add_entry(
                     Index(data_.num_primal_vars +
@@ -1531,7 +1551,7 @@ namespace highs::bilevel
       // Same evaluation math as HighsSdProjectedCuts (over-form): per link
       // z = lambda_p*(C_p x), the pointwise-tighter overestimator over the
       // McCormick box from the ORIGINAL column bounds, merged with
-      // slack-ranked gap-triggered refinement LPs (Sd_Expr_Bound_Refiner,
+      // slack-ranked gap-triggered refinement LPs (SdExprBoundRefiner,
       // warm primal on the separation model).  Cut: base + sum OE >= 0,
       // feasibility-valid for the KKT model (SD holds with equality at every
       // KKT point, OE >= lambda*(Cx) pointwise, bounds are globally valid).
@@ -1542,8 +1562,8 @@ namespace highs::bilevel
 
         // Base linear form (see setup_lazy_sd_projected for the derivation):
         // d_l^T y - b^T lambda + lb^T lambda_lb - ub^T lambda_ub.
-        Index_Vector base_idx;
-        Real_Vector  base_val;
+        IndexVector base_idx;
+        RealVector  base_val;
         auto push = [&](Index j, Real v) {
           if (v != Real(0.0)) { base_idx.push_back(j); base_val.push_back(v); }
         };
@@ -1561,14 +1581,14 @@ namespace highs::bilevel
                  + data_.ll_num_var_with_lb + p,
                -::highs::bilevel::util::hgs_ub(model_, data_.ll_var_with_ub_idxs[p]));
 
-        std::vector<Sparse_Vector> C_rows(data_.ll_num_primal_constraints);
+        std::vector<SparseVector> C_rows(data_.ll_num_primal_constraints);
         for (Count p = 0; p < data_.C.num_nonzeros(); ++p)
           C_rows[data_.C.row(p) - data_.ul_num_primal_constraints]
             .add_entry(data_.C.col(p), data_.C.value(p));
 
         std::vector<Index> link_u;
-        std::vector<Index_Vector> link_expr_idx;
-        std::vector<Real_Vector> link_expr_val;
+        std::vector<IndexVector> link_expr_idx;
+        std::vector<RealVector> link_expr_val;
         for (Index p = 0; p < data_.ll_num_primal_constraints; ++p)
           {
             if (C_rows[p].num_nonzeros() == 0) continue;
@@ -1577,7 +1597,7 @@ namespace highs::bilevel
             link_expr_val.push_back(C_rows[p].values());
           }
 
-        Sd_Expr_Bound_Refiner refiner(&separation_model_, &sep_dual_model_,
+        SdExprBoundRefiner refiner(&separation_model_, &sep_dual_model_,
                                       link_expr_idx, link_expr_val, {}, {},
                                       {});
 
@@ -1786,10 +1806,10 @@ namespace highs::bilevel
         // Recipe as for the hpr model: presolve off (a re-presolve per
         // objective swap discards the warm basis) and primal simplex,
         // whose hot start survives objective flips.
-        ::highs::bilevel::util::hgs_param(separation_model_, util::Solver_Int_Param::PRESOLVE,
+        ::highs::bilevel::util::hgs_param(separation_model_, util::SolverIntParam::PRESOLVE,
                                  IntValue(0), false);
         ::highs::bilevel::util::hgs_set_int_option(separation_model_, "simplex_strategy", 4);
-        Model_Builder::hpr(separation_model_, data_);
+        ModelBuilder::hpr(separation_model_, data_);
         // Relax integrality (as the Slater aux LPs do): the builder carries
         // the original variable types, so on (mixed-)integer instances every
         // bound "LP" was silently a full MIP solve (1-4s each on
@@ -1803,10 +1823,10 @@ namespace highs::bilevel
               ::highs::bilevel::util::hgs_vtype(separation_model_, v, ::highs::bilevel::util::hgs_continuous());
           }
         ::highs::bilevel::util::hgs_update(separation_model_);
-        ::highs::bilevel::util::hgs_param(sep_dual_model_, util::Solver_Int_Param::PRESOLVE,
+        ::highs::bilevel::util::hgs_param(sep_dual_model_, util::SolverIntParam::PRESOLVE,
                                IntValue(0), false);
         ::highs::bilevel::util::hgs_set_int_option(sep_dual_model_, "simplex_strategy", 4);
-        Model_Builder::dual_lower_level(sep_dual_model_, data_, Index(0));
+        ModelBuilder::dual_lower_level(sep_dual_model_, data_, Index(0));
 
         C_rows_for_primal_var_idxs_.resize(data_.ll_num_primal_constraints);
         for (Count p = 0; p < data_.C.num_nonzeros(); ++p)
@@ -1847,7 +1867,7 @@ namespace highs::bilevel
 
         for (Index p = 0; p < n_ll; ++p)
           {
-            const Sparse_Vector& C_i = C_rows_for_primal_var_idxs_[p];
+            const SparseVector& C_i = C_rows_for_primal_var_idxs_[p];
             if (C_i.num_nonzeros() != 0)
               vi_cix_plus_[p] = optimize_over(separation_model_, C_i,
                                                  ::highs::bilevel::util::hgs_maximize());
@@ -1855,7 +1875,7 @@ namespace highs::bilevel
 
         for (Index p = 0; p < n_ll; ++p)
           {
-            const Sparse_Vector& C_i = C_rows_for_primal_var_idxs_[p];
+            const SparseVector& C_i = C_rows_for_primal_var_idxs_[p];
             if (C_i.num_nonzeros() == 0) continue;
 
             Real Cix_plus    = vi_cix_plus_[p];
@@ -1867,7 +1887,7 @@ namespace highs::bilevel
             // (omitting an overestimator only loosens the relaxation).
             if (Cix_plus >= ::highs::bilevel::util::hgs_infinity()) continue;
 
-            Sparse_Vector oe;
+            SparseVector oe;
             Real rhs = Real(0.0);
 
             oe.add_entry(first_aux + p, Real(1.0));
@@ -1879,7 +1899,7 @@ namespace highs::bilevel
               {
                 // Dual-block model: its variables start at 0, so the dual
                 // index drops the primal offset.
-                Sparse_Vector lv;
+                SparseVector lv;
                 lv.add_entry(dual_idx - data_.num_primal_vars, Real(1.0));
                 Real lami_minus = optimize_over(sep_dual_model_, lv,
                                                   ::highs::bilevel::util::hgs_minimize());
@@ -1914,17 +1934,17 @@ namespace highs::bilevel
           {
             Index dual_idx = data_.num_primal_vars + p;
             // Dual-block model: variables start at 0 (no primal offset).
-            Sparse_Vector lv;
+            SparseVector lv;
             lv.add_entry(Index(p), Real(1.0));
             Real lami_plus = optimize_over(sep_dual_model_, lv,
                                              ::highs::bilevel::util::hgs_maximize());
             vi_lam_hi_[p] = lami_plus;
 
-            const Sparse_Vector& C_i = C_rows_for_primal_var_idxs_[p];
+            const SparseVector& C_i = C_rows_for_primal_var_idxs_[p];
             if (lami_plus == ::highs::bilevel::util::hgs_infinity() || C_i.num_nonzeros() == 0)
               continue;
 
-            Sparse_Vector oe;
+            SparseVector oe;
             oe.add_entry(first_aux + p, Real(1.0));
 
             if (lami_plus != 0)
@@ -1967,15 +1987,15 @@ namespace highs::bilevel
         // triples forbid presolve).
         Highs side; ::highs::bilevel::util::hgs_init(side); side.passModel(model_.getModel());
         ::highs::bilevel::util::hgs_clear_compl_data(side);
-        ::highs::bilevel::util::hgs_param(side, util::Solver_Int_Param::NUM_THREADS, IntValue(threads), false);
-        ::highs::bilevel::util::hgs_param(side, util::Solver_Int_Param::OUTPUT_FLAG, IntValue(0), false);
+        ::highs::bilevel::util::hgs_param(side, util::SolverIntParam::NUM_THREADS, IntValue(threads), false);
+        ::highs::bilevel::util::hgs_param(side, util::SolverIntParam::OUTPUT_FLAG, IntValue(0), false);
         // Cap the probe: a side LP hitting this limit returns non-optimal
         // and the probe declines to fire -- zero risk, bounded overhead.
-        ::highs::bilevel::util::hgs_param(side, util::Solver_Real_Param::TIME_LIMIT, probe_time_limit,
+        ::highs::bilevel::util::hgs_param(side, util::SolverRealParam::TIME_LIMIT, probe_time_limit,
                    false);
 
         ::highs::bilevel::util::hgs_optimize(side);
-        if (::highs::bilevel::util::hgs_status(side) != MIP_Solver_Exit_Code::OPTIMAL)
+        if (::highs::bilevel::util::hgs_status(side) != MIPSolverExitCode::OPTIMAL)
           {
             if (log) std::cerr << "[auto-R] side LP not optimal -- no fire\n";
             return false;
@@ -1988,7 +2008,7 @@ namespace highs::bilevel
         add_second_oes_to(side, first_aux);
 
         ::highs::bilevel::util::hgs_optimize(side);
-        if (::highs::bilevel::util::hgs_status(side) != MIP_Solver_Exit_Code::OPTIMAL)
+        if (::highs::bilevel::util::hgs_status(side) != MIPSolverExitCode::OPTIMAL)
           {
             if (log) std::cerr << "[auto-R] side SD-LP not optimal -- no fire\n";
             return false;
@@ -2034,7 +2054,7 @@ namespace highs::bilevel
         const Index n_vars = data_.num_primal_vars
           + data_.ll_num_primal_constraints
           + data_.ll_num_var_with_lb + data_.ll_num_var_with_ub;
-        Real_Vector coeff(n_vars, Real(0.0));
+        RealVector coeff(n_vars, Real(0.0));
         Real constant = Real(0.0);
 
         // Base terms of lin_sd (everything except the z block).
@@ -2063,7 +2083,7 @@ namespace highs::bilevel
         const Real inf = ::highs::bilevel::util::hgs_infinity();
         for (Index p = 0; p < data_.ll_num_primal_constraints; ++p)
           {
-            const Sparse_Vector& C_i = C_rows_for_primal_var_idxs_[p];
+            const SparseVector& C_i = C_rows_for_primal_var_idxs_[p];
             if (C_i.num_nonzeros() == 0) continue;
             const Index dual_idx = data_.num_primal_vars + p;
             const Real lam_val = ::highs::bilevel::util::hgs_x(side, dual_idx);
@@ -2116,8 +2136,8 @@ namespace highs::bilevel
         // Assembly self-check: evaluating the assembled cut at the side
         // point must reproduce base-at-point + chosen-OE values.
         Real assembled_at_point = constant;
-        Index_Vector inds;
-        Real_Vector  vals;
+        IndexVector inds;
+        RealVector  vals;
         for (Index j = 0; j < n_vars; ++j)
           if (coeff[j] != 0.0)
             {
@@ -2142,7 +2162,7 @@ namespace highs::bilevel
           {
             std::ifstream in(rp);
             Real v;
-            Real_Vector ref;
+            RealVector ref;
             while (in >> v) ref.push_back(v);
             if ((Index)ref.size() >= n_vars)
               {
@@ -2164,38 +2184,38 @@ namespace highs::bilevel
 
       // configure() is pure virtual in Problem base — must be overridden
       void
-      configure(const Solver_Options& solver_options,
+      configure(const SolverOptions& solver_options,
                 bool solver_output = true,
                 bool parameter_output = true)
       {
         ::highs::bilevel::util::hgs_configure(model_, solver_options, parameter_output);
-        ::highs::bilevel::util::hgs_param(model_, util::Solver_Int_Param::OUTPUT_FLAG,
+        ::highs::bilevel::util::hgs_param(model_, util::SolverIntParam::OUTPUT_FLAG,
                       solver_output ? IntValue(1) : IntValue(0), false);
       }
 
       void
       configure(Count threads, bool output)
       {
-        ::highs::bilevel::util::hgs_param(model_, util::Solver_Int_Param::NUM_THREADS, IntValue(threads), false);
-        ::highs::bilevel::util::hgs_param(model_, util::Solver_Int_Param::OUTPUT_FLAG, IntValue(output ? 1 : 0), false);
+        ::highs::bilevel::util::hgs_param(model_, util::SolverIntParam::NUM_THREADS, IntValue(threads), false);
+        ::highs::bilevel::util::hgs_param(model_, util::SolverIntParam::OUTPUT_FLAG, IntValue(output ? 1 : 0), false);
         // Also configure the separation model so the global HiGHS thread scheduler
         // is initialized with the correct thread count before any separation solves.
-        ::highs::bilevel::util::hgs_param(separation_model_, util::Solver_Int_Param::NUM_THREADS, IntValue(threads), false);
-        ::highs::bilevel::util::hgs_param(sep_dual_model_, util::Solver_Int_Param::NUM_THREADS, IntValue(threads), false);
+        ::highs::bilevel::util::hgs_param(separation_model_, util::SolverIntParam::NUM_THREADS, IntValue(threads), false);
+        ::highs::bilevel::util::hgs_param(sep_dual_model_, util::SolverIntParam::NUM_THREADS, IntValue(threads), false);
       }
 
       // Check strong duality (for post-solve verification)
       bool
-      check_numerics(Real_Vector& sol, Real sd_tolerance)
+      check_numerics(RealVector& sol, Real sd_tolerance)
       {
-        bool sd_ok = Solution_Checker::check_relative_sd_error(
+        bool sd_ok = SolutionChecker::check_relative_sd_error(
           data_, sol, first_dual_var_idx_, sd_tolerance);
         if (!sd_ok)
           {
             std::cout << "Numerical Trouble: SD error exceeds tolerance.\n";
             return false;
           }
-        bool compl_ok = Solution_Checker::check_complementarity(
+        bool compl_ok = SolutionChecker::check_complementarity(
           model_, data_, sol, first_dual_var_idx_, 1e-6);
         if (!compl_ok)
           {
@@ -2207,17 +2227,17 @@ namespace highs::bilevel
       }
 
       // Extract a full solution for reporting
-      Real_Vector
+      RealVector
       full_solution(bool polish = false, Real int_feas_tol = 1e-5,
                     Real feas_tol = 1e-6)
       {
-        Real_Vector sol(::highs::bilevel::util::hgs_num_vars(model_));
-        Solution_Handler::solution(sol, model_, data_, 0, polish, int_feas_tol, feas_tol);
+        RealVector sol(::highs::bilevel::util::hgs_num_vars(model_));
+        SolutionHandler::solution(sol, model_, data_, 0, polish, int_feas_tol, feas_tol);
         return sol;
       }
 
       // Accessors
-      const Instance_Data& instance_data()  const { return data_; }
+      const InstanceData& instance_data()  const { return data_; }
       RelaxationMode        relaxation_mode() const { return relaxation_mode_; }
 
       Count num_qnzs()       const { return ::highs::bilevel::util::hgs_num_qnzs(model_); }
@@ -2292,13 +2312,13 @@ namespace highs::bilevel
         Highs hpr; ::highs::bilevel::util::hgs_init(hpr);
         // match the configured thread count: HiGHS has one global scheduler
         // and a mismatching aux solve breaks later solves (see configure())
-        ::highs::bilevel::util::hgs_param(hpr, util::Solver_Int_Param::NUM_THREADS, IntValue(threads), false);
-        ::highs::bilevel::util::hgs_param(hpr, util::Solver_Int_Param::OUTPUT_FLAG, IntValue(0), false);
-        ::highs::bilevel::util::hgs_param(hpr, util::Solver_Int_Param::PRESOLVE, IntValue(0), false);
+        ::highs::bilevel::util::hgs_param(hpr, util::SolverIntParam::NUM_THREADS, IntValue(threads), false);
+        ::highs::bilevel::util::hgs_param(hpr, util::SolverIntParam::OUTPUT_FLAG, IntValue(0), false);
+        ::highs::bilevel::util::hgs_param(hpr, util::SolverIntParam::PRESOLVE, IntValue(0), false);
         // objective flips keep the previous basis primal-feasible: primal
         // simplex hot-starts, dual simplex would restart cold every flip
         ::highs::bilevel::util::hgs_set_int_option(hpr, "simplex_strategy", 4);
-        Model_Builder::hpr(hpr, data_);
+        ModelBuilder::hpr(hpr, data_);
         for (Index v = 0; v < data_.num_primal_vars; ++v)
           {
             const char vtype = ::highs::bilevel::util::hgs_vtype(hpr, v);
@@ -2308,7 +2328,7 @@ namespace highs::bilevel
         ::highs::bilevel::util::hgs_update(hpr);
 
         // Per-row worst case of the x part over the HPR.
-        std::vector<Sparse_Vector> C_rows(data_.ll_num_primal_constraints);
+        std::vector<SparseVector> C_rows(data_.ll_num_primal_constraints);
         for (Count p = 0; p < data_.C.num_nonzeros(); ++p)
           C_rows[data_.C.row(p) - data_.ul_num_primal_constraints]
             .add_entry(data_.C.col(p), data_.C.value(p));
@@ -2319,11 +2339,11 @@ namespace highs::bilevel
         // per solve (the dense ObjCoeffs path made the alpha phase dominate:
         // 12.6s of 14.9s on bmilplib_410_8).
         ::highs::bilevel::util::hgs_model_sense(hpr, ::highs::bilevel::util::hgs_maximize());
-        // Model_Builder::hpr loads the UL objective; clear it once so the
+        // ModelBuilder::hpr loads the UL objective; clear it once so the
         // sparse flips below start from an all-zero objective.
-        ::highs::bilevel::util::hgs_obj_coeffs(hpr, Real_Vector(::highs::bilevel::util::hgs_num_vars(hpr), Real(0.0)));
-        Sparse_Vector hpr_prev_obj;
-        auto hprMaxSparse = [&](const Sparse_Vector& obj) -> Real {
+        ::highs::bilevel::util::hgs_obj_coeffs(hpr, RealVector(::highs::bilevel::util::hgs_num_vars(hpr), Real(0.0)));
+        SparseVector hpr_prev_obj;
+        auto hprMaxSparse = [&](const SparseVector& obj) -> Real {
           for (Count q = 0; q < hpr_prev_obj.num_nonzeros(); ++q)
             ::highs::bilevel::util::hgs_obj_coeff(hpr, hpr_prev_obj.index(q), Real(0.0));
           for (Count q = 0; q < obj.num_nonzeros(); ++q)
@@ -2331,8 +2351,8 @@ namespace highs::bilevel
           hpr_prev_obj = obj;
           ++slater_lps;
           ::highs::bilevel::util::hgs_optimize(hpr);
-          MIP_Solver_Exit_Code st = ::highs::bilevel::util::hgs_status(hpr);
-          if (st == MIP_Solver_Exit_Code::OPTIMAL) return ::highs::bilevel::util::hgs_obj_val(hpr);
+          MIPSolverExitCode st = ::highs::bilevel::util::hgs_status(hpr);
+          if (st == MIPSolverExitCode::OPTIMAL) return ::highs::bilevel::util::hgs_obj_val(hpr);
           return inf;  // unbounded or numerical trouble: no certificate
         };
 
@@ -2345,7 +2365,7 @@ namespace highs::bilevel
           const char* p = std::getenv("HBS_SLATER_ALPHA");
           return !(p && std::string(p) == "box");
         }();
-        Real_Vector alpha(data_.ll_num_primal_constraints, Real(0.0));
+        RealVector alpha(data_.ll_num_primal_constraints, Real(0.0));
         for (Index pos = 0; pos < data_.ll_num_primal_constraints; ++pos)
           {
             if (C_rows[pos].num_nonzeros() == 0) continue;
@@ -2408,11 +2428,11 @@ namespace highs::bilevel
         // (y_j <= u_j (1 - x_j) has zero width at x_j = 1): the per-dual LP
         // is simply infeasible for those duals and they remain unbounded.
         Highs cc; ::highs::bilevel::util::hgs_init(cc);
-        ::highs::bilevel::util::hgs_param(cc, util::Solver_Int_Param::NUM_THREADS, IntValue(threads), false);
-        ::highs::bilevel::util::hgs_param(cc, util::Solver_Int_Param::OUTPUT_FLAG, IntValue(0), false);
+        ::highs::bilevel::util::hgs_param(cc, util::SolverIntParam::NUM_THREADS, IntValue(threads), false);
+        ::highs::bilevel::util::hgs_param(cc, util::SolverIntParam::OUTPUT_FLAG, IntValue(0), false);
         // one rhs flip per solve: let simplex warm-start from the previous
         // basis instead of re-running presolve every time
-        ::highs::bilevel::util::hgs_param(cc, util::Solver_Int_Param::PRESOLVE, IntValue(0), false);
+        ::highs::bilevel::util::hgs_param(cc, util::SolverIntParam::PRESOLVE, IntValue(0), false);
         for (Index v = 0; v < data_.num_primal_vars; ++v)
           ::highs::bilevel::util::hgs_add_var(cc, 0.0, 0.0, 0.0, ::highs::bilevel::util::hgs_continuous(),
                     "z_" + std::to_string(v));
@@ -2425,11 +2445,11 @@ namespace highs::bilevel
         const Index t_idx = data_.num_primal_vars;
         ::highs::bilevel::util::hgs_add_var(cc, 0.0, Real(1e10), 0.0, ::highs::bilevel::util::hgs_continuous(), "t");
 
-        std::vector<Sparse_Vector> D_rows(data_.ll_num_primal_constraints);
+        std::vector<SparseVector> D_rows(data_.ll_num_primal_constraints);
         for (Count p = 0; p < data_.D.num_nonzeros(); ++p)
           D_rows[data_.D.row(p) - data_.ul_num_primal_constraints]
             .add_entry(data_.D.col(p), data_.D.value(p));
-        Real_Vector b_dense(data_.ll_num_primal_constraints, Real(0.0));
+        RealVector b_dense(data_.ll_num_primal_constraints, Real(0.0));
         for (Count p = 0; p < data_.b.num_nonzeros(); ++p)
           {
             Index pos = data_.b.index(p) - data_.ul_num_primal_constraints;
@@ -2446,7 +2466,7 @@ namespace highs::bilevel
         for (Index pos = 0; pos < data_.ll_num_primal_constraints; ++pos)
           {
             Index cstr = data_.ul_num_primal_constraints + pos;
-            Sparse_Vector row = D_rows[pos];
+            SparseVector row = D_rows[pos];
             if (::highs::bilevel::util::hgs_constr_sense(model_, cstr) == ::highs::bilevel::util::hgs_equal())
               {
                 row.add_entry(t_idx, -b_dense[pos]);
@@ -2466,7 +2486,7 @@ namespace highs::bilevel
           }
         for (Index var_idx : data_.ll_var_with_lb_idxs)
           {
-            Sparse_Vector row;
+            SparseVector row;
             row.add_entry(var_idx, Real(1.0));
             row.add_entry(t_idx, -::highs::bilevel::util::hgs_lb(model_, var_idx));
             ::highs::bilevel::util::hgs_add_constr(cc, row.num_nonzeros(), row.indices(), row.values(),
@@ -2477,7 +2497,7 @@ namespace highs::bilevel
           }
         for (Index var_idx : data_.ll_var_with_ub_idxs)
           {
-            Sparse_Vector row;
+            SparseVector row;
             row.add_entry(var_idx, Real(1.0));
             row.add_entry(t_idx, -::highs::bilevel::util::hgs_ub(model_, var_idx));
             ::highs::bilevel::util::hgs_add_constr(cc, row.num_nonzeros(), row.indices(), row.values(),
@@ -2487,7 +2507,7 @@ namespace highs::bilevel
             ++cc_row;
           }
         ::highs::bilevel::util::hgs_update(cc);
-        Real_Vector c(::highs::bilevel::util::hgs_num_vars(cc), Real(0.0));
+        RealVector c(::highs::bilevel::util::hgs_num_vars(cc), Real(0.0));
         for (Count p = 0; p < data_.dl.num_nonzeros(); ++p)
           c[data_.dl.index(p)] = -data_.dl.value(p);
         c[t_idx] = phi_max;
@@ -2507,9 +2527,9 @@ namespace highs::bilevel
         const auto t_screen0 = std::chrono::steady_clock::now();
         {
           Highs screen; ::highs::bilevel::util::hgs_init(screen);
-          ::highs::bilevel::util::hgs_param(screen, util::Solver_Int_Param::NUM_THREADS, IntValue(threads),
+          ::highs::bilevel::util::hgs_param(screen, util::SolverIntParam::NUM_THREADS, IntValue(threads),
                        false);
-          ::highs::bilevel::util::hgs_param(screen, util::Solver_Int_Param::OUTPUT_FLAG, IntValue(0),
+          ::highs::bilevel::util::hgs_param(screen, util::SolverIntParam::OUTPUT_FLAG, IntValue(0),
                        false);
           for (Index v = 0; v < data_.num_primal_vars; ++v)
             ::highs::bilevel::util::hgs_add_var(screen, 0.0, 0.0, 0.0, ::highs::bilevel::util::hgs_continuous(),
@@ -2530,7 +2550,7 @@ namespace highs::bilevel
           for (Index pos = 0; pos < data_.ll_num_primal_constraints; ++pos)
             {
               Index cstr = data_.ul_num_primal_constraints + pos;
-              Sparse_Vector row = D_rows[pos];
+              SparseVector row = D_rows[pos];
               if (::highs::bilevel::util::hgs_constr_sense(model_, cstr) == ::highs::bilevel::util::hgs_equal())
                 ::highs::bilevel::util::hgs_add_constr(screen, row.num_nonzeros(), row.indices(),
                                  row.values(), ::highs::bilevel::util::hgs_equal(), b_dense[pos],
@@ -2548,7 +2568,7 @@ namespace highs::bilevel
           Index sig_off = data_.ll_num_primal_constraints;
           for (Index var_idx : data_.ll_var_with_lb_idxs)
             {
-              Sparse_Vector row;
+              SparseVector row;
               row.add_entry(var_idx, Real(1.0));
               row.add_entry(sig_base + sig_off, Real(-1.0));
               ::highs::bilevel::util::hgs_add_constr(screen, row.num_nonzeros(), row.indices(),
@@ -2559,7 +2579,7 @@ namespace highs::bilevel
             }
           for (Index var_idx : data_.ll_var_with_ub_idxs)
             {
-              Sparse_Vector row;
+              SparseVector row;
               row.add_entry(var_idx, Real(1.0));
               row.add_entry(sig_base + sig_off, Real(1.0));
               ::highs::bilevel::util::hgs_add_constr(screen, row.num_nonzeros(), row.indices(),
@@ -2575,7 +2595,7 @@ namespace highs::bilevel
           Count n_open = 0;
           for (Index i = 0; i < n_duals; ++i)
             if (target_rhs[i] != Real(0.0)) { open_[i] = 1; ++n_open; }
-          Real_Vector sc(::highs::bilevel::util::hgs_num_vars(screen), Real(0.0));
+          RealVector sc(::highs::bilevel::util::hgs_num_vars(screen), Real(0.0));
           while (n_open > 0)
             {
               for (Index i = 0; i < n_duals; ++i)
@@ -2584,7 +2604,7 @@ namespace highs::bilevel
               ++screen_lps;
               ++slater_lps;
               ::highs::bilevel::util::hgs_optimize(screen);
-              if (::highs::bilevel::util::hgs_status(screen) != MIP_Solver_Exit_Code::OPTIMAL) break;
+              if (::highs::bilevel::util::hgs_status(screen) != MIPSolverExitCode::OPTIMAL) break;
               if (::highs::bilevel::util::hgs_obj_val(screen) <= Real(1e-9)) break;  // rest uncoverable
               Count newly = 0;
               for (Index i = 0; i < n_duals; ++i)
@@ -2604,8 +2624,8 @@ namespace highs::bilevel
         const auto t_cc0 = std::chrono::steady_clock::now();
         Count covered = 0, applied = 0, tightened = 0;
         Real best_bound = inf, worst_bound = Real(0.0);
-        Real_Vector cc_bound(n_duals, inf);   // per-dual CC bound
-        Real_Vector cc_numer(n_duals, inf);   // its numerator N_i = bound_i / t_i
+        RealVector cc_bound(n_duals, inf);   // per-dual CC bound
+        RealVector cc_numer(n_duals, inf);   // its numerator N_i = bound_i / t_i
         for (Index i = 0; i < n_duals; ++i)
           {
             if (target_rhs[i] == Real(0.0)) continue;  // equality-row dual
@@ -2613,7 +2633,7 @@ namespace highs::bilevel
             ::highs::bilevel::util::hgs_rhs(cc, i, target_rhs[i]);
             ++slater_lps;
             ::highs::bilevel::util::hgs_optimize(cc);
-            const bool ok = ::highs::bilevel::util::hgs_status(cc) == MIP_Solver_Exit_Code::OPTIMAL;
+            const bool ok = ::highs::bilevel::util::hgs_status(cc) == MIPSolverExitCode::OPTIMAL;
             Real bound_i = ok ? std::max(::highs::bilevel::util::hgs_obj_val(cc), Real(1e-3)) : inf;
             ::highs::bilevel::util::hgs_rhs(cc, i, Real(0.0));
             if (!ok) continue;  // no robust margin for this dual
@@ -2670,9 +2690,9 @@ namespace highs::bilevel
             n_max *= Real(2.0);
 
             Highs cert; ::highs::bilevel::util::hgs_init(cert);
-            ::highs::bilevel::util::hgs_param(cert, util::Solver_Int_Param::NUM_THREADS, IntValue(threads),
+            ::highs::bilevel::util::hgs_param(cert, util::SolverIntParam::NUM_THREADS, IntValue(threads),
                        false);
-            ::highs::bilevel::util::hgs_param(cert, util::Solver_Int_Param::OUTPUT_FLAG, IntValue(0),
+            ::highs::bilevel::util::hgs_param(cert, util::SolverIntParam::OUTPUT_FLAG, IntValue(0),
                        false);
             for (Index v = 0; v < data_.num_primal_vars; ++v)
               ::highs::bilevel::util::hgs_add_var(cert, 0.0, 0.0, 0.0, ::highs::bilevel::util::hgs_continuous(),
@@ -2697,7 +2717,7 @@ namespace highs::bilevel
             for (Index pos = 0; pos < data_.ll_num_primal_constraints; ++pos)
               {
                 Index cstr = data_.ul_num_primal_constraints + pos;
-                Sparse_Vector row = D_rows[pos];
+                SparseVector row = D_rows[pos];
                 if (::highs::bilevel::util::hgs_constr_sense(model_, cstr) == ::highs::bilevel::util::hgs_equal())
                   ::highs::bilevel::util::hgs_add_constr(cert, row.num_nonzeros(), row.indices(),
                                  row.values(), ::highs::bilevel::util::hgs_equal(), b_dense[pos],
@@ -2714,7 +2734,7 @@ namespace highs::bilevel
             Index csig_off = data_.ll_num_primal_constraints;
             for (Index var_idx : data_.ll_var_with_lb_idxs)
               {
-                Sparse_Vector row;
+                SparseVector row;
                 row.add_entry(var_idx, Real(1.0));
                 row.add_entry(csig_base + csig_off, Real(-1.0));
                 ::highs::bilevel::util::hgs_add_constr(cert, row.num_nonzeros(), row.indices(),
@@ -2725,7 +2745,7 @@ namespace highs::bilevel
               }
             for (Index var_idx : data_.ll_var_with_ub_idxs)
               {
-                Sparse_Vector row;
+                SparseVector row;
                 row.add_entry(var_idx, Real(1.0));
                 row.add_entry(csig_base + csig_off, Real(1.0));
                 ::highs::bilevel::util::hgs_add_constr(cert, row.num_nonzeros(), row.indices(),
@@ -2736,7 +2756,7 @@ namespace highs::bilevel
               }
             // numerator budget: dl' y_hat >= phi_max - n_max
             {
-              Sparse_Vector row;
+              SparseVector row;
               for (Count q = 0; q < data_.dl.num_nonzeros(); ++q)
                 row.add_entry(data_.dl.index(q), data_.dl.value(q));
               ::highs::bilevel::util::hgs_add_constr(cert, row.num_nonzeros(), row.indices(), row.values(),
@@ -2747,13 +2767,13 @@ namespace highs::bilevel
             ::highs::bilevel::util::hgs_model_sense(cert, ::highs::bilevel::util::hgs_maximize());
             ++slater_lps;
             ::highs::bilevel::util::hgs_optimize(cert);
-            if (::highs::bilevel::util::hgs_status(cert) == MIP_Solver_Exit_Code::OPTIMAL)
+            if (::highs::bilevel::util::hgs_status(cert) == MIPSolverExitCode::OPTIMAL)
               {
                 Real dl_yhat = Real(0.0);
                 for (Count q = 0; q < data_.dl.num_nonzeros(); ++q)
                   dl_yhat += data_.dl.value(q) * ::highs::bilevel::util::hgs_x(cert, data_.dl.index(q));
                 const Real numer = phi_max - dl_yhat;
-                Sparse_Vector cert_row;
+                SparseVector cert_row;
                 for (Index i = 0; i < n_duals; ++i)
                   {
                     const Real sig = ::highs::bilevel::util::hgs_x(cert, csig_base + i);
@@ -2911,9 +2931,9 @@ namespace highs::bilevel
 
     private:
 
-      Sparse_Vector negated(const Sparse_Vector& v)
+      SparseVector negated(const SparseVector& v)
       {
-        Sparse_Vector out;
+        SparseVector out;
         for (Count p = 0; p < v.num_nonzeros(); ++p)
           out.add_entry(v.index(p), -v.value(p));
         return out;
@@ -2921,11 +2941,11 @@ namespace highs::bilevel
 
       bool hpr_model_is_sane()
       {
-        require(Model_Sanity_Checker::sizes_are_sane(model_, data_));
-        require(Model_Sanity_Checker::constraints_all_linear(model_));
-        require(Model_Sanity_Checker::inequalities_have_correct_sense(
+        require(ModelSanityChecker::sizes_are_sane(model_, data_));
+        require(ModelSanityChecker::constraints_all_linear(model_));
+        require(ModelSanityChecker::inequalities_have_correct_sense(
           model_, data_.ul_num_primal_constraints, data_.ll_num_primal_constraints));
-        require(Model_Sanity_Checker::ll_vars_all_continuous(
+        require(ModelSanityChecker::ll_vars_all_continuous(
           model_, data_.ul_num_primal_vars, data_.ll_num_primal_vars));
         return true;
       }
@@ -2944,7 +2964,7 @@ namespace highs::bilevel
           }
       }
 
-      Real optimize_over(Highs& model, const Sparse_Vector& obj,
+      Real optimize_over(Highs& model, const SparseVector& obj,
                            IntValue sense)
       {
         // Timing diagnostic (HBS_VI_TIMING=1): per-LP wall time of the
@@ -2953,7 +2973,7 @@ namespace highs::bilevel
         const auto t0 = vi_timing ? std::chrono::steady_clock::now()
                                   : std::chrono::steady_clock::time_point{};
         Dimension n = ::highs::bilevel::util::hgs_num_vars(model);
-        Real_Vector c(n, Real(0.0));
+        RealVector c(n, Real(0.0));
         for (Count p = 0; p < obj.num_nonzeros(); ++p)
           c[obj.index(p)] = obj.value(p);
         ::highs::bilevel::util::hgs_obj_coeffs(model, c);
@@ -2968,11 +2988,11 @@ namespace highs::bilevel
             std::cerr << "[vi-timing] LP " << vi_lp_count_ << ": " << dt
                       << "s (total " << vi_lp_time_ << "s)\n";
           }
-        MIP_Solver_Exit_Code st = ::highs::bilevel::util::hgs_status(model);
-        if (st == MIP_Solver_Exit_Code::OPTIMAL)
+        MIPSolverExitCode st = ::highs::bilevel::util::hgs_status(model);
+        if (st == MIPSolverExitCode::OPTIMAL)
           return ::highs::bilevel::util::hgs_obj_val(model);
-        if (st == MIP_Solver_Exit_Code::UNBOUNDED
-            || st == MIP_Solver_Exit_Code::INFEASIBLE_OR_UNBOUNDED)
+        if (st == MIPSolverExitCode::UNBOUNDED
+            || st == MIPSolverExitCode::INFEASIBLE_OR_UNBOUNDED)
           // Sense-correct infinity: an unbounded MINIMIZE has value -inf.
           // (+inf regardless of sense would hand a minimize caller +inf as
           // a LOWER bound -- an invalid tightening, the sos1_kkt sense bug.)
@@ -2991,19 +3011,19 @@ namespace highs::bilevel
       // PADM root heuristic internals
       // ---------------------------------------------------------------------
 
-      using Padm_Problem =
+      using PadmProblem =
         highs::bilevel::padm_heuristic::PadmReformulation;
-      using Padm_Solver =
+      using PadmSolver =
         highs::bilevel::padm_heuristic::PadmHeuristic;
 
-      using Greedy_Heuristic =
-        greedy::Bilevel_Greedy<Instance_Data>;
+      using GreedyHeuristic =
+        greedy::BilevelGreedy<InstanceData>;
 
       void
       ensure_padm_problem()
       {
         if (padm_problem_) return;
-        padm_problem_.reset(new Padm_Problem(data_, RelaxationMode::LP_LP));
+        padm_problem_.reset(new PadmProblem(data_, RelaxationMode::LP_LP));
         // same thread count as the host solve: HiGHS has one global thread
         // scheduler and a mismatching LP solve breaks later ones
         padm_problem_->configure_models(IntValue(padm_opts_.threads),
@@ -3021,8 +3041,8 @@ namespace highs::bilevel
         padm_portfolio_problems_.clear();
         for (int i = 0; i < n; ++i)
           {
-            std::unique_ptr<Padm_Problem> p(
-              new Padm_Problem(data_, RelaxationMode::LP_LP));
+            std::unique_ptr<PadmProblem> p(
+              new PadmProblem(data_, RelaxationMode::LP_LP));
             p->configure_models(IntValue(1), false);
             p->build_models();
             padm_portfolio_problems_.push_back(std::move(p));
@@ -3031,7 +3051,7 @@ namespace highs::bilevel
 
       // node runs re-fire on the tree cadence but are the same concrete,
       // always-quiet heuristic as the root run.
-      using Padm_Node_Solver = Padm_Solver;
+      using PadmNodeSolver = PadmSolver;
 
       // A root-heuristic candidate as the manager sees it: each heuristic
       // computes in isolation (no data_in access) and returns one of these;
@@ -3040,20 +3060,20 @@ namespace highs::bilevel
       // or a full original-space vector `full` handed to setSolution
       // verbatim (used by heuristics whose point already satisfies every
       // model row to LP tolerance, e.g. the rounding polish LP).
-      struct Heur_Candidate
+      struct HeurCandidate
       {
         const char* tag = "";
         bool found = false;
         Real obj = Real(1e300);
         Real secs = Real(0);
-        Real_Vector xy, duals, full;
+        RealVector xy, duals, full;
       };
 
       // Cross-heuristic bus type: the portfolio's shared incumbent, extended
       // with an epoch counter (see shared_incumbent.hpp).  PADM workers and
       // FJ publish improving points here; PADM improvement rounds cut below
       // the bus best, FJ adopts better bus points as seed + cutoff.
-      using Heur_Bus = padm_heuristic::PadmPortfolio::Incumbent;
+      using HeurBus = padm_heuristic::PadmPortfolio::Incumbent;
 
       void
       heuristics_callback(const HighsCallbackOutput* data_out,
@@ -3092,15 +3112,15 @@ namespace highs::bilevel
                    && std::atoi(std::getenv("HBS_FJ_PAR")) == 0);
             const bool greedy_lane = greedy_enabled_
               && (!fj_par || padm_opts_.threads >= 3);
-            Heur_Bus bus;
+            HeurBus bus;
             const Real fj_cap = fj_time_cap(data_out);
-            std::vector<Heur_Candidate> cands;
+            std::vector<HeurCandidate> cands;
             {
               // silence native PADM solver output; each heuristic records its
               // result, and one aggregated table is printed below.
-              Cout_Silencer silence;
+              CoutSilencer silence;
               std::future<bool> gfut;
-              std::future<Heur_Candidate> rfut, fjfut;
+              std::future<HeurCandidate> rfut, fjfut;
               greedy_cancel_.store(false);
               if (greedy_lane && parallel)
                 gfut = std::async(std::launch::async,
@@ -3116,7 +3136,7 @@ namespace highs::bilevel
                   fjfut = std::async(std::launch::async,
                     [this, data_out, &bus, fj_cap]
                     {
-                      Heur_Candidate c;
+                      HeurCandidate c;
                       try { c = fj_root_bus(data_out, &bus, fj_cap); }
                       catch (const std::exception&) {}
                       bus.helpers_.fetch_sub(1);
@@ -3177,7 +3197,7 @@ namespace highs::bilevel
 
               if (rounding_enabled_)
                 {
-                  Heur_Candidate rc;
+                  HeurCandidate rc;
                   if (parallel)
                     {
                       // bounded by the rounding heuristic's own time cap
@@ -3201,7 +3221,7 @@ namespace highs::bilevel
 
               if (fj_par)
                 {
-                  Heur_Candidate fc;
+                  HeurCandidate fc;
                   try { fc = fjfut.get(); }
                   catch (const std::exception&) {}
                   heur_results_.push_back(
@@ -3235,7 +3255,7 @@ namespace highs::bilevel
                   // sequential (j == 1): FJ seeded at the best candidate
                   // with the objective-cutoff row armed; unseeded it hunts
                   // a first incumbent from the root LP point
-                  Heur_Candidate fc = fj_root(cands, data_out);
+                  HeurCandidate fc = fj_root(cands, data_out);
                   // option B, restructured: an fj-root HIT proves the
                   // basin has more to give -- alternate PADM re-solves
                   // and further bursts from it.  A dry fj-root is the
@@ -3266,6 +3286,7 @@ namespace highs::bilevel
             stratcut_diag("node", data_out);
             padm_run_node(data_out, data_in);
             round_run_node(data_out, data_in);
+            fj_run_node(data_out, data_in);
           }
       }
 
@@ -3292,7 +3313,7 @@ namespace highs::bilevel
         if ((++round_node_seen_ % round_node_backoff_) != 0)
           return;
         if (!rounding_)
-          rounding_.reset(new rounding::Bilevel_Rounding(
+          rounding_.reset(new rounding::BilevelRounding(
             model_, compl_pairs_, compl_row_pairs_));
 
         // sigma dedup BEFORE paying the LP (decode-only, engine thread ok)
@@ -3331,7 +3352,7 @@ namespace highs::bilevel
         bool injected = false;
         if (improved)
           {
-            const Real_Vector& full = rounding_->best_full();
+            const RealVector& full = rounding_->best_full();
             injected = data_in->setSolution(HighsInt(full.size()),
                                             full.data())
                        == HighsStatus::kOk;
@@ -3355,16 +3376,105 @@ namespace highs::bilevel
           }
       }
 
+      // Node-level FJ burst: seed a short pair-aware Feasibility Jump walk
+      // from the published node LP point (branching has pinned pair sides,
+      // so it is a well-supported basin), polish, and inject any strict
+      // global improvement. The node point is only a seed -- FJ + polish
+      // certify a fresh globally feasible bilevel point -- so no
+      // subtree-validity concern, same as round_run_node. Budgeted
+      // identically (cumulative wall pool, exponential backoff on dry runs,
+      // node-pattern dedup). Inline on the engine thread; the FJ loop and
+      // its polish LPs run on a fresh thread (scheduler rule). Reuses the
+      // root FJ engine/polisher, which are idle by node time (the root
+      // lanes joined before the B&B began diving).
+      void
+      fj_run_node(const HighsCallbackOutput* data_out,
+                  HighsCallbackInput* data_in)
+      {
+        if (!fj_nodes_enabled_)
+          return;
+        if (Dimension(data_out->mip_solution.size())
+            != ::highs::bilevel::util::hgs_num_vars(model_))
+          return;  // no point published for this dive
+        const Real pool = Real(0.05) * padm_opts_.bnb_time_limit;
+        if (fj_node_secs_ >= pool)
+          return;
+        if ((++fj_node_seen_ % fj_node_backoff_) != 0)
+          return;
+        ensure_fj();
+
+        // Node-pattern dedup BEFORE paying the burst (decode-only, engine
+        // thread ok): revisiting the same pinned face never pays twice.
+        const std::string key =
+          fj_polisher_->decode_key(data_out->mip_solution);
+        if (!fj_node_sigmas_.insert(key).second)
+          return;
+
+        Real cap = Real(1);
+        if (const char* s = std::getenv("HBS_FJ_NODE_SECS"))
+          cap = Real(std::atof(s));
+        cap = std::max(Real(0.1),
+          std::min(cap, std::min(pool - fj_node_secs_,
+            padm_opts_.bnb_time_limit - data_out->running_time)));
+
+        // Arm the cutoff at the current incumbent so any FJ hit is a strict
+        // improvement (mirrors fj_root's `inc`).
+        const Real ub = data_out->mip_primal_bound;
+        const bool have_ub = std::fabs(ub) < Real(1e30);
+        const Real inc = have_ub ? ub : Real(1e300);
+
+        const auto t0 = std::chrono::steady_clock::now();
+        RealVector seed = data_out->mip_solution;
+        auto fut = std::async(std::launch::async,
+          [this, &seed, inc, cap]
+          { return fj_->run(seed, inc, *fj_polisher_, cap); });
+        bool found = false;
+        try { found = fut.get(); }
+        catch (const std::exception&) {}
+        const Real secs = std::chrono::duration<Real>(
+          std::chrono::steady_clock::now() - t0).count();
+        fj_node_secs_ += secs;
+        ++fj_node_runs_;
+
+        const bool improved = found
+          && (!have_ub
+              || fj_->best_obj()
+                   < ub - Real(1e-6) * std::max(Real(1), std::fabs(ub)));
+        bool injected = false;
+        if (improved)
+          {
+            const RealVector& full = fj_->best_full();
+            injected = data_in->setSolution(HighsInt(full.size()),
+                                            full.data())
+                       == HighsStatus::kOk;
+          }
+        if (injected)
+          {
+            fj_node_backoff_ = Count(1);
+            fj_node_nonimp_ = Count(0);
+            std::cout << "[fj-node] run " << fj_node_runs_
+                      << ": improved incumbent to " << fj_->best_obj()
+                      << " (" << secs << "s, pool " << fj_node_secs_
+                      << "/" << pool << "s)\n";
+          }
+        else if (++fj_node_nonimp_ >= Count(2))
+          {
+            fj_node_backoff_ = std::min(Count(64),
+                                        fj_node_backoff_ * Count(2));
+            fj_node_nonimp_ = Count(0);
+          }
+      }
+
       // Manager injection: try candidates best-objective-first until one
       // passes the injection gates; setSolution is called exactly once.
       void
-      inject_best(std::vector<Heur_Candidate>& cands,
+      inject_best(std::vector<HeurCandidate>& cands,
                   HighsCallbackInput* data_in)
       {
         std::sort(cands.begin(), cands.end(),
-                  [](const Heur_Candidate& a, const Heur_Candidate& b)
+                  [](const HeurCandidate& a, const HeurCandidate& b)
                   { return a.obj < b.obj; });
-        for (const Heur_Candidate& c : cands)
+        for (const HeurCandidate& c : cands)
           {
             if (!c.found)
               continue;
@@ -3387,11 +3497,11 @@ namespace highs::bilevel
       // sigma from it (argmin -- exact on a KKT-consistent point) and solve
       // LP(sigma); keep the best strict improvement over the incumbent
       // candidate set.  Main thread, after all compute futures.
-      Heur_Candidate
-      polish_candidate(const std::vector<Heur_Candidate>& cands,
+      HeurCandidate
+      polish_candidate(const std::vector<HeurCandidate>& cands,
                        const HighsCallbackOutput* data_out)
       {
-        Heur_Candidate pc;
+        HeurCandidate pc;
         pc.tag = "[round-polish]";
         Real best_obj = Real(1e300);
         for (const auto& c : cands)
@@ -3400,7 +3510,7 @@ namespace highs::bilevel
         if (best_obj >= Real(1e300))
           return pc;
         if (!rounding_)
-          rounding_.reset(new rounding::Bilevel_Rounding(
+          rounding_.reset(new rounding::BilevelRounding(
             model_, compl_pairs_, compl_row_pairs_));
 
         Real cap = Real(5);
@@ -3414,7 +3524,7 @@ namespace highs::bilevel
           {
             if (!c.found)
               continue;
-            const Real_Vector vec = c.full.empty()
+            const RealVector vec = c.full.empty()
               ? assemble_kkt_solution(c.xy, c.duals)
               : c.full;
             // NEVER solve an aux Highs on the engine's thread: its
@@ -3464,13 +3574,13 @@ namespace highs::bilevel
       ensure_fj()
       {
         // FJ owns its polish instance: its lane runs concurrently with the
-        // rounding lane, and Bilevel_Rounding mutates its polish model's
+        // rounding lane, and BilevelRounding mutates its polish model's
         // bounds per run -- sharing would race
         if (!fj_polisher_)
-          fj_polisher_.reset(new rounding::Bilevel_Rounding(
+          fj_polisher_.reset(new rounding::BilevelRounding(
             model_, compl_pairs_, compl_row_pairs_));
         if (!fj_)
-          fj_.reset(new fj::Fj_Heuristic(model_, compl_pairs_,
+          fj_.reset(new fj::FjHeuristic(model_, compl_pairs_,
                                          compl_row_pairs_));
       }
 
@@ -3479,38 +3589,38 @@ namespace highs::bilevel
       // publishes a first incumbent to the bus, which it adopts as seed +
       // cutoff; its own certified improvements are published back so PADM
       // improvement rounds cut below them and ladder-resumes fire.
-      Heur_Candidate
-      fj_root_bus(const HighsCallbackOutput* data_out, Heur_Bus* bus,
+      HeurCandidate
+      fj_root_bus(const HighsCallbackOutput* data_out, HeurBus* bus,
                   Real cap)
       {
-        Heur_Candidate fc;
+        HeurCandidate fc;
         fc.tag = "[fj-root]";
         const auto t0 = std::chrono::steady_clock::now();
         ensure_fj();
 
-        Real_Vector seed;
+        RealVector seed;
         if (Dimension(data_out->mip_solution.size())
             == ::highs::bilevel::util::hgs_num_vars(model_))
           seed = data_out->mip_solution;
 
         const Index n_duals = data_.ll_num_primal_constraints
           + data_.ll_num_var_with_lb + data_.ll_num_var_with_ub;
-        auto publish = [this, bus, n_duals](Real obj, const Real_Vector& f)
+        auto publish = [this, bus, n_duals](Real obj, const RealVector& f)
         {
-          Real_Vector xy(f.begin(), f.begin() + data_.num_primal_vars);
-          Real_Vector duals(f.begin() + first_dual_var_idx_,
+          RealVector xy(f.begin(), f.begin() + data_.num_primal_vars);
+          RealVector duals(f.begin() + first_dual_var_idx_,
                             f.begin() + first_dual_var_idx_ + n_duals);
           bus->publish(obj, xy, duals);
         };
         auto snapshot = [this, bus](long& seen, Real& obj,
-                                    Real_Vector& full) -> bool
+                                    RealVector& full) -> bool
         {
           const long e = bus->epoch_.load(std::memory_order_acquire);
           if (e == seen)
             return false;
           seen = e;
           Real ub;
-          Real_Vector s1, s2;
+          RealVector s1, s2;
           if (!bus->best(ub, s1, s2)
               || Index(s1.size()) < data_.num_primal_vars)
             return false;
@@ -3542,19 +3652,19 @@ namespace highs::bilevel
       // with no candidate, at the root LP point hunting a first incumbent.
       // Main thread orchestration; the FJ loop and its polish LPs run on a
       // fresh thread (scheduler rule).
-      Heur_Candidate
-      fj_root(const std::vector<Heur_Candidate>& cands,
+      HeurCandidate
+      fj_root(const std::vector<HeurCandidate>& cands,
               const HighsCallbackOutput* data_out)
       {
-        Heur_Candidate fc;
+        HeurCandidate fc;
         fc.tag = "[fj-root]";
         const auto t0 = std::chrono::steady_clock::now();
 
-        const Heur_Candidate* best = nullptr;
+        const HeurCandidate* best = nullptr;
         for (const auto& c : cands)
           if (c.found && (!best || c.obj < best->obj))
             best = &c;
-        Real_Vector seed;
+        RealVector seed;
         Real inc = Real(1e300);
         if (best)
           {
@@ -3604,8 +3714,8 @@ namespace highs::bilevel
       // repeats until either side comes back dry.  Mutates `fc` (the
       // [fj-root] candidate) in place when the ladder improves it.
       void
-      fj_padm_ladder(Heur_Candidate& fc,
-                     const HighsCallbackOutput* data_out, Heur_Bus* bus)
+      fj_padm_ladder(HeurCandidate& fc,
+                     const HighsCallbackOutput* data_out, HeurBus* bus)
       {
         if (padm_opts_.mode == 0)
           return;   // PADM disabled: nothing to alternate with
@@ -3674,7 +3784,7 @@ namespace highs::bilevel
           mean /= Real(ncov);
           // self-normalizing: mean weight ~1 keeps the penalty ramp
           // semantics comparable to the uniform run
-          Real_Vector w(n_duals, Real(1));
+          RealVector w(n_duals, Real(1));
           for (Index i = 0; i < n_duals; ++i)
             if (covered[i])
               w[i] = std::min(pw_cap, std::max(Real(1) / pw_cap,
@@ -3705,8 +3815,8 @@ namespace highs::bilevel
           time_cap -= r.secs;
 
         Real best = fc.obj;
-        Real_Vector best_full = fc.full;
-        Real_Vector xy, duals;   // set when a p2 re-solve wins the round
+        RealVector best_full = fc.full;
+        RealVector xy, duals;   // set when a p2 re-solve wins the round
         int improved = 0;
         Real burst_spent = Real(0);
         for (int round = 0; round < max_rounds; ++round)
@@ -3717,10 +3827,10 @@ namespace highs::bilevel
             if (left < Real(0.5))
               break;
             apply_fj_weights();
-            Padm_Solver p2(*padm_problem_);
+            PadmSolver p2(*padm_problem_);
             if (bus)
               p2.set_shared_incumbent(bus);
-            typename Padm_Solver::Options o2;
+            typename PadmSolver::Options o2;
             o2.time_limit(IntValue(std::max(Real(1), left)))
               .max_iteration(IntValue(padm_opts_.max_iteration))
               .initial_penalty_param(padm_penalty0_)
@@ -3731,14 +3841,14 @@ namespace highs::bilevel
               .strong_duality_error_tol(Real(1e-8));
             if (!best_full.empty())
               {
-                Real_Vector bxy(best_full.begin(),
+                RealVector bxy(best_full.begin(),
                                 best_full.begin() + data_.num_primal_vars);
                 p2.warmstart_1st(bxy);
               }
             try { p2.solve(o2); }
             catch (const std::exception&) { break; }
-            const Real_Vector p_xy = p2.primal_solution();
-            const Real_Vector& p_d = p2.incumbent_solution_2nd();
+            const RealVector p_xy = p2.primal_solution();
+            const RealVector& p_d = p2.incumbent_solution_2nd();
             if (p2.best_upper_bound()
                   < best - Real(1e-6) * std::max(Real(1), std::fabs(best))
                 && Index(p_xy.size()) >= data_.num_primal_vars
@@ -3772,7 +3882,7 @@ namespace highs::bilevel
                     break;
                   }
               }
-            const Real_Vector seed = best_full.empty()
+            const RealVector seed = best_full.empty()
               ? assemble_kkt_solution(xy, duals) : best_full;
             const Real inc = best;
             // fresh thread for the burst (scheduler rule)
@@ -3792,9 +3902,9 @@ namespace highs::bilevel
             best_full = fj_->best_full();
             if (bus)
               {
-                Real_Vector bxy(best_full.begin(),
+                RealVector bxy(best_full.begin(),
                                 best_full.begin() + data_.num_primal_vars);
-                Real_Vector bd(best_full.begin() + first_dual_var_idx_,
+                RealVector bd(best_full.begin() + first_dual_var_idx_,
                                best_full.begin() + first_dual_var_idx_
                                  + n_duals);
                 bus->publish(best, bxy, bd);
@@ -3822,17 +3932,17 @@ namespace highs::bilevel
       // Rounding compute step (thread-safe: reads data_out / model_ /
       // the pair lists, owns its polish LP; never touches data_in, model_
       // mutably, or heur_results_ -- the manager records the result).
-      Heur_Candidate
+      HeurCandidate
       rounding_compute_root(const HighsCallbackOutput* data_out)
       {
-        Heur_Candidate c;
+        HeurCandidate c;
         c.tag = "[round-root]";
         const auto t0 = std::chrono::steady_clock::now();
         if (Dimension(data_out->mip_solution.size())
             != ::highs::bilevel::util::hgs_num_vars(model_))
           return c;  // no root point published
         if (!rounding_)
-          rounding_.reset(new rounding::Bilevel_Rounding(
+          rounding_.reset(new rounding::BilevelRounding(
             model_, compl_pairs_, compl_row_pairs_));
 
         Real cap = Real(5);
@@ -3886,21 +3996,21 @@ namespace highs::bilevel
         if (std::string(where) == "node") ++sc_diag_nodes_;
       }
 
-      Heur_Candidate
-      padm_run_root(const HighsCallbackOutput* data_out, Heur_Bus* bus,
+      HeurCandidate
+      padm_run_root(const HighsCallbackOutput* data_out, HeurBus* bus,
                     Real ladder_secs, int reserved_lanes)
       {
-        Heur_Candidate cand;
+        HeurCandidate cand;
         cand.tag = "[padm-root]";
         if (Dimension(data_out->mip_solution.size()) != ::highs::bilevel::util::hgs_num_vars(model_))
           return cand;  // no root point available
 
         const Index n_duals = data_.ll_num_primal_constraints
           + data_.ll_num_var_with_lb + data_.ll_num_var_with_ub;
-        Real_Vector root_duals(n_duals);
+        RealVector root_duals(n_duals);
         for (Index k = 0; k < n_duals; ++k)
           root_duals[k] = data_out->mip_solution[first_dual_var_idx_ + k];
-        Real_Vector root_primals(data_.num_primal_vars);
+        RealVector root_primals(data_.num_primal_vars);
         for (Index v = 0; v < data_.num_primal_vars; ++v)
           root_primals[v] = data_out->mip_solution[v];
 
@@ -3953,7 +4063,7 @@ namespace highs::bilevel
             ensure_padm_problem();
             ensure_padm_portfolio(n_workers);
             using Portfolio = padm_heuristic::PadmPortfolio;
-            Heur_Bus& shared = *bus;
+            HeurBus& shared = *bus;
             std::vector<typename Portfolio::Entry> entries(n_workers);
             for (int i = 0; i < n_workers; ++i)
               {
@@ -3992,7 +4102,7 @@ namespace highs::bilevel
               std::chrono::steady_clock::now() - padm_t0).count();
             // read under the bus mutex: the FJ lane may still be publishing
             Real ub;
-            Real_Vector s1, s2;
+            RealVector s1, s2;
             const bool have_incumbent = shared.best(ub, s1, s2)
               && Index(s1.size()) >= data_.num_primal_vars
               && Index(s2.size()) == n_duals;
@@ -4012,12 +4122,12 @@ namespace highs::bilevel
         // instance already, and node runs re-invoke PADM on it, so all
         // later solves warm-start off the existing bases
         ensure_padm_problem();
-        Padm_Solver padm(*padm_problem_);
+        PadmSolver padm(*padm_problem_);
         // serial path feeds the bus too: improvements publish incrementally
         // so a parallel FJ lane can adopt them the moment they exist
         if (bus)
           padm.set_shared_incumbent(bus);
-        typename Padm_Solver::Options padm_options;
+        typename PadmSolver::Options padm_options;
         padm_options
           .time_limit(IntValue(time_cap))
           .max_iteration(IntValue(padm_opts_.max_iteration))
@@ -4050,8 +4160,8 @@ namespace highs::bilevel
 
         const Real padm_secs = std::chrono::duration<Real>(
           std::chrono::steady_clock::now() - padm_t0).count();
-        Real_Vector xy = padm.primal_solution();
-        Real_Vector duals = padm.incumbent_solution_2nd();
+        RealVector xy = padm.primal_solution();
+        RealVector duals = padm.incumbent_solution_2nd();
         bool have_incumbent = padm.best_upper_bound() < Real(1e40)
           && Index(xy.size()) >= data_.num_primal_vars
           && Index(duals.size()) == n_duals;
@@ -4105,10 +4215,10 @@ namespace highs::bilevel
       // Greedy candidate step (main thread, after the compute future):
       // record its result and package the point for the manager.  Resolves
       // the LL dual-sign convention against strong duality.
-      Heur_Candidate
+      HeurCandidate
       greedy_candidate(bool found)
       {
-        Heur_Candidate c;
+        HeurCandidate c;
         c.tag = "[greedy-root]";
         c.secs = greedy_secs_;
         if (!greedy_)
@@ -4118,13 +4228,13 @@ namespace highs::bilevel
         if (!found)
           return c;
 
-        Real_Vector xy(greedy_->best_primal().begin(),
+        RealVector xy(greedy_->best_primal().begin(),
                        greedy_->best_primal().end());
-        Real_Vector duals(greedy_->best_duals().begin(),
+        RealVector duals(greedy_->best_duals().begin(),
                           greedy_->best_duals().end());
-        Real_Vector duals_neg(duals);
+        RealVector duals_neg(duals);
         for (Real& d : duals_neg) d = -d;
-        const Real_Vector& d =
+        const RealVector& d =
           std::fabs(strong_duality_residual(xy, duals)) <=
           std::fabs(strong_duality_residual(xy, duals_neg))
             ? duals : duals_neg;
@@ -4162,10 +4272,10 @@ namespace highs::bilevel
 
         const Index n_duals = data_.ll_num_primal_constraints
           + data_.ll_num_var_with_lb + data_.ll_num_var_with_ub;
-        Real_Vector node_duals(n_duals);
+        RealVector node_duals(n_duals);
         for (Index k = 0; k < n_duals; ++k)
           node_duals[k] = data_out->mip_solution[first_dual_var_idx_ + k];
-        Real_Vector node_primals(data_.num_primal_vars);
+        RealVector node_primals(data_.num_primal_vars);
         for (Index v = 0; v < data_.num_primal_vars; ++v)
           node_primals[v] = data_out->mip_solution[v];
 
@@ -4181,8 +4291,8 @@ namespace highs::bilevel
           padm_problem_->apply_incumbent_pattern(node_primals, node_duals);
 
         const auto padm_t0 = std::chrono::steady_clock::now();
-        Padm_Node_Solver padm(*padm_problem_);
-        typename Padm_Node_Solver::Options padm_options;
+        PadmNodeSolver padm(*padm_problem_);
+        typename PadmNodeSolver::Options padm_options;
         padm_options
           .time_limit(IntValue(std::max(Real(1),
             std::min(pool - padm_node_secs_,
@@ -4200,7 +4310,7 @@ namespace highs::bilevel
           padm.warmstart_2nd(node_duals);
         try
           {
-            Cout_Silencer silence;   // hide native PADM solver output
+            CoutSilencer silence;   // hide native PADM solver output
             padm.solve(padm_options);
           }
         catch (const std::exception&)
@@ -4216,8 +4326,8 @@ namespace highs::bilevel
         padm_node_secs_ += padm_secs;
         ++padm_node_runs_;
 
-        const Real_Vector xy = padm.primal_solution();
-        const Real_Vector& duals = padm.incumbent_solution_2nd();
+        const RealVector xy = padm.primal_solution();
+        const RealVector& duals = padm.incumbent_solution_2nd();
         const bool improved = padm.best_upper_bound() < Real(1e40)
           && (!have_ub || padm.best_upper_bound() < ub)
           && Index(xy.size()) >= data_.num_primal_vars
@@ -4248,8 +4358,8 @@ namespace highs::bilevel
       // Zero at an exact bilevel point; also used to resolve the sign
       // convention of externally computed duals (e.g. the greedy heuristic).
       Real
-      strong_duality_residual(const Real_Vector& xy,
-                                const Real_Vector& duals) const
+      strong_duality_residual(const RealVector& xy,
+                                const RealVector& duals) const
       {
         Real sd_error = Real(0);
         for (Count p = 0; p < data_.b.num_nonzeros(); ++p)
@@ -4278,10 +4388,10 @@ namespace highs::bilevel
       // and the user-solution handoff. Returns true when the point was
       // handed to HiGHS.
       bool
-      inject_padm_point(const Real_Vector& xy, const Real_Vector& duals,
+      inject_padm_point(const RealVector& xy, const RealVector& duals,
                           HighsCallbackInput* data_in, const char* tag)
       {
-        Real_Vector sol = assemble_kkt_solution(xy, duals);
+        RealVector sol = assemble_kkt_solution(xy, duals);
 
         // The lin_sd VI row (-R) absorbs the strong-duality error of the
         // point: with the z auxiliaries at their exact products the row
@@ -4312,10 +4422,10 @@ namespace highs::bilevel
       // Assemble a full KKT-space point from a PADM (primal, dual) pair:
       // primal block and dual block are direct copies; explicit slack
       // columns and lin_sd z auxiliaries follow from their defining rows.
-      Real_Vector
-      assemble_kkt_solution(const Real_Vector& xy, const Real_Vector& duals)
+      RealVector
+      assemble_kkt_solution(const RealVector& xy, const RealVector& duals)
       {
-        Real_Vector sol(::highs::bilevel::util::hgs_num_vars(model_), Real(0));
+        RealVector sol(::highs::bilevel::util::hgs_num_vars(model_), Real(0));
         for (Index v = 0; v < data_.num_primal_vars; ++v)
           sol[v] = xy[v];
         const Index n_duals = data_.ll_num_primal_constraints
@@ -4354,8 +4464,8 @@ namespace highs::bilevel
       bool sep_ready_ = false;             // separation models built
       // Per-LL-row bound data retained by the OE builders (for the
       // projected z-free SD cut): Cix+/-, lambda-/+ (infinity = absent).
-      Real_Vector vi_cix_plus_, vi_cix_minus_, vi_lam_lo_, vi_lam_hi_;
-      Instance_Data   data_;
+      RealVector vi_cix_plus_, vi_cix_minus_, vi_lam_lo_, vi_lam_hi_;
+      InstanceData   data_;
 
       Index first_dual_var_idx_;
       Index first_slack_var_idx_;
@@ -4363,10 +4473,10 @@ namespace highs::bilevel
       Index first_ub_slack_var_idx_;
       Index first_aux_var_idx_;
 
-      std::vector<Compl_Pair> compl_pairs_;      // column-based (var-bound) pairs
-      std::vector<Compl_Kind> compl_kind_;       // kind of each col pair (lockstep)
-      std::vector<Compl_Pair> compl_row_pairs_;  // (row_idx, dual_col) constraint pairs
-      std::vector<Sparse_Vector> C_rows_for_primal_var_idxs_;
+      std::vector<ComplPair> compl_pairs_;      // column-based (var-bound) pairs
+      std::vector<ComplKind> compl_kind_;       // kind of each col pair (lockstep)
+      std::vector<ComplPair> compl_row_pairs_;  // (row_idx, dual_col) constraint pairs
+      std::vector<SparseVector> C_rows_for_primal_var_idxs_;
 
       bool has_lin_sd_;                 // lin_sd row + z auxiliaries present (-R)
       bool product_triples_registered_ = false;  // z=lambda*(Cx) links registered
@@ -4374,10 +4484,10 @@ namespace highs::bilevel
       bool sd_template_legacy_installed_ = false; // column-list template (presolve off)
       // Retained SD bound refiner (also handed to templates as the base
       // interface); see ~KktReformulation.
-      std::shared_ptr<Sd_Expr_Bound_Refiner> sd_refiner_;
+      std::shared_ptr<SdExprBoundRefiner> sd_refiner_;
       bool heur_root_done_;             // root heuristics already ran
-      Padm_Root_Options padm_opts_;
-      std::unique_ptr<Padm_Problem> padm_problem_;  // persistent across invocations
+      PadmRootOptions padm_opts_;
+      std::unique_ptr<PadmProblem> padm_problem_;  // persistent across invocations
 
       // Greedy follower-response heuristic (root, peer of PADM).  HiGHS owns
       // the incumbent; greedy proposes through the same user-solution channel.
@@ -4388,20 +4498,30 @@ namespace highs::bilevel
       // has finished and greedy has had its grace period, so a greedy pass much
       // longer than PADM is abandoned instead of blocking the callback.
       std::atomic<bool> greedy_cancel_{false};
-      std::unique_ptr<Greedy_Heuristic> greedy_;
+      std::unique_ptr<GreedyHeuristic> greedy_;
 
       // LP-point rounding heuristic (side-fix + polish), peer of PADM and
       // greedy; built lazily at the first root callback (model_ is final
       // there).  Reuses compl_pairs_/compl_row_pairs_ directly.
       bool rounding_enabled_ = false;
-      std::unique_ptr<rounding::Bilevel_Rounding> rounding_;
+      std::unique_ptr<rounding::BilevelRounding> rounding_;
 
       // pair-aware Feasibility Jump (root peer, seeded from the best
       // candidate; see bilevel_fj.hpp).  Owns a dedicated polisher: its
       // lane overlaps the rounding lane, which mutates rounding_'s model.
       bool fj_enabled_ = false;
-      std::unique_ptr<fj::Fj_Heuristic> fj_;
-      std::unique_ptr<rounding::Bilevel_Rounding> fj_polisher_;
+      std::unique_ptr<fj::FjHeuristic> fj_;
+      std::unique_ptr<rounding::BilevelRounding> fj_polisher_;
+
+      // node-level FJ bursts (Dive origin), round_run_node-style budgeting
+      // plus a node-pattern dedup across fires; reuses fj_/fj_polisher_.
+      bool  fj_nodes_enabled_ = false;
+      Real  fj_node_secs_ = Real(0);
+      Count fj_node_runs_ = Count(0);
+      Count fj_node_seen_ = Count(0);
+      Count fj_node_backoff_ = Count(1);
+      Count fj_node_nonimp_ = Count(0);
+      std::unordered_set<std::string> fj_node_sigmas_;
 
       // node-level rounding re-fires (Dive origin), padm_run_node-style
       // budgeting plus a sigma dedup across fires
@@ -4415,23 +4535,23 @@ namespace highs::bilevel
       int  sc_diag_nodes_ = 0;             // strat-cut diagnostic node counter
 
       // One aggregated root-heuristics table instead of per-heuristic spew.
-      struct Heur_Result
+      struct HeurResult
       {
         std::string name;
         bool   has_obj;   // heuristic produced a bilevel point
         Real   obj;
         Real   secs;
       };
-      std::vector<Heur_Result> heur_results_;
+      std::vector<HeurResult> heur_results_;
 
       // RAII: silence std::cout for its lifetime (hides native PADM solver
       // output -- "Iterate ignored", "Improvement round", etc.).
-      struct Cout_Silencer
+      struct CoutSilencer
       {
         std::streambuf* old_;
         std::ostringstream sink_;
-        Cout_Silencer() : old_(std::cout.rdbuf()) { std::cout.rdbuf(sink_.rdbuf()); }
-        ~Cout_Silencer() { std::cout.rdbuf(old_); }
+        CoutSilencer() : old_(std::cout.rdbuf()) { std::cout.rdbuf(sink_.rdbuf()); }
+        ~CoutSilencer() { std::cout.rdbuf(old_); }
       };
 
       void
@@ -4463,7 +4583,7 @@ namespace highs::bilevel
       }
       // Distinct problems for the parallel root PADM portfolio (one per worker,
       // single-threaded subproblems); built once, cached across invocations.
-      std::vector<std::unique_ptr<Padm_Problem>> padm_portfolio_problems_;
+      std::vector<std::unique_ptr<PadmProblem>> padm_portfolio_problems_;
       Real  padm_penalty0_ = Real(64);  // scale-aware penalty from the root run
       Real  padm_node_secs_ = Real(0);  // cumulative node-run wall clock
       Count padm_node_runs_ = Count(0);
@@ -4475,7 +4595,7 @@ namespace highs::bilevel
 
       // Optional MIP warm-start vector (HBS_LOAD_SOL); applied at run_mip's
       // optimize (formerly wrapper Start()/optimize()).
-      Real_Vector mip_start_;
+      RealVector mip_start_;
 
     }; // class KktReformulation
   } // namespace core

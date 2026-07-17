@@ -23,17 +23,17 @@ namespace highs::bilevel
 {
 
   /**
-   *  @struct  Time_Traits
+   *  @struct  TimeTraits
    *
    *  @brief  Traits for the time measurement of the bilevel solver.
    */
   template<class Real>
-  struct Time_Traits
+  struct TimeTraits
   {
-    using Time_Point    = std::chrono::time_point<std::chrono::system_clock>;
-    using Time_Duration = std::chrono::duration<Real>;
+    using TimePoint    = std::chrono::time_point<std::chrono::system_clock>;
+    using TimeDuration = std::chrono::duration<Real>;
 
-  }; // struct Time_Traits<...>
+  }; // struct TimeTraits<...>
 
 } // namespace highs::bilevel
 

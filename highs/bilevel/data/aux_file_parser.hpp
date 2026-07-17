@@ -38,7 +38,7 @@ namespace highs::bilevel
      * @brief  Static parser class for .aux files (keyword format with @).
      */
     template<typename T_Real, typename T_IntValue, typename T_Dimension, typename T_Count>
-    struct AUX_File_Parser
+    struct AUXFileParser
     {
     public:
 
@@ -50,23 +50,23 @@ namespace highs::bilevel
       using Count       = T_Count;
       using Index       = Dimension;
 
-      using Real_Vector   = std::vector<Real>;
-      using Index_Vector  = std::vector<Index>;
-      using String_Vector = std::vector<std::string>;
+      using RealVector   = std::vector<Real>;
+      using IndexVector  = std::vector<Index>;
+      using StringVector = std::vector<std::string>;
       //@}
 
-      AUX_File_Parser() = delete;
+      AUXFileParser() = delete;
 
       // Parse the .aux file directly into the caller's storage (the factory's
       // lower-level fields).  No intermediate object: the aux file gives the
       // lower level by name; the factory later resolves those names to MPS
-      // indices when building the Instance_Data.
+      // indices when building the InstanceData.
       static
       void
       parse_aux_file(const std::string& filename,
 		     Dimension& N, Dimension& M,
-		     String_Vector& ll_var_names, String_Vector& ll_constr_names,
-		     Real_Vector& LO, IntValue& OS)
+		     StringVector& ll_var_names, StringVector& ll_constr_names,
+		     RealVector& LO, IntValue& OS)
       {
 	N = Dimension(-1);
 	M = Dimension(-1);
@@ -85,7 +85,7 @@ namespace highs::bilevel
 	  {
 	    std::string e_where("AUX_FILE_PARSER");
 	    std::string e_msg("Couldn't open .aux file.");
-	    throw highs::bilevel::util::Default_Exception(e_where, e_msg);
+	    throw highs::bilevel::util::DefaultException(e_where, e_msg);
 	  }
 
 	std::string line;
@@ -127,7 +127,7 @@ namespace highs::bilevel
 		  {
 		    std::string e_where("AUX_FILE_PARSER");
 		    std::string e_msg("Variable line must contain name and objective coefficient.");
-		    throw highs::bilevel::util::Default_Exception(e_where, e_msg);
+		    throw highs::bilevel::util::DefaultException(e_where, e_msg);
 		  }
 		Real coeff = Real(0);
 		try
@@ -138,7 +138,7 @@ namespace highs::bilevel
 		  {
 		    std::string e_where("AUX_FILE_PARSER");
 		    std::string e_msg("Invalid objective coefficient in variable line.");
-		    throw highs::bilevel::util::Default_Exception(e_where, e_msg);
+		    throw highs::bilevel::util::DefaultException(e_where, e_msg);
 		  }
 		tokens.pop_back();
 		std::string var_name;
@@ -177,7 +177,7 @@ namespace highs::bilevel
 		      {
 			std::string e_where("AUX_FILE_PARSER");
 			std::string e_msg("Missing value after @NUMVARS.");
-			throw highs::bilevel::util::Default_Exception(e_where, e_msg);
+			throw highs::bilevel::util::DefaultException(e_where, e_msg);
 		      }
 		    while (!line.empty() && std::isspace(static_cast<unsigned char>(line.back()))) line.pop_back();
 		    start = 0;
@@ -192,13 +192,13 @@ namespace highs::bilevel
 		  {
 		    std::string e_where("AUX_FILE_PARSER");
 		    std::string e_msg("Invalid number after @NUMVARS.");
-		    throw highs::bilevel::util::Default_Exception(e_where, e_msg);
+		    throw highs::bilevel::util::DefaultException(e_where, e_msg);
 		  }
 		if (N_seen)
 		  {
 		    std::string e_where("AUX_FILE_PARSER");
 		    std::string e_msg("Duplicate @NUMVARS.");
-		    throw highs::bilevel::util::Default_Exception(e_where, e_msg);
+		    throw highs::bilevel::util::DefaultException(e_where, e_msg);
 		  }
 		N_seen = true;
 		continue;
@@ -218,7 +218,7 @@ namespace highs::bilevel
 		      {
 			std::string e_where("AUX_FILE_PARSER");
 			std::string e_msg("Missing value after @NUMCONSTRS.");
-			throw highs::bilevel::util::Default_Exception(e_where, e_msg);
+			throw highs::bilevel::util::DefaultException(e_where, e_msg);
 		      }
 		    while (!line.empty() && std::isspace(static_cast<unsigned char>(line.back()))) line.pop_back();
 		    start = 0;
@@ -233,13 +233,13 @@ namespace highs::bilevel
 		  {
 		    std::string e_where("AUX_FILE_PARSER");
 		    std::string e_msg("Invalid number after @NUMCONSTRS.");
-		    throw highs::bilevel::util::Default_Exception(e_where, e_msg);
+		    throw highs::bilevel::util::DefaultException(e_where, e_msg);
 		  }
 		if (seen_)
 		  {
 		    std::string e_where("AUX_FILE_PARSER");
 		    std::string e_msg("Duplicate @NUMCONSTRS.");
-		    throw highs::bilevel::util::Default_Exception(e_where, e_msg);
+		    throw highs::bilevel::util::DefaultException(e_where, e_msg);
 		  }
 		seen_ = true;
 		continue;
@@ -253,7 +253,7 @@ namespace highs::bilevel
 		    std::string e_msg = std::string("@NUMVARS and @NUMCONSTRS must appear before @VARSBEGIN. Missing: ");
 		    if (!N_seen) e_msg += "@NUMVARS ";
 		    if (!seen_) e_msg += "@NUMCONSTRS";
-		    throw highs::bilevel::util::Default_Exception(e_where, e_msg);
+		    throw highs::bilevel::util::DefaultException(e_where, e_msg);
 		  }
 		in_vars = true;
 		continue;
@@ -266,7 +266,7 @@ namespace highs::bilevel
 		    std::string e_msg = std::string("@NUMVARS and @NUMCONSTRS must appear before @CONSTRBEGIN. Missing: ");
 		    if (!N_seen) e_msg += "@NUMVARS ";
 		    if (!seen_) e_msg += "@NUMCONSTRS";
-		    throw highs::bilevel::util::Default_Exception(e_where, e_msg);
+		    throw highs::bilevel::util::DefaultException(e_where, e_msg);
 		  }
 		in_constr = true;
 		continue;
@@ -285,19 +285,19 @@ namespace highs::bilevel
 	  {
 	    std::string e_where("AUX_FILE_PARSER");
 	    std::string e_msg("Aux file must specify @NUMVARS and @NUMCONSTRS before variable and constraint sections.");
-	    throw highs::bilevel::util::Default_Exception(e_where, e_msg);
+	    throw highs::bilevel::util::DefaultException(e_where, e_msg);
 	  }
 	if (Dimension(ll_var_names.size()) != N)
 	  {
 	    std::string e_where("AUX_FILE_PARSER");
 	    std::string e_msg("Number of variable names in @VARSBEGIN..@VARSEND does not match @NUMVARS.");
-	    throw highs::bilevel::util::Default_Exception(e_where, e_msg);
+	    throw highs::bilevel::util::DefaultException(e_where, e_msg);
 	  }
 	if (Dimension(ll_constr_names.size()) != M)
 	  {
 	    std::string e_where("AUX_FILE_PARSER");
 	    std::string e_msg("Number of constraint names in @CONSTRBEGIN..@CONSTREND does not match @NUMCONSTRS.");
-	    throw highs::bilevel::util::Default_Exception(e_where, e_msg);
+	    throw highs::bilevel::util::DefaultException(e_where, e_msg);
 	  }
 
       }

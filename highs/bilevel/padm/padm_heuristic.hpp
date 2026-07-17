@@ -53,23 +53,23 @@ namespace highs::bilevel
       // PadmReformulation with a fixed stop rule.  (The former templated
       // Policy/Traits/Visitor harness only ever ran one, always-silent, way.)
       using Problem        = PadmReformulation;
-      using Terminator     = Default_Terminator;
+      using Terminator     = DefaultTerminator;
 
       using Real           = typename Problem::Real;
       using IntValue       = typename Problem::IntValue;
       using Index          = typename Problem::Index;
       using Dimension      = typename Problem::Dimension;
       using Count          = typename Problem::Count;
-      using Solver_Options = typename Problem::Solver_Options;
+      using SolverOptions = typename Problem::SolverOptions;
 
-      using Options = highs::bilevel::padm_heuristic::Options<Real, IntValue, Count, Solver_Options>;
+      using Options = highs::bilevel::padm_heuristic::Options<Real, IntValue, Count, SolverOptions>;
 
-      using Real_Vector  = typename Problem::Real_Vector;
-      using Index_Vector = typename Problem::Index_Vector;
+      using RealVector  = typename Problem::RealVector;
+      using IndexVector = typename Problem::IndexVector;
 
-      using Time_Traits   = highs::bilevel::Time_Traits<Real>;
-      using Time_Point    = typename Time_Traits::Time_Point;
-      using Time_Duration = typename Time_Traits::Time_Duration;
+      using TimeTraits   = highs::bilevel::TimeTraits<Real>;
+      using TimePoint    = typename TimeTraits::TimePoint;
+      using TimeDuration = typename TimeTraits::TimeDuration;
       //@}
 
       /**
@@ -116,7 +116,7 @@ namespace highs::bilevel
 	penalty_updates_          = Count(0);
 	iterates_dist_            = Real(0);
 	iterates_dist_valid_      = false;
-	status_code_              = Status_Code::INPROGRESS;
+	status_code_              = StatusCode::INPROGRESS;
 	is_partial_minimum_       = false;
 	is_bilevel_feasible_      = false;
 	objective_cut_enabled_    = false;
@@ -190,7 +190,7 @@ namespace highs::bilevel
 	    // i.e. compute exact lower-level duals for the seeded x first
 	    problem_.seed_1st_solution(warmstart_1st_);
 	    problem_.update_2nd();
-	    MIP_Solver_Exit_Code initial_exit_code = problem_.solve_2nd(remaining_time(options));
+	    MIPSolverExitCode initial_exit_code = problem_.solve_2nd(remaining_time(options));
 	    status_code_ = padm_2nd_exit_code_to_status_code(initial_exit_code);
 	  }
 	else if (!warmstart_2nd_.empty())
@@ -199,18 +199,18 @@ namespace highs::bilevel
 	    // a KKT reformulation): seed the 2nd-block solution and skip the
 	    // cold initial solve
 	    problem_.seed_2nd_solution(warmstart_2nd_);
-	    status_code_ = Status_Code::INPROGRESS;
+	    status_code_ = StatusCode::INPROGRESS;
 	  }
 	else
 	  {
-	    MIP_Solver_Exit_Code initial_exit_code = problem_.solve_2nd(remaining_time(options));
+	    MIPSolverExitCode initial_exit_code = problem_.solve_2nd(remaining_time(options));
 	    status_code_ = padm_2nd_exit_code_to_status_code(initial_exit_code);
 	  }
 	initial_solution_time_ = std::chrono::system_clock::now() - time_resume_;
 
 	// HPR lower bound: solve the 1st model once with the pure upper-level
 	// objective (penalty parameter 0); every later solve warm-starts off it
-	if (status_code_ == Status_Code::INPROGRESS && compute_hpr_bound_enabled_)
+	if (status_code_ == StatusCode::INPROGRESS && compute_hpr_bound_enabled_)
 	  {
 	    compute_hpr_bound_(options);
 	  }
@@ -228,8 +228,8 @@ namespace highs::bilevel
 	  {
 	    // update and solve 1st PADM problem
 	    problem_.update_1st(penalty_parameter_);
-	    Time_Point solver_time_start = std::chrono::system_clock::now();
-	    MIP_Solver_Exit_Code exit_code_1st = problem_.solve_1st(remaining_time(options));
+	    TimePoint solver_time_start = std::chrono::system_clock::now();
+	    MIPSolverExitCode exit_code_1st = problem_.solve_1st(remaining_time(options));
 	    status_code_ = padm_1st_exit_code_to_status_code(exit_code_1st);
 	    subsolver_time_ += std::chrono::system_clock::now() - solver_time_start;
 
@@ -239,8 +239,8 @@ namespace highs::bilevel
 	    // the loop.  The eps-optimality certificate below stays valid
 	    // since infeasibility can only escape the loop once every
 	    // restriction is gone.
-	    if ((status_code_ == Status_Code::INFEASIBILITY_DETECTED
-		 || status_code_ == Status_Code::INFEASIBLE_OR_UNBOUNDED)
+	    if ((status_code_ == StatusCode::INFEASIBILITY_DETECTED
+		 || status_code_ == StatusCode::INFEASIBLE_OR_UNBOUNDED)
 		&& recover_localization_enabled_
 		&& (problem_.trust_region_active()
 		    || problem_.pattern_active()))
@@ -259,7 +259,7 @@ namespace highs::bilevel
 		  {
 		    problem_.clear_trust_region();
 		  }
-		status_code_ = Status_Code::INPROGRESS;
+		status_code_ = StatusCode::INPROGRESS;
 		continue;
 	      }
 
@@ -272,20 +272,20 @@ namespace highs::bilevel
 	    // update and solve 2nd PADM problem
 	    problem_.update_2nd();
 	    solver_time_start = std::chrono::system_clock::now();
-	    MIP_Solver_Exit_Code exit_code_2nd = problem_.solve_2nd(remaining_time(options));
+	    MIPSolverExitCode exit_code_2nd = problem_.solve_2nd(remaining_time(options));
 	    status_code_ = padm_2nd_exit_code_to_status_code(exit_code_2nd);
 	    subsolver_time_ += std::chrono::system_clock::now() - solver_time_start;
 
 	    // pattern recovery: fixed duals can make the dual model
 	    // infeasible (no certificate with that lambda pattern exists);
 	    // drop the pattern instead of terminating
-	    if ((status_code_ == Status_Code::INFEASIBILITY_DETECTED
-		 || status_code_ == Status_Code::SECOND_PADM_UNBOUNDED)
+	    if ((status_code_ == StatusCode::INFEASIBILITY_DETECTED
+		 || status_code_ == StatusCode::SECOND_PADM_UNBOUNDED)
 		&& recover_localization_enabled_
 		&& problem_.pattern_active())
 	      {
 		problem_.clear_pattern();
-		status_code_ = Status_Code::INPROGRESS;
+		status_code_ = StatusCode::INPROGRESS;
 		continue;
 	      }
 
@@ -324,7 +324,7 @@ namespace highs::bilevel
 		      {
 			std::cout << "\nTerminate with first bilevel feasible point."  << std::endl;
 		      }
-		    status_code_ = Status_Code::FEASIBLE_POINT_FOUND;
+		    status_code_ = StatusCode::FEASIBLE_POINT_FOUND;
 		  }
 	      }
 	    // feasible point found and objective function is stable long enough
@@ -339,7 +339,7 @@ namespace highs::bilevel
 		  {
 		    if (!quiet_)
 		      std::cout << "\nObjective does not improve. Terminate." << std::endl;
-		    status_code_ = Status_Code::FEASIBLE_POINT_FOUND;
+		    status_code_ = StatusCode::FEASIBLE_POINT_FOUND;
 		  }
 	      }
 	    // otherwise no feasible point is found that satisfies termination criteria
@@ -364,18 +364,18 @@ namespace highs::bilevel
 	// max penalty, max iterations, or the time limit -- with an incumbent at
 	// hand, all of these mean "return the incumbent"
 	if (objective_cut_enabled_ && !incumbent_solution_.empty()
-	    && (status_code_ == Status_Code::INFEASIBILITY_DETECTED
-		|| status_code_ == Status_Code::INFEASIBLE_OR_UNBOUNDED
-		|| status_code_ == Status_Code::MAX_ITER_REACHED
-		|| status_code_ == Status_Code::MAX_PENALTY_PARAM_REACHED
-		|| status_code_ == Status_Code::TIME_LIMIT_REACHED))
+	    && (status_code_ == StatusCode::INFEASIBILITY_DETECTED
+		|| status_code_ == StatusCode::INFEASIBLE_OR_UNBOUNDED
+		|| status_code_ == StatusCode::MAX_ITER_REACHED
+		|| status_code_ == StatusCode::MAX_PENALTY_PARAM_REACHED
+		|| status_code_ == StatusCode::TIME_LIMIT_REACHED))
 	  {
 	    // eps-optimality certificate: the objective cut is the only
 	    // modification of the 1st model, so an infeasible 1st LP proves
 	    // that no HPR point -- in particular no bilevel feasible point --
 	    // attains the cut rhs. Hence the rhs is a valid lower bound and
 	    // the incumbent is eps-optimal.
-	    if (status_code_ == Status_Code::INFEASIBILITY_DETECTED
+	    if (status_code_ == StatusCode::INFEASIBILITY_DETECTED
 		&& improvement_rounds_ > Count(0))
 	      {
 		lower_bound_ = has_lower_bound_
@@ -391,7 +391,7 @@ namespace highs::bilevel
 		std::cout << "\nImprovement phase ended (" << exit_msg(status_code_)
 			  << "). Returning incumbent." << std::endl;
 	      }
-	    status_code_ = Status_Code::FEASIBLE_POINT_FOUND;
+	    status_code_ = StatusCode::FEASIBLE_POINT_FOUND;
 	    ul_objective_value_ = best_upper_bound_;
 	    ul_objective_str_ = std::to_string(ul_objective_value_);
 	  }
@@ -414,7 +414,7 @@ namespace highs::bilevel
       Count         inner_iteration()           const { return inner_iteration_; }
       Real          iterates_dist()             const { return iterates_dist_; }
       bool          iterates_dist_valid()       const { return iterates_dist_valid_; }
-      Status_Code   status_code()               const { return status_code_; }
+      StatusCode   status_code()               const { return status_code_; }
       Real          strong_duality_error()      const { return strong_duality_error_; }
       Real          rel_strong_duality_error()  const { return rel_strong_duality_error_; }
       Real          ul_objective_value()        const { return ul_objective_value_; }
@@ -427,20 +427,20 @@ namespace highs::bilevel
       Real          penalty_parameter()         const { return penalty_parameter_; }
       Real          initial_penalty_parameter() const { return initial_penalty_parameter_; }
       Count         penalty_updates()           const { return penalty_updates_; }
-      Time_Point    time_start()                const { return time_start_; }
-      Time_Point    time_resume()               const { return time_resume_; }
-      Time_Duration total_time()                const { return total_time_; }
-      Time_Duration initial_solution_time()     const { return initial_solution_time_; }
-      Time_Duration solution_time()             const { return solution_time_; }
-      Time_Duration subsolver_time()           const { return subsolver_time_; }
+      TimePoint    time_start()                const { return time_start_; }
+      TimePoint    time_resume()               const { return time_resume_; }
+      TimeDuration total_time()                const { return total_time_; }
+      TimeDuration initial_solution_time()     const { return initial_solution_time_; }
+      TimeDuration solution_time()             const { return solution_time_; }
+      TimeDuration subsolver_time()           const { return subsolver_time_; }
       std::string   solver_name()               const { return problem_.solver_name(); }
       bool          is_partial_minimum()        const { return is_partial_minimum_; }
       bool          is_bilevel_feasible()       const { return is_bilevel_feasible_; }
       bool          objective_cut_enabled()     const { return objective_cut_enabled_; }
       Count         improvement_rounds()        const { return improvement_rounds_; }
-      Real_Vector   primal_solution()           const
+      RealVector   primal_solution()           const
       { return incumbent_solution_.empty() ? solution_1st_prev_ : incumbent_solution_; }
-      const Real_Vector& incumbent_solution_2nd() const { return incumbent_solution_2nd_; }
+      const RealVector& incumbent_solution_2nd() const { return incumbent_solution_2nd_; }
       //@}
 
       /**
@@ -451,7 +451,7 @@ namespace highs::bilevel
        *  problem. Must be called before solve().
        */
       void
-      warmstart_2nd(const Real_Vector& duals)
+      warmstart_2nd(const RealVector& duals)
       {
 	warmstart_2nd_ = duals;
       }
@@ -464,7 +464,7 @@ namespace highs::bilevel
        *  duals for the seeded x. Takes precedence over warmstart_2nd().
        */
       void
-      warmstart_1st(const Real_Vector& primals)
+      warmstart_1st(const RealVector& primals)
       {
 	warmstart_1st_ = primals;
       }
@@ -476,7 +476,7 @@ namespace highs::bilevel
        *  and the improvement-round objective cut is taken against the global
        *  best (across all portfolio workers), not just this run's own best.
        */
-      using Shared = Shared_Incumbent<Real, Real_Vector>;
+      using Shared = SharedIncumbent<Real, RealVector>;
       void set_shared_incumbent(Shared* shared) { shared_incumbent_ = shared; }
 
       /// Suppress this run's stdout (portfolio workers print nothing; the
@@ -489,7 +489,7 @@ namespace highs::bilevel
        * @return  std::string  Returns the Solver exit code
        */
       static std::string
-      exit_msg(Status_Code exit_code)
+      exit_msg(StatusCode exit_code)
       {
 	const std::string msg[] =
 	  {
@@ -507,16 +507,16 @@ namespace highs::bilevel
 
 	switch (exit_code)
 	  {
-	  case Status_Code::FEASIBLE_POINT_FOUND:
-	  case Status_Code::INFEASIBILITY_DETECTED:
-	  case Status_Code::INFEASIBLE_OR_UNBOUNDED:
-	  case Status_Code::SECOND_PADM_UNBOUNDED:
-	  case Status_Code::MAX_ITER_REACHED:
-	  case Status_Code::TIME_LIMIT_REACHED:
-	  case Status_Code::MAX_PENALTY_PARAM_REACHED:
-	  case Status_Code::NUMERIC:
-	  case Status_Code::OUT_OF_MEMORY:
-	  case Status_Code::INPROGRESS:
+	  case StatusCode::FEASIBLE_POINT_FOUND:
+	  case StatusCode::INFEASIBILITY_DETECTED:
+	  case StatusCode::INFEASIBLE_OR_UNBOUNDED:
+	  case StatusCode::SECOND_PADM_UNBOUNDED:
+	  case StatusCode::MAX_ITER_REACHED:
+	  case StatusCode::TIME_LIMIT_REACHED:
+	  case StatusCode::MAX_PENALTY_PARAM_REACHED:
+	  case StatusCode::NUMERIC:
+	  case StatusCode::OUT_OF_MEMORY:
+	  case StatusCode::INPROGRESS:
 	    return msg[IntValue(exit_code)];
 	  default:
 	    return "Unknown Exit Status. This should never happen :-(";
@@ -574,39 +574,39 @@ namespace highs::bilevel
       /**
        *  @brief  Convert exit code of the first PADM problem to algorithm's status code.
        */
-      Status_Code
-      padm_1st_exit_code_to_status_code(MIP_Solver_Exit_Code exit_code)
+      StatusCode
+      padm_1st_exit_code_to_status_code(MIPSolverExitCode exit_code)
       {
 	switch(exit_code)
 	  {
-	  case MIP_Solver_Exit_Code::OPTIMAL:
-	    return Status_Code::INPROGRESS;
+	  case MIPSolverExitCode::OPTIMAL:
+	    return StatusCode::INPROGRESS;
 	    break;
-	  case MIP_Solver_Exit_Code::INFEASIBLE:
-	    return Status_Code::INFEASIBILITY_DETECTED;
+	  case MIPSolverExitCode::INFEASIBLE:
+	    return StatusCode::INFEASIBILITY_DETECTED;
 	    break;
-	  case MIP_Solver_Exit_Code::INFEASIBLE_OR_UNBOUNDED:
-	    return Status_Code::INFEASIBLE_OR_UNBOUNDED;
-	  case MIP_Solver_Exit_Code::TIME_LIMIT:
-	    return Status_Code::TIME_LIMIT_REACHED;
+	  case MIPSolverExitCode::INFEASIBLE_OR_UNBOUNDED:
+	    return StatusCode::INFEASIBLE_OR_UNBOUNDED;
+	  case MIPSolverExitCode::TIME_LIMIT:
+	    return StatusCode::TIME_LIMIT_REACHED;
 	    break;
-	  case MIP_Solver_Exit_Code::NUMERIC:
-	    return Status_Code::NUMERIC;
+	  case MIPSolverExitCode::NUMERIC:
+	    return StatusCode::NUMERIC;
 	    break;
-	  case MIP_Solver_Exit_Code::SUBOPTIMAL: // suboptimal termination, this is not too much of a problem
+	  case MIPSolverExitCode::SUBOPTIMAL: // suboptimal termination, this is not too much of a problem
 	    std::cout << "WARNING: 1st PADM only solved to suboptimality!" << std::endl;
-	    return Status_Code::INPROGRESS;
+	    return StatusCode::INPROGRESS;
 	    break;
-	  case MIP_Solver_Exit_Code::OUT_OF_MEMORY:
+	  case MIPSolverExitCode::OUT_OF_MEMORY:
 	    std::cout << "Problem 1 consumes too much RAM." << std::endl;
-	    return Status_Code::OUT_OF_MEMORY;
+	    return StatusCode::OUT_OF_MEMORY;
 	    break;
 	  default:
 	    {
 	      std::string e_where("1ST_PADM");
 	      std::string e_msg = std::string("Model status = ") + std::to_string(IntValue(exit_code));
 
-	      throw highs::bilevel::util::Default_Exception(e_where, e_msg);
+	      throw highs::bilevel::util::DefaultException(e_where, e_msg);
 	    }
 	  }
 
@@ -615,38 +615,38 @@ namespace highs::bilevel
       /**
        *  @brief  Convert exit code of the second PADM problem to algorithm's status code.
        */
-      Status_Code
-      padm_2nd_exit_code_to_status_code(MIP_Solver_Exit_Code exit_code)
+      StatusCode
+      padm_2nd_exit_code_to_status_code(MIPSolverExitCode exit_code)
       {
 	switch(exit_code)
 	  {
-	  case MIP_Solver_Exit_Code::OPTIMAL: // optimal
-	    return Status_Code::INPROGRESS;
+	  case MIPSolverExitCode::OPTIMAL: // optimal
+	    return StatusCode::INPROGRESS;
 	    break;
-	  case MIP_Solver_Exit_Code::INFEASIBLE: // infeasible -> primal ll unbounded or infeasible
-	    return Status_Code::INFEASIBILITY_DETECTED;
+	  case MIPSolverExitCode::INFEASIBLE: // infeasible -> primal ll unbounded or infeasible
+	    return StatusCode::INFEASIBILITY_DETECTED;
 	    break;
-	  case MIP_Solver_Exit_Code::UNBOUNDED: // unbounded -> what to do?
-	    return Status_Code::SECOND_PADM_UNBOUNDED;
+	  case MIPSolverExitCode::UNBOUNDED: // unbounded -> what to do?
+	    return StatusCode::SECOND_PADM_UNBOUNDED;
 	    break;
-	  case MIP_Solver_Exit_Code::TIME_LIMIT: // time limit reached
-	    return Status_Code::TIME_LIMIT_REACHED;
+	  case MIPSolverExitCode::TIME_LIMIT: // time limit reached
+	    return StatusCode::TIME_LIMIT_REACHED;
 	    break;
-	  case MIP_Solver_Exit_Code::SUBOPTIMAL: // suboptimal termination, this may be not to much of a problem
+	  case MIPSolverExitCode::SUBOPTIMAL: // suboptimal termination, this may be not to much of a problem
 	    std::cout << "WARNING: 2nd PADM only solved to suboptimality!" << std::endl;
-	    return Status_Code::INPROGRESS;
+	    return StatusCode::INPROGRESS;
 	    break;
-	  case MIP_Solver_Exit_Code::OUT_OF_MEMORY:
+	  case MIPSolverExitCode::OUT_OF_MEMORY:
 	    std::cout << "Problem 2 consumes too much RAM." << std::endl;
-	    return Status_Code::OUT_OF_MEMORY;
+	    return StatusCode::OUT_OF_MEMORY;
 	    break;
-	  case MIP_Solver_Exit_Code::INPROGRESS:
+	  case MIPSolverExitCode::INPROGRESS:
 	  default:
 	    {
 	      std::string e_where("2ND_PADM");
 	      std::string e_msg = std::string("Model status = ") + std::to_string(IntValue(exit_code));
 
-	      throw highs::bilevel::util::Default_Exception(e_where, e_msg);
+	      throw highs::bilevel::util::DefaultException(e_where, e_msg);
 	    }
 	  }
 
@@ -747,24 +747,24 @@ namespace highs::bilevel
       compute_hpr_bound_(const Options& options)
       {
 	problem_.update_1st(Real(0));
-	Time_Point solver_time_start = std::chrono::system_clock::now();
-	MIP_Solver_Exit_Code exit_code = problem_.solve_1st(remaining_time(options));
+	TimePoint solver_time_start = std::chrono::system_clock::now();
+	MIPSolverExitCode exit_code = problem_.solve_1st(remaining_time(options));
 	subsolver_time_ += std::chrono::system_clock::now() - solver_time_start;
 
 	switch (exit_code)
 	  {
-	  case MIP_Solver_Exit_Code::OPTIMAL:
+	  case MIPSolverExitCode::OPTIMAL:
 	    problem_.eval_upper_level_objective_value();
 	    lower_bound_ = problem_.ul_objective_value();
 	    has_lower_bound_ = true;
 	    std::cout << "HPR lower bound: " << lower_bound_ << std::endl << std::endl;
 	    break;
-	  case MIP_Solver_Exit_Code::INFEASIBLE:
+	  case MIPSolverExitCode::INFEASIBLE:
 	    // HPR infeasible -> bilevel problem infeasible
-	    status_code_ = Status_Code::INFEASIBILITY_DETECTED;
+	    status_code_ = StatusCode::INFEASIBILITY_DETECTED;
 	    break;
-	  case MIP_Solver_Exit_Code::TIME_LIMIT:
-	    status_code_ = Status_Code::TIME_LIMIT_REACHED;
+	  case MIPSolverExitCode::TIME_LIMIT:
+	    status_code_ = StatusCode::TIME_LIMIT_REACHED;
 	    break;
 	  default:
 	    // unbounded HPR objective, suboptimal termination, numerical
@@ -790,12 +790,12 @@ namespace highs::bilevel
 	// its solution), so a lagging worker immediately targets below the
 	// portfolio-wide leader rather than only its own local best.
 	Real cut_base = best_upper_bound_;
-	Real_Vector loc_sol = incumbent_solution_;
-	Real_Vector loc_sol_2nd = incumbent_solution_2nd_;
+	RealVector loc_sol = incumbent_solution_;
+	RealVector loc_sol_2nd = incumbent_solution_2nd_;
 	if (shared_incumbent_)
 	  {
 	    Real g_ub;
-	    Real_Vector g_sol, g_sol_2nd;
+	    RealVector g_sol, g_sol_2nd;
 	    if (shared_incumbent_->best(g_ub, g_sol, g_sol_2nd) && g_ub < cut_base)
 	      {
 		cut_base = g_ub;
@@ -847,8 +847,8 @@ namespace highs::bilevel
       eval_partial_minimum()
       {
 	// get current solution
-	Real_Vector solution_1st = problem_.solution_1st();
-	Real_Vector solution_2nd = problem_.solution_2nd();
+	RealVector solution_1st = problem_.solution_1st();
+	RealVector solution_2nd = problem_.solution_2nd();
 
 	// this is necessary since it could be set to "true" in
 	// previous outer iteration
@@ -898,7 +898,7 @@ namespace highs::bilevel
 	if (options.stalled_penalty_jump() > Count(0)
 	    && penalty_parameter_ < options.max_penalty_parameter())
 	  {
-	    Real_Vector solution_1st = problem_.solution_1st();
+	    RealVector solution_1st = problem_.solution_1st();
 	    bool stalled = !solution_at_penalty_update_.empty()
 	      && solution_1st.size() == solution_at_penalty_update_.size();
 	    if (stalled)
@@ -938,8 +938,8 @@ namespace highs::bilevel
       Real
       remaining_time(const Options& options)
       {
-	Time_Duration elapsed_time = std::chrono::system_clock::now() - time_resume_;
-	Time_Duration remaining_time = options.time_limit() - elapsed_time;
+	TimeDuration elapsed_time = std::chrono::system_clock::now() - time_resume_;
+	TimeDuration remaining_time = options.time_limit() - elapsed_time;
 	return std::max(0.0, remaining_time.count());
       }
 
@@ -967,7 +967,7 @@ namespace highs::bilevel
       Count       unimproved_obj_iteration_;  //< Iteration counter for constant ul objective
       Real        iterates_dist_;        //< Max-norm distance of two consecutive iterates
       bool        iterates_dist_valid_;  //< Whether the distance was measured this iteration
-      Status_Code status_code_;            //< Solution status
+      StatusCode status_code_;            //< Solution status
       Real	  partial_minimum_tol_;  //< Tolerance for partial minimum indication
       Real	  strong_duality_error_tol_; //< Tolerance for the strong duality error
       Real	  rel_objective_tolerance_; //< Tolerance for the upper level objective
@@ -995,29 +995,29 @@ namespace highs::bilevel
 
       /** @name  Solved variable vectors. */
       //@{
-      Real_Vector solution_1st_prev_;	//< Solution variables of 1st problem of iteration k-1
-      Real_Vector solution_2nd_prev_;	//< Solution variables of 2nd problem of iteration k-1
-      Real_Vector incumbent_solution_;	//< Best bilevel feasible solution of the 1st problem
-      Real_Vector incumbent_solution_2nd_; //< Matching 2nd-problem (dual) solution
-      Real_Vector solution_at_penalty_update_; //< 1st solution at the last penalty update
-      Real_Vector warmstart_2nd_;      //< External dual warm start for the ADM loop
-      Real_Vector warmstart_1st_;      //< External primal warm start (opens with the 2nd problem)
+      RealVector solution_1st_prev_;	//< Solution variables of 1st problem of iteration k-1
+      RealVector solution_2nd_prev_;	//< Solution variables of 2nd problem of iteration k-1
+      RealVector incumbent_solution_;	//< Best bilevel feasible solution of the 1st problem
+      RealVector incumbent_solution_2nd_; //< Matching 2nd-problem (dual) solution
+      RealVector solution_at_penalty_update_; //< 1st solution at the last penalty update
+      RealVector warmstart_2nd_;      //< External dual warm start for the ADM loop
+      RealVector warmstart_1st_;      //< External primal warm start (opens with the 2nd problem)
       //@}
 
       /// Portfolio sharing (null = standalone run). Set via setters after
       /// construction, so not touched by reset().
-      Shared_Incumbent<Real, Real_Vector>* shared_incumbent_ = nullptr;
+      SharedIncumbent<Real, RealVector>* shared_incumbent_ = nullptr;
       bool quiet_ = false;  //< Suppress stdout (portfolio workers)
 
       /** @name  Time measurement. */
       //@{
-      Time_Point time_start_;
-      Time_Point time_resume_;
-      Time_Point time_end_;
-      Time_Duration initial_solution_time_;
-      Time_Duration solution_time_;
-      Time_Duration subsolver_time_;
-      Time_Duration total_time_;
+      TimePoint time_start_;
+      TimePoint time_resume_;
+      TimePoint time_end_;
+      TimeDuration initial_solution_time_;
+      TimeDuration solution_time_;
+      TimeDuration subsolver_time_;
+      TimeDuration total_time_;
       //@}
 
     }; // class PadmHeuristic

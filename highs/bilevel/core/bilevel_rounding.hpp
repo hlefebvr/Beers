@@ -42,7 +42,7 @@ namespace highs::bilevel
   {
     namespace rounding
     {
-      class Bilevel_Rounding
+      class BilevelRounding
       {
       public:
         using Real     = double;
@@ -55,7 +55,7 @@ namespace highs::bilevel
         // lists are the reformulation's compl_pairs_ / compl_row_pairs_ in
         // the same (original-space) index space.  The polish model is built
         // lazily on the first run, after src is final.
-        Bilevel_Rounding(const Highs& src,
+        BilevelRounding(const Highs& src,
                          const std::vector<Pair>& col_pairs,
                          const std::vector<Pair>& row_pairs)
           : src_(src), col_pairs_(col_pairs), row_pairs_(row_pairs)
@@ -183,15 +183,15 @@ namespace highs::bilevel
           polish_.reset(new Highs());
           ::highs::bilevel::util::hgs_init(*polish_);
           ::highs::bilevel::util::hgs_param(*polish_,
-            highs::bilevel::util::Solver_Int_Param::OUTPUT_FLAG,
+            highs::bilevel::util::SolverIntParam::OUTPUT_FLAG,
             IntValue(debug_ ? 1 : 0), false);
           ::highs::bilevel::util::hgs_param(*polish_,
-            highs::bilevel::util::Solver_Int_Param::PRESOLVE,
+            highs::bilevel::util::SolverIntParam::PRESOLVE,
             IntValue(0), false);
           // single-threaded: may run concurrently with the PADM portfolio,
           // keep it off the shared work-stealing pool
           ::highs::bilevel::util::hgs_param(*polish_,
-            highs::bilevel::util::Solver_Int_Param::NUM_THREADS,
+            highs::bilevel::util::SolverIntParam::NUM_THREADS,
             IntValue(1), false);
           polish_->passModel(lp);
 
@@ -362,7 +362,7 @@ namespace highs::bilevel
                       << " obj = "
                       << polish_->getInfo().objective_function_value << "\n";
           if (::highs::bilevel::util::hgs_status(*polish_)
-              != MIP_Solver_Exit_Code::OPTIMAL)
+              != MIPSolverExitCode::OPTIMAL)
             return false;
           if (record)
             {
@@ -372,16 +372,16 @@ namespace highs::bilevel
           return true;
         }
 
-        struct Col_Bounds { Index idx; Real lo, hi; };
-        struct Row_Bounds { Index idx; Real lo, hi; };
+        struct ColBounds { Index idx; Real lo, hi; };
+        struct RowBounds { Index idx; Real lo, hi; };
 
         const Highs& src_;
         const std::vector<Pair>& col_pairs_;
         const std::vector<Pair>& row_pairs_;
         std::unique_ptr<Highs> polish_;
         Index num_cols_ = 0;
-        std::vector<Col_Bounds> col_orig_;
-        std::vector<Row_Bounds> row_orig_;
+        std::vector<ColBounds> col_orig_;
+        std::vector<RowBounds> row_orig_;
         std::vector<Real> best_full_;
         Real best_obj_ = Real(0);
         std::string last_key_;

@@ -26,18 +26,18 @@ namespace highs::bilevel
   {
 
     // set HiGHS specific types
-    using HGS_Real      = double;
-    using HGS_IntValue  = int;
-    using HGS_Count     = int;
+    using HGSReal      = double;
+    using HGSIntValue  = int;
+    using HGSCount     = int;
 
 
-    class HGS_Options: Solver_Options<HGS_Real, HGS_IntValue, HGS_Count>
+    class HGSOptions: SolverOptions<HGSReal, HGSIntValue, HGSCount>
     {
     public:
 
       /** @name  Type definitions. */
       //@{
-      using Base = Solver_Options<HGS_Real, HGS_IntValue, HGS_Count>;
+      using Base = SolverOptions<HGSReal, HGSIntValue, HGSCount>;
 
       using Real     = typename Base::Real;
       using IntValue = typename Base::IntValue;
@@ -47,12 +47,12 @@ namespace highs::bilevel
       /**
        * @brief  Constructor.
        */
-      HGS_Options() { reset(); }
+      HGSOptions() { reset(); }
 
       /**
        * @brief  Initialize algorithmic options etc.
        */
-      HGS_Options&
+      HGSOptions&
       reset()
 	override
       {
@@ -95,43 +95,43 @@ namespace highs::bilevel
 
       /** @name  Setter methods. */
       //@{
-      HGS_Options& cuts_factor(const Real& cuts_factor) override
+      HGSOptions& cuts_factor(const Real& cuts_factor) override
       { cuts_factor_ = cuts_factor; return *this; }
 
-      HGS_Options& int_feas_tol(const Real& int_feas_tol) override
+      HGSOptions& int_feas_tol(const Real& int_feas_tol) override
       { int_feas_tol_ = int_feas_tol; return *this; }
 
-      HGS_Options& feasibility_tol(const Real& feasibility_tol) override
+      HGSOptions& feasibility_tol(const Real& feasibility_tol) override
       { feasibility_tol_ = feasibility_tol; return *this; }
 
-      HGS_Options& heuristic_time_perc(const Real& heur_perc) override
+      HGSOptions& heuristic_time_perc(const Real& heur_perc) override
       { heuristic_time_perc_ = heur_perc; return *this; }
 
-      HGS_Options& pre_sos1_bigM(const Real& pre_sos1_bigM) override
+      HGSOptions& pre_sos1_bigM(const Real& pre_sos1_bigM) override
       { pre_sos1_bigM_ = pre_sos1_bigM; return *this; }
 
-      HGS_Options& presolve(const IntValue& presolve) override
+      HGSOptions& presolve(const IntValue& presolve) override
       { presolve_ = presolve; return *this; }
 
-      HGS_Options& cb_presolved_model(const IntValue& cb_pres_model) override
+      HGSOptions& cb_presolved_model(const IntValue& cb_pres_model) override
       { cb_presolved_model_ = cb_pres_model; return *this; }
 
-      HGS_Options& node_presolve(const IntValue& node_presolve) override
+      HGSOptions& node_presolve(const IntValue& node_presolve) override
       { node_presolve_ = node_presolve; return *this; }
 
-      HGS_Options& repeat_presolve(const IntValue& repeat_presolve) override
+      HGSOptions& repeat_presolve(const IntValue& repeat_presolve) override
       { repeat_presolve_ = repeat_presolve; return *this; }
 
-      HGS_Options& num_threads(const IntValue& num_threads) override
+      HGSOptions& num_threads(const IntValue& num_threads) override
       { num_threads_ = num_threads; return *this; }
 
-      HGS_Options& numeric_focus(const IntValue& numeric_focus) override
+      HGSOptions& numeric_focus(const IntValue& numeric_focus) override
       { numeric_focus_ = numeric_focus; return *this; }
 
-      HGS_Options& mip_focus(const IntValue& mip_focus) override
+      HGSOptions& mip_focus(const IntValue& mip_focus) override
       { mip_focus_ = mip_focus; return *this; }
 
-      HGS_Options& heuristic_node_freq(const IntValue& heur_freq) override
+      HGSOptions& heuristic_node_freq(const IntValue& heur_freq) override
       { heuristic_node_freq_ = heur_freq; return *this; }
 
       //@}
@@ -168,7 +168,7 @@ namespace highs::bilevel
       IntValue heuristic_node_freq_;
 
 
-      }; // class HGS_Options
+      }; // class HGSOptions
 
   } // namespace util
 
