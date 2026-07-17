@@ -901,9 +901,16 @@ bool HighsLpRelaxation::rowBoundsLocallyModified() const {
   // proofs after the first global pin (observed: probing regressed the
   // 60s bound on interdiction40-9 from 49 to 35 although its pins were
   // applied at the root).
+  return rowBoundsLocallyModified(mipsolver.mipdata_->getDomain());
+}
+
+// Baseline-parameter variant: side-thread copies (background probe) compare
+// against their thread-private pristine snapshot instead of the live global
+// domain (whose row bounds the main thread mutates concurrently).
+bool HighsLpRelaxation::rowBoundsLocallyModified(
+    const HighsDomain& gdom) const {
   if (mipsolver.model_->complementarity_row_pairs_.empty()) return false;
   const HighsLp& lp = lpsolver.getLp();
-  const HighsDomain& gdom = mipsolver.mipdata_->getDomain();
   for (const auto& pair : mipsolver.model_->complementarity_row_pairs_) {
     const HighsInt row = pair.first;
     if (row < 0 || row >= mipsolver.numRow() || row >= lp.num_row_) continue;
@@ -1020,7 +1027,9 @@ bool HighsLpRelaxation::computeDualProof(const HighsDomain& globaldomain,
 
   return true;
 #else
-  if (rowBoundsLocallyModified()) return false;
+  // The baseline the caller folds against is also the row-pin reference
+  // (side-thread copies pass their pristine private snapshot).
+  if (rowBoundsLocallyModified(globaldomain)) return false;
 
   std::vector<double> row_dual = lpsolver.getSolution().row_dual;
 
@@ -1123,7 +1132,16 @@ bool HighsLpRelaxation::computeDualProof(const HighsDomain& globaldomain,
 void HighsLpRelaxation::storeDualInfProof() {
   assert(lpsolver.getModelStatus() == HighsModelStatus::kInfeasible);
   hasdualproof = false;
-  if (rowBoundsLocallyModified()) return;
+  // Side-thread copies build proofs only against their pristine private
+  // baseline (race-free); without a context, no proofs at all.
+  if (side_thread_mode_ && !side_thread_proof_domain_) return;
+  const HighsDomain& proof_baseline =
+      side_thread_proof_domain_
+          ? *side_thread_proof_domain_
+          : ((worker_ && mipsolver.mipdata_->parallelLockActive())
+                 ? worker_->getGlobalDomain()
+                 : mipsolver.mipdata_->getDomain());
+  if (rowBoundsLocallyModified(proof_baseline)) return;
   if (lpsolver.getInfo().basis_validity == kBasisValidityInvalid) return;
   HighsInt num_row = lpsolver.getNumRow();
   HighsInt num_col = lpsolver.getNumCol();
@@ -1185,10 +1203,8 @@ void HighsLpRelaxation::storeDualInfProof() {
     for (HighsInt j = 0; j < len; ++j) row_ap.add(inds[j], weight * vals[j]);
   }
 
-  const HighsDomain& globaldomain =
-      (worker_ && mipsolver.mipdata_->parallelLockActive())
-          ? worker_->getGlobalDomain()
-          : mipsolver.mipdata_->getDomain();
+  // Fold against the same baseline the row-pin check used above.
+  const HighsDomain& globaldomain = proof_baseline;
 
   for (HighsInt i : row_ap.getNonzeros()) {
     double val = row_ap.getValue(i);
@@ -1253,14 +1269,30 @@ void HighsLpRelaxation::storeDualUBProof() {
   dualproofinds.clear();
   dualproofvals.clear();
 
+  // Side-thread copies: proofs only against the pristine private baseline
+  // and the cutoff the solve actually used (race-free); no context, no
+  // proofs.
+  if (side_thread_mode_ && !side_thread_proof_domain_) {
+    hasdualproof = false;
+    dualproofrhs = kHighsInf;
+    return;
+  }
   if (lpsolver.getSolution().dual_valid) {
-    bool use_worker_info = worker_ && mipsolver.mipdata_->parallelLockActive();
-    hasdualproof =
-        computeDualProof(use_worker_info ? worker_->getGlobalDomain()
-                                         : mipsolver.mipdata_->getDomain(),
-                         use_worker_info ? worker_->upper_limit
-                                         : mipsolver.mipdata_->upper_limit,
-                         dualproofinds, dualproofvals, dualproofrhs);
+    if (side_thread_proof_domain_) {
+      hasdualproof =
+          computeDualProof(*side_thread_proof_domain_,
+                           side_thread_proof_cutoff_, dualproofinds,
+                           dualproofvals, dualproofrhs);
+    } else {
+      bool use_worker_info =
+          worker_ && mipsolver.mipdata_->parallelLockActive();
+      hasdualproof =
+          computeDualProof(use_worker_info ? worker_->getGlobalDomain()
+                                           : mipsolver.mipdata_->getDomain(),
+                           use_worker_info ? worker_->upper_limit
+                                           : mipsolver.mipdata_->upper_limit,
+                           dualproofinds, dualproofvals, dualproofrhs);
+    }
   } else {
     hasdualproof = false;
   }
@@ -1480,14 +1512,11 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
         avgSolveIters +=
             (itercount - avgSolveIters) / static_cast<double>(numSolved);
 
-      // Side-thread copies must not build dual proofs: computeDualProof /
-      // rowBoundsLocallyModified read the LIVE global domain's row bounds
-      // while the main thread propagates them (TSAN-confirmed). The probe
-      // only consumes the refutation status, never the proof.
-      if (side_thread_mode_)
-        hasdualproof = false;
-      else
-        storeDualUBProof();
+      // Side-thread proof handling lives inside storeDualUBProof: with a
+      // proof context it builds against the thread-private baseline,
+      // without one it declines (never the LIVE global domain -- that read
+      // was a TSAN-confirmed race).
+      storeDualUBProof();
       return Status::kInfeasible;
     case HighsModelStatus::kInfeasible: {
       ++numSolved;
@@ -1495,11 +1524,8 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
         avgSolveIters +=
             (itercount - avgSolveIters) / static_cast<double>(numSolved);
 
-      // See kObjectiveBound: no dual proofs on side-thread copies.
-      if (side_thread_mode_)
-        hasdualproof = false;
-      else
-        storeDualInfProof();
+      // See kObjectiveBound: side-thread proof handling inside the store.
+      storeDualInfProof();
       if (true || checkDualProof()) return Status::kInfeasible;
       // /printf("infeasibility proof not valid\n");
       hasdualproof = false;

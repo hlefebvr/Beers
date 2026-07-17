@@ -103,6 +103,14 @@ class HighsLpRelaxation {
   // global-domain reads, no shared-profiling calls. Not copied (in-class
   // default); set explicitly on the handed-over copy.
   bool side_thread_mode_ = false;
+  // Race-free dual-proof context for side-thread copies: a PRISTINE baseline
+  // domain (the bg probe's spawn-time snapshot -- thread-private, without
+  // pass-local decisions or the forced side, so computeDualProof folds those
+  // into the rhs and the proof globalizes) and the cutoff the LP solves
+  // under. When unset, side-thread copies build no proofs at all (the
+  // default storeDual*Proof baseline is the LIVE global domain -- a race).
+  const HighsDomain* side_thread_proof_domain_ = nullptr;
+  double side_thread_proof_cutoff_ = -kHighsInf;
   // When false, iteration-limit/error exits in run() return kError instead
   // of the IPM / from-scratch-presolve recovery re-solves. Probe LPs set
   // this: a recovery solve costs orders of magnitude more than the probe LP
@@ -297,6 +305,14 @@ class HighsLpRelaxation {
   // Mark this relaxation as a detached side-thread copy (background probe).
   void setSideThreadMode() { side_thread_mode_ = true; }
 
+  // Enable dual-proof harvest on a side-thread copy: `baseline` must be a
+  // thread-private pristine domain (see side_thread_proof_domain_) that
+  // outlives the copy; `cutoff` the objective limit of the coming solves.
+  void setSideThreadProofContext(const HighsDomain* baseline, double cutoff) {
+    side_thread_proof_domain_ = baseline;
+    side_thread_proof_cutoff_ = cutoff;
+  }
+
   // Disable the IPM / presolve recovery re-solves on limit/error exits
   // (probe LPs: treat a limit-out as "no valid bound").
   void setNoRecoveryResolve() { allow_recovery_resolve_ = false; }
@@ -398,6 +414,8 @@ class HighsLpRelaxation {
 
   void flushDomain(HighsDomain& domain, bool continuous = false);
 
+  bool hasDualProof() const { return hasdualproof; }
+
   void getDualProof(const HighsInt*& inds, const double*& vals, double& rhs,
                     HighsInt& len) {
     inds = dualproofinds.data();
@@ -414,6 +432,7 @@ class HighsLpRelaxation {
   // the current LP; dual proofs are then only subtree-valid and must not be
   // stored/used globally.
   bool rowBoundsLocallyModified() const;
+  bool rowBoundsLocallyModified(const HighsDomain& baseline) const;
 
   bool computeDualInfProof(const HighsDomain& globaldomain,
                            std::vector<HighsInt>& inds,

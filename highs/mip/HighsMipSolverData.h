@@ -270,6 +270,29 @@ struct HighsMipSolverData {
   // Cumulative side-probe impact, reported at solve end (main thread only).
   int64_t bgprobe_fixings_total = 0;
   int64_t bgprobe_nodes_killed = 0;
+  // --- Probe by-products beyond fixings (HBS_PROBE_ROOTLB / _DUALPROOF) ---
+  // A dual proof harvested from a refuted probe LP: sum vals*x <= rhs, valid
+  // for every improving solution (cutoff-conditional, the same class as the
+  // probe fixings). Globalized by computeDualProof against a PRISTINE
+  // baseline domain (live global domain on the serial path; the spawn-time
+  // snapshot on the bg path), so the forced side and pass-local decisions
+  // are folded into the rhs.
+  struct ProbeProof {
+    std::vector<HighsInt> inds;
+    std::vector<double> vals;
+    double rhs;
+  };
+  // Improving-solution lower bound harvested from probe passes: every
+  // solution takes one side of each pair, so opt(improving) >= min(zA, zB)
+  // per pair and the pass-wide max is a valid global lower bound once
+  // combined with the incumbent (any non-improving solution is >= cutoff
+  // > this value). Folded into every updateLowerBound call; offset
+  // round-trips through runSetup like lower_bound itself.
+  double compl_probe_improving_lb_ = -kHighsInf;
+  // Side-probe hand-off for the by-products (queue under bgprobe_mutex_;
+  // atomic monotone max for the bound).
+  std::vector<ProbeProof> bgprobe_proofs_;
+  std::atomic<double> bgprobe_improving_lb_{-kHighsInf};
   // Strong-branching scores harvested from LP-backed probing: for each column,
   // the root-LP objective degradation from forcing that column to zero (a
   // free by-product of the probe LP solves, valid because a non-refuted probe
@@ -426,11 +449,24 @@ struct HighsMipSolverData {
   // the background side-probe (caps + LP warm-up + column/row probing +
   // yield-stall). `seed_pseudocost` harvests one-sided bounds (serial only,
   // member write). Returns true iff root closure was proved. See the .cpp.
+  // `improving_lb`/`proofs` (optional) collect the pass by-products: the
+  // max-over-pairs min(zA, zB) improving-solution bound, and globalized dual
+  // proofs of refuted evals (built by the LP's run(); see ProbeProof).
   bool probePass(HighsDomain& dom, HighsLpRelaxation* lp, double cutoff,
                  const std::vector<size_t>& order, size_t stall_limit,
                  std::atomic<bool>& cancel, bool seed_pseudocost,
                  bool force_row_pins, std::vector<HighsDomainChange>& out,
-                 bool stream_live = false);
+                 bool stream_live = false, double* improving_lb = nullptr,
+                 std::vector<ProbeProof>* proofs = nullptr);
+  // One-shot FBBT of a harvested probe proof against the global domain
+  // (main thread only): derives bound tightenings from sum vals*x <= rhs
+  // over the current global bounds. Returns the number of changes.
+  HighsInt applyProbeProofFBBT(const ProbeProof& proof);
+  // Fold a probe-derived improving-solution bound into the persistent
+  // maximum (see compl_probe_improving_lb_).
+  void updateProbeImprovingLb(double lb) {
+    if (lb > compl_probe_improving_lb_) compl_probe_improving_lb_ = lb;
+  }
   // Column-pair scan order for a probe pass: pairs sorted by largest
   // |root-LP value| first (falls back to index order before the root snapshot
   // exists). Value-ordered scans find more total decisions on some instances
@@ -451,11 +487,16 @@ struct HighsMipSolverData {
   bool complementarityBackgroundEnabled() const;
   // Background side-probe lifecycle (see the members above and the .cpp).
   void backgroundProbeLoop(HighsDomain& dom, HighsLpRelaxation& lp,
-                           const std::vector<size_t>& order, size_t stall_limit);
+                           const std::vector<size_t>& order, size_t stall_limit,
+                           const HighsDomain* proof_baseline = nullptr);
   void startBackgroundProbe(HighsLpRelaxation& rootlp);
   void stopBackgroundProbe();
   void backgroundProbeSetCutoff(double cutoff);
   bool backgroundProbeDrain(std::vector<HighsDomainChange>& out);
+  // Drain the side-probe's non-fixing by-products at the same barrier:
+  // moves queued dual proofs to `proofs` and returns the published
+  // improving-solution bound (-inf if none).
+  double backgroundProbeDrainByproducts(std::vector<ProbeProof>& proofs);
   // Seed (or refresh, until first consumed) the private probing LP from a
   // dual-feasible root LP so incumbent-triggered probes can be LP-backed
   // even when the incumbent arrives after root processing.

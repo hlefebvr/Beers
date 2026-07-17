@@ -987,6 +987,70 @@ void HighsMipSolverData::applyRootRedcostCaps(HighsDomain& dom, double cutoff) {
   if (!dom.infeasible()) dom.propagate();
 }
 
+// One-shot FBBT of a harvested probe dual proof (sum vals*x <= rhs, valid
+// for every improving solution) against the global domain. Standard single-
+// row activity argument with the 0/1-infinite-contributor cases; the same
+// strength filter as complementarityRedcostTighten (weak infinite->finite
+// flips cost more dense propagation than they prune, so accept them only
+// when they decide the column). Main thread only. minact stays valid across
+// applied changes: a>0 terms tighten uppers but contribute lowers, a<0
+// vice versa.
+HighsInt HighsMipSolverData::applyProbeProofFBBT(const ProbeProof& proof) {
+  HighsDomain& dom = getDomain();
+  if (dom.infeasible()) return 0;
+  const HighsInt num_col = mipsolver.numCol();
+  const size_t len = proof.inds.size();
+  HighsCDouble minact = 0.0;
+  HighsInt num_inf = 0;
+  for (size_t k = 0; k < len; ++k) {
+    const HighsInt col = proof.inds[k];
+    if (col < 0 || col >= num_col) return 0;  // stale proof: never apply
+    const double a = proof.vals[k];
+    const double b = a > 0 ? dom.col_lower_[col] : dom.col_upper_[col];
+    if (b == -kHighsInf || b == kHighsInf) {
+      if (++num_inf > 1) return 0;  // no finite residual for any column
+    } else {
+      minact += a * b;
+    }
+  }
+  HighsInt num_changes = 0;
+  for (size_t k = 0; k < len; ++k) {
+    if (dom.infeasible()) break;
+    const HighsInt col = proof.inds[k];
+    const double a = proof.vals[k];
+    const double b = a > 0 ? dom.col_lower_[col] : dom.col_upper_[col];
+    const bool contributes_inf = (b == -kHighsInf || b == kHighsInf);
+    // With one infinite contributor only that column has a finite residual.
+    if (num_inf == 1 && !contributes_inf) continue;
+    HighsCDouble residual = HighsCDouble(proof.rhs) - minact;
+    if (!contributes_inf) residual += a * b;  // remove own contribution
+    const double newb = double(residual) / a;
+    if (a > 0) {
+      const double oldub = dom.col_upper_[col];
+      const bool decides = newb <= dom.col_lower_[col] + feastol;
+      const bool tightens =
+          oldub >= kHighsInf
+              ? decides
+              : newb < oldub - feastol * std::max(1.0, std::fabs(oldub));
+      if (!tightens) continue;
+      dom.changeBound({newb, col, HighsBoundType::kUpper},
+                      HighsDomain::Reason::unspecified());
+    } else {
+      const double oldlb = dom.col_lower_[col];
+      const bool decides = newb >= dom.col_upper_[col] - feastol;
+      const bool tightens =
+          oldlb <= -kHighsInf
+              ? decides
+              : newb > oldlb + feastol * std::max(1.0, std::fabs(oldlb));
+      if (!tightens) continue;
+      dom.changeBound({newb, col, HighsBoundType::kLower},
+                      HighsDomain::Reason::unspecified());
+    }
+    ++num_changes;
+  }
+  return num_changes;
+}
+
 // Column-pair scan order: largest |root-LP value| first (stable), falling back
 // to index order when the root snapshot is not yet available. See the header.
 std::vector<size_t> HighsMipSolverData::complementarityProbeOrder() const {
@@ -1185,7 +1249,11 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
                                    size_t stall_limit, std::atomic<bool>& cancel,
                                    bool seed_pseudocost, bool force_row_pins,
                                    std::vector<HighsDomainChange>& out,
-                                   bool stream_live) {
+                                   bool stream_live, double* improving_lb,
+                                   std::vector<ProbeProof>* proofs) {
+  // Cap on harvested dual proofs per pass (memory bound for the bg queue;
+  // each proof is one FBBT row on the main thread, so the cap is generous).
+  constexpr size_t kProbeProofCap = 256;
   const int mode = complProbeMode();
   const HighsLp* model = mipsolver.model_;
   const auto& pairs = model->complementarity_pairs_;
@@ -1390,6 +1458,22 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       if (st == HighsLpRelaxation::Status::kInfeasible) {
         z = kHighsInf;
         ++dbg_lpref;
+        // Harvest the refutation's dual proof (built by run() for the
+        // Farkas-infeasible and objective-bound exits): sum vals*x <= rhs,
+        // globalized against a pristine baseline domain, valid for every
+        // improving solution. computeDualProof already declined (no
+        // hasDualProof) whenever globalization failed -- locally pinned
+        // rows, unfoldable infinite bounds, local-origin rows.
+        if (proofs && proofs->size() < kProbeProofCap && lp->hasDualProof()) {
+          const HighsInt* pinds;
+          const double* pvals;
+          double prhs;
+          HighsInt plen;
+          lp->getDualProof(pinds, pvals, prhs, plen);
+          if (plen > 0)
+            proofs->push_back({std::vector<HighsInt>(pinds, pinds + plen),
+                               std::vector<double>(pvals, pvals + plen), prhs});
+        }
       } else if (dfeas) {
         z = o;
         if (o >= cutoff)
@@ -1501,6 +1585,14 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     if (cancel.load(std::memory_order_relaxed)) break;
     const double zB = evalSide({0.0, s, HighsBoundType::kUpper}, doB);
     const bool rA = zA >= cutoff, rB = zB >= cutoff;
+    // Every improving solution takes one side of this pair, so its
+    // objective is >= min(zA, zB); the pass-wide max over pairs is a valid
+    // improving-solution lower bound. -inf sides (aborted / no LP bound)
+    // contribute nothing; min >= cutoff is the closure case below.
+    if (improving_lb) {
+      const double pairV = std::min(zA, zB);
+      if (pairV > *improving_lb && pairV < cutoff) *improving_lb = pairV;
+    }
     if (rA && rB) {
       proved = true;
       break;
@@ -1557,6 +1649,12 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     if (cancel.load(std::memory_order_relaxed)) break;
     const double zB = evalSide(pin, doB);
     const bool rA = zA >= cutoff, rB = zB >= cutoff;
+    // Same improving-bound harvest as the column loop: residual-0 OR
+    // lambda=0 covers every solution of a row pair.
+    if (improving_lb) {
+      const double pairV = std::min(zA, zB);
+      if (pairV > *improving_lb && pairV < cutoff) *improving_lb = pairV;
+    }
     if (rA && rB) {
       proved = true;
       break;
@@ -1633,7 +1731,8 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
 void HighsMipSolverData::backgroundProbeLoop(HighsDomain& dom,
                                              HighsLpRelaxation& lp,
                                              const std::vector<size_t>& order,
-                                             size_t stall_limit) {
+                                             size_t stall_limit,
+                                             const HighsDomain* proof_baseline) {
   // resolveLp needs a worker deque; a raw std::thread has none until it gets its
   // own thread-local executor. One private worker is enough (the LP solve itself
   // is serial and produces identical results to the main scheduler).
@@ -1663,9 +1762,45 @@ void HighsMipSolverData::backgroundProbeLoop(HighsDomain& dom,
         const char* p = std::getenv("HBS_PROBE_STREAM");
         return p ? std::atoi(p) != 0 : true;
       }();
-      const bool proved = probePass(dom, &lp, cutoff, order, stall_limit,
-                                    bgprobe_cancel_, /*seed_pseudocost=*/false,
-                                    /*force_row_pins=*/true, found, stream);
+      // By-product gates (shared with the serial probe): the improving-
+      // solution bound and the refutation dual proofs.
+      static const bool rootlb_on = [] {
+        const char* p = std::getenv("HBS_PROBE_ROOTLB");
+        return !p || std::atoi(p) != 0;
+      }();
+      static const bool dualproof_on = [] {
+        const char* p = std::getenv("HBS_PROBE_DUALPROOF");
+        return !p || std::atoi(p) != 0;
+      }();
+      // Proof context: pristine spawn snapshot as baseline + this sweep's
+      // cutoff (the objective limit the forced solves run under).
+      if (dualproof_on && proof_baseline)
+        lp.setSideThreadProofContext(proof_baseline, cutoff);
+      double sweep_lb = -kHighsInf;
+      std::vector<ProbeProof> sweep_proofs;
+      const bool proved =
+          probePass(dom, &lp, cutoff, order, stall_limit, bgprobe_cancel_,
+                    /*seed_pseudocost=*/false,
+                    /*force_row_pins=*/true, found, stream,
+                    rootlb_on ? &sweep_lb : nullptr,
+                    (dualproof_on && proof_baseline) ? &sweep_proofs : nullptr);
+      // Publish the by-products: monotone atomic max for the bound, the
+      // shared queue (with a total cap) for the proofs.
+      if (sweep_lb > -kHighsInf) {
+        double cur = bgprobe_improving_lb_.load(std::memory_order_relaxed);
+        while (sweep_lb > cur &&
+               !bgprobe_improving_lb_.compare_exchange_weak(
+                   cur, sweep_lb, std::memory_order_relaxed)) {
+        }
+      }
+      if (!sweep_proofs.empty()) {
+        std::lock_guard<std::mutex> lk(bgprobe_mutex_);
+        constexpr size_t kProofQueueCap = 1024;
+        for (auto& p : sweep_proofs) {
+          if (bgprobe_proofs_.size() >= kProofQueueCap) break;
+          bgprobe_proofs_.push_back(std::move(p));
+        }
+      }
       sweep_again = !found.empty();
       if (!found.empty()) {
         if (std::getenv("HBS_PROBE_TRACE"))
@@ -1756,14 +1891,23 @@ void HighsMipSolverData::startBackgroundProbe(HighsLpRelaxation& rootlp) {
       std::make_shared<std::vector<size_t>>(complementarityProbeOrder());
   const size_t stall_limit =
       std::max<size_t>(80, (size_t)(0.02 * (double)pairs.size()));
+  // Pristine spawn-time snapshot: the dual-proof baseline (computeDualProof
+  // folds the forced side and sweep-local decisions against it, globalizing
+  // the proof). Detached like the working copy -- a registered copy would
+  // re-open the shared-pool race -- and never propagated, only read.
+  auto proof_baseline = std::make_shared<HighsDomain>(getDomain());
+  proof_baseline->detachFromPools();
 
   bgprobe_cancel_.store(false);
   bgprobe_proved_.store(false);
   bgprobe_cutoff_.store(upper_limit, std::memory_order_relaxed);
+  bgprobe_improving_lb_.store(-kHighsInf, std::memory_order_relaxed);
   bgprobe_active_ = true;
-  bgprobe_thread_ = std::thread([this, dom, lp, prof, order, stall_limit]() {
-    backgroundProbeLoop(*dom, *lp, *order, stall_limit);
-  });
+  bgprobe_thread_ = std::thread(
+      [this, dom, lp, prof, order, stall_limit, proof_baseline]() {
+        backgroundProbeLoop(*dom, *lp, *order, stall_limit,
+                            proof_baseline.get());
+      });
   if (std::getenv("HBS_PROBE_TRACE"))
     fprintf(stderr, "[probe-bg] started (%zu pairs, cutoff=%g)\n", pairs.size(),
             upper_limit);
@@ -1782,8 +1926,15 @@ void HighsMipSolverData::stopBackgroundProbe() {
   bgprobe_cv_.notify_all();
   if (bgprobe_thread_.joinable()) bgprobe_thread_.join();
   bgprobe_active_ = false;
+  // The improving bound is a pure objective value -- keep it across the
+  // teardown (it offset-round-trips through any following restart). Queued
+  // fixings/proofs hold presolved-space indices and must be dropped.
+  updateProbeImprovingLb(
+      bgprobe_improving_lb_.load(std::memory_order_relaxed));
+  bgprobe_improving_lb_.store(-kHighsInf, std::memory_order_relaxed);
   std::lock_guard<std::mutex> lk(bgprobe_mutex_);
   bgprobe_queue_.clear();
+  bgprobe_proofs_.clear();
 }
 
 // Re-arm the side probe with a tightened cutoff (called on incumbent
@@ -1819,6 +1970,16 @@ bool HighsMipSolverData::backgroundProbeDrain(
     bgprobe_queue_.clear();
   }
   return bgprobe_proved_.load(std::memory_order_relaxed);
+}
+
+double HighsMipSolverData::backgroundProbeDrainByproducts(
+    std::vector<ProbeProof>& proofs) {
+  {
+    std::lock_guard<std::mutex> lk(bgprobe_mutex_);
+    proofs.swap(bgprobe_proofs_);
+    bgprobe_proofs_.clear();
+  }
+  return bgprobe_improving_lb_.load(std::memory_order_relaxed);
 }
 
 HighsInt HighsMipSolverData::complementarityRootProbe(
@@ -1933,13 +2094,28 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   // path + LP-backed probing). Zero cost when the env is unset.
   complementarityProbeDepth2Diag(use_lp ? complprobelp.get() : nullptr,
                                  upper_limit);
+  // By-product gates (shared with the background side-probe).
+  static const bool rootlb_on = [] {
+    const char* p = std::getenv("HBS_PROBE_ROOTLB");
+    return !p || std::atoi(p) != 0;
+  }();
+  static const bool dualproof_on = [] {
+    const char* p = std::getenv("HBS_PROBE_DUALPROOF");
+    return !p || std::atoi(p) != 0;
+  }();
+  double improving_lb = -kHighsInf;
+  std::vector<ProbeProof> proofs;
   // THE shared probe pass -- identical code to the background side-probe. The
   // serial root probe applies its decisions directly to the live domain, so it
-  // keeps the num_nodes guard on row pins (force_row_pins=false).
+  // keeps the num_nodes guard on row pins (force_row_pins=false). On this
+  // path run() builds refutation proofs against the LIVE global domain
+  // (main thread), so they are already globalized.
   const bool proved_no_improvement =
       probePass(probedom, use_lp ? complprobelp.get() : nullptr, upper_limit,
                 order, stall_limit, no_cancel, seed_pseudocost,
-                /*force_row_pins=*/false, decisions);
+                /*force_row_pins=*/false, decisions, /*stream_live=*/false,
+                rootlb_on ? &improving_lb : nullptr,
+                dualproof_on ? &proofs : nullptr);
 
   // Seed pseudocosts from the harvested one-sided bounds (rule 2 only): each
   // forced column moved from its root LP value down to 0 with the observed
@@ -1980,6 +2156,28 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
     getDomain().changeBound(d, HighsDomain::Reason::unspecified());
   }
   if (!decisions.empty() && !getDomain().infeasible()) getDomain().propagate();
+  // Non-fixing by-products: fold the improving-solution bound into the
+  // persistent max (consumed by every updateLowerBound call) and give the
+  // harvested dual proofs their one-shot FBBT against the global domain.
+  if (improving_lb > -kHighsInf) updateProbeImprovingLb(improving_lb);
+  if (!proofs.empty() && !getDomain().infeasible()) {
+    HighsInt proof_changes = 0;
+    for (const auto& proof : proofs) {
+      if (getDomain().infeasible()) break;
+      proof_changes += applyProbeProofFBBT(proof);
+    }
+    if (proof_changes && !getDomain().infeasible()) getDomain().propagate();
+    if (complRedcostLog() || std::getenv("HBS_PROBE_TRACE"))
+      fprintf(stderr,
+              "[compl-probe] %zu dual proofs harvested, %d global bounds "
+              "tightened%s\n",
+              proofs.size(), (int)proof_changes,
+              getDomain().infeasible() ? " (domain infeasible)" : "");
+  }
+  if ((complRedcostLog() || std::getenv("HBS_PROBE_TRACE")) &&
+      improving_lb > -kHighsInf)
+    fprintf(stderr, "[compl-probe] improving-solution LB harvested: %.10g\n",
+            improving_lb);
   if (complRedcostLog() && !decisions.empty())
     printf("[compl-probe] %d sides decided (%s%s)\n", (int)decisions.size(),
            use_lp ? "lp-backed" : "propagation-only",
@@ -2259,6 +2457,10 @@ void HighsMipSolverData::runSetup() {
 
   lower_bound -= mipsolver.model_->offset_;
   upper_bound -= mipsolver.model_->offset_;
+  // Same offset round-trip as lower_bound: the probe-derived improving
+  // bound is a pure objective value and survives restarts (-inf stays -inf).
+  if (compl_probe_improving_lb_ != -kHighsInf)
+    compl_probe_improving_lb_ -= mipsolver.model_->offset_;
 
   if (mipsolver.solution_objective_ != kHighsInf) {
     // Assigning new incumbent
@@ -2850,6 +3052,8 @@ void HighsMipSolverData::performRestart() {
   upper_bound += mipsolver.model_->offset_;
   lower_bound += mipsolver.model_->offset_;
   sd_retract_obj_ += mipsolver.model_->offset_;
+  // -inf stays -inf (IEEE); pairs with the subtraction in runSetup.
+  compl_probe_improving_lb_ += mipsolver.model_->offset_;
 
   // remove the current incumbent. Any incumbent is already transformed into the
   // original space and kept there
@@ -4723,6 +4927,13 @@ void HighsMipSolverData::limitsToBounds(double& dual_bound,
 void HighsMipSolverData::updateLowerBound(double new_lower_bound,
                                           const bool check_bound_change,
                                           const bool check_prev_data) {
+  // Fold in the probe-derived improving-solution bound: valid as a global
+  // lower bound (non-improving solutions are >= cutoff > this value by
+  // construction), and always <= upper_bound since only values below the
+  // probe cutoff are recorded. Callers overwrite lower_bound from the node
+  // queue each iteration, so the fold must happen here, not at harvest time.
+  if (compl_probe_improving_lb_ > new_lower_bound)
+    new_lower_bound = compl_probe_improving_lb_;
   // Update lower bound
   double prev_lower_bound = lower_bound;
   lower_bound = new_lower_bound;

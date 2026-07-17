@@ -1411,6 +1411,32 @@ restart:
                   << " global fixings (removed " << killed
                   << " open tree nodes directly)\n";
       }
+      // Non-fixing by-products: the improving-solution lower bound folds
+      // into every updateLowerBound call; harvested dual proofs get a
+      // one-shot FBBT against the global domain (same cutoff-valid class
+      // as the fixings), then the domain re-propagates.
+      std::vector<HighsMipSolverData::ProbeProof> bgproofs;
+      const double bg_improving_lb =
+          mipdata_->backgroundProbeDrainByproducts(bgproofs);
+      if (bg_improving_lb != -kHighsInf)
+        mipdata_->updateProbeImprovingLb(bg_improving_lb);
+      if (!bgproofs.empty() && !mipdata_->getDomain().infeasible()) {
+        HighsInt proof_changes = 0;
+        for (const auto& proof : bgproofs) {
+          if (mipdata_->getDomain().infeasible()) break;
+          proof_changes += mipdata_->applyProbeProofFBBT(proof);
+        }
+        if (proof_changes) {
+          if (!mipdata_->getDomain().infeasible())
+            mipdata_->getDomain().propagate();
+          mipdata_->pruned_treeweight +=
+              mipdata_->nodequeue.pruneInfeasibleNodes(mipdata_->getDomain(),
+                                                       mipdata_->feastol);
+          std::cout << "[probe-bg] " << bgproofs.size()
+                    << " dual proofs tightened " << proof_changes
+                    << " global bounds\n";
+        }
+      }
     }
 
     if (mipdata_->getDomain().infeasible()) {
