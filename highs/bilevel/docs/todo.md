@@ -456,3 +456,12 @@ below are the FUTURE ideas the review surfaced, parked here to pick up later.
   target is now the (blocking) serial pass, 13-25s on xu -- 2-3 workers
   would cut root blocking to ~5-10s, and the early-start-inside-root-eval
   idea remains the complementary lever for hiding the rest.
+
+  Parallel sweep RESOLVED (2026-07-17, commit 39b5db459): built as the
+  decision-bus fan-out (HIGHS_COMPL_PROBE_PAR) and measured on the 4-core
+  dev box -- identical decisions/results but NO wall gain (serial 13.0s,
+  k=2 14.4s, k=4 17.5s on xu800-2): dense-KKT probe LPs are memory-
+  bandwidth-bound, the same ceiling that sank parallel tree search.
+  Default OFF; re-measure before enabling on wide-memory hardware.
+  Related parked option: Gurobi-style concurrent root-LP algorithm racing
+  -- not built, the KKT root LP is only ~1.5s (separation + probe dominate).
