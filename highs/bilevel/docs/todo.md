@@ -433,3 +433,12 @@ below are the FUTURE ideas the review surfaced, parked here to pick up later.
     (thread-private), re-sweep in descending-z order and screen out pairs
     far below the cutoff unless never evaluated. Targets measured re-sweep
     waste (xu800 follow-up sweeps: 588 evals/11 finds, then 252/0 twice).
+
+  Resolution (same day, commit 59525b896): the 53% "other" was
+  applyDecision's per-decision global propagate() -- HBS_PROBE_DECPROP=8
+  batches it with the cascade measurably unchanged (349/349 and 274/274
+  fixings; xu1000 pass 45.0->24.5s, total 155.6->135.0s; xu800 pass
+  22.8->13.0s). Z-history re-sweep ordering (HBS_PROBE_ZORDER) is in but
+  measured ~nil on current canaries (re-sweeps rescan a small remainder
+  without tripping the stall-abort; row tail untouched) -- kept as free
+  front-loading; the z-screen was NOT built.
