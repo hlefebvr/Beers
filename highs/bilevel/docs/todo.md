@@ -366,3 +366,16 @@ below are the FUTURE ideas the review surfaced, parked here to pick up later.
   MEASURE xuLarge1000-1 first (its serial pass was a 128s net loss pre-lever;
   if the lever collapses it the same way, serial-first wins across the xu
   family; if not, gate by pass-progress).
+
+  Addendum (timestamped diagnosis, xuLarge800-2 j2): the bg cascade itself is
+  NOT the bottleneck -- it completes by ~52-57s (22.8s sweep, serial-grade even
+  sharing cores) in solved AND timeout reps. Two latencies dominate instead:
+  (i) the ~30s un-fixed root window (root = 13.2s separation + 5.2s heuristics
+  + 3.7s presolve; heuristics are load-bearing -- PADM's incumbent is the
+  probe's cutoff), during which the tree opens a stale-bound frontier whose
+  cleanup is O(frontier) LP re-solves plus incumbent-discovery luck; and
+  (ii) fixings stream into the queue within seconds but LAND only at sync
+  barriers, ~11-14s apart at j2 (plunge length ~100 nodes x ~0.1s) -- first
+  chunk applied 8.7s after probe start. So: serial-first kills (i); more
+  frequent drains (or shorter plunges while a bg sweep is active) kill (ii)
+  and also help the mid-search cutoff-re-armed sweeps.
