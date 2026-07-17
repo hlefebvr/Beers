@@ -1650,21 +1650,7 @@ void HEkk::initialiseForSolve() {
   // the stored duals are still exact and the O(nnz) full PRICE in
   // computeDual() is skipped.  The comparison is by value, so any
   // unnotified change fails safe to the recompute.
-  bool reuse_dual_values =
-      fresh_dual_basic_index_ == basis_.basicIndex_ &&
-      fresh_dual_effective_cost_.size() ==
-          static_cast<size_t>(lp_.num_col_ + lp_.num_row_);
-  if (reuse_dual_values) {
-    const HighsInt num_tot = lp_.num_col_ + lp_.num_row_;
-    for (HighsInt i = 0; i < num_tot; i++) {
-      if (fresh_dual_effective_cost_[i] !=
-          info_.workCost_[i] + info_.workShift_[i]) {
-        reuse_dual_values = false;
-        break;
-      }
-    }
-  }
-  if (!reuse_dual_values) computeDual();  // Timed
+  if (!freshDualValuesReusable()) computeDual();  // Timed
   computeSimplexInfeasible();             // Timed
   computeDualObjectiveValue();    // Timed
   computePrimalObjectiveValue();  // Timed

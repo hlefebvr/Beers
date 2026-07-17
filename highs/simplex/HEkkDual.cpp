@@ -25,6 +25,25 @@
 
 using std::fabs;
 
+// A/B gates for the warm-resolve levers (both default ON; set =0 to measure
+// the pre-lever behavior against the same library build -- the app links
+// libhighs.so dynamically, so separately saved binaries do NOT freeze old
+// code and env gates are the only honest single-machine A/B).
+static bool dualValueReuseEnabled() {
+  static const bool v = [] {
+    const char* p = std::getenv("HBS_EKK_DUAL_REUSE");
+    return !p || std::atoi(p) != 0;
+  }();
+  return v;
+}
+static bool firstCrossingCheckEnabled() {
+  static const bool v = [] {
+    const char* p = std::getenv("HBS_EKK_OBJBOUND_FIRSTCHECK");
+    return !p || std::atoi(p) != 0;
+  }();
+  return v;
+}
+
 HighsStatus HEkkDual::solve(const bool pass_force_phase2) {
   // Initialise control data for a particular solve
   initialiseSolve();
@@ -57,9 +76,13 @@ HighsStatus HEkkDual::solve(const bool pass_force_phase2) {
     return ekk_instance_.returnFromSolve(HighsStatus::kError);
   }
 
-  // Determine the duals without cost perturbation
+  // Determine the duals without cost perturbation. On a warm bounds-only
+  // re-solve the unperturbed effective costs match the computeDual snapshot,
+  // so workDual_ is already exact and the O(nnz) BTRAN+PRICE is skipped
+  // (see HEkk::freshDualValuesReusable; value-compare, fails safe).
   ekk_instance_.initialiseCost(SimplexAlgorithm::kDual, kSolvePhaseUnknown);
-  ekk_instance_.computeDual();
+  if (!dualValueReuseEnabled() || !ekk_instance_.freshDualValuesReusable())
+    ekk_instance_.computeDual();
   ekk_instance_.computeSimplexDualInfeasible();
   // Record whether the solution with unperturbed costs is dual feasible
   const bool dual_feasible_with_unperturbed_costs =
@@ -549,6 +572,10 @@ void HEkkDual::initialiseSolve() {
   // ToDo: Eliminate these horribly-named unnecessary copies!
   Tp = primal_feasibility_tolerance;
   Td = dual_feasibility_tolerance;
+
+  // Fresh solve: the first perturbed objective-bound crossing checks the
+  // exact value immediately (see reachedExactObjectiveBound).
+  exact_obj_bound_misses_ = 0;
 
   initial_basis_is_logical_ = true;
   for (HighsInt iRow = 0; iRow < solver_num_row; iRow++) {
@@ -1070,8 +1097,11 @@ void HEkkDual::rebuild() {
     // Reset the knowledge of previous objective values
     //    debugUpdatedObjectiveValue(ekk_instance_, algorithm, -1, "");
   }
-  // Recompute dual solution
-  ekk_instance_.computeDual();
+  // Recompute dual solution -- unless the basis and effective costs still
+  // match the last computeDual snapshot (first rebuild of a warm bounds-only
+  // re-solve), in which case workDual_ is already exact.
+  if (!dualValueReuseEnabled() || !ekk_instance_.freshDualValuesReusable())
+    ekk_instance_.computeDual();
 
   if (info.backtracking_) {
     // If backtracking, may change phase, so drop out
@@ -2789,7 +2819,15 @@ bool HEkkDual::reachedExactObjectiveBound() {
   HighsInt check_frequency = 1.0 / use_row_ap_density;
   assert(check_frequency > 0);
 
+  // First crossing of the (perturbed) bound in this solve: check the exact
+  // value immediately. Warm objective-limited re-solves (the probe pattern)
+  // typically cross once and stay above, so every deferred iteration was
+  // pure overshoot -- up to ~check_frequency wasted pivots per refuted
+  // solve. Only after an exact check has refuted a crossing (perturbation
+  // gap) does the density-based throttle take over, so the expensive exact
+  // recompute cannot run every iteration on a false-alarm plateau.
   bool check_exact_dual_objective_value =
+      (firstCrossingCheckEnabled() && exact_obj_bound_misses_ == 0) ||
       ekk_instance_.info_.update_count % check_frequency == 0;
 
   if (check_exact_dual_objective_value) {
@@ -2835,6 +2873,9 @@ bool HEkkDual::reachedExactObjectiveBound() {
       ekk_instance_.model_status_ = HighsModelStatus::kObjectiveBound;
     } else {
       action = "No   DualUB bailout";
+      // Perturbation-gap false alarm: hand the remaining crossings of this
+      // solve to the density-based throttle.
+      ++exact_obj_bound_misses_;
     }
     highsLogDev(ekk_instance_.options_->log_options, HighsLogType::kInfo,
                 "%s on iteration %" HIGHSINT_FORMAT

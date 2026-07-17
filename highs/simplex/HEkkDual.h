@@ -421,6 +421,13 @@ class HEkkDual {
   bool force_phase2;
   HighsInt solve_phase;
   HighsInt rebuild_reason;
+  // Number of exact objective-bound checks this solve whose exact value
+  // did NOT confirm the (perturbed) crossing. 0 means the next crossing
+  // checks immediately -- see reachedExactObjectiveBound: warm objective-
+  // limited re-solves typically cross once and stay above, and the old
+  // density-based throttle let them overshoot by up to ~1/row_ap_density
+  // wasted pivots before the exact check ran.
+  HighsInt exact_obj_bound_misses_ = 0;
 
   HVector row_ep;
   HVector row_ap;

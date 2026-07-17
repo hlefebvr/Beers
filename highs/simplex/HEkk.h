@@ -219,6 +219,24 @@ class HEkk {
   std::vector<HighsInt> fresh_dual_basic_index_;
   std::vector<double> fresh_dual_effective_cost_;
 
+  // True iff workDual_ is still exactly what computeDual() would produce:
+  // the basis and the effective costs (workCost_ + workShift_) match the
+  // snapshot above. Shared by initialiseForSolve, HEkkDual::solve's
+  // unperturbed-dual probe and HEkkDual::rebuild -- a warm bounds-only
+  // re-solve otherwise pays up to three redundant O(nnz) BTRAN+PRICE
+  // passes per call.
+  bool freshDualValuesReusable() const {
+    const HighsInt num_tot = lp_.num_col_ + lp_.num_row_;
+    if (fresh_dual_basic_index_ != basis_.basicIndex_) return false;
+    if (fresh_dual_effective_cost_.size() != static_cast<size_t>(num_tot))
+      return false;
+    for (HighsInt i = 0; i < num_tot; i++)
+      if (fresh_dual_effective_cost_[i] !=
+          info_.workCost_[i] + info_.workShift_[i])
+        return false;
+    return true;
+  }
+
   // Probe anchor state (see probeAnchorStore/Restore/Clear).
   struct ProbeAnchor {
     bool valid = false;
