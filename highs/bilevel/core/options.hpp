@@ -101,15 +101,48 @@ namespace highs::bilevel
       {
         const char sep = ' ';
         const int  w   = 30;
+        auto yn = [](bool v) { return v ? "yes" : "no"; };
         std::cout << std::left
                   << std::setw(w) << std::setfill(sep) << "Time limit:"
                   << time_limit_ << "s\n"
-                  << std::setw(w) << std::setfill(sep) << "Compl. tolerance:"
-                  << compl_tolerance_ << "\n"
                   << std::setw(w) << std::setfill(sep) << "Add initial VIs:"
-                  << (add_initial_vis_ ? "yes" : "no") << "\n"
+                  << yn(add_initial_vis_) << "\n"
+                  << std::setw(w) << std::setfill(sep) << "Initial lambda bounds:"
+                  << yn(initial_lambda_bounds_) << "\n"
+                  << std::setw(w) << std::setfill(sep) << "First McCormick only:"
+                  << yn(first_mccormick_only_) << "\n"
                   << std::setw(w) << std::setfill(sep) << "Threads:"
-                  << threads_ << "\n";
+                  << threads_ << "\n"
+                  << std::setw(w) << std::setfill(sep) << "Branching rule:"
+                  << branching_rule_ << "\n"
+                  << std::setw(w) << std::setfill(sep) << "Verbose:"
+                  << yn(verbose_) << "\n"
+                  << std::setw(w) << std::setfill(sep) << "Compl. cuts:"
+                  << yn(complementarity_cuts_) << "\n"
+                  << std::setw(w) << std::setfill(sep) << "Compl. root cuts:"
+                  << yn(complementarity_root_cuts_) << "\n"
+                  << std::setw(w) << std::setfill(sep) << "Compl. node cuts:"
+                  << yn(complementarity_node_cuts_) << "\n"
+                  << std::setw(w) << std::setfill(sep) << "PADM mode:"
+                  << padm_mode_ << "\n"
+                  << std::setw(w) << std::setfill(sep) << "PADM penalty:"
+                  << padm_penalty_ << "\n"
+                  << std::setw(w) << std::setfill(sep) << "PADM time limit:"
+                  << padm_time_limit_ << "s\n"
+                  << std::setw(w) << std::setfill(sep) << "PADM max iterations:"
+                  << padm_max_iteration_ << "\n"
+                  << std::setw(w) << std::setfill(sep) << "PADM IPM init:"
+                  << yn(padm_ipm_init_) << "\n"
+                  << std::setw(w) << std::setfill(sep) << "PADM seed primal:"
+                  << yn(padm_seed_primal_) << "\n"
+                  << std::setw(w) << std::setfill(sep) << "PADM local improve:"
+                  << padm_local_improve_ << "\n"
+                  << std::setw(w) << std::setfill(sep) << "PADM node freq:"
+                  << padm_node_freq_ << "\n"
+                  << std::setw(w) << std::setfill(sep) << "PADM node min depth:"
+                  << padm_node_min_depth_ << "\n"
+                  << std::setw(w) << std::setfill(sep) << "PADM node pattern:"
+                  << yn(padm_node_pattern_) << "\n";
       }
 
     private:

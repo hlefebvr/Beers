@@ -70,6 +70,23 @@ HighsSeparation::HighsSeparation(HighsMipWorker& mipworker)
     separators.emplace_back(new HighsSdProjectedCuts(mipsolver));
 }
 
+void HighsSeparation::flushCutStats() {
+  // mipdata_ is reached through the (const) mip solver reference: the
+  // unique_ptr does not propagate const, and the totals are shared state
+  // guarded by their own mutex.
+  HighsMipSolverData* mipdata = mipworker_.getMipSolver().mipdata_.get();
+  if (mipdata == nullptr) return;
+  std::lock_guard<std::mutex> guard(mipdata->sepa_cut_totals_mutex);
+  for (const std::unique_ptr<HighsSeparator>& sep : separators) {
+    auto& total = mipdata->sepa_cut_totals[sep->getName()];
+    total.first += sep->getNumCutsFound();
+    total.second += sep->getNumCalls();
+    sep->resetStats();
+  }
+}
+
+HighsSeparation::~HighsSeparation() { flushCutStats(); }
+
 HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
                                           HighsLpRelaxation::Status& status) {
   const HighsSolution& sol = lp->getLpSolver().getSolution();

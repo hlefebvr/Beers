@@ -11,6 +11,11 @@
 #include <algorithm>
 #include <chrono>
 #include <limits>
+#if defined(_WIN32)
+#include <stdlib.h>   // _environ, for the env-knob report in solve()
+#else
+#include <unistd.h>   // environ, for the env-knob report in solve()
+#endif
 
 #include <bilevel/data/mip_solver_exit_codes.hpp>
 #include <bilevel/core/status_codes.hpp>
@@ -61,6 +66,42 @@ namespace highs::bilevel
       solve(const Options& options, Visitor& visitor)
       {
         time_start_ = std::chrono::system_clock::now();
+
+        // Report the full configuration before solving so every log is
+        // self-contained for later re-evaluation.
+        {
+          const char sep = ' ';
+          const int  w   = 30;
+          std::cout << std::left << std::setw(w) << std::setfill(sep)
+                    << "Relaxation:"
+                    << (problem_.relaxation_mode() == RelaxationMode::LP_LP
+                          ? "lp-lp" : "mip-lp")
+                    << "\n";
+          options.print_options();
+          // Experiment env knobs (HBS_*/HIGHS_*/PADM_*): scan the process
+          // environment instead of keeping a hand-maintained name list, so
+          // knobs added later are reported automatically.  Anything not
+          // listed here runs at its compiled-in default.
+          int nknobs = 0;
+#if defined(_WIN32)
+          for (char** e = _environ; e != nullptr && *e != nullptr; ++e)
+#else
+          for (char** e = environ; e != nullptr && *e != nullptr; ++e)
+#endif
+            {
+              const std::string kv(*e);
+              if (kv.rfind("HBS_", 0) == 0 || kv.rfind("HIGHS_", 0) == 0 ||
+                  kv.rfind("PADM_", 0) == 0)
+                {
+                  if (nknobs++ == 0)
+                    std::cout << "Env knobs set (rest at defaults):\n";
+                  std::cout << "  " << kv << "\n";
+                }
+            }
+          if (nknobs == 0)
+            std::cout << std::setw(w) << std::setfill(sep)
+                      << "Env knobs set:" << "none (all defaults)\n";
+        }
 
         visitor.initialization_start(*this);
 
@@ -195,8 +236,9 @@ namespace highs::bilevel
         {
           const char* sc = std::getenv("HBS_STRATCUTS");
           if (!sc || std::atoi(sc) != 0)
-            problem_.add_strategy_value_root_cuts(options.time_limit(),
-                                                   options.threads());
+            strategy_root_cuts_ =
+              problem_.add_strategy_value_root_cuts(options.time_limit(),
+                                                     options.threads());
         }
 
         // Root heuristics (PADM, greedy, LP-point rounding): run after
@@ -238,6 +280,7 @@ namespace highs::bilevel
       Real        incumbent()           const { return incumbent_; }
       Real        best_bound()          const { return best_bound_; }
       Count       nodes_explored()      const { return nodes_explored_; }
+      Count       strategy_root_cuts()  const { return strategy_root_cuts_; }
       TimeDuration total_time()        const { return total_time_; }
       TimeDuration solution_time()     const { return solution_time_; }
       const RealVector& solution()     const { return best_solution_; }
@@ -320,6 +363,9 @@ namespace highs::bilevel
       StatusCode   status_;
       // Auto-SD probe fired: force root intersection-cut separation on.
       bool          auto_root_cuts_ = false;
+      // Strategy-value root cuts added to the model before the B&B
+      // (bilevel-side; not part of the MIP separator statistics).
+      Count         strategy_root_cuts_ = 0;
       Real          incumbent_;
       Real          best_bound_;
       Count         nodes_explored_;

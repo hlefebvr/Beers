@@ -11,6 +11,7 @@
 
 #include <atomic>
 #include <condition_variable>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -80,6 +81,13 @@ struct HighsMipSolverData {
   std::deque<HighsConflictPool> conflictpools;
   std::deque<HighsDomain> domains;
   std::deque<HighsPseudocost> pseudocosts;
+  // Aggregate per-separator cut totals: name -> (cuts added, calls).
+  // Filled by HighsSeparation::flushCutStats (root object + per-worker),
+  // reported in HighsMipSolver::cleanupSolve.  Declared BEFORE workers:
+  // worker destructors flush into these, so they must be destroyed after
+  // the workers deque.
+  std::mutex sepa_cut_totals_mutex;
+  std::map<std::string, std::pair<int64_t, int64_t>> sepa_cut_totals;
   std::deque<HighsMipWorker> workers;
   bool parallel_lock;
   // Sticky per-worker subtree tree-search mode (HBS_TREE_SUBTREE). When on, each

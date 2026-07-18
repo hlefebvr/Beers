@@ -31,6 +31,13 @@ class HighsSeparation {
 
   HighsSeparation(HighsMipWorker& mipworker);
 
+  // Fold every separator's (cuts, calls) counters into the aggregate
+  // per-name totals on HighsMipSolverData and zero them, so the totals
+  // stay exact across the root separation object and the per-worker ones.
+  void flushCutStats();
+
+  ~HighsSeparation();
+
  private:
   HighsMipWorker& mipworker_;
   HighsInt implBoundClock;

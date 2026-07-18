@@ -1536,6 +1536,20 @@ void HighsMipSolver::cleanupSolve() {
       std::cout << "\n";
     }
   }
+  // Final cut summary: how many cuts each separator family added (root
+  // separation + all workers).  Live worker separation objects are flushed
+  // here; the root-separation object flushed on destruction at the end of
+  // root evaluation.
+  if (!submip) {
+    for (HighsMipWorker& worker : mipdata_->workers)
+      if (worker.sepa_ptr_) worker.sepa_ptr_->flushCutStats();
+    if (!mipdata_->sepa_cut_totals.empty()) {
+      std::cout << "\nCuts added by type:\n";
+      for (const auto& entry : mipdata_->sepa_cut_totals)
+        std::cout << "  " << entry.first << ": " << entry.second.first
+                  << " (" << entry.second.second << " separation calls)\n";
+    }
+  }
   if (!submip && std::getenv("HBS_CUTUSE_LOG")) {
     const HighsInt r = mipdata_->cutuse_rounds_.load();
     const HighsInt imp = mipdata_->cutuse_improving_.load();

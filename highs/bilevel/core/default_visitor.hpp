@@ -84,6 +84,7 @@ namespace highs::bilevel
                   << "Best Bound:\t\t\t" << bound_str << "\n"
                   << "Relative Gap:\t\t\t" << gap_str << "%\n"
                   << "Nodes Explored:\t\t\t" << solver.nodes_explored() << "\n"
+                  << "Strategy Root Cuts:\t\t" << solver.strategy_root_cuts() << "\n"
                   << std::fixed << std::setprecision(4)
                   << "Total Elapsed Time:\t\t" << solver.total_time().count() << "s\n\n";
       }
