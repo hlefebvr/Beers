@@ -75,6 +75,10 @@ namespace highs::bilevel
         // initialized with the correct thread count).
         problem_.configure(options.threads(), options.verbose());
 
+        // Pre-solve structure info: leader<->follower coupling stats +
+        // implied-binary interdiction detector (lives on the instance data).
+        problem_.instance_data().report_structure();
+
         // Slater-type dual bounds (HBS_SLATER=1 report only, =apply
         // tightens the dual column upper bounds, =row additionally adds the
         // aggregate certificate row for node-local propagation tightening).

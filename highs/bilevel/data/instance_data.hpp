@@ -23,6 +23,10 @@
 #include <string>
 #include <sstream>
 #include <fstream>
+#include <iostream>
+#include <set>
+#include <map>
+#include <cmath>
 
 // ----------------------------------------------------------------------------
 // class definitions
@@ -123,6 +127,79 @@ namespace highs::bilevel
       Dimension ll_num_complementarities;
       //@}
 
+
+      /**
+       *  @brief  Pre-solve structure report: leader<->follower coupling stats
+       *          and an implied-binary interdiction detector.
+       *
+       *  With UL constraints A x + B y >= a and LL constraints C x + D y <= b
+       *  (x = leader, y = follower), B = follower vars in UL constraints and
+       *  C = leader vars in LL constraints -- the two coupling directions.
+       *
+       *  Implied-binary (mirror of classic implied-integer: there one detects
+       *  integrality is redundant and RELAXES it; here a continuous leader is
+       *  provably integral at optimum, so one could ADD integrality).  If the
+       *  UL constraints hold no follower vars (B empty), the leader enters the
+       *  follower only via the RHS (C present), the LL objective has no leader
+       *  vars, and the leader objective on the follower (du) is a positive
+       *  multiple of the follower objective (dl) [leader minimizes the follower
+       *  value], then phi(x) = follower optimal value is concave in x and the
+       *  leader minimizes it -> optimum at a leader-polytope vertex; with an
+       *  integral leader polytope (box + cardinality) that vertex is integral.
+       *  Hence a continuous (-r lp-lp) leader is binary at optimum and the
+       *  instance is a binary interdiction, best solved as such (-r mip-lp /
+       *  enumeration) rather than as a general LPCC.
+       */
+      void
+      report_structure() const
+      {
+        std::set<Index> leadvars, folvars, B_llvars, B_ulrows, C_ulvars, C_llrows;
+        for (Count p = 0; p < A.num_nonzeros(); ++p) leadvars.insert(A.col(p));
+        for (Count p = 0; p < C.num_nonzeros(); ++p) leadvars.insert(C.col(p));
+        for (Count p = 0; p < B.num_nonzeros(); ++p) folvars.insert(B.col(p));
+        for (Count p = 0; p < D.num_nonzeros(); ++p) folvars.insert(D.col(p));
+        for (Count p = 0; p < B.num_nonzeros(); ++p) { B_llvars.insert(B.col(p)); B_ulrows.insert(B.row(p)); }
+        for (Count p = 0; p < C.num_nonzeros(); ++p) { C_ulvars.insert(C.col(p)); C_llrows.insert(C.row(p)); }
+
+        std::cout << "[structure] LL-vars in UL-constraints: nnz=" << B.num_nonzeros()
+                  << " distinct-LL-vars=" << (int) B_llvars.size()
+                  << " UL-rows-touched=" << (int) B_ulrows.size() << "\n";
+        std::cout << "[structure] UL-vars in LL-constraints: nnz=" << C.num_nonzeros()
+                  << " distinct-UL-vars=" << (int) C_ulvars.size()
+                  << " LL-rows-touched=" << (int) C_llrows.size() << "\n";
+
+        const bool ul_pure_leader = (B.num_nonzeros() == 0);
+        const bool has_coupling   = (C.num_nonzeros() > 0);
+        bool ll_obj_no_leader = true;
+        for (Count p = 0; p < dl.num_nonzeros(); ++p)
+          if (leadvars.count(dl.index(p))) { ll_obj_no_leader = false; break; }
+        // zero-sum: leader objective on follower (du) is a positive multiple of
+        // the follower objective (dl); with the leader minimizing and follower
+        // maximizing, this means the leader minimizes the follower's value.
+        std::map<Index, Real> dlmap;
+        for (Count p = 0; p < dl.num_nonzeros(); ++p) dlmap[dl.index(p)] = dl.value(p);
+        bool zero_sum = (du.num_nonzeros() > 0);
+        Real ratio = Real(0); bool have_ratio = false;
+        for (Count p = 0; zero_sum && p < du.num_nonzeros(); ++p)
+          {
+            auto it = dlmap.find(du.index(p));
+            if (it == dlmap.end() || it->second == Real(0)) { zero_sum = false; break; }
+            const Real r = du.value(p) / it->second;
+            if (!have_ratio) { ratio = r; have_ratio = true; }
+            else if (std::fabs(r - ratio) > Real(1e-9)) { zero_sum = false; }
+          }
+        if (zero_sum && ratio <= Real(0)) zero_sum = false;
+
+        const bool candidate = ul_pure_leader && has_coupling && ll_obj_no_leader && zero_sum;
+        std::cout << "[structure] implied-binary interdiction: " << (candidate ? "YES" : "no")
+                  << "  (UL-pure-leader=" << (int) ul_pure_leader
+                  << " leader->follower-coupling=" << (int) has_coupling
+                  << " LLobj-no-leader=" << (int) ll_obj_no_leader
+                  << " zero-sum-obj=" << (int) zero_sum << ")\n";
+        if (candidate)
+          std::cout << "[structure] -> leader optimum is at an integral vertex; "
+                       "solvable as binary interdiction (-r mip-lp) not general LPCC\n";
+      }
 
       /**
        *  @brief  This method dumps relevant instance characteristics to a given json file.
