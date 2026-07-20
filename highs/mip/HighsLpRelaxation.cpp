@@ -219,8 +219,11 @@ HighsLpRelaxation::HighsLpRelaxation(const HighsMipSolver& mipsolver)
                           mipsolver.options_mip_->simplex_price_strategy);
   lpsolver.setOptionValue("simplex_update_limit",
                           mipsolver.options_mip_->simplex_update_limit);
-  lpsolver.setOptionValue("simplex_scale_strategy",
-                          mipsolver.options_mip_->simplex_scale_strategy);
+  // Do NOT let the MIP-level scale strategy clobber the HIGHS_MIP_LP_NO_SCALING
+  // override applied above; only forward it when no-scaling wasn't requested.
+  if (!std::getenv("HIGHS_MIP_LP_NO_SCALING"))
+    lpsolver.setOptionValue("simplex_scale_strategy",
+                            mipsolver.options_mip_->simplex_scale_strategy);
   // Set primal feasibility tolerance for LP solves according to
   // mip_feasibility_tolerance, and smaller tolerance for dual
   // feasibility

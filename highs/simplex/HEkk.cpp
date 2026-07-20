@@ -1096,6 +1096,14 @@ HighsStatus HEkk::solve(const bool force_phase2) {
   if (model_status_ == HighsModelStatus::kOptimal)
     return returnFromEkkSolve(HighsStatus::kOk);
 
+  // Dense small-LP warm-restart kernel, STEP 1: opt-in shadow only. Validates
+  // conventions against the populated info_ arrays, then always bails so the
+  // existing full solver runs. Never commits any state.
+  {
+    static const bool _dense_on = std::getenv("HBS_DENSE_KERNEL") != nullptr;
+    if (_dense_on && denseKernelApplicable()) denseNodeResolveShadow();
+  }
+
   HighsStatus return_status = HighsStatus::kOk;
   HighsStatus call_status;
   std::string algorithm_name;

@@ -366,6 +366,10 @@ class HEkk {
   void fullPrice(const HVector& full_col, HVector& full_row);
   void computePrimal();
   void computeDual();
+  // Dense small-LP warm-restart kernel (HEkkDenseResolve.cpp). Step 1:
+  // shadow-only convention proof; never commits, always bails.
+  bool denseKernelApplicable() const;
+  int denseNodeResolveShadow();
   double computeDualForTableauColumn(const HighsInt iVar,
                                      const HVector& tableau_column) const;
   bool reinvertOnNumericalTrouble(const std::string method_name,
