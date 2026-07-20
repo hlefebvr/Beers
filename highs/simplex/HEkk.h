@@ -366,10 +366,24 @@ class HEkk {
   void fullPrice(const HVector& full_col, HVector& full_row);
   void computePrimal();
   void computeDual();
-  // Dense small-LP warm-restart kernel (HEkkDenseResolve.cpp). Step 1:
-  // shadow-only convention proof; never commits, always bails.
+  // Dense small-LP warm-restart kernel (HEkkDenseResolve.cpp). Step 2:
+  // full dual-simplex pivot loop computed on scratch, stashed, and compared to
+  // the full solve AFTER it completes (denseShadowCompare). Still never commits.
   bool denseKernelApplicable() const;
   int denseNodeResolveShadow();
+  void denseShadowCompare();
+
+  // Kernel result stash for post-solve shadow comparison. Populated by
+  // denseNodeResolveShadow() (which runs BEFORE the full solve), consumed by
+  // denseShadowCompare() (which runs AFTER, once info_ holds the full answer).
+  bool dense_shadow_pending_ = false;
+  int dense_shadow_status_ = 0;       // kernel status (see HEkkDenseResolve.cpp)
+  double dense_shadow_obj_ = 0.0;     // kernel objective at OPTIMAL
+  int dense_shadow_pivots_ = 0;       // kernel pivot count
+  double dense_shadow_pinf_ = 0.0;    // kernel final max primal infeasibility
+  double dense_shadow_dinf_ = 0.0;    // kernel final max dual infeasibility
+  double dense_shadow_gap_ = 0.0;     // kernel final complementary-slackness gap
+  vector<double> dense_shadow_colvalue_;  // kernel structural primal
   double computeDualForTableauColumn(const HighsInt iVar,
                                      const HVector& tableau_column) const;
   bool reinvertOnNumericalTrouble(const std::string method_name,

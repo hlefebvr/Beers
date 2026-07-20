@@ -8,45 +8,94 @@
 /**@file simplex/HEkkDenseResolve.cpp
  * @brief Dense small-LP dual-simplex warm-restart kernel.
  *
- * STEP 1 (this file): scaffolding + convention proof only. The kernel builds a
- * dense basis matrix B from basis_.basicIndex_ and lp_.a_matrix_ (with logical
- * columns = +e_i, per HighsSparseMatrix::collectAj), inverts it densely, and
- * recomputes the basic primal values x_B = B^{-1} b_hat and the nonbasic reduced
- * costs d_v = c_v - a_v^T (B^{-T} c_B). It then SHADOW-ASSERTS these match the
- * arrays HiGHS already populated in initialiseForSolve (info_.baseValue_ and
- * info_.workDual_). It ALWAYS returns a bail code and never mutates any solver
- * state, so the existing full HEkk::solve path runs unchanged.
+ * STEP 2 (this file): the full dense dual-simplex pivot loop, run to
+ * completion on scratch, but STILL NON-COMMITTING. The kernel:
+ *   - consumes the warm state from info_/basis_ (baseValue_, workValue_,
+ *     workDual_, nonbasicFlag_, nonbasicMove_, basicIndex_, workLower/Upper_,
+ *     workCost_+workShift_) as its starting point;
+ *   - seeds an explicit dense B^{-1} (Gauss-Jordan invert, step-1 convention:
+ *     logical col = +e_i, Ā = [A | +I]);
+ *   - cross-checks a from-scratch x_B = B^{-1} b_hat and d = wc - ā^T(B^{-T}c_B)
+ *     against info_.baseValue_/workDual_ (proves conventions are intact); bails
+ *     if they diverge;
+ *   - runs a bound-flipping Harris dual simplex (Dantzig CHUZR) with an explicit
+ *     eta-update of the dense B^{-1}, recomputing x_B and d FRESH from B^{-1}
+ *     after every pivot so the loop is drift-free and only the DISCRETE choices
+ *     (leaving row, entering col, flips, leaving bound) carry sign risk;
+ *   - terminates OPTIMAL / PRIMAL_INFEASIBLE, or bails (iter cap, stall, small
+ *     pivot, pivot-inconsistent, accuracy).
  *
- * This proves the sign/slack/seating conventions (design_review.md B3) with zero
- * risk before any pivot code (step 2) is written.
+ * The kernel runs BEFORE the full HEkk::solve. It stashes {status, objective,
+ * pivot_count, structural primal} into the HEkk instance and sets
+ * dense_shadow_pending_. AFTER the full solve populates info_/model_status_,
+ * HEkk::solve calls denseShadowCompare() which asserts the kernel's OPTIMAL-vs-
+ * INFEASIBLE verdict and objective agree with the full solver (HARD), and
+ * reports the primal difference (SOFT: alternative optima are expected). The
+ * kernel never mutates any real solver state and always returns kDenseBail, so
+ * the full solver's answer is the one used.
+ *
+ * Conventions (proven in step 1): logical col = +e_i; x_B = B^{-1} b_hat with
+ * b_hat = -Σ_{nonbasic} ā_v·workValue_[v]; c_B[k] = (workCost_+workShift_) at
+ * basicIndex_[k]; d_v = (workCost_+workShift_)_v - ā_v^T(B^{-T} c_B).
  */
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <utility>
 #include <vector>
 
+#include "lp_data/HConst.h"
 #include "simplex/HEkk.h"
+#include "simplex/SimplexConst.h"
 
 namespace {
-// Step-1 return codes. Step 1 always returns kDenseBail so the caller falls
-// through to the full solver.
+// Kernel status codes (stashed for post-solve comparison).
+constexpr int kStBail = 0;
+constexpr int kStOptimal = 1;
+constexpr int kStPrimalInfeas = 2;
+
+// Return value of denseNodeResolveShadow(): always bail (step 2 never commits).
 constexpr int kDenseBail = 0;
 
-// Verbose shadow logging (print an "OK" line per clean node) when set.
+// Verbose shadow logging (print a per-node line) when set.
 const bool g_dense_verbose = std::getenv("HBS_DENSE_KERNEL_VERBOSE") != nullptr;
 
 // Aggregate shadow counters, dumped once at process exit.
-long g_dense_fired = 0;      // predicate true + shadow run
-long g_dense_mismatch = 0;   // nodes with any primal/dual mismatch
-long g_dense_singular = 0;   // nodes bailed on singular B
-bool g_dense_atexit_set = false;
-}  // namespace
+long g_dense_fired = 0;         // predicate true + kernel run
+long g_dense_entry_bad = 0;     // entry convention cross-check failed -> bail
+long g_dense_singular = 0;      // singular B at seed -> bail
+long g_dense_opt = 0;           // kernel returned OPTIMAL
+long g_dense_infeas = 0;        // kernel returned PRIMAL_INFEASIBLE
+long g_dense_bail_loop = 0;     // kernel bailed inside the loop
+long g_dense_opt_matched = 0;   // OPTIMAL and full solver optimal, obj agrees
+long g_dense_infeas_matched = 0;  // PRIMAL_INFEASIBLE and full solver infeasible
+long g_dense_obj_mismatch = 0;    // HARD: obj disagreement at matched optimal
+long g_dense_status_mismatch = 0;  // HARD: opt-vs-infeasible disagreement
+// Full solver stopped early on the MIP cutoff (kObjectiveBound; B2 deferred):
+// the kernel ignores the cutoff and solves fully, so this is NOT a mismatch.
+// We instead verify the kernel's verdict is consistent with the cutoff.
+long g_dense_objbound_ok = 0;      // kernel OPTIMAL obj >= cutoff, or infeasible
+long g_dense_objbound_bad = 0;     // HARD: kernel opt BELOW the proven cutoff
+long g_dense_inconclusive = 0;     // full solver hit a limit (time/iter/unknown)
+// Bail-reason tally (inside loop).
+long g_dense_bail_itercap = 0;
+long g_dense_bail_stall = 0;
+long g_dense_bail_smallpiv = 0;
+long g_dense_bail_pivinc = 0;
+long g_dense_bail_accuracy = 0;
+long g_dense_bail_dualinf = 0;
+// Pivot-count histogram: [0],[1],[2],[3],[4],[5-9],[10-19],[20+].
+long g_dense_pivhist[8] = {0};
+// Soft primal-difference stats over matched-optimal nodes.
+double g_dense_primaldiff_max = 0.0;
+double g_dense_primaldiff_sum = 0.0;
+long g_dense_primaldiff_n = 0;
 
-namespace {
-// Predicate-rejection tally (diagnostic; dumped at exit alongside the shadow
-// summary). Indexed by reason.
+bool g_dense_atexit_set = false;
+
+// Predicate-rejection tally (diagnostic).
 enum DenseReject {
   kRejNoBasis = 0,
   kRejOptimal,
@@ -59,16 +108,54 @@ enum DenseReject {
   kNumReject
 };
 long g_dense_reject[kNumReject] = {0};
-long g_dense_scaled_sub[4] = {0};  // is_scaled, in_scaled_space, has_scaling, cost_scale
+long g_dense_scaled_sub[4] = {0};
 long g_dense_hook_calls = 0;
 long g_dense_applicable = 0;
+
+int pivotBucket(int piv) {
+  if (piv <= 4) return piv;
+  if (piv <= 9) return 5;
+  if (piv <= 19) return 6;
+  return 7;
+}
 
 void denseShadowSummary() {
   std::fprintf(stderr,
                "[dense-kernel] SUMMARY hook_calls=%ld applicable=%ld fired=%ld "
-               "mismatch=%ld singular=%ld\n",
+               "entry_bad=%ld singular=%ld\n",
                g_dense_hook_calls, g_dense_applicable, g_dense_fired,
-               g_dense_mismatch, g_dense_singular);
+               g_dense_entry_bad, g_dense_singular);
+  std::fprintf(stderr,
+               "[dense-kernel] RESULT optimal=%ld infeasible=%ld bail_loop=%ld "
+               "| opt_matched=%ld infeas_matched=%ld "
+               "OBJ_MISMATCH=%ld STATUS_MISMATCH=%ld\n",
+               g_dense_opt, g_dense_infeas, g_dense_bail_loop,
+               g_dense_opt_matched, g_dense_infeas_matched,
+               g_dense_obj_mismatch, g_dense_status_mismatch);
+  std::fprintf(stderr,
+               "[dense-kernel] CUTOFF objbound_ok=%ld OBJBOUND_BAD=%ld "
+               "inconclusive(limit)=%ld\n",
+               g_dense_objbound_ok, g_dense_objbound_bad,
+               g_dense_inconclusive);
+  std::fprintf(stderr,
+               "[dense-kernel] BAIL itercap=%ld stall=%ld smallpiv=%ld "
+               "pivinc=%ld accuracy=%ld dualinf=%ld\n",
+               g_dense_bail_itercap, g_dense_bail_stall, g_dense_bail_smallpiv,
+               g_dense_bail_pivinc, g_dense_bail_accuracy, g_dense_bail_dualinf);
+  std::fprintf(stderr,
+               "[dense-kernel] PIVOTS 0=%ld 1=%ld 2=%ld 3=%ld 4=%ld 5-9=%ld "
+               "10-19=%ld 20+=%ld\n",
+               g_dense_pivhist[0], g_dense_pivhist[1], g_dense_pivhist[2],
+               g_dense_pivhist[3], g_dense_pivhist[4], g_dense_pivhist[5],
+               g_dense_pivhist[6], g_dense_pivhist[7]);
+  const double avg =
+      g_dense_primaldiff_n
+          ? g_dense_primaldiff_sum / (double)g_dense_primaldiff_n
+          : 0.0;
+  std::fprintf(stderr,
+               "[dense-kernel] PRIMAL-DIFF (matched-opt) n=%ld max=%.3e "
+               "avg=%.3e (alt-optima expected; only a bug if obj also differs)\n",
+               g_dense_primaldiff_n, g_dense_primaldiff_max, avg);
   std::fprintf(stderr,
                "[dense-kernel] REJECT no_basis=%ld optimal=%ld size=%ld "
                "scaled=%ld matrix=%ld dual_inf=%ld no_primal_inf=%ld "
@@ -77,11 +164,6 @@ void denseShadowSummary() {
                g_dense_reject[kRejSize], g_dense_reject[kRejScaled],
                g_dense_reject[kRejMatrix], g_dense_reject[kRejDualInf],
                g_dense_reject[kRejNoPrimalInf], g_dense_reject[kRejPerturbed]);
-  std::fprintf(stderr,
-               "[dense-kernel] SCALED-SUB is_scaled=%ld in_scaled_space=%ld "
-               "has_scaling=%ld cost_scale=%ld\n",
-               g_dense_scaled_sub[0], g_dense_scaled_sub[1],
-               g_dense_scaled_sub[2], g_dense_scaled_sub[3]);
 }
 }  // namespace
 
@@ -91,13 +173,13 @@ bool HEkk::denseKernelApplicable() const {
     g_dense_atexit_set = true;
   }
   g_dense_hook_calls++;
-  // Warm, valid, factorized start (asserted just above the hook, but check).
+  // Warm, valid, factorized start.
   if (!status_.has_basis || !status_.has_invert ||
       !status_.initialised_for_solve) {
     g_dense_reject[kRejNoBasis]++;
     return false;
   }
-  // Not already optimal (that path already returned at HEkk.cpp:1096).
+  // Not already optimal (that path already returned at HEkk.cpp:1097).
   if (model_status_ == HighsModelStatus::kOptimal) {
     g_dense_reject[kRejOptimal]++;
     return false;
@@ -109,7 +191,7 @@ bool HEkk::denseKernelApplicable() const {
     g_dense_reject[kRejSize]++;
     return false;
   }
-  // Unscaled, single consistent space.
+  // Unscaled, single consistent space (cost_scale_==1 guaranteed here).
   if (lp_.is_scaled_ || simplex_in_scaled_space_ || lp_.scale_.has_scaling ||
       cost_scale_ != 1.0) {
     g_dense_reject[kRejScaled]++;
@@ -149,196 +231,756 @@ int HEkk::denseNodeResolveShadow() {
   const HighsInt m = num_row;
   if (m == 0) return kDenseBail;
   g_dense_fired++;
+  // Clear any stash left pending by a prior node whose full solve took an early
+  // (error) return before denseShadowCompare ran -- only a definitive verdict
+  // below re-arms it, so a bail cannot leave a stale result to be compared.
+  dense_shadow_pending_ = false;
 
   const std::vector<HighsInt>& Astart = lp_.a_matrix_.start_;
   const std::vector<HighsInt>& Aindex = lp_.a_matrix_.index_;
   const std::vector<double>& Avalue = lp_.a_matrix_.value_;
 
+  // Tolerances (match HEkk exactly; read, don't hardcode).
+  const double tol_p = options_->primal_feasibility_tolerance;
+  const double tol_d = options_->dual_feasibility_tolerance;
+  const double tol_pivot = 1e-9;
+  const double tol_pivot_drop = 1e-10;
+
+  // Working (per-variable) node data, adopted from info_ verbatim.
+  auto isPlusInf = [](double x) { return highs_isInfinity(x); };
+  auto isMinusInf = [](double x) { return highs_isInfinity(-x); };
+  const std::vector<double>& L = info_.workLower_;
+  const std::vector<double>& U = info_.workUpper_;
+  auto wcost = [&](HighsInt v) {
+    return info_.workCost_[v] + info_.workShift_[v];
+  };
+
   // --------------------------------------------------------------------------
-  // (a) Build dense B, column-major: B[i + k*m] = entry (row i, basis-column k).
-  //     Basis column k corresponds to basic variable v = basicIndex_[k]:
-  //       v <  num_col : dense structural column v of A.
-  //       v >= num_col : logical, +e_{v-num_col}  (Ā = [A | +I]).
+  // Trivially-infeasible node bounds (empty domain) -> definitive fathom.
   // --------------------------------------------------------------------------
-  std::vector<double> B(static_cast<size_t>(m) * m, 0.0);
-  for (HighsInt k = 0; k < m; k++) {
-    const HighsInt v = basis_.basicIndex_[k];
-    double* col = &B[static_cast<size_t>(k) * m];
-    if (v < num_col) {
-      for (HighsInt el = Astart[v]; el < Astart[v + 1]; el++)
-        col[Aindex[el]] += Avalue[el];
-    } else {
-      col[v - num_col] += 1.0;  // logical column +e_i
+  for (HighsInt v = 0; v < num_tot; v++) {
+    if (L[v] > U[v] + tol_p) {
+      dense_shadow_status_ = kStPrimalInfeas;
+      dense_shadow_pivots_ = 0;
+      dense_shadow_colvalue_.assign(num_col, 0.0);
+      dense_shadow_pending_ = true;
+      g_dense_infeas++;
+      g_dense_pivhist[0]++;
+      return kDenseBail;
     }
   }
 
+  // Scratch basis / working copies (never touch the real HEkk members).
+  std::vector<HighsInt> basicIndex(basis_.basicIndex_.begin(),
+                                   basis_.basicIndex_.begin() + m);
+  std::vector<int8_t> nbFlag(basis_.nonbasicFlag_.begin(),
+                             basis_.nonbasicFlag_.begin() + num_tot);
+  std::vector<int8_t> nbMove(basis_.nonbasicMove_.begin(),
+                             basis_.nonbasicMove_.begin() + num_tot);
+  std::vector<double> value(num_tot, 0.0);
+  for (HighsInt v = 0; v < num_tot; v++)
+    if (nbFlag[v]) value[v] = info_.workValue_[v];
+
   // --------------------------------------------------------------------------
-  // (b) Invert B densely by Gauss-Jordan with partial pivoting. Binv stored
-  //     column-major as well: Binv[i + k*m] = (B^{-1})_{i,k}.
+  // Dense B^{-1} (column-major Binv[i + k*m] = (B^{-1})_{i,k}). rebuildBinv()
+  // factors B from scratch (Gauss-Jordan, partial pivoting) from the current
+  // basicIndex; the loop otherwise carries it forward with rank-1 eta-updates,
+  // refactoring on the accuracy alarm / schedule (§4.5). Bmat is a persistent
+  // scratch reused by every refactor.
   // --------------------------------------------------------------------------
+  std::vector<double> Bmat(static_cast<size_t>(m) * m, 0.0);
   std::vector<double> Binv(static_cast<size_t>(m) * m, 0.0);
-  for (HighsInt i = 0; i < m; i++) Binv[i + static_cast<size_t>(i) * m] = 1.0;
   auto Bat = [&](HighsInt i, HighsInt k) -> double& {
-    return B[i + static_cast<size_t>(k) * m];
+    return Bmat[i + static_cast<size_t>(k) * m];
   };
   auto Iat = [&](HighsInt i, HighsInt k) -> double& {
     return Binv[i + static_cast<size_t>(k) * m];
   };
-  const double kPivotTol = 1e-9;
-  std::vector<HighsInt> piv_row(m);
-  for (HighsInt col = 0; col < m; col++) {
-    // Find pivot: largest |B[row][col]| over row >= col.
-    HighsInt best = col;
-    double best_mag = std::fabs(Bat(col, col));
-    for (HighsInt i = col + 1; i < m; i++) {
-      const double mag = std::fabs(Bat(i, col));
-      if (mag > best_mag) {
-        best_mag = mag;
-        best = i;
-      }
-    }
-    if (best_mag < kPivotTol) {
-      std::fprintf(stderr, "[dense-kernel] singular basis, bail (col=%d |piv|=%.3e)\n",
-                   (int)col, best_mag);
-      g_dense_singular++;
-      return kDenseBail;
-    }
-    if (best != col) {
-      for (HighsInt k = 0; k < m; k++) {
-        std::swap(Bat(col, k), Bat(best, k));
-        std::swap(Iat(col, k), Iat(best, k));
-      }
-    }
-    const double inv_piv = 1.0 / Bat(col, col);
+  auto rebuildBinv = [&]() -> bool {
+    std::fill(Bmat.begin(), Bmat.end(), 0.0);
     for (HighsInt k = 0; k < m; k++) {
-      Bat(col, k) *= inv_piv;
-      Iat(col, k) *= inv_piv;
+      const HighsInt v = basicIndex[k];
+      double* col = &Bmat[static_cast<size_t>(k) * m];
+      if (v < num_col) {
+        for (HighsInt el = Astart[v]; el < Astart[v + 1]; el++)
+          col[Aindex[el]] += Avalue[el];
+      } else {
+        col[v - num_col] += 1.0;  // logical column +e_i
+      }
+    }
+    std::fill(Binv.begin(), Binv.end(), 0.0);
+    for (HighsInt i = 0; i < m; i++) Iat(i, i) = 1.0;
+    for (HighsInt col = 0; col < m; col++) {
+      HighsInt best = col;
+      double best_mag = std::fabs(Bat(col, col));
+      for (HighsInt i = col + 1; i < m; i++) {
+        const double mag = std::fabs(Bat(i, col));
+        if (mag > best_mag) {
+          best_mag = mag;
+          best = i;
+        }
+      }
+      if (best_mag < tol_pivot) return false;  // singular
+      if (best != col) {
+        for (HighsInt k = 0; k < m; k++) {
+          std::swap(Bat(col, k), Bat(best, k));
+          std::swap(Iat(col, k), Iat(best, k));
+        }
+      }
+      const double inv_piv = 1.0 / Bat(col, col);
+      for (HighsInt k = 0; k < m; k++) {
+        Bat(col, k) *= inv_piv;
+        Iat(col, k) *= inv_piv;
+      }
+      for (HighsInt i = 0; i < m; i++) {
+        if (i == col) continue;
+        const double f = Bat(i, col);
+        if (f == 0.0) continue;
+        for (HighsInt k = 0; k < m; k++) {
+          Bat(i, k) -= f * Bat(col, k);
+          Iat(i, k) -= f * Iat(col, k);
+        }
+      }
+    }
+    return true;
+  };
+  if (!rebuildBinv()) {
+    g_dense_singular++;
+    g_dense_bail_loop++;
+    return kDenseBail;
+  }
+
+  // --------------------------------------------------------------------------
+  // Fresh primal (x_B = B^{-1} b_hat) and dual (d_v) recompute from Binv.
+  // Used both for the entry cross-check and as the drift-free per-iteration
+  // state. b_hat = -Σ_{nonbasic} ā_v value[v]; π = B^{-T} c_B.
+  // --------------------------------------------------------------------------
+  std::vector<double> xB(m, 0.0);
+  std::vector<double> dj(num_tot, 0.0);
+  std::vector<double> b_hat(m, 0.0);
+  std::vector<double> pi(m, 0.0);
+  std::vector<double> cB(m, 0.0);
+
+  auto recomputePrimal = [&]() {
+    std::fill(b_hat.begin(), b_hat.end(), 0.0);
+    for (HighsInt v = 0; v < num_tot; v++) {
+      if (!nbFlag[v]) continue;
+      const double xv = value[v];
+      if (xv == 0.0) continue;
+      if (v < num_col) {
+        for (HighsInt el = Astart[v]; el < Astart[v + 1]; el++)
+          b_hat[Aindex[el]] -= Avalue[el] * xv;
+      } else {
+        b_hat[v - num_col] -= xv;  // logical column +e_i
+      }
     }
     for (HighsInt i = 0; i < m; i++) {
-      if (i == col) continue;
-      const double f = Bat(i, col);
-      if (f == 0.0) continue;
-      for (HighsInt k = 0; k < m; k++) {
-        Bat(i, k) -= f * Bat(col, k);
-        Iat(i, k) -= f * Iat(col, k);
+      double s = 0.0;
+      for (HighsInt k = 0; k < m; k++) s += Iat(i, k) * b_hat[k];
+      xB[i] = s;
+      value[basicIndex[i]] = s;
+    }
+  };
+  auto recomputeDual = [&]() {
+    for (HighsInt k = 0; k < m; k++) cB[k] = wcost(basicIndex[k]);
+    for (HighsInt k = 0; k < m; k++) {
+      double s = 0.0;
+      for (HighsInt i = 0; i < m; i++) s += Iat(i, k) * cB[i];
+      pi[k] = s;
+    }
+    for (HighsInt v = 0; v < num_tot; v++) {
+      if (!nbFlag[v]) {
+        dj[v] = 0.0;
+        continue;
+      }
+      double avpi;
+      if (v < num_col) {
+        double s = 0.0;
+        for (HighsInt el = Astart[v]; el < Astart[v + 1]; el++)
+          s += Avalue[el] * pi[Aindex[el]];
+        avpi = s;
+      } else {
+        avpi = pi[v - num_col];  // logical column +e_i
+      }
+      dj[v] = wcost(v) - avpi;
+    }
+  };
+
+  // Accuracy alarm: max |(B x_B) - b_hat| using the TRUE basic columns (not
+  // Binv), so it detects eta-update drift that the FTRAN/BTRAN pivot cross-check
+  // cannot (that check reads one Binv two ways and agrees even if Binv is
+  // wrong). Call AFTER recomputePrimal (which populates b_hat/xB).
+  std::vector<double> resid(m, 0.0);
+  auto maxResidual = [&]() -> double {
+    std::fill(resid.begin(), resid.end(), 0.0);
+    for (HighsInt k = 0; k < m; k++) {
+      const HighsInt v = basicIndex[k];
+      const double xk = xB[k];
+      if (xk == 0.0) continue;
+      if (v < num_col) {
+        for (HighsInt el = Astart[v]; el < Astart[v + 1]; el++)
+          resid[Aindex[el]] += Avalue[el] * xk;
+      } else {
+        resid[v - num_col] += xk;  // logical column +e_i
       }
     }
-  }
-
-  // --------------------------------------------------------------------------
-  // (c) Primal: b_hat = -Σ_{nonbasic v, workValue!=0} ā_v * workValue_[v].
-  //     x_B = B^{-1} b_hat.  (Mirrors HEkk::computePrimal; note baseValue_ is
-  //     -FTRAN(Σ ā_v workValue_v), i.e. exactly B^{-1} b_hat with the minus.)
-  // --------------------------------------------------------------------------
-  std::vector<double> b_hat(m, 0.0);
-  HighsInt nnz_bhat = 0;
-  for (HighsInt v = 0; v < num_tot; v++) {
-    if (!basis_.nonbasicFlag_[v]) continue;
-    const double xv = info_.workValue_[v];
-    if (xv == 0.0) continue;
-    if (v < num_col) {
-      for (HighsInt el = Astart[v]; el < Astart[v + 1]; el++)
-        b_hat[Aindex[el]] -= Avalue[el] * xv;
-    } else {
-      b_hat[v - num_col] -= xv;  // logical column +e_i
+    double bnorm = 1.0;
+    double mres = 0.0;
+    for (HighsInt i = 0; i < m; i++) {
+      bnorm = std::max(bnorm, std::fabs(b_hat[i]));
+      mres = std::max(mres, std::fabs(resid[i] - b_hat[i]));
     }
-  }
+    return mres / bnorm;  // relative residual
+  };
+
+  recomputePrimal();
+  recomputeDual();
+
+  // Entry cross-check vs HiGHS-populated arrays (proves conventions intact).
+  const double kEntryTol = 1e-6;
+  double entry_worst = 0.0;
   for (HighsInt i = 0; i < m; i++)
-    if (b_hat[i] != 0.0) nnz_bhat++;
-
-  std::vector<double> xB(m, 0.0);
-  for (HighsInt i = 0; i < m; i++) {
-    double s = 0.0;
-    for (HighsInt k = 0; k < m; k++) s += Iat(i, k) * b_hat[k];
-    xB[i] = s;
-  }
-
-  // --------------------------------------------------------------------------
-  // (d) Dual: c_B[k] = workCost_[basicIndex_[k]] + workShift_[basicIndex_[k]].
-  //     π = B^{-T} c_B  (π[k] = Σ_i Binv[i,k] * c_B[i]).
-  //     d_v = (workCost_[v]+workShift_[v]) - ā_v^T π   for nonbasic v.
-  // --------------------------------------------------------------------------
-  std::vector<double> cB(m, 0.0);
-  for (HighsInt k = 0; k < m; k++) {
-    const HighsInt v = basis_.basicIndex_[k];
-    cB[k] = info_.workCost_[v] + info_.workShift_[v];
-  }
-  std::vector<double> pi(m, 0.0);
-  for (HighsInt k = 0; k < m; k++) {
-    double s = 0.0;
-    for (HighsInt i = 0; i < m; i++) s += Iat(i, k) * cB[i];
-    pi[k] = s;
-  }
-
-  // --------------------------------------------------------------------------
-  // (e) Shadow-assert vs HiGHS-populated arrays.
-  // --------------------------------------------------------------------------
-  const double kTol = 1e-6;
-
-  HighsInt primal_bad = 0;
-  double primal_worst = 0.0;
-  HighsInt primal_worst_idx = -1;
-  for (HighsInt i = 0; i < m; i++) {
-    const double err = std::fabs(xB[i] - info_.baseValue_[i]);
-    if (err > primal_worst) {
-      primal_worst = err;
-      primal_worst_idx = i;
-    }
-    if (err > kTol) {
-      if (primal_bad == 0)
-        std::fprintf(stderr,
-                     "[dense-kernel] SHADOW MISMATCH primal: idx=%d kernel=%.10g "
-                     "highs=%.10g\n",
-                     (int)i, xB[i], info_.baseValue_[i]);
-      primal_bad++;
-    }
-  }
-
-  HighsInt dual_bad = 0;
-  double dual_worst = 0.0;
-  HighsInt dual_worst_idx = -1;
+    entry_worst = std::max(entry_worst, std::fabs(xB[i] - info_.baseValue_[i]));
   for (HighsInt v = 0; v < num_tot; v++) {
-    if (!basis_.nonbasicFlag_[v]) continue;  // skip basic (dual 0 by defn)
-    double avpi;
-    if (v < num_col) {
-      double s = 0.0;
-      for (HighsInt el = Astart[v]; el < Astart[v + 1]; el++)
-        s += Avalue[el] * pi[Aindex[el]];
-      avpi = s;
+    if (!nbFlag[v]) continue;
+    entry_worst = std::max(entry_worst, std::fabs(dj[v] - info_.workDual_[v]));
+  }
+  if (entry_worst > kEntryTol) {
+    std::fprintf(stderr,
+                 "[dense-kernel] ENTRY CROSS-CHECK FAILED worst=%.3e (m=%d) "
+                 "-> bail\n",
+                 entry_worst, (int)m);
+    g_dense_entry_bad++;
+    g_dense_bail_loop++;
+    return kDenseBail;
+  }
+
+  // --------------------------------------------------------------------------
+  // Dual simplex loop (bound-flipping Harris ratio test, Dantzig CHUZR).
+  // --------------------------------------------------------------------------
+  const HighsInt iter_cap = std::max<HighsInt>(50, 2 * m);
+  const HighsInt stall_cap = std::min<HighsInt>(10, m);
+  const HighsInt refactor_period = std::max<HighsInt>(1, std::min<HighsInt>(m, 16));
+
+  std::vector<double> rho(m, 0.0);
+  std::vector<double> alpha_r(num_tot, 0.0);  // pricing row over nonbasics
+  std::vector<double> alpha_q(m, 0.0);        // FTRAN entering column
+  // Candidate list for the ratio test: (var, alpha_adj>0, move_used).
+  struct Cand {
+    HighsInt v;
+    double alpha;  // = alpha_r[v] * move_out * move_used  (> Ta)
+    int8_t move;   // effective move used
+  };
+  std::vector<Cand> cand;
+  cand.reserve(num_tot);
+  std::vector<HighsInt> group;  // BFRT group boundaries into cand
+
+  int kernel_status = kStBail;
+  int loop_bail_reason = 0;  // matches one of the g_dense_bail_* buckets
+  auto tallyLoopBail = [&](long& counter) {
+    counter++;
+    g_dense_bail_loop++;
+  };
+
+  HighsInt pivots = 0;
+  double prev_infeas_sum = kHighsInf;
+  HighsInt stall_ctr = 0;
+
+  for (;;) {
+    // ---- CHUZR: Dantzig on largest primal infeasibility ----
+    HighsInt r = -1;
+    double worst = tol_p;
+    double infeas_sum = 0.0;
+    for (HighsInt i = 0; i < m; i++) {
+      const HighsInt p = basicIndex[i];
+      double viol = 0.0;
+      if (xB[i] < L[p] - tol_p)
+        viol = L[p] - xB[i];
+      else if (xB[i] > U[p] + tol_p)
+        viol = xB[i] - U[p];
+      if (viol > 0.0) infeas_sum += viol;
+      if (viol > worst) {
+        worst = viol;
+        r = i;
+      }
+    }
+    if (r < 0) {  // primal feasible -> optimal (dual feasibility is invariant)
+      kernel_status = kStOptimal;
+      break;
+    }
+    if (pivots >= iter_cap) {
+      loop_bail_reason = 1;
+      break;
+    }
+    // Stall detector.
+    if (prev_infeas_sum - infeas_sum <= tol_p) {
+      if (++stall_ctr >= stall_cap && stall_cap > 0) {
+        loop_bail_reason = 2;
+        break;
+      }
     } else {
-      avpi = pi[v - num_col];  // logical column +e_i
+      stall_ctr = 0;
     }
-    const double dv = (info_.workCost_[v] + info_.workShift_[v]) - avpi;
-    const double err = std::fabs(dv - info_.workDual_[v]);
-    if (err > dual_worst) {
-      dual_worst = err;
-      dual_worst_idx = v;
+    prev_infeas_sum = infeas_sum;
+
+    const HighsInt p = basicIndex[r];
+    double delta_primal;  // signed: xB[r] - target bound
+    double target;
+    if (xB[r] < L[p]) {
+      delta_primal = xB[r] - L[p];  // < 0
+      target = L[p];
+    } else {
+      delta_primal = xB[r] - U[p];  // > 0
+      target = U[p];
     }
-    if (err > kTol) {
-      if (dual_bad == 0)
-        std::fprintf(stderr,
-                     "[dense-kernel] SHADOW MISMATCH dual: idx=%d kernel=%.10g "
-                     "highs=%.10g\n",
-                     (int)v, dv, info_.workDual_[v]);
-      dual_bad++;
+    const int move_out = delta_primal < 0 ? -1 : 1;
+    const double totalDelta = std::fabs(delta_primal);
+
+    // ---- BTRAN: rho = row r of B^{-1} (free) ----
+    for (HighsInt k = 0; k < m; k++) rho[k] = Iat(r, k);
+
+    // ---- Pricing row alpha_r[v] = rho^T a_v over nonbasics ----
+    // (also builds the admissible candidate list, choosePossible-style)
+    const double Ta = tol_pivot;
+    double workTheta = kHighsInf;
+    cand.clear();
+    for (HighsInt v = 0; v < num_tot; v++) {
+      if (!nbFlag[v]) continue;
+      double a;
+      if (v < num_col) {
+        double s = 0.0;
+        for (HighsInt el = Astart[v]; el < Astart[v + 1]; el++)
+          s += Avalue[el] * rho[Aindex[el]];
+        a = s;
+      } else {
+        a = rho[v - num_col];  // logical column +e_i
+      }
+      alpha_r[v] = a;
+      if (std::fabs(a) <= tol_pivot_drop) continue;
+      int8_t mv = nbMove[v];
+      if (mv == 0) {
+        // Fixed variable (L==U): cannot move. Free variable (both inf):
+        // treat like createFreemove -- assign a move so it can enter at ~0.
+        if (isMinusInf(L[v]) && isPlusInf(U[v])) {
+          mv = (a * move_out > 0) ? 1 : -1;
+        } else {
+          continue;  // fixed -> not a candidate
+        }
+      }
+      const double alpha_adj = a * move_out * mv;
+      if (alpha_adj > Ta) {
+        cand.push_back({v, alpha_adj, mv});
+        const double relax = dj[v] * mv + tol_d;
+        if (workTheta * alpha_adj > relax) workTheta = relax / alpha_adj;
+      }
+    }
+
+    if (cand.empty()) {  // no admissible entering variable -> primal infeasible
+      kernel_status = kStPrimalInfeas;
+      break;
+    }
+
+    // ---- BFRT: bound-flipping ratio test (chooseFinalWorkGroupQuad shape) ----
+    const HighsInt fullCount = (HighsInt)cand.size();
+    HighsInt workCount = 0;
+    double totalChange = 1e-12;  // kInitialTotalChange
+    double selectTheta = workTheta;
+    group.clear();
+    group.push_back(0);
+    HighsInt prev_workCount = -1;
+    double prev_remainTheta = 1e100;
+    double prev_selectTheta = -1.0;
+    bool bfrt_ok = true;
+    while (selectTheta < 1e18) {  // kMaxSelectTheta
+      double remainTheta = 1e100;  // kInitialRemainTheta
+      for (HighsInt i = workCount; i < fullCount; i++) {
+        const HighsInt v = cand[i].v;
+        const double alpha = cand[i].alpha;
+        const double dual = cand[i].move * dj[v];
+        if (dual <= selectTheta * alpha) {
+          std::swap(cand[workCount], cand[i]);
+          workCount++;
+          double rng = U[v] - L[v];
+          if (isPlusInf(U[v]) || isMinusInf(L[v])) rng = kHighsInf;
+          totalChange += alpha * rng;
+        } else if (dual + tol_d < remainTheta * alpha) {
+          remainTheta = (dual + tol_d) / alpha;
+        }
+      }
+      group.push_back(workCount);
+      selectTheta = remainTheta;
+      if (workCount == prev_workCount && prev_selectTheta == selectTheta &&
+          prev_remainTheta == remainTheta) {
+        bfrt_ok = false;  // no progress -> degenerate failure
+        break;
+      }
+      prev_workCount = workCount;
+      prev_remainTheta = remainTheta;
+      prev_selectTheta = selectTheta;
+      if (totalChange >= totalDelta || workCount == fullCount) break;
+    }
+    if (!bfrt_ok || (HighsInt)group.size() <= 1) {
+      loop_bail_reason = 5;  // accuracy / degenerate
+      break;
+    }
+
+    // ---- chooseFinalLargeAlpha: pick break group/index (Harris stability) ----
+    double finalCompare = 0.0;
+    for (HighsInt i = 0; i < workCount; i++)
+      finalCompare = std::max(finalCompare, cand[i].alpha);
+    finalCompare = std::min(0.1 * finalCompare, 1.0);
+    const HighsInt countGroup = (HighsInt)group.size() - 1;
+    HighsInt breakGroup = -1;
+    HighsInt breakIndex = -1;
+    for (HighsInt g = countGroup - 1; g >= 0; g--) {
+      double dMax = 0.0;
+      HighsInt iMax = -1;
+      for (HighsInt i = group[g]; i < group[g + 1]; i++) {
+        if (dMax < cand[i].alpha) {
+          dMax = cand[i].alpha;
+          iMax = i;
+        }
+      }
+      if (iMax >= 0 && cand[iMax].alpha > finalCompare) {
+        breakIndex = iMax;
+        breakGroup = g;
+        break;
+      }
+    }
+    if (breakIndex < 0) {
+      // Fall back to the smallest-breakpoint candidate (group 0).
+      breakGroup = 0;
+      breakIndex = 0;
+      double dMax = 0.0;
+      for (HighsInt i = group[0]; i < group[1]; i++)
+        if (cand[i].alpha > dMax) {
+          dMax = cand[i].alpha;
+          breakIndex = i;
+        }
+    }
+
+    const HighsInt q = cand[breakIndex].v;
+    const int8_t mv_q = cand[breakIndex].move;
+    const double workAlpha = cand[breakIndex].alpha * move_out * mv_q;  // raw a_r[q]
+    const double theta_dual = (mv_q * dj[q] > 0) ? dj[q] / workAlpha : 0.0;
+
+    // ---- FTRAN: alpha_q = B^{-1} a_q ----
+    std::fill(alpha_q.begin(), alpha_q.end(), 0.0);
+    if (q < num_col) {
+      for (HighsInt el = Astart[q]; el < Astart[q + 1]; el++) {
+        const double aval = Avalue[el];
+        const HighsInt col_i = Aindex[el];
+        for (HighsInt i = 0; i < m; i++) alpha_q[i] += Iat(i, col_i) * aval;
+      }
+    } else {
+      const HighsInt col_i = q - num_col;  // logical +e_i
+      for (HighsInt i = 0; i < m; i++) alpha_q[i] = Iat(i, col_i);
+    }
+    const double alpha_col = alpha_q[r];
+
+    // Pivot cross-check (§3.5) and small-pivot guard (§4.3).
+    const double piv_ref = std::max(1.0, std::fabs(workAlpha));
+    if (std::fabs(alpha_col - workAlpha) > 1e-7 * piv_ref) {
+      loop_bail_reason = 4;  // pivot-inconsistent
+      break;
+    }
+    if (std::fabs(alpha_col) < tol_pivot) {
+      loop_bail_reason = 3;  // small pivot
+      break;
+    }
+
+    // ---- Apply bound flips (candidates in groups before the break group) ----
+    if (theta_dual != 0.0) {
+      for (HighsInt i = 0; i < group[breakGroup]; i++) {
+        const HighsInt v = cand[i].v;
+        const int8_t mv = cand[i].move;
+        double rng = U[v] - L[v];
+        if (isPlusInf(U[v]) || isMinusInf(L[v])) continue;  // unflippable
+        value[v] += mv * rng;         // move to the other bound
+        nbMove[v] = static_cast<int8_t>(-mv);
+      }
+    }
+
+    // ---- Basis change: p leaves to its violated bound, q enters at row r ----
+    nbFlag[p] = kNonbasicFlagTrue;
+    value[p] = target;
+    if (L[p] == U[p]) {
+      nbMove[p] = kNonbasicMoveZe;
+    } else if (move_out == -1) {
+      nbMove[p] = kNonbasicMoveUp;  // seated at lower
+    } else {
+      nbMove[p] = kNonbasicMoveDn;  // seated at upper
+    }
+    nbFlag[q] = kNonbasicFlagFalse;
+    nbMove[q] = kNonbasicMoveZe;
+    basicIndex[r] = q;
+
+    // ---- Eta-update of dense B^{-1} (§3.6d): Gauss-Jordan on pivot column ----
+    const double inv_piv = 1.0 / alpha_col;
+    for (HighsInt k = 0; k < m; k++) Iat(r, k) *= inv_piv;  // new row r
+    for (HighsInt i = 0; i < m; i++) {
+      if (i == r) continue;
+      const double f = alpha_q[i];
+      if (f == 0.0) continue;
+      for (HighsInt k = 0; k < m; k++) Iat(i, k) -= f * Iat(r, k);
+    }
+
+    pivots++;
+
+    // ---- Drift-free recompute of x_B and d from the updated B^{-1} ----
+    recomputePrimal();
+
+    // ---- Accuracy alarm / scheduled refactor (§4.5) ----
+    // The eta-update accumulates round-off that neither the pivot cross-check
+    // nor a Binv-vs-Binv recompute can see. Refactor B^{-1} from scratch when
+    // the true residual is too large or on a periodic schedule, then recompute.
+    const double kResidTol = 1e-9;
+    bool refactored = false;
+    if (maxResidual() > kResidTol || (pivots % refactor_period) == 0) {
+      if (!rebuildBinv()) {
+        loop_bail_reason = 3;  // singular on refactor -> small-pivot family
+        break;
+      }
+      refactored = true;
+      recomputePrimal();
+      if (maxResidual() > kResidTol) {
+        loop_bail_reason = 5;  // accuracy: residual survives a fresh factor
+        break;
+      }
+    }
+    recomputeDual();
+    (void)refactored;
+
+    // Dual-feasibility invariant check (a violation => a sign bug; bail).
+    double dual_infeas = 0.0;
+    for (HighsInt v = 0; v < num_tot; v++) {
+      if (!nbFlag[v]) continue;
+      const int8_t mv = nbMove[v];
+      if (mv == 0) {
+        if (isMinusInf(L[v]) && isPlusInf(U[v]))
+          dual_infeas = std::max(dual_infeas, std::fabs(dj[v]));
+        continue;  // fixed: dual unconstrained
+      }
+      dual_infeas = std::max(dual_infeas, -(mv * dj[v]));
+    }
+    if (dual_infeas > 1e-6) {
+      loop_bail_reason = 6;  // dual infeasible after pivot (unexpected)
+      break;
     }
   }
 
-  if (primal_bad || dual_bad) {
-    g_dense_mismatch++;
-    std::fprintf(stderr,
-                 "[dense-kernel] SHADOW MISMATCH m=%d nnz_bhat=%d primal n_bad=%d "
-                 "worst=%.3e@%d dual n_bad=%d worst=%.3e@%d\n",
-                 (int)m, (int)nnz_bhat, (int)primal_bad, primal_worst,
-                 (int)primal_worst_idx, (int)dual_bad, dual_worst,
-                 (int)dual_worst_idx);
-  } else if (g_dense_verbose) {
-    std::fprintf(stderr,
-                 "[dense-kernel] shadow OK m=%d nnz_bhat=%d primal_worst=%.3e "
-                 "dual_worst=%.3e\n",
-                 (int)m, (int)nnz_bhat, primal_worst, dual_worst);
+  // --------------------------------------------------------------------------
+  // Handle loop bail.
+  // --------------------------------------------------------------------------
+  if (kernel_status == kStBail) {
+    switch (loop_bail_reason) {
+      case 1: tallyLoopBail(g_dense_bail_itercap); break;
+      case 2: tallyLoopBail(g_dense_bail_stall); break;
+      case 3: tallyLoopBail(g_dense_bail_smallpiv); break;
+      case 4: tallyLoopBail(g_dense_bail_pivinc); break;
+      case 5: tallyLoopBail(g_dense_bail_accuracy); break;
+      case 6: tallyLoopBail(g_dense_bail_dualinf); break;
+      default: g_dense_bail_loop++; break;
+    }
+    return kDenseBail;
   }
 
-  // STEP 1: never commit; always bail so the full solver runs.
+  // --------------------------------------------------------------------------
+  // §7 primal-dual gap cross-check (OPTIMAL only). The Harris ratio test admits
+  // a bounded dual-infeasibility slack (<= tol_d) per pivot; the last iteration
+  // has no follow-up re-price to clean it (§M4). With large primal magnitudes a
+  // residual reduced-cost slack far below tol_d still shifts the objective
+  // enough to matter (e.g. a 1e-8 slack over a 2.5e5 range => 2.5e-3). Measure
+  // the complementary-slackness gap = Σ (dual-infeasible viol)·range; if it is
+  // not ~0 the dual bound is untrustworthy, so BAIL and let the full solver
+  // produce the number B&B relies on.
+  if (kernel_status == kStOptimal) {
+    recomputePrimal();
+    recomputeDual();
+    // Complementary-slackness gap = Σ (dual-infeasible viol)·range over ALL
+    // nonbasics -- NOT filtered by tol_d. The Harris test admits reduced-cost
+    // slack up to tol_d; on well-conditioned LPs that is harmless, but with
+    // large primal ranges a viol far below tol_d still bounds how far the
+    // reported objective can sit from the true optimum (e.g. 2.4e-8 × 2.5e5 ≈
+    // 6e-3). This gap is a valid upper bound on |kernel_obj − true_opt|, so it
+    // is the honest quantity to gate the dual bound fed to B&B.
+    double gap = 0.0;
+    bool gap_unbounded = false;
+    double dinf = 0.0;
+    for (HighsInt v = 0; v < num_tot; v++) {
+      if (!nbFlag[v]) continue;
+      const int8_t mv = nbMove[v];
+      if (mv == 0) {
+        if (isMinusInf(L[v]) && isPlusInf(U[v])) {
+          dinf = std::max(dinf, std::fabs(dj[v]));
+          if (std::fabs(dj[v]) > tol_d) gap_unbounded = true;
+        }
+        continue;  // fixed: no CS gap
+      }
+      const double viol = -(mv * dj[v]);  // > 0 => dual infeasible
+      dinf = std::max(dinf, viol);
+      if (viol <= 0.0) continue;  // dual feasible at this bound
+      if (isPlusInf(U[v]) || isMinusInf(L[v])) {
+        if (viol > tol_d) gap_unbounded = true;  // improving, no opposing bound
+        continue;
+      }
+      gap += viol * (U[v] - L[v]);
+    }
+    double pinf = 0.0;
+    for (HighsInt i = 0; i < m; i++) {
+      const HighsInt p = basicIndex[i];
+      if (xB[i] < L[p]) pinf = std::max(pinf, L[p] - xB[i]);
+      else if (xB[i] > U[p]) pinf = std::max(pinf, xB[i] - U[p]);
+    }
+    dense_shadow_pinf_ = pinf;
+    dense_shadow_dinf_ = dinf;
+    dense_shadow_gap_ = gap;
+    double obj_tmp = 0.0;
+    for (HighsInt j = 0; j < num_col; j++)
+      obj_tmp += lp_.col_cost_[j] * value[j];
+    obj_tmp = obj_tmp * cost_scale_ + lp_.offset_;
+    // Keep the reported objective within ~1e-8 rel of the true optimum so it
+    // matches the full solver to the 1e-7 shadow assert; else bail (honest).
+    if (gap_unbounded || gap > 1e-8 * (1.0 + std::fabs(obj_tmp))) {
+      tallyLoopBail(g_dense_bail_accuracy);
+      return kDenseBail;
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // Termination bookkeeping + stash.
+  // --------------------------------------------------------------------------
+  g_dense_pivhist[pivotBucket((int)pivots)]++;
+  dense_shadow_pivots_ = (int)pivots;
+
+  if (kernel_status == kStPrimalInfeas) {
+    dense_shadow_status_ = kStPrimalInfeas;
+    dense_shadow_colvalue_.assign(num_col, 0.0);
+    dense_shadow_pending_ = true;
+    g_dense_infeas++;
+    if (g_dense_verbose)
+      std::fprintf(stderr, "[dense-kernel] node PRIMAL_INFEASIBLE pivots=%d\n",
+                   (int)pivots);
+    return kDenseBail;
+  }
+
+  // OPTIMAL: §7 drift-free final -- fresh x_B already recomputed at loop end;
+  // do one more to be safe, then compute the objective from scratch.
+  recomputePrimal();
+  double obj = 0.0;
+  for (HighsInt j = 0; j < num_col; j++) obj += lp_.col_cost_[j] * value[j];
+  obj = obj * cost_scale_ + lp_.offset_;
+
+  dense_shadow_status_ = kStOptimal;
+  dense_shadow_obj_ = obj;
+  dense_shadow_colvalue_.assign(value.begin(), value.begin() + num_col);
+  dense_shadow_pending_ = true;
+  g_dense_opt++;
+  if (g_dense_verbose)
+    std::fprintf(stderr, "[dense-kernel] node OPTIMAL pivots=%d obj=%.10g\n",
+                 (int)pivots, obj);
+
   return kDenseBail;
+}
+
+void HEkk::denseShadowCompare() {
+  dense_shadow_pending_ = false;
+  const HighsInt num_col = lp_.num_col_;
+  const HighsInt num_row = lp_.num_row_;
+
+  // Full solver's structural primal, reconstructed from the populated arrays.
+  std::vector<double> hx(num_col, 0.0);
+  for (HighsInt j = 0; j < num_col; j++)
+    if (basis_.nonbasicFlag_[j]) hx[j] = info_.workValue_[j];
+  for (HighsInt i = 0; i < num_row; i++) {
+    const HighsInt v = basis_.basicIndex_[i];
+    if (v < num_col) hx[v] = info_.baseValue_[i];
+  }
+  double hobj = 0.0;
+  for (HighsInt j = 0; j < num_col; j++) hobj += lp_.col_cost_[j] * hx[j];
+  hobj = hobj * cost_scale_ + lp_.offset_;
+
+  const bool h_opt = model_status_ == HighsModelStatus::kOptimal;
+  const bool h_infeas =
+      model_status_ == HighsModelStatus::kInfeasible ||
+      model_status_ == HighsModelStatus::kUnboundedOrInfeasible;
+  // The full solver may bail early on the MIP cutoff: kObjectiveBound means the
+  // exact dual objective (a lower bound on the LP optimum, minimize+offset
+  // space) crossed options_->objective_bound. The kernel ignores the cutoff
+  // (B2 deferred) and solves fully, so we verify consistency, not equality.
+  const bool h_objbound = model_status_ == HighsModelStatus::kObjectiveBound;
+  // Any other terminal status is an incomplete solve (time/iter/interrupt):
+  // not comparable to the kernel's full solve.
+  const bool h_limit = !h_opt && !h_infeas && !h_objbound;
+  const double objective_bound = options_->objective_bound;
+
+  if (dense_shadow_status_ == kStOptimal) {
+    const double kobj = dense_shadow_obj_;
+    if (h_opt) {
+      const double tol = 1e-7 * (1.0 + std::fabs(hobj));
+      if (std::fabs(kobj - hobj) > tol) {
+        g_dense_obj_mismatch++;
+        std::fprintf(stderr,
+                     "[dense-kernel] OBJECTIVE MISMATCH kernel=%.12g "
+                     "highs=%.12g status_k=OPTIMAL status_h=OPTIMAL diff=%.3e "
+                     "| pivots=%d pinf=%.3e dinf=%.3e gap=%.3e "
+                     "highs_pinf=%d/%.3e highs_dinf=%d/%.3e\n",
+                     kobj, hobj, std::fabs(kobj - hobj), dense_shadow_pivots_,
+                     dense_shadow_pinf_, dense_shadow_dinf_, dense_shadow_gap_,
+                     (int)info_.num_primal_infeasibilities,
+                     info_.max_primal_infeasibility,
+                     (int)info_.num_dual_infeasibilities,
+                     info_.max_dual_infeasibility);
+        return;
+      }
+      g_dense_opt_matched++;
+      // SOFT: primal difference (alternative optima expected at equal obj).
+      double pdiff = 0.0;
+      const HighsInt n = std::min<HighsInt>(
+          num_col, (HighsInt)dense_shadow_colvalue_.size());
+      for (HighsInt j = 0; j < n; j++)
+        pdiff = std::max(pdiff, std::fabs(dense_shadow_colvalue_[j] - hx[j]));
+      g_dense_primaldiff_max = std::max(g_dense_primaldiff_max, pdiff);
+      g_dense_primaldiff_sum += pdiff;
+      g_dense_primaldiff_n++;
+    } else if (h_objbound) {
+      // Consistency: the kernel's optimum must be at/above the proven cutoff.
+      const double tol = 1e-6 * (1.0 + std::fabs(objective_bound));
+      if (kobj >= objective_bound - tol) {
+        g_dense_objbound_ok++;
+      } else {
+        g_dense_objbound_bad++;
+        std::fprintf(stderr,
+                     "[dense-kernel] OBJBOUND MISMATCH kernel_opt=%.12g BELOW "
+                     "cutoff=%.12g (highs=kObjectiveBound) diff=%.3e\n",
+                     kobj, objective_bound, objective_bound - kobj);
+      }
+    } else if (h_limit) {
+      g_dense_inconclusive++;
+    } else {
+      // h_infeas: kernel says optimal, full solver says infeasible => real bug.
+      g_dense_status_mismatch++;
+      std::fprintf(stderr,
+                   "[dense-kernel] STATUS MISMATCH kernel=OPTIMAL(%.10g) "
+                   "highs=INFEASIBLE(%d)\n",
+                   kobj, (int)model_status_);
+    }
+  } else if (dense_shadow_status_ == kStPrimalInfeas) {
+    if (h_infeas) {
+      g_dense_infeas_matched++;
+    } else if (h_objbound) {
+      // Full solver cut off by bound while kernel proved infeasibility. Both
+      // fathom the node; treat as consistent (cannot compare objectives).
+      g_dense_objbound_ok++;
+    } else if (h_limit) {
+      g_dense_inconclusive++;
+    } else {
+      // h_opt: kernel says infeasible, full solver found an optimum => real bug.
+      g_dense_status_mismatch++;
+      std::fprintf(stderr,
+                   "[dense-kernel] STATUS MISMATCH kernel=PRIMAL_INFEASIBLE "
+                   "highs=OPTIMAL(%.10g)\n",
+                   hobj);
+    }
+  }
 }

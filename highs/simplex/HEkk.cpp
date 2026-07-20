@@ -1189,6 +1189,12 @@ HighsStatus HEkk::solve(const bool force_phase2) {
   if (analysis_.analyse_simplex_summary_data) analysis_.summaryReport();
   if (analysis_.analyse_factor_data) analysis_.reportInvertFormData();
   if (analysis_.analyse_factor_time) analysis_.reportFactorTimer();
+
+  // Dense small-LP kernel, STEP 2: the kernel ran on scratch BEFORE the full
+  // solve and stashed its result. Now that info_/basis_/model_status_ hold the
+  // full solver's answer, compare (obj/status), then clear the pending flag.
+  if (dense_shadow_pending_) denseShadowCompare();
+
   return returnFromEkkSolve(return_status);
 }
 
