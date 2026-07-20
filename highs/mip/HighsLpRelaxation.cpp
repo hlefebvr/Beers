@@ -1457,7 +1457,19 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
       mipsolver.profiling_->setSubMip(profiling_submip);
       mipsolver.profiling_->solveCall("LP2", mipsolver.submip);
     }
-    callstatus = lpsolver.optimizeLp();
+    static const bool _slvprof = std::getenv("HBS_NODE_PROFILE") != nullptr;
+    // Resident node-LP fast lane: default ON (bit-identical + self-guarding);
+    // opt out with HBS_NO_RESIDENT_LP for A/B.
+    static const bool _resident = std::getenv("HBS_NO_RESIDENT_LP") == nullptr;
+    const double _ts = (_slvprof && node_resolve_active_) ? mipsolver.timer_.read() : 0.0;
+    // Resident node-LP fast lane: only for genuine node re-solves (not root /
+    // heuristic / probe), where the LP is warm and unscaled.
+    if (_resident && node_resolve_active_)
+      callstatus = lpsolver.optimizeLpNodeWarmFast();
+    else
+      callstatus = lpsolver.optimizeLp();
+    if (_slvprof && node_resolve_active_)
+      mipsolver.mipdata_->node_lp_solve_time_ += mipsolver.timer_.read() - _ts;
   }
   // Revert the value of lpsolver.options_.solver unconditionally: the
   // IPM-failure path above may have switched it to simplex mid-call.
@@ -1693,11 +1705,19 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
 HighsLpRelaxation::Status HighsLpRelaxation::resolveLp(HighsDomain* domain) {
   fractionalints.clear();
 
+  static const bool _lpsubprof = std::getenv("HBS_NODE_PROFILE") != nullptr;
   bool solveagain;
   do {
     solveagain = false;
-    if (domain) flushDomain(*domain);
+    if (domain) {
+      const double _tf = _lpsubprof ? mipsolver.timer_.read() : 0.0;
+      flushDomain(*domain);
+      if (_lpsubprof)
+        mipsolver.mipdata_->node_lp_flush_time_ += mipsolver.timer_.read() - _tf;
+    }
+    node_resolve_active_ = true;
     status = run();
+    node_resolve_active_ = false;
 
     switch (status) {
       case Status::kUnscaledInfeasible:

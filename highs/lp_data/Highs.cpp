@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <chrono>
 #include <csignal>
 #include <functional>
 #include <iostream>
@@ -1153,6 +1154,82 @@ HighsStatus Highs::optimizeLp() {
   assert(!this->model_.lp_.hasSemiVariables());
   assert(!this->multi_linear_objective_.size());
   return this->calledOptimizeModel();
+}
+
+int64_t g_warmfast_taken = 0;
+int64_t g_warmfast_fallback = 0;
+double g_warmfast_callsolve_time = 0.0;
+double g_warmfast_return_time = 0.0;
+
+HighsStatus Highs::optimizeLpNodeWarmFast() {
+  // Fast lane for a warm, unscaled node re-solve from a resident simplex
+  // basis.  Preconditions guarantee the calledOptimizeModel preamble is a
+  // no-op for this case; if any is unmet, defer to the full path.
+  // Between node re-solves the LP is moved back out of EKK, so the EKK status
+  // flags are reset; the warm signal is a valid HiGHS basis (callSolveLp
+  // re-associates the preserved factors via moveLp/setBasis).
+  // Scaling is fine: callSolveLp/solveLpSimplex handle existing scale factors
+  // identically regardless of caller (they require only that the LP is
+  // unscaled *in place* at entry, i.e. !is_scaled_).  The fast lane only skips
+  // the calledOptimizeModel preamble, which is orthogonal to scaling.
+  // The basis-size checks guard the exactResizeModel skip: if a cut (row) or
+  // column has been added since the last solve without basis_ being extended
+  // to match, sizes disagree and we defer to the full path.
+  const bool can_fast =
+      basis_.valid && basis_.useful && !model_.lp_.is_scaled_ &&
+      !model_.lp_.has_infinite_cost_ && options_.use_warm_start &&
+      (options_.solver == kSimplexString ||
+       options_.solver == kHighsChooseString) &&
+      model_.lp_.num_col_ > 0 && model_.lp_.a_matrix_.isColwise() &&
+      !model_.isQp() && !model_.lp_.hasSemiVariables() &&
+      basis_.col_status.size() == static_cast<size_t>(model_.lp_.num_col_) &&
+      basis_.row_status.size() == static_cast<size_t>(model_.lp_.num_row_);
+  if (std::getenv("HBS_NODE_PROFILE")) {
+    extern int64_t g_warmfast_taken, g_warmfast_fallback;
+    if (can_fast)
+      ++g_warmfast_taken;
+    else
+      ++g_warmfast_fallback;
+  }
+  if (!can_fast) return this->calledOptimizeModel();
+
+  // The MIP domain guarantees consistent bounds before a node re-solve, the LP
+  // dimensions are stable, and presolve is root-only -- so handleInfCost,
+  // exactResizeModel, completeSolutionFromDiscreteAssignment,
+  // infeasibleBoundsOk, ensureColwise, the large-value scan and the
+  // presolve/basis decision are all no-ops here.  Retain only the per-call
+  // bookkeeping that returnFromOptimizeModel and the KKT check depend on.
+  called_return_from_optimize_model = false;
+  model_status_ = HighsModelStatus::kNotset;
+  invalidateInfo();
+  invalidateRunData();
+  zeroIterationCounts();
+  timer_.start();
+  static const bool _wfprof = std::getenv("HBS_NODE_PROFILE") != nullptr;
+  extern double g_warmfast_callsolve_time, g_warmfast_return_time;
+  const double _t0 = _wfprof ? std::chrono::duration<double>(
+                                   std::chrono::steady_clock::now()
+                                       .time_since_epoch())
+                                   .count()
+                             : 0.0;
+  HighsStatus call_status =
+      callSolveLp(model_.lp_, "Solving LP without presolve (node warm-fast)");
+  HighsStatus return_status = interpretCallStatus(
+      options_.log_options, call_status, HighsStatus::kOk, "callSolveLp");
+  const double _t1 = _wfprof ? std::chrono::duration<double>(
+                                   std::chrono::steady_clock::now()
+                                       .time_since_epoch())
+                                   .count()
+                             : 0.0;
+  HighsStatus rc = returnFromOptimizeModel(return_status, /*undo_mods=*/false);
+  if (_wfprof) {
+    const double _t2 = std::chrono::duration<double>(
+                           std::chrono::steady_clock::now().time_since_epoch())
+                           .count();
+    g_warmfast_callsolve_time += _t1 - _t0;
+    g_warmfast_return_time += _t2 - _t1;
+  }
+  return rc;
 }
 
 HighsStatus Highs::optimizeModel() {

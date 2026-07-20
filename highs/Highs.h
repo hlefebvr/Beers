@@ -1422,6 +1422,14 @@ class Highs {
   HighsStatus calledOptimizeModel();
   // Used in MIP solver as minimal LP solve
   HighsStatus optimizeLp();
+  // Resident node-LP fast lane (bilevel MIP): for a warm, unscaled re-solve
+  // from a resident simplex basis, skip calledOptimizeModel's per-call
+  // preamble (handleInfCost / exactResizeModel / completeSolution /
+  // infeasibleBoundsOk / presolve+basis decision -- none apply to a warm
+  // bounds-only node re-solve) and drive callSolveLp directly.  Falls back to
+  // calledOptimizeModel() whenever any precondition is unmet, so it is always
+  // safe to call.
+  HighsStatus optimizeLpNodeWarmFast();
 
   const HighsSimplexStats& getSimplexStats() const {
     return ekk_instance_.getSimplexStats();
