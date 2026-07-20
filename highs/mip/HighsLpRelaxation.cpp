@@ -1479,11 +1479,17 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
     // Resident node-LP fast lane: default ON (bit-identical + self-guarding);
     // opt out with HBS_NO_RESIDENT_LP for A/B.
     static const bool _resident = std::getenv("HBS_NO_RESIDENT_LP") == nullptr;
+    // Leaner node-LP lane (opt-in, default OFF -> behaves exactly as today):
+    // bypass the solveLp/returnFromOptimizeModel wrapper on warm unscaled
+    // re-solves.  Self-guarding: falls back to warm-fast if any precondition
+    // is unmet.
+    static const bool _lean = std::getenv("HBS_LEAN_RESOLVE") != nullptr;
     const double _ts = (_slvprof && node_resolve_active_) ? mipsolver.timer_.read() : 0.0;
     // Resident node-LP fast lane: only for genuine node re-solves (not root /
     // heuristic / probe), where the LP is warm and unscaled.
     if (_resident && node_resolve_active_)
-      callstatus = lpsolver.optimizeLpNodeWarmFast();
+      callstatus = _lean ? lpsolver.optimizeLpNodeLean()
+                         : lpsolver.optimizeLpNodeWarmFast();
     else
       callstatus = lpsolver.optimizeLp();
     if (_slvprof && node_resolve_active_)

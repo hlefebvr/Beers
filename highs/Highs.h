@@ -1431,6 +1431,15 @@ class Highs {
   // safe to call.
   HighsStatus optimizeLpNodeWarmFast();
 
+  // Leaner warm node-LP re-solve (opt-in via HBS_LEAN_RESOLVE): for a warm,
+  // unscaled re-solve with NO scale factors at all, replicate only the
+  // unscaled branch of solveLpSimplex inline (moveLp + ekk.solve() + copyout),
+  // bypassing the diffuse per-call bookkeeping of solveLp / solveLpSimplex
+  // setup+teardown and returnFromOptimizeModel.  Falls back to
+  // optimizeLpNodeWarmFast() whenever any precondition is unmet, so it is
+  // always safe to call.  Populates exactly the state HighsLpRelaxation reads.
+  HighsStatus optimizeLpNodeLean();
+
   const HighsSimplexStats& getSimplexStats() const {
     return ekk_instance_.getSimplexStats();
   }
