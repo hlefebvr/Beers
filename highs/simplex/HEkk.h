@@ -392,6 +392,25 @@ class HEkk {
   // (dense_commit_mode_ false) the kernel never writes back (unchanged step-2).
   bool dense_commit_mode_ = false;
   bool dense_committed_ = false;
+
+  // STEP 5a: persistent, basis-tagged dense B^{-1} cache. In DFS B&B a child
+  // node inherits the parent's basis set (only bounds change), so B^{-1} is
+  // bit-for-bit identical parent->child (design_numerics.md §2.1). Caching it
+  // lets consecutive fired nodes SKIP the O(m^3) Gauss-Jordan re-inversion.
+  //   dense_binv_cache_ : the m*m inverse, SAME column-major layout as the
+  //                       kernel's working Binv (Binv[i + k*m] = (B^-1)_{i,k}).
+  //   dense_binv_basis_ : the basicIndex_ this cache was built for = its
+  //                       VALIDITY TAG. Reuse only when the current node's
+  //                       basicIndex EXACTLY equals this tag.
+  //   dense_binv_valid_ : slot holds a usable inverse.
+  // Soundness: reuse is gated by an exact element-wise tag compare AND an
+  // always-on entry cross-check (xB from cached Binv vs info_.baseValue_,
+  // which HiGHS's initialiseForSolve re-factored INDEPENDENTLY this node). A
+  // stale/drifted cache is caught by that cross-check and rebuilt. Single slot
+  // (last basis); no LRU until measured to underperform.
+  std::vector<double> dense_binv_cache_;
+  std::vector<HighsInt> dense_binv_basis_;
+  bool dense_binv_valid_ = false;
   double computeDualForTableauColumn(const HighsInt iVar,
                                      const HVector& tableau_column) const;
   bool reinvertOnNumericalTrouble(const std::string method_name,

@@ -40,9 +40,11 @@
  */
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <utility>
 #include <vector>
 
@@ -61,6 +63,9 @@ constexpr int kDenseBail = 0;
 
 // Verbose shadow logging (print a per-node line) when set.
 const bool g_dense_verbose = std::getenv("HBS_DENSE_KERNEL_VERBOSE") != nullptr;
+// STEP 5a A/B: force every node to MISS the B^{-1} cache (always Gauss-Jordan).
+// Isolates the Gauss-Jordan cost so we can measure the cache's real payoff.
+const bool g_dense_nocache = std::getenv("HBS_DENSE_NO_BINV_CACHE") != nullptr;
 
 // Aggregate shadow counters, dumped once at process exit.
 long g_dense_fired = 0;         // predicate true + kernel run
@@ -88,6 +93,21 @@ long g_dense_bail_accuracy = 0;
 long g_dense_bail_dualinf = 0;
 // Pivot-count histogram: [0],[1],[2],[3],[4],[5-9],[10-19],[20+].
 long g_dense_pivhist[8] = {0};
+// STEP 5a B^{-1} cache health.
+long g_dense_cache_hit = 0;     // tag matched -> memcpy, skipped Gauss-Jordan
+long g_dense_cache_miss = 0;    // tag mismatch/empty/size -> Gauss-Jordan
+long g_dense_cache_drift = 0;   // hit but cross-check failed -> rebuilt+retried
+long g_dense_cache_bail = 0;    // rebuild-after-drift still failed cross-check
+long g_dense_cache_store = 0;   // stored a fresh inverse into the slot
+// Coarse timers (seconds): total kernel wall vs the Gauss-Jordan rebuild.
+double g_dense_kernel_secs = 0.0;
+double g_dense_gj_secs = 0.0;
+long g_dense_gj_calls = 0;
+inline double denseNow() {
+  return std::chrono::duration<double>(
+             std::chrono::steady_clock::now().time_since_epoch())
+      .count();
+}
 // Soft primal-difference stats over matched-optimal nodes.
 double g_dense_primaldiff_max = 0.0;
 double g_dense_primaldiff_sum = 0.0;
@@ -148,6 +168,25 @@ void denseShadowSummary() {
                g_dense_pivhist[0], g_dense_pivhist[1], g_dense_pivhist[2],
                g_dense_pivhist[3], g_dense_pivhist[4], g_dense_pivhist[5],
                g_dense_pivhist[6], g_dense_pivhist[7]);
+  {
+    const long lookups = g_dense_cache_hit + g_dense_cache_miss;
+    const double hit_rate =
+        lookups ? 100.0 * (double)g_dense_cache_hit / (double)lookups : 0.0;
+    std::fprintf(stderr,
+                 "[dense-kernel] BINV-CACHE hit=%ld miss=%ld hit_rate=%.1f%% "
+                 "drift_rebuild=%ld drift_bail=%ld store=%ld\n",
+                 g_dense_cache_hit, g_dense_cache_miss, hit_rate,
+                 g_dense_cache_drift, g_dense_cache_bail, g_dense_cache_store);
+    const double gj_pct =
+        g_dense_kernel_secs > 0.0
+            ? 100.0 * g_dense_gj_secs / g_dense_kernel_secs
+            : 0.0;
+    std::fprintf(stderr,
+                 "[dense-kernel] TIMING kernel=%.3fs gauss_jordan=%.3fs "
+                 "(%.1f%% of kernel, %ld rebuilds) rest=%.3fs\n",
+                 g_dense_kernel_secs, g_dense_gj_secs, gj_pct, g_dense_gj_calls,
+                 g_dense_kernel_secs - g_dense_gj_secs);
+  }
   const double avg =
       g_dense_primaldiff_n
           ? g_dense_primaldiff_sum / (double)g_dense_primaldiff_n
@@ -231,6 +270,11 @@ int HEkk::denseNodeResolveShadow() {
   const HighsInt m = num_row;
   if (m == 0) return kDenseBail;
   g_dense_fired++;
+  // Total kernel wall (all return paths) via RAII, to size Gauss-Jordan vs rest.
+  struct KernelTimer {
+    double t0;
+    ~KernelTimer() { g_dense_kernel_secs += denseNow() - t0; }
+  } _kt{denseNow()};
   // Clear any stash left pending by a prior node whose full solve took an early
   // (error) return before denseShadowCompare ran -- only a definitive verdict
   // below re-arms it, so a bail cannot leave a stale result to be compared.
@@ -323,6 +367,8 @@ int HEkk::denseNodeResolveShadow() {
     return Binv[i + static_cast<size_t>(k) * m];
   };
   auto rebuildBinv = [&]() -> bool {
+    const double _gj_t0 = denseNow();
+    g_dense_gj_calls++;
     std::fill(Bmat.begin(), Bmat.end(), 0.0);
     for (HighsInt k = 0; k < m; k++) {
       const HighsInt v = basicIndex[k];
@@ -346,7 +392,10 @@ int HEkk::denseNodeResolveShadow() {
           best = i;
         }
       }
-      if (best_mag < tol_pivot) return false;  // singular
+      if (best_mag < tol_pivot) {
+        g_dense_gj_secs += denseNow() - _gj_t0;
+        return false;  // singular
+      }
       if (best != col) {
         for (HighsInt k = 0; k < m; k++) {
           std::swap(Bat(col, k), Bat(best, k));
@@ -368,12 +417,48 @@ int HEkk::denseNodeResolveShadow() {
         }
       }
     }
+    g_dense_gj_secs += denseNow() - _gj_t0;
     return true;
   };
-  if (!rebuildBinv()) {
-    g_dense_singular++;
-    g_dense_bail_loop++;
-    return kDenseBail;
+  // STEP 5a: try to reuse the cached parent B^{-1} instead of re-inverting.
+  // The cache is trustworthy ONLY when the current basis EXACTLY equals the
+  // tag it was built for: same basis SET + same working matrix (guaranteed by
+  // the applicability predicate: no cuts/cols added, unscaled, colwise) =>
+  // B^{-1} is bit-for-bit the parent's (design_numerics.md §2.1). The tag
+  // compare is therefore SUFFICIENT for soundness of the reuse decision -- a
+  // full-solver pivot, a restart, a different subtree, or an LP dimension
+  // change all leave the current basicIndex != the stored tag (or the size
+  // check below trips), forcing a rebuild. As a second, always-on safety net,
+  // the entry cross-check further downstream verifies the (cached) Binv
+  // reproduces info_.baseValue_/workDual_, which HiGHS re-factored INDEPENDENTLY
+  // this node; a drifted cache is caught there and rebuilt.
+  bool used_cache = false;
+  if (!g_dense_nocache && dense_binv_valid_ &&
+      (HighsInt)dense_binv_basis_.size() == m &&
+      (HighsInt)dense_binv_cache_.size() == static_cast<size_t>(m) * m) {
+    bool tag_match = true;
+    for (HighsInt k = 0; k < m; k++) {
+      if (dense_binv_basis_[k] != basicIndex[k]) {
+        tag_match = false;
+        break;
+      }
+    }
+    if (tag_match) {
+      std::memcpy(Binv.data(), dense_binv_cache_.data(),
+                  sizeof(double) * static_cast<size_t>(m) * m);
+      used_cache = true;
+      g_dense_cache_hit++;
+    }
+  }
+  if (!used_cache) {
+    g_dense_cache_miss++;
+    // Size mismatch (LP changed) or stale slot: invalidate + rebuild.
+    dense_binv_valid_ = false;
+    if (!rebuildBinv()) {
+      g_dense_singular++;
+      g_dense_bail_loop++;
+      return kDenseBail;
+    }
   }
 
   // --------------------------------------------------------------------------
@@ -432,6 +517,20 @@ int HEkk::denseNodeResolveShadow() {
     }
   };
 
+  // STEP 5a: stash the current working B^{-1} into the persistent cache, tagged
+  // by the current scratch basicIndex. Called ONLY at a genuine terminal
+  // verdict (OPTIMAL / PRIMAL_INFEASIBLE), where Binv corresponds exactly to
+  // basicIndex, so the child node -- which inherits this basis and only changes
+  // bounds -- hits the cache and skips the O(m^3) rebuild.
+  auto storeBinvCache = [&]() {
+    const size_t sz = static_cast<size_t>(m) * m;
+    if (dense_binv_cache_.size() != sz) dense_binv_cache_.resize(sz);
+    std::memcpy(dense_binv_cache_.data(), Binv.data(), sizeof(double) * sz);
+    dense_binv_basis_.assign(basicIndex.begin(), basicIndex.begin() + m);
+    dense_binv_valid_ = true;
+    g_dense_cache_store++;
+  };
+
   // Accuracy alarm: max |(B x_B) - b_hat| using the TRUE basic columns (not
   // Binv), so it detects eta-update drift that the FTRAN/BTRAN pivot cross-check
   // cannot (that check reads one Binv two ways and agrees even if Binv is
@@ -464,12 +563,35 @@ int HEkk::denseNodeResolveShadow() {
 
   // Entry cross-check vs HiGHS-populated arrays (proves conventions intact).
   const double kEntryTol = 1e-6;
-  double entry_worst = 0.0;
-  for (HighsInt i = 0; i < m; i++)
-    entry_worst = std::max(entry_worst, std::fabs(xB[i] - info_.baseValue_[i]));
-  for (HighsInt v = 0; v < num_tot; v++) {
-    if (!nbFlag[v]) continue;
-    entry_worst = std::max(entry_worst, std::fabs(dj[v] - info_.workDual_[v]));
+  auto entryCrossCheck = [&]() -> double {
+    double worst = 0.0;
+    for (HighsInt i = 0; i < m; i++)
+      worst = std::max(worst, std::fabs(xB[i] - info_.baseValue_[i]));
+    for (HighsInt v = 0; v < num_tot; v++) {
+      if (!nbFlag[v]) continue;
+      worst = std::max(worst, std::fabs(dj[v] - info_.workDual_[v]));
+    }
+    return worst;
+  };
+  double entry_worst = entryCrossCheck();
+  // STEP 5a drift guard: a cache reuse whose cross-check fails means the cached
+  // B^{-1} has drifted numerically relative to HiGHS's fresh factorization for
+  // this node. Do NOT trust it -- rebuild from scratch (Gauss-Jordan) and
+  // re-cross-check. If it STILL fails, the divergence is not a stale cache
+  // (conventions/factorization problem) -> bail to the full solver.
+  if (entry_worst > kEntryTol && used_cache) {
+    g_dense_cache_drift++;
+    dense_binv_valid_ = false;  // slot is bad; drop it
+    if (!rebuildBinv()) {
+      g_dense_singular++;
+      g_dense_bail_loop++;
+      return kDenseBail;
+    }
+    used_cache = false;
+    recomputePrimal();
+    recomputeDual();
+    entry_worst = entryCrossCheck();
+    if (entry_worst > kEntryTol) g_dense_cache_bail++;
   }
   if (entry_worst > kEntryTol) {
     std::fprintf(stderr,
@@ -876,6 +998,14 @@ int HEkk::denseNodeResolveShadow() {
   // --------------------------------------------------------------------------
   // Termination bookkeeping + stash.
   // --------------------------------------------------------------------------
+  // STEP 5a: genuine terminal verdict (all bails already returned above). Binv
+  // matches basicIndex for both OPTIMAL and PRIMAL_INFEASIBLE -> cache it so the
+  // child node reuses it. In commit mode basis_.basicIndex_ is written to this
+  // same basicIndex (OPTIMAL) or left as the parent basis (infeasible fathom),
+  // so the next node's entry basis matches this tag. In shadow mode the full
+  // solver overwrites the basis, so the tag simply won't match next node (a
+  // harmless miss) -- caching is still correct, just rarely hit.
+  storeBinvCache();
   g_dense_pivhist[pivotBucket((int)pivots)]++;
   dense_shadow_pivots_ = (int)pivots;
 
