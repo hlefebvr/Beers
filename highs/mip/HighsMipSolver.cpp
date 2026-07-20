@@ -1600,6 +1600,20 @@ void HighsMipSolver::cleanupSolve() {
         std::cout << "[node-profile]   of pivot+cleanup: dualRebuild="
                   << (1e3 * rb / hkc) << "ms  true-pivot-loop="
                   << (1e3 * (hk - ri - rb) / hkc) << "ms/ekk-call\n";
+        // Per-iteration dual-simplex phase breakdown (locates the hotspot).
+        extern double hekk_it_chuzr_global, hekk_it_chuzc_global,
+            hekk_it_ftran_global, hekk_it_dual_global, hekk_it_primal_global,
+            hekk_it_pivots_global;
+        extern int64_t hekk_it_count_global;
+        const int64_t itc = hekk_it_count_global ? hekk_it_count_global : 1;
+        std::cout << "[node-profile]   per-iterate us (over " << itc
+                  << " iters): chuzr=" << (1e6 * hekk_it_chuzr_global / itc)
+                  << " chuzc[btran+price+ratio]=" << (1e6 * hekk_it_chuzc_global / itc)
+                  << " ftran=" << (1e6 * hekk_it_ftran_global / itc)
+                  << " dual=" << (1e6 * hekk_it_dual_global / itc)
+                  << " primal=" << (1e6 * hekk_it_primal_global / itc)
+                  << " pivots[factor-upd]=" << (1e6 * hekk_it_pivots_global / itc)
+                  << "\n";
       }
     }
     std::cout << "[node-profile] nodes=" << n << "  entry-propagate=" << p

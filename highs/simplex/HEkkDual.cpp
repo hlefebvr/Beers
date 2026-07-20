@@ -1251,13 +1251,28 @@ void HEkkDual::iterate() {
     }
   }
 
+  // Per-phase profiling accumulators (HBS_NODE_PROFILE), extern in HEkk.cpp.
+  extern double hekk_it_chuzr_global, hekk_it_chuzc_global, hekk_it_ftran_global,
+      hekk_it_dual_global, hekk_it_primal_global, hekk_it_pivots_global;
+  extern int64_t hekk_it_count_global;
+  static const bool _it_prof = std::getenv("HBS_NODE_PROFILE") != nullptr;
+  auto _it_now = [] {
+    return std::chrono::duration<double>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+  };
+  double _it_t = _it_prof ? _it_now() : 0.0;
+  if (_it_prof) hekk_it_count_global++;
+
   analysis->simplexTimerStart(IterateChuzrClock);
   chooseRow();
   analysis->simplexTimerStop(IterateChuzrClock);
+  if (_it_prof) { const double n = _it_now(); hekk_it_chuzr_global += n - _it_t; _it_t = n; }
 
   analysis->simplexTimerStart(IterateChuzcClock);
   chooseColumn(&row_ep);
   analysis->simplexTimerStop(IterateChuzcClock);
+  if (_it_prof) { const double n = _it_now(); hekk_it_chuzc_global += n - _it_t; _it_t = n; }
 
   if (isBadBasisChange()) return;
 
@@ -1271,6 +1286,7 @@ void HEkkDual::iterate() {
   if (edge_weight_mode == EdgeWeightMode::kSteepestEdge)
     updateFtranDSE(&row_ep);
   analysis->simplexTimerStop(IterateFtranClock);
+  if (_it_prof) { const double n = _it_now(); hekk_it_ftran_global += n - _it_t; _it_t = n; }
 
   // updateVerify() Checks row-wise pivot against column-wise pivot for
   // numerical trouble
@@ -1282,6 +1298,7 @@ void HEkkDual::iterate() {
   analysis->simplexTimerStart(IterateDualClock);
   updateDual();
   analysis->simplexTimerStop(IterateDualClock);
+  if (_it_prof) { const double n = _it_now(); hekk_it_dual_global += n - _it_t; _it_t = n; }
 
   //  debugUpdatedObjectiveValue(ekk_instance_, algorithm, solve_phase, "Before
   //  updatePrimal");
@@ -1289,6 +1306,7 @@ void HEkkDual::iterate() {
   analysis->simplexTimerStart(IteratePrimalClock);
   updatePrimal(&row_ep);
   analysis->simplexTimerStop(IteratePrimalClock);
+  if (_it_prof) { const double n = _it_now(); hekk_it_primal_global += n - _it_t; _it_t = n; }
   // After primal update in dual simplex the primal objective value is not known
   ekk_instance_.status_.has_primal_objective_value = false;
   //  debugUpdatedObjectiveValue(ekk_instance_, algorithm, solve_phase, "After
@@ -1302,6 +1320,7 @@ void HEkkDual::iterate() {
   analysis->simplexTimerStart(IteratePivotsClock);
   updatePivots();
   analysis->simplexTimerStop(IteratePivotsClock);
+  if (_it_prof) { const double n = _it_now(); hekk_it_pivots_global += n - _it_t; _it_t = n; }
 
   if (new_devex_framework) {
     // Initialise new Devex framework

@@ -32,6 +32,15 @@ int64_t hekk_solve_calls_global = 0;
 double hekk_reinit_time_global = 0.0;  // entry -> just before strategy dispatch
 double hekk_pivot_time_global = 0.0;   // the HEkkDual/Primal::solve() call
 double hekk_rebuild_time_global = 0.0;  // HEkkDual::rebuild() (per-phase setup)
+// Per-iteration dual-simplex phase breakdown (HBS_NODE_PROFILE), accumulated
+// across all HEkkDual::iterate() calls to locate the per-pivot hotspot.
+double hekk_it_chuzr_global = 0.0;   // chooseRow (CHUZR)
+double hekk_it_chuzc_global = 0.0;   // chooseColumn (BTRAN + PRICE + ratio test)
+double hekk_it_ftran_global = 0.0;   // updateFtranBFRT + updateFtran + FtranDSE
+double hekk_it_dual_global = 0.0;    // updateDual
+double hekk_it_primal_global = 0.0;  // updatePrimal (+ edge-weight update)
+double hekk_it_pivots_global = 0.0;  // updatePivots (basis + factor update)
+int64_t hekk_it_count_global = 0;    // number of iterate() calls
 static const bool g_ekk_prof = std::getenv("HBS_NODE_PROFILE") != nullptr;
 static inline double ekk_now() {
   return std::chrono::duration<double>(
