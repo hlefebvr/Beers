@@ -21,6 +21,41 @@
 #include "simplex/HSimplexReport.h"
 #include "simplex/SimplexTimer.h"
 
+#include <chrono>
+#include <cstdlib>
+
+// Diagnostic: time spent inside HEkk::solve() itself (all exits), to split the
+// per-node-LP cost into HEkk-solve vs the surrounding optimizeLp wrapper +
+// moveLp round-trip + solution copy-out.  Gated by HBS_NODE_PROFILE.
+double hekk_solve_time_global = 0.0;
+int64_t hekk_solve_calls_global = 0;
+double hekk_reinit_time_global = 0.0;  // entry -> just before strategy dispatch
+double hekk_pivot_time_global = 0.0;   // the HEkkDual/Primal::solve() call
+double hekk_rebuild_time_global = 0.0;  // HEkkDual::rebuild() (per-phase setup)
+static const bool g_ekk_prof = std::getenv("HBS_NODE_PROFILE") != nullptr;
+static inline double ekk_now() {
+  return std::chrono::duration<double>(
+             std::chrono::steady_clock::now().time_since_epoch())
+      .count();
+}
+namespace {
+struct EkkSolveTimer {
+  std::chrono::steady_clock::time_point t0;
+  bool on;
+  EkkSolveTimer() : on(std::getenv("HBS_NODE_PROFILE") != nullptr) {
+    if (on) t0 = std::chrono::steady_clock::now();
+  }
+  ~EkkSolveTimer() {
+    if (on) {
+      hekk_solve_time_global +=
+          std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
+              .count();
+      hekk_solve_calls_global += 1;
+    }
+  }
+};
+}  // namespace
+
 using std::fabs;
 using std::max;
 using std::min;
@@ -1026,6 +1061,8 @@ HighsStatus HEkk::unpermute() {
 }
 
 HighsStatus HEkk::solve(const bool force_phase2) {
+  EkkSolveTimer _ekk_solve_timer;
+  const double _ekk_reinit_t0 = g_ekk_prof ? ekk_now() : 0.0;
   debugInitialise();
 
   initialiseAnalysis();
@@ -1074,6 +1111,8 @@ HighsStatus HEkk::solve(const bool force_phase2) {
 
   chooseSimplexStrategyThreads(*options_, info_);
   HighsInt& simplex_strategy = info_.simplex_strategy;
+
+  if (g_ekk_prof) hekk_reinit_time_global += ekk_now() - _ekk_reinit_t0;
 
   // Initial solve according to strategy
   if (simplex_strategy == kSimplexStrategyPrimal) {

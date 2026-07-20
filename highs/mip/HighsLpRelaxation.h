@@ -117,6 +117,7 @@ class HighsLpRelaxation {
   // itself and replaces the warm basis wholesale; "no valid bound" is the
   // correct probe semantics for a limit-out.
   bool allow_recovery_resolve_ = true;
+  bool node_resolve_active_ = false;  // true only inside resolveLp's run() call
 
   void storeDualInfProof();
 

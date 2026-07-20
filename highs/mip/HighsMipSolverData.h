@@ -340,6 +340,15 @@ struct HighsMipSolverData {
   double node_prop_time_ = 0.0;
   double node_lp_time_ = 0.0;
   int64_t node_eval_count_ = 0;
+  // Direct per-LP-call profiling (HBS_NODE_PROFILE): number of node LP resolves
+  // and the LP iterations they consumed, to report ms/call, iters/call, ms/iter.
+  int64_t node_lp_calls_ = 0;
+  int64_t node_lp_iters_ = 0;
+  int64_t node_lp_iter_hist_[8] = {0, 0, 0, 0, 0, 0, 0, 0};  // 0,1,2,3,4-7,8-15,16-31,32+
+  // Sub-split of resolveLp wall (HBS_NODE_PROFILE): flushDomain, the raw
+  // optimizeLp solve, and (by subtraction) post-solve extraction.
+  double node_lp_flush_time_ = 0.0;
+  double node_lp_solve_time_ = 0.0;
   // Yield of the entry propagation: bound changes it derives, and how often it
   // detects infeasibility (pruning the node before the LP solve). Low yield +
   // high time => the dense FBBT is mostly redundant re-derivation.

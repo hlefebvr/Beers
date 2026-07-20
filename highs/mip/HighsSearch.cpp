@@ -960,8 +960,15 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
     const double _lp_t0 =
         node_profile && !inheuristic ? mipsolver.timer_.read() : 0.0;
     HighsLpRelaxation::Status status = lp->resolveLp(&localdom);
-    if (node_profile && !inheuristic)
+    if (node_profile && !inheuristic) {
       mipsolver.mipdata_->node_lp_time_ += mipsolver.timer_.read() - _lp_t0;
+      mipsolver.mipdata_->node_lp_calls_ += 1;
+      const int64_t _it = lp->getNumLpIterations() - oldnumiters;
+      mipsolver.mipdata_->node_lp_iters_ += _it;
+      int _b = _it <= 0 ? 0 : _it == 1 ? 1 : _it == 2 ? 2 : _it == 3 ? 3
+               : _it <= 7 ? 4 : _it <= 15 ? 5 : _it <= 31 ? 6 : 7;
+      mipsolver.mipdata_->node_lp_iter_hist_[_b] += 1;
+    }
     lpiterations += lp->getNumLpIterations() - oldnumiters;
 
     currnode.lower_bound =

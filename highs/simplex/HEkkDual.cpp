@@ -12,8 +12,10 @@
 
 #include <algorithm>
 #include <cassert>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <iostream>
 #include <set>
@@ -1041,6 +1043,21 @@ void HEkkDual::solvePhase2() {
 }
 
 void HEkkDual::rebuild() {
+  extern double hekk_rebuild_time_global;
+  static const bool _rb_prof = std::getenv("HBS_NODE_PROFILE") != nullptr;
+  struct RbTimer {
+    bool on;
+    std::chrono::steady_clock::time_point t0;
+    RbTimer(bool o) : on(o) {
+      if (on) t0 = std::chrono::steady_clock::now();
+    }
+    ~RbTimer() {
+      if (on)
+        hekk_rebuild_time_global +=
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
+                .count();
+    }
+  } _rb(_rb_prof);
   HighsSimplexInfo& info = ekk_instance_.info_;
   HighsSimplexStatus& status = ekk_instance_.status_;
   // Clear taboo flag from any bad basis changes
