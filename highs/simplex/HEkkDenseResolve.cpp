@@ -19,9 +19,12 @@
  *     against info_.baseValue_/workDual_ (proves conventions are intact); bails
  *     if they diverge;
  *   - runs a bound-flipping Harris dual simplex (Dantzig CHUZR) with an explicit
- *     eta-update of the dense B^{-1}, recomputing x_B and d FRESH from B^{-1}
- *     after every pivot so the loop is drift-free and only the DISCRETE choices
- *     (leaving row, entering col, flips, leaving bound) carry sign risk;
+ *     eta-update of the dense B^{-1}. STEP 5b: x_B and d are carried forward by
+ *     INCREMENTAL rank-1 updates each pivot (O(m)/O(n), reusing the pivot's
+ *     alpha_q FTRAN column and alpha_r pricing row); a from-scratch recompute
+ *     runs only (a) at termination (drift-free objective, §7), (b) on the
+ *     accuracy alarm, and (c) on the scheduled periodic refactor. A per-pivot
+ *     maxResidual() (K=1) validates B^{-1} so termination trusts it;
  *   - terminates OPTIMAL / PRIMAL_INFEASIBLE, or bails (iter cap, stall, small
  *     pivot, pivot-inconsistent, accuracy).
  *
@@ -66,6 +69,9 @@ const bool g_dense_verbose = std::getenv("HBS_DENSE_KERNEL_VERBOSE") != nullptr;
 // STEP 5a A/B: force every node to MISS the B^{-1} cache (always Gauss-Jordan).
 // Isolates the Gauss-Jordan cost so we can measure the cache's real payoff.
 const bool g_dense_nocache = std::getenv("HBS_DENSE_NO_BINV_CACHE") != nullptr;
+// STEP 5b dev cross-check: after each incremental x_B/d update, also run the
+// from-scratch recompute and print any disagreement (O(m^2), off by default).
+const bool g_dense_incr_check = std::getenv("HBS_DENSE_INCR_CHECK") != nullptr;
 
 // Aggregate shadow counters, dumped once at process exit.
 long g_dense_fired = 0;         // predicate true + kernel run
@@ -472,7 +478,7 @@ int HEkk::denseNodeResolveShadow() {
   std::vector<double> pi(m, 0.0);
   std::vector<double> cB(m, 0.0);
 
-  auto recomputePrimal = [&]() {
+  auto computeBhat = [&]() {
     std::fill(b_hat.begin(), b_hat.end(), 0.0);
     for (HighsInt v = 0; v < num_tot; v++) {
       if (!nbFlag[v]) continue;
@@ -485,6 +491,9 @@ int HEkk::denseNodeResolveShadow() {
         b_hat[v - num_col] -= xv;  // logical column +e_i
       }
     }
+  };
+  auto recomputePrimal = [&]() {
+    computeBhat();
     for (HighsInt i = 0; i < m; i++) {
       double s = 0.0;
       for (HighsInt k = 0; k < m; k++) s += Iat(i, k) * b_hat[k];
@@ -534,9 +543,12 @@ int HEkk::denseNodeResolveShadow() {
   // Accuracy alarm: max |(B x_B) - b_hat| using the TRUE basic columns (not
   // Binv), so it detects eta-update drift that the FTRAN/BTRAN pivot cross-check
   // cannot (that check reads one Binv two ways and agrees even if Binv is
-  // wrong). Call AFTER recomputePrimal (which populates b_hat/xB).
+  // wrong). STEP 5b: recompute b_hat from the CURRENT value[] first, since the
+  // incremental primal update no longer refreshes b_hat every pivot (only the
+  // scheduled/alarm recomputePrimal does). O(nnz) + O(nnz(B)) per call.
   std::vector<double> resid(m, 0.0);
   auto maxResidual = [&]() -> double {
+    computeBhat();
     std::fill(resid.begin(), resid.end(), 0.0);
     for (HighsInt k = 0; k < m; k++) {
       const HighsInt v = basicIndex[k];
@@ -609,10 +621,20 @@ int HEkk::denseNodeResolveShadow() {
   const HighsInt iter_cap = std::max<HighsInt>(50, 2 * m);
   const HighsInt stall_cap = std::min<HighsInt>(10, m);
   const HighsInt refactor_period = std::max<HighsInt>(1, std::min<HighsInt>(m, 16));
+  // STEP 5b: maxResidual() cadence. Default 1 (every pivot) so B^{-1} is
+  // validated at each pivot and termination trusts it directly. HBS_DENSE_RESID_K
+  // raises the cadence for measurement; when >1 a final maxResidual runs before
+  // an OPTIMAL verdict is accepted (below) so the drift-free objective (§7) is
+  // preserved regardless of cadence.
+  HighsInt resid_k = 1;
+  if (const char* e = std::getenv("HBS_DENSE_RESID_K")) {
+    resid_k = std::max<HighsInt>(1, std::atoi(e));
+  }
 
   std::vector<double> rho(m, 0.0);
   std::vector<double> alpha_r(num_tot, 0.0);  // pricing row over nonbasics
   std::vector<double> alpha_q(m, 0.0);        // FTRAN entering column
+  std::vector<double> flipRHS(m, 0.0);        // STEP 5b: combined bound-flip RHS
   // Candidate list for the ratio test: (var, alpha_adj>0, move_used).
   struct Cand {
     HighsInt v;
@@ -837,19 +859,70 @@ int HEkk::denseNodeResolveShadow() {
       break;
     }
 
-    // ---- Apply bound flips (candidates in groups before the break group) ----
+    // ---- INCREMENTAL UPDATES (STEP 5b) --------------------------------------
+    // Replace the per-pivot from-scratch recomputePrimal()+recomputeDual()
+    // (each O(m^2)) with rank-1 updates reusing alpha_q (FTRAN column) and
+    // alpha_r (pricing row) already computed for THIS pivot. Both use the
+    // CURRENT (pre-eta) B^{-1}, so they run before the eta-update. A full
+    // from-scratch recompute is kept ONLY (a) at termination (below), (b) on
+    // the accuracy alarm, and (c) on the scheduled periodic refactor. A sign or
+    // index bug here surfaces as a shadow OBJECTIVE MISMATCH.
+
+    // (1) Bound flips. Each flipped nonbasic v moves by delta_v to its other
+    // bound, perturbing b_hat by -a_v*delta_v and hence x_B by -Binv*a_v*delta_v.
+    // Accumulate the combined flip RHS (sum of a_v*delta_v) and, if any flip
+    // occurred, apply one matvec with the current (pre-eta) B^{-1}.
+    bool any_flip = false;
     if (theta_dual != 0.0) {
+      std::fill(flipRHS.begin(), flipRHS.end(), 0.0);
       for (HighsInt i = 0; i < group[breakGroup]; i++) {
         const HighsInt v = cand[i].v;
         const int8_t mv = cand[i].move;
-        double rng = U[v] - L[v];
         if (isPlusInf(U[v]) || isMinusInf(L[v])) continue;  // unflippable
-        value[v] += mv * rng;         // move to the other bound
+        const double delta_v = mv * (U[v] - L[v]);
+        value[v] += delta_v;  // move to the other bound
         nbMove[v] = static_cast<int8_t>(-mv);
+        if (v < num_col) {
+          for (HighsInt el = Astart[v]; el < Astart[v + 1]; el++)
+            flipRHS[Aindex[el]] += Avalue[el] * delta_v;
+        } else {
+          flipRHS[v - num_col] += delta_v;  // logical column +e_i
+        }
+        any_flip = true;
+      }
+      if (any_flip) {
+        for (HighsInt i = 0; i < m; i++) {
+          double s = 0.0;
+          for (HighsInt k = 0; k < m; k++) s += Iat(i, k) * flipRHS[k];
+          xB[i] -= s;  // x_B -= B^{-1} * flipRHS
+        }
       }
     }
 
-    // ---- Basis change: p leaves to its violated bound, q enters at row r ----
+    // (2) Primal step of the entering variable q. After flips, drive the
+    // residual violation at row r to the leaving bound: with x_B[r] shifting by
+    // -alpha_col*dxq, set x_B[r] - alpha_col*dxq = target => dxq =
+    // (x_B[r]-target)/alpha_col. Every basic shifts by -alpha_q[i]*dxq; row r
+    // then holds q's new value (q enters), and p leaves to its bound.
+    const double residual_delta = xB[r] - target;
+    const double dxq = residual_delta / alpha_col;
+    for (HighsInt i = 0; i < m; i++) xB[i] -= alpha_q[i] * dxq;
+    const double q_new_value = value[q] + dxq;
+    xB[r] = q_new_value;
+
+    // (3) Dual step along the pivot row: theta_d = d_q/alpha_pivot; every
+    // nonbasic d_j -= theta_d*alpha_r[j]; the entering d_q -> 0 and the leaving
+    // d_p -> -theta_d. (Flips do NOT change d -- it depends only on the basis.)
+    // Use the pricing-row pivot workAlpha (= alpha_r[q]) so d_q cancels exactly.
+    const double theta_d = dj[q] / workAlpha;
+    for (HighsInt v = 0; v < num_tot; v++) {
+      if (!nbFlag[v]) continue;  // OLD nonbasic set: includes q, excludes p
+      dj[v] -= theta_d * alpha_r[v];
+    }
+    dj[q] = 0.0;       // entering variable is basic now
+    dj[p] = -theta_d;  // leaving variable's new reduced cost
+
+    // (4) Basis change: p leaves to its violated bound, q enters at row r.
     nbFlag[p] = kNonbasicFlagTrue;
     value[p] = target;
     if (L[p] == U[p]) {
@@ -862,6 +935,8 @@ int HEkk::denseNodeResolveShadow() {
     nbFlag[q] = kNonbasicFlagFalse;
     nbMove[q] = kNonbasicMoveZe;
     basicIndex[r] = q;
+    // Sync value[] for all basics (basicIndex[r]==q now maps to xB[r]).
+    for (HighsInt i = 0; i < m; i++) value[basicIndex[i]] = xB[i];
 
     // ---- Eta-update of dense B^{-1} (§3.6d): Gauss-Jordan on pivot column ----
     const double inv_piv = 1.0 / alpha_col;
@@ -875,29 +950,52 @@ int HEkk::denseNodeResolveShadow() {
 
     pivots++;
 
-    // ---- Drift-free recompute of x_B and d from the updated B^{-1} ----
-    recomputePrimal();
+    // ---- Dev cross-check: compare incremental x_B/d against a from-scratch
+    // recompute (guarded, O(m^2), off by default). Restores the incremental
+    // state afterward so the run under test remains incremental-only. ----
+    if (g_dense_incr_check) {
+      std::vector<double> xB_save(xB), dj_save(dj), val_save(value);
+      recomputePrimal();
+      recomputeDual();
+      double pd = 0.0, dd = 0.0;
+      for (HighsInt i = 0; i < m; i++)
+        pd = std::max(pd, std::fabs(xB[i] - xB_save[i]));
+      for (HighsInt v = 0; v < num_tot; v++)
+        dd = std::max(dd, std::fabs(dj[v] - dj_save[v]));
+      if (pd > 1e-7 || dd > 1e-7)
+        std::fprintf(stderr,
+                     "[dense-kernel] INCR-CHECK pivot=%d primal_diff=%.3e "
+                     "dual_diff=%.3e\n",
+                     (int)pivots, pd, dd);
+      xB = xB_save;
+      dj = dj_save;
+      value = val_save;
+    }
 
     // ---- Accuracy alarm / scheduled refactor (§4.5) ----
     // The eta-update accumulates round-off that neither the pivot cross-check
-    // nor a Binv-vs-Binv recompute can see. Refactor B^{-1} from scratch when
-    // the true residual is too large or on a periodic schedule, then recompute.
+    // nor a Binv-vs-Binv recompute can see. maxResidual() recomputes b_hat and
+    // checks ||B x_B - b_hat|| against the TRUE basic columns; STEP 5b runs it
+    // EVERY pivot (cadence K=1) so B^{-1} is validated at the last pivot before
+    // the loop-top optimality test trusts it -- termination then does a
+    // from-scratch recompute on this validated B^{-1} (drift-free objective,
+    // §7). On the alarm or the periodic schedule, refactor B^{-1} and recompute
+    // x_B/d fresh, which also resets any incremental drift.
     const double kResidTol = 1e-9;
-    bool refactored = false;
-    if (maxResidual() > kResidTol || (pivots % refactor_period) == 0) {
+    const bool sched_refactor = (pivots % refactor_period) == 0;
+    const bool resid_due = sched_refactor || (pivots % resid_k) == 0;
+    if (resid_due && (sched_refactor || maxResidual() > kResidTol)) {
       if (!rebuildBinv()) {
         loop_bail_reason = 3;  // singular on refactor -> small-pivot family
         break;
       }
-      refactored = true;
       recomputePrimal();
       if (maxResidual() > kResidTol) {
         loop_bail_reason = 5;  // accuracy: residual survives a fresh factor
         break;
       }
+      recomputeDual();
     }
-    recomputeDual();
-    (void)refactored;
 
     // Dual-feasibility invariant check (a violation => a sign bug; bail).
     double dual_infeas = 0.0;
@@ -943,6 +1041,17 @@ int HEkk::denseNodeResolveShadow() {
   // not ~0 the dual bound is untrustworthy, so BAIL and let the full solver
   // produce the number B&B relies on.
   if (kernel_status == kStOptimal) {
+    // STEP 5b termination drift guard (§7). With resid_k>1 the last pivots may
+    // be un-validated; ensure the from-scratch recompute below runs on an
+    // accurate B^{-1} so the reported objective/dual bound is drift-free. With
+    // the default resid_k==1 the last pivot already validated B^{-1}, so this is
+    // skipped (zero regression). maxResidual() recomputes b_hat internally.
+    if (resid_k > 1 && maxResidual() > 1e-9) {
+      if (!rebuildBinv()) {
+        tallyLoopBail(g_dense_bail_accuracy);
+        return kDenseBail;
+      }
+    }
     recomputePrimal();
     recomputeDual();
     // Complementary-slackness gap = Σ (dual-infeasible viol)·range over ALL
