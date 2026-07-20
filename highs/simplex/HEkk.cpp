@@ -1744,6 +1744,22 @@ void HEkk::initialiseSimplexLpRandomVectors() {
   const HighsInt num_col = lp_.num_col_;
   const HighsInt num_tot = lp_.num_col_ + lp_.num_row_;
   if (!num_tot) return;
+  // Freeze across warm re-solves: these three vectors are only consumed as a
+  // fixed random perturbation / tie-break framework (numColPermutation_,
+  // numTotPermutation_, numTotRandomValue_).  They depend only on the LP
+  // dimensions, so once populated they remain a valid perturbation set for any
+  // same-dimension re-solve -- the dominant B&B node pattern, where regenerating
+  // them (two Fisher-Yates shuffles + num_tot fraction() draws) is pure fixed
+  // per-call overhead.  Reuse never affects the returned optimum (perturbation
+  // is cleaned up before the true objective is reported); it only fixes the
+  // pivot tie-break sequence across re-solves.  Opt out with HBS_NO_FROZEN_RANDVEC.
+  static const bool _freeze_randvec =
+      std::getenv("HBS_NO_FROZEN_RANDVEC") == nullptr;
+  if (_freeze_randvec &&
+      info_.numColPermutation_.size() == static_cast<size_t>(num_col) &&
+      info_.numTotPermutation_.size() == static_cast<size_t>(num_tot) &&
+      info_.numTotRandomValue_.size() == static_cast<size_t>(num_tot))
+    return;
   // Instantiate and (re-)initialise the random number generator
   //  HighsRandom random;
   HighsRandom& random = random_;
