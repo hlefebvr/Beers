@@ -384,6 +384,14 @@ class HEkk {
   double dense_shadow_dinf_ = 0.0;    // kernel final max dual infeasibility
   double dense_shadow_gap_ = 0.0;     // kernel final complementary-slackness gap
   vector<double> dense_shadow_colvalue_;  // kernel structural primal
+  // STEP 4 commit mode: when dense_commit_mode_ is set by the HEkk::solve hook
+  // (env HBS_DENSE_KERNEL_COMMIT), a kernel SUCCESS writes its result back into
+  // basis_/info_/model_status_ and sets dense_committed_, so the hook returns
+  // kOk and the full solver is skipped. On any bail dense_committed_ stays false
+  // and the full solver runs from the untouched warm state. In shadow mode
+  // (dense_commit_mode_ false) the kernel never writes back (unchanged step-2).
+  bool dense_commit_mode_ = false;
+  bool dense_committed_ = false;
   double computeDualForTableauColumn(const HighsInt iVar,
                                      const HVector& tableau_column) const;
   bool reinvertOnNumericalTrouble(const std::string method_name,

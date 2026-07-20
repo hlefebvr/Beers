@@ -236,6 +236,27 @@ int HEkk::denseNodeResolveShadow() {
   // below re-arms it, so a bail cannot leave a stale result to be compared.
   dense_shadow_pending_ = false;
 
+  // STEP 4 commit helper for a PRIMAL_INFEASIBLE verdict (M1/M3/B1). Writes only
+  // solver members (no scratch basis needed -- a fathomed infeasible node keeps
+  // the parent warm basis; the NEXT node re-factors from it). B1: rays already
+  // cleared so getDualRaySparse declines and storeDualInfProof emits no cut; the
+  // node is still fathomed by kInfeasible.
+  auto commitInfeasible = [&](HighsInt piv, double max_inf, double sum_inf,
+                              HighsInt num_inf) {
+    model_status_ = HighsModelStatus::kInfeasible;
+    info_.num_primal_infeasibilities = num_inf > 0 ? num_inf : 1;
+    info_.max_primal_infeasibility = max_inf > 0.0 ? max_inf : 1.0;
+    info_.sum_primal_infeasibilities =
+        sum_inf > 0.0 ? sum_inf : info_.max_primal_infeasibility;
+    info_.num_dual_infeasibilities = 0;
+    info_.max_dual_infeasibility = 0.0;
+    info_.sum_dual_infeasibilities = 0.0;
+    iteration_count_ += piv;
+    clearRayRecords();            // B1
+    invalidateBasisArtifacts();   // M1 (also clears rays); basicIndex_ untouched
+    dense_committed_ = true;
+  };
+
   const std::vector<HighsInt>& Astart = lp_.a_matrix_.start_;
   const std::vector<HighsInt>& Aindex = lp_.a_matrix_.index_;
   const std::vector<double>& Avalue = lp_.a_matrix_.value_;
@@ -260,12 +281,17 @@ int HEkk::denseNodeResolveShadow() {
   // --------------------------------------------------------------------------
   for (HighsInt v = 0; v < num_tot; v++) {
     if (L[v] > U[v] + tol_p) {
+      g_dense_infeas++;
+      g_dense_pivhist[0]++;
+      if (dense_commit_mode_) {
+        const double gap = L[v] - U[v];
+        commitInfeasible(0, gap, gap, 1);
+        return kDenseBail;
+      }
       dense_shadow_status_ = kStPrimalInfeas;
       dense_shadow_pivots_ = 0;
       dense_shadow_colvalue_.assign(num_col, 0.0);
       dense_shadow_pending_ = true;
-      g_dense_infeas++;
-      g_dense_pivhist[0]++;
       return kDenseBail;
     }
   }
@@ -854,10 +880,36 @@ int HEkk::denseNodeResolveShadow() {
   dense_shadow_pivots_ = (int)pivots;
 
   if (kernel_status == kStPrimalInfeas) {
+    g_dense_infeas++;
+    if (dense_commit_mode_) {
+      // Measure the primal infeasibility at the final (infeasible) basis, same
+      // form as computeSimplexPrimalInfeasible, so the committed info_ is honest.
+      double max_inf = 0.0, sum_inf = 0.0;
+      HighsInt num_inf = 0;
+      for (HighsInt i = 0; i < m; i++) {
+        const HighsInt p = basicIndex[i];
+        double viol = 0.0;
+        if (xB[i] < L[p] - tol_p)
+          viol = L[p] - xB[i];
+        else if (xB[i] > U[p] + tol_p)
+          viol = xB[i] - U[p];
+        if (viol > 0.0) {
+          if (viol > tol_p) num_inf++;
+          max_inf = std::max(max_inf, viol);
+          sum_inf += viol;
+        }
+      }
+      commitInfeasible((HighsInt)pivots, max_inf, sum_inf, num_inf);
+      if (g_dense_verbose)
+        std::fprintf(stderr,
+                     "[dense-kernel] node PRIMAL_INFEASIBLE (committed) "
+                     "pivots=%d\n",
+                     (int)pivots);
+      return kDenseBail;
+    }
     dense_shadow_status_ = kStPrimalInfeas;
     dense_shadow_colvalue_.assign(num_col, 0.0);
     dense_shadow_pending_ = true;
-    g_dense_infeas++;
     if (g_dense_verbose)
       std::fprintf(stderr, "[dense-kernel] node PRIMAL_INFEASIBLE pivots=%d\n",
                    (int)pivots);
@@ -870,12 +922,55 @@ int HEkk::denseNodeResolveShadow() {
   double obj = 0.0;
   for (HighsInt j = 0; j < num_col; j++) obj += lp_.col_cost_[j] * value[j];
   obj = obj * cost_scale_ + lp_.offset_;
+  g_dense_opt++;
+
+  if (dense_commit_mode_) {
+    // STEP 4 OPTIMAL writeback (M1/M3/B1). Consume the scratch state into the
+    // real solver members so the hook returns kOk and the full solver is
+    // skipped. recomputeDual() was last run in the §7 gap check above; run it
+    // once more so dj[] is exactly fresh for the workDual_ writeback (basic
+    // entries are 0).
+    recomputeDual();
+    // Basis (write basicIndex_ BEFORE invalidateBasisArtifacts per M1).
+    for (HighsInt k = 0; k < m; k++) basis_.basicIndex_[k] = basicIndex[k];
+    for (HighsInt v = 0; v < num_tot; v++) {
+      basis_.nonbasicFlag_[v] = nbFlag[v];
+      basis_.nonbasicMove_[v] = nbMove[v];
+    }
+    // Primal: basic row values (xB) and nonbasic seated values.
+    for (HighsInt i = 0; i < m; i++) info_.baseValue_[i] = xB[i];
+    for (HighsInt v = 0; v < num_tot; v++) info_.workValue_[v] = value[v];
+    // Duals: dj for all v (dj[basic]==0 from recomputeDual).
+    for (HighsInt v = 0; v < num_tot; v++) info_.workDual_[v] = dj[v];
+    // Objective: identical to computePrimalObjectiveValue (cost_scale_==1 and
+    // value[basic]==baseValue_ by precondition); dual==primal at optimality.
+    info_.primal_objective_value = obj;
+    info_.dual_objective_value = obj;
+    // Exactly feasible per M4: the §7 gap check bailed unless dual-clean, and
+    // CHUZR terminated only when primal-feasible to tol_p.
+    info_.num_primal_infeasibilities = 0;
+    info_.max_primal_infeasibility = 0.0;
+    info_.sum_primal_infeasibilities = 0.0;
+    info_.num_dual_infeasibilities = 0;
+    info_.max_dual_infeasibility = 0.0;
+    info_.sum_dual_infeasibilities = 0.0;
+    model_status_ = HighsModelStatus::kOptimal;
+    iteration_count_ += (HighsInt)pivots;
+    clearRayRecords();           // B1
+    invalidateBasisArtifacts();  // M1 -- keeps has_basis; next node re-factors
+    dense_committed_ = true;
+    if (g_dense_verbose)
+      std::fprintf(stderr,
+                   "[dense-kernel] node OPTIMAL (committed) pivots=%d "
+                   "obj=%.10g\n",
+                   (int)pivots, obj);
+    return kDenseBail;
+  }
 
   dense_shadow_status_ = kStOptimal;
   dense_shadow_obj_ = obj;
   dense_shadow_colvalue_.assign(value.begin(), value.begin() + num_col);
   dense_shadow_pending_ = true;
-  g_dense_opt++;
   if (g_dense_verbose)
     std::fprintf(stderr, "[dense-kernel] node OPTIMAL pivots=%d obj=%.10g\n",
                  (int)pivots, obj);

@@ -1096,12 +1096,23 @@ HighsStatus HEkk::solve(const bool force_phase2) {
   if (model_status_ == HighsModelStatus::kOptimal)
     return returnFromEkkSolve(HighsStatus::kOk);
 
-  // Dense small-LP warm-restart kernel, STEP 1: opt-in shadow only. Validates
-  // conventions against the populated info_ arrays, then always bails so the
-  // existing full solver runs. Never commits any state.
+  // Dense small-LP warm-restart kernel. STEP 2 shadow (HBS_DENSE_KERNEL):
+  // compute on scratch, stash, ALWAYS bail, compare to the full solve afterward.
+  // STEP 4 commit (HBS_DENSE_KERNEL_COMMIT): on a kernel SUCCESS write the result
+  // back into basis_/info_/model_status_ and return kOk here, skipping the full
+  // solver (mirrors the early-optimal exit at :1096-1097). Any kernel bail falls
+  // through to the full solver from the untouched warm state.
   {
     static const bool _dense_on = std::getenv("HBS_DENSE_KERNEL") != nullptr;
-    if (_dense_on && denseKernelApplicable()) denseNodeResolveShadow();
+    static const bool _dense_commit =
+        std::getenv("HBS_DENSE_KERNEL_COMMIT") != nullptr;
+    if ((_dense_on || _dense_commit) && denseKernelApplicable()) {
+      dense_commit_mode_ = _dense_commit;
+      dense_committed_ = false;
+      denseNodeResolveShadow();
+      if (_dense_commit && dense_committed_)
+        return returnFromEkkSolve(HighsStatus::kOk);
+    }
   }
 
   HighsStatus return_status = HighsStatus::kOk;
