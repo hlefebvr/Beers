@@ -41,6 +41,12 @@ double hekk_it_dual_global = 0.0;    // updateDual
 double hekk_it_primal_global = 0.0;  // updatePrimal (+ edge-weight update)
 double hekk_it_pivots_global = 0.0;  // updatePivots (basis + factor update)
 int64_t hekk_it_count_global = 0;    // number of iterate() calls
+// solveLpSimplex wrapper split (HBS_NODE_PROFILE): where the per-call
+// optimizeLp-minus-HEkk overhead goes -- moveLp in, solution/basis copyout, moveLp back.
+double hekk_wrap_movelp_global = 0.0;    // ekk_instance.moveLp(solver_object)
+double hekk_wrap_copyout_global = 0.0;   // getSolution() + getHighsBasis()
+double hekk_wrap_moveback_global = 0.0;  // incumbent_lp = std::move(ekk_lp)
+int64_t hekk_wrap_calls_global = 0;      // solveLpSimplex unscaled-path calls
 static const bool g_ekk_prof = std::getenv("HBS_NODE_PROFILE") != nullptr;
 static inline double ekk_now() {
   return std::chrono::duration<double>(

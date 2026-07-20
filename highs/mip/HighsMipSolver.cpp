@@ -1606,6 +1606,15 @@ void HighsMipSolver::cleanupSolve() {
             hekk_it_pivots_global;
         extern int64_t hekk_it_count_global;
         const int64_t itc = hekk_it_count_global ? hekk_it_count_global : 1;
+        // solveLpSimplex wrapper split (where optimizeLp-minus-HEkk goes).
+        extern double hekk_wrap_movelp_global, hekk_wrap_copyout_global,
+            hekk_wrap_moveback_global;
+        extern int64_t hekk_wrap_calls_global;
+        const int64_t wc = hekk_wrap_calls_global ? hekk_wrap_calls_global : 1;
+        std::cout << "[node-profile]   wrapper us/call (over " << wc
+                  << "): moveLp=" << (1e6 * hekk_wrap_movelp_global / wc)
+                  << " copyout[getSol+getBasis]=" << (1e6 * hekk_wrap_copyout_global / wc)
+                  << " moveBack=" << (1e6 * hekk_wrap_moveback_global / wc) << "\n";
         std::cout << "[node-profile]   per-iterate us (over " << itc
                   << " iters): chuzr=" << (1e6 * hekk_it_chuzr_global / itc)
                   << " chuzc[btran+price+ratio]=" << (1e6 * hekk_it_chuzc_global / itc)
