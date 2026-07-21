@@ -461,7 +461,7 @@ namespace highs::bilevel
 		std::cout << "Warning: original constraint " << orig_constraint_idx
 			  << " is empty."
 			  << std::endl;
-		break;
+		continue;
 	      }
 
 	    // get ordered constraint idx

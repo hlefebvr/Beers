@@ -919,7 +919,7 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
     else
       getSymmetries().propagateOrbitopes(localdom);
   }
-  if (parent != nullptr) {
+  if (parent != nullptr && !parent->branchingdecision.isRow) {
     int64_t inferences = domchgstack.size() - (currnode.domgchgStackPos + 1);
 
     pseudocost.addInferenceObservation(
@@ -932,7 +932,8 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
   if (localdom.infeasible()) {
     result = NodeResult::kDomainInfeasible;
     localdom.clearChangedCols();
-    if (parent != nullptr && parent->lp_objective != -kHighsInf &&
+    if (parent != nullptr && !parent->branchingdecision.isRow &&
+        parent->lp_objective != -kHighsInf &&
         parent->branching_point != parent->branchingdecision.boundval) {
       bool upbranch =
           parent->branchingdecision.boundtype == HighsBoundType::kLower;
@@ -970,7 +971,8 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
     if (localdom.infeasible()) {
       result = NodeResult::kDomainInfeasible;
       localdom.clearChangedCols();
-      if (parent != nullptr && parent->lp_objective != -kHighsInf &&
+      if (parent != nullptr && !parent->branchingdecision.isRow &&
+          parent->lp_objective != -kHighsInf &&
           parent->branching_point != parent->branchingdecision.boundval) {
         bool upbranch =
             parent->branchingdecision.boundtype == HighsBoundType::kLower;
@@ -1097,7 +1099,8 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
             if (localdom.infeasible()) {
               result = NodeResult::kDomainInfeasible;
               localdom.clearChangedCols();
-              if (parent != nullptr && parent->lp_objective != -kHighsInf &&
+              if (parent != nullptr && !parent->branchingdecision.isRow &&
+                  parent->lp_objective != -kHighsInf &&
                   parent->branching_point !=
                       parent->branchingdecision.boundval) {
                 bool upbranch = parent->branchingdecision.boundtype ==
@@ -1120,7 +1123,8 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
               if (localdom.infeasible()) {
                 result = NodeResult::kDomainInfeasible;
                 localdom.clearChangedCols();
-                if (parent != nullptr && parent->lp_objective != -kHighsInf &&
+                if (parent != nullptr && !parent->branchingdecision.isRow &&
+                    parent->lp_objective != -kHighsInf &&
                     parent->branching_point !=
                         parent->branchingdecision.boundval) {
                   bool upbranch = parent->branchingdecision.boundtype ==
@@ -1157,7 +1161,8 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
       else
         result = NodeResult::kLpInfeasible;
       addInfeasibleConflict();
-      if (parent != nullptr && parent->lp_objective != -kHighsInf &&
+      if (parent != nullptr && !parent->branchingdecision.isRow &&
+          parent->lp_objective != -kHighsInf &&
           parent->branching_point != parent->branchingdecision.boundval) {
         bool upbranch =
             parent->branchingdecision.boundtype == HighsBoundType::kLower;
