@@ -373,6 +373,7 @@ set(highs_sources
     mip/HighsConflictPool.cpp
     mip/HighsCutGeneration.cpp
     mip/HighsCutPool.cpp
+    mip/HighsCutSafety.cpp
     mip/HighsDebugSol.cpp
     mip/HighsDomain.cpp
     mip/HighsDynamicRowMatrix.cpp
@@ -508,6 +509,7 @@ set(highs_headers
     mip/HighsConflictPool.h
     mip/HighsCutGeneration.h
     mip/HighsCutPool.h
+    mip/HighsCutSafety.h
     mip/HighsDebugSol.h
     mip/HighsDomain.h
     mip/HighsDomainChange.h
