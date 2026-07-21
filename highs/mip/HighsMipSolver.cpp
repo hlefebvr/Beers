@@ -1568,6 +1568,11 @@ void HighsMipSolver::cleanupSolve() {
                     << (1e3 * g_warmfast_return_time / g_warmfast_taken)
                     << "ms\n";
         }
+        extern int64_t g_lean_taken, g_lean_fallback, g_scaled_lean_taken;
+        std::cout << "[node-profile]   lean lane: unscaled-inline taken="
+                  << g_lean_taken << "  scaled(direct-solveLpSimplex) taken="
+                  << g_scaled_lean_taken << "  lean-fallback=" << g_lean_fallback
+                  << "\n";
       }
       const auto* h = mipdata_->node_lp_iter_hist_;
       std::cout << "[node-profile]   iters/call hist: 0=" << (100.0 * h[0] / lpc)

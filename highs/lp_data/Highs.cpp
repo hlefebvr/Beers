@@ -33,6 +33,7 @@
 #include "presolve/ICrashX.h"
 #include "qpsolver/a_quass.hpp"
 #include "qpsolver/runtime.hpp"
+#include "simplex/HApp.h"
 #include "simplex/HSimplex.h"
 #include "simplex/HSimplexDebug.h"
 #include "util/HighsMatrixPic.h"
@@ -1266,7 +1267,17 @@ HighsStatus Highs::optimizeLpNodeLean() {
     else
       ++g_lean_fallback;
   }
-  if (!can_lean) return this->optimizeLpNodeWarmFast();
+  if (!can_lean) {
+    // Not genuinely unscaled -> try the scaled-lean lane (calls solveLpSimplex
+    // directly) for a warm, constrained node LP meeting the warm-fast
+    // preconditions; else the full warm-fast path.  solveLp routes a truly
+    // unconstrained LP to solveUnconstrainedLp, so require rows + nonzeros
+    // here to stay bit-identical.
+    const bool can_scaled_lean = can_fast && model_.lp_.num_row_ > 0 &&
+                                 model_.lp_.a_matrix_.numNz() > 0;
+    if (can_scaled_lean) return this->optimizeLpNodeLeanScaled();
+    return this->optimizeLpNodeWarmFast();
+  }
 
   // --- warm-fast preamble: flag contract + cheap per-call resets ---
   called_return_from_optimize_model = false;
@@ -1368,6 +1379,73 @@ HighsStatus Highs::optimizeLpNodeLean() {
 
   // Honour the flag contract that the next solve asserts, and stop the clock
   // (returnFromHighs does this).
+  called_return_from_optimize_model = true;
+  if (timer_.running()) timer_.stop();
+  return highsStatusFromHighsModelStatus(model_status_);
+}
+
+int64_t g_scaled_lean_taken = 0;
+
+HighsStatus Highs::optimizeLpNodeLeanScaled() {
+  // Scaled node re-solve lean lane.  Preconditions (can_scaled_lean, checked by
+  // the caller optimizeLpNodeLean) already guarantee a warm, colwise, non-QP,
+  // constrained node LP that is unscaled *in place* (is_scaled_ == false) with a
+  // valid basis and matching sizes -- i.e. exactly what optimizeLpNodeWarmFast
+  // would drive through callSolveLp/solveLp into solveLpSimplex's simplex
+  // branch.  We reuse solveLpSimplex UNCHANGED (so scaling + the Refine second
+  // solve are handled identically) and remove only the outer indirection:
+  //   optimizeLpNodeWarmFast: preamble -> callSolveLp -> solveLp -> solveLpSimplex
+  //                                    -> returnFromOptimizeModel
+  //   here:                   preamble -> [solveLp setup] -> solveLpSimplex
+  // returnFromOptimizeModel (with undo_mods=false) is all debug checks +
+  // optional reporting + returnFromHighs's flag/clock bookkeeping; skipping it
+  // is what the unscaled lean path already does, bit-identically.
+  if (std::getenv("HBS_NODE_PROFILE")) {
+    extern int64_t g_scaled_lean_taken;
+    ++g_scaled_lean_taken;
+  }
+
+  // --- warm-fast preamble: flag contract + cheap per-call resets ---
+  called_return_from_optimize_model = false;
+  model_status_ = HighsModelStatus::kNotset;
+  invalidateInfo();
+  invalidateRunData();
+  zeroIterationCounts();
+  timer_.start();
+
+  // Build the solver object exactly as callSolveLp does; basis_/solution_/info_
+  // are the resident Highs members, so solveLpSimplex populates them in place.
+  HighsLpSolverObject solver_object(model_.lp_, basis_, solution_, info_,
+                                    ekk_instance_, callback_, options_, timer_);
+  solver_object.setProfiling(this->profiling_);
+
+  // solveLp's essential pre-solveLpSimplex setup: reset the unscaled model
+  // status + solution params (except iteration counts).  solveLpSimplex resets
+  // these again internally, so this is idempotent -- but we keep it to match
+  // solveLp exactly.  The assessLp block is debug-only (highs_debug_level >
+  // kHighsDebugLevelMin) and the unconstrained branch is excluded by the
+  // caller's rows+nonzeros guard, so solveLp's only remaining work before the
+  // simplex branch is this reset.
+  resetModelStatusAndHighsInfo(solver_object);
+
+  // Reuse solveLpSimplex UNCHANGED for the scaled (+ optional Refine) solve.
+  HighsStatus call_status = solveLpSimplex(solver_object);
+
+  // Mirror callSolveLp: extract the model status from the solver object.
+  model_status_ = solver_object.model_status_;
+
+  if (call_status == HighsStatus::kError) {
+    // solveLpSimplex has already run returnFromSolveLpSimplex; HighsLpRelaxation
+    // handles kError via clearSolver()/recoverBasis(), same as the full path.
+    called_return_from_optimize_model = true;
+    if (timer_.running()) timer_.stop();
+    return HighsStatus::kError;
+  }
+
+  // Skip returnFromOptimizeModel (debug checks + reporting + returnFromHighs
+  // bookkeeping only): honour the flag contract and stop the clock.  The
+  // returned HighsStatus matches returnFromOptimizeModel's value in a non-debug
+  // build (highsStatusFromHighsModelStatus(model_status_)).
   called_return_from_optimize_model = true;
   if (timer_.running()) timer_.stop();
   return highsStatusFromHighsModelStatus(model_status_);
