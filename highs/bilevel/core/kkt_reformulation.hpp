@@ -113,6 +113,26 @@ namespace highs::bilevel
           expr_lb_done_(idx_.size(), 0)
       {}
 
+      // Relative safety margin applied to EVERY refined OBBT bound so it is a
+      // RIGOROUS over/under-estimate despite FP / LP-solver noise. The SD
+      // McCormick overestimator facets are built from these bounds and are
+      // exactly tight at the true optimum on some instances; a razor-tight
+      // exact OBBT optimum can then be invalidated by a ~1e-15 perturbation
+      // (e.g. an -march FMA, or just a different LP tolerance), so the cut cuts
+      // OFF the true optimum -> unsound (miblp_20_20_50 returned Optimal at
+      // -245.53 vs the true -285.82). Margin 1e-9: ~1e6x above FP noise, and
+      // <<feastol (1e-6/1e-7) so it never collides with the cut firing
+      // thresholds. Loosen upper bounds up, lower bounds down; must be applied
+      // at the SOURCE here since the bound feeds the cut RHS, propagate=true
+      // OBBT facts, and the persisted node boxes.
+      static constexpr double kSdRefineMargin = 1e-9;
+      static double sdUb(double v) {
+        return v + kSdRefineMargin * (1.0 + std::fabs(v));
+      }
+      static double sdLb(double v) {
+        return v - kSdRefineMargin * (1.0 + std::fabs(v));
+      }
+
       double exprUb(HighsInt k) const override
       {
         std::lock_guard<std::mutex> guard(mu_);
@@ -138,7 +158,7 @@ namespace highs::bilevel
         bool solved = false;
         const double v =
             solveDir(model_, idx_[k], val_[k], /*maximize=*/true, solved);
-        if (solved) best_[k] = v;
+        if (solved) best_[k] = sdUb(v);
         return best_[k];
       }
 
@@ -167,7 +187,7 @@ namespace highs::bilevel
         bool solved = false;
         const double v =
             solveDir(model_, idx_[k], val_[k], /*maximize=*/false, solved);
-        if (solved) expr_lb_[k] = v;
+        if (solved) expr_lb_[k] = sdLb(v);
         return expr_lb_[k];
       }
 
@@ -200,7 +220,7 @@ namespace highs::bilevel
         const double v =
             solveDir(dual_model_, one_idx, one_val, /*maximize=*/true,
                        solved);
-        if (solved) u_ub_[k] = v;
+        if (solved) u_ub_[k] = sdUb(v);
         return u_ub_[k];
       }
 
@@ -233,7 +253,7 @@ namespace highs::bilevel
         const double v =
             solveDir(dual_model_, one_idx, one_val, /*maximize=*/false,
                        solved);
-        if (solved) u_lb_[k] = v;
+        if (solved) u_lb_[k] = sdLb(v);
         return u_lb_[k];
       }
 
@@ -270,10 +290,10 @@ namespace highs::bilevel
         bool solved = false;
         double v = solveDir(dual_model_, col_idx_[k], col_val_[k],
                               /*maximize=*/false, solved);
-        if (solved) col_lo_[k] = v;
+        if (solved) col_lo_[k] = sdLb(v);
         v = solveDir(dual_model_, col_idx_[k], col_val_[k],
                        /*maximize=*/true, solved);
-        if (solved) col_hi_[k] = v;
+        if (solved) col_hi_[k] = sdUb(v);
       }
 
       double refineULbLocal(HighsInt k, const std::vector<double>& lam_lo,
@@ -330,7 +350,7 @@ namespace highs::bilevel
         // An infeasible boxed dual block means the subtree has no
         // KKT-feasible point at all; returning ninf (no information) is
         // simply conservative.
-        return solved ? v : ninf;
+        return solved ? sdLb(v) : ninf;
       }
 
       // Background prefetch: queue link k's remaining bound LPs for the
