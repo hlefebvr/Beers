@@ -359,7 +359,7 @@ namespace highs::bilevel
       IndexVector
       get_constraint_index_conversion_map(const ::highs::bilevel::util::HgsAllConstrsLhs& all_constrs_lhs)
       {
-	// NOTE: this only READS mps_model_ (via hgs_constr_num_nz) and never
+	// NOTE: this only READS mps_model_ (via all_constrs_lhs) and never
 	// removes rows from it. hgs_remove_constr physically deletes a row
 	// and shifts every subsequent row's index down by one; empty rows
 	// used to be removed here as they were found, which (a) desynced
@@ -378,70 +378,68 @@ namespace highs::bilevel
 	const Index original_num_constrs = num_constrs_;
 	IndexVector orig_constraint_idxs_to_ordered_constraint_idxs(original_num_constrs);
 
-	Index ul_ordered_constraint_idx = 0; // initial ul_ordered_idx
-	Index ll_ordered_constraint_idx = ul_num_constrs_; // initial ll_ordered_idx
-	Index last_ll_orig_constraint_idx = -1;
-	for (Index ll_orig_constraint_idx : ll_orig_constrs_idxs_)
+	// Visits every original constraint index exactly once, in "upper-level
+	// gap, then this lower-level index, ... , trailing upper-level gap"
+	// order -- classifying each as lower-level (true) or upper-level
+	// (false) via ll_orig_constrs_idxs_ membership. Shared by both passes
+	// below so their traversal order can never drift apart.
+	auto for_each_original_index = [&](auto&& visit)
 	  {
-	    // I ensure, that the ll_idx in ll_orig_constrs_idxs_ are ordered
-	    ensure(ll_orig_constraint_idx >= last_ll_orig_constraint_idx + 1);
-
-	    // 1. set upper level index
-	    // if ll_orig_idx and last_ll_orig_idx are consecutive, then nothing happens...
-	    // otherwise every index in between is an upper level index
+	    Index last_ll_orig_constraint_idx = -1;
+	    for (Index ll_orig_constraint_idx : ll_orig_constrs_idxs_)
+	      {
+		// I ensure, that the ll_idx in ll_orig_constrs_idxs_ are ordered
+		ensure(ll_orig_constraint_idx >= last_ll_orig_constraint_idx + 1);
+		for (Index ul_orig_constraint_idx = last_ll_orig_constraint_idx + 1;
+		     ul_orig_constraint_idx < ll_orig_constraint_idx;
+		     ++ul_orig_constraint_idx)
+		  visit(ul_orig_constraint_idx, false);
+		visit(ll_orig_constraint_idx, true);
+		last_ll_orig_constraint_idx = ll_orig_constraint_idx;
+	      }
+	    // the rest, i.e. the indeces that are all greater than the ll idxs
 	    for (Index ul_orig_constraint_idx = last_ll_orig_constraint_idx + 1;
-		 ul_orig_constraint_idx < ll_orig_constraint_idx;
-		 ++ul_orig_constraint_idx)
-	      {
-		// skip constraint if it is empty (see note above)
-		const Count num_nz = all_constrs_lhs.num_nz(ul_orig_constraint_idx);
-		if (num_nz == 0.0)
-		  {
-		    ul_num_constrs_ -= 1;
-		    num_constrs_ -= 1;
-		  }
-		else
-		  {
-		    orig_constraint_idxs_to_ordered_constraint_idxs[ul_orig_constraint_idx] = ul_ordered_constraint_idx;
-		    ++ul_ordered_constraint_idx;
-		  }
-	      }
-	    // 2. set lower level index
-	    // skip constraint if it is empty (see note above)
-	    const Count num_nz = all_constrs_lhs.num_nz(ll_orig_constraint_idx);
-	    if (num_nz == 0.0)
-	      {
-		ll_num_constrs_ -= 1;
-		num_constrs_ -= 1;
-	      }
-	    else
-	      {
-		orig_constraint_idxs_to_ordered_constraint_idxs[ll_orig_constraint_idx] = ll_ordered_constraint_idx;
-		++ll_ordered_constraint_idx;
-	      }
-	    // update the last ll orig constraint index
-	    last_ll_orig_constraint_idx = ll_orig_constraint_idx;
-	  }
+		 ul_orig_constraint_idx < original_num_constrs; ++ul_orig_constraint_idx)
+	      visit(ul_orig_constraint_idx, false);
+	  };
 
-	// get the rest, i.e. the indeces that are all greater then the ll var idxs
-	// (bounded by the ORIGINAL count -- num_constrs_ has already been
-	// decremented above and would truncate this range early)
-	for (Index ul_orig_constraint_idx = last_ll_orig_constraint_idx + 1;
-	     ul_orig_constraint_idx < original_num_constrs; ++ul_orig_constraint_idx)
+	// Pass 1 (counting only, no ordered-index assignment yet): determine
+	// the FINAL ul_num_constrs_/ll_num_constrs_/num_constrs_, i.e. how many
+	// of each survive after skipping empty rows. This has to happen before
+	// any lower-level ordered index is assigned: lower-level indices are
+	// supposed to start immediately after ALL valid upper-level ones, but
+	// upper-level rows can appear both before AND after a given lower-
+	// level row in original-index order (interleaved gaps, plus the
+	// trailing block) -- so the final upper-level count isn't known until
+	// the whole original range has been scanned once. Assigning lower-
+	// level indices from the STARTING (pre-reduction) ul_num_constrs_, as
+	// this used to, leaves a gap the size of however many empty upper-
+	// level rows exist -- every lower-level ordered index (and everything
+	// computed from it downstream, e.g. add_linearized_sd_to's lambda-dual
+	// indices) then lands that many positions too high, eventually
+	// colliding with the lambda-lb-dual block.
+	for_each_original_index([&](Index orig_idx, bool is_ll)
 	  {
-	    // skip constraint if it is empty (see note above)
-	    const Count num_nz = all_constrs_lhs.num_nz(ul_orig_constraint_idx);
-	    if (num_nz == 0.0)
+	    if (all_constrs_lhs.num_nz(orig_idx) == 0)
 	      {
-		ul_num_constrs_ -= 1;
+		if (is_ll) ll_num_constrs_ -= 1;
+		else       ul_num_constrs_ -= 1;
 		num_constrs_ -= 1;
 	      }
+	  });
+
+	// Pass 2 (assignment): ul_num_constrs_ now holds its FINAL value, so
+	// the lower-level block can correctly start right after it.
+	Index ul_ordered_constraint_idx = 0;
+	Index ll_ordered_constraint_idx = ul_num_constrs_;
+	for_each_original_index([&](Index orig_idx, bool is_ll)
+	  {
+	    if (all_constrs_lhs.num_nz(orig_idx) == 0) return; // skip empty (see note above)
+	    if (is_ll)
+	      orig_constraint_idxs_to_ordered_constraint_idxs[orig_idx] = ll_ordered_constraint_idx++;
 	    else
-	      {
-		orig_constraint_idxs_to_ordered_constraint_idxs[ul_orig_constraint_idx] = ul_ordered_constraint_idx;
-		++ul_ordered_constraint_idx;
-	      }
-	  }
+	      orig_constraint_idxs_to_ordered_constraint_idxs[orig_idx] = ul_ordered_constraint_idx++;
+	  });
 
 	return orig_constraint_idxs_to_ordered_constraint_idxs;
 
