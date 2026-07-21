@@ -125,12 +125,21 @@ namespace highs::bilevel
       // thresholds. Loosen upper bounds up, lower bounds down; must be applied
       // at the SOURCE here since the bound feeds the cut RHS, propagate=true
       // OBBT facts, and the persisted node boxes.
-      static constexpr double kSdRefineMargin = 1e-9;
+      // Margin defaults to 1e-9; HBS_SD_MARGIN overrides (0 = disabled, i.e.
+      // the pre-fix razor-tight behavior -- for A/B measurement of the margin's
+      // effect on SD-sensitive families).
+      static double sdRefineMargin() {
+        static const double m = [] {
+          const char* e = std::getenv("HBS_SD_MARGIN");
+          return e ? std::atof(e) : 1e-9;
+        }();
+        return m;
+      }
       static double sdUb(double v) {
-        return v + kSdRefineMargin * (1.0 + std::fabs(v));
+        return v + sdRefineMargin() * (1.0 + std::fabs(v));
       }
       static double sdLb(double v) {
-        return v - kSdRefineMargin * (1.0 + std::fabs(v));
+        return v - sdRefineMargin() * (1.0 + std::fabs(v));
       }
 
       double exprUb(HighsInt k) const override
