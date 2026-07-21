@@ -8,6 +8,7 @@
 #include "mip/HighsCutGeneration.h"
 
 #include "../extern/pdqsort/pdqsort.h"
+#include "mip/HighsCutSafety.h"
 #include "mip/HighsDomain.h"
 #include "mip/HighsMipSolverData.h"
 #include "mip/HighsTransformedLp.h"
@@ -783,44 +784,27 @@ bool HighsCutGeneration::postprocessCut(const HighsDomain& globaldom) {
   // determine minimal allowed coefficient
   double minCoefficientValue = 100 * feastol * std::max(maxAbsValue, 1e-3);
 
-  // remove small coefficients and check whether the remaining support is
-  // integral
-  integralSupport = true;
-  for (HighsInt i = rowlen - 1; i >= 0; --i) {
-    if (vals[i] == 0) continue;
-    if (std::abs(vals[i]) <= minCoefficientValue) {
-      if (vals[i] < 0) {
-        double ub = globaldom.col_upper_[inds[i]];
-        if (ub == kHighsInf)
-          return false;
-        else
-          rhs -= ub * vals[i];
-      } else {
-        double lb = globaldom.col_lower_[inds[i]];
-        if (lb == -kHighsInf)
-          return false;
-        else
-          rhs -= lb * vals[i];
-      }
-
-      vals[i] = 0.0;
-      continue;
-    }
-
-    if (integralSupport && !lpRelaxation.isColIntegral(inds[i]))
-      integralSupport = false;
-  }
-
-  // remove zeros in place
-  for (HighsInt i = rowlen - 1; i >= 0; --i) {
-    if (vals[i] == 0.0) {
-      --rowlen;
-      inds[i] = inds[rowlen];
-      vals[i] = vals[rowlen];
-    }
-  }
+  // remove small coefficients (safe rhs compensation over the global domain)
+  // and compact the surviving support. The drop + compaction is shared with
+  // the bilevel fork's injected-cut paths via highsSafeDropTinyCoefficients so
+  // both get identical numerical hygiene.
+  if (!highsSafeDropTinyCoefficients(rowlen, inds, vals, rhs, globaldom,
+                                     minCoefficientValue))
+    return false;
 
   if (rowlen == 0) return false;
+
+  // determine whether the remaining support is integral. This is
+  // postprocessCut-specific and is computed over the surviving coefficients,
+  // which (after the drop + compaction above) are exactly the non-dropped,
+  // non-zero coefficients the original in-line loop inspected.
+  integralSupport = true;
+  for (HighsInt i = 0; i != rowlen; ++i) {
+    if (!lpRelaxation.isColIntegral(inds[i])) {
+      integralSupport = false;
+      break;
+    }
+  }
 
   if (integralSupport) {
     // integral support -> determine scale to make all coefficients integral
