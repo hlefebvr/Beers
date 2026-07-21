@@ -136,7 +136,7 @@ namespace highs::bilevel
             problem_.add_linearized_sd();
             problem_.setup_separation_model();
             Count foes = problem_.add_initial_first_overestimators(
-              options.initial_lambda_bounds());
+              options.initial_lambda_bounds(), options.threads());
             std::cout << "\nAdded " << foes
                       << " initial first overestimators.\n";
             Count soes = 0;

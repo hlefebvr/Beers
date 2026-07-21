@@ -308,6 +308,22 @@ namespace highs::bilevel
       hgs_check(m.changeColsCost(0, num_col - 1, coeffs.data()), "ObjCoeffs set");
     }
 
+    // Sparse objective set: only touches the given columns, O(idx.size())
+    // instead of O(num_col) -- see Highs::changeColsCost(num_set_entries,
+    // set, cost) / changeLpCosts, which loop over the SET, not the whole
+    // model, when given a set (as opposed to an interval or mask). Used to
+    // re-point a re-solved LP's objective at a new sparse row/column vector
+    // without resetting -- and re-validating -- every other column's cost
+    // on every call (see optimize_over in kkt_reformulation.hpp).
+    inline void hgs_obj_coeffs_sparse(Highs& m, const std::vector<int>& idx,
+                                      const std::vector<double>& val)
+    {
+      if (idx.empty()) return;
+      hgs_check(m.changeColsCost(HighsInt(idx.size()), (const HighsInt*)idx.data(),
+                                 val.data()),
+               "ObjCoeffs sparse set");
+    }
+
     // objective get (wrapper ObjCoeffs(num_vars))
     inline std::vector<double> hgs_obj_coeffs(Highs& m, int num_vars)
     {

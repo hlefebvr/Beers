@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <map>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 #include <utility>
@@ -1791,6 +1792,34 @@ namespace highs::bilevel
         return added;
       }
 
+      // Build one independent LP-relaxed HPR ("primal separation") model
+      // from data_, matching separation_model_'s setup exactly. Factored
+      // out of setup_separation_model() so add_first_oes_to can build
+      // extra, fully independent copies for its worker threads: HiGHS's
+      // Highs::run() is not safe to call concurrently on a shared instance,
+      // and Highs has no defined copy semantics to clone an existing one.
+      void
+      build_separation_model_into(Highs& m)
+      {
+        ::highs::bilevel::util::hgs_param(m, util::SolverIntParam::PRESOLVE,
+                                 IntValue(0), false);
+        ::highs::bilevel::util::hgs_set_int_option(m, "simplex_strategy", 4);
+        ModelBuilder::hpr(m, data_);
+        // Relax integrality (as the Slater aux LPs do): the builder carries
+        // the original variable types, so on (mixed-)integer instances every
+        // bound "LP" was silently a full MIP solve (1-4s each on
+        // bmilplib_110_10).  LP-relaxation bounds remain valid: the
+        // relaxation contains every bilevel-feasible point.
+        for (Index v = 0; v < data_.num_primal_vars; ++v)
+          {
+            const char vtype = ::highs::bilevel::util::hgs_vtype(m, v);
+            if (vtype == ::highs::bilevel::util::hgs_integer()
+                || vtype == ::highs::bilevel::util::hgs_binary())
+              ::highs::bilevel::util::hgs_vtype(m, v, ::highs::bilevel::util::hgs_continuous());
+          }
+        ::highs::bilevel::util::hgs_update(m);
+      }
+
       void
       setup_separation_model()
       {
@@ -1806,23 +1835,7 @@ namespace highs::bilevel
         // Recipe as for the hpr model: presolve off (a re-presolve per
         // objective swap discards the warm basis) and primal simplex,
         // whose hot start survives objective flips.
-        ::highs::bilevel::util::hgs_param(separation_model_, util::SolverIntParam::PRESOLVE,
-                                 IntValue(0), false);
-        ::highs::bilevel::util::hgs_set_int_option(separation_model_, "simplex_strategy", 4);
-        ModelBuilder::hpr(separation_model_, data_);
-        // Relax integrality (as the Slater aux LPs do): the builder carries
-        // the original variable types, so on (mixed-)integer instances every
-        // bound "LP" was silently a full MIP solve (1-4s each on
-        // bmilplib_110_10).  LP-relaxation bounds remain valid: the
-        // relaxation contains every bilevel-feasible point.
-        for (Index v = 0; v < data_.num_primal_vars; ++v)
-          {
-            const char vtype = ::highs::bilevel::util::hgs_vtype(separation_model_, v);
-            if (vtype == ::highs::bilevel::util::hgs_integer()
-                || vtype == ::highs::bilevel::util::hgs_binary())
-              ::highs::bilevel::util::hgs_vtype(separation_model_, v, ::highs::bilevel::util::hgs_continuous());
-          }
-        ::highs::bilevel::util::hgs_update(separation_model_);
+        build_separation_model_into(separation_model_);
         ::highs::bilevel::util::hgs_param(sep_dual_model_, util::SolverIntParam::PRESOLVE,
                                IntValue(0), false);
         ::highs::bilevel::util::hgs_set_int_option(sep_dual_model_, "simplex_strategy", 4);
@@ -1840,10 +1853,10 @@ namespace highs::bilevel
       }
 
       Count
-      add_initial_first_overestimators(bool initial_lambda_bounds)
+      add_initial_first_overestimators(bool initial_lambda_bounds, Count threads = 1)
       {
         return add_first_oes_to(model_, first_aux_var_idx_,
-                                initial_lambda_bounds);
+                                initial_lambda_bounds, threads);
       }
 
       Count
@@ -1852,26 +1865,74 @@ namespace highs::bilevel
         return add_second_oes_to(model_, first_aux_var_idx_);
       }
 
+      // First pass of add_first_oes_to: max(C_i x) over the UL-feasible
+      // polytope, one independent LP per lower-level row. This is the
+      // measured bottleneck of the -R root-VI construction on row-heavy,
+      // near-all-lower-level instances (confirmed via HBS_VI_TIMING: ~4.6ms
+      // per solve, essentially unrelated to how sparse the per-row
+      // objective is -- so the earlier optimize_over sparse-cost-vector
+      // fix does not touch this cost; only fewer, or parallel, solves do).
+      // Each row's bound is fully independent of every other row's, so
+      // this parallelizes cleanly: split [0, n_ll) into `threads` chunks,
+      // each on its OWN separation-model copy (Highs::run() is not safe to
+      // call concurrently on a shared Highs instance; Highs has no defined
+      // copy semantics, hence fresh independent builds, not clones).
+      void
+      first_oes_cix_plus_pass(Index n_ll, Count threads)
+      {
+        const Count nthreads =
+          std::max(Count(1), std::min(threads, Count(std::max(Index(1), n_ll))));
+        auto run_chunk = [&](Highs& model, Index lo, Index hi)
+          {
+            for (Index p = lo; p < hi; ++p)
+              {
+                const SparseVector& C_i = C_rows_for_primal_var_idxs_[p];
+                if (C_i.num_nonzeros() != 0)
+                  vi_cix_plus_[p] = optimize_over(model, C_i,
+                                                    ::highs::bilevel::util::hgs_maximize());
+              }
+          };
+        if (nthreads <= 1)
+          {
+            run_chunk(separation_model_, 0, n_ll);
+            return;
+          }
+        // One independent HPR-model build per extra worker (main thread
+        // reuses separation_model_ for the last chunk).
+        std::deque<Highs> workers(nthreads - 1);
+        for (Highs& w : workers)
+          {
+            ::highs::bilevel::util::hgs_init(w);
+            build_separation_model_into(w);
+          }
+        const Index chunk = (n_ll + nthreads - 1) / nthreads;
+        std::vector<std::thread> pool;
+        pool.reserve(nthreads - 1);
+        for (Count t = 0; t < nthreads - 1; ++t)
+          {
+            const Index lo = Index(t) * chunk;
+            const Index hi = std::min(n_ll, lo + chunk);
+            if (lo < hi) pool.emplace_back(run_chunk, std::ref(workers[t]), lo, hi);
+          }
+        const Index lo = Index(nthreads - 1) * chunk;
+        run_chunk(separation_model_, lo, n_ll);
+        for (std::thread& th : pool) th.join();
+      }
+
       // Parametrized OE builders (shared by -R and the auto-SD probe).
       // Besides adding the overestimator rows to the target model, the
       // per-row bound data (Cix+/-, lambda-/+) is retained in members so
       // the projected z-free SD cut can be assembled afterwards.
       Count
       add_first_oes_to(Highs& m, Index first_aux,
-                       bool initial_lambda_bounds)
+                       bool initial_lambda_bounds, Count threads = 1)
       {
         Count first_oes = 0;
         const Index n_ll = data_.ll_num_primal_constraints;
         vi_cix_plus_.assign(n_ll, Real(0.0));
         vi_lam_lo_.assign(n_ll, Real(0.0));
 
-        for (Index p = 0; p < n_ll; ++p)
-          {
-            const SparseVector& C_i = C_rows_for_primal_var_idxs_[p];
-            if (C_i.num_nonzeros() != 0)
-              vi_cix_plus_[p] = optimize_over(separation_model_, C_i,
-                                                 ::highs::bilevel::util::hgs_maximize());
-          }
+        first_oes_cix_plus_pass(n_ll, threads);
 
         for (Index p = 0; p < n_ll; ++p)
           {
@@ -2972,11 +3033,70 @@ namespace highs::bilevel
         static const bool vi_timing = std::getenv("HBS_VI_TIMING") != nullptr;
         const auto t0 = vi_timing ? std::chrono::steady_clock::now()
                                   : std::chrono::steady_clock::time_point{};
-        Dimension n = ::highs::bilevel::util::hgs_num_vars(model);
-        RealVector c(n, Real(0.0));
+        // Sparse objective swap: this is called once per row/pair (up to
+        // tens of thousands of times for row-heavy instances, e.g. the -R
+        // overestimator loop in add_first_oes_to), always against the SAME
+        // handful of persistent models (separation_model_, sep_dual_model_).
+        // Rebuilding+setting a DENSE cost vector of size num_col every call
+        // (the previous implementation) is O(num_col) per call regardless
+        // of how sparse `obj` is -- O(num_col) x O(num_rows) calls is
+        // exactly the anti-pattern already fixed once in InstanceLoader
+        // (see hgs_all_constrs_lhs). Only touch the columns that actually
+        // change: zero out whatever the PREVIOUS call at this model left
+        // nonzero, then set the new obj's nonzero entries.
+        //
+        // separation_model_ is built by ModelBuilder::hpr(), which bakes in
+        // the ORIGINAL upper-level objective (c_u^T x + d_u^T y) as the
+        // model's starting cost -- entries this function has never itself
+        // set, so they're invisible to the prev-call diff below. Pay one
+        // full O(num_col) reset on the FIRST call per model (not one per
+        // row) so that baseline objective can't leak into every bound.
+        //
+        // add_first_oes_to may call this concurrently from multiple threads,
+        // one Highs model per thread (each thread only ever touches its OWN
+        // model -- Highs::run() itself is not safe to share across threads).
+        // The lock only ever guards the obj_prev_nz_idx_ map bookkeeping,
+        // never the solve itself, so it does not serialize the actual work.
+        bool first_touch;
+        IndexVector prev_idx_snapshot;
+        {
+          std::lock_guard<std::mutex> lock(obj_prev_nz_idx_mutex_);
+          auto [cache_it, inserted] = obj_prev_nz_idx_.try_emplace(&model);
+          first_touch = inserted;
+          prev_idx_snapshot = cache_it->second;
+        }
+        if (first_touch)
+          {
+            RealVector zeros(::highs::bilevel::util::hgs_num_vars(model), Real(0.0));
+            ::highs::bilevel::util::hgs_obj_coeffs(model, zeros);
+          }
+        const IndexVector& prev_idx = prev_idx_snapshot;
+        std::unordered_set<Index> new_idx_set;
+        new_idx_set.reserve(obj.num_nonzeros());
         for (Count p = 0; p < obj.num_nonzeros(); ++p)
-          c[obj.index(p)] = obj.value(p);
-        ::highs::bilevel::util::hgs_obj_coeffs(model, c);
+          new_idx_set.insert(obj.index(p));
+
+        IndexVector set_idx;
+        RealVector set_val;
+        set_idx.reserve(prev_idx.size() + obj.num_nonzeros());
+        set_val.reserve(prev_idx.size() + obj.num_nonzeros());
+        for (Index c : prev_idx)
+          if (!new_idx_set.count(c))
+            {
+              set_idx.push_back(c);
+              set_val.push_back(Real(0.0));
+            }
+        for (Count p = 0; p < obj.num_nonzeros(); ++p)
+          {
+            set_idx.push_back(obj.index(p));
+            set_val.push_back(obj.value(p));
+          }
+        ::highs::bilevel::util::hgs_obj_coeffs_sparse(model, set_idx, set_val);
+        {
+          std::lock_guard<std::mutex> lock(obj_prev_nz_idx_mutex_);
+          obj_prev_nz_idx_[&model].assign(new_idx_set.begin(), new_idx_set.end());
+        }
+
         ::highs::bilevel::util::hgs_model_sense(model, sense);
         ::highs::bilevel::util::hgs_optimize(model);
         if (vi_timing)
@@ -4461,6 +4581,13 @@ namespace highs::bilevel
       Highs model_;
       Highs separation_model_;   // primal (HPR) block: Cix bounds
       Highs sep_dual_model_;     // dual-feasibility block: λ bounds
+      // Per-model record of which columns optimize_over last set a nonzero
+      // cost on, so the next call only has to touch the (small) symmetric
+      // difference instead of resetting a dense num_col-sized cost vector.
+      // Guarded by a mutex since add_first_oes_to's worker threads each
+      // call optimize_over concurrently (on their own, distinct model).
+      std::unordered_map<Highs*, IndexVector> obj_prev_nz_idx_;
+      std::mutex obj_prev_nz_idx_mutex_;
       bool sep_ready_ = false;             // separation models built
       // Per-LL-row bound data retained by the OE builders (for the
       // projected z-free SD cut): Cix+/-, lambda-/+ (infinity = absent).
