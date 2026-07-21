@@ -797,16 +797,27 @@ void HighsComplementarityCuts::separateLpSolution(
     const double l_val = vp.l_val;
     const double s_sign = vp.s_sign;
 
-    // Tableau rows (B^{-1}A)_{p,:} for structural column steps.
-    if (lp.getReducedRow(p_s, tableau_row_s.data()) != HighsStatus::kOk)
-      continue;
-    if (lp.getReducedRow(p_l, tableau_row_l.data()) != HighsStatus::kOk)
-      continue;
-
     // B^{-1} rows for row (logical) steps.
     if (lp.getBasisInverseRow(p_s, bi_row_s.data()) != HighsStatus::kOk)
       continue;
     if (lp.getBasisInverseRow(p_l, bi_row_l.data()) != HighsStatus::kOk)
+      continue;
+
+    // Tableau rows (B^{-1}A)_{p,:} for structural column steps. Reuse the
+    // B^{-T}e_p vectors just computed: getReducedRow otherwise recomputes the
+    // identical BTRAN internally, so pass them as pass_basis_inverse_row_vector.
+    // This halves the BTRANs per pair (4 -> 2); the cut coefficients are
+    // bit-identical (both paths form the same B^{-T}e_p, then multiply by A).
+    // HBS_CCUT_NO_BTRAN_REUSE=1 restores the old recompute path (A/B check).
+    static const bool _no_reuse =
+        std::getenv("HBS_CCUT_NO_BTRAN_REUSE") != nullptr;
+    const double* reuse_s = _no_reuse ? nullptr : bi_row_s.data();
+    const double* reuse_l = _no_reuse ? nullptr : bi_row_l.data();
+    if (lp.getReducedRow(p_s, tableau_row_s.data(), nullptr, nullptr,
+                         reuse_s) != HighsStatus::kOk)
+      continue;
+    if (lp.getReducedRow(p_l, tableau_row_l.data(), nullptr, nullptr,
+                         reuse_l) != HighsStatus::kOk)
       continue;
 
     // Build one cut for a given tilt configuration (see tiltFraction): with

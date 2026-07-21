@@ -893,6 +893,20 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
 
   // HBS_NODE_PROFILE: time the entry FBBT propagation vs the node LP resolve.
   static const bool node_profile = std::getenv("HBS_NODE_PROFILE") != nullptr;
+  // Whole-evaluateNode() wall (residual decomposition): covers the full call
+  // from here (matching node_eval_count_ gating) through every return path.
+  const bool _prof_eval = node_profile && !inheuristic;
+  const double _eval_t0 = _prof_eval ? mipsolver.timer_.read() : 0.0;
+  struct EvalTotalTimer {
+    bool on;
+    double t0;
+    HighsTimer* tmr;
+    double* acc;
+    ~EvalTotalTimer() {
+      if (on) *acc += tmr->read() - t0;
+    }
+  } _eval_total_timer{_prof_eval, _eval_t0, &mipsolver.timer_,
+                      &mipsolver.mipdata_->node_eval_total_time_};
   if (node_profile && !inheuristic) {
     ++mipsolver.mipdata_->node_eval_count_;
     const size_t _nchg0 = domchgstack.size();
@@ -906,6 +920,7 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
     localdom.propagate();
   }
 
+  const double _prelp_t0 = _prof_eval ? mipsolver.timer_.read() : 0.0;
   if (!inheuristic && !localdom.infeasible()) {
     if (getSymmetries().numPerms > 0 && !currnode.stabilizerOrbits &&
         (parent == nullptr || !parent->stabilizerOrbits ||
@@ -943,8 +958,17 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
     localdom.conflictAnalysis(getConflictPool(), mipworker.getGlobalDomain(),
                               pseudocost);
   } else {
+    if (_prof_eval) {
+      mipsolver.mipdata_->node_prelp_other_time_ +=
+          mipsolver.timer_.read() - _prelp_t0;
+    }
+    const double _flush_t0 = _prof_eval ? mipsolver.timer_.read() : 0.0;
     lp->flushDomain(localdom);
     lp->setObjectiveLimit(getUpperLimit());
+    if (_prof_eval) {
+      mipsolver.mipdata_->node_flush_time_ +=
+          mipsolver.timer_.read() - _flush_t0;
+    }
 
 #ifndef NDEBUG
     for (HighsInt i = 0; i != mipsolver.numCol(); ++i) {
@@ -988,12 +1012,21 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
       localdom.conflictAnalysis(getConflictPool(), mipworker.getGlobalDomain(),
                                 pseudocost);
     } else if (lp->scaledOptimal(status)) {
+      const double _sb_t0 = _prof_eval ? mipsolver.timer_.read() : 0.0;
       lp->storeBasis();
+      const double _sb_t1 = _prof_eval ? mipsolver.timer_.read() : 0.0;
       lp->performAging();
+      const double _sb_t2 = _prof_eval ? mipsolver.timer_.read() : 0.0;
 
       currnode.nodeBasis = lp->getStoredBasis();
       currnode.estimate = lp->computeBestEstimate(pseudocost);
       currnode.lp_objective = lp->getObjective();
+      if (_prof_eval) {
+        mipsolver.mipdata_->node_storebasis_time_ += _sb_t1 - _sb_t0;
+        mipsolver.mipdata_->node_aging_time_ += _sb_t2 - _sb_t1;
+        mipsolver.mipdata_->node_estimate_time_ +=
+            mipsolver.timer_.read() - _sb_t2;
+      }
 
       if (parent != nullptr && parent->lp_objective != -kHighsInf &&
           !parent->branchingdecision.isRow &&
@@ -1089,6 +1122,8 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
             result = NodeResult::kBoundExceeding;
             addBoundExceedingConflict();
           } else if (getUpperLimit() != kHighsInf) {
+            const double _rc_t0 = _prof_eval ? mipsolver.timer_.read() : 0.0;
+            const size_t _rc_nchg0 = domchgstack.size();
             if (!inheuristic) {
               double gap = getUpperLimit() - lp->getObjective();
               lp->computeBasicDegenerateDuals(
@@ -1101,6 +1136,14 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
                 getConflictPool(), mipworker.getPseudocost(), getUpperLimit());
             mipsolver.mipdata_->complementarityRedcostTighten(*lp, localdom);
             localdom.propagate();
+            if (_prof_eval) {
+              mipsolver.mipdata_->node_redcost_time_ +=
+                  mipsolver.timer_.read() - _rc_t0;
+              mipsolver.mipdata_->node_redcost_boundchg_ +=
+                  (int64_t)(domchgstack.size() - _rc_nchg0);
+              if (localdom.infeasible())
+                ++mipsolver.mipdata_->node_redcost_infeas_;
+            }
             if (localdom.infeasible()) {
               result = NodeResult::kDomainInfeasible;
               localdom.clearChangedCols();
@@ -1190,6 +1233,23 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
 
 HighsSearch::NodeResult HighsSearch::branch() {
   assert(localdom.getChangedCols().empty());
+
+  // Whole-branch() wall (residual decomposition): branching-candidate
+  // selection (incl. any strong-branching LPs) + child-node open. Note it also
+  // covers the rare all-integer-fixed fresh-LP re-eval path.
+  static const bool _branch_prof = std::getenv("HBS_NODE_PROFILE") != nullptr;
+  const bool _prof_branch = _branch_prof && !inheuristic;
+  const double _branch_t0 = _prof_branch ? mipsolver.timer_.read() : 0.0;
+  struct BranchTimer {
+    bool on;
+    double t0;
+    HighsTimer* tmr;
+    double* acc;
+    ~BranchTimer() {
+      if (on) *acc += tmr->read() - t0;
+    }
+  } _branch_timer{_prof_branch, _branch_t0, &mipsolver.timer_,
+                  &mipsolver.mipdata_->node_branch_time_};
 
   assert(nodestack.back().opensubtrees == 2);
   nodestack.back().branchingdecision.column = -1;

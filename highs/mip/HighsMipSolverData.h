@@ -340,6 +340,35 @@ struct HighsMipSolverData {
   double node_prop_time_ = 0.0;
   double node_lp_time_ = 0.0;
   int64_t node_eval_count_ = 0;
+  // Residual decomposition (HBS_NODE_PROFILE): whole-evaluateNode() wall and
+  // whole-branch() wall. in-eval bookkeeping = eval_total - lp - prop; the
+  // branch wall covers branching-candidate selection + child-node open; the
+  // remainder of tree time is pure search-loop overhead (stack/backtrack).
+  double node_eval_total_time_ = 0.0;
+  double node_branch_time_ = 0.0;
+  // Driver-loop segments (serial, HBS_NODE_PROFILE): where the ~search-loop
+  // wall outside evaluateNode()/branch() goes.
+  double drv_queue_time_ = 0.0;    // installNode: popBestNode/popBestBound + push
+  double drv_sepa_time_ = 0.0;     // separate + storeBasis + isBasisConsistent
+  double drv_prune_time_ = 0.0;    // currentNodePruned -> backtrack + gdom.propagate
+  double drv_plunge_time_ = 0.0;   // backtrackPlunge + conflict aging
+  double drv_sepa_separate_time_ = 0.0;  // just the sepa_ptr_->separate() call
+  double drv_sepa_basis_time_ = 0.0;     // storeBasis + isBasisConsistent
+  int64_t drv_sepa_calls_ = 0;           // separating-node counter (freq gate)
+  // In-eval bookkeeping sub-split (HBS_NODE_PROFILE): non-LP, non-prop work
+  // inside evaluateNode(). flush = lp->flushDomain + setObjectiveLimit; prelp =
+  // symmetry + pseudocost inference before the LP; post = derived remainder
+  // (storeBasis, computeBestEstimate, performAging, compl-feasibility check).
+  double node_flush_time_ = 0.0;
+  double node_prelp_other_time_ = 0.0;
+  double node_storebasis_time_ = 0.0;  // lp->storeBasis()
+  double node_aging_time_ = 0.0;       // lp->performAging()
+  double node_estimate_time_ = 0.0;    // getStoredBasis + computeBestEstimate + getObjective
+  // Post-LP reduced-cost fixing block (gap branch): degenerate duals +
+  // propagateRedCost + complementarityRedcostTighten + second propagate.
+  double node_redcost_time_ = 0.0;
+  int64_t node_redcost_boundchg_ = 0;
+  int64_t node_redcost_infeas_ = 0;
   // Direct per-LP-call profiling (HBS_NODE_PROFILE): number of node LP resolves
   // and the LP iterations they consumed, to report ms/call, iters/call, ms/iter.
   int64_t node_lp_calls_ = 0;
