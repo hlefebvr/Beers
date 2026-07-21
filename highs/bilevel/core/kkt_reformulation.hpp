@@ -3101,8 +3101,13 @@ namespace highs::bilevel
         ::highs::bilevel::util::hgs_optimize(model);
         if (vi_timing)
           {
+            // add_first_oes_to's worker threads all reach this concurrently;
+            // vi_lp_count_/vi_lp_time_ are plain (non-atomic) members, so
+            // without a lock this races -- both the counters and the
+            // interleaved stderr lines were observed corrupted under -j>1.
             const double dt = std::chrono::duration<double>(
                 std::chrono::steady_clock::now() - t0).count();
+            std::lock_guard<std::mutex> lock(vi_timing_mutex_);
             ++vi_lp_count_;
             vi_lp_time_ += dt;
             std::cerr << "[vi-timing] LP " << vi_lp_count_ << ": " << dt
@@ -3126,6 +3131,7 @@ namespace highs::bilevel
 
       Count vi_lp_count_ = 0;
       double vi_lp_time_ = 0.0;
+      std::mutex vi_timing_mutex_; // guards the two counters above
 
       // ---------------------------------------------------------------------
       // PADM root heuristic internals
