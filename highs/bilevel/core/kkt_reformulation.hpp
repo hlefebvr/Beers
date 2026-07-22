@@ -590,14 +590,8 @@ namespace highs::bilevel
         // stop it first (idempotent -- the refiner's own destructor also
         // calls shutdown, but template shared_ptr copies may outlive us).
         if (sd_refiner_) sd_refiner_->shutdown();
-        // One-line node-heuristic activity summary (otherwise these are
-        // invisible unless they improve the incumbent). Only when something
-        // fired, so it stays quiet on root-only solves.
-        if (padm_node_runs_ || round_node_runs_ || fj_node_runs_)
-          std::cout << "[node-heuristics] padm=" << padm_node_runs_
-                    << " round=" << round_node_runs_
-                    << " fj=" << fj_node_runs_ << " (runs; improvements "
-                       "logged inline above)\n";
+        // (Node-heuristic activity is now reported in the solving report's
+        // "Heuristics" section via print_heuristics_summary().)
       }
 
       // ---------------------------------------------------------------------
@@ -847,6 +841,9 @@ namespace highs::bilevel
             std::cout << "[write-pairs] pairs written to " << pp << "\n";
           }
         ::highs::bilevel::util::hgs_optimize(model_, mip_start_);
+        // Append the heuristics fire-count section to the solving report just
+        // emitted by the HiGHS solve above.
+        print_heuristics_summary();
         // Diagnostic: dump the full KKT-space solution (all columns) so it
         // can serve as a reference point for cut-validity checks
         // (HIGHS_COMPL_CUT_CHECK_SOL in HighsComplementarityCuts).
@@ -4760,6 +4757,33 @@ namespace highs::bilevel
         std::cout.flags(f);
         std::cout.precision(p);
       }
+
+      // Heuristics fire-count summary, printed right after HiGHS's solving
+      // report so it reads as one more report section. Lists every heuristic
+      // that ran and how many times -- root heuristics fire once each (from
+      // heur_results_), node heuristics accumulate run counts. Supersedes the
+      // old one-line [node-heuristics] block. Quiet when nothing fired.
+      void
+      print_heuristics_summary() const
+      {
+        std::vector<std::pair<std::string, long long>> rows;
+        for (const auto& h : heur_results_)
+          rows.push_back({h.name, 1});
+        if (padm_node_runs_)
+          rows.push_back({"padm-node", (long long)padm_node_runs_});
+        if (round_node_runs_)
+          rows.push_back({"round-node", (long long)round_node_runs_});
+        if (fj_node_runs_)
+          rows.push_back({"fj-node", (long long)fj_node_runs_});
+        if (rows.empty()) return;
+        long long total = 0;
+        for (const auto& r : rows) total += r.second;
+        std::cout << "  Heuristics        " << total << "\n";
+        for (const auto& r : rows)
+          std::cout << "                    " << r.second << " (" << r.first
+                    << ")\n";
+      }
+
       // Distinct problems for the parallel root PADM portfolio (one per worker,
       // single-threaded subproblems); built once, cached across invocations.
       std::vector<std::unique_ptr<PadmProblem>> padm_portfolio_problems_;
