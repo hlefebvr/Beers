@@ -1629,15 +1629,30 @@ void HighsMipSolver::cleanupSolve() {
     const double ctol = options_mip_->mip_feasibility_tolerance;
     HighsInt num_viol = 0;
     double max_viol = 0.0;
+    // Cross-check: the min(|a|,|b|) test above requires BOTH sides of a
+    // pair to be non-negligible before flagging a violation, which is
+    // fairly robust to scale mismatch between the two sides. The product
+    // |a*b| is the more traditional complementarity residual, but is more
+    // sensitive to scale mismatch (a huge b can push the product over
+    // ctol even when a alone would pass) -- track both so a mismatch
+    // between the two counts is itself a visible signal.
+    HighsInt num_viol_product = 0;
+    double max_viol_product = 0.0;
     for (const auto& pair : orig_model_->complementarity_pairs_) {
       if (pair.first >= (HighsInt)solution_.size() ||
           pair.second >= (HighsInt)solution_.size())
         continue;
-      const double viol = std::min(std::fabs(solution_[pair.first]),
-                                   std::fabs(solution_[pair.second]));
+      const double a = solution_[pair.first];
+      const double b = solution_[pair.second];
+      const double viol = std::min(std::fabs(a), std::fabs(b));
       if (viol > ctol) {
         ++num_viol;
         max_viol = std::max(max_viol, viol);
+      }
+      const double viol_product = std::fabs(a * b);
+      if (viol_product > ctol) {
+        ++num_viol_product;
+        max_viol_product = std::max(max_viol_product, viol_product);
       }
     }
     if (!orig_model_->complementarity_row_pairs_.empty()) {
@@ -1655,11 +1670,16 @@ void HighsMipSolver::cleanupSolve() {
             rl <= -kHighsInf
                 ? ru - a
                 : (ru >= kHighsInf ? a - rl : std::min(ru - a, a - rl));
-        const double viol =
-            std::min(std::fabs(resid), std::fabs(solution_[pair.second]));
+        const double dual = solution_[pair.second];
+        const double viol = std::min(std::fabs(resid), std::fabs(dual));
         if (viol > ctol) {
           ++num_viol;
           max_viol = std::max(max_viol, viol);
+        }
+        const double viol_product = std::fabs(resid * dual);
+        if (viol_product > ctol) {
+          ++num_viol_product;
+          max_viol_product = std::max(max_viol_product, viol_product);
         }
       }
     }
@@ -1672,6 +1692,11 @@ void HighsMipSolver::cleanupSolve() {
                    "MIP solution violates %d complementarity pair(s) of the "
                    "original model (max violation %g)\n",
                    (int)num_viol, max_viol);
+    if (num_viol_product > 0)
+      highsLogUser(options_mip_->log_options, HighsLogType::kWarning,
+                   "MIP solution violates %d complementarity pair(s) "
+                   "product-wise (|a*b| > %g, max product %g)\n",
+                   (int)num_viol_product, ctol, max_viol_product);
   }
 
   dual_bound_ = mipdata_->lower_bound;

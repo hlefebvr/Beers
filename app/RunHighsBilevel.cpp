@@ -213,39 +213,14 @@ main(int argc, char** argv)
 
       typename Solver::Visitor visitor;
       solver.solve(options, visitor);
-
-      // Correctness guardrail: verify every ORIGINAL complementarity pair
-      // against the returned solution.  A violated pair means presolve dropped
-      // or mishandled a complementarity (e.g. an unsafe reduction on a member
-      // column), so a reported "Optimal" is not actually bilevel-feasible.  We
-      // run this always (not just under HBS_VERIFY) and warn loudly, turning
-      // otherwise-silent wrong optima into a detectable failure.  Only
-      // meaningful when a solution was produced (empty on Infeasible).
-      {
-        const auto& sol   = solver.solution();
-        const auto& pairs = solver.problem().compl_pairs();
-        const bool verbose_verify = std::getenv("HBS_VERIFY") != nullptr;
-        if (!sol.empty())
-          {
-            double maxviol = 0.0; int nviol = 0;
-            for (const auto& p : pairs)
-              {
-                double v = std::fabs(sol[p.first] * sol[p.second]);
-                if (v > 1e-6) { ++nviol; if (v > maxviol) maxviol = v; }
-              }
-            if (verbose_verify)
-              std::cout << "[verify] pairs=" << pairs.size()
-                        << " violated=" << nviol
-                        << " maxviol=" << maxviol << "\n";
-            if (nviol > 0)
-              std::cout << "\nWARNING: solution violates " << nviol << " of "
-                        << pairs.size() << " complementarity pairs (max "
-                        << maxviol << "). The reported objective is NOT "
-                        << "bilevel-feasible; presolve likely dropped a "
-                        << "complementarity. Re-run with HBS_PRESOLVE=off to "
-                        << "check.\n";
-          }
-      }
+      // Correctness verification (min-based, column- AND row-based pairs,
+      // plus a product-based cross-check) now happens inside the native
+      // MIP solver itself -- see HighsMipSolver::cleanupSolve and the
+      // "compl. viol." / product-violation lines in its Solution status
+      // report. The wrapper's own guardrail used to duplicate a WEAKER
+      // version of that check (product-only, and blind to row-based
+      // pairs via compl_pairs() -- compl_row_pairs_ was never exposed
+      // here at all), so it is removed rather than kept in parallel.
     }
   catch (const highs::bilevel::util::DefaultException& e)
     {
