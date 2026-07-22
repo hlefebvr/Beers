@@ -517,6 +517,99 @@ namespace highs::bilevel
       }
 
       // -----------------------------------------------------------------
+      // Graph-general separation for CYCLIC components.  The tree DP only
+      // yields the whole-component region on a cyclic component (a sub-
+      // region's boundary is a multi-edge cut, not a single edge, so the
+      // knapsack cannot cost it).  Here we ENUMERATE, per cyclic component,
+      // every region with entering-cut <= gate budget and score each by the
+      // exact minorant W(R)(1 - sum_{v in R} yhat_v).
+      //
+      // Only SMALL regions (|R| <= 3) or NEAR-WHOLE regions (exclude <= 3)
+      // can have entering-cut <= budget (measured: mid-size needs a large
+      // multi-edge cut), so brute size-<=3 included AND excluded subsets --
+      // O(N^3), non-connected allowed -- cover the entire cut<=budget set.
+      // Each region gives an INDEPENDENTLY valid minorant (shielding R is one
+      // feasible follower strategy costing cut(R) <= budget gates), so the
+      // Kelley loop adds every violated one (order-independent closure).
+      // This replaces a per-round HiGHS MIP whose cost was fixed per-run()
+      // overhead, not search; the enumerated closure is deterministic and
+      // dominates the MIP's greedy bound (it also covers non-connected regions
+      // the MIP found but a connected-only enumeration would miss).
+      // -----------------------------------------------------------------
+      inline std::vector<std::vector<int>>
+      build_cyclic_candidates(const Consensus& S)
+      {
+        std::vector<std::vector<int>> cands;
+        const int n = int(S.node_col.size());
+        const int B = S.budget;
+        std::vector<std::pair<int, int>> de;   // (tail, head): edge enters head
+        for (const auto& e : S.edges)
+          {
+            if (e.into_u) de.push_back({e.v, e.u});
+            if (e.into_v) de.push_back({e.u, e.v});
+          }
+        std::vector<char> inR(n, 0);
+        for (int c = 0; c < S.num_comps; ++c)
+          {
+            if (S.comp_is_tree[c]) continue;
+            std::vector<int> nd;
+            for (int v = 0; v < n; ++v)
+              if (S.comp[v] == c) nd.push_back(v);
+            const int N = int(nd.size());
+            if (N <= 1) continue;
+            std::vector<std::pair<int, int>> cde;   // edges of this component
+            for (const auto& e : de)
+              if (S.comp[e.first] == c) cde.push_back(e);
+            auto cut_in = [&](const std::vector<int>& R) -> int
+            {
+              for (int v : R) inR[v] = 1;
+              int k = 0;
+              for (const auto& e : cde)
+                if (inR[e.second] && !inR[e.first]) ++k;
+              for (int v : R) inR[v] = 0;
+              return k;
+            };
+            auto add_if = [&](std::vector<int> R)
+            {
+              if (R.empty() || int(R.size()) == N) return;
+              if (cut_in(R) <= B) cands.push_back(std::move(R));
+            };
+            // included subsets of size 1,2,3 (non-connected allowed)
+            for (int i = 0; i < N; ++i)
+              {
+                add_if({nd[i]});
+                for (int j = i + 1; j < N; ++j)
+                  {
+                    add_if({nd[i], nd[j]});
+                    for (int k = j + 1; k < N; ++k)
+                      add_if({nd[i], nd[j], nd[k]});
+                  }
+              }
+            // excluded subsets of size 1,2,3  ->  R = component \ S
+            std::vector<char> inS(n, 0);
+            auto excl = [&](std::initializer_list<int> Sset)
+            {
+              for (int v : Sset) inS[v] = 1;
+              std::vector<int> R; R.reserve(N);
+              for (int v : nd) if (!inS[v]) R.push_back(v);
+              for (int v : Sset) inS[v] = 0;
+              add_if(std::move(R));
+            };
+            for (int i = 0; i < N; ++i)
+              {
+                excl({nd[i]});
+                for (int j = i + 1; j < N; ++j)
+                  {
+                    excl({nd[i], nd[j]});
+                    for (int k = j + 1; k < N; ++k)
+                      excl({nd[i], nd[j], nd[k]});
+                  }
+              }
+          }
+        return cands;
+      }
+
+      // -----------------------------------------------------------------
       // Kelley root closure.  `kel` is a fresh HPR LP (integrality
       // relaxed, presolve off) used to equilibrate the cut family;
       // every separated cut is also added to `target` (the B&B model).
@@ -544,6 +637,11 @@ namespace highs::bilevel
                   << " components (" << n_tree << " trees), gate budget "
                   << S.budget << "\n";
 
+        // Graph-general cyclic sub-region cuts: enumerate all cut<=budget
+        // regions once; add each violated one across Kelley rounds (closure).
+        const auto cyc_cands = build_cyclic_candidates(S);
+        std::vector<char> cyc_used(cyc_cands.size(), 0);
+
         Count n_cuts = 0;
         Real bound0 = Real(0), bound = Real(0);
         const int max_iter = 400;
@@ -566,33 +664,52 @@ namespace highs::bilevel
                 cur += S.node_w[v] * ::highs::bilevel::util::hgs_x(kel, S.node_col[v]);
               }
             const auto sep = separate(S, yhat);
-            if (sep.first - cur <=
+
+            // Emit one cut for a set of regions R_i:
+            //   sum_v w_v a_v + sum_i W_i y(R_i) >= sum_i W_i
+            auto emit = [&](const std::vector<std::vector<int>>& regs)
+            {
+              std::map<Index, Real> coef;
+              Real cut_rhs = Real(0);
+              for (int v = 0; v < n; ++v)
+                coef[S.node_col[v]] += S.node_w[v];
+              for (const auto& reg : regs)
+                {
+                  Real W = Real(0);
+                  for (int v : reg) W += S.node_w[v];
+                  cut_rhs += W;
+                  for (int v : reg)
+                    if (S.node_y[v] != Index(-1))
+                      coef[S.node_y[v]] += W;
+                }
+              SparseVector row;
+              for (const auto& kv : coef)
+                row.add_entry(kv.first, kv.second);
+              const std::string cname = "strat_cut_" + std::to_string(n_cuts);
+              ::highs::bilevel::util::hgs_add_constr(kel, row.num_nonzeros(), row.indices(), row.values(),
+                            ::highs::bilevel::util::hgs_greater_equal(), cut_rhs, cname);
+              ::highs::bilevel::util::hgs_add_constr(target, row.num_nonzeros(), row.indices(), row.values(),
+                               ::highs::bilevel::util::hgs_greater_equal(), cut_rhs, cname);
+              ++n_cuts;
+            };
+
+            bool any = false;
+            // (a) tree-DP packing (tree components + whole cyclic components)
+            if (sep.first - cur >
                 Real(1e-6) * std::max(Real(1), std::abs(sep.first)))
-              break;
-            // cut: sum_v w_v a_v + sum_i W_i y(R_i) >= sum_i W_i
-            std::map<Index, Real> coef;
-            Real cut_rhs = Real(0);
-            for (int v = 0; v < n; ++v)
-              coef[S.node_col[v]] += S.node_w[v];
-            for (const auto& reg : sep.second)
+              { emit(sep.second); any = true; }
+            // (b) graph-general enumerated cut<=budget sub-regions (closure:
+            //     add every violated, still-unused region)
+            for (std::size_t ci = 0; ci < cyc_cands.size(); ++ci)
               {
-                Real W = Real(0);
-                for (int v : reg) W += S.node_w[v];
-                cut_rhs += W;
-                for (int v : reg)
-                  if (S.node_y[v] != Index(-1))
-                    coef[S.node_y[v]] += W;
+                if (cyc_used[ci]) continue;
+                const auto& R = cyc_cands[ci];
+                Real W = Real(0), yR = Real(0);
+                for (int v : R) { W += S.node_w[v]; yR += yhat[v]; }
+                if (W * (Real(1) - yR) - cur > Real(1e-6) * std::max(Real(1), W))
+                  { emit({R}); cyc_used[ci] = 1; any = true; }
               }
-            SparseVector row;
-            for (const auto& kv : coef)
-              row.add_entry(kv.first, kv.second);
-            const std::string cname =
-              "strat_cut_" + std::to_string(n_cuts);
-            ::highs::bilevel::util::hgs_add_constr(kel, row.num_nonzeros(), row.indices(), row.values(),
-                          ::highs::bilevel::util::hgs_greater_equal(), cut_rhs, cname);
-            ::highs::bilevel::util::hgs_add_constr(target, row.num_nonzeros(), row.indices(), row.values(),
-                             ::highs::bilevel::util::hgs_greater_equal(), cut_rhs, cname);
-            ++n_cuts;
+            if (!any) break;
             const Real elapsed = std::chrono::duration<Real>(
               std::chrono::steady_clock::now() - t0).count();
             if (elapsed > time_cap)

@@ -15,6 +15,7 @@
 
 #include "../extern/pdqsort/pdqsort.h"
 #include "lp_data/HighsModelUtils.h"
+#include "mip/HighsCutSafety.h"
 #include "mip/HighsPseudocost.h"
 #include "mip/HighsRedcostFixing.h"
 #include "mip/MipTimer.h"
@@ -4853,9 +4854,17 @@ void HighsMipSolverData::seedCutPool() {
   std::vector<HighsInt> presolved_of(n_orig, -1);
   for (HighsInt j = 0; j < n_pres; ++j) presolved_of[orig_col[j]] = j;
 
+  // Tiny-coefficient cleanup: route each seeded cut through the same safe
+  // drop + rhs-compensation helper the native cut generator uses
+  // (highsSafeDropTinyCoefficients), so injected cuts get identical numerical
+  // hygiene. Compensation is over the global domain, which is valid: seeded
+  // cuts are globally valid inequalities a'x <= rhs.
+  const double feastol = mipsolver.options_mip_->mip_feasibility_tolerance;
+  const HighsDomain& globaldom = getDomain();
+
   std::vector<HighsInt> inds;
   std::vector<double> vals;
-  HighsInt kept = 0, dropped = 0;
+  HighsInt kept = 0, dropped = 0, coeff_dropped = 0;
   for (const auto& cut : orig_cuts) {
     inds.clear();
     vals.clear();
@@ -4877,8 +4886,27 @@ void HighsMipSolverData::seedCutPool() {
       ++dropped;
       continue;
     }
-    getCutPool().addCut(mipsolver, inds.data(), vals.data(),
-                        static_cast<HighsInt>(inds.size()), cut.rhs,
+
+    // Same threshold formula as HighsCutGeneration::postprocessCut, computed
+    // from this cut's own coefficients.
+    double maxAbsValue = 0.0;
+    for (double v : vals) maxAbsValue = std::max(std::abs(v), maxAbsValue);
+    const double minCoefficientValue =
+        100 * feastol * std::max(maxAbsValue, 1e-3);
+
+    HighsInt len = static_cast<HighsInt>(inds.size());
+    HighsCDouble rhs = cut.rhs;
+    if (!highsSafeDropTinyCoefficients(len, inds.data(), vals.data(), rhs,
+                                       globaldom, minCoefficientValue) ||
+        len == 0) {
+      // Infinite-bound compensation or an emptied cut -- skip (dropping a
+      // valid cut is safe).
+      ++dropped;
+      continue;
+    }
+    if (len != static_cast<HighsInt>(inds.size())) ++coeff_dropped;
+
+    getCutPool().addCut(mipsolver, inds.data(), vals.data(), len, double(rhs),
                         /*integral=*/false, /*propagate=*/false,
                         /*extractCliques=*/false);
     ++kept;
@@ -4887,8 +4915,10 @@ void HighsMipSolverData::seedCutPool() {
               "seeded cuts: %d pooled, %d dropped by presolve mapping\n",
               (int)kept, (int)dropped);
   if (std::getenv("HBS_SEEDED_CUTS_LOG"))
-    std::fprintf(stderr, "[seeded-cuts] %d pooled, %d dropped\n", (int)kept,
-                 (int)dropped);
+    std::fprintf(stderr,
+                 "[seeded-cuts] %d pooled, %d dropped, %d had a tiny coeff "
+                 "dropped\n",
+                 (int)kept, (int)dropped, (int)coeff_dropped);
 }
 
 void HighsMipSolverData::remapSdTemplate() {
