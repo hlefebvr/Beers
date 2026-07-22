@@ -981,10 +981,10 @@ namespace highs::bilevel
         // from the published node LP point, polish, inject any strict global
         // improvement -- a distinct primal move from padm_run_node (penalty
         // re-solve) and round_run_node (single-sigma polish). Inline like
-        // its siblings, same budget/backoff/dedup scaffolding. Default OFF
-        // pending the rndgraph/tree measurement (HBS_FJ_NODE=1 to enable);
-        // needs the FJ engine, so gated on fj_enabled_.
-        fj_nodes_enabled_ = false;
+        // its siblings, same budget/backoff/dedup scaffolding. Default ON
+        // (needs the FJ engine, so gated on fj_enabled_) but time-gated in
+        // fj_run_node so easy instances never pay; HBS_FJ_NODE=0 to disable.
+        fj_nodes_enabled_ = fj_enabled_;
         if (const char* fn = std::getenv("HBS_FJ_NODE"))
           fj_nodes_enabled_ = fj_enabled_ && std::atoi(fn) != 0;
 
@@ -3406,11 +3406,18 @@ namespace highs::bilevel
                       cands.push_back(greedy_candidate(gfound));
                     }
                 }
-              else if (fj_enabled_)
+              else if (fj_enabled_ && padm_opts_.threads >= 2)
                 {
-                  // sequential (j == 1): FJ seeded at the best candidate
-                  // with the objective-cutoff row armed; unseeded it hunts
-                  // a first incumbent from the root LP point
+                  // Root FJ is DISABLED at j == 1 (single thread): it would
+                  // run serially after PADM for its full budget and, on the
+                  // dense KKT model, rarely beats PADM -- pure wall-clock
+                  // waste. The time-gated node bursts (fj_run_node) cover the
+                  // hard instances instead. At j >= 2 root FJ normally runs in
+                  // its own parallel lane (fj_par above, overlapping PADM for
+                  // free); this sequential fallback fires only if that lane was
+                  // explicitly turned off (HBS_FJ_PAR=0) while still threaded.
+                  // FJ seeded at the best candidate with the objective-cutoff
+                  // row armed; unseeded it hunts from the root LP point.
                   HeurCandidate fc = fj_root(cands, data_out);
                   // option B, restructured: an fj-root HIT proves the
                   // basin has more to give -- alternate PADM re-solves
@@ -3548,6 +3555,15 @@ namespace highs::bilevel
                   HighsCallbackInput* data_in)
       {
         if (!fj_nodes_enabled_)
+          return;
+        // Time gate: hold off node-FJ bursts until the search has run past a
+        // warm-up (env HBS_FJ_NODE_START, default 5s). Easy instances finish
+        // inside the warm-up and never pay; only genuinely hard instances,
+        // still running after it, get the periodic bursts.
+        Real fj_node_start = Real(5);
+        if (const char* s = std::getenv("HBS_FJ_NODE_START"))
+          fj_node_start = Real(std::atof(s));
+        if (Real(data_out->running_time) < fj_node_start)
           return;
         if (Dimension(data_out->mip_solution.size())
             != ::highs::bilevel::util::hgs_num_vars(model_))
