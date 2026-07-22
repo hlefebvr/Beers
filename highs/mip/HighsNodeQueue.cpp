@@ -156,6 +156,17 @@ void HighsNodeQueue::link_domchgs(int64_t node) {
   nodes[node].domchglinks.resize(numchgs);
 
   for (HighsInt i = 0; i != numchgs; ++i) {
+    // Row-based domain changes (complementarity "row-active" branching,
+    // see HighsDomainChange::column) store a ROW index in .column, not a
+    // column index. colLowerNodesPtr/colUpperNodesPtr are sized to numCol
+    // and exist purely for column-bound-indexed queries (numNodesUp/Down,
+    // getUpNodes/DownNodes) -- indexing them with a row index is an
+    // out-of-bounds heap write once the row index reaches/exceeds numCol,
+    // which row-heavy instances do routinely. There is no row-indexed
+    // equivalent of this structure, so row-based changes are simply not
+    // tracked here (leaving domchglinks[i] unset for them -- unlink_domchgs
+    // below must skip the exact same entries).
+    if (nodes[node].domchgstack[i].isRow) continue;
     double val = nodes[node].domchgstack[i].boundval;
     HighsInt col = nodes[node].domchgstack[i].column;
     switch (nodes[node].domchgstack[i].boundtype) {
@@ -175,6 +186,9 @@ void HighsNodeQueue::unlink_domchgs(int64_t node) {
   HighsInt numchgs = nodes[node].domchgstack.size();
 
   for (HighsInt i = 0; i != numchgs; ++i) {
+    // see the matching skip in link_domchgs above -- these entries were
+    // never inserted, so domchglinks[i] holds no valid iterator to erase.
+    if (nodes[node].domchgstack[i].isRow) continue;
     HighsInt col = nodes[node].domchgstack[i].column;
     switch (nodes[node].domchgstack[i].boundtype) {
       case HighsBoundType::kLower:
