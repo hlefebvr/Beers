@@ -64,6 +64,11 @@ double HighsSearch::checkSol(const std::vector<double>& sol,
 
 bool HighsSearch::orbitsValidInChildNode(
     const HighsDomainChange& branchChg) const {
+  // Row-active branching stores a ROW index in .column (see
+  // HighsDomainChange::column); orbits are column-permutation symmetries
+  // with no row-symmetry equivalent, so a row-active branch simply can't
+  // keep a stabilizer valid -- treat it the same as an unstabilized column.
+  if (branchChg.isRow) return false;
   HighsInt branchCol = branchChg.column;
   // if the variable is integral or we are in an up branch the stabilizer only
   // stays valid if the column has been stabilized
@@ -2031,6 +2036,12 @@ bool HighsSearch::backtrackPlunge(HighsNodeQueue& nodequeue) {
     if (!nodeToQueue) {
       for (HighsInt i = nodestack.size() - 2; i >= 0; --i) {
         if (nodestack[i].opensubtrees == 0) continue;
+        // Row-active branching stores a ROW index in .column (see
+        // HighsDomainChange::column); pseudocost's getScoreDown/Up are
+        // keyed by COLUMN, so this ancestor can't be scored -- skip it
+        // and keep looking further up the stack, matching the isRow
+        // guards elsewhere in this file.
+        if (nodestack[i].branchingdecision.isRow) continue;
 
         bool fallbackbranch = nodestack[i].branchingdecision.boundval ==
                               nodestack[i].branching_point;

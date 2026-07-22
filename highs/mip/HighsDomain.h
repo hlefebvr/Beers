@@ -664,11 +664,23 @@ class HighsDomain {
     reducedstack.reserve(domchgstack_.size());
     branchingPositions.reserve(branchPos_.size());
     for (HighsInt i = 0; i < (HighsInt)domchgstack_.size(); ++i) {
-      // keep only the tightest bound change for each variable
+      // keep only the tightest bound change for each variable/row. A
+      // row-active branching change (isRow) stores a ROW index in
+      // .column, so it must be looked up in rowLowerPos_/rowUpperPos_,
+      // not the numCol-sized colLowerPos_/colUpperPos_ -- indexing the
+      // column-sized arrays with a row index was an out-of-bounds read,
+      // and one that fed directly into which literal this function keeps
+      // vs. drops, not just a memory-safety hazard.
+      const HighsInt lowerPos = domchgstack_[i].isRow
+                                     ? rowLowerPos_[domchgstack_[i].column]
+                                     : colLowerPos_[domchgstack_[i].column];
+      const HighsInt upperPos = domchgstack_[i].isRow
+                                     ? rowUpperPos_[domchgstack_[i].column]
+                                     : colUpperPos_[domchgstack_[i].column];
       if ((domchgstack_[i].boundtype == HighsBoundType::kLower &&
-           colLowerPos_[domchgstack_[i].column] != i) ||
+           lowerPos != i) ||
           (domchgstack_[i].boundtype == HighsBoundType::kUpper &&
-           colUpperPos_[domchgstack_[i].column] != i))
+           upperPos != i))
         continue;
 
       if (domchgreason_[i].type == Reason::kBranching)
