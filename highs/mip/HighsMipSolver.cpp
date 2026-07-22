@@ -1638,6 +1638,8 @@ void HighsMipSolver::cleanupSolve() {
     // between the two counts is itself a visible signal.
     HighsInt num_viol_product = 0;
     double max_viol_product = 0.0;
+    HighsInt max_viol_first = -1, max_viol_second = -1;
+    double max_viol_a = 0.0, max_viol_b = 0.0;
     for (const auto& pair : orig_model_->complementarity_pairs_) {
       if (pair.first >= (HighsInt)solution_.size() ||
           pair.second >= (HighsInt)solution_.size())
@@ -1647,7 +1649,13 @@ void HighsMipSolver::cleanupSolve() {
       const double viol = std::min(std::fabs(a), std::fabs(b));
       if (viol > ctol) {
         ++num_viol;
-        max_viol = std::max(max_viol, viol);
+        if (viol > max_viol) {
+          max_viol = viol;
+          max_viol_first = pair.first;
+          max_viol_second = pair.second;
+          max_viol_a = a;
+          max_viol_b = b;
+        }
       }
       const double viol_product = std::fabs(a * b);
       if (viol_product > ctol) {
@@ -1674,7 +1682,13 @@ void HighsMipSolver::cleanupSolve() {
         const double viol = std::min(std::fabs(resid), std::fabs(dual));
         if (viol > ctol) {
           ++num_viol;
-          max_viol = std::max(max_viol, viol);
+          if (viol > max_viol) {
+            max_viol = viol;
+            max_viol_first = row;
+            max_viol_second = pair.second;
+            max_viol_a = resid;
+            max_viol_b = dual;
+          }
         }
         const double viol_product = std::fabs(resid * dual);
         if (viol_product > ctol) {
@@ -1690,8 +1704,10 @@ void HighsMipSolver::cleanupSolve() {
     if (num_viol > 0)
       highsLogUser(options_mip_->log_options, HighsLogType::kWarning,
                    "MIP solution violates %d complementarity pair(s) of the "
-                   "original model (max violation %g)\n",
-                   (int)num_viol, max_viol);
+                   "original model (max violation %g, at pair "
+                   "col/row=%d,col=%d with terms %g and %g)\n",
+                   (int)num_viol, max_viol, (int)max_viol_first,
+                   (int)max_viol_second, max_viol_a, max_viol_b);
     if (num_viol_product > 0)
       highsLogUser(options_mip_->log_options, HighsLogType::kWarning,
                    "MIP solution violates %d complementarity pair(s) "
