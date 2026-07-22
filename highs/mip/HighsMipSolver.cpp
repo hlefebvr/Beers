@@ -1700,6 +1700,7 @@ void HighsMipSolver::cleanupSolve() {
     // Stored unconditionally (0 if no violations) so it always has a
     // meaningful value for solvingReport's Solution status block, not
     // just when something is wrong.
+    complementarity_num_violated_ = num_viol;
     complementarity_violation_ = max_viol;
     if (num_viol > 0)
       highsLogUser(options_mip_->log_options, HighsLogType::kWarning,
@@ -1810,7 +1811,8 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
     if (!orig_model_->complementarity_pairs_.empty() ||
         !orig_model_->complementarity_row_pairs_.empty())
       highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
-                   "                    %.12g (compl. viol.)\n",
+                   "                    %d (compl. viol., max %.12g)\n",
+                   (int)complementarity_num_violated_,
                    complementarity_violation_);
   }
   if (!timeless_log) {
