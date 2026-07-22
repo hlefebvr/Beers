@@ -177,6 +177,14 @@ main(int argc, char** argv)
   if (const char* pp2 = std::getenv("HBS_PADM_NODE_PATTERN"))
     padm_node_pattern = std::atoi(pp2) != 0;
 
+  // Expose -V to the deeper layers (HiGHS MIP core) that have no access to the
+  // Options object -- currently the "Src:" legend gate. Unset otherwise so a
+  // stale environment value cannot leak in.
+  if (verbose)
+    setenv("HBS_VERBOSE", "1", 1);
+  else
+    unsetenv("HBS_VERBOSE");
+
   if (instance_path.empty())
     {
       std::cout << "No instance specified.\n" << usage_string << std::endl;

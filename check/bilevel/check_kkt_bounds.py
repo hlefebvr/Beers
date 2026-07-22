@@ -109,15 +109,21 @@ def run_solver(kkt_solver, instance, solver_backend, time_limit, relaxation,
 
 
 def parse_output(output: str) -> dict:
+    # The solver leans on HiGHS's own "Solving report" as the single solve
+    # summary (Status / Primal bound / Dual bound); the wrapper no longer prints
+    # its own copy. The older "Status:/Objective:/Best Bound:" block is accepted
+    # as a fallback so the check works against either output style.
     result = {}
-    for key, pat in [
-        ("status",     r"^Status:\s+(.+)$"),
-        ("objective",  r"^Objective:\s+(.+)$"),
-        ("best_bound", r"^Best Bound:\s+(.+)$"),
+    for key, patterns in [
+        ("status",     [r"^\s*Status\s+(\S.*?)\s*$", r"^Status:\s+(.+)$"]),
+        ("objective",  [r"^\s*Primal bound\s+(\S.*?)\s*$", r"^Objective:\s+(.+)$"]),
+        ("best_bound", [r"^\s*Dual bound\s+(\S.*?)\s*$", r"^Best Bound:\s+(.+)$"]),
     ]:
-        m = re.search(pat, output, re.MULTILINE)
-        if m:
-            result[key] = m.group(1).strip()
+        for pat in patterns:
+            m = re.search(pat, output, re.MULTILINE)
+            if m:
+                result[key] = m.group(1).strip()
+                break
     return result
 
 

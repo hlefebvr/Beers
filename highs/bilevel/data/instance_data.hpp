@@ -24,9 +24,11 @@
 #include <sstream>
 #include <fstream>
 #include <iostream>
+#include <iomanip>
 #include <set>
 #include <map>
 #include <cmath>
+#include <cstdlib>
 
 // ----------------------------------------------------------------------------
 // class definitions
@@ -150,9 +152,37 @@ namespace highs::bilevel
        *  instance is a binary interdiction, best solved as such (-r mip-lp /
        *  enumeration) rather than as a general LPCC.
        */
+      // ul_relaxed / ll_relaxed: whether that level's integrality is dropped in
+      // the single-level reformulation actually solved (LP-LP relaxes both;
+      // MIP-LP keeps the upper level integer, relaxes the lower level).
       void
-      report_structure() const
+      report_structure(bool ul_relaxed, bool ll_relaxed) const
       {
+        // Compact per-level summary of the solved reformulation's dimensions
+        // and variable types.
+        auto types = [](Dimension total, Dimension nint, Dimension nbin,
+                        bool relaxed) {
+          const Dimension i = relaxed ? Dimension(0) : nint;
+          const Dimension b = relaxed ? Dimension(0) : nbin;
+          const Dimension c = total - i - b;
+          std::ostringstream oss;
+          oss << c << " cont, " << i << " int, " << b << " bin";
+          return oss.str();
+        };
+        std::cout << "Bilevel structure\n"
+                  << "  Upper level     " << ul_num_primal_vars << " vars ("
+                  << types(ul_num_primal_vars, ul_num_integer_vars,
+                           ul_num_binary_vars, ul_relaxed)
+                  << "), " << ul_num_primal_constraints << " constraints\n"
+                  << "  Lower level     " << ll_num_primal_vars << " vars ("
+                  << types(ll_num_primal_vars, ll_num_integer_vars,
+                           ll_num_binary_vars, ll_relaxed)
+                  << "), " << ll_num_primal_constraints << " constraints\n\n";
+
+        // Diagnostic-only: coupling stats + the interdiction detector. Kept out
+        // of the default view; surfaces under -V (HBS_VERBOSE).
+        if (!std::getenv("HBS_VERBOSE")) return;
+
         std::set<Index> leadvars, folvars, B_llvars, B_ulrows, C_ulvars, C_llrows;
         for (Count p = 0; p < A.num_nonzeros(); ++p) leadvars.insert(A.col(p));
         for (Count p = 0; p < C.num_nonzeros(); ++p) leadvars.insert(C.col(p));

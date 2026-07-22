@@ -120,6 +120,12 @@ void Highs::reportModelStats() const {
       stats_line << "; " << num_semi_continuous << " semi-continuous variables";
     if (num_semi_integer)
       stats_line << "; " << num_semi_integer << " semi-integer variables";
+    const HighsInt num_compl =
+        static_cast<HighsInt>(lp.complementarity_pairs_.size() +
+                              lp.complementarity_row_pairs_.size());
+    if (num_compl)
+      stats_line << "; " << num_compl << " complementarity pair"
+                 << (num_compl == 1 ? "" : "s");
     highsLogUser(log_options, HighsLogType::kInfo, "%s\n",
                  stats_line.str().c_str());
   }

@@ -129,13 +129,29 @@ void HighsMipSolver::run() {
 #endif
   profiling_->stop(kMipClockInit);
   profiling_->start(kMipClockRunPresolve);
+  double compl_presolve_time = 0.0;
   {
+    extern double hpresolve_compl_time_global;
+    hpresolve_compl_time_global = 0.0;  // measure just this presolve
     const double _t0 = timer_.read();
     mipdata_->runMipPresolve(options_mip_->presolve_reduction_limit);
     root_timing_presolve = timer_.read() - _t0;
+    compl_presolve_time = hpresolve_compl_time_global;
   }
   profiling_->stop(kMipClockRunPresolve);
   profiling_->stop(kPresolveTime);
+  // Presolve timing split: total wall time and the complementarity-presolve
+  // portion (the rest is the generic HiGHS presolve rounds). Only when the
+  // model has complementarity pairs, and not for sub-MIPs / timeless logging
+  // (keeps the reference test output deterministic).
+  if (!submip && !options_mip_->timeless_log &&
+      (!model_->complementarity_pairs_.empty() ||
+       !model_->complementarity_row_pairs_.empty()))
+    highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+                 "Presolve %.2fs (regular %.2fs, complementarity %.2fs)\n",
+                 root_timing_presolve,
+                 std::max(0.0, root_timing_presolve - compl_presolve_time),
+                 compl_presolve_time);
   if (profiling_->mip_ && !submip)
     highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
                  "MIP-Timing: %11.2g - completed presolve\n", timer_.read());
@@ -203,7 +219,9 @@ void HighsMipSolver::run() {
   }
 
   // One-time summary of the parallel configuration (before the restart loop).
-  if (!submip) {
+  // Raw tuning dump: -V only (HBS_VERBOSE). The default view gets the wrapper's
+  // structured banner instead.
+  if (!submip && std::getenv("HBS_VERBOSE")) {
     const int nthreads = highs::parallel::num_threads();
     const char* pb = std::getenv("HIGHS_COMPL_PROBE_BACKGROUND");
     const bool has_pairs = !model_->complementarity_pairs_.empty() ||
@@ -334,8 +352,8 @@ restart:
     mipdata_->evaluateRootNode(master_worker);
     mipdata_->root_eval_active_ = false;
     profiling_->stop(kMipClockEvaluateRootNode);
-    // --- [root-timing] block (per root evaluation, always on stdout) ---
-    if (!submip) {
+    // --- [root-timing] block (per root evaluation) --- diagnostic, -V only.
+    if (!submip && std::getenv("HBS_VERBOSE")) {
       const double rt_total = timer_.read() - rt_t0;
       // evaluateRootLp time includes the compl redcost/probe calls made within
       // it; subtract them so root-lp shows the pure LP-solve+propagation time.
@@ -1541,14 +1559,10 @@ void HighsMipSolver::cleanupSolve() {
   // here; the root-separation object flushed on destruction at the end of
   // root evaluation.
   if (!submip) {
+    // Flush worker cut stats into sepa_cut_totals; the per-family counts are
+    // reported in the solving report's "Cuts" section (see solvingReport).
     for (HighsMipWorker& worker : mipdata_->workers)
       if (worker.sepa_ptr_) worker.sepa_ptr_->flushCutStats();
-    if (!mipdata_->sepa_cut_totals.empty()) {
-      std::cout << "\nCuts added by type:\n";
-      for (const auto& entry : mipdata_->sepa_cut_totals)
-        std::cout << "  " << entry.first << ": " << entry.second.first
-                  << " (" << entry.second.second << " separation calls)\n";
-    }
   }
   if (!submip && std::getenv("HBS_CUTUSE_LOG")) {
     const HighsInt r = mipdata_->cutuse_rounds_.load();
@@ -1843,6 +1857,30 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
                  "  Timing            %.2f\n", total);
     callRecord(kPresolveTime);
     callRecord(kSolveTime);
+    // Bilevel: break the solve phase into root sub-phases + branch-and-bound.
+    // root_lp_time_ includes the compl redcost/probe calls made within root LP
+    // evaluation, so subtract them for the pure root-LP figure (as the old
+    // [root-timing] block did); B&B is the residual after all root work.
+    if (!orig_model_->complementarity_pairs_.empty() ||
+        !orig_model_->complementarity_row_pairs_.empty()) {
+      const double solve_total = profiling_->read(kSolveTime, kMipRecord) +
+                                 profiling_->read(kSolveTime, kSubMipRecord);
+      const double t_heur = mipdata_->user_solution_cb_time_;
+      const double t_sep = mipdata_->root_sep_time_;
+      const double t_rc = mipdata_->compl_redcost_time_;
+      const double t_pr = mipdata_->root_probe_time_;
+      const double t_lp = std::max(0.0, mipdata_->root_lp_time_ - t_rc - t_pr);
+      const double t_bnb =
+          std::max(0.0, solve_total - t_heur - t_sep - t_lp - t_rc - t_pr);
+      highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+                   "                        %.2f (root LP)\n"
+                   "                        %.2f (root separation)\n"
+                   "                        %.2f (root heuristics)\n"
+                   "                        %.2f (compl. probe)\n"
+                   "                        %.2f (compl. redcost)\n"
+                   "                        %.2f (branch & bound)\n",
+                   t_lp, t_sep, t_heur, t_pr, t_rc, t_bnb);
+    }
     callRecord(kPostsolveTime);
   }
   highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
@@ -1870,6 +1908,23 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
                  (long long unsigned)mipdata_->sb_lp_iterations,
                  (long long unsigned)mipdata_->sepa_lp_iterations,
                  (long long unsigned)mipdata_->heuristic_lp_iterations);
+  // Cuts added, per separator family (flushed from the workers in
+  // cleanupSolve). Names carry a "Separation: " prefix that we strip here.
+  if (!mipdata_->sepa_cut_totals.empty()) {
+    int64_t total_cuts = 0;
+    for (const auto& e : mipdata_->sepa_cut_totals) total_cuts += e.second.first;
+    highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+                 "  Cuts              %lld\n", (long long)total_cuts);
+    for (const auto& e : mipdata_->sepa_cut_totals) {
+      std::string name = e.first;
+      const std::string pfx = "Separation: ";
+      if (name.rfind(pfx, 0) == 0) name = name.substr(pfx.size());
+      highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+                   "                    %lld %s (%lld calls)\n",
+                   (long long)e.second.first, name.c_str(),
+                   (long long)e.second.second);
+    }
+  }
 }
 
 // Only called in Highs::runPresolve

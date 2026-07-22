@@ -1553,15 +1553,16 @@ namespace highs::bilevel
                           << " (user's cut valid iff base+sum lam*(Cix)^+ <= 0)\n";
               }
           }
-        std::cout << "[lazy-sd] installed projected-cut template: "
-                  << link_u.size() << " links"
-                  << (sweep ? " (upfront LP sweep)"
-                            : box_static ? " (box bounds, no LPs)"
-                                         : " (box bounds + dynamic refiner)")
-                  << (sd_mode == 4 ? " [mapped: presolve on, no carrier rows]"
-                      : row_carried ? " [carrier rows]"
-                                    : " [legacy: presolve off]")
-                  << "\n";
+        if (std::getenv("HBS_VERBOSE"))
+          std::cout << "[lazy-sd] installed projected-cut template: "
+                    << link_u.size() << " links"
+                    << (sweep ? " (upfront LP sweep)"
+                              : box_static ? " (box bounds, no LPs)"
+                                           : " (box bounds + dynamic refiner)")
+                    << (sd_mode == 4 ? " [mapped: presolve on, no carrier rows]"
+                        : row_carried ? " [carrier rows]"
+                                      : " [legacy: presolve off]")
+                    << "\n";
       }
 
       // Root-Kelley SD cuts (HBS_LAZY_SD=2): derive the violated SD
@@ -4726,7 +4727,7 @@ namespace highs::bilevel
           if (h.has_obj) best = std::min(best, h.obj);
         const std::ios_base::fmtflags f = std::cout.flags();
         const std::streamsize p = std::cout.precision();
-        std::cout << "[heuristics] root\n";
+        std::cout << "Root heuristics\n";
         std::cout << "  " << std::left << std::setw(14) << "heuristic"
                   << std::right << std::setw(14) << "objective"
                   << std::setw(10) << "time(s)" << "  used\n";

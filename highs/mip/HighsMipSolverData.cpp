@@ -2980,6 +2980,7 @@ void HighsMipSolverData::runSetup() {
 		 "%" HIGHSINT_FORMAT " continuous, "
 		 "%" HIGHSINT_FORMAT " domain fixed)\n"
 		 "   %" HIGHSINT_FORMAT " nonzero%s\n"
+		 "   %" HIGHSINT_FORMAT " complementarity pair%s\n"
 		 "   Thread count %" HIGHSINT_FORMAT " (of "
 		 "%" HIGHSINT_FORMAT " threads). "
 		 "Using %" HIGHSINT_FORMAT " max workers. "
@@ -2989,6 +2990,12 @@ void HighsMipSolverData::runSetup() {
         num_col == 1 ? "" : "s", num_binary, num_general_integer,
         num_implied_integer, num_continuous, num_domain_fixed,
         mipsolver.numNonzero(), mipsolver.numNonzero() == 1 ? "" : "s",
+        static_cast<HighsInt>(mipsolver.model_->complementarity_pairs_.size() +
+                              mipsolver.model_->complementarity_row_pairs_.size()),
+        (mipsolver.model_->complementarity_pairs_.size() +
+         mipsolver.model_->complementarity_row_pairs_.size()) == 1
+            ? ""
+            : "s",
         HighsInt{highs::parallel::num_threads()},
         HighsInt{static_cast<int>(std::thread::hardware_concurrency())},
         mipsolver.getMaxNumWorkers(),
@@ -3003,14 +3010,22 @@ void HighsMipSolverData::runSetup() {
 		 "%" HIGHSINT_FORMAT " int., "
 		 "%" HIGHSINT_FORMAT " impl., "
 		 "%" HIGHSINT_FORMAT " cont., "
-		 "%" HIGHSINT_FORMAT " dom.fix.), and "
-		 "%" HIGHSINT_FORMAT " nonzero%s\n",
+		 "%" HIGHSINT_FORMAT " dom.fix.), "
+		 "%" HIGHSINT_FORMAT " nonzero%s, and "
+		 "%" HIGHSINT_FORMAT " complementarity pair%s\n",
                  // clang-format on
                  mipsolver.numRow(), mipsolver.numRow() == 1 ? "" : "s",
                  num_col, num_col == 1 ? "" : "s", num_binary,
                  num_general_integer, num_implied_integer, num_continuous,
                  num_domain_fixed, mipsolver.numNonzero(),
-                 mipsolver.numNonzero() == 1 ? "" : "s");
+                 mipsolver.numNonzero() == 1 ? "" : "s",
+                 static_cast<HighsInt>(
+                     mipsolver.model_->complementarity_pairs_.size() +
+                     mipsolver.model_->complementarity_row_pairs_.size()),
+                 (mipsolver.model_->complementarity_pairs_.size() +
+                  mipsolver.model_->complementarity_row_pairs_.size()) == 1
+                     ? ""
+                     : "s");
   }
 
   heuristics.setupIntCols();
@@ -3795,16 +3810,27 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
   std::string time_string =
       timeless_log ? "" : highsFormatToString(" %7.1fs", disptime);
 
+  // Bilevel: an extra table section reporting complementarity violation of the
+  // current relaxation point (only when the model carries complementarity
+  // pairs, so plain MIP output is unchanged).
+  const bool has_compl =
+      !mipsolver.model_->complementarity_pairs_.empty() ||
+      !mipsolver.model_->complementarity_row_pairs_.empty();
+  const std::string compl_hdr0 = has_compl ? " Complementarity |" : "";
+  const std::string compl_hdr1 = has_compl ? "  #Viol   MaxViol |" : "";
+
   if (num_disp_lines % 20 == 0) {
-    if (num_disp_lines == 0) printSolutionSourceKey();
+    // The "Src:" legend is verbose reference material; show it only under -V.
+    if (num_disp_lines == 0 && std::getenv("HBS_VERBOSE")) printSolutionSourceKey();
     std::string work_string0 = timeless_log ? "   Work" : "      Work      ";
     std::string work_string1 = timeless_log ? "LpIters" : "LpIters     Time";
     highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
                  // clang-format off
-	"\n        Nodes      |    B&B Tree     |            Objective Bounds              |  Dynamic Constraints | %s\n"
-	  "Src  Proc. InQueue |  Leaves   Expl. | BestBound       BestSol              Gap |   Cuts   InLp Confl. | %s\n\n",
+	"\n        Nodes      |    B&B Tree     |            Objective Bounds              |  Dynamic Constraints |%s %s\n"
+	  "Src  Proc. InQueue |  Leaves   Expl. | BestBound       BestSol              Gap |   Cuts   InLp Confl. |%s %s\n\n",
                  // clang-format on
-                 work_string0.c_str(), work_string1.c_str());
+                 compl_hdr0.c_str(), work_string0.c_str(), compl_hdr1.c_str(),
+                 work_string1.c_str());
 
     //"   %7s | %10s | %10s | %10s | %10s | %-15s | %-15s | %7s | %7s "
     //"| %8s | %8s\n",
@@ -3813,6 +3839,58 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
   }
 
   ++num_disp_lines;
+
+  // Complementarity violation of the current relaxation point: for each pair
+  // the residual is min(|a|, |b|) -- column pairs use the two column values,
+  // row pairs use (row slack to the active bound, dual value) -- matching the
+  // leaf-feasibility / branching test. #Viol counts pairs above feastol.
+  std::string compl_val;
+  if (has_compl) {
+    const std::vector<double>& sol =
+        getLp().getLpSolver().getSolution().col_value;
+    char buf[64];
+    if (sol.empty()) {
+      std::snprintf(buf, sizeof(buf), " %6s %9s", "-", "-");
+    } else {
+      HighsInt num_viol = 0;
+      double max_viol = 0.0;
+      for (const auto& pair : mipsolver.model_->complementarity_pairs_) {
+        if (pair.first >= (HighsInt)sol.size() ||
+            pair.second >= (HighsInt)sol.size())
+          continue;
+        const double v =
+            std::min(std::fabs(sol[pair.first]), std::fabs(sol[pair.second]));
+        if (v > feastol) ++num_viol;
+        max_viol = std::max(max_viol, v);
+      }
+      if (!mipsolver.model_->complementarity_row_pairs_.empty()) {
+        for (const auto& pair : mipsolver.model_->complementarity_row_pairs_) {
+          const HighsInt row = pair.first, lam = pair.second;
+          if (lam >= (HighsInt)sol.size() ||
+              row + 1 >= (HighsInt)ARstart_.size())
+            continue;
+          const double ru = mipsolver.model_->row_upper_[row];
+          const double rl = mipsolver.model_->row_lower_[row];
+          double a = 0.0;
+          for (HighsInt k = ARstart_[row]; k < ARstart_[row + 1]; ++k)
+            a += ARvalue_[k] * sol[ARindex_[k]];
+          double resid;
+          if (rl <= -kHighsInf)
+            resid = ru - a;
+          else if (ru >= kHighsInf)
+            resid = a - rl;
+          else
+            resid = std::min(ru - a, a - rl);
+          const double v = std::min(std::fabs(resid), std::fabs(sol[lam]));
+          if (v > feastol) ++num_viol;
+          max_viol = std::max(max_viol, v);
+        }
+      }
+      std::snprintf(buf, sizeof(buf), " %6" HIGHSINT_FORMAT " %9.2e", num_viol,
+                    max_viol);
+    }
+    compl_val = buf;
+  }
 
   auto print_nodes = convertToPrintString(num_nodes);
   auto queue_nodes = convertToPrintString(nodequeue.numActiveNodes());
@@ -3850,13 +3928,13 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
     highsLogUser(
         mipsolver.options_mip_->log_options, HighsLogType::kInfo,
         // clang-format off
-                 " %s %7s %7s   %7s %6.2f%%   %-15s %-15s %8s   %6" HIGHSINT_FORMAT " %6" HIGHSINT_FORMAT " %6" HIGHSINT_FORMAT "   %7s%s\n",
+                 " %s %7s %7s   %7s %6.2f%%   %-15s %-15s %8s   %6" HIGHSINT_FORMAT " %6" HIGHSINT_FORMAT " %6" HIGHSINT_FORMAT "%s   %7s%s\n",
         // clang-format on
         solutionSourceToString(solution_source).c_str(), print_nodes.data(),
         queue_nodes.data(), print_leaves.data(), explored, lb_string.data(),
         ub_string.data(), gap_string.data(), getCutPool().getNumCuts(),
         dynamic_constraints_in_lp, getConflictPool().getNumConflicts(),
-        print_lp_iters.data(), time_string.c_str());
+        compl_val.c_str(), print_lp_iters.data(), time_string.c_str());
   } else {
     std::array<char, 22> ub_string;
     if (mipsolver.options_mip_->objective_bound < ub) {
@@ -3871,13 +3949,13 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
     highsLogUser(
         mipsolver.options_mip_->log_options, HighsLogType::kInfo,
         // clang-format off
-        " %s %7s %7s   %7s %6.2f%%   %-15s %-15s %8.2f   %6" HIGHSINT_FORMAT " %6" HIGHSINT_FORMAT " %6" HIGHSINT_FORMAT "   %7s%s\n",
+        " %s %7s %7s   %7s %6.2f%%   %-15s %-15s %8.2f   %6" HIGHSINT_FORMAT " %6" HIGHSINT_FORMAT " %6" HIGHSINT_FORMAT "%s   %7s%s\n",
         // clang-format on
         solutionSourceToString(solution_source).c_str(), print_nodes.data(),
         queue_nodes.data(), print_leaves.data(), explored, lb_string.data(),
         ub_string.data(), gap, getCutPool().getNumCuts(),
         dynamic_constraints_in_lp, getConflictPool().getNumConflicts(),
-        print_lp_iters.data(), time_string.c_str());
+        compl_val.c_str(), print_lp_iters.data(), time_string.c_str());
   }
   // Check that limitsToBounds yields the same values for the
   // dual_bound, primal_bound (modulo optimization sense) and
@@ -4238,9 +4316,17 @@ restart:
     double fixingRate = percentageInactiveIntegers();
     if (fixingRate >= 10.0) {
       tg.cancel();
+      // With no integer columns, percentageInactiveIntegers() reports the
+      // fraction of complementarity pairs resolved by root propagation, so the
+      // stock "integer columns" wording would be misleading -- name it.
+      const bool compl_mode =
+          numintegercols == 0 &&
+          (!mipsolver.model_->complementarity_pairs_.empty() ||
+           !mipsolver.model_->complementarity_row_pairs_.empty());
       highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-                   "\n%.1f%% inactive integer columns, restarting\n",
-                   fixingRate);
+                   "\n%.1f%% %s, restarting\n", fixingRate,
+                   compl_mode ? "complementarities resolved"
+                              : "inactive integer columns");
       tg.taskWait();
       profiling->start(kMipClockPerformRestart);
       performRestart();
@@ -4672,9 +4758,14 @@ restart:
       if (fixingRate >= 2.5 + 7.5 * mipsolver.submip ||
           (!mipsolver.submip && fixingRate > 0 && numRestarts == 0)) {
         tg.cancel();
+        const bool compl_mode =
+            numintegercols == 0 &&
+            (!mipsolver.model_->complementarity_pairs_.empty() ||
+             !mipsolver.model_->complementarity_row_pairs_.empty());
         highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-                     "\n%.1f%% inactive integer columns, restarting\n",
-                     fixingRate);
+                     "\n%.1f%% %s, restarting\n", fixingRate,
+                     compl_mode ? "complementarities resolved"
+                                : "inactive integer columns");
         if (stall != -1) maxSepaRounds = std::min(maxSepaRounds, nseparounds);
         tg.taskWait();
         profiling->start(kMipClockPerformRestart);

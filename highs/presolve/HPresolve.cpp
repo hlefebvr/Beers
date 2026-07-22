@@ -43,6 +43,12 @@
     if (__result != presolve::HPresolve::Result::kOk) return __result; \
   } while (0)
 
+// Cumulative wall time spent in complementarityBoundTighten across a presolve
+// run (the "complementarity presolve" work, interleaved with the generic
+// rounds). Global scope (like the other cross-TU profiling globals) so the MIP
+// driver can read + reset it to report the presolve timing split.
+double hpresolve_compl_time_global = 0.0;
+
 namespace presolve {
 
 #ifndef NDEBUG
@@ -6030,6 +6036,16 @@ HPresolve::Result HPresolve::fastPresolveLoop(
 
 HPresolve::Result HPresolve::complementarityBoundTighten(
     HighsPostsolveStack& postsolve_stack) {
+  // Accumulate this call's wall time on every return path.
+  struct ComplTimeGuard {
+    std::chrono::steady_clock::time_point t0 =
+        std::chrono::steady_clock::now();
+    ~ComplTimeGuard() {
+      hpresolve_compl_time_global +=
+          std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
+              .count();
+    }
+  } _compl_time_guard;
   const double eps = primal_feastol;
 
   // Complementarity bound tightening over the registered pairs, iterated to a
