@@ -920,3 +920,55 @@ TEST_CASE("bound_implied", "[highs_test_presolve]") {
   highs.run();
   REQUIRE(highs.getModelStatus() == HighsModelStatus::kOptimal);
 }
+
+TEST_CASE("compl-scratch-fbbt", "[highs_test_presolve]") {
+  // Component C2 of the lower-level presolve spec: the certificates of
+  // complementarityBoundTighten are strengthened from one-level residuals
+  // over committed hard bounds to a bounded scratch fixpoint FBBT
+  // (HIGHS_COMPL_FBBT_ROUNDS, default 2).  The instance is the KKT
+  // reformulation of BOBILib general20-20-20-20-20-2, the motivating class:
+  // cols 0-39 are the leader x, 40-79 the follower y, 80-119 the follower
+  // row duals lambda_20..59, 120-159 the y lower-bound duals; rows 20-59
+  // are the follower rows (paired with their duals), 60-99 stationarity.
+  // The 20 'inter' follower rows imply finite y upper bounds, but the y
+  // columns are pair members, so those facts are never recorded as implied
+  // bounds and one-level certificates (the K=0 behaviour) see none of them:
+  // no pair resolves in presolve.  The scratch pass propagates through the
+  // members, and (HIGHS_COMPL_FBBT_LOG=1 shows the firings with original
+  // indices):
+  //   - y22 >= 84 > 0        -> lambda_lb_y22 (col 142) := 0  (col rule)
+  //   - max act(lower_20) 96 < rhs 148 -> lambda_20 (col 80) := 0
+  //                                                      (non-binding rule)
+  //   - the stationarity doubleton then pins lambda_22 = 1e5 > 0 -> row
+  //     lower_22 (row 22) is pinned active            (pin-row-active rule)
+  // plus one further cascade fixing (y20), resolving 2 column pairs and 2
+  // row pairs.
+  std::string model_file = std::string(HIGHS_DIR) +
+                           "/check/instances/general20-20-20-20-20-2.kkt.mps";
+  Highs highs;
+  highs.setOptionValue("output_flag", dev_run);
+  REQUIRE(highs.readModel(model_file) == HighsStatus::kOk);
+  // Register the complementarity pairs of the KKT reformulation: column
+  // pairs (y_j, lambda_lb_y_j) and row pairs (follower row i, lambda_i).
+  for (HighsInt i = 0; i < 40; i++) {
+    REQUIRE(highs.addComplementarityPair(40 + i, 120 + i) == HighsStatus::kOk);
+    REQUIRE(highs.addComplementarityRowPair(20 + i, 80 + i) ==
+            HighsStatus::kOk);
+  }
+
+  REQUIRE(highs.presolve() == HighsStatus::kOk);
+  const HighsLp& presolved = highs.getPresolvedLp();
+  // The env knob is read once per process; only assert the strengthened
+  // outcome when the default (or an explicit positive round count) applies.
+  const char* rounds_env = std::getenv("HIGHS_COMPL_FBBT_ROUNDS");
+  const bool scratch_on = rounds_env == nullptr || std::atoi(rounds_env) > 0;
+  if (scratch_on) {
+    REQUIRE(presolved.complementarity_pairs_.size() <= 38);
+    REQUIRE(presolved.complementarity_row_pairs_.size() <= 38);
+  } else {
+    // K=0 restores the old certificates exactly: nothing resolves.
+    REQUIRE(presolved.complementarity_pairs_.size() == 40);
+    REQUIRE(presolved.complementarity_row_pairs_.size() == 40);
+  }
+  highs.resetGlobalScheduler(true);
+}

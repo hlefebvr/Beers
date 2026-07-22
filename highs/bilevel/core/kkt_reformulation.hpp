@@ -55,6 +55,7 @@
 #include <bilevel/data/sparse_matrix.hpp>
 #include <bilevel/data/sparse_vector.hpp>
 #include <bilevel/data/variable_vector.hpp>
+#include <bilevel/core/ll_presolve.hpp>
 #include <bilevel/core/strategy_cuts.hpp>
 #include <bilevel/core/bilevel_greedy.hpp>
 #include <bilevel/core/bilevel_rounding.hpp>
@@ -601,6 +602,14 @@ namespace highs::bilevel
       void
       build_model()
       {
+        // Lower-level presolve (C1, see ll_presolve.hpp / the spec in
+        // highs/bilevel/docs/ll_presolve_spec.md): duality fixing + LL-row
+        // FBBT (dead/forced rows, bound releases) + elastic lambda pinning.
+        // Must run BEFORE hpr: it applies its reductions by pinning bounds
+        // in data_.primal_vars and flipping LL row senses in
+        // data_.constraint_sense -- no structural change, so every index
+        // formula below stays valid.  HBS_LL_PRESOLVE=off disables.
+        ll_presolve_.run(data_);
         // Build HPR (upper + lower level constraints + UL objective)
         ModelBuilder::hpr(model_, data_);
         // Relax all integer/binary variables (LP-LP mode)
@@ -610,7 +619,20 @@ namespace highs::bilevel
         // Add dual lower-level variables and stationarity constraints
         first_dual_var_idx_ = ::highs::bilevel::util::hgs_num_vars(model_);
         ModelBuilder::dual_lower_level(model_, data_, first_dual_var_idx_);
+        // C1 dual-side application: zero the dual columns of dead rows,
+        // released bounds and fixed vars' opposite-side bounds, so
+        // add_complementarity_slacks' existing "ub <= 1e-8" guard skips the
+        // corresponding pairs (Delta k).
+        ll_presolve_.apply_dual_side(model_, data_, first_dual_var_idx_);
+        // C3: stationarity interval FBBT over the dual columns; commits
+        // finite lambda/mu upper bounds onto the KKT model (master-valid;
+        // feeds McCormick/OBBT/SD/Balas).  HBS_LAMBDA_FBBT=off disables.
+        ll_presolve_.lambda_fbbt_commit(model_, data_, first_dual_var_idx_);
       }
+
+      // Lower-level presolve results (stats printing lives in solver.hpp,
+      // next to report_structure()).
+      const LLPresolve& ll_presolve() const { return ll_presolve_; }
 
       // Register complementarity conditions with HiGHS for native branching.
       //  * LL inequality constraints stay inequalities and are registered as
@@ -662,7 +684,16 @@ namespace highs::bilevel
             else
               {
                 std::string slack_name = "s_lb_" + ::highs::bilevel::util::hgs_var_name(model_, var_idx);
-                ::highs::bilevel::util::hgs_add_var(model_, 0.0, ::highs::bilevel::util::hgs_infinity(), 0.0, ::highs::bilevel::util::hgs_continuous(), slack_name);
+                // LL presolve duality-fixed y_j at its lb: the defining row
+                // y_j - s_lb_j = lb_j then forces s_lb_j == 0 identically, so
+                // committing ub 0 is a sound implied bound -- and it makes
+                // the "ub <= 1e-8" guard below skip this pair (the fixing's
+                // lb-side complementarity is trivially satisfied).  The mu of
+                // the FIXED side stays free-ranged; see LLPresolve::
+                // apply_dual_side for why only the opposite side is zeroed.
+                const Real s_lb_ub = ll_presolve_.fixed_at_lb(var_idx)
+                  ? Real(0.0) : ::highs::bilevel::util::hgs_infinity();
+                ::highs::bilevel::util::hgs_add_var(model_, 0.0, s_lb_ub, 0.0, ::highs::bilevel::util::hgs_continuous(), slack_name);
 
                 // Constraint: y_j - s_lb_j = lb_j  =>  y_j = lb_j + s_lb_j
                 SparseVector constr;
@@ -684,7 +715,12 @@ namespace highs::bilevel
         for (Index var_idx : data_.ll_var_with_ub_idxs)
           {
             std::string slack_name = "s_ub_" + ::highs::bilevel::util::hgs_var_name(model_, var_idx);
-            ::highs::bilevel::util::hgs_add_var(model_, 0.0, ::highs::bilevel::util::hgs_infinity(), 0.0, ::highs::bilevel::util::hgs_continuous(), slack_name);
+            // Mirror of the s_lb case: a var duality-fixed at its UB has
+            // s_ub_j = ub_j - y_j == 0 identically -> pair skipped by the
+            // guard below.
+            const Real s_ub_ub = ll_presolve_.fixed_at_ub(var_idx)
+              ? Real(0.0) : ::highs::bilevel::util::hgs_infinity();
+            ::highs::bilevel::util::hgs_add_var(model_, 0.0, s_ub_ub, 0.0, ::highs::bilevel::util::hgs_continuous(), slack_name);
 
             // Constraint: y_j + s_ub_j = ub_j  =>  s_ub_j = ub_j - y_j
             SparseVector constr;
@@ -4647,6 +4683,10 @@ namespace highs::bilevel
       // projected z-free SD cut): Cix+/-, lambda-/+ (infinity = absent).
       RealVector vi_cix_plus_, vi_cix_minus_, vi_lam_lo_, vi_lam_hi_;
       InstanceData   data_;
+      // Lower-level presolve (spec C1 + C3): runs at the top of
+      // build_model(), owns the reduction records/stats consumed by the
+      // solver's report and by add_complementarity_slacks' fixed-var query.
+      LLPresolve     ll_presolve_;
 
       Index first_dual_var_idx_;
       Index first_slack_var_idx_;

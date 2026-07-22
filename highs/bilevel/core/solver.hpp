@@ -33,6 +33,46 @@ namespace highs::bilevel
     /**
      * @class HiGHSBilevelSolver
      * @brief Delegates complementarity B&B entirely to HiGHS's MIP engine.
+     *
+     * Lower-level presolve
+     * --------------------
+     * Before the KKT reformulation is built, a follower-only presolve
+     * (LLPresolve, highs/bilevel/core/ll_presolve.hpp; spec in
+     * highs/bilevel/docs/ll_presolve_spec.md) reduces the bilevel instance:
+     *
+     *  - C1.a duality fixing: a follower variable whose (maximize-convention)
+     *    objective coefficient strictly prefers one bound while all of its
+     *    '<='-form LL row coefficients make that move feasibility-safe sits
+     *    at that bound at EVERY follower optimum, for every leader decision
+     *    -- its bounds are pinned (lb = ub) and both of its bound pairs are
+     *    skipped.  Zero-coefficient variables are never fixed (optimistic
+     *    tie: the leader may prefer a non-bound optimum).
+     *  - C1.b fixpoint interval FBBT over the LL rows (scratch boxes only):
+     *    dead rows (never binding -> lambda := 0, row pair skipped), forced
+     *    rows (always binding -> sense flipped to '=', free dual, no pair),
+     *    and bound releases (a follower bound that can never be active ->
+     *    its mu := 0, bound pair skipped; the bound itself is NOT moved).
+     *  - C1.c elastic chain: interval FBBT on the KKT stationarity system
+     *    with the C1.b releases applied; a lambda pinned to a positive value
+     *    means its row binds at every KKT point (sense flipped to '='), a
+     *    lambda pinned at 0 is treated like a dead row.
+     *  - C3 lambda-ub FBBT: after the dual columns exist, the same
+     *    stationarity FBBT derives finite lambda/mu upper bounds that are
+     *    committed onto the KKT model (master-valid implied bounds; they
+     *    feed the McCormick/OBBT/SD/Balas machinery).
+     *
+     * REGIME RULE: every certificate uses only follower rows + variable
+     * boxes (leader integrality relaxed) -- leader ROWS are never imported
+     * into a follower deduction (Kleinert/Manns/Schmidt/Weninger, EJCO 2021,
+     * Fig. 1 catch).  Reductions are applied by bound pinning and
+     * pair-registration skipping only; InstanceData is never structurally
+     * shrunk, so no bilevel postsolve exists or is needed.
+     *
+     * Env gates: HBS_LL_PRESOLVE (master, default on; "off"/"0" disables),
+     * sub-gates HBS_LL_DUALITY_FIX / HBS_LL_DEADROWS / HBS_LL_ELASTIC, and
+     * HBS_LAMBDA_FBBT for C3 (independent of the master gate, default on).
+     * A stats block ("Lower-level presolve") is printed next to the
+     * "Bilevel structure" report after build_model().
      */
     class HiGHSBilevelSolver
     {
@@ -102,6 +142,12 @@ namespace highs::bilevel
           problem_.instance_data().report_structure(/*ul_relaxed=*/lp_lp,
                                                      /*ll_relaxed=*/true);
         }
+
+        // Lower-level presolve report (C4): duality fixings, dead/forced
+        // rows, bound releases, lambda pins, pairs removed (Delta k),
+        // committed lambda ubs, FBBT rounds and wall time.  One quiet line
+        // when nothing fired, the full block otherwise.
+        problem_.ll_presolve().print_report();
 
         // Slater-type dual bounds (HBS_SLATER=1 report only, =apply
         // tightens the dual column upper bounds, =row additionally adds the

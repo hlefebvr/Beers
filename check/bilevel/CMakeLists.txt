@@ -73,4 +73,57 @@ if(BUILD_BILEVEL)
   add_hbs_test_pscost(hbs_interdiction55-10 "benchmark-interdiction/interdiction55-10" 60)
   add_hbs_test_pscost(hbs_bmilplib_110_10_tl "benchmark-mixed-integer/bmilplib_110_10" 15)
   add_hbs_test_pscost(hbs_bmilplib_410_8_tl  "benchmark-mixed-integer/bmilplib_410_8"  15)
+
+  # ---------------------------------------------------------------------------
+  # Lower-level presolve (highs/bilevel/core/ll_presolve.hpp, spec in
+  # highs/bilevel/docs/ll_presolve_spec.md).  Hand-built synthetic instances
+  # with exactly known optimistic optima (listed in reference_optima.txt), so
+  # a presolve reduction that changes the optimum fails hard.  Each instance
+  # runs twice: with the gates at their defaults (LL presolve ON) and with
+  # HBS_LL_PRESOLVE=off — both must return the same known optimum.
+  #
+  #  * synth_dualfix: LL min 3*Y1 + Y2 s.t. -X - Y1 + 2*Y2 <= 0, Y in [0,5]^2,
+  #    X in [0,4]; UL min X - 3*Y2.  Duality fixing pins Y2 := 0 (aux d=+1 > 0,
+  #    <=-coeff +2 >= 0); every follower optimum is Y = (0,0), so the
+  #    optimistic optimum is min X = 0.0.
+  #  * synth_deadrow: LL min Y s.t. X - Y <= 0 (RF1), Y <= 100 (RF2), X in
+  #    [0,2], Y in [0,3].  RF2's activity ceiling is 3 < 100, so it is a dead
+  #    row (lambda_RF2 := 0, pair dropped); the follower response is Y = X and
+  #    UL min X + Y = 2X gives optimum 0.0.
+  #  * synth_elastic (elastic row whose lambda pins positive):
+  #      UL  min -X + Y + 2*S,  X in [0,1] (leader)
+  #      LL  min 0*Y + 10*S  s.t.  RF1: -X + 5*Y - S <= 2,  Y in [1,10], S >= 0.
+  #    Derivation of the optimum: FBBT over RF1 gives S >= 5*lb(Y) - ub(X) - 2
+  #    = 2 > 0, so S's lower bound is never active (release: mu_lb_S := 0).
+  #    The stationarity row for S (max convention, dl_S = -10) is
+  #    lambda_RF1 + mu_lb_S = 10, so lambda_RF1 pins to 10 > 0: RF1 binds at
+  #    every KKT point and flips to '='.  Follower response for any x: minimize
+  #    10*S with S >= 5*Y - x - 2 and Y >= 1 forces the unique optimum Y = 1,
+  #    S = 3 - x.  UL objective = -x + 1 + 2*(3-x) = 7 - 3x, minimized at
+  #    x = 1: optimum 4.0.
+  # ---------------------------------------------------------------------------
+  add_hbs_test(hbs_synth_dualfix "synthetic/synth_dualfix" 30)
+  add_hbs_test(hbs_synth_deadrow "synthetic/synth_deadrow" 30)
+  add_hbs_test(hbs_synth_elastic "synthetic/synth_elastic" 30)
+  _hbs_test(hbs_synth_dualfix "synthetic/synth_dualfix" 30 "_llpoff")
+  _hbs_test(hbs_synth_deadrow "synthetic/synth_deadrow" 30 "_llpoff")
+  _hbs_test(hbs_synth_elastic "synthetic/synth_elastic" 30 "_llpoff")
+  set_tests_properties(
+    hbs_synth_dualfix_llpoff_highs_bnb
+    hbs_synth_deadrow_llpoff_highs_bnb
+    hbs_synth_elastic_llpoff_highs_bnb
+    PROPERTIES ENVIRONMENT
+      "HBS_LL_PRESOLVE=off;HBS_LAMBDA_FBBT=off;HIGHS_COMPL_FBBT_ROUNDS=0")
+
+  # Unit test pinning the duality-fixing SIGN CONVENTION (the spec's #1 trap:
+  # the fork stores the follower objective dl in MAXIMIZE convention).  Plain
+  # assert-style binary; see TestLLPresolve.cpp for the case table.
+  add_executable(hbs-test-ll-presolve TestLLPresolve.cpp)
+  target_link_libraries(hbs-test-ll-presolve PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(hbs-test-ll-presolve PRIVATE cxx_std_17)
+  set_target_properties(hbs-test-ll-presolve PROPERTIES UNITY_BUILD OFF)
+  add_test(
+    NAME hbs_unit_ll_presolve_signs
+    COMMAND hbs-test-ll-presolve "${HBS_INSTANCE_ROOT}/synthetic/synth_signs"
+  )
 endif()
