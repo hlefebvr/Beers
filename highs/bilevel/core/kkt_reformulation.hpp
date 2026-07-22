@@ -979,8 +979,9 @@ namespace highs::bilevel
         // improvement -- a distinct primal move from padm_run_node (penalty
         // re-solve) and round_run_node (single-sigma polish). Inline like
         // its siblings, same budget/backoff/dedup scaffolding. Default ON
-        // (needs the FJ engine, so gated on fj_enabled_) but time-gated in
-        // fj_run_node so easy instances never pay; HBS_FJ_NODE=0 to disable.
+        // (needs the FJ engine, so gated on fj_enabled_); the shared node
+        // warm-up gate (HBS_NODE_HEUR_START) keeps it off easy instances.
+        // HBS_FJ_NODE=0 to disable.
         fj_nodes_enabled_ = fj_enabled_;
         if (const char* fn = std::getenv("HBS_FJ_NODE"))
           fj_nodes_enabled_ = fj_enabled_ && std::atoi(fn) != 0;
@@ -3444,9 +3445,20 @@ namespace highs::bilevel
               std::cout << "[padm-node-debug] node query, published size="
                         << data_out->mip_solution.size() << "\n";
             stratcut_diag("node", data_out);
-            padm_run_node(data_out, data_in);
-            round_run_node(data_out, data_in);
-            fj_run_node(data_out, data_in);
+            // Warm-up gate for ALL node heuristics (PADM re-solve / rounding
+            // polish / FJ burst): hold off until the search has run past
+            // HBS_NODE_HEUR_START (default 5s). Easy instances finish inside
+            // the warm-up and never pay; only genuinely hard instances, still
+            // running after it, get node-level heuristic effort.
+            Real node_heur_start = Real(5);
+            if (const char* s = std::getenv("HBS_NODE_HEUR_START"))
+              node_heur_start = Real(std::atof(s));
+            if (Real(data_out->running_time) >= node_heur_start)
+              {
+                padm_run_node(data_out, data_in);
+                round_run_node(data_out, data_in);
+                fj_run_node(data_out, data_in);
+              }
           }
       }
 
@@ -3553,15 +3565,8 @@ namespace highs::bilevel
       {
         if (!fj_nodes_enabled_)
           return;
-        // Time gate: hold off node-FJ bursts until the search has run past a
-        // warm-up (env HBS_FJ_NODE_START, default 5s). Easy instances finish
-        // inside the warm-up and never pay; only genuinely hard instances,
-        // still running after it, get the periodic bursts.
-        Real fj_node_start = Real(5);
-        if (const char* s = std::getenv("HBS_FJ_NODE_START"))
-          fj_node_start = Real(std::atof(s));
-        if (Real(data_out->running_time) < fj_node_start)
-          return;
+        // (Warm-up time gate is applied once for all node heuristics in the
+        // Dive-origin handler; see HBS_NODE_HEUR_START.)
         if (Dimension(data_out->mip_solution.size())
             != ::highs::bilevel::util::hgs_num_vars(model_))
           return;  // no point published for this dive
