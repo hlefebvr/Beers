@@ -3071,6 +3071,80 @@ try_again:
   if (!feasible && allow_try_again) {
     HighsLp fixedModel = *mipsolver.orig_model_;
     fixedModel.integrality_.clear();
+    // Fix one side of each complementarity pair to zero in the repair LP,
+    // rather than just clearing the pairs and letting the LP land wherever
+    // it likes: clearing them (below) means nothing thereafter enforces
+    // complementarity, so the repair could easily "succeed" with a point
+    // that solutionFeasible then rejects anyway. Which side to pin is a
+    // choice -- fixing either one to zero is sufficient for min(|a|,|b|)=0
+    // -- so pick the side already closer to zero in the raw candidate, as
+    // that is the side a consistent B&B branching decision would have
+    // pinned. If that choice is incompatible with the integer fixing
+    // below, the repair LP simply comes back infeasible and the original
+    // (still-violating) solution falls through to be rejected as before.
+    // A column fixed to [0,0] below is enforced only up to the LP's own
+    // primal feasibility tolerance, so the repair LP can come back with e.g.
+    // 3.8e-6 instead of exactly 0 -- close enough for the LP, but potentially
+    // outside mip_feasibility_tolerance and so still rejected by
+    // solutionFeasible. Since we deliberately fixed the column's bounds, its
+    // true intended value is exactly 0; snap it after the solve (below)
+    // instead of leaving that residual in.
+    std::vector<HighsInt> complementarity_zero_cols;
+    for (const auto& pair : mipsolver.orig_model_->complementarity_pairs_) {
+      if (pair.first < 0 || pair.first >= fixedModel.num_col_ ||
+          pair.second < 0 || pair.second >= fixedModel.num_col_)
+        continue;
+      const HighsInt victim = std::fabs(solution.col_value[pair.first]) <=
+                                      std::fabs(solution.col_value[pair.second])
+                                  ? pair.first
+                                  : pair.second;
+      fixedModel.col_lower_[victim] = std::max(fixedModel.col_lower_[victim], 0.0);
+      fixedModel.col_upper_[victim] = std::min(fixedModel.col_upper_[victim], 0.0);
+      complementarity_zero_cols.push_back(victim);
+    }
+    for (const auto& pair : mipsolver.orig_model_->complementarity_row_pairs_) {
+      const HighsInt row = pair.first;
+      const HighsInt col = pair.second;
+      if (row < 0 || row >= fixedModel.num_row_ || col < 0 ||
+          col >= fixedModel.num_col_)
+        continue;
+      const double rl = fixedModel.row_lower_[row];
+      const double ru = fixedModel.row_upper_[row];
+      const double a = solution.row_value[row];
+      const double lowerResid = a - rl;
+      const double upperResid = ru - a;
+      bool boundIsLower;
+      double rowResid;
+      if (rl <= -kHighsInf) {
+        boundIsLower = false;
+        rowResid = upperResid;
+      } else if (ru >= kHighsInf) {
+        boundIsLower = true;
+        rowResid = lowerResid;
+      } else if (std::fabs(lowerResid) <= std::fabs(upperResid)) {
+        boundIsLower = true;
+        rowResid = lowerResid;
+      } else {
+        boundIsLower = false;
+        rowResid = upperResid;
+      }
+      if (std::fabs(rowResid) <= std::fabs(solution.col_value[col])) {
+        // Force the row to be active at the bound closest to the candidate.
+        // Unlike a fixed column, there is no single value to snap after the
+        // solve -- the row bound only constrains a combination of columns --
+        // so this side's residual is whatever the LP's own tolerance leaves
+        // it at; if that's still too much, solutionFeasible correctly
+        // rejects the repair rather than accepting a fabricated pass.
+        if (boundIsLower)
+          fixedModel.row_upper_[row] = fixedModel.row_lower_[row];
+        else
+          fixedModel.row_lower_[row] = fixedModel.row_upper_[row];
+      } else {
+        fixedModel.col_lower_[col] = std::max(fixedModel.col_lower_[col], 0.0);
+        fixedModel.col_upper_[col] = std::min(fixedModel.col_upper_[col], 0.0);
+        complementarity_zero_cols.push_back(col);
+      }
+    }
     fixedModel.complementarity_pairs_.clear();
     fixedModel.complementarity_row_pairs_.clear();
     for (HighsInt i = 0; i != mipsolver.orig_model_->num_col_; ++i) {
@@ -3103,6 +3177,15 @@ try_again:
     // HighsLpRelaxationconstructor.
     double mip_primal_feasibility_tolerance =
         mipsolver.options_mip_->mip_feasibility_tolerance;
+    if (!mipsolver.orig_model_->complementarity_row_pairs_.empty())
+      // A row forced active for a complementarity pair (above) has no single
+      // column to snap to an exact value afterward, unlike a fixed column --
+      // its residual is whatever slack the LP's own tolerance allows. Give
+      // it headroom under mip_feasibility_tolerance by keeping HiGHS's own
+      // (tighter) default here instead of loosening to match, so the
+      // residual lands well clear of the edge instead of right on it.
+      mip_primal_feasibility_tolerance =
+          std::min(mip_primal_feasibility_tolerance, 1e-7);
     tmpSolver.setOptionValue("primal_feasibility_tolerance",
                              mip_primal_feasibility_tolerance);
     // check if only root presolve is allowed
@@ -3120,6 +3203,20 @@ try_again:
     if (tmpSolver.getInfo().primal_solution_status == kSolutionStatusFeasible) {
       this->total_repair_lp_feasible++;
       solution = tmpSolver.getSolution();
+      // Snapping a forced-zero column is exact: we hard-fixed its bounds to
+      // [0,0], so its true value is 0 and any nonzero the LP reports is pure
+      // solve-tolerance noise. A forced-active row is different -- the row
+      // bound only constrains a *combination* of columns, not any one of
+      // them, so there is no single value to snap; the row's residual is
+      // whatever it is once its (unsnapped) columns are fixed. Recompute row
+      // values from the snapped columns instead of trusting the LP's own
+      // row_value, since that's what solutionFeasible and the final
+      // complementarity check both use.
+      for (const HighsInt c : complementarity_zero_cols)
+        if (c >= 0 && c < (HighsInt)solution.col_value.size())
+          solution.col_value[c] = 0.0;
+      if (!complementarity_zero_cols.empty())
+        calculateRowValuesQuad(*mipsolver.orig_model_, solution);
       allow_try_again = false;
       goto try_again;
     }
