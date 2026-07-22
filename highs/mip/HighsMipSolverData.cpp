@@ -3061,11 +3061,12 @@ try_again:
   double bound_violation_ = 0;
   double row_violation_ = 0;
   double integrality_violation_ = 0;
+  double complementarity_violation_ = 0;
   HighsCDouble mipsolver_quad_objective_value = 0;
   bool feasible = mipsolver.solutionFeasible(
       mipsolver.orig_model_, solution.col_value, &solution.row_value,
       bound_violation_, row_violation_, integrality_violation_,
-      mipsolver_quad_objective_value);
+      complementarity_violation_, mipsolver_quad_objective_value);
   double mipsolver_objective_value = double(mipsolver_quad_objective_value);
   if (!feasible && allow_try_again) {
     HighsLp fixedModel = *mipsolver.orig_model_;
@@ -3156,6 +3157,7 @@ try_again:
       mipsolver.row_violation_ = row_violation_;
       mipsolver.bound_violation_ = bound_violation_;
       mipsolver.integrality_violation_ = integrality_violation_;
+      mipsolver.complementarity_violation_ = complementarity_violation_;
       mipsolver.solution_ = std::move(solution.col_value);
       mipsolver.solution_objective_ = mipsolver_objective_value;
     } else {
@@ -3166,18 +3168,23 @@ try_again:
           mipsolver.integrality_violation_ <=
               mipsolver.options_mip_->mip_feasibility_tolerance &&
           mipsolver.row_violation_ <=
+              mipsolver.options_mip_->mip_feasibility_tolerance &&
+          mipsolver.complementarity_violation_ <=
               mipsolver.options_mip_->mip_feasibility_tolerance;
       highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kWarning,
                    "Solution with objective %g has untransformed violations: "
-                   "bound = %.4g; integrality = %.4g; row = %.4g\n",
+                   "bound = %.4g; integrality = %.4g; row = %.4g; "
+                   "complementarity = %.4g\n",
                    mipsolver_objective_value, bound_violation_,
-                   integrality_violation_, row_violation_);
+                   integrality_violation_, row_violation_,
+                   complementarity_violation_);
       if (!currentFeasible) {
         // if the current incumbent is non existent or also not feasible we
         // still store the new one
         mipsolver.row_violation_ = row_violation_;
         mipsolver.bound_violation_ = bound_violation_;
         mipsolver.integrality_violation_ = integrality_violation_;
+        mipsolver.complementarity_violation_ = complementarity_violation_;
         mipsolver.solution_ = std::move(solution.col_value);
         mipsolver.solution_objective_ = mipsolver_objective_value;
       }
@@ -5283,10 +5290,11 @@ void HighsMipSolverData::queryExternalSolution(
       double bound_violation_ = 0;
       double row_violation_ = 0;
       double integrality_violation_ = 0;
+      double complementarity_violation_ = 0;
       HighsCDouble user_solution_quad_objective_value = 0;
       const bool feasible = mipsolver.solutionFeasible(
           mipsolver.orig_model_, user_solution, nullptr, bound_violation_,
-          row_violation_, integrality_violation_,
+          row_violation_, integrality_violation_, complementarity_violation_,
           user_solution_quad_objective_value);
       double user_solution_objective_value =
           double(user_solution_quad_objective_value);
@@ -5294,9 +5302,10 @@ void HighsMipSolverData::queryExternalSolution(
         highsLogUser(
             mipsolver.options_mip_->log_options, HighsLogType::kWarning,
             "User-supplied solution has with objective %g has violations: "
-            "bound = %.4g; integrality = %.4g; row = %.4g\n",
+            "bound = %.4g; integrality = %.4g; row = %.4g; "
+            "complementarity = %.4g\n",
             user_solution_objective_value, bound_violation_,
-            integrality_violation_, row_violation_);
+            integrality_violation_, row_violation_, complementarity_violation_);
         return;
       }
       std::vector<double> reduced_user_solution;

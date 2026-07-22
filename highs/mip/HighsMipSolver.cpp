@@ -67,7 +67,7 @@ HighsMipSolver::HighsMipSolver(HighsCallback& callback,
     HighsCDouble quad_solution_objective_;
     solutionFeasible(orig_model_, solution.col_value, &solution.row_value,
                      bound_violation_, row_violation_, integrality_violation_,
-                     quad_solution_objective_);
+                     complementarity_violation_, quad_solution_objective_);
     solution_objective_ = double(quad_solution_objective_);
     solution_ = solution.col_value;
   }
@@ -1953,10 +1953,12 @@ bool HighsMipSolver::solutionFeasible(const HighsLp* lp,
                                       double& bound_violation,
                                       double& row_violation,
                                       double& integrality_violation,
+                                      double& complementarity_violation,
                                       HighsCDouble& obj) const {
   bound_violation = 0;
   row_violation = 0;
   integrality_violation = 0;
+  complementarity_violation = 0;
   const double mip_feasibility_tolerance =
       options_mip_->mip_feasibility_tolerance;
 
@@ -2018,11 +2020,57 @@ bool HighsMipSolver::solutionFeasible(const HighsLp* lp,
 
       row_violation = std::max(row_violation, primal_infeasibility);
     }
+
+    // Row-based complementarity pairs (row residual vs. its dual column):
+    // reuses row_value_p, already computed above for the row-feasibility
+    // check. See the column-pair loop below for why this check exists at
+    // all -- this function gates every path that can produce a new
+    // incumbent (raw B&B candidate, repair LP, heuristics, user-supplied
+    // solutions), so it is the right place for it, not an afterthought
+    // run once at the very end of the solve.
+    if (!lp->complementarity_row_pairs_.empty()) {
+      for (const auto& pair : lp->complementarity_row_pairs_) {
+        const HighsInt row = pair.first;
+        if (row < 0 || row >= lp->num_row_ ||
+            pair.second >= (HighsInt)col_value.size())
+          continue;
+        const double rl = lp->row_lower_[row];
+        const double ru = lp->row_upper_[row];
+        const double a = row_value_p[row];
+        const double resid =
+            rl <= -kHighsInf
+                ? ru - a
+                : (ru >= kHighsInf ? a - rl : std::min(ru - a, a - rl));
+        const double viol = std::min(std::fabs(resid),
+                                     std::fabs(col_value[pair.second]));
+        complementarity_violation = std::max(complementarity_violation, viol);
+      }
+    }
+  }
+
+  // Column-based complementarity pairs: a solution that satisfies bound/
+  // row/integrality feasibility can still fail complementarity (x_i*lam_i
+  // != 0 for a KKT pair) and get silently accepted as the incumbent --
+  // this was previously true, since nothing checked complementarity here.
+  // The repair LP in transformNewIntegerFeasibleSolution is the sharpest
+  // case: it explicitly clears complementarity_pairs_/
+  // complementarity_row_pairs_ on its throwaway copy of the model before
+  // re-solving (it has no way to know which side of each pair the node's
+  // branching had already pinned), so a repaired point has zero
+  // complementarity enforcement unless this function rejects it here.
+  for (const auto& pair : lp->complementarity_pairs_) {
+    if (pair.first >= (HighsInt)col_value.size() ||
+        pair.second >= (HighsInt)col_value.size())
+      continue;
+    const double viol = std::min(std::fabs(col_value[pair.first]),
+                                 std::fabs(col_value[pair.second]));
+    complementarity_violation = std::max(complementarity_violation, viol);
   }
 
   const bool feasible = bound_violation <= mip_feasibility_tolerance &&
                         integrality_violation <= mip_feasibility_tolerance &&
-                        row_violation <= mip_feasibility_tolerance;
+                        row_violation <= mip_feasibility_tolerance &&
+                        complementarity_violation <= mip_feasibility_tolerance;
   return feasible;
 }
 
