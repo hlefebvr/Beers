@@ -318,15 +318,104 @@ namespace highs::bilevel
       {
         std::lock_guard<std::mutex> guard(mu_);
         const double ninf = -std::numeric_limits<double>::infinity();
+        const double pinf = std::numeric_limits<double>::infinity();
         if (k < 0 || (std::size_t)k >= u_idx_.size() || !dual_model_)
           return ninf;
-        // Node-LOCAL refinement imposes the live lambda box on the dual model
-        // by ORIGINAL column index.  With a presolved (reduced) dual model
-        // those indices no longer address single columns, and a box on a
-        // substituted/fixed column has no reduced-space equivalent -- so skip
-        // the local step and fall back to the global uLb (conservative, sound).
-        // The global refine LPs (refineUUb/ULb/Col) still run, remapped.
-        if (dual_amap_) return ninf;
+        // Presolved dual model: the ORIGINAL lambda column u_idx_[i] maps to an
+        // affine image lambda_i = const_i + sum_k coef_ik z_k over the reduced
+        // columns.  Impose each node box as a REDUCED-COLUMN bound whenever the
+        // image is a single column (the common case: a surviving lambda is
+        // z_k itself, or coef*z_k+const from a scale/substitution):
+        //   lam_lo <= coef*z_k + const <= lam_hi
+        //     -> z_k in [(lam_lo-const)/coef, (lam_hi-const)/coef]  (flip if coef<0)
+        // intersected with z_k's static bounds (already in the reduced model)
+        // and with any other box that maps onto the same z_k.  A fixed image
+        // (no columns) is a feasibility check; a multi-column image (presolve
+        // folded lambda_i into a combination) or a poisoned column can't be a
+        // single column bound -> skip that box (conservative, sound: the local
+        // uLb is just looser).  The objective (min lambda_k) is remapped by
+        // solveDir.  Bounds are restored via a scope guard (must run even on
+        // throw -- the dual model is shared with the global corner LPs).
+        if (dual_amap_)
+          {
+            const HighsInt n = dual_model_->getNumCol();
+            if (saved_dual_lo_.empty())
+              {
+                const HighsLp& dlp = dual_model_->getLp();
+                saved_dual_lo_ = dlp.col_lower_;
+                saved_dual_up_ = dlp.col_upper_;
+              }
+            // Accumulate the tightest imposed [lo,up] per reduced column, then
+            // apply once (so several lambdas mapping onto the same z_k, or a
+            // lambda plus its static bound, intersect rather than overwrite).
+            std::map<HighsInt, std::pair<double, double>> box;
+            bool infeasible_box = false;
+            for (std::size_t i = 0; i < u_idx_.size() && !infeasible_box; ++i)
+              {
+                double lo = (i < lam_lo.size()) ? lam_lo[i] : ninf;
+                double up = (i < lam_hi.size()) ? lam_hi[i] : pinf;
+                if (lo <= ninf && up >= pinf) continue;  // no node box
+                auto it = dual_amap_->expr.find(u_idx_[i]);
+                if (it == dual_amap_->expr.end() || it->second.poisoned)
+                  continue;                              // no affine image -> skip
+                const double c = it->second.constant;
+                if (it->second.lin.empty())
+                  {
+                    if (c < lo - 1e-9 || c > up + 1e-9) infeasible_box = true;
+                    continue;                            // fixed: feasibility only
+                  }
+                if (it->second.lin.size() != 1)
+                  {
+                    // multi-column affine image -> not a single reduced-column
+                    // bound.  Skip this node box (looser local uLb, still
+                    // sound).  Warn once so a high skip rate is visible.
+                    if (!warned_local_multicol_)
+                      {
+                        warned_local_multicol_ = true;
+                        std::fprintf(stderr,
+                                     "[warn] refineULbLocal: a presolve-"
+                                     "substituted lambda maps to a %zu-column "
+                                     "affine image; skipping its node-local box "
+                                     "(looser bound, sound). Further such skips "
+                                     "suppressed.\n",
+                                     it->second.lin.size());
+                      }
+                    continue;
+                  }
+                const HighsInt zk = it->second.lin[0].first;
+                const double coef = it->second.lin[0].second;
+                if (coef == 0.0 || zk < 0 || zk >= n) continue;
+                double zlo = (lo <= ninf) ? ninf : (lo - c) / coef;
+                double zup = (up >= pinf) ? pinf : (up - c) / coef;
+                if (coef < 0.0) std::swap(zlo, zup);       // dividing flips sense
+                auto& b = box.emplace(zk, std::make_pair(saved_dual_lo_[zk],
+                                                         saved_dual_up_[zk]))
+                              .first->second;
+                if (zlo > b.first) b.first = zlo;
+                if (zup < b.second) b.second = zup;
+              }
+            struct RestoreBox {
+              SdExprBoundRefiner* r;
+              std::map<HighsInt, std::pair<double, double>>* box;
+              ~RestoreBox() {
+                for (const auto& e : *box)
+                  r->dual_model_->changeColBounds(e.first,
+                                                  r->saved_dual_lo_[e.first],
+                                                  r->saved_dual_up_[e.first]);
+              }
+            } restore_box{this, &box};
+            if (infeasible_box) return ninf;
+            for (const auto& e : box)
+              dual_model_->changeColBounds(e.first, e.second.first,
+                                           e.second.second);
+            bool solved = false;
+            std::vector<int> one_idx{u_idx_[k]};
+            std::vector<double> one_val{1.0};
+            const double v =
+                solveDir(dual_model_, one_idx, one_val, /*maximize=*/false,
+                           solved);
+            return solved ? sdLb(v) : ninf;
+          }
         const HighsInt n = dual_model_->getNumCol();
         // Snapshot the STATIC dual-model bounds once; every local call
         // imposes-and-restores against this snapshot, so local boxes can
@@ -541,6 +630,10 @@ namespace highs::bilevel
       // reduced columns of `m` via the map that matches `m`.
       const presolve::HighsPostsolveStack::AffinePrimalMap* primal_amap_;
       const presolve::HighsPostsolveStack::AffinePrimalMap* dual_amap_;
+      // One-shot latch: warn the first time refineULbLocal skips a node box
+      // because a presolve-substituted lambda maps to a multi-column affine
+      // image (can't be a single reduced-column bound).  Guarded by mu_.
+      bool warned_local_multicol_ = false;
       std::vector<std::vector<int>> idx_;
       std::vector<std::vector<double>> val_;
       std::vector<int> u_idx_;
