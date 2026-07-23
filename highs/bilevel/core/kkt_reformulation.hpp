@@ -2093,14 +2093,15 @@ namespace highs::bilevel
             C_rows_for_primal_var_idxs_[ll_pos].add_entry(col, val);
           }
 
-        // Presolve-once (HBS_SEP_PRESOLVE=1): now that both models carry every
-        // bound tightening (primal bound pins baked into data_; dual zeroing /
-        // FBBT / Slater mirrored just above), presolve each ONCE and replace it
-        // by its reduced LP.  optimize_over then solves the reduced model and
-        // remaps each directional objective through the model's affine map.
+        // Presolve-once (default ON on this branch; HBS_SEP_PRESOLVE=0
+        // disables): now that both models carry every bound tightening (primal
+        // bound pins baked into data_; dual zeroing / FBBT / Slater mirrored
+        // just above), presolve each ONCE and replace it by its reduced LP.
+        // optimize_over then solves the reduced model and remaps each
+        // directional objective through the model's affine map.
         static const bool sep_presolve_on = [] {
           const char* e = std::getenv("HBS_SEP_PRESOLVE");
-          return e && std::atoi(e) != 0;
+          return !e || std::atoi(e) != 0;
         }();
         if (sep_presolve_on)
           {
@@ -5101,7 +5102,8 @@ namespace highs::bilevel
       std::unordered_map<Highs*, IndexVector> obj_prev_nz_idx_;
       std::mutex obj_prev_nz_idx_mutex_;
       // Presolve-once for the separation models (HBS_SEP_PRESOLVE, default
-      // off).  After all bound tightenings are applied, each sep model is
+      // ON on this branch; =0 disables).  After all bound tightenings are
+      // applied, each sep model is
       // presolved ONCE and REPLACED by its reduced LP; the affine map below
       // pushes each original-space directional objective (Cix / lambda) onto
       // the reduced columns via buildAffinePrimalMap (a'x_orig = composed'z +
