@@ -3126,7 +3126,31 @@ namespace highs::bilevel
         }
 
         ::highs::bilevel::util::hgs_model_sense(model, sense);
-        ::highs::bilevel::util::hgs_optimize(model);
+        // Sense-correct infinity: "no bound available" for a MINIMIZE query
+        // is -inf, not +inf (+inf regardless of sense would hand a minimize
+        // caller +inf as a LOWER bound -- an invalid tightening, the
+        // sos1_kkt sense bug). This is always a SOUND fallback -- a McCormick
+        // bound of +-inf just means no tightening for this one term, same as
+        // the tight_cix=false default elsewhere in this file -- so it is
+        // safe for any status where we cannot trust the returned objective,
+        // not just a genuine UNBOUNDED. Computed once, up front, since both
+        // the kError early-return below and the status branches further
+        // down need it.
+        const Real no_bound = sense == ::highs::bilevel::util::hgs_minimize()
+                                  ? -::highs::bilevel::util::hgs_infinity()
+                                  : ::highs::bilevel::util::hgs_infinity();
+        // Call model.run() directly rather than the throwing hgs_optimize()
+        // helper: this LP is the FULL root relaxation (not a small bound
+        // LP), deliberately cold-started without presolve or a warm basis
+        // on the first call per model (see build_separation_model_into) so
+        // later calls in the same loop can warm-start instead. On a
+        // large/degenerate instance that cold start can numerically break
+        // down before HiGHS reaches any model status at all (observed:
+        // irish-electricity_0_100, Highs::run() returns kError after 150s+
+        // of non-converging Phase-1 primal simplex). That is exactly as
+        // untrustworthy as a SUBOPTIMAL status below, so it gets the same
+        // safe fallback instead of throwing and crashing the whole solve.
+        const HighsStatus run_status = model.run();
         if (vi_timing)
           {
             // add_first_oes_to's worker threads all reach this concurrently;
@@ -3141,17 +3165,43 @@ namespace highs::bilevel
             std::cerr << "[vi-timing] LP " << vi_lp_count_ << ": " << dt
                       << "s (total " << vi_lp_time_ << "s)\n";
           }
+        if (run_status == HighsStatus::kError)
+          {
+            std::cerr << "[warn] Separation LP errored during solve, "
+                         "skipping tightening for this term\n";
+            return no_bound;
+          }
         MIPSolverExitCode st = ::highs::bilevel::util::hgs_status(model);
         if (st == MIPSolverExitCode::OPTIMAL)
           return ::highs::bilevel::util::hgs_obj_val(model);
         if (st == MIPSolverExitCode::UNBOUNDED
             || st == MIPSolverExitCode::INFEASIBLE_OR_UNBOUNDED)
-          // Sense-correct infinity: an unbounded MINIMIZE has value -inf.
-          // (+inf regardless of sense would hand a minimize caller +inf as
-          // a LOWER bound -- an invalid tightening, the sos1_kkt sense bug.)
-          return sense == ::highs::bilevel::util::hgs_minimize()
-                     ? -::highs::bilevel::util::hgs_infinity()
-                     : ::highs::bilevel::util::hgs_infinity();
+          return no_bound;
+        // Inconclusive but not structurally wrong: the LP solver attempted a
+        // solve and stopped short of a certified optimum (numerical trouble,
+        // an internal resource limit, etc.) rather than reporting a hard
+        // problem with the model itself. Trusting hgs_obj_val(model) here
+        // would risk an UNSOUND bound (a suboptimal maximize can undershoot
+        // the true max, so using it as cix_ub could cut off the true
+        // optimum) -- fall back to the always-safe no_bound instead of
+        // crashing the whole solve over one unresolved separation LP.
+        if (st == MIPSolverExitCode::SUBOPTIMAL
+            || st == MIPSolverExitCode::NUMERIC
+            || st == MIPSolverExitCode::ITERATION_LIMIT
+            || st == MIPSolverExitCode::TIME_LIMIT
+            || st == MIPSolverExitCode::INTERRUPTED
+            || st == MIPSolverExitCode::SOLUTION_LIMIT
+            || st == MIPSolverExitCode::NODE_LIMIT
+            || st == MIPSolverExitCode::CUTOFF
+            || st == MIPSolverExitCode::USER_OBJ_LIMIT)
+          {
+            std::cerr << "[warn] Separation LP inconclusive (status "
+                      << IntValue(st) << "), skipping tightening for this term\n";
+            return no_bound;
+          }
+        // Anything else (INFEASIBLE on a model that should always be
+        // feasible, LOADED/INPROGRESS/OUT_OF_MEMORY) is a genuine structural
+        // problem, not just an unresolved bound -- still fatal.
         std::cerr << "Separation LP exited with status "
                   << IntValue(st) << "\n";
         exit(1);
