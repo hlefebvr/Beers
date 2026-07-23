@@ -463,6 +463,33 @@ namespace highs::bilevel
       {
         const Real inf = std::numeric_limits<Real>::infinity();
 
+        // A bound LP over the primal HPR proved the HPR empty during the -R /
+        // McCormick construction.  The HPR relaxes the bilevel-feasible set,
+        // so an empty HPR means the bilevel instance itself is infeasible --
+        // report it directly instead of running a doomed B&B (which would
+        // reach the same verdict, only much later or not at all).
+        if (problem_.separation_infeasible())
+          {
+            status_     = StatusCode::INFEASIBLE;
+            incumbent_  = inf;
+            best_bound_ = inf;
+            // The normal solve summary is HiGHS's own "Solving report",
+            // printed inside run_mip -- which we deliberately skip here. Emit
+            // a minimal report in the SAME shape so downstream log parsing
+            // (and the user) see a clean "Status Infeasible", not a missing
+            // report that reads as a crash. Mirrors the fields HiGHS prints
+            // for an infeasible model (Status/Primal/Dual/Gap/Nodes).
+            std::cout << "\nHigh-point relaxation is empty during initial VI "
+                         "construction -> bilevel instance is infeasible.\n"
+                         "\nSolving report\n"
+                         "  Status            Infeasible\n"
+                         "  Primal bound      inf\n"
+                         "  Dual bound        inf\n"
+                         "  Gap               inf\n"
+                         "  Nodes             0\n";
+            return;
+          }
+
         MIPSolverExitCode rc = problem_.run_mip(options.time_limit(),
                                                        options.branching_rule(),
                                                        options.complementarity_root_cuts()

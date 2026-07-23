@@ -1184,9 +1184,11 @@ namespace highs::bilevel
             if (tight_cix)
               {
                 cix_ub = optimize_over(separation_model_, C_rows[p],
-                                         ::highs::bilevel::util::hgs_maximize());
+                                         ::highs::bilevel::util::hgs_maximize(),
+                                         /*primal_hpr=*/true);
                 cix_lb = optimize_over(separation_model_, C_rows[p],
-                                         ::highs::bilevel::util::hgs_minimize());
+                                         ::highs::bilevel::util::hgs_minimize(),
+                                         /*primal_hpr=*/true);
               }
             ::highs::bilevel::util::hgs_add_product_triple(model_, first_aux_var_idx_ + p,
                                      data_.num_primal_vars + p,
@@ -1304,9 +1306,11 @@ namespace highs::bilevel
                 continue;
               }
             link_expr_ub.push_back(optimize_over(
-                separation_model_, C_rows[p], ::highs::bilevel::util::hgs_maximize()));
+                separation_model_, C_rows[p], ::highs::bilevel::util::hgs_maximize(),
+                /*primal_hpr=*/true));
             link_expr_lb.push_back(optimize_over(
-                separation_model_, C_rows[p], ::highs::bilevel::util::hgs_minimize()));
+                separation_model_, C_rows[p], ::highs::bilevel::util::hgs_minimize(),
+                /*primal_hpr=*/true));
             // LP-optimized bounds on lambda_p over the dual-feasibility
             // relaxation (dual-block model; its columns start at 0, so the
             // dual index p maps directly).  These, not the domain [0,inf],
@@ -1953,7 +1957,8 @@ namespace highs::bilevel
                 const SparseVector& C_i = C_rows_for_primal_var_idxs_[p];
                 if (C_i.num_nonzeros() != 0)
                   vi_cix_plus_[p] = optimize_over(model, C_i,
-                                                    ::highs::bilevel::util::hgs_maximize());
+                                                    ::highs::bilevel::util::hgs_maximize(),
+                                                    /*primal_hpr=*/true);
               }
           };
         if (nthreads <= 1)
@@ -2077,7 +2082,8 @@ namespace highs::bilevel
                 oe.add_entry_with_tolerance(C_i.index(e), -lami_plus * C_i.value(e));
 
             Real Cix_minus = optimize_over(separation_model_, C_i,
-                                             ::highs::bilevel::util::hgs_minimize());
+                                             ::highs::bilevel::util::hgs_minimize(),
+                                             /*primal_hpr=*/true);
             vi_cix_minus_[p] = Cix_minus;
             // Same finite-corner rule as the lami_plus guard above: an
             // unbounded min C_i x (-inf) means the OE2 facet does not exist.
@@ -2364,6 +2370,9 @@ namespace highs::bilevel
       // Accessors
       const InstanceData& instance_data()  const { return data_; }
       RelaxationMode        relaxation_mode() const { return relaxation_mode_; }
+      // True once a primal-HPR bound LP proved the HPR empty during the -R /
+      // McCormick construction -> the bilevel instance is infeasible.
+      bool separation_infeasible() const { return separation_infeasible_.load(); }
 
       Count num_qnzs()       const { return ::highs::bilevel::util::hgs_num_qnzs(model_); }
       Real  best_bound()     const { return Real(0.0); } // unused
@@ -3090,7 +3099,7 @@ namespace highs::bilevel
       }
 
       Real optimize_over(Highs& model, const SparseVector& obj,
-                           IntValue sense)
+                           IntValue sense, bool primal_hpr = false)
       {
         // Timing diagnostic (HBS_VI_TIMING=1): per-LP wall time of the
         // overestimator bound solves, printed at exit via vi_lp_*_ below.
@@ -3213,6 +3222,25 @@ namespace highs::bilevel
         if (st == MIPSolverExitCode::UNBOUNDED
             || st == MIPSolverExitCode::INFEASIBLE_OR_UNBOUNDED)
           return no_bound;
+        // Definitively INFEASIBLE bound LP. On the PRIMAL HPR this is not an
+        // error but a legitimate, informative result: a max/min over the HPR
+        // can only be infeasible if the HPR polytope itself is EMPTY, and the
+        // HPR is a relaxation of the bilevel-feasible set (every bilevel-
+        // feasible point, incl. every ll_presolve-pinned one, is HPR-feasible)
+        // -- so an empty HPR proves the whole bilevel instance is infeasible.
+        // (This is exactly how ll_presolve's duality fixings surface a
+        // genuinely-infeasible _50_50 instance during -R: air04_50_50 etc.
+        // are reported Infeasible by the plain MIP path too, just later.)
+        // Flag it and unwind via no_bound; the solver checks the flag before
+        // the B&B and reports Infeasible instead of running a doomed solve.
+        // On the DUAL block, an empty dual region means something else
+        // (primal unbounded), NOT bilevel-infeasible, so never set the flag
+        // there -- just fall through to the inconclusive no_bound below.
+        if (st == MIPSolverExitCode::INFEASIBLE && primal_hpr)
+          {
+            separation_infeasible_.store(true);
+            return no_bound;
+          }
         // Inconclusive but not structurally wrong: the LP solver attempted a
         // solve and stopped short of a certified optimum (numerical trouble,
         // an internal resource limit, etc.) rather than reporting a hard
@@ -3229,15 +3257,18 @@ namespace highs::bilevel
             || st == MIPSolverExitCode::SOLUTION_LIMIT
             || st == MIPSolverExitCode::NODE_LIMIT
             || st == MIPSolverExitCode::CUTOFF
-            || st == MIPSolverExitCode::USER_OBJ_LIMIT)
+            || st == MIPSolverExitCode::USER_OBJ_LIMIT
+            // Dual-block INFEASIBLE reaches here (primal-HPR INFEASIBLE was
+            // handled above): an empty dual region is not a bilevel-
+            // infeasibility proof, so treat it as just-can't-bound.
+            || st == MIPSolverExitCode::INFEASIBLE)
           {
             std::cerr << "[warn] Separation LP inconclusive (status "
                       << IntValue(st) << "), skipping tightening for this term\n";
             return no_bound;
           }
-        // Anything else (INFEASIBLE on a model that should always be
-        // feasible, LOADED/INPROGRESS/OUT_OF_MEMORY) is a genuine structural
-        // problem, not just an unresolved bound -- still fatal.
+        // Anything else (LOADED / INPROGRESS / OUT_OF_MEMORY) is a genuine
+        // structural problem, not just an unresolved bound -- still fatal.
         std::cerr << "Separation LP exited with status "
                   << IntValue(st) << "\n";
         exit(1);
@@ -4721,6 +4752,13 @@ namespace highs::bilevel
       Highs model_;
       Highs separation_model_;   // primal (HPR) block: Cix bounds
       Highs sep_dual_model_;     // dual-feasibility block: λ bounds
+      // Set true when a bound LP over the PRIMAL HPR (separation_model_ or a
+      // worker copy of it) comes back INFEASIBLE.  The HPR is a relaxation of
+      // the bilevel-feasible set, so an empty HPR proves the bilevel instance
+      // itself is infeasible (see optimize_over).  Atomic because
+      // first_oes_cix_plus_pass's worker threads may set it concurrently; only
+      // ever transitions false->true, read by the solver after the -R build.
+      std::atomic<bool> separation_infeasible_{false};
       // Per-model record of which columns optimize_over last set a nonzero
       // cost on, so the next call only has to touch the (small) symmetric
       // difference instead of resetting a dense num_col-sized cost vector.
