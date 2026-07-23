@@ -1909,6 +1909,38 @@ namespace highs::bilevel
         ::highs::bilevel::util::hgs_set_int_option(sep_dual_model_, "simplex_strategy", 4);
         ModelBuilder::dual_lower_level(sep_dual_model_, data_, Index(0));
 
+        // Mirror the main model's tightened DUAL column bounds onto the
+        // dual-block separation model.  dual_lower_level builds sep_dual_model_
+        // with the ORIGINAL [0, inf] dual bounds, so without this the dual
+        // bound LPs (optimize_over on sep_dual_model_, and the SD/OBBT refiner)
+        // would solve over a LOOSER polytope than the KKT model itself -- every
+        // dual tightening derived for model_ would be invisible here.  The dual
+        // columns are built by the SAME dual_lower_level in the SAME order,
+        // sep_dual_model_ starting at 0 and model_ at first_dual_var_idx_, so
+        // sep_dual column k maps 1:1 to model_ column first_dual_var_idx_ + k.
+        // By the time setup_separation_model runs, model_ already carries, on
+        // exactly those columns:
+        //   * ll_presolve's dual-side zeroing (apply_dual_side: dead-row /
+        //     released-bound / fixed-var dual ubs set to 0),
+        //   * the committed lambda/mu-FBBT finite upper bounds
+        //     (lambda_fbbt_commit), and
+        //   * the Slater dual bounds (compute_slater_dual_bounds --apply,
+        //     which runs before setup_separation_model in the solver).
+        // Copying the bounds across imports all three at once.
+        {
+          const Index n_dual = data_.ll_num_primal_constraints +
+                               data_.ll_num_var_with_lb + data_.ll_num_var_with_ub;
+          for (Index k = 0; k < n_dual; ++k)
+            {
+              const Index src = first_dual_var_idx_ + k;
+              ::highs::bilevel::util::hgs_lb(
+                  sep_dual_model_, k, ::highs::bilevel::util::hgs_lb(model_, src));
+              ::highs::bilevel::util::hgs_ub(
+                  sep_dual_model_, k, ::highs::bilevel::util::hgs_ub(model_, src));
+            }
+          ::highs::bilevel::util::hgs_update(sep_dual_model_);
+        }
+
         C_rows_for_primal_var_idxs_.resize(data_.ll_num_primal_constraints);
         for (Count p = 0; p < data_.C.num_nonzeros(); ++p)
           {
