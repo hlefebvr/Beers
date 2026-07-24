@@ -77,6 +77,7 @@ namespace highs::bilevel
 	  num_constrs_(0),
 	  ul_num_constrs_(0),
 	  ll_num_constrs_(0),
+	  orig_num_constrs_(0),
 	  ll_orig_vars_idxs_(),
 	  ll_var_names_(),
 	  ll_constr_names_(),
@@ -213,6 +214,7 @@ namespace highs::bilevel
 	num_vars_ = ::highs::bilevel::util::hgs_num_vars(mps_model_);
 	ul_num_vars_ = num_vars_ - ll_num_vars_;
 	num_constrs_ = ::highs::bilevel::util::hgs_num_constrs(mps_model_);
+	orig_num_constrs_ = num_constrs_;
 	ul_num_constrs_ = num_constrs_ - ll_num_constrs_;
 
 	// 4. init some more stuff
@@ -220,12 +222,19 @@ namespace highs::bilevel
 	constraint_sense_.resize(num_constrs_, ::highs::bilevel::util::hgs_equal());
 	/// get map to convert original variable indicies to ordered variable indices
 	orig_var_idx_to_ordered_var_idx_ = get_variable_index_conversion_map();
+	/// Fetch every row's sparsity pattern in one bulk call (not one
+	/// Highs::getRows call per row -- see hgs_all_constrs_lhs). mps_model_
+	/// is never mutated after this point (get_constraint_index_conversion_map
+	/// no longer removes rows), so a single fetch here is valid for both
+	/// that function and constraints() below.
+	const ::highs::bilevel::util::HgsAllConstrsLhs all_constrs_lhs =
+	  ::highs::bilevel::util::hgs_all_constrs_lhs(mps_model_);
 	/// generate maps to reorder constraints
-	orig_constraint_idx_to_ordered_constraint_idx_ = get_constraint_index_conversion_map();
+	orig_constraint_idx_to_ordered_constraint_idx_ = get_constraint_index_conversion_map(all_constrs_lhs);
 
 	// 5. extract data from the (unordered) solver model
 	objectives();
-	constraints();
+	constraints(all_constrs_lhs);
 	vars();
 
 	// 6. extract some additional info that can not be done on the fly...
@@ -348,75 +357,89 @@ namespace highs::bilevel
        *  @brief Construct and return a map that orders constraint (first upper, then lower level)
        */
       IndexVector
-      get_constraint_index_conversion_map()
+      get_constraint_index_conversion_map(const ::highs::bilevel::util::HgsAllConstrsLhs& all_constrs_lhs)
       {
-	IndexVector orig_constraint_idxs_to_ordered_constraint_idxs(num_constrs_);
+	// NOTE: this only READS mps_model_ (via all_constrs_lhs) and never
+	// removes rows from it. hgs_remove_constr physically deletes a row
+	// and shifts every subsequent row's index down by one; empty rows
+	// used to be removed here as they were found, which (a) desynced
+	// every later hgs_constr_num_nz call in THIS function from the row
+	// it intended to touch once any earlier row had been removed, and
+	// (b) left mps_model_'s physical row layout permanently misaligned
+	// with orig_constraint_idx_to_ordered_constraint_idx_'s ORIGINAL-
+	// index keys for every function running after this one (constraints()
+	// below iterates original indices against mps_model_ and looks up
+	// this same map -- both assume original, unshifted indices). Both
+	// manifested downstream as HiGHS "Interval [...] out of range" and
+	// duplicate-column-index errors on addConstrs. Skipping empty rows
+	// (rather than deleting them) is sufficient: constraints() already
+	// independently re-checks num_nz==0 and skips such rows, so they
+	// simply never reach the sparse A_/B_/C_/D_ matrices or model_builder.
+	const Index original_num_constrs = num_constrs_;
+	IndexVector orig_constraint_idxs_to_ordered_constraint_idxs(original_num_constrs);
 
-	Index ul_ordered_constraint_idx = 0; // initial ul_ordered_idx
-	Index ll_ordered_constraint_idx = ul_num_constrs_; // initial ll_ordered_idx
-	Index last_ll_orig_constraint_idx = -1;
-	for (Index ll_orig_constraint_idx : ll_orig_constrs_idxs_)
+	// Visits every original constraint index exactly once, in "upper-level
+	// gap, then this lower-level index, ... , trailing upper-level gap"
+	// order -- classifying each as lower-level (true) or upper-level
+	// (false) via ll_orig_constrs_idxs_ membership. Shared by both passes
+	// below so their traversal order can never drift apart.
+	auto for_each_original_index = [&](auto&& visit)
 	  {
-	    // I ensure, that the ll_idx in ll_orig_constrs_idxs_ are ordered
-	    ensure(ll_orig_constraint_idx >= last_ll_orig_constraint_idx + 1);
-
-	    // 1. set upper level index
-	    // if ll_orig_idx and last_ll_orig_idx are consecutive, then nothing happens...
-	    // otherwise every index in between is an upper level index
+	    Index last_ll_orig_constraint_idx = -1;
+	    for (Index ll_orig_constraint_idx : ll_orig_constrs_idxs_)
+	      {
+		// I ensure, that the ll_idx in ll_orig_constrs_idxs_ are ordered
+		ensure(ll_orig_constraint_idx >= last_ll_orig_constraint_idx + 1);
+		for (Index ul_orig_constraint_idx = last_ll_orig_constraint_idx + 1;
+		     ul_orig_constraint_idx < ll_orig_constraint_idx;
+		     ++ul_orig_constraint_idx)
+		  visit(ul_orig_constraint_idx, false);
+		visit(ll_orig_constraint_idx, true);
+		last_ll_orig_constraint_idx = ll_orig_constraint_idx;
+	      }
+	    // the rest, i.e. the indeces that are all greater than the ll idxs
 	    for (Index ul_orig_constraint_idx = last_ll_orig_constraint_idx + 1;
-		 ul_orig_constraint_idx < ll_orig_constraint_idx;
-		 ++ul_orig_constraint_idx)
-	      {
-		// get rid of constraint if it is empty
-		const Count num_nz = ::highs::bilevel::util::hgs_constr_num_nz(mps_model_, ul_orig_constraint_idx);
-		if (num_nz == 0.0)
-		  {
-		    ::highs::bilevel::util::hgs_remove_constr(mps_model_, ul_orig_constraint_idx);
-		    ul_num_constrs_ -= 1;
-		    num_constrs_ -= 1;
-		  }
-		else
-		  {
-		    orig_constraint_idxs_to_ordered_constraint_idxs[ul_orig_constraint_idx] = ul_ordered_constraint_idx;
-		    ++ul_ordered_constraint_idx;
-		  }
-	      }
-	    // 2. set lower level index
-	    // get rid of constraint if it is empty
-	    const Count num_nz = ::highs::bilevel::util::hgs_constr_num_nz(mps_model_, ll_orig_constraint_idx);
-	    if (num_nz == 0.0)
-	      {
-		::highs::bilevel::util::hgs_remove_constr(mps_model_, ll_orig_constraint_idx);
-		ll_num_constrs_ -= 1;
-		num_constrs_ -= 1;
-	      }
-	    else
-	      {
-		orig_constraint_idxs_to_ordered_constraint_idxs[ll_orig_constraint_idx] = ll_ordered_constraint_idx;
-		++ll_ordered_constraint_idx;
-	      }
-	    // update the last ll orig constraint index
-	    last_ll_orig_constraint_idx = ll_orig_constraint_idx;
-	  }
+		 ul_orig_constraint_idx < original_num_constrs; ++ul_orig_constraint_idx)
+	      visit(ul_orig_constraint_idx, false);
+	  };
 
-	// get the rest, i.e. the indeces that are all greater then the ll var idxs
-	for (Index ul_orig_constraint_idx = last_ll_orig_constraint_idx + 1;
-	     ul_orig_constraint_idx < num_constrs_; ++ul_orig_constraint_idx)
+	// Pass 1 (counting only, no ordered-index assignment yet): determine
+	// the FINAL ul_num_constrs_/ll_num_constrs_/num_constrs_, i.e. how many
+	// of each survive after skipping empty rows. This has to happen before
+	// any lower-level ordered index is assigned: lower-level indices are
+	// supposed to start immediately after ALL valid upper-level ones, but
+	// upper-level rows can appear both before AND after a given lower-
+	// level row in original-index order (interleaved gaps, plus the
+	// trailing block) -- so the final upper-level count isn't known until
+	// the whole original range has been scanned once. Assigning lower-
+	// level indices from the STARTING (pre-reduction) ul_num_constrs_, as
+	// this used to, leaves a gap the size of however many empty upper-
+	// level rows exist -- every lower-level ordered index (and everything
+	// computed from it downstream, e.g. add_linearized_sd_to's lambda-dual
+	// indices) then lands that many positions too high, eventually
+	// colliding with the lambda-lb-dual block.
+	for_each_original_index([&](Index orig_idx, bool is_ll)
 	  {
-	    // get rid of constraint if it is empty
-	    const Count num_nz = ::highs::bilevel::util::hgs_constr_num_nz(mps_model_, ul_orig_constraint_idx);
-	    if (num_nz == 0.0)
+	    if (all_constrs_lhs.num_nz(orig_idx) == 0)
 	      {
-		::highs::bilevel::util::hgs_remove_constr(mps_model_, ul_orig_constraint_idx);
-		ul_num_constrs_ -= 1;
+		if (is_ll) ll_num_constrs_ -= 1;
+		else       ul_num_constrs_ -= 1;
 		num_constrs_ -= 1;
 	      }
+	  });
+
+	// Pass 2 (assignment): ul_num_constrs_ now holds its FINAL value, so
+	// the lower-level block can correctly start right after it.
+	Index ul_ordered_constraint_idx = 0;
+	Index ll_ordered_constraint_idx = ul_num_constrs_;
+	for_each_original_index([&](Index orig_idx, bool is_ll)
+	  {
+	    if (all_constrs_lhs.num_nz(orig_idx) == 0) return; // skip empty (see note above)
+	    if (is_ll)
+	      orig_constraint_idxs_to_ordered_constraint_idxs[orig_idx] = ll_ordered_constraint_idx++;
 	    else
-	      {
-		orig_constraint_idxs_to_ordered_constraint_idxs[ul_orig_constraint_idx] = ul_ordered_constraint_idx;
-		++ul_ordered_constraint_idx;
-	      }
-	  }
+	      orig_constraint_idxs_to_ordered_constraint_idxs[orig_idx] = ul_ordered_constraint_idx++;
+	  });
 
 	return orig_constraint_idxs_to_ordered_constraint_idxs;
 
@@ -441,18 +464,23 @@ namespace highs::bilevel
        *  @brief Store all matrices and right hand sides.
        */
       void
-      constraints()
+      constraints(const ::highs::bilevel::util::HgsAllConstrsLhs& all_constrs_lhs)
       {
-	// @todo: I could also use getConstrs here to get *all* constraints at once?!
+	// NOTE: iterates orig_num_constrs_ (the ORIGINAL row count), not
+	// num_constrs_ (already reduced by get_constraint_index_conversion_map)
+	// -- mps_model_ is never physically shrunk, so its rows are still at
+	// their original indices; see get_constraint_index_conversion_map().
+	// Row data comes from the single bulk fetch in get_mps_data() rather
+	// than a per-row Highs::getRows call (see hgs_all_constrs_lhs).
 	for (Index orig_constraint_idx = 0;
-	     orig_constraint_idx < num_constrs_;
+	     orig_constraint_idx < orig_num_constrs_;
 	       ++ orig_constraint_idx)
 	  {
 	    // get constraint sense
 	    const char sense = ::highs::bilevel::util::hgs_constr_sense(mps_model_, orig_constraint_idx);
 
 	    // get number of non-zeros to know array sizes
-	    const Count num_nz = ::highs::bilevel::util::hgs_constr_num_nz(mps_model_, orig_constraint_idx);
+	    const Count num_nz = all_constrs_lhs.num_nz(orig_constraint_idx);
 
 	    // if constraint is empty print warning!
 	    // think about deleting these constraints
@@ -461,18 +489,19 @@ namespace highs::bilevel
 		std::cout << "Warning: original constraint " << orig_constraint_idx
 			  << " is empty."
 			  << std::endl;
-		break;
+		continue;
 	      }
 
 	    // get ordered constraint idx
 	    const Index ordered_constraint_idx = orig_constraint_idx_to_ordered_constraint_idx_[orig_constraint_idx];
 
-	    /// read out the constraint
-	    /// set up variable vectors and coefficient vectors
-	    IndexVector orig_var_idxs(num_nz);
-	    RealVector coeffs(num_nz);
-	    /// get constraint, i.e., fill arrays
-	    ::highs::bilevel::util::hgs_lhs(mps_model_, orig_constraint_idx, num_nz, orig_var_idxs, coeffs);
+	    /// read out the constraint: slice directly into the bulk-fetched
+	    /// arrays instead of an extra per-row getRows call
+	    const int row_begin = all_constrs_lhs.row_start[orig_constraint_idx];
+	    IndexVector orig_var_idxs(all_constrs_lhs.var_idxs.begin() + row_begin,
+				      all_constrs_lhs.var_idxs.begin() + row_begin + num_nz);
+	    RealVector coeffs(all_constrs_lhs.coeffs.begin() + row_begin,
+			      all_constrs_lhs.coeffs.begin() + row_begin + num_nz);
 
 	    /// write the constraint to my data structure
 	    for (Count pos = 0; pos < num_nz; ++pos)
@@ -783,6 +812,12 @@ namespace highs::bilevel
       Dimension num_constrs_;
       Dimension ul_num_constrs_;
       Dimension ll_num_constrs_;
+      // num_constrs_ before get_constraint_index_conversion_map() reduces it
+      // by however many empty rows it finds; constraints() must iterate the
+      // ORIGINAL row range against mps_model_ (which is never physically
+      // shrunk -- see get_constraint_index_conversion_map()), so it cannot
+      // reuse the by-then-reduced num_constrs_ as its loop bound.
+      Dimension orig_num_constrs_;
       Dimension& ll_num_complementarities_ = result_.ll_num_complementarities;
 
       // stuff for index conversion

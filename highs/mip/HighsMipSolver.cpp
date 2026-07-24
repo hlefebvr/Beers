@@ -67,7 +67,7 @@ HighsMipSolver::HighsMipSolver(HighsCallback& callback,
     HighsCDouble quad_solution_objective_;
     solutionFeasible(orig_model_, solution.col_value, &solution.row_value,
                      bound_violation_, row_violation_, integrality_violation_,
-                     quad_solution_objective_);
+                     complementarity_violation_, quad_solution_objective_);
     solution_objective_ = double(quad_solution_objective_);
     solution_ = solution.col_value;
   }
@@ -129,13 +129,29 @@ void HighsMipSolver::run() {
 #endif
   profiling_->stop(kMipClockInit);
   profiling_->start(kMipClockRunPresolve);
+  double compl_presolve_time = 0.0;
   {
+    extern double hpresolve_compl_time_global;
+    hpresolve_compl_time_global = 0.0;  // measure just this presolve
     const double _t0 = timer_.read();
     mipdata_->runMipPresolve(options_mip_->presolve_reduction_limit);
     root_timing_presolve = timer_.read() - _t0;
+    compl_presolve_time = hpresolve_compl_time_global;
   }
   profiling_->stop(kMipClockRunPresolve);
   profiling_->stop(kPresolveTime);
+  // Presolve timing split: total wall time and the complementarity-presolve
+  // portion (the rest is the generic HiGHS presolve rounds). Only when the
+  // model has complementarity pairs, and not for sub-MIPs / timeless logging
+  // (keeps the reference test output deterministic).
+  if (!submip && !options_mip_->timeless_log &&
+      (!model_->complementarity_pairs_.empty() ||
+       !model_->complementarity_row_pairs_.empty()))
+    highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+                 "Presolve %.2fs (regular %.2fs, complementarity %.2fs)\n",
+                 root_timing_presolve,
+                 std::max(0.0, root_timing_presolve - compl_presolve_time),
+                 compl_presolve_time);
   if (profiling_->mip_ && !submip)
     highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
                  "MIP-Timing: %11.2g - completed presolve\n", timer_.read());
@@ -203,7 +219,9 @@ void HighsMipSolver::run() {
   }
 
   // One-time summary of the parallel configuration (before the restart loop).
-  if (!submip) {
+  // Raw tuning dump: -V only (HBS_VERBOSE). The default view gets the wrapper's
+  // structured banner instead.
+  if (!submip && std::getenv("HBS_VERBOSE")) {
     const int nthreads = highs::parallel::num_threads();
     const char* pb = std::getenv("HIGHS_COMPL_PROBE_BACKGROUND");
     const bool has_pairs = !model_->complementarity_pairs_.empty() ||
@@ -334,8 +352,8 @@ restart:
     mipdata_->evaluateRootNode(master_worker);
     mipdata_->root_eval_active_ = false;
     profiling_->stop(kMipClockEvaluateRootNode);
-    // --- [root-timing] block (per root evaluation, always on stdout) ---
-    if (!submip) {
+    // --- [root-timing] block (per root evaluation) --- diagnostic, -V only.
+    if (!submip && std::getenv("HBS_VERBOSE")) {
       const double rt_total = timer_.read() - rt_t0;
       // evaluateRootLp time includes the compl redcost/probe calls made within
       // it; subtract them so root-lp shows the pure LP-solve+propagation time.
@@ -1567,6 +1585,16 @@ void HighsMipSolver::cleanupSolve() {
       std::cout << "\n";
     }
   }
+  // Final cut summary: how many cuts each separator family added (root
+  // separation + all workers).  Live worker separation objects are flushed
+  // here; the root-separation object flushed on destruction at the end of
+  // root evaluation.
+  if (!submip) {
+    // Flush worker cut stats into sepa_cut_totals; the per-family counts are
+    // reported in the solving report's "Cuts" section (see solvingReport).
+    for (HighsMipWorker& worker : mipdata_->workers)
+      if (worker.sepa_ptr_) worker.sepa_ptr_->flushCutStats();
+  }
   if (!submip && std::getenv("HBS_CUTUSE_LOG")) {
     const HighsInt r = mipdata_->cutuse_rounds_.load();
     const HighsInt imp = mipdata_->cutuse_improving_.load();
@@ -1779,15 +1807,38 @@ void HighsMipSolver::cleanupSolve() {
     const double ctol = options_mip_->mip_feasibility_tolerance;
     HighsInt num_viol = 0;
     double max_viol = 0.0;
+    // Cross-check: the min(|a|,|b|) test above requires BOTH sides of a
+    // pair to be non-negligible before flagging a violation, which is
+    // fairly robust to scale mismatch between the two sides. The product
+    // |a*b| is the more traditional complementarity residual, but is more
+    // sensitive to scale mismatch (a huge b can push the product over
+    // ctol even when a alone would pass) -- track both so a mismatch
+    // between the two counts is itself a visible signal.
+    HighsInt num_viol_product = 0;
+    double max_viol_product = 0.0;
+    HighsInt max_viol_first = -1, max_viol_second = -1;
+    double max_viol_a = 0.0, max_viol_b = 0.0;
     for (const auto& pair : orig_model_->complementarity_pairs_) {
       if (pair.first >= (HighsInt)solution_.size() ||
           pair.second >= (HighsInt)solution_.size())
         continue;
-      const double viol = std::min(std::fabs(solution_[pair.first]),
-                                   std::fabs(solution_[pair.second]));
+      const double a = solution_[pair.first];
+      const double b = solution_[pair.second];
+      const double viol = std::min(std::fabs(a), std::fabs(b));
       if (viol > ctol) {
         ++num_viol;
-        max_viol = std::max(max_viol, viol);
+        if (viol > max_viol) {
+          max_viol = viol;
+          max_viol_first = pair.first;
+          max_viol_second = pair.second;
+          max_viol_a = a;
+          max_viol_b = b;
+        }
+      }
+      const double viol_product = std::fabs(a * b);
+      if (viol_product > ctol) {
+        ++num_viol_product;
+        max_viol_product = std::max(max_viol_product, viol_product);
       }
     }
     if (!orig_model_->complementarity_row_pairs_.empty()) {
@@ -1805,19 +1856,42 @@ void HighsMipSolver::cleanupSolve() {
             rl <= -kHighsInf
                 ? ru - a
                 : (ru >= kHighsInf ? a - rl : std::min(ru - a, a - rl));
-        const double viol =
-            std::min(std::fabs(resid), std::fabs(solution_[pair.second]));
+        const double dual = solution_[pair.second];
+        const double viol = std::min(std::fabs(resid), std::fabs(dual));
         if (viol > ctol) {
           ++num_viol;
-          max_viol = std::max(max_viol, viol);
+          if (viol > max_viol) {
+            max_viol = viol;
+            max_viol_first = row;
+            max_viol_second = pair.second;
+            max_viol_a = resid;
+            max_viol_b = dual;
+          }
+        }
+        const double viol_product = std::fabs(resid * dual);
+        if (viol_product > ctol) {
+          ++num_viol_product;
+          max_viol_product = std::max(max_viol_product, viol_product);
         }
       }
     }
+    // Stored unconditionally (0 if no violations) so it always has a
+    // meaningful value for solvingReport's Solution status block, not
+    // just when something is wrong.
+    complementarity_num_violated_ = num_viol;
+    complementarity_violation_ = max_viol;
     if (num_viol > 0)
       highsLogUser(options_mip_->log_options, HighsLogType::kWarning,
                    "MIP solution violates %d complementarity pair(s) of the "
-                   "original model (max violation %g)\n",
-                   (int)num_viol, max_viol);
+                   "original model (max violation %g, at pair "
+                   "col/row=%d,col=%d with terms %g and %g)\n",
+                   (int)num_viol, max_viol, (int)max_viol_first,
+                   (int)max_viol_second, max_viol_a, max_viol_b);
+    if (num_viol_product > 0)
+      highsLogUser(options_mip_->log_options, HighsLogType::kWarning,
+                   "MIP solution violates %d complementarity pair(s) "
+                   "product-wise (|a*b| > %g, max product %g)\n",
+                   (int)num_viol_product, ctol, max_viol_product);
   }
 
   dual_bound_ = mipdata_->lower_bound;
@@ -1900,7 +1974,7 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
                  mipdata_->primal_dual_integral.value);
   highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
                "  Solution status   %s\n", solutionstatus.c_str());
-  if (solutionstatus != "-")
+  if (solutionstatus != "-") {
     highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
                  "                    %.12g (objective)\n"
                  "                    %.12g (bound viol.)\n"
@@ -1908,6 +1982,17 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
                  "                    %.12g (row viol.)\n",
                  solution_objective_, bound_violation_, integrality_violation_,
                  row_violation_);
+    // Only meaningful (and only printed) for models with native
+    // complementarity pairs -- i.e. this bilevel solver's KKT
+    // reformulation -- so ordinary MIP solves don't get an irrelevant
+    // "0 (compl. viol.)" line.
+    if (!orig_model_->complementarity_pairs_.empty() ||
+        !orig_model_->complementarity_row_pairs_.empty())
+      highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+                   "                    %d (compl. viol., max %.12g)\n",
+                   (int)complementarity_num_violated_,
+                   complementarity_violation_);
+  }
   if (!timeless_log) {
     auto callRecord = [&](HighsInt clock) {
       double mip_time = profiling_->read(clock, kMipRecord);
@@ -1936,6 +2021,30 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
                  "  Timing            %.2f\n", total);
     callRecord(kPresolveTime);
     callRecord(kSolveTime);
+    // Bilevel: break the solve phase into root sub-phases + branch-and-bound.
+    // root_lp_time_ includes the compl redcost/probe calls made within root LP
+    // evaluation, so subtract them for the pure root-LP figure (as the old
+    // [root-timing] block did); B&B is the residual after all root work.
+    if (!orig_model_->complementarity_pairs_.empty() ||
+        !orig_model_->complementarity_row_pairs_.empty()) {
+      const double solve_total = profiling_->read(kSolveTime, kMipRecord) +
+                                 profiling_->read(kSolveTime, kSubMipRecord);
+      const double t_heur = mipdata_->user_solution_cb_time_;
+      const double t_sep = mipdata_->root_sep_time_;
+      const double t_rc = mipdata_->compl_redcost_time_;
+      const double t_pr = mipdata_->root_probe_time_;
+      const double t_lp = std::max(0.0, mipdata_->root_lp_time_ - t_rc - t_pr);
+      const double t_bnb =
+          std::max(0.0, solve_total - t_heur - t_sep - t_lp - t_rc - t_pr);
+      highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+                   "                        %.2f (root LP)\n"
+                   "                        %.2f (root separation)\n"
+                   "                        %.2f (root heuristics)\n"
+                   "                        %.2f (compl. probe)\n"
+                   "                        %.2f (compl. redcost)\n"
+                   "                        %.2f (branch & bound)\n",
+                   t_lp, t_sep, t_heur, t_pr, t_rc, t_bnb);
+    }
     callRecord(kPostsolveTime);
   }
   highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
@@ -1963,6 +2072,23 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
                  (long long unsigned)mipdata_->sb_lp_iterations,
                  (long long unsigned)mipdata_->sepa_lp_iterations,
                  (long long unsigned)mipdata_->heuristic_lp_iterations);
+  // Cuts added, per separator family (flushed from the workers in
+  // cleanupSolve). Names carry a "Separation: " prefix that we strip here.
+  if (!mipdata_->sepa_cut_totals.empty()) {
+    int64_t total_cuts = 0;
+    for (const auto& e : mipdata_->sepa_cut_totals) total_cuts += e.second.first;
+    highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+                 "  Cuts              %lld\n", (long long)total_cuts);
+    for (const auto& e : mipdata_->sepa_cut_totals) {
+      std::string name = e.first;
+      const std::string pfx = "Separation: ";
+      if (name.rfind(pfx, 0) == 0) name = name.substr(pfx.size());
+      highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+                   "                    %lld %s (%lld calls)\n",
+                   (long long)e.second.first, name.c_str(),
+                   (long long)e.second.second);
+    }
+  }
 }
 
 // Only called in Highs::runPresolve
@@ -2046,10 +2172,12 @@ bool HighsMipSolver::solutionFeasible(const HighsLp* lp,
                                       double& bound_violation,
                                       double& row_violation,
                                       double& integrality_violation,
+                                      double& complementarity_violation,
                                       HighsCDouble& obj) const {
   bound_violation = 0;
   row_violation = 0;
   integrality_violation = 0;
+  complementarity_violation = 0;
   const double mip_feasibility_tolerance =
       options_mip_->mip_feasibility_tolerance;
 
@@ -2111,11 +2239,57 @@ bool HighsMipSolver::solutionFeasible(const HighsLp* lp,
 
       row_violation = std::max(row_violation, primal_infeasibility);
     }
+
+    // Row-based complementarity pairs (row residual vs. its dual column):
+    // reuses row_value_p, already computed above for the row-feasibility
+    // check. See the column-pair loop below for why this check exists at
+    // all -- this function gates every path that can produce a new
+    // incumbent (raw B&B candidate, repair LP, heuristics, user-supplied
+    // solutions), so it is the right place for it, not an afterthought
+    // run once at the very end of the solve.
+    if (!lp->complementarity_row_pairs_.empty()) {
+      for (const auto& pair : lp->complementarity_row_pairs_) {
+        const HighsInt row = pair.first;
+        if (row < 0 || row >= lp->num_row_ ||
+            pair.second >= (HighsInt)col_value.size())
+          continue;
+        const double rl = lp->row_lower_[row];
+        const double ru = lp->row_upper_[row];
+        const double a = row_value_p[row];
+        const double resid =
+            rl <= -kHighsInf
+                ? ru - a
+                : (ru >= kHighsInf ? a - rl : std::min(ru - a, a - rl));
+        const double viol = std::min(std::fabs(resid),
+                                     std::fabs(col_value[pair.second]));
+        complementarity_violation = std::max(complementarity_violation, viol);
+      }
+    }
+  }
+
+  // Column-based complementarity pairs: a solution that satisfies bound/
+  // row/integrality feasibility can still fail complementarity (x_i*lam_i
+  // != 0 for a KKT pair) and get silently accepted as the incumbent --
+  // this was previously true, since nothing checked complementarity here.
+  // The repair LP in transformNewIntegerFeasibleSolution is the sharpest
+  // case: it explicitly clears complementarity_pairs_/
+  // complementarity_row_pairs_ on its throwaway copy of the model before
+  // re-solving (it has no way to know which side of each pair the node's
+  // branching had already pinned), so a repaired point has zero
+  // complementarity enforcement unless this function rejects it here.
+  for (const auto& pair : lp->complementarity_pairs_) {
+    if (pair.first >= (HighsInt)col_value.size() ||
+        pair.second >= (HighsInt)col_value.size())
+      continue;
+    const double viol = std::min(std::fabs(col_value[pair.first]),
+                                 std::fabs(col_value[pair.second]));
+    complementarity_violation = std::max(complementarity_violation, viol);
   }
 
   const bool feasible = bound_violation <= mip_feasibility_tolerance &&
                         integrality_violation <= mip_feasibility_tolerance &&
-                        row_violation <= mip_feasibility_tolerance;
+                        row_violation <= mip_feasibility_tolerance &&
+                        complementarity_violation <= mip_feasibility_tolerance;
   return feasible;
 }
 

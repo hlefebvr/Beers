@@ -94,13 +94,14 @@ std::pair<bool, double> HighsMipWorker::transformNewIntegerFeasibleSolution(
   double bound_violation_ = 0;
   double row_violation_ = 0;
   double integrality_violation_ = 0;
+  double complementarity_violation_ = 0;
 
   HighsCDouble mipsolver_quad_objective_value = 0;
 
   bool feasible = mipsolver_.solutionFeasible(
       mipsolver_.orig_model_, solution.col_value, &solution.row_value,
       bound_violation_, row_violation_, integrality_violation_,
-      mipsolver_quad_objective_value);
+      complementarity_violation_, mipsolver_quad_objective_value);
 
   const double transformed_solobj = static_cast<double>(
       static_cast<HighsInt>(mipsolver_.orig_model_->sense_) *

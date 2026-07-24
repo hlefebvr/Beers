@@ -97,20 +97,8 @@ namespace highs::bilevel
       int   padm_node_min_depth()          const { return padm_node_min_depth_; }
       bool  padm_node_pattern()            const { return padm_node_pattern_; }
 
-      void print_options() const
-      {
-        const char sep = ' ';
-        const int  w   = 30;
-        std::cout << std::left
-                  << std::setw(w) << std::setfill(sep) << "Time limit:"
-                  << time_limit_ << "s\n"
-                  << std::setw(w) << std::setfill(sep) << "Compl. tolerance:"
-                  << compl_tolerance_ << "\n"
-                  << std::setw(w) << std::setfill(sep) << "Add initial VIs:"
-                  << (add_initial_vis_ ? "yes" : "no") << "\n"
-                  << std::setw(w) << std::setfill(sep) << "Threads:"
-                  << threads_ << "\n";
-      }
+      // (The run configuration is now printed by the solver's grouped
+      // print_config_banner(); the old flat print_options() dump is gone.)
 
     private:
       Real  time_limit_;

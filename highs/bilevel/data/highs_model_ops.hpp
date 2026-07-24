@@ -182,6 +182,53 @@ namespace highs::bilevel
                                     (HighsInt*)var_idxs.data(), coeffs.data());
     }
 
+    // Bulk row extraction (all rows in one Highs::getRows call).
+    //
+    // Highs::getRows(from,to,...) does O(num_row) internal bookkeeping
+    // (building an index mask over ALL rows, see getSubVectorsTranspose in
+    // HighsLpUtils.cpp) EVERY call, regardless of how many rows are actually
+    // requested -- calling it once per row to get per-row nnz/lhs data (as
+    // hgs_constr_num_nz/hgs_lhs above do) is therefore O(num_row^2), not
+    // O(num_row). Fetching the full [0, num_row-1] range in a single call
+    // pays that O(num_row) setup cost exactly once; num_nz(idx) and the
+    // per-row slice are then O(1)/O(row nnz) lookups into the result below.
+    struct HgsAllConstrsLhs
+    {
+      std::vector<int> row_start; // size num_row + 1
+      std::vector<int> var_idxs;  // size total nnz
+      std::vector<double> coeffs; // size total nnz
+      int num_nz(int idx) const { return row_start[idx + 1] - row_start[idx]; }
+    };
+
+    inline HgsAllConstrsLhs hgs_all_constrs_lhs(const Highs& m)
+    {
+      HgsAllConstrsLhs result;
+      const HighsInt num_row = const_cast<Highs&>(m).getNumRow();
+      result.row_start.assign(size_t(num_row) + 1, 0);
+      if (num_row == 0) return result;
+
+      HighsInt num_row_out, num_nz;
+      // pass 1: sizes only (start filled, index/value left null)
+      const_cast<Highs&>(m).getRows(HighsInt(0), HighsInt(num_row - 1), num_row_out,
+                                    nullptr, nullptr, num_nz,
+                                    result.row_start.data(), nullptr, nullptr);
+      result.var_idxs.resize(num_nz);
+      result.coeffs.resize(num_nz);
+      // pass 2: fill index/value now that buffers are sized
+      const_cast<Highs&>(m).getRows(HighsInt(0), HighsInt(num_row - 1), num_row_out,
+                                    nullptr, nullptr, num_nz,
+                                    result.row_start.data(),
+                                    (HighsInt*)result.var_idxs.data(),
+                                    result.coeffs.data());
+      // getRows only fills row_start[0..num_row-1] (the per-row start
+      // offsets); it does NOT write a num_row+1'th sentinel entry, so the
+      // last row's end boundary is only known via the separately-returned
+      // total num_nz. Set it explicitly to make row_start a proper
+      // (num_row+1)-length CSR array, as num_nz(idx) assumes.
+      result.row_start[num_row] = num_nz;
+      return result;
+    }
+
     inline double hgs_slack(const Highs& m, int idx)
     {
       const HighsSolution& sol = m.getSolution();
@@ -259,6 +306,22 @@ namespace highs::bilevel
       if ((HighsInt)coeffs.size() < num_col) num_col = (HighsInt)coeffs.size();
       if (num_col == 0) return;
       hgs_check(m.changeColsCost(0, num_col - 1, coeffs.data()), "ObjCoeffs set");
+    }
+
+    // Sparse objective set: only touches the given columns, O(idx.size())
+    // instead of O(num_col) -- see Highs::changeColsCost(num_set_entries,
+    // set, cost) / changeLpCosts, which loop over the SET, not the whole
+    // model, when given a set (as opposed to an interval or mask). Used to
+    // re-point a re-solved LP's objective at a new sparse row/column vector
+    // without resetting -- and re-validating -- every other column's cost
+    // on every call (see optimize_over in kkt_reformulation.hpp).
+    inline void hgs_obj_coeffs_sparse(Highs& m, const std::vector<int>& idx,
+                                      const std::vector<double>& val)
+    {
+      if (idx.empty()) return;
+      hgs_check(m.changeColsCost(HighsInt(idx.size()), (const HighsInt*)idx.data(),
+                                 val.data()),
+               "ObjCoeffs sparse set");
     }
 
     // objective get (wrapper ObjCoeffs(num_vars))

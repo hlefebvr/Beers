@@ -11,6 +11,13 @@
 #include <algorithm>
 #include <chrono>
 #include <limits>
+#include <iomanip>
+#include <vector>
+#if defined(_WIN32)
+#include <stdlib.h>   // _environ, for the env-knob report in solve()
+#else
+#include <unistd.h>   // environ, for the env-knob report in solve()
+#endif
 
 #include <bilevel/data/mip_solver_exit_codes.hpp>
 #include <bilevel/core/status_codes.hpp>
@@ -62,6 +69,11 @@ namespace highs::bilevel
       {
         time_start_ = std::chrono::system_clock::now();
 
+        // Report the full configuration before solving so every log is
+        // self-contained for later re-evaluation. Grouped by concern
+        // (Model / Search / Cuts / Heuristics / Overrides) for readability.
+        print_config_banner(options);
+
         visitor.initialization_start(*this);
 
         // Build the LP model: HPR + dual lower level
@@ -73,11 +85,23 @@ namespace highs::bilevel
         // Configure HiGHS for LP solving (must happen before any optimization,
         // including VI separation solves, so the global thread scheduler is
         // initialized with the correct thread count).
-        problem_.configure(options.threads(), options.verbose());
+        //
+        // The MAIN model always logs (presolve + B&B tree + solving report):
+        // that is the primary user-facing output and is independent of -V.
+        // Verbosity (-V) instead controls the AUXILIARY logging -- the PADM /
+        // separation / probing LP solves -- which stay silent by default.
+        problem_.configure(options.threads(), /*main model output=*/true);
 
-        // Pre-solve structure info: leader<->follower coupling stats +
-        // implied-binary interdiction detector (lives on the instance data).
-        problem_.instance_data().report_structure();
+        // Pre-solve structure info: per-level dimensions + variable types (as
+        // relaxed in the solved reformulation), then leader<->follower coupling
+        // stats + the implied-binary interdiction detector. LP-LP relaxes both
+        // levels; MIP-LP keeps the upper level integer.
+        {
+          const bool lp_lp =
+            problem_.relaxation_mode() == RelaxationMode::LP_LP;
+          problem_.instance_data().report_structure(/*ul_relaxed=*/lp_lp,
+                                                     /*ll_relaxed=*/true);
+        }
 
         // Slater-type dual bounds (HBS_SLATER=1 report only, =apply
         // tightens the dual column upper bounds, =row additionally adds the
@@ -99,7 +123,7 @@ namespace highs::bilevel
             problem_.add_linearized_sd();
             problem_.setup_separation_model();
             Count foes = problem_.add_initial_first_overestimators(
-              options.initial_lambda_bounds());
+              options.initial_lambda_bounds(), options.threads());
             std::cout << "\nAdded " << foes
                       << " initial first overestimators.\n";
             Count soes = 0;
@@ -199,8 +223,9 @@ namespace highs::bilevel
         {
           const char* sc = std::getenv("HBS_STRATCUTS");
           if (!sc || std::atoi(sc) != 0)
-            problem_.add_strategy_value_root_cuts(options.time_limit(),
-                                                   options.threads());
+            strategy_root_cuts_ =
+              problem_.add_strategy_value_root_cuts(options.time_limit(),
+                                                     options.threads());
         }
 
         // Root heuristics (PADM, greedy, LP-point rounding): run after
@@ -242,6 +267,7 @@ namespace highs::bilevel
       Real        incumbent()           const { return incumbent_; }
       Real        best_bound()          const { return best_bound_; }
       Count       nodes_explored()      const { return nodes_explored_; }
+      Count       strategy_root_cuts()  const { return strategy_root_cuts_; }
       TimeDuration total_time()        const { return total_time_; }
       TimeDuration solution_time()     const { return solution_time_; }
       const RealVector& solution()     const { return best_solution_; }
@@ -271,6 +297,116 @@ namespace highs::bilevel
       }
 
     private:
+
+      // ------------------------------------------------------------------
+      // Grouped run-configuration banner (Model / Search / Cuts / Heuristics
+      // / Overrides). The solver's only user-facing output; everything below
+      // (presolve, tree, solving report) comes from HiGHS internals.
+      // ------------------------------------------------------------------
+      void
+      print_config_banner(const Options& options) const
+      {
+        std::cout << "\n" << algorithm_info() << "\n" << copyright() << "\n\n";
+
+        auto row = [](const std::string& label, const std::string& value) {
+          std::cout << "  " << std::left << std::setw(16) << label << value
+                    << "\n";
+        };
+        auto onoff = [](bool on, bool root, bool node) -> std::string {
+          if (!on) return "off";
+          return std::string("on  (root: ") + (root ? "on" : "off")
+                 + ", node: " + (node ? "on" : "off") + ")";
+        };
+        auto env_on = [](const char* n, bool def) {
+          const char* v = std::getenv(n);
+          return v ? std::atoi(v) != 0 : def;
+        };
+        const char* branching =
+            options.branching_rule() == 1   ? "pseudocost"
+            : options.branching_rule() == 2 ? "probe-seeded pseudocost"
+            : options.branching_rule() == 3 ? "max-min-violation"
+                                            : "max-product";
+        const char* padm =
+            options.padm_mode() == 0   ? "off"
+            : options.padm_mode() == 1 ? "first feasible"
+            : options.padm_mode() == 2 ? "stationary"
+                                       : "objective-cut improvement";
+
+        std::cout << "Model\n";
+        row("Relaxation", problem_.relaxation_mode() == RelaxationMode::LP_LP
+                              ? "lp-lp"
+                              : "mip-lp");
+        row("Time limit", std::to_string((long long)options.time_limit()) + " s");
+
+        std::cout << "Search\n";
+        row("Threads", std::to_string((long long)options.threads()));
+        row("Branching", branching);
+
+        std::cout << "Cuts\n";
+        row("Complementarity",
+            options.complementarity_cuts()
+                ? onoff(true, options.complementarity_root_cuts(),
+                        options.complementarity_node_cuts())
+                      + "  freq 1"
+                : "off");
+        const bool sd_on = env_on("HBS_LAZY_SD", true);
+        row("Strong duality",
+            onoff(sd_on, sd_on && env_on("HBS_LAZY_SD_ROOTCUTS", false),
+                  sd_on && env_on("HIGHS_SD_PROJ_NODE", true)));
+        row("Initial VIs",
+            options.add_initial_vis()
+                ? (options.first_mccormick_only()  ? "on (first McCormick only)"
+                   : options.initial_lambda_bounds() ? "on (initial lambda bounds)"
+                                                     : "on")
+                : "off");
+
+        std::cout << "Heuristics\n";
+        row("PADM mode", padm);
+        if (options.padm_mode() != 0)
+          {
+            row("PADM penalty", options.padm_penalty() == 0.0
+                                    ? std::string("scale-aware default")
+                                    : std::to_string(options.padm_penalty()));
+            row("PADM max iters",
+                std::to_string((long long)options.padm_max_iteration()));
+            row("PADM seed", options.padm_seed_primal() ? "primal" : "dual");
+            row("PADM node freq",
+                options.padm_node_freq() == 0
+                    ? std::string("root only")
+                    : ("every " + std::to_string(options.padm_node_freq())
+                       + " nodes, min depth "
+                       + std::to_string(options.padm_node_min_depth())));
+          }
+
+        // Overrides: HBS_*/HIGHS_*/PADM_* knobs set for this run (HBS_VERBOSE
+        // excluded -- it is the -V flag, not a tuning knob).
+        std::vector<std::string> knobs;
+#if defined(_WIN32)
+        for (char** e = _environ; e && *e; ++e)
+#else
+        for (char** e = environ; e && *e; ++e)
+#endif
+          {
+            const std::string kv(*e);
+            const std::string name = kv.substr(0, kv.find('='));
+            if (name == "HBS_VERBOSE") continue;
+            if (name.rfind("HBS_", 0) == 0 || name.rfind("HIGHS_", 0) == 0 ||
+                name.rfind("PADM_", 0) == 0)
+              knobs.push_back(name);
+          }
+        std::sort(knobs.begin(), knobs.end());
+        std::cout << "Overrides\n";
+        if (knobs.empty())
+          row("Env knobs", "none (all defaults)");
+        else
+          {
+            std::string joined;
+            for (std::size_t i = 0; i < knobs.size(); ++i)
+              joined += (i ? ", " : "") + knobs[i];
+            row("Env knobs", joined);
+          }
+        std::cout << "\n";
+      }
 
       // ------------------------------------------------------------------
       // Native HiGHS MIP B&B (complementarity branching inside HiGHS)
@@ -324,6 +460,9 @@ namespace highs::bilevel
       StatusCode   status_;
       // Auto-SD probe fired: force root intersection-cut separation on.
       bool          auto_root_cuts_ = false;
+      // Strategy-value root cuts added to the model before the B&B
+      // (bilevel-side; not part of the MIP separator statistics).
+      Count         strategy_root_cuts_ = 0;
       Real          incumbent_;
       Real          best_bound_;
       Count         nodes_explored_;

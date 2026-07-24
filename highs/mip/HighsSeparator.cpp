@@ -16,7 +16,7 @@
 
 HighsSeparator::HighsSeparator(const HighsMipSolver& mipsolver,
                                const std::string& name)
-    : numCutsFound(0), numCalls(0) {
+    : numCutsFound(0), numCalls(0), name_(name) {
   /*
   this->clockIndex = -1;
   // Don't get the clock index when analyse_mip_time is false - as

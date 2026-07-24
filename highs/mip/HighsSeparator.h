@@ -36,6 +36,7 @@ class HighsSeparator {
   HighsInt numCutsFound;
   HighsInt numCalls;
   int clockIndex;
+  std::string name_;
 
  public:
   HighsSeparator(const HighsMipSolver& mipsolver, const std::string& name);
@@ -53,6 +54,15 @@ class HighsSeparator {
   HighsInt getNumCalls() const { return numCalls; }
 
   HighsInt getClockIndex() const { return clockIndex; }
+
+  const std::string& getName() const { return name_; }
+
+  // Zero the counters once they have been flushed into the aggregate
+  // per-name totals (HighsMipSolverData::sepa_cut_totals_).
+  void resetStats() {
+    numCutsFound = 0;
+    numCalls = 0;
+  }
 
   virtual ~HighsSeparator() {}
 };

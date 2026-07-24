@@ -47,6 +47,14 @@ class HighsMipSolver {
   double bound_violation_;
   double integrality_violation_;
   double row_violation_;
+  // Count and max violation of the ORIGINAL model's complementarity pairs
+  // (column- and row-based) by the final incumbent; 0 if the model has
+  // none, or none are violated. Set in cleanupSolve, printed in
+  // solvingReport. Violation = min(|a|,|b|) for each pair's two terms,
+  // exceeding mip_feasibility_tolerance; max_ is the max of that over
+  // every violated pair.
+  HighsInt complementarity_num_violated_ = 0;
+  double complementarity_violation_ = 0.0;
   // The following are only to return data to HiGHS, and are set in
   // HighsMipSolver::cleanupSolve
   double dual_bound_;
@@ -145,7 +153,9 @@ class HighsMipSolver {
   bool solutionFeasible(const HighsLp* lp, const std::vector<double>& col_value,
                         const std::vector<double>* pass_row_value,
                         double& bound_violation, double& row_violation,
-                        double& integrality_violation, HighsCDouble& obj) const;
+                        double& integrality_violation,
+                        double& complementarity_violation,
+                        HighsCDouble& obj) const;
 
   std::vector<HighsModelStatus> initialiseTerminatorRecord(
       HighsInt num_instance) const;

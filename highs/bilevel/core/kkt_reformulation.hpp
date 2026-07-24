@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <map>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 #include <utility>
@@ -589,14 +590,8 @@ namespace highs::bilevel
         // stop it first (idempotent -- the refiner's own destructor also
         // calls shutdown, but template shared_ptr copies may outlive us).
         if (sd_refiner_) sd_refiner_->shutdown();
-        // One-line node-heuristic activity summary (otherwise these are
-        // invisible unless they improve the incumbent). Only when something
-        // fired, so it stays quiet on root-only solves.
-        if (padm_node_runs_ || round_node_runs_ || fj_node_runs_)
-          std::cout << "[node-heuristics] padm=" << padm_node_runs_
-                    << " round=" << round_node_runs_
-                    << " fj=" << fj_node_runs_ << " (runs; improvements "
-                       "logged inline above)\n";
+        // (Node-heuristic activity is now reported in the solving report's
+        // "Heuristics" section via print_heuristics_summary().)
       }
 
       // ---------------------------------------------------------------------
@@ -846,6 +841,9 @@ namespace highs::bilevel
             std::cout << "[write-pairs] pairs written to " << pp << "\n";
           }
         ::highs::bilevel::util::hgs_optimize(model_, mip_start_);
+        // Append the heuristics fire-count section to the solving report just
+        // emitted by the HiGHS solve above.
+        print_heuristics_summary();
         // Diagnostic: dump the full KKT-space solution (all columns) so it
         // can serve as a reference point for cut-validity checks
         // (HIGHS_COMPL_CUT_CHECK_SOL in HighsComplementarityCuts).
@@ -980,10 +978,11 @@ namespace highs::bilevel
         // from the published node LP point, polish, inject any strict global
         // improvement -- a distinct primal move from padm_run_node (penalty
         // re-solve) and round_run_node (single-sigma polish). Inline like
-        // its siblings, same budget/backoff/dedup scaffolding. Default OFF
-        // pending the rndgraph/tree measurement (HBS_FJ_NODE=1 to enable);
-        // needs the FJ engine, so gated on fj_enabled_.
-        fj_nodes_enabled_ = false;
+        // its siblings, same budget/backoff/dedup scaffolding. Default ON
+        // (needs the FJ engine, so gated on fj_enabled_); the shared node
+        // warm-up gate (HBS_NODE_HEUR_START) keeps it off easy instances.
+        // HBS_FJ_NODE=0 to disable.
+        fj_nodes_enabled_ = fj_enabled_;
         if (const char* fn = std::getenv("HBS_FJ_NODE"))
           fj_nodes_enabled_ = fj_enabled_ && std::atoi(fn) != 0;
 
@@ -1552,15 +1551,16 @@ namespace highs::bilevel
                           << " (user's cut valid iff base+sum lam*(Cix)^+ <= 0)\n";
               }
           }
-        std::cout << "[lazy-sd] installed projected-cut template: "
-                  << link_u.size() << " links"
-                  << (sweep ? " (upfront LP sweep)"
-                            : box_static ? " (box bounds, no LPs)"
-                                         : " (box bounds + dynamic refiner)")
-                  << (sd_mode == 4 ? " [mapped: presolve on, no carrier rows]"
-                      : row_carried ? " [carrier rows]"
-                                    : " [legacy: presolve off]")
-                  << "\n";
+        if (std::getenv("HBS_VERBOSE"))
+          std::cout << "[lazy-sd] installed projected-cut template: "
+                    << link_u.size() << " links"
+                    << (sweep ? " (upfront LP sweep)"
+                              : box_static ? " (box bounds, no LPs)"
+                                           : " (box bounds + dynamic refiner)")
+                    << (sd_mode == 4 ? " [mapped: presolve on, no carrier rows]"
+                        : row_carried ? " [carrier rows]"
+                                      : " [legacy: presolve off]")
+                    << "\n";
       }
 
       // Root-Kelley SD cuts (HBS_LAZY_SD=2): derive the violated SD
@@ -1820,6 +1820,34 @@ namespace highs::bilevel
         return added;
       }
 
+      // Build one independent LP-relaxed HPR ("primal separation") model
+      // from data_, matching separation_model_'s setup exactly. Factored
+      // out of setup_separation_model() so add_first_oes_to can build
+      // extra, fully independent copies for its worker threads: HiGHS's
+      // Highs::run() is not safe to call concurrently on a shared instance,
+      // and Highs has no defined copy semantics to clone an existing one.
+      void
+      build_separation_model_into(Highs& m)
+      {
+        ::highs::bilevel::util::hgs_param(m, util::SolverIntParam::PRESOLVE,
+                                 IntValue(0), false);
+        ::highs::bilevel::util::hgs_set_int_option(m, "simplex_strategy", 4);
+        ModelBuilder::hpr(m, data_);
+        // Relax integrality (as the Slater aux LPs do): the builder carries
+        // the original variable types, so on (mixed-)integer instances every
+        // bound "LP" was silently a full MIP solve (1-4s each on
+        // bmilplib_110_10).  LP-relaxation bounds remain valid: the
+        // relaxation contains every bilevel-feasible point.
+        for (Index v = 0; v < data_.num_primal_vars; ++v)
+          {
+            const char vtype = ::highs::bilevel::util::hgs_vtype(m, v);
+            if (vtype == ::highs::bilevel::util::hgs_integer()
+                || vtype == ::highs::bilevel::util::hgs_binary())
+              ::highs::bilevel::util::hgs_vtype(m, v, ::highs::bilevel::util::hgs_continuous());
+          }
+        ::highs::bilevel::util::hgs_update(m);
+      }
+
       void
       setup_separation_model()
       {
@@ -1835,23 +1863,7 @@ namespace highs::bilevel
         // Recipe as for the hpr model: presolve off (a re-presolve per
         // objective swap discards the warm basis) and primal simplex,
         // whose hot start survives objective flips.
-        ::highs::bilevel::util::hgs_param(separation_model_, util::SolverIntParam::PRESOLVE,
-                                 IntValue(0), false);
-        ::highs::bilevel::util::hgs_set_int_option(separation_model_, "simplex_strategy", 4);
-        ModelBuilder::hpr(separation_model_, data_);
-        // Relax integrality (as the Slater aux LPs do): the builder carries
-        // the original variable types, so on (mixed-)integer instances every
-        // bound "LP" was silently a full MIP solve (1-4s each on
-        // bmilplib_110_10).  LP-relaxation bounds remain valid: the
-        // relaxation contains every bilevel-feasible point.
-        for (Index v = 0; v < data_.num_primal_vars; ++v)
-          {
-            const char vtype = ::highs::bilevel::util::hgs_vtype(separation_model_, v);
-            if (vtype == ::highs::bilevel::util::hgs_integer()
-                || vtype == ::highs::bilevel::util::hgs_binary())
-              ::highs::bilevel::util::hgs_vtype(separation_model_, v, ::highs::bilevel::util::hgs_continuous());
-          }
-        ::highs::bilevel::util::hgs_update(separation_model_);
+        build_separation_model_into(separation_model_);
         ::highs::bilevel::util::hgs_param(sep_dual_model_, util::SolverIntParam::PRESOLVE,
                                IntValue(0), false);
         ::highs::bilevel::util::hgs_set_int_option(sep_dual_model_, "simplex_strategy", 4);
@@ -1869,10 +1881,10 @@ namespace highs::bilevel
       }
 
       Count
-      add_initial_first_overestimators(bool initial_lambda_bounds)
+      add_initial_first_overestimators(bool initial_lambda_bounds, Count threads = 1)
       {
         return add_first_oes_to(model_, first_aux_var_idx_,
-                                initial_lambda_bounds);
+                                initial_lambda_bounds, threads);
       }
 
       Count
@@ -1881,26 +1893,74 @@ namespace highs::bilevel
         return add_second_oes_to(model_, first_aux_var_idx_);
       }
 
+      // First pass of add_first_oes_to: max(C_i x) over the UL-feasible
+      // polytope, one independent LP per lower-level row. This is the
+      // measured bottleneck of the -R root-VI construction on row-heavy,
+      // near-all-lower-level instances (confirmed via HBS_VI_TIMING: ~4.6ms
+      // per solve, essentially unrelated to how sparse the per-row
+      // objective is -- so the earlier optimize_over sparse-cost-vector
+      // fix does not touch this cost; only fewer, or parallel, solves do).
+      // Each row's bound is fully independent of every other row's, so
+      // this parallelizes cleanly: split [0, n_ll) into `threads` chunks,
+      // each on its OWN separation-model copy (Highs::run() is not safe to
+      // call concurrently on a shared Highs instance; Highs has no defined
+      // copy semantics, hence fresh independent builds, not clones).
+      void
+      first_oes_cix_plus_pass(Index n_ll, Count threads)
+      {
+        const Count nthreads =
+          std::max(Count(1), std::min(threads, Count(std::max(Index(1), n_ll))));
+        auto run_chunk = [&](Highs& model, Index lo, Index hi)
+          {
+            for (Index p = lo; p < hi; ++p)
+              {
+                const SparseVector& C_i = C_rows_for_primal_var_idxs_[p];
+                if (C_i.num_nonzeros() != 0)
+                  vi_cix_plus_[p] = optimize_over(model, C_i,
+                                                    ::highs::bilevel::util::hgs_maximize());
+              }
+          };
+        if (nthreads <= 1)
+          {
+            run_chunk(separation_model_, 0, n_ll);
+            return;
+          }
+        // One independent HPR-model build per extra worker (main thread
+        // reuses separation_model_ for the last chunk).
+        std::deque<Highs> workers(nthreads - 1);
+        for (Highs& w : workers)
+          {
+            ::highs::bilevel::util::hgs_init(w);
+            build_separation_model_into(w);
+          }
+        const Index chunk = (n_ll + nthreads - 1) / nthreads;
+        std::vector<std::thread> pool;
+        pool.reserve(nthreads - 1);
+        for (Count t = 0; t < nthreads - 1; ++t)
+          {
+            const Index lo = Index(t) * chunk;
+            const Index hi = std::min(n_ll, lo + chunk);
+            if (lo < hi) pool.emplace_back(run_chunk, std::ref(workers[t]), lo, hi);
+          }
+        const Index lo = Index(nthreads - 1) * chunk;
+        run_chunk(separation_model_, lo, n_ll);
+        for (std::thread& th : pool) th.join();
+      }
+
       // Parametrized OE builders (shared by -R and the auto-SD probe).
       // Besides adding the overestimator rows to the target model, the
       // per-row bound data (Cix+/-, lambda-/+) is retained in members so
       // the projected z-free SD cut can be assembled afterwards.
       Count
       add_first_oes_to(Highs& m, Index first_aux,
-                       bool initial_lambda_bounds)
+                       bool initial_lambda_bounds, Count threads = 1)
       {
         Count first_oes = 0;
         const Index n_ll = data_.ll_num_primal_constraints;
         vi_cix_plus_.assign(n_ll, Real(0.0));
         vi_lam_lo_.assign(n_ll, Real(0.0));
 
-        for (Index p = 0; p < n_ll; ++p)
-          {
-            const SparseVector& C_i = C_rows_for_primal_var_idxs_[p];
-            if (C_i.num_nonzeros() != 0)
-              vi_cix_plus_[p] = optimize_over(separation_model_, C_i,
-                                                 ::highs::bilevel::util::hgs_maximize());
-          }
+        first_oes_cix_plus_pass(n_ll, threads);
 
         for (Index p = 0; p < n_ll; ++p)
           {
@@ -3001,33 +3061,147 @@ namespace highs::bilevel
         static const bool vi_timing = std::getenv("HBS_VI_TIMING") != nullptr;
         const auto t0 = vi_timing ? std::chrono::steady_clock::now()
                                   : std::chrono::steady_clock::time_point{};
-        Dimension n = ::highs::bilevel::util::hgs_num_vars(model);
-        RealVector c(n, Real(0.0));
+        // Sparse objective swap: this is called once per row/pair (up to
+        // tens of thousands of times for row-heavy instances, e.g. the -R
+        // overestimator loop in add_first_oes_to), always against the SAME
+        // handful of persistent models (separation_model_, sep_dual_model_).
+        // Rebuilding+setting a DENSE cost vector of size num_col every call
+        // (the previous implementation) is O(num_col) per call regardless
+        // of how sparse `obj` is -- O(num_col) x O(num_rows) calls is
+        // exactly the anti-pattern already fixed once in InstanceLoader
+        // (see hgs_all_constrs_lhs). Only touch the columns that actually
+        // change: zero out whatever the PREVIOUS call at this model left
+        // nonzero, then set the new obj's nonzero entries.
+        //
+        // separation_model_ is built by ModelBuilder::hpr(), which bakes in
+        // the ORIGINAL upper-level objective (c_u^T x + d_u^T y) as the
+        // model's starting cost -- entries this function has never itself
+        // set, so they're invisible to the prev-call diff below. Pay one
+        // full O(num_col) reset on the FIRST call per model (not one per
+        // row) so that baseline objective can't leak into every bound.
+        //
+        // add_first_oes_to may call this concurrently from multiple threads,
+        // one Highs model per thread (each thread only ever touches its OWN
+        // model -- Highs::run() itself is not safe to share across threads).
+        // The lock only ever guards the obj_prev_nz_idx_ map bookkeeping,
+        // never the solve itself, so it does not serialize the actual work.
+        bool first_touch;
+        IndexVector prev_idx_snapshot;
+        {
+          std::lock_guard<std::mutex> lock(obj_prev_nz_idx_mutex_);
+          auto [cache_it, inserted] = obj_prev_nz_idx_.try_emplace(&model);
+          first_touch = inserted;
+          prev_idx_snapshot = cache_it->second;
+        }
+        if (first_touch)
+          {
+            RealVector zeros(::highs::bilevel::util::hgs_num_vars(model), Real(0.0));
+            ::highs::bilevel::util::hgs_obj_coeffs(model, zeros);
+          }
+        const IndexVector& prev_idx = prev_idx_snapshot;
+        std::unordered_set<Index> new_idx_set;
+        new_idx_set.reserve(obj.num_nonzeros());
         for (Count p = 0; p < obj.num_nonzeros(); ++p)
-          c[obj.index(p)] = obj.value(p);
-        ::highs::bilevel::util::hgs_obj_coeffs(model, c);
+          new_idx_set.insert(obj.index(p));
+
+        IndexVector set_idx;
+        RealVector set_val;
+        set_idx.reserve(prev_idx.size() + obj.num_nonzeros());
+        set_val.reserve(prev_idx.size() + obj.num_nonzeros());
+        for (Index c : prev_idx)
+          if (!new_idx_set.count(c))
+            {
+              set_idx.push_back(c);
+              set_val.push_back(Real(0.0));
+            }
+        for (Count p = 0; p < obj.num_nonzeros(); ++p)
+          {
+            set_idx.push_back(obj.index(p));
+            set_val.push_back(obj.value(p));
+          }
+        ::highs::bilevel::util::hgs_obj_coeffs_sparse(model, set_idx, set_val);
+        {
+          std::lock_guard<std::mutex> lock(obj_prev_nz_idx_mutex_);
+          obj_prev_nz_idx_[&model].assign(new_idx_set.begin(), new_idx_set.end());
+        }
+
         ::highs::bilevel::util::hgs_model_sense(model, sense);
-        ::highs::bilevel::util::hgs_optimize(model);
+        // Sense-correct infinity: "no bound available" for a MINIMIZE query
+        // is -inf, not +inf (+inf regardless of sense would hand a minimize
+        // caller +inf as a LOWER bound -- an invalid tightening, the
+        // sos1_kkt sense bug). This is always a SOUND fallback -- a McCormick
+        // bound of +-inf just means no tightening for this one term, same as
+        // the tight_cix=false default elsewhere in this file -- so it is
+        // safe for any status where we cannot trust the returned objective,
+        // not just a genuine UNBOUNDED. Computed once, up front, since both
+        // the kError early-return below and the status branches further
+        // down need it.
+        const Real no_bound = sense == ::highs::bilevel::util::hgs_minimize()
+                                  ? -::highs::bilevel::util::hgs_infinity()
+                                  : ::highs::bilevel::util::hgs_infinity();
+        // Call model.run() directly rather than the throwing hgs_optimize()
+        // helper: this LP is the FULL root relaxation (not a small bound
+        // LP), deliberately cold-started without presolve or a warm basis
+        // on the first call per model (see build_separation_model_into) so
+        // later calls in the same loop can warm-start instead. On a
+        // large/degenerate instance that cold start can numerically break
+        // down before HiGHS reaches any model status at all (observed:
+        // irish-electricity_0_100, Highs::run() returns kError after 150s+
+        // of non-converging Phase-1 primal simplex). That is exactly as
+        // untrustworthy as a SUBOPTIMAL status below, so it gets the same
+        // safe fallback instead of throwing and crashing the whole solve.
+        const HighsStatus run_status = model.run();
         if (vi_timing)
           {
+            // add_first_oes_to's worker threads all reach this concurrently;
+            // vi_lp_count_/vi_lp_time_ are plain (non-atomic) members, so
+            // without a lock this races -- both the counters and the
+            // interleaved stderr lines were observed corrupted under -j>1.
             const double dt = std::chrono::duration<double>(
                 std::chrono::steady_clock::now() - t0).count();
+            std::lock_guard<std::mutex> lock(vi_timing_mutex_);
             ++vi_lp_count_;
             vi_lp_time_ += dt;
             std::cerr << "[vi-timing] LP " << vi_lp_count_ << ": " << dt
                       << "s (total " << vi_lp_time_ << "s)\n";
+          }
+        if (run_status == HighsStatus::kError)
+          {
+            std::cerr << "[warn] Separation LP errored during solve, "
+                         "skipping tightening for this term\n";
+            return no_bound;
           }
         MIPSolverExitCode st = ::highs::bilevel::util::hgs_status(model);
         if (st == MIPSolverExitCode::OPTIMAL)
           return ::highs::bilevel::util::hgs_obj_val(model);
         if (st == MIPSolverExitCode::UNBOUNDED
             || st == MIPSolverExitCode::INFEASIBLE_OR_UNBOUNDED)
-          // Sense-correct infinity: an unbounded MINIMIZE has value -inf.
-          // (+inf regardless of sense would hand a minimize caller +inf as
-          // a LOWER bound -- an invalid tightening, the sos1_kkt sense bug.)
-          return sense == ::highs::bilevel::util::hgs_minimize()
-                     ? -::highs::bilevel::util::hgs_infinity()
-                     : ::highs::bilevel::util::hgs_infinity();
+          return no_bound;
+        // Inconclusive but not structurally wrong: the LP solver attempted a
+        // solve and stopped short of a certified optimum (numerical trouble,
+        // an internal resource limit, etc.) rather than reporting a hard
+        // problem with the model itself. Trusting hgs_obj_val(model) here
+        // would risk an UNSOUND bound (a suboptimal maximize can undershoot
+        // the true max, so using it as cix_ub could cut off the true
+        // optimum) -- fall back to the always-safe no_bound instead of
+        // crashing the whole solve over one unresolved separation LP.
+        if (st == MIPSolverExitCode::SUBOPTIMAL
+            || st == MIPSolverExitCode::NUMERIC
+            || st == MIPSolverExitCode::ITERATION_LIMIT
+            || st == MIPSolverExitCode::TIME_LIMIT
+            || st == MIPSolverExitCode::INTERRUPTED
+            || st == MIPSolverExitCode::SOLUTION_LIMIT
+            || st == MIPSolverExitCode::NODE_LIMIT
+            || st == MIPSolverExitCode::CUTOFF
+            || st == MIPSolverExitCode::USER_OBJ_LIMIT)
+          {
+            std::cerr << "[warn] Separation LP inconclusive (status "
+                      << IntValue(st) << "), skipping tightening for this term\n";
+            return no_bound;
+          }
+        // Anything else (INFEASIBLE on a model that should always be
+        // feasible, LOADED/INPROGRESS/OUT_OF_MEMORY) is a genuine structural
+        // problem, not just an unresolved bound -- still fatal.
         std::cerr << "Separation LP exited with status "
                   << IntValue(st) << "\n";
         exit(1);
@@ -3035,6 +3209,7 @@ namespace highs::bilevel
 
       Count vi_lp_count_ = 0;
       double vi_lp_time_ = 0.0;
+      std::mutex vi_timing_mutex_; // guards the two counters above
 
       // ---------------------------------------------------------------------
       // PADM root heuristic internals
@@ -3279,11 +3454,18 @@ namespace highs::bilevel
                       cands.push_back(greedy_candidate(gfound));
                     }
                 }
-              else if (fj_enabled_)
+              else if (fj_enabled_ && padm_opts_.threads >= 2)
                 {
-                  // sequential (j == 1): FJ seeded at the best candidate
-                  // with the objective-cutoff row armed; unseeded it hunts
-                  // a first incumbent from the root LP point
+                  // Root FJ is DISABLED at j == 1 (single thread): it would
+                  // run serially after PADM for its full budget and, on the
+                  // dense KKT model, rarely beats PADM -- pure wall-clock
+                  // waste. The time-gated node bursts (fj_run_node) cover the
+                  // hard instances instead. At j >= 2 root FJ normally runs in
+                  // its own parallel lane (fj_par above, overlapping PADM for
+                  // free); this sequential fallback fires only if that lane was
+                  // explicitly turned off (HBS_FJ_PAR=0) while still threaded.
+                  // FJ seeded at the best candidate with the objective-cutoff
+                  // row armed; unseeded it hunts from the root LP point.
                   HeurCandidate fc = fj_root(cands, data_out);
                   // option B, restructured: an fj-root HIT proves the
                   // basin has more to give -- alternate PADM re-solves
@@ -3313,9 +3495,20 @@ namespace highs::bilevel
               std::cout << "[padm-node-debug] node query, published size="
                         << data_out->mip_solution.size() << "\n";
             stratcut_diag("node", data_out);
-            padm_run_node(data_out, data_in);
-            round_run_node(data_out, data_in);
-            fj_run_node(data_out, data_in);
+            // Warm-up gate for ALL node heuristics (PADM re-solve / rounding
+            // polish / FJ burst): hold off until the search has run past
+            // HBS_NODE_HEUR_START (default 5s). Easy instances finish inside
+            // the warm-up and never pay; only genuinely hard instances, still
+            // running after it, get node-level heuristic effort.
+            Real node_heur_start = Real(5);
+            if (const char* s = std::getenv("HBS_NODE_HEUR_START"))
+              node_heur_start = Real(std::atof(s));
+            if (Real(data_out->running_time) >= node_heur_start)
+              {
+                padm_run_node(data_out, data_in);
+                round_run_node(data_out, data_in);
+                fj_run_node(data_out, data_in);
+              }
           }
       }
 
@@ -3422,6 +3615,8 @@ namespace highs::bilevel
       {
         if (!fj_nodes_enabled_)
           return;
+        // (Warm-up time gate is applied once for all node heuristics in the
+        // Dive-origin handler; see HBS_NODE_HEUR_START.)
         if (Dimension(data_out->mip_solution.size())
             != ::highs::bilevel::util::hgs_num_vars(model_))
           return;  // no point published for this dive
@@ -4490,6 +4685,13 @@ namespace highs::bilevel
       Highs model_;
       Highs separation_model_;   // primal (HPR) block: Cix bounds
       Highs sep_dual_model_;     // dual-feasibility block: λ bounds
+      // Per-model record of which columns optimize_over last set a nonzero
+      // cost on, so the next call only has to touch the (small) symmetric
+      // difference instead of resetting a dense num_col-sized cost vector.
+      // Guarded by a mutex since add_first_oes_to's worker threads each
+      // call optimize_over concurrently (on their own, distinct model).
+      std::unordered_map<Highs*, IndexVector> obj_prev_nz_idx_;
+      std::mutex obj_prev_nz_idx_mutex_;
       bool sep_ready_ = false;             // separation models built
       // Per-LL-row bound data retained by the OE builders (for the
       // projected z-free SD cut): Cix+/-, lambda-/+ (infinity = absent).
@@ -4593,7 +4795,7 @@ namespace highs::bilevel
           if (h.has_obj) best = std::min(best, h.obj);
         const std::ios_base::fmtflags f = std::cout.flags();
         const std::streamsize p = std::cout.precision();
-        std::cout << "[heuristics] root\n";
+        std::cout << "Root heuristics\n";
         std::cout << "  " << std::left << std::setw(14) << "heuristic"
                   << std::right << std::setw(14) << "objective"
                   << std::setw(10) << "time(s)" << "  used\n";
@@ -4610,6 +4812,33 @@ namespace highs::bilevel
         std::cout.flags(f);
         std::cout.precision(p);
       }
+
+      // Heuristics fire-count summary, printed right after HiGHS's solving
+      // report so it reads as one more report section. Lists every heuristic
+      // that ran and how many times -- root heuristics fire once each (from
+      // heur_results_), node heuristics accumulate run counts. Supersedes the
+      // old one-line [node-heuristics] block. Quiet when nothing fired.
+      void
+      print_heuristics_summary() const
+      {
+        std::vector<std::pair<std::string, long long>> rows;
+        for (const auto& h : heur_results_)
+          rows.push_back({h.name, 1});
+        if (padm_node_runs_)
+          rows.push_back({"padm-node", (long long)padm_node_runs_});
+        if (round_node_runs_)
+          rows.push_back({"round-node", (long long)round_node_runs_});
+        if (fj_node_runs_)
+          rows.push_back({"fj-node", (long long)fj_node_runs_});
+        if (rows.empty()) return;
+        long long total = 0;
+        for (const auto& r : rows) total += r.second;
+        std::cout << "  Heuristics        " << total << "\n";
+        for (const auto& r : rows)
+          std::cout << "                    " << r.second << " (" << r.first
+                    << ")\n";
+      }
+
       // Distinct problems for the parallel root PADM portfolio (one per worker,
       // single-threaded subproblems); built once, cached across invocations.
       std::vector<std::unique_ptr<PadmProblem>> padm_portfolio_problems_;

@@ -2980,6 +2980,7 @@ void HighsMipSolverData::runSetup() {
 		 "%" HIGHSINT_FORMAT " continuous, "
 		 "%" HIGHSINT_FORMAT " domain fixed)\n"
 		 "   %" HIGHSINT_FORMAT " nonzero%s\n"
+		 "   %" HIGHSINT_FORMAT " complementarity pair%s\n"
 		 "   Thread count %" HIGHSINT_FORMAT " (of "
 		 "%" HIGHSINT_FORMAT " threads). "
 		 "Using %" HIGHSINT_FORMAT " max workers. "
@@ -2989,6 +2990,12 @@ void HighsMipSolverData::runSetup() {
         num_col == 1 ? "" : "s", num_binary, num_general_integer,
         num_implied_integer, num_continuous, num_domain_fixed,
         mipsolver.numNonzero(), mipsolver.numNonzero() == 1 ? "" : "s",
+        static_cast<HighsInt>(mipsolver.model_->complementarity_pairs_.size() +
+                              mipsolver.model_->complementarity_row_pairs_.size()),
+        (mipsolver.model_->complementarity_pairs_.size() +
+         mipsolver.model_->complementarity_row_pairs_.size()) == 1
+            ? ""
+            : "s",
         HighsInt{highs::parallel::num_threads()},
         HighsInt{static_cast<int>(std::thread::hardware_concurrency())},
         mipsolver.getMaxNumWorkers(),
@@ -3003,14 +3010,22 @@ void HighsMipSolverData::runSetup() {
 		 "%" HIGHSINT_FORMAT " int., "
 		 "%" HIGHSINT_FORMAT " impl., "
 		 "%" HIGHSINT_FORMAT " cont., "
-		 "%" HIGHSINT_FORMAT " dom.fix.), and "
-		 "%" HIGHSINT_FORMAT " nonzero%s\n",
+		 "%" HIGHSINT_FORMAT " dom.fix.), "
+		 "%" HIGHSINT_FORMAT " nonzero%s, and "
+		 "%" HIGHSINT_FORMAT " complementarity pair%s\n",
                  // clang-format on
                  mipsolver.numRow(), mipsolver.numRow() == 1 ? "" : "s",
                  num_col, num_col == 1 ? "" : "s", num_binary,
                  num_general_integer, num_implied_integer, num_continuous,
                  num_domain_fixed, mipsolver.numNonzero(),
-                 mipsolver.numNonzero() == 1 ? "" : "s");
+                 mipsolver.numNonzero() == 1 ? "" : "s",
+                 static_cast<HighsInt>(
+                     mipsolver.model_->complementarity_pairs_.size() +
+                     mipsolver.model_->complementarity_row_pairs_.size()),
+                 (mipsolver.model_->complementarity_pairs_.size() +
+                  mipsolver.model_->complementarity_row_pairs_.size()) == 1
+                     ? ""
+                     : "s");
   }
 
   heuristics.setupIntCols();
@@ -3062,15 +3077,90 @@ try_again:
   double bound_violation_ = 0;
   double row_violation_ = 0;
   double integrality_violation_ = 0;
+  double complementarity_violation_ = 0;
   HighsCDouble mipsolver_quad_objective_value = 0;
   bool feasible = mipsolver.solutionFeasible(
       mipsolver.orig_model_, solution.col_value, &solution.row_value,
       bound_violation_, row_violation_, integrality_violation_,
-      mipsolver_quad_objective_value);
+      complementarity_violation_, mipsolver_quad_objective_value);
   double mipsolver_objective_value = double(mipsolver_quad_objective_value);
   if (!feasible && allow_try_again) {
     HighsLp fixedModel = *mipsolver.orig_model_;
     fixedModel.integrality_.clear();
+    // Fix one side of each complementarity pair to zero in the repair LP,
+    // rather than just clearing the pairs and letting the LP land wherever
+    // it likes: clearing them (below) means nothing thereafter enforces
+    // complementarity, so the repair could easily "succeed" with a point
+    // that solutionFeasible then rejects anyway. Which side to pin is a
+    // choice -- fixing either one to zero is sufficient for min(|a|,|b|)=0
+    // -- so pick the side already closer to zero in the raw candidate, as
+    // that is the side a consistent B&B branching decision would have
+    // pinned. If that choice is incompatible with the integer fixing
+    // below, the repair LP simply comes back infeasible and the original
+    // (still-violating) solution falls through to be rejected as before.
+    // A column fixed to [0,0] below is enforced only up to the LP's own
+    // primal feasibility tolerance, so the repair LP can come back with e.g.
+    // 3.8e-6 instead of exactly 0 -- close enough for the LP, but potentially
+    // outside mip_feasibility_tolerance and so still rejected by
+    // solutionFeasible. Since we deliberately fixed the column's bounds, its
+    // true intended value is exactly 0; snap it after the solve (below)
+    // instead of leaving that residual in.
+    std::vector<HighsInt> complementarity_zero_cols;
+    for (const auto& pair : mipsolver.orig_model_->complementarity_pairs_) {
+      if (pair.first < 0 || pair.first >= fixedModel.num_col_ ||
+          pair.second < 0 || pair.second >= fixedModel.num_col_)
+        continue;
+      const HighsInt victim = std::fabs(solution.col_value[pair.first]) <=
+                                      std::fabs(solution.col_value[pair.second])
+                                  ? pair.first
+                                  : pair.second;
+      fixedModel.col_lower_[victim] = std::max(fixedModel.col_lower_[victim], 0.0);
+      fixedModel.col_upper_[victim] = std::min(fixedModel.col_upper_[victim], 0.0);
+      complementarity_zero_cols.push_back(victim);
+    }
+    for (const auto& pair : mipsolver.orig_model_->complementarity_row_pairs_) {
+      const HighsInt row = pair.first;
+      const HighsInt col = pair.second;
+      if (row < 0 || row >= fixedModel.num_row_ || col < 0 ||
+          col >= fixedModel.num_col_)
+        continue;
+      const double rl = fixedModel.row_lower_[row];
+      const double ru = fixedModel.row_upper_[row];
+      const double a = solution.row_value[row];
+      const double lowerResid = a - rl;
+      const double upperResid = ru - a;
+      bool boundIsLower;
+      double rowResid;
+      if (rl <= -kHighsInf) {
+        boundIsLower = false;
+        rowResid = upperResid;
+      } else if (ru >= kHighsInf) {
+        boundIsLower = true;
+        rowResid = lowerResid;
+      } else if (std::fabs(lowerResid) <= std::fabs(upperResid)) {
+        boundIsLower = true;
+        rowResid = lowerResid;
+      } else {
+        boundIsLower = false;
+        rowResid = upperResid;
+      }
+      if (std::fabs(rowResid) <= std::fabs(solution.col_value[col])) {
+        // Force the row to be active at the bound closest to the candidate.
+        // Unlike a fixed column, there is no single value to snap after the
+        // solve -- the row bound only constrains a combination of columns --
+        // so this side's residual is whatever the LP's own tolerance leaves
+        // it at; if that's still too much, solutionFeasible correctly
+        // rejects the repair rather than accepting a fabricated pass.
+        if (boundIsLower)
+          fixedModel.row_upper_[row] = fixedModel.row_lower_[row];
+        else
+          fixedModel.row_lower_[row] = fixedModel.row_upper_[row];
+      } else {
+        fixedModel.col_lower_[col] = std::max(fixedModel.col_lower_[col], 0.0);
+        fixedModel.col_upper_[col] = std::min(fixedModel.col_upper_[col], 0.0);
+        complementarity_zero_cols.push_back(col);
+      }
+    }
     fixedModel.complementarity_pairs_.clear();
     fixedModel.complementarity_row_pairs_.clear();
     for (HighsInt i = 0; i != mipsolver.orig_model_->num_col_; ++i) {
@@ -3103,6 +3193,15 @@ try_again:
     // HighsLpRelaxationconstructor.
     double mip_primal_feasibility_tolerance =
         mipsolver.options_mip_->mip_feasibility_tolerance;
+    if (!mipsolver.orig_model_->complementarity_row_pairs_.empty())
+      // A row forced active for a complementarity pair (above) has no single
+      // column to snap to an exact value afterward, unlike a fixed column --
+      // its residual is whatever slack the LP's own tolerance allows. Give
+      // it headroom under mip_feasibility_tolerance by keeping HiGHS's own
+      // (tighter) default here instead of loosening to match, so the
+      // residual lands well clear of the edge instead of right on it.
+      mip_primal_feasibility_tolerance =
+          std::min(mip_primal_feasibility_tolerance, 1e-7);
     tmpSolver.setOptionValue("primal_feasibility_tolerance",
                              mip_primal_feasibility_tolerance);
     // check if only root presolve is allowed
@@ -3120,6 +3219,20 @@ try_again:
     if (tmpSolver.getInfo().primal_solution_status == kSolutionStatusFeasible) {
       this->total_repair_lp_feasible++;
       solution = tmpSolver.getSolution();
+      // Snapping a forced-zero column is exact: we hard-fixed its bounds to
+      // [0,0], so its true value is 0 and any nonzero the LP reports is pure
+      // solve-tolerance noise. A forced-active row is different -- the row
+      // bound only constrains a *combination* of columns, not any one of
+      // them, so there is no single value to snap; the row's residual is
+      // whatever it is once its (unsnapped) columns are fixed. Recompute row
+      // values from the snapped columns instead of trusting the LP's own
+      // row_value, since that's what solutionFeasible and the final
+      // complementarity check both use.
+      for (const HighsInt c : complementarity_zero_cols)
+        if (c >= 0 && c < (HighsInt)solution.col_value.size())
+          solution.col_value[c] = 0.0;
+      if (!complementarity_zero_cols.empty())
+        calculateRowValuesQuad(*mipsolver.orig_model_, solution);
       allow_try_again = false;
       goto try_again;
     }
@@ -3157,6 +3270,7 @@ try_again:
       mipsolver.row_violation_ = row_violation_;
       mipsolver.bound_violation_ = bound_violation_;
       mipsolver.integrality_violation_ = integrality_violation_;
+      mipsolver.complementarity_violation_ = complementarity_violation_;
       mipsolver.solution_ = std::move(solution.col_value);
       mipsolver.solution_objective_ = mipsolver_objective_value;
     } else {
@@ -3167,18 +3281,23 @@ try_again:
           mipsolver.integrality_violation_ <=
               mipsolver.options_mip_->mip_feasibility_tolerance &&
           mipsolver.row_violation_ <=
+              mipsolver.options_mip_->mip_feasibility_tolerance &&
+          mipsolver.complementarity_violation_ <=
               mipsolver.options_mip_->mip_feasibility_tolerance;
       highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kWarning,
                    "Solution with objective %g has untransformed violations: "
-                   "bound = %.4g; integrality = %.4g; row = %.4g\n",
+                   "bound = %.4g; integrality = %.4g; row = %.4g; "
+                   "complementarity = %.4g\n",
                    mipsolver_objective_value, bound_violation_,
-                   integrality_violation_, row_violation_);
+                   integrality_violation_, row_violation_,
+                   complementarity_violation_);
       if (!currentFeasible) {
         // if the current incumbent is non existent or also not feasible we
         // still store the new one
         mipsolver.row_violation_ = row_violation_;
         mipsolver.bound_violation_ = bound_violation_;
         mipsolver.integrality_violation_ = integrality_violation_;
+        mipsolver.complementarity_violation_ = complementarity_violation_;
         mipsolver.solution_ = std::move(solution.col_value);
         mipsolver.solution_objective_ = mipsolver_objective_value;
       }
@@ -3691,16 +3810,27 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
   std::string time_string =
       timeless_log ? "" : highsFormatToString(" %7.1fs", disptime);
 
+  // Bilevel: an extra table section reporting complementarity violation of the
+  // current relaxation point (only when the model carries complementarity
+  // pairs, so plain MIP output is unchanged).
+  const bool has_compl =
+      !mipsolver.model_->complementarity_pairs_.empty() ||
+      !mipsolver.model_->complementarity_row_pairs_.empty();
+  const std::string compl_hdr0 = has_compl ? " Complementarity |" : "";
+  const std::string compl_hdr1 = has_compl ? "  #Viol   MaxViol |" : "";
+
   if (num_disp_lines % 20 == 0) {
-    if (num_disp_lines == 0) printSolutionSourceKey();
+    // The "Src:" legend is verbose reference material; show it only under -V.
+    if (num_disp_lines == 0 && std::getenv("HBS_VERBOSE")) printSolutionSourceKey();
     std::string work_string0 = timeless_log ? "   Work" : "      Work      ";
     std::string work_string1 = timeless_log ? "LpIters" : "LpIters     Time";
     highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
                  // clang-format off
-	"\n        Nodes      |    B&B Tree     |            Objective Bounds              |  Dynamic Constraints | %s\n"
-	  "Src  Proc. InQueue |  Leaves   Expl. | BestBound       BestSol              Gap |   Cuts   InLp Confl. | %s\n\n",
+	"\n        Nodes      |    B&B Tree     |            Objective Bounds              |  Dynamic Constraints |%s %s\n"
+	  "Src  Proc. InQueue |  Leaves   Expl. | BestBound       BestSol              Gap |   Cuts   InLp Confl. |%s %s\n\n",
                  // clang-format on
-                 work_string0.c_str(), work_string1.c_str());
+                 compl_hdr0.c_str(), work_string0.c_str(), compl_hdr1.c_str(),
+                 work_string1.c_str());
 
     //"   %7s | %10s | %10s | %10s | %10s | %-15s | %-15s | %7s | %7s "
     //"| %8s | %8s\n",
@@ -3709,6 +3839,58 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
   }
 
   ++num_disp_lines;
+
+  // Complementarity violation of the current relaxation point: for each pair
+  // the residual is min(|a|, |b|) -- column pairs use the two column values,
+  // row pairs use (row slack to the active bound, dual value) -- matching the
+  // leaf-feasibility / branching test. #Viol counts pairs above feastol.
+  std::string compl_val;
+  if (has_compl) {
+    const std::vector<double>& sol =
+        getLp().getLpSolver().getSolution().col_value;
+    char buf[64];
+    if (sol.empty()) {
+      std::snprintf(buf, sizeof(buf), " %6s %9s", "-", "-");
+    } else {
+      HighsInt num_viol = 0;
+      double max_viol = 0.0;
+      for (const auto& pair : mipsolver.model_->complementarity_pairs_) {
+        if (pair.first >= (HighsInt)sol.size() ||
+            pair.second >= (HighsInt)sol.size())
+          continue;
+        const double v =
+            std::min(std::fabs(sol[pair.first]), std::fabs(sol[pair.second]));
+        if (v > feastol) ++num_viol;
+        max_viol = std::max(max_viol, v);
+      }
+      if (!mipsolver.model_->complementarity_row_pairs_.empty()) {
+        for (const auto& pair : mipsolver.model_->complementarity_row_pairs_) {
+          const HighsInt row = pair.first, lam = pair.second;
+          if (lam >= (HighsInt)sol.size() ||
+              row + 1 >= (HighsInt)ARstart_.size())
+            continue;
+          const double ru = mipsolver.model_->row_upper_[row];
+          const double rl = mipsolver.model_->row_lower_[row];
+          double a = 0.0;
+          for (HighsInt k = ARstart_[row]; k < ARstart_[row + 1]; ++k)
+            a += ARvalue_[k] * sol[ARindex_[k]];
+          double resid;
+          if (rl <= -kHighsInf)
+            resid = ru - a;
+          else if (ru >= kHighsInf)
+            resid = a - rl;
+          else
+            resid = std::min(ru - a, a - rl);
+          const double v = std::min(std::fabs(resid), std::fabs(sol[lam]));
+          if (v > feastol) ++num_viol;
+          max_viol = std::max(max_viol, v);
+        }
+      }
+      std::snprintf(buf, sizeof(buf), " %6" HIGHSINT_FORMAT " %9.2e", num_viol,
+                    max_viol);
+    }
+    compl_val = buf;
+  }
 
   auto print_nodes = convertToPrintString(num_nodes);
   auto queue_nodes = convertToPrintString(nodequeue.numActiveNodes());
@@ -3746,13 +3928,13 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
     highsLogUser(
         mipsolver.options_mip_->log_options, HighsLogType::kInfo,
         // clang-format off
-                 " %s %7s %7s   %7s %6.2f%%   %-15s %-15s %8s   %6" HIGHSINT_FORMAT " %6" HIGHSINT_FORMAT " %6" HIGHSINT_FORMAT "   %7s%s\n",
+                 " %s %7s %7s   %7s %6.2f%%   %-15s %-15s %8s   %6" HIGHSINT_FORMAT " %6" HIGHSINT_FORMAT " %6" HIGHSINT_FORMAT "%s   %7s%s\n",
         // clang-format on
         solutionSourceToString(solution_source).c_str(), print_nodes.data(),
         queue_nodes.data(), print_leaves.data(), explored, lb_string.data(),
         ub_string.data(), gap_string.data(), getCutPool().getNumCuts(),
         dynamic_constraints_in_lp, getConflictPool().getNumConflicts(),
-        print_lp_iters.data(), time_string.c_str());
+        compl_val.c_str(), print_lp_iters.data(), time_string.c_str());
   } else {
     std::array<char, 22> ub_string;
     if (mipsolver.options_mip_->objective_bound < ub) {
@@ -3767,13 +3949,13 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
     highsLogUser(
         mipsolver.options_mip_->log_options, HighsLogType::kInfo,
         // clang-format off
-        " %s %7s %7s   %7s %6.2f%%   %-15s %-15s %8.2f   %6" HIGHSINT_FORMAT " %6" HIGHSINT_FORMAT " %6" HIGHSINT_FORMAT "   %7s%s\n",
+        " %s %7s %7s   %7s %6.2f%%   %-15s %-15s %8.2f   %6" HIGHSINT_FORMAT " %6" HIGHSINT_FORMAT " %6" HIGHSINT_FORMAT "%s   %7s%s\n",
         // clang-format on
         solutionSourceToString(solution_source).c_str(), print_nodes.data(),
         queue_nodes.data(), print_leaves.data(), explored, lb_string.data(),
         ub_string.data(), gap, getCutPool().getNumCuts(),
         dynamic_constraints_in_lp, getConflictPool().getNumConflicts(),
-        print_lp_iters.data(), time_string.c_str());
+        compl_val.c_str(), print_lp_iters.data(), time_string.c_str());
   }
   // Check that limitsToBounds yields the same values for the
   // dual_bound, primal_bound (modulo optimization sense) and
@@ -4134,9 +4316,17 @@ restart:
     double fixingRate = percentageInactiveIntegers();
     if (fixingRate >= 10.0) {
       tg.cancel();
+      // With no integer columns, percentageInactiveIntegers() reports the
+      // fraction of complementarity pairs resolved by root propagation, so the
+      // stock "integer columns" wording would be misleading -- name it.
+      const bool compl_mode =
+          numintegercols == 0 &&
+          (!mipsolver.model_->complementarity_pairs_.empty() ||
+           !mipsolver.model_->complementarity_row_pairs_.empty());
       highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-                   "\n%.1f%% inactive integer columns, restarting\n",
-                   fixingRate);
+                   "\n%.1f%% %s, restarting\n", fixingRate,
+                   compl_mode ? "complementarities resolved"
+                              : "inactive integer columns");
       tg.taskWait();
       profiling->start(kMipClockPerformRestart);
       performRestart();
@@ -4568,9 +4758,14 @@ restart:
       if (fixingRate >= 2.5 + 7.5 * mipsolver.submip ||
           (!mipsolver.submip && fixingRate > 0 && numRestarts == 0)) {
         tg.cancel();
+        const bool compl_mode =
+            numintegercols == 0 &&
+            (!mipsolver.model_->complementarity_pairs_.empty() ||
+             !mipsolver.model_->complementarity_row_pairs_.empty());
         highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-                     "\n%.1f%% inactive integer columns, restarting\n",
-                     fixingRate);
+                     "\n%.1f%% %s, restarting\n", fixingRate,
+                     compl_mode ? "complementarities resolved"
+                                : "inactive integer columns");
         if (stall != -1) maxSepaRounds = std::min(maxSepaRounds, nseparounds);
         tg.taskWait();
         profiling->start(kMipClockPerformRestart);
@@ -5313,10 +5508,11 @@ void HighsMipSolverData::queryExternalSolution(
       double bound_violation_ = 0;
       double row_violation_ = 0;
       double integrality_violation_ = 0;
+      double complementarity_violation_ = 0;
       HighsCDouble user_solution_quad_objective_value = 0;
       const bool feasible = mipsolver.solutionFeasible(
           mipsolver.orig_model_, user_solution, nullptr, bound_violation_,
-          row_violation_, integrality_violation_,
+          row_violation_, integrality_violation_, complementarity_violation_,
           user_solution_quad_objective_value);
       double user_solution_objective_value =
           double(user_solution_quad_objective_value);
@@ -5324,9 +5520,10 @@ void HighsMipSolverData::queryExternalSolution(
         highsLogUser(
             mipsolver.options_mip_->log_options, HighsLogType::kWarning,
             "User-supplied solution has with objective %g has violations: "
-            "bound = %.4g; integrality = %.4g; row = %.4g\n",
+            "bound = %.4g; integrality = %.4g; row = %.4g; "
+            "complementarity = %.4g\n",
             user_solution_objective_value, bound_violation_,
-            integrality_violation_, row_violation_);
+            integrality_violation_, row_violation_, complementarity_violation_);
         return;
       }
       std::vector<double> reduced_user_solution;
