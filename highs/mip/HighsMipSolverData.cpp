@@ -8,8 +8,11 @@
 #include "mip/HighsMipSolverData.h"
 
 #include <atomic>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
+#include <mutex>
 #include <random>
 #include <sstream>
 
@@ -1229,6 +1232,90 @@ void HighsMipSolverData::complementarityProbeDepth2Diag(HighsLpRelaxation* lp,
             inf3, tried3, K3, subsumed3);
 }
 
+namespace {
+// HBS_PROBE_SIDE_STATS: per-process aggregation of probe forced-solve cost,
+// split by which BLOCK the forced bound lives in -- dual (lambda=0 -> D block)
+// vs primal (s=0 / row-pin -> P block).  Answers: (Q1) are dual-side solves
+// actually cheap under warm start (iters), and (free-lunch size) how many
+// dual-side solves are OBJECTIVE-NEUTRAL (LP-feasible with objective == base
+// root objective -> the objective solve was provably wasted; only D-feasibility
+// mattered) vs how many refute by infeasibility (the useful signal) or moved
+// the objective (propagation bridged into P).
+struct ProbeSideStatsAgg {
+  std::mutex mu;
+  bool active = false;
+  std::vector<char> is_lambda;
+  bool lambda_built = false;
+  struct Side {
+    int64_t n = 0;            // forced LP solves on this side
+    int64_t iters = 0;        // total simplex iterations
+    double wall = 0.0;        // total wall seconds in the forced LP solves
+    int64_t cap_hits = 0;     // solves at/over the 1000-iter cap
+    // Refuting = produces a fixing (prop-infeasible, LP-infeasible, or a
+    // dual-feasible bound >= cutoff).  Non-refuting = feasible below cutoff or
+    // no valid bound: the objective-proving solve yielded no decision.
+    int64_t refute_n = 0, refute_iters = 0;
+    int64_t nonref_n = 0, nonref_iters = 0;
+    double nonref_wall = 0.0;
+    int64_t prop_infeas = 0, lp_infeas = 0, cutoff_ref = 0;  // refute breakdown
+  } dual, primal;
+  // Dual-skip gate outcomes (atomic; incremented without the struct mutex).
+  std::atomic<int64_t> gate_frozen_skip{0};   // objective frozen -> LP skipped
+  std::atomic<int64_t> gate_kept_coupled{0};  // kept: coupling cut on lambda
+  std::atomic<int64_t> gate_kept_bridge{0};   // kept: propagation reached P
+  ~ProbeSideStatsAgg() {
+    if (!active) return;
+    const int64_t all_iters = dual.iters + primal.iters;
+    const double all_wall = dual.wall + primal.wall;
+    auto dump = [&](const char* tag, const Side& s) {
+      const double avg = s.n ? (double)s.iters / (double)s.n : 0.0;
+      const double ra = s.refute_n ? (double)s.refute_iters / (double)s.refute_n
+                                   : 0.0;
+      const double na = s.nonref_n ? (double)s.nonref_iters / (double)s.nonref_n
+                                   : 0.0;
+      std::fprintf(stderr,
+                   "[probe-side] %-6s solves=%lld avg_iters=%.1f wall=%.3fs "
+                   "cap_hits=%lld\n"
+                   "[probe-side]   REFUTE (fixing): n=%lld avg_iters=%.1f "
+                   "(prop=%lld lp_infeas=%lld cutoff=%lld)\n"
+                   "[probe-side]   NON-REFUTE (no fixing): n=%lld avg_iters=%.1f "
+                   "iters=%lld (%.1f%% of all probe iters) wall=%.3fs "
+                   "(%.1f%% of all probe wall)\n",
+                   tag, (long long)s.n, avg, s.wall, (long long)s.cap_hits,
+                   (long long)s.refute_n, ra, (long long)s.prop_infeas,
+                   (long long)s.lp_infeas, (long long)s.cutoff_ref,
+                   (long long)s.nonref_n, na, (long long)s.nonref_iters,
+                   all_iters ? 100.0 * (double)s.nonref_iters / (double)all_iters
+                             : 0.0,
+                   s.nonref_wall,
+                   all_wall > 0 ? 100.0 * s.nonref_wall / all_wall : 0.0);
+    };
+    std::fprintf(stderr, "\n[probe-side] === forced-solve cost by block ===\n");
+    dump("DUAL", dual);
+    dump("PRIMAL", primal);
+    std::fprintf(stderr,
+                 "[probe-side] free-lunch: dual-side NON-REFUTE solves burn "
+                 "%lld iters (%.1f%% of probe iters) = %.3fs (%.1f%% of probe "
+                 "wall) -- a D-only feasibility check would replace those\n",
+                 (long long)dual.nonref_iters,
+                 all_iters ? 100.0 * (double)dual.nonref_iters /
+                                 (double)all_iters
+                           : 0.0,
+                 dual.nonref_wall,
+                 all_wall > 0 ? 100.0 * dual.nonref_wall / all_wall : 0.0);
+    const int64_t fs = gate_frozen_skip.load(), kc = gate_kept_coupled.load(),
+                  kb = gate_kept_bridge.load();
+    if (fs || kc || kb)
+      std::fprintf(stderr,
+                   "[probe-side] dual-skip gate: frozen->SKIP=%lld  kept: "
+                   "coupled-cut=%lld  prop-bridged-to-primal=%lld (these two "
+                   "are the objective-refute cases the gate preserves)\n",
+                   (long long)fs, (long long)kc, (long long)kb);
+  }
+};
+ProbeSideStatsAgg g_probe_side_stats;
+}  // namespace
+
 // THE one complementarity probe pass, shared by the serial root probe and the
 // background side-probe. On CALLER-OWNED copies under `cutoff`: applies the
 // reduced-cost caps, warms the LP against the capped base domain (so forced
@@ -1382,6 +1469,70 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // force changeBound, backtrack+flushDomain, decision cascades.
   double dbg_t_chg = 0.0, dbg_t_back = 0.0, dbg_t_dec = 0.0;
   const double dbg_pass_t0 = trace_time ? mipsolver.timer_.read() : 0.0;
+  // Block classification of a forced bound, shared by the side-stats recorder
+  // and the dual-skip experiment: a column pair's .second (lambda) lives in the
+  // dual block; s / row-pins live in the primal block.
+  std::vector<char> probe_is_lambda((size_t)num_col, 0);
+  for (const auto& p : mipsolver.model_->complementarity_pairs_)
+    if (p.second >= 0 && p.second < num_col) probe_is_lambda[p.second] = 1;
+  for (const auto& p : mipsolver.model_->complementarity_row_pairs_)
+    if (p.second >= 0 && p.second < num_col) probe_is_lambda[p.second] = 1;
+  auto isDualForce = [&](const HighsDomainChange& f) {
+    return !f.isRow && f.column >= 0 && f.column < num_col &&
+           probe_is_lambda[f.column];
+  };
+  // HBS_PROBE_SKIP_DUAL_LP: skip the full-monolith LP solve for dual-side
+  // (lambda=0) forces, but ONLY when the objective is provably frozen -- so the
+  // skip can never miss an objective (cutoff) refute.  Frozen requires BOTH:
+  //   (a) no coupling cut in the probe LP ties lambda to the objective, and
+  //   (b) propagating lambda=0 changed no primal-block bound (no bridge into P).
+  // When frozen, forcing lambda=0 leaves the P-only objective unchanged, so the
+  // only refute it could ever produce is D-infeasibility (measured ~never); a
+  // non-frozen dual force (coupled, or propagation bridged into P as on
+  // neos-1109824) falls through to the full solve.  Mode 2 = unconditional skip
+  // (the old ceiling experiment) for A/B.
+  static const int skip_dual_lp = [] {
+    const char* p = std::getenv("HBS_PROBE_SKIP_DUAL_LP");
+    return p ? std::atoi(p) : 0;  // 0=off, 1=frozen-gated, 2=unconditional
+  }();
+  // Probe LP coupling flag: does any cut in the (copied) probe LP re-couple the
+  // blocks?  Scanned once per pass -- when false, no lambda is objective-coupled
+  // through a cut, so gate (a) is satisfied for every dual force.
+  const bool probe_lp_coupled =
+      (skip_dual_lp && use_lp) ? lp->hasCouplingCut(probe_is_lambda) : false;
+  // HBS_PROBE_SIDE_STATS recorder: classify a forced-solve outcome by block.
+  static const bool side_stats_on =
+      std::getenv("HBS_PROBE_SIDE_STATS") != nullptr;
+  auto recordProbeSide = [&](bool dual_side, bool ran_lp, bool prop_infeas,
+                             HighsLpRelaxation::Status st, bool dfeas, double o,
+                             int64_t iters, double wall) {
+    if (!side_stats_on) return;
+    auto& S = g_probe_side_stats;
+    std::lock_guard<std::mutex> g(S.mu);
+    S.active = true;
+    auto& side = dual_side ? S.dual : S.primal;
+    ++side.n;
+    side.iters += iters;
+    side.wall += wall;
+    if (iters >= 999) ++side.cap_hits;
+    auto refute = [&](int which) {
+      ++side.refute_n;
+      side.refute_iters += iters;
+      if (which == 0) ++side.prop_infeas;
+      else if (which == 1) ++side.lp_infeas;
+      else ++side.cutoff_ref;
+    };
+    auto nonrefute = [&]() {
+      ++side.nonref_n;
+      side.nonref_iters += iters;
+      side.nonref_wall += wall;
+    };
+    if (prop_infeas) return refute(0);
+    if (!ran_lp) return nonrefute();
+    if (st == HighsLpRelaxation::Status::kInfeasible) return refute(1);
+    if (dfeas && o < kHighsInf && o >= cutoff) return refute(2);
+    nonrefute();  // dual-feasible below cutoff, or no valid bound
+  };
   // Evaluate one forced side on the base domain and return a VALID lower bound
   // on the objective over {improving solutions with this side forced}: +inf if
   // the side is refuted (propagation-infeasible, LP-infeasible, or a
@@ -1429,6 +1580,12 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     const bool eval_prop =
         eval_prop_mode == 1 ||
         (eval_prop_mode == 2 && (dbg_scanned <= 50 || dbg_prop > 0));
+    // Dual-side (lambda=0) force?  Drives the skip gate and side stats.
+    const bool dual_force = isDualForce(force);
+    // Snapshot the change stack so we can tell whether propagating lambda=0
+    // bridges into a PRIMAL bound (which would let the P-only objective move).
+    const HighsInt nstack0 =
+        (skip_dual_lp && dual_force) ? dom.getNumDomainChanges() : 0;
     {
       const double tc0 = trace_time ? mipsolver.timer_.read() : 0.0;
       dom.changeBound(force, HighsDomain::Reason::branching());
@@ -1442,7 +1599,43 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     double z;
     bool wit_hit = false;
     bool ran_lp = false;
-    if (!dom.infeasible() && use_lp && lp_allowed && witness_mode) {
+    // Frozen dual force => objective provably cannot move, so a full solve can
+    // only ever return the base bound (non-refuting) or D-infeasibility; skip
+    // it.  Frozen requires no coupling cut on lambda AND no primal bound
+    // touched by propagation.  Mode 2 forces frozen=true (ceiling experiment).
+    bool frozen = false;
+    if (skip_dual_lp && dual_force && !dom.infeasible()) {
+      if (skip_dual_lp >= 2) {
+        frozen = true;
+      } else if (!probe_lp_coupled) {
+        frozen = true;
+        const auto& stack = dom.getDomainChangeStack();
+        for (HighsInt i = nstack0; i < (HighsInt)stack.size(); ++i) {
+          const HighsDomainChange& c = stack[i];
+          // A row pin or any non-lambda column change touches the primal block.
+          if (c.isRow || c.column < 0 || c.column >= num_col ||
+              !probe_is_lambda[c.column]) {
+            frozen = false;
+            break;
+          }
+        }
+      }
+      if (frozen)
+        g_probe_side_stats.gate_frozen_skip.fetch_add(1);
+      else if (probe_lp_coupled)
+        g_probe_side_stats.gate_kept_coupled.fetch_add(1);
+      else
+        g_probe_side_stats.gate_kept_bridge.fetch_add(1);
+    }
+    const bool lp_ok = lp_allowed && !(skip_dual_lp && dual_force && frozen);
+    // HBS_PROBE_SIDE_STATS: snapshot iters + wall before the forced solve.
+    int64_t side_it0 = 0;
+    double side_wall0 = 0.0;
+    if (side_stats_on && !dom.infeasible() && use_lp && lp_ok) {
+      side_it0 = lp->getNumLpIterations();
+      side_wall0 = mipsolver.timer_.read();
+    }
+    if (!dom.infeasible() && use_lp && lp_ok && witness_mode) {
       ++dbg_wit_lp_evals;
       wit_hit = findWitness();
       if (wit_hit) ++dbg_wit_hits;
@@ -1450,7 +1643,9 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     if (dom.infeasible()) {
       ++dbg_prop;
       z = kHighsInf;
-    } else if (use_lp && lp_allowed && !(wit_hit && witness_mode >= 2)) {
+      recordProbeSide(dual_force, /*ran_lp=*/false, /*prop_infeas=*/true,
+                      HighsLpRelaxation::Status::kInfeasible, false, 0.0, 0, 0.0);
+    } else if (use_lp && lp_ok && !(wit_hit && witness_mode >= 2)) {
       ran_lp = true;
       const int64_t it0 = witness_mode ? lp->getNumLpIterations() : 0;
       const double lp_t0 = trace_time ? mipsolver.timer_.read() : 0.0;
@@ -1498,6 +1693,10 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       // Count-mode soundness check: a witnessed side must never refute.
       if (wit_hit && z >= cutoff) ++dbg_wit_wrong;
       harvestWitness(st);
+      if (side_stats_on)
+        recordProbeSide(dual_force, /*ran_lp=*/true, /*prop_infeas=*/false, st,
+                        dfeas, o, lp->getNumLpIterations() - side_it0,
+                        mipsolver.timer_.read() - side_wall0);
     } else {
       // LP skipped: witnessed (mode 2, cannot refute), aborted direction, or
       // unavailable. No valid lower bound either way.
