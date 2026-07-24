@@ -6973,7 +6973,22 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
     return Result::kOk;
   };
 
+  // Productivity budget. Complementarity probing is linear in the pair count
+  // with a non-trivial per-probe cost (each probe cascades through the LP
+  // rows). On instances whose structure yields nothing it grinds through every
+  // pair for zero commits (eilA101: 131664 probes / 0 commits / 35s) -- the
+  // nzBudget and unproductive() guards never fire because each probe is
+  // individually cheap so the nz-budget barely moves. Track a fruitless streak
+  // (probed pairs since the last commit) and stop once it exceeds a generous
+  // cap: productive instances reset it on every commit and are never
+  // truncated, fast/small instances finish long before the cap, and truncating
+  // probing is always sound (it only forgoes optional tightenings). Env-tunable
+  // for tuning.
+  const char* mf = std::getenv("HBS_COMPL_PROBE_MAXFRUITLESS");
+  const int64_t kMaxFruitlessPairs = mf ? std::atoll(mf) : 2000;
+
   // ---- column pairs ----
+  int64_t fruitlessPairs = 0;
   for (size_t k = 0; k < model->complementarity_pairs_.size(); ++k) {
     if (nzBudget <= 0 || unproductive()) break;
     const HighsInt s_col = model->complementarity_pairs_[k].first;
@@ -6981,6 +6996,7 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
     if (colDeleted[s_col] || colDeleted[lam_col]) continue;
     if (complSideFixedAtZero(s_col) || complSideFixedAtZero(lam_col))
       continue;
+    const HighsInt commitsBefore = numCommits;
 
     // side A: dual = 0
     const bool feasA = probe(lam_col, 0.0, -1, 0.0);
@@ -6998,15 +7014,21 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
     } else {
       HPRESOLVE_CHECKED_CALL(commitIntersection());
     }
+    if (numCommits > commitsBefore)
+      fruitlessPairs = 0;
+    else if (++fruitlessPairs > kMaxFruitlessPairs)
+      break;
   }
 
   // ---- row pairs ----
+  fruitlessPairs = 0;
   for (size_t k = 0; k < model->complementarity_row_pairs_.size(); ++k) {
     if (nzBudget <= 0 || unproductive()) break;
     const HighsInt row = model->complementarity_row_pairs_[k].first;
     const HighsInt lam_col = model->complementarity_row_pairs_[k].second;
     if (rowDeleted[row] || colDeleted[lam_col]) continue;
     if (complSideFixedAtZero(lam_col) || isEquation(row)) continue;
+    const HighsInt commitsBefore = numCommits;
 
     const double ru = model->row_upper_[row];
     const double rl = model->row_lower_[row];
@@ -7043,6 +7065,10 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
     } else {
       HPRESOLVE_CHECKED_CALL(commitIntersection());
     }
+    if (numCommits > commitsBefore)
+      fruitlessPairs = 0;
+    else if (++fruitlessPairs > kMaxFruitlessPairs)
+      break;
   }
 
   return Result::kOk;
