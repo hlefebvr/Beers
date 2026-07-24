@@ -22,6 +22,11 @@ class HighsLpSolverObject;
 
 class HEkk {
  public:
+  // Latch off frozen-randvec reuse for the rest of this instance's life (the
+  // adaptive guard, driven from the node-LP layer, calls this once a run of
+  // warm re-solves shows the frozen tie-break sequence is pathological).
+  void disableFrozenRandvec() { freeze_randvec_latched_off_ = true; }
+
   HEkk()
       : callback_(nullptr),
         options_(nullptr),
@@ -262,6 +267,27 @@ class HEkk {
   HighsInt dual_simplex_phase1_cleanup_level_;
 
   HighsInt previous_iteration_cycling_detected;
+
+  // Adaptive frozen-randvec guard (see initialiseSimplexLpRandomVectors and
+  // returnFromSolve).  Freezing the simplex tie-break vectors across warm node
+  // re-solves saves per-call regeneration but is not bit-identical, and on some
+  // instances the frozen sequence induces degenerate warm re-solves (iteration
+  // count blows up ~100x).  We watch the simplex iteration count on exactly the
+  // solves that reused the frozen vectors; if the windowed mean crosses a
+  // threshold we latch freezing off for the rest of this HEkk's life
+  // (regenerate every call == safe baseline).  A false trip only costs
+  // regeneration overhead, a missed blow-up costs ~13x, so the trip is biased
+  // aggressive on purpose.
+  static constexpr HighsInt kFreezeGuardWindow = 32;
+  static constexpr HighsInt kFreezeGuardMinSamples = 16;
+  static constexpr HighsInt kFreezeGuardIterMean = 24;
+  bool froze_randvec_this_solve_ = false;
+  bool freeze_randvec_latched_off_ = false;
+  HighsInt freeze_guard_iter_at_entry_ = 0;
+  HighsInt freeze_guard_iters_[kFreezeGuardWindow] = {0};
+  HighsInt freeze_guard_pos_ = 0;
+  HighsInt freeze_guard_count_ = 0;
+  int64_t freeze_guard_sum_ = 0;
 
   bool solve_bailout_;
   bool called_return_from_solve_;

@@ -1078,6 +1078,10 @@ HighsStatus HEkk::unpermute() {
 HighsStatus HEkk::solve(const bool force_phase2) {
   EkkSolveTimer _ekk_solve_timer;
   const double _ekk_reinit_t0 = g_ekk_prof ? ekk_now() : 0.0;
+  // Snapshot the cumulative iteration count so the adaptive frozen-randvec guard
+  // in returnFromSolve can recover this solve's delta (iteration_count_ is not
+  // reset on a bounds-only warm re-solve, so the raw value is cumulative).
+  freeze_guard_iter_at_entry_ = iteration_count_;
   debugInitialise();
 
   initialiseAnalysis();
@@ -1794,20 +1798,27 @@ void HEkk::initialiseSimplexLpRandomVectors() {
   // is cleaned up before the true objective is reported); it only fixes the
   // pivot tie-break sequence across re-solves.
   //
-  // DEFAULT OFF (opt in with HBS_FROZEN_RANDVEC): freezing the tie-break
-  // sequence is NOT bit-identical to regenerating it, and on some instances
-  // (e.g. cmflsp50-24-8-8_0_100) the frozen sequence induces degenerate warm
-  // re-solves -- 90% of node LPs blow up to 32+ simplex iters instead of
+  // DEFAULT ON, adaptive-guarded: freezing the tie-break sequence is NOT
+  // bit-identical to regenerating it, and on some instances (e.g.
+  // cmflsp50-24-8-8_0_100) the frozen sequence induces degenerate warm
+  // re-solves -- ~90% of node LPs blow up to 32+ simplex iters instead of
   // terminating in 0, ~13x fewer nodes explored in the same wall time.  The
-  // marginal per-call saving from skipping regeneration is not worth that
-  // search-behaviour risk; the resident/lean node-resolve lanes carry the bulk
-  // of the throughput win and are bit-identical.
-  static const bool _freeze_randvec =
-      std::getenv("HBS_FROZEN_RANDVEC") != nullptr;
-  if (_freeze_randvec &&
+  // adaptive guard (returnFromSolve) watches the iteration count on frozen
+  // warm re-solves and latches freezing off for the rest of this HEkk's life
+  // once the windowed mean crosses the threshold, so the pathological instances
+  // fall back to the safe regenerate-every-call baseline while the common case
+  // keeps the per-call saving.  HBS_NO_FROZEN_RANDVEC disables freezing outright
+  // (pure baseline); HBS_FREEZE_NOGUARD keeps freezing but disables the guard
+  // (reproduces the pathological behaviour, for A/B).
+  static const bool _freeze_enabled =
+      std::getenv("HBS_NO_FROZEN_RANDVEC") == nullptr;
+  froze_randvec_this_solve_ = false;
+  if (_freeze_enabled && !freeze_randvec_latched_off_ &&
       info_.numColPermutation_.size() == static_cast<size_t>(num_col) &&
       info_.numTotPermutation_.size() == static_cast<size_t>(num_tot) &&
       info_.numTotRandomValue_.size() == static_cast<size_t>(num_tot))
+    froze_randvec_this_solve_ = true;
+  if (froze_randvec_this_solve_)
     return;
   // Instantiate and (re-)initialise the random number generator
   //  HighsRandom random;
@@ -3691,6 +3702,43 @@ HighsStatus HEkk::returnFromSolve(const HighsStatus return_status) {
   assert(!called_return_from_solve_);
   called_return_from_solve_ = true;
   info_.valid_backtracking_basis_ = false;
+
+  // Adaptive frozen-randvec guard (backstop).  The primary guard lives at the
+  // node-LP layer (HighsLpRelaxation::run) and covers the resident node
+  // relaxation solver, whose warm-fast lane does not reliably carry the
+  // per-solve flag down here.  This copy backstops any other HEkk instance whose
+  // solves do flow through returnFromSolve (e.g. the bilevel lower-level LP
+  // solvers): if such a solver reused the frozen vectors this solve, its
+  // iteration delta is a direct sample of whether the frozen sequence is healthy
+  // (~0 iters) or pathological (tens/hundreds).  Once the windowed mean crosses
+  // the threshold, latch freezing off for the rest of this instance's life
+  // (regenerate every call == safe baseline).  HBS_FREEZE_NOGUARD keeps freezing
+  // without the latch (for A/B reproduction of the pathology).
+  if (froze_randvec_this_solve_) {
+    static const bool _freeze_noguard =
+        std::getenv("HBS_FREEZE_NOGUARD") != nullptr;
+    static const bool _freeze_debug =
+        std::getenv("HBS_FREEZE_DEBUG") != nullptr;
+    const HighsInt solve_iters = iteration_count_ - freeze_guard_iter_at_entry_;
+    freeze_guard_sum_ -= freeze_guard_iters_[freeze_guard_pos_];
+    freeze_guard_iters_[freeze_guard_pos_] = solve_iters;
+    freeze_guard_sum_ += solve_iters;
+    freeze_guard_pos_ = (freeze_guard_pos_ + 1) % kFreezeGuardWindow;
+    if (freeze_guard_count_ < kFreezeGuardWindow) ++freeze_guard_count_;
+    if (!_freeze_noguard && freeze_guard_count_ >= kFreezeGuardMinSamples &&
+        freeze_guard_sum_ >
+            static_cast<int64_t>(kFreezeGuardIterMean) * freeze_guard_count_) {
+      freeze_randvec_latched_off_ = true;
+      if (_freeze_debug)
+        fprintf(stderr,
+                "[freeze-guard] LATCH OFF: count=%d sum=%lld mean=%.1f "
+                "(delta=%d)\n",
+                (int)freeze_guard_count_, (long long)freeze_guard_sum_,
+                double(freeze_guard_sum_) / freeze_guard_count_,
+                (int)solve_iters);
+    }
+    froze_randvec_this_solve_ = false;
+  }
 
   // Initialise the status of the primal and dual solutions
   return_primal_solution_status_ = kSolutionStatusNone;

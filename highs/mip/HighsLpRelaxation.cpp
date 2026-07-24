@@ -1509,6 +1509,35 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
   if (use_simplex) {
     itercount = std::max(HighsInt{0}, info.simplex_iteration_count);
     numlpiters += itercount;
+
+    // Adaptive frozen-randvec guard: this is a warm node re-solve on the
+    // resident simplex solver, so itercount is a direct sample of whether the
+    // frozen tie-break sequence is healthy (warm re-solves terminate in ~0
+    // iters) or pathological (blown up to tens/hundreds).  Feed a windowed
+    // mean; once it crosses the threshold, tell the solver to stop freezing for
+    // the rest of the solve (regenerate every call == safe baseline).
+    // HBS_NO_FROZEN_RANDVEC (freezing disabled outright) and HBS_FREEZE_NOGUARD
+    // (freezing on, guard off) both make this a no-op via the solver-side gate.
+    if (node_resolve_active_ && !freeze_guard_latched_) {
+      freeze_guard_sum_ -= freeze_guard_iters_[freeze_guard_pos_];
+      freeze_guard_iters_[freeze_guard_pos_] = itercount;
+      freeze_guard_sum_ += itercount;
+      freeze_guard_pos_ = (freeze_guard_pos_ + 1) % kFreezeGuardWindow;
+      if (freeze_guard_count_ < kFreezeGuardWindow) ++freeze_guard_count_;
+      static const bool _freeze_noguard =
+          std::getenv("HBS_FREEZE_NOGUARD") != nullptr;
+      if (!_freeze_noguard && freeze_guard_count_ >= kFreezeGuardMinSamples &&
+          freeze_guard_sum_ >
+              static_cast<int64_t>(kFreezeGuardIterMean) * freeze_guard_count_) {
+        freeze_guard_latched_ = true;
+        lpsolver.disableFrozenRandvec();
+        if (std::getenv("HBS_FREEZE_DEBUG"))
+          fprintf(stderr,
+                  "[freeze-guard/relax] LATCH OFF: count=%d mean=%.1f\n",
+                  (int)freeze_guard_count_,
+                  double(freeze_guard_sum_) / freeze_guard_count_);
+      }
+    }
   }
 
   if (callstatus == HighsStatus::kError) {
