@@ -316,6 +316,29 @@ namespace highs::bilevel
                 // sdUb): the bound feeds cut machinery that can be exactly
                 // tight at the optimum, so never commit a razor-tight value.
                 const Real safe_ub = hi[k] + kSafeMargin * (1.0 + std::fabs(hi[k]));
+                // Do NOT clamp the FIXED-side bound dual of a duality-fixed
+                // variable.  C1.a pins y_j at one bound and apply_dual_side
+                // deliberately leaves that side's mu free-ranged [0, inf):
+                // stationarity row (*) becomes  mu_fixed = d_j - sum_i D_ij
+                // lambda_i, and that mu is the ONLY term left to absorb the
+                // follower reduced cost (the opposite-side mu is zeroed).
+                // When every LL row incident to y_j is dead (lambda_i := 0)
+                // the stationarity FBBT pins mu_fixed to exactly d_j and C3
+                // would commit mu_fixed <= d_j.  The commit is *redundant*
+                // (stationarity + the committed lambda := 0 already force
+                // mu_fixed = d_j, so no branching lever is lost by skipping
+                // it), but NOT inert: turning that free dual into a
+                // finite-ub column flips it from "kept free" to "clamped" in
+                // the downstream complementarity presolve / node strong-
+                // duality handling, which then reports feasible nodes as
+                // Infeasible (the fast0507_0_100 / vpphard_50_50 bug -- the
+                // interaction of C1.a duality fixing and C1.b dead rows,
+                // surfaced through C3).  Skipping the fixed side keeps every
+                // sound reduction (dead-row lambda := 0, opposite-side
+                // mu := 0, and all non-fixed-side C3 bounds still commit)
+                // while honoring apply_dual_side's free-mu invariant.
+                if (k >= n_ll_rows && is_fixed_side_dual(data, n_ll_rows, k))
+                  continue;
                 if (safe_ub < ::highs::bilevel::util::hgs_ub(model, col))
                   {
                     ::highs::bilevel::util::hgs_ub(model, col, safe_ub);
@@ -332,6 +355,23 @@ namespace highs::bilevel
       // queries for add_complementarity_slacks (bound-slack columns of a
       // presolve-fixed variable are identically zero)
       // --------------------------------------------------------------------
+      // True when local dual id `k` (>= n_ll_rows) is the bound dual of the
+      // bound at which a duality-fixed variable was pinned -- the side
+      // apply_dual_side keeps free-ranged.  Used by lambda_fbbt_commit (C3) to
+      // avoid clamping that mu (see the note at the commit site).
+      bool
+      is_fixed_side_dual(const InstanceData& data, Index n_ll_rows, Index k) const
+      {
+        const Index n_lb = (Index)data.ll_num_var_with_lb;
+        if (k < n_ll_rows + n_lb)
+          {
+            const Index v = data.ll_var_with_lb_idxs[k - n_ll_rows];
+            return fixed_side_[v] == 'l';
+          }
+        const Index v = data.ll_var_with_ub_idxs[k - n_ll_rows - n_lb];
+        return fixed_side_[v] == 'u';
+      }
+
       bool fixed_at_lb(Index var_idx) const
       {
         return var_idx >= 0 && var_idx < (Index)fixed_side_.size() &&
