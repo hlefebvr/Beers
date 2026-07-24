@@ -139,6 +139,9 @@ namespace highs::bilevel
                                                      /*ll_relaxed=*/true);
         }
 
+        // Upper-level presolve report: pure-leader dominated-column fixings.
+        problem_.ul_presolve().print_report();
+
         // Lower-level presolve report (C4): duality fixings, dead/forced
         // rows, bound releases, lambda pins, pairs removed (Delta k),
         // committed lambda ubs, FBBT rounds and wall time.  One quiet line

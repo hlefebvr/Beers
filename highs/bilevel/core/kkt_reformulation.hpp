@@ -56,6 +56,7 @@
 #include <bilevel/data/sparse_vector.hpp>
 #include <bilevel/data/variable_vector.hpp>
 #include <bilevel/core/ll_presolve.hpp>
+#include <bilevel/core/ul_presolve.hpp>
 #include <bilevel/core/strategy_cuts.hpp>
 #include <bilevel/core/bilevel_greedy.hpp>
 #include <bilevel/core/bilevel_rounding.hpp>
@@ -753,6 +754,13 @@ namespace highs::bilevel
         // in data_.primal_vars and flipping LL row senses in
         // data_.constraint_sense -- no structural change, so every index
         // formula below stays valid.  HBS_LL_PRESOLVE=off disables.
+        // Upper-level presolve (see ul_presolve.hpp): dominated-column fixing
+        // of pure-leader columns (decoupled from the follower, so sound under
+        // complementarity where HiGHS disables dual reductions wholesale). Runs
+        // BEFORE ll_presolve so any future leader-box tightening feeds the
+        // follower certificates. Pins bounds in data_ only; HBS_UL_PRESOLVE=off
+        // disables.
+        ul_presolve_.run(data_);
         ll_presolve_.run(data_);
         // Build HPR (upper + lower level constraints + UL objective)
         ModelBuilder::hpr(model_, data_);
@@ -777,6 +785,7 @@ namespace highs::bilevel
       // Lower-level presolve results (stats printing lives in solver.hpp,
       // next to report_structure()).
       const LLPresolve& ll_presolve() const { return ll_presolve_; }
+      const ULPresolve& ul_presolve() const { return ul_presolve_; }
 
       // Register complementarity conditions with HiGHS for native branching.
       //  * LL inequality constraints stay inequalities and are registered as
@@ -5155,6 +5164,7 @@ namespace highs::bilevel
       // build_model(), owns the reduction records/stats consumed by the
       // solver's report and by add_complementarity_slacks' fixed-var query.
       LLPresolve     ll_presolve_;
+      ULPresolve     ul_presolve_;
 
       Index first_dual_var_idx_;
       Index first_slack_var_idx_;
