@@ -1457,6 +1457,9 @@ class Highs {
   // Adaptive frozen-randvec guard: latch off frozen tie-break reuse on this
   // instance's resident simplex solver (see HighsLpRelaxation::run).
   void disableFrozenRandvec() { ekk_instance_.disableFrozenRandvec(); }
+  bool frozenRandvecLatchedOff() const {
+    return ekk_instance_.frozenRandvecLatchedOff();
+  }
   void reportSimplexStats(FILE* file) const {
     ekk_instance_.reportSimplexStats(file);
   }

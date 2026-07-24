@@ -26,6 +26,7 @@ class HEkk {
   // adaptive guard, driven from the node-LP layer, calls this once a run of
   // warm re-solves shows the frozen tie-break sequence is pathological).
   void disableFrozenRandvec() { freeze_randvec_latched_off_ = true; }
+  bool frozenRandvecLatchedOff() const { return freeze_randvec_latched_off_; }
 
   HEkk()
       : callback_(nullptr),

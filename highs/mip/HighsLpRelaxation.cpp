@@ -1518,7 +1518,12 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
     // the rest of the solve (regenerate every call == safe baseline).
     // HBS_NO_FROZEN_RANDVEC (freezing disabled outright) and HBS_FREEZE_NOGUARD
     // (freezing on, guard off) both make this a no-op via the solver-side gate.
-    if (node_resolve_active_ && !freeze_guard_latched_) {
+    // Stop sampling once freezing is already off on this solver (e.g. latched
+    // by the HEkk-level backstop from a lower-level LP solve): those samples
+    // measure regenerated, not frozen, vectors and would only pollute the
+    // window.
+    if (node_resolve_active_ && !freeze_guard_latched_ &&
+        !lpsolver.frozenRandvecLatchedOff()) {
       freeze_guard_sum_ -= freeze_guard_iters_[freeze_guard_pos_];
       freeze_guard_iters_[freeze_guard_pos_] = itercount;
       freeze_guard_sum_ += itercount;
@@ -1768,9 +1773,18 @@ HighsLpRelaxation::Status HighsLpRelaxation::resolveLp(HighsDomain* domain) {
       if (_lpsubprof)
         mipsolver.mipdata_->node_lp_flush_time_ += mipsolver.timer_.read() - _tf;
     }
-    node_resolve_active_ = true;
-    status = run();
-    node_resolve_active_ = false;
+    // Mark this as a genuine node re-solve for the duration of run() (drives
+    // the resident fast lane and the frozen-randvec guard).  RAII-scoped so a
+    // throw out of run() cannot leave the flag set and poison the next
+    // resolveLp() call.
+    {
+      struct NodeResolveScope {
+        bool& flag;
+        explicit NodeResolveScope(bool& f) : flag(f) { flag = true; }
+        ~NodeResolveScope() { flag = false; }
+      } _node_resolve_scope(node_resolve_active_);
+      status = run();
+    }
 
     switch (status) {
       case Status::kUnscaledInfeasible:
