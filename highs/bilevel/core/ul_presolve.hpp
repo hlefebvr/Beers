@@ -47,11 +47,15 @@
 #ifndef HIGHS_BILEVEL_UL_PRESOLVE_CCT
 #define HIGHS_BILEVEL_UL_PRESOLVE_CCT 1
 
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <iomanip>
 #include <iostream>
 #include <limits>
+#include <sstream>
+#include <string>
 #include <vector>
 
 #include <bilevel/data/highs_model_ops.hpp>
@@ -77,6 +81,8 @@ namespace highs::bilevel
         int pure_leader   = 0;   //< eligible universe (decoupled leader cols)
         int fbbt_tightened = 0;  //< leader bounds tightened by leader-row FBBT
         int fbbt_fixed     = 0;  //< leader vars driven to a point by FBBT
+        int fbbt_rounds    = 0;  //< FBBT fixpoint rounds that tightened anything
+        double secs        = 0.0; //< wall time of the whole UL presolve
         bool fired() const
         { return dualfix_lb || dualfix_ub || fbbt_tightened; }
       };
@@ -100,6 +106,7 @@ namespace highs::bilevel
       {
         stats_ = UL_Presolve_Stats{};
         if (!env_gate_on("HBS_UL_PRESOLVE")) return;
+        const auto t0 = std::chrono::steady_clock::now();
         // FBBT first: tightening (or fixing) leader boxes can (a) enable a
         // dual-fix below by making an infinite bound finite, and (b) narrow the
         // follower RHS b - Cx for C-coupled leader vars, which ll_presolve
@@ -107,6 +114,8 @@ namespace highs::bilevel
         // bounds -> more follower dead rows / duality fixings.
         if (env_gate_on("HBS_UL_FBBT")) fbbt_leader_boxes(data);
         if (env_gate_on("HBS_UL_DUALFIX")) dual_fix_pure_leader(data);
+        stats_.secs = std::chrono::duration<double>(
+                        std::chrono::steady_clock::now() - t0).count();
       }
 
       const UL_Presolve_Stats& stats() const { return stats_; }
@@ -115,21 +124,30 @@ namespace highs::bilevel
       print_report() const
       {
         if (!env_gate_on("HBS_UL_PRESOLVE")) return;
+        auto row = [](const std::string& label, const std::string& value) {
+          std::cout << "  " << std::left << std::setw(16) << label << value
+                    << "\n";
+        };
         std::cout << "Upper-level presolve\n";
         if (!stats_.fired())
+          row("No reductions", "");
+        else
           {
-            std::cout << "  Status          no reductions ("
-                      << stats_.pure_leader << " pure-leader cols)\n";
-            return;
+            if (stats_.fbbt_tightened)
+              row("FBBT", "tightened " + std::to_string(stats_.fbbt_tightened) +
+                            " bounds in " + std::to_string(stats_.fbbt_rounds) +
+                            " rounds (" + std::to_string(stats_.fbbt_fixed) +
+                            " fixed)");
+            if (stats_.dualfix_lb + stats_.dualfix_ub)
+              row("Dual fixings",
+                  std::to_string(stats_.dualfix_lb + stats_.dualfix_ub) + " (lb " +
+                  std::to_string(stats_.dualfix_lb) + ", ub " +
+                  std::to_string(stats_.dualfix_ub) + ") of " +
+                  std::to_string(stats_.pure_leader) + " pure-leader cols");
           }
-        if (stats_.fbbt_tightened)
-          std::cout << "  Leader FBBT     " << stats_.fbbt_tightened
-                    << " bounds tightened (" << stats_.fbbt_fixed
-                    << " vars fixed)\n";
-        if (stats_.dualfix_lb + stats_.dualfix_ub)
-          std::cout << "  Dual fixings    " << (stats_.dualfix_lb + stats_.dualfix_ub)
-                    << " (lb " << stats_.dualfix_lb << ", ub " << stats_.dualfix_ub
-                    << ") of " << stats_.pure_leader << " pure-leader cols\n";
+        std::ostringstream oss;
+        oss << std::fixed << std::setprecision(3) << stats_.secs << " s";
+        row("Wall time", oss.str());
       }
 
     private:
@@ -178,6 +196,9 @@ namespace highs::bilevel
                  std::max(Real(1e-7), Real(1e-9) * std::fabs(cur));
         };
 
+        // Mark distinct leader vars whose box moves, so the report counts
+        // tightened variables (not per-round re-tightening events).
+        std::vector<char> touched(n_ul_vars, 0);
         const int kMaxRounds = 4;
         for (int round = 0; round < kMaxRounds; ++round)
           {
@@ -255,13 +276,20 @@ namespace highs::bilevel
                     data.primal_vars.add_entry(v, newLo, newUp,
                                                data.primal_vars.type(v),
                                                data.primal_vars.name(v));
-                    ++stats_.fbbt_tightened;
-                    if (newUp - newLo <= Real(1e-9)) ++stats_.fbbt_fixed;
+                    touched[v] = 1;
                     changed = true;
                   }
               }
+            if (changed) ++stats_.fbbt_rounds;
             if (!changed) break;
           }
+        for (Index v = 0; v < n_ul_vars; ++v)
+          if (touched[v])
+            {
+              ++stats_.fbbt_tightened;
+              if (data.primal_vars.ub(v) - data.primal_vars.lb(v) <= Real(1e-9))
+                ++stats_.fbbt_fixed;
+            }
       }
 
       // Lever #1: dominated-column fixing of pure-leader columns.

@@ -411,11 +411,10 @@ namespace highs::bilevel
           }
         if (!stats_.fired())
           {
+            row("No reductions", "");
             std::ostringstream oss;
-            oss << "no reductions (" << stats_.fbbt_rounds << " C3 FBBT rounds, "
-                << std::fixed << std::setprecision(3) << stats_.secs
-                << " s total LL presolve)";
-            row("Status", oss.str());
+            oss << std::fixed << std::setprecision(3) << stats_.secs << " s";
+            row("Wall time", oss.str());
             std::cout << "\n";
             return;
           }
@@ -450,19 +449,20 @@ namespace highs::bilevel
         }
         row("Pairs removed", std::to_string(stats_.pairs_removed));
         {
+          // FBBT here commits finite upper bounds on the dual (lambda/mu)
+          // columns; the committed count is what it tightened.
           std::ostringstream oss;
-          oss << stats_.lambda_ubs_committed << " committed";
+          const int tightened =
+            stats_.lambda_ubs_committed + stats_.mu_ubs_committed;
+          oss << "tightened " << tightened << " bounds in " << stats_.fbbt_rounds
+              << " rounds";
           if (stats_.mu_ubs_committed)
-            oss << " (+" << stats_.mu_ubs_committed << " mu)";
-          row("Lambda ubs", oss.str());
+            oss << " (incl " << stats_.mu_ubs_committed << " mu)";
+          row("FBBT", oss.str());
         }
-        row("C3 FBBT rounds", std::to_string(stats_.fbbt_rounds));
         {
-          // stats_.secs accumulates across the whole LL presolve (C1 run +
-          // dual-side application + C3 FBBT), not just the FBBT phase.
           std::ostringstream oss;
-          oss << std::fixed << std::setprecision(3) << stats_.secs
-              << " s (whole LL presolve)";
+          oss << std::fixed << std::setprecision(3) << stats_.secs << " s";
           row("Wall time", oss.str());
         }
         std::cout << "\n";
