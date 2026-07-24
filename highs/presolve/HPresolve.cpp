@@ -7163,7 +7163,20 @@ HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
     bool trySparsify =
         mipsolver != nullptr || !options->lp_presolve_requires_basis_postsolve;
 #endif
-    bool tryProbing = mipsolver != nullptr;
+    // Probing only ever fixes/implies through integer (binary) columns via the
+    // implication/clique machinery. A bilevel KKT model is routed through the
+    // MIP solver for complementarity branching (so mipsolver != nullptr and
+    // isMip() is true from the complementarity pairs alone), but is otherwise
+    // fully continuous -- probing then scans every round and finds nothing.
+    // Gate it on the presence of a genuine integer column.
+    bool modelHasIntegerCol = false;
+    if (!model->integrality_.empty())
+      for (HighsInt iCol = 0; iCol < model->num_col_; ++iCol)
+        if (model->integrality_[iCol] != HighsVarType::kContinuous) {
+          modelHasIntegerCol = true;
+          break;
+        }
+    bool tryProbing = mipsolver != nullptr && modelHasIntegerCol;
     bool tryComplProbing = true;
     HighsInt numCliquesBeforeProbing = -1;
     bool domcolAfterProbingCalled = false;
