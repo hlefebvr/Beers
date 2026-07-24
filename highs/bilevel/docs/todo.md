@@ -1,5 +1,16 @@
 # TODO
 
+- [~] **Block structure of the KKT LP (primal P / dual D).** Investigated
+  2026-07-24, see `block_structure_probing.md`. Node-LP decomposition REJECTED
+  (warm dual simplex already reclaims it; coupling anti-correlates with tree
+  hardness). Probe **dual-side LP skip** shipped as opt-in `HBS_PROBE_SKIP_DUAL_
+  LP=1` (frozen-gated, sound): ~14–16% on xuLarge, parity on 18 instances, inert
+  elsewhere. Gotcha found + fixed: coupling can be a MODEL row (neos-1109824),
+  so the gate scans all rows. Diagnostics: `HBS_COUPLING_STATS`,
+  `HBS_PROBE_SIDE_STATS`. Open: clean-machine magnitude confirm; broaden A/B;
+  decide auto-enable for detected two-block instances; the D-only feasibility
+  check (vs plain skip) to also catch the rare frozen-case D-infeasibility refute.
+
 ## Row-active complementarity branching (Tier 2+3)
 
 - [x] **Increment 6 — row-pair presolve remap.** Done: `rowComplMember`

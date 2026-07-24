@@ -205,6 +205,19 @@ class HighsLpRelaxation {
 
   void loadModel();
 
+  // Bilevel diagnostic (HBS_COUPLING_STATS): after each solved node LP, count
+  // the cut rows whose support spans BOTH a dual-block column (lambda) and a
+  // non-lambda column -- i.e. rows that break the primal/dual block-diagonal
+  // structure of the KKT relaxation.  Aggregated into a per-process histogram
+  // dumped at exit.  No-op unless the env var is set.
+  void recordCouplingStats() const;
+
+  // True if any CUT row currently in the LP has support on both a dual-block
+  // (lambda) column and a non-lambda column -- i.e. a cut that re-couples the
+  // primal/dual blocks.  Used by the probe dual-skip gate: when the probe LP
+  // is coupling-free, forcing lambda=0 cannot move the objective through a cut.
+  bool hasCouplingCut(const std::vector<char>& isLambda) const;
+
   void getRow(HighsInt row, HighsInt& len, const HighsInt*& inds,
               const double*& vals) const {
     if (lprows[row].origin == LpRow::Origin::kLocal) {

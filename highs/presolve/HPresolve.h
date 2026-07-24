@@ -154,6 +154,15 @@ class HPresolve {
   // generic reductions and the complementarity reductions feed each other
   // even when the per-round deletion percentage is small
   HighsInt complTightenProgress = 0;
+
+  // Dry-out latch for the scratch FBBT pass of complementarityBoundTighten
+  // (spec component C2): set once a scratch-equipped call fires no rule that
+  // needed a scratch certificate, so the remaining tighten calls of this
+  // presolve run skip the (potentially expensive, e.g. dense xu KKT) pass.
+  // The certificates it would produce are monotone in the committed bounds,
+  // so a pass that contributed nothing rarely pays on a re-run; a fresh
+  // HPresolve run (e.g. after a MIP restart) starts re-armed.
+  bool complFbbtDried = false;
   HighsInt numProbed;
 
   // counters for number of deleted rows and columns
