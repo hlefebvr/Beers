@@ -1243,6 +1243,12 @@ void HPresolve::shrinkProblem(HighsPostsolveStack& postsolve_stack) {
 HPresolve::Result HPresolve::dominatedColumns(
     HighsPostsolveStack& postsolve_stack) {
   ComplTimeScope complTimeScope(complTiming.mipPassesT);
+  // Normally always-on, but switchable via presolve_rule_off +
+  // presolve_rule_off_allow_all: domination fixes columns using the objective,
+  // and even at equal (zero) cost the structural side can still fire, so it is
+  // objective-dependent and unsound for a reduced model re-solved with a
+  // changing objective.
+  if (!analysis_.allow_rule_[kPresolveRuleDominatedCol]) return Result::kOk;
   // Dual reduction: unsound when complementarity is enforced outside the LP
   // (see hasComplementarity()). Domination fixes columns from the (leader)
   // objective / column duals, which do not govern the follower/dual columns.
@@ -4650,6 +4656,11 @@ HPresolve::Result HPresolve::rowPresolve(HighsPostsolveStack& postsolve_stack,
 
 HPresolve::Result HPresolve::emptyCol(HighsPostsolveStack& postsolve_stack,
                                       HighsInt col) {
+  // Normally always-on, but can be switched off via presolve_rule_off +
+  // presolve_rule_off_allow_all: fixing a free empty column to a bound is an
+  // OBJECTIVE-dependent choice (it fires even at zero cost), so it is unsound
+  // for a reduced model re-solved with a changing objective.
+  if (!analysis_.allow_rule_[kPresolveRuleEmptyCol]) return Result::kOk;
   const bool logging_on = analysis_.logging_on_;
   if (logging_on) analysis_.startPresolveRuleLog(kPresolveRuleEmptyCol);
   if ((model->col_cost_[col] > 0 && model->col_lower_[col] == -kHighsInf) ||

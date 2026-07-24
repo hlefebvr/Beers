@@ -385,9 +385,16 @@ namespace highs::bilevel
                 const HighsInt zk = it->second.lin[0].first;
                 const double coef = it->second.lin[0].second;
                 if (coef == 0.0 || zk < 0 || zk >= n) continue;
-                double zlo = (lo <= ninf) ? ninf : (lo - c) / coef;
-                double zup = (up >= pinf) ? pinf : (up - c) / coef;
-                if (coef < 0.0) std::swap(zlo, zup);       // dividing flips sense
+                // lambda_i = coef*z_k + c, box lo <= lambda_i <= up.  The two
+                // z-values where lambda_i hits its bounds bound the z_k box;
+                // take min/max so it is correct for either sign of coef AND for
+                // one-sided-infinite boxes (IEEE gives the sign-correct inf, and
+                // c is finite so there is no inf-inf).  A prior swap-of-sentinels
+                // mishandled the coef<0 one-sided-infinite case (inverted box).
+                const double za = (lo - c) / coef;
+                const double zb = (up - c) / coef;
+                double zlo = std::min(za, zb);
+                double zup = std::max(za, zb);
                 auto& b = box.emplace(zk, std::make_pair(saved_dual_lo_[zk],
                                                          saved_dual_up_[zk]))
                               .first->second;
@@ -2128,29 +2135,37 @@ namespace highs::bilevel
         active = false;
         const HighsInt orig_ncol = HighsInt(m.getNumCol());
         if (orig_ncol == 0) return;
-        // SOUNDNESS: zero the objective before presolving.  HiGHS presolve does
-        // objective-dependent (dual) reductions -- dominated-column fixing,
-        // reduced-cost bound tightening, dual fixing -- and the always-on rule
-        // block (kPresolveRuleDominatedCol etc., before kPresolveRuleFirstAllowOff)
-        // cannot be turned off via presolve_rule_off.  Those reductions are
-        // valid only for the objective presolve saw; optimize_over later sets a
-        // DIFFERENT directional objective on the reduced model, so a column
-        // fixed/bounded on objective grounds would give a wrong (too-tight)
-        // bound -> a McCormick cut that removes the true optimum (observed:
-        // miblp_20_20_50 -> -245.53 vs true -285.82).  With a zeroed objective
-        // presolve has no cost signal, so it cannot dominance-/dual-fix the
-        // columns our directions (Cix over constrained leader cols; single dual
-        // columns) are supported on; only feasibility-preserving PRIMAL
-        // reductions remain, which the affine map reproduces exactly and which
-        // hold for every objective.  Explicitly also switch off the
-        // objective-driven rules that CAN be disabled, belt-and-suspenders.
+        // SOUNDNESS: make presolve OBJECTIVE-INDEPENDENT, since optimize_over
+        // re-solves the reduced model with a DIFFERENT directional objective on
+        // every call.  Any presolve reduction that depends on the objective is
+        // valid only for the objective presolve saw, so a column fixed/bounded
+        // on objective grounds would give a wrong (too-tight) bound -> a
+        // McCormick cut that removes the true optimum (observed:
+        // miblp_20_20_50 -> -245.53 vs true -285.82).  Two complementary
+        // guards:
+        //  (1) Zero the objective: HiGHS presolve keys most objective-dependent
+        //      decisions off cost DIFFERENCES (spread across ~20 col_cost_-
+        //      reading functions), so a zero cost neutralizes them all without
+        //      enumerating them.  Also switch off the objective-driven rules
+        //      that CAN be turned off, belt-and-suspenders.
+        //  (2) The handful of always-on rules that fire objective-dependently
+        //      even at ZERO/equal cost via a purely STRUCTURAL condition --
+        //      EmptyCol (fixes a free empty column to a bound; the leader-only
+        //      LL-row lambda bug) and DominatedCol -- are what zeroing cannot
+        //      neutralize.  Disable them via presolve_rule_off_allow_all (our
+        //      HiGHS extension that lets the mask reach the always-on block).
+        //      Keeping them LIVE preserves the columns' true bounds (no lost
+        //      tightening, unlike a consumer-side poison of the affine map).
         {
           RealVector zeros((std::size_t)orig_ncol, Real(0.0));
           ::highs::bilevel::util::hgs_obj_coeffs(m, zeros);
           m.changeObjectiveOffset(0.0);
           const HighsInt rule_off = (HighsInt(1) << kPresolveRuleForcingCol) |
                                     (HighsInt(1) << kPresolveRuleDualFixing) |
-                                    (HighsInt(1) << kPresolveRuleColStuffing);
+                                    (HighsInt(1) << kPresolveRuleColStuffing) |
+                                    (HighsInt(1) << kPresolveRuleEmptyCol) |
+                                    (HighsInt(1) << kPresolveRuleDominatedCol);
+          m.setOptionValue("presolve_rule_off_allow_all", true);
           m.setOptionValue("presolve_rule_off", rule_off);
         }
         // build_separation_model_into left presolve OFF (for the warm-resolve
@@ -2168,7 +2183,11 @@ namespace highs::bilevel
             pmodel != HighsPresolveStatus::kReduced)
           return;
         // Map every original column; a directional objective supported only on
-        // non-poisoned columns can then be pushed onto the reduced model.
+        // non-poisoned columns can then be pushed onto the reduced model.  With
+        // the objective zeroed and the objective-dependent rules (incl. the
+        // always-on EmptyCol/DominatedCol) disabled above, every surviving
+        // fix-to-constant is feasibility-forced and hence valid for ANY
+        // objective, so the map is trustworthy as-is (no poisoning needed).
         std::vector<HighsInt> cols(orig_ncol);
         std::iota(cols.begin(), cols.end(), HighsInt(0));
         if (!m.getPresolveAffinePrimalMap(cols, amap)) return;
