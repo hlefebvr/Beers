@@ -412,8 +412,9 @@ namespace highs::bilevel
         if (!stats_.fired())
           {
             std::ostringstream oss;
-            oss << "no reductions (" << stats_.fbbt_rounds << " FBBT rounds, "
-                << std::fixed << std::setprecision(3) << stats_.secs << " s)";
+            oss << "no reductions (" << stats_.fbbt_rounds << " C3 FBBT rounds, "
+                << std::fixed << std::setprecision(3) << stats_.secs
+                << " s total LL presolve)";
             row("Status", oss.str());
             std::cout << "\n";
             return;
@@ -455,11 +456,14 @@ namespace highs::bilevel
             oss << " (+" << stats_.mu_ubs_committed << " mu)";
           row("Lambda ubs", oss.str());
         }
+        row("C3 FBBT rounds", std::to_string(stats_.fbbt_rounds));
         {
+          // stats_.secs accumulates across the whole LL presolve (C1 run +
+          // dual-side application + C3 FBBT), not just the FBBT phase.
           std::ostringstream oss;
-          oss << stats_.fbbt_rounds << " rounds, " << std::fixed
-              << std::setprecision(3) << stats_.secs << " s";
-          row("FBBT", oss.str());
+          oss << std::fixed << std::setprecision(3) << stats_.secs
+              << " s (whole LL presolve)";
+          row("Wall time", oss.str());
         }
         std::cout << "\n";
       }
