@@ -219,8 +219,7 @@ main(int argc, char** argv)
         .padm_node_pattern(padm_node_pattern)
         .threads(threads);
 
-      typename Solver::Visitor visitor;
-      solver.solve(options, visitor);
+      solver.solve(options);
       // Correctness verification (min-based, column- AND row-based pairs,
       // plus a product-based cross-check) now happens inside the native
       // MIP solver itself -- see HighsMipSolver::cleanupSolve and the

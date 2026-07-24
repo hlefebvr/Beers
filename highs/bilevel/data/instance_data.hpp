@@ -198,6 +198,20 @@ namespace highs::bilevel
                   << " distinct-UL-vars=" << (int) C_ulvars.size()
                   << " LL-rows-touched=" << (int) C_llrows.size() << "\n";
 
+        // Pure-leader columns: leader vars that never appear in an LL row (not
+        // in C). They are decoupled from the follower and are never
+        // complementarity members, so ordinary dual reductions (dominated /
+        // dual-fixing) are sound on them even under complementarity -- where
+        // HiGHS currently disables those reductions wholesale. This counts the
+        // eligible universe for a UL dual-fixing lever.
+        Index pure_leader_in_rows = 0;
+        for (Index v : leadvars)
+          if (!C_ulvars.count(v)) ++pure_leader_in_rows;
+        std::cout << "[structure] pure-leader cols (leader vars in A but not C): "
+                  << (int) pure_leader_in_rows << " (of "
+                  << (int) ul_num_primal_vars << " leader vars, "
+                  << (int) C_ulvars.size() << " coupled into LL)\n";
+
         const bool ul_pure_leader = (B.num_nonzeros() == 0);
         const bool has_coupling   = (C.num_nonzeros() > 0);
         bool ll_obj_no_leader = true;

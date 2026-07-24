@@ -24,7 +24,6 @@
 #include <bilevel/data/pbc.hpp>
 #include <bilevel/core/kkt_reformulation.hpp>
 #include <bilevel/core/options.hpp>
-#include <bilevel/core/default_visitor.hpp>
 
 namespace highs::bilevel
 {
@@ -33,13 +32,52 @@ namespace highs::bilevel
     /**
      * @class HiGHSBilevelSolver
      * @brief Delegates complementarity B&B entirely to HiGHS's MIP engine.
+     *
+     * Lower-level presolve
+     * --------------------
+     * Before the KKT reformulation is built, a follower-only presolve
+     * (LLPresolve, highs/bilevel/core/ll_presolve.hpp; spec in
+     * highs/bilevel/docs/ll_presolve_spec.md) reduces the bilevel instance:
+     *
+     *  - C1.a duality fixing: a follower variable whose (maximize-convention)
+     *    objective coefficient strictly prefers one bound while all of its
+     *    '<='-form LL row coefficients make that move feasibility-safe sits
+     *    at that bound at EVERY follower optimum, for every leader decision
+     *    -- its bounds are pinned (lb = ub) and both of its bound pairs are
+     *    skipped.  Zero-coefficient variables are never fixed (optimistic
+     *    tie: the leader may prefer a non-bound optimum).
+     *  - C1.b fixpoint interval FBBT over the LL rows (scratch boxes only):
+     *    dead rows (never binding -> lambda := 0, row pair skipped), forced
+     *    rows (always binding -> sense flipped to '=', free dual, no pair),
+     *    and bound releases (a follower bound that can never be active ->
+     *    its mu := 0, bound pair skipped; the bound itself is NOT moved).
+     *  - C1.c elastic chain: interval FBBT on the KKT stationarity system
+     *    with the C1.b releases applied; a lambda pinned to a positive value
+     *    means its row binds at every KKT point (sense flipped to '='), a
+     *    lambda pinned at 0 is treated like a dead row.
+     *  - C3 lambda-ub FBBT: after the dual columns exist, the same
+     *    stationarity FBBT derives finite lambda/mu upper bounds that are
+     *    committed onto the KKT model (master-valid implied bounds; they
+     *    feed the McCormick/OBBT/SD/Balas machinery).
+     *
+     * REGIME RULE: every certificate uses only follower rows + variable
+     * boxes (leader integrality relaxed) -- leader ROWS are never imported
+     * into a follower deduction (Kleinert/Manns/Schmidt/Weninger, EJCO 2021,
+     * Fig. 1 catch).  Reductions are applied by bound pinning and
+     * pair-registration skipping only; InstanceData is never structurally
+     * shrunk, so no bilevel postsolve exists or is needed.
+     *
+     * Env gates: HBS_LL_PRESOLVE (master, default on; "off"/"0" disables),
+     * sub-gates HBS_LL_DUALITY_FIX / HBS_LL_DEADROWS / HBS_LL_ELASTIC, and
+     * HBS_LAMBDA_FBBT for C3 (independent of the master gate, default on).
+     * A stats block ("Lower-level presolve") is printed next to the
+     * "Bilevel structure" report after build_model().
      */
     class HiGHSBilevelSolver
     {
     public:
       using Problem = KktReformulation;
       using Options = core::Options<double, int>;
-      using Visitor = DefaultVisitor;
 
       using Real    = typename Problem::Real;
       using Index   = typename Problem::Index;
@@ -65,7 +103,7 @@ namespace highs::bilevel
       HiGHSBilevelSolver(const HiGHSBilevelSolver&) = delete;
 
       void
-      solve(const Options& options, Visitor& visitor)
+      solve(const Options& options)
       {
         time_start_ = std::chrono::system_clock::now();
 
@@ -73,8 +111,6 @@ namespace highs::bilevel
         // self-contained for later re-evaluation. Grouped by concern
         // (Model / Search / Cuts / Heuristics / Overrides) for readability.
         print_config_banner(options);
-
-        visitor.initialization_start(*this);
 
         // Build the LP model: HPR + dual lower level
         problem_.build_model();
@@ -102,6 +138,15 @@ namespace highs::bilevel
           problem_.instance_data().report_structure(/*ul_relaxed=*/lp_lp,
                                                      /*ll_relaxed=*/true);
         }
+
+        // Upper-level presolve report: pure-leader dominated-column fixings.
+        problem_.ul_presolve().print_report();
+
+        // Lower-level presolve report (C4): duality fixings, dead/forced
+        // rows, bound releases, lambda pins, pairs removed (Delta k),
+        // committed lambda ubs, FBBT rounds and wall time.  One quiet line
+        // when nothing fired, the full block otherwise.
+        problem_.ll_presolve().print_report();
 
         // Slater-type dual bounds (HBS_SLATER=1 report only, =apply
         // tightens the dual column upper bounds, =row additionally adds the
@@ -250,18 +295,14 @@ namespace highs::bilevel
           problem_.setup_root_heuristics(padm_opts);
         }
 
-        visitor.initialization_end(*this);
-
         run_native_bnb(options);
 
         time_end_    = std::chrono::system_clock::now();
         total_time_  = time_end_ - time_start_;
         solution_time_ = total_time_;
-
-        visitor.optimization_end(*this);
       }
 
-      // ---- Accessors for visitor ----
+      // ---- Result accessors (embedding API) ----
 
       StatusCode status_code()         const { return status_; }
       Real        incumbent()           const { return incumbent_; }
@@ -417,6 +458,41 @@ namespace highs::bilevel
       {
         const Real inf = std::numeric_limits<Real>::infinity();
 
+        // A bound LP over the primal HPR proved the HPR empty during the -R /
+        // McCormick construction.  The HPR relaxes the bilevel-feasible set,
+        // so an empty HPR means the bilevel instance itself is infeasible --
+        // report it directly instead of running a doomed B&B (which would
+        // reach the same verdict, only much later or not at all).
+        if (problem_.separation_infeasible())
+          {
+            status_     = StatusCode::INFEASIBLE;
+            incumbent_  = inf;
+            best_bound_ = inf;
+            // The normal solve summary is HiGHS's own "Solving report",
+            // printed inside run_mip -- which we deliberately skip here. Emit
+            // a minimal report in the SAME shape so downstream log parsing
+            // (and the user) see a clean "Status Infeasible", not a missing
+            // report that reads as a crash. Mirrors the fields HiGHS prints
+            // for an infeasible model (Status/Primal/Dual/Gap/Nodes).
+            std::cout << "\nHigh-point relaxation is empty during initial VI "
+                         "construction -> bilevel instance is infeasible.\n"
+                         "\nSolving report\n"
+                         "  Status            Infeasible\n"
+                         "  Primal bound      inf\n"
+                         "  Dual bound        inf\n"
+                         "  Gap               inf\n"
+                         "  Nodes             0\n";
+            return;
+          }
+
+        // Whether the KKT model still has complementarity structure. When
+        // ll_presolve fully resolves the lower level (every pair removed --
+        // e.g. glass-sc_50_50: all follower vars duality-fixed, all LL rows
+        // dead), model_ is a plain LP and run_mip's HiGHS solve emits an LP
+        // report, NOT the bilevel "Solving report" -- so we synthesize one
+        // below. Captured BEFORE run_mip, since HiGHS presolve clears pairs.
+        const bool had_pairs = problem_.model_has_pairs();
+
         MIPSolverExitCode rc = problem_.run_mip(options.time_limit(),
                                                        options.branching_rule(),
                                                        options.complementarity_root_cuts()
@@ -452,6 +528,42 @@ namespace highs::bilevel
             incumbent_  = inf;
             best_bound_ = -inf;
             break;
+          }
+
+        // Lower level fully resolved by ll_presolve -> model_ had no
+        // complementarity pairs -> run_mip solved a plain LP and HiGHS did NOT
+        // print the bilevel "Solving report".  Synthesize one (same shape as
+        // the empty-HPR case above) so downstream log parsing and the user see
+        // a clean Status/objective instead of a bare LP dump.
+        if (!had_pairs)
+          {
+            // The MIP dual-bound / node-count accessors are meaningless for a
+            // plain-LP solve (return 0 / -1).  At LP optimality the dual bound
+            // equals the primal and there are no B&B nodes -- correct the state
+            // so the visitor/caller and the report below agree.
+            if (status_ == StatusCode::OPTIMAL)
+              {
+                best_bound_     = incumbent_;
+                nodes_explored_ = 0;
+              }
+            const bool have_obj = status_ == StatusCode::OPTIMAL ||
+                                  (status_ == StatusCode::TIME_LIMIT &&
+                                   incumbent_ < inf);
+            char pbuf[64], dbuf[64];
+            std::snprintf(pbuf, sizeof(pbuf), "%.12g",
+                          have_obj ? double(incumbent_) : double(inf));
+            std::snprintf(dbuf, sizeof(dbuf), "%.12g",
+                          have_obj ? double(best_bound_) : double(inf));
+            std::cout << "\nLower level fully resolved by presolve -> KKT model "
+                         "is a plain LP (no complementarity pairs).\n"
+                         "\nSolving report\n"
+                      << "  Status            " << exit_msg(status_) << "\n"
+                      << "  Primal bound      " << pbuf << "\n"
+                      << "  Dual bound        " << dbuf << "\n"
+                      << "  Gap               "
+                      << (status_ == StatusCode::OPTIMAL ? "0%" : "inf") << "\n"
+                      << "  Nodes             " << (long long)nodes_explored_
+                      << "\n";
           }
       }
 

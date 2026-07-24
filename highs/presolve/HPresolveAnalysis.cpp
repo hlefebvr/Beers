@@ -40,7 +40,15 @@ void HPresolveAnalysis::setup(const HighsLp* model_,
          rule_type++) {
       // Identify whether this rule is allowed
       const bool allow = !(options->presolve_rule_off & bit);
-      if (rule_type >= kPresolveRuleFirstAllowOff) {
+      // presolve_rule_off_allow_all lets the mask also switch off the normally
+      // always-on rules (index < kPresolveRuleFirstAllowOff): needed to make
+      // presolve OBJECTIVE-INDEPENDENT, since a couple of those always-on rules
+      // (EmptyCol, DominatedCol) make objective-dependent fixings that are
+      // invalid when a reduced model is later re-solved with a different
+      // objective.  Rules that honour allow_rule_ (emptyCol / detectDominatedCol)
+      // then observe the off bit.
+      if (rule_type >= kPresolveRuleFirstAllowOff ||
+          options->presolve_rule_off_allow_all) {
         // This is a rule that can be switched off, so comment
         // positively if it is off
         allow_rule_[rule_type] = allow;
