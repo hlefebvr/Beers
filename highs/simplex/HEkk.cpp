@@ -1792,9 +1792,18 @@ void HEkk::initialiseSimplexLpRandomVectors() {
   // them (two Fisher-Yates shuffles + num_tot fraction() draws) is pure fixed
   // per-call overhead.  Reuse never affects the returned optimum (perturbation
   // is cleaned up before the true objective is reported); it only fixes the
-  // pivot tie-break sequence across re-solves.  Opt out with HBS_NO_FROZEN_RANDVEC.
+  // pivot tie-break sequence across re-solves.
+  //
+  // DEFAULT OFF (opt in with HBS_FROZEN_RANDVEC): freezing the tie-break
+  // sequence is NOT bit-identical to regenerating it, and on some instances
+  // (e.g. cmflsp50-24-8-8_0_100) the frozen sequence induces degenerate warm
+  // re-solves -- 90% of node LPs blow up to 32+ simplex iters instead of
+  // terminating in 0, ~13x fewer nodes explored in the same wall time.  The
+  // marginal per-call saving from skipping regeneration is not worth that
+  // search-behaviour risk; the resident/lean node-resolve lanes carry the bulk
+  // of the throughput win and are bit-identical.
   static const bool _freeze_randvec =
-      std::getenv("HBS_NO_FROZEN_RANDVEC") == nullptr;
+      std::getenv("HBS_FROZEN_RANDVEC") != nullptr;
   if (_freeze_randvec &&
       info_.numColPermutation_.size() == static_cast<size_t>(num_col) &&
       info_.numTotPermutation_.size() == static_cast<size_t>(num_tot) &&
