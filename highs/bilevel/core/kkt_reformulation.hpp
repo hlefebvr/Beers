@@ -2696,6 +2696,19 @@ namespace highs::bilevel
       // McCormick construction -> the bilevel instance is infeasible.
       bool separation_infeasible() const { return separation_infeasible_.load(); }
 
+      // True iff the KKT model still carries complementarity structure (column
+      // or row pairs).  When ll_presolve fully resolves the lower level, ALL
+      // pairs are removed and HiGHS solves model_ as a plain LP -- which emits
+      // HiGHS's LP report, NOT the bilevel "Solving report"; the solver then
+      // synthesizes one (see solver.hpp run_native_bnb).  Query BEFORE run_mip:
+      // HiGHS presolve may clear the pairs during the solve.
+      bool model_has_pairs() const
+      {
+        const HighsLp& lp = model_.getLp();
+        return !lp.complementarity_pairs_.empty() ||
+               !lp.complementarity_row_pairs_.empty();
+      }
+
       Count num_qnzs()       const { return ::highs::bilevel::util::hgs_num_qnzs(model_); }
       Real  best_bound()     const { return Real(0.0); } // unused
       Real  obj_val()        const { return ::highs::bilevel::util::hgs_obj_val(model_); }

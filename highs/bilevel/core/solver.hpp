@@ -490,6 +490,14 @@ namespace highs::bilevel
             return;
           }
 
+        // Whether the KKT model still has complementarity structure. When
+        // ll_presolve fully resolves the lower level (every pair removed --
+        // e.g. glass-sc_50_50: all follower vars duality-fixed, all LL rows
+        // dead), model_ is a plain LP and run_mip's HiGHS solve emits an LP
+        // report, NOT the bilevel "Solving report" -- so we synthesize one
+        // below. Captured BEFORE run_mip, since HiGHS presolve clears pairs.
+        const bool had_pairs = problem_.model_has_pairs();
+
         MIPSolverExitCode rc = problem_.run_mip(options.time_limit(),
                                                        options.branching_rule(),
                                                        options.complementarity_root_cuts()
@@ -525,6 +533,42 @@ namespace highs::bilevel
             incumbent_  = inf;
             best_bound_ = -inf;
             break;
+          }
+
+        // Lower level fully resolved by ll_presolve -> model_ had no
+        // complementarity pairs -> run_mip solved a plain LP and HiGHS did NOT
+        // print the bilevel "Solving report".  Synthesize one (same shape as
+        // the empty-HPR case above) so downstream log parsing and the user see
+        // a clean Status/objective instead of a bare LP dump.
+        if (!had_pairs)
+          {
+            // The MIP dual-bound / node-count accessors are meaningless for a
+            // plain-LP solve (return 0 / -1).  At LP optimality the dual bound
+            // equals the primal and there are no B&B nodes -- correct the state
+            // so the visitor/caller and the report below agree.
+            if (status_ == StatusCode::OPTIMAL)
+              {
+                best_bound_     = incumbent_;
+                nodes_explored_ = 0;
+              }
+            const bool have_obj = status_ == StatusCode::OPTIMAL ||
+                                  (status_ == StatusCode::TIME_LIMIT &&
+                                   incumbent_ < inf);
+            char pbuf[64], dbuf[64];
+            std::snprintf(pbuf, sizeof(pbuf), "%.12g",
+                          have_obj ? double(incumbent_) : double(inf));
+            std::snprintf(dbuf, sizeof(dbuf), "%.12g",
+                          have_obj ? double(best_bound_) : double(inf));
+            std::cout << "\nLower level fully resolved by presolve -> KKT model "
+                         "is a plain LP (no complementarity pairs).\n"
+                         "\nSolving report\n"
+                      << "  Status            " << exit_msg(status_) << "\n"
+                      << "  Primal bound      " << pbuf << "\n"
+                      << "  Dual bound        " << dbuf << "\n"
+                      << "  Gap               "
+                      << (status_ == StatusCode::OPTIMAL ? "0%" : "inf") << "\n"
+                      << "  Nodes             " << (long long)nodes_explored_
+                      << "\n";
           }
       }
 
