@@ -139,7 +139,7 @@ namespace highs::bilevel
                             " rounds (" + std::to_string(stats_.fbbt_fixed) +
                             " fixed)");
             if (stats_.dualfix_lb + stats_.dualfix_ub)
-              row("Dual fixings",
+              row("Duality fixings",
                   std::to_string(stats_.dualfix_lb + stats_.dualfix_ub) + " (lb " +
                   std::to_string(stats_.dualfix_lb) + ", ub " +
                   std::to_string(stats_.dualfix_ub) + ") of " +
