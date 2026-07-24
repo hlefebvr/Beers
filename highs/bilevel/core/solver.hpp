@@ -24,7 +24,6 @@
 #include <bilevel/data/pbc.hpp>
 #include <bilevel/core/kkt_reformulation.hpp>
 #include <bilevel/core/options.hpp>
-#include <bilevel/core/default_visitor.hpp>
 
 namespace highs::bilevel
 {
@@ -79,7 +78,6 @@ namespace highs::bilevel
     public:
       using Problem = KktReformulation;
       using Options = core::Options<double, int>;
-      using Visitor = DefaultVisitor;
 
       using Real    = typename Problem::Real;
       using Index   = typename Problem::Index;
@@ -105,7 +103,7 @@ namespace highs::bilevel
       HiGHSBilevelSolver(const HiGHSBilevelSolver&) = delete;
 
       void
-      solve(const Options& options, Visitor& visitor)
+      solve(const Options& options)
       {
         time_start_ = std::chrono::system_clock::now();
 
@@ -113,8 +111,6 @@ namespace highs::bilevel
         // self-contained for later re-evaluation. Grouped by concern
         // (Model / Search / Cuts / Heuristics / Overrides) for readability.
         print_config_banner(options);
-
-        visitor.initialization_start(*this);
 
         // Build the LP model: HPR + dual lower level
         problem_.build_model();
@@ -296,18 +292,14 @@ namespace highs::bilevel
           problem_.setup_root_heuristics(padm_opts);
         }
 
-        visitor.initialization_end(*this);
-
         run_native_bnb(options);
 
         time_end_    = std::chrono::system_clock::now();
         total_time_  = time_end_ - time_start_;
         solution_time_ = total_time_;
-
-        visitor.optimization_end(*this);
       }
 
-      // ---- Accessors for visitor ----
+      // ---- Result accessors (embedding API) ----
 
       StatusCode status_code()         const { return status_; }
       Real        incumbent()           const { return incumbent_; }
