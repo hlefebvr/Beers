@@ -2184,6 +2184,21 @@ namespace highs::bilevel
         // we bail (else the fallback would needlessly re-presolve every call).
         ::highs::bilevel::util::hgs_param(m, util::SolverIntParam::PRESOLVE,
                                           IntValue(1), false);
+        // Disable the duplicate-column MERGE for the separation models.  A
+        // merged parallel column cannot recover its directional objective
+        // through the affine map, so optimize_over() reports no_bound and the
+        // corresponding overestimator facet is silently dropped.  Dropped
+        // facets renumber the cut pool and steer B&B into a different (and on
+        // near-degenerate instances, much larger) tree.  With the merge off the
+        // separation models yield BIT-IDENTICAL cuts to the un-presolved path
+        // while keeping the rest of presolve's OBBT speedup (~10-20% on
+        // separation-heavy xuLarge under -R).  Escape hatch for A/B:
+        // HBS_SEP_DUPCOL_MERGE=1 restores the merge.
+        {
+          const char* e = std::getenv("HBS_SEP_DUPCOL_MERGE");
+          const bool merge_on = e && std::atoi(e) != 0;
+          m.setOptionValue("presolve_no_duplicate_col_merge", !merge_on);
+        }
         const HighsStatus pstat = m.presolve();
         const HighsPresolveStatus pmodel = m.getModelPresolveStatus();
         ::highs::bilevel::util::hgs_param(m, util::SolverIntParam::PRESOLVE,

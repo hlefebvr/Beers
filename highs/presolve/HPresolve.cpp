@@ -4798,6 +4798,15 @@ HPresolve::Result HPresolve::detectDominatedCol(
     bool handleSingletonRows) {
   assert(!colDeleted[col]);
 
+  // Honour presolve_rule_off for DominatedCol.  detectDominatedCol fixes
+  // columns on objective/dual (domination) grounds, so a caller that needs an
+  // objective-independent presolve -- e.g. one that re-solves the reduced model
+  // with a changing objective -- must be able to disable it.  Unlike
+  // dominatedColumns(), this entry point had no allow_rule_ guard, so the mask
+  // never reached it.  (allow_rule_ defaults to true, so this is a no-op unless
+  // DominatedCol is explicitly in presolve_rule_off.)
+  if (!analysis_.allow_rule_[kPresolveRuleDominatedCol]) return Result::kOk;
+
   // Dual reduction (dominated / forcing column): unsound when complementarity
   // is enforced outside the LP relaxation. See hasComplementarity().
   if (hasComplementarity()) return Result::kOk;
@@ -4959,6 +4968,10 @@ HPresolve::Result HPresolve::dualFixing(HighsPostsolveStack& postsolve_stack,
   // see section 4.4 "Dual fixing, substitution and bound strengthening",
   // Achterberg et al., Presolve Reductions in Mixed Integer Programming,
   // INFORMS Journal on Computing 32(2):473-506.
+  // Honour presolve_rule_off for DualFixing: it argues from the objective (dual
+  // values), so an objective-independent presolve must be able to disable it.
+  // (allow_rule_ defaults to true -> no-op unless explicitly masked.)
+  if (!analysis_.allow_rule_[kPresolveRuleDualFixing]) return Result::kOk;
   assert(!colDeleted[col]);
 
   // Dual reduction: unsound when complementarity is enforced outside the LP
@@ -5282,6 +5295,11 @@ HPresolve::Result HPresolve::singletonColStuffing(
   // singleton column stuffing
   // see Gamrath, G., Koch, T., Martin, A. et al., Progress in presolving
   // for mixed integer programming, Math. Prog. Comp. 7, 367–398 (2015).
+
+  // Honour presolve_rule_off for ColStuffing: stuffing argues from the
+  // objective, so an objective-independent presolve must be able to disable it.
+  // (allow_rule_ defaults to true -> no-op unless explicitly masked.)
+  if (!analysis_.allow_rule_[kPresolveRuleColStuffing]) return Result::kOk;
 
   // Dual reduction (stuffing argues from the objective): unsound when
   // complementarity is enforced outside the LP. See hasComplementarity().
@@ -9022,6 +9040,7 @@ HPresolve::Result HPresolve::detectParallelRowsAndCols(
           HPRESOLVE_CHECKED_CALL(fixColToUpper(postsolve_stack, col));
           break;
         case kMergeParallelCols:
+          if (options->presolve_no_duplicate_col_merge) break;
           const bool ok_merge = postsolve_stack.duplicateColumn(
               colScale, model->col_lower_[col], model->col_upper_[col],
               model->col_lower_[duplicateCol], model->col_upper_[duplicateCol],
