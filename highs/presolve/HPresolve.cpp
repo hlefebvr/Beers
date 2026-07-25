@@ -9040,6 +9040,7 @@ HPresolve::Result HPresolve::detectParallelRowsAndCols(
           HPRESOLVE_CHECKED_CALL(fixColToUpper(postsolve_stack, col));
           break;
         case kMergeParallelCols:
+          if (options->presolve_no_duplicate_col_merge) break;
           const bool ok_merge = postsolve_stack.duplicateColumn(
               colScale, model->col_lower_[col], model->col_upper_[col],
               model->col_lower_[duplicateCol], model->col_upper_[duplicateCol],
