@@ -21,6 +21,56 @@
 #include "simplex/HSimplexReport.h"
 #include "simplex/SimplexTimer.h"
 
+#include <chrono>
+#include <cstdlib>
+
+// Diagnostic: time spent inside HEkk::solve() itself (all exits), to split the
+// per-node-LP cost into HEkk-solve vs the surrounding optimizeLp wrapper +
+// moveLp round-trip + solution copy-out.  Gated by HBS_NODE_PROFILE.
+double hekk_solve_time_global = 0.0;
+int64_t hekk_solve_calls_global = 0;
+double hekk_reinit_time_global = 0.0;  // entry -> just before strategy dispatch
+double hekk_pivot_time_global = 0.0;   // the HEkkDual/Primal::solve() call
+double hekk_rebuild_time_global = 0.0;  // HEkkDual::rebuild() (per-phase setup)
+// Per-iteration dual-simplex phase breakdown (HBS_NODE_PROFILE), accumulated
+// across all HEkkDual::iterate() calls to locate the per-pivot hotspot.
+double hekk_it_chuzr_global = 0.0;   // chooseRow (CHUZR)
+double hekk_it_chuzc_global = 0.0;   // chooseColumn (BTRAN + PRICE + ratio test)
+double hekk_it_ftran_global = 0.0;   // updateFtranBFRT + updateFtran + FtranDSE
+double hekk_it_dual_global = 0.0;    // updateDual
+double hekk_it_primal_global = 0.0;  // updatePrimal (+ edge-weight update)
+double hekk_it_pivots_global = 0.0;  // updatePivots (basis + factor update)
+int64_t hekk_it_count_global = 0;    // number of iterate() calls
+// solveLpSimplex wrapper split (HBS_NODE_PROFILE): where the per-call
+// optimizeLp-minus-HEkk overhead goes -- moveLp in, solution/basis copyout, moveLp back.
+double hekk_wrap_movelp_global = 0.0;    // ekk_instance.moveLp(solver_object)
+double hekk_wrap_copyout_global = 0.0;   // getSolution() + getHighsBasis()
+double hekk_wrap_moveback_global = 0.0;  // incumbent_lp = std::move(ekk_lp)
+int64_t hekk_wrap_calls_global = 0;      // solveLpSimplex unscaled-path calls
+static const bool g_ekk_prof = std::getenv("HBS_NODE_PROFILE") != nullptr;
+static inline double ekk_now() {
+  return std::chrono::duration<double>(
+             std::chrono::steady_clock::now().time_since_epoch())
+      .count();
+}
+namespace {
+struct EkkSolveTimer {
+  std::chrono::steady_clock::time_point t0;
+  bool on;
+  EkkSolveTimer() : on(std::getenv("HBS_NODE_PROFILE") != nullptr) {
+    if (on) t0 = std::chrono::steady_clock::now();
+  }
+  ~EkkSolveTimer() {
+    if (on) {
+      hekk_solve_time_global +=
+          std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
+              .count();
+      hekk_solve_calls_global += 1;
+    }
+  }
+};
+}  // namespace
+
 using std::fabs;
 using std::max;
 using std::min;
@@ -1026,6 +1076,12 @@ HighsStatus HEkk::unpermute() {
 }
 
 HighsStatus HEkk::solve(const bool force_phase2) {
+  EkkSolveTimer _ekk_solve_timer;
+  const double _ekk_reinit_t0 = g_ekk_prof ? ekk_now() : 0.0;
+  // Snapshot the cumulative iteration count so the adaptive frozen-randvec guard
+  // in returnFromSolve can recover this solve's delta (iteration_count_ is not
+  // reset on a bounds-only warm re-solve, so the raw value is cumulative).
+  freeze_guard_iter_at_entry_ = iteration_count_;
   debugInitialise();
 
   initialiseAnalysis();
@@ -1059,6 +1115,25 @@ HighsStatus HEkk::solve(const bool force_phase2) {
   if (model_status_ == HighsModelStatus::kOptimal)
     return returnFromEkkSolve(HighsStatus::kOk);
 
+  // Dense small-LP warm-restart kernel. STEP 2 shadow (HBS_DENSE_KERNEL):
+  // compute on scratch, stash, ALWAYS bail, compare to the full solve afterward.
+  // STEP 4 commit (HBS_DENSE_KERNEL_COMMIT): on a kernel SUCCESS write the result
+  // back into basis_/info_/model_status_ and return kOk here, skipping the full
+  // solver (mirrors the early-optimal exit at :1096-1097). Any kernel bail falls
+  // through to the full solver from the untouched warm state.
+  {
+    static const bool _dense_on = std::getenv("HBS_DENSE_KERNEL") != nullptr;
+    static const bool _dense_commit =
+        std::getenv("HBS_DENSE_KERNEL_COMMIT") != nullptr;
+    if ((_dense_on || _dense_commit) && denseKernelApplicable()) {
+      dense_commit_mode_ = _dense_commit;
+      dense_committed_ = false;
+      denseNodeResolveShadow();
+      if (_dense_commit && dense_committed_)
+        return returnFromEkkSolve(HighsStatus::kOk);
+    }
+  }
+
   HighsStatus return_status = HighsStatus::kOk;
   HighsStatus call_status;
   std::string algorithm_name;
@@ -1074,6 +1149,8 @@ HighsStatus HEkk::solve(const bool force_phase2) {
 
   chooseSimplexStrategyThreads(*options_, info_);
   HighsInt& simplex_strategy = info_.simplex_strategy;
+
+  if (g_ekk_prof) hekk_reinit_time_global += ekk_now() - _ekk_reinit_t0;
 
   // Initial solve according to strategy
   if (simplex_strategy == kSimplexStrategyPrimal) {
@@ -1142,6 +1219,12 @@ HighsStatus HEkk::solve(const bool force_phase2) {
   if (analysis_.analyse_simplex_summary_data) analysis_.summaryReport();
   if (analysis_.analyse_factor_data) analysis_.reportInvertFormData();
   if (analysis_.analyse_factor_time) analysis_.reportFactorTimer();
+
+  // Dense small-LP kernel, STEP 2: the kernel ran on scratch BEFORE the full
+  // solve and stashed its result. Now that info_/basis_/model_status_ hold the
+  // full solver's answer, compare (obj/status), then clear the pending flag.
+  if (dense_shadow_pending_) denseShadowCompare();
+
   return returnFromEkkSolve(return_status);
 }
 
@@ -1705,6 +1788,38 @@ void HEkk::initialiseSimplexLpRandomVectors() {
   const HighsInt num_col = lp_.num_col_;
   const HighsInt num_tot = lp_.num_col_ + lp_.num_row_;
   if (!num_tot) return;
+  // Freeze across warm re-solves: these three vectors are only consumed as a
+  // fixed random perturbation / tie-break framework (numColPermutation_,
+  // numTotPermutation_, numTotRandomValue_).  They depend only on the LP
+  // dimensions, so once populated they remain a valid perturbation set for any
+  // same-dimension re-solve -- the dominant B&B node pattern, where regenerating
+  // them (two Fisher-Yates shuffles + num_tot fraction() draws) is pure fixed
+  // per-call overhead.  Reuse never affects the returned optimum (perturbation
+  // is cleaned up before the true objective is reported); it only fixes the
+  // pivot tie-break sequence across re-solves.
+  //
+  // DEFAULT ON, adaptive-guarded: freezing the tie-break sequence is NOT
+  // bit-identical to regenerating it, and on some instances (e.g.
+  // cmflsp50-24-8-8_0_100) the frozen sequence induces degenerate warm
+  // re-solves -- ~90% of node LPs blow up to 32+ simplex iters instead of
+  // terminating in 0, ~13x fewer nodes explored in the same wall time.  The
+  // adaptive guard (returnFromSolve) watches the iteration count on frozen
+  // warm re-solves and latches freezing off for the rest of this HEkk's life
+  // once the windowed mean crosses the threshold, so the pathological instances
+  // fall back to the safe regenerate-every-call baseline while the common case
+  // keeps the per-call saving.  HBS_NO_FROZEN_RANDVEC disables freezing outright
+  // (pure baseline); HBS_FREEZE_NOGUARD keeps freezing but disables the guard
+  // (reproduces the pathological behaviour, for A/B).
+  static const bool _freeze_enabled =
+      std::getenv("HBS_NO_FROZEN_RANDVEC") == nullptr;
+  froze_randvec_this_solve_ = false;
+  if (_freeze_enabled && !freeze_randvec_latched_off_ &&
+      info_.numColPermutation_.size() == static_cast<size_t>(num_col) &&
+      info_.numTotPermutation_.size() == static_cast<size_t>(num_tot) &&
+      info_.numTotRandomValue_.size() == static_cast<size_t>(num_tot))
+    froze_randvec_this_solve_ = true;
+  if (froze_randvec_this_solve_)
+    return;
   // Instantiate and (re-)initialise the random number generator
   //  HighsRandom random;
   HighsRandom& random = random_;
@@ -3587,6 +3702,43 @@ HighsStatus HEkk::returnFromSolve(const HighsStatus return_status) {
   assert(!called_return_from_solve_);
   called_return_from_solve_ = true;
   info_.valid_backtracking_basis_ = false;
+
+  // Adaptive frozen-randvec guard (backstop).  The primary guard lives at the
+  // node-LP layer (HighsLpRelaxation::run) and covers the resident node
+  // relaxation solver, whose warm-fast lane does not reliably carry the
+  // per-solve flag down here.  This copy backstops any other HEkk instance whose
+  // solves do flow through returnFromSolve (e.g. the bilevel lower-level LP
+  // solvers): if such a solver reused the frozen vectors this solve, its
+  // iteration delta is a direct sample of whether the frozen sequence is healthy
+  // (~0 iters) or pathological (tens/hundreds).  Once the windowed mean crosses
+  // the threshold, latch freezing off for the rest of this instance's life
+  // (regenerate every call == safe baseline).  HBS_FREEZE_NOGUARD keeps freezing
+  // without the latch (for A/B reproduction of the pathology).
+  if (froze_randvec_this_solve_) {
+    static const bool _freeze_noguard =
+        std::getenv("HBS_FREEZE_NOGUARD") != nullptr;
+    static const bool _freeze_debug =
+        std::getenv("HBS_FREEZE_DEBUG") != nullptr;
+    const HighsInt solve_iters = iteration_count_ - freeze_guard_iter_at_entry_;
+    freeze_guard_sum_ -= freeze_guard_iters_[freeze_guard_pos_];
+    freeze_guard_iters_[freeze_guard_pos_] = solve_iters;
+    freeze_guard_sum_ += solve_iters;
+    freeze_guard_pos_ = (freeze_guard_pos_ + 1) % kFreezeGuardWindow;
+    if (freeze_guard_count_ < kFreezeGuardWindow) ++freeze_guard_count_;
+    if (!_freeze_noguard && freeze_guard_count_ >= kFreezeGuardMinSamples &&
+        freeze_guard_sum_ >
+            static_cast<int64_t>(kFreezeGuardIterMean) * freeze_guard_count_) {
+      freeze_randvec_latched_off_ = true;
+      if (_freeze_debug)
+        fprintf(stderr,
+                "[freeze-guard] LATCH OFF: count=%d sum=%lld mean=%.1f "
+                "(delta=%d)\n",
+                (int)freeze_guard_count_, (long long)freeze_guard_sum_,
+                double(freeze_guard_sum_) / freeze_guard_count_,
+                (int)solve_iters);
+    }
+    froze_randvec_this_solve_ = false;
+  }
 
   // Initialise the status of the primal and dual solutions
   return_primal_solution_status_ = kSolutionStatusNone;

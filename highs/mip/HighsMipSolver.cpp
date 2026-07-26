@@ -859,8 +859,23 @@ restart:
     }
   };
 
+  // HBS_NODE_PROFILE driver-segment timing (serial): RAII accumulator.
+  static const bool _drv_prof = std::getenv("HBS_NODE_PROFILE") != nullptr;
+  struct DrvTimer {
+    bool on;
+    HighsTimer& t;
+    double t0;
+    double& acc;
+    DrvTimer(bool o, HighsTimer& tm, double& a)
+        : on(o), t(tm), t0(o ? tm.read() : 0.0), acc(a) {}
+    ~DrvTimer() {
+      if (on) acc += t.read() - t0;
+    }
+  };
+
   auto installNodes = [&](std::vector<HighsInt>& indices,
                           bool& limit_reached) -> void {
+    DrvTimer _dt(_drv_prof, timer_, mipdata_->drv_queue_time_);
     const HighsInt bb_interval =
         options_mip_->mip_best_bound_node_interval > 0
             ? options_mip_->mip_best_bound_node_interval
@@ -954,6 +969,7 @@ restart:
   };
 
   auto pruneNode = [&](HighsInt i) -> bool {
+    DrvTimer _dt(_drv_prof, timer_, mipdata_->drv_prune_time_);
     if (!mipdata_->parallelLockActive())
       profiling_->start(kMipClockNodePrunedLoop);
     bool pruned = false;
@@ -970,8 +986,19 @@ restart:
   };
 
   auto separateAndStoreBasis = [&](HighsInt i) -> bool {
+    DrvTimer _dt(_drv_prof, timer_, mipdata_->drv_sepa_time_);
     HighsMipWorker& worker = mipdata_->workers[i];
-    if (options_mip_->mip_allow_cut_separation_at_nodes) {
+    static const bool _node_sepa_off = std::getenv("HBS_NODE_SEPA_OFF") != nullptr;
+    // HBS_NODE_SEPA_FREQ=k : only run node separation every k-th separating
+    // node (k=1 = default every node). Cadence test for the separation cost.
+    static const int _sepa_freq = [] {
+      const char* e = std::getenv("HBS_NODE_SEPA_FREQ");
+      return e ? std::max(1, std::atoi(e)) : 1;
+    }();
+    const bool _sepa_this = (mipdata_->drv_sepa_calls_++ % _sepa_freq) == 0;
+    if (options_mip_->mip_allow_cut_separation_at_nodes && !_node_sepa_off &&
+        _sepa_this) {
+      DrvTimer _dts(_drv_prof, timer_, mipdata_->drv_sepa_separate_time_);
       if (!mipdata_->parallelLockActive())
         profiling_->start(kMipClockNodeSearchSeparation);
       worker.sepa_ptr_->separate(worker.search_ptr_->getLocalDomain());
@@ -980,6 +1007,7 @@ restart:
     } else {
       worker.getCutPool().performAging();
     }
+    const double _basis_t0 = _drv_prof ? timer_.read() : 0.0;
 
     if (worker.getGlobalDomain().infeasible()) {
       worker.search_ptr_->cutoffNode();
@@ -1007,10 +1035,13 @@ restart:
       worker.getLpRelaxation().setStoredBasis(basis);
     }
 
+    if (_drv_prof)
+      mipdata_->drv_sepa_basis_time_ += timer_.read() - _basis_t0;
     return false;
   };
 
   auto backtrackPlunge = [&](HighsInt i) {
+    DrvTimer _dt(_drv_prof, timer_, mipdata_->drv_plunge_time_);
     if (!mipdata_->parallelLockActive())
       profiling_->start(kMipClockBacktrackPlunge);
     const bool backtrack_plunge =
@@ -1577,12 +1608,145 @@ void HighsMipSolver::cleanupSolve() {
     const int64_t n = mipdata_->node_eval_count_;
     const int64_t bc = mipdata_->node_prop_boundchg_;
     const int64_t inf = mipdata_->node_prop_infeas_;
+    const int64_t lpc = mipdata_->node_lp_calls_;
+    const int64_t lpi = mipdata_->node_lp_iters_;
+    if (lpc) {
+      std::cout << "[node-profile] LP-CALLS=" << lpc << "  " << (1e3 * l / lpc)
+                << "ms/call  " << (double(lpi) / lpc) << " iters/call  "
+                << (lpi ? 1e3 * l / lpi : 0.0) << "ms/iter  (calls/node="
+                << (double(lpc) / n) << ")\n";
+      {
+        extern int64_t g_warmfast_taken, g_warmfast_fallback;
+        extern double g_warmfast_callsolve_time, g_warmfast_return_time;
+        std::cout << "[node-profile]   warm-fast lane: taken=" << g_warmfast_taken
+                  << "  fallback=" << g_warmfast_fallback << "\n";
+        if (g_warmfast_taken) {
+          std::cout << "[node-profile]   warm-fast split/taken-call: callSolveLp="
+                    << (1e3 * g_warmfast_callsolve_time / g_warmfast_taken)
+                    << "ms  returnFromOptimizeModel="
+                    << (1e3 * g_warmfast_return_time / g_warmfast_taken)
+                    << "ms\n";
+        }
+        extern int64_t g_lean_taken, g_lean_fallback, g_scaled_lean_taken;
+        std::cout << "[node-profile]   lean lane: unscaled-inline taken="
+                  << g_lean_taken << "  scaled(direct-solveLpSimplex) taken="
+                  << g_scaled_lean_taken << "  lean-fallback=" << g_lean_fallback
+                  << "\n";
+      }
+      const auto* h = mipdata_->node_lp_iter_hist_;
+      std::cout << "[node-profile]   iters/call hist: 0=" << (100.0 * h[0] / lpc)
+                << "% 1=" << (100.0 * h[1] / lpc) << "% 2=" << (100.0 * h[2] / lpc)
+                << "% 3=" << (100.0 * h[3] / lpc) << "% 4-7=" << (100.0 * h[4] / lpc)
+                << "% 8-15=" << (100.0 * h[5] / lpc) << "% 16-31="
+                << (100.0 * h[6] / lpc) << "% 32+=" << (100.0 * h[7] / lpc) << "%\n";
+      const double fl = mipdata_->node_lp_flush_time_;
+      const double sv = mipdata_->node_lp_solve_time_;
+      const double ex = l - fl - sv;
+      std::cout << "[node-profile]   resolveLp split/call: flush="
+                << (1e3 * fl / lpc) << "ms  solve(optimizeLp)=" << (1e3 * sv / lpc)
+                << "ms  extract(rest)=" << (1e3 * ex / lpc) << "ms\n";
+      extern double hekk_solve_time_global;
+      extern int64_t hekk_solve_calls_global;
+      extern double hekk_reinit_time_global;
+      if (hekk_solve_calls_global) {
+        const double hk = hekk_solve_time_global;
+        const int64_t hkc = hekk_solve_calls_global;
+        const double ri = hekk_reinit_time_global;
+        std::cout << "[node-profile]   HEkk::solve=" << (1e3 * hk / hkc)
+                  << "ms/ekk-call (" << hkc << " calls)  optimizeLp-minus-HEkk="
+                  << (1e3 * (sv - hk) / lpc)
+                  << "ms/call (wrapper+moveLp+copyout)\n";
+        std::cout << "[node-profile]   HEkk split/ekk-call: reinit(setup)="
+                  << (1e3 * ri / hkc) << "ms  pivot+cleanup="
+                  << (1e3 * (hk - ri) / hkc) << "ms\n";
+        extern double hekk_rebuild_time_global;
+        const double rb = hekk_rebuild_time_global;
+        std::cout << "[node-profile]   of pivot+cleanup: dualRebuild="
+                  << (1e3 * rb / hkc) << "ms  true-pivot-loop="
+                  << (1e3 * (hk - ri - rb) / hkc) << "ms/ekk-call\n";
+        // Per-iteration dual-simplex phase breakdown (locates the hotspot).
+        extern double hekk_it_chuzr_global, hekk_it_chuzc_global,
+            hekk_it_ftran_global, hekk_it_dual_global, hekk_it_primal_global,
+            hekk_it_pivots_global;
+        extern int64_t hekk_it_count_global;
+        const int64_t itc = hekk_it_count_global ? hekk_it_count_global : 1;
+        // solveLpSimplex wrapper split (where optimizeLp-minus-HEkk goes).
+        extern double hekk_wrap_movelp_global, hekk_wrap_copyout_global,
+            hekk_wrap_moveback_global;
+        extern int64_t hekk_wrap_calls_global;
+        const int64_t wc = hekk_wrap_calls_global ? hekk_wrap_calls_global : 1;
+        std::cout << "[node-profile]   wrapper us/call (over " << wc
+                  << "): moveLp=" << (1e6 * hekk_wrap_movelp_global / wc)
+                  << " copyout[getSol+getBasis]=" << (1e6 * hekk_wrap_copyout_global / wc)
+                  << " moveBack=" << (1e6 * hekk_wrap_moveback_global / wc) << "\n";
+        std::cout << "[node-profile]   per-iterate us (over " << itc
+                  << " iters): chuzr=" << (1e6 * hekk_it_chuzr_global / itc)
+                  << " chuzc[btran+price+ratio]=" << (1e6 * hekk_it_chuzc_global / itc)
+                  << " ftran=" << (1e6 * hekk_it_ftran_global / itc)
+                  << " dual=" << (1e6 * hekk_it_dual_global / itc)
+                  << " primal=" << (1e6 * hekk_it_primal_global / itc)
+                  << " pivots[factor-upd]=" << (1e6 * hekk_it_pivots_global / itc)
+                  << "\n";
+      }
+    }
     std::cout << "[node-profile] nodes=" << n << "  entry-propagate=" << p
               << "s (" << (1e3 * p / n) << "ms/node)  node-lp=" << l << "s ("
               << (1e3 * l / n) << "ms/node)  prop/lp="
               << (l > 0 ? p / l : 0.0) << "  yield: boundchg/node="
               << (double(bc) / n) << "  infeas-prune="
               << (100.0 * inf / n) << "% of nodes\n";
+    {
+      const double et = mipdata_->node_eval_total_time_;
+      const double bt = mipdata_->node_branch_time_;
+      const double inEvalResidual = et - l - p;  // bookkeeping inside eval
+      std::cout << "[node-profile]   RESIDUAL split: eval-total=" << et << "s ("
+                << (1e3 * et / n) << "ms/node)  of which lp=" << l
+                << "s prop=" << p << "s in-eval-bookkeeping=" << inEvalResidual
+                << "s (" << (1e3 * inEvalResidual / n) << "ms/node)\n";
+      std::cout << "[node-profile]   RESIDUAL split: branch-total=" << bt
+                << "s (" << (1e3 * bt / n)
+                << "ms/node, incl strong-branch LPs + child open)\n";
+      const double fl = mipdata_->node_flush_time_;
+      const double pr = mipdata_->node_prelp_other_time_;
+      const double postbk = inEvalResidual - fl - pr;  // storeBasis+estimate+aging+compl-check
+      std::cout << "[node-profile]     in-eval-bookkeeping split: flushDomain+objlim="
+                << fl << "s (" << (1e3 * fl / n)
+                << "ms/node) symmetry+inference=" << pr << "s post-LP(store+estimate+aging+complchk)="
+                << postbk << "s (" << (1e3 * postbk / n) << "ms/node)\n";
+      const double sb = mipdata_->node_storebasis_time_;
+      const double ag = mipdata_->node_aging_time_;
+      const double es = mipdata_->node_estimate_time_;
+      std::cout << "[node-profile]       post-LP split: storeBasis=" << sb
+                << "s (" << (1e3 * sb / n) << "ms/node) performAging=" << ag
+                << "s estimate+getBasis+getObj=" << es << "s (" << (1e3 * es / n)
+                << "ms/node) complchk+fracint+other=" << (postbk - sb - ag - es)
+                << "s\n";
+      const double rc = mipdata_->node_redcost_time_;
+      std::cout << "[node-profile]       post-LP redcost-fixing block: time=" << rc
+                << "s (" << (1e3 * rc / n) << "ms/node)  yield: boundchg/node="
+                << (double(mipdata_->node_redcost_boundchg_) / n)
+                << "  infeas-prune=" << mipdata_->node_redcost_infeas_
+                << " nodes (" << (100.0 * mipdata_->node_redcost_infeas_ / n)
+                << "%)\n";
+      // Search-loop driver clocks (serial only): where the wall outside the
+      // node LP goes. eval1 = the per-queue-node evaluateNode BEFORE the dive
+      // (redundant re-solve of the freshly installed node); theDive = the
+      // dive() loop (evaluateNode+branch chain); sepa = node cut separation +
+      // storeBasis + basis-consistency; prune/plunge/heur as named.
+      const double dq = mipdata_->drv_queue_time_;
+      const double ds = mipdata_->drv_sepa_time_;
+      const double dp = mipdata_->drv_prune_time_;
+      const double dpl = mipdata_->drv_plunge_time_;
+      const double driverSum = dq + ds + dp + dpl;
+      std::cout << "[node-profile]   SEARCH-LOOP segments(s): queue-pop/push="
+                << dq << " sepa+storeBasis=" << ds << " prune+backtrack=" << dp
+                << " backtrackPlunge=" << dpl << "  (sum=" << driverSum << "s, "
+                << (1e3 * driverSum / n) << "ms/node)\n";
+      std::cout << "[node-profile]     sepa+storeBasis breakdown: separate()="
+                << mipdata_->drv_sepa_separate_time_
+                << "s storeBasis+consistency="
+                << mipdata_->drv_sepa_basis_time_ << "s\n";
+    }
     const int64_t cc = mipdata_->compl_prop_calls_;
     if (cc)
       std::cout << "[node-profile]   of which compl-propagate: "

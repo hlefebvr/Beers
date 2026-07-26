@@ -1437,9 +1437,43 @@ class Highs {
   HighsStatus calledOptimizeModel();
   // Used in MIP solver as minimal LP solve
   HighsStatus optimizeLp();
+  // Resident node-LP fast lane (bilevel MIP): for a warm, unscaled re-solve
+  // from a resident simplex basis, skip calledOptimizeModel's per-call
+  // preamble (handleInfCost / exactResizeModel / completeSolution /
+  // infeasibleBoundsOk / presolve+basis decision -- none apply to a warm
+  // bounds-only node re-solve) and drive callSolveLp directly.  Falls back to
+  // calledOptimizeModel() whenever any precondition is unmet, so it is always
+  // safe to call.
+  HighsStatus optimizeLpNodeWarmFast();
+
+  // Leaner warm node-LP re-solve (opt-in via HBS_LEAN_RESOLVE): for a warm,
+  // unscaled re-solve with NO scale factors at all, replicate only the
+  // unscaled branch of solveLpSimplex inline (moveLp + ekk.solve() + copyout),
+  // bypassing the diffuse per-call bookkeeping of solveLp / solveLpSimplex
+  // setup+teardown and returnFromOptimizeModel.  Falls back to
+  // optimizeLpNodeWarmFast() whenever any precondition is unmet, so it is
+  // always safe to call.  Populates exactly the state HighsLpRelaxation reads.
+  HighsStatus optimizeLpNodeLean();
+
+  // Leaner warm node-LP re-solve for the DEFAULT SCALED config (opt-in via
+  // HBS_LEAN_RESOLVE): for a warm node re-solve that meets optimizeLpNodeWarmFast's
+  // preconditions but has scale factors (so the inline unscaled path of
+  // optimizeLpNodeLean() cannot fire), call solveLpSimplex(solver_object)
+  // DIRECTLY -- reusing its correct scaled+refine handling unchanged -- and
+  // bypass only the outer wrapper (callSolveLp / solveLp indirection and
+  // returnFromOptimizeModel postamble).  Bit-identical to the default scaled
+  // path.  Falls back to optimizeLpNodeWarmFast() whenever any precondition is
+  // unmet, so it is always safe to call.
+  HighsStatus optimizeLpNodeLeanScaled();
 
   const HighsSimplexStats& getSimplexStats() const {
     return ekk_instance_.getSimplexStats();
+  }
+  // Adaptive frozen-randvec guard: latch off frozen tie-break reuse on this
+  // instance's resident simplex solver (see HighsLpRelaxation::run).
+  void disableFrozenRandvec() { ekk_instance_.disableFrozenRandvec(); }
+  bool frozenRandvecLatchedOff() const {
+    return ekk_instance_.frozenRandvecLatchedOff();
   }
   void reportSimplexStats(FILE* file) const {
     ekk_instance_.reportSimplexStats(file);

@@ -22,6 +22,12 @@ class HighsLpSolverObject;
 
 class HEkk {
  public:
+  // Latch off frozen-randvec reuse for the rest of this instance's life (the
+  // adaptive guard, driven from the node-LP layer, calls this once a run of
+  // warm re-solves shows the frozen tie-break sequence is pathological).
+  void disableFrozenRandvec() { freeze_randvec_latched_off_ = true; }
+  bool frozenRandvecLatchedOff() const { return freeze_randvec_latched_off_; }
+
   HEkk()
       : callback_(nullptr),
         options_(nullptr),
@@ -263,6 +269,27 @@ class HEkk {
 
   HighsInt previous_iteration_cycling_detected;
 
+  // Adaptive frozen-randvec guard (see initialiseSimplexLpRandomVectors and
+  // returnFromSolve).  Freezing the simplex tie-break vectors across warm node
+  // re-solves saves per-call regeneration but is not bit-identical, and on some
+  // instances the frozen sequence induces degenerate warm re-solves (iteration
+  // count blows up ~100x).  We watch the simplex iteration count on exactly the
+  // solves that reused the frozen vectors; if the windowed mean crosses a
+  // threshold we latch freezing off for the rest of this HEkk's life
+  // (regenerate every call == safe baseline).  A false trip only costs
+  // regeneration overhead, a missed blow-up costs ~13x, so the trip is biased
+  // aggressive on purpose.
+  static constexpr HighsInt kFreezeGuardWindow = 32;
+  static constexpr HighsInt kFreezeGuardMinSamples = 16;
+  static constexpr HighsInt kFreezeGuardIterMean = 24;
+  bool froze_randvec_this_solve_ = false;
+  bool freeze_randvec_latched_off_ = false;
+  HighsInt freeze_guard_iter_at_entry_ = 0;
+  HighsInt freeze_guard_iters_[kFreezeGuardWindow] = {0};
+  HighsInt freeze_guard_pos_ = 0;
+  HighsInt freeze_guard_count_ = 0;
+  int64_t freeze_guard_sum_ = 0;
+
   bool solve_bailout_;
   bool called_return_from_solve_;
   SimplexAlgorithm exit_algorithm_;
@@ -366,6 +393,51 @@ class HEkk {
   void fullPrice(const HVector& full_col, HVector& full_row);
   void computePrimal();
   void computeDual();
+  // Dense small-LP warm-restart kernel (HEkkDenseResolve.cpp). Step 2:
+  // full dual-simplex pivot loop computed on scratch, stashed, and compared to
+  // the full solve AFTER it completes (denseShadowCompare). Still never commits.
+  bool denseKernelApplicable() const;
+  int denseNodeResolveShadow();
+  void denseShadowCompare();
+
+  // Kernel result stash for post-solve shadow comparison. Populated by
+  // denseNodeResolveShadow() (which runs BEFORE the full solve), consumed by
+  // denseShadowCompare() (which runs AFTER, once info_ holds the full answer).
+  bool dense_shadow_pending_ = false;
+  int dense_shadow_status_ = 0;       // kernel status (see HEkkDenseResolve.cpp)
+  double dense_shadow_obj_ = 0.0;     // kernel objective at OPTIMAL
+  int dense_shadow_pivots_ = 0;       // kernel pivot count
+  double dense_shadow_pinf_ = 0.0;    // kernel final max primal infeasibility
+  double dense_shadow_dinf_ = 0.0;    // kernel final max dual infeasibility
+  double dense_shadow_gap_ = 0.0;     // kernel final complementary-slackness gap
+  vector<double> dense_shadow_colvalue_;  // kernel structural primal
+  // STEP 4 commit mode: when dense_commit_mode_ is set by the HEkk::solve hook
+  // (env HBS_DENSE_KERNEL_COMMIT), a kernel SUCCESS writes its result back into
+  // basis_/info_/model_status_ and sets dense_committed_, so the hook returns
+  // kOk and the full solver is skipped. On any bail dense_committed_ stays false
+  // and the full solver runs from the untouched warm state. In shadow mode
+  // (dense_commit_mode_ false) the kernel never writes back (unchanged step-2).
+  bool dense_commit_mode_ = false;
+  bool dense_committed_ = false;
+
+  // STEP 5a: persistent, basis-tagged dense B^{-1} cache. In DFS B&B a child
+  // node inherits the parent's basis set (only bounds change), so B^{-1} is
+  // bit-for-bit identical parent->child (design_numerics.md §2.1). Caching it
+  // lets consecutive fired nodes SKIP the O(m^3) Gauss-Jordan re-inversion.
+  //   dense_binv_cache_ : the m*m inverse, SAME column-major layout as the
+  //                       kernel's working Binv (Binv[i + k*m] = (B^-1)_{i,k}).
+  //   dense_binv_basis_ : the basicIndex_ this cache was built for = its
+  //                       VALIDITY TAG. Reuse only when the current node's
+  //                       basicIndex EXACTLY equals this tag.
+  //   dense_binv_valid_ : slot holds a usable inverse.
+  // Soundness: reuse is gated by an exact element-wise tag compare AND an
+  // always-on entry cross-check (xB from cached Binv vs info_.baseValue_,
+  // which HiGHS's initialiseForSolve re-factored INDEPENDENTLY this node). A
+  // stale/drifted cache is caught by that cross-check and rebuilt. Single slot
+  // (last basis); no LRU until measured to underperform.
+  std::vector<double> dense_binv_cache_;
+  std::vector<HighsInt> dense_binv_basis_;
+  bool dense_binv_valid_ = false;
   double computeDualForTableauColumn(const HighsInt iVar,
                                      const HVector& tableau_column) const;
   bool reinvertOnNumericalTrouble(const std::string method_name,

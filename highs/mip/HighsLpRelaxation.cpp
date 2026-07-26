@@ -199,18 +199,36 @@ HighsLpRelaxation::HighsLpRelaxation(const HighsMipSolver& mipsolver)
   // Forward the simplex tuning options to the node LP solver: they are
   // set on the MIP-level Highs instance, which otherwise only passes
   // logging, seed and tolerances through.
-  lpsolver.setOptionValue(
-      "simplex_dual_edge_weight_strategy",
-      mipsolver.options_mip_->simplex_dual_edge_weight_strategy);
-  lpsolver.setOptionValue(
-      "dual_simplex_cost_perturbation_multiplier",
-      mipsolver.options_mip_->dual_simplex_cost_perturbation_multiplier);
+  // EXPERIMENT: HBS_NODE_EDGEWT overrides the node-LP dual edge-weight strategy
+  // (-1 Choose / 0 Dantzig / 1 Devex / 2 Steepest).  Steepest-edge weight
+  // maintenance is costly on tiny warm re-solves; Devex/Dantzig may be cheaper.
+  {
+    const char* ew = std::getenv("HBS_NODE_EDGEWT");
+    lpsolver.setOptionValue(
+        "simplex_dual_edge_weight_strategy",
+        ew ? std::atoi(ew)
+           : mipsolver.options_mip_->simplex_dual_edge_weight_strategy);
+  }
+  // EXPERIMENT: warm B&B node re-solves start from a near-optimal parent basis;
+  // cost perturbation then costs extra cleanup pivots.  HBS_NODE_NO_PERTURB=1
+  // disables it for the node LP to measure the iterations/node effect.
+  {
+    const char* np = std::getenv("HBS_NODE_NO_PERTURB");
+    lpsolver.setOptionValue(
+        "dual_simplex_cost_perturbation_multiplier",
+        (np && std::atoi(np) != 0)
+            ? 0.0
+            : mipsolver.options_mip_->dual_simplex_cost_perturbation_multiplier);
+  }
   lpsolver.setOptionValue("simplex_price_strategy",
                           mipsolver.options_mip_->simplex_price_strategy);
   lpsolver.setOptionValue("simplex_update_limit",
                           mipsolver.options_mip_->simplex_update_limit);
-  lpsolver.setOptionValue("simplex_scale_strategy",
-                          mipsolver.options_mip_->simplex_scale_strategy);
+  // Do NOT let the MIP-level scale strategy clobber the HIGHS_MIP_LP_NO_SCALING
+  // override applied above; only forward it when no-scaling wasn't requested.
+  if (!std::getenv("HIGHS_MIP_LP_NO_SCALING"))
+    lpsolver.setOptionValue("simplex_scale_strategy",
+                            mipsolver.options_mip_->simplex_scale_strategy);
   // Set primal feasibility tolerance for LP solves according to
   // mip_feasibility_tolerance, and smaller tolerance for dual
   // feasibility
@@ -1650,7 +1668,25 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
       mipsolver.profiling_->setSubMip(profiling_submip);
       mipsolver.profiling_->solveCall("LP2", mipsolver.submip);
     }
-    callstatus = lpsolver.optimizeLp();
+    static const bool _slvprof = std::getenv("HBS_NODE_PROFILE") != nullptr;
+    // Resident node-LP fast lane: default ON (bit-identical + self-guarding);
+    // opt out with HBS_NO_RESIDENT_LP for A/B.
+    static const bool _resident = std::getenv("HBS_NO_RESIDENT_LP") == nullptr;
+    // Leaner node-LP lane (opt-in, default OFF -> behaves exactly as today):
+    // bypass the solveLp/returnFromOptimizeModel wrapper on warm unscaled
+    // re-solves.  Self-guarding: falls back to warm-fast if any precondition
+    // is unmet.
+    static const bool _lean = std::getenv("HBS_LEAN_RESOLVE") != nullptr;
+    const double _ts = (_slvprof && node_resolve_active_) ? mipsolver.timer_.read() : 0.0;
+    // Resident node-LP fast lane: only for genuine node re-solves (not root /
+    // heuristic / probe), where the LP is warm and unscaled.
+    if (_resident && node_resolve_active_)
+      callstatus = _lean ? lpsolver.optimizeLpNodeLean()
+                         : lpsolver.optimizeLpNodeWarmFast();
+    else
+      callstatus = lpsolver.optimizeLp();
+    if (_slvprof && node_resolve_active_)
+      mipsolver.mipdata_->node_lp_solve_time_ += mipsolver.timer_.read() - _ts;
   }
   // Revert the value of lpsolver.options_.solver unconditionally: the
   // IPM-failure path above may have switched it to simplex mid-call.
@@ -1666,6 +1702,40 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
   if (use_simplex) {
     itercount = std::max(HighsInt{0}, info.simplex_iteration_count);
     numlpiters += itercount;
+
+    // Adaptive frozen-randvec guard: this is a warm node re-solve on the
+    // resident simplex solver, so itercount is a direct sample of whether the
+    // frozen tie-break sequence is healthy (warm re-solves terminate in ~0
+    // iters) or pathological (blown up to tens/hundreds).  Feed a windowed
+    // mean; once it crosses the threshold, tell the solver to stop freezing for
+    // the rest of the solve (regenerate every call == safe baseline).
+    // HBS_NO_FROZEN_RANDVEC (freezing disabled outright) and HBS_FREEZE_NOGUARD
+    // (freezing on, guard off) both make this a no-op via the solver-side gate.
+    // Stop sampling once freezing is already off on this solver (e.g. latched
+    // by the HEkk-level backstop from a lower-level LP solve): those samples
+    // measure regenerated, not frozen, vectors and would only pollute the
+    // window.
+    if (node_resolve_active_ && !freeze_guard_latched_ &&
+        !lpsolver.frozenRandvecLatchedOff()) {
+      freeze_guard_sum_ -= freeze_guard_iters_[freeze_guard_pos_];
+      freeze_guard_iters_[freeze_guard_pos_] = itercount;
+      freeze_guard_sum_ += itercount;
+      freeze_guard_pos_ = (freeze_guard_pos_ + 1) % kFreezeGuardWindow;
+      if (freeze_guard_count_ < kFreezeGuardWindow) ++freeze_guard_count_;
+      static const bool _freeze_noguard =
+          std::getenv("HBS_FREEZE_NOGUARD") != nullptr;
+      if (!_freeze_noguard && freeze_guard_count_ >= kFreezeGuardMinSamples &&
+          freeze_guard_sum_ >
+              static_cast<int64_t>(kFreezeGuardIterMean) * freeze_guard_count_) {
+        freeze_guard_latched_ = true;
+        lpsolver.disableFrozenRandvec();
+        if (std::getenv("HBS_FREEZE_DEBUG"))
+          fprintf(stderr,
+                  "[freeze-guard/relax] LATCH OFF: count=%d mean=%.1f\n",
+                  (int)freeze_guard_count_,
+                  double(freeze_guard_sum_) / freeze_guard_count_);
+      }
+    }
   }
 
   if (callstatus == HighsStatus::kError) {
@@ -1887,11 +1957,28 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
 HighsLpRelaxation::Status HighsLpRelaxation::resolveLp(HighsDomain* domain) {
   fractionalints.clear();
 
+  static const bool _lpsubprof = std::getenv("HBS_NODE_PROFILE") != nullptr;
   bool solveagain;
   do {
     solveagain = false;
-    if (domain) flushDomain(*domain);
-    status = run();
+    if (domain) {
+      const double _tf = _lpsubprof ? mipsolver.timer_.read() : 0.0;
+      flushDomain(*domain);
+      if (_lpsubprof)
+        mipsolver.mipdata_->node_lp_flush_time_ += mipsolver.timer_.read() - _tf;
+    }
+    // Mark this as a genuine node re-solve for the duration of run() (drives
+    // the resident fast lane and the frozen-randvec guard).  RAII-scoped so a
+    // throw out of run() cannot leave the flag set and poison the next
+    // resolveLp() call.
+    {
+      struct NodeResolveScope {
+        bool& flag;
+        explicit NodeResolveScope(bool& f) : flag(f) { flag = true; }
+        ~NodeResolveScope() { flag = false; }
+      } _node_resolve_scope(node_resolve_active_);
+      status = run();
+    }
 
     switch (status) {
       case Status::kUnscaledInfeasible:
