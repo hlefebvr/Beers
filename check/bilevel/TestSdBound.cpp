@@ -8,7 +8,7 @@
 ///
 ///         (strong duality itself), and repeating the dual solve with the
 ///         cap-row multipliers' certified analytic bound (h_v <= M_v,
-///         strategy_cuts::analytic_interfire_bounds) vs. left unbounded must
+///         gated_network::reachability_bounds) vs. left unbounded must
 ///         give the SAME dual optimum -- this is exactly what certifies that
 ///         M_v is a valid bound (not merely a bound that happens not to
 ///         bind on some point).
@@ -65,7 +65,7 @@ namespace
   using Index        = int;
   using InstanceData = highs::bilevel::util::InstanceData<double, int, int>;
   using ModelBuilder  = highs::bilevel::util::ModelBuilder;
-  using Consensus     = highs::bilevel::core::strategy_cuts::Consensus;
+  using Consensus     = highs::bilevel::core::gated_network::Consensus;
   namespace hgs = highs::bilevel::util;
 
   // Follower primal LP value with the leader columns in y_col_of fixed to
@@ -188,7 +188,7 @@ main(int argc, char** argv)
       hgs::hgs_init(hpr);
       hgs::hgs_param(hpr, hgs::SolverIntParam::OUTPUT_FLAG, 0, false);
       ModelBuilder::hpr(hpr, data);
-      S = highs::bilevel::core::strategy_cuts::detect(hpr, data);
+      S = highs::bilevel::core::gated_network::detect(hpr, data);
     }
   catch (const highs::bilevel::util::DefaultException& e)
     {
@@ -198,8 +198,8 @@ main(int argc, char** argv)
   check(S.ok, "instance matches the strict inter-fire structural fingerprint");
   if (!S.ok) return failures ? 1 : 0;
 
-  const std::vector<int> M = highs::bilevel::core::strategy_cuts::analytic_interfire_bounds(S);
-  const Real Phi = highs::bilevel::core::strategy_cuts::find_leader_budget_row(data, S);
+  const std::vector<int> M = highs::bilevel::core::gated_network::reachability_bounds(S);
+  const Real Phi = highs::bilevel::core::gated_network::find_leader_budget_row(data, S);
   check(Phi >= 0, "leader budget row (sum y <= Phi) located");
   if (Phi < 0) return failures ? 1 : 0;
 

@@ -793,17 +793,17 @@ namespace highs::bilevel
         enable_sd_exact_mode();
       }
 
-      // Memoized structural-fingerprint accessor: strategy_cuts::detect() is
+      // Memoized structural-fingerprint accessor: gated_network::detect() is
       // not free (scans the LL block), so compute it once per instance and
       // share it across enable_leader_branching_if_certified(),
       // enable_sd_exact_mode(), and setup_lazy_sd_projected()'s HBS_SD_CUT
       // wiring.
-      const strategy_cuts::Consensus&
+      const gated_network::Consensus&
       consensus()
       {
         if (!consensus_computed_)
           {
-            consensus_ = strategy_cuts::detect(model_, data_);
+            consensus_ = gated_network::detect(model_, data_);
             consensus_computed_ = true;
           }
         return consensus_;
@@ -835,7 +835,7 @@ namespace highs::bilevel
         if (!e || std::atoi(e) == 0) return;
         if (!leader_binarization_certified()) return;
         if (!data_.zero_sum_interdiction_certificate().ok) return;
-        auto provider = ::highs::bilevel::core::select_dual_bound_provider(consensus());
+        auto provider = ::highs::bilevel::core::select_reachability_provider(consensus());
         if (!provider->certified()) return;
         add_exact_sd_row(*provider);
         binarize_linking_vars();
@@ -902,7 +902,7 @@ namespace highs::bilevel
         // was a latent bug (masked in every tested instance because Lambda
         // is always small relative to num_linking_variables, so the guard
         // trivially passed either way).
-        const double Phi = strategy_cuts::find_leader_budget_row(data_, S);
+        const double Phi = gated_network::find_leader_budget_row(data_, S);
         if (Phi < 0.0 || Phi > data_.num_linking_variables) return false;
         return true;
       }
@@ -1765,7 +1765,7 @@ namespace highs::bilevel
           const char* sdcut = std::getenv("HBS_SD_CUT");
           if (sdcut && std::atoi(sdcut) != 0)
             {
-              auto provider = ::highs::bilevel::core::select_dual_bound_provider(consensus());
+              auto provider = ::highs::bilevel::core::select_reachability_provider(consensus());
               if (provider->certified())
                 {
                   Index li = 0;
@@ -5518,7 +5518,7 @@ namespace highs::bilevel
       // interface); see ~KktReformulation.
       std::shared_ptr<SdExprBoundRefiner> sd_refiner_;
 
-      strategy_cuts::Consensus consensus_;
+      gated_network::Consensus consensus_;
       bool consensus_computed_ = false;
       bool leader_branching_enabled_ = false;
 
