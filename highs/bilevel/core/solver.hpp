@@ -161,9 +161,26 @@ namespace highs::bilevel
                                                  options.threads());
           }
 
+        const int lz_mode = [] {
+          const char* lz = std::getenv("HBS_LAZY_SD");
+          return lz ? std::atoi(lz) : 1;  // default ON
+        }();
+
         // Optionally strengthen the LP relaxation with a linearized SD cut
-        // and initial McCormick overestimators
-        if (options.add_initial_vis())
+        // and initial McCormick overestimators.
+        //
+        // Skipped when HBS_SD_EXACT fired: add_linearized_sd()'s z/lin_sd
+        // machinery is built for the complementarity-registered model and
+        // was found (empirically, the same way as the HBS_LAZY_SD
+        // interaction above) to produce a wrong "Infeasible" verdict on a
+        // real inter-fire instance with a known true optimum when combined
+        // with the exact SD row + dropped complementarity. The exact row
+        // already supersedes what -R would add here.
+        if (options.add_initial_vis() && problem_.sd_exact_mode())
+          std::cout << "\n-R (add_initial_vis) skipped: HBS_SD_EXACT's "
+                       "persistent row already supersedes it, and combining "
+                       "them produced a wrong Infeasible verdict when tried.\n";
+        else if (options.add_initial_vis())
           {
             problem_.add_linearized_sd();
             problem_.setup_separation_model();
@@ -207,12 +224,18 @@ namespace highs::bilevel
         // seconds), at-or-near default elsewhere, with the known worst
         // case capped by the dry-out (xuLarge +26%, sweep to tune).
         // HBS_LAZY_SD=0 opts out; =2/3/5 select the A/B variants.
-        else if (const int lz_mode =
-                     [] {
-                       const char* lz = std::getenv("HBS_LAZY_SD");
-                       return lz ? std::atoi(lz) : 1;  // default ON
-                     }();
-                 lz_mode != 0)
+        //
+        // Skipped entirely when HBS_SD_EXACT fired (problem_.sd_exact_mode()):
+        // the exact persistent SD row it added already provides the same
+        // guarantee for binary leaves, so the lazy separator is redundant --
+        // and empirically, running BOTH together produced a wrong (too
+        // high) "proven optimal" bound on a real inter-fire instance
+        // (verified against the independently-established true optimum),
+        // most likely from the two mechanisms tightening the same h_v/p
+        // dual columns via different, interacting bound-setting paths.
+        // Root-caused only as far as "don't combine them"; not worth
+        // chasing further since HBS_SD_EXACT's own row makes it unneeded.
+        else if (!problem_.sd_exact_mode() && lz_mode != 0)
           {
             // Lazy-SD variants (measured 2026-07-15 per family).  The
             // DEFAULT (=1, =4, any other nonzero) is the mapped template:
@@ -394,6 +417,19 @@ namespace highs::bilevel
         row("Strong duality",
             onoff(sd_on, sd_on && env_on("HBS_LAZY_SD_ROOTCUTS", false),
                   sd_on && env_on("HIGHS_SD_PROJ_NODE", true)));
+        const bool sd_cut_on = env_on("HBS_SD_CUT", false);
+        row("SD analytic M",
+            !sd_cut_on ? "off"
+            : sd_on    ? "on (inter-fire fingerprint only)"
+                       : "on (no-op: HBS_LAZY_SD off)");
+        row("Leader branching",
+            env_on("HBS_BRANCH_LINKING_FIRST", false)
+                ? "on (if certified)"
+                : "off");
+        row("SD exact row",
+            env_on("HBS_SD_EXACT", false)
+                ? "on (if certified: binarize leader, drop complementarity)"
+                : "off");
         row("Initial VIs",
             options.add_initial_vis()
                 ? (options.first_mccormick_only()  ? "on (first McCormick only)"

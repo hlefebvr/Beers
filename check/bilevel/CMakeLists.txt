@@ -126,4 +126,96 @@ if(BUILD_BILEVEL)
     NAME hbs_unit_ll_presolve_signs
     COMMAND hbs-test-ll-presolve "${HBS_INSTANCE_ROOT}/synthetic/synth_signs"
   )
+
+  # ---------------------------------------------------------------------------
+  # Strong-duality (SD) bounding work: HBS_SD_CUT / HBS_BRANCH_LINKING_FIRST /
+  # HBS_SD_EXACT (highs/bilevel/core/dual_bound_provider.hpp's
+  # DualBoundProvider interface, wired into highs/bilevel/core/
+  # kkt_reformulation.hpp's setup_lazy_sd_projected / add_exact_sd_row /
+  # enable_leader_branching_if_certified). All three flags run through the
+  # single highs-bilevel binary -- no separate reference solver.
+  # ---------------------------------------------------------------------------
+
+  # Unit test: strong duality (primal==dual) + M-validity, on real inter-fire
+  # instances. This family is not vendored in check/bilevel/instances (391
+  # tree*/rndgraph* files live in the sibling BOBILib checkout); point
+  # HBS_BOBILIB_DIR at it to register the test, else skip with a note.
+  set(HBS_BOBILIB_DIR "$ENV{HBS_BOBILIB_DIR}" CACHE PATH
+      "Path to the sibling bobilib checkout (network-interdiction/inter-fire/*)")
+  if(HBS_BOBILIB_DIR STREQUAL "")
+    set(HBS_BOBILIB_DIR "$ENV{HOME}/repositories/bobilib")
+  endif()
+  set(HBS_INTERFIRE_DIR "${HBS_BOBILIB_DIR}/network-interdiction/inter-fire")
+
+  add_executable(hbs-test-sd-bound TestSdBound.cpp)
+  target_link_libraries(hbs-test-sd-bound PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(hbs-test-sd-bound PRIVATE cxx_std_17)
+  set_target_properties(hbs-test-sd-bound PROPERTIES UNITY_BUILD OFF)
+
+  if(EXISTS "${HBS_INTERFIRE_DIR}/tree-25_1-3-3_001.aux")
+    add_test(
+      NAME hbs_unit_sd_bound_tree25
+      COMMAND hbs-test-sd-bound "${HBS_INTERFIRE_DIR}/tree-25_1-3-3_001" 100
+    )
+    add_test(
+      NAME hbs_unit_sd_bound_rndgraph25
+      COMMAND hbs-test-sd-bound "${HBS_INTERFIRE_DIR}/rndgraph-25_1-3-3_002" 100
+    )
+  else()
+    message(STATUS
+      "Bilevel CTest: inter-fire instances not found under ${HBS_INTERFIRE_DIR} "
+      "(set HBS_BOBILIB_DIR); skipping hbs_unit_sd_bound_* tests")
+  endif()
+
+  # Brute force (brief Section 6, test 2): small hand-built synthetic
+  # instance (n<=15), enumerate every binary leader assignment, and check
+  # the real B&C solver (both sd_cut+branch_linking_first and the exact
+  # HBS_SD_EXACT row) reproduces the enumerated optimum. See
+  # TestSdBruteForce.cpp for the instance derivation.
+  add_executable(hbs-test-sd-bruteforce TestSdBruteForce.cpp)
+  target_link_libraries(hbs-test-sd-bruteforce PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(hbs-test-sd-bruteforce PRIVATE cxx_std_17)
+  set_target_properties(hbs-test-sd-bruteforce PROPERTIES UNITY_BUILD OFF)
+  add_test(
+    NAME hbs_unit_sd_bruteforce
+    COMMAND hbs-test-sd-bruteforce
+            "${HBS_INSTANCE_ROOT}/synthetic/synth_sdbrute"
+            "$<TARGET_FILE:highs-bilevel-bin>"
+  )
+
+  # Bound-report sweep (brief Section 6 test 5 / Section 8 deliverable):
+  # long-running (up to 600s x N configs x ~72 instances), excluded from the
+  # default `ctest` run via LABELS long -- run explicitly with
+  # `ctest -L long` or the CI's dedicated long-test job.
+  if(Python3_Interpreter_FOUND AND EXISTS "${HBS_INTERFIRE_DIR}/tree-25_1-3-3_001.aux")
+    add_test(
+      NAME hbs_bound_report_smoke
+      COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/bound_report.py"
+              --instance-dir          "${HBS_INTERFIRE_DIR}"
+              --highs-bilevel-bin     "$<TARGET_FILE:highs-bilevel-bin>"
+              --time-limit 30 --early-time-limit 3 --parallel 2 --limit 4
+              --out    "${CMAKE_CURRENT_BINARY_DIR}/bound_report_smoke.csv"
+              --summary "${CMAKE_CURRENT_BINARY_DIR}/bound_report_smoke.md"
+    )
+    set_tests_properties(hbs_bound_report_smoke PROPERTIES LABELS long)
+  endif()
+
+  # ---------------------------------------------------------------------------
+  # Regression: flags off => identical to today. Explicitly re-asserts the
+  # SD-bounding flags' defaults across the existing vendored instance subset
+  # (no new instances needed) so a future default-flip cannot silently
+  # change behavior without this test catching it.
+  # ---------------------------------------------------------------------------
+  macro(add_hbs_test_sdoff TEST_NAME INSTANCE_RELPATH TIME_LIMIT)
+    _hbs_test("${TEST_NAME}" "${INSTANCE_RELPATH}" ${TIME_LIMIT} "_sdoff")
+  endmacro()
+  add_hbs_test_sdoff(hbs_T1-6-2            "benchmark-pure-integer/T1-6-2"            60)
+  add_hbs_test_sdoff(hbs_hp1.dat-100       "benchmark-interdiction/hp1.dat-100"      60)
+  add_hbs_test_sdoff(hbs_interdiction55-10 "benchmark-interdiction/interdiction55-10" 60)
+  set_tests_properties(
+    hbs_T1-6-2_sdoff_highs_bnb
+    hbs_hp1.dat-100_sdoff_highs_bnb
+    hbs_interdiction55-10_sdoff_highs_bnb
+    PROPERTIES ENVIRONMENT "HBS_SD_CUT=0;HBS_BRANCH_LINKING_FIRST=0;HBS_SD_EXACT=0"
+  )
 endif()

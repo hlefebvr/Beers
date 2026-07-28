@@ -152,6 +152,68 @@ namespace highs::bilevel
        *  instance is a binary interdiction, best solved as such (-r mip-lp /
        *  enumeration) rather than as a general LPCC.
        */
+      /**
+       *  @brief  Zero-sum ("implied-binary") interdiction certificate: leader
+       *          enters the follower only via the RHS (C present, B empty),
+       *          the LL objective has no leader term, and the leader
+       *          objective on the follower (du) is a positive multiple of
+       *          the follower objective (dl) -- see report_structure()'s
+       *          docstring for the full derivation. Factored out of
+       *          report_structure() (which only printed it) so it can also
+       *          gate KktReformulation::enable_sd_exact_mode() (HBS_SD_EXACT):
+       *          dropping complementarity is only sound when the leader's
+       *          own objective actually correlates with minimizing the
+       *          follower's value, which is exactly this certificate --
+       *          the inter-fire structural fingerprint alone (LL rows only)
+       *          says nothing about the leader's objective and does not
+       *          imply it.
+       */
+      struct ZeroSumCertificate
+      {
+        bool ul_pure_leader   = false;
+        bool has_coupling     = false;
+        bool ll_obj_no_leader = false;
+        bool zero_sum         = false;
+        bool ok               = false;  // AND of the four conditions above
+      };
+
+      ZeroSumCertificate
+      zero_sum_interdiction_certificate() const
+      {
+        ZeroSumCertificate cert;
+        std::set<Index> leadvars;
+        for (Count p = 0; p < A.num_nonzeros(); ++p) leadvars.insert(A.col(p));
+        for (Count p = 0; p < C.num_nonzeros(); ++p) leadvars.insert(C.col(p));
+
+        cert.ul_pure_leader = (B.num_nonzeros() == 0);
+        cert.has_coupling   = (C.num_nonzeros() > 0);
+        cert.ll_obj_no_leader = true;
+        for (Count p = 0; p < dl.num_nonzeros(); ++p)
+          if (leadvars.count(dl.index(p))) { cert.ll_obj_no_leader = false; break; }
+
+        // zero-sum: leader objective on follower (du) is a positive multiple
+        // of the follower objective (dl); with the leader minimizing and
+        // follower maximizing, this means the leader minimizes the
+        // follower's value.
+        std::map<Index, Real> dlmap;
+        for (Count p = 0; p < dl.num_nonzeros(); ++p) dlmap[dl.index(p)] = dl.value(p);
+        cert.zero_sum = (du.num_nonzeros() > 0);
+        Real ratio = Real(0); bool have_ratio = false;
+        for (Count p = 0; cert.zero_sum && p < du.num_nonzeros(); ++p)
+          {
+            auto it = dlmap.find(du.index(p));
+            if (it == dlmap.end() || it->second == Real(0)) { cert.zero_sum = false; break; }
+            const Real r = du.value(p) / it->second;
+            if (!have_ratio) { ratio = r; have_ratio = true; }
+            else if (std::fabs(r - ratio) > Real(1e-9)) { cert.zero_sum = false; }
+          }
+        if (cert.zero_sum && ratio <= Real(0)) cert.zero_sum = false;
+
+        cert.ok = cert.ul_pure_leader && cert.has_coupling &&
+                  cert.ll_obj_no_leader && cert.zero_sum;
+        return cert;
+      }
+
       // ul_relaxed / ll_relaxed: whether that level's integrality is dropped in
       // the single-level reformulation actually solved (LP-LP relaxes both;
       // MIP-LP keeps the upper level integer, relaxes the lower level).
@@ -212,35 +274,13 @@ namespace highs::bilevel
                   << (int) ul_num_primal_vars << " leader vars, "
                   << (int) C_ulvars.size() << " coupled into LL)\n";
 
-        const bool ul_pure_leader = (B.num_nonzeros() == 0);
-        const bool has_coupling   = (C.num_nonzeros() > 0);
-        bool ll_obj_no_leader = true;
-        for (Count p = 0; p < dl.num_nonzeros(); ++p)
-          if (leadvars.count(dl.index(p))) { ll_obj_no_leader = false; break; }
-        // zero-sum: leader objective on follower (du) is a positive multiple of
-        // the follower objective (dl); with the leader minimizing and follower
-        // maximizing, this means the leader minimizes the follower's value.
-        std::map<Index, Real> dlmap;
-        for (Count p = 0; p < dl.num_nonzeros(); ++p) dlmap[dl.index(p)] = dl.value(p);
-        bool zero_sum = (du.num_nonzeros() > 0);
-        Real ratio = Real(0); bool have_ratio = false;
-        for (Count p = 0; zero_sum && p < du.num_nonzeros(); ++p)
-          {
-            auto it = dlmap.find(du.index(p));
-            if (it == dlmap.end() || it->second == Real(0)) { zero_sum = false; break; }
-            const Real r = du.value(p) / it->second;
-            if (!have_ratio) { ratio = r; have_ratio = true; }
-            else if (std::fabs(r - ratio) > Real(1e-9)) { zero_sum = false; }
-          }
-        if (zero_sum && ratio <= Real(0)) zero_sum = false;
-
-        const bool candidate = ul_pure_leader && has_coupling && ll_obj_no_leader && zero_sum;
-        std::cout << "[structure] implied-binary interdiction: " << (candidate ? "YES" : "no")
-                  << "  (UL-pure-leader=" << (int) ul_pure_leader
-                  << " leader->follower-coupling=" << (int) has_coupling
-                  << " LLobj-no-leader=" << (int) ll_obj_no_leader
-                  << " zero-sum-obj=" << (int) zero_sum << ")\n";
-        if (candidate)
+        const ZeroSumCertificate cert = zero_sum_interdiction_certificate();
+        std::cout << "[structure] implied-binary interdiction: " << (cert.ok ? "YES" : "no")
+                  << "  (UL-pure-leader=" << (int) cert.ul_pure_leader
+                  << " leader->follower-coupling=" << (int) cert.has_coupling
+                  << " LLobj-no-leader=" << (int) cert.ll_obj_no_leader
+                  << " zero-sum-obj=" << (int) cert.zero_sum << ")\n";
+        if (cert.ok)
           std::cout << "[structure] -> leader optimum is at an integral vertex; "
                        "solvable as binary interdiction (-r mip-lp) not general LPCC\n";
       }

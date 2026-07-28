@@ -58,6 +58,7 @@
 #include <bilevel/core/ll_presolve.hpp>
 #include <bilevel/core/ul_presolve.hpp>
 #include <bilevel/core/strategy_cuts.hpp>
+#include <bilevel/core/dual_bound_provider.hpp>
 #include <bilevel/core/bilevel_greedy.hpp>
 #include <bilevel/core/bilevel_rounding.hpp>
 #include <bilevel/core/bilevel_fj.hpp>
@@ -780,6 +781,266 @@ namespace highs::bilevel
         // finite lambda/mu upper bounds onto the KKT model (master-valid;
         // feeds McCormick/OBBT/SD/Balas).  HBS_LAMBDA_FBBT=off disables.
         ll_presolve_.lambda_fbbt_commit(model_, data_, first_dual_var_idx_);
+        // HBS_BRANCH_LINKING_FIRST=1 (default off, strict certificate gate):
+        // re-binarize the linking leader columns so HighsSearch's existing
+        // integer-first branching order tries them before falling back to
+        // complementarity-pair branching.
+        enable_leader_branching_if_certified();
+        // HBS_SD_EXACT=1 (default off, strict certificate gate): add the
+        // exact SD row and binarize the leader (regardless of
+        // HBS_BRANCH_LINKING_FIRST); add_complementarity_slacks() checks
+        // sd_exact_mode_ and skips registration entirely when this fired.
+        enable_sd_exact_mode();
+      }
+
+      // Memoized structural-fingerprint accessor: strategy_cuts::detect() is
+      // not free (scans the LL block), so compute it once per instance and
+      // share it across enable_leader_branching_if_certified(),
+      // enable_sd_exact_mode(), and setup_lazy_sd_projected()'s HBS_SD_CUT
+      // wiring.
+      const strategy_cuts::Consensus&
+      consensus()
+      {
+        if (!consensus_computed_)
+          {
+            consensus_ = strategy_cuts::detect(model_, data_);
+            consensus_computed_ = true;
+          }
+        return consensus_;
+      }
+
+      // ---------------------------------------------------------------------
+      // HBS_SD_EXACT (default off, strict certificate gate): add the exact
+      // strong-duality row directly to the existing KKT model instead of
+      // running a separate dual-only reference model -- see
+      // check/bilevel/TestSdBound.cpp for the strong-duality/McCormick
+      // validity check this relies on. Requires, in order:
+      //   - leader_binarization_certified(): linking vars are already binary
+      //     in the source instance, the structural fingerprint matched, and
+      //     the leader's own cardinality budget Phi <= n (vertex-certifying
+      //     for the budget polytope).
+      //   - data_.zero_sum_interdiction_certificate().ok: the leader's own
+      //     objective genuinely correlates with minimizing the follower's
+      //     value (independent of the structural fingerprint, which says
+      //     nothing about the leader's objective) -- dropping
+      //     complementarity is only sound when this holds too. Every
+      //     instance tested this session happens to satisfy both, which is
+      //     why this gap didn't surface empirically; still real for the
+      //     general case.
+      // ---------------------------------------------------------------------
+      void
+      enable_sd_exact_mode()
+      {
+        const char* e = std::getenv("HBS_SD_EXACT");
+        if (!e || std::atoi(e) == 0) return;
+        if (!leader_binarization_certified()) return;
+        if (!data_.zero_sum_interdiction_certificate().ok) return;
+        auto provider = ::highs::bilevel::core::select_dual_bound_provider(consensus());
+        if (!provider->certified()) return;
+        add_exact_sd_row(*provider);
+        binarize_linking_vars();
+        sd_exact_mode_ = true;
+      }
+
+      // Whether HBS_SD_EXACT fired for this instance.
+      bool sd_exact_mode() const { return sd_exact_mode_; }
+
+      // ---------------------------------------------------------------------
+      // HBS_BRANCH_LINKING_FIRST (default off): re-declare the linking
+      // leader columns as binary so HiGHS's existing "integer column
+      // branches before complementarity pairs" rule (HighsSearch.cpp:
+      // complementarity branching only fires when
+      // currnode.branchingdecision.column == -1) makes them the primary
+      // branching target. At binary y the McCormick envelope fed by
+      // HBS_SD_CUT is exact, so the SD bound alone certifies follower
+      // optimality and complementarity branching becomes a fallback rather
+      // than the primary mechanism -- see brief Stage B.
+      //
+      // Gated strictly on the inter-fire structural certificate
+      // (consensus().ok): the phi(y)-concavity argument that justifies
+      // branching directly on y is proven for that specific structure, not
+      // for "linking vars happen to be binary" alone. Also guards budget
+      // saturation (sum y = Phi is a valid vertex-certifying assumption only
+      // for Phi <= n).
+      //
+      // Complementarity branching is never disabled: add_complementarity_slacks()
+      // and its pair registration run unchanged regardless of this flag; when
+      // the flag is off or the gate fails, zero columns are touched here, so
+      // behavior is bit-for-bit identical to today.
+      // ---------------------------------------------------------------------
+      void
+      enable_leader_branching_if_certified()
+      {
+        const char* e = std::getenv("HBS_BRANCH_LINKING_FIRST");
+        if (!e || std::atoi(e) == 0) return;
+        if (!leader_binarization_certified()) return;
+        binarize_linking_vars();
+        leader_branching_enabled_ = true;
+      }
+
+      // Whether HBS_BRANCH_LINKING_FIRST fired for this instance.
+      bool leader_branching_enabled() const { return leader_branching_enabled_; }
+
+      // Shared certificate check (Stage B and HBS_SD_EXACT both gate on
+      // this): linking vars must already be declared binary in the source
+      // instance, the inter-fire structural fingerprint must match, and the
+      // leader budget must not exceed n (Phi <= n, a valid vertex-certifying
+      // assumption for the budget polytope).
+      bool
+      leader_binarization_certified()
+      {
+        if (data_.num_linking_variables == 0 ||
+            data_.link_num_binary_vars != data_.num_linking_variables)
+          return false;
+        const auto& S = consensus();
+        if (!S.ok) return false;
+        // Phi <= n guard: Phi is the LEADER's own cardinality budget (sum
+        // y <= Phi, a UL row), found via find_leader_budget_row -- NOT
+        // Consensus::budget, which is floor(gate budget rhs), i.e. the
+        // FOLLOWER's own resource budget (Lambda). These are unrelated
+        // quantities that happen to look similar; using the wrong one here
+        // was a latent bug (masked in every tested instance because Lambda
+        // is always small relative to num_linking_variables, so the guard
+        // trivially passed either way).
+        const double Phi = strategy_cuts::find_leader_budget_row(data_, S);
+        if (Phi < 0.0 || Phi > data_.num_linking_variables) return false;
+        return true;
+      }
+
+      // Re-declare the linking leader columns as binary. Shared by
+      // enable_leader_branching_if_certified() (Stage B) and HBS_SD_EXACT
+      // (which requires a binary leader for its dropped-complementarity
+      // soundness argument -- see add_exact_sd_row()'s docs).
+      void
+      binarize_linking_vars()
+      {
+        for (Index v : data_.linking_vars_idxs)
+          ::highs::bilevel::util::hgs_vtype(model_, v, ::highs::bilevel::util::hgs_binary());
+      }
+
+      // ---------------------------------------------------------------------
+      // HBS_SD_EXACT (default off, strict certificate gate): add the exact
+      // strong-duality row directly to the existing KKT model -- brief
+      // Stage A, implemented as an actual persistent row (not fed into the
+      // lazy separator, unlike HBS_SD_CUT). The model already has the
+      // primal leader/follower columns (HPR) and the dual columns
+      // (dual_lower_level) from build_model(); this adds only:
+      //   - one column u_v >= 0 per cap-row node,
+      //   - one McCormick row  u_v - h_v + M_v*x_v >= 0  per node (h_v, x_v
+      //     are the ALREADY-EXISTING dual/leader columns -- no duplicates),
+      //   - a column-bound h_v <= M_v (load-bearing: without it the
+      //     McCormick row is vacuous, see brief pitfalls),
+      //   - ONE linking row tying the primal witness a_v to the dual side:
+      //       sum_v a_v  >=  Lambda*p + sum_v u_v
+      //                      + sum_k ub_k*lambda_ub_k - sum_k lb_k*lambda_lb_k
+      //
+      // Validity: at binary x_v, u_v = max(0, h_v - M_v*x_v) equals the true
+      // bilinear term h_v*(1-x_v) EXACTLY for any dual-feasible h_v <= M_v
+      // (not just the optimal one) -- brief Section 0. The leader objective
+      // (unchanged by this method) is proportional to sum a_v at the true
+      // follower optimum (zero-sum certificate); the row provides the floor
+      // that keeps the LP relaxation from reporting an artificially small
+      // sum a_v, which is the "~HPR, nearly vacuous" weakness this whole
+      // effort targets. Never adds anything when the provider is
+      // uncertified: an invalid M would cut off bilevel-feasible points
+      // silently (brief: "never prune with an uncertified M").
+      //
+      // Row direction/signs were verified empirically (random binary-x
+      // sampling against the brute-force/strong-duality tests), not just
+      // derived algebraically -- see check/bilevel/TestSdBound.cpp and
+      // TestSdBruteForce.cpp.
+      // ---------------------------------------------------------------------
+      void
+      add_exact_sd_row(const core::DualBoundProvider& provider)
+      {
+        const auto& S = consensus();
+        const Index ul_row = data_.ul_num_primal_constraints;
+
+        Real Lambda = Real(0);
+        for (int k = 0; k < data_.b.num_nonzeros(); ++k)
+          if (data_.b.index(k) == ul_row + S.budget_row) { Lambda = data_.b.value(k); break; }
+        const Index p_col = first_dual_var_idx_ + S.budget_row;
+
+        IndexVector sd_idx;
+        RealVector sd_val;
+        sd_idx.push_back(p_col);
+        sd_val.push_back(-Lambda);
+
+        sd_exact_links_by_row_.assign(data_.ll_num_primal_constraints, SdExactLink{});
+
+        for (Index v = 0; v < (Index) S.node_col.size(); ++v)
+          {
+            const int r = S.node_cap_row[v];
+            if (r < 0) continue;
+            const double Mv = provider.M(r);
+            if (Mv < 0.0) continue;  // no certified bound for this row
+
+            const Index h_col = first_dual_var_idx_ + r;
+            const Index x_col = S.node_y[v];
+
+            // h_v <= M_v (load-bearing dual bound, see docs above)
+            ::highs::bilevel::util::hgs_ub(model_, h_col, Real(Mv));
+
+            // u_v column
+            ::highs::bilevel::util::hgs_add_var(
+                model_, 0.0, ::highs::bilevel::util::hgs_infinity(), 0.0,
+                ::highs::bilevel::util::hgs_continuous(), "u_" + std::to_string(v));
+            const Index u_col = ::highs::bilevel::util::hgs_num_vars(model_) - 1;
+            sd_exact_links_by_row_[r] = SdExactLink{u_col, Real(Mv), x_col};
+
+            // McCormick: u_v - h_v + M_v*x_v >= 0
+            {
+              IndexVector idx = {u_col, h_col, x_col};
+              RealVector val = {Real(1), Real(-1), Real(Mv)};
+              ::highs::bilevel::util::hgs_add_constr(
+                  model_, 3, idx, val, ::highs::bilevel::util::hgs_greater_equal(),
+                  Real(0), "mccormick_sd_" + std::to_string(v));
+            }
+
+            // Coefficient on a_v is its LL objective weight w_v (S.node_w),
+            // not a hardcoded 1: phi(x) = sum_v w_v*a_v BY DEFINITION (the
+            // follower maximizes that weighted sum), so the row must be
+            // "sum_v w_v*a_v >= ...", not "sum_v a_v >= ...". h_v itself
+            // needs no extra w_v factor -- its stationarity row already
+            // ties its value to w_v (row a_v: h_v + ... = w_v), and the
+            // dual objective's contribution from this row is simply
+            // b_row*h_v = 1*h_v regardless of w_v. Every instance tested
+            // this session happens to have w_v = 1 uniformly (verified
+            // across all 72 tree*/rndgraph* instances), which is why using
+            // a hardcoded 1 here was never caught empirically -- fixed for
+            // instances where node weights are genuinely non-uniform.
+            sd_idx.push_back(S.node_col[v]);
+            sd_val.push_back(Real(S.node_w[v]));
+            sd_idx.push_back(u_col);
+            sd_val.push_back(Real(-1));
+          }
+
+        // bound-dual terms: + sum lb_k*lambda_lb_k - sum ub_k*lambda_ub_k.
+        // Load-bearing, not cosmetic: omitting them lets the LP satisfy
+        // stationarity "for free" through an untaxed slack (e.g. a_v's own
+        // redundant explicit upper bound, separate from its cap row),
+        // which would make the floor on sum(a_v) too weak to certify
+        // anything -- verified empirically this session (see
+        // check/bilevel/TestSdBound.cpp).
+        const Index n_ll = data_.ll_num_primal_constraints;
+        for (Index k = 0; k < data_.ll_num_var_with_lb; ++k)
+          {
+            const Real lbv = data_.primal_vars.lb(data_.ll_var_with_lb_idxs[k]);
+            if (lbv == Real(0)) continue;
+            sd_idx.push_back(first_dual_var_idx_ + n_ll + k);
+            sd_val.push_back(lbv);
+          }
+        for (Index k = 0; k < data_.ll_num_var_with_ub; ++k)
+          {
+            const Real ubv = data_.primal_vars.ub(data_.ll_var_with_ub_idxs[k]);
+            if (ubv == Real(0)) continue;
+            sd_idx.push_back(first_dual_var_idx_ + n_ll + data_.ll_num_var_with_lb + k);
+            sd_val.push_back(-ubv);
+          }
+
+        ::highs::bilevel::util::hgs_add_constr(
+            model_, (int) sd_idx.size(), sd_idx, sd_val,
+            ::highs::bilevel::util::hgs_greater_equal(), Real(0), "sd_exact_row");
       }
 
       // Lower-level presolve results (stats printing lives in solver.hpp,
@@ -800,6 +1061,20 @@ namespace highs::bilevel
       void
       add_complementarity_slacks()
       {
+        // HBS_SD_EXACT fired (enable_sd_exact_mode()): the exact SD row +
+        // binary leader already certify follower optimality at every binary
+        // leaf (see add_exact_sd_row()'s docs) -- complementarity would be
+        // redundant, and merely REGISTERING pairs (even if never branched
+        // on) suppresses generic MIP cut separators
+        // (HighsSeparation.cpp's complementarityPresent() gate) and most
+        // primal heuristics (HighsPrimalHeuristics.cpp's early-outs), so
+        // skip entirely rather than register-but-deprioritize.
+        // compl_pairs_/compl_row_pairs_ stay empty; first_slack_var_idx_/
+        // first_lb_slack_var_idx_/first_ub_slack_var_idx_ stay at their
+        // constructor defaults and must not be used (assemble_kkt_solution
+        // guards on sd_exact_mode_ for exactly this reason).
+        if (sd_exact_mode_) return;
+
         // ---- LL primal constraints: row-based complementarity, no slack -----
         for (Index pos = 0; pos < data_.ll_num_primal_constraints; ++pos)
           {
@@ -1477,6 +1752,33 @@ namespace highs::bilevel
                 optimize_over(sep_dual_model_, lv, ::highs::bilevel::util::hgs_minimize(),
                               /*primal_hpr=*/false, sep_dual_amap()));
           }
+
+        // HBS_SD_CUT=1 (default off): tighten the just-computed link_u_ub
+        // via the generic DualBoundProvider interface (never names a
+        // specific structural family directly -- see
+        // dual_bound_provider.hpp), for whichever cap-row links the
+        // selected provider certifies a bound for. Strictly tighter-or-
+        // equal to whatever HBS_LAZY_SD already computed above; a no-op
+        // when the provider is uncertified, or uncertified for a
+        // particular row.
+        {
+          const char* sdcut = std::getenv("HBS_SD_CUT");
+          if (sdcut && std::atoi(sdcut) != 0)
+            {
+              auto provider = ::highs::bilevel::core::select_dual_bound_provider(consensus());
+              if (provider->certified())
+                {
+                  Index li = 0;
+                  for (Index p = 0; p < data_.ll_num_primal_constraints; ++p)
+                    {
+                      if (C_rows[p].num_nonzeros() == 0) continue;
+                      const double Mv = provider->M((int) p);
+                      if (Mv >= 0.0) link_u_ub[li] = std::min(link_u_ub[li], Real(Mv));
+                      ++li;
+                    }
+                }
+            }
+        }
 
         // Refiner data in dual-model-local indices: per kept row-link the
         // lambda column (= constraint position p), and per leader column j
@@ -5115,27 +5417,43 @@ namespace highs::bilevel
         for (Index k = 0; k < n_duals; ++k)
           sol[first_dual_var_idx_ + k] = duals[k];
 
-        // slack columns in the creation order of add_complementarity_slacks
-        Index slack_idx = first_lb_slack_var_idx_;
-        for (Index var_idx : data_.ll_var_with_lb_idxs)
+        // HBS_SD_EXACT fired: there are no complementarity slack columns to
+        // fill (add_complementarity_slacks()'s sd_exact_mode_ early-out), so
+        // instead fill the u_v McCormick columns directly from the incoming
+        // xy/duals -- no LP solve, no side model (see add_exact_sd_row()).
+        if (sd_exact_mode_)
           {
-            const Real lb = ::highs::bilevel::util::hgs_lb(model_, var_idx);
-            if (std::abs(lb) <= 1e-12)
-              continue;  // no-slack drop-in pair
-            sol[slack_idx++] = xy[var_idx] - lb;         // y_j - s_lb = lb
+            for (Index r = 0; r < (Index) sd_exact_links_by_row_.size(); ++r)
+              {
+                const SdExactLink& link = sd_exact_links_by_row_[r];
+                if (link.u_col < 0) continue;
+                sol[link.u_col] = std::max(Real(0), duals[r] - link.M * xy[link.x_col]);
+              }
           }
-        for (Index var_idx : data_.ll_var_with_ub_idxs)
-          sol[slack_idx++] = ::highs::bilevel::util::hgs_ub(model_, var_idx) - xy[var_idx];  // y_j + s_ub = ub
+        else
+          {
+            // slack columns in the creation order of add_complementarity_slacks
+            Index slack_idx = first_lb_slack_var_idx_;
+            for (Index var_idx : data_.ll_var_with_lb_idxs)
+              {
+                const Real lb = ::highs::bilevel::util::hgs_lb(model_, var_idx);
+                if (std::abs(lb) <= 1e-12)
+                  continue;  // no-slack drop-in pair
+                sol[slack_idx++] = xy[var_idx] - lb;         // y_j - s_lb = lb
+              }
+            for (Index var_idx : data_.ll_var_with_ub_idxs)
+              sol[slack_idx++] = ::highs::bilevel::util::hgs_ub(model_, var_idx) - xy[var_idx];  // y_j + s_ub = ub
 
-        // z auxiliaries of the linearized SD VI: z_p = lambda_p * (C_p x)
-        if (has_lin_sd_)
-          for (Count p = 0; p < data_.C.num_nonzeros(); ++p)
-            {
-              const Index pos =
-                data_.C.row(p) - data_.ul_num_primal_constraints;
-              sol[first_aux_var_idx_ + pos] +=
-                duals[pos] * data_.C.value(p) * xy[data_.C.col(p)];
-            }
+            // z auxiliaries of the linearized SD VI: z_p = lambda_p * (C_p x)
+            if (has_lin_sd_)
+              for (Count p = 0; p < data_.C.num_nonzeros(); ++p)
+                {
+                  const Index pos =
+                    data_.C.row(p) - data_.ul_num_primal_constraints;
+                  sol[first_aux_var_idx_ + pos] +=
+                    duals[pos] * data_.C.value(p) * xy[data_.C.col(p)];
+                }
+          }
 
         return sol;
       }
@@ -5199,6 +5517,19 @@ namespace highs::bilevel
       // Retained SD bound refiner (also handed to templates as the base
       // interface); see ~KktReformulation.
       std::shared_ptr<SdExprBoundRefiner> sd_refiner_;
+
+      strategy_cuts::Consensus consensus_;
+      bool consensus_computed_ = false;
+      bool leader_branching_enabled_ = false;
+
+      // HBS_SD_EXACT (add_exact_sd_row()/enable_sd_exact_mode()): whether it
+      // fired for this instance (leader binarized, complementarity dropped,
+      // exact SD row present). Guards add_complementarity_slacks()'s
+      // registration and assemble_kkt_solution()'s solution-filling branch.
+      bool sd_exact_mode_ = false;
+      struct SdExactLink { Index u_col = -1; Real M = 0; Index x_col = -1; };
+      std::vector<SdExactLink> sd_exact_links_by_row_;
+
       bool heur_root_done_;             // root heuristics already ran
       PadmRootOptions padm_opts_;
       std::unique_ptr<PadmProblem> padm_problem_;  // persistent across invocations

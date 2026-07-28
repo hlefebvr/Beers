@@ -15,6 +15,7 @@
 #include <cmath>
 #include <iostream>
 #include <map>
+#include <set>
 #include <utility>
 #include <vector>
 
@@ -72,9 +73,11 @@ namespace highs::bilevel
 
         bool  ok     = false;
         int   budget = 0;                 // floor(gate budget rhs)
+        Index budget_row = Index(-1);     // LL row index (local, 0-based) of the budget row
         std::vector<Index> node_col;      // model column of a_v
         std::vector<Real>  node_w;        // LL objective weight w_v > 0
         std::vector<Index> node_y;        // leader cap partner, -1 if none
+        std::vector<Index> node_cap_row;  // LL row index of the cap row, -1 if none
         std::vector<Edge>  edges;
         std::vector<std::vector<std::pair<int, int>>> adj; // (nbr, edge id)
         std::vector<int>   comp;          // component id per node
@@ -209,6 +212,7 @@ namespace highs::bilevel
         S.node_col.resize(n);
         S.node_w.resize(n);
         S.node_y.assign(n, Index(-1));
+        S.node_cap_row.assign(n, Index(-1));
         for (const auto& kv : node_id)
           {
             // a_v in [0,1] with positive LL weight
@@ -254,6 +258,7 @@ namespace highs::bilevel
                 const int v = node_id[Dr[r][0].first];
                 if (S.node_y[v] != Index(-1)) return S;  // two caps
                 S.node_y[v] = y;
+                S.node_cap_row[v] = r;
                 row_kind[r] = 2;
                 continue;
               }
@@ -284,6 +289,7 @@ namespace highs::bilevel
             if (is_gate[c] && !in_budget[c]) return S;
         }
         S.budget = int(std::min(Real(64), std::floor(rhs[budget_row] + eps)));
+        S.budget_row = budget_row;
         if (S.budget < 0) return S;
 
         // Undirected support edges; one row per direction at most.
@@ -353,6 +359,124 @@ namespace highs::bilevel
 
         S.ok = true;
         return S;
+      }
+
+      // -----------------------------------------------------------------
+      // Analytic dual bound for the cap-row multiplier h_v (lambda of the
+      // row a_v + y_p <= 1): M_v = |R(v)|, R(v) = the forward-reachable set
+      // of v (including v) over the DIRECTED arc graph induced by the edge
+      // rows (a_head <= a_tail + x_gate, i.e. the directed arc runs
+      // tail -> head).
+      //
+      // Validity: h_v <= M corresponds to a primal elastic s_v >= 0 on the
+      // relaxed cap row a_v <= 1 - y_v + s_v with an M*s_v penalty in a
+      // dualized objective. Any solution with s_v > 0 is weakly dominated by
+      // setting s_v = 0 and instead reducing every a_w with w in R(v) by
+      // min(a_w, s_v): each such w only ever upper-bounds itself via edges
+      // whose tail is reachable from v (that is what "reachable" means
+      // here), so shrinking a_v (and everything it feeds forward into) by
+      // s_v never violates an edge row a_w <= a_{tail(w)} + x_gate for
+      // tail(w) in R(v), and cap/budget rows only upper-bound a_w, never
+      // require it to be large. The reduction touches exactly R(v), so the
+      // penalty is dominated by M_v = |R(v)| (worst case every reachable
+      // node loses a full unit) -- hence M_v = |R(v)| is a valid upper bound
+      // on h_v at SOME optimal dual solution, for every y in the tree.
+      // -----------------------------------------------------------------
+      inline std::vector<int>
+      analytic_interfire_bounds(const Consensus& S)
+      {
+        const int n = int(S.node_col.size());
+        std::vector<int> M(n, 0);
+        for (int s = 0; s < n; ++s)
+          {
+            std::vector<char> seen(n, 0);
+            std::vector<int> stack{s};
+            seen[s] = 1;
+            int count = 0;
+            while (!stack.empty())
+              {
+                const int u = stack.back();
+                stack.pop_back();
+                ++count;
+                for (const auto& nb : S.adj[u])
+                  {
+                    const int w = nb.first;
+                    if (seen[w]) continue;
+                    const Consensus::Edge& e = S.edges[nb.second];
+                    // Directed arc tail -> head: into_u true means the head
+                    // is e.u (arc e.v -> e.u); into_v true means the head is
+                    // e.v (arc e.u -> e.v). Traverse u -> w only if an arc
+                    // points INTO w.
+                    const bool arc_into_w = (w == e.u) ? e.into_u : e.into_v;
+                    if (!arc_into_w) continue;
+                    seen[w] = 1;
+                    stack.push_back(w);
+                  }
+              }
+            M[s] = count;  // includes v itself
+          }
+        return M;
+      }
+
+      // -----------------------------------------------------------------
+      // Locate the single leader "budget" (cardinality) row sum y <= Phi in
+      // the UL block (data.A/data.a): sense >= (UL rows are canonically
+      // stored as Ax+By>=a, so the original "<=" row is normalized to
+      // unit-magnitude NEGATIVE coefficients and rhs = -Phi -- see
+      // instance_data.hpp:44-48), and its column set EXACTLY the distinct
+      // leader columns used as cap partners in the detected structure
+      // (S.node_y). This is the brief's Section 0 {0<=y<=1, sum y<=Phi}
+      // budget polytope -- a UL constraint, disjoint from the LL "follower
+      // budget row" (Consensus::budget_row, dual = p) detect() already
+      // finds. Returns Phi >= 0 on success, -1 if no matching row exists
+      // (callers must refuse rather than guess). Note: add_exact_sd_row()
+      // does NOT need this -- the leader's own budget row is already part
+      // of model_ via the existing HPR, so the exact SD row only needs the
+      // follower's OWN budget (Consensus::budget_row/Lambda). Used by
+      // KktReformulation::leader_binarization_certified() for the actual
+      // "Phi <= n" guard (Consensus::budget is NOT Phi -- see that
+      // function's comment) and by check/bilevel/TestSdBound.cpp's
+      // brute-force-adjacent sampling to know how many leader vars can be
+      // set to 1.
+      // -----------------------------------------------------------------
+      inline double
+      find_leader_budget_row(const InstanceData& data, const Consensus& S)
+      {
+        using Real  = double;
+        using Index = int;
+
+        std::set<Index> want;
+        for (Index v = 0; v < (Index) S.node_y.size(); ++v)
+          if (S.node_cap_row[v] >= 0 && S.node_y[v] >= 0) want.insert(S.node_y[v]);
+        if (want.empty()) return Real(-1);
+
+        std::vector<std::vector<std::pair<Index, Real>>> A_rows(
+            data.ul_num_primal_constraints);
+        for (int p = 0; p < data.A.num_nonzeros(); ++p)
+          A_rows[data.A.row(p)].push_back({data.A.col(p), data.A.value(p)});
+        std::vector<Real> a_rhs(data.ul_num_primal_constraints, Real(0));
+        for (int p = 0; p < data.a.num_nonzeros(); ++p)
+          if (data.a.index(p) < data.ul_num_primal_constraints)
+            a_rhs[data.a.index(p)] = data.a.value(p);
+
+        const Real eps = Real(1e-9);
+        for (Index r = 0; r < data.ul_num_primal_constraints; ++r)
+          {
+            if (A_rows[r].empty()) continue;
+            if (data.constraint_sense[r] != ::highs::bilevel::util::hgs_greater_equal())
+              continue;
+            if (A_rows[r].size() != want.size()) continue;
+            std::set<Index> cols;
+            bool unit = true;
+            for (const auto& e : A_rows[r])
+              {
+                if (std::abs(e.second + Real(1)) > eps) { unit = false; break; }
+                cols.insert(e.first);
+              }
+            if (!unit || cols != want) continue;
+            return -a_rhs[r];
+          }
+        return Real(-1);
       }
 
       // -----------------------------------------------------------------
