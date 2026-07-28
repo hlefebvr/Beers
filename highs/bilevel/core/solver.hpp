@@ -135,8 +135,9 @@ namespace highs::bilevel
         {
           const bool lp_lp =
             problem_.relaxation_mode() == RelaxationMode::LP_LP;
-          problem_.instance_data().report_structure(/*ul_relaxed=*/lp_lp,
-                                                     /*ll_relaxed=*/true);
+          problem_.instance_data().report_structure(
+              /*ul_relaxed=*/lp_lp, /*ll_relaxed=*/true,
+              /*budget_polytope_integral=*/problem_.leader_binarization_certified());
         }
 
         // Upper-level presolve report: pure-leader dominated-column fixings.

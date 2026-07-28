@@ -217,8 +217,14 @@ namespace highs::bilevel
       // ul_relaxed / ll_relaxed: whether that level's integrality is dropped in
       // the single-level reformulation actually solved (LP-LP relaxes both;
       // MIP-LP keeps the upper level integer, relaxes the lower level).
+      // budget_polytope_integral: whether the CALLER separately confirmed the
+      // leader's own budget row has the box+cardinality shape needed for the
+      // "leader optimum is at an integral vertex" claim below (this class
+      // only checks the zero-sum/coupling condition -- see the comment on
+      // that print for why the two are different and both required).
       void
-      report_structure(bool ul_relaxed, bool ll_relaxed) const
+      report_structure(bool ul_relaxed, bool ll_relaxed,
+                        bool budget_polytope_integral = false) const
       {
         // Compact per-level summary of the solved reformulation's dimensions
         // and variable types.
@@ -275,14 +281,30 @@ namespace highs::bilevel
                   << (int) C_ulvars.size() << " coupled into LL)\n";
 
         const ZeroSumCertificate cert = zero_sum_interdiction_certificate();
-        std::cout << "[structure] implied-binary interdiction: " << (cert.ok ? "YES" : "no")
+        std::cout << "[structure] zero-sum interdiction: " << (cert.ok ? "YES" : "no")
                   << "  (UL-pure-leader=" << (int) cert.ul_pure_leader
                   << " leader->follower-coupling=" << (int) cert.has_coupling
                   << " LLobj-no-leader=" << (int) cert.ll_obj_no_leader
                   << " zero-sum-obj=" << (int) cert.zero_sum << ")\n";
-        if (cert.ok)
+        // "Leader optimum is at an integral vertex" additionally needs the
+        // leader's OWN budget polytope (box + its cardinality row) to be
+        // integral -- a box-and-cardinality unit-coefficient row (as
+        // gated_network/conflict_graph detectors require), NOT just this
+        // class's zero-sum/coupling check, which says nothing about the
+        // budget row's shape. A weighted-knapsack-style budget (inter-kp,
+        // assignment-interdiction, multidimensional-knapsack-interdiction)
+        // also satisfies zero-sum but has a genuinely fractional LP-relaxed
+        // leader optimum -- printing the integral-vertex claim there would
+        // be false, not just imprecise. Confirmed empirically: an LP-LP
+        // solve on those families gives a real fractional linking-var value
+        // at the true (proven) optimum.
+        if (cert.ok && budget_polytope_integral)
           std::cout << "[structure] -> leader optimum is at an integral vertex; "
                        "solvable as binary interdiction (-r mip-lp) not general LPCC\n";
+        else if (cert.ok)
+          std::cout << "[structure] -> zero-sum coupling holds but no recognized "
+                       "unit-cardinality leader budget row was found; leader is "
+                       "NOT guaranteed binary at the LP-LP relaxation optimum\n";
       }
 
       /**
