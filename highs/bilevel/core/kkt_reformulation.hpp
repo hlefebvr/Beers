@@ -59,6 +59,7 @@
 #include <bilevel/core/ul_presolve.hpp>
 #include <bilevel/core/strategy_cuts.hpp>
 #include <bilevel/core/dual_bound_provider.hpp>
+#include <bilevel/core/conflict_graph_structure.hpp>
 #include <bilevel/core/bilevel_greedy.hpp>
 #include <bilevel/core/bilevel_rounding.hpp>
 #include <bilevel/core/bilevel_fj.hpp>
@@ -835,9 +836,12 @@ namespace highs::bilevel
         if (!e || std::atoi(e) == 0) return;
         if (!leader_binarization_certified()) return;
         if (!data_.zero_sum_interdiction_certificate().ok) return;
-        auto provider = ::highs::bilevel::core::select_reachability_provider(consensus());
+        auto provider = select_dual_bound_provider();
         if (!provider->certified()) return;
-        add_exact_sd_row(*provider);
+        if (consensus().ok)
+          add_exact_sd_row(*provider);
+        else
+          add_exact_sd_row_conflict_graph(conflict_graph_consensus(), *provider);
         binarize_linking_vars();
         sd_exact_mode_ = true;
       }
@@ -881,30 +885,118 @@ namespace highs::bilevel
       // Whether HBS_BRANCH_LINKING_FIRST fired for this instance.
       bool leader_branching_enabled() const { return leader_branching_enabled_; }
 
+      // Memoized conflict-graph structural-fingerprint accessor (bcpins-
+      // style pairwise conflict rows) -- see conflict_graph::detect() for
+      // the strict shape it requires and why plusbcpins/normalClique
+      // (opposite sign convention, variable-arity rows) deliberately do
+      // NOT match. Independent of consensus()/gated_network; both are
+      // tried in leader_binarization_certified()/select_dual_bound_provider().
+      const conflict_graph::Consensus&
+      conflict_graph_consensus()
+      {
+        if (!conflict_graph_consensus_computed_)
+          {
+            conflict_graph_consensus_ = conflict_graph::detect(model_, data_);
+            conflict_graph_consensus_computed_ = true;
+          }
+        return conflict_graph_consensus_;
+      }
+
       // Shared certificate check (Stage B and HBS_SD_EXACT both gate on
       // this): linking vars must already be declared binary in the source
-      // instance, the inter-fire structural fingerprint must match, and the
-      // leader budget must not exceed n (Phi <= n, a valid vertex-certifying
-      // assumption for the budget polytope).
+      // instance, SOME recognized structural fingerprint must match, and
+      // the leader budget must not exceed n (Phi <= n, a valid vertex-
+      // certifying assumption for the budget polytope) -- checked against
+      // whichever fingerprint matched, via the family-agnostic
+      // find_leader_budget_row(data, want) overload.
       bool
       leader_binarization_certified()
       {
         if (data_.num_linking_variables == 0 ||
             data_.link_num_binary_vars != data_.num_linking_variables)
           return false;
+
         const auto& S = consensus();
-        if (!S.ok) return false;
-        // Phi <= n guard: Phi is the LEADER's own cardinality budget (sum
-        // y <= Phi, a UL row), found via find_leader_budget_row -- NOT
-        // Consensus::budget, which is floor(gate budget rhs), i.e. the
-        // FOLLOWER's own resource budget (Lambda). These are unrelated
-        // quantities that happen to look similar; using the wrong one here
-        // was a latent bug (masked in every tested instance because Lambda
-        // is always small relative to num_linking_variables, so the guard
-        // trivially passed either way).
-        const double Phi = gated_network::find_leader_budget_row(data_, S);
-        if (Phi < 0.0 || Phi > data_.num_linking_variables) return false;
-        return true;
+        if (S.ok)
+          {
+            // Phi <= n guard: Phi is the LEADER's own cardinality budget
+            // (sum y <= Phi, a UL row), found via find_leader_budget_row --
+            // NOT Consensus::budget, which is floor(gate budget rhs), i.e.
+            // the FOLLOWER's own resource budget (Lambda). These are
+            // unrelated quantities that happen to look similar; using the
+            // wrong one here was a latent bug (masked in every tested
+            // instance because Lambda is always small relative to
+            // num_linking_variables, so the guard trivially passed either
+            // way).
+            const double Phi = gated_network::find_leader_budget_row(data_, S);
+            return Phi >= 0.0 && Phi <= data_.num_linking_variables;
+          }
+
+        const auto& CG = conflict_graph_consensus();
+        if (CG.ok)
+          {
+            std::set<Index> want;
+            for (Index v : CG.linking_var) if (v >= 0) want.insert(v);
+            const double Phi = gated_network::find_leader_budget_row(data_, want);
+            return Phi >= 0.0 && Phi <= data_.num_linking_variables;
+          }
+
+        return false;
+      }
+
+      // Full dispatch across every known structural fingerprint: try
+      // gated-network's closed-form reachability bound first (free, no
+      // LPs), then conflict-graph via a generic LP-solved bound (one small
+      // LP per conflict row over the dual-feasibility polytope --
+      // certified() is all-or-nothing, see LPBoundProvider's docs), else
+      // uncertified. Adding a new structural family means adding a new
+      // detect() + a branch here, never touching add_exact_sd_row()'s
+      // consumers.
+      std::unique_ptr<core::DualBoundProvider>
+      select_dual_bound_provider()
+      {
+        const auto& S = consensus();
+        if (S.ok)
+          return ::highs::bilevel::core::select_reachability_provider(S);
+
+        const auto& CG = conflict_graph_consensus();
+        if (CG.ok)
+          {
+            // select_dual_bound_provider() runs from enable_sd_exact_mode(),
+            // called inside build_model() -- BEFORE solver.hpp's configure()
+            // sets the main model's thread count (deliberately: "configure
+            // must happen before any optimization ... so the global thread
+            // scheduler is initialized with the correct thread count", see
+            // solver.hpp). Running sep_dual_model_ here first would lock
+            // HiGHS's process-wide scheduler singleton at WHATEVER thread
+            // count it defaults to, then configure()'s later call with the
+            // user's requested -j N would hard-error ("global scheduler has
+            // already been initialized"). Pin this side model to 1 thread
+            // explicitly and reset the scheduler afterward so configure()'s
+            // later call starts from a clean slate regardless of outcome.
+            ::highs::bilevel::util::hgs_param(
+                sep_dual_model_, util::SolverIntParam::NUM_THREADS, IntValue(1), false);
+            setup_separation_model();
+            std::vector<double> M_by_row(data_.ll_num_primal_constraints, -1.0);
+            bool all_finite = true;
+            for (std::size_t i = 0; i < CG.row.size() && all_finite; ++i)
+              {
+                if (CG.linking_var[i] < 0) continue;  // fixed row: no M needed
+                SparseVector lv;
+                lv.add_entry(Index(CG.row[i]), Real(1.0));
+                const Real Mv = optimize_over(
+                    sep_dual_model_, lv, ::highs::bilevel::util::hgs_maximize(),
+                    /*primal_hpr=*/false, sep_dual_amap());
+                if (!(Mv < ::highs::bilevel::util::hgs_infinity()))
+                  { all_finite = false; break; }
+                M_by_row[CG.row[i]] = double(Mv);
+              }
+            Highs::resetGlobalScheduler(/*blocking=*/true);
+            if (all_finite)
+              return std::make_unique<core::LPBoundProvider>(std::move(M_by_row), true);
+          }
+
+        return std::make_unique<core::UncertifiedProvider>();
       }
 
       // Re-declare the linking leader columns as binary. Shared by
@@ -1041,6 +1133,113 @@ namespace highs::bilevel
         ::highs::bilevel::util::hgs_add_constr(
             model_, (int) sd_idx.size(), sd_idx, sd_val,
             ::highs::bilevel::util::hgs_greater_equal(), Real(0), "sd_exact_row");
+      }
+
+      // ---------------------------------------------------------------------
+      // HBS_SD_EXACT for the conflict-graph structure (bcpins-style pairwise
+      // conflict rows): the same exact-SD-row mechanism as add_exact_sd_row(),
+      // re-derived for a DIFFERENT row shape. There is no follower-side
+      // budget row here (verified: bcpins's "sum w <= K" row is UL-only, not
+      // in the LL block at all -- unlike gated_network's Lambda), so the
+      // floor omits any Lambda*p term entirely.
+      //
+      // Each conflict row v is  x_i + x_j + w_v <= K  (leader-gated) or
+      // x_i + x_j <= K - 1  (fixed, no leader var). Rewriting the row's rhs
+      // as a function of the FIXED leader value w_v gives b_v(w) = K - w_v,
+      // which splits as (K-1) + (1 - w_v): a constant term plus EXACTLY the
+      // same (1-w)*h shape add_exact_sd_row() already uses. So the dual
+      // contribution per row is
+      //   (K-1)*h_v + u_v,   u_v = max(0, h_v - M_v*w_v)   [leader-gated]
+      //   (K-1)*h_v                                        [fixed: w_v does
+      //                                                      not exist]
+      // Verified empirically (random binary leader-var samples against a
+      // from-scratch primal/dual LP pair, including the two extremes
+      // "every gate off"/"every gate on") before wiring this in -- see the
+      // scratch verification this session; not committed as a permanent
+      // test since it duplicates TestSdBound.cpp's methodology rather than
+      // adding new coverage beyond confirming the derivation.
+      // ---------------------------------------------------------------------
+      void
+      add_exact_sd_row_conflict_graph(const conflict_graph::Consensus& CG,
+                                       const core::DualBoundProvider& provider)
+      {
+        IndexVector sd_idx;
+        RealVector sd_val;
+
+        sd_exact_links_by_row_.assign(data_.ll_num_primal_constraints, SdExactLink{});
+
+        // Follower weight is the LL objective coefficient (dl), not
+        // hardcoded 1 -- same generality fix as add_exact_sd_row()'s node_w.
+        std::vector<Real> dl(data_.num_primal_vars, Real(0));
+        for (int p = 0; p < data_.dl.num_nonzeros(); ++p)
+          if (data_.dl.index(p) < data_.num_primal_vars)
+            dl[data_.dl.index(p)] = data_.dl.value(p);
+
+        std::set<Index> follower_cols;
+        for (std::size_t i = 0; i < CG.row.size(); ++i)
+          {
+            follower_cols.insert(CG.follower_a[i]);
+            follower_cols.insert(CG.follower_b[i]);
+          }
+        for (Index c : follower_cols)
+          {
+            sd_idx.push_back(c);
+            sd_val.push_back(Real(dl[c]));
+          }
+
+        for (std::size_t i = 0; i < CG.row.size(); ++i)
+          {
+            const Index r = CG.row[i];
+            const Index h_col = first_dual_var_idx_ + r;
+            // Direct (K-1)*h_r term -- always present, leader-gated or fixed.
+            sd_idx.push_back(h_col);
+            sd_val.push_back(-Real(CG.K - 1.0));
+
+            if (CG.linking_var[i] < 0) continue;  // fixed row: no McCormick term
+
+            const double Mv = provider.M(r);
+            if (Mv < 0.0) continue;  // no certified bound for this row
+
+            const Index x_col = CG.linking_var[i];
+            ::highs::bilevel::util::hgs_ub(model_, h_col, Real(Mv));
+
+            ::highs::bilevel::util::hgs_add_var(
+                model_, 0.0, ::highs::bilevel::util::hgs_infinity(), 0.0,
+                ::highs::bilevel::util::hgs_continuous(), "u_cg_" + std::to_string(r));
+            const Index u_col = ::highs::bilevel::util::hgs_num_vars(model_) - 1;
+            sd_exact_links_by_row_[r] = SdExactLink{u_col, Real(Mv), x_col};
+
+            IndexVector idx = {u_col, h_col, x_col};
+            RealVector val = {Real(1), Real(-1), Real(Mv)};
+            ::highs::bilevel::util::hgs_add_constr(
+                model_, 3, idx, val, ::highs::bilevel::util::hgs_greater_equal(),
+                Real(0), "mccormick_cg_" + std::to_string(r));
+
+            sd_idx.push_back(u_col);
+            sd_val.push_back(Real(-1));
+          }
+
+        // Bound-dual terms, same as add_exact_sd_row() (load-bearing, not
+        // cosmetic -- see that function's derivation comment).
+        const Index n_ll = data_.ll_num_primal_constraints;
+        for (Index k = 0; k < data_.ll_num_var_with_lb; ++k)
+          {
+            const Real lbv = data_.primal_vars.lb(data_.ll_var_with_lb_idxs[k]);
+            if (lbv == Real(0)) continue;
+            sd_idx.push_back(first_dual_var_idx_ + n_ll + k);
+            sd_val.push_back(lbv);
+          }
+        for (Index k = 0; k < data_.ll_num_var_with_ub; ++k)
+          {
+            const Real ubv = data_.primal_vars.ub(data_.ll_var_with_ub_idxs[k]);
+            if (ubv == Real(0)) continue;
+            sd_idx.push_back(first_dual_var_idx_ + n_ll + data_.ll_num_var_with_lb + k);
+            sd_val.push_back(-ubv);
+          }
+
+        ::highs::bilevel::util::hgs_add_constr(
+            model_, (int) sd_idx.size(), sd_idx, sd_val,
+            ::highs::bilevel::util::hgs_greater_equal(), Real(0), "sd_exact_row_cg");
       }
 
       // Lower-level presolve results (stats printing lives in solver.hpp,
@@ -5520,6 +5719,8 @@ namespace highs::bilevel
 
       gated_network::Consensus consensus_;
       bool consensus_computed_ = false;
+      conflict_graph::Consensus conflict_graph_consensus_;
+      bool conflict_graph_consensus_computed_ = false;
       bool leader_branching_enabled_ = false;
 
       // HBS_SD_EXACT (add_exact_sd_row()/enable_sd_exact_mode()): whether it
