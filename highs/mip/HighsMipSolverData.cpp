@@ -5683,7 +5683,16 @@ void HighsMipSolverData::queryExternalSolution(
     const double _cb_t0 = mipsolver.timer_.read();
     const bool interrupt =
         callback->callbackAction(kCallbackMipUserSolution, "MIP User solution");
-    user_solution_cb_time_ += mipsolver.timer_.read() - _cb_t0;
+    const double _cb_dt = mipsolver.timer_.read() - _cb_t0;
+    user_solution_cb_time_ += _cb_dt;
+    // Split the callback wall time by origin so the solving report can charge
+    // the root heuristics (end-of-root origin) separately from the node-level
+    // heuristics (Dive origin, fired every K-th open node).  Lumping both into
+    // one "root heuristics" counter mis-attributed several seconds of NODE
+    // heuristic work to the root -- see the solving-report accounting in
+    // HighsMipSolver::cleanupSolve.
+    if (external_solution_query_origin == kExternalMipSolutionQueryOriginDive)
+      user_solution_cb_node_time_ += _cb_dt;
     assert(!interrupt);
     if (callback->data_in.user_has_solution) {
       // Objective is assumed to be original_offset +
