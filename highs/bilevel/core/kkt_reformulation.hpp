@@ -4377,11 +4377,31 @@ namespace highs::bilevel
             Real node_heur_start = Real(5);
             if (const char* s = std::getenv("HBS_NODE_HEUR_START"))
               node_heur_start = Real(std::atof(s));
-            if (Real(data_out->running_time) >= node_heur_start)
+            if (!node_heur_off_ && Real(data_out->running_time) >= node_heur_start)
               {
+                node_heur_ran_this_call_ = false;
+                node_heur_improved_this_call_ = false;
                 padm_run_node(data_out, data_in);
                 round_run_node(data_out, data_in);
                 fj_run_node(data_out, data_in);
+                // Hard-stop bookkeeping: only genuine RUNS (past each
+                // heuristic's budget/backoff/dedup guards) count toward the
+                // dry streak; a callback where all three were skipped is not a
+                // "dry pass".  An improvement resets the streak.
+                if (node_heur_dry_max_ > Count(0) && node_heur_ran_this_call_)
+                  {
+                    if (node_heur_improved_this_call_)
+                      node_heur_dry_streak_ = Count(0);
+                    else if (++node_heur_dry_streak_ >= node_heur_dry_max_)
+                      {
+                        node_heur_off_ = true;
+                        std::cout << "[node-heur] no improvement in "
+                                  << node_heur_dry_streak_
+                                  << " consecutive node passes -- disabling "
+                                     "node heuristics for the rest of the "
+                                     "solve\n";
+                      }
+                  }
               }
           }
       }
@@ -4404,7 +4424,7 @@ namespace highs::bilevel
             != ::highs::bilevel::util::hgs_num_vars(model_))
           return;  // no point published for this dive
         const Real pool = Real(0.05) * padm_opts_.bnb_time_limit;
-        if (round_node_secs_ >= pool)
+        if (round_node_secs_ >= pool || node_heur_pool_exhausted())
           return;
         if ((++round_node_seen_ % round_node_backoff_) != 0)
           return;
@@ -4416,6 +4436,7 @@ namespace highs::bilevel
         const std::string key = rounding_->decode_key(data_out->mip_solution);
         if (!round_node_sigmas_.insert(key).second)
           return;
+        node_heur_ran_this_call_ = true;  // committed to a real LP run
 
         Real cap = Real(1);
         if (const char* s = std::getenv("HBS_ROUND_NODE_SECS"))
@@ -4455,6 +4476,7 @@ namespace highs::bilevel
           }
         if (injected)
           {
+            node_heur_improved_this_call_ = true;
             round_node_backoff_ = Count(1);
             round_node_nonimp_ = Count(0);
             std::cout << "[round-node] run " << round_node_runs_
@@ -4495,7 +4517,7 @@ namespace highs::bilevel
             != ::highs::bilevel::util::hgs_num_vars(model_))
           return;  // no point published for this dive
         const Real pool = Real(0.05) * padm_opts_.bnb_time_limit;
-        if (fj_node_secs_ >= pool)
+        if (fj_node_secs_ >= pool || node_heur_pool_exhausted())
           return;
         if ((++fj_node_seen_ % fj_node_backoff_) != 0)
           return;
@@ -4507,6 +4529,7 @@ namespace highs::bilevel
           fj_polisher_->decode_key(data_out->mip_solution);
         if (!fj_node_sigmas_.insert(key).second)
           return;
+        node_heur_ran_this_call_ = true;  // committed to a real FJ burst
 
         Real cap = Real(1);
         if (const char* s = std::getenv("HBS_FJ_NODE_SECS"))
@@ -4548,6 +4571,7 @@ namespace highs::bilevel
           }
         if (injected)
           {
+            node_heur_improved_this_call_ = true;
             fj_node_backoff_ = Count(1);
             fj_node_nonimp_ = Count(0);
             std::cout << "[fj-node] run " << fj_node_runs_
@@ -5363,10 +5387,11 @@ namespace highs::bilevel
         if (Dimension(data_out->mip_solution.size()) != ::highs::bilevel::util::hgs_num_vars(model_))
           return;  // no point published for this dive
         const Real pool = Real(0.05) * padm_opts_.bnb_time_limit;
-        if (padm_node_secs_ >= pool)
+        if (padm_node_secs_ >= pool || node_heur_pool_exhausted())
           return;
         if ((++padm_node_seen_ % padm_node_backoff_) != 0)
           return;
+        node_heur_ran_this_call_ = true;  // committed to a real PADM re-solve
 
         const Index n_duals = data_.ll_num_primal_constraints
           + data_.ll_num_var_with_lb + data_.ll_num_var_with_ub;
@@ -5435,6 +5460,7 @@ namespace highs::bilevel
           injected = inject_padm_point(xy, duals, data_in, "[padm-node]");
         if (injected)
           {
+            node_heur_improved_this_call_ = true;
             padm_node_backoff_ = Count(1);
             padm_node_nonimp_ = Count(0);
             std::cout << "[padm-node] run " << padm_node_runs_
@@ -5690,6 +5716,49 @@ namespace highs::bilevel
       Count round_node_backoff_ = Count(1);
       Count round_node_nonimp_ = Count(0);
       std::unordered_set<std::string> round_node_sigmas_;
+
+      // Shared hard-stop for ALL node heuristics (padm/round/fj-node).  On
+      // most instances the node heuristics never improve the incumbent (repo
+      // measurement: +1 solve in a 59-instance family) yet each keeps burning
+      // its 5%-of-TL wall pool, adding several seconds of pure overhead (and,
+      // historically, mis-charged to "root heuristics").  After
+      // node_heur_dry_max_ CONSECUTIVE Dive callbacks in which at least one
+      // node heuristic actually ran but NONE improved the incumbent, latch
+      // them all off for the rest of the solve.  Conservative by design: it
+      // never fires before a run has had its chance, so it cannot pre-empt an
+      // instance where the node heuristics eventually do find the incumbent.
+      // HBS_NODE_HEUR_DRY_MAX=0 opts out (never latch off).
+      bool  node_heur_off_ = false;             // latched off for the solve
+      Count node_heur_dry_streak_ = Count(0);   // consecutive dry Dive passes
+      bool  node_heur_ran_this_call_ = false;   // any heuristic ran this call
+      bool  node_heur_improved_this_call_ = false;  // any injected this call
+      Count node_heur_dry_max_ = [] {
+        const char* s = std::getenv("HBS_NODE_HEUR_DRY_MAX");
+        return Count(s ? std::max(0, std::atoi(s)) : 8);
+      }();
+      // COMBINED wall-budget cap across all three node heuristics: a single
+      // shared pool (fraction of the B&B time limit) instead of 5% each.  This
+      // is the hard bound on node-heuristic overhead; the per-heuristic 5%
+      // pools remain as a secondary per-engine guard.  On interKP the node
+      // PADM finds the optimal incumbent in its first ~1ms run, so a small
+      // combined pool keeps that early win while capping the dry-run tax.
+      // HBS_NODE_HEUR_POOL_FRAC=0 opts out (falls back to the per-heuristic
+      // 5% pools + the dry-streak latch alone).
+      Real node_heur_pool_frac_ = [] {
+        const char* s = std::getenv("HBS_NODE_HEUR_POOL_FRAC");
+        return Real(s ? std::max(0.0, std::atof(s)) : 0.02);
+      }();
+      // Sum of the three per-engine wall accumulators, i.e. total node-heur
+      // wall so far.  Cheap to recompute from the existing *_secs_ members.
+      Real node_heur_wall() const
+      { return padm_node_secs_ + round_node_secs_ + fj_node_secs_; }
+      bool node_heur_pool_exhausted() const
+      {
+        return node_heur_pool_frac_ > Real(0) &&
+               node_heur_wall() >=
+                   node_heur_pool_frac_ * padm_opts_.bnb_time_limit;
+      }
+
       int  sc_diag_nodes_ = 0;             // strat-cut diagnostic node counter
 
       // One aggregated root-heuristics table instead of per-heuristic spew.

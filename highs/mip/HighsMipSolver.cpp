@@ -2030,6 +2030,12 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
       const double solve_total = profiling_->read(kSolveTime, kMipRecord) +
                                  profiling_->read(kSolveTime, kSubMipRecord);
       const double t_heur = mipdata_->user_solution_cb_time_;
+      // Split the user-solution-callback time: the Dive-origin part is
+      // node-level heuristic work (fired every K-th open node), NOT root
+      // heuristics.  Charge it to its own "node heuristics" line so the "root
+      // heuristics" figure reflects only the true end-of-root work.
+      const double t_heur_node = mipdata_->user_solution_cb_node_time_;
+      const double t_heur_root = std::max(0.0, t_heur - t_heur_node);
       const double t_sep = mipdata_->root_sep_time_;
       const double t_rc = mipdata_->compl_redcost_time_;
       const double t_pr = mipdata_->root_probe_time_;
@@ -2042,8 +2048,9 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
                    "                        %.2f (root heuristics)\n"
                    "                        %.2f (compl. probe)\n"
                    "                        %.2f (compl. redcost)\n"
+                   "                        %.2f (node heuristics)\n"
                    "                        %.2f (branch & bound)\n",
-                   t_lp, t_sep, t_heur, t_pr, t_rc, t_bnb);
+                   t_lp, t_sep, t_heur_root, t_pr, t_rc, t_heur_node, t_bnb);
     }
     callRecord(kPostsolveTime);
   }
