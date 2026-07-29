@@ -271,6 +271,12 @@ struct HighsMipSolverData {
   // bilevel wrapper runs the PADM root heuristic); reported as "padm" and
   // subtracted from "other" in the [root-timing] block.
   double user_solution_cb_time_ = 0.0;
+  // Of user_solution_cb_time_, the part spent in NODE-origin (Dive) callbacks
+  // -- the node-level PADM/rounding/FJ heuristics fired every K-th open node.
+  // The remainder (user_solution_cb_time_ - this) is the true root-heuristic
+  // time.  Keeps the solving report from mislabelling node work as "root
+  // heuristics".
+  double user_solution_cb_node_time_ = 0.0;
   // NOTE: the *_time_ accumulators above are read via before/after deltas in
   // the [root-timing] block and must stay purely cumulative -- do NOT reset
   // them in runSetup (internal restarts call runSetup mid-root evaluation).
