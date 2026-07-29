@@ -60,6 +60,12 @@ def parse_args():
     p.add_argument("--relaxation",      default="lp-lp")
     p.add_argument("--add-initial-vis", action="store_true")
     p.add_argument("--branching-rule",  default=None)
+    # Require a PROVEN optimum, not merely a bound-consistent one. Without this
+    # a run that hits the time limit still passes as long as its incumbent does
+    # not beat the reference -- which is exactly what a feature regression looks
+    # like when the feature's whole job is closing the gap. Use it for configs
+    # expected to prove optimality on instances where the default cannot.
+    p.add_argument("--require-optimal", action="store_true")
     return p.parse_args()
 
 
@@ -156,6 +162,12 @@ def main():
     print(f"Status:    {status}")
     print(f"Objective: {obj_str}")
     print(f"BestBound: {bound_str}")
+
+    if args.require_optimal and status.lower() != "optimal":
+        print(f"FAIL: --require-optimal but status={status} "
+              f"(the configuration under test is expected to PROVE optimality "
+              f"here; a time limit means it regressed to not closing the gap)")
+        sys.exit(1)
 
     # Correctness check against a known reference optimum, when we have one.
     # This is the real regression net: it catches silently-wrong answers that

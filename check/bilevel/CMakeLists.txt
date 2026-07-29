@@ -136,36 +136,47 @@ if(BUILD_BILEVEL)
   # single highs-bilevel binary -- no separate reference solver.
   # ---------------------------------------------------------------------------
 
-  # Unit test: strong duality (primal==dual) + M-validity, on real inter-fire
-  # instances. This family is not vendored in check/bilevel/instances (391
-  # tree*/rndgraph* files live in the sibling BOBILib checkout); point
-  # HBS_BOBILIB_DIR at it to register the test, else skip with a note.
-  set(HBS_BOBILIB_DIR "$ENV{HBS_BOBILIB_DIR}" CACHE PATH
-      "Path to the sibling bobilib checkout (network-interdiction/inter-fire/*)")
-  if(HBS_BOBILIB_DIR STREQUAL "")
-    set(HBS_BOBILIB_DIR "$ENV{HOME}/repositories/bobilib")
-  endif()
-  set(HBS_INTERFIRE_DIR "${HBS_BOBILIB_DIR}/network-interdiction/inter-fire")
+  # Unit test: strong duality (primal==dual) + M-validity, on two real
+  # gated-network instances now VENDORED under instances/ (see
+  # reference_optima.txt for their proven optima). They used to be read from a
+  # sibling BOBILib checkout via HBS_BOBILIB_DIR, which meant that on any
+  # machine without that checkout these tests silently vanished and the only
+  # remaining HBS_SD_EXACT coverage was hbs_unit_sd_bruteforce -- an instance
+  # baseline already solves at 0 nodes, i.e. no real coverage at all. Vendoring
+  # costs ~6 KB and makes the regression net unconditional.
+  set(HBS_INTERFIRE_DIR "${HBS_INSTANCE_ROOT}/benchmark-network-interdiction")
 
   add_executable(hbs-test-sd-bound TestSdBound.cpp)
   target_link_libraries(hbs-test-sd-bound PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(hbs-test-sd-bound PRIVATE cxx_std_17)
   set_target_properties(hbs-test-sd-bound PROPERTIES UNITY_BUILD OFF)
 
-  if(EXISTS "${HBS_INTERFIRE_DIR}/tree-25_1-3-3_001.aux")
-    add_test(
-      NAME hbs_unit_sd_bound_tree25
-      COMMAND hbs-test-sd-bound "${HBS_INTERFIRE_DIR}/tree-25_1-3-3_001" 100
-    )
-    add_test(
-      NAME hbs_unit_sd_bound_rndgraph25
-      COMMAND hbs-test-sd-bound "${HBS_INTERFIRE_DIR}/rndgraph-25_1-3-3_002" 100
-    )
-  else()
-    message(STATUS
-      "Bilevel CTest: inter-fire instances not found under ${HBS_INTERFIRE_DIR} "
-      "(set HBS_BOBILIB_DIR); skipping hbs_unit_sd_bound_* tests")
-  endif()
+  add_test(
+    NAME hbs_unit_sd_bound_tree25
+    COMMAND hbs-test-sd-bound "${HBS_INTERFIRE_DIR}/tree-25_1-3-3_001" 100
+  )
+  add_test(
+    NAME hbs_unit_sd_bound_rndgraph25
+    COMMAND hbs-test-sd-bound "${HBS_INTERFIRE_DIR}/rndgraph-25_1-3-3_002" 100
+  )
+
+  # End-to-end regression for HBS_SD_EXACT, and the only test that would catch
+  # the feature silently ceasing to work. --require-optimal is the load-bearing
+  # part: baseline reaches the same PRIMAL bound on both instances but cannot
+  # close the gap within 30 s (dual 7.97 vs 13, and 7.0 vs 15), so without it a
+  # regression to baseline behaviour would still pass the reference-optimum
+  # check. With HBS_SD_EXACT=1 both prove optimality in well under a second.
+  _hbs_test(hbs_sd_exact_tree25
+            "benchmark-network-interdiction/tree-25_1-3-3_001" 30 ""
+            --require-optimal)
+  _hbs_test(hbs_sd_exact_rndgraph25
+            "benchmark-network-interdiction/rndgraph-25_1-3-3_002" 30 ""
+            --require-optimal)
+  set_tests_properties(
+    hbs_sd_exact_tree25_highs_bnb
+    hbs_sd_exact_rndgraph25_highs_bnb
+    PROPERTIES ENVIRONMENT "HBS_SD_EXACT=1"
+  )
 
   # Brute force (brief Section 6, test 2): small hand-built synthetic
   # instance (n<=15), enumerate every binary leader assignment, and check

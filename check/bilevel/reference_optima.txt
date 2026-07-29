@@ -33,3 +33,12 @@ general20-20-10-20-20-4     -201.513514
 synth_dualfix                  0.0
 synth_deadrow                  0.0
 synth_elastic                  4.0
+
+# Gated-network interdiction (BOBILib network-interdiction/inter-fire), vendored
+# so the HBS_SD_EXACT regression net runs without an external checkout. Optima
+# proven by HBS_SD_EXACT=1 (Optimal, primal == dual) and consistent with the
+# baseline incumbent, which reaches the same primal but cannot close the gap
+# within 30s (dual 7.97 and 7.0 respectively) -- that gap is what makes these
+# two discriminating for the feature.
+tree-25_1-3-3_001             13.0
+rndgraph-25_1-3-3_002         15.0
