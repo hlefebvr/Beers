@@ -156,6 +156,35 @@ namespace highs::bilevel
           if (S.linking_var[i] < 0 && std::abs(rhs[S.row[i]] - (K - Real(1))) > eps)
             return S;
 
+        // Third pass -- COMPLETENESS. The consumer (KktReformulation::
+        // build_sd_row_spec()) emits dual terms only for MATCHED rows, and
+        // primal terms only for their follower columns. So an unmatched row
+        // with nonzero rhs understates the SD row's dual side, and a
+        // positively-weighted follower column outside the matched rows
+        // understates its primal side. Either way the row stops enforcing
+        // follower optimality -- and since HBS_SD_EXACT drops complementarity
+        // registration entirely, nothing else would enforce it, so the leader
+        // could claim a follower response it cannot actually force. Reject
+        // instead, exactly as gated_network::detect() does for the rows it
+        // cannot classify. (Rows skipped above were previously waved through
+        // as "unrelated LL row: harmless", which held only while no row was
+        // ever built from this fingerprint.)
+        {
+          std::vector<char> matched(n_ll, 0);
+          for (Index r : S.row) matched[r] = 1;
+          for (Index r = 0; r < n_ll; ++r)
+            if (!matched[r]) return S;
+
+          std::vector<char> covered(data.num_primal_vars, 0);
+          for (std::size_t i = 0; i < S.row.size(); ++i)
+            {
+              covered[S.follower_a[i]] = 1;
+              covered[S.follower_b[i]] = 1;
+            }
+          for (Index c = 0; c < data.num_primal_vars; ++c)
+            if (dl[c] > eps && !covered[c]) return S;
+        }
+
         S.K = double(K);
         S.ok = true;
         return S;

@@ -64,7 +64,7 @@ namespace highs::bilevel
       {
         if (ok_)
           {
-            M_ = gated_network::reachability_bounds(consensus);
+            const std::vector<int> M = gated_network::reachability_bounds(consensus);
             // node v's bound applies to its cap row (S.node_cap_row[v]);
             // index M_by_row_ by the LL row index directly so callers can
             // look up M(row) without needing the node/Consensus mapping.
@@ -74,7 +74,7 @@ namespace highs::bilevel
             for (std::size_t v = 0; v < consensus.node_cap_row.size(); ++v)
               {
                 const int r = consensus.node_cap_row[v];
-                if (r >= 0) M_by_row_[r] = M_[v];
+                if (r >= 0) M_by_row_[r] = M[v];
               }
           }
       }
@@ -92,7 +92,6 @@ namespace highs::bilevel
 
     private:
       bool ok_;
-      std::vector<int> M_;             // per node, from reachability_bounds
       std::vector<double> M_by_row_;   // per LL row index, -1 if not a cap row
     };
 

@@ -879,11 +879,7 @@ namespace highs::bilevel
         if (!e || std::atoi(e) == 0) return;
         if (!leader_binarization_certified()) return;
         binarize_linking_vars();
-        leader_branching_enabled_ = true;
       }
-
-      // Whether HBS_BRANCH_LINKING_FIRST fired for this instance.
-      bool leader_branching_enabled() const { return leader_branching_enabled_; }
 
       // Memoized conflict-graph structural-fingerprint accessor (bcpins-
       // style pairwise conflict rows) -- see conflict_graph::detect() for
@@ -2556,9 +2552,19 @@ namespace highs::bilevel
         //     released-bound / fixed-var dual ubs set to 0),
         //   * the committed lambda/mu-FBBT finite upper bounds
         //     (lambda_fbbt_commit), and
-        //   * the Slater dual bounds (compute_slater_dual_bounds --apply,
-        //     which runs before setup_separation_model in the solver).
-        // Copying the bounds across imports all three at once.
+        //   * on the usual path only, the Slater dual bounds
+        //     (compute_slater_dual_bounds --apply, which the solver runs
+        //     before the first setup_separation_model call).
+        // Copying the bounds across imports those at once.
+        //
+        // EXCEPTION: HBS_SD_EXACT's conflict-graph branch calls this from
+        // select_dual_bound_provider(), i.e. from inside build_model(),
+        // which is BEFORE compute_slater_dual_bounds() runs. The sep_ready_
+        // guard above then makes the solver's later call a no-op, so on that
+        // path sep_dual_model_ never picks up the Slater tightening. Only
+        // ever LOOSER than the main model, so bounds derived here stay valid
+        // -- but the LP-solved M can come back unbounded (uncertified) where
+        // post-Slater bounds would have certified it.
         {
           const Index n_dual = data_.ll_num_primal_constraints +
                                data_.ll_num_var_with_lb + data_.ll_num_var_with_ub;
@@ -5694,7 +5700,6 @@ namespace highs::bilevel
       bool consensus_computed_ = false;
       conflict_graph::Consensus conflict_graph_consensus_;
       bool conflict_graph_consensus_computed_ = false;
-      bool leader_branching_enabled_ = false;
 
       // HBS_SD_EXACT (add_exact_sd_row()/enable_sd_exact_mode()): whether it
       // fired for this instance (leader binarized, complementarity dropped,
