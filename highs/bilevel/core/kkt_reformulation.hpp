@@ -838,10 +838,10 @@ namespace highs::bilevel
         if (!data_.zero_sum_interdiction_certificate().ok) return;
         auto provider = select_dual_bound_provider();
         if (!provider->certified()) return;
-        if (consensus().ok)
-          add_exact_sd_row(*provider);
-        else
-          add_exact_sd_row_conflict_graph(conflict_graph_consensus(), *provider);
+        const SdRowSpec spec = consensus().ok
+            ? build_sd_row_spec(consensus())
+            : build_sd_row_spec(conflict_graph_consensus());
+        add_exact_sd_row(spec, *provider);
         binarize_linking_vars();
         sd_exact_mode_ = true;
       }
@@ -1011,98 +1011,179 @@ namespace highs::bilevel
       }
 
       // ---------------------------------------------------------------------
+      // Family-agnostic description of an exact-SD row: what varies between
+      // structural families is DATA (which rows get a McCormick term, what
+      // direct dual coefficient each row contributes, whether a follower-
+      // side budget term exists, which follower vars to sum), not the row-
+      // building MATH itself -- add_exact_sd_row() below is the single
+      // shared builder; build_sd_row_spec() overloads turn each family's
+      // Consensus into this common shape.
+      //   - follower_cols/follower_weights: sum_v w_v*a_v, one entry per
+      //     DISTINCT follower var that appears in at least one linked row
+      //     (weight = its LL objective coefficient).
+      //   - rows: one entry per LL row contributing a dual term. direct_coeff
+      //     is the coefficient on h_row that does NOT need McCormick (0 for
+      //     gated-network's cap rows, since K=1 makes it vanish; K-1 for
+      //     conflict-graph's K=2 rows). linking_var is the leader column
+      //     whose McCormick term ALSO contributes h_row's (1-x)-shaped part,
+      //     or -1 if the row has no leader var at all (conflict-graph's
+      //     fixed rows) -- direct_coeff-only in that case.
+      //   - budget_row: LL row index of a follower-side cardinality budget
+      //     (gated-network's Lambda), or -1 if the family has none
+      //     (conflict-graph: verified UL-only, not in the LL block at all).
+      // ---------------------------------------------------------------------
+      struct SdRowSpec
+      {
+        IndexVector follower_cols;
+        RealVector  follower_weights;
+        struct LinkedRow { Index row; Real direct_coeff; Index linking_var; };
+        std::vector<LinkedRow> rows;
+        Index budget_row = -1;
+      };
+
+      SdRowSpec
+      build_sd_row_spec(const gated_network::Consensus& S)
+      {
+        SdRowSpec spec;
+        spec.budget_row = S.budget_row;
+        for (Index v = 0; v < (Index) S.node_col.size(); ++v)
+          {
+            const int r = S.node_cap_row[v];
+            if (r < 0) continue;  // isolated node, no cap row: not linked
+            spec.follower_cols.push_back(S.node_col[v]);
+            spec.follower_weights.push_back(S.node_w[v]);
+            spec.rows.push_back({Index(r), Real(0), S.node_y[v]});
+          }
+        return spec;
+      }
+
+      SdRowSpec
+      build_sd_row_spec(const conflict_graph::Consensus& CG)
+      {
+        SdRowSpec spec;
+        std::vector<Real> dl(data_.num_primal_vars, Real(0));
+        for (int p = 0; p < data_.dl.num_nonzeros(); ++p)
+          if (data_.dl.index(p) < data_.num_primal_vars)
+            dl[data_.dl.index(p)] = data_.dl.value(p);
+
+        std::set<Index> follower_cols;
+        for (std::size_t i = 0; i < CG.row.size(); ++i)
+          {
+            follower_cols.insert(CG.follower_a[i]);
+            follower_cols.insert(CG.follower_b[i]);
+          }
+        for (Index c : follower_cols)
+          {
+            spec.follower_cols.push_back(c);
+            spec.follower_weights.push_back(dl[c]);
+          }
+        for (std::size_t i = 0; i < CG.row.size(); ++i)
+          spec.rows.push_back({CG.row[i], Real(CG.K - 1.0), CG.linking_var[i]});
+        return spec;
+      }
+
+      // ---------------------------------------------------------------------
       // HBS_SD_EXACT (default off, strict certificate gate): add the exact
       // strong-duality row directly to the existing KKT model -- brief
       // Stage A, implemented as an actual persistent row (not fed into the
       // lazy separator, unlike HBS_SD_CUT). The model already has the
       // primal leader/follower columns (HPR) and the dual columns
       // (dual_lower_level) from build_model(); this adds only:
-      //   - one column u_v >= 0 per cap-row node,
-      //   - one McCormick row  u_v - h_v + M_v*x_v >= 0  per node (h_v, x_v
-      //     are the ALREADY-EXISTING dual/leader columns -- no duplicates),
-      //   - a column-bound h_v <= M_v (load-bearing: without it the
+      //   - one column u_r >= 0 per McCormick-linked row,
+      //   - one McCormick row  u_r - h_r + M_r*x_r >= 0  per such row (h_r,
+      //     x_r are the ALREADY-EXISTING dual/leader columns -- no
+      //     duplicates),
+      //   - a column-bound h_r <= M_r (load-bearing: without it the
       //     McCormick row is vacuous, see brief pitfalls),
-      //   - ONE linking row tying the primal witness a_v to the dual side:
-      //       sum_v a_v  >=  Lambda*p + sum_v u_v
-      //                      + sum_k ub_k*lambda_ub_k - sum_k lb_k*lambda_lb_k
+      //   - ONE linking row tying the primal witness a to the dual side:
+      //       sum_v w_v*a_v  >=  [budget_row term] + sum_r (direct_coeff_r*h_r
+      //                          + u_r) + sum_k ub_k*lambda_ub_k
+      //                          - sum_k lb_k*lambda_lb_k
       //
-      // Validity: at binary x_v, u_v = max(0, h_v - M_v*x_v) equals the true
-      // bilinear term h_v*(1-x_v) EXACTLY for any dual-feasible h_v <= M_v
+      // Validity: at binary x_r, u_r = max(0, h_r - M_r*x_r) equals the true
+      // bilinear term h_r*(1-x_r) EXACTLY for any dual-feasible h_r <= M_r
       // (not just the optimal one) -- brief Section 0. The leader objective
-      // (unchanged by this method) is proportional to sum a_v at the true
-      // follower optimum (zero-sum certificate); the row provides the floor
-      // that keeps the LP relaxation from reporting an artificially small
-      // sum a_v, which is the "~HPR, nearly vacuous" weakness this whole
-      // effort targets. Never adds anything when the provider is
-      // uncertified: an invalid M would cut off bilevel-feasible points
-      // silently (brief: "never prune with an uncertified M").
+      // (unchanged by this method) is proportional to sum w_v*a_v at the
+      // true follower optimum (zero-sum certificate); the row provides the
+      // floor that keeps the LP relaxation from reporting an artificially
+      // small sum, which is the "~HPR, nearly vacuous" weakness this whole
+      // effort targets. Never adds a McCormick term for a row the provider
+      // left uncertified: an invalid M would cut off bilevel-feasible
+      // points silently (brief: "never prune with an uncertified M").
       //
       // Row direction/signs were verified empirically (random binary-x
-      // sampling against the brute-force/strong-duality tests), not just
-      // derived algebraically -- see check/bilevel/TestSdBound.cpp and
-      // TestSdBruteForce.cpp.
+      // sampling against the brute-force/strong-duality tests -- see
+      // check/bilevel/TestSdBound.cpp and TestSdBruteForce.cpp for the
+      // gated-network shape; a scratch program used the same methodology
+      // for the conflict-graph shape, including its (K-1) direct term and
+      // no-budget-row case, before build_sd_row_spec()'s conflict_graph
+      // overload was wired in -- not committed, since it duplicates
+      // TestSdBound.cpp's methodology rather than adding new coverage).
       // ---------------------------------------------------------------------
       void
-      add_exact_sd_row(const core::DualBoundProvider& provider)
+      add_exact_sd_row(const SdRowSpec& spec, const core::DualBoundProvider& provider)
       {
-        const auto& S = consensus();
-        const Index ul_row = data_.ul_num_primal_constraints;
-
-        Real Lambda = Real(0);
-        for (int k = 0; k < data_.b.num_nonzeros(); ++k)
-          if (data_.b.index(k) == ul_row + S.budget_row) { Lambda = data_.b.value(k); break; }
-        const Index p_col = first_dual_var_idx_ + S.budget_row;
-
         IndexVector sd_idx;
         RealVector sd_val;
-        sd_idx.push_back(p_col);
-        sd_val.push_back(-Lambda);
-
         sd_exact_links_by_row_.assign(data_.ll_num_primal_constraints, SdExactLink{});
 
-        for (Index v = 0; v < (Index) S.node_col.size(); ++v)
+        if (spec.budget_row >= 0)
           {
-            const int r = S.node_cap_row[v];
-            if (r < 0) continue;
-            const double Mv = provider.M(r);
+            const Index ul_row = data_.ul_num_primal_constraints;
+            Real Lambda = Real(0);
+            for (int k = 0; k < data_.b.num_nonzeros(); ++k)
+              if (data_.b.index(k) == ul_row + spec.budget_row) { Lambda = data_.b.value(k); break; }
+            sd_idx.push_back(first_dual_var_idx_ + spec.budget_row);
+            sd_val.push_back(-Lambda);
+          }
+
+        // Coefficient on each a_v is its LL objective weight, not a
+        // hardcoded 1: phi(x) = sum_v w_v*a_v BY DEFINITION (the follower
+        // maximizes that weighted sum). Every gated-network instance tested
+        // this session happens to have w_v = 1 uniformly, which is why a
+        // hardcoded 1 was never caught empirically before this weight was
+        // threaded through explicitly.
+        for (std::size_t i = 0; i < spec.follower_cols.size(); ++i)
+          {
+            sd_idx.push_back(spec.follower_cols[i]);
+            sd_val.push_back(spec.follower_weights[i]);
+          }
+
+        for (const auto& rt : spec.rows)
+          {
+            const Index h_col = first_dual_var_idx_ + rt.row;
+            // Direct coefficient on h_r that needs no McCormick (0 for
+            // gated-network's K=1 cap rows; K-1 for conflict-graph's K=2
+            // conflict rows -- see build_sd_row_spec()).
+            if (rt.direct_coeff != Real(0))
+              {
+                sd_idx.push_back(h_col);
+                sd_val.push_back(-rt.direct_coeff);
+              }
+            if (rt.linking_var < 0) continue;  // no leader var: direct term only
+
+            const double Mv = provider.M(rt.row);
             if (Mv < 0.0) continue;  // no certified bound for this row
 
-            const Index h_col = first_dual_var_idx_ + r;
-            const Index x_col = S.node_y[v];
-
-            // h_v <= M_v (load-bearing dual bound, see docs above)
+            // h_r <= M_r (load-bearing dual bound, see docs above)
             ::highs::bilevel::util::hgs_ub(model_, h_col, Real(Mv));
 
-            // u_v column
+            // u_r column
             ::highs::bilevel::util::hgs_add_var(
                 model_, 0.0, ::highs::bilevel::util::hgs_infinity(), 0.0,
-                ::highs::bilevel::util::hgs_continuous(), "u_" + std::to_string(v));
+                ::highs::bilevel::util::hgs_continuous(), "u_sd_" + std::to_string(rt.row));
             const Index u_col = ::highs::bilevel::util::hgs_num_vars(model_) - 1;
-            sd_exact_links_by_row_[r] = SdExactLink{u_col, Real(Mv), x_col};
+            sd_exact_links_by_row_[rt.row] = SdExactLink{u_col, Real(Mv), rt.linking_var};
 
-            // McCormick: u_v - h_v + M_v*x_v >= 0
+            // McCormick: u_r - h_r + M_r*x_r >= 0
             {
-              IndexVector idx = {u_col, h_col, x_col};
+              IndexVector idx = {u_col, h_col, rt.linking_var};
               RealVector val = {Real(1), Real(-1), Real(Mv)};
               ::highs::bilevel::util::hgs_add_constr(
                   model_, 3, idx, val, ::highs::bilevel::util::hgs_greater_equal(),
-                  Real(0), "mccormick_sd_" + std::to_string(v));
+                  Real(0), "mccormick_sd_" + std::to_string(rt.row));
             }
 
-            // Coefficient on a_v is its LL objective weight w_v (S.node_w),
-            // not a hardcoded 1: phi(x) = sum_v w_v*a_v BY DEFINITION (the
-            // follower maximizes that weighted sum), so the row must be
-            // "sum_v w_v*a_v >= ...", not "sum_v a_v >= ...". h_v itself
-            // needs no extra w_v factor -- its stationarity row already
-            // ties its value to w_v (row a_v: h_v + ... = w_v), and the
-            // dual objective's contribution from this row is simply
-            // b_row*h_v = 1*h_v regardless of w_v. Every instance tested
-            // this session happens to have w_v = 1 uniformly (verified
-            // across all 72 tree*/rndgraph* instances), which is why using
-            // a hardcoded 1 here was never caught empirically -- fixed for
-            // instances where node weights are genuinely non-uniform.
-            sd_idx.push_back(S.node_col[v]);
-            sd_val.push_back(Real(S.node_w[v]));
             sd_idx.push_back(u_col);
             sd_val.push_back(Real(-1));
           }
@@ -1110,10 +1191,9 @@ namespace highs::bilevel
         // bound-dual terms: + sum lb_k*lambda_lb_k - sum ub_k*lambda_ub_k.
         // Load-bearing, not cosmetic: omitting them lets the LP satisfy
         // stationarity "for free" through an untaxed slack (e.g. a_v's own
-        // redundant explicit upper bound, separate from its cap row),
-        // which would make the floor on sum(a_v) too weak to certify
-        // anything -- verified empirically this session (see
-        // check/bilevel/TestSdBound.cpp).
+        // redundant explicit upper bound, separate from its linking row),
+        // which would make the floor too weak to certify anything --
+        // verified empirically this session (see check/bilevel/TestSdBound.cpp).
         const Index n_ll = data_.ll_num_primal_constraints;
         for (Index k = 0; k < data_.ll_num_var_with_lb; ++k)
           {
@@ -1133,113 +1213,6 @@ namespace highs::bilevel
         ::highs::bilevel::util::hgs_add_constr(
             model_, (int) sd_idx.size(), sd_idx, sd_val,
             ::highs::bilevel::util::hgs_greater_equal(), Real(0), "sd_exact_row");
-      }
-
-      // ---------------------------------------------------------------------
-      // HBS_SD_EXACT for the conflict-graph structure (bcpins-style pairwise
-      // conflict rows): the same exact-SD-row mechanism as add_exact_sd_row(),
-      // re-derived for a DIFFERENT row shape. There is no follower-side
-      // budget row here (verified: bcpins's "sum w <= K" row is UL-only, not
-      // in the LL block at all -- unlike gated_network's Lambda), so the
-      // floor omits any Lambda*p term entirely.
-      //
-      // Each conflict row v is  x_i + x_j + w_v <= K  (leader-gated) or
-      // x_i + x_j <= K - 1  (fixed, no leader var). Rewriting the row's rhs
-      // as a function of the FIXED leader value w_v gives b_v(w) = K - w_v,
-      // which splits as (K-1) + (1 - w_v): a constant term plus EXACTLY the
-      // same (1-w)*h shape add_exact_sd_row() already uses. So the dual
-      // contribution per row is
-      //   (K-1)*h_v + u_v,   u_v = max(0, h_v - M_v*w_v)   [leader-gated]
-      //   (K-1)*h_v                                        [fixed: w_v does
-      //                                                      not exist]
-      // Verified empirically (random binary leader-var samples against a
-      // from-scratch primal/dual LP pair, including the two extremes
-      // "every gate off"/"every gate on") before wiring this in -- see the
-      // scratch verification this session; not committed as a permanent
-      // test since it duplicates TestSdBound.cpp's methodology rather than
-      // adding new coverage beyond confirming the derivation.
-      // ---------------------------------------------------------------------
-      void
-      add_exact_sd_row_conflict_graph(const conflict_graph::Consensus& CG,
-                                       const core::DualBoundProvider& provider)
-      {
-        IndexVector sd_idx;
-        RealVector sd_val;
-
-        sd_exact_links_by_row_.assign(data_.ll_num_primal_constraints, SdExactLink{});
-
-        // Follower weight is the LL objective coefficient (dl), not
-        // hardcoded 1 -- same generality fix as add_exact_sd_row()'s node_w.
-        std::vector<Real> dl(data_.num_primal_vars, Real(0));
-        for (int p = 0; p < data_.dl.num_nonzeros(); ++p)
-          if (data_.dl.index(p) < data_.num_primal_vars)
-            dl[data_.dl.index(p)] = data_.dl.value(p);
-
-        std::set<Index> follower_cols;
-        for (std::size_t i = 0; i < CG.row.size(); ++i)
-          {
-            follower_cols.insert(CG.follower_a[i]);
-            follower_cols.insert(CG.follower_b[i]);
-          }
-        for (Index c : follower_cols)
-          {
-            sd_idx.push_back(c);
-            sd_val.push_back(Real(dl[c]));
-          }
-
-        for (std::size_t i = 0; i < CG.row.size(); ++i)
-          {
-            const Index r = CG.row[i];
-            const Index h_col = first_dual_var_idx_ + r;
-            // Direct (K-1)*h_r term -- always present, leader-gated or fixed.
-            sd_idx.push_back(h_col);
-            sd_val.push_back(-Real(CG.K - 1.0));
-
-            if (CG.linking_var[i] < 0) continue;  // fixed row: no McCormick term
-
-            const double Mv = provider.M(r);
-            if (Mv < 0.0) continue;  // no certified bound for this row
-
-            const Index x_col = CG.linking_var[i];
-            ::highs::bilevel::util::hgs_ub(model_, h_col, Real(Mv));
-
-            ::highs::bilevel::util::hgs_add_var(
-                model_, 0.0, ::highs::bilevel::util::hgs_infinity(), 0.0,
-                ::highs::bilevel::util::hgs_continuous(), "u_cg_" + std::to_string(r));
-            const Index u_col = ::highs::bilevel::util::hgs_num_vars(model_) - 1;
-            sd_exact_links_by_row_[r] = SdExactLink{u_col, Real(Mv), x_col};
-
-            IndexVector idx = {u_col, h_col, x_col};
-            RealVector val = {Real(1), Real(-1), Real(Mv)};
-            ::highs::bilevel::util::hgs_add_constr(
-                model_, 3, idx, val, ::highs::bilevel::util::hgs_greater_equal(),
-                Real(0), "mccormick_cg_" + std::to_string(r));
-
-            sd_idx.push_back(u_col);
-            sd_val.push_back(Real(-1));
-          }
-
-        // Bound-dual terms, same as add_exact_sd_row() (load-bearing, not
-        // cosmetic -- see that function's derivation comment).
-        const Index n_ll = data_.ll_num_primal_constraints;
-        for (Index k = 0; k < data_.ll_num_var_with_lb; ++k)
-          {
-            const Real lbv = data_.primal_vars.lb(data_.ll_var_with_lb_idxs[k]);
-            if (lbv == Real(0)) continue;
-            sd_idx.push_back(first_dual_var_idx_ + n_ll + k);
-            sd_val.push_back(lbv);
-          }
-        for (Index k = 0; k < data_.ll_num_var_with_ub; ++k)
-          {
-            const Real ubv = data_.primal_vars.ub(data_.ll_var_with_ub_idxs[k]);
-            if (ubv == Real(0)) continue;
-            sd_idx.push_back(first_dual_var_idx_ + n_ll + data_.ll_num_var_with_lb + k);
-            sd_val.push_back(-ubv);
-          }
-
-        ::highs::bilevel::util::hgs_add_constr(
-            model_, (int) sd_idx.size(), sd_idx, sd_val,
-            ::highs::bilevel::util::hgs_greater_equal(), Real(0), "sd_exact_row_cg");
       }
 
       // Lower-level presolve results (stats printing lives in solver.hpp,
