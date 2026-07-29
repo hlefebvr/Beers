@@ -838,7 +838,9 @@ namespace highs::bilevel
         auto provider =
             ::highs::bilevel::core::select_reachability_provider(consensus());
         if (!provider->certified()) return;
-        add_exact_sd_row(build_sd_row_spec(consensus()), *provider);
+        const SdRowSpec spec = build_sd_row_spec(consensus());
+        if (!spec.ok) return;  // spec cannot describe the whole lower level
+        add_exact_sd_row(spec, *provider);
         binarize_linking_vars();
         sd_exact_mode_ = true;
       }
@@ -950,21 +952,74 @@ namespace highs::bilevel
         struct LinkedRow { Index row; Real direct_coeff; Index linking_var; };
         std::vector<LinkedRow> rows;
         Index budget_row = -1;
+        // False when the spec cannot describe the whole lower level (see
+        // build_sd_row_spec()'s completeness check). Callers must NOT build
+        // a row from an ok == false spec.
+        bool ok = true;
       };
 
       SdRowSpec
       build_sd_row_spec(const gated_network::Consensus& S)
       {
         SdRowSpec spec;
+        const Real eps = Real(1e-9);
         spec.budget_row = S.budget_row;
+        // EVERY node contributes w_v*a_v to the primal side, including one
+        // with no cap row. The dual side carries a term per CAP row, so
+        // dropping an uncapped node's weight from the primal sum alone would
+        // make the row demand more than duality gives -- at the true follower
+        // optimum sum_{capped} w*a is strictly below the full dual objective,
+        // so the row would cut off the bilevel optimum. Only capped nodes
+        // additionally get a dual/McCormick term.
         for (Index v = 0; v < (Index) S.node_col.size(); ++v)
           {
-            const int r = S.node_cap_row[v];
-            if (r < 0) continue;  // isolated node, no cap row: not linked
             spec.follower_cols.push_back(S.node_col[v]);
             spec.follower_weights.push_back(S.node_w[v]);
-            spec.rows.push_back({Index(r), Real(0), S.node_y[v]});
+            const int r = S.node_cap_row[v];
+            if (r >= 0) spec.rows.push_back({Index(r), Real(0), S.node_y[v]});
           }
+
+        // Completeness -- the same requirement conflict_graph::detect()
+        // enforces, checked here because gated_network::detect() accepts
+        // instances with LL rows it never classified ("unrelated LL row:
+        // harmless"). For the row to characterise follower optimality, the
+        // primal side must cover every objective-carrying follower column,
+        // and every LL row left out of the dual side must contribute
+        // identically zero -- rhs 0 AND no leader coupling, which is exactly
+        // what the edge rows are. Anything else and the row silently stops
+        // enforcing optimality, with complementarity dropped and nothing
+        // else to fall back on.
+        {
+          std::vector<Real> dl(data_.num_primal_vars, Real(0));
+          for (Count p = 0; p < data_.dl.num_nonzeros(); ++p)
+            if (data_.dl.index(p) < data_.num_primal_vars)
+              dl[data_.dl.index(p)] = data_.dl.value(p);
+          std::vector<char> covered(data_.num_primal_vars, 0);
+          for (Index c : spec.follower_cols) covered[c] = 1;
+          for (Index c = 0; c < data_.num_primal_vars; ++c)
+            if (std::abs(dl[c]) > eps && !covered[c]) { spec.ok = false; return spec; }
+
+          const Index ul_row = data_.ul_num_primal_constraints;
+          const Index n_ll   = data_.ll_num_primal_constraints;
+          std::vector<char> accounted(n_ll, 0);
+          if (spec.budget_row >= 0) accounted[spec.budget_row] = 1;
+          for (const auto& rt : spec.rows) accounted[rt.row] = 1;
+          std::vector<Real> rhs(n_ll, Real(0));
+          for (Count p = 0; p < data_.b.num_nonzeros(); ++p)
+            {
+              const Index pos = data_.b.index(p) - ul_row;
+              if (pos >= 0 && pos < n_ll) rhs[pos] = data_.b.value(p);
+            }
+          std::vector<char> has_C(n_ll, 0);
+          for (Count p = 0; p < data_.C.num_nonzeros(); ++p)
+            {
+              const Index pos = data_.C.row(p) - ul_row;
+              if (pos >= 0 && pos < n_ll) has_C[pos] = 1;
+            }
+          for (Index r = 0; r < n_ll; ++r)
+            if (!accounted[r] && (std::abs(rhs[r]) > eps || has_C[r]))
+              { spec.ok = false; return spec; }
+        }
         return spec;
       }
 
@@ -1045,8 +1100,15 @@ namespace highs::bilevel
             const double Mv = provider.M(rt.row);
             if (Mv < 0.0) continue;  // no certified bound for this row
 
-            // h_r <= M_r (load-bearing dual bound, see docs above)
-            ::highs::bilevel::util::hgs_ub(model_, h_col, Real(Mv));
+            // h_r <= M_r (load-bearing dual bound, see docs above). TIGHTEN
+            // ONLY: ll_presolve's dual-side zeroing and lambda_fbbt_commit
+            // may already have committed a smaller ub on this column, and
+            // overwriting would silently discard a proven bound. The
+            // McCormick coefficient stays M_r, which remains exact for any
+            // h_r <= M_r -- a tighter column bound only shrinks the domain
+            // the envelope has to be exact over.
+            if (::highs::bilevel::util::hgs_ub(model_, h_col) > Real(Mv))
+              ::highs::bilevel::util::hgs_ub(model_, h_col, Real(Mv));
 
             // u_r column
             ::highs::bilevel::util::hgs_add_var(

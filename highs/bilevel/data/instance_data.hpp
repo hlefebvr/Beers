@@ -208,6 +208,23 @@ namespace highs::bilevel
             else if (std::fabs(r - ratio) > Real(1e-9)) { cert.zero_sum = false; }
           }
         if (cert.zero_sum && ratio <= Real(0)) cert.zero_sum = false;
+        // Support must match in BOTH directions -- "du = ratio*dl" is a claim
+        // about vectors. The loop above only checks that every du entry has a
+        // proportional dl entry, so a follower variable the FOLLOWER weights
+        // but the leader's objective omits would pass while breaking
+        // proportionality outright (there the leader is indifferent to part
+        // of what the follower maximizes, which is not a zero-sum game).
+        // This matters more than when it only drove a printed line: the
+        // certificate now gates enable_sd_exact_mode().
+        if (cert.zero_sum)
+          {
+            std::set<Index> du_support;
+            for (Count p = 0; p < du.num_nonzeros(); ++p)
+              if (du.value(p) != Real(0)) du_support.insert(du.index(p));
+            for (Count p = 0; p < dl.num_nonzeros(); ++p)
+              if (dl.value(p) != Real(0) && !du_support.count(dl.index(p)))
+                { cert.zero_sum = false; break; }
+          }
 
         cert.ok = cert.ul_pure_leader && cert.has_coupling &&
                   cert.ll_obj_no_leader && cert.zero_sum;

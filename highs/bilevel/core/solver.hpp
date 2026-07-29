@@ -373,8 +373,10 @@ namespace highs::bilevel
       {
         std::cout << "\n" << algorithm_info() << "\n" << copyright() << "\n\n";
 
+        // setw must exceed the longest label ("Leader branching", 16) or that
+        // row prints with no separating space before its value.
         auto row = [](const std::string& label, const std::string& value) {
-          std::cout << "  " << std::left << std::setw(16) << label << value
+          std::cout << "  " << std::left << std::setw(17) << label << value
                     << "\n";
         };
         auto onoff = [](bool on, bool root, bool node) -> std::string {
