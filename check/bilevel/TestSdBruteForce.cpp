@@ -13,8 +13,21 @@
 ///           (b) HBS_SD_EXACT=1 (the persistent exact SD row, leader
 ///               binarized, complementarity dropped entirely -- see
 ///               kkt_reformulation.hpp's add_exact_sd_row()/
-///               enable_sd_exact_mode()), which should additionally reach
-///               Status Optimal (not just a bound-consistent timeout).
+///               enable_sd_exact_mode()).
+///
+///         SCOPE -- what this test does and does not prove. This instance is
+///         trivially easy: baseline (all flags OFF) already solves it to the
+///         correct optimum at 0 nodes, so every config below reaches Status
+///         Optimal and the require_optimal assertion is satisfied whether or
+///         not HBS_SD_EXACT does anything at all. This is therefore a
+///         SOUNDNESS regression guard, not a demonstration that the feature
+///         helps: it catches a future change that makes the exact SD row cut
+///         off the true optimum (the bounds would move off the brute-forced
+///         value), which is the failure mode that would otherwise be silent.
+///         For evidence that the feature actually improves the bound/node
+///         count, see the real 25-80 node inter-fire instances (baseline does
+///         not finish within the time limit there); nothing in THIS file
+///         measures that.
 ///
 ///         Derivation (hand-checked): with the leader choosing which single
 ///         node to interdict (or none), the follower's best response value
@@ -123,8 +136,10 @@ namespace
 
   // Run the B&C solver under the given env prefix and check its reported
   // Primal/Dual bound matches brute_opt. require_optimal additionally
-  // asserts Status == Optimal (not just a bound-consistent timeout) -- use
-  // for configs expected to prove optimality on an instance this small.
+  // asserts Status == Optimal; note that on THIS instance every config
+  // (baseline included) proves optimality, so that assertion guards against
+  // a config regressing to a timeout, not against the feature being a no-op
+  // -- see the SCOPE note in the file header.
   void
   check_bnb_config(const std::string& bnb_bin, const std::string& stem,
                     const std::string& env_prefix, const std::string& label,
@@ -226,10 +241,10 @@ main(int argc, char** argv)
                     "sd_cut+branch", brute_opt, /*require_optimal=*/false);
 
   // (b) HBS_SD_EXACT: the persistent exact SD row, leader binarized,
-  // complementarity dropped entirely -- should reach proven optimality on
-  // an instance this small (verified this session on real 25-80 node
-  // inter-fire instances too, reaching Optimal in 0-113 nodes where
-  // baseline/sd_cut+branch never finished within 600s).
+  // complementarity dropped entirely. Must still reproduce the brute-forced
+  // optimum -- the point of the test. It reaches Optimal here, but so does
+  // baseline on an instance this small, so that is not evidence of the
+  // feature working; see the file header's SCOPE note.
   check_bnb_config(bnb_bin, stem, "HBS_SD_EXACT=1", "sd_exact", brute_opt,
                     /*require_optimal=*/true);
 

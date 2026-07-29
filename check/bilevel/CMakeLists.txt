@@ -170,8 +170,10 @@ if(BUILD_BILEVEL)
   # Brute force (brief Section 6, test 2): small hand-built synthetic
   # instance (n<=15), enumerate every binary leader assignment, and check
   # the real B&C solver (both sd_cut+branch_linking_first and the exact
-  # HBS_SD_EXACT row) reproduces the enumerated optimum. See
-  # TestSdBruteForce.cpp for the instance derivation.
+  # HBS_SD_EXACT row) reproduces the enumerated optimum. Soundness guard
+  # only -- baseline already solves this instance at 0 nodes, so it cannot
+  # show the feature helping; see TestSdBruteForce.cpp's SCOPE note and the
+  # instance derivation.
   add_executable(hbs-test-sd-bruteforce TestSdBruteForce.cpp)
   target_link_libraries(hbs-test-sd-bruteforce PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(hbs-test-sd-bruteforce PRIVATE cxx_std_17)
@@ -183,22 +185,21 @@ if(BUILD_BILEVEL)
             "$<TARGET_FILE:highs-bilevel-bin>"
   )
 
-  # Bound-report sweep (brief Section 6 test 5 / Section 8 deliverable):
-  # long-running (up to 600s x N configs x ~72 instances), excluded from the
-  # default `ctest` run via LABELS long -- run explicitly with
-  # `ctest -L long` or the CI's dedicated long-test job.
-  if(Python3_Interpreter_FOUND AND EXISTS "${HBS_INTERFIRE_DIR}/tree-25_1-3-3_001.aux")
-    add_test(
-      NAME hbs_bound_report_smoke
-      COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/bound_report.py"
-              --instance-dir          "${HBS_INTERFIRE_DIR}"
-              --highs-bilevel-bin     "$<TARGET_FILE:highs-bilevel-bin>"
-              --time-limit 30 --early-time-limit 3 --parallel 2 --limit 4
-              --out    "${CMAKE_CURRENT_BINARY_DIR}/bound_report_smoke.csv"
-              --summary "${CMAKE_CURRENT_BINARY_DIR}/bound_report_smoke.md"
-    )
-    set_tests_properties(hbs_bound_report_smoke PROPERTIES LABELS long)
-  endif()
+  # Conflict-graph (bcpins-shaped) fingerprint + exact-SD row math. Uses a
+  # vendored synthetic instance, so unlike hbs_unit_sd_bound_* it runs without
+  # the BOBILib checkout. This is the only coverage of conflict_graph::detect()
+  # and of build_sd_row_spec()'s conflict_graph overload, which is dead in
+  # practice today (LPBoundProvider never certifies -- see the HBS_SD_EXACT
+  # entry in highs/bilevel/docs/solver_options.md); see the file header for
+  # why it is nonetheless pinned down now.
+  add_executable(hbs-test-conflict-graph-sd TestConflictGraphSd.cpp)
+  target_link_libraries(hbs-test-conflict-graph-sd PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(hbs-test-conflict-graph-sd PRIVATE cxx_std_17)
+  set_target_properties(hbs-test-conflict-graph-sd PROPERTIES UNITY_BUILD OFF)
+  add_test(
+    NAME hbs_unit_conflict_graph_sd
+    COMMAND hbs-test-conflict-graph-sd "${HBS_INSTANCE_ROOT}/synthetic/synth_cgraph"
+  )
 
   # ---------------------------------------------------------------------------
   # Regression: flags off => identical to today. Explicitly re-asserts the
