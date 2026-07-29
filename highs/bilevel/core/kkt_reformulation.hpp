@@ -2585,11 +2585,35 @@ namespace highs::bilevel
           RealVector zeros((std::size_t)orig_ncol, Real(0.0));
           ::highs::bilevel::util::hgs_obj_coeffs(m, zeros);
           m.changeObjectiveOffset(0.0);
-          const HighsInt rule_off = (HighsInt(1) << kPresolveRuleForcingCol) |
-                                    (HighsInt(1) << kPresolveRuleDualFixing) |
-                                    (HighsInt(1) << kPresolveRuleColStuffing) |
-                                    (HighsInt(1) << kPresolveRuleEmptyCol) |
-                                    (HighsInt(1) << kPresolveRuleDominatedCol);
+          HighsInt rule_off = (HighsInt(1) << kPresolveRuleForcingCol) |
+                              (HighsInt(1) << kPresolveRuleDualFixing) |
+                              (HighsInt(1) << kPresolveRuleColStuffing) |
+                              (HighsInt(1) << kPresolveRuleEmptyCol) |
+                              (HighsInt(1) << kPresolveRuleDominatedCol);
+          //  (3) ParallelRowsAndCols. The `presolve_no_duplicate_col_merge`
+          //      option below switches off only the duplicate-COLUMN merge;
+          //      the rest of the rule still fires and produces a reduced model
+          //      whose affine map returns a WRONG value for a directional
+          //      re-objective -- not a detectable failure that would unwind to
+          //      no_bound, but a plausible-looking number. Measured on
+          //      inter-fire tree-25 under -R: min lambda_p came back as 19 (and
+          //      2, and 1) on rows whose true minimum is 0. OE1 is the
+          //      McCormick facet from (lambda - lambda_lo)(u - u_hi) <= 0, so a
+          //      lambda_lo above the true minimum makes the facet INVALID and
+          //      it cuts off feasible points: with the dual columns carrying
+          //      finite upper bounds this turned a solve with known optimum 13
+          //      into a spurious "Infeasible". Without those bounds the same
+          //      corruption is still present, just smaller (3 of 24 rows got
+          //      lambda_lo = 1 instead of 0), i.e. -R has been building a few
+          //      invalid facets on this family all along -- it simply happened
+          //      not to remove the optimum. Turning the whole rule off restores
+          //      bit-exact agreement with the un-presolved path on all 24 rows.
+          //      HBS_SEP_DUPCOL_MERGE=1 restores the old behaviour for A/B.
+          {
+            const char* dm = std::getenv("HBS_SEP_DUPCOL_MERGE");
+            if (!(dm && std::atoi(dm) != 0))
+              rule_off |= (HighsInt(1) << kPresolveRuleParallelRowsAndCols);
+          }
           m.setOptionValue("presolve_rule_off_allow_all", true);
           m.setOptionValue("presolve_rule_off", rule_off);
         }
