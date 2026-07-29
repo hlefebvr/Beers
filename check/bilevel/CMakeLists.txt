@@ -185,22 +185,6 @@ if(BUILD_BILEVEL)
             "$<TARGET_FILE:highs-bilevel-bin>"
   )
 
-  # Conflict-graph (bcpins-shaped) fingerprint + exact-SD row math. Uses a
-  # vendored synthetic instance, so unlike hbs_unit_sd_bound_* it runs without
-  # the BOBILib checkout. This is the only coverage of conflict_graph::detect()
-  # and of build_sd_row_spec()'s conflict_graph overload, which is dead in
-  # practice today (LPBoundProvider never certifies -- see the HBS_SD_EXACT
-  # entry in highs/bilevel/docs/solver_options.md); see the file header for
-  # why it is nonetheless pinned down now.
-  add_executable(hbs-test-conflict-graph-sd TestConflictGraphSd.cpp)
-  target_link_libraries(hbs-test-conflict-graph-sd PRIVATE ${PROJECT_NAMESPACE}::highs)
-  target_compile_features(hbs-test-conflict-graph-sd PRIVATE cxx_std_17)
-  set_target_properties(hbs-test-conflict-graph-sd PROPERTIES UNITY_BUILD OFF)
-  add_test(
-    NAME hbs_unit_conflict_graph_sd
-    COMMAND hbs-test-conflict-graph-sd "${HBS_INSTANCE_ROOT}/synthetic/synth_cgraph"
-  )
-
   # ---------------------------------------------------------------------------
   # Regression: flags off => identical to today. Explicitly re-asserts the
   # SD-bounding flags' defaults across the existing vendored instance subset

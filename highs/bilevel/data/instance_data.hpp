@@ -288,8 +288,8 @@ namespace highs::bilevel
                   << " zero-sum-obj=" << (int) cert.zero_sum << ")\n";
         // "Leader optimum is at an integral vertex" additionally needs the
         // leader's OWN budget polytope (box + its cardinality row) to be
-        // integral -- a box-and-cardinality unit-coefficient row (as
-        // gated_network/conflict_graph detectors require), NOT just this
+        // integral -- a box-and-cardinality unit-coefficient row (as the
+        // gated_network detector requires), NOT just this
         // class's zero-sum/coupling check, which says nothing about the
         // budget row's shape. A weighted-knapsack-style budget (inter-kp,
         // assignment-interdiction, multidimensional-knapsack-interdiction)

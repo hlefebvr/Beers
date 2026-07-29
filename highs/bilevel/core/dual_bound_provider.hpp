@@ -13,8 +13,8 @@
 ///         `provider->certified()` / `provider->M(v)`. Adding a new
 ///         structural family later means adding a new DualBoundProvider
 ///         implementation, not touching the consuming code. Names describe
-///         the BOUNDING MECHANISM (reachability, LP-solved), never a
-///         specific benchmark family.
+///         the BOUNDING MECHANISM (reachability), never a specific benchmark
+///         family.
 ///
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
@@ -96,47 +96,6 @@ namespace highs::bilevel
     };
 
     // -------------------------------------------------------------------
-    // Generic LP-solved provider: M_v obtained by solving max h_v over the
-    // dual-feasibility polytope (one small LP per row), rather than a
-    // family-specific closed form. Valid for ANY structural family -- no
-    // assumption about graphs/cliques/knapsacks, only that the row's dual
-    // multiplier is itself LP-bounded. The caller (KktReformulation, which
-    // owns the LP-solving machinery) computes M_by_row eagerly and passes
-    // it in; certified() is a single GLOBAL flag, true only if EVERY row
-    // the caller attempted came back finite -- if even one row's LP is
-    // unbounded, the caller passes ok=false rather than a partial map, so
-    // this mode is all-or-nothing per instance, matching how
-    // ReachabilityBoundProvider already behaves in practice (once its
-    // Consensus::ok fires, every cap-row node gets a finite bound by
-    // construction). Partial certification was considered and rejected:
-    // dropping complementarity registration happens once, globally, for
-    // the whole instance, so a node left without a floor contribution
-    // would lose complementarity's pin on it with nothing to replace it --
-    // worse than not entering this mode at all.
-    // -------------------------------------------------------------------
-    class LPBoundProvider : public DualBoundProvider
-    {
-    public:
-      explicit LPBoundProvider(std::vector<double> M_by_row, bool ok)
-        : ok_(ok), M_by_row_(std::move(M_by_row)) {}
-
-      bool certified() const override { return ok_; }
-
-      double M(int linking_row_v) const override
-      {
-        return (linking_row_v >= 0 &&
-                linking_row_v < (int) M_by_row_.size() &&
-                M_by_row_[linking_row_v] >= 0.0)
-                   ? M_by_row_[linking_row_v]
-                   : -1.0;
-      }
-
-    private:
-      bool ok_;
-      std::vector<double> M_by_row_;
-    };
-
-    // -------------------------------------------------------------------
     // Uncertified fallback for any instance not matching a recognized
     // structural fingerprint. certified() is always false; M() is never
     // meant to be called (callers gate on certified() first) and returns
@@ -152,16 +111,11 @@ namespace highs::bilevel
       double M(int) const override { return -1.0; }
     };
 
-    // Select the right provider for the gated-network structural
-    // fingerprint alone: the reachability provider if the strict fingerprint
-    // matches, else the uncertified fallback. Used directly by
-    // KktReformulation wherever only the gated-network path applies (e.g.
-    // HBS_SD_CUT's existing wiring); the full dispatch across ALL known
-    // structural families (gated-network, then conflict-graph via a
-    // generic LP-solved bound) lives in
-    // KktReformulation::select_dual_bound_provider(), since the LP-solved
-    // path needs the model-solving machinery (sep_dual_model_/
-    // optimize_over) that only KktReformulation owns.
+    // Select the provider for the gated-network structural fingerprint:
+    // the reachability provider if the strict fingerprint matches, else the
+    // uncertified fallback. gated-network is currently the only family with
+    // a valid bound; adding another means adding a DualBoundProvider
+    // implementation plus a selector, not touching add_exact_sd_row().
     inline std::unique_ptr<DualBoundProvider>
     select_reachability_provider(const gated_network::Consensus& consensus)
     {
