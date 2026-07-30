@@ -866,6 +866,18 @@ namespace highs::bilevel
               }
           }
         if (applied > 0) ::highs::bilevel::util::hgs_update(model_);
+        // Retain the EFFECTIVE bound, not the raw derived one. The loop above
+        // only tightens, so where ll_presolve's dual-side zeroing or the FBBT
+        // commit was already stronger (a dead row pins the ub to 0) the column
+        // keeps that smaller value. The skipped OBBT LP is solved over
+        // sep_dual_model_, which mirrors these column bounds, so it would have
+        // returned the SMALLER of the two -- reporting the raw derived value to
+        // derived_lambda_ub() would silently hand the McCormick envelope a
+        // weaker bound than the model already proves.
+        for (Index r = 0; r < (Index) lambda_derived_ub_.size(); ++r)
+          if (lambda_derived_ub_[r] >= 0.0)
+            lambda_derived_ub_[r] =
+                double(::highs::bilevel::util::hgs_ub(model_, first_dual_var_idx_ + r));
         lambda_derived_count_ = res.derived;
         if (res.derived > 0 || applied > 0)
           std::cout << "[lambda-derived] coupled rows " << res.coupled_rows
@@ -1915,7 +1927,15 @@ namespace highs::bilevel
               {
                 link_expr_ub.push_back(inf);
                 link_expr_lb.push_back(-inf);
-                link_u_ub.push_back(inf);
+                // The sweep's bound LPs are off by default, so this link would
+                // otherwise carry u_ub = +inf and its McCormick facet would be
+                // vacuous (the comment below: these bounds, not [0, inf], are
+                // what makes the cut bite). A closed-form lambda bound costs no
+                // LP, so hand it over even here -- strictly better than inf,
+                // and the whole point of deriving it up front.
+                const Real derived_ub_nosweep = derived_lambda_ub(p);
+                link_u_ub.push_back(derived_ub_nosweep >= Real(0)
+                                        ? derived_ub_nosweep : inf);
                 link_u_lb.push_back(-inf);
                 continue;
               }
