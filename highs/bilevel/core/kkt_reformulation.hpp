@@ -59,6 +59,7 @@
 #include <bilevel/core/ul_presolve.hpp>
 #include <bilevel/core/strategy_cuts.hpp>
 #include <bilevel/core/dual_bound_provider.hpp>
+#include <bilevel/core/lambda_bound_derivation.hpp>
 #include <bilevel/core/bilevel_greedy.hpp>
 #include <bilevel/core/bilevel_rounding.hpp>
 #include <bilevel/core/bilevel_fj.hpp>
@@ -781,6 +782,14 @@ namespace highs::bilevel
         // finite lambda/mu upper bounds onto the KKT model (master-valid;
         // feeds McCormick/OBBT/SD/Balas).  HBS_LAMBDA_FBBT=off disables.
         ll_presolve_.lambda_fbbt_commit(model_, data_, first_dual_var_idx_);
+        // Closed-form lambda upper bounds for singleton leader-coupled rows
+        // (lambda_bound_derivation.hpp -- no LPs, no fingerprint). Applied
+        // here, before setup_separation_model() mirrors the dual bounds and
+        // before any McCormick/OBBT/SD machinery reads them, so every consumer
+        // sees them. TIGHTEN ONLY: ll_presolve's dual zeroing and the FBBT
+        // commit above may already be stronger on a given column.
+        // HBS_LAMBDA_DERIVED=0 disables.
+        derive_and_apply_lambda_bounds();
         // HBS_BRANCH_LINKING_FIRST=1 (default off, strict certificate gate):
         // re-binarize the linking leader columns so HighsSearch's existing
         // integer-first branching order tries them before falling back to
@@ -807,6 +816,42 @@ namespace highs::bilevel
             consensus_computed_ = true;
           }
         return consensus_;
+      }
+
+      // Derive closed-form lambda upper bounds and commit the ones that
+      // strictly tighten what the column already carries. See
+      // lambda_bound_derivation.hpp for the argument and for why each guard is
+      // load-bearing (inter-fire, assignment-interdiction and
+      // generalized-interdiction each violate exactly one and are correctly
+      // declined).
+      void
+      derive_and_apply_lambda_bounds()
+      {
+        if (const char* e = std::getenv("HBS_LAMBDA_DERIVED"))
+          if (std::atoi(e) == 0) return;
+        const auto res = lambda_bounds::derive(data_);
+        Count applied = 0;
+        Real tightest = ::highs::bilevel::util::hgs_infinity();
+        for (Index r = 0; r < (Index) res.bound.size(); ++r)
+          {
+            const double Mv = res.bound[r];
+            if (Mv < 0.0) continue;
+            const Index col = first_dual_var_idx_ + r;
+            if (::highs::bilevel::util::hgs_ub(model_, col) > Real(Mv))
+              {
+                ::highs::bilevel::util::hgs_ub(model_, col, Real(Mv));
+                ++applied;
+                tightest = std::min(tightest, Real(Mv));
+              }
+          }
+        if (applied > 0) ::highs::bilevel::util::hgs_update(model_);
+        if (res.derived > 0 || applied > 0)
+          std::cout << "[lambda-derived] coupled rows " << res.coupled_rows
+                    << ", singleton " << res.singleton_rows
+                    << ", derived " << res.derived
+                    << ", tightened " << (int) applied
+                    << (applied > 0 ? " (smallest bound " + std::to_string(tightest) + ")" : "")
+                    << "\n";
       }
 
       // ---------------------------------------------------------------------
