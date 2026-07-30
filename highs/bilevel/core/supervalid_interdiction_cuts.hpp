@@ -209,6 +209,51 @@ namespace highs::bilevel
         return cert;
       }
 
+      // The inequality itself, in the model's column space: a list of leader
+      // columns with coefficient 1 and a >= 1 right-hand side.
+      struct Cut
+      {
+        std::vector<int>    idx;   // leader columns y_{p(v)}, v in S
+        std::vector<double> val;   // all 1.0
+        double              rhs = 1.0;
+      };
+
+      // Build the cut from a bilevel-feasible solution.
+      //
+      // `sol` must be indexed in the KKT model's column space and must be a
+      // point at which the follower is OPTIMAL -- an accepted incumbent, not a
+      // fractional node LP point. The survivor set is read off it directly:
+      //     S = { v : sol[v] > tol }.
+      // Feasible-but-suboptimal follower values give the WRONG S and an
+      // invalid cut, which is why the caller must gate on bilevel feasibility.
+      //
+      // Returns false and leaves `out` untouched when no cut exists:
+      //   * S empty -- every capped follower column is at zero, so the
+      //     inequality would read 0 >= 1 and would cut off everything. This is
+      //     not a degenerate corner to ignore: it is what a fully-interdicted
+      //     follower looks like, and emitting there would be catastrophic.
+      //   * the certificate did not detect.
+      inline bool
+      build_cut(const Certificate& cert, const std::vector<double>& sol,
+                double tol, Cut& out)
+      {
+        if (!cert.ok) return false;
+        Cut c;
+        for (std::size_t i = 0; i < cert.follower_col.size(); ++i)
+          {
+            const int v = cert.follower_col[i];
+            if (v < 0 || v >= (int) sol.size()) return false;
+            if (sol[v] > tol)
+              {
+                c.idx.push_back(cert.leader_col[i]);
+                c.val.push_back(1.0);
+              }
+          }
+        if (c.idx.empty()) return false;   // 0 >= 1 -- never emit
+        out = c;
+        return true;
+      }
+
     }  // namespace supervalid
   }  // namespace core
 }  // namespace highs::bilevel
