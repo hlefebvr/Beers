@@ -2923,20 +2923,13 @@ bool HighsDomain::propagateComplementarity() {
     // tolerance-level errors, so require it to clear 10x the dual column's
     // inf-norm times feastol (with bit 2 active, a bare-feastol trigger
     // re-created the no-incumbent cascade on general20-20-10-20-20-4).
-    double lam_scale = 1.0;
-    if (prop_mask & 4) {
-      const auto& ARstart = mipsolver->mipdata_->ARstart_;
-      const auto& ARindex = mipsolver->mipdata_->ARindex_;
-      const auto& ARvalue = mipsolver->mipdata_->ARvalue_;
-      for (HighsInt r2 = 0; r2 + 1 < (HighsInt)ARstart.size(); ++r2) {
-        // cheap upper bound of the column inf-norm: scan the pair's own row
-        // (lambda's stationarity memberships are what drive its lb); scanning
-        // all rows per pair per call would be O(nnz) -- use the pair row.
-        if (r2 != row) continue;
-        for (HighsInt k = ARstart[r2]; k < ARstart[r2 + 1]; ++k)
-          lam_scale = std::max(lam_scale, std::abs(ARvalue[k]));
-      }
-    }
+    // cheap upper bound of the column inf-norm: the pair's own row (lambda's
+    // stationarity memberships are what drive its lb).  This is exactly the
+    // quantity already computed as row_scale above -- reuse it rather than
+    // rescanning.  (It used to be recomputed here behind a linear search over
+    // every row for the pair's known index, which dominated the whole solve:
+    // O(numRow) per pair per call, 74% of instructions on interKP-400.)
+    const double lam_scale = row_scale;
     if ((prop_mask & 4) &&
         col_lower_[lam] > feastol * std::max(1.0, 10.0 * lam_scale)) {
       const HighsDomainChange rowChg =
