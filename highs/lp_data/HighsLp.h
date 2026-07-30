@@ -79,6 +79,15 @@ class HighsLp {
   };
   std::vector<HighsProductTriple> product_triples_;
 
+  // Cap pairs (follower column, leader column) for the supervalid
+  // interdiction inequality: leader column p(v) is the ONLY leader column
+  // appearing in follower column v's cap row.  Populated by the bilevel
+  // wrapper from supervalid::detect(), which verifies the structural
+  // conditions that make the inequality sound.  Indices are in THIS model's
+  // column space and are NOT remapped through presolve or restarts, so
+  // registering them forces presolve off (same contract as product_triples_).
+  std::vector<std::pair<HighsInt, HighsInt>> supervalid_cap_pairs_;
+
   // Strong-duality projected-cut template (z-free lazy SD separation).
   // The valid inequality  base'v + sum_i u_i*(expr_i . x) >= 0  is
   // linearized WITHOUT auxiliary z columns: a separator picks, per link and

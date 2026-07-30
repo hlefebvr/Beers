@@ -776,6 +776,15 @@ namespace highs::bilevel
                 "addProductTriple");
     }
 
+    // Publish the supervalid-inequality cap pairs onto the model. Indices are
+    // in the model's own column space and are not remapped by presolve, so the
+    // caller must also force presolve/restarts off (see configure()).
+    inline void hgs_set_supervalid_cap_pairs(
+        Highs& m, const std::vector<std::pair<HighsInt, HighsInt>>& pairs)
+    {
+      const_cast<HighsLp&>(m.getLp()).supervalid_cap_pairs_ = pairs;
+    }
+
     inline void hgs_add_seeded_cut(Highs& m, int num_nz, const std::vector<int>& index,
                                    const std::vector<double>& value, double rhs)
     {

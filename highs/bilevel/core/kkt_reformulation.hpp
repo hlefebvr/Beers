@@ -60,6 +60,7 @@
 #include <bilevel/core/strategy_cuts.hpp>
 #include <bilevel/core/dual_bound_provider.hpp>
 #include <bilevel/core/lambda_bound_derivation.hpp>
+#include <bilevel/core/supervalid_interdiction_cuts.hpp>
 #include <bilevel/core/bilevel_greedy.hpp>
 #include <bilevel/core/bilevel_rounding.hpp>
 #include <bilevel/core/bilevel_fj.hpp>
@@ -800,6 +801,10 @@ namespace highs::bilevel
         // HBS_BRANCH_LINKING_FIRST); add_complementarity_slacks() checks
         // sd_exact_mode_ and skips registration entirely when this fired.
         enable_sd_exact_mode();
+        // Must follow enable_sd_exact_mode(): the gate reads sd_exact_mode_,
+        // which is what guarantees an accepted integer-feasible solution
+        // carries an OPTIMAL follower response.
+        register_supervalid_cap_pairs();
       }
 
       // Memoized structural-fingerprint accessor: gated_network::detect() is
@@ -816,6 +821,40 @@ namespace highs::bilevel
             consensus_computed_ = true;
           }
         return consensus_;
+      }
+
+      // Publish the (follower, leader) cap pairs onto the model so the
+      // in-tree separator can build the supervalid interdiction inequality.
+      // Gated on the FULL safety chain, since the inequality can remove
+      // optimal assignments when any link fails:
+      //   * supervalid::detect() -- the structural conditions (S2)-(S5);
+      //   * the zero-sum certificate (S1), without which "phi(y') >= phi(y*)"
+      //     does not translate into "y' cannot beat y*" for the leader;
+      //   * sd_exact_mode_, which is what makes an accepted integer-feasible
+      //     solution carry an OPTIMAL follower response -- the precondition
+      //     build_cut() documents. Under complementarity branching the same
+      //     holds via complementary slackness, but that path is not enabled
+      //     here until it is measured.
+      // Registering forces presolve and restarts off (see configure()), so
+      // this stays behind a flag until the trade is measured.
+      void
+      register_supervalid_cap_pairs()
+      {
+        const char* e = std::getenv("HBS_SUPERVALID_CUTS");
+        if (!e || std::atoi(e) == 0) return;
+        if (!sd_exact_mode_) return;
+        if (!data_.zero_sum_interdiction_certificate().ok) return;
+        const auto cert = supervalid::detect(data_);
+        if (!cert.ok) return;
+        std::vector<std::pair<HighsInt, HighsInt>> pairs;
+        pairs.reserve(cert.follower_col.size());
+        for (std::size_t i = 0; i < cert.follower_col.size(); ++i)
+          pairs.emplace_back(HighsInt(cert.follower_col[i]),
+                             HighsInt(cert.leader_col[i]));
+        ::highs::bilevel::util::hgs_set_supervalid_cap_pairs(model_, pairs);
+        supervalid_registered_ = true;
+        std::cout << "[supervalid] registered " << pairs.size()
+                  << " cap pairs of " << cert.coupled_rows << " coupled rows\n";
       }
 
       // Derive closed-form lambda upper bounds and commit the ones that
@@ -1431,7 +1470,8 @@ namespace highs::bilevel
                               complementarity_cuts);
         if (const char* p = std::getenv("HBS_PRESOLVE"))
           ::highs::bilevel::util::hgs_set_string_option(model_, "presolve", std::string(p));
-        if (product_triples_registered_ || sd_template_legacy_installed_)
+        if (product_triples_registered_ || sd_template_legacy_installed_ ||
+            supervalid_registered_)
           {
             // product-link / legacy column-template indices are not
             // remapped through presolve or restarts; those modes refuse
@@ -1441,7 +1481,8 @@ namespace highs::bilevel
             ::highs::bilevel::util::hgs_set_string_option(model_, "presolve", "off");
             ::highs::bilevel::util::hgs_set_bool_option(model_, "mip_allow_restart", false);
             std::cout << "["
-                      << (sd_template_legacy_installed_ ? "lazy-sd" : "product-prop")
+                      << (sd_template_legacy_installed_ ? "lazy-sd"
+                          : supervalid_registered_ ? "supervalid" : "product-prop")
                       << "] presolve + restarts disabled\n";
           }
         // Diagnostic: enable HiGHS analysis clocks (bitmask, see
@@ -5796,6 +5837,7 @@ namespace highs::bilevel
       std::vector<double> lambda_derived_ub_;  // per LL row, -1 = none
       Count lambda_obbt_skipped_ = 0;          // max-lambda LPs avoided
       Count lambda_derived_count_ = 0;         // rows with a closed-form ub
+      bool supervalid_registered_ = false;     // cap pairs published to model_
       gated_network::Consensus consensus_;
       bool consensus_computed_ = false;
 
