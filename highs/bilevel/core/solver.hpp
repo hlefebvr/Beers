@@ -283,6 +283,18 @@ namespace highs::bilevel
               }
           }
 
+        // One line covering BOTH cut paths above: the max-lambda OBBT LPs
+        // avoided because derive_and_apply_lambda_bounds() already had a
+        // closed-form bound for the row. Reported here rather than inside the
+        // -R branch because the skip also fires in the lazy-SD path
+        // (setup_lazy_sd_projected's link_u_ub), which is the DEFAULT -- so
+        // reporting only under -R hid it on the common configuration.
+        if (problem_.lambda_obbt_skipped() > 0)
+          std::cout << "Skipped " << (long long) problem_.lambda_obbt_skipped()
+                    << " max-lambda OBBT LPs of "
+                    << (long long) problem_.lambda_derived_count()
+                    << " rows with a closed-form lambda bound.\n\n";
+
         // Family-structural strategy-value root cuts (tree/forest
         // consensus interdiction, the bound-tied-at-0 family): strict
         // structural detection, then a Kelley closure of linear minorants
