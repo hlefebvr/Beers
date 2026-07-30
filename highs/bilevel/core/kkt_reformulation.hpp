@@ -1542,15 +1542,43 @@ namespace highs::bilevel
         rounding_enabled_ = true;
         if (const char* r = std::getenv("HBS_ROUND"))
           rounding_enabled_ = std::atoi(r) != 0;
-        round_nodes_enabled_ = rounding_enabled_;
+        // Node re-fires now default OFF -- see the FJ/node-heuristic note
+        // below.  HBS_ROUND_NODES=1 restores them.
+        round_nodes_enabled_ = false;
         if (const char* rn = std::getenv("HBS_ROUND_NODES"))
           round_nodes_enabled_ = rounding_enabled_ && std::atoi(rn) != 0;
 
         // Pair-aware Feasibility Jump, seeded from the best root candidate
-        // (needs the rounding polisher).  HBS_FJ=0 opts out.
-        fj_enabled_ = rounding_enabled_;
+        // (needs the rounding polisher).
+        //
+        // DEFAULT FLIPPED TO OFF (2026-07-30).  Measured with the
+        // complementarity-propagation fix in place, -j 1, -r lp-lp -R -I:
+        //
+        //   instance             default   FJ+rnd-nodes off
+        //   interKP-400-100-4-1   20.48s    16.49s  (-19%, same 18022 nodes)
+        //   2AP05-1               13.25s     9.25s  (-30%, same optimum)
+        //   tree-50_1-5-5_007     primal 31  primal 28  (BETTER incumbent)
+        //
+        // FJ was dry or negative on every one of 11 instances tried, spanning
+        // interKP/interdiction/tree/rndgraph/general20/2AP05 -- including
+        // tree-50, where paying for FJ cost enough throughput to end on a
+        // WORSE incumbent, and including interdiction55-10, the instance the
+        // header rationale cites as FJ's win case (now solved in 0.6s with a
+        // bit-identical tree either way, i.e. that justification is stale).
+        //
+        // Kept in the build and one flag away (HBS_FJ=1) rather than removed:
+        // the evidence is single-instance-per-family at -j 1, and FJ also runs
+        // as a parallel bus lane at -j >= 2, a regime this study did not
+        // cover.  Re-enable + re-measure before trusting it again.
+        fj_enabled_ = false;
         if (const char* f = std::getenv("HBS_FJ"))
           fj_enabled_ = rounding_enabled_ && std::atoi(f) != 0;
+        if (opts.mode != 0 && !fj_enabled_ && rounding_enabled_)
+          std::cout << "[fj-root] off by default (HBS_FJ=1 enables; dry on "
+                       "all 11 instances measured 2026-07-30)\n";
+        if (opts.mode != 0 && !round_nodes_enabled_ && rounding_enabled_)
+          std::cout << "[round-node] off by default (HBS_ROUND_NODES=1 "
+                       "enables)\n";
 
         // Node-level FJ burst (Dive origin): seed a short pair-aware FJ walk
         // from the published node LP point, polish, inject any strict global
