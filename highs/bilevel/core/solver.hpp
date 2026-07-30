@@ -196,6 +196,10 @@ namespace highs::bilevel
                 std::cout << "Added " << soes
                           << " initial second overestimators.\n";
               }
+            if (problem_.lambda_obbt_skipped() > 0)
+              std::cout << "Skipped " << (long long) problem_.lambda_obbt_skipped()
+                        << " max-lambda OBBT LPs (closed-form bound already "
+                           "covered the row).\n";
             std::cout << "\n";
           }
         // Auto-SD probe (HBS_AUTO_R, OPT-IN / default 0; 1 = seed the

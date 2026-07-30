@@ -824,12 +824,33 @@ namespace highs::bilevel
       // load-bearing (inter-fire, assignment-interdiction and
       // generalized-interdiction each violate exactly one and are correctly
       // declined).
+      // Closed-form upper bound on lambda_r from
+      // derive_and_apply_lambda_bounds(), or -1 if the rule declined that row.
+      // Where this is >= 0 the lambda-OBBT LP (max lambda_r over the
+      // dual-feasibility relaxation) is REDUNDANT: measured across every
+      // family where the rule fires -- multidimensional-knapsack 100/100,
+      // knapsack-interdiction kp 100/100, inter-kp 10/10, cclw 35/35,
+      // inter-fire 3/3 -- that LP comes back UNBOUNDED on the raw polytope, so
+      // it can never be tighter. Once the derived bound is committed to model_
+      // and mirrored into sep_dual_model_ the same LP would merely rediscover
+      // the number we already hold, at one full solve per row. So the call
+      // sites take this value and skip. Per-row, never per-family: OBBT still
+      // runs wherever the rule declined, where it may well be tighter.
+      Real
+      derived_lambda_ub(Index r) const
+      {
+        if (r < 0 || r >= (Index) lambda_derived_ub_.size()) return Real(-1);
+        return Real(lambda_derived_ub_[r]);
+      }
+
       void
       derive_and_apply_lambda_bounds()
       {
         if (const char* e = std::getenv("HBS_LAMBDA_DERIVED"))
           if (std::atoi(e) == 0) return;
         const auto res = lambda_bounds::derive(data_);
+        lambda_derived_ub_ = res.bound;   // retained so the lambda-OBBT
+                                         // call sites can skip their LP
         Count applied = 0;
         Real tightest = ::highs::bilevel::util::hgs_infinity();
         for (Index r = 0; r < (Index) res.bound.size(); ++r)
@@ -845,6 +866,7 @@ namespace highs::bilevel
               }
           }
         if (applied > 0) ::highs::bilevel::util::hgs_update(model_);
+        lambda_derived_count_ = res.derived;
         if (res.derived > 0 || applied > 0)
           std::cout << "[lambda-derived] coupled rows " << res.coupled_rows
                     << ", singleton " << res.singleton_rows
@@ -889,6 +911,11 @@ namespace highs::bilevel
         binarize_linking_vars();
         sd_exact_mode_ = true;
       }
+
+      // Max-lambda OBBT LPs avoided because a closed-form bound already
+      // covered the row, and how many rows carry such a bound.
+      Count lambda_obbt_skipped() const { return lambda_obbt_skipped_; }
+      Count lambda_derived_count() const { return lambda_derived_count_; }
 
       // Whether HBS_SD_EXACT fired for this instance.
       bool sd_exact_mode() const { return sd_exact_mode_; }
@@ -1904,9 +1931,18 @@ namespace highs::bilevel
             // are what make the McCormick cut bite (see HighsSdLink).
             SparseVector lv;
             lv.add_entry(Index(p), Real(1.0));
-            link_u_ub.push_back(
-                optimize_over(sep_dual_model_, lv, ::highs::bilevel::util::hgs_maximize(),
-                              /*primal_hpr=*/false, sep_dual_amap()));
+            // Skip the max-lambda LP when a closed-form bound exists for this
+            // row (see derived_lambda_ub()): it cannot be tighter.
+            const Real derived_ub = derived_lambda_ub(p);
+            if (derived_ub >= Real(0))
+              {
+                link_u_ub.push_back(derived_ub);
+                ++lambda_obbt_skipped_;
+              }
+            else
+              link_u_ub.push_back(
+                  optimize_over(sep_dual_model_, lv, ::highs::bilevel::util::hgs_maximize(),
+                                /*primal_hpr=*/false, sep_dual_amap()));
             link_u_lb.push_back(
                 optimize_over(sep_dual_model_, lv, ::highs::bilevel::util::hgs_minimize(),
                               /*primal_hpr=*/false, sep_dual_amap()));
@@ -2915,9 +2951,15 @@ namespace highs::bilevel
             // Dual-block model: variables start at 0 (no primal offset).
             SparseVector lv;
             lv.add_entry(Index(p), Real(1.0));
-            Real lami_plus = optimize_over(sep_dual_model_, lv,
-                                             ::highs::bilevel::util::hgs_maximize(),
-                                             /*primal_hpr=*/false, sep_dual_amap());
+            // Skip the max-lambda LP when a closed-form bound exists for this
+            // row (see derived_lambda_ub()): it cannot be tighter.
+            Real lami_plus = derived_lambda_ub(p);
+            if (lami_plus >= Real(0))
+              ++lambda_obbt_skipped_;
+            else
+              lami_plus = optimize_over(sep_dual_model_, lv,
+                                         ::highs::bilevel::util::hgs_maximize(),
+                                         /*primal_hpr=*/false, sep_dual_amap());
             vi_lam_hi_[p] = lami_plus;
 
             const SparseVector& C_i = C_rows_for_primal_var_idxs_[p];
@@ -5727,6 +5769,9 @@ namespace highs::bilevel
       // interface); see ~KktReformulation.
       std::shared_ptr<SdExprBoundRefiner> sd_refiner_;
 
+      std::vector<double> lambda_derived_ub_;  // per LL row, -1 = none
+      Count lambda_obbt_skipped_ = 0;          // max-lambda LPs avoided
+      Count lambda_derived_count_ = 0;         // rows with a closed-form ub
       gated_network::Consensus consensus_;
       bool consensus_computed_ = false;
 
