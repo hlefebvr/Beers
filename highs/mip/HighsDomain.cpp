@@ -2525,8 +2525,23 @@ bool HighsDomain::propagate() {
     changedboundsize = std::max(
         changedboundsize, cutpoolprop.cutpool->getMatrix().nonzeroCapacity());
 
-  std::unique_ptr<HighsDomainChange[]> changedbounds(
-      new HighsDomainChange[changedboundsize]);
+  // Scratch space for the bound changes a propagation round deduces.  This
+  // used to be `new HighsDomainChange[changedboundsize]` per call, which is a
+  // malloc AND -- because HighsDomainChange has a user-provided default
+  // constructor -- a default-construct of every element on every call.  With
+  // 2*nnz entries that is ~150 kB of pointless initialisation per propagate()
+  // on interKP-400, and propagate() runs ~1.2M times per solve (~65x per
+  // node): ~180 GB of writes for values that are all overwritten before use.
+  // Reuse a per-object buffer instead; it only ever grows.
+  //
+  // Per-object, NOT static: the background side-probe propagates on its own
+  // private HighsDomain copy concurrently with the main tree thread, so a
+  // shared buffer would be a data race.  propagate() is not re-entrant on a
+  // single domain (its only internal callers are in setDomainChangeStack,
+  // which propagate() never calls), so one buffer per domain is safe.
+  if (changedboundbuf_.size() < changedboundsize)
+    changedboundbuf_.resize(changedboundsize);
+  HighsDomainChange* changedbounds = changedboundbuf_.data();
 
   while (havePropagationRows()) {
     if (objProp_.isActive()) objProp_.propagate();

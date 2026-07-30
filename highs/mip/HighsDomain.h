@@ -306,6 +306,9 @@ class HighsDomain {
   std::vector<HighsInt> changedrows_;
 
   std::vector<std::pair<HighsInt, HighsInt>> propRowNumChangedBounds_;
+  // Reusable scratch for propagate()'s deduced bound changes; grows only.
+  // Per-object so the side-probe's private domain copy has its own.
+  std::vector<HighsDomainChange> changedboundbuf_;
 
   std::vector<HighsDomainChange> domchgstack_;
   std::vector<Reason> domchgreason_;
