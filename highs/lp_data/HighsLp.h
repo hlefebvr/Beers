@@ -79,14 +79,36 @@ class HighsLp {
   };
   std::vector<HighsProductTriple> product_triples_;
 
-  // Cap pairs (follower column, leader column) for the supervalid
-  // interdiction inequality: leader column p(v) is the ONLY leader column
-  // appearing in follower column v's cap row.  Populated by the bilevel
-  // wrapper from supervalid::detect(), which verifies the structural
-  // conditions that make the inequality sound.  Indices are in THIS model's
-  // column space and are NOT remapped through presolve or restarts, so
-  // registering them forces presolve off (same contract as product_triples_).
-  std::vector<std::pair<HighsInt, HighsInt>> supervalid_cap_pairs_;
+  // Bilevel annotations attached to this model.
+  //
+  // This struct is the intended home for ALL bilevel side-data that the MIP
+  // core consumes.  Today complementarity_pairs_, complementarity_row_pairs_,
+  // product_triples_ and sd_template_ sit loose on HighsLp above, accreted one
+  // field per feature; each carries its own index-space contract and its own
+  // (or missing) presolve-remap story, and they must be kept in sync
+  // separately.  Migrating them here is deliberately incremental -- they have
+  // ~235 references across 25 files, so each moves in its own commit against a
+  // green tree.  New annotations start here so the pile stops growing.
+  //
+  // INDEX-SPACE CONTRACT.  Everything in here is expressed in THIS model's
+  // column/row space, not the original instance space (that is InstanceData's
+  // job, and it is a different space).  Nothing here is remapped by presolve
+  // yet, so a registering caller must force presolve and restarts off -- see
+  // KktReformulation::configure().  The mapped SD template shows the better
+  // long-run answer: push the data through the affine postsolve map each
+  // presolve round instead of refusing presolve.
+  struct HighsBilevelAnnotations {
+    // (follower column, leader column) for the supervalid interdiction
+    // inequality: the leader column p(v) is the ONLY leader column appearing
+    // in follower column v's cap row.  Populated from supervalid::detect(),
+    // which verifies the structural conditions that make the inequality sound.
+    std::vector<std::pair<HighsInt, HighsInt>> supervalid_cap_pairs;
+
+    bool empty() const { return supervalid_cap_pairs.empty(); }
+    void clear() { supervalid_cap_pairs.clear(); }
+  };
+
+  HighsBilevelAnnotations bilevel_;
 
   // Strong-duality projected-cut template (z-free lazy SD separation).
   // The valid inequality  base'v + sum_i u_i*(expr_i . x) >= 0  is

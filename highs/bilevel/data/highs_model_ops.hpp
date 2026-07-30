@@ -782,7 +782,7 @@ namespace highs::bilevel
     inline void hgs_set_supervalid_cap_pairs(
         Highs& m, const std::vector<std::pair<HighsInt, HighsInt>>& pairs)
     {
-      const_cast<HighsLp&>(m.getLp()).supervalid_cap_pairs_ = pairs;
+      const_cast<HighsLp&>(m.getLp()).bilevel_.supervalid_cap_pairs = pairs;
     }
 
     inline void hgs_add_seeded_cut(Highs& m, int num_nz, const std::vector<int>& index,
