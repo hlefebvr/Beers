@@ -404,8 +404,17 @@ class HighsLp {
     HighsSdTemplate sd_template;
 
     bool empty() const {
+      // Every channel of the template counts, not just `links`: col_links and
+      // pair_links are populated independently (column slicing and pair
+      // slicing), so testing a subset would let this accessor report "empty"
+      // for a struct that still carries index-bearing data. Reaching that
+      // state needs a C matrix with a nonzero in some column but no row, which
+      // is not constructible today -- but an accessor whose answer depends on
+      // an invariant elsewhere is exactly the divergence this struct exists to
+      // end, and it would mislead the first caller that appears.
       return sd_capbound.empty() && product.empty() && pairs.empty() &&
              row_pairs.empty() && sd_template.links.empty() &&
+             sd_template.col_links.empty() && sd_template.pair_links.empty() &&
              sd_template.base_row < 0;
     }
     void clear() {
