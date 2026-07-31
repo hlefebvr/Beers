@@ -442,7 +442,7 @@ namespace highs::bilevel
                 ? "on (if certified)"
                 : "off");
         row("SD exact row",
-            env_on("HBS_SD_EXACT", false)
+            env_on("HBS_SD_EXACT", true)
                 ? "on (if certified: binarize leader, drop complementarity)"
                 : "off");
         row("Initial VIs",

@@ -910,8 +910,12 @@ namespace highs::bilevel
       void
       enable_sd_exact_mode()
       {
+        // DEFAULT ON: fire whenever the certificate chain below permits it.
+        // HBS_SD_EXACT=0 disables. The gates are unchanged -- an instance that
+        // does not certify is untouched, so this flip only affects instances
+        // where the row is provably valid.
         const char* e = std::getenv("HBS_SD_EXACT");
-        if (!e || std::atoi(e) == 0) return;
+        if (e && std::atoi(e) == 0) return;
         if (!leader_binarization_certified()) return;
         if (!data_.zero_sum_interdiction_certificate().ok) return;
         auto provider =
