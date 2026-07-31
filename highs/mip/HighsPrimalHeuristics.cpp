@@ -37,8 +37,8 @@
 // heuristic is disabled wholesale: the only incumbent source is node
 // evaluation in the B&B search.
 static bool complementarityPresent(const HighsMipSolver& mipsolver) {
-  return !mipsolver.model_->complementarity_pairs_.empty() ||
-         !mipsolver.model_->complementarity_row_pairs_.empty();
+  return !mipsolver.model_->bilevel_.pairs.empty() ||
+         !mipsolver.model_->bilevel_.row_pairs.empty();
 }
 
 HighsPrimalHeuristics::HighsPrimalHeuristics(HighsMipSolver& mipsolver)

@@ -145,8 +145,8 @@ void HighsMipSolver::run() {
   // model has complementarity pairs, and not for sub-MIPs / timeless logging
   // (keeps the reference test output deterministic).
   if (!submip && !options_mip_->timeless_log &&
-      (!model_->complementarity_pairs_.empty() ||
-       !model_->complementarity_row_pairs_.empty()))
+      (!model_->bilevel_.pairs.empty() ||
+       !model_->bilevel_.row_pairs.empty()))
     highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
                  "Presolve %.2fs (regular %.2fs, complementarity %.2fs)\n",
                  root_timing_presolve,
@@ -224,8 +224,8 @@ void HighsMipSolver::run() {
   if (!submip && std::getenv("HBS_VERBOSE")) {
     const int nthreads = highs::parallel::num_threads();
     const char* pb = std::getenv("HIGHS_COMPL_PROBE_BACKGROUND");
-    const bool has_pairs = !model_->complementarity_pairs_.empty() ||
-                           !model_->complementarity_row_pairs_.empty();
+    const bool has_pairs = !model_->bilevel_.pairs.empty() ||
+                           !model_->bilevel_.row_pairs.empty();
     // The real parallel probe is the background side-probe (default-on for
     // j>=2); it owns complementarity probing and reports here.
     const bool probe_par =
@@ -1802,8 +1802,8 @@ void HighsMipSolver::cleanupSolve() {
   // in the presolved space; a violation here means a presolve reduction or
   // pair remapping lost a complementarity, so warn loudly.
   if (havesolution && (HighsInt)solution_.size() == orig_model_->num_col_ &&
-      (!orig_model_->complementarity_pairs_.empty() ||
-       !orig_model_->complementarity_row_pairs_.empty())) {
+      (!orig_model_->bilevel_.pairs.empty() ||
+       !orig_model_->bilevel_.row_pairs.empty())) {
     const double ctol = options_mip_->mip_feasibility_tolerance;
     HighsInt num_viol = 0;
     double max_viol = 0.0;
@@ -1818,7 +1818,7 @@ void HighsMipSolver::cleanupSolve() {
     double max_viol_product = 0.0;
     HighsInt max_viol_first = -1, max_viol_second = -1;
     double max_viol_a = 0.0, max_viol_b = 0.0;
-    for (const auto& pair : orig_model_->complementarity_pairs_) {
+    for (const auto& pair : orig_model_->bilevel_.pairs) {
       if (pair.first >= (HighsInt)solution_.size() ||
           pair.second >= (HighsInt)solution_.size())
         continue;
@@ -1841,10 +1841,10 @@ void HighsMipSolver::cleanupSolve() {
         max_viol_product = std::max(max_viol_product, viol_product);
       }
     }
-    if (!orig_model_->complementarity_row_pairs_.empty()) {
+    if (!orig_model_->bilevel_.row_pairs.empty()) {
       std::vector<double> activity(orig_model_->num_row_, 0.0);
       orig_model_->a_matrix_.product(activity, solution_);
-      for (const auto& pair : orig_model_->complementarity_row_pairs_) {
+      for (const auto& pair : orig_model_->bilevel_.row_pairs) {
         HighsInt row = pair.first;
         if (row < 0 || row >= orig_model_->num_row_ ||
             pair.second >= (HighsInt)solution_.size())
@@ -1986,8 +1986,8 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
     // complementarity pairs -- i.e. this bilevel solver's KKT
     // reformulation -- so ordinary MIP solves don't get an irrelevant
     // "0 (compl. viol.)" line.
-    if (!orig_model_->complementarity_pairs_.empty() ||
-        !orig_model_->complementarity_row_pairs_.empty())
+    if (!orig_model_->bilevel_.pairs.empty() ||
+        !orig_model_->bilevel_.row_pairs.empty())
       highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
                    "                    %d (compl. viol., max %.12g)\n",
                    (int)complementarity_num_violated_,
@@ -2025,8 +2025,8 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
     // root_lp_time_ includes the compl redcost/probe calls made within root LP
     // evaluation, so subtract them for the pure root-LP figure (as the old
     // [root-timing] block did); B&B is the residual after all root work.
-    if (!orig_model_->complementarity_pairs_.empty() ||
-        !orig_model_->complementarity_row_pairs_.empty()) {
+    if (!orig_model_->bilevel_.pairs.empty() ||
+        !orig_model_->bilevel_.row_pairs.empty()) {
       const double solve_total = profiling_->read(kSolveTime, kMipRecord) +
                                  profiling_->read(kSolveTime, kSubMipRecord);
       const double t_heur = mipdata_->user_solution_cb_time_;
@@ -2254,8 +2254,8 @@ bool HighsMipSolver::solutionFeasible(const HighsLp* lp,
     // incumbent (raw B&B candidate, repair LP, heuristics, user-supplied
     // solutions), so it is the right place for it, not an afterthought
     // run once at the very end of the solve.
-    if (!lp->complementarity_row_pairs_.empty()) {
-      for (const auto& pair : lp->complementarity_row_pairs_) {
+    if (!lp->bilevel_.row_pairs.empty()) {
+      for (const auto& pair : lp->bilevel_.row_pairs) {
         const HighsInt row = pair.first;
         if (row < 0 || row >= lp->num_row_ ||
             pair.second >= (HighsInt)col_value.size())
@@ -2279,12 +2279,12 @@ bool HighsMipSolver::solutionFeasible(const HighsLp* lp,
   // != 0 for a KKT pair) and get silently accepted as the incumbent --
   // this was previously true, since nothing checked complementarity here.
   // The repair LP in transformNewIntegerFeasibleSolution is the sharpest
-  // case: it explicitly clears complementarity_pairs_/
-  // complementarity_row_pairs_ on its throwaway copy of the model before
+  // case: it explicitly clears bilevel_.pairs/
+  // bilevel_.row_pairs on its throwaway copy of the model before
   // re-solving (it has no way to know which side of each pair the node's
   // branching had already pinned), so a repaired point has zero
   // complementarity enforcement unless this function rejects it here.
-  for (const auto& pair : lp->complementarity_pairs_) {
+  for (const auto& pair : lp->bilevel_.pairs) {
     if (pair.first >= (HighsInt)col_value.size() ||
         pair.second >= (HighsInt)col_value.size())
       continue;

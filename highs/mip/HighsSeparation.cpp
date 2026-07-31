@@ -45,8 +45,8 @@ HighsSeparation::HighsSeparation(HighsMipWorker& mipworker)
   // separator that knows about the disjunctions; the generic MIP separators
   // target integrality structure that is absent (or subordinate) here and
   // only burn time, so they are not registered.
-  const bool compl_mode = !mipsolver.model_->complementarity_pairs_.empty() ||
-                          !mipsolver.model_->complementarity_row_pairs_.empty();
+  const bool compl_mode = !mipsolver.model_->bilevel_.pairs.empty() ||
+                          !mipsolver.model_->bilevel_.row_pairs.empty();
   if (!compl_mode) {
     separators.emplace_back(new HighsTableauSeparator(mipsolver));
     separators.emplace_back(new HighsPathSeparator(mipsolver));
@@ -153,8 +153,8 @@ HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
   // with complementarity pairs present they are switched off along with the
   // generic separators (only the complementarity cuts remain).
   const bool compl_mode =
-      !lp->getMipSolver().model_->complementarity_pairs_.empty() ||
-      !lp->getMipSolver().model_->complementarity_row_pairs_.empty();
+      !lp->getMipSolver().model_->bilevel_.pairs.empty() ||
+      !lp->getMipSolver().model_->bilevel_.row_pairs.empty();
   if (!compl_mode) {
     if (!mipdata.parallelLockActive())
       lp->getMipSolver().profiling_->start(implBoundClock);
@@ -295,8 +295,8 @@ HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
 /// inequality row.
 static bool hasViolatedComplementarityPair(const HighsMipSolver& mipsolver,
                                            const HighsLpRelaxation& lp) {
-  const auto& pairs = mipsolver.model_->complementarity_pairs_;
-  const auto& row_pairs = mipsolver.model_->complementarity_row_pairs_;
+  const auto& pairs = mipsolver.model_->bilevel_.pairs;
+  const auto& row_pairs = mipsolver.model_->bilevel_.row_pairs;
   if (pairs.empty() && row_pairs.empty()) return false;
   const HighsSolution& sol = lp.getLpSolver().getSolution();
   const double feastol = mipsolver.mipdata_->feastol;

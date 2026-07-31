@@ -963,12 +963,12 @@ TEST_CASE("compl-scratch-fbbt", "[highs_test_presolve]") {
   const char* rounds_env = std::getenv("HIGHS_COMPL_FBBT_ROUNDS");
   const bool scratch_on = rounds_env == nullptr || std::atoi(rounds_env) > 0;
   if (scratch_on) {
-    REQUIRE(presolved.complementarity_pairs_.size() <= 38);
-    REQUIRE(presolved.complementarity_row_pairs_.size() <= 38);
+    REQUIRE(presolved.bilevel_.pairs.size() <= 38);
+    REQUIRE(presolved.bilevel_.row_pairs.size() <= 38);
   } else {
     // K=0 restores the old certificates exactly: nothing resolves.
-    REQUIRE(presolved.complementarity_pairs_.size() == 40);
-    REQUIRE(presolved.complementarity_row_pairs_.size() == 40);
+    REQUIRE(presolved.bilevel_.pairs.size() == 40);
+    REQUIRE(presolved.bilevel_.row_pairs.size() == 40);
   }
   highs.resetGlobalScheduler(true);
 }

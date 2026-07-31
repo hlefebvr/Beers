@@ -214,21 +214,21 @@ bool HPresolve::okSetInput(HighsLp& model_, const HighsOptions& options_,
   // not substitute them out or fix them (which would destroy the pair).
   complColFixValue.clear();
   complFbbtDried = false;
-  if (!model->complementarity_pairs_.empty()) {
+  if (!model->bilevel_.pairs.empty()) {
     if (!okResize(colComplMember, model->num_col_)) return false;
-    for (const auto& [s_col, lam_col] : model->complementarity_pairs_) {
+    for (const auto& [s_col, lam_col] : model->bilevel_.pairs) {
       if (s_col >= 0 && s_col < model->num_col_) colComplMember[s_col] = 1;
       if (lam_col >= 0 && lam_col < model->num_col_) colComplMember[lam_col] = 1;
     }
   }
   // Row-based complementarity pairs (row_i, lambda_i): protect both the row
   // (branched on -- forced active) and its dual column from presolve removal.
-  if (!model->complementarity_row_pairs_.empty()) {
+  if (!model->bilevel_.row_pairs.empty()) {
     if (!okResize(rowComplMember, model->num_row_)) return false;
     if (!okResize(colComplMember, model->num_col_)) return false;
     if (!okResize(rowComplDual, model->num_row_)) return false;
     std::fill(rowComplDual.begin(), rowComplDual.end(), HighsInt{-1});
-    for (const auto& [row, lam_col] : model->complementarity_row_pairs_) {
+    for (const auto& [row, lam_col] : model->bilevel_.row_pairs) {
       if (row >= 0 && row < model->num_row_) {
         rowComplMember[row] = 1;
         rowComplDual[row] = lam_col;
@@ -1176,25 +1176,25 @@ void HPresolve::shrinkProblem(HighsPostsolveStack& postsolve_stack) {
   // presolved-model pairs are rebuilt from the original model in
   // remapComplementarityPairs, so this only needs to keep in-presolve state
   // consistent.
-  if (!model->complementarity_pairs_.empty()) {
+  if (!model->bilevel_.pairs.empty()) {
     std::vector<std::pair<HighsInt, HighsInt>> remapped;
-    remapped.reserve(model->complementarity_pairs_.size());
-    for (const auto& [s_col, lam_col] : model->complementarity_pairs_) {
+    remapped.reserve(model->bilevel_.pairs.size());
+    for (const auto& [s_col, lam_col] : model->bilevel_.pairs) {
       const HighsInt ns = newColIndex[s_col];
       const HighsInt nl = newColIndex[lam_col];
       if (ns != -1 && nl != -1) remapped.push_back({ns, nl});
     }
-    model->complementarity_pairs_ = std::move(remapped);
+    model->bilevel_.pairs = std::move(remapped);
   }
-  if (!model->complementarity_row_pairs_.empty()) {
+  if (!model->bilevel_.row_pairs.empty()) {
     std::vector<std::pair<HighsInt, HighsInt>> remapped;
-    remapped.reserve(model->complementarity_row_pairs_.size());
-    for (const auto& [row, lam_col] : model->complementarity_row_pairs_) {
+    remapped.reserve(model->bilevel_.row_pairs.size());
+    for (const auto& [row, lam_col] : model->bilevel_.row_pairs) {
       const HighsInt nr = newRowIndex[row];
       const HighsInt nl = newColIndex[lam_col];
       if (nr != -1 && nl != -1) remapped.push_back({nr, nl});
     }
-    model->complementarity_row_pairs_ = std::move(remapped);
+    model->bilevel_.row_pairs = std::move(remapped);
   }
   // Keep the SD carrier-row/column references in step with the shrunk
   // indices (the protection flags are compressed alongside; the FINAL
@@ -6109,8 +6109,8 @@ HPresolve::Result HPresolve::fastPresolveLoop(
     HPRESOLVE_CHECKED_CALL(presolveChangedCols(postsolve_stack));
 
     complTightenProgress = 0;
-    if (!model->complementarity_pairs_.empty() ||
-        !model->complementarity_row_pairs_.empty())
+    if (!model->bilevel_.pairs.empty() ||
+        !model->bilevel_.row_pairs.empty())
       HPRESOLVE_CHECKED_CALL(complementarityBoundTighten(postsolve_stack));
 
     // keep looping while the complementarity pass makes progress: its bound
@@ -6437,7 +6437,7 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
     numFixed = 0;
     ++complTiming.tightenRounds;
 
-    for (const auto& [s_col, lam_col] : model->complementarity_pairs_) {
+    for (const auto& [s_col, lam_col] : model->bilevel_.pairs) {
       // Skip pairs already resolved or with an eliminated member
       if (colDeleted[s_col] || colDeleted[lam_col]) continue;
       if (model->col_upper_[lam_col] <= eps) continue;
@@ -6483,7 +6483,7 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
     }
 
     // Row-based pairs (row_i, lambda_i): the "slack" is the row residual.
-    for (const auto& [row, lam_col] : model->complementarity_row_pairs_) {
+    for (const auto& [row, lam_col] : model->bilevel_.row_pairs) {
       if (rowDeleted[row] || colDeleted[lam_col]) continue;
       if (model->col_upper_[lam_col] <= eps) continue;  // resolved
       if (isEquation(row)) continue;  // residual identically zero: resolved
@@ -6589,12 +6589,12 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
   // Release the pairs that the passes above (or any generic reduction) have
   // resolved, so that the surviving sides become ordinary columns/rows again.
   const double timeRelease = complTiming.enabled ? complTiming.now() : 0.0;
-  const size_t pairsBefore = model->complementarity_pairs_.size() +
-                             model->complementarity_row_pairs_.size();
+  const size_t pairsBefore = model->bilevel_.pairs.size() +
+                             model->bilevel_.row_pairs.size();
   HPRESOLVE_CHECKED_CALL(releaseResolvedComplementarityPairs());
   complTightenProgress +=
-      (HighsInt)(pairsBefore - model->complementarity_pairs_.size() -
-                 model->complementarity_row_pairs_.size());
+      (HighsInt)(pairsBefore - model->bilevel_.pairs.size() -
+                 model->bilevel_.row_pairs.size());
   if (complTiming.enabled)
     complTiming.release += complTiming.now() - timeRelease;
 
@@ -6633,7 +6633,7 @@ HPresolve::Result HPresolve::releaseResolvedComplementarityPairs() {
   // strictly positive fix value) forces the partner to zero.  Soft/implied
   // bounds must not trigger this (see the Phase-2 note above): they are not
   // committed statements about the feasible set.
-  for (const auto& [s_col, lam_col] : model->complementarity_pairs_) {
+  for (const auto& [s_col, lam_col] : model->bilevel_.pairs) {
     const bool sPos = complSidePositive(s_col);
     const bool lamPos = complSidePositive(lam_col);
     if (sPos && lamPos) return Result::kPrimalInfeasible;
@@ -6650,7 +6650,7 @@ HPresolve::Result HPresolve::releaseResolvedComplementarityPairs() {
   // one-sided row to an equality at its finite side (the sound, hard-bound
   // version of the disabled Phase 2) -- the residual is then identically
   // zero and the pair is resolved.
-  for (const auto& [row, lam_col] : model->complementarity_row_pairs_) {
+  for (const auto& [row, lam_col] : model->bilevel_.row_pairs) {
     if (rowDeleted[row] || isEquation(row)) continue;
     if (!complSidePositive(lam_col)) continue;
     const double ru = model->row_upper_[row];
@@ -6681,7 +6681,7 @@ HPresolve::Result HPresolve::releaseResolvedComplementarityPairs() {
 void HPresolve::dropResolvedComplementarityPairs() {
   bool anyReleased = false;
 
-  auto& pairs = model->complementarity_pairs_;
+  auto& pairs = model->bilevel_.pairs;
   for (size_t k = 0; k < pairs.size();) {
     if (complSideFixedAtZero(pairs[k].first) ||
         complSideFixedAtZero(pairs[k].second)) {
@@ -6693,7 +6693,7 @@ void HPresolve::dropResolvedComplementarityPairs() {
     }
   }
 
-  auto& rowPairs = model->complementarity_row_pairs_;
+  auto& rowPairs = model->bilevel_.row_pairs;
   for (size_t k = 0; k < rowPairs.size();) {
     const HighsInt row = rowPairs[k].first;
     const HighsInt lam = rowPairs[k].second;
@@ -6967,7 +6967,7 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
         }
         return true;
       };
-      for (const auto& [s_col, lam_col] : model->complementarity_pairs_) {
+      for (const auto& [s_col, lam_col] : model->bilevel_.pairs) {
         if (!applyPairRule(s_col, lam_col)) return false;
         if (!applyPairRule(lam_col, s_col)) return false;
       }
@@ -7027,10 +7027,10 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
 
   // ---- column pairs ----
   int64_t fruitlessPairs = 0;
-  for (size_t k = 0; k < model->complementarity_pairs_.size(); ++k) {
+  for (size_t k = 0; k < model->bilevel_.pairs.size(); ++k) {
     if (nzBudget <= 0 || unproductive()) break;
-    const HighsInt s_col = model->complementarity_pairs_[k].first;
-    const HighsInt lam_col = model->complementarity_pairs_[k].second;
+    const HighsInt s_col = model->bilevel_.pairs[k].first;
+    const HighsInt lam_col = model->bilevel_.pairs[k].second;
     if (colDeleted[s_col] || colDeleted[lam_col]) continue;
     if (complSideFixedAtZero(s_col) || complSideFixedAtZero(lam_col))
       continue;
@@ -7060,10 +7060,10 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
 
   // ---- row pairs ----
   fruitlessPairs = 0;
-  for (size_t k = 0; k < model->complementarity_row_pairs_.size(); ++k) {
+  for (size_t k = 0; k < model->bilevel_.row_pairs.size(); ++k) {
     if (nzBudget <= 0 || unproductive()) break;
-    const HighsInt row = model->complementarity_row_pairs_[k].first;
-    const HighsInt lam_col = model->complementarity_row_pairs_[k].second;
+    const HighsInt row = model->bilevel_.row_pairs[k].first;
+    const HighsInt lam_col = model->bilevel_.row_pairs[k].second;
     if (rowDeleted[row] || colDeleted[lam_col]) continue;
     if (complSideFixedAtZero(lam_col) || isEquation(row)) continue;
     const HighsInt commitsBefore = numCommits;

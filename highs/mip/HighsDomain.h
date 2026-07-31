@@ -543,12 +543,12 @@ class HighsDomain {
 
     // Protect complementarity pair columns: their branching bounds (fixing s_i or
     // λ_i to 0) are decisions on continuous variables that must reach the LP solver.
-    for (const auto& pair : mipsolver->model_->complementarity_pairs_) {
+    for (const auto& pair : mipsolver->model_->bilevel_.pairs) {
       if (changedcolsflags_[pair.first] == 2) changedcolsflags_[pair.first] = 1;
       if (changedcolsflags_[pair.second] == 2) changedcolsflags_[pair.second] = 1;
     }
     // Likewise protect the dual column of each row-based complementarity pair.
-    for (const auto& pair : mipsolver->model_->complementarity_row_pairs_) {
+    for (const auto& pair : mipsolver->model_->bilevel_.row_pairs) {
       if (changedcolsflags_[pair.second] == 2) changedcolsflags_[pair.second] = 1;
     }
 

@@ -3244,12 +3244,12 @@ HighsStatus Highs::addComplementarityPair(HighsInt s_col, HighsInt lam_col) {
   }
   // MIP solver code assumes integrality_ is populated when isMip() is true.
   // Populate it with kContinuous on the first pair registration.
-  if (model_.lp_.complementarity_pairs_.empty() &&
+  if (model_.lp_.bilevel_.pairs.empty() &&
       model_.lp_.integrality_.empty()) {
     model_.lp_.integrality_.assign(model_.lp_.num_col_,
                                    HighsVarType::kContinuous);
   }
-  model_.lp_.complementarity_pairs_.push_back({s_col, lam_col});
+  model_.lp_.bilevel_.pairs.push_back({s_col, lam_col});
   return HighsStatus::kOk;
 }
 
@@ -3304,8 +3304,6 @@ HighsStatus Highs::addSeededCut(HighsInt num_nz, const HighsInt* index,
 }
 
 HighsStatus Highs::clearComplementarityData() {
-  model_.lp_.complementarity_pairs_.clear();
-  model_.lp_.complementarity_row_pairs_.clear();
   model_.lp_.seeded_cuts_.clear();
   model_.lp_.bilevel_.clear();
   return HighsStatus::kOk;
@@ -3324,13 +3322,13 @@ HighsStatus Highs::addComplementarityRowPair(HighsInt row, HighsInt lam_col) {
     return HighsStatus::kError;
   }
   // MIP solver code assumes integrality_ is populated when isMip() is true.
-  if (model_.lp_.complementarity_pairs_.empty() &&
-      model_.lp_.complementarity_row_pairs_.empty() &&
+  if (model_.lp_.bilevel_.pairs.empty() &&
+      model_.lp_.bilevel_.row_pairs.empty() &&
       model_.lp_.integrality_.empty()) {
     model_.lp_.integrality_.assign(model_.lp_.num_col_,
                                    HighsVarType::kContinuous);
   }
-  model_.lp_.complementarity_row_pairs_.push_back({row, lam_col});
+  model_.lp_.bilevel_.row_pairs.push_back({row, lam_col});
   return HighsStatus::kOk;
 }
 

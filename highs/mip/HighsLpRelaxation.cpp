@@ -298,8 +298,6 @@ void HighsLpRelaxation::loadModel() {
   for (HighsInt i = 0; i != lpmodel.num_row_; ++i)
     lprows.push_back(LpRow::model(i));
   lpmodel.integrality_.clear();
-  lpmodel.complementarity_pairs_.clear();
-  lpmodel.complementarity_row_pairs_.clear();
   // Bilevel annotations are indexed against the model that published them.
   // This copy feeds sub-MIPs and the restart presolve, whose column spaces
   // differ, so carrying them over would let a consumer address unrelated
@@ -954,9 +952,9 @@ bool HighsLpRelaxation::rowBoundsLocallyModified() const {
 // domain (whose row bounds the main thread mutates concurrently).
 bool HighsLpRelaxation::rowBoundsLocallyModified(
     const HighsDomain& gdom) const {
-  if (mipsolver.model_->complementarity_row_pairs_.empty()) return false;
+  if (mipsolver.model_->bilevel_.row_pairs.empty()) return false;
   const HighsLp& lp = lpsolver.getLp();
-  for (const auto& pair : mipsolver.model_->complementarity_row_pairs_) {
+  for (const auto& pair : mipsolver.model_->bilevel_.row_pairs) {
     const HighsInt row = pair.first;
     if (row < 0 || row >= mipsolver.numRow() || row >= lp.num_row_) continue;
     if (row >= (HighsInt)gdom.row_lower_.size()) continue;
@@ -1500,9 +1498,9 @@ void HighsLpRelaxation::recordCouplingStats() const {
     // .second is the lambda (dual) column for BOTH pair kinds; row pairs'
     // .first is a row, not a column, so only .second is taken.  These indices
     // live in the LP-relaxation column space (see rowBoundsLocallyModified).
-    for (const auto& p : mipsolver.model_->complementarity_pairs_)
+    for (const auto& p : mipsolver.model_->bilevel_.pairs)
       if (p.second >= 0 && p.second < ncol) S.is_lambda[p.second] = 1;
-    for (const auto& p : mipsolver.model_->complementarity_row_pairs_)
+    for (const auto& p : mipsolver.model_->bilevel_.row_pairs)
       if (p.second >= 0 && p.second < ncol) S.is_lambda[p.second] = 1;
   }
 

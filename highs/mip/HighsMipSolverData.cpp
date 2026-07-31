@@ -454,8 +454,8 @@ void HighsMipSolverData::startAnalyticCenterComputation(
     HighsLp lpmodel(*mipsolver.model_);
     lpmodel.col_cost_.assign(lpmodel.num_col_, 0.0);
     lpmodel.integrality_.clear();
-    lpmodel.complementarity_pairs_.clear();
-    lpmodel.complementarity_row_pairs_.clear();
+    lpmodel.bilevel_.pairs.clear();
+    lpmodel.bilevel_.row_pairs.clear();
     ipm.passModel(std::move(lpmodel));
     const bool dump_ipm_lp = false;
     if (dump_ipm_lp && !mipsolver.submip) {
@@ -789,8 +789,8 @@ HighsInt HighsMipSolverData::complementarityRedcostTighten(
   if (dom.infeasible()) return 0;
   if (upper_limit == kHighsInf) return 0;
   const HighsLp* model = mipsolver.model_;
-  if (model->complementarity_pairs_.empty() &&
-      model->complementarity_row_pairs_.empty())
+  if (model->bilevel_.pairs.empty() &&
+      model->bilevel_.row_pairs.empty())
     return 0;
   const double gap = upper_limit - lpobj;
   if (!(gap > 0) || gap >= kHighsInf) return 0;
@@ -832,13 +832,13 @@ HighsInt HighsMipSolverData::complementarityRedcostTighten(
                     HighsDomain::Reason::unspecified());
     ++num_changes;
   };
-  for (const auto& pair : model->complementarity_pairs_) {
+  for (const auto& pair : model->bilevel_.pairs) {
     tightenCol(pair.first);
     tightenCol(pair.second);
     if (dom.infeasible()) break;
   }
   if (!dom.infeasible())
-    for (const auto& pair : model->complementarity_row_pairs_) {
+    for (const auto& pair : model->bilevel_.row_pairs) {
       tightenCol(pair.second);
       if (dom.infeasible()) break;
     }
@@ -864,8 +864,8 @@ HighsInt HighsMipSolverData::complementarityRedcostTighten(
 void HighsMipSolverData::complementarityAddRootRedcost(
     HighsLpRelaxation& lprelax) {
   const HighsLp* model = mipsolver.model_;
-  if (model->complementarity_pairs_.empty() &&
-      model->complementarity_row_pairs_.empty())
+  if (model->bilevel_.pairs.empty() &&
+      model->bilevel_.row_pairs.empty())
     return;
   const HighsSolution& sol = lprelax.getLpSolver().getSolution();
   if (!sol.dual_valid || !sol.value_valid) return;
@@ -881,11 +881,11 @@ void HighsMipSolverData::complementarityAddRootRedcost(
     auto upd = [&](HighsInt c) {
       if (c >= 0 && c < num_col) maxd = std::max(maxd, sol.col_dual[c]);
     };
-    for (const auto& pair : model->complementarity_pairs_) {
+    for (const auto& pair : model->bilevel_.pairs) {
       upd(pair.first);
       upd(pair.second);
     }
-    for (const auto& pair : model->complementarity_row_pairs_) upd(pair.second);
+    for (const auto& pair : model->bilevel_.row_pairs) upd(pair.second);
     printf("[compl-redcost] root snapshot: obj=%g max pair redcost=%g\n",
            complrootlpobj, maxd);
   }
@@ -909,8 +909,8 @@ void HighsMipSolverData::complementarityProbeSeedLp(
     HighsLpRelaxation& lprelax) {
   if (!(complProbeMode() & 4) || !(complProbeMode() & 3)) return;
   const HighsLp* model = mipsolver.model_;
-  if (model->complementarity_pairs_.empty() &&
-      model->complementarity_row_pairs_.empty())
+  if (model->bilevel_.pairs.empty() &&
+      model->bilevel_.row_pairs.empty())
     return;
   // Refresh the seed on every root LP until the first probe consumed it,
   // so the probe LP carries the latest root cuts; keep it stable after.
@@ -961,8 +961,8 @@ void HighsMipSolverData::complementarityProbeSeedLp(
 // safe to call from the side thread.
 void HighsMipSolverData::applyRootRedcostCaps(HighsDomain& dom, double cutoff) {
   const HighsLp* model = mipsolver.model_;
-  const auto& pairs = model->complementarity_pairs_;
-  const auto& row_pairs = model->complementarity_row_pairs_;
+  const auto& pairs = model->bilevel_.pairs;
+  const auto& row_pairs = model->bilevel_.row_pairs;
   const HighsInt num_col = mipsolver.numCol();
   if (dom.infeasible() || (HighsInt)complrootredcost.size() < num_col ||
       (HighsInt)complrootvalue.size() < num_col ||
@@ -1058,7 +1058,7 @@ HighsInt HighsMipSolverData::applyProbeProofFBBT(const ProbeProof& proof) {
 // Column-pair scan order: largest |root-LP value| first (stable), falling back
 // to index order when the root snapshot is not yet available. See the header.
 std::vector<size_t> HighsMipSolverData::complementarityProbeOrder() const {
-  const auto& pairs = mipsolver.model_->complementarity_pairs_;
+  const auto& pairs = mipsolver.model_->bilevel_.pairs;
   const HighsInt num_col = mipsolver.numCol();
   std::vector<size_t> order(pairs.size());
   for (size_t i = 0; i < pairs.size(); ++i) order[i] = i;
@@ -1097,7 +1097,7 @@ void HighsMipSolverData::complementarityProbeDepth2Diag(HighsLpRelaxation* lp,
     fprintf(stderr, "[depth2] no LP (need LP-backed probing, bit 2)\n");
     return;
   }
-  const auto& pairs = mipsolver.model_->complementarity_pairs_;
+  const auto& pairs = mipsolver.model_->bilevel_.pairs;
   const HighsInt num_col = mipsolver.numCol();
   if (pairs.empty() || cutoff >= kHighsInf) return;
   const std::vector<size_t> order = complementarityProbeOrder();
@@ -1346,8 +1346,8 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   constexpr size_t kProbeProofCap = 256;
   const int mode = complProbeMode();
   const HighsLp* model = mipsolver.model_;
-  const auto& pairs = model->complementarity_pairs_;
-  const auto& row_pairs = model->complementarity_row_pairs_;
+  const auto& pairs = model->bilevel_.pairs;
+  const auto& row_pairs = model->bilevel_.row_pairs;
   const HighsInt num_col = mipsolver.numCol();
   if ((pairs.empty() && row_pairs.empty()) || cutoff == kHighsInf) return false;
   dom.propagate();
@@ -1473,9 +1473,9 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // and the dual-skip experiment: a column pair's .second (lambda) lives in the
   // dual block; s / row-pins live in the primal block.
   std::vector<char> probe_is_lambda((size_t)num_col, 0);
-  for (const auto& p : mipsolver.model_->complementarity_pairs_)
+  for (const auto& p : mipsolver.model_->bilevel_.pairs)
     if (p.second >= 0 && p.second < num_col) probe_is_lambda[p.second] = 1;
-  for (const auto& p : mipsolver.model_->complementarity_row_pairs_)
+  for (const auto& p : mipsolver.model_->bilevel_.row_pairs)
     if (p.second >= 0 && p.second < num_col) probe_is_lambda[p.second] = 1;
   auto isDualForce = [&](const HighsDomainChange& f) {
     return !f.isRow && f.column >= 0 && f.column < num_col &&
@@ -2057,7 +2057,7 @@ void HighsMipSolverData::backgroundProbeLoop(HighsDomain& dom,
     return !p || std::atoi(p) != 0;
   }();
   std::vector<double> pair_z(
-      mipsolver.model_->complementarity_pairs_.size(), -kHighsInf);
+      mipsolver.model_->bilevel_.pairs.size(), -kHighsInf);
   std::vector<size_t> zorder;
   size_t sweeps_done = 0;
   while (!bgprobe_cancel_.load(std::memory_order_relaxed)) {
@@ -2178,10 +2178,10 @@ void HighsMipSolverData::startBackgroundProbe(HighsLpRelaxation& rootlp) {
   if (bgprobe_active_) return;
   if (!complementarityBackgroundEnabled()) return;
   const HighsLp* model = mipsolver.model_;
-  if (model->complementarity_pairs_.empty()) return;
+  if (model->bilevel_.pairs.empty()) return;
   if (upper_limit == kHighsInf || getDomain().infeasible()) return;
 
-  const auto& pairs = model->complementarity_pairs_;
+  const auto& pairs = model->bilevel_.pairs;
   // Private copies owned by the thread (kept alive via shared_ptr capture).
   auto dom = std::make_shared<HighsDomain>(getDomain());
   // Copying a domain silently re-registered the copy with the SHARED
@@ -2370,8 +2370,8 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   // post-restart); mid-search passes are opt-in via bit 3.
   if (num_nodes != num_nodes_before_run && !(mode & 8)) return 0;
   const HighsLp* model = mipsolver.model_;
-  const auto& pairs = model->complementarity_pairs_;
-  const auto& row_pairs = model->complementarity_row_pairs_;
+  const auto& pairs = model->bilevel_.pairs;
+  const auto& row_pairs = model->bilevel_.row_pairs;
   if (pairs.empty() && row_pairs.empty()) return 0;
   // With LP-backed probing requested but no root LP seen yet (incumbent
   // loaded before root processing), wait: evaluateRootLp probes moments
@@ -2765,9 +2765,9 @@ void HighsMipSolverData::remapComplementarityPairs() {
   // presolve never modifies) rather than from presolvedModel's pairs.  The
   // latter get overwritten with presolved indices here, and on a restart round
   // re-mapping them as if they were original indices would corrupt the result.
-  const auto& orig_pairs = mipsolver.orig_model_->complementarity_pairs_;
+  const auto& orig_pairs = mipsolver.orig_model_->bilevel_.pairs;
   const auto& orig_row_pairs =
-      mipsolver.orig_model_->complementarity_row_pairs_;
+      mipsolver.orig_model_->bilevel_.row_pairs;
   if (orig_pairs.empty() && orig_row_pairs.empty()) return;
 
   // origColIndex[presolved_col] = original_col.  Build the inverse.
@@ -2792,7 +2792,7 @@ void HighsMipSolverData::remapComplementarityPairs() {
   // bound was +inf, and reporting those as "dual fixed" hid that entirely.
   HighsInt col_kept = 0, col_primal_fixed = 0, col_dual_fixed = 0;
   HighsInt col_primal_removed = 0, col_dual_removed = 0;
-  auto& pairs = presolvedModel.complementarity_pairs_;
+  auto& pairs = presolvedModel.bilevel_.pairs;
   pairs.clear();
   pairs.reserve(orig_pairs.size());
   for (const auto& [s, lam] : orig_pairs) {
@@ -2831,7 +2831,7 @@ void HighsMipSolverData::remapComplementarityPairs() {
   // origColIndex.  The row and dual column are both protected from presolve
   // removal (rowComplMember / colComplMember), so surviving pairs keep both.
   HighsInt row_kept = 0, row_primal_active = 0, row_dual_fixed = 0;
-  auto& row_pairs = presolvedModel.complementarity_row_pairs_;
+  auto& row_pairs = presolvedModel.bilevel_.row_pairs;
   row_pairs.clear();
   if (!orig_row_pairs.empty()) {
     const HighsInt n_orig_row = mipsolver.orig_model_->num_row_;
@@ -3217,10 +3217,10 @@ void HighsMipSolverData::runSetup() {
         num_col == 1 ? "" : "s", num_binary, num_general_integer,
         num_implied_integer, num_continuous, num_domain_fixed,
         mipsolver.numNonzero(), mipsolver.numNonzero() == 1 ? "" : "s",
-        static_cast<HighsInt>(mipsolver.model_->complementarity_pairs_.size() +
-                              mipsolver.model_->complementarity_row_pairs_.size()),
-        (mipsolver.model_->complementarity_pairs_.size() +
-         mipsolver.model_->complementarity_row_pairs_.size()) == 1
+        static_cast<HighsInt>(mipsolver.model_->bilevel_.pairs.size() +
+                              mipsolver.model_->bilevel_.row_pairs.size()),
+        (mipsolver.model_->bilevel_.pairs.size() +
+         mipsolver.model_->bilevel_.row_pairs.size()) == 1
             ? ""
             : "s",
         HighsInt{highs::parallel::num_threads()},
@@ -3247,10 +3247,10 @@ void HighsMipSolverData::runSetup() {
                  num_domain_fixed, mipsolver.numNonzero(),
                  mipsolver.numNonzero() == 1 ? "" : "s",
                  static_cast<HighsInt>(
-                     mipsolver.model_->complementarity_pairs_.size() +
-                     mipsolver.model_->complementarity_row_pairs_.size()),
-                 (mipsolver.model_->complementarity_pairs_.size() +
-                  mipsolver.model_->complementarity_row_pairs_.size()) == 1
+                     mipsolver.model_->bilevel_.pairs.size() +
+                     mipsolver.model_->bilevel_.row_pairs.size()),
+                 (mipsolver.model_->bilevel_.pairs.size() +
+                  mipsolver.model_->bilevel_.row_pairs.size()) == 1
                      ? ""
                      : "s");
   }
@@ -3333,7 +3333,7 @@ try_again:
     // true intended value is exactly 0; snap it after the solve (below)
     // instead of leaving that residual in.
     std::vector<HighsInt> complementarity_zero_cols;
-    for (const auto& pair : mipsolver.orig_model_->complementarity_pairs_) {
+    for (const auto& pair : mipsolver.orig_model_->bilevel_.pairs) {
       if (pair.first < 0 || pair.first >= fixedModel.num_col_ ||
           pair.second < 0 || pair.second >= fixedModel.num_col_)
         continue;
@@ -3345,7 +3345,7 @@ try_again:
       fixedModel.col_upper_[victim] = std::min(fixedModel.col_upper_[victim], 0.0);
       complementarity_zero_cols.push_back(victim);
     }
-    for (const auto& pair : mipsolver.orig_model_->complementarity_row_pairs_) {
+    for (const auto& pair : mipsolver.orig_model_->bilevel_.row_pairs) {
       const HighsInt row = pair.first;
       const HighsInt col = pair.second;
       if (row < 0 || row >= fixedModel.num_row_ || col < 0 ||
@@ -3388,8 +3388,8 @@ try_again:
         complementarity_zero_cols.push_back(col);
       }
     }
-    fixedModel.complementarity_pairs_.clear();
-    fixedModel.complementarity_row_pairs_.clear();
+    fixedModel.bilevel_.pairs.clear();
+    fixedModel.bilevel_.row_pairs.clear();
     for (HighsInt i = 0; i != mipsolver.orig_model_->num_col_; ++i) {
       if (!mipsolver.orig_model_->integrality_.empty() &&
           mipsolver.orig_model_->integrality_[i] == HighsVarType::kInteger) {
@@ -3420,7 +3420,7 @@ try_again:
     // HighsLpRelaxationconstructor.
     double mip_primal_feasibility_tolerance =
         mipsolver.options_mip_->mip_feasibility_tolerance;
-    if (!mipsolver.orig_model_->complementarity_row_pairs_.empty())
+    if (!mipsolver.orig_model_->bilevel_.row_pairs.empty())
       // A row forced active for a complementarity pair (above) has no single
       // column to snap to an exact value afterward, unlike a fixed column --
       // its residual is whatever slack the LP's own tolerance allows. Give
@@ -3541,11 +3541,11 @@ try_again:
 double HighsMipSolverData::percentageInactiveIntegers() const {
   if (numintegercols == 0) {
     const HighsInt n_pairs =
-        (HighsInt)mipsolver.model_->complementarity_pairs_.size();
+        (HighsInt)mipsolver.model_->bilevel_.pairs.size();
     if (n_pairs == 0) return 0.0;
     const double feastol = mipsolver.options_mip_->mip_feasibility_tolerance;
     HighsInt n_resolved = 0;
-    for (const auto& pair : mipsolver.model_->complementarity_pairs_) {
+    for (const auto& pair : mipsolver.model_->bilevel_.pairs) {
       if (getDomain().col_upper_[pair.first] <= feastol ||
           getDomain().col_upper_[pair.second] <= feastol)
         ++n_resolved;
@@ -3578,22 +3578,22 @@ void HighsMipSolverData::performRestart() {
   if (numCuts > 0) postSolveStack.appendCutsToModel(numCuts);
   auto integrality = std::move(presolvedModel.integrality_);
   auto complementarity_pairs =
-      std::move(presolvedModel.complementarity_pairs_);
+      std::move(presolvedModel.bilevel_.pairs);
   auto complementarity_row_pairs =
-      std::move(presolvedModel.complementarity_row_pairs_);
+      std::move(presolvedModel.bilevel_.row_pairs);
   double offset = presolvedModel.offset_;
   presolvedModel = getLp().getLp();
   presolvedModel.offset_ = offset;
   presolvedModel.integrality_ = std::move(integrality);
-  // The B&B LP relaxation clears complementarity_pairs_ and
-  // complementarity_row_pairs_ (it only stores LP structure). Restore both so
+  // The B&B LP relaxation clears bilevel_.pairs and
+  // bilevel_.row_pairs (it only stores LP structure). Restore both so
   // runMipPresolve() continues to skip presolve, preventing it from treating
   // this as a plain LP, and so the restarted presolve round keeps protecting
   // pair members (without the row pairs it would drop LL rows as redundant
   // and silently lose their complementarity).  Cut rows are appended after
   // the model rows, so the row indices stay valid.
-  presolvedModel.complementarity_pairs_ = std::move(complementarity_pairs);
-  presolvedModel.complementarity_row_pairs_ =
+  presolvedModel.bilevel_.pairs = std::move(complementarity_pairs);
+  presolvedModel.bilevel_.row_pairs =
       std::move(complementarity_row_pairs);
 #ifdef HIGHS_DEBUGSOL
   bool debugSolActive = false;
@@ -3763,8 +3763,8 @@ bool HighsMipSolverData::addIncumbent(const std::vector<double>& sol,
                                       const bool is_user_solution) {
   assert(!parallelLockActive());
   // Reject solutions that violate complementarity pairs.
-  if (!sol.empty() && !mipsolver.model_->complementarity_pairs_.empty()) {
-    for (const auto& pair : mipsolver.model_->complementarity_pairs_) {
+  if (!sol.empty() && !mipsolver.model_->bilevel_.pairs.empty()) {
+    for (const auto& pair : mipsolver.model_->bilevel_.pairs) {
       if (pair.first >= (HighsInt)sol.size() ||
           pair.second >= (HighsInt)sol.size())
         continue;
@@ -3778,8 +3778,8 @@ bool HighsMipSolverData::addIncumbent(const std::vector<double>& sol,
   }
   // Reject solutions that violate row-based complementarity: the residual of
   // the inequality row must be complementary to its dual column.
-  if (!sol.empty() && !mipsolver.model_->complementarity_row_pairs_.empty()) {
-    for (const auto& pair : mipsolver.model_->complementarity_row_pairs_) {
+  if (!sol.empty() && !mipsolver.model_->bilevel_.row_pairs.empty()) {
+    for (const auto& pair : mipsolver.model_->bilevel_.row_pairs) {
       HighsInt row = pair.first;
       HighsInt lam = pair.second;
       if (lam >= (HighsInt)sol.size() || row + 1 >= (HighsInt)ARstart_.size())
@@ -4041,8 +4041,8 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
   // current relaxation point (only when the model carries complementarity
   // pairs, so plain MIP output is unchanged).
   const bool has_compl =
-      !mipsolver.model_->complementarity_pairs_.empty() ||
-      !mipsolver.model_->complementarity_row_pairs_.empty();
+      !mipsolver.model_->bilevel_.pairs.empty() ||
+      !mipsolver.model_->bilevel_.row_pairs.empty();
   const std::string compl_hdr0 = has_compl ? " Complementarity |" : "";
   const std::string compl_hdr1 = has_compl ? "  #Viol   MaxViol |" : "";
 
@@ -4081,7 +4081,7 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
     } else {
       HighsInt num_viol = 0;
       double max_viol = 0.0;
-      for (const auto& pair : mipsolver.model_->complementarity_pairs_) {
+      for (const auto& pair : mipsolver.model_->bilevel_.pairs) {
         if (pair.first >= (HighsInt)sol.size() ||
             pair.second >= (HighsInt)sol.size())
           continue;
@@ -4090,8 +4090,8 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
         if (v > feastol) ++num_viol;
         max_viol = std::max(max_viol, v);
       }
-      if (!mipsolver.model_->complementarity_row_pairs_.empty()) {
-        for (const auto& pair : mipsolver.model_->complementarity_row_pairs_) {
+      if (!mipsolver.model_->bilevel_.row_pairs.empty()) {
+        for (const auto& pair : mipsolver.model_->bilevel_.row_pairs) {
           const HighsInt row = pair.first, lam = pair.second;
           if (lam >= (HighsInt)sol.size() ||
               row + 1 >= (HighsInt)ARstart_.size())
@@ -4390,8 +4390,8 @@ void HighsMipSolverData::evaluateRootNode(HighsMipWorker& worker) {
   // produce complementarity-feasible points) and bound fixing; skip the IPM
   // solve entirely when complementarity pairs are present.
   const bool compute_analytic_centre =
-      mipsolver.model_->complementarity_pairs_.empty() &&
-      mipsolver.model_->complementarity_row_pairs_.empty();
+      mipsolver.model_->bilevel_.pairs.empty() &&
+      mipsolver.model_->bilevel_.row_pairs.empty();
   HighsInt maxSepaRounds = mipsolver.submip ? 5 : kHighsIInf;
   if (numRestarts == 0) {
     // For LP-LP bilevel (no integer vars, only complementarity pairs),
@@ -4400,8 +4400,8 @@ void HighsMipSolverData::evaluateRootNode(HighsMipWorker& worker) {
     const HighsInt effectiveLog2 =
         maxTreeSizeLog2 > 0
             ? maxTreeSizeLog2
-            : (HighsInt)(mipsolver.model_->complementarity_pairs_.size() +
-                         mipsolver.model_->complementarity_row_pairs_.size());
+            : (HighsInt)(mipsolver.model_->bilevel_.pairs.size() +
+                         mipsolver.model_->bilevel_.row_pairs.size());
     maxSepaRounds =
         std::min(HighsInt(2 * std::sqrt(effectiveLog2)), maxSepaRounds);
   }
@@ -4548,8 +4548,8 @@ restart:
       // stock "integer columns" wording would be misleading -- name it.
       const bool compl_mode =
           numintegercols == 0 &&
-          (!mipsolver.model_->complementarity_pairs_.empty() ||
-           !mipsolver.model_->complementarity_row_pairs_.empty());
+          (!mipsolver.model_->bilevel_.pairs.empty() ||
+           !mipsolver.model_->bilevel_.row_pairs.empty());
       highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
                    "\n%.1f%% %s, restarting\n", fixingRate,
                    compl_mode ? "complementarities resolved"
@@ -4593,8 +4593,8 @@ restart:
   // (mip_complementarity_root_cuts=true also raises the stall limit to 25).
   auto hasViolatedComplementarityPairs = [&]() -> bool {
     if (!mipsolver.options_mip_->mip_complementarity_root_cuts) return false;
-    const auto& pairs = mipsolver.model_->complementarity_pairs_;
-    const auto& row_pairs = mipsolver.model_->complementarity_row_pairs_;
+    const auto& pairs = mipsolver.model_->bilevel_.pairs;
+    const auto& row_pairs = mipsolver.model_->bilevel_.row_pairs;
     if ((pairs.empty() && row_pairs.empty()) ||
         !mipsolver.options_mip_->mip_complementarity_cuts)
       return false;
@@ -4987,8 +4987,8 @@ restart:
         tg.cancel();
         const bool compl_mode =
             numintegercols == 0 &&
-            (!mipsolver.model_->complementarity_pairs_.empty() ||
-             !mipsolver.model_->complementarity_row_pairs_.empty());
+            (!mipsolver.model_->bilevel_.pairs.empty() ||
+             !mipsolver.model_->bilevel_.row_pairs.empty());
         highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
                      "\n%.1f%% %s, restarting\n", fixingRate,
                      compl_mode ? "complementarities resolved"

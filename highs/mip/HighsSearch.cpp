@@ -1052,8 +1052,8 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
           // For complementarity branching: verify all pairs before incumbent.
           bool compl_feasible = true;
           const auto& sol = lp->getLpSolver().getSolution().col_value;
-          if (!mipsolver.model_->complementarity_pairs_.empty()) {
-            for (const auto& pair : mipsolver.model_->complementarity_pairs_) {
+          if (!mipsolver.model_->bilevel_.pairs.empty()) {
+            for (const auto& pair : mipsolver.model_->bilevel_.pairs) {
               // Complementarity is violated only if BOTH sides are meaningfully
               // nonzero.  A product test (s*lambda) is scale-sensitive: a tiny
               // residual times a large dual falsely trips it, wrongly rejecting
@@ -1071,12 +1071,12 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
           // the column solution and the row-wise matrix (getSolution().row_value
           // is not reliably populated in the node-LP context).
           if (compl_feasible &&
-              !mipsolver.model_->complementarity_row_pairs_.empty()) {
+              !mipsolver.model_->bilevel_.row_pairs.empty()) {
             const auto& ARstart = mipsolver.mipdata_->ARstart_;
             const auto& ARindex = mipsolver.mipdata_->ARindex_;
             const auto& ARvalue = mipsolver.mipdata_->ARvalue_;
             for (const auto& pair :
-                 mipsolver.model_->complementarity_row_pairs_) {
+                 mipsolver.model_->bilevel_.row_pairs) {
               HighsInt row = pair.first;
               if (pair.second >= (HighsInt)sol.size() ||
                   row + 1 >= (HighsInt)ARstart.size())
@@ -1586,8 +1586,8 @@ HighsSearch::NodeResult HighsSearch::branch() {
   // complementarity pairs are present, branch on the best pair according to
   // the configured rule (max-product or pseudocost scoring).
   if (currnode.branchingdecision.column == -1 &&
-      (!mipsolver.model_->complementarity_pairs_.empty() ||
-       !mipsolver.model_->complementarity_row_pairs_.empty())) {
+      (!mipsolver.model_->bilevel_.pairs.empty() ||
+       !mipsolver.model_->bilevel_.row_pairs.empty())) {
     const auto& sol = lp->getLpSolver().getSolution().col_value;
     if (!sol.empty()) {
       HighsInt best_s = -1, best_lam = -1;
@@ -1619,7 +1619,7 @@ HighsSearch::NodeResult HighsSearch::branch() {
       // a large-magnitude side cannot inflate the score of a pair that is
       // nearly satisfied on its other side (scale-robust).
       const bool use_min = branch_rule == 3;
-      for (const auto& pair : mipsolver.model_->complementarity_pairs_) {
+      for (const auto& pair : mipsolver.model_->bilevel_.pairs) {
         if (pair.first >= (HighsInt)sol.size() ||
             pair.second >= (HighsInt)sol.size())
           continue;
@@ -1653,11 +1653,11 @@ HighsSearch::NodeResult HighsSearch::branch() {
       // primal-tight child forces the inequality row to equality.  Row activity
       // is computed from the column solution and the row-wise matrix, since
       // getSolution().row_value is not reliably populated here.
-      if (!mipsolver.model_->complementarity_row_pairs_.empty()) {
+      if (!mipsolver.model_->bilevel_.row_pairs.empty()) {
         const auto& ARstart = mipsolver.mipdata_->ARstart_;
         const auto& ARindex = mipsolver.mipdata_->ARindex_;
         const auto& ARvalue = mipsolver.mipdata_->ARvalue_;
-        for (const auto& pair : mipsolver.model_->complementarity_row_pairs_) {
+        for (const auto& pair : mipsolver.model_->bilevel_.row_pairs) {
           HighsInt row = pair.first;
           HighsInt lam = pair.second;
           if (lam >= (HighsInt)sol.size() || row + 1 >= (HighsInt)ARstart.size())

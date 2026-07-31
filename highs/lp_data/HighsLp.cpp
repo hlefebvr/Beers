@@ -16,8 +16,8 @@
 #include "util/HighsMatrixUtils.h"
 
 bool HighsLp::isMip() const {
-  if (!this->complementarity_pairs_.empty()) return true;
-  if (!this->complementarity_row_pairs_.empty()) return true;
+  if (!this->bilevel_.pairs.empty()) return true;
+  if (!this->bilevel_.row_pairs.empty()) return true;
   size_t integrality_size = this->integrality_.size();
   if (integrality_size) {
     assert(static_cast<HighsInt>(integrality_size) == this->num_col_);
@@ -219,8 +219,6 @@ void HighsLp::clear() {
   this->row_names_.clear();
 
   this->integrality_.clear();
-  this->complementarity_pairs_.clear();
-  this->complementarity_row_pairs_.clear();
   this->seeded_cuts_.clear();
   this->bilevel_.clear();
 

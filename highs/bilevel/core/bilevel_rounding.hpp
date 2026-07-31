@@ -176,8 +176,8 @@ namespace highs::bilevel
         {
           HighsLp lp = src_.getLp();
           lp.integrality_.clear();
-          lp.complementarity_pairs_.clear();
-          lp.complementarity_row_pairs_.clear();
+          lp.bilevel_.pairs.clear();
+          lp.bilevel_.row_pairs.clear();
           num_cols_ = Index(lp.num_col_);
 
           polish_.reset(new Highs());

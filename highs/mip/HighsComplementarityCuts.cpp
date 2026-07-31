@@ -365,8 +365,8 @@ void HighsComplementarityCuts::separateLpSolution(
   if (!lp.hasInvert()) return;
 
   const HighsMipSolver& mip = lpRelaxation.getMipSolver();
-  const auto& pairs = mip.model_->complementarity_pairs_;
-  const auto& row_pairs = mip.model_->complementarity_row_pairs_;
+  const auto& pairs = mip.model_->bilevel_.pairs;
+  const auto& row_pairs = mip.model_->bilevel_.row_pairs;
   if (pairs.empty() && row_pairs.empty()) return;
 
   // Respect the enable/disable flag and frequency setting.

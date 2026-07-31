@@ -426,8 +426,8 @@ class HPresolve {
   // are unsound: they may fix variables off the value the true optimum needs.
   // Only primal reductions (bound tightening, redundant rows) remain valid.
   bool hasComplementarity() const {
-    return model != nullptr && (!model->complementarity_pairs_.empty() ||
-                                !model->complementarity_row_pairs_.empty());
+    return model != nullptr && (!model->bilevel_.pairs.empty() ||
+                                !model->bilevel_.row_pairs.empty());
   }
 
   Result presolve(HighsPostsolveStack& postsolve_stack);

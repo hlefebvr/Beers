@@ -48,16 +48,6 @@ class HighsLp {
 
   std::vector<HighsVarType> integrality_;
 
-  // Complementarity pairs (s_i, lambda_i) requiring s_i * lambda_i = 0.
-  // Triggers MIP solver routing and native complementarity branching.
-  std::vector<std::pair<HighsInt, HighsInt>> complementarity_pairs_;
-
-  // Row-based complementarity pairs (row_i, lambda_i) requiring the residual of
-  // inequality row_i to be complementary to dual column lambda_i.  Branching
-  // forces the row to equality (row-active) or fixes lambda_i to zero; no slack
-  // column is introduced.  See HighsDomain row-active branching.
-  std::vector<std::pair<HighsInt, HighsInt>> complementarity_row_pairs_;
-
   // Product links z = u * (a'x): column z is DEFINED as the product of
   // column u and the linear expression a'x, so its bounds are node-locally
   // tightenable from the interval product of u's bounds and the expression's
@@ -81,15 +71,19 @@ class HighsLp {
 
   // Bilevel annotations attached to this model.
   //
-  // This struct is the intended home for ALL bilevel side-data that the MIP
-  // core consumes.  complementarity_pairs_ and complementarity_row_pairs_ are
-  // the last two still sitting loose on HighsLp above; they carry their own
-  // index-space contract and must be kept in sync separately.  Migrating them
-  // is deliberately incremental -- one field per commit against a green tree
-  // (they have ~190 references across ~21 files, and they move together since
-  // complementarityPresent() reads both).  product_triples_ and sd_template_
-  // have already moved (they are `product` and `sd_template` below).
-  // New annotations start here so the pile stops growing.
+  // This struct is the home for ALL bilevel side-data that the MIP core
+  // consumes, and THE MIGRATION INTO IT IS COMPLETE.  complementarity_pairs_,
+  // complementarity_row_pairs_, product_triples_ and sd_template_ all used to
+  // sit loose on HighsLp, accreted one field per feature -- each with its own
+  // index-space contract, its own (or missing) presolve-remap story, and its
+  // own set of places needing to be kept in sync.  That divergence is exactly
+  // what produced the silent bugs this struct exists to prevent: a scalar a
+  // remap forgot to copy, and annotations riding into a sub-MIP because one
+  // clear site listed three names out of four.  They are now `pairs`,
+  // `row_pairs`, `product` and `sd_template` below.
+  //
+  // Keep it that way: a new annotation goes HERE, never as a loose HighsLp
+  // field.  One struct means one clear(), one copy, one place to audit.
   //
   // INDEX-SPACE CONTRACT.  Everything in here is expressed in THIS model's
   // column/row space, not the original instance space (that is InstanceData's
@@ -387,6 +381,18 @@ class HighsLp {
     HighsSdCapBoundData sd_capbound;
     // Populated under HBS_PRODUCT_PROP / auto-SD mode 3; empty otherwise.
     HighsProductTripleData product;
+    // Complementarity pairs (s_i, lambda_i) requiring s_i * lambda_i = 0.
+    // Triggers MIP solver routing and native complementarity branching.
+    // Remapped by HighsMipSolverData::remapComplementarityPairs().
+    std::vector<std::pair<HighsInt, HighsInt>> pairs;
+    // Row-based pairs (row_i, lambda_i): the residual of inequality row_i is
+    // complementary to dual column lambda_i.  Branching forces the row to
+    // equality (row-active) or fixes lambda_i to zero; no slack column is
+    // introduced.  See HighsDomain row-active branching.  These hold a ROW
+    // index as well as a column index -- the only member here that does --
+    // so a remap must push both spaces, and a column-width stamp alone would
+    // not describe them.
+    std::vector<std::pair<HighsInt, HighsInt>> row_pairs;
     // z-free strong-duality projected-cut template (HBS_LAZY_SD, default on).
     // Two forms, both surviving presolve by different means: the mapped
     // column-list one via HighsMipSolverData::remapSdTemplate's affine
@@ -398,12 +404,15 @@ class HighsLp {
     HighsSdTemplate sd_template;
 
     bool empty() const {
-      return sd_capbound.empty() && product.empty() &&
-             sd_template.links.empty() && sd_template.base_row < 0;
+      return sd_capbound.empty() && product.empty() && pairs.empty() &&
+             row_pairs.empty() && sd_template.links.empty() &&
+             sd_template.base_row < 0;
     }
     void clear() {
       sd_capbound.clear();
       product.clear();
+      pairs.clear();
+      row_pairs.clear();
       sd_template = HighsSdTemplate();
     }
   };

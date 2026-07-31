@@ -188,8 +188,8 @@ class HighsMipSolver {
     // LPs are long enough that idle threads are rare. Cap at nthreads + 1 (one
     // spare to cover a stalled worker without a 7x memory blow-up).
     const bool has_pairs =
-        model_ && (!model_->complementarity_pairs_.empty() ||
-                   !model_->complementarity_row_pairs_.empty());
+        model_ && (!model_->bilevel_.pairs.empty() ||
+                   !model_->bilevel_.row_pairs.empty());
     if (has_pairs) return nthreads + 1;
     return static_cast<HighsInt>(std::ceil(1.7 * nthreads));
   }

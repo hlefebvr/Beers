@@ -2500,8 +2500,8 @@ namespace highs::bilevel
         // solves a plain LP; clear integrality too -- cf. the LP-copy
         // gotcha that stale pair/integrality data flips the solve path).
         HighsLp kelley_lp = model_.getLp();
-        kelley_lp.complementarity_pairs_.clear();
-        kelley_lp.complementarity_row_pairs_.clear();
+        kelley_lp.bilevel_.pairs.clear();
+        kelley_lp.bilevel_.row_pairs.clear();
         kelley_lp.bilevel_.sd_template = HighsLp::HighsSdTemplate();
         kelley_lp.integrality_.clear();
         Highs kelley;
@@ -2909,8 +2909,8 @@ namespace highs::bilevel
         HighsLp reduced = m.getPresolvedLp();   // copy before passModel
         std::fill(reduced.col_cost_.begin(), reduced.col_cost_.end(), 0.0);
         reduced.offset_ = 0.0;
-        reduced.complementarity_pairs_.clear();
-        reduced.complementarity_row_pairs_.clear();
+        reduced.bilevel_.pairs.clear();
+        reduced.bilevel_.row_pairs.clear();
         reduced.integrality_.clear();
         reduced.bilevel_.sd_template = HighsLp::HighsSdTemplate();
         if (m.passModel(std::move(reduced)) != HighsStatus::kOk) return;
@@ -3445,8 +3445,8 @@ namespace highs::bilevel
       bool model_has_pairs() const
       {
         const HighsLp& lp = model_.getLp();
-        return !lp.complementarity_pairs_.empty() ||
-               !lp.complementarity_row_pairs_.empty();
+        return !lp.bilevel_.pairs.empty() ||
+               !lp.bilevel_.row_pairs.empty();
       }
 
       Count num_qnzs()       const { return ::highs::bilevel::util::hgs_num_qnzs(model_); }

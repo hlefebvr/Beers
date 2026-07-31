@@ -121,8 +121,8 @@ void Highs::reportModelStats() const {
     if (num_semi_integer)
       stats_line << "; " << num_semi_integer << " semi-integer variables";
     const HighsInt num_compl =
-        static_cast<HighsInt>(lp.complementarity_pairs_.size() +
-                              lp.complementarity_row_pairs_.size());
+        static_cast<HighsInt>(lp.bilevel_.pairs.size() +
+                              lp.bilevel_.row_pairs.size());
     if (num_compl)
       stats_line << "; " << num_compl << " complementarity pair"
                  << (num_compl == 1 ? "" : "s");
