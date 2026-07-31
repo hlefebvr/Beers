@@ -3838,7 +3838,27 @@ HPresolve::Result HPresolve::rowPresolve(HighsPostsolveStack& postsolve_stack,
   double origRowUpper = model->row_upper_[row];
   double origRowLower = model->row_lower_[row];
 
-  if (!isEquation(row)) {
+  // The implied-equation conversion is a DUAL reduction: isImpliedEquationAt-
+  // Lower/Upper read implRowDualLower/Upper, i.e. bounds derived from LP dual
+  // feasibility, and conclude by complementary slackness of the RELAXATION
+  // that the row must be tight.  When the model carries complementarity pairs
+  // the LP relaxation is not the problem being solved -- complementarity is
+  // enforced by branching -- so "tight at every LP optimum" does not imply
+  // "tight at the true optimum", and forcing the row to an equality can cut
+  // off the solution we need.  This is exactly the class HPresolve.h documents
+  // as unsound ("dual-implied bound tightening") and that dominatedColumns
+  // (4812), dualFixing/singletonColStuffing (4982), removeDependentFreeCols
+  // and the non-equation free-column substitution (3649) already gate.  This
+  // site was missed.
+  //
+  // Gated on hasComplementarity() rather than isComplRow(row): the argument
+  // rests on the LP optimum, so it is invalid for ANY row of such a model, not
+  // only for rows that carry a pair.
+  //
+  // Measured on co-100_0_100: the conversion fires 787 times, 783 of them on
+  // rows whose dual is completely free (ub = inf); gating it preserves 1808 of
+  // 2011 complementarity pairs through presolve instead of 1128.
+  if (!isEquation(row) && !hasComplementarity()) {
     if (isImpliedEquationAtLower(row)) {
       // Convert to equality constraint (note that currently postsolve will not
       // know about this conversion)
