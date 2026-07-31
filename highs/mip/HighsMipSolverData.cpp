@@ -5227,8 +5227,21 @@ void HighsMipSolverData::remapProductTriples() {
   // indices -- re-mapping those would compose the map twice.
   const auto& src = mipsolver.orig_model_->bilevel_.product;
   auto& dst = presolvedModel.bilevel_.product;
-  dst.clear();
-  if (src.triples.empty()) return;
+  // Start from a FULL copy and re-derive only the index-bearing field. Naming
+  // the carried-over fields one by one is how remapCapBoundLinks silently lost
+  // obj_ratio when that field was added later: the remap kept compiling and
+  // the omission only showed up as a wrong bound. Copy-then-overwrite makes a
+  // new field carry by default, so forgetting one is not expressible.
+  //
+  // The rule this relies on: every field that HOLDS AN INDEX must be cleared
+  // and rebuilt below, or an original-space index would ride through into
+  // presolved space. Here that is exactly `triples`.
+  dst = src;
+  dst.triples.clear();
+  if (src.triples.empty()) {
+    dst.clear();
+    return;
+  }
 
   const HighsInt n_orig = mipsolver.orig_model_->num_col_;
   const HighsInt n_pres = presolvedModel.num_col_;
@@ -5284,10 +5297,29 @@ void HighsMipSolverData::remapProductTriples() {
     const char* p = std::getenv("HBS_PRODUCT_PROP_MUT_Z");
     return p ? (HighsInt)std::atoi(p) : 0;
   }();
+  // Whether a mutation was ASKED FOR, which is not the same as a mutation
+  // happening: MUT_Z=0 sets the variable to a shift that is the identity.
+  // Distinguishing the two is what lets the vacuity warning below fire on
+  // "requested but inert" without spamming every ordinary run.
+  static const bool mut_requested =
+      std::getenv("HBS_PRODUCT_PROP_MUT") != nullptr ||
+      std::getenv("HBS_PRODUCT_PROP_MUT_Z") != nullptr;
   auto rot = [&](HighsInt pc, HighsInt s) -> HighsInt {
     if (s == 0 || n_pres <= 0) return pc;
     return (pc + s % n_pres + n_pres) % n_pres;
   };
+  // A rotation of 0, or by a multiple of the column count, is the IDENTITY:
+  // the mutation silently does nothing and any conclusion drawn from it is
+  // void. That is the one way these hooks can lie -- a caller would read "no
+  // behaviour change" as "nothing consumes the mapping" -- so say so loudly.
+  // Fires only when a mutation was REQUESTED, so ordinary runs stay quiet.
+  if (mut_requested && n_pres > 0 &&
+      (mut_shift % n_pres == 0 && mut_shift_z % n_pres == 0))
+    std::fprintf(stderr,
+                 "[product-remap] WARNING: the requested mutation shift is the "
+                 "identity (0, or a multiple of the presolved column count %d) "
+                 "-- this run proves NOTHING about the mapping\n",
+                 (int)n_pres);
   auto mutate = [&](HighsInt pc) -> HighsInt { return rot(pc, mut_shift); };
 
   HighsInt kept = 0, dropped = 0;
@@ -5348,18 +5380,22 @@ void HighsMipSolverData::remapCapBoundLinks() {
   // corrupt the result. Same rule as remapComplementarityPairs.
   const auto& src = mipsolver.orig_model_->bilevel_.sd_capbound;
   auto& dst = presolvedModel.bilevel_.sd_capbound;
-  dst.clear();
-  if (src.links.empty()) return;
-  dst.lambda = src.lambda;
-  // Carry the zero-sum ratio too. dst.clear() reset it to 1.0, and the
-  // separator divides the incumbent by it to recover phi (Z = leader_obj /
-  // ratio), so losing it here is NOT merely a lost strengthening: the
-  // certificate only requires ratio > 0, and for a ratio BELOW 1 the silently
-  // defaulted 1.0 understates Z, which shrinks M' below what is justified and
-  // can cut off the optimum. Every field of HighsSdCapBoundData must be
-  // propagated -- links, lambda, obj_ratio -- not just the ones the mapping
-  // touches.
-  dst.obj_ratio = src.obj_ratio;
+  // Copy-then-overwrite, for the reason this function learned the hard way:
+  // naming the carried fields one by one silently dropped obj_ratio when that
+  // field was added later, and the separator then divided the incumbent by a
+  // defaulted 1.0 (Z = leader_obj / ratio). Since the zero-sum certificate
+  // admits any ratio > 0, a ratio below 1 made Z too small, M' tighter than
+  // justified, and could remove the optimum. A full copy makes a newly added
+  // field carry by default.
+  //
+  // The rule: every field HOLDING AN INDEX must be cleared and rebuilt below.
+  // Here that is exactly `links`.
+  dst = src;
+  dst.links.clear();
+  if (src.links.empty()) {
+    dst.clear();
+    return;
+  }
 
   const HighsInt n_orig = mipsolver.orig_model_->num_col_;
   const HighsInt n_pres = presolvedModel.num_col_;
@@ -5466,6 +5502,19 @@ void HighsMipSolverData::remapSdTemplate() {
   // links) or fold into the base (fully fixed lambda, links_folded).
   // Always transforms FROM the immutable original template via
   // the cumulative stack, so restarts compose (same rule as the pairs).
+  //
+  // NOTE this deliberately builds `out` FRESH rather than using the
+  // copy-then-overwrite idiom that remapCapBoundLinks and remapProductTriples
+  // adopted after the obj_ratio omission. The trade is opposite here. Those
+  // two carry exactly ONE index-bearing field, so a full copy is safe and
+  // protects the scalar metadata. This template carries index-bearing data in
+  // base_index/base_value, links, col_links AND pair_links, several of which
+  // are conditionally dropped when their transform fails (pair_links below
+  // are kept only `if (pair_ok)`). Starting from a copy would leave the
+  // ORIGINAL-space version of any such field in place on the failure path --
+  // trading a missing-scalar bug for a stale-index bug, which is the far worse
+  // of the two. Fresh-build plus explicit assignment of every scalar
+  // (presolve_transform, refiner, base_const) is the right idiom for this one.
   if (src.base_row < 0 && src.presolve_transform && !src.links.empty()) {
     dst = HighsLp::HighsSdTemplate();
     std::vector<HighsInt> support;

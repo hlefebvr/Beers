@@ -214,4 +214,30 @@ if(BUILD_BILEVEL)
     hbs_interdiction55-10_sdoff_highs_bnb
     PROPERTIES ENVIRONMENT "HBS_SD_CUT=0;HBS_BRANCH_LINKING_FIRST=0;HBS_SD_EXACT=0"
   )
+
+  # ---------------------------------------------------------------------------
+  # Product-triple presolve remap: assert it is ALIVE, not merely harmless.
+  #
+  # The correctness tests above cannot cover this. A wrong remap is silent (a
+  # stale index is still IN RANGE and addresses a different column), and it was
+  # MEASURED that corrupting the mapping changes the search substantially while
+  # leaving the objective correct -- 14/14 on 2AP05, 7/7 under the sharp z-only
+  # mutation -- because the z columns are contiguous and interchangeable. So a
+  # green objective proves nothing here.
+  #
+  # check_remap_live.py instead asserts the remap ran, kept links, reproduced
+  # the reference optimum, AND that deliberately corrupting the mapping CHANGES
+  # the node count -- which can only happen if a consumer really reads it. That
+  # last assertion is what catches a silent-disable regression, the failure mode
+  # the old `model_ != orig_model_` guard actually produced. Verified to fail
+  # when that bug is reintroduced.
+  # ---------------------------------------------------------------------------
+  add_test(
+    NAME hbs_remap_live_product
+    COMMAND ${Python3_EXECUTABLE}
+            "${CMAKE_CURRENT_SOURCE_DIR}/check_remap_live.py"
+            --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
+            --instance   "${HBS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-10-20-20-4"
+            --time-limit 60
+  )
 endif()
