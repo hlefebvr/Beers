@@ -97,15 +97,52 @@ class HighsLp {
   // KktReformulation::configure().  The mapped SD template shows the better
   // long-run answer: push the data through the affine postsolve map each
   // presolve round instead of refusing presolve.
-  struct HighsBilevelAnnotations {
-    // (follower column, leader column) for the supervalid interdiction
-    // inequality: the leader column p(v) is the ONLY leader column appearing
-    // in follower column v's cap row.  Populated from supervalid::detect(),
-    // which verifies the structural conditions that make the inequality sound.
-    std::vector<std::pair<HighsInt, HighsInt>> supervalid_cap_pairs;
+  // Per-McCormick-link data for LAZY capacity-bound tightening. The static
+  // McCormick row `u - h + M*y >= 0` is installed once with a globally
+  // valid M (the reachability bound). The capacity bound
+  //     M'(Z) = min(M_reach, 1 + Z * max(outdeg/Lambda, 1))
+  // is sharper but only OPTIMALITY-valid: it holds at every y with
+  // phi(y) <= Z. Since a real incumbent Z satisfies phi(y*) = OPT <= Z, at
+  // least one optimum survives, and everything it removes is worse than the
+  // incumbent. Because Z only improves, the separator can re-derive a
+  // smaller M' and emit a STRONGER row each time -- never mutating the
+  // installed one, whose validity is tied to the M it was built with.
+  // See HighsSdCapBoundCuts and core/dual_bound_provider.hpp.
+  struct HighsSdCapBoundLink {
+    HighsInt u_col = -1;
+    HighsInt h_col = -1;
+    HighsInt y_col = -1;
+    double m_reach = 0.0;  // globally valid bound already in the static row
+    double outdeg = 0.0;   // out-degree of this link's node
+  };
 
-    bool empty() const { return supervalid_cap_pairs.empty(); }
-    void clear() { supervalid_cap_pairs.clear(); }
+  struct HighsSdCapBoundData {
+    std::vector<HighsSdCapBoundLink> links;
+    double lambda = 1.0;  // follower budget row rhs
+    // Column count of the model these indices were published against.
+    // A consumer whose model has a different width is looking at a
+    // presolved/derived copy in a DIFFERENT column space, where an
+    // in-range index silently addresses an unrelated column -- refuse.
+    HighsInt published_num_col = -1;
+
+    bool empty() const { return links.empty(); }
+    void clear() {
+      links.clear();
+      lambda = 1.0;
+      published_num_col = -1;
+    }
+  };
+
+  struct HighsBilevelAnnotations {
+    // Populated only under HBS_SD_CAPBOUND_LAZY; empty otherwise.
+    HighsSdCapBoundData sd_capbound;
+
+    bool empty() const {
+      return sd_capbound.empty();
+    }
+    void clear() {
+      sd_capbound.clear();
+    }
   };
 
   HighsBilevelAnnotations bilevel_;

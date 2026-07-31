@@ -196,27 +196,6 @@ if(BUILD_BILEVEL)
             "$<TARGET_FILE:highs-bilevel-bin>"
   )
 
-  # Supervalid interdiction inequality: checks the MATHEMATICAL claim directly
-  # -- for random leader assignments it computes phi(y*) exactly, reads the
-  # survivor set off the optimal follower response, then samples assignments
-  # the cut would REMOVE and verifies none of them beats phi(y*). A violation
-  # would mean the cut can lose the optimum. Also pins that build_cut() refuses
-  # an empty survivor set, where the inequality would read 0 >= 1.
-  add_executable(hbs-test-supervalid-cut TestSupervalidCut.cpp)
-  target_link_libraries(hbs-test-supervalid-cut PRIVATE ${PROJECT_NAMESPACE}::highs)
-  target_compile_features(hbs-test-supervalid-cut PRIVATE cxx_std_17)
-  set_target_properties(hbs-test-supervalid-cut PROPERTIES UNITY_BUILD OFF)
-  add_test(
-    NAME hbs_unit_supervalid_cut_tree25
-    COMMAND hbs-test-supervalid-cut
-            "${HBS_INTERFIRE_DIR}/tree-25_1-3-3_001" 30
-  )
-  add_test(
-    NAME hbs_unit_supervalid_cut_rndgraph25
-    COMMAND hbs-test-supervalid-cut
-            "${HBS_INTERFIRE_DIR}/rndgraph-25_1-3-3_002" 30
-  )
-
   # ---------------------------------------------------------------------------
   # Regression: flags off => identical to today. Explicitly re-asserts the
   # SD-bounding flags' defaults across the existing vendored instance subset

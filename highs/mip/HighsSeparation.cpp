@@ -26,7 +26,7 @@
 #include "mip/HighsComplementarityCuts.h"
 #include "mip/HighsProductMcCormickCuts.h"
 #include "mip/HighsSdProjectedCuts.h"
-#include "mip/HighsSupervalidCuts.h"
+#include "mip/HighsSdCapBoundCuts.h"
 
 HighsSeparation::HighsSeparation(HighsMipWorker& mipworker)
     : mipworker_(mipworker) {
@@ -69,14 +69,13 @@ HighsSeparation::HighsSeparation(HighsMipWorker& mipworker)
   // presolve off (the separator guards with num_col equality).
   if (!mipsolver.orig_model_->sd_template_.links.empty())
     separators.emplace_back(new HighsSdProjectedCuts(mipsolver));
-  // Supervalid interdiction inequalities.  Self-gating: the bilevel wrapper
-  // publishes cap pairs only after checking the structural conditions, the
-  // zero-sum certificate, and that an accepted solution carries an OPTIMAL
-  // follower response -- so an empty vector means "not applicable here".
-  // Registering the pairs also forces presolve off, so model_ and orig_model_
-  // share a column space and the stored indices stay valid.
-  if (!mipsolver.model_->bilevel_.supervalid_cap_pairs.empty())
-    separators.emplace_back(new HighsSupervalidCuts(mipsolver));
+  // Lazy capacity-bound tightening of the exact-SD McCormick rows: fires
+  // only once an incumbent exists and re-fires on each improvement, so it
+  // is inert until the primal side delivers. Self-gating on the published
+  // link data, which the bilevel wrapper fills only under
+  // HBS_SD_CAPBOUND_LAZY.
+  if (!mipsolver.model_->bilevel_.sd_capbound.links.empty())
+    separators.emplace_back(new HighsSdCapBoundCuts(mipsolver));
 }
 
 void HighsSeparation::flushCutStats() {

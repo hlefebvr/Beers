@@ -399,7 +399,7 @@ set(highs_sources
     mip/HighsComplementarityCuts.cpp
     mip/HighsProductMcCormickCuts.cpp
     mip/HighsSdProjectedCuts.cpp
-    mip/HighsSupervalidCuts.cpp
+    mip/HighsSdCapBoundCuts.cpp
     mip/HighsTransformedLp.cpp
     model/HighsHessian.cpp
     model/HighsHessianUtils.cpp

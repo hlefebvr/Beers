@@ -1,0 +1,112 @@
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+/*                                                                       */
+/*    This file is part of the HiGHS linear optimization suite           */
+/*                                                                       */
+/*    Available as open-source under the MIT License                     */
+/*                                                                       */
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+#include "mip/HighsSdCapBoundCuts.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+
+#include "mip/HighsCutPool.h"
+#include "mip/HighsLpRelaxation.h"
+#include "mip/HighsMipSolverData.h"
+
+void HighsSdCapBoundCuts::separateLpSolution(HighsLpRelaxation& lpRelaxation,
+                                             HighsLpAggregator& lpAggregator,
+                                             HighsTransformedLp& transLp,
+                                             HighsCutPool& cutpool) {
+  (void)lpAggregator;
+  (void)transLp;
+
+  const HighsMipSolver& mipsolver = lpRelaxation.getMipSolver();
+  const auto& data = mipsolver.model_->bilevel_.sd_capbound;
+  if (data.links.empty()) return;
+  if (!mipsolver.mipdata_) return;
+
+  // REFUSE rather than range-check. The links are raw column indices into
+  // the original KKT model and nothing remaps them, so any model whose
+  // column space may differ is off limits:
+  //   * a sub-MIP solves a different (restricted) model entirely, and its
+  //     incumbent is a LOCAL bound -- using it as Z would be unsound even
+  //     if the indices happened to line up;
+  //   * a presolved model has a permuted/shrunk column space, where an
+  //     in-range index silently addresses an UNRELATED column and yields a
+  //     plausible-looking but wrong McCormick row.
+  // The wrapper forces presolve and restarts off whenever these links are
+  // published; this is the belt-and-braces check on the consuming side.
+  // NOTE: comparing model_ against orig_model_ does NOT work as the guard --
+  // HPresolve::okSetInput repoints model_ at presolvedModel unconditionally
+  // (HPresolve.cpp:299), even for a no-op presolve, so that test rejects
+  // every run. The column-count stamp taken at publish time is the correct
+  // discriminator: any presolve that actually removed a column changes it.
+  if (mipsolver.submip) return;
+  if (data.published_num_col < 0 ||
+      mipsolver.model_->num_col_ != data.published_num_col)
+    return;
+
+  HighsMipSolverData& mipdata = *mipsolver.mipdata_;
+
+  // Need a real incumbent: Z is what makes the tightened bound
+  // optimality-valid, and without one there is nothing to substitute for
+  // phi(y).
+  if (mipdata.incumbent.empty()) return;
+  const double Z = mipdata.upper_bound;
+  if (!(Z < kHighsInf) || Z < 0.0) return;
+  // Z must be a GLOBAL upper bound on the optimum for the tightened bound to
+  // retain an optimum. A Z that has slipped below the global lower bound is
+  // not one, and would mean the bound removes the optimum.
+  if (Z < mipdata.lower_bound - mipdata.feastol) return;
+
+  // Only a strict improvement can shrink M'. Relative tolerance so a
+  // numerically-noisy re-report of the same incumbent does not re-fire.
+  if (!(Z < last_Z_ - 1e-9 * std::max(1.0, std::fabs(Z)))) return;
+
+  const double lambda = (data.lambda > 0.0) ? data.lambda : 1.0;
+  const HighsInt ncol = mipsolver.model_->num_col_;
+
+  if (emitted_M_.size() != data.links.size())
+    emitted_M_.assign(data.links.size(), kHighsInf);
+
+  static const bool dbg = std::getenv("HBS_SD_CAPBOUND_DEBUG") != nullptr;
+
+  HighsInt added = 0;
+  for (size_t i = 0; i < data.links.size(); ++i) {
+    const auto& lk = data.links[i];
+    if (lk.u_col < 0 || lk.u_col >= ncol) continue;
+    if (lk.h_col < 0 || lk.h_col >= ncol) continue;
+    if (lk.y_col < 0 || lk.y_col >= ncol) continue;
+
+    const double cap =
+        1.0 + Z * std::max(lk.outdeg / lambda, 1.0);
+    // Never loosen: the static row already carries the globally valid
+    // reachability bound, and a previous emission may already be tighter.
+    const double m_new = std::min(lk.m_reach, cap);
+    if (!(m_new < emitted_M_[i] - 1e-9 * std::max(1.0, m_new))) continue;
+    // A bound at or above the one already in the model buys nothing.
+    if (!(m_new < lk.m_reach - 1e-9 * std::max(1.0, lk.m_reach))) {
+      emitted_M_[i] = std::min(emitted_M_[i], m_new);
+      continue;
+    }
+
+    // u - h + m_new*y >= 0  ->  pool form a'x <= rhs:  -u + h - m_new*y <= 0
+    HighsInt inds[3] = {lk.u_col, lk.h_col, lk.y_col};
+    double vals[3] = {-1.0, 1.0, -m_new};
+    cutpool.addCut(mipsolver, inds, vals, 3, 0.0,
+                   /*integral=*/false, /*propagate=*/false,
+                   /*extractCliques=*/false);
+    emitted_M_[i] = m_new;
+    ++added;
+  }
+
+  last_Z_ = Z;
+  if (dbg && added)
+    std::fprintf(stderr,
+                 "[sd-capbound-lazy] Z=%.6g lambda=%.3g -> %d tightened "
+                 "McCormick rows\n",
+                 Z, lambda, (int)added);
+}
