@@ -238,7 +238,22 @@ static bool bpcEnabled() {
   }();
   return v;
 }
-// EXPERIMENT (HBS_CUT_ANCHOR_MINSHIFT=1, default off): when a nonbasic entity
+// DEFAULT ON since 2026-07-31 (HBS_CUT_ANCHOR_MINSHIFT=0 restores the old
+// rule).  Measured, -r lp-lp -V -j 1, against the same build with it off:
+//   weish10.dat-100      TL dual 2052.01 -> OPTIMAL 2079.29
+//   weish11.dat-100      TL dual 2497.31 -> TL 2597.85  (+100)
+//   K5050W05.KNP, interKP-200-100-4-1, interKP-400-100-4-3,
+//   interKP-500-100-1-2  Optimal both ways, dual bounds identical
+// Primal bounds unchanged throughout.  On weish10 the shifted-apex
+// margin-death rate falls 63.5% -> 7.2% (avg|dv_l| 10.41 -> 0.231), which also
+// keeps the globalize kill switch below its threshold so it never latches.
+//
+// This is why the derived lambda upper bounds looked like they weakened the
+// cuts: they did not.  They merely supplied the finite M that the anchor rule
+// below then grabbed.  With lambda_ub = +inf there was no finite upper bound
+// to anchor at, so the pathology could not occur.
+//
+// when a nonbasic entity
 // has finite global bounds on BOTH sides, either bound is an equally valid
 // anchor for the shifted-apex cone (the ray simply points the other way), so
 // the side choice is free.  The default rule copies the LOCAL basis status,
@@ -250,7 +265,7 @@ static bool bpcEnabled() {
 static bool anchorMinShift() {
   static bool v = [] {
     const char* p = std::getenv("HBS_CUT_ANCHOR_MINSHIFT");
-    return p ? std::atoi(p) != 0 : false;
+    return p ? std::atoi(p) != 0 : true;
   }();
   return v;
 }
