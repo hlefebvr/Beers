@@ -37,8 +37,10 @@ solver. The wrapper repo stays intact as a multi-solver harness for the
 - **The MPS factory (`mps_aux_data_factory.hpp`) parses through the interface too**
   (`M_mps_model.read(mps)` → row-by-row queries). Detemplation maps this to
   `Highs::readModel` + `HighsLp`/`HighsSparseMatrix` field access. Deepest template tendril.
-- **`HighsLp` Tier-1 storage is richer than assumed:** also `product_triples_`,
-  `sd_template_`, `seeded_cuts_`.
+- **`HighsLp` Tier-1 storage is richer than assumed:** also `sd_template_`,
+  `seeded_cuts_`, and the `bilevel_` annotations struct (`sd_capbound`,
+  `product` -- the latter was the loose `product_triples_` field until it was
+  migrated; see `presolve_raw_index_contract.md`).
 - **No hard CPLEX/Gurobi includes** in the util/padm closure (only doc comments + a
   vestigial `M_gurobi_solution_time` member name).
 - **PADM reachable set is 10 headers** (drop unreachable `extern_policy.hpp`).
