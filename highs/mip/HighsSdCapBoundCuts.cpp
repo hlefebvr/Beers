@@ -12,10 +12,31 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include <atomic>
+
 #include "mip/HighsCutPool.h"
 #include "mip/HighsLpRelaxation.h"
 #include "mip/HighsMipSolverData.h"
 #include "mip/HighsMipWorker.h"
+
+namespace {
+// A column-space refusal disables this separator for the WHOLE solve without
+// saying so. That silence is the exact failure mode the old
+// `model_ != orig_model_` guard produced, and it cost real debugging time
+// precisely because nothing announced it. Report once per process under the
+// existing debug env -- atomic because separation runs on the tree thread and
+// on the background probe's private copy concurrently.
+void reportCapBoundRefusal(HighsInt model_num_col, HighsInt published_num_col) {
+  static std::atomic<bool> reported{false};
+  if (reported.exchange(true)) return;
+  if (!std::getenv("HBS_SD_CAPBOUND_DEBUG")) return;
+  std::fprintf(stderr,
+               "[sd-capbound] REFUSED: model has %d columns but the links were "
+               "published/remapped against %d -- separator disabled for this "
+               "solve\n",
+               (int)model_num_col, (int)published_num_col);
+}
+}  // namespace
 
 void HighsSdCapBoundCuts::separateLpSolution(HighsLpRelaxation& lpRelaxation,
                                              HighsLpAggregator& lpAggregator,
@@ -49,8 +70,10 @@ void HighsSdCapBoundCuts::separateLpSolution(HighsLpRelaxation& lpRelaxation,
   // (HPresolve.cpp:299), even for a no-op presolve, so that test rejects
   // every run and silently disables this separator.
   if (data.published_num_col < 0 ||
-      mipsolver.model_->num_col_ != data.published_num_col)
+      mipsolver.model_->num_col_ != data.published_num_col) {
+    reportCapBoundRefusal(mipsolver.model_->num_col_, data.published_num_col);
     return;
+  }
 
   HighsMipSolverData& mipdata = *mipsolver.mipdata_;
 

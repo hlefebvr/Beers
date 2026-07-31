@@ -2748,8 +2748,19 @@ bool HighsDomain::propagateProductTriples() {
   // even for a no-op presolve, so that test rejects every run and silently
   // disables the tightening.
   if (data.published_num_col < 0 ||
-      mipsolver->model_->num_col_ != data.published_num_col)
+      mipsolver->model_->num_col_ != data.published_num_col) {
+    // Announce once: a silent refusal here turns the whole tightening off for
+    // the solve and looks exactly like the feature being useless.
+    static std::atomic<bool> reported{false};
+    if (!reported.exchange(true) && std::getenv("HBS_PRODUCT_PROP_DEBUG"))
+      std::fprintf(stderr,
+                   "[product-prop] REFUSED: model has %d columns but the "
+                   "triples were published/remapped against %d -- propagation "
+                   "disabled for this solve\n",
+                   (int)mipsolver->model_->num_col_,
+                   (int)data.published_num_col);
     return false;
+  }
   // HIGHS_PRODUCT_PROP=0 disables (default on when triples are registered)
   static const bool enabled = [] {
     const char* p = std::getenv("HIGHS_PRODUCT_PROP");

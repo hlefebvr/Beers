@@ -12,7 +12,9 @@
 #include "mip/HighsProductMcCormickCuts.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <map>
 #include <vector>
@@ -54,8 +56,20 @@ void HighsProductMcCormickCuts::separateLpSolution(
   // even for a no-op presolve, so that test rejects every run and silently
   // disables this separator.
   if (data.published_num_col < 0 ||
-      mip.model_->num_col_ != data.published_num_col)
+      mip.model_->num_col_ != data.published_num_col) {
+    // Announce the refusal once. A silent column-space refusal disables this
+    // separator for the whole solve, which is indistinguishable from "the
+    // feature simply never helped" -- the failure mode the old
+    // model_ != orig_model_ guard produced.
+    static std::atomic<bool> reported{false};
+    if (!reported.exchange(true) && std::getenv("HBS_PRODUCT_PROP_DEBUG"))
+      std::fprintf(stderr,
+                   "[product-cuts] REFUSED: model has %d columns but the "
+                   "triples were published/remapped against %d -- separator "
+                   "disabled for this solve\n",
+                   (int)mip.model_->num_col_, (int)data.published_num_col);
     return;
+  }
 
   Highs& lp = lpRelaxation.getLpSolver();
   const HighsSolution& sol = lp.getSolution();

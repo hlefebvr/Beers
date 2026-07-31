@@ -175,8 +175,13 @@ class HighsLp {
     // does NOT work: HPresolve::okSetInput repoints model_ at presolvedModel
     // unconditionally, even for a no-op presolve.
     HighsInt published_num_col = -1;
-    // numRestarts+1 of the presolve round that produced the mapping;
-    // restarts re-derive it from scratch.
+    // numRestarts+1 of the presolve round that produced the mapping.
+    // DIAGNOSTIC ONLY -- unlike sd_capbound's identically-named field, no
+    // consumer gates on it, because neither product-link consumer caches
+    // anything across rounds that a stale generation could misalign. It earns
+    // its place by making restart behaviour observable in the debug log (a
+    // second round reports gen 2), which is how the restart path was verified
+    // at all. Do not mistake it for a guard: published_num_col is the guard.
     HighsInt mapped_generation = -1;
 
     bool empty() const { return triples.empty(); }
