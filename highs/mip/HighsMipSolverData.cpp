@@ -5346,6 +5346,15 @@ void HighsMipSolverData::remapCapBoundLinks() {
   dst.clear();
   if (src.links.empty()) return;
   dst.lambda = src.lambda;
+  // Carry the zero-sum ratio too. dst.clear() reset it to 1.0, and the
+  // separator divides the incumbent by it to recover phi (Z = leader_obj /
+  // ratio), so losing it here is NOT merely a lost strengthening: the
+  // certificate only requires ratio > 0, and for a ratio BELOW 1 the silently
+  // defaulted 1.0 understates Z, which shrinks M' below what is justified and
+  // can cut off the optimum. Every field of HighsSdCapBoundData must be
+  // propagated -- links, lambda, obj_ratio -- not just the ones the mapping
+  // touches.
+  dst.obj_ratio = src.obj_ratio;
 
   const HighsInt n_orig = mipsolver.orig_model_->num_col_;
   const HighsInt n_pres = presolvedModel.num_col_;
@@ -5362,10 +5371,22 @@ void HighsMipSolverData::remapCapBoundLinks() {
   // flags exactly those (it also flags BOTH members of a duplicate-column
   // merge). Conservative by construction: dropping a link costs strength,
   // following a transformed one would be silently wrong.
+  //
+  // The round trip (orig_col[pc] == oc) is checked HERE and enforced by
+  // dropping, rather than left to an assert further down: release builds are
+  // -DNDEBUG, so an assert is compiled out of exactly the builds that run the
+  // benchmarks -- it would have proved nothing where it mattered. Dropping is
+  // unconditionally sound for this family (see remapCapBoundLinks' header
+  // comment: each link independently strengthens a McCormick row that stays
+  // installed with its globally valid M_reach), so the check can enforce
+  // itself instead of merely reporting.
   auto map1 = [&](HighsInt oc) -> HighsInt {
     if (oc < 0 || oc >= n_orig) return -1;
     if (postSolveStack.origColTransformed(oc)) return -1;
-    return presolved_of[oc];
+    const HighsInt pc = presolved_of[oc];
+    if (pc < 0) return -1;
+    if (orig_col[pc] != oc) return -1;
+    return pc;
   };
 
   HighsInt kept = 0, dropped = 0;
@@ -5377,11 +5398,6 @@ void HighsMipSolverData::remapCapBoundLinks() {
       ++dropped;
       continue;
     }
-    // Round-trip assertion: the inverse map must land back on the column we
-    // started from. This is the cheapest catch for an index-permutation bug,
-    // which is otherwise silent.
-    assert(orig_col[pu] == lk.u_col && orig_col[ph] == lk.h_col &&
-           orig_col[py] == lk.y_col);
     HighsLp::HighsSdCapBoundLink out = lk;
     out.u_col = pu;
     out.h_col = ph;
@@ -5395,9 +5411,10 @@ void HighsMipSolverData::remapCapBoundLinks() {
   if (std::getenv("HBS_SD_CAPBOUND_DEBUG"))
     std::fprintf(stderr,
                  "[sd-capbound-remap] %d/%d links survive presolve "
-                 "(%d dropped as transformed/removed), gen %d\n",
+                 "(%d dropped as transformed/removed), gen %d, "
+                 "lambda %g obj_ratio %g\n",
                  (int)kept, (int)src.links.size(), (int)dropped,
-                 (int)dst.mapped_generation);
+                 (int)dst.mapped_generation, dst.lambda, dst.obj_ratio);
 }
 
 void HighsMipSolverData::remapSdTemplate() {
