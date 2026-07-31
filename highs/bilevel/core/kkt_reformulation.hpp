@@ -1551,7 +1551,7 @@ namespace highs::bilevel
         // stays valid under presolve AND restarts:
         //   sd_capbound  -> HighsMipSolverData::remapCapBoundLinks()
         //   bilevel_.product -> ...::remapProductTriples()
-        //   sd_template_ -> ...::remapSdTemplate() (mapped column-list), or
+        //   bilevel_.sd_template -> ...::remapSdTemplate() (mapped column-list), or
         //                   maintained inside presolve itself (row-carried)
         // and each consumer refuses outright on a published_num_col mismatch
         // rather than range-checking a raw index. Any NEW publisher must
@@ -2502,7 +2502,7 @@ namespace highs::bilevel
         HighsLp kelley_lp = model_.getLp();
         kelley_lp.complementarity_pairs_.clear();
         kelley_lp.complementarity_row_pairs_.clear();
-        kelley_lp.sd_template_ = HighsLp::HighsSdTemplate();
+        kelley_lp.bilevel_.sd_template = HighsLp::HighsSdTemplate();
         kelley_lp.integrality_.clear();
         Highs kelley;
         kelley.setOptionValue("output_flag", false);
@@ -2912,7 +2912,7 @@ namespace highs::bilevel
         reduced.complementarity_pairs_.clear();
         reduced.complementarity_row_pairs_.clear();
         reduced.integrality_.clear();
-        reduced.sd_template_ = HighsLp::HighsSdTemplate();
+        reduced.bilevel_.sd_template = HighsLp::HighsSdTemplate();
         if (m.passModel(std::move(reduced)) != HighsStatus::kOk) return;
         ::highs::bilevel::util::hgs_param(m, util::SolverIntParam::PRESOLVE,
                                           IntValue(0), false);

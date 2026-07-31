@@ -3307,13 +3307,12 @@ HighsStatus Highs::clearComplementarityData() {
   model_.lp_.complementarity_pairs_.clear();
   model_.lp_.complementarity_row_pairs_.clear();
   model_.lp_.seeded_cuts_.clear();
-  model_.lp_.sd_template_ = HighsLp::HighsSdTemplate();
   model_.lp_.bilevel_.clear();
   return HighsStatus::kOk;
 }
 
 HighsStatus Highs::setSdTemplate(const HighsLp::HighsSdTemplate& tmpl) {
-  model_.lp_.sd_template_ = tmpl;
+  model_.lp_.bilevel_.sd_template = tmpl;
   return HighsStatus::kOk;
 }
 

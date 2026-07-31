@@ -306,7 +306,22 @@ void HighsLpRelaxation::loadModel() {
   // columns. Drop them with the pairs; the root solve re-derives the
   // presolved-space copies from orig_model_ in runMipPresolve, and a sub-MIP
   // must not use them at all (its incumbent is only a LOCAL bound).
-  lpmodel.bilevel_.clear();
+  //
+  // EXCEPT the SD template, which is deliberately preserved. It rode into
+  // sub-MIPs before it moved into bilevel_ (it was a loose HighsLp field that
+  // nothing here cleared), and dropping it now would be a silent behaviour
+  // change smuggled in under a refactor. It is also SOUND to keep, unlike its
+  // neighbours: the template encodes a strong-duality inequality valid at
+  // every bilevel-feasible point of the ORIGINAL model, so it stays valid on
+  // a bounds-restricted sub-MIP -- whereas sd_capbound depends on a GLOBAL
+  // incumbent that a sub-MIP does not have. Whether carrying it is
+  // WORTHWHILE is a separate, measurable question; this line only refuses to
+  // answer it by accident.
+  {
+    HighsLp::HighsSdTemplate keep_sd = std::move(lpmodel.bilevel_.sd_template);
+    lpmodel.bilevel_.clear();
+    lpmodel.bilevel_.sd_template = std::move(keep_sd);
+  }
   HighsInt num_col = lpmodel.num_col_;
   lpsolver.clearSolver();
   lpsolver.clearModel();

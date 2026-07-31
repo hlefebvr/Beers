@@ -66,7 +66,7 @@ HighsSeparation::HighsSeparation(HighsMipWorker& mipworker)
   // Both surviving forms run WITH presolve on: remapSdTemplate keeps the
   // mapped column-list template current through the affine postsolve map,
   // and the row-carried one is maintained inside presolve itself.
-  if (!mipsolver.orig_model_->sd_template_.links.empty())
+  if (!mipsolver.orig_model_->bilevel_.sd_template.links.empty())
     separators.emplace_back(new HighsSdProjectedCuts(mipsolver));
   // Lazy capacity-bound tightening of the exact-SD McCormick rows: fires
   // only once an incumbent exists and re-fires on each improvement, so it

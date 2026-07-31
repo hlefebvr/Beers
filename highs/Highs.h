@@ -1199,7 +1199,7 @@ class Highs {
 
   /**
    * @brief Install a strong-duality projected-cut template (see
-   * HighsLp::sd_template_): the base linear form + per-link data from which
+   * HighsLp::bilevel_.sd_template): the base linear form + per-link data from which
    * HighsSdProjectedCuts separates z-free McCormick cuts on demand.  Indices
    * are this model's columns; requires presolve/restarts off (no remap yet).
    */

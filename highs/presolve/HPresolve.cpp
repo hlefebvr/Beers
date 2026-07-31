@@ -245,13 +245,13 @@ bool HPresolve::okSetInput(HighsLp& model_, const HighsOptions& options_,
   // linear form for us; constant shifts land in the row bounds and are
   // recovered in remapSdTemplate.  The u (lambda) columns are already
   // protected as complementarity pair members.
-  if (model->sd_template_.base_row >= 0) {
+  if (model->bilevel_.sd_template.base_row >= 0) {
     if (!okResize(rowComplMember, model->num_row_)) return false;
     if (rowComplDual.size() < (size_t)model->num_row_) {
       if (!okResize(rowComplDual, model->num_row_)) return false;
       std::fill(rowComplDual.begin(), rowComplDual.end(), HighsInt{-1});
     }
-    const auto& sdt = model->sd_template_;
+    const auto& sdt = model->bilevel_.sd_template;
     if (sdt.base_row < model->num_row_) rowComplMember[sdt.base_row] = 1;
     for (const auto& lk : sdt.links)
       if (lk.expr_row >= 0 && lk.expr_row < model->num_row_)
@@ -1200,8 +1200,8 @@ void HPresolve::shrinkProblem(HighsPostsolveStack& postsolve_stack) {
   // indices (the protection flags are compressed alongside; the FINAL
   // template is rebuilt from the immutable original in remapSdTemplate).
   // Protected rows/cols are never deleted, but guard with -1 anyway.
-  if (model->sd_template_.base_row >= 0) {
-    auto& sdt = model->sd_template_;
+  if (model->bilevel_.sd_template.base_row >= 0) {
+    auto& sdt = model->bilevel_.sd_template;
     sdt.base_row = newRowIndex[sdt.base_row];
     for (auto& lk : sdt.links) {
       if (lk.expr_row >= 0) lk.expr_row = newRowIndex[lk.expr_row];
@@ -2663,9 +2663,9 @@ HPresolve::Result HPresolve::scaleMIP(HighsPostsolveStack& postsolve_stack) {
   // would need a scale factor too.  They are free rows carrying data, so
   // exempt them (compl-pair rows scale consistently and stay eligible).
   std::set<HighsInt> sd_carrier;
-  if (model->sd_template_.base_row >= 0) {
-    sd_carrier.insert(model->sd_template_.base_row);
-    for (const auto& lk : model->sd_template_.links)
+  if (model->bilevel_.sd_template.base_row >= 0) {
+    sd_carrier.insert(model->bilevel_.sd_template.base_row);
+    for (const auto& lk : model->bilevel_.sd_template.links)
       if (lk.expr_row >= 0) sd_carrier.insert(lk.expr_row);
   }
   for (HighsInt i = 0; i < model->num_row_; ++i) {
@@ -6732,8 +6732,8 @@ void HPresolve::dropResolvedComplementarityPairs() {
   }
   // SD carrier rows keep their unconditional protection across the flag
   // rebuild (their in-presolve indices are remapped at every shrink).
-  if (model->sd_template_.base_row >= 0) {
-    const auto& sdt = model->sd_template_;
+  if (model->bilevel_.sd_template.base_row >= 0) {
+    const auto& sdt = model->bilevel_.sd_template;
     if (sdt.base_row < (HighsInt)rowComplMember.size())
       rowComplMember[sdt.base_row] = 1;
     for (const auto& lk : sdt.links)
@@ -8314,9 +8314,9 @@ void HPresolve::sdCarrierShift(HighsInt row, double delta) {
   // feasible points; equation-row additions also only shift by constants
   // there).  Carrier rows are compl-flagged, so the isComplRow pre-filter
   // keeps this O(1) for every other row.
-  if (delta == 0.0 || model->sd_template_.base_row < 0 || !isComplRow(row))
+  if (delta == 0.0 || model->bilevel_.sd_template.base_row < 0 || !isComplRow(row))
     return;
-  auto& sdt = model->sd_template_;
+  auto& sdt = model->bilevel_.sd_template;
   if (sdt.base_row == row) {
     sdt.base_shift += delta;
     return;

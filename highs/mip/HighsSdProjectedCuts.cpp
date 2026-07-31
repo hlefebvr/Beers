@@ -84,11 +84,11 @@ void HighsSdProjectedCuts::separateLpSolution(
   // identity mapping (presolve can complement or rescale a column in place),
   // so it would silently read unrelated columns.  If remapSdTemplate dropped
   // the template, the correct behaviour is to separate nothing.
-  const bool row_mode = mip.model_->sd_template_.base_row >= 0;
+  const bool row_mode = mip.model_->bilevel_.sd_template.base_row >= 0;
   const bool mapped_mode =
-      !row_mode && mip.model_->sd_template_.presolve_transform &&
-      !mip.model_->sd_template_.links.empty();
-  const HighsLp::HighsSdTemplate& tmpl = mip.model_->sd_template_;
+      !row_mode && mip.model_->bilevel_.sd_template.presolve_transform &&
+      !mip.model_->bilevel_.sd_template.links.empty();
+  const HighsLp::HighsSdTemplate& tmpl = mip.model_->bilevel_.sd_template;
   if (tmpl.links.empty()) return;
   if (!row_mode && !mapped_mode) return;
 

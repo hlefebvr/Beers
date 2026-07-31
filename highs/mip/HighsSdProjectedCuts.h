@@ -8,7 +8,7 @@
 /**@file mip/HighsSdProjectedCuts.h
  * @brief z-free lazy separation of a strong-duality projected cut.
  *
- * Given a template (HighsLp::sd_template_) for the valid inequality
+ * Given a template (HighsLp::bilevel_.sd_template) for the valid inequality
  *   base'v + sum_i u_i * (expr_i . x)  >=  0,
  * this separator linearizes the bilinear terms WITHOUT auxiliary z columns:
  * at the current LP point it picks, per link, the pointwise-tighter of the

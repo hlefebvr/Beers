@@ -2734,8 +2734,8 @@ void HighsMipSolverData::runMipPresolve(
     // away ~half the SD base-form columns, so that representation cannot
     // survive (measured); its path runs presolve off and reads
     // orig_model_'s template directly.
-    if (mipsolver.orig_model_->sd_template_.base_row >= 0 ||
-        !mipsolver.orig_model_->sd_template_.links.empty())
+    if (mipsolver.orig_model_->bilevel_.sd_template.base_row >= 0 ||
+        !mipsolver.orig_model_->bilevel_.sd_template.links.empty())
       remapSdTemplate();
     // Same treatment for the capacity-bound links, so HighsSdCapBoundCuts
     // runs with presolve and restarts ON. This single hook covers the root
@@ -4636,7 +4636,7 @@ restart:
   // intersection/Balas separator still self-gates at the root on
   // mip_complementarity_root_cuts (HighsComplementarityCuts.cpp), so this
   // does not re-enable root intersection cuts.
-  const bool hasSdTemplate = !mipsolver.orig_model_->sd_template_.links.empty();
+  const bool hasSdTemplate = !mipsolver.orig_model_->bilevel_.sd_template.links.empty();
   while (getLp().scaledOptimal(status) &&
          (!getLp().getFractionalIntegers().empty() ||
           hasViolatedComplementarityPairs() || hasSdTemplate) &&
@@ -5478,14 +5478,14 @@ void HighsMipSolverData::remapCapBoundLinks() {
 }
 
 void HighsMipSolverData::remapSdTemplate() {
-  const auto& src = mipsolver.orig_model_->sd_template_;
-  auto& dst = presolvedModel.sd_template_;
+  const auto& src = mipsolver.orig_model_->bilevel_.sd_template;
+  auto& dst = presolvedModel.bilevel_.sd_template;
 
   // Row-carried template: maintained IN presolve -- carrier rows are
   // protected (rowComplMember, unconditional), their indices are remapped
   // at every shrink and their constant shifts are accumulated at every
   // constant-moving reduction (sdCarrierShift hooks in HPresolve).  So
-  // presolvedModel.sd_template_ already IS the correct presolved-space
+  // presolvedModel.bilevel_.sd_template already IS the correct presolved-space
   // template when this runs (and cumulative across restarts, since restart
   // presolve starts from the previous presolved template).  Validate only;
   // do NOT rebuild from src -- that would discard the accumulated shifts.

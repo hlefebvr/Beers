@@ -82,13 +82,13 @@ class HighsLp {
   // Bilevel annotations attached to this model.
   //
   // This struct is the intended home for ALL bilevel side-data that the MIP
-  // core consumes.  complementarity_pairs_, complementarity_row_pairs_ and
-  // sd_template_ still sit loose on HighsLp above, accreted one field per
-  // feature; each carries its own index-space contract and its own
-  // presolve-remap story, and they must be kept in sync separately.
-  // Migrating them here is deliberately incremental -- they have ~235
-  // references across 25 files, so each moves in its own commit against a
-  // green tree.  product_triples_ has already moved (it is `product` below).
+  // core consumes.  complementarity_pairs_ and complementarity_row_pairs_ are
+  // the last two still sitting loose on HighsLp above; they carry their own
+  // index-space contract and must be kept in sync separately.  Migrating them
+  // is deliberately incremental -- one field per commit against a green tree
+  // (they have ~190 references across ~21 files, and they move together since
+  // complementarityPresent() reads both).  product_triples_ and sd_template_
+  // have already moved (they are `product` and `sd_template` below).
   // New annotations start here so the pile stops growing.
   //
   // INDEX-SPACE CONTRACT.  Everything in here is expressed in THIS model's
@@ -96,7 +96,9 @@ class HighsLp {
   // job, and it is a different space).  Every member must carry an explicit
   // presolve remap, run from HighsMipSolverData::runMipPresolve, plus a
   // published_num_col stamp its consumers check before reading an index --
-  // sd_capbound has remapCapBoundLinks(), product has remapProductTriples().
+  // sd_capbound has remapCapBoundLinks(), product has remapProductTriples(),
+  // sd_template has remapSdTemplate() (mapped form) or is rewritten in place
+  // by HPresolve's protected carrier rows (row-carried form).
   // Anything added here WITHOUT a remap would have to force presolve and
   // restarts off for the whole solve, which is what this struct exists to
   // stop: an index published against the original model addresses a
@@ -191,23 +193,6 @@ class HighsLp {
       mapped_generation = -1;
     }
   };
-
-  struct HighsBilevelAnnotations {
-    // Populated only under HBS_SD_CAPBOUND_LAZY; empty otherwise.
-    HighsSdCapBoundData sd_capbound;
-    // Populated under HBS_PRODUCT_PROP / auto-SD mode 3; empty otherwise.
-    HighsProductTripleData product;
-
-    bool empty() const {
-      return sd_capbound.empty() && product.empty();
-    }
-    void clear() {
-      sd_capbound.clear();
-      product.clear();
-    }
-  };
-
-  HighsBilevelAnnotations bilevel_;
 
   // Strong-duality projected-cut template (z-free lazy SD separation).
   // The valid inequality  base'v + sum_i u_i*(expr_i . x) >= 0  is
@@ -396,7 +381,35 @@ class HighsLp {
     // values, so they stay valid across the row remap.
     std::shared_ptr<HighsSdBoundRefiner> refiner;
   };
-  HighsSdTemplate sd_template_;
+
+  struct HighsBilevelAnnotations {
+    // Populated only under HBS_SD_CAPBOUND_LAZY; empty otherwise.
+    HighsSdCapBoundData sd_capbound;
+    // Populated under HBS_PRODUCT_PROP / auto-SD mode 3; empty otherwise.
+    HighsProductTripleData product;
+    // z-free strong-duality projected-cut template (HBS_LAZY_SD, default on).
+    // Two forms, both surviving presolve by different means: the mapped
+    // column-list one via HighsMipSolverData::remapSdTemplate's affine
+    // transform, the row-carried one (base_row >= 0) maintained INSIDE
+    // presolve via protected carrier rows. Unlike the two members above it
+    // therefore has no published_num_col stamp -- the row-carried form is
+    // rewritten in place by HPresolve rather than re-derived, so a width
+    // comparison would not describe it.
+    HighsSdTemplate sd_template;
+
+    bool empty() const {
+      return sd_capbound.empty() && product.empty() &&
+             sd_template.links.empty() && sd_template.base_row < 0;
+    }
+    void clear() {
+      sd_capbound.clear();
+      product.clear();
+      sd_template = HighsSdTemplate();
+    }
+  };
+
+  HighsBilevelAnnotations bilevel_;
+
 
   // Seeded cuts a'x <= rhs, FEASIBILITY-valid in THIS model's column space.
   // They are remapped into the presolved space after each presolve round
