@@ -140,6 +140,22 @@ static double tiltLambdaFraction() {
   }();
   return v;
 }
+// EXPERIMENT (HBS_CUT_TILT_BESTOF=1, default off): the beta (lambda-bound)
+// tilt is already applied "best of both" -- built with and without, better
+// score wins -- because sacrificing s margin for slope is not always a win.
+// The alpha (s-bound) tilt is applied BLINDLY, and it sacrifices the same
+// fraction of the LAMBDA margin: v_l = lambda* - alpha (s_ub - s*).  When the
+// apex is shallow in lambda (a tight derived lambda bound, or simply a
+// near-complementary vertex) that fraction is most of the depth the cut had.
+// This gate builds the untilted variant as well and keeps the best of the
+// three, i.e. makes the enlargement of S opt-in per cut instead of per run.
+static bool tiltBestOf() {
+  static bool v = [] {
+    const char* p = std::getenv("HBS_CUT_TILT_BESTOF");
+    return p ? std::atoi(p) != 0 : false;
+  }();
+  return v;
+}
 // Node-cut selection: build candidates for this multiple of the cut limit.
 // Default 1: A/B experiments (general20-20-10-20-20-4, general20-20-20-20-8)
 // showed that expanding the candidate set and picking by efficacy score
@@ -211,6 +227,76 @@ static bool bpcEnabled() {
   }();
   return v;
 }
+// EXPERIMENT (HBS_CUT_ANCHOR_MINSHIFT=1, default off): when a nonbasic entity
+// has finite global bounds on BOTH sides, either bound is an equally valid
+// anchor for the shifted-apex cone (the ray simply points the other way), so
+// the side choice is free.  The default rule copies the LOCAL basis status,
+// which is pathological for a column the node fixed at its lower bound while
+// the global domain carries a finite upper bound M: status kUpper (fixed
+// columns are nonbasic at "upper" = the local fixing) then anchors the apex at
+// M, displacing it by M.  Choosing the side that MINIMIZES |value - bound|
+// keeps the apex where the LP already is.
+static bool anchorMinShift() {
+  static bool v = [] {
+    const char* p = std::getenv("HBS_CUT_ANCHOR_MINSHIFT");
+    return p ? std::atoi(p) != 0 : false;
+  }();
+  return v;
+}
+
+// Diagnostics (HBS_CUT_DIAG=1): exit-time summary of where the cut depth goes.
+struct CutDiag {
+  const bool enabled = std::getenv("HBS_CUT_DIAG") != nullptr;
+  // apex-shift composition
+  long shift_cols = 0, shift_rows = 0;
+  double shift_col_abs = 0.0, shift_row_abs = 0.0;
+  long shift_lambda_cols = 0;
+  double shift_lambda_abs = 0.0;
+  long shift_side_flip = 0;      // entities where minshift would pick the
+                                 // other side than the status rule
+  double shift_flip_saved = 0.0; // |delta| avoided by those
+  // margin outcome of the shift
+  long g_attempt = 0, g_dead_s = 0, g_dead_l = 0;
+  double g_absdvs = 0.0, g_absdvl = 0.0;
+  // per-cut geometry (local winning cuts)
+  long cuts = 0, bind_l = 0, bind_s = 0, argmin_col_upper = 0,
+       argmin_col_lower = 0, argmin_row = 0, argmin_is_lambda = 0;
+  double sum_ratio = 0.0;  // min_t / min(s*, l*)
+  double sum_mint = 0.0, sum_minmarg = 0.0, sum_score = 0.0;
+  // build failures
+  long f_needzero = 0, f_minstep = 0, f_dyn = 0, f_viol = 0, f_empty = 0;
+  ~CutDiag() {
+    if (!enabled) return;
+    std::fprintf(stderr,
+                 "[cutdiag] shift: cols %ld (sum|d| %.4g, of which lambda %ld "
+                 "sum|d| %.4g) rows %ld (sum|d| %.4g) | side-flips %ld "
+                 "saving %.4g\n",
+                 shift_cols, shift_col_abs, shift_lambda_cols,
+                 shift_lambda_abs, shift_rows, shift_row_abs, shift_side_flip,
+                 shift_flip_saved);
+    std::fprintf(stderr,
+                 "[cutdiag] globalize: attempts %ld dead-s %ld dead-l %ld "
+                 "avg|dv_s| %.4g avg|dv_l| %.4g\n",
+                 g_attempt, g_dead_s, g_dead_l,
+                 g_attempt ? g_absdvs / g_attempt : 0.0,
+                 g_attempt ? g_absdvl / g_attempt : 0.0);
+    std::fprintf(stderr,
+                 "[cutdiag] local cuts %ld: avg min(s*,l*) %.4g avg min_t "
+                 "%.4g avg ratio %.4g avg score %.4g | bind l %ld s %ld | "
+                 "argmin ray: col@lo %ld col@up %ld row %ld (lambda %ld)\n",
+                 cuts, cuts ? sum_minmarg / cuts : 0.0,
+                 cuts ? sum_mint / cuts : 0.0, cuts ? sum_ratio / cuts : 0.0,
+                 cuts ? sum_score / cuts : 0.0, bind_l, bind_s,
+                 argmin_col_lower, argmin_col_upper, argmin_row,
+                 argmin_is_lambda);
+    std::fprintf(stderr,
+                 "[cutdiag] build failures: needs-zero %ld min-step %ld "
+                 "dynamism %ld viol %ld empty %ld\n",
+                 f_needzero, f_minstep, f_dyn, f_viol, f_empty);
+  }
+};
+static CutDiag cdiag;
+
 // Exit-time one-liner under HIGHS_COMPL_GLOBAL_STATS=1: outcome counts of
 // node-cut globalization attempts (diagnostic only, single-threaded MIP).
 struct GlobalizeStats {
@@ -649,6 +735,16 @@ void HighsComplementarityCuts::separateLpSolution(
     }
   }
 
+  // Diagnostics: mark the lambda (dual) columns of every registered pair.
+  std::vector<char> is_lambda_col;
+  if (cdiag.enabled) {
+    is_lambda_col.assign(numCol, 0);
+    for (const auto& [col_s, col_l] : pairs)
+      if (col_l >= 0 && col_l < numCol) is_lambda_col[col_l] = 1;
+    for (const auto& [row, col_l] : row_pairs)
+      if (col_l >= 0 && col_l < numCol) is_lambda_col[col_l] = 1;
+  }
+
   const HighsInt n_violated = static_cast<HighsInt>(violated.size());
   const HighsInt effective_limit =
       (atRoot && mip.options_mip_->mip_complementarity_root_cuts)
@@ -718,11 +814,35 @@ void HighsComplementarityCuts::separateLpSolution(
                               : (gl > -kHighsInf ? kRayLower : kNeedsZero);
       else
         side = kNeedsZero;  // free nonbasic (kZero) or defensive
+      // Both bounds finite: the side is free (see anchorMinShift).
+      if (side != kNeedsZero && gl > -kHighsInf && gu < kHighsInf) {
+        const int8_t near =
+            std::abs(v - gl) <= std::abs(v - gu) ? kRayLower : kRayUpper;
+        if (near != side) {
+          if (cdiag.enabled) {
+            ++cdiag.shift_side_flip;
+            cdiag.shift_flip_saved +=
+                std::abs(v - (side == kRayLower ? gl : gu)) -
+                std::abs(v - (near == kRayLower ? gl : gu));
+          }
+          if (anchorMinShift()) side = near;
+        }
+      }
       gcol_side[j] = side;
       if (side == kNeedsZero) continue;
       const double b = side == kRayLower ? gl : gu;
       gcol_bound[j] = b;
-      if (std::abs(v - b) > feastol) shifted_cols.push_back({j, v - b});
+      if (std::abs(v - b) > feastol) {
+        shifted_cols.push_back({j, v - b});
+        if (cdiag.enabled) {
+          ++cdiag.shift_cols;
+          cdiag.shift_col_abs += std::abs(v - b);
+          if (is_lambda_col[j]) {
+            ++cdiag.shift_lambda_cols;
+            cdiag.shift_lambda_abs += std::abs(v - b);
+          }
+        }
+      }
     }
     for (HighsInt k = 0; k < numRow; ++k) {
       const HighsBasisStatus rst = basis.row_status[k];
@@ -756,11 +876,30 @@ void HighsComplementarityCuts::separateLpSolution(
                                : (grl > -kHighsInf ? kRayLower : kNeedsZero);
       else
         side = kNeedsZero;
+      if (side != kNeedsZero && grl > -kHighsInf && gru < kHighsInf) {
+        const int8_t near =
+            std::abs(act - grl) <= std::abs(act - gru) ? kRayLower : kRayUpper;
+        if (near != side) {
+          if (cdiag.enabled) {
+            ++cdiag.shift_side_flip;
+            cdiag.shift_flip_saved +=
+                std::abs(act - (side == kRayLower ? grl : gru)) -
+                std::abs(act - (near == kRayLower ? grl : gru));
+          }
+          if (anchorMinShift()) side = near;
+        }
+      }
       grow_side[k] = side;
       if (side == kNeedsZero) continue;
       const double b = side == kRayLower ? grl : gru;
       grow_bound[k] = b;
-      if (std::abs(act - b) > feastol) shifted_rows.push_back({k, b - act});
+      if (std::abs(act - b) > feastol) {
+        shifted_rows.push_back({k, b - act});
+        if (cdiag.enabled) {
+          ++cdiag.shift_rows;
+          cdiag.shift_row_abs += std::abs(act - b);
+        }
+      }
     }
   }
 
@@ -831,6 +970,14 @@ void HighsComplementarityCuts::separateLpSolution(
       double rhs;
       double norm;
       double score;  // viol / (support * ||a||), as HighsCutPool::separate
+      // diagnostics: the binding (smallest) exit step and its ray
+      double min_t = kHighsInf;
+      int kind = -1;      // 0 col@lower, 1 col@upper, 2 row
+      bool bind_l = false;  // the lambda-side margin set that step
+      HighsInt idx = -1;
+      // ray census: entities with a finite exit step, and how many of the
+      // column rays are lambda columns sitting at a finite upper bound
+      int n_colray = 0, n_rowray = 0, n_lamray = 0, n_lamray_up = 0;
     };
     // global == true derives the shifted-apex globally valid variant: rays
     // and bounds come from the globalization tables (v_s / v_l must already
@@ -844,6 +991,30 @@ void HighsComplementarityCuts::separateLpSolution(
       std::fill(row_inv_t.begin(), row_inv_t.end(), 0.0);
       double cut_rhs = 1.0;
       bool has_finite = false;
+      out.min_t = kHighsInf;
+      out.kind = -1;
+      out.idx = -1;
+      bool bind_l_last = false;
+      out.n_colray = out.n_rowray = out.n_lamray = out.n_lamray_up = 0;
+      auto noteStep = [&](double t, int kind, HighsInt idx) {
+        if (cdiag.enabled) {
+          if (kind == 2) {
+            ++out.n_rowray;
+          } else {
+            ++out.n_colray;
+            if (idx < (HighsInt)is_lambda_col.size() && is_lambda_col[idx]) {
+              ++out.n_lamray;
+              if (kind == 1) ++out.n_lamray_up;
+            }
+          }
+        }
+        if (t < out.min_t) {
+          out.min_t = t;
+          out.kind = kind;
+          out.idx = idx;
+          out.bind_l = bind_l_last;
+        }
+      };
 
       // Step along one ray: τ_s / τ_l are the rates at which the two pair
       // sides decrease.  With tilting, the constraint expressions decrease
@@ -856,6 +1027,7 @@ void HighsComplementarityCuts::separateLpSolution(
         const double t_s = (te_s > eps_s) ? v_s / te_s : kHighsInf;
         const double t_l = (te_l > eps_l) ? v_l / te_l : kHighsInf;
         const double t = std::min(t_s, t_l);
+        bind_l_last = t_l <= t_s;
         if (t > kMaxStep) return kHighsInf;
         if (t < kMinStep) return -1.0;
         return t;
@@ -895,15 +1067,22 @@ void HighsComplementarityCuts::separateLpSolution(
           // bound): it can move in both directions, so no single linear
           // coefficient covers both rays unless neither side of the pair is
           // affected at all.
-          if (std::abs(ys) > eps_s || std::abs(yl) > eps_l) return false;
+          if (std::abs(ys) > eps_s || std::abs(yl) > eps_l) {
+            if (cdiag.enabled) ++cdiag.f_needzero;
+            return false;
+          }
           continue;
         }
 
         if (side == kRayLower) {
           // Ray at lower bound: x_j increases, basic values move -ȳ.
           const double t_j = rayStep(ys, yl);
-          if (t_j < 0.0) return false;
+          if (t_j < 0.0) {
+            if (cdiag.enabled) ++cdiag.f_minstep;
+            return false;
+          }
           if (t_j == kHighsInf) continue;
+          noteStep(t_j, 0, j);
 
           const double inv_t = 1.0 / t_j;
           cut_coeff[j] += inv_t;
@@ -913,8 +1092,12 @@ void HighsComplementarityCuts::separateLpSolution(
         } else {
           // Ray at upper bound: x_j decreases, basic values move +ȳ.
           const double t_j = rayStep(-ys, -yl);
-          if (t_j < 0.0) return false;
+          if (t_j < 0.0) {
+            if (cdiag.enabled) ++cdiag.f_minstep;
+            return false;
+          }
           if (t_j == kHighsInf) continue;
+          noteStep(t_j, 1, j);
 
           const double inv_t = 1.0 / t_j;
           cut_coeff[j] -= inv_t;
@@ -956,7 +1139,10 @@ void HighsComplementarityCuts::separateLpSolution(
           // Globally: a locally-valid cut row (or a row without a finite
           // global bound) has no globally valid ray anchor; it must not
           // affect the pair, else the global variant is abandoned.
-          if (std::abs(bi_s) > eps_s || std::abs(bi_l) > eps_l) return false;
+          if (std::abs(bi_s) > eps_s || std::abs(bi_l) > eps_l) {
+            if (cdiag.enabled) ++cdiag.f_needzero;
+            return false;
+          }
           continue;
         }
 
@@ -973,8 +1159,12 @@ void HighsComplementarityCuts::separateLpSolution(
           sign = -1.0;
         }
 
-        if (t_k < 0.0) return false;
+        if (t_k < 0.0) {
+          if (cdiag.enabled) ++cdiag.f_minstep;
+          return false;
+        }
         if (t_k == kHighsInf) continue;
+        noteStep(t_k, 2, k);
 
         row_inv_t[k] = sign / t_k;
         cut_rhs += sign * bound / t_k;
@@ -1015,7 +1205,10 @@ void HighsComplementarityCuts::separateLpSolution(
           out.vals.push_back(cut_coeff[j]);
         }
       }
-      if (out.inds.empty()) return false;
+      if (out.inds.empty()) {
+        if (cdiag.enabled) ++cdiag.f_empty;
+        return false;
+      }
 
       // Normalize by max coefficient to improve LP numerical conditioning.
       double maxc = 0.0;
@@ -1029,7 +1222,10 @@ void HighsComplementarityCuts::separateLpSolution(
       // magnitude is 1, so the dynamism is 1 / min |a_j|.
       double minc = kHighsInf;
       for (double v : out.vals) minc = std::min(minc, std::abs(v));
-      if (minc * maxDynamism() < 1.0) return false;
+      if (minc * maxDynamism() < 1.0) {
+        if (cdiag.enabled) ++cdiag.f_dyn;
+        return false;
+      }
 
       out.rhs = cut_rhs;
       HighsCDouble viol = cut_rhs;
@@ -1038,7 +1234,10 @@ void HighsComplementarityCuts::separateLpSolution(
         viol -= out.vals[i] * sol.col_value[out.inds[i]];
         sqnorm += out.vals[i] * out.vals[i];
       }
-      if (double(viol) <= feastol) return false;  // defensive
+      if (double(viol) <= feastol) {
+        if (cdiag.enabled) ++cdiag.f_viol;
+        return false;  // defensive
+      }
       out.norm = std::sqrt(double(sqnorm));
       out.score = double(viol) /
                   (double(out.inds.size()) * std::max(out.norm, 1e-30));
@@ -1106,6 +1305,13 @@ void HighsComplementarityCuts::separateLpSolution(
       const double glam = l_val + double(dv_l);
       ++gstats.attempts;
       ++mip.mipdata_->globalize_attempts_;
+      if (cdiag.enabled) {
+        ++cdiag.g_attempt;
+        cdiag.g_absdvs += std::abs(double(dv_s));
+        cdiag.g_absdvl += std::abs(double(dv_l));
+        if (gs <= feastol) ++cdiag.g_dead_s;
+        if (glam <= feastol) ++cdiag.g_dead_l;
+      }
       // Both margins must survive the shift: otherwise the shifted apex has
       // left int Q and this basis yields no globally valid cut.  The
       // margin-death rate drives the probing-window regime decision.
@@ -1133,8 +1339,17 @@ void HighsComplementarityCuts::separateLpSolution(
           ++gstats.build_dead;
         } else {
           have_gcut = true;
-          debugCheckCut(gcut, "global");
         }
+        // Untilted global variant (see tiltBestOf).
+        if (tiltBestOf() && galpha > 0.0) {
+          Built gplain;
+          if (buildCut(0.0, 0.0, gs, glam, /*global=*/true, gplain) &&
+              (!have_gcut || gplain.score > gcut.score)) {
+            gcut = std::move(gplain);
+            have_gcut = true;
+          }
+        }
+        if (have_gcut) debugCheckCut(gcut, "global");
       }
     }
     // Mode 1 pools every built global variant immediately; mode 2 defers to
@@ -1160,7 +1375,7 @@ void HighsComplementarityCuts::separateLpSolution(
       }
     }
 
-    Built base, tilted;
+    Built base, tilted, notilt;
     const bool have_base = buildCut(alpha, 0.0, s_val, v_l, false, base);
     bool have_tilted = false;
     const double tilt_l = tiltLambdaFraction();
@@ -1172,12 +1387,50 @@ void HighsComplementarityCuts::separateLpSolution(
             buildCut(alpha, beta, s_val - beta * l_gap, v_l, false, tilted);
       }
     }
-    if (!have_base && !have_tilted) continue;
-    const Built& win =
-        (!have_tilted || (have_base && base.score >= tilted.score)) ? base
-                                                                    : tilted;
+    // Untilted variant (see tiltBestOf): only meaningful when alpha fired.
+    const bool have_notilt =
+        tiltBestOf() && alpha > 0.0 &&
+        buildCut(0.0, 0.0, s_val, l_val, false, notilt);
+    if (!have_base && !have_tilted && !have_notilt) continue;
+    const Built* winp = nullptr;
+    if (have_base) winp = &base;
+    if (have_tilted && (!winp || tilted.score > winp->score)) winp = &tilted;
+    if (have_notilt && (!winp || notilt.score > winp->score)) winp = &notilt;
+    const Built& win = *winp;
 
     debugCheckCut(win, atRoot ? "root" : "local");
+
+    if (cdiag.enabled) {
+      const double minmarg = std::min(s_val, l_val);
+      ++cdiag.cuts;
+      cdiag.sum_minmarg += minmarg;
+      cdiag.sum_mint += std::min(win.min_t, 1e12);
+      cdiag.sum_score += win.score;
+      if (minmarg > 0.0 && win.min_t < 1e12)
+        cdiag.sum_ratio += win.min_t / minmarg;
+      if (win.bind_l) ++cdiag.bind_l; else ++cdiag.bind_s;
+      if (win.kind == 0) ++cdiag.argmin_col_lower;
+      else if (win.kind == 1) ++cdiag.argmin_col_upper;
+      else if (win.kind == 2) ++cdiag.argmin_row;
+      if (win.kind >= 0 && win.kind <= 1 && win.idx >= 0 &&
+          win.idx < (HighsInt)is_lambda_col.size() && is_lambda_col[win.idx])
+        ++cdiag.argmin_is_lambda;
+      if (cdiag.enabled && std::getenv("HBS_CUT_DIAG")[0] == '2')
+        std::fprintf(stderr,
+                     "[cutrow] s=%.6g l=%.6g s_ub=%.6g l_ub=%.6g mint=%.6g "
+                     "viol=%.6g score=%.6g supp=%d nrm=%.4g cray=%d rray=%d "
+                     "lray=%d lrayup=%d bind=%c kind=%d lam=%d\n",
+                     s_val, l_val, vp.s_ub, vp.l_ub, win.min_t,
+                     win.score * double(win.inds.size()) * win.norm, win.score,
+                     (int)win.inds.size(), win.norm, win.n_colray, win.n_rowray,
+                     win.n_lamray, win.n_lamray_up, win.bind_l ? 'l' : 's',
+                     win.kind,
+                     (win.kind >= 0 && win.kind <= 1 && win.idx >= 0 &&
+                      win.idx < (HighsInt)is_lambda_col.size() &&
+                      is_lambda_col[win.idx])
+                         ? 1
+                         : 0);
+    }
 
     if (atRoot) {
       // Intersection cut is a'x >= rhs; cut pool stores as a'x <= rhs.
