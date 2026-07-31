@@ -300,10 +300,12 @@ void HighsLpRelaxation::loadModel() {
   lpmodel.integrality_.clear();
   lpmodel.complementarity_pairs_.clear();
   lpmodel.complementarity_row_pairs_.clear();
-  // Bilevel annotations hold RAW column indices into the ORIGINAL KKT model
-  // and nothing remaps them. This copy feeds sub-MIPs and the restart
-  // presolve, whose column spaces differ, so carrying them over would let a
-  // separator address unrelated columns. Drop them with the pairs.
+  // Bilevel annotations are indexed against the model that published them.
+  // This copy feeds sub-MIPs and the restart presolve, whose column spaces
+  // differ, so carrying them over would let a consumer address unrelated
+  // columns. Drop them with the pairs; the root solve re-derives the
+  // presolved-space copies from orig_model_ in runMipPresolve, and a sub-MIP
+  // must not use them at all (its incumbent is only a LOCAL bound).
   lpmodel.bilevel_.clear();
   HighsInt num_col = lpmodel.num_col_;
   lpsolver.clearSolver();

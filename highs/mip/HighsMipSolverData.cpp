@@ -2742,6 +2742,10 @@ void HighsMipSolverData::runMipPresolve(
     // presolve, every restart, and the presolve-only path.
     if (!mipsolver.orig_model_->bilevel_.sd_capbound.links.empty())
       remapCapBoundLinks();
+    // Likewise for the product links, so HighsDomain::propagateProductTriples
+    // and HighsProductMcCormickCuts run with presolve and restarts ON.
+    if (!mipsolver.orig_model_->bilevel_.product.triples.empty())
+      remapProductTriples();
   }
   mipsolver.timer_.stop(mipsolver.timer_.presolve_clock);
 
@@ -5214,6 +5218,121 @@ void HighsMipSolverData::seedCutPool() {
                  "[seeded-cuts] %d pooled, %d dropped, %d had a tiny coeff "
                  "dropped\n",
                  (int)kept, (int)dropped, (int)coeff_dropped);
+}
+
+void HighsMipSolverData::remapProductTriples() {
+  // Same rule as every other remap here: transform FROM the immutable
+  // original, never from presolvedModel, because postSolveStack is
+  // cumulative and after a restart presolvedModel holds the PREVIOUS round's
+  // indices -- re-mapping those would compose the map twice.
+  const auto& src = mipsolver.orig_model_->bilevel_.product;
+  auto& dst = presolvedModel.bilevel_.product;
+  dst.clear();
+  if (src.triples.empty()) return;
+
+  const HighsInt n_orig = mipsolver.orig_model_->num_col_;
+  const HighsInt n_pres = presolvedModel.num_col_;
+  const HighsInt* orig_col = postSolveStack.getOrigColsIndex();
+  std::vector<HighsInt> presolved_of(n_orig, -1);
+  for (HighsInt j = 0; j < n_pres; ++j) {
+    const HighsInt oc = orig_col[j];
+    if (oc >= 0 && oc < n_orig) presolved_of[oc] = j;
+  }
+
+  // Identity-only mapping, exactly as for the capacity-bound links: a column
+  // presolve merely RENUMBERED is safe to follow, one it substituted,
+  // aggregated, complemented or merged as a duplicate is not representable
+  // as a single index, and origColTransformed flags precisely those (both
+  // members of a duplicate merge included).
+  //
+  // The affine escalation (buildAffinePrimalMap) that the SD template needs
+  // is NOT available here even in principle: a triple asserts the NONLINEAR
+  // identity z = u * (a'x), so rewriting u or z as an affine combination of
+  // other columns does not preserve it -- only a pure renaming does. If the
+  // survival rate is ever too low to be useful, the answer is to publish the
+  // triples differently, not to compose an affine map.
+  //
+  // Round-trip check, run ALWAYS rather than under assert: release builds
+  // are -DNDEBUG, so an assert here would prove nothing in exactly the builds
+  // that run the benchmarks. Dropping a triple is unconditionally sound, so
+  // the check can enforce itself instead of merely reporting.
+  auto map1 = [&](HighsInt oc) -> HighsInt {
+    if (oc < 0 || oc >= n_orig) return -1;
+    if (postSolveStack.origColTransformed(oc)) return -1;
+    const HighsInt pc = presolved_of[oc];
+    if (pc < 0) return -1;
+    if (orig_col[pc] != oc) return -1;  // inverse must land back on oc
+    return pc;
+  };
+
+  // Mutation hooks: rotate mapped indices AFTER validation, so the corruption
+  // reaches the consumers instead of being caught by the check above. A remap
+  // bug is SILENT -- a passing corpus proves nothing unless a knowingly-wrong
+  // map provably changes behaviour.
+  // Two variants, because they probe different things:
+  //   HBS_PRODUCT_PROP_MUT=<s>    rotate EVERY index -- simulates a wholesale
+  //     wrong map. Weak as a soundness oracle: a scrambled triple usually
+  //     yields a LOOSER interval product than z already has, so it is inert.
+  //   HBS_PRODUCT_PROP_MUT_Z=<s>  rotate ONLY z_col -- computes the CORRECT
+  //     bound for u*(a'x) and then clamps the WRONG column to it. This is the
+  //     sharp test: any bite is an invalid tightening.
+  static const HighsInt mut_shift = [] {
+    const char* p = std::getenv("HBS_PRODUCT_PROP_MUT");
+    return p ? (HighsInt)std::atoi(p) : 0;
+  }();
+  static const HighsInt mut_shift_z = [] {
+    const char* p = std::getenv("HBS_PRODUCT_PROP_MUT_Z");
+    return p ? (HighsInt)std::atoi(p) : 0;
+  }();
+  auto rot = [&](HighsInt pc, HighsInt s) -> HighsInt {
+    if (s == 0 || n_pres <= 0) return pc;
+    return (pc + s % n_pres + n_pres) % n_pres;
+  };
+  auto mutate = [&](HighsInt pc) -> HighsInt { return rot(pc, mut_shift); };
+
+  HighsInt kept = 0, dropped = 0;
+  for (const auto& t : src.triples) {
+    const HighsInt pz = map1(t.z_col);
+    const HighsInt pu = map1(t.u_col);
+    if (pz < 0 || pu < 0) {
+      ++dropped;
+      continue;
+    }
+    // The expression is a'x, a LINEAR form, but it multiplies u, so every
+    // one of its columns has to survive as itself too: dropping or rewriting
+    // a term would silently change which product the triple asserts. All or
+    // nothing.
+    HighsLp::HighsProductTriple out = t;
+    out.expr_index.clear();
+    out.expr_value.clear();
+    bool ok = true;
+    for (size_t k = 0; k < t.expr_index.size(); ++k) {
+      const HighsInt pc = map1(t.expr_index[k]);
+      if (pc < 0) {
+        ok = false;
+        break;
+      }
+      out.expr_index.push_back(mutate(pc));
+      out.expr_value.push_back(t.expr_value[k]);
+    }
+    if (!ok) {
+      ++dropped;
+      continue;
+    }
+    out.z_col = rot(mutate(pz), mut_shift_z);
+    out.u_col = mutate(pu);
+    dst.triples.push_back(std::move(out));
+    ++kept;
+  }
+
+  dst.mapped_generation = numRestarts + 1;
+  dst.published_num_col = n_pres;
+  if (std::getenv("HBS_PRODUCT_PROP_DEBUG"))
+    std::fprintf(stderr,
+                 "[product-remap] %d/%d triples survive presolve "
+                 "(%d dropped as transformed/removed), gen %d\n",
+                 (int)kept, (int)src.triples.size(), (int)dropped,
+                 (int)dst.mapped_generation);
 }
 
 void HighsMipSolverData::remapCapBoundLinks() {

@@ -1169,8 +1169,10 @@ class Highs {
 
   /**
    * @brief Register a product link z = u * (a'x) for node-local bound
-   * tightening of z (see HighsLp::product_triples_).  Requires presolve
-   * and MIP restarts to be off: indices are not remapped.
+   * tightening of z (see HighsLp::bilevel_.product).  Indices are in THIS
+   * model's column space; HighsMipSolverData::remapProductTriples() pushes
+   * them through the postsolve map each presolve round, so presolve and
+   * restarts may stay on.
    */
   HighsStatus addProductTriple(HighsInt z_col, HighsInt u_col,
                                HighsInt num_nz, const HighsInt* index,

@@ -3279,7 +3279,8 @@ HighsStatus Highs::addProductTriple(HighsInt z_col, HighsInt u_col,
   }
   triple.expr_lb = expr_lb;
   triple.expr_ub = expr_ub;
-  model_.lp_.product_triples_.push_back(std::move(triple));
+  model_.lp_.bilevel_.product.triples.push_back(std::move(triple));
+  model_.lp_.bilevel_.product.published_num_col = model_.lp_.num_col_;
   return HighsStatus::kOk;
 }
 
@@ -3305,7 +3306,6 @@ HighsStatus Highs::addSeededCut(HighsInt num_nz, const HighsInt* index,
 HighsStatus Highs::clearComplementarityData() {
   model_.lp_.complementarity_pairs_.clear();
   model_.lp_.complementarity_row_pairs_.clear();
-  model_.lp_.product_triples_.clear();
   model_.lp_.seeded_cuts_.clear();
   model_.lp_.sd_template_ = HighsLp::HighsSdTemplate();
   model_.lp_.bilevel_.clear();

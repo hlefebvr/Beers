@@ -61,9 +61,10 @@ class HighsLp {
   // Product links z = u * (a'x): column z is DEFINED as the product of
   // column u and the linear expression a'x, so its bounds are node-locally
   // tightenable from the interval product of u's bounds and the expression's
-  // activity bounds (HighsDomain::propagateProductTriples).  Indices refer
-  // to THIS model's columns: the caller must disable presolve and restarts
-  // (no remapping is implemented).
+  // activity bounds (HighsDomain::propagateProductTriples).  The triples
+  // live in bilevel_.product below; HighsMipSolverData::remapProductTriples()
+  // pushes them through the postsolve map each presolve round, so presolve
+  // and restarts may stay ON.
   struct HighsProductTriple {
     HighsInt z_col;
     HighsInt u_col;
@@ -77,29 +78,30 @@ class HighsLp {
     double expr_lb = -kHighsInf;
     double expr_ub = kHighsInf;
   };
-  std::vector<HighsProductTriple> product_triples_;
 
   // Bilevel annotations attached to this model.
   //
   // This struct is the intended home for ALL bilevel side-data that the MIP
-  // core consumes.  Today complementarity_pairs_, complementarity_row_pairs_,
-  // product_triples_ and sd_template_ sit loose on HighsLp above, accreted one
-  // field per feature; each carries its own index-space contract and its own
-  // (or missing) presolve-remap story, and they must be kept in sync
-  // separately.  Migrating them here is deliberately incremental -- they have
-  // ~235 references across 25 files, so each moves in its own commit against a
-  // green tree.  New annotations start here so the pile stops growing.
+  // core consumes.  complementarity_pairs_, complementarity_row_pairs_ and
+  // sd_template_ still sit loose on HighsLp above, accreted one field per
+  // feature; each carries its own index-space contract and its own
+  // presolve-remap story, and they must be kept in sync separately.
+  // Migrating them here is deliberately incremental -- they have ~235
+  // references across 25 files, so each moves in its own commit against a
+  // green tree.  product_triples_ has already moved (it is `product` below).
+  // New annotations start here so the pile stops growing.
   //
   // INDEX-SPACE CONTRACT.  Everything in here is expressed in THIS model's
   // column/row space, not the original instance space (that is InstanceData's
-  // job, and it is a different space).  Nothing here is remapped by presolve
-  // yet EXCEPT where an explicit remap exists, in which case a caller may
-  // leave presolve on.  sd_capbound below has one
-  // (HighsMipSolverData::remapCapBoundLinks); anything added here without
-  // one must force presolve and restarts off -- see
-  // KktReformulation::run_mip().  The remap is the better long-run answer:
-  // push the data through the affine postsolve map each presolve round
-  // instead of refusing presolve.
+  // job, and it is a different space).  Every member must carry an explicit
+  // presolve remap, run from HighsMipSolverData::runMipPresolve, plus a
+  // published_num_col stamp its consumers check before reading an index --
+  // sd_capbound has remapCapBoundLinks(), product has remapProductTriples().
+  // Anything added here WITHOUT a remap would have to force presolve and
+  // restarts off for the whole solve, which is what this struct exists to
+  // stop: an index published against the original model addresses a
+  // different column in the presolved one, and the failure is silent (a
+  // plausible row, a wrong "proven optimal"), not a crash.
   // Per-McCormick-link data for LAZY capacity-bound tightening. The static
   // McCormick row `u - h + M*y >= 0` is installed once with a globally
   // valid M (the reachability bound). The capacity bound
@@ -156,15 +158,47 @@ class HighsLp {
     }
   };
 
+  // Product links z = u * (a'x), with the same column-space stamp the
+  // capacity-bound links carry.  Both consumers (HighsDomain::
+  // propagateProductTriples and HighsProductMcCormickCuts) only ever tighten
+  // or cut against a definition that already holds in the model, so DROPPING
+  // a triple is unconditionally sound -- it just leaves z with its weaker
+  // static bounds.  That is why remapProductTriples() can afford to be
+  // identity-only and discard anything presolve transformed.
+  struct HighsProductTripleData {
+    std::vector<HighsProductTriple> triples;
+    // Column count of the model these indices were published against, i.e.
+    // THE column-space guard, checked on both the raw and the remapped path.
+    // remapProductTriples() overwrites it with the presolved width, so a
+    // consumer whose model width differs is looking at a foreign column
+    // space and must refuse.  Comparing model_ against orig_model_ instead
+    // does NOT work: HPresolve::okSetInput repoints model_ at presolvedModel
+    // unconditionally, even for a no-op presolve.
+    HighsInt published_num_col = -1;
+    // numRestarts+1 of the presolve round that produced the mapping;
+    // restarts re-derive it from scratch.
+    HighsInt mapped_generation = -1;
+
+    bool empty() const { return triples.empty(); }
+    void clear() {
+      triples.clear();
+      published_num_col = -1;
+      mapped_generation = -1;
+    }
+  };
+
   struct HighsBilevelAnnotations {
     // Populated only under HBS_SD_CAPBOUND_LAZY; empty otherwise.
     HighsSdCapBoundData sd_capbound;
+    // Populated under HBS_PRODUCT_PROP / auto-SD mode 3; empty otherwise.
+    HighsProductTripleData product;
 
     bool empty() const {
-      return sd_capbound.empty();
+      return sd_capbound.empty() && product.empty();
     }
     void clear() {
       sd_capbound.clear();
+      product.clear();
     }
   };
 

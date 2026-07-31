@@ -8,7 +8,7 @@
 /**@file mip/HighsProductMcCormickCuts.h
  * @brief Lazy McCormick separation for registered bilinear product links.
  *
- * A product link (HighsLp::product_triples_) declares a column z DEFINED as
+ * A product link (HighsLp::bilevel_.product) declares a column z DEFINED as
  * the product z = u * (a'x) of a column u and a linear expression a'x.  For
  * u in [uL, uH] and w := a'x in [wL, wH] the two McCormick OVERESTIMATORS
  *   z <= uH*w + wL*u - uH*wL      (needs uH < inf, wL > -inf)

@@ -2737,12 +2737,19 @@ bool HighsDomain::propagate() {
 }
 
 bool HighsDomain::propagateProductTriples() {
-  const auto& triples = mipsolver->model_->product_triples_;
+  const auto& data = mipsolver->model_->bilevel_.product;
+  const auto& triples = data.triples;
   if (triples.empty() || infeasible_) return false;
-  // triple indices refer to the ORIGINAL model and are not remapped by
-  // presolve: never propagate on a presolved model copy (run with
-  // presolve off and restarts disabled to activate the tightening)
-  if (mipsolver->model_ != mipsolver->orig_model_) return false;
+  // Column-space check. Either the triples were remapped into this model's
+  // space by remapProductTriples() (presolve on), or they are still in the
+  // publisher's space and the width must match exactly (presolve off).
+  // NOTE: comparing model_ against orig_model_ does NOT work as a guard --
+  // HPresolve::okSetInput repoints model_ at presolvedModel unconditionally,
+  // even for a no-op presolve, so that test rejects every run and silently
+  // disables the tightening.
+  if (data.published_num_col < 0 ||
+      mipsolver->model_->num_col_ != data.published_num_col)
+    return false;
   // HIGHS_PRODUCT_PROP=0 disables (default on when triples are registered)
   static const bool enabled = [] {
     const char* p = std::getenv("HIGHS_PRODUCT_PROP");

@@ -59,7 +59,7 @@ HighsSeparation::HighsSeparation(HighsMipWorker& mipworker)
   // generic separator, independent of the complementarity machinery, that
   // fires only when links are present (the wrapper registers them for the
   // strong-duality z variables under the auto-SD lazy mode).
-  if (!mipsolver.model_->product_triples_.empty())
+  if (!mipsolver.orig_model_->bilevel_.product.triples.empty())
     separators.emplace_back(new HighsProductMcCormickCuts(mipsolver));
   // z-free strong-duality projected cuts: active when a template is present
   // (installed by the wrapper's lazy-SD mode).  Self-gates by violation.

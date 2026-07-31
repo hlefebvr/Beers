@@ -36,7 +36,8 @@ void HighsProductMcCormickCuts::separateLpSolution(
     HighsLpRelaxation& lpRelaxation, HighsLpAggregator& /*lpAggregator*/,
     HighsTransformedLp& /*transLp*/, HighsCutPool& cutpool) {
   const HighsMipSolver& mip = lpRelaxation.getMipSolver();
-  const auto& triples = mip.model_->product_triples_;
+  const auto& data = mip.model_->bilevel_.product;
+  const auto& triples = data.triples;
   if (triples.empty()) return;
 
   static const bool enabled = [] {
@@ -45,10 +46,16 @@ void HighsProductMcCormickCuts::separateLpSolution(
   }();
   if (!enabled) return;
 
-  // Product-triple indices refer to the original model and are not remapped
-  // by presolve, so the separator only runs on the unpresolved model (the
-  // wrapper disables presolve when links are registered).
-  if (mip.model_ != mip.orig_model_) return;
+  // Column-space check. Either the triples were remapped into this model's
+  // space by remapProductTriples() (presolve on), or they are still in the
+  // publisher's space and the width must match exactly (presolve off).
+  // NOTE: comparing model_ against orig_model_ does NOT work as a guard --
+  // HPresolve::okSetInput repoints model_ at presolvedModel unconditionally,
+  // even for a no-op presolve, so that test rejects every run and silently
+  // disables this separator.
+  if (data.published_num_col < 0 ||
+      mip.model_->num_col_ != data.published_num_col)
+    return;
 
   Highs& lp = lpRelaxation.getLpSolver();
   const HighsSolution& sol = lp.getSolution();
