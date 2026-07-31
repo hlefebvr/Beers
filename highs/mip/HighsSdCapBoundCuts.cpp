@@ -57,12 +57,27 @@ void HighsSdCapBoundCuts::separateLpSolution(HighsLpRelaxation& lpRelaxation,
   // optimality-valid, and without one there is nothing to substitute for
   // phi(y).
   if (mipdata.incumbent.empty()) return;
-  const double Z = mipdata.upper_bound;
+  // mipdata.upper_bound is the LEADER's objective in PRESOLVED space; the
+  // bound is stated in the follower value phi(y). Two corrections, both of
+  // which would otherwise UNDERSTATE phi and so remove the optimum:
+  //   * presolve subtracts model_->offset_ from the bounds (runSetup), and
+  //     a non-zero offset appears as soon as presolve fixes an
+  //     objective-carrying column -- which it does here, since sd_exact_mode
+  //     leaves no complementarity pairs to suppress its dual reductions;
+  //   * the zero-sum certificate only guarantees
+  //     leader objective = obj_ratio * phi, for some positive ratio.
+  // publish_capbound_links refuses to publish at all when the leader
+  // objective additionally carries its own (cu) terms, which no scaling
+  // could undo here.
+  const double leader_obj = mipdata.upper_bound + mipsolver.model_->offset_;
+  const double lower_obj = mipdata.lower_bound + mipsolver.model_->offset_;
+  const double ratio = (data.obj_ratio > 0.0) ? data.obj_ratio : 1.0;
+  const double Z = leader_obj / ratio;
   if (!(Z < kHighsInf) || Z < 0.0) return;
   // Z must be a GLOBAL upper bound on the optimum for the tightened bound to
   // retain an optimum. A Z that has slipped below the global lower bound is
   // not one, and would mean the bound removes the optimum.
-  if (Z < mipdata.lower_bound - mipdata.feastol) return;
+  if (leader_obj < lower_obj - mipdata.feastol) return;
 
   // Only a strict improvement can shrink M'. Relative tolerance so a
   // numerically-noisy re-report of the same incumbent does not re-fire.
@@ -71,8 +86,18 @@ void HighsSdCapBoundCuts::separateLpSolution(HighsLpRelaxation& lpRelaxation,
   const double lambda = (data.lambda > 0.0) ? data.lambda : 1.0;
   const HighsInt ncol = mipsolver.model_->num_col_;
 
-  if (emitted_M_.size() != data.links.size())
+  // Key the cache on the mapping generation, not just the link count. The
+  // presolve remap drops a VARIABLE subset each round, so after a restart
+  // position i can denote a different node while the count coincidentally
+  // matches, leaving the cache misaligned. (Bounded damage -- m_new is
+  // always recomputed from the current link -- but it silently suppresses
+  // useful emissions.)
+  if (emitted_M_.size() != data.links.size() ||
+      cached_generation_ != data.mapped_generation) {
     emitted_M_.assign(data.links.size(), kHighsInf);
+    cached_generation_ = data.mapped_generation;
+    last_Z_ = kHighsInf;
+  }
 
   static const bool dbg = std::getenv("HBS_SD_CAPBOUND_DEBUG") != nullptr;
 
@@ -89,16 +114,25 @@ void HighsSdCapBoundCuts::separateLpSolution(HighsLpRelaxation& lpRelaxation,
     // actually exercised and a passing run proves nothing.
     static const double mut = [] {
       const char* p = std::getenv("HBS_SD_CAPBOUND_MUT");
-      return p ? std::atof(p) : 1.0;
+      const double v = p ? std::atof(p) : 1.0;
+      if (v != 1.0)
+        std::fprintf(stderr,
+                     "[sd-capbound] WARNING: HBS_SD_CAPBOUND_MUT=%g scales the "
+                     "dual bound; values below 1 are DELIBERATELY UNSOUND and "
+                     "will report wrong optima. Testing only.\n",
+                     v);
+      return v;
     }();
+    // Constant term is the node's follower objective weight w_v, not 1:
+    // a_v's stationarity row reads h_v + in - out + mu_ub = w_v.
     const double cap =
-        mut * (1.0 + Z * std::max(lk.outdeg / lambda, 1.0));
+        mut * (lk.node_w + Z * std::max(lk.outdeg / lambda, 1.0));
     // Never loosen: the static row already carries the globally valid
     // reachability bound, and a previous emission may already be tighter.
-    const double m_new = std::min(lk.m_reach, cap);
+    const double m_new = std::min(lk.m_installed, cap);
     if (!(m_new < emitted_M_[i] - 1e-9 * std::max(1.0, m_new))) continue;
     // A bound at or above the one already in the model buys nothing.
-    if (!(m_new < lk.m_reach - 1e-9 * std::max(1.0, lk.m_reach))) {
+    if (!(m_new < lk.m_installed - 1e-9 * std::max(1.0, lk.m_installed))) {
       emitted_M_[i] = std::min(emitted_M_[i], m_new);
       continue;
     }

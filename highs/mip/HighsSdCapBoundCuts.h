@@ -69,6 +69,9 @@ class HighsSdCapBoundCuts : public HighsSeparator {
   // Smallest M' already emitted per link, so a link whose bound did not
   // actually move does not get a duplicate row.
   std::vector<double> emitted_M_;
+  // Mapping generation emitted_M_ was sized against; a restart re-derives
+  // the link set and invalidates the positional keying.
+  HighsInt cached_generation_ = -2;
 };
 
 #endif

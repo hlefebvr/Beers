@@ -100,12 +100,15 @@ namespace highs::bilevel
     // rather than from reachability. For every fixed leader assignment y
     // there is an optimal follower dual with
     //
-    //     h_v <= 1 + phi(y) * max( outdeg(v) / Lambda , 1 )
+    //     h_v <= w_v + phi(y) * max( outdeg(v) / Lambda , 1 )
     //
     // Derivation (four steps, each a one-line LP-duality fact):
     //   (i)   h_v and the a_v lower-bound dual occur only in a_v's
     //         stationarity row with opposite signs, so WLOG one of them is
-    //         zero; when h_v > 0 that row gives h_v <= 1 + out_v, where
+    //         zero; when h_v > 0 that row gives h_v <= w_v + out_v (w_v is
+    //         the FOLLOWER OBJECTIVE WEIGHT and the row's rhs -- hardcoding
+    //         1 here under-estimates M_v whenever some w_v > 1, which cuts
+    //         off bilevel-feasible points), where
     //         out_v is the total dual weight on arcs LEAVING v;
     //   (ii)  each leaving arc's dual q_vw is at most in_w, the dual weight
     //         entering w;
@@ -182,8 +185,10 @@ namespace highs::bilevel
                 if (arc_into_w) ++outdeg;
               }
 
+            const double w_v =
+              (v < consensus.node_w.size()) ? consensus.node_w[v] : 1.0;
             const double cap =
-              1.0 + incumbent_Z * std::max(double(outdeg) / Lambda, 1.0);
+              w_v + incumbent_Z * std::max(double(outdeg) / Lambda, 1.0);
             // Tighten-only against the reachability bound: that one is
             // globally valid, so keeping the min never loosens anything.
             M_by_row_[r] = std::min(reach[v], cap);

@@ -800,9 +800,6 @@ namespace highs::bilevel
         // HBS_BRANCH_LINKING_FIRST); add_complementarity_slacks() checks
         // sd_exact_mode_ and skips registration entirely when this fired.
         enable_sd_exact_mode();
-        // Must follow enable_sd_exact_mode(): the gate reads sd_exact_mode_,
-        // which is what guarantees an accepted integer-feasible solution
-        // carries an OPTIMAL follower response.
       }
 
       // Memoized structural-fingerprint accessor: gated_network::detect() is
@@ -972,6 +969,26 @@ namespace highs::bilevel
         const char* e = std::getenv("HBS_SD_CAPBOUND_LAZY");
         if (!e || std::atoi(e) == 0) return;
 
+        // The bound is stated in the FOLLOWER value phi(y), but the separator
+        // only sees the LEADER's MIP objective. Publishing the conversion is
+        // only safe when it is a pure positive scaling:
+        //   * leader objective = ratio * phi on the follower columns (the
+        //     zero-sum certificate's proportionality constant), and
+        //   * NO leader-variable objective terms (cu), since those add a
+        //     y-dependent amount the separator cannot subtract without
+        //     knowing the incumbent's leader part.
+        // Refuse otherwise -- an overstated phi only weakens the bound, but
+        // an understated one removes the optimum.
+        const auto& zs = data_.zero_sum_interdiction_certificate();
+        if (!zs.ok || !(zs.ratio > Real(0))) return;
+        if (data_.cu.num_nonzeros() != 0)
+          {
+            std::cout << "[sd-capbound-lazy] declined: leader objective has "
+                         "own (cu) terms, so the MIP objective is not a pure "
+                         "multiple of phi\n";
+            return;
+          }
+
         const std::vector<double> reach =
           gated_network::reachability_bounds(S);
         const Index n_ll = data_.ll_num_primal_constraints;
@@ -997,8 +1014,13 @@ namespace highs::bilevel
             out.u_col  = HighsInt(lk.u_col);
             out.h_col  = HighsInt(first_dual_var_idx_ + r);
             out.y_col  = HighsInt(lk.x_col);
-            out.m_reach = reach[v];
+            // The M ACTUALLY installed in the static row, which under the
+            // eager HBS_SD_CAPBOUND knob is already tighter than reach[v].
+            // Publishing reach[v] would let the separator emit a row weaker
+            // than the model already has.
+            out.m_installed = (lk.M > Real(0)) ? double(lk.M) : reach[v];
             out.outdeg  = double(outdeg);
+            out.node_w  = (v < S.node_w.size()) ? S.node_w[v] : 1.0;
             links.push_back(out);
           }
         if (links.empty()) return;
@@ -1007,9 +1029,9 @@ namespace highs::bilevel
         lp.bilevel_.sd_capbound.links  = links;
         lp.bilevel_.sd_capbound.lambda =
           (S.budget > 0) ? double(S.budget) : 1.0;
+        lp.bilevel_.sd_capbound.obj_ratio = double(zs.ratio);
         lp.bilevel_.sd_capbound.published_num_col =
           HighsInt(::highs::bilevel::util::hgs_num_vars(model_));
-        capbound_lazy_registered_ = true;
         std::cout << "[sd-capbound-lazy] published " << links.size()
                   << " links (Lambda=" << lp.bilevel_.sd_capbound.lambda
                   << ")\n";
@@ -1518,7 +1540,7 @@ namespace highs::bilevel
                               complementarity_cuts);
         if (const char* p = std::getenv("HBS_PRESOLVE"))
           ::highs::bilevel::util::hgs_set_string_option(model_, "presolve", std::string(p));
-        // NOTE: capbound_lazy_registered_ is deliberately NOT in this list.
+        // NOTE: the capacity-bound links are deliberately NOT in this list.
         // Its links are pushed through the affine postsolve map by
         // HighsMipSolverData::remapCapBoundLinks() at every presolve round,
         // so they stay valid under presolve AND restarts -- the same
@@ -5902,7 +5924,6 @@ namespace highs::bilevel
       std::vector<double> lambda_derived_ub_;  // per LL row, -1 = none
       Count lambda_obbt_skipped_ = 0;          // max-lambda LPs avoided
       Count lambda_derived_count_ = 0;         // rows with a closed-form ub
-      bool capbound_lazy_registered_ = false;  // capbound links published to model_
       bool presolve_forced_off_ = false;       // raw indices published: presolve/restarts unsafe
       gated_network::Consensus consensus_;
       bool consensus_computed_ = false;

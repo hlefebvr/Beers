@@ -93,10 +93,13 @@ class HighsLp {
   // INDEX-SPACE CONTRACT.  Everything in here is expressed in THIS model's
   // column/row space, not the original instance space (that is InstanceData's
   // job, and it is a different space).  Nothing here is remapped by presolve
-  // yet, so a registering caller must force presolve and restarts off -- see
-  // KktReformulation::configure().  The mapped SD template shows the better
-  // long-run answer: push the data through the affine postsolve map each
-  // presolve round instead of refusing presolve.
+  // yet EXCEPT where an explicit remap exists, in which case a caller may
+  // leave presolve on.  sd_capbound below has one
+  // (HighsMipSolverData::remapCapBoundLinks); anything added here without
+  // one must force presolve and restarts off -- see
+  // KktReformulation::run_mip().  The remap is the better long-run answer:
+  // push the data through the affine postsolve map each presolve round
+  // instead of refusing presolve.
   // Per-McCormick-link data for LAZY capacity-bound tightening. The static
   // McCormick row `u - h + M*y >= 0` is installed once with a globally
   // valid M (the reachability bound). The capacity bound
@@ -112,13 +115,23 @@ class HighsLp {
     HighsInt u_col = -1;
     HighsInt h_col = -1;
     HighsInt y_col = -1;
-    double m_reach = 0.0;  // globally valid bound already in the static row
-    double outdeg = 0.0;   // out-degree of this link's node
+    double m_installed = 0.0;  // the M actually in the static McCormick row
+    double outdeg = 0.0;       // out-degree of this link's node
+    // Follower objective weight w_v of this link's node. The bound's
+    // constant term is w_v, NOT 1: a_v's stationarity row reads
+    // h_v + in - out + mu_ub = w_v, so h_v <= w_v + out_v. Hardcoding 1
+    // under-estimates M_v on any instance with a weight above 1, and an
+    // under-estimated M_v cuts off bilevel-feasible points.
+    double node_w = 1.0;
   };
 
   struct HighsSdCapBoundData {
     std::vector<HighsSdCapBoundLink> links;
     double lambda = 1.0;  // follower budget row rhs
+    // leader objective = obj_ratio * phi(y) on the follower columns, from
+    // the zero-sum certificate. A consumer holding a LEADER objective value
+    // must divide by this to get the phi the bound is stated in.
+    double obj_ratio = 1.0;
     // Column count of the model these indices were published against.
     // A consumer whose model has a different width is looking at a
     // presolved/derived copy in a DIFFERENT column space, where an
@@ -140,6 +153,7 @@ class HighsLp {
     void clear() {
       links.clear();
       lambda = 1.0;
+      obj_ratio = 1.0;
       published_num_col = -1;
       presolve_mapped = false;
       mapped_generation = -1;

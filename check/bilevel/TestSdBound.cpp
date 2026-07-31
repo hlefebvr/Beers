@@ -301,11 +301,10 @@ main(int argc, char** argv)
       std::vector<double> M_sample = M;
       if (std::getenv("HBS_SDTEST_CAPBOUND"))
         {
-          const Index ul_row = data.ul_num_primal_constraints;
-          Real Lambda_val = 0;
-          for (int k = 0; k < data.b.num_nonzeros(); ++k)
-            if (data.b.index(k) == ul_row + S.budget_row) Lambda_val = data.b.value(k);
-          if (Lambda_val <= 0) Lambda_val = 1;
+          // Read Lambda through the SAME quantity production uses --
+          // Consensus::budget (floor of the rhs, capped) -- not the raw rhs,
+          // so probe and production test the same expression.
+          Real Lambda_val = (S.budget > 0) ? Real(S.budget) : Real(1);
           for (Index v = 0; v < (Index) S.node_col.size(); ++v)
             {
               if (S.node_cap_row[v] < 0) continue;
@@ -325,13 +324,16 @@ main(int argc, char** argv)
                 const char* s = std::getenv("HBS_SDTEST_CAPSCALE");
                 return s ? std::atof(s) : 1.0;
               }();
+              // Constant is the node's follower weight w_v, matching the
+              // production formula (a_v's stationarity rhs), not 1.
+              const Real w_v = (v < (Index) S.node_w.size()) ? S.node_w[v] : Real(1);
               const Real cap =
-                scale * (1.0 + primal_val * std::max(Real(outdeg) / Lambda_val, Real(1)));
-              // ceil, not floor: the bound is a real number and h_v may sit
-              // strictly between floor(cap) and cap, in which case flooring
-              // would clamp BELOW the true requirement and produce a
-              // spurious validity failure.
-              M_sample[v] = std::min(M_sample[v], std::ceil(cap));
+                scale * (w_v + primal_val * std::max(Real(outdeg) / Lambda_val, Real(1)));
+              // No rounding: M_sample is real-valued, and rounding UP would
+              // validate a strictly LOOSER bound than production applies --
+              // if the true dual requirement fell in (cap, ceil(cap)] the
+              // probe would pass while the shipped bound cuts off optima.
+              M_sample[v] = std::min(M_sample[v], cap);
             }
         }
 
