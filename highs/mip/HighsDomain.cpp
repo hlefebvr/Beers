@@ -2752,7 +2752,7 @@ bool HighsDomain::propagateProductTriples() {
     // Announce once: a silent refusal here turns the whole tightening off for
     // the solve and looks exactly like the feature being useless.
     static std::atomic<bool> reported{false};
-    if (!reported.exchange(true) && std::getenv("HBS_PRODUCT_PROP_DEBUG"))
+    if (std::getenv("HBS_PRODUCT_PROP_DEBUG") && !reported.exchange(true))
       std::fprintf(stderr,
                    "[product-prop] REFUSED: model has %d columns but the "
                    "triples were published/remapped against %d -- propagation "

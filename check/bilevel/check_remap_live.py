@@ -90,15 +90,38 @@ def parse_objective(out):
     return float(m.group(1)) if m else None
 
 
+def parse_status(out):
+    m = re.search(r"^\s*Status\s+(.+?)\s*$", out, re.MULTILINE)
+    return m.group(1) if m else None
+
+
 def parse_survivors(out):
-    # "[product-remap] 10/10 triples survive presolve (0 dropped ...), gen 1"
-    best = None
-    for m in re.finditer(r"\[product-remap\]\s+(\d+)/(\d+)\s+triples survive",
-                         out):
-        kept, total = int(m.group(1)), int(m.group(2))
-        if best is None:
-            best = (kept, total)
-    return best
+    """Return (kept, total) for the FIRST (root) presolve round, plus all rounds.
+
+    Restarts legitimately produce several [product-remap] lines with differing
+    survival, and a LOWER count in a later round is not a defect -- dropping a
+    transformed link is the conservative, sound outcome. The root round is the
+    one the liveness probe below exercises, so it is the one asserted on; the
+    rest are returned only to be reported.
+    """
+    rounds = [(int(m.group(1)), int(m.group(2)))
+              for m in re.finditer(
+                  r"\[product-remap\]\s+(\d+)/(\d+)\s+triples survive", out)]
+    return (rounds[0] if rounds else None), rounds
+
+
+def mutation_was_vacuous(out):
+    """The remap warns when the requested mutation resolves to the identity.
+
+    That happens for a shift of 0 or any multiple of the presolved column count.
+    Such a rotation changes nothing, so equal node counts would be meaningless
+    rather than evidence of a dead mapping -- diagnose it as a bad probe instead
+    of reporting a liveness failure the code did not commit.
+
+    Matched on the stable part of the warning; keep in sync with
+    HighsMipSolverData::remapProductTriples.
+    """
+    return "requested mutation shift is the identity" in out
 
 
 def main():
@@ -124,7 +147,7 @@ def main():
         return 1
 
     # (2) the remap ran and kept something
-    surv = parse_survivors(base_out)
+    surv, rounds = parse_survivors(base_out)
     check(surv is not None,
           "remap ran (a [product-remap] line was emitted)")
     if surv is None:
@@ -132,8 +155,12 @@ def main():
         return 1
     kept, total = surv
     check(kept > 0,
-          "remap kept %d/%d triples (a run keeping none proves nothing "
-          "downstream)" % (kept, total))
+          "remap kept %d/%d triples at the root (a run keeping none proves "
+          "nothing downstream)" % (kept, total))
+    if len(rounds) > 1:
+        print("info: %d presolve rounds, survival %s (a restart re-derives the "
+              "mapping; a lower later count is sound, not a defect)"
+              % (len(rounds), " ".join("%d/%d" % r for r in rounds)))
 
     # (1) correctness against independently-established ground truth
     obj = parse_objective(base_out)
@@ -160,7 +187,27 @@ def main():
     mut_nodes = parse_nodes(mut_out)
     check(mut_nodes is not None, "mutated run reported a node count")
 
-    if base_nodes is not None and mut_nodes is not None:
+    # Comparing node counts is only meaningful when BOTH runs ran to
+    # completion. A time-limited solve stops on wall clock, so its node count
+    # is machine- and load-dependent: two such runs could differ for reasons
+    # having nothing to do with the mapping, and the liveness assertion would
+    # pass on noise instead of on evidence. Refuse to draw the conclusion.
+    base_status, mut_status = parse_status(base_out), parse_status(mut_out)
+    both_optimal = (base_status == "Optimal" and mut_status == "Optimal")
+    check(both_optimal,
+          "both runs proved optimality (baseline=%s, mutated=%s) so their node "
+          "counts are deterministic and comparable"
+          % (base_status, mut_status))
+
+    # Equally, a rotation by a multiple of the column count is the identity:
+    # the mutation did nothing, so equal node counts would say nothing.
+    vacuous = mutation_was_vacuous(mut_out)
+    check(not vacuous,
+          "the mutation actually perturbs the mapping (MUT_Z=%s is not a "
+          "multiple of the presolved column count)" % a.mut_z)
+
+    if (base_nodes is not None and mut_nodes is not None and both_optimal
+            and not vacuous):
         check(base_nodes != mut_nodes,
               "corrupting the mapping (MUT_Z=%s) changes the search "
               "(%d -> %d nodes), so a consumer really reads the mapped "

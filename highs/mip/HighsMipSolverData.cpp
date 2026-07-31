@@ -5297,10 +5297,29 @@ void HighsMipSolverData::remapProductTriples() {
     const char* p = std::getenv("HBS_PRODUCT_PROP_MUT_Z");
     return p ? (HighsInt)std::atoi(p) : 0;
   }();
+  // Whether a mutation was ASKED FOR, which is not the same as a mutation
+  // happening: MUT_Z=0 sets the variable to a shift that is the identity.
+  // Distinguishing the two is what lets the vacuity warning below fire on
+  // "requested but inert" without spamming every ordinary run.
+  static const bool mut_requested =
+      std::getenv("HBS_PRODUCT_PROP_MUT") != nullptr ||
+      std::getenv("HBS_PRODUCT_PROP_MUT_Z") != nullptr;
   auto rot = [&](HighsInt pc, HighsInt s) -> HighsInt {
     if (s == 0 || n_pres <= 0) return pc;
     return (pc + s % n_pres + n_pres) % n_pres;
   };
+  // A rotation of 0, or by a multiple of the column count, is the IDENTITY:
+  // the mutation silently does nothing and any conclusion drawn from it is
+  // void. That is the one way these hooks can lie -- a caller would read "no
+  // behaviour change" as "nothing consumes the mapping" -- so say so loudly.
+  // Fires only when a mutation was REQUESTED, so ordinary runs stay quiet.
+  if (mut_requested && n_pres > 0 &&
+      (mut_shift % n_pres == 0 && mut_shift_z % n_pres == 0))
+    std::fprintf(stderr,
+                 "[product-remap] WARNING: the requested mutation shift is the "
+                 "identity (0, or a multiple of the presolved column count %d) "
+                 "-- this run proves NOTHING about the mapping\n",
+                 (int)n_pres);
   auto mutate = [&](HighsInt pc) -> HighsInt { return rot(pc, mut_shift); };
 
   HighsInt kept = 0, dropped = 0;

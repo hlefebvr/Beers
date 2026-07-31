@@ -62,7 +62,7 @@ void HighsProductMcCormickCuts::separateLpSolution(
     // feature simply never helped" -- the failure mode the old
     // model_ != orig_model_ guard produced.
     static std::atomic<bool> reported{false};
-    if (!reported.exchange(true) && std::getenv("HBS_PRODUCT_PROP_DEBUG"))
+    if (std::getenv("HBS_PRODUCT_PROP_DEBUG") && !reported.exchange(true))
       std::fprintf(stderr,
                    "[product-cuts] REFUSED: model has %d columns but the "
                    "triples were published/remapped against %d -- separator "

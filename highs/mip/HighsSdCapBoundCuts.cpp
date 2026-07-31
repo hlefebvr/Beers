@@ -27,9 +27,11 @@ namespace {
 // existing debug env -- atomic because separation runs on the tree thread and
 // on the background probe's private copy concurrently.
 void reportCapBoundRefusal(HighsInt model_num_col, HighsInt published_num_col) {
+  // Env check FIRST: consuming the once-flag before knowing whether we are
+  // allowed to print would burn the single report on a run that stays silent.
+  if (!std::getenv("HBS_SD_CAPBOUND_DEBUG")) return;
   static std::atomic<bool> reported{false};
   if (reported.exchange(true)) return;
-  if (!std::getenv("HBS_SD_CAPBOUND_DEBUG")) return;
   std::fprintf(stderr,
                "[sd-capbound] REFUSED: model has %d columns but the links were "
                "published/remapped against %d -- separator disabled for this "
