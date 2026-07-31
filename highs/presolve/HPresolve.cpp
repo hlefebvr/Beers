@@ -432,11 +432,18 @@ HPresolve::StatusResult HPresolve::isImpliedIntegral(HighsInt col) {
       continue;
     }
 
-    double rowLower = isImpliedEquationAtUpper(nz.index())
+    // Dual-implied equation substitution is unsound under complementarity
+    // (see checkUpdateColImpliedBounds); fall back to the honest row bounds so
+    // that rowUpper == rowLower below means a GENUINE equation.  This path is
+    // the sharpest of the three: a fractionality mismatch on a merely
+    // dual-implied "equation" would return kPrimalInfeasible for the whole
+    // model.
+    const bool dual_implied_ok = !hasComplementarity();
+    double rowLower = (dual_implied_ok && isImpliedEquationAtUpper(nz.index()))
                           ? model->row_upper_[nz.index()]
                           : model->row_lower_[nz.index()];
 
-    double rowUpper = isImpliedEquationAtLower(nz.index())
+    double rowUpper = (dual_implied_ok && isImpliedEquationAtLower(nz.index()))
                           ? model->row_lower_[nz.index()]
                           : model->row_upper_[nz.index()];
 
@@ -509,11 +516,17 @@ HPresolve::StatusResult HPresolve::isImpliedInteger(HighsInt col) const {
       continue;
     }
 
-    double rowLower = isImpliedEquationAtUpper(nz.index())
+    // Dual-implied equation substitution is unsound under complementarity
+    // (see checkUpdateColImpliedBounds); use the honest row bounds so that
+    // rowUpper == rowLower below means a GENUINE equation.  Otherwise a
+    // continuous column can be declared implied-integer off a tightness that
+    // only holds on the LP's optimal face.
+    const bool dual_implied_ok = !hasComplementarity();
+    double rowLower = (dual_implied_ok && isImpliedEquationAtUpper(nz.index()))
                           ? model->row_upper_[nz.index()]
                           : model->row_lower_[nz.index()];
 
-    double rowUpper = isImpliedEquationAtLower(nz.index())
+    double rowUpper = (dual_implied_ok && isImpliedEquationAtLower(nz.index()))
                           ? model->row_lower_[nz.index()]
                           : model->row_upper_[nz.index()];
 
@@ -787,10 +800,30 @@ bool HPresolve::checkUpdateColImpliedBounds(HighsInt row, double* rowLower,
   // check if implied bounds of columns in given row can be updated (i.e. if
   // row's left-hand or right-hand side is finite and number of infinite
   // contributions to corresponding activity bounds is at most one)
-  double myRowLower = isImpliedEquationAtUpper(row) ? model->row_upper_[row]
-                                                    : model->row_lower_[row];
-  double myRowUpper = isImpliedEquationAtLower(row) ? model->row_lower_[row]
-                                                    : model->row_upper_[row];
+  // Substituting the opposite row side here is the same DUAL reduction that
+  // rowPresolve's implied-equation conversion performs, and it is unsound for
+  // the same reason when complementarity is enforced by branching rather than
+  // by the LP: isImpliedEquationAt{Lower,Upper} read implRowDual{Lower,Upper}
+  // and conclude from complementary slackness of the RELAXATION that the row
+  // is tight, which need not hold at the true optimum.
+  //
+  // This is the LARGER of the two sites: the substituted side flows into
+  // updateColImpliedBounds -> changeImplCol{Upper,Lower} -> implCol{Upper,
+  // Lower}, and prepareProbing promotes those to HARD column bounds with no
+  // complementarity guard (changeImplCol* only skips complementarity MEMBER
+  // columns, so every other column is exposed).  Measured on co-100_0_100:
+  // ~2.5M implied-column tightenings derived from a substituted row side, 771
+  // of them promoted to hard bounds.
+  //
+  // Gating it here leaves the honest row bounds in place; callers then derive
+  // implied column bounds only from sides the primal actually guarantees.
+  const bool dual_implied_ok = !hasComplementarity();
+  double myRowLower = (dual_implied_ok && isImpliedEquationAtUpper(row))
+                          ? model->row_upper_[row]
+                          : model->row_lower_[row];
+  double myRowUpper = (dual_implied_ok && isImpliedEquationAtLower(row))
+                          ? model->row_lower_[row]
+                          : model->row_upper_[row];
   assert(myRowLower != kHighsInf);
   assert(myRowUpper != -kHighsInf);
 

@@ -1781,9 +1781,23 @@ namespace highs::bilevel
         fj_enabled_ = false;
         if (const char* f = std::getenv("HBS_FJ"))
           fj_enabled_ = rounding_enabled_ && std::atoi(f) != 0;
+        // What fj_enabled_=false actually suppresses depends on the thread
+        // count, so say so rather than naming a heuristic that may not have
+        // been running anyway: root FJ is independently gated on
+        // padm_opts_.threads >= 2 (see the "Root FJ is DISABLED at j == 1"
+        // branch further down), so at -j 1 the only thing this flag turns off
+        // is the node-level FJ burst -- and HBS_FJ=1 will NOT bring root FJ
+        // back at -j 1.
         if (opts.mode != 0 && !fj_enabled_ && rounding_enabled_)
-          std::cout << "[fj-root] off by default (HBS_FJ=1 enables; dry on "
-                       "all 11 instances measured 2026-07-30)\n";
+          {
+            if (padm_opts_.threads >= 2)
+              std::cout << "[fj] off by default: root FJ and node bursts "
+                           "(HBS_FJ=1 enables)\n";
+            else
+              std::cout << "[fj] node bursts off by default (HBS_FJ=1 "
+                           "enables them; root FJ is separately disabled at "
+                           "-j 1 regardless)\n";
+          }
         if (opts.mode != 0 && !round_nodes_enabled_ && rounding_enabled_)
           std::cout << "[round-node] off by default (HBS_ROUND_NODES=1 "
                        "enables)\n";

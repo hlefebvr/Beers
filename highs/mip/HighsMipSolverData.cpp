@@ -2831,6 +2831,7 @@ void HighsMipSolverData::remapComplementarityPairs() {
   // origColIndex.  The row and dual column are both protected from presolve
   // removal (rowComplMember / colComplMember), so surviving pairs keep both.
   HighsInt row_kept = 0, row_primal_active = 0, row_dual_fixed = 0;
+  HighsInt row_dual_removed = 0;
   auto& row_pairs = presolvedModel.bilevel_.row_pairs;
   row_pairs.clear();
   if (!orig_row_pairs.empty()) {
@@ -2865,14 +2866,24 @@ void HighsMipSolverData::remapComplementarityPairs() {
         // only removed once its dual is pinned at zero; if the dual survives
         // unfixed the model just lost a complementarity constraint -- shout,
         // because the resulting "optimum" can be arbitrarily wrong.
-        if (pl >= 0 && presolvedModel.col_upper_[pl] > eps)
+        if (pl >= 0 && presolvedModel.col_upper_[pl] > eps) {
           highsLogUser(mipsolver.options_mip_->log_options,
                        HighsLogType::kWarning,
                        "complementarity row pair (row %d, dual col %d) "
                        "dropped by presolve while its dual is not fixed; "
                        "model may be relaxed\n",
                        (int)row, (int)lam);
-        ++row_dual_fixed;
+          ++row_dual_fixed;
+        } else if (pl >= 0) {
+          // Dual column survives and is pinned at zero: verified.
+          ++row_dual_fixed;
+        } else {
+          // Dual column is GONE, so nothing here can check that it was pinned
+          // at zero -- same situation as the column-pair path.  Count it as
+          // unverified rather than asserting "fixed"; on co-100_0_100 all 201
+          // releases land here, and reporting them as verified hid that.
+          ++row_dual_removed;
+        }
       }
     }
   }
@@ -2887,11 +2898,11 @@ void HighsMipSolverData::remapComplementarityPairs() {
         "  column pairs   %6d   %6d         %6d        %6d"
         "         %6d/%6d\n"
         "  row pairs      %6d   %6d         %6d        %6d"
-        "                      -\n",
+        "         %6d\n",
         (int)orig_pairs.size(), (int)col_kept, (int)col_primal_fixed,
         (int)col_dual_fixed, (int)col_primal_removed, (int)col_dual_removed,
         (int)orig_row_pairs.size(), (int)row_kept, (int)row_primal_active,
-        (int)row_dual_fixed);
+        (int)row_dual_fixed, (int)row_dual_removed);
 }
 
 void HighsMipSolverData::runSetup() {
