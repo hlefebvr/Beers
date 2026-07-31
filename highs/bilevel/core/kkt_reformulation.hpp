@@ -966,8 +966,13 @@ namespace highs::bilevel
       void
       publish_capbound_links(const gated_network::Consensus& S)
       {
+        // DEFAULT ON. The gate chain below (sd_exact_mode_, the gated-network
+        // fingerprint, the zero-sum certificate, and the cu check) already
+        // restricts this to instances where the bound is provably valid, so
+        // flipping the default only affects instances it was designed for.
+        // HBS_SD_CAPBOUND_LAZY=0 disables.
         const char* e = std::getenv("HBS_SD_CAPBOUND_LAZY");
-        if (!e || std::atoi(e) == 0) return;
+        if (e && std::atoi(e) == 0) return;
 
         // The bound is stated in the FOLLOWER value phi(y), but the separator
         // only sees the LEADER's MIP objective. Publishing the conversion is
