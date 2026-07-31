@@ -49,6 +49,8 @@
 
 #include "mip/HighsSeparator.h"
 
+class HighsMipWorker;
+
 const std::string kSdCapBoundSepaString = "Separation: SD capacity bound";
 
 class HighsSdCapBoundCuts : public HighsSeparator {
@@ -58,8 +60,17 @@ class HighsSdCapBoundCuts : public HighsSeparator {
                           HighsTransformedLp& transLp,
                           HighsCutPool& cutpool) override;
 
-  HighsSdCapBoundCuts(const HighsMipSolver& mipsolver)
-      : HighsSeparator(mipsolver, kSdCapBoundSepaString) {}
+  // Takes the WORKER as well as the solver: Z is read from the worker's
+  // own upper_bound snapshot rather than from the shared
+  // mipdata.upper_bound. addIncumbent() pushes each new bound out to every
+  // worker under the solver's lock, so the snapshot is a coherent read,
+  // whereas the shared field is written concurrently while separation runs.
+  // A TORN read there would yield an invalid Z, and an invalid Z is a
+  // wrong-answer path, not a statistics glitch.
+  HighsSdCapBoundCuts(const HighsMipSolver& mipsolver,
+                      const HighsMipWorker& mipworker)
+      : HighsSeparator(mipsolver, kSdCapBoundSepaString),
+        mipworker_(&mipworker) {}
 
  private:
   // Incumbent objective the last emission was derived from. Only a strict
@@ -72,6 +83,7 @@ class HighsSdCapBoundCuts : public HighsSeparator {
   // Mapping generation emitted_M_ was sized against; a restart re-derives
   // the link set and invalidates the positional keying.
   HighsInt cached_generation_ = -2;
+  const HighsMipWorker* mipworker_ = nullptr;
 };
 
 #endif

@@ -15,6 +15,7 @@
 #include "mip/HighsCutPool.h"
 #include "mip/HighsLpRelaxation.h"
 #include "mip/HighsMipSolverData.h"
+#include "mip/HighsMipWorker.h"
 
 void HighsSdCapBoundCuts::separateLpSolution(HighsLpRelaxation& lpRelaxation,
                                              HighsLpAggregator& lpAggregator,
@@ -69,7 +70,11 @@ void HighsSdCapBoundCuts::separateLpSolution(HighsLpRelaxation& lpRelaxation,
   // publish_capbound_links refuses to publish at all when the leader
   // objective additionally carries its own (cu) terms, which no scaling
   // could undo here.
-  const double leader_obj = mipdata.upper_bound + mipsolver.model_->offset_;
+  // Per-worker snapshot, not the shared mipdata.upper_bound: see the ctor.
+  // Falls back to the shared field only if the worker was not supplied.
+  const double worker_ub =
+      mipworker_ ? mipworker_->upper_bound : mipdata.upper_bound;
+  const double leader_obj = worker_ub + mipsolver.model_->offset_;
   const double lower_obj = mipdata.lower_bound + mipsolver.model_->offset_;
   const double ratio = (data.obj_ratio > 0.0) ? data.obj_ratio : 1.0;
   const double Z = leader_obj / ratio;

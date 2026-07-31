@@ -75,7 +75,7 @@ HighsSeparation::HighsSeparation(HighsMipWorker& mipworker)
   // link data, which the bilevel wrapper fills only under
   // HBS_SD_CAPBOUND_LAZY.
   if (!mipsolver.model_->bilevel_.sd_capbound.links.empty())
-    separators.emplace_back(new HighsSdCapBoundCuts(mipsolver));
+    separators.emplace_back(new HighsSdCapBoundCuts(mipsolver, mipworker));
 }
 
 void HighsSeparation::flushCutStats() {

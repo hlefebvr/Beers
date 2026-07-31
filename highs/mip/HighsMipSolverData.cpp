@@ -5271,7 +5271,6 @@ void HighsMipSolverData::remapCapBoundLinks() {
     ++kept;
   }
 
-  dst.presolve_mapped = true;
   dst.mapped_generation = numRestarts + 1;
   dst.published_num_col = n_pres;
   if (std::getenv("HBS_SD_CAPBOUND_DEBUG"))
