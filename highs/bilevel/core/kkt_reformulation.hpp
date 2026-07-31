@@ -1518,8 +1518,13 @@ namespace highs::bilevel
                               complementarity_cuts);
         if (const char* p = std::getenv("HBS_PRESOLVE"))
           ::highs::bilevel::util::hgs_set_string_option(model_, "presolve", std::string(p));
-        if (product_triples_registered_ || sd_template_legacy_installed_ ||
-            capbound_lazy_registered_)
+        // NOTE: capbound_lazy_registered_ is deliberately NOT in this list.
+        // Its links are pushed through the affine postsolve map by
+        // HighsMipSolverData::remapCapBoundLinks() at every presolve round,
+        // so they stay valid under presolve AND restarts -- the same
+        // treatment the row-carried SD template gets. The modes below still
+        // publish raw, never-remapped indices and must keep both off.
+        if (product_triples_registered_ || sd_template_legacy_installed_)
           {
             // product-link / legacy column-template indices are not
             // remapped through presolve or restarts; those modes refuse
@@ -1531,7 +1536,6 @@ namespace highs::bilevel
             presolve_forced_off_ = true;
             std::cout << "["
                       << (sd_template_legacy_installed_ ? "lazy-sd"
-                          : capbound_lazy_registered_ ? "sd-capbound-lazy"
                           : "product-prop")
                       << "] presolve + restarts disabled\n";
           }

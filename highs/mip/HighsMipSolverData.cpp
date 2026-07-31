@@ -2737,6 +2737,11 @@ void HighsMipSolverData::runMipPresolve(
     if (mipsolver.orig_model_->sd_template_.base_row >= 0 ||
         !mipsolver.orig_model_->sd_template_.links.empty())
       remapSdTemplate();
+    // Same treatment for the capacity-bound links, so HighsSdCapBoundCuts
+    // runs with presolve and restarts ON. This single hook covers the root
+    // presolve, every restart, and the presolve-only path.
+    if (!mipsolver.orig_model_->bilevel_.sd_capbound.links.empty())
+      remapCapBoundLinks();
   }
   mipsolver.timer_.stop(mipsolver.timer_.presolve_clock);
 
@@ -5209,6 +5214,72 @@ void HighsMipSolverData::seedCutPool() {
                  "[seeded-cuts] %d pooled, %d dropped, %d had a tiny coeff "
                  "dropped\n",
                  (int)kept, (int)dropped, (int)coeff_dropped);
+}
+
+void HighsMipSolverData::remapCapBoundLinks() {
+  // ALWAYS transform FROM the immutable original. postSolveStack is
+  // cumulative (initialised once in init()), and after a restart
+  // presolvedModel holds the PREVIOUS round's presolved indices -- mapping
+  // those again as if they were original would compose the map twice and
+  // corrupt the result. Same rule as remapComplementarityPairs.
+  const auto& src = mipsolver.orig_model_->bilevel_.sd_capbound;
+  auto& dst = presolvedModel.bilevel_.sd_capbound;
+  dst.clear();
+  if (src.links.empty()) return;
+  dst.lambda = src.lambda;
+
+  const HighsInt n_orig = mipsolver.orig_model_->num_col_;
+  const HighsInt n_pres = presolvedModel.num_col_;
+  const HighsInt* orig_col = postSolveStack.getOrigColsIndex();
+  std::vector<HighsInt> presolved_of(n_orig, -1);
+  for (HighsInt j = 0; j < n_pres; ++j) {
+    const HighsInt oc = orig_col[j];
+    if (oc >= 0 && oc < n_orig) presolved_of[oc] = j;
+  }
+
+  // Identity-only mapping. A column that presolve merely RENUMBERED is safe
+  // to follow; one it substituted, aggregated, complemented or merged with a
+  // duplicate is not representable as a single index, and origColTransformed
+  // flags exactly those (it also flags BOTH members of a duplicate-column
+  // merge). Conservative by construction: dropping a link costs strength,
+  // following a transformed one would be silently wrong.
+  auto map1 = [&](HighsInt oc) -> HighsInt {
+    if (oc < 0 || oc >= n_orig) return -1;
+    if (postSolveStack.origColTransformed(oc)) return -1;
+    return presolved_of[oc];
+  };
+
+  HighsInt kept = 0, dropped = 0;
+  for (const auto& lk : src.links) {
+    const HighsInt pu = map1(lk.u_col);
+    const HighsInt ph = map1(lk.h_col);
+    const HighsInt py = map1(lk.y_col);
+    if (pu < 0 || ph < 0 || py < 0) {
+      ++dropped;
+      continue;
+    }
+    // Round-trip assertion: the inverse map must land back on the column we
+    // started from. This is the cheapest catch for an index-permutation bug,
+    // which is otherwise silent.
+    assert(orig_col[pu] == lk.u_col && orig_col[ph] == lk.h_col &&
+           orig_col[py] == lk.y_col);
+    HighsLp::HighsSdCapBoundLink out = lk;
+    out.u_col = pu;
+    out.h_col = ph;
+    out.y_col = py;
+    dst.links.push_back(out);
+    ++kept;
+  }
+
+  dst.presolve_mapped = true;
+  dst.mapped_generation = numRestarts + 1;
+  dst.published_num_col = n_pres;
+  if (std::getenv("HBS_SD_CAPBOUND_DEBUG"))
+    std::fprintf(stderr,
+                 "[sd-capbound-remap] %d/%d links survive presolve "
+                 "(%d dropped as transformed/removed), gen %d\n",
+                 (int)kept, (int)src.links.size(), (int)dropped,
+                 (int)dst.mapped_generation);
 }
 
 void HighsMipSolverData::remapSdTemplate() {

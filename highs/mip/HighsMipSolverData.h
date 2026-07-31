@@ -611,6 +611,15 @@ struct HighsMipSolverData {
   // separator can run with presolve on; drops the template if presolve broke
   // the base form.  See remapSdTemplate / HighsSdProjectedCuts.
   void remapSdTemplate();
+  // Push the ORIGINAL-space capacity-bound links through the cumulative
+  // postsolve map into presolved space, so HighsSdCapBoundCuts can run WITH
+  // presolve and restarts enabled. Unlike the SD template -- whose channels
+  // partition a single summed identity, so losing one term invalidates the
+  // whole inequality -- each capbound link is an INDEPENDENT strengthening
+  // of a McCormick row that stays installed with its globally valid
+  // M_reach. Dropping a link is therefore always sound: node v simply keeps
+  // the weaker static row.
+  void remapCapBoundLinks();
   void setupDomainPropagation();
   void saveReportMipSolution(const double new_upper_limit = -kHighsInf);
   void runSetup();

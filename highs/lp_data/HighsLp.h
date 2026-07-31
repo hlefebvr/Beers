@@ -123,13 +123,26 @@ class HighsLp {
     // A consumer whose model has a different width is looking at a
     // presolved/derived copy in a DIFFERENT column space, where an
     // in-range index silently addresses an unrelated column -- refuse.
+    // Only meaningful while presolve_mapped is false.
     HighsInt published_num_col = -1;
+    // false: links are in orig_model_'s column space, so the wrapper must
+    // keep presolve and restarts off and the separator must refuse any
+    // derived model. true: HighsMipSolverData::remapCapBoundLinks() has
+    // pushed them into presolvedModel's space and they are safe to use
+    // there. Mirrors HighsSdTemplate::presolve_transform.
+    bool presolve_mapped = false;
+    // numRestarts+1 of the presolve round that produced the mapping. A
+    // separator seeing a stale generation refuses to fire, since restarts
+    // re-derive the mapping from scratch.
+    HighsInt mapped_generation = -1;
 
     bool empty() const { return links.empty(); }
     void clear() {
       links.clear();
       lambda = 1.0;
       published_num_col = -1;
+      presolve_mapped = false;
+      mapped_generation = -1;
     }
   };
 

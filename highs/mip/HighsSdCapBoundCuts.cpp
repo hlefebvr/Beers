@@ -37,14 +37,16 @@ void HighsSdCapBoundCuts::separateLpSolution(HighsLpRelaxation& lpRelaxation,
   //   * a presolved model has a permuted/shrunk column space, where an
   //     in-range index silently addresses an UNRELATED column and yields a
   //     plausible-looking but wrong McCormick row.
-  // The wrapper forces presolve and restarts off whenever these links are
-  // published; this is the belt-and-braces check on the consuming side.
-  // NOTE: comparing model_ against orig_model_ does NOT work as the guard --
+  // A sub-MIP solves a different, restricted model, and its incumbent is a
+  // LOCAL bound -- not a valid global Z -- so refuse outright.
+  if (mipsolver.submip) return;
+  // Column-space check. Either the links were remapped into this model's
+  // space by remapCapBoundLinks() (presolve on), or they are still in the
+  // publisher's space and the width must match exactly (presolve off).
+  // NOTE: comparing model_ against orig_model_ does NOT work as a guard --
   // HPresolve::okSetInput repoints model_ at presolvedModel unconditionally
   // (HPresolve.cpp:299), even for a no-op presolve, so that test rejects
-  // every run. The column-count stamp taken at publish time is the correct
-  // discriminator: any presolve that actually removed a column changes it.
-  if (mipsolver.submip) return;
+  // every run and silently disables this separator.
   if (data.published_num_col < 0 ||
       mipsolver.model_->num_col_ != data.published_num_col)
     return;
@@ -81,8 +83,16 @@ void HighsSdCapBoundCuts::separateLpSolution(HighsLpRelaxation& lpRelaxation,
     if (lk.h_col < 0 || lk.h_col >= ncol) continue;
     if (lk.y_col < 0 || lk.y_col >= ncol) continue;
 
+    // HBS_SD_CAPBOUND_MUT=<scale> scales the bound for mutation testing.
+    // A deliberately-too-tight bound (e.g. 0.9) MUST produce a wrong
+    // optimum; if the corpus still agrees, the presolve remap is not
+    // actually exercised and a passing run proves nothing.
+    static const double mut = [] {
+      const char* p = std::getenv("HBS_SD_CAPBOUND_MUT");
+      return p ? std::atof(p) : 1.0;
+    }();
     const double cap =
-        1.0 + Z * std::max(lk.outdeg / lambda, 1.0);
+        mut * (1.0 + Z * std::max(lk.outdeg / lambda, 1.0));
     // Never loosen: the static row already carries the globally valid
     // reachability bound, and a previous emission may already be tighter.
     const double m_new = std::min(lk.m_reach, cap);
