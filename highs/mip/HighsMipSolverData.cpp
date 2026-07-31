@@ -2785,7 +2785,13 @@ void HighsMipSolverData::remapComplementarityPairs() {
   // While remapping, categorise how presolve resolved each pair for reporting:
   // did it fix the primal lower-level variable, or the dual lower-level column?
   const double eps = feastol;
+  // "fixed" counters mean VERIFIED here (bounds inspected in the presolved
+  // model); "removed" means the side no longer exists so nothing could be
+  // checked.  Keeping them apart matters: on OR30x100-0.75_4.dat-0 all 100
+  // releases land in the removed bucket while the pre-presolve dual upper
+  // bound was +inf, and reporting those as "dual fixed" hid that entirely.
   HighsInt col_kept = 0, col_primal_fixed = 0, col_dual_fixed = 0;
+  HighsInt col_primal_removed = 0, col_dual_removed = 0;
   auto& pairs = presolvedModel.complementarity_pairs_;
   pairs.clear();
   pairs.reserve(orig_pairs.size());
@@ -2806,9 +2812,18 @@ void HighsMipSolverData::remapComplementarityPairs() {
         ++col_kept;
       }
     } else if (pl < 0) {
-      ++col_dual_fixed;  // dual lower-level column fixed to 0 (removed)
+      // The dual column is GONE from the presolved model, so unlike the
+      // branch above we cannot check that it was pinned at zero -- its bounds
+      // no longer exist here, and HPresolve's complColFixValue (which does
+      // carry the fix value) is private and cleared in shrinkProblem.  The
+      // reduction is expected to be sound: dropResolvedComplementarityPairs
+      // only releases a pair once complSideFixedAtZero() holds, and member
+      // columns are protected from substitution.  But that is an invariant
+      // maintained elsewhere, NOT something verified at this site, so count
+      // it separately instead of asserting "fixed" the way this line used to.
+      ++col_dual_removed;
     } else {
-      ++col_primal_fixed;  // primal lower-level variable fixed to 0 (removed)
+      ++col_primal_removed;  // primal side gone; same caveat as above
     }
   }
 
@@ -2867,12 +2882,16 @@ void HighsMipSolverData::remapComplementarityPairs() {
     highsLogUser(
         mipsolver.options_mip_->log_options, HighsLogType::kInfo,
         "Complementarity presolve\n"
-        "  pair type       total     kept   primal fixed    dual fixed\n"
-        "  column pairs   %6d   %6d         %6d        %6d\n"
-        "  row pairs      %6d   %6d         %6d        %6d\n",
+        "  pair type       total     kept   primal fixed    dual fixed"
+        "   removed (unverified)\n"
+        "  column pairs   %6d   %6d         %6d        %6d"
+        "         %6d/%6d\n"
+        "  row pairs      %6d   %6d         %6d        %6d"
+        "                      -\n",
         (int)orig_pairs.size(), (int)col_kept, (int)col_primal_fixed,
-        (int)col_dual_fixed, (int)orig_row_pairs.size(), (int)row_kept,
-        (int)row_primal_active, (int)row_dual_fixed);
+        (int)col_dual_fixed, (int)col_primal_removed, (int)col_dual_removed,
+        (int)orig_row_pairs.size(), (int)row_kept, (int)row_primal_active,
+        (int)row_dual_fixed);
 }
 
 void HighsMipSolverData::runSetup() {
