@@ -1545,25 +1545,18 @@ namespace highs::bilevel
                               complementarity_cuts);
         if (const char* p = std::getenv("HBS_PRESOLVE"))
           ::highs::bilevel::util::hgs_set_string_option(model_, "presolve", std::string(p));
-        // NOTE: the capacity-bound links are deliberately NOT in this list.
-        // Its links are pushed through the affine postsolve map by
-        // HighsMipSolverData::remapCapBoundLinks() at every presolve round,
-        // so they stay valid under presolve AND restarts -- the same
-        // treatment the row-carried SD template gets. The mode below still
-        // publishes raw, never-remapped indices and must keep both off.
-        if (product_triples_registered_)
-          {
-            // Product-link indices are not remapped through presolve or
-            // restarts; the propagator and the McCormick separator refuse
-            // presolved models.  (Both SD column-list templates DO survive
-            // presolve -- the mapped one via remapSdTemplate's affine
-            // transform, the row-carried one via protected carrier rows +
-            // in-presolve shift tracking -- and do not take this branch.)
-            ::highs::bilevel::util::hgs_set_string_option(model_, "presolve", "off");
-            ::highs::bilevel::util::hgs_set_bool_option(model_, "mip_allow_restart", false);
-            presolve_forced_off_ = true;
-            std::cout << "[product-prop] presolve + restarts disabled\n";
-          }
+        // NOTE: nothing forces presolve or restarts off any more. Every piece
+        // of side-data this wrapper publishes onto the model is pushed
+        // through the postsolve map at every presolve round, so all of it
+        // stays valid under presolve AND restarts:
+        //   sd_capbound  -> HighsMipSolverData::remapCapBoundLinks()
+        //   bilevel_.product -> ...::remapProductTriples()
+        //   sd_template_ -> ...::remapSdTemplate() (mapped column-list), or
+        //                   maintained inside presolve itself (row-carried)
+        // and each consumer refuses outright on a published_num_col mismatch
+        // rather than range-checking a raw index. Any NEW publisher must
+        // arrive with its own remap and stamp; see
+        // highs/bilevel/docs/presolve_raw_index_contract.md.
         // Diagnostic: enable HiGHS analysis clocks (bitmask, see
         // HighsAnalysisLevel; 128 = MIP time, 8 = solver time, 32 = NLA time).
         if (const char* a = std::getenv("HBS_MIP_TIMING"))
@@ -1585,17 +1578,13 @@ namespace highs::bilevel
                                           kv.substr(eq + 1));
                 pos = comma + 1;
               }
-            // Re-assert the index-safety settings AFTER the experiment hook.
-            // These modes publish RAW column indices that nothing remaps, so
-            // a presolved or restarted model would have the separator read
-            // unrelated columns and emit plausible-looking but wrong rows --
-            // a silent wrong-answer path, not a crash. HBS_HIGHS_OPTS is a
-            // debugging knob and must not be able to re-enable them.
-            if (presolve_forced_off_)
-              {
-                ::highs::bilevel::util::hgs_set_string_option(model_, "presolve", "off");
-                ::highs::bilevel::util::hgs_set_bool_option(model_, "mip_allow_restart", false);
-              }
+            // Nothing is re-asserted after this hook any more. It used to
+            // force presolve/restarts back off, because the modes that
+            // published raw indices would otherwise have read unrelated
+            // columns and emitted plausible-looking but wrong rows -- a
+            // silent wrong-answer path, not a crash -- and HBS_HIGHS_OPTS
+            // could re-enable them. Every publisher is remapped now, so the
+            // experiment hook is free to set whatever it likes.
           }
         // Diagnostic oracle: load a reference solution (first NumVars values of
         // a correct solve) as a MIP start.  If HiGHS accepts it, the optimum is
@@ -1987,7 +1976,6 @@ namespace highs::bilevel
                                      cix_lb, cix_ub);
             ++registered;
           }
-        product_triples_registered_ = registered > 0;
         std::cout << "[product-links] registered " << registered
                   << " z = lambda*(Cx) links"
                   << (tight_cix ? " (tight root Cix bounds)" : "") << "\n";
@@ -5944,7 +5932,6 @@ namespace highs::bilevel
       std::vector<SparseVector> C_rows_for_primal_var_idxs_;
 
       bool has_lin_sd_;                 // lin_sd row + z auxiliaries present (-R)
-      bool product_triples_registered_ = false;  // z=lambda*(Cx) links registered
       bool sd_template_installed_ = false;        // z-free SD projected-cut template
       // Retained SD bound refiner (also handed to templates as the base
       // interface); see ~KktReformulation.
@@ -5953,7 +5940,6 @@ namespace highs::bilevel
       std::vector<double> lambda_derived_ub_;  // per LL row, -1 = none
       Count lambda_obbt_skipped_ = 0;          // max-lambda LPs avoided
       Count lambda_derived_count_ = 0;         // rows with a closed-form ub
-      bool presolve_forced_off_ = false;       // raw indices published: presolve/restarts unsafe
       gated_network::Consensus consensus_;
       bool consensus_computed_ = false;
 

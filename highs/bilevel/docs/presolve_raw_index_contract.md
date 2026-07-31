@@ -1,151 +1,216 @@
-# The raw-index / presolve-off contract, and how to remove it
+# The raw-index / presolve-off contract
 
-Standalone handoff. Everything needed to pick this up cold is here; no
-prior conversation required.
+Standalone record. Everything needed to pick this up cold is here; no prior
+conversation required.
 
-## The problem in one paragraph
+**STATUS: CLOSED.** Every bilevel publisher is remapped through presolve, every
+consumer refuses on a column-space mismatch, and the `presolve=off` /
+`mip_allow_restart=false` branch in `KktReformulation::run_mip()` is gone along
+with the `presolve_forced_off_` flag. What remains below is the contract new
+publishers must meet, plus the audit record for the two that closed it.
 
-Several bilevel features publish **raw column indices** onto the solved
-model and then rely on a single `if (...) { presolve=off; restarts=off; }`
-branch in `KktReformulation::run_mip()` to keep those indices meaningful.
-Presolve permutes and removes columns, so an index published against the
-original model addresses a *different* column in the presolved one. The
-failure is **silent**: the index is still in range, the row still looks
-plausible, and the solver reports a wrong "proven optimal" rather than
-crashing. The invariant lives in prose and one if-statement, not in a type
-or an assertion, so any new publisher — or any new option path — can break
-it again.
+## The problem this solved
 
-## Current state
+Several bilevel features published **raw column indices** onto the solved model
+and then relied on a single `if (...) { presolve=off; restarts=off; }` branch in
+`run_mip()` to keep those indices meaningful. Presolve permutes and removes
+columns, so an index published against the original model addresses a
+*different* column in the presolved one. The failure is **silent**: the index is
+still in range, the row still looks plausible, and the solver reports a wrong
+"proven optimal" rather than crashing. The invariant lived in prose and one
+if-statement, not in a type or an assertion, so any new publisher — or any new
+option path — could break it again.
 
-| publisher | flag | remapped? | presolve | consumer-side guard |
+## Final state
+
+| publisher | flag | remap | presolve | consumer-side guard |
 |---|---|---|---|---|
-| `sd_capbound` | `HBS_SD_CAPBOUND_LAZY` | **yes** — `HighsMipSolverData::remapCapBoundLinks()` | **ON** | `published_num_col` width check + `submip` refusal |
-| `product_triples_` | `HBS_PRODUCT_PROP` / auto-SD mode 3 | no | forced OFF | **none** |
-| `sd_template_` legacy column-list | `HBS_LAZY_SD=5` | no (the mapped/row-carried variants *are* handled) | forced OFF | partial (`num_col` equality inside the separator) |
+| `bilevel_.sd_capbound` | `HBS_SD_CAPBOUND_LAZY` | `HighsMipSolverData::remapCapBoundLinks()` | **ON** | `published_num_col` width check + `submip` refusal |
+| `bilevel_.product` | `HBS_PRODUCT_PROP` / auto-SD mode 3 | `HighsMipSolverData::remapProductTriples()` | **ON** | `published_num_col` width check (both consumers) |
+| `sd_template_` mapped column-list | `HBS_LAZY_SD` default | `remapSdTemplate()` affine transform | **ON** | reads the solving model only |
+| `sd_template_` row-carried | `HBS_LAZY_SD=3` | maintained inside presolve (protected carrier rows) | **ON** | reads the solving model only |
 
-The capacity bound was fixed first and is the working template. The other
-two are untouched and **unaudited**.
+The legacy `sd_template_` column-list mode (`HBS_LAZY_SD=5`) is **deleted**, not
+remapped — see the audit below.
 
-## Why it is worth finishing
+## The contract for new publishers
 
-Turning presolve back on for the capacity bound was not merely a tax
-saving: on the 24 `rndgraph-50/80` inter-fire stems it went from 23/24 to
-**24/24 proven optimal at 60s**, closing the last open instance. There is no
-reason to assume the other two publishers pay a smaller tax; nobody has
-measured them.
+1. **Publish into `HighsLp::bilevel_`**, not as a loose `HighsLp` field. See the
+   comment block above `HighsBilevelAnnotations` in `highs/lp_data/HighsLp.h`.
+   `complementarity_pairs_`, `complementarity_row_pairs_` and `sd_template_` are
+   still loose and still need migrating (one field per commit; ~235 references
+   across 25 files). `product_triples_` has already moved and is now
+   `bilevel_.product`.
 
-Finishing it also lets the whole `presolve=off` branch be **deleted**,
-which is the actual fix. Today's state is a band-aid (see "What is already
-fixed" below).
+   Publishing into `bilevel_` also buys the sub-MIP fix for free:
+   `HighsLpRelaxation::loadModel()` clears `bilevel_` wholesale, so annotations
+   cannot ride into a sub-MIP — whose incumbent is only a *local* bound — or
+   into `presolvedModel` at a restart.
 
-## The recipe, as used for `sd_capbound`
-
-Reference commit: `05ef5b30e` ("remap the capacity-bound links through
-presolve"). Read it first — it is the smallest complete example.
-
-1. **Publish into `HighsLp::bilevel_`**, not as a loose `HighsLp` field.
-   See `highs/bilevel/docs/` and the comment block above
-   `HighsBilevelAnnotations` in `highs/lp_data/HighsLp.h`: that struct is the
-   intended home for all bilevel side-data, and migrating the loose fields
-   into it is a separate, deliberately incremental refactor (~235 references
-   across 25 files, one field per commit). The two remaining publishers are
-   exactly the fields that still need migrating, so **the migration and this
-   cleanup are the same work from two directions**.
-
-2. **Write a remap** next to `remapCapBoundLinks()` in
-   `highs/mip/HighsMipSolverData.cpp`, and call it from `runMipPresolve()`
-   beside `remapSdTemplate()`. That single call site covers the root
-   presolve, every restart, and the presolve-only path.
+2. **Write a remap** next to `remapCapBoundLinks()` /
+   `remapProductTriples()` in `highs/mip/HighsMipSolverData.cpp`, and call it
+   from `runMipPresolve()`. That single call site covers the root presolve,
+   every restart, and the presolve-only path.
    * Map **always from `orig_model_`**, never from `presolvedModel`.
      `postSolveStack` is cumulative and initialised exactly once in `init()`;
-     after a restart `presolvedModel` holds the *previous* round's indices,
-     so re-mapping those composes the map twice.
+     after a restart `presolvedModel` holds the *previous* round's indices, so
+     re-mapping those composes the map twice.
    * Start with the **identity-only** mapping —
      `postSolveStack.getOrigColsIndex()` for the inverse, plus
      `postSolveStack.origColTransformed(oc)` to reject anything presolve
-     substituted, aggregated, complemented, or merged as a duplicate
-     (it flags *both* members of a duplicate merge). Copy `seedCutPool()`'s
-     pattern in the same file.
-   * Only escalate to affine forms via
-     `postSolveStack.buildAffinePrimalMap()` if the identity-survival rate is
-     poor. For the capacity bound it was 76/77, so the escalation was never
-     needed. **Instrument the survival rate before writing the harder
-     version.**
+     substituted, aggregated, complemented, or merged as a duplicate (it flags
+     *both* members of a duplicate merge). Copy `seedCutPool()`'s pattern.
+   * Only escalate to affine forms via `postSolveStack.buildAffinePrimalMap()`
+     if the identity-survival rate is poor. **Instrument the survival rate
+     before writing the harder version.** It has never yet been necessary:
+     76/77 for the capacity bound, 25/25 for the product links.
+   * **Enforce the round trip, do not assert it.** Release builds are
+     `-DNDEBUG`, so an `assert` is compiled out of exactly the builds that run
+     the benchmarks. `remapProductTriples()` checks `orig_col[pc] == oc` inline
+     and drops on mismatch. `remapCapBoundLinks()` still uses a bare `assert`
+     and is therefore unchecked in Release — worth tightening.
 
-3. **Decide whether dropping one item is sound.** For the capacity bound it
-   is: each link independently strengthens a McCormick row that stays
-   installed with its globally valid `M_reach`, so a dropped link merely
-   leaves that node weaker. For `sd_template_` this is **false** — its
-   channels partition a single summed identity, so losing one term
-   invalidates the whole inequality (see the comment in `remapSdTemplate`).
-   Establish which case you are in *before* designing the fallback.
+3. **Decide whether dropping one item is sound**, *before* designing the
+   fallback. It is for the capacity bound (each link independently strengthens a
+   McCormick row that stays installed with its globally valid `M_reach`) and for
+   the product links (each triple only ever tightens `z`, which otherwise keeps
+   its weaker static bounds). It is **false** for `sd_template_`, whose channels
+   partition a single summed identity, so losing one term invalidates the whole
+   inequality.
 
-4. **Guard on the consuming side.** Do not range-check; refuse.
-   * `mipsolver.submip` — a sub-MIP is a different model and its incumbent
-     is a *local* bound.
+   For product links the identity-only restriction is not a shortcut but a
+   necessity: a triple asserts the **nonlinear** identity `z = u * (a'x)`, which
+   only a pure column renaming preserves. No affine escalation is possible even
+   in principle.
+
+4. **Guard on the consuming side. Do not range-check; refuse.**
    * A `published_num_col` stamp compared against the model being read.
+   * `mipsolver.submip` where the feature depends on a global bound.
    * **Do NOT use `model_ != orig_model_` as the guard.**
      `HPresolve::okSetInput` repoints `model_` at `presolvedModel`
      *unconditionally* (HPresolve.cpp:299), even for a no-op presolve, so that
-     test rejects every run and silently disables the feature. This cost real
-     debugging time.
+     test rejects every run and silently disables the feature. Both product-link
+     consumers used exactly this and were therefore fail-safe but dead under
+     presolve; that is why the doc's original table recorded "no guard".
 
-5. **Validate with a mutation test.** A remap bug is silent, so a passing run
-   proves nothing unless a deliberately-wrong bound provably *fails*.
-   `HBS_SD_CAPBOUND_MUT=<scale>` does this for the capacity bound. Calibrate
-   it: at 0.9 the corpus still agreed (the deployed bound has slack), and it
-   only bit at 0.7 and 0.5. Find the scale that actually breaks things, then
-   assert that it does.
+5. **Validate with a mutation test — and calibrate it.** A remap bug is silent,
+   so a passing run proves nothing unless a deliberately-wrong map provably
+   changes behaviour. Read the calibration notes below before trusting a green
+   corpus: a mutation that does not bite proves nothing at all.
 
-## What is already fixed (do not redo)
+## Audit record
 
-Commit `1dbcac2b3` closed the immediate exposure:
-* `run_mip()` forced `presolve=off` *before* parsing `HBS_HIGHS_OPTS`, so
-  `HBS_HIGHS_OPTS="presolve=on"` silently re-enabled presolve with raw
-  indices live. The forced settings are now re-asserted *after* the
-  experiment hook, behind a `presolve_forced_off_` flag.
-* `HighsLpRelaxation::loadModel()` copies `*mipsolver.model_` wholesale and
-  cleared only `integrality_` and the complementarity pairs, so `bilevel_`
-  leaked into sub-MIPs and into `presolvedModel` at restart. It now clears
-  `bilevel_` too.
-* Neither `HighsLp::clear()` nor `Highs::clearComplementarityData()` cleared
-  `bilevel_`, though both already reset `sd_template_` beside it. Both fixed.
+### `product_triples_` → `bilevel_.product`
 
-These are symptom fixes. The cause — an invariant enforced by one
-if-statement — is what this document is about.
+The original table said "no consumer-side guard". That was **wrong**: both
+consumers (`HighsDomain::propagateProductTriples` and
+`HighsProductMcCormickCuts::separateLpSolution`) guarded with
+`model_ != orig_model_`. That guard is over-conservative rather than unsound —
+it refuses every presolved model — so the feature was fail-safe, not
+wrong-answer-prone. The real hole was elsewhere: `loadModel()` cleared
+`complementarity_pairs_`, `complementarity_row_pairs_` and `bilevel_` but **not**
+`product_triples_`, so the triples rode into sub-MIPs, where `model_ ==
+orig_model_` holds again and the guard re-opens. Not exploitable in practice (a
+sub-MIP is a bound-tightened copy in the same column space), but a landmine.
+Migrating the field into `bilevel_` closed it via the existing clear.
+
+Measured, `2AP05` family, `-r lp-lp -R`, `HBS_PRODUCT_PROP=1`:
+* **25/25 triples survive** the identity-only remap, on every instance tried.
+* Restarts now work: `2AP05-2` shows `gen 2`, a second presolve round
+  re-deriving the map from `orig_model_` — previously unreachable.
+* The feature is live under presolve, not silently disabled: 39870 nodes with
+  `HIGHS_PRODUCT_PROP=1 HIGHS_PRODUCT_CUTS=1` vs 54074 with both off
+  (`2AP05-1`).
+
+### Mutation-test calibration (read this before trusting a green corpus)
+
+`HBS_PRODUCT_PROP_MUT=<shift>` rotates every mapped index;
+`HBS_PRODUCT_PROP_MUT_Z=<shift>` rotates only `z_col`, so a *correct* interval
+product for `u*(a'x)` gets clamped onto the *wrong* column. Both are applied
+**after** the round-trip check, or the check would simply drop them.
+
+Both mutations demonstrably **bite** — node counts swing widely
+(`2AP05-1`: ref 39870; MUT 49744 / 54496 / 38364; MUT_Z 26564 / 44909 / 53000),
+and MUT=7 degrades to almost exactly the propagator-off count, i.e. a fully
+scrambled map is worth nothing. So the map is definitely being read.
+
+But **neither mutation ever produced a wrong answer** — 14/14 `2AP05` and 7/7
+under the sharp z-only variant, all proven optimal at the identical objective.
+This is structural, not luck: the `z` columns are contiguous
+(`first_aux_var_idx_ + p`) and structurally interchangeable, so a rotated clamp
+lands on a near-identical valid range. **The corpus is a weak soundness oracle
+for this feature.** The load-bearing protection is the inline round-trip check
+plus the `published_num_col` stamp, not the benchmark sweep.
+
+One trap worth recording: a sweep over `general*` initially showed two apparent
+mismatches where the mutated run reported a *better* "proven optimal" than the
+reference. Both were false alarms — the reference had merely **timed out** with a
+worse incumbent, and the plain default solver proves optimality at exactly the
+mutated values (84.6206428248, 524.806826689). Always compare against a *proven*
+optimum, never against a timed-out incumbent.
+
+Contrast the capacity bound, where `HBS_SD_CAPBOUND_MUT=<scale>` *did* yield
+wrong optima, but only once calibrated: at 0.9 the corpus still agreed (the
+deployed bound carries real slack), and it only bit at 0.7 and 0.5.
+
+### Legacy `sd_template_` column-list (`HBS_LAZY_SD=5`) — deleted, not remapped
+
+Audited first, per the original suggestion to check for dead code. It was
+effectively dead: `setup_lazy_sd_projected`'s `!row_carried` branch builds the
+**same** template for mode 1 and mode 4, and the only difference was
+`t.presolve_transform = sd_mode == 4`. Mode 5 was therefore "the default with
+the remap switched off, and presolve and restarts disabled for the whole solve"
+— the A/B baseline that justified writing `remapSdTemplate`, never a
+configuration worth shipping. Deleted, along with `sd_template_legacy_installed_`.
+
+Its consumer-side fallback in `HighsSdProjectedCuts` went with it, and that was
+the genuinely unsound half: it read the template from `orig_model_` whenever the
+solving model's copy was empty, admitted by a `num_col` **equality** check. Equal
+width does not imply an identity mapping — presolve can complement or rescale a
+column in place — so that path could read unrelated columns. It also meant a
+template *dropped* by `remapSdTemplate` silently fell back to raw indices instead
+of separating nothing. The separator now reads the solving model only.
+
+Verified: `HBS_LAZY_SD=5` now produces results identical to the default
+(`normalClique40-90-8`: 24 nodes both, vs 18 for the still-distinct mode 3), and
+the mapped path is healthy (`normalClique50-70-3`: 857 links kept, USABLE under
+presolve, 3 root cuts, 0 invalid).
 
 ## Soundness note (settled, do not re-litigate)
 
 Composing an optimality-valid bound with presolve's optimality-valid dual
 reductions **is** sound. Both preserve the optimal *value*, and they apply
 sequentially: the bound goes on first, then presolve reasons about the
-already-bounded model as a plain MIP. The reversed (lazy) order holds too —
-a cut that removes only points with `phi(y) > Z` cannot touch an optimum,
-since every optimum has `phi = OPT <= Z`. The real preconditions are that
-`Z` is a valid **global** upper bound (a sub-MIP's local incumbent is not)
-and that the mapping is correct. This was briefly treated as a blocking
-concern; it is not.
+already-bounded model as a plain MIP. The reversed (lazy) order holds too — a cut
+that removes only points with `phi(y) > Z` cannot touch an optimum, since every
+optimum has `phi = OPT <= Z`. The real preconditions are that `Z` is a valid
+**global** upper bound (a sub-MIP's local incumbent is not) and that the mapping
+is correct. This was briefly treated as a blocking concern; it is not.
 
-## Suggested order
+## Earlier symptom fixes (do not redo)
 
-1. `product_triples_` — live consumer, no remap, no guard. Highest value.
-2. `sd_template_` legacy column-list path — but **check whether it is dead
-   code first**. `highs/bilevel/docs/` notes a suspicion that it is
-   removable; deleting it beats remapping it, and the mapped and row-carried
-   variants already survive presolve.
-3. Once both are handled, delete the `presolve=off` / `mip_allow_restart=false`
-   branch in `run_mip()` and the `presolve_forced_off_` flag with it.
+Commit `1dbcac2b3` closed the immediate exposure while the branch still existed:
+* `run_mip()` forced `presolve=off` *before* parsing `HBS_HIGHS_OPTS`, so
+  `HBS_HIGHS_OPTS="presolve=on"` silently re-enabled presolve with raw indices
+  live. Moot now — nothing forces presolve off, and nothing is re-asserted after
+  the experiment hook.
+* `HighsLpRelaxation::loadModel()` copies `*mipsolver.model_` wholesale and
+  cleared only `integrality_` and the complementarity pairs, so `bilevel_` leaked
+  into sub-MIPs and into `presolvedModel` at restart. It now clears `bilevel_`
+  too — which is what makes `bilevel_` the safe home for new annotations.
+* Neither `HighsLp::clear()` nor `Highs::clearComplementarityData()` cleared
+  `bilevel_`. Both fixed.
 
 ## Where to look
 
-* `highs/bilevel/core/kkt_reformulation.hpp` — `run_mip()` (the branch),
-  `publish_capbound_links()` (a publisher done right).
+* `highs/bilevel/core/kkt_reformulation.hpp` — `run_mip()` (the branch is gone),
+  `publish_capbound_links()`, `register_product_triples()`.
 * `highs/mip/HighsMipSolverData.cpp` — `remapCapBoundLinks()`,
-  `remapSdTemplate()`, `remapComplementarityPairs()`, `seedCutPool()`,
-  and the `runMipPresolve()` call site.
+  `remapProductTriples()`, `remapSdTemplate()`, `remapComplementarityPairs()`,
+  `seedCutPool()`, and the `runMipPresolve()` call site.
 * `highs/presolve/HighsPostsolveStack.h` — `getOrigColsIndex()`,
   `origColTransformed()`, `buildAffinePrimalMap()`.
-* `highs/mip/HighsSdCapBoundCuts.cpp` — consumer-side guards.
+* `highs/mip/HighsSdCapBoundCuts.cpp`, `highs/mip/HighsProductMcCormickCuts.cpp`,
+  `highs/mip/HighsDomain.cpp` — consumer-side guards.
 * `highs/lp_data/HighsLp.h` — `HighsBilevelAnnotations` and its index-space
   contract comment.
