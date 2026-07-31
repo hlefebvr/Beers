@@ -5319,7 +5319,12 @@ void HighsMipSolverData::remapProductTriples() {
       ++dropped;
       continue;
     }
-    out.z_col = rot(mutate(pz), mut_shift_z);
+    // Independent probes, NOT composable: when MUT_Z is set it alone governs
+    // z_col, so z is displaced relative to the TRUE mapping whatever MUT is
+    // doing to the other indices. Composing them (z rotated by mut_shift +
+    // mut_shift_z) would contradict the "ONLY z_col" contract above and give
+    // a corruption neither knob describes.
+    out.z_col = (mut_shift_z != 0) ? rot(pz, mut_shift_z) : mutate(pz);
     out.u_col = mutate(pu);
     dst.triples.push_back(std::move(out));
     ++kept;
