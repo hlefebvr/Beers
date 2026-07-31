@@ -63,10 +63,9 @@ HighsSeparation::HighsSeparation(HighsMipWorker& mipworker)
     separators.emplace_back(new HighsProductMcCormickCuts(mipsolver));
   // z-free strong-duality projected cuts: active when a template is present
   // (installed by the wrapper's lazy-SD mode).  Self-gates by violation.
-  // Default (mapped) and row-carried templates run WITH presolve on --
-  // remapSdTemplate keeps the presolved-space template current; the legacy
-  // column-list variant (HBS_LAZY_SD=5) lives on orig_model_ and requires
-  // presolve off (the separator guards with num_col equality).
+  // Both surviving forms run WITH presolve on: remapSdTemplate keeps the
+  // mapped column-list template current through the affine postsolve map,
+  // and the row-carried one is maintained inside presolve itself.
   if (!mipsolver.orig_model_->sd_template_.links.empty())
     separators.emplace_back(new HighsSdProjectedCuts(mipsolver));
   // Lazy capacity-bound tightening of the exact-SD McCormick rows: fires

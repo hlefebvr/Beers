@@ -5594,15 +5594,14 @@ void HighsMipSolverData::remapSdTemplate() {
     return;
   }
 
-  // Legacy column-list template (sd_mode 1 / HBS_LAZY_SD=5): it lives on
-  // orig_model_ in original-column space and the separator reads it there,
-  // guarded by num_col equality (i.e. presolve OFF -- presolve transforms
-  // away ~half the SD base-form columns, so that representation cannot
-  // survive it).  There is nothing sound to remap into the presolved space
-  // per-link (dropping a link whose columns were transformed would drop a
-  // bilinear TERM, and an incomplete sum is not a valid inequality), so
-  // just make sure the presolve copy of the template is cleared -- the
-  // separator must never see original-space indices on the presolved model.
+  // Fell through: a column-list template that is not presolve_transform, or
+  // one whose affine transform above bailed out.  Nothing sound can be
+  // salvaged per-link -- dropping a link whose columns were transformed drops
+  // a bilinear TERM, and an incomplete sum is not a valid inequality -- so
+  // clear the presolved copy and separate nothing.  HighsSdProjectedCuts
+  // reads the SOLVING model only and has no fallback to orig_model_, so an
+  // empty template here means the separator stays silent rather than
+  // reverting to original-space indices.
   dst = HighsLp::HighsSdTemplate();
 }
 

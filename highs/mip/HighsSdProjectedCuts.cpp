@@ -69,35 +69,34 @@ void HighsSdProjectedCuts::separateLpSolution(
     HighsLpRelaxation& lpRelaxation, HighsLpAggregator& /*lpAggregator*/,
     HighsTransformedLp& /*transLp*/, HighsCutPool& cutpool) {
   const HighsMipSolver& mip = lpRelaxation.getMipSolver();
-  // Template source.  Row-carried templates (base_row >= 0) live on the
-  // SOLVING model in ITS index space: with presolve on they were remapped
-  // there by remapSdTemplate (protected carrier rows, pure index remap);
-  // with presolve off the solving model's copy carries the install indices
-  // unchanged.  Legacy column-list templates live on orig_model_ in
-  // original-column space and require presolve OFF (presolve transforms
-  // away ~half the base-form columns); the num_col guard enforces that.
+  // Template source: ALWAYS the SOLVING model, in ITS index space.  Both
+  // surviving template forms are maintained there -- row-carried ones
+  // (base_row >= 0) by presolve itself (protected carrier rows, indices
+  // remapped and constant shifts accumulated at every reduction), mapped
+  // column-list ones by remapSdTemplate's affine postsolve transform.  With
+  // presolve off the solving model IS the original, so the installed indices
+  // are already the right ones.
+  //
+  // There is deliberately NO fallback to orig_model_.  The legacy column-list
+  // template that needed one -- original-space indices, presolve forced off,
+  // admitted by a num_col equality check -- is gone, and reviving that path
+  // would be unsound rather than merely weak: equal width does not imply an
+  // identity mapping (presolve can complement or rescale a column in place),
+  // so it would silently read unrelated columns.  If remapSdTemplate dropped
+  // the template, the correct behaviour is to separate nothing.
   const bool row_mode = mip.model_->sd_template_.base_row >= 0;
-  // Mapped column-list templates (presolve_transform) live on the SOLVING
-  // model in presolved coordinates (produced by remapSdTemplate's affine
-  // transform); legacy column-list templates live on orig_model_ and
-  // require presolve OFF (num_col guard).
   const bool mapped_mode =
       !row_mode && mip.model_->sd_template_.presolve_transform &&
       !mip.model_->sd_template_.links.empty();
-  const HighsLp::HighsSdTemplate& tmpl =
-      (row_mode || mapped_mode) ? mip.model_->sd_template_
-                                : mip.orig_model_->sd_template_;
+  const HighsLp::HighsSdTemplate& tmpl = mip.model_->sd_template_;
   if (tmpl.links.empty()) return;
+  if (!row_mode && !mapped_mode) return;
 
   static const bool enabled = [] {
     const char* p = std::getenv("HIGHS_SD_PROJ_CUTS");
     return !p || std::atoi(p) != 0;
   }();
   if (!enabled) return;
-
-  if (!row_mode && !mapped_mode &&
-      mip.model_->num_col_ != mip.orig_model_->num_col_)
-    return;
 
   Highs& lp = lpRelaxation.getLpSolver();
   const HighsSolution& sol = lp.getSolution();
@@ -977,11 +976,10 @@ void HighsSdProjectedCuts::separateLpSolution(
     }
     return r;
   }();
-  // In row mode the cut indices are presolved-space; the reference file is
+  // The cut indices are always solving-model space now; the reference file is
   // original-space, so the check is only meaningful when presolve did not
   // reduce columns.
   const bool ref_space_ok =
-      (!row_mode && !mapped_mode) ||
       mip.model_->num_col_ == mip.orig_model_->num_col_;
   if (ref_space_ok && (HighsInt)ref.size() >= numCol) {
     double lhs = 0.0;

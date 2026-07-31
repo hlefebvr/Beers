@@ -224,7 +224,7 @@ namespace highs::bilevel
         // SD-bound-critical families (clique: unsolvable -> node-0
         // seconds), at-or-near default elsewhere, with the known worst
         // case capped by the dry-out (xuLarge +26%, sweep to tune).
-        // HBS_LAZY_SD=0 opts out; =2/3/5 select the A/B variants.
+        // HBS_LAZY_SD=0 opts out; =2/3 select the A/B variants.
         //
         // Skipped entirely when HBS_SD_EXACT fired (problem_.sd_exact_mode()):
         // the exact persistent SD row it added already provides the same
@@ -248,7 +248,11 @@ namespace highs::bilevel
             //     presolve ON, no in-tree re-derivation.
             //  =3 row-carried template: protected free carrier rows (cause
             //     presolve fill-in, xuLarge 2.7x -- superseded by mapped).
-            //  =5 legacy column-list template, presolve+restarts OFF.
+            // A mode =5 built the SAME column-list template as the default but
+            // skipped the postsolve remap, so it forced presolve+restarts off
+            // for the whole solve.  It was the baseline the remap was measured
+            // against, never a configuration worth shipping, and it is gone;
+            // =5 now falls through to the mapped default.
             // NOTE a root gate ("skip SD if root-slack") was considered and
             // REJECTED: hp1/K5030 are root-slack under presolve yet won via
             // 30/37 in-tree node cuts; if slack-instance overhead ever
@@ -257,9 +261,7 @@ namespace highs::bilevel
             if (lz_mode == 2)
               problem_.add_root_sd_cuts_kelley();
             else
-              problem_.setup_lazy_sd_projected(lz_mode == 3 ? 3
-                                               : lz_mode == 5 ? 1
-                                                              : 4);
+              problem_.setup_lazy_sd_projected(lz_mode == 3 ? 3 : 4);
             // Root intersection cuts synergize with SD in principle, but
             // they also fill the pool and dominate the runtime on this
             // family -- keep them OFF by default so the SD separator is

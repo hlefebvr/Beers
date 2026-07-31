@@ -1549,22 +1549,20 @@ namespace highs::bilevel
         // Its links are pushed through the affine postsolve map by
         // HighsMipSolverData::remapCapBoundLinks() at every presolve round,
         // so they stay valid under presolve AND restarts -- the same
-        // treatment the row-carried SD template gets. The modes below still
-        // publish raw, never-remapped indices and must keep both off.
-        if (product_triples_registered_ || sd_template_legacy_installed_)
+        // treatment the row-carried SD template gets. The mode below still
+        // publishes raw, never-remapped indices and must keep both off.
+        if (product_triples_registered_)
           {
-            // product-link / legacy column-template indices are not
-            // remapped through presolve or restarts; those modes refuse
-            // presolved models.  (Row-carried SD templates DO survive
-            // presolve -- protected carrier rows + in-presolve shift
-            // tracking -- and do not take this branch.)
+            // Product-link indices are not remapped through presolve or
+            // restarts; the propagator and the McCormick separator refuse
+            // presolved models.  (Both SD column-list templates DO survive
+            // presolve -- the mapped one via remapSdTemplate's affine
+            // transform, the row-carried one via protected carrier rows +
+            // in-presolve shift tracking -- and do not take this branch.)
             ::highs::bilevel::util::hgs_set_string_option(model_, "presolve", "off");
             ::highs::bilevel::util::hgs_set_bool_option(model_, "mip_allow_restart", false);
             presolve_forced_off_ = true;
-            std::cout << "["
-                      << (sd_template_legacy_installed_ ? "lazy-sd"
-                          : "product-prop")
-                      << "] presolve + restarts disabled\n";
+            std::cout << "[product-prop] presolve + restarts disabled\n";
           }
         // Diagnostic: enable HiGHS analysis clocks (bitmask, see
         // HighsAnalysisLevel; 128 = MIP time, 8 = solver time, 32 = NLA time).
@@ -2018,11 +2016,15 @@ namespace highs::bilevel
       // stays a plain KKT model (the SD-structure x presolve-off blowup
       // that sank the z-persistent mode cannot occur).  The separator
       // self-gates by violation, so no root probe is needed.
-      // sd_mode: 1 = legacy column-list template, presolve OFF;
-      //          3 = row-carried template (protected carrier rows);
+      // sd_mode: 3 = row-carried template (protected carrier rows);
       //          4 = mapped column-list template -- remapSdTemplate pushes
       //              the original forms through the affine postsolve map,
       //              so presolve stays ON with NO carrier rows (no fill-in).
+      // A legacy mode 1 used to build the SAME column-list template but leave
+      // presolve_transform false, which forced presolve and restarts off for
+      // the whole solve.  It was the A/B baseline that justified writing the
+      // remap, not a feature of its own, so it is gone: every column-list
+      // template is mapped now.
       void
       setup_lazy_sd_projected(int sd_mode = 4)
       {
@@ -2200,14 +2202,11 @@ namespace highs::bilevel
 
         if (!row_carried)
           {
-            // Column-list template.  Mode 4 marks it presolve_transform:
-            // remapSdTemplate pushes it through the affine postsolve map
-            // after every presolve round, so presolve stays ON with no
-            // carrier rows.  Mode 1 (legacy) keeps original indices and
-            // requires presolve OFF (the configure gate keys on
-            // sd_template_legacy_installed_).
+            // Column-list template, always presolve_transform: remapSdTemplate
+            // pushes it through the affine postsolve map after every presolve
+            // round, so presolve stays ON with no carrier rows.
             HighsLp::HighsSdTemplate t;
-            t.presolve_transform = sd_mode == 4;
+            t.presolve_transform = true;
             t.refiner = refiner;
             t.base_const = Real(0.0);
             t.base_index.assign(base_idx.begin(), base_idx.end());
@@ -2327,7 +2326,6 @@ namespace highs::bilevel
             }
             ::highs::bilevel::util::hgs_check(model_.setSdTemplate(t),
                                               "setSdTemplate");
-            if (sd_mode != 4) sd_template_legacy_installed_ = true;
           }
         else
           {
@@ -2437,9 +2435,8 @@ namespace highs::bilevel
                     << (sweep ? " (upfront LP sweep)"
                               : box_static ? " (box bounds, no LPs)"
                                            : " (box bounds + dynamic refiner)")
-                    << (sd_mode == 4 ? " [mapped: presolve on, no carrier rows]"
-                        : row_carried ? " [carrier rows]"
-                                      : " [legacy: presolve off]")
+                    << (row_carried ? " [carrier rows]"
+                                    : " [mapped: presolve on, no carrier rows]")
                     << "\n";
       }
 
@@ -5949,7 +5946,6 @@ namespace highs::bilevel
       bool has_lin_sd_;                 // lin_sd row + z auxiliaries present (-R)
       bool product_triples_registered_ = false;  // z=lambda*(Cx) links registered
       bool sd_template_installed_ = false;        // z-free SD projected-cut template
-      bool sd_template_legacy_installed_ = false; // column-list template (presolve off)
       // Retained SD bound refiner (also handed to templates as the base
       // interface); see ~KktReformulation.
       std::shared_ptr<SdExprBoundRefiner> sd_refiner_;
