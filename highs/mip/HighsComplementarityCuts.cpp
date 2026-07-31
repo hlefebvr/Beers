@@ -149,10 +149,21 @@ static double tiltLambdaFraction() {
 // near-complementary vertex) that fraction is most of the depth the cut had.
 // This gate builds the untilted variant as well and keeps the best of the
 // three, i.e. makes the enlargement of S opt-in per cut instead of per run.
+// DEFAULT ON since 2026-07-31: the blind alpha tilt spends lambda margin
+// (v_l = lambda* - alpha*(s_ub - s*)), which the derived lambda upper bounds
+// have already made scarce; the resulting cuts then die at globalization.
+// Measured against the pre-lambda baseline where all of these solved:
+//   K5050W05.KNP        TL 4710.40 -> OPTIMAL
+//   interKP-200-100-4-1 TL  915.16 -> OPTIMAL
+//   weish10/11, OR30x100: dual improves but they still time out.
+// Primal bounds unchanged everywhere, and the instances that GAIN from the
+// lambda bounds (interKP-400-100-4-3, interKP-500-100-1-2) keep bit-identical
+// dual bounds -- this only ever keeps the better of two candidate cuts, so it
+// cannot lose ground. HBS_CUT_TILT_BESTOF=0 restores the old blind behaviour.
 static bool tiltBestOf() {
   static bool v = [] {
     const char* p = std::getenv("HBS_CUT_TILT_BESTOF");
-    return p ? std::atoi(p) != 0 : false;
+    return p ? std::atoi(p) != 0 : true;
   }();
   return v;
 }
