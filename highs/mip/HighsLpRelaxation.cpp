@@ -305,21 +305,23 @@ void HighsLpRelaxation::loadModel() {
   // presolved-space copies from orig_model_ in runMipPresolve, and a sub-MIP
   // must not use them at all (its incumbent is only a LOCAL bound).
   //
-  // EXCEPT the SD template, which is deliberately preserved. It rode into
-  // sub-MIPs before it moved into bilevel_ (it was a loose HighsLp field that
-  // nothing here cleared), and dropping it now would be a silent behaviour
-  // change smuggled in under a refactor. It is also SOUND to keep, unlike its
-  // neighbours: the template encodes a strong-duality inequality valid at
-  // every bilevel-feasible point of the ORIGINAL model, so it stays valid on
-  // a bounds-restricted sub-MIP -- whereas sd_capbound depends on a GLOBAL
-  // incumbent that a sub-MIP does not have. Whether carrying it is
-  // WORTHWHILE is a separate, measurable question; this line only refuses to
-  // answer it by accident.
-  {
-    HighsLp::HighsSdTemplate keep_sd = std::move(lpmodel.bilevel_.sd_template);
-    lpmodel.bilevel_.clear();
-    lpmodel.bilevel_.sd_template = std::move(keep_sd);
-  }
+  // This includes the SD template. It DID ride into sub-MIPs before it moved
+  // into bilevel_ (as a loose HighsLp field nothing here cleared), so that was
+  // preserved through the migration rather than dropped silently -- and then
+  // measured. The carry is unreachable: the template and sub-MIPs cannot
+  // coexist.
+  //   * A template exists only on the lazy-SD path, which registers
+  //     complementarity pairs -- and complementarityPresent() disables EVERY
+  //     primal heuristic wholesale (HighsPrimalHeuristics.cpp), which is where
+  //     sub-MIPs come from. Measured: max sub-MIP depth 0, and 0 sub-MIP
+  //     separator calls across clique / xuLarge / general / 2AP05.
+  //   * Sub-MIPs do run under HBS_SD_EXACT, which drops complementarity --
+  //     but that mode also SKIPS the lazy-SD setup entirely
+  //     (solver.hpp: `else if (!problem_.sd_exact_mode() && lz_mode != 0)`),
+  //     so no template is installed. Measured: depth 8, zero SD activity.
+  // Clearing is also the safe direction if that gating ever changes: a
+  // sub-MIP that does not separate SD cuts is weaker, never wrong.
+  lpmodel.bilevel_.clear();
   HighsInt num_col = lpmodel.num_col_;
   lpsolver.clearSolver();
   lpsolver.clearModel();

@@ -49,6 +49,13 @@ struct SdProjStats {
   // be so it never cuts off a reachable win". If this stays small across
   // families, the latch is not a gamble.
   std::atomic<long> max_lps_to_win{0};
+  // How many calls (and cuts) came from inside a SUB-MIP. The SD template is
+  // deliberately carried into sub-MIPs by HighsLpRelaxation::loadModel --
+  // sound, since the inequality holds at every bilevel-feasible point of the
+  // original model, unlike sd_capbound which needs a global incumbent. But
+  // whether that is WORTH anything was never measured. If these stay zero the
+  // carry is dead weight and the save/restore should be deleted.
+  std::atomic<long> submip_calls{0}, submip_cuts{0};
   const bool enabled = std::getenv("HIGHS_SD_PROJ_STATS") != nullptr;
   ~SdProjStats() {
     if (enabled && calls.load())
@@ -56,11 +63,12 @@ struct SdProjStats {
                    "[sd-proj] calls %ld root-cuts %ld node-cuts %ld "
                    "already-satisfied %ld invalid %ld refine-lps %ld "
                    "refine-wins %ld retracted %ld refine-latched %ld "
-                   "max-lps-to-win %ld\n",
+                   "max-lps-to-win %ld submip-calls %ld submip-cuts %ld\n",
                    calls.load(), root_cuts.load(), node_cuts.load(),
                    satisfied.load(), invalid.load(), refine_lps.load(),
                    refine_wins.load(), retracted.load(),
-                   refine_latched.load(), max_lps_to_win.load());
+                   refine_latched.load(), max_lps_to_win.load(),
+                   submip_calls.load(), submip_cuts.load());
   }
 };
 static SdProjStats sdstats;
@@ -254,6 +262,7 @@ void HighsSdProjectedCuts::separateLpSolution(
       return;
   }
   ++sdstats.calls;
+  if (mip.submip) ++sdstats.submip_calls;
 
   const HighsDomain& dom = mip.mipdata_->getDomain();
   if ((HighsInt)dom.col_lower_.size() < numCol) return;
@@ -1009,11 +1018,13 @@ void HighsSdProjectedCuts::separateLpSolution(
       mip.mipdata_->sd_pending_obj_ = lpRelaxation.getObjective();
     }
     ++sdstats.root_cuts;
+    if (mip.submip) ++sdstats.submip_cuts;
     ++mip.mipdata_->sd_cuts_since_gain_;
   } else {
     lpRelaxation.addLocalCut(inds.data(), vals.data(),
                              static_cast<HighsInt>(inds.size()), rhs);
     ++sdstats.node_cuts;
+    if (mip.submip) ++sdstats.submip_cuts;
     ++mip.mipdata_->sd_cuts_since_gain_;
   }
   }  // channel loop
