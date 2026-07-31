@@ -1556,6 +1556,17 @@ namespace highs::bilevel
                                           kv.substr(eq + 1));
                 pos = comma + 1;
               }
+            // Re-assert the index-safety settings AFTER the experiment hook.
+            // These modes publish RAW column indices that nothing remaps, so
+            // a presolved or restarted model would have the separator read
+            // unrelated columns and emit plausible-looking but wrong rows --
+            // a silent wrong-answer path, not a crash. HBS_HIGHS_OPTS is a
+            // debugging knob and must not be able to re-enable them.
+            if (presolve_forced_off_)
+              {
+                ::highs::bilevel::util::hgs_set_string_option(model_, "presolve", "off");
+                ::highs::bilevel::util::hgs_set_bool_option(model_, "mip_allow_restart", false);
+              }
           }
         // Diagnostic oracle: load a reference solution (first NumVars values of
         // a correct solve) as a MIP start.  If HiGHS accepts it, the optimum is
