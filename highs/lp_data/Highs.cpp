@@ -3308,6 +3308,7 @@ HighsStatus Highs::clearComplementarityData() {
   model_.lp_.product_triples_.clear();
   model_.lp_.seeded_cuts_.clear();
   model_.lp_.sd_template_ = HighsLp::HighsSdTemplate();
+  model_.lp_.bilevel_.clear();
   return HighsStatus::kOk;
 }
 

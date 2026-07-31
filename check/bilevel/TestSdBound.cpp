@@ -112,7 +112,7 @@ namespace
   // the McCormick u_v/y_v terms replaced by the NUMERIC (1 - assignment)
   // factor since the leader is fixed here, not a decision variable.
   Real
-  solve_dual(const InstanceData& data, const Consensus& S, const std::vector<int>& M,
+  solve_dual(const InstanceData& data, const Consensus& S, const std::vector<double>& M,
              const std::vector<Index>& leader_cols, const std::vector<double>& assignment,
              bool apply_M)
   {
@@ -198,7 +198,20 @@ main(int argc, char** argv)
   check(S.ok, "instance matches the strict inter-fire structural fingerprint");
   if (!S.ok) return failures ? 1 : 0;
 
-  const std::vector<int> M = highs::bilevel::core::gated_network::reachability_bounds(S);
+  std::vector<double> M = highs::bilevel::core::gated_network::reachability_bounds(S);
+  // TIGHTNESS PROBE (HBS_SDTEST_MCAP=<int>): clamp every M_v to a uniform
+  // cap and re-run the validity samples. The certified bound M_v = |R(v)|
+  // is only known to be VALID; nobody has measured how loose it is. Binary
+  // searching the smallest cap that still passes tells us the true dual
+  // requirement -- and the LP floor of the SD block behaves like
+  // n - Phi*M, so the gap between the true requirement and |R(v)| is
+  // exactly the headroom available to the whole M avenue.
+  if (const char* mc = std::getenv("HBS_SDTEST_MCAP"))
+    {
+      const int cap = std::atoi(mc);
+      for (double& m : M) m = std::min(m, (double) cap);
+      std::printf("[mcap] all M_v clamped to <= %d\n", cap);
+    }
   const Real Phi = highs::bilevel::core::gated_network::find_leader_budget_row(data, S);
   check(Phi >= 0, "leader budget row (sum y <= Phi) located");
   if (Phi < 0) return failures ? 1 : 0;
@@ -208,6 +221,47 @@ main(int argc, char** argv)
     if (S.node_cap_row[v] >= 0 &&
         std::find(leader_cols.begin(), leader_cols.end(), S.node_y[v]) == leader_cols.end())
       leader_cols.push_back(S.node_y[v]);
+
+  // PAYOFF PROBE (HBS_SDTEST_ZPAYOFF=<incumbent Z>). The SD block is
+  // neutralisable at the root exactly when the leader can buy off every
+  // McCormick term within its budget: hiding one unit of h_v costs
+  // 1/M_v of budget, so the block is vacuous iff sum_v 1/M_v <= Phi.
+  // Print that sum for the certified M_v = |R(v)| against the capacity
+  // bound at a given incumbent Z, which is the whole case for switching.
+  if (const char* zs = std::getenv("HBS_SDTEST_ZPAYOFF"))
+    {
+      const Real Z = std::atof(zs);
+      const Index ul_row = data.ul_num_primal_constraints;
+      Real Lambda_val = 0;
+      for (int k = 0; k < data.b.num_nonzeros(); ++k)
+        if (data.b.index(k) == ul_row + S.budget_row) Lambda_val = data.b.value(k);
+      if (Lambda_val <= 0) Lambda_val = 1;
+      Real inv_old = 0, inv_new = 0;
+      std::vector<double> newM;
+      for (Index v = 0; v < (Index) S.node_col.size(); ++v)
+        {
+          if (S.node_cap_row[v] < 0) continue;
+          int outdeg = 0;
+          for (const auto& nb : S.adj[v])
+            {
+              const int w = nb.first;
+              const auto& e = S.edges[nb.second];
+              const bool arc_into_w = (w == e.u) ? e.into_u : e.into_v;
+              if (arc_into_w) ++outdeg;
+            }
+          const Real capv =
+            std::min<Real>(M[v], 1.0 + Z * std::max(Real(outdeg) / Lambda_val, Real(1)));
+          inv_old += 1.0 / std::max(1.0, M[v]);
+          inv_new += 1.0 / std::max(Real(1), capv);
+          newM.push_back(capv);
+        }
+      std::sort(newM.begin(), newM.end());
+      const double mx = *std::max_element(M.begin(), M.end());
+      std::printf("[payoff] Z=%.4f Lambda=%.0f Phi=%.0f | old M: max=%.0f sum(1/M)=%.3f"
+                  " | new M: min=%.2f med=%.2f max=%.2f sum(1/M)=%.3f | vacuous_if_sum<=Phi\n",
+                  Z, Lambda_val, Phi, mx, inv_old,
+                  newM.front(), newM[newM.size() / 2], newM.back(), inv_new);
+    }
 
   std::mt19937 rng(12345);  // fixed seed: reproducible across runs
   std::uniform_int_distribution<int> pick_count(0, (int) std::min<Real>(Phi, leader_cols.size()));
@@ -232,8 +286,59 @@ main(int argc, char** argv)
         }
 
       const Real primal_val = solve_primal(data, leader_cols, assignment);
-      const Real dual_val_M = solve_dual(data, S, M, leader_cols, assignment, /*apply_M=*/true);
-      const Real dual_val_noM = solve_dual(data, S, M, leader_cols, assignment, /*apply_M=*/false);
+
+      // CAPACITY-BOUND PROBE (HBS_SDTEST_CAPBOUND=1). The certified
+      // M_v = |R(v)| is the connected-component size, which on these
+      // (symmetric) graphs is the whole component -- large enough that the
+      // McCormick block is neutralisable at the root. The follower dual's
+      // flow structure gives a phi-aware alternative:
+      //     h_v <= 1 + phi(y) * max(deg+(v)/Lambda, 1)
+      // (h_v <= 1 + out_v; each out-arc q_vw <= in_w <= p + t_w; and
+      // Lambda*p + sum_j t_j <= phi(y) at optimality). This is the
+      // PER-SAMPLE, cutoff-free form -- phi(y) is the sample's own primal
+      // value -- so it is directly falsifiable here, unlike the
+      // incumbent-cutoff version which is only optimality-valid.
+      std::vector<double> M_sample = M;
+      if (std::getenv("HBS_SDTEST_CAPBOUND"))
+        {
+          // Read Lambda through the SAME quantity production uses --
+          // Consensus::budget (floor of the rhs, capped) -- not the raw rhs,
+          // so probe and production test the same expression.
+          Real Lambda_val = (S.budget > 0) ? Real(S.budget) : Real(1);
+          for (Index v = 0; v < (Index) S.node_col.size(); ++v)
+            {
+              if (S.node_cap_row[v] < 0) continue;
+              // out-degree of v: neighbours w with an arc v -> w
+              int outdeg = 0;
+              for (const auto& nb : S.adj[v])
+                {
+                  const int w = nb.first;
+                  const auto& e = S.edges[nb.second];
+                  const bool arc_into_w = (w == e.u) ? e.into_u : e.into_v;
+                  if (arc_into_w) ++outdeg;
+                }
+              // HBS_SDTEST_CAPSCALE scales the bound for the mutation check:
+              // a deliberately-too-tight bound MUST produce failures, else
+              // this probe is not binding and a "pass" means nothing.
+              static const Real scale = [] {
+                const char* s = std::getenv("HBS_SDTEST_CAPSCALE");
+                return s ? std::atof(s) : 1.0;
+              }();
+              // Constant is the node's follower weight w_v, matching the
+              // production formula (a_v's stationarity rhs), not 1.
+              const Real w_v = (v < (Index) S.node_w.size()) ? S.node_w[v] : Real(1);
+              const Real cap =
+                scale * (w_v + primal_val * std::max(Real(outdeg) / Lambda_val, Real(1)));
+              // No rounding: M_sample is real-valued, and rounding UP would
+              // validate a strictly LOOSER bound than production applies --
+              // if the true dual requirement fell in (cap, ceil(cap)] the
+              // probe would pass while the shipped bound cuts off optima.
+              M_sample[v] = std::min(M_sample[v], cap);
+            }
+        }
+
+      const Real dual_val_M = solve_dual(data, S, M_sample, leader_cols, assignment, /*apply_M=*/true);
+      const Real dual_val_noM = solve_dual(data, S, M_sample, leader_cols, assignment, /*apply_M=*/false);
 
       check(near(primal_val, dual_val_M),
             "sample " + std::to_string(s) + " (k=" + std::to_string(k) +

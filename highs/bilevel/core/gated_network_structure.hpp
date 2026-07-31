@@ -367,10 +367,20 @@ namespace highs::bilevel
 
       // -----------------------------------------------------------------
       // Analytic dual bound for the cap-row multiplier h_v (lambda of the
-      // row a_v + y_p <= 1): M_v = |R(v)|, R(v) = the forward-reachable set
-      // of v (including v) over the DIRECTED arc graph induced by the edge
-      // rows (a_head <= a_tail + x_gate, i.e. the directed arc runs
-      // tail -> head).
+      // row a_v + y_p <= 1): M_v = W(R(v)) = sum of the OBJECTIVE WEIGHTS
+      // over R(v), the forward-reachable set of v (including v) over the
+      // DIRECTED arc graph induced by the edge rows (a_head <= a_tail +
+      // x_gate, i.e. the directed arc runs tail -> head).
+      //
+      // WEIGHTS, NOT A COUNT. The domination argument below charges the
+      // OBJECTIVE loss sum_{w in R(v)} w_w, and detect() accepts any
+      // dl[c] > eps as a node weight (there is no w == 1 check). Returning
+      // a plain |R(v)| therefore UNDER-estimates M_v on any instance
+      // carrying a weight above 1, and an under-estimated M_v silently cuts
+      // off bilevel-feasible points through the McCormick row in
+      // add_exact_sd_row(). Every inter-fire instance shipped today has
+      // w == 1, which is why a count happened to be correct; that is a
+      // property of the current benchmark set, not of the derivation.
       //
       // Validity: h_v <= M corresponds to a primal elastic s_v >= 0 on the
       // relaxed cap row a_v <= 1 - y_v + s_v with an M*s_v penalty in a
@@ -382,26 +392,27 @@ namespace highs::bilevel
       // s_v never violates an edge row a_w <= a_{tail(w)} + x_gate for
       // tail(w) in R(v), and cap/budget rows only upper-bound a_w, never
       // require it to be large. The reduction touches exactly R(v), so the
-      // penalty is dominated by M_v = |R(v)| (worst case every reachable
-      // node loses a full unit) -- hence M_v = |R(v)| is a valid upper bound
-      // on h_v at SOME optimal dual solution, for every y in the tree.
+      // penalty is dominated by M_v = W(R(v)) (worst case every reachable
+      // node loses a full unit of its own weight) -- hence M_v = W(R(v)) is
+      // a valid upper bound on h_v at SOME optimal dual solution, for every
+      // y in the tree.
       // -----------------------------------------------------------------
-      inline std::vector<int>
+      inline std::vector<double>
       reachability_bounds(const Consensus& S)
       {
         const int n = int(S.node_col.size());
-        std::vector<int> M(n, 0);
+        std::vector<double> M(n, 0.0);
         for (int s = 0; s < n; ++s)
           {
             std::vector<char> seen(n, 0);
             std::vector<int> stack{s};
             seen[s] = 1;
-            int count = 0;
+            double weight = 0.0;
             while (!stack.empty())
               {
                 const int u = stack.back();
                 stack.pop_back();
-                ++count;
+                weight += (u < int(S.node_w.size())) ? S.node_w[u] : 1.0;
                 for (const auto& nb : S.adj[u])
                   {
                     const int w = nb.first;
@@ -417,7 +428,7 @@ namespace highs::bilevel
                     stack.push_back(w);
                   }
               }
-            M[s] = count;  // includes v itself
+            M[s] = weight;  // includes v's own weight
           }
         return M;
       }

@@ -26,6 +26,7 @@
 #include "mip/HighsComplementarityCuts.h"
 #include "mip/HighsProductMcCormickCuts.h"
 #include "mip/HighsSdProjectedCuts.h"
+#include "mip/HighsSdCapBoundCuts.h"
 
 HighsSeparation::HighsSeparation(HighsMipWorker& mipworker)
     : mipworker_(mipworker) {
@@ -68,6 +69,13 @@ HighsSeparation::HighsSeparation(HighsMipWorker& mipworker)
   // presolve off (the separator guards with num_col equality).
   if (!mipsolver.orig_model_->sd_template_.links.empty())
     separators.emplace_back(new HighsSdProjectedCuts(mipsolver));
+  // Lazy capacity-bound tightening of the exact-SD McCormick rows: fires
+  // only once an incumbent exists and re-fires on each improvement, so it
+  // is inert until the primal side delivers. Self-gating on the published
+  // link data, which the bilevel wrapper fills only under
+  // HBS_SD_CAPBOUND_LAZY.
+  if (!mipsolver.model_->bilevel_.sd_capbound.links.empty())
+    separators.emplace_back(new HighsSdCapBoundCuts(mipsolver, mipworker));
 }
 
 void HighsSeparation::flushCutStats() {

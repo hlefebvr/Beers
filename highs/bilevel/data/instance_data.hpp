@@ -175,6 +175,11 @@ namespace highs::bilevel
         bool ll_obj_no_leader = false;
         bool zero_sum         = false;
         bool ok               = false;  // AND of the four conditions above
+        // The proportionality constant in du = ratio * dl, i.e.
+        // leader objective = ratio * phi(y) on the follower columns. Only
+        // meaningful when zero_sum; consumers that need to convert a LEADER
+        // objective value back into a follower value phi must divide by it.
+        Real ratio            = Real(0);
       };
 
       ZeroSumCertificate
@@ -208,6 +213,7 @@ namespace highs::bilevel
             else if (std::fabs(r - ratio) > Real(1e-9)) { cert.zero_sum = false; }
           }
         if (cert.zero_sum && ratio <= Real(0)) cert.zero_sum = false;
+        if (cert.zero_sum) cert.ratio = ratio;
         // Support must match in BOTH directions -- "du = ratio*dl" is a claim
         // about vectors. The loop above only checks that every du entry has a
         // proportional dl entry, so a follower variable the FOLLOWER weights

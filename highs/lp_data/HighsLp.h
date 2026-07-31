@@ -79,6 +79,97 @@ class HighsLp {
   };
   std::vector<HighsProductTriple> product_triples_;
 
+  // Bilevel annotations attached to this model.
+  //
+  // This struct is the intended home for ALL bilevel side-data that the MIP
+  // core consumes.  Today complementarity_pairs_, complementarity_row_pairs_,
+  // product_triples_ and sd_template_ sit loose on HighsLp above, accreted one
+  // field per feature; each carries its own index-space contract and its own
+  // (or missing) presolve-remap story, and they must be kept in sync
+  // separately.  Migrating them here is deliberately incremental -- they have
+  // ~235 references across 25 files, so each moves in its own commit against a
+  // green tree.  New annotations start here so the pile stops growing.
+  //
+  // INDEX-SPACE CONTRACT.  Everything in here is expressed in THIS model's
+  // column/row space, not the original instance space (that is InstanceData's
+  // job, and it is a different space).  Nothing here is remapped by presolve
+  // yet EXCEPT where an explicit remap exists, in which case a caller may
+  // leave presolve on.  sd_capbound below has one
+  // (HighsMipSolverData::remapCapBoundLinks); anything added here without
+  // one must force presolve and restarts off -- see
+  // KktReformulation::run_mip().  The remap is the better long-run answer:
+  // push the data through the affine postsolve map each presolve round
+  // instead of refusing presolve.
+  // Per-McCormick-link data for LAZY capacity-bound tightening. The static
+  // McCormick row `u - h + M*y >= 0` is installed once with a globally
+  // valid M (the reachability bound). The capacity bound
+  //     M'(Z) = min(M_reach, 1 + Z * max(outdeg/Lambda, 1))
+  // is sharper but only OPTIMALITY-valid: it holds at every y with
+  // phi(y) <= Z. Since a real incumbent Z satisfies phi(y*) = OPT <= Z, at
+  // least one optimum survives, and everything it removes is worse than the
+  // incumbent. Because Z only improves, the separator can re-derive a
+  // smaller M' and emit a STRONGER row each time -- never mutating the
+  // installed one, whose validity is tied to the M it was built with.
+  // See HighsSdCapBoundCuts and core/dual_bound_provider.hpp.
+  struct HighsSdCapBoundLink {
+    HighsInt u_col = -1;
+    HighsInt h_col = -1;
+    HighsInt y_col = -1;
+    double m_installed = 0.0;  // the M actually in the static McCormick row
+    double outdeg = 0.0;       // out-degree of this link's node
+    // Follower objective weight w_v of this link's node. The bound's
+    // constant term is w_v, NOT 1: a_v's stationarity row reads
+    // h_v + in - out + mu_ub = w_v, so h_v <= w_v + out_v. Hardcoding 1
+    // under-estimates M_v on any instance with a weight above 1, and an
+    // under-estimated M_v cuts off bilevel-feasible points.
+    double node_w = 1.0;
+  };
+
+  struct HighsSdCapBoundData {
+    std::vector<HighsSdCapBoundLink> links;
+    double lambda = 1.0;  // follower budget row rhs
+    // leader objective = obj_ratio * phi(y) on the follower columns, from
+    // the zero-sum certificate. A consumer holding a LEADER objective value
+    // must divide by this to get the phi the bound is stated in.
+    double obj_ratio = 1.0;
+    // Column count of the model these indices were published against.
+    // A consumer whose model has a different width is looking at a
+    // presolved/derived copy in a DIFFERENT column space, where an
+    // in-range index silently addresses an unrelated column -- refuse.
+    // This is THE column-space guard, checked on both the raw and the
+    // remapped path: remapCapBoundLinks() overwrites it with the presolved
+    // width, so a consumer whose model width differs is looking at a
+    // foreign column space and must refuse.
+    HighsInt published_num_col = -1;
+    // numRestarts+1 of the presolve round that produced the mapping. A
+    // separator seeing a stale generation refuses to fire, since restarts
+    // re-derive the mapping from scratch.
+    HighsInt mapped_generation = -1;
+
+    bool empty() const { return links.empty(); }
+    void clear() {
+      links.clear();
+      lambda = 1.0;
+      obj_ratio = 1.0;
+      published_num_col = -1;
+      mapped_generation = -1;
+    }
+  };
+
+  struct HighsBilevelAnnotations {
+    // Populated only under HBS_SD_CAPBOUND_LAZY; empty otherwise.
+    HighsSdCapBoundData sd_capbound;
+
+    bool empty() const {
+      return sd_capbound.empty();
+    }
+    void clear() {
+      sd_capbound.clear();
+    }
+  };
+
+  HighsBilevelAnnotations bilevel_;
+
   // Strong-duality projected-cut template (z-free lazy SD separation).
   // The valid inequality  base'v + sum_i u_i*(expr_i . x) >= 0  is
   // linearized WITHOUT auxiliary z columns: a separator picks, per link and

@@ -918,14 +918,128 @@ namespace highs::bilevel
         if (e && std::atoi(e) == 0) return;
         if (!leader_binarization_certified()) return;
         if (!data_.zero_sum_interdiction_certificate().ok) return;
+        // HBS_SD_CAPBOUND=<Z>: build the STATIC McCormick rows with the
+        // capacity bound at a supplied incumbent objective Z instead of the
+        // reachability bound (see dual_bound_provider.hpp for the
+        // derivation and for why this is OPTIMALITY-valid, not globally
+        // valid). Z MUST be a genuine upper bound on the optimum -- an
+        // undershoot silently removes it. Unset (the default) keeps the
+        // globally-valid reachability bound, so this changes no existing run.
+        //
+        // EXPERIMENT KNOB ONLY -- this is not how the feature is meant to
+        // be used. No incumbent exists at BUILD time, and rather than stand
+        // up a second heuristic here just to invent one, the tightening is
+        // done by HighsSdCapBoundCuts during the search: it reads
+        // mipdata.upper_bound, which is exactly the incumbent the EXISTING
+        // heuristic stack (PADM, greedy, rounding, FJ) already produces, and
+        // re-emits a stronger row on every improvement. Measured: that lazy
+        // path alone closes 23 of 24 rndgraph-50/80 stems at 60s, versus
+        // 21 for this eager knob fed a hand-supplied Z.
+        double capbound_Z = -1.0;
+        if (const char* z = std::getenv("HBS_SD_CAPBOUND"))
+          capbound_Z = std::atof(z);
         auto provider =
-            ::highs::bilevel::core::select_reachability_provider(consensus());
+            capbound_Z > 0.0
+              ? ::highs::bilevel::core::select_capacity_provider(consensus(),
+                                                                 capbound_Z)
+              : ::highs::bilevel::core::select_reachability_provider(consensus());
         if (!provider->certified()) return;
+        if (capbound_Z > 0.0)
+          std::cout << "[sd-capbound] capacity bound active at Z=" << capbound_Z
+                    << "\n";
         const SdRowSpec spec = build_sd_row_spec(consensus());
         if (!spec.ok) return;  // spec cannot describe the whole lower level
         add_exact_sd_row(spec, *provider);
+        publish_capbound_links(consensus());
         binarize_linking_vars();
         sd_exact_mode_ = true;
+      }
+
+      // Publish the per-link data the LAZY capacity-bound separator needs
+      // (HighsSdCapBoundCuts). The static McCormick rows keep the globally
+      // valid reachability M; the separator re-derives the sharper
+      // phi-aware bound whenever the incumbent improves and adds a stronger
+      // row, which is what makes this work WITHOUT knowing an incumbent at
+      // build time (the limitation of the eager HBS_SD_CAPBOUND knob).
+      //
+      // HBS_SD_CAPBOUND_LAZY=1 enables; default off until measured.
+      void
+      publish_capbound_links(const gated_network::Consensus& S)
+      {
+        // DEFAULT ON. The gate chain below (sd_exact_mode_, the gated-network
+        // fingerprint, the zero-sum certificate, and the cu check) already
+        // restricts this to instances where the bound is provably valid, so
+        // flipping the default only affects instances it was designed for.
+        // HBS_SD_CAPBOUND_LAZY=0 disables.
+        const char* e = std::getenv("HBS_SD_CAPBOUND_LAZY");
+        if (e && std::atoi(e) == 0) return;
+
+        // The bound is stated in the FOLLOWER value phi(y), but the separator
+        // only sees the LEADER's MIP objective. Publishing the conversion is
+        // only safe when it is a pure positive scaling:
+        //   * leader objective = ratio * phi on the follower columns (the
+        //     zero-sum certificate's proportionality constant), and
+        //   * NO leader-variable objective terms (cu), since those add a
+        //     y-dependent amount the separator cannot subtract without
+        //     knowing the incumbent's leader part.
+        // Refuse otherwise -- an overstated phi only weakens the bound, but
+        // an understated one removes the optimum.
+        const auto& zs = data_.zero_sum_interdiction_certificate();
+        if (!zs.ok || !(zs.ratio > Real(0))) return;
+        if (data_.cu.num_nonzeros() != 0)
+          {
+            std::cout << "[sd-capbound-lazy] declined: leader objective has "
+                         "own (cu) terms, so the MIP objective is not a pure "
+                         "multiple of phi\n";
+            return;
+          }
+
+        const std::vector<double> reach =
+          gated_network::reachability_bounds(S);
+        const Index n_ll = data_.ll_num_primal_constraints;
+
+        std::vector<HighsLp::HighsSdCapBoundLink> links;
+        for (std::size_t v = 0; v < S.node_cap_row.size(); ++v)
+          {
+            const Index r = S.node_cap_row[v];
+            if (r < 0 || r >= n_ll) continue;
+            const SdExactLink& lk = sd_exact_links_by_row_[r];
+            if (lk.u_col < 0 || lk.x_col < 0) continue;
+
+            int outdeg = 0;
+            for (const auto& nb : S.adj[v])
+              {
+                const int w = nb.first;
+                const gated_network::Consensus::Edge& ed = S.edges[nb.second];
+                const bool arc_into_w = (w == ed.u) ? ed.into_u : ed.into_v;
+                if (arc_into_w) ++outdeg;
+              }
+
+            HighsLp::HighsSdCapBoundLink out;
+            out.u_col  = HighsInt(lk.u_col);
+            out.h_col  = HighsInt(first_dual_var_idx_ + r);
+            out.y_col  = HighsInt(lk.x_col);
+            // The M ACTUALLY installed in the static row, which under the
+            // eager HBS_SD_CAPBOUND knob is already tighter than reach[v].
+            // Publishing reach[v] would let the separator emit a row weaker
+            // than the model already has.
+            out.m_installed = (lk.M > Real(0)) ? double(lk.M) : reach[v];
+            out.outdeg  = double(outdeg);
+            out.node_w  = (v < S.node_w.size()) ? S.node_w[v] : 1.0;
+            links.push_back(out);
+          }
+        if (links.empty()) return;
+
+        auto& lp = const_cast<HighsLp&>(model_.getLp());
+        lp.bilevel_.sd_capbound.links  = links;
+        lp.bilevel_.sd_capbound.lambda =
+          (S.budget > 0) ? double(S.budget) : 1.0;
+        lp.bilevel_.sd_capbound.obj_ratio = double(zs.ratio);
+        lp.bilevel_.sd_capbound.published_num_col =
+          HighsInt(::highs::bilevel::util::hgs_num_vars(model_));
+        std::cout << "[sd-capbound-lazy] published " << links.size()
+                  << " links (Lambda=" << lp.bilevel_.sd_capbound.lambda
+                  << ")\n";
       }
 
       // Max-lambda OBBT LPs avoided because a closed-form bound already
@@ -1431,6 +1545,12 @@ namespace highs::bilevel
                               complementarity_cuts);
         if (const char* p = std::getenv("HBS_PRESOLVE"))
           ::highs::bilevel::util::hgs_set_string_option(model_, "presolve", std::string(p));
+        // NOTE: the capacity-bound links are deliberately NOT in this list.
+        // Its links are pushed through the affine postsolve map by
+        // HighsMipSolverData::remapCapBoundLinks() at every presolve round,
+        // so they stay valid under presolve AND restarts -- the same
+        // treatment the row-carried SD template gets. The modes below still
+        // publish raw, never-remapped indices and must keep both off.
         if (product_triples_registered_ || sd_template_legacy_installed_)
           {
             // product-link / legacy column-template indices are not
@@ -1440,8 +1560,10 @@ namespace highs::bilevel
             // tracking -- and do not take this branch.)
             ::highs::bilevel::util::hgs_set_string_option(model_, "presolve", "off");
             ::highs::bilevel::util::hgs_set_bool_option(model_, "mip_allow_restart", false);
+            presolve_forced_off_ = true;
             std::cout << "["
-                      << (sd_template_legacy_installed_ ? "lazy-sd" : "product-prop")
+                      << (sd_template_legacy_installed_ ? "lazy-sd"
+                          : "product-prop")
                       << "] presolve + restarts disabled\n";
           }
         // Diagnostic: enable HiGHS analysis clocks (bitmask, see
@@ -1464,6 +1586,17 @@ namespace highs::bilevel
                   ::highs::bilevel::util::hgs_set_string_option(model_, kv.substr(0, eq),
                                           kv.substr(eq + 1));
                 pos = comma + 1;
+              }
+            // Re-assert the index-safety settings AFTER the experiment hook.
+            // These modes publish RAW column indices that nothing remaps, so
+            // a presolved or restarted model would have the separator read
+            // unrelated columns and emit plausible-looking but wrong rows --
+            // a silent wrong-answer path, not a crash. HBS_HIGHS_OPTS is a
+            // debugging knob and must not be able to re-enable them.
+            if (presolve_forced_off_)
+              {
+                ::highs::bilevel::util::hgs_set_string_option(model_, "presolve", "off");
+                ::highs::bilevel::util::hgs_set_bool_option(model_, "mip_allow_restart", false);
               }
           }
         // Diagnostic oracle: load a reference solution (first NumVars values of
@@ -5824,6 +5957,7 @@ namespace highs::bilevel
       std::vector<double> lambda_derived_ub_;  // per LL row, -1 = none
       Count lambda_obbt_skipped_ = 0;          // max-lambda LPs avoided
       Count lambda_derived_count_ = 0;         // rows with a closed-form ub
+      bool presolve_forced_off_ = false;       // raw indices published: presolve/restarts unsafe
       gated_network::Consensus consensus_;
       bool consensus_computed_ = false;
 
