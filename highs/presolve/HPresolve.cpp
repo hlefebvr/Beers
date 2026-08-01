@@ -6821,12 +6821,20 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
   //   0 old behaviour.
   const int pairSafeMode = [] {
     const char* e = std::getenv("HBS_COMPL_PROBE_PAIRSAFE");
-    return e ? std::atoi(e) : 2;
+    return e ? std::atoi(e) : 3;
   }();
   const bool pairSafe =
       pairSafeMode == 1 ||
       (pairSafeMode == 2 && mipsolver && mipsolver->mipdata_ &&
        mipsolver->mipdata_->numRestarts > 0);
+  // Mode 3 (mechanism-based, round-independent): decline a zero pin on a
+  // member whose CURRENT upper bound is already FINITE.  Measured root cause:
+  // what hurts is not the pin's strength but that ub=0 KILLS the pair -- it is
+  // satisfied at every LP point, so it is never branched on and never yields a
+  // complementarity cut again.  A member still carrying +inf is exempt: pinning
+  // it is a genuine strengthening (weish10's single beneficial pin is exactly
+  // that case, and mode 1 loses it).
+  const bool pairSafeFinite = pairSafeMode == 3;
   HighsInt numPairSafeSkips = 0;
   const double timeStart = complTiming.enabled ? complTiming.now() : 0.0;
   struct TimeGuard {
@@ -7071,7 +7079,8 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
           (oldUb == kHighsInf && newUb != kHighsInf)) {
         // Pair-safe guard: skip a bound that would resolve a pair by pinning
         // a member at zero (see the note at the top of this function).
-        if (pairSafe && newUb <= eps && !colComplMember.empty() &&
+        if ((pairSafe || (pairSafeFinite && oldUb != kHighsInf)) &&
+            newUb <= eps && !colComplMember.empty() &&
             c < (HighsInt)colComplMember.size() && colComplMember[c] &&
             model->col_lower_[c] >= -eps) {
           ++numPairSafeSkips;
