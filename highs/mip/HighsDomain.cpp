@@ -2761,10 +2761,28 @@ bool HighsDomain::propagateProductTriples() {
                    (int)data.published_num_col);
     return false;
   }
-  // HIGHS_PRODUCT_PROP=0 disables (default on when triples are registered)
+  // DEFAULT OFF -- this propagation is UNSOUND and the default must not carry
+  // it. HIGHS_PRODUCT_PROP=1 opts in for investigation only.
+  //
+  // Demonstrated on general20-30-10-20-20-4 (-r lp-lp -R, HBS_PRODUCT_PROP=1),
+  // whose true optimum is 524.806826689 (established independently by the plain
+  // solver, proven, 4356 nodes):
+  //     propagation ON,  presolve ON  -> "Optimal" 525.505655878   WRONG
+  //     propagation ON,  presolve OFF -> 524.806826689             correct
+  //     propagation OFF, cuts ON      -> 524.806826689             correct
+  // So the McCormick separator is fine and this propagator is the unsound
+  // half. Presolve did not create the defect, it EXPOSED it: the tighter
+  // presolved bounds make a clamp bite that was previously inert, which is why
+  // the old presolve-off requirement hid this rather than fixing it.
+  //
+  // Root cause not yet established. The suspicion is that the triple asserts
+  // z = u*(a'x) as an IDENTITY while the model only bounds z through McCormick
+  // rows -- z is not pinned to the product, so clamping it to the product
+  // interval can cut off feasible points. If that is right, the fix is in what
+  // the propagator is allowed to assume, not in the index mapping.
   static const bool enabled = [] {
     const char* p = std::getenv("HIGHS_PRODUCT_PROP");
-    return !p || std::atoi(p) != 0;
+    return p && std::atoi(p) != 0;
   }();
   if (!enabled) return false;
 

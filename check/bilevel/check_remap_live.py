@@ -76,6 +76,22 @@ def run(solver, instance, time_limit, extra_env):
     env = dict(os.environ)
     env["HBS_PRODUCT_PROP"] = "1"
     env["HBS_PRODUCT_PROP_DEBUG"] = "1"
+    # Deliberately opt into the node-local propagator, which is DEFAULT OFF
+    # because it is currently unsound (see HighsDomain::propagateProductTriples
+    # -- it reports a wrong "proven optimal" on general20-30-10-20-20-4).
+    #
+    # This test is a MAPPING probe, not an endorsement of that propagator. It
+    # needs a consumer that demonstrably reads the remapped indices, and the
+    # propagator is the only one that does on any vendored instance: the
+    # McCormick separator alone leaves hp1.dat-100 and interdiction55-10
+    # solving at 0 nodes, where a mutation cannot move anything and the
+    # liveness assertion would be vacuous.
+    #
+    # If the propagator is fixed or removed, re-point this at whatever consumer
+    # then reads the mapping -- do NOT simply drop the assertion, or the remap
+    # goes back to being untested. The instance below is one where the
+    # propagator does return the correct optimum.
+    env["HIGHS_PRODUCT_PROP"] = "1"
     env.update(extra_env)
     cmd = [solver, "-i", instance, "-r", "lp-lp", "-R", "-t", str(time_limit)]
     proc = subprocess.run(cmd, env=env, stdout=subprocess.PIPE,
