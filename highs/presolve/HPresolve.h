@@ -135,6 +135,13 @@ class HPresolve {
   // partner to zero (fixed strictly positive).  Cleared on shrinkProblem,
   // where all remaining entries refer to pairs that were dropped anyway.
   std::unordered_map<HighsInt, double> complColFixValue;
+  // Set in removeRow when a complementarity row is deleted in a state that
+  // already satisfies its pair: dual pinned at zero, or residual identically
+  // zero (equality).  dropResolvedComplementarityPairs consults this instead
+  // of re-deriving the reason later, which does not work -- by release time a
+  // batch of reductions has run and the row's bounds no longer describe its
+  // state at deletion.
+  std::vector<uint8_t> complRowDeletedResolved;
 
   // For a complementarity row, its dual column (-1 otherwise).  A complementarity
   // row may be removed as redundant only once this dual is fixed to zero.

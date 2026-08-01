@@ -6749,8 +6749,13 @@ void HPresolve::dropResolvedComplementarityPairs() {
     const bool dual_pinned = complSideFixedAtZero(lam);
     const bool residual_zero = isEquation(row);
     const bool removed = rowDeleted[row];
+    // For a removed row the verdict was recorded at deletion time (2 = the
+    // row was still slack with an unpinned dual); anything else is sound.
+    const bool removed_unresolved =
+        removed && row < (HighsInt)complRowDeletedResolved.size() &&
+        complRowDeletedResolved[row] == 2;
     if (dual_pinned || residual_zero || removed) {
-      if (removed && !dual_pinned && !residual_zero)
+      if (removed_unresolved)
         highsLogUser(options->log_options, HighsLogType::kWarning,
                      "complementarity row pair (row %d, dual col %d) released "
                      "because the row was removed while its residual could "
@@ -8402,6 +8407,22 @@ void HPresolve::fixColToZero(HighsPostsolveStack& postsolve_stack,
 }
 
 void HPresolve::removeRow(HighsInt row) {
+  // Record WHY a complementarity row is being deleted, while the answer is
+  // still knowable.  dropResolvedComplementarityPairs cannot re-derive it: it
+  // runs after a batch of reductions, by which point the row's bounds no
+  // longer describe its state here.  (Measured on co-100_0_100: re-deriving at
+  // release time reported 7 relaxing releases where zero rows were actually
+  // deleted in that state.)
+  if (hasComplementarity() && isComplRow(row)) {
+    if (complRowDeletedResolved.size() < static_cast<size_t>(model->num_row_))
+      complRowDeletedResolved.resize(model->num_row_, 0);
+    const HighsInt lam = rowComplDual[row];
+    const bool dual_pinned =
+        lam >= 0 && model->col_upper_[lam] <= primal_feastol;
+    complRowDeletedResolved[row] =
+        (dual_pinned || isEquation(row)) ? uint8_t{1} : uint8_t{2};
+  }
+
   assert(row >= 0);
   assert(static_cast<size_t>(row) < rowroot.size());
   // first mark the row as logically deleted, so that it is not register as
