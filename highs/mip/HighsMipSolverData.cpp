@@ -2860,21 +2860,21 @@ void HighsMipSolverData::remapComplementarityPairs() {
           ++row_kept;
         }
       } else {
-        // Row removed (redundant, dual already fixed) or dual column removed:
-        // in both cases the dual lower-level column is fixed to 0.
-        // HPresolve::checkRowRedundant guarantees a complementarity row is
-        // only removed once its dual is pinned at zero; if the dual survives
-        // unfixed the model just lost a complementarity constraint -- shout,
-        // because the resulting "optimum" can be arbitrarily wrong.
-        if (pl >= 0 && presolvedModel.col_upper_[pl] > eps) {
-          highsLogUser(mipsolver.options_mip_->log_options,
-                       HighsLogType::kWarning,
-                       "complementarity row pair (row %d, dual col %d) "
-                       "dropped by presolve while its dual is not fixed; "
-                       "model may be relaxed\n",
-                       (int)row, (int)lam);
-          ++row_dual_fixed;
-        } else if (pl >= 0) {
+        // Row and/or dual column gone.  There used to be a "model may be
+        // relaxed" warning here, keyed on the dual not being pinned at zero.
+        // It could not do its job: a row legitimately pinned to an EQUALITY
+        // has residual identically zero, so the pair holds for any dual value
+        // and the dual is correctly still positive -- but once the row is gone
+        // its bounds cannot be inspected, so the equality case is
+        // indistinguishable from a genuine relaxation here.  It therefore
+        // fired on sound reductions (305 times on co-100_0_100, and on
+        // weish10/weish11 where row 16 was pinned to [1,1] and then deleted).
+        //
+        // The check now lives in HPresolve::dropResolvedComplementarityPairs,
+        // which sees all three release reasons at the moment of release and
+        // warns only for the case that actually relaxes the model.  What is
+        // left here is bookkeeping.
+        if (pl >= 0) {
           // Dual column survives and is pinned at zero: verified.
           ++row_dual_fixed;
         } else {

@@ -6730,10 +6730,33 @@ void HPresolve::dropResolvedComplementarityPairs() {
   for (size_t k = 0; k < rowPairs.size();) {
     const HighsInt row = rowPairs[k].first;
     const HighsInt lam = rowPairs[k].second;
-    // Resolved when the dual is pinned at zero, when the row was removed
-    // (rowPresolve only allows that once the dual is fixed to zero), or when
-    // the row is an equality (residual identically zero).
-    if (complSideFixedAtZero(lam) || rowDeleted[row] || isEquation(row)) {
+    // Resolved when the dual is pinned at zero, when the row is an equality
+    // (residual identically zero, so the pair holds for ANY dual value), or
+    // when the row was removed -- rowPresolve only allows that once the dual
+    // is pinned, so a removal that is neither of the first two is the one
+    // case that would actually relax the model.
+    //
+    // The three reasons are distinguished HERE because this is the only place
+    // that can tell them apart.  removeRow leaves row_lower_/row_upper_ intact
+    // (it marks the row deleted and unlinks the nonzeros), so isEquation still
+    // reads the bounds the row had when it was removed.  Once presolve has
+    // finished and the row is gone from the reduced model, that information is
+    // unrecoverable -- which is why the post-hoc check in
+    // HighsMipSolverData::remapComplementarityPairs cannot make this call and
+    // used to warn on every equality-pinned release (305 false alarms on
+    // co-100_0_100, and one on weish10/weish11 where row 16 was legitimately
+    // pinned to [1,1] and then deleted).
+    const bool dual_pinned = complSideFixedAtZero(lam);
+    const bool residual_zero = isEquation(row);
+    const bool removed = rowDeleted[row];
+    if (dual_pinned || residual_zero || removed) {
+      if (removed && !dual_pinned && !residual_zero)
+        highsLogUser(options->log_options, HighsLogType::kWarning,
+                     "complementarity row pair (row %d, dual col %d) released "
+                     "because the row was removed while its residual could "
+                     "still be positive and its dual is not pinned at zero; "
+                     "model may be relaxed\n",
+                     (int)row, (int)lam);
       rowPairs[k] = rowPairs.back();
       rowPairs.pop_back();
       anyReleased = true;
