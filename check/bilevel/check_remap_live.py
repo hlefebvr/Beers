@@ -48,6 +48,10 @@ import subprocess
 import sys
 
 REF_TOL = 1e-4
+
+# Number regex that handles negative exponents; the naive "(-?[\d.eE+]+)"
+# captures "1.5e" out of "1.5e-10" and then float() raises.
+NUM = r"([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)"
 REF_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                         "reference_optima.txt")
 
@@ -86,7 +90,7 @@ def parse_nodes(out):
 
 
 def parse_objective(out):
-    m = re.search(r"^\s*Primal bound\s+(-?[\d.eE+]+)", out, re.MULTILINE)
+    m = re.search(r"^\s*Primal bound\s+" + NUM, out, re.MULTILINE)
     return float(m.group(1)) if m else None
 
 

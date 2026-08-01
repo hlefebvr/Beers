@@ -308,8 +308,7 @@ void HighsLpRelaxation::loadModel() {
   // This includes the SD template. It DID ride into sub-MIPs before it moved
   // into bilevel_ (as a loose HighsLp field nothing here cleared), so that was
   // preserved through the migration rather than dropped silently -- and then
-  // measured. The carry is unreachable: the template and sub-MIPs cannot
-  // coexist.
+  // measured. No path was found on which the template and sub-MIPs coexist:
   //   * A template exists only on the lazy-SD path, which registers
   //     complementarity pairs -- and complementarityPresent() disables EVERY
   //     primal heuristic wholesale (HighsPrimalHeuristics.cpp), which is where
@@ -319,8 +318,19 @@ void HighsLpRelaxation::loadModel() {
   //     but that mode also SKIPS the lazy-SD setup entirely
   //     (solver.hpp: `else if (!problem_.sd_exact_mode() && lz_mode != 0)`),
   //     so no template is installed. Measured: depth 8, zero SD activity.
-  // Clearing is also the safe direction if that gating ever changes: a
-  // sub-MIP that does not separate SD cuts is weaker, never wrong.
+  // This is MEASURED, not proved. Leg (b) is structural, but leg (a) leans on
+  // the pairs staying registered, and presolve DOES release pairs
+  // (remapComplementarityPairs drops a pair whose side did not survive -- on
+  // OR30x100-0.75_4.dat-0, 100 of 200 column pairs are released). If every
+  // column AND row pair were ever released while a template was installed,
+  // complementarityPresent() would go false, heuristics would switch on, and
+  // sub-MIPs would appear. Not observed -- that instance still keeps 100
+  // column and 100 row pairs -- but not excluded either.
+  //
+  // Clearing is the safe direction if that ever happens: a sub-MIP that does
+  // not separate SD cuts is weaker, never wrong. And the submip_calls /
+  // submip_cuts counters added alongside this make the case detectable rather
+  // than silent, which is why they stay.
   lpmodel.bilevel_.clear();
   HighsInt num_col = lpmodel.num_col_;
   lpsolver.clearSolver();

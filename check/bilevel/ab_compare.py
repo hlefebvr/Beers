@@ -51,6 +51,10 @@ import sys
 
 OBJ_TOL = 1e-6
 
+# A number, INCLUDING a negative exponent. The naive "(-?[\d.eE+]+)" omits the
+# minus inside the class, so "1.5e-10" captures "1.5e" and float() raises.
+NUM = r"([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)"
+
 
 def parse(out):
     def grab(pat, cast=str):
@@ -58,8 +62,8 @@ def parse(out):
         return cast(m.group(1)) if m else None
     return {
         "status": grab(r"^\s*Status\s+(.+?)\s*$"),
-        "primal": grab(r"^\s*Primal bound\s+(-?[\d.eE+]+)", float),
-        "dual": grab(r"^\s*Dual bound\s+(-?[\d.eE+]+)", float),
+        "primal": grab(r"^\s*Primal bound\s+" + NUM, float),
+        "dual": grab(r"^\s*Dual bound\s+" + NUM, float),
         "nodes": grab(r"^\s*Nodes\s+(\d+)", int),
     }
 
@@ -73,7 +77,14 @@ def run(binary, stem, time_limit, extra):
     except subprocess.TimeoutExpired:
         return {"status": "HARD-TIMEOUT", "primal": None, "dual": None,
                 "nodes": None}
-    return parse(p.stdout)
+    r = parse(p.stdout)
+    # A crash must not masquerade as "no data". Without this a segfault parses
+    # to all-None on BOTH sides, compares equal, and lands in the harmless
+    # no-verdict bucket -- the harness would report a segfaulting build as
+    # nothing to see.
+    if p.returncode != 0:
+        r["status"] = "EXIT-%d" % p.returncode
+    return r
 
 
 def close(a, b):
@@ -107,7 +118,14 @@ def main():
         sb, sn = rb["status"], rn["status"]
 
         if sb == "Optimal" and sn == "Optimal":
-            if close(rb["primal"], rn["primal"]):
+            if rb["primal"] is None or rn["primal"] is None:
+                # Claimed optimal but no parsable objective -> the output shape
+                # changed under us. Refuse to guess; a silent skip here would
+                # quietly shrink the corpus the verdict rests on.
+                real.append(name)
+                print("UNPARSABLE %-42s optimal but no objective parsed "
+                      "(base=%r new=%r)" % (name, rb["primal"], rn["primal"]))
+            elif close(rb["primal"], rn["primal"]):
                 agree.append(name)
                 print("AGREE      %-42s optimal %.9g" % (name, rb["primal"]))
             else:
@@ -122,15 +140,20 @@ def main():
                 note = "  dual %.6g vs %.6g (soft)" % (rb["dual"], rn["dual"])
             print("NO-VERDICT %-42s both %-20s%s" % (name, sb, note))
         else:
-            # Status differs. Before blaming the change, find out whether the
-            # BASELINE is even stable against itself on this instance.
-            seen = {sb}
+            # Status differs. Before blaming the change, find out whether
+            # EITHER build is stable against itself on this instance. Re-running
+            # only the baseline would call it REAL whenever the NEW build is the
+            # unstable one -- the same false-positive, just relocated.
+            seen_b, seen_n = {sb}, {sn}
             for _ in range(max(0, a.repeat - 1)):
-                seen.add(run(a.base, stem, a.time_limit, extra)["status"])
-            if len(seen) > 1:
+                seen_b.add(run(a.base, stem, a.time_limit, extra)["status"])
+                seen_n.add(run(a.new, stem, a.time_limit, extra)["status"])
+            if len(seen_b) > 1 or len(seen_n) > 1:
                 unstable.append(name)
-                print("UNSTABLE   %-42s baseline alone gives %s -- cannot "
-                      "indict the change" % (name, "/".join(sorted(seen))))
+                print("UNSTABLE   %-42s base gives %s, new gives %s over %d "
+                      "runs -- neither can indict the other"
+                      % (name, "/".join(sorted(seen_b)),
+                         "/".join(sorted(seen_n)), a.repeat))
             else:
                 real.append(name)
                 print("STATUS     %-42s base %s  new %s   <-- REAL "
