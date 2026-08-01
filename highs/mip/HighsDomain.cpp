@@ -2947,14 +2947,14 @@ bool HighsDomain::propagateComplementarity() {
     // no incumbent in 100k+ nodes on general20-20-10-20-20-4 with the old
     // masks 3/7); requiring the margin to dominate 10x the row inf-norm
     // times feastol makes the certificate robust.
-    double row_scale = 1.0;
-    {
-      const auto& ARstart = mipsolver->mipdata_->ARstart_;
-      const auto& ARvalue = mipsolver->mipdata_->ARvalue_;
-      if (row + 1 < (HighsInt)ARstart.size())
-        for (HighsInt k = ARstart[row]; k < ARstart[row + 1]; ++k)
-          row_scale = std::max(row_scale, std::abs(ARvalue[k]));
-    }
+    // The row inf-norm is already maintained per model as maxAbsRowCoef;
+    // rescanning the row here repeated that work on every one of the ~1e6
+    // propagate() calls.  Same value by construction, and the max(1.0, .)
+    // floor is kept so the margin is unchanged for rows whose norm is < 1.
+    const auto& maxAbsRowCoef = mipsolver->mipdata_->maxAbsRowCoef;
+    const double row_scale = row < (HighsInt)maxAbsRowCoef.size()
+                                 ? std::max(1.0, maxAbsRowCoef[row])
+                                 : 1.0;
     const double margin = feastol * std::max(1.0, 10.0 * row_scale);
     const bool nonbinding = s_sign > 0
                                 ? getMaxActivity(row) < ru - margin
