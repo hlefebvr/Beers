@@ -66,9 +66,26 @@ remapped — see the audit below.
      76/77 for the capacity bound, 25/25 for the product links.
    * **Enforce the round trip, do not assert it.** Release builds are
      `-DNDEBUG`, so an `assert` is compiled out of exactly the builds that run
-     the benchmarks. `remapProductTriples()` checks `orig_col[pc] == oc` inline
-     and drops on mismatch. `remapCapBoundLinks()` still uses a bare `assert`
-     and is therefore unchecked in Release — worth tightening.
+     the benchmarks — it could never catch the bug it was written for. Both
+     `remapProductTriples()` and `remapCapBoundLinks()` now check
+     `orig_col[pc] == oc` inline and DROP on mismatch, which they can afford
+     because dropping is sound for both.
+
+   * **Copy the struct, then overwrite only the index-bearing fields.**
+     Naming the carried-over fields one by one is how `remapCapBoundLinks()`
+     silently lost `obj_ratio` when that field was added later: the remap kept
+     compiling, and the omission surfaced only as a wrong bound (see the audit
+     record). `dst = src; dst.<indexfield>.clear();` makes a newly added field
+     carry by default, so forgetting one stops being expressible.
+
+     `remapSdTemplate()` deliberately does NOT use this idiom, and the
+     asymmetry is the point: it carries index-bearing data in
+     `base_index`/`base_value`, `links`, `col_links` AND `pair_links`, several
+     conditionally dropped when their transform fails. Copying first would
+     leave ORIGINAL-space data in place on the failure path — trading a
+     missing-scalar bug for a stale-index bug, which is strictly worse. Use
+     copy-then-overwrite only where the index-bearing fields are few and
+     unconditionally rebuilt.
 
 3. **Decide whether dropping one item is sound**, *before* designing the
    fallback. It is for the capacity bound (each link independently strengthens a
