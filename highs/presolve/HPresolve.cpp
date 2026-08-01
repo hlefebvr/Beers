@@ -6791,6 +6791,43 @@ void HPresolve::dropResolvedComplementarityPairs() {
 HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
   numCommits = 0;
   const double eps = primal_feastol;
+  // Pair-safe guard.  commitIntersection below may pin a complementarity
+  // MEMBER at zero.  That RESOLVES the pair: releaseResolvedComplementarityPairs
+  // drops it, both members lose colComplMember protection, and the generic
+  // reductions then substitute away the KKT rows they live in.
+  //
+  // The deduction itself is sound -- it is the union of the two probe
+  // branches, and it does not cut off the optimum (verified on
+  // OR30x100-0.75_4.dat-0 and OR30x250-0.75_2.dat-50: after every restart
+  // presolve the model still admits the known optimum; no bound, row or pair
+  // is violated).  It is nevertheless catastrophic there.  With the derived
+  // lambda upper bounds in place (derive_and_apply_lambda_bounds, default on)
+  // the FIRST RESTART presolve resolves 100 of the 200 column pairs; the
+  // model goes 600 -> 400 cols / 330 -> 230 rows / 300 -> 200 pairs, and the
+  // search then makes no progress at all:
+  //   OR30x100  dual 2193 after 1.45M nodes / 300s   vs  optimal, 2441 nodes, 0.7s
+  //   OR30x250  dual  745 after  834k nodes / 300s   vs  optimal, 12288 nodes, 7.4s
+  // (the "vs" column is this guard on).  Without the lambda bounds probing
+  // resolves nothing here and the instances solve, which is why the
+  // regression only shows up together with them.  Declining a valid
+  // tightening is always sound, so the guard is safe by construction.
+  //
+  // HBS_COMPL_PROBE_PAIRSAFE:
+  //   2 (default) decline only on RESTART presolve rounds -- that is where
+  //     the damage was measured, and the root pass has already banked its
+  //     non-resolving tightenings by then;
+  //   1 decline always -- also fixes the two instances but costs
+  //     weish10.dat-100 30960 -> 74138 nodes, hence not the default;
+  //   0 old behaviour.
+  const int pairSafeMode = [] {
+    const char* e = std::getenv("HBS_COMPL_PROBE_PAIRSAFE");
+    return e ? std::atoi(e) : 2;
+  }();
+  const bool pairSafe =
+      pairSafeMode == 1 ||
+      (pairSafeMode == 2 && mipsolver && mipsolver->mipdata_ &&
+       mipsolver->mipdata_->numRestarts > 0);
+  HighsInt numPairSafeSkips = 0;
   const double timeStart = complTiming.enabled ? complTiming.now() : 0.0;
   struct TimeGuard {
     double start;
@@ -7032,6 +7069,14 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
       const double oldLb = model->col_lower_[c];
       if (newUb < oldUb - std::max(1000.0 * eps, 1e-3 * std::fabs(oldUb)) ||
           (oldUb == kHighsInf && newUb != kHighsInf)) {
+        // Pair-safe guard: skip a bound that would resolve a pair by pinning
+        // a member at zero (see the note at the top of this function).
+        if (pairSafe && newUb <= eps && !colComplMember.empty() &&
+            c < (HighsInt)colComplMember.size() && colComplMember[c] &&
+            model->col_lower_[c] >= -eps) {
+          ++numPairSafeSkips;
+          continue;
+        }
         HPRESOLVE_CHECKED_CALL(changeColUpper(c, newUb));
         ++numCommits;
       }
@@ -7142,6 +7187,10 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
       break;
   }
 
+  if (numPairSafeSkips)
+    highsLogDev(options->log_options, HighsLogType::kInfo,
+                "Complementarity probing declined %d pair-resolving "
+                "fixings (pair-safe)\n", (int)numPairSafeSkips);
   return Result::kOk;
 }
 
