@@ -47,9 +47,14 @@ by `val`. The "do not fix class 1" rule does not cover that code; see item 1.
 
 ## Audit findings
 
-Ordered by severity. Items 2-4 FIXED (`propagation-hardening` branch, see each
-item). Item 1 PARTIALLY FIXED -- one sub-case remains open by design, see
-below.
+Ordered by severity. Item 1 PARTIALLY FIXED (`propagation-hardening` branch)
+-- one sub-case remains open by design, see below. Items 2-4 as they apply to
+`propagateProductTriples` are OPEN AGAIN: a corrected, review-verified fix was
+built, then found during re-validation to reliably trigger a hang in stock
+HiGHS's own simplex code, and was reverted -- see item 2 for the full story
+and why this is recorded as a candidate fix, not abandoned. Item 4 as it
+applies to `propagateComplementarity` IS fixed and shipped (it was never
+implicated in the hang).
 
 1. **`HPresolve::complementarityBoundTighten` -- same defect, PERMANENT
    fixings. PARTIALLY FIXED.** `HPresolve.cpp:6159`, `eps = primal_feastol` at
@@ -71,20 +76,26 @@ below.
    candidate -- same "widen at the source" shape as item 2, so the
    class-1-style bare-`eps` comparisons at `:6485-6501` stay correct because
    the certificate they read now already carries the margin), and the
-   row-pairs NONBINDING test (`:6549-6559`, the exact `getSumUpper/Lower` +
-   `scratchRowAct*` formula already shipped and validated at the node level in
-   `HighsDomain::propagateComplementarity`, copied verbatim rather than
-   re-derived): `ru - margin` / `rl + margin` in place of bare `eps`.
-   **Deliberately NOT fixed, two gaps:**
+   row-pairs NONBINDING test's TRACKED half only (`:6607,6613`, the exact
+   `getSumUpper/Lower` formula already shipped and validated at the node
+   level in `HighsDomain::propagateComplementarity`, copied verbatim rather
+   than re-derived): `ru - margin` / `rl + margin` in place of bare `eps`.
+   **Deliberately NOT fixed, three gaps, all found or confirmed by an
+   independent Fable-model review of the first version of this commit:**
    (a) the scratch floor `lb = max(lb, scratchLb[col])` /
-   `ub = min(ub, scratchUb[col])` inside `freshImpliedBounds`. `scratchLb`/
-   `scratchUb` are the output of up to `complFbbtRounds()` rounds of chained
-   propagation through DIFFERENT rows each round, and this is exactly the
-   recurrence the dead-ends section below already found has no fixpoint.
-   There is no derived error bound to apply there; inventing one would be an
-   unverified fix of the kind this document exists to prevent.
+   `ub = min(ub, scratchUb[col])` inside `freshImpliedBounds`, AND (same
+   underlying quantity, an inconsistency the review caught) the row-pairs
+   NONBINDING test's SCRATCH half (`scratchRowActHi`/`scratchRowActLo`,
+   `:6609,6615`) -- a first version of this fix gave the scratch half the
+   same `rowScale(row)` margin as the tracked half, which is unsound: both
+   read `scratchActHi/Lo`, the output of up to `complFbbtRounds()` rounds of
+   chained propagation through DIFFERENT rows each round (the recurrence the
+   dead-ends section below found has no fixpoint), and a SINGLE row's scale
+   cannot bound multi-row chained error. Both are left at bare `eps` -- an
+   honest open gap, not a margin that looks rigorous but launders an
+   underivable error.
    (b) the row-pairs PIN-ACTIVE test's `getSumLowerOrig`/`getSumUpperOrig`/
-   `scratchRowAct*` OR-clause (`:6576-6591`) is left at its ORIGINAL bare
+   `scratchRowAct*` OR-clause (`:6653-6674`) is left at its ORIGINAL bare
    `eps`. A first attempt margined it the same way as nonbinding and was
    WRONG: caught in review before shipping (see the new rule below) --
    pin-active proves a near-EQUALITY claim against the row's OWN bound, not a
@@ -96,6 +107,23 @@ below.
    instances that matter; `lb_l > eps`, the other and more general reason to
    pin (dual provably positive), is already hardened via the
    `freshImpliedBounds` fix above, so this gap is narrower than it looks.
+   (c) NEWLY FOUND by the review, not fixed: the tracked half's OWN inputs
+   are not as clean as the node-level analogy assumes. `impliedRowBounds`'s
+   `implVarUpper`/`implVarLower` per column (consulted inside
+   `getSumUpper`/`getSumLower`) are populated by `checkImpliedBound`
+   (`:849-898`) as `(rowBnd - residualAct)/val` with NO outward margin at
+   all -- only a minimum-improvement gate, not an error allowance -- and
+   that margin, if one existed, would need to be scaled by the SOURCE row
+   feeding that particular column's implied bound, which can differ from
+   `rowScale(row)` (the CURRENT complementarity row's own scale). This is
+   stock, non-bilevel-specific HiGHS presolve infrastructure used far beyond
+   this function, so fixing it here is out of scope; it means the "copied
+   verbatim from an already-validated node-level formula" argument for the
+   tracked half is weaker than it looks, because the node-level formula's
+   inputs (`col_lower_`/`col_upper_`, propagation outputs this session
+   worked to margin properly) and presolve's `implVarUpper`/`implVarLower`
+   are not actually the same quality of input. Tracked here rather than
+   silently trusted.
    **Validation:** `ctest -j1` (34/34); the three named repro instances plus
    `bmilplib_310_10` bit-identical to baseline (objective and node count) at
    pure defaults, single-threaded; a 24-instance stratified sample from
@@ -117,40 +145,94 @@ below.
    benchmark in progress) and remains the outstanding follow-up before this
    fix should be trusted at the same level as the rest of the audit.
 
-2. **No directed rounding in `propagateProductTriples`. FIXED.**
+2. **No directed rounding in `propagateProductTriples`. FIX BUILT, VERIFIED
+   SOUND, THEN REVERTED -- a validated hang, not a validated fix, is what
+   shipped here. Read this before touching the function again.**
    `HighsDomain.cpp` ~2836-2848 accepted an improvement of `> margin` and then
    applied exactly `zub`/`zlb`, un-relaxed. Standard practice is to round
    derived bounds OUTWARD so a tightening is never tighter than mathematically
    valid. There is in-repo precedent doing it correctly: the OBBT path relaxes
    every refined bound by `1e-9*(1+|v|)` at the source
    (`kkt_reformulation.hpp:128-153`), added after a razor-tight bound cut off
-   the true optimum on `miblp_20_20_50`. Fixed: applies `zub + margin_ub` /
-   `zlb - margin_lb` (folded into the same change as item 3, since the margin
-   itself changed shape).
+   the true optimum on `miblp_20_20_50`.
+   **Attempt 1** widened only the nominal winning corner by its own
+   sensitivity and was about to ship, then an independent Fable-model review
+   found it unsound: when `u` and the expression `e` both straddle zero, the
+   error-widened box's true extremum can land at a DIFFERENT corner than the
+   nominal argmax/argmin, and that corner's own (potentially far larger)
+   sensitivity was never consulted -- re-derived by hand and confirmed with a
+   concrete counterexample (`ulo=-1e6, uhi=10, elo~-1e-4, ehi=10`: nominal
+   winner ~100, but the losing corner's true widened value reaches ~100099,
+   ~900000x past attempt 1's margined bound of ~110).
+   **Attempt 2** (the mathematically correct fix, and the one worth reviving):
+   widen `u` and `e` FIRST by their respective errors (`err_e =
+   feastol*L1(expr)`, the same per-column-feastol-amplified-by-coefficient
+   model item 3 calls for; `err_u = feastol`, a single structural variable
+   per the class-1 reasoning above), THEN take the standard 4-corner interval
+   product over the WIDENED box. This is the textbook-correct way to do
+   interval error propagation -- exact by construction over whatever box you
+   feed it, so it cannot miss a corner the way attempt 1 did. Re-verified
+   against attempt 1's counterexample by hand: correctly bounds the true
+   ~100099 value this time. `ctest` 34/34, the four named repro instances
+   bit-identical to baseline, and a 24-instance sweep all passed.
+   **Then, during a wider stress-test pass (5x and then 3x repeated
+   invocations, motivated by residual caution after the attempt-1 near-miss),
+   attempt 2 was found to reliably (5/5, then 3/3 with explicit `-j 1`,
+   ruling out threading as the mechanism) HANG** when this experimental,
+   DEFAULT-OFF propagator (`HIGHS_PRODUCT_PROP=1`) runs together with
+   `HBS_PRODUCT_PROP_DEBUG=1` -- the only place that exact combination
+   occurs is the `hbs_remap_live_product` ctest, which is why the earlier
+   34/34 pass did not catch it (that run predates the stress-testing that
+   found this). Root-caused with `gdb` on the live, hung process (`ptrace`
+   works on gdb's own child even under `yama/ptrace_scope=1`): the stall is
+   NOT in this function's own fixpoint loop at all -- the backtrace shows it
+   stuck deep inside STOCK HiGHS's simplex code,
+   `HEkkDual::assessPossiblyDualUnbounded` ->
+   `HEkk::proofOfPrimalInfeasibility` -> `HighsSparseMatrix::
+   productTransposeQuad`, i.e. computing a Farkas-type infeasibility
+   certificate for one specific LP relaxation. A magnitude cap on the applied
+   bound (refuse to apply a finite tightening past `1e10`, on the theory that
+   an astronomically large finite bound is exactly the kind of numerically
+   hostile output this document warns about) was tried and did NOT fix it --
+   diagnostic prints of every tightening near the hang showed nothing more
+   extreme than a legitimate ~8.7e6, ruling out "an extreme applied value" as
+   the mechanism. The likelier explanation, by analogy with the
+   compl-cut-globalization-bug precedent (a different propagator that
+   "merely perturbed the search into a basis" where an unrelated, pre-existing
+   bug fired): attempt 2's slightly different bound VALUES (not their
+   magnitude, their exact numeric content) reshape which LP relaxation gets
+   solved at some node into one that trips a pre-existing weakness in stock
+   HiGHS's own Farkas-certificate routine. That routine is core, non-bilevel
+   simplex code; diagnosing a stock-HiGHS internals bug is out of scope for
+   this document. Since the propagator is DEFAULT OFF, reverting attempt 2
+   entirely (back to the pre-session code, verbatim) costs nothing in shipped
+   behavior while eliminating a real, reproducible hang.
+   **State left in the tree:** the ORIGINAL, un-widened, un-margined-correctly
+   implementation, unchanged from before this document's audit. Attempt 2's
+   full text is preserved in this branch's git history (the commit that
+   introduced it, before the revert commit) for whoever picks this up next --
+   the fix is sound and worth re-landing, but ONLY after either (a) isolating
+   and fixing the stock-HiGHS `proofOfPrimalInfeasibility` weakness it
+   exposes, or (b) confirming on a wider, dedicated stress-testing pass
+   (ideally on an unshared machine, so machine-load confounds are eliminated)
+   that the hang is narrower than it appeared here.
 
-3. **Product-clamp margin is relative to the wrong quantity. FIXED.** Same
-   site used `10*feastol*max(1,|zub|)`, but the error in `zub` is
-   `|u|*err(ehi) + |ehi|*err(u)` -- driven by the expression's coefficients,
-   not by `|zub|`. Fixed: the corner of the interval-product that realizes
-   `zub`/`zlb` is now tracked explicitly, and its margin is
-   `10*max(feastol, |u_corner|*feastol*L1(expr) + |e_corner|*feastol)`, where
-   `L1(expr)` is the expression's coefficient L1-norm (the sum of per-column
-   feastol errors amplified by their coefficients -- the same amplification
-   this document's intro derives for row activities generally; `u` is a
-   single structural variable, so its own error is bare feastol, matching the
-   class-1 reasoning above). A corner with an unbounded factor is skipped
-   rather than margined, since no finite error bound is available for it.
+3. **Product-clamp margin is relative to the wrong quantity. Same status as
+   item 2** (folded into the same fix, reverted together, same reason).
 
-4. **No dynamism guard on either propagator. FIXED.** Neither refused a
-   numerically hostile row/expression the way `HighsProductMcCormickCuts` does
-   (`HIGHS_PRODUCT_CUT_DYN`, 1e8). Refusing rows with extreme `max/min |a|` is
-   the standard big-M defence. Fixed: `propagateProductTriples` refuses a
-   triple whose expression coefficients exceed dynamism `HIGHS_PRODUCT_PROP_DYN`
-   (default 1e8); `propagateComplementarity`'s row-pairs classes 2/4 refuse a
-   row exceeding `HIGHS_COMPL_PROP_DYN` (default 1e8), using a new
+4. **No dynamism guard on either propagator. FIXED for `propagateComplementarity`; NOT shipped for `propagateProductTriples` (reverted with item 2).**
+   Neither refused a numerically hostile row/expression the way
+   `HighsProductMcCormickCuts` does (`HIGHS_PRODUCT_CUT_DYN`, 1e8). Refusing
+   rows with extreme `max/min |a|` is the standard big-M defence.
+   `propagateComplementarity`'s row-pairs classes 2/4 now refuse a row
+   exceeding dynamism `HIGHS_COMPL_PROP_DYN` (default 1e8), using a new
    `HighsMipSolverData::minAbsRowCoef` tracked alongside the existing
    `maxAbsRowCoef` (no row rescan -- same discipline as the row-pairs margin,
-   which already learned that lesson once at `HighsDomain.cpp:2989`).
+   which already learned that lesson once at `HighsDomain.cpp:2989`). This
+   half is shipped and validated: it was never implicated in the hang (the
+   hang reproduces via `propagateProductTriples`/`-R`, a completely different
+   code path from the row-pairs loop this guards). The `propagateProductTriples`
+   half of this item was part of attempt 2 above and was reverted with it.
 
 5. **Inference reasons forfeited.** All fork deductions pass
    `Reason::unspecified()`. Traced: `kUnknown` is treated like `kBranching` in

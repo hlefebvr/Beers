@@ -6593,26 +6593,41 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
       // the tracked state is blind to).  With K=0 only the former apply --
       // the old behaviour.
       //
-      // Both are a row activity compared against a row bound -- the same
-      // shape as the node-level twin in HighsDomain::propagateComplementarity
-      // -- so both get the same scale-aware margin (propagation_hardening.md
-      // item 1): a bare eps here chains with the column-pair deduction into
-      // excluding eps-complementary optima on big-M-coefficient rows exactly
-      // as it did at the node level, and unlike there this fixing is
-      // PERMANENT (cannot be backtracked).
+      // The TRACKED half is a plain row activity compared against a row
+      // bound -- the same shape as the node-level twin in
+      // HighsDomain::propagateComplementarity -- so it gets the same
+      // scale-aware margin (propagation_hardening.md item 1): a bare eps here
+      // chains with the column-pair deduction into excluding
+      // eps-complementary optima on big-M-coefficient rows exactly as it did
+      // at the node level, and unlike there this fixing is PERMANENT (cannot
+      // be backtracked).
+      //
+      // The SCRATCH half is deliberately left at bare `eps`, NOT given this
+      // margin (caught in review: an earlier version of this fix gave it the
+      // same margin and that was inconsistent with this function's own
+      // policy a few lines above in `freshImpliedBounds`, which explicitly
+      // declines to margin the scratch floor because `scratchActHi/Lo` are
+      // the output of up to `complFbbtRounds()` rounds of chained
+      // propagation through DIFFERENT rows -- the same recurrence the
+      // dead-ends section found has no fixpoint. `rowScale(row)`, a
+      // SINGLE row's coefficient scale, cannot bound multi-row chained
+      // error; using it here would launder that same underivable error
+      // through a margin that looks rigorous but is not. Left at bare `eps`
+      // for the same reason the scratch floor is: an honest open gap, not
+      // silently sound.
       const double margin = eps * std::max(1.0, 10.0 * rowScale(row));
       bool nonbinding = false;
       bool nonbindingScratch = false;
       if (ru != kHighsInf) {
         if (impliedRowBounds.getSumUpper(row) < ru - margin)
           nonbinding = true;  // <= row: max activity below the bound
-        else if (scratchRowActHi(row) < ru - margin)
+        else if (scratchRowActHi(row) < ru - eps)
           nonbinding = nonbindingScratch = true;
       }
       if (rl != -kHighsInf) {
         if (impliedRowBounds.getSumLower(row) > rl + margin)
           nonbinding = true;  // >= row: min activity above the bound
-        else if (scratchRowActLo(row) > rl + margin)
+        else if (scratchRowActLo(row) > rl + eps)
           nonbinding = nonbindingScratch = true;
       }
       if (nonbinding) {
