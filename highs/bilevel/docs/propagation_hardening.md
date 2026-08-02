@@ -48,13 +48,27 @@ by `val`. The "do not fix class 1" rule does not cover that code; see item 1.
 ## Audit findings
 
 Ordered by severity. Item 1 PARTIALLY FIXED (`propagation-hardening` branch)
--- one sub-case remains open by design, see below. Items 2-4 as they apply to
-`propagateProductTriples` are OPEN AGAIN: a corrected, review-verified fix was
-built, then found during re-validation to reliably trigger a hang in stock
-HiGHS's own simplex code, and was reverted -- see item 2 for the full story
-and why this is recorded as a candidate fix, not abandoned. Item 4 as it
-applies to `propagateComplementarity` IS fixed and shipped (it was never
-implicated in the hang).
+-- one sub-case remains open by design, see below. Items 2/3 as they apply to
+`propagateProductTriples` are OPEN, but the 2026-08-02 re-investigation and
+its same-day follow-up establish that THEY WERE NEVER THE PROBLEM: the hang
+that blocked them belongs to `HighsProductMcCormickCuts`, the fork's own
+separator, which the propagator's current over-tight bounds happen to mask by
+pre-empting every facet. Read item 2's follow-up table before touching either
+one. Item 4 IS fixed and shipped for BOTH propagators
+(`propagateComplementarity` already had it; `propagateProductTriples` gained
+it in the re-investigation, verified in isolation not to be implicated in the
+hang).
+
+**Item 0, implied by the above and now the highest-value open item: the
+product-link machinery contains a reproducible hang that is NOT in either
+propagator.** With links registered (`HBS_PRODUCT_PROP=1`) and the McCormick
+separator at its default-ON setting, `general20-20-10-20-20-4 -R -j 1` never
+terminates unless the product propagator is also on AND applying its
+(technically over-tight) bounds. Minimal repro, no propagator involved:
+`HBS_PRODUCT_PROP=1 build/bin/highs-bilevel -i <inst> -r lp-lp -R -t 60 -j 1`.
+Shipped defaults are not exposed (link registration is default off), but this
+is the blocking issue for ever turning that machinery on. See item 2's
+follow-up.
 
 1. **`HPresolve::complementarityBoundTighten` -- same defect, PERMANENT
    fixings. PARTIALLY FIXED.** `HPresolve.cpp:6159`, `eps = primal_feastol` at
@@ -217,20 +231,173 @@ implicated in the hang).
    only `HIGHS_PRODUCT_PROP=1`, registered nothing, and therefore tested
    nothing: a vacuous instrument, exactly what the first rule below warns
    about, committed by the same session that wrote the rule down.
-   **State left in the tree:** the ORIGINAL, un-widened, un-margined-correctly
-   implementation, unchanged from before this document's audit. Attempt 2's
-   full text is preserved in this branch's git history (the commit that
-   introduced it, before the revert commit) for whoever picks this up next --
-   the fix is sound and worth re-landing, but ONLY after either (a) isolating
-   and fixing the stock-HiGHS `proofOfPrimalInfeasibility` weakness it
-   exposes, or (b) confirming on a wider, dedicated stress-testing pass
-   (ideally on an unshared machine, so machine-load confounds are eliminated)
-   that the hang is narrower than it appeared here.
+   **State left in the tree at that point:** the ORIGINAL, un-widened,
+   un-margined-correctly implementation, unchanged from before this
+   document's audit.
+
+   **RE-INVESTIGATION, 2026-08-02, second session.** Two corrections to the
+   account above, then a new root-cause finding that changes the prognosis.
+
+   First, a documentation-accuracy correction: the claim that "attempt 2's
+   full text is preserved in this branch's git history" is WRONG. Direct
+   inspection of commit `629983c01` (the one `74295da9d` reverted) shows its
+   `propagateProductTriples` diff computes the UNWIDENED 4-corner product
+   first, finds the nominal argmax/argmin corner, and margins ONLY that
+   corner by its own sensitivity -- that is attempt 1's algorithm (the one an
+   independent review had proven unsound), not attempt 2's "widen the box
+   first" algorithm. So the specific code that was committed-then-reverted
+   was attempt 1, not attempt 2; attempt 2 genuinely never reached git (it
+   was validated by hand against the counterexample and, per the account
+   above, in an uncommitted working-tree state that stress-testing then
+   caught). This session re-implemented attempt 2 from its description here
+   to re-run the investigation on the actual intended algorithm.
+
+   Second, with a faithful attempt-2 re-implementation (widen `u`/`e` by
+   `err_u = feastol`, `err_e = feastol*L1(expr)` first, guard `std::isinf`
+   before subtracting/adding at the sentinel, THEN take the standard 4-corner
+   product over the widened box), the hang reproduces exactly as described:
+   deterministic, on `general20-20-10-20-20-4 -R -j 1`, confirmed via the
+   `[product-links] registered 10 ...` line so this is not the vacuous-run
+   failure mode the rules section warns about. `gdb` (six SIGINT samples over
+   ~24s of the hang, `gdb -batch -ex run -ex bt --args ...` in the background
+   then `kill -INT <gdb-pid>`) shows the stall is NOT parked on one
+   instruction: it cycles through repeated `HEkkDual` construction, `~HEkkDual`
+   destruction, `HEkk::computeDual`/`computePrimal`, and -- notably --
+   `HEkk::factorSolveError` immediately followed by `HEkk::rebuildRefactor`
+   (a genuine "the current factorization broke down, refactorize" recovery
+   path firing repeatedly), before eventually landing in
+   `HEkk::proofOfPrimalInfeasibility` -> `HEkk::getMaxAbsRowValue`. This is a
+   full, repeated LP-resolve cycle churning under real numerical trouble, not
+   a tight spin in one function.
+
+   Third, and this is the new result: **the hang has nothing to do with any
+   bound VALUE the fix computes.** A build that ran attempt 2's exact widened
+   arithmetic but declined to ever apply the result (an ablation flag that
+   `continue`s before the `changeBound` calls whenever the widened `zub`/`zlb`
+   exceeds a magnitude threshold) hung identically even with the threshold
+   set to `1e-7` -- verified via a per-application trace print that fired
+   ZERO times across the whole run, i.e. the propagator made no bound changes
+   at all in that configuration, with the item-4 dynamism guard also disabled
+   (`HIGHS_PRODUCT_PROP_DYN=1e300`) so it cannot have been declining anything
+   either. So a magnitude cap (already tried once, at `1e10`, and now also
+   ruled out far more aggressively) is not the fix, and neither is the
+   dynamism guard.
+
+   The decisive control: forcing the **ORIGINAL, completely unmodified**
+   `propagateProductTriples` implementation (attempt2 flag off, zero
+   fix-specific code involved, byte-for-byte the algorithm this document had
+   already shipped) to skip its own `changeBound` calls -- via a `continue`
+   inserted right before the existing margin checks, touching nothing else --
+   reproduces the SAME deterministic hang, at the same node. Bisecting by
+   `z_col` (suppressing only the lower half of the affected product-result
+   columns, then only the upper half) left the run clean in BOTH halves
+   individually; only suppressing enough of them together reproduced the
+   hang. So this is not "one triple's tightening is load-bearing"; it is an
+   aggregate propagation-strength effect.
+
+   **Conclusion.** This specific instance's search (`general20-20-10-20-20-4`,
+   `-R`, `-j 1`) is only stable while it keeps receiving (most of) this
+   propagator's real tightenings AT THEIR CURRENT, NOT-RIGOROUSLY-MARGINED
+   STRENGTH. The currently-shipped bound is slightly tighter than
+   mathematically justified (that is precisely items 2/3's complaint), and on
+   this instance that extra, technically-unsound aggressiveness is an
+   ACCIDENTAL workaround for a separate, pre-existing fragility in stock
+   HiGHS's dual-simplex refactorization / Farkas-certificate path. Making the
+   deduction rigorous (attempt 2, or the even blunter "just apply fewer
+   tightenings") removes exactly the slack that happened to route the search
+   around that fragility. This is the same PATTERN the compl-cut-
+   globalization-bug precedent already established (a propagator perturbing
+   the trajectory into a pre-existing landmine) but a sharper and more
+   surprising instance of it: the perturbation here is a REDUCTION in
+   propagation strength, not a change in propagation direction or magnitude,
+   and it is a genuinely aggregate effect (bisection found no single
+   responsible triple). That means no local, propagator-side variant that
+   preserves the required soundness margin can be trusted not to trip this on
+   some instance -- there is no per-triple carve-out to reach for, because no
+   single triple was shown to be the cause. The two remaining honest paths
+   are (a) harden the stock `HEkk` refactorization/Farkas-proof path directly
+   (the `factorSolveError`/`rebuildRefactor` churn is a concrete, small lead
+   for whoever owns that code, but it is out of scope for this module), or
+   (b) add an outer time/iteration circuit breaker around a stalled node
+   LP-resolve so a hang degrades to a slow solve or a clean error instead of
+   never returning -- note `HighsLpRelaxation::run`'s existing
+   `resolve_on_error && allow_recovery_resolve_` recovery path (present for
+   `HighsStatus::kError` returns) never gets a chance to fire here, because
+   the hang never returns at all. Item 2/3 stay OPEN; do not re-attempt a
+   margin/rounding variant without first deciding which of (a)/(b) to pursue,
+   since bisection here argues a differently-tuned margin is exposed to the
+   same failure mode by the same mechanism.
+
+   **FOLLOW-UP, same day, and it LOCALISES THE CULPRIT TO OUR OWN CODE --
+   read this before acting on (a) or (b) above.** The re-investigation's
+   controls are all reproducible, but its conclusion stops one level short.
+   The propagator is not merely "an accidental workaround for a stock-HiGHS
+   fragility" -- the thing that actually hangs is
+   `HighsProductMcCormickCuts`, the fork's OWN separator
+   (`HIGHS_PRODUCT_CUTS`, **default ON**). Measured on
+   `general20-20-10-20-20-4 -R -j 1`, `HBS_PRODUCT_PROP=1` throughout so the
+   links are registered:
+
+   | propagator | product cuts | result |
+   |---|---|---|
+   | ON, applying | default (1e8) | Optimal, 1428 nodes, 0.46s |
+   | **OFF** | default (1e8) | **HANGS** (2/2) |
+   | ON, applications skipped | default (1e8) | **HANGS** |
+   | **OFF** | `HIGHS_PRODUCT_CUTS=0` | Optimal, 1534 nodes, 0.46s |
+   | ON, applications skipped | `HIGHS_PRODUCT_CUTS=0` | Optimal, 1534 nodes |
+
+   The propagator does not need to be involved AT ALL: row 2 has it disabled
+   entirely and still hangs. Turning the SEPARATOR off fixes it in every
+   configuration. So this was never a propagator bug, and items 2/3 are not
+   the guilty party -- they were only ever the thing that stopped masking it.
+
+   The masking mechanism, confirmed by cut counts: in the healthy
+   propagator-applying configuration the separator emits **0 Product
+   McCormick cuts (88 calls)**. The propagator's `z` tightenings make the
+   McCormick facets non-violated, so there is nothing to separate. Remove or
+   loosen those tightenings and `z` stays wide, facets become violated, the
+   separator emits them, and the LP that results drives stock dual simplex
+   into the `factorSolveError`/`rebuildRefactor` churn the re-investigation
+   backtraced. That is why a REDUCTION in propagation strength -- of any
+   kind, by any margin formula -- triggers it, and why bisection found no
+   single responsible triple: the relevant quantity is "how many facets
+   become violated", which is aggregate by nature.
+
+   `HIGHS_PRODUCT_CUT_DYN` sweep in the minimal repro (propagator OFF):
+   1e8 HANG, 1e7 HANG, 1e6 HANG, 1e5 clean, 3e4 clean, 1e4 clean. But at
+   every clean threshold the run emits **0 cuts and matches
+   `HIGHS_PRODUCT_CUTS=0` exactly (1534 nodes)** -- i.e. on this instance
+   every facet the separator would emit has dynamism above 1e5, so tightening
+   the guard does not filter bad facets from good ones, it just disables the
+   separator. The instance's own matrix range is `[1e0, 1e5]`, so that
+   dynamism is inherent, not manufactured. **Do not "fix" this by lowering
+   the `HIGHS_PRODUCT_CUT_DYN` default and calling it a filter; measure the
+   cut count before believing any such change retains separator strength.**
+
+   Revised next step, replacing (a)/(b): characterise the facets the
+   separator emits in the hanging configuration (`HBS_PRODUCT_PROP=1` alone,
+   which is the MINIMAL repro -- no propagator needed, so it is much easier
+   to instrument than anything above). Are they valid? What is the actual
+   coefficient structure that wrecks the basis? This is fork code we own in
+   `highs/mip/HighsProductMcCormickCuts.cpp`, roughly 200 lines, with an
+   `emitFacet` lambda that already computes the dynamism ratio and is the
+   obvious instrumentation point -- a far more tractable target than stock
+   `HEkk` internals, and it does not require touching items 2/3 at all.
+   Note the separator is default-ON but structurally inert unless links are
+   registered (`HBS_PRODUCT_PROP=1`, default off), so shipped defaults are
+   NOT exposed to this today -- but anything that turns link registration on
+   by default inherits this hang, which is now the single strongest argument
+   against defaulting the product-link machinery on.
 
 3. **Product-clamp margin is relative to the wrong quantity. Same status as
-   item 2** (folded into the same fix, reverted together, same reason).
+   item 2** (folded into the same fix; the 2026-08-02 re-investigation found
+   the same root cause applies to any variant that reduces this propagator's
+   current tightening strength, not specifically to this fix's margin
+   formula).
 
-4. **No dynamism guard on either propagator. FIXED for `propagateComplementarity`; NOT shipped for `propagateProductTriples` (reverted with item 2).**
+4. **No dynamism guard on either propagator. FIXED for BOTH `propagateComplementarity`
+   and `propagateProductTriples` (the latter added 2026-08-02, independent of
+   items 2/3).**
    Neither refused a numerically hostile row/expression the way
    `HighsProductMcCormickCuts` does (`HIGHS_PRODUCT_CUT_DYN`, 1e8). Refusing
    rows with extreme `max/min |a|` is the standard big-M defence.
@@ -241,8 +408,19 @@ implicated in the hang).
    which already learned that lesson once at `HighsDomain.cpp:2989`). This
    half is shipped and validated: it was never implicated in the hang (the
    hang reproduces via `propagateProductTriples`/`-R`, a completely different
-   code path from the row-pairs loop this guards). The `propagateProductTriples`
-   half of this item was part of attempt 2 above and was reverted with it.
+   code path from the row-pairs loop this guards).
+   `propagateProductTriples` now has the equivalent guard
+   (`HIGHS_PRODUCT_PROP_DYN`, default 1e8, same env var name as the row
+   version), landed SEPARATELY from items 2/3 after the 2026-08-02
+   re-investigation explicitly tested it in isolation: on the repro instance,
+   at both the default 1e8 threshold (never fires; `ctest` 34/34, repro
+   bit-identical at 1428 nodes) and a deliberately aggressive threshold of 10
+   (forces real refusals; still 1428 nodes, still no hang). It cannot
+   reproduce the item-2/3 failure mode by the mechanism found there, because
+   it only ever DECLINES a tightening -- it never adds slack to, or removes
+   strength from, a tightening that would otherwise have been applied at its
+   current (unmargined) value. This is the "dynamism guard alone is a
+   strictly-safe partial win" case the task considered, and it verified out.
 
 5. **Inference reasons forfeited.** All fork deductions pass
    `Reason::unspecified()`. Traced: `kUnknown` is treated like `kBranching` in
@@ -331,6 +509,26 @@ and one merged-blocked bad fix in a single session.
   from "which direction does this specific estimate's error need to be
   wrong in for a false positive," not from what a nearby, differently-shaped
   fix did.
+* **A doc claiming "the code is preserved in git history" is a claim to
+  VERIFY, not trust.** This document asserted attempt 2's full text was
+  preserved in the commit `74295da9d` reverted. It was not: that commit is
+  attempt 1's algorithm (single-corner margin), not attempt 2's (widen-the-
+  box-first). `git show <commit> -- <file>` and read the actual diff before
+  relying on a "it's in history" pointer, especially across a session
+  boundary where the claim was written by a different context than the one
+  reading it.
+* **When a fix's INPUTS are provably fine (widening only ever loosens a
+  bound) but a hang still reproduces, do not stop at "the values must be
+  steering the search wrong" -- test whether NO values at all (the
+  propagator made a complete no-op) reproduce it too.** Here, declining every
+  single tightening the fix would have applied (verified via a trace that
+  fired zero times) hung identically to the fix running normally. That
+  redirected the entire investigation: the mechanism was a LOSS of an
+  existing propagator's strength, not anything the new code introduced or
+  computed. Bisect by literally forcing the CURRENT, unmodified,
+  already-shipped code to no-op (one `continue`, nothing else touched)
+  before concluding a new fix's arithmetic is responsible for a hang it
+  reproduces.
 
 ## Dead ends -- do not re-walk
 
@@ -345,3 +543,26 @@ and one merged-blocked bad fix in a single session.
   the optimum away, verified over ~99k node evaluations.
 * Blaming the presolve index remap. The triples' identity holds exactly at the
   optimum in presolved space.
+* (2026-08-02) Capping the widened bound's applied MAGNITUDE, at 1e10, at 1e4,
+  at 1, and finally at 1e-7 (i.e. declining virtually every application).
+  None fixed the hang; the last makes the propagator a full no-op and still
+  hangs, which is what redirected the investigation (see the rule above).
+* (2026-08-02) Disabling the item-4 dynamism guard during the ablation
+  (`HIGHS_PRODUCT_PROP_DYN=1e300`) to rule it out as the mechanism -- still
+  hangs with it fully disabled, so it is not the guard either; separately,
+  item 4 alone (no widening at all) does NOT hang at any tested threshold.
+* (2026-08-02) Looking for a single load-bearing triple/`z_col` to carve out.
+  Bisected by suppressing the lower half and upper half of the affected
+  `z_col`s separately -- both halves individually left the run clean; only
+  the combined loss reproduced the hang. There is no single triple to
+  special-case around.
+* (2026-08-02) Pure CPU busywork (extra `sin()` calls, no logic or state
+  touched) as a stand-in for "does generic timing perturbation alone explain
+  it": up to 10,000 iterations/triple had zero effect (bit-identical 1428
+  nodes); 1,000,000 iterations/triple perturbed the trajectory but to a
+  DIFFERENT, still-fine outcome (1349 nodes), not the specific hang. Recorded
+  because it shows the search is timing-sensitive in general on this
+  instance, but that generic overhead is not a working stand-in for
+  characterizing THIS failure -- the decisive experiment was suppressing the
+  existing propagator's own applications directly (see above), not adding
+  unrelated work.

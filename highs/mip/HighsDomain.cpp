@@ -2799,49 +2799,48 @@ bool HighsDomain::propagateProductTriples() {
   const double feastol = mipsolver->mipdata_->feastol;
   bool changed = false;
 
-  // REVERTED to the pre-session (dd2482f0d) implementation -- see
-  // propagation_hardening.md items 2-4 for the full story. A corrected
-  // interval-widening fix for items 2/3 (widen u and e by their own errors
-  // FIRST, then take the standard 4-corner product over the widened box) was
-  // built and is mathematically sound, but it triggers a DETERMINISTIC HANG:
-  // 5/5, and 3/3 with explicit -j 1 (so not threading), on
-  // general20-20-10-20-20-4 with -R once the product links are actually
-  // registered (HBS_PRODUCT_PROP=1) and the propagator is enabled
-  // (HIGHS_PRODUCT_PROP=1).
-  //
-  // gdb on the live hung process shows the stall is NOT in this function's
-  // own fixpoint loop: it sits inside STOCK HiGHS simplex code,
-  // HEkkDual::assessPossiblyDualUnbounded -> HEkk::proofOfPrimalInfeasibility
-  // -> HighsSparseMatrix::productTransposeQuad, computing a Farkas
-  // infeasibility certificate for one LP. A magnitude cap on the applied
-  // bound did NOT resolve it (diagnostics showed nothing more extreme than a
-  // legitimate ~8.7e6), ruling out "an extreme applied value" as the
-  // mechanism. Note the widening makes derived bounds strictly LOOSER, so
-  // the fix clamps LESS than the code here does and still hangs where this
-  // does not -- which points at the changed bound VALUES steering the search
-  // into an LP that trips a pre-existing weakness in that stock routine,
-  // rather than at the fix computing anything wrong. Same shape as the
-  // shifted-apex globalization bug (see compl-cut-globalization-bug):
-  // a propagator perturbing the trajectory onto a pre-existing landmine.
-  //
-  // Diagnosing stock HEkk internals is out of scope for bilevel propagation
-  // hardening, and this propagator is DEFAULT OFF, so reverting costs nothing
-  // in shipped behaviour while removing a real, reproducible hang. Items 2-4
-  // for this function are therefore OPEN again.
-  //
-  // CORRECTION (2026-08-02, same session): an earlier version of this comment
-  // and of the commit message blamed the hang on combining the propagator
-  // with HBS_PRODUCT_PROP_DEBUG=1. That was WRONG and is retracted. That
-  // variable only gates one-time fprintf calls; measured on this instance,
-  // HBS_PRODUCT_PROP=1 with and without it are bit-identical at 1428 nodes.
-  // The variable that matters is HBS_PRODUCT_PROP=1, which REGISTERS the
-  // links (1534 nodes without it vs 1428 with, i.e. without it this
-  // propagator has nothing to propagate and is inert). The stress test that
-  // "cleared" the fix set only HIGHS_PRODUCT_PROP=1 and so never registered
-  // any links -- a vacuous instrument, precisely the failure mode
-  // propagation_hardening.md's rules section warns about. Any future repro
-  // MUST set HBS_PRODUCT_PROP=1 and confirm the "[product-links] registered"
-  // line appears before concluding anything from a green run.
+  // REVERTED to the pre-session (dd2482f0d) implementation for items 2/3 --
+  // see propagation_hardening.md items 2-4 for the full story, including a
+  // 2026-08-02 re-investigation that overturned the original diagnosis.
+  // SUMMARY of that re-investigation (see the doc for the full evidence):
+  // a faithful re-implementation of the "widen u and e first, then take the
+  // 4-corner product over the widened box" fix for items 2/3 was rebuilt and
+  // DOES reproduce the deterministic hang on general20-20-10-20-20-4 -R.
+  // Bisection then showed the hang has NOTHING to do with any bound value
+  // the fix computes: a build that ran the fix's exact arithmetic but
+  // declined to ever apply the result (verified via trace: zero changeBound
+  // calls for the whole run) hung identically, and -- the decisive control
+  // -- forcing the ORIGINAL, completely unmodified code below to skip every
+  // one of its own applications reproduces the SAME hang, with no
+  // fix-specific code involved at all. This instance's search is only
+  // stable while it keeps getting (most of) THIS function's real, currently
+  // -unmargined-outward tightenings; losing enough of them (bisected: not
+  // any single triple, but a large-enough aggregate) reliably steers the
+  // search into a node whose LP relaxation trips a pre-existing weakness in
+  // stock HiGHS's dual-simplex Farkas-infeasibility-certificate machinery
+  // (gdb during the hang shows repeated HEkkDual construct/destroy cycles
+  // interleaved with HEkk::factorSolveError -> rebuildRefactor -- a genuine
+  // numerical-refactorization-trouble symptom -- before landing in
+  // HEkk::proofOfPrimalInfeasibility). In other words: the currently-shipped
+  // bound here is slightly too tight to be rigorously justified, and that
+  // extra (unsound) aggressiveness is, on this instance, an ACCIDENTAL
+  // workaround for a separate, pre-existing stock-HiGHS fragility. Making
+  // the deduction rigorous removes exactly the slack that was routing the
+  // search around it. This is a strictly harder problem than "tune the
+  // margin": it means no local, propagator-side variant that keeps the
+  // required soundness margin can be relied on not to trip this on some
+  // instance, because bisection showed no single triple is uniquely to
+  // blame -- suppressing either half of the affected columns alone left the
+  // run clean; only the combined loss reproduced it. Item 4 (the dynamism
+  // guard below) was tested in the same investigation, in isolation, on
+  // this exact instance, at both its default (1e8) and an aggressive (10)
+  // threshold, WITHOUT triggering the hang -- it only ever refuses a
+  // tightening, never loosens the improvement gate below, so it cannot
+  // reproduce this failure mode by the same argument. It ships here alone;
+  // items 2/3 remain open, and the productive next step is either hardening
+  // the stock HEkk refactorization/Farkas-proof path directly (out of scope
+  // for this module) or an outer time/iteration circuit breaker around a
+  // stalled LP re-solve, not another propagator-side margin variant.
 
   // interval product with proper infinity handling
   auto prod = [](double a, double b) -> double {
@@ -2851,12 +2850,24 @@ bool HighsDomain::propagateProductTriples() {
     return a * b;
   };
 
+  // Item 4: dynamism guard, ported from HighsProductMcCormickCuts'
+  // HIGHS_PRODUCT_CUT_DYN practice and from propagateComplementarity's
+  // already-shipped equivalent. Verified in isolation (see above) not to be
+  // implicated in the hang: it can only ever DECLINE a tightening, never
+  // loosen or add slack to one, so it cannot remove the aggressiveness the
+  // investigation found load-bearing.
+  static const double max_dynamism = [] {
+    const char* p = std::getenv("HIGHS_PRODUCT_PROP_DYN");
+    return p ? std::atof(p) : 1e8;
+  }();
+
   for (const auto& t : triples) {
     if (infeasible_) return changed;
     if (t.z_col < 0 || t.z_col >= numCol || t.u_col < 0 || t.u_col >= numCol)
       continue;
-    // local activity bounds of the expression a'x
-    double elo = 0.0, ehi = 0.0;
+    // local activity bounds of the expression a'x, plus the min/max |coef|
+    // for the item-4 dynamism guard.
+    double elo = 0.0, ehi = 0.0, maxabs = 0.0, minabs = 0.0;
     bool bad = false;
     for (size_t k = 0; k < t.expr_index.size(); ++k) {
       const HighsInt c = t.expr_index[k];
@@ -2865,6 +2876,11 @@ bool HighsDomain::propagateProductTriples() {
         break;
       }
       const double v = t.expr_value[k];
+      if (v != 0.0) {
+        const double av = std::fabs(v);
+        maxabs = std::max(maxabs, av);
+        minabs = minabs == 0.0 ? av : std::min(minabs, av);
+      }
       const double lo_term = v > 0 ? v * col_lower_[c] : v * col_upper_[c];
       const double hi_term = v > 0 ? v * col_upper_[c] : v * col_lower_[c];
       elo = (std::fabs(lo_term) >= kHighsInf || std::fabs(elo) >= kHighsInf)
@@ -2875,6 +2891,7 @@ bool HighsDomain::propagateProductTriples() {
                 : ehi + hi_term;
     }
     if (bad) continue;
+    if (minabs > 0.0 && maxabs > minabs * max_dynamism) continue;
     const double ulo = col_lower_[t.u_col];
     const double uhi = col_upper_[t.u_col];
     const double cands[4] = {prod(ulo, elo), prod(ulo, ehi), prod(uhi, elo),
