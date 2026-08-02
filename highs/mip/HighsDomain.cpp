@@ -2761,25 +2761,34 @@ bool HighsDomain::propagateProductTriples() {
                    (int)data.published_num_col);
     return false;
   }
-  // DEFAULT OFF -- this propagation is UNSOUND and the default must not carry
-  // it. HIGHS_PRODUCT_PROP=1 opts in for investigation only.
+  // DEFAULT OFF -- on PERFORMANCE grounds, not correctness.
   //
-  // Demonstrated on general20-30-10-20-20-4 (-r lp-lp -R, HBS_PRODUCT_PROP=1),
-  // whose true optimum is 524.806826689 (established independently by the plain
-  // solver, proven, 4356 nodes):
-  //     propagation ON,  presolve ON  -> "Optimal" 525.505655878   WRONG
-  //     propagation ON,  presolve OFF -> 524.806826689             correct
-  //     propagation OFF, cuts ON      -> 524.806826689             correct
-  // So the McCormick separator is fine and this propagator is the unsound
-  // half. Presolve did not create the defect, it EXPOSED it: the tighter
-  // presolved bounds make a clamp bite that was previously inert, which is why
-  // the old presolve-off requirement hid this rather than fixing it.
+  // CORRECTION (2026-08-02). An earlier version of this comment claimed this
+  // propagator was UNSOUND, on the strength of general20-30-10-20-20-4
+  // reporting "Optimal" 525.505655878 against a true 524.806826689 whenever it
+  // was enabled. That attribution was WRONG and is retracted. The wrong answer
+  // came from shifted-apex globalization publishing an invalid complementarity
+  // intersection cut into the global pool (fixed in 67086304d: the gate ignored
+  // rays dropped under a margin-relative noise floor whose entity had been
+  // widened to an unbounded global range). This propagator merely perturbed the
+  // search into a basis where that cut got built -- it never clamped the
+  // optimum away. Verified directly: with a debug-solution build carrying the
+  // true optimum, every tightening this propagator applied in a node still
+  // containing that optimum was checked, and ZERO of them excluded it across
+  // ~99k such evaluations; the triples' identity z = u*(a'x) also holds exactly
+  // at the optimum in presolved space (0/10 violations). With 67086304d in
+  // place the instance is correct with this propagator ON.
   //
-  // Root cause not yet established. The suspicion is that the triple asserts
-  // z = u*(a'x) as an IDENTITY while the model only bounds z through McCormick
-  // rows -- z is not pinned to the product, so clamping it to the product
-  // interval can cut off feasible points. If that is right, the fix is in what
-  // the propagator is allowed to assume, not in the index mapping.
+  // What the default rests on now is measurement: 42 instances across
+  // 2AP05 / K50* / bmilplib / general20, all registering links and all solving
+  // to optimality, geomean node ratio 1.03x -- 7 clearly better, 4 clearly
+  // worse, 29 neutral, and exactly 1.00x on every bmilplib instance. Roughly 3%
+  // of nodes is not worth a default change, but it is a performance question
+  // and re-measuring it is on the list
+  // (highs/bilevel/docs/computational_test_plan.md). Note the flag is
+  // structurally inert on tree-*/rndgraph-*: HBS_SD_EXACT skips -R there, so
+  // the links never register and prop=0 vs prop=1 is bit-identical -- do not
+  // cite that family as evidence either way.
   static const bool enabled = [] {
     const char* p = std::getenv("HIGHS_PRODUCT_PROP");
     return p && std::atoi(p) != 0;
