@@ -175,19 +175,16 @@ implicated in the hang).
    against attempt 1's counterexample by hand: correctly bounds the true
    ~100099 value this time. `ctest` 34/34, the four named repro instances
    bit-identical to baseline, and a 24-instance sweep all passed.
-   **Then, during a wider stress-test pass (5x and then 3x repeated
-   invocations, motivated by residual caution after the attempt-1 near-miss),
-   attempt 2 was found to reliably (5/5, then 3/3 with explicit `-j 1`,
-   ruling out threading as the mechanism) HANG** when this experimental,
-   DEFAULT-OFF propagator (`HIGHS_PRODUCT_PROP=1`) runs together with
-   `HBS_PRODUCT_PROP_DEBUG=1` -- the only place that exact combination
-   occurs is the `hbs_remap_live_product` ctest, which is why the earlier
-   34/34 pass did not catch it (that run predates the stress-testing that
-   found this). Root-caused with `gdb` on the live, hung process (`ptrace`
-   works on gdb's own child even under `yama/ptrace_scope=1`): the stall is
-   NOT in this function's own fixpoint loop at all -- the backtrace shows it
-   stuck deep inside STOCK HiGHS's simplex code,
-   `HEkkDual::assessPossiblyDualUnbounded` ->
+   **Then, during a wider stress-test pass (motivated by residual caution
+   after the attempt-1 near-miss), attempt 2 was found to HANG
+   DETERMINISTICALLY** -- 5/5, and 3/3 with explicit `-j 1`, ruling out
+   threading -- on `general20-20-10-20-20-4` with `-R`, once the product
+   links are actually REGISTERED (`HBS_PRODUCT_PROP=1`) and the propagator is
+   enabled (`HIGHS_PRODUCT_PROP=1`). Root-caused with `gdb` on the live, hung
+   process (`ptrace` works on gdb's own child even under
+   `yama/ptrace_scope=1`): the stall is NOT in this function's own fixpoint
+   loop at all -- the backtrace shows it stuck deep inside STOCK HiGHS's
+   simplex code, `HEkkDual::assessPossiblyDualUnbounded` ->
    `HEkk::proofOfPrimalInfeasibility` -> `HighsSparseMatrix::
    productTransposeQuad`, i.e. computing a Farkas-type infeasibility
    certificate for one specific LP relaxation. A magnitude cap on the applied
@@ -196,17 +193,30 @@ implicated in the hang).
    hostile output this document warns about) was tried and did NOT fix it --
    diagnostic prints of every tightening near the hang showed nothing more
    extreme than a legitimate ~8.7e6, ruling out "an extreme applied value" as
-   the mechanism. The likelier explanation, by analogy with the
-   compl-cut-globalization-bug precedent (a different propagator that
-   "merely perturbed the search into a basis" where an unrelated, pre-existing
-   bug fired): attempt 2's slightly different bound VALUES (not their
-   magnitude, their exact numeric content) reshape which LP relaxation gets
-   solved at some node into one that trips a pre-existing weakness in stock
-   HiGHS's own Farkas-certificate routine. That routine is core, non-bilevel
-   simplex code; diagnosing a stock-HiGHS internals bug is out of scope for
-   this document. Since the propagator is DEFAULT OFF, reverting attempt 2
-   entirely (back to the pre-session code, verbatim) costs nothing in shipped
-   behavior while eliminating a real, reproducible hang.
+   the mechanism. **Note the direction: widening the inputs makes the derived
+   bounds strictly LOOSER, so attempt 2 clamps LESS than the reverted-to code
+   and still hangs where that code does not.** That points away from "the fix
+   computes something wrong" and towards the changed bound VALUES steering
+   the search into an LP that trips a pre-existing weakness in stock HiGHS's
+   Farkas-certificate routine -- by analogy with the
+   compl-cut-globalization-bug precedent, a different propagator that "merely
+   perturbed the search into a basis" where an unrelated, pre-existing bug
+   fired. That routine is core, non-bilevel simplex code; diagnosing a
+   stock-HiGHS internals bug is out of scope for this document. Since the
+   propagator is DEFAULT OFF, reverting attempt 2 entirely (back to the
+   pre-session code, verbatim) costs nothing in shipped behavior while
+   eliminating a real, reproducible hang.
+   **CORRECTION, recorded the same session:** the first write-up of this item
+   (and its commit message) blamed the hang on combining the propagator with
+   `HBS_PRODUCT_PROP_DEBUG=1`. WRONG, retracted. That variable only gates
+   one-time `fprintf`s; measured, `HBS_PRODUCT_PROP=1` with and without it is
+   bit-identical (1428 nodes both ways). The variable that matters is
+   `HBS_PRODUCT_PROP=1`, which REGISTERS the links -- 1534 nodes without it
+   versus 1428 with, i.e. without it this propagator is structurally inert.
+   The stress test that "cleared" attempt 2 before the hang was found had set
+   only `HIGHS_PRODUCT_PROP=1`, registered nothing, and therefore tested
+   nothing: a vacuous instrument, exactly what the first rule below warns
+   about, committed by the same session that wrote the rule down.
    **State left in the tree:** the ORIGINAL, un-widened, un-margined-correctly
    implementation, unchanged from before this document's audit. Attempt 2's
    full text is preserved in this branch's git history (the commit that
@@ -262,6 +272,18 @@ and one merged-blocked bad fix in a single session.
 * **Prove an instrument can FAIL before trusting its silence.** Every false
   conclusion came from a check that never fired. Construct the broken case,
   show the instrument catches it, then believe a green run.
+* **For this module specifically, "the feature is ON" needs TWO env vars, and
+  getting it wrong makes every test vacuous.** `HBS_PRODUCT_PROP=1` REGISTERS
+  the product links (without it there are no triples, so both consumers are
+  structurally inert no matter what else is set); `HIGHS_PRODUCT_PROP=1` then
+  enables the node-local propagator over them. `HBS_PRODUCT_PROP_DEBUG=1` is
+  cosmetic -- one-time `fprintf`s, bit-identical results. A run that sets only
+  the second proves nothing about the propagator. Confirm the
+  `[product-links] registered N ...` line is present in the output before
+  drawing ANY conclusion, positive or negative. This rule exists because the
+  session that wrote it "cleared" a fix with a 10x stress test that had
+  registered zero links, then found the fix hangs deterministically the moment
+  the links were actually registered.
 * **`HighsDebugSol` is itself broken** in three ways: `resetDomain()` clears
   `conflictingBounds` unconditionally and is called from `setDomainChangeStack`
   on every `installNode` (not only backtracks); `changeRowBound` never calls

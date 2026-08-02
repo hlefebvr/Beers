@@ -2800,29 +2800,48 @@ bool HighsDomain::propagateProductTriples() {
   bool changed = false;
 
   // REVERTED to the pre-session (dd2482f0d) implementation -- see
-  // propagation_hardening.md items 2-4 for the full story. A corrected,
-  // Fable-review-verified interval-widening fix for items 2/3 was built and
-  // shown sound, but re-validation found it reproducibly (5/5, then 3/3 with
-  // explicit -j 1, ruling out threading) triggers a hang deep inside stock
-  // HiGHS's own simplex code (HEkkDual::assessPossiblyDualUnbounded ->
-  // proofOfPrimalInfeasibility -> productTransposeQuad, confirmed via gdb
-  // backtrace on the live process) whenever this experimental, DEFAULT-OFF
-  // propagator (HIGHS_PRODUCT_PROP=1) is combined with
-  // HBS_PRODUCT_PROP_DEBUG=1 -- the only place that combination occurs is
-  // the hbs_remap_live_product ctest. A magnitude cap on the applied bound
-  // was tried and did NOT resolve it (diagnostic prints showed no extreme
-  // finite value near the failure), so the mechanism is not "an extreme
-  // bound value" but something about how this fix's specific numeric
-  // behavior reshapes the search trajectory into hitting what looks like a
-  // pre-existing weakness in stock HiGHS's Farkas-certificate routine (the
-  // same "propagator changes the trajectory into a pre-existing landmine"
-  // pattern documented for the shifted-apex globalization bug in
-  // compl-cut-globalization-bug). Fully diagnosing a stock-simplex internals
-  // bug is out of scope for bilevel propagation hardening, and since this
-  // propagator is default OFF, reverting costs nothing in shipped behavior
-  // while eliminating a real, reproducible hang. Items 2-4 for this specific
-  // function are therefore OPEN again, now with a documented, sound-but-
-  // hang-triggering candidate fix on record for whoever picks this up next.
+  // propagation_hardening.md items 2-4 for the full story. A corrected
+  // interval-widening fix for items 2/3 (widen u and e by their own errors
+  // FIRST, then take the standard 4-corner product over the widened box) was
+  // built and is mathematically sound, but it triggers a DETERMINISTIC HANG:
+  // 5/5, and 3/3 with explicit -j 1 (so not threading), on
+  // general20-20-10-20-20-4 with -R once the product links are actually
+  // registered (HBS_PRODUCT_PROP=1) and the propagator is enabled
+  // (HIGHS_PRODUCT_PROP=1).
+  //
+  // gdb on the live hung process shows the stall is NOT in this function's
+  // own fixpoint loop: it sits inside STOCK HiGHS simplex code,
+  // HEkkDual::assessPossiblyDualUnbounded -> HEkk::proofOfPrimalInfeasibility
+  // -> HighsSparseMatrix::productTransposeQuad, computing a Farkas
+  // infeasibility certificate for one LP. A magnitude cap on the applied
+  // bound did NOT resolve it (diagnostics showed nothing more extreme than a
+  // legitimate ~8.7e6), ruling out "an extreme applied value" as the
+  // mechanism. Note the widening makes derived bounds strictly LOOSER, so
+  // the fix clamps LESS than the code here does and still hangs where this
+  // does not -- which points at the changed bound VALUES steering the search
+  // into an LP that trips a pre-existing weakness in that stock routine,
+  // rather than at the fix computing anything wrong. Same shape as the
+  // shifted-apex globalization bug (see compl-cut-globalization-bug):
+  // a propagator perturbing the trajectory onto a pre-existing landmine.
+  //
+  // Diagnosing stock HEkk internals is out of scope for bilevel propagation
+  // hardening, and this propagator is DEFAULT OFF, so reverting costs nothing
+  // in shipped behaviour while removing a real, reproducible hang. Items 2-4
+  // for this function are therefore OPEN again.
+  //
+  // CORRECTION (2026-08-02, same session): an earlier version of this comment
+  // and of the commit message blamed the hang on combining the propagator
+  // with HBS_PRODUCT_PROP_DEBUG=1. That was WRONG and is retracted. That
+  // variable only gates one-time fprintf calls; measured on this instance,
+  // HBS_PRODUCT_PROP=1 with and without it are bit-identical at 1428 nodes.
+  // The variable that matters is HBS_PRODUCT_PROP=1, which REGISTERS the
+  // links (1534 nodes without it vs 1428 with, i.e. without it this
+  // propagator has nothing to propagate and is inert). The stress test that
+  // "cleared" the fix set only HIGHS_PRODUCT_PROP=1 and so never registered
+  // any links -- a vacuous instrument, precisely the failure mode
+  // propagation_hardening.md's rules section warns about. Any future repro
+  // MUST set HBS_PRODUCT_PROP=1 and confirm the "[product-links] registered"
+  // line appears before concluding anything from a green run.
 
   // interval product with proper infinity handling
   auto prod = [](double a, double b) -> double {
