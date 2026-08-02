@@ -211,6 +211,11 @@ struct HighsMipSolverData {
   std::vector<HighsInt> ARindex_;
   std::vector<double> ARvalue_;
   std::vector<double> maxAbsRowCoef;
+  // Smallest nonzero |coefficient| per row, computed alongside maxAbsRowCoef.
+  // 0.0 for an empty row (no coefficients at all); used only to form the
+  // dynamism ratio max/min that guards the complementarity propagator against
+  // numerically hostile big-M-style rows (propagation_hardening.md item 4).
+  std::vector<double> minAbsRowCoef;
   std::vector<uint8_t> rowintegral;
   std::vector<HighsInt> uplocks;
   std::vector<HighsInt> downlocks;

@@ -12,6 +12,7 @@
 #include <chrono>
 #include <cmath>
 #include <limits>
+#include <unordered_map>
 
 #include "../extern/pdqsort/pdqsort.h"
 #include "Highs.h"
@@ -6397,6 +6398,30 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
   // is not re-run on the remaining tighten calls of this presolve run.
   bool scratchPaid = false;
 
+  // Live row scale (max abs coefficient of the row's CURRENT, possibly
+  // shrunk, nonzero set), needed to margin the certificates below the same
+  // way HighsDomain::propagateComplementarity margins its node-level row-pair
+  // certificates (propagation_hardening.md item 1). Recomputed here rather
+  // than read from a fixed per-model array: presolve rewrites rows as it
+  // runs, so a row's scale mid-presolve can differ from what it will be at
+  // the start of the MIP solve. Cached per row for the remainder of this
+  // call: every fixing this function commits is bound-only (changeColUpper /
+  // pinning a row's OTHER side to its current value), so a row that survives
+  // the rest of this call keeps its coefficients; a row that gets deleted
+  // mid-call is skipped by the existing rowDeleted checks at every call site
+  // below before this lambda would be consulted for it.
+  std::unordered_map<HighsInt, double> rowScaleCache;
+  auto rowScale = [&](HighsInt row) -> double {
+    auto it = rowScaleCache.find(row);
+    if (it != rowScaleCache.end()) return it->second;
+    double maxabsval = 0.0;
+    for (const HighsSliceNonzero& nz : getRowVector(row))
+      maxabsval = std::max(maxabsval, std::abs(nz.value()));
+    const double scale = std::max(1.0, maxabsval);
+    rowScaleCache.emplace(row, scale);
+    return scale;
+  };
+
   // Fresh implied bounds of a column from the rows it appears in, using only
   // committed hard bounds of the other columns (Orig variants).  When the
   // scratch pass ran, lb/ub are additionally seeded from the scratch bounds
@@ -6404,6 +6429,20 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
   // pair-rule fixpoint may have tightened further); lbHard/ubHard carry the
   // scratch-free (pre-C2) certificate alongside, so callers can attribute a
   // firing to the scratch pass for the dry-out latch.
+  //
+  // NOTE on the scratch floor (`lb = max(lb, scratchLb[col])` below): unlike
+  // the one-hop Orig candidates margined per-row just below, scratchLb/Ub can
+  // be the result of up to complFbbtRounds() rounds of chained propagation
+  // through DIFFERENT rows each round, and this module's own investigation
+  // found that recurrence has no fixpoint (successive rounds' worst-case
+  // amplification measured 1e5 -> 5e6 -> 5e11 on the case that motivated it)
+  // -- there is no derived, defensible per-round error bound to apply here,
+  // and inventing one would be exactly the kind of unverified fix this
+  // document warns against. That floor is therefore left UNMARGINED: a real,
+  // open gap, not an oversight. Everything else in this function reads a
+  // SINGLE row's activity or a single row's one-hop residual, which is the
+  // well-understood amplification model already validated at the node level,
+  // and is margined below.
   auto freshImpliedBounds = [&](HighsInt col, double& lb, double& ub,
                                 double& lbHard, double& ubHard) {
     lb = model->col_lower_[col];
@@ -6420,12 +6459,22 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
       if (rowDeleted[row]) continue;
       const double rowLower = model->row_lower_[row];
       const double rowUpper = model->row_upper_[row];
+      // Outward margin for this one-hop candidate: the residual sum
+      // amplifies feastol-level errors in the row's OTHER members by their
+      // coefficients (row_scale), and dividing by val amplifies again when
+      // val is small relative to them -- the textbook big-M shape the module
+      // doc's intro warns about. Same margin family as the node-level
+      // certificate (feastol * max(1, 10*row_scale)), scaled by 1/|val|
+      // because this candidate is a per-column bound rather than a row
+      // activity.
+      const double margin =
+          eps * std::max(1.0, 10.0 * rowScale(row)) / std::fabs(val);
       if (val > 0) {
         if (rowLower != -kHighsInf) {
           const double resMax =
               impliedRowBounds.getResidualSumUpperOrig(row, col, val);
           if (resMax < kHighsInf) {
-            const double cand = (rowLower - resMax) / val;
+            const double cand = (rowLower - resMax) / val - margin;
             lb = std::max(lb, cand);
             lbHard = std::max(lbHard, cand);
           }
@@ -6434,7 +6483,7 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
           const double resMin =
               impliedRowBounds.getResidualSumLowerOrig(row, col, val);
           if (resMin > -kHighsInf) {
-            const double cand = (rowUpper - resMin) / val;
+            const double cand = (rowUpper - resMin) / val + margin;
             ub = std::min(ub, cand);
             ubHard = std::min(ubHard, cand);
           }
@@ -6444,7 +6493,7 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
           const double resMin =
               impliedRowBounds.getResidualSumLowerOrig(row, col, val);
           if (resMin > -kHighsInf) {
-            const double cand = (rowUpper - resMin) / val;
+            const double cand = (rowUpper - resMin) / val - margin;
             lb = std::max(lb, cand);
             lbHard = std::max(lbHard, cand);
           }
@@ -6453,7 +6502,7 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
           const double resMax =
               impliedRowBounds.getResidualSumUpperOrig(row, col, val);
           if (resMax < kHighsInf) {
-            const double cand = (rowLower - resMax) / val;
+            const double cand = (rowLower - resMax) / val + margin;
             ub = std::min(ub, cand);
             ubHard = std::min(ubHard, cand);
           }
@@ -6543,18 +6592,27 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
       // ran, the scratch-bound activities (which see through member columns
       // the tracked state is blind to).  With K=0 only the former apply --
       // the old behaviour.
+      //
+      // Both are a row activity compared against a row bound -- the same
+      // shape as the node-level twin in HighsDomain::propagateComplementarity
+      // -- so both get the same scale-aware margin (propagation_hardening.md
+      // item 1): a bare eps here chains with the column-pair deduction into
+      // excluding eps-complementary optima on big-M-coefficient rows exactly
+      // as it did at the node level, and unlike there this fixing is
+      // PERMANENT (cannot be backtracked).
+      const double margin = eps * std::max(1.0, 10.0 * rowScale(row));
       bool nonbinding = false;
       bool nonbindingScratch = false;
       if (ru != kHighsInf) {
-        if (impliedRowBounds.getSumUpper(row) < ru - eps)
+        if (impliedRowBounds.getSumUpper(row) < ru - margin)
           nonbinding = true;  // <= row: max activity below the bound
-        else if (scratchRowActHi(row) < ru - eps)
+        else if (scratchRowActHi(row) < ru - margin)
           nonbinding = nonbindingScratch = true;
       }
       if (rl != -kHighsInf) {
-        if (impliedRowBounds.getSumLower(row) > rl + eps)
+        if (impliedRowBounds.getSumLower(row) > rl + margin)
           nonbinding = true;  // >= row: min activity above the bound
-        else if (scratchRowActLo(row) > rl + eps)
+        else if (scratchRowActLo(row) > rl + margin)
           nonbinding = nonbindingScratch = true;
       }
       if (nonbinding) {
@@ -6569,11 +6627,33 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
       // feasible), or dual provably positive (the row must bind): pin the row
       // active at its finite side.  The equality resolves the pair -- the
       // release sweep drops it, or remapComplementarityPairs reports a
-      // survivor as "row primal active".  As above, the scratch activities
-      // complement the committed-hard-bound (Orig) ones.
+      // survivor as "row primal active".
+      //
+      // `lb_l > eps` is a bare comparison against lam_col's OWN
+      // freshImpliedBounds output, which already carries its own margin from
+      // the fix above -- that half of this OR is hardened.
+      //
+      // The `getSumLowerOrig`/`getSumUpperOrig`/`scratchRowAct*` half is
+      // DELIBERATELY LEFT AT BARE `eps`, not given the `margin` used for
+      // nonbinding just above, even though it looks like the same shape.  It
+      // is not: nonbinding proves activity can never REACH the bound (a
+      // robust-GAP claim, where understating the best case is the risk a
+      // bigger margin protects against). This proves the opposite --
+      // activity can never be anything BUT AT the bound -- which is a
+      // near-EQUALITY claim against a value (`ru`/`rl`) the row constraint
+      // itself already upper/lower-bounds activity by. Widening this side
+      // the same way would mean requiring the estimate to clear the bound by
+      // a row-scale-amplified margin BEFORE firing, i.e. demanding activity
+      // provably OVERSHOOT its own row limit -- not analyzed carefully enough
+      // this session to be confident it is not simply vacuous on the
+      // instances that matter (a wrong guess here that turns out too weak is
+      // silent and unmeasured, exactly the failure mode this document's
+      // rules section warns about). Left as future work alongside item 1's
+      // still-open scratch-floor gap rather than shipped unverified.
       bool pinActive = false;
       if (ru != kHighsInf && rl == -kHighsInf &&
-          (lb_l > eps || impliedRowBounds.getSumLowerOrig(row) >= ru - eps ||
+          (lb_l > eps ||
+           impliedRowBounds.getSumLowerOrig(row) >= ru - eps ||
            scratchRowActLo(row) >= ru - eps)) {
         scratchPaid =
             scratchPaid ||

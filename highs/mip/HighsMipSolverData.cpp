@@ -3072,8 +3072,10 @@ void HighsMipSolverData::runSetup() {
 
   // compute the maximal absolute coefficients to filter propagation
   maxAbsRowCoef.resize(mipsolver.numRow());
+  minAbsRowCoef.resize(mipsolver.numRow());
   for (HighsInt i = 0; i != mipsolver.numRow(); ++i) {
     double maxabsval = 0.0;
+    double minabsval = 0.0;
 
     HighsInt start = ARstart_[i];
     HighsInt end = ARstart_[i + 1];
@@ -3082,7 +3084,10 @@ void HighsMipSolverData::runSetup() {
       integral = integral && mipsolver.isColIntegral(ARindex_[j]) &&
                  fractionality(ARvalue_[j]) <= epsilon;
 
-      maxabsval = std::max(maxabsval, std::abs(ARvalue_[j]));
+      const double absval = std::abs(ARvalue_[j]);
+      maxabsval = std::max(maxabsval, absval);
+      if (absval > 0.0)
+        minabsval = minabsval == 0.0 ? absval : std::min(minabsval, absval);
     }
 
     if (integral) {
@@ -3097,6 +3102,7 @@ void HighsMipSolverData::runSetup() {
 
     rowintegral[i] = integral;
     maxAbsRowCoef[i] = maxabsval;
+    minAbsRowCoef[i] = minabsval;
   }
 
   // compute row activities and propagate all rows once
@@ -5154,15 +5160,22 @@ void HighsMipSolverData::setupDomainPropagation() {
 
   // compute the maximal absolute coefficients to filter propagation
   maxAbsRowCoef.resize(mipsolver.numRow());
+  minAbsRowCoef.resize(mipsolver.numRow());
   for (HighsInt i = 0; i != mipsolver.numRow(); ++i) {
     double maxabsval = 0.0;
+    double minabsval = 0.0;
 
     HighsInt start = ARstart_[i];
     HighsInt end = ARstart_[i + 1];
-    for (HighsInt j = start; j != end; ++j)
-      maxabsval = std::max(maxabsval, std::abs(ARvalue_[j]));
+    for (HighsInt j = start; j != end; ++j) {
+      const double absval = std::abs(ARvalue_[j]);
+      maxabsval = std::max(maxabsval, absval);
+      if (absval > 0.0)
+        minabsval = minabsval == 0.0 ? absval : std::min(minabsval, absval);
+    }
 
     maxAbsRowCoef[i] = maxabsval;
+    minAbsRowCoef[i] = minabsval;
   }
 
   getDomain() = HighsDomain(mipsolver);

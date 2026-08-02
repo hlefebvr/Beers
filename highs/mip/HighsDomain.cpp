@@ -2807,12 +2807,27 @@ bool HighsDomain::propagateProductTriples() {
     return a * b;
   };
 
+  // Dynamism guard (propagation_hardening.md item 4): the standard big-M
+  // defence HighsProductMcCormickCuts already applies to its facets via
+  // HIGHS_PRODUCT_CUT_DYN. An expression mixing a huge and a tiny
+  // coefficient is exactly the shape a big-M reformulation would have
+  // produced; refuse to certify a tightening against it.
+  static const double max_dynamism = [] {
+    const char* p = std::getenv("HIGHS_PRODUCT_PROP_DYN");
+    return p ? std::atof(p) : 1e8;
+  }();
+
   for (const auto& t : triples) {
     if (infeasible_) return changed;
     if (t.z_col < 0 || t.z_col >= numCol || t.u_col < 0 || t.u_col >= numCol)
       continue;
-    // local activity bounds of the expression a'x
-    double elo = 0.0, ehi = 0.0;
+    // Local activity bounds of the expression a'x, plus the L1 coefficient
+    // norm (item 3: the error IN elo/ehi is the sum of per-column ~feastol
+    // errors amplified by that column's coefficient -- the same amplification
+    // the module doc's intro derives for row activities in general) and the
+    // coefficient dynamism (item 4).
+    double elo = 0.0, ehi = 0.0, l1 = 0.0;
+    double maxabs = 0.0, minabs = 0.0;
     bool bad = false;
     for (size_t k = 0; k < t.expr_index.size(); ++k) {
       const HighsInt c = t.expr_index[k];
@@ -2821,6 +2836,11 @@ bool HighsDomain::propagateProductTriples() {
         break;
       }
       const double v = t.expr_value[k];
+      if (v == 0.0) continue;
+      const double av = std::fabs(v);
+      l1 += av;
+      maxabs = std::max(maxabs, av);
+      minabs = minabs == 0.0 ? av : std::min(minabs, av);
       const double lo_term = v > 0 ? v * col_lower_[c] : v * col_upper_[c];
       const double hi_term = v > 0 ? v * col_upper_[c] : v * col_lower_[c];
       elo = (std::fabs(lo_term) >= kHighsInf || std::fabs(elo) >= kHighsInf)
@@ -2831,30 +2851,63 @@ bool HighsDomain::propagateProductTriples() {
                 : ehi + hi_term;
     }
     if (bad) continue;
+    if (minabs > 0.0 && maxabs > minabs * max_dynamism) continue;
+
     const double ulo = col_lower_[t.u_col];
     const double uhi = col_upper_[t.u_col];
-    const double cands[4] = {prod(ulo, elo), prod(ulo, ehi), prod(uhi, elo),
-                             prod(uhi, ehi)};
-    double zlb = cands[0], zub = cands[0];
+    const double corner_u[4] = {ulo, ulo, uhi, uhi};
+    const double corner_e[4] = {elo, ehi, elo, ehi};
+    double cands[4];
+    for (int k = 0; k < 4; ++k) cands[k] = prod(corner_u[k], corner_e[k]);
+    int argmax = 0, argmin = 0;
     for (int k = 1; k < 4; ++k) {
-      zlb = std::min(zlb, cands[k]);
-      zub = std::max(zub, cands[k]);
+      if (cands[k] > cands[argmax]) argmax = k;
+      if (cands[k] < cands[argmin]) argmin = k;
     }
-    // require a strict scale-aware improvement to avoid churn near the
-    // fixpoint; the margins also dominate activity-bound tolerance noise
-    const double margin_ub = 10 * feastol * std::max(1.0, std::fabs(zub));
-    if (zub < kHighsInf && zub < col_upper_[t.z_col] - margin_ub) {
-      changeBound({zub, t.z_col, HighsBoundType::kUpper},
-                  Reason::unspecified());
-      changed = true;
-      if (infeasible_) return changed;
+    const double zub = cands[argmax];
+    const double zlb = cands[argmin];
+
+    // Error certificate: propagate the two independent input errors through
+    // the product z = u*e via the first-order rule
+    // err(u*e) = |u|*err(e) + |e|*err(u), evaluated at the corner that
+    // realizes the extreme value (u itself is a single structural variable,
+    // so -- matching class 1's bare-feastol reasoning -- its own error has no
+    // summation to amplify). An unbounded factor at the realizing corner
+    // makes no finite error bound available; skip that side rather than
+    // reasoning about it.
+    const double err_e = feastol * l1;
+    const double err_u = feastol;
+    auto corner_finite = [](double v) { return std::fabs(v) < kHighsInf; };
+
+    if (zub < kHighsInf && corner_finite(corner_u[argmax]) &&
+        corner_finite(corner_e[argmax])) {
+      const double margin_ub =
+          10.0 * std::max(feastol, std::fabs(corner_u[argmax]) * err_e +
+                                       std::fabs(corner_e[argmax]) * err_u);
+      // require a strict improvement to avoid churn near the fixpoint, then
+      // round the applied bound OUTWARD by that same margin so the
+      // tightening is never tighter than mathematically valid (the OBBT
+      // precedent at kkt_reformulation.hpp:128-153 does the same at its
+      // source).
+      if (zub < col_upper_[t.z_col] - margin_ub) {
+        changeBound({zub + margin_ub, t.z_col, HighsBoundType::kUpper},
+                    Reason::unspecified());
+        changed = true;
+        if (infeasible_) return changed;
+      }
     }
-    const double margin_lb = 10 * feastol * std::max(1.0, std::fabs(zlb));
-    if (zlb > -kHighsInf && zlb > col_lower_[t.z_col] + margin_lb) {
-      changeBound({zlb, t.z_col, HighsBoundType::kLower},
-                  Reason::unspecified());
-      changed = true;
-      if (infeasible_) return changed;
+
+    if (zlb > -kHighsInf && corner_finite(corner_u[argmin]) &&
+        corner_finite(corner_e[argmin])) {
+      const double margin_lb =
+          10.0 * std::max(feastol, std::fabs(corner_u[argmin]) * err_e +
+                                       std::fabs(corner_e[argmin]) * err_u);
+      if (zlb > col_lower_[t.z_col] + margin_lb) {
+        changeBound({zlb - margin_lb, t.z_col, HighsBoundType::kLower},
+                    Reason::unspecified());
+        changed = true;
+        if (infeasible_) return changed;
+      }
     }
   }
   return changed;
@@ -2964,6 +3017,23 @@ bool HighsDomain::propagateComplementarity() {
     const double row_scale = row < (HighsInt)maxAbsRowCoef.size()
                                  ? std::max(1.0, maxAbsRowCoef[row])
                                  : 1.0;
+
+    // Dynamism guard (propagation_hardening.md item 4): the margin above
+    // scales with the row's LARGEST coefficient, but a row that mixes a
+    // huge and a tiny coefficient (the shape of a big-M row) can still lose
+    // precision when its activity is summed, independent of how generous
+    // that margin is.  Refuse the certificate on such rows rather than trust
+    // it -- the same defence HighsProductMcCormickCuts applies to facets via
+    // HIGHS_PRODUCT_CUT_DYN. Uses the precomputed min/max (no row rescan).
+    static const double max_dynamism = [] {
+      const char* p = std::getenv("HIGHS_COMPL_PROP_DYN");
+      return p ? std::atof(p) : 1e8;
+    }();
+    const auto& minAbsRowCoef = mipsolver->mipdata_->minAbsRowCoef;
+    if (row < (HighsInt)minAbsRowCoef.size() && minAbsRowCoef[row] > 0.0 &&
+        maxAbsRowCoef[row] > minAbsRowCoef[row] * max_dynamism)
+      continue;
+
     const double margin = feastol * std::max(1.0, 10.0 * row_scale);
     const bool nonbinding = s_sign > 0
                                 ? getMaxActivity(row) < ru - margin
