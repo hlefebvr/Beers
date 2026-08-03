@@ -374,9 +374,16 @@ void HEkk::updateStatus(LpAction action) {
   // Any action that changes the constraint matrix changes B, and hence every
   // dual steepest-edge weight.  Bump the generation so that weights stamped
   // with an older one are refused (see HighsBasis::scattered_dual_edge_weight).
+  // kNewRows is deliberately absent: appending rows whose logicals are basic
+  // leaves every pre-existing basic variable's weight exactly unchanged (see
+  // HighsBasis::scattered_dual_edge_weight for the block-inverse argument), and
+  // the carried weight vector stays a valid prefix because column indices do
+  // not move.  restoreDualEdgeWeights() supplies the appended rows' weights.
+  // kDelRows DOES bump: deleting a row renumbers every row variable above it,
+  // so the scattered vector would need remapping that is not worth its cost
+  // (row deletions are an order of magnitude rarer than additions here).
   switch (action) {
     case LpAction::kNewCols:
-    case LpAction::kNewRows:
     case LpAction::kDelCols:
     case LpAction::kDelNonbasicCols:
     case LpAction::kDelRows:
@@ -1414,9 +1421,12 @@ void HEkk::restoreDualEdgeWeights(const HighsBasis& highs_basis) {
   if (highs_basis.dse_generation != matrix_generation_) {
     return;
   }
-  if ((HighsInt)highs_basis.scattered_dual_edge_weight.size() != num_tot) {
-    return;
-  }
+  // The carried vector may be SHORTER than num_tot if rows have been appended
+  // since it was taken; it is then a prefix covering the pre-append variables,
+  // whose weights the append left untouched.  Anything else is a mismatch.
+  const HighsInt carried = (HighsInt)highs_basis.scattered_dual_edge_weight.size();
+  if (carried > num_tot || carried < lp_.num_col_) return;
+  if (highs_basis.dse_num_col != lp_.num_col_) return;
   if ((HighsInt)basis_.basicIndex_.size() < num_row) {
     return;
   }
@@ -1425,6 +1435,15 @@ void HEkk::restoreDualEdgeWeights(const HighsBasis& highs_basis) {
     const HighsInt iVar = basis_.basicIndex_[iRow];
     if (iVar < 0 || iVar >= num_tot) {
       return;
+    }
+    if (iVar >= carried) {
+      // Logical of a row appended since the weights were taken.  Its exact
+      // weight is ||-a_B B^-1||^2 + 1 >= 1, which cannot be computed here (the
+      // factorisation is not built yet), so use the lower bound 1 -- the same
+      // value HEkkDual assigns when it starts from a logical basis.  It only
+      // biases CHUZR slightly towards pivoting on the fresh cut rows.
+      dual_edge_weight_[iRow] = 1.0;
+      continue;
     }
     const double weight = highs_basis.scattered_dual_edge_weight[iVar];
     // A basic variable carrying no weight means this is not the basis the
@@ -1639,8 +1658,10 @@ HighsBasis HEkk::getHighsBasis(HighsLp& use_lp) const {
       }
       highs_basis.scattered_dual_edge_weight[iVar] = dual_edge_weight_[iRow];
     }
-    if (!highs_basis.scattered_dual_edge_weight.empty())
+    if (!highs_basis.scattered_dual_edge_weight.empty()) {
       highs_basis.dse_generation = matrix_generation_;
+      highs_basis.dse_num_col = num_col;
+    }
   }
   return highs_basis;
 }
