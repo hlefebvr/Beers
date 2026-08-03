@@ -45,14 +45,43 @@ which computes its `lb`/`ub` via row-sum implied bounds
 (`(rowLower - resMax)/val`) -- a real summation, amplified further by dividing
 by `val`. The "do not fix class 1" rule does not cover that code; see item 1.
 
-## THE HANG: settled 2026-08-03, and it is NOT ours
+## THE HANG: FIXED 2026-08-03 (`870a4ec0a`)
 
-Items 2/3 are landed (`1de528972`). Landing them turns `hbs_remap_live_product`
-RED (ctest 33/34). That test is not a regression in this module -- it is items
-2/3 ceasing to MASK an upstream HiGHS defect. Read this whole section before
-touching either the propagator or the test.
+**Resolved. ctest is 34/34 again** -- `hbs_remap_live_product` is green, and
+the suite runs in 3.3s instead of 133s (that test no longer burns two 60s time
+limits). The repro below finishes in 0.4s of B&B, 1570 nodes, at the reference
+optimum -201.513513514. Keep reading only for the mechanism; nothing here is
+open.
 
-### What actually happens
+**The defect was ours after all, in `HighsSearch::branch()`: it branched on a
+complementarity pair whose child could not tighten the local domain.** Row 21
+is already pinned to equality by an ancestor (`dom=[1.53125, 1.53125]`), but
+`branch()` measures the row residual against the MODEL bounds
+(`model=[-inf, 1.53125]`) -- correct for the leaf test, which must certify the
+original constraint -- and the node LP is `kUnscaledDualFeasible`, so the point
+it returns VIOLATES that pin (row activity -0.5038696832). branch() therefore
+sees residual 2.03 against a dual of 4.8e6, calls the pair violated, and
+re-issues the pin it already has. `HighsDomain::changeBound` accepts a
+non-tightening bound change when the reason is `kBranching` (both the column
+path at `HighsDomain.cpp:2145`/`:2167` and the row path at `:2077`/`:2096`
+rewrite `boundval` to the current bound and push it), so the no-op lands on the
+domain change stack, `dive()` sees `kBranched`, and descends again on an
+unchanged LP. Measured identically at every depth from 312 to >295,000.
+
+The fix skips a pair whose primal-tight child would not tighten the local
+domain: the ancestor pin already forces complementarity for that pair
+throughout the subtree, so no feasible point is lost, and the violation being
+reported is fictitious -- it exists only in a point that violates the node's
+own bounds. The leaf test and `addIncumbent` still use the model bounds.
+
+**Still true, and still worth an item: the node was branchable at all only
+because `scaledOptimal()` accepts `kUnscaledDualFeasible`.** The fix guarantees
+progress; it does not stop the search from scoring complementarity violations
+on a point that is not unscaled primal feasible. `simplex_scale_strategy=0`
+still makes this instance finish in 0.5s, and the conditioning analysis below
+still stands.
+
+### What actually happened
 Measured on `general20-20-10-20-20-4 -r lp-lp -R -j 1`, links registered:
 
   `HighsSearch::dive()` descends **without bound** -- depth 2 -> 144,817,
@@ -73,13 +102,15 @@ branch on. Yet `brcol=-1, isRow=0`: `HighsSearch::branch()` selected NOTHING,
 and still returned `kBranched`. `dive()` accepts that as progress and
 descends again, forever, on an unchanged LP.
 
-**The defect: `branch()` reports a branch it did not make.** Its own comment
-(`HighsSearch.cpp:1645`) promises the opposite -- "Any pair that fails the leaf
-feasibility test MUST become a branching candidate, else the node falls
-through to the all-columns-fixed pruning path below and a feasible subtree is
-lost." With 6 failing pairs it selected none. That guarantee is broken in
-exactly the state we get stuck in, and that is the ONE thing to investigate
-next.
+**RETRACTED: "`branch()` reports a branch it did not make."** It makes one --
+`col=21, isRow=1`, printed from inside `branch()` before the push. `brcol=-1,
+isRow=0` was read from `nodestack.back()` AFTER `branch()` had already
+`emplace_back`ed the CHILD, and a fresh `NodeData` is constructed with
+`branchingdecision{0.0, -1, HighsBoundType::kLower}` (`HighsSearch.h:116`), so
+those two numbers were guaranteed regardless of what was branched on. The
+sample was of the wrong node. Fifth wrong diagnosis; same failure mode as the
+other four -- an inference from a plausible reading instead of a measurement of
+the thing itself.
 
 ### Why the LP looks optimal when it is infeasible
 The node LP, captured mid-hang and solved standalone, is `Infeasible` in **15
@@ -103,16 +134,19 @@ logic and ALL of the ill-conditioning.
       build/bin/highs-bilevel -i <benchmark-interdiction/general20-20-10-20-20-4> \
       -r lp-lp -R -t 60 -j 1
 
-Never returns; kill it. BOTH env vars are required -- `HBS_PRODUCT_PROP=1`
+Before `870a4ec0a` this never returned; it now solves in 0.4s of B&B (1570
+nodes, objective -201.513513514, matching the 1534-node shipped configuration).
+BOTH env vars are required -- `HBS_PRODUCT_PROP=1`
 REGISTERS the links (1534 nodes without it vs 1428 with); a run with only
 `HIGHS_PRODUCT_PROP=1` registers nothing and tests nothing. Add
 `HBS_HIGHS_OPTS="simplex_scale_strategy=0"` to watch it finish. At the shipped
 `HIGHS_PRODUCT_CUT_DYN=1e5` the provoking facet is rejected and this
 configuration is clean -- that is a mitigation, NOT a fix.
 
-### FOUR wrong diagnoses, all recorded in commit messages -- do not re-walk
+### FIVE wrong diagnoses, all recorded in commit messages -- do not re-walk
 Each was confidently asserted, then measured false. `629983c01`, `74295da9d`
 and `c979e1edd` contain the first three as if settled; they are retracted here.
+The fifth (5) was asserted by THIS document and is retracted above.
   1. "The reverted widening fix is unsound / hangs." No -- the widening is
      correct; it only stopped masking the loop.
   2. "Big-M coefficients are the mechanism." No -- the mutated config hangs
@@ -124,10 +158,16 @@ and `c979e1edd` contain the first three as if settled; they are retracted here.
      ~4,000 solves/s complete normally; only 1 of 10 gdb samples touched
      `rebuildRefactor`; instrumenting the two `evaluateNode` self-recursion
      sites gave 1 hit and 0 hits, and the `branch()` inner loop gave 0.
+  5. "`branch()` returns kBranched with `column == -1`." No -- it branched on
+     row 21 every time; the `-1` was the freshly pushed CHILD's default
+     decision, sampled from `nodestack.back()` after the push.
 
 The measurements that HELD were counter deltas sampled twice during the hang
 and a runtime backtrace of the actual caller. Every failure came from reading
-plausible code and inferring. **Measure the caller; do not deduce it.**
+plausible code and inferring. **Measure the caller; do not deduce it.** Note
+what finally settled it: printing the decision from INSIDE `branch()`, both
+sides of `localdom.changeBound`, with the current bound alongside the value
+being set. The one number that broke the case open was `moved=0`.
 
 ### Instrumentation recipes that worked (all removed from the tree)
   * `gdb -p` is blocked (`yama/ptrace_scope=1`, no sudo), but gdb debugging its
@@ -142,31 +182,38 @@ plausible code and inferring. **Measure the caller; do not deduce it.**
     increment per solve, dump only after ~6s of no progress) works.
   * Core dumps route to apport on this box and are not usable.
 
-## NEXT STEP: consolidate the complementarity check
+## DONE: the complementarity check is consolidated (`f950813c7`)
 
-The same complementarity-violation test is reimplemented INLINE **four times**,
-with no shared helper:
+The same complementarity-violation test used to be reimplemented INLINE four
+times, with no shared helper:
 
   | site | location | purpose |
   |---|---|---|
-  | A | `HighsSearch.cpp:1071-1120` in `evaluateNode()` | leaf feasibility (canonical) |
-  | B | `HighsSearch.cpp:1639-1720` in `branch()` | branching candidate selection |
-  | C | `HighsMipSolverData.cpp:4090+` | the `#Viol`/`MaxViol` display |
-  | D | `HighsPrimalHeuristics.cpp`, `HighsFeasibilityJump.cpp` | heuristic feasibility |
+  | A | `HighsSearch::evaluateNode()` | leaf feasibility (was canonical) |
+  | B | `HighsSearch::branch()` | branching candidate selection |
+  | C | `HighsMipSolverData::printDisplayLine()` | the `#Viol`/`MaxViol` display |
+  | D | `HighsMipSolverData::addIncumbent()` | incumbent rejection |
 
-All use `min(|s|,|lambda|) > feastol` for column pairs -- deliberately NOT the
-product, which is scale-sensitive and "falsely trips… wrongly rejecting the
-optimum" (site A's own comment). Sites A and B reference each other in prose
-but share no code.
+(The doc previously listed `HighsPrimalHeuristics.cpp` /
+`HighsFeasibilityJump.cpp` as site D. Those only test whether pairs are
+PRESENT, to disable the heuristic wholesale; the fourth real copy of the test
+was `addIncumbent`.)
 
-**Extract one helper and call it from all of them**, placed next to the
-fractional-integer / integrality test so "is there anything left to branch on"
-is answered in ONE place for both mechanisms -- e.g. a
-`HighsMipSolverData::complementarityFeasible(const std::vector<double>&
-colvalue)` sitting beside `checkSolution()`.
+All four used `min(|primal|,|dual|) > feastol` -- deliberately NOT the product,
+which is scale-sensitive and "falsely trips… wrongly rejecting the optimum"
+(site A's own comment).
 
-Two traps, both hit while attempting a copy-paste version of this (reverted,
-do not resurrect from git):
+All four now call `HighsMipSolverData::complementarityFeasible()` /
+`complementarityPairValue()`, next to `checkSolution()`. The pair value carries
+the row-pair branching data (activity, bound type, bound value), so `branch()`
+scores column and row pairs in ONE flat sweep over
+`numComplementarityPairs()` instead of two near-duplicate loops. Ordering is
+preserved (column pairs first, ties keep the earlier candidate, pseudocost
+scoring applies to column pairs only). Having one place to reason about is what
+made the hang above findable.
+
+Two traps, both hit while attempting an earlier copy-paste version of this
+(reverted, do not resurrect from git); the shipped helper respects both:
   * **`getSolution().row_value` is NOT reliably populated in the node-LP
     context** -- site A says so explicitly and computes row activity by hand
     from `ARstart_/ARindex_/ARvalue_`. A copied check that reads `row_value`
@@ -185,7 +232,8 @@ do not resurrect from git):
     100,000/100,000 times on this instance, i.e. it disables the repair block
     entirely rather than tightening it. That may be correct (the repair is a
     pure-MIP feature) but it was not demonstrated, which is why it was reverted
-    rather than shipped.
+    rather than shipped. **Still open** -- the consolidation did not touch it,
+    and it remains latent (the downstream gate catches a bad incumbent).
 
 ## Audit findings
 
@@ -193,24 +241,22 @@ Ordered by severity. Item 1 PARTIALLY FIXED (`propagation-hardening` branch)
 -- one sub-case remains open by design, see below. Items 2/3 as they apply to
 `propagateProductTriples` are OPEN, but the 2026-08-02 re-investigation and
 its same-day follow-up establish that THEY WERE NEVER THE PROBLEM: the hang
-that blocked them belongs to `HighsProductMcCormickCuts`, the fork's own
-separator, which the propagator's current over-tight bounds happen to mask by
-pre-empting every facet. Read item 2's follow-up table before touching either
-one. Item 4 IS fixed and shipped for BOTH propagators
+that blocked them was in `HighsSearch::branch()` (no-op complementarity
+branch, fixed in `870a4ec0a` -- see THE HANG above); the over-tight propagator
+bounds and the McCormick separator only controlled whether the search reached
+the state that triggers it. Item 4 IS fixed and shipped for BOTH propagators
 (`propagateComplementarity` already had it; `propagateProductTriples` gained
 it in the re-investigation, verified in isolation not to be implicated in the
 hang).
 
-**Item 0, implied by the above and now the highest-value open item: the
-product-link machinery contains a reproducible hang that is NOT in either
-propagator.** With links registered (`HBS_PRODUCT_PROP=1`) and the McCormick
-separator at its default-ON setting, `general20-20-10-20-20-4 -R -j 1` never
-terminates unless the product propagator is also on AND applying its
-(technically over-tight) bounds. Minimal repro, no propagator involved:
-`HBS_PRODUCT_PROP=1 build/bin/highs-bilevel -i <inst> -r lp-lp -R -t 60 -j 1`.
-Shipped defaults are not exposed (link registration is default off), but this
-is the blocking issue for ever turning that machinery on. See item 2's
-follow-up.
+**Item 0 -- CLOSED (`870a4ec0a`).** It read: "the product-link machinery
+contains a reproducible hang that is NOT in either propagator", and that much
+was right -- the hang was in complementarity branching, which the product links
+merely steered the search into. It no longer reproduces in any configuration
+tried, including the one that provoked it
+(`HBS_PRODUCT_PROP=1 HIGHS_PRODUCT_PROP=1 HIGHS_PRODUCT_CUT_DYN=1e8`), and it
+is no longer the blocker for turning that machinery on. Items 2/3 can now be
+worked on their own merits.
 
 1. **`HPresolve::complementarityBoundTighten` -- same defect, PERMANENT
    fixings. PARTIALLY FIXED.** `HPresolve.cpp:6159`, `eps = primal_feastol` at
