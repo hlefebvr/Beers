@@ -206,11 +206,22 @@ namespace highs::bilevel
             // substitution in the lazy separator is still gated on an open
             // soundness question, and a static row cannot be retracted the way
             // a lazy cut can.
-            if (Problem::r_compl_oes())
+            // =2 adds only the facets that cut the root LP point (Kelley
+            // loop on a plain-LP side copy), which is the direct answer to
+            // what made =1 lose: there, all 2*m_C facets ride in every node
+            // LP and the measurements said they are dominated at the points
+            // actually visited.
+            if (Problem::r_compl_oes() == 1)
               {
                 Count coes = problem_.add_initial_compl_overestimators();
                 std::cout << "Added " << coes
                           << " initial complementarity overestimators.\n";
+              }
+            else if (Problem::r_compl_oes() == 2)
+              {
+                Count coes = problem_.add_compl_oes_lazy(options.threads());
+                std::cout << "Added " << coes
+                          << " violated complementarity overestimators.\n";
               }
             std::cout << "\n";
           }

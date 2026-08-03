@@ -3382,12 +3382,143 @@ namespace highs::bilevel
         return add_compl_oes_to(model_, first_aux_var_idx_);
       }
 
-      static bool
+      // HBS_R_COMPL_OES=2: add the complementarity facets ON VIOLATION only.
+      //
+      // The static form (=1) measured slightly NEGATIVE: the facets are
+      // dominated by the classic ones at the points actually visited, so all
+      // 2*m_C of them sit in every node LP earning nothing.  This variant pays
+      // only for the ones that bite -- solve the root LP with the A block in
+      // place, add the compl facets that are violated AT THAT POINT, re-solve,
+      // repeat.  Same Kelley shape as add_root_sd_cuts_kelley.
+      //
+      // Why a ROOT loop rather than in-tree separation: the rows are added to
+      // model_ BEFORE the MIP starts, so they are ordinary model rows and
+      // nothing has to survive a presolve remap.  In-tree separation would
+      // need per-link metadata to stay index-stable, which is exactly what
+      // kills the product-triple path (remapProductTriples admits only a pure
+      // renaming and drops 100% of links; see the HBS_LAZY_SD=6 comment in
+      // solver.hpp).
+      //
+      // The side copy strips complementarity metadata so it solves as a plain
+      // LP -- the same trick auto_sd_probe_and_seed uses.  Facets are added to
+      // BOTH the side copy (so the loop makes progress) and model_ (so they
+      // reach the solve).
+      Count
+      add_compl_oes_lazy(Count threads = 1)
+      {
+        static const int max_rounds = [] {
+          const char* p = std::getenv("HBS_R_COMPL_ROUNDS");
+          return p ? std::atoi(p) : 5;
+        }();
+        const bool log = std::getenv("HBS_R_COMPL_LOG") != nullptr;
+
+        ensure_c_rows();
+        const Real inf  = ::highs::bilevel::util::hgs_infinity();
+        const Index n_ll = data_.ll_num_primal_constraints;
+
+        std::vector<SparseVector> D_rows(n_ll);
+        for (Count p = 0; p < data_.D.num_nonzeros(); ++p)
+          D_rows[data_.D.row(p) - data_.ul_num_primal_constraints]
+            .add_entry(data_.D.col(p), data_.D.value(p));
+        RealVector b_of(n_ll, Real(0.0));
+        for (Count p = 0; p < data_.b.num_nonzeros(); ++p)
+          b_of[data_.b.index(p) - data_.ul_num_primal_constraints] =
+            data_.b.value(p);
+
+        Highs side;
+        ::highs::bilevel::util::hgs_init(side);
+        side.passModel(model_.getModel());
+        ::highs::bilevel::util::hgs_clear_compl_data(side);
+        ::highs::bilevel::util::hgs_param(side, util::SolverIntParam::NUM_THREADS,
+                                          IntValue(threads), false);
+        ::highs::bilevel::util::hgs_param(side, util::SolverIntParam::OUTPUT_FLAG,
+                                          IntValue(0), false);
+
+        Count added = 0;
+        for (int round = 0; round < max_rounds; ++round)
+          {
+            ::highs::bilevel::util::hgs_optimize(side);
+            if (::highs::bilevel::util::hgs_status(side)
+                != MIPSolverExitCode::OPTIMAL)
+              {
+                if (log)
+                  std::cerr << "[r-compl] round " << round
+                            << ": side LP not optimal -- stopping\n";
+                break;
+              }
+
+            Count added_this = 0;
+            for (Index p = 0; p < n_ll; ++p)
+              {
+                if (C_rows_for_primal_var_idxs_[p].num_nonzeros() == 0)
+                  continue;
+                const Index dual_idx = data_.num_primal_vars + p;
+                const Index z_idx    = first_aux_var_idx_ + p;
+                const SparseVector& D_i = D_rows[p];
+                const Real b = b_of[p];
+
+                Real vlo = Real(0.0), vhi = Real(0.0);
+                cix_box_bounds(D_i, vlo, vhi);
+                const Real ulo = ::highs::bilevel::util::hgs_lb(model_, dual_idx);
+                const Real uhi = ::highs::bilevel::util::hgs_ub(model_, dual_idx);
+
+                const Real z_val = ::highs::bilevel::util::hgs_x(side, z_idx);
+                const Real u_val = ::highs::bilevel::util::hgs_x(side, dual_idx);
+                Real v_val = Real(0.0);
+                for (Count e = 0; e < D_i.num_nonzeros(); ++e)
+                  v_val += D_i.value(e)
+                           * ::highs::bilevel::util::hgs_x(side, D_i.index(e));
+
+                // Emit a facet only when it CUTS the current point: a facet
+                // that is already slack is exactly the dead weight the static
+                // variant paid for.
+                auto emit = [&](Real ucorner, Real vcorner) {
+                  const Real est = (b - vcorner) * u_val - ucorner * v_val
+                                   + ucorner * vcorner;
+                  const Real tol =
+                    Real(1e-7) * std::max(Real(1.0), std::abs(est));
+                  if (z_val <= est + tol) return;
+                  SparseVector oe;
+                  oe.add_entry(z_idx, Real(1.0));
+                  oe.add_entry_with_tolerance(dual_idx, -(b - vcorner));
+                  if (ucorner != Real(0.0))
+                    for (Count e = 0; e < D_i.num_nonzeros(); ++e)
+                      oe.add_entry_with_tolerance(D_i.index(e),
+                                                  ucorner * D_i.value(e));
+                  const Real rhs = ucorner * vcorner;
+                  ::highs::bilevel::util::hgs_add_constr(
+                      model_, oe.num_nonzeros(), oe.indices(), oe.values(),
+                      ::highs::bilevel::util::hgs_less_equal(), rhs);
+                  ::highs::bilevel::util::hgs_add_constr(
+                      side, oe.num_nonzeros(), oe.indices(), oe.values(),
+                      ::highs::bilevel::util::hgs_less_equal(), rhs);
+                  ++added;
+                  ++added_this;
+                };
+
+                if (ulo > -inf && vlo > -inf) emit(ulo, vlo);
+                if (uhi <  inf && vhi <  inf) emit(uhi, vhi);
+              }
+
+            if (log)
+              std::cerr << "[r-compl] round " << round << ": added "
+                        << added_this << " violated facets (total " << added
+                        << ")\n";
+            if (added_this == 0) break;
+            ::highs::bilevel::util::hgs_update(side);
+            ::highs::bilevel::util::hgs_update(model_);
+          }
+        return added;
+      }
+
+      // 0 = off (default), 1 = all facets statically, 2 = violated only
+      // (root Kelley loop, see add_compl_oes_lazy).
+      static int
       r_compl_oes()
       {
-        static const bool v = [] {
+        static const int v = [] {
           const char* p = std::getenv("HBS_R_COMPL_OES");
-          return p && std::atoi(p) != 0;
+          return p ? std::atoi(p) : 0;
         }();
         return v;
       }
