@@ -130,7 +130,7 @@ row activity from raw values, and compared the result against the MODEL row
 bounds while the branch pins the LOCAL row bound -- three ways for the
 already-resolved case to look violated. Hence the hang. It has one now:
 
-### The clamp, adopted (`9fb6b5ee5`)
+### The clamp, adopted (`b1660b57c`)
 
 `branch()` now scores pairs against a point CLAMPED into the local domain,
 which is line 2043's medicine applied to the disjunction:
