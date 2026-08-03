@@ -258,8 +258,56 @@ namespace highs::bilevel
             // 30/37 in-tree node cuts; if slack-instance overhead ever
             // matters, add a dry-out counter (stop separating after N calls
             // with the TRUE bilinear gap non-violated), not a root gate.
+            //  =6 z-persistent scaffold: the lin_sd row + z_p columns +
+            //     registered product links, with NO static overestimator
+            //     rows -- HighsProductMcCormickCuts separates the violated
+            //     McCormick facets on demand. The motivation was that this
+            //     is per-link stronger than the z-free modes, which pick only
+            //     the single pointwise-tightest estimator per link, fold it
+            //     into ONE aggregate row, and discard it next round: here
+            //     both facets of every violated link would enter the pool and
+            //     accumulate.
+            //
+            //     MEASURED DEAD (2026-08-03, 13 instances x 4 dynamism
+            //     thresholds, lp-lp, TL 120, -j 1). Objectives always matched
+            //     the default arm, so it is sound -- and uniformly worthless.
+            //     Two independent reasons, either one fatal:
+            //
+            //     (a) It cannot survive presolve. remapProductTriples admits
+            //         only a PURE RENAMING of z_col/u_col/every expression
+            //         column, because a triple asserts the nonlinear identity
+            //         z = u*(a'x) and no affine rewrite preserves that. The
+            //         z_p are free continuous columns sitting in one row, so
+            //         presolve substitutes them away immediately: measured
+            //         0/857 triples surviving on normalClique50-70-3, at
+            //         every restart generation. Both consumers (propagation
+            //         and the separator) then refuse for the whole solve, so
+            //         mode 6 adds 857 columns plus a vacuous row and gets
+            //         nothing back -- dual bound pinned at 0 where the
+            //         default closes the instance at node 0.
+            //
+            //     (b) Even with presolve off, where the links do survive and
+            //         facets do get emitted (41 on that instance), the bound
+            //         still does not move. lin_sd is base + sum_p z_p >= 0
+            //         with every z_p free ABOVE, so it is vacuous until EVERY
+            //         link carries a finite upper facet; short of that the LP
+            //         simply reallocates the needed slack into whichever z_p
+            //         still has a loose envelope, and no individual McCormick
+            //         facet reads as violated. Raising the per-call cut limit
+            //         from 10 to 5000 changed nothing (still 41 facets) --
+            //         it is not a separation-throughput problem. Covering all
+            //         m_C links up front is exactly what -R already does.
+            //
+            //     So HIGHS_PRODUCT_CUT_DYN could not be gated on measurement
+            //     here: with presolve on, zero facets are emitted at 1e4,
+            //     1e5, 1e6 and 1e8 alike, so the threshold is unobservable.
+            //     Its 1e5 default remains justified only by the -R +
+            //     HBS_PRODUCT_PROP=1 hang it was tuned on.
+            //     Kept as a labelled negative result, not a tuning knob.
             if (lz_mode == 2)
               problem_.add_root_sd_cuts_kelley();
+            else if (lz_mode == 6)
+              problem_.setup_lazy_sd();
             else
               problem_.setup_lazy_sd_projected(lz_mode == 3 ? 3 : 4);
             // Root intersection cuts synergize with SD in principle, but

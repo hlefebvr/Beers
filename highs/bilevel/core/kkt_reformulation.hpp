@@ -1942,8 +1942,7 @@ namespace highs::bilevel
         // HBS_PRODUCT_PROP=1: register the product links z_p = lambda_p *
         // (C_p x) with HiGHS, so the B&B tightens the z bounds node-locally
         // (interval products over the local domain) instead of relying only
-        // on the root-time McCormick coefficients.  run_mip disables
-        // presolve and restarts when links are registered (no index remap).
+        // on the root-time McCormick coefficients.
         if (const char* pp = std::getenv("HBS_PRODUCT_PROP"))
           if (std::atoi(pp) != 0)
             register_product_triples();
@@ -1953,8 +1952,9 @@ namespace highs::bilevel
       // driving both node-local z-bound propagation (propagateProductTriples)
       // and the lazy McCormick separator (HighsProductMcCormickCuts).
       // z columns must already exist (add_linearized_sd_to set them at
-      // first_aux_var_idx_).  run_mip disables presolve and restarts when
-      // links are registered (indices are not remapped).
+      // first_aux_var_idx_).  The triples ARE remapped through presolve now
+      // (HighsMipSolverData::remapProductTriples), so presolve and restarts
+      // stay on; the consumer refuses on a published_num_col mismatch.
       // tight_cix: also compute and attach root-LP bounds on each C_p x
       // (max/min over the HPR relaxation) -- far tighter than the interval
       // bounds the separator would otherwise use, and the dominant term in
@@ -1995,7 +1995,8 @@ namespace highs::bilevel
                   << (tight_cix ? " (tight root Cix bounds)" : "") << "\n";
       }
 
-      // Lazy-SD scaffold (auto-SD mode 3): the lin_sd row + z columns +
+      // Lazy-SD scaffold (HBS_LAZY_SD=6, also auto-SD probe mode 3): the
+      // lin_sd row + z columns +
       // product links, but NO static McCormick overestimator rows -- the
       // HighsProductMcCormickCuts separator adds only the violated facets,
       // with the box taken live from the domain (so they sharpen as redcost
