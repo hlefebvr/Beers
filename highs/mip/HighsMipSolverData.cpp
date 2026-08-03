@@ -196,6 +196,92 @@ bool HighsMipSolverData::checkSolution(
   return true;
 }
 
+HighsMipSolverData::ComplementarityPairValue
+HighsMipSolverData::complementarityPairValue(
+    HighsInt index, const std::vector<double>& colvalue) const {
+  ComplementarityPairValue value;
+  const auto& pairs = mipsolver.model_->bilevel_.pairs;
+  const auto& row_pairs = mipsolver.model_->bilevel_.row_pairs;
+  const HighsInt numcol = static_cast<HighsInt>(colvalue.size());
+
+  if (index < (HighsInt)pairs.size()) {
+    const auto& pair = pairs[index];
+    value.primal_col = pair.first;
+    value.dual_col = pair.second;
+    if (pair.first < 0 || pair.second < 0 || pair.first >= numcol ||
+        pair.second >= numcol)
+      return value;
+    value.primal = colvalue[pair.first];
+    value.dual = colvalue[pair.second];
+  } else {
+    const auto& pair = row_pairs[index - (HighsInt)pairs.size()];
+    const HighsInt row = pair.first;
+    value.is_row = true;
+    value.row = row;
+    value.dual_col = pair.second;
+    if (row < 0 || pair.second < 0 || pair.second >= numcol ||
+        row + 1 >= (HighsInt)ARstart_.size())
+      return value;
+    // Row activity is computed from the column solution and the row-wise
+    // matrix: getSolution().row_value is NOT reliably populated in the node-LP
+    // context, so reading it would silently test garbage.
+    double activity = 0.0;
+    for (HighsInt k = ARstart_[row]; k < ARstart_[row + 1]; ++k)
+      activity += ARvalue_[k] * colvalue[ARindex_[k]];
+    const double ru = mipsolver.model_->row_upper_[row];
+    const double rl = mipsolver.model_->row_lower_[row];
+    value.row_activity = activity;
+    if (rl <= -kHighsInf) {  // <= row: force row_lower up to row_upper
+      value.primal = ru - activity;
+      value.row_boundtype = HighsBoundType::kLower;
+      value.row_boundval = ru;
+    } else if (ru >= kHighsInf) {  // >= row: force row_upper down to row_lower
+      value.primal = activity - rl;
+      value.row_boundtype = HighsBoundType::kUpper;
+      value.row_boundval = rl;
+    } else {  // ranged row: force to the nearer side
+      const double du = ru - activity, dl = activity - rl;
+      if (du <= dl) {
+        value.primal = du;
+        value.row_boundtype = HighsBoundType::kLower;
+        value.row_boundval = ru;
+      } else {
+        value.primal = dl;
+        value.row_boundtype = HighsBoundType::kUpper;
+        value.row_boundval = rl;
+      }
+    }
+    value.dual = colvalue[pair.second];
+  }
+
+  value.valid = true;
+  value.violation = std::min(std::fabs(value.primal), std::fabs(value.dual));
+  return value;
+}
+
+bool HighsMipSolverData::complementarityFeasible(
+    const std::vector<double>& colvalue, HighsInt* num_violated,
+    double* max_violation) const {
+  if (num_violated) *num_violated = 0;
+  if (max_violation) *max_violation = 0.0;
+  if (colvalue.empty()) return true;
+  const bool full_sweep = num_violated != nullptr || max_violation != nullptr;
+
+  bool feasible = true;
+  const HighsInt numpairs = numComplementarityPairs();
+  for (HighsInt i = 0; i < numpairs; ++i) {
+    const ComplementarityPairValue value = complementarityPairValue(i, colvalue);
+    if (!value.valid) continue;
+    if (max_violation) *max_violation = std::max(*max_violation, value.violation);
+    if (value.violation > feastol) {
+      feasible = false;
+      if (num_violated) ++*num_violated;
+      if (!full_sweep) return false;
+    }
+  }
+  return feasible;
+}
+
 std::vector<std::tuple<HighsInt, HighsInt, double>>
 HighsMipSolverData::getInfeasibleRows(
     const std::vector<double>& solution) const {
@@ -3779,40 +3865,10 @@ bool HighsMipSolverData::addIncumbent(const std::vector<double>& sol,
                                       const bool print_display_line,
                                       const bool is_user_solution) {
   assert(!parallelLockActive());
-  // Reject solutions that violate complementarity pairs.
-  if (!sol.empty() && !mipsolver.model_->bilevel_.pairs.empty()) {
-    for (const auto& pair : mipsolver.model_->bilevel_.pairs) {
-      if (pair.first >= (HighsInt)sol.size() ||
-          pair.second >= (HighsInt)sol.size())
-        continue;
-      // Per-part test (by magnitude): violated only if both sides are
-      // meaningfully nonzero (a product test is scale-sensitive and rejects
-      // valid optima; LP tolerance can make a part slightly negative).
-      if (std::min(std::fabs(sol[pair.first]), std::fabs(sol[pair.second])) >
-          feastol)
-        return false;
-    }
-  }
-  // Reject solutions that violate row-based complementarity: the residual of
-  // the inequality row must be complementary to its dual column.
-  if (!sol.empty() && !mipsolver.model_->bilevel_.row_pairs.empty()) {
-    for (const auto& pair : mipsolver.model_->bilevel_.row_pairs) {
-      HighsInt row = pair.first;
-      HighsInt lam = pair.second;
-      if (lam >= (HighsInt)sol.size() || row + 1 >= (HighsInt)ARstart_.size())
-        continue;
-      double a = 0.0;
-      for (HighsInt k = ARstart_[row]; k < ARstart_[row + 1]; ++k)
-        a += ARvalue_[k] * sol[ARindex_[k]];
-      double ru = mipsolver.model_->row_upper_[row];
-      double rl = mipsolver.model_->row_lower_[row];
-      double resid = rl <= -kHighsInf
-                         ? ru - a
-                         : (ru >= kHighsInf ? a - rl : std::min(ru - a, a - rl));
-      if (std::min(std::fabs(resid), std::fabs(sol[lam])) > feastol)
-        return false;
-    }
-  }
+  // Reject solutions that violate complementarity, column pairs and row pairs
+  // alike (for a row pair the residual of the inequality row must be
+  // complementary to its dual column).
+  if (!complementarityFeasible(sol)) return false;
   const bool execute_mip_solution_callback =
       !is_user_solution && !mipsolver.submip &&
       (mipsolver.callback_->user_callback
@@ -4098,38 +4154,7 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
     } else {
       HighsInt num_viol = 0;
       double max_viol = 0.0;
-      for (const auto& pair : mipsolver.model_->bilevel_.pairs) {
-        if (pair.first >= (HighsInt)sol.size() ||
-            pair.second >= (HighsInt)sol.size())
-          continue;
-        const double v =
-            std::min(std::fabs(sol[pair.first]), std::fabs(sol[pair.second]));
-        if (v > feastol) ++num_viol;
-        max_viol = std::max(max_viol, v);
-      }
-      if (!mipsolver.model_->bilevel_.row_pairs.empty()) {
-        for (const auto& pair : mipsolver.model_->bilevel_.row_pairs) {
-          const HighsInt row = pair.first, lam = pair.second;
-          if (lam >= (HighsInt)sol.size() ||
-              row + 1 >= (HighsInt)ARstart_.size())
-            continue;
-          const double ru = mipsolver.model_->row_upper_[row];
-          const double rl = mipsolver.model_->row_lower_[row];
-          double a = 0.0;
-          for (HighsInt k = ARstart_[row]; k < ARstart_[row + 1]; ++k)
-            a += ARvalue_[k] * sol[ARindex_[k]];
-          double resid;
-          if (rl <= -kHighsInf)
-            resid = ru - a;
-          else if (ru >= kHighsInf)
-            resid = a - rl;
-          else
-            resid = std::min(ru - a, a - rl);
-          const double v = std::min(std::fabs(resid), std::fabs(sol[lam]));
-          if (v > feastol) ++num_viol;
-          max_viol = std::max(max_viol, v);
-        }
-      }
+      complementarityFeasible(sol, &num_viol, &max_viol);
       std::snprintf(buf, sizeof(buf), " %6" HIGHSINT_FORMAT " %9.2e", num_viol,
                     max_viol);
     }

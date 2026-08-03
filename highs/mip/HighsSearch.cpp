@@ -1049,59 +1049,12 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
 
       if (lp->unscaledPrimalFeasible(status)) {
         if (lp->getFractionalIntegers().empty()) {
-          // For complementarity branching: verify all pairs before incumbent.
-          bool compl_feasible = true;
+          // For complementarity branching: verify all pairs (column and
+          // row-based) before accepting the point as an incumbent.  Same test
+          // as the branching candidate selection in branch() below.
           const auto& sol = lp->getLpSolver().getSolution().col_value;
-          if (!mipsolver.model_->bilevel_.pairs.empty()) {
-            for (const auto& pair : mipsolver.model_->bilevel_.pairs) {
-              // Complementarity is violated only if BOTH sides are meaningfully
-              // nonzero.  A product test (s*lambda) is scale-sensitive: a tiny
-              // residual times a large dual falsely trips it, wrongly rejecting
-              // the optimum.
-              if (std::min(std::fabs(sol[pair.first]),
-                           std::fabs(sol[pair.second])) >
-                  mipsolver.mipdata_->feastol) {
-                compl_feasible = false;
-                break;
-              }
-            }
-          }
-          // Row-based complementarity: residual of the inequality row must be
-          // complementary to its dual column.  Row activity is computed from
-          // the column solution and the row-wise matrix (getSolution().row_value
-          // is not reliably populated in the node-LP context).
-          if (compl_feasible &&
-              !mipsolver.model_->bilevel_.row_pairs.empty()) {
-            const auto& ARstart = mipsolver.mipdata_->ARstart_;
-            const auto& ARindex = mipsolver.mipdata_->ARindex_;
-            const auto& ARvalue = mipsolver.mipdata_->ARvalue_;
-            for (const auto& pair :
-                 mipsolver.model_->bilevel_.row_pairs) {
-              HighsInt row = pair.first;
-              if (pair.second >= (HighsInt)sol.size() ||
-                  row + 1 >= (HighsInt)ARstart.size())
-                continue;
-              double a = 0.0;
-              for (HighsInt k = ARstart[row]; k < ARstart[row + 1]; ++k)
-                a += ARvalue[k] * sol[ARindex[k]];
-              double ru = mipsolver.model_->row_upper_[row];
-              double rl = mipsolver.model_->row_lower_[row];
-              double resid = rl <= -kHighsInf
-                                 ? ru - a
-                                 : (ru >= kHighsInf ? a - rl
-                                                    : std::min(ru - a, a - rl));
-              // Per-part test (see column-pair comment above): violated only if
-              // both the row residual and its dual are meaningfully nonzero.
-              // Compare magnitudes: LP tolerance can make either part slightly
-              // negative, which would otherwise dominate the min and hide a
-              // real violation.
-              if (std::min(std::fabs(resid), std::fabs(sol[pair.second])) >
-                  mipsolver.mipdata_->feastol) {
-                compl_feasible = false;
-                break;
-              }
-            }
-          }
+          const bool compl_feasible =
+              mipsolver.mipdata_->complementarityFeasible(sol);
           if (compl_feasible) {
             double cutoffbnd = getCutoffBound();
             addIncumbent(lp->getLpSolver().getSolution().col_value,
@@ -1619,92 +1572,39 @@ HighsSearch::NodeResult HighsSearch::branch() {
       // a large-magnitude side cannot inflate the score of a pair that is
       // nearly satisfied on its other side (scale-robust).
       const bool use_min = branch_rule == 3;
-      for (const auto& pair : mipsolver.model_->bilevel_.pairs) {
-        if (pair.first >= (HighsInt)sol.size() ||
-            pair.second >= (HighsInt)sol.size())
+      // Row-based pairs are scored by (row residual) * lambda; the primal-tight
+      // child forces the inequality row to equality.
+      const HighsInt numpairs = mipsolver.mipdata_->numComplementarityPairs();
+      for (HighsInt i = 0; i < numpairs; ++i) {
+        const auto pairval =
+            mipsolver.mipdata_->complementarityPairValue(i, sol);
+        // A pair is a branching candidate only if it fails the same per-part
+        // test the leaf check uses; the product is used only for scoring.
+        if (!pairval.valid || pairval.violation <= mipsolver.mipdata_->feastol)
           continue;
-        double v_s = sol[pair.first];
-        double v_lam = sol[pair.second];
-        // A pair is a branching candidate only if both sides are nonzero
-        // (per-part test, by magnitude); the product is used only for scoring.
-        if (std::min(std::fabs(v_s), std::fabs(v_lam)) <=
-            mipsolver.mipdata_->feastol)
-          continue;
-        double prod = std::fabs(v_s) * std::fabs(v_lam);
         double score;
-        if (use_pseudocost) {
-          double score_s = pseudocost.getPseudocostDownByDelta(pair.first, v_s);
-          double score_lam =
-              pseudocost.getPseudocostDownByDelta(pair.second, v_lam);
+        if (use_pseudocost && !pairval.is_row) {
+          double score_s = pseudocost.getPseudocostDownByDelta(
+              pairval.primal_col, pairval.primal);
+          double score_lam = pseudocost.getPseudocostDownByDelta(
+              pairval.dual_col, pairval.dual);
           score = score_s * score_lam;
         } else if (use_min) {
-          score = std::min(std::fabs(v_s), std::fabs(v_lam));
+          score = pairval.violation;
         } else {
-          score = prod;
+          score = std::fabs(pairval.primal) * std::fabs(pairval.dual);
         }
         if (score > best_score) {
           best_score = score;
-          best_s = pair.first;
-          best_lam = pair.second;
-          best_is_row = false;
-        }
-      }
-      // Row-based complementarity pairs: score by (row residual) * lambda; the
-      // primal-tight child forces the inequality row to equality.  Row activity
-      // is computed from the column solution and the row-wise matrix, since
-      // getSolution().row_value is not reliably populated here.
-      if (!mipsolver.model_->bilevel_.row_pairs.empty()) {
-        const auto& ARstart = mipsolver.mipdata_->ARstart_;
-        const auto& ARindex = mipsolver.mipdata_->ARindex_;
-        const auto& ARvalue = mipsolver.mipdata_->ARvalue_;
-        for (const auto& pair : mipsolver.model_->bilevel_.row_pairs) {
-          HighsInt row = pair.first;
-          HighsInt lam = pair.second;
-          if (lam >= (HighsInt)sol.size() || row + 1 >= (HighsInt)ARstart.size())
-            continue;
-          double ru = mipsolver.model_->row_upper_[row];
-          double rl = mipsolver.model_->row_lower_[row];
-          double a = 0.0;
-          for (HighsInt k = ARstart[row]; k < ARstart[row + 1]; ++k)
-            a += ARvalue[k] * sol[ARindex[k]];
-          double resid;
-          HighsBoundType bt;
-          double bv;
-          if (rl <= -kHighsInf) {  // <= row: force row_lower up to row_upper
-            resid = ru - a;
-            bt = HighsBoundType::kLower;
-            bv = ru;
-          } else if (ru >= kHighsInf) {  // >= row: force row_upper down to lower
-            resid = a - rl;
-            bt = HighsBoundType::kUpper;
-            bv = rl;
-          } else {  // ranged: force to the nearer side
-            double du = ru - a, dl = a - rl;
-            if (du <= dl) {
-              resid = du;
-              bt = HighsBoundType::kLower;
-              bv = ru;
-            } else {
-              resid = dl;
-              bt = HighsBoundType::kUpper;
-              bv = rl;
-            }
-          }
-          // Per-part test: branch only if both the residual and dual are
-          // nonzero (by magnitude); the product is used only for scoring.
-          if (std::min(std::fabs(resid), std::fabs(sol[lam])) <=
-              mipsolver.mipdata_->feastol)
-            continue;
-          double rscore = use_min ? std::min(std::fabs(resid), std::fabs(sol[lam]))
-                                   : std::fabs(resid) * std::fabs(sol[lam]);
-          if (rscore > best_score) {
-            best_score = rscore;
-            best_is_row = true;
-            best_row = row;
-            best_lam = lam;
-            best_row_boundval = bv;
-            best_row_boundtype = bt;
-            best_row_point = a;
+          best_lam = pairval.dual_col;
+          best_is_row = pairval.is_row;
+          if (pairval.is_row) {
+            best_row = pairval.row;
+            best_row_boundval = pairval.row_boundval;
+            best_row_boundtype = pairval.row_boundtype;
+            best_row_point = pairval.row_activity;
+          } else {
+            best_s = pairval.primal_col;
           }
         }
       }

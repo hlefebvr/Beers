@@ -641,6 +641,48 @@ struct HighsMipSolverData {
   double percentageInactiveIntegers() const;
   void performRestart();
   bool checkSolution(const std::vector<double>& solution) const;
+  // One complementarity pair evaluated at a column solution.  The primal side
+  // is the column value (column pairs) or the residual of the inequality row
+  // to its active bound (row pairs); the dual side is always a column value.
+  // The violation is min(|primal|, |dual|) -- a PER-PART test, deliberately
+  // not the product s*lambda, which is scale-sensitive: a tiny residual times
+  // a large dual falsely trips it and wrongly rejects the optimum.  Magnitudes
+  // are compared because LP tolerance can make either part slightly negative,
+  // which would otherwise dominate the min and hide a real violation.
+  struct ComplementarityPairValue {
+    // false when an index does not address the given solution (out of range);
+    // such a pair is skipped, not treated as feasible or violated.
+    bool valid = false;
+    bool is_row = false;
+    HighsInt primal_col = -1;  // column pairs only
+    HighsInt row = -1;         // row pairs only
+    HighsInt dual_col = -1;
+    double primal = 0.0;
+    double dual = 0.0;
+    double violation = 0.0;
+    // Row pairs only: the row activity, and the bound that the primal-tight
+    // child imposes to force the row to equality.
+    double row_activity = 0.0;
+    double row_boundval = 0.0;
+    HighsBoundType row_boundtype = HighsBoundType::kLower;
+  };
+  // Flat index space over the complementarity pairs: [0, pairs.size()) are the
+  // column pairs, the rest are the row pairs.  Callers that need to score or
+  // branch on individual pairs iterate this; callers that only need a verdict
+  // use complementarityFeasible below.
+  HighsInt numComplementarityPairs() const {
+    return static_cast<HighsInt>(mipsolver.model_->bilevel_.pairs.size() +
+                                 mipsolver.model_->bilevel_.row_pairs.size());
+  }
+  ComplementarityPairValue complementarityPairValue(
+      HighsInt index, const std::vector<double>& colvalue) const;
+  // True when no pair is violated by more than feastol.  Optionally reports
+  // the number of violated pairs and the largest violation over all pairs (the
+  // display line's #Viol / MaxViol); requesting either forces a full sweep,
+  // otherwise the sweep stops at the first violation.
+  bool complementarityFeasible(const std::vector<double>& colvalue,
+                               HighsInt* num_violated = nullptr,
+                               double* max_violation = nullptr) const;
   std::vector<std::tuple<HighsInt, HighsInt, double>> getInfeasibleRows(
       const std::vector<double>& solution) const;
   bool trySolution(const std::vector<double>& solution,
