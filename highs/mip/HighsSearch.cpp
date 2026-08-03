@@ -1608,13 +1608,21 @@ HighsSearch::NodeResult HighsSearch::branch() {
         // kUnscaledDualFeasible returning row activity -0.5038696832, so the
         // pair looked violated against the MODEL bounds and the same pin was
         // re-issued at every depth from 312 to >295,000.
+        //
+        // Indexing localdom directly is safe: a `valid` pair value has already
+        // established `primal_col < colvalue.size()` and `row + 1 <
+        // ARstart_.size()`, and HighsDomain's bound arrays are copies of the
+        // model's (HighsDomain.cpp:71-80), so they are exactly numCol / numRow.
         if (pairval.is_row) {
+          assert(pairval.row < (HighsInt)localdom.row_lower_.size());
+          assert(pairval.row < (HighsInt)localdom.row_upper_.size());
           if (pairval.row_boundtype == HighsBoundType::kLower
                   ? pairval.row_boundval <= localdom.row_lower_[pairval.row]
                   : pairval.row_boundval >= localdom.row_upper_[pairval.row])
             continue;
-        } else if (localdom.col_upper_[pairval.primal_col] <= 0.0) {
-          continue;
+        } else {
+          assert(pairval.primal_col < (HighsInt)localdom.col_upper_.size());
+          if (localdom.col_upper_[pairval.primal_col] <= 0.0) continue;
         }
         double score;
         if (use_pseudocost && !pairval.is_row) {
