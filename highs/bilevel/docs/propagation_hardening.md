@@ -50,8 +50,10 @@ by `val`. The "do not fix class 1" rule does not cover that code; see item 1.
 **Resolved. ctest is 34/34 again** -- `hbs_remap_live_product` is green, and
 the suite runs in 3.3s instead of 133s (that test no longer burns two 60s time
 limits). The repro below finishes in 0.4s of B&B, 1570 nodes, at the reference
-optimum -201.513513514. Keep reading only for the mechanism; nothing here is
-open.
+optimum -201.513513514. Two related issues stay OPEN and are written up below
+as issue A (branching on a point that violates the node's own bounds) and
+issue B (the repair block's missing complementarity test); neither is live in
+the shipped configuration.
 
 **The defect was ours after all, in `HighsSearch::branch()`: it branched on a
 complementarity pair whose child could not tighten the local domain.** Row 21
@@ -74,12 +76,124 @@ throughout the subtree, so no feasible point is lost, and the violation being
 reported is fictitious -- it exists only in a point that violates the node's
 own bounds. The leaf test and `addIncumbent` still use the model bounds.
 
-**Still true, and still worth an item: the node was branchable at all only
-because `scaledOptimal()` accepts `kUnscaledDualFeasible`.** The fix guarantees
-progress; it does not stop the search from scoring complementarity violations
-on a point that is not unscaled primal feasible. `simplex_scale_strategy=0`
-still makes this instance finish in 0.5s, and the conditioning analysis below
-still stands.
+How rare is the triggering state? Counters in the `branch()` complementarity
+block, per run:
+
+  | run | block entered | of those, not unscaled-primal-feasible | pairs skipped by the new guard |
+  |---|---|---|---|
+  | `general20-20-10-20-20-4`, shipped | 807 | 0 | 0 |
+  | same + `HBS_PRODUCT_PROP=1 HIGHS_PRODUCT_PROP=1 HIGHS_PRODUCT_CUT_DYN=1e8` | 824 | 2 | 1 |
+  | `2AP05-18`, shipped | 33,600 | 0 | 0 |
+  | `2AP05-5`, shipped | 14,581 | 0 | 0 |
+
+So ONE skip is what separates "0.4s" from "never returns", and in the shipped
+configuration the guard never fires at all. That also corrects the A/B claim in
+`870a4ec0a`'s message: it attributed two node-count differences (`2AP05-18`
+68173 -> 69071, `OR30x500-0.25_2.dat-50` 7274 -> 7256) to the guard changing
+the argmax. It cannot have -- the guard fired zero times on both. Re-measured
+on a quiet machine, `2AP05-18` gives **66699 nodes for both binaries**,
+reproducibly; `OR30x500` hits the 60s limit, so its node count is wall-clock
+dependent by construction (7217 vs 7240 on the re-run, order flipped). The fix
+changes nothing outside the state that provokes it.
+
+### Open issue A: nodes are branched on a point that violates their own bounds
+
+`Status::kUnscaledDualFeasible` is assigned at `HighsLpRelaxation.cpp:1897-1902`
+when `info.max_dual_infeasibility <= feastol` but
+`info.max_primal_infeasibility` is NOT -- HiGHS solves the SCALED LP and these
+residuals are the UNSCALED ones. `scaledOptimal()` (`HighsLpRelaxation.h:357`)
+returns true for it, correctly: the objective is still a valid dual bound. But
+`evaluateNode` uses `scaledOptimal(status)` to gate the whole node-processing
+block and guards only the INCUMBENT path with `unscaledPrimalFeasible`.
+Pseudocost observations, the node estimate, and complementarity candidate
+SCORING all run on a point that violates the node's own bounds by more than
+feastol.
+
+For integer branching that is survivable: the fractionality still comes from
+the LP, and each child strictly tightens an integer bound, so progress is
+structural no matter how bad the point is. Complementarity branching has no
+such guarantee -- which is exactly how the hang happened. The `870a4ec0a` fix
+restores progress, but the candidate CHOICE is still made on a garbage point:
+the search can branch on a pair that is not violated at the true node solution
+and skip one that is. Nothing is unsound (every incumbent is re-verified by
+`addIncumbent`), it is wasted work and a wrong ordering.
+
+Options, cheapest first:
+  * **Assert progress (recommended now).** In `branch()`, read the bound before
+    and after `localdom.changeBound` and assert in debug builds that it moved.
+    Costs nothing, and catches the next variant of this loop -- any future
+    branching family that can emit a non-tightening decision inherits the same
+    trap, because `HighsDomain::changeBound` will accept it.
+  * **Re-solve unscaled.** When pairs are present and the status is
+    `kUnscaledDualFeasible`, re-solve that node with
+    `simplex_scale_strategy=0`. Justified by the measurement that the setting
+    makes the whole instance finish in 0.5s, and by how rare the status is
+    (2 nodes in 824). Cost: one option flip plus a resolve on those nodes.
+  * **Refuse to branch on it** -- fall through to the existing fresh-LP path
+    (presolve, then primal, then IPM) that `branch()` already runs when nothing
+    was selected. Attractive on paper, but that path is UNTESTED here (the
+    counters show `column == -1` after the complementarity block never
+    happened, in any run), and `lpCopy.loadModel()` + `changeColsBounds`
+    reinstates only the local COLUMN bounds, so the fresh LP silently drops
+    every row pin and solves a relaxation of the node. Sound for pruning and
+    for incumbents, but do not adopt it without exercising it deliberately.
+
+### Open issue B: the repair block never tests complementarity
+
+`HighsLpRelaxation.cpp:2203`:
+
+    if (fractionalints.empty() && !unscaledPrimalFeasible(status)) {
+      ... clamp col_value into the LP's column bounds, round integers ...
+      if (mipsolver.mipdata_->checkSolution(fixSol)) {
+        const_cast<std::vector<double>&>(sol.col_value) = std::move(fixSol);
+        status = unscaledDualFeasible(status) ? Status::kOptimal
+                                              : Status::kUnscaledPrimalFeasible;
+      }
+    }
+
+Three things go wrong together in a bilevel model:
+  1. `fractionalints.empty()` is meant to say "nothing integral is left to fix".
+     With a continuous lower level there are ZERO integer columns, so it is
+     true at every node and the block is armed whenever issue A's status shows
+     up.
+  2. `checkSolution()` (`HighsMipSolverData.cpp:174`) validates column bounds,
+     integrality and ROWS -- never complementarity. A clamped, non-complementary
+     point can pass it.
+  3. Passing promotes the STATUS, and the status is read far beyond the
+     incumbent path: it feeds `unscaledDualFeasible` -> `lower_bound` updates,
+     and `branch()`'s all-fixed prune at `HighsSearch.cpp:1634`, which discards
+     the node's remaining subtree when `getStatus() == kOptimal`. That prune,
+     reached with a promoted status and no branching candidate, is the one
+     genuinely dangerous consequence. It is also precisely the path issue A's
+     third option would start exercising -- do not adopt that option before
+     fixing this.
+
+Also note the row check inside `checkSolution` compares against
+`mipsolver.rowUpper/rowLower`, the MODEL bounds. A point violating a node-local
+row PIN therefore passes it -- the same model-versus-node bounds confusion that
+produced the hang.
+
+Live or latent? Measured, counting arm / pass / promote at that site:
+`general20-20-10-20-20-4` shipped and `2AP05-5` shipped arm it **0** times;
+the provoking configuration arms it **3** times and `checkSolution` passes
+**0** of them. So it has never actually fired on these instances -- latent,
+and `addIncumbent`'s complementarity gate (now via the shared helper) would
+catch a bad incumbent anyway. What is NOT guarded is the status promotion
+itself.
+
+Fix, one line, two equivalent-in-practice forms:
+  * `if (checkSolution(fixSol) && complementarityFeasible(fixSol))` -- states
+    what the repaired point must actually satisfy, and now costs one call to
+    the shared helper.
+  * Skip the block outright when pairs are present, matching the existing
+    precedent for `HighsPrimalHeuristics` and `feasibilityJump`, which are
+    disabled wholesale for exactly this reason (no clamp-and-round procedure
+    can produce a complementary point).
+The earlier attempt measured the first form as false 100,000/100,000 times on
+this instance, i.e. it disables the block entirely -- which is why it was
+reverted as undemonstrated. The 0-of-3 measurement above says the same thing
+from the other side, and is the argument for shipping it: the block has nothing
+to do here, so making that explicit costs no search behaviour.
 
 ### What actually happened
 Measured on `general20-20-10-20-20-4 -r lp-lp -R -j 1`, links registered:
@@ -232,8 +346,8 @@ Two traps, both hit while attempting an earlier copy-paste version of this
     100,000/100,000 times on this instance, i.e. it disables the repair block
     entirely rather than tightening it. That may be correct (the repair is a
     pure-MIP feature) but it was not demonstrated, which is why it was reverted
-    rather than shipped. **Still open** -- the consolidation did not touch it,
-    and it remains latent (the downstream gate catches a bad incumbent).
+    rather than shipped. **Still open -- written up as issue B under THE HANG
+    above**, with the arm/pass counts that make the case for shipping it.
 
 ## Audit findings
 
