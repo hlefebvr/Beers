@@ -60,6 +60,7 @@
 #include <bilevel/core/strategy_cuts.hpp>
 #include <bilevel/core/dual_bound_provider.hpp>
 #include <bilevel/core/lambda_bound_derivation.hpp>
+#include <bilevel/core/lambda_bound_oracle.hpp>
 #include <bilevel/core/bilevel_greedy.hpp>
 #include <bilevel/core/bilevel_rounding.hpp>
 #include <bilevel/core/bilevel_fj.hpp>
@@ -843,19 +844,61 @@ namespace highs::bilevel
         return Real(lambda_derived_ub_[r]);
       }
 
+      // Would enable_sd_exact_mode() fire? Answers the gate chain WITHOUT
+      // building anything, so derive_and_apply_lambda_bounds() can decide
+      // whether the closed form is MANDATORY on this instance (see
+      // lambda_bound_oracle.hpp: sd_exact McCormicks lambda*x with M as the
+      // big-M coefficient and leaves compl_pairs_ empty, so a looser M is
+      // strictly worse there and the discretionary flag must not suppress it).
+      //
+      // Deliberately stops one gate SHORT of enable_sd_exact_mode(): it does
+      // not run build_sd_row_spec(). Erring towards "mandatory" only ever
+      // applies a valid bound the model would have taken anyway at
+      // HBS_LAMBDA_DERIVED's default, and skipping the spec build keeps this
+      // predicate free of the completeness scan.
+      //
+      // ONLY CALLED WHEN THE FLAG IS OFF. consensus() memoizes a scan of
+      // model_, and calling it here rather than at its usual first site
+      // (enable_leader_branching_if_certified, which runs AFTER the
+      // derivation commits its column bounds) would move the snapshot the
+      // fingerprint is taken from. Gating the call on the non-default flag
+      // value keeps the default path bit-identical.
+      bool
+      sd_exact_gates_pass()
+      {
+        const char* e = std::getenv("HBS_SD_EXACT");
+        if (e && std::atoi(e) == 0) return false;
+        if (!leader_binarization_certified()) return false;
+        if (!data_.zero_sum_interdiction_certificate().ok) return false;
+        // == select_reachability_provider(consensus())->certified(), and also
+        // == select_capacity_provider(...)->certified() for any usable Z.
+        return consensus().ok;
+      }
+
       void
       derive_and_apply_lambda_bounds()
       {
+        // DISCRETIONARY off-switch, with the MANDATORY override: where the
+        // structural certificate chain fires there is no harm channel for a
+        // tighter lambda bound, so the flag does not reach those instances.
         if (const char* e = std::getenv("HBS_LAMBDA_DERIVED"))
-          if (std::atoi(e) == 0) return;
-        const auto res = lambda_bounds::derive(data_);
+          if (std::atoi(e) == 0 && !sd_exact_gates_pass()) return;
+        auto closed_form =
+            std::make_shared<core::ClosedFormLambdaProvider>(data_);
+        lambda_oracle_.add(closed_form);
+        const auto& res = closed_form->result();
         lambda_derived_ub_ = res.bound;   // retained so the lambda-OBBT
                                          // call sites can skip their LP
         Count applied = 0;
         Real tightest = ::highs::bilevel::util::hgs_infinity();
         for (Index r = 0; r < (Index) res.bound.size(); ++r)
           {
-            const double Mv = res.bound[r];
+            // Single entry point: the tightest bound ANY certified source
+            // has for this row. Only the closed form is registered at this
+            // point in build_model(); a structural provider registers later
+            // (enable_sd_exact_mode) and reaches the same columns through
+            // add_exact_sd_row's own oracle query.
+            const double Mv = lambda_oracle_.ub((int) r);
             if (Mv < 0.0) continue;
             const Index col = first_dual_var_idx_ + r;
             if (::highs::bilevel::util::hgs_ub(model_, col) > Real(Mv))
@@ -938,12 +981,17 @@ namespace highs::bilevel
         double capbound_Z = -1.0;
         if (const char* z = std::getenv("HBS_SD_CAPBOUND"))
           capbound_Z = std::atof(z);
-        auto provider =
+        std::shared_ptr<const ::highs::bilevel::core::DualBoundProvider>
+          provider =
             capbound_Z > 0.0
               ? ::highs::bilevel::core::select_capacity_provider(consensus(),
                                                                  capbound_Z)
               : ::highs::bilevel::core::select_reachability_provider(consensus());
         if (!provider->certified()) return;
+        // Register the structural source with the single oracle, so the
+        // column bounds add_exact_sd_row commits are the min over BOTH
+        // mechanisms rather than the structural one alone.
+        lambda_oracle_.add(provider);
         if (capbound_Z > 0.0)
           std::cout << "[sd-capbound] capacity bound active at Z=" << capbound_Z
                     << "\n";
@@ -1302,15 +1350,25 @@ namespace highs::bilevel
             const double Mv = provider.M(rt.row);
             if (Mv < 0.0) continue;  // no certified bound for this row
 
-            // h_r <= M_r (load-bearing dual bound, see docs above). TIGHTEN
+            // h_r <= M (load-bearing dual bound, see docs above). TIGHTEN
             // ONLY: ll_presolve's dual-side zeroing and lambda_fbbt_commit
             // may already have committed a smaller ub on this column, and
-            // overwriting would silently discard a proven bound. The
-            // McCormick coefficient stays M_r, which remains exact for any
-            // h_r <= M_r -- a tighter column bound only shrinks the domain
-            // the envelope has to be exact over.
-            if (::highs::bilevel::util::hgs_ub(model_, h_col) > Real(Mv))
-              ::highs::bilevel::util::hgs_ub(model_, h_col, Real(Mv));
+            // overwriting would silently discard a proven bound.
+            //
+            // The COLUMN bound comes from the oracle (min over every
+            // certified source -- structural and closed form); the McCORMICK
+            // COEFFICIENT above stays this provider's own M_r. They are not
+            // interchangeable: the envelope's exactness argument is stated
+            // for the M it was built with, so swapping in a different number
+            // there would change the row, not just a bound. A tighter column
+            // bound only shrinks the domain the envelope must be exact over,
+            // which is always safe.
+            const double Mcol = [&] {
+              const double o = lambda_oracle_.ub((int) rt.row);
+              return (o >= 0.0 && o < Mv) ? o : Mv;
+            }();
+            if (::highs::bilevel::util::hgs_ub(model_, h_col) > Real(Mcol))
+              ::highs::bilevel::util::hgs_ub(model_, h_col, Real(Mcol));
 
             // u_r column
             ::highs::bilevel::util::hgs_add_var(
@@ -5954,6 +6012,9 @@ namespace highs::bilevel
       std::vector<double> lambda_derived_ub_;  // per LL row, -1 = none
       Count lambda_obbt_skipped_ = 0;          // max-lambda LPs avoided
       Count lambda_derived_count_ = 0;         // rows with a closed-form ub
+      // The single place that answers "tightest certified ub on lambda_r"
+      // (lambda_bound_oracle.hpp).  Sources register as they certify.
+      core::LambdaBoundOracle lambda_oracle_;
       gated_network::Consensus consensus_;
       bool consensus_computed_ = false;
 
