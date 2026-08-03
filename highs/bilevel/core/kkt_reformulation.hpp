@@ -825,8 +825,10 @@ namespace highs::bilevel
       // load-bearing (inter-fire, assignment-interdiction and
       // generalized-interdiction each violate exactly one and are correctly
       // declined).
-      // Closed-form upper bound on lambda_r from
-      // derive_and_apply_lambda_bounds(), or -1 if the rule declined that row.
+      // Tightest certified upper bound on lambda_r, or -1 when NO source
+      // certifies one (see the two-source note on the accessor below -- this
+      // is no longer the closed form alone, and -1 no longer means "the
+      // closed-form rule declined this row").
       // Where this is >= 0 the lambda-OBBT LP (max lambda_r over the
       // dual-feasibility relaxation) is REDUNDANT: measured across every
       // family where the rule fires -- multidimensional-knapsack 100/100,
@@ -837,11 +839,32 @@ namespace highs::bilevel
       // the number we already hold, at one full solve per row. So the call
       // sites take this value and skip. Per-row, never per-family: OBBT still
       // runs wherever the rule declined, where it may well be tighter.
+      // Two sources, and BOTH are needed -- neither dominates the other.
+      //
+      // * The oracle knows every certified mechanism, including a structural
+      //   provider that registers late (enable_sd_exact_mode runs AFTER
+      //   derive_and_apply_lambda_bounds). It does NOT know what the model
+      //   already proves by other means.
+      // * The live column ub is the EFFECTIVE bound: the accumulated min of
+      //   every mechanism that COMMITTED, so where ll_presolve's dual-side
+      //   zeroing or the FBBT commit was stronger (a dead row pins the ub to
+      //   0) it holds that smaller value. It does not reflect a source that
+      //   registered without committing -- which is exactly the window where
+      //   a certified provider is followed by `!spec.ok`.
+      //
+      // The -1 sentinel must stay tied to the ORACLE, not to the column: a
+      // row no source certifies carries ub = +inf, and returning that would
+      // make callers skip their OBBT LP and take a vacuous McCormick box
+      // instead of computing a real bound.
       Real
       derived_lambda_ub(Index r) const
       {
-        if (r < 0 || r >= (Index) lambda_derived_ub_.size()) return Real(-1);
-        return Real(lambda_derived_ub_[r]);
+        const double o = lambda_oracle_.ub((int) r);
+        if (o < 0.0) return Real(-1);
+        const Index col = first_dual_var_idx_ + r;
+        if (col < 0 || col >= (Index) ::highs::bilevel::util::hgs_num_vars(model_))
+          return Real(o);
+        return std::min(Real(o), ::highs::bilevel::util::hgs_ub(model_, col));
       }
 
       // Would enable_sd_exact_mode() fire? Answers the gate chain WITHOUT
@@ -857,12 +880,18 @@ namespace highs::bilevel
       // HBS_LAMBDA_DERIVED's default, and skipping the spec build keeps this
       // predicate free of the completeness scan.
       //
-      // ONLY CALLED WHEN THE FLAG IS OFF. consensus() memoizes a scan of
-      // model_, and calling it here rather than at its usual first site
-      // (enable_leader_branching_if_certified, which runs AFTER the
-      // derivation commits its column bounds) would move the snapshot the
-      // fingerprint is taken from. Gating the call on the non-default flag
-      // value keeps the default path bit-identical.
+      // ONLY CALLED WHEN THE FLAG IS OFF, but NOT for the reason you might
+      // assume. consensus() memoizes a scan of model_, so calling it earlier
+      // looks like it would move the snapshot the fingerprint is taken from
+      // -- it does not: gated_network::detect() reads only PRIMAL column
+      // bounds (leader/node/gate columns), while derive_and_apply_lambda_
+      // bounds() writes only DUAL columns (first_dual_var_idx_ + r). The
+      // fingerprint is invariant to the derivation either way.
+      //
+      // The gate is kept because it is cheap and avoids perturbing a memoized
+      // scan for no benefit on the default path. consensus()'s real first
+      // site is enable_sd_exact_mode(); enable_leader_branching_if_certified()
+      // returns at its own env check before ever reaching it at the default.
       bool
       sd_exact_gates_pass()
       {
@@ -887,8 +916,6 @@ namespace highs::bilevel
             std::make_shared<core::ClosedFormLambdaProvider>(data_);
         lambda_oracle_.add(closed_form);
         const auto& res = closed_form->result();
-        lambda_derived_ub_ = res.bound;   // retained so the lambda-OBBT
-                                         // call sites can skip their LP
         Count applied = 0;
         Real tightest = ::highs::bilevel::util::hgs_infinity();
         for (Index r = 0; r < (Index) res.bound.size(); ++r)
@@ -909,18 +936,6 @@ namespace highs::bilevel
               }
           }
         if (applied > 0) ::highs::bilevel::util::hgs_update(model_);
-        // Retain the EFFECTIVE bound, not the raw derived one. The loop above
-        // only tightens, so where ll_presolve's dual-side zeroing or the FBBT
-        // commit was already stronger (a dead row pins the ub to 0) the column
-        // keeps that smaller value. The skipped OBBT LP is solved over
-        // sep_dual_model_, which mirrors these column bounds, so it would have
-        // returned the SMALLER of the two -- reporting the raw derived value to
-        // derived_lambda_ub() would silently hand the McCormick envelope a
-        // weaker bound than the model already proves.
-        for (Index r = 0; r < (Index) lambda_derived_ub_.size(); ++r)
-          if (lambda_derived_ub_[r] >= 0.0)
-            lambda_derived_ub_[r] =
-                double(::highs::bilevel::util::hgs_ub(model_, first_dual_var_idx_ + r));
         lambda_derived_count_ = res.derived;
         if (res.derived > 0 || applied > 0)
           std::cout << "[lambda-derived] coupled rows " << res.coupled_rows
@@ -6009,7 +6024,6 @@ namespace highs::bilevel
       // interface); see ~KktReformulation.
       std::shared_ptr<SdExprBoundRefiner> sd_refiner_;
 
-      std::vector<double> lambda_derived_ub_;  // per LL row, -1 = none
       Count lambda_obbt_skipped_ = 0;          // max-lambda LPs avoided
       Count lambda_derived_count_ = 0;         // rows with a closed-form ub
       // The single place that answers "tightest certified ub on lambda_r"

@@ -78,9 +78,17 @@ namespace highs::bilevel
     // certified; ub() takes the min over every source that certifies a
     // bound for the row, and returns -1 ("no bound") when none does.
     //
-    // TIGHTEN-ONLY BY CONSTRUCTION: every registered source states a valid
-    // upper bound over the whole tree, so their min is valid too, and a
-    // caller that only ever lowers a column ub can never loosen anything.
+    // TIGHTEN-ONLY BY CONSTRUCTION: the min over the sources is no looser
+    // than any one of them, so a caller that only ever lowers a column ub
+    // can never loosen anything.
+    //
+    // VALIDITY IS THE SOURCE'S CLAIM, NOT THIS CLASS'S. Do not read the
+    // above as "every registered bound is globally valid over the tree" --
+    // CapacityBoundProvider is documented OPTIMALITY-VALID, NOT GLOBALLY
+    // VALID (dual_bound_provider.hpp), and it registers here whenever
+    // HBS_SD_CAPBOUND is set. A consumer that needs a bound valid at every
+    // bilevel-feasible point (not merely at some optimal one) must qualify
+    // the sources itself; this class only combines what it is given.
     // Registration order is irrelevant (min is commutative), which is what
     // lets the closed form register during build_model() and a structural
     // provider register later inside enable_sd_exact_mode() without any
