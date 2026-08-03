@@ -1582,6 +1582,29 @@ HighsSearch::NodeResult HighsSearch::branch() {
         // test the leaf check uses; the product is used only for scoring.
         if (!pairval.valid || pairval.violation <= mipsolver.mipdata_->feastol)
           continue;
+        // ... and only if its primal-tight child would actually tighten the
+        // local domain.  The residual above is measured against the MODEL row
+        // bounds (correct for the leaf test, which must certify the original
+        // constraint), so a row an ancestor already pinned to equality still
+        // reports a residual whenever the node LP returns a point violating
+        // the node's own bounds -- which is exactly what
+        // Status::kUnscaledDualFeasible means.  Such a violation is fictitious:
+        // the pin already forces complementarity for that pair throughout this
+        // subtree, so skipping it loses no feasible point.  Branching on it
+        // instead pushes a NO-OP domain change (HighsDomain::changeBound
+        // accepts a non-tightening bound when the reason is kBranching) and
+        // dive() descends forever on an unchanged LP -- measured on
+        // general20-20-10-20-20-4 with the product links registered: row 21
+        // pinned to [1.53125, 1.53125], LP row activity -0.5038696832,
+        // re-pinned identically at every depth from 312 to >295,000.
+        if (pairval.is_row) {
+          if (pairval.row_boundtype == HighsBoundType::kLower
+                  ? pairval.row_boundval <= localdom.row_lower_[pairval.row]
+                  : pairval.row_boundval >= localdom.row_upper_[pairval.row])
+            continue;
+        } else if (localdom.col_upper_[pairval.primal_col] <= 0.0) {
+          continue;
+        }
         double score;
         if (use_pseudocost && !pairval.is_row) {
           double score_s = pseudocost.getPseudocostDownByDelta(
