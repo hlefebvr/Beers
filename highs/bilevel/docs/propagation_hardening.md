@@ -50,10 +50,12 @@ by `val`. The "do not fix class 1" rule does not cover that code; see item 1.
 **Resolved. ctest is 34/34 again** -- `hbs_remap_live_product` is green, and
 the suite runs in 3.3s instead of 133s (that test no longer burns two 60s time
 limits). The repro below finishes in 0.4s of B&B, 1570 nodes, at the reference
-optimum -201.513513514. Two related issues stay OPEN and are written up below
-as issue A (branching on a point that violates the node's own bounds) and
-issue B (the repair block's missing complementarity test); neither is live in
-the shipped configuration.
+optimum -201.513513514. Two related issues are written up below: issue A
+(branching on a point that violates the node's own bounds), MITIGATED by
+clamping the branching view into the local domain, with the underlying
+status acceptance still open; and issue B (the repair block's missing
+complementarity test), FIXED. Neither was ever live in the shipped
+configuration.
 
 **The defect was ours after all, in `HighsSearch::branch()`: it branched on a
 complementarity pair whose child could not tighten the local domain.** Row 21
@@ -208,12 +210,12 @@ across sessions they do not.
     complementarity block never happened in any run measured), and
     `lpCopy.loadModel()` + `changeColsBounds` reinstates only the local COLUMN
     bounds, so the fresh LP silently drops every row pin and solves a relaxation
-    of the node. Fix issue B first -- a promoted `kOptimal` reaching that path's
-    all-fixed prune is the dangerous combination.
+    of the node. Its other blocker, a promoted `kOptimal` reaching that path's
+    all-fixed prune, is gone with issue B fixed -- the dropped row pins are not.
 
-### Open issue B: the repair block never tests complementarity
+### Issue B: FIXED (`c439478a0`) -- the repair block now tests complementarity
 
-`HighsLpRelaxation.cpp:2203`:
+`HighsLpRelaxation.cpp:2203`, as it was:
 
     if (fractionalints.empty() && !unscaledPrimalFeasible(status)) {
       ... clamp col_value into the LP's column bounds, round integers ...
@@ -228,7 +230,8 @@ Three things go wrong together in a bilevel model:
   1. `fractionalints.empty()` is meant to say "nothing integral is left to fix".
      With a continuous lower level there are ZERO integer columns, so it is
      true at every node and the block is armed whenever issue A's status shows
-     up.
+     up. It is the "nothing left to branch on" test for the INTEGER mechanism;
+     the disjunction needs its own, which is what the fix supplies.
   2. `checkSolution()` (`HighsMipSolverData.cpp:174`) validates column bounds,
      integrality and ROWS -- never complementarity. A clamped, non-complementary
      point can pass it.
@@ -238,35 +241,53 @@ Three things go wrong together in a bilevel model:
      the node's remaining subtree when `getStatus() == kOptimal`. That prune,
      reached with a promoted status and no branching candidate, is the one
      genuinely dangerous consequence. It is also precisely the path issue A's
-     third option would start exercising -- do not adopt that option before
-     fixing this.
+     "refuse to branch" option would start exercising -- which is why that
+     option was blocked on this one.
 
 Also note the row check inside `checkSolution` compares against
 `mipsolver.rowUpper/rowLower`, the MODEL bounds. A point violating a node-local
 row PIN therefore passes it -- the same model-versus-node bounds confusion that
 produced the hang.
 
-Live or latent? Measured, counting arm / pass / promote at that site:
-`general20-20-10-20-20-4` shipped and `2AP05-5` shipped arm it **0** times;
-the provoking configuration arms it **3** times and `checkSolution` passes
-**0** of them. So it has never actually fired on these instances -- latent,
-and `addIncumbent`'s complementarity gate (now via the shared helper) would
-catch a bad incumbent anyway. What is NOT guarded is the status promotion
-itself.
+**The fix**: require `complementarityFeasible(fixSol)` alongside
+`checkSolution(fixSol)`. The two are the same kind of statement -- what the
+REPAIRED point has to satisfy before the status may claim it is primal feasible
+-- and `complementarityFeasible` returns true immediately when no pairs are
+registered, so pure MIP is untouched.
 
-Fix, one line, two equivalent-in-practice forms:
-  * `if (checkSolution(fixSol) && complementarityFeasible(fixSol))` -- states
-    what the repaired point must actually satisfy, and now costs one call to
-    the shared helper.
-  * Skip the block outright when pairs are present, matching the existing
-    precedent for `HighsPrimalHeuristics` and `feasibilityJump`, which are
-    disabled wholesale for exactly this reason (no clamp-and-round procedure
-    can produce a complementary point).
-The earlier attempt measured the first form as false 100,000/100,000 times on
-this instance, i.e. it disables the block entirely -- which is why it was
-reverted as undemonstrated. The 0-of-3 measurement above says the same thing
-from the other side, and is the argument for shipping it: the block has nothing
-to do here, so making that explicit costs no search behaviour.
+**WHERE the test goes is the whole point, and it is what the earlier attempt
+got wrong.** That attempt put a complementarity term in the ARMING condition,
+judging the RAW LP point, and measured it false 100,000/100,000 times: it
+disabled the repair outright, which is why it was reverted as undemonstrated.
+That result was never evidence against the idea -- it is the expected one. A
+node whose disjunction is still open is the NORMAL case; that is what branching
+is for. Gating the PROMOTION on the REPAIRED point is the targeted version:
+clamping moves the point, so complementarity has to be judged after it.
+
+An alternative was to skip the block wholesale when pairs are present, matching
+`HighsPrimalHeuristics` and `feasibilityJump`, which are disabled for exactly
+this reason. Rejected: it would also throw away the case where a repaired point
+IS complementary, which is a legitimate incumbent.
+
+Measured, arm / checkSolution-pass counters at that site:
+  * shipped `general20-20-10-20-20-4` and `2AP05-5`: armed **0** times.
+  * the provoking configuration: armed **3** times.
+  * a 12-instance sweep (`-r lp-lp -R -t 30 -j 1`): armed on three of them
+    (5, 1 and 1 times), zero on the other nine.
+  * `checkSolution` passed **0** times anywhere in all of the above.
+
+So the added clause is never even evaluated on these models: the change is
+behaviour-neutral insurance against the promotion path, not a search change.
+ctest 34/34; A/B on six instances gives identical objectives and identical node
+counts on five, the sixth being time-limited (30549 vs 30527).
+
+One thing this does NOT fix, noted for whoever tightens `checkSolution` next:
+its row check compares against `mipsolver.rowUpper/rowLower`, the MODEL bounds,
+so a point violating a node-local row PIN still passes -- the same
+model-versus-node bounds confusion that produced the hang. It is not exploitable
+through this block today (the promotion now needs complementarity, which a
+pin-violating point fails for the pinned pair), but the asymmetry is still
+there.
 
 ### What actually happened
 Measured on `general20-20-10-20-20-4 -r lp-lp -R -j 1`, links registered:
@@ -406,21 +427,12 @@ Two traps, both hit while attempting an earlier copy-paste version of this
     from `ARstart_/ARindex_/ARvalue_`. A copied check that reads `row_value`
     silently tests garbage.
   * **`checkSolution()` validates bounds, integrality and rows only -- never
-    complementarity.** So the `fractionalints.empty() &&
-    !unscaledPrimalFeasible(status)` repair block at
-    `HighsLpRelaxation.cpp:2247` can, in principle, clamp a NON-complementary
-    point, have it pass `checkSolution`, and upgrade its status to `kOptimal`.
-    In a model with no integer columns `fractionalints.empty()` is TRUE at
-    every node, so that guard is vacuous here. A final
-    `complementarity_violation_` gate in `HighsMipSolverData` catches a bad
-    incumbent downstream, so this is latent rather than live -- but the guard
-    is wrong as written and the consolidated helper should fix it. Measured:
-    with a complementarity term added to that guard it evaluates false
-    100,000/100,000 times on this instance, i.e. it disables the repair block
-    entirely rather than tightening it. That may be correct (the repair is a
-    pure-MIP feature) but it was not demonstrated, which is why it was reverted
-    rather than shipped. **Still open -- written up as issue B under THE HANG
-    above**, with the arm/pass counts that make the case for shipping it.
+    complementarity**, so the repair block at `HighsLpRelaxation.cpp:2203`
+    could clamp a NON-complementary point, have it pass `checkSolution`, and
+    upgrade its status to `kOptimal`. **FIXED in `c439478a0`** -- the promotion
+    now also requires `complementarityFeasible(fixSol)`. Full write-up, including
+    why the earlier attempt's placement of that test was what made it look like
+    a bad idea, is issue B under THE HANG above.
 
 ## Audit findings
 
