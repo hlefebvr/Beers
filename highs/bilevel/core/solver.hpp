@@ -184,7 +184,10 @@ namespace highs::bilevel
         else if (options.add_initial_vis())
           {
             problem_.add_linearized_sd();
-            problem_.setup_separation_model();
+            // HBS_R_BOXBOUNDS builds every overestimator from committed
+            // column bounds, so no bound LP is solved and the separation
+            // model (an HPR build + presolve) would be pure setup cost.
+            if (!Problem::r_box_bounds()) problem_.setup_separation_model();
             Count foes = problem_.add_initial_first_overestimators(
               options.initial_lambda_bounds(), options.threads());
             std::cout << "\nAdded " << foes

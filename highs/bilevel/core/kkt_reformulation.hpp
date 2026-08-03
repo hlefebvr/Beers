@@ -2781,15 +2781,7 @@ namespace highs::bilevel
           ::highs::bilevel::util::hgs_update(sep_dual_model_);
         }
 
-        C_rows_for_primal_var_idxs_.resize(data_.ll_num_primal_constraints);
-        for (Count p = 0; p < data_.C.num_nonzeros(); ++p)
-          {
-            Index row = data_.C.row(p);
-            Index col = data_.C.col(p);
-            Real  val = data_.C.value(p);
-            Index ll_pos = row - data_.ul_num_primal_constraints;
-            C_rows_for_primal_var_idxs_[ll_pos].add_entry(col, val);
-          }
+        ensure_c_rows();
 
         // Presolve-once (default ON on this branch; HBS_SEP_PRESOLVE=0
         // disables): now that both models carry every bound tightening (primal
@@ -3001,6 +2993,18 @@ namespace highs::bilevel
       void
       first_oes_cix_plus_pass(Index n_ll, Count threads)
       {
+        if (r_box_bounds())
+          {
+            for (Index p = 0; p < n_ll; ++p)
+              {
+                const SparseVector& C_i = C_rows_for_primal_var_idxs_[p];
+                if (C_i.num_nonzeros() == 0) continue;
+                Real lo = Real(0.0), hi = Real(0.0);
+                cix_box_bounds(C_i, lo, hi);
+                vi_cix_plus_[p] = hi;
+              }
+            return;
+          }
         const Count nthreads =
           std::max(Count(1), std::min(threads, Count(std::max(Index(1), n_ll))));
         // Shared, read-only after setup: the affine map for the (possibly
@@ -3057,6 +3061,74 @@ namespace highs::bilevel
         for (std::thread& th : pool) th.join();
       }
 
+      // Row-wise cache of the coupling matrix C, keyed by lower-level row.
+      // Lives here rather than inside setup_separation_model() because it is
+      // plain model data, not separation state: HBS_R_BOXBOUNDS builds the
+      // overestimators without ever constructing a separation model, and the
+      // first version of that path core-dumped on an empty cache.
+      // Idempotent -- adding the entries twice would double every coefficient.
+      void
+      ensure_c_rows()
+      {
+        if (!C_rows_for_primal_var_idxs_.empty()) return;
+        C_rows_for_primal_var_idxs_.resize(data_.ll_num_primal_constraints);
+        for (Count p = 0; p < data_.C.num_nonzeros(); ++p)
+          {
+            Index row = data_.C.row(p);
+            Index col = data_.C.col(p);
+            Real  val = data_.C.value(p);
+            Index ll_pos = row - data_.ul_num_primal_constraints;
+            C_rows_for_primal_var_idxs_[ll_pos].add_entry(col, val);
+          }
+      }
+
+      // HBS_R_BOXBOUNDS=1: build the -R overestimator block from the column
+      // bounds already committed to model_ (bilevel presolve, ll_presolve's
+      // dual-side zeroing, lambda FBBT and derive_and_apply_lambda_bounds all
+      // run inside build_model(), i.e. BEFORE this) instead of from the OBBT
+      // bound LPs.  Zero LPs at install.  Measured motivation: on
+      // normalClique60-90-1 the OBBT sweep is 6.56s of a 7.21s -R run while
+      // the tree itself takes 0.65s, so the sweep -- not the block -- is what
+      // makes -R look expensive.
+      //
+      // The bounds are only ever LOOSER than OBBT's (interval arithmetic
+      // cannot see the LL constraints, notably a leader cardinality budget),
+      // so every facet built from them stays valid; the open question this
+      // knob exists to answer is whether they are as TIGHT, which shows up as
+      // the node count.
+      static bool
+      r_box_bounds()
+      {
+        static const bool v = [] {
+          const char* p = std::getenv("HBS_R_BOXBOUNDS");
+          return p && std::atoi(p) != 0;
+        }();
+        return v;
+      }
+
+      // Interval bounds of C_i x over the model's column box.  Mirrors the
+      // accumulation HighsProductMcCormickCuts does on the live domain, and
+      // saturates the same way so one unbounded term does not produce a NaN.
+      void
+      cix_box_bounds(const SparseVector& C_i, Real& lo, Real& hi) const
+      {
+        const Real inf = ::highs::bilevel::util::hgs_infinity();
+        lo = Real(0.0);
+        hi = Real(0.0);
+        for (Count e = 0; e < C_i.num_nonzeros(); ++e)
+          {
+            const Real a = C_i.value(e);
+            if (a == Real(0.0)) continue;   // 0 * inf would be NaN
+            const Index c  = C_i.index(e);
+            const Real  cl = ::highs::bilevel::util::hgs_lb(model_, c);
+            const Real  cu = ::highs::bilevel::util::hgs_ub(model_, c);
+            const Real lo_t = a > Real(0.0) ? a * cl : a * cu;
+            const Real hi_t = a > Real(0.0) ? a * cu : a * cl;
+            lo = (lo <= -inf || lo_t <= -inf) ? -inf : lo + lo_t;
+            hi = (hi >=  inf || hi_t >=  inf) ?  inf : hi + hi_t;
+          }
+      }
+
       // Parametrized OE builders (shared by -R and the auto-SD probe).
       // Besides adding the overestimator rows to the target model, the
       // per-row bound data (Cix+/-, lambda-/+) is retained in members so
@@ -3065,6 +3137,7 @@ namespace highs::bilevel
       add_first_oes_to(Highs& m, Index first_aux,
                        bool initial_lambda_bounds, Count threads = 1)
       {
+        ensure_c_rows();
         Count first_oes = 0;
         const Index n_ll = data_.ll_num_primal_constraints;
         vi_cix_plus_.assign(n_ll, Real(0.0));
@@ -3100,9 +3173,12 @@ namespace highs::bilevel
                 // index drops the primal offset.
                 SparseVector lv;
                 lv.add_entry(dual_idx - data_.num_primal_vars, Real(1.0));
-                Real lami_minus = optimize_over(sep_dual_model_, lv,
-                                                  ::highs::bilevel::util::hgs_minimize(),
-                                                  /*primal_hpr=*/false, sep_dual_amap());
+                Real lami_minus =
+                  r_box_bounds()
+                    ? Real(::highs::bilevel::util::hgs_lb(model_, dual_idx))
+                    : optimize_over(sep_dual_model_, lv,
+                                    ::highs::bilevel::util::hgs_minimize(),
+                                    /*primal_hpr=*/false, sep_dual_amap());
                 vi_lam_lo_[p] = lami_minus;
                 // Unbounded-below lambda LP (should not happen for lambda
                 // >= 0, but optimize_over now reports it sense-correctly
@@ -3126,6 +3202,7 @@ namespace highs::bilevel
       Count
       add_second_oes_to(Highs& m, Index first_aux)
       {
+        ensure_c_rows();
         Count second_oes = 0;
         const Index n_ll = data_.ll_num_primal_constraints;
         vi_lam_hi_.assign(n_ll, ::highs::bilevel::util::hgs_infinity());
@@ -3141,6 +3218,11 @@ namespace highs::bilevel
             Real lami_plus = derived_lambda_ub(p);
             if (lami_plus >= Real(0))
               ++lambda_obbt_skipped_;
+            else if (r_box_bounds())
+              // The column already carries the tightest bound any of the
+              // pre-B&B tighteners proved; where none did it is +inf and the
+              // facet correctly does not exist.
+              lami_plus = Real(::highs::bilevel::util::hgs_ub(model_, dual_idx));
             else
               lami_plus = optimize_over(sep_dual_model_, lv,
                                          ::highs::bilevel::util::hgs_maximize(),
@@ -3158,9 +3240,16 @@ namespace highs::bilevel
               for (Count e = 0; e < C_i.num_nonzeros(); ++e)
                 oe.add_entry_with_tolerance(C_i.index(e), -lami_plus * C_i.value(e));
 
-            Real Cix_minus = optimize_over(separation_model_, C_i,
-                                             ::highs::bilevel::util::hgs_minimize(),
-                                             /*primal_hpr=*/true, sep_primal_amap());
+            Real Cix_minus;
+            if (r_box_bounds())
+              {
+                Real hi = Real(0.0);
+                cix_box_bounds(C_i, Cix_minus, hi);
+              }
+            else
+              Cix_minus = optimize_over(separation_model_, C_i,
+                                        ::highs::bilevel::util::hgs_minimize(),
+                                        /*primal_hpr=*/true, sep_primal_amap());
             vi_cix_minus_[p] = Cix_minus;
             // Same finite-corner rule as the lami_plus guard above: an
             // unbounded min C_i x (-inf) means the OE2 facet does not exist.
