@@ -3342,7 +3342,30 @@ namespace highs::bilevel
             const Real uhi = ::highs::bilevel::util::hgs_ub(m, dual_idx);
 
             // C1: z <= (b - vlo)*u - ulo*v + ulo*vlo
-            if (ulo > -inf && vlo > -inf)
+            //
+            // DOMINANCE MERGE (the ulo == 0 case, which is the usual one since
+            // lambda >= 0 is often the only lower bound known).  There C1
+            // collapses to  z <= (b - vlo)*lambda  and the classic A2 facet
+            // built by add_first_oes_to collapses to  z <= Cix_plus*lambda.
+            // Two rows in the same two columns differing only in one
+            // coefficient: with lambda >= 0 the smaller coefficient implies the
+            // larger, so the weaker row is redundant EVERYWHERE, not just at
+            // the current point.  Emit only the winner.
+            //
+            // Presolve does not rescue this.  The rows are not proportional, so
+            // parallel/duplicate-row detection does not match them, and z has
+            // no a-priori upper bound, so activity-based redundancy cannot
+            // prove either one redundant either -- the implication needs the
+            // sign of lambda.  Measured: on xuLarge500-1 (lambda_ub infinite,
+            // so A2 and C1 are the only facets) adding the 200 dominated C1
+            // rows still moved the search, 83 -> 87 nodes.
+            const bool lambda_only = (ulo == Real(0.0));
+            const Real a2_coeff =
+              (p < (Index) vi_cix_plus_.size()) ? vi_cix_plus_[p] : inf;
+            const bool c1_dominated =
+              lambda_only && a2_coeff < inf && (b - vlo) >= a2_coeff;
+            if (c1_dominated) ++compl_dominated_;
+            if (!c1_dominated && ulo > -inf && vlo > -inf)
               {
                 SparseVector oe;
                 oe.add_entry(first_aux + p, Real(1.0));
@@ -3376,6 +3399,8 @@ namespace highs::bilevel
         return added;
       }
 
+      Count compl_dominated() const { return compl_dominated_; }
+
       Count
       add_initial_compl_overestimators()
       {
@@ -3403,13 +3428,35 @@ namespace highs::bilevel
       // LP -- the same trick auto_sd_probe_and_seed uses.  Facets are added to
       // BOTH the side copy (so the loop makes progress) and model_ (so they
       // reach the solve).
+      // time_limit is the SOLVER's limit; the loop takes a small slice of it.
+      // This budget is load-bearing, not defensive: the loop runs BEFORE the
+      // MIP and is therefore outside the -t accounting entirely, so without a
+      // cap it is pure additional wall clock. Measured on the curated sweep
+      // before this cap existed: 20 runs were hard-killed by the harness
+      // against 3 for plain -R box, and on 17 of those -R box finished
+      // normally -- the loop had eaten the slack on its own.  It also made the
+      // arm look BETTER on timeouts (73 vs 90) purely because killed runs
+      // never got to report one.
       Count
-      add_compl_oes_lazy(Count threads = 1)
+      add_compl_oes_lazy(Count threads = 1, Real time_limit = Real(0))
       {
         static const int max_rounds = [] {
           const char* p = std::getenv("HBS_R_COMPL_ROUNDS");
           return p ? std::atoi(p) : 5;
         }();
+        // Same shape as the auto-SD probe's cap: a small fraction of the
+        // solve, with a floor so tiny time limits still allow one round.
+        const Real budget = [&] {
+          if (const char* p = std::getenv("HBS_R_COMPL_TL")) return Real(std::atof(p));
+          return time_limit > Real(0)
+                   ? std::max(Real(2.0), Real(0.05) * time_limit)
+                   : Real(10.0);
+        }();
+        const auto t_start = std::chrono::steady_clock::now();
+        auto elapsed = [&] {
+          return std::chrono::duration<Real>(std::chrono::steady_clock::now()
+                                             - t_start).count();
+        };
         const bool log = std::getenv("HBS_R_COMPL_LOG") != nullptr;
 
         ensure_c_rows();
@@ -3437,6 +3484,21 @@ namespace highs::bilevel
         Count added = 0;
         for (int round = 0; round < max_rounds; ++round)
           {
+            const Real left = budget - elapsed();
+            if (left <= Real(0))
+              {
+                if (log)
+                  std::cerr << "[r-compl] budget " << budget
+                            << "s exhausted after round " << round
+                            << " -- stopping with " << added << " facets\n";
+                break;
+              }
+            // Cap the individual solve too: one slow LP must not blow the
+            // whole budget. A capped solve returns non-optimal and the loop
+            // stops below, keeping whatever facets are already committed
+            // (each is valid on its own).
+            ::highs::bilevel::util::hgs_param(side, util::SolverRealParam::TIME_LIMIT,
+                                              left, false);
             ::highs::bilevel::util::hgs_optimize(side);
             if (::highs::bilevel::util::hgs_status(side)
                 != MIPSolverExitCode::OPTIMAL)
@@ -6294,6 +6356,7 @@ namespace highs::bilevel
       std::vector<SparseVector> C_rows_for_primal_var_idxs_;
 
       bool has_lin_sd_;                 // lin_sd row + z auxiliaries present (-R)
+      Count compl_dominated_ = 0;   // C1 facets skipped as dominated by A2
       bool sd_template_installed_ = false;        // z-free SD projected-cut template
       // Retained SD bound refiner (also handed to templates as the base
       // interface); see ~KktReformulation.

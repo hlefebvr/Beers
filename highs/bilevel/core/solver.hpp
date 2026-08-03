@@ -215,11 +215,15 @@ namespace highs::bilevel
               {
                 Count coes = problem_.add_initial_compl_overestimators();
                 std::cout << "Added " << coes
-                          << " initial complementarity overestimators.\n";
+                          << " initial complementarity overestimators";
+                if (problem_.compl_dominated() > 0)
+                  std::cout << " (" << (long long) problem_.compl_dominated()
+                            << " skipped as dominated by the classic facet)";
+                std::cout << ".\n";
               }
             else if (Problem::r_compl_oes() == 2)
               {
-                Count coes = problem_.add_compl_oes_lazy(options.threads());
+                Count coes = problem_.add_compl_oes_lazy(options.threads(), options.time_limit());
                 std::cout << "Added " << coes
                           << " violated complementarity overestimators.\n";
               }
