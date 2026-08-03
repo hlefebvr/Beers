@@ -107,6 +107,7 @@ class HEkk {
   HighsStatus solve(const bool force_phase2 = false);
   HighsStatus setBasis();
   HighsStatus setBasis(const HighsBasis& highs_basis);
+  void restoreDualEdgeWeights(const HighsBasis& highs_basis);
 
   void putIterate();
   HighsStatus getIterate();
@@ -282,6 +283,13 @@ class HEkk {
   HVector dual_col_DSE_;
   HVector dual_dev_row_ep_;
   HVector dual_dev_col_DSE_;
+
+  // Monotone counter bumped by every LpAction that changes the constraint
+  // matrix.  A set of dual steepest-edge weights is only meaningful while this
+  // is unchanged, so HighsBasis stamps it alongside the weights it carries.
+  // Deliberately NOT reset by clear(): it must never repeat a value.
+  HighsInt matrix_generation_ = 0;
+  HighsInt matrixGeneration() const { return matrix_generation_; }
 
   // computeDualSteepestEdgeWeights()
   HVector dse_weight_row_ep_;

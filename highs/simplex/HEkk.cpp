@@ -371,6 +371,24 @@ void HEkk::invalidateBasisArtifacts() {
 void HEkk::updateStatus(LpAction action) {
   assert(!this->status_.is_dualized);
   assert(!this->status_.is_permuted);
+  // Any action that changes the constraint matrix changes B, and hence every
+  // dual steepest-edge weight.  Bump the generation so that weights stamped
+  // with an older one are refused (see HighsBasis::scattered_dual_edge_weight).
+  switch (action) {
+    case LpAction::kNewCols:
+    case LpAction::kNewRows:
+    case LpAction::kDelCols:
+    case LpAction::kDelNonbasicCols:
+    case LpAction::kDelRows:
+    case LpAction::kDelRowsBasisOk:
+    case LpAction::kScale:
+    case LpAction::kScaledCol:
+    case LpAction::kScaledRow:
+      this->matrix_generation_++;
+      break;
+    default:
+      break;
+  }
   switch (action) {
     case LpAction::kScale:
       this->invalidateBasisMatrix();
@@ -1368,7 +1386,56 @@ HighsStatus HEkk::setBasis(const HighsBasis& highs_basis) {
     }
   }
   status_.has_basis = true;
+  // basicIndex_ is now built for the installed basis, so any dual
+  // steepest-edge weights this basis carries can be gathered back.
+  restoreDualEdgeWeights(highs_basis);
   return HighsStatus::kOk;
+}
+
+// If highs_basis carries dual steepest-edge weights that were computed for it,
+// and the constraint matrix has not changed since (matrix_generation_), gather
+// them back instead of leaving HEkkDual to recompute the whole set with one
+// BTRAN per row.  The weights are stored scattered by variable index, so the
+// gather below re-keys them onto the basicIndex_ ordering this install just
+// produced -- which is in general NOT the ordering they were computed in.
+//
+// Safety: DSE weights only steer pivot selection.  Wrong weights can cost
+// iterations but cannot make the LP solution wrong, and HEkkDual monitors
+// weight error and falls back to a fresh Devex framework if they prove bad.
+void HEkk::restoreDualEdgeWeights(const HighsBasis& highs_basis) {
+  static const bool enabled = []() {
+    const char* e = std::getenv("HBS_DSE_CARRY");
+    return !e || std::atoi(e) != 0;
+  }();
+  if (!enabled) return;
+  const HighsInt num_row = lp_.num_row_;
+  const HighsInt num_tot = lp_.num_col_ + num_row;
+  if (num_row <= 0) return;
+  if (highs_basis.dse_generation != matrix_generation_) {
+    return;
+  }
+  if ((HighsInt)highs_basis.scattered_dual_edge_weight.size() != num_tot) {
+    return;
+  }
+  if ((HighsInt)basis_.basicIndex_.size() < num_row) {
+    return;
+  }
+  dual_edge_weight_.resize(num_row);
+  for (HighsInt iRow = 0; iRow < num_row; iRow++) {
+    const HighsInt iVar = basis_.basicIndex_[iRow];
+    if (iVar < 0 || iVar >= num_tot) {
+      return;
+    }
+    const double weight = highs_basis.scattered_dual_edge_weight[iVar];
+    // A basic variable carrying no weight means this is not the basis the
+    // weights were computed for: refuse the whole set rather than mix them.
+    if (!(weight > 0.0)) {
+      return;
+    }
+    dual_edge_weight_[iRow] = weight;
+  }
+  scattered_dual_edge_weight_.resize(num_tot);
+  status_.has_dual_steepest_edge_weights = true;
 }
 
 void HEkk::addCols(const HighsLp& lp,
@@ -1557,6 +1624,24 @@ HighsBasis HEkk::getHighsBasis(HighsLp& use_lp) const {
       (HighsInt)(build_synthetic_tick_ + total_synthetic_tick_);
   highs_basis.debug_update_count = info_.update_count;
   highs_basis.debug_origin_name = basis_.debug_origin_name;
+  // Carry the dual steepest-edge weights, scattered by variable index so they
+  // survive the basicIndex_ re-ordering that re-installing this basis causes.
+  // Whoever re-installs it checks dse_generation before trusting them.
+  if (status_.has_dual_steepest_edge_weights &&
+      (HighsInt)dual_edge_weight_.size() >= num_row &&
+      (HighsInt)basis_.basicIndex_.size() >= num_row) {
+    highs_basis.scattered_dual_edge_weight.assign(num_col + num_row, 0.0);
+    for (HighsInt iRow = 0; iRow < num_row; iRow++) {
+      const HighsInt iVar = basis_.basicIndex_[iRow];
+      if (iVar < 0 || iVar >= num_col + num_row) {
+        highs_basis.scattered_dual_edge_weight.clear();
+        break;
+      }
+      highs_basis.scattered_dual_edge_weight[iVar] = dual_edge_weight_[iRow];
+    }
+    if (!highs_basis.scattered_dual_edge_weight.empty())
+      highs_basis.dse_generation = matrix_generation_;
+  }
   return highs_basis;
 }
 
