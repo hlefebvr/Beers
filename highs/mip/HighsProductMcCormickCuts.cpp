@@ -26,10 +26,39 @@
 #include "mip/HighsMipSolverData.h"
 
 // Reject a facet whose coefficient dynamism (max/min |a|) exceeds this.
+//
+// DEFAULT LOWERED 1e8 -> 1e5 (2026-08-02) after this separator was found to
+// HANG the solver. The McCormick multipliers here are variable BOUNDS
+// (`uhi`/`whi`/`ulo`/`wlo` below), so a dual variable with a huge-but-finite
+// upper bound puts that bound straight into the row as a coefficient -- i.e.
+// this separator quietly reintroduces the big-M rows the whole fork exists to
+// avoid (see the opening of highs/bilevel/docs/propagation_hardening.md), and
+// 1e8 was far too loose to catch it.
+//
+// Measured on general20-20-10-20-20-4 (-r lp-lp -R -j 1, links registered via
+// HBS_PRODUCT_PROP=1): the run emits exactly ONE distinct facet, dynamism
+// 7.22e5, carrying a_w = 721836 taken from a lambda upper bound, as a
+// node-local cut. It is mathematically valid -- plain McCormick from
+// (uhi - u)(w - wlo) >= 0 -- but adding it drives stock HiGHS's dual simplex
+// into a repeated factorSolveError/rebuildRefactor cycle that never returns.
+// Sweep: 1e8/1e7/1e6 hang, 1e5 and below clean.
+//
+// Cost of the tighter default, measured over the instances where links
+// actually register: 2AP05-1, K5020W01.KNP and bmilplib_310_10 emit no facets
+// at either threshold; 2AP05-13 emits 6 and keeps all 6 at 1e5 (their
+// dynamism is already below it). Node counts identical in every case. So on
+// the corpus tested this rejects only the pathological facet. NOTE this is a
+// 4-instance sample -- a full-corpus A/B is still owed before treating the
+// separator's value at this threshold as settled.
+//
+// This mitigates the symptom, not the underlying fragility: a VALID row
+// should not be able to hang the simplex, so there is a stock-HiGHS
+// robustness bug here too. Refusing to hand it big-M rows is the right move
+// for this fork regardless.
 static double productCutMaxDynamism() {
   static double v = [] {
     const char* p = std::getenv("HIGHS_PRODUCT_CUT_DYN");
-    return p ? std::atof(p) : 1e8;
+    return p ? std::atof(p) : 1e5;
   }();
   return v;
 }
@@ -124,6 +153,25 @@ void HighsProductMcCormickCuts::separateLpSolution(
       minc = std::min(minc, std::abs(v));
     }
     if (cut_inds.empty()) return false;
+    // HBS_PRODUCT_CUT_DIAG=1 dumps every facet considered, accepted or not.
+    // Kept (not temporary): this separator is known to be able to hang the
+    // solver by emitting a big-M row, the dynamism default above is tuned off
+    // a 4-instance sample, and both facts mean the next person here will want
+    // to see exactly what is being emitted. Free when the variable is unset.
+    if (std::getenv("HBS_PRODUCT_CUT_DIAG")) {
+      static std::atomic<long> nemit{0};
+      const long n = ++nemit;
+      const bool rejected = maxc > minc * productCutMaxDynamism();
+      if (n <= 40 || n % 200 == 0)
+        std::fprintf(stderr,
+                     "[cutdiag] #%ld nodes=%lld root=%d %s z=%d u=%d nnz=%d "
+                     "maxc=%.6g minc=%.6g dyn=%.3g rhs=%.6g a_u=%.6g "
+                     "a_w=%.6g\n",
+                     n, (long long)mip.mipdata_->num_nodes, (int)atRoot,
+                     rejected ? "REJECT" : "ACCEPT", (int)z_col, (int)u_col,
+                     (int)cut_inds.size(), maxc, minc, maxc / minc, rhs, a_u,
+                     a_w_scale);
+    }
     if (maxc > minc * productCutMaxDynamism()) return false;
 
     if (atRoot) {

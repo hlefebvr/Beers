@@ -1049,59 +1049,12 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
 
       if (lp->unscaledPrimalFeasible(status)) {
         if (lp->getFractionalIntegers().empty()) {
-          // For complementarity branching: verify all pairs before incumbent.
-          bool compl_feasible = true;
+          // For complementarity branching: verify all pairs (column and
+          // row-based) before accepting the point as an incumbent.  Same test
+          // as the branching candidate selection in branch() below.
           const auto& sol = lp->getLpSolver().getSolution().col_value;
-          if (!mipsolver.model_->bilevel_.pairs.empty()) {
-            for (const auto& pair : mipsolver.model_->bilevel_.pairs) {
-              // Complementarity is violated only if BOTH sides are meaningfully
-              // nonzero.  A product test (s*lambda) is scale-sensitive: a tiny
-              // residual times a large dual falsely trips it, wrongly rejecting
-              // the optimum.
-              if (std::min(std::fabs(sol[pair.first]),
-                           std::fabs(sol[pair.second])) >
-                  mipsolver.mipdata_->feastol) {
-                compl_feasible = false;
-                break;
-              }
-            }
-          }
-          // Row-based complementarity: residual of the inequality row must be
-          // complementary to its dual column.  Row activity is computed from
-          // the column solution and the row-wise matrix (getSolution().row_value
-          // is not reliably populated in the node-LP context).
-          if (compl_feasible &&
-              !mipsolver.model_->bilevel_.row_pairs.empty()) {
-            const auto& ARstart = mipsolver.mipdata_->ARstart_;
-            const auto& ARindex = mipsolver.mipdata_->ARindex_;
-            const auto& ARvalue = mipsolver.mipdata_->ARvalue_;
-            for (const auto& pair :
-                 mipsolver.model_->bilevel_.row_pairs) {
-              HighsInt row = pair.first;
-              if (pair.second >= (HighsInt)sol.size() ||
-                  row + 1 >= (HighsInt)ARstart.size())
-                continue;
-              double a = 0.0;
-              for (HighsInt k = ARstart[row]; k < ARstart[row + 1]; ++k)
-                a += ARvalue[k] * sol[ARindex[k]];
-              double ru = mipsolver.model_->row_upper_[row];
-              double rl = mipsolver.model_->row_lower_[row];
-              double resid = rl <= -kHighsInf
-                                 ? ru - a
-                                 : (ru >= kHighsInf ? a - rl
-                                                    : std::min(ru - a, a - rl));
-              // Per-part test (see column-pair comment above): violated only if
-              // both the row residual and its dual are meaningfully nonzero.
-              // Compare magnitudes: LP tolerance can make either part slightly
-              // negative, which would otherwise dominate the min and hide a
-              // real violation.
-              if (std::min(std::fabs(resid), std::fabs(sol[pair.second])) >
-                  mipsolver.mipdata_->feastol) {
-                compl_feasible = false;
-                break;
-              }
-            }
-          }
+          const bool compl_feasible =
+              mipsolver.mipdata_->complementarityFeasible(sol);
           if (compl_feasible) {
             double cutoffbnd = getCutoffBound();
             addIncumbent(lp->getLpSolver().getSolution().col_value,
@@ -1598,6 +1551,9 @@ HighsSearch::NodeResult HighsSearch::branch() {
       // violated pair with a sub-feastol *product* (e.g. s ~ 2e-6,
       // lambda ~ 1e-2 on badly scaled instances) must still be branched on.
       double best_score = -kHighsInf;
+      // Clamped values of the winning pair (see the branching points below).
+      double best_primal_point = 0.0;
+      double best_dual_point = 0.0;
       // Winning row pair (if a row-active branch scores highest).
       bool best_is_row = false;
       HighsInt best_row = -1;
@@ -1619,92 +1575,83 @@ HighsSearch::NodeResult HighsSearch::branch() {
       // a large-magnitude side cannot inflate the score of a pair that is
       // nearly satisfied on its other side (scale-robust).
       const bool use_min = branch_rule == 3;
-      for (const auto& pair : mipsolver.model_->bilevel_.pairs) {
-        if (pair.first >= (HighsInt)sol.size() ||
-            pair.second >= (HighsInt)sol.size())
+      // Row-based pairs are scored by (row residual) * lambda; the primal-tight
+      // child forces the inequality row to equality.
+      const HighsInt numpairs = mipsolver.mipdata_->numComplementarityPairs();
+      for (HighsInt i = 0; i < numpairs; ++i) {
+        // Clamped against the local domain: this is a branching decision, so
+        // the question is what is still open in THIS node.  Without it a node
+        // LP that is only scaled-optimal reports violations of pairs the node
+        // has already resolved -- see the comment on the no-op guard below.
+        const auto pairval =
+            mipsolver.mipdata_->complementarityPairValue(i, sol, &localdom);
+        // A pair is a branching candidate only if it fails the same per-part
+        // test the leaf check uses; the product is used only for scoring.
+        if (!pairval.valid || pairval.violation <= mipsolver.mipdata_->feastol)
           continue;
-        double v_s = sol[pair.first];
-        double v_lam = sol[pair.second];
-        // A pair is a branching candidate only if both sides are nonzero
-        // (per-part test, by magnitude); the product is used only for scoring.
-        if (std::min(std::fabs(v_s), std::fabs(v_lam)) <=
-            mipsolver.mipdata_->feastol)
-          continue;
-        double prod = std::fabs(v_s) * std::fabs(v_lam);
+        // ... and only if its primal-tight child would actually tighten the
+        // local domain.  With the clamp above this is belt and braces -- a
+        // violated pair provably has a strictly tightening child, since the
+        // residual is measured from a point inside the node -- but it is kept
+        // for the one case the clamp does not cover: a column pair whose
+        // primal side has a NEGATIVE lower bound, where |value| > feastol can
+        // hold at a value the `col_upper = 0` child does not exclude.  (Such a
+        // pair is malformed anyway: that child expresses "s = 0" only for a
+        // nonnegative s.)  It also keeps any future branching decision shape
+        // from silently reintroducing the loop below.
+        //
+        // What the loop was: HighsDomain::changeBound ACCEPTS a non-tightening
+        // bound when the reason is kBranching, so a child that changes nothing
+        // still lands on the domain stack and dive() reads it as progress.
+        // Measured on general20-20-10-20-20-4 with the product links
+        // registered: row 21 pinned to [1.53125, 1.53125], node LP
+        // kUnscaledDualFeasible returning row activity -0.5038696832, so the
+        // pair looked violated against the MODEL bounds and the same pin was
+        // re-issued at every depth from 312 to >295,000.
+        //
+        // Indexing localdom directly is safe: a `valid` pair value has already
+        // established `primal_col < colvalue.size()` and `row + 1 <
+        // ARstart_.size()`, and HighsDomain's bound arrays are copies of the
+        // model's (HighsDomain.cpp:71-80), so they are exactly numCol / numRow.
+        if (pairval.is_row) {
+          assert(pairval.row < (HighsInt)localdom.row_lower_.size());
+          assert(pairval.row < (HighsInt)localdom.row_upper_.size());
+          if (pairval.row_boundtype == HighsBoundType::kLower
+                  ? pairval.row_boundval <= localdom.row_lower_[pairval.row]
+                  : pairval.row_boundval >= localdom.row_upper_[pairval.row])
+            continue;
+        } else {
+          assert(pairval.primal_col < (HighsInt)localdom.col_upper_.size());
+          if (localdom.col_upper_[pairval.primal_col] <= 0.0) continue;
+        }
         double score;
-        if (use_pseudocost) {
-          double score_s = pseudocost.getPseudocostDownByDelta(pair.first, v_s);
-          double score_lam =
-              pseudocost.getPseudocostDownByDelta(pair.second, v_lam);
+        if (use_pseudocost && !pairval.is_row) {
+          double score_s = pseudocost.getPseudocostDownByDelta(
+              pairval.primal_col, pairval.primal);
+          double score_lam = pseudocost.getPseudocostDownByDelta(
+              pairval.dual_col, pairval.dual);
           score = score_s * score_lam;
         } else if (use_min) {
-          score = std::min(std::fabs(v_s), std::fabs(v_lam));
+          score = pairval.violation;
         } else {
-          score = prod;
+          score = std::fabs(pairval.primal) * std::fabs(pairval.dual);
         }
         if (score > best_score) {
           best_score = score;
-          best_s = pair.first;
-          best_lam = pair.second;
-          best_is_row = false;
-        }
-      }
-      // Row-based complementarity pairs: score by (row residual) * lambda; the
-      // primal-tight child forces the inequality row to equality.  Row activity
-      // is computed from the column solution and the row-wise matrix, since
-      // getSolution().row_value is not reliably populated here.
-      if (!mipsolver.model_->bilevel_.row_pairs.empty()) {
-        const auto& ARstart = mipsolver.mipdata_->ARstart_;
-        const auto& ARindex = mipsolver.mipdata_->ARindex_;
-        const auto& ARvalue = mipsolver.mipdata_->ARvalue_;
-        for (const auto& pair : mipsolver.model_->bilevel_.row_pairs) {
-          HighsInt row = pair.first;
-          HighsInt lam = pair.second;
-          if (lam >= (HighsInt)sol.size() || row + 1 >= (HighsInt)ARstart.size())
-            continue;
-          double ru = mipsolver.model_->row_upper_[row];
-          double rl = mipsolver.model_->row_lower_[row];
-          double a = 0.0;
-          for (HighsInt k = ARstart[row]; k < ARstart[row + 1]; ++k)
-            a += ARvalue[k] * sol[ARindex[k]];
-          double resid;
-          HighsBoundType bt;
-          double bv;
-          if (rl <= -kHighsInf) {  // <= row: force row_lower up to row_upper
-            resid = ru - a;
-            bt = HighsBoundType::kLower;
-            bv = ru;
-          } else if (ru >= kHighsInf) {  // >= row: force row_upper down to lower
-            resid = a - rl;
-            bt = HighsBoundType::kUpper;
-            bv = rl;
-          } else {  // ranged: force to the nearer side
-            double du = ru - a, dl = a - rl;
-            if (du <= dl) {
-              resid = du;
-              bt = HighsBoundType::kLower;
-              bv = ru;
-            } else {
-              resid = dl;
-              bt = HighsBoundType::kUpper;
-              bv = rl;
-            }
-          }
-          // Per-part test: branch only if both the residual and dual are
-          // nonzero (by magnitude); the product is used only for scoring.
-          if (std::min(std::fabs(resid), std::fabs(sol[lam])) <=
-              mipsolver.mipdata_->feastol)
-            continue;
-          double rscore = use_min ? std::min(std::fabs(resid), std::fabs(sol[lam]))
-                                   : std::fabs(resid) * std::fabs(sol[lam]);
-          if (rscore > best_score) {
-            best_score = rscore;
-            best_is_row = true;
-            best_row = row;
-            best_lam = lam;
-            best_row_boundval = bv;
-            best_row_boundtype = bt;
-            best_row_point = a;
+          best_lam = pairval.dual_col;
+          best_is_row = pairval.is_row;
+          // Branching points come from the clamped values too: they feed
+          // pseudocost observations, which must describe the node the child
+          // was actually cut from.
+          best_dual_point = pairval.dual;
+          if (pairval.is_row) {
+            best_row = pairval.row;
+            best_row_boundval = pairval.row_boundval;
+            best_row_boundtype = pairval.row_boundtype;
+            best_row_point = pairval.row_activity;
+          } else {
+            best_s = pairval.primal_col;
+            best_primal_point = pairval.primal;
           }
         }
       }
@@ -1715,16 +1662,16 @@ HighsSearch::NodeResult HighsSearch::branch() {
         currnode.branchingdecision.isRow = true;
         currnode.branching_point = best_row_point;
         currnode.compl_sibling_col = best_lam;
-        currnode.compl_sibling_branching_point = sol[best_lam];
+        currnode.compl_sibling_branching_point = best_dual_point;
         currnode.other_child_lb = childLb;
       } else if (best_s != -1) {
         currnode.branchingdecision.column = best_s;
         currnode.branchingdecision.boundtype = HighsBoundType::kUpper;
         currnode.branchingdecision.boundval = 0.0;
         currnode.branchingdecision.isRow = false;
-        currnode.branching_point = sol[best_s];
+        currnode.branching_point = best_primal_point;
         currnode.compl_sibling_col = best_lam;
-        currnode.compl_sibling_branching_point = sol[best_lam];
+        currnode.compl_sibling_branching_point = best_dual_point;
         currnode.other_child_lb = childLb;
       }
     }

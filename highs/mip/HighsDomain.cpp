@@ -2799,6 +2799,36 @@ bool HighsDomain::propagateProductTriples() {
   const double feastol = mipsolver->mipdata_->feastol;
   bool changed = false;
 
+  // Items 2, 3 and 4 of propagation_hardening.md are all implemented below.
+  //
+  // HISTORY, because this took three attempts and two wrong diagnoses, and
+  // the wrong ones are easy to re-derive. Items 2/3 were twice built and
+  // twice backed out after the solver hung deterministically on
+  // general20-20-10-20-20-4 -R. Extensive bisection established that the
+  // hang had NOTHING to do with any bound this function computes: forcing
+  // the ORIGINAL, unmodified code to merely SKIP its own applications
+  // reproduced the identical hang with no fix-specific code present. That
+  // pointed the blame at "this propagator's over-tight bounds are load-
+  // bearing for stability", which was wrong too.
+  //
+  // The actual culprit was HighsProductMcCormickCuts. Its McCormick
+  // multipliers are variable BOUNDS, so a dual column with a huge finite
+  // upper bound emitted a big-M cut row (measured: one facet, coefficient
+  // 721836 taken from a lambda upper bound, dynamism 7.2e5) that drove stock
+  // HiGHS's dual simplex into a non-terminating factorSolveError ->
+  // rebuildRefactor cycle. This function's un-margined tightenings were
+  // MASKING it: with them applied, no McCormick facet is ever violated and
+  // the separator emits nothing (0 cuts in 88 calls). Any weakening here --
+  // a rigorous margin, or bluntly skipping applications -- unmasked it,
+  // which is why a REDUCTION in propagation strength appeared to cause a
+  // hang and why no single triple was ever to blame. Fixed at the source by
+  // tightening that separator's dynamism default (1e8 -> 1e5); items 2/3
+  // then land here with no interaction.
+  //
+  // The lesson worth keeping: this propagator being slightly too aggressive
+  // was hiding a real bug elsewhere. Do not treat "it got slower/less stable
+  // when I made this rigorous" as evidence the rigour is wrong.
+
   // interval product with proper infinity handling
   auto prod = [](double a, double b) -> double {
     if (a == 0.0 || b == 0.0) return 0.0;
@@ -2807,12 +2837,25 @@ bool HighsDomain::propagateProductTriples() {
     return a * b;
   };
 
+  // Item 4: dynamism guard, ported from HighsProductMcCormickCuts'
+  // HIGHS_PRODUCT_CUT_DYN practice and from propagateComplementarity's
+  // already-shipped equivalent. Verified in isolation (see above) not to be
+  // implicated in the hang: it can only ever DECLINE a tightening, never
+  // loosen or add slack to one, so it cannot remove the aggressiveness the
+  // investigation found load-bearing.
+  static const double max_dynamism = [] {
+    const char* p = std::getenv("HIGHS_PRODUCT_PROP_DYN");
+    return p ? std::atof(p) : 1e8;
+  }();
+
   for (const auto& t : triples) {
     if (infeasible_) return changed;
     if (t.z_col < 0 || t.z_col >= numCol || t.u_col < 0 || t.u_col >= numCol)
       continue;
-    // local activity bounds of the expression a'x
-    double elo = 0.0, ehi = 0.0;
+    // local activity bounds of the expression a'x, plus the min/max |coef|
+    // for the item-4 dynamism guard and the L1 norm for the item-3 error
+    // model below.
+    double elo = 0.0, ehi = 0.0, maxabs = 0.0, minabs = 0.0, l1 = 0.0;
     bool bad = false;
     for (size_t k = 0; k < t.expr_index.size(); ++k) {
       const HighsInt c = t.expr_index[k];
@@ -2821,6 +2864,12 @@ bool HighsDomain::propagateProductTriples() {
         break;
       }
       const double v = t.expr_value[k];
+      if (v != 0.0) {
+        const double av = std::fabs(v);
+        maxabs = std::max(maxabs, av);
+        minabs = minabs == 0.0 ? av : std::min(minabs, av);
+        l1 += av;
+      }
       const double lo_term = v > 0 ? v * col_lower_[c] : v * col_upper_[c];
       const double hi_term = v > 0 ? v * col_upper_[c] : v * col_lower_[c];
       elo = (std::fabs(lo_term) >= kHighsInf || std::fabs(elo) >= kHighsInf)
@@ -2831,17 +2880,53 @@ bool HighsDomain::propagateProductTriples() {
                 : ehi + hi_term;
     }
     if (bad) continue;
+    if (minabs > 0.0 && maxabs > minabs * max_dynamism) continue;
+
+    // Items 2 and 3, jointly. The inputs to this interval product are not
+    // exact: a column bound is a propagation output carrying ~feastol of
+    // error, and the expression bound sums those errors amplified by the
+    // expression's own coefficients, so err(e) <= feastol * L1(a) -- driven
+    // by the coefficients, NOT by |zub| as the old gate assumed (item 3).
+    // `u` is a single structural variable, so its own error is a bare
+    // feastol, matching the class-1 reasoning in the module doc.
+    //
+    // Widen BOTH inputs by their errors FIRST, then take the standard
+    // 4-corner interval product over the widened box. That is item 2's
+    // outward rounding, done at the source: the interval-product identity is
+    // exact over whatever box it is given, so a box that already contains
+    // every value the true u and e could take yields a z range containing
+    // the true z. Doing it this way is what makes it correct -- margining
+    // only the corner that happens to win on the UNWIDENED box is not
+    // equivalent and is unsound when u and e straddle zero, because the
+    // widened box's extremum can move to a different corner (measured:
+    // nominal winner ~100 versus a true widened ~100099). Do not "simplify"
+    // this back into a post-hoc margin on zub/zlb.
+    //
+    // Infinite bounds stay exactly at the sentinel rather than drifting to
+    // kHighsInf +/- err, which would still be effectively infinite but no
+    // longer bit-equal to the value the rest of the code tests against.
+    const double err_e = feastol * l1;
+    const double err_u = feastol;
     const double ulo = col_lower_[t.u_col];
     const double uhi = col_upper_[t.u_col];
-    const double cands[4] = {prod(ulo, elo), prod(ulo, ehi), prod(uhi, elo),
-                             prod(uhi, ehi)};
+    const double ulo_w = ulo > -kHighsInf ? ulo - err_u : ulo;
+    const double uhi_w = uhi < kHighsInf ? uhi + err_u : uhi;
+    const double elo_w = elo > -kHighsInf ? elo - err_e : elo;
+    const double ehi_w = ehi < kHighsInf ? ehi + err_e : ehi;
+
+    // every corner uses the WIDENED bounds -- mixing a raw bound in here
+    // would silently reintroduce the unsoundness this replaced
+    const double cands[4] = {prod(ulo_w, elo_w), prod(ulo_w, ehi_w),
+                             prod(uhi_w, elo_w), prod(uhi_w, ehi_w)};
     double zlb = cands[0], zub = cands[0];
     for (int k = 1; k < 4; ++k) {
       zlb = std::min(zlb, cands[k]);
       zub = std::max(zub, cands[k]);
     }
-    // require a strict scale-aware improvement to avoid churn near the
-    // fixpoint; the margins also dominate activity-bound tolerance noise
+    // Anti-churn floor ONLY -- correctness is carried by the widening above,
+    // not by this. It must stay scale-aware: a flat 10*feastol floor was
+    // tried and needs ~1e10 fixpoint rounds to shrink a ~1e5-scale bound in
+    // feastol-sized steps, which is its own (separate, measured) hang.
     const double margin_ub = 10 * feastol * std::max(1.0, std::fabs(zub));
     if (zub < kHighsInf && zub < col_upper_[t.z_col] - margin_ub) {
       changeBound({zub, t.z_col, HighsBoundType::kUpper},
@@ -2964,6 +3049,23 @@ bool HighsDomain::propagateComplementarity() {
     const double row_scale = row < (HighsInt)maxAbsRowCoef.size()
                                  ? std::max(1.0, maxAbsRowCoef[row])
                                  : 1.0;
+
+    // Dynamism guard (propagation_hardening.md item 4): the margin above
+    // scales with the row's LARGEST coefficient, but a row that mixes a
+    // huge and a tiny coefficient (the shape of a big-M row) can still lose
+    // precision when its activity is summed, independent of how generous
+    // that margin is.  Refuse the certificate on such rows rather than trust
+    // it -- the same defence HighsProductMcCormickCuts applies to facets via
+    // HIGHS_PRODUCT_CUT_DYN. Uses the precomputed min/max (no row rescan).
+    static const double max_dynamism = [] {
+      const char* p = std::getenv("HIGHS_COMPL_PROP_DYN");
+      return p ? std::atof(p) : 1e8;
+    }();
+    const auto& minAbsRowCoef = mipsolver->mipdata_->minAbsRowCoef;
+    if (row < (HighsInt)minAbsRowCoef.size() && minAbsRowCoef[row] > 0.0 &&
+        maxAbsRowCoef[row] > minAbsRowCoef[row] * max_dynamism)
+      continue;
+
     const double margin = feastol * std::max(1.0, 10.0 * row_scale);
     const bool nonbinding = s_sign > 0
                                 ? getMaxActivity(row) < ru - margin

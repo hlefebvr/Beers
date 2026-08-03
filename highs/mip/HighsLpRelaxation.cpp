@@ -2200,6 +2200,15 @@ HighsLpRelaxation::Status HighsLpRelaxation::resolveLp(HighsDomain* domain) {
         for (HighsInt i = 0; i != mipsolver.numCol(); ++i)
           objsum += sol.col_value[i] * mipsolver.colCost(i);
 
+        // Repair: the unscaled point misses primal feasibility, but nothing is
+        // left to branch on, so try clamping it back inside the bounds and
+        // claiming the stronger status.
+        //
+        // `fractionalints.empty()` is the "nothing left to branch on" test for
+        // the INTEGER mechanism only, and it is vacuous in a model whose lower
+        // level is continuous -- zero integer columns means it holds at every
+        // node.  The complementarity disjunction needs its own test, and it
+        // has to be applied to the REPAIRED point, since clamping moves it.
         if (fractionalints.empty() && !unscaledPrimalFeasible(status)) {
           std::vector<double> fixSol = sol.col_value;
           for (HighsInt i = 0; i < mipsolver.numCol(); ++i) {
@@ -2211,7 +2220,19 @@ HighsLpRelaxation::Status HighsLpRelaxation::resolveLp(HighsDomain* domain) {
               fixSol[i] = std::round(fixSol[i]);
           }
 
-          if (mipsolver.mipdata_->checkSolution(fixSol)) {
+          // checkSolution validates column bounds, integrality and rows --
+          // never complementarity.  Without the second test a clamped,
+          // NON-complementary point can be substituted for the LP solution and
+          // have the status promoted to kOptimal, which then opens the
+          // incumbent path in evaluateNode and, worse, satisfies the
+          // all-columns-fixed prune in branch() (`getStatus() == kOptimal` ->
+          // opensubtrees = 0), discarding a subtree on the strength of a point
+          // that is not bilevel-feasible.  Note this gates the PROMOTION, not
+          // the block: testing the raw LP point when ARMING instead would
+          // disable the repair everywhere, since a node whose disjunction is
+          // still open is the normal case -- that is what branching is for.
+          if (mipsolver.mipdata_->checkSolution(fixSol) &&
+              mipsolver.mipdata_->complementarityFeasible(fixSol)) {
             const_cast<std::vector<double>&>(sol.col_value) = std::move(fixSol);
             if (unscaledDualFeasible(status))
               status = Status::kOptimal;
