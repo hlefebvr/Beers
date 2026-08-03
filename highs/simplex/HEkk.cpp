@@ -2222,8 +2222,11 @@ void HEkk::computeDualSteepestEdgeWeights(const bool initial) {
     analysis_.simplexTimerStart(DseIzClock);
   }
   const HighsInt num_row = lp_.num_row_;
-  HVector row_ep;
-  row_ep.setup(num_row);
+  // Retained buffer (see HEkk.h): this runs once per solve whose weights are
+  // unavailable, so a per-call setup() is pure overhead.  Guard on
+  // array.size(), never on HVectorBase::size.
+  HVector& row_ep = dse_weight_row_ep_;
+  if ((HighsInt)row_ep.array.size() != num_row) row_ep.setup(num_row);
   assert((HighsInt)dual_edge_weight_.size() >= num_row);
   for (HighsInt iRow = 0; iRow < num_row; iRow++)
     dual_edge_weight_[iRow] = computeDualSteepestEdgeWeight(iRow, row_ep);

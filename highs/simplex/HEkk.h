@@ -268,6 +268,24 @@ class HEkk {
   // NB: guard the size check on array.size(), NOT HVectorBase::size, which
   // has no default member initialiser and is indeterminate until setup().
 
+  // HEkkDual's per-solve working vectors.  HEkkDual is a stack local in
+  // HEkk::solve(), so its constructor used to setup() seven HVectors on every
+  // single node LP -- roughly 10 KB of malloc+memset each at node-LP sizes,
+  // since HVectorBase::setup() assigns size*4 ints and a size+6400 char array.
+  // Owning them here lets a fresh HEkkDual (which still gets clean scalar
+  // state) bind to already-allocated storage; initialiseInstance() clear()s
+  // them, which reproduces the post-setup() state exactly.
+  HVector dual_row_ep_;
+  HVector dual_row_ap_;
+  HVector dual_col_aq_;
+  HVector dual_col_BFRT_;
+  HVector dual_col_DSE_;
+  HVector dual_dev_row_ep_;
+  HVector dual_dev_col_DSE_;
+
+  // computeDualSteepestEdgeWeights()
+  HVector dse_weight_row_ep_;
+
   // computePrimal() / computeDual()
   HVector compute_primal_col_;
   HVector compute_dual_col_;
