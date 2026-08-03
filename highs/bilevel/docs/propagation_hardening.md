@@ -109,14 +109,54 @@ Pseudocost observations, the node estimate, and complementarity candidate
 SCORING all run on a point that violates the node's own bounds by more than
 feastol.
 
-For integer branching that is survivable: the fractionality still comes from
-the LP, and each child strictly tightens an integer bound, so progress is
-structural no matter how bad the point is. Complementarity branching has no
-such guarantee -- which is exactly how the hang happened. The `870a4ec0a` fix
-restores progress, but the candidate CHOICE is still made on a garbage point:
-the search can branch on a pair that is not violated at the true node solution
-and skip one that is. Nothing is unsound (every incumbent is re-verified by
-`addIncumbent`), it is wasted work and a wrong ordering.
+Integer branching is immune, and NOT for a deep reason -- stock HiGHS defends
+this exact hazard with one line, `HighsLpRelaxation.cpp:2043`:
+
+    // for the fractionality we assume that LP bounds are not violated
+    // bounds that are violated by the unscaled LP are indicated by the
+    // return status already
+    double val = std::max(std::min(sol.col_value[i], lp.col_upper_[i]),
+                          lp.col_lower_[i]);
+
+The candidate value is CLAMPED into the LP bounds before its fractionality is
+measured. A column the domain has fixed therefore has `val` at its bound,
+fractionality 0, and never becomes a candidate; and for any candidate that does
+survive, `lb <= val <= ub` with `val` non-integral, so `floor(val)` and
+`ceil(val)` both lie strictly inside the current bounds and BOTH children
+strictly tighten. Progress is structural because of the clamp.
+
+The complementarity path has no equivalent. It reads `sol[...]` raw, computes
+row activity from raw values, and compares the result against the MODEL row
+bounds while the branch pins the LOCAL row bound -- three ways for the
+already-resolved case to look violated. Hence the hang.
+
+That suggests a fourth option below: clamp the column values into the LP bounds
+before scoring pairs, mirroring line 2043. It fixes the column-pair half
+exactly, but NOT the row-pair half -- no column clamp forces a row activity to
+respect a row pin -- so it complements the shipped guard rather than replacing
+it. Do not clamp inside the shared helper: `addIncumbent` uses it, and there a
+clamp would hide a real bound violation. The `870a4ec0a` fix restores progress by testing the same predicate
+`HighsDomain::changeBound` uses to detect a no-op, BEFORE selecting instead of
+silently after: every selected branch now strictly tightens the local domain,
+so a child can never re-solve the parent's LP, and since each branch fixes one
+more pair, the dive is finitely deep again.
+
+What the fix does NOT do is make the candidate CHOICE trustworthy: on a
+bound-violating point the search can still branch on a pair that is satisfied
+at the node's true solution, and pass over one that is not. That costs nodes
+and a worse ordering, nothing more. Branching on ANY pair is a complete
+disjunction -- `s <= 0` and `lambda = 0` together cover every
+complementarity-feasible point of the node -- so a badly chosen pair splits a
+region that did not need splitting; it never discards one. And no wrong answer
+can escape: the leaf test and `addIncumbent` recheck complementarity from the
+model data before a point becomes the incumbent. Wasted work, not lost
+solutions.
+
+One assumption the guard inherits rather than introduces: for a column pair the
+primal side is taken to be nonnegative, since the child expresses `s = 0` as
+`ub = 0`. That is a property of the KKT reformulation (slacks and duals), not
+something `Highs::addComplementarityPair` enforces. With `col_lower < 0` the
+existing child would not mean `s = 0` in the first place.
 
 Options, cheapest first:
   * **Assert progress (recommended now).** In `branch()`, read the bound before
