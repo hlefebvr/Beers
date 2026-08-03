@@ -45,6 +45,148 @@ which computes its `lb`/`ub` via row-sum implied bounds
 (`(rowLower - resMax)/val`) -- a real summation, amplified further by dividing
 by `val`. The "do not fix class 1" rule does not cover that code; see item 1.
 
+## THE HANG: settled 2026-08-03, and it is NOT ours
+
+Items 2/3 are landed (`1de528972`). Landing them turns `hbs_remap_live_product`
+RED (ctest 33/34). That test is not a regression in this module -- it is items
+2/3 ceasing to MASK an upstream HiGHS defect. Read this whole section before
+touching either the propagator or the test.
+
+### What actually happens
+Measured on `general20-20-10-20-20-4 -r lp-lp -R -j 1`, links registered:
+
+  `HighsSearch::dive()` descends **without bound** -- depth 2 -> 144,817,
+  ~2,000 nodes/s, ~4,000 LP solves/s, objective frozen at -214.9354022,
+  no output, and the `-t` time limit NEVER fires even though
+  `checkLimits(nnodes)` is called every iteration.
+
+Per-iteration state, sampled every 5000 dives:
+
+    depth=144817 lpstatus=3 branched=1 frac=0 brcol=-1 isRow=0
+    nviol=6 maxviol=1 npairs=42 nrowpairs=26 obj=-214.9354022
+
+Reading that: `lpstatus=3` is `Status::kUnscaledDualFeasible` -- scaled-optimal
+but NOT unscaled primal feasible. `frac=0` is vacuous (this model has ZERO
+integer columns; 177 continuous). `nviol=6, maxviol=1.0` means six
+complementarity pairs are violated by a full unit, so there is plenty to
+branch on. Yet `brcol=-1, isRow=0`: `HighsSearch::branch()` selected NOTHING,
+and still returned `kBranched`. `dive()` accepts that as progress and
+descends again, forever, on an unchanged LP.
+
+**The defect: `branch()` reports a branch it did not make.** Its own comment
+(`HighsSearch.cpp:1645`) promises the opposite -- "Any pair that fails the leaf
+feasibility test MUST become a branching candidate, else the node falls
+through to the all-columns-fixed pruning path below and a feasible subtree is
+lost." With 6 failing pairs it selected none. That guarantee is broken in
+exactly the state we get stuck in, and that is the ONE thing to investigate
+next.
+
+### Why the LP looks optimal when it is infeasible
+The node LP, captured mid-hang and solved standalone, is `Infeasible` in **15
+iterations, 0.00s** -- it is not pathological. Inside the MIP it comes back
+`kUnscaledDualFeasible`, because HiGHS solves the SCALED LP and judges
+feasibility on scaled residuals; unscaling multiplies them by the scale
+factors. `scaledOptimal()` deliberately returns TRUE for
+`kUnscaledDualFeasible` (valid for BOUNDING -- a dual-feasible solution still
+gives a valid bound), which is fine, but it means callers must not treat such
+a node as branchable. Confirmed: `simplex_scale_strategy=0` makes the whole
+thing finish in 0.5s in every configuration tried.
+
+The trigger is conditioning: the McCormick separator emits one facet carrying
+`a_w = 721836` (a lambda upper bound) into a matrix otherwise topping out at
+`1e0`, i.e. dynamism 3.5e12. Removing that one row leaves the LP equally
+infeasible with range `[2e-07, 1e+00]` -- so the cut contributes NOTHING to the
+logic and ALL of the ill-conditioning.
+
+### Reproduce
+    HBS_PRODUCT_PROP=1 HIGHS_PRODUCT_PROP=1 HIGHS_PRODUCT_CUT_DYN=1e8 \
+      build/bin/highs-bilevel -i <benchmark-interdiction/general20-20-10-20-20-4> \
+      -r lp-lp -R -t 60 -j 1
+
+Never returns; kill it. BOTH env vars are required -- `HBS_PRODUCT_PROP=1`
+REGISTERS the links (1534 nodes without it vs 1428 with); a run with only
+`HIGHS_PRODUCT_PROP=1` registers nothing and tests nothing. Add
+`HBS_HIGHS_OPTS="simplex_scale_strategy=0"` to watch it finish. At the shipped
+`HIGHS_PRODUCT_CUT_DYN=1e5` the provoking facet is rejected and this
+configuration is clean -- that is a mitigation, NOT a fix.
+
+### FOUR wrong diagnoses, all recorded in commit messages -- do not re-walk
+Each was confidently asserted, then measured false. `629983c01`, `74295da9d`
+and `c979e1edd` contain the first three as if settled; they are retracted here.
+  1. "The reverted widening fix is unsound / hangs." No -- the widening is
+     correct; it only stopped masking the loop.
+  2. "Big-M coefficients are the mechanism." No -- the mutated config hangs
+     with cuts of dynamism **1** (`z - u <= 0`, coefficients +-1).
+  3. "`HighsProductMcCormickCuts` is the broken component." No -- the cut is
+     valid and the resulting LP solves cold in 15 iterations.
+  4. "One LP solve never returns" / "stuck in the refactor-error loop" /
+     "the `branch()` inner candidate loop spins". All three measured false:
+     ~4,000 solves/s complete normally; only 1 of 10 gdb samples touched
+     `rebuildRefactor`; instrumenting the two `evaluateNode` self-recursion
+     sites gave 1 hit and 0 hits, and the `branch()` inner loop gave 0.
+
+The measurements that HELD were counter deltas sampled twice during the hang
+and a runtime backtrace of the actual caller. Every failure came from reading
+plausible code and inferring. **Measure the caller; do not deduce it.**
+
+### Instrumentation recipes that worked (all removed from the tree)
+  * `gdb -p` is blocked (`yama/ptrace_scope=1`, no sudo), but gdb debugging its
+    OWN child works: launch `gdb -batch -ex run -ex "bt 22" -ex continue ...`
+    in the background, then `kill -INT <gdb-pid>` repeatedly.
+  * Hard call counts: `-ex "set breakpoint pending on" -ex "b <sym>"
+    -ex "ignore 1 100000000"`, then `info breakpoints` TWICE separated by ~14s
+    and diff the "already hit" counts. Cumulative totals are worthless here --
+    the normal phase does ~30k solves before the hang.
+  * Do NOT capture by writing the LP on every solve: the I/O changes the
+    search path and the hang stops reproducing. A watchdog thread (one atomic
+    increment per solve, dump only after ~6s of no progress) works.
+  * Core dumps route to apport on this box and are not usable.
+
+## NEXT STEP: consolidate the complementarity check
+
+The same complementarity-violation test is reimplemented INLINE **four times**,
+with no shared helper:
+
+  | site | location | purpose |
+  |---|---|---|
+  | A | `HighsSearch.cpp:1071-1120` in `evaluateNode()` | leaf feasibility (canonical) |
+  | B | `HighsSearch.cpp:1639-1720` in `branch()` | branching candidate selection |
+  | C | `HighsMipSolverData.cpp:4090+` | the `#Viol`/`MaxViol` display |
+  | D | `HighsPrimalHeuristics.cpp`, `HighsFeasibilityJump.cpp` | heuristic feasibility |
+
+All use `min(|s|,|lambda|) > feastol` for column pairs -- deliberately NOT the
+product, which is scale-sensitive and "falsely trips… wrongly rejecting the
+optimum" (site A's own comment). Sites A and B reference each other in prose
+but share no code.
+
+**Extract one helper and call it from all of them**, placed next to the
+fractional-integer / integrality test so "is there anything left to branch on"
+is answered in ONE place for both mechanisms -- e.g. a
+`HighsMipSolverData::complementarityFeasible(const std::vector<double>&
+colvalue)` sitting beside `checkSolution()`.
+
+Two traps, both hit while attempting a copy-paste version of this (reverted,
+do not resurrect from git):
+  * **`getSolution().row_value` is NOT reliably populated in the node-LP
+    context** -- site A says so explicitly and computes row activity by hand
+    from `ARstart_/ARindex_/ARvalue_`. A copied check that reads `row_value`
+    silently tests garbage.
+  * **`checkSolution()` validates bounds, integrality and rows only -- never
+    complementarity.** So the `fractionalints.empty() &&
+    !unscaledPrimalFeasible(status)` repair block at
+    `HighsLpRelaxation.cpp:2247` can, in principle, clamp a NON-complementary
+    point, have it pass `checkSolution`, and upgrade its status to `kOptimal`.
+    In a model with no integer columns `fractionalints.empty()` is TRUE at
+    every node, so that guard is vacuous here. A final
+    `complementarity_violation_` gate in `HighsMipSolverData` catches a bad
+    incumbent downstream, so this is latent rather than live -- but the guard
+    is wrong as written and the consolidated helper should fix it. Measured:
+    with a complementarity term added to that guard it evaluates false
+    100,000/100,000 times on this instance, i.e. it disables the repair block
+    entirely rather than tightening it. That may be correct (the repair is a
+    pure-MIP feature) but it was not demonstrated, which is why it was reverted
+    rather than shipped.
+
 ## Audit findings
 
 Ordered by severity. Item 1 PARTIALLY FIXED (`propagation-hardening` branch)
