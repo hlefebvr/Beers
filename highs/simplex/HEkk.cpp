@@ -3084,9 +3084,17 @@ void HEkk::computePrimal() {
   analysis_.simplexTimerStart(ComputePrimalClock);
   const HighsInt num_row = lp_.num_row_;
   const HighsInt num_col = lp_.num_col_;
-  // Setup a local buffer for the values of basic variables
-  HVector primal_col;
-  primal_col.setup(num_row);
+  // Buffer for the values of basic variables.  Retained across calls rather
+  // than built locally: setup() allocates size*4 ints and a size+6400 char
+  // work array, which on B&B node LPs (a few dozen rows, a handful of simplex
+  // iterations) costs far more than the FTRAN it serves.  clear() restores the
+  // all-zero state that the loop below relies on, so reuse is exact.
+  HVector& primal_col = compute_primal_col_;
+  // NB: test array.size(), not HVectorBase::size -- the latter has no
+  // default member initialiser, so on a retained (never-yet-setup) HVector
+  // it is indeterminate and may compare equal to num_row by chance,
+  // skipping the allocation and leaving the arrays empty.
+  if ((HighsInt)primal_col.array.size() != num_row) primal_col.setup(num_row);
   primal_col.clear();
   for (HighsInt i = 0; i < num_col + num_row; i++) {
     if (basis_.nonbasicFlag_[i] && info_.workValue_[i] != 0) {
@@ -3119,9 +3127,13 @@ void HEkk::computePrimal() {
 
 void HEkk::computeDual() {
   analysis_.simplexTimerStart(ComputeDualClock);
-  // Create a local buffer for the pi vector
-  HVector dual_col;
-  dual_col.setup(lp_.num_row_);
+  // Buffer for the pi vector, retained across calls for the same reason as
+  // compute_primal_col_ (see computePrimal): avoid a per-call setup()
+  // allocation on small, warm-started node LPs.
+  HVector& dual_col = compute_dual_col_;
+  // See computePrimal: guard on array.size(), not the uninitialised size.
+  if ((HighsInt)dual_col.array.size() != lp_.num_row_)
+    dual_col.setup(lp_.num_row_);
   dual_col.clear();
   for (HighsInt iRow = 0; iRow < lp_.num_row_; iRow++) {
     const double value = info_.workCost_[basis_.basicIndex_[iRow]] +
@@ -4150,10 +4162,13 @@ double HEkk::factorSolveError() {
   const HighsSparseMatrix& a_matrix = this->lp_.a_matrix_;
   const vector<HighsInt>& basic_index = this->basis_.basicIndex_;
   const HighsSparseMatrix& ar_matrix = this->ar_matrix_;
-  HVector btran_rhs;
-  HVector ftran_rhs;
-  btran_rhs.setup(num_row);
-  ftran_rhs.setup(num_row);
+  // Reuse the retained scratch buffers, re-establishing their sizes only
+  // when num_row has changed since the last call (see HEkk.h).
+  HVector& btran_rhs = factor_solve_error_btran_rhs_;
+  HVector& ftran_rhs = factor_solve_error_ftran_rhs_;
+  // See computePrimal: guard on array.size(), not the uninitialised size.
+  if ((HighsInt)btran_rhs.array.size() != num_row) btran_rhs.setup(num_row);
+  if ((HighsInt)ftran_rhs.array.size() != num_row) ftran_rhs.setup(num_row);
 
   // Solve for a random solution
   HighsRandom random(1);
@@ -4162,10 +4177,18 @@ double HEkk::factorSolveError() {
   const HighsInt ideal_solution_num_nz = 50;
   HighsInt solution_num_nz = min(ideal_solution_num_nz, (num_row + 1) / 2);
   assert(solution_num_nz > 0);
-  vector<double> solution_value;
-  vector<HighsInt> solution_index;
-  vector<int8_t> solution_nonzero;
-  solution_nonzero.assign(num_row, 0);
+  vector<double>& solution_value = factor_solve_error_solution_value_;
+  vector<HighsInt>& solution_index = factor_solve_error_solution_index_;
+  vector<int8_t>& solution_nonzero = factor_solve_error_solution_nonzero_;
+  solution_value.clear();
+  solution_index.clear();
+  solution_value.reserve(solution_num_nz);
+  solution_index.reserve(solution_num_nz);
+  // Only the <= solution_num_nz entries recorded in solution_index are ever
+  // set, so an all-zero state is restored by clearing just those (below)
+  // rather than re-zeroing all num_row entries here.
+  if ((HighsInt)solution_nonzero.size() != num_row)
+    solution_nonzero.assign(num_row, 0);
   for (;;) {
     HighsInt iRow = random.integer(num_row);
     assert(iRow < num_row);
@@ -4180,11 +4203,10 @@ double HEkk::factorSolveError() {
   }
 
   btran_rhs.clear();
-  vector<double> btran_solution;
-  btran_solution.assign(num_row, 0);
-  for (size_t iX = 0; iX < solution_value.size(); iX++)
-    btran_solution[solution_index[iX]] = solution_value[iX];
-  vector<double> btran_scattered_rhs;
+  // (A btran_solution scatter of solution_value used to be built here; it was
+  // never read -- the btran error below is measured against solution_value
+  // directly -- so it was an allocation and an O(num_row) fill per call.)
+  vector<double>& btran_scattered_rhs = factor_solve_error_scattered_rhs_;
   btran_scattered_rhs.assign(num_col + num_row, 0);
   for (size_t iX = 0; iX < solution_value.size(); iX++) {
     HighsInt iRow = solution_index[iX];
@@ -4219,6 +4241,10 @@ double HEkk::factorSolveError() {
         max(fabs(btran_rhs.array[solution_index[iX]] - solution_value[iX]),
             btran_solution_error);
   double solution_error = max(ftran_solution_error, btran_solution_error);
+  // Restore solution_nonzero to all-zero for the next call, touching only
+  // the entries this call set.
+  for (size_t iX = 0; iX < solution_index.size(); iX++)
+    solution_nonzero[solution_index[iX]] = 0;
   return solution_error;
 }
 

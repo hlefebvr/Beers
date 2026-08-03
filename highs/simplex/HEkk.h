@@ -256,6 +256,30 @@ class HEkk {
   // getMaxAbsRowValue and cleared with the row-wise matrix
   std::vector<double> ar_matrix_max_abs_value_;
 
+  // Buffers below are retained across calls rather than built locally, because
+  // the functions using them run on (almost) every rebuild and allocating
+  // their workspace afresh each time is pure fixed overhead --
+  // HVectorBase::setup() alone assigns size*4 ints plus a size+6400 char
+  // array.  On B&B node LPs, where a solve is only a handful of simplex
+  // iterations, that dominated the cost of the work it served.  Sizes are
+  // re-established only when num_row changes and the values are fully
+  // overwritten on every call, so reuse is exact.
+  //
+  // NB: guard the size check on array.size(), NOT HVectorBase::size, which
+  // has no default member initialiser and is indeterminate until setup().
+
+  // computePrimal() / computeDual()
+  HVector compute_primal_col_;
+  HVector compute_dual_col_;
+
+  // factorSolveError()
+  HVector factor_solve_error_btran_rhs_;
+  HVector factor_solve_error_ftran_rhs_;
+  std::vector<double> factor_solve_error_solution_value_;
+  std::vector<HighsInt> factor_solve_error_solution_index_;
+  std::vector<int8_t> factor_solve_error_solution_nonzero_;
+  std::vector<double> factor_solve_error_scattered_rhs_;
+
   // Unused, but retained since there is a const reference to this in
   // a deprecated method
   HotStart hot_start_;
