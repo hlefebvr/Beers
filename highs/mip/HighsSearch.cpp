@@ -1551,6 +1551,9 @@ HighsSearch::NodeResult HighsSearch::branch() {
       // violated pair with a sub-feastol *product* (e.g. s ~ 2e-6,
       // lambda ~ 1e-2 on badly scaled instances) must still be branched on.
       double best_score = -kHighsInf;
+      // Clamped values of the winning pair (see the branching points below).
+      double best_primal_point = 0.0;
+      double best_dual_point = 0.0;
       // Winning row pair (if a row-active branch scores highest).
       bool best_is_row = false;
       HighsInt best_row = -1;
@@ -1576,27 +1579,35 @@ HighsSearch::NodeResult HighsSearch::branch() {
       // child forces the inequality row to equality.
       const HighsInt numpairs = mipsolver.mipdata_->numComplementarityPairs();
       for (HighsInt i = 0; i < numpairs; ++i) {
+        // Clamped against the local domain: this is a branching decision, so
+        // the question is what is still open in THIS node.  Without it a node
+        // LP that is only scaled-optimal reports violations of pairs the node
+        // has already resolved -- see the comment on the no-op guard below.
         const auto pairval =
-            mipsolver.mipdata_->complementarityPairValue(i, sol);
+            mipsolver.mipdata_->complementarityPairValue(i, sol, &localdom);
         // A pair is a branching candidate only if it fails the same per-part
         // test the leaf check uses; the product is used only for scoring.
         if (!pairval.valid || pairval.violation <= mipsolver.mipdata_->feastol)
           continue;
         // ... and only if its primal-tight child would actually tighten the
-        // local domain.  The residual above is measured against the MODEL row
-        // bounds (correct for the leaf test, which must certify the original
-        // constraint), so a row an ancestor already pinned to equality still
-        // reports a residual whenever the node LP returns a point violating
-        // the node's own bounds -- which is exactly what
-        // Status::kUnscaledDualFeasible means.  Such a violation is fictitious:
-        // the pin already forces complementarity for that pair throughout this
-        // subtree, so skipping it loses no feasible point.  Branching on it
-        // instead pushes a NO-OP domain change (HighsDomain::changeBound
-        // accepts a non-tightening bound when the reason is kBranching) and
-        // dive() descends forever on an unchanged LP -- measured on
-        // general20-20-10-20-20-4 with the product links registered: row 21
-        // pinned to [1.53125, 1.53125], LP row activity -0.5038696832,
-        // re-pinned identically at every depth from 312 to >295,000.
+        // local domain.  With the clamp above this is belt and braces -- a
+        // violated pair provably has a strictly tightening child, since the
+        // residual is measured from a point inside the node -- but it is kept
+        // for the one case the clamp does not cover: a column pair whose
+        // primal side has a NEGATIVE lower bound, where |value| > feastol can
+        // hold at a value the `col_upper = 0` child does not exclude.  (Such a
+        // pair is malformed anyway: that child expresses "s = 0" only for a
+        // nonnegative s.)  It also keeps any future branching decision shape
+        // from silently reintroducing the loop below.
+        //
+        // What the loop was: HighsDomain::changeBound ACCEPTS a non-tightening
+        // bound when the reason is kBranching, so a child that changes nothing
+        // still lands on the domain stack and dive() reads it as progress.
+        // Measured on general20-20-10-20-20-4 with the product links
+        // registered: row 21 pinned to [1.53125, 1.53125], node LP
+        // kUnscaledDualFeasible returning row activity -0.5038696832, so the
+        // pair looked violated against the MODEL bounds and the same pin was
+        // re-issued at every depth from 312 to >295,000.
         if (pairval.is_row) {
           if (pairval.row_boundtype == HighsBoundType::kLower
                   ? pairval.row_boundval <= localdom.row_lower_[pairval.row]
@@ -1621,6 +1632,10 @@ HighsSearch::NodeResult HighsSearch::branch() {
           best_score = score;
           best_lam = pairval.dual_col;
           best_is_row = pairval.is_row;
+          // Branching points come from the clamped values too: they feed
+          // pseudocost observations, which must describe the node the child
+          // was actually cut from.
+          best_dual_point = pairval.dual;
           if (pairval.is_row) {
             best_row = pairval.row;
             best_row_boundval = pairval.row_boundval;
@@ -1628,6 +1643,7 @@ HighsSearch::NodeResult HighsSearch::branch() {
             best_row_point = pairval.row_activity;
           } else {
             best_s = pairval.primal_col;
+            best_primal_point = pairval.primal;
           }
         }
       }
@@ -1638,16 +1654,16 @@ HighsSearch::NodeResult HighsSearch::branch() {
         currnode.branchingdecision.isRow = true;
         currnode.branching_point = best_row_point;
         currnode.compl_sibling_col = best_lam;
-        currnode.compl_sibling_branching_point = sol[best_lam];
+        currnode.compl_sibling_branching_point = best_dual_point;
         currnode.other_child_lb = childLb;
       } else if (best_s != -1) {
         currnode.branchingdecision.column = best_s;
         currnode.branchingdecision.boundtype = HighsBoundType::kUpper;
         currnode.branchingdecision.boundval = 0.0;
         currnode.branchingdecision.isRow = false;
-        currnode.branching_point = sol[best_s];
+        currnode.branching_point = best_primal_point;
         currnode.compl_sibling_col = best_lam;
-        currnode.compl_sibling_branching_point = sol[best_lam];
+        currnode.compl_sibling_branching_point = best_dual_point;
         currnode.other_child_lb = childLb;
       }
     }

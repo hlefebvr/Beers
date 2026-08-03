@@ -198,11 +198,21 @@ bool HighsMipSolverData::checkSolution(
 
 HighsMipSolverData::ComplementarityPairValue
 HighsMipSolverData::complementarityPairValue(
-    HighsInt index, const std::vector<double>& colvalue) const {
+    HighsInt index, const std::vector<double>& colvalue,
+    const HighsDomain* clampdom) const {
   ComplementarityPairValue value;
   const auto& pairs = mipsolver.model_->bilevel_.pairs;
   const auto& row_pairs = mipsolver.model_->bilevel_.row_pairs;
   const HighsInt numcol = static_cast<HighsInt>(colvalue.size());
+  // See the header: with a clamp domain the point is first pushed back inside
+  // that domain, so a value the node has already fixed cannot report a
+  // violation.
+  auto colVal = [&](HighsInt col) {
+    const double v = colvalue[col];
+    if (!clampdom || col >= (HighsInt)clampdom->col_lower_.size()) return v;
+    return std::max(clampdom->col_lower_[col],
+                    std::min(v, clampdom->col_upper_[col]));
+  };
 
   if (index < (HighsInt)pairs.size()) {
     const auto& pair = pairs[index];
@@ -211,8 +221,8 @@ HighsMipSolverData::complementarityPairValue(
     if (pair.first < 0 || pair.second < 0 || pair.first >= numcol ||
         pair.second >= numcol)
       return value;
-    value.primal = colvalue[pair.first];
-    value.dual = colvalue[pair.second];
+    value.primal = colVal(pair.first);
+    value.dual = colVal(pair.second);
   } else {
     const auto& pair = row_pairs[index - (HighsInt)pairs.size()];
     const HighsInt row = pair.first;
@@ -227,7 +237,16 @@ HighsMipSolverData::complementarityPairValue(
     // context, so reading it would silently test garbage.
     double activity = 0.0;
     for (HighsInt k = ARstart_[row]; k < ARstart_[row + 1]; ++k)
-      activity += ARvalue_[k] * colvalue[ARindex_[k]];
+      activity += ARvalue_[k] * colVal(ARindex_[k]);
+    // Clamping the columns does NOT make an activity respect a ROW pin, so the
+    // activity is clamped in its own right -- that is the step that makes a
+    // row an ancestor pinned to equality report residual 0 instead of the
+    // distance from a point outside the node.
+    if (clampdom && row < (HighsInt)clampdom->row_lower_.size())
+      activity = std::max(clampdom->row_lower_[row],
+                          std::min(activity, clampdom->row_upper_[row]));
+    // The residual and the branch bound stay measured against the MODEL row
+    // bounds: the primal-tight child must make the ORIGINAL row active.
     const double ru = mipsolver.model_->row_upper_[row];
     const double rl = mipsolver.model_->row_lower_[row];
     value.row_activity = activity;
@@ -251,7 +270,7 @@ HighsMipSolverData::complementarityPairValue(
         value.row_boundval = rl;
       }
     }
-    value.dual = colvalue[pair.second];
+    value.dual = colVal(pair.second);
   }
 
   value.valid = true;

@@ -674,8 +674,29 @@ struct HighsMipSolverData {
     return static_cast<HighsInt>(mipsolver.model_->bilevel_.pairs.size() +
                                  mipsolver.model_->bilevel_.row_pairs.size());
   }
+  // `clampdom`, when given, first clamps every value read out of `colvalue`
+  // into that domain's column bounds, and the row activity into its row
+  // bounds.  This is the complementarity analogue of what stock HiGHS does to
+  // the integer branching point at `HighsLpRelaxation.cpp:2043` ("for the
+  // fractionality we assume that LP bounds are not violated"): a node LP with
+  // Status::kUnscaledDualFeasible returns a point that violates the node's own
+  // bounds, and measuring a disjunction on such a point reports violations
+  // that no feasible point of the node has.  Pass the local domain from a
+  // BRANCHING context, where the question is "what is still open HERE".
+  // Never pass one when certifying a candidate incumbent: `addIncumbent` and
+  // the leaf test must see the true violation, and a clamp would hide it.
+  //
+  // The residual and the branching bound stay measured against the MODEL row
+  // bounds even when clamping, because the child has to make the ORIGINAL
+  // constraint active; a node-locally tightened row bound is not a value at
+  // which the model row binds.  With the clamp in place, a violated pair
+  // provably yields a strictly tightening child (for a row pair,
+  // residual > feastol forces the model bound past the local one on the other
+  // side; for a column pair, |value| > feastol forces col_upper > 0), which is
+  // the same argument that makes integer branching safe on a bad point.
   ComplementarityPairValue complementarityPairValue(
-      HighsInt index, const std::vector<double>& colvalue) const;
+      HighsInt index, const std::vector<double>& colvalue,
+      const HighsDomain* clampdom = nullptr) const;
   // True when no pair is violated by more than feastol.  Optionally reports
   // the number of violated pairs and the largest violation over all pairs (the
   // display line's #Viol / MaxViol); requesting either forces a full sweep,

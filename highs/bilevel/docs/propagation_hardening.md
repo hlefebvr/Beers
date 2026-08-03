@@ -96,7 +96,7 @@ reproducibly; `OR30x500` hits the 60s limit, so its node count is wall-clock
 dependent by construction (7217 vs 7240 on the re-run, order flipped). The fix
 changes nothing outside the state that provokes it.
 
-### Open issue A: nodes are branched on a point that violates their own bounds
+### Issue A (mitigated): nodes are branched on a point that violates their own bounds
 
 `Status::kUnscaledDualFeasible` is assigned at `HighsLpRelaxation.cpp:1897-1902`
 when `info.max_dual_infeasibility <= feastol` but
@@ -125,58 +125,91 @@ survive, `lb <= val <= ub` with `val` non-integral, so `floor(val)` and
 `ceil(val)` both lie strictly inside the current bounds and BOTH children
 strictly tighten. Progress is structural because of the clamp.
 
-The complementarity path has no equivalent. It reads `sol[...]` raw, computes
-row activity from raw values, and compares the result against the MODEL row
+The complementarity path had no equivalent. It read `sol[...]` raw, computed
+row activity from raw values, and compared the result against the MODEL row
 bounds while the branch pins the LOCAL row bound -- three ways for the
-already-resolved case to look violated. Hence the hang.
+already-resolved case to look violated. Hence the hang. It has one now:
 
-That suggests a fourth option below: clamp the column values into the LP bounds
-before scoring pairs, mirroring line 2043. It fixes the column-pair half
-exactly, but NOT the row-pair half -- no column clamp forces a row activity to
-respect a row pin -- so it complements the shipped guard rather than replacing
-it. Do not clamp inside the shared helper: `addIncumbent` uses it, and there a
-clamp would hide a real bound violation. The `870a4ec0a` fix restores progress by testing the same predicate
-`HighsDomain::changeBound` uses to detect a no-op, BEFORE selecting instead of
-silently after: every selected branch now strictly tightens the local domain,
-so a child can never re-solve the parent's LP, and since each branch fixes one
-more pair, the dive is finitely deep again.
+### The clamp, adopted (`9fb6b5ee5`)
 
-What the fix does NOT do is make the candidate CHOICE trustworthy: on a
-bound-violating point the search can still branch on a pair that is satisfied
-at the node's true solution, and pass over one that is not. That costs nodes
-and a worse ordering, nothing more. Branching on ANY pair is a complete
-disjunction -- `s <= 0` and `lambda = 0` together cover every
-complementarity-feasible point of the node -- so a badly chosen pair splits a
-region that did not need splitting; it never discards one. And no wrong answer
-can escape: the leaf test and `addIncumbent` recheck complementarity from the
-model data before a point becomes the incumbent. Wasted work, not lost
-solutions.
+`branch()` now scores pairs against a point CLAMPED into the local domain,
+which is line 2043's medicine applied to the disjunction:
+`complementarityPairValue(i, sol, &localdom)`.
 
-One assumption the guard inherits rather than introduces: for a column pair the
-primal side is taken to be nonnegative, since the child expresses `s = 0` as
-`ub = 0`. That is a property of the KKT reformulation (slacks and duals), not
-something `Highs::addComplementarityPair` enforces. With `col_lower < 0` the
-existing child would not mean `s = 0` in the first place.
+  * column values are clamped into `localdom.col_lower_/col_upper_`;
+  * the row activity is accumulated from clamped column values AND THEN clamped
+    into `localdom.row_lower_/row_upper_`. That second clamp is the load-bearing
+    one: no amount of column clamping makes an activity respect a ROW pin. On
+    the hang's row -- local bounds `[1.53125, 1.53125]`, activity
+    `-0.5038696832` -- measuring against the local bounds alone still yields
+    `min(ru-a, a-rl) = -2.035`, and the test compares MAGNITUDES (deliberately:
+    a slightly negative part must not hide a real violation), so the pair still
+    looks violated. Clamping the activity makes the residual exactly 0 and the
+    pair vanishes from consideration on its own;
+  * the residual and the branch bound stay measured against the MODEL row
+    bounds. The child must make the ORIGINAL row active -- a node-locally
+    tightened row bound is not a value at which the model row binds, and pinning
+    to it would assert complementarity where the model row is slack;
+  * the recorded branching points (`branching_point`,
+    `compl_sibling_branching_point`) use the clamped values too: they feed
+    pseudocost observations, which should describe the node the child was
+    actually cut from;
+  * `addIncumbent` and the leaf test pass NO clamp domain. They certify against
+    the model, where a clamp would hide a genuine bound violation.
 
-Options, cheapest first:
-  * **Assert progress (recommended now).** In `branch()`, read the bound before
-    and after `localdom.changeBound` and assert in debug builds that it moved.
-    Costs nothing, and catches the next variant of this loop -- any future
-    branching family that can emit a non-tightening decision inherits the same
-    trap, because `HighsDomain::changeBound` will accept it.
-  * **Re-solve unscaled.** When pairs are present and the status is
-    `kUnscaledDualFeasible`, re-solve that node with
-    `simplex_scale_strategy=0`. Justified by the measurement that the setting
-    makes the whole instance finish in 0.5s, and by how rare the status is
-    (2 nodes in 824). Cost: one option flip plus a resolve on those nodes.
-  * **Refuse to branch on it** -- fall through to the existing fresh-LP path
-    (presolve, then primal, then IPM) that `branch()` already runs when nothing
-    was selected. Attractive on paper, but that path is UNTESTED here (the
-    counters show `column == -1` after the complementarity block never
-    happened, in any run), and `lpCopy.loadModel()` + `changeColsBounds`
-    reinstates only the local COLUMN bounds, so the fresh LP silently drops
-    every row pin and solves a relaxation of the node. Sound for pruning and
-    for incumbents, but do not adopt it without exercising it deliberately.
+With the clamp, strict tightening stops being a thing to check and becomes a
+consequence: a row pair with residual `> feastol` forces the model bound past
+the local one on the opposite side, and a column pair with `|value| > feastol`
+forces `col_upper > feastol > 0`. Same shape as the integer argument above.
+
+The `870a4ec0a` no-op guard is KEPT behind it, now belt and braces, for the one
+case the clamp does not cover: a column pair whose primal side has a negative
+lower bound, where `|value| > feastol` can hold at a value the `col_upper = 0`
+child does not exclude. Such a pair is malformed anyway -- that child expresses
+`s = 0` only for a nonnegative `s`, which is a property of the KKT
+reformulation, not something `Highs::addComplementarityPair` enforces. The
+guard also stops any future branching decision shape from silently
+reintroducing the loop, since `HighsDomain::changeBound` will keep accepting
+non-tightening branching bounds.
+
+Measured:
+  * ctest 34/34.
+  * The provoking repro is Optimal at -201.513513514 in 1571 nodes -- 1570 with
+    the guard alone; the one node is the scoring difference at the two
+    bad-status nodes.
+  * **The guard now fires ZERO times**, in the shipped configuration AND in the
+    provoking one where it fired once. The clamp subsumes it there, as intended.
+  * A/B against the guard-only binary, seven curated instances, `-r lp-lp -R
+    -t 60 -j 1`: identical objectives everywhere, identical node counts on six
+    (`general20-20-10-20-20-4` 1534, `K5040W06.KNP` 0, `fast0507_0_100` 1,
+    `2AP05-5` 25535, `K5020W17.KNP` 0, `2AP05-18` 72544). The seventh,
+    `OR30x500-0.25_2.dat-50`, hits the 60s limit, so its count is wall-clock
+    dependent: 7250 vs 7224 here, and 7274/7256 then 7217/7240 across earlier
+    pairs of runs, drifting in both directions with the binaries unchanged.
+
+Methodology note, learned the hard way in this section: **only compare node
+counts from the same sitting.** `2AP05-18` reported 66699 for both binaries in
+one session and 72544 for both in another; within a pair the numbers agree,
+across sessions they do not.
+
+### What is still open
+
+  * **The status itself.** Nothing stops `evaluateNode` from processing a node
+    whose LP is only scaled-optimal; the clamp makes the complementarity
+    machinery robust to it, it does not make the point trustworthy. The obvious
+    next lever, if this ever bites again: when pairs are present and the status
+    is `kUnscaledDualFeasible`, re-solve that node with
+    `simplex_scale_strategy=0` -- justified by the measurement that the setting
+    makes the whole instance finish in 0.5s, and cheap because the status is
+    rare (2 nodes in 824).
+  * **Refusing to branch** on such a node and falling through to the existing
+    fresh-LP path (presolve, then primal, then IPM) remains the option NOT to
+    take blind: that path is unexercised here (`column == -1` after the
+    complementarity block never happened in any run measured), and
+    `lpCopy.loadModel()` + `changeColsBounds` reinstates only the local COLUMN
+    bounds, so the fresh LP silently drops every row pin and solves a relaxation
+    of the node. Fix issue B first -- a promoted `kOptimal` reaching that path's
+    all-fixed prune is the dangerous combination.
 
 ### Open issue B: the repair block never tests complementarity
 
