@@ -3265,6 +3265,133 @@ namespace highs::bilevel
         return second_oes;
       }
 
+      // HBS_R_COMPL_OES=1: add the COMPLEMENTARITY-substituted overestimators
+      // alongside the two classic McCormick ones.
+      //
+      // At every bilevel-feasible point row i gives C_i x = b_i - D_i y (+- s_i
+      // with lambda_i*s_i = 0), so
+      //     z_i = lambda_i*(C_i x) = b_i*lambda_i - lambda_i*(D_i y),
+      // and OVERestimating z_i means UNDERestimating lambda_i*(D_i y).  Writing
+      // u = lambda_i over [ulo,uhi] and v = D_i y over [vlo,vhi], the two
+      // McCormick LOWER facets of u*v give
+      //     C1:  z_i <= (b_i - vlo)*u - ulo*v + ulo*vlo     (needs ulo, vlo)
+      //     C2:  z_i <= (b_i - vhi)*u - uhi*v + uhi*vhi     (needs uhi, vhi)
+      //
+      // These are estimators of the SAME term z_i as the classic facets, not a
+      // different partition of the bilinear block, so they may be added
+      // alongside them per link -- unlike the column/pair SLICINGS, which
+      // partition lambda'Cx differently and would each need their own lin_sd
+      // row.  Adding more valid upper bounds on the same z_i is monotone: the
+      // LP takes the binding one.
+      //
+      // WHY THIS IS WORTH IT ON EXACTLY THE FAMILIES -R HELPS: C1 needs only a
+      // lambda LOWER bound, and lambda >= 0 always supplies one.  With ulo = 0
+      // it collapses to z_i <= (b_i - vlo)*lambda_i -- a facet available where
+      // the classic OE1 is NOT, since that one needs a finite lambda UPPER
+      // bound and the max-lambda LP returns +inf on clique, xuLarge and
+      // general20 alike (measured: 0 second overestimators on every one).
+      // Its coefficient b_i - vlo is a row-derived bound on max C_i x, which
+      // can be far tighter than the box bound Cix_plus the classic facet uses.
+      //
+      // DEFAULT OFF, deliberately.  The same substitution in the lazy
+      // separator (HIGHS_SD_COMPL_CANDS) is gated off because candidate c1 cut
+      // off the known optimum on miblp_20_20_50_0110_15_5 (-245.5 vs -285.8
+      // true) and the root cause is still open -- suspected mismatch between
+      // the assumed lambda_i*s_i = 0 and the pair/dual semantics of that
+      // row-pair reformulation.  Here the stakes are HIGHER than there: a lazy
+      // cut can be aged out or retracted, a static model row cannot, so an
+      // unsound facet removes the optimum for the whole solve.  Do not flip
+      // this default before that check is settled.
+      Count
+      add_compl_oes_to(Highs& m, Index first_aux)
+      {
+        ensure_c_rows();
+        const Real inf = ::highs::bilevel::util::hgs_infinity();
+        const Index n_ll = data_.ll_num_primal_constraints;
+
+        std::vector<SparseVector> D_rows(n_ll);
+        for (Count p = 0; p < data_.D.num_nonzeros(); ++p)
+          D_rows[data_.D.row(p) - data_.ul_num_primal_constraints]
+            .add_entry(data_.D.col(p), data_.D.value(p));
+        RealVector b_of(n_ll, Real(0.0));
+        for (Count p = 0; p < data_.b.num_nonzeros(); ++p)
+          b_of[data_.b.index(p) - data_.ul_num_primal_constraints] =
+            data_.b.value(p);
+
+        Count added = 0;
+        for (Index p = 0; p < n_ll; ++p)
+          {
+            // Only links that carry a z in lin_sd: add_linearized_sd_to gives
+            // z_p a coefficient exactly when C_p is nonzero.
+            if (C_rows_for_primal_var_idxs_[p].num_nonzeros() == 0) continue;
+
+            const Index dual_idx = data_.num_primal_vars + p;
+            const Real  b        = b_of[p];
+            const SparseVector& D_i = D_rows[p];
+
+            // v = D_i y over the model's column box.  Empty D_i gives
+            // vlo = vhi = 0, where z_i = b_i*lambda_i is EXACT (no
+            // overestimation error at all).
+            Real vlo = Real(0.0), vhi = Real(0.0);
+            cix_box_bounds(D_i, vlo, vhi);
+
+            // The lambda corners: whatever the column already proves.  These
+            // are the same values the classic builders consume, so the two
+            // facet families stay consistent.
+            const Real ulo = ::highs::bilevel::util::hgs_lb(m, dual_idx);
+            const Real uhi = ::highs::bilevel::util::hgs_ub(m, dual_idx);
+
+            // C1: z <= (b - vlo)*u - ulo*v + ulo*vlo
+            if (ulo > -inf && vlo > -inf)
+              {
+                SparseVector oe;
+                oe.add_entry(first_aux + p, Real(1.0));
+                oe.add_entry_with_tolerance(dual_idx, -(b - vlo));
+                if (ulo != Real(0.0))
+                  for (Count e = 0; e < D_i.num_nonzeros(); ++e)
+                    oe.add_entry_with_tolerance(D_i.index(e),
+                                                ulo * D_i.value(e));
+                ::highs::bilevel::util::hgs_add_constr(
+                    m, oe.num_nonzeros(), oe.indices(), oe.values(),
+                    ::highs::bilevel::util::hgs_less_equal(), ulo * vlo);
+                ++added;
+              }
+
+            // C2: z <= (b - vhi)*u - uhi*v + uhi*vhi
+            if (uhi < inf && vhi < inf)
+              {
+                SparseVector oe;
+                oe.add_entry(first_aux + p, Real(1.0));
+                oe.add_entry_with_tolerance(dual_idx, -(b - vhi));
+                if (uhi != Real(0.0))
+                  for (Count e = 0; e < D_i.num_nonzeros(); ++e)
+                    oe.add_entry_with_tolerance(D_i.index(e),
+                                                uhi * D_i.value(e));
+                ::highs::bilevel::util::hgs_add_constr(
+                    m, oe.num_nonzeros(), oe.indices(), oe.values(),
+                    ::highs::bilevel::util::hgs_less_equal(), uhi * vhi);
+                ++added;
+              }
+          }
+        return added;
+      }
+
+      Count
+      add_initial_compl_overestimators()
+      {
+        return add_compl_oes_to(model_, first_aux_var_idx_);
+      }
+
+      static bool
+      r_compl_oes()
+      {
+        static const bool v = [] {
+          const char* p = std::getenv("HBS_R_COMPL_OES");
+          return p && std::atoi(p) != 0;
+        }();
+        return v;
+      }
+
       // ---------------------------------------------------------------------
       // Auto-SD probe (HBS_AUTO_R): measure the SD block's root-LP lift on a
       // plain-LP side copy; when it crosses the threshold, seed the projected

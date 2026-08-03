@@ -199,6 +199,19 @@ namespace highs::bilevel
                 std::cout << "Added " << soes
                           << " initial second overestimators.\n";
               }
+            // HBS_R_COMPL_OES=1 (default OFF): the complementarity-substituted
+            // overestimators of the SAME z_p. Estimators of one term, not a
+            // rival partition, so they stack with the two above rather than
+            // needing their own lin_sd row. Default off because the identical
+            // substitution in the lazy separator is still gated on an open
+            // soundness question, and a static row cannot be retracted the way
+            // a lazy cut can.
+            if (Problem::r_compl_oes())
+              {
+                Count coes = problem_.add_initial_compl_overestimators();
+                std::cout << "Added " << coes
+                          << " initial complementarity overestimators.\n";
+              }
             std::cout << "\n";
           }
         // Auto-SD probe (HBS_AUTO_R, OPT-IN / default 0; 1 = seed the
