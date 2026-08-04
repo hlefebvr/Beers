@@ -1126,12 +1126,15 @@ namespace highs::bilevel
       // Certificate that binarizing the linking leader vars is sound
       // (HBS_SD_EXACT gates on this; the structure report reuses it as its
       // budget_polytope_integral input). The implied-binary theorem needs
-      // the leader polytope PROJECTED TO THE LINKING VARS to be exactly
-      // {0 <= y <= 1, sum y <= Phi} with integer Phi -- box + cardinality,
-      // whose vertices are integral -- so beyond the gated-network
-      // fingerprint this checks all four legs of that claim: coverage,
-      // exact [0,1] boxes, budget-row exclusivity, and Phi integral with
-      // Phi <= n. Each guard has a concrete counterexample (adversarial
+      // the leader polytope PROJECTED TO THE LINKING VARS to be INTEGRAL;
+      // the class certified here is box + a laminar family of
+      // unit-coefficient cardinality rows with integral rhs (nested
+      // budgets included), totally unimodular, hence integral vertices.
+      // Beyond the
+      // gated-network fingerprint this checks all four legs of that
+      // claim: coverage, exact [0,1] boxes, the laminar/unit/integral-rhs
+      // shape of every UL row touching a linking var, and Phi integral
+      // with Phi <= n. Each guard has a concrete counterexample (adversarial
       // review, 2026-08-04, see check/bilevel/TestSdCertRefusal.cpp): a
       // second UL row `sum y <= 0.5`, a fractional Phi = 0.5, and a
       // linking box [0.4, 1] each let the old check fire and produce a
@@ -1183,20 +1186,76 @@ namespace highs::bilevel
               return false;
           }
 
-        // Budget-row exclusivity: the budget row must be the ONLY UL row
-        // carrying a nonzero coefficient on any linking var. Any further
-        // UL row (e.g. a second `sum y <= 0.5` beside `sum y <= 1`) cuts
-        // the box+cardinality polytope and can make every vertex the
-        // leader actually attains fractional -- binarizing then cuts off
-        // the true optimum while still reporting "Optimal". With exactly
-        // one touching row, find_leader_budget_row below either certifies
-        // that row's shape or refuses.
+        // Leader-polytope integrality over the WHOLE UL block on the
+        // linking vars, not just the one budget row: any touching row can
+        // cut the box+cardinality polytope and make every attainable
+        // vertex fractional (a second `sum y <= 0.5` beside `sum y <= 1`
+        // does exactly that -- binarizing then cuts off the true optimum
+        // while still reporting "Optimal"). But refusing on the mere
+        // EXISTENCE of further rows would be too blunt: nested integer
+        // budgets (`sum y <= 1` and `sum y <= 2`, or a global budget plus
+        // per-region budgets) keep every vertex integral. The sufficient
+        // class certified here is totally unimodular by the standard
+        // laminar-family argument, so with integral rhs the polytope's
+        // vertices are integral: every UL row touching a linking var must
+        //   * carry ONLY linking vars (a row mixing linking with
+        //     pure-leader or follower columns couples y to coordinates
+        //     whose vertex values need not be integral in y),
+        //   * have unit-magnitude, uniform-sign coefficients,
+        //   * have an integral rhs (this is what `sum y <= 0.5` fails),
+        // and the row supports must form a LAMINAR family (pairwise
+        // nested or disjoint). Overlapping non-nested supports may still
+        // be TU (interval matrices), but laminar is the class we can
+        // certify cheaply -- refusing there is conservative, never wrong.
         {
-          std::set<Index> touching;
+          std::map<Index, std::set<Index>> support;
+          std::map<Index, Real> row_sign;
           for (Count p = 0; p < data_.A.num_nonzeros(); ++p)
             if (data_.A.value(p) != Real(0) && linking.count(data_.A.col(p)))
-              touching.insert(data_.A.row(p));
-          if (touching.size() != 1) return false;
+              support[data_.A.row(p)];  // mark as touching
+          for (Count p = 0; p < data_.A.num_nonzeros(); ++p)
+            {
+              const Real v = data_.A.value(p);
+              if (v == Real(0)) continue;
+              auto it = support.find(data_.A.row(p));
+              if (it == support.end()) continue;
+              // only linking vars, unit magnitude, uniform sign
+              if (!linking.count(data_.A.col(p))) return false;
+              if (std::abs(std::abs(v) - Real(1)) > eps) return false;
+              Real& s = row_sign[it->first];
+              if (s == Real(0)) s = (v > Real(0)) ? Real(1) : Real(-1);
+              else if (s * v < Real(0)) return false;
+              it->second.insert(data_.A.col(p));
+            }
+            // no follower vars in a touching row (B is UL x follower; the
+            // zero-sum certificate checks B empty globally, but this
+            // certificate must stand on its own for report_structure)
+          for (Count p = 0; p < data_.B.num_nonzeros(); ++p)
+            if (data_.B.value(p) != Real(0) && support.count(data_.B.row(p)))
+              return false;
+          // integral rhs per touching row (missing sparse entry = 0)
+          std::map<Index, Real> rhs;
+          for (Count p = 0; p < data_.a.num_nonzeros(); ++p)
+            rhs[data_.a.index(p)] = data_.a.value(p);
+          for (const auto& kv : support)
+            {
+              const auto it = rhs.find(kv.first);
+              const Real b = (it == rhs.end()) ? Real(0) : it->second;
+              if (std::abs(b - std::round(b)) > eps) return false;
+            }
+          // laminar supports: pairwise disjoint or nested
+          for (auto i = support.begin(); i != support.end(); ++i)
+            for (auto j = std::next(i); j != support.end(); ++j)
+              {
+                const std::set<Index>& a = i->second;
+                const std::set<Index>& b = j->second;
+                const std::set<Index>& small = a.size() <= b.size() ? a : b;
+                const std::set<Index>& big   = a.size() <= b.size() ? b : a;
+                Count inside = 0;
+                for (Index c : small) inside += Count(big.count(c));
+                if (inside != 0 && inside != Count(small.size()))
+                  return false;
+              }
         }
 
         // Phi guards: Phi is the LEADER's own cardinality budget

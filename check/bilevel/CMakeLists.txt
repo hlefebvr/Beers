@@ -204,6 +204,17 @@ if(BUILD_BILEVEL)
             "${HBS_INSTANCE_ROOT}/synthetic/synth_sdbrute_cont"
             "$<TARGET_FILE:highs-bilevel-bin>"
   )
+  # Continuous leader + a SECOND, nested integer budget row (sum y <= 2
+  # beside sum y <= 1): laminar unit rows with integral rhs keep the
+  # leader polytope integral, so the certificate must STILL fire -- this
+  # pins the laminar generalization against regressing to a blunt
+  # "exactly one UL row" refusal.
+  add_test(
+    NAME hbs_unit_sd_bruteforce_twobud
+    COMMAND hbs-test-sd-bruteforce
+            "${HBS_INSTANCE_ROOT}/synthetic/synth_sdbrute_twobud"
+            "$<TARGET_FILE:highs-bilevel-bin>"
+  )
 
   # Negative twins (TestSdCertRefusal.cpp): three near-miss variants of
   # synth_sdbrute_cont, each violating one leg of the box+integral-

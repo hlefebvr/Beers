@@ -10,7 +10,12 @@
 ///         the proven bounds).
 ///
 ///           synth_sdcert_ulrow    a second UL row Y1+Y2+Y3 <= 0.5 beside
-///                                 LEADBUD <= 1 (budget-row exclusivity leg);
+///                                 LEADBUD <= 1 (integral-rhs leg of the
+///                                 laminar UL-block check -- a fractional
+///                                 touching row cuts the box+cardinality
+///                                 polytope; contrast synth_sdbrute_twobud,
+///                                 where a nested INTEGER second budget
+///                                 must keep the certificate firing);
 ///                                 true optimum 2.5 at y = (0.5, 0, 0).
 ///           synth_sdcert_fracphi  LEADBUD rhs 0.5 (Phi-integrality leg);
 ///                                 true optimum 2.5 at y = (0.5, 0, 0).
