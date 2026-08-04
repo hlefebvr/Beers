@@ -67,6 +67,9 @@ namespace highs::bilevel
       /** @name  Getter methods. */
       //@{
       TimeDuration time_limit()                   const { return time_limit_; }
+      /// > 0 replaces the wall-clock stop with a deterministic work budget
+      /// (cumulative synthetic ticks across both ADM solvers).
+      double       tick_limit()                   const { return tick_limit_; }
       Count	    max_iteration()		   const { return max_iteration_; }
       Count	    max_inner_iteration()	   const { return max_inner_iteration_; }
       Real	    strong_duality_error_tol()	   const { return strong_duality_error_tol_; }
@@ -96,6 +99,7 @@ namespace highs::bilevel
       Options& max_inner_iteration(IntValue max_inner_iter)
       { max_inner_iteration_ = max_inner_iter; return *this; }
 
+      Options& tick_limit(double v) { tick_limit_ = v; return *this; }
       Options& time_limit(const IntValue& time_limit)
       { time_limit_ = std::chrono::seconds(time_limit); return *this; }
 
@@ -183,6 +187,7 @@ namespace highs::bilevel
 
       /// Time limit
       TimeDuration time_limit_;
+      double       tick_limit_ = 0.0;
 
       /// Tolerance for the error in the strong duality equation.
       Real strong_duality_error_tol_;

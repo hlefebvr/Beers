@@ -40,6 +40,11 @@ struct HighsCallbackOutput {
   Highs* highs = nullptr;
   HighsLogType log_type;
   double running_time;
+  // Deterministic stand-in for running_time: cumulative simplex work
+  // (see HEkk::cumulative_synthetic_tick_).  Unlike running_time this is
+  // reproducible across runs, so callbacks that gate on "how far has the
+  // search got" can do so without making the solve machine-dependent.
+  double synthetic_ticks = 0.0;
   HighsInt simplex_iteration_count;
   HighsInt ipm_iteration_count;
   HighsInt pdlp_iteration_count;

@@ -2258,7 +2258,9 @@ void HEkkDual::updatePrimal(HVector* DSE_Vector) {
   // add in DSE_Vector->synthetic_tick_ since this contains the
   // contribution from forming row_ep = B^{-T}e_p.
   ekk_instance_.total_synthetic_tick_ += col_aq.synthetic_tick;
+  ekk_instance_.cumulative_synthetic_tick_ += col_aq.synthetic_tick;
   ekk_instance_.total_synthetic_tick_ += DSE_Vector->synthetic_tick;
+  ekk_instance_.cumulative_synthetic_tick_ += DSE_Vector->synthetic_tick;
 }
 
 // Record the shift in the cost of a particular column
