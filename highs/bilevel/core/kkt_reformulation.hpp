@@ -725,11 +725,17 @@ namespace highs::bilevel
         , heur_root_done_(false)
         , relaxation_mode_(relaxation_mode)
       {
+        // Construction (dominated by parsing the MPS/aux pair) happens before
+        // the solver's own clock starts; record it so solve() can charge it
+        // to the "instance load" preparation phase.
+        const auto t0 = std::chrono::steady_clock::now();
         ::highs::bilevel::util::hgs_init(model_);
         ::highs::bilevel::util::hgs_init(separation_model_);
         ::highs::bilevel::util::hgs_init(sep_dual_model_);
         InstanceLoader loader(mps_filename, aux_filename);
         data_ = loader.get_instance_data();
+        construction_time_ = std::chrono::duration<double>(
+            std::chrono::steady_clock::now() - t0).count();
       }
 
       ~KktReformulation()
@@ -1723,6 +1729,23 @@ namespace highs::bilevel
       Real         mip_obj_val()    const { return ::highs::bilevel::util::hgs_obj_val(model_); }
       Real         mip_dual_bound() const { return ::highs::bilevel::util::hgs_mip_dual_bound(model_); }
       int64_t      mip_node_count() const { return ::highs::bilevel::util::hgs_mip_node_count(model_); }
+
+      Real construction_time() const { return Real(construction_time_); }
+
+      // Publish the preparation wall time (total + named phases) onto the
+      // B&B model so HighsMipSolver::cleanupSolve folds it into the solving
+      // report's Timing block.  Call once, right before run_mip.
+      void
+      publish_prep_time(Real total,
+                        std::vector<std::pair<std::string, Real>> phases)
+      {
+        HighsLp::HighsBilevelAnnotations::HighsBilevelPrepTime prep;
+        prep.total = double(total);
+        prep.phases.reserve(phases.size());
+        for (auto& p : phases)
+          prep.phases.emplace_back(std::move(p.first), double(p.second));
+        model_.setBilevelPrepTime(prep);
+      }
 
       // Accessors for debugging
       const std::vector<ComplPair>& compl_pairs() const { return compl_pairs_; }
@@ -3534,6 +3557,21 @@ namespace highs::bilevel
         const HighsLp& lp = model_.getLp();
         return !lp.bilevel_.pairs.empty() ||
                !lp.bilevel_.row_pairs.empty();
+      }
+
+      // True iff run_mip will solve model_ as a MIP and hence HiGHS itself
+      // prints the bilevel "Solving report": complementarity pairs OR integer
+      // columns.  The latter matters on the HBS_SD_EXACT path, which
+      // binarizes the leader and drops the pairs -- pairs-only detection
+      // wrongly classified that as "plain LP" and appended a second,
+      // contradictory synthesized report after the real one.
+      bool model_is_mip() const
+      {
+        if (model_has_pairs()) return true;
+        const HighsLp& lp = model_.getLp();
+        for (const HighsVarType vt : lp.integrality_)
+          if (vt != HighsVarType::kContinuous) return true;
+        return false;
       }
 
       Count num_qnzs()       const { return ::highs::bilevel::util::hgs_num_qnzs(model_); }
@@ -5969,6 +6007,9 @@ namespace highs::bilevel
       Highs model_;
       Highs separation_model_;   // primal (HPR) block: Cix bounds
       Highs sep_dual_model_;     // dual-feasibility block: λ bounds
+      // Wall time of the constructor (instance parsing); charged to the
+      // "instance load" preparation phase by the solver's timing report.
+      double construction_time_ = 0.0;
       // Set true when a bound LP over the PRIMAL HPR (separation_model_ or a
       // worker copy of it) comes back INFEASIBLE.  The HPR is a relaxation of
       // the bilevel-feasible set, so an empty HPR proves the bilevel instance

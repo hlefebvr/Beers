@@ -2017,8 +2017,21 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
       }
     };
     double total = timer_.read();
+    // Bilevel: the wrapper publishes the wall time it spent BEFORE run()
+    // started this timer (instance load, reformulation, UL/LL presolve, cut
+    // and heuristic setup).  Fold it into the headline so "Timing" is true
+    // wall time, and break it out like the other phases below.
+    const auto& prep = orig_model_->bilevel_.prep_time;
     highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
-                 "  Timing            %.2f\n", total);
+                 "  Timing            %.2f\n", total + prep.total);
+    if (prep.total > 0.0) {
+      highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+                   "                    %.2f (preparation)\n", prep.total);
+      for (const auto& phase : prep.phases)
+        highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+                     "                        %.2f (%s)\n", phase.second,
+                     phase.first.c_str());
+    }
     callRecord(kPresolveTime);
     callRecord(kSolveTime);
     // Bilevel: break the solve phase into root sub-phases + branch-and-bound.

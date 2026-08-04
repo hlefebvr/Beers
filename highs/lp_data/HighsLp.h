@@ -403,6 +403,24 @@ class HighsLp {
     // comparison would not describe it.
     HighsSdTemplate sd_template;
 
+    // Wall time the bilevel wrapper spent BEFORE Highs::run() started the
+    // MIP clock (instance load, KKT reformulation + UL/LL presolve, cut and
+    // heuristic setup).  Consumed by HighsMipSolver::cleanupSolve, which
+    // folds `total` into the solving report's headline Timing figure and
+    // prints one sub-line per (label, seconds) phase.  Reporting-only
+    // metadata: it carries no model indices, so it is deliberately NOT part
+    // of empty() -- publishing timing alone must not trigger any bilevel
+    // routing.
+    struct HighsBilevelPrepTime {
+      double total = 0.0;
+      std::vector<std::pair<std::string, double>> phases;
+      void clear() {
+        total = 0.0;
+        phases.clear();
+      }
+    };
+    HighsBilevelPrepTime prep_time;
+
     bool empty() const {
       // Every channel of the template counts, not just `links`: col_links and
       // pair_links are populated independently (column slicing and pair
@@ -423,6 +441,7 @@ class HighsLp {
       pairs.clear();
       row_pairs.clear();
       sd_template = HighsSdTemplate();
+      prep_time.clear();
     }
   };
 
