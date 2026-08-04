@@ -725,11 +725,17 @@ namespace highs::bilevel
         , heur_root_done_(false)
         , relaxation_mode_(relaxation_mode)
       {
+        // Construction (dominated by parsing the MPS/aux pair) happens before
+        // the solver's own clock starts; record it so solve() can charge it
+        // to the "instance load" preparation phase.
+        const auto t0 = std::chrono::steady_clock::now();
         ::highs::bilevel::util::hgs_init(model_);
         ::highs::bilevel::util::hgs_init(separation_model_);
         ::highs::bilevel::util::hgs_init(sep_dual_model_);
         InstanceLoader loader(mps_filename, aux_filename);
         data_ = loader.get_instance_data();
+        construction_time_ = std::chrono::duration<double>(
+            std::chrono::steady_clock::now() - t0).count();
       }
 
       ~KktReformulation()
@@ -1723,6 +1729,36 @@ namespace highs::bilevel
       Real         mip_obj_val()    const { return ::highs::bilevel::util::hgs_obj_val(model_); }
       Real         mip_dual_bound() const { return ::highs::bilevel::util::hgs_mip_dual_bound(model_); }
       int64_t      mip_node_count() const { return ::highs::bilevel::util::hgs_mip_node_count(model_); }
+
+      Real construction_time() const { return Real(construction_time_); }
+
+      // Re-base the heuristic wall budgets on the REDUCED B&B budget (-t
+      // minus preparation).  padm_opts_.bnb_time_limit is captured at
+      // setup_root_heuristics time -- before prep_total exists -- and every
+      // heuristic cap of the form bnb_time_limit - running_time measures
+      // against the HiGHS MIP timer, which only starts after prep; left
+      // unadjusted, a prep-heavy run lets a root-callback heuristic
+      // overshoot the -t contract by up to its own cap (review finding).
+      // Call right before run_mip, alongside publish_prep_time.
+      void set_heuristic_time_budget(Real bnb_budget)
+      {
+        padm_opts_.bnb_time_limit = bnb_budget;
+      }
+
+      // Publish the preparation wall time (total + named phases) onto the
+      // B&B model so HighsMipSolver::cleanupSolve folds it into the solving
+      // report's Timing block.  Call once, right before run_mip.
+      void
+      publish_prep_time(Real total,
+                        std::vector<std::pair<std::string, Real>> phases)
+      {
+        HighsLp::HighsBilevelAnnotations::HighsBilevelPrepTime prep;
+        prep.total = double(total);
+        prep.phases.reserve(phases.size());
+        for (auto& p : phases)
+          prep.phases.emplace_back(std::move(p.first), double(p.second));
+        model_.setBilevelPrepTime(prep);
+      }
 
       // Accessors for debugging
       const std::vector<ComplPair>& compl_pairs() const { return compl_pairs_; }
@@ -3536,6 +3572,21 @@ namespace highs::bilevel
                !lp.bilevel_.row_pairs.empty();
       }
 
+      // True iff run_mip will solve model_ as a MIP and hence HiGHS itself
+      // prints the bilevel "Solving report": complementarity pairs OR integer
+      // columns.  The latter matters on the HBS_SD_EXACT path, which
+      // binarizes the leader and drops the pairs -- pairs-only detection
+      // wrongly classified that as "plain LP" and appended a second,
+      // contradictory synthesized report after the real one.
+      bool model_is_mip() const
+      {
+        if (model_has_pairs()) return true;
+        const HighsLp& lp = model_.getLp();
+        for (const HighsVarType vt : lp.integrality_)
+          if (vt != HighsVarType::kContinuous) return true;
+        return false;
+      }
+
       Count num_qnzs()       const { return ::highs::bilevel::util::hgs_num_qnzs(model_); }
       Real  best_bound()     const { return Real(0.0); } // unused
       Real  obj_val()        const { return ::highs::bilevel::util::hgs_obj_val(model_); }
@@ -4465,6 +4516,44 @@ namespace highs::bilevel
       using GreedyHeuristic =
         greedy::BilevelGreedy<InstanceData>;
 
+      // The primal columns the B&B model carries as INTEGER after build --
+      // exactly the structurally certified set (enable_sd_exact_mode's
+      // binarize_linking_vars today, MIP-LP's integer upper level later),
+      // which can be strictly smaller than the source file's integer
+      // columns (e.g. only the LINKING leader vars certify, not the whole
+      // leader).  model_ is the single source of truth here; reading source
+      // integrality off data_ instead would over-constrain the heuristics
+      // on instances where nothing certifies.
+      std::vector<Index>
+      certified_integer_primal_cols() const
+      {
+        std::vector<Index> cols;
+        const HighsLp& lp = model_.getLp();
+        for (Index j = 0; j < Index(lp.integrality_.size()) &&
+                          j < data_.num_primal_vars; ++j)
+          if (lp.integrality_[j] != HighsVarType::kContinuous)
+            cols.push_back(j);
+        return cols;
+      }
+
+      // Impose the certified integrality on PADM's 1st block, so the
+      // alternation produces integer-feasible linking vars natively instead
+      // of fractional points the injection gate then discards.  DEFAULT,
+      // no knob (user decision 2026-08-04): a heuristic exists to produce
+      // FEASIBLE points, and implied binarity of the leader BUDGET polytope
+      // does not survive into PADM's 1st-block polytope (the HPR couples x
+      // to the follower rows, plus objective cuts / trust regions cut it
+      // further), so explicit integrality is the only mechanism that
+      // delivers it -- at the price of a small MIP per 1st-block solve,
+      // warm-seeded with the previous iterate (see impose_integrality).
+      void
+      apply_padm_integrality(PadmProblem& p) const
+      {
+        const std::vector<Index> cols = certified_integer_primal_cols();
+        if (!cols.empty())
+          p.impose_integrality(cols);
+      }
+
       void
       ensure_padm_problem()
       {
@@ -4475,6 +4564,7 @@ namespace highs::bilevel
         padm_problem_->configure_models(IntValue(padm_opts_.threads),
                                          padm_opts_.verbose);
         padm_problem_->build_models();
+        apply_padm_integrality(*padm_problem_);
       }
 
       // Build N distinct PADM problems for the root portfolio (cached). Each
@@ -4491,6 +4581,7 @@ namespace highs::bilevel
               new PadmProblem(data_, RelaxationMode::LP_LP));
             p->configure_models(IntValue(1), false);
             p->build_models();
+            apply_padm_integrality(*p);
             padm_portfolio_problems_.push_back(std::move(p));
           }
       }
@@ -4955,8 +5046,45 @@ namespace highs::bilevel
           }
       }
 
+      // A candidate is only worth injecting if it is integral on the KKT
+      // model's integer columns (SD-exact binarized leader, MIP-LP integer
+      // upper level).  setSolution kOk merely means "recorded": the real
+      // feasibility check runs later in HighsMipSolverData::solutionFeasible,
+      // which REJECTS a fractional point with a log warning and no signal
+      // back here -- so an unchecked fractional candidate silently consumes
+      // the single injection and every feasible candidate behind it is lost
+      // (seen live: PADM's fractional-leader point blocking round-root's
+      // feasible one on rndgraph-25).  Duals are never integer, so a partial
+      // xy vector covers every integer column it needs to.
+      bool
+      point_integral(const RealVector& v) const
+      {
+        const HighsLp& lp = model_.getLp();
+        if (lp.integrality_.empty())
+          return true;
+        const Real tol = Real(1e-6);
+        for (Index j = 0; j < Index(lp.integrality_.size()) &&
+                          j < Index(v.size()); ++j)
+          {
+            if (lp.integrality_[j] == HighsVarType::kContinuous)
+              continue;
+            if (std::fabs(v[j] - std::round(v[j])) > tol)
+              return false;
+          }
+        return true;
+      }
+
+      bool
+      candidate_integral(const HeurCandidate& c) const
+      {
+        return point_integral(c.full.empty() ? c.xy : c.full);
+      }
+
       // Manager injection: try candidates best-objective-first until one
       // passes the injection gates; setSolution is called exactly once.
+      // Fractional candidates are skipped up front (candidate_integral) --
+      // downstream would reject them after the slot is already spent.  The
+      // injected lane is recorded for the report table's "used" star.
       void
       inject_best(std::vector<HeurCandidate>& cands,
                   HighsCallbackInput* data_in)
@@ -4968,6 +5096,8 @@ namespace highs::bilevel
           {
             if (!c.found)
               continue;
+            if (!candidate_integral(c))
+              continue;
             bool injected;
             if (!c.full.empty())
               injected = data_in->setSolution(HighsInt(c.full.size()),
@@ -4978,6 +5108,13 @@ namespace highs::bilevel
             if (injected)
               {
                 root_best_obj_ = c.obj;
+                // "[round-root]" -> "round-root" (table row name)
+                injected_heur_ = c.tag;
+                if (injected_heur_.size() >= 2 &&
+                    injected_heur_.front() == '[' &&
+                    injected_heur_.back() == ']')
+                  injected_heur_ =
+                    injected_heur_.substr(1, injected_heur_.size() - 2);
                 return;
               }
           }
@@ -4993,11 +5130,22 @@ namespace highs::bilevel
       {
         HeurCandidate pc;
         pc.tag = "[round-polish]";
+        // The improvement bar only counts INTEGRAL candidates: a fractional
+        // one (uninjectable, see candidate_integral) carries a relaxation-
+        // grade objective that would block recording the feasible point its
+        // own polish produces -- exactly the case where the polish lane is
+        // most valuable.  With no integral candidate the bar is +inf and any
+        // feasible polish is kept.
         Real best_obj = Real(1e300);
+        bool any_found = false;
         for (const auto& c : cands)
           if (c.found)
-            best_obj = std::min(best_obj, c.obj);
-        if (best_obj >= Real(1e300))
+            {
+              any_found = true;
+              if (candidate_integral(c))
+                best_obj = std::min(best_obj, c.obj);
+            }
+        if (!any_found)
           return pc;
         if (!rounding_)
           rounding_.reset(new rounding::BilevelRounding(
@@ -5407,6 +5555,11 @@ namespace highs::bilevel
         if (improved > 0)
           {
             fc.obj = best;
+            // The candidate now carries the LADDER's point, not fj-root's:
+            // retag so an injection stars the fj-burst row (whose printed
+            // objective is what the B&B received), not the stale fj-root
+            // row.
+            fc.tag = "[fj-burst]";
             if (best_full.empty())
               {
                 fc.full.clear();
@@ -5883,6 +6036,20 @@ namespace highs::bilevel
       inject_padm_point(const RealVector& xy, const RealVector& duals,
                           HighsCallbackInput* data_in, const char* tag)
       {
+        // Integer columns (SD-exact binarized linking vars; MIP-LP later):
+        // a fractional point would pass setSolution -- kOk means "recorded",
+        // not "feasible" -- and be rejected later by solutionFeasible with
+        // no signal back here.  Worse, at node level the phantom success
+        // RESET the PADM backoff, locking node-PADM at maximum cadence for
+        // zero contribution.  Gate here so every PADM injection path (root
+        // fallback + padm-node) reports failure honestly and throttles.
+        if (!point_integral(xy))
+          {
+            std::cout << tag << " point fractional on the model's integer "
+                      << "columns; skipping injection\n";
+            return false;
+          }
+
         RealVector sol = assemble_kkt_solution(xy, duals);
 
         // The lin_sd VI row (-R) absorbs the strong-duality error of the
@@ -5969,6 +6136,9 @@ namespace highs::bilevel
       Highs model_;
       Highs separation_model_;   // primal (HPR) block: Cix bounds
       Highs sep_dual_model_;     // dual-feasibility block: λ bounds
+      // Wall time of the constructor (instance parsing); charged to the
+      // "instance load" preparation phase by the solver's timing report.
+      double construction_time_ = 0.0;
       // Set true when a bound LP over the PRIMAL HPR (separation_model_ or a
       // worker copy of it) comes back INFEASIBLE.  The HPR is a relaxation of
       // the bilevel-feasible set, so an empty HPR proves the bilevel instance
@@ -6048,6 +6218,11 @@ namespace highs::bilevel
       // the incumbent; greedy proposes through the same user-solution channel.
       bool greedy_enabled_ = false;
       Real root_best_obj_ = Real(1e300);   // best obj injected this root cb
+      // Table row name of the candidate inject_best actually injected
+      // (empty: nothing injected).  Drives the "used" star -- which used to
+      // mark the LOWEST OBJECTIVE, so an uninjectable fractional candidate
+      // could outshine the feasible point the solver really received.
+      std::string injected_heur_;
       Real greedy_secs_ = Real(0);         // wall time of the last greedy run
       // Cooperative cancel for the concurrent greedy root run: set once PADM
       // has finished and greedy has had its grace period, so a greedy pass much
@@ -6157,9 +6332,6 @@ namespace highs::bilevel
       {
         if (heur_results_.empty())
           return;
-        Real best = Real(1e300);
-        for (const auto& h : heur_results_)
-          if (h.has_obj) best = std::min(best, h.obj);
         const std::ios_base::fmtflags f = std::cout.flags();
         const std::streamsize p = std::cout.precision();
         std::cout << "Root heuristics\n";
@@ -6167,13 +6339,17 @@ namespace highs::bilevel
                   << std::right << std::setw(14) << "objective"
                   << std::setw(10) << "time(s)" << "  used\n";
         std::cout << std::fixed << std::setprecision(4);
+        // The star marks the candidate the manager actually INJECTED (the
+        // one the B&B received as first incumbent), not the lowest
+        // objective: an uninjectable fractional candidate can carry a
+        // relaxation-grade objective no feasible point beats.
         for (const auto& h : heur_results_)
           {
             std::cout << "  " << std::left << std::setw(14) << h.name
                       << std::right << std::setw(14);
             if (h.has_obj) std::cout << h.obj; else std::cout << "--";
             std::cout << std::setw(10) << h.secs << "  "
-                      << ((h.has_obj && h.obj <= best + Real(1e-9)) ? "*" : "")
+                      << (h.name == injected_heur_ ? "*" : "")
                       << "\n";
           }
         std::cout.flags(f);
