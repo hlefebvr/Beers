@@ -1035,7 +1035,7 @@ namespace highs::bilevel
       // row, which is what makes this work WITHOUT knowing an incumbent at
       // build time (the limitation of the eager HBS_SD_CAPBOUND knob).
       //
-      // HBS_SD_CAPBOUND_LAZY=1 enables; default off until measured.
+      // HBS_SD_CAPBOUND_LAZY=0 disables; default on (see below).
       void
       publish_capbound_links(const gated_network::Consensus& S)
       {
@@ -1125,53 +1125,95 @@ namespace highs::bilevel
 
       // Certificate that binarizing the linking leader vars is sound
       // (HBS_SD_EXACT gates on this; the structure report reuses it as its
-      // budget_polytope_integral input): the gated-network structural
-      // fingerprint must match and the leader budget must not exceed n
-      // (Phi <= n, a valid vertex-certifying assumption for the budget
-      // polytope).
+      // budget_polytope_integral input). The implied-binary theorem needs
+      // the leader polytope PROJECTED TO THE LINKING VARS to be exactly
+      // {0 <= y <= 1, sum y <= Phi} with integer Phi -- box + cardinality,
+      // whose vertices are integral -- so beyond the gated-network
+      // fingerprint this checks all four legs of that claim: coverage,
+      // exact [0,1] boxes, budget-row exclusivity, and Phi integral with
+      // Phi <= n. Each guard has a concrete counterexample (adversarial
+      // review, 2026-08-04, see check/bilevel/TestSdCertRefusal.cpp): a
+      // second UL row `sum y <= 0.5`, a fractional Phi = 0.5, and a
+      // linking box [0.4, 1] each let the old check fire and produce a
+      // wrong proven-"Optimal" or a false "Infeasible" on the default
+      // path.
       //
       // PURELY STRUCTURAL, by design. The declared variable types in data_
       // are never consulted: -r lp-lp relaxes integrality only in model_
       // (relax_all_vars()), leaving data_'s declarations as whatever the
       // source file said -- meaningless for the relaxation actually solved
       // -- and an instance whose linking vars are declared continuous can
-      // still be implied binary. The structure (cap rows against [0,1]
-      // leader columns + the unit-cardinality UL budget row found below) is
-      // the only sound way to certify implied binariness.
+      // still be implied binary. Structure is the only sound way to
+      // certify implied binariness.
       bool
       leader_binarization_certified()
       {
         const auto& S = consensus();
-        if (S.ok)
-          {
-            // Coverage: the certificate must speak for every column
-            // binarize_linking_vars() will touch. A linking var that is no
-            // node's cap partner (a_v + y <= 1 against an a_v in [0,1]) is
-            // invisible to the fingerprint, so nothing proves it binary at
-            // the vertex -- refuse rather than binarize it uncertified.
-            // (With full coverage, find_leader_budget_row's `want` below is
-            // exactly the linking set, so the Phi row prices ALL of them.)
-            std::set<Index> cap_partners;
-            for (std::size_t v = 0; v < S.node_y.size(); ++v)
-              if (S.node_cap_row[v] >= 0 && S.node_y[v] >= 0)
-                cap_partners.insert(Index(S.node_y[v]));
-            for (Index y : data_.linking_vars_idxs)
-              if (!cap_partners.count(y)) return false;
+        if (!S.ok) return false;
+        const Real eps = Real(1e-9);
 
-            // Phi <= n guard: Phi is the LEADER's own cardinality budget
-            // (sum y <= Phi, a UL row), found via find_leader_budget_row --
-            // NOT Consensus::budget, which is floor(gate budget rhs), i.e.
-            // the FOLLOWER's own resource budget (Lambda). These are
-            // unrelated quantities that happen to look similar; using the
-            // wrong one here was a latent bug (masked in every tested
-            // instance because Lambda is always small relative to
-            // num_linking_variables, so the guard trivially passed either
-            // way).
-            const double Phi = gated_network::find_leader_budget_row(data_, S);
-            return Phi >= 0.0 && Phi <= data_.num_linking_variables;
+        // Coverage: the certificate must speak for every column
+        // binarize_linking_vars() will touch. A linking var that is no
+        // node's cap partner (a_v + y <= 1 against an a_v in [0,1]) is
+        // invisible to the fingerprint, so nothing proves it binary at
+        // the vertex -- refuse rather than binarize it uncertified.
+        // (With full coverage, find_leader_budget_row's `want` below is
+        // exactly the linking set, so the Phi row prices ALL of them.)
+        std::set<Index> cap_partners;
+        for (std::size_t v = 0; v < S.node_y.size(); ++v)
+          if (S.node_cap_row[v] >= 0 && S.node_y[v] >= 0)
+            cap_partners.insert(Index(S.node_y[v]));
+        std::set<Index> linking(data_.linking_vars_idxs.begin(),
+                                data_.linking_vars_idxs.end());
+        for (Index y : linking)
+          if (!cap_partners.count(y)) return false;
+
+        // Exact [0,1] boxes. detect()'s cap-partner check only requires
+        // the box to sit INSIDE [-eps, 1+eps] (that is all the strategy-
+        // cut shield argument needs), so a linking var with box [0.4, 1]
+        // reaches here -- and nothing about such a var is implied binary;
+        // binarizing it manufactures bounds like [1, 0.4] and a false
+        // "Infeasible". The vertex argument needs lb == 0 and ub == 1
+        // exactly. Read from model_, the snapshot detect() fingerprinted.
+        for (Index y : linking)
+          {
+            if (std::abs(::highs::bilevel::util::hgs_lb(model_, y)) > eps)
+              return false;
+            if (std::abs(::highs::bilevel::util::hgs_ub(model_, y) - Real(1)) > eps)
+              return false;
           }
 
-        return false;
+        // Budget-row exclusivity: the budget row must be the ONLY UL row
+        // carrying a nonzero coefficient on any linking var. Any further
+        // UL row (e.g. a second `sum y <= 0.5` beside `sum y <= 1`) cuts
+        // the box+cardinality polytope and can make every vertex the
+        // leader actually attains fractional -- binarizing then cuts off
+        // the true optimum while still reporting "Optimal". With exactly
+        // one touching row, find_leader_budget_row below either certifies
+        // that row's shape or refuses.
+        {
+          std::set<Index> touching;
+          for (Count p = 0; p < data_.A.num_nonzeros(); ++p)
+            if (data_.A.value(p) != Real(0) && linking.count(data_.A.col(p)))
+              touching.insert(data_.A.row(p));
+          if (touching.size() != 1) return false;
+        }
+
+        // Phi guards: Phi is the LEADER's own cardinality budget
+        // (sum y <= Phi, a UL row), found via find_leader_budget_row --
+        // NOT Consensus::budget, which is floor(gate budget rhs), i.e.
+        // the FOLLOWER's own resource budget (Lambda). These are
+        // unrelated quantities that happen to look similar; using the
+        // wrong one here was a latent bug (masked in every tested
+        // instance because Lambda is always small relative to
+        // num_linking_variables, so the guard trivially passed either
+        // way). Phi must be INTEGRAL ({0<=y<=1, sum y <= 0.5} has
+        // vertices like (0.5,0,0)) and Phi <= n (vertex-certifying for
+        // the budget polytope).
+        const double Phi = gated_network::find_leader_budget_row(data_, S);
+        if (Phi < 0.0) return false;
+        if (std::abs(Phi - std::round(Phi)) > eps) return false;
+        return Phi <= data_.num_linking_variables;
       }
 
       // Re-declare the linking leader columns (only) as binary. Called by

@@ -204,7 +204,7 @@ main(int argc, char** argv)
   InstanceData data = loader.get_instance_data();
 
   check(data.num_linking_variables > 0 && data.num_linking_variables <= 15,
-        "leader has a small (n<=15) binary linking-variable set (brute-forceable)");
+        "leader has a small (n<=15) linking-variable set (brute-forceable)");
   const std::vector<Index>& leader_cols = data.linking_vars_idxs;
   const int n = (int) leader_cols.size();
 

@@ -128,11 +128,10 @@ if(BUILD_BILEVEL)
   )
 
   # ---------------------------------------------------------------------------
-  # Strong-duality (SD) bounding work: HBS_SD_CUT / HBS_BRANCH_LINKING_FIRST /
-  # HBS_SD_EXACT (highs/bilevel/core/dual_bound_provider.hpp's
-  # DualBoundProvider interface, wired into highs/bilevel/core/
-  # kkt_reformulation.hpp's setup_lazy_sd_projected / add_exact_sd_row /
-  # enable_leader_branching_if_certified). All three flags run through the
+  # Strong-duality (SD) bounding work: HBS_SD_CUT / HBS_SD_EXACT
+  # (highs/bilevel/core/dual_bound_provider.hpp's DualBoundProvider
+  # interface, wired into highs/bilevel/core/kkt_reformulation.hpp's
+  # setup_lazy_sd_projected / add_exact_sd_row). Both flags run through the
   # single highs-bilevel binary -- no separate reference solver.
   # ---------------------------------------------------------------------------
 
@@ -206,11 +205,40 @@ if(BUILD_BILEVEL)
             "$<TARGET_FILE:highs-bilevel-bin>"
   )
 
+  # Negative twins (TestSdCertRefusal.cpp): three near-miss variants of
+  # synth_sdbrute_cont, each violating one leg of the box+integral-
+  # cardinality claim, must make leader_binarization_certified() REFUSE and
+  # the solver reproduce the true (fractional-leader) LP-LP optimum. Each
+  # variant produced a wrong proven-"Optimal" or a false "Infeasible" when
+  # the certificate lacked its guard.
+  add_executable(hbs-test-sd-cert-refusal TestSdCertRefusal.cpp)
+  target_compile_features(hbs-test-sd-cert-refusal PRIVATE cxx_std_17)
+  set_target_properties(hbs-test-sd-cert-refusal PROPERTIES UNITY_BUILD OFF)
+  add_test(
+    NAME hbs_unit_sd_cert_refusal_ulrow
+    COMMAND hbs-test-sd-cert-refusal
+            "${HBS_INSTANCE_ROOT}/synthetic/synth_sdcert_ulrow"
+            "$<TARGET_FILE:highs-bilevel-bin>" "2.5"
+  )
+  add_test(
+    NAME hbs_unit_sd_cert_refusal_fracphi
+    COMMAND hbs-test-sd-cert-refusal
+            "${HBS_INSTANCE_ROOT}/synthetic/synth_sdcert_fracphi"
+            "$<TARGET_FILE:highs-bilevel-bin>" "2.5"
+  )
+  add_test(
+    NAME hbs_unit_sd_cert_refusal_lbbox
+    COMMAND hbs-test-sd-cert-refusal
+            "${HBS_INSTANCE_ROOT}/synthetic/synth_sdcert_lbbox"
+            "$<TARGET_FILE:highs-bilevel-bin>" "2.0"
+  )
+
   # ---------------------------------------------------------------------------
-  # Regression: flags off => identical to today. Explicitly re-asserts the
-  # SD-bounding flags' defaults across the existing vendored instance subset
-  # (no new instances needed) so a future default-flip cannot silently
-  # change behavior without this test catching it.
+  # Regression: SD-bounding flags pinned OFF => the pre-SD behavior stays
+  # reproducible across the existing vendored instance subset (no new
+  # instances needed). NOT the defaults (HBS_SD_EXACT defaults ON): this
+  # guards the =0 escape hatch, so a change to the flag-off path cannot
+  # slip through while attention is on the flag-on path.
   # ---------------------------------------------------------------------------
   macro(add_hbs_test_sdoff TEST_NAME INSTANCE_RELPATH TIME_LIMIT)
     _hbs_test("${TEST_NAME}" "${INSTANCE_RELPATH}" ${TIME_LIMIT} "_sdoff")
@@ -222,7 +250,7 @@ if(BUILD_BILEVEL)
     hbs_T1-6-2_sdoff_highs_bnb
     hbs_hp1.dat-100_sdoff_highs_bnb
     hbs_interdiction55-10_sdoff_highs_bnb
-    PROPERTIES ENVIRONMENT "HBS_SD_CUT=0;HBS_BRANCH_LINKING_FIRST=0;HBS_SD_EXACT=0"
+    PROPERTIES ENVIRONMENT "HBS_SD_CUT=0;HBS_SD_EXACT=0"
   )
 
   # ---------------------------------------------------------------------------
