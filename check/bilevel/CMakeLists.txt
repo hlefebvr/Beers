@@ -243,6 +243,24 @@ if(BUILD_BILEVEL)
             "${HBS_INSTANCE_ROOT}/synthetic/synth_sdcert_lbbox"
             "$<TARGET_FILE:highs-bilevel-bin>" "2.0"
   )
+  # mixrow / nonlam pin the two f18d506ec refusal legs no other test
+  # exercises: a UL row mixing a pure-leader column with a linking var
+  # (only-linking-vars leg), and overlapping non-nested supports
+  # {Y1,Y2} / {Y2,Y3} with integer rhs (laminarity leg -- an interval
+  # structure that happens to be TU, so refusal is conservative and both
+  # arms agree on the same optimum of 1).
+  add_test(
+    NAME hbs_unit_sd_cert_refusal_mixrow
+    COMMAND hbs-test-sd-cert-refusal
+            "${HBS_INSTANCE_ROOT}/synthetic/synth_sdcert_mixrow"
+            "$<TARGET_FILE:highs-bilevel-bin>" "1.0"
+  )
+  add_test(
+    NAME hbs_unit_sd_cert_refusal_nonlam
+    COMMAND hbs-test-sd-cert-refusal
+            "${HBS_INSTANCE_ROOT}/synthetic/synth_sdcert_nonlam"
+            "$<TARGET_FILE:highs-bilevel-bin>" "1.0"
+  )
 
   # ---------------------------------------------------------------------------
   # Regression: SD-bounding flags pinned OFF => the pre-SD behavior stays

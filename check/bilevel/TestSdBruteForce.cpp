@@ -264,6 +264,17 @@ main(int argc, char** argv)
   check_bnb_config(bnb_bin, stem, "HBS_SD_EXACT=1", "sd_exact", brute_opt,
                     /*require_optimal=*/true, /*require_sd_exact_fired=*/true);
 
+  // (c) HBS_SD_EXACT=0 reference: the un-binarized complementarity path
+  // must reach the same optimum. This breaks a circularity in (b) on the
+  // continuous-leader stems: the brute force enumerates only BINARY
+  // leader assignments -- exactly the implied binariness the certificate
+  // claims -- so a wrongly-firing certificate and the binarized solver
+  // could agree with each other while both miss a fractional true
+  // optimum. The reference solve makes no binariness assumption and
+  // cannot be fooled the same way.
+  check_bnb_config(bnb_bin, stem, "HBS_SD_EXACT=0", "reference", brute_opt,
+                    /*require_optimal=*/false);
+
   if (failures)
     {
       std::fprintf(stderr, "%d check(s) FAILED\n", failures);

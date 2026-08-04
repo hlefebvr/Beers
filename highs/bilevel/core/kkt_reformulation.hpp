@@ -1130,11 +1130,12 @@ namespace highs::bilevel
       // the class certified here is box + a laminar family of
       // unit-coefficient cardinality rows with integral rhs (nested
       // budgets included), totally unimodular, hence integral vertices.
-      // Beyond the
-      // gated-network fingerprint this checks all four legs of that
-      // claim: coverage, exact [0,1] boxes, the laminar/unit/integral-rhs
-      // shape of every UL row touching a linking var, and Phi integral
-      // with Phi <= n. Each guard has a concrete counterexample (adversarial
+      // Beyond the gated-network fingerprint this checks every leg of
+      // that claim: coverage, exact [0,1] boxes, the laminar/unit/
+      // integral-rhs shape of every UL row touching a linking var, and
+      // Phi integral with Phi <= n (the linear-leader-objective leg lives
+      // in zero_sum_interdiction_certificate(), which refuses quadratic
+      // objective blocks). Each guard has a concrete counterexample (adversarial
       // review, 2026-08-04, see check/bilevel/TestSdCertRefusal.cpp): a
       // second UL row `sum y <= 0.5`, a fractional Phi = 0.5, and a
       // linking box [0.4, 1] each let the old check fire and produce a
@@ -1207,6 +1208,19 @@ namespace highs::bilevel
         // nested or disjoint). Overlapping non-nested supports may still
         // be TU (interval matrices), but laminar is the class we can
         // certify cheaply -- refusing there is conservative, never wrong.
+        //
+        // Coefficient and rhs checks are EXACT (==), not eps-tolerant, on
+        // purpose. data_.A/data_.a come straight from the MPS parse and
+        // no presolve rewrites them, so genuine unit rows compare exactly;
+        // an eps window would instead admit rows perturbed by up to
+        // nnz*eps in aggregate, and once that outgrows HiGHS's MIP
+        // feasibility tolerance (1e-6 -- reachable around 1000 nonzeros
+        // at a 1e-9 eps) a binding budget row silently loses one
+        // interdiction unit while still reporting "Optimal". Refusing the
+        // perturbed row costs only the sd-exact speedup. (The [0,1] box
+        // check above keeps its eps: an integer-typed column's bounds are
+        // rounded at the MIP feasibility tolerance, which absorbs a 1e-9
+        // perturbation instead of accumulating it.)
         {
           std::map<Index, std::set<Index>> support;
           std::map<Index, Real> row_sign;
@@ -1219,9 +1233,9 @@ namespace highs::bilevel
               if (v == Real(0)) continue;
               auto it = support.find(data_.A.row(p));
               if (it == support.end()) continue;
-              // only linking vars, unit magnitude, uniform sign
+              // only linking vars, unit magnitude (exact), uniform sign
               if (!linking.count(data_.A.col(p))) return false;
-              if (std::abs(std::abs(v) - Real(1)) > eps) return false;
+              if (std::abs(v) != Real(1)) return false;
               Real& s = row_sign[it->first];
               if (s == Real(0)) s = (v > Real(0)) ? Real(1) : Real(-1);
               else if (s * v < Real(0)) return false;
@@ -1233,7 +1247,7 @@ namespace highs::bilevel
           for (Count p = 0; p < data_.B.num_nonzeros(); ++p)
             if (data_.B.value(p) != Real(0) && support.count(data_.B.row(p)))
               return false;
-          // integral rhs per touching row (missing sparse entry = 0)
+          // exactly integral rhs per touching row (missing sparse entry = 0)
           std::map<Index, Real> rhs;
           for (Count p = 0; p < data_.a.num_nonzeros(); ++p)
             rhs[data_.a.index(p)] = data_.a.value(p);
@@ -1241,7 +1255,7 @@ namespace highs::bilevel
             {
               const auto it = rhs.find(kv.first);
               const Real b = (it == rhs.end()) ? Real(0) : it->second;
-              if (std::abs(b - std::round(b)) > eps) return false;
+              if (b != std::round(b)) return false;
             }
           // laminar supports: pairwise disjoint or nested
           for (auto i = support.begin(); i != support.end(); ++i)
@@ -1271,7 +1285,7 @@ namespace highs::bilevel
         // the budget polytope).
         const double Phi = gated_network::find_leader_budget_row(data_, S);
         if (Phi < 0.0) return false;
-        if (std::abs(Phi - std::round(Phi)) > eps) return false;
+        if (Phi != std::round(Phi)) return false;
         return Phi <= data_.num_linking_variables;
       }
 

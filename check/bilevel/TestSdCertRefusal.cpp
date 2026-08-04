@@ -23,6 +23,16 @@
 ///                                 leg); binarizing a [0.4, 1] var
 ///                                 manufactures inconsistent bounds and a
 ///                                 false "Infeasible" verdict.
+///           synth_sdcert_mixrow   a UL row W1 + Y1 <= 1 mixing a
+///                                 pure-leader column into a touching row
+///                                 (only-linking-vars leg); true optimum 1.
+///           synth_sdcert_nonlam   overlapping non-nested supports
+///                                 {Y1,Y2} <= 1, {Y2,Y3} <= 1 with integer
+///                                 rhs (laminarity leg; this interval
+///                                 structure happens to be TU, so the
+///                                 refusal is conservative -- the test
+///                                 pins the conservatism, and both arms
+///                                 agree on the optimum of 1).
 ///
 ///         Each of these fired the certificate and produced a wrong
 ///         proven-"Optimal" or a false "Infeasible" before the guards
