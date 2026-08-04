@@ -797,23 +797,19 @@ namespace highs::bilevel
         // commit above may already be stronger on a given column.
         // HBS_LAMBDA_DERIVED=0 disables.
         derive_and_apply_lambda_bounds();
-        // HBS_BRANCH_LINKING_FIRST=1 (default off, strict certificate gate):
-        // re-binarize the linking leader columns so HighsSearch's existing
-        // integer-first branching order tries them before falling back to
-        // complementarity-pair branching.
-        enable_leader_branching_if_certified();
-        // HBS_SD_EXACT=1 (default off, strict certificate gate): add the
-        // exact SD row and binarize the leader (regardless of
-        // HBS_BRANCH_LINKING_FIRST); add_complementarity_slacks() checks
-        // sd_exact_mode_ and skips registration entirely when this fired.
+        // HBS_SD_EXACT (default on, strict certificate gate): when the
+        // STRUCTURE certifies the linking leader vars are implied binary,
+        // add the exact SD row, re-declare the linking vars (only) as
+        // binary, and drop ALL complementarities --
+        // add_complementarity_slacks() checks sd_exact_mode_ and skips
+        // registration entirely when this fired.
         enable_sd_exact_mode();
       }
 
       // Memoized structural-fingerprint accessor: gated_network::detect() is
       // not free (scans the LL block), so compute it once per instance and
-      // share it across enable_leader_branching_if_certified(),
-      // enable_sd_exact_mode(), and setup_lazy_sd_projected()'s HBS_SD_CUT
-      // wiring.
+      // share it across enable_sd_exact_mode() and setup_lazy_sd_projected()'s
+      // HBS_SD_CUT wiring.
       const gated_network::Consensus&
       consensus()
       {
@@ -896,8 +892,7 @@ namespace highs::bilevel
       //
       // The gate is kept because it is cheap and avoids perturbing a memoized
       // scan for no benefit on the default path. consensus()'s real first
-      // site is enable_sd_exact_mode(); enable_leader_branching_if_certified()
-      // returns at its own env check before ever reaching it at the default.
+      // site is enable_sd_exact_mode().
       bool
       sd_exact_gates_pass()
       {
@@ -953,15 +948,20 @@ namespace highs::bilevel
       }
 
       // ---------------------------------------------------------------------
-      // HBS_SD_EXACT (default off, strict certificate gate): add the exact
+      // HBS_SD_EXACT (default on, strict certificate gate): add the exact
       // strong-duality row directly to the existing KKT model instead of
       // running a separate dual-only reference model -- see
       // check/bilevel/TestSdBound.cpp for the strong-duality/McCormick
       // validity check this relies on. Requires, in order:
-      //   - leader_binarization_certified(): linking vars are already binary
-      //     in the source instance, the structural fingerprint matched, and
-      //     the leader's own cardinality budget Phi <= n (vertex-certifying
-      //     for the budget polytope).
+      //   - leader_binarization_certified(): the structural fingerprint
+      //     matched and the leader's own cardinality budget Phi <= n
+      //     (vertex-certifying for the budget polytope), i.e. the STRUCTURE
+      //     proves the linking vars are implied binary. Declared types in
+      //     data_ are deliberately NOT consulted: under -r lp-lp only
+      //     model_ is relaxed while data_ keeps the source declarations, so
+      //     they say nothing about the relaxation actually solved -- and a
+      //     genuinely continuous source instance can still be implied
+      //     binary. Structure is the only sound certificate.
       //   - data_.zero_sum_interdiction_certificate().ok: the leader's own
       //     objective genuinely correlates with minimizing the follower's
       //     value (independent of the structural fingerprint, which says
@@ -1022,6 +1022,10 @@ namespace highs::bilevel
         publish_capbound_links(consensus());
         binarize_linking_vars();
         sd_exact_mode_ = true;
+        std::cout << "[sd-exact] structural certificate fired: "
+                  << data_.num_linking_variables
+                  << " linking vars implied binary (binarized), "
+                     "complementarity dropped\n";
       }
 
       // Publish the per-link data the LAZY capacity-bound separator needs
@@ -1119,53 +1123,41 @@ namespace highs::bilevel
       // Whether HBS_SD_EXACT fired for this instance.
       bool sd_exact_mode() const { return sd_exact_mode_; }
 
-      // ---------------------------------------------------------------------
-      // HBS_BRANCH_LINKING_FIRST (default off): re-declare the linking
-      // leader columns as binary so HiGHS's existing "integer column
-      // branches before complementarity pairs" rule (HighsSearch.cpp:
-      // complementarity branching only fires when
-      // currnode.branchingdecision.column == -1) makes them the primary
-      // branching target. At binary y the McCormick envelope fed by
-      // HBS_SD_CUT is exact, so the SD bound alone certifies follower
-      // optimality and complementarity branching becomes a fallback rather
-      // than the primary mechanism -- see brief Stage B.
+      // Certificate that binarizing the linking leader vars is sound
+      // (HBS_SD_EXACT gates on this; the structure report reuses it as its
+      // budget_polytope_integral input): the gated-network structural
+      // fingerprint must match and the leader budget must not exceed n
+      // (Phi <= n, a valid vertex-certifying assumption for the budget
+      // polytope).
       //
-      // Gated strictly on the inter-fire structural certificate
-      // (consensus().ok): the phi(y)-concavity argument that justifies
-      // branching directly on y is proven for that specific structure, not
-      // for "linking vars happen to be binary" alone. Also guards budget
-      // saturation (sum y = Phi is a valid vertex-certifying assumption only
-      // for Phi <= n).
-      //
-      // Complementarity branching is never disabled: add_complementarity_slacks()
-      // and its pair registration run unchanged regardless of this flag; when
-      // the flag is off or the gate fails, zero columns are touched here, so
-      // behavior is bit-for-bit identical to today.
-      // ---------------------------------------------------------------------
-      void
-      enable_leader_branching_if_certified()
-      {
-        const char* e = std::getenv("HBS_BRANCH_LINKING_FIRST");
-        if (!e || std::atoi(e) == 0) return;
-        if (!leader_binarization_certified()) return;
-        binarize_linking_vars();
-      }
-
-      // Shared certificate check (Stage B and HBS_SD_EXACT both gate on
-      // this): linking vars must already be declared binary in the source
-      // instance, the gated-network structural fingerprint must match, and
-      // the leader budget must not exceed n (Phi <= n, a valid vertex-
-      // certifying assumption for the budget polytope).
+      // PURELY STRUCTURAL, by design. The declared variable types in data_
+      // are never consulted: -r lp-lp relaxes integrality only in model_
+      // (relax_all_vars()), leaving data_'s declarations as whatever the
+      // source file said -- meaningless for the relaxation actually solved
+      // -- and an instance whose linking vars are declared continuous can
+      // still be implied binary. The structure (cap rows against [0,1]
+      // leader columns + the unit-cardinality UL budget row found below) is
+      // the only sound way to certify implied binariness.
       bool
       leader_binarization_certified()
       {
-        if (data_.num_linking_variables == 0 ||
-            data_.link_num_binary_vars != data_.num_linking_variables)
-          return false;
-
         const auto& S = consensus();
         if (S.ok)
           {
+            // Coverage: the certificate must speak for every column
+            // binarize_linking_vars() will touch. A linking var that is no
+            // node's cap partner (a_v + y <= 1 against an a_v in [0,1]) is
+            // invisible to the fingerprint, so nothing proves it binary at
+            // the vertex -- refuse rather than binarize it uncertified.
+            // (With full coverage, find_leader_budget_row's `want` below is
+            // exactly the linking set, so the Phi row prices ALL of them.)
+            std::set<Index> cap_partners;
+            for (std::size_t v = 0; v < S.node_y.size(); ++v)
+              if (S.node_cap_row[v] >= 0 && S.node_y[v] >= 0)
+                cap_partners.insert(Index(S.node_y[v]));
+            for (Index y : data_.linking_vars_idxs)
+              if (!cap_partners.count(y)) return false;
+
             // Phi <= n guard: Phi is the LEADER's own cardinality budget
             // (sum y <= Phi, a UL row), found via find_leader_budget_row --
             // NOT Consensus::budget, which is floor(gate budget rhs), i.e.
@@ -1182,10 +1174,10 @@ namespace highs::bilevel
         return false;
       }
 
-      // Re-declare the linking leader columns as binary. Shared by
-      // enable_leader_branching_if_certified() (Stage B) and HBS_SD_EXACT
-      // (which requires a binary leader for its dropped-complementarity
-      // soundness argument -- see add_exact_sd_row()'s docs).
+      // Re-declare the linking leader columns (only) as binary. Called by
+      // enable_sd_exact_mode(), which requires a binary leader for its
+      // dropped-complementarity soundness argument -- see
+      // add_exact_sd_row()'s docs.
       void
       binarize_linking_vars()
       {
@@ -1295,7 +1287,7 @@ namespace highs::bilevel
       }
 
       // ---------------------------------------------------------------------
-      // HBS_SD_EXACT (default off, strict certificate gate): add the exact
+      // HBS_SD_EXACT (default on, strict certificate gate): add the exact
       // strong-duality row directly to the existing KKT model -- brief
       // Stage A, implemented as an actual persistent row (not fed into the
       // lazy separator, unlike HBS_SD_CUT). The model already has the

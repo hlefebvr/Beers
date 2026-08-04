@@ -481,10 +481,6 @@ namespace highs::bilevel
             !sd_cut_on ? "off"
             : sd_on    ? "on (inter-fire fingerprint only)"
                        : "on (no-op: HBS_LAZY_SD off)");
-        row("Leader branching",
-            env_on("HBS_BRANCH_LINKING_FIRST", false)
-                ? "on (if certified)"
-                : "off");
         row("SD exact row",
             env_on("HBS_SD_EXACT", true)
                 ? "on (if certified: binarize leader, drop complementarity)"

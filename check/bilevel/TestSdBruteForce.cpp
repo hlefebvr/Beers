@@ -8,12 +8,20 @@
 ///         binary leader assignment respecting the budget, compute the true
 ///         bilevel optimum by brute force, and assert the real B&C solver
 ///         (highs-bilevel) reproduces that exact optimum both with
-///           (a) HBS_SD_CUT=1 HBS_BRANCH_LINKING_FIRST=1 (lazy McCormick +
-///               leader-first branching, complementarity kept), and
+///           (a) HBS_SD_CUT=1 (lazy McCormick, complementarity kept), and
 ///           (b) HBS_SD_EXACT=1 (the persistent exact SD row, leader
 ///               binarized, complementarity dropped entirely -- see
 ///               kkt_reformulation.hpp's add_exact_sd_row()/
 ///               enable_sd_exact_mode()).
+///
+///         Registered TWICE by CMake: on synth_sdbrute (leader declared
+///         binary in the MPS) and on synth_sdbrute_cont (identical instance,
+///         leader declared CONTINUOUS). The certificate gating HBS_SD_EXACT
+///         is purely structural -- declared types in data_ are meaningless
+///         under -r lp-lp, which relaxes only model_ -- so config (b)
+///         additionally asserts the certificate FIRED on both variants; the
+///         continuous one guards against ever reintroducing a declared-type
+///         check.
 ///
 ///         SCOPE -- what this test does and does not prove. This instance is
 ///         trivially easy: baseline (all flags OFF) already solves it to the
@@ -143,11 +151,20 @@ namespace
   void
   check_bnb_config(const std::string& bnb_bin, const std::string& stem,
                     const std::string& env_prefix, const std::string& label,
-                    double brute_opt, bool require_optimal)
+                    double brute_opt, bool require_optimal,
+                    bool require_sd_exact_fired = false)
   {
     const int before = failures;
     const std::string out = run_capture(
         env_prefix + " " + bnb_bin + " -i " + stem + " -r lp-lp -t 30 2>&1");
+    // The certificate is STRUCTURAL only (leader_binarization_certified()
+    // never reads declared variable types in data_), so on this instance
+    // HBS_SD_EXACT must fire whether the leader vars are declared binary
+    // (synth_sdbrute) or continuous (synth_sdbrute_cont) -- the latter is
+    // the regression this line exists for.
+    if (require_sd_exact_fired)
+      check(out.find("[sd-exact] structural certificate fired") != std::string::npos,
+            label + ": sd-exact structural certificate fired");
     double primal_bound = std::numeric_limits<double>::quiet_NaN();
     double dual_bound = std::numeric_limits<double>::quiet_NaN();
     const bool primal_parsed = parse_after(out, "Primal bound", primal_bound);
@@ -234,11 +251,10 @@ main(int argc, char** argv)
   std::printf("brute force: %d/%d assignments feasible, optimum = %.10f\n",
               feasible_count, 1 << n, brute_opt);
 
-  // (a) sd_cut + branch_linking_first: lazy McCormick + leader-first
-  // branching, complementarity kept as fallback -- bound-consistent, not
-  // necessarily proven optimal on every run.
-  check_bnb_config(bnb_bin, stem, "HBS_SD_CUT=1 HBS_BRANCH_LINKING_FIRST=1",
-                    "sd_cut+branch", brute_opt, /*require_optimal=*/false);
+  // (a) sd_cut: lazy McCormick, complementarity kept -- bound-consistent,
+  // not necessarily proven optimal on every run.
+  check_bnb_config(bnb_bin, stem, "HBS_SD_CUT=1",
+                    "sd_cut", brute_opt, /*require_optimal=*/false);
 
   // (b) HBS_SD_EXACT: the persistent exact SD row, leader binarized,
   // complementarity dropped entirely. Must still reproduce the brute-forced
@@ -246,7 +262,7 @@ main(int argc, char** argv)
   // baseline on an instance this small, so that is not evidence of the
   // feature working; see the file header's SCOPE note.
   check_bnb_config(bnb_bin, stem, "HBS_SD_EXACT=1", "sd_exact", brute_opt,
-                    /*require_optimal=*/true);
+                    /*require_optimal=*/true, /*require_sd_exact_fired=*/true);
 
   if (failures)
     {

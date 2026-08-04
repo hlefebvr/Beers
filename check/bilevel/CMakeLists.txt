@@ -180,8 +180,8 @@ if(BUILD_BILEVEL)
 
   # Brute force (brief Section 6, test 2): small hand-built synthetic
   # instance (n<=15), enumerate every binary leader assignment, and check
-  # the real B&C solver (both sd_cut+branch_linking_first and the exact
-  # HBS_SD_EXACT row) reproduces the enumerated optimum. Soundness guard
+  # the real B&C solver (both sd_cut and the exact HBS_SD_EXACT row)
+  # reproduces the enumerated optimum. Soundness guard
   # only -- baseline already solves this instance at 0 nodes, so it cannot
   # show the feature helping; see TestSdBruteForce.cpp's SCOPE note and the
   # instance derivation.
@@ -193,6 +193,16 @@ if(BUILD_BILEVEL)
     NAME hbs_unit_sd_bruteforce
     COMMAND hbs-test-sd-bruteforce
             "${HBS_INSTANCE_ROOT}/synthetic/synth_sdbrute"
+            "$<TARGET_FILE:highs-bilevel-bin>"
+  )
+  # Same instance with the leader declared CONTINUOUS in the MPS: the
+  # certificate gating HBS_SD_EXACT is purely structural (declared types in
+  # data_ are meaningless under -r lp-lp), so it must fire here too -- this
+  # guards against reintroducing a declared-type check.
+  add_test(
+    NAME hbs_unit_sd_bruteforce_cont
+    COMMAND hbs-test-sd-bruteforce
+            "${HBS_INSTANCE_ROOT}/synthetic/synth_sdbrute_cont"
             "$<TARGET_FILE:highs-bilevel-bin>"
   )
 
