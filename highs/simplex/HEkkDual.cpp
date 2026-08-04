@@ -189,11 +189,17 @@ HighsStatus HEkkDual::solve(const bool pass_force_phase2) {
           edge_weight_mode = EdgeWeightMode::kDevex;
           assert(!status.has_dual_steepest_edge_weights);
         } else {
-          // Compute steepest edge weights
-          highsLogDev(
-              options.log_options, HighsLogType::kDetailed,
-              "Basis is not logical, so compute steepest edge weights\n");
-          ekk_instance_.computeDualSteepestEdgeWeights(true);
+          // Steepest edge weights are needed.  If the basis that was installed
+          // brought its own along (see HEkk::restoreDualEdgeWeights), take
+          // those instead of recomputing the whole set at one BTRAN per row.
+          // This is reached only where the weights would have been computed
+          // anyway, so the edge weight mode decisions above are untouched.
+          if (!ekk_instance_.consumeCarriedDualEdgeWeights()) {
+            highsLogDev(
+                options.log_options, HighsLogType::kDetailed,
+                "Basis is not logical, so compute steepest edge weights\n");
+            ekk_instance_.computeDualSteepestEdgeWeights(true);
+          }
           status.has_dual_steepest_edge_weights = true;
         }
       }

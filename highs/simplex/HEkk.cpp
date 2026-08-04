@@ -1414,47 +1414,57 @@ void HEkk::restoreDualEdgeWeights(const HighsBasis& highs_basis) {
     const char* e = std::getenv("HBS_DSE_CARRY");
     return !e || std::atoi(e) != 0;
   }();
+  has_carried_dse_ = false;
   if (!enabled) return;
   const HighsInt num_row = lp_.num_row_;
   const HighsInt num_tot = lp_.num_col_ + num_row;
   if (num_row <= 0) return;
-  if (highs_basis.dse_generation != matrix_generation_) {
-    return;
-  }
+  if (highs_basis.dse_generation != matrix_generation_) return;
   // The carried vector may be SHORTER than num_tot if rows have been appended
   // since it was taken; it is then a prefix covering the pre-append variables,
   // whose weights the append left untouched.  Anything else is a mismatch.
-  const HighsInt carried = (HighsInt)highs_basis.scattered_dual_edge_weight.size();
+  const HighsInt carried =
+      (HighsInt)highs_basis.scattered_dual_edge_weight.size();
   if (carried > num_tot || carried < lp_.num_col_) return;
   if (highs_basis.dse_num_col != lp_.num_col_) return;
-  if ((HighsInt)basis_.basicIndex_.size() < num_row) {
-    return;
-  }
+  carried_scattered_dse_ = highs_basis.scattered_dual_edge_weight;
+  carried_dse_length_ = carried;
+  has_carried_dse_ = true;
+}
+
+// Install the weights stashed by restoreDualEdgeWeights(), gathering them onto
+// the CURRENT basicIndex_ ordering.  Returns false if there is nothing usable,
+// in which case the caller must compute the weights the expensive way.
+bool HEkk::consumeCarriedDualEdgeWeights() {
+  if (!has_carried_dse_) return false;
+  // One-shot: these weights belong to the basis that was installed, so they
+  // must not be reused for a later, different one.
+  has_carried_dse_ = false;
+  const HighsInt num_row = lp_.num_row_;
+  const HighsInt num_tot = lp_.num_col_ + num_row;
+  if (num_row <= 0) return false;
+  if (carried_dse_length_ > num_tot) return false;
+  if ((HighsInt)basis_.basicIndex_.size() < num_row) return false;
   dual_edge_weight_.resize(num_row);
   for (HighsInt iRow = 0; iRow < num_row; iRow++) {
     const HighsInt iVar = basis_.basicIndex_[iRow];
-    if (iVar < 0 || iVar >= num_tot) {
-      return;
-    }
-    if (iVar >= carried) {
+    if (iVar < 0 || iVar >= num_tot) return false;
+    if (iVar >= carried_dse_length_) {
       // Logical of a row appended since the weights were taken.  Its exact
       // weight is ||-a_B B^-1||^2 + 1 >= 1, which cannot be computed here (the
-      // factorisation is not built yet), so use the lower bound 1 -- the same
-      // value HEkkDual assigns when it starts from a logical basis.  It only
-      // biases CHUZR slightly towards pivoting on the fresh cut rows.
+      // factorisation need not be fresh), so use the lower bound 1 -- the same
+      // value HEkkDual assigns when it starts from a logical basis.
       dual_edge_weight_[iRow] = 1.0;
       continue;
     }
-    const double weight = highs_basis.scattered_dual_edge_weight[iVar];
+    const double weight = carried_scattered_dse_[iVar];
     // A basic variable carrying no weight means this is not the basis the
     // weights were computed for: refuse the whole set rather than mix them.
-    if (!(weight > 0.0)) {
-      return;
-    }
+    if (!(weight > 0.0)) return false;
     dual_edge_weight_[iRow] = weight;
   }
   scattered_dual_edge_weight_.resize(num_tot);
-  status_.has_dual_steepest_edge_weights = true;
+  return true;
 }
 
 void HEkk::addCols(const HighsLp& lp,

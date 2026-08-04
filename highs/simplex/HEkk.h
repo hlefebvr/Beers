@@ -108,6 +108,7 @@ class HEkk {
   HighsStatus setBasis();
   HighsStatus setBasis(const HighsBasis& highs_basis);
   void restoreDualEdgeWeights(const HighsBasis& highs_basis);
+  bool consumeCarriedDualEdgeWeights();
 
   void putIterate();
   HighsStatus getIterate();
@@ -291,6 +292,27 @@ class HEkk {
   // Deliberately NOT reset by clear(): it must never repeat a value.
   HighsInt matrix_generation_ = 0;
   HighsInt matrixGeneration() const { return matrix_generation_; }
+
+  // Dual steepest-edge weights salvaged from a re-installed basis, held
+  // SCATTERED by variable index until HEkkDual asks for them.
+  //
+  // They are deliberately NOT installed at setBasis time.  Doing that sets
+  // status_.has_dual_steepest_edge_weights, which makes HEkkDual::solve skip
+  // the branch where it decides the edge weight mode -- including its rule
+  // that a near-optimal basis (i.e. every warm node re-solve after a bound
+  // change) should use Devex rather than steepest edge.  Forcing steepest
+  // edge there costs an extra FTRAN per iteration (updateFtranDSE) and, with
+  // carried rather than freshly computed weights, prices worse than the Devex
+  // framework it displaced.  Handing the weights over only at the point where
+  // HEkkDual would otherwise call computeDualSteepestEdgeWeights() keeps every
+  // one of its decisions intact and just makes obtaining the weights cheap.
+  //
+  // Keeping the scattered form (rather than gathering at install time) also
+  // makes this robust to any basicIndex_ permutation between the install and
+  // the solve: the gather happens against whatever basicIndex_ is current.
+  std::vector<double> carried_scattered_dse_;
+  HighsInt carried_dse_length_ = 0;
+  bool has_carried_dse_ = false;
 
   // computeDualSteepestEdgeWeights()
   HVector dse_weight_row_ep_;
