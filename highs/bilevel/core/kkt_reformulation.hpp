@@ -797,23 +797,19 @@ namespace highs::bilevel
         // commit above may already be stronger on a given column.
         // HBS_LAMBDA_DERIVED=0 disables.
         derive_and_apply_lambda_bounds();
-        // HBS_BRANCH_LINKING_FIRST=1 (default off, strict certificate gate):
-        // re-binarize the linking leader columns so HighsSearch's existing
-        // integer-first branching order tries them before falling back to
-        // complementarity-pair branching.
-        enable_leader_branching_if_certified();
-        // HBS_SD_EXACT=1 (default off, strict certificate gate): add the
-        // exact SD row and binarize the leader (regardless of
-        // HBS_BRANCH_LINKING_FIRST); add_complementarity_slacks() checks
-        // sd_exact_mode_ and skips registration entirely when this fired.
+        // HBS_SD_EXACT (default on, strict certificate gate): when the
+        // STRUCTURE certifies the linking leader vars are implied binary,
+        // add the exact SD row, re-declare the linking vars (only) as
+        // binary, and drop ALL complementarities --
+        // add_complementarity_slacks() checks sd_exact_mode_ and skips
+        // registration entirely when this fired.
         enable_sd_exact_mode();
       }
 
       // Memoized structural-fingerprint accessor: gated_network::detect() is
       // not free (scans the LL block), so compute it once per instance and
-      // share it across enable_leader_branching_if_certified(),
-      // enable_sd_exact_mode(), and setup_lazy_sd_projected()'s HBS_SD_CUT
-      // wiring.
+      // share it across enable_sd_exact_mode() and setup_lazy_sd_projected()'s
+      // HBS_SD_CUT wiring.
       const gated_network::Consensus&
       consensus()
       {
@@ -896,8 +892,7 @@ namespace highs::bilevel
       //
       // The gate is kept because it is cheap and avoids perturbing a memoized
       // scan for no benefit on the default path. consensus()'s real first
-      // site is enable_sd_exact_mode(); enable_leader_branching_if_certified()
-      // returns at its own env check before ever reaching it at the default.
+      // site is enable_sd_exact_mode().
       bool
       sd_exact_gates_pass()
       {
@@ -953,15 +948,20 @@ namespace highs::bilevel
       }
 
       // ---------------------------------------------------------------------
-      // HBS_SD_EXACT (default off, strict certificate gate): add the exact
+      // HBS_SD_EXACT (default on, strict certificate gate): add the exact
       // strong-duality row directly to the existing KKT model instead of
       // running a separate dual-only reference model -- see
       // check/bilevel/TestSdBound.cpp for the strong-duality/McCormick
       // validity check this relies on. Requires, in order:
-      //   - leader_binarization_certified(): linking vars are already binary
-      //     in the source instance, the structural fingerprint matched, and
-      //     the leader's own cardinality budget Phi <= n (vertex-certifying
-      //     for the budget polytope).
+      //   - leader_binarization_certified(): the structural fingerprint
+      //     matched and the leader's own cardinality budget Phi <= n
+      //     (vertex-certifying for the budget polytope), i.e. the STRUCTURE
+      //     proves the linking vars are implied binary. Declared types in
+      //     data_ are deliberately NOT consulted: under -r lp-lp only
+      //     model_ is relaxed while data_ keeps the source declarations, so
+      //     they say nothing about the relaxation actually solved -- and a
+      //     genuinely continuous source instance can still be implied
+      //     binary. Structure is the only sound certificate.
       //   - data_.zero_sum_interdiction_certificate().ok: the leader's own
       //     objective genuinely correlates with minimizing the follower's
       //     value (independent of the structural fingerprint, which says
@@ -1022,6 +1022,10 @@ namespace highs::bilevel
         publish_capbound_links(consensus());
         binarize_linking_vars();
         sd_exact_mode_ = true;
+        std::cout << "[sd-exact] structural certificate fired: "
+                  << data_.num_linking_variables
+                  << " linking vars implied binary (binarized), "
+                     "complementarity dropped\n";
       }
 
       // Publish the per-link data the LAZY capacity-bound separator needs
@@ -1031,7 +1035,7 @@ namespace highs::bilevel
       // row, which is what makes this work WITHOUT knowing an incumbent at
       // build time (the limitation of the eager HBS_SD_CAPBOUND knob).
       //
-      // HBS_SD_CAPBOUND_LAZY=1 enables; default off until measured.
+      // HBS_SD_CAPBOUND_LAZY=0 disables; default on (see below).
       void
       publish_capbound_links(const gated_network::Consensus& S)
       {
@@ -1119,73 +1123,176 @@ namespace highs::bilevel
       // Whether HBS_SD_EXACT fired for this instance.
       bool sd_exact_mode() const { return sd_exact_mode_; }
 
-      // ---------------------------------------------------------------------
-      // HBS_BRANCH_LINKING_FIRST (default off): re-declare the linking
-      // leader columns as binary so HiGHS's existing "integer column
-      // branches before complementarity pairs" rule (HighsSearch.cpp:
-      // complementarity branching only fires when
-      // currnode.branchingdecision.column == -1) makes them the primary
-      // branching target. At binary y the McCormick envelope fed by
-      // HBS_SD_CUT is exact, so the SD bound alone certifies follower
-      // optimality and complementarity branching becomes a fallback rather
-      // than the primary mechanism -- see brief Stage B.
+      // Certificate that binarizing the linking leader vars is sound
+      // (HBS_SD_EXACT gates on this; the structure report reuses it as its
+      // budget_polytope_integral input). The implied-binary theorem needs
+      // the leader polytope PROJECTED TO THE LINKING VARS to be INTEGRAL;
+      // the class certified here is box + a laminar family of
+      // unit-coefficient cardinality rows with integral rhs (nested
+      // budgets included), totally unimodular, hence integral vertices.
+      // Beyond the gated-network fingerprint this checks every leg of
+      // that claim: coverage, exact [0,1] boxes, the laminar/unit/
+      // integral-rhs shape of every UL row touching a linking var, and
+      // Phi integral with Phi <= n (the linear-leader-objective leg lives
+      // in zero_sum_interdiction_certificate(), which refuses quadratic
+      // objective blocks). Each guard has a concrete counterexample (adversarial
+      // review, 2026-08-04, see check/bilevel/TestSdCertRefusal.cpp): a
+      // second UL row `sum y <= 0.5`, a fractional Phi = 0.5, and a
+      // linking box [0.4, 1] each let the old check fire and produce a
+      // wrong proven-"Optimal" or a false "Infeasible" on the default
+      // path.
       //
-      // Gated strictly on the inter-fire structural certificate
-      // (consensus().ok): the phi(y)-concavity argument that justifies
-      // branching directly on y is proven for that specific structure, not
-      // for "linking vars happen to be binary" alone. Also guards budget
-      // saturation (sum y = Phi is a valid vertex-certifying assumption only
-      // for Phi <= n).
-      //
-      // Complementarity branching is never disabled: add_complementarity_slacks()
-      // and its pair registration run unchanged regardless of this flag; when
-      // the flag is off or the gate fails, zero columns are touched here, so
-      // behavior is bit-for-bit identical to today.
-      // ---------------------------------------------------------------------
-      void
-      enable_leader_branching_if_certified()
-      {
-        const char* e = std::getenv("HBS_BRANCH_LINKING_FIRST");
-        if (!e || std::atoi(e) == 0) return;
-        if (!leader_binarization_certified()) return;
-        binarize_linking_vars();
-      }
-
-      // Shared certificate check (Stage B and HBS_SD_EXACT both gate on
-      // this): linking vars must already be declared binary in the source
-      // instance, the gated-network structural fingerprint must match, and
-      // the leader budget must not exceed n (Phi <= n, a valid vertex-
-      // certifying assumption for the budget polytope).
+      // PURELY STRUCTURAL, by design. The declared variable types in data_
+      // are never consulted: -r lp-lp relaxes integrality only in model_
+      // (relax_all_vars()), leaving data_'s declarations as whatever the
+      // source file said -- meaningless for the relaxation actually solved
+      // -- and an instance whose linking vars are declared continuous can
+      // still be implied binary. Structure is the only sound way to
+      // certify implied binariness.
       bool
       leader_binarization_certified()
       {
-        if (data_.num_linking_variables == 0 ||
-            data_.link_num_binary_vars != data_.num_linking_variables)
-          return false;
-
         const auto& S = consensus();
-        if (S.ok)
+        if (!S.ok) return false;
+        const Real eps = Real(1e-9);
+
+        // Coverage: the certificate must speak for every column
+        // binarize_linking_vars() will touch. A linking var that is no
+        // node's cap partner (a_v + y <= 1 against an a_v in [0,1]) is
+        // invisible to the fingerprint, so nothing proves it binary at
+        // the vertex -- refuse rather than binarize it uncertified.
+        // (With full coverage, find_leader_budget_row's `want` below is
+        // exactly the linking set, so the Phi row prices ALL of them.)
+        std::set<Index> cap_partners;
+        for (std::size_t v = 0; v < S.node_y.size(); ++v)
+          if (S.node_cap_row[v] >= 0 && S.node_y[v] >= 0)
+            cap_partners.insert(Index(S.node_y[v]));
+        std::set<Index> linking(data_.linking_vars_idxs.begin(),
+                                data_.linking_vars_idxs.end());
+        for (Index y : linking)
+          if (!cap_partners.count(y)) return false;
+
+        // Exact [0,1] boxes. detect()'s cap-partner check only requires
+        // the box to sit INSIDE [-eps, 1+eps] (that is all the strategy-
+        // cut shield argument needs), so a linking var with box [0.4, 1]
+        // reaches here -- and nothing about such a var is implied binary;
+        // binarizing it manufactures bounds like [1, 0.4] and a false
+        // "Infeasible". The vertex argument needs lb == 0 and ub == 1
+        // exactly. Read from model_, the snapshot detect() fingerprinted.
+        for (Index y : linking)
           {
-            // Phi <= n guard: Phi is the LEADER's own cardinality budget
-            // (sum y <= Phi, a UL row), found via find_leader_budget_row --
-            // NOT Consensus::budget, which is floor(gate budget rhs), i.e.
-            // the FOLLOWER's own resource budget (Lambda). These are
-            // unrelated quantities that happen to look similar; using the
-            // wrong one here was a latent bug (masked in every tested
-            // instance because Lambda is always small relative to
-            // num_linking_variables, so the guard trivially passed either
-            // way).
-            const double Phi = gated_network::find_leader_budget_row(data_, S);
-            return Phi >= 0.0 && Phi <= data_.num_linking_variables;
+            if (std::abs(::highs::bilevel::util::hgs_lb(model_, y)) > eps)
+              return false;
+            if (std::abs(::highs::bilevel::util::hgs_ub(model_, y) - Real(1)) > eps)
+              return false;
           }
 
-        return false;
+        // Leader-polytope integrality over the WHOLE UL block on the
+        // linking vars, not just the one budget row: any touching row can
+        // cut the box+cardinality polytope and make every attainable
+        // vertex fractional (a second `sum y <= 0.5` beside `sum y <= 1`
+        // does exactly that -- binarizing then cuts off the true optimum
+        // while still reporting "Optimal"). But refusing on the mere
+        // EXISTENCE of further rows would be too blunt: nested integer
+        // budgets (`sum y <= 1` and `sum y <= 2`, or a global budget plus
+        // per-region budgets) keep every vertex integral. The sufficient
+        // class certified here is totally unimodular by the standard
+        // laminar-family argument, so with integral rhs the polytope's
+        // vertices are integral: every UL row touching a linking var must
+        //   * carry ONLY linking vars (a row mixing linking with
+        //     pure-leader or follower columns couples y to coordinates
+        //     whose vertex values need not be integral in y),
+        //   * have unit-magnitude, uniform-sign coefficients,
+        //   * have an integral rhs (this is what `sum y <= 0.5` fails),
+        // and the row supports must form a LAMINAR family (pairwise
+        // nested or disjoint). Overlapping non-nested supports may still
+        // be TU (interval matrices), but laminar is the class we can
+        // certify cheaply -- refusing there is conservative, never wrong.
+        //
+        // Coefficient and rhs checks are EXACT (==), not eps-tolerant, on
+        // purpose. data_.A/data_.a come straight from the MPS parse and
+        // no presolve rewrites them, so genuine unit rows compare exactly;
+        // an eps window would instead admit rows perturbed by up to
+        // nnz*eps in aggregate, and once that outgrows HiGHS's MIP
+        // feasibility tolerance (1e-6 -- reachable around 1000 nonzeros
+        // at a 1e-9 eps) a binding budget row silently loses one
+        // interdiction unit while still reporting "Optimal". Refusing the
+        // perturbed row costs only the sd-exact speedup. (The [0,1] box
+        // check above keeps its eps: an integer-typed column's bounds are
+        // rounded at the MIP feasibility tolerance, which absorbs a 1e-9
+        // perturbation instead of accumulating it.)
+        {
+          std::map<Index, std::set<Index>> support;
+          std::map<Index, Real> row_sign;
+          for (Count p = 0; p < data_.A.num_nonzeros(); ++p)
+            if (data_.A.value(p) != Real(0) && linking.count(data_.A.col(p)))
+              support[data_.A.row(p)];  // mark as touching
+          for (Count p = 0; p < data_.A.num_nonzeros(); ++p)
+            {
+              const Real v = data_.A.value(p);
+              if (v == Real(0)) continue;
+              auto it = support.find(data_.A.row(p));
+              if (it == support.end()) continue;
+              // only linking vars, unit magnitude (exact), uniform sign
+              if (!linking.count(data_.A.col(p))) return false;
+              if (std::abs(v) != Real(1)) return false;
+              Real& s = row_sign[it->first];
+              if (s == Real(0)) s = (v > Real(0)) ? Real(1) : Real(-1);
+              else if (s * v < Real(0)) return false;
+              it->second.insert(data_.A.col(p));
+            }
+            // no follower vars in a touching row (B is UL x follower; the
+            // zero-sum certificate checks B empty globally, but this
+            // certificate must stand on its own for report_structure)
+          for (Count p = 0; p < data_.B.num_nonzeros(); ++p)
+            if (data_.B.value(p) != Real(0) && support.count(data_.B.row(p)))
+              return false;
+          // exactly integral rhs per touching row (missing sparse entry = 0)
+          std::map<Index, Real> rhs;
+          for (Count p = 0; p < data_.a.num_nonzeros(); ++p)
+            rhs[data_.a.index(p)] = data_.a.value(p);
+          for (const auto& kv : support)
+            {
+              const auto it = rhs.find(kv.first);
+              const Real b = (it == rhs.end()) ? Real(0) : it->second;
+              if (b != std::round(b)) return false;
+            }
+          // laminar supports: pairwise disjoint or nested
+          for (auto i = support.begin(); i != support.end(); ++i)
+            for (auto j = std::next(i); j != support.end(); ++j)
+              {
+                const std::set<Index>& a = i->second;
+                const std::set<Index>& b = j->second;
+                const std::set<Index>& small = a.size() <= b.size() ? a : b;
+                const std::set<Index>& big   = a.size() <= b.size() ? b : a;
+                Count inside = 0;
+                for (Index c : small) inside += Count(big.count(c));
+                if (inside != 0 && inside != Count(small.size()))
+                  return false;
+              }
+        }
+
+        // Phi guards: Phi is the LEADER's own cardinality budget
+        // (sum y <= Phi, a UL row), found via find_leader_budget_row --
+        // NOT Consensus::budget, which is floor(gate budget rhs), i.e.
+        // the FOLLOWER's own resource budget (Lambda). These are
+        // unrelated quantities that happen to look similar; using the
+        // wrong one here was a latent bug (masked in every tested
+        // instance because Lambda is always small relative to
+        // num_linking_variables, so the guard trivially passed either
+        // way). Phi must be INTEGRAL ({0<=y<=1, sum y <= 0.5} has
+        // vertices like (0.5,0,0)) and Phi <= n (vertex-certifying for
+        // the budget polytope).
+        const double Phi = gated_network::find_leader_budget_row(data_, S);
+        if (Phi < 0.0) return false;
+        if (Phi != std::round(Phi)) return false;
+        return Phi <= data_.num_linking_variables;
       }
 
-      // Re-declare the linking leader columns as binary. Shared by
-      // enable_leader_branching_if_certified() (Stage B) and HBS_SD_EXACT
-      // (which requires a binary leader for its dropped-complementarity
-      // soundness argument -- see add_exact_sd_row()'s docs).
+      // Re-declare the linking leader columns (only) as binary. Called by
+      // enable_sd_exact_mode(), which requires a binary leader for its
+      // dropped-complementarity soundness argument -- see
+      // add_exact_sd_row()'s docs.
       void
       binarize_linking_vars()
       {
@@ -1295,7 +1402,7 @@ namespace highs::bilevel
       }
 
       // ---------------------------------------------------------------------
-      // HBS_SD_EXACT (default off, strict certificate gate): add the exact
+      // HBS_SD_EXACT (default on, strict certificate gate): add the exact
       // strong-duality row directly to the existing KKT model -- brief
       // Stage A, implemented as an actual persistent row (not fed into the
       // lazy separator, unlike HBS_SD_CUT). The model already has the
