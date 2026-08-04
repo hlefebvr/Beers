@@ -44,6 +44,7 @@
 #include <Highs.h>
 
 #include <bilevel/core/bilevel_rounding.hpp>
+#include "bilevel/core/det_effort.hpp"
 
 namespace highs::bilevel
 {
@@ -700,7 +701,19 @@ namespace highs::bilevel
             PublishFn publish = {}, SnapshotFn snapshot = {})
         {
           const auto t0 = std::chrono::steady_clock::now();
+          // Deterministic clock for the burst.  FJ is NOT LP-bound: its inner
+          // loop is combinatorial (engine.step), and it additionally triggers
+          // LP polishes through `polisher`.  So its work model has two terms,
+          // each converted to seconds at its own calibrated rate.  Wall clock
+          // here would let machine speed decide how many steps and polishes
+          // happen, which changes what FJ returns and hence the tree.
+          long long fj_steps = 0;
+          const double polish_ticks0 = polisher.polish_ticks();
           auto elapsed = [&] {
+            if (det_effort())
+              return Real(double(fj_steps) / det_fj_steps_per_sec()
+                          + (polisher.polish_ticks() - polish_ticks0)
+                              / det_ticks_per_sec());
             return std::chrono::duration<Real>(
               std::chrono::steady_clock::now() - t0).count();
           };
@@ -778,6 +791,7 @@ namespace highs::bilevel
                   if (elapsed() - last_progress > stall
                       || elapsed() - walk_t0 > walk_cap)
                     break;
+                  ++fj_steps;
                   const bool pair_ok = engine.step(12, 25);
                   ++since_polish;
                   if (!pair_ok
