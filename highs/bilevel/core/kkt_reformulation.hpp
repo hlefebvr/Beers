@@ -4503,6 +4503,45 @@ namespace highs::bilevel
       using GreedyHeuristic =
         greedy::BilevelGreedy<InstanceData>;
 
+      // The primal columns the B&B model carries as INTEGER after build --
+      // exactly the structurally certified set (enable_sd_exact_mode's
+      // binarize_linking_vars today, MIP-LP's integer upper level later),
+      // which can be strictly smaller than the source file's integer
+      // columns (e.g. only the LINKING leader vars certify, not the whole
+      // leader).  model_ is the single source of truth here; reading source
+      // integrality off data_ instead would over-constrain the heuristics
+      // on instances where nothing certifies.
+      std::vector<Index>
+      certified_integer_primal_cols() const
+      {
+        std::vector<Index> cols;
+        const HighsLp& lp = model_.getLp();
+        for (Index j = 0; j < Index(lp.integrality_.size()) &&
+                          j < data_.num_primal_vars; ++j)
+          if (lp.integrality_[j] != HighsVarType::kContinuous)
+            cols.push_back(j);
+        return cols;
+      }
+
+      // HBS_PADM_MIP=1 (experiment, default off until A/B'd): impose the
+      // certified integrality on PADM's 1st block, so the alternation
+      // produces integer-feasible linking vars natively instead of
+      // fractional points the injection gate then discards.  Implied
+      // binarity of the leader BUDGET polytope does not survive into
+      // PADM's 1st-block polytope (the HPR couples x to the follower rows,
+      // plus objective cuts / trust regions cut it further), so explicit
+      // integrality is the only mechanism that delivers it -- at the price
+      // of a small MIP per 1st-block solve.
+      void
+      apply_padm_integrality(PadmProblem& p) const
+      {
+        const char* pm = std::getenv("HBS_PADM_MIP");
+        if (!pm || std::atoi(pm) == 0) return;
+        const std::vector<Index> cols = certified_integer_primal_cols();
+        if (!cols.empty())
+          p.impose_integrality(cols);
+      }
+
       void
       ensure_padm_problem()
       {
@@ -4513,6 +4552,7 @@ namespace highs::bilevel
         padm_problem_->configure_models(IntValue(padm_opts_.threads),
                                          padm_opts_.verbose);
         padm_problem_->build_models();
+        apply_padm_integrality(*padm_problem_);
       }
 
       // Build N distinct PADM problems for the root portfolio (cached). Each
@@ -4529,6 +4569,7 @@ namespace highs::bilevel
               new PadmProblem(data_, RelaxationMode::LP_LP));
             p->configure_models(IntValue(1), false);
             p->build_models();
+            apply_padm_integrality(*p);
             padm_portfolio_problems_.push_back(std::move(p));
           }
       }
@@ -5004,12 +5045,11 @@ namespace highs::bilevel
       // feasible one on rndgraph-25).  Duals are never integer, so a partial
       // xy vector covers every integer column it needs to.
       bool
-      candidate_integral(const HeurCandidate& c) const
+      point_integral(const RealVector& v) const
       {
         const HighsLp& lp = model_.getLp();
         if (lp.integrality_.empty())
           return true;
-        const RealVector& v = c.full.empty() ? c.xy : c.full;
         const Real tol = Real(1e-6);
         for (Index j = 0; j < Index(lp.integrality_.size()) &&
                           j < Index(v.size()); ++j)
@@ -5020,6 +5060,12 @@ namespace highs::bilevel
               return false;
           }
         return true;
+      }
+
+      bool
+      candidate_integral(const HeurCandidate& c) const
+      {
+        return point_integral(c.full.empty() ? c.xy : c.full);
       }
 
       // Manager injection: try candidates best-objective-first until one
@@ -5973,6 +6019,20 @@ namespace highs::bilevel
       inject_padm_point(const RealVector& xy, const RealVector& duals,
                           HighsCallbackInput* data_in, const char* tag)
       {
+        // Integer columns (SD-exact binarized linking vars; MIP-LP later):
+        // a fractional point would pass setSolution -- kOk means "recorded",
+        // not "feasible" -- and be rejected later by solutionFeasible with
+        // no signal back here.  Worse, at node level the phantom success
+        // RESET the PADM backoff, locking node-PADM at maximum cadence for
+        // zero contribution.  Gate here so every PADM injection path (root
+        // fallback + padm-node) reports failure honestly and throttles.
+        if (!point_integral(xy))
+          {
+            std::cout << tag << " point fractional on the model's integer "
+                      << "columns; skipping injection\n";
+            return false;
+          }
+
         RealVector sol = assemble_kkt_solution(xy, duals);
 
         // The lin_sd VI row (-R) absorbs the strong-duality error of the

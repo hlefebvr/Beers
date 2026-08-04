@@ -1059,6 +1059,28 @@ namespace highs::bilevel
 	return solution;
       }
 
+      /**
+       *  @brief  Impose integrality on an explicit set of 1st-block columns
+       *          (primal-space indices, shared with the KKT model's primal
+       *          block -- both HPRs come from ModelBuilder::hpr(data_)).
+       *
+       *          The caller passes the STRUCTURALLY CERTIFIED set -- e.g.
+       *          only the linking leader columns the KKT model re-binarized
+       *          (enable_sd_exact_mode), which can be strictly smaller than
+       *          the source file's integer columns.  This deliberately
+       *          overrides relaxation_mode_ for exactly these columns and no
+       *          others: blanket source integrality would over-constrain the
+       *          alternation on instances where nothing certifies.  Call
+       *          after build_models(); 1st-block solves become MIPs.
+       */
+      void
+      impose_integrality(const std::vector<Index>& cols)
+      {
+	for (const Index v : cols)
+	  ::highs::bilevel::util::hgs_vtype(model_1st_, v,
+					    ::highs::bilevel::util::hgs_integer());
+      }
+
     private:
 
       /**
