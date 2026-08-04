@@ -1,18 +1,27 @@
 // -----------------------------------------------------------------------------
 /// @file
-/// @brief  LP-point rounding ("side-fix + polish") primal heuristic for LP-LP
+/// @brief  LP-point rounding ("side-fix + polish") primal heuristic for
 ///         bilevel problems on the KKT reformulation.
 ///
 ///         From a published LP relaxation point, decode a side assignment for
 ///         every complementarity pair (the side with the smaller value is
 ///         fixed to zero; row pairs choose between lambda = 0 and forcing the
-///         row active), then solve the KKT LP with those fixings under the
-///         leader objective ("polish").  A feasible polish LP is an EXACT
+///         row active) AND round every integer column to the nearest in-bounds
+///         integer, then solve the KKT LP with those fixings under the leader
+///         objective ("polish").  A feasible polish LP is an EXACT
 ///         bilevel-feasible point: the fixed sides are identically zero, so
-///         complementarity holds exactly, and the remaining rows are follower
-///         primal + dual feasibility, i.e. a KKT certificate of follower
-///         optimality.  Infeasible polishes are simply discarded -- the
-///         heuristic can never inject an unsound point.
+///         complementarity holds exactly, the integer columns are fixed at
+///         integral values, and the remaining rows are follower primal + dual
+///         feasibility, i.e. a KKT certificate of follower optimality.
+///         Infeasible polishes are simply discarded -- the heuristic can
+///         never inject an unsound point.
+///
+///         Integer columns arise on the SD-exact path (leader binarized,
+///         complementarity dropped -- there rounding IS the heuristic, pairs
+///         are empty) and in MIP-LP mode (integer upper level).  Before they
+///         were handled, the polish LP silently relaxed them and "rounding"
+///         returned the fractional root LP point itself, which the MIP solver
+///         then rejected -- wasting the manager's single injection.
 ///
 ///         This is the relaxation-driven recovery step of LPCC branch-and-cut
 ///         (Yu-Mitchell-Pang) recast as a root heuristic, and the control any
@@ -73,6 +82,9 @@ namespace highs::bilevel
         // contains the point itself, so the polish is feasible by
         // construction and its optimum can only improve on the point
         // (it re-optimizes the leader over the whole face, freeing x).
+        // With integer columns present that guarantee weakens: they are
+        // fixed at ROUNDED values, so a fractional-integer candidate may
+        // polish infeasible -- which just discards it, never unsounds it.
         bool
         run(const std::vector<Real>& point, Real time_cap,
             bool kkt_consistent = false)
@@ -175,6 +187,13 @@ namespace highs::bilevel
         build_polish()
         {
           HighsLp lp = src_.getLp();
+          // Integer columns are handled by ROUNDING-AND-FIXING (decode), not
+          // by the polish solve: record them with their original bounds (the
+          // clamp targets), then strip integrality so the polish stays a
+          // plain LP.
+          for (Index j = 0; j < Index(lp.integrality_.size()); ++j)
+            if (lp.integrality_[j] != HighsVarType::kContinuous)
+              int_cols_.push_back({j, lp.col_lower_[j], lp.col_upper_[j]});
           lp.integrality_.clear();
           lp.bilevel_.pairs.clear();
           lp.bilevel_.row_pairs.clear();
@@ -212,6 +231,9 @@ namespace highs::bilevel
               row_orig_.push_back({p.first,  plp.row_lower_[p.first],
                                               plp.row_upper_[p.first]});
             }
+          // integer columns are fixed at rounded values by every decode
+          for (const auto& c : int_cols_)
+            col_orig_.push_back({c.idx, c.lo, c.hi});
         }
 
         void
@@ -333,12 +355,35 @@ namespace highs::bilevel
                   ++n_row_active;
                 }
             }
+          // Integer columns: round to the nearest in-bounds integer and fix.
+          // Same treatment in every mode -- the attempt structure varies the
+          // pair assignment, not the rounding.  Part of the canonical key:
+          // with integer columns present, sigma alone no longer determines
+          // the polish point, so dedup across fires must see the values too.
+          Count n_int_fix = 0;
+          if (!int_cols_.empty())
+            {
+              last_key_.push_back('#');
+              for (const auto& c : int_cols_)
+                {
+                  const Real v = std::min(
+                    c.hi, std::max(c.lo, std::round(point[c.idx])));
+                  last_key_ += std::to_string((long long)v);
+                  last_key_.push_back(',');
+                  if (!apply)
+                    continue;
+                  polish_->changeColBounds(c.idx, v, v);
+                  ++n_int_fix;
+                }
+            }
           if (debug_)
             std::cerr << "[round-dbg] decode mode=" << int(mode)
                       << " col_fix=" << n_col_fix << "/" << col_pairs_.size()
                       << " lam_fix=" << n_lam_fix
                       << " row_active=" << n_row_active
-                      << " (row pairs " << row_pairs_.size() << ")\n";
+                      << " (row pairs " << row_pairs_.size() << ")"
+                      << " int_fix=" << n_int_fix << "/" << int_cols_.size()
+                      << "\n";
         }
 
         bool
@@ -374,12 +419,14 @@ namespace highs::bilevel
 
         struct ColBounds { Index idx; Real lo, hi; };
         struct RowBounds { Index idx; Real lo, hi; };
+        struct IntCol    { Index idx; Real lo, hi; };
 
         const Highs& src_;
         const std::vector<Pair>& col_pairs_;
         const std::vector<Pair>& row_pairs_;
         std::unique_ptr<Highs> polish_;
         Index num_cols_ = 0;
+        std::vector<IntCol> int_cols_;
         std::vector<ColBounds> col_orig_;
         std::vector<RowBounds> row_orig_;
         std::vector<Real> best_full_;

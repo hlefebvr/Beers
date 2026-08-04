@@ -4993,8 +4993,40 @@ namespace highs::bilevel
           }
       }
 
+      // A candidate is only worth injecting if it is integral on the KKT
+      // model's integer columns (SD-exact binarized leader, MIP-LP integer
+      // upper level).  setSolution kOk merely means "recorded": the real
+      // feasibility check runs later in HighsMipSolverData::solutionFeasible,
+      // which REJECTS a fractional point with a log warning and no signal
+      // back here -- so an unchecked fractional candidate silently consumes
+      // the single injection and every feasible candidate behind it is lost
+      // (seen live: PADM's fractional-leader point blocking round-root's
+      // feasible one on rndgraph-25).  Duals are never integer, so a partial
+      // xy vector covers every integer column it needs to.
+      bool
+      candidate_integral(const HeurCandidate& c) const
+      {
+        const HighsLp& lp = model_.getLp();
+        if (lp.integrality_.empty())
+          return true;
+        const RealVector& v = c.full.empty() ? c.xy : c.full;
+        const Real tol = Real(1e-6);
+        for (Index j = 0; j < Index(lp.integrality_.size()) &&
+                          j < Index(v.size()); ++j)
+          {
+            if (lp.integrality_[j] == HighsVarType::kContinuous)
+              continue;
+            if (std::fabs(v[j] - std::round(v[j])) > tol)
+              return false;
+          }
+        return true;
+      }
+
       // Manager injection: try candidates best-objective-first until one
       // passes the injection gates; setSolution is called exactly once.
+      // Fractional candidates are skipped up front (candidate_integral) --
+      // downstream would reject them after the slot is already spent.  The
+      // injected lane is recorded for the report table's "used" star.
       void
       inject_best(std::vector<HeurCandidate>& cands,
                   HighsCallbackInput* data_in)
@@ -5006,6 +5038,8 @@ namespace highs::bilevel
           {
             if (!c.found)
               continue;
+            if (!candidate_integral(c))
+              continue;
             bool injected;
             if (!c.full.empty())
               injected = data_in->setSolution(HighsInt(c.full.size()),
@@ -5016,6 +5050,13 @@ namespace highs::bilevel
             if (injected)
               {
                 root_best_obj_ = c.obj;
+                // "[round-root]" -> "round-root" (table row name)
+                injected_heur_ = c.tag;
+                if (injected_heur_.size() >= 2 &&
+                    injected_heur_.front() == '[' &&
+                    injected_heur_.back() == ']')
+                  injected_heur_ =
+                    injected_heur_.substr(1, injected_heur_.size() - 2);
                 return;
               }
           }
@@ -5031,11 +5072,22 @@ namespace highs::bilevel
       {
         HeurCandidate pc;
         pc.tag = "[round-polish]";
+        // The improvement bar only counts INTEGRAL candidates: a fractional
+        // one (uninjectable, see candidate_integral) carries a relaxation-
+        // grade objective that would block recording the feasible point its
+        // own polish produces -- exactly the case where the polish lane is
+        // most valuable.  With no integral candidate the bar is +inf and any
+        // feasible polish is kept.
         Real best_obj = Real(1e300);
+        bool any_found = false;
         for (const auto& c : cands)
           if (c.found)
-            best_obj = std::min(best_obj, c.obj);
-        if (best_obj >= Real(1e300))
+            {
+              any_found = true;
+              if (candidate_integral(c))
+                best_obj = std::min(best_obj, c.obj);
+            }
+        if (!any_found)
           return pc;
         if (!rounding_)
           rounding_.reset(new rounding::BilevelRounding(
@@ -6089,6 +6141,11 @@ namespace highs::bilevel
       // the incumbent; greedy proposes through the same user-solution channel.
       bool greedy_enabled_ = false;
       Real root_best_obj_ = Real(1e300);   // best obj injected this root cb
+      // Table row name of the candidate inject_best actually injected
+      // (empty: nothing injected).  Drives the "used" star -- which used to
+      // mark the LOWEST OBJECTIVE, so an uninjectable fractional candidate
+      // could outshine the feasible point the solver really received.
+      std::string injected_heur_;
       Real greedy_secs_ = Real(0);         // wall time of the last greedy run
       // Cooperative cancel for the concurrent greedy root run: set once PADM
       // has finished and greedy has had its grace period, so a greedy pass much
@@ -6198,9 +6255,6 @@ namespace highs::bilevel
       {
         if (heur_results_.empty())
           return;
-        Real best = Real(1e300);
-        for (const auto& h : heur_results_)
-          if (h.has_obj) best = std::min(best, h.obj);
         const std::ios_base::fmtflags f = std::cout.flags();
         const std::streamsize p = std::cout.precision();
         std::cout << "Root heuristics\n";
@@ -6208,13 +6262,17 @@ namespace highs::bilevel
                   << std::right << std::setw(14) << "objective"
                   << std::setw(10) << "time(s)" << "  used\n";
         std::cout << std::fixed << std::setprecision(4);
+        // The star marks the candidate the manager actually INJECTED (the
+        // one the B&B received as first incumbent), not the lowest
+        // objective: an uninjectable fractional candidate can carry a
+        // relaxation-grade objective no feasible point beats.
         for (const auto& h : heur_results_)
           {
             std::cout << "  " << std::left << std::setw(14) << h.name
                       << std::right << std::setw(14);
             if (h.has_obj) std::cout << h.obj; else std::cout << "--";
             std::cout << std::setw(10) << h.secs << "  "
-                      << ((h.has_obj && h.obj <= best + Real(1e-9)) ? "*" : "")
+                      << (h.name == injected_heur_ ? "*" : "")
                       << "\n";
           }
         std::cout.flags(f);
