@@ -4523,20 +4523,19 @@ namespace highs::bilevel
         return cols;
       }
 
-      // HBS_PADM_MIP=1 (experiment, default off until A/B'd): impose the
-      // certified integrality on PADM's 1st block, so the alternation
-      // produces integer-feasible linking vars natively instead of
-      // fractional points the injection gate then discards.  Implied
-      // binarity of the leader BUDGET polytope does not survive into
-      // PADM's 1st-block polytope (the HPR couples x to the follower rows,
-      // plus objective cuts / trust regions cut it further), so explicit
-      // integrality is the only mechanism that delivers it -- at the price
-      // of a small MIP per 1st-block solve.
+      // Impose the certified integrality on PADM's 1st block, so the
+      // alternation produces integer-feasible linking vars natively instead
+      // of fractional points the injection gate then discards.  DEFAULT,
+      // no knob (user decision 2026-08-04): a heuristic exists to produce
+      // FEASIBLE points, and implied binarity of the leader BUDGET polytope
+      // does not survive into PADM's 1st-block polytope (the HPR couples x
+      // to the follower rows, plus objective cuts / trust regions cut it
+      // further), so explicit integrality is the only mechanism that
+      // delivers it -- at the price of a small MIP per 1st-block solve,
+      // warm-seeded with the previous iterate (see impose_integrality).
       void
       apply_padm_integrality(PadmProblem& p) const
       {
-        const char* pm = std::getenv("HBS_PADM_MIP");
-        if (!pm || std::atoi(pm) == 0) return;
         const std::vector<Index> cols = certified_integer_primal_cols();
         if (!cols.empty())
           p.impose_integrality(cols);
