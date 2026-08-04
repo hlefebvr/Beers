@@ -173,6 +173,7 @@ class HEkk {
                            const vector<double>& rowUpper);
 
   const HighsSimplexStats& getSimplexStats() const { return simplex_stats_; }
+  double cumulativeSyntheticTick() const { return cumulative_synthetic_tick_; }
   void initialiseSimplexStats() { simplex_stats_.initialise(iteration_count_); }
   void reportSimplexStats(FILE* file, const std::string message = "") const {
     simplex_stats_.report(file, message);
@@ -379,6 +380,20 @@ class HEkk {
 
   double build_synthetic_tick_;
   double total_synthetic_tick_;
+  // Monotone sibling of total_synthetic_tick_, never rewound.
+  //
+  // total_synthetic_tick_ is reset by resetSyntheticClock() on every
+  // refactorisation because it drives the reinvert decision, so it cannot be
+  // read as a measure of cumulative work.  This one is only ever added to.
+  //
+  // The unit (HFactor: count_pivot*20 + count_entry*10) is WORK, not events:
+  // a small LP's iterations are individually cheap and a large LP's are dear,
+  // so ticks accrue at roughly the machine's op throughput regardless of model
+  // size.  That makes "N ticks" a deterministic stand-in for "T seconds" --
+  // which is what the node-heuristic warm-up gate and effort pools want, and
+  // what a raw simplex-iteration count could NOT provide (a small model burns
+  // iterations far faster in wall-clock than a large one).
+  double cumulative_synthetic_tick_ = 0.0;
   HighsInt debug_solve_call_num_;
   HighsInt debug_basis_id_;
   bool time_report_;

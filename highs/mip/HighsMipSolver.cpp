@@ -2071,6 +2071,11 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
   highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
                "  LP iterations     %llu\n",
                (long long unsigned)mipdata_->total_lp_iterations);
+  // Deterministic work measure (see HEkk::cumulative_synthetic_tick_), printed
+  // so the tick/second rate can be calibrated against wall clock.
+  highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+               "  Synthetic ticks   %.0f\n",
+               mipdata_->getLp().getLpSolver().cumulativeSyntheticTick());
   if (mipdata_->total_lp_iterations)
     highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
                  "                    %llu (strong br.)\n"
