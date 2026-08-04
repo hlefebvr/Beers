@@ -95,12 +95,25 @@ namespace highs::bilevel
       CharVector constraint_sense; //< this holds all constraint senses
       VariableVector primal_vars;  //< this holds variable bounds etc.
       /// some problem sizes
-      Dimension num_primal_vars;
-      Dimension ul_num_primal_vars;
-      Dimension ll_num_primal_vars;
-      Dimension num_primal_constraints;
-      Dimension ul_num_primal_constraints;
-      Dimension ll_num_primal_constraints;
+      //
+      // NB: every scalar below carries an in-class initialiser.  This
+      // class has no constructor, and InstanceLoader::result_ is a
+      // stack-allocated InstanceData whose fields the loader fills
+      // in-place -- several by ACCUMULATION (`+= 1`) rather than
+      // assignment (see get_linking_vars_information).  Without these
+      // initialisers those counters accumulate onto indeterminate stack
+      // bytes, so their value depends on memory layout and therefore
+      // varies between runs of the same binary.  That is not merely a
+      // reproducibility problem: link_num_binary_vars feeds
+      // KktReformulation::leader_binarization_certified(), which gates
+      // the SD-exact reformulation, so a garbage value can silently
+      // change which model gets built.
+      Dimension num_primal_vars = 0;
+      Dimension ul_num_primal_vars = 0;
+      Dimension ll_num_primal_vars = 0;
+      Dimension num_primal_constraints = 0;
+      Dimension ul_num_primal_constraints = 0;
+      Dimension ll_num_primal_constraints = 0;
       /// some vectors for convenience to track bounds
       IndexVector linking_vars_idxs;
       IndexVector ul_var_with_lb_idxs;
@@ -108,25 +121,25 @@ namespace highs::bilevel
       IndexVector ll_var_with_lb_idxs;
       IndexVector ll_var_with_ub_idxs;
       /// some more characteristic values;
-      Dimension ul_num_integer_vars;
-      Dimension ul_num_binary_vars;
-      Dimension ll_num_integer_vars;
-      Dimension ll_num_binary_vars;
-      Dimension link_num_integer_vars;
-      Dimension link_num_binary_vars;
-      Real min_lb_linking_vars;
-      Real max_ub_linking_vars;
+      Dimension ul_num_integer_vars = 0;
+      Dimension ul_num_binary_vars = 0;
+      Dimension ll_num_integer_vars = 0;
+      Dimension ll_num_binary_vars = 0;
+      Dimension link_num_integer_vars = 0;
+      Dimension link_num_binary_vars = 0;
+      Real min_lb_linking_vars = Real(0);
+      Real max_ub_linking_vars = Real(0);
       //@}
 
 
       /** @name: Accessor functions for optional convenience sizes, vectors etc. */
       //@{
-      Dimension ul_num_var_with_lb;
-      Dimension ul_num_var_with_ub;
-      Dimension ll_num_var_with_lb;
-      Dimension ll_num_var_with_ub;
-      Dimension num_linking_variables;
-      Dimension ll_num_complementarities;
+      Dimension ul_num_var_with_lb = 0;
+      Dimension ul_num_var_with_ub = 0;
+      Dimension ll_num_var_with_lb = 0;
+      Dimension ll_num_var_with_ub = 0;
+      Dimension num_linking_variables = 0;
+      Dimension ll_num_complementarities = 0;
       //@}
 
 
