@@ -164,9 +164,15 @@ namespace highs::bilevel
         const std::string& last_key() const { return last_key_; }
 
         // decode-only (no model mutation, no LP): the argmin sigma key of
-        // `point` -- cheap enough for the engine thread
+        // `point` -- cheap enough for the engine thread.  Must build the
+        // polish model first: int_cols_ is populated there, and a key
+        // emitted before the first run() would lack the '#<values>' integer
+        // section, never matching the same face's later keys (one redundant
+        // polish per instance).
         const std::string& decode_key(const std::vector<Real>& point)
         {
+          if (!polish_)
+            build_polish();
           decode(point, Mode::kArgmin, /*apply=*/false);
           return last_key_;
         }

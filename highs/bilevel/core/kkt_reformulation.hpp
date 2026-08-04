@@ -1732,6 +1732,19 @@ namespace highs::bilevel
 
       Real construction_time() const { return Real(construction_time_); }
 
+      // Re-base the heuristic wall budgets on the REDUCED B&B budget (-t
+      // minus preparation).  padm_opts_.bnb_time_limit is captured at
+      // setup_root_heuristics time -- before prep_total exists -- and every
+      // heuristic cap of the form bnb_time_limit - running_time measures
+      // against the HiGHS MIP timer, which only starts after prep; left
+      // unadjusted, a prep-heavy run lets a root-callback heuristic
+      // overshoot the -t contract by up to its own cap (review finding).
+      // Call right before run_mip, alongside publish_prep_time.
+      void set_heuristic_time_budget(Real bnb_budget)
+      {
+        padm_opts_.bnb_time_limit = bnb_budget;
+      }
+
       // Publish the preparation wall time (total + named phases) onto the
       // B&B model so HighsMipSolver::cleanupSolve folds it into the solving
       // report's Timing block.  Call once, right before run_mip.
@@ -5542,6 +5555,11 @@ namespace highs::bilevel
         if (improved > 0)
           {
             fc.obj = best;
+            // The candidate now carries the LADDER's point, not fj-root's:
+            // retag so an injection stars the fj-burst row (whose printed
+            // objective is what the B&B received), not the stale fj-root
+            // row.
+            fc.tag = "[fj-burst]";
             if (best_full.empty())
               {
                 fc.full.clear();

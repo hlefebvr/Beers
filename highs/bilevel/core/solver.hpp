@@ -610,6 +610,12 @@ namespace highs::bilevel
         // came on top, so time-limited runs overshot by the prep cost.)
         const Real bnb_budget =
           std::max(Real(0), options.time_limit() - prep_total);
+        // The heuristic wall caps must measure against the SAME reduced
+        // budget: they subtract the HiGHS MIP timer (which starts after
+        // prep) from bnb_time_limit, so leaving the full -t there would let
+        // a root-callback heuristic overshoot the wall-clock contract by up
+        // to its own cap on prep-heavy runs.
+        problem_.set_heuristic_time_budget(bnb_budget);
 
         MIPSolverExitCode rc = problem_.run_mip(bnb_budget,
                                                        options.branching_rule(),
