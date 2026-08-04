@@ -79,6 +79,12 @@ namespace highs::bilevel
             bool kkt_consistent = false)
         {
           const auto t0 = std::chrono::steady_clock::now();
+          // Baseline for this run's deterministic budget.  polish_ may not
+          // exist yet (build_polish() is lazy); 0.0 is still the right
+          // baseline in that case, because a freshly constructed Highs starts
+          // at zero ticks, so the later delta measures exactly this run.  When
+          // polish_ DOES persist from an earlier run() its accumulated ticks
+          // are captured here, which is what makes the delta per-run.
           polish_ticks0_ = polish_ ? polish_->cumulativeSyntheticTick() : 0.0;
           debug_ = std::getenv("HBS_ROUND_DEBUG") != nullptr;
           if (!polish_)
@@ -194,7 +200,7 @@ namespace highs::bilevel
           return polish_ ? polish_->cumulativeSyntheticTick() - polish_ticks0_
                          : 0.0;
         }
-        mutable double polish_ticks0_ = 0.0;
+        double polish_ticks0_ = 0.0;
 
         // Plain-LP copy of the KKT model.  The pair vectors MUST be cleared:
         // they would route the polish solve into the complementarity B&B.

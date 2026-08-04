@@ -708,7 +708,8 @@ namespace highs::bilevel
           // here would let machine speed decide how many steps and polishes
           // happen, which changes what FJ returns and hence the tree.
           long long fj_steps = 0;
-          const double polish_ticks0 = polisher.polish_ticks();
+          const double polish_ticks0 =
+            det_effort() ? polisher.polish_ticks() : 0.0;
           auto elapsed = [&] {
             if (det_effort())
               return Real(double(fj_steps) / det_fj_steps_per_sec()

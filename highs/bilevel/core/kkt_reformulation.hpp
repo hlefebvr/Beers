@@ -66,6 +66,7 @@
 #include <bilevel/padm/padm_reformulation.hpp>
 #include <bilevel/padm/padm_heuristic.hpp>
 #include <bilevel/padm/padm_portfolio.hpp>
+#include "bilevel/core/det_effort.hpp"
 
 namespace highs::bilevel
 {
@@ -6087,22 +6088,6 @@ namespace highs::bilevel
       // so ticks track wall time about 13x better.  The residual 3x is a
       // documented tolerance, not exactness: a budget calibrated to T seconds
       // is T within roughly that factor across model classes.
-      static bool det_effort()
-      {
-        static const bool v = []() {
-          const char* e = std::getenv("HBS_DETERMINISTIC");
-          return e && std::atoi(e) != 0;
-        }();
-        return v;
-      }
-      static Real det_ticks_per_sec()
-      {
-        static const Real v = []() {
-          const char* e = std::getenv("HBS_TICKS_PER_SEC");
-          return e ? Real(std::atof(e)) : Real(2.1e8);  // measured median
-        }();
-        return v;
-      }
       // "Elapsed", in the seconds every existing budget is written in.
       static Real heur_clock(const HighsCallbackOutput* d)
       {

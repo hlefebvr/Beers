@@ -161,6 +161,7 @@ namespace highs::bilevel
 	max_iteration_                = IntValue(10000);
 	max_inner_iteration_	       = IntValue(100);
 	time_limit_		       = std::chrono::seconds(300);
+	tick_limit_		       = 0.0;
 	penalty_param_		       = Real(1);
 	penalty_param_update_factor_  = Real(2);
 	max_penalty_parameter_	       = Real(1e6);
