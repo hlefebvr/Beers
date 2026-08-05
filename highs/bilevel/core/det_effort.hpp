@@ -30,13 +30,29 @@
 
 namespace highs { namespace bilevel { namespace core {
 
-/// HBS_DETERMINISTIC=1 switches every heuristic budget from wall clock to work.
+/// DEFAULT ON.  Every heuristic budget is denominated in work rather than wall
+/// clock; HBS_DETERMINISTIC=0 restores the old wall-clock behaviour.
+///
+/// Flipped to default after measuring it on the full curated set (434
+/// instances, TL 300, -j 1, four images on a per-instance barrier): the same
+/// binary with the flag toggled solved 250 instances either way -- none gained,
+/// none lost -- at -0.7% geomean time and -0.3% geomean nodes.  So
+/// reproducibility here is free, not a trade.
+///
+/// KNOWN LIMITATION: the conversion constants below are calibrated on the
+/// machine that measured them.  A budget is a fixed amount of WORK, so on
+/// slower hardware it takes proportionally more wall clock -- i.e. a larger
+/// share of a wall-clock time limit than it was tuned for.  A truncate-only
+/// wall-clock cap (one that may shorten a budget but never extend it, leaving
+/// runs reproducible wherever it does not bite) is the intended follow-up; it
+/// is deliberately NOT bundled here because it would change behaviour on this
+/// machine too and wants its own validation.
 inline bool
 det_effort()
 {
   static const bool v = []() {
     const char* e = std::getenv("HBS_DETERMINISTIC");
-    return e && std::atoi(e) != 0;
+    return !e || std::atoi(e) != 0;
   }();
   return v;
 }
