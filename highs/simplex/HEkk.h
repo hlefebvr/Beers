@@ -313,6 +313,21 @@ class HEkk {
   std::vector<double> carried_scattered_dse_;
   HighsInt carried_dse_length_ = 0;
   bool has_carried_dse_ = false;
+  // Matrix generation the carried weights were taken at.  Stash and consume
+  // are separated in time (setBasis -> HEkkDual::solve), so the generation
+  // must be re-checked at consume: cuts added or deleted in between change B
+  // and invalidate every weight.
+  HighsInt carried_dse_generation_ = -1;
+
+  // Drop any carried weights.  Called from every path that installs a
+  // different basis or tears down edge-weight state, so a stash can never
+  // outlive the basis it was taken for.
+  void clearCarriedDualEdgeWeights()
+  {
+    has_carried_dse_ = false;
+    carried_dse_length_ = 0;
+    carried_dse_generation_ = -1;
+  }
 
   // computeDualSteepestEdgeWeights()
   HVector dse_weight_row_ep_;

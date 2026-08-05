@@ -156,6 +156,7 @@ void HEkk::clearEkkDualize() {
 }
 
 void HEkk::clearEkkDualEdgeWeightData() {
+  this->clearCarriedDualEdgeWeights();
   this->dual_edge_weight_.clear();
   this->scattered_dual_edge_weight_.clear();
 }
@@ -357,6 +358,8 @@ void HEkk::invalidateBasis() {
 }
 
 void HEkk::invalidateBasisArtifacts() {
+  // A basis that is being invalidated cannot own carried weights.
+  this->clearCarriedDualEdgeWeights();
   // Invalidate the artifacts of the basis of the simplex LP
   this->status_.has_ar_matrix = false;
   this->status_.has_dual_steepest_edge_weights = false;
@@ -1257,6 +1260,9 @@ HighsStatus HEkk::setBasis() {
   // A newly installed basis decouples workDual_ from the computeDual
   // snapshot (the values could coincide on a different LP)
   fresh_dual_basic_index_.clear();
+  // This installs a LOGICAL basis: any weights carried for some earlier
+  // basis are meaningless for it.
+  clearCarriedDualEdgeWeights();
   // The preserved partitioned row-wise matrix follows nonbasicFlag_;
   // a wholesale basis install invalidates its partition (stale
   // partitions crash HighsSparseMatrix::update on the next pivot).
@@ -1429,6 +1435,7 @@ void HEkk::restoreDualEdgeWeights(const HighsBasis& highs_basis) {
   if (highs_basis.dse_num_col != lp_.num_col_) return;
   carried_scattered_dse_ = highs_basis.scattered_dual_edge_weight;
   carried_dse_length_ = carried;
+  carried_dse_generation_ = matrix_generation_;
   has_carried_dse_ = true;
 }
 
@@ -1437,6 +1444,11 @@ void HEkk::restoreDualEdgeWeights(const HighsBasis& highs_basis) {
 // in which case the caller must compute the weights the expensive way.
 bool HEkk::consumeCarriedDualEdgeWeights() {
   if (!has_carried_dse_) return false;
+  // Re-check: the matrix may have changed since the stash was taken.
+  if (carried_dse_generation_ != matrix_generation_) {
+    clearCarriedDualEdgeWeights();
+    return false;
+  }
   // One-shot: these weights belong to the basis that was installed, so they
   // must not be reused for a later, different one.
   has_carried_dse_ = false;
