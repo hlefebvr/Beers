@@ -171,6 +171,9 @@ namespace highs::bilevel
       resume(const Options& options)
       {
 	time_resume_ = std::chrono::system_clock::now();
+	// Deterministic counterpart of time_resume_: the work already done by
+	// the two ADM solvers, so ticks_used() measures THIS run only.
+	ticks_resume_ = problem_.synthetic_ticks();
 
 	// generate a feasible start solution for the 2nd problem
 	// @todo: I could also solve the extended HPR here...
@@ -429,6 +432,10 @@ namespace highs::bilevel
       Count         penalty_updates()           const { return penalty_updates_; }
       TimePoint    time_start()                const { return time_start_; }
       TimePoint    time_resume()               const { return time_resume_; }
+      /// Deterministic work consumed since resume() -- the tick analogue
+      /// of (now - time_resume()).
+      double       ticks_used()                 const
+      { return problem_.synthetic_ticks() - ticks_resume_; }
       TimeDuration total_time()                const { return total_time_; }
       TimeDuration initial_solution_time()     const { return initial_solution_time_; }
       TimeDuration solution_time()             const { return solution_time_; }
@@ -1013,6 +1020,7 @@ namespace highs::bilevel
       //@{
       TimePoint time_start_;
       TimePoint time_resume_;
+      double       ticks_resume_ = 0.0;
       TimePoint time_end_;
       TimeDuration initial_solution_time_;
       TimeDuration solution_time_;

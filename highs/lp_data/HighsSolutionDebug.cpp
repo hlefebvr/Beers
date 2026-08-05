@@ -56,6 +56,14 @@ HighsDebugStatus debugHighsSolution(const string message,
   // complete the parameter list.By setting
   // check_model_status_and_highs_info to be false they aren't
   // used.
+  //
+  // Guard on the debug level BEFORE constructing dummy_highs_info: the
+  // HighsInfo constructor runs initRecords(), which heap-allocates one
+  // InfoRecord (each owning two std::strings) per info field.  The general
+  // method below re-checks and returns kNotChecked immediately when the
+  // level is off, so that construction would be pure waste.
+  if (options.highs_debug_level < kHighsDebugLevelCheap)
+    return HighsDebugStatus::kNotChecked;
   HighsModelStatus dummy_model_status;
   HighsInfo dummy_highs_info;
   // Call resetModelStatusAndSolutionParams to side-step compiler
@@ -77,6 +85,14 @@ HighsDebugStatus debugHighsSolution(
   //
   // Copy the data from info to highs_info so general method can be used
   //
+  // Guard on the debug level BEFORE the copy.  This overload is called from
+  // Highs::returnFromOptimizeModel(), i.e. once per node LP re-solve on the
+  // B&B hot path, and HighsInfo's copy constructor runs initRecords(), which
+  // heap-allocates one InfoRecord (each owning two std::strings) per info
+  // field -- tens of mallocs per node for a function that, at the default
+  // highs_debug_level of 0, does nothing but return kNotChecked.
+  if (options.highs_debug_level < kHighsDebugLevelCheap)
+    return HighsDebugStatus::kNotChecked;
   HighsInfo highs_info = info;
   const bool check_model_status_and_highs_info = true;
   return debugHighsSolution(message, options, model.lp_, model.hessian_,

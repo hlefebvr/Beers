@@ -189,11 +189,17 @@ HighsStatus HEkkDual::solve(const bool pass_force_phase2) {
           edge_weight_mode = EdgeWeightMode::kDevex;
           assert(!status.has_dual_steepest_edge_weights);
         } else {
-          // Compute steepest edge weights
-          highsLogDev(
-              options.log_options, HighsLogType::kDetailed,
-              "Basis is not logical, so compute steepest edge weights\n");
-          ekk_instance_.computeDualSteepestEdgeWeights(true);
+          // Steepest edge weights are needed.  If the basis that was installed
+          // brought its own along (see HEkk::restoreDualEdgeWeights), take
+          // those instead of recomputing the whole set at one BTRAN per row.
+          // This is reached only where the weights would have been computed
+          // anyway, so the edge weight mode decisions above are untouched.
+          if (!ekk_instance_.consumeCarriedDualEdgeWeights()) {
+            highsLogDev(
+                options.log_options, HighsLogType::kDetailed,
+                "Basis is not logical, so compute steepest edge weights\n");
+            ekk_instance_.computeDualSteepestEdgeWeights(true);
+          }
           status.has_dual_steepest_edge_weights = true;
         }
       }
@@ -439,15 +445,27 @@ void HEkkDual::initialiseInstance() {
   baseUpper = ekk_instance_.info_.baseUpper_.data();
   baseValue = ekk_instance_.info_.baseValue_.data();
 
-  // Setup local vectors
-  col_DSE.setup(solver_num_row);
-  col_BFRT.setup(solver_num_row);
-  col_aq.setup(solver_num_row);
-  row_ep.setup(solver_num_row);
-  row_ap.setup(solver_num_col);
+  // Setup the working vectors, which are owned by HEkk (see HEkk.h) so that
+  // constructing an HEkkDual per solve does not re-allocate them.  setup()
+  // only when the dimension changed; otherwise clear(), which leaves exactly
+  // the state setup() would have left (all-zero array, count 0, scalars
+  // reset).  Guard on array.size(), never on HVectorBase::size -- that member
+  // has no default initialiser and is indeterminate before the first setup().
+  auto setup_or_clear = [](HVector& v, HighsInt n) {
+    if ((HighsInt)v.array.size() != n) {
+      v.setup(n);
+    } else {
+      v.clear();
+    }
+  };
+  setup_or_clear(col_DSE, solver_num_row);
+  setup_or_clear(col_BFRT, solver_num_row);
+  setup_or_clear(col_aq, solver_num_row);
+  setup_or_clear(row_ep, solver_num_row);
+  setup_or_clear(row_ap, solver_num_col);
 
-  dev_row_ep.setup(solver_num_row);
-  dev_col_DSE.setup(solver_num_row);
+  setup_or_clear(dev_row_ep, solver_num_row);
+  setup_or_clear(dev_col_DSE, solver_num_row);
 
   // Setup other buffers
   dualRow.setup();
@@ -2258,7 +2276,9 @@ void HEkkDual::updatePrimal(HVector* DSE_Vector) {
   // add in DSE_Vector->synthetic_tick_ since this contains the
   // contribution from forming row_ep = B^{-T}e_p.
   ekk_instance_.total_synthetic_tick_ += col_aq.synthetic_tick;
+  ekk_instance_.cumulative_synthetic_tick_ += col_aq.synthetic_tick;
   ekk_instance_.total_synthetic_tick_ += DSE_Vector->synthetic_tick;
+  ekk_instance_.cumulative_synthetic_tick_ += DSE_Vector->synthetic_tick;
 }
 
 // Record the shift in the cost of a particular column

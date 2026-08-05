@@ -664,7 +664,9 @@ void HEkkDual::majorUpdateFtranParallel() {
     HVector* Col = finish->col_aq;
     HVector* Row = finish->row_ep;
     ekk_instance_.total_synthetic_tick_ += Col->synthetic_tick;
+    ekk_instance_.cumulative_synthetic_tick_ += Col->synthetic_tick;
     ekk_instance_.total_synthetic_tick_ += Row->synthetic_tick;
+    ekk_instance_.cumulative_synthetic_tick_ += Row->synthetic_tick;
   }
 
   // Update rates

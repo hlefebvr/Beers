@@ -1101,6 +1101,22 @@ namespace highs::bilevel
 	mip_1st_ = mip_1st_ || !cols.empty();
       }
 
+      /**
+       *  @brief  Cumulative deterministic simplex work across both ADM
+       *          subproblem solvers.
+       *
+       *  Used instead of the wall clock to bound a PADM run when
+       *  HBS_DETERMINISTIC is set: stopping on elapsed time makes the number
+       *  of ADM alternations depend on machine speed, which changes the point
+       *  PADM returns and hence the whole B&B tree.
+       */
+      double
+      synthetic_ticks() const
+      {
+        return model_1st_.cumulativeSyntheticTick()
+             + model_2nd_.cumulativeSyntheticTick();
+      }
+
     private:
 
       /**

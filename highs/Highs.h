@@ -1477,6 +1477,11 @@ class Highs {
   // unmet, so it is always safe to call.
   HighsStatus optimizeLpNodeLeanScaled();
 
+  // Cumulative deterministic simplex work (see HEkk::cumulative_synthetic_tick_).
+  // A machine-independent stand-in for elapsed solve time.
+  double cumulativeSyntheticTick() const {
+    return ekk_instance_.cumulativeSyntheticTick();
+  }
   const HighsSimplexStats& getSimplexStats() const {
     return ekk_instance_.getSimplexStats();
   }

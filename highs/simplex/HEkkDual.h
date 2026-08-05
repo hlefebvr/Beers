@@ -34,10 +34,20 @@ const HighsInt kHighsSlicedLimit = kSimplexConcurrencyLimit;
 class HEkkDual {
  public:
   HEkkDual(HEkk& simplex)
-      : ekk_instance_(simplex), dualRow(simplex), dualRHS(simplex) {
+      : ekk_instance_(simplex),
+        row_ep(simplex.dual_row_ep_),
+        row_ap(simplex.dual_row_ap_),
+        col_aq(simplex.dual_col_aq_),
+        col_BFRT(simplex.dual_col_BFRT_),
+        col_DSE(simplex.dual_col_DSE_),
+        dev_row_ep(simplex.dual_dev_row_ep_),
+        dev_col_DSE(simplex.dual_dev_col_DSE_),
+        dualRow(simplex),
+        dualRHS(simplex) {
+    // initialiseInstance() already ends with dualRow.setup()/dualRHS.setup();
+    // repeating them here re-did the same resizes and pointer refreshes on
+    // every construction, i.e. once per HEkk::solve().
     initialiseInstance();
-    dualRow.setup();
-    dualRHS.setup();
     if (!(ekk_instance_.info_.simplex_strategy == kSimplexStrategyDualPlain))
       initialiseInstanceParallel(simplex);
   }
@@ -429,14 +439,16 @@ class HEkkDual {
   // wasted pivots before the exact check ran.
   HighsInt exact_obj_bound_misses_ = 0;
 
-  HVector row_ep;
-  HVector row_ap;
-  HVector col_aq;
-  HVector col_BFRT;
-  HVector col_DSE;
+  // Bound to buffers owned by HEkk so that constructing an HEkkDual per
+  // HEkk::solve() no longer re-allocates them; see HEkk.h.
+  HVector& row_ep;
+  HVector& row_ap;
+  HVector& col_aq;
+  HVector& col_BFRT;
+  HVector& col_DSE;
 
-  HVector dev_row_ep;
-  HVector dev_col_DSE;
+  HVector& dev_row_ep;
+  HVector& dev_col_DSE;
 
   HEkkDualRow dualRow;
 

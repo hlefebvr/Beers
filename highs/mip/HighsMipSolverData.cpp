@@ -5968,6 +5968,8 @@ void HighsMipSolverData::setCallbackDataOut(
   double mip_rel_gap;
   limitsToBounds(dual_bound, primal_bound, mip_rel_gap);
   mipsolver.callback_->data_out.running_time = mipsolver.timer_.read();
+  mipsolver.callback_->data_out.synthetic_ticks =
+      mipsolver.mipdata_->getLp().getLpSolver().cumulativeSyntheticTick();
   mipsolver.callback_->data_out.objective_function_value =
       mipsolver_objective_value;
   mipsolver.callback_->data_out.mip_node_count = mipsolver.mipdata_->num_nodes;

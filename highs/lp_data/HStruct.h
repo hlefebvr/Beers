@@ -77,6 +77,33 @@ struct HighsBasis {
   std::string debug_origin_name = "None";
   std::vector<HighsBasisStatus> col_status;
   std::vector<HighsBasisStatus> row_status;
+  // Dual steepest-edge weights belonging to THIS basis, carried so that
+  // re-installing a stored basis (the MIP does so on ~44% of nodes when it
+  // backtracks) does not force HEkkDual to recompute them from scratch at a
+  // cost of one BTRAN per row.
+  //
+  // Stored SCATTERED by variable index (size num_col+num_row; only the basic
+  // positions are meaningful), because dual_edge_weight_ is indexed by basis
+  // ROW POSITION and re-installing a basis from col_status/row_status rebuilds
+  // basicIndex_ in a different order.  Scattering by variable is the same
+  // device HEkk already uses to carry weights across an INVERT permutation.
+  //
+  // Only usable while dse_generation still matches the simplex instance's
+  // matrix generation: any change to the constraint matrix (cuts added or
+  // deleted, scaling) changes B and hence every weight.
+  // Rows appended after these weights were taken are a special case: appending
+  // a row whose logical is basic gives
+  //     B_new = [ B  0 ]   so   B_new^-1 = [   B^-1    0 ]
+  //             [ a  1 ]                   [ -a B^-1   1 ]
+  // i.e. row i < m of B_new^-1 is just [ B^-1_i, 0 ] and its weight
+  // ||B^-1_i||^2 is UNCHANGED.  Column indices are unaffected by a row append
+  // and the new logicals take fresh indices at the end of the variable space,
+  // so a shorter carried vector is exactly a prefix of the current one.
+  // dse_num_col pins the column count, since adding columns would renumber
+  // every row variable and invalidate that reasoning.
+  std::vector<double> scattered_dual_edge_weight;
+  HighsInt dse_generation = -1;
+  HighsInt dse_num_col = -1;
   void print(const std::string& prefix = "",
              const std::string& message = "") const;
   void printScalars(const std::string& prefix = "",

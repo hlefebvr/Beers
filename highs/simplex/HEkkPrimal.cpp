@@ -1469,6 +1469,7 @@ void HEkkPrimal::update() {
     num_flip_since_rebuild++;
     // Update the synthetic clock for UPDATE
     ekk_instance_.total_synthetic_tick_ += col_aq.synthetic_tick;
+    ekk_instance_.cumulative_synthetic_tick_ += col_aq.synthetic_tick;
     return;
   }
 
@@ -1543,7 +1544,9 @@ void HEkkPrimal::update() {
 
   // Update the synthetic clock for UPDATE
   ekk_instance_.total_synthetic_tick_ += col_aq.synthetic_tick;
+  ekk_instance_.cumulative_synthetic_tick_ += col_aq.synthetic_tick;
   ekk_instance_.total_synthetic_tick_ += row_ep.synthetic_tick;
+  ekk_instance_.cumulative_synthetic_tick_ += row_ep.synthetic_tick;
 
   // Perform hyper-sparse CHUZC
   hyperChooseColumn();

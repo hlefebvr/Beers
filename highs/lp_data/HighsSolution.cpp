@@ -2234,6 +2234,9 @@ void HighsBasis::invalidate() {
   this->debug_id = -1;
   this->debug_update_count = -1;
   this->debug_origin_name = "None";
+  this->scattered_dual_edge_weight.clear();
+  this->dse_generation = -1;
+  this->dse_num_col = -1;
 }
 
 void HighsBasis::clear() {

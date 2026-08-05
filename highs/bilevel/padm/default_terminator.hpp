@@ -59,7 +59,21 @@ namespace highs::bilevel
 	    return true;
 	  }
 
-	if (std::chrono::system_clock::now() - heuristic.time_resume() > options.time_limit())
+	// A positive tick_limit replaces the wall-clock stop with a
+	// deterministic work budget.  Stopping PADM on elapsed time lets
+	// machine speed decide how many ADM alternations run, which changes
+	// the point returned and therefore the whole B&B tree; ticks measure
+	// the same thing reproducibly.
+	if (options.tick_limit() > 0.0)
+	  {
+	    if (heuristic.ticks_used() > options.tick_limit())
+	      {
+		status_code = StatusCode::TIME_LIMIT_REACHED;
+		return true;
+	      }
+	  }
+	else if (std::chrono::system_clock::now() - heuristic.time_resume()
+		 > options.time_limit())
 	  {
 	    status_code = StatusCode::TIME_LIMIT_REACHED;
 	    return true;
