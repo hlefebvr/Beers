@@ -107,6 +107,8 @@ class HEkk {
   HighsStatus solve(const bool force_phase2 = false);
   HighsStatus setBasis();
   HighsStatus setBasis(const HighsBasis& highs_basis);
+  void restoreDualEdgeWeights(const HighsBasis& highs_basis);
+  bool consumeCarriedDualEdgeWeights();
 
   void putIterate();
   HighsStatus getIterate();
@@ -172,6 +174,7 @@ class HEkk {
                            const vector<double>& rowUpper);
 
   const HighsSimplexStats& getSimplexStats() const { return simplex_stats_; }
+  double cumulativeSyntheticTick() const { return cumulative_synthetic_tick_; }
   void initialiseSimplexStats() { simplex_stats_.initialise(iteration_count_); }
   void reportSimplexStats(FILE* file, const std::string message = "") const {
     simplex_stats_.report(file, message);
@@ -256,6 +259,91 @@ class HEkk {
   // getMaxAbsRowValue and cleared with the row-wise matrix
   std::vector<double> ar_matrix_max_abs_value_;
 
+  // Buffers below are retained across calls rather than built locally, because
+  // the functions using them run on (almost) every rebuild and allocating
+  // their workspace afresh each time is pure fixed overhead --
+  // HVectorBase::setup() alone assigns size*4 ints plus a size+6400 char
+  // array.  On B&B node LPs, where a solve is only a handful of simplex
+  // iterations, that dominated the cost of the work it served.  Sizes are
+  // re-established only when num_row changes and the values are fully
+  // overwritten on every call, so reuse is exact.
+  //
+  // NB: guard the size check on array.size(), NOT HVectorBase::size, which
+  // has no default member initialiser and is indeterminate until setup().
+
+  // HEkkDual's per-solve working vectors.  HEkkDual is a stack local in
+  // HEkk::solve(), so its constructor used to setup() seven HVectors on every
+  // single node LP -- roughly 10 KB of malloc+memset each at node-LP sizes,
+  // since HVectorBase::setup() assigns size*4 ints and a size+6400 char array.
+  // Owning them here lets a fresh HEkkDual (which still gets clean scalar
+  // state) bind to already-allocated storage; initialiseInstance() clear()s
+  // them, which reproduces the post-setup() state exactly.
+  HVector dual_row_ep_;
+  HVector dual_row_ap_;
+  HVector dual_col_aq_;
+  HVector dual_col_BFRT_;
+  HVector dual_col_DSE_;
+  HVector dual_dev_row_ep_;
+  HVector dual_dev_col_DSE_;
+
+  // Monotone counter bumped by every LpAction that changes the constraint
+  // matrix.  A set of dual steepest-edge weights is only meaningful while this
+  // is unchanged, so HighsBasis stamps it alongside the weights it carries.
+  // Deliberately NOT reset by clear(): it must never repeat a value.
+  HighsInt matrix_generation_ = 0;
+  HighsInt matrixGeneration() const { return matrix_generation_; }
+
+  // Dual steepest-edge weights salvaged from a re-installed basis, held
+  // SCATTERED by variable index until HEkkDual asks for them.
+  //
+  // They are deliberately NOT installed at setBasis time.  Doing that sets
+  // status_.has_dual_steepest_edge_weights, which makes HEkkDual::solve skip
+  // the branch where it decides the edge weight mode -- including its rule
+  // that a near-optimal basis (i.e. every warm node re-solve after a bound
+  // change) should use Devex rather than steepest edge.  Forcing steepest
+  // edge there costs an extra FTRAN per iteration (updateFtranDSE) and, with
+  // carried rather than freshly computed weights, prices worse than the Devex
+  // framework it displaced.  Handing the weights over only at the point where
+  // HEkkDual would otherwise call computeDualSteepestEdgeWeights() keeps every
+  // one of its decisions intact and just makes obtaining the weights cheap.
+  //
+  // Keeping the scattered form (rather than gathering at install time) also
+  // makes this robust to any basicIndex_ permutation between the install and
+  // the solve: the gather happens against whatever basicIndex_ is current.
+  std::vector<double> carried_scattered_dse_;
+  HighsInt carried_dse_length_ = 0;
+  bool has_carried_dse_ = false;
+  // Matrix generation the carried weights were taken at.  Stash and consume
+  // are separated in time (setBasis -> HEkkDual::solve), so the generation
+  // must be re-checked at consume: cuts added or deleted in between change B
+  // and invalidate every weight.
+  HighsInt carried_dse_generation_ = -1;
+
+  // Drop any carried weights.  Called from every path that installs a
+  // different basis or tears down edge-weight state, so a stash can never
+  // outlive the basis it was taken for.
+  void clearCarriedDualEdgeWeights()
+  {
+    has_carried_dse_ = false;
+    carried_dse_length_ = 0;
+    carried_dse_generation_ = -1;
+  }
+
+  // computeDualSteepestEdgeWeights()
+  HVector dse_weight_row_ep_;
+
+  // computePrimal() / computeDual()
+  HVector compute_primal_col_;
+  HVector compute_dual_col_;
+
+  // factorSolveError()
+  HVector factor_solve_error_btran_rhs_;
+  HVector factor_solve_error_ftran_rhs_;
+  std::vector<double> factor_solve_error_solution_value_;
+  std::vector<HighsInt> factor_solve_error_solution_index_;
+  std::vector<int8_t> factor_solve_error_solution_nonzero_;
+  std::vector<double> factor_solve_error_scattered_rhs_;
+
   // Unused, but retained since there is a const reference to this in
   // a deprecated method
   HotStart hot_start_;
@@ -329,6 +417,20 @@ class HEkk {
 
   double build_synthetic_tick_;
   double total_synthetic_tick_;
+  // Monotone sibling of total_synthetic_tick_, never rewound.
+  //
+  // total_synthetic_tick_ is reset by resetSyntheticClock() on every
+  // refactorisation because it drives the reinvert decision, so it cannot be
+  // read as a measure of cumulative work.  This one is only ever added to.
+  //
+  // The unit (HFactor: count_pivot*20 + count_entry*10) is WORK, not events:
+  // a small LP's iterations are individually cheap and a large LP's are dear,
+  // so ticks accrue at roughly the machine's op throughput regardless of model
+  // size.  That makes "N ticks" a deterministic stand-in for "T seconds" --
+  // which is what the node-heuristic warm-up gate and effort pools want, and
+  // what a raw simplex-iteration count could NOT provide (a small model burns
+  // iterations far faster in wall-clock than a large one).
+  double cumulative_synthetic_tick_ = 0.0;
   HighsInt debug_solve_call_num_;
   HighsInt debug_basis_id_;
   bool time_report_;

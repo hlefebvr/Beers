@@ -44,6 +44,7 @@
 
 #include <bilevel/data/mip_solver_exit_codes.hpp>
 #include <bilevel/data/highs_model_ops.hpp>
+#include "bilevel/core/det_effort.hpp"
 
 namespace highs::bilevel
 {
@@ -90,6 +91,13 @@ namespace highs::bilevel
             bool kkt_consistent = false)
         {
           const auto t0 = std::chrono::steady_clock::now();
+          // Baseline for this run's deterministic budget.  polish_ may not
+          // exist yet (build_polish() is lazy); 0.0 is still the right
+          // baseline in that case, because a freshly constructed Highs starts
+          // at zero ticks, so the later delta measures exactly this run.  When
+          // polish_ DOES persist from an earlier run() its accumulated ticks
+          // are captured here, which is what makes the delta per-run.
+          polish_ticks0_ = polish_ ? polish_->cumulativeSyntheticTick() : 0.0;
           debug_ = std::getenv("HBS_ROUND_DEBUG") != nullptr;
           if (!polish_)
             build_polish();
@@ -177,15 +185,40 @@ namespace highs::bilevel
           return last_key_;
         }
 
+        /// Absolute cumulative deterministic work done by the polish solver.
+        /// Public so callers that drive this class inside their own budget
+        /// (the FJ burst) can measure their share of it.
+        double
+        polish_ticks() const
+        { return polish_ ? polish_->cumulativeSyntheticTick() : 0.0; }
+
       private:
+        // Budget left, in the seconds the caller's cap is written in.
+        //
+        // In deterministic mode "used" is the LP work this run has done --
+        // polish_ is the only thing here that costs anything -- converted at
+        // the calibrated tick rate.  Wall clock would make the number of
+        // polish solves depend on machine speed, which changes whether a
+        // point is found and therefore the incumbent and the whole tree.
         Real
         remaining(const std::chrono::steady_clock::time_point& t0,
                   Real cap) const
         {
-          const Real used = std::chrono::duration<Real>(
-            std::chrono::steady_clock::now() - t0).count();
+          const Real used = det_effort()
+            ? Real(polish_ticks_used()) / Real(det_ticks_per_sec())
+            : std::chrono::duration<Real>(
+                std::chrono::steady_clock::now() - t0).count();
           return std::max(Real(0.05), cap - used);
         }
+
+        /// Deterministic work done by the polish solver since run() began.
+        double
+        polish_ticks_used() const
+        {
+          return polish_ ? polish_->cumulativeSyntheticTick() - polish_ticks0_
+                         : 0.0;
+        }
+        double polish_ticks0_ = 0.0;
 
         // Plain-LP copy of the KKT model.  The pair vectors MUST be cleared:
         // they would route the polish solve into the complementarity B&B.

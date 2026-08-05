@@ -67,6 +67,7 @@
 #include <bilevel/padm/padm_reformulation.hpp>
 #include <bilevel/padm/padm_heuristic.hpp>
 #include <bilevel/padm/padm_portfolio.hpp>
+#include "bilevel/core/det_effort.hpp"
 
 namespace highs::bilevel
 {
@@ -4943,7 +4944,7 @@ namespace highs::bilevel
             Real node_heur_start = Real(5);
             if (const char* s = std::getenv("HBS_NODE_HEUR_START"))
               node_heur_start = Real(std::atof(s));
-            if (!node_heur_off_ && Real(data_out->running_time) >= node_heur_start)
+            if (!node_heur_off_ && heur_clock(data_out) >= node_heur_start)
               {
                 node_heur_ran_this_call_ = false;
                 node_heur_improved_this_call_ = false;
@@ -5009,7 +5010,7 @@ namespace highs::bilevel
           cap = Real(std::atof(s));
         cap = std::max(Real(0.1),
           std::min(cap, std::min(pool - round_node_secs_,
-            padm_opts_.bnb_time_limit - data_out->running_time)));
+            padm_opts_.bnb_time_limit - heur_clock(data_out))));
 
         const auto t0 = std::chrono::steady_clock::now();
         // fresh thread: aux solves must not run on the engine thread
@@ -5021,8 +5022,10 @@ namespace highs::bilevel
         bool found = false;
         try { found = fut.get(); }
         catch (const std::exception&) {}
-        const Real secs = std::chrono::duration<Real>(
-          std::chrono::steady_clock::now() - t0).count();
+        const Real secs = det_effort()
+          ? cap  // deterministic: charge the cap, not the measured wall
+          : std::chrono::duration<Real>(
+              std::chrono::steady_clock::now() - t0).count();
         round_node_secs_ += secs;
         ++round_node_runs_;
 
@@ -5102,7 +5105,7 @@ namespace highs::bilevel
           cap = Real(std::atof(s));
         cap = std::max(Real(0.1),
           std::min(cap, std::min(pool - fj_node_secs_,
-            padm_opts_.bnb_time_limit - data_out->running_time)));
+            padm_opts_.bnb_time_limit - heur_clock(data_out))));
 
         // Arm the cutoff at the current incumbent so any FJ hit is a strict
         // improvement (mirrors fj_root's `inc`).
@@ -5118,8 +5121,10 @@ namespace highs::bilevel
         bool found = false;
         try { found = fut.get(); }
         catch (const std::exception&) {}
-        const Real secs = std::chrono::duration<Real>(
-          std::chrono::steady_clock::now() - t0).count();
+        const Real secs = det_effort()
+          ? cap  // deterministic: charge the cap (see round_run_node)
+          : std::chrono::duration<Real>(
+              std::chrono::steady_clock::now() - t0).count();
         fj_node_secs_ += secs;
         ++fj_node_runs_;
 
@@ -5262,7 +5267,7 @@ namespace highs::bilevel
         if (const char* s = std::getenv("HBS_ROUND_SECS"))
           cap = Real(std::atof(s));
         cap = std::max(Real(1),
-          std::min(cap, padm_opts_.bnb_time_limit - data_out->running_time));
+          std::min(cap, padm_opts_.bnb_time_limit - heur_clock(data_out)));
 
         const auto t0 = std::chrono::steady_clock::now();
         for (const auto& c : cands)
@@ -5312,7 +5317,7 @@ namespace highs::bilevel
         if (const char* s = std::getenv("HBS_FJ_SECS"))
           cap = Real(std::atof(s));
         return std::max(Real(0.5),
-          std::min(cap, padm_opts_.bnb_time_limit - data_out->running_time));
+          std::min(cap, padm_opts_.bnb_time_limit - heur_clock(data_out)));
       }
 
       void
@@ -5555,7 +5560,7 @@ namespace highs::bilevel
         if (time_cap <= Real(0))
           time_cap = Real(0.1) * padm_opts_.bnb_time_limit;
         time_cap = std::min(time_cap,
-          padm_opts_.bnb_time_limit - data_out->running_time);
+          padm_opts_.bnb_time_limit - heur_clock(data_out));
         for (const auto& r : heur_results_)
           time_cap -= r.secs;
 
@@ -5699,7 +5704,7 @@ namespace highs::bilevel
         if (const char* s = std::getenv("HBS_ROUND_SECS"))
           cap = Real(std::atof(s));
         cap = std::max(Real(1),
-          std::min(cap, padm_opts_.bnb_time_limit - data_out->running_time));
+          std::min(cap, padm_opts_.bnb_time_limit - heur_clock(data_out)));
 
         c.found = rounding_->run(data_out->mip_solution, cap);
         if (c.found)
@@ -5790,7 +5795,7 @@ namespace highs::bilevel
           time_cap = Real(0.1) * padm_opts_.bnb_time_limit;
         time_cap = std::max(Real(1),
           std::min(time_cap,
-                   padm_opts_.bnb_time_limit - data_out->running_time));
+                   padm_opts_.bnb_time_limit - heur_clock(data_out)));
 
         const auto padm_t0 = std::chrono::steady_clock::now();
 
@@ -5954,7 +5959,7 @@ namespace highs::bilevel
 
         const Real cap = std::max(Real(1),
           std::min(Real(0.05) * padm_opts_.bnb_time_limit,
-                   padm_opts_.bnb_time_limit - data_out->running_time));
+                   padm_opts_.bnb_time_limit - heur_clock(data_out)));
         const auto t0 = std::chrono::steady_clock::now();
         const bool found = greedy_->run(leader, incumbent, cap, &greedy_cancel_);
         greedy_secs_ = std::chrono::duration<Real>(
@@ -6044,10 +6049,20 @@ namespace highs::bilevel
         const auto padm_t0 = std::chrono::steady_clock::now();
         PadmNodeSolver padm(*padm_problem_);
         typename PadmNodeSolver::Options padm_options;
+        // The wall-clock budget this run would have got.  max_iteration(20)
+        // bounds the alternations, but the time limit is frequently the
+        // binding stop (measured: simply removing it cost interdiction45-3
+        // +24% time and +72% nodes), so deterministic mode must REPLACE it
+        // with an equivalent budget rather than drop it -- the same seconds
+        // converted to synthetic ticks, which is what PADM then stops on.
+        const Real padm_budget_secs = std::max(Real(1),
+          std::min(pool - padm_node_secs_,
+                   padm_opts_.bnb_time_limit - heur_clock(data_out)));
         padm_options
-          .time_limit(IntValue(std::max(Real(1),
-            std::min(pool - padm_node_secs_,
-                     padm_opts_.bnb_time_limit - data_out->running_time))))
+          .time_limit(IntValue(padm_budget_secs))
+          .tick_limit(det_effort()
+            ? padm_budget_secs * det_ticks_per_sec()
+            : Real(0))
           .max_iteration(IntValue(20))
           .initial_penalty_param(padm_penalty0_)
           .terminate_first_feasible(false)
@@ -6072,8 +6087,17 @@ namespace highs::bilevel
             return;
           }
 
-        const Real padm_secs = std::chrono::duration<Real>(
-          std::chrono::steady_clock::now() - padm_t0).count();
+        // Charge the pool the work this run actually did, converted to the
+        // seconds the pool is denominated in.  A flat nominal charge was
+        // tried first and was badly wrong: real node-PADM runs cost ~5e-4 s,
+        // so charging 1 s each drained the 15 s pool after a handful of runs
+        // (10 runs -> 6) and changed the search far more than the
+        // nondeterminism it was meant to remove.  ticks_used() is measured,
+        // proportional to real cost, and reproducible.
+        const Real padm_secs = det_effort()
+          ? Real(padm.ticks_used()) / det_ticks_per_sec()
+          : std::chrono::duration<Real>(
+              std::chrono::steady_clock::now() - padm_t0).count();
         padm_node_secs_ += padm_secs;
         ++padm_node_runs_;
 
@@ -6401,6 +6425,33 @@ namespace highs::bilevel
         const char* s = std::getenv("HBS_NODE_HEUR_POOL_FRAC");
         return Real(s ? std::max(0.0, std::atof(s)) : 0.02);
       }();
+      // --- Deterministic effort accounting (HBS_DETERMINISTIC=1) ---------
+      // Node-heuristic admission is normally driven by the wall clock, which
+      // makes the whole solve irreproducible: how often a heuristic gets to
+      // run depends on machine speed, each run can change the incumbent, and
+      // the tree diverges from there.  (Measured: with ASLR disabled, a
+      // pinned CPU and an idle machine, 2AP05-1 still explored 2-3 distinct
+      // trees; disabling the node PADM heuristic made it bit-reproducible.)
+      //
+      // In deterministic mode the same budgets are driven by cumulative
+      // simplex WORK instead -- HighsCallbackOutput::synthetic_ticks, i.e.
+      // HFactor's count_pivot*20 + count_entry*10 -- converted to
+      // second-equivalents so every existing constant keeps its meaning.
+      //
+      // Work, not iteration count, because per-iteration cost varies hugely
+      // with model size.  Measured over 8 instances spanning 100..1800 rows:
+      //     LP iterations/s   max/min 39.5x   (CV 0.65)
+      //     synthetic ticks/s max/min  3.0x   (CV 0.40)
+      // so ticks track wall time about 13x better.  The residual 3x is a
+      // documented tolerance, not exactness: a budget calibrated to T seconds
+      // is T within roughly that factor across model classes.
+      // "Elapsed", in the seconds every existing budget is written in.
+      static Real heur_clock(const HighsCallbackOutput* d)
+      {
+        return det_effort()
+          ? Real(d->synthetic_ticks) / det_ticks_per_sec()
+          : Real(d->running_time);
+      }
       // Sum of the three per-engine wall accumulators, i.e. total node-heur
       // wall so far.  Cheap to recompute from the existing *_secs_ members.
       Real node_heur_wall() const

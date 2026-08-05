@@ -156,6 +156,7 @@ void HEkk::clearEkkDualize() {
 }
 
 void HEkk::clearEkkDualEdgeWeightData() {
+  this->clearCarriedDualEdgeWeights();
   this->dual_edge_weight_.clear();
   this->scattered_dual_edge_weight_.clear();
 }
@@ -357,6 +358,8 @@ void HEkk::invalidateBasis() {
 }
 
 void HEkk::invalidateBasisArtifacts() {
+  // A basis that is being invalidated cannot own carried weights.
+  this->clearCarriedDualEdgeWeights();
   // Invalidate the artifacts of the basis of the simplex LP
   this->status_.has_ar_matrix = false;
   this->status_.has_dual_steepest_edge_weights = false;
@@ -371,6 +374,31 @@ void HEkk::invalidateBasisArtifacts() {
 void HEkk::updateStatus(LpAction action) {
   assert(!this->status_.is_dualized);
   assert(!this->status_.is_permuted);
+  // Any action that changes the constraint matrix changes B, and hence every
+  // dual steepest-edge weight.  Bump the generation so that weights stamped
+  // with an older one are refused (see HighsBasis::scattered_dual_edge_weight).
+  // kNewRows is deliberately absent: appending rows whose logicals are basic
+  // leaves every pre-existing basic variable's weight exactly unchanged (see
+  // HighsBasis::scattered_dual_edge_weight for the block-inverse argument), and
+  // the carried weight vector stays a valid prefix because column indices do
+  // not move.  restoreDualEdgeWeights() supplies the appended rows' weights.
+  // kDelRows DOES bump: deleting a row renumbers every row variable above it,
+  // so the scattered vector would need remapping that is not worth its cost
+  // (row deletions are an order of magnitude rarer than additions here).
+  switch (action) {
+    case LpAction::kNewCols:
+    case LpAction::kDelCols:
+    case LpAction::kDelNonbasicCols:
+    case LpAction::kDelRows:
+    case LpAction::kDelRowsBasisOk:
+    case LpAction::kScale:
+    case LpAction::kScaledCol:
+    case LpAction::kScaledRow:
+      this->matrix_generation_++;
+      break;
+    default:
+      break;
+  }
   switch (action) {
     case LpAction::kScale:
       this->invalidateBasisMatrix();
@@ -1232,6 +1260,9 @@ HighsStatus HEkk::setBasis() {
   // A newly installed basis decouples workDual_ from the computeDual
   // snapshot (the values could coincide on a different LP)
   fresh_dual_basic_index_.clear();
+  // This installs a LOGICAL basis: any weights carried for some earlier
+  // basis are meaningless for it.
+  clearCarriedDualEdgeWeights();
   // The preserved partitioned row-wise matrix follows nonbasicFlag_;
   // a wholesale basis install invalidates its partition (stale
   // partitions crash HighsSparseMatrix::update on the next pivot).
@@ -1368,7 +1399,84 @@ HighsStatus HEkk::setBasis(const HighsBasis& highs_basis) {
     }
   }
   status_.has_basis = true;
+  // basicIndex_ is now built for the installed basis, so any dual
+  // steepest-edge weights this basis carries can be gathered back.
+  restoreDualEdgeWeights(highs_basis);
   return HighsStatus::kOk;
+}
+
+// If highs_basis carries dual steepest-edge weights that were computed for it,
+// and the constraint matrix has not changed since (matrix_generation_), gather
+// them back instead of leaving HEkkDual to recompute the whole set with one
+// BTRAN per row.  The weights are stored scattered by variable index, so the
+// gather below re-keys them onto the basicIndex_ ordering this install just
+// produced -- which is in general NOT the ordering they were computed in.
+//
+// Safety: DSE weights only steer pivot selection.  Wrong weights can cost
+// iterations but cannot make the LP solution wrong, and HEkkDual monitors
+// weight error and falls back to a fresh Devex framework if they prove bad.
+void HEkk::restoreDualEdgeWeights(const HighsBasis& highs_basis) {
+  static const bool enabled = []() {
+    const char* e = std::getenv("HBS_DSE_CARRY");
+    return !e || std::atoi(e) != 0;
+  }();
+  has_carried_dse_ = false;
+  if (!enabled) return;
+  const HighsInt num_row = lp_.num_row_;
+  const HighsInt num_tot = lp_.num_col_ + num_row;
+  if (num_row <= 0) return;
+  if (highs_basis.dse_generation != matrix_generation_) return;
+  // The carried vector may be SHORTER than num_tot if rows have been appended
+  // since it was taken; it is then a prefix covering the pre-append variables,
+  // whose weights the append left untouched.  Anything else is a mismatch.
+  const HighsInt carried =
+      (HighsInt)highs_basis.scattered_dual_edge_weight.size();
+  if (carried > num_tot || carried < lp_.num_col_) return;
+  if (highs_basis.dse_num_col != lp_.num_col_) return;
+  carried_scattered_dse_ = highs_basis.scattered_dual_edge_weight;
+  carried_dse_length_ = carried;
+  carried_dse_generation_ = matrix_generation_;
+  has_carried_dse_ = true;
+}
+
+// Install the weights stashed by restoreDualEdgeWeights(), gathering them onto
+// the CURRENT basicIndex_ ordering.  Returns false if there is nothing usable,
+// in which case the caller must compute the weights the expensive way.
+bool HEkk::consumeCarriedDualEdgeWeights() {
+  if (!has_carried_dse_) return false;
+  // Re-check: the matrix may have changed since the stash was taken.
+  if (carried_dse_generation_ != matrix_generation_) {
+    clearCarriedDualEdgeWeights();
+    return false;
+  }
+  // One-shot: these weights belong to the basis that was installed, so they
+  // must not be reused for a later, different one.
+  has_carried_dse_ = false;
+  const HighsInt num_row = lp_.num_row_;
+  const HighsInt num_tot = lp_.num_col_ + num_row;
+  if (num_row <= 0) return false;
+  if (carried_dse_length_ > num_tot) return false;
+  if ((HighsInt)basis_.basicIndex_.size() < num_row) return false;
+  dual_edge_weight_.resize(num_row);
+  for (HighsInt iRow = 0; iRow < num_row; iRow++) {
+    const HighsInt iVar = basis_.basicIndex_[iRow];
+    if (iVar < 0 || iVar >= num_tot) return false;
+    if (iVar >= carried_dse_length_) {
+      // Logical of a row appended since the weights were taken.  Its exact
+      // weight is ||-a_B B^-1||^2 + 1 >= 1, which cannot be computed here (the
+      // factorisation need not be fresh), so use the lower bound 1 -- the same
+      // value HEkkDual assigns when it starts from a logical basis.
+      dual_edge_weight_[iRow] = 1.0;
+      continue;
+    }
+    const double weight = carried_scattered_dse_[iVar];
+    // A basic variable carrying no weight means this is not the basis the
+    // weights were computed for: refuse the whole set rather than mix them.
+    if (!(weight > 0.0)) return false;
+    dual_edge_weight_[iRow] = weight;
+  }
+  scattered_dual_edge_weight_.resize(num_tot);
+  return true;
 }
 
 void HEkk::addCols(const HighsLp& lp,
@@ -1557,6 +1665,26 @@ HighsBasis HEkk::getHighsBasis(HighsLp& use_lp) const {
       (HighsInt)(build_synthetic_tick_ + total_synthetic_tick_);
   highs_basis.debug_update_count = info_.update_count;
   highs_basis.debug_origin_name = basis_.debug_origin_name;
+  // Carry the dual steepest-edge weights, scattered by variable index so they
+  // survive the basicIndex_ re-ordering that re-installing this basis causes.
+  // Whoever re-installs it checks dse_generation before trusting them.
+  if (status_.has_dual_steepest_edge_weights &&
+      (HighsInt)dual_edge_weight_.size() >= num_row &&
+      (HighsInt)basis_.basicIndex_.size() >= num_row) {
+    highs_basis.scattered_dual_edge_weight.assign(num_col + num_row, 0.0);
+    for (HighsInt iRow = 0; iRow < num_row; iRow++) {
+      const HighsInt iVar = basis_.basicIndex_[iRow];
+      if (iVar < 0 || iVar >= num_col + num_row) {
+        highs_basis.scattered_dual_edge_weight.clear();
+        break;
+      }
+      highs_basis.scattered_dual_edge_weight[iVar] = dual_edge_weight_[iRow];
+    }
+    if (!highs_basis.scattered_dual_edge_weight.empty()) {
+      highs_basis.dse_generation = matrix_generation_;
+      highs_basis.dse_num_col = num_col;
+    }
+  }
   return highs_basis;
 }
 
@@ -2222,8 +2350,11 @@ void HEkk::computeDualSteepestEdgeWeights(const bool initial) {
     analysis_.simplexTimerStart(DseIzClock);
   }
   const HighsInt num_row = lp_.num_row_;
-  HVector row_ep;
-  row_ep.setup(num_row);
+  // Retained buffer (see HEkk.h): this runs once per solve whose weights are
+  // unavailable, so a per-call setup() is pure overhead.  Guard on
+  // array.size(), never on HVectorBase::size.
+  HVector& row_ep = dse_weight_row_ep_;
+  if ((HighsInt)row_ep.array.size() != num_row) row_ep.setup(num_row);
   assert((HighsInt)dual_edge_weight_.size() >= num_row);
   for (HighsInt iRow = 0; iRow < num_row; iRow++)
     dual_edge_weight_[iRow] = computeDualSteepestEdgeWeight(iRow, row_ep);
@@ -3084,9 +3215,17 @@ void HEkk::computePrimal() {
   analysis_.simplexTimerStart(ComputePrimalClock);
   const HighsInt num_row = lp_.num_row_;
   const HighsInt num_col = lp_.num_col_;
-  // Setup a local buffer for the values of basic variables
-  HVector primal_col;
-  primal_col.setup(num_row);
+  // Buffer for the values of basic variables.  Retained across calls rather
+  // than built locally: setup() allocates size*4 ints and a size+6400 char
+  // work array, which on B&B node LPs (a few dozen rows, a handful of simplex
+  // iterations) costs far more than the FTRAN it serves.  clear() restores the
+  // all-zero state that the loop below relies on, so reuse is exact.
+  HVector& primal_col = compute_primal_col_;
+  // NB: test array.size(), not HVectorBase::size -- the latter has no
+  // default member initialiser, so on a retained (never-yet-setup) HVector
+  // it is indeterminate and may compare equal to num_row by chance,
+  // skipping the allocation and leaving the arrays empty.
+  if ((HighsInt)primal_col.array.size() != num_row) primal_col.setup(num_row);
   primal_col.clear();
   for (HighsInt i = 0; i < num_col + num_row; i++) {
     if (basis_.nonbasicFlag_[i] && info_.workValue_[i] != 0) {
@@ -3119,9 +3258,13 @@ void HEkk::computePrimal() {
 
 void HEkk::computeDual() {
   analysis_.simplexTimerStart(ComputeDualClock);
-  // Create a local buffer for the pi vector
-  HVector dual_col;
-  dual_col.setup(lp_.num_row_);
+  // Buffer for the pi vector, retained across calls for the same reason as
+  // compute_primal_col_ (see computePrimal): avoid a per-call setup()
+  // allocation on small, warm-started node LPs.
+  HVector& dual_col = compute_dual_col_;
+  // See computePrimal: guard on array.size(), not the uninitialised size.
+  if ((HighsInt)dual_col.array.size() != lp_.num_row_)
+    dual_col.setup(lp_.num_row_);
   dual_col.clear();
   for (HighsInt iRow = 0; iRow < lp_.num_row_; iRow++) {
     const double value = info_.workCost_[basis_.basicIndex_[iRow]] +
@@ -4150,10 +4293,13 @@ double HEkk::factorSolveError() {
   const HighsSparseMatrix& a_matrix = this->lp_.a_matrix_;
   const vector<HighsInt>& basic_index = this->basis_.basicIndex_;
   const HighsSparseMatrix& ar_matrix = this->ar_matrix_;
-  HVector btran_rhs;
-  HVector ftran_rhs;
-  btran_rhs.setup(num_row);
-  ftran_rhs.setup(num_row);
+  // Reuse the retained scratch buffers, re-establishing their sizes only
+  // when num_row has changed since the last call (see HEkk.h).
+  HVector& btran_rhs = factor_solve_error_btran_rhs_;
+  HVector& ftran_rhs = factor_solve_error_ftran_rhs_;
+  // See computePrimal: guard on array.size(), not the uninitialised size.
+  if ((HighsInt)btran_rhs.array.size() != num_row) btran_rhs.setup(num_row);
+  if ((HighsInt)ftran_rhs.array.size() != num_row) ftran_rhs.setup(num_row);
 
   // Solve for a random solution
   HighsRandom random(1);
@@ -4162,10 +4308,18 @@ double HEkk::factorSolveError() {
   const HighsInt ideal_solution_num_nz = 50;
   HighsInt solution_num_nz = min(ideal_solution_num_nz, (num_row + 1) / 2);
   assert(solution_num_nz > 0);
-  vector<double> solution_value;
-  vector<HighsInt> solution_index;
-  vector<int8_t> solution_nonzero;
-  solution_nonzero.assign(num_row, 0);
+  vector<double>& solution_value = factor_solve_error_solution_value_;
+  vector<HighsInt>& solution_index = factor_solve_error_solution_index_;
+  vector<int8_t>& solution_nonzero = factor_solve_error_solution_nonzero_;
+  solution_value.clear();
+  solution_index.clear();
+  solution_value.reserve(solution_num_nz);
+  solution_index.reserve(solution_num_nz);
+  // Only the <= solution_num_nz entries recorded in solution_index are ever
+  // set, so an all-zero state is restored by clearing just those (below)
+  // rather than re-zeroing all num_row entries here.
+  if ((HighsInt)solution_nonzero.size() != num_row)
+    solution_nonzero.assign(num_row, 0);
   for (;;) {
     HighsInt iRow = random.integer(num_row);
     assert(iRow < num_row);
@@ -4180,11 +4334,10 @@ double HEkk::factorSolveError() {
   }
 
   btran_rhs.clear();
-  vector<double> btran_solution;
-  btran_solution.assign(num_row, 0);
-  for (size_t iX = 0; iX < solution_value.size(); iX++)
-    btran_solution[solution_index[iX]] = solution_value[iX];
-  vector<double> btran_scattered_rhs;
+  // (A btran_solution scatter of solution_value used to be built here; it was
+  // never read -- the btran error below is measured against solution_value
+  // directly -- so it was an allocation and an O(num_row) fill per call.)
+  vector<double>& btran_scattered_rhs = factor_solve_error_scattered_rhs_;
   btran_scattered_rhs.assign(num_col + num_row, 0);
   for (size_t iX = 0; iX < solution_value.size(); iX++) {
     HighsInt iRow = solution_index[iX];
@@ -4219,6 +4372,10 @@ double HEkk::factorSolveError() {
         max(fabs(btran_rhs.array[solution_index[iX]] - solution_value[iX]),
             btran_solution_error);
   double solution_error = max(ftran_solution_error, btran_solution_error);
+  // Restore solution_nonzero to all-zero for the next call, touching only
+  // the entries this call set.
+  for (size_t iX = 0; iX < solution_index.size(); iX++)
+    solution_nonzero[solution_index[iX]] = 0;
   return solution_error;
 }
 
