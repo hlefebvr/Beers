@@ -551,24 +551,51 @@ namespace highs::bilevel
                         options.complementarity_node_cuts())
                       + "  freq 1"
                 : "off");
-        const bool sd_on = env_on("HBS_LAZY_SD", true);
+        // -R and the lazy SD separator are MUTUALLY EXCLUSIVE branches in
+        // solve(): with -R no SD template is installed, so HighsSdProjectedCuts
+        // (all three slicing channels and the OBBT refiner) never fires --
+        // verified by a -R run emitting zero sd-proj/sd-remap lines.  This
+        // banner used to read HBS_LAZY_SD alone and printed
+        // "Strong duality on (root: off, node: on)" on every -R run, which is
+        // simply false: it is the env state, not what runs.  The banner is
+        // printed before the branch is chosen, so it cannot observe the
+        // outcome -- it has to reproduce the same precedence here.
+        const bool vis_on = options.add_initial_vis();
+        const bool sd_env = env_on("HBS_LAZY_SD", true);
+        const bool sd_on  = sd_env && !vis_on;   // -R supersedes the lazy path
         row("Strong duality",
-            onoff(sd_on, sd_on && env_on("HBS_LAZY_SD_ROOTCUTS", false),
-                  sd_on && env_on("HIGHS_SD_PROJ_NODE", true)));
+            !sd_env  ? "off"
+            : vis_on ? "off (superseded by -R's static block)"
+                     : onoff(true, env_on("HBS_LAZY_SD_ROOTCUTS", false),
+                             env_on("HIGHS_SD_PROJ_NODE", true)));
         const bool sd_cut_on = env_on("HBS_SD_CUT", false);
         row("SD analytic M",
             !sd_cut_on ? "off"
             : sd_on    ? "on (inter-fire fingerprint only)"
+            : vis_on   ? "on (no-op: -R supersedes the lazy SD path)"
                        : "on (no-op: HBS_LAZY_SD off)");
+        // HBS_SD_EXACT outranks BOTH of the above where its certificate holds:
+        // solve() skips -R entirely and prints a line saying so. Whether it
+        // fires is a per-instance structural question decided after this
+        // banner, so name the precedence rather than implying the block below
+        // is what will run.
         row("SD exact row",
             env_on("HBS_SD_EXACT", true)
-                ? "on (if certified: binarize leader, drop complementarity)"
+                ? (vis_on ? "on (if certified: supersedes -R, binarize leader,"
+                            " drop complementarity)"
+                          : "on (if certified: binarize leader, drop complementarity)")
                 : "off");
         row("Initial VIs",
-            options.add_initial_vis()
+            vis_on
                 ? (options.first_mccormick_only()  ? "on (first McCormick only)"
                    : options.initial_lambda_bounds() ? "on (initial lambda bounds)"
-                                                     : "on")
+                   : Problem::r_box_bounds()
+                       ? (Problem::r_compl_oes() == 1
+                              ? "on (-R, box bounds, + compl overestimators)"
+                          : Problem::r_compl_oes() == 2
+                              ? "on (-R, box bounds, + violated compl overestimators)"
+                              : "on (-R, box bounds, no OBBT sweep)")
+                       : "on (-R, OBBT bound sweep)")
                 : "off");
 
         std::cout << "Heuristics\n";
