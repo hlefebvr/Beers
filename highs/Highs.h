@@ -1206,6 +1206,15 @@ class Highs {
   HighsStatus setSdTemplate(const HighsLp::HighsSdTemplate& tmpl);
 
   /**
+   * @brief Publish the wall time the bilevel wrapper spent preparing the
+   * model before run() (instance load, reformulation, bilevel presolve, cut
+   * and heuristic setup).  The MIP solving report folds `prep.total` into
+   * its headline Timing figure and prints one sub-line per phase.
+   */
+  HighsStatus setBilevelPrepTime(
+      const HighsLp::HighsBilevelAnnotations::HighsBilevelPrepTime& prep);
+
+  /**
    * @brief Registers a row-based complementarity pair (row, lam_col): the
    * residual of inequality `row` is complementary to dual column `lam_col`.
    * Branching forces the row to equality or fixes lam_col to zero, with no

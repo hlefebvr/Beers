@@ -107,6 +107,26 @@ namespace highs::bilevel
       {
         time_start_ = std::chrono::system_clock::now();
 
+        // Preparation-phase timing.  Everything below until run_native_bnb
+        // happens BEFORE HiGHS starts its MIP clock, so none of it would
+        // show up in the solving report's Timing block.  Collect named
+        // phase durations here and publish them onto the B&B model right
+        // before run_mip; cleanupSolve then folds the total into the
+        // headline Timing figure and prints one sub-line per phase.  The
+        // "instance load" phase (MPS/aux parsing) happened in the Problem
+        // constructor, before solve() -- the problem recorded it for us.
+        std::vector<std::pair<std::string, Real>> prep_phases;
+        prep_phases.emplace_back("instance load",
+                                 problem_.construction_time());
+        auto phase_start = std::chrono::system_clock::now();
+        auto stamp_phase = [&](const char* label) {
+          const auto now = std::chrono::system_clock::now();
+          prep_phases.emplace_back(
+              label,
+              Real(std::chrono::duration<double>(now - phase_start).count()));
+          phase_start = now;
+        };
+
         // Report the full configuration before solving so every log is
         // self-contained for later re-evaluation. Grouped by concern
         // (Model / Search / Cuts / Heuristics / Overrides) for readability.
@@ -127,6 +147,10 @@ namespace highs::bilevel
         // Verbosity (-V) instead controls the AUXILIARY logging -- the PADM /
         // separation / probing LP solves -- which stay silent by default.
         problem_.configure(options.threads(), /*main model output=*/true);
+
+        // KKT build + UL/LL presolve + complementarity registration +
+        // thread-scheduler setup.
+        stamp_phase("reformulation");
 
         // Pre-solve structure info: per-level dimensions + variable types (as
         // relaxed in the solved reformulation), then leader<->follower coupling
@@ -297,6 +321,10 @@ namespace highs::bilevel
                     << (long long) problem_.lambda_derived_count()
                     << " rows with a closed-form lambda bound.\n\n";
 
+        // Slater dual bounds + initial VIs / lazy-SD / auto-SD-probe setup
+        // (whichever of the branches above ran).
+        stamp_phase("cut setup");
+
         // Family-structural strategy-value root cuts (tree/forest
         // consensus interdiction, the bound-tied-at-0 family): strict
         // structural detection, then a Kelley closure of linear minorants
@@ -310,6 +338,10 @@ namespace highs::bilevel
               problem_.add_strategy_value_root_cuts(options.time_limit(),
                                                      options.threads());
         }
+        // Kelley closure with real LP solves, capped at
+        // min(30, max(5, 0.1*TL)) seconds -- the largest single uncounted
+        // block before this timing existed.
+        stamp_phase("strategy-value root cuts");
 
         // Root heuristics (PADM, greedy, LP-point rounding): run after
         // root-node evaluation via the HiGHS user-solution callback,
@@ -332,8 +364,18 @@ namespace highs::bilevel
           padm_opts.node_pattern    = options.padm_node_pattern();
           problem_.setup_root_heuristics(padm_opts);
         }
+        stamp_phase("heuristic setup");
 
-        run_native_bnb(options);
+        // Publish the collected preparation times onto the B&B model (the
+        // total is re-measured from time_start_ so the report figure also
+        // covers whatever fell between the stamps).
+        const Real prep_total =
+          problem_.construction_time() +
+          Real(std::chrono::duration<double>(std::chrono::system_clock::now()
+                                             - time_start_).count());
+        problem_.publish_prep_time(prep_total, std::move(prep_phases));
+
+        run_native_bnb(options, prep_total);
 
         time_end_    = std::chrono::system_clock::now();
         total_time_  = time_end_ - time_start_;
@@ -439,10 +481,6 @@ namespace highs::bilevel
             !sd_cut_on ? "off"
             : sd_on    ? "on (inter-fire fingerprint only)"
                        : "on (no-op: HBS_LAZY_SD off)");
-        row("Leader branching",
-            env_on("HBS_BRANCH_LINKING_FIRST", false)
-                ? "on (if certified)"
-                : "off");
         row("SD exact row",
             env_on("HBS_SD_EXACT", true)
                 ? "on (if certified: binarize leader, drop complementarity)"
@@ -507,9 +545,20 @@ namespace highs::bilevel
       // ------------------------------------------------------------------
 
       void
-      run_native_bnb(const Options& options)
+      run_native_bnb(const Options& options, Real prep_total)
       {
         const Real inf = std::numeric_limits<Real>::infinity();
+
+        // Wall time since process start (constructor + solve so far), for
+        // the Timing line of the synthesized reports below -- HiGHS prints
+        // no bilevel "Solving report" on those paths, so no other timing
+        // reaches the log.
+        auto wall_now = [&] {
+          return problem_.construction_time() +
+                 Real(std::chrono::duration<double>(
+                          std::chrono::system_clock::now() - time_start_)
+                          .count());
+        };
 
         // A bound LP over the primal HPR proved the HPR empty during the -R /
         // McCormick construction.  The HPR relaxes the bilevel-feasible set,
@@ -527,6 +576,8 @@ namespace highs::bilevel
             // (and the user) see a clean "Status Infeasible", not a missing
             // report that reads as a crash. Mirrors the fields HiGHS prints
             // for an infeasible model (Status/Primal/Dual/Gap/Nodes).
+            char tbuf[64];
+            std::snprintf(tbuf, sizeof(tbuf), "%.2f", double(wall_now()));
             std::cout << "\nHigh-point relaxation is empty during initial VI "
                          "construction -> bilevel instance is infeasible.\n"
                          "\nSolving report\n"
@@ -534,19 +585,35 @@ namespace highs::bilevel
                          "  Primal bound      inf\n"
                          "  Dual bound        inf\n"
                          "  Gap               inf\n"
+                         "  Timing            " << tbuf << "\n"
+                         "                    " << tbuf << " (preparation)\n"
                          "  Nodes             0\n";
             return;
           }
 
-        // Whether the KKT model still has complementarity structure. When
-        // ll_presolve fully resolves the lower level (every pair removed --
-        // e.g. glass-sc_50_50: all follower vars duality-fixed, all LL rows
-        // dead), model_ is a plain LP and run_mip's HiGHS solve emits an LP
-        // report, NOT the bilevel "Solving report" -- so we synthesize one
-        // below. Captured BEFORE run_mip, since HiGHS presolve clears pairs.
-        const bool had_pairs = problem_.model_has_pairs();
+        // Whether run_mip will actually solve a MIP (complementarity pairs
+        // OR integer columns -- the SD-exact path binarizes the leader while
+        // dropping the pairs). When ll_presolve fully resolves the lower
+        // level (every pair removed -- e.g. glass-sc_50_50: all follower
+        // vars duality-fixed, all LL rows dead), model_ is a plain LP and
+        // run_mip's HiGHS solve emits an LP report, NOT the bilevel "Solving
+        // report" -- so we synthesize one below. Captured BEFORE run_mip,
+        // since HiGHS presolve clears pairs.
+        const bool solves_as_mip = problem_.model_is_mip();
 
-        MIPSolverExitCode rc = problem_.run_mip(options.time_limit(),
+        // -t bounds TOTAL wall clock: the B&B gets whatever preparation left
+        // over.  (Before 2026-08 the full -t went to the B&B and prep time
+        // came on top, so time-limited runs overshot by the prep cost.)
+        const Real bnb_budget =
+          std::max(Real(0), options.time_limit() - prep_total);
+        // The heuristic wall caps must measure against the SAME reduced
+        // budget: they subtract the HiGHS MIP timer (which starts after
+        // prep) from bnb_time_limit, so leaving the full -t there would let
+        // a root-callback heuristic overshoot the wall-clock contract by up
+        // to its own cap on prep-heavy runs.
+        problem_.set_heuristic_time_budget(bnb_budget);
+
+        MIPSolverExitCode rc = problem_.run_mip(bnb_budget,
                                                        options.branching_rule(),
                                                        options.complementarity_root_cuts()
                                                          || auto_root_cuts_,
@@ -584,11 +651,12 @@ namespace highs::bilevel
           }
 
         // Lower level fully resolved by ll_presolve -> model_ had no
-        // complementarity pairs -> run_mip solved a plain LP and HiGHS did NOT
-        // print the bilevel "Solving report".  Synthesize one (same shape as
-        // the empty-HPR case above) so downstream log parsing and the user see
-        // a clean Status/objective instead of a bare LP dump.
-        if (!had_pairs)
+        // complementarity pairs and no integer columns -> run_mip solved a
+        // plain LP and HiGHS did NOT print the bilevel "Solving report".
+        // Synthesize one (same shape as the empty-HPR case above) so
+        // downstream log parsing and the user see a clean Status/objective
+        // instead of a bare LP dump.
+        if (!solves_as_mip)
           {
             // The MIP dual-bound / node-count accessors are meaningless for a
             // plain-LP solve (return 0 / -1).  At LP optimality the dual bound
@@ -602,11 +670,13 @@ namespace highs::bilevel
             const bool have_obj = status_ == StatusCode::OPTIMAL ||
                                   (status_ == StatusCode::TIME_LIMIT &&
                                    incumbent_ < inf);
-            char pbuf[64], dbuf[64];
+            char pbuf[64], dbuf[64], tbuf[64], qbuf[64];
             std::snprintf(pbuf, sizeof(pbuf), "%.12g",
                           have_obj ? double(incumbent_) : double(inf));
             std::snprintf(dbuf, sizeof(dbuf), "%.12g",
                           have_obj ? double(best_bound_) : double(inf));
+            std::snprintf(tbuf, sizeof(tbuf), "%.2f", double(wall_now()));
+            std::snprintf(qbuf, sizeof(qbuf), "%.2f", double(prep_total));
             std::cout << "\nLower level fully resolved by presolve -> KKT model "
                          "is a plain LP (no complementarity pairs).\n"
                          "\nSolving report\n"
@@ -615,6 +685,8 @@ namespace highs::bilevel
                       << "  Dual bound        " << dbuf << "\n"
                       << "  Gap               "
                       << (status_ == StatusCode::OPTIMAL ? "0%" : "inf") << "\n"
+                      << "  Timing            " << tbuf << "\n"
+                      << "                    " << qbuf << " (preparation)\n"
                       << "  Nodes             " << (long long)nodes_explored_
                       << "\n";
           }

@@ -195,7 +195,17 @@ namespace highs::bilevel
 	    ::highs::bilevel::util::hgs_param(model_1st_, util::SolverIntParam::LP_METHOD, IntValue(3), false);
 	  }
 	::highs::bilevel::util::hgs_param(model_1st_, util::SolverRealParam::TIME_LIMIT, Real(time_limit), false);
-	::highs::bilevel::util::hgs_optimize(model_1st_);
+	// MIP 1st block (imposed certified integrality): no basis/tree to
+	// re-solve warm from, so seed the previous iterate as a MIP start --
+	// see impose_integrality.  An infeasible seed (e.g. cut off by a new
+	// objective cut) is silently discarded by HiGHS, never accepted.
+	::highs::bilevel::util::hgs_optimize(model_1st_,
+					     mip_1st_ ? mip_start_1st_
+						      : RealVector());
+	if (mip_1st_
+	    && ::highs::bilevel::util::hgs_status(model_1st_)
+		 == MIPSolverExitCode::OPTIMAL)
+	  mip_start_1st_ = model_1st_.getSolution().col_value;
 	if (ipm_pending_1st_)
 	  {
 	    ::highs::bilevel::util::hgs_param(model_1st_, util::SolverIntParam::LP_METHOD, IntValue(1), false);
@@ -1060,6 +1070,38 @@ namespace highs::bilevel
       }
 
       /**
+       *  @brief  Impose integrality on an explicit set of 1st-block columns
+       *          (primal-space indices, shared with the KKT model's primal
+       *          block -- both HPRs come from ModelBuilder::hpr(data_)).
+       *
+       *          The caller passes the STRUCTURALLY CERTIFIED set -- e.g.
+       *          only the linking leader columns the KKT model re-binarized
+       *          (enable_sd_exact_mode), which can be strictly smaller than
+       *          the source file's integer columns.  This deliberately
+       *          overrides relaxation_mode_ for exactly these columns and no
+       *          others: blanket source integrality would over-constrain the
+       *          alternation on instances where nothing certifies.  Call
+       *          after build_models(); 1st-block solves become MIPs.
+       *
+       *          Warm-starting changes shape: the LP alternation re-solves
+       *          warm off the basis the Highs instance retains between
+       *          calls, but a MIP solve cannot reuse a basis or a tree --
+       *          each iteration is a fresh branch-and-bound.  solve_1st
+       *          compensates by seeding the PREVIOUS 1st-block point as a
+       *          MIP start (it stays feasible: objective edits do not touch
+       *          feasibility and the trust region is centered on it), so
+       *          every re-solve opens with an incumbent for pruning.
+       */
+      void
+      impose_integrality(const std::vector<Index>& cols)
+      {
+	for (const Index v : cols)
+	  ::highs::bilevel::util::hgs_vtype(model_1st_, v,
+					    ::highs::bilevel::util::hgs_integer());
+	mip_1st_ = mip_1st_ || !cols.empty();
+      }
+
+      /**
        *  @brief  Cumulative deterministic simplex work across both ADM
        *          subproblem solvers.
        *
@@ -1142,6 +1184,10 @@ namespace highs::bilevel
       //@{
       Highs model_1st_;
       Highs model_2nd_;
+      // Certified integrality imposed on the 1st block (impose_integrality):
+      // solves are MIPs; the previous iterate seeds each one as a MIP start.
+      bool mip_1st_ = false;
+      RealVector mip_start_1st_;
       // A working copy of the shared parsed instance.  NOT a re-parse: it is
       // copied once (in memory) from the single InstanceData the host
       // KktReformulation parsed.  A copy (not a shared ref) is required because
