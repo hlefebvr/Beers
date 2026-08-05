@@ -3314,6 +3314,12 @@ HighsStatus Highs::setSdTemplate(const HighsLp::HighsSdTemplate& tmpl) {
   return HighsStatus::kOk;
 }
 
+HighsStatus Highs::setBilevelPrepTime(
+    const HighsLp::HighsBilevelAnnotations::HighsBilevelPrepTime& prep) {
+  model_.lp_.bilevel_.prep_time = prep;
+  return HighsStatus::kOk;
+}
+
 HighsStatus Highs::addComplementarityRowPair(HighsInt row, HighsInt lam_col) {
   if (row < 0 || row >= model_.lp_.num_row_ || lam_col < 0 ||
       lam_col >= model_.lp_.num_col_) {

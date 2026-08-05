@@ -128,11 +128,10 @@ if(BUILD_BILEVEL)
   )
 
   # ---------------------------------------------------------------------------
-  # Strong-duality (SD) bounding work: HBS_SD_CUT / HBS_BRANCH_LINKING_FIRST /
-  # HBS_SD_EXACT (highs/bilevel/core/dual_bound_provider.hpp's
-  # DualBoundProvider interface, wired into highs/bilevel/core/
-  # kkt_reformulation.hpp's setup_lazy_sd_projected / add_exact_sd_row /
-  # enable_leader_branching_if_certified). All three flags run through the
+  # Strong-duality (SD) bounding work: HBS_SD_CUT / HBS_SD_EXACT
+  # (highs/bilevel/core/dual_bound_provider.hpp's DualBoundProvider
+  # interface, wired into highs/bilevel/core/kkt_reformulation.hpp's
+  # setup_lazy_sd_projected / add_exact_sd_row). Both flags run through the
   # single highs-bilevel binary -- no separate reference solver.
   # ---------------------------------------------------------------------------
 
@@ -180,8 +179,8 @@ if(BUILD_BILEVEL)
 
   # Brute force (brief Section 6, test 2): small hand-built synthetic
   # instance (n<=15), enumerate every binary leader assignment, and check
-  # the real B&C solver (both sd_cut+branch_linking_first and the exact
-  # HBS_SD_EXACT row) reproduces the enumerated optimum. Soundness guard
+  # the real B&C solver (both sd_cut and the exact HBS_SD_EXACT row)
+  # reproduces the enumerated optimum. Soundness guard
   # only -- baseline already solves this instance at 0 nodes, so it cannot
   # show the feature helping; see TestSdBruteForce.cpp's SCOPE note and the
   # instance derivation.
@@ -195,12 +194,80 @@ if(BUILD_BILEVEL)
             "${HBS_INSTANCE_ROOT}/synthetic/synth_sdbrute"
             "$<TARGET_FILE:highs-bilevel-bin>"
   )
+  # Same instance with the leader declared CONTINUOUS in the MPS: the
+  # certificate gating HBS_SD_EXACT is purely structural (declared types in
+  # data_ are meaningless under -r lp-lp), so it must fire here too -- this
+  # guards against reintroducing a declared-type check.
+  add_test(
+    NAME hbs_unit_sd_bruteforce_cont
+    COMMAND hbs-test-sd-bruteforce
+            "${HBS_INSTANCE_ROOT}/synthetic/synth_sdbrute_cont"
+            "$<TARGET_FILE:highs-bilevel-bin>"
+  )
+  # Continuous leader + a SECOND, nested integer budget row (sum y <= 2
+  # beside sum y <= 1): laminar unit rows with integral rhs keep the
+  # leader polytope integral, so the certificate must STILL fire -- this
+  # pins the laminar generalization against regressing to a blunt
+  # "exactly one UL row" refusal.
+  add_test(
+    NAME hbs_unit_sd_bruteforce_twobud
+    COMMAND hbs-test-sd-bruteforce
+            "${HBS_INSTANCE_ROOT}/synthetic/synth_sdbrute_twobud"
+            "$<TARGET_FILE:highs-bilevel-bin>"
+  )
+
+  # Negative twins (TestSdCertRefusal.cpp): three near-miss variants of
+  # synth_sdbrute_cont, each violating one leg of the box+integral-
+  # cardinality claim, must make leader_binarization_certified() REFUSE and
+  # the solver reproduce the true (fractional-leader) LP-LP optimum. Each
+  # variant produced a wrong proven-"Optimal" or a false "Infeasible" when
+  # the certificate lacked its guard.
+  add_executable(hbs-test-sd-cert-refusal TestSdCertRefusal.cpp)
+  target_compile_features(hbs-test-sd-cert-refusal PRIVATE cxx_std_17)
+  set_target_properties(hbs-test-sd-cert-refusal PROPERTIES UNITY_BUILD OFF)
+  add_test(
+    NAME hbs_unit_sd_cert_refusal_ulrow
+    COMMAND hbs-test-sd-cert-refusal
+            "${HBS_INSTANCE_ROOT}/synthetic/synth_sdcert_ulrow"
+            "$<TARGET_FILE:highs-bilevel-bin>" "2.5"
+  )
+  add_test(
+    NAME hbs_unit_sd_cert_refusal_fracphi
+    COMMAND hbs-test-sd-cert-refusal
+            "${HBS_INSTANCE_ROOT}/synthetic/synth_sdcert_fracphi"
+            "$<TARGET_FILE:highs-bilevel-bin>" "2.5"
+  )
+  add_test(
+    NAME hbs_unit_sd_cert_refusal_lbbox
+    COMMAND hbs-test-sd-cert-refusal
+            "${HBS_INSTANCE_ROOT}/synthetic/synth_sdcert_lbbox"
+            "$<TARGET_FILE:highs-bilevel-bin>" "2.0"
+  )
+  # mixrow / nonlam pin the two f18d506ec refusal legs no other test
+  # exercises: a UL row mixing a pure-leader column with a linking var
+  # (only-linking-vars leg), and overlapping non-nested supports
+  # {Y1,Y2} / {Y2,Y3} with integer rhs (laminarity leg -- an interval
+  # structure that happens to be TU, so refusal is conservative and both
+  # arms agree on the same optimum of 1).
+  add_test(
+    NAME hbs_unit_sd_cert_refusal_mixrow
+    COMMAND hbs-test-sd-cert-refusal
+            "${HBS_INSTANCE_ROOT}/synthetic/synth_sdcert_mixrow"
+            "$<TARGET_FILE:highs-bilevel-bin>" "1.0"
+  )
+  add_test(
+    NAME hbs_unit_sd_cert_refusal_nonlam
+    COMMAND hbs-test-sd-cert-refusal
+            "${HBS_INSTANCE_ROOT}/synthetic/synth_sdcert_nonlam"
+            "$<TARGET_FILE:highs-bilevel-bin>" "1.0"
+  )
 
   # ---------------------------------------------------------------------------
-  # Regression: flags off => identical to today. Explicitly re-asserts the
-  # SD-bounding flags' defaults across the existing vendored instance subset
-  # (no new instances needed) so a future default-flip cannot silently
-  # change behavior without this test catching it.
+  # Regression: SD-bounding flags pinned OFF => the pre-SD behavior stays
+  # reproducible across the existing vendored instance subset (no new
+  # instances needed). NOT the defaults (HBS_SD_EXACT defaults ON): this
+  # guards the =0 escape hatch, so a change to the flag-off path cannot
+  # slip through while attention is on the flag-on path.
   # ---------------------------------------------------------------------------
   macro(add_hbs_test_sdoff TEST_NAME INSTANCE_RELPATH TIME_LIMIT)
     _hbs_test("${TEST_NAME}" "${INSTANCE_RELPATH}" ${TIME_LIMIT} "_sdoff")
@@ -212,7 +279,7 @@ if(BUILD_BILEVEL)
     hbs_T1-6-2_sdoff_highs_bnb
     hbs_hp1.dat-100_sdoff_highs_bnb
     hbs_interdiction55-10_sdoff_highs_bnb
-    PROPERTIES ENVIRONMENT "HBS_SD_CUT=0;HBS_BRANCH_LINKING_FIRST=0;HBS_SD_EXACT=0"
+    PROPERTIES ENVIRONMENT "HBS_SD_CUT=0;HBS_SD_EXACT=0"
   )
 
   # ---------------------------------------------------------------------------

@@ -60,6 +60,7 @@
 #include <bilevel/core/strategy_cuts.hpp>
 #include <bilevel/core/dual_bound_provider.hpp>
 #include <bilevel/core/lambda_bound_derivation.hpp>
+#include <bilevel/core/lambda_bound_oracle.hpp>
 #include <bilevel/core/bilevel_greedy.hpp>
 #include <bilevel/core/bilevel_rounding.hpp>
 #include <bilevel/core/bilevel_fj.hpp>
@@ -724,11 +725,17 @@ namespace highs::bilevel
         , heur_root_done_(false)
         , relaxation_mode_(relaxation_mode)
       {
+        // Construction (dominated by parsing the MPS/aux pair) happens before
+        // the solver's own clock starts; record it so solve() can charge it
+        // to the "instance load" preparation phase.
+        const auto t0 = std::chrono::steady_clock::now();
         ::highs::bilevel::util::hgs_init(model_);
         ::highs::bilevel::util::hgs_init(separation_model_);
         ::highs::bilevel::util::hgs_init(sep_dual_model_);
         InstanceLoader loader(mps_filename, aux_filename);
         data_ = loader.get_instance_data();
+        construction_time_ = std::chrono::duration<double>(
+            std::chrono::steady_clock::now() - t0).count();
       }
 
       ~KktReformulation()
@@ -790,23 +797,19 @@ namespace highs::bilevel
         // commit above may already be stronger on a given column.
         // HBS_LAMBDA_DERIVED=0 disables.
         derive_and_apply_lambda_bounds();
-        // HBS_BRANCH_LINKING_FIRST=1 (default off, strict certificate gate):
-        // re-binarize the linking leader columns so HighsSearch's existing
-        // integer-first branching order tries them before falling back to
-        // complementarity-pair branching.
-        enable_leader_branching_if_certified();
-        // HBS_SD_EXACT=1 (default off, strict certificate gate): add the
-        // exact SD row and binarize the leader (regardless of
-        // HBS_BRANCH_LINKING_FIRST); add_complementarity_slacks() checks
-        // sd_exact_mode_ and skips registration entirely when this fired.
+        // HBS_SD_EXACT (default on, strict certificate gate): when the
+        // STRUCTURE certifies the linking leader vars are implied binary,
+        // add the exact SD row, re-declare the linking vars (only) as
+        // binary, and drop ALL complementarities --
+        // add_complementarity_slacks() checks sd_exact_mode_ and skips
+        // registration entirely when this fired.
         enable_sd_exact_mode();
       }
 
       // Memoized structural-fingerprint accessor: gated_network::detect() is
       // not free (scans the LL block), so compute it once per instance and
-      // share it across enable_leader_branching_if_certified(),
-      // enable_sd_exact_mode(), and setup_lazy_sd_projected()'s HBS_SD_CUT
-      // wiring.
+      // share it across enable_sd_exact_mode() and setup_lazy_sd_projected()'s
+      // HBS_SD_CUT wiring.
       const gated_network::Consensus&
       consensus()
       {
@@ -824,8 +827,10 @@ namespace highs::bilevel
       // load-bearing (inter-fire, assignment-interdiction and
       // generalized-interdiction each violate exactly one and are correctly
       // declined).
-      // Closed-form upper bound on lambda_r from
-      // derive_and_apply_lambda_bounds(), or -1 if the rule declined that row.
+      // Tightest certified upper bound on lambda_r, or -1 when NO source
+      // certifies one (see the two-source note on the accessor below -- this
+      // is no longer the closed form alone, and -1 no longer means "the
+      // closed-form rule declined this row").
       // Where this is >= 0 the lambda-OBBT LP (max lambda_r over the
       // dual-feasibility relaxation) is REDUNDANT: measured across every
       // family where the rule fires -- multidimensional-knapsack 100/100,
@@ -836,26 +841,92 @@ namespace highs::bilevel
       // the number we already hold, at one full solve per row. So the call
       // sites take this value and skip. Per-row, never per-family: OBBT still
       // runs wherever the rule declined, where it may well be tighter.
+      // Two sources, and BOTH are needed -- neither dominates the other.
+      //
+      // * The oracle knows every certified mechanism, including a structural
+      //   provider that registers late (enable_sd_exact_mode runs AFTER
+      //   derive_and_apply_lambda_bounds). It does NOT know what the model
+      //   already proves by other means.
+      // * The live column ub is the EFFECTIVE bound: the accumulated min of
+      //   every mechanism that COMMITTED, so where ll_presolve's dual-side
+      //   zeroing or the FBBT commit was stronger (a dead row pins the ub to
+      //   0) it holds that smaller value. It does not reflect a source that
+      //   registered without committing -- which is exactly the window where
+      //   a certified provider is followed by `!spec.ok`.
+      //
+      // The -1 sentinel must stay tied to the ORACLE, not to the column: a
+      // row no source certifies carries ub = +inf, and returning that would
+      // make callers skip their OBBT LP and take a vacuous McCormick box
+      // instead of computing a real bound.
       Real
       derived_lambda_ub(Index r) const
       {
-        if (r < 0 || r >= (Index) lambda_derived_ub_.size()) return Real(-1);
-        return Real(lambda_derived_ub_[r]);
+        const double o = lambda_oracle_.ub((int) r);
+        if (o < 0.0) return Real(-1);
+        const Index col = first_dual_var_idx_ + r;
+        if (col < 0 || col >= (Index) ::highs::bilevel::util::hgs_num_vars(model_))
+          return Real(o);
+        return std::min(Real(o), ::highs::bilevel::util::hgs_ub(model_, col));
+      }
+
+      // Would enable_sd_exact_mode() fire? Answers the gate chain WITHOUT
+      // building anything, so derive_and_apply_lambda_bounds() can decide
+      // whether the closed form is MANDATORY on this instance (see
+      // lambda_bound_oracle.hpp: sd_exact McCormicks lambda*x with M as the
+      // big-M coefficient and leaves compl_pairs_ empty, so a looser M is
+      // strictly worse there and the discretionary flag must not suppress it).
+      //
+      // Deliberately stops one gate SHORT of enable_sd_exact_mode(): it does
+      // not run build_sd_row_spec(). Erring towards "mandatory" only ever
+      // applies a valid bound the model would have taken anyway at
+      // HBS_LAMBDA_DERIVED's default, and skipping the spec build keeps this
+      // predicate free of the completeness scan.
+      //
+      // ONLY CALLED WHEN THE FLAG IS OFF, but NOT for the reason you might
+      // assume. consensus() memoizes a scan of model_, so calling it earlier
+      // looks like it would move the snapshot the fingerprint is taken from
+      // -- it does not: gated_network::detect() reads only PRIMAL column
+      // bounds (leader/node/gate columns), while derive_and_apply_lambda_
+      // bounds() writes only DUAL columns (first_dual_var_idx_ + r). The
+      // fingerprint is invariant to the derivation either way.
+      //
+      // The gate is kept because it is cheap and avoids perturbing a memoized
+      // scan for no benefit on the default path. consensus()'s real first
+      // site is enable_sd_exact_mode().
+      bool
+      sd_exact_gates_pass()
+      {
+        const char* e = std::getenv("HBS_SD_EXACT");
+        if (e && std::atoi(e) == 0) return false;
+        if (!leader_binarization_certified()) return false;
+        if (!data_.zero_sum_interdiction_certificate().ok) return false;
+        // == select_reachability_provider(consensus())->certified(), and also
+        // == select_capacity_provider(...)->certified() for any usable Z.
+        return consensus().ok;
       }
 
       void
       derive_and_apply_lambda_bounds()
       {
+        // DISCRETIONARY off-switch, with the MANDATORY override: where the
+        // structural certificate chain fires there is no harm channel for a
+        // tighter lambda bound, so the flag does not reach those instances.
         if (const char* e = std::getenv("HBS_LAMBDA_DERIVED"))
-          if (std::atoi(e) == 0) return;
-        const auto res = lambda_bounds::derive(data_);
-        lambda_derived_ub_ = res.bound;   // retained so the lambda-OBBT
-                                         // call sites can skip their LP
+          if (std::atoi(e) == 0 && !sd_exact_gates_pass()) return;
+        auto closed_form =
+            std::make_shared<core::ClosedFormLambdaProvider>(data_);
+        lambda_oracle_.add(closed_form);
+        const auto& res = closed_form->result();
         Count applied = 0;
         Real tightest = ::highs::bilevel::util::hgs_infinity();
         for (Index r = 0; r < (Index) res.bound.size(); ++r)
           {
-            const double Mv = res.bound[r];
+            // Single entry point: the tightest bound ANY certified source
+            // has for this row. Only the closed form is registered at this
+            // point in build_model(); a structural provider registers later
+            // (enable_sd_exact_mode) and reaches the same columns through
+            // add_exact_sd_row's own oracle query.
+            const double Mv = lambda_oracle_.ub((int) r);
             if (Mv < 0.0) continue;
             const Index col = first_dual_var_idx_ + r;
             if (::highs::bilevel::util::hgs_ub(model_, col) > Real(Mv))
@@ -866,18 +937,6 @@ namespace highs::bilevel
               }
           }
         if (applied > 0) ::highs::bilevel::util::hgs_update(model_);
-        // Retain the EFFECTIVE bound, not the raw derived one. The loop above
-        // only tightens, so where ll_presolve's dual-side zeroing or the FBBT
-        // commit was already stronger (a dead row pins the ub to 0) the column
-        // keeps that smaller value. The skipped OBBT LP is solved over
-        // sep_dual_model_, which mirrors these column bounds, so it would have
-        // returned the SMALLER of the two -- reporting the raw derived value to
-        // derived_lambda_ub() would silently hand the McCormick envelope a
-        // weaker bound than the model already proves.
-        for (Index r = 0; r < (Index) lambda_derived_ub_.size(); ++r)
-          if (lambda_derived_ub_[r] >= 0.0)
-            lambda_derived_ub_[r] =
-                double(::highs::bilevel::util::hgs_ub(model_, first_dual_var_idx_ + r));
         lambda_derived_count_ = res.derived;
         if (res.derived > 0 || applied > 0)
           std::cout << "[lambda-derived] coupled rows " << res.coupled_rows
@@ -889,15 +948,20 @@ namespace highs::bilevel
       }
 
       // ---------------------------------------------------------------------
-      // HBS_SD_EXACT (default off, strict certificate gate): add the exact
+      // HBS_SD_EXACT (default on, strict certificate gate): add the exact
       // strong-duality row directly to the existing KKT model instead of
       // running a separate dual-only reference model -- see
       // check/bilevel/TestSdBound.cpp for the strong-duality/McCormick
       // validity check this relies on. Requires, in order:
-      //   - leader_binarization_certified(): linking vars are already binary
-      //     in the source instance, the structural fingerprint matched, and
-      //     the leader's own cardinality budget Phi <= n (vertex-certifying
-      //     for the budget polytope).
+      //   - leader_binarization_certified(): the structural fingerprint
+      //     matched and the leader's own cardinality budget Phi <= n
+      //     (vertex-certifying for the budget polytope), i.e. the STRUCTURE
+      //     proves the linking vars are implied binary. Declared types in
+      //     data_ are deliberately NOT consulted: under -r lp-lp only
+      //     model_ is relaxed while data_ keeps the source declarations, so
+      //     they say nothing about the relaxation actually solved -- and a
+      //     genuinely continuous source instance can still be implied
+      //     binary. Structure is the only sound certificate.
       //   - data_.zero_sum_interdiction_certificate().ok: the leader's own
       //     objective genuinely correlates with minimizing the follower's
       //     value (independent of the structural fingerprint, which says
@@ -938,12 +1002,17 @@ namespace highs::bilevel
         double capbound_Z = -1.0;
         if (const char* z = std::getenv("HBS_SD_CAPBOUND"))
           capbound_Z = std::atof(z);
-        auto provider =
+        std::shared_ptr<const ::highs::bilevel::core::DualBoundProvider>
+          provider =
             capbound_Z > 0.0
               ? ::highs::bilevel::core::select_capacity_provider(consensus(),
                                                                  capbound_Z)
               : ::highs::bilevel::core::select_reachability_provider(consensus());
         if (!provider->certified()) return;
+        // Register the structural source with the single oracle, so the
+        // column bounds add_exact_sd_row commits are the min over BOTH
+        // mechanisms rather than the structural one alone.
+        lambda_oracle_.add(provider);
         if (capbound_Z > 0.0)
           std::cout << "[sd-capbound] capacity bound active at Z=" << capbound_Z
                     << "\n";
@@ -953,6 +1022,10 @@ namespace highs::bilevel
         publish_capbound_links(consensus());
         binarize_linking_vars();
         sd_exact_mode_ = true;
+        std::cout << "[sd-exact] structural certificate fired: "
+                  << data_.num_linking_variables
+                  << " linking vars implied binary (binarized), "
+                     "complementarity dropped\n";
       }
 
       // Publish the per-link data the LAZY capacity-bound separator needs
@@ -962,7 +1035,7 @@ namespace highs::bilevel
       // row, which is what makes this work WITHOUT knowing an incumbent at
       // build time (the limitation of the eager HBS_SD_CAPBOUND knob).
       //
-      // HBS_SD_CAPBOUND_LAZY=1 enables; default off until measured.
+      // HBS_SD_CAPBOUND_LAZY=0 disables; default on (see below).
       void
       publish_capbound_links(const gated_network::Consensus& S)
       {
@@ -1050,73 +1123,176 @@ namespace highs::bilevel
       // Whether HBS_SD_EXACT fired for this instance.
       bool sd_exact_mode() const { return sd_exact_mode_; }
 
-      // ---------------------------------------------------------------------
-      // HBS_BRANCH_LINKING_FIRST (default off): re-declare the linking
-      // leader columns as binary so HiGHS's existing "integer column
-      // branches before complementarity pairs" rule (HighsSearch.cpp:
-      // complementarity branching only fires when
-      // currnode.branchingdecision.column == -1) makes them the primary
-      // branching target. At binary y the McCormick envelope fed by
-      // HBS_SD_CUT is exact, so the SD bound alone certifies follower
-      // optimality and complementarity branching becomes a fallback rather
-      // than the primary mechanism -- see brief Stage B.
+      // Certificate that binarizing the linking leader vars is sound
+      // (HBS_SD_EXACT gates on this; the structure report reuses it as its
+      // budget_polytope_integral input). The implied-binary theorem needs
+      // the leader polytope PROJECTED TO THE LINKING VARS to be INTEGRAL;
+      // the class certified here is box + a laminar family of
+      // unit-coefficient cardinality rows with integral rhs (nested
+      // budgets included), totally unimodular, hence integral vertices.
+      // Beyond the gated-network fingerprint this checks every leg of
+      // that claim: coverage, exact [0,1] boxes, the laminar/unit/
+      // integral-rhs shape of every UL row touching a linking var, and
+      // Phi integral with Phi <= n (the linear-leader-objective leg lives
+      // in zero_sum_interdiction_certificate(), which refuses quadratic
+      // objective blocks). Each guard has a concrete counterexample (adversarial
+      // review, 2026-08-04, see check/bilevel/TestSdCertRefusal.cpp): a
+      // second UL row `sum y <= 0.5`, a fractional Phi = 0.5, and a
+      // linking box [0.4, 1] each let the old check fire and produce a
+      // wrong proven-"Optimal" or a false "Infeasible" on the default
+      // path.
       //
-      // Gated strictly on the inter-fire structural certificate
-      // (consensus().ok): the phi(y)-concavity argument that justifies
-      // branching directly on y is proven for that specific structure, not
-      // for "linking vars happen to be binary" alone. Also guards budget
-      // saturation (sum y = Phi is a valid vertex-certifying assumption only
-      // for Phi <= n).
-      //
-      // Complementarity branching is never disabled: add_complementarity_slacks()
-      // and its pair registration run unchanged regardless of this flag; when
-      // the flag is off or the gate fails, zero columns are touched here, so
-      // behavior is bit-for-bit identical to today.
-      // ---------------------------------------------------------------------
-      void
-      enable_leader_branching_if_certified()
-      {
-        const char* e = std::getenv("HBS_BRANCH_LINKING_FIRST");
-        if (!e || std::atoi(e) == 0) return;
-        if (!leader_binarization_certified()) return;
-        binarize_linking_vars();
-      }
-
-      // Shared certificate check (Stage B and HBS_SD_EXACT both gate on
-      // this): linking vars must already be declared binary in the source
-      // instance, the gated-network structural fingerprint must match, and
-      // the leader budget must not exceed n (Phi <= n, a valid vertex-
-      // certifying assumption for the budget polytope).
+      // PURELY STRUCTURAL, by design. The declared variable types in data_
+      // are never consulted: -r lp-lp relaxes integrality only in model_
+      // (relax_all_vars()), leaving data_'s declarations as whatever the
+      // source file said -- meaningless for the relaxation actually solved
+      // -- and an instance whose linking vars are declared continuous can
+      // still be implied binary. Structure is the only sound way to
+      // certify implied binariness.
       bool
       leader_binarization_certified()
       {
-        if (data_.num_linking_variables == 0 ||
-            data_.link_num_binary_vars != data_.num_linking_variables)
-          return false;
-
         const auto& S = consensus();
-        if (S.ok)
+        if (!S.ok) return false;
+        const Real eps = Real(1e-9);
+
+        // Coverage: the certificate must speak for every column
+        // binarize_linking_vars() will touch. A linking var that is no
+        // node's cap partner (a_v + y <= 1 against an a_v in [0,1]) is
+        // invisible to the fingerprint, so nothing proves it binary at
+        // the vertex -- refuse rather than binarize it uncertified.
+        // (With full coverage, find_leader_budget_row's `want` below is
+        // exactly the linking set, so the Phi row prices ALL of them.)
+        std::set<Index> cap_partners;
+        for (std::size_t v = 0; v < S.node_y.size(); ++v)
+          if (S.node_cap_row[v] >= 0 && S.node_y[v] >= 0)
+            cap_partners.insert(Index(S.node_y[v]));
+        std::set<Index> linking(data_.linking_vars_idxs.begin(),
+                                data_.linking_vars_idxs.end());
+        for (Index y : linking)
+          if (!cap_partners.count(y)) return false;
+
+        // Exact [0,1] boxes. detect()'s cap-partner check only requires
+        // the box to sit INSIDE [-eps, 1+eps] (that is all the strategy-
+        // cut shield argument needs), so a linking var with box [0.4, 1]
+        // reaches here -- and nothing about such a var is implied binary;
+        // binarizing it manufactures bounds like [1, 0.4] and a false
+        // "Infeasible". The vertex argument needs lb == 0 and ub == 1
+        // exactly. Read from model_, the snapshot detect() fingerprinted.
+        for (Index y : linking)
           {
-            // Phi <= n guard: Phi is the LEADER's own cardinality budget
-            // (sum y <= Phi, a UL row), found via find_leader_budget_row --
-            // NOT Consensus::budget, which is floor(gate budget rhs), i.e.
-            // the FOLLOWER's own resource budget (Lambda). These are
-            // unrelated quantities that happen to look similar; using the
-            // wrong one here was a latent bug (masked in every tested
-            // instance because Lambda is always small relative to
-            // num_linking_variables, so the guard trivially passed either
-            // way).
-            const double Phi = gated_network::find_leader_budget_row(data_, S);
-            return Phi >= 0.0 && Phi <= data_.num_linking_variables;
+            if (std::abs(::highs::bilevel::util::hgs_lb(model_, y)) > eps)
+              return false;
+            if (std::abs(::highs::bilevel::util::hgs_ub(model_, y) - Real(1)) > eps)
+              return false;
           }
 
-        return false;
+        // Leader-polytope integrality over the WHOLE UL block on the
+        // linking vars, not just the one budget row: any touching row can
+        // cut the box+cardinality polytope and make every attainable
+        // vertex fractional (a second `sum y <= 0.5` beside `sum y <= 1`
+        // does exactly that -- binarizing then cuts off the true optimum
+        // while still reporting "Optimal"). But refusing on the mere
+        // EXISTENCE of further rows would be too blunt: nested integer
+        // budgets (`sum y <= 1` and `sum y <= 2`, or a global budget plus
+        // per-region budgets) keep every vertex integral. The sufficient
+        // class certified here is totally unimodular by the standard
+        // laminar-family argument, so with integral rhs the polytope's
+        // vertices are integral: every UL row touching a linking var must
+        //   * carry ONLY linking vars (a row mixing linking with
+        //     pure-leader or follower columns couples y to coordinates
+        //     whose vertex values need not be integral in y),
+        //   * have unit-magnitude, uniform-sign coefficients,
+        //   * have an integral rhs (this is what `sum y <= 0.5` fails),
+        // and the row supports must form a LAMINAR family (pairwise
+        // nested or disjoint). Overlapping non-nested supports may still
+        // be TU (interval matrices), but laminar is the class we can
+        // certify cheaply -- refusing there is conservative, never wrong.
+        //
+        // Coefficient and rhs checks are EXACT (==), not eps-tolerant, on
+        // purpose. data_.A/data_.a come straight from the MPS parse and
+        // no presolve rewrites them, so genuine unit rows compare exactly;
+        // an eps window would instead admit rows perturbed by up to
+        // nnz*eps in aggregate, and once that outgrows HiGHS's MIP
+        // feasibility tolerance (1e-6 -- reachable around 1000 nonzeros
+        // at a 1e-9 eps) a binding budget row silently loses one
+        // interdiction unit while still reporting "Optimal". Refusing the
+        // perturbed row costs only the sd-exact speedup. (The [0,1] box
+        // check above keeps its eps: an integer-typed column's bounds are
+        // rounded at the MIP feasibility tolerance, which absorbs a 1e-9
+        // perturbation instead of accumulating it.)
+        {
+          std::map<Index, std::set<Index>> support;
+          std::map<Index, Real> row_sign;
+          for (Count p = 0; p < data_.A.num_nonzeros(); ++p)
+            if (data_.A.value(p) != Real(0) && linking.count(data_.A.col(p)))
+              support[data_.A.row(p)];  // mark as touching
+          for (Count p = 0; p < data_.A.num_nonzeros(); ++p)
+            {
+              const Real v = data_.A.value(p);
+              if (v == Real(0)) continue;
+              auto it = support.find(data_.A.row(p));
+              if (it == support.end()) continue;
+              // only linking vars, unit magnitude (exact), uniform sign
+              if (!linking.count(data_.A.col(p))) return false;
+              if (std::abs(v) != Real(1)) return false;
+              Real& s = row_sign[it->first];
+              if (s == Real(0)) s = (v > Real(0)) ? Real(1) : Real(-1);
+              else if (s * v < Real(0)) return false;
+              it->second.insert(data_.A.col(p));
+            }
+            // no follower vars in a touching row (B is UL x follower; the
+            // zero-sum certificate checks B empty globally, but this
+            // certificate must stand on its own for report_structure)
+          for (Count p = 0; p < data_.B.num_nonzeros(); ++p)
+            if (data_.B.value(p) != Real(0) && support.count(data_.B.row(p)))
+              return false;
+          // exactly integral rhs per touching row (missing sparse entry = 0)
+          std::map<Index, Real> rhs;
+          for (Count p = 0; p < data_.a.num_nonzeros(); ++p)
+            rhs[data_.a.index(p)] = data_.a.value(p);
+          for (const auto& kv : support)
+            {
+              const auto it = rhs.find(kv.first);
+              const Real b = (it == rhs.end()) ? Real(0) : it->second;
+              if (b != std::round(b)) return false;
+            }
+          // laminar supports: pairwise disjoint or nested
+          for (auto i = support.begin(); i != support.end(); ++i)
+            for (auto j = std::next(i); j != support.end(); ++j)
+              {
+                const std::set<Index>& a = i->second;
+                const std::set<Index>& b = j->second;
+                const std::set<Index>& small = a.size() <= b.size() ? a : b;
+                const std::set<Index>& big   = a.size() <= b.size() ? b : a;
+                Count inside = 0;
+                for (Index c : small) inside += Count(big.count(c));
+                if (inside != 0 && inside != Count(small.size()))
+                  return false;
+              }
+        }
+
+        // Phi guards: Phi is the LEADER's own cardinality budget
+        // (sum y <= Phi, a UL row), found via find_leader_budget_row --
+        // NOT Consensus::budget, which is floor(gate budget rhs), i.e.
+        // the FOLLOWER's own resource budget (Lambda). These are
+        // unrelated quantities that happen to look similar; using the
+        // wrong one here was a latent bug (masked in every tested
+        // instance because Lambda is always small relative to
+        // num_linking_variables, so the guard trivially passed either
+        // way). Phi must be INTEGRAL ({0<=y<=1, sum y <= 0.5} has
+        // vertices like (0.5,0,0)) and Phi <= n (vertex-certifying for
+        // the budget polytope).
+        const double Phi = gated_network::find_leader_budget_row(data_, S);
+        if (Phi < 0.0) return false;
+        if (Phi != std::round(Phi)) return false;
+        return Phi <= data_.num_linking_variables;
       }
 
-      // Re-declare the linking leader columns as binary. Shared by
-      // enable_leader_branching_if_certified() (Stage B) and HBS_SD_EXACT
-      // (which requires a binary leader for its dropped-complementarity
-      // soundness argument -- see add_exact_sd_row()'s docs).
+      // Re-declare the linking leader columns (only) as binary. Called by
+      // enable_sd_exact_mode(), which requires a binary leader for its
+      // dropped-complementarity soundness argument -- see
+      // add_exact_sd_row()'s docs.
       void
       binarize_linking_vars()
       {
@@ -1226,7 +1402,7 @@ namespace highs::bilevel
       }
 
       // ---------------------------------------------------------------------
-      // HBS_SD_EXACT (default off, strict certificate gate): add the exact
+      // HBS_SD_EXACT (default on, strict certificate gate): add the exact
       // strong-duality row directly to the existing KKT model -- brief
       // Stage A, implemented as an actual persistent row (not fed into the
       // lazy separator, unlike HBS_SD_CUT). The model already has the
@@ -1302,15 +1478,25 @@ namespace highs::bilevel
             const double Mv = provider.M(rt.row);
             if (Mv < 0.0) continue;  // no certified bound for this row
 
-            // h_r <= M_r (load-bearing dual bound, see docs above). TIGHTEN
+            // h_r <= M (load-bearing dual bound, see docs above). TIGHTEN
             // ONLY: ll_presolve's dual-side zeroing and lambda_fbbt_commit
             // may already have committed a smaller ub on this column, and
-            // overwriting would silently discard a proven bound. The
-            // McCormick coefficient stays M_r, which remains exact for any
-            // h_r <= M_r -- a tighter column bound only shrinks the domain
-            // the envelope has to be exact over.
-            if (::highs::bilevel::util::hgs_ub(model_, h_col) > Real(Mv))
-              ::highs::bilevel::util::hgs_ub(model_, h_col, Real(Mv));
+            // overwriting would silently discard a proven bound.
+            //
+            // The COLUMN bound comes from the oracle (min over every
+            // certified source -- structural and closed form); the McCORMICK
+            // COEFFICIENT above stays this provider's own M_r. They are not
+            // interchangeable: the envelope's exactness argument is stated
+            // for the M it was built with, so swapping in a different number
+            // there would change the row, not just a bound. A tighter column
+            // bound only shrinks the domain the envelope must be exact over,
+            // which is always safe.
+            const double Mcol = [&] {
+              const double o = lambda_oracle_.ub((int) rt.row);
+              return (o >= 0.0 && o < Mv) ? o : Mv;
+            }();
+            if (::highs::bilevel::util::hgs_ub(model_, h_col) > Real(Mcol))
+              ::highs::bilevel::util::hgs_ub(model_, h_col, Real(Mcol));
 
             // u_r column
             ::highs::bilevel::util::hgs_add_var(
@@ -1650,6 +1836,36 @@ namespace highs::bilevel
       Real         mip_obj_val()    const { return ::highs::bilevel::util::hgs_obj_val(model_); }
       Real         mip_dual_bound() const { return ::highs::bilevel::util::hgs_mip_dual_bound(model_); }
       int64_t      mip_node_count() const { return ::highs::bilevel::util::hgs_mip_node_count(model_); }
+
+      Real construction_time() const { return Real(construction_time_); }
+
+      // Re-base the heuristic wall budgets on the REDUCED B&B budget (-t
+      // minus preparation).  padm_opts_.bnb_time_limit is captured at
+      // setup_root_heuristics time -- before prep_total exists -- and every
+      // heuristic cap of the form bnb_time_limit - running_time measures
+      // against the HiGHS MIP timer, which only starts after prep; left
+      // unadjusted, a prep-heavy run lets a root-callback heuristic
+      // overshoot the -t contract by up to its own cap (review finding).
+      // Call right before run_mip, alongside publish_prep_time.
+      void set_heuristic_time_budget(Real bnb_budget)
+      {
+        padm_opts_.bnb_time_limit = bnb_budget;
+      }
+
+      // Publish the preparation wall time (total + named phases) onto the
+      // B&B model so HighsMipSolver::cleanupSolve folds it into the solving
+      // report's Timing block.  Call once, right before run_mip.
+      void
+      publish_prep_time(Real total,
+                        std::vector<std::pair<std::string, Real>> phases)
+      {
+        HighsLp::HighsBilevelAnnotations::HighsBilevelPrepTime prep;
+        prep.total = double(total);
+        prep.phases.reserve(phases.size());
+        for (auto& p : phases)
+          prep.phases.emplace_back(std::move(p.first), double(p.second));
+        model_.setBilevelPrepTime(prep);
+      }
 
       // Accessors for debugging
       const std::vector<ComplPair>& compl_pairs() const { return compl_pairs_; }
@@ -3873,6 +4089,21 @@ namespace highs::bilevel
                !lp.bilevel_.row_pairs.empty();
       }
 
+      // True iff run_mip will solve model_ as a MIP and hence HiGHS itself
+      // prints the bilevel "Solving report": complementarity pairs OR integer
+      // columns.  The latter matters on the HBS_SD_EXACT path, which
+      // binarizes the leader and drops the pairs -- pairs-only detection
+      // wrongly classified that as "plain LP" and appended a second,
+      // contradictory synthesized report after the real one.
+      bool model_is_mip() const
+      {
+        if (model_has_pairs()) return true;
+        const HighsLp& lp = model_.getLp();
+        for (const HighsVarType vt : lp.integrality_)
+          if (vt != HighsVarType::kContinuous) return true;
+        return false;
+      }
+
       Count num_qnzs()       const { return ::highs::bilevel::util::hgs_num_qnzs(model_); }
       Real  best_bound()     const { return Real(0.0); } // unused
       Real  obj_val()        const { return ::highs::bilevel::util::hgs_obj_val(model_); }
@@ -4802,6 +5033,44 @@ namespace highs::bilevel
       using GreedyHeuristic =
         greedy::BilevelGreedy<InstanceData>;
 
+      // The primal columns the B&B model carries as INTEGER after build --
+      // exactly the structurally certified set (enable_sd_exact_mode's
+      // binarize_linking_vars today, MIP-LP's integer upper level later),
+      // which can be strictly smaller than the source file's integer
+      // columns (e.g. only the LINKING leader vars certify, not the whole
+      // leader).  model_ is the single source of truth here; reading source
+      // integrality off data_ instead would over-constrain the heuristics
+      // on instances where nothing certifies.
+      std::vector<Index>
+      certified_integer_primal_cols() const
+      {
+        std::vector<Index> cols;
+        const HighsLp& lp = model_.getLp();
+        for (Index j = 0; j < Index(lp.integrality_.size()) &&
+                          j < data_.num_primal_vars; ++j)
+          if (lp.integrality_[j] != HighsVarType::kContinuous)
+            cols.push_back(j);
+        return cols;
+      }
+
+      // Impose the certified integrality on PADM's 1st block, so the
+      // alternation produces integer-feasible linking vars natively instead
+      // of fractional points the injection gate then discards.  DEFAULT,
+      // no knob (user decision 2026-08-04): a heuristic exists to produce
+      // FEASIBLE points, and implied binarity of the leader BUDGET polytope
+      // does not survive into PADM's 1st-block polytope (the HPR couples x
+      // to the follower rows, plus objective cuts / trust regions cut it
+      // further), so explicit integrality is the only mechanism that
+      // delivers it -- at the price of a small MIP per 1st-block solve,
+      // warm-seeded with the previous iterate (see impose_integrality).
+      void
+      apply_padm_integrality(PadmProblem& p) const
+      {
+        const std::vector<Index> cols = certified_integer_primal_cols();
+        if (!cols.empty())
+          p.impose_integrality(cols);
+      }
+
       void
       ensure_padm_problem()
       {
@@ -4812,6 +5081,7 @@ namespace highs::bilevel
         padm_problem_->configure_models(IntValue(padm_opts_.threads),
                                          padm_opts_.verbose);
         padm_problem_->build_models();
+        apply_padm_integrality(*padm_problem_);
       }
 
       // Build N distinct PADM problems for the root portfolio (cached). Each
@@ -4828,6 +5098,7 @@ namespace highs::bilevel
               new PadmProblem(data_, RelaxationMode::LP_LP));
             p->configure_models(IntValue(1), false);
             p->build_models();
+            apply_padm_integrality(*p);
             padm_portfolio_problems_.push_back(std::move(p));
           }
       }
@@ -5292,8 +5563,45 @@ namespace highs::bilevel
           }
       }
 
+      // A candidate is only worth injecting if it is integral on the KKT
+      // model's integer columns (SD-exact binarized leader, MIP-LP integer
+      // upper level).  setSolution kOk merely means "recorded": the real
+      // feasibility check runs later in HighsMipSolverData::solutionFeasible,
+      // which REJECTS a fractional point with a log warning and no signal
+      // back here -- so an unchecked fractional candidate silently consumes
+      // the single injection and every feasible candidate behind it is lost
+      // (seen live: PADM's fractional-leader point blocking round-root's
+      // feasible one on rndgraph-25).  Duals are never integer, so a partial
+      // xy vector covers every integer column it needs to.
+      bool
+      point_integral(const RealVector& v) const
+      {
+        const HighsLp& lp = model_.getLp();
+        if (lp.integrality_.empty())
+          return true;
+        const Real tol = Real(1e-6);
+        for (Index j = 0; j < Index(lp.integrality_.size()) &&
+                          j < Index(v.size()); ++j)
+          {
+            if (lp.integrality_[j] == HighsVarType::kContinuous)
+              continue;
+            if (std::fabs(v[j] - std::round(v[j])) > tol)
+              return false;
+          }
+        return true;
+      }
+
+      bool
+      candidate_integral(const HeurCandidate& c) const
+      {
+        return point_integral(c.full.empty() ? c.xy : c.full);
+      }
+
       // Manager injection: try candidates best-objective-first until one
       // passes the injection gates; setSolution is called exactly once.
+      // Fractional candidates are skipped up front (candidate_integral) --
+      // downstream would reject them after the slot is already spent.  The
+      // injected lane is recorded for the report table's "used" star.
       void
       inject_best(std::vector<HeurCandidate>& cands,
                   HighsCallbackInput* data_in)
@@ -5305,6 +5613,8 @@ namespace highs::bilevel
           {
             if (!c.found)
               continue;
+            if (!candidate_integral(c))
+              continue;
             bool injected;
             if (!c.full.empty())
               injected = data_in->setSolution(HighsInt(c.full.size()),
@@ -5315,6 +5625,13 @@ namespace highs::bilevel
             if (injected)
               {
                 root_best_obj_ = c.obj;
+                // "[round-root]" -> "round-root" (table row name)
+                injected_heur_ = c.tag;
+                if (injected_heur_.size() >= 2 &&
+                    injected_heur_.front() == '[' &&
+                    injected_heur_.back() == ']')
+                  injected_heur_ =
+                    injected_heur_.substr(1, injected_heur_.size() - 2);
                 return;
               }
           }
@@ -5330,11 +5647,22 @@ namespace highs::bilevel
       {
         HeurCandidate pc;
         pc.tag = "[round-polish]";
+        // The improvement bar only counts INTEGRAL candidates: a fractional
+        // one (uninjectable, see candidate_integral) carries a relaxation-
+        // grade objective that would block recording the feasible point its
+        // own polish produces -- exactly the case where the polish lane is
+        // most valuable.  With no integral candidate the bar is +inf and any
+        // feasible polish is kept.
         Real best_obj = Real(1e300);
+        bool any_found = false;
         for (const auto& c : cands)
           if (c.found)
-            best_obj = std::min(best_obj, c.obj);
-        if (best_obj >= Real(1e300))
+            {
+              any_found = true;
+              if (candidate_integral(c))
+                best_obj = std::min(best_obj, c.obj);
+            }
+        if (!any_found)
           return pc;
         if (!rounding_)
           rounding_.reset(new rounding::BilevelRounding(
@@ -5744,6 +6072,11 @@ namespace highs::bilevel
         if (improved > 0)
           {
             fc.obj = best;
+            // The candidate now carries the LADDER's point, not fj-root's:
+            // retag so an injection stars the fj-burst row (whose printed
+            // objective is what the B&B received), not the stale fj-root
+            // row.
+            fc.tag = "[fj-burst]";
             if (best_full.empty())
               {
                 fc.full.clear();
@@ -6220,6 +6553,20 @@ namespace highs::bilevel
       inject_padm_point(const RealVector& xy, const RealVector& duals,
                           HighsCallbackInput* data_in, const char* tag)
       {
+        // Integer columns (SD-exact binarized linking vars; MIP-LP later):
+        // a fractional point would pass setSolution -- kOk means "recorded",
+        // not "feasible" -- and be rejected later by solutionFeasible with
+        // no signal back here.  Worse, at node level the phantom success
+        // RESET the PADM backoff, locking node-PADM at maximum cadence for
+        // zero contribution.  Gate here so every PADM injection path (root
+        // fallback + padm-node) reports failure honestly and throttles.
+        if (!point_integral(xy))
+          {
+            std::cout << tag << " point fractional on the model's integer "
+                      << "columns; skipping injection\n";
+            return false;
+          }
+
         RealVector sol = assemble_kkt_solution(xy, duals);
 
         // The lin_sd VI row (-R) absorbs the strong-duality error of the
@@ -6306,6 +6653,9 @@ namespace highs::bilevel
       Highs model_;
       Highs separation_model_;   // primal (HPR) block: Cix bounds
       Highs sep_dual_model_;     // dual-feasibility block: λ bounds
+      // Wall time of the constructor (instance parsing); charged to the
+      // "instance load" preparation phase by the solver's timing report.
+      double construction_time_ = 0.0;
       // Set true when a bound LP over the PRIMAL HPR (separation_model_ or a
       // worker copy of it) comes back INFEASIBLE.  The HPR is a relaxation of
       // the bilevel-feasible set, so an empty HPR proves the bilevel instance
@@ -6362,9 +6712,11 @@ namespace highs::bilevel
       // interface); see ~KktReformulation.
       std::shared_ptr<SdExprBoundRefiner> sd_refiner_;
 
-      std::vector<double> lambda_derived_ub_;  // per LL row, -1 = none
       Count lambda_obbt_skipped_ = 0;          // max-lambda LPs avoided
       Count lambda_derived_count_ = 0;         // rows with a closed-form ub
+      // The single place that answers "tightest certified ub on lambda_r"
+      // (lambda_bound_oracle.hpp).  Sources register as they certify.
+      core::LambdaBoundOracle lambda_oracle_;
       gated_network::Consensus consensus_;
       bool consensus_computed_ = false;
 
@@ -6384,6 +6736,11 @@ namespace highs::bilevel
       // the incumbent; greedy proposes through the same user-solution channel.
       bool greedy_enabled_ = false;
       Real root_best_obj_ = Real(1e300);   // best obj injected this root cb
+      // Table row name of the candidate inject_best actually injected
+      // (empty: nothing injected).  Drives the "used" star -- which used to
+      // mark the LOWEST OBJECTIVE, so an uninjectable fractional candidate
+      // could outshine the feasible point the solver really received.
+      std::string injected_heur_;
       Real greedy_secs_ = Real(0);         // wall time of the last greedy run
       // Cooperative cancel for the concurrent greedy root run: set once PADM
       // has finished and greedy has had its grace period, so a greedy pass much
@@ -6493,9 +6850,6 @@ namespace highs::bilevel
       {
         if (heur_results_.empty())
           return;
-        Real best = Real(1e300);
-        for (const auto& h : heur_results_)
-          if (h.has_obj) best = std::min(best, h.obj);
         const std::ios_base::fmtflags f = std::cout.flags();
         const std::streamsize p = std::cout.precision();
         std::cout << "Root heuristics\n";
@@ -6503,13 +6857,17 @@ namespace highs::bilevel
                   << std::right << std::setw(14) << "objective"
                   << std::setw(10) << "time(s)" << "  used\n";
         std::cout << std::fixed << std::setprecision(4);
+        // The star marks the candidate the manager actually INJECTED (the
+        // one the B&B received as first incumbent), not the lowest
+        // objective: an uninjectable fractional candidate can carry a
+        // relaxation-grade objective no feasible point beats.
         for (const auto& h : heur_results_)
           {
             std::cout << "  " << std::left << std::setw(14) << h.name
                       << std::right << std::setw(14);
             if (h.has_obj) std::cout << h.obj; else std::cout << "--";
             std::cout << std::setw(10) << h.secs << "  "
-                      << ((h.has_obj && h.obj <= best + Real(1e-9)) ? "*" : "")
+                      << (h.name == injected_heur_ ? "*" : "")
                       << "\n";
           }
         std::cout.flags(f);
