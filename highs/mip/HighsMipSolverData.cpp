@@ -4119,6 +4119,15 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
   bool output_flag = *mipsolver.options_mip_->log_options.output_flag;
   if (!output_flag) return;
 
+  // Bilevel (complementarity pairs present): the root phase is reported as
+  // plain sentences instead (root relaxation / cut separation, printed from
+  // evaluateRootNode), so the B&B table starts only after the end-of-root
+  // heuristics query -- during root evaluation the tree columns carry no
+  // information (0 nodes, static bounds). Plain MIP output is unchanged.
+  if (root_eval_active_ && (!mipsolver.model_->bilevel_.pairs.empty() ||
+                            !mipsolver.model_->bilevel_.row_pairs.empty()))
+    return;
+
   bool timeless_log = mipsolver.options_mip_->timeless_log;
   disptime = timeless_log ? disptime + 1 : mipsolver.timer_.read();
   if (solution_source == kSolutionSourceNone &&
@@ -4472,6 +4481,16 @@ void HighsMipSolverData::evaluateRootNode(HighsMipWorker& worker) {
 restart:
   profiling->start(kMipClockEvaluateRootNode0);
 
+  // Sentence-style root logging (bilevel models with complementarity pairs,
+  // matching the display suppression in printDisplayLine): the root LP and
+  // the cut loop are reported as one sentence each instead of tree display
+  // lines. Baselines are per root pass -- an in-root restart jumps back here
+  // and re-takes them.
+  const bool sentence_root_log =
+      !mipsolver.submip && (!mipsolver.model_->bilevel_.pairs.empty() ||
+                            !mipsolver.model_->bilevel_.row_pairs.empty());
+  const double sentence_sep_time0 = root_sep_time_;
+
   if (detectSymmetries) {
     profiling->start(kMipClockStartSymmetryDetection);
     startSymmetryDetection(tg, symData);
@@ -4520,6 +4539,8 @@ restart:
   //  lp.getLpSolver().setOptionValue("log_file",
   //  mipsolver.options_mip_->log_file);
 
+  const double sentence_lp_t0 = mipsolver.timer_.read();
+  const int64_t sentence_lp_iters0 = total_lp_iterations;
   profiling->start(kMipClockEvaluateRootLp);
   HighsLpRelaxation::Status status = evaluateRootLp(worker);
   profiling->stop(kMipClockEvaluateRootLp);
@@ -4536,6 +4557,19 @@ restart:
   firstlpsol = getLp().getSolution().col_value;
   firstlpsolobj = getLp().getObjective();
   rootlpsolobj = firstlpsolobj;
+
+  if (sentence_root_log) {
+    // Objective reported with the same offset/sense treatment as the tree
+    // display's BestBound column.
+    double lb, ub;
+    limitsToGap(lower_bound, upper_bound, lb, ub);
+    highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+                 "\nRoot relaxation: objective %.6g, %lld simplex iterations, "
+                 "%.2fs\n",
+                 (int)mipsolver.orig_model_->sense_ * lb,
+                 (long long)(total_lp_iterations - sentence_lp_iters0),
+                 mipsolver.timer_.read() - sentence_lp_t0);
+  }
 
   if (getLp().getLpSolver().getBasis().valid &&
       getLp().numRows() == mipsolver.numRow())
@@ -5020,6 +5054,21 @@ restart:
     if (root_separation_round_result) return clockOff(profiling);
     ++nseparounds;
     printDisplayLine();
+  }
+
+  if (sentence_root_log && nseparounds > 0) {
+    double lb, ub;
+    limitsToGap(lower_bound, upper_bound, lb, ub);
+    const HighsInt cuts_in_lp =
+        getLp().numRows() > 0 ? getLp().numRows() - getLp().getNumModelRows()
+                              : 0;
+    highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+                 "Root cut separation: %" HIGHSINT_FORMAT
+                 " round%s, %" HIGHSINT_FORMAT
+                 " cuts in LP model, objective %.6g, %.2fs\n",
+                 nseparounds, nseparounds == 1 ? "" : "s", cuts_in_lp,
+                 (int)mipsolver.orig_model_->sense_ * lb,
+                 root_sep_time_ - sentence_sep_time0);
   }
 
   // Possibly query existence of an external solution
