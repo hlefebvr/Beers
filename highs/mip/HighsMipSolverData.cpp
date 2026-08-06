@@ -17,6 +17,7 @@
 #include <sstream>
 
 #include "../extern/pdqsort/pdqsort.h"
+#include "bilevel/core/det_effort.hpp"
 #include "lp_data/HighsModelUtils.h"
 #include "mip/HighsCutSafety.h"
 #include "mip/HighsPseudocost.h"
@@ -1481,6 +1482,46 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   bool proved = false;
   size_t dbg_scanned = 0, dbg_prop = 0, dbg_lpref = 0;
   double dbg_minobj = kHighsInf, dbg_maxobj = -kHighsInf;
+  // Futility-gate effort meter (used by futileAbort below and by the
+  // first-decision calibration trace in applyDecision). Deterministic by
+  // default: like every heuristic budget in this fork (see
+  // bilevel/core/det_effort.hpp), elapsed effort is denominated in the probe
+  // LP's synthetic ticks converted at det_ticks_per_sec(), so the abort point
+  // is a fixed amount of WORK -- reproducible across machines and runs.
+  // HBS_DETERMINISTIC=0 restores wall-clock metering.
+  // Default 30 effort-seconds, set by calibration (2026-08-06): the tick
+  // rate spreads ~9x between a dense probe LP (xuLarge800-2, 825k nz in 1k
+  // rows: 10 effort-secs ~ 1.1 wall-s) and the median, and xu's FIRST fixing
+  // lands at 11.19 effort-secs -- a 10s budget was a near-miss kill there.
+  // 30 gives it 2.7x headroom (bmilplib_410_8's first fixing: 1.47) while
+  // still cutting the futile neos pass at ~23 wall-s (was 272s).
+  //
+  // Not tuned to short runs: at -t 600 on neos a tighter PADM cutoff DOES
+  // eventually make single-side refutations appear -- but the first one at
+  // 530 effort-secs into the pass, and the ungated run spends 558s (93% of
+  // the budget) on 39 fixings that leave the dual bound at 0 with the tree
+  // at ZERO nodes, while the gated run's tree finds a strictly better
+  // incumbent (2.757 vs 2.786). The depth-2 full-commit certificate shows
+  // why the bound cannot move there: forcing ALL lambda=0 sides at once
+  // still yields objective 0, so the dual half of probing is structurally
+  // dead on that instance and the s-side refutation power lives only in
+  // higher-order combinations single-pair probing cannot harvest.
+  static const double futility_secs = [] {
+    const char* p = std::getenv("HBS_PROBE_FUTILITY");
+    return p ? std::atof(p) : 30.0;
+  }();
+  const bool futility_det = ::highs::bilevel::core::det_effort();
+  const double futility_effort0 =
+      !use_lp ? 0.0
+      : futility_det ? lp->getLpSolver().cumulativeSyntheticTick()
+                     : mipsolver.timer_.read();
+  auto futilityElapsed = [&]() -> double {
+    if (!use_lp) return 0.0;
+    return futility_det ? (lp->getLpSolver().cumulativeSyntheticTick() -
+                           futility_effort0) /
+                              ::highs::bilevel::core::det_ticks_per_sec()
+                        : mipsolver.timer_.read() - futility_effort0;
+  };
   // --- Primal witness cache (HBS_PROBE_WITNESS, experiment). A stored
   // primal-feasible LP solution with obj < cutoff certifies, for every side it
   // already satisfies (under the CURRENT probe domain), that forcing the side
@@ -1849,6 +1890,11 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   int dec_since_prop = 0;
   auto applyDecision = [&](const HighsDomainChange& side) {
     const double td0 = trace_time ? mipsolver.timer_.read() : 0.0;
+    // Futility-budget calibration datum: where the first fixing lands.
+    if (out.empty() && std::getenv("HBS_PROBE_TRACE"))
+      fprintf(stderr,
+              "[probe] first decision after %zu evals / %.2f effort-secs\n",
+              dbg_scanned, futilityElapsed());
     out.push_back(side);
     // Live streaming (HBS_PROBE_STREAM): the background side-probe publishes each
     // fixing to bgprobe_queue_ the moment it is found, so the main tree thread
@@ -1885,6 +1931,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // a genuine closure proof: the domain holds only cutoff-valid decisions.
   size_t share_cursor = 0;
   std::vector<HighsDomainChange> share_fresh;
+  bool seen_peer_decision = false;  // a parallel peer found a fixing
   auto drainShare = [&]() {
     if (!share || dom.infeasible()) return;
     share_fresh.clear();
@@ -1915,6 +1962,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
           continue;
       }
       dom.changeBound(d, HighsDomain::Reason::unspecified());
+      seen_peer_decision = true;
       if (!dom.infeasible() && dec_prop > 0 && ++dec_since_prop >= dec_prop) {
         dec_since_prop = 0;
         dom.propagate();
@@ -1963,8 +2011,50 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     if (refuted) { miss = 0; aborted = false; }
     else if (did_lp && ++miss >= stall_limit) aborted = true;
   };
+  // Futility gate (HBS_PROBE_FUTILITY = effort-seconds, default 30, 0
+  // disables): abort a pass that has produced NO decision anywhere -- own,
+  // peer, or closure -- after this much effort. Once a pass finds any fixing
+  // the gate is off for the rest of the pass (dry-up after productivity is
+  // stallCheck's job). Like the adapt/stall aborts above, stopping only ever
+  // forgoes potential fixings, never emits a wrong one.
+  //
+  // WALL-based on purpose; objective-quality signals were tried first and are
+  // family-dependent dead ends (measured, 2026-08-06):
+  //   * neos-4300652-rahue_0_100 (futile): 272s pass, 2080 forced solves at
+  //     131ms each on a 106k-row LP, ZERO refutations, max forced objective
+  //     flat at ~5% of the base->cutoff gap. The count-based stall limit
+  //     (2% of 104k pairs) is wall-blind and let it run.
+  //   * bmilplib_410_8 (productive): max forced objective at only 15.7% of
+  //     the gap after 64 evals -- but still climbing, and the pass finds 169
+  //     fixings (a "low coverage" abort loses them; the probe-decisive tree
+  //     is 3 nodes with fixings vs 251+ without).
+  //   * xuLarge800-2 (productive): max forced objective at 0.0% of the gap
+  //     after 66 evals -- the value order front-loads pairs whose forcing
+  //     does not move the LP at all -- yet the full 800-eval pass finds 274
+  //     fixings in 4.3s (refuting solves exit via the objective limit and
+  //     never register a below-cutoff objective, so coverage stays blind to
+  //     imminent refutations).
+  // The discriminating fact is per-eval COST: the productive passes above
+  // complete in 1.0s / 4.3s total, while the futile pass burns the default
+  // budget many times over before its first (never-arriving) fixing. A
+  // decision-less pass that has already spent 2x the documented cumulative
+  // probe budget (HIGHS_COMPL_PROBE_TIME, 5s) is not going to pay for itself.
+  //
+  auto futileAbort = [&]() -> bool {
+    if (futility_secs <= 0.0 || !use_lp) return false;
+    if (!out.empty() || seen_peer_decision || proved) return false;
+    if (futilityElapsed() < futility_secs) return false;
+    if (std::getenv("HBS_PROBE_TRACE"))
+      fprintf(stderr,
+              "[probe-futility] abort: no decisions after %zu evals / %.1f "
+              "effort-secs (%s; max forced obj %.6g, cutoff %.6g)\n",
+              dbg_scanned, futilityElapsed(),
+              futility_det ? "ticks" : "wall", dbg_maxobj, cutoff);
+    return true;
+  };
   for (size_t ii = 0; ii < order.size() && !proved; ++ii) {
     if (cancel.load(std::memory_order_relaxed) || pastDeadline()) break;
+    if (futileAbort()) break;
     drainShare();
     if (proved) break;
     const size_t i = order[ii];
@@ -2033,6 +2123,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   bool abortA_r = false, abortB_r = false;
   for (size_t i = 0; i < row_pairs.size() && allow_row_pins && !proved; ++i) {
     if (cancel.load(std::memory_order_relaxed) || pastDeadline()) break;
+    if (futileAbort()) break;
     drainShare();
     if (proved) break;
     const HighsInt row = row_pairs[i].first;
