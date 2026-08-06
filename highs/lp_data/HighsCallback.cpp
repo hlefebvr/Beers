@@ -50,6 +50,7 @@ void HighsCallback::clearHighsCallbackInput() {
 
   this->data_in.user_interrupt = false;
   this->data_in.user_has_solution = false;
+  this->data_in.user_printed_log = false;
 }
 
 void HighsCallback::clear() {

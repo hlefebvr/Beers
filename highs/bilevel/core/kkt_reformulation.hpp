@@ -4929,6 +4929,10 @@ namespace highs::bilevel
             }
             inject_best(cands, data_in);
             print_heuristics_table();
+            // Tell the MIP display we wrote a log block, so it re-prints the
+            // tree-table header afterwards (section break) -- see
+            // queryExternalSolution. Only when the table actually printed.
+            data_in->user_printed_log = !heur_results_.empty();
           }
         else if (origin == kExternalMipSolutionQueryOriginDive)
           {

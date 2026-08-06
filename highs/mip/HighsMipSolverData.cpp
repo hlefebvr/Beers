@@ -17,6 +17,7 @@
 #include <sstream>
 
 #include "../extern/pdqsort/pdqsort.h"
+#include "bilevel/core/det_effort.hpp"
 #include "lp_data/HighsModelUtils.h"
 #include "mip/HighsCutSafety.h"
 #include "mip/HighsPseudocost.h"
@@ -1445,7 +1446,13 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
                                    bool stream_live, double* improving_lb,
                                    std::vector<ProbeProof>* proofs,
                                    std::vector<double>* pair_z,
-                                   ProbeShare* share, bool do_row_pairs) {
+                                   ProbeShare* share, bool do_row_pairs,
+                                   double deadline) {
+  // Wall-clock stop for the pass (see the header comment): checked at the
+  // same granularity as `cancel`, i.e. between forced-LP evaluations.
+  auto pastDeadline = [&]() {
+    return deadline < kHighsInf && mipsolver.timer_.read() >= deadline;
+  };
   // Cap on harvested dual proofs per pass (memory bound for the bg queue;
   // each proof is one FBBT row on the main thread, so the cap is generous).
   constexpr size_t kProbeProofCap = 256;
@@ -1475,6 +1482,46 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   bool proved = false;
   size_t dbg_scanned = 0, dbg_prop = 0, dbg_lpref = 0;
   double dbg_minobj = kHighsInf, dbg_maxobj = -kHighsInf;
+  // Futility-gate effort meter (used by futileAbort below and by the
+  // first-decision calibration trace in applyDecision). Deterministic by
+  // default: like every heuristic budget in this fork (see
+  // bilevel/core/det_effort.hpp), elapsed effort is denominated in the probe
+  // LP's synthetic ticks converted at det_ticks_per_sec(), so the abort point
+  // is a fixed amount of WORK -- reproducible across machines and runs.
+  // HBS_DETERMINISTIC=0 restores wall-clock metering.
+  // Default 30 effort-seconds, set by calibration (2026-08-06): the tick
+  // rate spreads ~9x between a dense probe LP (xuLarge800-2, 825k nz in 1k
+  // rows: 10 effort-secs ~ 1.1 wall-s) and the median, and xu's FIRST fixing
+  // lands at 11.19 effort-secs -- a 10s budget was a near-miss kill there.
+  // 30 gives it 2.7x headroom (bmilplib_410_8's first fixing: 1.47) while
+  // still cutting the futile neos pass at ~23 wall-s (was 272s).
+  //
+  // Not tuned to short runs: at -t 600 on neos a tighter PADM cutoff DOES
+  // eventually make single-side refutations appear -- but the first one at
+  // 530 effort-secs into the pass, and the ungated run spends 558s (93% of
+  // the budget) on 39 fixings that leave the dual bound at 0 with the tree
+  // at ZERO nodes, while the gated run's tree finds a strictly better
+  // incumbent (2.757 vs 2.786). The depth-2 full-commit certificate shows
+  // why the bound cannot move there: forcing ALL lambda=0 sides at once
+  // still yields objective 0, so the dual half of probing is structurally
+  // dead on that instance and the s-side refutation power lives only in
+  // higher-order combinations single-pair probing cannot harvest.
+  static const double futility_secs = [] {
+    const char* p = std::getenv("HBS_PROBE_FUTILITY");
+    return p ? std::atof(p) : 30.0;
+  }();
+  const bool futility_det = ::highs::bilevel::core::det_effort();
+  const double futility_effort0 =
+      !use_lp ? 0.0
+      : futility_det ? lp->getLpSolver().cumulativeSyntheticTick()
+                     : mipsolver.timer_.read();
+  auto futilityElapsed = [&]() -> double {
+    if (!use_lp) return 0.0;
+    return futility_det ? (lp->getLpSolver().cumulativeSyntheticTick() -
+                           futility_effort0) /
+                              ::highs::bilevel::core::det_ticks_per_sec()
+                        : mipsolver.timer_.read() - futility_effort0;
+  };
   // --- Primal witness cache (HBS_PROBE_WITNESS, experiment). A stored
   // primal-feasible LP solution with obj < cutoff certifies, for every side it
   // already satisfies (under the CURRENT probe domain), that forcing the side
@@ -1843,6 +1890,11 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   int dec_since_prop = 0;
   auto applyDecision = [&](const HighsDomainChange& side) {
     const double td0 = trace_time ? mipsolver.timer_.read() : 0.0;
+    // Futility-budget calibration datum: where the first fixing lands.
+    if (out.empty() && std::getenv("HBS_PROBE_TRACE"))
+      fprintf(stderr,
+              "[probe] first decision after %zu evals / %.2f effort-secs\n",
+              dbg_scanned, futilityElapsed());
     out.push_back(side);
     // Live streaming (HBS_PROBE_STREAM): the background side-probe publishes each
     // fixing to bgprobe_queue_ the moment it is found, so the main tree thread
@@ -1879,6 +1931,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // a genuine closure proof: the domain holds only cutoff-valid decisions.
   size_t share_cursor = 0;
   std::vector<HighsDomainChange> share_fresh;
+  bool seen_peer_decision = false;  // a parallel peer found a fixing
   auto drainShare = [&]() {
     if (!share || dom.infeasible()) return;
     share_fresh.clear();
@@ -1889,6 +1942,10 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       share_cursor = share->decisions.size();
     }
     for (const HighsDomainChange& d : share_fresh) {
+      // Any fresh bus item is proof the probe is productive SOMEWHERE, even
+      // when this worker's domain already implies it (the tightness filters
+      // below skip it) -- the futility gate must see that.
+      seen_peer_decision = true;
       if (dom.infeasible()) break;
       if (!d.isRow) {
         if (d.column < 0 || d.column >= num_col) continue;
@@ -1957,10 +2014,54 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     if (refuted) { miss = 0; aborted = false; }
     else if (did_lp && ++miss >= stall_limit) aborted = true;
   };
+  // Futility gate (HBS_PROBE_FUTILITY = effort-seconds, default 30, 0
+  // disables): abort a pass that has produced NO decision anywhere -- own,
+  // peer, or closure -- after this much effort. Once a pass finds any fixing
+  // the gate is off for the rest of the pass (dry-up after productivity is
+  // stallCheck's job). Like the adapt/stall aborts above, stopping only ever
+  // forgoes potential fixings, never emits a wrong one.
+  //
+  // WALL-based on purpose; objective-quality signals were tried first and are
+  // family-dependent dead ends (measured, 2026-08-06):
+  //   * neos-4300652-rahue_0_100 (futile): 272s pass, 2080 forced solves at
+  //     131ms each on a 106k-row LP, ZERO refutations, max forced objective
+  //     flat at ~5% of the base->cutoff gap. The count-based stall limit
+  //     (2% of 104k pairs) is wall-blind and let it run.
+  //   * bmilplib_410_8 (productive): max forced objective at only 15.7% of
+  //     the gap after 64 evals -- but still climbing, and the pass finds 169
+  //     fixings (a "low coverage" abort loses them; the probe-decisive tree
+  //     is 3 nodes with fixings vs 251+ without).
+  //   * xuLarge800-2 (productive): max forced objective at 0.0% of the gap
+  //     after 66 evals -- the value order front-loads pairs whose forcing
+  //     does not move the LP at all -- yet the full 800-eval pass finds 274
+  //     fixings in 4.3s (refuting solves exit via the objective limit and
+  //     never register a below-cutoff objective, so coverage stays blind to
+  //     imminent refutations).
+  // The discriminating fact is per-eval COST: the productive passes above
+  // complete in 1.0s / 4.3s total, while the futile pass burns the default
+  // budget many times over before its first (never-arriving) fixing. A
+  // decision-less pass that has already spent 2x the documented cumulative
+  // probe budget (HIGHS_COMPL_PROBE_TIME, 5s) is not going to pay for itself.
+  //
+  auto futileAbort = [&]() -> bool {
+    if (futility_secs <= 0.0 || !use_lp) return false;
+    if (!out.empty() || seen_peer_decision || proved) return false;
+    if (futilityElapsed() < futility_secs) return false;
+    if (std::getenv("HBS_PROBE_TRACE"))
+      fprintf(stderr,
+              "[probe-futility] abort: no decisions after %zu evals / %.1f "
+              "effort-secs (%s; max forced obj %.6g, cutoff %.6g)\n",
+              dbg_scanned, futilityElapsed(),
+              futility_det ? "ticks" : "wall", dbg_maxobj, cutoff);
+    return true;
+  };
   for (size_t ii = 0; ii < order.size() && !proved; ++ii) {
-    if (cancel.load(std::memory_order_relaxed)) break;
+    if (cancel.load(std::memory_order_relaxed) || pastDeadline()) break;
     drainShare();
     if (proved) break;
+    // After the drain, so a peer decision published since the last pair
+    // disarms the gate before it can fire.
+    if (futileAbort()) break;
     const size_t i = order[ii];
     if (i >= pairs.size()) continue;
     const HighsInt s = pairs[i].first, lam = pairs[i].second;
@@ -1975,7 +2076,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     const bool doA = !adapt || !abortA_c;   // LP-probe A unless that side aborted
     const bool doB = !adapt || !abortB_c;
     const double zA = evalSide({0.0, lam, HighsBoundType::kUpper}, doA);
-    if (cancel.load(std::memory_order_relaxed)) break;
+    if (cancel.load(std::memory_order_relaxed) || pastDeadline()) break;
     const double zB = evalSide({0.0, s, HighsBoundType::kUpper}, doB);
     const bool rA = zA >= cutoff, rB = zB >= cutoff;
     // Every improving solution takes one side of this pair, so its
@@ -2026,9 +2127,10 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   size_t missA_r = 0, missB_r = 0;      // row-loop per-side consecutive misses
   bool abortA_r = false, abortB_r = false;
   for (size_t i = 0; i < row_pairs.size() && allow_row_pins && !proved; ++i) {
-    if (cancel.load(std::memory_order_relaxed)) break;
+    if (cancel.load(std::memory_order_relaxed) || pastDeadline()) break;
     drainShare();
     if (proved) break;
+    if (futileAbort()) break;
     const HighsInt row = row_pairs[i].first;
     const HighsInt lam = row_pairs[i].second;
     if (lam < 0 || lam >= num_col) continue;
@@ -2048,7 +2150,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     const bool doA = !adapt || !abortA_r;
     const bool doB = !adapt || !abortB_r;
     const double zA = evalSide({0.0, lam, HighsBoundType::kUpper}, doA);
-    if (cancel.load(std::memory_order_relaxed)) break;
+    if (cancel.load(std::memory_order_relaxed) || pastDeadline()) break;
     const double zB = evalSide(pin, doB);
     const bool rA = zA >= cutoff, rB = zB >= cutoff;
     // Same improving-bound harvest as the column loop: residual-0 OR
@@ -2491,6 +2593,13 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
 
   const double probe_t0 = mipsolver.timer_.read();
 
+  // The serial root probe blocks root processing, so a single pass must not
+  // overrun the global time limit: pass it into probePass as an absolute
+  // deadline (timer_ value; kHighsInf when no limit is set). Without this, a
+  // pass on a large pairs model ran to its yield-stall regardless of -t
+  // (observed 355s under a 300s limit on neos-4300652-rahue_0_100).
+  const double probe_deadline = mipsolver.options_mip_->time_limit;
+
   // The private LP copy is taken from the root relaxation (with all cuts
   // added so far) the first time it is available and kept for the whole
   // run: later global bound changes reach it only through the probe
@@ -2615,7 +2724,8 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
               /*force_row_pins=*/false, workers[w].dec,
               /*stream_live=*/false, rootlb_on ? &workers[w].lb : nullptr,
               dualproof_on ? &workers[w].proofs : nullptr,
-              /*pair_z=*/nullptr, &share, /*do_row_pairs=*/false);
+              /*pair_z=*/nullptr, &share, /*do_row_pairs=*/false,
+              probe_deadline);
         });
       }
       // Worker 0: this thread, on probedom/complprobelp as in the serial
@@ -2626,7 +2736,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
           /*force_row_pins=*/false, workers[0].dec, /*stream_live=*/false,
           rootlb_on ? &workers[0].lb : nullptr,
           dualproof_on ? &workers[0].proofs : nullptr,
-          /*pair_z=*/nullptr, &share, /*do_row_pairs=*/true);
+          /*pair_z=*/nullptr, &share, /*do_row_pairs=*/true, probe_deadline);
       for (std::thread& t : threads) t.join();
     }
     // The bus holds every decision exactly once (each pushed by its finder).
@@ -2653,7 +2763,9 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
                   order, stall_limit, no_cancel, seed_pseudocost,
                   /*force_row_pins=*/false, decisions, /*stream_live=*/false,
                   rootlb_on ? &improving_lb : nullptr,
-                  dualproof_on ? &proofs : nullptr);
+                  dualproof_on ? &proofs : nullptr,
+                  /*pair_z=*/nullptr, /*share=*/nullptr, /*do_row_pairs=*/true,
+                  probe_deadline);
   }
 
   // Seed pseudocosts from the harvested one-sided bounds (rule 2 only): each
@@ -4126,6 +4238,23 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
           mipsolver.options_mip_->mip_min_logging_interval)
     return;
   last_disptime = disptime;
+
+  // Bilevel (complementarity pairs present): the root phase is reported as
+  // plain sentences instead (root relaxation / cut separation, printed from
+  // evaluateRootNode), so the B&B table starts only after the end-of-root
+  // heuristics query -- during root evaluation the tree columns carry no
+  // information (0 nodes, static bounds). Plain MIP output is unchanged.
+  // Placed AFTER the min-interval gate so the MIP-logging callback below
+  // keeps its stock cadence: monitoring must not go dark for the whole root
+  // phase just because the table row is suppressed.
+  if (root_eval_active_ && (!mipsolver.model_->bilevel_.pairs.empty() ||
+                            !mipsolver.model_->bilevel_.row_pairs.empty())) {
+    mipsolver.callback_->clearHighsCallbackOutput();
+    const bool interrupt = interruptFromCallbackWithData(
+        kCallbackMipLogging, mipsolver.solution_objective_, "MIP logging");
+    assert(!interrupt);
+    return;
+  }
   std::string time_string =
       timeless_log ? "" : highsFormatToString(" %7.1fs", disptime);
 
@@ -4472,6 +4601,16 @@ void HighsMipSolverData::evaluateRootNode(HighsMipWorker& worker) {
 restart:
   profiling->start(kMipClockEvaluateRootNode0);
 
+  // Sentence-style root logging (bilevel models with complementarity pairs,
+  // matching the display suppression in printDisplayLine): the root LP and
+  // the cut loop are reported as one sentence each instead of tree display
+  // lines. Baselines are per root pass -- an in-root restart jumps back here
+  // and re-takes them.
+  const bool sentence_root_log =
+      !mipsolver.submip && (!mipsolver.model_->bilevel_.pairs.empty() ||
+                            !mipsolver.model_->bilevel_.row_pairs.empty());
+  const double sentence_sep_time0 = root_sep_time_;
+
   if (detectSymmetries) {
     profiling->start(kMipClockStartSymmetryDetection);
     startSymmetryDetection(tg, symData);
@@ -4520,6 +4659,8 @@ restart:
   //  lp.getLpSolver().setOptionValue("log_file",
   //  mipsolver.options_mip_->log_file);
 
+  const double sentence_lp_t0 = mipsolver.timer_.read();
+  const int64_t sentence_lp_iters0 = total_lp_iterations;
   profiling->start(kMipClockEvaluateRootLp);
   HighsLpRelaxation::Status status = evaluateRootLp(worker);
   profiling->stop(kMipClockEvaluateRootLp);
@@ -4536,6 +4677,19 @@ restart:
   firstlpsol = getLp().getSolution().col_value;
   firstlpsolobj = getLp().getObjective();
   rootlpsolobj = firstlpsolobj;
+
+  if (sentence_root_log) {
+    // Objective reported with the same offset/sense treatment as the tree
+    // display's BestBound column.
+    double lb, ub;
+    limitsToGap(lower_bound, upper_bound, lb, ub);
+    highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+                 "\nRoot relaxation: objective %.6g, %lld simplex iterations, "
+                 "%.2fs\n",
+                 (int)mipsolver.orig_model_->sense_ * lb,
+                 (long long)(total_lp_iterations - sentence_lp_iters0),
+                 mipsolver.timer_.read() - sentence_lp_t0);
+  }
 
   if (getLp().getLpSolver().getBasis().valid &&
       getLp().numRows() == mipsolver.numRow())
@@ -5020,6 +5174,21 @@ restart:
     if (root_separation_round_result) return clockOff(profiling);
     ++nseparounds;
     printDisplayLine();
+  }
+
+  if (sentence_root_log && nseparounds > 0) {
+    double lb, ub;
+    limitsToGap(lower_bound, upper_bound, lb, ub);
+    const HighsInt cuts_in_lp =
+        getLp().numRows() > 0 ? getLp().numRows() - getLp().getNumModelRows()
+                              : 0;
+    highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+                 "Root cut separation: %" HIGHSINT_FORMAT
+                 " round%s, %" HIGHSINT_FORMAT
+                 " cuts in LP model, objective %.6g, %.2fs\n",
+                 nseparounds, nseparounds == 1 ? "" : "s", cuts_in_lp,
+                 (int)mipsolver.orig_model_->sense_ * lb,
+                 root_sep_time_ - sentence_sep_time0);
   }
 
   // Possibly query existence of an external solution
@@ -6041,6 +6210,17 @@ void HighsMipSolverData::queryExternalSolution(
     // HighsMipSolver::cleanupSolve.
     if (external_solution_query_origin == kExternalMipSolutionQueryOriginDive)
       user_solution_cb_node_time_ += _cb_dt;
+    // The end-of-root callback may write its own log block (the bilevel root
+    // heuristics table) between two tree display lines. When it says so
+    // (user_printed_log), re-print the display header afterwards so the block
+    // reads as a section break -- like a restart does -- instead of stray
+    // rows inside the tree table. Gated on the callback's own signal, not on
+    // the origin alone: a callback that printed nothing (plain MIP with a
+    // user-solution callback) must leave the log untouched.
+    if (external_solution_query_origin ==
+            kExternalMipSolutionQueryOriginEvaluateRootNode4 &&
+        callback->data_in.user_printed_log)
+      num_disp_lines = 0;
     assert(!interrupt);
     if (callback->data_in.user_has_solution) {
       // Objective is assumed to be original_offset +
