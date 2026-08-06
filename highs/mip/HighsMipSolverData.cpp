@@ -3232,7 +3232,13 @@ void HighsMipSolverData::runSetup() {
   complrootvalue.clear();
   complrootlower.clear();
   complrootlpobj = -kHighsInf;
-  complprobeupperlimit = kHighsInf;
+  // Re-arm the probe only when the last restart actually changed the model
+  // (compl_probe_rearm_, set by performRestart; true on the first setup).
+  // An unchanged rebuild leaves cutoff and domain as the previous pass saw
+  // them, so re-probing is provably dry -- and unconditional re-arming let
+  // a restart loop pay ~1s of dry probing per restart (interKP-500-100-1-2
+  // -R: 14s of probe across 9 restarts, 5s of it useful).
+  if (compl_probe_rearm_) complprobeupperlimit = kHighsInf;
   complprobetime = 0.0;  // probe budget tracker; reset per setup by design.
   // NOTE: a cumulative (never-reset) budget was tried to avoid the mid-eval
   // restart granting a full second probe pass (eil33 -j1: 5s spent twice = 10s
@@ -3240,7 +3246,9 @@ void HighsMipSolverData::runSetup() {
   // load-bearing -- it drives the root complementarity separation to a
   // fixpoint. Skipping it leaves the LP at a degenerate vertex where root
   // separation grinds all maxSepaRounds without lifting the bound (eil33 -j2
-  // with parallel probing: root never converges). Keep the per-setup reset.
+  // with parallel probing: root never converges). Keep the per-setup reset
+  // (gated on compl_probe_rearm_ above: the eil33 case is a CHANGED rebuild,
+  // so its re-arm is preserved).
   // The *_time_ timing accumulators are NOT reset here -- they are read via
   // deltas in the [root-timing] block and a mid-eval reset would clobber a
   // live delta.
@@ -3834,6 +3842,16 @@ void HighsMipSolverData::performRestart() {
   HighsInt numLpRows = getLp().getLp().num_row_;
   HighsInt numModelRows = mipsolver.numRow();
   HighsInt numCuts = numLpRows - numModelRows;
+  // Signature of the model this restart replaces, compared after the
+  // re-presolve below to decide whether the follow-up probe pass may
+  // re-arm (compl_probe_rearm_): an unchanged rebuild means an unchanged
+  // domain and cutoff, so the pass would be provably dry.
+  const auto model_signature = [](const HighsLp& lp) {
+    return std::make_tuple(lp.num_row_, lp.num_col_, lp.a_matrix_.numNz(),
+                           lp.bilevel_.pairs.size(),
+                           lp.bilevel_.row_pairs.size());
+  };
+  const auto prev_signature = model_signature(presolvedModel);
   if (numCuts > 0) postSolveStack.appendCutsToModel(numCuts);
   auto integrality = std::move(presolvedModel.integrality_);
   auto complementarity_pairs =
@@ -3926,6 +3944,11 @@ void HighsMipSolverData::performRestart() {
           ? num_reductions + restart_presolve_reduction_limit
           : -1;
   runMipPresolve(further_presolve_reduction_limit);
+
+  // Unchanged rebuild -> the post-restart probe pass would re-probe the
+  // same pairs at the same cutoff and find nothing; tell runSetup not to
+  // re-arm it. Any change (dims, nonzeros, pair counts) keeps the re-arm.
+  compl_probe_rearm_ = model_signature(presolvedModel) != prev_signature;
 
   if (mipsolver.modelstatus_ != HighsModelStatus::kNotset) {
     // transform the objective limit to the current model
