@@ -207,11 +207,29 @@ namespace highs::bilevel
                        "them produced a wrong Infeasible verdict when tried.\n";
         else if (options.add_initial_vis())
           {
-            problem_.add_linearized_sd();
             // HBS_R_BOXBOUNDS builds every overestimator from committed
             // column bounds, so no bound LP is solved and the separation
             // model (an HPR build + presolve) would be pure setup cost.
             if (!Problem::r_box_bounds()) problem_.setup_separation_model();
+            // COVERAGE GATE, before a single column or row is created: one
+            // link without a facet leaves its z free above and makes lin_sd
+            // vacuous for EVERY link, so the whole block is then pure cost.
+            // Corners are computed once here and reused by the builders.
+            problem_.prepare_sd_corners(options.initial_lambda_bounds(),
+                                        options.threads());
+            const auto bad =
+              problem_.first_uncovered_sd_link(options.initial_lambda_bounds());
+            if (bad >= 0)
+              {
+                std::cout << "\n-R block skipped: link " << (long long) bad
+                          << " has no overestimator, which makes lin_sd "
+                             "vacuous for every link (an incomplete sum is "
+                             "not a valid inequality, so the term cannot "
+                             "just be dropped).\n\n";
+              }
+            else
+              {
+            problem_.add_linearized_sd();
             Count foes = problem_.add_initial_first_overestimators(
               options.initial_lambda_bounds(), options.threads());
             std::cout << "\nAdded " << foes
@@ -252,6 +270,7 @@ namespace highs::bilevel
                           << " violated complementarity overestimators.\n";
               }
             std::cout << "\n";
+              }
           }
         // Auto-SD probe (HBS_AUTO_R, OPT-IN / default 0; 1 = seed the
         // projected z-free SD cut, 2 = full static -R block, 3 = lazy
