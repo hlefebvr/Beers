@@ -272,26 +272,6 @@ namespace highs::bilevel
             std::cout << "\n";
               }
           }
-        // Auto-SD probe (HBS_AUTO_R, OPT-IN / default 0; 1 = seed the
-        // projected z-free SD cut, 2 = full static -R block, 3 = lazy
-        // scaffold — lin_sd + z + product links, McCormick facets separated
-        // on demand with live bounds): on a plain-LP side copy, measure the
-        // SD root lift; if it crosses
-        // HBS_AUTO_R_LIFT (0.75, relative to |root bound|), apply the SD
-        // machinery and enable root intersection-cut separation.  Probe
-        // side-LPs are time-capped (2% of TL, >= 2s): a capped probe
-        // declines to fire.
-        //
-        // DEFAULT OFF by measurement (2026-07-05 A/B, interdiction+mixed,
-        // TL 30, both arms with strategy-value root cuts): mode 1 lost
-        // (105 vs 107 solved, +51% time); mode 2 with the 0.75 gate tied on
-        // solved (107=107) but +53% time with 4 losses / 1 win -- it fires
-        // reliably only on the general20-30-10-* subfamily and the probe
-        // overhead plus mis-fires on xuLarge sink the aggregate.  The
-        // machinery stays as an opt-in knob (and the seeded-cuts channel
-        // is infrastructure for dynamic re-emission); the standing verdict
-        // is that SD cuts do not pay as an automatic default in HBS.
-        // Explicit -R keeps its classic behavior and skips the probe.
         // Lazy SD is ON BY DEFAULT (user decision 2026-07-16, ahead of the
         // full-collection sweep): the mapped template + gap-triggered
         // refinement + dry-out combination is transformative on
@@ -389,22 +369,7 @@ namespace highs::bilevel
             // family -- keep them OFF by default so the SD separator is
             // measured in isolation; HBS_LAZY_SD_ROOTCUTS=1 re-enables.
             const char* rc = std::getenv("HBS_LAZY_SD_ROOTCUTS");
-            auto_root_cuts_ = rc && std::atoi(rc) != 0;
-          }
-        else
-          {
-            const char* ar = std::getenv("HBS_AUTO_R");
-            const int mode = ar ? std::atoi(ar) : 0;
-            if (mode > 0)
-              {
-                const char* lf = std::getenv("HBS_AUTO_R_LIFT");
-                const Real lift = lf ? (Real)std::atof(lf) : Real(0.75);
-                const Real cap =
-                  std::max(Real(2.0), Real(0.02) * options.time_limit());
-                auto_root_cuts_ =
-                  problem_.auto_sd_probe_and_seed(options.threads(), lift,
-                                                   mode, cap);
-              }
+            lazy_sd_root_cuts_ = rc && std::atoi(rc) != 0;
           }
 
         // One line covering BOTH cut paths above: the max-lambda OBBT LPs
@@ -741,7 +706,7 @@ namespace highs::bilevel
         MIPSolverExitCode rc = problem_.run_mip(bnb_budget,
                                                        options.branching_rule(),
                                                        options.complementarity_root_cuts()
-                                                         || auto_root_cuts_,
+                                                         || lazy_sd_root_cuts_,
                                                        options.complementarity_node_cuts(),
                                                        options.complementarity_cuts());
 
@@ -821,7 +786,9 @@ namespace highs::bilevel
       Problem&      problem_;
       StatusCode   status_;
       // Auto-SD probe fired: force root intersection-cut separation on.
-      bool          auto_root_cuts_ = false;
+      // Set only by HBS_LAZY_SD_ROOTCUTS. Was also set by the removed
+      // HBS_AUTO_R probe, which is why it used to be called auto_root_cuts_.
+      bool          lazy_sd_root_cuts_ = false;
       // Strategy-value root cuts added to the model before the B&B
       // (bilevel-side; not part of the MIP separator statistics).
       Count         strategy_root_cuts_ = 0;
