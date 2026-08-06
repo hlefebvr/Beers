@@ -15,6 +15,8 @@
 #include <vector>
 #if defined(_WIN32)
 #include <stdlib.h>   // _environ, for the env-knob report in solve()
+#elif defined(__APPLE__)
+#include <crt_externs.h>  // _NSGetEnviron(); macOS headers never declare environ
 #else
 #include <unistd.h>   // environ, for the env-knob report in solve()
 #endif
@@ -605,6 +607,8 @@ namespace highs::bilevel
         std::vector<std::string> knobs;
 #if defined(_WIN32)
         for (char** e = _environ; e && *e; ++e)
+#elif defined(__APPLE__)
+        for (char** e = *_NSGetEnviron(); e && *e; ++e)
 #else
         for (char** e = environ; e && *e; ++e)
 #endif

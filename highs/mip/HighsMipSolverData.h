@@ -546,6 +546,10 @@ struct HighsMipSolverData {
   // to -inf) accumulates each pair's best finite forced-LP objective -- the
   // re-sweep ordering signal: pairs that came closest to the cutoff are the
   // ones a tighter cutoff/domain refutes next.
+  // `deadline` (optional, absolute value of mipsolver.timer_) stops the pass
+  // once timer_.read() reaches it -- the serial root probe passes the global
+  // time limit so a single blocking pass cannot overrun -t; the background
+  // side-probe keeps the default (its cancel flag owns termination there).
   bool probePass(HighsDomain& dom, HighsLpRelaxation* lp, double cutoff,
                  const std::vector<size_t>& order, size_t stall_limit,
                  std::atomic<bool>& cancel, bool seed_pseudocost,
@@ -553,7 +557,8 @@ struct HighsMipSolverData {
                  bool stream_live = false, double* improving_lb = nullptr,
                  std::vector<ProbeProof>* proofs = nullptr,
                  std::vector<double>* pair_z = nullptr,
-                 ProbeShare* share = nullptr, bool do_row_pairs = true);
+                 ProbeShare* share = nullptr, bool do_row_pairs = true,
+                 double deadline = kHighsInf);
   // One-shot FBBT of a harvested probe proof against the global domain
   // (main thread only): derives bound tightenings from sum vals*x <= rhs
   // over the current global bounds. Returns the number of changes.

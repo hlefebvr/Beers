@@ -563,7 +563,12 @@ HighsStatus assessSemiVariables(HighsLp& lp, const HighsOptions& options,
                  num_non_semi);
     return_status = HighsStatus::kWarning;
   }
-  if (!num_non_continuous_variables) {
+  // With complementarity pairs registered, an all-continuous integrality_
+  // is a legitimate state, not a user mistake: addComplementarityPair /
+  // addComplementarityRowPair populate it deliberately because MIP solver
+  // code assumes integrality_ is non-empty whenever isMip() is true.
+  if (!num_non_continuous_variables && lp.bilevel_.pairs.empty() &&
+      lp.bilevel_.row_pairs.empty()) {
     highsLogUser(options.log_options, HighsLogType::kWarning,
                  "No semi-integer/integer variables in model with non-empty "
                  "integrality\n");
