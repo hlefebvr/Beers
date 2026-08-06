@@ -3774,14 +3774,39 @@ try_again:
 
 double HighsMipSolverData::percentageInactiveIntegers() const {
   if (numintegercols == 0) {
+    // Both pair types count: this percentage is the restart machinery's
+    // yield predictor (root gate, checkRestart thresholds), and row-pin
+    // resolutions are baked into a rebuild exactly like column fixings.
+    // Counting only column pairs made a probe pass that pinned mostly rows
+    // (interKP: 171 row duals vs 6 columns) look like ~0 yield.
     const HighsInt n_pairs =
-        (HighsInt)mipsolver.model_->bilevel_.pairs.size();
+        (HighsInt)(mipsolver.model_->bilevel_.pairs.size() +
+                   mipsolver.model_->bilevel_.row_pairs.size());
     if (n_pairs == 0) return 0.0;
     const double feastol = mipsolver.options_mip_->mip_feasibility_tolerance;
     HighsInt n_resolved = 0;
     for (const auto& pair : mipsolver.model_->bilevel_.pairs) {
       if (getDomain().col_upper_[pair.first] <= feastol ||
           getDomain().col_upper_[pair.second] <= feastol)
+        ++n_resolved;
+    }
+    // A row pair is resolved when its dual column is pinned to 0, or when
+    // the domain closed a row interval the MODEL left open (the primal-tight
+    // pin).  The model-interval guard keeps rows that were equalities from
+    // the start -- whose complementarity is trivially satisfied, nothing for
+    // a restart to bake in -- from inflating the percentage at node 0.
+    const HighsLp* model = mipsolver.model_;
+    for (const auto& [row, lam] : model->bilevel_.row_pairs) {
+      if (getDomain().col_upper_[lam] <= feastol) {
+        ++n_resolved;
+        continue;
+      }
+      if (row < 0 || row >= (HighsInt)getDomain().row_lower_.size()) continue;
+      const bool model_open =
+          model->row_lower_[row] < model->row_upper_[row] - feastol;
+      if (model_open && getDomain().row_upper_[row] -
+                                getDomain().row_lower_[row] <=
+                            feastol)
         ++n_resolved;
     }
     return 100.0 * static_cast<double>(n_resolved) / n_pairs;
