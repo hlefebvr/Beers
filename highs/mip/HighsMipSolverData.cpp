@@ -6041,6 +6041,13 @@ void HighsMipSolverData::queryExternalSolution(
     // HighsMipSolver::cleanupSolve.
     if (external_solution_query_origin == kExternalMipSolutionQueryOriginDive)
       user_solution_cb_node_time_ += _cb_dt;
+    // The end-of-root callback writes its own log block (the bilevel root
+    // heuristics table) between two tree display lines. Re-print the display
+    // header afterwards so the block reads as a section break -- like a
+    // restart does -- instead of stray rows inside the tree table.
+    if (external_solution_query_origin ==
+        kExternalMipSolutionQueryOriginEvaluateRootNode4)
+      num_disp_lines = 0;
     assert(!interrupt);
     if (callback->data_in.user_has_solution) {
       // Objective is assumed to be original_offset +
