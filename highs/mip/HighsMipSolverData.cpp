@@ -1445,7 +1445,13 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
                                    bool stream_live, double* improving_lb,
                                    std::vector<ProbeProof>* proofs,
                                    std::vector<double>* pair_z,
-                                   ProbeShare* share, bool do_row_pairs) {
+                                   ProbeShare* share, bool do_row_pairs,
+                                   double deadline) {
+  // Wall-clock stop for the pass (see the header comment): checked at the
+  // same granularity as `cancel`, i.e. between forced-LP evaluations.
+  auto pastDeadline = [&]() {
+    return deadline < kHighsInf && mipsolver.timer_.read() >= deadline;
+  };
   // Cap on harvested dual proofs per pass (memory bound for the bg queue;
   // each proof is one FBBT row on the main thread, so the cap is generous).
   constexpr size_t kProbeProofCap = 256;
@@ -1958,7 +1964,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     else if (did_lp && ++miss >= stall_limit) aborted = true;
   };
   for (size_t ii = 0; ii < order.size() && !proved; ++ii) {
-    if (cancel.load(std::memory_order_relaxed)) break;
+    if (cancel.load(std::memory_order_relaxed) || pastDeadline()) break;
     drainShare();
     if (proved) break;
     const size_t i = order[ii];
@@ -1975,7 +1981,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     const bool doA = !adapt || !abortA_c;   // LP-probe A unless that side aborted
     const bool doB = !adapt || !abortB_c;
     const double zA = evalSide({0.0, lam, HighsBoundType::kUpper}, doA);
-    if (cancel.load(std::memory_order_relaxed)) break;
+    if (cancel.load(std::memory_order_relaxed) || pastDeadline()) break;
     const double zB = evalSide({0.0, s, HighsBoundType::kUpper}, doB);
     const bool rA = zA >= cutoff, rB = zB >= cutoff;
     // Every improving solution takes one side of this pair, so its
@@ -2026,7 +2032,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   size_t missA_r = 0, missB_r = 0;      // row-loop per-side consecutive misses
   bool abortA_r = false, abortB_r = false;
   for (size_t i = 0; i < row_pairs.size() && allow_row_pins && !proved; ++i) {
-    if (cancel.load(std::memory_order_relaxed)) break;
+    if (cancel.load(std::memory_order_relaxed) || pastDeadline()) break;
     drainShare();
     if (proved) break;
     const HighsInt row = row_pairs[i].first;
@@ -2048,7 +2054,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     const bool doA = !adapt || !abortA_r;
     const bool doB = !adapt || !abortB_r;
     const double zA = evalSide({0.0, lam, HighsBoundType::kUpper}, doA);
-    if (cancel.load(std::memory_order_relaxed)) break;
+    if (cancel.load(std::memory_order_relaxed) || pastDeadline()) break;
     const double zB = evalSide(pin, doB);
     const bool rA = zA >= cutoff, rB = zB >= cutoff;
     // Same improving-bound harvest as the column loop: residual-0 OR
@@ -2491,6 +2497,13 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
 
   const double probe_t0 = mipsolver.timer_.read();
 
+  // The serial root probe blocks root processing, so a single pass must not
+  // overrun the global time limit: pass it into probePass as an absolute
+  // deadline (timer_ value; kHighsInf when no limit is set). Without this, a
+  // pass on a large pairs model ran to its yield-stall regardless of -t
+  // (observed 355s under a 300s limit on neos-4300652-rahue_0_100).
+  const double probe_deadline = mipsolver.options_mip_->time_limit;
+
   // The private LP copy is taken from the root relaxation (with all cuts
   // added so far) the first time it is available and kept for the whole
   // run: later global bound changes reach it only through the probe
@@ -2615,7 +2628,8 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
               /*force_row_pins=*/false, workers[w].dec,
               /*stream_live=*/false, rootlb_on ? &workers[w].lb : nullptr,
               dualproof_on ? &workers[w].proofs : nullptr,
-              /*pair_z=*/nullptr, &share, /*do_row_pairs=*/false);
+              /*pair_z=*/nullptr, &share, /*do_row_pairs=*/false,
+              probe_deadline);
         });
       }
       // Worker 0: this thread, on probedom/complprobelp as in the serial
@@ -2626,7 +2640,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
           /*force_row_pins=*/false, workers[0].dec, /*stream_live=*/false,
           rootlb_on ? &workers[0].lb : nullptr,
           dualproof_on ? &workers[0].proofs : nullptr,
-          /*pair_z=*/nullptr, &share, /*do_row_pairs=*/true);
+          /*pair_z=*/nullptr, &share, /*do_row_pairs=*/true, probe_deadline);
       for (std::thread& t : threads) t.join();
     }
     // The bus holds every decision exactly once (each pushed by its finder).
@@ -2653,7 +2667,9 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
                   order, stall_limit, no_cancel, seed_pseudocost,
                   /*force_row_pins=*/false, decisions, /*stream_live=*/false,
                   rootlb_on ? &improving_lb : nullptr,
-                  dualproof_on ? &proofs : nullptr);
+                  dualproof_on ? &proofs : nullptr,
+                  /*pair_z=*/nullptr, /*share=*/nullptr, /*do_row_pairs=*/true,
+                  probe_deadline);
   }
 
   // Seed pseudocosts from the harvested one-sided bounds (rule 2 only): each
