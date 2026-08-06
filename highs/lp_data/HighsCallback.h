@@ -71,6 +71,11 @@ struct HighsCallbackInput {
   Highs* highs = nullptr;
   bool user_interrupt = false;
   bool user_has_solution = false;
+  // Set by a callback that wrote its own block to the log (e.g. the bilevel
+  // root-heuristics table at the end-of-root user-solution query): tells the
+  // MIP display to re-print the tree-table header so the block reads as a
+  // section break. C++ callbacks only; not exposed through the C API.
+  bool user_printed_log = false;
   std::vector<double> user_solution;
 
   HighsStatus setSolution(HighsInt num_entries, const double* value);

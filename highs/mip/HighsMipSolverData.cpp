@@ -1942,6 +1942,10 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       share_cursor = share->decisions.size();
     }
     for (const HighsDomainChange& d : share_fresh) {
+      // Any fresh bus item is proof the probe is productive SOMEWHERE, even
+      // when this worker's domain already implies it (the tightness filters
+      // below skip it) -- the futility gate must see that.
+      seen_peer_decision = true;
       if (dom.infeasible()) break;
       if (!d.isRow) {
         if (d.column < 0 || d.column >= num_col) continue;
@@ -1962,7 +1966,6 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
           continue;
       }
       dom.changeBound(d, HighsDomain::Reason::unspecified());
-      seen_peer_decision = true;
       if (!dom.infeasible() && dec_prop > 0 && ++dec_since_prop >= dec_prop) {
         dec_since_prop = 0;
         dom.propagate();
@@ -2054,9 +2057,11 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   };
   for (size_t ii = 0; ii < order.size() && !proved; ++ii) {
     if (cancel.load(std::memory_order_relaxed) || pastDeadline()) break;
-    if (futileAbort()) break;
     drainShare();
     if (proved) break;
+    // After the drain, so a peer decision published since the last pair
+    // disarms the gate before it can fire.
+    if (futileAbort()) break;
     const size_t i = order[ii];
     if (i >= pairs.size()) continue;
     const HighsInt s = pairs[i].first, lam = pairs[i].second;
@@ -2123,9 +2128,9 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   bool abortA_r = false, abortB_r = false;
   for (size_t i = 0; i < row_pairs.size() && allow_row_pins && !proved; ++i) {
     if (cancel.load(std::memory_order_relaxed) || pastDeadline()) break;
-    if (futileAbort()) break;
     drainShare();
     if (proved) break;
+    if (futileAbort()) break;
     const HighsInt row = row_pairs[i].first;
     const HighsInt lam = row_pairs[i].second;
     if (lam < 0 || lam >= num_col) continue;
@@ -4226,15 +4231,6 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
   bool output_flag = *mipsolver.options_mip_->log_options.output_flag;
   if (!output_flag) return;
 
-  // Bilevel (complementarity pairs present): the root phase is reported as
-  // plain sentences instead (root relaxation / cut separation, printed from
-  // evaluateRootNode), so the B&B table starts only after the end-of-root
-  // heuristics query -- during root evaluation the tree columns carry no
-  // information (0 nodes, static bounds). Plain MIP output is unchanged.
-  if (root_eval_active_ && (!mipsolver.model_->bilevel_.pairs.empty() ||
-                            !mipsolver.model_->bilevel_.row_pairs.empty()))
-    return;
-
   bool timeless_log = mipsolver.options_mip_->timeless_log;
   disptime = timeless_log ? disptime + 1 : mipsolver.timer_.read();
   if (solution_source == kSolutionSourceNone &&
@@ -4242,6 +4238,23 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
           mipsolver.options_mip_->mip_min_logging_interval)
     return;
   last_disptime = disptime;
+
+  // Bilevel (complementarity pairs present): the root phase is reported as
+  // plain sentences instead (root relaxation / cut separation, printed from
+  // evaluateRootNode), so the B&B table starts only after the end-of-root
+  // heuristics query -- during root evaluation the tree columns carry no
+  // information (0 nodes, static bounds). Plain MIP output is unchanged.
+  // Placed AFTER the min-interval gate so the MIP-logging callback below
+  // keeps its stock cadence: monitoring must not go dark for the whole root
+  // phase just because the table row is suppressed.
+  if (root_eval_active_ && (!mipsolver.model_->bilevel_.pairs.empty() ||
+                            !mipsolver.model_->bilevel_.row_pairs.empty())) {
+    mipsolver.callback_->clearHighsCallbackOutput();
+    const bool interrupt = interruptFromCallbackWithData(
+        kCallbackMipLogging, mipsolver.solution_objective_, "MIP logging");
+    assert(!interrupt);
+    return;
+  }
   std::string time_string =
       timeless_log ? "" : highsFormatToString(" %7.1fs", disptime);
 
@@ -6197,12 +6210,16 @@ void HighsMipSolverData::queryExternalSolution(
     // HighsMipSolver::cleanupSolve.
     if (external_solution_query_origin == kExternalMipSolutionQueryOriginDive)
       user_solution_cb_node_time_ += _cb_dt;
-    // The end-of-root callback writes its own log block (the bilevel root
-    // heuristics table) between two tree display lines. Re-print the display
-    // header afterwards so the block reads as a section break -- like a
-    // restart does -- instead of stray rows inside the tree table.
+    // The end-of-root callback may write its own log block (the bilevel root
+    // heuristics table) between two tree display lines. When it says so
+    // (user_printed_log), re-print the display header afterwards so the block
+    // reads as a section break -- like a restart does -- instead of stray
+    // rows inside the tree table. Gated on the callback's own signal, not on
+    // the origin alone: a callback that printed nothing (plain MIP with a
+    // user-solution callback) must leave the log untouched.
     if (external_solution_query_origin ==
-        kExternalMipSolutionQueryOriginEvaluateRootNode4)
+            kExternalMipSolutionQueryOriginEvaluateRootNode4 &&
+        callback->data_in.user_printed_log)
       num_disp_lines = 0;
     assert(!interrupt);
     if (callback->data_in.user_has_solution) {

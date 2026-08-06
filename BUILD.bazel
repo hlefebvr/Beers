@@ -83,6 +83,9 @@ cc_library(
         "highs/pdlp/hipdlp/*.hpp",
         "highs/io/filereaderlp/*.hpp",
         "highs/qpsolver/*.hpp",
+        # HighsMipSolverData.cpp includes bilevel/core/det_effort.hpp (the
+        # probe futility gate's deterministic-effort metering).
+        "highs/bilevel/**/*.hpp",
         "extern/zstr/*.hpp",
     ]),
     copts = select({
