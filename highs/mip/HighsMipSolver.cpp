@@ -717,8 +717,31 @@ restart:
 
       bool doRestart = false;
 
-      double activeIntegerRatio =
-          1.0 - mipdata_->percentageInactiveIntegers() / 100.0;
+      const double fixingRate = mipdata_->percentageInactiveIntegers();
+
+      // A huge-tree verdict answers "is continuing hopeless?", but a restart
+      // is only the right response when re-presolving will bake something in.
+      // For integer MIPs that is a safe background assumption (the cut pool
+      // is appended to the model, integer fixings accumulate from conflicts
+      // and propagation, pseudocosts carry over), so stock HiGHS never
+      // gates on yield.  For a pure complementarity model all three legs
+      // fail at once: once the probe runs dry the rebuild is byte-identical,
+      // and each restart just wipes the frontier and re-arms a dry probe
+      // pass -- measured on interKP-500-100-1-2 -R as an unbounded restart
+      // loop (8 tree restarts in 120s, dual bound pinned at the restarted
+      // root value, 4s -> timeout).  Gate tree restarts on the same >= 10%
+      // resolved-since-last-rebuild signal the root restart already uses
+      // (percentageInactiveIntegers counts only pairs still in the CURRENT
+      // model, so after a rebuild it measures exactly the new material).
+      // Returning kNoHugeTree resets the vote counter and re-baselines the
+      // gap/tree trackers, so the vote can rebuild if fixings do arrive.
+      if (mipdata_->numintegercols == 0 &&
+          (!model_->bilevel_.pairs.empty() ||
+           !model_->bilevel_.row_pairs.empty()) &&
+          fixingRate < 10.0)
+        return RestartVote::kNoHugeTree;
+
+      double activeIntegerRatio = 1.0 - fixingRate / 100.0;
       activeIntegerRatio *= activeIntegerRatio;
       bool hugeTree = false;
 
