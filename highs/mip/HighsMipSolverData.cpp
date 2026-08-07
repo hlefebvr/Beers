@@ -3272,7 +3272,13 @@ void HighsMipSolverData::runSetup() {
   complrootvalue.clear();
   complrootlower.clear();
   complrootlpobj = -kHighsInf;
-  complprobeupperlimit = kHighsInf;
+  // Re-arm the probe only when the last restart actually changed the model
+  // (compl_probe_rearm_, set by performRestart; true on the first setup).
+  // An unchanged rebuild leaves cutoff and domain as the previous pass saw
+  // them, so re-probing is provably dry -- and unconditional re-arming let
+  // a restart loop pay ~1s of dry probing per restart (interKP-500-100-1-2
+  // -R: 14s of probe across 9 restarts, 5s of it useful).
+  if (compl_probe_rearm_) complprobeupperlimit = kHighsInf;
   complprobetime = 0.0;  // probe budget tracker; reset per setup by design.
   // NOTE: a cumulative (never-reset) budget was tried to avoid the mid-eval
   // restart granting a full second probe pass (eil33 -j1: 5s spent twice = 10s
@@ -3280,7 +3286,9 @@ void HighsMipSolverData::runSetup() {
   // load-bearing -- it drives the root complementarity separation to a
   // fixpoint. Skipping it leaves the LP at a degenerate vertex where root
   // separation grinds all maxSepaRounds without lifting the bound (eil33 -j2
-  // with parallel probing: root never converges). Keep the per-setup reset.
+  // with parallel probing: root never converges). Keep the per-setup reset
+  // (gated on compl_probe_rearm_ above: the eil33 case is a CHANGED rebuild,
+  // so its re-arm is preserved).
   // The *_time_ timing accumulators are NOT reset here -- they are read via
   // deltas in the [root-timing] block and a mid-eval reset would clobber a
   // live delta.
@@ -3822,14 +3830,48 @@ try_again:
   return transformed_solobj;
 }
 
+bool HighsMipSolverData::isPurePairModel() const {
+  return numintegercols == 0 &&
+         (!mipsolver.model_->bilevel_.pairs.empty() ||
+          !mipsolver.model_->bilevel_.row_pairs.empty());
+}
+
+bool HighsMipSolverData::restartAllowed() const {
+  if (!mipsolver.options_mip_->mip_allow_restart) return false;
+  // Pure complementarity model: restarts are disabled outright, for every
+  // pair-branching rule. Pair branching depends on the basis lineage the
+  // search inherits from the incremental root process (solve -> cut
+  // rounds -> probe fixings applied one warm re-solve at a time); a
+  // restart re-solves the rebuilt model from a mapped or slack basis,
+  // lands on an arbitrary vertex of the (massively degenerate) KKT face,
+  // and the picks degrade from there down. Measured on interKP-500-100-1-2
+  // -R: value-based rules (0 max-product, 3 maxminviolation) go 408 nodes
+  // / 6s without restarts to TIMEOUT at >5% gap with ANY rebuild (even a
+  // reduction-capped, LP-content-identical one -- six variants out of
+  // six); pseudocost rules (1, 2) survive but bleed by an order of
+  // magnitude PER REBUILD (405 nodes at 0 restarts, 8.5k at 1, 23.6k at
+  // 2, deterministic), the carried pseudocosts being lineage-stale. This
+  // was first shipped conditioned on rules 0/3 under the belief that
+  // pseudocost benefits from restarts; the dose-response measurement
+  // retired that belief. What a restart offers a pure-pair model is
+  // otherwise redundant: fixings act through the domain (and
+  // removeFixedIndices), and the cut pool contributed nothing bakeable.
+  // MIP-LP models (numintegercols > 0) keep stock behavior -- integer
+  // fixings make rebuilds genuinely productive there.
+  if (isPurePairModel()) return false;
+  return true;
+}
+
 double HighsMipSolverData::percentageInactiveIntegers() const {
   if (numintegercols == 0) {
-    // Count BOTH pair types: with only column pairs this used to return 0.0
-    // for row_pairs-only models, so fixing-rate root restarts never fired
-    // for them.
+    // Both pair types count: this percentage is the restart machinery's
+    // yield predictor (root gate, checkRestart thresholds), and row-pin
+    // resolutions are baked into a rebuild exactly like column fixings.
+    // Counting only column pairs made a probe pass that pinned mostly rows
+    // (interKP: 171 row duals vs 6 columns) look like ~0 yield.
     const HighsInt n_pairs =
-        (HighsInt)mipsolver.model_->bilevel_.pairs.size() +
-        (HighsInt)mipsolver.model_->bilevel_.row_pairs.size();
+        (HighsInt)(mipsolver.model_->bilevel_.pairs.size() +
+                   mipsolver.model_->bilevel_.row_pairs.size());
     if (n_pairs == 0) return 0.0;
     const double feastol = mipsolver.options_mip_->mip_feasibility_tolerance;
     HighsInt n_resolved = 0;
@@ -3838,12 +3880,23 @@ double HighsMipSolverData::percentageInactiveIntegers() const {
           getDomain().col_upper_[pair.second] <= feastol)
         ++n_resolved;
     }
-    // A row pair is resolved when its dual is fixed to zero or the row is
-    // pinned to equality (residual identically zero) in the global domain.
-    for (const auto& pair : mipsolver.model_->bilevel_.row_pairs) {
-      if (getDomain().col_upper_[pair.second] <= feastol ||
-          getDomain().row_lower_[pair.first] >=
-              getDomain().row_upper_[pair.first] - feastol)
+    // A row pair is resolved when its dual column is pinned to 0, or when
+    // the domain closed a row interval the MODEL left open (the primal-tight
+    // pin).  The model-interval guard keeps rows that were equalities from
+    // the start -- whose complementarity is trivially satisfied, nothing for
+    // a restart to bake in -- from inflating the percentage at node 0.
+    const HighsLp* model = mipsolver.model_;
+    for (const auto& [row, lam] : model->bilevel_.row_pairs) {
+      if (getDomain().col_upper_[lam] <= feastol) {
+        ++n_resolved;
+        continue;
+      }
+      if (row < 0 || row >= (HighsInt)getDomain().row_lower_.size()) continue;
+      const bool model_open =
+          model->row_lower_[row] < model->row_upper_[row] - feastol;
+      if (model_open && getDomain().row_upper_[row] -
+                                getDomain().row_lower_[row] <=
+                            feastol)
         ++n_resolved;
     }
     return 100.0 * static_cast<double>(n_resolved) / n_pairs;
@@ -3871,6 +3924,24 @@ void HighsMipSolverData::performRestart() {
   HighsInt numLpRows = getLp().getLp().num_row_;
   HighsInt numModelRows = mipsolver.numRow();
   HighsInt numCuts = numLpRows - numModelRows;
+  // Signature of the model this restart replaces, compared after the
+  // re-presolve below to decide whether the follow-up probe pass may
+  // re-arm (compl_probe_rearm_): an unchanged rebuild means an unchanged
+  // domain and cutoff, so the pass would be provably dry. Bounds and
+  // matrix values are part of the signature (by copy) because a rebuild
+  // can tighten a bound without touching any dimension or pair count --
+  // dims alone classified such a rebuild as "unchanged" and wrongly
+  // suppressed a probe pass that had new material to chew on. A spurious
+  // "changed" (e.g. from a permuted but equal matrix) merely re-arms the
+  // probe, which is the pre-change behavior -- safe direction.
+  const auto model_signature = [](const HighsLp& lp) {
+    return std::make_tuple(lp.num_row_, lp.num_col_, lp.a_matrix_.numNz(),
+                           lp.bilevel_.pairs.size(),
+                           lp.bilevel_.row_pairs.size(), lp.col_lower_,
+                           lp.col_upper_, lp.row_lower_, lp.row_upper_,
+                           lp.a_matrix_.value_);
+  };
+  const auto prev_signature = model_signature(presolvedModel);
   if (numCuts > 0) postSolveStack.appendCutsToModel(numCuts);
   auto integrality = std::move(presolvedModel.integrality_);
   auto complementarity_pairs =
@@ -3975,6 +4046,11 @@ void HighsMipSolverData::performRestart() {
           ? num_reductions + restart_presolve_reduction_limit
           : -1;
   runMipPresolve(further_presolve_reduction_limit);
+
+  // Unchanged rebuild -> the post-restart probe pass would re-probe the
+  // same pairs at the same cutoff and find nothing; tell runSetup not to
+  // re-arm it. Any change (dims, nonzeros, pair counts) keeps the re-arm.
+  compl_probe_rearm_ = model_signature(presolvedModel) != prev_signature;
 
   if (mipsolver.modelstatus_ != HighsModelStatus::kNotset) {
     // transform the objective limit to the current model
@@ -4827,7 +4903,7 @@ restart:
 
   rootlpsolobj = firstlpsolobj;
   removeFixedIndices();
-  if (mipsolver.options_mip_->mip_allow_restart &&
+  if (restartAllowed() &&
       mipsolver.options_mip_->presolve != kHighsOffString) {
     double fixingRate = percentageInactiveIntegers();
     if (fixingRate >= 10.0) {
@@ -4835,10 +4911,7 @@ restart:
       // With no integer columns, percentageInactiveIntegers() reports the
       // fraction of complementarity pairs resolved by root propagation, so the
       // stock "integer columns" wording would be misleading -- name it.
-      const bool compl_mode =
-          numintegercols == 0 &&
-          (!mipsolver.model_->bilevel_.pairs.empty() ||
-           !mipsolver.model_->bilevel_.row_pairs.empty());
+      const bool compl_mode = isPurePairModel();
       highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
                    "\n%.1f%% %s, restarting\n", fixingRate,
                    compl_mode ? "complementarities resolved"
@@ -4941,8 +5014,10 @@ restart:
 
     removeFixedIndices();
 
-    if (!mipsolver.submip &&
+    if (!mipsolver.submip && restartAllowed() &&
         mipsolver.options_mip_->presolve != kHighsOffString) {
+      // Early separation exit to go restart -- pointless (and wasteful of
+      // cut rounds) when the restart below is disabled, hence the gate.
       double fixingRate = percentageInactiveIntegers();
       if (fixingRate >= 10.0) {
         stall = -1;
@@ -5278,7 +5353,7 @@ restart:
   printDisplayLine();
 
   if (lower_bound <= upper_limit) {
-    if (!mipsolver.submip && mipsolver.options_mip_->mip_allow_restart &&
+    if (!mipsolver.submip && restartAllowed() &&
         mipsolver.options_mip_->presolve != kHighsOffString) {
       if (!analyticCenterComputed && compute_analytic_centre) {
         profiling->start(kMipClockFinishAnalyticCentreComputation);
@@ -5289,10 +5364,7 @@ restart:
       if (fixingRate >= 2.5 + 7.5 * mipsolver.submip ||
           (!mipsolver.submip && fixingRate > 0 && numRestarts == 0)) {
         tg.cancel();
-        const bool compl_mode =
-            numintegercols == 0 &&
-            (!mipsolver.model_->bilevel_.pairs.empty() ||
-             !mipsolver.model_->bilevel_.row_pairs.empty());
+        const bool compl_mode = isPurePairModel();
         highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
                      "\n%.1f%% %s, restarting\n", fixingRate,
                      compl_mode ? "complementarities resolved"
