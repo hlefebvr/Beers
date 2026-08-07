@@ -256,6 +256,13 @@ struct HighsMipSolverData {
   // private LP copy used for LP-backed probes (seeded from the root LP)
   double complprobeupperlimit;
   double complprobetime;
+  // Whether runSetup may re-arm the probe (reset complprobeupperlimit).
+  // performRestart clears it when the rebuilt presolved model came back
+  // unchanged (same dims/nonzeros/pair counts): the follow-up probe pass
+  // would then re-run with the same cutoff against the same domain and is
+  // provably dry. Stays true when the rebuild changed anything -- the
+  // post-restart pass is load-bearing there (see the runSetup NOTE).
+  bool compl_probe_rearm_ = true;
   // Cumulative wall time spent in root reduced-cost tightening
   // (complementarityAddRootRedcost + complementarityPropagateRootRedcost),
   // reported per root evaluation via the [root-timing] block. complprobetime
@@ -644,6 +651,14 @@ struct HighsMipSolverData {
       const std::vector<double>& sol,
       const bool possibly_store_as_new_incumbent = true);
   double percentageInactiveIntegers() const;
+  // No integer columns, complementarity pairs present: the regime where
+  // percentageInactiveIntegers counts pairs and restart policy diverges
+  // from stock MIP. One definition, so the restart gates and the log
+  // wording that names the regime cannot drift apart.
+  bool isPurePairModel() const;
+  // Effective restart permission: mip_allow_restart, minus the pure-pair /
+  // value-based-branching regime where restarts are net-harmful (see impl).
+  bool restartAllowed() const;
   void performRestart();
   bool checkSolution(const std::vector<double>& solution) const;
   // One complementarity pair evaluated at a column solution.  The primal side

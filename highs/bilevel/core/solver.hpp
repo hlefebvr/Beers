@@ -466,6 +466,20 @@ namespace highs::bilevel
         std::cout << "Search\n";
         row("Threads", std::to_string((long long)options.threads()));
         row("Branching", branching);
+        // Mirrors HighsMipSolverData::restartAllowed(): for a pure-pair
+        // model the MIP core suppresses ALL restarts, whatever the pair
+        // branching rule -- a rebuild re-solves the root from a fresh
+        // basis, discarding the incremental basis lineage every pair rule
+        // depends on (measured on interKP-500-100-1-2 -R: value-based
+        // rules 408 nodes -> timeout with any rebuild; pseudocost rules
+        // an order of magnitude in nodes PER rebuild). The hedge, because
+        // this banner prints before the model build and the banner must
+        // not lie (see the lazy-SD banner note above): HBS_SD_EXACT
+        // (default on), when its certificate fires, BINARIZES the leader
+        // and drops the pairs -- the core model then has integer columns
+        // and restarts run stock even though the relaxation was LP-LP.
+        if (problem_.relaxation_mode() == RelaxationMode::LP_LP)
+          row("Restarts", "off (pure-pair; stock if SD-exact binarizes)");
 
         std::cout << "Cuts\n";
         row("Complementarity",
