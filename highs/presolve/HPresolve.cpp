@@ -217,7 +217,8 @@ bool HPresolve::okSetInput(HighsLp& model_, const HighsOptions& options_,
   complFbbtDried = false;
   if (!model->bilevel_.pairs.empty()) {
     if (!okResize(colComplMember, model->num_col_)) return false;
-    for (const auto& [s_col, lam_col] : model->bilevel_.pairs) {
+    for (const auto& pair : model->bilevel_.pairs) {
+      const HighsInt s_col = pair.first, lam_col = pair.second;
       if (s_col >= 0 && s_col < model->num_col_) colComplMember[s_col] = 1;
       if (lam_col >= 0 && lam_col < model->num_col_) colComplMember[lam_col] = 1;
     }
@@ -1219,12 +1220,15 @@ void HPresolve::shrinkProblem(HighsPostsolveStack& postsolve_stack) {
   // remapComplementarityPairs, so this only needs to keep in-presolve state
   // consistent.
   if (!model->bilevel_.pairs.empty()) {
-    std::vector<std::pair<HighsInt, HighsInt>> remapped;
+    std::vector<HighsLp::HighsComplementarityPair> remapped;
     remapped.reserve(model->bilevel_.pairs.size());
-    for (const auto& [s_col, lam_col] : model->bilevel_.pairs) {
-      const HighsInt ns = newColIndex[s_col];
-      const HighsInt nl = newColIndex[lam_col];
-      if (ns != -1 && nl != -1) remapped.push_back({ns, nl});
+    for (const auto& pair : model->bilevel_.pairs) {
+      const HighsInt ns = newColIndex[pair.first];
+      const HighsInt nl = newColIndex[pair.second];
+      // carry at_upper/bound_val: the bound side and reference bound are
+      // properties of the pair, not of the index space
+      if (ns != -1 && nl != -1)
+        remapped.push_back({ns, nl, pair.at_upper, pair.bound_val});
     }
     model->bilevel_.pairs = std::move(remapped);
   }
@@ -6568,17 +6572,44 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
     numFixed = 0;
     ++complTiming.tightenRounds;
 
-    for (const auto& [s_col, lam_col] : model->bilevel_.pairs) {
+    for (const auto& pair : model->bilevel_.pairs) {
+      const HighsInt s_col = pair.first, lam_col = pair.second;
       // Skip pairs already resolved or with an eliminated member
       if (colDeleted[s_col] || colDeleted[lam_col]) continue;
       if (model->col_upper_[lam_col] <= eps) continue;
-      if (model->col_upper_[s_col] <= eps && model->col_lower_[s_col] >= -eps)
+      // The s-side residual is `first`'s distance from the pair's reference
+      // bound (see HighsComplementarityPair): value - bound_val for a
+      // lower-side pair, bound_val - value for an upper-side one.  With a
+      // materialized slack every eps test below was a bare eps on the slack
+      // VALUE; the residual is that same quantity, so bare eps on the
+      // residual reproduces the historic arithmetic exactly.
+      const double bv = pair.bound_val;
+      // s side pinned AT the reference bound: residual identically zero,
+      // pair resolved.  (bv == 0 reduces to the historic ub<=eps && lb>=-eps.)
+      if (model->col_upper_[s_col] <= bv + eps &&
+          model->col_lower_[s_col] >= bv - eps)
         continue;
 
       double lb_s, ub_s, lb_l, ub_l;
       double lbHard_s, ubHard_s, lbHard_l, ubHard_l;
       freshImpliedBounds(s_col, lb_s, ub_s, lbHard_s, ubHard_s);
       freshImpliedBounds(lam_col, lb_l, ub_l, lbHard_l, ubHard_l);
+      // Implied bounds of the RESIDUAL from the implied bounds of the column.
+      const double r_lb = pair.at_upper ? bv - ub_s : lb_s - bv;
+      const double r_ub = pair.at_upper ? bv - lb_s : ub_s - bv;
+      const double rHard_lb = pair.at_upper ? bv - ubHard_s : lbHard_s - bv;
+      const double rHard_ub = pair.at_upper ? bv - lbHard_s : ubHard_s - bv;
+      // Pinning the s side "residual = 0" means pinning the column AT the
+      // reference bound: cap its far side at bv.
+      auto pinAtBound = [&]() -> Result {
+        return pair.at_upper ? changeColLower(s_col, bv)
+                             : changeColUpper(s_col, bv);
+      };
+      // The model bound on the NEAR side of the reference bound must already
+      // agree before we pin (mirror of the historic col_lower >= -eps guard).
+      const bool near_side_ok = pair.at_upper
+                                    ? model->col_upper_[s_col] <= bv + eps
+                                    : model->col_lower_[s_col] >= bv - eps;
 
       if (ub_l <= eps) {
         // dual provably zero
@@ -6586,29 +6617,31 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
         logFix("col-dual-zero", lam_col);
         HPRESOLVE_CHECKED_CALL(changeColUpper(lam_col, 0.0));
         ++numFixed;
-      } else if (ub_s <= eps && model->col_lower_[s_col] >= -eps) {
-        // slack side provably zero
-        scratchPaid = scratchPaid || ubHard_s > eps;
+      } else if (r_ub <= eps && near_side_ok) {
+        // residual provably zero: pin the s side at its reference bound
+        scratchPaid = scratchPaid || rHard_ub > eps;
         logFix("col-slack-zero", s_col);
-        HPRESOLVE_CHECKED_CALL(changeColUpper(s_col, 0.0));
+        HPRESOLVE_CHECKED_CALL(pinAtBound());
         ++numFixed;
-      } else if (lb_s > eps) {
-        // slack side provably positive: dual must be zero.
-        // changeColUpper marks all rows containing lam_col as changed, so the
-        // next presolveChangedRows pass propagates the fixing further.
-        scratchPaid = scratchPaid || lbHard_s <= eps;
+      } else if (r_lb > eps) {
+        // residual provably positive (the column can never reach its
+        // reference bound -- for an upper-side pair this includes a model
+        // upper bound tightened strictly inside bound_val): dual must be
+        // zero.  changeColUpper marks all rows containing lam_col as
+        // changed, so the next presolveChangedRows pass propagates further.
+        scratchPaid = scratchPaid || rHard_lb <= eps;
         logFix("col-slack-pos", lam_col);
         HPRESOLVE_CHECKED_CALL(changeColUpper(lam_col, 0.0));
         ++numFixed;
       } else if (lb_l > eps) {
-        // dual provably positive: the slack side must be zero.  For a
-        // CONSTRAINT/VAR_UB pair this pins the row/upper bound active; for a
-        // Tier-1 VAR_LB pair (s_col == y_j) it fixes y_j = 0.  A crossing
-        // with a positive hard lower bound of s_col is caught as primal
-        // infeasibility inside changeColUpper.
+        // dual provably positive: the s side must sit at its reference
+        // bound.  For a CONSTRAINT/VAR_UB pair this pins the row/upper bound
+        // active; for a Tier-1 VAR_LB pair (s_col == y_j, bv == 0) it fixes
+        // y_j = 0.  A crossing with a hard bound strictly inside bv is
+        // caught as primal infeasibility inside changeColUpper/Lower.
         scratchPaid = scratchPaid || lbHard_l <= eps;
         logFix("col-dual-pos", s_col);
-        HPRESOLVE_CHECKED_CALL(changeColUpper(s_col, 0.0));
+        HPRESOLVE_CHECKED_CALL(pinAtBound());
         ++numFixed;
       }
     }
@@ -6796,6 +6829,40 @@ bool HPresolve::complSidePositive(HighsInt col) const {
   return model->col_lower_[col] > eps;
 }
 
+bool HPresolve::complPrimalSideResolved(
+    const HighsLp::HighsComplementarityPair& pair) const {
+  const double eps = primal_feastol;
+  const HighsInt col = pair.first;
+  const double bv = pair.bound_val;
+  if (colDeleted[col]) {
+    // removed at a fix value: resolved iff that value sits at the reference
+    // bound (residual zero there)
+    auto it = complColFixValue.find(col);
+    return it != complColFixValue.end() && std::fabs(it->second - bv) <= eps;
+  }
+  // live: pinned at the reference bound by its model bounds
+  return model->col_upper_[col] <= bv + eps &&
+         model->col_lower_[col] >= bv - eps;
+}
+
+bool HPresolve::complPrimalSidePositive(
+    const HighsLp::HighsComplementarityPair& pair) const {
+  const double eps = primal_feastol;
+  const HighsInt col = pair.first;
+  const double bv = pair.bound_val;
+  if (colDeleted[col]) {
+    // removed at a fix value strictly away from the reference bound: the
+    // residual is committed positive, so the dual partner must be zero
+    auto it = complColFixValue.find(col);
+    if (it == complColFixValue.end()) return false;
+    return pair.at_upper ? it->second < bv - eps : it->second > bv + eps;
+  }
+  // live: the committed hard bounds keep the column strictly away from the
+  // reference bound
+  return pair.at_upper ? model->col_upper_[col] < bv - eps
+                       : model->col_lower_[col] > bv + eps;
+}
+
 HPresolve::Result HPresolve::releaseResolvedComplementarityPairs() {
   // A complementarity pair is resolved once one side is pinned at zero: the
   // product condition then holds for every feasible point, branching on the
@@ -6810,16 +6877,22 @@ HPresolve::Result HPresolve::releaseResolvedComplementarityPairs() {
   // strictly positive fix value) forces the partner to zero.  Soft/implied
   // bounds must not trigger this (see the Phase-2 note above): they are not
   // committed statements about the feasible set.
-  for (const auto& [s_col, lam_col] : model->bilevel_.pairs) {
-    const bool sPos = complSidePositive(s_col);
+  for (const auto& pair : model->bilevel_.pairs) {
+    const HighsInt s_col = pair.first, lam_col = pair.second;
+    // s side measured as its residual from the pair's reference bound; the
+    // dual side stays a plain value-at-zero test.
+    const bool sPos = complPrimalSidePositive(pair);
     const bool lamPos = complSidePositive(lam_col);
     if (sPos && lamPos) return Result::kPrimalInfeasible;
     if (sPos && !colDeleted[lam_col] && !complSideFixedAtZero(lam_col)) {
       HPRESOLVE_CHECKED_CALL(changeColUpper(lam_col, 0.0));
-    } else if (lamPos && !colDeleted[s_col] && !complSideFixedAtZero(s_col)) {
-      // the primal side must sit at zero; bounds crossing is caught by
-      // checkColBounds inside changeColUpper
-      HPRESOLVE_CHECKED_CALL(changeColUpper(s_col, 0.0));
+    } else if (lamPos && !colDeleted[s_col] &&
+               !complPrimalSideResolved(pair)) {
+      // the primal side must sit AT its reference bound; bounds crossing is
+      // caught by checkColBounds inside changeColUpper/Lower
+      HPRESOLVE_CHECKED_CALL(pair.at_upper
+                                 ? changeColLower(s_col, pair.bound_val)
+                                 : changeColUpper(s_col, pair.bound_val));
     }
   }
 
@@ -6860,7 +6933,10 @@ void HPresolve::dropResolvedComplementarityPairs() {
 
   auto& pairs = model->bilevel_.pairs;
   for (size_t k = 0; k < pairs.size();) {
-    if (complSideFixedAtZero(pairs[k].first) ||
+    // s side resolved when pinned AT the pair's reference bound (residual
+    // zero); dual side when pinned at zero.  The swap-erase copies the whole
+    // struct, so at_upper/bound_val ride along.
+    if (complPrimalSideResolved(pairs[k]) ||
         complSideFixedAtZero(pairs[k].second)) {
       pairs[k] = pairs.back();
       pairs.pop_back();
@@ -6926,9 +7002,9 @@ void HPresolve::dropResolvedComplementarityPairs() {
   std::fill(rowComplMember.begin(), rowComplMember.end(), uint8_t{0});
   std::fill(rowComplDual.begin(), rowComplDual.end(), HighsInt{-1});
 
-  for (const auto& [s_col, lam_col] : pairs) {
-    colComplMember[s_col] = 1;
-    colComplMember[lam_col] = 1;
+  for (const auto& pair : pairs) {
+    colComplMember[pair.first] = 1;
+    colComplMember[pair.second] = 1;
   }
   for (const auto& [row, lam_col] : rowPairs) {
     rowComplMember[row] = 1;
@@ -7008,6 +7084,23 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
   // that case, and mode 1 loses it).
   const bool pairSafeFinite = pairSafeMode == 3;
   HighsInt numPairSafeSkips = 0;
+  // Resolving-pin levels per member column, for the pair-safe guard below:
+  // committing col_upper down to ubPinLevel[c] (dual members and lower-side
+  // s members -- level 0 for every historic pair) or col_lower up to
+  // lbPinLevel[c] (upper-side s members) RESOLVES a pair, which is exactly
+  // what pair-safe mode declines.  The lb direction had no guard before
+  // because no pair could be resolved by raising a lower bound.
+  std::unordered_map<HighsInt, double> ubPinLevel;
+  std::unordered_map<HighsInt, double> lbPinLevel;
+  for (const auto& pr : model->bilevel_.pairs) {
+    ubPinLevel.emplace(pr.second, 0.0);
+    if (pr.at_upper)
+      lbPinLevel.emplace(pr.first, pr.bound_val);
+    else
+      ubPinLevel.emplace(pr.first, pr.bound_val);
+  }
+  for (const auto& rp : model->bilevel_.row_pairs)
+    ubPinLevel.emplace(rp.second, 0.0);
   const double timeStart = complTiming.enabled ? complTiming.now() : 0.0;
   struct TimeGuard {
     double start;
@@ -7061,8 +7154,12 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
   // Propagate one assumption.  seedCol/seedUb impose ub(seedCol) = seedUb;
   // pinnedRow >= 0 additionally pins that row to [pinnedVal, pinnedVal].
   // Returns false if the assumption is provably infeasible.
-  auto probe = [&](HighsInt seedCol, double seedUb, HighsInt pinnedRow,
-                   double pinnedVal) -> bool {
+  // seedLb/seedUb: the assumed overlay interval of seedCol.  Fixing at zero
+  // (the historic single sides) is (col_lower, 0); pinning an upper-side
+  // pair member AT its reference bound is (bound_val, col_upper) -- a raised
+  // LOWER bound, which the old seedUb-only shape could not express.
+  auto probe = [&](HighsInt seedCol, double seedLb, double seedUb,
+                   HighsInt pinnedRow, double pinnedVal) -> bool {
     ++complTiming.probes;
     ++epoch;
     touched.clear();
@@ -7089,8 +7186,12 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
     };
 
     if (seedCol >= 0) {
-      if (model->col_lower_[seedCol] > seedUb + eps) return false;
-      setOverlay(seedCol, model->col_lower_[seedCol], seedUb);
+      if (seedLb > seedUb + eps ||
+          model->col_lower_[seedCol] > seedUb + eps ||
+          model->col_upper_[seedCol] < seedLb - eps)
+        return false;
+      setOverlay(seedCol, std::max(seedLb, model->col_lower_[seedCol]),
+                 std::min(seedUb, model->col_upper_[seedCol]));
       enqueueRowsOfCol(seedCol);
     }
     if (pinnedRow >= 0 && !inQueue[pinnedRow]) {
@@ -7204,22 +7305,41 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
       queue.clear();
       std::fill(inQueue.begin(), inQueue.end(), uint8_t{0});
 
-      // complementarity-pair rules under the overlay
+      // complementarity-pair rules under the overlay.  The s side is
+      // measured as its residual from the pair's reference bound (see
+      // HighsComplementarityPair); for the historic lower-side bv == 0
+      // pairs both directions reduce to the old symmetric value rule.
       pairRulesPending = false;
-      auto applyPairRule = [&](HighsInt a, HighsInt b) {
-        // a provably positive under the assumption -> b = 0 under it
-        if (colDeleted[a] || colDeleted[b]) return true;
-        if (colLb(a) > eps && colUb(b) > eps) {
-          if (colLb(b) > eps) return false;  // both positive: infeasible
-          setOverlay(b, colLb(b), 0.0);
-          enqueueRowsOfCol(b);
+      auto applyPairRules = [&](const HighsLp::HighsComplementarityPair& pr) {
+        const HighsInt s = pr.first, lam = pr.second;
+        if (colDeleted[s] || colDeleted[lam]) return true;
+        const double bv = pr.bound_val;
+        // residual lower bound under the overlay
+        const bool sPos =
+            (pr.at_upper ? bv - colUb(s) : colLb(s) - bv) > eps;
+        const bool lamPos = colLb(lam) > eps;
+        if (sPos && lamPos) return false;  // both positive: infeasible
+        // residual provably positive -> lam = 0 under the assumption
+        if (sPos && colUb(lam) > eps) {
+          setOverlay(lam, colLb(lam), 0.0);
+          enqueueRowsOfCol(lam);
+          pairRulesPending = true;
+        }
+        // lam provably positive -> s pinned AT its reference bound
+        const bool sResolved = pr.at_upper ? colLb(s) >= bv - eps
+                                           : colUb(s) <= bv + eps;
+        if (lamPos && !sResolved) {
+          if (pr.at_upper)
+            setOverlay(s, bv, colUb(s));
+          else
+            setOverlay(s, colLb(s), bv);
+          enqueueRowsOfCol(s);
           pairRulesPending = true;
         }
         return true;
       };
-      for (const auto& [s_col, lam_col] : model->bilevel_.pairs) {
-        if (!applyPairRule(s_col, lam_col)) return false;
-        if (!applyPairRule(lam_col, s_col)) return false;
+      for (const auto& pr : model->bilevel_.pairs) {
+        if (!applyPairRules(pr)) return false;
       }
       // row pairs: only the "row cannot bind -> dual zero" direction is
       // cheap to evaluate here; skip it (the main fixpoint pass covers it).
@@ -7250,19 +7370,31 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
       if (newUb < oldUb - std::max(1000.0 * eps, 1e-3 * std::fabs(oldUb)) ||
           (oldUb == kHighsInf && newUb != kHighsInf)) {
         // Pair-safe guard: skip a bound that would resolve a pair by pinning
-        // a member at zero (see the note at the top of this function).
+        // a member at its resolving level -- 0 for duals and lower-side
+        // members with bound_val 0, the reference bound in general (see the
+        // note at the top of this function).
+        auto pin = ubPinLevel.find(c);
         if ((pairSafe || (pairSafeFinite && oldUb != kHighsInf)) &&
-            newUb <= eps && !colComplMember.empty() &&
-            c < (HighsInt)colComplMember.size() && colComplMember[c] &&
-            model->col_lower_[c] >= -eps) {
+            pin != ubPinLevel.end() && newUb <= pin->second + eps &&
+            model->col_lower_[c] >= pin->second - eps) {
           ++numPairSafeSkips;
-          continue;
+          continue;  // historic flow: a declined pin skips the whole column
         }
         HPRESOLVE_CHECKED_CALL(changeColUpper(c, newUb));
         ++numCommits;
       }
       if (newLb > oldLb + std::max(1000.0 * eps, 1e-3 * std::fabs(oldLb)) ||
           (oldLb == -kHighsInf && newLb != -kHighsInf)) {
+        // Mirror guard for the lb direction: raising an upper-side member's
+        // lower bound onto its reference bound resolves that pair the same
+        // way (unreachable before bound-aware pairs existed).
+        auto pin = lbPinLevel.find(c);
+        if ((pairSafe || (pairSafeFinite && oldLb != -kHighsInf)) &&
+            pin != lbPinLevel.end() && newLb >= pin->second - eps &&
+            model->col_upper_[c] <= pin->second + eps) {
+          ++numPairSafeSkips;
+          continue;
+        }
         HPRESOLVE_CHECKED_CALL(changeColLower(c, newLb));
         ++numCommits;
       }
@@ -7288,22 +7420,31 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
   int64_t fruitlessPairs = 0;
   for (size_t k = 0; k < model->bilevel_.pairs.size(); ++k) {
     if (nzBudget <= 0 || unproductive()) break;
-    const HighsInt s_col = model->bilevel_.pairs[k].first;
-    const HighsInt lam_col = model->bilevel_.pairs[k].second;
+    const auto& cpair = model->bilevel_.pairs[k];
+    const HighsInt s_col = cpair.first;
+    const HighsInt lam_col = cpair.second;
     if (colDeleted[s_col] || colDeleted[lam_col]) continue;
-    if (complSideFixedAtZero(s_col) || complSideFixedAtZero(lam_col))
+    if (complPrimalSideResolved(cpair) || complSideFixedAtZero(lam_col))
       continue;
     const HighsInt commitsBefore = numCommits;
+    // The s-side assumption pins the column AT the pair's reference bound:
+    // (bv, col_upper) for an upper-side pair, (col_lower, bv) otherwise --
+    // the historic (col_lower, 0) for bound_val == 0.
+    const double bv = cpair.bound_val;
+    const double sPinLb = cpair.at_upper ? bv : model->col_lower_[s_col];
+    const double sPinUb = cpair.at_upper ? model->col_upper_[s_col] : bv;
 
     // side A: dual = 0
-    const bool feasA = probe(lam_col, 0.0, -1, 0.0);
+    const bool feasA =
+        probe(lam_col, model->col_lower_[lam_col], 0.0, -1, 0.0);
     if (feasA) snapshotOverlay();
-    // side B: slack side = 0
-    const bool feasB = probe(s_col, 0.0, -1, 0.0);
+    // side B: s side pinned at its reference bound
+    const bool feasB = probe(s_col, sPinLb, sPinUb, -1, 0.0);
 
     if (!feasA && !feasB) return Result::kPrimalInfeasible;
     if (!feasA) {
-      HPRESOLVE_CHECKED_CALL(changeColUpper(s_col, 0.0));
+      HPRESOLVE_CHECKED_CALL(cpair.at_upper ? changeColLower(s_col, bv)
+                                            : changeColUpper(s_col, bv));
       ++numCommits;
     } else if (!feasB) {
       HPRESOLVE_CHECKED_CALL(changeColUpper(lam_col, 0.0));
@@ -7338,10 +7479,11 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
       continue;  // ranged row: no single active side to probe
 
     // side A: dual = 0
-    const bool feasA = probe(lam_col, 0.0, -1, 0.0);
+    const bool feasA =
+        probe(lam_col, model->col_lower_[lam_col], 0.0, -1, 0.0);
     if (feasA) snapshotOverlay();
     // side B: row active
-    const bool feasB = probe(-1, 0.0, row, pinnedVal);
+    const bool feasB = probe(-1, 0.0, 0.0, row, pinnedVal);
 
     if (!feasA && !feasB) return Result::kPrimalInfeasible;
     if (!feasA) {

@@ -398,12 +398,26 @@ class HPresolve {
 
   // True if this side of a complementarity pair is pinned at zero (fixed by
   // bounds, or removed at fix value zero), i.e. the pair is resolved.
+  // Valid for the DUAL side of any pair; for the PRIMAL (s) side use the
+  // pair-aware twins below, which measure against the pair's reference
+  // bound instead of zero.
   bool complSideFixedAtZero(HighsInt col) const;
 
   // True if this side of a complementarity pair is bounded away from zero by
   // a committed hard bound (or was removed at a strictly positive fix value),
   // i.e. the partner side must be zero.  Implied/soft bounds do not count.
+  // Dual-side only, as above.
   bool complSidePositive(HighsInt col) const;
+
+  // Residual-based twins for the PRIMAL side of a (possibly bound-aware)
+  // pair: the residual is `first`'s distance from the pair's reference
+  // bound (see HighsLp::HighsComplementarityPair), and these test that
+  // residual where the col-based twins test the value.  For a historic
+  // lower-side pair with bound_val == 0 they reduce to the twins exactly.
+  bool complPrimalSideResolved(
+      const HighsLp::HighsComplementarityPair& pair) const;
+  bool complPrimalSidePositive(
+      const HighsLp::HighsComplementarityPair& pair) const;
 
   // Probing on complementarity pairs: tentatively impose each side of a
   // pair's disjunction (dual = 0 / slack = 0 or row active), propagate with a
