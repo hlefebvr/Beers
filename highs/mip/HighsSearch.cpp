@@ -1727,18 +1727,23 @@ HighsSearch::NodeResult HighsSearch::branch() {
       }
       if (lc_rank && !lc_cands.empty()) {
         // Two ranking modes over the raw survivors (HBS_LAMBDA_CLEANUP_RANK):
-        //   product (default): argmax |raw primal| * |cleaned dual| -- the
-        //     cleaned dual replaces the arbitrary vertex value in the score.
-        //   veto: keep the RAW product score but restrict the argmax to pairs
-        //     whose cleaned dual stays positive -- the pairs stationarity
-        //     actually forces (load-bearing), the property the incremental
-        //     root basis lineage selects for implicitly.
+        //   veto (default): keep the RAW product score but restrict the
+        //     argmax to pairs whose cleaned dual stays positive -- the pairs
+        //     stationarity actually forces (load-bearing), the property the
+        //     incremental root basis lineage selects for implicitly.
+        //   product: argmax |raw primal| * |cleaned dual| -- the cleaned dual
+        //     replaces the arbitrary vertex value in the score.
+        // Veto is the default on the 10-seed paired sweep: it keeps the
+        // product mode's wins (enigma/2AP05/general20-1/interdiction40-1) and
+        // erases its three significant regressions (interKP-1 gm 1.64->0.99,
+        // interKP-2 1.44->0.92, general20-4 1.43->0.87), at the price of
+        // smaller peak wins (eilB101 0.31->0.72).
         // Either way, if the cleanup zeroed every candidate's dual the
         // modified products are all ~0 / the veto set is empty and would pick
         // an arbitrary tie, so the raw pick above stands.
         static const bool lc_veto = [] {
           const char* p = std::getenv("HBS_LAMBDA_CLEANUP_RANK");
-          return p != nullptr && std::strcmp(p, "veto") == 0;
+          return p == nullptr || std::strcmp(p, "product") != 0;
         }();
         double lc_best_score = -kHighsInf;
         HighsInt lc_best = -1;
