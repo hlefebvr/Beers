@@ -1558,8 +1558,13 @@ HighsSearch::NodeResult HighsSearch::branch() {
             lc.run(*mipsolver.mipdata_, localdom, sol, lambdaCleanupWorker_,
                    lc_dual, lc_float);
         if (lc_res == HighsLambdaCleanup::Result::kInfeasiblePrune) {
-          // The subtree's dual-completion system is empty (see
-          // HighsLambdaCleanup::run): no KKT-feasible point below this node.
+          // The subtree's dual-completion system is empty under the current
+          // local bounds (see HighsLambdaCleanup::run).  Those bounds include
+          // cutoff-conditional tightenings, so the exact claim is "no KKT
+          // point BETTER THAN THE CUTOFF below this node" -- which is
+          // precisely kBoundExceeding, and why this must never be upgraded
+          // to an infeasibility result or conflict.
+          mipsolver.mipdata_->debugSolution.nodePruned(localdom);
           currnode.opensubtrees = 0;
           result = NodeResult::kBoundExceeding;
           return result;
@@ -1584,19 +1589,25 @@ HighsSearch::NodeResult HighsSearch::branch() {
             // The prune below must NOT depend on addIncumbent's return value:
             // under the parallel tree HighsMipWorker::addIncumbent buffers
             // unconditionally and returns true even for candidates its
-            // original-space check rejected.  The prune's justification is
-            // the same as the leaf test in evaluateNode: the overlay is
-            // presolved-space feasible (closure rows hold exactly, float
-            // bounds come from the local domain, integrality and
-            // complementarity were checked), so with a dual-feasible LP the
-            // subtree cannot beat a point it already contains.
+            // original-space check rejected.  The overlay is also a WEAKER
+            // witness than the leaf test's LP solution (closure rows only
+            // hold to the ±feastol relaxation, cuts were never imposed), so
+            // instead of pruning on the witness we prune on the CUTOFF: the
+            // upper limit moves only when a candidate was certified in
+            // original space -- in the serial path directly, in the worker
+            // path inside transformNewIntegerFeasibleSolution -- and once
+            // the node's proven LP bound reaches it, the subtree holds
+            // nothing better by the ordinary bounding argument.
             if (addIncumbent(overlay, lp->getObjective(),
-                             kSolutionSourceBranching))
+                             inheuristic ? kSolutionSourceHeuristic
+                                         : kSolutionSourceBranching))
               ++lc.incumbents_;
             if (getUpperLimit() < cutoffbnd)
               lp->setObjectiveLimit(getUpperLimit());
-            if (lp->unscaledDualFeasible(lp->getStatus())) {
+            if (lp->unscaledDualFeasible(lp->getStatus()) &&
+                lp->getObjective() >= getUpperLimit()) {
               addBoundExceedingConflict();
+              mipsolver.mipdata_->debugSolution.nodePruned(localdom);
               currnode.opensubtrees = 0;
               result = NodeResult::kBoundExceeding;
               return result;

@@ -5,11 +5,12 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-#ifndef HIGHS_LAMBDA_CLEANUP_H_
-#define HIGHS_LAMBDA_CLEANUP_H_
+#ifndef MIP_HIGHS_LAMBDA_CLEANUP_H_
+#define MIP_HIGHS_LAMBDA_CLEANUP_H_
 
 #include <cstdint>
 #include <memory>
+#include <utility>
 #include <vector>
 
 #include "util/HighsInt.h"
@@ -80,10 +81,13 @@ struct HighsLambdaCleanup {
   // True when no closure row carries fixed (node-solution-valued) entries.
   // Then the cleanup LP is the EXACT dual-completion system of the subtree
   // (stationarity involves no primal columns), and its proven infeasibility
-  // under the current local domain certifies that no KKT-feasible point
-  // exists in the subtree at all -- a valid prune the FBBT propagators
-  // cannot see.  With fixed entries the restriction is to one (x, y) and no
-  // such conclusion holds.
+  // under the current local domain certifies that the subtree holds no
+  // KKT-feasible point BETTER THAN THE CUTOFF -- the local dual bounds
+  // include cutoff-conditional tightenings (redcost fixing), so the verdict
+  // is a kBoundExceeding prune, never an infeasibility claim or conflict.
+  // It is a prune the FBBT propagators cannot see (row-system reasoning,
+  // not interval arithmetic).  With fixed entries the restriction is to one
+  // (x, y) and no such conclusion holds.
   bool rows_self_contained = false;
   // Bumped on every build (i.e. every runSetup with the flag on), so worker
   // LPs built against a pre-restart model invalidate themselves.
@@ -128,7 +132,8 @@ struct HighsLambdaCleanup {
     kCleaned,
     // The self-contained dual-completion system is infeasible under the
     // node's local domain (proven by a cold solve): the subtree holds no
-    // KKT-feasible point and can be pruned.
+    // KKT-feasible point better than the cutoff and can be pruned as
+    // bound-exceeding.
     kInfeasiblePrune,
   };
 

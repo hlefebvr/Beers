@@ -7,6 +7,7 @@
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 #include "mip/HighsLambdaCleanup.h"
 
+#include <cassert>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -91,7 +92,12 @@ void HighsLambdaCleanup::build(const HighsMipSolverData& mipdata) {
     const HighsInt dual = i < (HighsInt)pairs.size()
                               ? pairs[i].second
                               : row_pairs[i - pairs.size()].second;
-    if (dual >= 0 && dual < num_col && eligible(dual)) addFloat(dual);
+    // lb >= 0 keeps the gap semantics honest: a paired dual that may go
+    // negative would be driven below zero for "free" gap while |dual| still
+    // reads as a violation.  Such a pair keeps its raw dual instead.
+    if (dual >= 0 && dual < num_col && eligible(dual) &&
+        model.col_lower_[dual] >= 0.0)
+      addFloat(dual);
   }
   // Size guard: the SEEDS (the dual block) are exempt -- on KKT models they
   // are legitimately a large share of all columns.  What must not happen is
@@ -142,6 +148,13 @@ void HighsLambdaCleanup::build(const HighsMipSolverData& mipdata) {
     r.lower = model.row_lower_[row];
     r.upper = model.row_upper_[row];
     r.is_row_pair = is_rowpair_row[row] != 0;
+    // Unreachable today: every column in a row_pairs row's support is
+    // excluded from the float set, so no float column has a nonzero in such
+    // a row and R can only acquire it through a float support.  Kept as a
+    // guarded lane (localdom row bounds per call) in case a future float
+    // rule changes that; the assert documents the invariant the
+    // self-containment argument additionally relies on.
+    assert(!r.is_row_pair);
     HighsInt len;
     const HighsInt* inds;
     const double* vals;
@@ -249,6 +262,7 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
   if (!built) return Result::kFallback;
   const double feastol = mipdata.feastol;
   const HighsInt numpairs = mipdata.numComplementarityPairs();
+  const double t0 = mipdata.mipsolver.timer_.read();
 
   // Pair values with the same local-domain clamp the branching loop uses, so
   // the weights describe what is still open in THIS node.
@@ -260,7 +274,6 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
   }
   if (num_violated == 0) return Result::kFallback;
 
-  const double t0 = mipdata.mipsolver.timer_.read();
   ++calls_;
   pairs_violated_ += num_violated;
 

@@ -1776,7 +1776,7 @@ void HighsMipSolver::cleanupSolve() {
                 << "  infeas-prune=" << mipdata_->compl_prop_infeas_
                 << " calls\n";
   }
-  if (!submip && std::getenv("HBS_LAMBDA_CLEANUP")) {
+  if (!submip && lambdaCleanupEnabled()) {
     const auto& lc = mipdata_->lambda_cleanup_;
     if (lc.calls_ || lc.refused_)
       std::cout << "[lambda-cleanup] calls=" << lc.calls_
