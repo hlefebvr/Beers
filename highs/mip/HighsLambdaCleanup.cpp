@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <iostream>
 
 #include "Highs.h"
 #include "mip/HighsDomain.h"
@@ -133,6 +134,7 @@ void HighsLambdaCleanup::build(const HighsMipSolverData& mipdata) {
     return;
   }
 
+  rows_self_contained = true;
   rows.reserve(R.size());
   for (HighsInt row : R) {
     Row r;
@@ -151,19 +153,34 @@ void HighsLambdaCleanup::build(const HighsMipSolverData& mipdata) {
       else
         r.fixed_entries.emplace_back(inds[k], vals[k]);
     }
+    if (!r.fixed_entries.empty()) rows_self_contained = false;
     rows.push_back(std::move(r));
   }
 
   pair_dual_col.resize(numpairs);
+  HighsInt unmapped_pairs = 0;
   for (HighsInt i = 0; i < numpairs; ++i) {
     const HighsInt dual = i < (HighsInt)pairs.size()
                               ? pairs[i].second
                               : row_pairs[i - pairs.size()].second;
     pair_dual_col[i] =
         (dual >= 0 && dual < num_col) ? cleanup_col_of[dual] : -1;
+    if (pair_dual_col[i] < 0) ++unmapped_pairs;
   }
 
   built = true;
+  if (std::getenv("HBS_LAMBDA_CLEANUP_DIAG")) {
+    size_t fixed_rows = 0, fixed_nnz = 0;
+    for (const auto& r : rows) {
+      if (!r.fixed_entries.empty()) ++fixed_rows;
+      fixed_nnz += r.fixed_entries.size();
+    }
+    std::cout << "[lambda-cleanup-build] cols=" << float_cols.size()
+              << " (seeds=" << num_seed << ") rows=" << rows.size()
+              << " fixed-rows=" << fixed_rows << " fixed-nnz=" << fixed_nnz
+              << " unmapped-pairs=" << unmapped_pairs << " of " << numpairs
+              << "\n";
+  }
 }
 
 static void buildWorkerLp(const HighsLambdaCleanup& lc,
@@ -196,7 +213,14 @@ static void buildWorkerLp(const HighsLambdaCleanup& lc,
     model.col_upper_[c] = full.col_upper_[lc.float_cols[c]];
   }
   // Constant rows (no fixed support, not row pairs) keep these bounds for the
-  // whole solve; the others are overwritten per call.
+  // whole solve; the others are overwritten per call.  Every row is relaxed
+  // by feastol on both sides: the node solution satisfies these rows only to
+  // the node LP's tolerance, and once propagation has pinned many duals the
+  // EXACT system (in particular the stationarity equalities) can be empty
+  // while tolerance-feasible points exist -- observed as kInfeasible
+  // fallbacks on enigma.  The raw dual vertex is no better a witness than a
+  // feastol-relaxed cleaned point.
+  const double feastol = mipdata.feastol;
   model.row_lower_.resize(m);
   model.row_upper_.resize(m);
   model.a_matrix_.format_ = MatrixFormat::kRowwise;
@@ -205,8 +229,10 @@ static void buildWorkerLp(const HighsLambdaCleanup& lc,
   model.a_matrix_.start_.assign(1, 0);
   for (HighsInt r = 0; r < m; ++r) {
     const auto& row = lc.rows[r];
-    model.row_lower_[r] = row.lower;
-    model.row_upper_[r] = row.upper;
+    model.row_lower_[r] =
+        row.lower == -kHighsInf ? row.lower : row.lower - feastol;
+    model.row_upper_[r] =
+        row.upper == kHighsInf ? row.upper : row.upper + feastol;
     for (const auto& e : row.float_entries) {
       model.a_matrix_.index_.push_back(e.first);
       model.a_matrix_.value_.push_back(e.second);
@@ -216,13 +242,11 @@ static void buildWorkerLp(const HighsLambdaCleanup& lc,
   lp.passModel(std::move(model));
 }
 
-bool HighsLambdaCleanup::run(const HighsMipSolverData& mipdata,
-                             const HighsDomain& localdom,
-                             const std::vector<double>& sol,
-                             HighsLambdaCleanupWorker& worker,
-                             std::vector<double>& cleaned_dual,
-                             std::vector<double>& cleaned_float) {
-  if (!built) return false;
+HighsLambdaCleanup::Result HighsLambdaCleanup::run(
+    const HighsMipSolverData& mipdata, const HighsDomain& localdom,
+    const std::vector<double>& sol, HighsLambdaCleanupWorker& worker,
+    std::vector<double>& cleaned_dual, std::vector<double>& cleaned_float) {
+  if (!built) return Result::kFallback;
   const double feastol = mipdata.feastol;
   const HighsInt numpairs = mipdata.numComplementarityPairs();
 
@@ -234,7 +258,7 @@ bool HighsLambdaCleanup::run(const HighsMipSolverData& mipdata,
     pv[i] = mipdata.complementarityPairValue(i, sol, &localdom);
     if (pv[i].valid && pv[i].violation > feastol) ++num_violated;
   }
-  if (num_violated == 0) return false;
+  if (num_violated == 0) return Result::kFallback;
 
   const double t0 = mipdata.mipsolver.timer_.read();
   ++calls_;
@@ -293,7 +317,13 @@ bool HighsLambdaCleanup::run(const HighsMipSolverData& mipdata,
 
   // Rows with fixed support get the node solution folded into the RHS; rows
   // that are row_pairs rows additionally read their bounds from the local
-  // domain (row-active branching tightens row bounds node-locally).
+  // domain (row-active branching tightens row bounds node-locally).  The
+  // folded RHS inherits the node solution's tolerance: sol satisfies these
+  // rows only to the node LP's unscaled feasibility tolerance, so demanding
+  // the cleanup LP's tighter default on the shifted (in particular equality)
+  // rows manufactures infeasible-by-epsilon systems.  Relax shifted rows by
+  // feastol -- the raw dual vertex also satisfies stationarity only to
+  // tolerance, so a feastol-relaxed cleaned point is no worse a witness.
   for (size_t r = 0; r < rows.size(); ++r) {
     const Row& row = rows[r];
     if (!row.is_row_pair && row.fixed_entries.empty()) continue;
@@ -301,8 +331,8 @@ bool HighsLambdaCleanup::run(const HighsMipSolverData& mipdata,
     for (const auto& e : row.fixed_entries) shift += e.second * sol[e.first];
     double rl = row.is_row_pair ? localdom.row_lower_[row.model_row] : row.lower;
     double ru = row.is_row_pair ? localdom.row_upper_[row.model_row] : row.upper;
-    if (rl != -kHighsInf) rl -= shift;
-    if (ru != kHighsInf) ru -= shift;
+    if (rl != -kHighsInf) rl -= shift + feastol;
+    if (ru != kHighsInf) ru -= shift - feastol;
     lp.changeRowBounds((HighsInt)r, rl, ru);
   }
 
@@ -310,11 +340,39 @@ bool HighsLambdaCleanup::run(const HighsMipSolverData& mipdata,
   // presolve off, only costs and bounds changed).
   lp.run();
   lp_iters_ += lp.getInfo().simplex_iteration_count;
+  if (lp.getModelStatus() != HighsModelStatus::kOptimal) {
+    // The persistent warm basis degrades under the stream of exact ub=0
+    // fixings (observed as kUnknown verdicts on a 106-column LP that is
+    // plainly feasible).  These LPs are tiny; a cold re-solve costs
+    // microseconds and converts nearly all of them.
+    ++retries_cold_;
+    lp.clearSolver();
+    lp.run();
+    lp_iters_ += lp.getInfo().simplex_iteration_count;
+  }
   const bool ok = lp.getModelStatus() == HighsModelStatus::kOptimal;
   if (!ok) {
+    // A proven-infeasible COLD solve of the self-contained system is a
+    // subtree prune: stationarity has no primal columns, so "no dual point
+    // within the local domain satisfies it (even feastol-relaxed)" holds for
+    // every (x, y) the subtree could ever visit.  The typical source is
+    // cutoff-conditional dual-bound tightening (redcost/propagation) applied
+    // after the node LP solved -- the node LP never saw these bounds, FBBT
+    // cannot refute the row system, and only this LP notices.  kUnknown or
+    // an iteration-limit out prove nothing and fall back to raw values.
+    if (rows_self_contained &&
+        lp.getModelStatus() == HighsModelStatus::kInfeasible) {
+      ++infeas_prunes_;
+      time_ += mipdata.mipsolver.timer_.read() - t0;
+      return Result::kInfeasiblePrune;
+    }
     ++fallbacks_;
+    if (lp.getModelStatus() == HighsModelStatus::kInfeasible)
+      ++fallback_infeasible_;
+    else if (lp.getModelStatus() == HighsModelStatus::kIterationLimit)
+      ++fallback_iterlimit_;
     time_ += mipdata.mipsolver.timer_.read() - t0;
-    return false;
+    return Result::kFallback;
   }
 
   cleaned_float = lp.getSolution().col_value;
@@ -327,5 +385,5 @@ bool HighsLambdaCleanup::run(const HighsMipSolverData& mipdata,
       ++pairs_zeroed_;
   }
   time_ += mipdata.mipsolver.timer_.read() - t0;
-  return true;
+  return Result::kCleaned;
 }

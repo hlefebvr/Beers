@@ -1781,8 +1781,12 @@ void HighsMipSolver::cleanupSolve() {
     if (lc.calls_ || lc.refused_)
       std::cout << "[lambda-cleanup] calls=" << lc.calls_
                 << " lp-iters=" << lc.lp_iters_ << " time=" << lc.time_
-                << "s fallbacks=" << lc.fallbacks_
+                << "s cold-retries=" << lc.retries_cold_
+                << " fallbacks=" << lc.fallbacks_ << " (infeas="
+                << lc.fallback_infeasible_
+                << " iterlim=" << lc.fallback_iterlimit_ << ")"
                 << " refused=" << lc.refused_
+                << " infeas-prunes=" << lc.infeas_prunes_
                 << " gap-zero-nodes=" << lc.gapzero_nodes_
                 << " incumbent-attempts=" << lc.incumbent_attempts_
                 << " accepted=" << lc.incumbents_

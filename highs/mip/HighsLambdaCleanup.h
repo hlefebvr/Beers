@@ -77,6 +77,14 @@ struct HighsLambdaCleanup {
 
   bool built = false;
   bool refused = false;
+  // True when no closure row carries fixed (node-solution-valued) entries.
+  // Then the cleanup LP is the EXACT dual-completion system of the subtree
+  // (stationarity involves no primal columns), and its proven infeasibility
+  // under the current local domain certifies that no KKT-feasible point
+  // exists in the subtree at all -- a valid prune the FBBT propagators
+  // cannot see.  With fixed entries the restriction is to one (x, y) and no
+  // such conclusion holds.
+  bool rows_self_contained = false;
   // Bumped on every build (i.e. every runSetup with the flag on), so worker
   // LPs built against a pre-restart model invalidate themselves.
   int64_t generation = 0;
@@ -95,6 +103,10 @@ struct HighsLambdaCleanup {
   int64_t lp_iters_ = 0;
   double time_ = 0.0;
   int64_t fallbacks_ = 0;
+  int64_t fallback_infeasible_ = 0;
+  int64_t fallback_iterlimit_ = 0;
+  int64_t retries_cold_ = 0;
+  int64_t infeas_prunes_ = 0;
   int64_t refused_ = 0;
   int64_t gapzero_nodes_ = 0;
   int64_t incumbent_attempts_ = 0;
@@ -108,15 +120,23 @@ struct HighsLambdaCleanup {
   // row-bound rounding exist; a restart lands there again and rebuilds.
   void build(const HighsMipSolverData& mipdata);
 
-  // Solve the cleanup LP at the node described by (sol, localdom).  On
-  // success fills cleaned_dual (per flat pair index; raw dual where the pair's
-  // dual column is not in F) and cleaned_float (per cleanup column, the F
-  // overlay for the incumbent path) and returns true.  Returns false -- the
-  // caller proceeds with raw values -- when the structure is not built, no
-  // pair is raw-violated, or the LP did not solve to optimality.
-  bool run(const HighsMipSolverData& mipdata, const HighsDomain& localdom,
-           const std::vector<double>& sol, HighsLambdaCleanupWorker& worker,
-           std::vector<double>& cleaned_dual, std::vector<double>& cleaned_float);
+  enum class Result {
+    // Structure not built, no raw-violated pair, or the LP failed to reach a
+    // definitive status: caller proceeds with raw values.
+    kFallback,
+    // cleaned_dual / cleaned_float are filled.
+    kCleaned,
+    // The self-contained dual-completion system is infeasible under the
+    // node's local domain (proven by a cold solve): the subtree holds no
+    // KKT-feasible point and can be pruned.
+    kInfeasiblePrune,
+  };
+
+  // Solve the cleanup LP at the node described by (sol, localdom).
+  Result run(const HighsMipSolverData& mipdata, const HighsDomain& localdom,
+             const std::vector<double>& sol, HighsLambdaCleanupWorker& worker,
+             std::vector<double>& cleaned_dual,
+             std::vector<double>& cleaned_float);
 };
 
 #endif

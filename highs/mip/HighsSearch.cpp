@@ -7,6 +7,7 @@
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 #include "mip/HighsSearch.h"
 
+#include <cstring>
 #include <numeric>
 
 #include "lp_data/HConst.h"
@@ -1553,8 +1554,17 @@ HighsSearch::NodeResult HighsSearch::branch() {
       std::vector<double> lc_dual, lc_float;
       bool lc_ok = false;
       if (lambdaCleanupEnabled() && lc.built) {
-        lc_ok = lc.run(*mipsolver.mipdata_, localdom, sol,
-                       lambdaCleanupWorker_, lc_dual, lc_float);
+        const HighsLambdaCleanup::Result lc_res =
+            lc.run(*mipsolver.mipdata_, localdom, sol, lambdaCleanupWorker_,
+                   lc_dual, lc_float);
+        if (lc_res == HighsLambdaCleanup::Result::kInfeasiblePrune) {
+          // The subtree's dual-completion system is empty (see
+          // HighsLambdaCleanup::run): no KKT-feasible point below this node.
+          currnode.opensubtrees = 0;
+          result = NodeResult::kBoundExceeding;
+          return result;
+        }
+        lc_ok = lc_res == HighsLambdaCleanup::Result::kCleaned;
         if (lc_ok && lp->getFractionalIntegers().empty() &&
             lp->unscaledPrimalFeasible(lp->getStatus())) {
           // Gap-zero incumbent hunt: if the cleaned duals resolve every pair,
@@ -1716,17 +1726,30 @@ HighsSearch::NodeResult HighsSearch::branch() {
         }
       }
       if (lc_rank && !lc_cands.empty()) {
-        // Cleaned-score argmax over the raw survivors: |raw primal| *
-        // |cleaned dual|.  If the cleanup zeroed every candidate's dual the
-        // cleaned products are all ~0 and would pick an arbitrary tie, so the
-        // raw pick above stands.
+        // Two ranking modes over the raw survivors (HBS_LAMBDA_CLEANUP_RANK):
+        //   product (default): argmax |raw primal| * |cleaned dual| -- the
+        //     cleaned dual replaces the arbitrary vertex value in the score.
+        //   veto: keep the RAW product score but restrict the argmax to pairs
+        //     whose cleaned dual stays positive -- the pairs stationarity
+        //     actually forces (load-bearing), the property the incremental
+        //     root basis lineage selects for implicitly.
+        // Either way, if the cleanup zeroed every candidate's dual the
+        // modified products are all ~0 / the veto set is empty and would pick
+        // an arbitrary tie, so the raw pick above stands.
+        static const bool lc_veto = [] {
+          const char* p = std::getenv("HBS_LAMBDA_CLEANUP_RANK");
+          return p != nullptr && std::strcmp(p, "veto") == 0;
+        }();
         double lc_best_score = -kHighsInf;
         HighsInt lc_best = -1;
         double lc_max_dual = 0.0;
         for (size_t k = 0; k < lc_cands.size(); ++k) {
           const double cd = std::fabs(lc_dual[lc_cands[k].first]);
           lc_max_dual = std::max(lc_max_dual, cd);
-          const double cscore = std::fabs(lc_cands[k].second.primal) * cd;
+          if (lc_veto && cd <= mipsolver.mipdata_->feastol) continue;
+          const double cscore =
+              std::fabs(lc_cands[k].second.primal) *
+              (lc_veto ? std::fabs(lc_cands[k].second.dual) : cd);
           if (cscore > lc_best_score) {
             lc_best_score = cscore;
             lc_best = (HighsInt)k;
