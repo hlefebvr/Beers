@@ -281,6 +281,13 @@ namespace highs::bilevel
       return "HiGHS " + const_cast<Highs&>(m).version();
     }
 
+    // Instance-free variant (the version is a build constant): lets the
+    // config banner print before any model object exists.
+    inline std::string hgs_version()
+    {
+      return std::string("HiGHS ") + highsVersion();
+    }
+
     // ------------------------------------------------------------------
     // setters
     // ------------------------------------------------------------------
