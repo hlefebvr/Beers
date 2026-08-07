@@ -129,10 +129,9 @@ namespace highs::bilevel
           phase_start = now;
         };
 
-        // Report the full configuration before solving so every log is
-        // self-contained for later re-evaluation. Grouped by concern
-        // (Model / Search / Cuts / Heuristics / Overrides) for readability.
-        print_config_banner(options);
+        // The configuration banner is NOT printed here: the app prints it
+        // (print_config_banner is static) before constructing the Problem,
+        // so the log shows signs of life during a long instance load.
 
         // Build the LP model: HPR + dual lower level
         problem_.build_model();
@@ -476,21 +475,22 @@ namespace highs::bilevel
       static std::string version()    { return "(version 1.0)"; }
       static std::string copyright()  { return "(c) Thomas Kleinert"; }
 
-      std::string algorithm_info() const
+      static std::string algorithm_info()
       {
         return "HiGHS Bilevel Solver " + version()
-          + " using " + problem_.version() + ".";
+          + " using " + ::highs::bilevel::util::hgs_version() + ".";
       }
-
-    private:
 
       // ------------------------------------------------------------------
       // Grouped run-configuration banner (Model / Search / Cuts / Heuristics
-      // / Overrides). The solver's only user-facing output; everything below
-      // (presolve, tree, solving report) comes from HiGHS internals.
+      // / Overrides). Static and problem-free on purpose: the app prints it
+      // BEFORE the instance load, so a multi-minute MPS/aux parse on a large
+      // instance is not indistinguishable from a hang (no output at all
+      // until SIGKILL). Everything below it in the log (structure report,
+      // presolve, tree, solving report) comes from HiGHS internals.
       // ------------------------------------------------------------------
-      void
-      print_config_banner(const Options& options) const
+      static void
+      print_config_banner(const Options& options, RelaxationMode relaxation)
       {
         std::cout << "\n" << algorithm_info() << "\n" << copyright() << "\n\n";
 
@@ -521,7 +521,7 @@ namespace highs::bilevel
                                        : "objective-cut improvement";
 
         std::cout << "Model\n";
-        row("Relaxation", problem_.relaxation_mode() == RelaxationMode::LP_LP
+        row("Relaxation", relaxation == RelaxationMode::LP_LP
                               ? "lp-lp"
                               : "mip-lp");
         row("Time limit", std::to_string((long long)options.time_limit()) + " s");
@@ -536,12 +536,12 @@ namespace highs::bilevel
         // depends on (measured on interKP-500-100-1-2 -R: value-based
         // rules 408 nodes -> timeout with any rebuild; pseudocost rules
         // an order of magnitude in nodes PER rebuild). The hedge, because
-        // this banner prints before the model build and the banner must
-        // not lie (see the lazy-SD banner note above): HBS_SD_EXACT
+        // this banner prints before the instance even loads and the banner
+        // must not lie (see the lazy-SD banner note above): HBS_SD_EXACT
         // (default on), when its certificate fires, BINARIZES the leader
         // and drops the pairs -- the core model then has integer columns
         // and restarts run stock even though the relaxation was LP-LP.
-        if (problem_.relaxation_mode() == RelaxationMode::LP_LP)
+        if (relaxation == RelaxationMode::LP_LP)
           row("Restarts", "off (pure-pair; stock if SD-exact binarizes)");
 
         std::cout << "Cuts\n";
@@ -647,6 +647,8 @@ namespace highs::bilevel
           }
         std::cout << "\n";
       }
+
+    private:
 
       // ------------------------------------------------------------------
       // Native HiGHS MIP B&B (complementarity branching inside HiGHS)
