@@ -353,6 +353,21 @@ namespace highs::bilevel
       hgs_check(m.changeColIntegrality(HighsInt(idx), hgs_char_to_vartype(vtype)), "VType set");
     }
 
+    // Batched variant over a contiguous range [from, to]: ONE
+    // changeColsIntegrality call. The per-column setter above is O(num_col)
+    // PER CALL inside HiGHS (a full HighsOptions copy plus an isMip() scan
+    // of the whole integrality vector), so a loop over it is O(num_col^2)
+    // -- 400+ s of the supportcase19_0_100 build went into exactly that.
+    inline void hgs_vtype_range(Highs& m, int from, int to, char vtype)
+    {
+      if (to < from) return;
+      std::vector<HighsVarType> types(size_t(to - from + 1),
+                                      hgs_char_to_vartype(vtype));
+      hgs_check(m.changeColsIntegrality(HighsInt(from), HighsInt(to),
+                                        types.data()),
+                "VType range set");
+    }
+
     inline void hgs_constr_sense(Highs& m, int idx, char sense)
     {
       const double rhs = hgs_constr_rhs(m, idx);
@@ -397,13 +412,24 @@ namespace highs::bilevel
       hgs_check(m.addCols(numvars, costs.data(), lbs.data(), ubs.data(),
                           0, nullptr, nullptr, nullptr), "addVars");
       HighsInt base = m.getNumCol() - numvars;
+      // Integrality in ONE batched call: the per-column setter is
+      // O(num_col) inside HiGHS, so a per-column loop over a large block
+      // is quadratic (see hgs_vtype_range).
+      bool any_integer = false;
+      std::vector<HighsVarType> vtypes(numvars, HighsVarType::kContinuous);
       for (int i = 0; i < numvars; ++i)
-        {
-          if (types[i] == 'I' || types[i] == 'B')
-            m.changeColIntegrality(base + (HighsInt)i, HighsVarType::kInteger);
-          if (!names.empty() && !names[i].empty())
-            m.passColName(base + (HighsInt)i, names[i]);
-        }
+        if (types[i] == 'I' || types[i] == 'B')
+          {
+            vtypes[i] = HighsVarType::kInteger;
+            any_integer = true;
+          }
+      if (any_integer)
+        hgs_check(m.changeColsIntegrality(base, base + (HighsInt)numvars - 1,
+                                          vtypes.data()),
+                  "addVars integrality");
+      for (int i = 0; i < numvars; ++i)
+        if (!names.empty() && !names[i].empty())
+          m.passColName(base + (HighsInt)i, names[i]);
     }
 
     inline void hgs_add_constr(Highs& m, int numnz, const std::vector<int>& var_idxs,
