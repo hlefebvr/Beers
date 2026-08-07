@@ -63,12 +63,19 @@ namespace highs::bilevel
 
         // `src` is the full KKT model (leader objective, all rows); the pair
         // lists are the reformulation's compl_pairs_ / compl_row_pairs_ in
-        // the same (original-space) index space.  The polish model is built
-        // lazily on the first run, after src is final.
+        // the same (original-space) index space.  col_at_upper/col_bound
+        // run in lockstep with col_pairs_ (compl_at_upper_/compl_bound_val_)
+        // and say which of the primal member's own bounds the pair's
+        // residual is measured from: all (0, 0.0) under the historic slack
+        // encoding.  The polish model is built lazily on the first run,
+        // after src is final.
         BilevelRounding(const Highs& src,
                          const std::vector<Pair>& col_pairs,
-                         const std::vector<Pair>& row_pairs)
-          : src_(src), col_pairs_(col_pairs), row_pairs_(row_pairs)
+                         const std::vector<Pair>& row_pairs,
+                         const std::vector<char>& col_at_upper,
+                         const std::vector<Real>& col_bound)
+          : src_(src), col_pairs_(col_pairs), row_pairs_(row_pairs),
+            col_at_upper_(col_at_upper), col_bound_(col_bound)
         {}
 
         // Round-and-polish from `point` (original-space KKT LP point).
@@ -305,9 +312,17 @@ namespace highs::bilevel
           last_key_.clear();
           last_key_.reserve(col_pairs_.size() + row_pairs_.size() + 1);
 
-          for (const auto& p : col_pairs_)
+          for (Count k = 0; k < (Count)col_pairs_.size(); ++k)
             {
-              const Real a = std::fabs(point[p.first]);
+              const auto& p = col_pairs_[k];
+              const bool up = k < (Count)col_at_upper_.size() &&
+                              col_at_upper_[k] != 0;
+              const Real bv =
+                  k < (Count)col_bound_.size() ? col_bound_[k] : Real(0);
+              // a = |primal RESIDUAL from the pair's reference bound|
+              // (== |value| for the historic slack encoding, bv 0 lower)
+              const Real a = std::fabs(up ? bv - point[p.first]
+                                          : point[p.first] - bv);
               const Real b = std::fabs(point[p.second]);
               Index fix;
               if (mode == Mode::kClearOnly)
@@ -318,7 +333,7 @@ namespace highs::bilevel
                   fix = (a < b - eps) ? p.first : p.second;
                 }
               else if (mode == Mode::kPrimalTrust)
-                // primal side at zero -> pin it; else zero the dual side
+                // primal side at its bound -> pin it; else zero the dual side
                 fix = (a <= Real(1e-6) * std::max(Real(1), b)) ? p.first
                                                                : p.second;
               else
@@ -327,7 +342,31 @@ namespace highs::bilevel
                 fix = (a < b - eps) ? p.first : p.second;
               last_key_.push_back(fix == p.first ? 'a' : 'b');
               if (apply)
-                polish_->changeColBounds(fix, Real(0), Real(0));
+                {
+                  if (fix == p.first)
+                    {
+                      // Pin the PRIMAL side at its reference bound with a
+                      // ONE-SIDED tightening (keep the other bound as it
+                      // currently is in the polish model): a y carrying
+                      // both an lb-pair and a ub-pair can receive both
+                      // pins, and one-sided tightenings then intersect to
+                      // an empty box -> the polish LP goes infeasible and
+                      // the candidate is soundly discarded, instead of a
+                      // second two-sided fix silently overwriting the
+                      // first and certifying a point that violates the
+                      // overwritten pair.  (bv == 0 lower-side reproduces
+                      // the historic [0,0] fix: lb is already 0.)
+                      const HighsLp& plp = polish_->getLp();
+                      if (up)
+                        polish_->changeColBounds(fix, bv,
+                                                 plp.col_upper_[fix]);
+                      else
+                        polish_->changeColBounds(fix, plp.col_lower_[fix],
+                                                 bv);
+                    }
+                  else
+                    polish_->changeColBounds(fix, Real(0), Real(0));
+                }
               ++n_col_fix;
             }
           last_key_.push_back('|');
@@ -463,6 +502,9 @@ namespace highs::bilevel
         const Highs& src_;
         const std::vector<Pair>& col_pairs_;
         const std::vector<Pair>& row_pairs_;
+        // lockstep with col_pairs_: pair side + reference bound (see ctor)
+        const std::vector<char>& col_at_upper_;
+        const std::vector<Real>& col_bound_;
         std::unique_ptr<Highs> polish_;
         Index num_cols_ = 0;
         std::vector<IntCol> int_cols_;

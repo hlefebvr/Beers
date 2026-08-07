@@ -814,9 +814,16 @@ namespace highs::bilevel
     // ------------------------------------------------------------------
     // complementarity registration (fork-native)
     // ------------------------------------------------------------------
-    inline void hgs_add_compl_pair(Highs& m, int s_col, int lam_col)
+    // at_upper selects which of s_col's own model bounds the s-side residual
+    // is measured from (see Highs::addComplementarityPair): false keeps the
+    // historic "value vs zero lower bound" semantic, true reads "s_col at
+    // its UPPER bound, or lam_col == 0" -- a variable-bound complementarity
+    // with no slack column and no defining row.
+    inline void hgs_add_compl_pair(Highs& m, int s_col, int lam_col,
+                                   bool at_upper = false)
     {
-      hgs_check(m.addComplementarityPair((HighsInt)s_col, (HighsInt)lam_col),
+      hgs_check(m.addComplementarityPair((HighsInt)s_col, (HighsInt)lam_col,
+                                         at_upper),
                 "addComplementarityPair");
     }
 

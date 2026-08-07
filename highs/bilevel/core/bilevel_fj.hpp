@@ -72,8 +72,13 @@ namespace highs::bilevel
         std::vector<int>  rstart, rindex;   // rowwise
         std::vector<Real> rvalue;
 
-        std::vector<Pair> col_pairs;   // (s, lambda): s * lambda = 0
+        std::vector<Pair> col_pairs;   // (s, lambda): s-residual * lambda = 0
         std::vector<Pair> row_pairs;   // (row, dual): residual perp dual
+        // Lockstep with col_pairs: the s side's residual is
+        //   sign * (x[s] - bound), sign +1 / bound 0 for the historic slack
+        // encoding, sign -1 / bound ub for an upper-side bound pair.
+        std::vector<Real> cpair_sign;
+        std::vector<Real> cpair_bound;
 
         std::vector<std::vector<int>> var_col_pairs;
         std::vector<std::vector<int>> var_dual_row_pairs;
@@ -81,9 +86,19 @@ namespace highs::bilevel
 
         FjProblem(const Highs& src,
                    const std::vector<Pair>& cpairs,
-                   const std::vector<Pair>& rpairs)
+                   const std::vector<Pair>& rpairs,
+                   const std::vector<char>& cpair_at_upper,
+                   const std::vector<Real>& cpair_bound_val)
           : col_pairs(cpairs), row_pairs(rpairs)
         {
+          cpair_sign.assign(col_pairs.size(), Real(1));
+          cpair_bound.assign(col_pairs.size(), Real(0));
+          for (size_t k = 0; k < col_pairs.size(); ++k)
+            {
+              if (k < cpair_at_upper.size() && cpair_at_upper[k])
+                cpair_sign[k] = Real(-1);
+              if (k < cpair_bound_val.size()) cpair_bound[k] = cpair_bound_val[k];
+            }
           const HighsLp& lp = src.getLp();
           num_col = int(lp.num_col_);
           num_row = int(lp.num_row_);
@@ -232,9 +247,8 @@ namespace highs::bilevel
         int pair_violation_count() const
         {
           int n = 0;
-          for (const auto& cp : p_.col_pairs)
-            if (std::min(pos(x_[cp.first]), pos(x_[cp.second])) > kFeasTol)
-              ++n;
+          for (int k = 0; k < (int)p_.col_pairs.size(); ++k)
+            if (cpair_viol(k) > kFeasTol) ++n;
           for (const auto& rp : p_.row_pairs)
             if (std::min(pos(row_slack(rp.first)), pos(x_[rp.second]))
                 > kFeasTol)
@@ -262,10 +276,18 @@ namespace highs::bilevel
           if (p_.row_lo[i] > -kInf) v += pos(p_.row_lo[i] - act_[i]);
           return v;
         }
+        // s-side residual of column pair k at the current point: the
+        // signed distance of x[s] from the pair's reference bound
+        // (sign +1 / bound 0 == the historic plain value).
+        Real cpair_resid(int k) const
+        {
+          const auto& cp = p_.col_pairs[k];
+          return p_.cpair_sign[k] * (x_[cp.first] - p_.cpair_bound[k]);
+        }
         Real cpair_viol(int k) const
         {
           const auto& cp = p_.col_pairs[k];
-          return std::min(pos(x_[cp.first]), pos(x_[cp.second]));
+          return std::min(pos(cpair_resid(k)), pos(x_[cp.second]));
         }
         Real rpair_viol(int k) const
         {
@@ -460,12 +482,42 @@ namespace highs::bilevel
           for (int k : p_.var_col_pairs[j])
             {
               const auto& cp = p_.col_pairs[k];
-              const Real beta = pos(x_[cp.first == j ? cp.second
-                                                     : cp.first]);
-              if (beta > 0)
+              if (cp.second == j)
                 {
-                  event(0.0,   w_cpair_[k]);
-                  event(beta, -w_cpair_[k]);
+                  // j is the dual side: term = min(pos(t), beta) with beta
+                  // the partner's RESIDUAL at the current point.  Kinks at
+                  // t = 0 and t = beta, as always.
+                  const Real beta = pos(cpair_resid(k));
+                  if (beta > 0)
+                    {
+                      event(0.0,   w_cpair_[k]);
+                      event(beta, -w_cpair_[k]);
+                    }
+                }
+              else
+                {
+                  // j is the s side: term = min(pos(sign*(t - b)), beta).
+                  // sign +1: rises on [b, b+beta] -- kinks at b (+w) and
+                  // b+beta (-w); the historic b == 0 case exactly.
+                  // sign -1 (upper-side pair): falls on [b-beta, b] --
+                  // kinks at b-beta (-w) and b (+w).  Slopes are what the
+                  // sweep integrates; the constant offset before the first
+                  // kink is carried by local_f at the anchor.
+                  const Real beta = pos(x_[cp.second]);
+                  if (beta > 0)
+                    {
+                      const Real b = p_.cpair_bound[k];
+                      if (p_.cpair_sign[k] > 0)
+                        {
+                          event(b,        w_cpair_[k]);
+                          event(b + beta, -w_cpair_[k]);
+                        }
+                      else
+                        {
+                          event(b - beta, -w_cpair_[k]);
+                          event(b,        w_cpair_[k]);
+                        }
+                    }
                 }
             }
           for (int k : p_.var_dual_row_pairs[j])
@@ -583,7 +635,10 @@ namespace highs::bilevel
           for (int k : p_.var_col_pairs[j])
             {
               const auto& cp = p_.col_pairs[k];
-              const Real va = (cp.first == j) ? t : x_[cp.first];
+              // s side enters as its RESIDUAL from the pair's reference
+              // bound (sign +1 / bound 0 == the historic plain value)
+              const Real xs = (cp.first == j) ? t : x_[cp.first];
+              const Real va = p_.cpair_sign[k] * (xs - p_.cpair_bound[k]);
               const Real vb = (cp.second == j) ? t : x_[cp.second];
               f += w_cpair_[k] * std::min(pos(va), pos(vb));
             }
@@ -674,8 +729,11 @@ namespace highs::bilevel
 
         FjHeuristic(const Highs& src,
                      const std::vector<Pair>& col_pairs,
-                     const std::vector<Pair>& row_pairs)
-          : problem_(src, col_pairs, row_pairs)
+                     const std::vector<Pair>& row_pairs,
+                     const std::vector<char>& cpair_at_upper,
+                     const std::vector<Real>& cpair_bound_val)
+          : problem_(src, col_pairs, row_pairs, cpair_at_upper,
+                     cpair_bound_val)
         {}
 
         // Bus hooks (both optional): `publish` hands an FJ-certified
