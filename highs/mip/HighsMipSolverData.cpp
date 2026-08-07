@@ -3788,27 +3788,27 @@ bool HighsMipSolverData::isPurePairModel() const {
 
 bool HighsMipSolverData::restartAllowed() const {
   if (!mipsolver.options_mip_->mip_allow_restart) return false;
-  // Pure complementarity model + value-based pair branching: restarts are
-  // disabled outright. The rules that score pairs by LP values at the
-  // returned vertex (0 = max-product, 3 = maxminviolation) depend on the
-  // basis lineage the search inherits from the incremental root process
-  // (solve -> cut rounds -> probe fixings applied one warm re-solve at a
-  // time); a restart re-solves the rebuilt model from a mapped or slack
-  // basis, lands on an arbitrary vertex of the (massively degenerate) KKT
-  // face, and the value-based picks turn bound-inert from there down.
-  // Measured on interKP-500-100-1-2 -R: no-restart 408 nodes / 6s; ANY
-  // rebuild (even reduction-capped, i.e. LP-content-identical) -> timeout
-  // at >5% gap, six variants out of six. What a restart offers a pure-pair
-  // model is otherwise redundant: fixings act through the domain (and
-  // removeFixedIndices), the cut pool contributed nothing bakeable, and
-  // pseudocost carry is unread by these rules. Pseudocost-based rules
-  // (1, 2) are vertex-robust -- measured 8.5k nodes on the same rebuilt
-  // model -- and keep stock restart behavior, as do MIP-LP models
-  // (numintegercols > 0), where integer fixings make rebuilds genuinely
-  // productive.
-  const HighsInt rule =
-      mipsolver.options_mip_->mip_complementarity_branching_rule;
-  if (isPurePairModel() && (rule == 0 || rule == 3)) return false;
+  // Pure complementarity model: restarts are disabled outright, for every
+  // pair-branching rule. Pair branching depends on the basis lineage the
+  // search inherits from the incremental root process (solve -> cut
+  // rounds -> probe fixings applied one warm re-solve at a time); a
+  // restart re-solves the rebuilt model from a mapped or slack basis,
+  // lands on an arbitrary vertex of the (massively degenerate) KKT face,
+  // and the picks degrade from there down. Measured on interKP-500-100-1-2
+  // -R: value-based rules (0 max-product, 3 maxminviolation) go 408 nodes
+  // / 6s without restarts to TIMEOUT at >5% gap with ANY rebuild (even a
+  // reduction-capped, LP-content-identical one -- six variants out of
+  // six); pseudocost rules (1, 2) survive but bleed by an order of
+  // magnitude PER REBUILD (405 nodes at 0 restarts, 8.5k at 1, 23.6k at
+  // 2, deterministic), the carried pseudocosts being lineage-stale. This
+  // was first shipped conditioned on rules 0/3 under the belief that
+  // pseudocost benefits from restarts; the dose-response measurement
+  // retired that belief. What a restart offers a pure-pair model is
+  // otherwise redundant: fixings act through the domain (and
+  // removeFixedIndices), and the cut pool contributed nothing bakeable.
+  // MIP-LP models (numintegercols > 0) keep stock behavior -- integer
+  // fixings make rebuilds genuinely productive there.
+  if (isPurePairModel()) return false;
   return true;
 }
 
