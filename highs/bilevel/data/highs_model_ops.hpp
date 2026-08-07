@@ -377,6 +377,26 @@ namespace highs::bilevel
                 "VType range set");
     }
 
+    // Same batching for a NON-contiguous column set (one changeColsIntegrality
+    // set call instead of one changeColIntegrality per column). Same
+    // precondition as hgs_vtype_range above.
+    //
+    // The set overload sorts internally but REJECTS duplicates (its create()
+    // reports kIndexCollectionCreateIllegalSetOrder, which hgs_check turns
+    // into a throw), so deduplicate here rather than trusting every caller's
+    // index list to be unique.
+    inline void hgs_vtype_set(Highs& m, std::vector<int> cols, char vtype)
+    {
+      if (cols.empty()) return;
+      std::sort(cols.begin(), cols.end());
+      cols.erase(std::unique(cols.begin(), cols.end()), cols.end());
+      std::vector<HighsVarType> types(cols.size(), hgs_char_to_vartype(vtype));
+      hgs_check(m.changeColsIntegrality(HighsInt(cols.size()),
+                                        (const HighsInt*)cols.data(),
+                                        types.data()),
+                "VType set-of-columns set");
+    }
+
     inline void hgs_constr_sense(Highs& m, int idx, char sense)
     {
       const double rhs = hgs_constr_rhs(m, idx);

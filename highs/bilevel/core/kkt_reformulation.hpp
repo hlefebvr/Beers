@@ -1297,8 +1297,11 @@ namespace highs::bilevel
       void
       binarize_linking_vars()
       {
-        for (Index v : data_.linking_vars_idxs)
-          ::highs::bilevel::util::hgs_vtype(model_, v, ::highs::bilevel::util::hgs_binary());
+        // batched: the per-column setter is O(num_col) inside HiGHS, and
+        // linking_vars_idxs scales with the leader block
+        ::highs::bilevel::util::hgs_vtype_set(
+            model_, data_.linking_vars_idxs,
+            ::highs::bilevel::util::hgs_binary());
       }
 
       // ---------------------------------------------------------------------

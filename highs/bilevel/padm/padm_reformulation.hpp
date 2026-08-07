@@ -1095,9 +1095,12 @@ namespace highs::bilevel
       void
       impose_integrality(const std::vector<Index>& cols)
       {
-	for (const Index v : cols)
-	  ::highs::bilevel::util::hgs_vtype(model_1st_, v,
-					    ::highs::bilevel::util::hgs_integer());
+	// batched: the per-column setter is O(num_col) inside HiGHS, and this
+	// runs right after the (batched) relax_integer_vars above -- leaving
+	// it per-column would put the O(num_col^2) build back on the default
+	// PADM path, once per portfolio member.
+	::highs::bilevel::util::hgs_vtype_set(
+	    model_1st_, cols, ::highs::bilevel::util::hgs_integer());
 	mip_1st_ = mip_1st_ || !cols.empty();
       }
 
