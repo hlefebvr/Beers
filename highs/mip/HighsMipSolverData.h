@@ -651,6 +651,11 @@ struct HighsMipSolverData {
       const std::vector<double>& sol,
       const bool possibly_store_as_new_incumbent = true);
   double percentageInactiveIntegers() const;
+  // No integer columns, complementarity pairs present: the regime where
+  // percentageInactiveIntegers counts pairs and restart policy diverges
+  // from stock MIP. One definition, so the restart gates and the log
+  // wording that names the regime cannot drift apart.
+  bool isPurePairModel() const;
   // Effective restart permission: mip_allow_restart, minus the pure-pair /
   // value-based-branching regime where restarts are net-harmful (see impl).
   bool restartAllowed() const;

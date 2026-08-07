@@ -735,10 +735,7 @@ restart:
       // model, so after a rebuild it measures exactly the new material).
       // Returning kNoHugeTree resets the vote counter and re-baselines the
       // gap/tree trackers, so the vote can rebuild if fixings do arrive.
-      if (mipdata_->numintegercols == 0 &&
-          (!model_->bilevel_.pairs.empty() ||
-           !model_->bilevel_.row_pairs.empty()) &&
-          fixingRate < 10.0)
+      if (mipdata_->isPurePairModel() && fixingRate < 10.0)
         return RestartVote::kNoHugeTree;
 
       double activeIntegerRatio = 1.0 - fixingRate / 100.0;

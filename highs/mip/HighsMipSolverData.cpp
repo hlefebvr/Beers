@@ -3780,6 +3780,12 @@ try_again:
   return transformed_solobj;
 }
 
+bool HighsMipSolverData::isPurePairModel() const {
+  return numintegercols == 0 &&
+         (!mipsolver.model_->bilevel_.pairs.empty() ||
+          !mipsolver.model_->bilevel_.row_pairs.empty());
+}
+
 bool HighsMipSolverData::restartAllowed() const {
   if (!mipsolver.options_mip_->mip_allow_restart) return false;
   // Pure complementarity model + value-based pair branching: restarts are
@@ -3802,11 +3808,7 @@ bool HighsMipSolverData::restartAllowed() const {
   // productive.
   const HighsInt rule =
       mipsolver.options_mip_->mip_complementarity_branching_rule;
-  if (numintegercols == 0 &&
-      (!mipsolver.model_->bilevel_.pairs.empty() ||
-       !mipsolver.model_->bilevel_.row_pairs.empty()) &&
-      (rule == 0 || rule == 3))
-    return false;
+  if (isPurePairModel() && (rule == 0 || rule == 3)) return false;
   return true;
 }
 
@@ -3875,11 +3877,19 @@ void HighsMipSolverData::performRestart() {
   // Signature of the model this restart replaces, compared after the
   // re-presolve below to decide whether the follow-up probe pass may
   // re-arm (compl_probe_rearm_): an unchanged rebuild means an unchanged
-  // domain and cutoff, so the pass would be provably dry.
+  // domain and cutoff, so the pass would be provably dry. Bounds and
+  // matrix values are part of the signature (by copy) because a rebuild
+  // can tighten a bound without touching any dimension or pair count --
+  // dims alone classified such a rebuild as "unchanged" and wrongly
+  // suppressed a probe pass that had new material to chew on. A spurious
+  // "changed" (e.g. from a permuted but equal matrix) merely re-arms the
+  // probe, which is the pre-change behavior -- safe direction.
   const auto model_signature = [](const HighsLp& lp) {
     return std::make_tuple(lp.num_row_, lp.num_col_, lp.a_matrix_.numNz(),
                            lp.bilevel_.pairs.size(),
-                           lp.bilevel_.row_pairs.size());
+                           lp.bilevel_.row_pairs.size(), lp.col_lower_,
+                           lp.col_upper_, lp.row_lower_, lp.row_upper_,
+                           lp.a_matrix_.value_);
   };
   const auto prev_signature = model_signature(presolvedModel);
   if (numCuts > 0) postSolveStack.appendCutsToModel(numCuts);
@@ -4839,10 +4849,7 @@ restart:
       // With no integer columns, percentageInactiveIntegers() reports the
       // fraction of complementarity pairs resolved by root propagation, so the
       // stock "integer columns" wording would be misleading -- name it.
-      const bool compl_mode =
-          numintegercols == 0 &&
-          (!mipsolver.model_->bilevel_.pairs.empty() ||
-           !mipsolver.model_->bilevel_.row_pairs.empty());
+      const bool compl_mode = isPurePairModel();
       highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
                    "\n%.1f%% %s, restarting\n", fixingRate,
                    compl_mode ? "complementarities resolved"
@@ -5295,10 +5302,7 @@ restart:
       if (fixingRate >= 2.5 + 7.5 * mipsolver.submip ||
           (!mipsolver.submip && fixingRate > 0 && numRestarts == 0)) {
         tg.cancel();
-        const bool compl_mode =
-            numintegercols == 0 &&
-            (!mipsolver.model_->bilevel_.pairs.empty() ||
-             !mipsolver.model_->bilevel_.row_pairs.empty());
+        const bool compl_mode = isPurePairModel();
         highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
                      "\n%.1f%% %s, restarting\n", fixingRate,
                      compl_mode ? "complementarities resolved"
