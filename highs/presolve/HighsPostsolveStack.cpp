@@ -32,6 +32,7 @@ void HighsPostsolveStack::initializeIndexMaps(HighsInt numRow,
 
   linearlyTransformable.resize(numCol, true);
   origColTransformed_.assign(numCol, false);
+  origColZeroSetChanged_.assign(numCol, false);
 }
 
 void HighsPostsolveStack::compressIndexMaps(

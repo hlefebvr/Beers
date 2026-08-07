@@ -3009,12 +3009,28 @@ void HighsMipSolverData::remapComplementarityPairs() {
   // bound was +inf, and reporting those as "dual fixed" hid that entirely.
   HighsInt col_kept = 0, col_primal_fixed = 0, col_dual_fixed = 0;
   HighsInt col_primal_removed = 0, col_dual_removed = 0;
+  HighsInt zero_set_changed = 0;
   auto& pairs = presolvedModel.bilevel_.pairs;
   pairs.clear();
   pairs.reserve(orig_pairs.size());
   for (const auto& [s, lam] : orig_pairs) {
     const HighsInt ps = (s >= 0 && s < n_orig) ? presolved_of[s] : -1;
     const HighsInt pl = (lam >= 0 && lam < n_orig) ? presolved_of[lam] : -1;
+    // A member whose ZERO SET presolve changed (shifting linear transform or
+    // duplicate-column absorption) no longer encodes s*lambda = 0 under its
+    // presolved identity: keeping the pair would enforce the WRONG product,
+    // e.g. (s - lb)*lambda = 0 after an implied-integer bound shift.  All
+    // such reductions are guarded off for members (convertImpliedInteger,
+    // dup-col merge), so this should never fire -- it is the last line of
+    // defence the sibling remaps (remapSdTemplate etc.) already have via
+    // origColTransformed and this remap historically lacked.  Dropping the
+    // pair relaxes the model; the final solve re-checks all pairs in the
+    // original space and reports any residual violation.
+    if ((ps >= 0 && postSolveStack.origColZeroSetChanged(s)) ||
+        (pl >= 0 && postSolveStack.origColZeroSetChanged(lam))) {
+      ++zero_set_changed;
+      continue;
+    }
     if (ps >= 0 && pl >= 0) {
       // both sides survive; a side pinned at zero by bounds (fixed but not
       // removed, e.g. at a reduction limit) still satisfies the pair
@@ -3063,6 +3079,11 @@ void HighsMipSolverData::remapComplementarityPairs() {
       const HighsInt pr =
           (row >= 0 && row < n_orig_row) ? presolved_row_of[row] : -1;
       const HighsInt pl = (lam >= 0 && lam < n_orig) ? presolved_of[lam] : -1;
+      // Same zero-set defence as for column pairs above.
+      if (pl >= 0 && postSolveStack.origColZeroSetChanged(lam)) {
+        ++zero_set_changed;
+        continue;
+      }
       if (pr >= 0 && pl >= 0) {
         // A surviving row pinned to equality has its residual identically
         // zero -- the pair is trivially satisfied and must not be branched
@@ -3120,6 +3141,17 @@ void HighsMipSolverData::remapComplementarityPairs() {
         (int)col_dual_fixed, (int)col_primal_removed, (int)col_dual_removed,
         (int)orig_row_pairs.size(), (int)row_kept, (int)row_primal_active,
         (int)row_dual_fixed, (int)row_dual_removed);
+  // Should-never-fire (see the zero-set comment in the loop): every
+  // zero-set-changing reduction is guarded off for pair members, so a
+  // nonzero count means a guard is missing and the model just got RELAXED.
+  // Warn loudly rather than assert -- the relaxation is caught again by the
+  // original-space complementarity re-check after the final solve.
+  if (zero_set_changed > 0)
+    highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kWarning,
+                 "%d complementarity pair(s) dropped: presolve changed a "
+                 "member's zero set despite member guards; model may be "
+                 "relaxed\n",
+                 (int)zero_set_changed);
 }
 
 void HighsMipSolverData::runSetup() {
@@ -3159,11 +3191,19 @@ void HighsMipSolverData::runSetup() {
     double solobj =
         mipsolver.solution_objective_ * (int)mipsolver.orig_model_->sense_ -
         mipsolver.model_->offset_;
+    // The complementarity term must be part of this check: a MIP start that
+    // violates only s*lambda=0 is infeasible for the true problem, and
+    // accepting it below would set upper_bound/upper_limit from it and could
+    // prune the true optimum.  Mirrors the four-term check used when
+    // transformed incumbents are re-validated (see currentFeasible in
+    // transformNewIntegerFeasibleSolution).
     bool feasible = mipsolver.bound_violation_ <=
                         mipsolver.options_mip_->mip_feasibility_tolerance &&
                     mipsolver.integrality_violation_ <=
                         mipsolver.options_mip_->mip_feasibility_tolerance &&
                     mipsolver.row_violation_ <=
+                        mipsolver.options_mip_->mip_feasibility_tolerance &&
+                    mipsolver.complementarity_violation_ <=
                         mipsolver.options_mip_->mip_feasibility_tolerance;
     if (numRestarts == 0) {
       highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
@@ -3419,7 +3459,17 @@ void HighsMipSolverData::runSetup() {
   basisTransfer();
 
   numintegercols = integer_cols.size();
-  detectSymmetries = detectSymmetries && num_binary > 0;
+  // Also gate on complementarity: the symmetry graph does not encode
+  // (s,lambda) pairs, so detected generators need not map pairs to pairs --
+  // orbital fixing derived from them is invalid for the true problem.  The
+  // stabilizer machinery additionally cannot represent compl branchings
+  // (continuous-column assert in computeStabilizerOrbits, row indices
+  // misread as columns for row-active branches).  Pure LP-LP models never
+  // reach this anyway (no binaries), but a mixed model with binaries AND
+  // pairs must not run pair-blind symmetry.
+  detectSymmetries = detectSymmetries && num_binary > 0 &&
+                     mipsolver.model_->bilevel_.pairs.empty() &&
+                     mipsolver.model_->bilevel_.row_pairs.empty();
   numCliqueEntriesAfterPresolve = cliquetable.getNumEntries();
   HighsInt num_col = mipsolver.numCol();
   HighsInt num_general_integer = numintegercols - num_binary;
@@ -3774,14 +3824,26 @@ try_again:
 
 double HighsMipSolverData::percentageInactiveIntegers() const {
   if (numintegercols == 0) {
+    // Count BOTH pair types: with only column pairs this used to return 0.0
+    // for row_pairs-only models, so fixing-rate root restarts never fired
+    // for them.
     const HighsInt n_pairs =
-        (HighsInt)mipsolver.model_->bilevel_.pairs.size();
+        (HighsInt)mipsolver.model_->bilevel_.pairs.size() +
+        (HighsInt)mipsolver.model_->bilevel_.row_pairs.size();
     if (n_pairs == 0) return 0.0;
     const double feastol = mipsolver.options_mip_->mip_feasibility_tolerance;
     HighsInt n_resolved = 0;
     for (const auto& pair : mipsolver.model_->bilevel_.pairs) {
       if (getDomain().col_upper_[pair.first] <= feastol ||
           getDomain().col_upper_[pair.second] <= feastol)
+        ++n_resolved;
+    }
+    // A row pair is resolved when its dual is fixed to zero or the row is
+    // pinned to equality (residual identically zero) in the global domain.
+    for (const auto& pair : mipsolver.model_->bilevel_.row_pairs) {
+      if (getDomain().col_upper_[pair.second] <= feastol ||
+          getDomain().row_lower_[pair.first] >=
+              getDomain().row_upper_[pair.first] - feastol)
         ++n_resolved;
     }
     return 100.0 * static_cast<double>(n_resolved) / n_pairs;
@@ -3815,6 +3877,7 @@ void HighsMipSolverData::performRestart() {
       std::move(presolvedModel.bilevel_.pairs);
   auto complementarity_row_pairs =
       std::move(presolvedModel.bilevel_.row_pairs);
+  auto sd_template = std::move(presolvedModel.bilevel_.sd_template);
   double offset = presolvedModel.offset_;
   presolvedModel = getLp().getLp();
   presolvedModel.offset_ = offset;
@@ -3829,6 +3892,17 @@ void HighsMipSolverData::performRestart() {
   presolvedModel.bilevel_.pairs = std::move(complementarity_pairs);
   presolvedModel.bilevel_.row_pairs =
       std::move(complementarity_row_pairs);
+  // Restore the SD template for the same reason.  The row-carried form
+  // (base_row >= 0) lives in carrier rows of the presolved model: without
+  // this restore the restart presolve round sees no carrier protection
+  // (HPresolve::okSetInput reads it from bilevel_.sd_template), deletes the
+  // carrier rows as free rows, and remapSdTemplate's validate-only
+  // row-carried branch then resets the template -- silently disabling SD
+  // projected cuts for the rest of the solve.  Its row indices survive the
+  // LP copy by the same argument as row_pairs above.  The column-list form
+  // is re-derived from the original model by remapSdTemplate either way;
+  // restoring it here is harmless.
+  presolvedModel.bilevel_.sd_template = std::move(sd_template);
 #ifdef HIGHS_DEBUGSOL
   bool debugSolActive = false;
   std::swap(debugSolution.debugSolActive, debugSolActive);
