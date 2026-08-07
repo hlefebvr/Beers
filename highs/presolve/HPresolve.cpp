@@ -574,6 +574,14 @@ HPresolve::StatusResult HPresolve::convertImpliedInteger(HighsInt col,
   // return if column was deleted
   if (colDeleted[col]) return StatusResult(false);
 
+  // Never convert a complementarity pair member.  Implicit-integer columns
+  // may later be shifted by transformColumn with a nonzero offset (see
+  // colPresolve), which moves the member's zero point: the stored pair would
+  // then encode (s - lb)*lambda = 0 instead of s*lambda = 0.  This guard must
+  // sit above the skipInputChecks early-out because some callers bypass the
+  // input checks entirely.
+  if (isComplMember(col)) return StatusResult(false);
+
   // return if column is not continuous or cannot be converted to an implied
   // integer
   if (!skipInputChecks) {
@@ -1928,6 +1936,10 @@ HPresolve::Result HPresolve::runProbing(HighsPostsolveStack& postsolve_stack) {
       // store lifting opportunities
       implications.storeLiftingOpportunity = [&](HighsInt row, HighsInt col,
                                                  HighsInt val, double coef) {
+        // complementarity/carrier rows must not be lifted (slack-function
+        // change) nor removed as probing-redundant; do not store
+        // opportunities for them (see also the liftingForProbing guard)
+        if (isComplRow(row)) return;
         // find lifting opportunities for row
         auto& htree = liftingOpportunities[row];
         // add element
@@ -2149,9 +2161,12 @@ HPresolve::Result HPresolve::liftingForProbing(
   // consider lifting opportunities
   size_t numrowsremoved = 0;
   for (const auto& elm : liftingOpportunities) {
-    // get row index and skip deleted rows
+    // get row index and skip deleted rows; also skip complementarity/carrier
+    // rows (belt for the storeLiftingOpportunity filter: lifting changes the
+    // slack function, and the probing-redundancy removal below bypasses
+    // checkRowRedundant's compl-row refusal)
     HighsInt row = elm.first;
-    if (rowDeleted[row]) continue;
+    if (rowDeleted[row] || isComplRow(row)) continue;
 
     // do not add non-zeros to dense rows
     const bool dense =
@@ -3636,11 +3651,19 @@ HPresolve::Result HPresolve::singletonCol(HighsPostsolveStack& postsolve_stack,
   double colCoef = Avalue[nzPos];
 
   if (rowsize[row] == 1) {
-    HPRESOLVE_CHECKED_CALL(singletonRow(postsolve_stack, row););
+    // Same guard as rowPresolve's size-1 dispatch: a complementarity/carrier
+    // row must not be collapsed into a column bound.  This path bypasses
+    // that dispatch, and the collapse goes through markRowDeleted, which --
+    // unlike removeRow -- records no complRowDeletedResolved verdict, so the
+    // pair would be dropped silently without even the relaxation warning.
+    if (!isComplRow(row)) {
+      HPRESOLVE_CHECKED_CALL(singletonRow(postsolve_stack, row););
 
-    if (!colDeleted[col]) {
-      assert(colsize[col] == 0);
-      return emptyCol(postsolve_stack, col);
+      if (!colDeleted[col]) {
+        assert(colsize[col] == 0);
+        return emptyCol(postsolve_stack, col);
+      }
+      return Result::kOk;
     }
     return Result::kOk;
   }
@@ -3946,7 +3969,23 @@ HPresolve::Result HPresolve::rowPresolve(HighsPostsolveStack& postsolve_stack,
       // see section 3.6 "Simple probing on a single equation", Achterberg et
       // al., Presolve Reductions in Mixed Integer Programming, INFORMS Journal
       // on Computing 32(2):473-506.
-      if (impliedRowLower != -kHighsInf && impliedRowUpper != kHighsInf &&
+      // Simple probing substitutes EVERY non-binary column of the row away
+      // and removes the row.  A complementarity pair member must survive
+      // presolve (substitute() only asserts, so a release build would
+      // silently corrupt the pair), and a compl/carrier row must not be
+      // removed by this path.
+      bool touchesComplementarity = isComplRow(row);
+      if (!touchesComplementarity && hasComplementarity()) {
+        storeRow(row);
+        for (const HighsSliceNonzero& nonz : getStoredRow()) {
+          if (isComplMember(nonz.index())) {
+            touchesComplementarity = true;
+            break;
+          }
+        }
+      }
+      if (!touchesComplementarity && impliedRowLower != -kHighsInf &&
+          impliedRowUpper != kHighsInf &&
           std::abs(impliedRowLower + impliedRowUpper - 2 * rowUpper) <=
               options->small_matrix_value) {
         // simple probing on equation case
@@ -4582,27 +4621,37 @@ HPresolve::Result HPresolve::rowPresolve(HighsPostsolveStack& postsolve_stack,
         }
       };
 
-      if (model->row_lower_[row] == -kHighsInf) {
-        // <= constraint: try to strengthen coefficients
-        double impliedRowUpper = impliedRowBounds.getSumUpper(row);
-        if (impliedRowUpper != kHighsInf) {
-          HighsCDouble rhs = model->row_upper_[row];
-          strengthenCoefs(rhs, HighsInt{1},
-                          static_cast<HighsCDouble>(impliedRowUpper) -
-                              model->row_upper_[row]);
-          model->row_upper_[row] = static_cast<double>(rhs);
+      // Never strengthen coefficients of a complementarity row or an SD
+      // carrier row (both flagged via rowComplMember).  The tightened row is
+      // valid for the MIP feasible SET but has a different slack function:
+      // points that were strictly slack become tight, which corrupts the
+      // row-pair semantics "row active <=> dual free" enforced by branching
+      // and propagation.  Carrier rows additionally are free rows kept alive
+      // on purpose, for which the implied-activity arithmetic below would
+      // produce maxAbsCoefValue = -inf.
+      if (!isComplRow(row)) {
+        if (model->row_lower_[row] == -kHighsInf) {
+          // <= constraint: try to strengthen coefficients
+          double impliedRowUpper = impliedRowBounds.getSumUpper(row);
+          if (impliedRowUpper != kHighsInf) {
+            HighsCDouble rhs = model->row_upper_[row];
+            strengthenCoefs(rhs, HighsInt{1},
+                            static_cast<HighsCDouble>(impliedRowUpper) -
+                                model->row_upper_[row]);
+            model->row_upper_[row] = static_cast<double>(rhs);
+          }
         }
-      }
 
-      if (model->row_upper_[row] == kHighsInf) {
-        // >= constraint: try to strengthen coefficients
-        double impliedRowLower = impliedRowBounds.getSumLower(row);
-        if (impliedRowLower != -kHighsInf) {
-          HighsCDouble rhs = model->row_lower_[row];
-          strengthenCoefs(rhs, HighsInt{-1},
-                          model->row_lower_[row] -
-                              static_cast<HighsCDouble>(impliedRowLower));
-          model->row_lower_[row] = static_cast<double>(rhs);
+        if (model->row_upper_[row] == kHighsInf) {
+          // >= constraint: try to strengthen coefficients
+          double impliedRowLower = impliedRowBounds.getSumLower(row);
+          if (impliedRowLower != -kHighsInf) {
+            HighsCDouble rhs = model->row_lower_[row];
+            strengthenCoefs(rhs, HighsInt{-1},
+                            model->row_lower_[row] -
+                                static_cast<HighsCDouble>(impliedRowLower));
+            model->row_lower_[row] = static_cast<double>(rhs);
+          }
         }
       }
     }
@@ -7649,11 +7698,17 @@ HPresolve::Result HPresolve::removeSlacks(
     if (colDeleted[iCol]) continue;
     if (colsize[iCol] != 1) continue;
     if (model->integrality_[iCol] == HighsVarType::kInteger) continue;
+    // A complementarity pair member must survive presolve; this path would
+    // delete it via markColDeleted without recording complColFixValue, so
+    // the pair would be dropped unverified.  Compl/carrier rows must keep
+    // their slack function and must not absorb a substitution either.
+    if (isComplMember(iCol)) continue;
     HighsInt coliter = colhead[iCol];
     HighsInt iRow = Arow[coliter];
     assert(Acol[coliter] == iCol);
     assert(!rowDeleted[iRow]);
     if (!isEquation(iRow)) continue;
+    if (isComplRow(iRow)) continue;
     double lower = model->col_lower_[iCol];
     double upper = model->col_upper_[iCol];
     double cost = model->col_cost_[iCol];
@@ -8691,6 +8746,11 @@ HPresolve::Result HPresolve::strengthenInequalities(
   for (HighsInt row = 0; row != model->num_row_; ++row) {
     if (rowsize[row] <= 1) continue;
     if (isRanged(row)) continue;
+    // Complementarity/carrier rows must keep their slack function intact:
+    // coefficient tightening preserves the feasible SET but turns strictly
+    // slack points tight, corrupting the row-pair semantics "row active <=>
+    // dual free" (and carrier rows must not be rewritten at all).
+    if (isComplRow(row)) continue;
 
     // do not run on very dense rows as this could get expensive
     HighsInt rowsize_limit =

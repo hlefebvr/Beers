@@ -72,6 +72,29 @@ void HighsDebugSol::activate() {
                        HighsCDouble(debugOrigSolution[i]);
 
       debugSolObjective = double(debugsolobj + mipsolver->orig_model_->offset_);
+
+      // A debug solution violating complementarity would make every check in
+      // this facility unreliable in both directions: cuts and prunings that
+      // legitimately exclude it would fire spurious asserts, and wrong ones
+      // would be indistinguishable.  Refuse activation loudly instead of
+      // degenerating silently.
+      double dbg_bound_violation, dbg_row_violation, dbg_integrality_violation,
+          dbg_complementarity_violation;
+      HighsCDouble dbg_obj;
+      mipsolver->solutionFeasible(
+          mipsolver->orig_model_, debugOrigSolution, nullptr,
+          dbg_bound_violation, dbg_row_violation, dbg_integrality_violation,
+          dbg_complementarity_violation, dbg_obj);
+      if (dbg_complementarity_violation >
+          mipsolver->options_mip_->mip_feasibility_tolerance) {
+        highsLogUser(
+            mipsolver->options_mip_->log_options, HighsLogType::kWarning,
+            "debug solution: complementarity violation %g exceeds tolerance; "
+            "debug solution NOT activated\n",
+            dbg_complementarity_violation);
+        return;
+      }
+
       debugSolActive = true;
       printf("debug sol active\n");
       registerDomain(mipsolver->mipdata_->getDomain());
@@ -135,6 +158,12 @@ void HighsDebugSol::boundChangeAdded(const HighsDomain& domain,
 
   if (conflictingBounds.count(&domain) == 0) return;
 
+  // Row-bound changes (row-active complementarity branchings) carry a ROW
+  // index in domchg.column; indexing debugSolution with it would read the
+  // wrong entry.  They are not tracked here -- nodePruned and the assert
+  // below tolerate their presence via hasRowChangeOnStack instead.
+  if (domchg.isRow) return;
+
   if (domchg.boundtype == HighsBoundType::kLower) {
     if (domchg.boundval <=
         debugSolution[domchg.column] + mipsolver->mipdata_->feastol)
@@ -150,6 +179,15 @@ void HighsDebugSol::boundChangeAdded(const HighsDomain& domain,
     return;
   }
 
+  // A non-branching column change may legitimately cut off the debug
+  // solution when an untracked row-active branching (see above) excluded it
+  // first: the pinned row's propagation then derives column bounds valid
+  // only in that subtree.
+  if (domain.hasRowChangeOnStack()) {
+    conflictingBounds[&domain].insert(domchg);
+    return;
+  }
+
   assert(false);
 }
 
@@ -158,6 +196,8 @@ void HighsDebugSol::boundChangeRemoved(const HighsDomain& domain,
   if (!debugSolActive) return;
 
   if (conflictingBounds.count(&domain) == 0) return;
+
+  if (domchg.isRow) return;
 
   auto i = conflictingBounds[&domain].find(domchg);
   if (i != conflictingBounds[&domain].end())
@@ -223,6 +263,12 @@ void HighsDebugSol::nodePruned(const HighsDomain& localdomain) {
 
   if (conflictingBounds.count(&localdomain) == 0) return;
 
+  // Row-active complementarity branchings are not registered in
+  // conflictingBounds (see boundChangeAdded): a subtree whose row branch
+  // legitimately excludes the debug solution has an empty set, so emptiness
+  // is not evidence of a wrong pruning here.
+  if (localdomain.hasRowChangeOnStack()) return;
+
   assert(!conflictingBounds[&localdomain].empty());
 }
 
@@ -262,6 +308,8 @@ void HighsDebugSol::checkConflictReasonFrontier(
   HighsInt numActiveBoundChgs = 0;
   for (const HighsDomain::ConflictSet::LocalDomChg& domchg :
        reasonSideFrontier) {
+    // defensive: a row-bound entry carries a row index in .column
+    if (domchg.domchg.isRow) continue;
     HighsInt col = domchg.domchg.column;
 
     if (domchg.domchg.boundtype == HighsBoundType::kLower) {
@@ -288,6 +336,8 @@ void HighsDebugSol::checkConflictReconvergenceFrontier(
   HighsInt numActiveBoundChgs = 0;
   for (const HighsDomain::ConflictSet::LocalDomChg& domchg :
        reconvergenceFrontier) {
+    // defensive: a row-bound entry carries a row index in .column
+    if (domchg.domchg.isRow) continue;
     HighsInt col = domchg.domchg.column;
 
     if (domchg.domchg.boundtype == HighsBoundType::kLower) {
