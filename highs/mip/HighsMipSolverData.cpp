@@ -3370,6 +3370,12 @@ void HighsMipSolverData::runSetup() {
     minAbsRowCoef[i] = minabsval;
   }
 
+  // λ-cleanup structure for the current (re)presolved model.  Placed after
+  // the row-wise matrix transpose and the integral row-bound rounding above
+  // so the stored rows match what the tree solves; a restart lands here again
+  // and the generation bump invalidates every worker's persistent cleanup LP.
+  if (lambdaCleanupEnabled()) lambda_cleanup_.build(*this);
+
   // compute row activities and propagate all rows once
   objectiveFunction.setupCliquePartition(getDomain(), cliquetable);
   getDomain().setupObjectivePropagation();

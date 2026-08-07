@@ -23,6 +23,7 @@
 #include "mip/HighsDebugSol.h"
 #include "mip/HighsDomain.h"
 #include "mip/HighsImplications.h"
+#include "mip/HighsLambdaCleanup.h"
 #include "mip/HighsLpRelaxation.h"
 #include "mip/HighsMipWorker.h"
 #include "mip/HighsNodeQueue.h"
@@ -293,6 +294,12 @@ struct HighsMipSolverData {
   // the [root-timing] block and must stay purely cumulative -- do NOT reset
   // them in runSetup (internal restarts call runSetup mid-root evaluation).
   std::unique_ptr<HighsLpRelaxation> complprobelp;
+
+  // λ-cleanup (HBS_LAMBDA_CLEANUP): precomputed float-set/row-closure
+  // structure plus cumulative stats. Rebuilt by runSetup after every
+  // (re)presolve; each HighsSearch owns its persistent cleanup LP (see
+  // HighsLambdaCleanupWorker), keyed to this structure's generation.
+  HighsLambdaCleanup lambda_cleanup_;
 
   // --- Background side-probe (HIGHS_COMPL_PROBE_BACKGROUND, j>=2) ---
   // A fully independent side thread (its OWN thread-local HiGHS scheduler, so

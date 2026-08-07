@@ -165,6 +165,13 @@ All are cached on first read (one value per process).
 | `HIGHS_COMPL_ANALYTICS` | set/unset | One-shot pair/bound analytics at the first separation call |
 | `HIGHS_COMPL_CUT_CHECK_SOL` | file path | Reference solution for cut-validity checks (each cut is tested against it; violations by global/root cuts are only flagged VIOLATED when the reference still lies inside the current global domain, else reported as excluded-by-domain) |
 
+### Pair-branching λ-cleanup (`mip/HighsLambdaCleanup.cpp`)
+
+| Variable | Values | Meaning |
+|---|---|---|
+| `HBS_LAMBDA_CLEANUP` | set/unset, default off | Canonical dual values for complementarity pair branching. The KKT node LPs are structurally degenerate in the dual block (zero-cost λ columns pinned only by stationarity rows), so the λ values at an LP vertex are pivot-order luck and value-based pair scores inherit that arbitrariness. At every pair-branching node with ≥1 raw-violated pair, a small persistent auxiliary LP (per-search instance, warm basis; float set = the pair dual columns closed over the dual-touching model rows, everything else fixed at the node solution; local-domain bounds; NO cuts) minimizes the true complementarity gap `Σ w_i·λ_i` with `w_i = \|partner value\|`. Cleaned duals re-rank the UNCHANGED raw candidate set for the default max-product rule (`score = \|raw s\|·\|cleaned λ\|`; all-zero cleaned duals fall back to the raw ranking); a gap-zero optimum with integral, primal-feasible node LP triggers an incumbent attempt with the cleaned overlay (independently re-certified by `addIncumbent`; accepted + dual-feasible LP prunes the node). Cleaned values are never written into the LP solution, pseudocosts, or domains; branching points stay raw. Structure guard: refuses (stays inert, counted) if the row closure escapes the dual block beyond `max(2·#duals, #cols/2)` columns. One `[lambda-cleanup]` stats line at end of solve (calls, LP iters, time, fallbacks, refused, gap-zero nodes, incumbent attempts/accepted, picks changed, pairs zeroed/violated) |
+| `HBS_LAMBDA_CLEANUP_W` | `uniform` / unset | Weight variant for A/B: `uniform` scores every pair with a violated partner at weight 1.0 instead of the partner value (gap semantics → count semantics). Unset = partner-value weights |
+
 ### Other fork hooks
 
 | Variable | Values | Meaning |

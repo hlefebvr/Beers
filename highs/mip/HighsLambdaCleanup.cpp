@@ -1,0 +1,331 @@
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+/*                                                                       */
+/*    This file is part of the HiGHS linear optimization suite           */
+/*                                                                       */
+/*    Available as open-source under the MIT License                     */
+/*                                                                       */
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+#include "mip/HighsLambdaCleanup.h"
+
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
+
+#include "Highs.h"
+#include "mip/HighsDomain.h"
+#include "mip/HighsMipSolver.h"
+#include "mip/HighsMipSolverData.h"
+
+bool lambdaCleanupEnabled() {
+  static const bool on = std::getenv("HBS_LAMBDA_CLEANUP") != nullptr;
+  return on;
+}
+
+HighsLambdaCleanupWorker::HighsLambdaCleanupWorker() = default;
+HighsLambdaCleanupWorker::~HighsLambdaCleanupWorker() = default;
+
+void HighsLambdaCleanup::build(const HighsMipSolverData& mipdata) {
+  built = false;
+  refused = false;
+  ++generation;
+  float_cols.clear();
+  cleanup_col_of.clear();
+  pair_dual_col.clear();
+  rows.clear();
+
+  const HighsMipSolver& mipsolver = mipdata.mipsolver;
+  const HighsLp& model = *mipsolver.model_;
+  const auto& pairs = model.bilevel_.pairs;
+  const auto& row_pairs = model.bilevel_.row_pairs;
+  if (pairs.empty() && row_pairs.empty()) return;
+  const HighsInt num_col = model.num_col_;
+  const HighsInt num_row = model.num_row_;
+
+  // Columns that must never float: the primal side of a column pair (its
+  // value IS the pair's partner value), and any column in the support of a
+  // row_pairs row (moving it would move a branched row's activity, i.e. the
+  // primal side of a row pair).  The same test is applied to the seeds: a
+  // dual column that fails it stays fixed and its pair keeps the raw dual --
+  // graceful per-pair degradation instead of refusing the whole structure.
+  // Zero cost is part of the test for a second reason: the incumbent overlay
+  // reuses the node LP objective, which is only exact when every overlaid
+  // column has zero cost.
+  std::vector<uint8_t> excluded(num_col, 0);
+  for (const auto& p : pairs)
+    if (p.first >= 0 && p.first < num_col) excluded[p.first] = 1;
+  std::vector<uint8_t> is_rowpair_row(num_row, 0);
+  for (const auto& rp : row_pairs) {
+    if (rp.first < 0 || rp.first >= num_row) continue;
+    is_rowpair_row[rp.first] = 1;
+    HighsInt len;
+    const HighsInt* inds;
+    const double* vals;
+    mipdata.getRow(rp.first, len, inds, vals);
+    for (HighsInt k = 0; k < len; ++k) excluded[inds[k]] = 1;
+  }
+
+  auto eligible = [&](HighsInt col) {
+    return !excluded[col] && model.col_cost_[col] == 0.0 &&
+           mipsolver.variableType(col) == HighsVarType::kContinuous;
+  };
+
+  cleanup_col_of.assign(num_col, -1);
+  bool overflow = false;
+  std::vector<HighsInt> worklist;
+  // Grows during seeding, then frozen as the closure guard below.
+  HighsInt max_float = num_col;
+  auto addFloat = [&](HighsInt col) {
+    if (cleanup_col_of[col] >= 0 || overflow) return;
+    if ((HighsInt)float_cols.size() >= max_float) {
+      overflow = true;
+      return;
+    }
+    cleanup_col_of[col] = (HighsInt)float_cols.size();
+    float_cols.push_back(col);
+    worklist.push_back(col);
+  };
+
+  const HighsInt numpairs = mipdata.numComplementarityPairs();
+  for (HighsInt i = 0; i < numpairs; ++i) {
+    const HighsInt dual = i < (HighsInt)pairs.size()
+                              ? pairs[i].second
+                              : row_pairs[i - pairs.size()].second;
+    if (dual >= 0 && dual < num_col && eligible(dual)) addFloat(dual);
+  }
+  // Size guard: the SEEDS (the dual block) are exempt -- on KKT models they
+  // are legitimately a large share of all columns.  What must not happen is
+  // the CLOSURE escaping the dual block through mixed rows and pulling in a
+  // large share of the rest of the model, which would make the cleanup LP a
+  // second node LP.  Refuse and stay inert instead.
+  const HighsInt num_seed = (HighsInt)float_cols.size();
+  max_float = std::max(2 * num_seed, num_col / 2);
+
+  // Closure to fixpoint: every model row touching a float column joins R;
+  // every eligible column in an R row joins F.  Linear in nnz (each column
+  // enters the worklist once, each row is expanded once).
+  std::vector<uint8_t> row_in_R(num_row, 0);
+  std::vector<HighsInt> R;
+  while (!worklist.empty() && !overflow) {
+    const HighsInt col = worklist.back();
+    worklist.pop_back();
+    const HighsInt start = model.a_matrix_.start_[col];
+    const HighsInt end = model.a_matrix_.start_[col + 1];
+    for (HighsInt k = start; k < end; ++k) {
+      const HighsInt row = model.a_matrix_.index_[k];
+      if (row_in_R[row]) continue;
+      row_in_R[row] = 1;
+      R.push_back(row);
+      HighsInt len;
+      const HighsInt* inds;
+      const double* vals;
+      mipdata.getRow(row, len, inds, vals);
+      for (HighsInt j = 0; j < len; ++j)
+        if (cleanup_col_of[inds[j]] < 0 && eligible(inds[j]))
+          addFloat(inds[j]);
+    }
+  }
+
+  if (overflow || float_cols.empty()) {
+    refused = true;
+    ++refused_;
+    float_cols.clear();
+    cleanup_col_of.clear();
+    return;
+  }
+
+  rows.reserve(R.size());
+  for (HighsInt row : R) {
+    Row r;
+    r.model_row = row;
+    r.lower = model.row_lower_[row];
+    r.upper = model.row_upper_[row];
+    r.is_row_pair = is_rowpair_row[row] != 0;
+    HighsInt len;
+    const HighsInt* inds;
+    const double* vals;
+    mipdata.getRow(row, len, inds, vals);
+    for (HighsInt k = 0; k < len; ++k) {
+      const HighsInt c = cleanup_col_of[inds[k]];
+      if (c >= 0)
+        r.float_entries.emplace_back(c, vals[k]);
+      else
+        r.fixed_entries.emplace_back(inds[k], vals[k]);
+    }
+    rows.push_back(std::move(r));
+  }
+
+  pair_dual_col.resize(numpairs);
+  for (HighsInt i = 0; i < numpairs; ++i) {
+    const HighsInt dual = i < (HighsInt)pairs.size()
+                              ? pairs[i].second
+                              : row_pairs[i - pairs.size()].second;
+    pair_dual_col[i] =
+        (dual >= 0 && dual < num_col) ? cleanup_col_of[dual] : -1;
+  }
+
+  built = true;
+}
+
+static void buildWorkerLp(const HighsLambdaCleanup& lc,
+                          const HighsMipSolverData& mipdata,
+                          HighsLambdaCleanupWorker& worker) {
+  worker.lp.reset(new Highs());
+  worker.generation = lc.generation;
+  worker.cost_cols.clear();
+  Highs& lp = *worker.lp;
+  // Fresh Highs instances need the profiling pointer re-attached (solveLp
+  // dereferences it unconditionally; see complementarityProbeSeedLp).
+  lp.setProfiling(mipdata.mipsolver.profiling_);
+  lp.setOptionValue("output_flag", false);
+  // Presolve off keeps the warm basis meaningful across cost/bound changes.
+  lp.setOptionValue("presolve", kHighsOffString);
+  lp.setOptionValue("threads", (HighsInt)1);
+  lp.setOptionValue("simplex_iteration_limit", (HighsInt)10000);
+
+  const HighsLp& full = *mipdata.mipsolver.model_;
+  HighsLp model;
+  const HighsInt n = (HighsInt)lc.float_cols.size();
+  const HighsInt m = (HighsInt)lc.rows.size();
+  model.num_col_ = n;
+  model.num_row_ = m;
+  model.col_cost_.assign(n, 0.0);
+  model.col_lower_.resize(n);
+  model.col_upper_.resize(n);
+  for (HighsInt c = 0; c < n; ++c) {
+    model.col_lower_[c] = full.col_lower_[lc.float_cols[c]];
+    model.col_upper_[c] = full.col_upper_[lc.float_cols[c]];
+  }
+  // Constant rows (no fixed support, not row pairs) keep these bounds for the
+  // whole solve; the others are overwritten per call.
+  model.row_lower_.resize(m);
+  model.row_upper_.resize(m);
+  model.a_matrix_.format_ = MatrixFormat::kRowwise;
+  model.a_matrix_.num_col_ = n;
+  model.a_matrix_.num_row_ = m;
+  model.a_matrix_.start_.assign(1, 0);
+  for (HighsInt r = 0; r < m; ++r) {
+    const auto& row = lc.rows[r];
+    model.row_lower_[r] = row.lower;
+    model.row_upper_[r] = row.upper;
+    for (const auto& e : row.float_entries) {
+      model.a_matrix_.index_.push_back(e.first);
+      model.a_matrix_.value_.push_back(e.second);
+    }
+    model.a_matrix_.start_.push_back((HighsInt)model.a_matrix_.index_.size());
+  }
+  lp.passModel(std::move(model));
+}
+
+bool HighsLambdaCleanup::run(const HighsMipSolverData& mipdata,
+                             const HighsDomain& localdom,
+                             const std::vector<double>& sol,
+                             HighsLambdaCleanupWorker& worker,
+                             std::vector<double>& cleaned_dual,
+                             std::vector<double>& cleaned_float) {
+  if (!built) return false;
+  const double feastol = mipdata.feastol;
+  const HighsInt numpairs = mipdata.numComplementarityPairs();
+
+  // Pair values with the same local-domain clamp the branching loop uses, so
+  // the weights describe what is still open in THIS node.
+  std::vector<HighsMipSolverData::ComplementarityPairValue> pv(numpairs);
+  HighsInt num_violated = 0;
+  for (HighsInt i = 0; i < numpairs; ++i) {
+    pv[i] = mipdata.complementarityPairValue(i, sol, &localdom);
+    if (pv[i].valid && pv[i].violation > feastol) ++num_violated;
+  }
+  if (num_violated == 0) return false;
+
+  const double t0 = mipdata.mipsolver.timer_.read();
+  ++calls_;
+  pairs_violated_ += num_violated;
+
+  if (!worker.lp || worker.generation != generation)
+    buildWorkerLp(*this, mipdata, worker);
+  Highs& lp = *worker.lp;
+  const HighsInt n = (HighsInt)float_cols.size();
+
+  // Float column bounds = the node's local domain (branching fixings + FBBT
+  // tightenings); anything else would score a different subproblem.
+  {
+    std::vector<double> lb(n), ub(n);
+    for (HighsInt c = 0; c < n; ++c) {
+      lb[c] = localdom.col_lower_[float_cols[c]];
+      ub[c] = localdom.col_upper_[float_cols[c]];
+    }
+    lp.changeColsBounds(0, n - 1, lb.data(), ub.data());
+  }
+
+  // Sparse objective swap: zero last call's support, then install this
+  // node's gap weights w_i = |partner value| (the true complementarity gap
+  // sum w_i lambda_i; optimum 0 certifies a complementary point exists here).
+  // HBS_LAMBDA_CLEANUP_W=uniform uses 1.0 per violated-partner pair instead.
+  if (!worker.cost_cols.empty()) {
+    const std::vector<double> zeros(worker.cost_cols.size(), 0.0);
+    lp.changeColsCost((HighsInt)worker.cost_cols.size(),
+                      worker.cost_cols.data(), zeros.data());
+    worker.cost_cols.clear();
+  }
+  static const bool uniform_w = [] {
+    const char* p = std::getenv("HBS_LAMBDA_CLEANUP_W");
+    return p != nullptr && std::strcmp(p, "uniform") == 0;
+  }();
+  {
+    std::vector<double> w(n, 0.0);
+    for (HighsInt i = 0; i < numpairs; ++i) {
+      if (!pv[i].valid || pair_dual_col[i] < 0) continue;
+      const double s = std::fabs(pv[i].primal);
+      // Pairs with a ~zero partner get weight 0: they are free to absorb
+      // dual mass, which is exactly what lets the gap reach 0 when possible.
+      if (s <= feastol) continue;
+      w[pair_dual_col[i]] += uniform_w ? 1.0 : s;
+    }
+    std::vector<double> vals;
+    for (HighsInt c = 0; c < n; ++c) {
+      if (w[c] == 0.0) continue;
+      worker.cost_cols.push_back(c);
+      vals.push_back(w[c]);
+    }
+    if (!worker.cost_cols.empty())
+      lp.changeColsCost((HighsInt)worker.cost_cols.size(),
+                        worker.cost_cols.data(), vals.data());
+  }
+
+  // Rows with fixed support get the node solution folded into the RHS; rows
+  // that are row_pairs rows additionally read their bounds from the local
+  // domain (row-active branching tightens row bounds node-locally).
+  for (size_t r = 0; r < rows.size(); ++r) {
+    const Row& row = rows[r];
+    if (!row.is_row_pair && row.fixed_entries.empty()) continue;
+    double shift = 0.0;
+    for (const auto& e : row.fixed_entries) shift += e.second * sol[e.first];
+    double rl = row.is_row_pair ? localdom.row_lower_[row.model_row] : row.lower;
+    double ru = row.is_row_pair ? localdom.row_upper_[row.model_row] : row.upper;
+    if (rl != -kHighsInf) rl -= shift;
+    if (ru != kHighsInf) ru -= shift;
+    lp.changeRowBounds((HighsInt)r, rl, ru);
+  }
+
+  // Warm start from the retained basis is automatic (persistent instance,
+  // presolve off, only costs and bounds changed).
+  lp.run();
+  lp_iters_ += lp.getInfo().simplex_iteration_count;
+  const bool ok = lp.getModelStatus() == HighsModelStatus::kOptimal;
+  if (!ok) {
+    ++fallbacks_;
+    time_ += mipdata.mipsolver.timer_.read() - t0;
+    return false;
+  }
+
+  cleaned_float = lp.getSolution().col_value;
+  cleaned_dual.resize(numpairs);
+  for (HighsInt i = 0; i < numpairs; ++i) {
+    cleaned_dual[i] = pair_dual_col[i] >= 0 ? cleaned_float[pair_dual_col[i]]
+                                            : pv[i].dual;
+    if (pv[i].valid && pv[i].violation > feastol &&
+        std::fabs(cleaned_dual[i]) <= feastol)
+      ++pairs_zeroed_;
+  }
+  time_ += mipdata.mipsolver.timer_.read() - t0;
+  return true;
+}

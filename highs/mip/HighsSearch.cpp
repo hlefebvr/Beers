@@ -1543,6 +1543,57 @@ HighsSearch::NodeResult HighsSearch::branch() {
        !mipsolver.model_->bilevel_.row_pairs.empty())) {
     const auto& sol = lp->getLpSolver().getSolution().col_value;
     if (!sol.empty()) {
+      // λ-cleanup (HBS_LAMBDA_CLEANUP): the node LP's dual-block values are
+      // pivot luck (zero cost, pinned only by stationarity), so re-derive
+      // canonical duals as the min-complementarity-gap point of the small
+      // auxiliary LP before scoring pairs.  Cleaned values feed ONLY the
+      // score post-pass below and the incumbent overlay here -- never the LP
+      // solution, pseudocosts, or the domain (see HighsLambdaCleanup.h).
+      HighsLambdaCleanup& lc = mipsolver.mipdata_->lambda_cleanup_;
+      std::vector<double> lc_dual, lc_float;
+      bool lc_ok = false;
+      if (lambdaCleanupEnabled() && lc.built) {
+        lc_ok = lc.run(*mipsolver.mipdata_, localdom, sol,
+                       lambdaCleanupWorker_, lc_dual, lc_float);
+        if (lc_ok && lp->getFractionalIntegers().empty() &&
+            lp->unscaledPrimalFeasible(lp->getStatus())) {
+          // Gap-zero incumbent hunt: if the cleaned duals resolve every pair,
+          // the node solution overlaid with them is a feasible candidate.
+          // addIncumbent independently re-certifies complementarity and
+          // original-space feasibility, so a rejected overlay just falls
+          // through to raw branching.
+          std::vector<double> overlay(sol);
+          for (size_t c = 0; c < lc.float_cols.size(); ++c)
+            overlay[lc.float_cols[c]] = lc_float[c];
+          if (mipsolver.mipdata_->complementarityFeasible(overlay)) {
+            ++lc.gapzero_nodes_;
+            ++lc.incumbent_attempts_;
+            double cutoffbnd = getCutoffBound();
+            // Float columns all carry zero model cost (a build eligibility
+            // condition), so the overlay's objective is the node objective.
+            // The prune below must NOT depend on addIncumbent's return value:
+            // under the parallel tree HighsMipWorker::addIncumbent buffers
+            // unconditionally and returns true even for candidates its
+            // original-space check rejected.  The prune's justification is
+            // the same as the leaf test in evaluateNode: the overlay is
+            // presolved-space feasible (closure rows hold exactly, float
+            // bounds come from the local domain, integrality and
+            // complementarity were checked), so with a dual-feasible LP the
+            // subtree cannot beat a point it already contains.
+            if (addIncumbent(overlay, lp->getObjective(),
+                             kSolutionSourceBranching))
+              ++lc.incumbents_;
+            if (getUpperLimit() < cutoffbnd)
+              lp->setObjectiveLimit(getUpperLimit());
+            if (lp->unscaledDualFeasible(lp->getStatus())) {
+              addBoundExceedingConflict();
+              currnode.opensubtrees = 0;
+              result = NodeResult::kBoundExceeding;
+              return result;
+            }
+          }
+        }
+      }
       HighsInt best_s = -1, best_lam = -1;
       // Any pair that fails the leaf feasibility test (min(|s|,|lam|) >
       // feastol, see evaluateNode) MUST become a branching candidate, else
@@ -1575,6 +1626,14 @@ HighsSearch::NodeResult HighsSearch::branch() {
       // a large-magnitude side cannot inflate the score of a pair that is
       // nearly satisfied on its other side (scale-robust).
       const bool use_min = branch_rule == 3;
+      // λ-cleanup ranking applies to the default product rule only.  The
+      // candidate SET and its filters below stay raw -- search progress
+      // semantics untouched -- so the loop just collects the survivors and a
+      // post-pass after it re-runs the argmax with cleaned duals.
+      const bool lc_rank = lc_ok && branch_rule == 0;
+      std::vector<
+          std::pair<HighsInt, HighsMipSolverData::ComplementarityPairValue>>
+          lc_cands;
       // Row-based pairs are scored by (row residual) * lambda; the primal-tight
       // child forces the inequality row to equality.
       const HighsInt numpairs = mipsolver.mipdata_->numComplementarityPairs();
@@ -1624,6 +1683,7 @@ HighsSearch::NodeResult HighsSearch::branch() {
           assert(pairval.primal_col < (HighsInt)localdom.col_upper_.size());
           if (localdom.col_upper_[pairval.primal_col] <= 0.0) continue;
         }
+        if (lc_rank) lc_cands.emplace_back(i, pairval);
         double score;
         if (use_pseudocost && !pairval.is_row) {
           double score_s = pseudocost.getPseudocostDownByDelta(
@@ -1652,6 +1712,47 @@ HighsSearch::NodeResult HighsSearch::branch() {
           } else {
             best_s = pairval.primal_col;
             best_primal_point = pairval.primal;
+          }
+        }
+      }
+      if (lc_rank && !lc_cands.empty()) {
+        // Cleaned-score argmax over the raw survivors: |raw primal| *
+        // |cleaned dual|.  If the cleanup zeroed every candidate's dual the
+        // cleaned products are all ~0 and would pick an arbitrary tie, so the
+        // raw pick above stands.
+        double lc_best_score = -kHighsInf;
+        HighsInt lc_best = -1;
+        double lc_max_dual = 0.0;
+        for (size_t k = 0; k < lc_cands.size(); ++k) {
+          const double cd = std::fabs(lc_dual[lc_cands[k].first]);
+          lc_max_dual = std::max(lc_max_dual, cd);
+          const double cscore = std::fabs(lc_cands[k].second.primal) * cd;
+          if (cscore > lc_best_score) {
+            lc_best_score = cscore;
+            lc_best = (HighsInt)k;
+          }
+        }
+        if (lc_max_dual > mipsolver.mipdata_->feastol && lc_best >= 0) {
+          const auto& pv = lc_cands[lc_best].second;
+          const bool changed = pv.is_row
+                                   ? (!best_is_row || pv.row != best_row)
+                                   : (best_is_row || pv.primal_col != best_s);
+          if (changed) ++lc.picks_changed_;
+          // Commit the cleaned winner with the same assignments the raw loop
+          // makes.  Branching points stay the RAW clamped values: they feed
+          // pseudocost observations, which must describe the node the child
+          // was actually cut from -- only the RANKING used cleaned duals.
+          best_lam = pv.dual_col;
+          best_is_row = pv.is_row;
+          best_dual_point = pv.dual;
+          if (pv.is_row) {
+            best_row = pv.row;
+            best_row_boundval = pv.row_boundval;
+            best_row_boundtype = pv.row_boundtype;
+            best_row_point = pv.row_activity;
+          } else {
+            best_s = pv.primal_col;
+            best_primal_point = pv.primal;
           }
         }
       }

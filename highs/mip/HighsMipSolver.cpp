@@ -1776,6 +1776,20 @@ void HighsMipSolver::cleanupSolve() {
                 << "  infeas-prune=" << mipdata_->compl_prop_infeas_
                 << " calls\n";
   }
+  if (!submip && std::getenv("HBS_LAMBDA_CLEANUP")) {
+    const auto& lc = mipdata_->lambda_cleanup_;
+    if (lc.calls_ || lc.refused_)
+      std::cout << "[lambda-cleanup] calls=" << lc.calls_
+                << " lp-iters=" << lc.lp_iters_ << " time=" << lc.time_
+                << "s fallbacks=" << lc.fallbacks_
+                << " refused=" << lc.refused_
+                << " gap-zero-nodes=" << lc.gapzero_nodes_
+                << " incumbent-attempts=" << lc.incumbent_attempts_
+                << " accepted=" << lc.incumbents_
+                << " picks-changed=" << lc.picks_changed_
+                << " pairs-zeroed/violated=" << lc.pairs_zeroed_ << "/"
+                << lc.pairs_violated_ << "\n";
+  }
   for (HighsMipWorker& worker : mipdata_->workers) {
     assert(worker.solutions_.empty());
   }

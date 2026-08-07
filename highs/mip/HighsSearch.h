@@ -15,6 +15,7 @@
 #include "mip/HighsConflictPool.h"
 #include "mip/HighsDebugSol.h"
 #include "mip/HighsDomain.h"
+#include "mip/HighsLambdaCleanup.h"
 #include "mip/HighsLpRelaxation.h"
 #include "mip/HighsMipSolver.h"
 #include "mip/HighsMipWorker.h"
@@ -130,6 +131,9 @@ class HighsSearch {
 
   std::vector<double> subrootsol;
   std::vector<NodeData> nodestack;
+  // λ-cleanup (HBS_LAMBDA_CLEANUP): this search's persistent cleanup LP.
+  // Per-search so concurrent workers never share a solver instance.
+  HighsLambdaCleanupWorker lambdaCleanupWorker_;
   StabilizerOrbitWorkspace stabilizerOrbitWorkspace;
   HighsHashTable<HighsInt, int> reliableatnode;
 
