@@ -358,6 +358,15 @@ namespace highs::bilevel
     // PER CALL inside HiGHS (a full HighsOptions copy plus an isMip() scan
     // of the whole integrality vector), so a loop over it is O(num_col^2)
     // -- 400+ s of the supportcase19_0_100 build went into exactly that.
+    //
+    // PRECONDITION: only for models built by ModelBuilder (i.e. through
+    // hgs_add_var/hgs_add_vars, whose hgs_char_to_vartype yields ONLY
+    // kContinuous or kInteger). This writes `vtype` unconditionally over
+    // the whole range, whereas the per-column loops it replaced read the
+    // current type first and rewrote only integer/binary columns -- so on
+    // a model that can hold kSemiContinuous or kImplicitInteger (e.g. one
+    // filled by Highs::passModel or read from MPS) this would silently
+    // clobber those types instead of preserving them.
     inline void hgs_vtype_range(Highs& m, int from, int to, char vtype)
     {
       if (to < from) return;

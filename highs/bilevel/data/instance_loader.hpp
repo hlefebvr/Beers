@@ -266,9 +266,15 @@ namespace highs::bilevel
       {
 	if (!load_timing_) return from;
 	const auto now = std::chrono::steady_clock::now();
+	// Restore cout's flags/precision afterwards: left/fixed/precision are
+	// sticky, and this writes to the same stream the solver reports use.
+	const std::ios_base::fmtflags flags = std::cout.flags();
+	const std::streamsize prec = std::cout.precision();
 	std::cout << "  [load] " << std::left << std::setw(24) << label
 		  << std::fixed << std::setprecision(3)
 		  << std::chrono::duration<double>(now - from).count() << " s\n";
+	std::cout.flags(flags);
+	std::cout.precision(prec);
 	return now;
       }
 
