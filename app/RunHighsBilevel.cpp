@@ -14,6 +14,7 @@
 #include <iostream>
 #include <iomanip>
 #include <getopt.h>
+#include <sstream>
 #include <stdlib.h>
 #include <string>
 
@@ -193,11 +194,6 @@ main(int argc, char** argv)
 
   try
     {
-      std::string mps = FileHandling::get_mps_filename(instance_path);
-      std::string aux = FileHandling::get_aux_filename(instance_path);
-      Problem problem(mps, aux, relaxation);
-      Solver  solver(problem);
-
       typename Solver::Options options;
       options
         .time_limit(Real(time_limit))
@@ -219,6 +215,34 @@ main(int argc, char** argv)
         .padm_node_pattern(padm_node_pattern)
         .threads(threads);
 
+      // Banner BEFORE the instance load: parsing a large MPS/aux pair can
+      // take minutes, and until this printed a big instance was
+      // indistinguishable from a hang (no output, then SIGKILL).
+      Solver::print_config_banner(options, relaxation);
+      std::cout << std::flush;
+
+      std::string mps = FileHandling::get_mps_filename(instance_path);
+      std::string aux = FileHandling::get_aux_filename(instance_path);
+      Problem problem(mps, aux, relaxation);
+
+      // One line of dimensions right after the load so the phase change is
+      // visible in the log; the per-level structure report follows later,
+      // inside solve(), once presolve has run.
+      {
+        const auto& d = problem.instance_data();
+        std::ostringstream dims;
+        dims << "Instance loaded in " << std::fixed << std::setprecision(1)
+             << problem.construction_time() << " s: "
+             << d.num_primal_vars << " variables ("
+             << d.ul_num_primal_vars << " upper + "
+             << d.ll_num_primal_vars << " lower), "
+             << d.num_primal_constraints << " constraints ("
+             << d.ul_num_primal_constraints << " upper + "
+             << d.ll_num_primal_constraints << " lower)";
+        std::cout << dims.str() << "\n" << std::flush;
+      }
+
+      Solver solver(problem);
       solver.solve(options);
       // Correctness verification (min-based, column- AND row-based pairs,
       // plus a product-based cross-check) now happens inside the native

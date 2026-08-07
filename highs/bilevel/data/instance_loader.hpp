@@ -19,6 +19,9 @@
 #include <set>
 #include <vector>
 #include <iostream>
+#include <iomanip>
+#include <chrono>
+#include <cstdlib>
 #include <algorithm> // for std::find
 
 #include <bilevel/data/aux_file_parser.hpp>
@@ -99,7 +102,15 @@ namespace highs::bilevel
       InstanceData
       get_instance_data()
       {
+	// Per-step wall times of the load phase (HBS_LOAD_TIMING=1), same
+	// idiom as HBS_VI_TIMING: the headline "instance load" figure hides
+	// whether a slow load is the MPS parse, the aux parse or our own
+	// post-processing.
+	load_timing_ = std::getenv("HBS_LOAD_TIMING") != nullptr;
+
+	const auto t0 = std::chrono::steady_clock::now();
 	get_aux_data();
+	stamp_load(t0, "aux parse");
 
 	get_mps_data();
 
@@ -204,11 +215,15 @@ namespace highs::bilevel
       void
       get_mps_data()
       {
+	auto t = std::chrono::steady_clock::now();
+
 	// 1. read mps-file
 	::highs::bilevel::util::hgs_read(mps_model_, mps_filename_);
+	t = stamp_load(t, "MPS read");
 
 	// 2. resolve aux variable/constraint names to model indices (sorted)
 	resolve_aux_names_to_indices();
+	t = stamp_load(t, "name resolution");
 
 	// 3. get missing basic model sizes
 	num_vars_ = ::highs::bilevel::util::hgs_num_vars(mps_model_);
@@ -231,15 +246,36 @@ namespace highs::bilevel
 	  ::highs::bilevel::util::hgs_all_constrs_lhs(mps_model_);
 	/// generate maps to reorder constraints
 	orig_constraint_idx_to_ordered_constraint_idx_ = get_constraint_index_conversion_map(all_constrs_lhs);
+	t = stamp_load(t, "index maps + row fetch");
 
 	// 5. extract data from the (unordered) solver model
 	objectives();
 	constraints(all_constrs_lhs);
 	vars();
+	t = stamp_load(t, "extract obj/rows/vars");
 
 	// 6. extract some additional info that can not be done on the fly...
 	get_linking_vars_information();
+	stamp_load(t, "linking vars");
+      }
 
+      // Print one "  [load] <label> <secs>" line under HBS_LOAD_TIMING and
+      // return the new reference point; a no-op returning `from` otherwise.
+      std::chrono::steady_clock::time_point
+      stamp_load(std::chrono::steady_clock::time_point from, const char* label)
+      {
+	if (!load_timing_) return from;
+	const auto now = std::chrono::steady_clock::now();
+	// Restore cout's flags/precision afterwards: left/fixed/precision are
+	// sticky, and this writes to the same stream the solver reports use.
+	const std::ios_base::fmtflags flags = std::cout.flags();
+	const std::streamsize prec = std::cout.precision();
+	std::cout << "  [load] " << std::left << std::setw(24) << label
+		  << std::fixed << std::setprecision(3)
+		  << std::chrono::duration<double>(now - from).count() << " s\n";
+	std::cout.flags(flags);
+	std::cout.precision(prec);
+	return now;
       }
 
       /**
@@ -831,6 +867,9 @@ namespace highs::bilevel
       // lower level objective things
       RealVector ll_obj_coeffs_;
       IntValue ll_obj_sense_;
+
+      // HBS_LOAD_TIMING: per-step wall times of the load phase
+      bool load_timing_ = false;
 
       // vectors for ll variable bounds
       IndexVector& ul_var_with_lb_idxs_ = result_.ul_var_with_lb_idxs;

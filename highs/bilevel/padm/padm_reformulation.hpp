@@ -1095,9 +1095,12 @@ namespace highs::bilevel
       void
       impose_integrality(const std::vector<Index>& cols)
       {
-	for (const Index v : cols)
-	  ::highs::bilevel::util::hgs_vtype(model_1st_, v,
-					    ::highs::bilevel::util::hgs_integer());
+	// batched: the per-column setter is O(num_col) inside HiGHS, and this
+	// runs right after the (batched) relax_integer_vars above -- leaving
+	// it per-column would put the O(num_col^2) build back on the default
+	// PADM path, once per portfolio member.
+	::highs::bilevel::util::hgs_vtype_set(
+	    model_1st_, cols, ::highs::bilevel::util::hgs_integer());
 	mip_1st_ = mip_1st_ || !cols.empty();
       }
 
@@ -1155,12 +1158,9 @@ namespace highs::bilevel
 	const Index ll = data_.ll_num_primal_vars;
 	Index start = (relaxation_mode_ == RelaxationMode::LP_LP) ? Index(0) : ul;
 	const Index end = ul + ll;
-	for (Index var_idx = start; var_idx < end; ++var_idx)
-	  {
-	    const char vtype = ::highs::bilevel::util::hgs_vtype(model_1st_, var_idx);
-	    if (vtype == ::highs::bilevel::util::hgs_integer() || vtype == ::highs::bilevel::util::hgs_binary())
-	      ::highs::bilevel::util::hgs_vtype(model_1st_, var_idx, ::highs::bilevel::util::hgs_continuous());
-	  }
+	// batched: the per-column setter is O(num_col) inside HiGHS
+	::highs::bilevel::util::hgs_vtype_range(
+	    model_1st_, start, end - 1, ::highs::bilevel::util::hgs_continuous());
       }
 	/**
        *  @brief  Build the 2nd model without objective.

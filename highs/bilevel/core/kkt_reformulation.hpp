@@ -1297,8 +1297,11 @@ namespace highs::bilevel
       void
       binarize_linking_vars()
       {
-        for (Index v : data_.linking_vars_idxs)
-          ::highs::bilevel::util::hgs_vtype(model_, v, ::highs::bilevel::util::hgs_binary());
+        // batched: the per-column setter is O(num_col) inside HiGHS, and
+        // linking_vars_idxs scales with the leader block
+        ::highs::bilevel::util::hgs_vtype_set(
+            model_, data_.linking_vars_idxs,
+            ::highs::bilevel::util::hgs_binary());
       }
 
       // ---------------------------------------------------------------------
@@ -1903,12 +1906,10 @@ namespace highs::bilevel
         // rows are appended between solves: keep the basis warm
         ::highs::bilevel::util::hgs_param(kel, util::SolverIntParam::PRESOLVE, IntValue(0), false);
         ModelBuilder::hpr(kel, data_);
-        for (Index v = 0; v < data_.num_primal_vars; ++v)
-          {
-            const char vtype = ::highs::bilevel::util::hgs_vtype(kel, v);
-            if (vtype == ::highs::bilevel::util::hgs_integer() || vtype == ::highs::bilevel::util::hgs_binary())
-              ::highs::bilevel::util::hgs_vtype(kel, v, ::highs::bilevel::util::hgs_continuous());
-          }
+        // batched: the per-column setter is O(num_col) inside HiGHS
+        ::highs::bilevel::util::hgs_vtype_range(
+            kel, Index(0), data_.num_primal_vars - 1,
+            ::highs::bilevel::util::hgs_continuous());
         ::highs::bilevel::util::hgs_update(kel);
         const Real time_cap =
           std::min(Real(30), std::max(Real(5), Real(0.1) * bnb_time_limit));
@@ -2933,14 +2934,13 @@ namespace highs::bilevel
         // the original variable types, so on (mixed-)integer instances every
         // bound "LP" was silently a full MIP solve (1-4s each on
         // bmilplib_110_10).  LP-relaxation bounds remain valid: the
-        // relaxation contains every bilevel-feasible point.
-        for (Index v = 0; v < data_.num_primal_vars; ++v)
-          {
-            const char vtype = ::highs::bilevel::util::hgs_vtype(m, v);
-            if (vtype == ::highs::bilevel::util::hgs_integer()
-                || vtype == ::highs::bilevel::util::hgs_binary())
-              ::highs::bilevel::util::hgs_vtype(m, v, ::highs::bilevel::util::hgs_continuous());
-          }
+        // relaxation contains every bilevel-feasible point.  One batched
+        // range call -- the per-column setter is O(num_col) inside HiGHS,
+        // and this loop was THE sampled hotspot of the 400+ s
+        // supportcase19_0_100 build (O(num_col^2) over 1.43M columns).
+        ::highs::bilevel::util::hgs_vtype_range(
+            m, Index(0), data_.num_primal_vars - 1,
+            ::highs::bilevel::util::hgs_continuous());
         ::highs::bilevel::util::hgs_update(m);
       }
 
@@ -3774,12 +3774,10 @@ namespace highs::bilevel
         // simplex hot-starts, dual simplex would restart cold every flip
         ::highs::bilevel::util::hgs_set_int_option(hpr, "simplex_strategy", 4);
         ModelBuilder::hpr(hpr, data_);
-        for (Index v = 0; v < data_.num_primal_vars; ++v)
-          {
-            const char vtype = ::highs::bilevel::util::hgs_vtype(hpr, v);
-            if (vtype == ::highs::bilevel::util::hgs_integer() || vtype == ::highs::bilevel::util::hgs_binary())
-              ::highs::bilevel::util::hgs_vtype(hpr, v, ::highs::bilevel::util::hgs_continuous());
-          }
+        // batched: the per-column setter is O(num_col) inside HiGHS
+        ::highs::bilevel::util::hgs_vtype_range(
+            hpr, Index(0), data_.num_primal_vars - 1,
+            ::highs::bilevel::util::hgs_continuous());
         ::highs::bilevel::util::hgs_update(hpr);
 
         // Per-row worst case of the x part over the HPR.
@@ -4411,12 +4409,12 @@ namespace highs::bilevel
           ? Index(0)
           : data_.ul_num_primal_vars;
         const Index end = data_.num_primal_vars;
-        for (Index v = start; v < end; ++v)
-          {
-            const char vtype = ::highs::bilevel::util::hgs_vtype(model_, v);
-            if (vtype == ::highs::bilevel::util::hgs_integer() || vtype == ::highs::bilevel::util::hgs_binary())
-              ::highs::bilevel::util::hgs_vtype(model_, v, ::highs::bilevel::util::hgs_continuous());
-          }
+        // One batched range call (setting an already-continuous column to
+        // continuous is a no-op): the per-column setter is O(num_col)
+        // inside HiGHS, and this loop was one of the O(num_col^2) walls on
+        // supportcase19_0_100 (1.43M columns).
+        ::highs::bilevel::util::hgs_vtype_range(
+            model_, start, end - 1, ::highs::bilevel::util::hgs_continuous());
       }
 
       Real optimize_over(Highs& model, const SparseVector& obj,
