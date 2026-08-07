@@ -376,15 +376,59 @@ class HighsLp {
     std::shared_ptr<HighsSdBoundRefiner> refiner;
   };
 
+  // A column-based complementarity pair. Members are named first/second so
+  // the historic std::pair access pattern keeps compiling; `at_upper` and
+  // `bound_val` widen the semantic from "first's VALUE is the residual"
+  // (i.e. complementarity against a zero lower bound) to "first's distance
+  // from a REFERENCE BOUND of its own is the residual":
+  //   at_upper == false:  s_i = value(first) - bound_val
+  //                       (bound_val == 0 for every pre-existing caller, so
+  //                        this is the historic residual = value semantic)
+  //   at_upper == true :  s_i = bound_val - value(first)
+  // The primal-tight branching child pins `first` AT bound_val instead of
+  // at zero; the dual side (second) is unchanged: its residual is its value.
+  //
+  // bound_val is CAPTURED AT REGISTRATION (the column's model bound at that
+  // moment) rather than read from the live model, because presolve may
+  // tighten the column's bound afterwards and the pair's meaning must not
+  // drift with it: "y at its ORIGINAL upper bound, or lambda == 0".  A
+  // member bound tightened STRICTLY INSIDE bound_val therefore proves the
+  // primal side can never be tight, forcing lambda == 0 -- the reduction the
+  // slack-based encoding got from its defining row (slack provably positive
+  // => dual zero).  See complementarityBoundTighten and
+  // remapComplementarityPairs for where that is exploited.
+  //
+  // CAUTION for rebuilders (remap/filter code): `{col, lam}` default-
+  // constructs at_upper/bound_val to false/0.0 -- carry both explicitly.
+  // (Explicit constructors, not default member initialisers: the build is
+  // pre-C++17, where the latter would make the struct a non-aggregate that
+  // `{...}` cannot initialise.)
+  struct HighsComplementarityPair {
+    HighsInt first;
+    HighsInt second;
+    bool at_upper;
+    double bound_val;
+    HighsComplementarityPair(HighsInt first_, HighsInt second_,
+                             bool at_upper_ = false, double bound_val_ = 0.0)
+        : first(first_),
+          second(second_),
+          at_upper(at_upper_),
+          bound_val(bound_val_) {}
+    HighsComplementarityPair()
+        : first(-1), second(-1), at_upper(false), bound_val(0.0) {}
+  };
+
   struct HighsBilevelAnnotations {
     // Populated only under HBS_SD_CAPBOUND_LAZY; empty otherwise.
     HighsSdCapBoundData sd_capbound;
     // Populated under HBS_PRODUCT_PROP / auto-SD mode 3; empty otherwise.
     HighsProductTripleData product;
-    // Complementarity pairs (s_i, lambda_i) requiring s_i * lambda_i = 0.
-    // Triggers MIP solver routing and native complementarity branching.
+    // Complementarity pairs (s_i, lambda_i) requiring s_i * lambda_i = 0,
+    // where s_i is `first`'s residual from one of its own bounds (see
+    // HighsComplementarityPair).  Triggers MIP solver routing and native
+    // complementarity branching.
     // Remapped by HighsMipSolverData::remapComplementarityPairs().
-    std::vector<std::pair<HighsInt, HighsInt>> pairs;
+    std::vector<HighsComplementarityPair> pairs;
     // Row-based pairs (row_i, lambda_i): the residual of inequality row_i is
     // complementary to dual column lambda_i.  Branching forces the row to
     // equality (row-active) or fixes lambda_i to zero; no slack column is

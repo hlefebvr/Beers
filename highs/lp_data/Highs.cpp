@@ -3235,11 +3235,24 @@ HighsStatus Highs::addRows(const HighsInt num_new_row,
   return returnFromHighs(return_status);
 }
 
-HighsStatus Highs::addComplementarityPair(HighsInt s_col, HighsInt lam_col) {
+HighsStatus Highs::addComplementarityPair(HighsInt s_col, HighsInt lam_col,
+                                          bool at_upper) {
   if (s_col < 0 || s_col >= model_.lp_.num_col_ ||
       lam_col < 0 || lam_col >= model_.lp_.num_col_) {
     highsLogUser(options_.log_options, HighsLogType::kError,
                  "addComplementarityPair: column index out of range\n");
+    return HighsStatus::kError;
+  }
+  // The residual is measured from a model bound of s_col, so that bound must
+  // be finite: an upper-side pair on a col_upper == inf column (or lower-side
+  // on col_lower == -inf) would have an infinite residual and could never be
+  // branched primal-tight.
+  const double s_bound = at_upper ? model_.lp_.col_upper_[s_col]
+                                  : model_.lp_.col_lower_[s_col];
+  if (s_bound <= -kHighsInf || s_bound >= kHighsInf) {
+    highsLogUser(options_.log_options, HighsLogType::kError,
+                 "addComplementarityPair: s_col %d has no finite %s bound\n",
+                 int(s_col), at_upper ? "upper" : "lower");
     return HighsStatus::kError;
   }
   // MIP solver code assumes integrality_ is populated when isMip() is true.
@@ -3249,7 +3262,7 @@ HighsStatus Highs::addComplementarityPair(HighsInt s_col, HighsInt lam_col) {
     model_.lp_.integrality_.assign(model_.lp_.num_col_,
                                    HighsVarType::kContinuous);
   }
-  model_.lp_.bilevel_.pairs.push_back({s_col, lam_col});
+  model_.lp_.bilevel_.pairs.push_back({s_col, lam_col, at_upper, s_bound});
   return HighsStatus::kOk;
 }
 
