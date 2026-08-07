@@ -518,12 +518,16 @@ void HighsComplementarityCuts::separateLpSolution(
     };
     std::vector<double> lub;
     HighsInt col_l_fin = 0, col_s_fin = 0;
-    for (const auto& [col_s, col_l] : pairs) {
-      if (model_lp.col_upper_[col_l] < kHighsInf) {
+    for (const auto& pair : pairs) {
+      if (model_lp.col_upper_[pair.second] < kHighsInf) {
         ++col_l_fin;
-        lub.push_back(model_lp.col_upper_[col_l]);
+        lub.push_back(model_lp.col_upper_[pair.second]);
       }
-      if (model_lp.col_upper_[col_s] < kHighsInf) ++col_s_fin;
+      // finite s-RESIDUAL bound: the far bound of the column relative to
+      // the pair's reference bound
+      const double far = pair.at_upper ? -model_lp.col_lower_[pair.first]
+                                       : model_lp.col_upper_[pair.first];
+      if (far < kHighsInf) ++col_s_fin;
     }
     HighsInt row_l_fin = 0, row_s_fin = 0;
     for (const auto& [row, col_l] : row_pairs) {
@@ -562,32 +566,56 @@ void HighsComplementarityCuts::separateLpSolution(
   }
 
   // Collect violated pairs sorted by product s * λ (largest first).  Both
-  // sides must be basic; s_sign is -1 when the s side is the residual of a
-  // >= row (which moves opposite to the basic logical).
+  // sides must be basic; s_sign is -1 when the s side moves opposite to its
+  // carrier (the residual of a >= row, or an upper-side column pair whose
+  // residual is bound_val - x).
   struct ViolatedPair {
     HighsInt p_s, p_l;      // basis positions of the two sides
-    double s_val, l_val;    // current values (s_val is the row residual for
-                            // row pairs)
-    double s_ub, l_ub;      // valid upper bounds on the two sides (kHighsInf
-                            // if none); used for tilt strengthening
-    double s_sign;          // +1 column / <= row residual, -1 for >= row
+    double s_val, l_val;    // current RESIDUAL values (s_val is the row
+                            // residual for row pairs, the reference-bound
+                            // residual for column pairs)
+    double s_ub, l_ub;      // valid upper bounds on the two sides' residuals
+                            // (kHighsInf if none); used for tilt
+                            // strengthening
+    double s_sign;          // +1 lower-side column / <= row residual, -1 for
+                            // >= row / upper-side column
     double violation;
     HighsInt id_s;          // column index, or row index for row pairs
     bool s_is_row;          // s side is a row residual
     HighsInt col_l;         // column index of the dual (λ) side
+    double s_bound_val;     // column pairs: the reference bound the residual
+                            // is measured from (0 for historic pairs)
   };
   std::vector<ViolatedPair> violated;
   violated.reserve(pairs.size() + row_pairs.size());
-  for (const auto& [col_s, col_l] : pairs) {
-    double s_val = sol.col_value[col_s];
-    double l_val = sol.col_value[col_l];
+  for (const auto& pair : pairs) {
+    const HighsInt col_s = pair.first, col_l = pair.second;
+    // s side measured as its RESIDUAL from the pair's reference bound; an
+    // upper-side pair's residual moves opposite to the column, which the
+    // existing >= -row s_sign machinery expresses (ys = s_sign * tableau).
+    // The residual's valid upper bound comes from the column's model
+    // bounds: bound_val - col_lower for upper side, col_upper - bound_val
+    // for lower side (col_upper for the historic bound_val == 0 pairs).
+    const double s_val = pair.at_upper
+                             ? pair.bound_val - sol.col_value[col_s]
+                             : sol.col_value[col_s] - pair.bound_val;
+    const double l_val = sol.col_value[col_l];
     if (s_val <= feastol || l_val <= feastol) continue;
     HighsInt p_s = col_to_basis_row[col_s];
     HighsInt p_l = col_to_basis_row[col_l];
     if (p_s < 0 || p_l < 0) continue;
-    violated.push_back({p_s, p_l, s_val, l_val, model_lp.col_upper_[col_s],
-                        model_lp.col_upper_[col_l], 1.0, s_val * l_val, col_s,
-                        false, col_l});
+    const double s_res_ub =
+        pair.at_upper
+            ? (model_lp.col_lower_[col_s] <= -kHighsInf
+                   ? kHighsInf
+                   : pair.bound_val - model_lp.col_lower_[col_s])
+            : (model_lp.col_upper_[col_s] >= kHighsInf
+                   ? kHighsInf
+                   : model_lp.col_upper_[col_s] - pair.bound_val);
+    violated.push_back({p_s, p_l, s_val, l_val, s_res_ub,
+                        model_lp.col_upper_[col_l],
+                        pair.at_upper ? -1.0 : 1.0, s_val * l_val, col_s,
+                        false, col_l, pair.bound_val});
   }
   if (!row_pairs.empty() &&
       (HighsInt)sol.row_value.size() == numRow) {
@@ -616,7 +644,7 @@ void HighsComplementarityCuts::separateLpSolution(
       violated.push_back({p_s, p_l, res, l_val,
                           rowResidualUpperBound(row, s_sign, false),
                           model_lp.col_upper_[col_l], s_sign, res * l_val, row,
-                          true, col_l});
+                          true, col_l, 0.0});
     }
   }
 
@@ -732,9 +760,18 @@ void HighsComplementarityCuts::separateLpSolution(
     for (const ViolatedPair& vp : violated) {
       const double l_ub = gdom.col_upper_[vp.col_l];
       if (l_ub >= kHighsInf || l_ub <= feastol) continue;
-      const double s_ub = vp.s_is_row
-                              ? rowResidualUpperBound(vp.id_s, vp.s_sign, true)
-                              : gdom.col_upper_[vp.id_s];
+      // Column pairs: globally valid upper bound on the RESIDUAL from the
+      // global domain (s_sign < 0 means residual = bound_val - x, bounded
+      // by bound_val - global col_lower).
+      const double s_ub =
+          vp.s_is_row ? rowResidualUpperBound(vp.id_s, vp.s_sign, true)
+          : vp.s_sign > 0
+              ? (gdom.col_upper_[vp.id_s] >= kHighsInf
+                     ? kHighsInf
+                     : gdom.col_upper_[vp.id_s] - vp.s_bound_val)
+              : (gdom.col_lower_[vp.id_s] <= -kHighsInf
+                     ? kHighsInf
+                     : vp.s_bound_val - gdom.col_lower_[vp.id_s]);
       if (s_ub >= kHighsInf || s_ub <= feastol) continue;
       // Violation at the current LP point.
       if (vp.s_val / s_ub + vp.l_val / l_ub <= 1.0 + feastol) continue;
@@ -749,8 +786,14 @@ void HighsComplementarityCuts::separateLpSolution(
       double bpc_rhs = 1.0;
       bool numerics_ok = true;
       if (!vp.s_is_row) {
+        // Residual form r/s_ub + l/l_ub <= 1 with r = s_sign*(x - bv*s_sign)
+        // ... written out per side:
+        //   lower (s_sign +1): r = x - bv  ->  x/s_ub + l/l_ub <= 1 + bv/s_ub
+        //   upper (s_sign -1): r = bv - x  -> -x/s_ub + l/l_ub <= 1 - bv/s_ub
+        // (bv == 0, lower side reproduces the historic cut exactly.)
         bpc_inds = {vp.id_s, vp.col_l};
-        bpc_vals = {1.0 / s_ub, 1.0 / l_ub};
+        bpc_vals = {vp.s_sign / s_ub, 1.0 / l_ub};
+        bpc_rhs = 1.0 + vp.s_sign * vp.s_bound_val / s_ub;
       } else {
         // Expand the residual through the row's coefficients.
         const auto& ARstart = mip.mipdata_->ARstart_;
@@ -785,6 +828,26 @@ void HighsComplementarityCuts::separateLpSolution(
       numerics_ok = maxc > 0.0 && maxc <= minc * maxDynamism();
       if (!numerics_ok) continue;
 
+      // Same reference-point validity check the intersection cuts get
+      // (HIGHS_COMPL_CUT_CHECK_SOL): BPC cuts are pooled globally, so an
+      // invalid one is a model-corrupting bug worth reporting directly.
+      {
+        const std::vector<double>& ref = debugCheckSolution();
+        if ((HighsInt)ref.size() >= numCol) {
+          double act = 0.0;
+          for (size_t i = 0; i < bpc_inds.size(); ++i)
+            act += bpc_vals[i] * ref[bpc_inds[i]];
+          if (act > bpc_rhs + 1e-6)
+            std::fprintf(stderr,
+                         "[compl-cut-check] VIOLATED bpc cut from %s pair "
+                         "(id_s=%d s_sign=%+.0f bv=%g s_ub=%g l_ub=%g): "
+                         "act=%.10g rhs=%.10g viol=%.3g\n",
+                         vp.s_is_row ? "row" : "col", (int)vp.id_s, vp.s_sign,
+                         vp.s_bound_val, s_ub, l_ub, act, bpc_rhs,
+                         act - bpc_rhs);
+        }
+      }
+
       last = {s_ub, l_ub};
       // The BPC sweep showed the same family split as globalization: 2-3x
       // wins where local cones transfer, general*-family churn (2 fresh
@@ -811,8 +874,9 @@ void HighsComplementarityCuts::separateLpSolution(
   std::vector<char> is_lambda_col;
   if (cdiag.enabled) {
     is_lambda_col.assign(numCol, 0);
-    for (const auto& [col_s, col_l] : pairs)
-      if (col_l >= 0 && col_l < numCol) is_lambda_col[col_l] = 1;
+    for (const auto& pair : pairs)
+      if (pair.second >= 0 && pair.second < numCol)
+        is_lambda_col[pair.second] = 1;
     for (const auto& [row, col_l] : row_pairs)
       if (col_l >= 0 && col_l < numCol) is_lambda_col[col_l] = 1;
   }
@@ -853,8 +917,23 @@ void HighsComplementarityCuts::separateLpSolution(
   };
   std::vector<ApexShift> shifted_cols, shifted_rows;
 
+  // Bound-aware pairs branch on STRUCTURAL columns (pinning y at its
+  // reference bound) instead of on slack columns.  That routes the
+  // shifted-apex globalization through its finite-width widened-ray path
+  // for node-narrowed pair members -- a path whose derivation was tuned for
+  // the slack encoding, and which was caught (HighsDebugSol, checkCut on
+  // general20-20-10-20-20-4) pooling a globally INVALID cut that cut off
+  // the true optimum.  Until the shifted-apex math is re-derived for
+  // bound-side pairs, disable cone globalization whenever such a pair is
+  // present; local cuts and the (affine-corrected) BPC family stay on and
+  // were verified clean under the same instrument.
+  const bool has_bound_pairs = [&] {
+    for (const auto& p : pairs)
+      if (p.at_upper || p.bound_val != 0.0) return true;
+    return false;
+  }();
   const bool globalize =
-      !atRoot && globalizeNodeCuts() &&
+      !atRoot && globalizeNodeCuts() && !has_bound_pairs &&
       mip.mipdata_->globalize_phase_.load(std::memory_order_relaxed) != 2 &&
       (HighsInt)sol.row_value.size() == numRow &&
       cutpool.getNumAvailableCuts() <= mip.options_mip_->mip_pool_soft_limit;
@@ -1411,6 +1490,27 @@ void HighsComplementarityCuts::separateLpSolution(
     // global domain (a definite validity bug for global/root cuts);
     // otherwise it is reported informationally as excluded-by-domain.
     auto debugCheckCut = [&](const Built& c, const char* tag) {
+#ifdef HIGHS_DEBUGSOL
+      // Prefer the DebugSol facility's PRESOLVED-space mapping when active:
+      // the env-file reference is in original space and misaligns under
+      // presolve.
+      if (mip.mipdata_->debugSolution.debugSolActive) {
+        const auto& dsol = mip.mipdata_->debugSolution.debugSolution;
+        if ((HighsInt)dsol.size() >= numCol) {
+          double act = 0.0;
+          for (size_t i = 0; i < c.inds.size(); ++i)
+            act += c.vals[i] * dsol[c.inds[i]];
+          if (act < c.rhs - 1e-6)
+            std::fprintf(stderr,
+                         "[compl-cut-check/dbgsol] VIOLATED %s cut from %s "
+                         "pair (id_s=%d s_sign=%+.0f bv=%g s_val=%g l_val=%g "
+                         "s_ub=%g l_ub=%g) atRoot=%d: act=%.10g rhs=%.10g\n",
+                         tag, vp.s_is_row ? "row" : "col", (int)vp.id_s,
+                         vp.s_sign, vp.s_bound_val, s_val, l_val, vp.s_ub,
+                         vp.l_ub, (int)atRoot, act, c.rhs);
+        }
+      }
+#endif
       const std::vector<double>& ref = debugCheckSolution();
       if ((HighsInt)ref.size() < numCol) return;
       double act = 0.0;

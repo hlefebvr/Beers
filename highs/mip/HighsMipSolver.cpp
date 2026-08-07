@@ -1842,7 +1842,13 @@ void HighsMipSolver::cleanupSolve() {
       if (pair.first >= (HighsInt)solution_.size() ||
           pair.second >= (HighsInt)solution_.size())
         continue;
-      const double a = solution_[pair.first];
+      // a = s-side RESIDUAL from the pair's reference bound (== value for
+      // the historic lower-side-at-zero pairs); the product cross-check
+      // below then tests residual * dual, the actual complementarity
+      // product.
+      const double a = pair.at_upper
+                           ? pair.bound_val - solution_[pair.first]
+                           : solution_[pair.first] - pair.bound_val;
       const double b = solution_[pair.second];
       const double viol = std::min(std::fabs(a), std::fabs(b));
       if (viol > ctol) {
@@ -2326,8 +2332,13 @@ bool HighsMipSolver::solutionFeasible(const HighsLp* lp,
     if (pair.first >= (HighsInt)col_value.size() ||
         pair.second >= (HighsInt)col_value.size())
       continue;
-    const double viol = std::min(std::fabs(col_value[pair.first]),
-                                 std::fabs(col_value[pair.second]));
+    // s side measured as its residual from the pair's reference bound
+    // (== value for the historic lower-side-at-zero pairs)
+    const double s_res = pair.at_upper
+                             ? pair.bound_val - col_value[pair.first]
+                             : col_value[pair.first] - pair.bound_val;
+    const double viol =
+        std::min(std::fabs(s_res), std::fabs(col_value[pair.second]));
     complementarity_violation = std::max(complementarity_violation, viol);
   }
 

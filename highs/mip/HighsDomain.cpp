@@ -2998,14 +2998,40 @@ bool HighsDomain::propagateComplementarity() {
       const HighsInt s = pair.first;
       const HighsInt lam = pair.second;
       if (s < 0 || s >= numCol || lam < 0 || lam >= numCol) continue;
-      if (col_lower_[s] > feastol && col_upper_[lam] > 0.0) {
-        // s provably positive: the dual must be zero.
+      // The s side is measured as its residual from the pair's reference
+      // bound (see HighsComplementarityPair): residual provably positive
+      // means the local domain keeps the column strictly away from that
+      // bound; pinning the s side means moving the column's far bound ONTO
+      // the reference bound.  bound_val == 0 with lower side reproduces the
+      // historic at-zero rules exactly.
+      const double bv = pair.bound_val;
+      const bool residual_pos = pair.at_upper
+                                    ? col_upper_[s] < bv - feastol
+                                    : col_lower_[s] > bv + feastol;
+      const bool s_unpinned =
+          pair.at_upper ? col_lower_[s] < bv : col_upper_[s] > bv;
+      if (residual_pos && col_upper_[lam] > 0.0) {
+        // s provably away from its reference bound: the dual must be zero.
+        if (prop_verbose)
+          fprintf(stderr,
+                  "[prop-r1] s=%d [%g,%g] bv=%g up=%d -> lam=%d [%g,%g] := 0\n",
+                  (int)s, col_lower_[s], col_upper_[s], bv, (int)pair.at_upper,
+                  (int)lam, col_lower_[lam], col_upper_[lam]);
         changeBound({0.0, lam, HighsBoundType::kUpper}, Reason::unspecified());
         changed = true;
         prop_changes.fetch_add(1, std::memory_order_relaxed);
-      } else if (col_lower_[lam] > feastol && col_upper_[s] > 0.0) {
-        // dual provably positive: the s side must be zero.
-        changeBound({0.0, s, HighsBoundType::kUpper}, Reason::unspecified());
+      } else if (col_lower_[lam] > feastol && s_unpinned) {
+        // dual provably positive: the s side must sit at its reference bound.
+        if (prop_verbose)
+          fprintf(stderr,
+                  "[prop-r2] lam=%d [%g,%g] -> s=%d [%g,%g] pin %s %g up=%d\n",
+                  (int)lam, col_lower_[lam], col_upper_[lam], (int)s,
+                  col_lower_[s], col_upper_[s],
+                  pair.at_upper ? "lb" : "ub", bv, (int)pair.at_upper);
+        changeBound({bv, s,
+                     pair.at_upper ? HighsBoundType::kLower
+                                   : HighsBoundType::kUpper},
+                    Reason::unspecified());
         changed = true;
         prop_changes.fetch_add(1, std::memory_order_relaxed);
       }

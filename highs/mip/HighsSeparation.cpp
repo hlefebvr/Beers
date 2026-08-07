@@ -300,9 +300,14 @@ static bool hasViolatedComplementarityPair(const HighsMipSolver& mipsolver,
   if (pairs.empty() && row_pairs.empty()) return false;
   const HighsSolution& sol = lp.getLpSolver().getSolution();
   const double feastol = mipsolver.mipdata_->feastol;
-  for (const auto& [col_s, col_l] : pairs)
-    if (sol.col_value[col_s] > feastol && sol.col_value[col_l] > feastol)
-      return true;
+  for (const auto& pair : pairs) {
+    // s side violated when its RESIDUAL from the pair's reference bound is
+    // positive (== value for the historic lower-side-at-zero pairs)
+    const double s_res = pair.at_upper
+                             ? pair.bound_val - sol.col_value[pair.first]
+                             : sol.col_value[pair.first] - pair.bound_val;
+    if (s_res > feastol && sol.col_value[pair.second] > feastol) return true;
+  }
   const HighsLp& lplp = lp.getLpSolver().getLp();
   if ((HighsInt)sol.row_value.size() == lplp.num_row_) {
     for (const auto& [row, col_l] : row_pairs) {
