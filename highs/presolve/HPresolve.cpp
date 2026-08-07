@@ -217,9 +217,20 @@ bool HPresolve::okSetInput(HighsLp& model_, const HighsOptions& options_,
   complFbbtDried = false;
   if (!model->bilevel_.pairs.empty()) {
     if (!okResize(colComplMember, model->num_col_)) return false;
+    if (!okResize(colBoundPairPrimal, model->num_col_)) return false;
     for (const auto& pair : model->bilevel_.pairs) {
       const HighsInt s_col = pair.first, lam_col = pair.second;
-      if (s_col >= 0 && s_col < model->num_col_) colComplMember[s_col] = 1;
+      if (s_col >= 0 && s_col < model->num_col_) {
+        colComplMember[s_col] = 1;
+        // A pair whose residual is measured from a NONZERO reference bound
+        // is not scale-invariant: bound_val is a snapshot in the column's
+        // original units, so any pure column scaling (which the zero-set
+        // defence deliberately ignores) silently changes the pair's
+        // meaning.  Flag such primals so scaleMIP and the integer-scaling
+        // reduction skip them.
+        if (pair.at_upper || pair.bound_val != 0.0)
+          colBoundPairPrimal[s_col] = 1;
+      }
       if (lam_col >= 0 && lam_col < model->num_col_) colComplMember[lam_col] = 1;
     }
   }
@@ -1042,6 +1053,8 @@ void HPresolve::shrinkProblem(HighsPostsolveStack& postsolve_stack) {
         changedColFlag[newColIndex[i]] = changedColFlag[i];
         if (!colComplMember.empty())
           colComplMember[newColIndex[i]] = colComplMember[i];
+        if (!colBoundPairPrimal.empty())
+          colBoundPairPrimal[newColIndex[i]] = colBoundPairPrimal[i];
       }
     }
   }
@@ -1060,6 +1073,8 @@ void HPresolve::shrinkProblem(HighsPostsolveStack& postsolve_stack) {
   if (have_col_names) model->col_names_.resize(model->num_col_);
   changedColFlag.resize(model->num_col_);
   if (!colComplMember.empty()) colComplMember.resize(model->num_col_);
+  if (!colBoundPairPrimal.empty())
+    colBoundPairPrimal.resize(model->num_col_);
   numDeletedCols = 0;
   HighsInt oldNumRow = model->num_row_;
   const bool have_row_names = model->row_names_.size() > 0;
@@ -2753,6 +2768,15 @@ HPresolve::Result HPresolve::scaleMIP(HighsPostsolveStack& postsolve_stack) {
     if (colDeleted[i] || colsize[i] < 1 ||
         model->integrality_[i] != HighsVarType::kContinuous)
       continue;
+    // A bound-aware pair's reference bound (bound_val) is a snapshot in
+    // this column's ORIGINAL units.  A pure scaling changes the units but
+    // -- deliberately -- not origColZeroSetChanged, so the remap would
+    // carry a bound_val that no longer means the column's bound: the
+    // propagation/branching pins would then act at the wrong value.  Skip
+    // such primals; zero-bound members are scale-invariant and stay
+    // eligible.
+    if (i < (HighsInt)colBoundPairPrimal.size() && colBoundPairPrimal[i])
+      continue;
 
     double maxAbsVal = 0;
 
@@ -4117,7 +4141,12 @@ HPresolve::Result HPresolve::rowPresolve(HighsPostsolveStack& postsolve_stack,
               rowCoefsInt, options->small_matrix_value,
               options->small_matrix_value);
 
-          if (intScale != 0 && intScale <= 1e3) {
+          if (intScale != 0 && intScale <= 1e3 &&
+              // bound-aware pair primal: its reference bound is a snapshot
+              // in the column's original units; a pure scaling would
+              // silently invalidate it (see scaleMIP)
+              !(continuousCol < (HighsInt)colBoundPairPrimal.size() &&
+                colBoundPairPrimal[continuousCol])) {
             double scale = 1.0 / std::abs(continuousCoef * intScale);
             if (scale != 1.0) {
               // printf(
@@ -6999,12 +7028,18 @@ void HPresolve::dropResolvedComplementarityPairs() {
   std::vector<uint8_t> oldRowMember = rowComplMember;
 
   std::fill(colComplMember.begin(), colComplMember.end(), uint8_t{0});
+  if (!colBoundPairPrimal.empty())
+    std::fill(colBoundPairPrimal.begin(), colBoundPairPrimal.end(),
+              uint8_t{0});
   std::fill(rowComplMember.begin(), rowComplMember.end(), uint8_t{0});
   std::fill(rowComplDual.begin(), rowComplDual.end(), HighsInt{-1});
 
   for (const auto& pair : pairs) {
     colComplMember[pair.first] = 1;
     colComplMember[pair.second] = 1;
+    if ((pair.at_upper || pair.bound_val != 0.0) &&
+        pair.first < (HighsInt)colBoundPairPrimal.size())
+      colBoundPairPrimal[pair.first] = 1;
   }
   for (const auto& [row, lam_col] : rowPairs) {
     rowComplMember[row] = 1;
@@ -7090,6 +7125,10 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
   // lbPinLevel[c] (upper-side s members) RESOLVES a pair, which is exactly
   // what pair-safe mode declines.  The lb direction had no guard before
   // because no pair could be resolved by raising a lower bound.
+  // emplace is first-wins: a column serving as the dual of one pair AND the
+  // nonzero-bound primal of another would keep only one level.  KKT models
+  // cannot produce that (primal and dual index ranges are disjoint), and the
+  // guard is a productivity heuristic, not a soundness gate.
   std::unordered_map<HighsInt, double> ubPinLevel;
   std::unordered_map<HighsInt, double> lbPinLevel;
   for (const auto& pr : model->bilevel_.pairs) {

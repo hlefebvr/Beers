@@ -418,7 +418,15 @@ void HighsComplementarityCuts::separateLpSolution(
   // Respect the enable/disable flag and frequency setting.
   if (!mip.options_mip_->mip_complementarity_cuts) return;
 
-  const bool atRoot = (mip.mipdata_->num_nodes == 0);
+  // Root-vs-node via the explicit root-eval window, NOT num_nodes == 0:
+  // num_nodes is only flushed after a plunge completes, so it reads 0 for
+  // every node of the FIRST plunge.  Those calls previously took the root
+  // branch, and the root branch POOLS the winning locally-derived cone
+  // (rays anchored on the node-LOCAL domain, including complementarity
+  // branching pins made during the plunge) into the GLOBAL cutpool -- an
+  // invalid globalization whenever local != global.  Same fix and same
+  // rationale as HighsSdProjectedCuts.cpp.
+  const bool atRoot = mip.mipdata_->root_eval_active_;
   if (atRoot && !mip.options_mip_->mip_complementarity_root_cuts) return;
   if (!atRoot && !mip.options_mip_->mip_complementarity_node_cuts) return;
   // Cut-usefulness kill-switch (node cuts only): if the detector found these cuts
@@ -650,6 +658,26 @@ void HighsComplementarityCuts::separateLpSolution(
 
   if (violated.empty()) return;
 
+  // Bound-aware pairs branch on STRUCTURAL columns (pinning y at its
+  // reference bound) instead of on slack columns.  That routes the
+  // shifted-apex globalization through its finite-width widened-ray path
+  // for node-narrowed pair members -- a path whose derivation was tuned for
+  // the slack encoding, and which was caught (HighsDebugSol, checkCut on
+  // general20-20-10-20-20-4) pooling a globally INVALID cut that cut off
+  // the true optimum.  Until the shifted-apex math is re-derived for
+  // bound-side pairs, disable cone globalization whenever such a pair is
+  // present; local cuts and the (affine-corrected) BPC family stay on and
+  // were verified clean under the same instrument.  BPC pooling must then
+  // bypass the phase-aware sink: with `globalize` permanently false,
+  // decideGlobalizePhase() never runs, the phase stays 0 (probing) forever
+  // and buffered BPC cuts would never drain -- silently disabling the
+  // family and growing gbuf_ unboundedly.
+  const bool has_bound_pairs = [&] {
+    for (const auto& p : pairs)
+      if (p.at_upper || p.bound_val != 0.0) return true;
+    return false;
+  }();
+
   const HighsInt cut_limit = mip.options_mip_->mip_complementarity_cut_limit > 0
                                  ? mip.options_mip_->mip_complementarity_cut_limit
                                  : kDefaultCutLimit;
@@ -857,7 +885,11 @@ void HighsComplementarityCuts::separateLpSolution(
       // cuts as a'x >= rhs and negates, so pass the negated <= form.  With
       // globalization disabled entirely there is no regime signal and the
       // cut is pooled directly (explicit override).
-      if (globalizeNodeCuts() == 0) {
+      if (globalizeNodeCuts() == 0 || has_bound_pairs) {
+        // Direct pool.  With bound pairs the phase sink is dead (see the
+        // has_bound_pairs note above), and BPC cuts are globally valid by
+        // construction (global-domain bounds, affine residual form), so
+        // they need no regime decision.
         cutpool.addCut(mip, bpc_inds.data(), bpc_vals.data(),
                        static_cast<HighsInt>(bpc_inds.size()), bpc_rhs,
                        /*integral=*/false, /*propagate=*/false,
@@ -917,21 +949,6 @@ void HighsComplementarityCuts::separateLpSolution(
   };
   std::vector<ApexShift> shifted_cols, shifted_rows;
 
-  // Bound-aware pairs branch on STRUCTURAL columns (pinning y at its
-  // reference bound) instead of on slack columns.  That routes the
-  // shifted-apex globalization through its finite-width widened-ray path
-  // for node-narrowed pair members -- a path whose derivation was tuned for
-  // the slack encoding, and which was caught (HighsDebugSol, checkCut on
-  // general20-20-10-20-20-4) pooling a globally INVALID cut that cut off
-  // the true optimum.  Until the shifted-apex math is re-derived for
-  // bound-side pairs, disable cone globalization whenever such a pair is
-  // present; local cuts and the (affine-corrected) BPC family stay on and
-  // were verified clean under the same instrument.
-  const bool has_bound_pairs = [&] {
-    for (const auto& p : pairs)
-      if (p.at_upper || p.bound_val != 0.0) return true;
-    return false;
-  }();
   const bool globalize =
       !atRoot && globalizeNodeCuts() && !has_bound_pairs &&
       mip.mipdata_->globalize_phase_.load(std::memory_order_relaxed) != 2 &&
@@ -1582,9 +1599,19 @@ void HighsComplementarityCuts::separateLpSolution(
         double gv_l = glam;
         const double gtilt = tiltFraction();
         if (gtilt > 0.0) {
+          // Residual bound, side-aware (currently only reachable for
+          // zero-bound pairs -- `globalize` is off under bound pairs --
+          // but left correct so lifting that quarantine cannot silently
+          // reuse the raw column bound).
           const double gs_ub =
               vp.s_is_row ? rowResidualUpperBound(vp.id_s, s_sign, true)
-                          : gdom.col_upper_[vp.id_s];
+              : vp.s_sign > 0
+                  ? (gdom.col_upper_[vp.id_s] >= kHighsInf
+                         ? kHighsInf
+                         : gdom.col_upper_[vp.id_s] - vp.s_bound_val)
+                  : (gdom.col_lower_[vp.id_s] <= -kHighsInf
+                         ? kHighsInf
+                         : vp.s_bound_val - gdom.col_lower_[vp.id_s]);
           const double gs_gap = gs_ub - gs;
           if (gs_ub < kHighsInf && gs_gap > feastol &&
               gs_gap <= kTiltFarBound * std::max(1.0, gs)) {

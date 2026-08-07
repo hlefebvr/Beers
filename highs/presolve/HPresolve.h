@@ -122,6 +122,11 @@ class HPresolve {
   // be lost (or its branchable column eliminated).  Bound tightening on them is
   // still allowed.
   std::vector<uint8_t> colComplMember;
+  // Primal members of BOUND-AWARE pairs (at_upper or nonzero bound_val):
+  // their pair's reference bound is a snapshot in the column's original
+  // units, so pure column scalings -- which origColZeroSetChanged ignores
+  // by design -- must not touch them (see okSetInput and scaleMIP).
+  std::vector<uint8_t> colBoundPairPrimal;
 
   // flag marking rows that are the primal side of a row-based complementarity
   // pair (row_i, lambda_i).  These rows are branched on (forced active), so

@@ -3247,14 +3247,24 @@ HighsStatus Highs::addComplementarityPair(HighsInt s_col, HighsInt lam_col,
   // be finite: an upper-side pair on a col_upper == inf column (or lower-side
   // on col_lower == -inf) would have an infinite residual and could never be
   // branched primal-tight.
-  const double s_bound = at_upper ? model_.lp_.col_upper_[s_col]
-                                  : model_.lp_.col_lower_[s_col];
+  double s_bound = at_upper ? model_.lp_.col_upper_[s_col]
+                            : model_.lp_.col_lower_[s_col];
   if (s_bound <= -kHighsInf || s_bound >= kHighsInf) {
     highsLogUser(options_.log_options, HighsLogType::kError,
                  "addComplementarityPair: s_col %d has no finite %s bound\n",
                  int(s_col), at_upper ? "upper" : "lower");
     return HighsStatus::kError;
   }
+  // Snap a negligible reference bound to exactly zero: the residual differs
+  // by <= 1e-12 (far below any feasibility tolerance), and every consumer
+  // that special-cases bound-aware pairs tests `at_upper || bound_val != 0`
+  // -- a 1e-13 lower bound must not flip a semantically-historic pair into
+  // the bound-aware regime (which quarantines restarts and globalization).
+  if (std::fabs(s_bound) <= 1e-12) s_bound = 0.0;
+  // NOTE: bound_val is a SNAPSHOT.  Changing s_col's bounds after
+  // registration does not update it; tightening strictly inside the
+  // reference bound is handled (it forces the dual to zero), but loosening
+  // past it would silently weaken the pair -- don't.
   // MIP solver code assumes integrality_ is populated when isMip() is true.
   // Populate it with kContinuous on the first pair registration.
   if (model_.lp_.bilevel_.pairs.empty() &&

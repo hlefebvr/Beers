@@ -3088,6 +3088,19 @@ void HighsMipSolverData::remapComplementarityPairs() {
       ++zero_set_changed;
       continue;
     }
+    // A BOUND-AWARE pair's reference bound is a snapshot in the member's
+    // original units, so ANY linear transform of the member invalidates it
+    // -- including pure scalings, which the zero-set defence above ignores
+    // by design (they preserve x == 0 but not x == bound_val).  HPresolve
+    // skips scaling such members (colBoundPairPrimal), so this is the
+    // last-line defence the zero-set check is for the historic pairs.
+    // Dropping the pair relaxes the model; the final solve re-checks all
+    // pairs in the original space.
+    if ((orig_pair.at_upper || orig_pair.bound_val != 0.0) && ps >= 0 &&
+        postSolveStack.origColTransformed(s)) {
+      ++zero_set_changed;
+      continue;
+    }
     if (ps >= 0 && pl >= 0) {
       // both sides survive; a side pinned by bounds (fixed but not removed,
       // e.g. at a reduction limit) still satisfies the pair trivially -- do
