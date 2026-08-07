@@ -3780,6 +3780,36 @@ try_again:
   return transformed_solobj;
 }
 
+bool HighsMipSolverData::restartAllowed() const {
+  if (!mipsolver.options_mip_->mip_allow_restart) return false;
+  // Pure complementarity model + value-based pair branching: restarts are
+  // disabled outright. The rules that score pairs by LP values at the
+  // returned vertex (0 = max-product, 3 = maxminviolation) depend on the
+  // basis lineage the search inherits from the incremental root process
+  // (solve -> cut rounds -> probe fixings applied one warm re-solve at a
+  // time); a restart re-solves the rebuilt model from a mapped or slack
+  // basis, lands on an arbitrary vertex of the (massively degenerate) KKT
+  // face, and the value-based picks turn bound-inert from there down.
+  // Measured on interKP-500-100-1-2 -R: no-restart 408 nodes / 6s; ANY
+  // rebuild (even reduction-capped, i.e. LP-content-identical) -> timeout
+  // at >5% gap, six variants out of six. What a restart offers a pure-pair
+  // model is otherwise redundant: fixings act through the domain (and
+  // removeFixedIndices), the cut pool contributed nothing bakeable, and
+  // pseudocost carry is unread by these rules. Pseudocost-based rules
+  // (1, 2) are vertex-robust -- measured 8.5k nodes on the same rebuilt
+  // model -- and keep stock restart behavior, as do MIP-LP models
+  // (numintegercols > 0), where integer fixings make rebuilds genuinely
+  // productive.
+  const HighsInt rule =
+      mipsolver.options_mip_->mip_complementarity_branching_rule;
+  if (numintegercols == 0 &&
+      (!mipsolver.model_->bilevel_.pairs.empty() ||
+       !mipsolver.model_->bilevel_.row_pairs.empty()) &&
+      (rule == 0 || rule == 3))
+    return false;
+  return true;
+}
+
 double HighsMipSolverData::percentageInactiveIntegers() const {
   if (numintegercols == 0) {
     // Both pair types count: this percentage is the restart machinery's
@@ -4801,7 +4831,7 @@ restart:
 
   rootlpsolobj = firstlpsolobj;
   removeFixedIndices();
-  if (mipsolver.options_mip_->mip_allow_restart &&
+  if (restartAllowed() &&
       mipsolver.options_mip_->presolve != kHighsOffString) {
     double fixingRate = percentageInactiveIntegers();
     if (fixingRate >= 10.0) {
@@ -4915,8 +4945,10 @@ restart:
 
     removeFixedIndices();
 
-    if (!mipsolver.submip &&
+    if (!mipsolver.submip && restartAllowed() &&
         mipsolver.options_mip_->presolve != kHighsOffString) {
+      // Early separation exit to go restart -- pointless (and wasteful of
+      // cut rounds) when the restart below is disabled, hence the gate.
       double fixingRate = percentageInactiveIntegers();
       if (fixingRate >= 10.0) {
         stall = -1;
@@ -5252,7 +5284,7 @@ restart:
   printDisplayLine();
 
   if (lower_bound <= upper_limit) {
-    if (!mipsolver.submip && mipsolver.options_mip_->mip_allow_restart &&
+    if (!mipsolver.submip && restartAllowed() &&
         mipsolver.options_mip_->presolve != kHighsOffString) {
       if (!analyticCenterComputed && compute_analytic_centre) {
         profiling->start(kMipClockFinishAnalyticCentreComputation);

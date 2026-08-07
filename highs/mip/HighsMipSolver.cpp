@@ -692,7 +692,7 @@ restart:
   auto checkRestart = [&](const HighsMipWorker& worker,
                           HighsInt numWorkerVotes) -> RestartVote {
     int64_t nNodes = worker.search_ptr_->nnodes + mipdata_->num_nodes;
-    if (!submip && nNodes >= nextCheck && options_mip_->mip_allow_restart) {
+    if (!submip && nNodes >= nextCheck && mipdata_->restartAllowed()) {
       const HighsInt nTreeRestarts =
           mipdata_->numRestarts - mipdata_->numRestartsRoot;
       const HighsCDouble treeWeight =
@@ -806,7 +806,7 @@ restart:
       }
     }
     bool forcedRestart = false;
-    if (options_mip_->mip_allow_restart && numVoters >= 2 &&
+    if (mipdata_->restartAllowed() && numVoters >= 2 &&
         numRestartVotes / static_cast<double>(numVoters) >= 0.25) {
       forcedRestart = true;
     }

@@ -651,6 +651,9 @@ struct HighsMipSolverData {
       const std::vector<double>& sol,
       const bool possibly_store_as_new_incumbent = true);
   double percentageInactiveIntegers() const;
+  // Effective restart permission: mip_allow_restart, minus the pure-pair /
+  // value-based-branching regime where restarts are net-harmful (see impl).
+  bool restartAllowed() const;
   void performRestart();
   bool checkSolution(const std::vector<double>& solution) const;
   // One complementarity pair evaluated at a column solution.  The primal side

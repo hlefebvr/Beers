@@ -466,6 +466,20 @@ namespace highs::bilevel
         std::cout << "Search\n";
         row("Threads", std::to_string((long long)options.threads()));
         row("Branching", branching);
+        // Mirrors HighsMipSolverData::restartAllowed(): for a pure-pair
+        // model under a value-based pair-branching rule (max-product,
+        // maxminviolation) the MIP core suppresses ALL restarts -- their
+        // rebuild re-solves the root from a fresh basis, and these rules'
+        // effectiveness lives in the incremental basis lineage (measured:
+        // interKP-500-100-1-2 -R, 408 nodes without restarts vs timeout
+        // with ANY rebuild). LP-LP relaxation is what makes numintegercols
+        // == 0 knowable here, ahead of the model build.
+        const bool value_based_rule =
+            options.branching_rule() == 0 || options.branching_rule() == 3;
+        if (problem_.relaxation_mode() == RelaxationMode::LP_LP)
+          row("Restarts", value_based_rule
+                              ? "off (pure-pair + value-based branching)"
+                              : "stock (pseudocost rules keep them)");
 
         std::cout << "Cuts\n";
         row("Complementarity",
