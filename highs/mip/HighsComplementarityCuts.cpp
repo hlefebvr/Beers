@@ -607,6 +607,16 @@ void HighsComplementarityCuts::separateLpSolution(
     HighsInt col_l;         // column index of the dual (λ) side
     double s_bound_val;     // column pairs: the reference bound the residual
                             // is measured from (0 for historic pairs)
+    // A NONBASIC side has no basis row; its expression over the nonbasics
+    // is its own unit vector (the column IS a nonbasic coordinate), so the
+    // build synthesizes tableau_row = e_col, bi_row = 0 instead of BTRANs.
+    // Under the slack encoding this case was unreachable for the s side (a
+    // violated slack, ub = +inf, is always basic), so cuts silently
+    // required a basic s member; bound pairs make "y nonbasic at its OTHER
+    // bound, pair violated" routine -- measured on cclw interdiction as a
+    // 25x node blowup from the lost cuts before this path existed.
+    bool s_unit_row;        // column pairs only: s side nonbasic
+    bool l_unit_row;        // dual side nonbasic (at a positive bound)
   };
   std::vector<ViolatedPair> violated;
   violated.reserve(pairs.size() + row_pairs.size());
@@ -625,7 +635,11 @@ void HighsComplementarityCuts::separateLpSolution(
     if (s_val <= feastol || l_val <= feastol) continue;
     HighsInt p_s = col_to_basis_row[col_s];
     HighsInt p_l = col_to_basis_row[col_l];
-    if (p_s < 0 || p_l < 0) continue;
+    // A nonbasic side is handled with a synthetic unit tableau row (see
+    // ViolatedPair::s_unit_row); only a genuinely un-expressible side --
+    // there is none for structural columns -- would be skipped.
+    const bool s_unit = p_s < 0;
+    const bool l_unit = p_l < 0;
     const double s_res_ub =
         pair.at_upper
             ? (model_lp.col_lower_[col_s] <= -kHighsInf
@@ -637,7 +651,7 @@ void HighsComplementarityCuts::separateLpSolution(
     violated.push_back({p_s, p_l, s_val, l_val, s_res_ub,
                         model_lp.col_upper_[col_l],
                         pair.at_upper ? -1.0 : 1.0, s_val * l_val, col_s,
-                        false, col_l, pair.bound_val});
+                        false, col_l, pair.bound_val, s_unit, l_unit});
   }
   if (!row_pairs.empty() &&
       (HighsInt)sol.row_value.size() == numRow) {
@@ -662,11 +676,15 @@ void HighsComplementarityCuts::separateLpSolution(
       if (res <= feastol || l_val <= feastol) continue;
       HighsInt p_s = row_to_basis_row[row];
       HighsInt p_l = col_to_basis_row[col_l];
-      if (p_s < 0 || p_l < 0) continue;
+      // A violated row pair's logical is basic (a nonbasic logical means
+      // the row is at a bound, i.e. residual 0), so only the dual side can
+      // be nonbasic here (at a positive committed upper bound).
+      if (p_s < 0) continue;
+      const bool l_unit = p_l < 0;
       violated.push_back({p_s, p_l, res, l_val,
                           rowResidualUpperBound(row, s_sign, false),
                           model_lp.col_upper_[col_l], s_sign, res * l_val, row,
-                          true, col_l, 0.0});
+                          true, col_l, 0.0, false, l_unit});
     }
   }
 
@@ -1094,28 +1112,48 @@ void HighsComplementarityCuts::separateLpSolution(
     const double l_val = vp.l_val;
     const double s_sign = vp.s_sign;
 
-    // B^{-1} rows for row (logical) steps.
-    if (lp.getBasisInverseRow(p_s, bi_row_s.data()) != HighsStatus::kOk)
-      continue;
-    if (lp.getBasisInverseRow(p_l, bi_row_l.data()) != HighsStatus::kOk)
-      continue;
-
-    // Tableau rows (B^{-1}A)_{p,:} for structural column steps. Reuse the
-    // B^{-T}e_p vectors just computed: getReducedRow otherwise recomputes the
-    // identical BTRAN internally, so pass them as pass_basis_inverse_row_vector.
-    // This halves the BTRANs per pair (4 -> 2); the cut coefficients are
-    // bit-identical (both paths form the same B^{-T}e_p, then multiply by A).
-    // HBS_CCUT_NO_BTRAN_REUSE=1 restores the old recompute path (A/B check).
+    // B^{-1} rows for row (logical) steps, and tableau rows (B^{-1}A)_{p,:}
+    // for structural column steps -- for a BASIC side.  A NONBASIC side is
+    // its own nonbasic coordinate: its expression over the nonbasics is the
+    // unit vector on itself and no logical enters, so synthesize
+    // tableau_row = e_col, bi_row = 0 with no BTRAN at all (see
+    // ViolatedPair::s_unit_row).  Reuse of the B^{-T}e_p vector between
+    // getBasisInverseRow and getReducedRow halves the BTRANs per basic side;
+    // the cut coefficients are bit-identical.  HBS_CCUT_NO_BTRAN_REUSE=1
+    // restores the recompute path (A/B check).
     static const bool _no_reuse =
         std::getenv("HBS_CCUT_NO_BTRAN_REUSE") != nullptr;
-    const double* reuse_s = _no_reuse ? nullptr : bi_row_s.data();
-    const double* reuse_l = _no_reuse ? nullptr : bi_row_l.data();
-    if (lp.getReducedRow(p_s, tableau_row_s.data(), nullptr, nullptr,
-                         reuse_s) != HighsStatus::kOk)
-      continue;
-    if (lp.getReducedRow(p_l, tableau_row_l.data(), nullptr, nullptr,
-                         reuse_l) != HighsStatus::kOk)
-      continue;
+    if (vp.s_unit_row) {
+      std::fill(bi_row_s.begin(), bi_row_s.end(), 0.0);
+      std::fill(tableau_row_s.begin(), tableau_row_s.end(), 0.0);
+      // -1, not +1: the machinery's convention is "a basic entity's value
+      // moves as -tableau * t along ray t".  The nonbasic member's own value
+      // moves as +t along its own ray, so mimicking the convention needs
+      // tableau = -e_col.  (+1 inverts the member's own ray direction and
+      // produced invalid cuts: interdiction50-1 claimed Optimal 509.167
+      // against the zero-gap-verified 507.5745.)
+      tableau_row_s[vp.id_s] = -1.0;
+    } else {
+      if (lp.getBasisInverseRow(p_s, bi_row_s.data()) != HighsStatus::kOk)
+        continue;
+      const double* reuse_s = _no_reuse ? nullptr : bi_row_s.data();
+      if (lp.getReducedRow(p_s, tableau_row_s.data(), nullptr, nullptr,
+                           reuse_s) != HighsStatus::kOk)
+        continue;
+    }
+    if (vp.l_unit_row) {
+      std::fill(bi_row_l.begin(), bi_row_l.end(), 0.0);
+      std::fill(tableau_row_l.begin(), tableau_row_l.end(), 0.0);
+      // -1 for the same value-convention reason as the s side above
+      tableau_row_l[vp.col_l] = -1.0;
+    } else {
+      if (lp.getBasisInverseRow(p_l, bi_row_l.data()) != HighsStatus::kOk)
+        continue;
+      const double* reuse_l = _no_reuse ? nullptr : bi_row_l.data();
+      if (lp.getReducedRow(p_l, tableau_row_l.data(), nullptr, nullptr,
+                           reuse_l) != HighsStatus::kOk)
+        continue;
+    }
 
     // Build one cut for a given tilt configuration (see tiltFraction): with
     // finite s̄ the λ constraint becomes λ + α(s - s̄) > 0, with finite λ̄
