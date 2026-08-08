@@ -3365,6 +3365,26 @@ HighsStatus Highs::addComplementarityRowPair(HighsInt row, HighsInt lam_col) {
                  "addComplementarityRowPair: index out of range\n");
     return HighsStatus::kError;
   }
+  // RANGED rows (both bounds finite and different) are not supported by the
+  // pair machinery: every consumer (domain propagation, presolve, cut
+  // separation, branching) assumes the row has a single finite side whose
+  // residual the dual column complements, and each either skips ranged rows
+  // or would mis-handle them (a "nearest side" or "either side" reading is
+  // not sound for a row that can bind at both).  Reject at registration so
+  // the whole class is unreachable.  Equality rows (lb == ub) are fine: the
+  // residual is identically zero and the pair is trivially resolved.
+  {
+    const double rl = model_.lp_.row_lower_[row];
+    const double ru = model_.lp_.row_upper_[row];
+    if (rl > -kHighsInf && ru < kHighsInf && rl != ru) {
+      highsLogUser(options_.log_options, HighsLogType::kError,
+                   "addComplementarityRowPair: row %d is a RANGED row "
+                   "(%g <= row <= %g); ranged rows are not supported by the "
+                   "complementarity pair machinery\n",
+                   int(row), rl, ru);
+      return HighsStatus::kError;
+    }
+  }
   // MIP solver code assumes integrality_ is populated when isMip() is true.
   if (model_.lp_.bilevel_.pairs.empty() &&
       model_.lp_.bilevel_.row_pairs.empty() &&

@@ -6695,6 +6695,17 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
         continue;
       }
 
+      // Ranged row (both bounds finite, lb != ub -- equality was skipped
+      // above): unreachable today, since addComplementarityRowPair rejects
+      // ranged rows at registration and the bilevel loader normalizes every
+      // row to a single sense.  If one ever got here, the nonbinding
+      // certificate below would accept EITHER side ("cannot bind at ru" OR
+      // "cannot bind at rl"), but a ranged row binds when it binds at either
+      // side, so a one-sided certificate is not a proof that the dual is
+      // zero.  Skip, like every other ranged-row site in the pair machinery
+      // (the pin section below already does).
+      if (ru != kHighsInf && rl != -kHighsInf) continue;
+
       // residual provably positive (row can never bind) -> dual is zero.
       // Once lambda_i is fixed the row may be removed as redundant (see
       // rowPresolve), dropping the pair.  Two certificates are consulted:
