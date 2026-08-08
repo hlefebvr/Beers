@@ -113,6 +113,21 @@ namespace highs::bilevel
       return '<';
     }
 
+    // True for a RANGED row: both bounds finite and different.  Such a row
+    // cannot be represented by the single (sense, rhs) pair the two getters
+    // below reconstruct -- they map it to '<' with rhs = row_upper, DROPPING
+    // the lower side.  Callers that normalize senses must check this and
+    // warn (see instance_loader.hpp).
+    inline bool hgs_constr_is_ranged(const Highs& m, int idx)
+    {
+      const HighsLp& lp = m.getLp();
+      const double lo = lp.row_lower_[idx];
+      const double hi = lp.row_upper_[idx];
+      const bool lo_inf = lo <= -kHighsInf / 2;
+      const bool hi_inf = hi >=  kHighsInf / 2;
+      return !lo_inf && !hi_inf && lo != hi;
+    }
+
     inline double hgs_constr_rhs(const Highs& m, int idx)
     {
       const HighsLp& lp = m.getLp();
