@@ -115,7 +115,13 @@ void HighsDebugSol::activate() {
 }
 
 void HighsDebugSol::shrink(const std::vector<HighsInt>& newColIndex) {
-  if (!debugSolActive) return;
+  // Remap whenever a debug solution has been LOADED, not merely while it is
+  // active: performRestart deactivates the instrument for the whole restart
+  // presolve, and a shrink inside that window (model column removed by the
+  // restart presolve round) must still keep debugSolution in the current
+  // column space -- otherwise every check after the restart reads the wrong
+  // entries and both directions of the instrument become unreliable.
+  if (debugSolution.empty()) return;
 
   HighsInt oldNumCol = debugSolution.size();
   for (HighsInt i = 0; i != oldNumCol; ++i)
