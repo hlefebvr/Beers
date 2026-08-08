@@ -127,7 +127,7 @@ namespace highs::bilevel
      *      data.constraint_sense; records everything else.
      *   2. apply_dual_side(...)     -- AFTER ModelBuilder::dual_lower_level.
      *      Zeroes the dual columns of dead rows / released bounds / fixed
-     *      vars, so add_complementarity_slacks' existing "ub <= 1e-8" guard
+     *      vars, so add_complementarity_pairs' existing "ub <= 1e-8" guard
      *      skips the corresponding pairs.
      *   3. lambda_fbbt_commit(...)  -- C3: stationarity interval FBBT over
      *      the (post-zeroing) dual columns; commits finite upper bounds.
@@ -204,7 +204,7 @@ namespace highs::bilevel
       // row, then mu_lb per ll_var_with_lb_idxs, then mu_ub per
       // ll_var_with_ub_idxs, all starting at first_dual_var_idx).
       //
-      // Zeroing certificates (each makes add_complementarity_slacks' guard
+      // Zeroing certificates (each makes add_complementarity_pairs' guard
       // skip the pair):
       //  * dead row r: activity < rhs at EVERY follower-feasible point (of
       //    the pinned model), so the row never binds and complementarity
@@ -218,7 +218,7 @@ namespace highs::bilevel
       //    lambda through row (*) and can make the model infeasible).  The
       //    fixed side's pair disappears on the primal side instead: the
       //    Tier-1 pair carrier (y_j itself, ub 0) or the bound-slack column
-      //    (identically 0 for a fixed var; see add_complementarity_slacks).
+      //    (identically 0 for a fixed var; see add_complementarity_pairs).
       // --------------------------------------------------------------------
       void
       apply_dual_side(Highs& model, const InstanceData& data,
@@ -352,8 +352,8 @@ namespace highs::bilevel
       }
 
       // --------------------------------------------------------------------
-      // queries for add_complementarity_slacks (bound-slack columns of a
-      // presolve-fixed variable are identically zero)
+      // queries for add_complementarity_pairs (a presolve-fixed variable's
+      // bound residual is identically zero, so its pair is skipped)
       // --------------------------------------------------------------------
       // True when local dual id `k` (>= n_ll_rows) is the bound dual of the
       // bound at which a duality-fixed variable was pinned -- the side

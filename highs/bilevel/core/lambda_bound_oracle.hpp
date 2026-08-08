@@ -20,7 +20,7 @@
 ///         exist. Where the structural certificate chain fires, sd_exact
 ///         binarizes the leader and McCormicks lambda*x with M as the big-M
 ///         COEFFICIENT: a looser M there is strictly worse and has no harm
-///         channel, because add_complementarity_slacks() returns early on
+///         channel, because add_complementarity_pairs() returns early on
 ///         sd_exact_mode_ and leaves compl_pairs_ empty. So on those instances
 ///         the closed form is MANDATORY and the flag must not suppress it.
 ///         KktReformulation::sd_exact_gates_pass() implements that override.
