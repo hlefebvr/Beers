@@ -3957,20 +3957,18 @@ bool HighsMipSolverData::restartAllowed() const {
   // MIP-LP models (numintegercols > 0) keep stock behavior -- integer
   // fixings make rebuilds genuinely productive there.
   if (isPurePairModel()) return false;
-  // Soundness quarantine: no restarts while BOUND-AWARE column pairs are
-  // present.  Bound pairs make complementarity propagation raise LOWER
-  // bounds of continuous members (pin y AT its upper reference bound) --
-  // a change shape the restart-time implication/clique machinery never saw
-  // from complementarity before.  With restarts on, HighsDebugSol caught a
-  // stored VLB implication (cclw/interdiction40-7 -r mip-lp: "x_39 = 1 =>
-  // y_1 >= 1") that the true optimum violates, and the solve then claimed
-  // Optimal 335 against a true 150.  Without restarts the same
-  // configuration runs clean under the instrument.  Until the implication
-  // recording/remap path is audited for lower-bound complementarity pins,
-  // rebuilds are off for these models; HBS_BOUND_PAIRS=0 restores the
-  // slack encoding and stock restart behavior.
-  for (const auto& pair : mipsolver.model_->bilevel_.pairs)
-    if (pair.at_upper || pair.bound_val != 0.0) return false;
+  // The former bound-pair soundness quarantine (no restarts while bound-aware
+  // column pairs are present) is retired.  Its trigger -- an unsound stored
+  // VLB caught by HighsDebugSol on cclw/interdiction40-7 -r mip-lp with
+  // restarts on -- was root-caused to implication RECORDING, not to the
+  // restart machinery: HighsImplications::computeImplications harvested
+  // ROW-bound stack entries (complementarity row pins) as if they were
+  // column bounds, storing e.g. a pin of row 41 under the probe x_39=1 as
+  // the false fact "col41 >= x_39".  Restarts merely surfaced it (the pin
+  // rule needs a positive global dual lower bound, which this instance only
+  // develops by restart time).  computeImplications now filters row entries
+  // out of the harvest; the configuration runs clean under HighsDebugSol
+  // with restarts on.
   return true;
 }
 
