@@ -816,7 +816,7 @@ void HighsComplementarityCuts::separateLpSolution(
       // Violation at the current LP point.
       if (vp.s_val / s_ub + vp.l_val / l_ub <= 1.0 + feastol) continue;
       // Emit once per bound level.
-      auto& last = bpc_last_[{vp.s_is_row, vp.id_s}];
+      auto& last = bpc_last_[{vp.s_is_row, vp.id_s, vp.col_l}];
       if (last.first != 0.0 && s_ub > 0.99 * last.first &&
           l_ub > 0.99 * last.second)
         continue;

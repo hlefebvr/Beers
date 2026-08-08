@@ -49,9 +49,14 @@ class HighsComplementarityCuts : public HighsSeparator {
   std::vector<std::vector<double>> gbuf_vals_;
   std::vector<double> gbuf_rhs_;
   // Bound-product cuts s/s_ub + l/l_ub <= 1 (see .cpp): the (s_ub, l_ub)
-  // last emitted per pair, keyed by (is_row, id); a pair is re-emitted only
-  // when one of its bounds improved meaningfully since.
-  std::map<std::pair<bool, HighsInt>, std::pair<double, double>> bpc_last_;
+  // last emitted per pair, keyed by (is_row, id, col_l); a pair is re-emitted
+  // only when one of its bounds improved meaningfully since.  col_l is part
+  // of the key because one y column can carry TWO bound-aware pairs (its
+  // lb-pair and its ub-pair, distinct dual columns): keyed on (is_row, id)
+  // alone they share a throttle slot, and at the root -- where both residual
+  // ubs equal ub - lb -- the second pair's cut was routinely suppressed.
+  std::map<std::tuple<bool, HighsInt, HighsInt>, std::pair<double, double>>
+      bpc_last_;
 
  public:
   void separateLpSolution(HighsLpRelaxation& lpRelaxation,
