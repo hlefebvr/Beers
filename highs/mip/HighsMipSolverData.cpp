@@ -6319,11 +6319,22 @@ void HighsMipSolverData::remapSdTemplate() {
     }
     if (std::getenv("HBS_SEEDED_CUTS_LOG") ||
         std::getenv("HIGHS_SD_PROJ_STATS"))
+      // Report ALL THREE channels, not just A. Channels B and C are
+      // all-or-nothing and are silently disabled by several conditions here,
+      // so reporting only `links` made "the extra channels changed nothing"
+      // ambiguous between "their cuts never bind" and "they never ran" --
+      // and those two answers point opposite ways on whether to build more
+      // of them.
       std::fprintf(stderr,
                    "[sd-remap] mapped template: links kept %d zero %d "
-                   "folded %d -> %s under presolve\n",
+                   "folded %d -> %s under presolve; col-channel %d/%d %s, "
+                   "pair-channel %d/%d %s\n",
                    (int)links_kept, (int)links_zero, (int)links_folded,
-                   (usable && links_kept > 0) ? "USABLE" : "DISABLED");
+                   (usable && links_kept > 0) ? "USABLE" : "DISABLED",
+                   (int)dst.col_links.size(), (int)src.col_links.size(),
+                   dst.col_links.empty() ? "DISABLED" : "USABLE",
+                   (int)dst.pair_links.size(), (int)src.pair_links.size(),
+                   dst.pair_links.empty() ? "DISABLED" : "USABLE");
     return;
   }
 

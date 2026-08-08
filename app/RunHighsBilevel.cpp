@@ -37,6 +37,7 @@ main(int argc, char** argv)
     { "time-limit",           required_argument, nullptr, 't' },
     { "relaxation",           required_argument, nullptr, 'r' },
     { "add-initial-vis",      no_argument,       nullptr, 'R' },
+    { "no-initial-vis",       no_argument,       nullptr, 'X' },
     { "initial-lambda-bounds",no_argument,       nullptr, 'I' },
     { "first-mccormick-only", no_argument,       nullptr, 'F' },
     { "branching-rule",       required_argument, nullptr, 'b' },
@@ -52,11 +53,15 @@ main(int argc, char** argv)
     { nullptr, no_argument, nullptr, 0 }
   };
   // add -s to short opts for test-script compatibility
-  const char* const short_opts_ext = "i:t:r:RIFb:j:VNC:P:Q:s:h";
+  const char* const short_opts_ext = "i:t:r:RXIFb:j:VNC:P:Q:s:h";
 
   std::string instance_path = "";
   int         time_limit    = 3600;
-  bool        add_vis       = false;
+  // The static SD block (-R) is the DEFAULT since 2026-08-08: measured
+  // +5 solved and ~1.3x faster than the lazy separator over 434 curated
+  // instances at 300s. -R is kept as an accepted no-op for old scripts;
+  // --no-initial-vis (-X) opts back out to the lazy path.
+  bool        add_vis       = true;
   bool        init_lb       = false;
   bool        first_mc_only = false;
   int         branching_rule = 0;  // 0=max-product, 1=pseudocost
@@ -94,7 +99,8 @@ main(int argc, char** argv)
   };
 
   std::string usage_string = "\nUsage: " + std::string(argv[0])
-    + " -i <instance> [-t <secs>] [-R] [-r lp-lp]\n";
+    + " -i <instance> [-t <secs>] [-r lp-lp] [-X|--no-initial-vis]\n"
+      "  The static SD block (-R) is ON by default; -X opts out to the lazy separator.\n";
 
   std::cout << "\n";
   while (true)
@@ -107,7 +113,8 @@ main(int argc, char** argv)
         case 'i': instance_path = optarg;  break;
         case 't': time_limit    = std::atoi(optarg); break;
         case 'j': threads       = std::max(1, std::atoi(optarg)); break;
-        case 'R': add_vis       = true;    break;
+        case 'R': add_vis       = true;    break;   // no-op: now the default
+        case 'X': add_vis       = false;   break;
         case 'I': init_lb       = true;    break;
         case 'F': first_mc_only = true;    break;
         case 'b':
