@@ -3261,6 +3261,21 @@ HighsStatus Highs::addComplementarityPair(HighsInt s_col, HighsInt lam_col,
   // -- a 1e-13 lower bound must not flip a semantically-historic pair into
   // the bound-aware regime (which quarantines restarts and globalization).
   if (std::fabs(s_bound) <= 1e-12) s_bound = 0.0;
+  // Pairs on integer columns are not supported: integer-only presolve
+  // transforms (gcd-based substitutions, shift-to-zero) rescale and shift
+  // integer columns without checking pair membership, which would corrupt
+  // the pair's bound_val snapshot in-presolve, before the remap's
+  // drop-defence sees the model.  The bilevel layer never registers such a
+  // pair (the lower level is an LP); reject it at the API boundary.
+  if (!model_.lp_.integrality_.empty() &&
+      model_.lp_.integrality_[s_col] != HighsVarType::kContinuous) {
+    highsLogUser(options_.log_options, HighsLogType::kError,
+                 "addComplementarityPair: s_col %d is an integer column; "
+                 "complementarity pairs are only supported on continuous "
+                 "columns\n",
+                 int(s_col));
+    return HighsStatus::kError;
+  }
   // NOTE: bound_val is a SNAPSHOT.  Changing s_col's bounds after
   // registration does not update it; tightening strictly inside the
   // reference bound is handled (it forces the dual to zero), but loosening
