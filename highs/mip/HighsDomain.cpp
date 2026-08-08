@@ -2062,6 +2062,13 @@ double HighsDomain::doChangeBound(const HighsDomainChange& boundchg) {
     }
   }
 
+  // Complementarity dirty-set: this is the single writer of col_lower_/
+  // col_upper_, so marking here covers propagation tightenings, branching,
+  // implications AND backtrack restorations (a restored bound can re-arm a
+  // pair rule, e.g. col_upper_[lam] popping back above 0 while the s side
+  // stays tight).  Unconditional on infeasible_: bounds changed either way.
+  if (oldbound != boundchg.boundval) complMarkColDirty(boundchg.column);
+
   return oldbound;
 }
 
@@ -2945,6 +2952,44 @@ bool HighsDomain::propagateProductTriples() {
   return changed;
 }
 
+void HighsDomain::complEnsureAdjacency() {
+  const auto& pairs = mipsolver->model_->bilevel_.pairs;
+  const HighsInt numCol = mipsolver->numCol();
+  if (complAdj_ && complAdj_->pairs_data == (const void*)pairs.data() &&
+      complAdj_->num_pairs == pairs.size() && complAdj_->num_col == numCol)
+    return;
+
+  // (Re)build: pair data or column space changed under this domain (fresh
+  // domain, presolve/restart remap).  The stale dirty state describes the
+  // old pair vector, so discard it and force a full rescan.
+  auto adj = std::make_shared<ComplPairAdjacency>();
+  adj->pairs_data = (const void*)pairs.data();
+  adj->num_pairs = pairs.size();
+  adj->num_col = numCol;
+  adj->colStart.assign(numCol + 1, 0);
+  auto validCol = [&](HighsInt c) { return c >= 0 && c < numCol; };
+  for (const auto& pair : pairs) {
+    if (validCol(pair.first)) ++adj->colStart[pair.first + 1];
+    if (validCol(pair.second)) ++adj->colStart[pair.second + 1];
+  }
+  for (HighsInt c = 0; c < numCol; ++c)
+    adj->colStart[c + 1] += adj->colStart[c];
+  adj->colEntry.resize(adj->colStart[numCol]);
+  std::vector<HighsInt> fill(adj->colStart.begin(), adj->colStart.end() - 1);
+  for (size_t k = 0; k < pairs.size(); ++k) {
+    if (validCol(pairs[k].first))
+      adj->colEntry[fill[pairs[k].first]++] = (HighsInt)k;
+    if (validCol(pairs[k].second))
+      adj->colEntry[fill[pairs[k].second]++] = (HighsInt)k;
+  }
+  complAdj_ = std::move(adj);
+  complPairDirty_.assign(pairs.size(), 0);
+  complDirtyPairs_.clear();
+  complInpassHeap_.clear();
+  complCursor_ = -1;
+  complFullScan_ = true;
+}
+
 bool HighsDomain::propagateComplementarity() {
   const auto& pairs = mipsolver->model_->bilevel_.pairs;
   const auto& row_pairs = mipsolver->model_->bilevel_.row_pairs;
@@ -2993,11 +3038,20 @@ bool HighsDomain::propagateComplementarity() {
   bool changed = false;
 
   if (prop_mask & 1) {
-    for (const auto& pair : pairs) {
-      if (infeasible_) return changed;
+    // Dirty-set filtering: a pure visitation filter over the column pairs.
+    // The rules below read only the four member bounds; doChangeBound marks
+    // every incident pair on any member-bound mutation, and a visited pair's
+    // trigger is false afterwards (or re-firing is a changeBound no-op), so
+    // skipping clean pairs cannot skip a firing.  Visitation order matches
+    // the unfiltered ascending pass exactly (see complMarkColDirty and the
+    // sweep below), keeping domchgstack_ bit-identical.
+    complEnsureAdjacency();
+
+    auto processPair = [&](HighsInt pairIdx) {
+      const auto& pair = pairs[pairIdx];
       const HighsInt s = pair.first;
       const HighsInt lam = pair.second;
-      if (s < 0 || s >= numCol || lam < 0 || lam >= numCol) continue;
+      if (s < 0 || s >= numCol || lam < 0 || lam >= numCol) return;
       // The s side is measured as its residual from the pair's reference
       // bound (see HighsComplementarityPair): residual provably positive
       // means the local domain keeps the column strictly away from that
@@ -3034,6 +3088,75 @@ bool HighsDomain::propagateComplementarity() {
                     Reason::unspecified());
         changed = true;
         prop_changes.fetch_add(1, std::memory_order_relaxed);
+      }
+    };
+
+    if (complFullScan_) {
+      // Full pass, identical to the historic loop.  Pre-existing marks are
+      // subsumed by the pass; marks generated DURING it (cursor stays -1, so
+      // they land on complDirtyPairs_) are consumed as the pass reaches them
+      // -- a mark behind the pass position survives for the next call, just
+      // as the historic code caught it on its next pass.
+      for (HighsInt p : complDirtyPairs_) complPairDirty_[p] = 0;
+      complDirtyPairs_.clear();
+      const HighsInt numPairs = (HighsInt)pairs.size();
+      for (HighsInt k = 0; k < numPairs; ++k) {
+        if (infeasible_) return changed;  // keep complFullScan_: rescan later
+        complPairDirty_[k] = 0;
+        processPair(k);
+      }
+      complFullScan_ = false;
+    } else if (complDirtyPairs_.size() >= pairs.size() / 8) {
+      // Dense flag sweep for high dirty fractions (mass-propagation rounds):
+      // the heap sweep below costs O(D log D) with cache-hostile sifts and
+      // loses to a plain O(#pairs) flag walk once D is a sizable fraction of
+      // the pairs (measured 3x slower on eilA101-2's root rounds).  Same
+      // visitation semantics: ascending index over flagged pairs; cursor
+      // stays -1, so in-sweep marks land on complDirtyPairs_ -- one at an
+      // index still ahead keeps its flag until this sweep reaches it (its
+      // list entry goes stale), one at or behind the position stays flagged
+      // for the next call, exactly like the full scan handles its marks.
+      const HighsInt numPairs = (HighsInt)pairs.size();
+      for (HighsInt k = 0; k < numPairs; ++k) {
+        if (!complPairDirty_[k]) continue;
+        // On infeasibility everything still flagged is already on the list
+        // (pre-sweep entries and in-sweep marks alike), so just stop.
+        if (infeasible_) return changed;
+        complPairDirty_[k] = 0;
+        processPair(k);
+      }
+      // Compact: drop entries whose flag was consumed by this sweep.
+      complDirtyPairs_.erase(
+          std::remove_if(complDirtyPairs_.begin(), complDirtyPairs_.end(),
+                         [&](HighsInt p) { return !complPairDirty_[p]; }),
+          complDirtyPairs_.end());
+    } else {
+      // Incremental sweep in ascending pair index.  Marks made during the
+      // sweep with index > cursor join it via the min-heap (the historic
+      // pass would still reach them); marks at or behind the cursor wait on
+      // complDirtyPairs_ for the next call (the historic pass had already
+      // passed them, catching them one propagate round later).
+      std::vector<HighsInt>& work = complInpassHeap_;  // empty between calls
+      assert(work.empty());
+      work.swap(complDirtyPairs_);
+      std::make_heap(work.begin(), work.end(), std::greater<HighsInt>());
+      while (!work.empty()) {
+        if (infeasible_) {
+          // Salvage: everything still flagged stays queued for later calls.
+          complDirtyPairs_.insert(complDirtyPairs_.end(), work.begin(),
+                                  work.end());
+          work.clear();
+          complCursor_ = -1;
+          return changed;
+        }
+        std::pop_heap(work.begin(), work.end(), std::greater<HighsInt>());
+        const HighsInt k = work.back();
+        work.pop_back();
+        if (!complPairDirty_[k]) continue;  // duplicate entry
+        complPairDirty_[k] = 0;
+        complCursor_ = k;
+        processPair(k);
+        complCursor_ = -1;
       }
     }
   }

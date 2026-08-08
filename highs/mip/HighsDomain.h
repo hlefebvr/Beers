@@ -8,8 +8,10 @@
 #ifndef HIGHS_DOMAIN_H_
 #define HIGHS_DOMAIN_H_
 
+#include <algorithm>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <set>
 #include <vector>
@@ -382,6 +384,84 @@ class HighsDomain {
   HighsHashTable<HighsInt> redundantRows_;
   bool recordRedundantRows_ = false;
 
+  // --- Dirty-set filtering for propagateComplementarity (column pairs) ---
+  //
+  // A column pair's rules read ONLY the four member bounds (plus per-pair
+  // constants), and both rules are idempotent: after a pair is visited its
+  // trigger condition is false, or re-firing it is a changeBound no-op.
+  // Hence a pair whose members' bounds did not change since its last visit
+  // cannot fire, and the per-round scan over ALL pairs (Theta(#pairs), 1.4M
+  // on supportcase19_0_100) can be filtered to the pairs incident to bound
+  // changes with bit-identical propagation behaviour.  doChangeBound is the
+  // single writer of col_lower_/col_upper_ after construction (applies,
+  // implications, backtracks, setDomainChangeStack all funnel through it),
+  // so marking there covers tightenings AND backtrack restorations.
+  //
+  // Visitation-order equivalence with the unfiltered pass (required: the
+  // domchgstack_ must come out bit-identical, or trees change): the dirty
+  // pairs are processed in ascending pair index; a pair marked while the
+  // sweep is at cursor k joins the SAME sweep if its index is > k (the full
+  // pass would still reach it) and waits for the next call otherwise (the
+  // full pass had already passed it).  Row pairs are NOT filtered: their
+  // rules read incrementally-maintained row activities (any member column
+  // of the row can re-arm them), and their count is orders of magnitude
+  // smaller (132 vs 1.43M on supportcase19), so the full loop stays.
+  //
+  // All state is per-instance (worker-local domains propagate concurrently);
+  // the immutable adjacency is shared across copies via shared_ptr.
+  struct ComplPairAdjacency {
+    // Signature of the pair data this adjacency was built from; checked on
+    // every propagateComplementarity entry, rebuilt (+ full rescan) on any
+    // mismatch (pairs remap / restart / presolve round).
+    const void* pairs_data = nullptr;
+    size_t num_pairs = 0;
+    HighsInt num_col = 0;
+    // col -> incident column-pair indices, CSR (a col is `first` of a few
+    // pairs and `second` of at most one).
+    std::vector<HighsInt> colStart;
+    std::vector<HighsInt> colEntry;
+  };
+  std::shared_ptr<const ComplPairAdjacency> complAdj_;
+  std::vector<uint8_t> complPairDirty_;
+  // Pairs to (re)examine on the next propagateComplementarity call.  May
+  // contain entries whose flag was already consumed (harmless duplicates).
+  std::vector<HighsInt> complDirtyPairs_;
+  // Min-heap of pairs marked during the current sweep with index > cursor;
+  // empty outside propagateComplementarity.
+  std::vector<HighsInt> complInpassHeap_;
+  // Sweep cursor: -1 outside the incremental sweep (all marks defer to the
+  // next call), otherwise the pair index currently being processed.
+  HighsInt complCursor_ = -1;
+  // Examine every pair on the next call (construction, adjacency rebuild,
+  // or an infeasibility-aborted full scan).
+  bool complFullScan_ = true;
+
+  // Mark all column pairs incident to col; called from doChangeBound on any
+  // actual column-bound mutation.
+  void complMarkColDirty(HighsInt col) {
+    if (!complAdj_) return;
+    const ComplPairAdjacency& adj = *complAdj_;
+    if (col < 0 || col >= adj.num_col) return;
+    const HighsInt start = adj.colStart[col];
+    const HighsInt end = adj.colStart[col + 1];
+    for (HighsInt i = start; i < end; ++i) {
+      const HighsInt p = adj.colEntry[i];
+      if (complPairDirty_[p]) continue;
+      complPairDirty_[p] = 1;
+      if (complCursor_ >= 0 && p > complCursor_) {
+        complInpassHeap_.push_back(p);
+        std::push_heap(complInpassHeap_.begin(), complInpassHeap_.end(),
+                       std::greater<HighsInt>());
+      } else {
+        complDirtyPairs_.push_back(p);
+      }
+    }
+  }
+
+  // Validate/rebuild the adjacency + dirty state against the model's current
+  // pair vector.  Returns with complFullScan_ = true after any rebuild.
+  void complEnsureAdjacency();
+
  public:
   std::vector<double> col_lower_;
   std::vector<double> col_upper_;
@@ -420,6 +500,12 @@ class HighsDomain {
         rowLowerPos_(other.rowLowerPos_),
         rowUpperPos_(other.rowUpperPos_),
         branchPos_(other.branchPos_),
+        complAdj_(other.complAdj_),
+        complPairDirty_(other.complPairDirty_),
+        complDirtyPairs_(other.complDirtyPairs_),
+        complInpassHeap_(other.complInpassHeap_),
+        complCursor_(other.complCursor_),
+        complFullScan_(other.complFullScan_),
         col_lower_(other.col_lower_),
         col_upper_(other.col_upper_),
         row_lower_(other.row_lower_),
@@ -457,6 +543,12 @@ class HighsDomain {
     rowLowerPos_ = other.rowLowerPos_;
     rowUpperPos_ = other.rowUpperPos_;
     branchPos_ = other.branchPos_;
+    complAdj_ = other.complAdj_;
+    complPairDirty_ = other.complPairDirty_;
+    complDirtyPairs_ = other.complDirtyPairs_;
+    complInpassHeap_ = other.complInpassHeap_;
+    complCursor_ = other.complCursor_;
+    complFullScan_ = other.complFullScan_;
     col_lower_ = other.col_lower_;
     col_upper_ = other.col_upper_;
     row_lower_ = other.row_lower_;
