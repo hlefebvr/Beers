@@ -379,6 +379,36 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
       time_ += mipdata.mipsolver.timer_.read() - t0;
       return Result::kInfeasiblePrune;
     }
+    if (!rows_self_contained &&
+        lp.getModelStatus() == HighsModelStatus::kInfeasible) {
+      // Mixed rows (e.g. the now-default -R lin_sd row) carry node-valued
+      // fixed entries, so infeasibility of the FULL system proves nothing
+      // about the subtree.  But the pure-dual row subset alone still does:
+      // dropping rows only weakens the system, so if the subsystem without
+      // the mixed rows is infeasible under the local bounds, so is every
+      // completion at every (x, y) of the subtree.  Probe it by freeing the
+      // mixed rows and re-solving cold; the freed bounds are rewritten by
+      // the per-call update on the next call, so nothing needs restoring.
+      bool has_pure_dual_row = false;
+      for (size_t r = 0; r < rows.size(); ++r) {
+        const Row& row = rows[r];
+        if (row.is_row_pair || !row.fixed_entries.empty()) {
+          lp.changeRowBounds((HighsInt)r, -kHighsInf, kHighsInf);
+        } else {
+          has_pure_dual_row = true;
+        }
+      }
+      if (has_pure_dual_row) {
+        lp.clearSolver();
+        lp.run();
+        lp_iters_ += lp.getInfo().simplex_iteration_count;
+        if (lp.getModelStatus() == HighsModelStatus::kInfeasible) {
+          ++infeas_prunes_;
+          time_ += mipdata.mipsolver.timer_.read() - t0;
+          return Result::kInfeasiblePrune;
+        }
+      }
+    }
     ++fallbacks_;
     if (lp.getModelStatus() == HighsModelStatus::kInfeasible)
       ++fallback_infeasible_;
