@@ -208,8 +208,29 @@ namespace highs::bilevel
                        "them produced a wrong Infeasible verdict when tried.\n";
         else if (options.add_initial_vis())
           {
+            // HBS_R_BOXBOUNDS builds every overestimator from committed
+            // column bounds, so no bound LP is solved and the separation
+            // model (an HPR build + presolve) would be pure setup cost.
+            if (!Problem::r_box_bounds()) problem_.setup_separation_model();
+            // COVERAGE GATE, before a single column or row is created: one
+            // link without a facet leaves its z free above and makes lin_sd
+            // vacuous for EVERY link, so the whole block is then pure cost.
+            // Corners are computed once here and reused by the builders.
+            problem_.prepare_sd_corners(options.initial_lambda_bounds(),
+                                        options.threads());
+            const auto bad =
+              problem_.first_uncovered_sd_link(options.initial_lambda_bounds());
+            if (bad >= 0)
+              {
+                std::cout << "\n-R block skipped: link " << (long long) bad
+                          << " has no overestimator, which makes lin_sd "
+                             "vacuous for every link (an incomplete sum is "
+                             "not a valid inequality, so the term cannot "
+                             "just be dropped).\n\n";
+              }
+            else
+              {
             problem_.add_linearized_sd();
-            problem_.setup_separation_model();
             Count foes = problem_.add_initial_first_overestimators(
               options.initial_lambda_bounds(), options.threads());
             std::cout << "\nAdded " << foes
@@ -221,28 +242,37 @@ namespace highs::bilevel
                 std::cout << "Added " << soes
                           << " initial second overestimators.\n";
               }
+            // HBS_R_COMPL_OES=1 (default OFF): the complementarity-substituted
+            // overestimators of the SAME z_p. Estimators of one term, not a
+            // rival partition, so they stack with the two above rather than
+            // needing their own lin_sd row. Default off because the identical
+            // substitution in the lazy separator is still gated on an open
+            // soundness question, and a static row cannot be retracted the way
+            // a lazy cut can.
+            // =2 adds only the facets that cut the root LP point (Kelley
+            // loop on a plain-LP side copy), which is the direct answer to
+            // what made =1 lose: there, all 2*m_C facets ride in every node
+            // LP and the measurements said they are dominated at the points
+            // actually visited.
+            if (Problem::r_compl_oes() == 1)
+              {
+                Count coes = problem_.add_initial_compl_overestimators();
+                std::cout << "Added " << coes
+                          << " initial complementarity overestimators";
+                if (problem_.compl_dominated() > 0)
+                  std::cout << " (" << (long long) problem_.compl_dominated()
+                            << " skipped as dominated by the classic facet)";
+                std::cout << ".\n";
+              }
+            else if (Problem::r_compl_oes() == 2)
+              {
+                Count coes = problem_.add_compl_oes_lazy(options.threads(), options.time_limit());
+                std::cout << "Added " << coes
+                          << " violated complementarity overestimators.\n";
+              }
             std::cout << "\n";
+              }
           }
-        // Auto-SD probe (HBS_AUTO_R, OPT-IN / default 0; 1 = seed the
-        // projected z-free SD cut, 2 = full static -R block, 3 = lazy
-        // scaffold — lin_sd + z + product links, McCormick facets separated
-        // on demand with live bounds): on a plain-LP side copy, measure the
-        // SD root lift; if it crosses
-        // HBS_AUTO_R_LIFT (0.75, relative to |root bound|), apply the SD
-        // machinery and enable root intersection-cut separation.  Probe
-        // side-LPs are time-capped (2% of TL, >= 2s): a capped probe
-        // declines to fire.
-        //
-        // DEFAULT OFF by measurement (2026-07-05 A/B, interdiction+mixed,
-        // TL 30, both arms with strategy-value root cuts): mode 1 lost
-        // (105 vs 107 solved, +51% time); mode 2 with the 0.75 gate tied on
-        // solved (107=107) but +53% time with 4 losses / 1 win -- it fires
-        // reliably only on the general20-30-10-* subfamily and the probe
-        // overhead plus mis-fires on xuLarge sink the aggregate.  The
-        // machinery stays as an opt-in knob (and the seeded-cuts channel
-        // is infrastructure for dynamic re-emission); the standing verdict
-        // is that SD cuts do not pay as an automatic default in HBS.
-        // Explicit -R keeps its classic behavior and skips the probe.
         // Lazy SD is ON BY DEFAULT (user decision 2026-07-16, ahead of the
         // full-collection sweep): the mapped template + gap-triggered
         // refinement + dry-out combination is transformative on
@@ -283,8 +313,56 @@ namespace highs::bilevel
             // 30/37 in-tree node cuts; if slack-instance overhead ever
             // matters, add a dry-out counter (stop separating after N calls
             // with the TRUE bilinear gap non-violated), not a root gate.
+            //  =6 z-persistent scaffold: the lin_sd row + z_p columns +
+            //     registered product links, with NO static overestimator
+            //     rows -- HighsProductMcCormickCuts separates the violated
+            //     McCormick facets on demand. The motivation was that this
+            //     is per-link stronger than the z-free modes, which pick only
+            //     the single pointwise-tightest estimator per link, fold it
+            //     into ONE aggregate row, and discard it next round: here
+            //     both facets of every violated link would enter the pool and
+            //     accumulate.
+            //
+            //     MEASURED DEAD (2026-08-03, 13 instances x 4 dynamism
+            //     thresholds, lp-lp, TL 120, -j 1). Objectives always matched
+            //     the default arm, so it is sound -- and uniformly worthless.
+            //     Two independent reasons, either one fatal:
+            //
+            //     (a) It cannot survive presolve. remapProductTriples admits
+            //         only a PURE RENAMING of z_col/u_col/every expression
+            //         column, because a triple asserts the nonlinear identity
+            //         z = u*(a'x) and no affine rewrite preserves that. The
+            //         z_p are free continuous columns sitting in one row, so
+            //         presolve substitutes them away immediately: measured
+            //         0/857 triples surviving on normalClique50-70-3, at
+            //         every restart generation. Both consumers (propagation
+            //         and the separator) then refuse for the whole solve, so
+            //         mode 6 adds 857 columns plus a vacuous row and gets
+            //         nothing back -- dual bound pinned at 0 where the
+            //         default closes the instance at node 0.
+            //
+            //     (b) Even with presolve off, where the links do survive and
+            //         facets do get emitted (41 on that instance), the bound
+            //         still does not move. lin_sd is base + sum_p z_p >= 0
+            //         with every z_p free ABOVE, so it is vacuous until EVERY
+            //         link carries a finite upper facet; short of that the LP
+            //         simply reallocates the needed slack into whichever z_p
+            //         still has a loose envelope, and no individual McCormick
+            //         facet reads as violated. Raising the per-call cut limit
+            //         from 10 to 5000 changed nothing (still 41 facets) --
+            //         it is not a separation-throughput problem. Covering all
+            //         m_C links up front is exactly what -R already does.
+            //
+            //     So HIGHS_PRODUCT_CUT_DYN could not be gated on measurement
+            //     here: with presolve on, zero facets are emitted at 1e4,
+            //     1e5, 1e6 and 1e8 alike, so the threshold is unobservable.
+            //     Its 1e5 default remains justified only by the -R +
+            //     HBS_PRODUCT_PROP=1 hang it was tuned on.
+            //     Kept as a labelled negative result, not a tuning knob.
             if (lz_mode == 2)
               problem_.add_root_sd_cuts_kelley();
+            else if (lz_mode == 6)
+              problem_.setup_lazy_sd();
             else
               problem_.setup_lazy_sd_projected(lz_mode == 3 ? 3 : 4);
             // Root intersection cuts synergize with SD in principle, but
@@ -292,22 +370,7 @@ namespace highs::bilevel
             // family -- keep them OFF by default so the SD separator is
             // measured in isolation; HBS_LAZY_SD_ROOTCUTS=1 re-enables.
             const char* rc = std::getenv("HBS_LAZY_SD_ROOTCUTS");
-            auto_root_cuts_ = rc && std::atoi(rc) != 0;
-          }
-        else
-          {
-            const char* ar = std::getenv("HBS_AUTO_R");
-            const int mode = ar ? std::atoi(ar) : 0;
-            if (mode > 0)
-              {
-                const char* lf = std::getenv("HBS_AUTO_R_LIFT");
-                const Real lift = lf ? (Real)std::atof(lf) : Real(0.75);
-                const Real cap =
-                  std::max(Real(2.0), Real(0.02) * options.time_limit());
-                auto_root_cuts_ =
-                  problem_.auto_sd_probe_and_seed(options.threads(), lift,
-                                                   mode, cap);
-              }
+            lazy_sd_root_cuts_ = rc && std::atoi(rc) != 0;
           }
 
         // One line covering BOTH cut paths above: the max-lambda OBBT LPs
@@ -488,24 +551,51 @@ namespace highs::bilevel
                         options.complementarity_node_cuts())
                       + "  freq 1"
                 : "off");
-        const bool sd_on = env_on("HBS_LAZY_SD", true);
+        // -R and the lazy SD separator are MUTUALLY EXCLUSIVE branches in
+        // solve(): with -R no SD template is installed, so HighsSdProjectedCuts
+        // (all three slicing channels and the OBBT refiner) never fires --
+        // verified by a -R run emitting zero sd-proj/sd-remap lines.  This
+        // banner used to read HBS_LAZY_SD alone and printed
+        // "Strong duality on (root: off, node: on)" on every -R run, which is
+        // simply false: it is the env state, not what runs.  The banner is
+        // printed before the branch is chosen, so it cannot observe the
+        // outcome -- it has to reproduce the same precedence here.
+        const bool vis_on = options.add_initial_vis();
+        const bool sd_env = env_on("HBS_LAZY_SD", true);
+        const bool sd_on  = sd_env && !vis_on;   // -R supersedes the lazy path
         row("Strong duality",
-            onoff(sd_on, sd_on && env_on("HBS_LAZY_SD_ROOTCUTS", false),
-                  sd_on && env_on("HIGHS_SD_PROJ_NODE", true)));
+            !sd_env  ? "off"
+            : vis_on ? "off (superseded by -R's static block)"
+                     : onoff(true, env_on("HBS_LAZY_SD_ROOTCUTS", false),
+                             env_on("HIGHS_SD_PROJ_NODE", true)));
         const bool sd_cut_on = env_on("HBS_SD_CUT", false);
         row("SD analytic M",
             !sd_cut_on ? "off"
             : sd_on    ? "on (inter-fire fingerprint only)"
+            : vis_on   ? "on (no-op: -R supersedes the lazy SD path)"
                        : "on (no-op: HBS_LAZY_SD off)");
+        // HBS_SD_EXACT outranks BOTH of the above where its certificate holds:
+        // solve() skips -R entirely and prints a line saying so. Whether it
+        // fires is a per-instance structural question decided after this
+        // banner, so name the precedence rather than implying the block below
+        // is what will run.
         row("SD exact row",
             env_on("HBS_SD_EXACT", true)
-                ? "on (if certified: binarize leader, drop complementarity)"
+                ? (vis_on ? "on (if certified: supersedes -R, binarize leader,"
+                            " drop complementarity)"
+                          : "on (if certified: binarize leader, drop complementarity)")
                 : "off");
         row("Initial VIs",
-            options.add_initial_vis()
+            vis_on
                 ? (options.first_mccormick_only()  ? "on (first McCormick only)"
                    : options.initial_lambda_bounds() ? "on (initial lambda bounds)"
-                                                     : "on")
+                   : Problem::r_box_bounds()
+                       ? (Problem::r_compl_oes() == 1
+                              ? "on (-R, box bounds, + compl overestimators)"
+                          : Problem::r_compl_oes() == 2
+                              ? "on (-R, box bounds, + violated compl overestimators)"
+                              : "on (-R, box bounds, no OBBT sweep)")
+                       : "on (-R, OBBT bound sweep)")
                 : "off");
 
         std::cout << "Heuristics\n";
@@ -636,7 +726,7 @@ namespace highs::bilevel
         MIPSolverExitCode rc = problem_.run_mip(bnb_budget,
                                                        options.branching_rule(),
                                                        options.complementarity_root_cuts()
-                                                         || auto_root_cuts_,
+                                                         || lazy_sd_root_cuts_,
                                                        options.complementarity_node_cuts(),
                                                        options.complementarity_cuts());
 
@@ -716,7 +806,9 @@ namespace highs::bilevel
       Problem&      problem_;
       StatusCode   status_;
       // Auto-SD probe fired: force root intersection-cut separation on.
-      bool          auto_root_cuts_ = false;
+      // Set only by HBS_LAZY_SD_ROOTCUTS. Was also set by the removed
+      // HBS_AUTO_R probe, which is why it used to be called auto_root_cuts_.
+      bool          lazy_sd_root_cuts_ = false;
       // Strategy-value root cuts added to the model before the B&B
       // (bilevel-side; not part of the MIP separator statistics).
       Count         strategy_root_cuts_ = 0;

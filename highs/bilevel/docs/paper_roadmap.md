@@ -187,25 +187,19 @@ SOS1-KKT approach.
   story: the -R bound solves were silently full MIP solves (131s → 0.075s
   after relaxing integrality, presolve-off warm primal LPs, block split),
   plus the fork's stale-partition crash.
-  **Follow-up shipped (2026-07-05): the auto-SD probe** (`HBS_AUTO_R`,
-  default on) — measure the SD lift on a plain-LP side copy; above
-  threshold, seed the projected z-free SD cut (pointwise-tighter
-  overestimator per term substituted into lin_sd — valid for any
-  selection) through the fork's new seeded-cuts channel (original-space
-  cuts remapped through presolve with conservative drops) and enable root
-  IC separation.  The pool's selection/aging replaces the static rows'
-  per-node tax; probe decisions reproduce the composition matrix exactly.
-  **A/B verdict (2026-07-05): default OFF.**  Both modes tie-or-lose
-  end-to-end (mode 1: 105 vs 107 solved, +51% time; mode 2 at the 0.75
-  gate: 107=107 solved, +53% time, 4 losses / 1 win).  The probe fires
-  reliably only on general20-30-10-*, and its side-LP overhead plus
-  mis-fires on xuLarge sink the aggregate.  The probe/seed machinery ships
-  as an opt-in knob, not a default; the paper's honest line remains that
-  generic SD cutting does not pay automatically in a throughput-bound
-  complementarity B&B, with the auto-probe a documented negative that even
-  per-instance targeting does not rescue.  The seeded-cuts channel stays
-  as infrastructure (dynamic re-emission below, and any measure-then-seed
-  cut family).
+  **Follow-up (2026-07-05), since REMOVED (2026-08-06): the auto-SD probe**
+  (`HBS_AUTO_R`) measured the SD lift on a plain-LP side copy and, above a
+  threshold, seeded the projected z-free SD cut or added the static `-R`
+  block.  A/B verdict at the time: default OFF (mode 1: 105 vs 107 solved,
+  +51% time; mode 2 at the 0.75 gate: 107=107 solved, +53% time, 4 losses /
+  1 win).  It was deleted rather than kept as an opt-in because the probe is
+  **expensive exactly where it would be needed**: it builds the block on a
+  side copy and solves the root LP twice, so on the instances whose block is
+  so large that the root LP alone exhausts the limit (neos-950242_0_100: 0
+  nodes in 300s with the block in place) the probe costs as much as the
+  thing it is probing.  A measure-then-decide gate cannot be cheaper than
+  the measurement.  The seeded-cuts channel it used remains as
+  infrastructure.
   **Lazy McCormick separator built + measured (2026-07-05): the designed dynamic form, and it underperforms the static block.**  A generic in-fork separator (HighsProductMcCormickCuts) adds each product link's violated McCormick overestimators on demand with live domain bounds — no permanent rows, sharpening as bounds move, no bilevel data (only product_triples_).  Valid (presolve-off ref check clean, exact optima, 32/32).  But on the fired family it loses to the static block and sometimes to off (general20-30-10-8: 70s vs static 6.7s vs off 9s): the live INTERVAL bound on Cᵢx (column box) is far looser than static -R's LP-MAXIMIZED Cix⁺, so the lazy cuts are weak and churn.  The strength lived in the expensive LP bounds, not the box — the liveness trade was net-negative.  A hybrid (LP-tight Cix bounds stored per link + live λ bounds) is the only remaining lever, but the payoff ceiling is low: the probe already confines SD to general20-30-10-*, where static already wins, and mode-2's aggregate loss was probe overhead on large xuLarge instances, not the cuts.  Net: the McCormick separator is a clean generic HiGHS feature and a documented negative; SD cutting does not pay automatically in HBS, lazy or static.
 
   **Remaining step (designed, not built): dynamic re-emission.**  The
