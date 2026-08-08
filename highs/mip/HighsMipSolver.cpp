@@ -579,12 +579,18 @@ restart:
       HighsMipWorker& worker = mipdata_->workers[i];
       const auto& domchgstack = worker.getGlobalDomain().getDomainChangeStack();
       for (const HighsDomainChange& domchg : domchgstack) {
+        // Complementarity propagation pushes ROW-bound entries (isRow) whose
+        // .column is a row index: compare against the global domain's ROW
+        // bounds for those (changeBound itself is already isRow-aware).
+        const HighsDomain& dom = mipdata_->getDomain();
+        const double cur_lower = domchg.isRow ? dom.row_lower_[domchg.column]
+                                              : dom.col_lower_[domchg.column];
+        const double cur_upper = domchg.isRow ? dom.row_upper_[domchg.column]
+                                              : dom.col_upper_[domchg.column];
         if ((domchg.boundtype == HighsBoundType::kLower &&
-             domchg.boundval >
-                 mipdata_->getDomain().col_lower_[domchg.column]) ||
+             domchg.boundval > cur_lower) ||
             (domchg.boundtype == HighsBoundType::kUpper &&
-             domchg.boundval <
-                 mipdata_->getDomain().col_upper_[domchg.column])) {
+             domchg.boundval < cur_upper)) {
           mipdata_->getDomain().changeBound(domchg,
                                             HighsDomain::Reason::unspecified());
         }

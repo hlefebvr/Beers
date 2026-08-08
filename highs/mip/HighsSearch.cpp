@@ -458,6 +458,9 @@ HighsInt HighsSearch::selectBranchingCandidate(int64_t maxSbIters,
 
             bool solutionValid = true;
             for (HighsInt j = domchgStackSize + 1; j < newStackSize; ++j) {
+              // Row-bound entries (complementarity propagation) store a ROW
+              // index in .column; sol[] is indexed by column, so skip them.
+              if (domchgstack[j].isRow) continue;
               if (domchgstack[j].boundtype == HighsBoundType::kLower) {
                 if (domchgstack[j].boundval >
                     sol[domchgstack[j].column] + getFeasTol()) {
@@ -511,6 +514,9 @@ HighsInt HighsSearch::selectBranchingCandidate(int64_t maxSbIters,
 
             bool solutionValid = true;
             for (HighsInt j = domchgStackSize + 1; j < newStackSize; ++j) {
+              // Row-bound entries (complementarity propagation) store a ROW
+              // index in .column; sol[] is indexed by column, so skip them.
+              if (domchgstack[j].isRow) continue;
               if (domchgstack[j].boundtype == HighsBoundType::kLower) {
                 if (domchgstack[j].boundval >
                     sol[domchgstack[j].column] + getFeasTol()) {
@@ -867,6 +873,9 @@ void HighsSearch::installNode(HighsNodeQueue::OpenNode&& node) {
     // in this node
     const auto& domchgstack = localdom.getDomainChangeStack();
     for (HighsInt i : localdom.getBranchingPositions()) {
+      // Row-active branchings store a ROW index in .column; they have no
+      // symmetry information and must not index columnPosition.
+      if (domchgstack[i].isRow) continue;
       HighsInt col = domchgstack[i].column;
       if (getSymmetries().columnPosition[col] == -1) continue;
 

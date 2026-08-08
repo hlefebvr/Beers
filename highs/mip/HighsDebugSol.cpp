@@ -353,14 +353,20 @@ void HighsDebugSol::checkConflictReconvergenceFrontier(
     }
   }
 
-  auto reconvChg = mipsolver->mipdata_->getDomain().flip(reconvDomchg.domchg);
+  // defensive: a row-bound entry carries a row index in .column (conflict
+  // analysis is skipped when row entries are present, but keep the same
+  // guard as the loop above)
+  if (!reconvDomchg.domchg.isRow) {
+    auto reconvChg =
+        mipsolver->mipdata_->getDomain().flip(reconvDomchg.domchg);
 
-  if (reconvChg.boundtype == HighsBoundType::kLower) {
-    if (debugSolution[reconvChg.column] >= reconvChg.boundval)
-      ++numActiveBoundChgs;
-  } else {
-    if (debugSolution[reconvChg.column] <= reconvChg.boundval)
-      ++numActiveBoundChgs;
+    if (reconvChg.boundtype == HighsBoundType::kLower) {
+      if (debugSolution[reconvChg.column] >= reconvChg.boundval)
+        ++numActiveBoundChgs;
+    } else {
+      if (debugSolution[reconvChg.column] <= reconvChg.boundval)
+        ++numActiveBoundChgs;
+    }
   }
 
   assert(numActiveBoundChgs <= (HighsInt)reconvergenceFrontier.size());
