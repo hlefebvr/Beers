@@ -695,6 +695,10 @@ struct HighsMipSolverData {
     // such a pair is skipped, not treated as feasible or violated.
     bool valid = false;
     bool is_row = false;
+    // Copied from HighsComplementarityPair::no_branch (column pairs; row
+    // pairs are always branchable): the pair must not become a branching
+    // candidate, but still counts in complementarityFeasible.
+    bool no_branch = false;
     HighsInt primal_col = -1;  // column pairs only
     HighsInt row = -1;         // row pairs only
     HighsInt dual_col = -1;

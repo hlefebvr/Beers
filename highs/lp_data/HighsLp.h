@@ -408,14 +408,33 @@ class HighsLp {
     HighsInt second;
     bool at_upper;
     double bound_val;
+    // no_branch == true excludes the pair from BRANCHING CANDIDATE selection
+    // only (HighsSearch); propagation, presolve tightening, probing, cut
+    // separation and the leaf feasibility test all still see it -- that is
+    // where such a pair earns its keep.  Intended for DERIVED pairs (e.g.
+    // the bilevel layer's lambda_lb perp lambda_ub) whose branching children
+    // both merely zero a dual and are therefore weak.
+    // CALLER CONTRACT: a no_branch pair must be IMPLIED by the branchable
+    // pairs strongly enough that any point violating it (per-part test,
+    // min(|s|,|lam|) > feastol) also violates some BRANCHABLE pair.  The
+    // leaf test treats every pair -- no_branch included -- as a requirement,
+    // and a node whose only violated pairs were unbranchable would fall
+    // through to the all-columns-fixed pruning path and lose a feasible
+    // subtree.  (For the derived dual-dual pair the registrar guarantees
+    // this by requiring ub - lb > 2 * feastol at registration; see
+    // kkt_reformulation.hpp.)
+    bool no_branch;
     HighsComplementarityPair(HighsInt first_, HighsInt second_,
-                             bool at_upper_ = false, double bound_val_ = 0.0)
+                             bool at_upper_ = false, double bound_val_ = 0.0,
+                             bool no_branch_ = false)
         : first(first_),
           second(second_),
           at_upper(at_upper_),
-          bound_val(bound_val_) {}
+          bound_val(bound_val_),
+          no_branch(no_branch_) {}
     HighsComplementarityPair()
-        : first(-1), second(-1), at_upper(false), bound_val(0.0) {}
+        : first(-1), second(-1), at_upper(false), bound_val(0.0),
+          no_branch(false) {}
   };
 
   struct HighsBilevelAnnotations {

@@ -217,6 +217,7 @@ HighsMipSolverData::complementarityPairValue(
 
   if (index < (HighsInt)pairs.size()) {
     const auto& pair = pairs[index];
+    value.no_branch = pair.no_branch;
     value.primal_col = pair.first;
     value.dual_col = pair.second;
     if (pair.first < 0 || pair.second < 0 || pair.first >= numcol ||
@@ -3124,7 +3125,7 @@ void HighsMipSolverData::remapComplementarityPairs() {
         // infeasible): node propagation's residual rule fixes the dual to
         // zero at the root, and mutating presolvedModel bounds here would
         // race the domain construction inside presolve.
-        pairs.push_back({ps, pl, orig_pair.at_upper, bv});
+        pairs.push_back({ps, pl, orig_pair.at_upper, bv, orig_pair.no_branch});
         ++col_kept;
       }
     } else if (pl < 0) {

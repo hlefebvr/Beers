@@ -3236,7 +3236,7 @@ HighsStatus Highs::addRows(const HighsInt num_new_row,
 }
 
 HighsStatus Highs::addComplementarityPair(HighsInt s_col, HighsInt lam_col,
-                                          bool at_upper) {
+                                          bool at_upper, bool no_branch) {
   if (s_col < 0 || s_col >= model_.lp_.num_col_ ||
       lam_col < 0 || lam_col >= model_.lp_.num_col_) {
     highsLogUser(options_.log_options, HighsLogType::kError,
@@ -3287,7 +3287,8 @@ HighsStatus Highs::addComplementarityPair(HighsInt s_col, HighsInt lam_col,
     model_.lp_.integrality_.assign(model_.lp_.num_col_,
                                    HighsVarType::kContinuous);
   }
-  model_.lp_.bilevel_.pairs.push_back({s_col, lam_col, at_upper, s_bound});
+  model_.lp_.bilevel_.pairs.push_back(
+      {s_col, lam_col, at_upper, s_bound, no_branch});
   return HighsStatus::kOk;
 }
 

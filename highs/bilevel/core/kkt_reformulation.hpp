@@ -712,7 +712,12 @@ namespace highs::bilevel
       using ComplPair = std::pair<Index, Index>;
 
       // Kind of a complementarity pair, in lockstep with compl_pairs_.
-      enum class ComplKind { CONSTRAINT, VAR_LB, VAR_UB };
+      // DUAL_DUAL is the DERIVED dual-dual pair lambda_lb perp lambda_ub of
+      // a doubly-bounded y (HBS_DUAL_PAIRS=1): its `first` is a DUAL column
+      // (lambda_lb), not a lower-level variable, decoded by every consumer
+      // as a plain lower-side pair with reference bound 0 (both members have
+      // lower bound 0).
+      enum class ComplKind { CONSTRAINT, VAR_LB, VAR_UB, DUAL_DUAL };
 
       KktReformulation(std::string mps_filename, std::string aux_filename,
                       RelaxationMode relaxation_mode = RelaxationMode::LP_LP)
@@ -1644,6 +1649,12 @@ namespace highs::bilevel
         // whose bound pinning lands in the model via hpr).  Belt and
         // braces: also consult fixed_at_lb/fixed_at_ub directly.
         const Real eps_fixed = 1e-8;
+        // Which pairs actually reached hgs_add_compl_pair -- the derived
+        // dual-dual pass below requires BOTH of a variable's primal pairs to
+        // be registered (a skipped primal pair means that side's
+        // complementarity is trivially resolved, and the derived pair is
+        // then vacuous or implied by the surviving single pair).
+        std::vector<char> registered(compl_pairs_.size(), 0);
         for (Count k = 0; k < (Count)compl_pairs_.size(); ++k)
           {
             const auto& p = compl_pairs_[k];
@@ -1663,25 +1674,91 @@ namespace highs::bilevel
               continue;
             ::highs::bilevel::util::hgs_add_compl_pair(model_, p.first,
                                                        p.second, up);
+            registered[k] = 1;
           }
         for (const auto& p : compl_row_pairs_)
           if (::highs::bilevel::util::hgs_ub(model_, p.second) > eps_fixed)
             ::highs::bilevel::util::hgs_add_compl_row_pair(model_, p.first, p.second);
 
+        // ---- DERIVED dual-dual pairs (HBS_DUAL_PAIRS=1, experiment) --------
+        // For a y with finite lb < ub, complementarity implies
+        // lambda_lb * lambda_ub = 0: both positive would pin y at two
+        // different bounds.  Propagation-wise this only shortcuts a chain
+        // that already completes in one sweep (lambda_lb>0 -> y=lb ->
+        // lambda_ub=0), but the pair contributes genuinely new CONE cuts
+        // (intersection/Balas from its own tableau data) and 2-literal
+        // structure on the degenerate KKT face where both lambdas are
+        // positive at an LP vertex.  Registered as a plain lower-side pair
+        // (both lambdas have lower bound 0, bound_val 0 -- no bound-aware
+        // machinery) with no_branch=1: both branching children merely zero a
+        // dual, so the pair is excluded from branching candidate selection
+        // while propagation, presolve tightening, probing, cuts and leaf
+        // checks still see it.
+        // SOUNDNESS of the leaf check including it: at any point satisfying
+        // both primal pairs the derived pair is implied, PROVIDED
+        // ub - lb > 2*feastol -- if both lambdas exceed feastol, one of the
+        // residuals (y-lb) + (ub-y) = ub-lb must exceed feastol, so the
+        // corresponding primal pair is violated too.  The same margin is
+        // what lets the no-branching exclusion never strand a node (see
+        // HighsComplementarityPair::no_branch).  Hence the strict
+        // 1e-5 > 2*feastol separation guard below, not just lb < ub.
+        // Registered ONLY when BOTH primal pairs were registered above: a
+        // skipped lb-pair means y is effectively pinned at lb < ub, so y is
+        // never at ub and lambda_ub = 0 is forced anyway (mirror argument
+        // for a skipped ub-pair) -- the derived pair would be vacuous.
+        if (std::getenv("HBS_DUAL_PAIRS") &&
+            std::atoi(std::getenv("HBS_DUAL_PAIRS")) != 0)
+          {
+            const Real min_sep = 1e-5;  // > 2 * mip feastol (1e-6)
+            // lambda_lb column of each var whose lb-pair was registered
+            std::map<Index, Index> lam_lb_of;
+            const Count n_primal = (Count)compl_pairs_.size();
+            for (Count k = 0; k < n_primal; ++k)
+              if (registered[k] && compl_kind_[k] == ComplKind::VAR_LB)
+                lam_lb_of[compl_pairs_[k].first] = compl_pairs_[k].second;
+            Count n_derived = 0;
+            for (Count k = 0; k < n_primal; ++k)
+              {
+                if (!registered[k] || compl_kind_[k] != ComplKind::VAR_UB)
+                  continue;
+                const Index y = compl_pairs_[k].first;
+                auto it = lam_lb_of.find(y);
+                if (it == lam_lb_of.end()) continue;
+                const Real lb = ::highs::bilevel::util::hgs_lb(model_, y);
+                const Real ub = ::highs::bilevel::util::hgs_ub(model_, y);
+                if (!(ub - lb > min_sep)) continue;  // strict separation
+                const Index lam_lb = it->second;
+                const Index lam_ub = compl_pairs_[k].second;
+                compl_pairs_.push_back({lam_lb, lam_ub});
+                compl_kind_.push_back(ComplKind::DUAL_DUAL);
+                compl_at_upper_.push_back(0);
+                compl_bound_val_.push_back(Real(0));
+                ::highs::bilevel::util::hgs_add_compl_pair(
+                    model_, lam_lb, lam_ub, /*at_upper=*/false,
+                    /*no_branch=*/true);
+                ++n_derived;
+              }
+            if (n_derived > 0)
+              std::cout << "[dual-pairs] registered " << n_derived
+                        << " derived dual-dual pairs\n";
+          }
+
         // Diagnostic breakdown, gated behind an env var.
         if (std::getenv("HBS_COMPL_BREAKDOWN"))
           {
-            Count n_lb = 0, n_ub = 0;
+            Count n_lb = 0, n_ub = 0, n_dd = 0;
             for (Count k = 0; k < (Count)compl_pairs_.size(); ++k)
               {
                 if (compl_kind_[k] == ComplKind::VAR_UB) ++n_ub;
+                else if (compl_kind_[k] == ComplKind::DUAL_DUAL) ++n_dd;
                 else ++n_lb;
               }
             std::cout << "\n[compl-breakdown] total pairs: "
                       << (compl_pairs_.size() + compl_row_pairs_.size()) << "\n"
                       << "  constraint (row-based): " << compl_row_pairs_.size() << "\n"
                       << "  var lower-bnd: " << n_lb << "\n"
-                      << "  var upper-bnd: " << n_ub << "\n\n";
+                      << "  var upper-bnd: " << n_ub << "\n"
+                      << "  derived dual-dual: " << n_dd << "\n\n";
           }
       }
 
@@ -1802,7 +1879,13 @@ namespace highs::bilevel
                     up ? bv - ::highs::bilevel::util::hgs_lb(model_, p.first)
                        : ::highs::bilevel::util::hgs_ub(model_, p.first) - bv;
                 if (resid_range <= eps_fixed) continue;
-                if (!up && bv == Real(0))
+                // Derived dual-dual pairs (HBS_DUAL_PAIRS) decode exactly
+                // like a plain C line (lower side, bound 0) but are tagged
+                // CD so offline consumers can tell that BOTH members are
+                // dual columns.
+                if (compl_kind_[k] == ComplKind::DUAL_DUAL)
+                  out << "CD " << p.first << " " << p.second << "\n";
+                else if (!up && bv == Real(0))
                   out << "C " << p.first << " " << p.second << "\n";
                 else
                   out << (up ? "CU " : "CL ") << p.first << " " << p.second
