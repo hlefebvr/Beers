@@ -263,6 +263,18 @@ struct HighsMipSolverData {
   // provably dry. Stays true when the rebuild changed anything -- the
   // post-restart pass is load-bearing there (see the runSetup NOTE).
   bool compl_probe_rearm_ = true;
+  // Restart-churn guard, scoped to models WITH complementarity pairs: set
+  // by performRestart when the rebuilt presolved model came back
+  // byte-identical to the one it replaced (the same signature the
+  // compl_probe_rearm_ decision uses).  The restart triggers key on
+  // percentageInactiveIntegers(), a level (not a delta): an unchanged
+  // rebuild leaves that level exactly where it was, so the trigger re-fires
+  // forever -- measured on cclw/interdiction45-1 -r mip-lp as 7
+  // byte-identical restarts (same rows/cols/nz/pairs) straight into the
+  // time limit.  Once set, restartAllowed() returns false: a restart that
+  // provably changed nothing has demonstrated that further rebuilds from
+  // this state are dry.  Pair-free models keep stock behavior.
+  bool restart_sig_stalled_ = false;
   // Cumulative wall time spent in root reduced-cost tightening
   // (complementarityAddRootRedcost + complementarityPropagateRootRedcost),
   // reported per root evaluation via the [root-timing] block. complprobetime

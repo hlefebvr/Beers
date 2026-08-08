@@ -3936,6 +3936,11 @@ bool HighsMipSolverData::isPurePairModel() const {
 
 bool HighsMipSolverData::restartAllowed() const {
   if (!mipsolver.options_mip_->mip_allow_restart) return false;
+  // A previous restart's rebuild came back byte-identical (pair-carrying
+  // models only): further restarts from this state are provably dry and
+  // the level-based trigger would re-fire them forever.  See
+  // restart_sig_stalled_ in the header.
+  if (restart_sig_stalled_) return false;
   // Pure complementarity model: restarts are disabled outright, for every
   // pair-branching rule. Pair branching depends on the basis lineage the
   // search inherits from the incremental root process (solve -> cut
@@ -4168,7 +4173,19 @@ void HighsMipSolverData::performRestart() {
   // Unchanged rebuild -> the post-restart probe pass would re-probe the
   // same pairs at the same cutoff and find nothing; tell runSetup not to
   // re-arm it. Any change (dims, nonzeros, pair counts) keeps the re-arm.
-  compl_probe_rearm_ = model_signature(presolvedModel) != prev_signature;
+  const bool rebuild_unchanged =
+      model_signature(presolvedModel) == prev_signature;
+  compl_probe_rearm_ = !rebuild_unchanged;
+  // An unchanged rebuild also stalls the restart trigger itself: the
+  // fixing-rate level that fired this restart is untouched by a no-op
+  // rebuild, so the next check re-fires on the same state, forever (see
+  // restart_sig_stalled_ in the header).  Scoped to pair-carrying models:
+  // the churn is driven by pair machinery (pair resolutions and pinned
+  // members that presolve cannot bake into the rebuild), and stock MIP
+  // behavior must not change on pair-free models.
+  if (rebuild_unchanged && (!mipsolver.model_->bilevel_.pairs.empty() ||
+                            !mipsolver.model_->bilevel_.row_pairs.empty()))
+    restart_sig_stalled_ = true;
 
   if (mipsolver.modelstatus_ != HighsModelStatus::kNotset) {
     // transform the objective limit to the current model
