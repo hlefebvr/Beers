@@ -3345,7 +3345,7 @@ namespace highs::bilevel
       {
         static const bool v = [] {
           const char* p = std::getenv("HBS_R_BOXBOUNDS");
-          return p && std::atoi(p) != 0;
+          return !p || std::atoi(p) != 0;   // DEFAULT ON; =0 restores the OBBT sweep
         }();
         return v;
       }
@@ -3954,7 +3954,7 @@ namespace highs::bilevel
       {
         static const int v = [] {
           const char* p = std::getenv("HBS_R_COMPL_OES");
-          return p ? std::atoi(p) : 0;
+          return p ? std::atoi(p) : 1;      // DEFAULT 1 (static compl facets); =0 off
         }();
         return v;
       }
