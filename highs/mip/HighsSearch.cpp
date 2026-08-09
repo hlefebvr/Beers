@@ -26,7 +26,7 @@ static bool hbsBnbTrace() {
 //       ("both pairs live" in the unresolved sense).
 //   2 = additionally require the partner pair to be violated at the node LP
 //       point (the strict "both pairs violated" reading).
-int hbs3WayBranch() {
+static int hbs3WayBranch() {
   static const int mode = [] {
     const char* p = std::getenv("HBS_3WAY_BRANCH");
     return p ? std::atoi(p) : 0;
@@ -2078,7 +2078,10 @@ bool HighsSearch::backtrack(bool recoverBasis) {
     // 3-way complementarity branching (HBS_3WAY_BRANCH): if this node planned
     // a second stage, take it now -- BEFORE the child is pushed, because
     // emplace_back on nodestack invalidates the `currnode` reference.  Taking
-    // it consumes it, so a pruned child simply drops the plan.
+    // it consumes it, so a pruned child simply drops the plan.  A plan
+    // implies a complementarity sibling: branch() only ever records one
+    // together with compl_sibling_col.
+    assert(currnode.compl3_primal_col == -1 || complFlip);
     const Compl3Plan compl3plan = takeCompl3Plan(currnode);
     if (complFlip) {
       // Complementarity branch: second child fixes the sibling (dual) variable.
@@ -2237,6 +2240,7 @@ bool HighsSearch::backtrackPlunge(HighsNodeQueue& nodequeue) {
     // If the child is instead handed to the node queue below, the plan is
     // simply dropped -- the queued node re-branches from scratch when it is
     // installed, which is sound (it is an ordinary open node).
+    assert(currnode.compl3_primal_col == -1 || complFlip);
     const Compl3Plan compl3plan = takeCompl3Plan(currnode);
     if (complFlip) {
       // Complementarity branch: second child fixes the sibling (dual) variable.
@@ -2416,6 +2420,7 @@ bool HighsSearch::backtrackUntilDepth(HighsInt targetDepth) {
       currnode.branchingdecision.boundval == currnode.branching_point;
   const bool complFlip = currnode.compl_sibling_col != -1;
   // See backtrack(): capture the 3-way second stage before the child push.
+  assert(currnode.compl3_primal_col == -1 || complFlip);
   const Compl3Plan compl3plan = takeCompl3Plan(currnode);
   if (complFlip) {
     // Complementarity branch: the second child fixes the sibling (dual)
