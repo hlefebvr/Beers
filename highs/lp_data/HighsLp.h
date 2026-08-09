@@ -437,6 +437,54 @@ class HighsLp {
           no_branch(false) {}
   };
 
+  // A row-based complementarity pair: the residual of row `first` from one
+  // of its OWN bounds is complementary to dual column `second`.  Mirrors
+  // HighsComplementarityPair's explicit bound-side metadata, replacing the
+  // historic convention where every consumer re-derived the side from the
+  // row's bound structure (<= row -> upper, >= row -> lower) -- which made
+  // RANGED rows unrepresentable (three inconsistent per-site conventions:
+  // skip, nearest-side, either-side):
+  //   at_upper == true :  s_i = bound_val - activity(first)   (<= row side)
+  //   at_upper == false:  s_i = activity(first) - bound_val   (>= row side)
+  // The primal-tight branching child pins the row TO bound_val on the
+  // opposite side (row_lower := bound_val for at_upper, row_upper :=
+  // bound_val otherwise); the dual side (second) is unchanged: its residual
+  // is its value.  A ranged row carries TWO pairs, one per side, exactly
+  // like a bounded column's lb-pair + ub-pair.
+  //
+  // bound_val is the row's model bound ON THE at_upper SIDE, valid whenever
+  // this HighsLp is AT REST (registration time; the presolved model after
+  // HighsMipSolverData::remapComplementarityPairs; the original model
+  // always).  Unlike a column pair's bound_val it is NOT frozen across
+  // presolve: member columns are protected from every linear transform, but
+  // member ROWS are legitimately REWRITTEN by presolve (substitution shifts,
+  // fixed-column removal, scaleMIP row scaling -- including sense flips from
+  // negative scales), all of which move the reference bound and the activity
+  // consistently.  HPresolve therefore reads the reference bound LIVE from
+  // the at_upper side of the row (maintaining at_upper across sign flips in
+  // scaleStoredRow) and re-syncs bound_val on exit; the MIP-side remap
+  // re-derives both from the presolved row.  MIP consumers (domain
+  // propagation, cuts, search, probing) run against a static model_, where
+  // bound_val is authoritative.
+  //
+  // Constructors are deliberately explicit-and-complete (no default
+  // arguments): a rebuild site writing `{row, lam}` must not silently get
+  // at_upper=false/bound_val=0 -- the same trap the column pair documents.
+  struct HighsComplementarityRowPair {
+    HighsInt first;    // row index
+    HighsInt second;   // dual (lambda) column index
+    bool at_upper;     // residual measured from row_upper (true) / row_lower
+    double bound_val;  // that bound's value (see above for validity domain)
+    HighsComplementarityRowPair(HighsInt first_, HighsInt second_,
+                                bool at_upper_, double bound_val_)
+        : first(first_),
+          second(second_),
+          at_upper(at_upper_),
+          bound_val(bound_val_) {}
+    HighsComplementarityRowPair()
+        : first(-1), second(-1), at_upper(false), bound_val(0.0) {}
+  };
+
   struct HighsBilevelAnnotations {
     // Populated only under HBS_SD_CAPBOUND_LAZY; empty otherwise.
     HighsSdCapBoundData sd_capbound;
@@ -448,14 +496,15 @@ class HighsLp {
     // complementarity branching.
     // Remapped by HighsMipSolverData::remapComplementarityPairs().
     std::vector<HighsComplementarityPair> pairs;
-    // Row-based pairs (row_i, lambda_i): the residual of inequality row_i is
-    // complementary to dual column lambda_i.  Branching forces the row to
-    // equality (row-active) or fixes lambda_i to zero; no slack column is
-    // introduced.  See HighsDomain row-active branching.  These hold a ROW
-    // index as well as a column index -- the only member here that does --
-    // so a remap must push both spaces, and a column-width stamp alone would
-    // not describe them.
-    std::vector<std::pair<HighsInt, HighsInt>> row_pairs;
+    // Row-based pairs (row_i, lambda_i): the residual of inequality row_i
+    // from the pair's reference bound (see HighsComplementarityRowPair) is
+    // complementary to dual column lambda_i.  Branching forces the row
+    // active at that bound (row-active) or fixes lambda_i to zero; no slack
+    // column is introduced.  See HighsDomain row-active branching.  These
+    // hold a ROW index as well as a column index -- the only member here
+    // that does -- so a remap must push both spaces, and a column-width
+    // stamp alone would not describe them.
+    std::vector<HighsComplementarityRowPair> row_pairs;
     // z-free strong-duality projected-cut template (HBS_LAZY_SD, default on).
     // Two forms, both surviving presolve by different means: the mapped
     // column-list one via HighsMipSolverData::remapSdTemplate's affine

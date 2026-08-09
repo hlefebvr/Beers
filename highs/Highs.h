@@ -1233,11 +1233,21 @@ class Highs {
 
   /**
    * @brief Registers a row-based complementarity pair (row, lam_col): the
-   * residual of inequality `row` is complementary to dual column `lam_col`.
-   * Branching forces the row to equality or fixes lam_col to zero, with no
-   * slack column introduced.
+   * residual of inequality `row` from one of its own bounds is complementary
+   * to dual column `lam_col`.  Branching forces the row active at that bound
+   * or fixes lam_col to zero, with no slack column introduced.
+   *
+   * `at_upper` selects which row bound the residual is measured from
+   * (see HighsLp::HighsComplementarityRowPair): 1 = upper (a <= row's
+   * residual ru - activity), 0 = lower (a >= row's activity - rl), -1
+   * (default) = infer from the row's bound structure -- only possible for
+   * one-sided rows.  A RANGED row (both bounds finite and different) must
+   * name its side explicitly and carries one pair per registration, so both
+   * sides take two calls.  Equality rows are rejected (the pair would be
+   * trivially resolved), free rows and an infinite chosen bound too.
    */
-  HighsStatus addComplementarityRowPair(HighsInt row, HighsInt lam_col);
+  HighsStatus addComplementarityRowPair(HighsInt row, HighsInt lam_col,
+                                        HighsInt at_upper = -1);
 
   HighsStatus ensureColwise() {
     this->model_.lp_.ensureColwise();

@@ -972,3 +972,56 @@ TEST_CASE("compl-scratch-fbbt", "[highs_test_presolve]") {
   }
   highs.resetGlobalScheduler(true);
 }
+
+TEST_CASE("compl-row-pair-registration", "[highs_test_presolve]") {
+  // Row pairs carry explicit {at_upper, bound_val} metadata, mirroring the
+  // column pairs: the residual side is stated once at registration instead
+  // of being re-derived from the row's bound structure by every consumer.
+  // This pins the registration contract -- including the ranged-row case,
+  // which the metadata makes representable (one pair per side) and which
+  // the pre-metadata API rejected outright.
+  Highs highs;
+  highs.setOptionValue("output_flag", dev_run);
+  // Four rows over two columns: <= 5, >= 1, ranged [1, 5], and == 3.
+  REQUIRE(highs.addCol(0.0, 0.0, 10.0, 0, nullptr, nullptr) ==
+          HighsStatus::kOk);
+  REQUIRE(highs.addCol(0.0, 0.0, 10.0, 0, nullptr, nullptr) ==
+          HighsStatus::kOk);
+  const HighsInt index[2] = {0, 1};
+  const double value[2] = {1.0, 1.0};
+  REQUIRE(highs.addRow(-kHighsInf, 5.0, 2, index, value) == HighsStatus::kOk);
+  REQUIRE(highs.addRow(1.0, kHighsInf, 2, index, value) == HighsStatus::kOk);
+  REQUIRE(highs.addRow(1.0, 5.0, 2, index, value) == HighsStatus::kOk);
+  REQUIRE(highs.addRow(3.0, 3.0, 2, index, value) == HighsStatus::kOk);
+
+  // One-sided rows infer their side: <= -> upper bound, >= -> lower bound.
+  REQUIRE(highs.addComplementarityRowPair(0, 0) == HighsStatus::kOk);
+  REQUIRE(highs.addComplementarityRowPair(1, 1) == HighsStatus::kOk);
+  // A ranged row must name its side; inference is an error.
+  REQUIRE(highs.addComplementarityRowPair(2, 0) == HighsStatus::kError);
+  // ... and then carries one pair per side, like a bounded column's
+  // lb-pair + ub-pair.
+  REQUIRE(highs.addComplementarityRowPair(2, 0, 1) == HighsStatus::kOk);
+  REQUIRE(highs.addComplementarityRowPair(2, 1, 0) == HighsStatus::kOk);
+  // Equality rows are trivially resolved (residual identically zero) and
+  // an explicit side on an infinite bound has an infinite residual.
+  REQUIRE(highs.addComplementarityRowPair(3, 0) == HighsStatus::kError);
+  REQUIRE(highs.addComplementarityRowPair(0, 0, 0) == HighsStatus::kError);
+  REQUIRE(highs.addComplementarityRowPair(1, 1, 1) == HighsStatus::kError);
+
+  const auto& rp = highs.getLp().bilevel_.row_pairs;
+  REQUIRE(rp.size() == 4);
+  REQUIRE(rp[0].first == 0);
+  REQUIRE(rp[0].at_upper);
+  REQUIRE(rp[0].bound_val == 5.0);
+  REQUIRE(rp[1].first == 1);
+  REQUIRE(!rp[1].at_upper);
+  REQUIRE(rp[1].bound_val == 1.0);
+  REQUIRE(rp[2].first == 2);
+  REQUIRE(rp[2].at_upper);
+  REQUIRE(rp[2].bound_val == 5.0);
+  REQUIRE(rp[3].first == 2);
+  REQUIRE(!rp[3].at_upper);
+  REQUIRE(rp[3].bound_val == 1.0);
+  highs.resetGlobalScheduler(true);
+}

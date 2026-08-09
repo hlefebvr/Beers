@@ -241,12 +241,13 @@ bool HPresolve::okSetInput(HighsLp& model_, const HighsOptions& options_,
     if (!okResize(colComplMember, model->num_col_)) return false;
     if (!okResize(rowComplDual, model->num_row_)) return false;
     std::fill(rowComplDual.begin(), rowComplDual.end(), HighsInt{-1});
-    for (const auto& [row, lam_col] : model->bilevel_.row_pairs) {
-      if (row >= 0 && row < model->num_row_) {
-        rowComplMember[row] = 1;
-        rowComplDual[row] = lam_col;
+    for (const auto& pair : model->bilevel_.row_pairs) {
+      if (pair.first >= 0 && pair.first < model->num_row_) {
+        rowComplMember[pair.first] = 1;
+        rowComplDual[pair.first] = pair.second;
       }
-      if (lam_col >= 0 && lam_col < model->num_col_) colComplMember[lam_col] = 1;
+      if (pair.second >= 0 && pair.second < model->num_col_)
+        colComplMember[pair.second] = 1;
     }
   }
   // SD projected-cut carrier rows (base form + per-link C_i x): protect them
@@ -1250,12 +1251,16 @@ void HPresolve::shrinkProblem(HighsPostsolveStack& postsolve_stack) {
     model->bilevel_.pairs = std::move(remapped);
   }
   if (!model->bilevel_.row_pairs.empty()) {
-    std::vector<std::pair<HighsInt, HighsInt>> remapped;
+    std::vector<HighsLp::HighsComplementarityRowPair> remapped;
     remapped.reserve(model->bilevel_.row_pairs.size());
-    for (const auto& [row, lam_col] : model->bilevel_.row_pairs) {
-      const HighsInt nr = newRowIndex[row];
-      const HighsInt nl = newColIndex[lam_col];
-      if (nr != -1 && nl != -1) remapped.push_back({nr, nl});
+    for (const auto& pair : model->bilevel_.row_pairs) {
+      const HighsInt nr = newRowIndex[pair.first];
+      const HighsInt nl = newColIndex[pair.second];
+      // carry at_upper/bound_val: the side is a property of the pair, not of
+      // the index space (bound_val may be stale in-presolve -- see the
+      // struct's docs -- and is re-synced on presolve exit)
+      if (nr != -1 && nl != -1)
+        remapped.push_back({nr, nl, pair.at_upper, pair.bound_val});
     }
     model->bilevel_.row_pairs = std::move(remapped);
   }
@@ -3196,6 +3201,15 @@ void HPresolve::scaleStoredRow(HighsInt row, double scale, bool integral) {
     std::swap(implRowDualLower[row], implRowDualUpper[row]);
     std::swap(rowDualLowerSource[row], rowDualUpperSource[row]);
     std::swap(model->row_lower_[row], model->row_upper_[row]);
+    // A negative scale swaps which row bound is which, so a complementarity
+    // row pair's reference SIDE moves with it: flip at_upper (the pair's
+    // residual, scaled by |scale|, is now measured from the other field).
+    // The reference VALUE needs no lockstep here -- in-presolve consumers
+    // read it live from the at_upper side, and bound_val is re-synced on
+    // presolve exit (see HighsComplementarityRowPair).
+    if (isComplRow(row))
+      for (auto& rpair : model->bilevel_.row_pairs)
+        if (rpair.first == row) rpair.at_upper = !rpair.at_upper;
   }
 }
 
@@ -6677,14 +6691,32 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
       }
     }
 
-    // Row-based pairs (row_i, lambda_i): the "slack" is the row residual.
-    for (const auto& [row, lam_col] : model->bilevel_.row_pairs) {
+    // Row-based pairs (row_i, lambda_i): the "slack" is the row residual
+    // from the pair's OWN reference side.  The side is the pair's explicit
+    // at_upper; the reference bound is read LIVE from that side of the row
+    // (presolve legitimately rewrites member-row bounds -- substitution
+    // shifts, scaling -- and every rewrite moves bound and activity
+    // consistently; see HighsComplementarityRowPair).
+    for (const auto& pair : model->bilevel_.row_pairs) {
+      const HighsInt row = pair.first;
+      const HighsInt lam_col = pair.second;
       if (rowDeleted[row] || colDeleted[lam_col]) continue;
       if (model->col_upper_[lam_col] <= eps) continue;  // resolved
-      if (isEquation(row)) continue;  // residual identically zero: resolved
-
-      const double ru = model->row_upper_[row];
-      const double rl = model->row_lower_[row];
+      const double bv = pair.at_upper ? model->row_upper_[row]
+                                      : model->row_lower_[row];
+      // Validation only: the reference side must have stayed finite (member
+      // rows are only rewritten by affine-consistent transforms, which
+      // preserve finiteness).
+      if (bv <= -kHighsInf || bv >= kHighsInf) continue;
+      // Resolved when the row is pinned active AT THIS PAIR'S side (its far
+      // bound has reached bv): the residual is then identically zero and the
+      // pair holds for any dual.  For a one-sided row this is exactly
+      // isEquation(row) -- the historic test -- but stated per pair, so a
+      // ranged row pinned at its OTHER side does not wrongly release this
+      // one.
+      if (pair.at_upper ? model->row_lower_[row] >= bv - eps
+                        : model->row_upper_[row] <= bv + eps)
+        continue;
 
       // dual provably zero from its own rows (stationarity arithmetic)
       double lb_l, ub_l, lbHard_l, ubHard_l;
@@ -6696,17 +6728,6 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
         ++numFixed;
         continue;
       }
-
-      // Ranged row (both bounds finite, lb != ub -- equality was skipped
-      // above): unreachable today, since addComplementarityRowPair rejects
-      // ranged rows at registration and the bilevel loader normalizes every
-      // row to a single sense.  If one ever got here, the nonbinding
-      // certificate below would accept EITHER side ("cannot bind at ru" OR
-      // "cannot bind at rl"), but a ranged row binds when it binds at either
-      // side, so a one-sided certificate is not a proof that the dual is
-      // zero.  Skip, like every other ranged-row site in the pair machinery
-      // (the pin section below already does).
-      if (ru != kHighsInf && rl != -kHighsInf) continue;
 
       // residual provably positive (row can never bind) -> dual is zero.
       // Once lambda_i is fixed the row may be removed as redundant (see
@@ -6742,16 +6763,15 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
       const double margin = eps * std::max(1.0, 10.0 * rowScale(row));
       bool nonbinding = false;
       bool nonbindingScratch = false;
-      if (ru != kHighsInf) {
-        if (impliedRowBounds.getSumUpper(row) < ru - margin)
-          nonbinding = true;  // <= row: max activity below the bound
-        else if (scratchRowActHi(row) < ru - eps)
+      if (pair.at_upper) {
+        if (impliedRowBounds.getSumUpper(row) < bv - margin)
+          nonbinding = true;  // upper side: max activity below the bound
+        else if (scratchRowActHi(row) < bv - eps)
           nonbinding = nonbindingScratch = true;
-      }
-      if (rl != -kHighsInf) {
-        if (impliedRowBounds.getSumLower(row) > rl + margin)
-          nonbinding = true;  // >= row: min activity above the bound
-        else if (scratchRowActLo(row) > rl + eps)
+      } else {
+        if (impliedRowBounds.getSumLower(row) > bv + margin)
+          nonbinding = true;  // lower side: min activity above the bound
+        else if (scratchRowActLo(row) > bv + eps)
           nonbinding = nonbindingScratch = true;
       }
       if (nonbinding) {
@@ -6764,9 +6784,9 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
 
       // residual provably zero (row always binds; pinning changes nothing
       // feasible), or dual provably positive (the row must bind): pin the row
-      // active at its finite side.  The equality resolves the pair -- the
-      // release sweep drops it, or remapComplementarityPairs reports a
-      // survivor as "row primal active".
+      // active at the pair's reference side.  The equality resolves the pair
+      // -- the release sweep drops it, or remapComplementarityPairs reports
+      // a survivor as "row primal active".
       //
       // `lb_l > eps` is a bare comparison against lam_col's OWN
       // freshImpliedBounds output, which already carries its own margin from
@@ -6790,26 +6810,28 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
       // rules section warns about). Left as future work alongside item 1's
       // still-open scratch-floor gap rather than shipped unverified.
       bool pinActive = false;
-      if (ru != kHighsInf && rl == -kHighsInf &&
-          (lb_l > eps ||
-           impliedRowBounds.getSumLowerOrig(row) >= ru - eps ||
-           scratchRowActLo(row) >= ru - eps)) {
-        scratchPaid =
-            scratchPaid ||
-            (lbHard_l <= eps &&
-             impliedRowBounds.getSumLowerOrig(row) < ru - eps);
-        model->row_lower_[row] = ru;
-        pinActive = true;
-      } else if (rl != -kHighsInf && ru == kHighsInf &&
-                 (lb_l > eps ||
-                  impliedRowBounds.getSumUpperOrig(row) <= rl + eps ||
-                  scratchRowActHi(row) <= rl + eps)) {
-        scratchPaid =
-            scratchPaid ||
-            (lbHard_l <= eps &&
-             impliedRowBounds.getSumUpperOrig(row) > rl + eps);
-        model->row_upper_[row] = rl;
-        pinActive = true;
+      if (pair.at_upper) {
+        if (lb_l > eps ||
+            impliedRowBounds.getSumLowerOrig(row) >= bv - eps ||
+            scratchRowActLo(row) >= bv - eps) {
+          scratchPaid =
+              scratchPaid ||
+              (lbHard_l <= eps &&
+               impliedRowBounds.getSumLowerOrig(row) < bv - eps);
+          model->row_lower_[row] = bv;
+          pinActive = true;
+        }
+      } else {
+        if (lb_l > eps ||
+            impliedRowBounds.getSumUpperOrig(row) <= bv + eps ||
+            scratchRowActHi(row) <= bv + eps) {
+          scratchPaid =
+              scratchPaid ||
+              (lbHard_l <= eps &&
+               impliedRowBounds.getSumUpperOrig(row) > bv + eps);
+          model->row_upper_[row] = bv;
+          pinActive = true;
+        }
       }
       if (pinActive) {
         logFix("row-pin-active", lam_col, row);
@@ -6938,22 +6960,29 @@ HPresolve::Result HPresolve::releaseResolvedComplementarityPairs() {
     }
   }
 
-  // Row pairs: a dual bounded away from zero pins the row active.  Convert a
-  // one-sided row to an equality at its finite side (the sound, hard-bound
-  // version of the disabled Phase 2) -- the residual is then identically
-  // zero and the pair is resolved.
-  for (const auto& [row, lam_col] : model->bilevel_.row_pairs) {
-    if (rowDeleted[row] || isEquation(row)) continue;
-    if (!complSidePositive(lam_col)) continue;
-    const double ru = model->row_upper_[row];
-    const double rl = model->row_lower_[row];
-    if (ru != kHighsInf && rl == -kHighsInf) {
-      model->row_lower_[row] = ru;
-    } else if (rl != -kHighsInf && ru == kHighsInf) {
-      model->row_upper_[row] = rl;
-    } else {
-      continue;  // ranged row: cannot pin a single side
-    }
+  // Row pairs: a dual bounded away from zero pins the row active at the
+  // pair's reference side (the sound, hard-bound version of the disabled
+  // Phase 2) -- the residual is then identically zero and the pair is
+  // resolved.
+  for (const auto& pair : model->bilevel_.row_pairs) {
+    const HighsInt row = pair.first;
+    if (rowDeleted[row]) continue;
+    if (!complSidePositive(pair.second)) continue;
+    // The reference bound is the live bound on the pair's side (see the
+    // fixpoint pass); pin the opposite side to it.  Finiteness is validation
+    // only -- affine-consistent rewrites preserve it.
+    const double bv = pair.at_upper ? model->row_upper_[row]
+                                    : model->row_lower_[row];
+    if (bv <= -kHighsInf || bv >= kHighsInf) continue;
+    // Already pinned at THIS pair's side: nothing to do (the per-pair form
+    // of the historic isEquation skip; see the fixpoint pass).
+    if (pair.at_upper ? model->row_lower_[row] >= bv - primal_feastol
+                      : model->row_upper_[row] <= bv + primal_feastol)
+      continue;
+    if (pair.at_upper)
+      model->row_lower_[row] = bv;
+    else
+      model->row_upper_[row] = bv;
     // equality now: drop the inequality's dual sign claim (see the fixpoint
     // pass -- freeing both sides is always sound)
     changeRowDualLower(row, -kHighsInf);
@@ -6992,8 +7021,12 @@ void HPresolve::dropResolvedComplementarityPairs() {
   for (size_t k = 0; k < rowPairs.size();) {
     const HighsInt row = rowPairs[k].first;
     const HighsInt lam = rowPairs[k].second;
-    // Resolved when the dual is pinned at zero, when the row is an equality
-    // (residual identically zero, so the pair holds for ANY dual value), or
+    // Resolved when the dual is pinned at zero, when the row is pinned to
+    // equality AT this pair's reference bound (residual identically zero, so
+    // the pair holds for ANY dual value -- with one pair per row side every
+    // pin in the current pipeline lands at the pair's own side, so the plain
+    // isEquation test is that per-pair test; a ranged row's other-side pin
+    // is unreachable until two-pair rows exist, see the struct docs), or
     // when the row was removed -- rowPresolve only allows that once the dual
     // is pinned, so a removal that is neither of the first two is the one
     // case that would actually relax the model.
@@ -7009,7 +7042,19 @@ void HPresolve::dropResolvedComplementarityPairs() {
     // co-100_0_100, and one on weish10/weish11 where row 16 was legitimately
     // pinned to [1,1] and then deleted).
     const bool dual_pinned = complSideFixedAtZero(lam);
-    const bool residual_zero = isEquation(row);
+    // Residual zero means the row is pinned active AT THIS PAIR'S reference
+    // side: its far bound has reached the pair's side bound.  For a
+    // one-sided row that is exactly isEquation(row) (the historic test); a
+    // ranged row pinned at its OTHER side keeps a positive residual here and
+    // must NOT be released.  removeRow leaves the bounds readable, so this
+    // still evaluates correctly for a removed row.
+    const double bv = rowPairs[k].at_upper ? model->row_upper_[row]
+                                           : model->row_lower_[row];
+    const bool residual_zero =
+        bv > -kHighsInf && bv < kHighsInf &&
+        (rowPairs[k].at_upper
+             ? model->row_lower_[row] >= bv - primal_feastol
+             : model->row_upper_[row] <= bv + primal_feastol);
     const bool removed = rowDeleted[row];
     // For a removed row the verdict was recorded at deletion time (2 = the
     // row was still slack with an unpinned dual); anything else is sound.
@@ -7054,10 +7099,10 @@ void HPresolve::dropResolvedComplementarityPairs() {
         pair.first < (HighsInt)colBoundPairPrimal.size())
       colBoundPairPrimal[pair.first] = 1;
   }
-  for (const auto& [row, lam_col] : rowPairs) {
-    rowComplMember[row] = 1;
-    rowComplDual[row] = lam_col;
-    colComplMember[lam_col] = 1;
+  for (const auto& pair : rowPairs) {
+    rowComplMember[pair.first] = 1;
+    rowComplDual[pair.first] = pair.second;
+    colComplMember[pair.second] = 1;
   }
   // SD carrier rows keep their unconditional protection across the flag
   // rebuild (their in-presolve indices are remapped at every shrink).
@@ -7514,21 +7559,23 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
   fruitlessPairs = 0;
   for (size_t k = 0; k < model->bilevel_.row_pairs.size(); ++k) {
     if (nzBudget <= 0 || unproductive()) break;
-    const HighsInt row = model->bilevel_.row_pairs[k].first;
-    const HighsInt lam_col = model->bilevel_.row_pairs[k].second;
+    const auto& rpair = model->bilevel_.row_pairs[k];
+    const HighsInt row = rpair.first;
+    const HighsInt lam_col = rpair.second;
     if (rowDeleted[row] || colDeleted[lam_col]) continue;
-    if (complSideFixedAtZero(lam_col) || isEquation(row)) continue;
+    if (complSideFixedAtZero(lam_col)) continue;
     const HighsInt commitsBefore = numCommits;
 
-    const double ru = model->row_upper_[row];
-    const double rl = model->row_lower_[row];
-    double pinnedVal;
-    if (ru != kHighsInf && rl == -kHighsInf)
-      pinnedVal = ru;
-    else if (rl != -kHighsInf && ru == kHighsInf)
-      pinnedVal = rl;
-    else
-      continue;  // ranged row: no single active side to probe
+    // The active side to probe is the pair's own reference side; its bound
+    // is read live (see the fixpoint pass).  Finiteness is validation only.
+    const double pinnedVal = rpair.at_upper ? model->row_upper_[row]
+                                            : model->row_lower_[row];
+    if (pinnedVal <= -kHighsInf || pinnedVal >= kHighsInf) continue;
+    // Already pinned at this pair's side: resolved, nothing to probe (the
+    // per-pair form of the historic isEquation skip).
+    if (rpair.at_upper ? model->row_lower_[row] >= pinnedVal - eps
+                       : model->row_upper_[row] <= pinnedVal + eps)
+      continue;
 
     // side A: dual = 0
     const bool feasA =
@@ -7539,11 +7586,11 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
 
     if (!feasA && !feasB) return Result::kPrimalInfeasible;
     if (!feasA) {
-      // the dual cannot vanish: the row must bind
-      if (ru != kHighsInf)
-        model->row_lower_[row] = ru;
+      // the dual cannot vanish: the row must bind at the pair's side
+      if (rpair.at_upper)
+        model->row_lower_[row] = pinnedVal;
       else
-        model->row_upper_[row] = rl;
+        model->row_upper_[row] = pinnedVal;
       changeRowDualLower(row, -kHighsInf);
       changeRowDualUpper(row, kHighsInf);
       markChangedRow(row);
@@ -7607,6 +7654,21 @@ HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
 
   auto presolveReturn = [&]() {
     if (mipsolver != nullptr) HPRESOLVE_CHECKED_CALL(scaleMIP(postsolve_stack));
+
+    // Re-sync every surviving row pair's bound_val to the live bound on its
+    // (flip-maintained) at_upper side, restoring the at-rest invariant of
+    // HighsComplementarityRowPair: presolve rewrites member-row bounds
+    // (substitution shifts, fixed-column removal, scaleMIP scaling -- the
+    // last of which runs just above), so the registration snapshot is stale
+    // by now.  Deleted rows keep readable bounds (removeRow leaves them
+    // intact), so syncing them too is harmless; the MIP-side remap rebuilds
+    // its pair list from the original model regardless -- this sync serves
+    // the standalone presolve API (Highs::presolve / getPresolvedLp).
+    for (auto& rpair : model->bilevel_.row_pairs) {
+      if (rpair.first < 0 || rpair.first >= model->num_row_) continue;
+      rpair.bound_val = rpair.at_upper ? model->row_upper_[rpair.first]
+                                       : model->row_lower_[rpair.first];
+    }
 
     // analysePresolveRuleLog() should return true - no errors
     assert(analysis_.analysePresolveRuleLog());

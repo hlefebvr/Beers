@@ -3169,17 +3169,18 @@ bool HighsDomain::propagateComplementarity() {
     if (row < 0 || row >= (HighsInt)row_upper_.size() || lam < 0 ||
         lam >= numCol)
       continue;
-    // Node-local row bounds: equal for rows already pinned active.
-    const double ru = row_upper_[row];
-    const double rl = row_lower_[row];
-    if (ru - rl <= feastol) continue;  // equality/pinned: pair resolved
-    double s_sign;
-    if (rl == -kHighsInf && ru != kHighsInf)
-      s_sign = 1.0;  // <= row: residual to the upper bound
-    else if (ru == kHighsInf && rl != -kHighsInf)
-      s_sign = -1.0;  // >= row: residual to the lower bound
-    else
-      continue;  // ranged: ambiguous side
+    // The pair's stored side and reference bound replace the historic
+    // bound-structure reading (<= -> upper, >= -> lower, ranged skipped):
+    // residual = at_upper ? bound_val - activity : activity - bound_val.
+    const double bv = pair.bound_val;
+    // Resolved when the node has pinned the row active AT this pair's
+    // reference bound (the opposite-side bound moved to bound_val) -- the
+    // per-pair form of the old "node interval collapsed" test, which they
+    // coincide with while rows are one-sided.
+    if (pair.at_upper ? row_lower_[row] >= bv - feastol
+                      : row_upper_[row] <= bv + feastol)
+      continue;
+    const double s_sign = pair.at_upper ? 1.0 : -1.0;
 
     // Residual provably positive (the row can never bind under the current
     // bounds): the dual must be zero.  The certificate margin is
@@ -3217,8 +3218,8 @@ bool HighsDomain::propagateComplementarity() {
 
     const double margin = feastol * std::max(1.0, 10.0 * row_scale);
     const bool nonbinding = s_sign > 0
-                                ? getMaxActivity(row) < ru - margin
-                                : getMinActivity(row) > rl + margin;
+                                ? getMaxActivity(row) < bv - margin
+                                : getMinActivity(row) > bv + margin;
     if (nonbinding) {
       if ((prop_mask & 2) && col_upper_[lam] > 0.0) {
         changeBound({0.0, lam, HighsBoundType::kUpper}, Reason::unspecified());
@@ -3245,8 +3246,8 @@ bool HighsDomain::propagateComplementarity() {
         col_lower_[lam] > feastol * std::max(1.0, 10.0 * lam_scale)) {
       const HighsDomainChange rowChg =
           s_sign > 0
-              ? HighsDomainChange{ru, row, HighsBoundType::kLower, true}
-              : HighsDomainChange{rl, row, HighsBoundType::kUpper, true};
+              ? HighsDomainChange{bv, row, HighsBoundType::kLower, true}
+              : HighsDomainChange{bv, row, HighsBoundType::kUpper, true};
       changeBound(rowChg, Reason::unspecified());
       changed = true;
     }

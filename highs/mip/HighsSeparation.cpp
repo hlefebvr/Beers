@@ -310,16 +310,16 @@ static bool hasViolatedComplementarityPair(const HighsMipSolver& mipsolver,
   }
   const HighsLp& lplp = lp.getLpSolver().getLp();
   if ((HighsInt)sol.row_value.size() == lplp.num_row_) {
-    for (const auto& [row, col_l] : row_pairs) {
-      if (row < 0 || row >= lplp.num_row_) continue;
-      if (sol.col_value[col_l] <= feastol) continue;
-      const double rl = lplp.row_lower_[row];
-      const double ru = lplp.row_upper_[row];
-      const double act = sol.row_value[row];
-      const double res = rl <= -kHighsInf
-                             ? ru - act
-                             : (ru >= kHighsInf ? act - rl
-                                                : std::min(ru - act, act - rl));
+    for (const auto& pair : row_pairs) {
+      if (pair.first < 0 || pair.first >= lplp.num_row_) continue;
+      if (sol.col_value[pair.second] <= feastol) continue;
+      // row residual from the pair's stored reference bound (a row pinned
+      // active by branching has its activity forced there, so res ~ 0 --
+      // the verdict the old bound-structure reading produced via its
+      // nearest-side arm)
+      const double act = sol.row_value[pair.first];
+      const double res = pair.at_upper ? pair.bound_val - act
+                                       : act - pair.bound_val;
       if (res > feastol) return true;
     }
   }

@@ -496,10 +496,13 @@ void HighsComplementarityCuts::separateLpSolution(
 
   // Upper bound on the residual of a row pair via interval arithmetic on the
   // row's activity, using the node-local column bounds (global == false) or
-  // the globally valid bounds (global == true).  Returns kHighsInf when the
-  // activity is unbounded on the relevant side.
+  // the globally valid bounds (global == true).  The residual is measured
+  // from the pair's stored reference bound `bound_val` (which equals the
+  // static model bound on the pair's side; row-active pins only move the
+  // OPPOSITE side, so no live row-bound read belongs here).  Returns
+  // kHighsInf when the activity is unbounded on the relevant side.
   auto rowResidualUpperBound = [&](HighsInt row, double s_sign,
-                                   bool global) -> double {
+                                   double bound_val, bool global) -> double {
     const auto& ARstart = mip.mipdata_->ARstart_;
     const auto& ARindex = mip.mipdata_->ARindex_;
     const auto& ARvalue = mip.mipdata_->ARvalue_;
@@ -508,8 +511,8 @@ void HighsComplementarityCuts::separateLpSolution(
     for (HighsInt k = ARstart[row]; k < ARstart[row + 1]; ++k) {
       const HighsInt j = ARindex[k];
       const double a = ARvalue[k];
-      // <= row (s_sign +1): res = U - a'x, need the activity minimum.
-      // >= row (s_sign -1): res = a'x - L, need the activity maximum.
+      // upper side (s_sign +1): res = bv - a'x, need the activity minimum.
+      // lower side (s_sign -1): res = a'x - bv, need the activity maximum.
       const double b = (a > 0) == (s_sign > 0)
                            ? (global ? gdom.col_lower_[j]
                                      : model_lp.col_lower_[j])
@@ -518,11 +521,7 @@ void HighsComplementarityCuts::separateLpSolution(
       if (b <= -kHighsInf || b >= kHighsInf) return kHighsInf;
       act += a * b;
     }
-    if (global)
-      return s_sign > 0 ? growUpper[row] - double(act)
-                        : double(act) - growLower[row];
-    return s_sign > 0 ? model_lp.row_upper_[row] - double(act)
-                      : double(act) - model_lp.row_lower_[row];
+    return s_sign > 0 ? bound_val - double(act) : double(act) - bound_val;
   };
 
   // One-shot analytics (HIGHS_COMPL_ANALYTICS=1): how many pair sides carry
@@ -552,20 +551,16 @@ void HighsComplementarityCuts::separateLpSolution(
       if (far < kHighsInf) ++col_s_fin;
     }
     HighsInt row_l_fin = 0, row_s_fin = 0;
-    for (const auto& [row, col_l] : row_pairs) {
+    for (const auto& rpair : row_pairs) {
+      const HighsInt row = rpair.first, col_l = rpair.second;
       if (row < 0 || row >= numRow || col_l < 0 || col_l >= numCol) continue;
       if (model_lp.col_upper_[col_l] < kHighsInf) {
         ++row_l_fin;
         lub.push_back(model_lp.col_upper_[col_l]);
       }
-      const double rl = model_lp.row_lower_[row];
-      const double ru = model_lp.row_upper_[row];
-      double s_sign = 0.0;
-      if (rl <= -kHighsInf && ru < kHighsInf)
-        s_sign = 1.0;
-      else if (ru >= kHighsInf && rl > -kHighsInf)
-        s_sign = -1.0;
-      if (s_sign != 0.0 && rowResidualUpperBound(row, s_sign, false) < kHighsInf)
+      const double s_sign = rpair.at_upper ? 1.0 : -1.0;
+      if (rowResidualUpperBound(row, s_sign, rpair.bound_val, false) <
+          kHighsInf)
         ++row_s_fin;
     }
     std::fprintf(stderr,
@@ -605,8 +600,10 @@ void HighsComplementarityCuts::separateLpSolution(
     HighsInt id_s;          // column index, or row index for row pairs
     bool s_is_row;          // s side is a row residual
     HighsInt col_l;         // column index of the dual (λ) side
-    double s_bound_val;     // column pairs: the reference bound the residual
-                            // is measured from (0 for historic pairs)
+    double s_bound_val;     // the reference bound the residual is measured
+                            // from: the pair's own model bound for column
+                            // pairs (0 for historic pairs), the row bound on
+                            // the pair's side for row pairs
     // A NONBASIC side has no basis row; its expression over the nonbasics
     // is its own unit vector (the column IS a nonbasic coordinate), so the
     // build synthesizes tableau_row = e_col, bi_row = 0 instead of BTRANs.
@@ -655,23 +652,17 @@ void HighsComplementarityCuts::separateLpSolution(
   }
   if (!row_pairs.empty() &&
       (HighsInt)sol.row_value.size() == numRow) {
-    for (const auto& [row, col_l] : row_pairs) {
+    for (const auto& rpair : row_pairs) {
+      const HighsInt row = rpair.first, col_l = rpair.second;
       if (row < 0 || row >= numRow || col_l < 0 || col_l >= numCol) continue;
-      const double rl = model_lp.row_lower_[row];
-      const double ru = model_lp.row_upper_[row];
+      // Residual from the pair's stored side/reference bound.  A row pinned
+      // active by branching has its activity forced to that bound, so res ~ 0
+      // and the pair drops out below -- the same verdict the old
+      // bound-structure reading gave by classifying it an equality.
       const double act = sol.row_value[row];
-      double res, s_sign;
-      if (rl <= -kHighsInf && ru < kHighsInf) {
-        res = ru - act;   // <= row: residual to the upper bound
-        s_sign = 1.0;
-      } else if (ru >= kHighsInf && rl > -kHighsInf) {
-        res = act - rl;   // >= row: residual to the lower bound
-        s_sign = -1.0;
-      } else {
-        // Equality (including rows pinned by row-active branching) or ranged
-        // rows: residual is zero or the complementary side is ambiguous.
-        continue;
-      }
+      const double s_sign = rpair.at_upper ? 1.0 : -1.0;
+      const double res = rpair.at_upper ? rpair.bound_val - act
+                                        : act - rpair.bound_val;
       const double l_val = sol.col_value[col_l];
       if (res <= feastol || l_val <= feastol) continue;
       HighsInt p_s = row_to_basis_row[row];
@@ -682,9 +673,10 @@ void HighsComplementarityCuts::separateLpSolution(
       if (p_s < 0) continue;
       const bool l_unit = p_l < 0;
       violated.push_back({p_s, p_l, res, l_val,
-                          rowResidualUpperBound(row, s_sign, false),
+                          rowResidualUpperBound(row, s_sign, rpair.bound_val,
+                                                false),
                           model_lp.col_upper_[col_l], s_sign, res * l_val, row,
-                          true, col_l, 0.0, false, l_unit});
+                          true, col_l, rpair.bound_val, false, l_unit});
     }
   }
 
@@ -804,7 +796,8 @@ void HighsComplementarityCuts::separateLpSolution(
       // global domain (s_sign < 0 means residual = bound_val - x, bounded
       // by bound_val - global col_lower).
       const double s_ub =
-          vp.s_is_row ? rowResidualUpperBound(vp.id_s, vp.s_sign, true)
+          vp.s_is_row ? rowResidualUpperBound(vp.id_s, vp.s_sign,
+                                              vp.s_bound_val, true)
           : vp.s_sign > 0
               ? (gdom.col_upper_[vp.id_s] >= kHighsInf
                      ? kHighsInf
@@ -840,11 +833,11 @@ void HighsComplementarityCuts::separateLpSolution(
         const auto& ARindex = mip.mipdata_->ARindex_;
         const auto& ARvalue = mip.mipdata_->ARvalue_;
         if (vp.id_s + 1 >= (HighsInt)ARstart.size()) continue;
-        // s_sign +1: res = U - a'x; s_sign -1: res = a'x - L.
+        // s_sign +1: res = bv - a'x; s_sign -1: res = a'x - bv, with bv the
+        // pair's stored reference bound (== the globally valid model bound
+        // on its side; pins only move the opposite side).
         const double asign = -vp.s_sign / s_ub;
-        const double bound = vp.s_sign > 0 ? growUpper[vp.id_s]
-                                           : growLower[vp.id_s];
-        bpc_rhs = 1.0 - vp.s_sign * bound / s_ub;
+        bpc_rhs = 1.0 - vp.s_sign * vp.s_bound_val / s_ub;
         double lam_coef = 1.0 / l_ub;
         for (HighsInt k = ARstart[vp.id_s]; k < ARstart[vp.id_s + 1]; ++k) {
           if (ARindex[k] == vp.col_l) {
@@ -917,8 +910,9 @@ void HighsComplementarityCuts::separateLpSolution(
     for (const auto& pair : pairs)
       if (pair.second >= 0 && pair.second < numCol)
         is_lambda_col[pair.second] = 1;
-    for (const auto& [row, col_l] : row_pairs)
-      if (col_l >= 0 && col_l < numCol) is_lambda_col[col_l] = 1;
+    for (const auto& rpair : row_pairs)
+      if (rpair.second >= 0 && rpair.second < numCol)
+        is_lambda_col[rpair.second] = 1;
   }
 
   const HighsInt n_violated = static_cast<HighsInt>(violated.size());
@@ -1652,7 +1646,8 @@ void HighsComplementarityCuts::separateLpSolution(
           // comes from the column's global LOWER bound; the raw column
           // upper bound would be wrong there.
           const double gs_ub =
-              vp.s_is_row ? rowResidualUpperBound(vp.id_s, s_sign, true)
+              vp.s_is_row ? rowResidualUpperBound(vp.id_s, s_sign,
+                                                  vp.s_bound_val, true)
               : vp.s_sign > 0
                   ? (gdom.col_upper_[vp.id_s] >= kHighsInf
                          ? kHighsInf

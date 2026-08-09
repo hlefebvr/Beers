@@ -1881,13 +1881,12 @@ void HighsMipSolver::cleanupSolve() {
         if (row < 0 || row >= orig_model_->num_row_ ||
             pair.second >= (HighsInt)solution_.size())
           continue;
-        const double rl = orig_model_->row_lower_[row];
-        const double ru = orig_model_->row_upper_[row];
+        // residual from the pair's stored reference bound -- this loop runs
+        // in the ORIGINAL model space, where the registration snapshot is
+        // authoritative
         const double a = activity[row];
-        const double resid =
-            rl <= -kHighsInf
-                ? ru - a
-                : (ru >= kHighsInf ? a - rl : std::min(ru - a, a - rl));
+        const double resid = pair.at_upper ? pair.bound_val - a
+                                           : a - pair.bound_val;
         const double dual = solution_[pair.second];
         const double viol = std::min(std::fabs(resid), std::fabs(dual));
         if (viol > ctol) {
@@ -2310,13 +2309,12 @@ bool HighsMipSolver::solutionFeasible(const HighsLp* lp,
         if (row < 0 || row >= lp->num_row_ ||
             pair.second >= (HighsInt)col_value.size())
           continue;
-        const double rl = lp->row_lower_[row];
-        const double ru = lp->row_upper_[row];
+        // residual from the pair's stored reference bound (`lp` is always a
+        // model at rest -- orig_model_ or the presolved model -- so the
+        // stored bound is its row bound on the pair's side)
         const double a = row_value_p[row];
-        const double resid =
-            rl <= -kHighsInf
-                ? ru - a
-                : (ru >= kHighsInf ? a - rl : std::min(ru - a, a - rl));
+        const double resid = pair.at_upper ? pair.bound_val - a
+                                           : a - pair.bound_val;
         const double viol = std::min(std::fabs(resid),
                                      std::fabs(col_value[pair.second]));
         complementarity_violation = std::max(complementarity_violation, viol);

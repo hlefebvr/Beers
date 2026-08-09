@@ -846,9 +846,18 @@ namespace highs::bilevel
                 "addComplementarityPair");
     }
 
-    inline void hgs_add_compl_row_pair(Highs& m, int row, int lam_col)
+    // at_upper selects which of `row`'s own bounds the residual is measured
+    // from (see Highs::addComplementarityRowPair), mirroring the column-pair
+    // helper above: 1 = upper (<= row), 0 = lower (>= row), -1 (default) =
+    // infer from the row's bound structure.  Inference covers every row the
+    // bilevel layer registers -- the loader normalizes each LL row to a
+    // single sense -- so callers pass nothing.  A RANGED row must name its
+    // side and takes one call per side.
+    inline void hgs_add_compl_row_pair(Highs& m, int row, int lam_col,
+                                       int at_upper = -1)
     {
-      hgs_check(m.addComplementarityRowPair((HighsInt)row, (HighsInt)lam_col),
+      hgs_check(m.addComplementarityRowPair((HighsInt)row, (HighsInt)lam_col,
+                                            (HighsInt)at_upper),
                 "addComplementarityRowPair");
     }
 
