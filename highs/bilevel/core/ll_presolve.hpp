@@ -777,9 +777,18 @@ namespace highs::bilevel
             const Real  cand_lb = (r_max ==  inf) ? inf : std::max(Real(0), r_max);
             const Real  cand_ub = (r_min == -inf) ? inf : std::max(Real(0), -r_min);
 
+            // Diagnostic knob (HBS_LAMBDA_COMPL_PAD): add a constant to every
+            // derived bound.  A large pad keeps the bound FINITE while making
+            // it far too weak to be the binding fact anywhere -- the exact
+            // discriminator between "this bound is too tight (wrong)" and
+            // "some downstream consumer mishandles a finite bound-dual ub".
+            static const Real pad = [] {
+              const char* p = std::getenv("HBS_LAMBDA_COMPL_PAD");
+              return p ? std::atof(p) : 0.0;
+            }();
             auto apply = [&](Index k, Real cand) {
               if (!(cand < inf)) return;
-              const Real safe = cand + kComplSlack +
+              const Real safe = cand + pad + kComplSlack +
                                 kSafeMargin * (1.0 + std::fabs(cand));
               if (safe < hi[k] - kImprEps)
                 {

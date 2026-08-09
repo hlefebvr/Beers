@@ -194,6 +194,17 @@ void HighsDebugSol::boundChangeAdded(const HighsDomain& domain,
     return;
   }
 
+  // Say WHICH bound change excluded the debug solution before dying: the bare
+  // assert leaves no trace, and reconstructing the culprit column from a core
+  // dump is the slowest part of every soundness investigation in this fork.
+  fprintf(stderr,
+          "[debugsol] EXCLUDED by non-branching bound change: col=%d %s := %g "
+          "(debug sol value %g, domain bounds [%g, %g], stack depth %zu)\n",
+          (int)domchg.column,
+          domchg.boundtype == HighsBoundType::kLower ? "lb" : "ub",
+          domchg.boundval, debugSolution[domchg.column],
+          domain.col_lower_[domchg.column], domain.col_upper_[domchg.column],
+          domain.getDomainChangeStack().size());
   assert(false);
 }
 
