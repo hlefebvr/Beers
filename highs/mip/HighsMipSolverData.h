@@ -434,6 +434,16 @@ struct HighsMipSolverData {
   int64_t compl_prop_changes_ = 0;
   int64_t compl_prop_infeas_ = 0;
   int64_t compl_prop_calls_ = 0;
+  // 3-way complementarity branching (HBS_3WAY_BRANCH) fire-rate accounting,
+  // reported at the end of the solve when the flag is on.  `compl3_col_`
+  // counts every COLUMN-pair complementarity branch (the 2-way population the
+  // rule can act on), `compl3_planned_` those where the winning pair's partner
+  // qualified so a 3-way plan was recorded, and `compl3_fired_` those where
+  // the plan still strictly tightened at second-stage install time and the
+  // grandchild was actually pushed.  Atomic: tree workers share mipdata_.
+  std::atomic<int64_t> compl3_col_{0};
+  std::atomic<int64_t> compl3_planned_{0};
+  std::atomic<int64_t> compl3_fired_{0};
   HighsInt numintegercols;
   HighsInt maxTreeSizeLog2;
 
