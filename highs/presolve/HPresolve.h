@@ -290,6 +290,13 @@ class HPresolve {
 
   bool isUpperStrictlyImplied(HighsInt col, double* tolerance = nullptr) const;
 
+  // Bound-redundancy answers for DUAL consumers: identical to
+  // isLower/isUpperImplied except that a complementarity member's recorded
+  // implied bound is ignored (see HPresolve.cpp, HBS_MEMBER_IMPLBOUNDS).
+  bool isLowerImpliedForDual(HighsInt col) const;
+
+  bool isUpperImpliedForDual(HighsInt col) const;
+
   HighsInt countFillin(HighsInt row);
 
   bool checkFillin(HighsHashTable<HighsInt, HighsInt>& fillinCache,
