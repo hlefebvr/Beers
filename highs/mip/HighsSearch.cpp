@@ -1938,10 +1938,20 @@ void HighsSearch::pushCompl3Stage2(const Compl3Plan& plan) {
   // its termination argument (see the candidate filter in branch()).
   if (localdom.infeasible()) return;
   const double ftol = getFeasTol();
-  if (plan.primal_boundtype == HighsBoundType::kUpper
-          ? localdom.col_upper_[plan.primal_col] <= plan.primal_boundval + ftol
-          : localdom.col_lower_[plan.primal_col] >= plan.primal_boundval - ftol)
-    return;
+  // The pin must lie strictly inside the current box.  Strictly INSIDE, not
+  // merely tightening, because HighsDomain::changeBound silently CLAMPS a
+  // branching bound that overshoots the opposite bound by up to feastol, and
+  // a clamped boundval no longer matches the branchingdecision the three
+  // backtrack paths assert against when the child is popped.
+  if (plan.primal_boundtype == HighsBoundType::kUpper) {
+    if (localdom.col_upper_[plan.primal_col] <= plan.primal_boundval + ftol)
+      return;
+    if (localdom.col_lower_[plan.primal_col] > plan.primal_boundval) return;
+  } else {
+    if (localdom.col_lower_[plan.primal_col] >= plan.primal_boundval - ftol)
+      return;
+    if (localdom.col_upper_[plan.primal_col] < plan.primal_boundval) return;
+  }
   if (localdom.col_upper_[plan.dual_col] <= ftol) return;
 
   NodeData& child = nodestack.back();
