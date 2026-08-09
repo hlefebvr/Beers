@@ -722,6 +722,33 @@ namespace highs::bilevel
       // numerically feasible point may carry mu_lb_j = O(feastol) dust while
       // y_j sits at ub_j, which shifts mu_ub_j by the same dust.
       //
+      // MEASURED 2026-08-09 -- WHY THIS IS DEFAULT OFF.
+      // The pass fires exactly where predicted (bound-dual ubs newly finite:
+      // interdiction40-1/40-7 40, 45-1 45, 50-1/50-3 50, 55-10 55,
+      // hp1.dat-100 28, general20-20-10-20-20-4 20, synth_elastic 2,
+      // bmilplib_110_10 0) and is INERT for the search: over 11 OFF/ON cells
+      // at -t 120 every objective is identical, every status is identical,
+      // the Complementarity cut counts move by a few percent in both
+      // directions, and the node deltas (-13% to +10%) sit well inside the
+      // documented 29%-sd pure-pair seed noise -- an 8-seed paired run on
+      // interdiction40-1/45-1/50-1 and general20 confirms no effect.
+      //
+      // Worse, it TRIPS THE SOUNDNESS GATE.  On
+      // general20-20-10-20-20-4 -X with the default seed the flag makes the
+      // solver claim Optimal at -197.361653272 instead of the true
+      // -201.513513514 (1 of 20 flag-ON seed/mode cells wrong, 0 of 20 with
+      // the flag off), and DEBUGSOL aborts there on a root-level,
+      // non-branching ub change of a [0,1] primal column.  The committed
+      // bounds are NOT the excluding fact -- the true optimum satisfies every
+      // one of them with a ~10x margin -- the exclusion happens downstream:
+      // HIGHS_COMPL_BPC=0 or HIGHS_COMPL_GLOBALIZE=0 restores the correct
+      // answer, i.e. the newly finite bound-dual ubs unlock bound-product
+      // cuts whose shifted-apex globalization pools something that is not
+      // globally valid.  Until that consumer is fixed, a finite mu ub is a
+      // liability rather than the "interdiction lever" it was expected to be
+      // -- the same lesson as the fixed-side skip documented at the commit
+      // site, one layer further out.
+      //
       // Returns the number of strict tightenings written into `hi`.
       int
       complementarity_bound_pass(Highs& model, const InstanceData& data,
