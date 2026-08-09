@@ -1632,7 +1632,10 @@ void HighsMipSolver::cleanupSolve() {
               << " (" << (col ? 100.0 * planned / col : 0.0)
               << "%)  fired=" << fired << " ("
               << (col ? 100.0 * fired / col : 0.0)
-              << "%)  2-way fallback=" << (col - fired) << "\n";
+              << "%)  2-way fallback=" << (col - fired)
+              << "  |  plan dropped: infeas=" << mipdata_->compl3_rej_infeas_.load()
+              << " primal-resolved=" << mipdata_->compl3_rej_primal_.load()
+              << " dual-resolved=" << mipdata_->compl3_rej_dual_.load() << "\n";
   }
   if (!submip && std::getenv("HBS_CUTUSE_LOG")) {
     const HighsInt r = mipdata_->cutuse_rounds_.load();

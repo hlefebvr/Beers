@@ -1936,7 +1936,13 @@ void HighsSearch::pushCompl3Stage2(const Compl3Plan& plan) {
   // re-validate: either side of the partner disjunction may have become a
   // no-op, and installing a no-op branching decision is how the search loses
   // its termination argument (see the candidate filter in branch()).
-  if (localdom.infeasible()) return;
+  auto reject = [&](std::atomic<int64_t>& counter) {
+    counter.fetch_add(1, std::memory_order_relaxed);
+  };
+  if (localdom.infeasible()) {
+    reject(mipsolver.mipdata_->compl3_rej_infeas_);
+    return;
+  }
   const double ftol = getFeasTol();
   // The pin must lie strictly inside the current box.  Strictly INSIDE, not
   // merely tightening, because HighsDomain::changeBound silently CLAMPS a
@@ -1944,15 +1950,22 @@ void HighsSearch::pushCompl3Stage2(const Compl3Plan& plan) {
   // a clamped boundval no longer matches the branchingdecision the three
   // backtrack paths assert against when the child is popped.
   if (plan.primal_boundtype == HighsBoundType::kUpper) {
-    if (localdom.col_upper_[plan.primal_col] <= plan.primal_boundval + ftol)
+    if (localdom.col_upper_[plan.primal_col] <= plan.primal_boundval + ftol ||
+        localdom.col_lower_[plan.primal_col] > plan.primal_boundval) {
+      reject(mipsolver.mipdata_->compl3_rej_primal_);
       return;
-    if (localdom.col_lower_[plan.primal_col] > plan.primal_boundval) return;
+    }
   } else {
-    if (localdom.col_lower_[plan.primal_col] >= plan.primal_boundval - ftol)
+    if (localdom.col_lower_[plan.primal_col] >= plan.primal_boundval - ftol ||
+        localdom.col_upper_[plan.primal_col] < plan.primal_boundval) {
+      reject(mipsolver.mipdata_->compl3_rej_primal_);
       return;
-    if (localdom.col_upper_[plan.primal_col] < plan.primal_boundval) return;
+    }
   }
-  if (localdom.col_upper_[plan.dual_col] <= ftol) return;
+  if (localdom.col_upper_[plan.dual_col] <= ftol) {
+    reject(mipsolver.mipdata_->compl3_rej_dual_);
+    return;
+  }
 
   NodeData& child = nodestack.back();
   // The child was pushed with opensubtrees == 2 and no branching decision, so

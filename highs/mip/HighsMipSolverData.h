@@ -444,6 +444,12 @@ struct HighsMipSolverData {
   std::atomic<int64_t> compl3_col_{0};
   std::atomic<int64_t> compl3_planned_{0};
   std::atomic<int64_t> compl3_fired_{0};
+  // Why a recorded plan did not fire: the dual-zero fix that creates the
+  // second-stage node is propagated before the plan is installed, and that
+  // propagation frequently resolves the partner pair by itself.
+  std::atomic<int64_t> compl3_rej_infeas_{0};   // node already infeasible
+  std::atomic<int64_t> compl3_rej_primal_{0};   // y already pinned/boxed out
+  std::atomic<int64_t> compl3_rej_dual_{0};     // partner dual already zeroed
   HighsInt numintegercols;
   HighsInt maxTreeSizeLog2;
 
