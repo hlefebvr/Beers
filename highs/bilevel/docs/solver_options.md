@@ -172,6 +172,7 @@ All are cached on first read (one value per process).
 | Variable | Values | Meaning |
 |---|---|---|
 | `HBS_BNB_TRACE` | set/unset | Node-by-node B&B trace (`mip/HighsSearch.cpp`) |
+| `HBS_3WAY_BRANCH` | `0`/`1`/`2`, default 0 | Genuine 3-way complementarity branching on a variable's PAIR OF PAIRS (`mip/HighsSearch.cpp`). A bounded lower-level `y` carries an lb-pair and a ub-pair; complementarity for `y` is the disjunction `{y=lb} u {y=ub} u {both lambdas 0}`. When the winning column pair's partner is live, the dual-zero child produced by the sibling flip is configured as a complementarity branch on that partner and its first grandchild is pushed on the spot, with no LP solve in between — leaves `{y=lb}`, `{lam_lb=0, y=ub}`, `{lam_lb=0, lam_ub=0}`. Mode 1 requires only that both sides of the partner disjunction still strictly tighten; mode 2 additionally requires the partner pair to be violated at the node LP point. Off => byte-identical to base. Prints a `[3way]` fire-rate line at exit |
 | `HBS_PRESOLVE_TIMING` | set/unset | Per-rule presolve timing to stderr after each `HPresolve::presolve` (`presolve/HPresolve.cpp`) |
 | `HBS_PROBING_TRACE` | set/unset | Presolve probing trace (`presolve/HPresolve.cpp`) |
 | `HIGHS_MIP_LP_NO_SCALING` | set/unset | (A/B experiment) skip the O(nnz) scale/unscale round-trip on node LP solves |
