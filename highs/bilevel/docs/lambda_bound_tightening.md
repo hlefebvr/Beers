@@ -17,6 +17,7 @@ shared owner:
 |---|---|---|---|---|
 | `ll_presolve` dual zeroing (C1/C2) | bilevel build | direct writes | one-off | `HBS_LL_PRESOLVE` |
 | `lambda_fbbt_commit` (C3) | bilevel build | direct writes | **one-off** | `HBS_LAMBDA_FBBT` |
+| complementarity-aware bound-dual ubs (C3b) | bilevel build, inside C3 | direct writes | **one-off** (alternates with C3 internally) | `HBS_LAMBDA_COMPL_FBBT` (default **off**) |
 | closed form (`lambda_bound_derivation.hpp`) | bilevel build | `Result{bound[]}` | **one-off** | `HBS_LAMBDA_DERIVED` |
 | structural providers (`dual_bound_provider.hpp`) | inside `enable_sd_exact_mode()` | `DualBoundProvider::M()` | one-off | `HBS_SD_EXACT` |
 | `complementarityBoundTighten`, probing, pair release | **inside `HPresolve::fastPresolveLoop`** | in-engine | **yes** | — |
