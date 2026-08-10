@@ -731,7 +731,6 @@ struct HighsMipSolverData {
     return static_cast<HighsInt>(mipsolver.model_->bilevel_.pairs.size() +
                                  mipsolver.model_->bilevel_.row_pairs.size());
   }
-  // Partner map over the COLUMN pairs (flat pair indices [0, pairs.size())):
   // `clampdom`, when given, first clamps every value read out of `colvalue`
   // into that domain's column bounds, and the row activity into its row
   // bounds.  This is the complementarity analogue of what stock HiGHS does to
