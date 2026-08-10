@@ -701,6 +701,17 @@ void HighsLpRelaxation::addLocalCut(const HighsInt* Rindex,
   (void)ok;
 }
 
+void HighsLpRelaxation::addLocalCutLe(const HighsInt* Rindex,
+                                      const double* Rvalue, HighsInt Rlen,
+                                      double rhs) {
+  // a'x <= rhs  <=>  (-a)'x >= -rhs.  Both the LP row and the stored
+  // coefficients are negated together, so getRow() keeps returning the row
+  // that is actually in the LP.
+  std::vector<double> negated(Rvalue, Rvalue + Rlen);
+  for (double& v : negated) v = -v;
+  addLocalCut(Rindex, negated.data(), Rlen, -rhs);
+}
+
 void HighsLpRelaxation::removeLocalCutsAfter(HighsInt keepCount) {
   HighsInt nlprows = (HighsInt)lprows.size();
   HighsInt ndelcuts = 0;

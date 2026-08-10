@@ -180,8 +180,10 @@ void HighsProductMcCormickCuts::separateLpSolution(
                      /*integral=*/false, /*propagate=*/false,
                      /*extractCliques=*/false);
     } else {
-      lpRelaxation.addLocalCut(cut_inds.data(), cut_vals.data(),
-                               static_cast<HighsInt>(cut_inds.size()), rhs);
+      // The facet is derived in the <= form (see the comment above), which
+      // is addCut's convention but the OPPOSITE of addLocalCut's.
+      lpRelaxation.addLocalCutLe(cut_inds.data(), cut_vals.data(),
+                                 static_cast<HighsInt>(cut_inds.size()), rhs);
     }
     ++cutsAdded;
     return true;

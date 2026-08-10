@@ -416,8 +416,19 @@ class HighsLpRelaxation {
 
   HighsInt numNonzeros() const { return lpsolver.getNumNz(); }
 
+  // Locally-valid cut in the GREATER-OR-EQUAL convention: a'x >= rhs.
+  // NOTE this is the OPPOSITE sense to HighsCutPool::addCut, which stores
+  // a'x <= rhs.  A separator that derives its cut in the <= form and hands
+  // it here unchanged installs the negation of the inequality it proved --
+  // an unsound row that happens never to cut the point it was separated at
+  // (so it is silent until it excludes an optimum).  Use addLocalCutLe for
+  // the <= form instead of negating at the call site.
   void addLocalCut(const HighsInt* Rindex, const double* Rvalue,
                    HighsInt Rlen, double rhs);
+  // Locally-valid cut in the LESS-OR-EQUAL convention: a'x <= rhs, matching
+  // HighsCutPool::addCut.
+  void addLocalCutLe(const HighsInt* Rindex, const double* Rvalue,
+                     HighsInt Rlen, double rhs);
   void removeLocalCutsAfter(HighsInt keepCount);
   HighsInt numLocalCutRows() const;
 

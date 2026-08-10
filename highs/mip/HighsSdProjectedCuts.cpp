@@ -26,6 +26,7 @@
 #include "mip/HighsCutPool.h"
 #include "mip/HighsLpRelaxation.h"
 #include "mip/HighsMipSolverData.h"
+#include "util/HighsCDouble.h"
 
 static double sdProjCutMaxDynamism() {
   static double v = [] {
@@ -281,6 +282,33 @@ void HighsSdProjectedCuts::separateLpSolution(
       use_local ? node_lp.col_lower_ : dom.col_lower_;
   const std::vector<double>& cup =
       use_local ? node_lp.col_upper_ : dom.col_upper_;
+
+#ifdef HIGHS_DEBUGSOL
+  // Does the NODE (its column bounds and every model-row bound on the path)
+  // still contain the debug reference point?  Only then is a node-local cut
+  // excluding the reference a validity bug rather than a legitimate
+  // subtree-only inequality.
+  bool dbg_node_contains = false;
+  if (mip.mipdata_->debugSolution.debugSolActive) {
+    const auto& dsol = mip.mipdata_->debugSolution.debugSolution;
+    if ((HighsInt)dsol.size() >= numCol) {
+      dbg_node_contains = true;
+      for (HighsInt j = 0; j < numCol && dbg_node_contains; ++j)
+        dbg_node_contains = dsol[j] >= node_lp.col_lower_[j] - 1e-6 &&
+                            dsol[j] <= node_lp.col_upper_[j] + 1e-6;
+      const HighsInt nmr = mip.numRow();
+      const auto& ARstart = mip.mipdata_->ARstart_;
+      for (HighsInt k = 0; k < nmr && dbg_node_contains; ++k) {
+        if (k + 1 >= (HighsInt)ARstart.size()) break;
+        HighsCDouble a = 0.0;
+        for (HighsInt e = ARstart[k]; e < ARstart[k + 1]; ++e)
+          a += mip.mipdata_->ARvalue_[e] * dsol[mip.mipdata_->ARindex_[e]];
+        dbg_node_contains = double(a) >= node_lp.row_lower_[k] - 1e-6 &&
+                            double(a) <= node_lp.row_upper_[k] + 1e-6;
+      }
+    }
+  }
+#endif
 
   // McCormick estimator variant, chosen by HIGHS_SD_PROJ_OVER.  The
   // root-bound measurement (BOBILib clique/normalClique40-70-1, lp-lp)
@@ -990,6 +1018,21 @@ void HighsSdProjectedCuts::separateLpSolution(
   // reduce columns.
   const bool ref_space_ok =
       mip.model_->num_col_ == mip.orig_model_->num_col_;
+#ifdef HIGHS_DEBUGSOL
+  if (mip.mipdata_->debugSolution.debugSolActive) {
+    const auto& dsol = mip.mipdata_->debugSolution.debugSolution;
+    if ((HighsInt)dsol.size() >= numCol) {
+      double lhs = 0.0;
+      for (size_t i = 0; i < inds.size(); ++i) lhs += vals[i] * dsol[inds[i]];
+      if (lhs > rhs + 1e-6)
+        std::fprintf(stderr,
+                     "[sd-proj/dbgsol] VIOLATED cut by %.6g (atRoot=%d over=%d "
+                     "use_local=%d nodeContains=%d): lhs=%.10g rhs=%.10g\n",
+                     lhs - rhs, (int)atRoot, (int)over_sign, (int)use_local,
+                     (int)dbg_node_contains, lhs, rhs);
+    }
+  }
+#endif
   if (ref_space_ok && (HighsInt)ref.size() >= numCol) {
     double lhs = 0.0;
     for (size_t i = 0; i < inds.size(); ++i) lhs += vals[i] * ref[inds[i]];
@@ -1021,8 +1064,11 @@ void HighsSdProjectedCuts::separateLpSolution(
     if (mip.submip) ++sdstats.submip_cuts;
     ++mip.mipdata_->sd_cuts_since_gain_;
   } else {
-    lpRelaxation.addLocalCut(inds.data(), vals.data(),
-                             static_cast<HighsInt>(inds.size()), rhs);
+    // (inds, vals, rhs) is the a'v <= rhs form derived above -- the same
+    // convention HighsCutPool::addCut takes at the root.  addLocalCut takes
+    // the OPPOSITE (>=) convention, so go through addLocalCutLe.
+    lpRelaxation.addLocalCutLe(inds.data(), vals.data(),
+                               static_cast<HighsInt>(inds.size()), rhs);
     ++sdstats.node_cuts;
     if (mip.submip) ++sdstats.submip_cuts;
     ++mip.mipdata_->sd_cuts_since_gain_;
