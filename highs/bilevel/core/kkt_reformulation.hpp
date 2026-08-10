@@ -5939,7 +5939,7 @@ namespace highs::bilevel
             typename PadmSolver::Options o2;
             o2.time_limit(IntValue(std::max(Real(1), left)))
               .max_iteration(IntValue(padm_opts_.max_iteration))
-              .initial_penalty_param(padm_penalty0_)
+              .initial_penalty_param(padm_ladder_penalty_)
               .terminate_first_feasible(padm_opts_.mode == 1)
               .objective_cut(padm_opts_.mode == 3)
               .local_improvement(IntValue(padm_opts_.local_improve))
@@ -6125,13 +6125,21 @@ namespace highs::bilevel
         for (Index v = 0; v < data_.num_primal_vars; ++v)
           root_primals[v] = data_out->mip_solution[v];
 
-        // Scale-aware initial penalty: several doublings above the
-        // standalone start (default 1), balanced against the objective
-        // scales. The root point is nearly complementarity-feasible after
-        // root cutting, so the early low-penalty ramp would only walk the
-        // iterate away from it.
-        Real penalty0 = padm_opts_.initial_penalty;
-        if (penalty0 <= Real(0))
+        // Scale-aware penalty: several doublings above the standalone
+        // start (default 1), balanced against the objective scales.  It
+        // buys fast feasibility (crushes the complementarity products
+        // immediately) at the cost of freezing the first basin the warm
+        // seed sits in.  Measured 2026-08-09 (root-only probes, 95
+        // mixed-integer + 45 interdiction-family instances): opening LOW
+        // instead reaches far better basins on interdiction-type models
+        // (rndgraph root gaps 411%->0.7%, 1338%->13.5%) and is neutral-to
+        // -better on 93/95 mixed-integer instances; its one failure mode
+        // is a cheap, detectable stall (see the retry below).  So the
+        // root run opens at the standalone value 1 and keeps the
+        // scale-aware value as the fallback; a user -Q value pins both.
+        const bool user_penalty = padm_opts_.initial_penalty > Real(0);
+        Real penalty_auto = Real(0);
+        if (!user_penalty)
           {
             Real ul_scale = Real(0);
             for (Count p = 0; p < data_.cu.num_nonzeros(); ++p)
@@ -6141,10 +6149,20 @@ namespace highs::bilevel
             Real ll_scale = Real(0);
             for (Count p = 0; p < data_.dl.num_nonzeros(); ++p)
               ll_scale = std::max(ll_scale, std::fabs(data_.dl.value(p)));
-            penalty0 = Real(64) * std::max(Real(1), ul_scale)
+            penalty_auto = Real(64) * std::max(Real(1), ul_scale)
               / std::max(Real(1), ll_scale);
           }
-        padm_penalty0_ = penalty0;  // node runs reuse it
+        Real penalty0 = user_penalty ? padm_opts_.initial_penalty : Real(1);
+        // Node runs keep the scale-aware start: their re-seeds are node LP
+        // vertices deep in the tree, genuinely near-complementary, where
+        // the low-penalty ramp would only stall (the original rationale
+        // holds there; only the ROOT probes justified the low open).
+        padm_penalty0_ = user_penalty ? penalty0 : penalty_auto;
+        // fj_padm_ladder re-solves warmstart from an FJ-improved point, a
+        // root-like basin search -- unlike node re-seeds they want the
+        // penalty that actually opened the root run, not the scale-aware
+        // node value; updated below if the stall rescue fires.
+        padm_ladder_penalty_ = penalty0;
 
         Real time_cap = padm_opts_.time_limit;
         if (time_cap <= Real(0))
@@ -6189,11 +6207,17 @@ namespace highs::bilevel
                   case 3: local = 1; break;
                   default: break;
                   }
+                // penalty axis: even workers open low (better basins on
+                // interdiction-type models), odd workers keep the
+                // scale-aware start (the stall-proof fast-feasibility
+                // fallback); a forced -Q value pins every worker.
+                const Real worker_penalty = user_penalty ? penalty0
+                  : ((i % 2) ? penalty_auto : Real(1));
                 entries[i].problem = padm_portfolio_problems_[i].get();
                 entries[i].options
                   .time_limit(IntValue(time_cap))
                   .max_iteration(IntValue(padm_opts_.max_iteration))
-                  .initial_penalty_param(penalty0)
+                  .initial_penalty_param(worker_penalty)
                   .terminate_first_feasible(padm_opts_.mode == 1)
                   .objective_cut(padm_opts_.mode == 3)
                   .ipm_init(ipm)
@@ -6233,11 +6257,10 @@ namespace highs::bilevel
         // instance already, and node runs re-invoke PADM on it, so all
         // later solves warm-start off the existing bases
         ensure_padm_problem();
-        PadmSolver padm(*padm_problem_);
-        // serial path feeds the bus too: improvements publish incrementally
-        // so a parallel FJ lane can adopt them the moment they exist
-        if (bus)
-          padm.set_shared_incumbent(bus);
+        // the retry constructs a fresh solver (PadmHeuristic::reset runs
+        // only in the constructor -- a second solve() on the same object
+        // would inherit the stall counters that caused the give-up)
+        std::unique_ptr<PadmSolver> padm_up(new PadmSolver(*padm_problem_));
         typename PadmSolver::Options padm_options;
         padm_options
           .time_limit(IntValue(time_cap))
@@ -6253,21 +6276,99 @@ namespace highs::bilevel
           // feasibility tolerance and the lin_sd row absorbs the full
           // strong-duality error, so only near-exact KKT points survive
           .strong_duality_error_tol(Real(1e-8));
-        if (padm_opts_.seed_primal)
-          padm.warmstart_1st(root_primals);
-        else
-          padm.warmstart_2nd(root_duals);
+        const auto padm_attempt = [&](PadmSolver& p) {
+          // serial path feeds the bus too: improvements publish
+          // incrementally so a parallel FJ lane can adopt them the moment
+          // they exist
+          if (bus)
+            p.set_shared_incumbent(bus);
+          if (padm_opts_.seed_primal)
+            p.warmstart_1st(root_primals);
+          else
+            p.warmstart_2nd(root_duals);
+          p.solve(padm_options);
+        };
+        const auto padm_root_giveup = [&] {
+          const Real padm_secs = std::chrono::duration<Real>(
+            std::chrono::steady_clock::now() - padm_t0).count();
+          heur_results_.push_back({"padm-root", false, Real(0), padm_secs});
+          return cand;
+        };
         try
           {
-            padm.solve(padm_options);
+            padm_attempt(*padm_up);
+            // Low-open stall fallback: at the low opening penalty the
+            // warm-seeded iterate can fail to move at all; the stall
+            // escalation then jumps to the max penalty and gives up after
+            // ~10 iterations without a point (measured: xuLarge1000-2/-10).
+            // Rerun once from the scale-aware start -- the pre-change
+            // behavior -- within the leftover budget whenever the low
+            // open didn't produce a point, whatever the exact give-up
+            // status (MAX_PENALTY_PARAM_REACHED is the measured signature,
+            // but any other no-incumbent exit is just as worth the retry;
+            // the rescue_cap check below already skips it once there's no
+            // time left to matter).
+            if (!user_penalty && padm_up->best_upper_bound() >= Real(1e40))
+              {
+                // The failed attempt poisoned the persistent instance:
+                // re-solving on it at the scale-aware penalty reproduces
+                // the stall (warm simplex) or hits numerical trouble
+                // (barrier, or after clearSolver) -- all measured -- so
+                // rebuild the problem outright.  The rescue is exactly
+                // the pre-change scale-aware run and gets the full
+                // original cap: rebuild + first cold MIP solve already
+                // exceed typical leftovers on the largest instances
+                // (measured: half-cap rescues finished 0 iterations).
+                // Only stall instances pay the overrun (~1.5x cap total),
+                // clamped against the remaining B&B budget; the rebuild
+                // also hands node-level PADM a clean instance.
+                const Real elapsed = std::chrono::duration<Real>(
+                  std::chrono::steady_clock::now() - padm_t0).count();
+                const Real rescue_cap = std::min(time_cap,
+                  padm_opts_.bnb_time_limit - heur_clock(data_out) - elapsed);
+                if (std::getenv("HBS_PADM_DEBUG"))
+                  std::cerr << "[padm-root-dbg] stall give-up detected after "
+                            << elapsed << "s, rescue at penalty="
+                            << penalty_auto << " cap=" << rescue_cap << "s\n";
+                if (rescue_cap >= Real(1))
+                  {
+                    padm_options
+                      .initial_penalty_param(penalty_auto)
+                      .time_limit(IntValue(rescue_cap));
+                    // Build the replacement instance locally and only
+                    // adopt it once fully built: if the rebuild throws
+                    // (e.g. bad_alloc on the largest models), the old
+                    // padm_problem_ must stay valid rather than end up
+                    // null, or node-level PADM is silently disabled for
+                    // the rest of the B&B search.
+                    std::unique_ptr<PadmProblem> fresh(
+                      new PadmProblem(data_, RelaxationMode::LP_LP));
+                    fresh->configure_models(IntValue(padm_opts_.threads),
+                                             padm_opts_.verbose);
+                    fresh->build_models();
+                    apply_padm_integrality(*fresh);
+                    padm_problem_ = std::move(fresh);
+                    padm_up.reset(new PadmSolver(*padm_problem_));
+                    padm_attempt(*padm_up);
+                    padm_ladder_penalty_ = penalty_auto;
+                  }
+              }
+          }
+        catch (const highs::bilevel::util::DefaultException&)
+          {
+            return padm_root_giveup();
           }
         catch (const std::exception&)
           {
-            const Real padm_secs = std::chrono::duration<Real>(
-              std::chrono::steady_clock::now() - padm_t0).count();
-            heur_results_.push_back({"padm-root", false, Real(0), padm_secs});
-            return cand;
+            return padm_root_giveup();
           }
+        PadmSolver& padm = *padm_up;
+        if (std::getenv("HBS_PADM_DEBUG"))
+          std::cerr << "[padm-root-dbg] iters=" << padm.iteration()
+                    << " penalty_updates=" << padm.penalty_updates()
+                    << " improvement_rounds=" << padm.improvement_rounds()
+                    << " exit=" << PadmSolver::exit_msg(padm.status_code())
+                    << "\n";
 
         const Real padm_secs = std::chrono::duration<Real>(
           std::chrono::steady_clock::now() - padm_t0).count();
@@ -6904,7 +7005,8 @@ namespace highs::bilevel
       // Distinct problems for the parallel root PADM portfolio (one per worker,
       // single-threaded subproblems); built once, cached across invocations.
       std::vector<std::unique_ptr<PadmProblem>> padm_portfolio_problems_;
-      Real  padm_penalty0_ = Real(64);  // scale-aware penalty from the root run
+      Real  padm_penalty0_ = Real(64);  // scale-aware penalty; node re-seeds use it
+      Real  padm_ladder_penalty_ = Real(1);  // penalty that opened the last root run
       Real  padm_node_secs_ = Real(0);  // cumulative node-run wall clock
       Count padm_node_runs_ = Count(0);
       Count padm_node_seen_ = Count(0); // published node points seen
