@@ -19,21 +19,6 @@ static bool hbsBnbTrace() {
   return on;
 }
 
-// Genuine 3-way complementarity branching on a lower-level variable's PAIR OF
-// PAIRS.  0 = off (default; the search is then byte-identical to base).
-//   1 = fire whenever the winning pair's partner is registered and BOTH sides
-//       of the partner disjunction still strictly tighten the local domain
-//       ("both pairs live" in the unresolved sense).
-//   2 = additionally require the partner pair to be violated at the node LP
-//       point (the strict "both pairs violated" reading).
-static int hbs3WayBranch() {
-  static const int mode = [] {
-    const char* p = std::getenv("HBS_3WAY_BRANCH");
-    return p ? std::atoi(p) : 0;
-  }();
-  return mode;
-}
-
 HighsSearch::HighsSearch(HighsMipWorker& mipworker, HighsPseudocost& pseudocost)
     : mipworker(mipworker),
       mipsolver(mipworker.getMipSolver()),
@@ -1773,62 +1758,6 @@ HighsSearch::NodeResult HighsSearch::branch() {
         // its partner (see partner_mode above); stays -1 for row pairs.
         currnode.compl_branched_pair = best_pair;
         currnode.other_child_lb = childLb;
-        // Genuine 3-way complementarity branching (HBS_3WAY_BRANCH).  The
-        // winning pair fixes stage one -- child {y at this pair's reference
-        // bound}.  If y's OTHER pair is live too, record it as the node's
-        // second-stage plan: the dual-zero sibling created by the flip will
-        // be split again on that pair on the spot, giving the leaves
-        //   {y = lb} | {lambda_lb = 0, y = ub} | {lambda_lb = 0, lambda_ub = 0}
-        // -- the complete three-way disjunction (see NodeData::compl3_*).
-        // Selection is deliberately downstream of the argmax: the pair that
-        // is branched is exactly the one the configured rule would pick
-        // anyway, so the flag only ADDS the second stage and never perturbs
-        // which pair the search branches on.
-        const int three_way_mode = hbs3WayBranch();
-        if (three_way_mode > 0 && best_pair >= 0) {
-          mipsolver.mipdata_->compl3_col_.fetch_add(1,
-                                                    std::memory_order_relaxed);
-          const HighsInt partner =
-              mipsolver.mipdata_->complPairPartner(best_pair);
-          if (partner >= 0) {
-            const auto pv = mipsolver.mipdata_->complementarityPairValue(
-                partner, sol, &localdom);
-            const double ftol = mipsolver.mipdata_->feastol;
-            // Same variable, opposite side, branchable -- the partner map
-            // guarantees all three, but a stale/degenerate registration must
-            // not be able to turn the second stage into a branch on some
-            // other column.
-            const bool same_var = pv.valid && !pv.is_row && !pv.no_branch &&
-                                  pv.primal_col == best_s &&
-                                  pv.dual_col >= 0 &&
-                                  pv.col_boundtype != best_col_boundtype;
-            // BOTH children of the partner disjunction must strictly tighten.
-            // A no-op child is what the candidate filter above guards against
-            // for the first stage: HighsDomain::changeBound accepts a
-            // non-tightening branching change, so a child that changes
-            // nothing still reads as progress and the same decision can be
-            // re-issued at every depth.
-            const bool primal_child_tightens =
-                same_var && (pv.col_boundtype == HighsBoundType::kUpper
-                                 ? localdom.col_upper_[pv.primal_col] >
-                                       pv.col_boundval + ftol
-                                 : localdom.col_lower_[pv.primal_col] <
-                                       pv.col_boundval - ftol);
-            const bool dual_child_tightens =
-                same_var && localdom.col_upper_[pv.dual_col] > ftol;
-            if (primal_child_tightens && dual_child_tightens &&
-                (three_way_mode < 2 || pv.violation > ftol)) {
-              currnode.compl3_primal_col = pv.primal_col;
-              currnode.compl3_dual_col = pv.dual_col;
-              currnode.compl3_primal_boundval = pv.col_boundval;
-              currnode.compl3_primal_boundtype = pv.col_boundtype;
-              currnode.compl3_primal_point = pv.col_value;
-              currnode.compl3_dual_point = pv.dual;
-              mipsolver.mipdata_->compl3_planned_.fetch_add(
-                  1, std::memory_order_relaxed);
-            }
-          }
-        }
       }
     }
   }
@@ -1914,101 +1843,6 @@ HighsSearch::NodeResult HighsSearch::branch() {
   return NodeResult::kBranched;
 }
 
-HighsSearch::Compl3Plan HighsSearch::takeCompl3Plan(NodeData& node) const {
-  Compl3Plan plan;
-  if (node.compl3_primal_col == -1) return plan;
-  plan.primal_col = node.compl3_primal_col;
-  plan.dual_col = node.compl3_dual_col;
-  plan.primal_boundval = node.compl3_primal_boundval;
-  plan.primal_point = node.compl3_primal_point;
-  plan.dual_point = node.compl3_dual_point;
-  plan.primal_boundtype = node.compl3_primal_boundtype;
-  // One-shot: this node has now spent its second stage.
-  node.compl3_primal_col = -1;
-  node.compl3_dual_col = -1;
-  return plan;
-}
-
-void HighsSearch::pushCompl3Stage2(const Compl3Plan& plan) {
-  if (!plan.active()) return;
-  assert(!nodestack.empty());
-  // The dual-zero fix that created this child has been propagated already, so
-  // re-validate: either side of the partner disjunction may have become a
-  // no-op, and installing a no-op branching decision is how the search loses
-  // its termination argument (see the candidate filter in branch()).
-  auto reject = [&](std::atomic<int64_t>& counter) {
-    counter.fetch_add(1, std::memory_order_relaxed);
-  };
-  if (localdom.infeasible()) {
-    reject(mipsolver.mipdata_->compl3_rej_infeas_);
-    return;
-  }
-  const double ftol = getFeasTol();
-  // The pin must lie strictly inside the current box.  Strictly INSIDE, not
-  // merely tightening, because HighsDomain::changeBound silently CLAMPS a
-  // branching bound that overshoots the opposite bound by up to feastol, and
-  // a clamped boundval no longer matches the branchingdecision the three
-  // backtrack paths assert against when the child is popped.
-  if (plan.primal_boundtype == HighsBoundType::kUpper) {
-    if (localdom.col_upper_[plan.primal_col] <= plan.primal_boundval + ftol ||
-        localdom.col_lower_[plan.primal_col] > plan.primal_boundval) {
-      reject(mipsolver.mipdata_->compl3_rej_primal_);
-      return;
-    }
-  } else {
-    if (localdom.col_lower_[plan.primal_col] >= plan.primal_boundval - ftol ||
-        localdom.col_upper_[plan.primal_col] < plan.primal_boundval) {
-      reject(mipsolver.mipdata_->compl3_rej_primal_);
-      return;
-    }
-  }
-  if (localdom.col_upper_[plan.dual_col] <= ftol) {
-    reject(mipsolver.mipdata_->compl3_rej_dual_);
-    return;
-  }
-
-  NodeData& child = nodestack.back();
-  // The child was pushed with opensubtrees == 2 and no branching decision, so
-  // it is an ordinary open node; turn it into a complementarity branch on the
-  // partner pair.  Its own second child (the dual-zero flip) is produced by
-  // the very same complFlip code path the 2-way scheme uses -- which is what
-  // keeps all three backtrack variants correct here for free.
-  child.branchingdecision.column = plan.primal_col;
-  child.branchingdecision.boundtype = plan.primal_boundtype;
-  child.branchingdecision.boundval = plan.primal_boundval;
-  child.branchingdecision.isRow = false;
-  child.branching_point = plan.primal_point;
-  child.compl_sibling_col = plan.dual_col;
-  child.compl_sibling_branching_point = plan.dual_point;
-  // The partner-priority hint (HBS_PARTNER_PRIORITY) is deliberately left at
-  // -1: this node HAS already consumed the partner, so pointing a grandchild
-  // back at the pair we just branched would be actively wrong.
-  child.compl_branched_pair = -1;
-  child.other_child_lb = child.lower_bound;
-  child.opensubtrees = 1;
-
-  // Copy everything the grandchild needs before emplace_back invalidates
-  // `child`.
-  const double childlb = child.lower_bound;
-  const double childest = child.estimate;
-  auto childBasis = child.nodeBasis;
-  const bool passStabilizer = orbitsValidInChildNode(child.branchingdecision);
-  auto childOrbits = passStabilizer ? child.stabilizerOrbits : nullptr;
-  const HighsDomainChange stage2chg = child.branchingdecision;
-
-  const HighsInt domchgPos = localdom.getDomainChangeStack().size();
-  localdom.changeBound(stage2chg);
-  // Mirrors branch(): no propagation here, the grandchild's evaluateNode does
-  // it -- so an immediately infeasible grandchild is pruned by the ordinary
-  // path and backtrack() flips this node to its dual-zero sibling as usual.
-  nodestack.emplace_back(childlb, childest, std::move(childBasis),
-                         std::move(childOrbits));
-  nodestack.back().domgchgStackPos = domchgPos;
-  nodestack.back().localCutStart = lp ? lp->numLocalCutRows() : 0;
-  if (lp) lp->flushDomain(localdom);
-  mipsolver.mipdata_->compl3_fired_.fetch_add(1, std::memory_order_relaxed);
-}
-
 bool HighsSearch::backtrack(bool recoverBasis) {
   if (nodestack.empty()) return false;
   assert(!nodestack.empty());
@@ -2075,14 +1909,6 @@ bool HighsSearch::backtrack(bool recoverBasis) {
         currnode.branchingdecision.boundval == currnode.branching_point;
     HighsInt domchgPos = localdom.getDomainChangeStack().size();
     const bool complFlip = currnode.compl_sibling_col != -1;
-    // 3-way complementarity branching (HBS_3WAY_BRANCH): if this node planned
-    // a second stage, take it now -- BEFORE the child is pushed, because
-    // emplace_back on nodestack invalidates the `currnode` reference.  Taking
-    // it consumes it, so a pruned child simply drops the plan.  A plan
-    // implies a complementarity sibling: branch() only ever records one
-    // together with compl_sibling_col.
-    assert(currnode.compl3_primal_col == -1 || complFlip);
-    const Compl3Plan compl3plan = takeCompl3Plan(currnode);
     if (complFlip) {
       // Complementarity branch: second child fixes the sibling (dual) variable.
       // Reset isRow: the dual side is always a column bound change even when the
@@ -2151,9 +1977,6 @@ bool HighsSearch::backtrack(bool recoverBasis) {
     lp->flushDomain(localdom);
     nodestack.back().domgchgStackPos = domchgPos;
     nodestack.back().localCutStart = lp ? lp->numLocalCutRows() : 0;
-    // Second stage of a 3-way branch: split the dual-zero child on the
-    // partner pair at once, no LP solve in between (no-op with the flag off).
-    pushCompl3Stage2(compl3plan);
     break;
   }
 
@@ -2236,12 +2059,6 @@ bool HighsSearch::backtrackPlunge(HighsNodeQueue& nodequeue) {
         currnode.branchingdecision.boundval == currnode.branching_point;
     double nodeScore;
     const bool complFlip = currnode.compl_sibling_col != -1;
-    // See backtrack(): capture the 3-way second stage before the child push.
-    // If the child is instead handed to the node queue below, the plan is
-    // simply dropped -- the queued node re-branches from scratch when it is
-    // installed, which is sound (it is an ordinary open node).
-    assert(currnode.compl3_primal_col == -1 || complFlip);
-    const Compl3Plan compl3plan = takeCompl3Plan(currnode);
     if (complFlip) {
       // Complementarity branch: second child fixes the sibling (dual) variable.
       // Reset isRow: the dual side is always a column bound change even when the
@@ -2372,7 +2189,6 @@ bool HighsSearch::backtrackPlunge(HighsNodeQueue& nodequeue) {
     lp->flushDomain(localdom);
     nodestack.back().domgchgStackPos = domchgPos;
     nodestack.back().localCutStart = lp ? lp->numLocalCutRows() : 0;
-    pushCompl3Stage2(compl3plan);
     break;
   }
 
@@ -2419,9 +2235,6 @@ bool HighsSearch::backtrackUntilDepth(HighsInt targetDepth) {
   bool fallbackbranch =
       currnode.branchingdecision.boundval == currnode.branching_point;
   const bool complFlip = currnode.compl_sibling_col != -1;
-  // See backtrack(): capture the 3-way second stage before the child push.
-  assert(currnode.compl3_primal_col == -1 || complFlip);
-  const Compl3Plan compl3plan = takeCompl3Plan(currnode);
   if (complFlip) {
     // Complementarity branch: the second child fixes the sibling (dual)
     // variable -- NEVER the integer-complement flip below, which would turn
@@ -2469,7 +2282,6 @@ bool HighsSearch::backtrackUntilDepth(HighsInt targetDepth) {
   lp->flushDomain(localdom);
   nodestack.back().domgchgStackPos = domchgPos;
   nodestack.back().localCutStart = lp ? lp->numLocalCutRows() : 0;
-  pushCompl3Stage2(compl3plan);
   if (nodestack.back().nodeBasis &&
       (HighsInt)nodestack.back().nodeBasis->row_status.size() ==
           lp->getLp().num_row_)

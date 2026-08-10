@@ -1621,22 +1621,6 @@ void HighsMipSolver::cleanupSolve() {
     for (HighsMipWorker& worker : mipdata_->workers)
       if (worker.sepa_ptr_) worker.sepa_ptr_->flushCutStats();
   }
-  // 3-way complementarity branching fire rate (HBS_3WAY_BRANCH).  Reported
-  // whenever the flag is set so a measurement run can separate "the rule
-  // never applied" from "the rule applied and did not pay".
-  if (!submip && std::getenv("HBS_3WAY_BRANCH")) {
-    const int64_t col = mipdata_->compl3_col_.load();
-    const int64_t planned = mipdata_->compl3_planned_.load();
-    const int64_t fired = mipdata_->compl3_fired_.load();
-    std::cout << "[3way] col-pair branches=" << col << "  planned=" << planned
-              << " (" << (col ? 100.0 * planned / col : 0.0)
-              << "%)  fired=" << fired << " ("
-              << (col ? 100.0 * fired / col : 0.0)
-              << "%)  2-way fallback=" << (col - fired)
-              << "  |  plan dropped: infeas=" << mipdata_->compl3_rej_infeas_.load()
-              << " primal-resolved=" << mipdata_->compl3_rej_primal_.load()
-              << " dual-resolved=" << mipdata_->compl3_rej_dual_.load() << "\n";
-  }
   if (!submip && std::getenv("HBS_CUTUSE_LOG")) {
     const HighsInt r = mipdata_->cutuse_rounds_.load();
     const HighsInt imp = mipdata_->cutuse_improving_.load();
