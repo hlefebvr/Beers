@@ -1225,7 +1225,6 @@ HighsSearch::NodeResult HighsSearch::branch() {
 
   assert(nodestack.back().opensubtrees == 2);
   nodestack.back().branchingdecision.column = -1;
-  nodestack.back().compl_branched_pair = -1;
   inbranching = true;
 
   HighsInt minrel = pseudocost.getMinReliable();
@@ -1554,30 +1553,6 @@ HighsSearch::NodeResult HighsSearch::branch() {
     const auto& sol = lp->getLpSolver().getSolution().col_value;
     if (!sol.empty()) {
       HighsInt best_s = -1, best_lam = -1;
-      // Flat pair index of the winning candidate when it is a COLUMN pair
-      // (-1 for row pairs): recorded on the node so the child's branching
-      // call can identify the parent's pair for the partner priority below.
-      HighsInt best_pair = -1;
-      // Partner-pair priority (HBS_PARTNER_PRIORITY, default off): the
-      // cheap approximation of 3-way complementarity branching.  Every
-      // bounded lower-level variable y carries an lb-pair and a ub-pair;
-      // the leaves of the sound 3-way disjunction {y=lb} u {y=ub} u {both
-      // lambdas 0} are reachable by branching one pair and then IMMEDIATELY
-      // branching its partner (same y, other side) in the child.  Mode 1
-      // boosts the partner's score by 4x; mode 2 picks it outright when it
-      // is a violated candidate.  Plunge-local: the parent nodestack entry
-      // carries which pair it branched on; nothing survives the plunge.
-      static const int partner_mode = [] {
-        const char* p = std::getenv("HBS_PARTNER_PRIORITY");
-        return p ? std::atoi(p) : 0;
-      }();
-      HighsInt partner_pair = -1;
-      if (partner_mode > 0) {
-        const NodeData* parent = getParentNodeData();
-        if (parent && parent->compl_branched_pair >= 0)
-          partner_pair = mipsolver.mipdata_->complPairPartner(
-              parent->compl_branched_pair);
-      }
       // Any pair that fails the leaf feasibility test (min(|s|,|lam|) >
       // feastol, see evaluateNode) MUST become a branching candidate, else
       // the node falls through to the all-columns-fixed pruning path below
@@ -1698,17 +1673,6 @@ HighsSearch::NodeResult HighsSearch::branch() {
         } else {
           score = std::fabs(pairval.primal) * std::fabs(pairval.dual);
         }
-        // Partner priority: the candidate has passed every gate above
-        // (violated, branchable, strictly tightening), so mode 2 picks it
-        // outright — an infinite score keeps the single argmax code path —
-        // and mode 1 quadruples its score.  partner_pair is -1 with the
-        // flag off, so this never fires then.
-        if (i == partner_pair) {
-          if (partner_mode >= 2)
-            score = kHighsInf;
-          else
-            score *= 4.0;
-        }
         if (score > best_score) {
           best_score = score;
           best_lam = pairval.dual_col;
@@ -1718,13 +1682,11 @@ HighsSearch::NodeResult HighsSearch::branch() {
           // was actually cut from.
           best_dual_point = pairval.dual;
           if (pairval.is_row) {
-            best_pair = -1;
             best_row = pairval.row;
             best_row_boundval = pairval.row_boundval;
             best_row_boundtype = pairval.row_boundtype;
             best_row_point = pairval.row_activity;
           } else {
-            best_pair = i;
             best_s = pairval.primal_col;
             // the branching POINT is the column value (pseudocost deltas are
             // boundval - point); the residual only scores the pair
@@ -1754,9 +1716,6 @@ HighsSearch::NodeResult HighsSearch::branch() {
         currnode.branching_point = best_primal_point;
         currnode.compl_sibling_col = best_lam;
         currnode.compl_sibling_branching_point = best_dual_point;
-        // Remember WHICH pair this node branched on so the child can find
-        // its partner (see partner_mode above); stays -1 for row pairs.
-        currnode.compl_branched_pair = best_pair;
         currnode.other_child_lb = childLb;
       }
     }

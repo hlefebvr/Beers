@@ -99,13 +99,6 @@ class HighsSearch {
     // update of the second child — branching_point would otherwise be 0.0
     // matching boundval, causing the observation to be skipped).
     double compl_sibling_branching_point;
-    // Flat index of the COLUMN complementarity pair branched at this node
-    // (-1 for integer, row-pair, or no branching).  Consumed by the
-    // partner-pair branching priority (HBS_PARTNER_PRIORITY) when the CHILD
-    // picks its own pair; deliberately NOT reset by the sibling flip in
-    // backtrack() — both children descend from the same pair.  Plunge-local
-    // by construction: it lives on the nodestack entry and dies with it.
-    HighsInt compl_branched_pair;
     uint8_t skipDepthCount;
     uint8_t opensubtrees;
     HighsInt localCutStart;
@@ -124,7 +117,6 @@ class HighsSearch {
           domgchgStackPos(-1),
           compl_sibling_col(-1),
           compl_sibling_branching_point(0.0),
-          compl_branched_pair(-1),
           skipDepthCount(0),
           opensubtrees(2),
           localCutStart(0) {}

@@ -3256,33 +3256,6 @@ void HighsMipSolverData::remapComplementarityPairs() {
                  (int)zero_set_changed);
 }
 
-void HighsMipSolverData::complPartnerRebuild() {
-  const auto& pairs = mipsolver.model_->bilevel_.pairs;
-  compl_partner_.assign(pairs.size(), -1);
-  if (pairs.empty()) return;
-  const HighsInt numCol = mipsolver.numCol();
-  // At most one lb-side and one ub-side pair per primal column may partner
-  // up.  A duplicate registration on either side (should not happen; the
-  // registrar emits one pair per (column, side)) poisons that slot so no
-  // ambiguous match is made.
-  std::vector<HighsInt> lb_pair(numCol, -1), ub_pair(numCol, -1);
-  for (size_t k = 0; k < pairs.size(); ++k) {
-    const auto& pair = pairs[k];
-    // no_branch pairs (derived dual-dual pairs) are excluded from branching
-    // candidate selection, so a priority that points at one would be dead
-    // weight at best; they never partner.
-    if (pair.no_branch) continue;
-    if (pair.first < 0 || pair.first >= numCol) continue;
-    HighsInt& slot = pair.at_upper ? ub_pair[pair.first] : lb_pair[pair.first];
-    slot = slot == -1 ? static_cast<HighsInt>(k) : HighsInt{-2};
-  }
-  for (HighsInt c = 0; c < numCol; ++c) {
-    if (lb_pair[c] < 0 || ub_pair[c] < 0) continue;
-    compl_partner_[lb_pair[c]] = ub_pair[c];
-    compl_partner_[ub_pair[c]] = lb_pair[c];
-  }
-}
-
 void HighsMipSolverData::runSetup() {
   const HighsLp& model = *mipsolver.model_;
 
@@ -3675,12 +3648,6 @@ void HighsMipSolverData::runSetup() {
                      ? ""
                      : "s");
   }
-
-  // Rebuild the pair partner map (HBS_PARTNER_PRIORITY): pairs are final
-  // here — the presolve remap already ran — and no tree worker exists yet,
-  // so this is the single-threaded point that keeps the map fresh across
-  // the initial solve and every restart round alike.
-  complPartnerRebuild();
 
   heuristics.setupIntCols();
 

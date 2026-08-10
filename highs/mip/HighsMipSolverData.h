@@ -732,30 +732,6 @@ struct HighsMipSolverData {
                                  mipsolver.model_->bilevel_.row_pairs.size());
   }
   // Partner map over the COLUMN pairs (flat pair indices [0, pairs.size())):
-  // compl_partner_[i] = j when pairs i and j share the same primal column
-  // `first` on OPPOSITE sides — the lb-pair and ub-pair of one bounded
-  // lower-level variable — and neither is no_branch (derived dual-dual
-  // pairs never partner); -1 otherwise.  Consumed by HighsSearch's
-  // partner-pair branching priority (HBS_PARTNER_PRIORITY): branching one
-  // pair and then its partner in the child reaches the same leaves as the
-  // sound 3-way disjunction {y=lb} u {y=ub} u {both lambdas 0}.
-  //
-  // Staleness: pair indices only change through a (re)presolve remap, and
-  // every such remap is followed by runSetup() — initial solve and each
-  // restart round — where the map is rebuilt before any tree worker runs.
-  // Between rebuilds it is strictly read-only, so concurrent search
-  // threads can read it without synchronization (same contract as the
-  // pair vector itself).
-  std::vector<HighsInt> compl_partner_;
-  void complPartnerRebuild();
-  // Partner of column pair `pairIdx`, or -1 (no partner / row pair index /
-  // out of range).
-  HighsInt complPairPartner(HighsInt pairIdx) const {
-    return pairIdx >= 0 &&
-                   pairIdx < static_cast<HighsInt>(compl_partner_.size())
-               ? compl_partner_[pairIdx]
-               : -1;
-  }
   // `clampdom`, when given, first clamps every value read out of `colvalue`
   // into that domain's column bounds, and the row activity into its row
   // bounds.  This is the complementarity analogue of what stock HiGHS does to
