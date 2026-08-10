@@ -1591,6 +1591,25 @@ void HighsComplementarityCuts::separateLpSolution(
       // activity of ~2e7 turns a 1e-10 coefficient into ~1e-3 -- three orders
       // above feastol.
       //
+      // ... but the compensation is a WEAKENING, so it is only worth paying
+      // when it is provably immaterial.  Compensate ONLY when the shift is
+      // itself <= feastol -- i.e. when it cannot move any feasibility verdict
+      // -- and otherwise KEEP the coefficient, which is both sound and exact.
+      // Trading a 1e-10 coefficient for a 3.2e-4 rhs shift (300x feastol,
+      // what this site did unconditionally before) is a bad deal; capping the
+      // shift at feastol makes the drop free.  Measured on
+      // general20-20-10-20-20-4 (seed 0, default settings): 19158 -> 19152
+      // compensations, largest shift 3.19e-4 -> 5.93e-7, i.e. 538x tighter
+      // for six extra retained coefficients out of 28047.
+      //
+      // Note this is deliberately NOT "always keep".  A retained 1e-10
+      // coefficient survives the normalization below as ~1e-10 and then
+      // fails the dynamism screen, which discards the WHOLE cut: on
+      // interdiction45-1 always-keep rejected 87649 of 87649 cuts that
+      // retained a tiny coefficient (total dynamism rejects 10680 -> 88163)
+      // and cut counts fell 67-77% corpus-wide.  Losing the inequality is a
+      // far worse trade than losing the 1e-10 term.
+      //
       // Box source matches the cut's validity scope, exactly as the ray
       // `range` derivation above does: the globalized build (global==true) is
       // pooled for the whole tree, so it uses the GLOBAL domain; the local
@@ -1612,7 +1631,7 @@ void HighsComplementarityCuts::separateLpSolution(
           // Exactly zero: nothing to compensate (and 0 * inf would be NaN).
           if (a == 0.0) continue;
           const double mx = a > 0 ? a * box_up[j] : a * box_lo[j];
-          if (std::abs(mx) < kHighsInf) {
+          if (std::abs(mx) <= feastol) {
             cut_rhs -= mx;
             continue;
           }

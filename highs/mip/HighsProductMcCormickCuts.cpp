@@ -174,10 +174,22 @@ void HighsProductMcCormickCuts::separateLpSolution(
         // node-local cut.  Dropping uncompensated is not covered by the
         // dynamism guard below, which bounds only the RETAINED coefficient
         // band, never (dropped coefficient x reachable value).
-        // No finite minimum in the needed direction -> KEEP the coefficient
-        // rather than dropping it uncompensated.
+        // The compensation is a WEAKENING, so it is only worth paying when it
+        // is provably immaterial: compensate ONLY when the shift is itself
+        // <= feastol, and otherwise KEEP the coefficient (sound AND exact).
+        // Same policy as HighsComplementarityCuts::buildCut -- see the long
+        // note there for why "always keep" is the wrong answer (a retained
+        // 1e-10 coefficient trips the dynamism screen below and costs the
+        // whole facet).  No finite minimum in the needed direction ->
+        // std::abs(mn) is inf, which fails the test, so the coefficient is
+        // kept rather than dropped uncompensated.
+        //
+        // This branch is unexercised on the measured corpus: every
+        // coefficient reaching it is exactly 0.0 and takes the fast path
+        // above, so this site performs zero compensations and zero keeps.
+        // It is kept consistent with the complementarity site regardless.
         const double mn = v > 0 ? v * clo[c] : v * cup[c];
-        if (std::abs(mn) < kHighsInf) {
+        if (std::abs(mn) <= feastol) {
           rhs -= mn;
           continue;
         }
