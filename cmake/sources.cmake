@@ -512,6 +512,7 @@ set(highs_headers
     mip/HighsCutGeneration.h
     mip/HighsCutPool.h
     mip/HighsCutSafety.h
+    mip/HighsCutSense.h
     mip/HighsDebugSol.h
     mip/HighsDomain.h
     mip/HighsDomainChange.h
