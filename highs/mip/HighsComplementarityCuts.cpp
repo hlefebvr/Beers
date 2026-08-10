@@ -1575,13 +1575,50 @@ void HighsComplementarityCuts::separateLpSolution(
       }
 
       // Collect nonzeros.
+      //
+      // The cut being assembled here is in the a'x >= cut_rhs form (kGe --
+      // see the addCut/addLocalCut/poolGlobalCut sinks below, and the
+      // violation test further down, which fires on a'x < cut_rhs).  So
+      // dropping a term a_j*x_j is sound only after weakening the rhs by that
+      // term's MAXIMUM over a box valid wherever the cut applies:
+      //   sum_{i!=j} a_i x_i = a'x - a_j x_j >= cut_rhs - max_box(a_j x_j).
+      // (Note the GE sense flips this relative to HighsSdProjectedCuts, whose
+      // cuts are in the <= form and therefore subtract the MINIMUM.)
+      //
+      // Without the compensation the drop is unsound: the post-normalization
+      // dynamism guard below bounds only the RETAINED coefficient band, never
+      // (dropped coefficient x reachable value), and on these instances a row
+      // activity of ~2e7 turns a 1e-10 coefficient into ~1e-3 -- three orders
+      // above feastol.
+      //
+      // Box source matches the cut's validity scope, exactly as the ray
+      // `range` derivation above does: the globalized build (global==true) is
+      // pooled for the whole tree, so it uses the GLOBAL domain; the local
+      // build (global==false) is valid only against the LP's own bounds,
+      // which at the root ARE the global bounds and at an interior node are
+      // the node's (that build's only sinks are the root pool and
+      // addLocalCut).
+      // No finite maximum in the needed direction -> KEEP the coefficient
+      // rather than dropping it uncompensated.
+      const std::vector<double>& box_lo =
+          global ? gdom.col_lower_ : model_lp.col_lower_;
+      const std::vector<double>& box_up =
+          global ? gdom.col_upper_ : model_lp.col_upper_;
       out.inds.clear();
       out.vals.clear();
       for (HighsInt j = 0; j < numCol; ++j) {
-        if (std::abs(cut_coeff[j]) > 1e-10) {
-          out.inds.push_back(j);
-          out.vals.push_back(cut_coeff[j]);
+        const double a = cut_coeff[j];
+        if (std::abs(a) <= 1e-10) {
+          // Exactly zero: nothing to compensate (and 0 * inf would be NaN).
+          if (a == 0.0) continue;
+          const double mx = a > 0 ? a * box_up[j] : a * box_lo[j];
+          if (std::abs(mx) < kHighsInf) {
+            cut_rhs -= mx;
+            continue;
+          }
         }
+        out.inds.push_back(j);
+        out.vals.push_back(a);
       }
       if (out.inds.empty()) {
         if (cdiag.enabled) ++cdiag.f_empty;

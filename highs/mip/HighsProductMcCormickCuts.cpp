@@ -162,7 +162,26 @@ void HighsProductMcCormickCuts::separateLpSolution(
     cut_vals.clear();
     double maxc = 0.0, minc = kHighsInf;
     for (const auto& [c, v] : coeff) {
-      if (std::abs(v) <= 1e-11) continue;
+      if (std::abs(v) <= 1e-11) {
+        // Exactly zero: nothing to compensate (and 0 * inf would be NaN).
+        if (v == 0.0) continue;
+        // The facet is in the <= form (a'x <= rhs, see above), so dropping a
+        // term v*x_c is sound only after weakening the rhs by that term's
+        // MINIMUM over a box valid wherever the cut applies:
+        //   sum_{i!=c} a_i x_i = a'x - v*x_c <= rhs - min_box(v*x_c).
+        // The box is [clo, cup] = the GLOBAL domain (see its declaration
+        // above), which is valid at BOTH sinks -- the root pool and the
+        // node-local cut.  Dropping uncompensated is not covered by the
+        // dynamism guard below, which bounds only the RETAINED coefficient
+        // band, never (dropped coefficient x reachable value).
+        // No finite minimum in the needed direction -> KEEP the coefficient
+        // rather than dropping it uncompensated.
+        const double mn = v > 0 ? v * clo[c] : v * cup[c];
+        if (std::abs(mn) < kHighsInf) {
+          rhs -= mn;
+          continue;
+        }
+      }
       cut_inds.push_back(c);
       cut_vals.push_back(v);
       maxc = std::max(maxc, std::abs(v));
