@@ -757,24 +757,29 @@ void HighsComplementarityCuts::separateLpSolution(
               return a.violation > b.violation;
             });
 
-  // Pool a globally valid cut (a'x >= rhs; the pool stores a'x <= rhs).
-  std::vector<HighsInt> pool_inds;
-  std::vector<double> pool_vals;
-  auto addGlobalCutToPool = [&](const std::vector<HighsInt>& inds,
-                                const std::vector<double>& vals, double rhs) {
-    pool_inds = inds;
-    pool_vals = vals;
-    for (double& v : pool_vals) v = -v;
-    cutpool.addCut(mip, pool_inds.data(), pool_vals.data(),
-                   static_cast<HighsInt>(pool_inds.size()), -rhs,
+  // Pool a globally valid cut held in the buffer's canonical a'x >= rhs
+  // form.  The pool normalizes to its own storage form; nothing is negated
+  // here.  addCut reorders its arguments in place, hence the non-const refs.
+  auto addGlobalCutToPool = [&](std::vector<HighsInt>& inds,
+                                std::vector<double>& vals, double rhs) {
+    cutpool.addCut(mip, inds.data(), vals.data(),
+                   static_cast<HighsInt>(inds.size()), rhs,
+                   HighsCutSense::kGe,
                    /*integral=*/false, /*propagate=*/false,
                    /*extractCliques=*/false);
     ++gstats.pooled;
   };
   // Phase-aware sink: while probing, cuts wait in the buffer so that NOTHING
   // reaches the pool before the margin-death regime is known (see header).
+  // Callers state the sense they derived; the buffer's canonical form is
+  // a'x >= rhs, so a kLe cut is normalized here, once, on the way in.
   auto poolGlobalCut = [&](std::vector<HighsInt> inds,
-                           std::vector<double> vals, double rhs) {
+                           std::vector<double> vals, double rhs,
+                           HighsCutSense sense) {
+    if (sense == HighsCutSense::kLe) {
+      for (double& v : vals) v = -v;
+      rhs = -rhs;
+    }
     switch (mip.mipdata_->globalize_phase_.load(std::memory_order_relaxed)) {
       case 0:  // probing: hold in this worker's buffer until the regime is known
         gbuf_inds_.push_back(std::move(inds));
@@ -967,17 +972,18 @@ void HighsComplementarityCuts::separateLpSolution(
       // TLs) where they don't.  So BPC pooling follows the same regime
       // decision: route through the phase-aware sink (buffer while
       // probing, pool when healthy, drop when disabled).  The sink takes
-      // cuts as a'x >= rhs and negates, so pass the negated <= form.  With
-      // globalization disabled entirely there is no regime signal and the
-      // cut is pooled directly (explicit override).
+      // cuts in whatever sense the caller derived.  With globalization
+      // disabled entirely there is no regime signal and the cut is pooled
+      // directly (explicit override).  Either way the cut is the a'x <= rhs
+      // form derived above.
       if (globalizeNodeCuts() == 0) {
         cutpool.addCut(mip, bpc_inds.data(), bpc_vals.data(),
                        static_cast<HighsInt>(bpc_inds.size()), bpc_rhs,
+                       HighsCutSense::kLe,
                        /*integral=*/false, /*propagate=*/false,
                        /*extractCliques=*/false);
       } else {
-        for (double& v : bpc_vals) v = -v;
-        poolGlobalCut(bpc_inds, bpc_vals, -bpc_rhs);
+        poolGlobalCut(bpc_inds, bpc_vals, bpc_rhs, HighsCutSense::kLe);
       }
       ++gstats.bpc;
     }
@@ -1760,7 +1766,7 @@ void HighsComplementarityCuts::separateLpSolution(
     // Mode 1 pools every built global variant immediately; mode 2 defers to
     // the node-cut selection below and pools only accepted candidates.
     if (have_gcut && globalizeNodeCuts() == 1)
-      poolGlobalCut(gcut.inds, gcut.vals, gcut.rhs);
+      poolGlobalCut(gcut.inds, gcut.vals, gcut.rhs, HighsCutSense::kGe);
 
     // Tilt configurations.  The α (s̄-side) tilt is applied per the far-bound
     // guard.  The β (λ̄-side) tilt always sacrifices tiltLambdaFraction of
@@ -1838,14 +1844,14 @@ void HighsComplementarityCuts::separateLpSolution(
     }
 
     if (atRoot) {
-      // Intersection cut is a'x >= rhs; cut pool stores as a'x <= rhs.
-      // Negate to get -a'x <= -rhs (equivalent).  The pool's own separation
-      // performs efficacy-based selection among the stored cuts.
+      // Intersection cut is a'x >= rhs; the pool normalizes to its own
+      // <= storage form.  The pool's own separation performs efficacy-based
+      // selection among the stored cuts.
       cut_inds = win.inds;
       cut_vals = win.vals;
-      for (double& v : cut_vals) v = -v;
       cutpool.addCut(mip, cut_inds.data(), cut_vals.data(),
-                     static_cast<HighsInt>(cut_inds.size()), -win.rhs,
+                     static_cast<HighsInt>(cut_inds.size()), win.rhs,
+                     HighsCutSense::kGe,
                      /*integral=*/false, /*propagate=*/false,
                      /*extractCliques=*/false);
       ++cutsAdded;
@@ -1898,11 +1904,12 @@ void HighsComplementarityCuts::separateLpSolution(
 
       lpRelaxation.addLocalCut(cand.inds.data(), cand.vals.data(),
                                static_cast<HighsInt>(cand.inds.size()),
-                               cand.rhs);
+                               cand.rhs, HighsCutSense::kGe);
       ++cutsAdded;
       // Accepted candidate: pool its globally valid variant (mode 2).
       if (!cand.ginds.empty())
-        poolGlobalCut(cand.ginds, cand.gvals, cand.grhs);
+        poolGlobalCut(cand.ginds, cand.gvals, cand.grhs,
+                      HighsCutSense::kGe);
       std::fill(dense.begin(), dense.end(), 0.0);
       for (size_t i = 0; i < cand.inds.size(); ++i)
         dense[cand.inds[i]] = cand.vals[i];

@@ -1173,6 +1173,7 @@ bool HighsCutGeneration::generateCut(HighsTransformedLp& transLp,
   // tolerance, add it to the cutpool
   HighsInt cutindex = cutpool.addCut(lpRelaxation.getMipSolver(), inds_.data(),
                                      vals_.data(), inds_.size(), rhs_,
+                                     HighsCutSense::kLe,
                                      integralSupport && integralCoefficients);
 
   // only return true if cut was accepted by the cutpool, i.e. not a duplicate
@@ -1267,7 +1268,8 @@ bool HighsCutGeneration::generateConflict(const HighsDomain& localdomain,
 
   HighsInt cutindex = cutpool.addCut(lpRelaxation.getMipSolver(),
                                      proofinds.data(), proofvals.data(), rowlen,
-                                     proofrhs, cutintegral, true, true, true);
+                                     proofrhs, HighsCutSense::kLe, cutintegral,
+                                     true, true, true);
 
   // only return true if cut was accepted by the cutpool, i.e. not a duplicate
   // of a cut already in the pool
@@ -1325,6 +1327,7 @@ bool HighsCutGeneration::finalizeAndAddCut(const HighsDomain& globaldom,
   // tolerance, add it to the cutpool
   HighsInt cutindex = cutpool.addCut(lpRelaxation.getMipSolver(), inds_.data(),
                                      vals_.data(), inds_.size(), rhs_,
+                                     HighsCutSense::kLe,
                                      integralSupport && integralCoefficients);
 
   // only return true if cut was accepted by the cutpool, i.e. not a duplicate

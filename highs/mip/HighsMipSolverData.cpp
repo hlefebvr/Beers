@@ -5788,6 +5788,7 @@ void HighsMipSolverData::seedCutPool() {
     if (len != static_cast<HighsInt>(inds.size())) ++coeff_dropped;
 
     getCutPool().addCut(mipsolver, inds.data(), vals.data(), len, double(rhs),
+                        HighsCutSense::kLe,
                         /*integral=*/false, /*propagate=*/false,
                         /*extractCliques=*/false);
     ++kept;

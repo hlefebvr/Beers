@@ -1701,8 +1701,8 @@ void HighsCliqueTable::separateCliques(const HighsMipSolver& mipsolver,
 
     rhs = std::floor(rhs + 0.5);
 
-    cutpool.addCut(mipsolver, inds.data(), vals.data(), inds.size(), rhs, true,
-                   false, false);
+    cutpool.addCut(mipsolver, inds.data(), vals.data(), inds.size(), rhs,
+                   HighsCutSense::kLe, true, false, false);
   }
 
   localNumNeighbourhoodQueries += data.numNeighbourhoodQueries;

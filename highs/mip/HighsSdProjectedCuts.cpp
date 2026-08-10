@@ -507,9 +507,11 @@ void HighsSdProjectedCuts::separateLpSolution(
     return !p || std::atoi(p) != 0;
   }();
   auto pushGlobalFact = [&](std::vector<HighsInt>& inds,
-                            std::vector<double>& vals, double rhs) {
+                            std::vector<double>& vals, double rhs,
+                            HighsCutSense sense) {
     if (!obbt_push || inds.empty()) return;
     cutpool.addCut(mip, inds.data(), vals.data(), (HighsInt)inds.size(), rhs,
+                   sense,
                    /*integral=*/false, /*propagate=*/true,
                    /*extractCliques=*/false);
   };
@@ -520,14 +522,13 @@ void HighsSdProjectedCuts::separateLpSolution(
     if (std::abs(ub) >= kHighsInf) return;
     std::vector<HighsInt> ii(lk.expr_index);
     std::vector<double> vv(lk.expr_value);
-    pushGlobalFact(ii, vv, ub - lk.expr_shift);
+    pushGlobalFact(ii, vv, ub - lk.expr_shift, HighsCutSense::kLe);
   };
   auto pushLinkExprLb = [&](const HighsLp::HighsSdLink& lk, double lb) {
     if (std::abs(lb) >= kHighsInf) return;
     std::vector<HighsInt> ii(lk.expr_index);
     std::vector<double> vv(lk.expr_value);
-    for (double& v : vv) v = -v;
-    pushGlobalFact(ii, vv, -(lb - lk.expr_shift));
+    pushGlobalFact(ii, vv, lb - lk.expr_shift, HighsCutSense::kGe);
   };
   // lambda-space bound b on u = u_scale*z[u_col] + u_shift, rewritten as a
   // single-column cut on z (propagate=true makes it an effective bound).
@@ -535,8 +536,9 @@ void HighsSdProjectedCuts::separateLpSolution(
                             bool upper) {
     if (std::abs(b) >= kHighsInf || lk.u_scale == 0.0) return;
     std::vector<HighsInt> ii{lk.u_col};
-    std::vector<double> vv{upper ? lk.u_scale : -lk.u_scale};
-    pushGlobalFact(ii, vv, upper ? b - lk.u_shift : -(b - lk.u_shift));
+    std::vector<double> vv{lk.u_scale};
+    pushGlobalFact(ii, vv, b - lk.u_shift,
+                   upper ? HighsCutSense::kLe : HighsCutSense::kGe);
   };
 
   // Three channels, three independent aggregated cuts -- three PARTITIONS
@@ -1050,6 +1052,7 @@ void HighsSdProjectedCuts::separateLpSolution(
     const HighsInt cut_idx =
         cutpool.addCut(mip, inds.data(), vals.data(),
                        static_cast<HighsInt>(inds.size()), rhs,
+                       HighsCutSense::kLe,
                        /*integral=*/false, /*propagate=*/false,
                        /*extractCliques=*/false);
     if (provisional && cut_idx >= 0 && !mip.mipdata_->parallelLockActive()) {
@@ -1065,10 +1068,10 @@ void HighsSdProjectedCuts::separateLpSolution(
     ++mip.mipdata_->sd_cuts_since_gain_;
   } else {
     // (inds, vals, rhs) is the a'v <= rhs form derived above -- the same
-    // convention HighsCutPool::addCut takes at the root.  addLocalCut takes
-    // the OPPOSITE (>=) convention, so go through addLocalCutLe.
-    lpRelaxation.addLocalCutLe(inds.data(), vals.data(),
-                               static_cast<HighsInt>(inds.size()), rhs);
+    // form handed to the pool at the root.
+    lpRelaxation.addLocalCut(inds.data(), vals.data(),
+                             static_cast<HighsInt>(inds.size()), rhs,
+                             HighsCutSense::kLe);
     ++sdstats.node_cuts;
     if (mip.submip) ++sdstats.submip_cuts;
     ++mip.mipdata_->sd_cuts_since_gain_;

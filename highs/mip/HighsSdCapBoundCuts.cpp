@@ -167,10 +167,10 @@ void HighsSdCapBoundCuts::separateLpSolution(HighsLpRelaxation& lpRelaxation,
       continue;
     }
 
-    // u - h + m_new*y >= 0  ->  pool form a'x <= rhs:  -u + h - m_new*y <= 0
+    // u - h + m_new*y >= 0
     HighsInt inds[3] = {lk.u_col, lk.h_col, lk.y_col};
-    double vals[3] = {-1.0, 1.0, -m_new};
-    cutpool.addCut(mipsolver, inds, vals, 3, 0.0,
+    double vals[3] = {1.0, -1.0, m_new};
+    cutpool.addCut(mipsolver, inds, vals, 3, 0.0, HighsCutSense::kGe,
                    /*integral=*/false, /*propagate=*/false,
                    /*extractCliques=*/false);
     emitted_M_[i] = m_new;

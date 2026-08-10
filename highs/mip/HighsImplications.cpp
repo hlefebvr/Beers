@@ -738,8 +738,8 @@ void HighsImplications::separateImpliedBounds(
       if (infeas) {
         vals[0] = 1.0;
         inds[0] = col;
-        cutpool.addCut(mipsolver, inds.data(), vals.data(), 1, 0.0, false, true,
-                       false);
+        cutpool.addCut(mipsolver, inds.data(), vals.data(), 1, 0.0,
+                       HighsCutSense::kLe, false, true, false);
         continue;
       }
 
@@ -775,6 +775,7 @@ void HighsImplications::separateImpliedBounds(
         if (viol > feastol) {
           // printf("added implied bound cut to pool\n");
           cutpool.addCut(mipsolver, inds.data(), vals.data(), 2, rhs,
+                         HighsCutSense::kLe,
                          !mipsolver.isColContinuous(implics[i].column), false,
                          false, false);
         }
@@ -789,8 +790,8 @@ void HighsImplications::separateImpliedBounds(
       if (infeas) {
         vals[0] = -1.0;
         inds[0] = col;
-        cutpool.addCut(mipsolver, inds.data(), vals.data(), 1, -1.0, false,
-                       true, false);
+        cutpool.addCut(mipsolver, inds.data(), vals.data(), 1, -1.0,
+                       HighsCutSense::kLe, false, true, false);
         continue;
       }
 
@@ -825,6 +826,7 @@ void HighsImplications::separateImpliedBounds(
         if (viol > feastol) {
           // printf("added implied bound cut to pool\n");
           cutpool.addCut(mipsolver, inds.data(), vals.data(), 2, rhs,
+                         HighsCutSense::kLe,
                          !mipsolver.isColContinuous(implics[i].column), false,
                          false, false);
         }
