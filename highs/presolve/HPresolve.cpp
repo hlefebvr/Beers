@@ -136,42 +136,6 @@ double complFbbtBudget() {
   return v;
 }
 
-// Narrow the complementarity MEMBER protection: when set, members may RECORD
-// primal implied column bounds (implColLower/implColUpper) like any other
-// column.  Default OFF = the historic blanket block in changeImplCol*.
-//
-// Rationale (audit in the commit message): the recording block is a defence
-// against downstream CONSUMERS, not against the bounds being invalid -- an
-// implied bound derived by row-activity arithmetic is a valid inequality for
-// the relaxation, hence a fortiori for the complementarity problem
-// (checkUpdateColImpliedBounds already refuses the dual-implied row side
-// under complementarity, so member implied bounds are purely primal).  Every
-// UNSAFE consumer either has its own isComplMember guard or is switched off
-// wholesale by hasComplementarity(); the one exception,
-// modifyImpliedRowDualBound in colPresolve, is guarded here (see
-// isLowerImpliedForDual / isUpperImpliedForDual).
-bool memberImplBounds() {
-  static bool v = [] {
-    const char* p = std::getenv("HBS_MEMBER_IMPLBOUNDS");
-    return p != nullptr && std::atoi(p) != 0;
-  }();
-  return v;
-}
-
-// Evidence counters for the flag above (HBS_MEMBER_IMPLBOUNDS_TRACE=1 dumps
-// them to stderr at the end of presolve).  Without them the flag's effect is
-// invisible when it happens to change nothing: these separate "recorded
-// nothing" from "recorded plenty that nobody consumed".
-bool memberImplBoundsTrace() {
-  static bool v = std::getenv("HBS_MEMBER_IMPLBOUNDS_TRACE") != nullptr;
-  return v;
-}
-struct MemberImplBoundStats {
-  int64_t recorded = 0;   // finite implied bounds stored on a member column
-  int64_t promoted = 0;   // of those, promoted to a HARD bound in prepareProbing
-};
-MemberImplBoundStats memberImplBoundStats;
-
 // Per-fixing evidence log (stderr, original model indices via the postsolve
 // stack) for the complementarity tighten rules; acceptance tooling for the
 // scratch-FBBT certificates.
@@ -397,21 +361,31 @@ bool HPresolve::isImpliedFree(HighsInt col) const {
 
 // "Bound redundant" for DUAL consumers.  isLowerImplied/isUpperImplied answer
 // a primal question ("is the column bound implied by the rows?"), but
-// modifyImpliedRowDualBound turns the answer into a statement about the sign
-// of a ROW DUAL by LP complementary slackness -- a dual reduction, unsound
+// modifyImpliedRowDualBound turns the answer into a statement about the SIGN
+// OF A ROW DUAL by LP complementary slackness -- a dual reduction, unsound
 // while complementarity is enforced by branching rather than by the LP (see
-// hasComplementarity()).  Under HBS_MEMBER_IMPLBOUNDS a member now carries a
-// recorded implied bound, so these two accessors deliberately ignore it and
-// reproduce the blanket-block answer (only a genuinely infinite hard bound is
-// redundant).  Non-members, and the flag-off build, are unaffected.
+// hasComplementarity()).  A complementarity MEMBER must therefore never be
+// reported redundant on the strength of a recorded implied bound; only a
+// genuinely infinite hard bound counts.
+//
+// KEEP THIS GUARD EXPLICIT.  Today it is equivalent to the plain predicates,
+// because changeImplColLower/changeImplColUpper refuse to record anything for
+// a member, so implColLower/implColUpper stay at -+inf and isLower/
+// isUpperImplied already reduce to the infinite-hard-bound test.  That
+// equivalence is a consequence of the blanket recording block, not of
+// anything modifyImpliedRowDualBound does: the moment a future change lets a
+// member carry an implied bound (as HBS_MEMBER_IMPLBOUNDS did, removed after
+// measuring), the plain predicates would silently license an unsound dual
+// reduction here.  The exclusion is the soundness statement; the blanket
+// block is merely why it currently costs nothing.
 bool HPresolve::isLowerImpliedForDual(HighsInt col) const {
-  if (memberImplBounds() && hasComplementarity() && isComplMember(col))
+  if (hasComplementarity() && isComplMember(col))
     return model->col_lower_[col] == -kHighsInf;
   return isLowerImplied(col);
 }
 
 bool HPresolve::isUpperImpliedForDual(HighsInt col) const {
-  if (memberImplBounds() && hasComplementarity() && isComplMember(col))
+  if (hasComplementarity() && isComplMember(col))
     return model->col_upper_[col] == kHighsInf;
   return isUpperImplied(col);
 }
@@ -1806,19 +1780,13 @@ HPresolve::Result HPresolve::prepareProbing(
   // columns since it may allow stronger dual presolve and more aggregations
   double hugeBound = primal_feastol / kHighsTiny;
   for (HighsInt i = 0; i != model->num_col_; ++i) {
-    const bool trace =
-        memberImplBoundsTrace() && hasComplementarity() && isComplMember(i);
     if (std::abs(implColLower[i]) <= hugeBound &&
-        implColLower[i] > model->col_lower_[i]) {
-      if (trace) ++memberImplBoundStats.promoted;
+        implColLower[i] > model->col_lower_[i])
       HPRESOLVE_CHECKED_CALL(changeColLower(i, implColLower[i]));
-    }
 
     if (std::abs(implColUpper[i]) <= hugeBound &&
-        implColUpper[i] < model->col_upper_[i]) {
-      if (trace) ++memberImplBoundStats.promoted;
+        implColUpper[i] < model->col_upper_[i])
       HPRESOLVE_CHECKED_CALL(changeColUpper(i, implColUpper[i]));
-    }
   }
 
   // prepare for domain propagation
@@ -2624,13 +2592,7 @@ void HPresolve::changeImplColUpper(HighsInt col, double newUpper,
   // the member as implied-free / push its bound, ultimately fixing it or
   // collapsing the (KKT) row it lives in. Member bounds are managed only by
   // complementarityBoundTighten. See hasComplementarity().
-  // HBS_MEMBER_IMPLBOUNDS=1 narrows this to the unsafe consumers only (see
-  // memberImplBounds()): the bound itself is a valid primal inequality, so it
-  // is recorded and the consumers that would misuse it keep their own guards.
-  if (hasComplementarity() && isComplMember(col) && !memberImplBounds()) return;
-  if (memberImplBoundsTrace() && hasComplementarity() && isComplMember(col) &&
-      newUpper < kHighsInf)
-    ++memberImplBoundStats.recorded;
+  if (hasComplementarity() && isComplMember(col)) return;
   double oldImplUpper = implColUpper[col];
   HighsInt oldUpperSource = colUpperSource[col];
   if (oldImplUpper >= model->col_upper_[col] - primal_feastol &&
@@ -2676,12 +2638,8 @@ void HPresolve::changeImplColUpper(HighsInt col, double newUpper,
 void HPresolve::changeImplColLower(HighsInt col, double newLower,
                                    HighsInt originRow) {
   // See changeImplColUpper: never record implied bounds for a complementarity
-  // member (they can be invalid under complementarity and drive it empty/fixed)
-  // unless HBS_MEMBER_IMPLBOUNDS narrows the block -- see changeImplColUpper.
-  if (hasComplementarity() && isComplMember(col) && !memberImplBounds()) return;
-  if (memberImplBoundsTrace() && hasComplementarity() && isComplMember(col) &&
-      newLower > -kHighsInf)
-    ++memberImplBoundStats.recorded;
+  // member (they can be invalid under complementarity and drive it empty/fixed).
+  if (hasComplementarity() && isComplMember(col)) return;
   double oldImplLower = implColLower[col];
   HighsInt oldLowerSource = colLowerSource[col];
   if (oldImplLower <= model->col_lower_[col] + primal_feastol &&
@@ -8015,13 +7973,6 @@ HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
     highsLogUser(options->log_options, HighsLogType::kInfo,
                  "\nPresolve is switched off\n");
   }
-
-  if (memberImplBoundsTrace())
-    fprintf(stderr,
-            "[member-implbounds] enabled=%d recorded=%lld promoted-to-hard=%lld\n",
-            memberImplBounds() ? 1 : 0,
-            (long long)memberImplBoundStats.recorded,
-            (long long)memberImplBoundStats.promoted);
 
   return presolveReturn();
 }
