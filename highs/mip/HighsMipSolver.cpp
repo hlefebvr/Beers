@@ -1823,6 +1823,11 @@ void HighsMipSolver::cleanupSolve() {
   else
     feasible = false;
 
+  // Cleared before the check below so the values can never be stale from an
+  // earlier cleanupSolve on this object -- they now feed the model status,
+  // not just a log line.
+  complementarity_num_violated_ = 0;
+  complementarity_violation_ = 0.0;
   // Verify the original-space solution against the ORIGINAL model's
   // complementarity pairs (column- and row-based).  The search checks pairs
   // in the presolved space; a violation here means a presolve reduction or
@@ -1925,6 +1930,24 @@ void HighsMipSolver::cleanupSolve() {
                    (int)num_viol_product, ctol, max_viol_product);
   }
 
+  // Complementarity belongs in the FINAL feasibility verdict, not just in a
+  // warning.  The search-time gate (HighsMipSolver::solutionFeasible) already
+  // refuses to accept an incumbent whose complementarity violation exceeds
+  // mip_feasibility_tolerance; a solution that fails the same test in the
+  // ORIGINAL space is not feasible for the bilevel model, so it must not be
+  // reported as kOptimal.  The failure mode is a lost pair (presolve
+  // reduction or pair remapping), i.e. a solver defect on this instance, and
+  // the model itself is NOT known to be infeasible -- so the status is
+  // kSolveError ("Solve error"), not kInfeasible, which would be a different
+  // lie.  (No new HighsModelStatus value: the enum is int-cast through the
+  // C/C#/Python bindings and must only grow at the end, alongside kMax.)
+  bool complementarity_failed = false;
+  if (havesolution && complementarity_violation_ >
+                          options_mip_->mip_feasibility_tolerance) {
+    complementarity_failed = true;
+    feasible = false;
+  }
+
   dual_bound_ = mipdata_->lower_bound;
   if (mipdata_->objectiveFunction.isIntegral()) {
     double rounded_lower_bound =
@@ -1951,8 +1974,15 @@ void HighsMipSolver::cleanupSolve() {
       modelstatus_ == HighsModelStatus::kInfeasible) {
     if (feasible && havesolution)
       modelstatus_ = HighsModelStatus::kOptimal;
+    else if (complementarity_failed)
+      modelstatus_ = HighsModelStatus::kSolveError;
     else
       modelstatus_ = HighsModelStatus::kInfeasible;
+  } else if (complementarity_failed &&
+             modelstatus_ == HighsModelStatus::kOptimal) {
+    // A status set earlier in the solve must not survive as kOptimal when the
+    // solution we are about to report violates complementarity.
+    modelstatus_ = HighsModelStatus::kSolveError;
   }
 
   profiling_->stop(kPostsolveTime);

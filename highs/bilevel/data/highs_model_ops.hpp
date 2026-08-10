@@ -764,7 +764,20 @@ namespace highs::bilevel
           start.value_valid = true;
           m.setSolution(start);
         }
-      hgs_check(m.run(), "optimize");
+      const HighsStatus rc = m.run();
+      // kSolveError is a DIAGNOSED outcome, not an opaque failure: the MIP
+      // solver sets it when the solution it would otherwise have reported as
+      // optimal violates a complementarity pair of the original model (see
+      // HighsMipSolver::cleanupSolve).  highsStatusFromHighsModelStatus maps
+      // every *Error model status to HighsStatus::kError, so letting
+      // hgs_check throw here would replace the solver's own verdict with
+      // "HiGHS returned an error status" and skip the solving report
+      // entirely.  Let it through instead: hgs_status turns kSolveError into
+      // MIPSolverExitCode::NUMERIC, which the solver renders as "Numerical
+      // trouble".  Every other error status still throws.
+      if (const_cast<Highs&>(m).getModelStatus() == HighsModelStatus::kSolveError)
+        return;
+      hgs_check(rc, "optimize");
     }
 
     inline MIPSolverExitCode hgs_status(const Highs& m)
