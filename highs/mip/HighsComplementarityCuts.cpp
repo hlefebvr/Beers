@@ -91,12 +91,21 @@
  *    only for widened entities); the reference optimum sits at row
  *    activity -2.0e7, so the dropped ray carried 3.18 of the 2.68 margin
  *    and the pooled "global" cut cut off the true optimum.
- * Hence rayStep's `range` parameter is passed for EVERY rayed entity of a
- * build whose cut is pooled globally (the shifted-apex build, and the root
- * build whose bounds are the global bounds).  Interior-node LOCAL cuts keep
- * the legacy margin-relative floors: they are deleted on backtrack and
- * their excursion is bounded by the node geometry (a tolerance heuristic,
- * like all cut-generation numerics).
+ *  - general20-20-10-20-20-4 again, this time the INTERIOR-NODE local build
+ *    (-X, HBS_LAMBDA_COMPL_FBBT=1): the same <= row, node bounds [-inf, 0],
+ *    nonbasic at 0 with s-rate 1.5625e-7 against eps_s = 2.807e-7.  Its ray
+ *    was dropped by the then-exempt legacy local rule while the reference
+ *    optimum sits 2.036e7 along it, losing 3.18 of a 2.81 margin, and the
+ *    node-local cut excluded the optimum from a node that still contained
+ *    it (Optimal -197.361653272 vs the true -201.513513514).
+ * Hence rayStep's `range` is required for EVERY rayed entity of EVERY build.
+ * Interior-node local cuts are NOT exempt: they are deleted on backtrack,
+ * but inside their own subtree they must hold at every complementarity-
+ * feasible point of the node, and "the node geometry bounds the excursion"
+ * is false as soon as the entity's node-local range is large or infinite --
+ * which finite lambda upper bounds (3e7 here) and free <= rows both produce
+ * routinely.  The range is read off the LP the build is derived on: the
+ * global bounds at the root, the node's bounds at an interior node.
  *
  * The global variant shares all tableau work with the local cut (one extra
  * dense pass), is only kept when it still cuts off the current LP vertex,
@@ -107,6 +116,7 @@
 #include "mip/HighsComplementarityCuts.h"
 
 #include <algorithm>
+#include <cassert>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -342,12 +352,12 @@ struct CutDiag {
   double sum_mint = 0.0, sum_minmarg = 0.0, sum_score = 0.0;
   // build failures
   long f_needzero = 0, f_minstep = 0, f_dyn = 0, f_viol = 0, f_empty = 0;
-  // Globally pooled builds only: abandoned because an entity's rate could
-  // not be certified negligible over its full global range (see rayStep).
+  // Abandoned because an entity's rate could not be certified negligible
+  // over its full reachable range (see rayStep).
   long f_widerisk = 0;
-  // Globally pooled builds: rays whose rate the legacy margin-scaled eps
-  // floor would have written off but the range-aware rule binds -- each of
-  // these is a cut the pre-fix code would have pooled unsoundly.
+  // Rays whose rate the margin-scaled eps floor would have written off but
+  // the range-aware rule binds -- each of these is a cut the pre-fix code
+  // would have published unsoundly.
   long g_eps_rescued = 0;
   ~CutDiag() {
     if (!enabled) return;
@@ -486,6 +496,56 @@ void HighsComplementarityCuts::separateLpSolution(
   // the domain's row bounds when row-active branching maintains them (see
   // resetToGlobalDomain), else the model's static row bounds.
   const HighsDomain& gdom = mip.mipdata_->getDomain();
+#ifdef HIGHS_DEBUGSOL
+  // Does the NODE (its column bounds and its model-row bounds, i.e. every
+  // branching decision on the path) still contain the debug reference point?
+  // Only then is a node-local cut excluding the reference a validity bug.
+  bool dbg_node_contains = false;
+  if (mip.mipdata_->debugSolution.debugSolActive) {
+    const auto& dsol = mip.mipdata_->debugSolution.debugSolution;
+    if ((HighsInt)dsol.size() >= numCol) {
+      dbg_node_contains = true;
+      for (HighsInt j = 0; j < numCol && dbg_node_contains; ++j)
+        dbg_node_contains = dsol[j] >= model_lp.col_lower_[j] - 1e-6 &&
+                            dsol[j] <= model_lp.col_upper_[j] + 1e-6;
+      const HighsInt nmr = mip.numRow();
+      for (HighsInt k = 0; k < nmr && dbg_node_contains; ++k) {
+        const auto& ARstart = mip.mipdata_->ARstart_;
+        if (k + 1 >= (HighsInt)ARstart.size()) break;
+        HighsCDouble a = 0.0;
+        for (HighsInt e = ARstart[k]; e < ARstart[k + 1]; ++e)
+          a += mip.mipdata_->ARvalue_[e] * dsol[mip.mipdata_->ARindex_[e]];
+        dbg_node_contains = double(a) >= model_lp.row_lower_[k] - 1e-6 &&
+                            double(a) <= model_lp.row_upper_[k] + 1e-6;
+      }
+    }
+    // The node still contains the reference point: then EVERY row currently in
+    // this node's LP -- model rows and every separator's cut rows alike -- must
+    // hold at it.  A violated cut row here is a validity bug no matter which
+    // separator produced it, so report it (once per row, per node).
+    if (dbg_node_contains && A.isColwise() &&
+        std::getenv("HBS_DBGSOL_LPSCAN")) {
+      std::vector<double> ract(numRow, 0.0);
+      for (HighsInt j = 0; j < numCol; ++j) {
+        const double v = dsol[j];
+        if (v == 0.0) continue;
+        for (HighsInt e = A.start_[j]; e < A.start_[j + 1]; ++e)
+          ract[A.index_[e]] += A.value_[e] * v;
+      }
+      for (HighsInt k = mip.numRow(); k < numRow; ++k) {
+        const double lo = model_lp.row_lower_[k], up = model_lp.row_upper_[k];
+        const double vio = std::max(lo - ract[k], ract[k] - up);
+        if (vio > 1e-6)
+          std::fprintf(stderr,
+                       "[dbgsol-lpscan] LP cut row %d (%s) violated by %.6g at "
+                       "the reference point (act=%.10g in [%g, %g])\n",
+                       (int)k,
+                       lpRelaxation.isRowLocalCut(k) ? "LOCAL" : "cutpool", vio,
+                       ract[k], lo, up);
+      }
+    }
+  }
+#endif
   const HighsInt numModelRow = mip.numRow();
   const std::vector<double>& growLower =
       (HighsInt)gdom.row_lower_.size() >= numModelRow ? gdom.row_lower_
@@ -865,6 +925,26 @@ void HighsComplementarityCuts::separateLpSolution(
       // (HIGHS_COMPL_CUT_CHECK_SOL): BPC cuts are pooled globally, so an
       // invalid one is a model-corrupting bug worth reporting directly.
       {
+#ifdef HIGHS_DEBUGSOL
+        if (mip.mipdata_->debugSolution.debugSolActive) {
+          const auto& dsol = mip.mipdata_->debugSolution.debugSolution;
+          if ((HighsInt)dsol.size() >= numCol) {
+            double act = 0.0;
+            for (size_t i = 0; i < bpc_inds.size(); ++i)
+              act += bpc_vals[i] * dsol[bpc_inds[i]];
+            if (act > bpc_rhs + 1e-6)
+              std::fprintf(stderr,
+                           "[compl-cut-check/dbgsol] VIOLATED bpc cut from %s "
+                           "pair (id_s=%d s_sign=%+.0f bv=%g s_ub=%g "
+                           "l_ub=%g col_l=%d) atRoot=%d nodeContains=%d: "
+                           "act=%.10g rhs=%.10g viol=%.3g\n",
+                           vp.s_is_row ? "row" : "col", (int)vp.id_s, vp.s_sign,
+                           vp.s_bound_val, s_ub, l_ub, (int)vp.col_l,
+                           (int)atRoot, (int)dbg_node_contains, act, bpc_rhs,
+                           act - bpc_rhs);
+          }
+        }
+#endif
         const std::vector<double>& ref = debugCheckSolution();
         if ((HighsInt)ref.size() >= numCol) {
           double act = 0.0;
@@ -1214,10 +1294,11 @@ void HighsComplementarityCuts::separateLpSolution(
       // globally pooled build cannot certify a huge-step ray (below).
       //
       // `range` is the entity's reachable displacement from the bound its
-      // ray is anchored at.  It is passed (>= 0, possibly kHighsInf) for
-      // EVERY rayed entity of a build whose cut is pooled globally (the
-      // shifted-apex global build and the root build); -1 selects the
-      // legacy interior-node local rule.  Validity of the Balas argument
+      // ray is anchored at, measured on the bounds the cut must be valid
+      // against: the GLOBAL domain for a globally pooled build (shifted-apex
+      // and root), the NODE's LP bounds for an interior-node local cut.  It
+      // is required (>= 0, possibly kHighsInf) for every rayed entity of
+      // every build.  Validity of the Balas argument
       // needs, per side and per ray, rate <= margin * coefficient.  A side
       // may therefore be treated as non-binding only when that cannot be
       // violated by more than the tolerance anywhere in the entity's
@@ -1233,27 +1314,29 @@ void HighsComplementarityCuts::separateLpSolution(
       // represented reliably and the whole cut is abandoned (-2, counted
       // as f_widerisk).
       //
-      // The legacy local rule (range < 0) keeps the plain margin-relative
-      // floors: node-local cuts are removed on backtrack and their
-      // excursion is bounded by the node geometry (a heuristic tolerance,
-      // as everywhere in cut generation -- not a validity proof).
-      auto rayStep = [&](double tau_s, double tau_l,
-                         double range = -1.0) -> double {
+      // A node-local cut is NOT exempt.  It is removed on backtrack, but
+      // inside its own subtree it must hold at every complementarity-feasible
+      // point of the node -- and "the node geometry bounds the excursion" is
+      // only true when the entity's node-local range is finite and small.  On
+      // general20-20-10-20-20-4 (-X, HBS_LAMBDA_COMPL_FBBT=1) a <= row with
+      // node bounds [-inf, 0] sat nonbasic at 0 with s-rate 1.5625e-7, below
+      // eps_s = 2.807e-7 but above the 1e-9 noise floor; its ray was dropped
+      // uncertified while the true optimum sits at row activity -2.036e7,
+      // i.e. 2.036e7 along exactly that ray, losing 3.18 of a 2.81 margin.
+      // The resulting node-local cut cut the optimum out of a node that still
+      // contained it (caught by the nodeContains check below); the solve then
+      // claimed Optimal -197.361653272 against the true -201.513513514.
+      auto rayStep = [&](double tau_s, double tau_l, double range) -> double {
+        assert(range >= 0.0);
         const double te_s = tau_s + beta * tau_l;
         const double te_l = tau_l + alpha * tau_s;
         auto binding = [&](double te, double eps) {
           if (te <= 0.0) return false;
-          bool bind;
-          if (range < 0.0)
-            bind = te > eps;
-          else if (range >= kHighsInf)
-            bind = te > kUnboundedZeroTol;
-          else
-            bind = te * range > eps;
-          // Diagnostic: rate below the legacy margin-scaled floor that the
+          const bool bind = range >= kHighsInf ? te > kUnboundedZeroTol
+                                               : te * range > eps;
+          // Diagnostic: rate below the margin-scaled floor that the
           // range-aware rule binds -- the exact regime of the fixed bug.
-          if (cdiag.enabled && bind && range >= 0.0 && te <= eps)
-            ++cdiag.g_eps_rescued;
+          if (cdiag.enabled && bind && te <= eps) ++cdiag.g_eps_rescued;
           return bind;
         };
         const double t_s = binding(te_s, eps_s) ? v_s / te_s : kHighsInf;
@@ -1261,10 +1344,10 @@ void HighsComplementarityCuts::separateLpSolution(
         const double t = std::min(t_s, t_l);
         bind_l_last = t_l <= t_s;
         if (t > kMaxStep) {
-          // Globally pooled build: a finite t here means a side is binding
-          // (its rate-times-range is NOT negligible) yet its coefficient
-          // 1/t would fall below what the numerics keep -- uncertifiable.
-          if (range >= 0.0 && t < kHighsInf) return -2.0;
+          // A finite t here means a side is binding (its rate-times-range is
+          // NOT negligible) yet its coefficient 1/t would fall below what the
+          // numerics keep -- uncertifiable, so abandon the cut.
+          if (t < kHighsInf) return -2.0;
           return kHighsInf;
         }
         if (t < kMinStep) return -1.0;
@@ -1275,8 +1358,7 @@ void HighsComplementarityCuts::separateLpSolution(
       for (HighsInt j = 0; j < numCol; ++j) {
         int8_t side;
         double bnd = 0.0;
-        double range = -1.0;  // reachable displacement from the ray anchor;
-                              // -1 == interior-node local build (legacy rule)
+        double range = 0.0;  // reachable displacement from the ray anchor
         if (global) {
           side = gcol_side[j];
           if (side == kNoRay) continue;
@@ -1303,10 +1385,11 @@ void HighsComplementarityCuts::separateLpSolution(
           } else {
             continue;
           }
-          // Root build: the cut is pooled globally and the root bounds ARE
-          // the global bounds, so ray drops need the same range-aware
-          // certification as the shifted-apex build.
-          if (atRoot && side != kNeedsZero)
+          // The bounds this build's cut must be valid against are the LP's
+          // own: at the root those ARE the global bounds, at an interior node
+          // they are the node's.  Either way a ray drop is certified against
+          // the displacement the entity can actually reach there.
+          if (side != kNeedsZero)
             range = model_lp.col_upper_[j] - model_lp.col_lower_[j];
         }
 
@@ -1318,15 +1401,12 @@ void HighsComplementarityCuts::separateLpSolution(
           // valid bound -- reachable displacement unbounded on BOTH sides):
           // it can move in both directions, so no single linear coefficient
           // covers both rays unless neither side of the pair is affected at
-          // all.  Globally the entity's range is unbounded, so the
-          // margin-relative eps_s/eps_l cutoff (safe only because a LOCAL
-          // free nonbasic's actual excursion is bounded by nearby feasible
-          // vertices) is not a valid "negligible" test here; require the
-          // tableau entry to be zero up to floating-point noise instead.
-          // The root build pools globally too, so it gets the same rule.
-          const double tol_s = (global || atRoot) ? kUnboundedZeroTol : eps_s;
-          const double tol_l = (global || atRoot) ? kUnboundedZeroTol : eps_l;
-          if (std::abs(ys) > tol_s || std::abs(yl) > tol_l) {
+          // all.  The entity's range is unbounded in the local build just as
+          // in the global one, so a margin-relative eps_s/eps_l cutoff is not
+          // a valid "negligible" test anywhere: require the tableau entry to
+          // be zero up to floating-point noise.
+          if (std::abs(ys) > kUnboundedZeroTol ||
+              std::abs(yl) > kUnboundedZeroTol) {
             if (cdiag.enabled) ++cdiag.f_needzero;
             return false;
           }
@@ -1379,8 +1459,7 @@ void HighsComplementarityCuts::separateLpSolution(
       for (HighsInt k = 0; k < numRow; ++k) {
         int8_t side;
         double bound = 0.0;
-        double range = -1.0;  // reachable displacement from the ray anchor;
-                              // -1 == interior-node local build (legacy rule)
+        double range = 0.0;  // reachable displacement from the ray anchor
         if (global) {
           side = grow_side[k];
           if (side == kNoRay) continue;
@@ -1411,25 +1490,22 @@ void HighsComplementarityCuts::separateLpSolution(
           } else {
             continue;
           }
-          // Root build: pooled globally, same certification as the column
-          // loop (root row bounds are the global row bounds).
-          if (atRoot)
-            range = model_lp.row_upper_[k] - model_lp.row_lower_[k];
+          // Certify against the range the row activity can actually reach in
+          // the LP this build is derived on (see the column loop).
+          range = model_lp.row_upper_[k] - model_lp.row_lower_[k];
         }
 
         const double bi_s = s_sign * bi_row_s[k];
         const double bi_l = bi_row_l[k];
 
         if (side == kNeedsZero) {
-          // Globally: a locally-valid cut row (or a row without a finite
-          // global bound) has no globally valid ray anchor and an unbounded
-          // reachable range; it must not affect the pair (checked against
-          // floating-point noise, not the margin-relative eps -- see the
-          // column loop's kNeedsZero branch), else the global variant is
-          // abandoned.  The root build pools globally too: same rule.
-          const double tol_s = (global || atRoot) ? kUnboundedZeroTol : eps_s;
-          const double tol_l = (global || atRoot) ? kUnboundedZeroTol : eps_l;
-          if (std::abs(bi_s) > tol_s || std::abs(bi_l) > tol_l) {
+          // A locally-valid cut row (or a row without a finite valid bound)
+          // has no usable ray anchor and an unbounded reachable range; it must
+          // not affect the pair (checked against floating-point noise, not the
+          // margin-relative eps -- see the column loop's kNeedsZero branch),
+          // else this variant is abandoned.
+          if (std::abs(bi_s) > kUnboundedZeroTol ||
+              std::abs(bi_l) > kUnboundedZeroTol) {
             if (cdiag.enabled) ++cdiag.f_needzero;
             return false;
           }
@@ -1563,10 +1639,12 @@ void HighsComplementarityCuts::separateLpSolution(
             std::fprintf(stderr,
                          "[compl-cut-check/dbgsol] VIOLATED %s cut from %s "
                          "pair (id_s=%d s_sign=%+.0f bv=%g s_val=%g l_val=%g "
-                         "s_ub=%g l_ub=%g) atRoot=%d: act=%.10g rhs=%.10g\n",
+                         "s_ub=%g l_ub=%g) atRoot=%d nodeContains=%d: "
+                         "act=%.10g rhs=%.10g | min_t=%.6g kind=%d idx=%d\n",
                          tag, vp.s_is_row ? "row" : "col", (int)vp.id_s,
                          vp.s_sign, vp.s_bound_val, s_val, l_val, vp.s_ub,
-                         vp.l_ub, (int)atRoot, act, c.rhs);
+                         vp.l_ub, (int)atRoot, (int)dbg_node_contains, act,
+                         c.rhs, c.min_t, c.kind, (int)c.idx);
         }
       }
 #endif
