@@ -747,7 +747,8 @@ void HighsComplementarityCuts::separateLpSolution(
                                  : kDefaultCutLimit;
 
   // Process most-violated pairs first.
-  // At the root node (num_nodes == 0) use a larger cap (100) for aggressive
+  // At the root node (atRoot above -- root_eval_active_, NOT num_nodes == 0)
+  // use a larger cap (100) for aggressive
   // root cutting; the cut pool performs the actual efficacy-based selection
   // there.  At interior nodes the cuts bypass the pool (addLocalCut), so we
   // build candidates for more pairs than the cut_limit and select the best

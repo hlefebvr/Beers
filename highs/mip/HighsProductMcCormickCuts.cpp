@@ -106,11 +106,27 @@ void HighsProductMcCormickCuts::separateLpSolution(
 
   const HighsInt numCol = mip.numCol();
   const double feastol = mip.mipdata_->feastol;
-  const bool atRoot = (mip.mipdata_->num_nodes == 0);
+  // Root-vs-node via the explicit root-eval window, NOT num_nodes == 0:
+  // num_nodes is only flushed after a plunge completes, so it reads 0 for
+  // every node of the FIRST plunge -- those calls would take the root branch
+  // and POOL their facets globally.  That is the same wrong-Optimal trap that
+  // was fixed in HighsSdProjectedCuts.cpp and HighsComplementarityCuts.cpp;
+  // it is not a soundness bug HERE only because the box below is global (so
+  // the facet is globally valid at either sink), but the predicate is wrong
+  // regardless and must not be reintroduced.
+  const bool atRoot = mip.mipdata_->root_eval_active_;
 
-  // Box comes from the current domain: global at the root / when separating
-  // on mipdata.domain (pooled, globally/optimality valid), node-local at
-  // interior nodes (added as local cuts).
+  // Box is ALWAYS the GLOBAL domain -- at the root and at interior nodes
+  // alike.  A McCormick facet is only valid over the box its multipliers
+  // (uhi/whi/ulo/wlo below) were taken from, so a global box yields a
+  // globally valid facet, which is what the root sink (cutpool.addCut,
+  // pooled for the whole tree) requires.  The node sink (addLocalCut) is
+  // subtree-only and would ALSO accept a tighter node-local box, but do NOT
+  // switch this to the node LP bounds without also making the root/node
+  // split exact: with the old num_nodes == 0 predicate above, first-plunge
+  // nodes took the ROOT sink, and a node-local box there pools a facet that
+  // is invalid outside the plunge -- exactly the wrong-Optimal bug fixed in
+  // the two separators named above.
   const HighsDomain& dom = mip.mipdata_->getDomain();
   if ((HighsInt)dom.col_lower_.size() < numCol) return;
   const std::vector<double>& clo = dom.col_lower_;
