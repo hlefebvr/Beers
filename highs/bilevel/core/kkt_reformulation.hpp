@@ -1939,10 +1939,8 @@ namespace highs::bilevel
         bool  verbose         = false;
         bool  ipm_init        = false;    //< barrier for each model's first solve
         bool  seed_primal     = false;    //< seed root (x,y), open with the 2nd problem
-        int   local_improve   = 0;        //< improvement locality: 0=plain cut, 1=box, 2=pattern
         int   node_freq       = 0;        //< re-run PADM every K-th open node (0 = root only)
         int   node_min_depth  = 0;        //< nodes shallower than this neither fire nor count
-        bool  node_pattern    = false;    //< node runs fix the node point's pattern
       };
 
       // Root-heuristic manager setup: registers the single user-solution
@@ -5942,8 +5940,7 @@ namespace highs::bilevel
               .initial_penalty_param(padm_ladder_penalty_)
               .terminate_first_feasible(padm_opts_.mode == 1)
               .objective_cut(padm_opts_.mode == 3)
-              .local_improvement(IntValue(padm_opts_.local_improve))
-              .compute_hpr_bound(false)
+                  .compute_hpr_bound(false)
               .strong_duality_error_tol(Real(1e-8));
             if (!best_full.empty())
               {
@@ -6196,15 +6193,19 @@ namespace highs::bilevel
             std::vector<typename Portfolio::Entry> entries(n_workers);
             for (int i = 0; i < n_workers; ++i)
               {
-                // diversify by worker: default / flip-seed / ipm-init / box-TR
+                // Diversify by worker over the axes that actually relocate
+                // the search.  The fourth slot used to run a box trust region;
+                // it was dropped with the localization feature (188-instance
+                // A/B: no wins, several losses), and the seed axis -- the one
+                // measured to move the point -- takes its place, so the
+                // workers now split evenly between the two seed sides.
                 bool seed_primal = padm_opts_.seed_primal;
                 bool ipm = padm_opts_.ipm_init;
-                int local = int(padm_opts_.local_improve);
                 switch (i % 4)
                   {
                   case 1: seed_primal = !seed_primal; break;
                   case 2: ipm = true; break;
-                  case 3: local = 1; break;
+                  case 3: seed_primal = !seed_primal; break;
                   default: break;
                   }
                 // penalty axis: even workers open low (better basins on
@@ -6221,7 +6222,6 @@ namespace highs::bilevel
                   .terminate_first_feasible(padm_opts_.mode == 1)
                   .objective_cut(padm_opts_.mode == 3)
                   .ipm_init(ipm)
-                  .local_improvement(IntValue(local))
                   .compute_hpr_bound(false)
                   .strong_duality_error_tol(Real(1e-8));
                 if (seed_primal)
@@ -6269,7 +6269,6 @@ namespace highs::bilevel
           .terminate_first_feasible(padm_opts_.mode == 1)
           .objective_cut(padm_opts_.mode == 3)
           .ipm_init(padm_opts_.ipm_init)
-          .local_improvement(IntValue(padm_opts_.local_improve))
           // bounding is the B&B host's job
           .compute_hpr_bound(false)
           // the fork's addIncumbent tests each pair side against the MIP
@@ -6500,9 +6499,6 @@ namespace highs::bilevel
           padm_problem_->add_or_update_objective_cut(
             ub - Real(1e-4) * std::max(Real(1), std::fabs(ub)));
 
-        if (padm_opts_.node_pattern)
-          padm_problem_->apply_incumbent_pattern(node_primals, node_duals);
-
         const auto padm_t0 = std::chrono::steady_clock::now();
         PadmNodeSolver padm(*padm_problem_);
         typename PadmNodeSolver::Options padm_options;
@@ -6525,7 +6521,6 @@ namespace highs::bilevel
           .terminate_first_feasible(false)
           .objective_cut(false)
           .compute_hpr_bound(false)
-          .recover_localization(false)
           .strong_duality_error_tol(Real(1e-8));
         if (padm_opts_.seed_primal)
           padm.warmstart_1st(node_primals);
@@ -6538,9 +6533,6 @@ namespace highs::bilevel
           }
         catch (const std::exception&)
           {
-            // resume()'s epilogue never ran: unrestrict the models
-            padm_problem_->clear_pattern();
-            padm_problem_->clear_trust_region();
             return;
           }
 
