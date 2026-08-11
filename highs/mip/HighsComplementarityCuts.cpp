@@ -92,7 +92,8 @@
  *    activity -2.0e7, so the dropped ray carried 3.18 of the 2.68 margin
  *    and the pooled "global" cut cut off the true optimum.
  *  - general20-20-10-20-20-4 again, this time the INTERIOR-NODE local build
- *    (-X, HBS_LAMBDA_COMPL_FBBT=1): the same <= row, node bounds [-inf, 0],
+ *    (-X, under the since-removed HBS_LAMBDA_COMPL_FBBT=1 -- the config is no
+ *    longer reproducible as written): the same <= row, node bounds [-inf, 0],
  *    nonbasic at 0 with s-rate 1.5625e-7 against eps_s = 2.807e-7.  Its ray
  *    was dropped by the then-exempt legacy local rule while the reference
  *    optimum sits 2.036e7 along it, losing 3.18 of a 2.81 margin, and the
@@ -1325,7 +1326,8 @@ void HighsComplementarityCuts::separateLpSolution(
       // inside its own subtree it must hold at every complementarity-feasible
       // point of the node -- and "the node geometry bounds the excursion" is
       // only true when the entity's node-local range is finite and small.  On
-      // general20-20-10-20-20-4 (-X, HBS_LAMBDA_COMPL_FBBT=1) a <= row with
+      // general20-20-10-20-20-4 (-X, under the since-removed
+      // HBS_LAMBDA_COMPL_FBBT=1) a <= row with
       // node bounds [-inf, 0] sat nonbasic at 0 with s-rate 1.5625e-7, below
       // eps_s = 2.807e-7 but above the 1e-9 noise floor; its ray was dropped
       // uncertified while the true optimum sits at row activity -2.036e7,

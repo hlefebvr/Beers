@@ -17,13 +17,54 @@ shared owner:
 |---|---|---|---|---|
 | `ll_presolve` dual zeroing (C1/C2) | bilevel build | direct writes | one-off | `HBS_LL_PRESOLVE` |
 | `lambda_fbbt_commit` (C3) | bilevel build | direct writes | **one-off** | `HBS_LAMBDA_FBBT` |
-| complementarity-aware bound-dual ubs (C3b) | bilevel build, inside C3 | direct writes | **one-off** (alternates with C3 internally) | `HBS_LAMBDA_COMPL_FBBT` (default **off**) |
 | closed form (`lambda_bound_derivation.hpp`) | bilevel build | `Result{bound[]}` | **one-off** | `HBS_LAMBDA_DERIVED` |
 | structural providers (`dual_bound_provider.hpp`) | inside `enable_sd_exact_mode()` | `DualBoundProvider::M()` | one-off | `HBS_SD_EXACT` |
 | `complementarityBoundTighten`, probing, pair release | **inside `HPresolve::fastPresolveLoop`** | in-engine | **yes** | — |
 
 All five write upper bounds on the same dual columns, all are tighten-only, and
 nothing coordinates them.
+
+### Removed: complementarity-aware bound-dual ubs (C3b, `HBS_LAMBDA_COMPL_FBBT`)
+
+Added 2026-08-09 as a sixth channel (inside C3, alternating with the generic
+fixpoint), measured, and **removed 2026-08-11**.  Implementation is in git
+history at `01b0ded47`; the reason it cannot work is worth keeping here.
+
+The pass derived finite upper bounds for bound-duals whose ub the
+complementarity-BLIND fixpoint necessarily leaves at `+inf`, and it fired
+exactly as designed: over the 434-instance curated set it committed **601,302**
+tightenings on 168 instances (up to 116k on `neos-787933_50_50`).  Every one of
+them was newly finite, so `committed == derived == newly_finite` on every
+instance -- the pass only ever turns `+inf` finite, never sharpens a finite ub.
+
+It was nonetheless **inert**: geomean time ratio 0.988 / 1.004 across two full
+sweeps (sign flipping), median delta exactly 0s, and identical
+opt/infeas/TL splits.  The reason is structural, not statistical:
+
+* **Every tightening is a `mu` (bound-dual), never a `lambda` (row dual).**
+  Measured: `mu` ubs 4,229 -> 479,327 with the flag on, `lambda` ubs 156,105 in
+  BOTH arms, with **zero** instances changing their lambda count.
+* The main consumer of a finite dual ub is the **-R SD coverage gate**
+  (`first_uncovered_sd_link`), which needs `vi_lam_hi_[p] < inf` -- a **row
+  dual**, read from `hgs_ub(model_, num_primal_vars + p)`.  C3b never writes
+  one, so the gate cannot move: `-R` was skipped on the same **154** instances
+  with the flag on and off, **zero** flips either way, and the overestimator
+  count was unchanged on all 270 instances where the block is built -- despite
+  C3b firing on 43 of the 154 skipped ones.
+* The one consumer that *did* react to the newly finite `mu` ubs was the
+  bound-product-cut path, whose shifted-apex globalization pooled a
+  non-globally-valid cut and produced a **wrong** `Optimal` on
+  `general20-20-10-20-20-4 -X` (-197.361653272 vs the true -201.513513514;
+  `HIGHS_COMPL_BPC=0` or `HIGHS_COMPL_GLOBALIZE=0` restored it).  That failure
+  did not reproduce in the 2026-08-11 sweeps under the default `-R`, nor on a
+  single `-X` seed, so it may have been fixed by the later cut-sense work --
+  unconfirmed, and moot once the producer is gone.
+
+So a finite bound-dual ub is a liability rather than the "interdiction lever"
+it was expected to be: the quantity it produces is not the quantity any
+consumer needs, and the only consumer that noticed it was unsound.  Reviving
+this idea requires deriving **row-dual** bounds, which is a different
+derivation, not a different flag.
 
 ## Two derivations, one contract
 

@@ -105,13 +105,6 @@ namespace highs::bilevel
       int    fbbt_rounds         = 0;
       int    lambda_ubs_committed = 0;  //< C3: finite lambda ubs committed
       int    mu_ubs_committed     = 0;  //< C3: finite mu ubs committed
-      // C3b (HBS_LAMBDA_COMPL_FBBT): of the bounds committed above, how many
-      // are STRICTLY stronger than what the complementarity-blind
-      // fbbt_fixpoint alone derived -- i.e. what the new pass contributed.
-      int    compl_ubs_committed  = 0;
-      int    compl_ubs_newly_finite = 0;  //< of those, previously +inf
-      int    compl_ubs_derived    = 0;    //< derived (pre-commit) tightenings
-      int    compl_rounds         = 0;    //< generic<->complementarity sweeps
       double secs                = 0.0;
 
       int  bound_releases() const { return bound_releases_lb + bound_releases_ub; }
@@ -163,18 +156,6 @@ namespace highs::bilevel
         std::transform(s.begin(), s.end(), s.begin(),
                        [](unsigned char c) { return std::tolower(c); });
         return !(s == "off" || s == "0" || s == "false" || s == "no");
-      }
-
-      /// Opt-IN gate: unset means OFF (mirror of env_gate_on, used by the
-      /// experimental C3b complementarity-aware pass).
-      static bool env_opt_in(const char* name)
-      {
-        const char* v = std::getenv(name);
-        if (!v) return false;
-        std::string s(v);
-        std::transform(s.begin(), s.end(), s.begin(),
-                       [](unsigned char c) { return std::tolower(c); });
-        return !(s.empty() || s == "off" || s == "0" || s == "false" || s == "no");
       }
 
       // --------------------------------------------------------------------
@@ -322,32 +303,6 @@ namespace highs::bilevel
         stats_.fbbt_rounds +=
           fbbt_fixpoint(stat_rows_, lo, hi, kMaxRounds, kWorkLimit, infeasible);
 
-        // ---- C3b: complementarity-aware pass (HBS_LAMBDA_COMPL_FBBT) -------
-        // Runs AFTER the generic fixpoint and alternates with it: the derived
-        // bound-dual ubs are new intervals the generic FBBT can push back
-        // through stationarity onto the row duals, which in turn sharpens
-        // r_j.  `hi_generic` freezes what the complementarity-BLIND pass alone
-        // achieved, so the commit loop can attribute each committed bound.
-        std::vector<Real> hi_generic;
-        const bool compl_on = env_opt_in("HBS_LAMBDA_COMPL_FBBT");
-        if (compl_on && !infeasible)
-          {
-            hi_generic = hi;
-            for (int round = 0; round < kComplRounds; ++round)
-              {
-                ++stats_.compl_rounds;
-                const int n_new = complementarity_bound_pass(
-                    model, data, first_dual_var_idx, lo, hi,
-                    &stats_.compl_ubs_newly_finite);
-                stats_.compl_ubs_derived += n_new;
-                if (n_new == 0) break;
-                stats_.fbbt_rounds += fbbt_fixpoint(stat_rows_, lo, hi,
-                                                    kMaxRounds, kWorkLimit,
-                                                    infeasible);
-                if (infeasible) break;
-              }
-          }
-
         // An interval-infeasible stationarity system would mean the KKT model
         // has no dual-feasible point at all; leave that verdict to the solver
         // and commit nothing (conservative).
@@ -390,11 +345,6 @@ namespace highs::bilevel
                     ::highs::bilevel::util::hgs_ub(model, col, safe_ub);
                     if (k < n_ll_rows) ++stats_.lambda_ubs_committed;
                     else               ++stats_.mu_ubs_committed;
-                    // Attribution: strictly stronger than the generic-only
-                    // fixpoint => the complementarity pass produced it.
-                    if (!hi_generic.empty() &&
-                        (!(hi_generic[k] < inf) || hi[k] < hi_generic[k] - kImprEps))
-                      ++stats_.compl_ubs_committed;
                   }
               }
           }
@@ -511,15 +461,6 @@ namespace highs::bilevel
             oss << " (incl " << stats_.mu_ubs_committed << " mu)";
           row("FBBT", oss.str());
         }
-        if (env_opt_in("HBS_LAMBDA_COMPL_FBBT"))
-          {
-            std::ostringstream oss;
-            oss << stats_.compl_ubs_committed << " of them (derived "
-                << stats_.compl_ubs_derived << ", newly finite "
-                << stats_.compl_ubs_newly_finite << ") in "
-                << stats_.compl_rounds << " sweeps";
-            row("Compl FBBT", oss.str());
-          }
         {
           std::ostringstream oss;
           oss << std::fixed << std::setprecision(3) << stats_.secs << " s";
@@ -557,16 +498,6 @@ namespace highs::bilevel
       // C3 commit hygiene: outward margin and an absurd-bound cap.
       static constexpr Real kSafeMargin = 1e-9;
       static constexpr Real kCommitCap  = 1e14;
-      // C3b: minimum lb_j < ub_j separation for the complementarity
-      // disjunction to survive numerics -- the same > 2 * mip-feastol margin
-      // the derived dual-dual pairs use (kkt_reformulation.hpp, min_sep).
-      static constexpr Real kPairSep    = 1e-5;
-      // C3b: outward slack for the complementarity dust a numerically
-      // feasible point may carry on the OTHER bound dual (feastol-sized).
-      static constexpr Real kComplSlack = 1e-6;
-      // C3b: alternation cap between the generic FBBT and the
-      // complementarity pass (each feeds the other; converges fast).
-      static constexpr int  kComplRounds = 4;
       // FBBT budgets: round cap (spec default 10) + coefficient-visit limit.
       static constexpr int  kMaxRounds = 10;
       static constexpr long kWorkLimit = 20000000L;
@@ -663,172 +594,6 @@ namespace highs::bilevel
             if (!changed) { ++round; break; }
           }
         return round;
-      }
-
-      // ----------------------------------------------------------------------
-      // C3b -- COMPLEMENTARITY-AWARE bound-dual upper bounds.
-      //
-      // Stationarity row (*) for LL primal var y_j reads
-      //
-      //     - sum_i D_ij lambda_i  +  mu_lb_j  -  mu_ub_j  =  -dl_j ,
-      //
-      // i.e., with the follower reduced cost
-      //
-      //     r_j  :=  -dl_j  +  sum_i D_ij lambda_i        (ROW duals only),
-      //
-      //     mu_lb_j - mu_ub_j = r_j .
-      //
-      // DEDUCTION.  When lb_j < ub_j STRICTLY, complementarity gives what
-      // generic interval FBBT cannot: at most one of the two bound duals is
-      // positive, hence
-      //
-      //     mu_lb_j <= max(0,  r_j^max)      mu_ub_j <= max(0, -r_j^min) .
-      //
-      // PROOF (ub side; the lb side is the mirror image).  If mu_ub_j = 0 the
-      // bound holds trivially since max(0, .) >= 0.  If mu_ub_j > 0 then
-      // complementarity mu_ub_j * (ub_j - y_j) = 0 forces y_j = ub_j; because
-      // lb_j < ub_j we get y_j != lb_j, so the OTHER complementarity
-      // mu_lb_j * (y_j - lb_j) = 0 forces mu_lb_j = 0, and (*) collapses to
-      // mu_ub_j = -r_j <= -r_j^min <= max(0, -r_j^min).  QED.
-      //
-      // Generic FBBT on the same row can only conclude
-      // mu_lb_j <= r_j^max + ub(mu_ub_j), which is +inf because bound duals
-      // are born [0, inf) -- this is exactly why the complementarity-BLIND
-      // fbbt_fixpoint above cannot find these bounds.
-      //
-      // VALIDITY COMPOSITION.  The derived number is only as valid as the
-      // ROW-dual bounds it consumes, and the two ingredients compose as:
-      //   * complementarity itself is a MASTER fact -- it holds at every
-      //     feasible point of the KKT model (and, when HBS_SD_EXACT replaced
-      //     the pairs by the exact strong-duality row, at every INTEGER
-      //     feasible point, since LP primal feasibility + dual feasibility +
-      //     equal objectives is equivalent to complementary slackness);
-      //   * the lambda_i bounds are read from the KKT model as it stands at
-      //     this point of build_model(), i.e. from dual_lower_level's sign
-      //     constraints, apply_dual_side's dead-row/released-bound zeroings
-      //     and the generic stationarity FBBT -- ALL of them "every feasible
-      //     point satisfies this" facts, none cutoff- or incumbent-dependent.
-      // So the result inherits master validity.  Should this pass ever be
-      // moved AFTER derive_and_apply_lambda_bounds() (whose certificates are
-      // of the weaker "SOME optimal dual satisfies this" kind, see
-      // lambda_bound_derivation.hpp), the composition still preserves "at
-      // least one optimum survives" -- but the RESULT must then be marked the
-      // same weaker way, and it must never consume a bound that is valid only
-      // under the current cutoff/incumbent.  Nothing of that kind is readable
-      // here, which is why the pass sits where it sits.
-      //
-      // The derived bound is relaxed outward by kComplSlack before use: the
-      // MIP enforces complementarity only to its feasibility tolerance, so a
-      // numerically feasible point may carry mu_lb_j = O(feastol) dust while
-      // y_j sits at ub_j, which shifts mu_ub_j by the same dust.
-      //
-      // MEASURED 2026-08-09 -- WHY THIS IS DEFAULT OFF.
-      // The pass fires exactly where predicted (bound-dual ubs newly finite:
-      // interdiction40-1/40-7 40, 45-1 45, 50-1/50-3 50, 55-10 55,
-      // hp1.dat-100 28, general20-20-10-20-20-4 20, synth_elastic 2,
-      // bmilplib_110_10 0) and is INERT for the search: over 11 OFF/ON cells
-      // at -t 120 every objective is identical, every status is identical,
-      // the Complementarity cut counts move by a few percent in both
-      // directions, and the node deltas (-13% to +10%) sit well inside the
-      // documented 29%-sd pure-pair seed noise -- an 8-seed paired run on
-      // interdiction40-1/45-1/50-1 and general20 confirms no effect.
-      //
-      // Worse, it TRIPS THE SOUNDNESS GATE.  On
-      // general20-20-10-20-20-4 -X with the default seed the flag makes the
-      // solver claim Optimal at -197.361653272 instead of the true
-      // -201.513513514 (1 of 20 flag-ON seed/mode cells wrong, 0 of 20 with
-      // the flag off), and DEBUGSOL aborts there on a root-level,
-      // non-branching ub change of a [0,1] primal column.  The committed
-      // bounds are NOT the excluding fact -- the true optimum satisfies every
-      // one of them with a ~10x margin -- the exclusion happens downstream:
-      // HIGHS_COMPL_BPC=0 or HIGHS_COMPL_GLOBALIZE=0 restores the correct
-      // answer, i.e. the newly finite bound-dual ubs unlock bound-product
-      // cuts whose shifted-apex globalization pools something that is not
-      // globally valid.  Until that consumer is fixed, a finite mu ub is a
-      // liability rather than the "interdiction lever" it was expected to be
-      // -- the same lesson as the fixed-side skip documented at the commit
-      // site, one layer further out.
-      //
-      // Returns the number of strict tightenings written into `hi`.
-      int
-      complementarity_bound_pass(Highs& model, const InstanceData& data,
-                                 Index first_dual_var_idx,
-                                 const std::vector<Real>& lo,
-                                 std::vector<Real>& hi, int* newly_finite)
-      {
-        const Real inf = std::numeric_limits<Real>::infinity();
-        const Index n_ll_rows = data.ll_num_primal_constraints;
-        const Index n_lb      = (Index)data.ll_num_var_with_lb;
-        int n_tight = 0;
-
-        for (std::size_t t = 0; t < stat_rows_.size(); ++t)
-          {
-            const FbbtRow& row = stat_rows_[t];
-            const Index    j   = stat_row_var_[t];
-            // Both bound duals must exist: the disjunction needs two bounds.
-            // (With only one bound dual present, (*) already determines it
-            // exactly and the generic FBBT is not weaker.)
-            if (mu_lb_pos_[j] < 0 || mu_ub_pos_[j] < 0) continue;
-            // A duality-fixed variable has lb == ub; the free-ranged
-            // fixed-side mu must not be clamped (see the long note at the
-            // commit site).  Belt and braces on top of the width test.
-            if (fixed_side_[j] != 0) continue;
-            // STRICT lb_j < ub_j, with the same separation margin the derived
-            // dual-dual pairs use (> 2 * mip feastol): closer than that, a
-            // numerically feasible point can sit at BOTH bounds at once and
-            // the disjunction evaporates.
-            const Real ylb = ::highs::bilevel::util::hgs_lb(model, j);
-            const Real yub = ::highs::bilevel::util::hgs_ub(model, j);
-            if (!(yub - ylb > kPairSep)) continue;
-
-            // r_j interval from the ROW duals of this stationarity row: walk
-            // the row and skip the two +1/-1 bound-dual entries (local id
-            // >= n_ll_rows).  S = sum of the lambda terms AS STORED (that is
-            // -sum_i D_ij lambda_i), so r_j = rhs - S.
-            Real s_lo = 0.0, s_hi = 0.0;
-            for (std::size_t p = 0; p < row.idx.size(); ++p)
-              {
-                const Index k = row.idx[p];
-                if (k >= n_ll_rows) continue;  // bound dual, not a row dual
-                const Real a = row.val[p];
-                const Real clo = a > 0 ? a * lo[k] : a * hi[k];
-                const Real chi = a > 0 ? a * hi[k] : a * lo[k];
-                if (s_lo != -inf) s_lo = (clo == -inf) ? -inf : s_lo + clo;
-                if (s_hi !=  inf) s_hi = (chi ==  inf) ?  inf : s_hi + chi;
-              }
-            const Real r_max = (s_lo == -inf) ?  inf : row.rhs - s_lo;
-            const Real r_min = (s_hi ==  inf) ? -inf : row.rhs - s_hi;
-
-            const Index k_lb = n_ll_rows + mu_lb_pos_[j];
-            const Index k_ub = n_ll_rows + n_lb + mu_ub_pos_[j];
-            const Real  cand_lb = (r_max ==  inf) ? inf : std::max(Real(0), r_max);
-            const Real  cand_ub = (r_min == -inf) ? inf : std::max(Real(0), -r_min);
-
-            // Diagnostic knob (HBS_LAMBDA_COMPL_PAD): add a constant to every
-            // derived bound.  A large pad keeps the bound FINITE while making
-            // it far too weak to be the binding fact anywhere -- the exact
-            // discriminator between "this bound is too tight (wrong)" and
-            // "some downstream consumer mishandles a finite bound-dual ub".
-            static const Real pad = [] {
-              const char* p = std::getenv("HBS_LAMBDA_COMPL_PAD");
-              return p ? std::atof(p) : 0.0;
-            }();
-            auto apply = [&](Index k, Real cand) {
-              if (!(cand < inf)) return;
-              const Real safe = cand + pad + kComplSlack +
-                                kSafeMargin * (1.0 + std::fabs(cand));
-              if (safe < hi[k] - kImprEps)
-                {
-                  if (newly_finite && !(hi[k] < inf)) ++(*newly_finite);
-                  hi[k] = safe;
-                  ++n_tight;
-                }
-            };
-            apply(k_lb, cand_lb);
-            apply(k_ub, cand_ub);
-          }
-        (void)first_dual_var_idx;
-        return n_tight;
       }
 
       static void
