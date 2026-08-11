@@ -718,9 +718,6 @@ namespace highs::bilevel
                       RelaxationMode relaxation_mode = RelaxationMode::LP_LP)
         : data_()
         , first_dual_var_idx_(0)
-        , first_slack_var_idx_(0)
-        , first_lb_slack_var_idx_(0)
-        , first_ub_slack_var_idx_(0)
         , first_aux_var_idx_(0)
         , has_lin_sd_(false)
         , heur_root_done_(false)
@@ -783,7 +780,7 @@ namespace highs::bilevel
         ModelBuilder::dual_lower_level(model_, data_, first_dual_var_idx_);
         // C1 dual-side application: zero the dual columns of dead rows,
         // released bounds and fixed vars' opposite-side bounds, so
-        // add_complementarity_slacks' existing "ub <= 1e-8" guard skips the
+        // add_complementarity_pairs' existing "ub <= 1e-8" guard skips the
         // corresponding pairs (Delta k).
         ll_presolve_.apply_dual_side(model_, data_, first_dual_var_idx_);
         // C3: stationarity interval FBBT over the dual columns; commits
@@ -802,7 +799,7 @@ namespace highs::bilevel
         // STRUCTURE certifies the linking leader vars are implied binary,
         // add the exact SD row, re-declare the linking vars (only) as
         // binary, and drop ALL complementarities --
-        // add_complementarity_slacks() checks sd_exact_mode_ and skips
+        // add_complementarity_pairs() checks sd_exact_mode_ and skips
         // registration entirely when this fired.
         enable_sd_exact_mode();
       }
@@ -1565,7 +1562,7 @@ namespace highs::bilevel
       // (HPresolve::complementarityBoundTighten); there is no outer presolve.
       // Must be called after build_model().
       void
-      add_complementarity_slacks()
+      add_complementarity_pairs()
       {
         // HBS_SD_EXACT fired (enable_sd_exact_mode()): the exact SD row +
         // binary leader already certify follower optimality at every binary
@@ -1575,9 +1572,7 @@ namespace highs::bilevel
         // (HighsSeparation.cpp's complementarityPresent() gate) and most
         // primal heuristics (HighsPrimalHeuristics.cpp's early-outs), so
         // skip entirely rather than register-but-deprioritize.
-        // compl_pairs_/compl_row_pairs_ stay empty; first_slack_var_idx_/
-        // first_lb_slack_var_idx_/first_ub_slack_var_idx_ stay at their
-        // constructor defaults and must not be used (assemble_kkt_solution
+        // compl_pairs_/compl_row_pairs_ stay empty (assemble_kkt_solution
         // guards on sd_exact_mode_ for exactly this reason).
         if (sd_exact_mode_) return;
 
@@ -1592,15 +1587,19 @@ namespace highs::bilevel
               }
           }
 
-        // Explicit slack columns are now only needed for nonzero-lb and
-        // upper-bound variable complementarities.
-        first_slack_var_idx_ = ::highs::bilevel::util::hgs_num_vars(model_);
-        Index slack_var_idx   = first_slack_var_idx_;
+        // Variable-bound complementarities sit directly on y's column as
+        // bound-aware pairs -- the core measures the residual from y's own
+        // model bound (lower or upper), so no slack column and no defining
+        // row is ever materialized.  On supportcase19_0_100 that is 714,549
+        // columns AND 714,549 rows less than the historic slack encoding
+        // (removed once bound pairs reached parity: restarts and cone-cut
+        // globalization sound, nonbasic members served by synthetic unit
+        // tableau rows).
 
         // ---- variable lower bounds -------------------------------------------
-        // Tier-1 (Strategy A): when lb_j == 0 the complementarity slack equals
-        // y_j itself, so we skip the slack column and branch on y_j's own bound.
-        first_lb_slack_var_idx_ = slack_var_idx;
+        // y_j at its lower bound  perp  lambda_lb_j >= 0.  lb == 0 is the
+        // historic Tier-1 drop-in; a nonzero lb rides the same shape with
+        // reference bound lb_j.
         Count pos = 0;
         for (Index var_idx : data_.ll_var_with_lb_idxs)
           {
@@ -1609,81 +1608,69 @@ namespace highs::bilevel
               + pos;
             Real lb = ::highs::bilevel::util::hgs_lb(model_, var_idx);
 
-            if (std::abs(lb) <= 1e-12)
-              {
-                // Drop-in: complementarity is y_j >= 0  perp  lambda_lb_j >= 0.
-                compl_pairs_.push_back({var_idx, dual_var_idx});
-                compl_kind_.push_back(ComplKind::VAR_LB);
-              }
-            else
-              {
-                std::string slack_name = "s_lb_" + ::highs::bilevel::util::hgs_var_name(model_, var_idx);
-                // LL presolve duality-fixed y_j at its lb: the defining row
-                // y_j - s_lb_j = lb_j then forces s_lb_j == 0 identically, so
-                // committing ub 0 is a sound implied bound -- and it makes
-                // the "ub <= 1e-8" guard below skip this pair (the fixing's
-                // lb-side complementarity is trivially satisfied).  The mu of
-                // the FIXED side stays free-ranged; see LLPresolve::
-                // apply_dual_side for why only the opposite side is zeroed.
-                const Real s_lb_ub = ll_presolve_.fixed_at_lb(var_idx)
-                  ? Real(0.0) : ::highs::bilevel::util::hgs_infinity();
-                ::highs::bilevel::util::hgs_add_var(model_, 0.0, s_lb_ub, 0.0, ::highs::bilevel::util::hgs_continuous(), slack_name);
-
-                // Constraint: y_j - s_lb_j = lb_j  =>  y_j = lb_j + s_lb_j
-                SparseVector constr;
-                constr.add_entry(var_idx,       Real(1.0));
-                constr.add_entry(slack_var_idx, Real(-1.0));
-                ::highs::bilevel::util::hgs_add_constr(model_, constr.num_nonzeros(), constr.indices(), constr.values(),
-                                  ::highs::bilevel::util::hgs_equal(), lb, "lb_compl_constr_" + std::to_string(var_idx));
-
-                compl_pairs_.push_back({slack_var_idx, dual_var_idx});
-                compl_kind_.push_back(ComplKind::VAR_LB);
-                ++slack_var_idx;
-              }
+            compl_pairs_.push_back({var_idx, dual_var_idx});
+            compl_kind_.push_back(ComplKind::VAR_LB);
+            compl_at_upper_.push_back(0);
+            compl_bound_val_.push_back(lb);
             ++pos;
           }
 
-        // ---- slacks for variable upper bounds --------------------------------
-        first_ub_slack_var_idx_ = slack_var_idx;
+        // ---- variable upper bounds -------------------------------------------
+        // y_j at its UPPER bound  perp  lambda_ub_j >= 0 -- the mirror of
+        // the lb case, expressible by the core's at_upper pair side.
         pos = 0;
         for (Index var_idx : data_.ll_var_with_ub_idxs)
           {
-            std::string slack_name = "s_ub_" + ::highs::bilevel::util::hgs_var_name(model_, var_idx);
-            // Mirror of the s_lb case: a var duality-fixed at its UB has
-            // s_ub_j = ub_j - y_j == 0 identically -> pair skipped by the
-            // guard below.
-            const Real s_ub_ub = ll_presolve_.fixed_at_ub(var_idx)
-              ? Real(0.0) : ::highs::bilevel::util::hgs_infinity();
-            ::highs::bilevel::util::hgs_add_var(model_, 0.0, s_ub_ub, 0.0, ::highs::bilevel::util::hgs_continuous(), slack_name);
-
-            // Constraint: y_j + s_ub_j = ub_j  =>  s_ub_j = ub_j - y_j
-            SparseVector constr;
-            constr.add_entry(var_idx,      Real(1.0));
-            constr.add_entry(slack_var_idx, Real(1.0));
-            Real ub = ::highs::bilevel::util::hgs_ub(model_, var_idx);
-            ::highs::bilevel::util::hgs_add_constr(model_, constr.num_nonzeros(), constr.indices(), constr.values(),
-                              ::highs::bilevel::util::hgs_equal(), ub, "ub_compl_constr_" + std::to_string(var_idx));
-
-            // Complementarity pair (s_ub_j, lambda_ub_j)
             Index dual_var_idx = first_dual_var_idx_
               + data_.ll_num_primal_constraints
               + data_.ll_num_var_with_lb
               + pos;
-            compl_pairs_.push_back({slack_var_idx, dual_var_idx});
+            compl_pairs_.push_back({var_idx, dual_var_idx});
             compl_kind_.push_back(ComplKind::VAR_UB);
-
-            ++slack_var_idx;
+            compl_at_upper_.push_back(1);
+            compl_bound_val_.push_back(
+                ::highs::bilevel::util::hgs_ub(model_, var_idx));
             ++pos;
           }
 
         ::highs::bilevel::util::hgs_update(model_);
 
         // Register column- and row-based complementarity pairs with HiGHS.
-        // Skip pairs where a side is already fixed to 0 (trivially satisfied).
+        // Skip trivially satisfied pairs: dual side fixed at 0, or primal
+        // side whose RESIDUAL RANGE from its reference bound is empty --
+        // for a slack that is the historic ub <= eps test (bound 0), for a
+        // direct bound pair it is the far model bound sitting on the
+        // reference bound (which also covers ll_presolve's duality fixings,
+        // whose bound pinning lands in the model via hpr).  Belt and
+        // braces: also consult fixed_at_lb/fixed_at_ub directly.
         const Real eps_fixed = 1e-8;
-        for (const auto& p : compl_pairs_)
-          if (::highs::bilevel::util::hgs_ub(model_, p.first) > eps_fixed && ::highs::bilevel::util::hgs_ub(model_, p.second) > eps_fixed)
-            ::highs::bilevel::util::hgs_add_compl_pair(model_, p.first, p.second);
+        // Which pairs actually reached hgs_add_compl_pair -- the derived
+        // dual-dual pass below requires BOTH of a variable's primal pairs to
+        // be registered (a skipped primal pair means that side's
+        // complementarity is trivially resolved, and the derived pair is
+        // then vacuous or implied by the surviving single pair).
+        std::vector<char> registered(compl_pairs_.size(), 0);
+        for (Count k = 0; k < (Count)compl_pairs_.size(); ++k)
+          {
+            const auto& p = compl_pairs_[k];
+            if (::highs::bilevel::util::hgs_ub(model_, p.second) <= eps_fixed)
+              continue;  // dual side fixed at 0
+            const bool up = compl_at_upper_[k] != 0;
+            const Real bv = compl_bound_val_[k];
+            const Real resid_range =
+                up ? bv - ::highs::bilevel::util::hgs_lb(model_, p.first)
+                   : ::highs::bilevel::util::hgs_ub(model_, p.first) - bv;
+            if (resid_range <= eps_fixed) continue;  // primal side pinned
+            if (compl_kind_[k] == ComplKind::VAR_UB &&
+                ll_presolve_.fixed_at_ub(p.first))
+              continue;
+            if (compl_kind_[k] == ComplKind::VAR_LB &&
+                ll_presolve_.fixed_at_lb(p.first))
+              continue;
+            ::highs::bilevel::util::hgs_add_compl_pair(model_, p.first,
+                                                       p.second, up);
+            registered[k] = 1;
+          }
         for (const auto& p : compl_row_pairs_)
           if (::highs::bilevel::util::hgs_ub(model_, p.second) > eps_fixed)
             ::highs::bilevel::util::hgs_add_compl_row_pair(model_, p.first, p.second);
@@ -1691,18 +1678,16 @@ namespace highs::bilevel
         // Diagnostic breakdown, gated behind an env var.
         if (std::getenv("HBS_COMPL_BREAKDOWN"))
           {
-            Count n_lb = 0, n_ub = 0, lb_dropin = 0;
+            Count n_lb = 0, n_ub = 0;
             for (Count k = 0; k < (Count)compl_pairs_.size(); ++k)
               {
-                if (compl_kind_[k] == ComplKind::VAR_UB) { ++n_ub; continue; }
-                ++n_lb;
-                if (compl_pairs_[k].first < first_slack_var_idx_) ++lb_dropin;
+                if (compl_kind_[k] == ComplKind::VAR_UB) ++n_ub;
+                else ++n_lb;
               }
             std::cout << "\n[compl-breakdown] total pairs: "
                       << (compl_pairs_.size() + compl_row_pairs_.size()) << "\n"
                       << "  constraint (row-based): " << compl_row_pairs_.size() << "\n"
-                      << "  var lower-bnd: " << n_lb
-                      << " (no-slack lb==0: " << lb_dropin << ")\n"
+                      << "  var lower-bnd: " << n_lb << "\n"
                       << "  var upper-bnd: " << n_ub << "\n\n";
           }
       }
@@ -1807,10 +1792,29 @@ namespace highs::bilevel
           {
             std::ofstream out(pp);
             const Real eps_fixed = 1e-8;
-            for (const auto& p : compl_pairs_)
-              if (::highs::bilevel::util::hgs_ub(model_, p.first) > eps_fixed &&
-                  ::highs::bilevel::util::hgs_ub(model_, p.second) > eps_fixed)
-                out << "C " << p.first << " " << p.second << "\n";
+            // "C <col_s> <col_l>" keeps the historic zero-side meaning; a
+            // bound-aware pair emits "CL <y> <col_l> <lb>" / "CU <y> <col_l>
+            // <ub>" instead, so offline consumers can reconstruct the
+            // residual (the first column of a plain C line is NOT one for
+            // these pairs).  The skip guard mirrors the registration guard.
+            for (Count k = 0; k < (Count)compl_pairs_.size(); ++k)
+              {
+                const auto& p = compl_pairs_[k];
+                if (::highs::bilevel::util::hgs_ub(model_, p.second) <=
+                    eps_fixed)
+                  continue;
+                const bool up = compl_at_upper_[k] != 0;
+                const Real bv = compl_bound_val_[k];
+                const Real resid_range =
+                    up ? bv - ::highs::bilevel::util::hgs_lb(model_, p.first)
+                       : ::highs::bilevel::util::hgs_ub(model_, p.first) - bv;
+                if (resid_range <= eps_fixed) continue;
+                if (!up && bv == Real(0))
+                  out << "C " << p.first << " " << p.second << "\n";
+                else
+                  out << (up ? "CU " : "CL ") << p.first << " " << p.second
+                      << " " << bv << "\n";
+              }
             for (const auto& p : compl_row_pairs_)
               if (::highs::bilevel::util::hgs_ub(model_, p.second) > eps_fixed)
                 out << "R " << p.first << " " << p.second << "\n";
@@ -1892,7 +1896,7 @@ namespace highs::bilevel
       // separated cuts -- linear minorants of the follower value function,
       // valid at every bilevel-feasible point -- are added to the B&B
       // model.  No-op (one O(nnz) scan) on non-matching instances.
-      // Must be called after add_complementarity_slacks() (row indices of
+      // Must be called after add_complementarity_pairs() (row indices of
       // the registered pairs must not shift) -- cuts are appended, existing
       // indices are unchanged -- and after configure() (thread scheduler).
       // ---------------------------------------------------------------------
@@ -1939,10 +1943,8 @@ namespace highs::bilevel
         bool  verbose         = false;
         bool  ipm_init        = false;    //< barrier for each model's first solve
         bool  seed_primal     = false;    //< seed root (x,y), open with the 2nd problem
-        int   local_improve   = 0;        //< improvement locality: 0=plain cut, 1=box, 2=pattern
         int   node_freq       = 0;        //< re-run PADM every K-th open node (0 = root only)
         int   node_min_depth  = 0;        //< nodes shallower than this neither fire nor count
-        bool  node_pattern    = false;    //< node runs fix the node point's pattern
       };
 
       // Root-heuristic manager setup: registers the single user-solution
@@ -5353,7 +5355,8 @@ namespace highs::bilevel
           return;
         if (!rounding_)
           rounding_.reset(new rounding::BilevelRounding(
-            model_, compl_pairs_, compl_row_pairs_));
+            model_, compl_pairs_, compl_row_pairs_,
+            compl_at_upper_, compl_bound_val_));
 
         // sigma dedup BEFORE paying the LP (decode-only, engine thread ok)
         const std::string key = rounding_->decode_key(data_out->mip_solution);
@@ -5617,7 +5620,8 @@ namespace highs::bilevel
           return pc;
         if (!rounding_)
           rounding_.reset(new rounding::BilevelRounding(
-            model_, compl_pairs_, compl_row_pairs_));
+            model_, compl_pairs_, compl_row_pairs_,
+            compl_at_upper_, compl_bound_val_));
 
         Real cap = Real(5);
         if (const char* s = std::getenv("HBS_ROUND_SECS"))
@@ -5684,10 +5688,13 @@ namespace highs::bilevel
         // bounds per run -- sharing would race
         if (!fj_polisher_)
           fj_polisher_.reset(new rounding::BilevelRounding(
-            model_, compl_pairs_, compl_row_pairs_));
+            model_, compl_pairs_, compl_row_pairs_,
+            compl_at_upper_, compl_bound_val_));
         if (!fj_)
           fj_.reset(new fj::FjHeuristic(model_, compl_pairs_,
-                                         compl_row_pairs_));
+                                         compl_row_pairs_,
+                                         compl_at_upper_,
+                                         compl_bound_val_));
       }
 
       // Pair-aware FJ bus lane (j >= 2): runs from the start of the root
@@ -5939,11 +5946,10 @@ namespace highs::bilevel
             typename PadmSolver::Options o2;
             o2.time_limit(IntValue(std::max(Real(1), left)))
               .max_iteration(IntValue(padm_opts_.max_iteration))
-              .initial_penalty_param(padm_penalty0_)
+              .initial_penalty_param(padm_ladder_penalty_)
               .terminate_first_feasible(padm_opts_.mode == 1)
               .objective_cut(padm_opts_.mode == 3)
-              .local_improvement(IntValue(padm_opts_.local_improve))
-              .compute_hpr_bound(false)
+                  .compute_hpr_bound(false)
               .strong_duality_error_tol(Real(1e-8));
             if (!best_full.empty())
               {
@@ -6054,7 +6060,8 @@ namespace highs::bilevel
           return c;  // no root point published
         if (!rounding_)
           rounding_.reset(new rounding::BilevelRounding(
-            model_, compl_pairs_, compl_row_pairs_));
+            model_, compl_pairs_, compl_row_pairs_,
+            compl_at_upper_, compl_bound_val_));
 
         Real cap = Real(5);
         if (const char* s = std::getenv("HBS_ROUND_SECS"))
@@ -6125,13 +6132,21 @@ namespace highs::bilevel
         for (Index v = 0; v < data_.num_primal_vars; ++v)
           root_primals[v] = data_out->mip_solution[v];
 
-        // Scale-aware initial penalty: several doublings above the
-        // standalone start (default 1), balanced against the objective
-        // scales. The root point is nearly complementarity-feasible after
-        // root cutting, so the early low-penalty ramp would only walk the
-        // iterate away from it.
-        Real penalty0 = padm_opts_.initial_penalty;
-        if (penalty0 <= Real(0))
+        // Scale-aware penalty: several doublings above the standalone
+        // start (default 1), balanced against the objective scales.  It
+        // buys fast feasibility (crushes the complementarity products
+        // immediately) at the cost of freezing the first basin the warm
+        // seed sits in.  Measured 2026-08-09 (root-only probes, 95
+        // mixed-integer + 45 interdiction-family instances): opening LOW
+        // instead reaches far better basins on interdiction-type models
+        // (rndgraph root gaps 411%->0.7%, 1338%->13.5%) and is neutral-to
+        // -better on 93/95 mixed-integer instances; its one failure mode
+        // is a cheap, detectable stall (see the retry below).  So the
+        // root run opens at the standalone value 1 and keeps the
+        // scale-aware value as the fallback; a user -Q value pins both.
+        const bool user_penalty = padm_opts_.initial_penalty > Real(0);
+        Real penalty_auto = Real(0);
+        if (!user_penalty)
           {
             Real ul_scale = Real(0);
             for (Count p = 0; p < data_.cu.num_nonzeros(); ++p)
@@ -6141,10 +6156,20 @@ namespace highs::bilevel
             Real ll_scale = Real(0);
             for (Count p = 0; p < data_.dl.num_nonzeros(); ++p)
               ll_scale = std::max(ll_scale, std::fabs(data_.dl.value(p)));
-            penalty0 = Real(64) * std::max(Real(1), ul_scale)
+            penalty_auto = Real(64) * std::max(Real(1), ul_scale)
               / std::max(Real(1), ll_scale);
           }
-        padm_penalty0_ = penalty0;  // node runs reuse it
+        Real penalty0 = user_penalty ? padm_opts_.initial_penalty : Real(1);
+        // Node runs keep the scale-aware start: their re-seeds are node LP
+        // vertices deep in the tree, genuinely near-complementary, where
+        // the low-penalty ramp would only stall (the original rationale
+        // holds there; only the ROOT probes justified the low open).
+        padm_penalty0_ = user_penalty ? penalty0 : penalty_auto;
+        // fj_padm_ladder re-solves warmstart from an FJ-improved point, a
+        // root-like basin search -- unlike node re-seeds they want the
+        // penalty that actually opened the root run, not the scale-aware
+        // node value; updated below if the stall rescue fires.
+        padm_ladder_penalty_ = penalty0;
 
         Real time_cap = padm_opts_.time_limit;
         if (time_cap <= Real(0))
@@ -6178,26 +6203,41 @@ namespace highs::bilevel
             std::vector<typename Portfolio::Entry> entries(n_workers);
             for (int i = 0; i < n_workers; ++i)
               {
-                // diversify by worker: default / flip-seed / ipm-init / box-TR
-                bool seed_primal = padm_opts_.seed_primal;
-                bool ipm = padm_opts_.ipm_init;
-                int local = int(padm_opts_.local_improve);
-                switch (i % 4)
-                  {
-                  case 1: seed_primal = !seed_primal; break;
-                  case 2: ipm = true; break;
-                  case 3: local = 1; break;
-                  default: break;
-                  }
+                // Diversify by worker over three INDEPENDENT binary axes, one
+                // per bit of the worker index, so the first eight workers are
+                // pairwise distinct by construction:
+                //
+                //   bit 0 (i%2)      penalty: low open / scale-aware
+                //   bit 1 ((i/2)%2)  seed side: configured / flipped
+                //   bit 2 ((i/4)%2)  ipm init: configured / toggled
+                //
+                // The fourth slot used to run a box trust region, dropped with
+                // the localization feature (188-instance A/B: no wins, several
+                // losses).  Replacing it with a plain seed flip made worker 3
+                // byte-identical to worker 1 -- same seed side, same ipm, and
+                // both odd so the same penalty -- silently costing a core; the
+                // bit decomposition removes that whole class of collision.
+                // Both axes TOGGLE rather than assign, so the workers stay
+                // distinct when the user has already flipped the default (e.g.
+                // HBS_PADM_IPM=1 previously collapsed worker 2 onto worker 0).
+                const bool seed_primal = ((i / 2) % 2) ? !padm_opts_.seed_primal
+                                                       : padm_opts_.seed_primal;
+                const bool ipm = ((i / 4) % 2) ? !padm_opts_.ipm_init
+                                               : padm_opts_.ipm_init;
+                // penalty axis: even workers open low (better basins on
+                // interdiction-type models), odd workers keep the
+                // scale-aware start (the stall-proof fast-feasibility
+                // fallback); a forced -Q value pins every worker.
+                const Real worker_penalty = user_penalty ? penalty0
+                  : ((i % 2) ? penalty_auto : Real(1));
                 entries[i].problem = padm_portfolio_problems_[i].get();
                 entries[i].options
                   .time_limit(IntValue(time_cap))
                   .max_iteration(IntValue(padm_opts_.max_iteration))
-                  .initial_penalty_param(penalty0)
+                  .initial_penalty_param(worker_penalty)
                   .terminate_first_feasible(padm_opts_.mode == 1)
                   .objective_cut(padm_opts_.mode == 3)
                   .ipm_init(ipm)
-                  .local_improvement(IntValue(local))
                   .compute_hpr_bound(false)
                   .strong_duality_error_tol(Real(1e-8));
                 if (seed_primal)
@@ -6233,11 +6273,10 @@ namespace highs::bilevel
         // instance already, and node runs re-invoke PADM on it, so all
         // later solves warm-start off the existing bases
         ensure_padm_problem();
-        PadmSolver padm(*padm_problem_);
-        // serial path feeds the bus too: improvements publish incrementally
-        // so a parallel FJ lane can adopt them the moment they exist
-        if (bus)
-          padm.set_shared_incumbent(bus);
+        // the retry constructs a fresh solver (PadmHeuristic::reset runs
+        // only in the constructor -- a second solve() on the same object
+        // would inherit the stall counters that caused the give-up)
+        std::unique_ptr<PadmSolver> padm_up(new PadmSolver(*padm_problem_));
         typename PadmSolver::Options padm_options;
         padm_options
           .time_limit(IntValue(time_cap))
@@ -6246,28 +6285,105 @@ namespace highs::bilevel
           .terminate_first_feasible(padm_opts_.mode == 1)
           .objective_cut(padm_opts_.mode == 3)
           .ipm_init(padm_opts_.ipm_init)
-          .local_improvement(IntValue(padm_opts_.local_improve))
           // bounding is the B&B host's job
           .compute_hpr_bound(false)
           // the fork's addIncumbent tests each pair side against the MIP
           // feasibility tolerance and the lin_sd row absorbs the full
           // strong-duality error, so only near-exact KKT points survive
           .strong_duality_error_tol(Real(1e-8));
-        if (padm_opts_.seed_primal)
-          padm.warmstart_1st(root_primals);
-        else
-          padm.warmstart_2nd(root_duals);
+        const auto padm_attempt = [&](PadmSolver& p) {
+          // serial path feeds the bus too: improvements publish
+          // incrementally so a parallel FJ lane can adopt them the moment
+          // they exist
+          if (bus)
+            p.set_shared_incumbent(bus);
+          if (padm_opts_.seed_primal)
+            p.warmstart_1st(root_primals);
+          else
+            p.warmstart_2nd(root_duals);
+          p.solve(padm_options);
+        };
+        const auto padm_root_giveup = [&] {
+          const Real padm_secs = std::chrono::duration<Real>(
+            std::chrono::steady_clock::now() - padm_t0).count();
+          heur_results_.push_back({"padm-root", false, Real(0), padm_secs});
+          return cand;
+        };
         try
           {
-            padm.solve(padm_options);
+            padm_attempt(*padm_up);
+            // Low-open stall fallback: at the low opening penalty the
+            // warm-seeded iterate can fail to move at all; the stall
+            // escalation then jumps to the max penalty and gives up after
+            // ~10 iterations without a point (measured: xuLarge1000-2/-10).
+            // Rerun once from the scale-aware start -- the pre-change
+            // behavior -- within the leftover budget whenever the low
+            // open didn't produce a point, whatever the exact give-up
+            // status (MAX_PENALTY_PARAM_REACHED is the measured signature,
+            // but any other no-incumbent exit is just as worth the retry;
+            // the rescue_cap check below already skips it once there's no
+            // time left to matter).
+            if (!user_penalty && padm_up->best_upper_bound() >= Real(1e40))
+              {
+                // The failed attempt poisoned the persistent instance:
+                // re-solving on it at the scale-aware penalty reproduces
+                // the stall (warm simplex) or hits numerical trouble
+                // (barrier, or after clearSolver) -- all measured -- so
+                // rebuild the problem outright.  The rescue is exactly
+                // the pre-change scale-aware run and gets the full
+                // original cap: rebuild + first cold MIP solve already
+                // exceed typical leftovers on the largest instances
+                // (measured: half-cap rescues finished 0 iterations).
+                // Only stall instances pay the overrun (~1.5x cap total),
+                // clamped against the remaining B&B budget; the rebuild
+                // also hands node-level PADM a clean instance.
+                const Real elapsed = std::chrono::duration<Real>(
+                  std::chrono::steady_clock::now() - padm_t0).count();
+                const Real rescue_cap = std::min(time_cap,
+                  padm_opts_.bnb_time_limit - heur_clock(data_out) - elapsed);
+                if (std::getenv("HBS_PADM_DEBUG"))
+                  std::cerr << "[padm-root-dbg] stall give-up detected after "
+                            << elapsed << "s, rescue at penalty="
+                            << penalty_auto << " cap=" << rescue_cap << "s\n";
+                if (rescue_cap >= Real(1))
+                  {
+                    padm_options
+                      .initial_penalty_param(penalty_auto)
+                      .time_limit(IntValue(rescue_cap));
+                    // Build the replacement instance locally and only
+                    // adopt it once fully built: if the rebuild throws
+                    // (e.g. bad_alloc on the largest models), the old
+                    // padm_problem_ must stay valid rather than end up
+                    // null, or node-level PADM is silently disabled for
+                    // the rest of the B&B search.
+                    std::unique_ptr<PadmProblem> fresh(
+                      new PadmProblem(data_, RelaxationMode::LP_LP));
+                    fresh->configure_models(IntValue(padm_opts_.threads),
+                                             padm_opts_.verbose);
+                    fresh->build_models();
+                    apply_padm_integrality(*fresh);
+                    padm_problem_ = std::move(fresh);
+                    padm_up.reset(new PadmSolver(*padm_problem_));
+                    padm_attempt(*padm_up);
+                    padm_ladder_penalty_ = penalty_auto;
+                  }
+              }
+          }
+        catch (const highs::bilevel::util::DefaultException&)
+          {
+            return padm_root_giveup();
           }
         catch (const std::exception&)
           {
-            const Real padm_secs = std::chrono::duration<Real>(
-              std::chrono::steady_clock::now() - padm_t0).count();
-            heur_results_.push_back({"padm-root", false, Real(0), padm_secs});
-            return cand;
+            return padm_root_giveup();
           }
+        PadmSolver& padm = *padm_up;
+        if (std::getenv("HBS_PADM_DEBUG"))
+          std::cerr << "[padm-root-dbg] iters=" << padm.iteration()
+                    << " penalty_updates=" << padm.penalty_updates()
+                    << " improvement_rounds=" << padm.improvement_rounds()
+                    << " exit=" << PadmSolver::exit_msg(padm.status_code())
+                    << "\n";
 
         const Real padm_secs = std::chrono::duration<Real>(
           std::chrono::steady_clock::now() - padm_t0).count();
@@ -6362,11 +6478,13 @@ namespace highs::bilevel
       // Budgeted: one cumulative wall-clock pool (5% of the B&B limit), a
       // tight iteration cap, and exponential backoff after non-improving
       // runs. The objective cut pinned to the incumbent makes every accepted
-      // point an improvement. Localization (the optional pattern derived
-      // from the node point) is never recovered: the fixings represent the
-      // subtree the tree is searching, and a fixed subtree can be bilevel
-      // infeasible -- something PADM cannot prove, only burn penalty ramps
-      // against -- so a restricted-infeasible run just returns.
+      // point an improvement, and it is now the ONLY restriction a node run
+      // applies: the node-pattern localization that used to fix the node
+      // point's complementarity pattern here was removed 2026-08-10 after a
+      // 188-instance A/B measured it byte-identical to plain.  With it went
+      // the never-recover policy and the catch-block unrestrict, so nothing
+      // a node run does can leave the shared persistent instance restricted.
+      // Anything added here that CAN must restore that property itself.
       void
       padm_run_node(const HighsCallbackOutput* data_out,
                       HighsCallbackInput* data_in)
@@ -6384,9 +6502,16 @@ namespace highs::bilevel
 
         const Index n_duals = data_.ll_num_primal_constraints
           + data_.ll_num_var_with_lb + data_.ll_num_var_with_ub;
-        RealVector node_duals(n_duals);
-        for (Index k = 0; k < n_duals; ++k)
-          node_duals[k] = data_out->mip_solution[first_dual_var_idx_ + k];
+        // node_duals is consumed only by the non-default dual seed side
+        // (its other consumer, the node-pattern localization, was removed),
+        // so build it lazily instead of on every cadence fire
+        RealVector node_duals;
+        if (!padm_opts_.seed_primal)
+          {
+            node_duals.resize(n_duals);
+            for (Index k = 0; k < n_duals; ++k)
+              node_duals[k] = data_out->mip_solution[first_dual_var_idx_ + k];
+          }
         RealVector node_primals(data_.num_primal_vars);
         for (Index v = 0; v < data_.num_primal_vars; ++v)
           node_primals[v] = data_out->mip_solution[v];
@@ -6398,9 +6523,6 @@ namespace highs::bilevel
         if (have_ub)
           padm_problem_->add_or_update_objective_cut(
             ub - Real(1e-4) * std::max(Real(1), std::fabs(ub)));
-
-        if (padm_opts_.node_pattern)
-          padm_problem_->apply_incumbent_pattern(node_primals, node_duals);
 
         const auto padm_t0 = std::chrono::steady_clock::now();
         PadmNodeSolver padm(*padm_problem_);
@@ -6424,7 +6546,6 @@ namespace highs::bilevel
           .terminate_first_feasible(false)
           .objective_cut(false)
           .compute_hpr_bound(false)
-          .recover_localization(false)
           .strong_duality_error_tol(Real(1e-8));
         if (padm_opts_.seed_primal)
           padm.warmstart_1st(node_primals);
@@ -6437,9 +6558,6 @@ namespace highs::bilevel
           }
         catch (const std::exception&)
           {
-            // resume()'s epilogue never ran: unrestrict the models
-            padm_problem_->clear_pattern();
-            padm_problem_->clear_trust_region();
             return;
           }
 
@@ -6580,7 +6698,7 @@ namespace highs::bilevel
           sol[first_dual_var_idx_ + k] = duals[k];
 
         // HBS_SD_EXACT fired: there are no complementarity slack columns to
-        // fill (add_complementarity_slacks()'s sd_exact_mode_ early-out), so
+        // fill (add_complementarity_pairs()'s sd_exact_mode_ early-out), so
         // instead fill the u_v McCormick columns directly from the incoming
         // xy/duals -- no LP solve, no side model (see add_exact_sd_row()).
         if (sd_exact_mode_)
@@ -6594,18 +6712,8 @@ namespace highs::bilevel
           }
         else
           {
-            // slack columns in the creation order of add_complementarity_slacks
-            Index slack_idx = first_lb_slack_var_idx_;
-            for (Index var_idx : data_.ll_var_with_lb_idxs)
-              {
-                const Real lb = ::highs::bilevel::util::hgs_lb(model_, var_idx);
-                if (std::abs(lb) <= 1e-12)
-                  continue;  // no-slack drop-in pair
-                sol[slack_idx++] = xy[var_idx] - lb;         // y_j - s_lb = lb
-              }
-            for (Index var_idx : data_.ll_var_with_ub_idxs)
-              sol[slack_idx++] = ::highs::bilevel::util::hgs_ub(model_, var_idx) - xy[var_idx];  // y_j + s_ub = ub
-
+            // No slack columns exist (bound pairs sit on y directly), so
+            // nothing lies between the duals and the z block.
             // z auxiliaries of the linearized SD VI: z_p = lambda_p * (C_p x)
             if (has_lin_sd_)
               for (Count p = 0; p < data_.C.num_nonzeros(); ++p)
@@ -6662,18 +6770,22 @@ namespace highs::bilevel
       InstanceData   data_;
       // Lower-level presolve (spec C1 + C3): runs at the top of
       // build_model(), owns the reduction records/stats consumed by the
-      // solver's report and by add_complementarity_slacks' fixed-var query.
+      // solver's report and by add_complementarity_pairs' fixed-var query.
       LLPresolve     ll_presolve_;
       ULPresolve     ul_presolve_;
 
       Index first_dual_var_idx_;
-      Index first_slack_var_idx_;
-      Index first_lb_slack_var_idx_;
-      Index first_ub_slack_var_idx_;
       Index first_aux_var_idx_;
 
       std::vector<ComplPair> compl_pairs_;      // column-based (var-bound) pairs
       std::vector<ComplKind> compl_kind_;       // kind of each col pair (lockstep)
+      // Lockstep with compl_pairs_: which of the primal member's own bounds
+      // the pair's residual is measured from (true = upper), and that
+      // reference bound's value.  VAR_UB pairs sit directly on y with
+      // at_upper=true; VAR_LB pairs on y with bound=lb (0 for the common
+      // zero-lb case).
+      std::vector<char> compl_at_upper_;
+      std::vector<Real> compl_bound_val_;
       std::vector<ComplPair> compl_row_pairs_;  // (row_idx, dual_col) constraint pairs
       std::vector<SparseVector> C_rows_for_primal_var_idxs_;
 
@@ -6696,7 +6808,7 @@ namespace highs::bilevel
 
       // HBS_SD_EXACT (add_exact_sd_row()/enable_sd_exact_mode()): whether it
       // fired for this instance (leader binarized, complementarity dropped,
-      // exact SD row present). Guards add_complementarity_slacks()'s
+      // exact SD row present). Guards add_complementarity_pairs()'s
       // registration and assemble_kkt_solution()'s solution-filling branch.
       bool sd_exact_mode_ = false;
       struct SdExactLink { Index u_col = -1; Real M = 0; Index x_col = -1; };
@@ -6904,7 +7016,8 @@ namespace highs::bilevel
       // Distinct problems for the parallel root PADM portfolio (one per worker,
       // single-threaded subproblems); built once, cached across invocations.
       std::vector<std::unique_ptr<PadmProblem>> padm_portfolio_problems_;
-      Real  padm_penalty0_ = Real(64);  // scale-aware penalty from the root run
+      Real  padm_penalty0_ = Real(64);  // scale-aware penalty; node re-seeds use it
+      Real  padm_ladder_penalty_ = Real(1);  // penalty that opened the last root run
       Real  padm_node_secs_ = Real(0);  // cumulative node-run wall clock
       Count padm_node_runs_ = Count(0);
       Count padm_node_seen_ = Count(0); // published node points seen

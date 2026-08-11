@@ -508,10 +508,24 @@ namespace highs::bilevel
 	// their original indices; see get_constraint_index_conversion_map().
 	// Row data comes from the single bulk fetch in get_mps_data() rather
 	// than a per-row Highs::getRows call (see hgs_all_constrs_lhs).
+	// RANGED rows (both bounds finite, lb != ub) cannot be represented in
+	// the single-sense normalization below: hgs_constr_sense/hgs_rhs map
+	// them to '<' with rhs = row_upper, dropping the LOWER side of the
+	// original model.  Count them and warn loudly once per model so no
+	// one solves a silently relaxed model.
+	Count num_ranged_rows = 0;
+	std::string first_ranged_row_name;
 	for (Index orig_constraint_idx = 0;
 	     orig_constraint_idx < orig_num_constrs_;
 	       ++ orig_constraint_idx)
 	  {
+	    if (::highs::bilevel::util::hgs_constr_is_ranged(mps_model_, orig_constraint_idx))
+	      {
+		if (num_ranged_rows == 0)
+		  first_ranged_row_name = ::highs::bilevel::util::hgs_constr_name(mps_model_, orig_constraint_idx);
+		++num_ranged_rows;
+	      }
+
 	    // get constraint sense
 	    const char sense = ::highs::bilevel::util::hgs_constr_sense(mps_model_, orig_constraint_idx);
 
@@ -614,6 +628,18 @@ namespace highs::bilevel
 	      }
 
 	  } // run through all constraints
+
+	if (num_ranged_rows > 0)
+	  {
+	    std::cerr << "WARNING: " << num_ranged_rows
+		      << " RANGED row(s) in the original model (e.g. row '"
+		      << first_ranged_row_name
+		      << "'): the loader normalizes every row to a single "
+		      << "sense and keeps only the UPPER side (<= row_upper); "
+		      << "the lower sides of these rows are DROPPED.  The "
+		      << "model being solved is a RELAXATION of the original."
+		      << std::endl;
+	  }
 
       } // get all constraints
 

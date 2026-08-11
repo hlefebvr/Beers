@@ -66,6 +66,73 @@ bool HighsImplications::computeImplications(HighsInt col, bool val) {
   if (isInfeasible(col, val)) return true;
 
   HighsInt stackimplicend = domchgstack.size();
+
+#ifdef HIGHS_DEBUGSOL
+  // If the debug solution sits on this probing branch (dbg[col] == val),
+  // every COLUMN bound the propagation derived must contain it -- these are
+  // exactly the deductions harvested into cliques/VLBs/VUBs/implications
+  // below, so a violation here means an unsound fact is about to be stored
+  // globally.  Checked whenever a debug solution is LOADED, not only while
+  // the instrument is "active": restart presolve probing runs inside
+  // performRestart's deactivation window, which is where the row-pin
+  // harvesting bug (see the isRow filter below) recorded its poison
+  // unnoticed.  Row entries are skipped: their .column is a row index (the
+  // harvest below drops them for the same reason).
+  {
+    const auto& dbg = mipsolver.mipdata_->debugSolution;
+    const double feastol = mipsolver.mipdata_->feastol;
+    if (!dbg.debugSolution.empty() &&
+        (HighsInt)dbg.debugSolution.size() > col &&
+        std::abs(dbg.debugSolution[col] - (val ? 1.0 : 0.0)) <= feastol) {
+      bool anyViolated = false;
+      for (HighsInt i = stackimplicstart - 1; i < stackimplicend; ++i) {
+        const auto& dc = domchgstack[i];
+        if (dc.isRow) continue;
+        if (dc.column >= (HighsInt)dbg.debugSolution.size()) continue;
+        const double dval = dbg.debugSolution[dc.column];
+        const bool viol = dc.boundtype == HighsBoundType::kLower
+                              ? dval < dc.boundval - feastol
+                              : dval > dc.boundval + feastol;
+        if (viol) anyViolated = true;
+      }
+      if (anyViolated) {
+        fprintf(stderr,
+                "[debugsol] probing col=%d val=%d excludes the debug solution;"
+                " chain (%d entries):\n",
+                (int)col, (int)val,
+                (int)(stackimplicend - stackimplicstart + 1));
+        for (HighsInt i = stackimplicstart - 1; i < stackimplicend; ++i) {
+          const auto& dc = domchgstack[i];
+          if (dc.isRow) {
+            fprintf(stderr,
+                    "  [%3d] ROW=%4d %s := %-12g reason(type=%d idx=%d)\n",
+                    (int)i, (int)dc.column,
+                    dc.boundtype == HighsBoundType::kLower ? "lb" : "ub",
+                    dc.boundval, (int)domchgreason[i].type,
+                    (int)domchgreason[i].index);
+            continue;
+          }
+          const double dval = dc.column < (HighsInt)dbg.debugSolution.size()
+                                  ? dbg.debugSolution[dc.column]
+                                  : kHighsInf;
+          const bool viol = dc.boundtype == HighsBoundType::kLower
+                                ? dval < dc.boundval - feastol
+                                : dval > dc.boundval + feastol;
+          fprintf(stderr,
+                  "  [%3d] col=%4d %s := %-12g reason(type=%d idx=%d) "
+                  "dbg=%-12g%s\n",
+                  (int)i, (int)dc.column,
+                  dc.boundtype == HighsBoundType::kLower ? "lb" : "ub",
+                  dc.boundval, (int)domchgreason[i].type,
+                  (int)domchgreason[i].index, dval,
+                  viol ? "  <-- VIOLATED" : "");
+        }
+      }
+      assert(!anyViolated);
+    }
+  }
+#endif
+
   numImplications += stackimplicend;
   mipsolver.mipdata_->getPseudoCost().addInferenceObservation(
       col, numImplications, val);
@@ -77,6 +144,21 @@ bool HighsImplications::computeImplications(HighsInt col, bool val) {
   HighsInt maxEntries = 100000 + mipsolver.numNonzero();
 
   for (HighsInt i = stackimplicstart; i < stackimplicend; ++i) {
+    // ROW-bound changes (complementarity row pins from
+    // HighsDomain::propagateComplementarity, and anything else the bilevel
+    // row-branching machinery puts on the stack) are not variable
+    // implications and MUST not be harvested: every implication store below
+    // (clique table, VLB/VUB tables, implications[loc]) is COLUMN-indexed,
+    // so a row entry would be misread as a bound on the column sharing the
+    // row's index.  Observed on cclw/interdiction40-7 (-r mip-lp,
+    // HBS_BOUND_PAIRS=1, restarts on): probing x_39=1 pinned ROW 41 active
+    // (lb:=1) and this loop stored it as the unsound VLB "col41 >= x_39",
+    // while a pin of ROW 12 under x_10=1 became the unsound clique
+    // "x10=1 => x12=1" (row index 12 naming a binary column), which pruned
+    // the true optimum and let the solve claim Optimal 335 against a true
+    // 150.  Stock HiGHS never had row changes on the domain stack; this
+    // filter restores that invariant for the harvest.
+    if (domchgstack[i].isRow) continue;
     if (domchgreason[i].type == HighsDomain::Reason::kCliqueTable &&
         ((domchgreason[i].index >> 1) == col || numEntries >= maxEntries))
       continue;
@@ -656,8 +738,8 @@ void HighsImplications::separateImpliedBounds(
       if (infeas) {
         vals[0] = 1.0;
         inds[0] = col;
-        cutpool.addCut(mipsolver, inds.data(), vals.data(), 1, 0.0, false, true,
-                       false);
+        cutpool.addCut(mipsolver, inds.data(), vals.data(), 1, 0.0,
+                       HighsCutSense::kLe, false, true, false);
         continue;
       }
 
@@ -693,6 +775,7 @@ void HighsImplications::separateImpliedBounds(
         if (viol > feastol) {
           // printf("added implied bound cut to pool\n");
           cutpool.addCut(mipsolver, inds.data(), vals.data(), 2, rhs,
+                         HighsCutSense::kLe,
                          !mipsolver.isColContinuous(implics[i].column), false,
                          false, false);
         }
@@ -707,8 +790,8 @@ void HighsImplications::separateImpliedBounds(
       if (infeas) {
         vals[0] = -1.0;
         inds[0] = col;
-        cutpool.addCut(mipsolver, inds.data(), vals.data(), 1, -1.0, false,
-                       true, false);
+        cutpool.addCut(mipsolver, inds.data(), vals.data(), 1, -1.0,
+                       HighsCutSense::kLe, false, true, false);
         continue;
       }
 
@@ -743,6 +826,7 @@ void HighsImplications::separateImpliedBounds(
         if (viol > feastol) {
           // printf("added implied bound cut to pool\n");
           cutpool.addCut(mipsolver, inds.data(), vals.data(), 2, rhs,
+                         HighsCutSense::kLe,
                          !mipsolver.isColContinuous(implics[i].column), false,
                          false, false);
         }

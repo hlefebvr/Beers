@@ -459,6 +459,9 @@ HighsInt HighsSearch::selectBranchingCandidate(int64_t maxSbIters,
 
             bool solutionValid = true;
             for (HighsInt j = domchgStackSize + 1; j < newStackSize; ++j) {
+              // Row-bound entries (complementarity propagation) store a ROW
+              // index in .column; sol[] is indexed by column, so skip them.
+              if (domchgstack[j].isRow) continue;
               if (domchgstack[j].boundtype == HighsBoundType::kLower) {
                 if (domchgstack[j].boundval >
                     sol[domchgstack[j].column] + getFeasTol()) {
@@ -512,6 +515,9 @@ HighsInt HighsSearch::selectBranchingCandidate(int64_t maxSbIters,
 
             bool solutionValid = true;
             for (HighsInt j = domchgStackSize + 1; j < newStackSize; ++j) {
+              // Row-bound entries (complementarity propagation) store a ROW
+              // index in .column; sol[] is indexed by column, so skip them.
+              if (domchgstack[j].isRow) continue;
               if (domchgstack[j].boundtype == HighsBoundType::kLower) {
                 if (domchgstack[j].boundval >
                     sol[domchgstack[j].column] + getFeasTol()) {
@@ -868,6 +874,9 @@ void HighsSearch::installNode(HighsNodeQueue::OpenNode&& node) {
     // in this node
     const auto& domchgstack = localdom.getDomainChangeStack();
     for (HighsInt i : localdom.getBranchingPositions()) {
+      // Row-active branchings store a ROW index in .column; they have no
+      // symmetry information and must not index columnPosition.
+      if (domchgstack[i].isRow) continue;
       HighsInt col = domchgstack[i].column;
       if (getSymmetries().columnPosition[col] == -1) continue;
 
@@ -1626,6 +1635,9 @@ HighsSearch::NodeResult HighsSearch::branch() {
       // Clamped values of the winning pair (see the branching points below).
       double best_primal_point = 0.0;
       double best_dual_point = 0.0;
+      // Pin of the winning column pair's primal-tight child (side-aware).
+      double best_col_boundval = 0.0;
+      HighsBoundType best_col_boundtype = HighsBoundType::kUpper;
       // Winning row pair (if a row-active branch scores highest).
       bool best_is_row = false;
       HighsInt best_row = -1;
@@ -1702,13 +1714,28 @@ HighsSearch::NodeResult HighsSearch::branch() {
             continue;
         } else {
           assert(pairval.primal_col < (HighsInt)localdom.col_upper_.size());
-          if (localdom.col_upper_[pairval.primal_col] <= 0.0) continue;
+          // No-op guard, side-aware: the primal-tight child pins the column
+          // AT the pair's reference bound (col_boundval/col_boundtype), so
+          // it only tightens when the local domain is not already there.
+          if (pairval.col_boundtype == HighsBoundType::kUpper
+                  ? localdom.col_upper_[pairval.primal_col] <=
+                        pairval.col_boundval
+                  : localdom.col_lower_[pairval.primal_col] >=
+                        pairval.col_boundval)
+            continue;
         }
         if (lc_rank) lc_cands.emplace_back(i, pairval);
         double score;
         if (use_pseudocost && !pairval.is_row) {
-          double score_s = pseudocost.getPseudocostDownByDelta(
-              pairval.primal_col, pairval.primal);
+          // The primal-tight child moves the column BY the residual --
+          // downward onto a lower-side reference bound, upward onto an
+          // upper-side one; pick the matching pseudocost direction.
+          double score_s =
+              pairval.col_boundtype == HighsBoundType::kUpper
+                  ? pseudocost.getPseudocostDownByDelta(pairval.primal_col,
+                                                        pairval.primal)
+                  : pseudocost.getPseudocostUpByDelta(pairval.primal_col,
+                                                      pairval.primal);
           double score_lam = pseudocost.getPseudocostDownByDelta(
               pairval.dual_col, pairval.dual);
           score = score_s * score_lam;
@@ -1732,7 +1759,11 @@ HighsSearch::NodeResult HighsSearch::branch() {
             best_row_point = pairval.row_activity;
           } else {
             best_s = pairval.primal_col;
-            best_primal_point = pairval.primal;
+            // the branching POINT is the column value (pseudocost deltas are
+            // boundval - point); the residual only scores the pair
+            best_primal_point = pairval.col_value;
+            best_col_boundval = pairval.col_boundval;
+            best_col_boundtype = pairval.col_boundtype;
           }
         }
       }
@@ -1806,8 +1837,11 @@ HighsSearch::NodeResult HighsSearch::branch() {
         currnode.other_child_lb = childLb;
       } else if (best_s != -1) {
         currnode.branchingdecision.column = best_s;
-        currnode.branchingdecision.boundtype = HighsBoundType::kUpper;
-        currnode.branchingdecision.boundval = 0.0;
+        // Pin the primal member AT its pair's reference bound: {kUpper, 0}
+        // for the historic lower-side-at-zero pairs, {kLower, ub} for an
+        // upper-side pair.
+        currnode.branchingdecision.boundtype = best_col_boundtype;
+        currnode.branchingdecision.boundval = best_col_boundval;
         currnode.branchingdecision.isRow = false;
         currnode.branching_point = best_primal_point;
         currnode.compl_sibling_col = best_lam;

@@ -85,9 +85,6 @@ namespace highs::bilevel
       Count         stalled_penalty_jump()         const { return stalled_penalty_jump_; }
       bool          compute_hpr_bound()            const { return compute_hpr_bound_; }
       bool          ipm_init()                     const { return ipm_init_; }
-      IntValue      local_improvement()            const { return local_improvement_; }
-      Real          trust_region_radius()          const { return trust_region_radius_; }
-      bool          recover_localization()         const { return recover_localization_; }
       //@}
 
       /** @name  Setter methods. */
@@ -142,14 +139,6 @@ namespace highs::bilevel
       Options& ipm_init(bool ipm_init)
       { ipm_init_ = ipm_init; return *this; }
 
-      Options& local_improvement(IntValue local_improvement)
-      { local_improvement_ = local_improvement; return *this; }
-
-      Options& trust_region_radius(const Real& trust_region_radius)
-      { trust_region_radius_ = trust_region_radius; return *this; }
-
-      Options& recover_localization(bool recover_localization)
-      { recover_localization_ = recover_localization; return *this; }
       //@}
 
 
@@ -175,9 +164,6 @@ namespace highs::bilevel
 	stalled_penalty_jump_         = IntValue(3);
 	compute_hpr_bound_            = true;
 	ipm_init_                     = false;
-	local_improvement_            = IntValue(0);
-	trust_region_radius_          = Real(0.1);
-	recover_localization_        = true;
       } // reset_impl
 
       /// Maximum number of iterations.
@@ -236,23 +222,6 @@ namespace highs::bilevel
       /// Solve each model's first (cold) solve by barrier; the crossover
       /// basis then warm-starts the primal-simplex re-solves.
       bool ipm_init_;
-
-      /// Localize the improvement rounds: 0 = plain objective cut, 1 = box
-      /// trust region around the incumbent's upper-level variables
-      /// (expanded, then dropped, on infeasibility), 2 = fix the
-      /// incumbent's decisive complementarity pattern (dropped on
-      /// infeasibility).
-      IntValue local_improvement_;
-
-      /// Relative trust-region radius: center +- r * max(1, |center|).
-      Real trust_region_radius_;
-
-      /// On infeasibility under an active trust region / pattern, expand or
-      /// drop the restriction and continue (true), or terminate (false).
-      /// False is for node-embedded runs whose restrictions represent
-      /// branching decisions: dropping them would silently turn a subtree
-      /// heuristic into a full-size global run.
-      bool recover_localization_;
 
     }; // class Options
 

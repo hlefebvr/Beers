@@ -3235,13 +3235,51 @@ HighsStatus Highs::addRows(const HighsInt num_new_row,
   return returnFromHighs(return_status);
 }
 
-HighsStatus Highs::addComplementarityPair(HighsInt s_col, HighsInt lam_col) {
+HighsStatus Highs::addComplementarityPair(HighsInt s_col, HighsInt lam_col,
+                                          bool at_upper) {
   if (s_col < 0 || s_col >= model_.lp_.num_col_ ||
       lam_col < 0 || lam_col >= model_.lp_.num_col_) {
     highsLogUser(options_.log_options, HighsLogType::kError,
                  "addComplementarityPair: column index out of range\n");
     return HighsStatus::kError;
   }
+  // The residual is measured from a model bound of s_col, so that bound must
+  // be finite: an upper-side pair on a col_upper == inf column (or lower-side
+  // on col_lower == -inf) would have an infinite residual and could never be
+  // branched primal-tight.
+  double s_bound = at_upper ? model_.lp_.col_upper_[s_col]
+                            : model_.lp_.col_lower_[s_col];
+  if (s_bound <= -kHighsInf || s_bound >= kHighsInf) {
+    highsLogUser(options_.log_options, HighsLogType::kError,
+                 "addComplementarityPair: s_col %d has no finite %s bound\n",
+                 int(s_col), at_upper ? "upper" : "lower");
+    return HighsStatus::kError;
+  }
+  // Snap a negligible reference bound to exactly zero: the residual differs
+  // by <= 1e-12 (far below any feasibility tolerance), and every consumer
+  // that special-cases bound-aware pairs tests `at_upper || bound_val != 0`
+  // -- a 1e-13 lower bound must not flip a semantically-historic pair into
+  // the bound-aware regime (which quarantines restarts and globalization).
+  if (std::fabs(s_bound) <= 1e-12) s_bound = 0.0;
+  // Pairs on integer columns are not supported: integer-only presolve
+  // transforms (gcd-based substitutions, shift-to-zero) rescale and shift
+  // integer columns without checking pair membership, which would corrupt
+  // the pair's bound_val snapshot in-presolve, before the remap's
+  // drop-defence sees the model.  The bilevel layer never registers such a
+  // pair (the lower level is an LP); reject it at the API boundary.
+  if (!model_.lp_.integrality_.empty() &&
+      model_.lp_.integrality_[s_col] != HighsVarType::kContinuous) {
+    highsLogUser(options_.log_options, HighsLogType::kError,
+                 "addComplementarityPair: s_col %d is an integer column; "
+                 "complementarity pairs are only supported on continuous "
+                 "columns\n",
+                 int(s_col));
+    return HighsStatus::kError;
+  }
+  // NOTE: bound_val is a SNAPSHOT.  Changing s_col's bounds after
+  // registration does not update it; tightening strictly inside the
+  // reference bound is handled (it forces the dual to zero), but loosening
+  // past it would silently weaken the pair -- don't.
   // MIP solver code assumes integrality_ is populated when isMip() is true.
   // Populate it with kContinuous on the first pair registration.
   if (model_.lp_.bilevel_.pairs.empty() &&
@@ -3249,7 +3287,8 @@ HighsStatus Highs::addComplementarityPair(HighsInt s_col, HighsInt lam_col) {
     model_.lp_.integrality_.assign(model_.lp_.num_col_,
                                    HighsVarType::kContinuous);
   }
-  model_.lp_.bilevel_.pairs.push_back({s_col, lam_col});
+  model_.lp_.bilevel_.pairs.push_back(
+      {s_col, lam_col, at_upper, s_bound});
   return HighsStatus::kOk;
 }
 
@@ -3320,11 +3359,66 @@ HighsStatus Highs::setBilevelPrepTime(
   return HighsStatus::kOk;
 }
 
-HighsStatus Highs::addComplementarityRowPair(HighsInt row, HighsInt lam_col) {
+HighsStatus Highs::addComplementarityRowPair(HighsInt row, HighsInt lam_col,
+                                             HighsInt at_upper) {
   if (row < 0 || row >= model_.lp_.num_row_ || lam_col < 0 ||
       lam_col >= model_.lp_.num_col_) {
     highsLogUser(options_.log_options, HighsLogType::kError,
                  "addComplementarityRowPair: index out of range\n");
+    return HighsStatus::kError;
+  }
+  const double rl = model_.lp_.row_lower_[row];
+  const double ru = model_.lp_.row_upper_[row];
+  const bool lower_finite = rl > -kHighsInf;
+  const bool upper_finite = ru < kHighsInf;
+  // A FREE row can never bind: the pair would force lam_col == 0 outright,
+  // which is a bound change, not a complementarity.  An EQUALITY row has
+  // residual identically zero: the pair is trivially resolved and holds for
+  // every dual value, so registering it can only mislead consumers that
+  // count/branch pairs.  Both are caller errors.
+  if (!lower_finite && !upper_finite) {
+    highsLogUser(options_.log_options, HighsLogType::kError,
+                 "addComplementarityRowPair: row %d is FREE; its residual is "
+                 "unbounded and the pair could never bind\n",
+                 int(row));
+    return HighsStatus::kError;
+  }
+  if (lower_finite && upper_finite && rl == ru) {
+    highsLogUser(options_.log_options, HighsLogType::kError,
+                 "addComplementarityRowPair: row %d is an EQUALITY row; its "
+                 "residual is identically zero and the pair is trivially "
+                 "resolved\n",
+                 int(row));
+    return HighsStatus::kError;
+  }
+  bool side_at_upper;
+  if (at_upper < 0) {
+    // Infer the side from a one-sided row's structure: <= rows measure the
+    // residual from the upper bound, >= rows from the lower.  A RANGED row
+    // (both bounds finite and different) binds at either side, so an
+    // inferred registration stays an error: each pair covers ONE side, and
+    // the caller must say which (two calls register both sides).
+    if (lower_finite && upper_finite) {
+      highsLogUser(options_.log_options, HighsLogType::kError,
+                   "addComplementarityRowPair: row %d is a RANGED row "
+                   "(%g <= row <= %g); pass at_upper explicitly to select "
+                   "which bound this pair's residual is measured from\n",
+                   int(row), rl, ru);
+      return HighsStatus::kError;
+    }
+    side_at_upper = upper_finite;
+  } else {
+    side_at_upper = at_upper != 0;
+  }
+  // The residual is measured from the chosen row bound, so it must be
+  // finite: an upper-side pair on a row_upper == inf row (or lower-side on
+  // row_lower == -inf) would have an infinite residual and could never be
+  // branched row-active.
+  const double bound_val = side_at_upper ? ru : rl;
+  if (bound_val <= -kHighsInf || bound_val >= kHighsInf) {
+    highsLogUser(options_.log_options, HighsLogType::kError,
+                 "addComplementarityRowPair: row %d has no finite %s bound\n",
+                 int(row), side_at_upper ? "upper" : "lower");
     return HighsStatus::kError;
   }
   // MIP solver code assumes integrality_ is populated when isMip() is true.
@@ -3334,7 +3428,8 @@ HighsStatus Highs::addComplementarityRowPair(HighsInt row, HighsInt lam_col) {
     model_.lp_.integrality_.assign(model_.lp_.num_col_,
                                    HighsVarType::kContinuous);
   }
-  model_.lp_.bilevel_.row_pairs.push_back({row, lam_col});
+  model_.lp_.bilevel_.row_pairs.push_back(
+      {row, lam_col, side_at_upper, bound_val});
   return HighsStatus::kOk;
 }
 

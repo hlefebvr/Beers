@@ -43,10 +43,8 @@ namespace highs::bilevel
         , padm_max_iteration_(200)
         , padm_ipm_init_(false)
         , padm_seed_primal_(true)
-        , padm_local_improve_(0)
         , padm_node_freq_(50)
         , padm_node_min_depth_(0)
-        , padm_node_pattern_(false)
       {}
 
       // setters (fluent)
@@ -68,10 +66,8 @@ namespace highs::bilevel
       Options& padm_max_iteration(Count v)        { padm_max_iteration_ = v;          return *this; }
       Options& padm_ipm_init(bool v)              { padm_ipm_init_ = v;               return *this; }
       Options& padm_seed_primal(bool v)           { padm_seed_primal_ = v;            return *this; }
-      Options& padm_local_improve(int v)          { padm_local_improve_ = v;          return *this; }
       Options& padm_node_freq(int v)              { padm_node_freq_ = v;              return *this; }
       Options& padm_node_min_depth(int v)         { padm_node_min_depth_ = v;         return *this; }
-      Options& padm_node_pattern(bool v)          { padm_node_pattern_ = v;           return *this; }
 
       // getters
       Real  time_limit()            const { return time_limit_; }
@@ -92,10 +88,8 @@ namespace highs::bilevel
       Count padm_max_iteration()           const { return padm_max_iteration_; }
       bool  padm_ipm_init()                const { return padm_ipm_init_; }
       bool  padm_seed_primal()             const { return padm_seed_primal_; }
-      int   padm_local_improve()           const { return padm_local_improve_; }
       int   padm_node_freq()               const { return padm_node_freq_; }
       int   padm_node_min_depth()          const { return padm_node_min_depth_; }
-      bool  padm_node_pattern()            const { return padm_node_pattern_; }
 
       // (The run configuration is now printed by the solver's grouped
       // print_config_banner(); the old flat print_options() dump is gone.)
@@ -127,11 +121,8 @@ namespace highs::bilevel
       bool  padm_seed_primal_;    //< Seed root (x,y) and open with the 2nd problem,
                                    //  as standalone PADM does (default); false seeds
                                    //  the root duals and opens with the 1st
-      int   padm_local_improve_;  //< Improvement locality: 0 = plain objective cut,
-                                   //  1 = box trust region, 2 = incumbent pattern fixing
       int   padm_node_freq_;      //< Node-level PADM every K-th open node (0 = root only)
       int   padm_node_min_depth_; //< Nodes shallower than this neither fire nor count
-      bool  padm_node_pattern_;   //< Node runs fix the node point's pattern
     };
 
   } // namespace core

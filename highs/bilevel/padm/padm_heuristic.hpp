@@ -117,6 +117,7 @@ namespace highs::bilevel
 	iterates_dist_            = Real(0);
 	iterates_dist_valid_      = false;
 	status_code_              = StatusCode::INPROGRESS;
+	infeasible_from_1st_      = false;
 	is_partial_minimum_       = false;
 	is_bilevel_feasible_      = false;
 	objective_cut_enabled_    = false;
@@ -124,11 +125,6 @@ namespace highs::bilevel
 	incumbent_solution_.clear();
 	incumbent_solution_2nd_.clear();
 	compute_hpr_bound_enabled_ = true;
-	local_improvement_mode_   = Count(0);
-	recover_localization_enabled_ = true;
-	tr_radius_initial_        = Real(0.1);
-	tr_radius_                = Real(0.1);
-	tr_expansions_            = Count(0);
 	lower_bound_              = Real(-4.2 * 1e42);
 	has_lower_bound_          = false;
 	last_cut_rhs_             = Real(-4.2 * 1e42);
@@ -234,37 +230,12 @@ namespace highs::bilevel
 	    TimePoint solver_time_start = std::chrono::system_clock::now();
 	    MIPSolverExitCode exit_code_1st = problem_.solve_1st(remaining_time(options));
 	    status_code_ = padm_1st_exit_code_to_status_code(exit_code_1st);
+	    // the eps-optimality certificate below reasons about the 1ST model
+	    // only, so remember which solve produced an infeasible status
+	    infeasible_from_1st_ =
+	      (status_code_ == StatusCode::INFEASIBILITY_DETECTED
+	       || status_code_ == StatusCode::INFEASIBLE_OR_UNBOUNDED);
 	    subsolver_time_ += std::chrono::system_clock::now() - solver_time_start;
-
-	    // locality recovery: an infeasible 1st model under an active
-	    // trust region or pattern only means the restriction is too
-	    // tight -- expand/drop it before letting infeasibility terminate
-	    // the loop.  The eps-optimality certificate below stays valid
-	    // since infeasibility can only escape the loop once every
-	    // restriction is gone.
-	    if ((status_code_ == StatusCode::INFEASIBILITY_DETECTED
-		 || status_code_ == StatusCode::INFEASIBLE_OR_UNBOUNDED)
-		&& recover_localization_enabled_
-		&& (problem_.trust_region_active()
-		    || problem_.pattern_active()))
-	      {
-		if (problem_.pattern_active())
-		  {
-		    problem_.clear_pattern();
-		  }
-		else if (tr_expansions_ < Count(2))
-		  {
-		    tr_radius_ *= Real(10);
-		    ++tr_expansions_;
-		    problem_.set_trust_region(incumbent_solution_, tr_radius_);
-		  }
-		else
-		  {
-		    problem_.clear_trust_region();
-		  }
-		status_code_ = StatusCode::INPROGRESS;
-		continue;
-	      }
 
 	    // break, if 1st model is not solved
 	    if (terminator_.terminate(status_code_, *this, options))
@@ -277,20 +248,10 @@ namespace highs::bilevel
 	    solver_time_start = std::chrono::system_clock::now();
 	    MIPSolverExitCode exit_code_2nd = problem_.solve_2nd(remaining_time(options));
 	    status_code_ = padm_2nd_exit_code_to_status_code(exit_code_2nd);
+	    if (status_code_ == StatusCode::INFEASIBILITY_DETECTED
+		|| status_code_ == StatusCode::SECOND_PADM_UNBOUNDED)
+	      infeasible_from_1st_ = false;   // a DUAL failure proves nothing
 	    subsolver_time_ += std::chrono::system_clock::now() - solver_time_start;
-
-	    // pattern recovery: fixed duals can make the dual model
-	    // infeasible (no certificate with that lambda pattern exists);
-	    // drop the pattern instead of terminating
-	    if ((status_code_ == StatusCode::INFEASIBILITY_DETECTED
-		 || status_code_ == StatusCode::SECOND_PADM_UNBOUNDED)
-		&& recover_localization_enabled_
-		&& problem_.pattern_active())
-	      {
-		problem_.clear_pattern();
-		status_code_ = StatusCode::INPROGRESS;
-		continue;
-	      }
 
 	    // break, if 2nd model is not solved
 	    if (terminator_.terminate(status_code_, *this, options))
@@ -358,10 +319,6 @@ namespace highs::bilevel
 	      }
 	  }
 
-	// leave the models unrestricted for any later use (persistent instances)
-	problem_.clear_trust_region();
-	problem_.clear_pattern();
-
 	// improvement phase: once the cut is active, the loop can only exit via
 	// infeasibility (no bilevel feasible point below the cut in the HPR),
 	// max penalty, max iterations, or the time limit -- with an incumbent at
@@ -373,13 +330,41 @@ namespace highs::bilevel
 		|| status_code_ == StatusCode::MAX_PENALTY_PARAM_REACHED
 		|| status_code_ == StatusCode::TIME_LIMIT_REACHED))
 	  {
-	    // eps-optimality certificate: the objective cut is the only
-	    // modification of the 1st model, so an infeasible 1st LP proves
-	    // that no HPR point -- in particular no bilevel feasible point --
-	    // attains the cut rhs. Hence the rhs is a valid lower bound and
-	    // the incumbent is eps-optimal.
+	    // eps-optimality certificate: an infeasible 1ST model proves that no
+	    // point of its feasible set attains the cut rhs, so the rhs is a valid
+	    // lower bound and the incumbent is eps-optimal.  Three preconditions,
+	    // each checked rather than assumed:
+	    //
+	    // 1. The infeasibility must come from the 1st solve.  The 2nd (dual)
+	    //    solve can also set INFEASIBILITY_DETECTED and break the loop, and
+	    //    that says nothing about the HPR -- hence infeasible_from_1st_.
+	    // 2. The 1st model must be a RELAXATION of the bilevel feasible set.
+	    //    It has no dual columns at all (ModelBuilder::hpr builds exactly
+	    //    num_primal_vars x num_primal_constraints), so the KKT model's
+	    //    static SD / VI block -- whose rows live in the [primal|dual]
+	    //    space -- cannot appear here, and the lambda-derived localization
+	    //    layers that once could shrink it are gone.  What DOES still
+	    //    restrict it is apply_padm_integrality, which imposes integrality
+	    //    on the certified integer columns for embedded and portfolio
+	    //    instances.  That is sound only because those columns are integral
+	    //    at every bilevel feasible point, so none is removed.  Any FUTURE
+	    //    1st-block restriction must meet the same standard: one that merely
+	    //    helps the heuristic (a node bound fixing, a heuristic-only cut)
+	    //    would silently invalidate this bound, and PadmPortfolio::run
+	    //    consumes it to break workers out of their improvement ladder.
+	    // 3. A cut must actually be in force (improvement_rounds_ > 0).
+	    //
+	    // Expect this to fire rarely.  Infeasibility requires
+	    // (incumbent - HPR_opt) / |incumbent| < eps, i.e. the incumbent must
+	    // already be within eps (1e-2) of the HPR optimum -- and the HPR is
+	    // looser than the tree's own root bound.  Measured on the 2AP05 family:
+	    // it fired once in 277 attempts, on the single instance that solves at
+	    // the root with 0 nodes; the other 23 would have needed eps between 4%
+	    // and 217% (median 75%).  A real certificate, but one that appears only
+	    // when the relaxation is already tight.
 	    if (status_code_ == StatusCode::INFEASIBILITY_DETECTED
-		&& improvement_rounds_ > Count(0))
+	    	&& infeasible_from_1st_
+	    	&& improvement_rounds_ > Count(0))
 	      {
 		lower_bound_ = has_lower_bound_
 		  ? std::max(lower_bound_, last_cut_rhs_) : last_cut_rhs_;
@@ -572,10 +557,6 @@ namespace highs::bilevel
 	objective_cut_enabled_ = options.objective_cut();
 	objective_cut_rel_eps_ = options.objective_cut_rel_eps();
 	compute_hpr_bound_enabled_ = options.compute_hpr_bound();
-	local_improvement_mode_ = Count(options.local_improvement());
-	tr_radius_initial_ = options.trust_region_radius();
-	tr_radius_ = tr_radius_initial_;
-	recover_localization_enabled_ = options.recover_localization();
       }
 
       /**
@@ -793,46 +774,47 @@ namespace highs::bilevel
       void
       begin_improvement_round()
       {
-	// Portfolio: cut against the GLOBAL best incumbent (and localize around
-	// its solution), so a lagging worker immediately targets below the
-	// portfolio-wide leader rather than only its own local best.
+	// Portfolio: cut against the GLOBAL best incumbent, so a lagging worker
+	// immediately targets below the portfolio-wide leader rather than only
+	// its own local best.
+	//
+	// The round used to also LOCALIZE around that incumbent -- a relative
+	// box on the upper-level x, or the incumbent's decisive complementarity
+	// pattern fixed into both models, each relaxed and finally dropped by a
+	// recovery path when it made a model infeasible.  Both were removed
+	// 2026-08-10 after the full-set benchmark the option's own docs had been
+	// asking for: on 188 instances (95 mixed-integer + 69 interdiction + 24
+	// assignment-interdiction, root node only) the pattern was byte-identical
+	// to plain on every instance measured -- a pure no-op -- and the box won
+	// nothing while losing on several, worst on interdiction.
+	//
+	// That is the expected outcome rather than a surprise.  In a KKT
+	// reformulation the complementarity pattern IS the decision, so fixing
+	// the "decisive" pairs leaves only near-degenerate slack to search; and
+	// restricting the neighbourhood while simultaneously demanding a strictly
+	// better objective pushes on the very reason an improvement round already
+	// struggles to move at all.  The recovery machinery -- expand x10 twice,
+	// then drop -- was itself the tell: a neighbourhood that has to be
+	// dismantled to make progress is not buying locality.
+	//
+	// Removing them also makes the eps-optimality certificate below
+	// unconditional: nothing can shrink the 1st model any more, so its
+	// feasible set is the HPR plus the objective cut, by construction.
 	Real cut_base = best_upper_bound_;
-	RealVector loc_sol = incumbent_solution_;
-	RealVector loc_sol_2nd = incumbent_solution_2nd_;
 	if (shared_incumbent_)
 	  {
+	    // scalar overload: the vector-returning one exists for localization,
+	    // which is gone -- copying two solution vectors under the bus mutex
+	    // (shared with the FJ lane's publishes) only to discard them would
+	    // be pure overhead on every improvement round of every worker
 	    Real g_ub;
-	    RealVector g_sol, g_sol_2nd;
-	    if (shared_incumbent_->best(g_ub, g_sol, g_sol_2nd) && g_ub < cut_base)
-	      {
-		cut_base = g_ub;
-		loc_sol = g_sol;
-		loc_sol_2nd = g_sol_2nd;
-	      }
+	    if (shared_incumbent_->best(g_ub) && g_ub < cut_base)
+	      cut_base = g_ub;
 	  }
 	const Real cut_rhs = cut_base
 	  - objective_cut_rel_eps_ * std::max(Real(1), std::fabs(cut_base));
 	problem_.add_or_update_objective_cut(cut_rhs);
 	last_cut_rhs_ = cut_rhs;
-	// local improvement: restrict the round to a neighbourhood of the
-	// incumbent so the alternation searches (and re-solves) locally
-	// first; the loop's recovery relaxes and finally drops the
-	// restriction when the cut has no feasible point inside it.
-	// Mode 1 boxes the upper-level variables (metric locality), mode 2
-	// fixes the incumbent's decisive complementarity pattern
-	// (combinatorial locality; only near-degenerate pairs stay free).
-	if (local_improvement_mode_ == Count(1) && !loc_sol.empty())
-	  {
-	    tr_radius_ = tr_radius_initial_;
-	    tr_expansions_ = Count(0);
-	    problem_.set_trust_region(loc_sol, tr_radius_);
-	  }
-	else if (local_improvement_mode_ == Count(2)
-		 && !loc_sol.empty()
-		 && !loc_sol_2nd.empty())
-	  {
-	    problem_.apply_incumbent_pattern(loc_sol, loc_sol_2nd);
-	  }
 	penalty_parameter_ = initial_penalty_parameter_;
 	inner_iteration_ = Count(0);
 	unimproved_obj_iteration_ = Count(0);
@@ -975,6 +957,7 @@ namespace highs::bilevel
       Real        iterates_dist_;        //< Max-norm distance of two consecutive iterates
       bool        iterates_dist_valid_;  //< Whether the distance was measured this iteration
       StatusCode status_code_;            //< Solution status
+      bool        infeasible_from_1st_;   //< Infeasibility came from the 1st model
       Real	  partial_minimum_tol_;  //< Tolerance for partial minimum indication
       Real	  strong_duality_error_tol_; //< Tolerance for the strong duality error
       Real	  rel_objective_tolerance_; //< Tolerance for the upper level objective
@@ -993,11 +976,6 @@ namespace highs::bilevel
       Real        last_cut_rhs_;        //< Rhs of the most recent objective cut
       Count       stalled_penalty_updates_; //< Consecutive penalty updates without movement
       bool        compute_hpr_bound_enabled_; //< Solve the HPR for a lower bound before the loop
-      Count       local_improvement_mode_; //< 0 = plain cut, 1 = box, 2 = pattern
-      bool        recover_localization_enabled_; //< Relax restrictions on infeasibility
-      Real        tr_radius_initial_;  //< Relative trust-region radius per round
-      Real        tr_radius_;          //< Current (possibly expanded) radius
-      Count       tr_expansions_;      //< Expansions in the current round
       //@}
 
       /** @name  Solved variable vectors. */

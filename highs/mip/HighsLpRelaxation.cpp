@@ -684,8 +684,20 @@ HighsInt HighsLpRelaxation::numLocalCutRows() const {
 }
 
 void HighsLpRelaxation::addLocalCut(const HighsInt* Rindex,
-                                     const double* Rvalue, HighsInt Rlen,
-                                     double rhs) {
+                                    const double* Rvalue, HighsInt Rlen,
+                                    double rhs, HighsCutSense sense) {
+  // Normalize to the LP row form a'x >= rhs.  a'x <= rhs is the same
+  // inequality as (-a)'x >= -rhs; both the LP row and the stored coefficients
+  // are negated together, so getRow() keeps returning the row that is
+  // actually in the LP.
+  std::vector<double> negated;
+  if (sense == HighsCutSense::kLe) {
+    negated.assign(Rvalue, Rvalue + Rlen);
+    for (double& v : negated) v = -v;
+    Rvalue = negated.data();
+    rhs = -rhs;
+  }
+
   status = Status::kNotSet;
   currentbasisstored = false;
   basischeckpoint.reset();
@@ -694,7 +706,7 @@ void HighsLpRelaxation::addLocalCut(const HighsInt* Rindex,
   lprows.push_back(lrow);
   localCutInds_.emplace_back(Rindex, Rindex + Rlen);
   localCutVals_.emplace_back(Rvalue, Rvalue + Rlen);
-  // Intersection cut: ∑ coeff * x ≥ rhs (lower-bound constraint).
+  // Lower-bound constraint: ∑ coeff * x ≥ rhs.
   bool ok =
       lpsolver.addRow(rhs, kHighsInf, Rlen, Rindex, Rvalue) == HighsStatus::kOk;
   assert(ok);

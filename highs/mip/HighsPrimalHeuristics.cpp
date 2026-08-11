@@ -304,6 +304,13 @@ class HeuristicNeighbourhood {
 
   double getFixingRate() {
     while (nCheckedChanges < localdom.getDomainChangeStack().size()) {
+      // Row-bound entries (complementarity propagation / row-active
+      // branching) store a ROW index in .column; skip them rather than
+      // reading variableType/isFixed out of bounds.
+      if (localdom.getDomainChangeStack()[nCheckedChanges].isRow) {
+        ++nCheckedChanges;
+        continue;
+      }
       HighsInt col = localdom.getDomainChangeStack()[nCheckedChanges++].column;
       if (localdom.variableType(col) == HighsVarType::kContinuous) continue;
       if (localdom.isFixed(col)) fixedCols.insert(col);

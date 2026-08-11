@@ -137,7 +137,7 @@ namespace highs::bilevel
         problem_.build_model();
         // Register complementarity conditions (column- and row-based) with
         // HiGHS for native complementarity branching.
-        problem_.add_complementarity_slacks();
+        problem_.add_complementarity_pairs();
 
         // Configure HiGHS for LP solving (must happen before any optimization,
         // including VI separation solves, so the global thread scheduler is
@@ -422,10 +422,8 @@ namespace highs::bilevel
           padm_opts.verbose         = options.verbose();
           padm_opts.ipm_init        = options.padm_ipm_init();
           padm_opts.seed_primal     = options.padm_seed_primal();
-          padm_opts.local_improve   = options.padm_local_improve();
           padm_opts.node_freq       = options.padm_node_freq();
           padm_opts.node_min_depth  = options.padm_node_min_depth();
-          padm_opts.node_pattern    = options.padm_node_pattern();
           problem_.setup_root_heuristics(padm_opts);
         }
         stamp_phase("heuristic setup");

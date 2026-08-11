@@ -1164,8 +1164,18 @@ class Highs {
    * @brief Registers a complementarity pair (s_col, lam_col) requiring
    * s_col * lam_col = 0.  Triggers MIP-solver routing and native
    * complementarity branching instead of big-M binary variables.
+   *
+   * `at_upper` selects which of s_col's own MODEL bounds the s-side residual
+   * is measured from: false (default, historic behaviour) means the residual
+   * is s_col's distance from its lower bound (every pre-existing caller has
+   * col_lower == 0, so residual == value); true means the residual is
+   * col_upper(s_col) - value, i.e. the pair reads "s_col at its UPPER bound,
+   * or lam_col == 0".  This lets a variable-bound complementarity be
+   * registered directly on the variable's column, with no slack column and
+   * no defining row.
    */
-  HighsStatus addComplementarityPair(HighsInt s_col, HighsInt lam_col);
+  HighsStatus addComplementarityPair(HighsInt s_col, HighsInt lam_col,
+                                     bool at_upper = false);
 
   /**
    * @brief Register a product link z = u * (a'x) for node-local bound
@@ -1216,11 +1226,21 @@ class Highs {
 
   /**
    * @brief Registers a row-based complementarity pair (row, lam_col): the
-   * residual of inequality `row` is complementary to dual column `lam_col`.
-   * Branching forces the row to equality or fixes lam_col to zero, with no
-   * slack column introduced.
+   * residual of inequality `row` from one of its own bounds is complementary
+   * to dual column `lam_col`.  Branching forces the row active at that bound
+   * or fixes lam_col to zero, with no slack column introduced.
+   *
+   * `at_upper` selects which row bound the residual is measured from
+   * (see HighsLp::HighsComplementarityRowPair): 1 = upper (a <= row's
+   * residual ru - activity), 0 = lower (a >= row's activity - rl), -1
+   * (default) = infer from the row's bound structure -- only possible for
+   * one-sided rows.  A RANGED row (both bounds finite and different) must
+   * name its side explicitly and carries one pair per registration, so both
+   * sides take two calls.  Equality rows are rejected (the pair would be
+   * trivially resolved), free rows and an infinite chosen bound too.
    */
-  HighsStatus addComplementarityRowPair(HighsInt row, HighsInt lam_col);
+  HighsStatus addComplementarityRowPair(HighsInt row, HighsInt lam_col,
+                                        HighsInt at_upper = -1);
 
   HighsStatus ensureColwise() {
     this->model_.lp_.ensureColwise();

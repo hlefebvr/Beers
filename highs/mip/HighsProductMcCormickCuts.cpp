@@ -106,11 +106,27 @@ void HighsProductMcCormickCuts::separateLpSolution(
 
   const HighsInt numCol = mip.numCol();
   const double feastol = mip.mipdata_->feastol;
-  const bool atRoot = (mip.mipdata_->num_nodes == 0);
+  // Root-vs-node via the explicit root-eval window, NOT num_nodes == 0:
+  // num_nodes is only flushed after a plunge completes, so it reads 0 for
+  // every node of the FIRST plunge -- those calls would take the root branch
+  // and POOL their facets globally.  That is the same wrong-Optimal trap that
+  // was fixed in HighsSdProjectedCuts.cpp and HighsComplementarityCuts.cpp;
+  // it is not a soundness bug HERE only because the box below is global (so
+  // the facet is globally valid at either sink), but the predicate is wrong
+  // regardless and must not be reintroduced.
+  const bool atRoot = mip.mipdata_->root_eval_active_;
 
-  // Box comes from the current domain: global at the root / when separating
-  // on mipdata.domain (pooled, globally/optimality valid), node-local at
-  // interior nodes (added as local cuts).
+  // Box is ALWAYS the GLOBAL domain -- at the root and at interior nodes
+  // alike.  A McCormick facet is only valid over the box its multipliers
+  // (uhi/whi/ulo/wlo below) were taken from, so a global box yields a
+  // globally valid facet, which is what the root sink (cutpool.addCut,
+  // pooled for the whole tree) requires.  The node sink (addLocalCut) is
+  // subtree-only and would ALSO accept a tighter node-local box, but do NOT
+  // switch this to the node LP bounds without also making the root/node
+  // split exact: with the old num_nodes == 0 predicate above, first-plunge
+  // nodes took the ROOT sink, and a node-local box there pools a facet that
+  // is invalid outside the plunge -- exactly the wrong-Optimal bug fixed in
+  // the two separators named above.
   const HighsDomain& dom = mip.mipdata_->getDomain();
   if ((HighsInt)dom.col_lower_.size() < numCol) return;
   const std::vector<double>& clo = dom.col_lower_;
@@ -146,7 +162,38 @@ void HighsProductMcCormickCuts::separateLpSolution(
     cut_vals.clear();
     double maxc = 0.0, minc = kHighsInf;
     for (const auto& [c, v] : coeff) {
-      if (std::abs(v) <= 1e-11) continue;
+      if (std::abs(v) <= 1e-11) {
+        // Exactly zero: nothing to compensate (and 0 * inf would be NaN).
+        if (v == 0.0) continue;
+        // The facet is in the <= form (a'x <= rhs, see above), so dropping a
+        // term v*x_c is sound only after weakening the rhs by that term's
+        // MINIMUM over a box valid wherever the cut applies:
+        //   sum_{i!=c} a_i x_i = a'x - v*x_c <= rhs - min_box(v*x_c).
+        // The box is [clo, cup] = the GLOBAL domain (see its declaration
+        // above), which is valid at BOTH sinks -- the root pool and the
+        // node-local cut.  Dropping uncompensated is not covered by the
+        // dynamism guard below, which bounds only the RETAINED coefficient
+        // band, never (dropped coefficient x reachable value).
+        // The compensation is a WEAKENING, so it is only worth paying when it
+        // is provably immaterial: compensate ONLY when the shift is itself
+        // <= feastol, and otherwise KEEP the coefficient (sound AND exact).
+        // Same policy as HighsComplementarityCuts::buildCut -- see the long
+        // note there for why "always keep" is the wrong answer (a retained
+        // 1e-10 coefficient trips the dynamism screen below and costs the
+        // whole facet).  No finite minimum in the needed direction ->
+        // std::abs(mn) is inf, which fails the test, so the coefficient is
+        // kept rather than dropped uncompensated.
+        //
+        // This branch is unexercised on the measured corpus: every
+        // coefficient reaching it is exactly 0.0 and takes the fast path
+        // above, so this site performs zero compensations and zero keeps.
+        // It is kept consistent with the complementarity site regardless.
+        const double mn = v > 0 ? v * clo[c] : v * cup[c];
+        if (std::abs(mn) <= feastol) {
+          rhs -= mn;
+          continue;
+        }
+      }
       cut_inds.push_back(c);
       cut_vals.push_back(v);
       maxc = std::max(maxc, std::abs(v));
@@ -177,11 +224,14 @@ void HighsProductMcCormickCuts::separateLpSolution(
     if (atRoot) {
       cutpool.addCut(mip, cut_inds.data(), cut_vals.data(),
                      static_cast<HighsInt>(cut_inds.size()), rhs,
+                     HighsCutSense::kLe,
                      /*integral=*/false, /*propagate=*/false,
                      /*extractCliques=*/false);
     } else {
+      // The facet is derived in the <= form (see the comment above).
       lpRelaxation.addLocalCut(cut_inds.data(), cut_vals.data(),
-                               static_cast<HighsInt>(cut_inds.size()), rhs);
+                               static_cast<HighsInt>(cut_inds.size()), rhs,
+                               HighsCutSense::kLe);
     }
     ++cutsAdded;
     return true;
