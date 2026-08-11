@@ -84,10 +84,8 @@ main(int argc, char** argv)
   // primal seed (root x,y first, exact LL duals second) matches how the
   // standalone PADM opens its alternation
   bool        padm_seed_primal = true;
-  int         padm_local_improve = 0;  // 0=plain cut, 1=box, 2=pattern
   int         padm_node_freq = 50;     // node-level PADM every K-th open node (0=off)
   int         padm_node_min_depth = 0; // nodes shallower than this neither fire nor count
-  bool        padm_node_pattern = false;  // cut-only by default
   RelaxationMode relaxation = RelaxationMode::LP_LP;
 
   auto parse_padm_mode = [](const std::string& m, int fallback) {
@@ -176,14 +174,10 @@ main(int argc, char** argv)
     padm_ipm_init = std::atoi(pi) != 0;
   if (const char* ps = std::getenv("HBS_PADM_SEED"))
     padm_seed_primal = std::string(ps) != "dual";
-  if (const char* pl = std::getenv("HBS_PADM_LOCAL"))
-    padm_local_improve = std::atoi(pl);
   if (const char* pn = std::getenv("HBS_PADM_NODE"))
     padm_node_freq = std::atoi(pn);
   if (const char* pd = std::getenv("HBS_PADM_NODE_DEPTH"))
     padm_node_min_depth = std::atoi(pd);
-  if (const char* pp2 = std::getenv("HBS_PADM_NODE_PATTERN"))
-    padm_node_pattern = std::atoi(pp2) != 0;
 
   // Expose -V to the deeper layers (HiGHS MIP core) that have no access to the
   // Options object -- currently the "Src:" legend gate. Unset otherwise so a
@@ -216,10 +210,8 @@ main(int argc, char** argv)
         .padm_penalty(padm_penalty)
         .padm_ipm_init(padm_ipm_init)
         .padm_seed_primal(padm_seed_primal)
-        .padm_local_improve(padm_local_improve)
         .padm_node_freq(padm_node_freq)
         .padm_node_min_depth(padm_node_min_depth)
-        .padm_node_pattern(padm_node_pattern)
         .threads(threads);
 
       // Banner BEFORE the instance load: parsing a large MPS/aux pair can
