@@ -6193,21 +6193,27 @@ namespace highs::bilevel
             std::vector<typename Portfolio::Entry> entries(n_workers);
             for (int i = 0; i < n_workers; ++i)
               {
-                // Diversify by worker over the axes that actually relocate
-                // the search.  The fourth slot used to run a box trust region;
-                // it was dropped with the localization feature (188-instance
-                // A/B: no wins, several losses), and the seed axis -- the one
-                // measured to move the point -- takes its place, so the
-                // workers now split evenly between the two seed sides.
-                bool seed_primal = padm_opts_.seed_primal;
-                bool ipm = padm_opts_.ipm_init;
-                switch (i % 4)
-                  {
-                  case 1: seed_primal = !seed_primal; break;
-                  case 2: ipm = true; break;
-                  case 3: seed_primal = !seed_primal; break;
-                  default: break;
-                  }
+                // Diversify by worker over three INDEPENDENT binary axes, one
+                // per bit of the worker index, so the first eight workers are
+                // pairwise distinct by construction:
+                //
+                //   bit 0 (i%2)      penalty: low open / scale-aware
+                //   bit 1 ((i/2)%2)  seed side: configured / flipped
+                //   bit 2 ((i/4)%2)  ipm init: configured / toggled
+                //
+                // The fourth slot used to run a box trust region, dropped with
+                // the localization feature (188-instance A/B: no wins, several
+                // losses).  Replacing it with a plain seed flip made worker 3
+                // byte-identical to worker 1 -- same seed side, same ipm, and
+                // both odd so the same penalty -- silently costing a core; the
+                // bit decomposition removes that whole class of collision.
+                // Both axes TOGGLE rather than assign, so the workers stay
+                // distinct when the user has already flipped the default (e.g.
+                // HBS_PADM_IPM=1 previously collapsed worker 2 onto worker 0).
+                const bool seed_primal = ((i / 2) % 2) ? !padm_opts_.seed_primal
+                                                       : padm_opts_.seed_primal;
+                const bool ipm = ((i / 4) % 2) ? !padm_opts_.ipm_init
+                                               : padm_opts_.ipm_init;
                 // penalty axis: even workers open low (better basins on
                 // interdiction-type models), odd workers keep the
                 // scale-aware start (the stall-proof fast-feasibility
@@ -6462,11 +6468,13 @@ namespace highs::bilevel
       // Budgeted: one cumulative wall-clock pool (5% of the B&B limit), a
       // tight iteration cap, and exponential backoff after non-improving
       // runs. The objective cut pinned to the incumbent makes every accepted
-      // point an improvement. Localization (the optional pattern derived
-      // from the node point) is never recovered: the fixings represent the
-      // subtree the tree is searching, and a fixed subtree can be bilevel
-      // infeasible -- something PADM cannot prove, only burn penalty ramps
-      // against -- so a restricted-infeasible run just returns.
+      // point an improvement, and it is now the ONLY restriction a node run
+      // applies: the node-pattern localization that used to fix the node
+      // point's complementarity pattern here was removed 2026-08-10 after a
+      // 188-instance A/B measured it byte-identical to plain.  With it went
+      // the never-recover policy and the catch-block unrestrict, so nothing
+      // a node run does can leave the shared persistent instance restricted.
+      // Anything added here that CAN must restore that property itself.
       void
       padm_run_node(const HighsCallbackOutput* data_out,
                       HighsCallbackInput* data_in)
@@ -6484,9 +6492,16 @@ namespace highs::bilevel
 
         const Index n_duals = data_.ll_num_primal_constraints
           + data_.ll_num_var_with_lb + data_.ll_num_var_with_ub;
-        RealVector node_duals(n_duals);
-        for (Index k = 0; k < n_duals; ++k)
-          node_duals[k] = data_out->mip_solution[first_dual_var_idx_ + k];
+        // node_duals is consumed only by the non-default dual seed side
+        // (its other consumer, the node-pattern localization, was removed),
+        // so build it lazily instead of on every cadence fire
+        RealVector node_duals;
+        if (!padm_opts_.seed_primal)
+          {
+            node_duals.resize(n_duals);
+            for (Index k = 0; k < n_duals; ++k)
+              node_duals[k] = data_out->mip_solution[first_dual_var_idx_ + k];
+          }
         RealVector node_primals(data_.num_primal_vars);
         for (Index v = 0; v < data_.num_primal_vars; ++v)
           node_primals[v] = data_out->mip_solution[v];

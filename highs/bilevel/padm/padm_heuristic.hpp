@@ -117,6 +117,7 @@ namespace highs::bilevel
 	iterates_dist_            = Real(0);
 	iterates_dist_valid_      = false;
 	status_code_              = StatusCode::INPROGRESS;
+	infeasible_from_1st_      = false;
 	is_partial_minimum_       = false;
 	is_bilevel_feasible_      = false;
 	objective_cut_enabled_    = false;
@@ -229,6 +230,11 @@ namespace highs::bilevel
 	    TimePoint solver_time_start = std::chrono::system_clock::now();
 	    MIPSolverExitCode exit_code_1st = problem_.solve_1st(remaining_time(options));
 	    status_code_ = padm_1st_exit_code_to_status_code(exit_code_1st);
+	    // the eps-optimality certificate below reasons about the 1ST model
+	    // only, so remember which solve produced an infeasible status
+	    infeasible_from_1st_ =
+	      (status_code_ == StatusCode::INFEASIBILITY_DETECTED
+	       || status_code_ == StatusCode::INFEASIBLE_OR_UNBOUNDED);
 	    subsolver_time_ += std::chrono::system_clock::now() - solver_time_start;
 
 	    // break, if 1st model is not solved
@@ -242,6 +248,9 @@ namespace highs::bilevel
 	    solver_time_start = std::chrono::system_clock::now();
 	    MIPSolverExitCode exit_code_2nd = problem_.solve_2nd(remaining_time(options));
 	    status_code_ = padm_2nd_exit_code_to_status_code(exit_code_2nd);
+	    if (status_code_ == StatusCode::INFEASIBILITY_DETECTED
+		|| status_code_ == StatusCode::SECOND_PADM_UNBOUNDED)
+	      infeasible_from_1st_ = false;   // a DUAL failure proves nothing
 	    subsolver_time_ += std::chrono::system_clock::now() - solver_time_start;
 
 	    // break, if 2nd model is not solved
@@ -321,31 +330,41 @@ namespace highs::bilevel
 		|| status_code_ == StatusCode::MAX_PENALTY_PARAM_REACHED
 		|| status_code_ == StatusCode::TIME_LIMIT_REACHED))
 	  {
-	    // eps-optimality certificate: the objective cut is the only
-	    // modification of the 1st model, so an infeasible 1st LP proves
-	    // that no HPR point -- in particular no bilevel feasible point --
-	    // attains the cut rhs. Hence the rhs is a valid lower bound and
-	    // the incumbent is eps-optimal.
+	    // eps-optimality certificate: an infeasible 1ST model proves that no
+	    // point of its feasible set attains the cut rhs, so the rhs is a valid
+	    // lower bound and the incumbent is eps-optimal.  Three preconditions,
+	    // each checked rather than assumed:
 	    //
-	    // Two things this rests on.  The model has no dual columns at all
-	    // (ModelBuilder::hpr builds exactly num_primal_vars x
-	    // num_primal_constraints), so the KKT model's static SD / VI block --
-	    // whose rows are written over the [primal|dual] space -- is
-	    // structurally unable to appear here and cannot make the feasible set
-	    // lambda-dependent.  And since the localization layers were removed,
-	    // nothing else can shrink the model either, so the guarantee no
-	    // longer depends on a recovery path having run first.
+	    // 1. The infeasibility must come from the 1st solve.  The 2nd (dual)
+	    //    solve can also set INFEASIBILITY_DETECTED and break the loop, and
+	    //    that says nothing about the HPR -- hence infeasible_from_1st_.
+	    // 2. The 1st model must be a RELAXATION of the bilevel feasible set.
+	    //    It has no dual columns at all (ModelBuilder::hpr builds exactly
+	    //    num_primal_vars x num_primal_constraints), so the KKT model's
+	    //    static SD / VI block -- whose rows live in the [primal|dual]
+	    //    space -- cannot appear here, and the lambda-derived localization
+	    //    layers that once could shrink it are gone.  What DOES still
+	    //    restrict it is apply_padm_integrality, which imposes integrality
+	    //    on the certified integer columns for embedded and portfolio
+	    //    instances.  That is sound only because those columns are integral
+	    //    at every bilevel feasible point, so none is removed.  Any FUTURE
+	    //    1st-block restriction must meet the same standard: one that merely
+	    //    helps the heuristic (a node bound fixing, a heuristic-only cut)
+	    //    would silently invalidate this bound, and PadmPortfolio::run
+	    //    consumes it to break workers out of their improvement ladder.
+	    // 3. A cut must actually be in force (improvement_rounds_ > 0).
 	    //
 	    // Expect this to fire rarely.  Infeasibility requires
 	    // (incumbent - HPR_opt) / |incumbent| < eps, i.e. the incumbent must
 	    // already be within eps (1e-2) of the HPR optimum -- and the HPR is
-	    // looser than the tree's own root bound.  Measured on the 2AP05
-	    // family: it fired once in 277 attempts, on the single instance that
-	    // solves at the root with 0 nodes; the other 23 would have needed eps
-	    // between 4% and 217% (median 75%).  It is a real certificate, but
-	    // one that only appears when the relaxation is already tight.
+	    // looser than the tree's own root bound.  Measured on the 2AP05 family:
+	    // it fired once in 277 attempts, on the single instance that solves at
+	    // the root with 0 nodes; the other 23 would have needed eps between 4%
+	    // and 217% (median 75%).  A real certificate, but one that appears only
+	    // when the relaxation is already tight.
 	    if (status_code_ == StatusCode::INFEASIBILITY_DETECTED
-		&& improvement_rounds_ > Count(0))
+	    	&& infeasible_from_1st_
+	    	&& improvement_rounds_ > Count(0))
 	      {
 		lower_bound_ = has_lower_bound_
 		  ? std::max(lower_bound_, last_cut_rhs_) : last_cut_rhs_;
@@ -784,9 +803,12 @@ namespace highs::bilevel
 	Real cut_base = best_upper_bound_;
 	if (shared_incumbent_)
 	  {
+	    // scalar overload: the vector-returning one exists for localization,
+	    // which is gone -- copying two solution vectors under the bus mutex
+	    // (shared with the FJ lane's publishes) only to discard them would
+	    // be pure overhead on every improvement round of every worker
 	    Real g_ub;
-	    RealVector g_sol, g_sol_2nd;
-	    if (shared_incumbent_->best(g_ub, g_sol, g_sol_2nd) && g_ub < cut_base)
+	    if (shared_incumbent_->best(g_ub) && g_ub < cut_base)
 	      cut_base = g_ub;
 	  }
 	const Real cut_rhs = cut_base
@@ -935,6 +957,7 @@ namespace highs::bilevel
       Real        iterates_dist_;        //< Max-norm distance of two consecutive iterates
       bool        iterates_dist_valid_;  //< Whether the distance was measured this iteration
       StatusCode status_code_;            //< Solution status
+      bool        infeasible_from_1st_;   //< Infeasibility came from the 1st model
       Real	  partial_minimum_tol_;  //< Tolerance for partial minimum indication
       Real	  strong_duality_error_tol_; //< Tolerance for the strong duality error
       Real	  rel_objective_tolerance_; //< Tolerance for the upper level objective

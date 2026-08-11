@@ -326,8 +326,9 @@ namespace highs::bilevel
        *
        *  Linear lower level only (the expansion above has no Gl terms);
        *  returns false and stays uniform otherwise. Must be called after
-       *  build_models() with no incumbent pattern applied (the cached
-       *  original bounds must be the real ones).
+       *  build_models(); the cached original bounds must be the real ones,
+       *  so nothing may be holding the models in a restricted state when it
+       *  is called.
        */
       bool
       set_penalty_weights(const RealVector& weights)
@@ -906,9 +907,13 @@ namespace highs::bilevel
        *          calls, but a MIP solve cannot reuse a basis or a tree --
        *          each iteration is a fresh branch-and-bound.  solve_1st
        *          compensates by seeding the PREVIOUS 1st-block point as a
-       *          MIP start (it stays feasible: objective edits do not touch
-       *          feasibility and the trust region is centered on it), so
-       *          every re-solve opens with an incumbent for pruning.
+       *          MIP start.  It stays feasible because the only edits
+       *          between solves are to the OBJECTIVE (update_1st rewrites
+       *          coefficients; add_or_update_objective_cut only moves a rhs
+       *          that the previous point already satisfied), so the feasible
+       *          set never shrinks under it -- every re-solve therefore opens
+       *          with an incumbent for pruning.  A future edit that does
+       *          shrink the feasible set would invalidate the MIP start.
        */
       void
       impose_integrality(const std::vector<Index>& cols)
