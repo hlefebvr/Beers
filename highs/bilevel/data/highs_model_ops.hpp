@@ -847,15 +847,11 @@ namespace highs::bilevel
     // historic "value vs zero lower bound" semantic, true reads "s_col at
     // its UPPER bound, or lam_col == 0" -- a variable-bound complementarity
     // with no slack column and no defining row.
-    // no_branch registers the pair as propagation/cut/leaf-check-only --
-    // excluded from branching candidate selection.  Only for pairs implied
-    // by the branchable ones (see HighsComplementarityPair::no_branch).
     inline void hgs_add_compl_pair(Highs& m, int s_col, int lam_col,
-                                   bool at_upper = false,
-                                   bool no_branch = false)
+                                   bool at_upper = false)
     {
       hgs_check(m.addComplementarityPair((HighsInt)s_col, (HighsInt)lam_col,
-                                         at_upper, no_branch),
+                                         at_upper),
                 "addComplementarityPair");
     }
 

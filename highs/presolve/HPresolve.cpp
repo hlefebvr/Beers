@@ -1272,12 +1272,10 @@ void HPresolve::shrinkProblem(HighsPostsolveStack& postsolve_stack) {
     for (const auto& pair : model->bilevel_.pairs) {
       const HighsInt ns = newColIndex[pair.first];
       const HighsInt nl = newColIndex[pair.second];
-      // carry at_upper/bound_val/no_branch: the bound side, reference bound
-      // and branching exclusion are properties of the pair, not of the
-      // index space
+      // carry at_upper/bound_val: the bound side and reference bound are
+      // properties of the pair, not of the index space
       if (ns != -1 && nl != -1)
-        remapped.push_back(
-            {ns, nl, pair.at_upper, pair.bound_val, pair.no_branch});
+        remapped.push_back({ns, nl, pair.at_upper, pair.bound_val});
     }
     model->bilevel_.pairs = std::move(remapped);
   }

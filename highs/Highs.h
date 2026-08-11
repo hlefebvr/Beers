@@ -1173,16 +1173,9 @@ class Highs {
    * or lam_col == 0".  This lets a variable-bound complementarity be
    * registered directly on the variable's column, with no slack column and
    * no defining row.
-   *
-   * `no_branch` marks the pair as excluded from branching candidate
-   * selection (propagation, presolve tightening, cuts and the leaf
-   * feasibility test still see it).  Only set it for a pair that is IMPLIED
-   * by the branchable pairs -- see HighsComplementarityPair::no_branch for
-   * the exact contract.
    */
   HighsStatus addComplementarityPair(HighsInt s_col, HighsInt lam_col,
-                                     bool at_upper = false,
-                                     bool no_branch = false);
+                                     bool at_upper = false);
 
   /**
    * @brief Register a product link z = u * (a'x) for node-local bound

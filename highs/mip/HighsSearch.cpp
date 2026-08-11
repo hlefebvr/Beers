@@ -1601,16 +1601,6 @@ HighsSearch::NodeResult HighsSearch::branch() {
         // test the leaf check uses; the product is used only for scoring.
         if (!pairval.valid || pairval.violation <= mipsolver.mipdata_->feastol)
           continue;
-        // no_branch pairs (derived pairs, e.g. the bilevel layer's
-        // lambda_lb perp lambda_ub) are excluded from candidate selection:
-        // both children would merely zero a dual.  This cannot strand the
-        // node against the MUST-become-a-candidate rule above, because the
-        // registrar's contract (HighsComplementarityPair::no_branch)
-        // guarantees any point violating a no_branch pair also violates a
-        // branchable pair; the leaf feasibility test still sees the pair,
-        // which is sound for the same reason -- at any point satisfying the
-        // branchable pairs the derived pair is implied.
-        if (pairval.no_branch) continue;
         // ... and only if its primal-tight child would actually tighten the
         // local domain.  With the clamp above this is belt and braces -- a
         // violated pair provably has a strictly tightening child, since the
