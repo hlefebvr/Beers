@@ -1809,9 +1809,14 @@ HighsSearch::NodeResult HighsSearch::branch() {
                                    : (best_is_row || pv.primal_col != best_s);
           if (changed) ++lc.picks_changed_;
           // Commit the cleaned winner with the same assignments the raw loop
-          // makes.  Branching points stay the RAW clamped values: they feed
-          // pseudocost observations, which must describe the node the child
-          // was actually cut from -- only the RANKING used cleaned duals.
+          // makes -- EVERY per-winner field, including the bound-aware pin
+          // (col_boundtype/col_boundval): committing a different column with
+          // the raw winner's pin branches the wrong bound spec, which makes
+          // no-op children (observed as an openNodesToQueue spin) or an
+          // unsound wrong-side pin.  Branching points stay the RAW clamped
+          // values: they feed pseudocost observations, which must describe
+          // the node the child was actually cut from -- only the RANKING
+          // used cleaned duals.
           best_lam = pv.dual_col;
           best_is_row = pv.is_row;
           best_dual_point = pv.dual;
@@ -1823,6 +1828,8 @@ HighsSearch::NodeResult HighsSearch::branch() {
           } else {
             best_s = pv.primal_col;
             best_primal_point = pv.primal;
+            best_col_boundval = pv.col_boundval;
+            best_col_boundtype = pv.col_boundtype;
           }
         }
       }
