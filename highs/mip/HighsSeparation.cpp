@@ -300,21 +300,26 @@ static bool hasViolatedComplementarityPair(const HighsMipSolver& mipsolver,
   if (pairs.empty() && row_pairs.empty()) return false;
   const HighsSolution& sol = lp.getLpSolver().getSolution();
   const double feastol = mipsolver.mipdata_->feastol;
-  for (const auto& [col_s, col_l] : pairs)
-    if (sol.col_value[col_s] > feastol && sol.col_value[col_l] > feastol)
-      return true;
+  for (const auto& pair : pairs) {
+    // s side violated when its RESIDUAL from the pair's reference bound is
+    // positive (== value for the historic lower-side-at-zero pairs)
+    const double s_res = pair.at_upper
+                             ? pair.bound_val - sol.col_value[pair.first]
+                             : sol.col_value[pair.first] - pair.bound_val;
+    if (s_res > feastol && sol.col_value[pair.second] > feastol) return true;
+  }
   const HighsLp& lplp = lp.getLpSolver().getLp();
   if ((HighsInt)sol.row_value.size() == lplp.num_row_) {
-    for (const auto& [row, col_l] : row_pairs) {
-      if (row < 0 || row >= lplp.num_row_) continue;
-      if (sol.col_value[col_l] <= feastol) continue;
-      const double rl = lplp.row_lower_[row];
-      const double ru = lplp.row_upper_[row];
-      const double act = sol.row_value[row];
-      const double res = rl <= -kHighsInf
-                             ? ru - act
-                             : (ru >= kHighsInf ? act - rl
-                                                : std::min(ru - act, act - rl));
+    for (const auto& pair : row_pairs) {
+      if (pair.first < 0 || pair.first >= lplp.num_row_) continue;
+      if (sol.col_value[pair.second] <= feastol) continue;
+      // row residual from the pair's stored reference bound (a row pinned
+      // active by branching has its activity forced there, so res ~ 0 --
+      // the verdict the old bound-structure reading produced via its
+      // nearest-side arm)
+      const double act = sol.row_value[pair.first];
+      const double res = pair.at_upper ? pair.bound_val - act
+                                       : act - pair.bound_val;
       if (res > feastol) return true;
     }
   }

@@ -122,6 +122,11 @@ class HPresolve {
   // be lost (or its branchable column eliminated).  Bound tightening on them is
   // still allowed.
   std::vector<uint8_t> colComplMember;
+  // Primal members of BOUND-AWARE pairs (at_upper or nonzero bound_val):
+  // their pair's reference bound is a snapshot in the column's original
+  // units, so pure column scalings -- which origColZeroSetChanged ignores
+  // by design -- must not touch them (see okSetInput and scaleMIP).
+  std::vector<uint8_t> colBoundPairPrimal;
 
   // flag marking rows that are the primal side of a row-based complementarity
   // pair (row_i, lambda_i).  These rows are branched on (forced active), so
@@ -285,6 +290,14 @@ class HPresolve {
 
   bool isUpperStrictlyImplied(HighsInt col, double* tolerance = nullptr) const;
 
+  // Bound-redundancy answers for DUAL consumers (modifyImpliedRowDualBound):
+  // identical to isLower/isUpperImplied except that a complementarity member
+  // is never redundant on the strength of an implied bound.  Do not collapse
+  // these back into the plain predicates -- see the comment in HPresolve.cpp.
+  bool isLowerImpliedForDual(HighsInt col) const;
+
+  bool isUpperImpliedForDual(HighsInt col) const;
+
   HighsInt countFillin(HighsInt row);
 
   bool checkFillin(HighsHashTable<HighsInt, HighsInt>& fillinCache,
@@ -398,12 +411,26 @@ class HPresolve {
 
   // True if this side of a complementarity pair is pinned at zero (fixed by
   // bounds, or removed at fix value zero), i.e. the pair is resolved.
+  // Valid for the DUAL side of any pair; for the PRIMAL (s) side use the
+  // pair-aware twins below, which measure against the pair's reference
+  // bound instead of zero.
   bool complSideFixedAtZero(HighsInt col) const;
 
   // True if this side of a complementarity pair is bounded away from zero by
   // a committed hard bound (or was removed at a strictly positive fix value),
   // i.e. the partner side must be zero.  Implied/soft bounds do not count.
+  // Dual-side only, as above.
   bool complSidePositive(HighsInt col) const;
+
+  // Residual-based twins for the PRIMAL side of a (possibly bound-aware)
+  // pair: the residual is `first`'s distance from the pair's reference
+  // bound (see HighsLp::HighsComplementarityPair), and these test that
+  // residual where the col-based twins test the value.  For a historic
+  // lower-side pair with bound_val == 0 they reduce to the twins exactly.
+  bool complPrimalSideResolved(
+      const HighsLp::HighsComplementarityPair& pair) const;
+  bool complPrimalSidePositive(
+      const HighsLp::HighsComplementarityPair& pair) const;
 
   // Probing on complementarity pairs: tentatively impose each side of a
   // pair's disjunction (dual = 0 / slack = 0 or row active), propagate with a

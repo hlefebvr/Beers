@@ -313,6 +313,21 @@ class HighsPseudocost {
     return delta * pseudocostdown[col];
   }
 
+  // Up-direction twin of getPseudocostDownByDelta: estimated objective
+  // improvement for pushing col UP by delta.  Used for complementarity
+  // branching on an upper-side pair, whose primal-tight child moves the
+  // column up onto its reference bound.
+  double getPseudocostUpByDelta(HighsInt col, double delta) const {
+    if (nsamplesup[col] == 0 || nsamplesup[col] < minreliable) {
+      double w = nsamplesup[col] == 0
+                     ? 0.0
+                     : 0.9 + 0.1 * nsamplesup[col] /
+                                 static_cast<double>(minreliable);
+      return delta * (w * pseudocostup[col] + (1.0 - w) * cost_total);
+    }
+    return delta * pseudocostup[col];
+  }
+
   double getConflictScoreUp(HighsInt col) const {
     return conflictscoreup[col] / conflict_weight;
   }

@@ -115,7 +115,13 @@ void HighsDebugSol::activate() {
 }
 
 void HighsDebugSol::shrink(const std::vector<HighsInt>& newColIndex) {
-  if (!debugSolActive) return;
+  // Remap whenever a debug solution has been LOADED, not merely while it is
+  // active: performRestart deactivates the instrument for the whole restart
+  // presolve, and a shrink inside that window (model column removed by the
+  // restart presolve round) must still keep debugSolution in the current
+  // column space -- otherwise every check after the restart reads the wrong
+  // entries and both directions of the instrument become unreliable.
+  if (debugSolution.empty()) return;
 
   HighsInt oldNumCol = debugSolution.size();
   for (HighsInt i = 0; i != oldNumCol; ++i)
@@ -188,6 +194,17 @@ void HighsDebugSol::boundChangeAdded(const HighsDomain& domain,
     return;
   }
 
+  // Say WHICH bound change excluded the debug solution before dying: the bare
+  // assert leaves no trace, and reconstructing the culprit column from a core
+  // dump is the slowest part of every soundness investigation in this fork.
+  fprintf(stderr,
+          "[debugsol] EXCLUDED by non-branching bound change: col=%d %s := %g "
+          "(debug sol value %g, domain bounds [%g, %g], stack depth %zu)\n",
+          (int)domchg.column,
+          domchg.boundtype == HighsBoundType::kLower ? "lb" : "ub",
+          domchg.boundval, debugSolution[domchg.column],
+          domain.col_lower_[domchg.column], domain.col_upper_[domchg.column],
+          domain.getDomainChangeStack().size());
   assert(false);
 }
 
@@ -347,14 +364,20 @@ void HighsDebugSol::checkConflictReconvergenceFrontier(
     }
   }
 
-  auto reconvChg = mipsolver->mipdata_->getDomain().flip(reconvDomchg.domchg);
+  // defensive: a row-bound entry carries a row index in .column (conflict
+  // analysis is skipped when row entries are present, but keep the same
+  // guard as the loop above)
+  if (!reconvDomchg.domchg.isRow) {
+    auto reconvChg =
+        mipsolver->mipdata_->getDomain().flip(reconvDomchg.domchg);
 
-  if (reconvChg.boundtype == HighsBoundType::kLower) {
-    if (debugSolution[reconvChg.column] >= reconvChg.boundval)
-      ++numActiveBoundChgs;
-  } else {
-    if (debugSolution[reconvChg.column] <= reconvChg.boundval)
-      ++numActiveBoundChgs;
+    if (reconvChg.boundtype == HighsBoundType::kLower) {
+      if (debugSolution[reconvChg.column] >= reconvChg.boundval)
+        ++numActiveBoundChgs;
+    } else {
+      if (debugSolution[reconvChg.column] <= reconvChg.boundval)
+        ++numActiveBoundChgs;
+    }
   }
 
   assert(numActiveBoundChgs <= (HighsInt)reconvergenceFrontier.size());

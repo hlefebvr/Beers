@@ -579,12 +579,18 @@ restart:
       HighsMipWorker& worker = mipdata_->workers[i];
       const auto& domchgstack = worker.getGlobalDomain().getDomainChangeStack();
       for (const HighsDomainChange& domchg : domchgstack) {
+        // Complementarity propagation pushes ROW-bound entries (isRow) whose
+        // .column is a row index: compare against the global domain's ROW
+        // bounds for those (changeBound itself is already isRow-aware).
+        const HighsDomain& dom = mipdata_->getDomain();
+        const double cur_lower = domchg.isRow ? dom.row_lower_[domchg.column]
+                                              : dom.col_lower_[domchg.column];
+        const double cur_upper = domchg.isRow ? dom.row_upper_[domchg.column]
+                                              : dom.col_upper_[domchg.column];
         if ((domchg.boundtype == HighsBoundType::kLower &&
-             domchg.boundval >
-                 mipdata_->getDomain().col_lower_[domchg.column]) ||
+             domchg.boundval > cur_lower) ||
             (domchg.boundtype == HighsBoundType::kUpper &&
-             domchg.boundval <
-                 mipdata_->getDomain().col_upper_[domchg.column])) {
+             domchg.boundval < cur_upper)) {
           mipdata_->getDomain().changeBound(domchg,
                                             HighsDomain::Reason::unspecified());
         }
@@ -1817,6 +1823,11 @@ void HighsMipSolver::cleanupSolve() {
   else
     feasible = false;
 
+  // Cleared before the check below so the values can never be stale from an
+  // earlier cleanupSolve on this object -- they now feed the model status,
+  // not just a log line.
+  complementarity_num_violated_ = 0;
+  complementarity_violation_ = 0.0;
   // Verify the original-space solution against the ORIGINAL model's
   // complementarity pairs (column- and row-based).  The search checks pairs
   // in the presolved space; a violation here means a presolve reduction or
@@ -1842,7 +1853,13 @@ void HighsMipSolver::cleanupSolve() {
       if (pair.first >= (HighsInt)solution_.size() ||
           pair.second >= (HighsInt)solution_.size())
         continue;
-      const double a = solution_[pair.first];
+      // a = s-side RESIDUAL from the pair's reference bound (== value for
+      // the historic lower-side-at-zero pairs); the product cross-check
+      // below then tests residual * dual, the actual complementarity
+      // product.
+      const double a = pair.at_upper
+                           ? pair.bound_val - solution_[pair.first]
+                           : solution_[pair.first] - pair.bound_val;
       const double b = solution_[pair.second];
       const double viol = std::min(std::fabs(a), std::fabs(b));
       if (viol > ctol) {
@@ -1869,13 +1886,12 @@ void HighsMipSolver::cleanupSolve() {
         if (row < 0 || row >= orig_model_->num_row_ ||
             pair.second >= (HighsInt)solution_.size())
           continue;
-        const double rl = orig_model_->row_lower_[row];
-        const double ru = orig_model_->row_upper_[row];
+        // residual from the pair's stored reference bound -- this loop runs
+        // in the ORIGINAL model space, where the registration snapshot is
+        // authoritative
         const double a = activity[row];
-        const double resid =
-            rl <= -kHighsInf
-                ? ru - a
-                : (ru >= kHighsInf ? a - rl : std::min(ru - a, a - rl));
+        const double resid = pair.at_upper ? pair.bound_val - a
+                                           : a - pair.bound_val;
         const double dual = solution_[pair.second];
         const double viol = std::min(std::fabs(resid), std::fabs(dual));
         if (viol > ctol) {
@@ -1914,6 +1930,24 @@ void HighsMipSolver::cleanupSolve() {
                    (int)num_viol_product, ctol, max_viol_product);
   }
 
+  // Complementarity belongs in the FINAL feasibility verdict, not just in a
+  // warning.  The search-time gate (HighsMipSolver::solutionFeasible) already
+  // refuses to accept an incumbent whose complementarity violation exceeds
+  // mip_feasibility_tolerance; a solution that fails the same test in the
+  // ORIGINAL space is not feasible for the bilevel model, so it must not be
+  // reported as kOptimal.  The failure mode is a lost pair (presolve
+  // reduction or pair remapping), i.e. a solver defect on this instance, and
+  // the model itself is NOT known to be infeasible -- so the status is
+  // kSolveError ("Solve error"), not kInfeasible, which would be a different
+  // lie.  (No new HighsModelStatus value: the enum is int-cast through the
+  // C/C#/Python bindings and must only grow at the end, alongside kMax.)
+  bool complementarity_failed = false;
+  if (havesolution && complementarity_violation_ >
+                          options_mip_->mip_feasibility_tolerance) {
+    complementarity_failed = true;
+    feasible = false;
+  }
+
   dual_bound_ = mipdata_->lower_bound;
   if (mipdata_->objectiveFunction.isIntegral()) {
     double rounded_lower_bound =
@@ -1940,8 +1974,15 @@ void HighsMipSolver::cleanupSolve() {
       modelstatus_ == HighsModelStatus::kInfeasible) {
     if (feasible && havesolution)
       modelstatus_ = HighsModelStatus::kOptimal;
+    else if (complementarity_failed)
+      modelstatus_ = HighsModelStatus::kSolveError;
     else
       modelstatus_ = HighsModelStatus::kInfeasible;
+  } else if (complementarity_failed &&
+             modelstatus_ == HighsModelStatus::kOptimal) {
+    // A status set earlier in the solve must not survive as kOptimal when the
+    // solution we are about to report violates complementarity.
+    modelstatus_ = HighsModelStatus::kSolveError;
   }
 
   profiling_->stop(kPostsolveTime);
@@ -2298,13 +2339,12 @@ bool HighsMipSolver::solutionFeasible(const HighsLp* lp,
         if (row < 0 || row >= lp->num_row_ ||
             pair.second >= (HighsInt)col_value.size())
           continue;
-        const double rl = lp->row_lower_[row];
-        const double ru = lp->row_upper_[row];
+        // residual from the pair's stored reference bound (`lp` is always a
+        // model at rest -- orig_model_ or the presolved model -- so the
+        // stored bound is its row bound on the pair's side)
         const double a = row_value_p[row];
-        const double resid =
-            rl <= -kHighsInf
-                ? ru - a
-                : (ru >= kHighsInf ? a - rl : std::min(ru - a, a - rl));
+        const double resid = pair.at_upper ? pair.bound_val - a
+                                           : a - pair.bound_val;
         const double viol = std::min(std::fabs(resid),
                                      std::fabs(col_value[pair.second]));
         complementarity_violation = std::max(complementarity_violation, viol);
@@ -2326,8 +2366,13 @@ bool HighsMipSolver::solutionFeasible(const HighsLp* lp,
     if (pair.first >= (HighsInt)col_value.size() ||
         pair.second >= (HighsInt)col_value.size())
       continue;
-    const double viol = std::min(std::fabs(col_value[pair.first]),
-                                 std::fabs(col_value[pair.second]));
+    // s side measured as its residual from the pair's reference bound
+    // (== value for the historic lower-side-at-zero pairs)
+    const double s_res = pair.at_upper
+                             ? pair.bound_val - col_value[pair.first]
+                             : col_value[pair.first] - pair.bound_val;
+    const double viol =
+        std::min(std::fabs(s_res), std::fabs(col_value[pair.second]));
     complementarity_violation = std::max(complementarity_violation, viol);
   }
 

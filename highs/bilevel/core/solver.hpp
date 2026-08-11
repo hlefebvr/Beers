@@ -137,7 +137,7 @@ namespace highs::bilevel
         problem_.build_model();
         // Register complementarity conditions (column- and row-based) with
         // HiGHS for native complementarity branching.
-        problem_.add_complementarity_slacks();
+        problem_.add_complementarity_pairs();
 
         // Configure HiGHS for LP solving (must happen before any optimization,
         // including VI separation solves, so the global thread scheduler is

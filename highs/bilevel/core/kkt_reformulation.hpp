@@ -718,9 +718,6 @@ namespace highs::bilevel
                       RelaxationMode relaxation_mode = RelaxationMode::LP_LP)
         : data_()
         , first_dual_var_idx_(0)
-        , first_slack_var_idx_(0)
-        , first_lb_slack_var_idx_(0)
-        , first_ub_slack_var_idx_(0)
         , first_aux_var_idx_(0)
         , has_lin_sd_(false)
         , heur_root_done_(false)
@@ -783,7 +780,7 @@ namespace highs::bilevel
         ModelBuilder::dual_lower_level(model_, data_, first_dual_var_idx_);
         // C1 dual-side application: zero the dual columns of dead rows,
         // released bounds and fixed vars' opposite-side bounds, so
-        // add_complementarity_slacks' existing "ub <= 1e-8" guard skips the
+        // add_complementarity_pairs' existing "ub <= 1e-8" guard skips the
         // corresponding pairs (Delta k).
         ll_presolve_.apply_dual_side(model_, data_, first_dual_var_idx_);
         // C3: stationarity interval FBBT over the dual columns; commits
@@ -802,7 +799,7 @@ namespace highs::bilevel
         // STRUCTURE certifies the linking leader vars are implied binary,
         // add the exact SD row, re-declare the linking vars (only) as
         // binary, and drop ALL complementarities --
-        // add_complementarity_slacks() checks sd_exact_mode_ and skips
+        // add_complementarity_pairs() checks sd_exact_mode_ and skips
         // registration entirely when this fired.
         enable_sd_exact_mode();
       }
@@ -1565,7 +1562,7 @@ namespace highs::bilevel
       // (HPresolve::complementarityBoundTighten); there is no outer presolve.
       // Must be called after build_model().
       void
-      add_complementarity_slacks()
+      add_complementarity_pairs()
       {
         // HBS_SD_EXACT fired (enable_sd_exact_mode()): the exact SD row +
         // binary leader already certify follower optimality at every binary
@@ -1575,9 +1572,7 @@ namespace highs::bilevel
         // (HighsSeparation.cpp's complementarityPresent() gate) and most
         // primal heuristics (HighsPrimalHeuristics.cpp's early-outs), so
         // skip entirely rather than register-but-deprioritize.
-        // compl_pairs_/compl_row_pairs_ stay empty; first_slack_var_idx_/
-        // first_lb_slack_var_idx_/first_ub_slack_var_idx_ stay at their
-        // constructor defaults and must not be used (assemble_kkt_solution
+        // compl_pairs_/compl_row_pairs_ stay empty (assemble_kkt_solution
         // guards on sd_exact_mode_ for exactly this reason).
         if (sd_exact_mode_) return;
 
@@ -1592,15 +1587,19 @@ namespace highs::bilevel
               }
           }
 
-        // Explicit slack columns are now only needed for nonzero-lb and
-        // upper-bound variable complementarities.
-        first_slack_var_idx_ = ::highs::bilevel::util::hgs_num_vars(model_);
-        Index slack_var_idx   = first_slack_var_idx_;
+        // Variable-bound complementarities sit directly on y's column as
+        // bound-aware pairs -- the core measures the residual from y's own
+        // model bound (lower or upper), so no slack column and no defining
+        // row is ever materialized.  On supportcase19_0_100 that is 714,549
+        // columns AND 714,549 rows less than the historic slack encoding
+        // (removed once bound pairs reached parity: restarts and cone-cut
+        // globalization sound, nonbasic members served by synthetic unit
+        // tableau rows).
 
         // ---- variable lower bounds -------------------------------------------
-        // Tier-1 (Strategy A): when lb_j == 0 the complementarity slack equals
-        // y_j itself, so we skip the slack column and branch on y_j's own bound.
-        first_lb_slack_var_idx_ = slack_var_idx;
+        // y_j at its lower bound  perp  lambda_lb_j >= 0.  lb == 0 is the
+        // historic Tier-1 drop-in; a nonzero lb rides the same shape with
+        // reference bound lb_j.
         Count pos = 0;
         for (Index var_idx : data_.ll_var_with_lb_idxs)
           {
@@ -1609,81 +1608,69 @@ namespace highs::bilevel
               + pos;
             Real lb = ::highs::bilevel::util::hgs_lb(model_, var_idx);
 
-            if (std::abs(lb) <= 1e-12)
-              {
-                // Drop-in: complementarity is y_j >= 0  perp  lambda_lb_j >= 0.
-                compl_pairs_.push_back({var_idx, dual_var_idx});
-                compl_kind_.push_back(ComplKind::VAR_LB);
-              }
-            else
-              {
-                std::string slack_name = "s_lb_" + ::highs::bilevel::util::hgs_var_name(model_, var_idx);
-                // LL presolve duality-fixed y_j at its lb: the defining row
-                // y_j - s_lb_j = lb_j then forces s_lb_j == 0 identically, so
-                // committing ub 0 is a sound implied bound -- and it makes
-                // the "ub <= 1e-8" guard below skip this pair (the fixing's
-                // lb-side complementarity is trivially satisfied).  The mu of
-                // the FIXED side stays free-ranged; see LLPresolve::
-                // apply_dual_side for why only the opposite side is zeroed.
-                const Real s_lb_ub = ll_presolve_.fixed_at_lb(var_idx)
-                  ? Real(0.0) : ::highs::bilevel::util::hgs_infinity();
-                ::highs::bilevel::util::hgs_add_var(model_, 0.0, s_lb_ub, 0.0, ::highs::bilevel::util::hgs_continuous(), slack_name);
-
-                // Constraint: y_j - s_lb_j = lb_j  =>  y_j = lb_j + s_lb_j
-                SparseVector constr;
-                constr.add_entry(var_idx,       Real(1.0));
-                constr.add_entry(slack_var_idx, Real(-1.0));
-                ::highs::bilevel::util::hgs_add_constr(model_, constr.num_nonzeros(), constr.indices(), constr.values(),
-                                  ::highs::bilevel::util::hgs_equal(), lb, "lb_compl_constr_" + std::to_string(var_idx));
-
-                compl_pairs_.push_back({slack_var_idx, dual_var_idx});
-                compl_kind_.push_back(ComplKind::VAR_LB);
-                ++slack_var_idx;
-              }
+            compl_pairs_.push_back({var_idx, dual_var_idx});
+            compl_kind_.push_back(ComplKind::VAR_LB);
+            compl_at_upper_.push_back(0);
+            compl_bound_val_.push_back(lb);
             ++pos;
           }
 
-        // ---- slacks for variable upper bounds --------------------------------
-        first_ub_slack_var_idx_ = slack_var_idx;
+        // ---- variable upper bounds -------------------------------------------
+        // y_j at its UPPER bound  perp  lambda_ub_j >= 0 -- the mirror of
+        // the lb case, expressible by the core's at_upper pair side.
         pos = 0;
         for (Index var_idx : data_.ll_var_with_ub_idxs)
           {
-            std::string slack_name = "s_ub_" + ::highs::bilevel::util::hgs_var_name(model_, var_idx);
-            // Mirror of the s_lb case: a var duality-fixed at its UB has
-            // s_ub_j = ub_j - y_j == 0 identically -> pair skipped by the
-            // guard below.
-            const Real s_ub_ub = ll_presolve_.fixed_at_ub(var_idx)
-              ? Real(0.0) : ::highs::bilevel::util::hgs_infinity();
-            ::highs::bilevel::util::hgs_add_var(model_, 0.0, s_ub_ub, 0.0, ::highs::bilevel::util::hgs_continuous(), slack_name);
-
-            // Constraint: y_j + s_ub_j = ub_j  =>  s_ub_j = ub_j - y_j
-            SparseVector constr;
-            constr.add_entry(var_idx,      Real(1.0));
-            constr.add_entry(slack_var_idx, Real(1.0));
-            Real ub = ::highs::bilevel::util::hgs_ub(model_, var_idx);
-            ::highs::bilevel::util::hgs_add_constr(model_, constr.num_nonzeros(), constr.indices(), constr.values(),
-                              ::highs::bilevel::util::hgs_equal(), ub, "ub_compl_constr_" + std::to_string(var_idx));
-
-            // Complementarity pair (s_ub_j, lambda_ub_j)
             Index dual_var_idx = first_dual_var_idx_
               + data_.ll_num_primal_constraints
               + data_.ll_num_var_with_lb
               + pos;
-            compl_pairs_.push_back({slack_var_idx, dual_var_idx});
+            compl_pairs_.push_back({var_idx, dual_var_idx});
             compl_kind_.push_back(ComplKind::VAR_UB);
-
-            ++slack_var_idx;
+            compl_at_upper_.push_back(1);
+            compl_bound_val_.push_back(
+                ::highs::bilevel::util::hgs_ub(model_, var_idx));
             ++pos;
           }
 
         ::highs::bilevel::util::hgs_update(model_);
 
         // Register column- and row-based complementarity pairs with HiGHS.
-        // Skip pairs where a side is already fixed to 0 (trivially satisfied).
+        // Skip trivially satisfied pairs: dual side fixed at 0, or primal
+        // side whose RESIDUAL RANGE from its reference bound is empty --
+        // for a slack that is the historic ub <= eps test (bound 0), for a
+        // direct bound pair it is the far model bound sitting on the
+        // reference bound (which also covers ll_presolve's duality fixings,
+        // whose bound pinning lands in the model via hpr).  Belt and
+        // braces: also consult fixed_at_lb/fixed_at_ub directly.
         const Real eps_fixed = 1e-8;
-        for (const auto& p : compl_pairs_)
-          if (::highs::bilevel::util::hgs_ub(model_, p.first) > eps_fixed && ::highs::bilevel::util::hgs_ub(model_, p.second) > eps_fixed)
-            ::highs::bilevel::util::hgs_add_compl_pair(model_, p.first, p.second);
+        // Which pairs actually reached hgs_add_compl_pair -- the derived
+        // dual-dual pass below requires BOTH of a variable's primal pairs to
+        // be registered (a skipped primal pair means that side's
+        // complementarity is trivially resolved, and the derived pair is
+        // then vacuous or implied by the surviving single pair).
+        std::vector<char> registered(compl_pairs_.size(), 0);
+        for (Count k = 0; k < (Count)compl_pairs_.size(); ++k)
+          {
+            const auto& p = compl_pairs_[k];
+            if (::highs::bilevel::util::hgs_ub(model_, p.second) <= eps_fixed)
+              continue;  // dual side fixed at 0
+            const bool up = compl_at_upper_[k] != 0;
+            const Real bv = compl_bound_val_[k];
+            const Real resid_range =
+                up ? bv - ::highs::bilevel::util::hgs_lb(model_, p.first)
+                   : ::highs::bilevel::util::hgs_ub(model_, p.first) - bv;
+            if (resid_range <= eps_fixed) continue;  // primal side pinned
+            if (compl_kind_[k] == ComplKind::VAR_UB &&
+                ll_presolve_.fixed_at_ub(p.first))
+              continue;
+            if (compl_kind_[k] == ComplKind::VAR_LB &&
+                ll_presolve_.fixed_at_lb(p.first))
+              continue;
+            ::highs::bilevel::util::hgs_add_compl_pair(model_, p.first,
+                                                       p.second, up);
+            registered[k] = 1;
+          }
         for (const auto& p : compl_row_pairs_)
           if (::highs::bilevel::util::hgs_ub(model_, p.second) > eps_fixed)
             ::highs::bilevel::util::hgs_add_compl_row_pair(model_, p.first, p.second);
@@ -1691,18 +1678,16 @@ namespace highs::bilevel
         // Diagnostic breakdown, gated behind an env var.
         if (std::getenv("HBS_COMPL_BREAKDOWN"))
           {
-            Count n_lb = 0, n_ub = 0, lb_dropin = 0;
+            Count n_lb = 0, n_ub = 0;
             for (Count k = 0; k < (Count)compl_pairs_.size(); ++k)
               {
-                if (compl_kind_[k] == ComplKind::VAR_UB) { ++n_ub; continue; }
-                ++n_lb;
-                if (compl_pairs_[k].first < first_slack_var_idx_) ++lb_dropin;
+                if (compl_kind_[k] == ComplKind::VAR_UB) ++n_ub;
+                else ++n_lb;
               }
             std::cout << "\n[compl-breakdown] total pairs: "
                       << (compl_pairs_.size() + compl_row_pairs_.size()) << "\n"
                       << "  constraint (row-based): " << compl_row_pairs_.size() << "\n"
-                      << "  var lower-bnd: " << n_lb
-                      << " (no-slack lb==0: " << lb_dropin << ")\n"
+                      << "  var lower-bnd: " << n_lb << "\n"
                       << "  var upper-bnd: " << n_ub << "\n\n";
           }
       }
@@ -1807,10 +1792,29 @@ namespace highs::bilevel
           {
             std::ofstream out(pp);
             const Real eps_fixed = 1e-8;
-            for (const auto& p : compl_pairs_)
-              if (::highs::bilevel::util::hgs_ub(model_, p.first) > eps_fixed &&
-                  ::highs::bilevel::util::hgs_ub(model_, p.second) > eps_fixed)
-                out << "C " << p.first << " " << p.second << "\n";
+            // "C <col_s> <col_l>" keeps the historic zero-side meaning; a
+            // bound-aware pair emits "CL <y> <col_l> <lb>" / "CU <y> <col_l>
+            // <ub>" instead, so offline consumers can reconstruct the
+            // residual (the first column of a plain C line is NOT one for
+            // these pairs).  The skip guard mirrors the registration guard.
+            for (Count k = 0; k < (Count)compl_pairs_.size(); ++k)
+              {
+                const auto& p = compl_pairs_[k];
+                if (::highs::bilevel::util::hgs_ub(model_, p.second) <=
+                    eps_fixed)
+                  continue;
+                const bool up = compl_at_upper_[k] != 0;
+                const Real bv = compl_bound_val_[k];
+                const Real resid_range =
+                    up ? bv - ::highs::bilevel::util::hgs_lb(model_, p.first)
+                       : ::highs::bilevel::util::hgs_ub(model_, p.first) - bv;
+                if (resid_range <= eps_fixed) continue;
+                if (!up && bv == Real(0))
+                  out << "C " << p.first << " " << p.second << "\n";
+                else
+                  out << (up ? "CU " : "CL ") << p.first << " " << p.second
+                      << " " << bv << "\n";
+              }
             for (const auto& p : compl_row_pairs_)
               if (::highs::bilevel::util::hgs_ub(model_, p.second) > eps_fixed)
                 out << "R " << p.first << " " << p.second << "\n";
@@ -1892,7 +1896,7 @@ namespace highs::bilevel
       // separated cuts -- linear minorants of the follower value function,
       // valid at every bilevel-feasible point -- are added to the B&B
       // model.  No-op (one O(nnz) scan) on non-matching instances.
-      // Must be called after add_complementarity_slacks() (row indices of
+      // Must be called after add_complementarity_pairs() (row indices of
       // the registered pairs must not shift) -- cuts are appended, existing
       // indices are unchanged -- and after configure() (thread scheduler).
       // ---------------------------------------------------------------------
@@ -5351,7 +5355,8 @@ namespace highs::bilevel
           return;
         if (!rounding_)
           rounding_.reset(new rounding::BilevelRounding(
-            model_, compl_pairs_, compl_row_pairs_));
+            model_, compl_pairs_, compl_row_pairs_,
+            compl_at_upper_, compl_bound_val_));
 
         // sigma dedup BEFORE paying the LP (decode-only, engine thread ok)
         const std::string key = rounding_->decode_key(data_out->mip_solution);
@@ -5615,7 +5620,8 @@ namespace highs::bilevel
           return pc;
         if (!rounding_)
           rounding_.reset(new rounding::BilevelRounding(
-            model_, compl_pairs_, compl_row_pairs_));
+            model_, compl_pairs_, compl_row_pairs_,
+            compl_at_upper_, compl_bound_val_));
 
         Real cap = Real(5);
         if (const char* s = std::getenv("HBS_ROUND_SECS"))
@@ -5682,10 +5688,13 @@ namespace highs::bilevel
         // bounds per run -- sharing would race
         if (!fj_polisher_)
           fj_polisher_.reset(new rounding::BilevelRounding(
-            model_, compl_pairs_, compl_row_pairs_));
+            model_, compl_pairs_, compl_row_pairs_,
+            compl_at_upper_, compl_bound_val_));
         if (!fj_)
           fj_.reset(new fj::FjHeuristic(model_, compl_pairs_,
-                                         compl_row_pairs_));
+                                         compl_row_pairs_,
+                                         compl_at_upper_,
+                                         compl_bound_val_));
       }
 
       // Pair-aware FJ bus lane (j >= 2): runs from the start of the root
@@ -6051,7 +6060,8 @@ namespace highs::bilevel
           return c;  // no root point published
         if (!rounding_)
           rounding_.reset(new rounding::BilevelRounding(
-            model_, compl_pairs_, compl_row_pairs_));
+            model_, compl_pairs_, compl_row_pairs_,
+            compl_at_upper_, compl_bound_val_));
 
         Real cap = Real(5);
         if (const char* s = std::getenv("HBS_ROUND_SECS"))
@@ -6688,7 +6698,7 @@ namespace highs::bilevel
           sol[first_dual_var_idx_ + k] = duals[k];
 
         // HBS_SD_EXACT fired: there are no complementarity slack columns to
-        // fill (add_complementarity_slacks()'s sd_exact_mode_ early-out), so
+        // fill (add_complementarity_pairs()'s sd_exact_mode_ early-out), so
         // instead fill the u_v McCormick columns directly from the incoming
         // xy/duals -- no LP solve, no side model (see add_exact_sd_row()).
         if (sd_exact_mode_)
@@ -6702,18 +6712,8 @@ namespace highs::bilevel
           }
         else
           {
-            // slack columns in the creation order of add_complementarity_slacks
-            Index slack_idx = first_lb_slack_var_idx_;
-            for (Index var_idx : data_.ll_var_with_lb_idxs)
-              {
-                const Real lb = ::highs::bilevel::util::hgs_lb(model_, var_idx);
-                if (std::abs(lb) <= 1e-12)
-                  continue;  // no-slack drop-in pair
-                sol[slack_idx++] = xy[var_idx] - lb;         // y_j - s_lb = lb
-              }
-            for (Index var_idx : data_.ll_var_with_ub_idxs)
-              sol[slack_idx++] = ::highs::bilevel::util::hgs_ub(model_, var_idx) - xy[var_idx];  // y_j + s_ub = ub
-
+            // No slack columns exist (bound pairs sit on y directly), so
+            // nothing lies between the duals and the z block.
             // z auxiliaries of the linearized SD VI: z_p = lambda_p * (C_p x)
             if (has_lin_sd_)
               for (Count p = 0; p < data_.C.num_nonzeros(); ++p)
@@ -6770,18 +6770,22 @@ namespace highs::bilevel
       InstanceData   data_;
       // Lower-level presolve (spec C1 + C3): runs at the top of
       // build_model(), owns the reduction records/stats consumed by the
-      // solver's report and by add_complementarity_slacks' fixed-var query.
+      // solver's report and by add_complementarity_pairs' fixed-var query.
       LLPresolve     ll_presolve_;
       ULPresolve     ul_presolve_;
 
       Index first_dual_var_idx_;
-      Index first_slack_var_idx_;
-      Index first_lb_slack_var_idx_;
-      Index first_ub_slack_var_idx_;
       Index first_aux_var_idx_;
 
       std::vector<ComplPair> compl_pairs_;      // column-based (var-bound) pairs
       std::vector<ComplKind> compl_kind_;       // kind of each col pair (lockstep)
+      // Lockstep with compl_pairs_: which of the primal member's own bounds
+      // the pair's residual is measured from (true = upper), and that
+      // reference bound's value.  VAR_UB pairs sit directly on y with
+      // at_upper=true; VAR_LB pairs on y with bound=lb (0 for the common
+      // zero-lb case).
+      std::vector<char> compl_at_upper_;
+      std::vector<Real> compl_bound_val_;
       std::vector<ComplPair> compl_row_pairs_;  // (row_idx, dual_col) constraint pairs
       std::vector<SparseVector> C_rows_for_primal_var_idxs_;
 
@@ -6804,7 +6808,7 @@ namespace highs::bilevel
 
       // HBS_SD_EXACT (add_exact_sd_row()/enable_sd_exact_mode()): whether it
       // fired for this instance (leader binarized, complementarity dropped,
-      // exact SD row present). Guards add_complementarity_slacks()'s
+      // exact SD row present). Guards add_complementarity_pairs()'s
       // registration and assemble_kkt_solution()'s solution-filling branch.
       bool sd_exact_mode_ = false;
       struct SdExactLink { Index u_col = -1; Real M = 0; Index x_col = -1; };

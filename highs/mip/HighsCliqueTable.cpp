@@ -1574,6 +1574,10 @@ void HighsCliqueTable::propagateAndCleanup(HighsDomain& globaldom) {
 
   while (!globaldom.infeasible() && start != end) {
     for (HighsInt k = start; k != end; ++k) {
+      // Complementarity propagation pushes ROW-bound changes onto the
+      // stack; their .column is a row index and must not be read as a
+      // column (latent out-of-bounds when numRow > numCol).
+      if (domchgstack[k].isRow) continue;
       HighsInt col = domchgstack[k].column;
       if (!globaldom.isFixed(col)) continue;
       if (globaldom.col_lower_[col] != 1.0 && globaldom.col_lower_[col] != 0.0)
@@ -1697,8 +1701,8 @@ void HighsCliqueTable::separateCliques(const HighsMipSolver& mipsolver,
 
     rhs = std::floor(rhs + 0.5);
 
-    cutpool.addCut(mipsolver, inds.data(), vals.data(), inds.size(), rhs, true,
-                   false, false);
+    cutpool.addCut(mipsolver, inds.data(), vals.data(), inds.size(), rhs,
+                   HighsCutSense::kLe, true, false, false);
   }
 
   localNumNeighbourhoodQueries += data.numNeighbourhoodQueries;

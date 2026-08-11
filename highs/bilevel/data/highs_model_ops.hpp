@@ -113,6 +113,21 @@ namespace highs::bilevel
       return '<';
     }
 
+    // True for a RANGED row: both bounds finite and different.  Such a row
+    // cannot be represented by the single (sense, rhs) pair the two getters
+    // below reconstruct -- they map it to '<' with rhs = row_upper, DROPPING
+    // the lower side.  Callers that normalize senses must check this and
+    // warn (see instance_loader.hpp).
+    inline bool hgs_constr_is_ranged(const Highs& m, int idx)
+    {
+      const HighsLp& lp = m.getLp();
+      const double lo = lp.row_lower_[idx];
+      const double hi = lp.row_upper_[idx];
+      const bool lo_inf = lo <= -kHighsInf / 2;
+      const bool hi_inf = hi >=  kHighsInf / 2;
+      return !lo_inf && !hi_inf && lo != hi;
+    }
+
     inline double hgs_constr_rhs(const Highs& m, int idx)
     {
       const HighsLp& lp = m.getLp();
@@ -749,7 +764,20 @@ namespace highs::bilevel
           start.value_valid = true;
           m.setSolution(start);
         }
-      hgs_check(m.run(), "optimize");
+      const HighsStatus rc = m.run();
+      // kSolveError is a DIAGNOSED outcome, not an opaque failure: the MIP
+      // solver sets it when the solution it would otherwise have reported as
+      // optimal violates a complementarity pair of the original model (see
+      // HighsMipSolver::cleanupSolve).  highsStatusFromHighsModelStatus maps
+      // every *Error model status to HighsStatus::kError, so letting
+      // hgs_check throw here would replace the solver's own verdict with
+      // "HiGHS returned an error status" and skip the solving report
+      // entirely.  Let it through instead: hgs_status turns kSolveError into
+      // MIPSolverExitCode::NUMERIC, which the solver renders as "Numerical
+      // trouble".  Every other error status still throws.
+      if (const_cast<Highs&>(m).getModelStatus() == HighsModelStatus::kSolveError)
+        return;
+      hgs_check(rc, "optimize");
     }
 
     inline MIPSolverExitCode hgs_status(const Highs& m)
@@ -814,15 +842,31 @@ namespace highs::bilevel
     // ------------------------------------------------------------------
     // complementarity registration (fork-native)
     // ------------------------------------------------------------------
-    inline void hgs_add_compl_pair(Highs& m, int s_col, int lam_col)
+    // at_upper selects which of s_col's own model bounds the s-side residual
+    // is measured from (see Highs::addComplementarityPair): false keeps the
+    // historic "value vs zero lower bound" semantic, true reads "s_col at
+    // its UPPER bound, or lam_col == 0" -- a variable-bound complementarity
+    // with no slack column and no defining row.
+    inline void hgs_add_compl_pair(Highs& m, int s_col, int lam_col,
+                                   bool at_upper = false)
     {
-      hgs_check(m.addComplementarityPair((HighsInt)s_col, (HighsInt)lam_col),
+      hgs_check(m.addComplementarityPair((HighsInt)s_col, (HighsInt)lam_col,
+                                         at_upper),
                 "addComplementarityPair");
     }
 
-    inline void hgs_add_compl_row_pair(Highs& m, int row, int lam_col)
+    // at_upper selects which of `row`'s own bounds the residual is measured
+    // from (see Highs::addComplementarityRowPair), mirroring the column-pair
+    // helper above: 1 = upper (<= row), 0 = lower (>= row), -1 (default) =
+    // infer from the row's bound structure.  Inference covers every row the
+    // bilevel layer registers -- the loader normalizes each LL row to a
+    // single sense -- so callers pass nothing.  A RANGED row must name its
+    // side and takes one call per side.
+    inline void hgs_add_compl_row_pair(Highs& m, int row, int lam_col,
+                                       int at_upper = -1)
     {
-      hgs_check(m.addComplementarityRowPair((HighsInt)row, (HighsInt)lam_col),
+      hgs_check(m.addComplementarityRowPair((HighsInt)row, (HighsInt)lam_col,
+                                            (HighsInt)at_upper),
                 "addComplementarityRowPair");
     }
 

@@ -127,7 +127,7 @@ namespace highs::bilevel
      *      data.constraint_sense; records everything else.
      *   2. apply_dual_side(...)     -- AFTER ModelBuilder::dual_lower_level.
      *      Zeroes the dual columns of dead rows / released bounds / fixed
-     *      vars, so add_complementarity_slacks' existing "ub <= 1e-8" guard
+     *      vars, so add_complementarity_pairs' existing "ub <= 1e-8" guard
      *      skips the corresponding pairs.
      *   3. lambda_fbbt_commit(...)  -- C3: stationarity interval FBBT over
      *      the (post-zeroing) dual columns; commits finite upper bounds.
@@ -204,7 +204,7 @@ namespace highs::bilevel
       // row, then mu_lb per ll_var_with_lb_idxs, then mu_ub per
       // ll_var_with_ub_idxs, all starting at first_dual_var_idx).
       //
-      // Zeroing certificates (each makes add_complementarity_slacks' guard
+      // Zeroing certificates (each makes add_complementarity_pairs' guard
       // skip the pair):
       //  * dead row r: activity < rhs at EVERY follower-feasible point (of
       //    the pinned model), so the row never binds and complementarity
@@ -218,7 +218,7 @@ namespace highs::bilevel
       //    lambda through row (*) and can make the model infeasible).  The
       //    fixed side's pair disappears on the primal side instead: the
       //    Tier-1 pair carrier (y_j itself, ub 0) or the bound-slack column
-      //    (identically 0 for a fixed var; see add_complementarity_slacks).
+      //    (identically 0 for a fixed var; see add_complementarity_pairs).
       // --------------------------------------------------------------------
       void
       apply_dual_side(Highs& model, const InstanceData& data,
@@ -302,6 +302,7 @@ namespace highs::bilevel
         bool infeasible = false;
         stats_.fbbt_rounds +=
           fbbt_fixpoint(stat_rows_, lo, hi, kMaxRounds, kWorkLimit, infeasible);
+
         // An interval-infeasible stationarity system would mean the KKT model
         // has no dual-feasible point at all; leave that verdict to the solver
         // and commit nothing (conservative).
@@ -352,8 +353,8 @@ namespace highs::bilevel
       }
 
       // --------------------------------------------------------------------
-      // queries for add_complementarity_slacks (bound-slack columns of a
-      // presolve-fixed variable are identically zero)
+      // queries for add_complementarity_pairs (a presolve-fixed variable's
+      // bound residual is identically zero, so its pair is skipped)
       // --------------------------------------------------------------------
       // True when local dual id `k` (>= n_ll_rows) is the bound dual of the
       // bound at which a duality-fixed variable was pinned -- the side
@@ -680,6 +681,7 @@ namespace highs::bilevel
           for (Index v : data.ll_var_with_ub_idxs) mu_ub_pos_[v] = pos++;
         }
         stat_rows_.clear();
+        stat_row_var_.clear();
         for (Index j = data.ul_num_primal_vars; j < n_vars; ++j)
           {
             FbbtRow row;
@@ -701,7 +703,11 @@ namespace highs::bilevel
                                   mu_ub_pos_[j]);
                 row.val.push_back(-1.0);
               }
-            if (!row.idx.empty()) stat_rows_.push_back(std::move(row));
+            if (!row.idx.empty())
+              {
+                stat_rows_.push_back(std::move(row));
+                stat_row_var_.push_back(j);
+              }
           }
       }
 
@@ -1048,6 +1054,10 @@ namespace highs::bilevel
       std::vector<Index>              mu_lb_pos_;
       std::vector<Index>              mu_ub_pos_;
       std::vector<FbbtRow>            stat_rows_;
+      // GLOBAL LL primal var index owning stat_rows_[t] (rows with an empty
+      // support are dropped, so the mapping is not the identity).  Needed by
+      // the complementarity-aware pass, which must look at y_j's own box.
+      std::vector<Index>              stat_row_var_;
       std::vector<Real>               scratch_lo_;
       std::vector<Real>               scratch_hi_;
     }; // class LLPresolve

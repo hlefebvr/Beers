@@ -16,6 +16,7 @@
 
 #include "Highs.h"
 #include "mip/HighsConflictPool.h"
+#include "mip/HighsCutSense.h"
 #include "mip/HighsMipSolver.h"
 
 class HighsDomain;
@@ -416,8 +417,12 @@ class HighsLpRelaxation {
 
   HighsInt numNonzeros() const { return lpsolver.getNumNz(); }
 
-  void addLocalCut(const HighsInt* Rindex, const double* Rvalue,
-                   HighsInt Rlen, double rhs);
+  // Add a locally-valid cut derived as (Rindex, Rvalue, Rlen, rhs) read in
+  // `sense`.  The LP row is installed in the >= form, so a kLe caller's
+  // coefficients and rhs are negated here; the caller must not negate by
+  // hand.  `sense` is required -- see HighsCutSense.h for why.
+  void addLocalCut(const HighsInt* Rindex, const double* Rvalue, HighsInt Rlen,
+                   double rhs, HighsCutSense sense);
   void removeLocalCutsAfter(HighsInt keepCount);
   HighsInt numLocalCutRows() const;
 

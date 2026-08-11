@@ -222,7 +222,17 @@ HighsMipSolverData::complementarityPairValue(
     if (pair.first < 0 || pair.second < 0 || pair.first >= numcol ||
         pair.second >= numcol)
       return value;
-    value.primal = colVal(pair.first);
+    // The primal side is the column's residual from the pair's reference
+    // bound (see HighsComplementarityPair); bound_val == 0 with lower side
+    // reproduces the historic "residual = value" exactly.  The pin the
+    // primal-tight child imposes is recorded alongside, mirroring the
+    // row-pair fields below.
+    value.col_value = colVal(pair.first);
+    value.primal = pair.at_upper ? pair.bound_val - value.col_value
+                                 : value.col_value - pair.bound_val;
+    value.col_boundval = pair.bound_val;
+    value.col_boundtype =
+        pair.at_upper ? HighsBoundType::kLower : HighsBoundType::kUpper;
     value.dual = colVal(pair.second);
   } else {
     const auto& pair = row_pairs[index - (HighsInt)pairs.size()];
@@ -246,31 +256,18 @@ HighsMipSolverData::complementarityPairValue(
     if (clampdom && row < (HighsInt)clampdom->row_lower_.size())
       activity = std::max(clampdom->row_lower_[row],
                           std::min(activity, clampdom->row_upper_[row]));
-    // The residual and the branch bound stay measured against the MODEL row
-    // bounds: the primal-tight child must make the ORIGINAL row active.
-    const double ru = mipsolver.model_->row_upper_[row];
-    const double rl = mipsolver.model_->row_lower_[row];
+    // The residual and the branch bound stay measured against the pair's
+    // stored reference bound -- the MODEL row bound on its at_upper side
+    // (model_ is at rest here, so they coincide; see
+    // HighsComplementarityRowPair): the primal-tight child must make the
+    // ORIGINAL row active AT THAT BOUND.  An upper-side pair's child raises
+    // row_lower to it, a lower-side pair's child lowers row_upper.
     value.row_activity = activity;
-    if (rl <= -kHighsInf) {  // <= row: force row_lower up to row_upper
-      value.primal = ru - activity;
-      value.row_boundtype = HighsBoundType::kLower;
-      value.row_boundval = ru;
-    } else if (ru >= kHighsInf) {  // >= row: force row_upper down to row_lower
-      value.primal = activity - rl;
-      value.row_boundtype = HighsBoundType::kUpper;
-      value.row_boundval = rl;
-    } else {  // ranged row: force to the nearer side
-      const double du = ru - activity, dl = activity - rl;
-      if (du <= dl) {
-        value.primal = du;
-        value.row_boundtype = HighsBoundType::kLower;
-        value.row_boundval = ru;
-      } else {
-        value.primal = dl;
-        value.row_boundtype = HighsBoundType::kUpper;
-        value.row_boundval = rl;
-      }
-    }
+    value.primal = pair.at_upper ? pair.bound_val - activity
+                                 : activity - pair.bound_val;
+    value.row_boundtype =
+        pair.at_upper ? HighsBoundType::kLower : HighsBoundType::kUpper;
+    value.row_boundval = pair.bound_val;
     value.dual = colVal(pair.second);
   }
 
@@ -1173,7 +1170,16 @@ std::vector<size_t> HighsMipSolverData::complementarityProbeOrder() const {
     auto v = [&](HighsInt c) {
       return (c >= 0 && c < num_col) ? std::fabs(complrootvalue[c]) : 0.0;
     };
-    return std::max(v(pairs[k].first), v(pairs[k].second));
+    // s side ranked by |residual from its reference bound|, not |value|
+    // (they coincide for the historic lower-side-at-zero pairs)
+    const HighsInt s = pairs[k].first;
+    const double s_res =
+        (s >= 0 && s < num_col)
+            ? std::fabs(pairs[k].at_upper
+                            ? pairs[k].bound_val - complrootvalue[s]
+                            : complrootvalue[s] - pairs[k].bound_val)
+            : 0.0;
+    return std::max(s_res, v(pairs[k].second));
   };
   std::stable_sort(order.begin(), order.end(),
                    [&](size_t a, size_t b) { return prio(a) > prio(b); });
@@ -1222,13 +1228,13 @@ void HighsMipSolverData::complementarityProbeDepth2Diag(HighsLpRelaxation* lp,
   // Force the listed columns to 0 (branching bounds), propagate, solve, return
   // the LP objective (+inf if infeasible/LP-infeasible, -inf if not dual
   // feasible), then backtrack all forces so `dom` is restored.
-  auto forceAndSolve = [&](const std::vector<HighsInt>& cols) -> double {
+  auto forceAndSolveChanges =
+      [&](const std::vector<HighsDomainChange>& changes) -> double {
     int applied = 0;
     bool infeas = false;
-    for (HighsInt c : cols) {
-      if (c < 0 || c >= num_col) continue;
-      dom.changeBound({0.0, c, HighsBoundType::kUpper},
-                      HighsDomain::Reason::branching());
+    for (const HighsDomainChange& chg : changes) {
+      if (chg.column < 0 || chg.column >= num_col) continue;
+      dom.changeBound(chg, HighsDomain::Reason::branching());
       ++applied;
       if (dom.infeasible()) {
         infeas = true;
@@ -1253,6 +1259,15 @@ void HighsMipSolverData::complementarityProbeDepth2Diag(HighsLpRelaxation* lp,
     for (int i = 0; i < applied; ++i) dom.backtrack();
     lp->flushDomain(dom);
     return z;
+  };
+  // Historic column-list shape: fix the listed columns to 0 (used for the
+  // dual sides, whose pin is always ub = 0).
+  auto forceAndSolve = [&](const std::vector<HighsInt>& cols) -> double {
+    std::vector<HighsDomainChange> changes;
+    changes.reserve(cols.size());
+    for (HighsInt c : cols)
+      changes.push_back({0.0, c, HighsBoundType::kUpper});
+    return forceAndSolveChanges(changes);
   };
 
   auto finite = [](double v) {
@@ -1308,13 +1323,19 @@ void HighsMipSolverData::complementarityProbeDepth2Diag(HighsLpRelaxation* lp,
       }
   }
   // Full-commit ceilings: force every pair to one side, then the other.
-  std::vector<HighsInt> all_lam, all_s;
+  // The s side of an upper-side pair is pinned AT its reference bound (a
+  // raised lower bound), so the s commit goes through the change-based
+  // overload; duals are plain ub=0 fixes.
+  std::vector<HighsInt> all_lam;
+  std::vector<HighsDomainChange> all_s;
   for (const auto& p : pairs) {
     all_lam.push_back(p.second);
-    all_s.push_back(p.first);
+    all_s.push_back({p.bound_val, p.first,
+                     p.at_upper ? HighsBoundType::kLower
+                                : HighsBoundType::kUpper});
   }
   const double commit_lam = forceAndSolve(all_lam);
-  const double commit_s = forceAndSolve(all_s);
+  const double commit_s = forceAndSolveChanges(all_s);
 
   auto fmt = [&](double v) -> std::string {
     if (v >= kHighsInf) return "INFEAS(>=cutoff)";
@@ -1836,9 +1857,14 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
         if (o >= cutoff)
           ++dbg_lpref;
         else if (seed_pseudocost && !force.isRow && force.column >= 0 &&
-                 force.column < num_col)
+                 force.column < num_col) {
           compl_force0_degradation_[force.column] =
               std::max(0.0, o - complrootlpobj);
+          // record WHERE the force pinned the column (0 for duals and
+          // lower-side members; an upper-side member pins UP at its
+          // reference bound), so the seeding computes a signed move
+          compl_force0_target_[force.column] = force.boundval;
+        }
       } else {
         z = -kHighsInf;  // no valid bound
       }
@@ -2066,18 +2092,30 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     if (i >= pairs.size()) continue;
     const HighsInt s = pairs[i].first, lam = pairs[i].second;
     if (s < 0 || s >= num_col || lam < 0 || lam >= num_col) continue;
-    if (dom.col_upper_[s] <= feastol || dom.col_upper_[lam] <= feastol) continue;
-    // Evaluate BOTH sides on the base domain: side A forces lambda=0 (opposite
-    // s=0), side B forces s=0 (opposite lambda=0). Every solution takes one
-    // side, so opt >= min(zA, zB); both >= cutoff proves no improving solution
-    // (root closure) even when neither fixing propagates to infeasibility --
-    // the case single-sided probing misses. Exactly one side >= cutoff refutes
-    // it, so its opposite is decided.
+    // The s-side pin moves the column ONTO the pair's reference bound (see
+    // HighsComplementarityPair); skip when the s side is already pinned
+    // there or the dual is already zero.  bound_val == 0 with lower side
+    // reproduces the historic "col_upper <= feastol" skip exactly.
+    const double bv_i = pairs[i].bound_val;
+    const HighsDomainChange s_pin{bv_i, s,
+                                  pairs[i].at_upper ? HighsBoundType::kLower
+                                                    : HighsBoundType::kUpper};
+    const bool s_pinned = pairs[i].at_upper
+                              ? dom.col_lower_[s] >= bv_i - feastol
+                              : dom.col_upper_[s] <= bv_i + feastol;
+    if (s_pinned || dom.col_upper_[lam] <= feastol) continue;
+    // Evaluate BOTH sides on the base domain: side A forces lambda=0
+    // (opposite: s pinned at its reference bound), side B pins s (opposite
+    // lambda=0). Every solution takes one side, so opt >= min(zA, zB); both
+    // >= cutoff proves no improving solution (root closure) even when
+    // neither fixing propagates to infeasibility -- the case single-sided
+    // probing misses. Exactly one side >= cutoff refutes it, so its
+    // opposite is decided.
     const bool doA = !adapt || !abortA_c;   // LP-probe A unless that side aborted
     const bool doB = !adapt || !abortB_c;
     const double zA = evalSide({0.0, lam, HighsBoundType::kUpper}, doA);
     if (cancel.load(std::memory_order_relaxed) || pastDeadline()) break;
-    const double zB = evalSide({0.0, s, HighsBoundType::kUpper}, doB);
+    const double zB = evalSide(s_pin, doB);
     const bool rA = zA >= cutoff, rB = zB >= cutoff;
     // Every improving solution takes one side of this pair, so its
     // objective is >= min(zA, zB); the pass-wide max over pairs is a valid
@@ -2099,7 +2137,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       break;
     }
     if (rA)
-      applyDecision({0.0, s, HighsBoundType::kUpper});
+      applyDecision(s_pin);
     else if (rB)
       applyDecision({0.0, lam, HighsBoundType::kUpper});
     if (proved) break;
@@ -2136,15 +2174,17 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     if (lam < 0 || lam >= num_col) continue;
     if (row < 0 || row >= (HighsInt)dom.row_upper_.size()) continue;
     if (dom.col_upper_[lam] <= feastol) continue;
-    const double ru = dom.row_upper_[row], rl = dom.row_lower_[row];
-    if (ru - rl <= feastol) continue;  // equality/pinned: pair resolved
-    HighsDomainChange pin;
-    if (rl == -kHighsInf && ru != kHighsInf)
-      pin = {ru, row, HighsBoundType::kLower, true};
-    else if (ru == kHighsInf && rl != -kHighsInf)
-      pin = {rl, row, HighsBoundType::kUpper, true};
-    else
-      continue;  // ranged: ambiguous side
+    // The pin is the pair's stored side/reference bound; resolved when the
+    // domain has already pinned the row active there (opposite-side bound at
+    // bound_val) -- the per-pair form of the old collapsed-interval test.
+    const double bv = row_pairs[i].bound_val;
+    if (row_pairs[i].at_upper ? dom.row_lower_[row] >= bv - feastol
+                              : dom.row_upper_[row] <= bv + feastol)
+      continue;
+    const HighsDomainChange pin =
+        row_pairs[i].at_upper
+            ? HighsDomainChange{bv, row, HighsBoundType::kLower, true}
+            : HighsDomainChange{bv, row, HighsBoundType::kUpper, true};
     // side A forces lambda=0 (opposite = the row pin), side B forces the pin
     // (opposite lambda=0); closure/decision logic mirrors the column pairs.
     const bool doA = !adapt || !abortA_r;
@@ -2615,8 +2655,10 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   // pseudocost branching rule is selected; otherwise the store is never built.
   const bool seed_pseudocost =
       mipsolver.options_mip_->mip_complementarity_branching_rule == 2;
-  if (seed_pseudocost)
+  if (seed_pseudocost) {
     compl_force0_degradation_.assign(num_col, -1.0);
+    compl_force0_target_.assign(num_col, 0.0);
+  }
 
   // All probing happens on a private copy of the global domain; only the
   // recorded decisions are applied back to the global domain at the end.
@@ -2778,9 +2820,12 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
     for (HighsInt col = 0; col < num_col; ++col) {
       const double deg = compl_force0_degradation_[col];
       if (deg < 0.0) continue;              // unprobed / no LP bound
-      const double v = complrootvalue[col];
-      if (v <= feastol) continue;           // need a nonzero down-move
-      ps.addObservation(col, -v, deg);      // delta<0 => down observation
+      // signed move from the root LP value to the recorded pin target
+      // (target 0 for duals and lower-side members reproduces the historic
+      // "down to 0"; an upper-side member seeds an UP observation)
+      const double delta = compl_force0_target_[col] - complrootvalue[col];
+      if (std::fabs(delta) <= feastol) continue;  // need a nonzero move
+      ps.addObservation(col, delta, deg);   // delta<0 down, delta>0 up
     }
   }
 
@@ -3013,7 +3058,8 @@ void HighsMipSolverData::remapComplementarityPairs() {
   auto& pairs = presolvedModel.bilevel_.pairs;
   pairs.clear();
   pairs.reserve(orig_pairs.size());
-  for (const auto& [s, lam] : orig_pairs) {
+  for (const auto& orig_pair : orig_pairs) {
+    const HighsInt s = orig_pair.first, lam = orig_pair.second;
     const HighsInt ps = (s >= 0 && s < n_orig) ? presolved_of[s] : -1;
     const HighsInt pl = (lam >= 0 && lam < n_orig) ? presolved_of[lam] : -1;
     // A member whose ZERO SET presolve changed (shifting linear transform or
@@ -3031,17 +3077,43 @@ void HighsMipSolverData::remapComplementarityPairs() {
       ++zero_set_changed;
       continue;
     }
+    // A BOUND-AWARE pair's reference bound is a snapshot in the member's
+    // original units, so ANY linear transform of the member invalidates it
+    // -- including pure scalings, which the zero-set defence above ignores
+    // by design (they preserve x == 0 but not x == bound_val).  HPresolve
+    // skips scaling such members (colBoundPairPrimal), so this is the
+    // last-line defence the zero-set check is for the historic pairs.
+    // Dropping the pair relaxes the model; the final solve re-checks all
+    // pairs in the original space.
+    if ((orig_pair.at_upper || orig_pair.bound_val != 0.0) && ps >= 0 &&
+        postSolveStack.origColTransformed(s)) {
+      ++zero_set_changed;
+      continue;
+    }
     if (ps >= 0 && pl >= 0) {
-      // both sides survive; a side pinned at zero by bounds (fixed but not
-      // removed, e.g. at a reduction limit) still satisfies the pair
-      // trivially -- do not register it for branching
+      // both sides survive; a side pinned by bounds (fixed but not removed,
+      // e.g. at a reduction limit) still satisfies the pair trivially -- do
+      // not register it for branching.  "Pinned" for the primal side means
+      // AT the pair's reference bound (bound_val == 0 with lower side
+      // reduces to the historic at-zero test); for the dual side it stays
+      // at zero.  A primal member whose presolved bound moved STRICTLY
+      // INSIDE the reference bound can never be tight, which forces the
+      // dual to zero -- commit that instead of keeping a pair whose
+      // primal-tight child would be infeasible.
+      const double bv = orig_pair.bound_val;
+      const bool primal_pinned = presolvedModel.col_upper_[ps] <= bv + eps &&
+                                 presolvedModel.col_lower_[ps] >= bv - eps;
       if (presolvedModel.col_upper_[pl] <= eps) {
         ++col_dual_fixed;
-      } else if (presolvedModel.col_upper_[ps] <= eps &&
-                 presolvedModel.col_lower_[ps] >= -eps) {
+      } else if (primal_pinned) {
         ++col_primal_fixed;
       } else {
-        pairs.push_back({ps, pl});
+        // Keep the pair even when the presolved primal bound moved strictly
+        // inside the reference bound (the primal-tight child is then
+        // infeasible): node propagation's residual rule fixes the dual to
+        // zero at the root, and mutating presolvedModel bounds here would
+        // race the domain construction inside presolve.
+        pairs.push_back({ps, pl, orig_pair.at_upper, bv});
         ++col_kept;
       }
     } else if (pl < 0) {
@@ -3075,7 +3147,8 @@ void HighsMipSolverData::remapComplementarityPairs() {
     for (HighsInt i = 0; i < n_pres_row; ++i)
       presolved_row_of[orig_row[i]] = i;
     row_pairs.reserve(orig_row_pairs.size());
-    for (const auto& [row, lam] : orig_row_pairs) {
+    for (const auto& orig_rpair : orig_row_pairs) {
+      const HighsInt row = orig_rpair.first, lam = orig_rpair.second;
       const HighsInt pr =
           (row >= 0 && row < n_orig_row) ? presolved_row_of[row] : -1;
       const HighsInt pl = (lam >= 0 && lam < n_orig) ? presolved_of[lam] : -1;
@@ -3088,13 +3161,41 @@ void HighsMipSolverData::remapComplementarityPairs() {
         // A surviving row pinned to equality has its residual identically
         // zero -- the pair is trivially satisfied and must not be branched
         // on; likewise a dual pinned at zero by bounds.
-        if (presolvedModel.row_lower_[pr] >=
-            presolvedModel.row_upper_[pr] - eps) {
+        const double prl = presolvedModel.row_lower_[pr];
+        const double pru = presolvedModel.row_upper_[pr];
+        if (prl >= pru - eps) {
           ++row_primal_active;
         } else if (presolvedModel.col_upper_[pl] <= eps) {
           ++row_dual_fixed;
         } else {
-          row_pairs.push_back({pr, pl});
+          // Re-derive the pair's side metadata FROM THE PRESOLVED ROW rather
+          // than carrying the original snapshot: unlike member columns,
+          // member rows are legitimately rewritten by presolve (substitution
+          // shifts, fixed-column removal, scaleMIP scaling including sense
+          // flips), so the original-frame bound_val does not describe the
+          // presolved row.  A surviving non-equality row is one-sided today
+          // (ranged rows never reach the pipeline), which identifies the
+          // side unambiguously; ranged-row support needs presolve to hand
+          // its flip-maintained side through this boundary (see
+          // HighsComplementarityRowPair).  This also subsumes the
+          // "registration bound tightened strictly inside" deduction the
+          // column pairs make from their frozen snapshot: for rows that
+          // deduction lives where it is decidable, in HPresolve's
+          // row-nonbinding certificate against the live reference bound.
+          bool at_upper;
+          if (prl <= -kHighsInf && pru < kHighsInf)
+            at_upper = true;
+          else if (pru >= kHighsInf && prl > -kHighsInf)
+            at_upper = false;
+          else {
+            // Ranged survivor: cannot tell which side the original pair
+            // bound.  Unreachable today (see above); dropping relaxes the
+            // model, and the final solve re-checks all pairs in the
+            // original space.
+            ++zero_set_changed;
+            continue;
+          }
+          row_pairs.push_back({pr, pl, at_upper, at_upper ? pru : prl});
           ++row_kept;
         }
       } else {
@@ -3624,18 +3725,33 @@ try_again:
     // solutionFeasible. Since we deliberately fixed the column's bounds, its
     // true intended value is exactly 0; snap it after the solve (below)
     // instead of leaving that residual in.
-    std::vector<HighsInt> complementarity_zero_cols;
+    // (col, pin value) so the post-solve snap restores the intended value:
+    // 0 for a dual victim or a lower-side primal at its zero bound, the
+    // pair's reference bound for a bound-aware primal victim.
+    std::vector<std::pair<HighsInt, double>> complementarity_zero_cols;
     for (const auto& pair : mipsolver.orig_model_->bilevel_.pairs) {
       if (pair.first < 0 || pair.first >= fixedModel.num_col_ ||
           pair.second < 0 || pair.second >= fixedModel.num_col_)
         continue;
-      const HighsInt victim = std::fabs(solution.col_value[pair.first]) <=
-                                      std::fabs(solution.col_value[pair.second])
-                                  ? pair.first
-                                  : pair.second;
-      fixedModel.col_lower_[victim] = std::max(fixedModel.col_lower_[victim], 0.0);
-      fixedModel.col_upper_[victim] = std::min(fixedModel.col_upper_[victim], 0.0);
-      complementarity_zero_cols.push_back(victim);
+      // compare RESIDUALS: the s side's distance from its reference bound
+      // against the dual's distance from zero
+      const double s_resid =
+          pair.at_upper ? pair.bound_val - solution.col_value[pair.first]
+                        : solution.col_value[pair.first] - pair.bound_val;
+      HighsInt victim;
+      double pin;
+      if (std::fabs(s_resid) <= std::fabs(solution.col_value[pair.second])) {
+        victim = pair.first;
+        pin = pair.bound_val;
+      } else {
+        victim = pair.second;
+        pin = 0.0;
+      }
+      fixedModel.col_lower_[victim] =
+          std::max(fixedModel.col_lower_[victim], pin);
+      fixedModel.col_upper_[victim] =
+          std::min(fixedModel.col_upper_[victim], pin);
+      complementarity_zero_cols.push_back({victim, pin});
     }
     for (const auto& pair : mipsolver.orig_model_->bilevel_.row_pairs) {
       const HighsInt row = pair.first;
@@ -3643,41 +3759,27 @@ try_again:
       if (row < 0 || row >= fixedModel.num_row_ || col < 0 ||
           col >= fixedModel.num_col_)
         continue;
-      const double rl = fixedModel.row_lower_[row];
-      const double ru = fixedModel.row_upper_[row];
+      // Residual from the pair's stored reference bound (this loop runs in
+      // the ORIGINAL model space, where the registration snapshot is
+      // authoritative) -- no bound-structure/nearest-side reconstruction.
       const double a = solution.row_value[row];
-      const double lowerResid = a - rl;
-      const double upperResid = ru - a;
-      bool boundIsLower;
-      double rowResid;
-      if (rl <= -kHighsInf) {
-        boundIsLower = false;
-        rowResid = upperResid;
-      } else if (ru >= kHighsInf) {
-        boundIsLower = true;
-        rowResid = lowerResid;
-      } else if (std::fabs(lowerResid) <= std::fabs(upperResid)) {
-        boundIsLower = true;
-        rowResid = lowerResid;
-      } else {
-        boundIsLower = false;
-        rowResid = upperResid;
-      }
+      const double rowResid = pair.at_upper ? pair.bound_val - a
+                                            : a - pair.bound_val;
       if (std::fabs(rowResid) <= std::fabs(solution.col_value[col])) {
-        // Force the row to be active at the bound closest to the candidate.
-        // Unlike a fixed column, there is no single value to snap after the
-        // solve -- the row bound only constrains a combination of columns --
-        // so this side's residual is whatever the LP's own tolerance leaves
-        // it at; if that's still too much, solutionFeasible correctly
-        // rejects the repair rather than accepting a fabricated pass.
-        if (boundIsLower)
-          fixedModel.row_upper_[row] = fixedModel.row_lower_[row];
+        // Force the row active at the pair's reference bound.  Unlike a
+        // fixed column, there is no single value to snap after the solve --
+        // the row bound only constrains a combination of columns -- so this
+        // side's residual is whatever the LP's own tolerance leaves it at;
+        // if that's still too much, solutionFeasible correctly rejects the
+        // repair rather than accepting a fabricated pass.
+        if (pair.at_upper)
+          fixedModel.row_lower_[row] = pair.bound_val;
         else
-          fixedModel.row_lower_[row] = fixedModel.row_upper_[row];
+          fixedModel.row_upper_[row] = pair.bound_val;
       } else {
         fixedModel.col_lower_[col] = std::max(fixedModel.col_lower_[col], 0.0);
         fixedModel.col_upper_[col] = std::min(fixedModel.col_upper_[col], 0.0);
-        complementarity_zero_cols.push_back(col);
+        complementarity_zero_cols.push_back({col, 0.0});
       }
     }
     fixedModel.bilevel_.pairs.clear();
@@ -3747,9 +3849,9 @@ try_again:
       // values from the snapped columns instead of trusting the LP's own
       // row_value, since that's what solutionFeasible and the final
       // complementarity check both use.
-      for (const HighsInt c : complementarity_zero_cols)
-        if (c >= 0 && c < (HighsInt)solution.col_value.size())
-          solution.col_value[c] = 0.0;
+      for (const auto& cp : complementarity_zero_cols)
+        if (cp.first >= 0 && cp.first < (HighsInt)solution.col_value.size())
+          solution.col_value[cp.first] = cp.second;
       if (!complementarity_zero_cols.empty())
         calculateRowValuesQuad(*mipsolver.orig_model_, solution);
       allow_try_again = false;
@@ -3838,6 +3940,11 @@ bool HighsMipSolverData::isPurePairModel() const {
 
 bool HighsMipSolverData::restartAllowed() const {
   if (!mipsolver.options_mip_->mip_allow_restart) return false;
+  // A previous restart's rebuild came back byte-identical (pair-carrying
+  // models only): further restarts from this state are provably dry and
+  // the level-based trigger would re-fire them forever.  See
+  // restart_sig_stalled_ in the header.
+  if (restart_sig_stalled_) return false;
   // Pure complementarity model: restarts are disabled outright, for every
   // pair-branching rule. Pair branching depends on the basis lineage the
   // search inherits from the incremental root process (solve -> cut
@@ -3859,6 +3966,18 @@ bool HighsMipSolverData::restartAllowed() const {
   // MIP-LP models (numintegercols > 0) keep stock behavior -- integer
   // fixings make rebuilds genuinely productive there.
   if (isPurePairModel()) return false;
+  // The former bound-pair soundness quarantine (no restarts while bound-aware
+  // column pairs are present) is retired.  Its trigger -- an unsound stored
+  // VLB caught by HighsDebugSol on cclw/interdiction40-7 -r mip-lp with
+  // restarts on -- was root-caused to implication RECORDING, not to the
+  // restart machinery: HighsImplications::computeImplications harvested
+  // ROW-bound stack entries (complementarity row pins) as if they were
+  // column bounds, storing e.g. a pin of row 41 under the probe x_39=1 as
+  // the false fact "col41 >= x_39".  Restarts merely surfaced it (the pin
+  // rule needs a positive global dual lower bound, which this instance only
+  // develops by restart time).  computeImplications now filters row entries
+  // out of the harvest; the configuration runs clean under HighsDebugSol
+  // with restarts on.
   return true;
 }
 
@@ -3876,28 +3995,38 @@ double HighsMipSolverData::percentageInactiveIntegers() const {
     const double feastol = mipsolver.options_mip_->mip_feasibility_tolerance;
     HighsInt n_resolved = 0;
     for (const auto& pair : mipsolver.model_->bilevel_.pairs) {
-      if (getDomain().col_upper_[pair.first] <= feastol ||
-          getDomain().col_upper_[pair.second] <= feastol)
+      // s side resolved when the domain pins it AT the pair's reference
+      // bound (bound_val 0 with lower side reduces to the historic
+      // col_upper <= feastol); dual side when pinned at zero.
+      const bool s_resolved =
+          pair.at_upper
+              ? getDomain().col_lower_[pair.first] >=
+                    pair.bound_val - feastol
+              : getDomain().col_upper_[pair.first] <=
+                    pair.bound_val + feastol;
+      if (s_resolved || getDomain().col_upper_[pair.second] <= feastol)
         ++n_resolved;
     }
     // A row pair is resolved when its dual column is pinned to 0, or when
-    // the domain closed a row interval the MODEL left open (the primal-tight
-    // pin).  The model-interval guard keeps rows that were equalities from
-    // the start -- whose complementarity is trivially satisfied, nothing for
-    // a restart to bake in -- from inflating the percentage at node 0.
+    // the domain pinned the row active at the pair's reference bound (the
+    // primal-tight pin: the opposite side raised/lowered to bound_val).
+    // Registration rejects equality rows, and the remap drops pairs whose
+    // presolved row is an equality, so a pinned interval here is always the
+    // domain's doing -- the historic model-open guard is subsumed by
+    // testing the pin against bound_val.
     const HighsLp* model = mipsolver.model_;
-    for (const auto& [row, lam] : model->bilevel_.row_pairs) {
-      if (getDomain().col_upper_[lam] <= feastol) {
+    for (const auto& pair : model->bilevel_.row_pairs) {
+      if (getDomain().col_upper_[pair.second] <= feastol) {
         ++n_resolved;
         continue;
       }
+      const HighsInt row = pair.first;
       if (row < 0 || row >= (HighsInt)getDomain().row_lower_.size()) continue;
-      const bool model_open =
-          model->row_lower_[row] < model->row_upper_[row] - feastol;
-      if (model_open && getDomain().row_upper_[row] -
-                                getDomain().row_lower_[row] <=
-                            feastol)
-        ++n_resolved;
+      const bool pinned_at_bound =
+          pair.at_upper
+              ? getDomain().row_lower_[row] >= pair.bound_val - feastol
+              : getDomain().row_upper_[row] <= pair.bound_val + feastol;
+      if (pinned_at_bound) ++n_resolved;
     }
     return 100.0 * static_cast<double>(n_resolved) / n_pairs;
   }
@@ -4050,7 +4179,19 @@ void HighsMipSolverData::performRestart() {
   // Unchanged rebuild -> the post-restart probe pass would re-probe the
   // same pairs at the same cutoff and find nothing; tell runSetup not to
   // re-arm it. Any change (dims, nonzeros, pair counts) keeps the re-arm.
-  compl_probe_rearm_ = model_signature(presolvedModel) != prev_signature;
+  const bool rebuild_unchanged =
+      model_signature(presolvedModel) == prev_signature;
+  compl_probe_rearm_ = !rebuild_unchanged;
+  // An unchanged rebuild also stalls the restart trigger itself: the
+  // fixing-rate level that fired this restart is untouched by a no-op
+  // rebuild, so the next check re-fires on the same state, forever (see
+  // restart_sig_stalled_ in the header).  Scoped to pair-carrying models:
+  // the churn is driven by pair machinery (pair resolutions and pinned
+  // members that presolve cannot bake into the rebuild), and stock MIP
+  // behavior must not change on pair-free models.
+  if (rebuild_unchanged && (!mipsolver.model_->bilevel_.pairs.empty() ||
+                            !mipsolver.model_->bilevel_.row_pairs.empty()))
+    restart_sig_stalled_ = true;
 
   if (mipsolver.modelstatus_ != HighsModelStatus::kNotset) {
     // transform the objective limit to the current model
@@ -4962,20 +5103,25 @@ restart:
       return false;
     const auto& sol = getLp().getLpSolver().getSolution();
     const double ftol = mipsolver.mipdata_->feastol;
-    for (const auto& [cs, cl] : pairs)
-      if (sol.col_value[cs] > ftol && sol.col_value[cl] > ftol) return true;
+    for (const auto& pair : pairs) {
+      // s side violated when its RESIDUAL from the pair's reference bound
+      // is positive (== value for the historic lower-side-at-zero pairs)
+      const double s_res = pair.at_upper
+                               ? pair.bound_val - sol.col_value[pair.first]
+                               : sol.col_value[pair.first] - pair.bound_val;
+      if (s_res > ftol && sol.col_value[pair.second] > ftol) return true;
+    }
     const HighsLp& lplp = getLp().getLpSolver().getLp();
     if ((HighsInt)sol.row_value.size() == lplp.num_row_) {
-      for (const auto& [row, cl] : row_pairs) {
-        if (row < 0 || row >= lplp.num_row_) continue;
-        if (sol.col_value[cl] <= ftol) continue;
-        const double rl = lplp.row_lower_[row];
-        const double ru = lplp.row_upper_[row];
-        const double act = sol.row_value[row];
-        const double res =
-            rl <= -kHighsInf
-                ? ru - act
-                : (ru >= kHighsInf ? act - rl : std::min(ru - act, act - rl));
+      for (const auto& pair : row_pairs) {
+        if (pair.first < 0 || pair.first >= lplp.num_row_) continue;
+        if (sol.col_value[pair.second] <= ftol) continue;
+        // row residual from the pair's stored reference bound (a row pinned
+        // active by branching has activity at that bound, so res ~ 0 -- the
+        // same verdict the old bound-structure reading produced)
+        const double act = sol.row_value[pair.first];
+        const double res = pair.at_upper ? pair.bound_val - act
+                                         : act - pair.bound_val;
         if (res > ftol) return true;
       }
     }
@@ -5608,6 +5754,7 @@ void HighsMipSolverData::seedCutPool() {
     if (len != static_cast<HighsInt>(inds.size())) ++coeff_dropped;
 
     getCutPool().addCut(mipsolver, inds.data(), vals.data(), len, double(rhs),
+                        HighsCutSense::kLe,
                         /*integral=*/false, /*propagate=*/false,
                         /*extractCliques=*/false);
     ++kept;

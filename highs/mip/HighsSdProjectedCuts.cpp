@@ -26,6 +26,7 @@
 #include "mip/HighsCutPool.h"
 #include "mip/HighsLpRelaxation.h"
 #include "mip/HighsMipSolverData.h"
+#include "util/HighsCDouble.h"
 
 static double sdProjCutMaxDynamism() {
   static double v = [] {
@@ -282,6 +283,33 @@ void HighsSdProjectedCuts::separateLpSolution(
   const std::vector<double>& cup =
       use_local ? node_lp.col_upper_ : dom.col_upper_;
 
+#ifdef HIGHS_DEBUGSOL
+  // Does the NODE (its column bounds and every model-row bound on the path)
+  // still contain the debug reference point?  Only then is a node-local cut
+  // excluding the reference a validity bug rather than a legitimate
+  // subtree-only inequality.
+  bool dbg_node_contains = false;
+  if (mip.mipdata_->debugSolution.debugSolActive) {
+    const auto& dsol = mip.mipdata_->debugSolution.debugSolution;
+    if ((HighsInt)dsol.size() >= numCol) {
+      dbg_node_contains = true;
+      for (HighsInt j = 0; j < numCol && dbg_node_contains; ++j)
+        dbg_node_contains = dsol[j] >= node_lp.col_lower_[j] - 1e-6 &&
+                            dsol[j] <= node_lp.col_upper_[j] + 1e-6;
+      const HighsInt nmr = mip.numRow();
+      const auto& ARstart = mip.mipdata_->ARstart_;
+      for (HighsInt k = 0; k < nmr && dbg_node_contains; ++k) {
+        if (k + 1 >= (HighsInt)ARstart.size()) break;
+        HighsCDouble a = 0.0;
+        for (HighsInt e = ARstart[k]; e < ARstart[k + 1]; ++e)
+          a += mip.mipdata_->ARvalue_[e] * dsol[mip.mipdata_->ARindex_[e]];
+        dbg_node_contains = double(a) >= node_lp.row_lower_[k] - 1e-6 &&
+                            double(a) <= node_lp.row_upper_[k] + 1e-6;
+      }
+    }
+  }
+#endif
+
   // McCormick estimator variant, chosen by HIGHS_SD_PROJ_OVER.  The
   // root-bound measurement (BOBILib clique/normalClique40-70-1, lp-lp)
   // decided it: the OVERestimator variant matches static -R and closes the
@@ -479,9 +507,11 @@ void HighsSdProjectedCuts::separateLpSolution(
     return !p || std::atoi(p) != 0;
   }();
   auto pushGlobalFact = [&](std::vector<HighsInt>& inds,
-                            std::vector<double>& vals, double rhs) {
+                            std::vector<double>& vals, double rhs,
+                            HighsCutSense sense) {
     if (!obbt_push || inds.empty()) return;
     cutpool.addCut(mip, inds.data(), vals.data(), (HighsInt)inds.size(), rhs,
+                   sense,
                    /*integral=*/false, /*propagate=*/true,
                    /*extractCliques=*/false);
   };
@@ -492,14 +522,13 @@ void HighsSdProjectedCuts::separateLpSolution(
     if (std::abs(ub) >= kHighsInf) return;
     std::vector<HighsInt> ii(lk.expr_index);
     std::vector<double> vv(lk.expr_value);
-    pushGlobalFact(ii, vv, ub - lk.expr_shift);
+    pushGlobalFact(ii, vv, ub - lk.expr_shift, HighsCutSense::kLe);
   };
   auto pushLinkExprLb = [&](const HighsLp::HighsSdLink& lk, double lb) {
     if (std::abs(lb) >= kHighsInf) return;
     std::vector<HighsInt> ii(lk.expr_index);
     std::vector<double> vv(lk.expr_value);
-    for (double& v : vv) v = -v;
-    pushGlobalFact(ii, vv, -(lb - lk.expr_shift));
+    pushGlobalFact(ii, vv, lb - lk.expr_shift, HighsCutSense::kGe);
   };
   // lambda-space bound b on u = u_scale*z[u_col] + u_shift, rewritten as a
   // single-column cut on z (propagate=true makes it an effective bound).
@@ -507,8 +536,9 @@ void HighsSdProjectedCuts::separateLpSolution(
                             bool upper) {
     if (std::abs(b) >= kHighsInf || lk.u_scale == 0.0) return;
     std::vector<HighsInt> ii{lk.u_col};
-    std::vector<double> vv{upper ? lk.u_scale : -lk.u_scale};
-    pushGlobalFact(ii, vv, upper ? b - lk.u_shift : -(b - lk.u_shift));
+    std::vector<double> vv{lk.u_scale};
+    pushGlobalFact(ii, vv, b - lk.u_shift,
+                   upper ? HighsCutSense::kLe : HighsCutSense::kGe);
   };
 
   // Three channels, three independent aggregated cuts -- three PARTITIONS
@@ -990,6 +1020,21 @@ void HighsSdProjectedCuts::separateLpSolution(
   // reduce columns.
   const bool ref_space_ok =
       mip.model_->num_col_ == mip.orig_model_->num_col_;
+#ifdef HIGHS_DEBUGSOL
+  if (mip.mipdata_->debugSolution.debugSolActive) {
+    const auto& dsol = mip.mipdata_->debugSolution.debugSolution;
+    if ((HighsInt)dsol.size() >= numCol) {
+      double lhs = 0.0;
+      for (size_t i = 0; i < inds.size(); ++i) lhs += vals[i] * dsol[inds[i]];
+      if (lhs > rhs + 1e-6)
+        std::fprintf(stderr,
+                     "[sd-proj/dbgsol] VIOLATED cut by %.6g (atRoot=%d over=%d "
+                     "use_local=%d nodeContains=%d): lhs=%.10g rhs=%.10g\n",
+                     lhs - rhs, (int)atRoot, (int)over_sign, (int)use_local,
+                     (int)dbg_node_contains, lhs, rhs);
+    }
+  }
+#endif
   if (ref_space_ok && (HighsInt)ref.size() >= numCol) {
     double lhs = 0.0;
     for (size_t i = 0; i < inds.size(); ++i) lhs += vals[i] * ref[inds[i]];
@@ -1007,6 +1052,7 @@ void HighsSdProjectedCuts::separateLpSolution(
     const HighsInt cut_idx =
         cutpool.addCut(mip, inds.data(), vals.data(),
                        static_cast<HighsInt>(inds.size()), rhs,
+                       HighsCutSense::kLe,
                        /*integral=*/false, /*propagate=*/false,
                        /*extractCliques=*/false);
     if (provisional && cut_idx >= 0 && !mip.mipdata_->parallelLockActive()) {
@@ -1021,8 +1067,11 @@ void HighsSdProjectedCuts::separateLpSolution(
     if (mip.submip) ++sdstats.submip_cuts;
     ++mip.mipdata_->sd_cuts_since_gain_;
   } else {
+    // (inds, vals, rhs) is the a'v <= rhs form derived above -- the same
+    // form handed to the pool at the root.
     lpRelaxation.addLocalCut(inds.data(), vals.data(),
-                             static_cast<HighsInt>(inds.size()), rhs);
+                             static_cast<HighsInt>(inds.size()), rhs,
+                             HighsCutSense::kLe);
     ++sdstats.node_cuts;
     if (mip.submip) ++sdstats.submip_cuts;
     ++mip.mipdata_->sd_cuts_since_gain_;
