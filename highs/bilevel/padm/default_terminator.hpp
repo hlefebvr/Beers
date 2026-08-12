@@ -59,21 +59,39 @@ namespace highs::bilevel
 	    return true;
 	  }
 
-	// A positive tick_limit replaces the wall-clock stop with a
-	// deterministic work budget.  Stopping PADM on elapsed time lets
-	// machine speed decide how many ADM alternations run, which changes
-	// the point returned and therefore the whole B&B tree; ticks measure
-	// the same thing reproducibly.
-	if (options.tick_limit() > 0.0)
+	// A positive tick_limit replaces the wall-clock stop as the BUDGET:
+	// stopping PADM on elapsed time lets machine speed decide how many ADM
+	// alternations run, which changes the point returned and therefore the
+	// whole B&B tree; ticks measure the same thing reproducibly.
+	if (options.tick_limit() > 0.0
+	    && heuristic.ticks_used() > options.tick_limit())
 	  {
-	    if (heuristic.ticks_used() > options.tick_limit())
-	      {
-		status_code = StatusCode::TIME_LIMIT_REACHED;
-		return true;
-	      }
+	    status_code = StatusCode::TIME_LIMIT_REACHED;
+	    return true;
 	  }
-	else if (std::chrono::system_clock::now() - heuristic.time_resume()
-		 > options.time_limit())
+
+	// ... but the wall-clock limit is a HARD stop that is checked whether
+	// or not a tick budget is set, because it is the deadline of the
+	// SOLVE this heuristic runs inside -- not a budget we may trade work
+	// against.  This check used to be the `else` branch of the tick check,
+	// so a tick budget disabled it entirely and PADM could run unbounded
+	// in wall time (the tick<->seconds constants are calibrated on one
+	// machine, see core/det_effort.hpp, so a tick budget systematically
+	// overshoots wall time wherever that calibration is optimistic).  Two
+	// failures came from that:
+	//   * neos-3754224-navua_0_100 reported "Time limit reached" at
+	//     Timing 396.63 against -t 300 and was SIGKILLed by the benchmark
+	//     harness's time-limit + 120s grace;
+	//   * neos-3754480-nidda_0_100 threw out of the node heuristic --
+	//     ticks remained while the wall budget was spent, so the loop ran
+	//     on and handed solve_1st a ~0 time limit, which HiGHS aborts at
+	//     iteration 0 with model status kNotset => HighsStatus::kError.
+	// This is the truncate-only wall cap det_effort.hpp names as the
+	// intended follow-up: it may only SHORTEN a budget, so runs stay
+	// reproducible wherever it does not bite, and where it does bite the
+	// alternative was violating the caller's time limit.
+	if (std::chrono::system_clock::now() - heuristic.time_resume()
+	    > options.time_limit())
 	  {
 	    status_code = StatusCode::TIME_LIMIT_REACHED;
 	    return true;
