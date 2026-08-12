@@ -1772,24 +1772,34 @@ HighsSearch::NodeResult HighsSearch::branch() {
         // (HBS_LAMBDA_CLEANUP_RANK).  Two independent choices sit behind
         // them: which pairs may WIN (all, or only those whose cleaned dual
         // stays positive), and which dual enters the SCORE (raw, or cleaned).
-        //   veto (default): filter on the cleaned dual, score with the RAW
-        //     one.  Branch on the most-violated pair, but only among the ones
-        //     stationarity actually forces (load-bearing) -- the property the
-        //     incremental root basis lineage selects for implicitly.
-        //   product: no filter, score with the CLEANED dual, which replaces
-        //     the arbitrary vertex value in the score.
+        //   product (DEFAULT): no filter, score with the CLEANED dual, which
+        //     replaces the arbitrary vertex value in the score.
+        //   veto (HBS_LAMBDA_CLEANUP_RANK=veto): filter on the cleaned dual,
+        //     score with the RAW one.  Branch on the most-violated pair, but
+        //     only among the ones stationarity actually forces (load-bearing)
+        //     -- the property the incremental root basis lineage selects for
+        //     implicitly.
         //
         // MEASURED, 434 curated instances, -t 300 (see also the older 10-seed
         // paired sweep whose interKP-1/interKP-2/general20-4 regressions no
-        // longer reproduce -- it predates the bound-pairs merge):
-        // product is 3.5-4.3% faster than veto on every geomean with 11%
-        // fewer nodes and 71 faster/44 slower, at EQUAL solved count (327
-        // each), because its one win (mod010-0.500000, 257s of a 300s budget)
-        // is paid for by one decisive loss: biella1_0_100, which veto closes
-        // in 479 nodes / 33.7s and product does not close in 300s / 16295
-        // nodes, never finding a primal solution at all.
+        // longer reproduce -- it predates the bound-pairs merge).
         //
-        // Why it fails there: scoring with the cleaned dual discards the
+        // Under the DEFAULT uniform weights product beats veto on every
+        // metric with NO flips in either direction: geomean 0.965, shifted
+        // geomean (+10) 0.959, 15% fewer nodes, 66 faster / 40 slower, both
+        // at 328 solved.  That is what makes it defaultable.
+        //
+        // Under the OLD gap weights it was a wash and NOT safe to default:
+        // 3.5-4.3% faster on the geomeans with 11% fewer nodes, but at EQUAL
+        // solved count (327 each), because its one win (mod010-0.500000, 257s
+        // of a 300s budget) was paid for by one decisive loss --
+        // biella1_0_100, which veto closes in 479 nodes / 33.7s and product
+        // did not close in 300s / 16295 nodes, never finding a primal
+        // solution at all.  Verified a rank effect and not a build artifact:
+        // veto solved it identically on the pre-fix and post-fix binaries
+        // (479 nodes, 33.70s vs 33.76s).  Uniform weights remove that loss.
+        //
+        // Why it failed there: scoring with the cleaned dual discards the
         // violation magnitude that says how badly a pair is violated at the
         // CURRENT point, so the pick is driven by cleanup output instead.
         // Measured on that instance, product overrides the raw pick at 98.1%
@@ -1816,7 +1826,7 @@ HighsSearch::NodeResult HighsSearch::branch() {
         // an arbitrary tie, so the raw pick above stands.
         static const bool lc_veto = [] {
           const char* p = std::getenv("HBS_LAMBDA_CLEANUP_RANK");
-          return p == nullptr || std::strcmp(p, "product") != 0;
+          return p != nullptr && std::strcmp(p, "veto") == 0;
         }();
         double lc_best_score = -kHighsInf;
         HighsInt lc_best = -1;

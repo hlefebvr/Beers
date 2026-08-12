@@ -20,19 +20,26 @@ class HighsDomain;
 struct HighsMipSolverData;
 
 // HBS_LAMBDA_CLEANUP -- canonical dual values for complementarity pair
-// branching.
+// branching.  DEFAULT ON; HBS_LAMBDA_CLEANUP=0 disables it.
 //
 // The KKT reformulation's node LPs are structurally degenerate in the dual
 // block: dual columns carry zero objective cost and are pinned only by
 // stationarity rows over dual columns, so the lambda values at an LP vertex
 // are pivot-order luck, and value-based pair branching scores pairs off that
 // arbitrary vertex.  The cleanup solves a small auxiliary LP that, holding
-// everything else fixed at the node solution, finds the
-// minimum-complementarity-gap lambda: min sum_pairs w_i * lambda_i with
-// w_i = |partner value|.  lambda_i > 0 at that optimum means stationarity plus
-// the node's fixings FORCE the violation (a load-bearing pair); optimum 0
-// means a fully complementary point exists at this (x, y) and the overlay is
-// an incumbent candidate.
+// everything else fixed at the node solution, finds the minimum-gap lambda:
+// min sum_pairs w_i * lambda_i, w_i = 1 per violated-partner pair by default
+// (HBS_LAMBDA_CLEANUP_W=gap restores w_i = |partner value|, which makes the
+// objective the TRUE complementarity gap -- see the weight site in the .cpp
+// for why uniform measures better).  lambda_i > 0 at that optimum means
+// stationarity plus the node's fixings FORCE the violation (a load-bearing
+// pair); optimum 0 means every violated pair's dual can be driven to zero, so
+// a fully complementary point exists at this (x, y) and the overlay is an
+// incumbent candidate.
+//
+// Pair scoring then uses HBS_LAMBDA_CLEANUP_RANK: "product" (default) scores
+// |raw primal| * |cleaned dual|; "veto" scores with the raw dual but admits
+// only pairs whose cleaned dual stayed positive.  See HighsSearch.cpp.
 //
 // Soundness contract: cleaned values are used ONLY for (a) pair scoring,
 // (b) assembling incumbent candidates that addIncumbent independently

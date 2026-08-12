@@ -18,8 +18,21 @@
 #include "mip/HighsMipSolver.h"
 #include "mip/HighsMipSolverData.h"
 
+// DEFAULT ON.  HBS_LAMBDA_CLEANUP=0 restores the un-cleaned pair scoring.
+//
+// Flipped to default after measuring it on the full curated set (434
+// instances, -t 300, -j 1) against the same binary with the flag off:
+// 328 solved vs 320, ZERO instances lost, geomean time 0.70 vs 0.80 (-11.8%),
+// shifted geomean (+10) 3.15 vs 3.72 (-15.4%), and 756k nodes against 2035k --
+// the search tree is cut by 63%.  The eight gains are bab2_0_100, bab6_0_100,
+// ex10_0_100, ex10_50_50, lseu-0.900000, mod010-0.500000,
+// nursesched-sprint02_0_100 and satellites2-40_0_100, every one of them a
+// 300s timeout turned into a proof.
 bool lambdaCleanupEnabled() {
-  static const bool on = std::getenv("HBS_LAMBDA_CLEANUP") != nullptr;
+  static const bool on = [] {
+    const char* e = std::getenv("HBS_LAMBDA_CLEANUP");
+    return !e || std::atoi(e) != 0;
+  }();
   return on;
 }
 
@@ -293,10 +306,26 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
     lp.changeColsBounds(0, n - 1, lb.data(), ub.data());
   }
 
-  // Sparse objective swap: zero last call's support, then install this
-  // node's gap weights w_i = |partner value| (the true complementarity gap
-  // sum w_i lambda_i; optimum 0 certifies a complementary point exists here).
-  // HBS_LAMBDA_CLEANUP_W=uniform uses 1.0 per violated-partner pair instead.
+  // Sparse objective swap: zero last call's support, then install this node's
+  // weights.
+  //
+  // DEFAULT uniform: 1.0 per violated-partner pair.  HBS_LAMBDA_CLEANUP_W=gap
+  // restores w_i = |partner value|, the true complementarity gap
+  // sum w_i lambda_i, whose optimum 0 certifies that a complementary point
+  // exists here.  Uniform gives up that exact-gap reading -- an optimum of 0
+  // still means every violated pair's dual can be driven to zero, which is
+  // the property the incumbent overlay and the load-bearing test actually
+  // use, so the contract above survives.
+  //
+  // Measured over 434 instances at -t 300, uniform is the better weighting
+  // under BOTH ranks, and the effect is independent of the rank:
+  //   veto:    geomean 0.976, nodes 0.963, 73 faster / 47 slower, +1 solved
+  //   product: geomean 0.984, nodes 0.923, 68 faster / 44 slower, +1 solved
+  // The shared gain is satellites2-60-fs_0_100 (~73s against a 300s timeout
+  // under both ranks, so it is the WEIGHTING that wins it, not the rank).
+  // Under product it additionally recovers biella1_0_100 (37.1s against a
+  // timeout) at the price of mod010-0.500000 (257s of a 300s budget, i.e.
+  // the marginal one) -- a 2-for-1 trade.
   if (!worker.cost_cols.empty()) {
     const std::vector<double> zeros(worker.cost_cols.size(), 0.0);
     lp.changeColsCost((HighsInt)worker.cost_cols.size(),
@@ -305,7 +334,7 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
   }
   static const bool uniform_w = [] {
     const char* p = std::getenv("HBS_LAMBDA_CLEANUP_W");
-    return p != nullptr && std::strcmp(p, "uniform") == 0;
+    return p == nullptr || std::strcmp(p, "gap") != 0;
   }();
   {
     std::vector<double> w(n, 0.0);
