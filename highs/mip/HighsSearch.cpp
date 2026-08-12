@@ -1768,18 +1768,49 @@ HighsSearch::NodeResult HighsSearch::branch() {
         }
       }
       if (lc_rank && !lc_cands.empty()) {
-        // Two ranking modes over the raw survivors (HBS_LAMBDA_CLEANUP_RANK):
-        //   veto (default): keep the RAW product score but restrict the
-        //     argmax to pairs whose cleaned dual stays positive -- the pairs
-        //     stationarity actually forces (load-bearing), the property the
+        // Two ranking modes over the raw survivors
+        // (HBS_LAMBDA_CLEANUP_RANK).  Two independent choices sit behind
+        // them: which pairs may WIN (all, or only those whose cleaned dual
+        // stays positive), and which dual enters the SCORE (raw, or cleaned).
+        //   veto (default): filter on the cleaned dual, score with the RAW
+        //     one.  Branch on the most-violated pair, but only among the ones
+        //     stationarity actually forces (load-bearing) -- the property the
         //     incremental root basis lineage selects for implicitly.
-        //   product: argmax |raw primal| * |cleaned dual| -- the cleaned dual
-        //     replaces the arbitrary vertex value in the score.
-        // Veto is the default on the 10-seed paired sweep: it keeps the
-        // product mode's wins (enigma/2AP05/general20-1/interdiction40-1) and
-        // erases its three significant regressions (interKP-1 gm 1.64->0.99,
-        // interKP-2 1.44->0.92, general20-4 1.43->0.87), at the price of
-        // smaller peak wins (eilB101 0.31->0.72).
+        //   product: no filter, score with the CLEANED dual, which replaces
+        //     the arbitrary vertex value in the score.
+        //
+        // MEASURED, 434 curated instances, -t 300 (see also the older 10-seed
+        // paired sweep whose interKP-1/interKP-2/general20-4 regressions no
+        // longer reproduce -- it predates the bound-pairs merge):
+        // product is 3.5-4.3% faster than veto on every geomean with 11%
+        // fewer nodes and 71 faster/44 slower, at EQUAL solved count (327
+        // each), because its one win (mod010-0.500000, 257s of a 300s budget)
+        // is paid for by one decisive loss: biella1_0_100, which veto closes
+        // in 479 nodes / 33.7s and product does not close in 300s / 16295
+        // nodes, never finding a primal solution at all.
+        //
+        // Why it fails there: scoring with the cleaned dual discards the
+        // violation magnitude that says how badly a pair is violated at the
+        // CURRENT point, so the pick is driven by cleanup output instead.
+        // Measured on that instance, product overrides the raw pick at 98.1%
+        // of nodes (picks-changed 15299 of 15591 calls) against veto's 12.1%
+        // (58 of 478), while the cleanup zeroes 54.5% of duals vs 2.8% -- the
+        // zeroed pairs' scores collapse to ~0 and the argmax turns arbitrary.
+        // Cleanup then costs 67.2s of the 300s budget, against veto's 1.15s.
+        //
+        // DEAD END, do not re-try: a third "guarded" mode -- product's score
+        // with veto's positivity filter -- was implemented and measured on the
+        // theory that product was promoting pairs the cleanup had zeroed.  It
+        // was not.  Guarded is IDENTICAL to product on biella1_0_100 (16319
+        // nodes, 15610 calls, 15312 picks-changed, every digit matching) and on
+        // interdiction45-1 / general20-20-10-20-20-4 / 2AP05-1 /
+        // weish10.dat-100, differing only marginally on enigma-0.500000
+        // (53697 -> 52620 nodes) and mod010-0.500000 (14200 -> 14225).  The
+        // filter essentially never binds, because product's picks DO have a
+        // positive cleaned dual -- it just orders them badly.  The win and the
+        // blowup share one cause, the cleaned dual in the score, and no
+        // admissibility filter separates them.
+        //
         // Either way, if the cleanup zeroed every candidate's dual the
         // modified products are all ~0 / the veto set is empty and would pick
         // an arbitrary tie, so the raw pick above stands.
