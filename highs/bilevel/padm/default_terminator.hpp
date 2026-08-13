@@ -97,6 +97,17 @@ namespace highs::bilevel
 	    return true;
 	  }
 
+	// A sub-solve that early-returned TIME_LIMIT (padm_reformulation's
+	// kMinSolveSecs guard) must stop the loop here.  Without this the
+	// terminator only exits once the wall check above fires, leaving a
+	// window between "no time left to solve" (remaining <= 1e-4) and
+	// "deadline passed" (elapsed > time_limit) in which the loop spins
+	// through update_1st/update_2nd with instant no-op solves.
+	if (status_code == StatusCode::TIME_LIMIT_REACHED)
+	  {
+	    return true;
+	  }
+
 	if (status_code == StatusCode::FEASIBLE_POINT_FOUND)
 	  {
 	    return true;

@@ -84,7 +84,6 @@ struct HighsLambdaCleanup {
   };
 
   bool built = false;
-  bool refused = false;
   // True when no closure row carries fixed (node-solution-valued) entries.
   // Then the cleanup LP is the EXACT dual-completion system of the subtree
   // (stationarity involves no primal columns), and its proven infeasibility

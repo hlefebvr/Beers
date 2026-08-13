@@ -1574,6 +1574,15 @@ HighsSearch::NodeResult HighsSearch::branch() {
           // precisely kBoundExceeding, and why this must never be upgraded
           // to an infeasibility result or conflict.
           mipsolver.mipdata_->debugSolution.nodePruned(localdom);
+          // Credit the pruned subtree, as every other prune site does
+          // (evaluateNode :1195, currentNodeToQueue, openNodesToQueue,
+          // backtrack).  dive() returns straight out on a non-kBranched
+          // result and backtrack() credits nothing for the popped node, so
+          // omitting this silently under-counts pruned_treeweight -- which
+          // drives the heuristic-effort estimator, making the solver believe
+          // it is earlier in the tree than it is and over-spend on
+          // heuristics.
+          treeweight += std::ldexp(1.0, 1 - getCurrentDepth());
           currnode.opensubtrees = 0;
           result = NodeResult::kBoundExceeding;
           return result;
@@ -1587,26 +1596,24 @@ HighsSearch::NodeResult HighsSearch::branch() {
           // original-space feasibility, so a rejected overlay just falls
           // through to raw branching.
           std::vector<double> overlay(sol);
-          for (size_t c = 0; c < lc.float_cols.size(); ++c)
-            overlay[lc.float_cols[c]] = lc_float[c];
+          for (size_t c = 0; c < lc.float_cols.size(); ++c) {
+            const HighsInt mc = lc.float_cols[c];
+            if (mc >= 0 && mc < (HighsInt)overlay.size() && c < lc_float.size())
+              overlay[mc] = lc_float[c];
+          }
           if (mipsolver.mipdata_->complementarityFeasible(overlay)) {
             ++lc.gapzero_nodes_;
             ++lc.incumbent_attempts_;
             double cutoffbnd = getCutoffBound();
-            // Float columns all carry zero model cost (a build eligibility
-            // condition), so the overlay's objective is the node objective.
-            // The prune below must NOT depend on addIncumbent's return value:
-            // under the parallel tree HighsMipWorker::addIncumbent buffers
-            // unconditionally and returns true even for candidates its
-            // original-space check rejected.  The overlay is also a WEAKER
-            // witness than the leaf test's LP solution (closure rows only
-            // hold to the ±feastol relaxation, cuts were never imposed), so
-            // instead of pruning on the witness we prune on the CUTOFF: the
-            // upper limit moves only when a candidate was certified in
-            // original space -- in the serial path directly, in the worker
-            // path inside transformNewIntegerFeasibleSolution -- and once
-            // the node's proven LP bound reaches it, the subtree holds
-            // nothing better by the ordinary bounding argument.
+          // Float columns all carry zero cost in the PRESOLVED model (a
+          // build eligibility condition), so the overlay's objective equals
+          // the node objective in that space.  Note this is NOT necessarily
+          // its ORIGINAL-space objective: postsolve can reconstruct
+          // eliminated columns, with their original cost, as functions of
+          // surviving float columns.  Safe in the worsening direction (the
+          // transformed value is re-read on acceptance); in the improving
+          // direction a solobj < upper_bound gate can discard a genuinely
+          // improving overlay.  Quality only, never unsound.
             if (addIncumbent(overlay, lp->getObjective(),
                              inheuristic ? kSolutionSourceHeuristic
                                          : kSolutionSourceBranching))
@@ -1617,6 +1624,7 @@ HighsSearch::NodeResult HighsSearch::branch() {
                 lp->getObjective() >= getUpperLimit()) {
               addBoundExceedingConflict();
               mipsolver.mipdata_->debugSolution.nodePruned(localdom);
+              treeweight += std::ldexp(1.0, 1 - getCurrentDepth());
               currnode.opensubtrees = 0;
               result = NodeResult::kBoundExceeding;
               return result;
@@ -1868,7 +1876,18 @@ HighsSearch::NodeResult HighsSearch::branch() {
             best_row_point = pv.row_activity;
           } else {
             best_s = pv.primal_col;
-            best_primal_point = pv.primal;
+            // The branching POINT is the column VALUE, not the residual --
+            // pseudocost deltas are boundval - point, so the raw loop above
+            // stores col_value here for exactly this reason.  They coincide
+            // only for the historic at_upper=false, bound_val=0 encoding;
+            // every bound pair with a finite ub is at_upper=true with
+            // bound_val=ub, where primal = ub - col_value.  Storing the
+            // residual there fed every pseudocost observation of a
+            // cleanup-overridden pick the wrong delta (and mis-tested the
+            // "branching_point != boundval" skip gate).  Same class as the
+            // pin fix in 41bc605d3, which synced col_boundval/col_boundtype
+            // after the bound-pairs merge and missed col_value.
+            best_primal_point = pv.col_value;
             best_col_boundval = pv.col_boundval;
             best_col_boundtype = pv.col_boundtype;
           }

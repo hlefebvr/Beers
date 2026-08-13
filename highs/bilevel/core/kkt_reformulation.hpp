@@ -6558,6 +6558,17 @@ namespace highs::bilevel
           }
         catch (const std::exception&)
           {
+            // Charge the pool anyway.  Before DefaultException derived from
+            // std::exception this catch was dead and the throw killed the
+            // solve; now it fires, and returning without charging would let a
+            // persistently-throwing node PADM burn wall time at every cadence
+            // fire while never draining the pool that is meant to stop it.
+            const Real failed_secs = det_effort()
+              ? Real(padm.ticks_used()) / det_ticks_per_sec()
+              : std::chrono::duration<Real>(
+                  std::chrono::steady_clock::now() - padm_t0).count();
+            padm_node_secs_ += failed_secs;
+            ++padm_node_runs_;
             return;
           }
 

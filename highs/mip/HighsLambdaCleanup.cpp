@@ -41,7 +41,6 @@ HighsLambdaCleanupWorker::~HighsLambdaCleanupWorker() = default;
 
 void HighsLambdaCleanup::build(const HighsMipSolverData& mipdata) {
   built = false;
-  refused = false;
   ++generation;
   float_cols.clear();
   cleanup_col_of.clear();
@@ -146,7 +145,6 @@ void HighsLambdaCleanup::build(const HighsMipSolverData& mipdata) {
   }
 
   if (overflow || float_cols.empty()) {
-    refused = true;
     ++refused_;
     float_cols.clear();
     cleanup_col_of.clear();
@@ -189,8 +187,20 @@ void HighsLambdaCleanup::build(const HighsMipSolverData& mipdata) {
     const HighsInt dual = i < (HighsInt)pairs.size()
                               ? pairs[i].second
                               : row_pairs[i - pairs.size()].second;
-    pair_dual_col[i] =
-        (dual >= 0 && dual < num_col) ? cleanup_col_of[dual] : -1;
+    // Keep the SEEDING invariant (see the lb >= 0 test above) through the
+    // closure: a dual whose lower bound may go negative was deliberately not
+    // seeded, but eligible() does not carry that test, so the closure can
+    // re-admit the same column via any R row.  Mapping it here would let the
+    // LP buy "free" objective by driving that lambda negative while |lambda|
+    // still reads as a violation -- and with no lower bound and a positive
+    // cost the cleanup LP can be outright UNBOUNDED, which never reaches
+    // kOptimal and so pays a warm solve plus a forced cold retry at every
+    // such node before falling back anyway.  Leave it unmapped; the pair then
+    // keeps its raw dual, exactly as the seeding comment promises.
+    pair_dual_col[i] = (dual >= 0 && dual < num_col &&
+                        model.col_lower_[dual] >= 0.0)
+                           ? cleanup_col_of[dual]
+                           : -1;
     if (pair_dual_col[i] < 0) ++unmapped_pairs;
   }
 
@@ -393,6 +403,9 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
     lp_iters_ += lp.getInfo().simplex_iteration_count;
   }
   const bool ok = lp.getModelStatus() == HighsModelStatus::kOptimal;
+  // Status of the REAL system, before the mixed-row probe below can overwrite
+  // it; the fallback counters classify against this.
+  const HighsModelStatus st_real = lp.getModelStatus();
   if (!ok) {
     // A proven-infeasible COLD solve of the self-contained system is a
     // subtree prune: stationarity has no primal columns, so "no dual point
@@ -439,9 +452,13 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
       }
     }
     ++fallbacks_;
-    if (lp.getModelStatus() == HighsModelStatus::kInfeasible)
+    // Classify against the status of the REAL solve, captured before the
+    // mixed-row probe above ran: lp.getModelStatus() here would be the
+    // PROBE's status, which misattributes exactly the cases these counters
+    // exist to explain.
+    if (st_real == HighsModelStatus::kInfeasible)
       ++fallback_infeasible_;
-    else if (lp.getModelStatus() == HighsModelStatus::kIterationLimit)
+    else if (st_real == HighsModelStatus::kIterationLimit)
       ++fallback_iterlimit_;
     time_ += mipdata.mipsolver.timer_.read() - t0;
     return Result::kFallback;
