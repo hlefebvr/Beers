@@ -875,6 +875,12 @@ class HighsDomain {
 
   double feastol() const;
 
+  // Forwarder so HighsConflictPool can validate a clause as stored; the pool
+  // has no route to the debug solution of its own.  Compiles away entirely
+  // outside HIGHS_DEBUGSOL builds.
+  void debugCheckStoredConflict(const HighsDomainChange* entries,
+                                HighsInt len) const;
+
   HighsInt numModelNonzeros() const { return mipsolver->numNonzero(); }
 
   bool inSubmip() const { return mipsolver->submip; }

@@ -82,6 +82,16 @@ struct HighsDebugSol {
           reconvergenceFrontier,
       const HighsDomain::ConflictSet::LocalDomChg& reconvDomchgPos,
       const std::vector<HighsDomainChange>& domchgstack) const;
+
+  // Checks the conflict as it is actually STORED, which the frontier checks
+  // above cannot: they run in computeCuts BEFORE HighsConflictPool rewrites
+  // the bound values (the +-feastol weakening for continuous columns).  A
+  // clause is valid only if the reference solution violates at least one of
+  // its entries; if every entry is satisfied, the clause excludes the
+  // optimum.  Without this nothing in the codebase ever inspected a stored
+  // clause -- `grep debugSolution HighsConflictPool.cpp` had no hits.
+  void checkStoredConflict(const HighsDomainChange* entries,
+                           HighsInt len) const;
 };
 
 #else
@@ -127,6 +137,8 @@ struct HighsDebugSol {
       const std::set<HighsDomain::ConflictSet::LocalDomChg>&,
       const HighsDomain::ConflictSet::LocalDomChg&,
       const std::vector<HighsDomainChange>&) const {}
+
+  void checkStoredConflict(const HighsDomainChange*, HighsInt) const {}
 };
 #endif
 

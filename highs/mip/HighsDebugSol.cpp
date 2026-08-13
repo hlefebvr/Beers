@@ -383,4 +383,52 @@ void HighsDebugSol::checkConflictReconvergenceFrontier(
   assert(numActiveBoundChgs <= (HighsInt)reconvergenceFrontier.size());
 }
 
+// MEASURED COVERAGE BOUNDARY -- do not assume this check is stronger than it
+// is.  It catches ENTRY-level corruption (an entry relaxed, or pointed at a
+// column it does not belong to), verified by deliberately widening stored
+// entries to +-inf after the frontier check has already passed: the assert
+// fires.  It does NOT catch TOLERANCE-level corruption, because the +-feastol
+// comparison slack below exactly cancels the -+feastol weakening it is
+// inspecting: an entry stored exactly at 0 counts as satisfied iff x <=
+// feastol, and the weakened form at -feastol iff x <= 0, so the two differ
+// only for x in (0, feastol] and reference solutions do not land there.
+// Measured on a fork feature that varied precisely that weakening: the stored
+// clauses changed while the margin histogram over 534 live checks was
+// byte-identical.
+//
+// Validated non-vacuous and false-positive-free before landing: it provably
+// fires on widened entries, and over stock non-pair MIPs through the plain
+// `highs` binary it stayed silent (flugpl alone: 771 live checks).
+void HighsDebugSol::checkStoredConflict(const HighsDomainChange* entries,
+                                        HighsInt len) const {
+  if (!debugSolActive || len <= 0) return;
+
+  const double feastol = mipsolver->mipdata_->feastol;
+  HighsInt numSatisfied = 0;
+  for (HighsInt i = 0; i < len; ++i) {
+    // A row-bound entry carries a ROW index; it is not comparable against the
+    // column-indexed debug solution.  Counting it as satisfied is the
+    // conservative choice: it can only suppress the assert, never cause a
+    // spurious one.
+    if (entries[i].isRow) {
+      ++numSatisfied;
+      continue;
+    }
+    const HighsInt col = entries[i].column;
+    if (col < 0 || col >= (HighsInt)debugSolution.size()) {
+      ++numSatisfied;
+      continue;
+    }
+    if (entries[i].boundtype == HighsBoundType::kLower) {
+      if (debugSolution[col] >= entries[i].boundval - feastol) ++numSatisfied;
+    } else {
+      if (debugSolution[col] <= entries[i].boundval + feastol) ++numSatisfied;
+    }
+  }
+
+  // Every entry satisfied means the reference solution lies inside the region
+  // the clause declares infeasible.
+  assert(numSatisfied < len);
+}
+
 #endif

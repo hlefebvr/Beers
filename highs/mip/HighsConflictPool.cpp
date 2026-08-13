@@ -78,6 +78,8 @@ void HighsConflictPool::addConflictCut(
     ++i;
   }
 
+  domain.debugCheckStoredConflict(conflictEntries_.data() + start, end - start);
+
   for (HighsDomain::ConflictPoolPropagation* conflictProp : propagationDomains)
     conflictProp->conflictAdded(conflictIndex);
 }
@@ -153,6 +155,8 @@ void HighsConflictPool::addReconvergenceCut(
     }
     ++i;
   }
+
+  domain.debugCheckStoredConflict(conflictEntries_.data() + start, end - start);
 
   for (HighsDomain::ConflictPoolPropagation* conflictProp : propagationDomains)
     conflictProp->conflictAdded(conflictIndex);
