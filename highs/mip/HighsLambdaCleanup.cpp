@@ -380,7 +380,13 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
     const Row& row = rows[r];
     if (!row.is_row_pair && row.fixed_entries.empty()) continue;
     double shift = 0.0;
-    for (const auto& e : row.fixed_entries) shift += e.second * sol[e.first];
+    // Guarded for the same reason complementarityPairValue guards: the
+    // codebase treats a short node solution as reachable, and this indexes it
+    // by MODEL column.  Practically unreachable (the relaxation carries
+    // numCol columns), but it is a read off the end if it ever is.
+    for (const auto& e : row.fixed_entries)
+      if (e.first >= 0 && e.first < (HighsInt)sol.size())
+        shift += e.second * sol[e.first];
     double rl = row.is_row_pair ? localdom.row_lower_[row.model_row] : row.lower;
     double ru = row.is_row_pair ? localdom.row_upper_[row.model_row] : row.upper;
     if (rl != -kHighsInf) rl -= shift + feastol;

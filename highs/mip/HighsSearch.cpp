@@ -1605,15 +1605,15 @@ HighsSearch::NodeResult HighsSearch::branch() {
             ++lc.gapzero_nodes_;
             ++lc.incumbent_attempts_;
             double cutoffbnd = getCutoffBound();
-          // Float columns all carry zero cost in the PRESOLVED model (a
-          // build eligibility condition), so the overlay's objective equals
-          // the node objective in that space.  Note this is NOT necessarily
-          // its ORIGINAL-space objective: postsolve can reconstruct
-          // eliminated columns, with their original cost, as functions of
-          // surviving float columns.  Safe in the worsening direction (the
-          // transformed value is re-read on acceptance); in the improving
-          // direction a solobj < upper_bound gate can discard a genuinely
-          // improving overlay.  Quality only, never unsound.
+            // Float columns all carry zero cost in the PRESOLVED model (a
+            // build eligibility condition), so the overlay's objective equals
+            // the node objective in that space.  Note this is NOT necessarily
+            // its ORIGINAL-space objective: postsolve can reconstruct
+            // eliminated columns, with their original cost, as functions of
+            // surviving float columns.  Safe in the worsening direction (the
+            // transformed value is re-read on acceptance); in the improving
+            // direction a solobj < upper_bound gate can discard a genuinely
+            // improving overlay.  Quality only, never unsound.
             if (addIncumbent(overlay, lp->getObjective(),
                              inheuristic ? kSolutionSourceHeuristic
                                          : kSolutionSourceBranching))
