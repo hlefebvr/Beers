@@ -1782,6 +1782,29 @@ void HighsMipSolver::cleanupSolve() {
                 << "  infeas-prune=" << mipdata_->compl_prop_infeas_
                 << " calls\n";
   }
+  // Gated like every other diagnostic in cleanupSolve(): now that the feature
+  // is default-ON this would otherwise write to stdout on every solve of a
+  // pair-carrying model, ignoring output_flag/log_options -- a behaviour
+  // change for library consumers and for anything parsing solver output.
+  if (!submip && lambdaCleanupEnabled() &&
+      std::getenv("HBS_LAMBDA_CLEANUP_STATS")) {
+    const auto& lc = mipdata_->lambda_cleanup_;
+    if (lc.calls_ || lc.refused_)
+      std::cout << "[lambda-cleanup] calls=" << lc.calls_
+                << " lp-iters=" << lc.lp_iters_ << " time=" << lc.time_
+                << "s cold-retries=" << lc.retries_cold_
+                << " fallbacks=" << lc.fallbacks_ << " (infeas="
+                << lc.fallback_infeasible_
+                << " iterlim=" << lc.fallback_iterlimit_ << ")"
+                << " refused=" << lc.refused_
+                << " infeas-prunes=" << lc.infeas_prunes_
+                << " gap-zero-nodes=" << lc.gapzero_nodes_
+                << " incumbent-attempts=" << lc.incumbent_attempts_
+                << " accepted=" << lc.incumbents_
+                << " picks-changed=" << lc.picks_changed_
+                << " pairs-zeroed/violated=" << lc.pairs_zeroed_ << "/"
+                << lc.pairs_violated_ << "\n";
+  }
   for (HighsMipWorker& worker : mipdata_->workers) {
     assert(worker.solutions_.empty());
   }

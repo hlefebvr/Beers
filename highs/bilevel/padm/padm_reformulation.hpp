@@ -68,6 +68,12 @@ namespace highs::bilevel
       using Count     = int;
       using Index     = int;
 
+      /// Smallest time limit worth handing a sub-solve.  At or below this the
+      /// solve is skipped and reported as TIME_LIMIT: HiGHS aborts a ~0-second
+      /// solve at iteration 0 with model status kNotset, which becomes
+      /// HighsStatus::kError and throws out of hgs_check.  See solve_1st.
+      static constexpr Real kMinSolveSecs = 1e-4;
+
       // @TK so far it looks like PADM's MIP Solver is never configured,
       // but I but it in here anyways, just in case
       using SolverOptions = highs::bilevel::util::HGSOptions;
@@ -186,6 +192,24 @@ namespace highs::bilevel
       MIPSolverExitCode
       solve_1st(Real time_limit)
       {
+	// Budget already spent: report the deadline instead of asking HiGHS to
+	// solve in ~0 seconds.  A time limit at or below kMinSolveSecs makes
+	// the simplex abort at iteration 0 leaving model status kNotset, which
+	// surfaces as HighsStatus::kError and THROWS out of hgs_check -- a
+	// heuristic running out of budget would kill the whole solve
+	// (neos-3754480-nidda_0_100).  The terminator now checks the wall
+	// deadline unconditionally, but it is evaluated at the TOP of the ADM
+	// loop, so a solve can still begin with a positive-but-tiny remainder
+	// -- this guard is load-bearing, not belt-and-braces.
+	//
+	// It is a pre-check on the INPUT, never a reclassification of the
+	// output: HiGHS collapses numerical failure, an invalid model and
+	// unboundedness into the same kError, so mapping kError to TIME_LIMIT
+	// after the fact would silently swallow real faults.  The only case
+	// safely attributable to the deadline is the one where WE declined to
+	// give the solver any time.  A genuine kError from a real solve still
+	// throws out of hgs_check, unchanged.
+	if (time_limit <= kMinSolveSecs) return MIPSolverExitCode::TIME_LIMIT;
 	// a real solve supersedes an externally seeded 1st-block solution
 	seeded_1st_.clear();
 	if (ipm_pending_1st_)
@@ -221,6 +245,8 @@ namespace highs::bilevel
       MIPSolverExitCode
       solve_2nd(Real time_limit)
       {
+	// see solve_1st: an exhausted budget is a deadline, not an error
+	if (time_limit <= kMinSolveSecs) return MIPSolverExitCode::TIME_LIMIT;
 	// a real solve supersedes an externally seeded 2nd-block solution
 	seeded_2nd_.clear();
 	if (ipm_pending_2nd_)

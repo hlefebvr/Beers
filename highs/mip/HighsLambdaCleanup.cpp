@@ -1,0 +1,484 @@
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+/*                                                                       */
+/*    This file is part of the HiGHS linear optimization suite           */
+/*                                                                       */
+/*    Available as open-source under the MIT License                     */
+/*                                                                       */
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+#include "mip/HighsLambdaCleanup.h"
+
+#include <cassert>
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
+#include <iostream>
+
+#include "Highs.h"
+#include "mip/HighsDomain.h"
+#include "mip/HighsMipSolver.h"
+#include "mip/HighsMipSolverData.h"
+
+// DEFAULT ON.  HBS_LAMBDA_CLEANUP=0 restores the un-cleaned pair scoring.
+//
+// Flipped to default after measuring it on the full curated set (434
+// instances, -t 300, -j 1) against the same binary with the flag off:
+// 328 solved vs 320, ZERO instances lost, geomean time 0.70 vs 0.80 (-11.8%),
+// shifted geomean (+10) 3.15 vs 3.72 (-15.4%), and 756k nodes against 2035k --
+// the search tree is cut by 63%.  The eight gains are bab2_0_100, bab6_0_100,
+// ex10_0_100, ex10_50_50, lseu-0.900000, mod010-0.500000,
+// nursesched-sprint02_0_100 and satellites2-40_0_100, every one of them a
+// 300s timeout turned into a proof.
+bool lambdaCleanupEnabled() {
+  static const bool on = [] {
+    const char* e = std::getenv("HBS_LAMBDA_CLEANUP");
+    return !e || std::atoi(e) != 0;
+  }();
+  return on;
+}
+
+HighsLambdaCleanupWorker::HighsLambdaCleanupWorker() = default;
+HighsLambdaCleanupWorker::~HighsLambdaCleanupWorker() = default;
+
+void HighsLambdaCleanup::build(const HighsMipSolverData& mipdata) {
+  built = false;
+  ++generation;
+  float_cols.clear();
+  cleanup_col_of.clear();
+  pair_dual_col.clear();
+  rows.clear();
+
+  const HighsMipSolver& mipsolver = mipdata.mipsolver;
+  const HighsLp& model = *mipsolver.model_;
+  const auto& pairs = model.bilevel_.pairs;
+  const auto& row_pairs = model.bilevel_.row_pairs;
+  if (pairs.empty() && row_pairs.empty()) return;
+  const HighsInt num_col = model.num_col_;
+  const HighsInt num_row = model.num_row_;
+
+  // Columns that must never float: the primal side of a column pair (its
+  // value IS the pair's partner value), and any column in the support of a
+  // row_pairs row (moving it would move a branched row's activity, i.e. the
+  // primal side of a row pair).  The same test is applied to the seeds: a
+  // dual column that fails it stays fixed and its pair keeps the raw dual --
+  // graceful per-pair degradation instead of refusing the whole structure.
+  // Zero cost is part of the test for a second reason: the incumbent overlay
+  // reuses the node LP objective, which is only exact when every overlaid
+  // column has zero cost.
+  std::vector<uint8_t> excluded(num_col, 0);
+  for (const auto& p : pairs)
+    if (p.first >= 0 && p.first < num_col) excluded[p.first] = 1;
+  std::vector<uint8_t> is_rowpair_row(num_row, 0);
+  for (const auto& rp : row_pairs) {
+    if (rp.first < 0 || rp.first >= num_row) continue;
+    is_rowpair_row[rp.first] = 1;
+    HighsInt len;
+    const HighsInt* inds;
+    const double* vals;
+    mipdata.getRow(rp.first, len, inds, vals);
+    for (HighsInt k = 0; k < len; ++k) excluded[inds[k]] = 1;
+  }
+
+  auto eligible = [&](HighsInt col) {
+    return !excluded[col] && model.col_cost_[col] == 0.0 &&
+           mipsolver.variableType(col) == HighsVarType::kContinuous;
+  };
+
+  cleanup_col_of.assign(num_col, -1);
+  bool overflow = false;
+  std::vector<HighsInt> worklist;
+  // Grows during seeding, then frozen as the closure guard below.
+  HighsInt max_float = num_col;
+  auto addFloat = [&](HighsInt col) {
+    if (cleanup_col_of[col] >= 0 || overflow) return;
+    if ((HighsInt)float_cols.size() >= max_float) {
+      overflow = true;
+      return;
+    }
+    cleanup_col_of[col] = (HighsInt)float_cols.size();
+    float_cols.push_back(col);
+    worklist.push_back(col);
+  };
+
+  const HighsInt numpairs = mipdata.numComplementarityPairs();
+  for (HighsInt i = 0; i < numpairs; ++i) {
+    const HighsInt dual = i < (HighsInt)pairs.size()
+                              ? pairs[i].second
+                              : row_pairs[i - pairs.size()].second;
+    // lb >= 0 keeps the gap semantics honest: a paired dual that may go
+    // negative would be driven below zero for "free" gap while |dual| still
+    // reads as a violation.  Such a pair keeps its raw dual instead.
+    if (dual >= 0 && dual < num_col && eligible(dual) &&
+        model.col_lower_[dual] >= 0.0)
+      addFloat(dual);
+  }
+  // Size guard: the SEEDS (the dual block) are exempt -- on KKT models they
+  // are legitimately a large share of all columns.  What must not happen is
+  // the CLOSURE escaping the dual block through mixed rows and pulling in a
+  // large share of the rest of the model, which would make the cleanup LP a
+  // second node LP.  Refuse and stay inert instead.
+  const HighsInt num_seed = (HighsInt)float_cols.size();
+  max_float = std::max(2 * num_seed, num_col / 2);
+
+  // Closure to fixpoint: every model row touching a float column joins R;
+  // every eligible column in an R row joins F.  Linear in nnz (each column
+  // enters the worklist once, each row is expanded once).
+  std::vector<uint8_t> row_in_R(num_row, 0);
+  std::vector<HighsInt> R;
+  while (!worklist.empty() && !overflow) {
+    const HighsInt col = worklist.back();
+    worklist.pop_back();
+    const HighsInt start = model.a_matrix_.start_[col];
+    const HighsInt end = model.a_matrix_.start_[col + 1];
+    for (HighsInt k = start; k < end; ++k) {
+      const HighsInt row = model.a_matrix_.index_[k];
+      if (row_in_R[row]) continue;
+      row_in_R[row] = 1;
+      R.push_back(row);
+      HighsInt len;
+      const HighsInt* inds;
+      const double* vals;
+      mipdata.getRow(row, len, inds, vals);
+      for (HighsInt j = 0; j < len; ++j)
+        if (cleanup_col_of[inds[j]] < 0 && eligible(inds[j]))
+          addFloat(inds[j]);
+    }
+  }
+
+  if (overflow || float_cols.empty()) {
+    ++refused_;
+    float_cols.clear();
+    cleanup_col_of.clear();
+    return;
+  }
+
+  rows_self_contained = true;
+  rows.reserve(R.size());
+  for (HighsInt row : R) {
+    Row r;
+    r.model_row = row;
+    r.lower = model.row_lower_[row];
+    r.upper = model.row_upper_[row];
+    r.is_row_pair = is_rowpair_row[row] != 0;
+    // Unreachable today: every column in a row_pairs row's support is
+    // excluded from the float set, so no float column has a nonzero in such
+    // a row and R can only acquire it through a float support.  Kept as a
+    // guarded lane (localdom row bounds per call) in case a future float
+    // rule changes that; the assert documents the invariant the
+    // self-containment argument additionally relies on.
+    assert(!r.is_row_pair);
+    HighsInt len;
+    const HighsInt* inds;
+    const double* vals;
+    mipdata.getRow(row, len, inds, vals);
+    for (HighsInt k = 0; k < len; ++k) {
+      const HighsInt c = cleanup_col_of[inds[k]];
+      if (c >= 0)
+        r.float_entries.emplace_back(c, vals[k]);
+      else
+        r.fixed_entries.emplace_back(inds[k], vals[k]);
+    }
+    if (!r.fixed_entries.empty()) rows_self_contained = false;
+    rows.push_back(std::move(r));
+  }
+
+  pair_dual_col.resize(numpairs);
+  HighsInt unmapped_pairs = 0;
+  for (HighsInt i = 0; i < numpairs; ++i) {
+    const HighsInt dual = i < (HighsInt)pairs.size()
+                              ? pairs[i].second
+                              : row_pairs[i - pairs.size()].second;
+    // Keep the SEEDING invariant (see the lb >= 0 test above) through the
+    // closure: a dual whose lower bound may go negative was deliberately not
+    // seeded, but eligible() does not carry that test, so the closure can
+    // re-admit the same column via any R row.  Mapping it here would let the
+    // LP buy "free" objective by driving that lambda negative while |lambda|
+    // still reads as a violation -- and with no lower bound and a positive
+    // cost the cleanup LP can be outright UNBOUNDED, which never reaches
+    // kOptimal and so pays a warm solve plus a forced cold retry at every
+    // such node before falling back anyway.  Leave it unmapped; the pair then
+    // keeps its raw dual, exactly as the seeding comment promises.
+    pair_dual_col[i] = (dual >= 0 && dual < num_col &&
+                        model.col_lower_[dual] >= 0.0)
+                           ? cleanup_col_of[dual]
+                           : -1;
+    if (pair_dual_col[i] < 0) ++unmapped_pairs;
+  }
+
+  built = true;
+  if (std::getenv("HBS_LAMBDA_CLEANUP_DIAG")) {
+    size_t fixed_rows = 0, fixed_nnz = 0;
+    for (const auto& r : rows) {
+      if (!r.fixed_entries.empty()) ++fixed_rows;
+      fixed_nnz += r.fixed_entries.size();
+    }
+    std::cout << "[lambda-cleanup-build] cols=" << float_cols.size()
+              << " (seeds=" << num_seed << ") rows=" << rows.size()
+              << " fixed-rows=" << fixed_rows << " fixed-nnz=" << fixed_nnz
+              << " unmapped-pairs=" << unmapped_pairs << " of " << numpairs
+              << "\n";
+  }
+}
+
+static void buildWorkerLp(const HighsLambdaCleanup& lc,
+                          const HighsMipSolverData& mipdata,
+                          HighsLambdaCleanupWorker& worker) {
+  worker.lp.reset(new Highs());
+  worker.generation = lc.generation;
+  worker.cost_cols.clear();
+  Highs& lp = *worker.lp;
+  // Fresh Highs instances need the profiling pointer re-attached (solveLp
+  // dereferences it unconditionally; see complementarityProbeSeedLp).
+  lp.setProfiling(mipdata.mipsolver.profiling_);
+  lp.setOptionValue("output_flag", false);
+  // Presolve off keeps the warm basis meaningful across cost/bound changes.
+  lp.setOptionValue("presolve", kHighsOffString);
+  lp.setOptionValue("threads", (HighsInt)1);
+  lp.setOptionValue("simplex_iteration_limit", (HighsInt)10000);
+
+  const HighsLp& full = *mipdata.mipsolver.model_;
+  HighsLp model;
+  const HighsInt n = (HighsInt)lc.float_cols.size();
+  const HighsInt m = (HighsInt)lc.rows.size();
+  model.num_col_ = n;
+  model.num_row_ = m;
+  model.col_cost_.assign(n, 0.0);
+  model.col_lower_.resize(n);
+  model.col_upper_.resize(n);
+  for (HighsInt c = 0; c < n; ++c) {
+    model.col_lower_[c] = full.col_lower_[lc.float_cols[c]];
+    model.col_upper_[c] = full.col_upper_[lc.float_cols[c]];
+  }
+  // Constant rows (no fixed support, not row pairs) keep these bounds for the
+  // whole solve; the others are overwritten per call.  Every row is relaxed
+  // by feastol on both sides: the node solution satisfies these rows only to
+  // the node LP's tolerance, and once propagation has pinned many duals the
+  // EXACT system (in particular the stationarity equalities) can be empty
+  // while tolerance-feasible points exist -- observed as kInfeasible
+  // fallbacks on enigma.  The raw dual vertex is no better a witness than a
+  // feastol-relaxed cleaned point.
+  const double feastol = mipdata.feastol;
+  model.row_lower_.resize(m);
+  model.row_upper_.resize(m);
+  model.a_matrix_.format_ = MatrixFormat::kRowwise;
+  model.a_matrix_.num_col_ = n;
+  model.a_matrix_.num_row_ = m;
+  model.a_matrix_.start_.assign(1, 0);
+  for (HighsInt r = 0; r < m; ++r) {
+    const auto& row = lc.rows[r];
+    model.row_lower_[r] =
+        row.lower == -kHighsInf ? row.lower : row.lower - feastol;
+    model.row_upper_[r] =
+        row.upper == kHighsInf ? row.upper : row.upper + feastol;
+    for (const auto& e : row.float_entries) {
+      model.a_matrix_.index_.push_back(e.first);
+      model.a_matrix_.value_.push_back(e.second);
+    }
+    model.a_matrix_.start_.push_back((HighsInt)model.a_matrix_.index_.size());
+  }
+  lp.passModel(std::move(model));
+}
+
+HighsLambdaCleanup::Result HighsLambdaCleanup::run(
+    const HighsMipSolverData& mipdata, const HighsDomain& localdom,
+    const std::vector<double>& sol, HighsLambdaCleanupWorker& worker,
+    std::vector<double>& cleaned_dual, std::vector<double>& cleaned_float) {
+  if (!built) return Result::kFallback;
+  const double feastol = mipdata.feastol;
+  const HighsInt numpairs = mipdata.numComplementarityPairs();
+  const double t0 = mipdata.mipsolver.timer_.read();
+
+  // Pair values with the same local-domain clamp the branching loop uses, so
+  // the weights describe what is still open in THIS node.
+  std::vector<HighsMipSolverData::ComplementarityPairValue> pv(numpairs);
+  HighsInt num_violated = 0;
+  for (HighsInt i = 0; i < numpairs; ++i) {
+    pv[i] = mipdata.complementarityPairValue(i, sol, &localdom);
+    if (pv[i].valid && pv[i].violation > feastol) ++num_violated;
+  }
+  if (num_violated == 0) return Result::kFallback;
+
+  ++calls_;
+  pairs_violated_ += num_violated;
+
+  if (!worker.lp || worker.generation != generation)
+    buildWorkerLp(*this, mipdata, worker);
+  Highs& lp = *worker.lp;
+  const HighsInt n = (HighsInt)float_cols.size();
+
+  // Float column bounds = the node's local domain (branching fixings + FBBT
+  // tightenings); anything else would score a different subproblem.
+  {
+    std::vector<double> lb(n), ub(n);
+    for (HighsInt c = 0; c < n; ++c) {
+      lb[c] = localdom.col_lower_[float_cols[c]];
+      ub[c] = localdom.col_upper_[float_cols[c]];
+    }
+    lp.changeColsBounds(0, n - 1, lb.data(), ub.data());
+  }
+
+  // Sparse objective swap: zero last call's support, then install this node's
+  // weights.
+  //
+  // DEFAULT uniform: 1.0 per violated-partner pair.  HBS_LAMBDA_CLEANUP_W=gap
+  // restores w_i = |partner value|, the true complementarity gap
+  // sum w_i lambda_i, whose optimum 0 certifies that a complementary point
+  // exists here.  Uniform gives up that exact-gap reading -- an optimum of 0
+  // still means every violated pair's dual can be driven to zero, which is
+  // the property the incumbent overlay and the load-bearing test actually
+  // use, so the contract above survives.
+  //
+  // Measured over 434 instances at -t 300, uniform is the better weighting
+  // under BOTH ranks, and the effect is independent of the rank:
+  //   veto:    geomean 0.976, nodes 0.963, 73 faster / 47 slower, +1 solved
+  //   product: geomean 0.984, nodes 0.923, 68 faster / 44 slower, +1 solved
+  // The shared gain is satellites2-60-fs_0_100 (~73s against a 300s timeout
+  // under both ranks, so it is the WEIGHTING that wins it, not the rank).
+  // Under product it additionally recovers biella1_0_100 (37.1s against a
+  // timeout) at the price of mod010-0.500000 (257s of a 300s budget, i.e.
+  // the marginal one) -- a 2-for-1 trade.
+  if (!worker.cost_cols.empty()) {
+    const std::vector<double> zeros(worker.cost_cols.size(), 0.0);
+    lp.changeColsCost((HighsInt)worker.cost_cols.size(),
+                      worker.cost_cols.data(), zeros.data());
+    worker.cost_cols.clear();
+  }
+  static const bool uniform_w = [] {
+    const char* p = std::getenv("HBS_LAMBDA_CLEANUP_W");
+    return p == nullptr || std::strcmp(p, "gap") != 0;
+  }();
+  {
+    std::vector<double> w(n, 0.0);
+    for (HighsInt i = 0; i < numpairs; ++i) {
+      if (!pv[i].valid || pair_dual_col[i] < 0) continue;
+      const double s = std::fabs(pv[i].primal);
+      // Pairs with a ~zero partner get weight 0: they are free to absorb
+      // dual mass, which is exactly what lets the gap reach 0 when possible.
+      if (s <= feastol) continue;
+      w[pair_dual_col[i]] += uniform_w ? 1.0 : s;
+    }
+    std::vector<double> vals;
+    for (HighsInt c = 0; c < n; ++c) {
+      if (w[c] == 0.0) continue;
+      worker.cost_cols.push_back(c);
+      vals.push_back(w[c]);
+    }
+    if (!worker.cost_cols.empty())
+      lp.changeColsCost((HighsInt)worker.cost_cols.size(),
+                        worker.cost_cols.data(), vals.data());
+  }
+
+  // Rows with fixed support get the node solution folded into the RHS; rows
+  // that are row_pairs rows additionally read their bounds from the local
+  // domain (row-active branching tightens row bounds node-locally).  The
+  // folded RHS inherits the node solution's tolerance: sol satisfies these
+  // rows only to the node LP's unscaled feasibility tolerance, so demanding
+  // the cleanup LP's tighter default on the shifted (in particular equality)
+  // rows manufactures infeasible-by-epsilon systems.  Relax shifted rows by
+  // feastol -- the raw dual vertex also satisfies stationarity only to
+  // tolerance, so a feastol-relaxed cleaned point is no worse a witness.
+  for (size_t r = 0; r < rows.size(); ++r) {
+    const Row& row = rows[r];
+    if (!row.is_row_pair && row.fixed_entries.empty()) continue;
+    double shift = 0.0;
+    // Guarded for the same reason complementarityPairValue guards: the
+    // codebase treats a short node solution as reachable, and this indexes it
+    // by MODEL column.  Practically unreachable (the relaxation carries
+    // numCol columns), but it is a read off the end if it ever is.
+    for (const auto& e : row.fixed_entries)
+      if (e.first >= 0 && e.first < (HighsInt)sol.size())
+        shift += e.second * sol[e.first];
+    double rl = row.is_row_pair ? localdom.row_lower_[row.model_row] : row.lower;
+    double ru = row.is_row_pair ? localdom.row_upper_[row.model_row] : row.upper;
+    if (rl != -kHighsInf) rl -= shift + feastol;
+    if (ru != kHighsInf) ru -= shift - feastol;
+    lp.changeRowBounds((HighsInt)r, rl, ru);
+  }
+
+  // Warm start from the retained basis is automatic (persistent instance,
+  // presolve off, only costs and bounds changed).
+  lp.run();
+  lp_iters_ += lp.getInfo().simplex_iteration_count;
+  if (lp.getModelStatus() != HighsModelStatus::kOptimal) {
+    // The persistent warm basis degrades under the stream of exact ub=0
+    // fixings (observed as kUnknown verdicts on a 106-column LP that is
+    // plainly feasible).  These LPs are tiny; a cold re-solve costs
+    // microseconds and converts nearly all of them.
+    ++retries_cold_;
+    lp.clearSolver();
+    lp.run();
+    lp_iters_ += lp.getInfo().simplex_iteration_count;
+  }
+  const bool ok = lp.getModelStatus() == HighsModelStatus::kOptimal;
+  // Status of the REAL system, before the mixed-row probe below can overwrite
+  // it; the fallback counters classify against this.
+  const HighsModelStatus st_real = lp.getModelStatus();
+  if (!ok) {
+    // A proven-infeasible COLD solve of the self-contained system is a
+    // subtree prune: stationarity has no primal columns, so "no dual point
+    // within the local domain satisfies it (even feastol-relaxed)" holds for
+    // every (x, y) the subtree could ever visit.  The typical source is
+    // cutoff-conditional dual-bound tightening (redcost/propagation) applied
+    // after the node LP solved -- the node LP never saw these bounds, FBBT
+    // cannot refute the row system, and only this LP notices.  kUnknown or
+    // an iteration-limit out prove nothing and fall back to raw values.
+    if (rows_self_contained &&
+        lp.getModelStatus() == HighsModelStatus::kInfeasible) {
+      ++infeas_prunes_;
+      time_ += mipdata.mipsolver.timer_.read() - t0;
+      return Result::kInfeasiblePrune;
+    }
+    if (!rows_self_contained &&
+        lp.getModelStatus() == HighsModelStatus::kInfeasible) {
+      // Mixed rows (e.g. the now-default -R lin_sd row) carry node-valued
+      // fixed entries, so infeasibility of the FULL system proves nothing
+      // about the subtree.  But the pure-dual row subset alone still does:
+      // dropping rows only weakens the system, so if the subsystem without
+      // the mixed rows is infeasible under the local bounds, so is every
+      // completion at every (x, y) of the subtree.  Probe it by freeing the
+      // mixed rows and re-solving cold; the freed bounds are rewritten by
+      // the per-call update on the next call, so nothing needs restoring.
+      bool has_pure_dual_row = false;
+      for (size_t r = 0; r < rows.size(); ++r) {
+        const Row& row = rows[r];
+        if (row.is_row_pair || !row.fixed_entries.empty()) {
+          lp.changeRowBounds((HighsInt)r, -kHighsInf, kHighsInf);
+        } else {
+          has_pure_dual_row = true;
+        }
+      }
+      if (has_pure_dual_row) {
+        lp.clearSolver();
+        lp.run();
+        lp_iters_ += lp.getInfo().simplex_iteration_count;
+        if (lp.getModelStatus() == HighsModelStatus::kInfeasible) {
+          ++infeas_prunes_;
+          time_ += mipdata.mipsolver.timer_.read() - t0;
+          return Result::kInfeasiblePrune;
+        }
+      }
+    }
+    ++fallbacks_;
+    // Classify against the status of the REAL solve, captured before the
+    // mixed-row probe above ran: lp.getModelStatus() here would be the
+    // PROBE's status, which misattributes exactly the cases these counters
+    // exist to explain.
+    if (st_real == HighsModelStatus::kInfeasible)
+      ++fallback_infeasible_;
+    else if (st_real == HighsModelStatus::kIterationLimit)
+      ++fallback_iterlimit_;
+    time_ += mipdata.mipsolver.timer_.read() - t0;
+    return Result::kFallback;
+  }
+
+  cleaned_float = lp.getSolution().col_value;
+  cleaned_dual.resize(numpairs);
+  for (HighsInt i = 0; i < numpairs; ++i) {
+    cleaned_dual[i] = pair_dual_col[i] >= 0 ? cleaned_float[pair_dual_col[i]]
+                                            : pv[i].dual;
+    if (pv[i].valid && pv[i].violation > feastol &&
+        std::fabs(cleaned_dual[i]) <= feastol)
+      ++pairs_zeroed_;
+  }
+  time_ += mipdata.mipsolver.timer_.read() - t0;
+  return Result::kCleaned;
+}

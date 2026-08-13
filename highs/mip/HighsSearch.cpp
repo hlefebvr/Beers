@@ -7,6 +7,7 @@
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 #include "mip/HighsSearch.h"
 
+#include <cstring>
 #include <numeric>
 
 #include "lp_data/HConst.h"
@@ -1552,6 +1553,85 @@ HighsSearch::NodeResult HighsSearch::branch() {
        !mipsolver.model_->bilevel_.row_pairs.empty())) {
     const auto& sol = lp->getLpSolver().getSolution().col_value;
     if (!sol.empty()) {
+      // λ-cleanup (HBS_LAMBDA_CLEANUP): the node LP's dual-block values are
+      // pivot luck (zero cost, pinned only by stationarity), so re-derive
+      // canonical duals as the min-complementarity-gap point of the small
+      // auxiliary LP before scoring pairs.  Cleaned values feed ONLY the
+      // score post-pass below and the incumbent overlay here -- never the LP
+      // solution, pseudocosts, or the domain (see HighsLambdaCleanup.h).
+      HighsLambdaCleanup& lc = mipsolver.mipdata_->lambda_cleanup_;
+      std::vector<double> lc_dual, lc_float;
+      bool lc_ok = false;
+      if (lambdaCleanupEnabled() && lc.built) {
+        const HighsLambdaCleanup::Result lc_res =
+            lc.run(*mipsolver.mipdata_, localdom, sol, lambdaCleanupWorker_,
+                   lc_dual, lc_float);
+        if (lc_res == HighsLambdaCleanup::Result::kInfeasiblePrune) {
+          // The subtree's dual-completion system is empty under the current
+          // local bounds (see HighsLambdaCleanup::run).  Those bounds include
+          // cutoff-conditional tightenings, so the exact claim is "no KKT
+          // point BETTER THAN THE CUTOFF below this node" -- which is
+          // precisely kBoundExceeding, and why this must never be upgraded
+          // to an infeasibility result or conflict.
+          mipsolver.mipdata_->debugSolution.nodePruned(localdom);
+          // Credit the pruned subtree, as every other prune site does
+          // (evaluateNode :1195, currentNodeToQueue, openNodesToQueue,
+          // backtrack).  dive() returns straight out on a non-kBranched
+          // result and backtrack() credits nothing for the popped node, so
+          // omitting this silently under-counts pruned_treeweight -- which
+          // drives the heuristic-effort estimator, making the solver believe
+          // it is earlier in the tree than it is and over-spend on
+          // heuristics.
+          treeweight += std::ldexp(1.0, 1 - getCurrentDepth());
+          currnode.opensubtrees = 0;
+          result = NodeResult::kBoundExceeding;
+          return result;
+        }
+        lc_ok = lc_res == HighsLambdaCleanup::Result::kCleaned;
+        if (lc_ok && lp->getFractionalIntegers().empty() &&
+            lp->unscaledPrimalFeasible(lp->getStatus())) {
+          // Gap-zero incumbent hunt: if the cleaned duals resolve every pair,
+          // the node solution overlaid with them is a feasible candidate.
+          // addIncumbent independently re-certifies complementarity and
+          // original-space feasibility, so a rejected overlay just falls
+          // through to raw branching.
+          std::vector<double> overlay(sol);
+          for (size_t c = 0; c < lc.float_cols.size(); ++c) {
+            const HighsInt mc = lc.float_cols[c];
+            if (mc >= 0 && mc < (HighsInt)overlay.size() && c < lc_float.size())
+              overlay[mc] = lc_float[c];
+          }
+          if (mipsolver.mipdata_->complementarityFeasible(overlay)) {
+            ++lc.gapzero_nodes_;
+            ++lc.incumbent_attempts_;
+            double cutoffbnd = getCutoffBound();
+            // Float columns all carry zero cost in the PRESOLVED model (a
+            // build eligibility condition), so the overlay's objective equals
+            // the node objective in that space.  Note this is NOT necessarily
+            // its ORIGINAL-space objective: postsolve can reconstruct
+            // eliminated columns, with their original cost, as functions of
+            // surviving float columns.  Safe in the worsening direction (the
+            // transformed value is re-read on acceptance); in the improving
+            // direction a solobj < upper_bound gate can discard a genuinely
+            // improving overlay.  Quality only, never unsound.
+            if (addIncumbent(overlay, lp->getObjective(),
+                             inheuristic ? kSolutionSourceHeuristic
+                                         : kSolutionSourceBranching))
+              ++lc.incumbents_;
+            if (getUpperLimit() < cutoffbnd)
+              lp->setObjectiveLimit(getUpperLimit());
+            if (lp->unscaledDualFeasible(lp->getStatus()) &&
+                lp->getObjective() >= getUpperLimit()) {
+              addBoundExceedingConflict();
+              mipsolver.mipdata_->debugSolution.nodePruned(localdom);
+              treeweight += std::ldexp(1.0, 1 - getCurrentDepth());
+              currnode.opensubtrees = 0;
+              result = NodeResult::kBoundExceeding;
+              return result;
+            }
+          }
+        }
+      }
       HighsInt best_s = -1, best_lam = -1;
       // Any pair that fails the leaf feasibility test (min(|s|,|lam|) >
       // feastol, see evaluateNode) MUST become a branching candidate, else
@@ -1587,6 +1667,14 @@ HighsSearch::NodeResult HighsSearch::branch() {
       // a large-magnitude side cannot inflate the score of a pair that is
       // nearly satisfied on its other side (scale-robust).
       const bool use_min = branch_rule == 3;
+      // λ-cleanup ranking applies to the default product rule only.  The
+      // candidate SET and its filters below stay raw -- search progress
+      // semantics untouched -- so the loop just collects the survivors and a
+      // post-pass after it re-runs the argmax with cleaned duals.
+      const bool lc_rank = lc_ok && branch_rule == 0;
+      std::vector<
+          std::pair<HighsInt, HighsMipSolverData::ComplementarityPairValue>>
+          lc_cands;
       // Row-based pairs are scored by (row residual) * lambda; the primal-tight
       // child forces the inequality row to equality.
       const HighsInt numpairs = mipsolver.mipdata_->numComplementarityPairs();
@@ -1644,6 +1732,7 @@ HighsSearch::NodeResult HighsSearch::branch() {
                         pairval.col_boundval)
             continue;
         }
+        if (lc_rank) lc_cands.emplace_back(i, pairval);
         double score;
         if (use_pseudocost && !pairval.is_row) {
           // The primal-tight child moves the column BY the residual --
@@ -1683,6 +1772,124 @@ HighsSearch::NodeResult HighsSearch::branch() {
             best_primal_point = pairval.col_value;
             best_col_boundval = pairval.col_boundval;
             best_col_boundtype = pairval.col_boundtype;
+          }
+        }
+      }
+      if (lc_rank && !lc_cands.empty()) {
+        // Two ranking modes over the raw survivors
+        // (HBS_LAMBDA_CLEANUP_RANK).  Two independent choices sit behind
+        // them: which pairs may WIN (all, or only those whose cleaned dual
+        // stays positive), and which dual enters the SCORE (raw, or cleaned).
+        //   product (DEFAULT): no filter, score with the CLEANED dual, which
+        //     replaces the arbitrary vertex value in the score.
+        //   veto (HBS_LAMBDA_CLEANUP_RANK=veto): filter on the cleaned dual,
+        //     score with the RAW one.  Branch on the most-violated pair, but
+        //     only among the ones stationarity actually forces (load-bearing)
+        //     -- the property the incremental root basis lineage selects for
+        //     implicitly.
+        //
+        // MEASURED, 434 curated instances, -t 300 (see also the older 10-seed
+        // paired sweep whose interKP-1/interKP-2/general20-4 regressions no
+        // longer reproduce -- it predates the bound-pairs merge).
+        //
+        // Under the DEFAULT uniform weights product beats veto on every
+        // metric with NO flips in either direction: geomean 0.965, shifted
+        // geomean (+10) 0.959, 15% fewer nodes, 66 faster / 40 slower, both
+        // at 328 solved.  That is what makes it defaultable.
+        //
+        // Under the OLD gap weights it was a wash and NOT safe to default:
+        // 3.5-4.3% faster on the geomeans with 11% fewer nodes, but at EQUAL
+        // solved count (327 each), because its one win (mod010-0.500000, 257s
+        // of a 300s budget) was paid for by one decisive loss --
+        // biella1_0_100, which veto closes in 479 nodes / 33.7s and product
+        // did not close in 300s / 16295 nodes, never finding a primal
+        // solution at all.  Verified a rank effect and not a build artifact:
+        // veto solved it identically on the pre-fix and post-fix binaries
+        // (479 nodes, 33.70s vs 33.76s).  Uniform weights remove that loss.
+        //
+        // Why it failed there: scoring with the cleaned dual discards the
+        // violation magnitude that says how badly a pair is violated at the
+        // CURRENT point, so the pick is driven by cleanup output instead.
+        // Measured on that instance, product overrides the raw pick at 98.1%
+        // of nodes (picks-changed 15299 of 15591 calls) against veto's 12.1%
+        // (58 of 478), while the cleanup zeroes 54.5% of duals vs 2.8% -- the
+        // zeroed pairs' scores collapse to ~0 and the argmax turns arbitrary.
+        // Cleanup then costs 67.2s of the 300s budget, against veto's 1.15s.
+        //
+        // DEAD END, do not re-try: a third "guarded" mode -- product's score
+        // with veto's positivity filter -- was implemented and measured on the
+        // theory that product was promoting pairs the cleanup had zeroed.  It
+        // was not.  Guarded is IDENTICAL to product on biella1_0_100 (16319
+        // nodes, 15610 calls, 15312 picks-changed, every digit matching) and on
+        // interdiction45-1 / general20-20-10-20-20-4 / 2AP05-1 /
+        // weish10.dat-100, differing only marginally on enigma-0.500000
+        // (53697 -> 52620 nodes) and mod010-0.500000 (14200 -> 14225).  The
+        // filter essentially never binds, because product's picks DO have a
+        // positive cleaned dual -- it just orders them badly.  The win and the
+        // blowup share one cause, the cleaned dual in the score, and no
+        // admissibility filter separates them.
+        //
+        // Either way, if the cleanup zeroed every candidate's dual the
+        // modified products are all ~0 / the veto set is empty and would pick
+        // an arbitrary tie, so the raw pick above stands.
+        static const bool lc_veto = [] {
+          const char* p = std::getenv("HBS_LAMBDA_CLEANUP_RANK");
+          return p != nullptr && std::strcmp(p, "veto") == 0;
+        }();
+        double lc_best_score = -kHighsInf;
+        HighsInt lc_best = -1;
+        double lc_max_dual = 0.0;
+        for (size_t k = 0; k < lc_cands.size(); ++k) {
+          const double cd = std::fabs(lc_dual[lc_cands[k].first]);
+          lc_max_dual = std::max(lc_max_dual, cd);
+          if (lc_veto && cd <= mipsolver.mipdata_->feastol) continue;
+          const double cscore =
+              std::fabs(lc_cands[k].second.primal) *
+              (lc_veto ? std::fabs(lc_cands[k].second.dual) : cd);
+          if (cscore > lc_best_score) {
+            lc_best_score = cscore;
+            lc_best = (HighsInt)k;
+          }
+        }
+        if (lc_max_dual > mipsolver.mipdata_->feastol && lc_best >= 0) {
+          const auto& pv = lc_cands[lc_best].second;
+          const bool changed = pv.is_row
+                                   ? (!best_is_row || pv.row != best_row)
+                                   : (best_is_row || pv.primal_col != best_s);
+          if (changed) ++lc.picks_changed_;
+          // Commit the cleaned winner with the same assignments the raw loop
+          // makes -- EVERY per-winner field, including the bound-aware pin
+          // (col_boundtype/col_boundval): committing a different column with
+          // the raw winner's pin branches the wrong bound spec, which makes
+          // no-op children (observed as an openNodesToQueue spin) or an
+          // unsound wrong-side pin.  Branching points stay the RAW clamped
+          // values: they feed pseudocost observations, which must describe
+          // the node the child was actually cut from -- only the RANKING
+          // used cleaned duals.
+          best_lam = pv.dual_col;
+          best_is_row = pv.is_row;
+          best_dual_point = pv.dual;
+          if (pv.is_row) {
+            best_row = pv.row;
+            best_row_boundval = pv.row_boundval;
+            best_row_boundtype = pv.row_boundtype;
+            best_row_point = pv.row_activity;
+          } else {
+            best_s = pv.primal_col;
+            // The branching POINT is the column VALUE, not the residual --
+            // pseudocost deltas are boundval - point, so the raw loop above
+            // stores col_value here for exactly this reason.  They coincide
+            // only for the historic at_upper=false, bound_val=0 encoding;
+            // every bound pair with a finite ub is at_upper=true with
+            // bound_val=ub, where primal = ub - col_value.  Storing the
+            // residual there fed every pseudocost observation of a
+            // cleanup-overridden pick the wrong delta (and mis-tested the
+            // "branching_point != boundval" skip gate).  Same class as the
+            // pin fix in 41bc605d3, which synced col_boundval/col_boundtype
+            // after the bound-pairs merge and missed col_value.
+            best_primal_point = pv.col_value;
+            best_col_boundval = pv.col_boundval;
+            best_col_boundtype = pv.col_boundtype;
           }
         }
       }
