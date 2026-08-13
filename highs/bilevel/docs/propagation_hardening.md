@@ -849,12 +849,41 @@ and one merged-blocked bad fix in a single session.
   session that wrote it "cleared" a fix with a 10x stress test that had
   registered zero links, then found the fix hangs deterministically the moment
   the links were actually registered.
-* **`HighsDebugSol` is itself broken** in three ways: `resetDomain()` clears
-  `conflictingBounds` unconditionally and is called from `setDomainChangeStack`
-  on every `installNode` (not only backtracks); `changeRowBound` never calls
-  `boundChangeAdded`, so row-type deductions are invisible; only the global
-  domain is registered, so node-local propagation is unchecked. Working patches
-  exist in the session scratchpad; they are deliberately not committed.
+* **`HighsDebugSol`'s three known breaks are FIXED or stale — but it has
+  newer ways to be silent.** Re-audited 2026-08 when conflict work needed it
+  as an instrument. The historic list read: `resetDomain()` clears
+  `conflictingBounds` on every `installNode`; `changeRowBound` never calls
+  `boundChangeAdded`; only the global domain is registered. Current status:
+  (1) a non-issue — the replay in `setDomainChangeStack` re-tags branch
+  changes with `Reason::branching()`, so the bookkeeping is rebuilt after each
+  clear; (2) resolved by design in S6 (`f8b678760`) — row changes are
+  deliberately untracked, with `hasRowChangeOnStack` tolerance added to
+  `boundChangeAdded`/`nodePruned`; (3) stale — worker local domains are
+  registered at `HighsMipSolver.cpp:522/669`.
+  **The ways it can now check nothing, all measured:**
+  - `activate()` indexes `orig_model_->col_names_` with no size check, and if
+    the name lookups all miss, `debugOrigSolution` stays all-zero, trivially
+    passes the S6 complementarity gate, and prints `debug sol active` for a
+    solution that is not the optimum. The gate is defeated by exactly the case
+    it was added to catch.
+  - The window closes early: `newIncumbentFound()` deactivates as soon as an
+    incumbent matches the debug objective, so on instances where a root
+    heuristic finds the optimum immediately only a sliver of checks run live
+    (measured: **71 of 10693**). Always report the LIVE call count, never just
+    the absence of an abort. A usable trick is a debug solution the run will
+    never match — e.g. a better incumbent from a longer run — which is sound
+    because `addInfeasibleConflict` uses a cutoff-free LP-infeasibility ray.
+  - Widening the window is not currently possible: with either widening
+    harness `nodePruned`'s `assert(!conflictingBounds[&localdomain].empty())`
+    fires **with the feature under test switched off**, most likely because
+    node-local complementarity/SD cuts exclude the debug solution with no
+    tracked bound change.
+  - `optimizeLpNodeWarmFast` (`Highs.cpp`) calls `invalidateInfo()` and never
+    restores `info_.valid`, so `returnFromOptimizeModel`'s
+    `assert(have_info == true)` aborts **every** assert-enabled build before it
+    reaches tree search — reproduced on the plain `highs` binary with plain
+    `lseu.mps`, so it is not bilevel-specific. Use `HBS_NO_RESIDENT_LP=1` until
+    it is fixed.
 * **`assert` is dead here.** `CMakeLists.txt:251-260` adds `NDEBUG` whenever
   `CMAKE_BUILD_TYPE` is Release OR UNSET (it forces Release when unset), so
   `-UNDEBUG` in `CMAKE_CXX_FLAGS` can never win. Use a non-Release build type,

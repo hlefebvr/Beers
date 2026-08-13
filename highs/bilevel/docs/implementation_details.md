@@ -59,7 +59,11 @@ presolve off):
    derived cut is not valid on the optimum's subtree and removes it.
    *Necessary:* removing the guard (or `-N`) reproduces a wrong, too-high bound
    (e.g. bmilplib_460_9 → −176.743 instead of −176.861733).
-   *Future work:* make the cut derivation row-aware instead of skipping.
+   **STALE — the "future work" below is DONE.** `c40319618` ("cuts: rework
+   Balas intersection cuts for row-based complementarity pairs") made the
+   separator row-aware and also fixed swapped ray-step signs for nonbasic
+   rows. This entry is kept for the history; do not re-do it.
+   *Former future work:* make the cut derivation row-aware instead of skipping.
 
 2. **Infeasibility conflict analysis** — both `HighsDomain::conflictAnalysis`
    overloads return early when `hasRowChangeOnStack()`. Conflicts are resolved
@@ -67,6 +71,26 @@ presolve off):
    represented, so the conflict is invalid.
    *Necessary:* disabling both guards prunes the whole tree — every instance
    reports INFEASIBLE.
+   *Attribution correction:* that "every instance INFEASIBLE" result was **not**
+   caused by row literals in the conflict machinery. Its cause was globally
+   storing dual proofs built from node-locally pinned row bounds (`todo.md`,
+   item 3 of the `0ae763f49` writeup), which `rowBoundsLocallyModified` now
+   prevents. This conflict-analysis gate is a redundant second belt.
+   *And the real blocker for row-pair conflict work is elsewhere.* Measured
+   2026-08: `HighsLpRelaxation::rowBoundsLocallyModified` refuses to **build**
+   a dual proof at all once any complementarity row is node-locally pinned,
+   and on row-pair models that is nearly always true — 97–99.999% of proof
+   attempts refused (interdiction40-7 394/394; interdiction55-3 105907/105910;
+   general20-20-10-20-20-2 394/395). So lifting *this* gate for row pairs
+   yields **zero** clauses: there is no proof left to explain. Reworking
+   `ConflictSet`'s column-indexed literals would build a road to a bridge that
+   is out. Two follow-ups were measured and rejected: tightening the refusal
+   to fire only when a pinned row carries nonzero Farkas weight (~100% of
+   objective-bound refusals genuinely do, since a pinned row is binding by
+   construction), and turning the refused proofs into node-local cuts
+   (implemented and swept over 164 instances: geomean node ratio 1.0013 and
+   1.0234, i.e. neutral — a subtree cut living 5–10 nodes cannot repay its LP
+   row).
 
 3. **Bound-exceeding conflict** (`HighsSearch::addBoundExceedingConflict`) —
    *no guard needed.* Its dual proof is built against the **global** domain
