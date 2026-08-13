@@ -3474,9 +3474,11 @@ HighsDomainChange HighsDomain::flip(const HighsDomainChange& domchg) const {
 
 double HighsDomain::feastol() const { return mipsolver->mipdata_->feastol; }
 
-void HighsDomain::debugCheckStoredConflict(const HighsDomainChange* entries,
-                                           HighsInt len) const {
-  mipsolver->mipdata_->debugSolution.checkStoredConflict(entries, len);
+void HighsDomain::debugCheckStoredConflict(
+    const HighsDomainChange* entries, HighsInt len,
+    HighsInt numUnweakenedLeading) const {
+  mipsolver->mipdata_->debugSolution.checkStoredConflict(entries, len,
+                                                        numUnweakenedLeading);
 }
 
 HighsDomain::ConflictSet::ConflictSet(HighsDomain& localdom_,

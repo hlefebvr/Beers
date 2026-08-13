@@ -400,29 +400,43 @@ void HighsDebugSol::checkConflictReconvergenceFrontier(
 // fires on widened entries, and over stock non-pair MIPs through the plain
 // `highs` binary it stayed silent (flugpl alone: 771 live checks).
 void HighsDebugSol::checkStoredConflict(const HighsDomainChange* entries,
-                                        HighsInt len) const {
-  if (!debugSolActive || len <= 0) return;
+                                        HighsInt len,
+                                        HighsInt numUnweakenedLeading) const {
+  // len == 0 is NOT skipped: an empty clause asserts unconditional
+  // infeasibility, so it excludes the reference solution too, and
+  // `numSatisfied < len` correctly fires on it.  That case is reachable --
+  // the `currDepth == lastDepth` tail call in ConflictSet::conflictAnalysis
+  // is the only addConflictCut site with no preceding frontier check, and it
+  // passes whatever resolveDepth left behind.
+  if (!debugSolActive || len < 0) return;
 
   const double feastol = mipsolver->mipdata_->feastol;
   HighsInt numSatisfied = 0;
   for (HighsInt i = 0; i < len; ++i) {
-    // A row-bound entry carries a ROW index; it is not comparable against the
-    // column-indexed debug solution.  Counting it as satisfied is the
-    // conservative choice: it can only suppress the assert, never cause a
-    // spurious one.
-    if (entries[i].isRow) {
-      ++numSatisfied;
-      continue;
-    }
+    // Entries we cannot evaluate must NOT be counted as satisfied.  The
+    // assert fires when EVERY entry is satisfied, so inflating numSatisfied
+    // pushes it toward a spurious abort; skipping without counting is the
+    // conservative direction, and it matches checkConflictReasonFrontier.
+    // A row-typed entry carries a ROW index in .column and is not comparable
+    // against the column-indexed debug solution.
+    if (entries[i].isRow) continue;
     const HighsInt col = entries[i].column;
-    if (col < 0 || col >= (HighsInt)debugSolution.size()) {
-      ++numSatisfied;
-      continue;
-    }
+    if (col < 0 || col >= (HighsInt)debugSolution.size()) continue;
+
+    // The pool weakens continuous entries by -+feastol, so the comparison
+    // takes a matching +-feastol of slack.  The leading entries of a
+    // reconvergence cut are the flipped head, written BEFORE that loop and
+    // therefore never weakened -- flip() already moved them by feastol
+    // itself.  Giving those slack too would cancel the flip and make a
+    // reference solution sitting exactly at the bound count as satisfied,
+    // which is the dominant geometry here (slack and lambda columns rest at
+    // 0).  checkConflictReconvergenceFrontier evaluates that same head with
+    // no slack; match it.
+    const double slack = i < numUnweakenedLeading ? 0.0 : feastol;
     if (entries[i].boundtype == HighsBoundType::kLower) {
-      if (debugSolution[col] >= entries[i].boundval - feastol) ++numSatisfied;
+      if (debugSolution[col] >= entries[i].boundval - slack) ++numSatisfied;
     } else {
-      if (debugSolution[col] <= entries[i].boundval + feastol) ++numSatisfied;
+      if (debugSolution[col] <= entries[i].boundval + slack) ++numSatisfied;
     }
   }
 

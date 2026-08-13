@@ -878,8 +878,8 @@ class HighsDomain {
   // Forwarder so HighsConflictPool can validate a clause as stored; the pool
   // has no route to the debug solution of its own.  Compiles away entirely
   // outside HIGHS_DEBUGSOL builds.
-  void debugCheckStoredConflict(const HighsDomainChange* entries,
-                                HighsInt len) const;
+  void debugCheckStoredConflict(const HighsDomainChange* entries, HighsInt len,
+                                HighsInt numUnweakenedLeading = 0) const;
 
   HighsInt numModelNonzeros() const { return mipsolver->numNonzero(); }
 

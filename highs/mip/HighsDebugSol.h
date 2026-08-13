@@ -90,8 +90,11 @@ struct HighsDebugSol {
   // its entries; if every entry is satisfied, the clause excludes the
   // optimum.  Without this nothing in the codebase ever inspected a stored
   // clause -- `grep debugSolution HighsConflictPool.cpp` had no hits.
-  void checkStoredConflict(const HighsDomainChange* entries,
-                           HighsInt len) const;
+  // numUnweakenedLeading: how many leading entries did NOT receive the pool's
+  // continuous +-feastol weakening (1 for a reconvergence cut's flipped head,
+  // 0 otherwise).  Those are compared with no slack.
+  void checkStoredConflict(const HighsDomainChange* entries, HighsInt len,
+                           HighsInt numUnweakenedLeading = 0) const;
 };
 
 #else
@@ -138,7 +141,8 @@ struct HighsDebugSol {
       const HighsDomain::ConflictSet::LocalDomChg&,
       const std::vector<HighsDomainChange>&) const {}
 
-  void checkStoredConflict(const HighsDomainChange*, HighsInt) const {}
+  void checkStoredConflict(const HighsDomainChange*, HighsInt,
+                           HighsInt = 0) const {}
 };
 #endif
 

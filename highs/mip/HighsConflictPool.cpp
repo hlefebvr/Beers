@@ -181,7 +181,10 @@ void HighsConflictPool::addReconvergenceCut(
     ++i;
   }
 
-  domain.debugCheckStoredConflict(conflictEntries_.data() + start, end - start);
+  // entry 0 is flip(reconvergenceDomchg), written above without the
+  // continuous weakening the loop applies -- flip() already moved it.
+  domain.debugCheckStoredConflict(conflictEntries_.data() + start, end - start,
+                                  1);
 
   for (HighsDomain::ConflictPoolPropagation* conflictProp : propagationDomains)
     conflictProp->conflictAdded(conflictIndex);

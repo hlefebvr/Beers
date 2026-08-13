@@ -859,7 +859,7 @@ and one merged-blocked bad fix in a single session.
   clear; (2) resolved by design in S6 (`f8b678760`) — row changes are
   deliberately untracked, with `hasRowChangeOnStack` tolerance added to
   `boundChangeAdded`/`nodePruned`; (3) stale — worker local domains are
-  registered at `HighsMipSolver.cpp:522/669`.
+  registered at `HighsMipSolver.cpp:522/675`.
   **The ways it can now check nothing, all measured:**
   - `activate()` indexes `orig_model_->col_names_` with no size check, and if
     the name lookups all miss, `debugOrigSolution` stays all-zero, trivially
