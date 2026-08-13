@@ -18,8 +18,17 @@
 // than crashing -- i.e. a wrongly pruned optimum, the worst failure shape
 // this subsystem has.
 //
-// Nothing produces one today: conflict analysis bails on stackHasRowChange(),
-// so no row literal can reach a frontier.  This is a net, not a live path.
+// Nothing produces one today, but the protection is thinner than it looks:
+// the two HighsDomain::conflictAnalysis overloads bail on stackHasRowChange(),
+// while conflictAnalyzeReconvergence (live from HighsLpRelaxation and
+// HighsRedcostFixing) has NO such guard -- only its bilevel_.pairs/row_pairs
+// early return keeps row literals out.  This is a net, not a live path.
+//
+// And the net cannot cover everything: relaxing that pairs guard would send
+// row-typed stack entries into resolveDepth, where increaseConflictScoreUp is
+// indexed by domchgstack_[pos].column -- a ROW index into a per-COLUMN array,
+// i.e. an out-of-bounds write whenever numRow > numCol, long before any
+// clause reaches this pool.  Fix that first, not this.
 // It exists because dropping a clause costs only strength while being wrong
 // here costs correctness, and because row-based complementarity branching
 // makes row-typed domain changes a real thing in this fork.

@@ -402,12 +402,22 @@ void HighsDebugSol::checkConflictReconvergenceFrontier(
 void HighsDebugSol::checkStoredConflict(const HighsDomainChange* entries,
                                         HighsInt len,
                                         HighsInt numUnweakenedLeading) const {
-  // len == 0 is NOT skipped: an empty clause asserts unconditional
-  // infeasibility, so it excludes the reference solution too, and
-  // `numSatisfied < len` correctly fires on it.  That case is reachable --
-  // the `currDepth == lastDepth` tail call in ConflictSet::conflictAnalysis
-  // is the only addConflictCut site with no preceding frontier check, and it
-  // passes whatever resolveDepth left behind.
+  // len == 0 is NOT skipped.  An empty clause is the most dangerous thing the
+  // pool can hold: propagateConflict scans an empty entry range, leaves
+  // numInactive at 0, and takes `case 0:` -- which sets domain->infeasible_
+  // unconditionally, pruning everything.  It also excludes the reference
+  // solution by construction, so `numSatisfied < len` firing on it is right.
+  //
+  // It is UNREACHABLE from today's call sites, and the reason is worth
+  // recording so nobody "simplifies" this back: the `currDepth == lastDepth`
+  // tail call in ConflictSet::conflictAnalysis does have a preceding
+  // checkConflictReasonFrontier on the same reasonSideFrontier, and that set
+  // is provably unmutated in between (resolveDepth returns -1 before touching
+  // the frontier, and mutates only after ++numResolved, which forces
+  // numConflicts > 0 and so breaks the currDepth == lastDepth condition).  An
+  // empty frontier would therefore already have tripped that earlier assert.
+  // The guard here is `len < 0` rather than `len <= 0` so that a NEW call site
+  // without a frontier check is caught rather than silently waved through.
   if (!debugSolActive || len < 0) return;
 
   const double feastol = mipsolver->mipdata_->feastol;

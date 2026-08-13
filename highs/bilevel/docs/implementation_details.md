@@ -66,7 +66,10 @@ presolve off):
    *Former future work:* make the cut derivation row-aware instead of skipping.
 
 2. **Infeasibility conflict analysis** — both `HighsDomain::conflictAnalysis`
-   overloads return early when `hasRowChangeOnStack()`. Conflicts are resolved
+   overloads return early when `hasRowChangeOnStack()`. (Note the THIRD entry
+   point, `conflictAnalyzeReconvergence`, has no such guard — only its
+   pairs/row_pairs early return keeps row literals out, and relaxing that
+   would index `increaseConflictScoreUp` with a row index.) Conflicts are resolved
    over column-bound branching literals; a row-active literal cannot be
    represented, so the conflict is invalid.
    *Necessary:* disabling both guards prunes the whole tree — every instance

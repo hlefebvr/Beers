@@ -90,9 +90,12 @@ struct HighsDebugSol {
   // its entries; if every entry is satisfied, the clause excludes the
   // optimum.  Without this nothing in the codebase ever inspected a stored
   // clause -- `grep debugSolution HighsConflictPool.cpp` had no hits.
-  // numUnweakenedLeading: how many leading entries did NOT receive the pool's
-  // continuous +-feastol weakening (1 for a reconvergence cut's flipped head,
-  // 0 otherwise).  Those are compared with no slack.
+  // numUnweakenedLeading: how many LEADING entries must be compared EXACTLY,
+  // because flip() has already moved them by feastol (1 for a reconvergence
+  // cut's flipped head, 0 otherwise).  Deliberately not phrased as "entries
+  // the pool did not weaken": integral entries are not weakened either, yet
+  // they still want the feastol slack, which matches
+  // checkConflictReasonFrontier and absorbs rounding in a solution file.
   void checkStoredConflict(const HighsDomainChange* entries, HighsInt len,
                            HighsInt numUnweakenedLeading = 0) const;
 };
