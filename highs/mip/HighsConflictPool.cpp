@@ -10,9 +10,30 @@
 
 #include "mip/HighsDomain.h"
 
+// A conflict entry's `.column` holds a raw ROW index when `isRow` is set, and
+// every consumer in this pool and in ConflictPoolPropagation reads it as a
+// COLUMN: `variableType(entry.column)` below, `isActive`, the
+// colLower/colUpperWatched_ lists, `flip`.  A row entry reaching here is
+// therefore an out-of-bounds read that silently corrupts propagation rather
+// than crashing -- i.e. a wrongly pruned optimum, the worst failure shape
+// this subsystem has.
+//
+// Nothing produces one today: conflict analysis bails on stackHasRowChange(),
+// so no row literal can reach a frontier.  This is a net, not a live path.
+// It exists because dropping a clause costs only strength while being wrong
+// here costs correctness, and because row-based complementarity branching
+// makes row-typed domain changes a real thing in this fork.
+static bool conflictHasRowEntry(
+    const std::set<HighsDomain::ConflictSet::LocalDomChg>& frontier) {
+  for (const HighsDomain::ConflictSet::LocalDomChg& domchg : frontier)
+    if (domchg.domchg.isRow) return true;
+  return false;
+}
+
 void HighsConflictPool::addConflictCut(
     const HighsDomain& domain,
     const std::set<HighsDomain::ConflictSet::LocalDomChg>& reasonSideFrontier) {
+  if (conflictHasRowEntry(reasonSideFrontier)) return;
   HighsInt conflictIndex;
   HighsInt start;
   HighsInt end;
@@ -89,6 +110,10 @@ void HighsConflictPool::addReconvergenceCut(
     const std::set<HighsDomain::ConflictSet::LocalDomChg>&
         reconvergenceFrontier,
     const HighsDomainChange& reconvergenceDomchg) {
+  // Same net as addConflictCut, plus the cut's head, which is stored as
+  // flip(reconvergenceDomchg) and is meaningless for a row change.
+  if (reconvergenceDomchg.isRow || conflictHasRowEntry(reconvergenceFrontier))
+    return;
   HighsInt conflictIndex;
   HighsInt start;
   HighsInt end;
@@ -215,6 +240,10 @@ void HighsConflictPool::performAging(const bool thread_safe) {
 
 void HighsConflictPool::addConflictFromOtherPool(
     const HighsDomainChange* conflictEntries, const HighsInt conflictLen) {
+  // Worker sync copies entries verbatim, so it would carry a row entry across
+  // pools untouched; same net as addConflictCut.
+  for (HighsInt i = 0; i != conflictLen; ++i)
+    if (conflictEntries[i].isRow) return;
   HighsInt conflictIndex;
   HighsInt start;
   HighsInt end;
