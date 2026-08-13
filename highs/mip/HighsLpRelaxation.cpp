@@ -101,6 +101,14 @@ void HighsLpRelaxation::LpRow::get(const HighsMipSolver& mipsolver,
       break;
     case kModel:
       mipsolver.mipdata_->getRow(index, len, inds, vals);
+      break;
+    case kLocal:
+      // kLocal rows are handled by the callers (HighsLpRelaxation::getRow)
+      // before dispatching here; their data lives in localCut{Inds,Vals}_.
+      assert(false);
+      len = 0;
+      inds = nullptr;
+      vals = nullptr;
   };
 }
 
@@ -112,6 +120,8 @@ HighsInt HighsLpRelaxation::LpRow::getRowLen(
     case kModel:
       return mipsolver.mipdata_->ARstart_[index + 1] -
              mipsolver.mipdata_->ARstart_[index];
+    case kLocal:
+      break;  // handled by callers; falls through to the assert below
   };
 
   assert(false);
@@ -125,6 +135,8 @@ bool HighsLpRelaxation::LpRow::isIntegral(
       return mipsolver.mipdata_->cutpools[cutpoolindex].cutIsIntegral(index);
     case kModel:
       return (mipsolver.mipdata_->rowintegral[index] != 0);
+    case kLocal:
+      break;  // handled by callers; falls through to the assert below
   };
 
   assert(false);
@@ -138,6 +150,8 @@ double HighsLpRelaxation::LpRow::getMaxAbsVal(
       return mipsolver.mipdata_->cutpools[cutpoolindex].getMaxAbsCutCoef(index);
     case kModel:
       return mipsolver.mipdata_->maxAbsRowCoef[index];
+    case kLocal:
+      break;  // handled by callers; falls through to the assert below
   };
 
   assert(false);
@@ -294,6 +308,7 @@ void HighsLpRelaxation::loadModel() {
                                : mipsolver.mipdata_->getDomain().col_upper_;
   lpmodel.offset_ = 0;
   lprows.clear();
+  num_local_cut_rows_ = 0;
   lprows.reserve(lpmodel.num_row_);
   for (HighsInt i = 0; i != lpmodel.num_row_; ++i)
     lprows.push_back(LpRow::model(i));
@@ -676,13 +691,6 @@ HighsInt HighsLpRelaxation::removePoolCuts(
   return ndelcuts;
 }
 
-HighsInt HighsLpRelaxation::numLocalCutRows() const {
-  HighsInt count = 0;
-  for (const auto& row : lprows)
-    if (row.origin == LpRow::Origin::kLocal) ++count;
-  return count;
-}
-
 void HighsLpRelaxation::addLocalCut(const HighsInt* Rindex,
                                     const double* Rvalue, HighsInt Rlen,
                                     double rhs, HighsCutSense sense) {
@@ -704,6 +712,7 @@ void HighsLpRelaxation::addLocalCut(const HighsInt* Rindex,
   LpRow lrow = LpRow::local();
   lrow.index = (HighsInt)localCutInds_.size();
   lprows.push_back(lrow);
+  ++num_local_cut_rows_;
   localCutInds_.emplace_back(Rindex, Rindex + Rlen);
   localCutVals_.emplace_back(Rvalue, Rvalue + Rlen);
   // Lower-bound constraint: ∑ coeff * x ≥ rhs.
@@ -783,6 +792,10 @@ void HighsLpRelaxation::removeCuts(HighsInt ndelcuts,
           break;
         }
     }
+    // keep the local-cut counter in step (mask still 1 = delete here)
+    for (HighsInt i = mipsolver.numRow(); i != nlprows; ++i)
+      if (deletemask[i] != 0 && lprows[i].origin == LpRow::Origin::kLocal)
+        --num_local_cut_rows_;
     lpsolver.deleteRows(deletemask.data());
     for (HighsInt i = mipsolver.numRow(); i != nlprows; ++i) {
       if (deletemask[i] >= 0) {
@@ -823,6 +836,7 @@ void HighsLpRelaxation::removeCuts() {
   lprows.resize(modelrows);
   localCutInds_.clear();
   localCutVals_.clear();
+  num_local_cut_rows_ = 0;
   assert(lpsolver.getLp().num_row_ ==
          (HighsInt)lpsolver.getLp().row_lower_.size());
 }

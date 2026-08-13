@@ -60,6 +60,7 @@
 #include <string>
 #include <vector>
 
+#include <bilevel/data/env_flag.hpp>
 #include <bilevel/data/highs_model_ops.hpp>
 #include <bilevel/data/instance_data.hpp>
 
@@ -146,16 +147,11 @@ namespace highs::bilevel
       using InstanceData = highs::bilevel::util::InstanceData<Real, Index, Count>;
 
       // --------------------------------------------------------------------
-      // env gates ("off"/"0"/"false"/"no" disable; unset/anything else = on)
+      // env gates (shared parser; see bilevel/data/env_flag.hpp)
       // --------------------------------------------------------------------
       static bool env_gate_on(const char* name)
       {
-        const char* v = std::getenv(name);
-        if (!v) return true;
-        std::string s(v);
-        std::transform(s.begin(), s.end(), s.begin(),
-                       [](unsigned char c) { return std::tolower(c); });
-        return !(s == "off" || s == "0" || s == "false" || s == "no");
+        return ::highs::bilevel::util::hbs_env_on(name, /*default_on=*/true);
       }
 
       // --------------------------------------------------------------------
@@ -367,10 +363,12 @@ namespace highs::bilevel
         if (k < n_ll_rows + n_lb)
           {
             const Index v = data.ll_var_with_lb_idxs[k - n_ll_rows];
-            return fixed_side_[v] == 'l';
+            // fixed_side_ is sized only by run(); a standalone
+            // lambda_fbbt_commit (master gate off) never fixed anything
+            return v < (Index)fixed_side_.size() && fixed_side_[v] == 'l';
           }
         const Index v = data.ll_var_with_ub_idxs[k - n_ll_rows - n_lb];
-        return fixed_side_[v] == 'u';
+        return v < (Index)fixed_side_.size() && fixed_side_[v] == 'u';
       }
 
       bool fixed_at_lb(Index var_idx) const
@@ -624,10 +622,13 @@ namespace highs::bilevel
         const Index n_ll_rows = data.ll_num_primal_constraints;
         const Index ul_rows = data.ul_num_primal_constraints;
 
-        // dense follower objective (MAX convention, see file header)
+        // dense follower objective (MAX convention, see file header);
+        // guarded like the identical scatters in gated_network_structure /
+        // bilevel_greedy
         dl_.assign(n_vars, 0.0);
         for (Count p = 0; p < data.dl.num_nonzeros(); ++p)
-          dl_[data.dl.index(p)] += data.dl.value(p);
+          if (data.dl.index(p) >= 0 && data.dl.index(p) < n_vars)
+            dl_[data.dl.index(p)] += data.dl.value(p);
 
         // dense LL rhs
         ll_rhs_.assign(n_ll_rows, 0.0);

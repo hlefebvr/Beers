@@ -241,7 +241,7 @@ struct HighsMipSolverData {
   // their LP points sit close to the root point and make poor re-seeds.
   int64_t usersol_node_freq_ = 0;
   int64_t usersol_min_depth_ = 0;
-  int64_t usersol_node_count_ = 0;
+  std::atomic<int64_t> usersol_node_count_{0};
   double firstlpsolobj;
   HighsBasis firstrootbasis;
   double rootlpsolobj;
@@ -404,7 +404,9 @@ struct HighsMipSolverData {
   double drv_plunge_time_ = 0.0;   // backtrackPlunge + conflict aging
   double drv_sepa_separate_time_ = 0.0;  // just the sepa_ptr_->separate() call
   double drv_sepa_basis_time_ = 0.0;     // storeBasis + isBasisConsistent
-  int64_t drv_sepa_calls_ = 0;           // separating-node counter (freq gate)
+  // separating-node counter (freq gate); atomic because every parallel
+  // worker increments it on each separating node
+  std::atomic<int64_t> drv_sepa_calls_{0};
   // In-eval bookkeeping sub-split (HBS_NODE_PROFILE): non-LP, non-prop work
   // inside evaluateNode(). flush = lp->flushDomain + setObjectiveLimit; prelp =
   // symmetry + pseudocost inference before the LP; post = derived remainder

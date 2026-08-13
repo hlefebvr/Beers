@@ -58,6 +58,7 @@
 #include <string>
 #include <vector>
 
+#include <bilevel/data/env_flag.hpp>
 #include <bilevel/data/highs_model_ops.hpp>
 #include <bilevel/data/instance_data.hpp>
 
@@ -90,9 +91,9 @@ namespace highs::bilevel
     private:
       static bool env_gate_on(const char* name)
       {
-        const char* v = std::getenv(name);
-        return v == nullptr || !(std::strcmp(v, "0") == 0 ||
-                                 std::strcmp(v, "off") == 0);
+        // shared parser (bilevel/data/env_flag.hpp): case-insensitive, and
+        // consistent with the other gates
+        return ::highs::bilevel::util::hbs_env_on(name, /*default_on=*/true);
       }
 
       static constexpr Real kObjEps = Real(1e-9);

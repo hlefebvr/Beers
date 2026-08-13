@@ -30,6 +30,7 @@
 #define HIGHS_BILEVEL_BILEVEL_FJ_CCT 1
 
 #include <algorithm>
+#include <cassert>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -236,7 +237,13 @@ namespace highs::bilevel
             {
               apply(best_j, best_t);
               ++n_moves_;
-              return pair_violation_count() == 0;
+              // viol_cpairs_/viol_rpairs_ track exactly the
+              // pair_violation_count() predicate incrementally (same
+              // kFeasTol test, maintained in apply()); the O(#pairs) fresh
+              // scan here was the dominant per-step cost of the hot loop.
+              assert((viol_cpairs_.size() == 0 && viol_rpairs_.size() == 0) ==
+                     (pair_violation_count() == 0));
+              return viol_cpairs_.size() == 0 && viol_rpairs_.size() == 0;
             }
           ++n_minima_;
           bump_weights();

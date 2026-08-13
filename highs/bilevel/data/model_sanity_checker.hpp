@@ -260,7 +260,7 @@ namespace highs::bilevel
 	    const Real lb = ::highs::bilevel::util::hgs_lb(model, var_idx);
 	    if (lb < 0.0)
 	      {
-		std::cerr << "Variable " << var_idx << " has lower bound " << var_idx << std::endl;
+		std::cerr << "Variable " << var_idx << " has lower bound " << lb << std::endl;
 		return false;
 	      }
 	  }

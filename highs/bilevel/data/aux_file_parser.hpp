@@ -1,8 +1,8 @@
 // -----------------------------------------------------------------------------
 /// @file
 /// @brief  Parser for .aux files (bilevel instance auxiliary data).
-///         Format: @NUMVARS / @NUMCONSTR, @VARSBEGIN..@VARSEND (name coeff),
-///         @CONSTRBEGIN..@CONSTREND (name per line), @MPS or @LP, optional @NAME.
+///         Format: @NUMVARS / @NUMCONSTRS, @VARSBEGIN..@VARSEND (name coeff),
+///         @CONSTRSBEGIN..@CONSTRSEND (name per line), @MPS or @LP, optional @NAME.
 ///
 /// @author  Martin Schmidt
 /// @author  Thomas Kleinert
@@ -263,7 +263,7 @@ namespace highs::bilevel
 		if (!N_seen || !seen_)
 		  {
 		    std::string e_where("AUX_FILE_PARSER");
-		    std::string e_msg = std::string("@NUMVARS and @NUMCONSTRS must appear before @CONSTRBEGIN. Missing: ");
+		    std::string e_msg = std::string("@NUMVARS and @NUMCONSTRS must appear before @CONSTRSBEGIN. Missing: ");
 		    if (!N_seen) e_msg += "@NUMVARS ";
 		    if (!seen_) e_msg += "@NUMCONSTRS";
 		    throw highs::bilevel::util::DefaultException(e_where, e_msg);
@@ -274,9 +274,27 @@ namespace highs::bilevel
 	    // @MPS, @LP, @NAME: ignore (optional)
 	    if (line == "@MPS" || line == "@LP" || line.compare(0, 5, "@NAME") == 0)
 	      continue;
-	    // unknown @ keyword: ignore or error? Specification says "typically" and "keywords summarized in Table 2", so we ignore unknown
+	    // lower-level objective sense (default minimize, set at the top)
+	    if (line == "@MAXIMIZE" || line == "@MAX")
+	      {
+		OS = IntValue(-1);
+		continue;
+	      }
+	    if (line == "@MINIMIZE" || line == "@MIN")
+	      {
+		OS = IntValue(1);
+		continue;
+	      }
+	    // Unknown @ keyword: the spec says "typically" / "keywords
+	    // summarized in Table 2", so tolerate it -- but WARN, since a
+	    // silently ignored keyword (e.g. a typo'd section marker) can
+	    // change the model without any diagnostic.
 	    if (line[0] == '@')
-	      continue;
+	      {
+		std::cerr << "[aux-parser] warning: ignoring unknown keyword '"
+			  << line << "'\n";
+		continue;
+	      }
 	  }
 
 	file.close();
@@ -296,7 +314,7 @@ namespace highs::bilevel
 	if (Dimension(ll_constr_names.size()) != M)
 	  {
 	    std::string e_where("AUX_FILE_PARSER");
-	    std::string e_msg("Number of constraint names in @CONSTRBEGIN..@CONSTREND does not match @NUMCONSTRS.");
+	    std::string e_msg("Number of constraint names in @CONSTRSBEGIN..@CONSTRSEND does not match @NUMCONSTRS.");
 	    throw highs::bilevel::util::DefaultException(e_where, e_msg);
 	  }
 

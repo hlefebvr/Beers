@@ -3353,6 +3353,12 @@ HighsStatus Highs::setSdTemplate(const HighsLp::HighsSdTemplate& tmpl) {
   return HighsStatus::kOk;
 }
 
+HighsStatus Highs::setSdCapBound(
+    const HighsLp::HighsSdCapBoundData& capbound) {
+  model_.lp_.bilevel_.sd_capbound = capbound;
+  return HighsStatus::kOk;
+}
+
 HighsStatus Highs::setBilevelPrepTime(
     const HighsLp::HighsBilevelAnnotations::HighsBilevelPrepTime& prep) {
   model_.lp_.bilevel_.prep_time = prep;

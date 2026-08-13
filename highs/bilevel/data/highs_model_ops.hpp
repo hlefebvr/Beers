@@ -42,6 +42,15 @@ namespace highs::bilevel
 {
   namespace util
   {
+    // Several helpers below pass std::vector<int>::data() to HiGHS as
+    // HighsInt*.  That is only sound while the two types have identical
+    // layout; under HIGHSINT64=ON it would silently read 8 bytes per index
+    // from a 4-byte-stride array.  Fail the build instead.
+    static_assert(sizeof(HighsInt) == sizeof(int),
+                  "bilevel model ops assume HighsInt == int; the "
+                  "(HighsInt*) casts on std::vector<int>::data() are unsound "
+                  "under HIGHSINT64=ON");
+
     // ------------------------------------------------------------------
     // constants (receiver-less)
     // ------------------------------------------------------------------
@@ -106,7 +115,15 @@ namespace highs::bilevel
       const double hi = lp.row_upper_[idx];
       const bool lo_inf = lo <= -kHighsInf / 2;
       const bool hi_inf = hi >=  kHighsInf / 2;
-      if (lo_inf && hi_inf) return '=';
+      // A FREE row has no (sense, rhs) representation; mapping it to '=' 0
+      // would force it to equal zero (silently over-constrained).  No
+      // current producer creates free rows (HMpsFF drops non-objective N
+      // rows), so fail loudly if one ever appears.
+      if (lo_inf && hi_inf)
+        throw highs::bilevel::util::DefaultException(
+          "HGS_MODEL_OPS::constr_sense",
+          "free row " + std::to_string(idx) +
+            " has no sense/rhs representation");
       if (lo_inf)           return '<';
       if (hi_inf)           return '>';
       if (lo == hi)         return '=';
@@ -135,7 +152,11 @@ namespace highs::bilevel
       const double hi = lp.row_upper_[idx];
       const bool lo_inf = lo <= -kHighsInf / 2;
       const bool hi_inf = hi >=  kHighsInf / 2;
-      if (lo_inf && hi_inf) return 0.0;
+      if (lo_inf && hi_inf)
+        throw highs::bilevel::util::DefaultException(
+          "HGS_MODEL_OPS::constr_rhs",
+          "free row " + std::to_string(idx) +
+            " has no sense/rhs representation");
       if (lo_inf)           return hi;
       if (hi_inf)           return lo;
       if (lo == hi)         return lo;
@@ -805,17 +826,37 @@ namespace highs::bilevel
         }
     }
 
+    // POSIX-shell single-quote: safe against spaces and metacharacters in
+    // user-supplied paths handed to std::system.
+    inline std::string hgs_shell_quote(const std::string& s)
+    {
+      std::string q;
+      q.reserve(s.size() + 2);
+      q += '\'';
+      for (char c : s)
+        {
+          if (c == '\'') q += "'\\''";
+          else q += c;
+        }
+      q += '\'';
+      return q;
+    }
+
     inline void hgs_read(Highs& m, std::string filename)
     {
       if (filename.size() >= 3 && filename.substr(filename.size() - 3) == ".gz")
         {
+          // HiGHS reads .mps.gz natively when built with zlib; only fall
+          // back to an external gunzip when that fails.
+          if (m.readModel(filename) == HighsStatus::kOk) return;
           char tmp_base[] = "/tmp/highs_mps_XXXXXX";
           int fd = mkstemp(tmp_base);
           if (fd == -1)
             throw highs::bilevel::util::DefaultException("HGS_MODEL_OPS::read", "mkstemp failed");
           ::close(fd);
           std::string tmp_file = std::string(tmp_base) + ".mps";
-          std::string cmd = "gunzip -c " + filename + " > " + tmp_file;
+          std::string cmd = "gunzip -c " + hgs_shell_quote(filename) + " > " +
+                            hgs_shell_quote(tmp_file);
           int rc = std::system(cmd.c_str());
           if (rc != 0)
             {

@@ -21,6 +21,7 @@
 #include <unistd.h>   // environ, for the env-knob report in solve()
 #endif
 
+#include <bilevel/data/env_flag.hpp>
 #include <bilevel/data/mip_solver_exit_codes.hpp>
 #include <bilevel/core/status_codes.hpp>
 #include <bilevel/data/pbc.hpp>
@@ -187,10 +188,10 @@ namespace highs::bilevel
                                                  options.threads());
           }
 
-        const int lz_mode = [] {
-          const char* lz = std::getenv("HBS_LAZY_SD");
-          return lz ? std::atoi(lz) : 1;  // default ON
-        }();
+        // Mode knob; non-numeric values (e.g. "on") keep the default instead
+        // of atoi'ing to 0 and silently disabling a default-on feature.
+        const int lz_mode =
+            ::highs::bilevel::util::hbs_env_int("HBS_LAZY_SD", 1);
 
         // Optionally strengthen the LP relaxation with a linearized SD cut
         // and initial McCormick overestimators.
@@ -242,13 +243,12 @@ namespace highs::bilevel
                 std::cout << "Added " << soes
                           << " initial second overestimators.\n";
               }
-            // HBS_R_COMPL_OES=1 (default OFF): the complementarity-substituted
-            // overestimators of the SAME z_p. Estimators of one term, not a
-            // rival partition, so they stack with the two above rather than
-            // needing their own lin_sd row. Default off because the identical
-            // substitution in the lazy separator is still gated on an open
-            // soundness question, and a static row cannot be retracted the way
-            // a lazy cut can.
+            // HBS_R_COMPL_OES=1 (default ON since 383a4f08c): the
+            // complementarity-substituted overestimators of the SAME z_p.
+            // Estimators of one term, not a rival partition, so they stack
+            // with the two above rather than needing their own lin_sd row.
+            // The identical substitution in the LAZY separator stays gated on
+            // an open soundness question (see add_compl_oes_to).
             // =2 adds only the facets that cut the root LP point (Kelley
             // loop on a plain-LP side copy), which is the direct answer to
             // what made =1 lose: there, all 2*m_C facets ride in every node

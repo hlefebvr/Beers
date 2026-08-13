@@ -11,6 +11,7 @@
 #include <iomanip>
 #include <iostream>
 
+#include "bilevel/core/det_effort.hpp"
 #include "lp_data/HighsLpUtils.h"
 #include "lp_data/HighsModelUtils.h"
 #include "mip/HighsCliqueTable.h"
@@ -1021,7 +1022,9 @@ restart:
       const char* e = std::getenv("HBS_NODE_SEPA_FREQ");
       return e ? std::max(1, std::atoi(e)) : 1;
     }();
-    const bool _sepa_this = (mipdata_->drv_sepa_calls_++ % _sepa_freq) == 0;
+    const bool _sepa_this =
+        (mipdata_->drv_sepa_calls_.fetch_add(1, std::memory_order_relaxed) %
+         _sepa_freq) == 0;
     if (options_mip_->mip_allow_cut_separation_at_nodes && !_node_sepa_off &&
         _sepa_this) {
       DrvTimer _dts(_drv_prof, timer_, mipdata_->drv_sepa_separate_time_);
@@ -1289,11 +1292,27 @@ restart:
     const char* p = std::getenv("HBS_PARALLEL_START_NODES");
     return p ? std::atoll(p) : (int64_t)5000;
   }();
+  // Deferral is a PAIR-model tuning (short bilevel instances lose on worker
+  // setup); plain MIPs keep the upstream behaviour of ramping immediately.
+  const bool defer_parallel = !model_->bilevel_.pairs.empty() ||
+                              !model_->bilevel_.row_pairs.empty();
   bool parallel_armed = false;
   auto parallelArmed = [&]() -> bool {
     if (parallel_armed) return true;
     if (max_num_workers <= 1 || submip) return false;
-    if (mipdata_->num_nodes >= par_start_nodes || timer_.read() >= par_start_secs)
+    if (!defer_parallel) {
+      parallel_armed = true;
+      return true;
+    }
+    // Under deterministic effort accounting the "seconds" threshold is
+    // denominated in synthetic simplex ticks (wall clock would make worker
+    // spawn timing -- and hence the tree -- machine/load-dependent).
+    const bool time_armed =
+        highs::bilevel::core::det_effort()
+            ? mipdata_->getLp().getLpSolver().cumulativeSyntheticTick() >=
+                  par_start_secs * highs::bilevel::core::det_ticks_per_sec()
+            : timer_.read() >= par_start_secs;
+    if (mipdata_->num_nodes >= par_start_nodes || time_armed)
       parallel_armed = true;
     return parallel_armed;
   };
@@ -1462,8 +1481,9 @@ restart:
       const bool bgproved = mipdata_->backgroundProbeDrain(bgfix);
       if (bgproved) {
         mipdata_->getDomain().markInfeasible();
-        std::cout << "[probe-bg] side-probe proved no improvement below the "
-                     "cutoff -> tree closed\n";
+        highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+                     "[probe-bg] side-probe proved no improvement below the "
+                     "cutoff -> tree closed\n");
       } else if (!bgfix.empty()) {
         const int64_t nodes_before = mipdata_->nodequeue.numActiveNodes();
         for (const auto& d : bgfix) {
@@ -1484,9 +1504,10 @@ restart:
         // the larger, indirect effect is the tightened global domain shrinking
         // the nodes branched after this point, which shows up in the final node
         // count rather than here.
-        std::cout << "[probe-bg] side-probe applied " << bgfix.size()
-                  << " global fixings (removed " << killed
-                  << " open tree nodes directly)\n";
+        highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+                     "[probe-bg] side-probe applied %d global fixings "
+                     "(removed %d open tree nodes directly)\n",
+                     (int)bgfix.size(), (int)killed);
       }
       // Non-fixing by-products: the improving-solution lower bound folds
       // into every updateLowerBound call; harvested dual proofs get a
@@ -1509,9 +1530,10 @@ restart:
           mipdata_->pruned_treeweight +=
               mipdata_->nodequeue.pruneInfeasibleNodes(mipdata_->getDomain(),
                                                        mipdata_->feastol);
-          std::cout << "[probe-bg] " << bgproofs.size()
-                    << " dual proofs tightened " << proof_changes
-                    << " global bounds\n";
+          highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+                       "[probe-bg] %d dual proofs tightened %d global "
+                       "bounds\n",
+                       (int)bgproofs.size(), (int)proof_changes);
         }
       }
     }
@@ -1589,13 +1611,14 @@ void HighsMipSolver::cleanupSolve() {
   mipdata_->stopBackgroundProbe();
   // Cumulative side-probe impact (whenever it landed any fixings on the tree).
   if (!submip && mipdata_->bgprobe_fixings_total > 0)
-    std::cout << "[probe-bg] side-probe applied "
-              << mipdata_->bgprobe_fixings_total
-              << " global fixings total, removed "
-              << mipdata_->bgprobe_nodes_killed
-              << " open tree nodes directly\n";
+    highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+                 "[probe-bg] side-probe applied %lld global fixings total, "
+                 "removed %lld open tree nodes directly\n",
+                 (long long)mipdata_->bgprobe_fixings_total,
+                 (long long)mipdata_->bgprobe_nodes_killed);
   // Per-worker busy time / idleness (only meaningful when >1 worker ran).
-  if (!submip && mipdata_->worker_busy_time_.size() > 1) {
+  if (!submip && options_mip_->output_flag &&
+      mipdata_->worker_busy_time_.size() > 1) {
     double busiest = 0.0, total = 0.0;
     for (double b : mipdata_->worker_busy_time_) {
       busiest = std::max(busiest, b);

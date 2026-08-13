@@ -1216,6 +1216,13 @@ class Highs {
   HighsStatus setSdTemplate(const HighsLp::HighsSdTemplate& tmpl);
 
   /**
+   * @brief Install the lazy SD capacity-bound link data (see
+   * HighsLp::bilevel_.sd_capbound) from which HighsSdCapBoundCuts separates.
+   * Indices are this model's columns.
+   */
+  HighsStatus setSdCapBound(const HighsLp::HighsSdCapBoundData& capbound);
+
+  /**
    * @brief Publish the wall time the bilevel wrapper spent preparing the
    * model before run() (instance load, reformulation, bilevel presolve, cut
    * and heuristic setup).  The MIP solving report folds `prep.total` into

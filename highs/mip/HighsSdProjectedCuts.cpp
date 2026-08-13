@@ -177,7 +177,9 @@ void HighsSdProjectedCuts::separateLpSolution(
           // The recorded rhs identifies the cut (deleted slots read +inf).
           std::vector<HighsInt> retract;
           const std::vector<double>& poolRhs = cutpool.getRhs();
-          for (const auto& [c, rhs_rec] : md.sd_pending_cuts_) {
+          for (const auto& pend : md.sd_pending_cuts_) {
+            const HighsInt c = pend.first;
+            const double rhs_rec = pend.second;
             if (c < 0 || c >= (HighsInt)poolRhs.size()) continue;
             if (poolRhs[c] != rhs_rec) continue;  // aged out / slot reused
             cutpool.retractCut(c);
@@ -248,8 +250,15 @@ void HighsSdProjectedCuts::separateLpSolution(
   {
     HighsMipSolverData& md = *mip.mipdata_;
     const double ref = md.sd_dryout_ref_bound_.load(std::memory_order_relaxed);
-    const double tol = mip.mipdata_->feastol * std::max(1.0, std::abs(ref));
-    if (md.lower_bound > ref + tol) {
+    // ref == -inf is the unarmed state (initial, and re-set at each restart
+    // since the objective offset changes the bound space): treat as improved
+    // so the reference initializes.  The tol arithmetic must not touch the
+    // infinite ref (feastol * inf -> ref + tol == NaN, which would make the
+    // comparison permanently false and freeze the counter).
+    const bool improved =
+        ref == -kHighsInf ||
+        md.lower_bound > ref + mip.mipdata_->feastol * std::max(1.0, std::abs(ref));
+    if (improved) {
       // Racing workers may both take this branch; a double reset of the
       // counter is benign (the bound DID improve).
       md.sd_dryout_ref_bound_.store(md.lower_bound, std::memory_order_relaxed);
@@ -592,6 +601,7 @@ void HighsSdProjectedCuts::separateLpSolution(
         const HighsInt c = inds[k];
         if (c < 0 || c >= numCol) return;
         const double a = vals[k];
+        if (a == 0.0) continue;  // 0 * inf bound would be NaN
         const double lo_t = a > 0 ? a * clo[c] : a * cup[c];
         const double hi_t = a > 0 ? a * cup[c] : a * clo[c];
         e.wlo = (std::abs(lo_t) >= kHighsInf || std::abs(e.wlo) >= kHighsInf)
@@ -608,6 +618,7 @@ void HighsSdProjectedCuts::separateLpSolution(
         const HighsInt c = link.expr_index[k];
         if (c < 0 || c >= numCol) return;
         const double a = link.expr_value[k];
+        if (a == 0.0) continue;  // 0 * inf bound would be NaN
         const double lo_t = a > 0 ? a * clo[c] : a * cup[c];
         const double hi_t = a > 0 ? a * cup[c] : a * clo[c];
         e.wlo = (std::abs(lo_t) >= kHighsInf || std::abs(e.wlo) >= kHighsInf)
@@ -644,6 +655,7 @@ void HighsSdProjectedCuts::separateLpSolution(
         const HighsInt c = link.expr2_index[k];
         if (c < 0 || c >= numCol) return;
         const double a = link.expr2_value[k];
+        if (a == 0.0) continue;  // 0 * inf bound would be NaN
         const double lo_t = a > 0 ? a * clo[c] : a * cup[c];
         const double hi_t = a > 0 ? a * cup[c] : a * clo[c];
         e.vlo = (std::abs(lo_t) >= kHighsInf || std::abs(e.vlo) >= kHighsInf)
@@ -980,7 +992,9 @@ void HighsSdProjectedCuts::separateLpSolution(
   std::vector<double> vals;
   double maxc = 0.0, minc = kHighsInf;
   double rhs = sgn * (-constant);
-  for (const auto& [c, v] : coeff) {
+  for (const auto& cv : coeff) {
+    const HighsInt c = cv.first;
+    const double v = cv.second;
     if (std::abs(v) <= 1e-11) {
       if (v == 0.0) continue;
       // Dropping a tiny term from a'x <= rhs is only sound with rhs

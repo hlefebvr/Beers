@@ -985,7 +985,6 @@ namespace highs::bilevel
 	require(ModelSanityChecker::sizes_are_sane(model_1st_,
 						     data_));
 	require(ModelSanityChecker::constraints_all_linear(model_1st_));
-	require(ModelSanityChecker::constraints_all_linear(model_2nd_));
 	require(ModelSanityChecker::inequalities_have_correct_sense(model_1st_,
 								      data_.ul_num_primal_constraints,
 								      data_.ll_num_primal_constraints));
@@ -1025,7 +1024,9 @@ namespace highs::bilevel
 	  {
 	    ::highs::bilevel::util::hgs_remove_qobj(model_2nd_);
 	  }
-
+	// the linearity check must run AFTER this model exists (build_1st runs
+	// first and would only see an empty model)
+	ensure(ModelSanityChecker::constraints_all_linear(model_2nd_));
       } // build_2nd
 
 

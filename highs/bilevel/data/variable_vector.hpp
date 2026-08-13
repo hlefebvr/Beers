@@ -88,10 +88,12 @@ namespace highs::bilevel
 
       /** @name Getter methods. */
       //@{
-      const RealVector lbs()     const { return lbs_; }
-      const RealVector ubs()     const { return ubs_; }
-      const CharVector types()   const { return types_; }
-      const StringVector names() const { return names_; }
+      // by reference: callers (ModelBuilder::variables and friends) only
+      // read; returning by value copied four vectors per call
+      const RealVector& lbs()     const { return lbs_; }
+      const RealVector& ubs()     const { return ubs_; }
+      const CharVector& types()   const { return types_; }
+      const StringVector& names() const { return names_; }
 
       const Real lb(Index index)          const { require(index < size()); return lbs_[index]; }
       const Real ub(Index index)          const { require(index < size()); return ubs_[index]; }

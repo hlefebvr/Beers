@@ -75,6 +75,8 @@ class HighsLpRelaxation {
   // lprows[i].index for kLocal rows is the index into these vectors.
   std::vector<std::vector<HighsInt>> localCutInds_;
   std::vector<std::vector<double>> localCutVals_;
+  // number of kLocal rows currently in lprows (see numLocalCutRows)
+  HighsInt num_local_cut_rows_ = 0;
 
   std::vector<std::pair<HighsInt, double>> fractionalints;
   std::vector<double> dualproofvals;
@@ -424,7 +426,9 @@ class HighsLpRelaxation {
   void addLocalCut(const HighsInt* Rindex, const double* Rvalue, HighsInt Rlen,
                    double rhs, HighsCutSense sense);
   void removeLocalCutsAfter(HighsInt keepCount);
-  HighsInt numLocalCutRows() const;
+  // O(1): maintained by addLocalCut/removeCuts/loadModel (called several
+  // times per node on every model, so no linear scan here)
+  HighsInt numLocalCutRows() const { return num_local_cut_rows_; }
 
   void addCuts(HighsCutSet& cutset);
 

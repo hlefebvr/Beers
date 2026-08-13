@@ -575,6 +575,10 @@ namespace highs::bilevel
 	    break;
 	  case MIPSolverExitCode::INFEASIBLE_OR_UNBOUNDED:
 	    return StatusCode::INFEASIBLE_OR_UNBOUNDED;
+	  case MIPSolverExitCode::UNBOUNDED:
+	    // a legitimately unbounded penalized 1st model is a terminal
+	    // status, not a fault (the default: throw below aborted the run)
+	    return StatusCode::INFEASIBLE_OR_UNBOUNDED;
 	  case MIPSolverExitCode::TIME_LIMIT:
 	    return StatusCode::TIME_LIMIT_REACHED;
 	    break;

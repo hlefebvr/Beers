@@ -121,7 +121,9 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <atomic>
 #include <fstream>
+#include <mutex>
 #include <utility>
 #include <vector>
 
@@ -395,17 +397,20 @@ struct CutDiag {
 static CutDiag cdiag;
 
 // Exit-time one-liner under HIGHS_COMPL_GLOBAL_STATS=1: outcome counts of
-// node-cut globalization attempts (diagnostic only, single-threaded MIP).
+// node-cut globalization attempts.  Atomic: the increments run
+// unconditionally (only the print is env-gated) and separation runs in
+// parallel MIP workers.
 struct GlobalizeStats {
-  long attempts = 0, pooled = 0, margin_dead = 0, build_dead = 0,
-       score_dead = 0, bpc = 0;
+  std::atomic<long> attempts{0}, pooled{0}, margin_dead{0}, build_dead{0},
+      score_dead{0}, bpc{0};
   const bool enabled = std::getenv("HIGHS_COMPL_GLOBAL_STATS") != nullptr;
   ~GlobalizeStats() {
-    if (enabled && (attempts || bpc))
+    if (enabled && (attempts.load() || bpc.load()))
       std::fprintf(stderr,
                    "[compl-globalize] attempts %ld pooled %ld margin-dead %ld "
                    "build-dead %ld score-dead %ld bpc %ld\n",
-                   attempts, pooled, margin_dead, build_dead, score_dead, bpc);
+                   attempts.load(), pooled.load(), margin_dead.load(),
+                   build_dead.load(), score_dead.load(), bpc.load());
   }
 };
 static GlobalizeStats gstats;
@@ -439,6 +444,18 @@ void HighsComplementarityCuts::separateLpSolution(
   const auto& pairs = mip.model_->bilevel_.pairs;
   const auto& row_pairs = mip.model_->bilevel_.row_pairs;
   if (pairs.empty() && row_pairs.empty()) return;
+
+  // The file-static diagnostic accumulators (cdiag/gstats/debug analytics)
+  // are unsynchronized; when any of them is enabled, serialize separation
+  // calls so parallel workers do not race on them.  All are env-gated
+  // measurement aids, normally run at -j 1, so this costs nothing in
+  // production runs.
+  static std::mutex diag_mu;
+  std::unique_lock<std::mutex> diag_lock;
+  static const bool analytics_on =
+      std::getenv("HIGHS_COMPL_ANALYTICS") != nullptr;
+  if (cdiag.enabled || gstats.enabled || analytics_on)
+    diag_lock = std::unique_lock<std::mutex>(diag_mu);
 
   // Respect the enable/disable flag and frequency setting.
   if (!mip.options_mip_->mip_complementarity_cuts) return;
@@ -839,6 +856,14 @@ void HighsComplementarityCuts::separateLpSolution(
       drainGlobalBuffer(/*pool=*/md.globalize_phase_.load() == 1);
     }
   };
+  // A regime decided by ANOTHER worker must still flush/discard THIS
+  // worker's probing buffer: without this, a worker whose subtree stops
+  // producing globalization attempts keeps valid global cuts buffered (and
+  // unpooled) until resetSepa.
+  {
+    const int cur = mip.mipdata_->globalize_phase_.load(std::memory_order_relaxed);
+    if (cur != 0) drainGlobalBuffer(/*pool=*/cur == 1);
+  }
 
   // --- Bound-product cuts --------------------------------------------
   // For a pair whose BOTH sides carry finite, globally valid upper bounds,

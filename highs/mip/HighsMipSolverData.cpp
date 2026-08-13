@@ -3039,7 +3039,8 @@ void HighsMipSolverData::remapComplementarityPairs() {
 
   std::vector<HighsInt> presolved_of(n_orig, -1);
   for (HighsInt j = 0; j < n_pres; ++j)
-    presolved_of[orig_col[j]] = j;
+    if (orig_col[j] >= 0 && orig_col[j] < n_orig)  // guard like the sibling remaps
+      presolved_of[orig_col[j]] = j;
 
   // Keep only pairs where both sides survive presolve.  A side that was fixed
   // (necessarily to 0, since member columns are protected from substitution)
@@ -3358,6 +3359,12 @@ void HighsMipSolverData::runSetup() {
   cutuse_rounds_.store(0);
   cutuse_improving_.store(0);
   cutuse_phase_.store(0);
+  // The SD dry-out reference is a lower_bound snapshot in the CURRENT
+  // objective space; after a restart the offset generally changes, so a
+  // carried value would compare mismatched spaces and could latch SD
+  // separation off for the whole solve. Re-arm fresh instead.
+  sd_dryout_ref_bound_.store(-kHighsInf, std::memory_order_relaxed);
+  sd_cuts_since_gain_.store(0, std::memory_order_relaxed);
   // Pending provisional SD root cuts refer to pool entries, which do not
   // survive a restart; the retract strikes and latch DO persist (see
   // HighsMipSolverData.h).
@@ -4076,7 +4083,14 @@ void HighsMipSolverData::performRestart() {
                            lp.col_upper_, lp.row_lower_, lp.row_upper_,
                            lp.a_matrix_.value_);
   };
-  const auto prev_signature = model_signature(presolvedModel);
+  // Both signature consumers (compl_probe_rearm_, restart_sig_stalled_) are
+  // pair-model machinery; skip the O(nnz) bound/value deep copies on
+  // pair-free models entirely.
+  const bool signature_needed = !presolvedModel.bilevel_.pairs.empty() ||
+                                !presolvedModel.bilevel_.row_pairs.empty();
+  const auto prev_signature =
+      signature_needed ? model_signature(presolvedModel)
+                       : decltype(model_signature(presolvedModel))();
   if (numCuts > 0) postSolveStack.appendCutsToModel(numCuts);
   auto integrality = std::move(presolvedModel.integrality_);
   auto complementarity_pairs =
@@ -4186,7 +4200,7 @@ void HighsMipSolverData::performRestart() {
   // same pairs at the same cutoff and find nothing; tell runSetup not to
   // re-arm it. Any change (dims, nonzeros, pair counts) keeps the re-arm.
   const bool rebuild_unchanged =
-      model_signature(presolvedModel) == prev_signature;
+      signature_needed && model_signature(presolvedModel) == prev_signature;
   compl_probe_rearm_ = !rebuild_unchanged;
   // An unchanged rebuild also stalls the restart trigger itself: the
   // fixing-rate level that fired this restart is untouched by a no-op
@@ -5705,7 +5719,9 @@ void HighsMipSolverData::seedCutPool() {
   const HighsInt n_pres = mipsolver.model_->num_col_;
   const HighsInt* orig_col = postSolveStack.getOrigColsIndex();
   std::vector<HighsInt> presolved_of(n_orig, -1);
-  for (HighsInt j = 0; j < n_pres; ++j) presolved_of[orig_col[j]] = j;
+  for (HighsInt j = 0; j < n_pres; ++j)
+    if (orig_col[j] >= 0 && orig_col[j] < n_orig)  // guard like the sibling remaps
+      presolved_of[orig_col[j]] = j;
 
   // Tiny-coefficient cleanup: route each seeded cut through the same safe
   // drop + rhs-compensation helper the native cut generator uses
@@ -6461,7 +6477,14 @@ void HighsMipSolverData::possiblyQueryExternalSolutionAtNode(
     const HighsInt depth) {
   if (usersol_node_freq_ <= 0) return;
   if (depth < usersol_min_depth_) return;
-  if ((++usersol_node_count_ % usersol_node_freq_) != 0) return;
+  // The callback machinery is main-thread-only (addIncumbent asserts
+  // !parallelLockActive()); dive() also runs on parallel workers, so skip
+  // the query there rather than mutating callback data_out concurrently.
+  if (parallelLockActive()) return;
+  if ((usersol_node_count_.fetch_add(1, std::memory_order_relaxed) + 1) %
+          usersol_node_freq_ !=
+      0)
+    return;
   queryExternalSolution(mipsolver.solution_objective_,
                         kExternalMipSolutionQueryOriginDive);
 }

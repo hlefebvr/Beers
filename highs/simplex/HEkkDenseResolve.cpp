@@ -441,7 +441,7 @@ int HEkk::denseNodeResolveShadow() {
   bool used_cache = false;
   if (!g_dense_nocache && dense_binv_valid_ &&
       (HighsInt)dense_binv_basis_.size() == m &&
-      (HighsInt)dense_binv_cache_.size() == static_cast<size_t>(m) * m) {
+      dense_binv_cache_.size() == static_cast<size_t>(m) * m) {
     bool tag_match = true;
     for (HighsInt k = 0; k < m; k++) {
       if (dense_binv_basis_[k] != basicIndex[k]) {

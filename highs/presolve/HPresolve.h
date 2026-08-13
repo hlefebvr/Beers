@@ -505,7 +505,7 @@ class HPresolve {
 
   HighsInt numNonzeros() const { return int(Avalue.size() - freeslots.size()); }
 
-  void shrinkProblem(HighsPostsolveStack& postsolve_stack);
+  Result shrinkProblem(HighsPostsolveStack& postsolve_stack);
 
   void addToMatrix(const HighsInt row, const HighsInt col, const double val);
 

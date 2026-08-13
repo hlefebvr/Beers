@@ -3105,14 +3105,68 @@ bool isMatrixDataNull(const HighsLogOptions& log_options,
 void reportPresolveReductions(const HighsLogOptions& log_options,
                               HighsPresolveStatus presolve_status,
                               const HighsLp& lp, const HighsLp& presolved_lp) {
-  // The "Presolve reductions: rows ...; columns ...; nonzeros ..." summary is
-  // suppressed in the bilevel fork: the per-pass HiGHS presolve log already
-  // shows the row/column counts, and the complementarity presolve table
-  // reports the bilevel-specific breakdown.
-  (void)log_options;
-  (void)presolve_status;
-  (void)lp;
-  (void)presolved_lp;
+  // The "Presolve reductions: ..." summary is suppressed for BILEVEL models
+  // only: there the per-pass HiGHS presolve log already shows the counts and
+  // the complementarity presolve table reports the bilevel-specific
+  // breakdown.  Plain LP/MIP users keep the upstream line.
+  if (!lp.bilevel_.empty()) return;
+  const HighsInt num_col_from = lp.num_col_;
+  const HighsInt num_row_from = lp.num_row_;
+  const HighsInt num_nz_from = lp.a_matrix_.numNz();
+  HighsInt num_col_to = 0;
+  HighsInt num_row_to = 0;
+  HighsInt num_nz_to = 0;
+  std::string message = "";
+
+  switch (presolve_status) {
+    case HighsPresolveStatus::kNotPresolved:
+    case HighsPresolveStatus::kInfeasible:
+    case HighsPresolveStatus::kUnboundedOrInfeasible:
+      return;
+    case HighsPresolveStatus::kNotReduced: {
+      num_col_to = num_col_from;
+      num_row_to = num_row_from;
+      num_nz_to = num_nz_from;
+      message = "- Not reduced";
+      break;
+    }
+    case HighsPresolveStatus::kReduced:
+    case HighsPresolveStatus::kTimeout: {
+      num_col_to = presolved_lp.num_col_;
+      num_row_to = presolved_lp.num_row_;
+      num_nz_to = presolved_lp.a_matrix_.numNz();
+      message =
+          presolve_status == HighsPresolveStatus::kTimeout ? "- Timeout" : "";
+      break;
+    }
+    case HighsPresolveStatus::kReducedToEmpty: {
+      num_col_to = 0;
+      num_row_to = 0;
+      num_nz_to = 0;
+      message = "- Reduced to empty";
+      break;
+    }
+    default: {
+      // case HighsPresolveStatus::kOutOfMemory
+      assert(presolve_status == HighsPresolveStatus::kOutOfMemory);
+      return;
+    }
+  }
+  char nz_sign_char = '-';
+  HighsInt delta_nz = num_nz_from - num_nz_to;
+  if (num_nz_to > num_nz_from) {
+    delta_nz = -delta_nz;
+    nz_sign_char = '+';
+  }
+  highsLogUser(log_options, HighsLogType::kInfo,
+               "Presolve reductions: rows %" HIGHSINT_FORMAT
+               "(-%" HIGHSINT_FORMAT "); columns %" HIGHSINT_FORMAT
+               "(-%" HIGHSINT_FORMAT
+               "); "
+               "nonzeros %" HIGHSINT_FORMAT "(%c%" HIGHSINT_FORMAT ") %s\n",
+               num_row_to, (num_row_from - num_row_to), num_col_to,
+               (num_col_from - num_col_to), num_nz_to, nz_sign_char, delta_nz,
+               message.c_str());
 }
 
 bool isLessInfeasibleDSECandidate(const HighsLogOptions& log_options,

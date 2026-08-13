@@ -161,7 +161,9 @@ void HighsProductMcCormickCuts::separateLpSolution(
     cut_inds.clear();
     cut_vals.clear();
     double maxc = 0.0, minc = kHighsInf;
-    for (const auto& [c, v] : coeff) {
+    for (const auto& cv : coeff) {
+      const HighsInt c = cv.first;
+      const double v = cv.second;
       if (std::abs(v) <= 1e-11) {
         // Exactly zero: nothing to compensate (and 0 * inf would be NaN).
         if (v == 0.0) continue;
@@ -252,6 +254,7 @@ void HighsProductMcCormickCuts::separateLpSolution(
         break;
       }
       const double v = t.expr_value[k];
+      if (v == 0.0) continue;  // 0 * inf bound would be NaN
       const double lo_term = v > 0 ? v * clo[c] : v * cup[c];
       const double hi_term = v > 0 ? v * cup[c] : v * clo[c];
       wlo = (std::abs(lo_term) >= kHighsInf || std::abs(wlo) >= kHighsInf)

@@ -307,13 +307,18 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
 
   // Float column bounds = the node's local domain (branching fixings + FBBT
   // tightenings); anything else would score a different subproblem.
+  // Track the LP-update statuses: a failed bounds/cost update leaves the LP
+  // describing a DIFFERENT subproblem than the node, and the infeasible-
+  // prune verdict below must never be derived from that.
+  bool lp_desc_ok = true;
   {
     std::vector<double> lb(n), ub(n);
     for (HighsInt c = 0; c < n; ++c) {
       lb[c] = localdom.col_lower_[float_cols[c]];
       ub[c] = localdom.col_upper_[float_cols[c]];
     }
-    lp.changeColsBounds(0, n - 1, lb.data(), ub.data());
+    lp_desc_ok &=
+        lp.changeColsBounds(0, n - 1, lb.data(), ub.data()) != HighsStatus::kError;
   }
 
   // Sparse objective swap: zero last call's support, then install this node's
@@ -391,13 +396,22 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
     double ru = row.is_row_pair ? localdom.row_upper_[row.model_row] : row.upper;
     if (rl != -kHighsInf) rl -= shift + feastol;
     if (ru != kHighsInf) ru -= shift - feastol;
-    lp.changeRowBounds((HighsInt)r, rl, ru);
+    lp_desc_ok &=
+        lp.changeRowBounds((HighsInt)r, rl, ru) != HighsStatus::kError;
+  }
+  if (!lp_desc_ok) {
+    // The LP no longer matches the node; rebuild next call and fall back.
+    worker.generation = -1;
+    ++fallbacks_;
+    time_ += mipdata.mipsolver.timer_.read() - t0;
+    return Result::kFallback;
   }
 
   // Warm start from the retained basis is automatic (persistent instance,
   // presolve off, only costs and bounds changed).
   lp.run();
   lp_iters_ += lp.getInfo().simplex_iteration_count;
+  HighsStatus run_status = HighsStatus::kOk;
   if (lp.getModelStatus() != HighsModelStatus::kOptimal) {
     // The persistent warm basis degrades under the stream of exact ub=0
     // fixings (observed as kUnknown verdicts on a 106-column LP that is
@@ -405,8 +419,15 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
     // microseconds and converts nearly all of them.
     ++retries_cold_;
     lp.clearSolver();
-    lp.run();
+    run_status = lp.run();
     lp_iters_ += lp.getInfo().simplex_iteration_count;
+  }
+  // A kError run must not feed the prune below: its model status is not a
+  // proof of anything.
+  if (run_status == HighsStatus::kError) {
+    ++fallbacks_;
+    time_ += mipdata.mipsolver.timer_.read() - t0;
+    return Result::kFallback;
   }
   const bool ok = lp.getModelStatus() == HighsModelStatus::kOptimal;
   // Status of the REAL system, before the mixed-row probe below can overwrite
@@ -448,9 +469,10 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
       }
       if (has_pure_dual_row) {
         lp.clearSolver();
-        lp.run();
+        const HighsStatus probe_status = lp.run();
         lp_iters_ += lp.getInfo().simplex_iteration_count;
-        if (lp.getModelStatus() == HighsModelStatus::kInfeasible) {
+        if (probe_status != HighsStatus::kError &&
+            lp.getModelStatus() == HighsModelStatus::kInfeasible) {
           ++infeas_prunes_;
           time_ += mipdata.mipsolver.timer_.read() - t0;
           return Result::kInfeasiblePrune;

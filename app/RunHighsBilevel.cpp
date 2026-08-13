@@ -15,6 +15,7 @@
 #include <iomanip>
 #include <getopt.h>
 #include <sstream>
+#include <cstdlib>
 #include <stdlib.h>
 #include <string>
 
@@ -100,6 +101,31 @@ main(int argc, char** argv)
     + " -i <instance> [-t <secs>] [-r lp-lp] [-X|--no-initial-vis]\n"
       "  The static SD block (-R) is ON by default; -X opts out to the lazy separator.\n";
 
+  // strict numeric parse: atoi/atof silently return 0 on garbage, which
+  // turns "-t abc" into an instant timeout instead of a diagnostic
+  auto parse_int = [&usage_string](const char* s, const char* what) {
+    char* end = nullptr;
+    const long v = std::strtol(s, &end, 10);
+    if (end == s || *end != '\0')
+      {
+        std::cerr << "Invalid " << what << ": '" << s << "'\n"
+                  << usage_string << std::endl;
+        std::exit(1);
+      }
+    return (int)v;
+  };
+  auto parse_double = [&usage_string](const char* s, const char* what) {
+    char* end = nullptr;
+    const double v = std::strtod(s, &end);
+    if (end == s || *end != '\0')
+      {
+        std::cerr << "Invalid " << what << ": '" << s << "'\n"
+                  << usage_string << std::endl;
+        std::exit(1);
+      }
+    return v;
+  };
+
   std::cout << "\n";
   while (true)
     {
@@ -109,8 +135,8 @@ main(int argc, char** argv)
       switch (opt)
         {
         case 'i': instance_path = optarg;  break;
-        case 't': time_limit    = std::atoi(optarg); break;
-        case 'j': threads       = std::max(1, std::atoi(optarg)); break;
+        case 't': time_limit    = parse_int(optarg, "time limit (-t)"); break;
+        case 'j': threads       = std::max(1, parse_int(optarg, "thread count (-j)")); break;
         case 'R': add_vis       = true;    break;   // no-op: now the default
         case 'X': add_vis       = false;   break;
         case 'I': init_lb       = true;    break;
@@ -125,7 +151,12 @@ main(int argc, char** argv)
             else if (b == "maxminviolation")
               branching_rule = 3;  // argmax over pairs of min(|s|,|lambda|)
             else
-              branching_rule = 0;  // "max-product" or default
+              {
+                if (b != "max-product" && b != "default")
+                  std::cerr << "Warning: unknown -b value '" << b
+                            << "', using max-product\n";
+                branching_rule = 0;  // "max-product" or default
+              }
           }
           break;
         case 'r':
@@ -150,13 +181,17 @@ main(int argc, char** argv)
                                      complementarity_node_cuts = true; }
             else if (m == "both")  { complementarity_root_cuts = true;
                                      complementarity_node_cuts = true; }
-            // unknown value: leave defaults
+            else
+              std::cerr << "Warning: unknown -C value '" << m
+                        << "', keeping defaults\n";
           }
           break;
         case 'P': padm_mode = parse_padm_mode(optarg, padm_mode); break;
-        case 'Q': padm_penalty = std::atof(optarg); break;
+        case 'Q': padm_penalty = parse_double(optarg, "PADM penalty (-Q)"); break;
         case 's': break;  // ignore backend flag (always HiGHS)
         case 'h':
+          std::cout << usage_string << std::endl;
+          return 0;  // asking for help is not an error
         case '?':
         default:
           std::cout << usage_string << std::endl;

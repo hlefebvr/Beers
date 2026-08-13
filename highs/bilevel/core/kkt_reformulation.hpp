@@ -175,7 +175,7 @@ namespace highs::bilevel
         std::lock_guard<std::mutex> guard(mu_);
         if (k < 0 || (std::size_t)k >= best_.size())
           return std::numeric_limits<double>::infinity();
-        if (done_[k]) return best_[k];
+        if (done_[k] || stop_) return best_[k];
         done_[k] = 1;
         bool solved = false;
         const double v =
@@ -204,7 +204,7 @@ namespace highs::bilevel
         std::lock_guard<std::mutex> guard(mu_);
         if (k < 0 || (std::size_t)k >= expr_lb_.size())
           return -std::numeric_limits<double>::infinity();
-        if (expr_lb_done_[k]) return expr_lb_[k];
+        if (expr_lb_done_[k] || stop_) return expr_lb_[k];
         expr_lb_done_[k] = 1;
         bool solved = false;
         const double v =
@@ -234,7 +234,7 @@ namespace highs::bilevel
         if (k < 0 || (std::size_t)k >= u_ub_.size() ||
             (std::size_t)k >= u_idx_.size() || !dual_model_)
           return std::numeric_limits<double>::infinity();
-        if (u_ub_done_[k]) return u_ub_[k];
+        if (u_ub_done_[k] || stop_) return u_ub_[k];
         u_ub_done_[k] = 1;
         bool solved = false;
         std::vector<int> one_idx{u_idx_[k]};
@@ -267,7 +267,7 @@ namespace highs::bilevel
         if (k < 0 || (std::size_t)k >= u_lb_.size() ||
             (std::size_t)k >= u_idx_.size() || !dual_model_)
           return -std::numeric_limits<double>::infinity();
-        if (u_done_[k]) return u_lb_[k];
+        if (u_done_[k] || stop_) return u_lb_[k];
         u_done_[k] = 1;
         bool solved = false;
         std::vector<int> one_idx{u_idx_[k]};
@@ -307,7 +307,7 @@ namespace highs::bilevel
         std::lock_guard<std::mutex> guard(mu_);
         if (k < 0 || (std::size_t)k >= col_done_.size() || !dual_model_)
           return;
-        if (col_done_[k]) return;
+        if (col_done_[k] || stop_) return;
         col_done_[k] = 1;
         bool solved = false;
         double v = solveDir(dual_model_, col_idx_[k], col_val_[k],
@@ -324,7 +324,7 @@ namespace highs::bilevel
         std::lock_guard<std::mutex> guard(mu_);
         const double ninf = -std::numeric_limits<double>::infinity();
         const double pinf = std::numeric_limits<double>::infinity();
-        if (k < 0 || (std::size_t)k >= u_idx_.size() || !dual_model_)
+        if (k < 0 || (std::size_t)k >= u_idx_.size() || !dual_model_ || stop_)
           return ninf;
         // Presolved dual model: the ORIGINAL lambda column u_idx_[i] maps to an
         // affine image lambda_i = const_i + sum_k coef_ik z_k over the reduced
@@ -487,12 +487,24 @@ namespace highs::bilevel
       {
         // Fully-done links are pure queue churn (the worker would no-op
         // through the done checks); measured 66k such re-enqueues on a
-        // 42-instance sweep.  Checked BEFORE taking qmu_ so the two locks
-        // never nest.
-        if (kind == 0 ? (exprUbDone(k) && uLbDone(k) && uUbDone(k) &&
-                         exprLbDone(k))
-                      : colDone(k))
-          return;
+        // 42-instance sweep.  The done flags live under mu_, which is held
+        // across whole bound-LP solves -- an enqueue must NEVER block behind
+        // one, so probe with try_lock and skip the optimization (not the
+        // enqueue) when mu_ is busy; the worker no-ops on done items anyway.
+        {
+          std::unique_lock<std::mutex> mlock(mu_, std::try_to_lock);
+          if (mlock.owns_lock())
+            {
+              const auto flag = [](const std::vector<char>& v, HighsInt i) {
+                return i < 0 || (std::size_t)i >= v.size() || v[i] != 0;
+              };
+              const bool done =
+                  kind == 0 ? (flag(done_, k) && flag(u_done_, k) &&
+                               flag(u_ub_done_, k) && flag(expr_lb_done_, k))
+                            : flag(col_done_, k);
+              if (done) return;
+            }
+        }
         std::lock_guard<std::mutex> qguard(qmu_);
         if (stop_ || queue_.size() >= 512) return;
         const auto item = std::make_pair(kind, k);
@@ -517,6 +529,12 @@ namespace highs::bilevel
         }
         qcv_.notify_all();
         if (worker_.joinable()) worker_.join();
+        // Barrier: a synchronous refine* call through a surviving template
+        // copy may still hold mu_ and be solving on the owner's models.
+        // Taking mu_ once here guarantees it has finished before the owner
+        // (and its models) go away; later calls see stop_ and return their
+        // cached values without touching model_/dual_model_.
+        { std::lock_guard<std::mutex> guard(mu_); }
         if (std::getenv("HIGHS_SD_PROJ_STATS") && bg_items_)
           std::fprintf(stderr, "[sd-refine-bg] background items %ld\n",
                        bg_items_);
@@ -596,8 +614,10 @@ namespace highs::bilevel
           }
         else
           {
+            // accumulate (like the amap branch above) so a duplicate index in
+            // the direction sums instead of silently overwriting
             for (std::size_t t = 0; t < idx.size(); ++t)
-              if (idx[t] >= 0 && idx[t] < n) c[idx[t]] = val[t];
+              if (idx[t] >= 0 && idx[t] < n) c[idx[t]] += val[t];
           }
         m->changeColsCost(0, n - 1, c.data());
         m->changeObjectiveSense(maximize ? ObjSense::kMaximize
@@ -673,7 +693,9 @@ namespace highs::bilevel
       std::deque<std::pair<int, HighsInt>> queue_;
       std::set<std::pair<int, HighsInt>> queued_;
       std::thread worker_;
-      bool stop_ = false;
+      // atomic: written in shutdown() under qmu_, but also read by the
+      // synchronous refine* paths under mu_ as their liveness guard
+      std::atomic<bool> stop_{false};
       long bg_items_ = 0;
     };
 
@@ -1101,16 +1123,17 @@ namespace highs::bilevel
           }
         if (links.empty()) return;
 
-        auto& lp = const_cast<HighsLp&>(model_.getLp());
-        lp.bilevel_.sd_capbound.links  = links;
-        lp.bilevel_.sd_capbound.lambda =
-          (S.budget > 0) ? double(S.budget) : 1.0;
-        lp.bilevel_.sd_capbound.obj_ratio = double(zs.ratio);
-        lp.bilevel_.sd_capbound.published_num_col =
+        // through the setter (like setSdTemplate/setBilevelPrepTime), not a
+        // const_cast mutation of getLp()'s reference
+        HighsLp::HighsSdCapBoundData capbound;
+        capbound.links  = links;
+        capbound.lambda = (S.budget > 0) ? double(S.budget) : 1.0;
+        capbound.obj_ratio = double(zs.ratio);
+        capbound.published_num_col =
           HighsInt(::highs::bilevel::util::hgs_num_vars(model_));
+        model_.setSdCapBound(capbound);
         std::cout << "[sd-capbound-lazy] published " << links.size()
-                  << " links (Lambda=" << lp.bilevel_.sd_capbound.lambda
-                  << ")\n";
+                  << " links (Lambda=" << capbound.lambda << ")\n";
       }
 
       // Max-lambda OBBT LPs avoided because a closed-form bound already
@@ -1736,7 +1759,7 @@ namespace highs::bilevel
         // HighsAnalysisLevel; 128 = MIP time, 8 = solver time, 32 = NLA time).
         if (const char* a = std::getenv("HBS_MIP_TIMING"))
           ::highs::bilevel::util::hgs_set_int_option(model_, "highs_analysis_level",
-                               std::max(128, std::atoi(a)));
+                               128 | std::atoi(a));
         // Experiment hook: HBS_HIGHS_OPTS="opt=value,opt=value" sets
         // arbitrary HiGHS options (values parsed per option type).
         if (const char* o = std::getenv("HBS_HIGHS_OPTS"))
@@ -2010,7 +2033,8 @@ namespace highs::bilevel
         // back at -j 1.
         if (opts.mode != 0 && !fj_enabled_ && rounding_enabled_)
           {
-            if (padm_opts_.threads >= 2)
+            // NB: padm_opts_ is only assigned below -- read the incoming opts
+            if (opts.threads >= 2)
               std::cout << "[fj] off by default: root FJ and node bursts "
                            "(HBS_FJ=1 enables)\n";
             else
@@ -3295,6 +3319,14 @@ namespace highs::bilevel
         const Index lo = Index(nthreads - 1) * chunk;
         run_chunk(separation_model_, lo, n_ll);
         for (std::thread& th : pool) th.join();
+        // The workers die with this deque; their obj_prev_nz_idx_ entries are
+        // keyed by address and MUST go with them, or a later Highs allocated
+        // at a reused address would be treated as already-reset (first_touch
+        // false) and solve with the HPR's baked-in leader objective on top.
+        {
+          std::lock_guard<std::mutex> lock(obj_prev_nz_idx_mutex_);
+          for (Highs& w : workers) obj_prev_nz_idx_.erase(&w);
+        }
       }
 
       // Model column of link p's z, or -1 if that link has no z (empty C_i,
@@ -3664,15 +3696,15 @@ namespace highs::bilevel
       // Its coefficient b_i - vlo is a row-derived bound on max C_i x, which
       // can be far tighter than the box bound Cix_plus the classic facet uses.
       //
-      // DEFAULT OFF, deliberately.  The same substitution in the lazy
-      // separator (HIGHS_SD_COMPL_CANDS) is gated off because candidate c1 cut
-      // off the known optimum on miblp_20_20_50_0110_15_5 (-245.5 vs -285.8
-      // true) and the root cause is still open -- suspected mismatch between
-      // the assumed lambda_i*s_i = 0 and the pair/dual semantics of that
-      // row-pair reformulation.  Here the stakes are HIGHER than there: a lazy
-      // cut can be aged out or retracted, a static model row cannot, so an
-      // unsound facet removes the optimum for the whole solve.  Do not flip
-      // this default before that check is settled.
+      // DEFAULT ON since 383a4f08c (2026-08-08: 434-instance sweep, box+compl
+      // +3 solved over plain box, reproduced across four independent sweeps).
+      // NB the SAME substitution in the lazy separator (HIGHS_SD_COMPL_CANDS)
+      // remains gated off: candidate c1 there cut off the known optimum on
+      // miblp_20_20_50_0110_15_5 (-245.5 vs -285.8 true), suspected mismatch
+      // between the assumed lambda_i*s_i = 0 and the pair/dual semantics of
+      // that row-pair reformulation.  The static facets here went through the
+      // full sweep with no objective mismatch, which is the evidence the
+      // default rests on; the lazy-candidate root cause stays open.
       Count
       add_compl_oes_to(Highs& m, Index first_aux)
       {
@@ -3949,8 +3981,8 @@ namespace highs::bilevel
         return added;
       }
 
-      // 0 = off (default), 1 = all facets statically, 2 = violated only
-      // (root Kelley loop, see add_compl_oes_lazy).
+      // 0 = off, 1 = all facets statically (default since 383a4f08c),
+      // 2 = violated only (root Kelley loop, see add_compl_oes_lazy).
       static int
       r_compl_oes()
       {
@@ -4463,6 +4495,10 @@ namespace highs::bilevel
               double relax = 1.0 + 1e-4;
               if (const char* rl = std::getenv("HBS_SLATER_RELAX"))
                 relax = std::atof(rl);
+              // A factor < 1 would TIGHTEN the bound below the certified
+              // value (unsound); clamp to >= 1 so a typo or parse failure
+              // (atof -> 0) cannot cut off the optimum.
+              relax = std::max(relax, 1.0);
               bound_i *= relax;
             }
             if (apply)
@@ -4956,10 +4992,12 @@ namespace highs::bilevel
             return no_bound;
           }
         // Anything else (LOADED / INPROGRESS / OUT_OF_MEMORY) is a genuine
-        // structural problem, not just an unresolved bound -- still fatal.
-        std::cerr << "Separation LP exited with status "
-                  << IntValue(st) << "\n";
-        exit(1);
+        // structural problem, not just an unresolved bound.  Throw rather
+        // than exit(1): destructors must run (the refiner worker thread
+        // joins in its destructor) and callers/harnesses get a status.
+        throw ::highs::bilevel::util::DefaultException(
+          "KKT_REFORMULATION::optimize_over",
+          "Separation LP exited with status " + std::to_string(IntValue(st)));
       }
 
       Count vi_lp_count_ = 0;
@@ -5981,8 +6019,12 @@ namespace highs::bilevel
               break;
             if (burst_frac > Real(0))
               {
+                // heur_clock, not running_time: under HBS_DETERMINISTIC the
+                // admission budgets are tick-denominated, and a wall-clock
+                // read here would let machine speed decide whether a burst
+                // fires (and thus reshape the tree).
                 const Real bnb_left = padm_opts_.bnb_time_limit
-                  - data_out->running_time - used;
+                  - heur_clock(data_out) - used;
                 if (burst_spent + b_secs > burst_frac * bnb_left)
                   {
                     if (std::getenv("HBS_FJ_DEBUG"))

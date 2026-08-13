@@ -164,6 +164,13 @@ bool HPresolve::okSetInput(HighsLp& model_, const HighsOptions& options_,
   options = &options_;
   this->timer = timer;
 
+  // Presolve rewrites a_matrix_.value_ in place; a scale-space value cache
+  // copied in with the model would afterwards describe the PRE-reduction
+  // matrix, and applyScale would swap the stale array back in whenever a
+  // reduction preserves the nonzero count.  Invalidate up front.
+  model->scale_space_value_cache_valid_ = false;
+  model->scale_space_value_cache_.clear();
+
   if (!okResize(colLowerSource, model->num_col_, HighsInt{-1})) return false;
   if (!okResize(colUpperSource, model->num_col_, HighsInt{-1})) return false;
   if (!okResize(implColLower, model->num_col_, -kHighsInf)) return false;
@@ -1047,12 +1054,18 @@ HighsInt HPresolve::findNonzero(HighsInt row, HighsInt col) {
   return -1;
 }
 
-void HPresolve::shrinkProblem(HighsPostsolveStack& postsolve_stack) {
+HPresolve::Result HPresolve::shrinkProblem(
+    HighsPostsolveStack& postsolve_stack) {
   // Release resolved pairs before compressing indices, so that surviving
-  // partners of resolved pairs do not stay flagged as members.  Any entry
-  // left in complColFixValue afterwards belongs to a pair that the remap
-  // below drops anyway (its column is deleted), so the map can be cleared.
-  if (hasComplementarity()) dropResolvedComplementarityPairs();
+  // partners of resolved pairs do not stay flagged as members.  This must be
+  // the COMMITTING release, not the flags-only drop: a member can be fixed
+  // strictly positive by a generic reduction outside fastPresolveLoop (e.g.
+  // a forcing row firing during detectParallelRowsAndCols), and dropping
+  // that half-decided pair without forcing the partner to zero silently
+  // relaxes the model.  Any entry left in complColFixValue afterwards
+  // belongs to a pair whose column is deleted, so the map can be cleared.
+  if (hasComplementarity())
+    HPRESOLVE_CHECKED_CALL(releaseResolvedComplementarityPairs());
   complColFixValue.clear();
 
   HighsInt oldNumCol = model->num_col_;
@@ -1331,10 +1344,16 @@ void HPresolve::shrinkProblem(HighsPostsolveStack& postsolve_stack) {
     // Need to set the constraint matrix dimensions
     model->setMatrixDimensions();
   }
+  // The deleted-row verdicts are keyed by OLD row indices; the pairs they
+  // belonged to were released/dropped above, so clear rather than remap --
+  // stale entries would alias new rows and mis-key the "model may be
+  // relaxed" diagnostic in dropResolvedComplementarityPairs.
+  complRowDeletedResolved.clear();
   // Need to set the constraint matrix dimensions
   model->setMatrixDimensions();
   // Need to reset current number of deleted rows and columns in logging
   analysis_.resetNumDeleted();
+  return Result::kOk;
 }
 
 HPresolve::Result HPresolve::dominatedColumns(
@@ -1764,7 +1783,7 @@ HPresolve::Result HPresolve::prepareProbing(
   HighsDomain& domain = mipsolver->mipdata_->getDomain();
   HighsCliqueTable& cliquetable = mipsolver->mipdata_->cliquetable;
 
-  shrinkProblem(postsolve_stack);
+  HPRESOLVE_CHECKED_CALL(shrinkProblem(postsolve_stack));
 
   toCSC(model->a_matrix_.value_, model->a_matrix_.index_,
         model->a_matrix_.start_);
@@ -7182,8 +7201,8 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
   // regression only shows up together with them.  Declining a valid
   // tightening is always sound, so the guard is safe by construction.
   //
-  // HBS_COMPL_PROBE_PAIRSAFE:
-  //   2 (default) decline only on RESTART presolve rounds -- that is where
+  // HBS_COMPL_PROBE_PAIRSAFE (default 3, mechanism-based -- see below):
+  //   2 decline only on RESTART presolve rounds -- that is where
   //     the damage was measured, and the root pass has already banked its
   //     non-resolving tightenings by then;
   //   1 decline always -- also fixes the two instances but costs
@@ -7486,7 +7505,9 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
   // Commit every bound that holds under both assumptions: the union of the
   // two branch feasible sets contains all complementarity-feasible points.
   auto commitIntersection = [&]() -> Result {
-    for (const auto& [c, bA] : sideBounds) {
+    for (const auto& side_entry : sideBounds) {
+      const HighsInt c = side_entry.first;
+      const auto& bA = side_entry.second;
       if (probeEpoch[c] != epoch) continue;  // not tightened on side B
       if (colDeleted[c]) continue;
       const double newUb = std::max(bA.second, probeUb[c]);
@@ -7847,7 +7868,7 @@ HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
           numParallelRowColCalls < 5) {
         if (shrinkProblemEnabled && (numDeletedCols >= model->num_col_ / 2 ||
                                      numDeletedRows >= model->num_row_ / 2)) {
-          shrinkProblem(postsolve_stack);
+          HPRESOLVE_CHECKED_CALL(shrinkProblem(postsolve_stack));
 
           toCSC(model->a_matrix_.value_, model->a_matrix_.index_,
                 model->a_matrix_.start_);
@@ -7927,7 +7948,7 @@ HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
       if (!dependentEquationsCalled) {
         if (shrinkProblemEnabled && (numDeletedCols >= model->num_col_ / 2 ||
                                      numDeletedRows >= model->num_row_ / 2)) {
-          shrinkProblem(postsolve_stack);
+          HPRESOLVE_CHECKED_CALL(shrinkProblem(postsolve_stack));
 
           toCSC(model->a_matrix_.value_, model->a_matrix_.index_,
                 model->a_matrix_.start_);
@@ -8299,7 +8320,19 @@ HighsModelStatus HPresolve::run(HighsPostsolveStack& postsolve_stack) {
   }
   reportReductions();
 
-  shrinkProblem(postsolve_stack);
+  // The committing release inside shrinkProblem can detect (primal)
+  // infeasibility -- handle it like the presolve() statuses above.
+  switch (shrinkProblem(postsolve_stack)) {
+    case Result::kStopped:
+    case Result::kOk:
+      break;
+    case Result::kPrimalInfeasible:
+      presolve_status_ = HighsPresolveStatus::kInfeasible;
+      return HighsModelStatus::kInfeasible;
+    case Result::kDualInfeasible:
+      presolve_status_ = HighsPresolveStatus::kUnboundedOrInfeasible;
+      return HighsModelStatus::kUnboundedOrInfeasible;
+  }
 
   if (mipsolver != nullptr) {
     mipsolver->mipdata_->cliquetable.setPresolveFlag(false);

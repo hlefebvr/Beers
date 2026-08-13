@@ -43,6 +43,7 @@
 #include <Highs.h>
 
 #include <bilevel/data/mip_solver_exit_codes.hpp>
+#include <bilevel/data/pbc.hpp>
 #include <bilevel/data/highs_model_ops.hpp>
 #include "bilevel/core/det_effort.hpp"
 
@@ -371,16 +372,26 @@ namespace highs::bilevel
             }
           last_key_.push_back('|');
 
-          // row pairs need the row activities at the point
+          // row pairs need the row activities at the point.  The walk below
+          // indexes a_matrix_ COLUMN-wise; the incumbent model stays colwise
+          // today, but a silent format flip would misindex every activity,
+          // so fail loudly instead.  Skipped entirely when there are no row
+          // pairs: decode_key() advertises itself as cheap and is called per
+          // node trigger, and this O(nnz) pass was its dominant cost.
           const HighsLp& lp = src_.getLp();
-          std::vector<Real> act(lp.num_row_, Real(0));
-          for (Index j = 0; j < lp.num_col_; ++j)
+          std::vector<Real> act;
+          if (!row_pairs_.empty())
             {
-              const Real xj = point[j];
-              if (xj == Real(0)) continue;
-              for (HighsInt e = lp.a_matrix_.start_[j];
-                   e < lp.a_matrix_.start_[j + 1]; ++e)
-                act[lp.a_matrix_.index_[e]] += lp.a_matrix_.value_[e] * xj;
+              require(lp.a_matrix_.isColwise());
+              act.assign(lp.num_row_, Real(0));
+              for (Index j = 0; j < lp.num_col_; ++j)
+                {
+                  const Real xj = point[j];
+                  if (xj == Real(0)) continue;
+                  for (HighsInt e = lp.a_matrix_.start_[j];
+                       e < lp.a_matrix_.start_[j + 1]; ++e)
+                    act[lp.a_matrix_.index_[e]] += lp.a_matrix_.value_[e] * xj;
+                }
             }
           for (const auto& p : row_pairs_)
             {

@@ -134,7 +134,11 @@ namespace highs::bilevel
           for (Index j = 0; j < data_.ll_num_primal_vars; ++j)
             best_primal_[data_.ul_num_primal_vars + j] = best_foll[j];
 
-          extract_duals(best_leader);
+          // The dual re-solve must come back clean: on a failed or infeasible
+          // re-solve getSolution() would hold the LAST sweep candidate's LP,
+          // and the packaged duals would be inconsistent with best_primal_.
+          // Better no candidate than one that wastes the single injection.
+          if (!extract_duals(best_leader)) return false;
           return true;
         }
 
@@ -243,8 +247,14 @@ namespace highs::bilevel
                       leader[c] = target;
                       std::vector<Real> f;
                       Real F;
+                      // Without a feasible incumbent, accept the FIRST feasible
+                      // candidate (move_c still unset) and from then on require
+                      // strict improvement over it -- otherwise every feasible
+                      // candidate would overwrite the move and the sweep would
+                      // keep the last one found, not the best.
                       if (solve_follower(leader, f, F, feas) && feas &&
-                          (!have_feasible || F < move_F - eps))
+                          ((!have_feasible && move_c == Index(-1)) ||
+                           F < move_F - eps))
                         {
                           move_F = F;
                           move_c = c;
@@ -404,13 +414,14 @@ namespace highs::bilevel
 
         // follower LP duals for the best leader, in KKT injection order:
         // [ ll-row duals | ll-lb-bound duals | ll-ub-bound duals ]
-        void
+        // Returns false when the re-solve does not come back feasible.
+        bool
         extract_duals(const std::vector<Real>& leader)
         {
           std::vector<Real> f;
           Real F;
           bool feas;
-          solve_follower(leader, f, F, feas);
+          if (!solve_follower(leader, f, F, feas) || !feas) return false;
 
           const HighsSolution& sol = (*foll_).getSolution();
           const Index n_duals = data_.ll_num_primal_constraints
@@ -441,6 +452,7 @@ namespace highs::bilevel
                 ? Real(sol.col_dual[v]) : Real(0);
               best_duals_[off + p] = std::max(Real(0), -rc);
             }
+          return true;
         }
 
         struct ULRow
