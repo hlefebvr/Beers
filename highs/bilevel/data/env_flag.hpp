@@ -46,13 +46,21 @@ namespace highs::bilevel::util
     return !hbs_env_value_off(name, v);
   }
 
-  /// Integer knob (modes etc.).  A non-numeric value warns and keeps the
-  /// default rather than silently becoming 0 (atoi's behaviour), which for
-  /// a default-on mode knob would DISABLE the feature on "HBS_X=on".
+  /// Integer knob (modes etc.).  Off-words (off/false/no) mean 0 -- scripts
+  /// that used "HBS_X=off" under the old atoi parsing keep disabling the
+  /// feature.  On-words mean the default (mode) value.  Any other
+  /// non-numeric value warns and keeps the default rather than silently
+  /// becoming 0, which for a default-on mode knob would DISABLE the feature
+  /// on "HBS_X=on".
   inline int hbs_env_int(const char* name, int default_value)
   {
     const char* v = std::getenv(name);
     if (!v) return default_value;
+    std::string s(v);
+    std::transform(s.begin(), s.end(), s.begin(),
+                   [](unsigned char c) { return (char)std::tolower(c); });
+    if (s == "off" || s == "false" || s == "no") return 0;
+    if (s == "on" || s == "true" || s == "yes") return default_value;
     char* end = nullptr;
     const long n = std::strtol(v, &end, 10);
     if (end == v || *end != '\0')

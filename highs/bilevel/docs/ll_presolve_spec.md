@@ -211,3 +211,151 @@ component-guard concern arises.
   zero incremental coverage; do not build until an instance family demands it.
 - Structural `InstanceData` shrinking + bilevel postsolve: only worth it if
   bound-pinning is ever shown to leave measurable performance on the table.
+
+---
+
+# Migrated from source comments (2026-08-14)
+
+# Staged: lower-level presolve (from source comments)
+
+## Component overview as run by the solver (from solver.hpp, class header)
+
+Before the KKT reformulation is built, a follower-only presolve (LLPresolve,
+highs/bilevel/core/ll_presolve.hpp) reduces the bilevel instance:
+
+- C1.a duality fixing: a follower variable whose (maximize-convention)
+  objective coefficient strictly prefers one bound while all of its '<='-form
+  LL row coefficients make that move feasibility-safe sits at that bound at
+  EVERY follower optimum, for every leader decision -- its bounds are pinned
+  (lb = ub) and both of its bound pairs are skipped. Zero-coefficient
+  variables are never fixed (optimistic tie: the leader may prefer a
+  non-bound optimum).
+- C1.b fixpoint interval FBBT over the LL rows (scratch boxes only): dead
+  rows (never binding -> lambda := 0, row pair skipped), forced rows (always
+  binding -> sense flipped to '=', free dual, no pair), and bound releases (a
+  follower bound that can never be active -> its mu := 0, bound pair skipped;
+  the bound itself is NOT moved).
+- C1.c elastic chain: interval FBBT on the KKT stationarity system with the
+  C1.b releases applied; a lambda pinned to a positive value means its row
+  binds at every KKT point (sense flipped to '='), a lambda pinned at 0 is
+  treated like a dead row.
+- C3 lambda-ub FBBT: after the dual columns exist, the same stationarity FBBT
+  derives finite lambda/mu upper bounds that are committed onto the KKT model
+  (master-valid implied bounds; they feed the McCormick/OBBT/SD/Balas
+  machinery -- "the interdiction lever is finite lambda bounds").
+
+Env gates: HBS_LL_PRESOLVE (master, default on; "off"/"0" disables),
+sub-gates HBS_LL_DUALITY_FIX / HBS_LL_DEADROWS / HBS_LL_ELASTIC, and
+HBS_LAMBDA_FBBT for C3 (independent of the master gate, default on). A stats
+block ("Lower-level presolve") is printed next to the "Bilevel structure"
+report after build_model().
+
+## MAX-convention code witnesses (from ll_presolve.hpp, file header)
+
+The follower objective `data.dl` is stored in MAXIMIZE convention. Two
+independent witnesses in the code base:
+
+- InstanceLoader::cl_dl() stores dl = -1 * ll_obj_sense * coeff with
+  ll_obj_sense == 1 meaning the aux file MINIMIZES -- i.e. an aux-min
+  objective arrives NEGATED; and
+- ModelBuilder::lower_level() sets the LL model to hgs_maximize().
+
+## C3 rationale (from ll_presolve.hpp, lambda_fbbt_commit())
+
+The C3 FBBT is seeded from the KKT model's CURRENT dual column bounds (so it
+sees the C1 zeroings and the equality rows' free lambdas). The derived
+bounds are master-valid facts: any KKT point's dual block satisfies
+stationarity + the dual sign constraints, and the derived bounds are interval
+consequences of exactly those -- committing an implied bound never changes
+the feasible set, but it feeds the McCormick / OBBT / SD / Balas machinery.
+
+## Fixed-side mu clamp bug (fast0507/vpphard) (from ll_presolve.hpp, lambda_fbbt_commit())
+
+Do NOT clamp the FIXED-side bound dual of a duality-fixed variable. C1.a
+pins y_j at one bound and apply_dual_side deliberately leaves that side's mu
+free-ranged [0, inf): stationarity row (*) becomes
+mu_fixed = d_j - sum_i D_ij lambda_i, and that mu is the ONLY term left to
+absorb the follower reduced cost (the opposite-side mu is zeroed). When
+every LL row incident to y_j is dead (lambda_i := 0) the stationarity FBBT
+pins mu_fixed to exactly d_j and C3 would commit mu_fixed <= d_j. The commit
+is *redundant* (stationarity + the committed lambda := 0 already force
+mu_fixed = d_j, so no branching lever is lost by skipping it), but NOT
+inert: turning that free dual into a finite-ub column flips it from "kept
+free" to "clamped" in the downstream complementarity presolve / node
+strong-duality handling, which then reports feasible nodes as Infeasible
+(the fast0507_0_100 / vpphard_50_50 bug -- the interaction of C1.a duality
+fixing and C1.b dead rows, surfaced through C3). Skipping the fixed side
+keeps every sound reduction (dead-row lambda := 0, opposite-side mu := 0,
+and all non-fixed-side C3 bounds still commit) while honoring
+apply_dual_side's free-mu invariant.
+
+## Tolerance provenance (from ll_presolve.hpp, constants)
+
+- kObjEps kept at 1e-7 (not 1e-9) so a file-level rounding artifact of an
+  intended zero cannot silently violate the optimism catch (review finding 4).
+- kCertEps = 1e-6 also matches the certificate-ceiling prototype
+  (scripts/ll_presolve_sweep_prototype.py, EPS = 1e-6); kImprEps is
+  prototype parity.
+- The kDivEps division guard was review finding 3.
+
+## C1.b fixpoint necessity + regime-1 proof (from ll_presolve.hpp, fbbt_rows_and_bounds())
+
+The model's follower bounds are never tightened because a derived y-bound
+would change follower data consumed by greedy / fathoming / PADM -- the
+scratch bounds serve purely as certificates.
+
+The fixpoint is essential: single-round interval arithmetic provably misses
+the general* reductions (dense-row activities become finite only after y-ubs
+propagate in).
+
+Regime-1 soundness of using OTHER LL rows in a certificate: a dead/forced/
+release fact must hold at every FOLLOWER-FEASIBLE point, and
+follower-feasible points satisfy all LL rows simultaneously. Using
+C1.a-pinned boxes is sound compositionally: the deductions then hold on the
+pinned model, which is the model actually solved (and the pinning itself
+preserved the follower optimal set).
+
+## C1.c flip-verification argument (from ll_presolve.hpp, elastic_chain())
+
+The C1.b results (released mu := 0, dead lambda := 0, fixed vars'
+opposite-side mu := 0) all become COMMITTED model facts in apply_dual_side,
+so they are valid FBBT inputs regardless of what else changes. A positive
+pin flips the row to '=': the flipped model's feasible set only keeps points
+every KKT point satisfies anyway.
+
+FLIP VERIFICATION (soundness subtlety beyond the spec's letter): a pin
+derived WITH lambda_r's own sign constraint might not survive the flip,
+because the flipped model's lambda_r is FREE -- a "flipped-KKT" point could
+then carry lambda_r < 0, which does NOT certify follower optimality over the
+ORIGINAL (larger) '<=' feasible set. So flip candidates are re-verified with
+ALL candidates' lambdas relaxed to free; candidates whose pin does not
+survive are dropped (monotone shrink, terminates). The 0-pins and any pin
+VALUES reported are taken from the FINAL verification run for the same
+reason. (Forced rows from C1.b need no such check: there the '<=' and '='
+feasible sets coincide, so any dual sign is certified.)
+# ll_presolve_spec narrative moved from core presolve source comments
+
+## Complementarity bound tightening: history and motivating instances (from highs/presolve/HPresolve.cpp, complementarityBoundTighten)
+
+Certificate freshness history: the original soft-bound Phase 2 fixed the
+complementary side from implColLower and measurably produced spurious
+infeasibility; the freshly computed hard-bound certificate is its sound
+replacement.
+
+The chained fixpoint propagation (every fixing shrinks a hard bound, which
+strengthens the residual bounds of the remaining pairs) is what an SOS-aware
+presolve does when it "eliminates redundant SOS constraints" wholesale, and
+releasing a resolved pair is the complementarity analogue of eliminating a
+redundant SOS1 constraint.
+
+Scratch-fixpoint upgrade (spec component C2), motivation: one-level residuals
+over hard bounds miss every fact that needs two hops of propagation through a
+*member* column, because member implied bounds are never recorded (the guard
+in changeImplColLower/Upper) and member hard bounds only move when a pair rule
+commits.  The general* KKT models are the motivating class: the 'inter' rows
+imply finite y-upper bounds, and only with those do the dense follower rows
+become provably non-binding / the y-lower bounds provably positive.
+Soundness argument: scratch bounds are derived from the row system + hard
+bounds by interval arithmetic only, hence valid inequalities for every
+feasible point of the relaxation (a fortiori of the complementarity problem);
+the deductions COMMITTED are exactly the pre-existing ones.

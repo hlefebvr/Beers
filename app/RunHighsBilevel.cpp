@@ -58,10 +58,9 @@ main(int argc, char** argv)
 
   std::string instance_path = "";
   int         time_limit    = 3600;
-  // The static SD block (-R) is the DEFAULT since 2026-08-08: measured
-  // +5 solved and ~1.3x faster than the lazy separator over 434 curated
-  // instances at 300s. -R is kept as an accepted no-op for old scripts;
+  // The static SD block (-R) is the DEFAULT; -R stays an accepted no-op,
   // --no-initial-vis (-X) opts back out to the lazy path.
+  // (measurements: docs/solver_options.md)
   bool        add_vis       = true;
   bool        init_lb       = false;
   bool        first_mc_only = false;
@@ -74,11 +73,8 @@ main(int argc, char** argv)
   bool        complementarity_root_cuts = false;
   bool        complementarity_node_cuts = true;
   // PADM root heuristic: 0=off, 1=first feasible, 2=partial minimum,
-  // 3=objective-cut improvement rounds (default: mode-1 points are barely
-  // feasible and rarely prune; mode 2 lands within a few percent of the
-  // optimum for ~2 extra ADM iterations; mode 3's rounds re-solve off warm
-  // bases and get within a fraction of a percent at the same wall cost --
-  // see the sweeps in the padm-root commits)
+  // 3=objective-cut improvement rounds (default).
+  // (mode sweeps: docs/heuristics.md)
   int         padm_mode = 3;
   double      padm_penalty = 0.0;  // 0 = scale-aware default
   bool        padm_ipm_init = false;
@@ -249,9 +245,7 @@ main(int argc, char** argv)
         .padm_node_min_depth(padm_node_min_depth)
         .threads(threads);
 
-      // Banner BEFORE the instance load: parsing a large MPS/aux pair can
-      // take minutes, and until this printed a big instance was
-      // indistinguishable from a hang (no output, then SIGKILL).
+      // Banner BEFORE the instance load (see print_config_banner).
       Solver::print_config_banner(options, relaxation);
       std::cout << std::flush;
 
@@ -278,14 +272,10 @@ main(int argc, char** argv)
 
       Solver solver(problem);
       solver.solve(options);
-      // Correctness verification (min-based, column- AND row-based pairs,
-      // plus a product-based cross-check) now happens inside the native
-      // MIP solver itself -- see HighsMipSolver::cleanupSolve and the
-      // "compl. viol." / product-violation lines in its Solution status
-      // report. The wrapper's own guardrail used to duplicate a WEAKER
-      // version of that check (product-only, and blind to row-based
-      // pairs via compl_pairs() -- compl_row_pairs_ was never exposed
-      // here at all), so it is removed rather than kept in parallel.
+      // Correctness verification happens inside the native MIP solver
+      // (HighsMipSolver::cleanupSolve, "compl. viol." lines); the wrapper's
+      // former, weaker duplicate check was removed.
+      // (history: docs/misc.md)
     }
   catch (const highs::bilevel::util::DefaultException& e)
     {

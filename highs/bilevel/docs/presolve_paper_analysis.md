@@ -632,3 +632,57 @@ HPR must not be used to presolve the original problem.
 *Prepared as a companion to `docs/intersection_cuts.md`. Sign conventions in this document are stated
 for our `Cx + Dy ≤ b` lower-level convention wherever they drive code; the paper's original `Dy ≥ b−Cx`
 statements are preserved in §9 for traceability.*
+
+---
+
+# Migrated from source comments (2026-08-14)
+
+# Staged: presolve paper analysis (from source comments)
+
+## Pure-leader column prevalence (from ul_presolve.hpp, file header)
+
+Measured prevalence of pure-leader columns on the curated set: ~28% of
+instances carry pure-leader columns, ~18% are >=50% pure-leader (e.g. the
+MIPLIB-split family, atlanta-ip_50_50 at 91%).
+# presolve_paper_analysis narrative moved from core presolve source comments
+
+## Pair-safe probing guard: OR30 catastrophe and mode history (from highs/presolve/HPresolve.cpp, complementarityProbing)
+
+commitIntersection may pin a complementarity MEMBER at zero.  That RESOLVES
+the pair: releaseResolvedComplementarityPairs drops it, both members lose
+colComplMember protection, and the generic reductions then substitute away the
+KKT rows they live in.
+
+The deduction itself is sound -- it is the union of the two probe branches,
+and it does not cut off the optimum (verified on OR30x100-0.75_4.dat-0 and
+OR30x250-0.75_2.dat-50: after every restart presolve the model still admits
+the known optimum; no bound, row or pair is violated).  It is nevertheless
+catastrophic there.  With the derived lambda upper bounds in place
+(derive_and_apply_lambda_bounds, default on) the FIRST RESTART presolve
+resolves 100 of the 200 column pairs; the model goes 600 -> 400 cols /
+330 -> 230 rows / 300 -> 200 pairs, and the search then makes no progress at
+all:
+
+    OR30x100  dual 2193 after 1.45M nodes / 300s   vs  optimal, 2441 nodes, 0.7s
+    OR30x250  dual  745 after  834k nodes / 300s   vs  optimal, 12288 nodes, 7.4s
+
+(the "vs" column is the guard on).  Without the lambda bounds probing resolves
+nothing here and the instances solve, which is why the regression only shows
+up together with them.  Declining a valid tightening is always sound, so the
+guard is safe by construction.
+
+Mode history (HBS_COMPL_PROBE_PAIRSAFE):
+
+- 2 = decline only on RESTART presolve rounds -- that is where the damage was
+  measured, and the root pass has already banked its non-resolving
+  tightenings by then;
+- 1 = decline always -- also fixes the two instances but costs
+  weish10.dat-100 30960 -> 74138 nodes, hence not the default;
+- 0 = old behaviour.
+- 3 (default, mechanism-based, round-independent): decline a zero pin on a
+  member whose CURRENT upper bound is already FINITE.  Measured root cause:
+  what hurts is not the pin's strength but that ub=0 KILLS the pair -- it is
+  satisfied at every LP point, so it is never branched on and never yields a
+  complementarity cut again.  A member still carrying +inf is exempt: pinning
+  it is a genuine strengthening (weish10's single beneficial pin is exactly
+  that case, and mode 1 loses it).

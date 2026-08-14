@@ -3,27 +3,17 @@
 /// @brief  ONE place that answers "what is the tightest CERTIFIED upper bound
 ///         on lambda_r, valid over the whole branch-and-bound tree?".
 ///
-///         Before this header the two derivations lived apart: the closed form
-///         (lambda_bound_derivation.hpp) returned a bespoke `Result{bound[]}`
-///         and was consumed by derive_and_apply_lambda_bounds(); the structural
-///         providers (dual_bound_provider.hpp) spoke `DualBoundProvider` and
-///         were consumed only inside enable_sd_exact_mode(). They establish a
-///         bound by different means but DELIVER THE SAME CONTRACT -- "some
-///         optimal follower dual satisfies lambda_r <= M for every leader
-///         assignment in the box" -- so they belong behind one interface, and
-///         combining them is just a min.
+///         The closed form (lambda_bound_derivation.hpp) and the structural
+///         providers (dual_bound_provider.hpp) deliver the SAME CONTRACT --
+///         "some optimal follower dual satisfies lambda_r <= M for every
+///         leader assignment in the box" -- so combining them is just a min.
 ///
-///         MANDATORY vs DISCRETIONARY. HBS_LAMBDA_DERIVED governs a genuine
-///         two-sided trade (see highs/bilevel/docs/lambda_bound_tightening.md:
-///         on the 434-instance paired study, bounds ON solved 304 vs OFF 309),
-///         so it is DISCRETIONARY -- but only where live complementarity pairs
-///         exist. Where the structural certificate chain fires, sd_exact
-///         binarizes the leader and McCormicks lambda*x with M as the big-M
-///         COEFFICIENT: a looser M there is strictly worse and has no harm
-///         channel, because add_complementarity_pairs() returns early on
-///         sd_exact_mode_ and leaves compl_pairs_ empty. So on those instances
-///         the closed form is MANDATORY and the flag must not suppress it.
-///         KktReformulation::sd_exact_gates_pass() implements that override.
+///         MANDATORY vs DISCRETIONARY. HBS_LAMBDA_DERIVED is a measured
+///         two-sided trade, so DISCRETIONARY -- but only where live
+///         complementarity pairs exist.  Where sd_exact fires, M is a big-M
+///         COEFFICIENT with no harm channel, so the closed form is MANDATORY
+///         and the flag must not suppress it (sd_exact_gates_pass()).
+///         (history + measurements: docs/lambda_bound_tightening.md)
 ///
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
@@ -77,22 +67,16 @@ namespace highs::bilevel
     // The single entry point. Sources are registered as they become
     // certified; ub() takes the min over every source that certifies a
     // bound for the row, and returns -1 ("no bound") when none does.
+    // Registration order is irrelevant (min is commutative).
     //
     // TIGHTEN-ONLY BY CONSTRUCTION: the min over the sources is no looser
-    // than any one of them, so a caller that only ever lowers a column ub
-    // can never loosen anything.
+    // than any one of them.
     //
-    // VALIDITY IS THE SOURCE'S CLAIM, NOT THIS CLASS'S. Do not read the
-    // above as "every registered bound is globally valid over the tree" --
-    // CapacityBoundProvider is documented OPTIMALITY-VALID, NOT GLOBALLY
-    // VALID (dual_bound_provider.hpp), and it registers here whenever
-    // HBS_SD_CAPBOUND is set. A consumer that needs a bound valid at every
-    // bilevel-feasible point (not merely at some optimal one) must qualify
-    // the sources itself; this class only combines what it is given.
-    // Registration order is irrelevant (min is commutative), which is what
-    // lets the closed form register during build_model() and a structural
-    // provider register later inside enable_sd_exact_mode() without any
-    // ordering contract between them.
+    // VALIDITY IS THE SOURCE'S CLAIM, NOT THIS CLASS'S: e.g.
+    // CapacityBoundProvider is OPTIMALITY-VALID, NOT GLOBALLY VALID
+    // (dual_bound_provider.hpp).  A consumer that needs a bound valid at
+    // every bilevel-feasible point must qualify the sources itself; this
+    // class only combines what it is given.
     // -------------------------------------------------------------------
     class LambdaBoundOracle
     {

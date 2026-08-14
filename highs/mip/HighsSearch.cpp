@@ -1690,29 +1690,17 @@ HighsSearch::NodeResult HighsSearch::branch() {
         if (!pairval.valid || pairval.violation <= mipsolver.mipdata_->feastol)
           continue;
         // ... and only if its primal-tight child would actually tighten the
-        // local domain.  With the clamp above this is belt and braces -- a
-        // violated pair provably has a strictly tightening child, since the
-        // residual is measured from a point inside the node -- but it is kept
-        // for the one case the clamp does not cover: a column pair whose
-        // primal side has a NEGATIVE lower bound, where |value| > feastol can
-        // hold at a value the `col_upper = 0` child does not exclude.  (Such a
-        // pair is malformed anyway: that child expresses "s = 0" only for a
-        // nonnegative s.)  It also keeps any future branching decision shape
-        // from silently reintroducing the loop below.
-        //
-        // What the loop was: HighsDomain::changeBound ACCEPTS a non-tightening
-        // bound when the reason is kBranching, so a child that changes nothing
-        // still lands on the domain stack and dive() reads it as progress.
-        // Measured on general20-20-10-20-20-4 with the product links
-        // registered: row 21 pinned to [1.53125, 1.53125], node LP
-        // kUnscaledDualFeasible returning row activity -0.5038696832, so the
-        // pair looked violated against the MODEL bounds and the same pin was
-        // re-issued at every depth from 312 to >295,000.
+        // local domain.  CONTRACT: without this guard a non-tightening child
+        // still lands on the domain stack (changeBound accepts it for reason
+        // kBranching) and dive() reads it as progress -- an infinite no-op
+        // dive.  Also covers the one case the clamp above does not: a column
+        // pair whose primal side has a NEGATIVE lower bound.
+        // (hang history + measurements: docs/propagation_hardening.md)
         //
         // Indexing localdom directly is safe: a `valid` pair value has already
         // established `primal_col < colvalue.size()` and `row + 1 <
         // ARstart_.size()`, and HighsDomain's bound arrays are copies of the
-        // model's (HighsDomain.cpp:71-80), so they are exactly numCol / numRow.
+        // model's, so they are exactly numCol / numRow.
         if (pairval.is_row) {
           assert(pairval.row < (HighsInt)localdom.row_lower_.size());
           assert(pairval.row < (HighsInt)localdom.row_upper_.size());
@@ -1776,62 +1764,16 @@ HighsSearch::NodeResult HighsSearch::branch() {
         }
       }
       if (lc_rank && !lc_cands.empty()) {
-        // Two ranking modes over the raw survivors
-        // (HBS_LAMBDA_CLEANUP_RANK).  Two independent choices sit behind
-        // them: which pairs may WIN (all, or only those whose cleaned dual
-        // stays positive), and which dual enters the SCORE (raw, or cleaned).
-        //   product (DEFAULT): no filter, score with the CLEANED dual, which
-        //     replaces the arbitrary vertex value in the score.
-        //   veto (HBS_LAMBDA_CLEANUP_RANK=veto): filter on the cleaned dual,
-        //     score with the RAW one.  Branch on the most-violated pair, but
-        //     only among the ones stationarity actually forces (load-bearing)
-        //     -- the property the incremental root basis lineage selects for
-        //     implicitly.
-        //
-        // MEASURED, 434 curated instances, -t 300 (see also the older 10-seed
-        // paired sweep whose interKP-1/interKP-2/general20-4 regressions no
-        // longer reproduce -- it predates the bound-pairs merge).
-        //
-        // Under the DEFAULT uniform weights product beats veto on every
-        // metric with NO flips in either direction: geomean 0.965, shifted
-        // geomean (+10) 0.959, 15% fewer nodes, 66 faster / 40 slower, both
-        // at 328 solved.  That is what makes it defaultable.
-        //
-        // Under the OLD gap weights it was a wash and NOT safe to default:
-        // 3.5-4.3% faster on the geomeans with 11% fewer nodes, but at EQUAL
-        // solved count (327 each), because its one win (mod010-0.500000, 257s
-        // of a 300s budget) was paid for by one decisive loss --
-        // biella1_0_100, which veto closes in 479 nodes / 33.7s and product
-        // did not close in 300s / 16295 nodes, never finding a primal
-        // solution at all.  Verified a rank effect and not a build artifact:
-        // veto solved it identically on the pre-fix and post-fix binaries
-        // (479 nodes, 33.70s vs 33.76s).  Uniform weights remove that loss.
-        //
-        // Why it failed there: scoring with the cleaned dual discards the
-        // violation magnitude that says how badly a pair is violated at the
-        // CURRENT point, so the pick is driven by cleanup output instead.
-        // Measured on that instance, product overrides the raw pick at 98.1%
-        // of nodes (picks-changed 15299 of 15591 calls) against veto's 12.1%
-        // (58 of 478), while the cleanup zeroes 54.5% of duals vs 2.8% -- the
-        // zeroed pairs' scores collapse to ~0 and the argmax turns arbitrary.
-        // Cleanup then costs 67.2s of the 300s budget, against veto's 1.15s.
-        //
-        // DEAD END, do not re-try: a third "guarded" mode -- product's score
-        // with veto's positivity filter -- was implemented and measured on the
-        // theory that product was promoting pairs the cleanup had zeroed.  It
-        // was not.  Guarded is IDENTICAL to product on biella1_0_100 (16319
-        // nodes, 15610 calls, 15312 picks-changed, every digit matching) and on
-        // interdiction45-1 / general20-20-10-20-20-4 / 2AP05-1 /
-        // weish10.dat-100, differing only marginally on enigma-0.500000
-        // (53697 -> 52620 nodes) and mod010-0.500000 (14200 -> 14225).  The
-        // filter essentially never binds, because product's picks DO have a
-        // positive cleaned dual -- it just orders them badly.  The win and the
-        // blowup share one cause, the cleaned dual in the score, and no
-        // admissibility filter separates them.
-        //
-        // Either way, if the cleanup zeroed every candidate's dual the
-        // modified products are all ~0 / the veto set is empty and would pick
-        // an arbitrary tie, so the raw pick above stands.
+        // Two ranking modes over the raw survivors (HBS_LAMBDA_CLEANUP_RANK):
+        //   product (DEFAULT): no filter, score with the CLEANED dual.
+        //   veto: filter on the cleaned dual, score with the RAW one --
+        //     branch only among pairs stationarity actually forces.
+        // Product is the measured default (434-instance sweep, uniform
+        // weights: beats veto on every metric, no flips).  A third "guarded"
+        // mode (product score + veto filter) is a measured DEAD END.
+        // If the cleanup zeroed every candidate's dual, the modified products
+        // are all ~0 / the veto set is empty, so the raw pick above stands.
+        // (full measurements + dead-end analysis: docs/lambda_cleanup.md)
         static const bool lc_veto = [] {
           const char* p = std::getenv("HBS_LAMBDA_CLEANUP_RANK");
           return p != nullptr && std::strcmp(p, "veto") == 0;
@@ -1857,15 +1799,12 @@ HighsSearch::NodeResult HighsSearch::branch() {
                                    ? (!best_is_row || pv.row != best_row)
                                    : (best_is_row || pv.primal_col != best_s);
           if (changed) ++lc.picks_changed_;
-          // Commit the cleaned winner with the same assignments the raw loop
-          // makes -- EVERY per-winner field, including the bound-aware pin
-          // (col_boundtype/col_boundval): committing a different column with
-          // the raw winner's pin branches the wrong bound spec, which makes
-          // no-op children (observed as an openNodesToQueue spin) or an
-          // unsound wrong-side pin.  Branching points stay the RAW clamped
-          // values: they feed pseudocost observations, which must describe
-          // the node the child was actually cut from -- only the RANKING
-          // used cleaned duals.
+          // CONTRACT: commit the cleaned winner with EVERY per-winner field
+          // the raw loop assigns, including the bound-aware pin
+          // (col_boundtype/col_boundval) -- a mismatched pin is a wrong bound
+          // spec (no-op children or an unsound wrong-side pin).  Branching
+          // points stay the RAW clamped values: only the RANKING used cleaned
+          // duals. (rationale: docs/lambda_cleanup.md)
           best_lam = pv.dual_col;
           best_is_row = pv.is_row;
           best_dual_point = pv.dual;
@@ -1876,17 +1815,10 @@ HighsSearch::NodeResult HighsSearch::branch() {
             best_row_point = pv.row_activity;
           } else {
             best_s = pv.primal_col;
-            // The branching POINT is the column VALUE, not the residual --
-            // pseudocost deltas are boundval - point, so the raw loop above
-            // stores col_value here for exactly this reason.  They coincide
-            // only for the historic at_upper=false, bound_val=0 encoding;
-            // every bound pair with a finite ub is at_upper=true with
-            // bound_val=ub, where primal = ub - col_value.  Storing the
-            // residual there fed every pseudocost observation of a
-            // cleanup-overridden pick the wrong delta (and mis-tested the
-            // "branching_point != boundval" skip gate).  Same class as the
-            // pin fix in 41bc605d3, which synced col_boundval/col_boundtype
-            // after the bound-pairs merge and missed col_value.
+            // CONTRACT: the branching POINT is the column VALUE, not the
+            // residual -- pseudocost deltas are boundval - point.  They
+            // coincide only for the historic at_upper=false, bound_val=0
+            // encoding. (bug history: docs/lambda_cleanup.md)
             best_primal_point = pv.col_value;
             best_col_boundval = pv.col_boundval;
             best_col_boundtype = pv.col_boundtype;
@@ -2392,13 +2324,11 @@ bool HighsSearch::backtrackUntilDepth(HighsInt targetDepth) {
       currnode.branchingdecision.boundval == currnode.branching_point;
   const bool complFlip = currnode.compl_sibling_col != -1;
   if (complFlip) {
-    // Complementarity branch: the second child fixes the sibling (dual)
-    // variable -- NEVER the integer-complement flip below, which would turn
-    // the disjunction (s = 0 OR lambda = 0) into (s <= 0 OR s >= 1) on a
+    // CONTRACT: the second child of a complementarity branch fixes the
+    // sibling (dual) variable -- NEVER the integer-complement flip below,
+    // which would turn (s = 0 OR lambda = 0) into (s <= 0 OR s >= 1) on a
     // continuous column and silently lose every solution with s in (0,1).
-    // The other two backtrack variants had this handling; its omission here
-    // made whole feasible regions disappear and produced spurious
-    // Infeasible results (e.g. general20-20-10-20-20-4).
+    // (bug history: docs/propagation_hardening.md)
     currnode.branchingdecision.column = currnode.compl_sibling_col;
     currnode.branchingdecision.boundtype = HighsBoundType::kUpper;
     currnode.branchingdecision.boundval = 0.0;

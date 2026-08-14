@@ -1143,9 +1143,9 @@ HighsStatus HEkk::solve(const bool force_phase2) {
   if (model_status_ == HighsModelStatus::kOptimal)
     return returnFromEkkSolve(HighsStatus::kOk);
 
-  // Dense small-LP warm-restart kernel. STEP 2 shadow (HBS_DENSE_KERNEL):
+  // Dense small-LP warm-restart kernel. Shadow mode (HBS_DENSE_KERNEL):
   // compute on scratch, stash, ALWAYS bail, compare to the full solve afterward.
-  // STEP 4 commit (HBS_DENSE_KERNEL_COMMIT): on a kernel SUCCESS write the result
+  // Commit mode (HBS_DENSE_KERNEL_COMMIT): on a kernel SUCCESS write the result
   // back into basis_/info_/model_status_ and return kOk here, skipping the full
   // solver (mirrors the early-optimal exit at :1096-1097). Any kernel bail falls
   // through to the full solver from the untouched warm state.
@@ -1248,7 +1248,7 @@ HighsStatus HEkk::solve(const bool force_phase2) {
   if (analysis_.analyse_factor_data) analysis_.reportInvertFormData();
   if (analysis_.analyse_factor_time) analysis_.reportFactorTimer();
 
-  // Dense small-LP kernel, STEP 2: the kernel ran on scratch BEFORE the full
+  // Dense small-LP kernel shadow compare: the kernel ran on scratch BEFORE the full
   // solve and stashed its result. Now that info_/basis_/model_status_ hold the
   // full solver's answer, compare (obj/status), then clear the pending flag.
   if (dense_shadow_pending_) denseShadowCompare();
@@ -1924,27 +1924,19 @@ void HEkk::initialiseSimplexLpRandomVectors() {
   const HighsInt num_tot = lp_.num_col_ + lp_.num_row_;
   if (!num_tot) return;
   // Freeze across warm re-solves: these three vectors are only consumed as a
-  // fixed random perturbation / tie-break framework (numColPermutation_,
-  // numTotPermutation_, numTotRandomValue_).  They depend only on the LP
-  // dimensions, so once populated they remain a valid perturbation set for any
-  // same-dimension re-solve -- the dominant B&B node pattern, where regenerating
-  // them (two Fisher-Yates shuffles + num_tot fraction() draws) is pure fixed
-  // per-call overhead.  Reuse never affects the returned optimum (perturbation
-  // is cleaned up before the true objective is reported); it only fixes the
-  // pivot tie-break sequence across re-solves.
+  // fixed random perturbation / tie-break framework.  They depend only on the
+  // LP dimensions, so once populated they remain valid for any same-dimension
+  // re-solve (the dominant B&B node pattern), where regenerating them is pure
+  // per-call overhead.  Reuse never affects the returned optimum; it only
+  // fixes the pivot tie-break sequence across re-solves.
   //
-  // DEFAULT ON, adaptive-guarded: freezing the tie-break sequence is NOT
-  // bit-identical to regenerating it, and on some instances (e.g.
-  // cmflsp50-24-8-8_0_100) the frozen sequence induces degenerate warm
-  // re-solves -- ~90% of node LPs blow up to 32+ simplex iters instead of
-  // terminating in 0, ~13x fewer nodes explored in the same wall time.  The
-  // adaptive guard (returnFromSolve) watches the iteration count on frozen
-  // warm re-solves and latches freezing off for the rest of this HEkk's life
-  // once the windowed mean crosses the threshold, so the pathological instances
-  // fall back to the safe regenerate-every-call baseline while the common case
-  // keeps the per-call saving.  HBS_NO_FROZEN_RANDVEC disables freezing outright
-  // (pure baseline); HBS_FREEZE_NOGUARD keeps freezing but disables the guard
-  // (reproduces the pathological behaviour, for A/B).
+  // DEFAULT ON, adaptive-guarded: freezing is NOT bit-identical to
+  // regenerating, and on some instances the frozen sequence induces
+  // degenerate warm re-solves; the guard (returnFromSolve) latches freezing
+  // off for the rest of this HEkk's life once the windowed iteration mean
+  // crosses the threshold.  HBS_NO_FROZEN_RANDVEC disables freezing outright;
+  // HBS_FREEZE_NOGUARD keeps freezing but disables the guard (for A/B).
+  // (measurements: docs/node_lp_fast_lanes.md)
   static const bool _freeze_enabled =
       std::getenv("HBS_NO_FROZEN_RANDVEC") == nullptr;
   froze_randvec_this_solve_ = false;
@@ -3854,16 +3846,12 @@ HighsStatus HEkk::returnFromSolve(const HighsStatus return_status) {
   info_.valid_backtracking_basis_ = false;
 
   // Adaptive frozen-randvec guard (backstop).  The primary guard lives at the
-  // node-LP layer (HighsLpRelaxation::run) and covers the resident node
-  // relaxation solver, whose warm-fast lane does not reliably carry the
-  // per-solve flag down here.  This copy backstops any other HEkk instance whose
-  // solves do flow through returnFromSolve (e.g. the bilevel lower-level LP
-  // solvers): if such a solver reused the frozen vectors this solve, its
-  // iteration delta is a direct sample of whether the frozen sequence is healthy
-  // (~0 iters) or pathological (tens/hundreds).  Once the windowed mean crosses
-  // the threshold, latch freezing off for the rest of this instance's life
-  // (regenerate every call == safe baseline).  HBS_FREEZE_NOGUARD keeps freezing
-  // without the latch (for A/B reproduction of the pathology).
+  // node-LP layer (HighsLpRelaxation::run); this copy backstops any other
+  // HEkk instance whose solves do flow through returnFromSolve (e.g. the
+  // bilevel lower-level LP solvers).  Once the windowed mean iteration count
+  // on frozen warm re-solves crosses the threshold, latch freezing off for
+  // this instance's life.  HBS_FREEZE_NOGUARD keeps freezing without the
+  // latch (for A/B).  (rationale: docs/node_lp_fast_lanes.md)
   if (froze_randvec_this_solve_) {
     static const bool _freeze_noguard =
         std::getenv("HBS_FREEZE_NOGUARD") != nullptr;

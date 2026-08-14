@@ -51,11 +51,8 @@ struct SdProjStats {
   // families, the latch is not a gamble.
   std::atomic<long> max_lps_to_win{0};
   // How many calls (and cuts) came from inside a SUB-MIP. The SD template is
-  // deliberately carried into sub-MIPs by HighsLpRelaxation::loadModel --
-  // sound, since the inequality holds at every bilevel-feasible point of the
-  // original model, unlike sd_capbound which needs a global incumbent. But
-  // whether that is WORTH anything was never measured. If these stay zero the
-  // carry is dead weight and the save/restore should be deleted.
+  // deliberately carried into sub-MIPs by HighsLpRelaxation::loadModel
+  // (sound; worth unmeasured -- see docs/misc.md).
   std::atomic<long> submip_calls{0}, submip_cuts{0};
   const bool enabled = std::getenv("HIGHS_SD_PROJ_STATS") != nullptr;
   ~SdProjStats() {
@@ -122,15 +119,11 @@ void HighsSdProjectedCuts::separateLpSolution(
   const bool atRoot = mip.mipdata_->root_eval_active_;
 
   // Provisional-root acceptance (HIGHS_SD_PROVISIONAL, default on): root SD
-  // cuts are optimality cuts whose worth shows in the BOUND -- a violated
-  // cut that fails to lift the root LP objective is bound-neutral vertex
-  // churn (measured: ONE such cut inflates the tree ~4x on assignment
-  // interdiction).  The round loop resolved the LP between our calls, so
-  // check the cuts recorded last call: lifted -> accepted; not lifted ->
-  // RETRACT them from pool and LP before any tree is built, and strike.
-  // Two strikes latch root SD separation off for this solve.  Purely
-  // bound-response-driven; instances where the cuts bite (clique: root gap
-  // closed by the first cut) accept immediately and never strike.
+  // cuts are optimality cuts whose worth shows in the BOUND.  The round loop
+  // resolved the LP between our calls, so check the cuts recorded last call:
+  // lifted -> accepted; not lifted -> RETRACT them from pool and LP before
+  // any tree is built, and strike.  Two strikes latch root SD separation off
+  // for this solve.  (rationale + measurements: docs/sd_lazy_modes.md)
   static const bool provisional = [] {
     const char* p = std::getenv("HIGHS_SD_PROVISIONAL");
     return !p || std::atoi(p) != 0;
@@ -213,21 +206,17 @@ void HighsSdProjectedCuts::separateLpSolution(
                 10.0 * feastol * std::max(1.0, std::abs(md.sd_retract_obj_)))
       return;
     // A root retraction strike is direct evidence that the SD inequality
-    // is bound-neutral on THIS instance; node re-derivations churn
-    // subtrees the same way (measured: 9 dry-out-capped node cuts cost
-    // ~10s extra on 2AP05-17), so any strike also stops node separation.
-    // Instances whose node cuts pay (hp1/K5030) are root-SLACK -- no root
-    // cut is ever derived there, so they cannot strike.
+    // is bound-neutral on THIS instance; node re-derivations churn subtrees
+    // the same way, so any strike also stops node separation.  Instances
+    // whose node cuts pay are root-SLACK and cannot strike.
+    // (measurements: docs/sd_lazy_modes.md)
     if (provisional && !atRoot && md.sd_root_retract_strikes_ > 0) return;
   }
-  // Node-level re-derivation churns (the z-free relaxation violates the SD
-  // inequality almost everywhere, so a cut is separated every node);
-  // default to root-only pooling and let the pool re-select/age, as the
-  // globalized cuts do.  HIGHS_SD_PROJ_NODE=1 re-enables node separation.
-  // Node separation IS wanted here: with fixed root bounds the cut is not
-  // re-violated at children, but as redcost fixing tightens u and node
-  // domains tighten x, the re-derived (stronger) cut can cut the node
-  // point.  Default on; HIGHS_SD_PROJ_NODE=0 restricts to root.
+  // Node separation, default ON (HIGHS_SD_PROJ_NODE=0 restricts to root):
+  // as redcost fixing tightens u and node domains tighten x, the re-derived
+  // (stronger) cut can cut the node point; the provisional strikes and the
+  // dry-out below keep the churn regimes in check.
+  // (default history: docs/sd_lazy_modes.md)
   static const bool node_ok = [] {
     const char* p = std::getenv("HIGHS_SD_PROJ_NODE");
     return !p || std::atoi(p) != 0;
@@ -236,13 +225,10 @@ void HighsSdProjectedCuts::separateLpSolution(
   if (atRoot &&
       cutpool.getNumAvailableCuts() > mip.options_mip_->mip_pool_soft_limit)
     return;
-  // Dry-out: SD cuts are optimality cuts against the DUAL bound; if the
-  // bound has not improved over the last HIGHS_SD_DRYOUT added cuts, the
-  // remaining gap is not SD-linearizable at the points being visited
-  // (xuLarge: needs branching; rndgraph: structural) and further
-  // separation is churn -- stop for the rest of the solve.  Any bound
-  // improvement re-arms the counter, so productive phases (clique root,
-  // hp1/K5030 node cuts) are unaffected.
+  // Dry-out: if the dual bound has not improved over the last
+  // HIGHS_SD_DRYOUT added cuts, further separation is churn -- stop for the
+  // rest of the solve.  Any bound improvement re-arms the counter.
+  // (family rationale: docs/sd_lazy_modes.md)
   static const HighsInt dryout_limit = [] {
     const char* p = std::getenv("HIGHS_SD_DRYOUT");
     return p ? (HighsInt)std::atoi(p) : (HighsInt)12;
@@ -319,18 +305,12 @@ void HighsSdProjectedCuts::separateLpSolution(
   }
 #endif
 
-  // McCormick estimator variant, chosen by HIGHS_SD_PROJ_OVER.  The
-  // root-bound measurement (BOBILib clique/normalClique40-70-1, lp-lp)
-  // decided it: the OVERestimator variant matches static -R and closes the
-  // root gap with a single cut, while the underestimator LHS satisfies
-  // base + sum UE <= base + sum u*(Cx) <= 0 at EVERY relaxation point by
-  // weak duality, so that cut can never be violated (measured: 118/118
-  // separation calls "already-satisfied", bound frozen).
-  //
+  // McCormick estimator variant, chosen by HIGHS_SD_PROJ_OVER:
   //   default (overestimator, matching static -R's first OE:
   //            z <= whi*u + ulo*w - ulo*whi ; cut base + sum OE >= 0)
   //   OVER=0  (underestimator, LHS = base + sum UE, cut LHS <= 0;
-  //            provably inert for this base form, kept for A/B only)
+  //            provably inert for this base form by weak duality, kept for
+  //            A/B only -- measurements: docs/sd_lazy_modes.md)
   static const bool over = [] {
     const char* p = std::getenv("HIGHS_SD_PROJ_OVER");
     return !p || std::atoi(p) != 0;
@@ -352,18 +332,10 @@ void HighsSdProjectedCuts::separateLpSolution(
   // Refinement latch: two thresholds, AND-combined -- latch only once BOTH a
   // wall-TIME floor (HIGHS_SD_REFINE_BUDGET_MS, default 1000) AND a
   // non-firing-LP-COUNT ceiling (HIGHS_SD_REFINE_MAX_LPS, default 16) have
-  // been passed without a win. The two dimensions cover different regimes:
-  //   * the time floor protects CHEAP refinement -- interdiction does 64 OBBT
-  //     LPs but in 0.06s, never reaching the floor, so its (win-less but
-  //     bound-tightening) refinement runs in full;
-  //   * the count ceiling caps EXPENSIVE refinement -- xuLarge's 66ms LPs hit
-  //     16 at ~1s and stop, instead of grinding the full batch (the 13s bug);
-  //   * ANDing them also gives an "OBBT valuable but LPs hard" instance a fair
-  //     shot: the count floor guarantees >= max_lps LPs even when each is slow,
-  //     where a pure time cap would cut it at ~5. (No time/count rule can tell
-  //     expensive-useful from expensive-useless at 0 wins; this bounds the
-  //     damage while giving cheap/moderate cases full runway.)
-  // Either threshold set to 0 disables the latch. Reset on win / bound gain.
+  // been passed without a win; the time floor protects cheap refinement, the
+  // count ceiling caps expensive refinement.  Either threshold set to 0
+  // disables the latch.  Reset on win / bound gain.
+  // (design rationale + measurements: docs/sd_lazy_modes.md)
   static const long refine_budget_us = [] {
     const char* p = std::getenv("HIGHS_SD_REFINE_BUDGET_MS");
     return p ? (long)std::atoi(p) * 1000L : 1000L * 1000L;
@@ -425,15 +397,12 @@ void HighsSdProjectedCuts::separateLpSolution(
       // claimed only at bilevel-feasible points, so candidates valid THERE
       // are admissible.  Empty expr2 (D_i = 0) gives v = vlo = vhi = 0 and
       // the exact candidate z = b*u.
-      // OPT-IN (default OFF): on miblp_20_20_50_0110_15_5 (lp-lp,
-      // row-pair reformulation, <= rows) the c1 candidate cuts off the
-      // known optimum (-245.5 converged vs -285.8 true) even though every
-      // ingredient checks out in isolation (b matches the model rhs, C+D
-      // reconstruct the rows exactly, indices are global, the McCormick
-      // underestimator algebra is standard).  Root cause open -- suspect
-      // the pair/dual semantics on this reformulation variant differ from
-      // the lambda_i*r_i=0 assumption.  Candidates were performance-neutral
-      // on all measured families, so nothing is lost by gating them.
+      // OPT-IN (default OFF) -- OPEN soundness question: on
+      // miblp_20_20_50_0110_15_5 (lp-lp, row-pair reformulation, <= rows)
+      // the c1 candidate cuts off the known optimum (-245.5 converged vs
+      // -285.8 true); root cause open.  Do NOT enable by default until
+      // resolved.  Candidates were performance-neutral where measured, so
+      // nothing is lost by gating them.  (full record: docs/open_problems.md)
       static const bool compl_cands = [] {
         const char* p = std::getenv("HIGHS_SD_COMPL_CANDS");
         return p && std::atoi(p) != 0;
@@ -758,15 +727,10 @@ void HighsSdProjectedCuts::separateLpSolution(
     bool lam_built = false;
     HighsInt lps = 0;
     for (size_t oi = 0; oi < order.size() && lps < refine_k; ++oi) {
-      // Time-budgeted latch, checked LIVE (not just per call): a census with
-      // the latch off (max-lps-to-win stat) shows that where refinement pays
-      // it wins on its FIRST LP after a reset (bmilplib/milp: max-lps-to-win
-      // 0), so a winner never approaches the budget.  A futile instance
-      // (xuLarge: 0 wins ever) is stopped here once it has burned the wall
-      // budget instead of grinding the whole refine_k batch.  Charging by time
-      // (below) rather than LP count is what stops xuLarge's 66ms LPs fast
-      // while leaving interdiction's 0.3ms LPs -- whose bound tightening pays
-      // even at 0 wins -- to run freely.
+      // Latch checked LIVE (not just per call), so a futile call is stopped
+      // mid-batch once the wall budget is burned; winners fire on their
+      // first LP after a reset and never approach the budget.
+      // (census + measurements: docs/sd_lazy_modes.md)
       if (refineLatched()) break;
       const HighsInt lps0 = lps;
       const auto refine_t0 = std::chrono::steady_clock::now();
@@ -909,12 +873,10 @@ void HighsSdProjectedCuts::separateLpSolution(
       return p ? (HighsInt)std::atoi(p) : (HighsInt)32;
     }();
     // Respect the latch here too: the background worker solves the SAME
-    // OBBT models under the refiner's mutex, so a futile prefetch batch (up
-    // to bg_max LPs seeded on the very call that trips the latch) contends
-    // with foreground separation and dominates its wall -- that, not the
-    // foreground LP count, was the residual xuLarge cost.  A winning call is
-    // already `violated` and never prefetches, so gating on the latch costs
-    // productive instances nothing.
+    // OBBT models under the refiner's mutex, so a futile prefetch batch
+    // contends with foreground separation.  A winning call is already
+    // `violated` and never prefetches, so gating on the latch costs
+    // productive instances nothing.  (measurements: docs/sd_lazy_modes.md)
     const bool latched_now = refineLatched();
     if (bg_prefetch && !violated && !latched_now) {
       HighsInt queued = 0;
@@ -950,11 +912,9 @@ void HighsSdProjectedCuts::separateLpSolution(
   for (const LinkEval& e : evals) {
     const auto& link = *e.lk;
     // Re-derive the chosen candidate through the SAME enumeration used for
-    // evaluation (chooseCand), so value and assembly cannot drift.  (An
-    // earlier hand-written OE1 assembly had the w/u coefficients swapped;
-    // it never fired at the root -- OE1 needs a finite u upper bound --
-    // but would have assembled an invalid node cut once redcost fixing
-    // bounded a lambda.)
+    // evaluation (chooseCand), so value and assembly cannot drift.
+    // (the swapped-coefficient near-miss behind this rule:
+    // docs/sd_lazy_modes.md)
     const Cand cand = chooseCand(e);
     // w is the ORIGINAL expr value.  In row mode the model row carries the
     // presolved form (w = row form + expr_shift), so w_scale*w expands to

@@ -313,39 +313,15 @@ void HighsLpRelaxation::loadModel() {
   for (HighsInt i = 0; i != lpmodel.num_row_; ++i)
     lprows.push_back(LpRow::model(i));
   lpmodel.integrality_.clear();
-  // Bilevel annotations are indexed against the model that published them.
-  // This copy feeds sub-MIPs and the restart presolve, whose column spaces
-  // differ, so carrying them over would let a consumer address unrelated
-  // columns. Drop them with the pairs; the root solve re-derives the
-  // presolved-space copies from orig_model_ in runMipPresolve, and a sub-MIP
-  // must not use them at all (its incumbent is only a LOCAL bound).
-  //
-  // This includes the SD template. It DID ride into sub-MIPs before it moved
-  // into bilevel_ (as a loose HighsLp field nothing here cleared), so that was
-  // preserved through the migration rather than dropped silently -- and then
-  // measured. No path was found on which the template and sub-MIPs coexist:
-  //   * A template exists only on the lazy-SD path, which registers
-  //     complementarity pairs -- and complementarityPresent() disables EVERY
-  //     primal heuristic wholesale (HighsPrimalHeuristics.cpp), which is where
-  //     sub-MIPs come from. Measured: max sub-MIP depth 0, and 0 sub-MIP
-  //     separator calls across clique / xuLarge / general / 2AP05.
-  //   * Sub-MIPs do run under HBS_SD_EXACT, which drops complementarity --
-  //     but that mode also SKIPS the lazy-SD setup entirely
-  //     (solver.hpp: `else if (!problem_.sd_exact_mode() && lz_mode != 0)`),
-  //     so no template is installed. Measured: depth 8, zero SD activity.
-  // This is MEASURED, not proved. Leg (b) is structural, but leg (a) leans on
-  // the pairs staying registered, and presolve DOES release pairs
-  // (remapComplementarityPairs drops a pair whose side did not survive -- on
-  // OR30x100-0.75_4.dat-0, 100 of 200 column pairs are released). If every
-  // column AND row pair were ever released while a template was installed,
-  // complementarityPresent() would go false, heuristics would switch on, and
-  // sub-MIPs would appear. Not observed -- that instance still keeps 100
-  // column and 100 row pairs -- but not excluded either.
-  //
-  // Clearing is the safe direction if that ever happens: a sub-MIP that does
-  // not separate SD cuts is weaker, never wrong. And the submip_calls /
-  // submip_cuts counters added alongside this make the case detectable rather
-  // than silent, which is why they stay.
+  // CONTRACT: bilevel annotations are indexed against the model that
+  // published them. This copy feeds sub-MIPs and the restart presolve, whose
+  // column spaces differ, so carrying them over would let a consumer address
+  // unrelated columns. Drop them (incl. the SD template); the root solve
+  // re-derives presolved-space copies from orig_model_ in runMipPresolve, and
+  // a sub-MIP must not use them at all (its incumbent is only a LOCAL bound).
+  // Clearing is the safe direction: a sub-MIP that does not separate SD cuts
+  // is weaker, never wrong; submip_calls/submip_cuts counters detect the case.
+  // (rationale + measurements: docs/presolve_raw_index_contract.md)
   lpmodel.bilevel_.clear();
   HighsInt num_col = lpmodel.num_col_;
   lpsolver.clearSolver();
@@ -965,23 +941,15 @@ void HighsLpRelaxation::flushDomain(HighsDomain& domain, bool continuous) {
 
 
 bool HighsLpRelaxation::rowBoundsLocallyModified() const {
-  // Row-active complementarity branching pins a model row's bounds
-  // node-locally (the LP receives the tightened bounds via flushDomain).  A
-  // dual proof -- Farkas certificate of an infeasible node LP, or the
-  // objective-bound proof -- built from those bounds is valid only inside
-  // that subtree; using it as a global conflict/cut silently removes
-  // feasible regions (observed as spurious global infeasibility on
-  // general20-20-10-20-20-4).  Only the complementarity row pairs can be
-  // pinned, so checking those rows suffices.
-  //
-  // The baseline is the GLOBAL DOMAIN's row bounds, not the model's: pair
-  // probing pins rows globally (valid for every improving solution, the
-  // same cutoff-conditional class as reduced-cost fixing), and proofs
-  // derived under those pins are valid for the remaining search.
-  // Comparing against the model instead permanently disabled all dual
-  // proofs after the first global pin (observed: probing regressed the
-  // 60s bound on interdiction40-9 from 49 to 35 although its pins were
-  // applied at the root).
+  // CONTRACT: row-active complementarity branching pins a model row's bounds
+  // node-locally; a dual proof (Farkas / objective-bound) built from those
+  // bounds is valid only inside that subtree -- using it globally silently
+  // removes feasible regions.  Only the complementarity row pairs can be
+  // pinned, so checking those rows suffices.  The baseline is the GLOBAL
+  // DOMAIN's row bounds, not the model's: pair probing pins rows globally
+  // (cutoff-conditional, like reduced-cost fixing), and proofs derived under
+  // those pins are valid for the remaining search.
+  // (rationale + observed regressions: docs/misc.md)
   return rowBoundsLocallyModified(mipsolver.mipdata_->getDomain());
 }
 
@@ -1761,18 +1729,12 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
     itercount = std::max(HighsInt{0}, info.simplex_iteration_count);
     numlpiters += itercount;
 
-    // Adaptive frozen-randvec guard: this is a warm node re-solve on the
-    // resident simplex solver, so itercount is a direct sample of whether the
-    // frozen tie-break sequence is healthy (warm re-solves terminate in ~0
-    // iters) or pathological (blown up to tens/hundreds).  Feed a windowed
-    // mean; once it crosses the threshold, tell the solver to stop freezing for
-    // the rest of the solve (regenerate every call == safe baseline).
-    // HBS_NO_FROZEN_RANDVEC (freezing disabled outright) and HBS_FREEZE_NOGUARD
-    // (freezing on, guard off) both make this a no-op via the solver-side gate.
-    // Stop sampling once freezing is already off on this solver (e.g. latched
-    // by the HEkk-level backstop from a lower-level LP solve): those samples
-    // measure regenerated, not frozen, vectors and would only pollute the
-    // window.
+    // Adaptive frozen-randvec guard: feed a windowed mean of warm node
+    // re-solve itercounts; once it blows up, latch freezing OFF for the rest
+    // of the solve (regenerate every call == safe baseline).  Skip sampling
+    // when freezing is already off on this solver -- those samples measure
+    // regenerated, not frozen, vectors.
+    // (rationale + knobs: docs/node_lp_fast_lanes.md)
     if (node_resolve_active_ && !freeze_guard_latched_ &&
         !lpsolver.frozenRandvecLatchedOff()) {
       freeze_guard_sum_ -= freeze_guard_iters_[freeze_guard_pos_];

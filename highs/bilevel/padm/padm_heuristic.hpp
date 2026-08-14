@@ -172,10 +172,6 @@ namespace highs::bilevel
 	ticks_resume_ = problem_.synthetic_ticks();
 
 	// generate a feasible start solution for the 2nd problem
-	// @todo: I could also solve the extended HPR here...
-	//        does this provide a better starting point?
-	//        Downside is: for heavy instances where the hpr is already hard
-	//        to solve, the algorithm would get stuck...
 	if (options.ipm_init())
 	  {
 	    // barrier for each model's first (cold) solve; crossover leaves
@@ -331,37 +327,16 @@ namespace highs::bilevel
 		|| status_code_ == StatusCode::TIME_LIMIT_REACHED))
 	  {
 	    // eps-optimality certificate: an infeasible 1ST model proves that no
-	    // point of its feasible set attains the cut rhs, so the rhs is a valid
-	    // lower bound and the incumbent is eps-optimal.  Three preconditions,
-	    // each checked rather than assumed:
-	    //
-	    // 1. The infeasibility must come from the 1st solve.  The 2nd (dual)
-	    //    solve can also set INFEASIBILITY_DETECTED and break the loop, and
-	    //    that says nothing about the HPR -- hence infeasible_from_1st_.
-	    // 2. The 1st model must be a RELAXATION of the bilevel feasible set.
-	    //    It has no dual columns at all (ModelBuilder::hpr builds exactly
-	    //    num_primal_vars x num_primal_constraints), so the KKT model's
-	    //    static SD / VI block -- whose rows live in the [primal|dual]
-	    //    space -- cannot appear here, and the lambda-derived localization
-	    //    layers that once could shrink it are gone.  What DOES still
-	    //    restrict it is apply_padm_integrality, which imposes integrality
-	    //    on the certified integer columns for embedded and portfolio
-	    //    instances.  That is sound only because those columns are integral
-	    //    at every bilevel feasible point, so none is removed.  Any FUTURE
-	    //    1st-block restriction must meet the same standard: one that merely
-	    //    helps the heuristic (a node bound fixing, a heuristic-only cut)
-	    //    would silently invalidate this bound, and PadmPortfolio::run
-	    //    consumes it to break workers out of their improvement ladder.
-	    // 3. A cut must actually be in force (improvement_rounds_ > 0).
-	    //
-	    // Expect this to fire rarely.  Infeasibility requires
-	    // (incumbent - HPR_opt) / |incumbent| < eps, i.e. the incumbent must
-	    // already be within eps (1e-2) of the HPR optimum -- and the HPR is
-	    // looser than the tree's own root bound.  Measured on the 2AP05 family:
-	    // it fired once in 277 attempts, on the single instance that solves at
-	    // the root with 0 nodes; the other 23 would have needed eps between 4%
-	    // and 217% (median 75%).  A real certificate, but one that appears only
-	    // when the relaxation is already tight.
+	    // point of its feasible set attains the cut rhs, so the rhs is a
+	    // valid lower bound and the incumbent is eps-optimal.  CONTRACT --
+	    // three preconditions, each checked rather than assumed:
+	    // 1. the infeasibility came from the 1st solve (infeasible_from_1st_);
+	    // 2. the 1st model is a RELAXATION of the bilevel feasible set: any
+	    //    future 1st-block restriction that merely helps the heuristic
+	    //    (a node bound fixing, a heuristic-only cut) silently invalidates
+	    //    this bound, which PadmPortfolio::run consumes;
+	    // 3. a cut is actually in force (improvement_rounds_ > 0).
+	    // (full argument + fire-rate measurement: docs/heuristics.md)
 	    if (status_code_ == StatusCode::INFEASIBILITY_DETECTED
 	    	&& infeasible_from_1st_
 	    	&& improvement_rounds_ > Count(0))
@@ -780,37 +755,13 @@ namespace highs::bilevel
       {
 	// Portfolio: cut against the GLOBAL best incumbent, so a lagging worker
 	// immediately targets below the portfolio-wide leader rather than only
-	// its own local best.
-	//
-	// The round used to also LOCALIZE around that incumbent -- a relative
-	// box on the upper-level x, or the incumbent's decisive complementarity
-	// pattern fixed into both models, each relaxed and finally dropped by a
-	// recovery path when it made a model infeasible.  Both were removed
-	// 2026-08-10 after the full-set benchmark the option's own docs had been
-	// asking for: on 188 instances (95 mixed-integer + 69 interdiction + 24
-	// assignment-interdiction, root node only) the pattern was byte-identical
-	// to plain on every instance measured -- a pure no-op -- and the box won
-	// nothing while losing on several, worst on interdiction.
-	//
-	// That is the expected outcome rather than a surprise.  In a KKT
-	// reformulation the complementarity pattern IS the decision, so fixing
-	// the "decisive" pairs leaves only near-degenerate slack to search; and
-	// restricting the neighbourhood while simultaneously demanding a strictly
-	// better objective pushes on the very reason an improvement round already
-	// struggles to move at all.  The recovery machinery -- expand x10 twice,
-	// then drop -- was itself the tell: a neighbourhood that has to be
-	// dismantled to make progress is not buying locality.
-	//
-	// Removing them also makes the eps-optimality certificate below
-	// unconditional: nothing can shrink the 1st model any more, so its
-	// feasible set is the HPR plus the objective cut, by construction.
+	// its own local best.  The former localization layers (relative x box /
+	// fixed complementarity pattern) were removed 2026-08-10 as measured
+	// no-op-or-loss, which also makes the eps-optimality certificate
+	// unconditional.  (measurements + rationale: docs/heuristics.md)
 	Real cut_base = best_upper_bound_;
 	if (shared_incumbent_)
 	  {
-	    // scalar overload: the vector-returning one exists for localization,
-	    // which is gone -- copying two solution vectors under the bus mutex
-	    // (shared with the FJ lane's publishes) only to discard them would
-	    // be pure overhead on every improvement round of every worker
 	    Real g_ub;
 	    if (shared_incumbent_->best(g_ub) && g_ub < cut_base)
 	      cut_base = g_ub;

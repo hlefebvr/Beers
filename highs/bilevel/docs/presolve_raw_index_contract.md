@@ -231,3 +231,84 @@ Commit `1dbcac2b3` closed the immediate exposure while the branch still existed:
   `highs/mip/HighsDomain.cpp` — consumer-side guards.
 * `highs/lp_data/HighsLp.h` — `HighsBilevelAnnotations` and its index-space
   contract comment.
+
+---
+
+# Migrated from source comments (2026-08-14)
+
+# presolve_raw_index_contract narrative moved from core lp_data source comments
+
+## Bilevel annotations struct: migration history (from highs/lp_data/HighsLp.h, HighsBilevelAnnotations)
+
+The migration into the bilevel annotations struct is COMPLETE.
+complementarity_pairs_, complementarity_row_pairs_, product_triples_ and
+sd_template_ all used to sit loose on HighsLp, accreted one field per feature
+-- each with its own index-space contract, its own (or missing) presolve-remap
+story, and its own set of places needing to be kept in sync.  That divergence
+is exactly what produced the silent bugs the struct exists to prevent: a
+scalar a remap forgot to copy, and annotations riding into a sub-MIP because
+one clear site listed three names out of four.  They are now `pairs`,
+`row_pairs`, `product` and `sd_template`.
+
+## product mapped_generation: why the diagnostic field exists (from highs/lp_data/HighsLp.h, HighsProductTripleData)
+
+Unlike sd_capbound's identically-named field, no consumer gates on the product
+links' mapped_generation, because neither product-link consumer caches
+anything across rounds that a stale generation could misalign.  It earns its
+place by making restart behaviour observable in the debug log (a second round
+reports gen 2), which is how the restart path was verified at all.  It is not
+a guard: published_num_col is the guard.
+# Presolve / raw-index contract — narratives moved from highs/mip (staging)
+
+## Why loadModel clears bilevel annotations, and the SD-template measurement (from HighsLpRelaxation.cpp, loadModel)
+
+Bilevel annotations are indexed against the model that published them. The
+loadModel copy feeds sub-MIPs and the restart presolve, whose column spaces
+differ, so carrying them over would let a consumer address unrelated
+columns. They are dropped with the pairs; the root solve re-derives the
+presolved-space copies from orig_model_ in runMipPresolve, and a sub-MIP
+must not use them at all (its incumbent is only a LOCAL bound).
+
+This includes the SD template. It DID ride into sub-MIPs before it moved
+into bilevel_ (as a loose HighsLp field nothing here cleared), so that was
+preserved through the migration rather than dropped silently -- and then
+measured. No path was found on which the template and sub-MIPs coexist:
+
+* A template exists only on the lazy-SD path, which registers
+  complementarity pairs -- and complementarityPresent() disables EVERY
+  primal heuristic wholesale (HighsPrimalHeuristics.cpp), which is where
+  sub-MIPs come from. Measured: max sub-MIP depth 0, and 0 sub-MIP separator
+  calls across clique / xuLarge / general / 2AP05.
+* Sub-MIPs do run under HBS_SD_EXACT, which drops complementarity -- but
+  that mode also SKIPS the lazy-SD setup entirely (solver.hpp:
+  `else if (!problem_.sd_exact_mode() && lz_mode != 0)`), so no template is
+  installed. Measured: depth 8, zero SD activity.
+
+This is MEASURED, not proved. Leg (b) is structural, but leg (a) leans on
+the pairs staying registered, and presolve DOES release pairs
+(remapComplementarityPairs drops a pair whose side did not survive -- on
+OR30x100-0.75_4.dat-0, 100 of 200 column pairs are released). If every
+column AND row pair were ever released while a template was installed,
+complementarityPresent() would go false, heuristics would switch on, and
+sub-MIPs would appear. Not observed -- that instance still keeps 100 column
+and 100 row pairs -- but not excluded either.
+
+Clearing is the safe direction if that ever happens: a sub-MIP that does not
+separate SD cuts is weaker, never wrong. And the submip_calls / submip_cuts
+counters added alongside make the case detectable rather than silent, which
+is why they stay.
+
+## The obj_ratio omission (from HighsMipSolverData.cpp, remapCapBoundLinks)
+
+remapCapBoundLinks originally named the carried fields one by one, which
+silently dropped obj_ratio when that field was added later: the remap kept
+compiling and the omission only showed up as a wrong bound. The separator
+then divided the incumbent by a defaulted 1.0 (Z = leader_obj / ratio).
+Since the zero-sum certificate admits any ratio > 0, a ratio below 1 made Z
+too small, M' tighter than justified, and could remove the optimum. The
+copy-then-overwrite idiom (full copy, then clear-and-rebuild every
+index-bearing field) makes a newly added field carry by default, so
+forgetting one is not expressible. remapProductTriples adopted the same
+idiom; remapSdTemplate deliberately does NOT (it carries several
+conditionally-dropped index-bearing fields, where a stale-index bug is worse
+than a missing-scalar bug -- see the NOTE at the mapped-template branch).

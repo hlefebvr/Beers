@@ -205,15 +205,9 @@ void HighsMipSolver::run() {
 
   HighsMipWorker& master_worker = mipdata_->workers[0];
 
-  // Sticky per-worker subtree mode (EXPERIMENTAL, opt-in via HBS_TREE_SUBTREE=1).
-  // Off by default. Its sticky warm-basis machinery has a measured throughput
-  // edge (+5-16% nodes/s, ~2x scaling on 2 workers, better than the plunge
-  // model), but that does not yet convert to a wall-clock win on hard instances:
-  // the bottleneck is one hard subtree, and the extra throughput is spent on
-  // speculation that does not advance the global bound. The correct unlock --
-  // directing idle workers INTO the bottleneck subtree without leaking its
-  // subtree-local proofs to the global domain -- is the open follow-up.
-  // See project_parallel_tree_search memory for the full analysis.
+  // Sticky per-worker subtree mode (EXPERIMENTAL, opt-in via
+  // HBS_TREE_SUBTREE=1); off by default -- faster nodes/s but no wall-clock
+  // win yet. (rationale + measurements: docs/parallel_tree_search.md)
   {
     const char* ts = std::getenv("HBS_TREE_SUBTREE");
     mipdata_->subtree_mode_ = (getMaxNumWorkers() > 1) && (ts && std::atoi(ts) != 0);
@@ -726,22 +720,11 @@ restart:
 
       const double fixingRate = mipdata_->percentageInactiveIntegers();
 
-      // A huge-tree verdict answers "is continuing hopeless?", but a restart
-      // is only the right response when re-presolving will bake something in.
-      // For integer MIPs that is a safe background assumption (the cut pool
-      // is appended to the model, integer fixings accumulate from conflicts
-      // and propagation, pseudocosts carry over), so stock HiGHS never
-      // gates on yield.  For a pure complementarity model all three legs
-      // fail at once: once the probe runs dry the rebuild is byte-identical,
-      // and each restart just wipes the frontier and re-arms a dry probe
-      // pass -- measured on interKP-500-100-1-2 -R as an unbounded restart
-      // loop (8 tree restarts in 120s, dual bound pinned at the restarted
-      // root value, 4s -> timeout).  Gate tree restarts on the same >= 10%
-      // resolved-since-last-rebuild signal the root restart already uses
-      // (percentageInactiveIntegers counts only pairs still in the CURRENT
-      // model, so after a rebuild it measures exactly the new material).
-      // Returning kNoHugeTree resets the vote counter and re-baselines the
-      // gap/tree trackers, so the vote can rebuild if fixings do arrive.
+      // Pure pair models: gate tree restarts on the same >= 10%
+      // resolved-since-last-rebuild signal the root restart uses, else the
+      // rebuild is byte-identical and restarts loop forever.  kNoHugeTree
+      // resets the vote counter so the vote can rebuild if fixings arrive.
+      // (rationale + measurements: docs/restart_policy.md)
       if (mipdata_->isPurePairModel() && fixingRate < 10.0)
         return RestartVote::kNoHugeTree;
 
@@ -911,10 +894,8 @@ restart:
     if (subtreeActive()) {
       // Sticky refill: a worker resumes its OWN subtree; an idle worker steals
       // the global pool's best-bound node. Each worker keeps a PER-WORKER
-      // best-bound cadence (own leaf counter): to prove its subtree it must drive
-      // its own lower bound up, i.e. periodically process its worst-bound node.
-      // A single shared cadence lets every worker dive by estimate and nobody
-      // resolves the global min-bound node, so the aggregate bound freezes.
+      // best-bound cadence, else the aggregate bound freezes.
+      // (rationale: docs/parallel_tree_search.md)
       for (const HighsInt i : indices) {
         HighsMipWorker& w = mipdata_->workers[i];
         if (w.nodequeue.numActiveNodes() > 0) {
@@ -1277,13 +1258,10 @@ restart:
   std::vector<RestartVote> workerRestartVotes(getMaxNumWorkers(),
                                               RestartVote::kNoCheck);
   bool root_node = true;  // Don't separate the root node again
-  // Deferred parallelization: stay serial (one worker, full plunges) until the
-  // instance proves it is long enough to be worth parallelizing -- parallel tree
-  // search loses on instances that finish in ~a second (setup + speculation +
-  // cut fragmentation never amortize), and staying serial also lets the
-  // cut-usefulness detector settle before workers spin up. Arm the ramp once
-  // either threshold is crossed. Tunable/disable via HBS_PARALLEL_START_SECS,
-  // HBS_PARALLEL_START_NODES (0,0 = ramp immediately as before).
+  // Deferred parallelization: stay serial (one worker, full plunges) until
+  // either threshold arms the ramp. Tunable/disable via
+  // HBS_PARALLEL_START_SECS, HBS_PARALLEL_START_NODES (0,0 = ramp immediately).
+  // (rationale: docs/parallel_tree_search.md)
   static const double par_start_secs = [] {
     const char* p = std::getenv("HBS_PARALLEL_START_SECS");
     return p ? std::atof(p) : 2.0;
@@ -1358,18 +1336,11 @@ restart:
       }
     }
 
-    // Process nodes (separation / heuristics / dives). In subtree mode a worker
-    // stays on its own subtree, so let each plunge run much longer between
-    // barriers -- fewer global syncs, and load imbalance is bounded by one
-    // plunge chunk (rebalanced via spill below).
-    // Non-subtree barrier interval (= plunge length) governs how often worker
-    // cuts publish to the global pool. Short plunge = fresher shared cuts, a big
-    // win ONLY when the cuts help; on general* (cuts net-negative) it just adds
-    // search-order frontier churn. We adapt it to the cut-usefulness detector
-    // (cutuse_phase_ == 1 means cuts are confirmed helpful on this instance --
-    // reliable, unlike globalize_phase_): short plunge only then, and only in
-    // parallel (serial keeps 100 to avoid changing its search). HBS_PLUNGE forces
-    // a value.
+    // Process nodes (separation / heuristics / dives). Plunge length = barrier
+    // interval: subtree mode uses long plunges; otherwise short plunges (15)
+    // only when the cut-usefulness detector confirms cuts help
+    // (cutuse_phase_ == 1) and we are in parallel; serial keeps 100.
+    // HBS_PLUNGE forces a value. (rationale: docs/parallel_tree_search.md)
     static const bool env_plunge_set = std::getenv("HBS_PLUNGE") != nullptr;
     static const HighsInt env_plunge =
         env_plunge_set ? std::max(1, std::atoi(std::getenv("HBS_PLUNGE"))) : 0;
@@ -1424,14 +1395,10 @@ restart:
       mipdata_->heuristics.flushStatistics(*this, worker);
     }
 
-    // NOTE: cross-worker work-stealing (moving a busy worker's mid-search node to
-    // an idle one) is deliberately NOT done here. It leaks the donor subtree's
-    // local dual/complementarity proofs into the global domain (the
-    // fix_bnb_completeness failure mode) and produced wrong "optimal" results.
-    // Sticky mode's throughput edge comes from the warm-basis stickiness itself,
-    // not from stealing; idle workers simply pull remaining nodes from the global
-    // pool in installNodes(). Directing idle workers INTO the bottleneck subtree
-    // correctly is the open follow-up (see project_parallel_tree_search memory).
+    // CONTRACT: cross-worker work-stealing (moving a busy worker's mid-search
+    // node to an idle one) is deliberately NOT done here -- it leaks the donor
+    // subtree's local dual/complementarity proofs into the global domain and
+    // produced wrong "optimal" results. (rationale: docs/parallel_tree_search.md)
 
     if (infeasible) {
       mipdata_->nodequeue.clear();
@@ -1976,17 +1943,12 @@ void HighsMipSolver::cleanupSolve() {
                    (int)num_viol_product, ctol, max_viol_product);
   }
 
-  // Complementarity belongs in the FINAL feasibility verdict, not just in a
-  // warning.  The search-time gate (HighsMipSolver::solutionFeasible) already
-  // refuses to accept an incumbent whose complementarity violation exceeds
-  // mip_feasibility_tolerance; a solution that fails the same test in the
-  // ORIGINAL space is not feasible for the bilevel model, so it must not be
-  // reported as kOptimal.  The failure mode is a lost pair (presolve
-  // reduction or pair remapping), i.e. a solver defect on this instance, and
-  // the model itself is NOT known to be infeasible -- so the status is
-  // kSolveError ("Solve error"), not kInfeasible, which would be a different
-  // lie.  (No new HighsModelStatus value: the enum is int-cast through the
-  // C/C#/Python bindings and must only grow at the end, alongside kMax.)
+  // CONTRACT: a solution that fails the complementarity test in the ORIGINAL
+  // space is not feasible for the bilevel model and must not be reported as
+  // kOptimal.  The failure mode is a solver defect (lost pair), not model
+  // infeasibility, hence kSolveError -- and no new HighsModelStatus value:
+  // the enum is int-cast through the C/C#/Python bindings and must only grow
+  // at the end, alongside kMax.
   bool complementarity_failed = false;
   if (havesolution && complementarity_violation_ >
                           options_mip_->mip_feasibility_tolerance) {
@@ -2398,16 +2360,11 @@ bool HighsMipSolver::solutionFeasible(const HighsLp* lp,
     }
   }
 
-  // Column-based complementarity pairs: a solution that satisfies bound/
-  // row/integrality feasibility can still fail complementarity (x_i*lam_i
-  // != 0 for a KKT pair) and get silently accepted as the incumbent --
-  // this was previously true, since nothing checked complementarity here.
-  // The repair LP in transformNewIntegerFeasibleSolution is the sharpest
-  // case: it explicitly clears bilevel_.pairs/
-  // bilevel_.row_pairs on its throwaway copy of the model before
-  // re-solving (it has no way to know which side of each pair the node's
-  // branching had already pinned), so a repaired point has zero
-  // complementarity enforcement unless this function rejects it here.
+  // Column-based complementarity pairs: bound/row/integrality feasibility
+  // does not imply complementarity (x_i*lam_i != 0 for a KKT pair).  The
+  // repair LP in transformNewIntegerFeasibleSolution clears bilevel_.pairs /
+  // bilevel_.row_pairs on its throwaway model copy, so a repaired point has
+  // zero complementarity enforcement unless this function rejects it here.
   for (const auto& pair : lp->bilevel_.pairs) {
     if (pair.first >= (HighsInt)col_value.size() ||
         pair.second >= (HighsInt)col_value.size())

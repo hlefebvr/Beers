@@ -7,23 +7,13 @@
 ///         2023): variables are sampled from violated constraints and their
 ///         exact 1-D weighted-violation minimizer is evaluated fresh over
 ///         the breakpoint-candidate set -- correct for the CONCAVE min(a,b)
-///         complementarity violation terms (FJ's convex early-stop is not),
-///         and it survives dense KKT matrices where push-based score
-///         maintenance collapses.  GLS weight bumps + an uphill kick escape
-///         local minima; a soft objective-cutoff row armed at the incumbent
-///         provides improvement pressure; restarts from every feasible
-///         polish walk tie plateaus.
+///         complementarity violation terms (FJ's convex early-stop is not).
 ///
-///         FJ itself never fixes pair sides: it moves a continuous point
-///         whose min(a,b) terms pressure one side of each pair toward zero,
-///         and hands near-complementary points to the rounding polisher
-///         (argmin side decode + LP(sigma) solve).  Any feasible polish
-///         below the cutoff is automatically a strict global improvement.
-///
-///         Decision experiment (offline prototype, 2026-07-15): finds exact
-///         optima where root rounding fails (interdiction55-10), feasible
-///         incumbents on tree/rndgraph, plateau-walk improvements; sparse
-///         families only.
+///         FJ itself never fixes pair sides: it moves a continuous point and
+///         hands near-complementary points to the rounding polisher (argmin
+///         side decode + LP(sigma) solve).  Any feasible polish below the
+///         cutoff is automatically a strict global improvement.
+///         (design rationale + decision experiment: docs/heuristics.md)
 // -----------------------------------------------------------------------------
 
 #ifndef HIGHS_BILEVEL_BILEVEL_FJ_CCT
@@ -391,10 +381,8 @@ namespace highs::bilevel
         // events (negative deltas from the concave min(a,b) pair terms are
         // fine -- the sweep tracks values, not convexity), the sorted
         // events are walked once accumulating the value, and the minimum
-        // over all kinks/bounds is exact.  O(E log E) per jump with
-        // E = O(col nnz + pairs of j), against O(E^2) for evaluating every
-        // candidate from scratch -- this is what makes dense KKT columns
-        // affordable, and the old 64-candidate subsample cap is gone.
+        // over all kinks/bounds is exact.  O(E log E) per jump, which is
+        // what makes dense KKT columns affordable.
         //
         // best_t is the best NON-current value (usable as an uphill kick),
         // gain relative to the current value decides improvement.
@@ -766,12 +754,10 @@ namespace highs::bilevel
             PublishFn publish = {}, SnapshotFn snapshot = {})
         {
           const auto t0 = std::chrono::steady_clock::now();
-          // Deterministic clock for the burst.  FJ is NOT LP-bound: its inner
-          // loop is combinatorial (engine.step), and it additionally triggers
-          // LP polishes through `polisher`.  So its work model has two terms,
-          // each converted to seconds at its own calibrated rate.  Wall clock
-          // here would let machine speed decide how many steps and polishes
-          // happen, which changes what FJ returns and hence the tree.
+          // Deterministic clock for the burst: FJ is NOT LP-bound, so its
+          // work model has two terms (engine steps + polish LP ticks), each
+          // converted to seconds at its own calibrated rate.
+          // (rationale: docs/determinism.md)
           long long fj_steps = 0;
           const double polish_ticks0 =
             det_effort() ? polisher.polish_ticks() : 0.0;

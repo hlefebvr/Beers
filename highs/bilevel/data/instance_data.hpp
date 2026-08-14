@@ -96,18 +96,12 @@ namespace highs::bilevel
       VariableVector primal_vars;  //< this holds variable bounds etc.
       /// some problem sizes
       //
-      // NB: every scalar below carries an in-class initialiser.  This
-      // class has no constructor, and InstanceLoader::result_ is a
-      // stack-allocated InstanceData whose fields the loader fills
-      // in-place -- several by ACCUMULATION (`+= 1`) rather than
-      // assignment (see get_linking_vars_information).  Without these
-      // initialisers those counters accumulate onto indeterminate stack
-      // bytes, so their value depends on memory layout and therefore
-      // varies between runs of the same binary.  That is not merely a
-      // reproducibility problem: link_num_binary_vars feeds
-      // KktReformulation::leader_binarization_certified(), which gates
-      // the SD-exact reformulation, so a garbage value can silently
-      // change which model gets built.
+      // NB: every scalar below carries an in-class initialiser -- this
+      // class has no constructor and the loader fills a stack-allocated
+      // instance partly by ACCUMULATION (`+= 1`), so an uninitialised
+      // counter would be indeterminate; link_num_binary_vars gates the
+      // SD-exact reformulation, so a garbage value can silently change
+      // which model gets built.  (full story: docs/misc.md)
       Dimension num_primal_vars = 0;
       Dimension ul_num_primal_vars = 0;
       Dimension ll_num_primal_vars = 0;
@@ -151,19 +145,12 @@ namespace highs::bilevel
        *  (x = leader, y = follower), B = follower vars in UL constraints and
        *  C = leader vars in LL constraints -- the two coupling directions.
        *
-       *  Implied-binary (mirror of classic implied-integer: there one detects
-       *  integrality is redundant and RELAXES it; here a continuous leader is
-       *  provably integral at optimum, so one could ADD integrality).  If the
-       *  UL constraints hold no follower vars (B empty), the leader enters the
-       *  follower only via the RHS (C present), the LL objective has no leader
-       *  vars, and the leader objective on the follower (du) is a positive
-       *  multiple of the follower objective (dl) [leader minimizes the follower
-       *  value], then phi(x) = follower optimal value is concave in x and the
-       *  leader minimizes it -> optimum at a leader-polytope vertex; with an
-       *  integral leader polytope (box + cardinality) that vertex is integral.
-       *  Hence a continuous (-r lp-lp) leader is binary at optimum and the
-       *  instance is a binary interdiction, best solved as such (-r mip-lp /
-       *  enumeration) rather than as a general LPCC.
+       *  Implied-binary: under the zero-sum certificate conditions (B empty,
+       *  C present, LL objective leader-free, du a positive multiple of dl)
+       *  plus an integral leader polytope, the leader optimum sits at an
+       *  integral vertex -- a continuous (-r lp-lp) leader is binary at
+       *  optimum and the instance is a binary interdiction.
+       *  (concavity derivation: docs/misc.md)
        */
       /**
        *  @brief  Zero-sum ("implied-binary") interdiction certificate: leader
@@ -335,18 +322,10 @@ namespace highs::bilevel
                   << " leader->follower-coupling=" << (int) cert.has_coupling
                   << " LLobj-no-leader=" << (int) cert.ll_obj_no_leader
                   << " zero-sum-obj=" << (int) cert.zero_sum << ")\n";
-        // "Leader optimum is at an integral vertex" additionally needs the
-        // leader's OWN budget polytope (box + its cardinality row) to be
-        // integral -- a box-and-cardinality unit-coefficient row (as the
-        // gated_network detector requires), NOT just this
-        // class's zero-sum/coupling check, which says nothing about the
-        // budget row's shape. A weighted-knapsack-style budget (inter-kp,
-        // assignment-interdiction, multidimensional-knapsack-interdiction)
-        // also satisfies zero-sum but has a genuinely fractional LP-relaxed
-        // leader optimum -- printing the integral-vertex claim there would
-        // be false, not just imprecise. Confirmed empirically: an LP-LP
-        // solve on those families gives a real fractional linking-var value
-        // at the true (proven) optimum.
+        // The integral-vertex claim additionally needs the leader's OWN
+        // budget polytope (box + unit-coefficient cardinality row) to be
+        // integral; weighted-knapsack budgets satisfy zero-sum yet have a
+        // genuinely fractional leader optimum.  (details: docs/misc.md)
         if (cert.ok && budget_polytope_integral)
           std::cout << "[structure] -> leader optimum is at an integral vertex; "
                        "solvable as binary interdiction (-r mip-lp) not general LPCC\n";

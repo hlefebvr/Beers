@@ -466,3 +466,108 @@ unrelated columns at the first restart. It would need its own map anchored at
 the root-presolved model, plus a source for the base form (built from
 `data_.dl`, `data_.b` and LL var bounds, all reformulation-space). Not a
 relocation -- a second mapping layer.
+
+---
+
+# Migrated from source comments (2026-08-14)
+
+# Staged: lambda bound tightening (from source comments)
+
+## Closed-form singleton bound: the proof (from lambda_bound_derivation.hpp, file header)
+
+THE ARGUMENT. Let row r be leader-coupled with D_r = {(j, a)}, a > 0, sense
+'<='. Suppose some optimal dual has lambda_r > dl_j / a. Then
+a\*lambda_r > dl_j, so stationarity for j forces
+lambda_lb_j >= a\*lambda_r - dl_j > 0 PROVIDED every other term on the left is
+>= 0 -- that is, provided dl_j >= 0 and every other row containing j has
+D_r'j >= 0. Now lower lambda_r to dl_j / a and lower lambda_lb_j by
+a\*delta: stationarity for j is preserved, lambda_lb_j stays >= 0, and no
+other stationarity constraint mentions lambda_r (the row is a singleton).
+The dual objective changes by
+
+    -rhs_eff_r * delta  +  lb_j * a * delta
+
+where rhs_eff_r = b_r - C_r . x. With lb_j = 0 and rhs_eff_r >= 0 that is
+<= 0, so the modified solution is feasible and no worse -- still optimal.
+Hence SOME optimal dual satisfies lambda_r <= M_r := dl_j / a for EVERY
+leader assignment x in the box, which is exactly the property needed to
+impose M_r as a hard column bound over the whole branch-and-bound tree: no
+(x, y) loses its KKT certificate, so no bilevel-feasible point is cut off.
+Complementary slackness is not an obstacle -- it holds for every optimal
+dual paired with an optimal primal, including the modified one.
+
+## Why the guards are not optional: trap families (from lambda_bound_derivation.hpp, file header)
+
+Each guard is load-bearing, and well-known families are traps that violate
+exactly one of them (measured):
+
+- singleton (|D_r| == 1): otherwise lambda_r sits in several stationarity
+  constraints and lowering it breaks a sibling's. (bcpins' rows are arity-2
+  -- no closed form, only Slater.)
+- every OTHER row containing j has D_r'j >= 0: inter-fire's a_v appears at
+  -1 in the gate rows, so the forcing step fails. It is a singleton row and
+  the rule still must NOT fire -- that family needs the reachability bound
+  instead.
+- dl_j >= 0: assignment-interdiction has dl in [-19, -1].
+- rhs_eff_r >= 0 over the whole leader box, and lb_j == 0: otherwise the
+  objective step can go the wrong way (generalized-interdiction's big-M
+  rows).
+
+NOTE ON PARTIAL FIRING. Declining a FAMILY is not the same as declining
+every row in it. On inter-fire the rule fires on exactly the isolated
+single-node components -- those a_v sit in no gate row, so they have no
+negative coefficient and the argument does apply -- and it yields
+M_v = dl_v = 1, which is precisely what the reachability bound |R(v)| gives
+for a singleton component. The earlier negative control failed because it
+capped ALL 24 coupled rows at dl_j/a; guarded, it caps only the 3 that
+qualify. Per-row guards, not per-family verdicts.
+
+## Validation (from lambda_bound_derivation.hpp, file header)
+
+Validated by random-leader sampling against the follower primal (see the
+probe methodology in check/bilevel/TestSdBound.cpp): the rule fires and is
+TIGHT on multidimensional-knapsack (halving M breaks 9 of 10 samples), fires
+on knapsack-interdiction kp / inter-kp / cclw, and correctly DECLINES on
+inter-fire, assignment-interdiction and generalized-interdiction.
+
+## Oracle unification history + the HBS_LAMBDA_DERIVED trade (from lambda_bound_oracle.hpp, file header)
+
+Before this header the two derivations lived apart: the closed form
+(lambda_bound_derivation.hpp) returned a bespoke `Result{bound[]}` and was
+consumed by derive_and_apply_lambda_bounds(); the structural providers
+(dual_bound_provider.hpp) spoke `DualBoundProvider` and were consumed only
+inside enable_sd_exact_mode(). They establish a bound by different means but
+deliver the same contract, so they belong behind one interface.
+
+HBS_LAMBDA_DERIVED governs a genuine two-sided trade: on the 434-instance
+paired study, bounds ON solved 304 vs OFF 309 -- hence DISCRETIONARY. Where
+the structural certificate chain fires, sd_exact binarizes the leader and
+McCormicks lambda\*x with M as the big-M COEFFICIENT: a looser M there is
+strictly worse and has no harm channel, because add_complementarity_pairs()
+returns early on sd_exact_mode_ and leaves compl_pairs_ empty. So on those
+instances the closed form is MANDATORY and the flag must not suppress it;
+KktReformulation::sd_exact_gates_pass() implements that override.
+
+## Oracle validity note (from lambda_bound_oracle.hpp, LambdaBoundOracle)
+
+CapacityBoundProvider registers with the oracle whenever HBS_SD_CAPBOUND is
+set, and it is documented OPTIMALITY-VALID, NOT GLOBALLY VALID. Registration
+order is irrelevant (min is commutative), which is what lets the closed form
+register during build_model() and a structural provider register later
+inside enable_sd_exact_mode() without any ordering contract between them.
+# Staged from kkt_reformulation.hpp -> lambda_bound_tightening.md
+
+## Closed-form lambda bound makes the OBBT LP redundant (from kkt_reformulation.hpp, derived_lambda_ub)
+
+The closed-form derivation lives in lambda_bound_derivation.hpp, together with why each guard is load-bearing: inter-fire, assignment-interdiction and generalized-interdiction each violate exactly one guard and are correctly declined.
+
+Where derived_lambda_ub() >= 0, the lambda-OBBT LP (max lambda_r over the dual-feasibility relaxation) is REDUNDANT: measured across every family where the rule fires -- multidimensional-knapsack 100/100, knapsack-interdiction kp 100/100, inter-kp 10/10, cclw 35/35, inter-fire 3/3 -- that LP comes back UNBOUNDED on the raw polytope, so it can never be tighter. Once the derived bound is committed to model_ and mirrored into sep_dual_model_, the same LP would merely rediscover the number already held, at one full solve per row. So the call sites take this value and skip. Per-row, never per-family: OBBT still runs wherever the rule declined, where it may well be tighter.
+
+Two sources feed the accessor, and both are needed -- neither dominates:
+
+- The oracle knows every certified mechanism, including a structural provider that registers late (enable_sd_exact_mode runs AFTER derive_and_apply_lambda_bounds). It does NOT know what the model already proves by other means.
+- The live column ub is the EFFECTIVE bound: the accumulated min of every mechanism that COMMITTED, so where ll_presolve's dual-side zeroing or the FBBT commit was stronger (a dead row pins the ub to 0) it holds that smaller value. It does not reflect a source that registered without committing -- exactly the window where a certified provider is followed by `!spec.ok`.
+
+## Slater "exists" bounds: valid but off by default (from kkt_reformulation.hpp, compute_slater_dual_bounds)
+
+The interdiction-type exists-bounds (HBS_SLATER_EXISTS=1) are valid -- gen-10-4 converges to the exact optimum with them -- and close the coverage gap to 80/80 interdiction duals (magnitudes ~1e5-1.6e6). But they SLOW the complementarity B&B 3-6x: tighter dual boxes make propagation force duals positive more often -> more violated pairs -> more branching. Their intended consumer is the VI/McCormick machinery (-R), which needs finite dual bounds, not the plain B&B. Hence opt-in.

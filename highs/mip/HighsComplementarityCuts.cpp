@@ -43,70 +43,41 @@
  *
  * Shifted-apex globalization (HIGHS_COMPL_GLOBALIZE).  The disjunction Q is
  * globally valid; only the basis cone makes a node cut local, through the
- * bounds at which the nonbasic entities sit (branching fixings, propagation
- * tightenings, pinned rows).  A second, globally valid cut is derived from
- * the SAME basis by moving the cone apex so that every nonbasic entity sits
- * at a globally valid bound: entities locally fixed or pinned regain their
- * ray, and locally tightened bounds are replaced by the global-domain bounds
- * with the pair margins (v_s, v_l) adjusted by the induced apex displacement
+ * bounds at which the nonbasic entities sit.  A second, globally valid cut
+ * is derived from the SAME basis by moving the cone apex so that every
+ * nonbasic entity sits at a globally valid bound, with the pair margins
+ * (v_s, v_l) adjusted by the induced apex displacement
  *   Δv = Σ_j (apex shift of entity j) * (pair-value derivative of entity j).
  * If either adjusted margin is nonpositive the shifted apex left int Q and
  * no global cut exists for this basis.  A nonbasic whose global bound on the
- * status side is infinite is shifted to the opposite finite bound (the ray
- * then points the other way); with no finite global bound at all the entity
- * must not affect the pair (same rule as free nonbasics), else the global
- * variant is abandoned.  Locally-valid cut rows in the LP have no global
- * bound by definition and fall under the same rule.
+ * status side is infinite is anchored at the opposite finite bound (the ray
+ * then points the other way); with no finite global bound at all -- which
+ * includes locally-valid cut rows in the LP -- the entity must not affect
+ * the pair (same rule as free nonbasics), else the global variant is
+ * abandoned.
  *
- * Soundness invariant (the margin check above is necessary but NOT
- * sufficient on its own).  Write every globally feasible point as
- * y = apex + Σ_j δ_j r_j with δ_j = (y_j's displacement from j's GLOBAL
- * anchor) >= 0 for EVERY nonbasic entity j.  With per-side decrease rates
- * τ_side,j, validity of  Σ_j δ_j / t_j >= 1  follows from the standard
- * Balas argument iff for BOTH sides and EVERY ray  τ_side,j <= v_side / t_j
- * (then Σ δ_j/t_j < 1 implies s(y) > 0 and λ(y) > 0, i.e. y in int Q,
- * impossible).  A side treated as non-binding (its rate ignored in t_j) or
- * a ray dropped altogether (t_j = +infinity) therefore needs a CERTIFICATE
- * keyed to entity j's own reachable displacement `range` (its global bound
- * width), not to the pair's margins: either the rate has the sign that only
- * helps (moving j away from its anchor increases the margin), or
- * rate * range stays within the margin-relative eps, or (range unbounded)
- * the rate is zero up to floating-point noise (kUnboundedZeroTol).  A rate
- * that fails all three is honored at its true step v/te no matter how
- * small te is; if that step exceeds kMaxStep the whole global cut for this
- * pair is abandoned (HBS_CUT_DIAG's f_widerisk counter) rather than
- * published with a coefficient that cannot be justified.
- *
- * The margin-scaled eps_s/eps_l floors alone are NOT such a certificate,
- * for ANY entity of a globally pooled cone.  Proven twice:
- *  - general20-30-10-20-20-4: a node-fixed entity "regained its ray" under
- *    the shifted apex with a rate below eps; its global range is unbounded
- *    and the reference optimum's displacement made the dropped
- *    contribution real (fixed first, for node-narrowed "widened" entities
- *    only).
- *  - general20-20-10-20-20-4 (LP-LP, bound-pair encoding): a <= model row
- *    whose LOCAL bounds equal its GLOBAL bounds [-inf, 0] -- not widened by
- *    the node at all -- was nonbasic at its bound with s-rate 1.56e-7,
- *    below eps_s = 2.68e-7.  The drop got no certificate (the old gate ran
- *    only for widened entities); the reference optimum sits at row
- *    activity -2.0e7, so the dropped ray carried 3.18 of the 2.68 margin
- *    and the pooled "global" cut cut off the true optimum.
- *  - general20-20-10-20-20-4 again, this time the INTERIOR-NODE local build
- *    (-X, under the since-removed HBS_LAMBDA_COMPL_FBBT=1 -- the config is no
- *    longer reproducible as written): the same <= row, node bounds [-inf, 0],
- *    nonbasic at 0 with s-rate 1.5625e-7 against eps_s = 2.807e-7.  Its ray
- *    was dropped by the then-exempt legacy local rule while the reference
- *    optimum sits 2.036e7 along it, losing 3.18 of a 2.81 margin, and the
- *    node-local cut excluded the optimum from a node that still contained
- *    it (Optimal -197.361653272 vs the true -201.513513514).
- * Hence rayStep's `range` is required for EVERY rayed entity of EVERY build.
- * Interior-node local cuts are NOT exempt: they are deleted on backtrack,
- * but inside their own subtree they must hold at every complementarity-
- * feasible point of the node, and "the node geometry bounds the excursion"
- * is false as soon as the entity's node-local range is large or infinite --
- * which finite lambda upper bounds (3e7 here) and free <= rows both produce
- * routinely.  The range is read off the LP the build is derived on: the
- * global bounds at the root, the node's bounds at an interior node.
+ * Soundness INVARIANT (the margin check above is necessary but NOT
+ * sufficient on its own).  Write every feasible point as
+ * y = apex + Σ_j δ_j r_j with δ_j = (y_j's displacement from j's anchor)
+ * >= 0 for EVERY nonbasic entity j.  With per-side decrease rates τ_side,j,
+ * validity of  Σ_j δ_j / t_j >= 1  follows from the standard Balas argument
+ * iff for BOTH sides and EVERY ray  τ_side,j <= v_side / t_j.  A side
+ * treated as non-binding (its rate ignored in t_j) or a ray dropped
+ * altogether (t_j = +infinity) therefore needs a CERTIFICATE keyed to
+ * entity j's own reachable displacement `range`, not to the pair's margins:
+ * either the rate has the sign that only helps, or rate * range stays
+ * within the margin-relative eps, or (range unbounded) the rate is zero up
+ * to floating-point noise (kUnboundedZeroTol).  A rate failing all three is
+ * honored at its true step v/te no matter how small te is; if that step
+ * exceeds kMaxStep the whole cut for this pair is abandoned (HBS_CUT_DIAG's
+ * f_widerisk counter) rather than published with a coefficient that cannot
+ * be justified.  The margin-scaled eps_s/eps_l floors alone are NOT such a
+ * certificate, and the rule applies to EVERY rayed entity of EVERY build --
+ * interior-node local cuts are NOT exempt; `range` is read off the LP the
+ * build is derived on (global bounds at the root, node bounds at an
+ * interior node).
+ * (rationale + the three wrong-optimum incidents that fixed this rule:
+ * docs/intersection_cuts.md)
  *
  * The global variant shares all tableau work with the local cut (one extra
  * dense pass), is only kept when it still cuts off the current LP vertex,
@@ -139,9 +110,11 @@
 // Applied as ε_rel * max(1, |variable_value|) to handle large dual values.
 static constexpr double kEpsRel = 1e-7;
 // A step below kMinStep would produce a huge, numerically meaningless
-// coefficient: the whole cut is abandoned.  Steps above kMaxStep are treated
-// as infinite (coefficient 0) in interior-node local builds; globally pooled
-// builds may only do that under the range-aware certificate (see rayStep).
+// coefficient: the whole cut is abandoned.  A finite step above kMaxStep
+// means a binding side whose coefficient 1/t the numerics cannot represent
+// reliably: the whole cut is abandoned in EVERY build (see rayStep); only a
+// side certified non-binding under the range-aware certificate yields an
+// infinite step (coefficient 0).
 static constexpr double kMinStep = 1e-10;
 static constexpr double kMaxStep = 1e10;
 // Absolute (not margin-relative) floor for "this tableau entry is exactly
@@ -204,26 +177,11 @@ static double tiltLambdaFraction() {
   }();
   return v;
 }
-// EXPERIMENT (HBS_CUT_TILT_BESTOF=1, default off): the beta (lambda-bound)
-// tilt is already applied "best of both" -- built with and without, better
-// score wins -- because sacrificing s margin for slope is not always a win.
-// The alpha (s-bound) tilt is applied BLINDLY, and it sacrifices the same
-// fraction of the LAMBDA margin: v_l = lambda* - alpha (s_ub - s*).  When the
-// apex is shallow in lambda (a tight derived lambda bound, or simply a
-// near-complementary vertex) that fraction is most of the depth the cut had.
-// This gate builds the untilted variant as well and keeps the best of the
-// three, i.e. makes the enlargement of S opt-in per cut instead of per run.
-// DEFAULT ON since 2026-07-31: the blind alpha tilt spends lambda margin
-// (v_l = lambda* - alpha*(s_ub - s*)), which the derived lambda upper bounds
-// have already made scarce; the resulting cuts then die at globalization.
-// Measured against the pre-lambda baseline where all of these solved:
-//   K5050W05.KNP        TL 4710.40 -> OPTIMAL
-//   interKP-200-100-4-1 TL  915.16 -> OPTIMAL
-//   weish10/11, OR30x100: dual improves but they still time out.
-// Primal bounds unchanged everywhere, and the instances that GAIN from the
-// lambda bounds (interKP-400-100-4-3, interKP-500-100-1-2) keep bit-identical
-// dual bounds -- this only ever keeps the better of two candidate cuts, so it
-// cannot lose ground. HBS_CUT_TILT_BESTOF=0 restores the old blind behaviour.
+// Best-of-three tilt selection, DEFAULT ON since 2026-07-31: build the
+// untilted variant alongside the alpha-tilted one and keep the best score --
+// this only ever keeps the better of two candidate cuts, so it cannot lose
+// ground.  HBS_CUT_TILT_BESTOF=0 restores the old blind alpha tilt.
+// (rationale + measurements: docs/intersection_cuts.md)
 static bool tiltBestOf() {
   static bool v = [] {
     const char* p = std::getenv("HBS_CUT_TILT_BESTOF");
@@ -232,12 +190,10 @@ static bool tiltBestOf() {
   return v;
 }
 // Node-cut selection: build candidates for this multiple of the cut limit.
-// Default 1: A/B experiments (general20-20-10-20-20-4, general20-20-20-20-8)
-// showed that expanding the candidate set and picking by efficacy score
-// explodes the tree -- node cuts must target the most-violated pairs, the
-// same disjunctions branching resolves; geometrically deeper cuts elsewhere
-// leave those pairs open.  The scoring below then only orders the set and
-// feeds the parallelism/dynamism filters.
+// Default 1: node cuts must target the most-violated pairs -- the same
+// disjunctions branching resolves; the scoring below then only orders the
+// set and feeds the parallelism/dynamism filters.
+// (A/B measurements behind the default: docs/intersection_cuts.md)
 static HighsInt candidateMult() {
   static HighsInt v = [] {
     const char* p = std::getenv("HIGHS_COMPL_CAND_MULT");
@@ -257,12 +213,9 @@ static int globalizeNodeCuts() {
   return v;
 }
 // Mode-2 pooling gate: the global variant is pooled only when its efficacy
-// score at the deriving vertex is at least this fraction of the local cut's.
-// A large apex shift (deeply tightened node domain, e.g. the general*
-// interdiction family) leaves a weak far-shifted cut whose tree-wide
-// re-separation replaces bound-improving branching with bound-neutral churn;
-// a near-zero shift (hp1/K5030/interdiction* families) leaves the global cut
-// as strong as the local one and pooling it is transformative.
+// score at the deriving vertex is at least this fraction of the local cut's
+// -- a far-shifted (weak) global cut only churns the tree.
+// (family split behind the gate: docs/intersection_cuts.md)
 static double globalizeMinRelScore() {
   static double v = [] {
     const char* p = std::getenv("HIGHS_COMPL_GLOBALIZE_MINREL");
@@ -282,12 +235,9 @@ static double globalizeMaxMarginDead() {
   return v;
 }
 // Probing-window size for the regime decision (wins run 0-8% margin-dead,
-// losses >25%).  Cuts built during the window are buffered, not pooled: a
-// handful of weak global cuts reaching the pool before the decision froze
-// the bound on knife-edge instances (general20-20-10/20-20-20-20-20-4), so
-// a longer window costs nothing but decision latency — and 25 was short
-// enough for general30-20-10-20-20-9's early clean streak to slip through
-// a decision its 48% overall death rate contradicts.
+// losses >25%).  Cuts built during the window are buffered, not pooled:
+// nothing may reach the pool before the regime is known.
+// (window-sizing incidents: docs/intersection_cuts.md)
 static constexpr HighsInt kGlobalizeMinAttempts = 50;
 // Bound-product cuts (s/s_ub + l/l_ub <= 1 from finite globally valid
 // bounds on BOTH pair sides): 0 disables.  The bounds appear dynamically --
@@ -302,30 +252,15 @@ static bool bpcEnabled() {
   }();
   return v;
 }
-// DEFAULT ON since 2026-07-31 (HBS_CUT_ANCHOR_MINSHIFT=0 restores the old
-// rule).  Measured, -r lp-lp -V -j 1, against the same build with it off:
-//   weish10.dat-100      TL dual 2052.01 -> OPTIMAL 2079.29
-//   weish11.dat-100      TL dual 2497.31 -> TL 2597.85  (+100)
-//   K5050W05.KNP, interKP-200-100-4-1, interKP-400-100-4-3,
-//   interKP-500-100-1-2  Optimal both ways, dual bounds identical
-// Primal bounds unchanged throughout.  On weish10 the shifted-apex
-// margin-death rate falls 63.5% -> 7.2% (avg|dv_l| 10.41 -> 0.231), which also
-// keeps the globalize kill switch below its threshold so it never latches.
-//
-// This is why the derived lambda upper bounds looked like they weakened the
-// cuts: they did not.  They merely supplied the finite M that the anchor rule
-// below then grabbed.  With lambda_ub = +inf there was no finite upper bound
-// to anchor at, so the pathology could not occur.
-//
-// when a nonbasic entity
+// Anchor-side choice for the shifted-apex cone, DEFAULT ON since 2026-07-31
+// (HBS_CUT_ANCHOR_MINSHIFT=0 restores the old rule): when a nonbasic entity
 // has finite global bounds on BOTH sides, either bound is an equally valid
-// anchor for the shifted-apex cone (the ray simply points the other way), so
-// the side choice is free.  The default rule copies the LOCAL basis status,
-// which is pathological for a column the node fixed at its lower bound while
-// the global domain carries a finite upper bound M: status kUpper (fixed
-// columns are nonbasic at "upper" = the local fixing) then anchors the apex at
-// M, displacing it by M.  Choosing the side that MINIMIZES |value - bound|
-// keeps the apex where the LP already is.
+// anchor (the ray simply points the other way), so choose the side that
+// MINIMIZES |value - bound| and keeps the apex where the LP already is --
+// copying the LOCAL basis status can anchor a node-fixed column at a far
+// bound M, displacing the apex by M.
+// (measurements + the lambda-bound false-suspect story:
+// docs/intersection_cuts.md)
 static bool anchorMinShift() {
   static bool v = [] {
     const char* p = std::getenv("HBS_CUT_ANCHOR_MINSHIFT");
@@ -685,11 +620,7 @@ void HighsComplementarityCuts::separateLpSolution(
     // A NONBASIC side has no basis row; its expression over the nonbasics
     // is its own unit vector (the column IS a nonbasic coordinate), so the
     // build synthesizes tableau_row = e_col, bi_row = 0 instead of BTRANs.
-    // Under the slack encoding this case was unreachable for the s side (a
-    // violated slack, ub = +inf, is always basic), so cuts silently
-    // required a basic s member; bound pairs make "y nonbasic at its OTHER
-    // bound, pair violated" routine -- measured on cclw interdiction as a
-    // 25x node blowup from the lost cuts before this path existed.
+    // (why this lane exists + measurements: docs/intersection_cuts.md)
     bool s_unit_row;        // column pairs only: s side nonbasic
     bool l_unit_row;        // dual side nonbasic (at a positive bound)
   };
@@ -994,15 +925,12 @@ void HighsComplementarityCuts::separateLpSolution(
       }
 
       last = {s_ub, l_ub};
-      // The BPC sweep showed the same family split as globalization: 2-3x
-      // wins where local cones transfer, general*-family churn (2 fresh
-      // TLs) where they don't.  So BPC pooling follows the same regime
-      // decision: route through the phase-aware sink (buffer while
-      // probing, pool when healthy, drop when disabled).  The sink takes
-      // cuts in whatever sense the caller derived.  With globalization
-      // disabled entirely there is no regime signal and the cut is pooled
-      // directly (explicit override).  Either way the cut is the a'x <= rhs
-      // form derived above.
+      // BPC pooling follows the same regime decision as globalization
+      // (same family split -- measurements: docs/intersection_cuts.md):
+      // route through the phase-aware sink, which takes cuts in whatever
+      // sense the caller derived.  With globalization disabled entirely
+      // there is no regime signal and the cut is pooled directly (explicit
+      // override).  Either way the cut is the a'x <= rhs form derived above.
       if (globalizeNodeCuts() == 0) {
         cutpool.addCut(mip, bpc_inds.data(), bpc_vals.data(),
                        static_cast<HighsInt>(bpc_inds.size()), bpc_rhs,
@@ -1237,8 +1165,7 @@ void HighsComplementarityCuts::separateLpSolution(
       // moves as -tableau * t along ray t".  The nonbasic member's own value
       // moves as +t along its own ray, so mimicking the convention needs
       // tableau = -e_col.  (+1 inverts the member's own ray direction and
-      // produced invalid cuts: interdiction50-1 claimed Optimal 509.167
-      // against the zero-gap-verified 507.5745.)
+      // produced invalid cuts: docs/intersection_cuts.md)
       tableau_row_s[vp.id_s] = -1.0;
     } else {
       if (lp.getBasisInverseRow(p_s, bi_row_s.data()) != HighsStatus::kOk)
@@ -1323,43 +1250,27 @@ void HighsComplementarityCuts::separateLpSolution(
       // sides decrease.  With tilting, the constraint expressions decrease
       // at the combined rates τ_s + β τ_l and τ_l + α τ_s from margins
       // v_s / v_l.  Returns +inf when the ray never leaves S, -1 (abandon)
-      // when the exit step is below kMinStep, and -2 (abandon) when a
-      // globally pooled build cannot certify a huge-step ray (below).
+      // when the exit step is below kMinStep, and -2 (abandon) when a build
+      // cannot certify a huge-step ray (below).
       //
-      // `range` is the entity's reachable displacement from the bound its
-      // ray is anchored at, measured on the bounds the cut must be valid
-      // against: the GLOBAL domain for a globally pooled build (shifted-apex
-      // and root), the NODE's LP bounds for an interior-node local cut.  It
-      // is required (>= 0, possibly kHighsInf) for every rayed entity of
-      // every build.  Validity of the Balas argument
-      // needs, per side and per ray, rate <= margin * coefficient.  A side
-      // may therefore be treated as non-binding only when that cannot be
-      // violated by more than the tolerance anywhere in the entity's
-      // reachable range: te <= 0 (moving the entity away from its anchor
-      // only helps), or te * range <= eps (the side's total motion over the
-      // whole range is tolerance-level), or (range unbounded) te is zero up
-      // to floating-point noise.  A rate that fails those tests is HONORED
-      // at its true exit step v / te no matter how small te is -- the
-      // margin-scaled eps_s/eps_l floors alone are NOT a certificate: a
-      // rate below them, multiplied by a large reachable range, moves the
-      // margin arbitrarily (proven twice, see the file header).  If the
-      // honored step still exceeds kMaxStep the coefficient cannot be
-      // represented reliably and the whole cut is abandoned (-2, counted
-      // as f_widerisk).
-      //
-      // A node-local cut is NOT exempt.  It is removed on backtrack, but
-      // inside its own subtree it must hold at every complementarity-feasible
-      // point of the node -- and "the node geometry bounds the excursion" is
-      // only true when the entity's node-local range is finite and small.  On
-      // general20-20-10-20-20-4 (-X, under the since-removed
-      // HBS_LAMBDA_COMPL_FBBT=1) a <= row with
-      // node bounds [-inf, 0] sat nonbasic at 0 with s-rate 1.5625e-7, below
-      // eps_s = 2.807e-7 but above the 1e-9 noise floor; its ray was dropped
-      // uncertified while the true optimum sits at row activity -2.036e7,
-      // i.e. 2.036e7 along exactly that ray, losing 3.18 of a 2.81 margin.
-      // The resulting node-local cut cut the optimum out of a node that still
-      // contained it (caught by the nodeContains check below); the solve then
-      // claimed Optimal -197.361653272 against the true -201.513513514.
+      // CONTRACT (see the file-header invariant): `range` is the entity's
+      // reachable displacement from the bound its ray is anchored at,
+      // measured on the bounds the cut must be valid against -- the GLOBAL
+      // domain for a globally pooled build (shifted-apex and root), the
+      // NODE's LP bounds for an interior-node local cut -- and is required
+      // (>= 0, possibly kHighsInf) for every rayed entity of every build;
+      // node-local cuts are NOT exempt.  A side may be treated as
+      // non-binding only under a range-keyed certificate: te <= 0 (moving
+      // the entity away from its anchor only helps), or te * range <= eps
+      // (total motion over the whole range is tolerance-level), or (range
+      // unbounded) te is zero up to floating-point noise.  A rate that
+      // fails those tests is HONORED at its true exit step v / te no matter
+      // how small te is -- the margin-scaled eps_s/eps_l floors alone are
+      // NOT a certificate.  If the honored step exceeds kMaxStep the
+      // coefficient cannot be represented reliably and the whole cut is
+      // abandoned (-2, counted as f_widerisk).
+      // (the wrong-optimum incidents behind this rule:
+      // docs/intersection_cuts.md)
       auto rayStep = [&](double tau_s, double tau_l, double range) -> double {
         assert(range >= 0.0);
         const double te_s = tau_s + beta * tau_l;
@@ -1603,39 +1514,23 @@ void HighsComplementarityCuts::separateLpSolution(
 
       // Collect nonzeros.
       //
-      // The cut being assembled here is in the a'x >= cut_rhs form (kGe --
-      // see the addCut/addLocalCut/poolGlobalCut sinks below, and the
-      // violation test further down, which fires on a'x < cut_rhs).  So
+      // CONTRACT: the cut being assembled here is in the a'x >= cut_rhs form
+      // (kGe -- see the addCut/addLocalCut/poolGlobalCut sinks below, and
+      // the violation test further down, which fires on a'x < cut_rhs).  So
       // dropping a term a_j*x_j is sound only after weakening the rhs by that
       // term's MAXIMUM over a box valid wherever the cut applies:
       //   sum_{i!=j} a_i x_i = a'x - a_j x_j >= cut_rhs - max_box(a_j x_j).
       // (Note the GE sense flips this relative to HighsSdProjectedCuts, whose
-      // cuts are in the <= form and therefore subtract the MINIMUM.)
+      // cuts are in the <= form and therefore subtract the MINIMUM.)  The
+      // dynamism guard below is no substitute: it bounds only the RETAINED
+      // coefficient band, never (dropped coefficient x reachable value).
       //
-      // Without the compensation the drop is unsound: the post-normalization
-      // dynamism guard below bounds only the RETAINED coefficient band, never
-      // (dropped coefficient x reachable value), and on these instances a row
-      // activity of ~2e7 turns a 1e-10 coefficient into ~1e-3 -- three orders
-      // above feastol.
-      //
-      // ... but the compensation is a WEAKENING, so it is only worth paying
-      // when it is provably immaterial.  Compensate ONLY when the shift is
-      // itself <= feastol -- i.e. when it cannot move any feasibility verdict
-      // -- and otherwise KEEP the coefficient, which is both sound and exact.
-      // Trading a 1e-10 coefficient for a 3.2e-4 rhs shift (300x feastol,
-      // what this site did unconditionally before) is a bad deal; capping the
-      // shift at feastol makes the drop free.  Measured on
-      // general20-20-10-20-20-4 (seed 0, default settings): 19158 -> 19152
-      // compensations, largest shift 3.19e-4 -> 5.93e-7, i.e. 538x tighter
-      // for six extra retained coefficients out of 28047.
-      //
-      // Note this is deliberately NOT "always keep".  A retained 1e-10
-      // coefficient survives the normalization below as ~1e-10 and then
-      // fails the dynamism screen, which discards the WHOLE cut: on
-      // interdiction45-1 always-keep rejected 87649 of 87649 cuts that
-      // retained a tiny coefficient (total dynamism rejects 10680 -> 88163)
-      // and cut counts fell 67-77% corpus-wide.  Losing the inequality is a
-      // far worse trade than losing the 1e-10 term.
+      // The compensation is a WEAKENING, so compensate ONLY when the shift
+      // is itself <= feastol (it cannot move any feasibility verdict) and
+      // otherwise KEEP the coefficient, which is both sound and exact.
+      // Deliberately NOT "always keep": a retained tiny coefficient fails
+      // the dynamism screen and discards the WHOLE cut.
+      // (rationale + measurements: docs/intersection_cuts.md)
       //
       // Box source matches the cut's validity scope, exactly as the ray
       // `range` derivation above does: the globalized build (global==true) is

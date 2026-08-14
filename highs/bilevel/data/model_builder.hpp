@@ -654,7 +654,6 @@ namespace highs::bilevel
 	Index global_constr_idx = ::highs::bilevel::util::hgs_num_constrs(model);
 
 	// get all unique row idxs
-	// @todo: this can be improved maybe?!
 	IndexVector x_mat_rows = x_mat.rows();
 	IndexVector y_mat_rows = y_mat.rows();
 	std::set<Index> row_idxs(x_mat_rows.begin(), x_mat_rows.end());
@@ -685,9 +684,6 @@ namespace highs::bilevel
 	    xy_row_begin.push_back(xy_pos);
 
 	    // rhs
-	    // @todo: this if-else can be avoided when using full vectors
-	    // instead of sparse_vectors for rhs
-	    // think about it!
 	    if (rhs_pos < rhs.num_nonzeros() && rhs.index(rhs_pos) == current_row_idx)
 	      {
 		xy_rhs.push_back(rhs.value(rhs_pos));
@@ -916,10 +912,8 @@ namespace highs::bilevel
 	std::map<Index, IndexVector> row_to_vars_map;
 	std::map<Index, RealVector> row_to_coeffs_map;
 
-	// collect coefficients and vars of G_l*mu
-	// first do some mapping...@todo: think about if you can do that better
-	// the problem is that you don't know which variables are in G_unique_indices and
-	// in particular you do not know, which are not...
+	// collect coefficients and vars of G_l*mu: map each Gl index to its
+	// position among Gl.unique_indices()
 	IndexVector map_Gl_index_to_Gl_unique_pos(data.num_primal_vars);
 	Count Gl_unique_pos = 0;
 	for (Index global_var_idx : data.Gl.unique_indices())
@@ -1141,7 +1135,6 @@ namespace highs::bilevel
 
         IndexVector linking_vars_idxs = data.C.unique_cols();
         // get all columns of C
-        // @todo: this should be a Sparse Matrix option!
         std::vector<IndexVector> pos_to_cols_of_C(data.ul_num_primal_vars);
         for (Count pos = 0; pos < data.C.num_nonzeros(); ++pos)
           {

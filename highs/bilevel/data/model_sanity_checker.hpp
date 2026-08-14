@@ -22,8 +22,6 @@
 // class definitions
 // ----------------------------------------------------------------------------
 
-// @todo: check somewhere that matrix Gl is definit!
-
 namespace highs::bilevel
 {
   namespace util

@@ -48,20 +48,13 @@ namespace highs::bilevel
       // gated subtree regions (whole components need no gate and are used
       // on cyclic components too).
       //
-      // Why the HPR bound is weak here: all rows only UPPER-bound a, so
-      // the relaxation plays an LL-suboptimal a (typically 0).  Lower-level
-      // optimality yields linear minorants of the follower value function:
-      // the follower can always shield a region R whose entering edge rows
-      // are covered by gates (a one-boundary-edge subtree costs one unit
-      // gate at the head of its entering row; a whole component costs
-      // none), which keeps a_v >= 1 - y(R) on R feasible.  Hence for
-      // disjoint regions R_i with total gate cost <= floor(LAM), at EVERY
-      // bilevel-feasible point
+      // Lower-level optimality yields linear minorants of the follower
+      // value function: for disjoint gated regions R_i with total gate
+      // cost <= floor(LAM), at EVERY bilevel-feasible point
       //   sum_v w_v a_v  >=  sum_i W(R_i) (1 - sum_{v in R_i} y_{p(v)}),
-      // W(R) = sum_{v in R} w_v.  (Constructive feasibility of the shield
-      // point a = 1 - y(R_i) on R_i, 0 elsewhere, x = gates; uses
-      // y_p <= 1.  Other LL columns keep their actual values -- no matched
-      // row mixes them with a/gate columns.)
+      // W(R) = sum_{v in R} w_v.
+      // (why the HPR bound is weak + constructive shield-point proof:
+      // docs/sd_capacity_bound.md)
       // -----------------------------------------------------------------
       struct Consensus
       {
@@ -372,30 +365,16 @@ namespace highs::bilevel
       // DIRECTED arc graph induced by the edge rows (a_head <= a_tail +
       // x_gate, i.e. the directed arc runs tail -> head).
       //
-      // WEIGHTS, NOT A COUNT. The domination argument below charges the
-      // OBJECTIVE loss sum_{w in R(v)} w_w, and detect() accepts any
-      // dl[c] > eps as a node weight (there is no w == 1 check). Returning
-      // a plain |R(v)| therefore UNDER-estimates M_v on any instance
+      // WEIGHTS, NOT A COUNT: the domination argument charges the OBJECTIVE
+      // loss sum_{w in R(v)} w_w, and detect() accepts any dl[c] > eps as a
+      // node weight.  A plain |R(v)| UNDER-estimates M_v on any instance
       // carrying a weight above 1, and an under-estimated M_v silently cuts
       // off bilevel-feasible points through the McCormick row in
-      // add_exact_sd_row(). Every inter-fire instance shipped today has
-      // w == 1, which is why a count happened to be correct; that is a
-      // property of the current benchmark set, not of the derivation.
+      // add_exact_sd_row().
       //
-      // Validity: h_v <= M corresponds to a primal elastic s_v >= 0 on the
-      // relaxed cap row a_v <= 1 - y_v + s_v with an M*s_v penalty in a
-      // dualized objective. Any solution with s_v > 0 is weakly dominated by
-      // setting s_v = 0 and instead reducing every a_w with w in R(v) by
-      // min(a_w, s_v): each such w only ever upper-bounds itself via edges
-      // whose tail is reachable from v (that is what "reachable" means
-      // here), so shrinking a_v (and everything it feeds forward into) by
-      // s_v never violates an edge row a_w <= a_{tail(w)} + x_gate for
-      // tail(w) in R(v), and cap/budget rows only upper-bound a_w, never
-      // require it to be large. The reduction touches exactly R(v), so the
-      // penalty is dominated by M_v = W(R(v)) (worst case every reachable
-      // node loses a full unit of its own weight) -- hence M_v = W(R(v)) is
-      // a valid upper bound on h_v at SOME optimal dual solution, for every
-      // y in the tree.
+      // M_v = W(R(v)) is a valid upper bound on h_v at SOME optimal dual
+      // solution, for every y in the tree.
+      // (domination proof: docs/sd_capacity_bound.md)
       // -----------------------------------------------------------------
       inline std::vector<double>
       reachability_bounds(const Consensus& S)

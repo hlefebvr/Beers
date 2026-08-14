@@ -126,45 +126,30 @@ struct HighsMipSolverData {
   // SD-cut dry-out: cuts added since the global dual bound last improved,
   // and the bound at that time.  When the counter passes the limit the SD
   // separator disables itself for the rest of the solve -- cut yield
-  // without bound progress is churn (measured: xuLarge 44 root cuts/1409
-  // refine LPs to a frozen bound; rndgraph 578 node cuts, bound 0.0).
-  // Atomic (like globalize_*/cutuse_*): written from separation, which
-  // parallel tree search would run in workers.  A racing double-reset of
-  // the counter is benign; torn reads are what the atomics prevent.
+  // without bound progress is churn.  Atomic (like globalize_*/cutuse_*):
+  // written from separation, which parallel tree search runs in workers; a
+  // racing double-reset is benign, torn reads are what the atomics prevent.
+  // (measurements: docs/sd_lazy_modes.md)
   std::atomic<double> sd_dryout_ref_bound_{-kHighsInf};
   std::atomic<HighsInt> sd_cuts_since_gain_{0};
-  // Refinement latch (HIGHS_SD_REFINE_BUDGET_MS): the cut-dryout above keys on
-  // cuts ADDED since a bound gain, so on families that add zero cuts (xuLarge:
-  // the true bilinear gap is violated but no McCormick box tightening can flip
-  // a slack cut -- needs branching) it never trips, and phase-2 OBBT
-  // refinement burns its full LP budget every separation round to no effect
-  // (measured: xuLarge800-2 root separation 11.3s / 115 refine LPs / 0 wins).
-  //
-  // The latch budgets refinement by WALL TIME, not LP count: a refine LP is
-  // ~66ms on xuLarge's 1600-col KKT relaxation but ~0.3ms on interdiction55-10
-  // (166 cols), and an LP-count cap that stops xuLarge fast also starves
-  // interdiction, whose cheap refinement tightens OBBT bounds that strengthen
-  // its node cuts (measured: latching it cost 2633->3995 nodes at 0 wins). A
-  // time budget self-scales -- 1s buys ~15 futile xuLarge LPs (fixes the 13s)
-  // but thousands of interdiction LPs (never cuts its useful refinement).
-  // micros: refinement wall spent since the last win; when it passes the
-  // budget, phase-2 refinement (and its background prefetch) is skipped. lps:
-  // a parallel diagnostic count (feeds the max-lps-to-win census stat). Both
-  // reset on a refine win or any lower-bound gain so productive/branch-opened
-  // phases re-arm. Atomic for the same reason as the cut-dryout counter.
+  // Refinement latch (HIGHS_SD_REFINE_BUDGET_MS): budgets phase-2 OBBT
+  // refinement by WALL TIME since the last win, not LP count (a time budget
+  // self-scales across instances; an LP-count cap that stops one family
+  // starves another).  micros: refinement wall since the last win -- past
+  // the budget, phase-2 refinement (and its background prefetch) is skipped.
+  // lps: parallel diagnostic count.  Both reset on a refine win or any
+  // lower-bound gain.  Atomic for the same reason as the cut-dryout counter.
+  // (rationale + measurements: docs/sd_lazy_modes.md)
   std::atomic<long> sd_refine_micros_since_win_{0};
   std::atomic<HighsInt> sd_refine_lps_since_win_{0};
   // Provisional root SD cuts (HighsSdProjectedCuts): pool indices of the
   // cuts added by the most recent ROOT separator call plus the root LP
-  // objective at add time.  On the separator's next call (the round loop
-  // resolved the LP in between) no objective lift means the cuts were
-  // bound-neutral vertex churn -- measured on a single root cut to inflate
-  // the tree ~4x on assignment interdiction -- and they are RETRACTED from
-  // pool and LP; two retraction strikes latch root SD separation off for
-  // this solve.  Purely bound-response-driven: no instance or family
-  // knowledge.  Root eval is serial, so plain members; pending indices are
-  // cleared in runSetup (pools are rebuilt across restarts), the strike
-  // count and latch persist (instance-level evidence).
+  // objective at add time.  On the separator's next call no objective lift
+  // means the cuts were bound-neutral vertex churn and they are RETRACTED
+  // from pool and LP; two retraction strikes latch root SD separation off
+  // for this solve.  Root eval is serial, so plain members; pending indices
+  // are cleared in runSetup, the strike count and latch persist.
+  // (measurements: docs/sd_lazy_modes.md)
   // Pending entries carry the pool rhs recorded at add time: pool slots can
   // be aged out and reused between record and verdict (5x performAging after
   // root eval, OBBT pushes at nodes), so an index alone may point at an
@@ -264,17 +249,11 @@ struct HighsMipSolverData {
   // provably dry. Stays true when the rebuild changed anything -- the
   // post-restart pass is load-bearing there (see the runSetup NOTE).
   bool compl_probe_rearm_ = true;
-  // Restart-churn guard, scoped to models WITH complementarity pairs: set
-  // by performRestart when the rebuilt presolved model came back
-  // byte-identical to the one it replaced (the same signature the
-  // compl_probe_rearm_ decision uses).  The restart triggers key on
-  // percentageInactiveIntegers(), a level (not a delta): an unchanged
-  // rebuild leaves that level exactly where it was, so the trigger re-fires
-  // forever -- measured on cclw/interdiction45-1 -r mip-lp as 7
-  // byte-identical restarts (same rows/cols/nz/pairs) straight into the
-  // time limit.  Once set, restartAllowed() returns false: a restart that
-  // provably changed nothing has demonstrated that further rebuilds from
-  // this state are dry.  Pair-free models keep stock behavior.
+  // Restart-churn guard, scoped to models WITH complementarity pairs: set by
+  // performRestart when the rebuilt presolved model came back byte-identical
+  // to the one it replaced.  Once set, restartAllowed() returns false --
+  // further rebuilds from this state are provably dry.  Pair-free models
+  // keep stock behavior. (rationale + measurements: docs/restart_policy.md)
   bool restart_sig_stalled_ = false;
   // Cumulative wall time spent in root reduced-cost tightening
   // (complementarityAddRootRedcost + complementarityPropagateRootRedcost),

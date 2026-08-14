@@ -31,20 +31,13 @@
 #include "mip/HighsSeparator.h"
 
 class HighsComplementarityCuts : public HighsSeparator {
-  // Adaptive kill-switch for node-cut globalization: when a large fraction
-  // of shifted-apex attempts die at the margin check, the node domains are
-  // too deeply tightened for local cones to transfer globally and the few
-  // surviving (far-shifted, weak) cuts only churn the tree.  During the
-  // probing window the would-be-pooled cuts are BUFFERED, not pooled: a
-  // handful of weak global cuts reaching the pool before the kill decision
-  // is enough to freeze the bound on knife-edge instances (general*), so
-  // nothing may enter the pool until the regime is known.  The regime decision
-  // (attempt/margin-dead counters and the resulting phase) is AGGREGATED across
-  // workers in HighsMipSolverData (globalize_attempts_/_margin_dead_/_phase_):
-  // a per-separator sample fragments across parallel workers and diverges from
-  // serial, wrongly re-enabling the general* pathology.  The cut BUFFER below
-  // stays per-worker (each holds its own probing-window cuts and flushes or
-  // discards them once the shared phase is decided).
+  // Adaptive kill-switch for node-cut globalization: during the probing
+  // window would-be-pooled cuts are BUFFERED here, not pooled -- nothing
+  // may enter the pool until the margin-death regime is known.  The regime
+  // decision is AGGREGATED across workers in HighsMipSolverData
+  // (globalize_attempts_/_margin_dead_/_phase_); the buffer stays
+  // per-worker and flushes or discards once the shared phase is decided.
+  // (rationale + incidents: docs/intersection_cuts.md)
   std::vector<std::vector<HighsInt>> gbuf_inds_;
   std::vector<std::vector<double>> gbuf_vals_;
   std::vector<double> gbuf_rhs_;

@@ -20,15 +20,10 @@
 ///         (a relaxation, so certificates stay sound in lp-lp AND mip-lp).
 ///
 ///         SIGN CONVENTION (the spec's #1 trap, verified against this fork):
-///         the follower objective `data.dl` is stored in MAXIMIZE convention.
-///         Two independent witnesses in the code base:
-///           * InstanceLoader::cl_dl() stores  dl = -1 * ll_obj_sense * coeff
-///             with ll_obj_sense == 1 meaning the aux file MINIMIZES -- i.e.
-///             an aux-min objective arrives NEGATED; and
-///           * ModelBuilder::lower_level() sets the LL model to hgs_maximize().
-///         The stationarity rows built by ModelBuilder::
-///         ll_stationarity_constraints() (dual_lower_level path) are, per LL
-///         primal variable j:
+///         the follower objective `data.dl` is stored in MAXIMIZE convention
+///         (code witnesses: docs/ll_presolve_spec.md).  The stationarity rows
+///         built by ModelBuilder::ll_stationarity_constraints()
+///         (dual_lower_level path) are, per LL primal variable j:
 ///
 ///             - sum_i D_ij * lambda_i  +  mu_lb_j  -  mu_ub_j  =  -dl_j   (*)
 ///
@@ -265,16 +260,13 @@ namespace highs::bilevel
 
       // --------------------------------------------------------------------
       // C3 -- lambda-ub FBBT at model build (gate HBS_LAMBDA_FBBT, default
-      // on, INDEPENDENT of the master gate).  Runs the stationarity interval
-      // FBBT seeded from the KKT model's CURRENT dual column bounds (so it
-      // sees the C1 zeroings and the equality rows' free lambdas) and
-      // commits every finite derived upper bound as a column bound.  These
-      // are master-valid facts: any KKT point's dual block satisfies
-      // stationarity + the dual sign constraints, and the derived bounds are
-      // interval consequences of exactly those -- committing an implied
-      // bound never changes the feasible set, but it feeds the McCormick /
-      // OBBT / SD / Balas machinery ("the interdiction lever is finite
-      // lambda bounds").  No follower-primal data is touched.
+      // on, INDEPENDENT of the master gate).  Stationarity interval FBBT
+      // seeded from the KKT model's CURRENT dual column bounds; commits every
+      // finite derived upper bound as a column bound.  SOUND: the bounds are
+      // interval consequences of stationarity + dual sign constraints, so
+      // they are master-valid implied bounds -- the feasible set is
+      // unchanged.  No follower-primal data is touched.
+      // (rationale: docs/ll_presolve_spec.md)
       // --------------------------------------------------------------------
       void
       lambda_fbbt_commit(Highs& model, const InstanceData& data,
@@ -313,27 +305,14 @@ namespace highs::bilevel
                 // sdUb): the bound feeds cut machinery that can be exactly
                 // tight at the optimum, so never commit a razor-tight value.
                 const Real safe_ub = hi[k] + kSafeMargin * (1.0 + std::fabs(hi[k]));
-                // Do NOT clamp the FIXED-side bound dual of a duality-fixed
-                // variable.  C1.a pins y_j at one bound and apply_dual_side
-                // deliberately leaves that side's mu free-ranged [0, inf):
-                // stationarity row (*) becomes  mu_fixed = d_j - sum_i D_ij
-                // lambda_i, and that mu is the ONLY term left to absorb the
-                // follower reduced cost (the opposite-side mu is zeroed).
-                // When every LL row incident to y_j is dead (lambda_i := 0)
-                // the stationarity FBBT pins mu_fixed to exactly d_j and C3
-                // would commit mu_fixed <= d_j.  The commit is *redundant*
-                // (stationarity + the committed lambda := 0 already force
-                // mu_fixed = d_j, so no branching lever is lost by skipping
-                // it), but NOT inert: turning that free dual into a
-                // finite-ub column flips it from "kept free" to "clamped" in
-                // the downstream complementarity presolve / node strong-
-                // duality handling, which then reports feasible nodes as
-                // Infeasible (the fast0507_0_100 / vpphard_50_50 bug -- the
-                // interaction of C1.a duality fixing and C1.b dead rows,
-                // surfaced through C3).  Skipping the fixed side keeps every
-                // sound reduction (dead-row lambda := 0, opposite-side
-                // mu := 0, and all non-fixed-side C3 bounds still commit)
-                // while honoring apply_dual_side's free-mu invariant.
+                // CONTRACT: never clamp the FIXED-side bound dual of a
+                // duality-fixed variable -- apply_dual_side keeps that mu
+                // free-ranged [0, inf) as the only term absorbing the
+                // follower reduced cost in row (*), and clamping it makes
+                // the downstream complementarity presolve / node SD handling
+                // report feasible nodes as Infeasible.  Skipping it loses no
+                // sound reduction (the commit would be redundant).
+                // (full derivation + bug history: docs/ll_presolve_spec.md)
                 if (k >= n_ll_rows && is_fixed_side_dual(data, n_ll_rows, k))
                   continue;
                 if (safe_ub < ::highs::bilevel::util::hgs_ub(model, col))
@@ -471,13 +450,12 @@ namespace highs::bilevel
       // tolerances -----------------------------------------------------------
       // Optimism catch: |dl_j| <= kObjEps never fixes (a zero-cost follower
       // var can be tie-broken by the leader; fixing it would silently turn
-      // the optimistic solution pessimistic -- paper section 3.4).  Kept at
-      // 1e-7 (not 1e-9) so a file-level rounding artifact of an intended
-      // zero cannot silently violate the catch (review finding 4).
+      // the optimistic solution pessimistic -- paper section 3.4).  1e-7 so
+      // a file-level rounding artifact of an intended zero cannot silently
+      // violate the catch.
       static constexpr Real kObjEps    = 1e-7;
-      // Strictness margin for "provably" dead / forced / released, matched to
-      // the LP primal feasibility tolerance and to the certificate-ceiling
-      // prototype (scripts/ll_presolve_sweep_prototype.py, EPS = 1e-6).
+      // Strictness margin for "provably" dead / forced / released, matched
+      // to the LP primal feasibility tolerance.
       static constexpr Real kCertEps   = 1e-6;
       // Exactness margin for the forced-row ('<=' -> '=') flip: the flip's
       // certificate needs act_lo >= b exactly (see the deduction site), so
@@ -485,10 +463,9 @@ namespace highs::bilevel
       static constexpr Real kForcedEps = 1e-9;
       // FBBT division guard: skip pivots with |a| below this when deriving
       // scratch bounds -- tiny stored coefficients yield huge-but-finite
-      // bounds that would then feed strict-inequality certificates
-      // (review finding 3).
+      // bounds that would then feed strict-inequality certificates.
       static constexpr Real kDivEps    = 1e-10;
-      // Interval improvement threshold inside the FBBT (prototype parity).
+      // Interval improvement threshold inside the FBBT.
       static constexpr Real kImprEps   = 1e-9;
       // Lambda pin detection: interval width for "pinned", positivity floor.
       static constexpr Real kPinGap    = 1e-7;
@@ -782,12 +759,8 @@ namespace highs::bilevel
       // C1.b -- shared fixpoint interval FBBT over the LL rows only, with
       // variable boxes = leader bounds (integrality relaxed to the box) +
       // follower bounds POST-fixing.  Scratch arrays only; the model's
-      // follower bounds are NEVER tightened (a derived y-bound would change
-      // follower data consumed by greedy / fathoming / PADM -- the scratch
-      // bounds serve purely as certificates).  The fixpoint is essential:
-      // single-round interval arithmetic provably misses the general*
-      // reductions (dense-row activities become finite only after y-ubs
-      // propagate in).
+      // follower bounds are NEVER tightened (the scratch bounds serve purely
+      // as certificates).
       //
       // Deductions per LL inequality row r ('<='-form, rhs b_r):
       //  1. dead row:   act_hi < b_r - eps  -> the row can never bind at any
@@ -801,12 +774,8 @@ namespace highs::bilevel
       //  3. bound release: scratch lb' > lb + eps -> the bound can never be
       //     active -> mu_lb = 0 at every KKT point (bound NOT moved).
       //
-      // Regime-1 soundness of using OTHER LL rows in a certificate: a dead/
-      // forced/release fact must hold at every FOLLOWER-FEASIBLE point, and
-      // follower-feasible points satisfy all LL rows simultaneously.  Using
-      // C1.a-pinned boxes is sound compositionally: the deductions then hold
-      // on the pinned model, which is the model actually solved (and the
-      // pinning itself preserved the follower optimal set).
+      // Using other LL rows and C1.a-pinned boxes in a certificate is sound
+      // (proof + why the fixpoint is essential: docs/ll_presolve_spec.md).
       // ----------------------------------------------------------------------
       void
       fbbt_rows_and_bounds(InstanceData& data)
@@ -892,28 +861,21 @@ namespace highs::bilevel
       // C1.c -- elastic chain (lambda pinning; the general* mechanism).
       //
       // Interval FBBT over the stationarity system (*) with the C1.b results
-      // applied as inputs (released mu := 0, dead lambda := 0, fixed vars'
-      // opposite-side mu := 0 -- all of which become COMMITTED model facts in
-      // apply_dual_side, so they are valid inputs regardless of what else
-      // changes).  A lambda whose interval pins:
+      // applied as inputs (all committed model facts, so valid inputs).  A
+      // lambda whose interval pins:
       //  * to a strictly positive value: the row binds at every KKT point
-      //    (complementarity), so its sense is flipped to '=' in data
-      //    (releasing the row pair; the flipped model's feasible set only
-      //    keeps points every KKT point satisfies anyway).
-      //  * to 0: same commitment as a dead row (lambda ub := 0, pair skipped)
-      //    -- the row itself stays '<='.
+      //    (complementarity) -> sense flipped to '=' in data.
+      //  * to 0: same commitment as a dead row (lambda ub := 0, pair
+      //    skipped) -- the row itself stays '<='.
       //
-      // FLIP VERIFICATION (soundness subtlety beyond the spec's letter): a
-      // pin derived WITH lambda_r's own sign constraint might not survive the
-      // flip, because the flipped model's lambda_r is FREE -- a "flipped-KKT"
-      // point could then carry lambda_r < 0, which does NOT certify follower
-      // optimality over the ORIGINAL (larger) '<=' feasible set.  So flip
-      // candidates are re-verified with ALL candidates' lambdas relaxed to
-      // free; candidates whose pin does not survive are dropped (monotone
-      // shrink, terminates).  The 0-pins and any pin VALUES reported are
-      // taken from the FINAL verification run for the same reason.  (Forced
-      // rows from C1.b need no such check: there the '<=' and '=' feasible
-      // sets coincide, so any dual sign is certified.)
+      // FLIP VERIFICATION (soundness-critical): a pin derived WITH
+      // lambda_r's own sign constraint might not survive the flip (the
+      // flipped model's lambda_r is FREE), so flip candidates are
+      // re-verified with ALL candidates' lambdas relaxed to free; pins that
+      // do not survive are dropped (monotone shrink, terminates), and the
+      // 0-pins / reported pin values are read from the FINAL run.  Forced
+      // rows from C1.b need no such check.
+      // (full argument: docs/ll_presolve_spec.md)
       // ----------------------------------------------------------------------
       void
       elastic_chain(InstanceData& data)

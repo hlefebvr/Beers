@@ -1165,17 +1165,10 @@ double g_warmfast_return_time = 0.0;
 HighsStatus Highs::optimizeLpNodeWarmFast() {
   // Fast lane for a warm, unscaled node re-solve from a resident simplex
   // basis.  Preconditions guarantee the calledOptimizeModel preamble is a
-  // no-op for this case; if any is unmet, defer to the full path.
-  // Between node re-solves the LP is moved back out of EKK, so the EKK status
-  // flags are reset; the warm signal is a valid HiGHS basis (callSolveLp
-  // re-associates the preserved factors via moveLp/setBasis).
-  // Scaling is fine: callSolveLp/solveLpSimplex handle existing scale factors
-  // identically regardless of caller (they require only that the LP is
-  // unscaled *in place* at entry, i.e. !is_scaled_).  The fast lane only skips
-  // the calledOptimizeModel preamble, which is orthogonal to scaling.
-  // The basis-size checks guard the exactResizeModel skip: if a cut (row) or
-  // column has been added since the last solve without basis_ being extended
-  // to match, sizes disagree and we defer to the full path.
+  // no-op for this case; if any is unmet, defer to the full path.  The
+  // basis-size checks guard the exactResizeModel skip: a row/column added
+  // without basis_ being extended defers to the full path.
+  // (warm-signal + scaling rationale: docs/node_lp_fast_lanes.md)
   const bool can_fast =
       basis_.valid && basis_.useful && !model_.lp_.is_scaled_ &&
       !model_.lp_.has_infinite_cost_ && options_.use_warm_start &&
@@ -1194,12 +1187,10 @@ HighsStatus Highs::optimizeLpNodeWarmFast() {
   }
   if (!can_fast) return this->calledOptimizeModel();
 
-  // The MIP domain guarantees consistent bounds before a node re-solve, the LP
-  // dimensions are stable, and presolve is root-only -- so handleInfCost,
-  // exactResizeModel, completeSolutionFromDiscreteAssignment,
-  // infeasibleBoundsOk, ensureColwise, the large-value scan and the
-  // presolve/basis decision are all no-ops here.  Retain only the per-call
-  // bookkeeping that returnFromOptimizeModel and the KKT check depend on.
+  // All preamble steps (handleInfCost, exactResizeModel, completeSolution...,
+  // infeasibleBoundsOk, large-value scan, presolve/basis decision) are no-ops
+  // here; retain only the per-call bookkeeping that returnFromOptimizeModel
+  // and the KKT check depend on.  (why: docs/node_lp_fast_lanes.md)
   called_return_from_optimize_model = false;
   model_status_ = HighsModelStatus::kNotset;
   invalidateInfo();
@@ -1237,12 +1228,10 @@ int64_t g_lean_taken = 0;
 int64_t g_lean_fallback = 0;
 
 HighsStatus Highs::optimizeLpNodeLean() {
-  // Leanest lane for a warm, genuinely-unscaled node re-solve.  Same
-  // preconditions as optimizeLpNodeWarmFast, PLUS no scale factors at all
-  // (scale strategy off, no resident scaling, no cost scaling) so that
-  // solveLpSimplex would take its unscaled branch.  We replicate only that
-  // branch inline, so we can bypass callSolveLp / solveLp / solveLpSimplex
-  // setup+teardown and returnFromOptimizeModel entirely.
+  // Leanest lane for a warm, genuinely-unscaled node re-solve: same
+  // preconditions as optimizeLpNodeWarmFast PLUS no scale factors at all, so
+  // solveLpSimplex would take its unscaled branch -- replicated inline here.
+  // (rationale: docs/node_lp_fast_lanes.md)
   const bool can_fast =
       basis_.valid && basis_.useful && !model_.lp_.is_scaled_ &&
       !model_.lp_.has_infinite_cost_ && options_.use_warm_start &&
@@ -1387,19 +1376,13 @@ HighsStatus Highs::optimizeLpNodeLean() {
 int64_t g_scaled_lean_taken = 0;
 
 HighsStatus Highs::optimizeLpNodeLeanScaled() {
-  // Scaled node re-solve lean lane.  Preconditions (can_scaled_lean, checked by
-  // the caller optimizeLpNodeLean) already guarantee a warm, colwise, non-QP,
-  // constrained node LP that is unscaled *in place* (is_scaled_ == false) with a
-  // valid basis and matching sizes -- i.e. exactly what optimizeLpNodeWarmFast
-  // would drive through callSolveLp/solveLp into solveLpSimplex's simplex
-  // branch.  We reuse solveLpSimplex UNCHANGED (so scaling + the Refine second
-  // solve are handled identically) and remove only the outer indirection:
-  //   optimizeLpNodeWarmFast: preamble -> callSolveLp -> solveLp -> solveLpSimplex
-  //                                    -> returnFromOptimizeModel
-  //   here:                   preamble -> [solveLp setup] -> solveLpSimplex
-  // returnFromOptimizeModel (with undo_mods=false) is all debug checks +
-  // optional reporting + returnFromHighs's flag/clock bookkeeping; skipping it
-  // is what the unscaled lean path already does, bit-identically.
+  // Scaled node re-solve lean lane.  Preconditions (can_scaled_lean, checked
+  // by the caller optimizeLpNodeLean) guarantee exactly what
+  // optimizeLpNodeWarmFast would drive into solveLpSimplex's simplex branch.
+  // Reuse solveLpSimplex UNCHANGED (scaling + Refine handled identically) and
+  // remove only the outer indirection (callSolveLp/solveLp wrappers and the
+  // returnFromOptimizeModel postamble -- debug checks + reporting only).
+  // (call-graph detail: docs/node_lp_fast_lanes.md)
   if (std::getenv("HBS_NODE_PROFILE")) {
     extern int64_t g_scaled_lean_taken;
     ++g_scaled_lean_taken;
@@ -1420,12 +1403,10 @@ HighsStatus Highs::optimizeLpNodeLeanScaled() {
   solver_object.setProfiling(this->profiling_);
 
   // solveLp's essential pre-solveLpSimplex setup: reset the unscaled model
-  // status + solution params (except iteration counts).  solveLpSimplex resets
-  // these again internally, so this is idempotent -- but we keep it to match
-  // solveLp exactly.  The assessLp block is debug-only (highs_debug_level >
-  // kHighsDebugLevelMin) and the unconstrained branch is excluded by the
-  // caller's rows+nonzeros guard, so solveLp's only remaining work before the
-  // simplex branch is this reset.
+  // status + solution params (except iteration counts); idempotent with
+  // solveLpSimplex's internal reset, kept to match solveLp exactly.  assessLp
+  // is debug-only and the unconstrained branch is excluded by the caller's
+  // rows+nonzeros guard, so this reset is solveLp's only remaining work.
   resetModelStatusAndHighsInfo(solver_object);
 
   // Reuse solveLpSimplex UNCHANGED for the scaled (+ optional Refine) solve.

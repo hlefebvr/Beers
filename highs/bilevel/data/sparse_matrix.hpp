@@ -170,7 +170,7 @@ namespace highs::bilevel
 
       /** @name Setter methods. */
       //@{
-      void set_row(Count position, Index idx) // @todo  "set_" not required
+      void set_row(Count position, Index idx)
       {
 	require(position < num_nonzeros());
 	rows_[position] = idx;

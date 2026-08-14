@@ -26,10 +26,8 @@
 ///         in C) and no complementarity pair is fully DECOUPLED from the
 ///         follower: its reduced cost is an ordinary leader-block dual, so
 ///         dominated-column fixing on it is sound even under complementarity.
-///         Regular presolve forgoes it; this pass recovers it. Measured
-///         prevalence on the curated set: ~28% of instances carry pure-leader
-///         columns, ~18% are >=50% pure-leader (e.g. the MIPLIB-split family,
-///         atlanta-ip_50_50 at 91%).
+///         Regular presolve forgoes it; this pass recovers it.
+///         (measured prevalence: docs/presolve_paper_analysis.md)
 ///
 ///         SOUNDNESS. A pure-leader var x_j appears only in the leader
 ///         objective (cu_j; not in the quadratic Hu/Gu) and leader rows (A).

@@ -20,12 +20,11 @@
 #include "mip/HighsMipWorker.h"
 
 namespace {
-// A column-space refusal disables this separator for the WHOLE solve without
-// saying so. That silence is the exact failure mode the old
-// `model_ != orig_model_` guard produced, and it cost real debugging time
-// precisely because nothing announced it. Report once per process under the
-// existing debug env -- atomic because separation runs on the tree thread and
-// on the background probe's private copy concurrently.
+// A column-space refusal disables this separator for the WHOLE solve, so it
+// must never be silent (debugging history: docs/sd_capacity_bound.md).
+// Report once per process under the existing debug env -- atomic because
+// separation runs on the tree thread and on the background probe's private
+// copy concurrently.
 void reportCapBoundRefusal(HighsInt model_num_col, HighsInt published_num_col) {
   // Env check FIRST: consuming the once-flag before knowing whether we are
   // allowed to print would burn the single report on a run that stays silent.
@@ -61,8 +60,6 @@ void HighsSdCapBoundCuts::separateLpSolution(HighsLpRelaxation& lpRelaxation,
   //   * a presolved model has a permuted/shrunk column space, where an
   //     in-range index silently addresses an UNRELATED column and yields a
   //     plausible-looking but wrong McCormick row.
-  // A sub-MIP solves a different, restricted model, and its incumbent is a
-  // LOCAL bound -- not a valid global Z -- so refuse outright.
   if (mipsolver.submip) return;
   // Column-space check. Either the links were remapped into this model's
   // space by remapCapBoundLinks() (presolve on), or they are still in the
@@ -116,12 +113,9 @@ void HighsSdCapBoundCuts::separateLpSolution(HighsLpRelaxation& lpRelaxation,
   const double lambda = (data.lambda > 0.0) ? data.lambda : 1.0;
   const HighsInt ncol = mipsolver.model_->num_col_;
 
-  // Key the cache on the mapping generation, not just the link count. The
-  // presolve remap drops a VARIABLE subset each round, so after a restart
-  // position i can denote a different node while the count coincidentally
-  // matches, leaving the cache misaligned. (Bounded damage -- m_new is
-  // always recomputed from the current link -- but it silently suppresses
-  // useful emissions.)
+  // Key the cache on the mapping generation, not just the link count: after
+  // a restart position i can denote a different node while the count
+  // coincidentally matches.  (why + damage bound: docs/sd_capacity_bound.md)
   if (emitted_M_.size() != data.links.size() ||
       cached_generation_ != data.mapped_generation) {
     emitted_M_.assign(data.links.size(), kHighsInf);

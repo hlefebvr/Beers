@@ -395,22 +395,11 @@ namespace highs::bilevel
       IndexVector
       get_constraint_index_conversion_map(const ::highs::bilevel::util::HgsAllConstrsLhs& all_constrs_lhs)
       {
-	// NOTE: this only READS mps_model_ (via all_constrs_lhs) and never
-	// removes rows from it. hgs_remove_constr physically deletes a row
-	// and shifts every subsequent row's index down by one; empty rows
-	// used to be removed here as they were found, which (a) desynced
-	// every later hgs_constr_num_nz call in THIS function from the row
-	// it intended to touch once any earlier row had been removed, and
-	// (b) left mps_model_'s physical row layout permanently misaligned
-	// with orig_constraint_idx_to_ordered_constraint_idx_'s ORIGINAL-
-	// index keys for every function running after this one (constraints()
-	// below iterates original indices against mps_model_ and looks up
-	// this same map -- both assume original, unshifted indices). Both
-	// manifested downstream as HiGHS "Interval [...] out of range" and
-	// duplicate-column-index errors on addConstrs. Skipping empty rows
-	// (rather than deleting them) is sufficient: constraints() already
-	// independently re-checks num_nz==0 and skips such rows, so they
-	// simply never reach the sparse A_/B_/C_/D_ matrices or model_builder.
+	// NOTE: this only READS mps_model_ and never removes rows from it --
+	// deleting rows desyncs both this function's later num_nz lookups and
+	// every ORIGINAL-index consumer downstream.  Skipping empty rows is
+	// sufficient: constraints() independently re-checks num_nz==0.
+	// (bug history: docs/misc.md)
 	const Index original_num_constrs = num_constrs_;
 	IndexVector orig_constraint_idxs_to_ordered_constraint_idxs(original_num_constrs);
 
@@ -439,21 +428,12 @@ namespace highs::bilevel
 	      visit(ul_orig_constraint_idx, false);
 	  };
 
-	// Pass 1 (counting only, no ordered-index assignment yet): determine
-	// the FINAL ul_num_constrs_/ll_num_constrs_/num_constrs_, i.e. how many
-	// of each survive after skipping empty rows. This has to happen before
-	// any lower-level ordered index is assigned: lower-level indices are
-	// supposed to start immediately after ALL valid upper-level ones, but
-	// upper-level rows can appear both before AND after a given lower-
-	// level row in original-index order (interleaved gaps, plus the
-	// trailing block) -- so the final upper-level count isn't known until
-	// the whole original range has been scanned once. Assigning lower-
-	// level indices from the STARTING (pre-reduction) ul_num_constrs_, as
-	// this used to, leaves a gap the size of however many empty upper-
-	// level rows exist -- every lower-level ordered index (and everything
-	// computed from it downstream, e.g. add_linearized_sd_to's lambda-dual
-	// indices) then lands that many positions too high, eventually
-	// colliding with the lambda-lb-dual block.
+	// Pass 1 (counting only): determine the FINAL ul/ll constraint counts
+	// BEFORE assigning any lower-level ordered index -- LL indices must
+	// start after ALL valid UL rows, and UL rows can appear both before
+	// and after a given LL row in original order, so the final UL count
+	// is unknown until the whole range is scanned once.
+	// (bug history: docs/misc.md)
 	for_each_original_index([&](Index orig_idx, bool is_ll)
 	  {
 	    if (all_constrs_lhs.num_nz(orig_idx) == 0)
@@ -827,11 +807,8 @@ namespace highs::bilevel
 		  }
 		else
 		  {
-		    // @todo: think about this!
-		    // it doesn't really make sense to store only the (symmetric)
-		    // upper triangle of this matrix because the user wants to
-		    // iterate over all non-zero values without paying attention
-		    // if the matrix is symmetric or not
+		    // both triangles stored so consumers can iterate all nonzeros
+		    // without symmetry-awareness
 		    y_mat.add_entry(col_var_idx, row_var_idx, sense * coeffs[i]);
 		    y_mat.add_entry(row_var_idx, col_var_idx, sense * coeffs[i]);
 		  }

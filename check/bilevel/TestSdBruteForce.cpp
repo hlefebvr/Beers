@@ -1,41 +1,23 @@
 // -----------------------------------------------------------------------------
 /// @file
-/// @brief  Brute-force acceptance test for the SD-bounding work (task-brief
-///         Section 6, test 2): on a small (n<=15) hand-built synthetic
-///         inter-fire instance (synthetic/synth_sdbrute, a 3-node star:
-///         root 1, children 2 and 3, leader budget Phi=1, follower budget
-///         Lambda=1 -- see the derivation comment below), enumerate every
-///         binary leader assignment respecting the budget, compute the true
-///         bilevel optimum by brute force, and assert the real B&C solver
-///         (highs-bilevel) reproduces that exact optimum both with
+/// @brief  Brute-force acceptance test for the SD-bounding work: on a small
+///         hand-built synthetic inter-fire instance (synthetic/synth_sdbrute,
+///         a 3-node star: root 1, children 2 and 3, Phi=1, Lambda=1),
+///         enumerate every binary leader assignment respecting the budget,
+///         compute the true bilevel optimum by brute force, and assert the
+///         real B&C solver reproduces that exact optimum both with
 ///           (a) HBS_SD_CUT=1 (lazy McCormick, complementarity kept), and
-///           (b) HBS_SD_EXACT=1 (the persistent exact SD row, leader
-///               binarized, complementarity dropped entirely -- see
-///               kkt_reformulation.hpp's add_exact_sd_row()/
-///               enable_sd_exact_mode()).
+///           (b) HBS_SD_EXACT=1 (persistent exact SD row, leader binarized,
+///               complementarity dropped).
 ///
-///         Registered TWICE by CMake: on synth_sdbrute (leader declared
-///         binary in the MPS) and on synth_sdbrute_cont (identical instance,
-///         leader declared CONTINUOUS). The certificate gating HBS_SD_EXACT
-///         is purely structural -- declared types in data_ are meaningless
-///         under -r lp-lp, which relaxes only model_ -- so config (b)
-///         additionally asserts the certificate FIRED on both variants; the
-///         continuous one guards against ever reintroducing a declared-type
-///         check.
+///         Registered TWICE by CMake: leader declared binary
+///         (synth_sdbrute) and CONTINUOUS (synth_sdbrute_cont); config (b)
+///         additionally asserts the structural certificate FIRED on both,
+///         guarding against ever reintroducing a declared-type check.
 ///
-///         SCOPE -- what this test does and does not prove. This instance is
-///         trivially easy: baseline (all flags OFF) already solves it to the
-///         correct optimum at 0 nodes, so every config below reaches Status
-///         Optimal and the require_optimal assertion is satisfied whether or
-///         not HBS_SD_EXACT does anything at all. This is therefore a
-///         SOUNDNESS regression guard, not a demonstration that the feature
-///         helps: it catches a future change that makes the exact SD row cut
-///         off the true optimum (the bounds would move off the brute-forced
-///         value), which is the failure mode that would otherwise be silent.
-///         For evidence that the feature actually improves the bound/node
-///         count, see the real 25-80 node inter-fire instances (baseline does
-///         not finish within the time limit there); nothing in THIS file
-///         measures that.
+///         SOUNDNESS regression guard, not a benefit demonstration:
+///         baseline already solves this instance at 0 nodes.
+///         (scope discussion: docs/sd_capacity_bound.md)
 ///
 ///         Derivation (hand-checked): with the leader choosing which single
 ///         node to interdict (or none), the follower's best response value

@@ -28,8 +28,7 @@ namespace highs::bilevel
   {
 
     /**
-     * @brief  @todo TK doc!
-     *
+     * @brief  Dense per-variable storage: bounds, type and name.
      */
     template<typename T_Real, typename T_Dimension, typename T_Count>
     class VariableVector
@@ -74,7 +73,6 @@ namespace highs::bilevel
 
 
       void
-      // @todo  TK  naming "+_at_pos"?
       add_entry(Index position, Real lb, Real ub, char type, std::string name="")
       {
 	lbs_[position] = lb;

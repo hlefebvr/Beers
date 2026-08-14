@@ -74,8 +74,6 @@ namespace highs::bilevel
       /// HighsStatus::kError and throws out of hgs_check.  See solve_1st.
       static constexpr Real kMinSolveSecs = 1e-4;
 
-      // @TK so far it looks like PADM's MIP Solver is never configured,
-      // but I but it in here anyways, just in case
       using SolverOptions = highs::bilevel::util::HGSOptions;
 
       using RealVector   = std::vector<Real>;
@@ -130,13 +128,8 @@ namespace highs::bilevel
 	if (models_built_) return;
 	models_built_ = true;
 
-	/** some additional mapping that I can't get rid of...
-	 *  Here, I map the position of unique indices in Gl.
-	 *  @todo: think about if you can do that better
-	 *  The problem is that I don't know which variables are in G_unique_indices and
-	 *  in particular I do not know, which are not.
-	 *  I need to track these 'holes' somehow.
-	 */
+	// map each Gl index to its position among Gl.unique_indices()
+	// (holes for indices not present)
 	map_Gl_index_to_Gl_unique_pos_.resize(data_.num_primal_vars);
 	Count Gl_unique_pos = 0;
 	for (Index global_var_idx : data_.Gl.unique_indices())
@@ -193,22 +186,12 @@ namespace highs::bilevel
       solve_1st(Real time_limit)
       {
 	// Budget already spent: report the deadline instead of asking HiGHS to
-	// solve in ~0 seconds.  A time limit at or below kMinSolveSecs makes
-	// the simplex abort at iteration 0 leaving model status kNotset, which
-	// surfaces as HighsStatus::kError and THROWS out of hgs_check -- a
-	// heuristic running out of budget would kill the whole solve
-	// (neos-3754480-nidda_0_100).  The terminator now checks the wall
-	// deadline unconditionally, but it is evaluated at the TOP of the ADM
-	// loop, so a solve can still begin with a positive-but-tiny remainder
-	// -- this guard is load-bearing, not belt-and-braces.
-	//
-	// It is a pre-check on the INPUT, never a reclassification of the
-	// output: HiGHS collapses numerical failure, an invalid model and
-	// unboundedness into the same kError, so mapping kError to TIME_LIMIT
-	// after the fact would silently swallow real faults.  The only case
-	// safely attributable to the deadline is the one where WE declined to
-	// give the solver any time.  A genuine kError from a real solve still
-	// throws out of hgs_check, unchanged.
+	// solve in ~0 seconds (a limit <= kMinSolveSecs aborts the simplex at
+	// iteration 0 -> kNotset -> kError -> throw).  Load-bearing: the
+	// terminator checks the wall deadline only at the TOP of the ADM loop.
+	// A pre-check on the INPUT, never a reclassification of the output --
+	// mapping a real kError to TIME_LIMIT would silently swallow genuine
+	// faults.  (bug history: docs/determinism.md)
 	if (time_limit <= kMinSolveSecs) return MIPSolverExitCode::TIME_LIMIT;
 	// a real solve supersedes an externally seeded 1st-block solution
 	seeded_1st_.clear();
@@ -329,32 +312,24 @@ namespace highs::bilevel
       /**
        *  @brief  Per-pair penalty weights (option B+).
        *
-       *  The uniform penalty enters update_1st through the dual-feasibility
-       *  identity gap = -[(C^T lambda)^T x + dl^T y] + const, which only
-       *  exists for a single scalar weight. Per-pair weights instead expand
-       *  the strong-duality gap into its complementarity products,
+       *  Per-pair weights expand the strong-duality gap into its
+       *  complementarity products,
        *
        *    gap = sum_i w_i lambda_i (b - Cx - Dy)_i
        *        + sum_j w_lb,j lambda_lb,j (y_j - lb_j)
        *        + sum_j w_ub,j lambda_ub,j (ub_j - y_j),
        *
-       *  which stays linear per block (the other block fixed), so both
-       *  models remain LPs and the warm primal-simplex economics survive.
-       *  The weight vector is indexed like the 2nd model's variables:
+       *  which stays linear per block, so both models remain LPs.  The
+       *  weight vector is indexed like the 2nd model's variables:
        *  lower-level rows, then lb duals, then ub duals.
        *
        *  Bilevel feasibility keeps being decided by the TRUE (unweighted)
-       *  gap -- eval_strong_duality_error computes it explicitly in this
-       *  mode -- so weights only steer the alternation, never soundness.
-       *  With all weights 1 the mode is mathematically equivalent to the
-       *  uniform path (same argmins at dual-feasible lambda); the uniform
-       *  code path itself is untouched when no weights are set.
-       *
-       *  Linear lower level only (the expansion above has no Gl terms);
-       *  returns false and stays uniform otherwise. Must be called after
-       *  build_models(); the cached original bounds must be the real ones,
-       *  so nothing may be holding the models in a restricted state when it
-       *  is called.
+       *  gap, so weights only steer the alternation, never soundness; all
+       *  weights 1 is mathematically equivalent to the uniform path.
+       *  Linear lower level only (no Gl terms); returns false and stays
+       *  uniform otherwise.  Must be called after build_models(), with the
+       *  models unrestricted (the cached bounds must be the real ones).
+       *  (derivation vs the uniform identity: docs/heuristics.md)
        */
       bool
       set_penalty_weights(const RealVector& weights)
@@ -518,8 +493,6 @@ namespace highs::bilevel
 					std::placeholders::_1,
 					- 0.5 * penalty_param));
 	    ::highs::bilevel::util::hgs_add_qobj_coeffs(model_1st_, data_.Gl.rows(), data_.Gl.cols(), Gl_values);
-	    // @todo: this can be improved by adding only the difference -(mu-mu_last) 0.5 y Gl y
-	    //        however, up to now, we don't observe any performance issues...
 	  }
 
 	::highs::bilevel::util::hgs_update(model_1st_);
@@ -620,11 +593,9 @@ namespace highs::bilevel
 	/// set linear objective of the 2nd padm problem
 	::highs::bilevel::util::hgs_obj_coeffs(model_2nd_, coeffs);
 
-	// 2. update/set the quadratic objective
-	// @todo: this only needs to be done once and can be thus moved to somewhere outside
-	// however, it should be done after the initial feasible point for the 2nd PADM is computed
-	// otherwise optimizing the 2nd PADM with the quadratic terms already set might
-	// result in an unbounded model?!
+	// 2. update/set the quadratic objective.  NOTE: must happen after the
+	// initial feasible point for the 2nd PADM exists, else the model with
+	// quadratic terms set may be unbounded.
 	if (data_.Gl.num_nonzeros() > 0)
 	  {
 	    /// first, remove all quadratic terms
@@ -928,18 +899,13 @@ namespace highs::bilevel
        *          alternation on instances where nothing certifies.  Call
        *          after build_models(); 1st-block solves become MIPs.
        *
-       *          Warm-starting changes shape: the LP alternation re-solves
-       *          warm off the basis the Highs instance retains between
-       *          calls, but a MIP solve cannot reuse a basis or a tree --
-       *          each iteration is a fresh branch-and-bound.  solve_1st
-       *          compensates by seeding the PREVIOUS 1st-block point as a
-       *          MIP start.  It stays feasible because the only edits
-       *          between solves are to the OBJECTIVE (update_1st rewrites
-       *          coefficients; add_or_update_objective_cut only moves a rhs
-       *          that the previous point already satisfied), so the feasible
-       *          set never shrinks under it -- every re-solve therefore opens
-       *          with an incumbent for pruning.  A future edit that does
-       *          shrink the feasible set would invalidate the MIP start.
+       *          Warm-starting changes shape: a MIP solve cannot reuse a
+       *          basis or a tree, so solve_1st seeds the PREVIOUS 1st-block
+       *          point as a MIP start.  CONTRACT: that seed stays feasible
+       *          only because the edits between solves never shrink the
+       *          feasible set under it (objective rewrites; a cut rhs the
+       *          point already satisfied) -- an edit that does shrink it
+       *          would invalidate the MIP start.
        */
       void
       impose_integrality(const std::vector<Index>& cols)
@@ -1024,8 +990,11 @@ namespace highs::bilevel
 	  {
 	    ::highs::bilevel::util::hgs_remove_qobj(model_2nd_);
 	  }
-	// the linearity check must run AFTER this model exists (build_1st runs
-	// first and would only see an empty model)
+	// The linearity check must run AFTER this model exists (build_1st runs
+	// first and would only see an empty model).  NB currently vacuous:
+	// hgs_is_qcp is hardcoded false because HiGHS has no quadratic
+	// constraints at all -- kept as the correct place for the check should
+	// that ever change.
 	ensure(ModelSanityChecker::constraints_all_linear(model_2nd_));
       } // build_2nd
 
@@ -1068,7 +1037,6 @@ namespace highs::bilevel
 
       /** @name  Scalar algorithmic data. */
       //@{
-      //@todo: move this to the padm_heuristic.cct! This is algorithmic data
       Real strong_duality_error_; //< Dual - primal objecitve of the lower level
       Real ul_objective_value_;   //< Objective function value of the upper level
       Real ul_p_objective_value_; //< Penalty objective function (of the 1st PADM)

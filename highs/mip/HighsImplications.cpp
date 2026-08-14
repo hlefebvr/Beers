@@ -144,20 +144,11 @@ bool HighsImplications::computeImplications(HighsInt col, bool val) {
   HighsInt maxEntries = 100000 + mipsolver.numNonzero();
 
   for (HighsInt i = stackimplicstart; i < stackimplicend; ++i) {
-    // ROW-bound changes (complementarity row pins from
-    // HighsDomain::propagateComplementarity, and anything else the bilevel
-    // row-branching machinery puts on the stack) are not variable
-    // implications and MUST not be harvested: every implication store below
-    // (clique table, VLB/VUB tables, implications[loc]) is COLUMN-indexed,
-    // so a row entry would be misread as a bound on the column sharing the
-    // row's index.  Observed on cclw/interdiction40-7 (-r mip-lp,
-    // HBS_BOUND_PAIRS=1, restarts on): probing x_39=1 pinned ROW 41 active
-    // (lb:=1) and this loop stored it as the unsound VLB "col41 >= x_39",
-    // while a pin of ROW 12 under x_10=1 became the unsound clique
-    // "x10=1 => x12=1" (row index 12 naming a binary column), which pruned
-    // the true optimum and let the solve claim Optimal 335 against a true
-    // 150.  Stock HiGHS never had row changes on the domain stack; this
-    // filter restores that invariant for the harvest.
+    // CONTRACT: ROW-bound changes (complementarity row pins etc.) MUST not
+    // be harvested -- every implication store below (clique table, VLB/VUB
+    // tables, implications[loc]) is COLUMN-indexed, so a row entry would be
+    // misread as a bound on the column sharing the row's index.
+    // (rationale + observed unsound-optimum incident: docs/propagation_hardening.md)
     if (domchgstack[i].isRow) continue;
     if (domchgreason[i].type == HighsDomain::Reason::kCliqueTable &&
         ((domchgreason[i].index >> 1) == col || numEntries >= maxEntries))

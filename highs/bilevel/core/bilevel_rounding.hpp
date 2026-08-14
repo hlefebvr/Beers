@@ -18,14 +18,9 @@
 ///
 ///         Integer columns arise on the SD-exact path (leader binarized,
 ///         complementarity dropped -- there rounding IS the heuristic, pairs
-///         are empty) and in MIP-LP mode (integer upper level).  Before they
-///         were handled, the polish LP silently relaxed them and "rounding"
-///         returned the fractional root LP point itself, which the MIP solver
-///         then rejected -- wasting the manager's single injection.
-///
-///         This is the relaxation-driven recovery step of LPCC branch-and-cut
-///         (Yu-Mitchell-Pang) recast as a root heuristic, and the control any
-///         FJ-style side-pattern generator has to beat.
+///         are empty) and in MIP-LP mode (integer upper level); the polish
+///         LP fixes them at rounded integral values.
+///         (bug history + LPCC framing: docs/heuristics.md)
 // -----------------------------------------------------------------------------
 
 #ifndef HIGHS_BILEVEL_BILEVEL_ROUNDING_CCT
@@ -347,16 +342,13 @@ namespace highs::bilevel
                   if (fix == p.first)
                     {
                       // Pin the PRIMAL side at its reference bound with a
-                      // ONE-SIDED tightening (keep the other bound as it
-                      // currently is in the polish model): a y carrying
-                      // both an lb-pair and a ub-pair can receive both
-                      // pins, and one-sided tightenings then intersect to
-                      // an empty box -> the polish LP goes infeasible and
-                      // the candidate is soundly discarded, instead of a
-                      // second two-sided fix silently overwriting the
-                      // first and certifying a point that violates the
-                      // overwritten pair.  (bv == 0 lower-side reproduces
-                      // the historic [0,0] fix: lb is already 0.)
+                      // ONE-SIDED tightening: a y carrying both an lb-pair
+                      // and a ub-pair can receive both pins, and one-sided
+                      // tightenings then intersect to an empty box -> the
+                      // polish LP goes infeasible and the candidate is
+                      // soundly discarded, instead of a second two-sided
+                      // fix certifying a point that violates the
+                      // overwritten pair.
                       const HighsLp& plp = polish_->getLp();
                       if (up)
                         polish_->changeColBounds(fix, bv,

@@ -136,8 +136,7 @@ namespace highs::bilevel
 
       /** @name Setter methods. */
       //@{
-      // @todo TK shouldn't this be a setter method like void index(..., ...) ?
-      void set_row(Count pos, Index idx) // @todo  TK  "set_" is not required
+      void set_row(Count pos, Index idx)
       {
 	require(pos < num_nonzeros());
 	indices_[pos] = idx;

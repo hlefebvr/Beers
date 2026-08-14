@@ -6,74 +6,29 @@
 ///
 ///         Only the SINGLETON leader-coupled rows are handled: a row r that
 ///         carries at least one leader column (a C entry) and exactly ONE
-///         follower column j. For those, lambda_r appears in exactly one
-///         stationarity constraint -- j's -- and that locality is what makes a
-///         closed form possible.
+///         follower column j -- then lambda_r appears in exactly one
+///         stationarity constraint.
 ///
-///         Convention (ModelBuilder::ll_stationarity_constraints, which builds
-///         the row with coefficients -D and rhs -dl, i.e. the negation of what
-///         is written here):
+///         Convention (the negation of what ModelBuilder::
+///         ll_stationarity_constraints builds):
 ///
 ///             sum_r D_rj * lambda_r  +  lambda_ub_j  -  lambda_lb_j  =  dl_j
 ///
 ///         with lambda_r >= 0 for '<=' rows (free for '=' rows), and
 ///         lambda_lb_j, lambda_ub_j >= 0. dl is in the MAXIMIZE convention.
 ///
-///         THE ARGUMENT. Let row r be leader-coupled with D_r = {(j, a)},
-///         a > 0, sense '<='. Suppose some optimal dual has
-///         lambda_r > dl_j / a. Then a*lambda_r > dl_j, so stationarity for j
-///         forces lambda_lb_j >= a*lambda_r - dl_j > 0 PROVIDED every other
-///         term on the left is >= 0 -- that is, provided dl_j >= 0 and every
-///         other row containing j has D_r'j >= 0. Now lower lambda_r to
-///         dl_j / a and lower lambda_lb_j by a*delta: stationarity for j is
-///         preserved, lambda_lb_j stays >= 0, and no other stationarity
-///         constraint mentions lambda_r (the row is a singleton). The dual
-///         objective changes by
-///             -rhs_eff_r * delta  +  lb_j * a * delta
-///         where rhs_eff_r = b_r - C_r . x. With lb_j = 0 and rhs_eff_r >= 0
-///         that is <= 0, so the modified solution is feasible and no worse --
-///         still optimal. Hence SOME optimal dual satisfies
-///
-///             lambda_r  <=  M_r := dl_j / a
-///
-///         for EVERY leader assignment x in the box, which is exactly the
-///         property needed to impose M_r as a hard column bound over the whole
-///         branch-and-bound tree: no (x, y) loses its KKT certificate, so no
-///         bilevel-feasible point is cut off. Complementary slackness is not an
-///         obstacle -- it holds for every optimal dual paired with an optimal
-///         primal, including the modified one.
-///
-///         WHY THE GUARDS ARE NOT OPTIONAL. Each condition below is load-
-///         bearing, and two well-known families are traps that violate exactly
-///         one of them (measured, see the table):
-///           * singleton (|D_r| == 1): otherwise lambda_r sits in several
-///             stationarity constraints and lowering it breaks a sibling's.
-///             (bcpins' rows are arity-2 -- no closed form, only Slater.)
-///           * every OTHER row containing j has D_r'j >= 0: inter-fire's a_v
-///             appears at -1 in the gate rows, so the forcing step fails. It
-///             is a singleton row and the rule still must NOT fire -- that
-///             family needs the reachability bound instead.
-///           * dl_j >= 0: assignment-interdiction has dl in [-19, -1].
-///           * rhs_eff_r >= 0 over the whole leader box, and lb_j == 0:
-///             otherwise the objective step can go the wrong way
-///             (generalized-interdiction's big-M rows).
-///
-///         NOTE ON PARTIAL FIRING. Declining a FAMILY is not the same as
-///         declining every row in it. On inter-fire the rule fires on exactly
-///         the isolated single-node components -- those a_v sit in no gate row,
-///         so they have no negative coefficient and the argument does apply --
-///         and it yields M_v = dl_v = 1, which is precisely what the
-///         reachability bound |R(v)| gives for a singleton component. The
-///         earlier negative control failed because it capped ALL 24 coupled
-///         rows at dl_j/a; guarded, it caps only the 3 that qualify. Per-row
-///         guards, not per-family verdicts.
-///
-///         Validated by random-leader sampling against the follower primal
-///         (see the probe methodology in check/bilevel/TestSdBound.cpp): the
-///         rule fires and is TIGHT on multidimensional-knapsack (halving M
-///         breaks 9 of 10 samples), fires on knapsack-interdiction kp /
-///         inter-kp / cclw, and correctly DECLINES on inter-fire,
-///         assignment-interdiction and generalized-interdiction.
+///         RULE: for a '<=' singleton row r with entry (j, a), a > 0, SOME
+///         optimal follower dual satisfies  lambda_r <= M_r := dl_j / a  for
+///         EVERY leader x in the box -- so M_r is imposable as a hard column
+///         bound over the whole tree.  Guards, each load-bearing:
+///           * singleton |D_r| == 1;
+///           * every OTHER row containing j has D_r'j >= 0;
+///           * dl_j >= 0;
+///           * rhs_eff_r >= 0 over the whole leader box, and lb_j == 0;
+///           * the lambda_lb_j column exists.
+///         Per-row guards, not per-family verdicts.
+///         (proof, trap families + validation:
+///         docs/lambda_bound_tightening.md)
 ///
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------

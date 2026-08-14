@@ -8,38 +8,29 @@
 /**@file simplex/HEkkDenseResolve.cpp
  * @brief Dense small-LP dual-simplex warm-restart kernel.
  *
- * STEP 2 (this file): the full dense dual-simplex pivot loop, run to
- * completion on scratch, but STILL NON-COMMITTING. The kernel:
- *   - consumes the warm state from info_/basis_ (baseValue_, workValue_,
- *     workDual_, nonbasicFlag_, nonbasicMove_, basicIndex_, workLower/Upper_,
- *     workCost_+workShift_) as its starting point;
- *   - seeds an explicit dense B^{-1} (Gauss-Jordan invert, step-1 convention:
- *     logical col = +e_i, Ā = [A | +I]);
- *   - cross-checks a from-scratch x_B = B^{-1} b_hat and d = wc - ā^T(B^{-T}c_B)
- *     against info_.baseValue_/workDual_ (proves conventions are intact); bails
- *     if they diverge;
- *   - runs a bound-flipping Harris dual simplex (Dantzig CHUZR) with an explicit
- *     eta-update of the dense B^{-1}. STEP 5b: x_B and d are carried forward by
- *     INCREMENTAL rank-1 updates each pivot (O(m)/O(n), reusing the pivot's
- *     alpha_q FTRAN column and alpha_r pricing row); a from-scratch recompute
- *     runs only (a) at termination (drift-free objective, §7), (b) on the
- *     accuracy alarm, and (c) on the scheduled periodic refactor. A per-pivot
- *     maxResidual() (K=1) validates B^{-1} so termination trusts it;
- *   - terminates OPTIMAL / PRIMAL_INFEASIBLE, or bails (iter cap, stall, small
- *     pivot, pivot-inconsistent, accuracy).
+ * Shadow-mode kernel: the full dense dual-simplex pivot loop, run to
+ * completion on scratch, NON-COMMITTING.  It consumes the warm state from
+ * info_/basis_, seeds an explicit dense B^{-1} (Gauss-Jordan invert), and
+ * cross-checks a from-scratch x_B and d against info_.baseValue_/workDual_
+ * (bails if they diverge).  It then runs a bound-flipping Harris dual simplex
+ * (Dantzig CHUZR) with an eta-updated dense B^{-1}; x_B and d are carried by
+ * INCREMENTAL rank-1 updates each pivot, with a from-scratch recompute only
+ * at termination, on the accuracy alarm, and on the scheduled periodic
+ * refactor.  A per-pivot maxResidual() (K=1) validates B^{-1} so termination
+ * trusts it.  Terminates OPTIMAL / PRIMAL_INFEASIBLE, or bails (iter cap,
+ * stall, small pivot, pivot-inconsistent, accuracy).
  *
- * The kernel runs BEFORE the full HEkk::solve. It stashes {status, objective,
- * pivot_count, structural primal} into the HEkk instance and sets
- * dense_shadow_pending_. AFTER the full solve populates info_/model_status_,
- * HEkk::solve calls denseShadowCompare() which asserts the kernel's OPTIMAL-vs-
- * INFEASIBLE verdict and objective agree with the full solver (HARD), and
- * reports the primal difference (SOFT: alternative optima are expected). The
- * kernel never mutates any real solver state and always returns kDenseBail, so
- * the full solver's answer is the one used.
+ * The kernel runs BEFORE the full HEkk::solve.  It stashes {status,
+ * objective, pivot_count, structural primal} and sets dense_shadow_pending_;
+ * AFTER the full solve, denseShadowCompare() asserts the kernel's verdict and
+ * objective agree with the full solver (HARD) and reports the primal
+ * difference (SOFT: alternative optima are expected).  The kernel never
+ * mutates any real solver state and always returns kDenseBail.
  *
- * Conventions (proven in step 1): logical col = +e_i; x_B = B^{-1} b_hat with
+ * Conventions: logical col = +e_i; x_B = B^{-1} b_hat with
  * b_hat = -Σ_{nonbasic} ā_v·workValue_[v]; c_B[k] = (workCost_+workShift_) at
  * basicIndex_[k]; d_v = (workCost_+workShift_)_v - ā_v^T(B^{-T} c_B).
+ * (development step diary: docs/dense_kernel.md)
  */
 
 #include <algorithm>
@@ -66,10 +57,10 @@ constexpr int kDenseBail = 0;
 
 // Verbose shadow logging (print a per-node line) when set.
 const bool g_dense_verbose = std::getenv("HBS_DENSE_KERNEL_VERBOSE") != nullptr;
-// STEP 5a A/B: force every node to MISS the B^{-1} cache (always Gauss-Jordan).
+// A/B knob: force every node to MISS the B^{-1} cache (always Gauss-Jordan).
 // Isolates the Gauss-Jordan cost so we can measure the cache's real payoff.
 const bool g_dense_nocache = std::getenv("HBS_DENSE_NO_BINV_CACHE") != nullptr;
-// STEP 5b dev cross-check: after each incremental x_B/d update, also run the
+// Dev cross-check: after each incremental x_B/d update, also run the
 // from-scratch recompute and print any disagreement (O(m^2), off by default).
 const bool g_dense_incr_check = std::getenv("HBS_DENSE_INCR_CHECK") != nullptr;
 
@@ -99,7 +90,7 @@ long g_dense_bail_accuracy = 0;
 long g_dense_bail_dualinf = 0;
 // Pivot-count histogram: [0],[1],[2],[3],[4],[5-9],[10-19],[20+].
 long g_dense_pivhist[8] = {0};
-// STEP 5a B^{-1} cache health.
+// B^{-1} cache health.
 long g_dense_cache_hit = 0;     // tag matched -> memcpy, skipped Gauss-Jordan
 long g_dense_cache_miss = 0;    // tag mismatch/empty/size -> Gauss-Jordan
 long g_dense_cache_drift = 0;   // hit but cross-check failed -> rebuilt+retried
@@ -286,7 +277,7 @@ int HEkk::denseNodeResolveShadow() {
   // below re-arms it, so a bail cannot leave a stale result to be compared.
   dense_shadow_pending_ = false;
 
-  // STEP 4 commit helper for a PRIMAL_INFEASIBLE verdict (M1/M3/B1). Writes only
+  // Commit-mode helper for a PRIMAL_INFEASIBLE verdict (M1/M3/B1). Writes only
   // solver members (no scratch basis needed -- a fathomed infeasible node keeps
   // the parent warm basis; the NEXT node re-factors from it). B1: rays already
   // cleared so getDualRaySparse declines and storeDualInfProof emits no cut; the
@@ -426,7 +417,7 @@ int HEkk::denseNodeResolveShadow() {
     g_dense_gj_secs += denseNow() - _gj_t0;
     return true;
   };
-  // STEP 5a: try to reuse the cached parent B^{-1} instead of re-inverting.
+  // Cache reuse: try the cached parent B^{-1} instead of re-inverting.
   // The cache is trustworthy ONLY when the current basis EXACTLY equals the
   // tag it was built for: same basis SET + same working matrix (guaranteed by
   // the applicability predicate: no cuts/cols added, unscaled, colwise) =>
@@ -526,7 +517,7 @@ int HEkk::denseNodeResolveShadow() {
     }
   };
 
-  // STEP 5a: stash the current working B^{-1} into the persistent cache, tagged
+  // Stash the current working B^{-1} into the persistent cache, tagged
   // by the current scratch basicIndex. Called ONLY at a genuine terminal
   // verdict (OPTIMAL / PRIMAL_INFEASIBLE), where Binv corresponds exactly to
   // basicIndex, so the child node -- which inherits this basis and only changes
@@ -543,7 +534,7 @@ int HEkk::denseNodeResolveShadow() {
   // Accuracy alarm: max |(B x_B) - b_hat| using the TRUE basic columns (not
   // Binv), so it detects eta-update drift that the FTRAN/BTRAN pivot cross-check
   // cannot (that check reads one Binv two ways and agrees even if Binv is
-  // wrong). STEP 5b: recompute b_hat from the CURRENT value[] first, since the
+  // wrong). Recompute b_hat from the CURRENT value[] first, since the
   // incremental primal update no longer refreshes b_hat every pivot (only the
   // scheduled/alarm recomputePrimal does). O(nnz) + O(nnz(B)) per call.
   std::vector<double> resid(m, 0.0);
@@ -586,7 +577,7 @@ int HEkk::denseNodeResolveShadow() {
     return worst;
   };
   double entry_worst = entryCrossCheck();
-  // STEP 5a drift guard: a cache reuse whose cross-check fails means the cached
+  // Cache drift guard: a cache reuse whose cross-check fails means the cached
   // B^{-1} has drifted numerically relative to HiGHS's fresh factorization for
   // this node. Do NOT trust it -- rebuild from scratch (Gauss-Jordan) and
   // re-cross-check. If it STILL fails, the divergence is not a stale cache
@@ -621,7 +612,7 @@ int HEkk::denseNodeResolveShadow() {
   const HighsInt iter_cap = std::max<HighsInt>(50, 2 * m);
   const HighsInt stall_cap = std::min<HighsInt>(10, m);
   const HighsInt refactor_period = std::max<HighsInt>(1, std::min<HighsInt>(m, 16));
-  // STEP 5b: maxResidual() cadence. Default 1 (every pivot) so B^{-1} is
+  // maxResidual() cadence. Default 1 (every pivot) so B^{-1} is
   // validated at each pivot and termination trusts it directly. HBS_DENSE_RESID_K
   // raises the cadence for measurement; when >1 a final maxResidual runs before
   // an OPTIMAL verdict is accepted (below) so the drift-free objective (§7) is
@@ -634,7 +625,7 @@ int HEkk::denseNodeResolveShadow() {
   std::vector<double> rho(m, 0.0);
   std::vector<double> alpha_r(num_tot, 0.0);  // pricing row over nonbasics
   std::vector<double> alpha_q(m, 0.0);        // FTRAN entering column
-  std::vector<double> flipRHS(m, 0.0);        // STEP 5b: combined bound-flip RHS
+  std::vector<double> flipRHS(m, 0.0);        // combined bound-flip RHS
   // Candidate list for the ratio test: (var, alpha_adj>0, move_used).
   struct Cand {
     HighsInt v;
@@ -859,7 +850,7 @@ int HEkk::denseNodeResolveShadow() {
       break;
     }
 
-    // ---- INCREMENTAL UPDATES (STEP 5b) --------------------------------------
+    // ---- INCREMENTAL UPDATES ------------------------------------------------
     // Replace the per-pivot from-scratch recomputePrimal()+recomputeDual()
     // (each O(m^2)) with rank-1 updates reusing alpha_q (FTRAN column) and
     // alpha_r (pricing row) already computed for THIS pivot. Both use the
@@ -975,7 +966,7 @@ int HEkk::denseNodeResolveShadow() {
     // ---- Accuracy alarm / scheduled refactor (§4.5) ----
     // The eta-update accumulates round-off that neither the pivot cross-check
     // nor a Binv-vs-Binv recompute can see. maxResidual() recomputes b_hat and
-    // checks ||B x_B - b_hat|| against the TRUE basic columns; STEP 5b runs it
+    // checks ||B x_B - b_hat|| against the TRUE basic columns; it runs
     // EVERY pivot (cadence K=1) so B^{-1} is validated at the last pivot before
     // the loop-top optimality test trusts it -- termination then does a
     // from-scratch recompute on this validated B^{-1} (drift-free objective,
@@ -1041,7 +1032,7 @@ int HEkk::denseNodeResolveShadow() {
   // not ~0 the dual bound is untrustworthy, so BAIL and let the full solver
   // produce the number B&B relies on.
   if (kernel_status == kStOptimal) {
-    // STEP 5b termination drift guard (§7). With resid_k>1 the last pivots may
+    // Termination drift guard (§7). With resid_k>1 the last pivots may
     // be un-validated; ensure the from-scratch recompute below runs on an
     // accurate B^{-1} so the reported objective/dual bound is drift-free. With
     // the default resid_k==1 the last pivot already validated B^{-1}, so this is
@@ -1107,7 +1098,7 @@ int HEkk::denseNodeResolveShadow() {
   // --------------------------------------------------------------------------
   // Termination bookkeeping + stash.
   // --------------------------------------------------------------------------
-  // STEP 5a: genuine terminal verdict (all bails already returned above). Binv
+  // Genuine terminal verdict (all bails already returned above). Binv
   // matches basicIndex for both OPTIMAL and PRIMAL_INFEASIBLE -> cache it so the
   // child node reuses it. In commit mode basis_.basicIndex_ is written to this
   // same basicIndex (OPTIMAL) or left as the parent basis (infeasible fathom),
@@ -1164,7 +1155,7 @@ int HEkk::denseNodeResolveShadow() {
   g_dense_opt++;
 
   if (dense_commit_mode_) {
-    // STEP 4 OPTIMAL writeback (M1/M3/B1). Consume the scratch state into the
+    // Commit-mode OPTIMAL writeback (M1/M3/B1). Consume the scratch state into the
     // real solver members so the hook returns kOk and the full solver is
     // skipped. recomputeDual() was last run in the §7 gap check above; run it
     // once more so dj[] is exactly fresh for the workDual_ writeback (basic

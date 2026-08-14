@@ -218,10 +218,7 @@ namespace highs::bilevel
       // Each region gives an INDEPENDENTLY valid minorant (shielding R is one
       // feasible follower strategy costing cut(R) <= budget gates), so the
       // Kelley loop adds every violated one (order-independent closure).
-      // This replaces a per-round HiGHS MIP whose cost was fixed per-run()
-      // overhead, not search; the enumerated closure is deterministic and
-      // dominates the MIP's greedy bound (it also covers non-connected regions
-      // the MIP found but a connected-only enumeration would miss).
+      // (why this replaced the per-round HiGHS MIP: docs/sd_capacity_bound.md)
       // -----------------------------------------------------------------
       inline std::vector<std::vector<int>>
       build_cyclic_candidates(const Consensus& S)

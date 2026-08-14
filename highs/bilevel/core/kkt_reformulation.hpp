@@ -126,21 +126,12 @@ namespace highs::bilevel
           expr_lb_done_(idx_.size(), 0)
       {}
 
-      // Relative safety margin applied to EVERY refined OBBT bound so it is a
-      // RIGOROUS over/under-estimate despite FP / LP-solver noise. The SD
-      // McCormick overestimator facets are built from these bounds and are
-      // exactly tight at the true optimum on some instances; a razor-tight
-      // exact OBBT optimum can then be invalidated by a ~1e-15 perturbation
-      // (e.g. an -march FMA, or just a different LP tolerance), so the cut cuts
-      // OFF the true optimum -> unsound (miblp_20_20_50 returned Optimal at
-      // -245.53 vs the true -285.82). Margin 1e-9: ~1e6x above FP noise, and
-      // <<feastol (1e-6/1e-7) so it never collides with the cut firing
-      // thresholds. Loosen upper bounds up, lower bounds down; must be applied
-      // at the SOURCE here since the bound feeds the cut RHS, propagate=true
-      // OBBT facts, and the persisted node boxes.
-      // Margin defaults to 1e-9; HBS_SD_MARGIN overrides (0 = disabled, i.e.
-      // the pre-fix razor-tight behavior -- for A/B measurement of the margin's
-      // effect on SD-sensitive families).
+      // Relative safety margin applied to EVERY refined OBBT bound (loosen
+      // upper bounds up, lower bounds down) so it stays a RIGOROUS bound under
+      // FP/LP noise; applied at the SOURCE because the bound feeds the cut RHS,
+      // propagate=true OBBT facts, and the persisted node boxes.  Default
+      // 1e-9; HBS_SD_MARGIN overrides (0 = razor-tight, unsound, A/B only).
+      // (rationale + the miblp_20_20_50 incident: docs/separation_model_presolve.md)
       static double sdRefineMargin() {
         static const double m = [] {
           const char* e = std::getenv("HBS_SD_MARGIN");
@@ -485,12 +476,10 @@ namespace highs::bilevel
       // queue is capped as a backstop.
       void requestAsync(int kind, HighsInt k) override
       {
-        // Fully-done links are pure queue churn (the worker would no-op
-        // through the done checks); measured 66k such re-enqueues on a
-        // 42-instance sweep.  The done flags live under mu_, which is held
-        // across whole bound-LP solves -- an enqueue must NEVER block behind
-        // one, so probe with try_lock and skip the optimization (not the
-        // enqueue) when mu_ is busy; the worker no-ops on done items anyway.
+        // Skip fully-done links (pure queue churn).  The done flags live
+        // under mu_, held across whole bound-LP solves -- an enqueue must
+        // NEVER block behind one, so probe with try_lock and skip the
+        // optimization (not the enqueue) when mu_ is busy.
         {
           std::unique_lock<std::mutex> mlock(mu_, std::try_to_lock);
           if (mlock.owns_lock())
@@ -841,43 +830,18 @@ namespace highs::bilevel
         return consensus_;
       }
 
-      // Derive closed-form lambda upper bounds and commit the ones that
-      // strictly tighten what the column already carries. See
-      // lambda_bound_derivation.hpp for the argument and for why each guard is
-      // load-bearing (inter-fire, assignment-interdiction and
-      // generalized-interdiction each violate exactly one and are correctly
-      // declined).
       // Tightest certified upper bound on lambda_r, or -1 when NO source
-      // certifies one (see the two-source note on the accessor below -- this
-      // is no longer the closed form alone, and -1 no longer means "the
-      // closed-form rule declined this row").
-      // Where this is >= 0 the lambda-OBBT LP (max lambda_r over the
-      // dual-feasibility relaxation) is REDUNDANT: measured across every
-      // family where the rule fires -- multidimensional-knapsack 100/100,
-      // knapsack-interdiction kp 100/100, inter-kp 10/10, cclw 35/35,
-      // inter-fire 3/3 -- that LP comes back UNBOUNDED on the raw polytope, so
-      // it can never be tighter. Once the derived bound is committed to model_
-      // and mirrored into sep_dual_model_ the same LP would merely rediscover
-      // the number we already hold, at one full solve per row. So the call
-      // sites take this value and skip. Per-row, never per-family: OBBT still
-      // runs wherever the rule declined, where it may well be tighter.
-      // Two sources, and BOTH are needed -- neither dominates the other.
-      //
-      // * The oracle knows every certified mechanism, including a structural
-      //   provider that registers late (enable_sd_exact_mode runs AFTER
-      //   derive_and_apply_lambda_bounds). It does NOT know what the model
-      //   already proves by other means.
-      // * The live column ub is the EFFECTIVE bound: the accumulated min of
-      //   every mechanism that COMMITTED, so where ll_presolve's dual-side
-      //   zeroing or the FBBT commit was stronger (a dead row pins the ub to
-      //   0) it holds that smaller value. It does not reflect a source that
-      //   registered without committing -- which is exactly the window where
-      //   a certified provider is followed by `!spec.ok`.
-      //
-      // The -1 sentinel must stay tied to the ORACLE, not to the column: a
-      // row no source certifies carries ub = +inf, and returning that would
-      // make callers skip their OBBT LP and take a vacuous McCormick box
-      // instead of computing a real bound.
+      // certifies one.  Where this is >= 0 the lambda-OBBT LP (max lambda_r
+      // over the dual-feasibility relaxation) is redundant and call sites
+      // skip it -- per-row, never per-family (OBBT still runs where the rule
+      // declined).  Two sources, BOTH needed: the oracle knows every
+      // certified mechanism (including late registrants); the live column ub
+      // is the accumulated min of every mechanism that COMMITTED.  CONTRACT:
+      // the -1 sentinel stays tied to the ORACLE, not the column -- an
+      // uncertified row carries ub = +inf, and returning that would make
+      // callers skip their OBBT LP and take a vacuous McCormick box.
+      // (redundancy measurements + guard rationale:
+      //  docs/lambda_bound_tightening.md and lambda_bound_derivation.hpp)
       Real
       derived_lambda_ub(Index r) const
       {
@@ -891,28 +855,12 @@ namespace highs::bilevel
 
       // Would enable_sd_exact_mode() fire? Answers the gate chain WITHOUT
       // building anything, so derive_and_apply_lambda_bounds() can decide
-      // whether the closed form is MANDATORY on this instance (see
-      // lambda_bound_oracle.hpp: sd_exact McCormicks lambda*x with M as the
-      // big-M coefficient and leaves compl_pairs_ empty, so a looser M is
-      // strictly worse there and the discretionary flag must not suppress it).
-      //
-      // Deliberately stops one gate SHORT of enable_sd_exact_mode(): it does
-      // not run build_sd_row_spec(). Erring towards "mandatory" only ever
-      // applies a valid bound the model would have taken anyway at
-      // HBS_LAMBDA_DERIVED's default, and skipping the spec build keeps this
-      // predicate free of the completeness scan.
-      //
-      // ONLY CALLED WHEN THE FLAG IS OFF, but NOT for the reason you might
-      // assume. consensus() memoizes a scan of model_, so calling it earlier
-      // looks like it would move the snapshot the fingerprint is taken from
-      // -- it does not: gated_network::detect() reads only PRIMAL column
-      // bounds (leader/node/gate columns), while derive_and_apply_lambda_
-      // bounds() writes only DUAL columns (first_dual_var_idx_ + r). The
-      // fingerprint is invariant to the derivation either way.
-      //
-      // The gate is kept because it is cheap and avoids perturbing a memoized
-      // scan for no benefit on the default path. consensus()'s real first
-      // site is enable_sd_exact_mode().
+      // whether the closed form is MANDATORY on this instance (sd_exact uses
+      // M as the McCormick big-M with compl_pairs_ empty, so a looser M is
+      // strictly worse and the discretionary flag must not suppress it).
+      // Deliberately stops one gate short: it does not run
+      // build_sd_row_spec() -- erring towards "mandatory" only applies a
+      // valid bound.  (call-site rationale: docs/misc.md)
       bool
       sd_exact_gates_pass()
       {
@@ -969,56 +917,33 @@ namespace highs::bilevel
 
       // ---------------------------------------------------------------------
       // HBS_SD_EXACT (default on, strict certificate gate): add the exact
-      // strong-duality row directly to the existing KKT model instead of
-      // running a separate dual-only reference model -- see
-      // check/bilevel/TestSdBound.cpp for the strong-duality/McCormick
-      // validity check this relies on. Requires, in order:
-      //   - leader_binarization_certified(): the structural fingerprint
-      //     matched and the leader's own cardinality budget Phi <= n
-      //     (vertex-certifying for the budget polytope), i.e. the STRUCTURE
-      //     proves the linking vars are implied binary. Declared types in
-      //     data_ are deliberately NOT consulted: under -r lp-lp only
-      //     model_ is relaxed while data_ keeps the source declarations, so
-      //     they say nothing about the relaxation actually solved -- and a
-      //     genuinely continuous source instance can still be implied
-      //     binary. Structure is the only sound certificate.
-      //   - data_.zero_sum_interdiction_certificate().ok: the leader's own
-      //     objective genuinely correlates with minimizing the follower's
-      //     value (independent of the structural fingerprint, which says
-      //     nothing about the leader's objective) -- dropping
-      //     complementarity is only sound when this holds too. Every
-      //     instance tested this session happens to satisfy both, which is
-      //     why this gap didn't surface empirically; still real for the
-      //     general case.
+      // strong-duality row directly to the existing KKT model (validity
+      // check: check/bilevel/TestSdBound.cpp). Requires, in order:
+      //   - leader_binarization_certified(): STRUCTURE proves the linking
+      //     vars are implied binary (declared types are deliberately not
+      //     consulted -- structure is the only sound certificate),
+      //   - data_.zero_sum_interdiction_certificate().ok: the leader's
+      //     objective genuinely minimizes the follower's value; dropping
+      //     complementarity is only sound when this holds too.
+      // (full rationale: docs/sd_capacity_bound.md)
       // ---------------------------------------------------------------------
       void
       enable_sd_exact_mode()
       {
-        // DEFAULT ON: fire whenever the certificate chain below permits it.
-        // HBS_SD_EXACT=0 disables. The gates are unchanged -- an instance that
-        // does not certify is untouched, so this flip only affects instances
-        // where the row is provably valid.
+        // DEFAULT ON; HBS_SD_EXACT=0 disables.  An instance that does not
+        // certify is untouched.
         const char* e = std::getenv("HBS_SD_EXACT");
         if (e && std::atoi(e) == 0) return;
         if (!leader_binarization_certified()) return;
         if (!data_.zero_sum_interdiction_certificate().ok) return;
-        // HBS_SD_CAPBOUND=<Z>: build the STATIC McCormick rows with the
-        // capacity bound at a supplied incumbent objective Z instead of the
-        // reachability bound (see dual_bound_provider.hpp for the
-        // derivation and for why this is OPTIMALITY-valid, not globally
-        // valid). Z MUST be a genuine upper bound on the optimum -- an
-        // undershoot silently removes it. Unset (the default) keeps the
-        // globally-valid reachability bound, so this changes no existing run.
-        //
-        // EXPERIMENT KNOB ONLY -- this is not how the feature is meant to
-        // be used. No incumbent exists at BUILD time, and rather than stand
-        // up a second heuristic here just to invent one, the tightening is
-        // done by HighsSdCapBoundCuts during the search: it reads
-        // mipdata.upper_bound, which is exactly the incumbent the EXISTING
-        // heuristic stack (PADM, greedy, rounding, FJ) already produces, and
-        // re-emits a stronger row on every improvement. Measured: that lazy
-        // path alone closes 23 of 24 rndgraph-50/80 stems at 60s, versus
-        // 21 for this eager knob fed a hand-supplied Z.
+        // HBS_SD_CAPBOUND=<Z>: EXPERIMENT KNOB ONLY -- build the STATIC
+        // McCormick rows with the capacity bound at a supplied incumbent Z
+        // instead of the reachability bound (derivation:
+        // dual_bound_provider.hpp).  Z MUST be a genuine upper bound on the
+        // optimum -- an undershoot silently removes it.  Unset (default)
+        // keeps the globally-valid reachability bound; the real tightening
+        // is the lazy HighsSdCapBoundCuts path.
+        // (measurements + why lazy beats eager: docs/sd_capacity_bound.md)
         double capbound_Z = -1.0;
         if (const char* z = std::getenv("HBS_SD_CAPBOUND"))
           capbound_Z = std::atof(z);
@@ -1149,27 +1074,14 @@ namespace highs::bilevel
       // budget_polytope_integral input). The implied-binary theorem needs
       // the leader polytope PROJECTED TO THE LINKING VARS to be INTEGRAL;
       // the class certified here is box + a laminar family of
-      // unit-coefficient cardinality rows with integral rhs (nested
-      // budgets included), totally unimodular, hence integral vertices.
-      // Beyond the gated-network fingerprint this checks every leg of
-      // that claim: coverage, exact [0,1] boxes, the laminar/unit/
-      // integral-rhs shape of every UL row touching a linking var, and
-      // Phi integral with Phi <= n (the linear-leader-objective leg lives
-      // in zero_sum_interdiction_certificate(), which refuses quadratic
-      // objective blocks). Each guard has a concrete counterexample (adversarial
-      // review, 2026-08-04, see check/bilevel/TestSdCertRefusal.cpp): a
-      // second UL row `sum y <= 0.5`, a fractional Phi = 0.5, and a
-      // linking box [0.4, 1] each let the old check fire and produce a
-      // wrong proven-"Optimal" or a false "Infeasible" on the default
-      // path.
-      //
-      // PURELY STRUCTURAL, by design. The declared variable types in data_
-      // are never consulted: -r lp-lp relaxes integrality only in model_
-      // (relax_all_vars()), leaving data_'s declarations as whatever the
-      // source file said -- meaningless for the relaxation actually solved
-      // -- and an instance whose linking vars are declared continuous can
-      // still be implied binary. Structure is the only sound way to
-      // certify implied binariness.
+      // unit-coefficient cardinality rows with integral rhs (nested budgets
+      // included), totally unimodular, hence integral vertices.  Checks
+      // every leg of that claim: coverage, exact [0,1] boxes, the
+      // laminar/unit/integral-rhs shape of every UL row touching a linking
+      // var, and Phi integral with Phi <= n.  PURELY STRUCTURAL, by design:
+      // declared variable types in data_ are never consulted.
+      // Each guard has a concrete counterexample: see
+      // check/bilevel/TestSdCertRefusal.cpp and docs/sd_capacity_bound.md.
       bool
       leader_binarization_certified()
       {
@@ -1209,39 +1121,18 @@ namespace highs::bilevel
           }
 
         // Leader-polytope integrality over the WHOLE UL block on the
-        // linking vars, not just the one budget row: any touching row can
-        // cut the box+cardinality polytope and make every attainable
-        // vertex fractional (a second `sum y <= 0.5` beside `sum y <= 1`
-        // does exactly that -- binarizing then cuts off the true optimum
-        // while still reporting "Optimal"). But refusing on the mere
-        // EXISTENCE of further rows would be too blunt: nested integer
-        // budgets (`sum y <= 1` and `sum y <= 2`, or a global budget plus
-        // per-region budgets) keep every vertex integral. The sufficient
-        // class certified here is totally unimodular by the standard
-        // laminar-family argument, so with integral rhs the polytope's
-        // vertices are integral: every UL row touching a linking var must
-        //   * carry ONLY linking vars (a row mixing linking with
-        //     pure-leader or follower columns couples y to coordinates
-        //     whose vertex values need not be integral in y),
+        // linking vars (TU by the laminar-family argument; with integral
+        // rhs the vertices are integral): every UL row touching a linking
+        // var must
+        //   * carry ONLY linking vars,
         //   * have unit-magnitude, uniform-sign coefficients,
-        //   * have an integral rhs (this is what `sum y <= 0.5` fails),
-        // and the row supports must form a LAMINAR family (pairwise
-        // nested or disjoint). Overlapping non-nested supports may still
-        // be TU (interval matrices), but laminar is the class we can
-        // certify cheaply -- refusing there is conservative, never wrong.
-        //
-        // Coefficient and rhs checks are EXACT (==), not eps-tolerant, on
-        // purpose. data_.A/data_.a come straight from the MPS parse and
-        // no presolve rewrites them, so genuine unit rows compare exactly;
-        // an eps window would instead admit rows perturbed by up to
-        // nnz*eps in aggregate, and once that outgrows HiGHS's MIP
-        // feasibility tolerance (1e-6 -- reachable around 1000 nonzeros
-        // at a 1e-9 eps) a binding budget row silently loses one
-        // interdiction unit while still reporting "Optimal". Refusing the
-        // perturbed row costs only the sd-exact speedup. (The [0,1] box
-        // check above keeps its eps: an integer-typed column's bounds are
-        // rounded at the MIP feasibility tolerance, which absorbs a 1e-9
-        // perturbation instead of accumulating it.)
+        //   * have an integral rhs,
+        // and the row supports must form a LAMINAR family (pairwise nested
+        // or disjoint; conservative, never wrong).  Coefficient and rhs
+        // checks are EXACT (==), not eps-tolerant, on purpose -- data_.A/a
+        // come straight from the MPS parse; an eps window is unsound in
+        // aggregate.  The [0,1] box check above keeps its eps.
+        // (full essay + counterexamples: docs/sd_capacity_bound.md)
         {
           std::map<Index, std::set<Index>> support;
           std::map<Index, Real> row_sign;
@@ -1293,17 +1184,11 @@ namespace highs::bilevel
               }
         }
 
-        // Phi guards: Phi is the LEADER's own cardinality budget
-        // (sum y <= Phi, a UL row), found via find_leader_budget_row --
-        // NOT Consensus::budget, which is floor(gate budget rhs), i.e.
-        // the FOLLOWER's own resource budget (Lambda). These are
-        // unrelated quantities that happen to look similar; using the
-        // wrong one here was a latent bug (masked in every tested
-        // instance because Lambda is always small relative to
-        // num_linking_variables, so the guard trivially passed either
-        // way). Phi must be INTEGRAL ({0<=y<=1, sum y <= 0.5} has
-        // vertices like (0.5,0,0)) and Phi <= n (vertex-certifying for
-        // the budget polytope).
+        // Phi guards: Phi is the LEADER's own cardinality budget (sum y <=
+        // Phi, a UL row) via find_leader_budget_row -- NOT Consensus::budget,
+        // which is the FOLLOWER's resource budget (Lambda); the two are
+        // unrelated.  Phi must be INTEGRAL ({0<=y<=1, sum y <= 0.5} has
+        // vertices like (0.5,0,0)) and Phi <= n (vertex-certifying).
         const double Phi = gated_network::find_leader_budget_row(data_, S);
         if (Phi < 0.0) return false;
         if (Phi != std::round(Phi)) return false;
@@ -1426,37 +1311,23 @@ namespace highs::bilevel
       }
 
       // ---------------------------------------------------------------------
-      // HBS_SD_EXACT (default on, strict certificate gate): add the exact
-      // strong-duality row directly to the existing KKT model -- brief
-      // Stage A, implemented as an actual persistent row (not fed into the
-      // lazy separator, unlike HBS_SD_CUT). The model already has the
-      // primal leader/follower columns (HPR) and the dual columns
-      // (dual_lower_level) from build_model(); this adds only:
+      // HBS_SD_EXACT: add the exact strong-duality row as a persistent model
+      // row (not fed to the lazy separator, unlike HBS_SD_CUT). Adds only:
       //   - one column u_r >= 0 per McCormick-linked row,
       //   - one McCormick row  u_r - h_r + M_r*x_r >= 0  per such row (h_r,
-      //     x_r are the ALREADY-EXISTING dual/leader columns -- no
-      //     duplicates),
+      //     x_r are the ALREADY-EXISTING dual/leader columns),
       //   - a column-bound h_r <= M_r (load-bearing: without it the
-      //     McCormick row is vacuous, see brief pitfalls),
+      //     McCormick row is vacuous),
       //   - ONE linking row tying the primal witness a to the dual side:
       //       sum_v w_v*a_v  >=  [budget_row term] + sum_r (direct_coeff_r*h_r
       //                          + u_r) + sum_k ub_k*lambda_ub_k
       //                          - sum_k lb_k*lambda_lb_k
-      //
-      // Validity: at binary x_r, u_r = max(0, h_r - M_r*x_r) equals the true
-      // bilinear term h_r*(1-x_r) EXACTLY for any dual-feasible h_r <= M_r
-      // (not just the optimal one) -- brief Section 0. The leader objective
-      // (unchanged by this method) is proportional to sum w_v*a_v at the
-      // true follower optimum (zero-sum certificate); the row provides the
-      // floor that keeps the LP relaxation from reporting an artificially
-      // small sum, which is the "~HPR, nearly vacuous" weakness this whole
-      // effort targets. Never adds a McCormick term for a row the provider
-      // left uncertified: an invalid M would cut off bilevel-feasible
-      // points silently (brief: "never prune with an uncertified M").
-      //
-      // Row direction/signs were verified empirically by random binary-x
-      // sampling against the brute-force/strong-duality tests -- see
-      // check/bilevel/TestSdBound.cpp and TestSdBruteForce.cpp.
+      // Validity: at binary x_r, u_r = max(0, h_r - M_r*x_r) equals
+      // h_r*(1-x_r) EXACTLY for any dual-feasible h_r <= M_r.  CONTRACT:
+      // never add a McCormick term for a row the provider left uncertified
+      // -- an invalid M cuts off bilevel-feasible points silently.
+      // (validity essay + sign verification: docs/sd_capacity_bound.md,
+      //  check/bilevel/TestSdBound.cpp, TestSdBruteForce.cpp)
       // ---------------------------------------------------------------------
       void
       add_exact_sd_row(const SdRowSpec& spec, const core::DualBoundProvider& provider)
@@ -1477,10 +1348,7 @@ namespace highs::bilevel
 
         // Coefficient on each a_v is its LL objective weight, not a
         // hardcoded 1: phi(x) = sum_v w_v*a_v BY DEFINITION (the follower
-        // maximizes that weighted sum). Every gated-network instance tested
-        // this session happens to have w_v = 1 uniformly, which is why a
-        // hardcoded 1 was never caught empirically before this weight was
-        // threaded through explicitly.
+        // maximizes that weighted sum).
         for (std::size_t i = 0; i < spec.follower_cols.size(); ++i)
           {
             sd_idx.push_back(spec.follower_cols[i]);
@@ -1544,10 +1412,8 @@ namespace highs::bilevel
 
         // bound-dual terms: + sum lb_k*lambda_lb_k - sum ub_k*lambda_ub_k.
         // Load-bearing, not cosmetic: omitting them lets the LP satisfy
-        // stationarity "for free" through an untaxed slack (e.g. a_v's own
-        // redundant explicit upper bound, separate from its linking row),
-        // which would make the floor too weak to certify anything --
-        // verified empirically this session (see check/bilevel/TestSdBound.cpp).
+        // stationarity "for free" through an untaxed slack, making the floor
+        // too weak to certify anything (see check/bilevel/TestSdBound.cpp).
         const Index n_ll = data_.ll_num_primal_constraints;
         for (Index k = 0; k < data_.ll_num_var_with_lb; ++k)
           {
@@ -1613,11 +1479,7 @@ namespace highs::bilevel
         // Variable-bound complementarities sit directly on y's column as
         // bound-aware pairs -- the core measures the residual from y's own
         // model bound (lower or upper), so no slack column and no defining
-        // row is ever materialized.  On supportcase19_0_100 that is 714,549
-        // columns AND 714,549 rows less than the historic slack encoding
-        // (removed once bound pairs reached parity: restarts and cone-cut
-        // globalization sound, nonbasic members served by synthetic unit
-        // tableau rows).
+        // row is ever materialized.  (history + size impact: docs/misc.md)
 
         // ---- variable lower bounds -------------------------------------------
         // y_j at its lower bound  perp  lambda_lb_j >= 0.  lb == 0 is the
@@ -1743,18 +1605,12 @@ namespace highs::bilevel
                               complementarity_cuts);
         if (const char* p = std::getenv("HBS_PRESOLVE"))
           ::highs::bilevel::util::hgs_set_string_option(model_, "presolve", std::string(p));
-        // NOTE: nothing forces presolve or restarts off any more. Every piece
-        // of side-data this wrapper publishes onto the model is pushed
-        // through the postsolve map at every presolve round, so all of it
-        // stays valid under presolve AND restarts:
-        //   sd_capbound  -> HighsMipSolverData::remapCapBoundLinks()
-        //   bilevel_.product -> ...::remapProductTriples()
-        //   bilevel_.sd_template -> ...::remapSdTemplate() (mapped column-list), or
-        //                   maintained inside presolve itself (row-carried)
-        // and each consumer refuses outright on a published_num_col mismatch
-        // rather than range-checking a raw index. Any NEW publisher must
-        // arrive with its own remap and stamp; see
-        // highs/bilevel/docs/presolve_raw_index_contract.md.
+        // NOTE: nothing forces presolve or restarts off. Every published
+        // piece of side-data (sd_capbound, bilevel_.product,
+        // bilevel_.sd_template) is remapped through the postsolve map each
+        // presolve round; consumers refuse on a published_num_col mismatch.
+        // CONTRACT: any NEW publisher must arrive with its own remap and
+        // stamp -- see highs/bilevel/docs/presolve_raw_index_contract.md.
         // Diagnostic: enable HiGHS analysis clocks (bitmask, see
         // HighsAnalysisLevel; 128 = MIP time, 8 = solver time, 32 = NLA time).
         if (const char* a = std::getenv("HBS_MIP_TIMING"))
@@ -1776,12 +1632,8 @@ namespace highs::bilevel
                                           kv.substr(eq + 1));
                 pos = comma + 1;
               }
-            // Nothing is re-asserted after this hook any more. It used to
-            // force presolve/restarts back off, because the modes that
-            // published raw indices would otherwise have read unrelated
-            // columns and emitted plausible-looking but wrong rows -- a
-            // silent wrong-answer path, not a crash -- and HBS_HIGHS_OPTS
-            // could re-enable them. Every publisher is remapped now, so the
+            // Nothing is re-asserted after this hook: every publisher is
+            // remapped (see presolve_raw_index_contract.md), so the
             // experiment hook is free to set whatever it likes.
           }
         // Diagnostic oracle: load a reference solution (first NumVars values of
@@ -2000,37 +1852,17 @@ namespace highs::bilevel
           round_nodes_enabled_ = rounding_enabled_ && std::atoi(rn) != 0;
 
         // Pair-aware Feasibility Jump, seeded from the best root candidate
-        // (needs the rounding polisher).
-        //
-        // DEFAULT FLIPPED TO OFF (2026-07-30).  Measured with the
-        // complementarity-propagation fix in place, -j 1, -r lp-lp -R -I:
-        //
-        //   instance             default   FJ+rnd-nodes off
-        //   interKP-400-100-4-1   20.48s    16.49s  (-19%, same 18022 nodes)
-        //   2AP05-1               13.25s     9.25s  (-30%, same optimum)
-        //   tree-50_1-5-5_007     primal 31  primal 28  (BETTER incumbent)
-        //
-        // FJ was dry or negative on every one of 11 instances tried, spanning
-        // interKP/interdiction/tree/rndgraph/general20/2AP05 -- including
-        // tree-50, where paying for FJ cost enough throughput to end on a
-        // WORSE incumbent, and including interdiction55-10, the instance the
-        // header rationale cites as FJ's win case (now solved in 0.6s with a
-        // bit-identical tree either way, i.e. that justification is stale).
-        //
-        // Kept in the build and one flag away (HBS_FJ=1) rather than removed:
-        // the evidence is single-instance-per-family at -j 1, and FJ also runs
-        // as a parallel bus lane at -j >= 2, a regime this study did not
-        // cover.  Re-enable + re-measure before trusting it again.
+        // (needs the rounding polisher).  DEFAULT OFF (2026-07-30, measured
+        // dry-or-negative at -j 1); kept one flag away (HBS_FJ=1) because
+        // the -j >= 2 bus-lane regime was not covered -- re-measure before
+        // trusting.  (measurement table: docs/heuristics.md)
         fj_enabled_ = false;
         if (const char* f = std::getenv("HBS_FJ"))
           fj_enabled_ = rounding_enabled_ && std::atoi(f) != 0;
-        // What fj_enabled_=false actually suppresses depends on the thread
-        // count, so say so rather than naming a heuristic that may not have
-        // been running anyway: root FJ is independently gated on
-        // padm_opts_.threads >= 2 (see the "Root FJ is DISABLED at j == 1"
-        // branch further down), so at -j 1 the only thing this flag turns off
-        // is the node-level FJ burst -- and HBS_FJ=1 will NOT bring root FJ
-        // back at -j 1.
+        // What fj_enabled_=false suppresses depends on the thread count:
+        // root FJ is independently gated on threads >= 2, so at -j 1 this
+        // flag only controls the node-level FJ burst (HBS_FJ=1 will NOT
+        // bring root FJ back at -j 1).
         if (opts.mode != 0 && !fj_enabled_ && rounding_enabled_)
           {
             // NB: padm_opts_ is only assigned below -- read the incoming opts
@@ -2161,13 +1993,10 @@ namespace highs::bilevel
           non_zero_rows[data_.C.row(p) - data_.ul_num_primal_constraints] = true;
 
         // z_i auxiliary variables -- ONE PER LINK THAT ACTUALLY ENTERS
-        // lin_sd, not one per lower-level row.  A row with an empty C_i
-        // contributes no bilinear term, so its z would appear in no row at
-        // all: presolve strips it, but only after it has been built, shipped
-        // and remapped, and with HBS_PRESOLVE=off it simply stays.  Measured
-        // on air04-0.100000: 823 z columns created for the 39 that matter.
-        // z_index_of_link_ replaces the old implicit "first_aux + p" identity
-        // mapping; z_col(p) returns -1 for a link with no z.
+        // lin_sd, not one per lower-level row (an empty-C_i row contributes
+        // no bilinear term).  z_index_of_link_ maps link -> z column;
+        // z_col(p) returns -1 for a link with no z.
+        // (rationale + measurement: docs/sd_lazy_modes.md)
         const Index first_aux = ::highs::bilevel::util::hgs_num_vars(m);
         z_index_of_link_.assign(data_.ll_num_primal_constraints, Index(-1));
         {
@@ -2253,15 +2082,10 @@ namespace highs::bilevel
                   << (tight_cix ? " (tight root Cix bounds)" : "") << "\n";
       }
 
-      // Lazy-SD scaffold (HBS_LAZY_SD=6, also auto-SD probe mode 3): the
-      // lin_sd row + z columns +
-      // product links, but NO static McCormick overestimator rows -- the
-      // HighsProductMcCormickCuts separator adds only the violated facets,
-      // with the box taken live from the domain (so they sharpen as redcost
-      // fixing tightens lambda and node domains tighten x).  This is the
-      // "one generic scaffold, cuts added along the way only when they cut"
-      // design; contrast add_linearized_sd + add_initial_*_overestimators,
-      // which freezes 2*m_C dense rows into every node LP.
+      // Lazy-SD scaffold (HBS_LAZY_SD=6, also auto-SD probe mode 3): lin_sd
+      // row + z columns + product links, NO static McCormick rows -- the
+      // HighsProductMcCormickCuts separator adds only violated facets with
+      // the box taken live from the domain.  (design essay: docs/sd_lazy_modes.md)
       void
       setup_lazy_sd()
       {
@@ -2273,19 +2097,13 @@ namespace highs::bilevel
       // z-FREE lazy SD (no probe): install a projected-cut template -- the
       // base linear form of the SD inequality plus the per-link data -- and
       // let HighsSdProjectedCuts separate McCormick cuts on demand.  No z
-      // columns, no lin_sd row, no product links enter the model, so it
-      // stays a plain KKT model (the SD-structure x presolve-off blowup
-      // that sank the z-persistent mode cannot occur).  The separator
-      // self-gates by violation, so no root probe is needed.
+      // columns, no lin_sd row, no product links: the model stays a plain
+      // KKT model.  The separator self-gates by violation.
       // sd_mode: 3 = row-carried template (protected carrier rows);
       //          4 = mapped column-list template -- remapSdTemplate pushes
       //              the original forms through the affine postsolve map,
       //              so presolve stays ON with NO carrier rows (no fill-in).
-      // A legacy mode 1 used to build the SAME column-list template but leave
-      // presolve_transform false, which forced presolve and restarts off for
-      // the whole solve.  It was the A/B baseline that justified writing the
-      // remap, not a feature of its own, so it is gone: every column-list
-      // template is mapped now.
+      // (mode history: docs/sd_lazy_modes.md)
       void
       setup_lazy_sd_projected(int sd_mode = 4)
       {
@@ -2320,14 +2138,9 @@ namespace highs::bilevel
           C_rows[data_.C.row(p) - data_.ul_num_primal_constraints]
             .add_entry(data_.C.col(p), data_.C.value(p));
 
-        // Bound-mode knobs (measured 2026-07-15 on BOBILib clique: box
-        // bounds give IDENTICAL cuts to the full sweep at zero install
-        // cost, so the sweep is no longer the default):
+        // Bound-mode knobs (why box is the default: docs/sd_lazy_modes.md):
         //   default                  box bounds at install (0 LPs) + dynamic
-        //                            refiner -- the separator requests
-        //                            warm-started bound LPs only when the
-        //                            true bilinear SD gap is violated but
-        //                            the box-bound cut is slack.
+        //                            refiner (bound LPs only on demand).
         //   HBS_LAZY_SD_BOXBOUNDS=1  box bounds, NO refiner (static box).
         //   HBS_LAZY_SD_SWEEP=1      classic full upfront LP sweep
         //                            (4 LPs/link), no refiner.
@@ -2591,16 +2404,12 @@ namespace highs::bilevel
         else
           {
         // Carrier rows: add the base form and each link expr as FREE model
-        // rows.  Presolve protects them (rowComplMember, unconditional),
-        // rewrites them under column substitutions, remaps their indices
-        // and tracks their constant shifts -- so the template survives
-        // presolve/restarts and HighsSdProjectedCuts separates natively in
-        // the presolved space, at the root AND at tree nodes, with presolve
-        // fully ON.  Free rows never constrain, so validity of the model is
-        // untouched.  COST: presolve fill-in -- every column substitution
-        // splices its expression into every carrier row containing it
-        // (measured 2.7x on xuLarge1000-1); pick this mode when in-tree SD
-        // cuts are expected to pay.
+        // rows.  Presolve protects, rewrites and remaps them, so the
+        // template survives presolve/restarts and HighsSdProjectedCuts
+        // separates natively in the presolved space.  Free rows never
+        // constrain, so model validity is untouched.  COST: presolve
+        // fill-in from column substitutions (see docs/sd_lazy_modes.md);
+        // pick this mode when in-tree SD cuts are expected to pay.
         const Real hinf = ::highs::bilevel::util::hgs_infinity();
         const HighsInt base_row = model_.getNumRow();
         {
@@ -2702,18 +2511,9 @@ namespace highs::bilevel
       }
 
       // Root-Kelley SD cuts (HBS_LAZY_SD=2): derive the violated SD
-      // projected cuts at the ORIGINAL-SPACE root LP, add them as model
-      // rows, and hand the model to the MIP solve with presolve/restarts
-      // fully ON -- rows are first-class citizens of presolve, so nothing
-      // needs to survive a coordinate change.  This is the paper's C&B done
-      // in the bilevel layer.  Motivation (measured 2026-07-15,
-      // xuLarge1000-1 lp-lp): the template mode's entire regression vs
-      // default (95s/95 nodes -> 141s/214 nodes with the separator OFF) is
-      // its presolve+restarts-off requirement; the cuts themselves cost ~6s.
-      // What this mode gives up is node-level re-derivation; the follow-up
-      // for that is the compositional seeded-cut transform through the
-      // postsolve stack (push an original-space cut row through the affine
-      // substitutions instead of seeded_cuts_'s conservative drop).
+      // projected cuts at the ORIGINAL-SPACE root LP and add them as model
+      // rows, so presolve/restarts stay fully ON.
+      // (motivation + measurements: docs/sd_lazy_modes.md)
       //
       // Same evaluation math as HighsSdProjectedCuts (over-form): per link
       // z = lambda_p*(C_p x), the pointwise-tighter overestimator over the
@@ -2911,10 +2711,7 @@ namespace highs::bilevel
                 const Real v2 =
                   h2 ? e.whi * e.u_val + e.ulo * e.w_val - e.ulo * e.whi : inf;
                 // OE1 = uhi*w + wlo*u - uhi*wlo ; OE2 = ulo*w + whi*u -
-                // ulo*whi (w_scale on the expr, u_coeff on lambda -- an
-                // earlier version had OE1's two coefficients swapped; OE1
-                // needs a finite lambda upper bound and so never fired at
-                // the root, but the assembled cut would have been invalid).
+                // ulo*whi (w-scale on the expr, u-coeff on lambda).
                 if (h1 && (!h2 || v1 <= v2))
                   {
                     for (Count k = 0; k < (Count)link_expr_idx[i].size(); ++k)
@@ -2971,14 +2768,11 @@ namespace highs::bilevel
                                  IntValue(0), false);
         ::highs::bilevel::util::hgs_set_int_option(m, "simplex_strategy", 4);
         ModelBuilder::hpr(m, data_);
-        // Relax integrality (as the Slater aux LPs do): the builder carries
-        // the original variable types, so on (mixed-)integer instances every
-        // bound "LP" was silently a full MIP solve (1-4s each on
-        // bmilplib_110_10).  LP-relaxation bounds remain valid: the
-        // relaxation contains every bilevel-feasible point.  One batched
-        // range call -- the per-column setter is O(num_col) inside HiGHS,
-        // and this loop was THE sampled hotspot of the 400+ s
-        // supportcase19_0_100 build (O(num_col^2) over 1.43M columns).
+        // Relax integrality (else a bound "LP" is silently a full MIP solve
+        // on mixed-integer instances); LP-relaxation bounds remain valid --
+        // the relaxation contains every bilevel-feasible point.  One batched
+        // range call: the per-column setter is O(num_col) inside HiGHS.
+        // (profiling history: docs/separation_model_presolve.md)
         ::highs::bilevel::util::hgs_vtype_range(
             m, Index(0), data_.num_primal_vars - 1,
             ::highs::bilevel::util::hgs_continuous());
@@ -2990,16 +2784,13 @@ namespace highs::bilevel
       {
         if (sep_ready_) return;
         sep_ready_ = true;
-        // The overestimator bound LPs (optimize_over) differ only in the
-        // objective, and every objective lives entirely in ONE block: Cix
-        // bounds in the primal (HPR) block, lambda bounds in the dual
-        // block.  The blocks are independent polyhedra, so a combined model
-        // makes the simplex wander the objective-free block's degenerate
-        // subspace (observed: 2-5s per 400-column bound LP, ~130s of -R
-        // construction on bmilplib_110_10).  Keep them as two models.
-        // Recipe as for the hpr model: presolve off (a re-presolve per
-        // objective swap discards the warm basis) and primal simplex,
-        // whose hot start survives objective flips.
+        // The bound LPs (optimize_over) differ only in the objective, and
+        // every objective lives entirely in ONE block (Cix: primal HPR;
+        // lambda: dual).  Keep two separate models -- a combined model makes
+        // the simplex wander the objective-free block's degenerate subspace
+        // (measurement: docs/separation_model_presolve.md).  Recipe:
+        // presolve off + primal simplex, so hot starts survive objective
+        // flips.
         build_separation_model_into(separation_model_);
         ::highs::bilevel::util::hgs_param(sep_dual_model_, util::SolverIntParam::PRESOLVE,
                                IntValue(0), false);
@@ -3075,27 +2866,17 @@ namespace highs::bilevel
         active = false;
         const HighsInt orig_ncol = HighsInt(m.getNumCol());
         if (orig_ncol == 0) return;
-        // SOUNDNESS: make presolve OBJECTIVE-INDEPENDENT, since optimize_over
-        // re-solves the reduced model with a DIFFERENT directional objective on
-        // every call.  Any presolve reduction that depends on the objective is
-        // valid only for the objective presolve saw, so a column fixed/bounded
-        // on objective grounds would give a wrong (too-tight) bound -> a
-        // McCormick cut that removes the true optimum (observed:
-        // miblp_20_20_50 -> -245.53 vs true -285.82).  Two complementary
-        // guards:
-        //  (1) Zero the objective: HiGHS presolve keys most objective-dependent
-        //      decisions off cost DIFFERENCES (spread across ~20 col_cost_-
-        //      reading functions), so a zero cost neutralizes them all without
-        //      enumerating them.  Also switch off the objective-driven rules
-        //      that CAN be turned off, belt-and-suspenders.
-        //  (2) The handful of always-on rules that fire objective-dependently
-        //      even at ZERO/equal cost via a purely STRUCTURAL condition --
-        //      EmptyCol (fixes a free empty column to a bound; the leader-only
-        //      LL-row lambda bug) and DominatedCol -- are what zeroing cannot
-        //      neutralize.  Disable them via presolve_rule_off_allow_all (our
-        //      HiGHS extension that lets the mask reach the always-on block).
-        //      Keeping them LIVE preserves the columns' true bounds (no lost
-        //      tightening, unlike a consumer-side poison of the affine map).
+        // SOUNDNESS: presolve here must be OBJECTIVE-INDEPENDENT, since
+        // optimize_over re-solves the reduced model with a DIFFERENT
+        // directional objective every call; an objective-dependent reduction
+        // gives a wrong (too-tight) bound -> a McCormick cut that removes
+        // the true optimum.  Two complementary guards:
+        //  (1) Zero the objective (neutralizes cost-difference-keyed rules)
+        //      and switch off the objective-driven rules that can be.
+        //  (2) Disable the always-on rules that fire objective-dependently
+        //      even at zero cost -- EmptyCol and DominatedCol -- via
+        //      presolve_rule_off_allow_all.
+        // (full rationale + observed incident: docs/separation_model_presolve.md)
         {
           RealVector zeros((std::size_t)orig_ncol, Real(0.0));
           ::highs::bilevel::util::hgs_obj_coeffs(m, zeros);
@@ -3105,25 +2886,13 @@ namespace highs::bilevel
                               (HighsInt(1) << kPresolveRuleColStuffing) |
                               (HighsInt(1) << kPresolveRuleEmptyCol) |
                               (HighsInt(1) << kPresolveRuleDominatedCol);
-          //  (3) ParallelRowsAndCols. The `presolve_no_duplicate_col_merge`
-          //      option below switches off only the duplicate-COLUMN merge;
-          //      the rest of the rule still fires and produces a reduced model
-          //      whose affine map returns a WRONG value for a directional
-          //      re-objective -- not a detectable failure that would unwind to
-          //      no_bound, but a plausible-looking number. Measured on
-          //      inter-fire tree-25 under -R: min lambda_p came back as 19 (and
-          //      2, and 1) on rows whose true minimum is 0. OE1 is the
-          //      McCormick facet from (lambda - lambda_lo)(u - u_hi) <= 0, so a
-          //      lambda_lo above the true minimum makes the facet INVALID and
-          //      it cuts off feasible points: with the dual columns carrying
-          //      finite upper bounds this turned a solve with known optimum 13
-          //      into a spurious "Infeasible". Without those bounds the same
-          //      corruption is still present, just smaller (3 of 24 rows got
-          //      lambda_lo = 1 instead of 0), i.e. -R has been building a few
-          //      invalid facets on this family all along -- it simply happened
-          //      not to remove the optimum. Turning the whole rule off restores
-          //      bit-exact agreement with the un-presolved path on all 24 rows.
-          //      HBS_SEP_DUPCOL_MERGE=1 restores the old behaviour for A/B.
+          //  (3) ParallelRowsAndCols must be off ENTIRELY (not just the
+          //      duplicate-column merge): the rest of the rule produces a
+          //      reduced model whose affine map returns a plausible-looking
+          //      but WRONG value for a directional re-objective, yielding
+          //      invalid McCormick facets.  HBS_SEP_DUPCOL_MERGE=1 restores
+          //      the old behaviour for A/B.
+          //      (post-mortem + measurements: docs/separation_model_presolve.md)
           {
             const char* dm = std::getenv("HBS_SEP_DUPCOL_MERGE");
             if (!(dm && std::atoi(dm) != 0))
@@ -3139,16 +2908,12 @@ namespace highs::bilevel
         // we bail (else the fallback would needlessly re-presolve every call).
         ::highs::bilevel::util::hgs_param(m, util::SolverIntParam::PRESOLVE,
                                           IntValue(1), false);
-        // Disable the duplicate-column MERGE for the separation models.  A
+        // Disable the duplicate-column MERGE for the separation models: a
         // merged parallel column cannot recover its directional objective
-        // through the affine map, so optimize_over() reports no_bound and the
-        // corresponding overestimator facet is silently dropped.  Dropped
-        // facets renumber the cut pool and steer B&B into a different (and on
-        // near-degenerate instances, much larger) tree.  With the merge off the
-        // separation models yield BIT-IDENTICAL cuts to the un-presolved path
-        // while keeping the rest of presolve's OBBT speedup (~10-20% on
-        // separation-heavy xuLarge under -R).  Escape hatch for A/B:
-        // HBS_SEP_DUPCOL_MERGE=1 restores the merge.
+        // through the affine map, so facets get silently dropped and the
+        // tree diverges.  Merge off = bit-identical cuts to the un-presolved
+        // path.  HBS_SEP_DUPCOL_MERGE=1 restores the merge for A/B.
+        // (measurements: docs/separation_model_presolve.md)
         {
           const char* e = std::getenv("HBS_SEP_DUPCOL_MERGE");
           const bool merge_on = e && std::atoi(e) != 0;
@@ -3236,17 +3001,12 @@ namespace highs::bilevel
       }
 
       // First pass of add_first_oes_to: max(C_i x) over the UL-feasible
-      // polytope, one independent LP per lower-level row. This is the
-      // measured bottleneck of the -R root-VI construction on row-heavy,
-      // near-all-lower-level instances (confirmed via HBS_VI_TIMING: ~4.6ms
-      // per solve, essentially unrelated to how sparse the per-row
-      // objective is -- so the earlier optimize_over sparse-cost-vector
-      // fix does not touch this cost; only fewer, or parallel, solves do).
-      // Each row's bound is fully independent of every other row's, so
-      // this parallelizes cleanly: split [0, n_ll) into `threads` chunks,
-      // each on its OWN separation-model copy (Highs::run() is not safe to
-      // call concurrently on a shared Highs instance; Highs has no defined
-      // copy semantics, hence fresh independent builds, not clones).
+      // polytope, one independent LP per lower-level row.  Each row's bound
+      // is independent, so this parallelizes cleanly: split [0, n_ll) into
+      // `threads` chunks, each on its OWN separation-model copy
+      // (Highs::run() is not safe to call concurrently on a shared instance;
+      // Highs has no defined copy semantics, hence fresh independent builds).
+      // (bottleneck profile: docs/separation_model_presolve.md)
       void
       first_oes_cix_plus_pass(Index n_ll, Count threads)
       {
@@ -3361,19 +3121,10 @@ namespace highs::bilevel
       }
 
       // HBS_R_BOXBOUNDS=1: build the -R overestimator block from the column
-      // bounds already committed to model_ (bilevel presolve, ll_presolve's
-      // dual-side zeroing, lambda FBBT and derive_and_apply_lambda_bounds all
-      // run inside build_model(), i.e. BEFORE this) instead of from the OBBT
-      // bound LPs.  Zero LPs at install.  Measured motivation: on
-      // normalClique60-90-1 the OBBT sweep is 6.56s of a 7.21s -R run while
-      // the tree itself takes 0.65s, so the sweep -- not the block -- is what
-      // makes -R look expensive.
-      //
-      // The bounds are only ever LOOSER than OBBT's (interval arithmetic
-      // cannot see the LL constraints, notably a leader cardinality budget),
-      // so every facet built from them stays valid; the open question this
-      // knob exists to answer is whether they are as TIGHT, which shows up as
-      // the node count.
+      // bounds already committed to model_ instead of from the OBBT bound
+      // LPs -- zero LPs at install.  SOUND: the box bounds are only ever
+      // LOOSER than OBBT's, so every facet built from them stays valid.
+      // (motivation + measurements: docs/sd_lazy_modes.md)
       static bool
       r_box_bounds()
       {
@@ -3411,27 +3162,14 @@ namespace highs::bilevel
       // SD BLOCK COVERAGE GATE.
       //
       // lin_sd is  base + sum_p z_p >= 0  with every z_p free ABOVE, so a
-      // SINGLE link without an overestimator makes the WHOLE row vacuous: the
-      // LP pushes that one z_p up and satisfies the row no matter what the
-      // others do.  Partial coverage is worth exactly as much as no coverage,
-      // and the block is then pure cost -- columns, rows, and a perturbed
-      // search.  Measured: -R builds ZERO overestimators on 48 of 434 curated
-      // instances yet still pays for the block on all of them.
-      //
-      // Dropping the uncovered TERM instead is not an option: lin_sd is a sum
-      // that represents lambda'Cx, and an incomplete sum is not a valid
-      // inequality (the same all-or-nothing rule remapSdTemplate obeys).  So
-      // the only sound choices are "all links covered" or "add nothing", which
-      // is what this gate decides -- before any column or row is created.
-      //
-      // REVISIT IF OES EVER BECOME DYNAMIC.  This gate answers "is there a
-      // facet AT BUILD TIME".  If a later change tightens or adds
-      // overestimators during the search -- from node-local bounds, a
-      // re-derived corner, an incumbent-driven bound -- then a link that is
-      // uncovered at the root may become covered later, and refusing the block
-      // up front would forfeit that.  The gate would then have to become
-      // "could this link EVER be covered", or the block would have to be
-      // installable lazily.  Nothing today does this: -R's block is static.
+      // SINGLE link without an overestimator makes the WHOLE row vacuous;
+      // partial coverage is worth exactly as much as no coverage.  SOUNDNESS:
+      // dropping the uncovered TERM is not an option -- an incomplete sum is
+      // not a valid inequality (same all-or-nothing rule as remapSdTemplate).
+      // So the only choices are "all links covered" or "add nothing", decided
+      // here before any column or row is created.  The gate answers "is there
+      // a facet AT BUILD TIME" -- revisit if OEs ever become dynamic.
+      // (measurement + revisit notes: docs/sd_lazy_modes.md, docs/todo.md)
       Index
       first_uncovered_sd_link(bool initial_lambda_bounds) const
       {
@@ -3668,43 +3406,22 @@ namespace highs::bilevel
         return second_oes;
       }
 
-      // HBS_R_COMPL_OES=1: add the COMPLEMENTARITY-substituted overestimators
-      // alongside the two classic McCormick ones.
+      // HBS_R_COMPL_OES=1 (default): add the COMPLEMENTARITY-substituted
+      // overestimators alongside the two classic McCormick ones.
       //
-      // At every bilevel-feasible point row i gives C_i x = b_i - D_i y (+- s_i
-      // with lambda_i*s_i = 0), so
-      //     z_i = lambda_i*(C_i x) = b_i*lambda_i - lambda_i*(D_i y),
-      // and OVERestimating z_i means UNDERestimating lambda_i*(D_i y).  Writing
-      // u = lambda_i over [ulo,uhi] and v = D_i y over [vlo,vhi], the two
-      // McCormick LOWER facets of u*v give
+      // At every bilevel-feasible point row i gives C_i x = b_i - D_i y
+      // (+- s_i with lambda_i*s_i = 0), so
+      //     z_i = lambda_i*(C_i x) = b_i*lambda_i - lambda_i*(D_i y).
+      // With u = lambda_i over [ulo,uhi] and v = D_i y over [vlo,vhi], the
+      // two McCormick LOWER facets of u*v give
       //     C1:  z_i <= (b_i - vlo)*u - ulo*v + ulo*vlo     (needs ulo, vlo)
       //     C2:  z_i <= (b_i - vhi)*u - uhi*v + uhi*vhi     (needs uhi, vhi)
-      //
-      // These are estimators of the SAME term z_i as the classic facets, not a
-      // different partition of the bilinear block, so they may be added
-      // alongside them per link -- unlike the column/pair SLICINGS, which
-      // partition lambda'Cx differently and would each need their own lin_sd
-      // row.  Adding more valid upper bounds on the same z_i is monotone: the
-      // LP takes the binding one.
-      //
-      // WHY THIS IS WORTH IT ON EXACTLY THE FAMILIES -R HELPS: C1 needs only a
-      // lambda LOWER bound, and lambda >= 0 always supplies one.  With ulo = 0
-      // it collapses to z_i <= (b_i - vlo)*lambda_i -- a facet available where
-      // the classic OE1 is NOT, since that one needs a finite lambda UPPER
-      // bound and the max-lambda LP returns +inf on clique, xuLarge and
-      // general20 alike (measured: 0 second overestimators on every one).
-      // Its coefficient b_i - vlo is a row-derived bound on max C_i x, which
-      // can be far tighter than the box bound Cix_plus the classic facet uses.
-      //
-      // DEFAULT ON since 383a4f08c (2026-08-08: 434-instance sweep, box+compl
-      // +3 solved over plain box, reproduced across four independent sweeps).
-      // NB the SAME substitution in the lazy separator (HIGHS_SD_COMPL_CANDS)
-      // remains gated off: candidate c1 there cut off the known optimum on
-      // miblp_20_20_50_0110_15_5 (-245.5 vs -285.8 true), suspected mismatch
-      // between the assumed lambda_i*s_i = 0 and the pair/dual semantics of
-      // that row-pair reformulation.  The static facets here went through the
-      // full sweep with no objective mismatch, which is the evidence the
-      // default rests on; the lazy-candidate root cause stays open.
+      // These estimate the SAME term z_i as the classic facets (so they may
+      // be added alongside them per link; more valid upper bounds on the
+      // same z_i is monotone).  NB the same substitution in the LAZY
+      // separator (HIGHS_SD_COMPL_CANDS) remains gated off -- root cause open.
+      // (why C1 pays on -R families, default-on evidence, lazy-candidate
+      //  incident: docs/sd_lazy_modes.md)
       Count
       add_compl_oes_to(Highs& m, Index first_aux)
       {
@@ -3746,22 +3463,12 @@ namespace highs::bilevel
 
             // C1: z <= (b - vlo)*u - ulo*v + ulo*vlo
             //
-            // DOMINANCE MERGE (the ulo == 0 case, which is the usual one since
-            // lambda >= 0 is often the only lower bound known).  There C1
-            // collapses to  z <= (b - vlo)*lambda  and the classic A2 facet
-            // built by add_first_oes_to collapses to  z <= Cix_plus*lambda.
-            // Two rows in the same two columns differing only in one
-            // coefficient: with lambda >= 0 the smaller coefficient implies the
-            // larger, so the weaker row is redundant EVERYWHERE, not just at
-            // the current point.  Emit only the winner.
-            //
-            // Presolve does not rescue this.  The rows are not proportional, so
-            // parallel/duplicate-row detection does not match them, and z has
-            // no a-priori upper bound, so activity-based redundancy cannot
-            // prove either one redundant either -- the implication needs the
-            // sign of lambda.  Measured: on xuLarge500-1 (lambda_ub infinite,
-            // so A2 and C1 are the only facets) adding the 200 dominated C1
-            // rows still moved the search, 83 -> 87 nodes.
+            // DOMINANCE MERGE (ulo == 0, the usual case): C1 collapses to
+            // z <= (b - vlo)*lambda and the classic A2 facet to
+            // z <= Cix_plus*lambda; with lambda >= 0 the smaller coefficient
+            // implies the larger, so emit only the winner.  Presolve cannot
+            // rescue this (the implication needs the sign of lambda).
+            // (measurement: docs/sd_lazy_modes.md)
             const bool lambda_only = (ulo == Real(0.0));
             const Real a2_coeff =
               (p < (Index) vi_cix_plus_.size()) ? vi_cix_plus_[p] : inf;
@@ -3814,36 +3521,13 @@ namespace highs::bilevel
         return add_compl_oes_to(model_, first_aux_var_idx_);
       }
 
-      // HBS_R_COMPL_OES=2: add the complementarity facets ON VIOLATION only.
-      //
-      // The static form (=1) measured slightly NEGATIVE: the facets are
-      // dominated by the classic ones at the points actually visited, so all
-      // 2*m_C of them sit in every node LP earning nothing.  This variant pays
-      // only for the ones that bite -- solve the root LP with the A block in
-      // place, add the compl facets that are violated AT THAT POINT, re-solve,
-      // repeat.  Same Kelley shape as add_root_sd_cuts_kelley.
-      //
-      // Why a ROOT loop rather than in-tree separation: the rows are added to
-      // model_ BEFORE the MIP starts, so they are ordinary model rows and
-      // nothing has to survive a presolve remap.  In-tree separation would
-      // need per-link metadata to stay index-stable, which is exactly what
-      // kills the product-triple path (remapProductTriples admits only a pure
-      // renaming and drops 100% of links; see the HBS_LAZY_SD=6 comment in
-      // solver.hpp).
-      //
-      // The side copy strips complementarity metadata so it solves as a plain
-      // LP.  Facets are added to
-      // BOTH the side copy (so the loop makes progress) and model_ (so they
-      // reach the solve).
-      // time_limit is the SOLVER's limit; the loop takes a small slice of it.
-      // This budget is load-bearing, not defensive: the loop runs BEFORE the
-      // MIP and is therefore outside the -t accounting entirely, so without a
-      // cap it is pure additional wall clock. Measured on the curated sweep
-      // before this cap existed: 20 runs were hard-killed by the harness
-      // against 3 for plain -R box, and on 17 of those -R box finished
-      // normally -- the loop had eaten the slack on its own.  It also made the
-      // arm look BETTER on timeouts (73 vs 90) purely because killed runs
-      // never got to report one.
+      // HBS_R_COMPL_OES=2: add the complementarity facets ON VIOLATION only
+      // -- root Kelley loop (same shape as add_root_sd_cuts_kelley), rows
+      // added to BOTH the side copy (progress) and model_ (reach the solve)
+      // BEFORE the MIP starts, so nothing must survive a presolve remap.
+      // The budget cap below is LOAD-BEARING: the loop runs outside the -t
+      // accounting, so without it it is pure additional wall clock.
+      // (why root-loop-not-in-tree + harness-kill measurements: docs/sd_lazy_modes.md)
       Count
       add_compl_oes_lazy(Count threads = 1, Real time_limit = Real(0))
       {
@@ -4148,10 +3832,8 @@ namespace highs::bilevel
         // stationarity/dual constraints involve only dual variables, so the
         // (x, y)-projection of HPR + duals equals the plain HPR -- adding
         // the dual block would not change alpha_i or phi_max, only slow the
-        // ~#rows objective flips (observed: 17s of 19s on bmilplib_410_8
-        // with the dual block, each alpha LP re-solving the large model).
-        // Presolve off so the objective flips warm-start from the previous
-        // basis.
+        // ~#rows objective flips.  Presolve off so the objective flips
+        // warm-start from the previous basis.  (profile: docs/misc.md)
         Highs hpr; ::highs::bilevel::util::hgs_init(hpr);
         // match the configured thread count: HiGHS has one global scheduler
         // and a mismatching aux solve breaks later solves (see configure())
@@ -4177,8 +3859,7 @@ namespace highs::bilevel
         const auto t_alpha0 = std::chrono::steady_clock::now();
         // Sparse objective flips: zero the previous objective's few entries
         // and set the new ones instead of paying num_col changeColCost calls
-        // per solve (the dense ObjCoeffs path made the alpha phase dominate:
-        // 12.6s of 14.9s on bmilplib_410_8).
+        // per solve (dense flips dominated the alpha phase; docs/misc.md).
         ::highs::bilevel::util::hgs_model_sense(hpr, ::highs::bilevel::util::hgs_maximize());
         // ModelBuilder::hpr loads the UL objective; clear it once so the
         // sparse flips below start from an all-zero objective.
@@ -4245,29 +3926,20 @@ namespace highs::bilevel
             return inf;
           }
 
-        // Per-dual optimal Slater bound via Charnes-Cooper.  Cost: one
-        // small LP per dual (plus one per x-carrying LL row for alpha_i).
-        // Coverable duals solve in ~1ms; UNCOVERABLE duals cost a full
-        // phase-1 infeasibility proof each and dominate on instances with
-        // many of them (bmilplib_410_8: 574 duals, 455 uncoverable, ~22s
-        // total; interdiction/miblp instances: < 0.05s).  If this matters,
-        // add a one-LP screen (max sum of margins with small caps) to skip
-        // provably-uncoverable duals.  For a target
-        // dual i, the best certificate is
+        // Per-dual optimal Slater bound via Charnes-Cooper (one small LP per
+        // dual; cost profile: docs/misc.md).  For a target dual i:
         //   bound_i = min (phi_max - dl' y_hat) / sigma_i
-        // over y_hat robust-feasible with margin sigma_i > 0 in row/bound i
-        // (all other rows only need plain robust feasibility).  With
-        // t = 1/sigma_i and z = y_hat/sigma_i this is the LP
+        // over y_hat robust-feasible with margin sigma_i > 0 in row/bound i.
+        // With t = 1/sigma_i and z = y_hat/sigma_i this is the LP
         //   min  phi_max t - dl' z
         //   s.t. D_k z - (b_k - alpha_k) t <= -[k == i]   (ineq rows)
         //        D_k z -  b_k          t  = 0             (eq rows)
         //        z_j  -  lb_j t >= +[lb dual j == i]
         //        z_j  -  ub_j t <= -[ub dual j == i]
-        // where the margin target appears only in one row's rhs, so a single
-        // model is reused across all duals with one rhs flip per solve.
-        // A UNIFORM robust margin does not exist for interdiction structure
-        // (y_j <= u_j (1 - x_j) has zero width at x_j = 1): the per-dual LP
-        // is simply infeasible for those duals and they remain unbounded.
+        // The margin target appears only in one row's rhs, so a single model
+        // is reused across all duals with one rhs flip per solve.  A UNIFORM
+        // robust margin does not exist for interdiction structure (zero width
+        // at x_j = 1): those per-dual LPs are infeasible, duals stay unbounded.
         Highs cc; ::highs::bilevel::util::hgs_init(cc);
         ::highs::bilevel::util::hgs_param(cc, util::SolverIntParam::NUM_THREADS, IntValue(threads), false);
         ::highs::bilevel::util::hgs_param(cc, util::SolverIntParam::OUTPUT_FLAG, IntValue(0), false);
@@ -4356,13 +4028,12 @@ namespace highs::bilevel
         ::highs::bilevel::util::hgs_model_sense(cc, ::highs::bilevel::util::hgs_minimize());
 
         // Coverability screen: an UNCOVERABLE dual costs a full phase-1
-        // infeasibility proof in the CC loop, and those dominate on
-        // instances with many of them (bmilplib_410_8: 455 of 574, ~22s).
-        // Screen with the unscaled margin model, all margins as capped
-        // variables: iteratively maximize the margin sum over the not yet
-        // proven duals; positives are coverable, and once the maximum drops
-        // to ~0 every remaining margin is zero across the whole feasible
-        // set -- proven uncoverable by one certificate (no false negatives).
+        // infeasibility proof in the CC loop (dominant on instances with
+        // many; docs/misc.md).  Screen with the unscaled margin model, all
+        // margins as capped variables: iteratively maximize the margin sum
+        // over the not yet proven duals; positives are coverable, and once
+        // the maximum drops to ~0 the rest are proven uncoverable by one
+        // certificate (no false negatives).
         std::vector<char> coverable(n_duals, 0);
         Count screen_lps = 0;
         const auto t_screen0 = std::chrono::steady_clock::now();
@@ -4486,11 +4157,8 @@ namespace highs::bilevel
             worst_bound = std::max(worst_bound, bound_i);
             // Apply with small relative headroom (still valid: a relaxed
             // valid bound is valid).  An EXACTLY tight cap can sit at a
-            // value the stationarity rows force (observed on
-            // general20-20-20-20-20-5: dl_j = 1e5 forces lambda_r =
-            // 1e5 + mu >= cap), so propagation fixes pair duals at positive
-            // values and a latent B&B bug then prunes the optimum
-            // (spurious global Infeasible; see plan memory / task queue).
+            // value the stationarity rows force, which propagation then
+            // pins with bad consequences.  (incident: docs/misc.md)
             {
               double relax = 1.0 + 1e-4;
               if (const char* rl = std::getenv("HBS_SLATER_RELAX"))
@@ -4640,36 +4308,19 @@ namespace highs::bilevel
           }
 
         // Structure-specific "exists" bounds for interdiction-type duals
-        // (HBS_SLATER_EXISTS=0 disables).  For a single-y-variable LL row
-        //   c'x + d y_j <= b,  d > 0,
-        // whose dual lambda_r pairs against y_j's lower-bound dual mu_lb_j:
-        // if both are positive at an optimal dual, both constraints are
-        // active, which forces both dual-objective coefficients to zero
-        // (b - c'x = d y_j = d lb_j and the bound rhs), so the
-        // stationarity-preserving shift (delta/d, delta) is
-        // optimality-neutral -- an optimal dual with
-        // min(lambda_r, mu_lb_j) = 0 exists for EVERY x.  With mu_lb_j = 0,
-        // y_j's stationarity (max convention, D'lambda - mu_lb + mu_ub =
-        // dl_j) gives
+        // (OPT-IN, HBS_SLATER_EXISTS=1).  For a single-y-variable LL row
+        // c'x + d y_j <= b, d > 0, whose dual lambda_r pairs against y_j's
+        // lower-bound dual mu_lb_j, an optimal dual with
+        // min(lambda_r, mu_lb_j) = 0 exists for EVERY x (the shift
+        // (delta/d, delta) is stationarity-preserving and optimality-
+        // neutral).  With mu_lb_j = 0, y_j's stationarity gives
         //   d lambda_r = dl_j - sum_{r' != r} D_{r',j} lambda_{r'} - mu_ub_j
-        // whose interval maximum needs finite upper bounds only for the
-        // NEGATIVE-coefficient duals (lambda >= 0 and mu_ub >= 0 enter with
-        // the harmless sign).  Imposing ub(lambda_r) = max(0, that) and the
-        // symmetric mu_lb_j bound keeps the shifted certificate feasible in
-        // both exists-states, so this is a sound model restriction (unlike
-        // the heuristic -I lever).  Skips y_j touched by equality rows
-        // (free duals).  Only Slater/pre-existing bounds feed the interval
-        // arithmetic -- exists-bounds never feed each other (no
-        // circularity).
-        //
-        // OPT-IN (HBS_SLATER_EXISTS=1): the bounds are valid (gen-10-4
-        // converges to the exact optimum with them) and close the coverage
-        // gap to 80/80 interdiction duals (magnitudes ~1e5-1.6e6), but they
-        // SLOW the complementarity B&B 3-6x (tighter dual boxes make
-        // propagation force duals positive more often -> more violated
-        // pairs -> more branching).  Their intended consumer is the
-        // VI/McCormick machinery (-R), which needs finite dual bounds, not
-        // the plain B&B.
+        // whose interval max needs finite ubs only for NEGATIVE-coefficient
+        // duals.  Sound model restriction (unlike the heuristic -I lever).
+        // Skips y_j touched by equality rows (free duals); exists-bounds
+        // never feed each other (no circularity).  Kept opt-in: valid but
+        // slows the plain complementarity B&B; intended consumer is -R.
+        // (measurements: docs/lambda_bound_tightening.md)
         Count exists_tightened = 0;
         const bool exists_enabled = [] {
           const char* p = std::getenv("HBS_SLATER_EXISTS");
@@ -4840,30 +4491,16 @@ namespace highs::bilevel
             if (!remap_form(obj, *amap, remapped, obj_const)) return no_bound;
             eff_obj = &remapped;
           }
-        // Sparse objective swap: this is called once per row/pair (up to
-        // tens of thousands of times for row-heavy instances, e.g. the -R
-        // overestimator loop in add_first_oes_to), always against the SAME
-        // handful of persistent models (separation_model_, sep_dual_model_).
-        // Rebuilding+setting a DENSE cost vector of size num_col every call
-        // (the previous implementation) is O(num_col) per call regardless
-        // of how sparse `obj` is -- O(num_col) x O(num_rows) calls is
-        // exactly the anti-pattern already fixed once in InstanceLoader
-        // (see hgs_all_constrs_lhs). Only touch the columns that actually
-        // change: zero out whatever the PREVIOUS call at this model left
-        // nonzero, then set the new obj's nonzero entries.
-        //
-        // separation_model_ is built by ModelBuilder::hpr(), which bakes in
-        // the ORIGINAL upper-level objective (c_u^T x + d_u^T y) as the
-        // model's starting cost -- entries this function has never itself
-        // set, so they're invisible to the prev-call diff below. Pay one
-        // full O(num_col) reset on the FIRST call per model (not one per
-        // row) so that baseline objective can't leak into every bound.
-        //
-        // add_first_oes_to may call this concurrently from multiple threads,
-        // one Highs model per thread (each thread only ever touches its OWN
-        // model -- Highs::run() itself is not safe to share across threads).
-        // The lock only ever guards the obj_prev_nz_idx_ map bookkeeping,
-        // never the solve itself, so it does not serialize the actual work.
+        // Sparse objective swap (called up to tens of thousands of times
+        // against the same persistent models): only touch the columns that
+        // actually change -- zero what the PREVIOUS call left nonzero, then
+        // set the new obj's entries.  CONTRACT: pay one full O(num_col)
+        // reset on the FIRST call per model, because ModelBuilder::hpr()
+        // bakes in the original UL objective, invisible to the prev-call
+        // diff -- without the reset it leaks into every bound.
+        // Thread-safety: callers use one Highs model per thread; the lock
+        // guards only the obj_prev_nz_idx_ bookkeeping, never the solve.
+        // (perf history: docs/misc.md)
         bool first_touch;
         IndexVector prev_idx_snapshot;
         {
@@ -4906,16 +4543,10 @@ namespace highs::bilevel
 
         ::highs::bilevel::util::hgs_model_sense(model, sense);
         // Call model.run() directly rather than the throwing hgs_optimize()
-        // helper: this LP is the FULL root relaxation (not a small bound
-        // LP), deliberately cold-started without presolve or a warm basis
-        // on the first call per model (see build_separation_model_into) so
-        // later calls in the same loop can warm-start instead. On a
-        // large/degenerate instance that cold start can numerically break
-        // down before HiGHS reaches any model status at all (observed:
-        // irish-electricity_0_100, Highs::run() returns kError after 150s+
-        // of non-converging Phase-1 primal simplex). That is exactly as
-        // untrustworthy as a SUBOPTIMAL status below, so it gets the same
-        // safe fallback instead of throwing and crashing the whole solve.
+        // helper: a cold start can numerically break down before HiGHS
+        // reaches any model status (kError) -- exactly as untrustworthy as
+        // a SUBOPTIMAL status below, so it gets the same safe no_bound
+        // fallback instead of crashing the whole solve.  (incident: docs/misc.md)
         const HighsStatus run_status = model.run();
         if (vi_timing)
           {
@@ -4946,20 +4577,13 @@ namespace highs::bilevel
         if (st == MIPSolverExitCode::UNBOUNDED
             || st == MIPSolverExitCode::INFEASIBLE_OR_UNBOUNDED)
           return no_bound;
-        // Definitively INFEASIBLE bound LP. On the PRIMAL HPR this is not an
-        // error but a legitimate, informative result: a max/min over the HPR
-        // can only be infeasible if the HPR polytope itself is EMPTY, and the
-        // HPR is a relaxation of the bilevel-feasible set (every bilevel-
-        // feasible point, incl. every ll_presolve-pinned one, is HPR-feasible)
-        // -- so an empty HPR proves the whole bilevel instance is infeasible.
-        // (This is exactly how ll_presolve's duality fixings surface a
-        // genuinely-infeasible _50_50 instance during -R: air04_50_50 etc.
-        // are reported Infeasible by the plain MIP path too, just later.)
-        // Flag it and unwind via no_bound; the solver checks the flag before
-        // the B&B and reports Infeasible instead of running a doomed solve.
-        // On the DUAL block, an empty dual region means something else
-        // (primal unbounded), NOT bilevel-infeasible, so never set the flag
-        // there -- just fall through to the inconclusive no_bound below.
+        // Definitively INFEASIBLE bound LP.  On the PRIMAL HPR this is a
+        // legitimate result: the HPR is a relaxation of the bilevel-feasible
+        // set, so an empty HPR proves the bilevel instance is infeasible --
+        // flag it and unwind via no_bound (the solver reports Infeasible
+        // before the B&B).  On the DUAL block an empty region means primal
+        // unbounded, NOT bilevel-infeasible: never set the flag there, fall
+        // through to the inconclusive no_bound below.
         if (st == MIPSolverExitCode::INFEASIBLE && primal_hpr)
           {
             separation_infeasible_.store(true);
@@ -5038,14 +4662,8 @@ namespace highs::bilevel
 
       // Impose the certified integrality on PADM's 1st block, so the
       // alternation produces integer-feasible linking vars natively instead
-      // of fractional points the injection gate then discards.  DEFAULT,
-      // no knob (user decision 2026-08-04): a heuristic exists to produce
-      // FEASIBLE points, and implied binarity of the leader BUDGET polytope
-      // does not survive into PADM's 1st-block polytope (the HPR couples x
-      // to the follower rows, plus objective cuts / trust regions cut it
-      // further), so explicit integrality is the only mechanism that
-      // delivers it -- at the price of a small MIP per 1st-block solve,
-      // warm-seeded with the previous iterate (see impose_integrality).
+      // of fractional points the injection gate discards.  DEFAULT, no knob.
+      // (decision record 2026-08-04 + rationale: docs/heuristics.md)
       void
       apply_padm_integrality(PadmProblem& p) const
       {
@@ -5191,17 +4809,14 @@ namespace highs::bilevel
                   bool gfound = false;
                   if (parallel)
                     {
-                      // Greedy overlaps PADM for free; cap its TOTAL wall at a
-                      // small multiple of PADM's runtime, then cancel -- a
-                      // greedy pass much longer than PADM rarely earns its
-                      // wall-clock (eil33: 114s greedy for a point worse than
-                      // PADM's). Greedy yields valid intermediate points (each
-                      // hill-climbing move updates the best-so-far), so a cancel
-                      // just returns a less-refined feasible point, never junk.
-                      // total = max(HBS_GREEDY_MIN_SECS=2, HBS_GREEDY_PADM_MULT
-                      // =1.5 * padm_secs); since greedy already overlapped PADM
-                      // (~padm_secs), the remaining grace is total - padm_secs.
-                      // The engine's internal cap remains a hard backstop.
+                      // Greedy overlaps PADM for free; cap its TOTAL wall at
+                      // a small multiple of PADM's runtime, then cancel
+                      // (cancel is safe: greedy yields valid intermediate
+                      // points, so it returns a less-refined feasible point,
+                      // never junk).  total = max(HBS_GREEDY_MIN_SECS=2,
+                      // HBS_GREEDY_PADM_MULT=1.5 * padm_secs); grace =
+                      // total - padm_secs.  The engine's internal cap remains
+                      // a hard backstop.  (motivation: docs/heuristics.md)
                       Real mult = Real(1.5), floor_s = Real(2);
                       if (const char* p = std::getenv("HBS_GREEDY_PADM_MULT"))
                         mult = Real(std::atof(p));
@@ -5289,16 +4904,13 @@ namespace highs::bilevel
                 }
               else if (fj_enabled_ && padm_opts_.threads >= 2)
                 {
-                  // Root FJ is DISABLED at j == 1 (single thread): it would
-                  // run serially after PADM for its full budget and, on the
-                  // dense KKT model, rarely beats PADM -- pure wall-clock
-                  // waste. The time-gated node bursts (fj_run_node) cover the
-                  // hard instances instead. At j >= 2 root FJ normally runs in
-                  // its own parallel lane (fj_par above, overlapping PADM for
-                  // free); this sequential fallback fires only if that lane was
-                  // explicitly turned off (HBS_FJ_PAR=0) while still threaded.
-                  // FJ seeded at the best candidate with the objective-cutoff
-                  // row armed; unseeded it hunts from the root LP point.
+                  // Root FJ is DISABLED at j == 1 (serial FJ after PADM
+                  // rarely beats it; node bursts cover hard instances).
+                  // This sequential fallback fires only when the parallel
+                  // lane was explicitly turned off (HBS_FJ_PAR=0) while
+                  // still threaded.  FJ is seeded at the best candidate with
+                  // the objective-cutoff row armed; unseeded it hunts from
+                  // the root LP point.  (rationale: docs/heuristics.md)
                   HeurCandidate fc = fj_root(cands, data_out);
                   // option B, restructured: an fj-root HIT proves the
                   // basin has more to give -- alternate PADM re-solves
@@ -5561,10 +5173,9 @@ namespace highs::bilevel
       // feasibility check runs later in HighsMipSolverData::solutionFeasible,
       // which REJECTS a fractional point with a log warning and no signal
       // back here -- so an unchecked fractional candidate silently consumes
-      // the single injection and every feasible candidate behind it is lost
-      // (seen live: PADM's fractional-leader point blocking round-root's
-      // feasible one on rndgraph-25).  Duals are never integer, so a partial
-      // xy vector covers every integer column it needs to.
+      // the single injection and every feasible candidate behind it is lost.
+      // Duals are never integer, so a partial xy vector covers every integer
+      // column it needs to.
       bool
       point_integral(const RealVector& v) const
       {
@@ -5850,20 +5461,11 @@ namespace highs::bilevel
         return fc;
       }
 
-      // Option B, restructured (2026-07-16): the serial fj-root run IS the
-      // first burst -- seeded at the best candidate with the cutoff armed
-      // and self-limiting via the stall exit.  fj-root is a pre-B
-      // component, so a dry run leaves pre-B behavior bit-for-bit: the
-      // former standalone first burst (whose dry runs taxed every easy
-      // instance ~0.5 s, +18% sgm total time, and whose nothing-to-gain
-      // dual-bound gate proved vacuous -- the root bound is still unlifted
-      // when heuristics fire) is gone.  Only an fj-root HIT, which proves
-      // the basin has more to give, buys the coupling ladder: PADM
-      // re-solves warm from the FJ point under the tighter objective cut
-      // (with the B+ per-pair penalty weights from FJ's bump profile),
-      // a further burst hunts from the improved basin, and the loop
-      // repeats until either side comes back dry.  Mutates `fc` (the
-      // [fj-root] candidate) in place when the ladder improves it.
+      // FJ/PADM coupling ladder: only an fj-root HIT buys it -- PADM
+      // re-solves warm from the FJ point under a tighter objective cut, a
+      // further burst hunts from the improved basin, repeating until either
+      // side comes back dry.  Mutates `fc` in place when the ladder improves
+      // it.  (option-B restructure history + measurements: docs/heuristics.md)
       void
       fj_padm_ladder(HeurCandidate& fc,
                      const HighsCallbackOutput* data_out, HeurBus* bus)
@@ -5883,8 +5485,7 @@ namespace highs::bilevel
           max_rounds = std::atoi(s);
         // root-time tax cap: cumulative burst wall stays under this
         // fraction of the remaining B&B time, so ladder bursts only run
-        // where they are effectively free (replicates at TL 45: root
-        // gains did not survive the tree search losing 7-25% of its time)
+        // where they are effectively free (measurement: docs/heuristics.md)
         Real burst_frac = Real(0.02);
         if (const char* s = std::getenv("HBS_FJ_BURST_FRAC"))
           burst_frac = Real(std::atof(s));
@@ -6174,18 +5775,11 @@ namespace highs::bilevel
         for (Index v = 0; v < data_.num_primal_vars; ++v)
           root_primals[v] = data_out->mip_solution[v];
 
-        // Scale-aware penalty: several doublings above the standalone
-        // start (default 1), balanced against the objective scales.  It
-        // buys fast feasibility (crushes the complementarity products
-        // immediately) at the cost of freezing the first basin the warm
-        // seed sits in.  Measured 2026-08-09 (root-only probes, 95
-        // mixed-integer + 45 interdiction-family instances): opening LOW
-        // instead reaches far better basins on interdiction-type models
-        // (rndgraph root gaps 411%->0.7%, 1338%->13.5%) and is neutral-to
-        // -better on 93/95 mixed-integer instances; its one failure mode
-        // is a cheap, detectable stall (see the retry below).  So the
-        // root run opens at the standalone value 1 and keeps the
-        // scale-aware value as the fallback; a user -Q value pins both.
+        // Penalty policy: the root run OPENS LOW (standalone value 1, better
+        // basins) and keeps the scale-aware value as the stall fallback; a
+        // user -Q value pins both.  The scale-aware value buys fast
+        // feasibility at the cost of freezing the first basin.
+        // (2026-08-09 measurements: docs/heuristics.md)
         const bool user_penalty = padm_opts_.initial_penalty > Real(0);
         Real penalty_auto = Real(0);
         if (!user_penalty)
@@ -6202,10 +5796,9 @@ namespace highs::bilevel
               / std::max(Real(1), ll_scale);
           }
         Real penalty0 = user_penalty ? padm_opts_.initial_penalty : Real(1);
-        // Node runs keep the scale-aware start: their re-seeds are node LP
-        // vertices deep in the tree, genuinely near-complementary, where
-        // the low-penalty ramp would only stall (the original rationale
-        // holds there; only the ROOT probes justified the low open).
+        // Node runs keep the scale-aware start: node LP re-seeds are
+        // genuinely near-complementary, where the low-penalty ramp would
+        // only stall.
         padm_penalty0_ = user_penalty ? penalty0 : penalty_auto;
         // fj_padm_ladder re-solves warmstart from an FJ-improved point, a
         // root-like basin search -- unlike node re-seeds they want the
@@ -6253,15 +5846,9 @@ namespace highs::bilevel
                 //   bit 1 ((i/2)%2)  seed side: configured / flipped
                 //   bit 2 ((i/4)%2)  ipm init: configured / toggled
                 //
-                // The fourth slot used to run a box trust region, dropped with
-                // the localization feature (188-instance A/B: no wins, several
-                // losses).  Replacing it with a plain seed flip made worker 3
-                // byte-identical to worker 1 -- same seed side, same ipm, and
-                // both odd so the same penalty -- silently costing a core; the
-                // bit decomposition removes that whole class of collision.
-                // Both axes TOGGLE rather than assign, so the workers stay
-                // distinct when the user has already flipped the default (e.g.
-                // HBS_PADM_IPM=1 previously collapsed worker 2 onto worker 0).
+                // Axes TOGGLE rather than assign, so workers stay distinct
+                // when the user has already flipped a default.
+                // (collision history: docs/heuristics.md)
                 const bool seed_primal = ((i / 2) % 2) ? !padm_opts_.seed_primal
                                                        : padm_opts_.seed_primal;
                 const bool ipm = ((i / 4) % 2) ? !padm_opts_.ipm_init
@@ -6354,31 +5941,18 @@ namespace highs::bilevel
         try
           {
             padm_attempt(*padm_up);
-            // Low-open stall fallback: at the low opening penalty the
-            // warm-seeded iterate can fail to move at all; the stall
-            // escalation then jumps to the max penalty and gives up after
-            // ~10 iterations without a point (measured: xuLarge1000-2/-10).
-            // Rerun once from the scale-aware start -- the pre-change
-            // behavior -- within the leftover budget whenever the low
-            // open didn't produce a point, whatever the exact give-up
-            // status (MAX_PENALTY_PARAM_REACHED is the measured signature,
-            // but any other no-incumbent exit is just as worth the retry;
-            // the rescue_cap check below already skips it once there's no
-            // time left to matter).
+            // Low-open stall fallback: rerun once from the scale-aware
+            // start whenever the low open didn't produce a point, whatever
+            // the exact give-up status (the rescue_cap check below skips it
+            // once no time is left).  (measurements: docs/heuristics.md)
             if (!user_penalty && padm_up->best_upper_bound() >= Real(1e40))
               {
-                // The failed attempt poisoned the persistent instance:
-                // re-solving on it at the scale-aware penalty reproduces
-                // the stall (warm simplex) or hits numerical trouble
-                // (barrier, or after clearSolver) -- all measured -- so
-                // rebuild the problem outright.  The rescue is exactly
-                // the pre-change scale-aware run and gets the full
-                // original cap: rebuild + first cold MIP solve already
-                // exceed typical leftovers on the largest instances
-                // (measured: half-cap rescues finished 0 iterations).
-                // Only stall instances pay the overrun (~1.5x cap total),
-                // clamped against the remaining B&B budget; the rebuild
-                // also hands node-level PADM a clean instance.
+                // The failed attempt poisoned the persistent instance
+                // (re-solving on it reproduces the stall or hits numerical
+                // trouble), so rebuild the problem outright; the rescue gets
+                // the FULL original cap, clamped against the remaining B&B
+                // budget.  The rebuild also hands node-level PADM a clean
+                // instance.  (measured dead ends: docs/heuristics.md)
                 const Real elapsed = std::chrono::duration<Real>(
                   std::chrono::steady_clock::now() - padm_t0).count();
                 const Real rescue_cap = std::min(time_cap,
@@ -6392,12 +5966,10 @@ namespace highs::bilevel
                     padm_options
                       .initial_penalty_param(penalty_auto)
                       .time_limit(IntValue(rescue_cap));
-                    // Build the replacement instance locally and only
-                    // adopt it once fully built: if the rebuild throws
-                    // (e.g. bad_alloc on the largest models), the old
-                    // padm_problem_ must stay valid rather than end up
-                    // null, or node-level PADM is silently disabled for
-                    // the rest of the B&B search.
+                    // Build the replacement instance locally and only adopt
+                    // it once fully built: if the rebuild throws, the old
+                    // padm_problem_ must stay valid rather than end up null
+                    // (else node-level PADM is silently disabled).
                     std::unique_ptr<PadmProblem> fresh(
                       new PadmProblem(data_, RelaxationMode::LP_LP));
                     fresh->configure_models(IntValue(padm_opts_.threads),
@@ -6517,16 +6089,13 @@ namespace highs::bilevel
 
       // Node-level PADM: re-invoked on the persistent instance from the LP
       // point the fork publishes every node_freq-th open node (Dive origin).
-      // Budgeted: one cumulative wall-clock pool (5% of the B&B limit), a
-      // tight iteration cap, and exponential backoff after non-improving
-      // runs. The objective cut pinned to the incumbent makes every accepted
-      // point an improvement, and it is now the ONLY restriction a node run
-      // applies: the node-pattern localization that used to fix the node
-      // point's complementarity pattern here was removed 2026-08-10 after a
-      // 188-instance A/B measured it byte-identical to plain.  With it went
-      // the never-recover policy and the catch-block unrestrict, so nothing
-      // a node run does can leave the shared persistent instance restricted.
-      // Anything added here that CAN must restore that property itself.
+      // Budgeted: cumulative wall pool (5% of the B&B limit), tight
+      // iteration cap, exponential backoff after non-improving runs.
+      // INVARIANT: the incumbent-pinned objective cut is the ONLY
+      // restriction a node run applies -- nothing here may leave the shared
+      // persistent instance restricted; anything added that CAN restrict it
+      // must restore that property itself.
+      // (node-pattern localization removal record: docs/heuristics.md)
       void
       padm_run_node(const HighsCallbackOutput* data_out,
                       HighsCallbackInput* data_in)
@@ -6569,12 +6138,10 @@ namespace highs::bilevel
         const auto padm_t0 = std::chrono::steady_clock::now();
         PadmNodeSolver padm(*padm_problem_);
         typename PadmNodeSolver::Options padm_options;
-        // The wall-clock budget this run would have got.  max_iteration(20)
-        // bounds the alternations, but the time limit is frequently the
-        // binding stop (measured: simply removing it cost interdiction45-3
-        // +24% time and +72% nodes), so deterministic mode must REPLACE it
-        // with an equivalent budget rather than drop it -- the same seconds
-        // converted to synthetic ticks, which is what PADM then stops on.
+        // The wall-clock budget this run would have got.  The time limit is
+        // frequently the binding stop, so deterministic mode must REPLACE it
+        // with an equivalent budget (same seconds converted to synthetic
+        // ticks) rather than drop it.  (measurement: docs/determinism.md)
         const Real padm_budget_secs = std::max(Real(1),
           std::min(pool - padm_node_secs_,
                    padm_opts_.bnb_time_limit - heur_clock(data_out)));
@@ -6600,17 +6167,12 @@ namespace highs::bilevel
           }
         catch (const std::exception&)
           {
-            // Charge the pool anyway.  Before DefaultException derived from
-            // std::exception this catch was dead and the throw killed the
-            // solve; now it fires, and returning without charging would let a
-            // persistently-throwing node PADM burn wall time at every cadence
-            // fire while never draining the pool that is meant to stop it.
-            // Capped at this run's budget: ticks_used() is
-            // synthetic_ticks() - ticks_resume_, and ticks_resume_ is only
-            // set inside resume().  A throw from configure()/build_models()
-            // therefore leaves it 0 and would charge the PERSISTENT problem's
-            // entire cumulative tick history for one failed run.  The cap
-            // keeps the charge to what this run could possibly have cost.
+            // Charge the pool anyway: returning without charging would let a
+            // persistently-throwing node PADM burn wall time at every
+            // cadence fire while never draining the pool meant to stop it.
+            // Capped at this run's budget: a throw before resume() leaves
+            // ticks_used() covering the PERSISTENT problem's whole tick
+            // history, and the cap keeps the charge to this run's cost.
             const Real failed_raw = det_effort()
               ? Real(padm.ticks_used()) / det_ticks_per_sec()
               : std::chrono::duration<Real>(
@@ -6623,12 +6185,9 @@ namespace highs::bilevel
           }
 
         // Charge the pool the work this run actually did, converted to the
-        // seconds the pool is denominated in.  A flat nominal charge was
-        // tried first and was badly wrong: real node-PADM runs cost ~5e-4 s,
-        // so charging 1 s each drained the 15 s pool after a handful of runs
-        // (10 runs -> 6) and changed the search far more than the
-        // nondeterminism it was meant to remove.  ticks_used() is measured,
+        // seconds the pool is denominated in.  ticks_used() is measured,
         // proportional to real cost, and reproducible.
+        // (flat-nominal-charge dead end: docs/determinism.md)
         const Real padm_secs = det_effort()
           ? Real(padm.ticks_used()) / det_ticks_per_sec()
           : std::chrono::duration<Real>(
@@ -6702,13 +6261,10 @@ namespace highs::bilevel
       inject_padm_point(const RealVector& xy, const RealVector& duals,
                           HighsCallbackInput* data_in, const char* tag)
       {
-        // Integer columns (SD-exact binarized linking vars; MIP-LP later):
-        // a fractional point would pass setSolution -- kOk means "recorded",
-        // not "feasible" -- and be rejected later by solutionFeasible with
-        // no signal back here.  Worse, at node level the phantom success
-        // RESET the PADM backoff, locking node-PADM at maximum cadence for
-        // zero contribution.  Gate here so every PADM injection path (root
-        // fallback + padm-node) reports failure honestly and throttles.
+        // Integer columns: a fractional point would pass setSolution (kOk
+        // means "recorded", not "feasible") and be rejected later by
+        // solutionFeasible with no signal back here.  Gate here so every
+        // PADM injection path reports failure honestly and throttles.
         if (!point_integral(xy))
           {
             std::cout << tag << " point fractional on the model's integer "
@@ -6884,9 +6440,7 @@ namespace highs::bilevel
       bool greedy_enabled_ = false;
       Real root_best_obj_ = Real(1e300);   // best obj injected this root cb
       // Table row name of the candidate inject_best actually injected
-      // (empty: nothing injected).  Drives the "used" star -- which used to
-      // mark the LOWEST OBJECTIVE, so an uninjectable fractional candidate
-      // could outshine the feasible point the solver really received.
+      // (empty: nothing injected).  Drives the report table's "used" star.
       std::string injected_heur_;
       Real greedy_secs_ = Real(0);         // wall time of the last greedy run
       // Cooperative cancel for the concurrent greedy root run: set once PADM
@@ -6928,17 +6482,12 @@ namespace highs::bilevel
       Count round_node_nonimp_ = Count(0);
       std::unordered_set<std::string> round_node_sigmas_;
 
-      // Shared hard-stop for ALL node heuristics (padm/round/fj-node).  On
-      // most instances the node heuristics never improve the incumbent (repo
-      // measurement: +1 solve in a 59-instance family) yet each keeps burning
-      // its 5%-of-TL wall pool, adding several seconds of pure overhead (and,
-      // historically, mis-charged to "root heuristics").  After
+      // Shared hard-stop for ALL node heuristics (padm/round/fj-node): after
       // node_heur_dry_max_ CONSECUTIVE Dive callbacks in which at least one
       // node heuristic actually ran but NONE improved the incumbent, latch
-      // them all off for the rest of the solve.  Conservative by design: it
-      // never fires before a run has had its chance, so it cannot pre-empt an
-      // instance where the node heuristics eventually do find the incumbent.
-      // HBS_NODE_HEUR_DRY_MAX=0 opts out (never latch off).
+      // them all off for the rest of the solve.  Conservative: never fires
+      // before a run has had its chance.  HBS_NODE_HEUR_DRY_MAX=0 opts out.
+      // (motivating measurement: docs/heuristics.md)
       bool  node_heur_off_ = false;             // latched off for the solve
       Count node_heur_dry_streak_ = Count(0);   // consecutive dry Dive passes
       bool  node_heur_ran_this_call_ = false;   // any heuristic ran this call
@@ -6948,37 +6497,20 @@ namespace highs::bilevel
         return Count(s ? std::max(0, std::atoi(s)) : 8);
       }();
       // COMBINED wall-budget cap across all three node heuristics: a single
-      // shared pool (fraction of the B&B time limit) instead of 5% each.  This
-      // is the hard bound on node-heuristic overhead; the per-heuristic 5%
-      // pools remain as a secondary per-engine guard.  On interKP the node
-      // PADM finds the optimal incumbent in its first ~1ms run, so a small
-      // combined pool keeps that early win while capping the dry-run tax.
-      // HBS_NODE_HEUR_POOL_FRAC=0 opts out (falls back to the per-heuristic
-      // 5% pools + the dry-streak latch alone).
+      // shared pool (fraction of the B&B time limit) as the hard bound on
+      // node-heuristic overhead; the per-heuristic 5% pools remain as a
+      // secondary guard.  HBS_NODE_HEUR_POOL_FRAC=0 opts out.
+      // (sizing rationale: docs/heuristics.md)
       Real node_heur_pool_frac_ = [] {
         const char* s = std::getenv("HBS_NODE_HEUR_POOL_FRAC");
         return Real(s ? std::max(0.0, std::atof(s)) : 0.02);
       }();
       // --- Deterministic effort accounting (HBS_DETERMINISTIC=1) ---------
-      // Node-heuristic admission is normally driven by the wall clock, which
-      // makes the whole solve irreproducible: how often a heuristic gets to
-      // run depends on machine speed, each run can change the incumbent, and
-      // the tree diverges from there.  (Measured: with ASLR disabled, a
-      // pinned CPU and an idle machine, 2AP05-1 still explored 2-3 distinct
-      // trees; disabling the node PADM heuristic made it bit-reproducible.)
-      //
-      // In deterministic mode the same budgets are driven by cumulative
-      // simplex WORK instead -- HighsCallbackOutput::synthetic_ticks, i.e.
-      // HFactor's count_pivot*20 + count_entry*10 -- converted to
-      // second-equivalents so every existing constant keeps its meaning.
-      //
-      // Work, not iteration count, because per-iteration cost varies hugely
-      // with model size.  Measured over 8 instances spanning 100..1800 rows:
-      //     LP iterations/s   max/min 39.5x   (CV 0.65)
-      //     synthetic ticks/s max/min  3.0x   (CV 0.40)
-      // so ticks track wall time about 13x better.  The residual 3x is a
-      // documented tolerance, not exactness: a budget calibrated to T seconds
-      // is T within roughly that factor across model classes.
+      // In deterministic mode the wall-clock heuristic budgets are driven by
+      // cumulative simplex WORK instead (synthetic_ticks, converted to
+      // second-equivalents so every existing constant keeps its meaning).
+      // (why ticks, calibration measurements: docs/determinism.md and
+      //  det_effort.hpp)
       // "Elapsed", in the seconds every existing budget is written in.
       static Real heur_clock(const HighsCallbackOutput* d)
       {

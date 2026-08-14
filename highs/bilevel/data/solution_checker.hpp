@@ -100,15 +100,10 @@ namespace highs::bilevel
        *  Per-part test: a pair is violated only if BOTH the slack and the
        *  dual are meaningfully nonzero, i.e. min(|slack|, |dual|) > tol.
        *  This matches how the solvers enforce the disjunction (one side is
-       *  fixed to zero, which the LP holds within its feasibility
-       *  tolerance), so the accepted set equals the union of the branching
-       *  leaves.  The former product test |slack * dual| > tol is
-       *  scale-sensitive in both directions: a correct optimum with an
-       *  exactly-zero slack represented at LP tolerance (~1e-5 on rows with
-       *  1e5 coefficients) next to a legitimately huge dual (~1e6) trips it
-       *  (observed: general20-20-10-20-20-4 flagged "Numerical trouble" on
-       *  CPLEX's correct optimum), while a pair with both sides ~1e-4 --
-       *  which no branching leaf contains -- passes it.
+       *  fixed to zero, held at LP feasibility tolerance), so the accepted
+       *  set equals the union of the branching leaves.  The former product
+       *  test |slack * dual| > tol is scale-sensitive in both directions.
+       *  (failure example: docs/misc.md)
        *
        *  @param  model                The Highs model (needed to get the slacks)
        *  @param  data                 The instance data.
