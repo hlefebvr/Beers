@@ -632,6 +632,7 @@ set(highs_headers
     util/HighsMatrixSlice.h
     util/HighsMatrixUtils.h
     util/HighsMemoryAllocation.h
+    util/HighsNodeProfile.h
     util/HighsRandom.h
     util/HighsRbTree.h
     util/HighsSort.h

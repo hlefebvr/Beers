@@ -4068,7 +4068,10 @@ namespace highs::bilevel
       // works on this object through the thin forwarders below -- every
       // heuristic signature and call site is unchanged.  The const_casts
       // are sound: the const entry points forward to bodies that were
-      // const members here before the move.
+      // const members here before the move.  CAUTION: this also means the
+      // compiler no longer enforces const-ness through these paths -- a
+      // future mutation of r_ inside a body reached from a const forwarder
+      // compiles silently.  Keep the const entry points' bodies read-only.
       std::vector<Index>
       certified_integer_primal_cols() const
       { return KktHeuristics<Self>(const_cast<Self&>(*this))

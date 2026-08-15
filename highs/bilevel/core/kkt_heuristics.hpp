@@ -65,6 +65,15 @@ namespace highs::bilevel
     // data.  A class template so this header needs no complete
     // KktReformulation: bodies only instantiate from the forwarders inside
     // KktReformulation, where the type is complete.
+    //
+    // LIFETIME RULE: instances are EPHEMERAL temporaries built by the
+    // forwarders.  Any lambda in these bodies that captures [this] captures
+    // the temporary -- today every such lambda is consumed synchronously
+    // within its own call (async futures .get() in scope, publish/snapshot
+    // passed synchronously), which is why this is sound.  NEVER let one
+    // escape the call (stored callback, detached thread): that is a
+    // use-after-destroy.  Long-lived callbacks (setup_root_heuristics)
+    // stay on KktReformulation for exactly this reason.
     template <class Reformulation>
     class KktHeuristics
     {
