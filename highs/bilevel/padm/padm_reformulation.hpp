@@ -870,6 +870,11 @@ namespace highs::bilevel
 	  {
 	    return seeded_1st_;
 	  }
+	// The old per-entry hgs_x copy THREW on an unseeded pre-solve access;
+	// a ref to a short col_value would instead hand callers silent OOB.
+	// Keep the loud failure mode.
+	require((Index)model_1st_.getSolution().col_value.size() >=
+		::highs::bilevel::util::hgs_num_vars(model_1st_));
 	return model_1st_.getSolution().col_value;
       }
 
@@ -880,6 +885,8 @@ namespace highs::bilevel
 	  {
 	    return seeded_2nd_;
 	  }
+	require((Index)model_2nd_.getSolution().col_value.size() >=
+		::highs::bilevel::util::hgs_num_vars(model_2nd_));
 	return model_2nd_.getSolution().col_value;
       }
 

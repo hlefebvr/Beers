@@ -528,21 +528,6 @@ class HighsLp {
 
   HighsBilevelAnnotations bilevel_;
 
-
-  // Seeded cuts a'x <= rhs, FEASIBILITY-valid in THIS model's column space.
-  // They are remapped into the presolved space after each presolve round
-  // (from the MIP solver's orig_model_, like the complementarity pairs) and
-  // added to the global cut pool, where efficacy selection and aging decide
-  // their use.  A cut is dropped -- conservatively, never mapped wrongly --
-  // if any support column was removed by presolve or touched by a
-  // linear transform (HighsPostsolveStack::origColTransformed).
-  struct HighsSeededCut {
-    std::vector<HighsInt> index;
-    std::vector<double> value;
-    double rhs;
-  };
-  std::vector<HighsSeededCut> seeded_cuts_;
-
   HighsNameHash col_hash_;
   HighsNameHash row_hash_;
 

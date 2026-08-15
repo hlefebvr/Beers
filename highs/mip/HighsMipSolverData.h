@@ -644,8 +644,8 @@ struct HighsMipSolverData {
   void checkObjIntegrality();
   void runMipPresolve(const HighsInt presolve_reduction_limit);
 
-  // Inverse column map original -> presolved shared by the remap/seed sites
-  // below (remapComplementarityPairs, seedCutPool, remapProductTriples,
+  // Inverse column map original -> presolved shared by the remap sites
+  // below (remapComplementarityPairs, remapProductTriples,
   // remapCapBoundLinks).  Built from the cumulative postsolve stack's
   // presolved -> original index array; entries whose original index is out
   // of range are skipped (the same bounds guard every site carried).
@@ -668,20 +668,12 @@ struct HighsMipSolverData {
       return pc;
     }
   };
-  // n_pres is the caller's presolved column count (presolvedModel.num_col_
-  // for the remaps, mipsolver.model_->num_col_ for seedCutPool).
+  // n_pres is the caller's presolved column count (presolvedModel.num_col_).
   PresolvedColMap buildPresolvedColMap(HighsInt n_pres) const;
 
   // Remap bilevel_.pairs indices from original to presolved column
   // space after presolve.  Pairs where either side was eliminated are dropped.
   void remapComplementarityPairs();
-
-  // Map the original model's seeded cuts (HighsLp::seeded_cuts_) into the
-  // presolved column space and add them to the global cut pool; a cut is
-  // dropped if any support column was removed or transformed by presolve.
-  // Called once, at the end of the first runSetup (restart rounds carry
-  // surviving pool cuts through the standard restart machinery).
-  void seedCutPool();
 
   // Map the SD projected-cut template into the presolved column space so the
   // separator can run with presolve on; drops the template if presolve broke
