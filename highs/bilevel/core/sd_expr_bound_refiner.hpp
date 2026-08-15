@@ -29,6 +29,8 @@
 #include "Highs.h"
 #pragma clang diagnostic pop
 
+#include <bilevel/data/env_flag.hpp>
+
 namespace highs::bilevel
 {
   namespace core
@@ -482,7 +484,8 @@ namespace highs::bilevel
         // (and its models) go away; later calls see stop_ and return their
         // cached values without touching model_/dual_model_.
         { std::lock_guard<std::mutex> guard(mu_); }
-        if (std::getenv("HIGHS_SD_PROJ_STATS") && bg_items_)
+        if (::highs::bilevel::util::hbs_env_on("HIGHS_SD_PROJ_STATS", false) &&
+            bg_items_)
           std::fprintf(stderr, "[sd-refine-bg] background items %ld\n",
                        bg_items_);
       }
@@ -529,10 +532,8 @@ namespace highs::bilevel
                         bool& solved)
       {
         solved = false;
-        static const int iter_cap = [] {
-          const char* p = std::getenv("HIGHS_SD_REFINE_ITERS");
-          return p ? std::atoi(p) : 2000;
-        }();
+        static const int iter_cap =
+          ::highs::bilevel::util::hbs_env_int("HIGHS_SD_REFINE_ITERS", 2000);
         const HighsInt n = m->getNumCol();
         if (n <= 0) return 0.0;
         // Presolve-once: `m` may hold a REDUCED LP, so push the original-space
@@ -546,7 +547,11 @@ namespace highs::bilevel
           : (m == dual_model_) ? dual_amap_
                                : nullptr;
         double obj_const = 0.0;
-        std::vector<double> c((std::size_t)n, 0.0);
+        // Reused member scratch (all solveDir calls run under mu_): avoids a
+        // fresh dense num_col allocation per bound LP; assign() keeps the
+        // capacity across calls.
+        std::vector<double>& c = obj_buf_;
+        c.assign((std::size_t)n, 0.0);
         if (amap)
           {
             for (std::size_t t = 0; t < idx.size(); ++t)
@@ -583,7 +588,8 @@ namespace highs::bilevel
         if (strat >= 0) m->setOptionValue("simplex_strategy", strat);
         // Per-LP diagnostic (HIGHS_SD_REFINE_DIAG=1): dims, simplex iters and
         // wall per solve -- to see whether these OBBT re-solves warm-start.
-        static const bool diag = std::getenv("HIGHS_SD_REFINE_DIAG") != nullptr;
+        static const bool diag =
+          ::highs::bilevel::util::hbs_env_on("HIGHS_SD_REFINE_DIAG", false);
         const double t0 = diag ? m->getRunTime() : 0.0;
         const long it0 =
             diag ? (long)m->getInfo().simplex_iteration_count : 0;
@@ -632,6 +638,8 @@ namespace highs::bilevel
       // static dual-model bound snapshot for refineULbLocal impose/restore
       std::vector<double> saved_dual_lo_;
       std::vector<double> saved_dual_up_;
+      // solveDir's dense objective scratch (guarded by mu_ like every solve)
+      std::vector<double> obj_buf_;
       mutable std::mutex mu_;
       // background prefetch state (guarded by qmu_, NOT mu_: enqueue must
       // never block behind a running bound LP)

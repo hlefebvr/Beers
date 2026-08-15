@@ -61,82 +61,6 @@ namespace highs::bilevel
       }
 
       /**
-       *  @brief Checker for the linking vars integrality condition
-       */
-      static
-      bool
-      linking_vars_all_integer(const Highs& model,
-			       const IndexVector& linking_vars_idxs)
-      {
-	for (Index var_idx : linking_vars_idxs)
-	  {
-	    const char var_type = ::highs::bilevel::util::hgs_vtype(model, var_idx);
-	    if (var_type != ::highs::bilevel::util::hgs_integer() && var_type != ::highs::bilevel::util::hgs_binary())
-	      {
-		std::cout << "Linking Variables are not integer.\n";
-		return false;
-	      }
-	  }
-	return true;
-      }
-
-      /**
-       *  @brief Checker for the linking vars boundedness condition
-       */
-      static
-      bool
-      linking_vars_all_bounded(const Highs& model,
-			       const IndexVector& linking_vars_idxs)
-      {
-	for (Index var_idx : linking_vars_idxs)
-	  {
-	    Real lb = ::highs::bilevel::util::hgs_lb(model, var_idx);
-	    Real ub = ::highs::bilevel::util::hgs_ub(model, var_idx);
-	    if (lb == -::highs::bilevel::util::hgs_infinity())
-	      {
-		std::cout << "Linking Variables are not bounded from below.\n";
-		return false;
-	      }
-	    if (ub == ::highs::bilevel::util::hgs_infinity())
-	      {
-		std::cout << "Linking Variables are not bounded from above.\n";
-		return false;
-	      }
-	    if (lb <= -10000.0)
-	      {
-		std::cout << "LB of linking variable is lower than -10.000.\n";
-		return false;
-	      }
-	    if (ub >= 10000.0)
-	      {
-		std::cout << "UB of linking variable is greater than 10.000.\n";
-		return false;
-	      }
-	  }
-	return true;
-      }
-
-      /**
-       *  @brief Checker for the linking vars boundedness condition
-       */
-      static
-      bool
-      linking_vars_greater_equal_zero(const Highs& model,
-				      const IndexVector& linking_vars_idxs)
-      {
-	for (Index var_idx : linking_vars_idxs)
-	  {
-	    Real lb = ::highs::bilevel::util::hgs_lb(model, var_idx);
-	    if (lb < 0.0)
-	      {
-		std::cout << "Linking Variables are not bounded by 0.0.\n";
-		return false;
-	      }
-	  }
-	return true;
-      }
-
-      /**
        *  @brief Checker for the linear constraints condition
        */
       static
@@ -183,46 +107,6 @@ namespace highs::bilevel
       }
 
       /**
-       *  @brief Checker for the upper level variables.
-       */
-      static
-      bool
-      ul_vars_all_continuous(const Highs& model,
-			     Dimension ul_num_primal_vars)
-      {
-	for (Index var_idx = 0; var_idx < Index(ul_num_primal_vars); ++var_idx)
-	  {
-	    const char var_type = ::highs::bilevel::util::hgs_vtype(model, var_idx);
-	    if (var_type != ::highs::bilevel::util::hgs_continuous())
-	      {
-		std::cout << "Upper level variables are not continuous.\n";
-		return false;
-	      }
-	  }
-	return true;
-      }
-
-      /**
-       *  @brief Checker for the upper level variables.
-       */
-      static
-      bool
-      ul_vars_all_non_negative(const Highs& model,
-			       Dimension ul_num_primal_vars)
-      {
-	for (Index var_idx = 0; var_idx < Index(ul_num_primal_vars); ++var_idx)
-	  {
-	    const Real lb = ::highs::bilevel::util::hgs_lb(model, var_idx);
-	    if (lb < 0.0)
-	      {
-		std::cout << "Upper level variable is not bounded by zero.\n";
-		return false;
-	      }
-	  }
-	return true;
-      }
-
-      /**
        *  @brief Checker for the lower level variables.
        */
       static
@@ -240,43 +124,6 @@ namespace highs::bilevel
 	      {
 		std::cout << var_idx << " has type " << var_type << std::endl;
 		std::cout << "Lower level variables are not continuous.\n";
-		return false;
-	      }
-	  }
-	return true;
-      }
-
-      /**
-       *   @brief Checker whether all variables are non-negative.
-       */
-      static
-      bool
-      all_variables_non_negative(const Highs& model, Dimension num_vars)
-      {
-	for (Index var_idx=0; var_idx < Index(num_vars); ++var_idx)
-	  {
-	    const Real lb = ::highs::bilevel::util::hgs_lb(model, var_idx);
-	    if (lb < 0.0)
-	      {
-		std::cerr << "Variable " << var_idx << " has lower bound " << lb << std::endl;
-		return false;
-	      }
-	  }
-	return true;
-      }
-
-      /**
-       *   @brief Checker whether all constraints are inequalities.
-       */
-      static
-      bool
-      all_constraints_inequalities(const Highs& model, Dimension num_constraints)
-      {
-	for (Index constraint_idx=0; constraint_idx < Index(num_constraints); ++constraint_idx)
-	  {
-	    if (::highs::bilevel::util::hgs_constr_sense(model, constraint_idx) == ::highs::bilevel::util::hgs_equal())
-	      {
-		std::cerr << "Constraint " << constraint_idx << " is equality." << std::endl;
 		return false;
 	      }
 	  }

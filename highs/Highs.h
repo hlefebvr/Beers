@@ -1475,21 +1475,25 @@ class Highs {
   HighsStatus calledOptimizeModel();
   // Used in MIP solver as minimal LP solve
   HighsStatus optimizeLp();
+  // Shared precondition check for the node-LP fast lanes below: warm,
+  // unscaled re-solve from a resident simplex basis.
+  bool nodeLpWarmFastApplicable() const;
   // Resident node-LP fast lane (bilevel MIP): warm, unscaled re-solve from a
   // resident simplex basis, skipping calledOptimizeModel's per-call preamble.
   // Falls back to calledOptimizeModel() whenever any precondition is unmet,
   // so it is always safe to call.  (rationale: docs/node_lp_fast_lanes.md)
   HighsStatus optimizeLpNodeWarmFast();
 
-  // Leaner warm node-LP re-solve (opt-in via HBS_LEAN_RESOLVE), for NO scale
-  // factors at all: inlines the unscaled branch of solveLpSimplex.  Falls
-  // back to optimizeLpNodeWarmFast() whenever any precondition is unmet.
+  // Leaner warm node-LP re-solve (opt-in via HBS_LEAN_RESOLVE): dispatches a
+  // warm, constrained node LP to optimizeLpNodeLeanScaled (a genuinely
+  // unscaled LP takes solveLpSimplex's unscaled branch there).  Falls back to
+  // optimizeLpNodeWarmFast() whenever any precondition is unmet.
   HighsStatus optimizeLpNodeLean();
 
-  // Scaled twin (opt-in via HBS_LEAN_RESOLVE): calls solveLpSimplex directly,
-  // bypassing only the outer wrapper; bit-identical to the default scaled
-  // path.  Falls back to optimizeLpNodeWarmFast() whenever any precondition
-  // is unmet.
+  // Lean-lane worker (opt-in via HBS_LEAN_RESOLVE): calls solveLpSimplex
+  // directly, bypassing only the outer wrapper; bit-identical to the default
+  // scaled/unscaled path.  Preconditions are checked by the caller
+  // optimizeLpNodeLean.
   HighsStatus optimizeLpNodeLeanScaled();
 
   // Cumulative deterministic simplex work (see HEkk::cumulative_synthetic_tick_).

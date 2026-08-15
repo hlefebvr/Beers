@@ -643,6 +643,35 @@ struct HighsMipSolverData {
   void basisTransfer();
   void checkObjIntegrality();
   void runMipPresolve(const HighsInt presolve_reduction_limit);
+
+  // Inverse column map original -> presolved shared by the remap/seed sites
+  // below (remapComplementarityPairs, seedCutPool, remapProductTriples,
+  // remapCapBoundLinks).  Built from the cumulative postsolve stack's
+  // presolved -> original index array; entries whose original index is out
+  // of range are skipped (the same bounds guard every site carried).
+  struct PresolvedColMap {
+    HighsInt n_orig = 0;
+    // presolved -> original (postSolveStack.getOrigColsIndex()).
+    const HighsInt* orig_col = nullptr;
+    const presolve::HighsPostsolveStack* stack = nullptr;
+    // original -> presolved; -1 when the column did not survive.
+    std::vector<HighsInt> presolved_of;
+    // Identity-only round trip: the original column oc is safe to follow iff
+    // presolve merely RENUMBERED it -- never transformed it, and the inverse
+    // lands back on oc.  Returns the presolved index, or -1 to drop.
+    HighsInt identityMapped(HighsInt oc) const {
+      if (oc < 0 || oc >= n_orig) return -1;
+      if (stack->origColTransformed(oc)) return -1;
+      const HighsInt pc = presolved_of[oc];
+      if (pc < 0) return -1;
+      if (orig_col[pc] != oc) return -1;  // inverse must land back on oc
+      return pc;
+    }
+  };
+  // n_pres is the caller's presolved column count (presolvedModel.num_col_
+  // for the remaps, mipsolver.model_->num_col_ for seedCutPool).
+  PresolvedColMap buildPresolvedColMap(HighsInt n_pres) const;
+
   // Remap bilevel_.pairs indices from original to presolved column
   // space after presolve.  Pairs where either side was eliminated are dropped.
   void remapComplementarityPairs();

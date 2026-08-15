@@ -63,6 +63,11 @@ struct HighsLambdaCleanupWorker {
   // Columns given a nonzero cost by the previous call, so the objective swap
   // stays sparse (mirrors optimize_over in kkt_reformulation.hpp).
   std::vector<HighsInt> cost_cols;
+  // Per-call scratch buffers of HighsLambdaCleanup::run, persisted here so
+  // their heap capacity is reused across nodes.  Opaque: the pair-value
+  // element type lives in HighsMipSolverData.h, which includes this header.
+  struct Scratch;
+  std::unique_ptr<Scratch> scratch;
   HighsLambdaCleanupWorker();
   ~HighsLambdaCleanupWorker();
 };

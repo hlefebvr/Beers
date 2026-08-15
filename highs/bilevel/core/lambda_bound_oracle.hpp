@@ -99,8 +99,6 @@ namespace highs::bilevel
         return best;
       }
 
-      bool empty() const { return sources_.empty(); }
-
     private:
       std::vector<std::shared_ptr<const DualBoundProvider>> sources_;
     };

@@ -51,40 +51,6 @@ namespace highs::bilevel
        */
       ThisType& reset() {solver_options_.reset(); return *derived(); }
 
-      /** @name getter for SolverOptions. */
-      // this disallows to change the Options by getting the SolverOptions
-      // and changing those, so changes to SolverOptions should be taken
-      // through the Options setters
-      const SolverOptions& solver_options() const { return solver_options_; }
-
-
-      /** @name  Wrapped getter methods for SolverOptions. */
-      //@{
-      Real 	int_feas_tol()        const { return solver_options_.int_feas_tol(); }
-      Real 	feasibility_tol()     const { return solver_options_.feasibility_tol(); }
-      IntValue  presolve()            const { return solver_options_.presolve(); }
-      IntValue  num_threads()         const { return solver_options_.num_threads(); }
-      //@}
-
-      /** @name  setter for SolverOptions. */
-      ThisType& solver_options(const SolverOptions& solver_options)
-      { solver_options_ = solver_options; return *derived(); }
-
-      /** @name  Wrapped setter methods for SolverOptions. */
-      //@{
-      ThisType& int_feas_tol(const Real& int_feas_tol)
-      { solver_options_.int_feas_tol(int_feas_tol); return *derived(); }
-
-      ThisType& feasibility_tol(const Real& feas_tol)
-      { solver_options_.feasibility_tol(feas_tol); return *derived(); }
-
-      ThisType& presolve(const IntValue& presolve)
-      { solver_options_.presolve(presolve); return *derived(); }
-
-      ThisType& num_threads(const IntValue& num_threads)
-      { solver_options_.num_threads(num_threads); return *derived(); }
-      //@}
-
     private:
 
       /** @brief  Cast AlgoOptions *this to ThisType *this */

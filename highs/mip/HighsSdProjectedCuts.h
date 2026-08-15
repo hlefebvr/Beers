@@ -29,11 +29,44 @@
 #ifndef MIP_HIGHS_SD_PROJECTED_CUTS_H_
 #define MIP_HIGHS_SD_PROJECTED_CUTS_H_
 
+#include <cstdint>
+#include <vector>
+
 #include "mip/HighsSeparator.h"
 
 const std::string kSdProjectedSepaString = "Separation: SD projected";
 
 class HighsSdProjectedCuts : public HighsSeparator {
+  // Per-call dense scratch for the cut coefficient accumulation, persisted
+  // across calls so the heap capacity is reused (the separator object is
+  // per-worker; same pattern as HighsComplementarityCuts::cut_coeff_).
+  // Reset by assign() at the start of each channel's assembly phase.
+  std::vector<double> cut_coeff_;
+  std::vector<uint8_t> cut_touch_mark_;
+  std::vector<HighsInt> cut_touched_;
+  // Reusable buffers for the OBBT push-back sink: HighsCutPool::addCut
+  // reorders its input arrays in place, so the (const-ref) caller data is
+  // copied here first instead of into fresh per-push vectors.
+  std::vector<HighsInt> push_inds_;
+  std::vector<double> push_vals_;
+
+  // Per-call context shared by the extracted phases of separateLpSolution;
+  // defined in the .cpp.
+  struct SepCtx;
+
+  // (a) Provisional-root verdict / retraction of last call's pending cuts,
+  // plus the strike latches (see the .cpp comments).  Returns false when
+  // this call must not separate.
+  bool provisionalVerdictPhase(SepCtx& ctx);
+  // (b) Node/pool/dry-out admission: node separation gate, pool soft limit
+  // and the dry-out counter.  Returns false when this call must not
+  // separate.
+  bool admissionPhase(SepCtx& ctx);
+  // (c) One channel's evaluate / refine / assemble pass.  Returns false to
+  // abort the remaining channels (invalid template data for this model --
+  // the old whole-function early return).
+  bool separateChannel(SepCtx& ctx, int channel);
+
  public:
   void separateLpSolution(HighsLpRelaxation& lpRelaxation,
                           HighsLpAggregator& lpAggregator,

@@ -430,7 +430,6 @@ set(highs_sources
     qpsolver/ratiotest.cpp
     qpsolver/scaling.cpp
     simplex/HEkk.cpp
-    simplex/HEkkDenseResolve.cpp
     simplex/HEkkControl.cpp
     simplex/HEkkDebug.cpp
     simplex/HEkkDual.cpp

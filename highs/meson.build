@@ -320,7 +320,6 @@ _srcs = [
     'simplex/HEkk.cpp',
     'simplex/HEkkControl.cpp',
     'simplex/HEkkDebug.cpp',
-    'simplex/HEkkDenseResolve.cpp',
     'simplex/HEkkDual.cpp',
     'simplex/HEkkDualMulti.cpp',
     'simplex/HEkkDualRHS.cpp',

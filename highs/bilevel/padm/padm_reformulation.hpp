@@ -15,15 +15,16 @@
 // includes
 // ----------------------------------------------------------------------------
 
+#include <map>
 #include <string>
 #include <set>
 #include <vector>
 #include <iostream>
 #include <functional> // for bind, which replaces bind1st
 #include <algorithm>
-#include <cmath>
 #include <utility>
 
+#include <bilevel/data/env_flag.hpp>
 #include <bilevel/data/mip_solver_exit_codes.hpp>
 #include <bilevel/data/pbc.hpp>
 #include <bilevel/data/model_builder.hpp>
@@ -60,8 +61,6 @@ namespace highs::bilevel
 
       /** @name  Type definitions. */
       //@{
-      using Self = PadmReformulation;
-
       using Real      = double;
       using IntValue  = int;
       using Dimension = int;
@@ -78,13 +77,8 @@ namespace highs::bilevel
 
       using RealVector   = std::vector<Real>;
       using IndexVector  = std::vector<Index>;
-      using CountVector  = std::vector<Count>;
-      using CharVector   = std::vector<char>;
-      using StringVector = std::vector<std::string>;
 
       using SparseMatrix   = highs::bilevel::util::SparseMatrix<Real, Dimension, Count>;
-      using SparseVector   = highs::bilevel::util::SparseVector<Real, Dimension, Count>;
-      using VariableVector = highs::bilevel::util::VariableVector<Real, Dimension, Count>;
 
       using InstanceData        = highs::bilevel::util::InstanceData<Real, Dimension, Count>;
       using ModelBuilder        = highs::bilevel::util::ModelBuilder;
@@ -143,15 +137,24 @@ namespace highs::bilevel
 	build_2nd();
 
 	// experiment: barrier for the cold initial solves (PADM_IPM_INIT=1);
-	// use_primal_simplex() switches back to simplex for the warm re-solves
-	if (std::getenv("PADM_IPM_INIT"))
+	// use_primal_simplex() switches back to simplex for the warm re-solves.
+	//
+	// IPM-init knob semantics (single-sourced here and in use_ipm_init):
+	// PADM_IPM_INIT is the PERMANENT build-time switch (both models start
+	// on barrier); options.ipm_init()/HBS_PADM_IPM instead routes through
+	// use_ipm_init(), whose first-solve-only ipm_pending flags WIN from
+	// the first solve onward (solve_1st/solve_2nd force LP_METHOD back to
+	// primal simplex after that first barrier solve).  Both env gates are
+	// parsed by hbs_env_on, so "=0"/"off" DISABLES them (a bare presence
+	// test used to treat "=0" as enabled).
+	if (::highs::bilevel::util::hbs_env_on("PADM_IPM_INIT", false))
 	  {
 	    ::highs::bilevel::util::hgs_param(model_1st_, util::SolverIntParam::LP_METHOD, IntValue(3), false);
 	    ::highs::bilevel::util::hgs_param(model_2nd_, util::SolverIntParam::LP_METHOD, IntValue(3), false);
 	  }
 
 	// diagnostics: enable solver logging via environment variable
-	if (std::getenv("PADM_SOLVER_LOG"))
+	if (::highs::bilevel::util::hbs_env_on("PADM_SOLVER_LOG", false))
 	  {
 	    ::highs::bilevel::util::hgs_param(model_1st_, util::SolverIntParam::OUTPUT_FLAG, IntValue(1), false);
 	    ::highs::bilevel::util::hgs_param(model_2nd_, util::SolverIntParam::OUTPUT_FLAG, IntValue(1), false);
@@ -370,7 +373,6 @@ namespace highs::bilevel
       }
 
       void clear_penalty_weights() { pw_active_ = false; }
-      bool penalty_weights_active() const { return pw_active_; }
 
       /**
        *  @brief  Update the objective of the 1st padm model.
@@ -400,11 +402,14 @@ namespace highs::bilevel
 		base_coeffs_1st_[idx] += val;
 	      }
 	  }
-	RealVector coeffs = base_coeffs_1st_;
+	// member scratch: copies the cached base INTO the existing buffer
+	// instead of allocating a fresh dense vector per ADM iteration
+	coeffs_scratch_1st_ = base_coeffs_1st_;
+	RealVector& coeffs = coeffs_scratch_1st_;
 
 	/// - (mu*C^T lambda)^T x
 	/// fetch the 2nd solution once instead of one X() call per nonzero
-	const RealVector lambda = solution_2nd();
+	const RealVector& lambda = solution_2nd();
 	if (pw_active_)
 	  {
 	    // weighted gap, (x, y)-dependent parts with lambda fixed:
@@ -469,30 +474,41 @@ namespace highs::bilevel
 	if (data_.Gl.num_nonzeros() > 0)
 	  {
 	    // the full quadratic objective is 0.5 x Hu x + 0.5 y Gu y - 0.5 mu y Gl y
-	    /// first, delete quadratic objective
-	    ::highs::bilevel::util::hgs_remove_qobj(model_1st_);
-	    // set the parts belonging to the upper level objective
-	    // build 0.5 * Matrix
-	    RealVector Hu_values = data_.Hu.values();
-	    std::transform(Hu_values.begin(), Hu_values.end(), Hu_values.begin(),
-			   std::bind(std::multiplies<Real>(),
-				     std::placeholders::_1,
-				     0.5));
-	    RealVector Gu_values = data_.Gu.values();
-	    std::transform(Gu_values.begin(), Gu_values.end(), Gu_values.begin(),
-			   std::bind(std::multiplies<Real>(),
-				     std::placeholders::_1,
-				     0.5));
-	    // add terms
-	    ::highs::bilevel::util::hgs_add_qobj_coeffs(model_1st_, data_.Hu.rows(), data_.Hu.cols(), Hu_values);
-	    ::highs::bilevel::util::hgs_add_qobj_coeffs(model_1st_, data_.Gu.rows(), data_.Gu.cols(), Gu_values);
-	    // then add the parts belonging to the penalty term
-	    RealVector Gl_values = data_.Gl.values();
-	    std::transform(Gl_values.begin(), Gl_values.end(), Gl_values.begin(),
-			   std::bind(std::multiplies<Real>(),
-					std::placeholders::_1,
-					- 0.5 * penalty_param));
-	    ::highs::bilevel::util::hgs_add_qobj_coeffs(model_1st_, data_.Gl.rows(), data_.Gl.cols(), Gl_values);
+	    //
+	    // The 0.5 Hu + 0.5 Gu part is model-constant (data_ never
+	    // changes), so its triangular map is built ONCE; only the
+	    // penalty-scaled Gl merge varies per iteration.  This replaces
+	    // the remove_qobj + 3x hgs_add_qobj_coeffs sequence, each of
+	    // which re-READ the model hessian into a fresh std::map every
+	    // ADM iteration.  hgs_pass_hessian_from_map replaces the model
+	    // hessian wholesale, so the end state is identical.
+	    if (!hess_1st_base_built_)
+	      {
+		auto add = [this](const SparseMatrix& mat, Real scale)
+		{
+		  for (Count pos = 0; pos < mat.num_nonzeros(); ++pos)
+		    {
+		      HighsInt r = (HighsInt)mat.row(pos);
+		      HighsInt c = (HighsInt)mat.col(pos);
+		      if (r > c) std::swap(r, c);
+		      hess_1st_base_[{r, c}] +=
+			((r == c) ? 2.0 : 1.0) * scale * mat.value(pos);
+		    }
+		};
+		add(data_.Hu, Real(0.5));
+		add(data_.Gu, Real(0.5));
+		hess_1st_base_built_ = true;
+	      }
+	    auto hess = hess_1st_base_;
+	    for (Count pos = 0; pos < data_.Gl.num_nonzeros(); ++pos)
+	      {
+		HighsInt r = (HighsInt)data_.Gl.row(pos);
+		HighsInt c = (HighsInt)data_.Gl.col(pos);
+		if (r > c) std::swap(r, c);
+		hess[{r, c}] += ((r == c) ? 2.0 : 1.0)
+		  * (-0.5 * penalty_param) * data_.Gl.value(pos);
+	      }
+	    ::highs::bilevel::util::hgs_pass_hessian_from_map(model_1st_, hess);
 	  }
 
 	::highs::bilevel::util::hgs_update(model_1st_);
@@ -536,9 +552,10 @@ namespace highs::bilevel
 		base_coeffs_2nd_[dual_var_idx] += coeff;
 	      }
 	  }
-	RealVector coeffs;
+	// member scratch, same rationale as coeffs_scratch_1st_ in update_1st
+	RealVector& coeffs = coeffs_scratch_2nd_;
 	/// fetch the 1st solution once instead of one X() call per nonzero
-	const RealVector x = solution_1st();
+	const RealVector& x = solution_1st();
 	if (pw_active_)
 	  {
 	    // weighted gap, linear in lambda with (x, y) fixed:
@@ -598,33 +615,36 @@ namespace highs::bilevel
 	// quadratic terms set may be unbounded.
 	if (data_.Gl.num_nonzeros() > 0)
 	  {
-	    /// first, remove all quadratic terms
-	    ::highs::bilevel::util::hgs_remove_qobj(model_2nd_);
-	    // second, add -0.5 * mu Gl mu
-	    // this does nothing for linear lower levels (with empty Gl)
-	    /// construct -0.5 * coefficients
-	    RealVector Gl_values = data_.Gl.values();
-	    std::transform(Gl_values.begin(), Gl_values.end(), Gl_values.begin(),
-			   std::bind(std::multiplies<double>(),
-				     std::placeholders::_1,
-				     -0.5));
-	    /// transform the columns and rows to have dual variable indices
-	    IndexVector Gl_cols(data_.Gl.num_nonzeros());
-	    IndexVector Gl_rows(data_.Gl.num_nonzeros());
-	    // collect coefficients and vars of G_l*mu
-	    // store the idx shift, i.e., to arrive at the idx of dual variables for primal variables.
-	    Index idx_shift = data_.ll_num_primal_constraints + data_.ll_num_var_with_lb +
-	      data_.ll_num_var_with_ub;
-	    for (Count pos=0; pos < data_.Gl.num_nonzeros(); ++pos)
+	    // -0.5 mu Gl mu at the shifted dual indices.  The map is
+	    // MODEL-CONSTANT (no penalty factor here), so it is built once
+	    // and re-passed wholesale each iteration -- the old
+	    // remove_qobj + hgs_add_qobj_coeffs pair re-read the model
+	    // hessian into a fresh std::map every call for the same result.
+	    if (!hess_2nd_built_)
 	      {
-		Gl_cols[pos] = map_Gl_index_to_Gl_unique_pos_[data_.Gl.col(pos)] + idx_shift;
-		ensure(Gl_cols[pos] >= 0);
-		ensure(Gl_cols[pos] < ::highs::bilevel::util::hgs_num_vars(model_2nd_));
-		Gl_rows[pos] = map_Gl_index_to_Gl_unique_pos_[data_.Gl.row(pos)] + idx_shift;
-		ensure(Gl_rows[pos] >= 0);
-		ensure(Gl_rows[pos] < ::highs::bilevel::util::hgs_num_vars(model_2nd_));
+		// index shift to arrive at the dual variables mu for the
+		// primal variables
+		const Index idx_shift = data_.ll_num_primal_constraints +
+		  data_.ll_num_var_with_lb + data_.ll_num_var_with_ub;
+		const Index n2 = ::highs::bilevel::util::hgs_num_vars(model_2nd_);
+		for (Count pos = 0; pos < data_.Gl.num_nonzeros(); ++pos)
+		  {
+		    const Index col =
+		      map_Gl_index_to_Gl_unique_pos_[data_.Gl.col(pos)] + idx_shift;
+		    ensure(col >= 0);
+		    ensure(col < n2);
+		    const Index row =
+		      map_Gl_index_to_Gl_unique_pos_[data_.Gl.row(pos)] + idx_shift;
+		    ensure(row >= 0);
+		    ensure(row < n2);
+		    HighsInt r = (HighsInt)row, c = (HighsInt)col;
+		    if (r > c) std::swap(r, c);
+		    hess_2nd_[{r, c}] +=
+		      ((r == c) ? 2.0 : 1.0) * (-0.5) * data_.Gl.value(pos);
+		  }
+		hess_2nd_built_ = true;
 	      }
-	    ::highs::bilevel::util::hgs_add_qobj_coeffs(model_2nd_, Gl_rows, Gl_cols, Gl_values);
+	    ::highs::bilevel::util::hgs_pass_hessian_from_map(model_2nd_, hess_2nd_);
 	  }
 	::highs::bilevel::util::hgs_update(model_2nd_);
       }
@@ -713,8 +733,8 @@ namespace highs::bilevel
 	    // the penalized objective); feasibility must be decided by the
 	    // true unweighted gap, computed explicitly pair by pair
 	    weighted_gap_ = ::highs::bilevel::util::hgs_obj_val(model_2nd_);
-	    const RealVector xy = solution_1st();
-	    const RealVector lambda = solution_2nd();
+	    const RealVector& xy = solution_1st();
+	    const RealVector& lambda = solution_2nd();
 	    pw_act_.assign(data_.ll_num_primal_constraints, Real(0));
 	    for (Count pos = 0; pos < data_.C.num_nonzeros(); ++pos)
 	      pw_act_[data_.C.row(pos) - data_.ul_num_primal_constraints]
@@ -741,10 +761,12 @@ namespace highs::bilevel
 	// -0.5 mu * Gl * mu + (b-Cx)^T \lambda + bounds_stuff
 	strong_duality_error_ += ::highs::bilevel::util::hgs_obj_val(model_2nd_);
 
+	/// fetch the 1st solution once instead of one X() call per nonzero
+	const RealVector& xy = solution_1st();
 	// -dl^T y
       	for(Count pos=0; pos < data_.dl.num_nonzeros(); ++pos)
       	{
-      	  strong_duality_error_ -= data_.dl.value(pos) * ::highs::bilevel::util::hgs_x(model_1st_, data_.dl.index(pos));
+      	  strong_duality_error_ -= data_.dl.value(pos) * xy[data_.dl.index(pos)];
       	}
 
 	// additional stuff if lower level is quadratic
@@ -752,8 +774,8 @@ namespace highs::bilevel
 	// -0.5 y^T Gl y
 	for (Count pos = 0; pos < data_.Gl.num_nonzeros(); ++pos)
 	  {
-	    const Real y_l = ::highs::bilevel::util::hgs_x(model_1st_, data_.Gl.row(pos));
-	    const Real y_r = ::highs::bilevel::util::hgs_x(model_1st_, data_.Gl.col(pos));
+	    const Real y_l = xy[data_.Gl.row(pos)];
+	    const Real y_r = xy[data_.Gl.col(pos)];
 	    strong_duality_error_ -= y_l * 0.5 * data_.Gl.value(pos) * y_r;
 	  }
 	return strong_duality_error_;
@@ -763,16 +785,18 @@ namespace highs::bilevel
       eval_lower_level_objective_value()
       {
 	ll_objective_value_ = 0;
+	/// fetch the 1st solution once instead of one X() call per nonzero
+	const RealVector& xy = solution_1st();
 	// dl^T y
       	for(Count pos=0; pos < data_.dl.num_nonzeros(); ++pos)
       	{
-      	  ll_objective_value_ += data_.dl.value(pos) * ::highs::bilevel::util::hgs_x(model_1st_, data_.dl.index(pos));
+      	  ll_objective_value_ += data_.dl.value(pos) * xy[data_.dl.index(pos)];
       	}
 	// 0.5 y^T Gl y
 	for (Count pos = 0; pos < data_.Gl.num_nonzeros(); ++pos)
 	  {
-	    const Real y_l = ::highs::bilevel::util::hgs_x(model_1st_, data_.Gl.row(pos));
-	    const Real y_r = ::highs::bilevel::util::hgs_x(model_1st_, data_.Gl.col(pos));
+	    const Real y_l = xy[data_.Gl.row(pos)];
+	    const Real y_r = xy[data_.Gl.col(pos)];
 	    ll_objective_value_ += y_l * data_.Gl.value(pos) * y_r;
 	  }
       }
@@ -782,34 +806,30 @@ namespace highs::bilevel
       {
 	// Null upper level value
 	ul_objective_value_ = 0;
+	/// fetch the 1st solution once instead of one X() call per nonzero
+	const RealVector& xy = solution_1st();
 	// cu^T x
 	for (Count pos=0; pos<data_.cu.num_nonzeros(); ++pos)
 	  {
-	    Index var_idx   = data_.cu.index(pos);
-	    Real  coeff     = data_.cu.value(pos);
-	    Real  var_value = ::highs::bilevel::util::hgs_x(model_1st_, var_idx);
-	    ul_objective_value_ += coeff*var_value;
+	    ul_objective_value_ += data_.cu.value(pos) * xy[data_.cu.index(pos)];
 	  }
 	// du^T y
 	for (Count pos=0; pos<data_.du.num_nonzeros(); ++pos)
 	  {
-	    Index var_idx   = data_.du.index(pos);
-	    Real coeff     = data_.du.value(pos);
-	    Real var_value = ::highs::bilevel::util::hgs_x(model_1st_, var_idx);
-	    ul_objective_value_ += coeff*var_value;
+	    ul_objective_value_ += data_.du.value(pos) * xy[data_.du.index(pos)];
 	  }
 	// 0.5 * x Hu x
 	for (Count pos=0; pos<data_.Hu.num_nonzeros(); ++pos)
 	  {
-	    const Real x_l = ::highs::bilevel::util::hgs_x(model_1st_, data_.Hu.row(pos));
-	    const Real x_r = ::highs::bilevel::util::hgs_x(model_1st_, data_.Hu.col(pos));
+	    const Real x_l = xy[data_.Hu.row(pos)];
+	    const Real x_r = xy[data_.Hu.col(pos)];
 	    ul_objective_value_ += 0.5 * x_l * data_.Hu.value(pos) * x_r;
 	  }
 	// 0.5 * y Gu y
 	for (Count pos=0; pos<data_.Gu.num_nonzeros(); ++pos)
 	  {
-	    const Real y_l = ::highs::bilevel::util::hgs_x(model_1st_, data_.Gu.row(pos));
-	    const Real y_r = ::highs::bilevel::util::hgs_x(model_1st_, data_.Gu.col(pos));
+	    const Real y_l = xy[data_.Gu.row(pos)];
+	    const Real y_r = xy[data_.Gu.col(pos)];
 	    ul_objective_value_ += 0.5 * y_l * data_.Gu.value(pos) * y_r;
 	  }
       }
@@ -827,7 +847,6 @@ namespace highs::bilevel
       /** @name  Accessor for scalar data. */
       //@{
       const InstanceData& instance_data() const { return data_; }
-      Count num_qnzs()                     const { return ::highs::bilevel::util::hgs_num_qnzs(model_1st_); }
       Real ul_objective_value()            const { return ul_objective_value_; }
       Real ul_p_objective_value()          const { return ul_p_objective_value_; }
       Real ll_objective_value()            const { return ll_objective_value_; }
@@ -839,50 +858,29 @@ namespace highs::bilevel
        *  @brief  Getter for solution variables.
        *
        */
-      RealVector
+      // Returned by const reference: the ADM loop fetches these every
+      // iteration, and the old by-value form materialized a fresh
+      // num_vars-sized vector (one hgs_x call per entry) per fetch.  The
+      // model's own col_value vector has identical content after a solve;
+      // callers that must survive the next solve keep their own copy.
+      const RealVector&
       solution_1st()
       {
 	if (!seeded_1st_.empty())
 	  {
 	    return seeded_1st_;
 	  }
-	RealVector solution_1st(::highs::bilevel::util::hgs_num_vars(model_1st_));
-	for(Index i = 0; i < ::highs::bilevel::util::hgs_num_vars(model_1st_); ++i)
-	{
-	  solution_1st[i] = ::highs::bilevel::util::hgs_x(model_1st_, i);
-	}
-	return solution_1st;
+	return model_1st_.getSolution().col_value;
       }
 
-      RealVector
+      const RealVector&
       solution_2nd()
       {
 	if (!seeded_2nd_.empty())
 	  {
 	    return seeded_2nd_;
 	  }
-	RealVector solution_2nd(::highs::bilevel::util::hgs_num_vars(model_2nd_));
-	for(Index i = 0; i < ::highs::bilevel::util::hgs_num_vars(model_2nd_); ++i)
-	{
-	  solution_2nd[i] = ::highs::bilevel::util::hgs_x(model_2nd_, i);
-	}
-	return solution_2nd;
-      }
-
-      RealVector
-      solution_1st_and_2nd()
-      {
-	RealVector solution(::highs::bilevel::util::hgs_num_vars(model_1st_) + ::highs::bilevel::util::hgs_num_vars(model_2nd_));
-	for(Index i = 0; i < ::highs::bilevel::util::hgs_num_vars(model_1st_); ++i)
-	{
-	  solution[i] = ::highs::bilevel::util::hgs_x(model_1st_, i);
-	}
-	for(Index i = 0; i < ::highs::bilevel::util::hgs_num_vars(model_2nd_); ++i)
-	{
-	  Dimension shift = ::highs::bilevel::util::hgs_num_vars(model_1st_);
-	  solution[shift + i] = ::highs::bilevel::util::hgs_x(model_2nd_, i);
-	}
-	return solution;
+	return model_2nd_.getSolution().col_value;
       }
 
       /**
@@ -1020,6 +1018,16 @@ namespace highs::bilevel
       Index objective_cut_row_; //< Row index of the objective cut in the 1st model
       RealVector base_coeffs_1st_; //< Invariant objective part of the 1st model (cu, du)
       RealVector base_coeffs_2nd_; //< Invariant objective part of the 2nd model (b, bounds)
+      // per-iteration dense objective scratch buffers (see update_1st/2nd)
+      RealVector coeffs_scratch_1st_;
+      RealVector coeffs_scratch_2nd_;
+      // cached triangular hessian maps (see update_1st/2nd): the 0.5 Hu +
+      // 0.5 Gu part of the 1st model and the whole -0.5 Gl map of the 2nd
+      // model are model-constant
+      std::map<std::pair<HighsInt, HighsInt>, double> hess_1st_base_;
+      std::map<std::pair<HighsInt, HighsInt>, double> hess_2nd_;
+      bool hess_1st_base_built_ = false;
+      bool hess_2nd_built_ = false;
       RealVector seeded_2nd_;      //< Warm-start 2nd-block solution (until first solve_2nd)
       RealVector seeded_1st_;      //< Warm-start 1st-block solution (until first solve_1st)
       bool models_built_ = false;    //< build_models() already ran (persistent reuse)

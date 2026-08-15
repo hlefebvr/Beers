@@ -65,19 +65,30 @@ namespace highs::bilevel
         auto knap_combine = [B](std::vector<Cell>& cur,
                                 const std::vector<Cell>& add)
         {
+          // Argmin first on the VALUES (same scan order and strict 1e-12
+          // improvement as before, so ties break identically), then build
+          // each region list once -- the old form deep-copied the
+          // vector-of-vectors on every improving (j, jc) pair.
           std::vector<Cell> nxt(B + 1);
+          std::vector<int> best_jc(B + 1, -1);   // -1: keep the empty cell
           for (int j = 0; j <= B; ++j)
             for (int jc = 0; jc <= j; ++jc)
               {
                 const Real v = cur[j - jc].val + add[jc].val;
                 if (v > nxt[j].val + Real(1e-12))
                   {
-                    nxt[j].val  = v;
-                    nxt[j].regs = cur[j - jc].regs;
-                    nxt[j].regs.insert(nxt[j].regs.end(),
-                                       add[jc].regs.begin(),
-                                       add[jc].regs.end());
+                    nxt[j].val = v;
+                    best_jc[j] = jc;
                   }
+              }
+          for (int j = 0; j <= B; ++j)
+            if (best_jc[j] >= 0)
+              {
+                const int jc = best_jc[j];
+                nxt[j].regs = cur[j - jc].regs;
+                nxt[j].regs.insert(nxt[j].regs.end(),
+                                   add[jc].regs.begin(),
+                                   add[jc].regs.end());
               }
           cur = std::move(nxt);
         };

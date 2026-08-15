@@ -26,7 +26,6 @@ struct HighsNodeProfile {
   double hekk_solve_time = 0.0;
   int64_t hekk_solve_calls = 0;
   double hekk_reinit_time = 0.0;   // entry -> just before strategy dispatch
-  double hekk_pivot_time = 0.0;    // the HEkkDual/Primal::solve() call
   double hekk_rebuild_time = 0.0;  // HEkkDual::rebuild() (per-phase setup)
   // Per-iteration dual-simplex phase breakdown, accumulated across all
   // HEkkDual::iterate() calls to locate the per-pivot hotspot.

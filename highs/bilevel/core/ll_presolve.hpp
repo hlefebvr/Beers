@@ -65,27 +65,6 @@ namespace highs::bilevel
   namespace core
   {
 
-    /// One recorded reduction (spec C1.d).  `idx` is a GLOBAL variable index
-    /// for variable-side reductions and a GLOBAL constraint index for
-    /// row-side reductions; `value` is the fixing value / pinned lambda.
-    enum class LLReductionKind
-    {
-      DUALITY_FIX_LB,   //< follower var pinned at its lower bound
-      DUALITY_FIX_UB,   //< follower var pinned at its upper bound
-      DEAD_ROW,         //< LL inequality can never bind -> lambda := 0
-      FORCED_ROW,       //< LL inequality always binds -> sense flipped to '='
-      BOUND_RELEASE_LB, //< follower lb can never be active -> mu_lb := 0
-      BOUND_RELEASE_UB, //< follower ub can never be active -> mu_ub := 0
-      LAMBDA_PIN,       //< stationarity pins lambda (0 => dead, >0 => flip)
-    };
-
-    struct LL_Reduction
-    {
-      LLReductionKind kind;
-      int             idx;
-      double          value;
-    };
-
     /// Aggregated statistics (spec C1.d + C3).  `pairs_removed` (Delta k) is
     /// the headline number: complementarity pairs whose registration is
     /// skipped, i.e. branching dimensions removed.
@@ -121,7 +100,7 @@ namespace highs::bilevel
      * Usage (KktReformulation::build_model):
      *   1. run(data)                -- BEFORE ModelBuilder::hpr.  Pins bounds
      *      in data.primal_vars and flips LL row senses in
-     *      data.constraint_sense; records everything else.
+     *      data.constraint_sense; remembers the rest for steps 2 and 3.
      *   2. apply_dual_side(...)     -- AFTER ModelBuilder::dual_lower_level.
      *      Zeroes the dual columns of dead rows / released bounds / fixed
      *      vars, so add_complementarity_pairs' existing "ub <= 1e-8" guard
@@ -161,7 +140,6 @@ namespace highs::bilevel
         const Index n_vars = data.num_primal_vars;
         const Index n_ll_rows = data.ll_num_primal_constraints;
         fixed_side_.assign(n_vars, 0);
-        fixed_value_.assign(n_vars, Real(0));
         released_lb_.assign(n_vars, 0);
         released_ub_.assign(n_vars, 0);
         dead_row_.assign(n_ll_rows, 0);
@@ -362,9 +340,7 @@ namespace highs::bilevel
                fixed_side_[var_idx] == 'u';
       }
 
-      bool enabled() const { return enabled_; }
-      const LL_Presolve_Stats&        stats()      const { return stats_; }
-      const std::vector<LL_Reduction>& reductions() const { return reductions_; }
+      const LL_Presolve_Stats& stats() const { return stats_; }
 
       // --------------------------------------------------------------------
       // C4 -- runtime report, printed next to "Bilevel structure".  One quiet
@@ -739,8 +715,6 @@ namespace highs::bilevel
                 data.primal_vars.add_entry(j, lb, lb, data.primal_vars.type(j),
                                            data.primal_vars.name(j));
                 fixed_side_[j] = 'l';
-                fixed_value_[j] = lb;
-                reductions_.push_back({LLReductionKind::DUALITY_FIX_LB, j, lb});
                 ++stats_.duality_fix_lb;
               }
             else if (d > kObjEps && all_nonpos && ub < inf)
@@ -748,8 +722,6 @@ namespace highs::bilevel
                 data.primal_vars.add_entry(j, ub, ub, data.primal_vars.type(j),
                                            data.primal_vars.name(j));
                 fixed_side_[j] = 'u';
-                fixed_value_[j] = ub;
-                reductions_.push_back({LLReductionKind::DUALITY_FIX_UB, j, ub});
                 ++stats_.duality_fix_ub;
               }
           }
@@ -807,8 +779,6 @@ namespace highs::bilevel
             if (act_hi < b - kCertEps)
               {
                 dead_row_[r] = 1;
-                reductions_.push_back(
-                  {LLReductionKind::DEAD_ROW, ul_rows + r, 0.0});
                 ++stats_.dead_rows;
               }
             else if (act_lo > b - kForcedEps)
@@ -823,8 +793,6 @@ namespace highs::bilevel
                   ::highs::bilevel::util::hgs_equal();
                 ll_rows_[r].eq = true;  // keep the cached system in sync
                 flipped_row_[r] = 1;
-                reductions_.push_back(
-                  {LLReductionKind::FORCED_ROW, ul_rows + r, b});
                 ++stats_.forced_rows;
               }
           }
@@ -838,8 +806,6 @@ namespace highs::bilevel
             if (scratch_lo_[v] > lb + kCertEps)
               {
                 released_lb_[v] = 1;
-                reductions_.push_back(
-                  {LLReductionKind::BOUND_RELEASE_LB, v, scratch_lo_[v]});
                 ++stats_.bound_releases_lb;
               }
           }
@@ -850,8 +816,6 @@ namespace highs::bilevel
             if (scratch_hi_[v] < ub - kCertEps)
               {
                 released_ub_[v] = 1;
-                reductions_.push_back(
-                  {LLReductionKind::BOUND_RELEASE_UB, v, scratch_hi_[v]});
                 ++stats_.bound_releases_ub;
               }
           }
@@ -917,7 +881,6 @@ namespace highs::bilevel
 
         std::vector<char> cand(n_ll_rows, 0);
         std::vector<Real> lo, hi;
-        bool have_result = false;
         for (int iter = 0; iter < kMaxFlipVerifyIters; ++iter)
           {
             seed_boxes(cand, lo, hi);
@@ -927,7 +890,6 @@ namespace highs::bilevel
             // interval-infeasible dual space: no KKT point exists at all;
             // deduce nothing (conservative), the solver will find out.
             if (infeasible) return;
-            have_result = true;
             bool shrunk = false;
             for (Index r = 0; r < n_ll_rows; ++r)
               {
@@ -953,7 +915,6 @@ namespace highs::bilevel
               }
             if (!found) break;  // nothing to verify; lo/hi are final
           }
-        if (!have_result) return;
 
         // commit: positive pins -> flip to '='; 0-pins -> dead (lambda := 0).
         // Both read from the FINAL verification run (see comment above).
@@ -965,8 +926,6 @@ namespace highs::bilevel
                   ::highs::bilevel::util::hgs_equal();
                 ll_rows_[r].eq = true;
                 flipped_row_[r] = 1;
-                reductions_.push_back(
-                  {LLReductionKind::LAMBDA_PIN, ul_rows + r, lo[r]});
                 pin_values_.push_back(lo[r]);
                 ++stats_.lambda_pinned;
               }
@@ -977,16 +936,12 @@ namespace highs::bilevel
                 // stationarity system.  Counted as a pin (value 0) to match
                 // the certificate-ceiling sweep's lam_pinned accounting; the
                 // pair removal was already booked by the dead-row record.
-                reductions_.push_back(
-                  {LLReductionKind::LAMBDA_PIN, ul_rows + r, 0.0});
                 pin_values_.push_back(0.0);
                 ++stats_.lambda_pinned;
               }
             else if (!ll_rows_[r].eq && hi[r] <= kPosTol)
               {
                 dead_row_[r] = 1;  // lambda ub := 0 in apply_dual_side
-                reductions_.push_back(
-                  {LLReductionKind::LAMBDA_PIN, ul_rows + r, 0.0});
                 pin_values_.push_back(0.0);
                 ++stats_.lambda_pinned;
               }
@@ -994,14 +949,12 @@ namespace highs::bilevel
       }
 
       // ---- state ----
-      bool                      enabled_ = true;
-      LL_Presolve_Stats         stats_;
-      std::vector<LL_Reduction> reductions_;
-      std::vector<Real>         pin_values_;
+      bool              enabled_ = true;
+      LL_Presolve_Stats stats_;
+      std::vector<Real> pin_values_;
 
       // per-variable (GLOBAL index): 0 = untouched, 'l'/'u' = duality-fixed
       std::vector<char> fixed_side_;
-      std::vector<Real> fixed_value_;
       std::vector<char> released_lb_;
       std::vector<char> released_ub_;
       // per LL row (LOCAL index)

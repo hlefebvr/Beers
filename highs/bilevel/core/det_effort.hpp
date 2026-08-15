@@ -16,6 +16,8 @@
 
 #include <cstdlib>
 
+#include <bilevel/data/env_flag.hpp>
+
 namespace highs { namespace bilevel { namespace core {
 
 /// DEFAULT ON.  Every heuristic budget is denominated in work rather than wall
@@ -25,10 +27,8 @@ namespace highs { namespace bilevel { namespace core {
 inline bool
 det_effort()
 {
-  static const bool v = []() {
-    const char* e = std::getenv("HBS_DETERMINISTIC");
-    return !e || std::atoi(e) != 0;
-  }();
+  static const bool v =
+    ::highs::bilevel::util::hbs_env_on("HBS_DETERMINISTIC", true);
   return v;
 }
 

@@ -431,7 +431,6 @@ struct ApexShift {
 struct HighsComplementarityCuts::SepCtx {
   HighsLpRelaxation& lpRelaxation;
   HighsCutPool& cutpool;
-  Highs& lp;
   const HighsMipSolver& mip;
   const HighsSolution& sol;
   const HighsBasis& basis;
@@ -1426,9 +1425,10 @@ void HighsComplementarityCuts::separateLpSolution(
                                                       : mip.model_->row_upper_;
 
   // Per-call context shared with the extracted phases (see SepCtx).
-  SepCtx ctx{lpRelaxation, cutpool,  lp,       mip,       sol,      basis,
-             model_lp,     A,        numCol,   numRow,    numModelRow,
-             feastol,      gdom,     growLower, growUpper, atRoot,   false};
+  SepCtx ctx{lpRelaxation, cutpool,   mip,       sol,    basis,
+             model_lp,     A,         numCol,    numRow, numModelRow,
+             feastol,      gdom,      growLower, growUpper,
+             atRoot,       false};
 #ifdef HIGHS_DEBUGSOL
   ctx.dbg_node_contains = dbg_node_contains;
 #endif
@@ -1919,7 +1919,13 @@ void HighsComplementarityCuts::separateLpSolution(
       if (win.kind >= 0 && win.kind <= 1 && win.idx >= 0 &&
           win.idx < (HighsInt)is_lambda_col.size() && is_lambda_col[win.idx])
         ++cdiag.argmin_is_lambda;
-      if (cdiag.enabled && std::getenv("HBS_CUT_DIAG")[0] == '2')
+      // Latched once: the per-built-cut getenv would rescan the environment
+      // on every winning cut.
+      static const bool cutrow_diag = [] {
+        const char* p = std::getenv("HBS_CUT_DIAG");
+        return p && p[0] == '2';
+      }();
+      if (cutrow_diag)
         std::fprintf(stderr,
                      "[cutrow] s=%.6g l=%.6g s_ub=%.6g l_ub=%.6g mint=%.6g "
                      "viol=%.6g score=%.6g supp=%d nrm=%.4g cray=%d rray=%d "
@@ -1980,19 +1986,30 @@ void HighsComplementarityCuts::separateLpSolution(
               [](const Candidate& a, const Candidate& b) {
                 return a.score > b.score;
               });
-    std::vector<std::vector<double>> accepted_dense;
+    // Accepted cuts are kept SPARSE; one reusable dense scatter of the
+    // CANDIDATE serves every parallelism dot product.  Each dot sums the
+    // same nonzero products in the same ascending-index order as the old
+    // dense-accepted form (indices absent from either cut contribute an
+    // exact 0), so the dot results are identical.
+    std::vector<std::vector<HighsInt>> accepted_inds;
+    std::vector<std::vector<double>> accepted_vals;
     std::vector<double> accepted_norms;
     std::vector<double> dense(numCol, 0.0);
     for (const Candidate& cand : candidates) {
       if (cutsAdded >= effective_limit) break;
+      for (size_t i = 0; i < cand.inds.size(); ++i)
+        dense[cand.inds[i]] = cand.vals[i];
       bool parallel = false;
-      for (size_t a = 0; a < accepted_dense.size() && !parallel; ++a) {
+      for (size_t a = 0; a < accepted_inds.size() && !parallel; ++a) {
         double dot = 0.0;
-        for (size_t i = 0; i < cand.inds.size(); ++i)
-          dot += cand.vals[i] * accepted_dense[a][cand.inds[i]];
+        for (size_t i = 0; i < accepted_inds[a].size(); ++i)
+          dot += accepted_vals[a][i] * dense[accepted_inds[a][i]];
         parallel =
             std::abs(dot) > maxParallelism() * cand.norm * accepted_norms[a];
       }
+      // Clear only the touched entries; the scatter stays all-zero between
+      // candidates.
+      for (size_t i = 0; i < cand.inds.size(); ++i) dense[cand.inds[i]] = 0.0;
       if (parallel) continue;
 
       lpRelaxation.addLocalCut(cand.inds.data(), cand.vals.data(),
@@ -2003,12 +2020,9 @@ void HighsComplementarityCuts::separateLpSolution(
       if (!cand.ginds.empty())
         poolGlobalCut(ctx, cand.ginds, cand.gvals, cand.grhs,
                       HighsCutSense::kGe);
-      std::fill(dense.begin(), dense.end(), 0.0);
-      for (size_t i = 0; i < cand.inds.size(); ++i)
-        dense[cand.inds[i]] = cand.vals[i];
-      accepted_dense.push_back(dense);
+      accepted_inds.push_back(cand.inds);
+      accepted_vals.push_back(cand.vals);
       accepted_norms.push_back(cand.norm);
     }
   }
-  (void)cutsAdded;
 }

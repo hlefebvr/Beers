@@ -37,7 +37,7 @@ namespace {
 struct EkkSolveTimer {
   std::chrono::steady_clock::time_point t0;
   bool on;
-  EkkSolveTimer() : on(std::getenv("HBS_NODE_PROFILE") != nullptr) {
+  EkkSolveTimer() : on(g_ekk_prof) {
     if (on) t0 = std::chrono::steady_clock::now();
   }
   ~EkkSolveTimer() {
@@ -1123,25 +1123,6 @@ HighsStatus HEkk::solve(const bool force_phase2) {
   if (model_status_ == HighsModelStatus::kOptimal)
     return returnFromEkkSolve(HighsStatus::kOk);
 
-  // Dense small-LP warm-restart kernel. Shadow mode (HBS_DENSE_KERNEL):
-  // compute on scratch, stash, ALWAYS bail, compare to the full solve afterward.
-  // Commit mode (HBS_DENSE_KERNEL_COMMIT): on a kernel SUCCESS write the result
-  // back into basis_/info_/model_status_ and return kOk here, skipping the full
-  // solver (mirrors the early-optimal exit at :1096-1097). Any kernel bail falls
-  // through to the full solver from the untouched warm state.
-  {
-    static const bool _dense_on = std::getenv("HBS_DENSE_KERNEL") != nullptr;
-    static const bool _dense_commit =
-        std::getenv("HBS_DENSE_KERNEL_COMMIT") != nullptr;
-    if ((_dense_on || _dense_commit) && denseKernelApplicable()) {
-      dense_commit_mode_ = _dense_commit;
-      dense_committed_ = false;
-      denseNodeResolveShadow();
-      if (_dense_commit && dense_committed_)
-        return returnFromEkkSolve(HighsStatus::kOk);
-    }
-  }
-
   HighsStatus return_status = HighsStatus::kOk;
   HighsStatus call_status;
   std::string algorithm_name;
@@ -1227,11 +1208,6 @@ HighsStatus HEkk::solve(const bool force_phase2) {
   if (analysis_.analyse_simplex_summary_data) analysis_.summaryReport();
   if (analysis_.analyse_factor_data) analysis_.reportInvertFormData();
   if (analysis_.analyse_factor_time) analysis_.reportFactorTimer();
-
-  // Dense small-LP kernel shadow compare: the kernel ran on scratch BEFORE the full
-  // solve and stashed its result. Now that info_/basis_/model_status_ hold the
-  // full solver's answer, compare (obj/status), then clear the pending flag.
-  if (dense_shadow_pending_) denseShadowCompare();
 
   return returnFromEkkSolve(return_status);
 }

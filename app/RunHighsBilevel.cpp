@@ -21,6 +21,7 @@
 
 #include <bilevel/core/kkt_reformulation.hpp>
 #include <bilevel/core/solver.hpp>
+#include <bilevel/data/env_flag.hpp>
 #include <bilevel/data/file_handling.hpp>
 #include <bilevel/data/default_exception.hpp>
 
@@ -201,14 +202,18 @@ main(int argc, char** argv)
     padm_mode = parse_padm_mode(pm, padm_mode);
   if (const char* pp = std::getenv("HBS_PADM_PENALTY"))
     padm_penalty = std::atof(pp);
-  if (const char* pi = std::getenv("HBS_PADM_IPM"))
-    padm_ipm_init = std::atoi(pi) != 0;
+  // boolean/integer knobs go through hbs_env_on/hbs_env_int so "off"/"on"
+  // words and "=0" behave consistently (defaulting to the CLI value when
+  // the variable is unset)
+  padm_ipm_init =
+    highs::bilevel::util::hbs_env_on("HBS_PADM_IPM", padm_ipm_init);
   if (const char* ps = std::getenv("HBS_PADM_SEED"))
     padm_seed_primal = std::string(ps) != "dual";
-  if (const char* pn = std::getenv("HBS_PADM_NODE"))
-    padm_node_freq = std::atoi(pn);
-  if (const char* pd = std::getenv("HBS_PADM_NODE_DEPTH"))
-    padm_node_min_depth = std::atoi(pd);
+  padm_node_freq =
+    highs::bilevel::util::hbs_env_int("HBS_PADM_NODE", padm_node_freq);
+  padm_node_min_depth =
+    highs::bilevel::util::hbs_env_int("HBS_PADM_NODE_DEPTH",
+                                      padm_node_min_depth);
 
   // Expose -V to the deeper layers (HiGHS MIP core) that have no access to the
   // Options object -- currently the "Src:" legend gate. Unset otherwise so a

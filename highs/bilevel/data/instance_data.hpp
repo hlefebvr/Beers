@@ -15,6 +15,7 @@
 
 #include <vector>
 
+#include <bilevel/data/env_flag.hpp>
 #include <bilevel/data/sparse_matrix.hpp>
 #include <bilevel/data/sparse_vector.hpp>
 #include <bilevel/data/variable_vector.hpp>
@@ -22,9 +23,7 @@
 
 #include <string>
 #include <sstream>
-#include <fstream>
 #include <iostream>
-#include <iomanip>
 #include <set>
 #include <map>
 #include <cmath>
@@ -65,8 +64,6 @@ namespace highs::bilevel
       using SparseMatrix   = highs::bilevel::util::SparseMatrix<Real, Dimension, Count>;
       using SparseVector   = highs::bilevel::util::SparseVector<Real, Dimension, Count>;
       using VariableVector = highs::bilevel::util::VariableVector<Real, Dimension, Count>;
-
-      using StrRealPair = std::pair<std::string, Real>;
       //@}
 
     public:
@@ -99,9 +96,7 @@ namespace highs::bilevel
       // NB: every scalar below carries an in-class initialiser -- this
       // class has no constructor and the loader fills a stack-allocated
       // instance partly by ACCUMULATION (`+= 1`), so an uninitialised
-      // counter would be indeterminate; link_num_binary_vars gates the
-      // SD-exact reformulation, so a garbage value can silently change
-      // which model gets built.  (full story: docs/misc.md)
+      // counter would be indeterminate.  (full story: docs/misc.md)
       Dimension num_primal_vars = 0;
       Dimension ul_num_primal_vars = 0;
       Dimension ll_num_primal_vars = 0;
@@ -110,8 +105,6 @@ namespace highs::bilevel
       Dimension ll_num_primal_constraints = 0;
       /// some vectors for convenience to track bounds
       IndexVector linking_vars_idxs;
-      IndexVector ul_var_with_lb_idxs;
-      IndexVector ul_var_with_ub_idxs;
       IndexVector ll_var_with_lb_idxs;
       IndexVector ll_var_with_ub_idxs;
       /// some more characteristic values;
@@ -119,21 +112,14 @@ namespace highs::bilevel
       Dimension ul_num_binary_vars = 0;
       Dimension ll_num_integer_vars = 0;
       Dimension ll_num_binary_vars = 0;
-      Dimension link_num_integer_vars = 0;
-      Dimension link_num_binary_vars = 0;
-      Real min_lb_linking_vars = Real(0);
-      Real max_ub_linking_vars = Real(0);
       //@}
 
 
       /** @name: Accessor functions for optional convenience sizes, vectors etc. */
       //@{
-      Dimension ul_num_var_with_lb = 0;
-      Dimension ul_num_var_with_ub = 0;
       Dimension ll_num_var_with_lb = 0;
       Dimension ll_num_var_with_ub = 0;
       Dimension num_linking_variables = 0;
-      Dimension ll_num_complementarities = 0;
       //@}
 
 
@@ -285,7 +271,7 @@ namespace highs::bilevel
 
         // Diagnostic-only: coupling stats + the interdiction detector. Kept out
         // of the default view; surfaces under -V (HBS_VERBOSE).
-        if (!std::getenv("HBS_VERBOSE")) return;
+        if (!hbs_env_on("HBS_VERBOSE", false)) return;
 
         std::set<Index> leadvars, folvars, B_llvars, B_ulrows, C_ulvars, C_llrows;
         for (Count p = 0; p < A.num_nonzeros(); ++p) leadvars.insert(A.col(p));
@@ -334,94 +320,6 @@ namespace highs::bilevel
                        "unit-cardinality leader budget row was found; leader is "
                        "NOT guaranteed binary at the LP-LP relaxation optimum\n";
       }
-
-      /**
-       *  @brief  This method dumps relevant instance characteristics to a given json file.
-       */
-      void
-      dump_characteristics(std::string json_path)
-      {
-
-	// set up vector with key-value tuples to write
-	std::vector<StrRealPair> to_write{
-	  std::make_pair("ulNumVariables", ul_num_primal_vars),
-	    std::make_pair("ulNumIntVariables", ul_num_integer_vars),
-	    std::make_pair("ulNumBinVariables", ul_num_binary_vars),
-	    std::make_pair("llNumVariables", ll_num_primal_vars),
-	    std::make_pair("llNumIntVariables", ll_num_integer_vars),
-	    std::make_pair("llNumBinVariables", ll_num_binary_vars),
-	    std::make_pair("llNumVariablesWithLB", ll_num_var_with_lb),
-	    std::make_pair("llNumVariablesWithUB", ll_num_var_with_ub),
-	    std::make_pair("linkNumVariables", num_linking_variables),
-	    std::make_pair("linkNumIntVariables", link_num_integer_vars),
-	    std::make_pair("linkNumBinVariables", link_num_binary_vars),
-	    std::make_pair("linkVariablesMinLB", min_lb_linking_vars),
-	    std::make_pair("linkVariablesMaxUB", max_ub_linking_vars),
-	    std::make_pair("ulNumConstraints", ul_num_primal_constraints),
-	    std::make_pair("llNumConstraints", ll_num_primal_constraints)
-	    };
-
-	// format tuples to json dict-like string and dump it
-	std::string json_string = dump_data_to_json_dict(to_write);
-	std::ofstream json_file(json_path.c_str());
-	if (json_file.is_open())
-	  {
-	    json_file << json_string;
-	  }
-      }
-
-      /**
-       *  @brief  This method dumps relevant instance characteristics to a given json file.
-       */
-      void
-      dump_matrices(std::string file_path)
-      {
-	Hu.write(file_path + "_hu.mat", 0);
-	Gu.write(file_path + "_gu.mat", ul_num_primal_vars);
-	Gl.write(file_path + "_gl.mat", ul_num_primal_vars);
-      }
-
-    private:
-
-      /**
-       *  @brief Dump vector of Str_Real_Pairs to a JSON-dict like string
-       */
-      std::string
-      dump_data_to_json_dict(std::vector<StrRealPair>& data_vector)
-      {
-	std::ostringstream json_string;
-	std::string one_indent = "  ";
-	std::string separator  = ": ";
-
-	typename std::vector<StrRealPair>::const_iterator it = data_vector.begin();
-
-	json_string << "{\n" << one_indent
-		    << dump_tuple(*it); // dump the first tuple
-
-	// iterate over the rest
-	for (++it; it != data_vector.end(); ++it)
-	  {
-	    json_string << ",\n" << one_indent
-			<< dump_tuple(*it);
-	  }
-	// close json dict
-	json_string << "\n}";
-
-	return json_string.str();
-      }
-
-
-      /**
-       *  @brief Dump tuples.
-       */
-      std::string
-      dump_tuple(StrRealPair tuple)
-      {
-	std::ostringstream tuple_string;
-	tuple_string << "\"" << tuple.first << "\"" << ": " << tuple.second;
-	return tuple_string.str();
-      }
-
 
     }; // class InstanceData
 

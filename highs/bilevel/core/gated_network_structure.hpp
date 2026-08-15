@@ -280,7 +280,6 @@ namespace highs::bilevel
         }
         S.budget = int(std::min(Real(64), std::floor(rhs[budget_row] + eps)));
         S.budget_row = budget_row;
-        if (S.budget < 0) return S;
 
         // Undirected support edges; one row per direction at most.
         std::map<std::pair<int, int>, int> edge_of;

@@ -93,10 +93,9 @@ void HighsSdCapBoundCuts::separateLpSolution(HighsLpRelaxation& lpRelaxation,
   // objective additionally carries its own (cu) terms, which no scaling
   // could undo here.
   // Per-worker snapshot, not the shared mipdata.upper_bound: see the ctor.
-  // Falls back to the shared field only if the worker was not supplied.
-  const double worker_ub =
-      mipworker_ ? mipworker_->upper_bound : mipdata.upper_bound;
-  const double leader_obj = worker_ub + mipsolver.model_->offset_;
+  // INVARIANT: mipworker_ is never null -- the sole constructor takes the
+  // worker by reference and stores its address.
+  const double leader_obj = mipworker_->upper_bound + mipsolver.model_->offset_;
   const double lower_obj = mipdata.lower_bound + mipsolver.model_->offset_;
   const double ratio = (data.obj_ratio > 0.0) ? data.obj_ratio : 1.0;
   const double Z = leader_obj / ratio;

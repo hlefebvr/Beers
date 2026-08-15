@@ -61,11 +61,7 @@ namespace highs::bilevel
       using Index   = typename Problem::Index;
       using Count   = typename Problem::Count;
 
-      using RealVector  = typename Problem::RealVector;
-      using IndexVector = typename Problem::IndexVector;
-
-      using TimePoint    = std::chrono::time_point<std::chrono::system_clock>;
-      using TimeDuration = std::chrono::duration<Real>;
+      using TimePoint = std::chrono::time_point<std::chrono::system_clock>;
 
       explicit HiGHSBilevelSolver(Problem& problem)
         : problem_(problem)
@@ -73,8 +69,6 @@ namespace highs::bilevel
         , incumbent_(std::numeric_limits<Real>::infinity())
         , best_bound_(-std::numeric_limits<Real>::infinity())
         , nodes_explored_(0)
-        , solution_time_(0.0)
-        , total_time_(0.0)
       {}
 
       HiGHSBilevelSolver() = delete;
@@ -116,10 +110,6 @@ namespace highs::bilevel
         problem_.publish_prep_time(prep_total, std::move(prep_phases));
 
         run_native_bnb(options, prep_total);
-
-        time_end_    = std::chrono::system_clock::now();
-        total_time_  = time_end_ - time_start_;
-        solution_time_ = total_time_;
       }
 
     private:
@@ -342,8 +332,8 @@ namespace highs::bilevel
             // Root intersection cuts stay OFF by default so the SD separator
             // is measured in isolation; HBS_LAZY_SD_ROOTCUTS=1 re-enables.
             // (rationale: docs/sd_lazy_modes.md)
-            const char* rc = std::getenv("HBS_LAZY_SD_ROOTCUTS");
-            lazy_sd_root_cuts_ = rc && std::atoi(rc) != 0;
+            lazy_sd_root_cuts_ = ::highs::bilevel::util::hbs_env_on(
+                "HBS_LAZY_SD_ROOTCUTS", false);
           }
 
         // One line covering BOTH cut paths above: max-lambda OBBT LPs
@@ -365,11 +355,9 @@ namespace highs::bilevel
         // -- valid at every bilevel-feasible point.  No-op on non-matching
         // instances; HBS_STRATCUTS=0 disables.
         {
-          const char* sc = std::getenv("HBS_STRATCUTS");
-          if (!sc || std::atoi(sc) != 0)
-            strategy_root_cuts_ =
-              problem_.add_strategy_value_root_cuts(options.time_limit(),
-                                                     options.threads());
+          if (::highs::bilevel::util::hbs_env_on("HBS_STRATCUTS", true))
+            problem_.add_strategy_value_root_cuts(options.time_limit(),
+                                                  options.threads());
         }
         // Kelley closure with real LP solves, capped at
         // min(30, max(5, 0.1*TL)) seconds -- the largest single uncounted
@@ -405,19 +393,6 @@ namespace highs::bilevel
       }
 
     public:
-
-      // ---- Result accessors (embedding API) ----
-
-      StatusCode status_code()         const { return status_; }
-      Real        incumbent()           const { return incumbent_; }
-      Real        best_bound()          const { return best_bound_; }
-      Count       nodes_explored()      const { return nodes_explored_; }
-      Count       strategy_root_cuts()  const { return strategy_root_cuts_; }
-      TimeDuration total_time()        const { return total_time_; }
-      TimeDuration solution_time()     const { return solution_time_; }
-      const RealVector& solution()     const { return best_solution_; }
-      Problem& problem()                      { return problem_; }
-      const Problem& problem()          const { return problem_; }
 
       static std::string exit_msg(StatusCode code)
       {
@@ -466,8 +441,7 @@ namespace highs::bilevel
                  + ", node: " + (node ? "on" : "off") + ")";
         };
         auto env_on = [](const char* n, bool def) {
-          const char* v = std::getenv(n);
-          return v ? std::atoi(v) != 0 : def;
+          return ::highs::bilevel::util::hbs_env_on(n, def);
         };
         const char* branching =
             options.branching_rule() == 1   ? "pseudocost"
@@ -683,7 +657,6 @@ namespace highs::bilevel
             incumbent_     = problem_.mip_obj_val();
             best_bound_    = problem_.mip_dual_bound();
             nodes_explored_ = Count(problem_.mip_node_count());
-            best_solution_ = problem_.mip_solution();
             break;
           case MIPSolverExitCode::INFEASIBLE:
           case MIPSolverExitCode::INFEASIBLE_OR_UNBOUNDED:
@@ -696,8 +669,6 @@ namespace highs::bilevel
             incumbent_  = problem_.mip_obj_val();
             best_bound_ = problem_.mip_dual_bound();
             nodes_explored_ = Count(problem_.mip_node_count());
-            if (incumbent_ < inf)
-              best_solution_ = problem_.mip_solution();
             break;
           default:
             status_ = StatusCode::NUMERIC;
@@ -754,19 +725,12 @@ namespace highs::bilevel
       // Force root intersection-cut separation on; set only by
       // HBS_LAZY_SD_ROOTCUTS.
       bool          lazy_sd_root_cuts_ = false;
-      // Strategy-value root cuts added to the model before the B&B
-      // (bilevel-side; not part of the MIP separator statistics).
-      Count         strategy_root_cuts_ = 0;
       Real          incumbent_;
       Real          best_bound_;
       Count         nodes_explored_;
-      RealVector   best_solution_;
 
       TimePoint    time_start_;
       TimePoint    phase_start_;  //< rolling start of the current prep phase
-      TimePoint    time_end_;
-      TimeDuration total_time_;
-      TimeDuration solution_time_;
 
     }; // class HiGHSBilevelSolver
 

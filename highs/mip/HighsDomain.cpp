@@ -16,6 +16,7 @@
 #include "../extern/pdqsort/pdqsort.h"
 #include "mip/HighsConflictPool.h"
 #include "mip/HighsCutPool.h"
+#include "mip/HighsCutSafety.h"
 #include "mip/HighsMipSolverData.h"
 
 static double activityContributionMin(double coef, const double& lb,
@@ -2816,14 +2817,10 @@ bool HighsDomain::propagateProductTriples() {
         minabs = minabs == 0.0 ? av : std::min(minabs, av);
         l1 += av;
       }
-      const double lo_term = v > 0 ? v * col_lower_[c] : v * col_upper_[c];
-      const double hi_term = v > 0 ? v * col_upper_[c] : v * col_lower_[c];
-      elo = (std::fabs(lo_term) >= kHighsInf || std::fabs(elo) >= kHighsInf)
-                ? -kHighsInf
-                : elo + lo_term;
-      ehi = (std::fabs(hi_term) >= kHighsInf || std::fabs(ehi) >= kHighsInf)
-                ? kHighsInf
-                : ehi + hi_term;
+      // Shared interval helper; its a == 0 guard also fixes the latent 0*inf
+      // NaN the hand-rolled terms had for a zero coefficient on an unbounded
+      // column (a zero term contributes nothing either way).
+      highsIntervalAddBoxedTerm(v, col_lower_[c], col_upper_[c], elo, ehi);
     }
     if (bad) continue;
     if (minabs > 0.0 && maxabs > minabs * max_dynamism) continue;

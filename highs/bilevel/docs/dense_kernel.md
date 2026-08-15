@@ -50,3 +50,11 @@ steps, and the source comments used to carry the step tags:
   (kObjectiveBound); the kernel ignores the cutoff and solves fully, so the
   shadow counters verify consistency with the cutoff instead of treating it
   as a mismatch.
+
+## Verdict (2026-08-15): experiment scaffolding removed
+
+The dense-kernel code (HEkkDenseResolve.cpp, the HEkk state block, and the
+two HEkk::solve hooks) was removed from the tree on 2026-08-15. It was
+unreachable by default (HBS_DENSE_KERNEL / HBS_DENSE_KERNEL_COMMIT env gates
+only) and never recorded a win. The code is retrievable from git history at
+commit 5223b068a.

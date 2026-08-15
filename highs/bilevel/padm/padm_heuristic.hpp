@@ -21,6 +21,7 @@
 #include <cstdlib>
 
 #include <bilevel/core/time_traits.hpp>
+#include <bilevel/data/env_flag.hpp>
 #include <bilevel/data/mip_solver_exit_codes.hpp>
 #include <bilevel/data/pbc.hpp>
 #include <bilevel/data/default_exception.hpp>
@@ -212,8 +213,9 @@ namespace highs::bilevel
 
 	// from here on only objective coefficients change between solves, so
 	// the primal simplex re-optimizes from the warm basis without a dual
-	// phase 1 (PADM_DUAL_RESOLVE=1 keeps the solver default instead)
-	if (!std::getenv("PADM_DUAL_RESOLVE"))
+	// phase 1 (PADM_DUAL_RESOLVE=1 keeps the solver default instead;
+	// "=0"/"off" now disables, via hbs_env_on)
+	if (!::highs::bilevel::util::hbs_env_on("PADM_DUAL_RESOLVE", false))
 	  {
 	    problem_.use_primal_simplex();
 	  }
@@ -365,45 +367,21 @@ namespace highs::bilevel
 
       } // resume
 
-      /** @name  Accessor methods for the problem. */
-      //@{
-      Problem&       problem()       { return problem_; }
-      const Problem& problem() const { return problem_; }
-      //@}
-
       /** @name  Getter for scalar data. */
       //@{
       Count         iteration()                 const { return iteration_; }
-      Count         inner_iteration()           const { return inner_iteration_; }
-      Real          iterates_dist()             const { return iterates_dist_; }
-      bool          iterates_dist_valid()       const { return iterates_dist_valid_; }
       StatusCode   status_code()               const { return status_code_; }
-      Real          strong_duality_error()      const { return strong_duality_error_; }
       Real          rel_strong_duality_error()  const { return rel_strong_duality_error_; }
-      Real          ul_objective_value()        const { return ul_objective_value_; }
-      std::string   ul_objective_str()          const { return ul_objective_str_; }
-      Real          p_ul_objective_value()      const { return ul_p_objective_value_; }
-      Real          ll_objective_value()        const { return ll_objective_value_; }
       Real          best_upper_bound()          const { return best_upper_bound_; }
       Real          lower_bound()               const { return lower_bound_; }
       bool          has_lower_bound()           const { return has_lower_bound_; }
       Real          penalty_parameter()         const { return penalty_parameter_; }
-      Real          initial_penalty_parameter() const { return initial_penalty_parameter_; }
       Count         penalty_updates()           const { return penalty_updates_; }
-      TimePoint    time_start()                const { return time_start_; }
       TimePoint    time_resume()               const { return time_resume_; }
       /// Deterministic work consumed since resume() -- the tick analogue
       /// of (now - time_resume()).
       double       ticks_used()                 const
       { return problem_.synthetic_ticks() - ticks_resume_; }
-      TimeDuration total_time()                const { return total_time_; }
-      TimeDuration initial_solution_time()     const { return initial_solution_time_; }
-      TimeDuration solution_time()             const { return solution_time_; }
-      TimeDuration subsolver_time()           const { return subsolver_time_; }
-      std::string   solver_name()               const { return problem_.solver_name(); }
-      bool          is_partial_minimum()        const { return is_partial_minimum_; }
-      bool          is_bilevel_feasible()       const { return is_bilevel_feasible_; }
-      bool          objective_cut_enabled()     const { return objective_cut_enabled_; }
       Count         improvement_rounds()        const { return improvement_rounds_; }
       RealVector   primal_solution()           const
       { return incumbent_solution_.empty() ? solution_1st_prev_ : incumbent_solution_; }
@@ -564,10 +542,6 @@ namespace highs::bilevel
 	    std::cout << "WARNING: 1st PADM only solved to suboptimality!" << std::endl;
 	    return StatusCode::INPROGRESS;
 	    break;
-	  case MIPSolverExitCode::OUT_OF_MEMORY:
-	    std::cout << "Problem 1 consumes too much RAM." << std::endl;
-	    return StatusCode::OUT_OF_MEMORY;
-	    break;
 	  default:
 	    {
 	      std::string e_where("1ST_PADM");
@@ -603,11 +577,6 @@ namespace highs::bilevel
 	    std::cout << "WARNING: 2nd PADM only solved to suboptimality!" << std::endl;
 	    return StatusCode::INPROGRESS;
 	    break;
-	  case MIPSolverExitCode::OUT_OF_MEMORY:
-	    std::cout << "Problem 2 consumes too much RAM." << std::endl;
-	    return StatusCode::OUT_OF_MEMORY;
-	    break;
-	  case MIPSolverExitCode::INPROGRESS:
 	  default:
 	    {
 	      std::string e_where("2ND_PADM");
@@ -790,9 +759,10 @@ namespace highs::bilevel
       void
       eval_partial_minimum()
       {
-	// get current solution
-	RealVector solution_1st = problem_.solution_1st();
-	RealVector solution_2nd = problem_.solution_2nd();
+	// get current solution (by reference: the copies below into the
+	// *_prev_ members are the only ones needed)
+	const RealVector& solution_1st = problem_.solution_1st();
+	const RealVector& solution_2nd = problem_.solution_2nd();
 
 	// this is necessary since it could be set to "true" in
 	// previous outer iteration
@@ -842,7 +812,7 @@ namespace highs::bilevel
 	if (options.stalled_penalty_jump() > Count(0)
 	    && penalty_parameter_ < options.max_penalty_parameter())
 	  {
-	    RealVector solution_1st = problem_.solution_1st();
+	    const RealVector& solution_1st = problem_.solution_1st();
 	    bool stalled = !solution_at_penalty_update_.empty()
 	      && solution_1st.size() == solution_at_penalty_update_.size();
 	    if (stalled)

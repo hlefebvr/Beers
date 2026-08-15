@@ -29,7 +29,16 @@ bool lambdaCleanupEnabled() {
   return on;
 }
 
-HighsLambdaCleanupWorker::HighsLambdaCleanupWorker() = default;
+// Per-call scratch of HighsLambdaCleanup::run (see the header comment).
+// Every buffer is assigned/resized at the start of the code that uses it;
+// no state is carried between calls, only capacity.
+struct HighsLambdaCleanupWorker::Scratch {
+  std::vector<HighsMipSolverData::ComplementarityPairValue> pv;
+  std::vector<double> lb, ub;
+  std::vector<double> zeros, w, vals;
+};
+
+HighsLambdaCleanupWorker::HighsLambdaCleanupWorker() : scratch(new Scratch()) {}
 HighsLambdaCleanupWorker::~HighsLambdaCleanupWorker() = default;
 
 void HighsLambdaCleanup::build(const HighsMipSolverData& mipdata) {
@@ -282,7 +291,9 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
 
   // Pair values with the same local-domain clamp the branching loop uses, so
   // the weights describe what is still open in THIS node.
-  std::vector<HighsMipSolverData::ComplementarityPairValue> pv(numpairs);
+  std::vector<HighsMipSolverData::ComplementarityPairValue>& pv =
+      worker.scratch->pv;
+  pv.assign(numpairs, HighsMipSolverData::ComplementarityPairValue());
   HighsInt num_violated = 0;
   for (HighsInt i = 0; i < numpairs; ++i) {
     pv[i] = mipdata.complementarityPairValue(i, sol, &localdom);
@@ -305,7 +316,10 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
   // prune verdict below must never be derived from that.
   bool lp_desc_ok = true;
   {
-    std::vector<double> lb(n), ub(n);
+    std::vector<double>& lb = worker.scratch->lb;
+    std::vector<double>& ub = worker.scratch->ub;
+    lb.resize(n);
+    ub.resize(n);
     for (HighsInt c = 0; c < n; ++c) {
       lb[c] = localdom.col_lower_[float_cols[c]];
       ub[c] = localdom.col_upper_[float_cols[c]];
@@ -324,7 +338,8 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
   // overlay and the load-bearing test actually use, so the contract survives.
   // (why uniform measures better: docs/lambda_cleanup.md)
   if (!worker.cost_cols.empty()) {
-    const std::vector<double> zeros(worker.cost_cols.size(), 0.0);
+    std::vector<double>& zeros = worker.scratch->zeros;
+    zeros.assign(worker.cost_cols.size(), 0.0);
     lp.changeColsCost((HighsInt)worker.cost_cols.size(),
                       worker.cost_cols.data(), zeros.data());
     worker.cost_cols.clear();
@@ -334,7 +349,8 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
     return p == nullptr || std::strcmp(p, "gap") != 0;
   }();
   {
-    std::vector<double> w(n, 0.0);
+    std::vector<double>& w = worker.scratch->w;
+    w.assign(n, 0.0);
     for (HighsInt i = 0; i < numpairs; ++i) {
       if (!pv[i].valid || pair_dual_col[i] < 0) continue;
       const double s = std::fabs(pv[i].primal);
@@ -343,7 +359,8 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
       if (s <= feastol) continue;
       w[pair_dual_col[i]] += uniform_w ? 1.0 : s;
     }
-    std::vector<double> vals;
+    std::vector<double>& vals = worker.scratch->vals;
+    vals.clear();
     for (HighsInt c = 0; c < n; ++c) {
       if (w[c] == 0.0) continue;
       worker.cost_cols.push_back(c);

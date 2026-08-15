@@ -18,8 +18,6 @@
 #include <vector>
 #include <bilevel/data/pbc.hpp>
 
-#include <fstream>
-
 // ----------------------------------------------------------------------------
 // class definitions
 // ----------------------------------------------------------------------------
@@ -74,14 +72,6 @@ namespace highs::bilevel
       }
 
       void
-      entry_at_pos(Index col, Index row, Real value, Count position)
-      {
-	cols_[position] = col;
-	rows_[position] = row;
-	values_[position] = value;
-      }
-
-      void
       resize(Count nnz)
       {
 	cols_.resize(nnz);
@@ -95,24 +85,6 @@ namespace highs::bilevel
 	ensure(cols_.size() == rows_.size());
 	ensure(rows_.size() == values_.size());
 	return Count(values_.size());
-      }
-
-      void
-      offset_row_indices(const Index& offset)
-      {
-	for(Count pos=0; pos<num_nonzeros(); pos++)
-	  {
-	    rows_[pos] += offset;
-	  }
-      }
-
-      void
-      offset_col_indices(const Index& offset)
-      {
-	for(Count pos=0; pos<num_nonzeros(); pos++)
-	  {
-	    cols_[pos] += offset;
-	  }
       }
 
       /** @name Getter methods. */
@@ -137,43 +109,6 @@ namespace highs::bilevel
       {
         if (!unique_cols_are_there_) find_unique_cols();
         return unique_cols_;
-      }
-
-      SparseMatrix
-      transpose()
-      {
-      	SparseMatrix transpose = SparseMatrix();
-      	transpose.resize(num_nonzeros());
-      	for (Count pos=0; pos<num_nonzeros(); ++pos)
-      	  {
-      	    transpose.entry_at_pos(rows_[pos], cols_[pos], values_[pos], pos);
-      	  }
-	ensure(cols_   == transpose.rows());
-	ensure(rows_   == transpose.cols());
-	ensure(values_ == transpose.values());
-	return transpose;
-      }
-      //@}
-
-      void
-      write(std::string filename, Count offset=0)
-      {
-	std::ofstream mat_file(filename.c_str());
-	if (mat_file.is_open())
-	  {
-	    for (Count pos=0; pos<num_nonzeros(); ++pos)
-	      {
-		mat_file << row(pos) - offset  << " " << col(pos) - offset << " " << value(pos) << "\n";
-	      }
-	  }
-      }
-
-      /** @name Setter methods. */
-      //@{
-      void set_row(Count position, Index idx)
-      {
-	require(position < num_nonzeros());
-	rows_[position] = idx;
       }
       //@}
 

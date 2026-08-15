@@ -21,33 +21,14 @@ namespace highs::bilevel
     enum class SolverIntParam: unsigned int
       {
        OUTPUT_FLAG,
-       OUTPUT_INTERVAL,
        PRESOLVE,
-       CB_PRESOLVED_MODEL,
-       NODE_PRESOLVE,
-       REPEAT_PRESOLVE,
        NUM_THREADS,
-       NUMERIC_FOCUS,
-       MIP_FOCUS,
-       HEURISTIC_NODE_FREQUENCY,
-       LAZY_CONSTRAINTS,
-       SOLUTION_LIMIT,
-       SOLUTION_NUMBER,
-       NODE_LIMIT,
-       NONCONVEX_Q,
        LP_METHOD,   // 0 = automatic, 1 = primal simplex, 2 = dual simplex, 3 = barrier
       }; // SolverIntParam
 
     enum class SolverRealParam: unsigned int
       {
        TIME_LIMIT,
-       CUTS_FACTOR,
-       INT_FEASIBILITY_TOLERANCE,
-       FEASIBILITY_TOLERANCE,
-       HEURISTIC_TIME_PERCENTAGE,
-       PRESOLVE_SOS1_BIGM,
-       BEST_OBJ_STOP,
-       CUTOFF,
       }; // SolverRealParam
   } // namespace util
 } // namespace highs::bilevel

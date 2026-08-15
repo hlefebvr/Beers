@@ -37,6 +37,7 @@
 
 #include <Highs.h>
 
+#include <bilevel/data/env_flag.hpp>
 #include <bilevel/data/mip_solver_exit_codes.hpp>
 #include <bilevel/data/solver_parameters.hpp>
 #include <bilevel/data/highs_model_ops.hpp>
@@ -81,7 +82,7 @@ namespace highs::bilevel
         {
           if (!ok_) return false;
           const auto t0 = std::chrono::steady_clock::now();
-          const bool dbg = std::getenv("HBS_GREEDY_DEBUG") != nullptr;
+          const bool dbg = ::highs::bilevel::util::hbs_env_on("HBS_GREEDY_DEBUG", false);
 
           // Two seeds: the supplied leader point (relaxation/node completion --
           // the general primitive), and the all-lb corner (no interdiction --
@@ -147,14 +148,6 @@ namespace highs::bilevel
         const std::vector<Real>& best_duals()  const { return best_duals_; }
         Real best_obj() const { return best_obj_; }
 
-        // The caller resolves the KKT dual-sign convention against its
-        // strong-duality (sd_error) check; a single global flip suffices
-        // because row / bound duals come from HiGHS in consistent signs.
-        void flip_duals()
-        {
-          for (Real& d : best_duals_) d = -d;
-        }
-
       private:
         // Usable whenever there is a lower level to respond to.  Records the
         // finitely-bounded leader columns (candidates for the bound-move
@@ -213,6 +206,10 @@ namespace highs::bilevel
             }
 
           bool improved = true;
+          // hoisted out of the candidate sweep: solve_follower assigns into
+          // it, so one buffer serves every candidate instead of a fresh
+          // allocation per follower LP
+          std::vector<Real> f;
           while (improved && !cand_.empty())
             {
               improved = false;
@@ -246,7 +243,6 @@ namespace highs::bilevel
                     {
                       if (std::fabs(orig - target) < Real(1e-9)) continue;
                       leader[c] = target;
-                      std::vector<Real> f;
                       Real F;
                       // Without a feasible incumbent, accept the FIRST feasible
                       // candidate (move_c still unset) and from then on require

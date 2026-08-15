@@ -3032,6 +3032,23 @@ void HighsMipSolverData::runMipPresolve(
                              *mipsolver.model_);
 }
 
+// Shared inverse-map builder for the four remap/seed sites (see the header
+// declaration): origColIndex[presolved_col] = original_col, inverted with
+// the bounds guard on the original index.
+HighsMipSolverData::PresolvedColMap HighsMipSolverData::buildPresolvedColMap(
+    HighsInt n_pres) const {
+  PresolvedColMap map;
+  map.n_orig = mipsolver.orig_model_->num_col_;
+  map.orig_col = postSolveStack.getOrigColsIndex();
+  map.stack = &postSolveStack;
+  map.presolved_of.assign(map.n_orig, -1);
+  for (HighsInt j = 0; j < n_pres; ++j) {
+    const HighsInt oc = map.orig_col[j];
+    if (oc >= 0 && oc < map.n_orig) map.presolved_of[oc] = j;
+  }
+  return map;
+}
+
 void HighsMipSolverData::remapComplementarityPairs() {
   // The postsolve stack is cumulative: it is initialised once in init() with
   // the original dimensions, and getOrigColsIndex()[j] maps presolved column j
@@ -3046,15 +3063,11 @@ void HighsMipSolverData::remapComplementarityPairs() {
       mipsolver.orig_model_->bilevel_.row_pairs;
   if (orig_pairs.empty() && orig_row_pairs.empty()) return;
 
-  // origColIndex[presolved_col] = original_col.  Build the inverse.
+  // origColIndex[presolved_col] = original_col.  Build the inverse (shared
+  // helper; carries the bounds guard).
   const HighsInt n_orig = mipsolver.orig_model_->num_col_;
-  const HighsInt n_pres = presolvedModel.num_col_;
-  const HighsInt* orig_col = postSolveStack.getOrigColsIndex();
-
-  std::vector<HighsInt> presolved_of(n_orig, -1);
-  for (HighsInt j = 0; j < n_pres; ++j)
-    if (orig_col[j] >= 0 && orig_col[j] < n_orig)  // guard like the sibling remaps
-      presolved_of[orig_col[j]] = j;
+  const PresolvedColMap cmap = buildPresolvedColMap(presolvedModel.num_col_);
+  const std::vector<HighsInt>& presolved_of = cmap.presolved_of;
 
   // Keep only pairs where both sides survive presolve.  A side that was fixed
   // (necessarily to 0, since member columns are protected from substitution)
@@ -5667,14 +5680,10 @@ void HighsMipSolverData::seedCutPool() {
   if (orig_cuts.empty()) return;
 
   // origColIndex[presolved_col] = original_col; build the inverse (identity
-  // when presolve is off).
+  // when presolve is off).  Shared helper; carries the bounds guard.
   const HighsInt n_orig = mipsolver.orig_model_->num_col_;
-  const HighsInt n_pres = mipsolver.model_->num_col_;
-  const HighsInt* orig_col = postSolveStack.getOrigColsIndex();
-  std::vector<HighsInt> presolved_of(n_orig, -1);
-  for (HighsInt j = 0; j < n_pres; ++j)
-    if (orig_col[j] >= 0 && orig_col[j] < n_orig)  // guard like the sibling remaps
-      presolved_of[orig_col[j]] = j;
+  const PresolvedColMap cmap = buildPresolvedColMap(mipsolver.model_->num_col_);
+  const std::vector<HighsInt>& presolved_of = cmap.presolved_of;
 
   // Tiny-coefficient cleanup: route each seeded cut through the same safe
   // drop + rhs-compensation helper the native cut generator uses
@@ -5760,30 +5769,18 @@ void HighsMipSolverData::remapProductTriples() {
     return;
   }
 
-  const HighsInt n_orig = mipsolver.orig_model_->num_col_;
   const HighsInt n_pres = presolvedModel.num_col_;
-  const HighsInt* orig_col = postSolveStack.getOrigColsIndex();
-  std::vector<HighsInt> presolved_of(n_orig, -1);
-  for (HighsInt j = 0; j < n_pres; ++j) {
-    const HighsInt oc = orig_col[j];
-    if (oc >= 0 && oc < n_orig) presolved_of[oc] = j;
-  }
+  const PresolvedColMap cmap = buildPresolvedColMap(n_pres);
 
   // Identity-only mapping, exactly as for the capacity-bound links (see
   // remapCapBoundLinks).  CONTRACT: the affine escalation
   // (buildAffinePrimalMap) the SD template uses is NOT available here even
   // in principle -- a triple asserts the NONLINEAR identity z = u * (a'x),
-  // so only a pure renaming preserves it.  Round-trip check runs ALWAYS
-  // (release builds are -DNDEBUG); dropping a triple is unconditionally
-  // sound, so the check enforces itself.
-  auto map1 = [&](HighsInt oc) -> HighsInt {
-    if (oc < 0 || oc >= n_orig) return -1;
-    if (postSolveStack.origColTransformed(oc)) return -1;
-    const HighsInt pc = presolved_of[oc];
-    if (pc < 0) return -1;
-    if (orig_col[pc] != oc) return -1;  // inverse must land back on oc
-    return pc;
-  };
+  // so only a pure renaming preserves it.  Round-trip check
+  // (PresolvedColMap::identityMapped) runs ALWAYS (release builds are
+  // -DNDEBUG); dropping a triple is unconditionally sound, so the check
+  // enforces itself.
+  auto map1 = [&](HighsInt oc) -> HighsInt { return cmap.identityMapped(oc); };
 
   // Mutation hooks: rotate mapped indices AFTER validation, so the corruption
   // reaches the consumers instead of being caught by the check above. A remap
@@ -5897,31 +5894,19 @@ void HighsMipSolverData::remapCapBoundLinks() {
     return;
   }
 
-  const HighsInt n_orig = mipsolver.orig_model_->num_col_;
   const HighsInt n_pres = presolvedModel.num_col_;
-  const HighsInt* orig_col = postSolveStack.getOrigColsIndex();
-  std::vector<HighsInt> presolved_of(n_orig, -1);
-  for (HighsInt j = 0; j < n_pres; ++j) {
-    const HighsInt oc = orig_col[j];
-    if (oc >= 0 && oc < n_orig) presolved_of[oc] = j;
-  }
+  const PresolvedColMap cmap = buildPresolvedColMap(n_pres);
 
   // Identity-only mapping: a column presolve merely RENUMBERED is safe to
   // follow; one it substituted, aggregated, complemented or dup-merged is not
   // representable as a single index, and origColTransformed flags exactly
   // those (BOTH members of a duplicate merge included).  Conservative by
   // construction: dropping a link costs strength, following a transformed one
-  // would be silently wrong.  The round trip (orig_col[pc] == oc) is checked
-  // HERE and enforced by dropping (release builds are -DNDEBUG; dropping is
-  // unconditionally sound for this family).
-  auto map1 = [&](HighsInt oc) -> HighsInt {
-    if (oc < 0 || oc >= n_orig) return -1;
-    if (postSolveStack.origColTransformed(oc)) return -1;
-    const HighsInt pc = presolved_of[oc];
-    if (pc < 0) return -1;
-    if (orig_col[pc] != oc) return -1;
-    return pc;
-  };
+  // would be silently wrong.  The round trip (orig_col[pc] == oc, see
+  // PresolvedColMap::identityMapped) is checked HERE and enforced by dropping
+  // (release builds are -DNDEBUG; dropping is unconditionally sound for this
+  // family).
+  auto map1 = [&](HighsInt oc) -> HighsInt { return cmap.identityMapped(oc); };
 
   HighsInt kept = 0, dropped = 0;
   for (const auto& lk : src.links) {

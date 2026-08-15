@@ -11,6 +11,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <unordered_map>
 
@@ -6286,6 +6287,10 @@ HPresolve::Result HPresolve::fastPresolveLoop(
 // for this pass: it tracks committed/implied state and by design carries
 // nothing for members.
 void HPresolve::complScratchFbbt(ComplScratchBounds& scratch) {
+  // The scratch object is reused across calls (member scratch): reset the
+  // validity flag so a call that skips the pass leaves it invalid, exactly
+  // like a freshly constructed instance.
+  scratch.valid = false;
   const HighsInt fbbtRounds = complFbbtRounds();
   if (fbbtRounds > 0 && !complFbbtDried) {
     // Per-call work limit: the pass visits each nonzero once per activity
@@ -6306,7 +6311,15 @@ void HPresolve::complScratchFbbt(ComplScratchBounds& scratch) {
 
       auto computeScratchActivities = [&]() {
         for (HighsInt row = 0; row < model->num_row_; ++row) {
-          if (rowDeleted[row]) continue;
+          if (rowDeleted[row]) {
+            // Keep deleted-row entries at the values a freshly resized
+            // vector would hold (the arrays are reused across calls).
+            scratch.actLo[row] = 0.0;
+            scratch.actHi[row] = 0.0;
+            scratch.nInfLo[row] = 0;
+            scratch.nInfHi[row] = 0;
+            continue;
+          }
           double lo = 0.0, hi = 0.0;
           HighsInt nInfLo = 0, nInfHi = 0;
           for (const HighsSliceNonzero& nz : getRowVector(row)) {
@@ -6426,6 +6439,23 @@ void HPresolve::complScratchFbbt(ComplScratchBounds& scratch) {
         complTiming.fbbt += complTiming.now() - fbbtStart;
     }
   }
+}
+
+void HPresolve::pinRowActive(HighsInt row, double bound_val, bool at_upper) {
+  if (at_upper)
+    model->row_lower_[row] = bound_val;
+  else
+    model->row_upper_[row] = bound_val;
+  // the row is an equality now: drop the inequality's dual sign claim
+  // (freeing both sides is always sound; the claim would be invalid
+  // when the pin comes from the complementarity certificate)
+  changeRowDualLower(row, -kHighsInf);
+  changeRowDualUpper(row, kHighsInf);
+  markChangedRow(row);
+  // a newly created equation must enter the equation set
+  // (reinsertEquation only handles rows that are already in it)
+  if (eqiters[row] == equations.end())
+    eqiters[row] = equations.emplace(rowsize[row], row).first;
 }
 
 // Live row scale (max abs coefficient of the row's CURRENT nonzero set),
@@ -6584,7 +6614,9 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
   // (history + motivating instances: docs/ll_presolve_spec.md)
 
   // --- C2 scratch fixpoint FBBT (see complScratchFbbt) ---------------------
-  ComplScratchBounds scratch;
+  // Member scratch, reused across calls to avoid the per-call allocations
+  // (complScratchFbbt rebuilds/invalidates it; same semantics as a local).
+  ComplScratchBounds& scratch = complScratch_;
   complScratchFbbt(scratch);
 
   // Scratch activity bounds of a row (whole-row versions for the row-pair
@@ -6615,8 +6647,10 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
 
   // Per-call cache for the scale-aware certificate margin (complCertMargin);
   // see its definition for the live-row-scale rationale and why per-call
-  // caching is safe.
-  std::unordered_map<HighsInt, double> rowScaleCache;
+  // caching is safe.  Member storage, cleared here so each call still starts
+  // from an empty cache (the per-call safety argument is unchanged).
+  std::unordered_map<HighsInt, double>& rowScaleCache = complRowScaleCache_;
+  rowScaleCache.clear();
 
   // Fresh implied bounds of a column (complFreshImpliedBounds carries the
   // full soundness contract, including the deliberately unmargined scratch
@@ -6812,7 +6846,6 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
               scratchPaid ||
               (lbHard_l <= eps &&
                impliedRowBounds.getSumLowerOrig(row) < bv - eps);
-          model->row_lower_[row] = bv;
           pinActive = true;
         }
       } else {
@@ -6823,22 +6856,12 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
               scratchPaid ||
               (lbHard_l <= eps &&
                impliedRowBounds.getSumUpperOrig(row) > bv + eps);
-          model->row_upper_[row] = bv;
           pinActive = true;
         }
       }
       if (pinActive) {
         logFix("row-pin-active", lam_col, row);
-        // the row is an equality now: drop the inequality's dual sign claim
-        // (freeing both sides is always sound; the claim would be invalid
-        // when the pin comes from the complementarity certificate)
-        changeRowDualLower(row, -kHighsInf);
-        changeRowDualUpper(row, kHighsInf);
-        markChangedRow(row);
-        // a newly created equation must enter the equation set
-        // (reinsertEquation only handles rows that are already in it)
-        if (eqiters[row] == equations.end())
-          eqiters[row] = equations.emplace(rowsize[row], row).first;
+        pinRowActive(row, bv, pair.at_upper);
         ++numFixed;
       }
     }
@@ -7230,8 +7253,13 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
     ++complTiming.probes;
     ++epoch;
     touched.clear();
+    // Reset only the residual inQueue flags: every popped row clears its own
+    // flag, so the set rows are exactly those still sitting in `queue` from
+    // the previous probe's exit (unpopped tail / pair-rule enqueues).
+    // Sweeping the queue (idempotent on already-popped entries) replaces the
+    // O(num_row) full fill.
+    for (HighsInt r : queue) inQueue[r] = 0;
     queue.clear();
-    std::fill(inQueue.begin(), inQueue.end(), uint8_t{0});
     probeBudget = std::min(nzBudget, kProbeNzCap);
 
     auto setOverlay = [&](HighsInt c, double lb, double ub) {
@@ -7369,8 +7397,11 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
           enqueueRowsOfCol(c);
         }
       }
+      // Reset the residual inQueue flags (the unpopped tail left on budget
+      // exhaustion; popped rows already cleared their own flag) instead of
+      // the O(num_row) full fill.
+      for (HighsInt r : queue) inQueue[r] = 0;
       queue.clear();
-      std::fill(inQueue.begin(), inQueue.end(), uint8_t{0});
 
       // complementarity-pair rules under the overlay.  The s side is
       // measured as its residual from the pair's reference bound (see
@@ -7479,6 +7510,33 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
   const char* mf = std::getenv("HBS_COMPL_PROBE_MAXFRUITLESS");
   const int64_t kMaxFruitlessPairs = mf ? std::atoll(mf) : 2000;
 
+  // Shared two-sided probe skeleton of the column-pair and row-pair loops
+  // below.  Side A (dual = 0) and the side-B-infeasible commit are identical
+  // for both pair kinds; the side-B assumption (probeSideB) and the
+  // side-A-infeasible commit (commitSideA) are supplied by the caller.
+  auto probePairAndCommit =
+      [&](HighsInt lam_col, const std::function<bool()>& probeSideB,
+          const std::function<Result()>& commitSideA) -> Result {
+    // side A: dual = 0
+    const bool feasA =
+        probe(lam_col, model->col_lower_[lam_col], 0.0, -1, 0.0);
+    if (feasA) snapshotOverlay();
+    // side B: the pair's own reference-side assumption
+    const bool feasB = probeSideB();
+
+    if (!feasA && !feasB) return Result::kPrimalInfeasible;
+    if (!feasA) {
+      HPRESOLVE_CHECKED_CALL(commitSideA());
+      ++numCommits;
+    } else if (!feasB) {
+      HPRESOLVE_CHECKED_CALL(changeColUpper(lam_col, 0.0));
+      ++numCommits;
+    } else {
+      HPRESOLVE_CHECKED_CALL(commitIntersection());
+    }
+    return Result::kOk;
+  };
+
   // ---- column pairs ----
   int64_t fruitlessPairs = 0;
   for (size_t k = 0; k < model->bilevel_.pairs.size(); ++k) {
@@ -7497,24 +7555,15 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
     const double sPinLb = cpair.at_upper ? bv : model->col_lower_[s_col];
     const double sPinUb = cpair.at_upper ? model->col_upper_[s_col] : bv;
 
-    // side A: dual = 0
-    const bool feasA =
-        probe(lam_col, model->col_lower_[lam_col], 0.0, -1, 0.0);
-    if (feasA) snapshotOverlay();
-    // side B: s side pinned at its reference bound
-    const bool feasB = probe(s_col, sPinLb, sPinUb, -1, 0.0);
-
-    if (!feasA && !feasB) return Result::kPrimalInfeasible;
-    if (!feasA) {
-      HPRESOLVE_CHECKED_CALL(cpair.at_upper ? changeColLower(s_col, bv)
-                                            : changeColUpper(s_col, bv));
-      ++numCommits;
-    } else if (!feasB) {
-      HPRESOLVE_CHECKED_CALL(changeColUpper(lam_col, 0.0));
-      ++numCommits;
-    } else {
-      HPRESOLVE_CHECKED_CALL(commitIntersection());
-    }
+    HPRESOLVE_CHECKED_CALL(probePairAndCommit(
+        lam_col,
+        // side B: s side pinned at its reference bound
+        [&]() { return probe(s_col, sPinLb, sPinUb, -1, 0.0); },
+        // side A infeasible: the s side must sit at its reference bound
+        [&]() {
+          return cpair.at_upper ? changeColLower(s_col, bv)
+                                : changeColUpper(s_col, bv);
+        }));
     if (numCommits > commitsBefore)
       fruitlessPairs = 0;
     else if (++fruitlessPairs > kMaxFruitlessPairs)
@@ -7543,32 +7592,16 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
                        : model->row_upper_[row] <= pinnedVal + eps)
       continue;
 
-    // side A: dual = 0
-    const bool feasA =
-        probe(lam_col, model->col_lower_[lam_col], 0.0, -1, 0.0);
-    if (feasA) snapshotOverlay();
-    // side B: row active
-    const bool feasB = probe(-1, 0.0, 0.0, row, pinnedVal);
-
-    if (!feasA && !feasB) return Result::kPrimalInfeasible;
-    if (!feasA) {
-      // the dual cannot vanish: the row must bind at the pair's side
-      if (rpair.at_upper)
-        model->row_lower_[row] = pinnedVal;
-      else
-        model->row_upper_[row] = pinnedVal;
-      changeRowDualLower(row, -kHighsInf);
-      changeRowDualUpper(row, kHighsInf);
-      markChangedRow(row);
-      if (eqiters[row] == equations.end())
-        eqiters[row] = equations.emplace(rowsize[row], row).first;
-      ++numCommits;
-    } else if (!feasB) {
-      HPRESOLVE_CHECKED_CALL(changeColUpper(lam_col, 0.0));
-      ++numCommits;
-    } else {
-      HPRESOLVE_CHECKED_CALL(commitIntersection());
-    }
+    HPRESOLVE_CHECKED_CALL(probePairAndCommit(
+        lam_col,
+        // side B: row active
+        [&]() { return probe(-1, 0.0, 0.0, row, pinnedVal); },
+        // side A infeasible: the dual cannot vanish, so the row must bind at
+        // the pair's side
+        [&]() {
+          pinRowActive(row, pinnedVal, rpair.at_upper);
+          return Result::kOk;
+        }));
     if (numCommits > commitsBefore)
       fruitlessPairs = 0;
     else if (++fruitlessPairs > kMaxFruitlessPairs)

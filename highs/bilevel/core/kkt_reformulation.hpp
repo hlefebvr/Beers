@@ -40,6 +40,7 @@
 #include "Highs.h"
 #pragma clang diagnostic pop
 
+#include <bilevel/data/env_flag.hpp>
 #include <bilevel/data/mip_solver_exit_codes.hpp>
 #include <bilevel/data/pbc.hpp>
 #include <bilevel/data/instance_data.hpp>
@@ -91,13 +92,10 @@ namespace highs::bilevel
       using Dimension       = int;
       using Count           = int;
       using Index           = int;
-      using SolverOptions  = highs::bilevel::util::HGSOptions;
 
       using RealVector     = std::vector<double>;
       using IndexVector    = std::vector<int>;
       using CountVector    = std::vector<int>;
-      using CharVector     = std::vector<char>;
-      using StringVector   = std::vector<std::string>;
 
       using SparseMatrix   = highs::bilevel::util::SparseMatrix<Real, Dimension, Count>;
       using SparseVector   = highs::bilevel::util::SparseVector<Real, Dimension, Count>;
@@ -107,8 +105,6 @@ namespace highs::bilevel
       using InstanceData        = highs::bilevel::util::InstanceData<Real, Dimension, Count>;
       using ModelBuilder        = highs::bilevel::util::ModelBuilder;
       using ModelSanityChecker = highs::bilevel::util::ModelSanityChecker;
-      using SolutionHandler     = highs::bilevel::util::SolutionHandler;
-      using SolutionChecker     = highs::bilevel::util::SolutionChecker;
 
       // A complementarity pair: (primal_col, dual_var_idx).  For constraint and
       // (lb!=0 / ub) complementarities primal_col is an explicit slack column;
@@ -122,7 +118,6 @@ namespace highs::bilevel
                       RelaxationMode relaxation_mode = RelaxationMode::LP_LP)
         : data_()
         , first_dual_var_idx_(0)
-        , first_aux_var_idx_(0)
         , has_lin_sd_(false)
         , heur_root_done_(false)
         , relaxation_mode_(relaxation_mode)
@@ -269,8 +264,9 @@ namespace highs::bilevel
         // DISCRETIONARY off-switch, with the MANDATORY override: where the
         // structural certificate chain fires there is no harm channel for a
         // tighter lambda bound, so the flag does not reach those instances.
-        if (const char* e = std::getenv("HBS_LAMBDA_DERIVED"))
-          if (std::atoi(e) == 0 && !sd_exact_gates_pass()) return;
+        if (!::highs::bilevel::util::hbs_env_on("HBS_LAMBDA_DERIVED", true) &&
+            !sd_exact_gates_pass())
+          return;
         auto closed_form =
             std::make_shared<core::ClosedFormLambdaProvider>(data_);
         lambda_oracle_.add(closed_form);
@@ -374,8 +370,8 @@ namespace highs::bilevel
         // restricts this to instances where the bound is provably valid, so
         // flipping the default only affects instances it was designed for.
         // HBS_SD_CAPBOUND_LAZY=0 disables.
-        const char* e = std::getenv("HBS_SD_CAPBOUND_LAZY");
-        if (e && std::atoi(e) == 0) return;
+        if (!::highs::bilevel::util::hbs_env_on("HBS_SD_CAPBOUND_LAZY", true))
+          return;
 
         // The bound is stated in the FOLLOWER value phi(y), but the separator
         // only sees the LEADER's MIP objective. Publishing the conversion is
@@ -946,7 +942,7 @@ namespace highs::bilevel
             ::highs::bilevel::util::hgs_add_compl_row_pair(model_, p.first, p.second);
 
         // Diagnostic breakdown, gated behind an env var.
-        if (std::getenv("HBS_COMPL_BREAKDOWN"))
+        if (::highs::bilevel::util::hbs_env_on("HBS_COMPL_BREAKDOWN", false))
           {
             Count n_lb = 0, n_ub = 0;
             for (Count k = 0; k < (Count)compl_pairs_.size(); ++k)
@@ -1135,19 +1131,6 @@ namespace highs::bilevel
         model_.setBilevelPrepTime(prep);
       }
 
-      // Accessors for debugging
-      const std::vector<ComplPair>& compl_pairs() const { return compl_pairs_; }
-      Dimension num_vars() const { return ::highs::bilevel::util::hgs_num_vars(model_); }
-
-      RealVector
-      mip_solution() const
-      {
-        RealVector sol(::highs::bilevel::util::hgs_num_vars(model_));
-        for (Index i = 0; i < ::highs::bilevel::util::hgs_num_vars(model_); ++i)
-          sol[i] = ::highs::bilevel::util::hgs_x(model_, i);
-        return sol;
-      }
-
       // ---------------------------------------------------------------------
       // Strategy-value root cuts (family-structural; see strategy_cuts.hpp).
       //
@@ -1220,30 +1203,26 @@ namespace highs::bilevel
         //            portfolio (see n_workers in padm_run_root).
         // HBS_GREEDY=0 opts out entirely.
         greedy_enabled_ = opts.threads >= 2;
-        if (const char* g = std::getenv("HBS_GREEDY"))
-          if (std::atoi(g) == 0)
-            greedy_enabled_ = false;
+        if (!::highs::bilevel::util::hbs_env_on("HBS_GREEDY", true))
+          greedy_enabled_ = false;
 
         // LP-point rounding (side-fix + polish), the cheapest peer: one
         // warm LP per root point.  HBS_ROUND=0 opts out; HBS_ROUND_NODES=0
         // keeps the root run but disables the node re-fires.
-        rounding_enabled_ = true;
-        if (const char* r = std::getenv("HBS_ROUND"))
-          rounding_enabled_ = std::atoi(r) != 0;
+        rounding_enabled_ = ::highs::bilevel::util::hbs_env_on("HBS_ROUND", true);
         // Node re-fires now default OFF -- see the FJ/node-heuristic note
         // below.  HBS_ROUND_NODES=1 restores them.
-        round_nodes_enabled_ = false;
-        if (const char* rn = std::getenv("HBS_ROUND_NODES"))
-          round_nodes_enabled_ = rounding_enabled_ && std::atoi(rn) != 0;
+        round_nodes_enabled_ =
+          rounding_enabled_ &&
+          ::highs::bilevel::util::hbs_env_on("HBS_ROUND_NODES", false);
 
         // Pair-aware Feasibility Jump, seeded from the best root candidate
         // (needs the rounding polisher).  DEFAULT OFF (2026-07-30, measured
         // dry-or-negative at -j 1); kept one flag away (HBS_FJ=1) because
         // the -j >= 2 bus-lane regime was not covered -- re-measure before
         // trusting.  (measurement table: docs/heuristics.md)
-        fj_enabled_ = false;
-        if (const char* f = std::getenv("HBS_FJ"))
-          fj_enabled_ = rounding_enabled_ && std::atoi(f) != 0;
+        fj_enabled_ = rounding_enabled_ &&
+                      ::highs::bilevel::util::hbs_env_on("HBS_FJ", false);
         // What fj_enabled_=false suppresses depends on the thread count:
         // root FJ is independently gated on threads >= 2, so at -j 1 this
         // flag only controls the node-level FJ burst (HBS_FJ=1 will NOT
@@ -1271,9 +1250,9 @@ namespace highs::bilevel
         // (needs the FJ engine, so gated on fj_enabled_); the shared node
         // warm-up gate (HBS_NODE_HEUR_START) keeps it off easy instances.
         // HBS_FJ_NODE=0 to disable.
-        fj_nodes_enabled_ = fj_enabled_;
-        if (const char* fn = std::getenv("HBS_FJ_NODE"))
-          fj_nodes_enabled_ = fj_enabled_ && std::atoi(fn) != 0;
+        fj_nodes_enabled_ =
+          fj_enabled_ &&
+          ::highs::bilevel::util::hbs_env_on("HBS_FJ_NODE", true);
 
         if (opts.mode == 0 && !greedy_enabled_ && !rounding_enabled_)
           return;
@@ -1407,23 +1386,23 @@ namespace highs::bilevel
       void
       add_linearized_sd()
       {
-        first_aux_var_idx_ = add_linearized_sd_to(model_);
+        add_linearized_sd_to(model_);
         has_lin_sd_ = true;
 
         // HBS_PRODUCT_PROP=1: register the product links z_p = lambda_p *
         // (C_p x) with HiGHS, so the B&B tightens the z bounds node-locally
         // (interval products over the local domain) instead of relying only
         // on the root-time McCormick coefficients.
-        if (const char* pp = std::getenv("HBS_PRODUCT_PROP"))
-          if (std::atoi(pp) != 0)
-            register_product_triples();
+        if (::highs::bilevel::util::hbs_env_on("HBS_PRODUCT_PROP", false))
+          register_product_triples();
       }
 
       // Register the product links z_p = lambda_p * (C_p x) with HiGHS,
       // driving both node-local z-bound propagation (propagateProductTriples)
       // and the lazy McCormick separator (HighsProductMcCormickCuts).
-      // z columns must already exist (add_linearized_sd_to set them at
-      // first_aux_var_idx_).  The triples ARE remapped through presolve now
+      // z columns must already exist (add_linearized_sd_to appended them
+      // after the structural columns).  The triples ARE remapped through
+      // presolve now
       // (HighsMipSolverData::remapProductTriples), so presolve and restarts
       // stay on; the consumer refuses on a published_num_col mismatch.
       // tight_cix: also compute and attach root-LP bounds on each C_p x
@@ -1472,7 +1451,7 @@ namespace highs::bilevel
       void
       setup_lazy_sd()
       {
-        first_aux_var_idx_ = add_linearized_sd_to(model_);
+        add_linearized_sd_to(model_);
         has_lin_sd_ = true;
         register_product_triples(/*tight_cix=*/true);
       }
@@ -1487,16 +1466,14 @@ namespace highs::bilevel
       //              the original forms through the affine postsolve map,
       //              so presolve stays ON with NO carrier rows (no fill-in).
       // (mode history: docs/sd_lazy_modes.md)
-      void
-      setup_lazy_sd_projected(int sd_mode = 4)
-      {
-        const bool row_carried = sd_mode == 3;
-        setup_separation_model();
 
-        // Base linear form:  d_l^T y - b^T lambda + lb^T lambda_lb
-        //                    - ub^T lambda_ub.
-        IndexVector base_idx;
-        RealVector  base_val;
+      // Base linear form of the SD row:
+      //   d_l^T y - b^T lambda + lb^T lambda_lb - ub^T lambda_ub
+      // over the KKT model's columns; shared by setup_lazy_sd_projected and
+      // add_root_sd_cuts_kelley.
+      void
+      build_sd_base_form(IndexVector& base_idx, RealVector& base_val)
+      {
         auto push = [&](Index j, Real v) {
           if (v != Real(0.0)) { base_idx.push_back(j); base_val.push_back(v); }
         };
@@ -1513,6 +1490,17 @@ namespace highs::bilevel
           push(data_.num_primal_vars + data_.ll_num_primal_constraints
                  + data_.ll_num_var_with_lb + p,
                -::highs::bilevel::util::hgs_ub(model_, data_.ll_var_with_ub_idxs[p]));
+      }
+
+      void
+      setup_lazy_sd_projected(int sd_mode = 4)
+      {
+        const bool row_carried = sd_mode == 3;
+        setup_separation_model();
+
+        IndexVector base_idx;
+        RealVector  base_val;
+        build_sd_base_form(base_idx, base_val);
 
         // Per-link data: u = lambda_p, expr = C_p x, with tight root-LP
         // bounds on C_p x.
@@ -1525,14 +1513,10 @@ namespace highs::bilevel
         //   HBS_LAZY_SD_BOXBOUNDS=1  box bounds, NO refiner (static box).
         //   HBS_LAZY_SD_SWEEP=1      classic full upfront LP sweep
         //                            (4 LPs/link), no refiner.
-        static const bool box_static = [] {
-          const char* p = std::getenv("HBS_LAZY_SD_BOXBOUNDS");
-          return p && std::atoi(p) != 0;
-        }();
-        static const bool sweep = [] {
-          const char* p = std::getenv("HBS_LAZY_SD_SWEEP");
-          return p && std::atoi(p) != 0;
-        }();
+        static const bool box_static =
+          ::highs::bilevel::util::hbs_env_on("HBS_LAZY_SD_BOXBOUNDS", false);
+        static const bool sweep =
+          ::highs::bilevel::util::hbs_env_on("HBS_LAZY_SD_SWEEP", false);
         const Real inf = std::numeric_limits<Real>::infinity();
 
         std::vector<Index> link_u;
@@ -1599,8 +1583,7 @@ namespace highs::bilevel
         // when the provider is uncertified, or uncertified for a
         // particular row.
         {
-          const char* sdcut = std::getenv("HBS_SD_CUT");
-          if (sdcut && std::atoi(sdcut) != 0)
+          if (::highs::bilevel::util::hbs_env_on("HBS_SD_CUT", false))
             {
               auto provider = ::highs::bilevel::core::select_reachability_provider(consensus());
               if (provider->certified())
@@ -1671,7 +1654,7 @@ namespace highs::bilevel
             // every bilevel-feasible point (lambda_i*s_i = 0 there).
             std::vector<SparseVector> D_rows = build_d_rows();
             RealVector b_of = b_of_vector();
-            if (std::getenv("HBS_SD_DEBUG_B"))
+            if (::highs::bilevel::util::hbs_env_on("HBS_SD_DEBUG_B", false))
               {
                 const HighsLp& mlp = model_.getLp();
                 for (Index p = 0;
@@ -1826,7 +1809,6 @@ namespace highs::bilevel
         ::highs::bilevel::util::hgs_check(model_.setSdTemplate(t),
                                           "setSdTemplate");
           }
-        sd_template_installed_ = true;
 
         // Primitive validation: at a KNOWN bilevel-feasible reference point
         // (HIGHS_COMPL_CUT_CHECK_SOL, presolve off) the full SD expression
@@ -1874,7 +1856,7 @@ namespace highs::bilevel
                           << " (user's cut valid iff base+sum lam*(Cix)^+ <= 0)\n";
               }
           }
-        if (std::getenv("HBS_VERBOSE"))
+        if (::highs::bilevel::util::hbs_env_on("HBS_VERBOSE", false))
           std::cout << "[lazy-sd] installed projected-cut template: "
                     << link_u.size() << " links"
                     << (sweep ? " (upfront LP sweep)"
@@ -1902,26 +1884,11 @@ namespace highs::bilevel
       {
         setup_separation_model();
 
-        // Base linear form (see setup_lazy_sd_projected for the derivation):
+        // Base linear form (see build_sd_base_form):
         // d_l^T y - b^T lambda + lb^T lambda_lb - ub^T lambda_ub.
         IndexVector base_idx;
         RealVector  base_val;
-        auto push = [&](Index j, Real v) {
-          if (v != Real(0.0)) { base_idx.push_back(j); base_val.push_back(v); }
-        };
-        for (Count p = 0; p < data_.dl.num_nonzeros(); ++p)
-          push(data_.dl.index(p), data_.dl.value(p));
-        for (Count p = 0; p < data_.b.num_nonzeros(); ++p)
-          push(data_.num_primal_vars
-                 + (data_.b.index(p) - data_.ul_num_primal_constraints),
-               -data_.b.value(p));
-        for (Index p = 0; p < data_.ll_num_var_with_lb; ++p)
-          push(data_.num_primal_vars + data_.ll_num_primal_constraints + p,
-               ::highs::bilevel::util::hgs_lb(model_, data_.ll_var_with_lb_idxs[p]));
-        for (Index p = 0; p < data_.ll_num_var_with_ub; ++p)
-          push(data_.num_primal_vars + data_.ll_num_primal_constraints
-                 + data_.ll_num_var_with_lb + p,
-               -::highs::bilevel::util::hgs_ub(model_, data_.ll_var_with_ub_idxs[p]));
+        build_sd_base_form(base_idx, base_val);
 
         ensure_c_rows();
         const std::vector<SparseVector>& C_rows = C_rows_for_primal_var_idxs_;
@@ -1964,14 +1931,10 @@ namespace highs::bilevel
 
         const Real inf = std::numeric_limits<Real>::infinity();
         const Real tol = Real(1e-6);
-        static const int max_rounds = [] {
-          const char* p = std::getenv("HBS_SD_KELLEY_ROUNDS");
-          return p ? std::atoi(p) : 100;
-        }();
-        static const int refine_k = [] {
-          const char* p = std::getenv("HIGHS_SD_REFINE_K");
-          return p ? std::atoi(p) : 32;
-        }();
+        static const int max_rounds =
+          ::highs::bilevel::util::hbs_env_int("HBS_SD_KELLEY_ROUNDS", 100);
+        static const int refine_k =
+          ::highs::bilevel::util::hbs_env_int("HIGHS_SD_REFINE_K", 32);
 
         struct Ev { Real u_val, w_val, ulo, uhi, wlo, whi, est; };
         // Pointwise-tighter overestimator of u*w over the box (over-form
@@ -2210,10 +2173,8 @@ namespace highs::bilevel
         // just above), presolve each ONCE and replace it by its reduced LP.
         // optimize_over then solves the reduced model and remaps each
         // directional objective through the model's affine map.
-        static const bool sep_presolve_on = [] {
-          const char* e = std::getenv("HBS_SEP_PRESOLVE");
-          return !e || std::atoi(e) != 0;
-        }();
+        static const bool sep_presolve_on =
+          ::highs::bilevel::util::hbs_env_on("HBS_SEP_PRESOLVE", true);
         if (sep_presolve_on)
           {
             presolve_sep_model(separation_model_, sep_primal_amap_,
@@ -2250,6 +2211,10 @@ namespace highs::bilevel
         //      even at zero cost -- EmptyCol and DominatedCol -- via
         //      presolve_rule_off_allow_all.
         // (full rationale + observed incident: docs/separation_model_presolve.md)
+        // HBS_SEP_DUPCOL_MERGE=1 restores the duplicate-column merge for A/B
+        // (parsed once, used by both the rule mask and the merge option below).
+        const bool dupcol_merge_on =
+          ::highs::bilevel::util::hbs_env_on("HBS_SEP_DUPCOL_MERGE", false);
         {
           RealVector zeros((std::size_t)orig_ncol, Real(0.0));
           ::highs::bilevel::util::hgs_obj_coeffs(m, zeros);
@@ -2266,11 +2231,8 @@ namespace highs::bilevel
           //      invalid McCormick facets.  HBS_SEP_DUPCOL_MERGE=1 restores
           //      the old behaviour for A/B.
           //      (post-mortem + measurements: docs/separation_model_presolve.md)
-          {
-            const char* dm = std::getenv("HBS_SEP_DUPCOL_MERGE");
-            if (!(dm && std::atoi(dm) != 0))
-              rule_off |= (HighsInt(1) << kPresolveRuleParallelRowsAndCols);
-          }
+          if (!dupcol_merge_on)
+            rule_off |= (HighsInt(1) << kPresolveRuleParallelRowsAndCols);
           m.setOptionValue("presolve_rule_off_allow_all", true);
           m.setOptionValue("presolve_rule_off", rule_off);
         }
@@ -2287,11 +2249,7 @@ namespace highs::bilevel
         // tree diverges.  Merge off = bit-identical cuts to the un-presolved
         // path.  HBS_SEP_DUPCOL_MERGE=1 restores the merge for A/B.
         // (measurements: docs/separation_model_presolve.md)
-        {
-          const char* e = std::getenv("HBS_SEP_DUPCOL_MERGE");
-          const bool merge_on = e && std::atoi(e) != 0;
-          m.setOptionValue("presolve_no_duplicate_col_merge", !merge_on);
-        }
+        m.setOptionValue("presolve_no_duplicate_col_merge", !dupcol_merge_on);
         const HighsStatus pstat = m.presolve();
         const HighsPresolveStatus pmodel = m.getModelPresolveStatus();
         ::highs::bilevel::util::hgs_param(m, util::SolverIntParam::PRESOLVE,
@@ -2500,10 +2458,9 @@ namespace highs::bilevel
       static bool
       r_box_bounds()
       {
-        static const bool v = [] {
-          const char* p = std::getenv("HBS_R_BOXBOUNDS");
-          return !p || std::atoi(p) != 0;   // DEFAULT ON; =0 restores the OBBT sweep
-        }();
+        // DEFAULT ON; =0 restores the OBBT sweep
+        static const bool v =
+          ::highs::bilevel::util::hbs_env_on("HBS_R_BOXBOUNDS", true);
         return v;
       }
 
@@ -2809,6 +2766,8 @@ namespace highs::bilevel
             // Only links that carry a z in lin_sd: add_linearized_sd_to gives
             // z_p a coefficient exactly when C_p is nonzero.
             if (C_rows_for_primal_var_idxs_[p].num_nonzeros() == 0) continue;
+            const Index zc = z_col(p);
+            if (zc < 0) continue;   // no z for this link -> no facet to write
 
             const Index dual_idx = data_.num_primal_vars + p;
             const Real  b        = b_of[p];
@@ -2843,9 +2802,7 @@ namespace highs::bilevel
             if (!c1_dominated && ulo > -inf && vlo > -inf)
               {
                 SparseVector oe;
-                const Index zc = z_col(p);
-            if (zc < 0) continue;   // no z for this link -> no facet to write
-            oe.add_entry(zc, Real(1.0));
+                oe.add_entry(zc, Real(1.0));
                 oe.add_entry_with_tolerance(dual_idx, -(b - vlo));
                 if (ulo != Real(0.0))
                   for (Count e = 0; e < D_i.num_nonzeros(); ++e)
@@ -2861,9 +2818,7 @@ namespace highs::bilevel
             if (uhi < inf && vhi < inf)
               {
                 SparseVector oe;
-                const Index zc = z_col(p);
-            if (zc < 0) continue;   // no z for this link -> no facet to write
-            oe.add_entry(zc, Real(1.0));
+                oe.add_entry(zc, Real(1.0));
                 oe.add_entry_with_tolerance(dual_idx, -(b - vhi));
                 if (uhi != Real(0.0))
                   for (Count e = 0; e < D_i.num_nonzeros(); ++e)
@@ -2896,10 +2851,8 @@ namespace highs::bilevel
       Count
       add_compl_oes_lazy(Count threads = 1, Real time_limit = Real(0))
       {
-        static const int max_rounds = [] {
-          const char* p = std::getenv("HBS_R_COMPL_ROUNDS");
-          return p ? std::atoi(p) : 5;
-        }();
+        static const int max_rounds =
+          ::highs::bilevel::util::hbs_env_int("HBS_R_COMPL_ROUNDS", 5);
         // Same shape as the auto-SD probe's cap: a small fraction of the
         // solve, with a floor so tiny time limits still allow one round.
         const Real budget = [&] {
@@ -2913,7 +2866,8 @@ namespace highs::bilevel
           return std::chrono::duration<Real>(std::chrono::steady_clock::now()
                                              - t_start).count();
         };
-        const bool log = std::getenv("HBS_R_COMPL_LOG") != nullptr;
+        const bool log =
+          ::highs::bilevel::util::hbs_env_on("HBS_R_COMPL_LOG", false);
 
         ensure_c_rows();
         const Real inf  = ::highs::bilevel::util::hgs_infinity();
@@ -3029,23 +2983,10 @@ namespace highs::bilevel
       static int
       r_compl_oes()
       {
-        static const int v = [] {
-          const char* p = std::getenv("HBS_R_COMPL_OES");
-          return p ? std::atoi(p) : 1;      // DEFAULT 1 (static compl facets); =0 off
-        }();
+        // DEFAULT 1 (static compl facets); =0 off
+        static const int v =
+          ::highs::bilevel::util::hbs_env_int("HBS_R_COMPL_OES", 1);
         return v;
-      }
-
-      // ---------------------------------------------------------------------
-      // configure() is pure virtual in Problem base — must be overridden
-      void
-      configure(const SolverOptions& solver_options,
-                bool solver_output = true,
-                bool parameter_output = true)
-      {
-        ::highs::bilevel::util::hgs_configure(model_, solver_options, parameter_output);
-        ::highs::bilevel::util::hgs_param(model_, util::SolverIntParam::OUTPUT_FLAG,
-                      solver_output ? IntValue(1) : IntValue(0), false);
       }
 
       void
@@ -3057,38 +2998,6 @@ namespace highs::bilevel
         // is initialized with the correct thread count before any separation solves.
         ::highs::bilevel::util::hgs_param(separation_model_, util::SolverIntParam::NUM_THREADS, IntValue(threads), false);
         ::highs::bilevel::util::hgs_param(sep_dual_model_, util::SolverIntParam::NUM_THREADS, IntValue(threads), false);
-      }
-
-      // Check strong duality (for post-solve verification)
-      bool
-      check_numerics(RealVector& sol, Real sd_tolerance)
-      {
-        bool sd_ok = SolutionChecker::check_relative_sd_error(
-          data_, sol, first_dual_var_idx_, sd_tolerance);
-        if (!sd_ok)
-          {
-            std::cout << "Numerical Trouble: SD error exceeds tolerance.\n";
-            return false;
-          }
-        bool compl_ok = SolutionChecker::check_complementarity(
-          model_, data_, sol, first_dual_var_idx_, 1e-6);
-        if (!compl_ok)
-          {
-            std::cout << "Numerical Trouble: Max complementarity error too large!\n";
-            return false;
-          }
-        std::cout << "\nNumerics checked.\n";
-        return true;
-      }
-
-      // Extract a full solution for reporting
-      RealVector
-      full_solution(bool polish = false, Real int_feas_tol = 1e-5,
-                    Real feas_tol = 1e-6)
-      {
-        RealVector sol(::highs::bilevel::util::hgs_num_vars(model_));
-        SolutionHandler::solution(sol, model_, data_, 0, polish, int_feas_tol, feas_tol);
-        return sol;
       }
 
       // Accessors
@@ -3125,16 +3034,6 @@ namespace highs::bilevel
           if (vt != HighsVarType::kContinuous) return true;
         return false;
       }
-
-      Count num_qnzs()       const { return ::highs::bilevel::util::hgs_num_qnzs(model_); }
-      Real  best_bound()     const { return Real(0.0); } // unused
-      Real  obj_val()        const { return ::highs::bilevel::util::hgs_obj_val(model_); }
-      std::string mip_solver() const { return ::highs::bilevel::util::hgs_version(model_); }
-
-      Count num_compl_pairs() const {
-        return Count(compl_pairs_.size() + compl_row_pairs_.size());
-      }
-      std::string version()   const { return ::highs::bilevel::util::hgs_version(model_); }
 
     public:
 
@@ -3462,10 +3361,8 @@ namespace highs::bilevel
         // slows the plain complementarity B&B; intended consumer is -R.
         // (measurements: docs/lambda_bound_tightening.md)
         Count exists_tightened = 0;
-        const bool exists_enabled = [] {
-          const char* p = std::getenv("HBS_SLATER_EXISTS");
-          return p && std::string(p) == "1";
-        }();
+        const bool exists_enabled =
+          ::highs::bilevel::util::hbs_env_on("HBS_SLATER_EXISTS", false);
         if (apply && exists_enabled)
           {
             // var -> (row pos, coeff) incidence of D, and per-var dl
@@ -3575,8 +3472,8 @@ namespace highs::bilevel
       {
         // DEFAULT ON; HBS_SD_EXACT=0 disables.  An instance that does not
         // certify is untouched.
-        const char* e = std::getenv("HBS_SD_EXACT");
-        if (e && std::atoi(e) == 0) return false;
+        if (!::highs::bilevel::util::hbs_env_on("HBS_SD_EXACT", true))
+          return false;
         if (!leader_binarization_certified()) return false;
         if (!data_.zero_sum_interdiction_certificate().ok) return false;
         return true;
@@ -3850,14 +3747,6 @@ namespace highs::bilevel
         ::highs::bilevel::util::hgs_model_sense(cert, ::highs::bilevel::util::hgs_maximize());
       }
 
-      SparseVector negated(const SparseVector& v)
-      {
-        SparseVector out;
-        for (Count p = 0; p < v.num_nonzeros(); ++p)
-          out.add_entry(v.index(p), -v.value(p));
-        return out;
-      }
-
       bool hpr_model_is_sane()
       {
         require(ModelSanityChecker::sizes_are_sane(model_, data_));
@@ -3890,7 +3779,8 @@ namespace highs::bilevel
       {
         // Timing diagnostic (HBS_VI_TIMING=1): per-LP wall time of the
         // overestimator bound solves, printed at exit via vi_lp_*_ below.
-        static const bool vi_timing = std::getenv("HBS_VI_TIMING") != nullptr;
+        static const bool vi_timing =
+          ::highs::bilevel::util::hbs_env_on("HBS_VI_TIMING", false);
         const auto t0 = vi_timing ? std::chrono::steady_clock::now()
                                   : std::chrono::steady_clock::time_point{};
         // Sense-correct "no bound available" sentinel (see the long note at
@@ -4065,29 +3955,14 @@ namespace highs::bilevel
 
       // PADM plumbing, the root/node heuristics, and their reporting live
       // in KktHeuristics (kkt_heuristics.hpp), a stateless component that
-      // works on this object through the thin forwarders below -- every
-      // heuristic signature and call site is unchanged.  The const_casts
-      // are sound: the const entry points forward to bodies that were
-      // const members here before the move.  CAUTION: this also means the
-      // compiler no longer enforces const-ness through these paths -- a
-      // future mutation of r_ inside a body reached from a const forwarder
-      // compiles silently.  Keep the const entry points' bodies read-only.
-      std::vector<Index>
-      certified_integer_primal_cols() const
-      { return KktHeuristics<Self>(const_cast<Self&>(*this))
-                 .certified_integer_primal_cols(); }
-
-      void
-      apply_padm_integrality(PadmProblem& p) const
-      { KktHeuristics<Self>(const_cast<Self&>(*this)).apply_padm_integrality(p); }
-
-      void
-      ensure_padm_problem()
-      { KktHeuristics<Self>(*this).ensure_padm_problem(); }
-
-      void
-      ensure_padm_portfolio(int n)
-      { KktHeuristics<Self>(*this).ensure_padm_portfolio(n); }
+      // works on this object directly; the only entry points from here are
+      // the heuristics_callback and print_heuristics_summary forwarders
+      // below.  The const_cast in the latter is sound: the const entry
+      // point forwards to a body that was a const member here before the
+      // move.  CAUTION: this also means the compiler no longer enforces
+      // const-ness through that path -- a future mutation of r_ inside a
+      // body reached from the const forwarder compiles silently.  Keep the
+      // const entry point's body read-only.
 
       // node runs re-fire on the tree cadence but are the same concrete,
       // always-quiet heuristic as the root run.
@@ -4119,103 +3994,6 @@ namespace highs::bilevel
       heuristics_callback(const HighsCallbackOutput* data_out,
                           HighsCallbackInput* data_in)
       { KktHeuristics<Self>(*this).heuristics_callback(data_out, data_in); }
-
-      void
-      round_run_node(const HighsCallbackOutput* data_out,
-                     HighsCallbackInput* data_in)
-      { KktHeuristics<Self>(*this).round_run_node(data_out, data_in); }
-
-      void
-      fj_run_node(const HighsCallbackOutput* data_out,
-                  HighsCallbackInput* data_in)
-      { KktHeuristics<Self>(*this).fj_run_node(data_out, data_in); }
-
-      bool
-      point_integral(const RealVector& v) const
-      { return KktHeuristics<Self>(const_cast<Self&>(*this)).point_integral(v); }
-
-      bool
-      candidate_integral(const HeurCandidate& c) const
-      { return KktHeuristics<Self>(const_cast<Self&>(*this))
-                 .candidate_integral(c); }
-
-      void
-      inject_best(std::vector<HeurCandidate>& cands,
-                  HighsCallbackInput* data_in)
-      { KktHeuristics<Self>(*this).inject_best(cands, data_in); }
-
-      HeurCandidate
-      polish_candidate(const std::vector<HeurCandidate>& cands,
-                       const HighsCallbackOutput* data_out)
-      { return KktHeuristics<Self>(*this).polish_candidate(cands, data_out); }
-
-      Real
-      fj_time_cap(const HighsCallbackOutput* data_out) const
-      { return KktHeuristics<Self>(const_cast<Self&>(*this))
-                 .fj_time_cap(data_out); }
-
-      void
-      ensure_fj()
-      { KktHeuristics<Self>(*this).ensure_fj(); }
-
-      HeurCandidate
-      fj_root_bus(const HighsCallbackOutput* data_out, HeurBus* bus,
-                  Real cap)
-      { return KktHeuristics<Self>(*this).fj_root_bus(data_out, bus, cap); }
-
-      HeurCandidate
-      fj_root(const std::vector<HeurCandidate>& cands,
-              const HighsCallbackOutput* data_out)
-      { return KktHeuristics<Self>(*this).fj_root(cands, data_out); }
-
-      void
-      fj_padm_ladder(HeurCandidate& fc,
-                     const HighsCallbackOutput* data_out, HeurBus* bus)
-      { KktHeuristics<Self>(*this).fj_padm_ladder(fc, data_out, bus); }
-
-      HeurCandidate
-      rounding_compute_root(const HighsCallbackOutput* data_out)
-      { return KktHeuristics<Self>(*this).rounding_compute_root(data_out); }
-
-      void
-      stratcut_diag(const char* where, const HighsCallbackOutput* data_out)
-      { KktHeuristics<Self>(*this).stratcut_diag(where, data_out); }
-
-      HeurCandidate
-      padm_run_root(const HighsCallbackOutput* data_out, HeurBus* bus,
-                    Real ladder_secs, int reserved_lanes)
-      { return KktHeuristics<Self>(*this).padm_run_root(data_out, bus,
-                                                        ladder_secs,
-                                                        reserved_lanes); }
-
-      bool
-      greedy_compute_root(const HighsCallbackOutput* data_out)
-      { return KktHeuristics<Self>(*this).greedy_compute_root(data_out); }
-
-      HeurCandidate
-      greedy_candidate(bool found)
-      { return KktHeuristics<Self>(*this).greedy_candidate(found); }
-
-      void
-      padm_run_node(const HighsCallbackOutput* data_out,
-                      HighsCallbackInput* data_in)
-      { KktHeuristics<Self>(*this).padm_run_node(data_out, data_in); }
-
-      Real
-      strong_duality_residual(const RealVector& xy,
-                                const RealVector& duals) const
-      { return KktHeuristics<Self>(const_cast<Self&>(*this))
-                 .strong_duality_residual(xy, duals); }
-
-      bool
-      inject_padm_point(const RealVector& xy, const RealVector& duals,
-                          HighsCallbackInput* data_in, const char* tag)
-      { return KktHeuristics<Self>(*this).inject_padm_point(xy, duals,
-                                                            data_in, tag); }
-
-      RealVector
-      assemble_kkt_solution(const RealVector& xy, const RealVector& duals)
-      { return KktHeuristics<Self>(*this).assemble_kkt_solution(xy, duals); }
 
       Highs model_;
       Highs separation_model_;   // primal (HPR) block: Cix bounds
@@ -4262,7 +4040,6 @@ namespace highs::bilevel
       ULPresolve     ul_presolve_;
 
       Index first_dual_var_idx_;
-      Index first_aux_var_idx_;
 
       std::vector<ComplPair> compl_pairs_;      // column-based (var-bound) pairs
       std::vector<ComplKind> compl_kind_;       // kind of each col pair (lockstep)
@@ -4280,7 +4057,6 @@ namespace highs::bilevel
       std::vector<Index> z_index_of_link_;  // link -> z column, -1 if none
       bool sd_corners_ready_ = false;       // vi_* filled by prepare_sd_corners
       Count compl_dominated_ = 0;   // C1 facets skipped as dominated by A2
-      bool sd_template_installed_ = false;        // z-free SD projected-cut template
       // Retained SD bound refiner (also handed to templates as the base
       // interface); see ~KktReformulation.
       std::shared_ptr<SdExprBoundRefiner> sd_refiner_;
@@ -4308,7 +4084,6 @@ namespace highs::bilevel
       // Greedy follower-response heuristic (root, peer of PADM).  HiGHS owns
       // the incumbent; greedy proposes through the same user-solution channel.
       bool greedy_enabled_ = false;
-      Real root_best_obj_ = Real(1e300);   // best obj injected this root cb
       // Table row name of the candidate inject_best actually injected
       // (empty: nothing injected).  Drives the report table's "used" star.
       std::string injected_heur_;
@@ -4362,10 +4137,8 @@ namespace highs::bilevel
       Count node_heur_dry_streak_ = Count(0);   // consecutive dry Dive passes
       bool  node_heur_ran_this_call_ = false;   // any heuristic ran this call
       bool  node_heur_improved_this_call_ = false;  // any injected this call
-      Count node_heur_dry_max_ = [] {
-        const char* s = std::getenv("HBS_NODE_HEUR_DRY_MAX");
-        return Count(s ? std::max(0, std::atoi(s)) : 8);
-      }();
+      Count node_heur_dry_max_ = Count(std::max(
+          0, ::highs::bilevel::util::hbs_env_int("HBS_NODE_HEUR_DRY_MAX", 8)));
       // COMBINED wall-budget cap across all three node heuristics: a single
       // shared pool (fraction of the B&B time limit) as the hard bound on
       // node-heuristic overhead; the per-heuristic 5% pools remain as a
@@ -4420,10 +4193,6 @@ namespace highs::bilevel
         CoutSilencer() : old_(std::cout.rdbuf()) { std::cout.rdbuf(sink_.rdbuf()); }
         ~CoutSilencer() { std::cout.rdbuf(old_); }
       };
-
-      void
-      print_heuristics_table()
-      { KktHeuristics<Self>(*this).print_heuristics_table(); }
 
       // Heuristics fire-count summary -- body in KktHeuristics.
       void

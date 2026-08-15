@@ -115,36 +115,6 @@ namespace highs::bilevel
 
 
       /**
-       *  @brief Build primal upper level.
-       *  @param  model   The Highs object to which the model is added.
-       *  @param  data    The instance data.
-       */
-      void
-      static
-      upper_level(Highs& upper_level_model, const InstanceData& data)
-      {
-        // add all primal variables x, y; they are already ordered: first upper, then lower
-        variables(upper_level_model, data.primal_vars);
-
-        // add all primal upper level constraints
-        /// Ax + By >= a
-        constraints(upper_level_model, data.A, data.B, data.a,
-                      data.constraint_sense,
-                      "upper_");
-
-        // add upper level objective
-        /// c_u^T x + d_u^T y
-        linear_objective(upper_level_model, data.cu, data.du);
-        /// 0.5 * x^T H_u x + 0.5 * y^T G_u y
-        quadratic_objective(upper_level_model, data.Hu, data.Gu);
-
-        ::highs::bilevel::util::hgs_update(upper_level_model);
-        require(::highs::bilevel::util::hgs_num_constrs(upper_level_model) == data.ul_num_primal_constraints);
-
-      } // upper_level
-
-
-      /**
        *  @brief Build primal lower level.
        *  @param  model   The Highs object to which the model is added.
        *  @param  data    The instance data.
@@ -369,7 +339,7 @@ namespace highs::bilevel
        *  @param  y_coeffs   Sparse Vector of indices and coeffs.
        */
       static
-      RealVector
+      void
       linear_objective(Highs& model,
                          const SparseVector& x_coeffs,
                          const SparseVector& y_coeffs)
@@ -389,30 +359,6 @@ namespace highs::bilevel
             coeffs[var_idx] = coeff;
           }
         ::highs::bilevel::util::hgs_obj_coeffs(model, coeffs);
-        return coeffs;
-      } // linear_objective
-
-      /**
-       *  @brief  Build linear objective terms for given sparse vector.
-       *          This sets all unset indices to zero.
-       *  @param  model      The Highs model that is edited.
-       *  @param  x_coeffs   Sparse Vector of indices and coeffs.
-       */
-      static
-      RealVector
-      linear_objective(Highs& model,
-                         const SparseVector& x_coeffs)
-      {
-        const Dimension num_vars = ::highs::bilevel::util::hgs_num_vars(model);
-        RealVector coeffs(num_vars, 0);
-        for (Count pos = 0; pos < x_coeffs.num_nonzeros(); ++pos)
-          {
-            Index var_idx = x_coeffs.index(pos);
-            Real coeff = x_coeffs.value(pos);
-            coeffs[var_idx] = coeff;
-          }
-        ::highs::bilevel::util::hgs_obj_coeffs(model, coeffs);
-        return coeffs;
       } // linear_objective
 
 

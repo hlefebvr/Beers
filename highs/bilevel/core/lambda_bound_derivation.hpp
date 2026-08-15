@@ -112,7 +112,6 @@ namespace highs::bilevel
         // (max, since we need b_r - C_r.x >= 0 to hold everywhere).
         std::vector<Real> cx_max(n, Real(0));
         std::vector<char> has_C(n, 0);
-        bool cx_unbounded_any = false;
         std::vector<char> cx_unbounded(n, 0);
         for (Index r = 0; r < n; ++r)
           for (const auto& e : view.C[r])
@@ -124,10 +123,9 @@ namespace highs::bilevel
               const Real  hi = data.primal_vars.ub(c);
               const Real  contrib = std::max(v * lo, v * hi);
               if (!(contrib < ::highs::bilevel::util::hgs_infinity()))
-                { cx_unbounded[r] = 1; cx_unbounded_any = true; continue; }
+                { cx_unbounded[r] = 1; continue; }
               cx_max[r] += contrib;
             }
-        (void) cx_unbounded_any;
 
         // Which follower columns own an lb dual, and with what lb. The
         // objective step needs lb_j == 0, and the compensation needs the

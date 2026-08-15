@@ -417,6 +417,20 @@ class HPresolve {
   // the soundness contract at the definition).
   void complScratchFbbt(ComplScratchBounds& scratch);
 
+  // Reused per-call scratch of complementarityBoundTighten (rebuilt/cleared
+  // at every call -- identical semantics to the former function-local
+  // instances, promoted to members to avoid the per-call allocations).
+  ComplScratchBounds complScratch_;
+  std::unordered_map<HighsInt, double> complRowScaleCache_;
+
+  // Pin `row` active at a complementarity pair's reference side (bound_val on
+  // the at_upper side), making it an equality: drop the inequality's dual
+  // sign claim (freeing both sides is always sound; the claim would be
+  // invalid when the pin comes from the complementarity certificate) and
+  // enter the newly created equation into the equation set (reinsertEquation
+  // only handles rows that are already in it).
+  void pinRowActive(HighsInt row, double bound_val, bool at_upper);
+
   // Scale-aware certificate margin of a row for the complementarity
   // certificates, eps * max(1, 10 * live row scale); rowScaleCache is the
   // caller-owned per-tighten-call cache (see the definition for why per-call

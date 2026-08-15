@@ -1158,23 +1158,30 @@ HighsStatus Highs::optimizeLp() {
   return this->calledOptimizeModel();
 }
 
+bool Highs::nodeLpWarmFastApplicable() const {
+  // Preconditions shared by the node-LP fast lanes (optimizeLpNodeWarmFast /
+  // optimizeLpNodeLean): a warm, unscaled node re-solve from a resident
+  // simplex basis, for which the calledOptimizeModel preamble is a no-op.
+  // The basis-size checks guard the exactResizeModel skip: a row/column added
+  // without basis_ being extended defers to the full path.
+  // (warm-signal + scaling rationale: docs/node_lp_fast_lanes.md)
+  return basis_.valid && basis_.useful && !model_.lp_.is_scaled_ &&
+         !model_.lp_.has_infinite_cost_ && options_.use_warm_start &&
+         (options_.solver == kSimplexString ||
+          options_.solver == kHighsChooseString) &&
+         model_.lp_.num_col_ > 0 && model_.lp_.a_matrix_.isColwise() &&
+         !model_.isQp() && !model_.lp_.hasSemiVariables() &&
+         basis_.col_status.size() == static_cast<size_t>(model_.lp_.num_col_) &&
+         basis_.row_status.size() == static_cast<size_t>(model_.lp_.num_row_);
+}
+
 HighsStatus Highs::optimizeLpNodeWarmFast() {
   // Fast lane for a warm, unscaled node re-solve from a resident simplex
   // basis.  Preconditions guarantee the calledOptimizeModel preamble is a
-  // no-op for this case; if any is unmet, defer to the full path.  The
-  // basis-size checks guard the exactResizeModel skip: a row/column added
-  // without basis_ being extended defers to the full path.
-  // (warm-signal + scaling rationale: docs/node_lp_fast_lanes.md)
-  const bool can_fast =
-      basis_.valid && basis_.useful && !model_.lp_.is_scaled_ &&
-      !model_.lp_.has_infinite_cost_ && options_.use_warm_start &&
-      (options_.solver == kSimplexString ||
-       options_.solver == kHighsChooseString) &&
-      model_.lp_.num_col_ > 0 && model_.lp_.a_matrix_.isColwise() &&
-      !model_.isQp() && !model_.lp_.hasSemiVariables() &&
-      basis_.col_status.size() == static_cast<size_t>(model_.lp_.num_col_) &&
-      basis_.row_status.size() == static_cast<size_t>(model_.lp_.num_row_);
-  if (std::getenv("HBS_NODE_PROFILE")) {
+  // no-op for this case; if any is unmet, defer to the full path.
+  const bool can_fast = nodeLpWarmFastApplicable();
+  static const bool _wfprof = std::getenv("HBS_NODE_PROFILE") != nullptr;
+  if (_wfprof) {
     if (can_fast)
       ++nodeProfile().warmfast_taken;
     else
@@ -1192,7 +1199,6 @@ HighsStatus Highs::optimizeLpNodeWarmFast() {
   invalidateRunData();
   zeroIterationCounts();
   timer_.start();
-  static const bool _wfprof = std::getenv("HBS_NODE_PROFILE") != nullptr;
   const double _t0 = _wfprof ? std::chrono::duration<double>(
                                    std::chrono::steady_clock::now()
                                        .time_since_epoch())
@@ -1221,17 +1227,12 @@ HighsStatus Highs::optimizeLpNodeWarmFast() {
 HighsStatus Highs::optimizeLpNodeLean() {
   // Leanest lane for a warm, genuinely-unscaled node re-solve: same
   // preconditions as optimizeLpNodeWarmFast PLUS no scale factors at all, so
-  // solveLpSimplex would take its unscaled branch -- replicated inline here.
+  // solveLpSimplex takes its unscaled branch.  can_lean implies
+  // can_scaled_lean's preconditions, so the unscaled case routes through the
+  // same direct solveLpSimplex call as the scaled-lean lane
+  // (optimizeLpNodeLeanScaled), which reproduces the unscaled path exactly.
   // (rationale: docs/node_lp_fast_lanes.md)
-  const bool can_fast =
-      basis_.valid && basis_.useful && !model_.lp_.is_scaled_ &&
-      !model_.lp_.has_infinite_cost_ && options_.use_warm_start &&
-      (options_.solver == kSimplexString ||
-       options_.solver == kHighsChooseString) &&
-      model_.lp_.num_col_ > 0 && model_.lp_.a_matrix_.isColwise() &&
-      !model_.isQp() && !model_.lp_.hasSemiVariables() &&
-      basis_.col_status.size() == static_cast<size_t>(model_.lp_.num_col_) &&
-      basis_.row_status.size() == static_cast<size_t>(model_.lp_.num_row_);
+  const bool can_fast = nodeLpWarmFastApplicable();
   // The unscaled solveLpSimplex branch requires: no scale factors, the scale
   // strategy off (else considerScaling would create scaling), no cost scaling,
   // and a genuinely-constrained LP (else solveLp routes to solveUnconstrained).
@@ -1240,7 +1241,8 @@ HighsStatus Highs::optimizeLpNodeLean() {
       options_.simplex_scale_strategy == kSimplexScaleStrategyOff &&
       !options_.cost_scale_factor && model_.lp_.num_row_ > 0 &&
       model_.lp_.a_matrix_.numNz() > 0;
-  if (std::getenv("HBS_NODE_PROFILE")) {
+  static const bool _leanprof = std::getenv("HBS_NODE_PROFILE") != nullptr;
+  if (_leanprof) {
     if (can_lean)
       ++nodeProfile().lean_taken;
     else
@@ -1254,124 +1256,27 @@ HighsStatus Highs::optimizeLpNodeLean() {
     // here to stay bit-identical.
     const bool can_scaled_lean = can_fast && model_.lp_.num_row_ > 0 &&
                                  model_.lp_.a_matrix_.numNz() > 0;
-    if (can_scaled_lean) return this->optimizeLpNodeLeanScaled();
+    if (can_scaled_lean) {
+      if (_leanprof) ++nodeProfile().scaled_lean_taken;
+      return this->optimizeLpNodeLeanScaled();
+    }
     return this->optimizeLpNodeWarmFast();
   }
 
-  // --- warm-fast preamble: flag contract + cheap per-call resets ---
-  called_return_from_optimize_model = false;
-  model_status_ = HighsModelStatus::kNotset;
-  invalidateInfo();
-  invalidateRunData();
-  zeroIterationCounts();
-  timer_.start();
-
-  // Build the solver object exactly as callSolveLp does; solution_/basis_/info_
-  // are the resident Highs members, so populating solver_object populates them.
-  HighsLpSolverObject solver_object(model_.lp_, basis_, solution_, info_,
-                                    ekk_instance_, callback_, options_, timer_);
-  solver_object.setProfiling(this->profiling_);
-
-  HighsLp& incumbent_lp = model_.lp_;
-  HighsInfo& highs_info = info_;
-  HEkk& ekk_instance = ekk_instance_;
-  HighsLp& ekk_lp = ekk_instance.lp_;
-  HighsSimplexInfo& ekk_info = ekk_instance.info_;
-  HighsSimplexStatus& status = ekk_instance.status_;
-
-  // solveLp + solveLpSimplex reset the unscaled model status / HighsInfo
-  // (resetModelStatusAndHighsInfo, idempotent across the two calls).
-  model_status_ = HighsModelStatus::kNotset;
-  highs_info.objective_function_value = 0;
-  highs_info.primal_solution_status = kSolutionStatusNone;
-  highs_info.dual_solution_status = kSolutionStatusNone;
-  highs_info.invalidateKkt();
-
-  // Seed EKK's iteration count from HighsInfo (solveLpSimplex line ~144),
-  // then initialise the simplex stats.
-  ekk_instance.iteration_count_ = highs_info.simplex_iteration_count;
-  ekk_instance.initialiseSimplexStats();
-
-  // considerScaling is a no-op here (strategy off, no resident scaling): the
-  // LP stays unscaled.  Move it into EKK.
-  ekk_instance.moveLp(solver_object);
-  // If EKK has no resident simplex basis, install the (valid) HiGHS basis.
-  // The dualize/permute sub-branch is unreachable (basis_.valid is required).
-  if (!status.has_basis) {
-    HighsStatus set_status = ekk_instance.setBasis(basis_);
-    if (set_status == HighsStatus::kError) {
-      // Mirror solveLpSimplex: move the LP back, then error out.
-      incumbent_lp.moveBackLpAndUnapplyScaling(ekk_lp);
-      ekk_instance.setNlaPointersForLpAndScale(incumbent_lp);
-      ekk_instance.clear();
-      model_status_ = HighsModelStatus::kSolveError;
-      called_return_from_optimize_model = true;
-      if (timer_.running()) timer_.stop();
-      return HighsStatus::kError;
-    }
-  }
-
-  // Solve the unscaled LP with unscaled NLA.
-  HighsStatus return_status = ekk_instance.solve();
-  ekk_instance.unpermute();
-  ekk_instance.undualize();
-
-  const HighsModelStatus scaled_model_status = ekk_instance.model_status_;
-  // Copy solution data from the EKK instance (solveLpSimplex solved_unscaled).
-  highs_info.objective_function_value = ekk_info.primal_objective_value;
-  highs_info.simplex_iteration_count = ekk_instance.iteration_count_;
-  solution_ = ekk_instance.getSolution();
-  basis_ = ekk_instance.getHighsBasis(ekk_lp);
-  highs_info.basis_validity = kBasisValidityValid;
-
-  // Move the incumbent LP back from EKK.
-  incumbent_lp = std::move(ekk_lp);
-  incumbent_lp.is_moved_ = false;
-  ekk_instance.setNlaPointersForLpAndScale(incumbent_lp);
-
-  if (return_status == HighsStatus::kError) {
-    // Mirror solveLpSimplex's error tail: clear EKK, report the error.  run()
-    // handles kError via clearSolver()+recoverBasis(), same as the full path.
-    model_status_ = scaled_model_status;
-    ekk_instance.clear();
-    called_return_from_optimize_model = true;
-    if (timer_.running()) timer_.stop();
-    return HighsStatus::kError;
-  }
-
-  // Copy the (unscaled) infeasibility measures from EKK.
-  highs_info.num_primal_infeasibilities = ekk_info.num_primal_infeasibilities;
-  highs_info.max_primal_infeasibility = ekk_info.max_primal_infeasibility;
-  highs_info.sum_primal_infeasibilities = ekk_info.sum_primal_infeasibilities;
-  highs_info.num_dual_infeasibilities = ekk_info.num_dual_infeasibilities;
-  highs_info.max_dual_infeasibility = ekk_info.max_dual_infeasibility;
-  highs_info.sum_dual_infeasibilities = ekk_info.sum_dual_infeasibilities;
-  setSolutionStatus(highs_info);
-  model_status_ = scaled_model_status;
-
-  // returnFromSolveLpSimplex essentials (NLA re-point + complementarity reset).
-  ekk_instance.setNlaPointersForLpAndScale(incumbent_lp);
-  if (model_status_ == HighsModelStatus::kOptimal) {
-    highs_info.num_complementarity_violations = 0;
-    highs_info.max_complementarity_violation = 0;
-  }
-
-  // Honour the flag contract that the next solve asserts, and stop the clock
-  // (returnFromHighs does this).
-  called_return_from_optimize_model = true;
-  if (timer_.running()) timer_.stop();
-  return highsStatusFromHighsModelStatus(model_status_);
+  return this->optimizeLpNodeLeanScaled();
 }
 
 HighsStatus Highs::optimizeLpNodeLeanScaled() {
-  // Scaled node re-solve lean lane.  Preconditions (can_scaled_lean, checked
-  // by the caller optimizeLpNodeLean) guarantee exactly what
-  // optimizeLpNodeWarmFast would drive into solveLpSimplex's simplex branch.
-  // Reuse solveLpSimplex UNCHANGED (scaling + Refine handled identically) and
+  // Node re-solve lean lane, scaled or genuinely unscaled.  Preconditions
+  // (can_scaled_lean, checked by the caller optimizeLpNodeLean) guarantee
+  // exactly what optimizeLpNodeWarmFast would drive into solveLpSimplex's
+  // simplex branch.  Reuse solveLpSimplex UNCHANGED (scaling + Refine handled
+  // identically; a genuinely-unscaled LP takes its unscaled branch) and
   // remove only the outer indirection (callSolveLp/solveLp wrappers and the
   // returnFromOptimizeModel postamble -- debug checks + reporting only).
+  // The scaled_lean_taken profile counter is bumped by the caller, which
+  // distinguishes the scaled dispatch from the unscaled (lean_taken) one.
   // (call-graph detail: docs/node_lp_fast_lanes.md)
-  if (std::getenv("HBS_NODE_PROFILE")) ++nodeProfile().scaled_lean_taken;
 
   // --- warm-fast preamble: flag contract + cheap per-call resets ---
   called_return_from_optimize_model = false;

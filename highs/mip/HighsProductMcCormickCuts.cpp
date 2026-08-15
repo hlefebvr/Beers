@@ -16,7 +16,6 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
-#include <map>
 #include <vector>
 
 #include "Highs.h"
@@ -111,27 +110,44 @@ void HighsProductMcCormickCuts::separateLpSolution(
   std::vector<HighsInt> cut_inds;
   std::vector<double> cut_vals;
   HighsInt cutsAdded = 0;
+  // Dense member scratch (all-zero / all-clear between facets; see header).
+  cut_coeff_.assign(numCol, 0.0);
+  cut_touch_mark_.assign(numCol, 0);
+  cut_touched_.clear();
 
   // Emit one overestimator facet:  z - a_u*u - sum a_w*w_j <= rhs, given at
   // the current point the violation was already checked.  Column-keyed
   // accumulation folds coincident indices (u appearing in the expression,
-  // etc.).  Returns false on a numerically unreliable facet.
+  // etc.) via the dense scratch + touched-index pattern; entries that cancel
+  // to 0 are still emitted, exactly like the old std::map accumulator.
+  // Returns false on a numerically unreliable facet.
   auto emitFacet = [&](HighsInt z_col, HighsInt u_col, double a_u,
                        const std::vector<HighsInt>& e_idx,
                        const std::vector<double>& e_val, double a_w_scale,
                        double rhs) -> bool {
-    std::map<HighsInt, double> coeff;
-    coeff[z_col] += 1.0;
-    coeff[u_col] += -a_u;
+    auto addCoeff = [&](HighsInt c, double v) {
+      if (!cut_touch_mark_[c]) {
+        cut_touch_mark_[c] = 1;
+        cut_touched_.push_back(c);
+      }
+      cut_coeff_[c] += v;
+    };
+    addCoeff(z_col, 1.0);
+    addCoeff(u_col, -a_u);
     for (size_t k = 0; k < e_idx.size(); ++k)
-      coeff[e_idx[k]] += -a_w_scale * e_val[k];
+      addCoeff(e_idx[k], -a_w_scale * e_val[k]);
 
+    // Ascending index order, as the map iteration produced.
+    std::sort(cut_touched_.begin(), cut_touched_.end());
     cut_inds.clear();
     cut_vals.clear();
-    for (const auto& cv : coeff) {
-      cut_inds.push_back(cv.first);
-      cut_vals.push_back(cv.second);
+    for (const HighsInt c : cut_touched_) {
+      cut_inds.push_back(c);
+      cut_vals.push_back(cut_coeff_[c]);
+      cut_coeff_[c] = 0.0;
+      cut_touch_mark_[c] = 0;
     }
+    cut_touched_.clear();
     // CONTRACT: the facet is in the <= form (a'x <= rhs), so dropping a
     // tiny term v*x_c is sound only after weakening the rhs by that term's
     // MINIMUM over a box valid wherever the cut applies:

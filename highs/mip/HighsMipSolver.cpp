@@ -98,6 +98,266 @@ void HighsMipSolver::runTask(F&& f, highs::parallel::TaskGroup& tg,
   setParallelLock(false);
 }
 
+// One-time summary of the parallel configuration (before the restart loop).
+// Raw tuning dump: -V only (HBS_VERBOSE). The default view gets the wrapper's
+// structured banner instead.
+void HighsMipSolver::reportRunBanner() {
+  if (submip || !std::getenv("HBS_VERBOSE")) return;
+  const int nthreads = highs::parallel::num_threads();
+  const bool has_pairs = !model_->bilevel_.pairs.empty() ||
+                         !model_->bilevel_.row_pairs.empty();
+  // The real parallel probe is the background side-probe (default-on for
+  // j>=2); it owns complementarity probing and reports here.  Single-sourced
+  // with the actual gate
+  // (HighsMipSolverData::complementarityBackgroundEnabled: j>=2 unless
+  // HIGHS_COMPL_PROBE_BACKGROUND overrides).
+  const bool probe_par =
+      has_pairs && mipdata_->complementarityBackgroundEnabled();
+  // PADM portfolio is a wrapper-side root heuristic (LP-LP / complementarity
+  // path); report its intended state from the same signals.
+  const char* pf = std::getenv("HBS_PADM_PORTFOLIO");
+  const bool padm_portfolio =
+      has_pairs && nthreads > 1 && (pf ? std::atoi(pf) != 0 : true);
+  const bool tree_on = getMaxNumWorkers() > 1;
+  std::cout << "[parallel] threads=" << nthreads
+            << "  probing=" << (probe_par ? "on" : "off")
+            << "  padm-portfolio=" << (padm_portfolio ? "on" : "off")
+            << "  tree-search=" << (tree_on ? "on" : "off");
+  if (tree_on)
+    std::cout << " (" << (mipdata_->subtree_mode_ ? "subtree" : "plunge")
+              << ")";
+  std::cout << '\n';
+
+  // Full effective configuration (env value with trailing '*' if overridden,
+  // else the default). One place to see every tuning flag for a run.
+  auto ev = [](const char* n, const char* def) -> std::string {
+    const char* v = std::getenv(n);
+    return v ? std::string(v) + "*" : std::string(def);
+  };
+  std::cout << "[config] max-workers=" << getMaxNumWorkers()
+            << " (HBS_TREE_WORKERS=" << ev("HBS_TREE_WORKERS", "j+1")
+            << ")  subtree=" << ev("HBS_TREE_SUBTREE", "0") << "\n";
+  std::cout << "[config] defer-secs=" << ev("HBS_PARALLEL_START_SECS", "2.0")
+            << " defer-nodes=" << ev("HBS_PARALLEL_START_NODES", "5000")
+            << "  plunge=" << ev("HBS_PLUNGE", "adaptive")
+            << " subtree-plunge=" << ev("HBS_TREE_PLUNGE", "100") << "\n";
+  std::cout << "[config] cut-detector window=" << ev("HBS_CUTUSE_WINDOW", "50")
+            << " minfrac=" << ev("HBS_CUTUSE_MINFRAC", "0.15") << "\n";
+  std::cout << "[config] cuts compl=" << options_mip_->mip_complementarity_cuts
+            << " root=" << options_mip_->mip_complementarity_root_cuts
+            << " node=" << options_mip_->mip_complementarity_node_cuts
+            << " branch-rule="
+            << options_mip_->mip_complementarity_branching_rule
+            << " freq=" << options_mip_->mip_complementarity_cut_frequency
+            << " globalize=" << ev("HIGHS_COMPL_GLOBALIZE", "2")
+            << " redcost=" << ev("HIGHS_COMPL_REDCOST", "3") << "\n";
+  std::cout << "[config] probe-bg="
+            << ev("HIGHS_COMPL_PROBE_BACKGROUND", "auto")
+            << " padm-portfolio=" << ev("HBS_PADM_PORTFOLIO", "auto")
+            << " presolve=" << ev("HBS_PRESOLVE", "on") << "\n";
+  if (!orig_model_->bilevel_.sd_template.links.empty())
+    std::cout << "[config] sd node=" << ev("HIGHS_SD_PROJ_NODE", "1")
+              << " dryout=" << ev("HIGHS_SD_DRYOUT", "12")
+              << " refine=" << ev("HIGHS_SD_REFINE", "1")
+              << " k=" << ev("HIGHS_SD_REFINE_K", "32")
+              << " refine-budget-ms=" << ev("HIGHS_SD_REFINE_BUDGET_MS", "1000")
+              << " refine-max-lps=" << ev("HIGHS_SD_REFINE_MAX_LPS", "16")
+              << " col-ch=" << ev("HIGHS_SD_COL_CHANNEL", "0")
+              << " pair-ch=" << ev("HIGHS_SD_PAIR_CHANNEL", "0")
+              << " obbt-push=" << ev("HIGHS_SD_OBBT_PUSH", "1")
+              << " bg=" << ev("HIGHS_SD_REFINE_BG", "1") << "(max "
+              << ev("HIGHS_SD_REFINE_BG_MAX", "32") << ")"
+              << " local-obbt=" << ev("HIGHS_SD_LOCAL_OBBT", "0")
+              << " compl-cands=" << ev("HIGHS_SD_COMPL_CANDS", "0") << "\n";
+}
+
+namespace {
+// Baseline snapshot for the [root-timing] block: taken at the start of a
+// root phase, deltas printed at its end (see reportRootTimingBlock).
+struct RootTimingBaseline {
+  double lp0, sep0, rc0, pr0, heur0, t0;
+};
+}  // namespace
+
+// --- [root-timing] block (per root evaluation) --- diagnostic, -V only.
+static void reportRootTimingBlock(const HighsMipSolver& solver,
+                                  HighsInt& root_eval_index,
+                                  const double root_timing_presolve,
+                                  const double root_timing_setup,
+                                  const RootTimingBaseline& base) {
+  if (solver.submip || !std::getenv("HBS_VERBOSE")) return;
+  const HighsMipSolverData& mipdata = *solver.mipdata_;
+  const double rt_total = solver.timer_.read() - base.t0;
+  // evaluateRootLp time includes the compl redcost/probe calls made within
+  // it; subtract them so root-lp shows the pure LP-solve+propagation time.
+  const double rt_lp_phase = mipdata.root_lp_time_ - base.lp0;
+  const double rt_sep = mipdata.root_sep_time_ - base.sep0;
+  const double rt_rc = mipdata.compl_redcost_time_ - base.rc0;
+  const double rt_pr = mipdata.root_probe_time_ - base.pr0;
+  const double rt_lp = std::max(0.0, rt_lp_phase - rt_rc - rt_pr);
+  // The root heuristics (PADM + greedy) run inside the user-solution
+  // callback, which the fork invokes during root evaluation; time them
+  // there and break them out here.
+  const double rt_heur = mipdata.user_solution_cb_time_ - base.heur0;
+  // "other" = trivial/feasibility-jump + root heuristics + propagation +
+  // misc, i.e. the residual after the accounted sub-steps. Clamped: the
+  // buckets approximate a partition of the root-phase wall time.
+  const double rt_other = std::max(
+      0.0, rt_total - rt_lp - rt_sep - rt_rc - rt_pr - rt_heur);
+  // Single per-restart entry, printed as a two-column table rounded to 4
+  // decimals. presolve/setup are one-time (shown only on the initial root).
+  const std::ios_base::fmtflags _f = std::cout.flags();
+  const std::streamsize _p = std::cout.precision();
+  auto row = [](const char* name, double v) {
+    std::cout << "  " << std::left << std::setw(14) << name << std::right
+              << std::setw(10) << v << '\n';
+  };
+  std::cout << "[root-timing] restart=" << root_eval_index << '\n';
+  std::cout << std::fixed << std::setprecision(4);
+  std::cout << "  " << std::left << std::setw(14) << "component"
+            << std::right << std::setw(10) << "time(s)" << '\n';
+  if (root_eval_index == 0) {
+    row("presolve", root_timing_presolve);
+    row("setup", root_timing_setup);
+  }
+  row("root-lp", rt_lp);
+  row("separation", rt_sep);
+  row("compl-redcost", rt_rc);
+  row("compl-probe", rt_pr);
+  row("heuristics", rt_heur);
+  row("other", rt_other);
+  row("root(total)", rt_total);
+  std::cout.flags(_f);
+  std::cout.precision(_p);
+  ++root_eval_index;
+}
+
+// One root evaluation phase (the body of run()'s restart target): pre-root
+// heuristics, evaluateRootNode inside the explicit root-eval window, the
+// [root-timing] diagnostic and the post-root cut aging.  Returns false when
+// the solve must stop -- the caller performs cleanupSolve().
+bool HighsMipSolver::runRootRestartPhase(HighsMipWorker& master_worker,
+                                         HighsInt& root_eval_index,
+                                         const double root_timing_presolve,
+                                         const double root_timing_setup) {
+  // Check limits have not been reached before evaluating root node
+  if (mipdata_->checkLimits()) return false;
+  // --- [root-timing] snapshot (start of the root phase) ---
+  // Taken before the AfterSetup external-solution query because the root
+  // heuristics (the user-solution callback) may fire at that origin.
+  const RootTimingBaseline rt_base{
+      mipdata_->root_lp_time_,       mipdata_->root_sep_time_,
+      mipdata_->compl_redcost_time_, mipdata_->root_probe_time_,
+      mipdata_->user_solution_cb_time_, timer_.read()};
+  // Possibly query existence of an external solution
+  if (!submip)
+    mipdata_->queryExternalSolution(
+        solution_objective_, kExternalMipSolutionQueryOriginAfterSetup);
+
+  // Apply the trivial heuristics
+  profiling_->start(kMipClockTrivialHeuristics);
+  HighsModelStatus returned_model_status = mipdata_->trivialHeuristics();
+  profiling_->stop(kMipClockTrivialHeuristics);
+  if (modelstatus_ == HighsModelStatus::kNotset &&
+      returned_model_status == HighsModelStatus::kInfeasible) {
+    // trivialHeuristics can spot trivial infeasibility, so act on it
+    modelstatus_ = returned_model_status;
+    return false;
+  }
+  // Apply the feasibility jump heuristic (if enabled)
+  if (options_mip_->mip_heuristic_run_feasibility_jump) {
+    profiling_->start(kMipClockFeasibilityJump);
+    HighsModelStatus returned_model_status = mipdata_->feasibilityJump();
+    profiling_->stop(kMipClockFeasibilityJump);
+    if (modelstatus_ == HighsModelStatus::kNotset &&
+        returned_model_status == HighsModelStatus::kInfeasible) {
+      // feasibilityJump can spot trivial infeasibility, so act on it
+      modelstatus_ = returned_model_status;
+      return false;
+    }
+  }
+  // End of pre-root-node heuristics
+  if (profiling_->mip_ && !submip)
+    highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+                 "MIP-Timing: %11.2g - starting evaluate root node\n",
+                 timer_.read());
+  profiling_->start(kMipClockEvaluateRootNode);
+  // Explicit root-eval window for separators: mipdata_->num_nodes is only
+  // flushed AFTER a plunge completes, so "num_nodes == 0" stays true for
+  // every node of the first plunge -- separators that key root vs node
+  // decisions (or persistent state, like the provisional SD cuts) on it
+  // would misclassify those calls.  Restarts happen inside this window.
+  mipdata_->root_eval_active_ = true;
+  mipdata_->evaluateRootNode(master_worker);
+  mipdata_->root_eval_active_ = false;
+  profiling_->stop(kMipClockEvaluateRootNode);
+  reportRootTimingBlock(*this, root_eval_index, root_timing_presolve,
+                        root_timing_setup, rt_base);
+  if (this->terminate()) {
+    modelstatus_ = this->terminationStatus();
+    return false;
+  }
+  if (profiling_->mip_ && !submip)
+    highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+                 "MIP-Timing: %11.2g - completed evaluate root node\n",
+                 timer_.read());
+  // age 5 times to remove stored but never violated cuts after root
+  // separation
+  profiling_->start(kMipClockPerformAging0);
+  mipdata_->getCutPool().performAging();
+  mipdata_->getCutPool().performAging();
+  mipdata_->getCutPool().performAging();
+  mipdata_->getCutPool().performAging();
+  mipdata_->getCutPool().performAging();
+  profiling_->stop(kMipClockPerformAging0);
+  return true;
+}
+
+// Worker ramp-up policy: begin the parallel ramp (nodeLim 1 -> inf) the
+// first time the deferred-parallelization thresholds arm; until then nodeLim
+// stays inf so the serial phase does full plunges.  Once every worker
+// exists, the per-dive node limit doubles until it exceeds 100, which
+// restores full plunges (nodeLim = inf).  `parallelArmed` is invoked lazily,
+// exactly as the old inline short-circuit did (it latches internally).
+template <typename ArmedFn>
+static void updateWorkerRampUp(HighsInt& nodeLim, const HighsInt num_workers,
+                               const HighsInt max_num_workers,
+                               ArmedFn&& parallelArmed) {
+  if (nodeLim == kHighsIInf && num_workers < max_num_workers &&
+      parallelArmed())
+    nodeLim = 1;
+
+  if (nodeLim != kHighsIInf) {
+    if (num_workers >= max_num_workers) {
+      nodeLim = std::max(HighsInt{20}, 2 * nodeLim);
+    }
+    if (nodeLim > 100) {
+      nodeLim = kHighsIInf;
+    }
+  }
+}
+
+// One dive of worker i, bounded by nodeLim (kHighsIInf = unbounded).
+// Returns true when this worker's plunge loop must stop (suboptimal node,
+// or the dive node limit was reached).  The old `dive` lambda of run().
+bool HighsMipSolver::diveWorker(HighsInt i, HighsInt nodeLim) {
+  HighsMipWorker& worker = mipdata_->workers[i];
+  const int64_t diveNodeLim = nodeLim == kHighsIInf
+                                  ? std::numeric_limits<int64_t>::max()
+                                  : worker.search_ptr_->nnodes + nodeLim;
+  if (!worker.search_ptr_->currentNodePruned()) {
+    if (!mipdata_->parallelLockActive()) profiling_->start(kMipClockTheDive);
+    const HighsSearch::NodeResult search_dive_result =
+        worker.search_ptr_->dive(diveNodeLim);
+    if (!mipdata_->parallelLockActive()) profiling_->stop(kMipClockTheDive);
+    if (search_dive_result == HighsSearch::NodeResult::kSubOptimal) {
+      return true;
+    }
+    worker.search_ptr_->getLocalLeaves()++;
+  }
+  return nodeLim != kHighsIInf && worker.search_ptr_->nnodes >= diveNodeLim;
+}
+
 void HighsMipSolver::run() {
   modelstatus_ = HighsModelStatus::kNotset;
   max_submip_level = std::max(submip_level, max_submip_level);
@@ -214,75 +474,9 @@ void HighsMipSolver::run() {
     mipdata_->subtree_mode_ = (getMaxNumWorkers() > 1) && (ts && std::atoi(ts) != 0);
   }
 
-  // One-time summary of the parallel configuration (before the restart loop).
-  // Raw tuning dump: -V only (HBS_VERBOSE). The default view gets the wrapper's
-  // structured banner instead.
-  if (!submip && std::getenv("HBS_VERBOSE")) {
-    const int nthreads = highs::parallel::num_threads();
-    const char* pb = std::getenv("HIGHS_COMPL_PROBE_BACKGROUND");
-    const bool has_pairs = !model_->bilevel_.pairs.empty() ||
-                           !model_->bilevel_.row_pairs.empty();
-    // The real parallel probe is the background side-probe (default-on for
-    // j>=2); it owns complementarity probing and reports here.
-    const bool probe_par =
-        has_pairs && nthreads > 1 && (pb ? std::atoi(pb) != 0 : true);
-    // PADM portfolio is a wrapper-side root heuristic (LP-LP / complementarity
-    // path); report its intended state from the same signals.
-    const char* pf = std::getenv("HBS_PADM_PORTFOLIO");
-    const bool padm_portfolio =
-        has_pairs && nthreads > 1 && (pf ? std::atoi(pf) != 0 : true);
-    const bool tree_on = getMaxNumWorkers() > 1;
-    std::cout << "[parallel] threads=" << nthreads
-              << "  probing=" << (probe_par ? "on" : "off")
-              << "  padm-portfolio=" << (padm_portfolio ? "on" : "off")
-              << "  tree-search=" << (tree_on ? "on" : "off");
-    if (tree_on)
-      std::cout << " (" << (mipdata_->subtree_mode_ ? "subtree" : "plunge")
-                << ")";
-    std::cout << '\n';
-
-    // Full effective configuration (env value with trailing '*' if overridden,
-    // else the default). One place to see every tuning flag for a run.
-    auto ev = [](const char* n, const char* def) -> std::string {
-      const char* v = std::getenv(n);
-      return v ? std::string(v) + "*" : std::string(def);
-    };
-    std::cout << "[config] max-workers=" << getMaxNumWorkers()
-              << " (HBS_TREE_WORKERS=" << ev("HBS_TREE_WORKERS", "j+1")
-              << ")  subtree=" << ev("HBS_TREE_SUBTREE", "0") << "\n";
-    std::cout << "[config] defer-secs=" << ev("HBS_PARALLEL_START_SECS", "2.0")
-              << " defer-nodes=" << ev("HBS_PARALLEL_START_NODES", "5000")
-              << "  plunge=" << ev("HBS_PLUNGE", "adaptive")
-              << " subtree-plunge=" << ev("HBS_TREE_PLUNGE", "100") << "\n";
-    std::cout << "[config] cut-detector window=" << ev("HBS_CUTUSE_WINDOW", "50")
-              << " minfrac=" << ev("HBS_CUTUSE_MINFRAC", "0.15") << "\n";
-    std::cout << "[config] cuts compl=" << options_mip_->mip_complementarity_cuts
-              << " root=" << options_mip_->mip_complementarity_root_cuts
-              << " node=" << options_mip_->mip_complementarity_node_cuts
-              << " branch-rule="
-              << options_mip_->mip_complementarity_branching_rule
-              << " freq=" << options_mip_->mip_complementarity_cut_frequency
-              << " globalize=" << ev("HIGHS_COMPL_GLOBALIZE", "2")
-              << " redcost=" << ev("HIGHS_COMPL_REDCOST", "3") << "\n";
-    std::cout << "[config] probe-bg="
-              << ev("HIGHS_COMPL_PROBE_BACKGROUND", "auto")
-              << " padm-portfolio=" << ev("HBS_PADM_PORTFOLIO", "auto")
-              << " presolve=" << ev("HBS_PRESOLVE", "on") << "\n";
-    if (!orig_model_->bilevel_.sd_template.links.empty())
-      std::cout << "[config] sd node=" << ev("HIGHS_SD_PROJ_NODE", "1")
-                << " dryout=" << ev("HIGHS_SD_DRYOUT", "12")
-                << " refine=" << ev("HIGHS_SD_REFINE", "1")
-                << " k=" << ev("HIGHS_SD_REFINE_K", "32")
-                << " refine-budget-ms=" << ev("HIGHS_SD_REFINE_BUDGET_MS", "1000")
-                << " refine-max-lps=" << ev("HIGHS_SD_REFINE_MAX_LPS", "16")
-                << " col-ch=" << ev("HIGHS_SD_COL_CHANNEL", "1")
-                << " pair-ch=" << ev("HIGHS_SD_PAIR_CHANNEL", "1")
-                << " obbt-push=" << ev("HIGHS_SD_OBBT_PUSH", "1")
-                << " bg=" << ev("HIGHS_SD_REFINE_BG", "1") << "(max "
-                << ev("HIGHS_SD_REFINE_BG_MAX", "32") << ")"
-                << " local-obbt=" << ev("HIGHS_SD_LOCAL_OBBT", "0")
-                << " compl-cands=" << ev("HIGHS_SD_COMPL_CANDS", "0") << "\n";
-  }
+  // One-time summary of the parallel configuration (before the restart
+  // loop); -V only (see reportRunBanner).
+  reportRunBanner();
 
   // Index of the current root evaluation: 0 for the initial root, then
   // incremented on every restart (the root is re-evaluated per restart).
@@ -290,128 +484,13 @@ void HighsMipSolver::run() {
 
 restart:
   if (modelstatus_ == HighsModelStatus::kNotset) {
-    // Check limits have not been reached before evaluating root node
-    if (mipdata_->checkLimits()) {
+    // Root evaluation (initial root and every restart), including the
+    // [root-timing] diagnostic; see runRootRestartPhase.
+    if (!runRootRestartPhase(master_worker, root_eval_index,
+                             root_timing_presolve, root_timing_setup)) {
       cleanupSolve();
       return;
     }
-    // --- [root-timing] snapshot (start of the root phase) ---
-    // Taken before the AfterSetup external-solution query because the root
-    // heuristics (the user-solution callback) may fire at that origin.
-    const double rt_lp0 = mipdata_->root_lp_time_;
-    const double rt_sep0 = mipdata_->root_sep_time_;
-    const double rt_rc0 = mipdata_->compl_redcost_time_;
-    const double rt_pr0 = mipdata_->root_probe_time_;
-    const double rt_heur0 = mipdata_->user_solution_cb_time_;
-    const double rt_t0 = timer_.read();
-    // Possibly query existence of an external solution
-    if (!submip)
-      mipdata_->queryExternalSolution(
-          solution_objective_, kExternalMipSolutionQueryOriginAfterSetup);
-
-    // Apply the trivial heuristics
-    profiling_->start(kMipClockTrivialHeuristics);
-    HighsModelStatus returned_model_status = mipdata_->trivialHeuristics();
-    profiling_->stop(kMipClockTrivialHeuristics);
-    if (modelstatus_ == HighsModelStatus::kNotset &&
-        returned_model_status == HighsModelStatus::kInfeasible) {
-      // trivialHeuristics can spot trivial infeasibility, so act on it
-      modelstatus_ = returned_model_status;
-      cleanupSolve();
-      return;
-    }
-    // Apply the feasibility jump heuristic (if enabled)
-    if (options_mip_->mip_heuristic_run_feasibility_jump) {
-      profiling_->start(kMipClockFeasibilityJump);
-      HighsModelStatus returned_model_status = mipdata_->feasibilityJump();
-      profiling_->stop(kMipClockFeasibilityJump);
-      if (modelstatus_ == HighsModelStatus::kNotset &&
-          returned_model_status == HighsModelStatus::kInfeasible) {
-        // feasibilityJump can spot trivial infeasibility, so act on it
-        modelstatus_ = returned_model_status;
-        cleanupSolve();
-        return;
-      }
-    }
-    // End of pre-root-node heuristics
-    if (profiling_->mip_ && !submip)
-      highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
-                   "MIP-Timing: %11.2g - starting evaluate root node\n",
-                   timer_.read());
-    profiling_->start(kMipClockEvaluateRootNode);
-    // Explicit root-eval window for separators: mipdata_->num_nodes is only
-    // flushed AFTER a plunge completes, so "num_nodes == 0" stays true for
-    // every node of the first plunge -- separators that key root vs node
-    // decisions (or persistent state, like the provisional SD cuts) on it
-    // would misclassify those calls.  Restarts happen inside this window.
-    mipdata_->root_eval_active_ = true;
-    mipdata_->evaluateRootNode(master_worker);
-    mipdata_->root_eval_active_ = false;
-    profiling_->stop(kMipClockEvaluateRootNode);
-    // --- [root-timing] block (per root evaluation) --- diagnostic, -V only.
-    if (!submip && std::getenv("HBS_VERBOSE")) {
-      const double rt_total = timer_.read() - rt_t0;
-      // evaluateRootLp time includes the compl redcost/probe calls made within
-      // it; subtract them so root-lp shows the pure LP-solve+propagation time.
-      const double rt_lp_phase = mipdata_->root_lp_time_ - rt_lp0;
-      const double rt_sep = mipdata_->root_sep_time_ - rt_sep0;
-      const double rt_rc = mipdata_->compl_redcost_time_ - rt_rc0;
-      const double rt_pr = mipdata_->root_probe_time_ - rt_pr0;
-      const double rt_lp = std::max(0.0, rt_lp_phase - rt_rc - rt_pr);
-      // The root heuristics (PADM + greedy) run inside the user-solution
-      // callback, which the fork invokes during root evaluation; time them
-      // there and break them out here.
-      const double rt_heur = mipdata_->user_solution_cb_time_ - rt_heur0;
-      // "other" = trivial/feasibility-jump + root heuristics + propagation +
-      // misc, i.e. the residual after the accounted sub-steps. Clamped: the
-      // buckets approximate a partition of the root-phase wall time.
-      const double rt_other = std::max(
-          0.0, rt_total - rt_lp - rt_sep - rt_rc - rt_pr - rt_heur);
-      // Single per-restart entry, printed as a two-column table rounded to 4
-      // decimals. presolve/setup are one-time (shown only on the initial root).
-      const std::ios_base::fmtflags _f = std::cout.flags();
-      const std::streamsize _p = std::cout.precision();
-      auto row = [](const char* name, double v) {
-        std::cout << "  " << std::left << std::setw(14) << name << std::right
-                  << std::setw(10) << v << '\n';
-      };
-      std::cout << "[root-timing] restart=" << root_eval_index << '\n';
-      std::cout << std::fixed << std::setprecision(4);
-      std::cout << "  " << std::left << std::setw(14) << "component"
-                << std::right << std::setw(10) << "time(s)" << '\n';
-      if (root_eval_index == 0) {
-        row("presolve", root_timing_presolve);
-        row("setup", root_timing_setup);
-      }
-      row("root-lp", rt_lp);
-      row("separation", rt_sep);
-      row("compl-redcost", rt_rc);
-      row("compl-probe", rt_pr);
-      row("heuristics", rt_heur);
-      row("other", rt_other);
-      row("root(total)", rt_total);
-      std::cout.flags(_f);
-      std::cout.precision(_p);
-      ++root_eval_index;
-    }
-    if (this->terminate()) {
-      modelstatus_ = this->terminationStatus();
-      cleanupSolve();
-      return;
-    }
-    if (profiling_->mip_ && !submip)
-      highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
-                   "MIP-Timing: %11.2g - completed evaluate root node\n",
-                   timer_.read());
-    // age 5 times to remove stored but never violated cuts after root
-    // separation
-    profiling_->start(kMipClockPerformAging0);
-    mipdata_->getCutPool().performAging();
-    mipdata_->getCutPool().performAging();
-    mipdata_->getCutPool().performAging();
-    mipdata_->getCutPool().performAging();
-    mipdata_->getCutPool().performAging();
-    profiling_->stop(kMipClockPerformAging0);
   }
   if (mipdata_->nodequeue.empty() || mipdata_->checkLimits()) {
     cleanupSolve();
@@ -1130,23 +1209,8 @@ restart:
     return worker.getGlobalDomain().infeasible();
   };
 
-  auto dive = [&](HighsInt i, HighsInt nodeLim) -> bool {
-    HighsMipWorker& worker = mipdata_->workers[i];
-    const int64_t diveNodeLim = nodeLim == kHighsIInf
-                                    ? std::numeric_limits<int64_t>::max()
-                                    : worker.search_ptr_->nnodes + nodeLim;
-    if (!worker.search_ptr_->currentNodePruned()) {
-      if (!mipdata_->parallelLockActive()) profiling_->start(kMipClockTheDive);
-      const HighsSearch::NodeResult search_dive_result =
-          worker.search_ptr_->dive(diveNodeLim);
-      if (!mipdata_->parallelLockActive()) profiling_->stop(kMipClockTheDive);
-      if (search_dive_result == HighsSearch::NodeResult::kSubOptimal) {
-        return true;
-      }
-      worker.search_ptr_->getLocalLeaves()++;
-    }
-    return nodeLim != kHighsIInf && worker.search_ptr_->nnodes >= diveNodeLim;
-  };
+  // The dive itself lives in the named private method diveWorker (the old
+  // `dive` lambda).
 
   auto processNodes = [&](const std::vector<HighsInt>& indices,
                           std::vector<RestartVote>& restarts,
@@ -1192,7 +1256,7 @@ restart:
         }
         considerHeuristics = false;
         if (worker.getGlobalDomain().infeasible()) break;
-        if (dive(i, nodeLim)) break;
+        if (diveWorker(i, nodeLim)) break;
         if (worker.search_ptr_->checkLimits(
                 worker.search_ptr_->getLocalNodes())) {
           break;
@@ -1323,19 +1387,8 @@ restart:
     }
     if (limit_reached) break;
 
-    // Begin the parallel ramp (nodeLim 1->inf) the first time we arm; until then
-    // nodeLim stays inf so the serial phase does full plunges.
-    if (nodeLim == kHighsIInf && num_workers < max_num_workers && parallelArmed())
-      nodeLim = 1;
-
-    if (nodeLim != kHighsIInf) {
-      if (num_workers >= max_num_workers) {
-        nodeLim = std::max(HighsInt{20}, 2 * nodeLim);
-      }
-      if (nodeLim > 100) {
-        nodeLim = kHighsIInf;
-      }
-    }
+    // Worker ramp-up policy (nodeLim arming/doubling); see updateWorkerRampUp.
+    updateWorkerRampUp(nodeLim, num_workers, max_num_workers, parallelArmed);
 
     // Process nodes (separation / heuristics / dives). Plunge length = barrier
     // interval: subtree mode uses long plunges; otherwise short plunges (15)
