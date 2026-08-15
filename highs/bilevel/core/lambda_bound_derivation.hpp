@@ -41,6 +41,7 @@
 
 #include <bilevel/data/highs_model_ops.hpp>
 #include <bilevel/data/instance_data.hpp>
+#include <bilevel/data/ll_row_view.hpp>
 
 namespace highs::bilevel
 {
@@ -85,50 +86,47 @@ namespace highs::bilevel
           if (data.dl.index(p) < data.num_primal_vars)
             dl[data.dl.index(p)] = data.dl.value(p);
 
+        // Per-row D/C entries + dense rhs via the shared LL row view.
+        const ::highs::bilevel::util::LLRowView view =
+          ::highs::bilevel::util::build_ll_row_view(data);
+        const std::vector<Real>& rhs = view.rhs;
+
         // Per-row follower entries, and per-column the number of rows in which
         // it appears with a NEGATIVE coefficient (the forcing-step guard).
         std::vector<Count> row_nnz(n, 0);
         std::vector<Index> row_col(n, Index(-1));
         std::vector<Real>  row_coeff(n, Real(0));
         std::vector<Count> col_neg(data.num_primal_vars, 0);
-        for (Count p = 0; p < data.D.num_nonzeros(); ++p)
-          {
-            const Index r = data.D.row(p) - ul;
-            if (r < 0 || r >= n) continue;
-            const Index c = data.D.col(p);
-            const Real  v = data.D.value(p);
-            ++row_nnz[r];
-            row_col[r]   = c;
-            row_coeff[r] = v;
-            if (c >= 0 && c < data.num_primal_vars && v < -eps) ++col_neg[c];
-          }
+        for (Index r = 0; r < n; ++r)
+          for (const auto& e : view.D[r])
+            {
+              const Index c = e.first;
+              const Real  v = e.second;
+              ++row_nnz[r];
+              row_col[r]   = c;
+              row_coeff[r] = v;
+              if (c >= 0 && c < data.num_primal_vars && v < -eps) ++col_neg[c];
+            }
 
-        // Per-row rhs, and the worst case of the leader term C_r . x over the
-        // leader BOX (max, since we need b_r - C_r.x >= 0 to hold everywhere).
-        std::vector<Real> rhs(n, Real(0));
-        for (Count p = 0; p < data.b.num_nonzeros(); ++p)
-          {
-            const Index r = data.b.index(p) - ul;
-            if (r >= 0 && r < n) rhs[r] = data.b.value(p);
-          }
+        // The worst case of the leader term C_r . x over the leader BOX
+        // (max, since we need b_r - C_r.x >= 0 to hold everywhere).
         std::vector<Real> cx_max(n, Real(0));
         std::vector<char> has_C(n, 0);
         bool cx_unbounded_any = false;
         std::vector<char> cx_unbounded(n, 0);
-        for (Count p = 0; p < data.C.num_nonzeros(); ++p)
-          {
-            const Index r = data.C.row(p) - ul;
-            if (r < 0 || r >= n) continue;
-            has_C[r] = 1;
-            const Index c = data.C.col(p);
-            const Real  v = data.C.value(p);
-            const Real  lo = data.primal_vars.lb(c);
-            const Real  hi = data.primal_vars.ub(c);
-            const Real  contrib = std::max(v * lo, v * hi);
-            if (!(contrib < ::highs::bilevel::util::hgs_infinity()))
-              { cx_unbounded[r] = 1; cx_unbounded_any = true; continue; }
-            cx_max[r] += contrib;
-          }
+        for (Index r = 0; r < n; ++r)
+          for (const auto& e : view.C[r])
+            {
+              has_C[r] = 1;
+              const Index c = e.first;
+              const Real  v = e.second;
+              const Real  lo = data.primal_vars.lb(c);
+              const Real  hi = data.primal_vars.ub(c);
+              const Real  contrib = std::max(v * lo, v * hi);
+              if (!(contrib < ::highs::bilevel::util::hgs_infinity()))
+                { cx_unbounded[r] = 1; cx_unbounded_any = true; continue; }
+              cx_max[r] += contrib;
+            }
         (void) cx_unbounded_any;
 
         // Which follower columns own an lb dual, and with what lb. The

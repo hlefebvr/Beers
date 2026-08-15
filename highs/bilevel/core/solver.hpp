@@ -96,19 +96,88 @@ namespace highs::bilevel
         std::vector<std::pair<std::string, Real>> prep_phases;
         prep_phases.emplace_back("instance load",
                                  problem_.construction_time());
-        auto phase_start = std::chrono::system_clock::now();
-        auto stamp_phase = [&](const char* label) {
-          const auto now = std::chrono::system_clock::now();
-          prep_phases.emplace_back(
-              label,
-              Real(std::chrono::duration<double>(now - phase_start).count()));
-          phase_start = now;
-        };
+        phase_start_ = std::chrono::system_clock::now();
 
         // The configuration banner is NOT printed here: the app prints it
         // (print_config_banner is static) before constructing the Problem,
         // so the log shows signs of life during a long instance load.
 
+        setup_model(options, prep_phases);       // build + reports  ("reformulation")
+        configure_cuts(options, prep_phases);    // SD/VI/strategy   ("cut setup", "strategy-value root cuts")
+        setup_heuristics(options, prep_phases);  // PADM/greedy      ("heuristic setup")
+
+        // Publish the collected preparation times onto the B&B model (the
+        // total is re-measured from time_start_ so the report figure also
+        // covers whatever fell between the stamps).
+        const Real prep_total =
+          problem_.construction_time() +
+          Real(std::chrono::duration<double>(std::chrono::system_clock::now()
+                                             - time_start_).count());
+        problem_.publish_prep_time(prep_total, std::move(prep_phases));
+
+        run_native_bnb(options, prep_total);
+
+        time_end_    = std::chrono::system_clock::now();
+        total_time_  = time_end_ - time_start_;
+        solution_time_ = total_time_;
+      }
+
+    private:
+
+      // ------------------------------------------------------------------
+      // -R / lazy-SD precedence -- the SINGLE source of truth shared by
+      // solve()'s branch selection and print_config_banner's display (the
+      // two used to be hand-synced copies).  HBS_SD_EXACT outranks both,
+      // but its certificate is per-instance runtime state
+      // (problem_.sd_exact_mode(), decided after the banner prints), so it
+      // stays a Problem query at the use sites; everything an options/env
+      // read can decide lives here.
+      // ------------------------------------------------------------------
+      struct SdPrecedence
+      {
+        bool vis_on;       //< -R requested (add_initial_vis)
+        int  lazy_mode;    //< HBS_LAZY_SD mode value (default 1)
+        bool lazy_env_on;  //< lazy_mode != 0
+        bool lazy_active;  //< lazy separator actually runs: env on AND not
+                           //  superseded by -R's static block
+      };
+
+      static SdPrecedence
+      resolve_sd_precedence(const Options& options)
+      {
+        SdPrecedence p;
+        p.vis_on = options.add_initial_vis();
+        // Mode knob; non-numeric values (e.g. "on") keep the default instead
+        // of atoi'ing to 0 and silently disabling a default-on feature.
+        p.lazy_mode =
+            ::highs::bilevel::util::hbs_env_int("HBS_LAZY_SD", 1);
+        p.lazy_env_on = p.lazy_mode != 0;
+        p.lazy_active = p.lazy_env_on && !p.vis_on;  // -R supersedes lazy SD
+        return p;
+      }
+
+      // ------------------------------------------------------------------
+      // solve() phases, in call order.  Purely mechanical split of the
+      // former monolithic body; each phase closes with a stamp_phase call
+      // naming the prep-timing sub-line it accounts for.
+      // ------------------------------------------------------------------
+
+      void
+      stamp_phase(std::vector<std::pair<std::string, Real>>& prep_phases,
+                  const char* label)
+      {
+        const auto now = std::chrono::system_clock::now();
+        prep_phases.emplace_back(
+            label,
+            Real(std::chrono::duration<double>(now - phase_start_).count()));
+        phase_start_ = now;
+      }
+
+      // Phase 1: KKT build + presolve/structure reports + Slater bounds.
+      void
+      setup_model(const Options& options,
+                  std::vector<std::pair<std::string, Real>>& prep_phases)
+      {
         // Build the LP model: HPR + dual lower level
         problem_.build_model();
         // Register complementarity conditions (column- and row-based) with
@@ -127,7 +196,7 @@ namespace highs::bilevel
 
         // KKT build + UL/LL presolve + complementarity registration +
         // thread-scheduler setup.
-        stamp_phase("reformulation");
+        stamp_phase(prep_phases, "reformulation");
 
         // Pre-solve structure info: per-level dimensions + variable types (as
         // relaxed in the solved reformulation), then leader<->follower coupling
@@ -162,11 +231,15 @@ namespace highs::bilevel
                                                  s == "row",
                                                  options.threads());
           }
+      }
 
-        // Mode knob; non-numeric values (e.g. "on") keep the default instead
-        // of atoi'ing to 0 and silently disabling a default-on feature.
-        const int lz_mode =
-            ::highs::bilevel::util::hbs_env_int("HBS_LAZY_SD", 1);
+      // Phase 2: -R / lazy-SD / SD-exact cut configuration + strategy-value
+      // root cuts.
+      void
+      configure_cuts(const Options& options,
+                     std::vector<std::pair<std::string, Real>>& prep_phases)
+      {
+        const SdPrecedence sd = resolve_sd_precedence(options);
 
         // Optionally strengthen the LP relaxation with a linearized SD cut
         // and initial McCormick overestimators.
@@ -174,11 +247,11 @@ namespace highs::bilevel
         // Skipped when HBS_SD_EXACT fired: the exact persistent row already
         // supersedes -R, and combining them produced a wrong Infeasible
         // verdict.  (rationale + measurements: docs/sd_lazy_modes.md)
-        if (options.add_initial_vis() && problem_.sd_exact_mode())
+        if (sd.vis_on && problem_.sd_exact_mode())
           std::cout << "\n-R (add_initial_vis) skipped: HBS_SD_EXACT's "
                        "persistent row already supersedes it, and combining "
                        "them produced a wrong Infeasible verdict when tried.\n";
-        else if (options.add_initial_vis())
+        else if (sd.vis_on)
           {
             // HBS_R_BOXBOUNDS builds every overestimator from committed
             // column bounds, so no bound LP is solved and the separation
@@ -245,7 +318,7 @@ namespace highs::bilevel
         // leaves, and running BOTH once produced a wrong "proven optimal"
         // bound -- do not combine them.
         // (rationale + measurements: docs/sd_lazy_modes.md)
-        else if (!problem_.sd_exact_mode() && lz_mode != 0)
+        else if (!problem_.sd_exact_mode() && sd.lazy_env_on)
           {
             // Lazy-SD modes (full catalog, measurements + the mode-6
             // post-mortem: docs/sd_lazy_modes.md):
@@ -260,12 +333,12 @@ namespace highs::bilevel
             //  =5 removed (unmapped baseline); falls through to the default.
             //  =6 z-persistent scaffold: MEASURED DEAD 2026-08-03; kept as a
             //     labelled negative result, not a tuning knob.
-            if (lz_mode == 2)
+            if (sd.lazy_mode == 2)
               problem_.add_root_sd_cuts_kelley();
-            else if (lz_mode == 6)
+            else if (sd.lazy_mode == 6)
               problem_.setup_lazy_sd();
             else
-              problem_.setup_lazy_sd_projected(lz_mode == 3 ? 3 : 4);
+              problem_.setup_lazy_sd_projected(sd.lazy_mode == 3 ? 3 : 4);
             // Root intersection cuts stay OFF by default so the SD separator
             // is measured in isolation; HBS_LAZY_SD_ROOTCUTS=1 re-enables.
             // (rationale: docs/sd_lazy_modes.md)
@@ -285,7 +358,7 @@ namespace highs::bilevel
 
         // Slater dual bounds + initial VIs / lazy-SD / auto-SD-probe setup
         // (whichever of the branches above ran).
-        stamp_phase("cut setup");
+        stamp_phase(prep_phases, "cut setup");
 
         // Strategy-value root cuts: strict structural detection (consensus
         // interdiction), then a Kelley closure of value-function minorants
@@ -301,8 +374,14 @@ namespace highs::bilevel
         // Kelley closure with real LP solves, capped at
         // min(30, max(5, 0.1*TL)) seconds -- the largest single uncounted
         // block before this timing existed.
-        stamp_phase("strategy-value root cuts");
+        stamp_phase(prep_phases, "strategy-value root cuts");
+      }
 
+      // Phase 3: root-heuristic (PADM / greedy / rounding) wiring.
+      void
+      setup_heuristics(const Options& options,
+                       std::vector<std::pair<std::string, Real>>& prep_phases)
+      {
         // Root heuristics (PADM, greedy, LP-point rounding): run after
         // root-node evaluation via the HiGHS user-solution callback,
         // warm-started from the root LP point; the manager injects the best
@@ -322,23 +401,10 @@ namespace highs::bilevel
           padm_opts.node_min_depth  = options.padm_node_min_depth();
           problem_.setup_root_heuristics(padm_opts);
         }
-        stamp_phase("heuristic setup");
-
-        // Publish the collected preparation times onto the B&B model (the
-        // total is re-measured from time_start_ so the report figure also
-        // covers whatever fell between the stamps).
-        const Real prep_total =
-          problem_.construction_time() +
-          Real(std::chrono::duration<double>(std::chrono::system_clock::now()
-                                             - time_start_).count());
-        problem_.publish_prep_time(prep_total, std::move(prep_phases));
-
-        run_native_bnb(options, prep_total);
-
-        time_end_    = std::chrono::system_clock::now();
-        total_time_  = time_end_ - time_start_;
-        solution_time_ = total_time_;
+        stamp_phase(prep_phases, "heuristic setup");
       }
+
+    public:
 
       // ---- Result accessors (embedding API) ----
 
@@ -440,11 +506,12 @@ namespace highs::bilevel
                 : "off");
         // -R and the lazy SD separator are MUTUALLY EXCLUSIVE branches in
         // solve().  The banner prints before the branch is chosen, so it
-        // must reproduce the same precedence here rather than echo the env
-        // state.  (history: docs/solver_options.md)
-        const bool vis_on = options.add_initial_vis();
-        const bool sd_env = env_on("HBS_LAZY_SD", true);
-        const bool sd_on  = sd_env && !vis_on;   // -R supersedes the lazy path
+        // shares solve()'s precedence via resolve_sd_precedence rather than
+        // echoing the env state.  (history: docs/solver_options.md)
+        const SdPrecedence sd = resolve_sd_precedence(options);
+        const bool vis_on = sd.vis_on;
+        const bool sd_env = sd.lazy_env_on;
+        const bool sd_on  = sd.lazy_active;      // -R supersedes the lazy path
         row("Strong duality",
             !sd_env  ? "off"
             : vis_on ? "off (superseded by -R's static block)"
@@ -696,6 +763,7 @@ namespace highs::bilevel
       RealVector   best_solution_;
 
       TimePoint    time_start_;
+      TimePoint    phase_start_;  //< rolling start of the current prep phase
       TimePoint    time_end_;
       TimeDuration total_time_;
       TimeDuration solution_time_;

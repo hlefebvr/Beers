@@ -6279,6 +6279,266 @@ HPresolve::Result HPresolve::fastPresolveLoop(
   return Result::kOk;
 }
 
+// --- C2 scratch fixpoint FBBT ----------------------------------------------
+// Local (never committed) bound arrays over ALL non-deleted columns,
+// members included, seeded from the committed hard bounds, plus per-row
+// activity bounds from the scratch bounds.  impliedRowBounds is NOT used
+// for this pass: it tracks committed/implied state and by design carries
+// nothing for members.
+void HPresolve::complScratchFbbt(ComplScratchBounds& scratch) {
+  const HighsInt fbbtRounds = complFbbtRounds();
+  if (fbbtRounds > 0 && !complFbbtDried) {
+    // Per-call work limit: the pass visits each nonzero once per activity
+    // pass (K + 1 of them) and once per tighten round (K), so huge models
+    // skip it and keep the cheap one-level certificates.
+    const double estWork = (2.0 * fbbtRounds + 1.0) * (double)numNonzeros();
+    if (estWork > complFbbtBudget()) {
+      ++complTiming.fbbtSkipped;
+    } else {
+      const double fbbtStart = complTiming.enabled ? complTiming.now() : 0.0;
+      scratch.valid = true;
+      scratch.lb = model->col_lower_;
+      scratch.ub = model->col_upper_;
+      scratch.actLo.resize(model->num_row_);
+      scratch.actHi.resize(model->num_row_);
+      scratch.nInfLo.resize(model->num_row_);
+      scratch.nInfHi.resize(model->num_row_);
+
+      auto computeScratchActivities = [&]() {
+        for (HighsInt row = 0; row < model->num_row_; ++row) {
+          if (rowDeleted[row]) continue;
+          double lo = 0.0, hi = 0.0;
+          HighsInt nInfLo = 0, nInfHi = 0;
+          for (const HighsSliceNonzero& nz : getRowVector(row)) {
+            const double val = nz.value();
+            const double lb = scratch.lb[nz.index()];
+            const double ub = scratch.ub[nz.index()];
+            if (val > 0) {
+              if (ub == kHighsInf)
+                ++nInfHi;
+              else
+                hi += val * ub;
+              if (lb == -kHighsInf)
+                ++nInfLo;
+              else
+                lo += val * lb;
+            } else {
+              if (lb == -kHighsInf)
+                ++nInfHi;
+              else
+                hi += val * lb;
+              if (ub == kHighsInf)
+                ++nInfLo;
+              else
+                lo += val * ub;
+            }
+          }
+          scratch.actLo[row] = lo;
+          scratch.actHi[row] = hi;
+          scratch.nInfLo[row] = nInfLo;
+          scratch.nInfHi[row] = nInfHi;
+        }
+      };
+
+      for (HighsInt round = 0; round < fbbtRounds; ++round) {
+        ++complTiming.fbbtRounds;
+        computeScratchActivities();
+        for (HighsInt row = 0; row < model->num_row_; ++row) {
+          if (rowDeleted[row]) continue;
+          const double rl = model->row_lower_[row];
+          const double ru = model->row_upper_[row];
+          if (rl == -kHighsInf && ru == kHighsInf) continue;
+          for (const HighsSliceNonzero& nz : getRowVector(row)) {
+            const HighsInt col = nz.index();
+            const double val = nz.value();
+            // The column's own contribution to each activity side, from its
+            // CURRENT scratch bounds.  The stored activities are from the
+            // round start (bounds are tightened in place), which keeps the
+            // residuals conservative: a stale activity over-covers, and a
+            // bound that is infinite now was infinite at the round start
+            // (bounds only shrink), so the n_inf accounting below never
+            // under-counts the remaining infinite contributors.
+            double cHi, cLo;
+            bool cHiInf, cLoInf;
+            if (val > 0) {
+              cHiInf = scratch.ub[col] == kHighsInf;
+              cHi = cHiInf ? 0.0 : val * scratch.ub[col];
+              cLoInf = scratch.lb[col] == -kHighsInf;
+              cLo = cLoInf ? 0.0 : val * scratch.lb[col];
+            } else {
+              cHiInf = scratch.lb[col] == -kHighsInf;
+              cHi = cHiInf ? 0.0 : val * scratch.lb[col];
+              cLoInf = scratch.ub[col] == kHighsInf;
+              cLo = cLoInf ? 0.0 : val * scratch.ub[col];
+            }
+            // Residual activity of the OTHER columns: finite only when no
+            // other contributor is infinite.
+            const double resMax = scratch.nInfHi[row] == 0
+                                      ? scratch.actHi[row] - cHi
+                                  : (scratch.nInfHi[row] == 1 && cHiInf)
+                                      ? scratch.actHi[row]
+                                      : kHighsInf;
+            const double resMin = scratch.nInfLo[row] == 0
+                                      ? scratch.actLo[row] - cLo
+                                  : (scratch.nInfLo[row] == 1 && cLoInf)
+                                      ? scratch.actLo[row]
+                                      : -kHighsInf;
+            if (ru != kHighsInf && resMin != -kHighsInf) {
+              const double bound = (ru - resMin) / val;
+              if (val > 0) {
+                double newUb = bound;
+                if (model->integrality_[col] != HighsVarType::kContinuous)
+                  newUb = std::floor(newUb + primal_feastol);
+                scratch.ub[col] = std::min(scratch.ub[col], newUb);
+              } else {
+                double newLb = bound;
+                if (model->integrality_[col] != HighsVarType::kContinuous)
+                  newLb = std::ceil(newLb - primal_feastol);
+                scratch.lb[col] = std::max(scratch.lb[col], newLb);
+              }
+            }
+            if (rl != -kHighsInf && resMax != kHighsInf) {
+              const double bound = (rl - resMax) / val;
+              if (val > 0) {
+                double newLb = bound;
+                if (model->integrality_[col] != HighsVarType::kContinuous)
+                  newLb = std::ceil(newLb - primal_feastol);
+                scratch.lb[col] = std::max(scratch.lb[col], newLb);
+              } else {
+                double newUb = bound;
+                if (model->integrality_[col] != HighsVarType::kContinuous)
+                  newUb = std::floor(newUb + primal_feastol);
+                scratch.ub[col] = std::min(scratch.ub[col], newUb);
+              }
+            }
+            // Crossed scratch bounds (empty box) are left as they are: they
+            // mean the feasible set is empty, every certificate below is
+            // vacuously sound, and the resulting commits reach the existing
+            // infeasibility detection inside changeColUpper -- no new commit
+            // path is introduced here.
+          }
+        }
+      }
+      // Final activity recompute so the row-pair tests below see activities
+      // of the fully tightened scratch bounds.
+      computeScratchActivities();
+      if (complTiming.enabled)
+        complTiming.fbbt += complTiming.now() - fbbtStart;
+    }
+  }
+}
+
+// Live row scale (max abs coefficient of the row's CURRENT nonzero set),
+// needed to margin the certificates the same way HighsDomain::
+// propagateComplementarity margins its node-level row-pair certificates
+// (docs/propagation_hardening.md item 1).  Recomputed here because presolve
+// rewrites rows as it runs.  Caching per row (in the caller-owned
+// rowScaleCache) is safe within one tighten call: every fixing committed
+// there is bound-only, so a surviving row keeps its coefficients, and
+// deleted rows are skipped by the rowDeleted checks at every call site
+// before this helper is consulted.  Returns the margin
+// eps * max(1, 10 * row_scale).
+double HPresolve::complCertMargin(
+    HighsInt row, std::unordered_map<HighsInt, double>& rowScaleCache) const {
+  double scale;
+  auto it = rowScaleCache.find(row);
+  if (it != rowScaleCache.end()) {
+    scale = it->second;
+  } else {
+    double maxabsval = 0.0;
+    for (const HighsSliceNonzero& nz : getRowVector(row))
+      maxabsval = std::max(maxabsval, std::abs(nz.value()));
+    scale = std::max(1.0, maxabsval);
+    rowScaleCache.emplace(row, scale);
+  }
+  return primal_feastol * std::max(1.0, 10.0 * scale);
+}
+
+// Fresh implied bounds of a column from the rows it appears in, using only
+// committed hard bounds of the other columns (Orig variants).  When the
+// scratch pass ran, lb/ub are additionally seeded from the scratch bounds
+// (clamped with the live hard bounds, which commits made during the
+// pair-rule fixpoint may have tightened further); lbHard/ubHard carry the
+// scratch-free (pre-C2) certificate alongside, so callers can attribute a
+// firing to the scratch pass for the dry-out latch.
+//
+// NOTE on the scratch floor (`lb = max(lb, scratch.lb[col])` below): it is
+// deliberately left UNMARGINED -- a real, open gap, not an oversight.
+// scratch.lb/ub are the result of multi-round chained propagation through
+// DIFFERENT rows, a recurrence with no fixpoint and no defensible per-round
+// error bound.  Everything else in complementarityBoundTighten reads a
+// SINGLE row's activity or one-hop residual, the amplification model already
+// validated at the node level, and is margined below.
+// (measured amplification: docs/propagation_hardening.md)
+void HPresolve::complFreshImpliedBounds(
+    HighsInt col, const ComplScratchBounds& scratch,
+    std::unordered_map<HighsInt, double>& rowScaleCache, double& lb,
+    double& ub, double& lbHard, double& ubHard) {
+  lb = model->col_lower_[col];
+  ub = model->col_upper_[col];
+  if (scratch.valid) {
+    lb = std::max(lb, scratch.lb[col]);
+    ub = std::min(ub, scratch.ub[col]);
+  }
+  lbHard = model->col_lower_[col];
+  ubHard = model->col_upper_[col];
+  for (HighsInt pos = colhead[col]; pos != -1; pos = Anext[pos]) {
+    const HighsInt row = Arow[pos];
+    const double val = Avalue[pos];
+    if (rowDeleted[row]) continue;
+    const double rowLower = model->row_lower_[row];
+    const double rowUpper = model->row_upper_[row];
+    // Outward margin for this one-hop candidate: the residual sum
+    // amplifies feastol-level errors in the row's OTHER members by their
+    // coefficients (row_scale), and dividing by val amplifies again when
+    // val is small relative to them -- the textbook big-M shape the module
+    // doc's intro warns about. Same margin family as the node-level
+    // certificate (feastol * max(1, 10*row_scale)), scaled by 1/|val|
+    // because this candidate is a per-column bound rather than a row
+    // activity.
+    const double margin = complCertMargin(row, rowScaleCache) / std::fabs(val);
+    if (val > 0) {
+      if (rowLower != -kHighsInf) {
+        const double resMax =
+            impliedRowBounds.getResidualSumUpperOrig(row, col, val);
+        if (resMax < kHighsInf) {
+          const double cand = (rowLower - resMax) / val - margin;
+          lb = std::max(lb, cand);
+          lbHard = std::max(lbHard, cand);
+        }
+      }
+      if (rowUpper != kHighsInf) {
+        const double resMin =
+            impliedRowBounds.getResidualSumLowerOrig(row, col, val);
+        if (resMin > -kHighsInf) {
+          const double cand = (rowUpper - resMin) / val + margin;
+          ub = std::min(ub, cand);
+          ubHard = std::min(ubHard, cand);
+        }
+      }
+    } else {
+      if (rowUpper != kHighsInf) {
+        const double resMin =
+            impliedRowBounds.getResidualSumLowerOrig(row, col, val);
+        if (resMin > -kHighsInf) {
+          const double cand = (rowUpper - resMin) / val - margin;
+          lb = std::max(lb, cand);
+          lbHard = std::max(lbHard, cand);
+        }
+      }
+      if (rowLower != -kHighsInf) {
+        const double resMax =
+            impliedRowBounds.getResidualSumUpperOrig(row, col, val);
+        if (resMax < kHighsInf) {
+          const double cand = (rowLower - resMax) / val + margin;
+          ub = std::min(ub, cand);
+          ubHard = std::min(ubHard, cand);
+        }
+      }
+    }
+  }
+}
+
 HPresolve::Result HPresolve::complementarityBoundTighten(
     HighsPostsolveStack& postsolve_stack) {
   // Accumulate this call's wall time on every return path.
@@ -6323,171 +6583,19 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
   // re-enters this function (recomputing scratch) while progress is made.
   // (history + motivating instances: docs/ll_presolve_spec.md)
 
-  // --- C2 scratch fixpoint FBBT --------------------------------------------
-  // Local (never committed) bound arrays over ALL non-deleted columns,
-  // members included, seeded from the committed hard bounds, plus per-row
-  // activity bounds from the scratch bounds.  impliedRowBounds is NOT used
-  // for this pass: it tracks committed/implied state and by design carries
-  // nothing for members.
-  const HighsInt fbbtRounds = complFbbtRounds();
-  bool scratchValid = false;
-  std::vector<double> scratchLb, scratchUb;
-  // Finite-part activity sums per row and the number of infinite
-  // contributors per side (standard n_inf trick, so a column whose own
-  // contribution is the only infinite one still gets a finite residual and a
-  // single infinite bound does not poison the whole row).
-  std::vector<double> scratchActLo, scratchActHi;
-  std::vector<HighsInt> scratchNInfLo, scratchNInfHi;
-
-  if (fbbtRounds > 0 && !complFbbtDried) {
-    // Per-call work limit: the pass visits each nonzero once per activity
-    // pass (K + 1 of them) and once per tighten round (K), so huge models
-    // skip it and keep the cheap one-level certificates.
-    const double estWork = (2.0 * fbbtRounds + 1.0) * (double)numNonzeros();
-    if (estWork > complFbbtBudget()) {
-      ++complTiming.fbbtSkipped;
-    } else {
-      const double fbbtStart = complTiming.enabled ? complTiming.now() : 0.0;
-      scratchValid = true;
-      scratchLb = model->col_lower_;
-      scratchUb = model->col_upper_;
-      scratchActLo.resize(model->num_row_);
-      scratchActHi.resize(model->num_row_);
-      scratchNInfLo.resize(model->num_row_);
-      scratchNInfHi.resize(model->num_row_);
-
-      auto computeScratchActivities = [&]() {
-        for (HighsInt row = 0; row < model->num_row_; ++row) {
-          if (rowDeleted[row]) continue;
-          double lo = 0.0, hi = 0.0;
-          HighsInt nInfLo = 0, nInfHi = 0;
-          for (const HighsSliceNonzero& nz : getRowVector(row)) {
-            const double val = nz.value();
-            const double lb = scratchLb[nz.index()];
-            const double ub = scratchUb[nz.index()];
-            if (val > 0) {
-              if (ub == kHighsInf)
-                ++nInfHi;
-              else
-                hi += val * ub;
-              if (lb == -kHighsInf)
-                ++nInfLo;
-              else
-                lo += val * lb;
-            } else {
-              if (lb == -kHighsInf)
-                ++nInfHi;
-              else
-                hi += val * lb;
-              if (ub == kHighsInf)
-                ++nInfLo;
-              else
-                lo += val * ub;
-            }
-          }
-          scratchActLo[row] = lo;
-          scratchActHi[row] = hi;
-          scratchNInfLo[row] = nInfLo;
-          scratchNInfHi[row] = nInfHi;
-        }
-      };
-
-      for (HighsInt round = 0; round < fbbtRounds; ++round) {
-        ++complTiming.fbbtRounds;
-        computeScratchActivities();
-        for (HighsInt row = 0; row < model->num_row_; ++row) {
-          if (rowDeleted[row]) continue;
-          const double rl = model->row_lower_[row];
-          const double ru = model->row_upper_[row];
-          if (rl == -kHighsInf && ru == kHighsInf) continue;
-          for (const HighsSliceNonzero& nz : getRowVector(row)) {
-            const HighsInt col = nz.index();
-            const double val = nz.value();
-            // The column's own contribution to each activity side, from its
-            // CURRENT scratch bounds.  The stored activities are from the
-            // round start (bounds are tightened in place), which keeps the
-            // residuals conservative: a stale activity over-covers, and a
-            // bound that is infinite now was infinite at the round start
-            // (bounds only shrink), so the n_inf accounting below never
-            // under-counts the remaining infinite contributors.
-            double cHi, cLo;
-            bool cHiInf, cLoInf;
-            if (val > 0) {
-              cHiInf = scratchUb[col] == kHighsInf;
-              cHi = cHiInf ? 0.0 : val * scratchUb[col];
-              cLoInf = scratchLb[col] == -kHighsInf;
-              cLo = cLoInf ? 0.0 : val * scratchLb[col];
-            } else {
-              cHiInf = scratchLb[col] == -kHighsInf;
-              cHi = cHiInf ? 0.0 : val * scratchLb[col];
-              cLoInf = scratchUb[col] == kHighsInf;
-              cLo = cLoInf ? 0.0 : val * scratchUb[col];
-            }
-            // Residual activity of the OTHER columns: finite only when no
-            // other contributor is infinite.
-            const double resMax = scratchNInfHi[row] == 0
-                                      ? scratchActHi[row] - cHi
-                                  : (scratchNInfHi[row] == 1 && cHiInf)
-                                      ? scratchActHi[row]
-                                      : kHighsInf;
-            const double resMin = scratchNInfLo[row] == 0
-                                      ? scratchActLo[row] - cLo
-                                  : (scratchNInfLo[row] == 1 && cLoInf)
-                                      ? scratchActLo[row]
-                                      : -kHighsInf;
-            if (ru != kHighsInf && resMin != -kHighsInf) {
-              const double bound = (ru - resMin) / val;
-              if (val > 0) {
-                double newUb = bound;
-                if (model->integrality_[col] != HighsVarType::kContinuous)
-                  newUb = std::floor(newUb + primal_feastol);
-                scratchUb[col] = std::min(scratchUb[col], newUb);
-              } else {
-                double newLb = bound;
-                if (model->integrality_[col] != HighsVarType::kContinuous)
-                  newLb = std::ceil(newLb - primal_feastol);
-                scratchLb[col] = std::max(scratchLb[col], newLb);
-              }
-            }
-            if (rl != -kHighsInf && resMax != kHighsInf) {
-              const double bound = (rl - resMax) / val;
-              if (val > 0) {
-                double newLb = bound;
-                if (model->integrality_[col] != HighsVarType::kContinuous)
-                  newLb = std::ceil(newLb - primal_feastol);
-                scratchLb[col] = std::max(scratchLb[col], newLb);
-              } else {
-                double newUb = bound;
-                if (model->integrality_[col] != HighsVarType::kContinuous)
-                  newUb = std::floor(newUb + primal_feastol);
-                scratchUb[col] = std::min(scratchUb[col], newUb);
-              }
-            }
-            // Crossed scratch bounds (empty box) are left as they are: they
-            // mean the feasible set is empty, every certificate below is
-            // vacuously sound, and the resulting commits reach the existing
-            // infeasibility detection inside changeColUpper -- no new commit
-            // path is introduced here.
-          }
-        }
-      }
-      // Final activity recompute so the row-pair tests below see activities
-      // of the fully tightened scratch bounds.
-      computeScratchActivities();
-      if (complTiming.enabled)
-        complTiming.fbbt += complTiming.now() - fbbtStart;
-    }
-  }
+  // --- C2 scratch fixpoint FBBT (see complScratchFbbt) ---------------------
+  ComplScratchBounds scratch;
+  complScratchFbbt(scratch);
 
   // Scratch activity bounds of a row (whole-row versions for the row-pair
   // tests): finite only when the pass ran and no contributor is infinite.
   auto scratchRowActLo = [&](HighsInt row) {
-    return scratchValid && scratchNInfLo[row] == 0 ? scratchActLo[row]
-                                                   : -kHighsInf;
+    return scratch.valid && scratch.nInfLo[row] == 0 ? scratch.actLo[row]
+                                                     : -kHighsInf;
   };
   auto scratchRowActHi = [&](HighsInt row) {
-    return scratchValid && scratchNInfHi[row] == 0 ? scratchActHi[row]
-                                                   : kHighsInf;
+    return scratch.valid && scratch.nInfHi[row] == 0 ? scratch.actHi[row]
+                                                     : kHighsInf;
   };
 
   // Per-fixing evidence log (HIGHS_COMPL_FBBT_LOG), original model indices.
@@ -6505,108 +6613,19 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
   // is not re-run on the remaining tighten calls of this presolve run.
   bool scratchPaid = false;
 
-  // Live row scale (max abs coefficient of the row's CURRENT nonzero set),
-  // needed to margin the certificates below the same way HighsDomain::
-  // propagateComplementarity margins its node-level row-pair certificates
-  // (docs/propagation_hardening.md item 1).  Recomputed here because presolve
-  // rewrites rows as it runs.  Caching per row is safe for this call: every
-  // fixing committed here is bound-only, so a surviving row keeps its
-  // coefficients, and deleted rows are skipped by the rowDeleted checks at
-  // every call site before this lambda is consulted.
+  // Per-call cache for the scale-aware certificate margin (complCertMargin);
+  // see its definition for the live-row-scale rationale and why per-call
+  // caching is safe.
   std::unordered_map<HighsInt, double> rowScaleCache;
-  auto rowScale = [&](HighsInt row) -> double {
-    auto it = rowScaleCache.find(row);
-    if (it != rowScaleCache.end()) return it->second;
-    double maxabsval = 0.0;
-    for (const HighsSliceNonzero& nz : getRowVector(row))
-      maxabsval = std::max(maxabsval, std::abs(nz.value()));
-    const double scale = std::max(1.0, maxabsval);
-    rowScaleCache.emplace(row, scale);
-    return scale;
-  };
 
-  // Fresh implied bounds of a column from the rows it appears in, using only
-  // committed hard bounds of the other columns (Orig variants).  When the
-  // scratch pass ran, lb/ub are additionally seeded from the scratch bounds
-  // (clamped with the live hard bounds, which commits made during the
-  // pair-rule fixpoint may have tightened further); lbHard/ubHard carry the
-  // scratch-free (pre-C2) certificate alongside, so callers can attribute a
-  // firing to the scratch pass for the dry-out latch.
-  //
-  // NOTE on the scratch floor (`lb = max(lb, scratchLb[col])` below): it is
-  // deliberately left UNMARGINED -- a real, open gap, not an oversight.
-  // scratchLb/Ub are the result of multi-round chained propagation through
-  // DIFFERENT rows, a recurrence with no fixpoint and no defensible per-round
-  // error bound.  Everything else in this function reads a SINGLE row's
-  // activity or one-hop residual, the amplification model already validated
-  // at the node level, and is margined below.
-  // (measured amplification: docs/propagation_hardening.md)
+  // Fresh implied bounds of a column (complFreshImpliedBounds carries the
+  // full soundness contract, including the deliberately unmargined scratch
+  // floor): lb/ub see the scratch bounds, lbHard/ubHard carry the
+  // scratch-free (pre-C2) certificate for the dry-out latch attribution.
   auto freshImpliedBounds = [&](HighsInt col, double& lb, double& ub,
                                 double& lbHard, double& ubHard) {
-    lb = model->col_lower_[col];
-    ub = model->col_upper_[col];
-    if (scratchValid) {
-      lb = std::max(lb, scratchLb[col]);
-      ub = std::min(ub, scratchUb[col]);
-    }
-    lbHard = model->col_lower_[col];
-    ubHard = model->col_upper_[col];
-    for (HighsInt pos = colhead[col]; pos != -1; pos = Anext[pos]) {
-      const HighsInt row = Arow[pos];
-      const double val = Avalue[pos];
-      if (rowDeleted[row]) continue;
-      const double rowLower = model->row_lower_[row];
-      const double rowUpper = model->row_upper_[row];
-      // Outward margin for this one-hop candidate: the residual sum
-      // amplifies feastol-level errors in the row's OTHER members by their
-      // coefficients (row_scale), and dividing by val amplifies again when
-      // val is small relative to them -- the textbook big-M shape the module
-      // doc's intro warns about. Same margin family as the node-level
-      // certificate (feastol * max(1, 10*row_scale)), scaled by 1/|val|
-      // because this candidate is a per-column bound rather than a row
-      // activity.
-      const double margin =
-          eps * std::max(1.0, 10.0 * rowScale(row)) / std::fabs(val);
-      if (val > 0) {
-        if (rowLower != -kHighsInf) {
-          const double resMax =
-              impliedRowBounds.getResidualSumUpperOrig(row, col, val);
-          if (resMax < kHighsInf) {
-            const double cand = (rowLower - resMax) / val - margin;
-            lb = std::max(lb, cand);
-            lbHard = std::max(lbHard, cand);
-          }
-        }
-        if (rowUpper != kHighsInf) {
-          const double resMin =
-              impliedRowBounds.getResidualSumLowerOrig(row, col, val);
-          if (resMin > -kHighsInf) {
-            const double cand = (rowUpper - resMin) / val + margin;
-            ub = std::min(ub, cand);
-            ubHard = std::min(ubHard, cand);
-          }
-        }
-      } else {
-        if (rowUpper != kHighsInf) {
-          const double resMin =
-              impliedRowBounds.getResidualSumLowerOrig(row, col, val);
-          if (resMin > -kHighsInf) {
-            const double cand = (rowUpper - resMin) / val - margin;
-            lb = std::max(lb, cand);
-            lbHard = std::max(lbHard, cand);
-          }
-        }
-        if (rowLower != -kHighsInf) {
-          const double resMax =
-              impliedRowBounds.getResidualSumUpperOrig(row, col, val);
-          if (resMax < kHighsInf) {
-            const double cand = (rowLower - resMax) / val + margin;
-            ub = std::min(ub, cand);
-            ubHard = std::min(ubHard, cand);
-          }
-        }
-      }
-    }
+    complFreshImpliedBounds(col, scratch, rowScaleCache, lb, ub, lbHard,
+                            ubHard);
   };
 
   const double timeStart = complTiming.enabled ? complTiming.now() : 0.0;
@@ -6747,7 +6766,7 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
       // that looks rigorous but is not -- the same honest open gap as the
       // scratch floor in freshImpliedBounds.
       // (review history: docs/propagation_hardening.md)
-      const double margin = eps * std::max(1.0, 10.0 * rowScale(row));
+      const double margin = complCertMargin(row, rowScaleCache);
       bool nonbinding = false;
       bool nonbindingScratch = false;
       if (pair.at_upper) {
@@ -6831,7 +6850,7 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
   // tighten calls of this run (measured: the dense xu KKT models pay
   // seconds across 6 calls for zero decisions).  Paying passes keep the
   // latch open, so the general*-class cascades are unaffected.
-  if (scratchValid && !scratchPaid) complFbbtDried = true;
+  if (scratch.valid && !scratchPaid) complFbbtDried = true;
 
   if (complTiming.enabled) complTiming.tighten += complTiming.now() - timeStart;
 

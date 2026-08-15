@@ -22,6 +22,7 @@
 #include "Highs.h"
 #include "lp_data/HConst.h"
 #include "mip/HighsCutPool.h"
+#include "mip/HighsCutSafety.h"
 #include "mip/HighsLpRelaxation.h"
 #include "mip/HighsMipSolverData.h"
 
@@ -127,36 +128,31 @@ void HighsProductMcCormickCuts::separateLpSolution(
 
     cut_inds.clear();
     cut_vals.clear();
-    double maxc = 0.0, minc = kHighsInf;
     for (const auto& cv : coeff) {
-      const HighsInt c = cv.first;
-      const double v = cv.second;
-      if (std::abs(v) <= 1e-11) {
-        // Exactly zero: nothing to compensate (and 0 * inf would be NaN).
-        if (v == 0.0) continue;
-        // CONTRACT: the facet is in the <= form (a'x <= rhs), so dropping a
-        // term v*x_c is sound only after weakening the rhs by that term's
-        // MINIMUM over a box valid wherever the cut applies:
-        //   sum_{i!=c} a_i x_i = a'x - v*x_c <= rhs - min_box(v*x_c).
-        // The box is [clo, cup] = the GLOBAL domain, valid at BOTH sinks.
-        // Compensate ONLY when the shift is itself <= feastol, otherwise
-        // KEEP the coefficient (sound AND exact) -- same policy as
-        // HighsComplementarityCuts::buildCut.  No finite minimum in the
-        // needed direction -> std::abs(mn) is inf, fails the test, and the
-        // coefficient is kept rather than dropped uncompensated.
-        // (rationale + measurements: docs/intersection_cuts.md)
-        const double mn = v > 0 ? v * clo[c] : v * cup[c];
-        if (std::abs(mn) <= feastol) {
-          rhs -= mn;
-          continue;
-        }
-      }
-      cut_inds.push_back(c);
-      cut_vals.push_back(v);
+      cut_inds.push_back(cv.first);
+      cut_vals.push_back(cv.second);
+    }
+    // CONTRACT: the facet is in the <= form (a'x <= rhs), so dropping a
+    // tiny term v*x_c is sound only after weakening the rhs by that term's
+    // MINIMUM over a box valid wherever the cut applies:
+    //   sum_{i!=c} a_i x_i = a'x - v*x_c <= rhs - min_box(v*x_c).
+    // The box is [clo, cup] = the GLOBAL domain, valid at BOTH sinks.
+    // Compensate ONLY when the shift is itself <= feastol, otherwise
+    // KEEP the coefficient (sound AND exact) -- same policy as the
+    // complementarity intersection cuts.  No finite minimum in the
+    // needed direction -> the shift is inf, fails the test, and the
+    // coefficient is kept rather than dropped uncompensated.
+    // (rationale + measurements: docs/intersection_cuts.md)
+    highsSafeDropTinyCoefficientsOverBox(cut_inds, cut_vals, rhs,
+                                         HighsCutSense::kLe, clo, cup,
+                                         /*tiny_tol=*/1e-11,
+                                         /*max_shift=*/feastol);
+    if (cut_inds.empty()) return false;
+    double maxc = 0.0, minc = kHighsInf;
+    for (double v : cut_vals) {
       maxc = std::max(maxc, std::abs(v));
       minc = std::min(minc, std::abs(v));
     }
-    if (cut_inds.empty()) return false;
     // HBS_PRODUCT_CUT_DIAG=1 dumps every facet considered, accepted or not.
     // Kept permanently, not temporary (why: docs/propagation_hardening.md).
     // Free when the variable is unset.
@@ -206,16 +202,7 @@ void HighsProductMcCormickCuts::separateLpSolution(
         bad = true;
         break;
       }
-      const double v = t.expr_value[k];
-      if (v == 0.0) continue;  // 0 * inf bound would be NaN
-      const double lo_term = v > 0 ? v * clo[c] : v * cup[c];
-      const double hi_term = v > 0 ? v * cup[c] : v * clo[c];
-      wlo = (std::abs(lo_term) >= kHighsInf || std::abs(wlo) >= kHighsInf)
-                ? -kHighsInf
-                : wlo + lo_term;
-      whi = (std::abs(hi_term) >= kHighsInf || std::abs(whi) >= kHighsInf)
-                ? kHighsInf
-                : whi + hi_term;
+      highsIntervalAddBoxedTerm(t.expr_value[k], clo[c], cup[c], wlo, whi);
     }
     if (bad) continue;
 

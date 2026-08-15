@@ -58,6 +58,7 @@
 #include <bilevel/data/env_flag.hpp>
 #include <bilevel/data/highs_model_ops.hpp>
 #include <bilevel/data/instance_data.hpp>
+#include <bilevel/data/ll_row_view.hpp>
 
 namespace highs::bilevel
 {
@@ -512,17 +513,10 @@ namespace highs::bilevel
                 work += (long)nnz;
                 if (work > work_limit) return round + 1;
                 // activity bounds with per-side infinity counters
-                Real act_lo = 0.0, act_hi = 0.0;
-                int n_lo_inf = 0, n_hi_inf = 0;
-                for (std::size_t p = 0; p < nnz; ++p)
-                  {
-                    const Real a = row.val[p];
-                    const Index j = row.idx[p];
-                    const Real clo = a > 0 ? a * lo[j] : a * hi[j];
-                    const Real chi = a > 0 ? a * hi[j] : a * lo[j];
-                    if (clo == -inf) ++n_lo_inf; else act_lo += clo;
-                    if (chi ==  inf) ++n_hi_inf; else act_hi += chi;
-                  }
+                Real act_lo, act_hi;
+                int n_lo_inf, n_hi_inf;
+                row_activity_counted(row, lo, hi, act_lo, act_hi,
+                                     n_lo_inf, n_hi_inf);
                 for (std::size_t p = 0; p < nnz; ++p)
                   {
                     const Real a = row.val[p];
@@ -571,21 +565,37 @@ namespace highs::bilevel
         return round;
       }
 
+      // shared per-row interval-activity scan: finite-part sums plus per-side
+      // infinity counters.  fbbt_fixpoint needs the counters for its
+      // single-inf residual trick; row_activity saturates them back to +-inf.
       static void
-      row_activity(const FbbtRow& row, const std::vector<Real>& lo,
-                   const std::vector<Real>& hi, Real& act_lo, Real& act_hi)
+      row_activity_counted(const FbbtRow& row, const std::vector<Real>& lo,
+                           const std::vector<Real>& hi, Real& act_lo,
+                           Real& act_hi, int& n_lo_inf, int& n_hi_inf)
       {
         const Real inf = std::numeric_limits<Real>::infinity();
         act_lo = 0.0; act_hi = 0.0;
+        n_lo_inf = 0; n_hi_inf = 0;
         for (std::size_t p = 0; p < row.idx.size(); ++p)
           {
             const Real a = row.val[p];
             const Index j = row.idx[p];
             const Real clo = a > 0 ? a * lo[j] : a * hi[j];
             const Real chi = a > 0 ? a * hi[j] : a * lo[j];
-            if (act_lo != -inf) act_lo = clo == -inf ? -inf : act_lo + clo;
-            if (act_hi !=  inf) act_hi = chi ==  inf ?  inf : act_hi + chi;
+            if (clo == -inf) ++n_lo_inf; else act_lo += clo;
+            if (chi ==  inf) ++n_hi_inf; else act_hi += chi;
           }
+      }
+
+      static void
+      row_activity(const FbbtRow& row, const std::vector<Real>& lo,
+                   const std::vector<Real>& hi, Real& act_lo, Real& act_hi)
+      {
+        const Real inf = std::numeric_limits<Real>::infinity();
+        int n_lo_inf, n_hi_inf;
+        row_activity_counted(row, lo, hi, act_lo, act_hi, n_lo_inf, n_hi_inf);
+        if (n_lo_inf > 0) act_lo = -inf;
+        if (n_hi_inf > 0) act_hi =  inf;
       }
 
       // ----------------------------------------------------------------------
@@ -607,42 +617,36 @@ namespace highs::bilevel
           if (data.dl.index(p) >= 0 && data.dl.index(p) < n_vars)
             dl_[data.dl.index(p)] += data.dl.value(p);
 
-        // dense LL rhs
-        ll_rhs_.assign(n_ll_rows, 0.0);
-        for (Count p = 0; p < data.b.num_nonzeros(); ++p)
-          {
-            const Index r = data.b.index(p) - ul_rows;
-            if (r >= 0 && r < n_ll_rows) ll_rhs_[r] += data.b.value(p);
-          }
+        // per-row C/D entries + dense LL rhs via the shared LL row view
+        const ::highs::bilevel::util::LLRowView view =
+          ::highs::bilevel::util::build_ll_row_view(data);
+        ll_rhs_ = view.rhs;
 
         // LL primal rows (C block: leader vars, D block: follower vars) as
         // FBBT rows over the GLOBAL variable index space.  LL inequality rows
         // are always '<=' internally (loader normalization); '=' stays '='.
         ll_rows_.assign(n_ll_rows, FbbtRow());
+        // D column view for the duality-fixing scan (per follower var:
+        // (local row, coeff) pairs)
+        dcol_idx_.assign(n_vars, std::vector<Index>());
+        dcol_val_.assign(n_vars, std::vector<Real>());
         for (Index r = 0; r < n_ll_rows; ++r)
           {
             ll_rows_[r].rhs = ll_rhs_[r];
             ll_rows_[r].eq =
               data.constraint_sense[ul_rows + r] == ::highs::bilevel::util::hgs_equal();
-          }
-        for (Count p = 0; p < data.C.num_nonzeros(); ++p)
-          {
-            const Index r = data.C.row(p) - ul_rows;
-            ll_rows_[r].idx.push_back(data.C.col(p));
-            ll_rows_[r].val.push_back(data.C.value(p));
-          }
-        // D column view for the duality-fixing scan (per follower var:
-        // (local row, coeff) pairs)
-        dcol_idx_.assign(n_vars, std::vector<Index>());
-        dcol_val_.assign(n_vars, std::vector<Real>());
-        for (Count p = 0; p < data.D.num_nonzeros(); ++p)
-          {
-            const Index r = data.D.row(p) - ul_rows;
-            const Index j = data.D.col(p);
-            ll_rows_[r].idx.push_back(j);
-            ll_rows_[r].val.push_back(data.D.value(p));
-            dcol_idx_[j].push_back(r);
-            dcol_val_[j].push_back(data.D.value(p));
+            for (const auto& e : view.C[r])
+              {
+                ll_rows_[r].idx.push_back(e.first);
+                ll_rows_[r].val.push_back(e.second);
+              }
+            for (const auto& e : view.D[r])
+              {
+                ll_rows_[r].idx.push_back(e.first);
+                ll_rows_[r].val.push_back(e.second);
+                dcol_idx_[e.first].push_back(r);
+                dcol_val_[e.first].push_back(e.second);
+              }
           }
 
         // Stationarity system (*) over LOCAL dual ids: [0, n_ll_rows) lambda,
@@ -659,7 +663,6 @@ namespace highs::bilevel
           for (Index v : data.ll_var_with_ub_idxs) mu_ub_pos_[v] = pos++;
         }
         stat_rows_.clear();
-        stat_row_var_.clear();
         for (Index j = data.ul_num_primal_vars; j < n_vars; ++j)
           {
             FbbtRow row;
@@ -682,10 +685,7 @@ namespace highs::bilevel
                 row.val.push_back(-1.0);
               }
             if (!row.idx.empty())
-              {
-                stat_rows_.push_back(std::move(row));
-                stat_row_var_.push_back(j);
-              }
+              stat_rows_.push_back(std::move(row));
           }
       }
 
@@ -1017,10 +1017,6 @@ namespace highs::bilevel
       std::vector<Index>              mu_lb_pos_;
       std::vector<Index>              mu_ub_pos_;
       std::vector<FbbtRow>            stat_rows_;
-      // GLOBAL LL primal var index owning stat_rows_[t] (rows with an empty
-      // support are dropped, so the mapping is not the identity).  Needed by
-      // the complementarity-aware pass, which must look at y_j's own box.
-      std::vector<Index>              stat_row_var_;
       std::vector<Real>               scratch_lo_;
       std::vector<Real>               scratch_hi_;
     }; // class LLPresolve

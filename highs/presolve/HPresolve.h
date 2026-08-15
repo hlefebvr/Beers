@@ -397,6 +397,43 @@ class HPresolve {
   // presolveChangedRows pass.
   Result complementarityBoundTighten(HighsPostsolveStack& postsolve_stack);
 
+  // Scratch (never committed) bound state of complementarityBoundTighten's
+  // C2 scratch fixpoint FBBT pass: filled by complScratchFbbt, read only by
+  // the certificate tests of the same tighten call.  `valid` stays false
+  // when the pass did not run (K == 0, dry-out latch set, or over budget).
+  struct ComplScratchBounds {
+    bool valid = false;
+    // scratch column bounds over ALL non-deleted columns, members included
+    std::vector<double> lb, ub;
+    // Finite-part activity sums per row and the number of infinite
+    // contributors per side (standard n_inf trick, so a column whose own
+    // contribution is the only infinite one still gets a finite residual
+    // and a single infinite bound does not poison the whole row).
+    std::vector<double> actLo, actHi;
+    std::vector<HighsInt> nInfLo, nInfHi;
+  };
+
+  // The C2 scratch fixpoint FBBT pass of complementarityBoundTighten (see
+  // the soundness contract at the definition).
+  void complScratchFbbt(ComplScratchBounds& scratch);
+
+  // Scale-aware certificate margin of a row for the complementarity
+  // certificates, eps * max(1, 10 * live row scale); rowScaleCache is the
+  // caller-owned per-tighten-call cache (see the definition for why per-call
+  // caching is safe).
+  double complCertMargin(
+      HighsInt row, std::unordered_map<HighsInt, double>& rowScaleCache) const;
+
+  // Fresh implied bounds of a column from the rows it appears in, for the
+  // complementarity certificates (see the soundness contract at the
+  // definition): lb/ub are additionally seeded from the scratch bounds when
+  // the scratch pass ran; lbHard/ubHard carry the scratch-free (pre-C2)
+  // certificate alongside.
+  void complFreshImpliedBounds(HighsInt col, const ComplScratchBounds& scratch,
+                               std::unordered_map<HighsInt, double>& rowScaleCache,
+                               double& lb, double& ub, double& lbHard,
+                               double& ubHard);
+
   // Release complementarity pairs that presolve has resolved: force the
   // partner of a side that is bounded away from zero, then drop every pair
   // with a side pinned at zero (releasing the surviving side to the generic

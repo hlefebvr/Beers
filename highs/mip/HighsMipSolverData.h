@@ -547,30 +547,53 @@ struct HighsMipSolverData {
   // snapshots -> safe off-thread. Shared by the serial root probe and the
   // background side-probe (so the latter is not a weaker copy).
   void applyRootRedcostCaps(HighsDomain& dom, double cutoff);
+  // Knob block for one probePass call (the former flat bool/double tail).
+  // Defaults reproduce the historical parameter defaults.
+  struct ProbePassConfig {
+    // Harvest one-sided bounds into compl_force0_degradation_/_target_
+    // (serial only -- member write, not thread-safe).
+    bool seed_pseudocost = false;
+    // Allow row pins regardless of the num_nodes guard: the background
+    // side-probe queues every decision for the sync barrier, so it may pin
+    // mid-search too (the serial root probe keeps the guard).
+    bool force_row_pins = false;
+    // Publish each fixing to bgprobe_queue_ the moment it is found
+    // (background side-probe) instead of batching to `out` only.
+    bool stream_live = false;
+    // Scan the row-pair loop at all (parallel side workers slice only the
+    // column pairs and leave the row pairs to worker 0).
+    bool do_row_pairs = true;
+    // Absolute mipsolver.timer_ deadline: stops the pass once timer_.read()
+    // reaches it -- the serial root probe passes the global time limit so a
+    // single blocking pass cannot overrun -t; the background side-probe
+    // keeps the default (its cancel flag owns termination there).
+    double deadline = kHighsInf;
+  };
+  // Optional by-product sinks of one probePass call (the former out-pointer
+  // tail); nullptr = do not collect.
+  struct ProbePassOutputs {
+    // Max-over-pairs min(zA, zB): a valid improving-solution lower bound.
+    double* improving_lb = nullptr;
+    // Globalized dual proofs of refuted evals (built by the LP's run();
+    // see ProbeProof).
+    std::vector<ProbeProof>* proofs = nullptr;
+    // Sized to the column-pair count, caller-initialized to -inf:
+    // accumulates each pair's best finite forced-LP objective -- the
+    // re-sweep ordering signal: pairs that came closest to the cutoff are
+    // the ones a tighter cutoff/domain refutes next.
+    std::vector<double>* pair_z = nullptr;
+    // Cross-worker decision bus of the parallel root pass (in/out).
+    ProbeShare* share = nullptr;
+  };
   // THE one complementarity probe pass -- shared by the serial root probe and
   // the background side-probe (caps + LP warm-up + column/row probing +
-  // yield-stall). `seed_pseudocost` harvests one-sided bounds (serial only,
-  // member write). Returns true iff root closure was proved. See the .cpp.
-  // `improving_lb`/`proofs` (optional) collect the pass by-products: the
-  // max-over-pairs min(zA, zB) improving-solution bound, and globalized dual
-  // proofs of refuted evals (built by the LP's run(); see ProbeProof).
-  // `pair_z` (optional, sized to the column-pair count, caller-initialized
-  // to -inf) accumulates each pair's best finite forced-LP objective -- the
-  // re-sweep ordering signal: pairs that came closest to the cutoff are the
-  // ones a tighter cutoff/domain refutes next.
-  // `deadline` (optional, absolute value of mipsolver.timer_) stops the pass
-  // once timer_.read() reaches it -- the serial root probe passes the global
-  // time limit so a single blocking pass cannot overrun -t; the background
-  // side-probe keeps the default (its cancel flag owns termination there).
+  // yield-stall). Knobs and by-product sinks in the structs above. Returns
+  // true iff root closure was proved. See the .cpp.
   bool probePass(HighsDomain& dom, HighsLpRelaxation* lp, double cutoff,
                  const std::vector<size_t>& order, size_t stall_limit,
-                 std::atomic<bool>& cancel, bool seed_pseudocost,
-                 bool force_row_pins, std::vector<HighsDomainChange>& out,
-                 bool stream_live = false, double* improving_lb = nullptr,
-                 std::vector<ProbeProof>* proofs = nullptr,
-                 std::vector<double>* pair_z = nullptr,
-                 ProbeShare* share = nullptr, bool do_row_pairs = true,
-                 double deadline = kHighsInf);
+                 std::atomic<bool>& cancel, std::vector<HighsDomainChange>& out,
+                 const ProbePassConfig& config,
+                 const ProbePassOutputs& outputs);
   // One-shot FBBT of a harvested probe proof against the global domain
   // (main thread only): derives bound tightenings from sum vals*x <= rhs
   // over the current global bounds. Returns the number of changes.
@@ -745,6 +768,20 @@ struct HighsMipSolverData {
   bool complementarityFeasible(const std::vector<double>& colvalue,
                                HighsInt* num_violated = nullptr,
                                double* max_violation = nullptr) const;
+  // Separation-gate variant of the violated-pair test, canonical for the
+  // "should we cut on this LP solution" question (HighsSeparation::separate
+  // and the root-separation loop): a pair is violated when BOTH members
+  // exceed feastol with their SIGNED values -- the s/row member by its signed
+  // residual from the pair's reference bound, the dual by its signed value.
+  // Deliberately distinct from complementarityFeasible above, which certifies
+  // candidate points with |.|-based violations (min(|primal|, |dual|), so a
+  // bound-side excursion also counts), supports a clamp domain, and recomputes
+  // row activities from the model matrix because node-context LP row values
+  // are not reliably populated.  Here the LP was just solved, so its own
+  // row_value is authoritative (and includes nothing beyond lp's rows: pairs
+  // referencing rows outside it are skipped, as is the whole row-pair scan
+  // when row_value is not populated at the LP's full row count).
+  bool hasViolatedComplementarityPair(const HighsLpRelaxation& lp) const;
   std::vector<std::tuple<HighsInt, HighsInt, double>> getInfeasibleRows(
       const std::vector<double>& solution) const;
   bool trySolution(const std::vector<double>& solution,

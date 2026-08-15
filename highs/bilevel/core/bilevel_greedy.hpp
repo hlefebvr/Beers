@@ -40,6 +40,7 @@
 #include <bilevel/data/mip_solver_exit_codes.hpp>
 #include <bilevel/data/solver_parameters.hpp>
 #include <bilevel/data/highs_model_ops.hpp>
+#include <bilevel/data/ll_row_view.hpp>
 
 namespace highs::bilevel
 {
@@ -311,32 +312,25 @@ namespace highs::bilevel
           ::highs::bilevel::util::hgs_update(*foll_);
 
           const Index ul_rows = data_.ul_num_primal_constraints;
-          std::vector<std::vector<std::pair<Index, Real>>> rows(
-            data_.ll_num_primal_constraints);
-          for (Count p = 0; p < data_.D.num_nonzeros(); ++p)
-            rows[data_.D.row(p) - ul_rows].push_back(
-              {data_.D.col(p), data_.D.value(p)});
-          for (Count p = 0; p < data_.C.num_nonzeros(); ++p)
-            rows[data_.C.row(p) - ul_rows].push_back(
-              {data_.C.col(p), data_.C.value(p)});
-          std::vector<Real> rhs(data_.ll_num_primal_constraints, Real(0));
-          for (Count p = 0; p < data_.b.num_nonzeros(); ++p)
-            {
-              const Index pos = data_.b.index(p) - ul_rows;
-              if (pos < data_.ll_num_primal_constraints)
-                rhs[pos] = data_.b.value(p);
-            }
+          // per-row D/C entries + dense rhs via the shared LL row view
+          const ::highs::bilevel::util::LLRowView view =
+            ::highs::bilevel::util::build_ll_row_view(data_);
           for (Index r = 0; r < data_.ll_num_primal_constraints; ++r)
             {
               std::vector<int> idxs;
               std::vector<double> vals;
-              for (const auto& e : rows[r])
+              for (const auto& e : view.D[r])
+                {
+                  idxs.push_back(e.first);
+                  vals.push_back(e.second);
+                }
+              for (const auto& e : view.C[r])
                 {
                   idxs.push_back(e.first);
                   vals.push_back(e.second);
                 }
               ::highs::bilevel::util::hgs_add_constr(*foll_, Count(idxs.size()), idxs, vals,
-                                ::highs::bilevel::util::hgs_constr_sense(src, ul_rows + r), rhs[r],
+                                ::highs::bilevel::util::hgs_constr_sense(src, ul_rows + r), view.rhs[r],
                                 "llr_" + std::to_string(r));
             }
           ::highs::bilevel::util::hgs_update(*foll_);

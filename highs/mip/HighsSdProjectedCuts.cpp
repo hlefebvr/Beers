@@ -24,6 +24,7 @@
 #include "Highs.h"
 #include "lp_data/HConst.h"
 #include "mip/HighsCutPool.h"
+#include "mip/HighsCutSafety.h"
 #include "mip/HighsLpRelaxation.h"
 #include "mip/HighsMipSolverData.h"
 #include "util/HighsCDouble.h"
@@ -569,14 +570,7 @@ void HighsSdProjectedCuts::separateLpSolution(
       for (HighsInt k = 0; k < len; ++k) {
         const HighsInt c = inds[k];
         if (c < 0 || c >= numCol) return;
-        const double a = vals[k];
-        if (a == 0.0) continue;  // 0 * inf bound would be NaN
-        const double lo_t = a > 0 ? a * clo[c] : a * cup[c];
-        const double hi_t = a > 0 ? a * cup[c] : a * clo[c];
-        e.wlo = (std::abs(lo_t) >= kHighsInf || std::abs(e.wlo) >= kHighsInf)
-                    ? -kHighsInf : e.wlo + lo_t;
-        e.whi = (std::abs(hi_t) >= kHighsInf || std::abs(e.whi) >= kHighsInf)
-                    ? kHighsInf : e.whi + hi_t;
+        highsIntervalAddBoxedTerm(vals[k], clo[c], cup[c], e.wlo, e.whi);
       }
       // Shift the presolved-form box and value into original expr space.
       if (e.wlo > -kHighsInf) e.wlo += link.expr_shift;
@@ -588,12 +582,7 @@ void HighsSdProjectedCuts::separateLpSolution(
         if (c < 0 || c >= numCol) return;
         const double a = link.expr_value[k];
         if (a == 0.0) continue;  // 0 * inf bound would be NaN
-        const double lo_t = a > 0 ? a * clo[c] : a * cup[c];
-        const double hi_t = a > 0 ? a * cup[c] : a * clo[c];
-        e.wlo = (std::abs(lo_t) >= kHighsInf || std::abs(e.wlo) >= kHighsInf)
-                    ? -kHighsInf : e.wlo + lo_t;
-        e.whi = (std::abs(hi_t) >= kHighsInf || std::abs(e.whi) >= kHighsInf)
-                    ? kHighsInf : e.whi + hi_t;
+        highsIntervalAddBoxedTerm(a, clo[c], cup[c], e.wlo, e.whi);
         e.w_val += a * sol.col_value[c];
       }
       // Mapped templates carry the affine transform constant in expr_shift
@@ -625,12 +614,7 @@ void HighsSdProjectedCuts::separateLpSolution(
         if (c < 0 || c >= numCol) return;
         const double a = link.expr2_value[k];
         if (a == 0.0) continue;  // 0 * inf bound would be NaN
-        const double lo_t = a > 0 ? a * clo[c] : a * cup[c];
-        const double hi_t = a > 0 ? a * cup[c] : a * clo[c];
-        e.vlo = (std::abs(lo_t) >= kHighsInf || std::abs(e.vlo) >= kHighsInf)
-                    ? -kHighsInf : e.vlo + lo_t;
-        e.vhi = (std::abs(hi_t) >= kHighsInf || std::abs(e.vhi) >= kHighsInf)
-                    ? kHighsInf : e.vhi + hi_t;
+        highsIntervalAddBoxedTerm(a, clo[c], cup[c], e.vlo, e.vhi);
         e.v_val += a * sol.col_value[c];
       }
       if (link.expr2_shift != 0.0) {
@@ -950,31 +934,27 @@ void HighsSdProjectedCuts::separateLpSolution(
   const double sgn = over_sign ? -1.0 : 1.0;
   std::vector<HighsInt> inds;
   std::vector<double> vals;
-  double maxc = 0.0, minc = kHighsInf;
   double rhs = sgn * (-constant);
   for (const auto& cv : coeff) {
-    const HighsInt c = cv.first;
-    const double v = cv.second;
-    if (std::abs(v) <= 1e-11) {
-      if (v == 0.0) continue;
-      // Dropping a tiny term from a'x <= rhs is only sound with rhs
-      // compensation by the term's minimum over a valid box (the same box
-      // source as the cut: global at the root, node LP bounds at nodes --
-      // both valid wherever the cut applies).  Unbounded direction: no
-      // finite minimum exists, keep the coefficient instead.
-      const double a = sgn * v;
-      const double mn = a > 0 ? a * clo[c] : a * cup[c];
-      if (std::abs(mn) < kHighsInf) {
-        rhs -= mn;
-        continue;
-      }
-    }
-    inds.push_back(c);
-    vals.push_back(sgn * v);
+    inds.push_back(cv.first);
+    vals.push_back(sgn * cv.second);
+  }
+  // Dropping a tiny term from a'x <= rhs is only sound with rhs
+  // compensation by the term's minimum over a valid box (the same box
+  // source as the cut: global at the root, node LP bounds at nodes --
+  // both valid wherever the cut applies).  Unbounded direction: no
+  // finite minimum exists, keep the coefficient instead (max_shift ==
+  // kHighsInf: any FINITE shift is accepted here, unlike the feastol cap
+  // of the McCormick/complementarity sites).
+  highsSafeDropTinyCoefficientsOverBox(inds, vals, rhs, HighsCutSense::kLe,
+                                       clo, cup, /*tiny_tol=*/1e-11,
+                                       /*max_shift=*/kHighsInf);
+  if (inds.empty()) continue;
+  double maxc = 0.0, minc = kHighsInf;
+  for (double v : vals) {
     maxc = std::max(maxc, std::abs(v));
     minc = std::min(minc, std::abs(v));
   }
-  if (inds.empty()) continue;
   if (maxc > minc * sdProjCutMaxDynamism()) continue;
 
   // Per-cut validity check against a known bilevel-feasible reference

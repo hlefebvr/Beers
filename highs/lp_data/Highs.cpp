@@ -37,6 +37,7 @@
 #include "simplex/HSimplex.h"
 #include "simplex/HSimplexDebug.h"
 #include "util/HighsMatrixPic.h"
+#include "util/HighsNodeProfile.h"
 #include "util/HighsSort.h"
 
 #define STRINGFY(s) STRINGFY0(s)
@@ -1157,11 +1158,6 @@ HighsStatus Highs::optimizeLp() {
   return this->calledOptimizeModel();
 }
 
-int64_t g_warmfast_taken = 0;
-int64_t g_warmfast_fallback = 0;
-double g_warmfast_callsolve_time = 0.0;
-double g_warmfast_return_time = 0.0;
-
 HighsStatus Highs::optimizeLpNodeWarmFast() {
   // Fast lane for a warm, unscaled node re-solve from a resident simplex
   // basis.  Preconditions guarantee the calledOptimizeModel preamble is a
@@ -1179,11 +1175,10 @@ HighsStatus Highs::optimizeLpNodeWarmFast() {
       basis_.col_status.size() == static_cast<size_t>(model_.lp_.num_col_) &&
       basis_.row_status.size() == static_cast<size_t>(model_.lp_.num_row_);
   if (std::getenv("HBS_NODE_PROFILE")) {
-    extern int64_t g_warmfast_taken, g_warmfast_fallback;
     if (can_fast)
-      ++g_warmfast_taken;
+      ++nodeProfile().warmfast_taken;
     else
-      ++g_warmfast_fallback;
+      ++nodeProfile().warmfast_fallback;
   }
   if (!can_fast) return this->calledOptimizeModel();
 
@@ -1198,7 +1193,6 @@ HighsStatus Highs::optimizeLpNodeWarmFast() {
   zeroIterationCounts();
   timer_.start();
   static const bool _wfprof = std::getenv("HBS_NODE_PROFILE") != nullptr;
-  extern double g_warmfast_callsolve_time, g_warmfast_return_time;
   const double _t0 = _wfprof ? std::chrono::duration<double>(
                                    std::chrono::steady_clock::now()
                                        .time_since_epoch())
@@ -1218,14 +1212,11 @@ HighsStatus Highs::optimizeLpNodeWarmFast() {
     const double _t2 = std::chrono::duration<double>(
                            std::chrono::steady_clock::now().time_since_epoch())
                            .count();
-    g_warmfast_callsolve_time += _t1 - _t0;
-    g_warmfast_return_time += _t2 - _t1;
+    nodeProfile().warmfast_callsolve_time += _t1 - _t0;
+    nodeProfile().warmfast_return_time += _t2 - _t1;
   }
   return rc;
 }
-
-int64_t g_lean_taken = 0;
-int64_t g_lean_fallback = 0;
 
 HighsStatus Highs::optimizeLpNodeLean() {
   // Leanest lane for a warm, genuinely-unscaled node re-solve: same
@@ -1250,11 +1241,10 @@ HighsStatus Highs::optimizeLpNodeLean() {
       !options_.cost_scale_factor && model_.lp_.num_row_ > 0 &&
       model_.lp_.a_matrix_.numNz() > 0;
   if (std::getenv("HBS_NODE_PROFILE")) {
-    extern int64_t g_lean_taken, g_lean_fallback;
     if (can_lean)
-      ++g_lean_taken;
+      ++nodeProfile().lean_taken;
     else
-      ++g_lean_fallback;
+      ++nodeProfile().lean_fallback;
   }
   if (!can_lean) {
     // Not genuinely unscaled -> try the scaled-lean lane (calls solveLpSimplex
@@ -1373,8 +1363,6 @@ HighsStatus Highs::optimizeLpNodeLean() {
   return highsStatusFromHighsModelStatus(model_status_);
 }
 
-int64_t g_scaled_lean_taken = 0;
-
 HighsStatus Highs::optimizeLpNodeLeanScaled() {
   // Scaled node re-solve lean lane.  Preconditions (can_scaled_lean, checked
   // by the caller optimizeLpNodeLean) guarantee exactly what
@@ -1383,10 +1371,7 @@ HighsStatus Highs::optimizeLpNodeLeanScaled() {
   // remove only the outer indirection (callSolveLp/solveLp wrappers and the
   // returnFromOptimizeModel postamble -- debug checks + reporting only).
   // (call-graph detail: docs/node_lp_fast_lanes.md)
-  if (std::getenv("HBS_NODE_PROFILE")) {
-    extern int64_t g_scaled_lean_taken;
-    ++g_scaled_lean_taken;
-  }
+  if (std::getenv("HBS_NODE_PROFILE")) ++nodeProfile().scaled_lean_taken;
 
   // --- warm-fast preamble: flag contract + cheap per-call resets ---
   called_return_from_optimize_model = false;

@@ -529,14 +529,6 @@ namespace highs::bilevel
           m.passRowName(base + (HighsInt)i, names[i]);
     }
 
-    inline void hgs_add_qconstr(Highs&, int, const std::vector<int>&, const std::vector<double>&,
-                                int, const std::vector<int>&, const std::vector<int>&,
-                                const std::vector<double>&, char, double, std::string = "")
-    {
-      throw highs::bilevel::util::DefaultException(
-        "HGS_MODEL_OPS", "addQConstr: HiGHS does not support quadratic constraints");
-    }
-
     inline void hgs_remove_constr(Highs& m, int idx)
     {
       HighsInt i = (HighsInt)idx;
@@ -757,18 +749,6 @@ namespace highs::bilevel
       m.setOptionValue("presolve", presolve_str);
       if (output)
         std::cout << "Set parameter presolve to " << presolve_str << "." << std::endl;
-      if (output)
-        {
-          if (opts.cuts_factor()         != double(-1))  std::cout << "Warning: Cuts Factor cannot be set in HiGHS." << std::endl;
-          if (opts.heuristic_time_perc() != double(-1))  std::cout << "Warning: Heuristic Time Percentage cannot be set in HiGHS." << std::endl;
-          if (opts.pre_sos1_bigM()       != double(-1))  std::cout << "Warning: Pre SOS1 BigM cannot be set in HiGHS." << std::endl;
-          if (opts.numeric_focus()       != int(-1))     std::cout << "Warning: Numeric Focus cannot be set in HiGHS." << std::endl;
-          if (opts.mip_focus()           != int(-1))     std::cout << "Warning: MIP Focus cannot be set in HiGHS." << std::endl;
-          if (opts.cb_presolved_model()  != int(-1))     std::cout << "Warning: CB Presolved Model cannot be set in HiGHS." << std::endl;
-          if (opts.node_presolve()       != int(-1))     std::cout << "Warning: Node Presolve cannot be set in HiGHS." << std::endl;
-          if (opts.repeat_presolve()     != int(-1))     std::cout << "Warning: Repeat Presolve cannot be set in HiGHS." << std::endl;
-          if (opts.heuristic_node_freq() != int(-1))     std::cout << "Warning: Heuristic Node Frequency cannot be set in HiGHS." << std::endl;
-        }
     }
 
     // ------------------------------------------------------------------

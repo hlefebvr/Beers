@@ -24,10 +24,12 @@
 #ifndef MIP_HIGHS_COMPLEMENTARITY_CUTS_H_
 #define MIP_HIGHS_COMPLEMENTARITY_CUTS_H_
 
+#include <cstdint>
 #include <map>
 #include <utility>
 #include <vector>
 
+#include "mip/HighsCutSense.h"
 #include "mip/HighsSeparator.h"
 
 class HighsComplementarityCuts : public HighsSeparator {
@@ -50,6 +52,45 @@ class HighsComplementarityCuts : public HighsSeparator {
   // ubs equal ub - lb -- the second pair's cut was routinely suppressed.
   std::map<std::tuple<bool, HighsInt, HighsInt>, std::pair<double, double>>
       bpc_last_;
+
+  // Per-call dense scratch, persisted across separateLpSolution calls so the
+  // heap capacity is reused instead of reallocated every call.  Safe because
+  // the separator object is per-worker: each HighsMipWorker owns its own
+  // HighsSeparation, which owns its separator instances -- no sharing.  Each
+  // buffer is assign()ed to the required size (and initial value) at the
+  // start of the code that uses it; no state is carried between calls.
+  std::vector<HighsInt> col_to_basis_row_, row_to_basis_row_;
+  std::vector<int8_t> gcol_side_, grow_side_;
+  std::vector<double> gcol_bound_, grow_bound_;
+  std::vector<double> tableau_row_s_, tableau_row_l_;
+  std::vector<double> bi_row_s_, bi_row_l_;
+  std::vector<double> cut_coeff_, row_inv_t_;
+
+  // Per-call context shared by the extracted phases of separateLpSolution,
+  // and one built cut variant; both defined in the .cpp.
+  struct SepCtx;
+  struct BuiltCut;
+
+  // Upper bound on the residual of a row pair via interval arithmetic (see
+  // the definition for the exact contract).
+  double rowResidualUpperBound(const SepCtx& ctx, HighsInt row, double s_sign,
+                               double bound_val, bool global) const;
+  // Globalization pool plumbing: immediate pool add, the phase-aware sink,
+  // the probing-window buffer drain, and the regime decision (see the
+  // class-head comment and the .cpp file header).
+  void addGlobalCutToPool(SepCtx& ctx, std::vector<HighsInt>& inds,
+                          std::vector<double>& vals, double rhs);
+  void poolGlobalCut(SepCtx& ctx, std::vector<HighsInt> inds,
+                     std::vector<double> vals, double rhs, HighsCutSense sense);
+  void drainGlobalBuffer(bool pool, SepCtx& ctx);
+  void decideGlobalizePhase(SepCtx& ctx);
+  // The bound-product-cut emission pass over the violated-pair list.
+  void emitBoundProductCuts(SepCtx& ctx);
+  // Side-code / apex-shift tables for the shifted-apex globalization.
+  void buildGlobalizationTables(SepCtx& ctx);
+  // One cut build for a given tilt configuration and validity scope.
+  bool buildCutForPair(SepCtx& ctx, double alpha, double beta, double v_s,
+                       double v_l, double s_sign, bool global, BuiltCut& out);
 
  public:
   void separateLpSolution(HighsLpRelaxation& lpRelaxation,

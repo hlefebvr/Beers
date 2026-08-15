@@ -27,6 +27,7 @@
 
 #include <bilevel/data/instance_data.hpp>
 #include <bilevel/data/highs_model_ops.hpp>
+#include <bilevel/data/ll_row_view.hpp>
 
 namespace highs::bilevel
 {
@@ -104,20 +105,12 @@ namespace highs::bilevel
           if (data.dl.index(p) < data.num_primal_vars)
             dl[data.dl.index(p)] = data.dl.value(p);
 
-        // Per-LL-row D and C entries and rhs.
-        std::vector<std::vector<std::pair<Index, Real>>> Dr(n_ll), Cr(n_ll);
-        for (Count p = 0; p < data.D.num_nonzeros(); ++p)
-          Dr[data.D.row(p) - ul_row].push_back({data.D.col(p),
-                                                data.D.value(p)});
-        for (Count p = 0; p < data.C.num_nonzeros(); ++p)
-          Cr[data.C.row(p) - ul_row].push_back({data.C.col(p),
-                                                data.C.value(p)});
-        std::vector<Real> rhs(n_ll, Real(0));
-        for (Count p = 0; p < data.b.num_nonzeros(); ++p)
-          {
-            const Index pos = data.b.index(p) - ul_row;
-            if (pos < n_ll) rhs[pos] = data.b.value(p);
-          }
+        // Per-LL-row D and C entries and rhs (shared LL row view).
+        const ::highs::bilevel::util::LLRowView view =
+          ::highs::bilevel::util::build_ll_row_view(data);
+        const auto& Dr  = view.D;
+        const auto& Cr  = view.C;
+        const auto& rhs = view.rhs;
 
         // Pass 1: edge rows  a_i - a_j - x_g <= 0.  The two negative
         // columns are told apart by the LL objective: the tail carries

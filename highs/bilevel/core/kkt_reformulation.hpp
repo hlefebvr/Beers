@@ -64,6 +64,8 @@
 #include <bilevel/core/bilevel_greedy.hpp>
 #include <bilevel/core/bilevel_rounding.hpp>
 #include <bilevel/core/bilevel_fj.hpp>
+#include <bilevel/core/sd_expr_bound_refiner.hpp>
+#include <bilevel/core/kkt_heuristics.hpp>
 #include <bilevel/padm/padm_reformulation.hpp>
 #include <bilevel/padm/padm_heuristic.hpp>
 #include <bilevel/padm/padm_portfolio.hpp>
@@ -75,621 +77,12 @@ namespace highs::bilevel
   {
     using RelaxationMode = highs::bilevel::padm_heuristic::RelaxationMode;
 
-    // Warm-basis dynamic refiner for the SD projected-cut expr bounds
-    // (max C_i x over the HPR relaxation).  Handed to the separator via
-    // HighsLp::HighsSdTemplate::refiner; the separator calls refineExprUb
-    // only when the true bilinear SD gap at the LP point is violated but the
-    // box-bound cut is still slack (see HighsSdProjectedCuts.cpp), ranked by
-    // McCormick slack, under a per-call budget.  Solves run on the wrapper's
-    // separation model -- presolve off, simplex_strategy=4 (primal) -- so
-    // objective-only changes warm-start from the retained basis.  A
-    // COMPLETED solve yields the exact (valid) bound; an iteration-capped or
-    // unbounded solve yields nothing (a truncated PRIMAL iterate only bounds
-    // max C_i x from BELOW, invalid as an upper bound) and the link is
-    // marked done either way so a hopeless LP is never re-paid.  The raw
-    // Highs* stays valid for the whole solve: the refiner lives on the
-    // master model's template and dies with the enclosing KktReformulation
-    // that owns the separation model.  Thread-safe (node separation may run
-    // in MIP workers).
-    class SdExprBoundRefiner final : public HighsLp::HighsSdBoundRefiner
-    {
-    public:
-      SdExprBoundRefiner(Highs* sep_model, Highs* dual_model,
-                            std::vector<std::vector<int>> expr_idx,
-                            std::vector<std::vector<double>> expr_val,
-                            std::vector<int> u_dual_idx,
-                            std::vector<std::vector<int>> col_idx,
-                            std::vector<std::vector<double>> col_val,
-                            const presolve::HighsPostsolveStack::AffinePrimalMap*
-                                primal_amap = nullptr,
-                            const presolve::HighsPostsolveStack::AffinePrimalMap*
-                                dual_amap = nullptr)
-        : model_(sep_model),
-          dual_model_(dual_model),
-          primal_amap_(primal_amap),
-          dual_amap_(dual_amap),
-          idx_(std::move(expr_idx)),
-          val_(std::move(expr_val)),
-          u_idx_(std::move(u_dual_idx)),
-          col_idx_(std::move(col_idx)),
-          col_val_(std::move(col_val)),
-          best_(idx_.size(), std::numeric_limits<double>::infinity()),
-          done_(idx_.size(), 0),
-          u_lb_(idx_.size(), -std::numeric_limits<double>::infinity()),
-          u_done_(idx_.size(), 0),
-          col_lo_(col_idx_.size(), -std::numeric_limits<double>::infinity()),
-          col_hi_(col_idx_.size(), std::numeric_limits<double>::infinity()),
-          col_done_(col_idx_.size(), 0),
-          u_ub_(idx_.size(), std::numeric_limits<double>::infinity()),
-          u_ub_done_(idx_.size(), 0),
-          expr_lb_(idx_.size(), -std::numeric_limits<double>::infinity()),
-          expr_lb_done_(idx_.size(), 0)
-      {}
-
-      // Relative safety margin applied to EVERY refined OBBT bound (loosen
-      // upper bounds up, lower bounds down) so it stays a RIGOROUS bound under
-      // FP/LP noise; applied at the SOURCE because the bound feeds the cut RHS,
-      // propagate=true OBBT facts, and the persisted node boxes.  Default
-      // 1e-9; HBS_SD_MARGIN overrides (0 = razor-tight, unsound, A/B only).
-      // (rationale + the miblp_20_20_50 incident: docs/separation_model_presolve.md)
-      static double sdRefineMargin() {
-        static const double m = [] {
-          const char* e = std::getenv("HBS_SD_MARGIN");
-          return e ? std::atof(e) : 1e-9;
-        }();
-        return m;
-      }
-      static double sdUb(double v) {
-        return v + sdRefineMargin() * (1.0 + std::fabs(v));
-      }
-      static double sdLb(double v) {
-        return v - sdRefineMargin() * (1.0 + std::fabs(v));
-      }
-
-      double exprUb(HighsInt k) const override
-      {
-        std::lock_guard<std::mutex> guard(mu_);
-        if (k < 0 || (std::size_t)k >= best_.size())
-          return std::numeric_limits<double>::infinity();
-        return best_[k];
-      }
-
-      bool exprUbDone(HighsInt k) const override
-      {
-        std::lock_guard<std::mutex> guard(mu_);
-        if (k < 0 || (std::size_t)k >= done_.size()) return true;
-        return done_[k] != 0;
-      }
-
-      double refineExprUb(HighsInt k) override
-      {
-        std::lock_guard<std::mutex> guard(mu_);
-        if (k < 0 || (std::size_t)k >= best_.size())
-          return std::numeric_limits<double>::infinity();
-        if (done_[k] || stop_) return best_[k];
-        done_[k] = 1;
-        bool solved = false;
-        const double v =
-            solveDir(model_, idx_[k], val_[k], /*maximize=*/true, solved);
-        if (solved) best_[k] = sdUb(v);
-        return best_[k];
-      }
-
-      double exprLb(HighsInt k) const override
-      {
-        std::lock_guard<std::mutex> guard(mu_);
-        if (k < 0 || (std::size_t)k >= expr_lb_.size())
-          return -std::numeric_limits<double>::infinity();
-        return expr_lb_[k];
-      }
-
-      bool exprLbDone(HighsInt k) const override
-      {
-        std::lock_guard<std::mutex> guard(mu_);
-        if (k < 0 || (std::size_t)k >= expr_lb_done_.size()) return true;
-        return expr_lb_done_[k] != 0;
-      }
-
-      double refineExprLb(HighsInt k) override
-      {
-        std::lock_guard<std::mutex> guard(mu_);
-        if (k < 0 || (std::size_t)k >= expr_lb_.size())
-          return -std::numeric_limits<double>::infinity();
-        if (expr_lb_done_[k] || stop_) return expr_lb_[k];
-        expr_lb_done_[k] = 1;
-        bool solved = false;
-        const double v =
-            solveDir(model_, idx_[k], val_[k], /*maximize=*/false, solved);
-        if (solved) expr_lb_[k] = sdLb(v);
-        return expr_lb_[k];
-      }
-
-      double uUb(HighsInt k) const override
-      {
-        std::lock_guard<std::mutex> guard(mu_);
-        if (k < 0 || (std::size_t)k >= u_ub_.size())
-          return std::numeric_limits<double>::infinity();
-        return u_ub_[k];
-      }
-
-      bool uUbDone(HighsInt k) const override
-      {
-        std::lock_guard<std::mutex> guard(mu_);
-        if (k < 0 || (std::size_t)k >= u_ub_done_.size()) return true;
-        return u_ub_done_[k] != 0;
-      }
-
-      double refineUUb(HighsInt k) override
-      {
-        std::lock_guard<std::mutex> guard(mu_);
-        if (k < 0 || (std::size_t)k >= u_ub_.size() ||
-            (std::size_t)k >= u_idx_.size() || !dual_model_)
-          return std::numeric_limits<double>::infinity();
-        if (u_ub_done_[k] || stop_) return u_ub_[k];
-        u_ub_done_[k] = 1;
-        bool solved = false;
-        std::vector<int> one_idx{u_idx_[k]};
-        std::vector<double> one_val{1.0};
-        const double v =
-            solveDir(dual_model_, one_idx, one_val, /*maximize=*/true,
-                       solved);
-        if (solved) u_ub_[k] = sdUb(v);
-        return u_ub_[k];
-      }
-
-      double uLb(HighsInt k) const override
-      {
-        std::lock_guard<std::mutex> guard(mu_);
-        if (k < 0 || (std::size_t)k >= u_lb_.size())
-          return -std::numeric_limits<double>::infinity();
-        return u_lb_[k];
-      }
-
-      bool uLbDone(HighsInt k) const override
-      {
-        std::lock_guard<std::mutex> guard(mu_);
-        if (k < 0 || (std::size_t)k >= u_done_.size()) return true;
-        return u_done_[k] != 0;
-      }
-
-      double refineULb(HighsInt k) override
-      {
-        std::lock_guard<std::mutex> guard(mu_);
-        if (k < 0 || (std::size_t)k >= u_lb_.size() ||
-            (std::size_t)k >= u_idx_.size() || !dual_model_)
-          return -std::numeric_limits<double>::infinity();
-        if (u_done_[k] || stop_) return u_lb_[k];
-        u_done_[k] = 1;
-        bool solved = false;
-        std::vector<int> one_idx{u_idx_[k]};
-        std::vector<double> one_val{1.0};
-        const double v =
-            solveDir(dual_model_, one_idx, one_val, /*maximize=*/false,
-                       solved);
-        if (solved) u_lb_[k] = sdLb(v);
-        return u_lb_[k];
-      }
-
-      double colLo(HighsInt k) const override
-      {
-        std::lock_guard<std::mutex> guard(mu_);
-        if (k < 0 || (std::size_t)k >= col_lo_.size())
-          return -std::numeric_limits<double>::infinity();
-        return col_lo_[k];
-      }
-
-      double colHi(HighsInt k) const override
-      {
-        std::lock_guard<std::mutex> guard(mu_);
-        if (k < 0 || (std::size_t)k >= col_hi_.size())
-          return std::numeric_limits<double>::infinity();
-        return col_hi_[k];
-      }
-
-      bool colDone(HighsInt k) const override
-      {
-        std::lock_guard<std::mutex> guard(mu_);
-        if (k < 0 || (std::size_t)k >= col_done_.size()) return true;
-        return col_done_[k] != 0;
-      }
-
-      void refineCol(HighsInt k) override
-      {
-        std::lock_guard<std::mutex> guard(mu_);
-        if (k < 0 || (std::size_t)k >= col_done_.size() || !dual_model_)
-          return;
-        if (col_done_[k] || stop_) return;
-        col_done_[k] = 1;
-        bool solved = false;
-        double v = solveDir(dual_model_, col_idx_[k], col_val_[k],
-                              /*maximize=*/false, solved);
-        if (solved) col_lo_[k] = sdLb(v);
-        v = solveDir(dual_model_, col_idx_[k], col_val_[k],
-                       /*maximize=*/true, solved);
-        if (solved) col_hi_[k] = sdUb(v);
-      }
-
-      double refineULbLocal(HighsInt k, const std::vector<double>& lam_lo,
-                            const std::vector<double>& lam_hi) override
-      {
-        std::lock_guard<std::mutex> guard(mu_);
-        const double ninf = -std::numeric_limits<double>::infinity();
-        const double pinf = std::numeric_limits<double>::infinity();
-        if (k < 0 || (std::size_t)k >= u_idx_.size() || !dual_model_ || stop_)
-          return ninf;
-        // Presolved dual model: the ORIGINAL lambda column u_idx_[i] maps to an
-        // affine image lambda_i = const_i + sum_k coef_ik z_k over the reduced
-        // columns.  Impose each node box as a REDUCED-COLUMN bound whenever the
-        // image is a single column (the common case: a surviving lambda is
-        // z_k itself, or coef*z_k+const from a scale/substitution):
-        //   lam_lo <= coef*z_k + const <= lam_hi
-        //     -> z_k in [(lam_lo-const)/coef, (lam_hi-const)/coef]  (flip if coef<0)
-        // intersected with z_k's static bounds (already in the reduced model)
-        // and with any other box that maps onto the same z_k.  A fixed image
-        // (no columns) is a feasibility check; a multi-column image (presolve
-        // folded lambda_i into a combination) or a poisoned column can't be a
-        // single column bound -> skip that box (conservative, sound: the local
-        // uLb is just looser).  The objective (min lambda_k) is remapped by
-        // solveDir.  Bounds are restored via a scope guard (must run even on
-        // throw -- the dual model is shared with the global corner LPs).
-        if (dual_amap_)
-          {
-            const HighsInt n = dual_model_->getNumCol();
-            if (saved_dual_lo_.empty())
-              {
-                const HighsLp& dlp = dual_model_->getLp();
-                saved_dual_lo_ = dlp.col_lower_;
-                saved_dual_up_ = dlp.col_upper_;
-              }
-            // Accumulate the tightest imposed [lo,up] per reduced column, then
-            // apply once (so several lambdas mapping onto the same z_k, or a
-            // lambda plus its static bound, intersect rather than overwrite).
-            std::map<HighsInt, std::pair<double, double>> box;
-            bool infeasible_box = false;
-            for (std::size_t i = 0; i < u_idx_.size() && !infeasible_box; ++i)
-              {
-                double lo = (i < lam_lo.size()) ? lam_lo[i] : ninf;
-                double up = (i < lam_hi.size()) ? lam_hi[i] : pinf;
-                if (lo <= ninf && up >= pinf) continue;  // no node box
-                auto it = dual_amap_->expr.find(u_idx_[i]);
-                if (it == dual_amap_->expr.end() || it->second.poisoned)
-                  continue;                              // no affine image -> skip
-                const double c = it->second.constant;
-                if (it->second.lin.empty())
-                  {
-                    if (c < lo - 1e-9 || c > up + 1e-9) infeasible_box = true;
-                    continue;                            // fixed: feasibility only
-                  }
-                if (it->second.lin.size() != 1)
-                  {
-                    // multi-column affine image -> not a single reduced-column
-                    // bound.  Skip this node box (looser local uLb, still
-                    // sound).  Warn once so a high skip rate is visible.
-                    if (!warned_local_multicol_)
-                      {
-                        warned_local_multicol_ = true;
-                        std::fprintf(stderr,
-                                     "[warn] refineULbLocal: a presolve-"
-                                     "substituted lambda maps to a %zu-column "
-                                     "affine image; skipping its node-local box "
-                                     "(looser bound, sound). Further such skips "
-                                     "suppressed.\n",
-                                     it->second.lin.size());
-                      }
-                    continue;
-                  }
-                const HighsInt zk = it->second.lin[0].first;
-                const double coef = it->second.lin[0].second;
-                if (coef == 0.0 || zk < 0 || zk >= n) continue;
-                // lambda_i = coef*z_k + c, box lo <= lambda_i <= up.  The two
-                // z-values where lambda_i hits its bounds bound the z_k box;
-                // take min/max so it is correct for either sign of coef AND for
-                // one-sided-infinite boxes (IEEE gives the sign-correct inf, and
-                // c is finite so there is no inf-inf).  A prior swap-of-sentinels
-                // mishandled the coef<0 one-sided-infinite case (inverted box).
-                const double za = (lo - c) / coef;
-                const double zb = (up - c) / coef;
-                double zlo = std::min(za, zb);
-                double zup = std::max(za, zb);
-                auto& b = box.emplace(zk, std::make_pair(saved_dual_lo_[zk],
-                                                         saved_dual_up_[zk]))
-                              .first->second;
-                if (zlo > b.first) b.first = zlo;
-                if (zup < b.second) b.second = zup;
-              }
-            struct RestoreBox {
-              SdExprBoundRefiner* r;
-              std::map<HighsInt, std::pair<double, double>>* box;
-              ~RestoreBox() {
-                for (const auto& e : *box)
-                  r->dual_model_->changeColBounds(e.first,
-                                                  r->saved_dual_lo_[e.first],
-                                                  r->saved_dual_up_[e.first]);
-              }
-            } restore_box{this, &box};
-            if (infeasible_box) return ninf;
-            for (const auto& e : box)
-              dual_model_->changeColBounds(e.first, e.second.first,
-                                           e.second.second);
-            bool solved = false;
-            std::vector<int> one_idx{u_idx_[k]};
-            std::vector<double> one_val{1.0};
-            const double v =
-                solveDir(dual_model_, one_idx, one_val, /*maximize=*/false,
-                           solved);
-            return solved ? sdLb(v) : ninf;
-          }
-        const HighsInt n = dual_model_->getNumCol();
-        // Snapshot the STATIC dual-model bounds once; every local call
-        // imposes-and-restores against this snapshot, so local boxes can
-        // never leak into the global refine LPs.
-        if (saved_dual_lo_.empty())
-          {
-            const HighsLp& dlp = dual_model_->getLp();
-            saved_dual_lo_ = dlp.col_lower_;
-            saved_dual_up_ = dlp.col_upper_;
-          }
-        // Restore MUST run even if the solve throws (std::async can throw
-        // system_error, .get() rethrows anything Highs::run throws): the
-        // dual model is shared with the GLOBAL corner LPs, and node boxes
-        // left imposed would silently turn their persisted -- and
-        // OBBT-pushed -- results into subtree-only bounds.  Scope guard,
-        // not a post-solve loop.
-        struct RestoreBounds {
-          SdExprBoundRefiner* r;
-          HighsInt n;
-          ~RestoreBounds() {
-            for (std::size_t i = 0; i < r->u_idx_.size(); ++i) {
-              const int c = r->u_idx_[i];
-              if (c < 0 || c >= n) continue;
-              r->dual_model_->changeColBounds(c, r->saved_dual_lo_[c],
-                                              r->saved_dual_up_[c]);
-            }
-          }
-        } restore{this, n};
-        for (std::size_t i = 0; i < u_idx_.size(); ++i)
-          {
-            const int c = u_idx_[i];
-            if (c < 0 || c >= n) continue;
-            double lo = saved_dual_lo_[c];
-            double up = saved_dual_up_[c];
-            if (i < lam_lo.size() && lam_lo[i] > lo) lo = lam_lo[i];
-            if (i < lam_hi.size() && lam_hi[i] < up) up = lam_hi[i];
-            dual_model_->changeColBounds(c, lo, up);
-          }
-        bool solved = false;
-        std::vector<int> one_idx{u_idx_[k]};
-        std::vector<double> one_val{1.0};
-        const double v =
-            solveDir(dual_model_, one_idx, one_val, /*maximize=*/false,
-                       solved);
-        // An infeasible boxed dual block means the subtree has no
-        // KKT-feasible point at all; returning ninf (no information) is
-        // simply conservative.
-        return solved ? sdLb(v) : ninf;
-      }
-
-      // Background prefetch: queue link k's remaining bound LPs for the
-      // worker thread (lazily started), so a LATER separation call finds
-      // the bounds ready in the persistence arrays instead of paying them
-      // synchronously.  Duplicate and done requests are cheap no-ops; the
-      // queue is capped as a backstop.
-      void requestAsync(int kind, HighsInt k) override
-      {
-        // Skip fully-done links (pure queue churn).  The done flags live
-        // under mu_, held across whole bound-LP solves -- an enqueue must
-        // NEVER block behind one, so probe with try_lock and skip the
-        // optimization (not the enqueue) when mu_ is busy.
-        {
-          std::unique_lock<std::mutex> mlock(mu_, std::try_to_lock);
-          if (mlock.owns_lock())
-            {
-              const auto flag = [](const std::vector<char>& v, HighsInt i) {
-                return i < 0 || (std::size_t)i >= v.size() || v[i] != 0;
-              };
-              const bool done =
-                  kind == 0 ? (flag(done_, k) && flag(u_done_, k) &&
-                               flag(u_ub_done_, k) && flag(expr_lb_done_, k))
-                            : flag(col_done_, k);
-              if (done) return;
-            }
-        }
-        std::lock_guard<std::mutex> qguard(qmu_);
-        if (stop_ || queue_.size() >= 512) return;
-        const auto item = std::make_pair(kind, k);
-        if (!queued_.insert(item).second) return;
-        queue_.push_back(item);
-        if (!worker_.joinable())
-          worker_ = std::thread([this] { workerLoop(); });
-        qcv_.notify_one();
-      }
-
-      // Stop the worker and join.  Idempotent.  Called by the destructor
-      // AND by the owning KktReformulation's destructor: the bound LPs run
-      // on the owner's side models, so a template shared_ptr copy that
-      // outlives the owner must never leave the worker solving on dangling
-      // Highs instances.
-      void shutdown()
-      {
-        {
-          std::lock_guard<std::mutex> qguard(qmu_);
-          if (stop_) return;
-          stop_ = true;
-        }
-        qcv_.notify_all();
-        if (worker_.joinable()) worker_.join();
-        // Barrier: a synchronous refine* call through a surviving template
-        // copy may still hold mu_ and be solving on the owner's models.
-        // Taking mu_ once here guarantees it has finished before the owner
-        // (and its models) go away; later calls see stop_ and return their
-        // cached values without touching model_/dual_model_.
-        { std::lock_guard<std::mutex> guard(mu_); }
-        if (std::getenv("HIGHS_SD_PROJ_STATS") && bg_items_)
-          std::fprintf(stderr, "[sd-refine-bg] background items %ld\n",
-                       bg_items_);
-      }
-
-      ~SdExprBoundRefiner() override { shutdown(); }
-
-    private:
-      void workerLoop()
-      {
-        for (;;)
-          {
-            std::pair<int, HighsInt> item;
-            {
-              std::unique_lock<std::mutex> qlock(qmu_);
-              qcv_.wait(qlock, [this] { return stop_ || !queue_.empty(); });
-              if (stop_) return;
-              item = queue_.front();
-              queue_.pop_front();
-              queued_.erase(item);
-            }
-            // Public methods take mu_ and skip done corners; each solve
-            // runs std::async on a fresh thread (engine-thread house rule
-            // holds trivially here, but the wrap costs nothing).
-            if (item.first == 0)
-              {
-                refineExprUb(item.second);
-                refineULb(item.second);
-                refineUUb(item.second);
-                refineExprLb(item.second);
-              }
-            else
-              {
-                refineCol(item.second);
-              }
-            ++bg_items_;
-          }
-      }
-
-      // One budgeted warm-primal solve on `m` (caller holds the mutex).
-      // Only a COMPLETED solve is accepted (a truncated primal iterate
-      // bounds from the wrong side); capped/unbounded yields solved=false.
-      double solveDir(Highs* m, const std::vector<int>& idx,
-                        const std::vector<double>& val, bool maximize,
-                        bool& solved)
-      {
-        solved = false;
-        static const int iter_cap = [] {
-          const char* p = std::getenv("HIGHS_SD_REFINE_ITERS");
-          return p ? std::atoi(p) : 2000;
-        }();
-        const HighsInt n = m->getNumCol();
-        if (n <= 0) return 0.0;
-        // Presolve-once: `m` may hold a REDUCED LP, so push the original-space
-        // direction (idx,val) onto its reduced columns via the affine map that
-        // matches this model (primal for model_, dual for dual_model_).  A
-        // poisoned support column has no affine image -> return unsolved (0.0,
-        // solved stays false), so the caller keeps its prior bound (sound).
-        // obj_const carries the composed constant, added back to the optimum.
-        const presolve::HighsPostsolveStack::AffinePrimalMap* amap =
-            (m == model_) ? primal_amap_
-          : (m == dual_model_) ? dual_amap_
-                               : nullptr;
-        double obj_const = 0.0;
-        std::vector<double> c((std::size_t)n, 0.0);
-        if (amap)
-          {
-            for (std::size_t t = 0; t < idx.size(); ++t)
-              {
-                auto it = amap->expr.find(idx[t]);
-                if (it == amap->expr.end() || it->second.poisoned) return 0.0;
-                obj_const += val[t] * it->second.constant;
-                for (const auto& lt : it->second.lin)
-                  if (lt.first >= 0 && lt.first < n)
-                    c[lt.first] += val[t] * lt.second;
-              }
-          }
-        else
-          {
-            // accumulate (like the amap branch above) so a duplicate index in
-            // the direction sums instead of silently overwriting
-            for (std::size_t t = 0; t < idx.size(); ++t)
-              if (idx[t] >= 0 && idx[t] < n) c[idx[t]] += val[t];
-          }
-        m->changeColsCost(0, n - 1, c.data());
-        m->changeObjectiveSense(maximize ? ObjSense::kMaximize
-                                         : ObjSense::kMinimize);
-        m->setOptionValue("output_flag", false);
-        m->setOptionValue("simplex_iteration_limit", iter_cap);
-        // Experiment (HIGHS_SD_REFINE_STRATEGY): override the simplex strategy
-        // for these OBBT re-solves. Models are built primal (strategy 4,
-        // warm-starts across the cost swap); dual (1) is worth an A/B since it
-        // maintains a valid OUTER bound at every iterate (see notes on early
-        // stop). Unset -> leave the model's configured strategy.
-        static const int strat = [] {
-          const char* p = std::getenv("HIGHS_SD_REFINE_STRATEGY");
-          return p ? std::atoi(p) : -1;
-        }();
-        if (strat >= 0) m->setOptionValue("simplex_strategy", strat);
-        // Per-LP diagnostic (HIGHS_SD_REFINE_DIAG=1): dims, simplex iters and
-        // wall per solve -- to see whether these OBBT re-solves warm-start.
-        static const bool diag = std::getenv("HIGHS_SD_REFINE_DIAG") != nullptr;
-        const double t0 = diag ? m->getRunTime() : 0.0;
-        const long it0 =
-            diag ? (long)m->getInfo().simplex_iteration_count : 0;
-        // fresh thread, as in refineExprUb (engine-thread house rule)
-        std::async(std::launch::async, [m] { m->run(); }).get();
-        const HighsModelStatus st = m->getModelStatus();
-        m->setOptionValue("simplex_iteration_limit", kHighsIInf);
-        if (diag)
-          std::fprintf(stderr,
-                       "[sd-lp] %s cols=%d rows=%d iters=%ld wall=%.4f st=%d\n",
-                       maximize ? "max" : "min", (int)n, (int)m->getNumRow(),
-                       (long)m->getInfo().simplex_iteration_count - it0,
-                       m->getRunTime() - t0, (int)st);
-        if (st != HighsModelStatus::kOptimal) return 0.0;
-        solved = true;
-        return m->getInfo().objective_function_value + obj_const;
-      }
-
-      Highs* model_;
-      Highs* dual_model_;
-      // Presolve-once affine maps (nullptr unless the corresponding sep model
-      // was presolved).  solveDir pushes each ORIGINAL-space direction onto the
-      // reduced columns of `m` via the map that matches `m`.
-      const presolve::HighsPostsolveStack::AffinePrimalMap* primal_amap_;
-      const presolve::HighsPostsolveStack::AffinePrimalMap* dual_amap_;
-      // One-shot latch: warn the first time refineULbLocal skips a node box
-      // because a presolve-substituted lambda maps to a multi-column affine
-      // image (can't be a single reduced-column bound).  Guarded by mu_.
-      bool warned_local_multicol_ = false;
-      std::vector<std::vector<int>> idx_;
-      std::vector<std::vector<double>> val_;
-      std::vector<int> u_idx_;
-      std::vector<std::vector<int>> col_idx_;
-      std::vector<std::vector<double>> col_val_;
-      std::vector<double> best_;
-      std::vector<char> done_;
-      std::vector<double> u_lb_;
-      std::vector<char> u_done_;
-      std::vector<double> col_lo_;
-      std::vector<double> col_hi_;
-      std::vector<char> col_done_;
-      std::vector<double> u_ub_;
-      std::vector<char> u_ub_done_;
-      std::vector<double> expr_lb_;
-      std::vector<char> expr_lb_done_;
-      // static dual-model bound snapshot for refineULbLocal impose/restore
-      std::vector<double> saved_dual_lo_;
-      std::vector<double> saved_dual_up_;
-      mutable std::mutex mu_;
-      // background prefetch state (guarded by qmu_, NOT mu_: enqueue must
-      // never block behind a running bound LP)
-      std::mutex qmu_;
-      std::condition_variable qcv_;
-      std::deque<std::pair<int, HighsInt>> queue_;
-      std::set<std::pair<int, HighsInt>> queued_;
-      std::thread worker_;
-      // atomic: written in shutdown() under qmu_, but also read by the
-      // synchronous refine* paths under mu_ as their liveness guard
-      std::atomic<bool> stop_{false};
-      long bg_items_ = 0;
-    };
-
     class KktReformulation
     {
+      // heuristics component (kkt_heuristics.hpp): stateless, works on this
+      // object's members through the friendship
+      template <class> friend class KktHeuristics;
+
     public:
       using Self = KktReformulation;
 
@@ -864,10 +257,7 @@ namespace highs::bilevel
       bool
       sd_exact_gates_pass()
       {
-        const char* e = std::getenv("HBS_SD_EXACT");
-        if (e && std::atoi(e) == 0) return false;
-        if (!leader_binarization_certified()) return false;
-        if (!data_.zero_sum_interdiction_certificate().ok) return false;
+        if (!sd_exact_static_gates_pass()) return false;
         // == select_reachability_provider(consensus())->certified(), and also
         // == select_capacity_provider(...)->certified() for any usable Z.
         return consensus().ok;
@@ -930,12 +320,7 @@ namespace highs::bilevel
       void
       enable_sd_exact_mode()
       {
-        // DEFAULT ON; HBS_SD_EXACT=0 disables.  An instance that does not
-        // certify is untouched.
-        const char* e = std::getenv("HBS_SD_EXACT");
-        if (e && std::atoi(e) == 0) return;
-        if (!leader_binarization_certified()) return;
-        if (!data_.zero_sum_interdiction_certificate().ok) return;
+        if (!sd_exact_static_gates_pass()) return;
         // HBS_SD_CAPBOUND=<Z>: EXPERIMENT KNOB ONLY -- build the STATIC
         // McCormick rows with the capacity bound at a supplied incumbent Z
         // instead of the reachability bound (derivation:
@@ -2048,10 +1433,8 @@ namespace highs::bilevel
       void
       register_product_triples(bool tight_cix = false)
       {
-        std::vector<SparseVector> C_rows(data_.ll_num_primal_constraints);
-        for (Count p = 0; p < data_.C.num_nonzeros(); ++p)
-          C_rows[data_.C.row(p) - data_.ul_num_primal_constraints]
-            .add_entry(data_.C.col(p), data_.C.value(p));
+        ensure_c_rows();
+        const std::vector<SparseVector>& C_rows = C_rows_for_primal_var_idxs_;
         if (tight_cix) setup_separation_model();
         const Real inf = std::numeric_limits<Real>::infinity();
         Count registered = 0;
@@ -2133,10 +1516,8 @@ namespace highs::bilevel
 
         // Per-link data: u = lambda_p, expr = C_p x, with tight root-LP
         // bounds on C_p x.
-        std::vector<SparseVector> C_rows(data_.ll_num_primal_constraints);
-        for (Count p = 0; p < data_.C.num_nonzeros(); ++p)
-          C_rows[data_.C.row(p) - data_.ul_num_primal_constraints]
-            .add_entry(data_.C.col(p), data_.C.value(p));
+        ensure_c_rows();
+        const std::vector<SparseVector>& C_rows = C_rows_for_primal_var_idxs_;
 
         // Bound-mode knobs (why box is the default: docs/sd_lazy_modes.md):
         //   default                  box bounds at install (0 LPs) + dynamic
@@ -2288,14 +1669,8 @@ namespace highs::bilevel
             // Channel-A links (row slicing), with the compl-substituted
             // estimator data:  z_i = b_i*lambda_i - lambda_i*(D_i y)  at
             // every bilevel-feasible point (lambda_i*s_i = 0 there).
-            std::vector<SparseVector> D_rows(data_.ll_num_primal_constraints);
-            for (Count p = 0; p < data_.D.num_nonzeros(); ++p)
-              D_rows[data_.D.row(p) - data_.ul_num_primal_constraints]
-                .add_entry(data_.D.col(p), data_.D.value(p));
-            RealVector b_of(data_.ll_num_primal_constraints, Real(0.0));
-            for (Count p = 0; p < data_.b.num_nonzeros(); ++p)
-              b_of[data_.b.index(p) - data_.ul_num_primal_constraints] =
-                data_.b.value(p);
+            std::vector<SparseVector> D_rows = build_d_rows();
+            RealVector b_of = b_of_vector();
             if (std::getenv("HBS_SD_DEBUG_B"))
               {
                 const HighsLp& mlp = model_.getLp();
@@ -2548,10 +1923,8 @@ namespace highs::bilevel
                  + data_.ll_num_var_with_lb + p,
                -::highs::bilevel::util::hgs_ub(model_, data_.ll_var_with_ub_idxs[p]));
 
-        std::vector<SparseVector> C_rows(data_.ll_num_primal_constraints);
-        for (Count p = 0; p < data_.C.num_nonzeros(); ++p)
-          C_rows[data_.C.row(p) - data_.ul_num_primal_constraints]
-            .add_entry(data_.C.col(p), data_.C.value(p));
+        ensure_c_rows();
+        const std::vector<SparseVector>& C_rows = C_rows_for_primal_var_idxs_;
 
         std::vector<Index> link_u;
         std::vector<IndexVector> link_expr_idx;
@@ -2990,14 +2363,13 @@ namespace highs::bilevel
       Count
       add_initial_first_overestimators(bool initial_lambda_bounds, Count threads = 1)
       {
-        return add_first_oes_to(model_, first_aux_var_idx_,
-                                initial_lambda_bounds, threads);
+        return add_first_oes_to(model_, initial_lambda_bounds, threads);
       }
 
       Count
       add_initial_second_overestimators()
       {
-        return add_second_oes_to(model_, first_aux_var_idx_);
+        return add_second_oes_to(model_);
       }
 
       // First pass of add_first_oes_to: max(C_i x) over the UL-feasible
@@ -3259,8 +2631,7 @@ namespace highs::bilevel
       // per-row bound data (Cix+/-, lambda-/+) is retained in members so
       // the projected z-free SD cut can be assembled afterwards.
       Count
-      add_first_oes_to(Highs& m, Index first_aux,
-                       bool initial_lambda_bounds, Count threads = 1)
+      add_first_oes_to(Highs& m, bool initial_lambda_bounds, Count threads = 1)
       {
         ensure_c_rows();
         Count first_oes = 0;
@@ -3332,7 +2703,7 @@ namespace highs::bilevel
       }
 
       Count
-      add_second_oes_to(Highs& m, Index first_aux)
+      add_second_oes_to(Highs& m)
       {
         ensure_c_rows();
         Count second_oes = 0;
@@ -3423,20 +2794,14 @@ namespace highs::bilevel
       // (why C1 pays on -R families, default-on evidence, lazy-candidate
       //  incident: docs/sd_lazy_modes.md)
       Count
-      add_compl_oes_to(Highs& m, Index first_aux)
+      add_compl_oes_to(Highs& m)
       {
         ensure_c_rows();
         const Real inf = ::highs::bilevel::util::hgs_infinity();
         const Index n_ll = data_.ll_num_primal_constraints;
 
-        std::vector<SparseVector> D_rows(n_ll);
-        for (Count p = 0; p < data_.D.num_nonzeros(); ++p)
-          D_rows[data_.D.row(p) - data_.ul_num_primal_constraints]
-            .add_entry(data_.D.col(p), data_.D.value(p));
-        RealVector b_of(n_ll, Real(0.0));
-        for (Count p = 0; p < data_.b.num_nonzeros(); ++p)
-          b_of[data_.b.index(p) - data_.ul_num_primal_constraints] =
-            data_.b.value(p);
+        std::vector<SparseVector> D_rows = build_d_rows();
+        RealVector b_of = b_of_vector();
 
         Count added = 0;
         for (Index p = 0; p < n_ll; ++p)
@@ -3518,7 +2883,7 @@ namespace highs::bilevel
       Count
       add_initial_compl_overestimators()
       {
-        return add_compl_oes_to(model_, first_aux_var_idx_);
+        return add_compl_oes_to(model_);
       }
 
       // HBS_R_COMPL_OES=2: add the complementarity facets ON VIOLATION only
@@ -3554,14 +2919,8 @@ namespace highs::bilevel
         const Real inf  = ::highs::bilevel::util::hgs_infinity();
         const Index n_ll = data_.ll_num_primal_constraints;
 
-        std::vector<SparseVector> D_rows(n_ll);
-        for (Count p = 0; p < data_.D.num_nonzeros(); ++p)
-          D_rows[data_.D.row(p) - data_.ul_num_primal_constraints]
-            .add_entry(data_.D.col(p), data_.D.value(p));
-        RealVector b_of(n_ll, Real(0.0));
-        for (Count p = 0; p < data_.b.num_nonzeros(); ++p)
-          b_of[data_.b.index(p) - data_.ul_num_primal_constraints] =
-            data_.b.value(p);
+        std::vector<SparseVector> D_rows = build_d_rows();
+        RealVector b_of = b_of_vector();
 
         Highs side;
         ::highs::bilevel::util::hgs_init(side);
@@ -3828,33 +3187,14 @@ namespace highs::bilevel
               }
           }
 
-        // Fresh HPR relaxation for the aux LPs (alpha_i and phi_max).  The
-        // stationarity/dual constraints involve only dual variables, so the
-        // (x, y)-projection of HPR + duals equals the plain HPR -- adding
-        // the dual block would not change alpha_i or phi_max, only slow the
-        // ~#rows objective flips.  Presolve off so the objective flips
-        // warm-start from the previous basis.  (profile: docs/misc.md)
-        Highs hpr; ::highs::bilevel::util::hgs_init(hpr);
-        // match the configured thread count: HiGHS has one global scheduler
-        // and a mismatching aux solve breaks later solves (see configure())
-        ::highs::bilevel::util::hgs_param(hpr, util::SolverIntParam::NUM_THREADS, IntValue(threads), false);
-        ::highs::bilevel::util::hgs_param(hpr, util::SolverIntParam::OUTPUT_FLAG, IntValue(0), false);
-        ::highs::bilevel::util::hgs_param(hpr, util::SolverIntParam::PRESOLVE, IntValue(0), false);
-        // objective flips keep the previous basis primal-feasible: primal
-        // simplex hot-starts, dual simplex would restart cold every flip
-        ::highs::bilevel::util::hgs_set_int_option(hpr, "simplex_strategy", 4);
-        ModelBuilder::hpr(hpr, data_);
-        // batched: the per-column setter is O(num_col) inside HiGHS
-        ::highs::bilevel::util::hgs_vtype_range(
-            hpr, Index(0), data_.num_primal_vars - 1,
-            ::highs::bilevel::util::hgs_continuous());
-        ::highs::bilevel::util::hgs_update(hpr);
+        // Fresh HPR relaxation for the aux LPs (alpha_i and phi_max):
+        // build_slater_hpr_lp.
+        Highs hpr;
+        build_slater_hpr_lp(hpr, threads);
 
         // Per-row worst case of the x part over the HPR.
-        std::vector<SparseVector> C_rows(data_.ll_num_primal_constraints);
-        for (Count p = 0; p < data_.C.num_nonzeros(); ++p)
-          C_rows[data_.C.row(p) - data_.ul_num_primal_constraints]
-            .add_entry(data_.C.col(p), data_.C.value(p));
+        ensure_c_rows();
+        const std::vector<SparseVector>& C_rows = C_rows_for_primal_var_idxs_;
 
         const auto t_alpha0 = std::chrono::steady_clock::now();
         // Sparse objective flips: zero the previous objective's few entries
@@ -3940,28 +3280,7 @@ namespace highs::bilevel
         // is reused across all duals with one rhs flip per solve.  A UNIFORM
         // robust margin does not exist for interdiction structure (zero width
         // at x_j = 1): those per-dual LPs are infeasible, duals stay unbounded.
-        Highs cc; ::highs::bilevel::util::hgs_init(cc);
-        ::highs::bilevel::util::hgs_param(cc, util::SolverIntParam::NUM_THREADS, IntValue(threads), false);
-        ::highs::bilevel::util::hgs_param(cc, util::SolverIntParam::OUTPUT_FLAG, IntValue(0), false);
-        // one rhs flip per solve: let simplex warm-start from the previous
-        // basis instead of re-running presolve every time
-        ::highs::bilevel::util::hgs_param(cc, util::SolverIntParam::PRESOLVE, IntValue(0), false);
-        for (Index v = 0; v < data_.num_primal_vars; ++v)
-          ::highs::bilevel::util::hgs_add_var(cc, 0.0, 0.0, 0.0, ::highs::bilevel::util::hgs_continuous(),
-                    "z_" + std::to_string(v));
-        for (Index v = data_.ul_num_primal_vars;
-             v < data_.ul_num_primal_vars + data_.ll_num_primal_vars; ++v)
-          {
-            ::highs::bilevel::util::hgs_lb(cc, v, -inf);
-            ::highs::bilevel::util::hgs_ub(cc, v, inf);
-          }
-        const Index t_idx = data_.num_primal_vars;
-        ::highs::bilevel::util::hgs_add_var(cc, 0.0, Real(1e10), 0.0, ::highs::bilevel::util::hgs_continuous(), "t");
-
-        std::vector<SparseVector> D_rows(data_.ll_num_primal_constraints);
-        for (Count p = 0; p < data_.D.num_nonzeros(); ++p)
-          D_rows[data_.D.row(p) - data_.ul_num_primal_constraints]
-            .add_entry(data_.D.col(p), data_.D.value(p));
+        std::vector<SparseVector> D_rows = build_d_rows();
         RealVector b_dense(data_.ll_num_primal_constraints, Real(0.0));
         for (Count p = 0; p < data_.b.num_nonzeros(); ++p)
           {
@@ -3975,57 +3294,10 @@ namespace highs::bilevel
         const Index n_duals = data_.ll_num_primal_constraints +
           data_.ll_num_var_with_lb + data_.ll_num_var_with_ub;
         std::vector<Real> target_rhs(n_duals, Real(0.0));
-        Index cc_row = 0;
-        for (Index pos = 0; pos < data_.ll_num_primal_constraints; ++pos)
-          {
-            Index cstr = data_.ul_num_primal_constraints + pos;
-            SparseVector row = D_rows[pos];
-            if (::highs::bilevel::util::hgs_constr_sense(model_, cstr) == ::highs::bilevel::util::hgs_equal())
-              {
-                row.add_entry(t_idx, -b_dense[pos]);
-                ::highs::bilevel::util::hgs_add_constr(cc, row.num_nonzeros(), row.indices(), row.values(),
-                             ::highs::bilevel::util::hgs_equal(), Real(0.0),
-                             "cc_eq_" + std::to_string(pos));
-              }
-            else
-              {
-                row.add_entry(t_idx, -(b_dense[pos] - alpha[pos]));
-                ::highs::bilevel::util::hgs_add_constr(cc, row.num_nonzeros(), row.indices(), row.values(),
-                             ::highs::bilevel::util::hgs_less_equal(), Real(0.0),
-                             "cc_le_" + std::to_string(pos));
-                target_rhs[pos] = Real(-1.0);
-              }
-            ++cc_row;
-          }
-        for (Index var_idx : data_.ll_var_with_lb_idxs)
-          {
-            SparseVector row;
-            row.add_entry(var_idx, Real(1.0));
-            row.add_entry(t_idx, -::highs::bilevel::util::hgs_lb(model_, var_idx));
-            ::highs::bilevel::util::hgs_add_constr(cc, row.num_nonzeros(), row.indices(), row.values(),
-                         ::highs::bilevel::util::hgs_greater_equal(), Real(0.0),
-                         "cc_lb_" + std::to_string(var_idx));
-            target_rhs[cc_row] = Real(1.0);
-            ++cc_row;
-          }
-        for (Index var_idx : data_.ll_var_with_ub_idxs)
-          {
-            SparseVector row;
-            row.add_entry(var_idx, Real(1.0));
-            row.add_entry(t_idx, -::highs::bilevel::util::hgs_ub(model_, var_idx));
-            ::highs::bilevel::util::hgs_add_constr(cc, row.num_nonzeros(), row.indices(), row.values(),
-                         ::highs::bilevel::util::hgs_less_equal(), Real(0.0),
-                         "cc_ub_" + std::to_string(var_idx));
-            target_rhs[cc_row] = Real(-1.0);
-            ++cc_row;
-          }
-        ::highs::bilevel::util::hgs_update(cc);
-        RealVector c(::highs::bilevel::util::hgs_num_vars(cc), Real(0.0));
-        for (Count p = 0; p < data_.dl.num_nonzeros(); ++p)
-          c[data_.dl.index(p)] = -data_.dl.value(p);
-        c[t_idx] = phi_max;
-        ::highs::bilevel::util::hgs_obj_coeffs(cc, c);
-        ::highs::bilevel::util::hgs_model_sense(cc, ::highs::bilevel::util::hgs_minimize());
+        const Index t_idx = data_.num_primal_vars;
+        Highs cc;
+        build_slater_cc_lp(cc, D_rows, b_dense, alpha, phi_max, threads,
+                           target_rhs);
 
         // Coverability screen: an UNCOVERABLE dual costs a full phase-1
         // infeasibility proof in the CC loop (dominant on instances with
@@ -4038,70 +3310,10 @@ namespace highs::bilevel
         Count screen_lps = 0;
         const auto t_screen0 = std::chrono::steady_clock::now();
         {
-          Highs screen; ::highs::bilevel::util::hgs_init(screen);
-          ::highs::bilevel::util::hgs_param(screen, util::SolverIntParam::NUM_THREADS, IntValue(threads),
-                       false);
-          ::highs::bilevel::util::hgs_param(screen, util::SolverIntParam::OUTPUT_FLAG, IntValue(0),
-                       false);
-          for (Index v = 0; v < data_.num_primal_vars; ++v)
-            ::highs::bilevel::util::hgs_add_var(screen, 0.0, 0.0, 0.0, ::highs::bilevel::util::hgs_continuous(),
-                          "yh_" + std::to_string(v));
-          for (Index v = data_.ul_num_primal_vars;
-               v < data_.ul_num_primal_vars + data_.ll_num_primal_vars; ++v)
-            {
-              ::highs::bilevel::util::hgs_lb(screen, v, -inf);
-              ::highs::bilevel::util::hgs_ub(screen, v, inf);
-            }
-          // one capped margin variable per (non-equality) dual, at the slot
-          // num_primal_vars + i
+          Highs screen;
+          build_slater_screen_lp(screen, n_duals, D_rows, b_dense, alpha,
+                                 target_rhs, threads);
           const Index sig_base = data_.num_primal_vars;
-          for (Index i = 0; i < n_duals; ++i)
-            ::highs::bilevel::util::hgs_add_var(screen, 0.0, target_rhs[i] == Real(0.0) ? 0.0 : 1.0, 0.0,
-                          ::highs::bilevel::util::hgs_continuous(), "sig_" + std::to_string(i));
-          Index srow = 0;
-          for (Index pos = 0; pos < data_.ll_num_primal_constraints; ++pos)
-            {
-              Index cstr = data_.ul_num_primal_constraints + pos;
-              SparseVector row = D_rows[pos];
-              if (::highs::bilevel::util::hgs_constr_sense(model_, cstr) == ::highs::bilevel::util::hgs_equal())
-                ::highs::bilevel::util::hgs_add_constr(screen, row.num_nonzeros(), row.indices(),
-                                 row.values(), ::highs::bilevel::util::hgs_equal(), b_dense[pos],
-                                 "sc_eq_" + std::to_string(pos));
-              else
-                {
-                  row.add_entry(sig_base + pos, Real(1.0));
-                  ::highs::bilevel::util::hgs_add_constr(screen, row.num_nonzeros(), row.indices(),
-                                   row.values(), ::highs::bilevel::util::hgs_less_equal(),
-                                   b_dense[pos] - alpha[pos],
-                                   "sc_le_" + std::to_string(pos));
-                }
-              ++srow;
-            }
-          Index sig_off = data_.ll_num_primal_constraints;
-          for (Index var_idx : data_.ll_var_with_lb_idxs)
-            {
-              SparseVector row;
-              row.add_entry(var_idx, Real(1.0));
-              row.add_entry(sig_base + sig_off, Real(-1.0));
-              ::highs::bilevel::util::hgs_add_constr(screen, row.num_nonzeros(), row.indices(),
-                               row.values(), ::highs::bilevel::util::hgs_greater_equal(),
-                               ::highs::bilevel::util::hgs_lb(model_, var_idx),
-                               "sc_lb_" + std::to_string(var_idx));
-              ++sig_off;
-            }
-          for (Index var_idx : data_.ll_var_with_ub_idxs)
-            {
-              SparseVector row;
-              row.add_entry(var_idx, Real(1.0));
-              row.add_entry(sig_base + sig_off, Real(1.0));
-              ::highs::bilevel::util::hgs_add_constr(screen, row.num_nonzeros(), row.indices(),
-                               row.values(), ::highs::bilevel::util::hgs_less_equal(),
-                               ::highs::bilevel::util::hgs_ub(model_, var_idx),
-                               "sc_ub_" + std::to_string(var_idx));
-              ++sig_off;
-            }
-          ::highs::bilevel::util::hgs_update(screen);
-          ::highs::bilevel::util::hgs_model_sense(screen, ::highs::bilevel::util::hgs_maximize());
 
           std::vector<char> open_(n_duals, 0);
           Count n_open = 0;
@@ -4202,82 +3414,10 @@ namespace highs::bilevel
               if (cc_numer[i] < inf) n_max = std::max(n_max, cc_numer[i]);
             n_max *= Real(2.0);
 
-            Highs cert; ::highs::bilevel::util::hgs_init(cert);
-            ::highs::bilevel::util::hgs_param(cert, util::SolverIntParam::NUM_THREADS, IntValue(threads),
-                       false);
-            ::highs::bilevel::util::hgs_param(cert, util::SolverIntParam::OUTPUT_FLAG, IntValue(0),
-                       false);
-            for (Index v = 0; v < data_.num_primal_vars; ++v)
-              ::highs::bilevel::util::hgs_add_var(cert, 0.0, 0.0, 0.0, ::highs::bilevel::util::hgs_continuous(),
-                          "yc_" + std::to_string(v));
-            for (Index v = data_.ul_num_primal_vars;
-                 v < data_.ul_num_primal_vars + data_.ll_num_primal_vars;
-                 ++v)
-              {
-                ::highs::bilevel::util::hgs_lb(cert, v, -inf);
-                ::highs::bilevel::util::hgs_ub(cert, v, inf);
-              }
+            Highs cert;
+            build_slater_cert_lp(cert, n_duals, D_rows, b_dense, alpha,
+                                 cc_bound, n_max, phi_max, threads);
             const Index csig_base = data_.num_primal_vars;
-            for (Index i = 0; i < n_duals; ++i)
-              {
-                Real cap = Real(0.0);
-                if (cc_bound[i] < inf && cc_bound[i] > Real(0.0))
-                  cap = n_max / cc_bound[i];
-                ::highs::bilevel::util::hgs_add_var(cert, 0.0, cap,
-                            cap > Real(0.0) ? Real(1.0) / cap : Real(0.0),
-                            ::highs::bilevel::util::hgs_continuous(), "cs_" + std::to_string(i));
-              }
-            for (Index pos = 0; pos < data_.ll_num_primal_constraints; ++pos)
-              {
-                Index cstr = data_.ul_num_primal_constraints + pos;
-                SparseVector row = D_rows[pos];
-                if (::highs::bilevel::util::hgs_constr_sense(model_, cstr) == ::highs::bilevel::util::hgs_equal())
-                  ::highs::bilevel::util::hgs_add_constr(cert, row.num_nonzeros(), row.indices(),
-                                 row.values(), ::highs::bilevel::util::hgs_equal(), b_dense[pos],
-                                 "ct_eq_" + std::to_string(pos));
-                else
-                  {
-                    row.add_entry(csig_base + pos, Real(1.0));
-                    ::highs::bilevel::util::hgs_add_constr(cert, row.num_nonzeros(), row.indices(),
-                                   row.values(), ::highs::bilevel::util::hgs_less_equal(),
-                                   b_dense[pos] - alpha[pos],
-                                   "ct_le_" + std::to_string(pos));
-                  }
-              }
-            Index csig_off = data_.ll_num_primal_constraints;
-            for (Index var_idx : data_.ll_var_with_lb_idxs)
-              {
-                SparseVector row;
-                row.add_entry(var_idx, Real(1.0));
-                row.add_entry(csig_base + csig_off, Real(-1.0));
-                ::highs::bilevel::util::hgs_add_constr(cert, row.num_nonzeros(), row.indices(),
-                               row.values(), ::highs::bilevel::util::hgs_greater_equal(),
-                               ::highs::bilevel::util::hgs_lb(model_, var_idx),
-                               "ct_lb_" + std::to_string(var_idx));
-                ++csig_off;
-              }
-            for (Index var_idx : data_.ll_var_with_ub_idxs)
-              {
-                SparseVector row;
-                row.add_entry(var_idx, Real(1.0));
-                row.add_entry(csig_base + csig_off, Real(1.0));
-                ::highs::bilevel::util::hgs_add_constr(cert, row.num_nonzeros(), row.indices(),
-                               row.values(), ::highs::bilevel::util::hgs_less_equal(),
-                               ::highs::bilevel::util::hgs_ub(model_, var_idx),
-                               "ct_ub_" + std::to_string(var_idx));
-                ++csig_off;
-              }
-            // numerator budget: dl' y_hat >= phi_max - n_max
-            {
-              SparseVector row;
-              for (Count q = 0; q < data_.dl.num_nonzeros(); ++q)
-                row.add_entry(data_.dl.index(q), data_.dl.value(q));
-              ::highs::bilevel::util::hgs_add_constr(cert, row.num_nonzeros(), row.indices(), row.values(),
-                             ::highs::bilevel::util::hgs_greater_equal(), phi_max - n_max,
-                             "ct_numer");
-            }
-            ::highs::bilevel::util::hgs_update(cert);
-            ::highs::bilevel::util::hgs_model_sense(cert, ::highs::bilevel::util::hgs_maximize());
             ++slater_lps;
             ::highs::bilevel::util::hgs_optimize(cert);
             if (::highs::bilevel::util::hgs_status(cert) == MIPSolverExitCode::OPTIMAL)
@@ -4426,6 +3566,289 @@ namespace highs::bilevel
       }
 
     private:
+
+      // The static (spec-free) part of the HBS_SD_EXACT gate chain, shared
+      // by sd_exact_gates_pass() and enable_sd_exact_mode() so the two can
+      // never drift apart again (they used to be hand-synced copies).
+      bool
+      sd_exact_static_gates_pass()
+      {
+        // DEFAULT ON; HBS_SD_EXACT=0 disables.  An instance that does not
+        // certify is untouched.
+        const char* e = std::getenv("HBS_SD_EXACT");
+        if (e && std::atoi(e) == 0) return false;
+        if (!leader_binarization_certified()) return false;
+        if (!data_.zero_sum_interdiction_certificate().ok) return false;
+        return true;
+      }
+
+      // Row-wise view of the lower-level D block, keyed by LL row position
+      // (0-based below the UL rows).  Shared scaffolding: the consumers used
+      // to rebuild this identical vector inline (see also ensure_c_rows()
+      // for the C-block analogue).
+      std::vector<SparseVector>
+      build_d_rows() const
+      {
+        std::vector<SparseVector> D_rows(data_.ll_num_primal_constraints);
+        for (Count p = 0; p < data_.D.num_nonzeros(); ++p)
+          D_rows[data_.D.row(p) - data_.ul_num_primal_constraints]
+            .add_entry(data_.D.col(p), data_.D.value(p));
+        return D_rows;
+      }
+
+      // Dense lower-level right-hand side b, keyed like build_d_rows().
+      RealVector
+      b_of_vector() const
+      {
+        RealVector b_of(data_.ll_num_primal_constraints, Real(0.0));
+        for (Count p = 0; p < data_.b.num_nonzeros(); ++p)
+          b_of[data_.b.index(p) - data_.ul_num_primal_constraints] =
+            data_.b.value(p);
+        return b_of;
+      }
+
+      // ---------------------------------------------------------------------
+      // compute_slater_dual_bounds scaffolding: its three aux models (the
+      // Charnes-Cooper model, the coverability screen, and the certificate-
+      // row model) all mirror the dual column layout after
+      // first_dual_var_idx_ -- ineq/eq LL rows, then lb duals, then ub
+      // duals -- and used to carry three hand-synced copies of this
+      // row-construction loop.  One shared builder now:
+      //   * homogeneous (Charnes-Cooper, tag "cc"): the rhs is folded onto
+      //     the scaling column t at aux_base (rhs 0), and target_rhs records
+      //     the per-dual rhs-flip pattern (-1 ineq/ub row, +1 lb row, 0 for
+      //     an equality row -- free dual, never targeted);
+      //   * margin form (tags "sc"/"ct", target_rhs unused): the rhs stays,
+      //     and each non-equality dual's row instead carries its own margin
+      //     column at aux_base + <dual offset>.
+      // Row names are "<tag>_{eq,le,lb,ub}_<pos-or-var>", exactly as the
+      // three inline copies produced them.
+      // ---------------------------------------------------------------------
+      void
+      add_slater_scaffold_rows(Highs& m, const std::string& tag,
+                               Index aux_base, bool homogeneous,
+                               const std::vector<SparseVector>& D_rows,
+                               const RealVector& b_dense,
+                               const RealVector& alpha,
+                               std::vector<Real>* target_rhs)
+      {
+        Index dual_off = 0;
+        for (Index pos = 0; pos < data_.ll_num_primal_constraints; ++pos)
+          {
+            Index cstr = data_.ul_num_primal_constraints + pos;
+            SparseVector row = D_rows[pos];
+            if (::highs::bilevel::util::hgs_constr_sense(model_, cstr) == ::highs::bilevel::util::hgs_equal())
+              {
+                if (homogeneous) row.add_entry(aux_base, -b_dense[pos]);
+                ::highs::bilevel::util::hgs_add_constr(m, row.num_nonzeros(), row.indices(), row.values(),
+                             ::highs::bilevel::util::hgs_equal(),
+                             homogeneous ? Real(0.0) : b_dense[pos],
+                             tag + "_eq_" + std::to_string(pos));
+              }
+            else
+              {
+                if (homogeneous)
+                  row.add_entry(aux_base, -(b_dense[pos] - alpha[pos]));
+                else
+                  row.add_entry(aux_base + pos, Real(1.0));
+                ::highs::bilevel::util::hgs_add_constr(m, row.num_nonzeros(), row.indices(), row.values(),
+                             ::highs::bilevel::util::hgs_less_equal(),
+                             homogeneous ? Real(0.0) : b_dense[pos] - alpha[pos],
+                             tag + "_le_" + std::to_string(pos));
+                if (target_rhs) (*target_rhs)[pos] = Real(-1.0);
+              }
+            ++dual_off;
+          }
+        for (Index var_idx : data_.ll_var_with_lb_idxs)
+          {
+            SparseVector row;
+            row.add_entry(var_idx, Real(1.0));
+            if (homogeneous)
+              row.add_entry(aux_base, -::highs::bilevel::util::hgs_lb(model_, var_idx));
+            else
+              row.add_entry(aux_base + dual_off, Real(-1.0));
+            ::highs::bilevel::util::hgs_add_constr(m, row.num_nonzeros(), row.indices(), row.values(),
+                         ::highs::bilevel::util::hgs_greater_equal(),
+                         homogeneous ? Real(0.0)
+                                     : ::highs::bilevel::util::hgs_lb(model_, var_idx),
+                         tag + "_lb_" + std::to_string(var_idx));
+            if (target_rhs) (*target_rhs)[dual_off] = Real(1.0);
+            ++dual_off;
+          }
+        for (Index var_idx : data_.ll_var_with_ub_idxs)
+          {
+            SparseVector row;
+            row.add_entry(var_idx, Real(1.0));
+            if (homogeneous)
+              row.add_entry(aux_base, -::highs::bilevel::util::hgs_ub(model_, var_idx));
+            else
+              row.add_entry(aux_base + dual_off, Real(1.0));
+            ::highs::bilevel::util::hgs_add_constr(m, row.num_nonzeros(), row.indices(), row.values(),
+                         ::highs::bilevel::util::hgs_less_equal(),
+                         homogeneous ? Real(0.0)
+                                     : ::highs::bilevel::util::hgs_ub(model_, var_idx),
+                         tag + "_ub_" + std::to_string(var_idx));
+            if (target_rhs) (*target_rhs)[dual_off] = Real(-1.0);
+            ++dual_off;
+          }
+      }
+
+      // Fresh HPR relaxation for the Slater aux LPs (alpha_i and phi_max).
+      // The stationarity/dual constraints involve only dual variables, so
+      // the (x, y)-projection of HPR + duals equals the plain HPR -- adding
+      // the dual block would not change alpha_i or phi_max, only slow the
+      // ~#rows objective flips.  Presolve off so the objective flips
+      // warm-start from the previous basis.  (profile: docs/misc.md)
+      void
+      build_slater_hpr_lp(Highs& hpr, Count threads)
+      {
+        ::highs::bilevel::util::hgs_init(hpr);
+        // match the configured thread count: HiGHS has one global scheduler
+        // and a mismatching aux solve breaks later solves (see configure())
+        ::highs::bilevel::util::hgs_param(hpr, util::SolverIntParam::NUM_THREADS, IntValue(threads), false);
+        ::highs::bilevel::util::hgs_param(hpr, util::SolverIntParam::OUTPUT_FLAG, IntValue(0), false);
+        ::highs::bilevel::util::hgs_param(hpr, util::SolverIntParam::PRESOLVE, IntValue(0), false);
+        // objective flips keep the previous basis primal-feasible: primal
+        // simplex hot-starts, dual simplex would restart cold every flip
+        ::highs::bilevel::util::hgs_set_int_option(hpr, "simplex_strategy", 4);
+        ModelBuilder::hpr(hpr, data_);
+        // batched: the per-column setter is O(num_col) inside HiGHS
+        ::highs::bilevel::util::hgs_vtype_range(
+            hpr, Index(0), data_.num_primal_vars - 1,
+            ::highs::bilevel::util::hgs_continuous());
+        ::highs::bilevel::util::hgs_update(hpr);
+      }
+
+      // The Charnes-Cooper model for the per-dual Slater bound LPs (the
+      // derivation lives at the call site): variables z (free on the LL
+      // block) plus the scaling t, homogeneous scaffold rows, objective
+      // min phi_max t - dl' z.  target_rhs receives the per-dual rhs-flip
+      // pattern the solve loop then applies one dual at a time.
+      void
+      build_slater_cc_lp(Highs& cc, const std::vector<SparseVector>& D_rows,
+                         const RealVector& b_dense, const RealVector& alpha,
+                         Real phi_max, Count threads,
+                         std::vector<Real>& target_rhs)
+      {
+        const Real inf = ::highs::bilevel::util::hgs_infinity();
+        ::highs::bilevel::util::hgs_init(cc);
+        ::highs::bilevel::util::hgs_param(cc, util::SolverIntParam::NUM_THREADS, IntValue(threads), false);
+        ::highs::bilevel::util::hgs_param(cc, util::SolverIntParam::OUTPUT_FLAG, IntValue(0), false);
+        // one rhs flip per solve: let simplex warm-start from the previous
+        // basis instead of re-running presolve every time
+        ::highs::bilevel::util::hgs_param(cc, util::SolverIntParam::PRESOLVE, IntValue(0), false);
+        for (Index v = 0; v < data_.num_primal_vars; ++v)
+          ::highs::bilevel::util::hgs_add_var(cc, 0.0, 0.0, 0.0, ::highs::bilevel::util::hgs_continuous(),
+                    "z_" + std::to_string(v));
+        for (Index v = data_.ul_num_primal_vars;
+             v < data_.ul_num_primal_vars + data_.ll_num_primal_vars; ++v)
+          {
+            ::highs::bilevel::util::hgs_lb(cc, v, -inf);
+            ::highs::bilevel::util::hgs_ub(cc, v, inf);
+          }
+        const Index t_idx = data_.num_primal_vars;
+        ::highs::bilevel::util::hgs_add_var(cc, 0.0, Real(1e10), 0.0, ::highs::bilevel::util::hgs_continuous(), "t");
+        add_slater_scaffold_rows(cc, "cc", t_idx, /*homogeneous=*/true,
+                                 D_rows, b_dense, alpha, &target_rhs);
+        ::highs::bilevel::util::hgs_update(cc);
+        RealVector c(::highs::bilevel::util::hgs_num_vars(cc), Real(0.0));
+        for (Count p = 0; p < data_.dl.num_nonzeros(); ++p)
+          c[data_.dl.index(p)] = -data_.dl.value(p);
+        c[t_idx] = phi_max;
+        ::highs::bilevel::util::hgs_obj_coeffs(cc, c);
+        ::highs::bilevel::util::hgs_model_sense(cc, ::highs::bilevel::util::hgs_minimize());
+      }
+
+      // The unscaled margin model for the coverability screen: all margins
+      // as capped variables at slots num_primal_vars + i (cap 0 for the
+      // never-targeted equality-row duals, 1 otherwise), maximized by the
+      // caller's iterative loop.
+      void
+      build_slater_screen_lp(Highs& screen, Index n_duals,
+                             const std::vector<SparseVector>& D_rows,
+                             const RealVector& b_dense,
+                             const RealVector& alpha,
+                             const std::vector<Real>& target_rhs,
+                             Count threads)
+      {
+        const Real inf = ::highs::bilevel::util::hgs_infinity();
+        ::highs::bilevel::util::hgs_init(screen);
+        ::highs::bilevel::util::hgs_param(screen, util::SolverIntParam::NUM_THREADS, IntValue(threads),
+                     false);
+        ::highs::bilevel::util::hgs_param(screen, util::SolverIntParam::OUTPUT_FLAG, IntValue(0),
+                     false);
+        for (Index v = 0; v < data_.num_primal_vars; ++v)
+          ::highs::bilevel::util::hgs_add_var(screen, 0.0, 0.0, 0.0, ::highs::bilevel::util::hgs_continuous(),
+                        "yh_" + std::to_string(v));
+        for (Index v = data_.ul_num_primal_vars;
+             v < data_.ul_num_primal_vars + data_.ll_num_primal_vars; ++v)
+          {
+            ::highs::bilevel::util::hgs_lb(screen, v, -inf);
+            ::highs::bilevel::util::hgs_ub(screen, v, inf);
+          }
+        // one capped margin variable per (non-equality) dual, at the slot
+        // num_primal_vars + i
+        const Index sig_base = data_.num_primal_vars;
+        for (Index i = 0; i < n_duals; ++i)
+          ::highs::bilevel::util::hgs_add_var(screen, 0.0, target_rhs[i] == Real(0.0) ? 0.0 : 1.0, 0.0,
+                        ::highs::bilevel::util::hgs_continuous(), "sig_" + std::to_string(i));
+        add_slater_scaffold_rows(screen, "sc", sig_base, /*homogeneous=*/false,
+                                 D_rows, b_dense, alpha, nullptr);
+        ::highs::bilevel::util::hgs_update(screen);
+        ::highs::bilevel::util::hgs_model_sense(screen, ::highs::bilevel::util::hgs_maximize());
+      }
+
+      // The certificate-row model: margin variables cs_i capped at
+      // n_max / bound_i (0 where no CC bound exists), objective maximizing
+      // normalized margins, plus the numerator budget row
+      // dl' y_hat >= phi_max - n_max that keeps the row's rhs in scale.
+      void
+      build_slater_cert_lp(Highs& cert, Index n_duals,
+                           const std::vector<SparseVector>& D_rows,
+                           const RealVector& b_dense, const RealVector& alpha,
+                           const RealVector& cc_bound, Real n_max,
+                           Real phi_max, Count threads)
+      {
+        const Real inf = ::highs::bilevel::util::hgs_infinity();
+        ::highs::bilevel::util::hgs_init(cert);
+        ::highs::bilevel::util::hgs_param(cert, util::SolverIntParam::NUM_THREADS, IntValue(threads),
+                   false);
+        ::highs::bilevel::util::hgs_param(cert, util::SolverIntParam::OUTPUT_FLAG, IntValue(0),
+                   false);
+        for (Index v = 0; v < data_.num_primal_vars; ++v)
+          ::highs::bilevel::util::hgs_add_var(cert, 0.0, 0.0, 0.0, ::highs::bilevel::util::hgs_continuous(),
+                      "yc_" + std::to_string(v));
+        for (Index v = data_.ul_num_primal_vars;
+             v < data_.ul_num_primal_vars + data_.ll_num_primal_vars;
+             ++v)
+          {
+            ::highs::bilevel::util::hgs_lb(cert, v, -inf);
+            ::highs::bilevel::util::hgs_ub(cert, v, inf);
+          }
+        const Index csig_base = data_.num_primal_vars;
+        for (Index i = 0; i < n_duals; ++i)
+          {
+            Real cap = Real(0.0);
+            if (cc_bound[i] < inf && cc_bound[i] > Real(0.0))
+              cap = n_max / cc_bound[i];
+            ::highs::bilevel::util::hgs_add_var(cert, 0.0, cap,
+                        cap > Real(0.0) ? Real(1.0) / cap : Real(0.0),
+                        ::highs::bilevel::util::hgs_continuous(), "cs_" + std::to_string(i));
+          }
+        add_slater_scaffold_rows(cert, "ct", csig_base, /*homogeneous=*/false,
+                                 D_rows, b_dense, alpha, nullptr);
+        // numerator budget: dl' y_hat >= phi_max - n_max
+        {
+          SparseVector row;
+          for (Count q = 0; q < data_.dl.num_nonzeros(); ++q)
+            row.add_entry(data_.dl.index(q), data_.dl.value(q));
+          ::highs::bilevel::util::hgs_add_constr(cert, row.num_nonzeros(), row.indices(), row.values(),
+                         ::highs::bilevel::util::hgs_greater_equal(), phi_max - n_max,
+                         "ct_numer");
+        }
+        ::highs::bilevel::util::hgs_update(cert);
+        ::highs::bilevel::util::hgs_model_sense(cert, ::highs::bilevel::util::hgs_maximize());
+      }
 
       SparseVector negated(const SparseVector& v)
       {
@@ -4640,69 +4063,28 @@ namespace highs::bilevel
       using GreedyHeuristic =
         greedy::BilevelGreedy<InstanceData>;
 
-      // The primal columns the B&B model carries as INTEGER after build --
-      // exactly the structurally certified set (enable_sd_exact_mode's
-      // binarize_linking_vars today, MIP-LP's integer upper level later),
-      // which can be strictly smaller than the source file's integer
-      // columns (e.g. only the LINKING leader vars certify, not the whole
-      // leader).  model_ is the single source of truth here; reading source
-      // integrality off data_ instead would over-constrain the heuristics
-      // on instances where nothing certifies.
+      // PADM plumbing, the root/node heuristics, and their reporting live
+      // in KktHeuristics (kkt_heuristics.hpp), a stateless component that
+      // works on this object through the thin forwarders below -- every
+      // heuristic signature and call site is unchanged.  The const_casts
+      // are sound: the const entry points forward to bodies that were
+      // const members here before the move.
       std::vector<Index>
       certified_integer_primal_cols() const
-      {
-        std::vector<Index> cols;
-        const HighsLp& lp = model_.getLp();
-        for (Index j = 0; j < Index(lp.integrality_.size()) &&
-                          j < data_.num_primal_vars; ++j)
-          if (lp.integrality_[j] != HighsVarType::kContinuous)
-            cols.push_back(j);
-        return cols;
-      }
+      { return KktHeuristics<Self>(const_cast<Self&>(*this))
+                 .certified_integer_primal_cols(); }
 
-      // Impose the certified integrality on PADM's 1st block, so the
-      // alternation produces integer-feasible linking vars natively instead
-      // of fractional points the injection gate discards.  DEFAULT, no knob.
-      // (decision record 2026-08-04 + rationale: docs/heuristics.md)
       void
       apply_padm_integrality(PadmProblem& p) const
-      {
-        const std::vector<Index> cols = certified_integer_primal_cols();
-        if (!cols.empty())
-          p.impose_integrality(cols);
-      }
+      { KktHeuristics<Self>(const_cast<Self&>(*this)).apply_padm_integrality(p); }
 
       void
       ensure_padm_problem()
-      {
-        if (padm_problem_) return;
-        padm_problem_.reset(new PadmProblem(data_, RelaxationMode::LP_LP));
-        // same thread count as the host solve: HiGHS has one global thread
-        // scheduler and a mismatching LP solve breaks later ones
-        padm_problem_->configure_models(IntValue(padm_opts_.threads),
-                                         padm_opts_.verbose);
-        padm_problem_->build_models();
-        apply_padm_integrality(*padm_problem_);
-      }
+      { KktHeuristics<Self>(*this).ensure_padm_problem(); }
 
-      // Build N distinct PADM problems for the root portfolio (cached). Each
-      // solves its subproblems single-threaded (the portfolio uses the cores;
-      // per-solve parallelism would oversubscribe).
       void
       ensure_padm_portfolio(int n)
-      {
-        if (Index(padm_portfolio_problems_.size()) == Index(n)) return;
-        padm_portfolio_problems_.clear();
-        for (int i = 0; i < n; ++i)
-          {
-            std::unique_ptr<PadmProblem> p(
-              new PadmProblem(data_, RelaxationMode::LP_LP));
-            p->configure_models(IntValue(1), false);
-            p->build_models();
-            apply_padm_integrality(*p);
-            padm_portfolio_problems_.push_back(std::move(p));
-          }
-      }
+      { KktHeuristics<Self>(*this).ensure_padm_portfolio(n); }
 
       // node runs re-fire on the tree cadence but are the same concrete,
       // always-quiet heuristic as the root run.
@@ -4733,1619 +4115,104 @@ namespace highs::bilevel
       void
       heuristics_callback(const HighsCallbackOutput* data_out,
                           HighsCallbackInput* data_in)
-      {
-        const auto origin = data_out->external_solution_query_origin;
-        if (origin == kExternalMipSolutionQueryOriginEvaluateRootNode4)
-          {
-            // root run: once (a restart re-fires this origin)
-            if (heur_root_done_)
-              return;
-            heur_root_done_ = true;
-            stratcut_diag("root", data_out);
-            root_best_obj_ = Real(1e300);
-            heur_results_.clear();
-            // Each peer COMPUTES in isolation (own models / own thread, no
-            // data_in access): greedy and rounding overlap the PADM
-            // portfolio on side threads, the manager then collects all
-            // candidates and injects the best through one setSolution.
-            // HBS_GREEDY_PARALLEL=0 forces the side lanes sequential.
-            bool parallel = true;
-            if (const char* p = std::getenv("HBS_GREEDY_PARALLEL"))
-              parallel = std::atoi(p) != 0;
-            // Lane plan (j = padm_opts_.threads):
-            //   j == 1: sequential -- PADM, then FJ seeded from the best
-            //           candidate (fj_root below).
-            //   j >= 2: FJ gets its own lane, running from the start:
-            //           UNSEEDED until PADM publishes a first incumbent to
-            //           the bus, then adopting it as seed + cutoff.  PADM
-            //           workers ladder-resume on FJ improvements.
-            //   greedy: own lane only at j >= 3 (FJ outranks it at j == 2);
-            //           at j == 2 it runs as a filler after FJ's lane ends.
-            const bool fj_par = fj_enabled_ && parallel
-              && padm_opts_.threads >= 2
-              && !(std::getenv("HBS_FJ_PAR")
-                   && std::atoi(std::getenv("HBS_FJ_PAR")) == 0);
-            const bool greedy_lane = greedy_enabled_
-              && (!fj_par || padm_opts_.threads >= 3);
-            HeurBus bus;
-            const Real fj_cap = fj_time_cap(data_out);
-            std::vector<HeurCandidate> cands;
-            {
-              // silence native PADM solver output; each heuristic records its
-              // result, and one aggregated table is printed below.
-              CoutSilencer silence;
-              std::future<bool> gfut;
-              std::future<HeurCandidate> rfut, fjfut;
-              greedy_cancel_.store(false);
-              if (greedy_lane && parallel)
-                gfut = std::async(std::launch::async,
-                                  [this, data_out]
-                                  { return greedy_compute_root(data_out); });
-              if (rounding_enabled_ && parallel)
-                rfut = std::async(std::launch::async,
-                                  [this, data_out]
-                                  { return rounding_compute_root(data_out); });
-              if (fj_par)
-                {
-                  bus.helpers_.fetch_add(1);
-                  fjfut = std::async(std::launch::async,
-                    [this, data_out, &bus, fj_cap]
-                    {
-                      HeurCandidate c;
-                      try { c = fj_root_bus(data_out, &bus, fj_cap); }
-                      catch (const std::exception&) {}
-                      bus.helpers_.fetch_sub(1);
-                      return c;
-                    });
-                }
+      { KktHeuristics<Self>(*this).heuristics_callback(data_out, data_in); }
 
-              if (padm_opts_.mode != 0)
-                cands.push_back(padm_run_root(
-                  data_out, &bus, fj_par ? fj_cap : Real(0),
-                  (greedy_lane && parallel ? 1 : 0) + (fj_par ? 1 : 0)));
-
-              if (greedy_lane)
-                {
-                  bool gfound = false;
-                  if (parallel)
-                    {
-                      // Greedy overlaps PADM for free; cap its TOTAL wall at
-                      // a small multiple of PADM's runtime, then cancel
-                      // (cancel is safe: greedy yields valid intermediate
-                      // points, so it returns a less-refined feasible point,
-                      // never junk).  total = max(HBS_GREEDY_MIN_SECS=2,
-                      // HBS_GREEDY_PADM_MULT=1.5 * padm_secs); grace =
-                      // total - padm_secs.  The engine's internal cap remains
-                      // a hard backstop.  (motivation: docs/heuristics.md)
-                      Real mult = Real(1.5), floor_s = Real(2);
-                      if (const char* p = std::getenv("HBS_GREEDY_PADM_MULT"))
-                        mult = Real(std::atof(p));
-                      if (const char* p = std::getenv("HBS_GREEDY_MIN_SECS"))
-                        floor_s = Real(std::atof(p));
-                      Real padm_secs = Real(0);
-                      for (const auto& r : heur_results_)
-                        if (r.name == "padm-root") padm_secs = r.secs;
-                      const Real total = std::max(floor_s, mult * padm_secs);
-                      const Real grace = std::max(Real(0), total - padm_secs);
-                      if (gfut.wait_for(std::chrono::duration<double>(
-                              double(grace))) != std::future_status::ready)
-                        greedy_cancel_.store(true);
-                      try { gfound = gfut.get(); }
-                      catch (const std::exception&) { gfound = false; }
-                    }
-                  else
-                    {
-                      // sequential still needs a fresh thread: an aux solve
-                      // on the engine thread hits the thread-local
-                      // scheduler mismatch (see polish_candidate)
-                      auto sfut = std::async(std::launch::async,
-                        [this, data_out]
-                        { return greedy_compute_root(data_out); });
-                      try { gfound = sfut.get(); }
-                      catch (const std::exception&) { gfound = false; }
-                    }
-                  cands.push_back(greedy_candidate(gfound));
-                }
-
-              if (rounding_enabled_)
-                {
-                  HeurCandidate rc;
-                  if (parallel)
-                    {
-                      // bounded by the rounding heuristic's own time cap
-                      try { rc = rfut.get(); }
-                      catch (const std::exception&) {}
-                    }
-                  else
-                    {
-                      auto sfut = std::async(std::launch::async,
-                        [this, data_out]
-                        { return rounding_compute_root(data_out); });
-                      try { rc = sfut.get(); }
-                      catch (const std::exception&) {}
-                    }
-                  heur_results_.push_back(
-                    {"round-root", rc.found, rc.found ? rc.obj : Real(0),
-                     rc.secs});
-                  cands.push_back(std::move(rc));
-
-                }
-
-              if (fj_par)
-                {
-                  HeurCandidate fc;
-                  try { fc = fjfut.get(); }
-                  catch (const std::exception&) {}
-                  heur_results_.push_back(
-                    {"fj-root", fc.found, fc.found ? fc.obj : Real(0),
-                     fc.secs});
-                  cands.push_back(std::move(fc));
-
-                  // greedy filler at j == 2: FJ outranked it off its lane,
-                  // but an early FJ exit leaves budget -- spend a short
-                  // grace on greedy's completion, cancellable as usual
-                  if (greedy_enabled_ && !greedy_lane)
-                    {
-                      greedy_cancel_.store(false);
-                      auto sfut = std::async(std::launch::async,
-                        [this, data_out]
-                        { return greedy_compute_root(data_out); });
-                      Real floor_s = Real(2);
-                      if (const char* p = std::getenv("HBS_GREEDY_MIN_SECS"))
-                        floor_s = Real(std::atof(p));
-                      if (sfut.wait_for(std::chrono::duration<double>(
-                              double(floor_s))) != std::future_status::ready)
-                        greedy_cancel_.store(true);
-                      bool gfound = false;
-                      try { gfound = sfut.get(); }
-                      catch (const std::exception&) {}
-                      cands.push_back(greedy_candidate(gfound));
-                    }
-                }
-              else if (fj_enabled_ && padm_opts_.threads >= 2)
-                {
-                  // Root FJ is DISABLED at j == 1 (serial FJ after PADM
-                  // rarely beats it; node bursts cover hard instances).
-                  // This sequential fallback fires only when the parallel
-                  // lane was explicitly turned off (HBS_FJ_PAR=0) while
-                  // still threaded.  FJ is seeded at the best candidate with
-                  // the objective-cutoff row armed; unseeded it hunts from
-                  // the root LP point.  (rationale: docs/heuristics.md)
-                  HeurCandidate fc = fj_root(cands, data_out);
-                  // option B, restructured: an fj-root HIT proves the
-                  // basin has more to give -- alternate PADM re-solves
-                  // and further bursts from it.  A dry fj-root is the
-                  // pre-B behavior bit-for-bit (no burst tax).
-                  if (fc.found)
-                    fj_padm_ladder(fc, data_out, &bus);
-                  cands.push_back(std::move(fc));
-                }
-
-              // Candidate polish, after ALL lanes have joined (it owns the
-              // rounding_ polish instance): decode the side assignment
-              // from each found candidate's own (KKT-consistent) point and
-              // re-optimize the leader over that face.  LP(sigma) contains
-              // the candidate, so this is feasible by construction and can
-              // only improve -- the polish frees x where the source
-              // heuristic had it pinned.
-              if (rounding_enabled_)
-                cands.push_back(polish_candidate(cands, data_out));
-            }
-            inject_best(cands, data_in);
-            print_heuristics_table();
-            // Tell the MIP display we wrote a log block, so it re-prints the
-            // tree-table header afterwards (section break) -- see
-            // queryExternalSolution. Only when the table actually printed.
-            data_in->user_printed_log = !heur_results_.empty();
-          }
-        else if (origin == kExternalMipSolutionQueryOriginDive)
-          {
-            if (std::getenv("HBS_PADM_DEBUG"))
-              std::cout << "[padm-node-debug] node query, published size="
-                        << data_out->mip_solution.size() << "\n";
-            stratcut_diag("node", data_out);
-            // Warm-up gate for ALL node heuristics (PADM re-solve / rounding
-            // polish / FJ burst): hold off until the search has run past
-            // HBS_NODE_HEUR_START (default 5s). Easy instances finish inside
-            // the warm-up and never pay; only genuinely hard instances, still
-            // running after it, get node-level heuristic effort.
-            Real node_heur_start = Real(5);
-            if (const char* s = std::getenv("HBS_NODE_HEUR_START"))
-              node_heur_start = Real(std::atof(s));
-            if (!node_heur_off_ && heur_clock(data_out) >= node_heur_start)
-              {
-                node_heur_ran_this_call_ = false;
-                node_heur_improved_this_call_ = false;
-                padm_run_node(data_out, data_in);
-                round_run_node(data_out, data_in);
-                fj_run_node(data_out, data_in);
-                // Hard-stop bookkeeping: only genuine RUNS (past each
-                // heuristic's budget/backoff/dedup guards) count toward the
-                // dry streak; a callback where all three were skipped is not a
-                // "dry pass".  An improvement resets the streak.
-                if (node_heur_dry_max_ > Count(0) && node_heur_ran_this_call_)
-                  {
-                    if (node_heur_improved_this_call_)
-                      node_heur_dry_streak_ = Count(0);
-                    else if (++node_heur_dry_streak_ >= node_heur_dry_max_)
-                      {
-                        node_heur_off_ = true;
-                        std::cout << "[node-heur] no improvement in "
-                                  << node_heur_dry_streak_
-                                  << " consecutive node passes -- disabling "
-                                     "node heuristics for the rest of the "
-                                     "solve\n";
-                      }
-                  }
-              }
-          }
-      }
-
-      // Node-level rounding: decode sigma from the published node LP point
-      // (argmin -- branching has already pinned many pair sides at nodes,
-      // so the decode is well supported there) and polish against the
-      // GLOBAL model; a feasible polish below the incumbent is a global
-      // improvement (the node point is only the sigma source, so no
-      // subtree-validity concern).  Budgeted like padm_run_node: cumulative
-      // wall pool, exponential backoff after dry runs, and a sigma dedup so
-      // revisiting the same face never pays a second LP.
       void
       round_run_node(const HighsCallbackOutput* data_out,
                      HighsCallbackInput* data_in)
-      {
-        if (!rounding_enabled_ || !round_nodes_enabled_)
-          return;
-        if (Dimension(data_out->mip_solution.size())
-            != ::highs::bilevel::util::hgs_num_vars(model_))
-          return;  // no point published for this dive
-        const Real pool = Real(0.05) * padm_opts_.bnb_time_limit;
-        if (round_node_secs_ >= pool || node_heur_pool_exhausted())
-          return;
-        if ((++round_node_seen_ % round_node_backoff_) != 0)
-          return;
-        if (!rounding_)
-          rounding_.reset(new rounding::BilevelRounding(
-            model_, compl_pairs_, compl_row_pairs_,
-            compl_at_upper_, compl_bound_val_));
+      { KktHeuristics<Self>(*this).round_run_node(data_out, data_in); }
 
-        // sigma dedup BEFORE paying the LP (decode-only, engine thread ok)
-        const std::string key = rounding_->decode_key(data_out->mip_solution);
-        if (!round_node_sigmas_.insert(key).second)
-          return;
-        node_heur_ran_this_call_ = true;  // committed to a real LP run
-
-        Real cap = Real(1);
-        if (const char* s = std::getenv("HBS_ROUND_NODE_SECS"))
-          cap = Real(std::atof(s));
-        cap = std::max(Real(0.1),
-          std::min(cap, std::min(pool - round_node_secs_,
-            padm_opts_.bnb_time_limit - heur_clock(data_out))));
-
-        const auto t0 = std::chrono::steady_clock::now();
-        // fresh thread: aux solves must not run on the engine thread
-        // (thread-local scheduler mismatch; see polish_candidate)
-        auto fut = std::async(std::launch::async,
-          [this, data_out, cap]
-          { return rounding_->run(data_out->mip_solution, cap,
-                                  /*kkt_consistent=*/true); });
-        bool found = false;
-        try { found = fut.get(); }
-        catch (const std::exception&) {}
-        const Real secs = det_effort()
-          ? cap  // deterministic: charge the cap, not the measured wall
-          : std::chrono::duration<Real>(
-              std::chrono::steady_clock::now() - t0).count();
-        round_node_secs_ += secs;
-        ++round_node_runs_;
-
-        const Real ub = data_out->mip_primal_bound;
-        const bool have_ub = std::fabs(ub) < Real(1e30);
-        const bool improved = found
-          && (!have_ub
-              || rounding_->best_obj()
-                   < ub - Real(1e-6) * std::max(Real(1), std::fabs(ub)));
-        bool injected = false;
-        if (improved)
-          {
-            const RealVector& full = rounding_->best_full();
-            injected = data_in->setSolution(HighsInt(full.size()),
-                                            full.data())
-                       == HighsStatus::kOk;
-          }
-        if (injected)
-          {
-            node_heur_improved_this_call_ = true;
-            round_node_backoff_ = Count(1);
-            round_node_nonimp_ = Count(0);
-            std::cout << "[round-node] run " << round_node_runs_
-                      << ": improved incumbent to "
-                      << rounding_->best_obj() << " (" << secs
-                      << "s, pool " << round_node_secs_ << "/" << pool
-                      << "s)\n";
-          }
-        else if (++round_node_nonimp_ >= Count(2))
-          {
-            // self-throttle: repeated dry runs double the skip cadence
-            round_node_backoff_ = std::min(Count(64),
-                                           round_node_backoff_ * Count(2));
-            round_node_nonimp_ = Count(0);
-          }
-      }
-
-      // Node-level FJ burst: seed a short pair-aware Feasibility Jump walk
-      // from the published node LP point (branching has pinned pair sides,
-      // so it is a well-supported basin), polish, and inject any strict
-      // global improvement. The node point is only a seed -- FJ + polish
-      // certify a fresh globally feasible bilevel point -- so no
-      // subtree-validity concern, same as round_run_node. Budgeted
-      // identically (cumulative wall pool, exponential backoff on dry runs,
-      // node-pattern dedup). Inline on the engine thread; the FJ loop and
-      // its polish LPs run on a fresh thread (scheduler rule). Reuses the
-      // root FJ engine/polisher, which are idle by node time (the root
-      // lanes joined before the B&B began diving).
       void
       fj_run_node(const HighsCallbackOutput* data_out,
                   HighsCallbackInput* data_in)
-      {
-        if (!fj_nodes_enabled_)
-          return;
-        // (Warm-up time gate is applied once for all node heuristics in the
-        // Dive-origin handler; see HBS_NODE_HEUR_START.)
-        if (Dimension(data_out->mip_solution.size())
-            != ::highs::bilevel::util::hgs_num_vars(model_))
-          return;  // no point published for this dive
-        const Real pool = Real(0.05) * padm_opts_.bnb_time_limit;
-        if (fj_node_secs_ >= pool || node_heur_pool_exhausted())
-          return;
-        if ((++fj_node_seen_ % fj_node_backoff_) != 0)
-          return;
-        ensure_fj();
+      { KktHeuristics<Self>(*this).fj_run_node(data_out, data_in); }
 
-        // Node-pattern dedup BEFORE paying the burst (decode-only, engine
-        // thread ok): revisiting the same pinned face never pays twice.
-        const std::string key =
-          fj_polisher_->decode_key(data_out->mip_solution);
-        if (!fj_node_sigmas_.insert(key).second)
-          return;
-        node_heur_ran_this_call_ = true;  // committed to a real FJ burst
-
-        Real cap = Real(1);
-        if (const char* s = std::getenv("HBS_FJ_NODE_SECS"))
-          cap = Real(std::atof(s));
-        cap = std::max(Real(0.1),
-          std::min(cap, std::min(pool - fj_node_secs_,
-            padm_opts_.bnb_time_limit - heur_clock(data_out))));
-
-        // Arm the cutoff at the current incumbent so any FJ hit is a strict
-        // improvement (mirrors fj_root's `inc`).
-        const Real ub = data_out->mip_primal_bound;
-        const bool have_ub = std::fabs(ub) < Real(1e30);
-        const Real inc = have_ub ? ub : Real(1e300);
-
-        const auto t0 = std::chrono::steady_clock::now();
-        RealVector seed = data_out->mip_solution;
-        auto fut = std::async(std::launch::async,
-          [this, &seed, inc, cap]
-          { return fj_->run(seed, inc, *fj_polisher_, cap); });
-        bool found = false;
-        try { found = fut.get(); }
-        catch (const std::exception&) {}
-        const Real secs = det_effort()
-          ? cap  // deterministic: charge the cap (see round_run_node)
-          : std::chrono::duration<Real>(
-              std::chrono::steady_clock::now() - t0).count();
-        fj_node_secs_ += secs;
-        ++fj_node_runs_;
-
-        const bool improved = found
-          && (!have_ub
-              || fj_->best_obj()
-                   < ub - Real(1e-6) * std::max(Real(1), std::fabs(ub)));
-        bool injected = false;
-        if (improved)
-          {
-            const RealVector& full = fj_->best_full();
-            injected = data_in->setSolution(HighsInt(full.size()),
-                                            full.data())
-                       == HighsStatus::kOk;
-          }
-        if (injected)
-          {
-            node_heur_improved_this_call_ = true;
-            fj_node_backoff_ = Count(1);
-            fj_node_nonimp_ = Count(0);
-            std::cout << "[fj-node] run " << fj_node_runs_
-                      << ": improved incumbent to " << fj_->best_obj()
-                      << " (" << secs << "s, pool " << fj_node_secs_
-                      << "/" << pool << "s)\n";
-          }
-        else if (++fj_node_nonimp_ >= Count(2))
-          {
-            fj_node_backoff_ = std::min(Count(64),
-                                        fj_node_backoff_ * Count(2));
-            fj_node_nonimp_ = Count(0);
-          }
-      }
-
-      // A candidate is only worth injecting if it is integral on the KKT
-      // model's integer columns (SD-exact binarized leader, MIP-LP integer
-      // upper level).  setSolution kOk merely means "recorded": the real
-      // feasibility check runs later in HighsMipSolverData::solutionFeasible,
-      // which REJECTS a fractional point with a log warning and no signal
-      // back here -- so an unchecked fractional candidate silently consumes
-      // the single injection and every feasible candidate behind it is lost.
-      // Duals are never integer, so a partial xy vector covers every integer
-      // column it needs to.
       bool
       point_integral(const RealVector& v) const
-      {
-        const HighsLp& lp = model_.getLp();
-        if (lp.integrality_.empty())
-          return true;
-        const Real tol = Real(1e-6);
-        for (Index j = 0; j < Index(lp.integrality_.size()) &&
-                          j < Index(v.size()); ++j)
-          {
-            if (lp.integrality_[j] == HighsVarType::kContinuous)
-              continue;
-            if (std::fabs(v[j] - std::round(v[j])) > tol)
-              return false;
-          }
-        return true;
-      }
+      { return KktHeuristics<Self>(const_cast<Self&>(*this)).point_integral(v); }
 
       bool
       candidate_integral(const HeurCandidate& c) const
-      {
-        return point_integral(c.full.empty() ? c.xy : c.full);
-      }
+      { return KktHeuristics<Self>(const_cast<Self&>(*this))
+                 .candidate_integral(c); }
 
-      // Manager injection: try candidates best-objective-first until one
-      // passes the injection gates; setSolution is called exactly once.
-      // Fractional candidates are skipped up front (candidate_integral) --
-      // downstream would reject them after the slot is already spent.  The
-      // injected lane is recorded for the report table's "used" star.
       void
       inject_best(std::vector<HeurCandidate>& cands,
                   HighsCallbackInput* data_in)
-      {
-        std::sort(cands.begin(), cands.end(),
-                  [](const HeurCandidate& a, const HeurCandidate& b)
-                  { return a.obj < b.obj; });
-        for (const HeurCandidate& c : cands)
-          {
-            if (!c.found)
-              continue;
-            if (!candidate_integral(c))
-              continue;
-            bool injected;
-            if (!c.full.empty())
-              injected = data_in->setSolution(HighsInt(c.full.size()),
-                                              c.full.data())
-                         == HighsStatus::kOk;
-            else
-              injected = inject_padm_point(c.xy, c.duals, data_in, c.tag);
-            if (injected)
-              {
-                root_best_obj_ = c.obj;
-                // "[round-root]" -> "round-root" (table row name)
-                injected_heur_ = c.tag;
-                if (injected_heur_.size() >= 2 &&
-                    injected_heur_.front() == '[' &&
-                    injected_heur_.back() == ']')
-                  injected_heur_ =
-                    injected_heur_.substr(1, injected_heur_.size() - 2);
-                return;
-              }
-          }
-      }
+      { KktHeuristics<Self>(*this).inject_best(cands, data_in); }
 
-      // Polish every found candidate: assemble its full KKT vector, decode
-      // sigma from it (argmin -- exact on a KKT-consistent point) and solve
-      // LP(sigma); keep the best strict improvement over the incumbent
-      // candidate set.  Main thread, after all compute futures.
       HeurCandidate
       polish_candidate(const std::vector<HeurCandidate>& cands,
                        const HighsCallbackOutput* data_out)
-      {
-        HeurCandidate pc;
-        pc.tag = "[round-polish]";
-        // The improvement bar only counts INTEGRAL candidates: a fractional
-        // one (uninjectable, see candidate_integral) carries a relaxation-
-        // grade objective that would block recording the feasible point its
-        // own polish produces -- exactly the case where the polish lane is
-        // most valuable.  With no integral candidate the bar is +inf and any
-        // feasible polish is kept.
-        Real best_obj = Real(1e300);
-        bool any_found = false;
-        for (const auto& c : cands)
-          if (c.found)
-            {
-              any_found = true;
-              if (candidate_integral(c))
-                best_obj = std::min(best_obj, c.obj);
-            }
-        if (!any_found)
-          return pc;
-        if (!rounding_)
-          rounding_.reset(new rounding::BilevelRounding(
-            model_, compl_pairs_, compl_row_pairs_,
-            compl_at_upper_, compl_bound_val_));
-
-        Real cap = Real(5);
-        if (const char* s = std::getenv("HBS_ROUND_SECS"))
-          cap = Real(std::atof(s));
-        cap = std::max(Real(1),
-          std::min(cap, padm_opts_.bnb_time_limit - heur_clock(data_out)));
-
-        const auto t0 = std::chrono::steady_clock::now();
-        for (const auto& c : cands)
-          {
-            if (!c.found)
-              continue;
-            const RealVector vec = c.full.empty()
-              ? assemble_kkt_solution(c.xy, c.duals)
-              : c.full;
-            // NEVER solve an aux Highs on the engine's thread: its
-            // thread-local scheduler handle is the engine's j-thread
-            // executor and a threads=1 instance errors against it
-            // ("global scheduler has already been initialized").  A fresh
-            // thread gets its own thread-local executor (this is also why
-            // the greedy/rounding async lanes are safe).
-            auto fut = std::async(std::launch::async,
-              [&] { return rounding_->run(vec, cap,
-                                          /*kkt_consistent=*/true); });
-            bool ok = false;
-            try { ok = fut.get(); }
-            catch (const std::exception&) {}
-            if (!ok)
-              continue;
-            const Real obj = rounding_->best_obj();
-            const Real tol =
-              Real(1e-6) * std::max(Real(1), std::fabs(best_obj));
-            // only worth keeping when it strictly improves on everything
-            // already found (its source face optimum included)
-            if (obj < best_obj - tol && obj < pc.obj)
-              {
-                pc.found = true;
-                pc.obj = obj;
-                pc.full = rounding_->best_full();
-              }
-          }
-        pc.secs = std::chrono::duration<Real>(
-          std::chrono::steady_clock::now() - t0).count();
-        heur_results_.push_back(
-          {"round-polish", pc.found, pc.found ? pc.obj : Real(0), pc.secs});
-        return pc;
-      }
+      { return KktHeuristics<Self>(*this).polish_candidate(cands, data_out); }
 
       Real
       fj_time_cap(const HighsCallbackOutput* data_out) const
-      {
-        Real cap = Real(2);
-        if (const char* s = std::getenv("HBS_FJ_SECS"))
-          cap = Real(std::atof(s));
-        return std::max(Real(0.5),
-          std::min(cap, padm_opts_.bnb_time_limit - heur_clock(data_out)));
-      }
+      { return KktHeuristics<Self>(const_cast<Self&>(*this))
+                 .fj_time_cap(data_out); }
 
       void
       ensure_fj()
-      {
-        // FJ owns its polish instance: its lane runs concurrently with the
-        // rounding lane, and BilevelRounding mutates its polish model's
-        // bounds per run -- sharing would race
-        if (!fj_polisher_)
-          fj_polisher_.reset(new rounding::BilevelRounding(
-            model_, compl_pairs_, compl_row_pairs_,
-            compl_at_upper_, compl_bound_val_));
-        if (!fj_)
-          fj_.reset(new fj::FjHeuristic(model_, compl_pairs_,
-                                         compl_row_pairs_,
-                                         compl_at_upper_,
-                                         compl_bound_val_));
-      }
+      { KktHeuristics<Self>(*this).ensure_fj(); }
 
-      // Pair-aware FJ bus lane (j >= 2): runs from the start of the root
-      // phase on its own thread, UNSEEDED (root LP point) until PADM
-      // publishes a first incumbent to the bus, which it adopts as seed +
-      // cutoff; its own certified improvements are published back so PADM
-      // improvement rounds cut below them and ladder-resumes fire.
       HeurCandidate
       fj_root_bus(const HighsCallbackOutput* data_out, HeurBus* bus,
                   Real cap)
-      {
-        HeurCandidate fc;
-        fc.tag = "[fj-root]";
-        const auto t0 = std::chrono::steady_clock::now();
-        ensure_fj();
+      { return KktHeuristics<Self>(*this).fj_root_bus(data_out, bus, cap); }
 
-        RealVector seed;
-        if (Dimension(data_out->mip_solution.size())
-            == ::highs::bilevel::util::hgs_num_vars(model_))
-          seed = data_out->mip_solution;
-
-        const Index n_duals = data_.ll_num_primal_constraints
-          + data_.ll_num_var_with_lb + data_.ll_num_var_with_ub;
-        auto publish = [this, bus, n_duals](Real obj, const RealVector& f)
-        {
-          RealVector xy(f.begin(), f.begin() + data_.num_primal_vars);
-          RealVector duals(f.begin() + first_dual_var_idx_,
-                            f.begin() + first_dual_var_idx_ + n_duals);
-          bus->publish(obj, xy, duals);
-        };
-        auto snapshot = [this, bus](long& seen, Real& obj,
-                                    RealVector& full) -> bool
-        {
-          const long e = bus->epoch_.load(std::memory_order_acquire);
-          if (e == seen)
-            return false;
-          seen = e;
-          Real ub;
-          RealVector s1, s2;
-          if (!bus->best(ub, s1, s2)
-              || Index(s1.size()) < data_.num_primal_vars)
-            return false;
-          obj = ub;
-          full = assemble_kkt_solution(s1, s2);
-          return true;
-        };
-
-        bool found = false;
-        try
-          {
-            found = fj_->run(seed, Real(1e300), *fj_polisher_, cap,
-                             publish, snapshot);
-          }
-        catch (const std::exception&) {}
-        fc.secs = std::chrono::duration<Real>(
-          std::chrono::steady_clock::now() - t0).count();
-        if (found)
-          {
-            fc.found = true;
-            fc.obj = fj_->best_obj();
-            fc.full = fj_->best_full();
-          }
-        return fc;
-      }
-
-      // Pair-aware FJ root run (sequential, j == 1): seed at the best found
-      // candidate (cutoff armed -> any hit is a strict improvement) or,
-      // with no candidate, at the root LP point hunting a first incumbent.
-      // Main thread orchestration; the FJ loop and its polish LPs run on a
-      // fresh thread (scheduler rule).
       HeurCandidate
       fj_root(const std::vector<HeurCandidate>& cands,
               const HighsCallbackOutput* data_out)
-      {
-        HeurCandidate fc;
-        fc.tag = "[fj-root]";
-        const auto t0 = std::chrono::steady_clock::now();
+      { return KktHeuristics<Self>(*this).fj_root(cands, data_out); }
 
-        const HeurCandidate* best = nullptr;
-        for (const auto& c : cands)
-          if (c.found && (!best || c.obj < best->obj))
-            best = &c;
-        RealVector seed;
-        Real inc = Real(1e300);
-        if (best)
-          {
-            seed = best->full.empty()
-              ? assemble_kkt_solution(best->xy, best->duals)
-              : best->full;
-            inc = best->obj;
-          }
-        else if (Dimension(data_out->mip_solution.size())
-                 == ::highs::bilevel::util::hgs_num_vars(model_))
-          seed = data_out->mip_solution;
-
-        ensure_fj();
-        const Real cap = fj_time_cap(data_out);
-
-        auto fut = std::async(std::launch::async,
-          [this, &seed, inc, cap]
-          { return fj_->run(seed, inc, *fj_polisher_, cap); });
-        bool found = false;
-        try { found = fut.get(); }
-        catch (const std::exception&) {}
-        fc.secs = std::chrono::duration<Real>(
-          std::chrono::steady_clock::now() - t0).count();
-        if (found)
-          {
-            fc.found = true;
-            fc.obj = fj_->best_obj();
-            fc.full = fj_->best_full();
-          }
-        heur_results_.push_back(
-          {"fj-root", fc.found, fc.found ? fc.obj : Real(0), fc.secs});
-        return fc;
-      }
-
-      // FJ/PADM coupling ladder: only an fj-root HIT buys it -- PADM
-      // re-solves warm from the FJ point under a tighter objective cut, a
-      // further burst hunts from the improved basin, repeating until either
-      // side comes back dry.  Mutates `fc` in place when the ladder improves
-      // it.  (option-B restructure history + measurements: docs/heuristics.md)
       void
       fj_padm_ladder(HeurCandidate& fc,
                      const HighsCallbackOutput* data_out, HeurBus* bus)
-      {
-        if (padm_opts_.mode == 0)
-          return;   // PADM disabled: nothing to alternate with
-        bool enabled = true;
-        if (const char* b = std::getenv("HBS_FJ_BURST"))
-          enabled = std::atoi(b) != 0;
-        if (!enabled || fc.full.empty())
-          return;
-        Real burst_secs = Real(0.5);
-        if (const char* s = std::getenv("HBS_FJ_BURST_SECS"))
-          burst_secs = Real(std::atof(s));
-        int max_rounds = 4;
-        if (const char* s = std::getenv("HBS_FJ_BURST_MAX"))
-          max_rounds = std::atoi(s);
-        // root-time tax cap: cumulative burst wall stays under this
-        // fraction of the remaining B&B time, so ladder bursts only run
-        // where they are effectively free (measurement: docs/heuristics.md)
-        Real burst_frac = Real(0.02);
-        if (const char* s = std::getenv("HBS_FJ_BURST_FRAC"))
-          burst_frac = Real(std::atof(s));
-        // B+: hand FJ's learned per-pair difficulty profile (cumulative
-        // GLS bump counts) to PADM as per-pair penalty weights for the
-        // re-solves.  HBS_PADM_PW=0 keeps the re-solves uniform.
-        bool pw_enabled = true;
-        if (const char* s = std::getenv("HBS_PADM_PW"))
-          pw_enabled = std::atoi(s) != 0;
-        Real pw_cap = Real(10);
-        if (const char* s = std::getenv("HBS_PADM_PW_CAP"))
-          pw_cap = std::max(Real(1), Real(std::atof(s)));
-        const Index n_duals = data_.ll_num_primal_constraints
-          + data_.ll_num_var_with_lb + data_.ll_num_var_with_ub;
-        bool pw_set = false;
-        auto apply_fj_weights = [&]() {
-          if (!pw_enabled) return;
-          // fold both pair kinds onto the shared dual index space
-          // (dual column - first_dual_var_idx_ = 2nd-model variable)
-          std::vector<Real> cnt(n_duals, Real(0));
-          std::vector<char> covered(n_duals, 0);
-          const auto& cb = fj_->bump_counts_cpair();
-          for (size_t k = 0; k < cb.size(); ++k)
-            {
-              const Index d = compl_pairs_[k].second - first_dual_var_idx_;
-              if (d >= 0 && d < n_duals)
-                { cnt[d] += cb[k]; covered[d] = 1; }
-            }
-          const auto& rb = fj_->bump_counts_rpair();
-          for (size_t k = 0; k < rb.size(); ++k)
-            {
-              const Index d = compl_row_pairs_[k].second
-                - first_dual_var_idx_;
-              if (d >= 0 && d < n_duals)
-                { cnt[d] += rb[k]; covered[d] = 1; }
-            }
-          Real mean = Real(0), maxc = Real(0);
-          Index ncov = 0;
-          for (Index i = 0; i < n_duals; ++i)
-            if (covered[i])
-              {
-                mean += cnt[i];
-                maxc = std::max(maxc, cnt[i]);
-                ++ncov;
-              }
-          if (ncov == 0 || maxc <= Real(0))
-            return;   // no signal: stay on the uniform path
-          mean /= Real(ncov);
-          // self-normalizing: mean weight ~1 keeps the penalty ramp
-          // semantics comparable to the uniform run
-          RealVector w(n_duals, Real(1));
-          for (Index i = 0; i < n_duals; ++i)
-            if (covered[i])
-              w[i] = std::min(pw_cap, std::max(Real(1) / pw_cap,
-                (Real(1) + cnt[i]) / (Real(1) + mean)));
-          pw_set = padm_problem_->set_penalty_weights(w);
-          if (pw_set && std::getenv("HBS_FJ_DEBUG"))
-            std::fprintf(stderr,
-              "[padm-pw] weights set: %d duals covered, max count %g, "
-              "mean %g\n", int(ncov), double(maxc), double(mean));
-        };
-        ensure_padm_problem();
-        ensure_fj();
+      { KktHeuristics<Self>(*this).fj_padm_ladder(fc, data_out, bus); }
 
-        const auto t0 = std::chrono::steady_clock::now();
-        auto elapsed = [&] {
-          return std::chrono::duration<Real>(
-            std::chrono::steady_clock::now() - t0).count();
-        };
-        // one root budget for the whole heuristic phase: the same cap
-        // PADM's own run used, minus what the serial heuristics already
-        // spent (their rows are all recorded by this point)
-        Real time_cap = padm_opts_.time_limit;
-        if (time_cap <= Real(0))
-          time_cap = Real(0.1) * padm_opts_.bnb_time_limit;
-        time_cap = std::min(time_cap,
-          padm_opts_.bnb_time_limit - heur_clock(data_out));
-        for (const auto& r : heur_results_)
-          time_cap -= r.secs;
-
-        Real best = fc.obj;
-        RealVector best_full = fc.full;
-        RealVector xy, duals;   // set when a p2 re-solve wins the round
-        int improved = 0;
-        Real burst_spent = Real(0);
-        for (int round = 0; round < max_rounds; ++round)
-          {
-            // PADM re-solve from the current FJ basin (the ladder is
-            // entered holding a hit), cut below its value
-            const Real left = time_cap - elapsed();
-            if (left < Real(0.5))
-              break;
-            apply_fj_weights();
-            PadmSolver p2(*padm_problem_);
-            if (bus)
-              p2.set_shared_incumbent(bus);
-            typename PadmSolver::Options o2;
-            o2.time_limit(IntValue(std::max(Real(1), left)))
-              .max_iteration(IntValue(padm_opts_.max_iteration))
-              .initial_penalty_param(padm_ladder_penalty_)
-              .terminate_first_feasible(padm_opts_.mode == 1)
-              .objective_cut(padm_opts_.mode == 3)
-                  .compute_hpr_bound(false)
-              .strong_duality_error_tol(Real(1e-8));
-            if (!best_full.empty())
-              {
-                RealVector bxy(best_full.begin(),
-                                best_full.begin() + data_.num_primal_vars);
-                p2.warmstart_1st(bxy);
-              }
-            try { p2.solve(o2); }
-            catch (const std::exception&) { break; }
-            const RealVector p_xy = p2.primal_solution();
-            const RealVector& p_d = p2.incumbent_solution_2nd();
-            if (p2.best_upper_bound()
-                  < best - Real(1e-6) * std::max(Real(1), std::fabs(best))
-                && Index(p_xy.size()) >= data_.num_primal_vars
-                && Index(p_d.size()) == n_duals)
-              {
-                best = p2.best_upper_bound();
-                xy = p_xy;
-                duals = p_d;
-                best_full.clear();
-                ++improved;
-              }
-            // else: the next burst continues from the burst point; the
-            // sigma dedup makes it explore new faces, not replay
-
-            const Real used = elapsed();
-            const Real b_secs = std::min(burst_secs, time_cap - used);
-            if (b_secs < Real(0.25))
-              break;
-            if (burst_frac > Real(0))
-              {
-                // heur_clock, not running_time: under HBS_DETERMINISTIC the
-                // admission budgets are tick-denominated, and a wall-clock
-                // read here would let machine speed decide whether a burst
-                // fires (and thus reshape the tree).
-                const Real bnb_left = padm_opts_.bnb_time_limit
-                  - heur_clock(data_out) - used;
-                if (burst_spent + b_secs > burst_frac * bnb_left)
-                  {
-                    if (std::getenv("HBS_FJ_DEBUG"))
-                      std::fprintf(stderr,
-                        "[fj-burst] gated: budget (%.2fs + %.2fs > "
-                        "%.0f%% of %.1fs left)\n",
-                        double(burst_spent), double(b_secs),
-                        double(100 * burst_frac), double(bnb_left));
-                    break;
-                  }
-              }
-            const RealVector seed = best_full.empty()
-              ? assemble_kkt_solution(xy, duals) : best_full;
-            const Real inc = best;
-            // fresh thread for the burst (scheduler rule)
-            const auto burst_t0 = std::chrono::steady_clock::now();
-            auto fut = std::async(std::launch::async,
-              [this, &seed, inc, b_secs]
-              { return fj_->run(seed, inc, *fj_polisher_, b_secs); });
-            bool hit = false;
-            try { hit = fut.get(); }
-            catch (const std::exception&) {}
-            burst_spent += std::chrono::duration<Real>(
-              std::chrono::steady_clock::now() - burst_t0).count();
-            if (!hit)
-              break;   // FJ dry: the alternation has converged
-            ++improved;
-            best = fj_->best_obj();
-            best_full = fj_->best_full();
-            if (bus)
-              {
-                RealVector bxy(best_full.begin(),
-                                best_full.begin() + data_.num_primal_vars);
-                RealVector bd(best_full.begin() + first_dual_var_idx_,
-                               best_full.begin() + first_dual_var_idx_
-                                 + n_duals);
-                bus->publish(best, bxy, bd);
-              }
-          }
-        // the PADM instance is persistent (node runs reuse it):
-        // leave it on the uniform path
-        if (pw_set)
-          padm_problem_->clear_penalty_weights();
-        if (improved > 0)
-          {
-            fc.obj = best;
-            // The candidate now carries the LADDER's point, not fj-root's:
-            // retag so an injection stars the fj-burst row (whose printed
-            // objective is what the B&B received), not the stale fj-root
-            // row.
-            fc.tag = "[fj-burst]";
-            if (best_full.empty())
-              {
-                fc.full.clear();
-                fc.xy = std::move(xy);
-                fc.duals = std::move(duals);
-              }
-            else
-              fc.full = std::move(best_full);
-            heur_results_.push_back({"fj-burst", true, best, elapsed()});
-          }
-      }
-
-      // Rounding compute step (thread-safe: reads data_out / model_ /
-      // the pair lists, owns its polish LP; never touches data_in, model_
-      // mutably, or heur_results_ -- the manager records the result).
       HeurCandidate
       rounding_compute_root(const HighsCallbackOutput* data_out)
-      {
-        HeurCandidate c;
-        c.tag = "[round-root]";
-        const auto t0 = std::chrono::steady_clock::now();
-        if (Dimension(data_out->mip_solution.size())
-            != ::highs::bilevel::util::hgs_num_vars(model_))
-          return c;  // no root point published
-        if (!rounding_)
-          rounding_.reset(new rounding::BilevelRounding(
-            model_, compl_pairs_, compl_row_pairs_,
-            compl_at_upper_, compl_bound_val_));
+      { return KktHeuristics<Self>(*this).rounding_compute_root(data_out); }
 
-        Real cap = Real(5);
-        if (const char* s = std::getenv("HBS_ROUND_SECS"))
-          cap = Real(std::atof(s));
-        cap = std::max(Real(1),
-          std::min(cap, padm_opts_.bnb_time_limit - heur_clock(data_out)));
-
-        c.found = rounding_->run(data_out->mip_solution, cap);
-        if (c.found)
-          {
-            c.obj = rounding_->best_obj();
-            c.full = rounding_->best_full();
-          }
-        c.secs = std::chrono::duration<Real>(
-          std::chrono::steady_clock::now() - t0).count();
-        return c;
-      }
-
-      // Diagnostic (HBS_STRATCUT_DIAG): report the strategy-value family cut
-      // violation at the LP solution the fork publishes (KKT root LP, then a
-      // capped number of node LPs).  violation > 0 at a point means a family
-      // cut is violated there -- i.e. re-separating the family at that point
-      // (dynamically / at nodes) would tighten the bound; ~0 everywhere means
-      // the family is at its closure and a richer family is needed.
       void
       stratcut_diag(const char* where, const HighsCallbackOutput* data_out)
-      {
-        if (!std::getenv("HBS_STRATCUT_DIAG"))
-          return;
-        if (Dimension(data_out->mip_solution.size()) < data_.num_primal_vars)
-          return;
-        if (std::string(where) == "node" && sc_diag_nodes_ >= 20)
-          return;
-        bool structured = false;
-        const Real viol = strategy_cuts::family_cut_violation(
-          model_, data_, data_out->mip_solution, structured);
-        if (!structured)
-          {
-            if (sc_diag_nodes_ == 0)
-              std::cout << "[stratcut-diag] family not present on this "
-                           "instance\n";
-            sc_diag_nodes_ = 21;   // suppress further prints
-            return;
-          }
-        std::cout << "[stratcut-diag] " << where
-                  << " LP obj=" << data_out->objective_function_value
-                  << " family-cut violation=" << viol
-                  << (viol > Real(1e-6) ? "  (UNDER-SEPARATED)"
-                                        : "  (at closure)") << "\n";
-        if (std::string(where) == "node") ++sc_diag_nodes_;
-      }
+      { KktHeuristics<Self>(*this).stratcut_diag(where, data_out); }
 
       HeurCandidate
       padm_run_root(const HighsCallbackOutput* data_out, HeurBus* bus,
                     Real ladder_secs, int reserved_lanes)
-      {
-        HeurCandidate cand;
-        cand.tag = "[padm-root]";
-        if (Dimension(data_out->mip_solution.size()) != ::highs::bilevel::util::hgs_num_vars(model_))
-          return cand;  // no root point available
+      { return KktHeuristics<Self>(*this).padm_run_root(data_out, bus,
+                                                        ladder_secs,
+                                                        reserved_lanes); }
 
-        const Index n_duals = data_.ll_num_primal_constraints
-          + data_.ll_num_var_with_lb + data_.ll_num_var_with_ub;
-        RealVector root_duals(n_duals);
-        for (Index k = 0; k < n_duals; ++k)
-          root_duals[k] = data_out->mip_solution[first_dual_var_idx_ + k];
-        RealVector root_primals(data_.num_primal_vars);
-        for (Index v = 0; v < data_.num_primal_vars; ++v)
-          root_primals[v] = data_out->mip_solution[v];
-
-        // Penalty policy: the root run OPENS LOW (standalone value 1, better
-        // basins) and keeps the scale-aware value as the stall fallback; a
-        // user -Q value pins both.  The scale-aware value buys fast
-        // feasibility at the cost of freezing the first basin.
-        // (2026-08-09 measurements: docs/heuristics.md)
-        const bool user_penalty = padm_opts_.initial_penalty > Real(0);
-        Real penalty_auto = Real(0);
-        if (!user_penalty)
-          {
-            Real ul_scale = Real(0);
-            for (Count p = 0; p < data_.cu.num_nonzeros(); ++p)
-              ul_scale = std::max(ul_scale, std::fabs(data_.cu.value(p)));
-            for (Count p = 0; p < data_.du.num_nonzeros(); ++p)
-              ul_scale = std::max(ul_scale, std::fabs(data_.du.value(p)));
-            Real ll_scale = Real(0);
-            for (Count p = 0; p < data_.dl.num_nonzeros(); ++p)
-              ll_scale = std::max(ll_scale, std::fabs(data_.dl.value(p)));
-            penalty_auto = Real(64) * std::max(Real(1), ul_scale)
-              / std::max(Real(1), ll_scale);
-          }
-        Real penalty0 = user_penalty ? padm_opts_.initial_penalty : Real(1);
-        // Node runs keep the scale-aware start: node LP re-seeds are
-        // genuinely near-complementary, where the low-penalty ramp would
-        // only stall.
-        padm_penalty0_ = user_penalty ? penalty0 : penalty_auto;
-        // fj_padm_ladder re-solves warmstart from an FJ-improved point, a
-        // root-like basin search -- unlike node re-seeds they want the
-        // penalty that actually opened the root run, not the scale-aware
-        // node value; updated below if the stall rescue fires.
-        padm_ladder_penalty_ = penalty0;
-
-        Real time_cap = padm_opts_.time_limit;
-        if (time_cap <= Real(0))
-          time_cap = Real(0.1) * padm_opts_.bnb_time_limit;
-        time_cap = std::max(Real(1),
-          std::min(time_cap,
-                   padm_opts_.bnb_time_limit - heur_clock(data_out)));
-
-        const auto padm_t0 = std::chrono::steady_clock::now();
-
-        // --- Parallel PADM portfolio (threads>1): run n_workers diversified
-        // instances concurrently, sharing a global incumbent; each worker's
-        // improvement rounds cut against the portfolio-wide best. ---
-        // Portfolio default-on (HBS_PADM_PORTFOLIO=0 opts out); engages only
-        // with >1 thread.
-        bool portfolio_enabled = true;
-        if (const char* pf = std::getenv("HBS_PADM_PORTFOLIO"))
-          portfolio_enabled = std::atoi(pf) != 0;
-        // Reserve threads for the concurrently running side lanes (greedy,
-        // FJ), so side-lanes + portfolio(j - reserved) = j threads total.
-        const int n_workers = std::max(
-            1, int(padm_opts_.threads) - reserved_lanes);
-        if (n_workers > 1 && portfolio_enabled)
-          {
-            // node-level PADM (fired later during the search) reuses the
-            // persistent single instance, so build it here too.
-            ensure_padm_problem();
-            ensure_padm_portfolio(n_workers);
-            using Portfolio = padm_heuristic::PadmPortfolio;
-            HeurBus& shared = *bus;
-            std::vector<typename Portfolio::Entry> entries(n_workers);
-            for (int i = 0; i < n_workers; ++i)
-              {
-                // Diversify by worker over three INDEPENDENT binary axes, one
-                // per bit of the worker index, so the first eight workers are
-                // pairwise distinct by construction:
-                //
-                //   bit 0 (i%2)      penalty: low open / scale-aware
-                //   bit 1 ((i/2)%2)  seed side: configured / flipped
-                //   bit 2 ((i/4)%2)  ipm init: configured / toggled
-                //
-                // Axes TOGGLE rather than assign, so workers stay distinct
-                // when the user has already flipped a default.
-                // (collision history: docs/heuristics.md)
-                const bool seed_primal = ((i / 2) % 2) ? !padm_opts_.seed_primal
-                                                       : padm_opts_.seed_primal;
-                const bool ipm = ((i / 4) % 2) ? !padm_opts_.ipm_init
-                                               : padm_opts_.ipm_init;
-                // penalty axis: even workers open low (better basins on
-                // interdiction-type models), odd workers keep the
-                // scale-aware start (the stall-proof fast-feasibility
-                // fallback); a forced -Q value pins every worker.
-                const Real worker_penalty = user_penalty ? penalty0
-                  : ((i % 2) ? penalty_auto : Real(1));
-                entries[i].problem = padm_portfolio_problems_[i].get();
-                entries[i].options
-                  .time_limit(IntValue(time_cap))
-                  .max_iteration(IntValue(padm_opts_.max_iteration))
-                  .initial_penalty_param(worker_penalty)
-                  .terminate_first_feasible(padm_opts_.mode == 1)
-                  .objective_cut(padm_opts_.mode == 3)
-                  .ipm_init(ipm)
-                  .compute_hpr_bound(false)
-                  .strong_duality_error_tol(Real(1e-8));
-                if (seed_primal)
-                  entries[i].seed = [root_primals](typename Portfolio::Heur& h)
-                    { h.warmstart_1st(root_primals); };
-                else
-                  entries[i].seed = [root_duals](typename Portfolio::Heur& h)
-                    { h.warmstart_2nd(root_duals); };
-              }
-            Portfolio::run(entries, shared, double(ladder_secs));
-
-            const Real padm_secs = std::chrono::duration<Real>(
-              std::chrono::steady_clock::now() - padm_t0).count();
-            // read under the bus mutex: the FJ lane may still be publishing
-            Real ub;
-            RealVector s1, s2;
-            const bool have_incumbent = shared.best(ub, s1, s2)
-              && Index(s1.size()) >= data_.num_primal_vars
-              && Index(s2.size()) == n_duals;
-            heur_results_.push_back(
-              {"padm-root", have_incumbent, have_incumbent ? ub : Real(0),
-               padm_secs});
-            if (!have_incumbent) return cand;
-            cand.found = true;
-            cand.obj   = ub;
-            cand.secs  = padm_secs;
-            cand.xy    = std::move(s1);
-            cand.duals = std::move(s2);
-            return cand;
-          }
-
-        // persistent: the value-function cut loop may have built the
-        // instance already, and node runs re-invoke PADM on it, so all
-        // later solves warm-start off the existing bases
-        ensure_padm_problem();
-        // the retry constructs a fresh solver (PadmHeuristic::reset runs
-        // only in the constructor -- a second solve() on the same object
-        // would inherit the stall counters that caused the give-up)
-        std::unique_ptr<PadmSolver> padm_up(new PadmSolver(*padm_problem_));
-        typename PadmSolver::Options padm_options;
-        padm_options
-          .time_limit(IntValue(time_cap))
-          .max_iteration(IntValue(padm_opts_.max_iteration))
-          .initial_penalty_param(penalty0)
-          .terminate_first_feasible(padm_opts_.mode == 1)
-          .objective_cut(padm_opts_.mode == 3)
-          .ipm_init(padm_opts_.ipm_init)
-          // bounding is the B&B host's job
-          .compute_hpr_bound(false)
-          // the fork's addIncumbent tests each pair side against the MIP
-          // feasibility tolerance and the lin_sd row absorbs the full
-          // strong-duality error, so only near-exact KKT points survive
-          .strong_duality_error_tol(Real(1e-8));
-        const auto padm_attempt = [&](PadmSolver& p) {
-          // serial path feeds the bus too: improvements publish
-          // incrementally so a parallel FJ lane can adopt them the moment
-          // they exist
-          if (bus)
-            p.set_shared_incumbent(bus);
-          if (padm_opts_.seed_primal)
-            p.warmstart_1st(root_primals);
-          else
-            p.warmstart_2nd(root_duals);
-          p.solve(padm_options);
-        };
-        const auto padm_root_giveup = [&] {
-          const Real padm_secs = std::chrono::duration<Real>(
-            std::chrono::steady_clock::now() - padm_t0).count();
-          heur_results_.push_back({"padm-root", false, Real(0), padm_secs});
-          return cand;
-        };
-        try
-          {
-            padm_attempt(*padm_up);
-            // Low-open stall fallback: rerun once from the scale-aware
-            // start whenever the low open didn't produce a point, whatever
-            // the exact give-up status (the rescue_cap check below skips it
-            // once no time is left).  (measurements: docs/heuristics.md)
-            if (!user_penalty && padm_up->best_upper_bound() >= Real(1e40))
-              {
-                // The failed attempt poisoned the persistent instance
-                // (re-solving on it reproduces the stall or hits numerical
-                // trouble), so rebuild the problem outright; the rescue gets
-                // the FULL original cap, clamped against the remaining B&B
-                // budget.  The rebuild also hands node-level PADM a clean
-                // instance.  (measured dead ends: docs/heuristics.md)
-                const Real elapsed = std::chrono::duration<Real>(
-                  std::chrono::steady_clock::now() - padm_t0).count();
-                const Real rescue_cap = std::min(time_cap,
-                  padm_opts_.bnb_time_limit - heur_clock(data_out) - elapsed);
-                if (std::getenv("HBS_PADM_DEBUG"))
-                  std::cerr << "[padm-root-dbg] stall give-up detected after "
-                            << elapsed << "s, rescue at penalty="
-                            << penalty_auto << " cap=" << rescue_cap << "s\n";
-                if (rescue_cap >= Real(1))
-                  {
-                    padm_options
-                      .initial_penalty_param(penalty_auto)
-                      .time_limit(IntValue(rescue_cap));
-                    // Build the replacement instance locally and only adopt
-                    // it once fully built: if the rebuild throws, the old
-                    // padm_problem_ must stay valid rather than end up null
-                    // (else node-level PADM is silently disabled).
-                    std::unique_ptr<PadmProblem> fresh(
-                      new PadmProblem(data_, RelaxationMode::LP_LP));
-                    fresh->configure_models(IntValue(padm_opts_.threads),
-                                             padm_opts_.verbose);
-                    fresh->build_models();
-                    apply_padm_integrality(*fresh);
-                    padm_problem_ = std::move(fresh);
-                    padm_up.reset(new PadmSolver(*padm_problem_));
-                    padm_attempt(*padm_up);
-                    padm_ladder_penalty_ = penalty_auto;
-                  }
-              }
-          }
-        catch (const highs::bilevel::util::DefaultException&)
-          {
-            return padm_root_giveup();
-          }
-        catch (const std::exception&)
-          {
-            return padm_root_giveup();
-          }
-        PadmSolver& padm = *padm_up;
-        if (std::getenv("HBS_PADM_DEBUG"))
-          std::cerr << "[padm-root-dbg] iters=" << padm.iteration()
-                    << " penalty_updates=" << padm.penalty_updates()
-                    << " improvement_rounds=" << padm.improvement_rounds()
-                    << " exit=" << PadmSolver::exit_msg(padm.status_code())
-                    << "\n";
-
-        const Real padm_secs = std::chrono::duration<Real>(
-          std::chrono::steady_clock::now() - padm_t0).count();
-        RealVector xy = padm.primal_solution();
-        RealVector duals = padm.incumbent_solution_2nd();
-        bool have_incumbent = padm.best_upper_bound() < Real(1e40)
-          && Index(xy.size()) >= data_.num_primal_vars
-          && Index(duals.size()) == n_duals;
-        heur_results_.push_back(
-          {"padm-root", have_incumbent,
-           have_incumbent ? padm.best_upper_bound() : Real(0), padm_secs});
-        if (!have_incumbent)
-          return cand;
-        // option B (FJ-burst basin hopping) moved to fj_padm_ladder: it now
-        // fires only off a serial fj-root HIT, so PADM's own candidate step
-        // carries no burst logic (and no dry-burst tax)
-        cand.found = true;
-        cand.obj   = padm.best_upper_bound();
-        cand.secs  = padm_secs;
-        cand.xy    = std::move(xy);
-        cand.duals = std::move(duals);
-        return cand;
-      }
-
-      // Greedy compute step (thread-safe: reads data_out and data_, solves
-      // its own follower LP, writes only into greedy_; never touches data_in
-      // or model_).  Safe to run concurrently with PADM's root portfolio.
-      // Threshold is the host primal bound only; the final best-of decision
-      // against PADM's injected objective happens in the inject step.
       bool
       greedy_compute_root(const HighsCallbackOutput* data_out)
-      {
-        if (!greedy_)
-          return false;
-        if (Index(data_out->mip_solution.size()) < data_.num_primal_vars)
-          return false;
+      { return KktHeuristics<Self>(*this).greedy_compute_root(data_out); }
 
-        const Real ub = data_out->mip_primal_bound;
-        const Real incumbent =
-          (std::fabs(ub) < Real(1e30)) ? ub : Real(1e300);
-
-        std::vector<Real> leader(data_.ul_num_primal_vars, Real(0));
-        for (Index v = 0; v < data_.ul_num_primal_vars; ++v)
-          leader[v] = data_out->mip_solution[v];
-
-        const Real cap = std::max(Real(1),
-          std::min(Real(0.05) * padm_opts_.bnb_time_limit,
-                   padm_opts_.bnb_time_limit - heur_clock(data_out)));
-        const auto t0 = std::chrono::steady_clock::now();
-        const bool found = greedy_->run(leader, incumbent, cap, &greedy_cancel_);
-        greedy_secs_ = std::chrono::duration<Real>(
-          std::chrono::steady_clock::now() - t0).count();
-        return found;
-      }
-
-      // Greedy candidate step (main thread, after the compute future):
-      // record its result and package the point for the manager.  Resolves
-      // the LL dual-sign convention against strong duality.
       HeurCandidate
       greedy_candidate(bool found)
-      {
-        HeurCandidate c;
-        c.tag = "[greedy-root]";
-        c.secs = greedy_secs_;
-        if (!greedy_)
-          return c;
-        const Real obj = found ? greedy_->best_obj() : Real(0);
-        heur_results_.push_back({"greedy-root", found, obj, greedy_secs_});
-        if (!found)
-          return c;
+      { return KktHeuristics<Self>(*this).greedy_candidate(found); }
 
-        RealVector xy(greedy_->best_primal().begin(),
-                       greedy_->best_primal().end());
-        RealVector duals(greedy_->best_duals().begin(),
-                          greedy_->best_duals().end());
-        RealVector duals_neg(duals);
-        for (Real& d : duals_neg) d = -d;
-        const RealVector& d =
-          std::fabs(strong_duality_residual(xy, duals)) <=
-          std::fabs(strong_duality_residual(xy, duals_neg))
-            ? duals : duals_neg;
-
-        c.found = true;
-        c.obj   = obj;
-        c.xy    = std::move(xy);
-        c.duals = (&d == &duals) ? std::move(duals) : std::move(duals_neg);
-        return c;
-      }
-
-      // Node-level PADM: re-invoked on the persistent instance from the LP
-      // point the fork publishes every node_freq-th open node (Dive origin).
-      // Budgeted: cumulative wall pool (5% of the B&B limit), tight
-      // iteration cap, exponential backoff after non-improving runs.
-      // INVARIANT: the incumbent-pinned objective cut is the ONLY
-      // restriction a node run applies -- nothing here may leave the shared
-      // persistent instance restricted; anything added that CAN restrict it
-      // must restore that property itself.
-      // (node-pattern localization removal record: docs/heuristics.md)
       void
       padm_run_node(const HighsCallbackOutput* data_out,
                       HighsCallbackInput* data_in)
-      {
-        if (padm_opts_.node_freq <= 0 || !padm_problem_)
-          return;
-        if (Dimension(data_out->mip_solution.size()) != ::highs::bilevel::util::hgs_num_vars(model_))
-          return;  // no point published for this dive
-        const Real pool = Real(0.05) * padm_opts_.bnb_time_limit;
-        if (padm_node_secs_ >= pool || node_heur_pool_exhausted())
-          return;
-        if ((++padm_node_seen_ % padm_node_backoff_) != 0)
-          return;
-        node_heur_ran_this_call_ = true;  // committed to a real PADM re-solve
+      { KktHeuristics<Self>(*this).padm_run_node(data_out, data_in); }
 
-        const Index n_duals = data_.ll_num_primal_constraints
-          + data_.ll_num_var_with_lb + data_.ll_num_var_with_ub;
-        // node_duals is consumed only by the non-default dual seed side
-        // (its other consumer, the node-pattern localization, was removed),
-        // so build it lazily instead of on every cadence fire
-        RealVector node_duals;
-        if (!padm_opts_.seed_primal)
-          {
-            node_duals.resize(n_duals);
-            for (Index k = 0; k < n_duals; ++k)
-              node_duals[k] = data_out->mip_solution[first_dual_var_idx_ + k];
-          }
-        RealVector node_primals(data_.num_primal_vars);
-        for (Index v = 0; v < data_.num_primal_vars; ++v)
-          node_primals[v] = data_out->mip_solution[v];
-
-        // pin the objective cut to the incumbent: any point PADM finds
-        // below it is an improvement by construction
-        const Real ub = data_out->mip_primal_bound;
-        const bool have_ub = std::fabs(ub) < Real(1e30);
-        if (have_ub)
-          padm_problem_->add_or_update_objective_cut(
-            ub - Real(1e-4) * std::max(Real(1), std::fabs(ub)));
-
-        const auto padm_t0 = std::chrono::steady_clock::now();
-        PadmNodeSolver padm(*padm_problem_);
-        typename PadmNodeSolver::Options padm_options;
-        // The wall-clock budget this run would have got.  The time limit is
-        // frequently the binding stop, so deterministic mode must REPLACE it
-        // with an equivalent budget (same seconds converted to synthetic
-        // ticks) rather than drop it.  (measurement: docs/determinism.md)
-        const Real padm_budget_secs = std::max(Real(1),
-          std::min(pool - padm_node_secs_,
-                   padm_opts_.bnb_time_limit - heur_clock(data_out)));
-        padm_options
-          .time_limit(IntValue(padm_budget_secs))
-          .tick_limit(det_effort()
-            ? padm_budget_secs * det_ticks_per_sec()
-            : Real(0))
-          .max_iteration(IntValue(20))
-          .initial_penalty_param(padm_penalty0_)
-          .terminate_first_feasible(false)
-          .objective_cut(false)
-          .compute_hpr_bound(false)
-          .strong_duality_error_tol(Real(1e-8));
-        if (padm_opts_.seed_primal)
-          padm.warmstart_1st(node_primals);
-        else
-          padm.warmstart_2nd(node_duals);
-        try
-          {
-            CoutSilencer silence;   // hide native PADM solver output
-            padm.solve(padm_options);
-          }
-        catch (const std::exception&)
-          {
-            // Charge the pool anyway: returning without charging would let a
-            // persistently-throwing node PADM burn wall time at every
-            // cadence fire while never draining the pool meant to stop it.
-            // Capped at this run's budget: a throw before resume() leaves
-            // ticks_used() covering the PERSISTENT problem's whole tick
-            // history, and the cap keeps the charge to this run's cost.
-            const Real failed_raw = det_effort()
-              ? Real(padm.ticks_used()) / det_ticks_per_sec()
-              : std::chrono::duration<Real>(
-                  std::chrono::steady_clock::now() - padm_t0).count();
-            const Real failed_secs =
-              std::max(Real(0), std::min(failed_raw, padm_budget_secs));
-            padm_node_secs_ += failed_secs;
-            ++padm_node_runs_;
-            return;
-          }
-
-        // Charge the pool the work this run actually did, converted to the
-        // seconds the pool is denominated in.  ticks_used() is measured,
-        // proportional to real cost, and reproducible.
-        // (flat-nominal-charge dead end: docs/determinism.md)
-        const Real padm_secs = det_effort()
-          ? Real(padm.ticks_used()) / det_ticks_per_sec()
-          : std::chrono::duration<Real>(
-              std::chrono::steady_clock::now() - padm_t0).count();
-        padm_node_secs_ += padm_secs;
-        ++padm_node_runs_;
-
-        const RealVector xy = padm.primal_solution();
-        const RealVector& duals = padm.incumbent_solution_2nd();
-        const bool improved = padm.best_upper_bound() < Real(1e40)
-          && (!have_ub || padm.best_upper_bound() < ub)
-          && Index(xy.size()) >= data_.num_primal_vars
-          && Index(duals.size()) == n_duals;
-        bool injected = false;
-        if (improved)
-          injected = inject_padm_point(xy, duals, data_in, "[padm-node]");
-        if (injected)
-          {
-            node_heur_improved_this_call_ = true;
-            padm_node_backoff_ = Count(1);
-            padm_node_nonimp_ = Count(0);
-            std::cout << "[padm-node] run " << padm_node_runs_
-                      << ": improved incumbent to " << padm.best_upper_bound()
-                      << " (" << padm_secs << "s, pool "
-                      << padm_node_secs_ << "/" << pool << "s)\n";
-          }
-        else if (++padm_node_nonimp_ >= Count(2))
-          {
-            // self-throttle: repeated dry runs double the skip cadence
-            padm_node_backoff_ = std::min(Count(64),
-                                           padm_node_backoff_ * Count(2));
-            padm_node_nonimp_ = Count(0);
-          }
-      }
-
-      // Strong-duality residual of a (primal xy, LL-dual duals) pair:
-      // b^T lambda - lb^T lambda_lb + ub^T lambda_ub - (Cx)^T lambda - d_l^T y.
-      // Zero at an exact bilevel point; also used to resolve the sign
-      // convention of externally computed duals (e.g. the greedy heuristic).
       Real
       strong_duality_residual(const RealVector& xy,
                                 const RealVector& duals) const
-      {
-        Real sd_error = Real(0);
-        for (Count p = 0; p < data_.b.num_nonzeros(); ++p)
-          {
-            const Index pos =
-              data_.b.index(p) - data_.ul_num_primal_constraints;
-            sd_error += data_.b.value(p) * duals[pos];
-          }
-        for (Index p = 0; p < data_.ll_num_var_with_lb; ++p)
-          sd_error -= ::highs::bilevel::util::hgs_lb(model_, data_.ll_var_with_lb_idxs[p])
-            * duals[data_.ll_num_primal_constraints + p];
-        for (Index p = 0; p < data_.ll_num_var_with_ub; ++p)
-          sd_error += ::highs::bilevel::util::hgs_ub(model_, data_.ll_var_with_ub_idxs[p])
-            * duals[data_.ll_num_primal_constraints
-                    + data_.ll_num_var_with_lb + p];
-        for (Count p = 0; p < data_.C.num_nonzeros(); ++p)
-          sd_error -= data_.C.value(p)
-            * duals[data_.C.row(p) - data_.ul_num_primal_constraints]
-            * xy[data_.C.col(p)];
-        for (Count p = 0; p < data_.dl.num_nonzeros(); ++p)
-          sd_error -= data_.dl.value(p) * xy[data_.dl.index(p)];
-        return sd_error;
-      }
+      { return KktHeuristics<Self>(const_cast<Self&>(*this))
+                 .strong_duality_residual(xy, duals); }
 
-      // Shared injection tail: sd-error gate for the lin_sd row, assembly,
-      // and the user-solution handoff. Returns true when the point was
-      // handed to HiGHS.
       bool
       inject_padm_point(const RealVector& xy, const RealVector& duals,
                           HighsCallbackInput* data_in, const char* tag)
-      {
-        // Integer columns: a fractional point would pass setSolution (kOk
-        // means "recorded", not "feasible") and be rejected later by
-        // solutionFeasible with no signal back here.  Gate here so every
-        // PADM injection path reports failure honestly and throttles.
-        if (!point_integral(xy))
-          {
-            std::cout << tag << " point fractional on the model's integer "
-                      << "columns; skipping injection\n";
-            return false;
-          }
+      { return KktHeuristics<Self>(*this).inject_padm_point(xy, duals,
+                                                            data_in, tag); }
 
-        RealVector sol = assemble_kkt_solution(xy, duals);
-
-        // The lin_sd VI row (-R) absorbs the strong-duality error of the
-        // point: with the z auxiliaries at their exact products the row
-        // residual equals -sd_error, so a not-quite-exact point would be
-        // rejected by the row feasibility check anyway -- skip it early.
-        if (has_lin_sd_)
-          {
-            const Real sd_error = strong_duality_residual(xy, duals);
-            if (std::fabs(sd_error) > Real(5e-7))
-              {
-                std::cout << tag << " point not exact enough for the "
-                          << "lin_sd row (sd error " << sd_error
-                          << "); skipping injection\n";
-                return false;
-              }
-          }
-
-        HighsStatus status =
-          data_in->setSolution(HighsInt(sol.size()), sol.data());
-        if (status != HighsStatus::kOk)
-          {
-            std::cout << tag << " HiGHS rejected the solution vector\n";
-            return false;
-          }
-        return true;
-      }
-
-      // Assemble a full KKT-space point from a PADM (primal, dual) pair:
-      // primal block and dual block are direct copies; explicit slack
-      // columns and lin_sd z auxiliaries follow from their defining rows.
       RealVector
       assemble_kkt_solution(const RealVector& xy, const RealVector& duals)
-      {
-        RealVector sol(::highs::bilevel::util::hgs_num_vars(model_), Real(0));
-        for (Index v = 0; v < data_.num_primal_vars; ++v)
-          sol[v] = xy[v];
-        const Index n_duals = data_.ll_num_primal_constraints
-          + data_.ll_num_var_with_lb + data_.ll_num_var_with_ub;
-        for (Index k = 0; k < n_duals; ++k)
-          sol[first_dual_var_idx_ + k] = duals[k];
-
-        // HBS_SD_EXACT fired: there are no complementarity slack columns to
-        // fill (add_complementarity_pairs()'s sd_exact_mode_ early-out), so
-        // instead fill the u_v McCormick columns directly from the incoming
-        // xy/duals -- no LP solve, no side model (see add_exact_sd_row()).
-        if (sd_exact_mode_)
-          {
-            for (Index r = 0; r < (Index) sd_exact_links_by_row_.size(); ++r)
-              {
-                const SdExactLink& link = sd_exact_links_by_row_[r];
-                if (link.u_col < 0) continue;
-                sol[link.u_col] = std::max(Real(0), duals[r] - link.M * xy[link.x_col]);
-              }
-          }
-        else
-          {
-            // No slack columns exist (bound pairs sit on y directly), so
-            // nothing lies between the duals and the z block.
-            // z auxiliaries of the linearized SD VI: z_p = lambda_p * (C_p x)
-            if (has_lin_sd_)
-              for (Count p = 0; p < data_.C.num_nonzeros(); ++p)
-                {
-                  const Index pos =
-                    data_.C.row(p) - data_.ul_num_primal_constraints;
-                  const Index zc = z_col(pos);
-                  if (zc < 0) continue;   // link carries no z column
-                  sol[zc] +=
-                    duals[pos] * data_.C.value(p) * xy[data_.C.col(p)];
-                }
-          }
-
-        return sol;
-      }
+      { return KktHeuristics<Self>(*this).assemble_kkt_solution(xy, duals); }
 
       Highs model_;
       Highs separation_model_;   // primal (HPR) block: Cix bounds
@@ -6553,58 +4420,13 @@ namespace highs::bilevel
 
       void
       print_heuristics_table()
-      {
-        if (heur_results_.empty())
-          return;
-        const std::ios_base::fmtflags f = std::cout.flags();
-        const std::streamsize p = std::cout.precision();
-        std::cout << "Root heuristics\n";
-        std::cout << "  " << std::left << std::setw(14) << "heuristic"
-                  << std::right << std::setw(14) << "objective"
-                  << std::setw(10) << "time(s)" << "  used\n";
-        std::cout << std::fixed << std::setprecision(4);
-        // The star marks the candidate the manager actually INJECTED (the
-        // one the B&B received as first incumbent), not the lowest
-        // objective: an uninjectable fractional candidate can carry a
-        // relaxation-grade objective no feasible point beats.
-        for (const auto& h : heur_results_)
-          {
-            std::cout << "  " << std::left << std::setw(14) << h.name
-                      << std::right << std::setw(14);
-            if (h.has_obj) std::cout << h.obj; else std::cout << "--";
-            std::cout << std::setw(10) << h.secs << "  "
-                      << (h.name == injected_heur_ ? "*" : "")
-                      << "\n";
-          }
-        std::cout.flags(f);
-        std::cout.precision(p);
-      }
+      { KktHeuristics<Self>(*this).print_heuristics_table(); }
 
-      // Heuristics fire-count summary, printed right after HiGHS's solving
-      // report so it reads as one more report section. Lists every heuristic
-      // that ran and how many times -- root heuristics fire once each (from
-      // heur_results_), node heuristics accumulate run counts. Supersedes the
-      // old one-line [node-heuristics] block. Quiet when nothing fired.
+      // Heuristics fire-count summary -- body in KktHeuristics.
       void
       print_heuristics_summary() const
-      {
-        std::vector<std::pair<std::string, long long>> rows;
-        for (const auto& h : heur_results_)
-          rows.push_back({h.name, 1});
-        if (padm_node_runs_)
-          rows.push_back({"padm-node", (long long)padm_node_runs_});
-        if (round_node_runs_)
-          rows.push_back({"round-node", (long long)round_node_runs_});
-        if (fj_node_runs_)
-          rows.push_back({"fj-node", (long long)fj_node_runs_});
-        if (rows.empty()) return;
-        long long total = 0;
-        for (const auto& r : rows) total += r.second;
-        std::cout << "  Heuristics        " << total << "\n";
-        for (const auto& r : rows)
-          std::cout << "                    " << r.second << " (" << r.first
-                    << ")\n";
-      }
+      { KktHeuristics<Self>(const_cast<Self&>(*this))
+          .print_heuristics_summary(); }
 
       // Distinct problems for the parallel root PADM portfolio (one per worker,
       // single-threaded subproblems); built once, cached across invocations.

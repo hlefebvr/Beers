@@ -20,33 +20,13 @@
 #include "simplex/HSimplexDebug.h"
 #include "simplex/HSimplexReport.h"
 #include "simplex/SimplexTimer.h"
+#include "util/HighsNodeProfile.h"
 
 #include <chrono>
 #include <cstdlib>
 
-// Diagnostic: time spent inside HEkk::solve() itself (all exits), to split the
-// per-node-LP cost into HEkk-solve vs the surrounding optimizeLp wrapper +
-// moveLp round-trip + solution copy-out.  Gated by HBS_NODE_PROFILE.
-double hekk_solve_time_global = 0.0;
-int64_t hekk_solve_calls_global = 0;
-double hekk_reinit_time_global = 0.0;  // entry -> just before strategy dispatch
-double hekk_pivot_time_global = 0.0;   // the HEkkDual/Primal::solve() call
-double hekk_rebuild_time_global = 0.0;  // HEkkDual::rebuild() (per-phase setup)
-// Per-iteration dual-simplex phase breakdown (HBS_NODE_PROFILE), accumulated
-// across all HEkkDual::iterate() calls to locate the per-pivot hotspot.
-double hekk_it_chuzr_global = 0.0;   // chooseRow (CHUZR)
-double hekk_it_chuzc_global = 0.0;   // chooseColumn (BTRAN + PRICE + ratio test)
-double hekk_it_ftran_global = 0.0;   // updateFtranBFRT + updateFtran + FtranDSE
-double hekk_it_dual_global = 0.0;    // updateDual
-double hekk_it_primal_global = 0.0;  // updatePrimal (+ edge-weight update)
-double hekk_it_pivots_global = 0.0;  // updatePivots (basis + factor update)
-int64_t hekk_it_count_global = 0;    // number of iterate() calls
-// solveLpSimplex wrapper split (HBS_NODE_PROFILE): where the per-call
-// optimizeLp-minus-HEkk overhead goes -- moveLp in, solution/basis copyout, moveLp back.
-double hekk_wrap_movelp_global = 0.0;    // ekk_instance.moveLp(solver_object)
-double hekk_wrap_copyout_global = 0.0;   // getSolution() + getHighsBasis()
-double hekk_wrap_moveback_global = 0.0;  // incumbent_lp = std::move(ekk_lp)
-int64_t hekk_wrap_calls_global = 0;      // solveLpSimplex unscaled-path calls
+// Diagnostic accumulators (HBS_NODE_PROFILE) live in the shared
+// HighsNodeProfile instance; see util/HighsNodeProfile.h.
 static const bool g_ekk_prof = std::getenv("HBS_NODE_PROFILE") != nullptr;
 static inline double ekk_now() {
   return std::chrono::duration<double>(
@@ -62,10 +42,10 @@ struct EkkSolveTimer {
   }
   ~EkkSolveTimer() {
     if (on) {
-      hekk_solve_time_global +=
+      nodeProfile().hekk_solve_time +=
           std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
               .count();
-      hekk_solve_calls_global += 1;
+      nodeProfile().hekk_solve_calls += 1;
     }
   }
 };
@@ -1178,7 +1158,7 @@ HighsStatus HEkk::solve(const bool force_phase2) {
   chooseSimplexStrategyThreads(*options_, info_);
   HighsInt& simplex_strategy = info_.simplex_strategy;
 
-  if (g_ekk_prof) hekk_reinit_time_global += ekk_now() - _ekk_reinit_t0;
+  if (g_ekk_prof) nodeProfile().hekk_reinit_time += ekk_now() - _ekk_reinit_t0;
 
   // Initial solve according to strategy
   if (simplex_strategy == kSimplexStrategyPrimal) {

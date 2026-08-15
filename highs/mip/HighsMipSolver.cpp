@@ -30,6 +30,7 @@
 #include "presolve/PresolveComponent.h"
 #include "util/HighsCDouble.h"
 #include "util/HighsIntegers.h"
+#include "util/HighsNodeProfile.h"
 
 using std::fabs;
 
@@ -1632,21 +1633,19 @@ void HighsMipSolver::cleanupSolve() {
                 << (lpi ? 1e3 * l / lpi : 0.0) << "ms/iter  (calls/node="
                 << (double(lpc) / n) << ")\n";
       {
-        extern int64_t g_warmfast_taken, g_warmfast_fallback;
-        extern double g_warmfast_callsolve_time, g_warmfast_return_time;
-        std::cout << "[node-profile]   warm-fast lane: taken=" << g_warmfast_taken
-                  << "  fallback=" << g_warmfast_fallback << "\n";
-        if (g_warmfast_taken) {
+        const HighsNodeProfile& np = nodeProfile();
+        std::cout << "[node-profile]   warm-fast lane: taken=" << np.warmfast_taken
+                  << "  fallback=" << np.warmfast_fallback << "\n";
+        if (np.warmfast_taken) {
           std::cout << "[node-profile]   warm-fast split/taken-call: callSolveLp="
-                    << (1e3 * g_warmfast_callsolve_time / g_warmfast_taken)
+                    << (1e3 * np.warmfast_callsolve_time / np.warmfast_taken)
                     << "ms  returnFromOptimizeModel="
-                    << (1e3 * g_warmfast_return_time / g_warmfast_taken)
+                    << (1e3 * np.warmfast_return_time / np.warmfast_taken)
                     << "ms\n";
         }
-        extern int64_t g_lean_taken, g_lean_fallback, g_scaled_lean_taken;
         std::cout << "[node-profile]   lean lane: unscaled-inline taken="
-                  << g_lean_taken << "  scaled(direct-solveLpSimplex) taken="
-                  << g_scaled_lean_taken << "  lean-fallback=" << g_lean_fallback
+                  << np.lean_taken << "  scaled(direct-solveLpSimplex) taken="
+                  << np.scaled_lean_taken << "  lean-fallback=" << np.lean_fallback
                   << "\n";
       }
       const auto* h = mipdata_->node_lp_iter_hist_;
@@ -1661,13 +1660,11 @@ void HighsMipSolver::cleanupSolve() {
       std::cout << "[node-profile]   resolveLp split/call: flush="
                 << (1e3 * fl / lpc) << "ms  solve(optimizeLp)=" << (1e3 * sv / lpc)
                 << "ms  extract(rest)=" << (1e3 * ex / lpc) << "ms\n";
-      extern double hekk_solve_time_global;
-      extern int64_t hekk_solve_calls_global;
-      extern double hekk_reinit_time_global;
-      if (hekk_solve_calls_global) {
-        const double hk = hekk_solve_time_global;
-        const int64_t hkc = hekk_solve_calls_global;
-        const double ri = hekk_reinit_time_global;
+      const HighsNodeProfile& np = nodeProfile();
+      if (np.hekk_solve_calls) {
+        const double hk = np.hekk_solve_time;
+        const int64_t hkc = np.hekk_solve_calls;
+        const double ri = np.hekk_reinit_time;
         std::cout << "[node-profile]   HEkk::solve=" << (1e3 * hk / hkc)
                   << "ms/ekk-call (" << hkc << " calls)  optimizeLp-minus-HEkk="
                   << (1e3 * (sv - hk) / lpc)
@@ -1675,33 +1672,25 @@ void HighsMipSolver::cleanupSolve() {
         std::cout << "[node-profile]   HEkk split/ekk-call: reinit(setup)="
                   << (1e3 * ri / hkc) << "ms  pivot+cleanup="
                   << (1e3 * (hk - ri) / hkc) << "ms\n";
-        extern double hekk_rebuild_time_global;
-        const double rb = hekk_rebuild_time_global;
+        const double rb = np.hekk_rebuild_time;
         std::cout << "[node-profile]   of pivot+cleanup: dualRebuild="
                   << (1e3 * rb / hkc) << "ms  true-pivot-loop="
                   << (1e3 * (hk - ri - rb) / hkc) << "ms/ekk-call\n";
         // Per-iteration dual-simplex phase breakdown (locates the hotspot).
-        extern double hekk_it_chuzr_global, hekk_it_chuzc_global,
-            hekk_it_ftran_global, hekk_it_dual_global, hekk_it_primal_global,
-            hekk_it_pivots_global;
-        extern int64_t hekk_it_count_global;
-        const int64_t itc = hekk_it_count_global ? hekk_it_count_global : 1;
+        const int64_t itc = np.hekk_it_count ? np.hekk_it_count : 1;
         // solveLpSimplex wrapper split (where optimizeLp-minus-HEkk goes).
-        extern double hekk_wrap_movelp_global, hekk_wrap_copyout_global,
-            hekk_wrap_moveback_global;
-        extern int64_t hekk_wrap_calls_global;
-        const int64_t wc = hekk_wrap_calls_global ? hekk_wrap_calls_global : 1;
+        const int64_t wc = np.hekk_wrap_calls ? np.hekk_wrap_calls : 1;
         std::cout << "[node-profile]   wrapper us/call (over " << wc
-                  << "): moveLp=" << (1e6 * hekk_wrap_movelp_global / wc)
-                  << " copyout[getSol+getBasis]=" << (1e6 * hekk_wrap_copyout_global / wc)
-                  << " moveBack=" << (1e6 * hekk_wrap_moveback_global / wc) << "\n";
+                  << "): moveLp=" << (1e6 * np.hekk_wrap_movelp / wc)
+                  << " copyout[getSol+getBasis]=" << (1e6 * np.hekk_wrap_copyout / wc)
+                  << " moveBack=" << (1e6 * np.hekk_wrap_moveback / wc) << "\n";
         std::cout << "[node-profile]   per-iterate us (over " << itc
-                  << " iters): chuzr=" << (1e6 * hekk_it_chuzr_global / itc)
-                  << " chuzc[btran+price+ratio]=" << (1e6 * hekk_it_chuzc_global / itc)
-                  << " ftran=" << (1e6 * hekk_it_ftran_global / itc)
-                  << " dual=" << (1e6 * hekk_it_dual_global / itc)
-                  << " primal=" << (1e6 * hekk_it_primal_global / itc)
-                  << " pivots[factor-upd]=" << (1e6 * hekk_it_pivots_global / itc)
+                  << " iters): chuzr=" << (1e6 * np.hekk_it_chuzr / itc)
+                  << " chuzc[btran+price+ratio]=" << (1e6 * np.hekk_it_chuzc / itc)
+                  << " ftran=" << (1e6 * np.hekk_it_ftran / itc)
+                  << " dual=" << (1e6 * np.hekk_it_dual / itc)
+                  << " primal=" << (1e6 * np.hekk_it_primal / itc)
+                  << " pivots[factor-upd]=" << (1e6 * np.hekk_it_pivots / itc)
                   << "\n";
       }
     }
