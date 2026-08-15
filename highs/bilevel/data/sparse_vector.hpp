@@ -84,31 +84,6 @@ namespace highs::bilevel
 	  }
       }
 
-      void
-      set_entry_at_pos(Index index, Real value, Count pos)
-      {
-	require(pos < num_nonzeros());
-	indices_[pos] = index;
-	values_[pos] = value;
-      }
-
-      void
-      add_value_at_pos(Index index, Real value, Count pos)
-      {
-	require(pos < num_nonzeros());
-	require(indices_[pos] == index);
-	values_[pos] += value;
-      }
-
-      void
-      offset_indices(const Index& offset)
-      {
-	for(Count pos=0; pos<num_nonzeros(); pos++)
-	  {
-	    indices_[pos] += offset;
-	  }
-      }
-
       Count num_nonzeros() const { return Count(values_.size()); }
 
       void
@@ -132,16 +107,6 @@ namespace highs::bilevel
 
       Index index(Count pos) const { require(pos < num_nonzeros()); return indices_[pos]; }
       Real  value(Count pos) const { require(pos < num_nonzeros()); return values_[pos]; }
-      //@}
-
-      /** @name Setter methods. */
-      //@{
-      // @todo TK shouldn't this be a setter method like void index(..., ...) ?
-      void set_row(Count pos, Index idx) // @todo  TK  "set_" is not required
-      {
-	require(pos < num_nonzeros());
-	indices_[pos] = idx;
-      }
       //@}
 
 

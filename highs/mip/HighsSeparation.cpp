@@ -289,43 +289,6 @@ HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
   return ncuts;
 }
 
-/// Check whether the current LP solution has any violated complementarity
-/// pair: both members > feastol.  Covers column pairs (s_i, λ_i) and row
-/// pairs (row_i, λ_i), where the row member is the residual of the
-/// inequality row.
-static bool hasViolatedComplementarityPair(const HighsMipSolver& mipsolver,
-                                           const HighsLpRelaxation& lp) {
-  const auto& pairs = mipsolver.model_->bilevel_.pairs;
-  const auto& row_pairs = mipsolver.model_->bilevel_.row_pairs;
-  if (pairs.empty() && row_pairs.empty()) return false;
-  const HighsSolution& sol = lp.getLpSolver().getSolution();
-  const double feastol = mipsolver.mipdata_->feastol;
-  for (const auto& pair : pairs) {
-    // s side violated when its RESIDUAL from the pair's reference bound is
-    // positive (== value for the historic lower-side-at-zero pairs)
-    const double s_res = pair.at_upper
-                             ? pair.bound_val - sol.col_value[pair.first]
-                             : sol.col_value[pair.first] - pair.bound_val;
-    if (s_res > feastol && sol.col_value[pair.second] > feastol) return true;
-  }
-  const HighsLp& lplp = lp.getLpSolver().getLp();
-  if ((HighsInt)sol.row_value.size() == lplp.num_row_) {
-    for (const auto& pair : row_pairs) {
-      if (pair.first < 0 || pair.first >= lplp.num_row_) continue;
-      if (sol.col_value[pair.second] <= feastol) continue;
-      // row residual from the pair's stored reference bound (a row pinned
-      // active by branching has its activity forced there, so res ~ 0 --
-      // the verdict the old bound-structure reading produced via its
-      // nearest-side arm)
-      const double act = sol.row_value[pair.first];
-      const double res = pair.at_upper ? pair.bound_val - act
-                                       : act - pair.bound_val;
-      if (res > feastol) return true;
-    }
-  }
-  return false;
-}
-
 void HighsSeparation::separate(HighsDomain& propdomain) {
   HighsLpRelaxation::Status status = lp->getStatus();
   const HighsMipSolver& mipsolver = lp->getMipSolver();
@@ -335,8 +298,9 @@ void HighsSeparation::separate(HighsDomain& propdomain) {
   //  (b) complementarity case: the LP is optimal but some pair (s_i, λ_i) has
   //      both components strictly positive (violated complementarity).
   const bool hasFractional = !lp->getFractionalIntegers().empty();
-  const bool hasCompl = lp->scaledOptimal(status) &&
-                        hasViolatedComplementarityPair(mipsolver, *lp);
+  const bool hasCompl =
+      lp->scaledOptimal(status) &&
+      mipsolver.mipdata_->hasViolatedComplementarityPair(*lp);
 
   if (lp->scaledOptimal(status) && (hasFractional || hasCompl)) {
     // double firstobj = lp->getObjective();
@@ -368,7 +332,8 @@ void HighsSeparation::separate(HighsDomain& propdomain) {
       // For the standard MIP case, we stop if no fractional integers remain.
       // For the complementarity-only case, re-check violation.
       if (hasFractional && lp->getFractionalIntegers().empty()) break;
-      if (!hasFractional && !hasViolatedComplementarityPair(mipsolver, *lp))
+      if (!hasFractional &&
+          !mipsolver.mipdata_->hasViolatedComplementarityPair(*lp))
         break;
 
       // if the objective improved considerably we continue

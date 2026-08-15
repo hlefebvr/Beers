@@ -38,22 +38,6 @@ namespace highs::bilevel
       FileHandling() = delete;
 
       static
-      void
-      check_arguments(int argc)
-      {
-	if (argc <= 1)
-	  {
-	    std::cout << "No instance specified." << std::endl;
-	    exit(1); // should be safe to simply exit here
-	  }
-	else if (argc >= 3)
-	  {
-	    std::cout << "Too many arguments." << std::endl;
-	    exit(1); // should be safe to simply exit here
-	  }
-      }
-
-      static
       bool
       fexists(const std::string& name)
       {
@@ -79,26 +63,6 @@ namespace highs::bilevel
 	    exit(1); // should be safe to simply exit here
 	  }
       }
-
-      static
-      std::string
-      get_mps_ending(const std::string& input_path)
-      {
-	if (fexists(input_path + std::string(".mps")))
-	  {
-	    return std::string(".mps");
-	  }
-	else if (fexists(input_path + std::string(".mps.gz")))
-	  {
-	    return std::string(".mps.gz");
-	  }
-	else
-	  {
-	    std::cout << "Instance not found." << std::endl;;
-	    exit(1); // should be safe to simply exit here
-	  }
-      }
-
 
       static
       std::string

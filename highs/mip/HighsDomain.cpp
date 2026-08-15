@@ -16,6 +16,7 @@
 #include "../extern/pdqsort/pdqsort.h"
 #include "mip/HighsConflictPool.h"
 #include "mip/HighsCutPool.h"
+#include "mip/HighsCutSafety.h"
 #include "mip/HighsMipSolverData.h"
 
 static double activityContributionMin(double coef, const double& lb,
@@ -2532,20 +2533,12 @@ bool HighsDomain::propagate() {
     changedboundsize = std::max(
         changedboundsize, cutpoolprop.cutpool->getMatrix().nonzeroCapacity());
 
-  // Scratch space for the bound changes a propagation round deduces.  This
-  // used to be `new HighsDomainChange[changedboundsize]` per call, which is a
-  // malloc AND -- because HighsDomainChange has a user-provided default
-  // constructor -- a default-construct of every element on every call.  With
-  // 2*nnz entries that is ~150 kB of pointless initialisation per propagate()
-  // on interKP-400, and propagate() runs ~1.2M times per solve (~65x per
-  // node): ~180 GB of writes for values that are all overwritten before use.
-  // Reuse a per-object buffer instead; it only ever grows.
-  //
+  // Scratch space for the bound changes a propagation round deduces; reuse a
+  // per-object buffer (it only ever grows) instead of a per-call allocation.
   // Per-object, NOT static: the background side-probe propagates on its own
-  // private HighsDomain copy concurrently with the main tree thread, so a
-  // shared buffer would be a data race.  propagate() is not re-entrant on a
-  // single domain (its only internal callers are in setDomainChangeStack,
-  // which propagate() never calls), so one buffer per domain is safe.
+  // private HighsDomain copy concurrently with the main tree thread, and
+  // propagate() is not re-entrant on a single domain, so one buffer per
+  // domain is safe. (perf measurements: docs/misc.md)
   if (changedboundbuf_.size() < changedboundsize)
     changedboundbuf_.resize(changedboundsize);
   HighsDomainChange* changedbounds = changedboundbuf_.data();
@@ -2590,10 +2583,6 @@ bool HighsDomain::propagate() {
           const double* Rvalue = mipsolver->mipdata_->ARvalue_.data() + start;
           bool recomputeCapThreshold = false;
 
-          // Use the node-local (mutable) row bounds so that row-active
-          // complementarity branching, which tightens row_upper_/row_lower_,
-          // propagates to implied column bounds.  These equal the model row
-          // bounds for every row that has not been branched on.
           // Use the node-local (mutable) row bounds so that row-active
           // complementarity branching, which tightens row_upper_/row_lower_,
           // propagates to implied column bounds.  These equal the model row
@@ -2768,34 +2757,12 @@ bool HighsDomain::propagateProductTriples() {
                    (int)data.published_num_col);
     return false;
   }
-  // DEFAULT OFF -- on PERFORMANCE grounds, not correctness.
-  //
-  // CORRECTION (2026-08-02). An earlier version of this comment claimed this
-  // propagator was UNSOUND, on the strength of general20-30-10-20-20-4
-  // reporting "Optimal" 525.505655878 against a true 524.806826689 whenever it
-  // was enabled. That attribution was WRONG and is retracted. The wrong answer
-  // came from shifted-apex globalization publishing an invalid complementarity
-  // intersection cut into the global pool (fixed in 67086304d: the gate ignored
-  // rays dropped under a margin-relative noise floor whose entity had been
-  // widened to an unbounded global range). This propagator merely perturbed the
-  // search into a basis where that cut got built -- it never clamped the
-  // optimum away. Verified directly: with a debug-solution build carrying the
-  // true optimum, every tightening this propagator applied in a node still
-  // containing that optimum was checked, and ZERO of them excluded it across
-  // ~99k such evaluations; the triples' identity z = u*(a'x) also holds exactly
-  // at the optimum in presolved space (0/10 violations). With 67086304d in
-  // place the instance is correct with this propagator ON.
-  //
-  // What the default rests on now is measurement: 42 instances across
-  // 2AP05 / K50* / bmilplib / general20, all registering links and all solving
-  // to optimality, geomean node ratio 1.03x -- 7 clearly better, 4 clearly
-  // worse, 29 neutral, and exactly 1.00x on every bmilplib instance. Roughly 3%
-  // of nodes is not worth a default change, but it is a performance question
-  // and re-measuring it is on the list
-  // (highs/bilevel/docs/computational_test_plan.md). Note the flag is
-  // structurally inert on tree-*/rndgraph-*: HBS_SD_EXACT skips -R there, so
-  // the links never register and prop=0 vs prop=1 is bit-identical -- do not
-  // cite that family as evidence either way.
+  // DEFAULT OFF -- on PERFORMANCE grounds, not correctness (an earlier
+  // unsoundness claim was retracted 2026-08-02; the wrong answer came from
+  // the shifted-apex globalization bug, fixed in 67086304d).  Measured: 42
+  // instances, geomean node ratio 1.03x -- not worth a default change; the
+  // flag is structurally inert on tree-*/rndgraph-*.
+  // (correction history + measurements: docs/propagation_hardening.md)
   static const bool enabled = [] {
     const char* p = std::getenv("HIGHS_PRODUCT_PROP");
     return p && std::atoi(p) != 0;
@@ -2807,34 +2774,10 @@ bool HighsDomain::propagateProductTriples() {
   bool changed = false;
 
   // Items 2, 3 and 4 of propagation_hardening.md are all implemented below.
-  //
-  // HISTORY, because this took three attempts and two wrong diagnoses, and
-  // the wrong ones are easy to re-derive. Items 2/3 were twice built and
-  // twice backed out after the solver hung deterministically on
-  // general20-20-10-20-20-4 -R. Extensive bisection established that the
-  // hang had NOTHING to do with any bound this function computes: forcing
-  // the ORIGINAL, unmodified code to merely SKIP its own applications
-  // reproduced the identical hang with no fix-specific code present. That
-  // pointed the blame at "this propagator's over-tight bounds are load-
-  // bearing for stability", which was wrong too.
-  //
-  // The actual culprit was HighsProductMcCormickCuts. Its McCormick
-  // multipliers are variable BOUNDS, so a dual column with a huge finite
-  // upper bound emitted a big-M cut row (measured: one facet, coefficient
-  // 721836 taken from a lambda upper bound, dynamism 7.2e5) that drove stock
-  // HiGHS's dual simplex into a non-terminating factorSolveError ->
-  // rebuildRefactor cycle. This function's un-margined tightenings were
-  // MASKING it: with them applied, no McCormick facet is ever violated and
-  // the separator emits nothing (0 cuts in 88 calls). Any weakening here --
-  // a rigorous margin, or bluntly skipping applications -- unmasked it,
-  // which is why a REDUCTION in propagation strength appeared to cause a
-  // hang and why no single triple was ever to blame. Fixed at the source by
-  // tightening that separator's dynamism default (1e8 -> 1e5); items 2/3
-  // then land here with no interaction.
-  //
-  // The lesson worth keeping: this propagator being slightly too aggressive
-  // was hiding a real bug elsewhere. Do not treat "it got slower/less stable
-  // when I made this rigorous" as evidence the rigour is wrong.
+  // A deterministic hang twice blamed on items 2/3 was actually a
+  // HighsProductMcCormickCuts big-M facet (its dynamism default is now 1e5);
+  // this propagator's un-margined tightenings were merely masking it.
+  // (three-attempt history + lesson: docs/propagation_hardening.md)
 
   // interval product with proper infinity handling
   auto prod = [](double a, double b) -> double {
@@ -2845,11 +2788,8 @@ bool HighsDomain::propagateProductTriples() {
   };
 
   // Item 4: dynamism guard, ported from HighsProductMcCormickCuts'
-  // HIGHS_PRODUCT_CUT_DYN practice and from propagateComplementarity's
-  // already-shipped equivalent. Verified in isolation (see above) not to be
-  // implicated in the hang: it can only ever DECLINE a tightening, never
-  // loosen or add slack to one, so it cannot remove the aggressiveness the
-  // investigation found load-bearing.
+  // HIGHS_PRODUCT_CUT_DYN practice. It can only ever DECLINE a tightening,
+  // never loosen one, so it is not implicated in the masked-hang history.
   static const double max_dynamism = [] {
     const char* p = std::getenv("HIGHS_PRODUCT_PROP_DYN");
     return p ? std::atof(p) : 1e8;
@@ -2877,41 +2817,27 @@ bool HighsDomain::propagateProductTriples() {
         minabs = minabs == 0.0 ? av : std::min(minabs, av);
         l1 += av;
       }
-      const double lo_term = v > 0 ? v * col_lower_[c] : v * col_upper_[c];
-      const double hi_term = v > 0 ? v * col_upper_[c] : v * col_lower_[c];
-      elo = (std::fabs(lo_term) >= kHighsInf || std::fabs(elo) >= kHighsInf)
-                ? -kHighsInf
-                : elo + lo_term;
-      ehi = (std::fabs(hi_term) >= kHighsInf || std::fabs(ehi) >= kHighsInf)
-                ? kHighsInf
-                : ehi + hi_term;
+      // Shared interval helper; its a == 0 guard also fixes the latent 0*inf
+      // NaN the hand-rolled terms had for a zero coefficient on an unbounded
+      // column (a zero term contributes nothing either way).
+      highsIntervalAddBoxedTerm(v, col_lower_[c], col_upper_[c], elo, ehi);
     }
     if (bad) continue;
     if (minabs > 0.0 && maxabs > minabs * max_dynamism) continue;
 
-    // Items 2 and 3, jointly. The inputs to this interval product are not
-    // exact: a column bound is a propagation output carrying ~feastol of
-    // error, and the expression bound sums those errors amplified by the
-    // expression's own coefficients, so err(e) <= feastol * L1(a) -- driven
-    // by the coefficients, NOT by |zub| as the old gate assumed (item 3).
-    // `u` is a single structural variable, so its own error is a bare
-    // feastol, matching the class-1 reasoning in the module doc.
-    //
-    // Widen BOTH inputs by their errors FIRST, then take the standard
-    // 4-corner interval product over the widened box. That is item 2's
-    // outward rounding, done at the source: the interval-product identity is
-    // exact over whatever box it is given, so a box that already contains
-    // every value the true u and e could take yields a z range containing
-    // the true z. Doing it this way is what makes it correct -- margining
-    // only the corner that happens to win on the UNWIDENED box is not
-    // equivalent and is unsound when u and e straddle zero, because the
-    // widened box's extremum can move to a different corner (measured:
-    // nominal winner ~100 versus a true widened ~100099). Do not "simplify"
-    // this back into a post-hoc margin on zub/zlb.
-    //
-    // Infinite bounds stay exactly at the sentinel rather than drifting to
-    // kHighsInf +/- err, which would still be effectively infinite but no
-    // longer bit-equal to the value the rest of the code tests against.
+    // Items 2 and 3, jointly.  The inputs are not exact: a column bound
+    // carries ~feastol of error and the expression bound sums those errors
+    // amplified by its coefficients, so err(e) <= feastol * L1(a) (driven by
+    // the coefficients, NOT |zub|); u is a single structural variable, so
+    // err(u) is a bare feastol.
+    // CONTRACT: widen BOTH inputs by their errors FIRST, then take the
+    // 4-corner interval product over the widened box.  Margining only the
+    // corner that wins on the UNWIDENED box is NOT equivalent and is unsound
+    // when u and e straddle zero (the widened extremum can move corners).
+    // Do not "simplify" this back into a post-hoc margin on zub/zlb.
+    // Infinite bounds stay exactly at the sentinel: the rest of the code
+    // tests bit-equality against kHighsInf.
+    // (derivation + measurements: docs/propagation_hardening.md)
     const double err_e = feastol * l1;
     const double err_u = feastol;
     const double ulo = col_lower_[t.u_col];
@@ -3005,15 +2931,10 @@ bool HighsDomain::propagateComplementarity() {
   // Deduction classes, maskable for experiments via HIGHS_COMPL_PROP:
   // 1 = column pairs, 2 = row residual nonbinding -> dual zero,
   // 4 = dual positive -> pin row active.
-  //
-  // Default 5 (1+4).  With the scale-aware trigger margins below, every
-  // PAIRWISE combination (masks 3, 5, 6) is sound: the margins dominate the
-  // tolerance amplification through big-M row coefficients that previously
-  // let 1+2 chain into excluding every eps-complementary optimum.  Mask 6
-  // (2+4) is a sound alternative (best on general20-20-20-20-20-8, slightly
-  // worse elsewhere).  Mask 7 (all three) still churns on
-  // general20-20-10-20-20-4 -- the three-way cascade exceeds the pairwise
-  // margins -- and is not recommended.
+  // Default 5 (1+4).  With the scale-aware trigger margins below every
+  // PAIRWISE combination (masks 3, 5, 6) is sound; mask 7 (all three) still
+  // churns -- the three-way cascade exceeds the pairwise margins -- and is
+  // not recommended. (mask history + measurements: docs/propagation_hardening.md)
   static const int prop_mask = [] {
     const char* p = std::getenv("HIGHS_COMPL_PROP");
     return p ? std::atoi(p) : 5;
@@ -3183,18 +3104,14 @@ bool HighsDomain::propagateComplementarity() {
     const double s_sign = pair.at_upper ? 1.0 : -1.0;
 
     // Residual provably positive (the row can never bind under the current
-    // bounds): the dual must be zero.  The certificate margin is
-    // scale-aware: activity bounds accumulate tolerance-level errors from
-    // propagated column bounds, amplified by the row coefficients (~1e5 on
-    // big-M instances).  A bare feastol margin chains with the column-pair
-    // deduction into excluding every eps-complementary optimum (observed:
-    // no incumbent in 100k+ nodes on general20-20-10-20-20-4 with the old
-    // masks 3/7); requiring the margin to dominate 10x the row inf-norm
-    // times feastol makes the certificate robust.
-    // The row inf-norm is already maintained per model as maxAbsRowCoef;
-    // rescanning the row here repeated that work on every one of the ~1e6
-    // propagate() calls.  Same value by construction, and the max(1.0, .)
-    // floor is kept so the margin is unchanged for rows whose norm is < 1.
+    // bounds): the dual must be zero.  CONTRACT: the certificate margin is
+    // scale-aware -- activity bounds accumulate tolerance-level errors
+    // amplified by the row coefficients, and a bare feastol margin chains
+    // with the column-pair deduction into excluding every eps-complementary
+    // optimum; require the margin to dominate 10x the row inf-norm times
+    // feastol.  The inf-norm reuses the precomputed maxAbsRowCoef (same
+    // value by construction; no per-call row rescan), keeping the
+    // max(1.0, .) floor. (incident + measurements: docs/propagation_hardening.md)
     const auto& maxAbsRowCoef = mipsolver->mipdata_->maxAbsRowCoef;
     const double row_scale = row < (HighsInt)maxAbsRowCoef.size()
                                  ? std::max(1.0, maxAbsRowCoef[row])
@@ -3229,18 +3146,12 @@ bool HighsDomain::propagateComplementarity() {
     }
 
     // Dual provably positive: the row must bind; pin it active exactly like
-    // the primal-tight child of row-active branching.  The trigger margin is
-    // scale-aware like the nonbinding certificate above: lb(lambda) is
-    // derived by propagation through rows whose coefficients amplify
-    // tolerance-level errors, so require it to clear 10x the dual column's
-    // inf-norm times feastol (with bit 2 active, a bare-feastol trigger
-    // re-created the no-incumbent cascade on general20-20-10-20-20-4).
-    // cheap upper bound of the column inf-norm: the pair's own row (lambda's
-    // stationarity memberships are what drive its lb).  This is exactly the
-    // quantity already computed as row_scale above -- reuse it rather than
-    // rescanning.  (It used to be recomputed here behind a linear search over
-    // every row for the pair's known index, which dominated the whole solve:
-    // O(numRow) per pair per call, 74% of instructions on interKP-400.)
+    // the primal-tight child of row-active branching.  CONTRACT: the trigger
+    // margin is scale-aware like the nonbinding certificate above (a
+    // bare-feastol trigger re-created the no-incumbent cascade); the pair's
+    // own row bounds the dual column's inf-norm, so reuse row_scale rather
+    // than rescanning rows.
+    // (incident + perf measurements: docs/propagation_hardening.md)
     const double lam_scale = row_scale;
     if ((prop_mask & 4) &&
         col_lower_[lam] > feastol * std::max(1.0, 10.0 * lam_scale)) {

@@ -72,20 +72,17 @@ namespace highs::bilevel
 	       Real feasibility_tol=1e-6,
 	       Real bound_polishing_tol=1e-12)
       {
-	::highs::bilevel::util::hgs_param(model, SolverIntParam::SOLUTION_NUMBER, solution_number, false);
+	// HiGHS has no solution-pool query: only the incumbent is available.
+	// Say so instead of silently returning it for k > 0 (the old
+	// SOLUTION_NUMBER parameter mapped to no HiGHS option at all).
+	if (solution_number != 0)
+	  std::cerr << "[solution-handler] warning: solution pool not "
+	               "supported by HiGHS; returning the incumbent instead "
+	               "of solution " << solution_number << "\n";
 
 	// query solution from the Highs model
 	for (Index idx = 0; idx < ::highs::bilevel::util::hgs_num_vars(model); ++idx)
-	  {
-	    if (solution_number == 0)
-	      {
-		solution[idx] = ::highs::bilevel::util::hgs_x(model, idx);
-	      }
-	    else
-	      {
-		solution[idx] = ::highs::bilevel::util::hgs_x(model, idx);
-	      }
-	  }
+	  solution[idx] = ::highs::bilevel::util::hgs_x(model, idx);
 
 	// polish the solution
 	if (!polish) return;

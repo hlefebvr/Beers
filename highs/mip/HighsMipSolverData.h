@@ -126,50 +126,37 @@ struct HighsMipSolverData {
   // SD-cut dry-out: cuts added since the global dual bound last improved,
   // and the bound at that time.  When the counter passes the limit the SD
   // separator disables itself for the rest of the solve -- cut yield
-  // without bound progress is churn (measured: xuLarge 44 root cuts/1409
-  // refine LPs to a frozen bound; rndgraph 578 node cuts, bound 0.0).
-  // Atomic (like globalize_*/cutuse_*): written from separation, which
-  // parallel tree search would run in workers.  A racing double-reset of
-  // the counter is benign; torn reads are what the atomics prevent.
+  // without bound progress is churn.  Atomic (like globalize_*/cutuse_*):
+  // written from separation, which parallel tree search runs in workers; a
+  // racing double-reset is benign, torn reads are what the atomics prevent.
+  // (measurements: docs/sd_lazy_modes.md)
   std::atomic<double> sd_dryout_ref_bound_{-kHighsInf};
   std::atomic<HighsInt> sd_cuts_since_gain_{0};
-  // Refinement latch (HIGHS_SD_REFINE_BUDGET_MS): the cut-dryout above keys on
-  // cuts ADDED since a bound gain, so on families that add zero cuts (xuLarge:
-  // the true bilinear gap is violated but no McCormick box tightening can flip
-  // a slack cut -- needs branching) it never trips, and phase-2 OBBT
-  // refinement burns its full LP budget every separation round to no effect
-  // (measured: xuLarge800-2 root separation 11.3s / 115 refine LPs / 0 wins).
-  //
-  // The latch budgets refinement by WALL TIME, not LP count: a refine LP is
-  // ~66ms on xuLarge's 1600-col KKT relaxation but ~0.3ms on interdiction55-10
-  // (166 cols), and an LP-count cap that stops xuLarge fast also starves
-  // interdiction, whose cheap refinement tightens OBBT bounds that strengthen
-  // its node cuts (measured: latching it cost 2633->3995 nodes at 0 wins). A
-  // time budget self-scales -- 1s buys ~15 futile xuLarge LPs (fixes the 13s)
-  // but thousands of interdiction LPs (never cuts its useful refinement).
-  // micros: refinement wall spent since the last win; when it passes the
-  // budget, phase-2 refinement (and its background prefetch) is skipped. lps:
-  // a parallel diagnostic count (feeds the max-lps-to-win census stat). Both
-  // reset on a refine win or any lower-bound gain so productive/branch-opened
-  // phases re-arm. Atomic for the same reason as the cut-dryout counter.
+  // Refinement latch (HIGHS_SD_REFINE_BUDGET_MS): budgets phase-2 OBBT
+  // refinement by WALL TIME since the last win, not LP count (a time budget
+  // self-scales across instances; an LP-count cap that stops one family
+  // starves another).  micros: refinement wall since the last win -- past
+  // the budget, phase-2 refinement (and its background prefetch) is skipped.
+  // lps: parallel diagnostic count.  Both reset on a refine win or any
+  // lower-bound gain.  Atomic for the same reason as the cut-dryout counter.
+  // (rationale + measurements: docs/sd_lazy_modes.md)
   std::atomic<long> sd_refine_micros_since_win_{0};
   std::atomic<HighsInt> sd_refine_lps_since_win_{0};
   // Provisional root SD cuts (HighsSdProjectedCuts): pool indices of the
   // cuts added by the most recent ROOT separator call plus the root LP
-  // objective at add time.  On the separator's next call (the round loop
-  // resolved the LP in between) no objective lift means the cuts were
-  // bound-neutral vertex churn -- measured on a single root cut to inflate
-  // the tree ~4x on assignment interdiction -- and they are RETRACTED from
-  // pool and LP; two retraction strikes latch root SD separation off for
-  // this solve.  Purely bound-response-driven: no instance or family
-  // knowledge.  Root eval is serial, so plain members; pending indices are
-  // cleared in runSetup (pools are rebuilt across restarts), the strike
-  // count and latch persist (instance-level evidence).
-  // Pending entries carry the pool rhs recorded at add time: pool slots can
-  // be aged out and reused between record and verdict (5x performAging after
-  // root eval, OBBT pushes at nodes), so an index alone may point at an
-  // unrelated cut by verdict time -- retract only when the rhs still matches.
-  std::vector<std::pair<HighsInt, double>> sd_pending_cuts_;
+  // objective at add time.  On the separator's next call no objective lift
+  // means the cuts were bound-neutral vertex churn and they are RETRACTED
+  // from pool and LP; two retraction strikes latch root SD separation off
+  // for this solve.  Root eval is serial, so plain members; pending indices
+  // are cleared in runSetup, the strike count and latch persist.
+  // (measurements: docs/sd_lazy_modes.md)
+  // Pending entries carry the pool SLOT GENERATION recorded at add time:
+  // pool slots can be aged out and reused between record and verdict (5x
+  // performAging after root eval, OBBT pushes at nodes), so an index alone
+  // may point at an unrelated cut by verdict time -- retract only when the
+  // generation still matches (the earlier rhs matching mis-fired on
+  // coincidentally equal rhs, e.g. the common 0.0).
+  std::vector<std::pair<HighsInt, uint32_t>> sd_pending_cuts_;
   double sd_pending_obj_ = -kHighsInf;
   HighsInt sd_root_retract_strikes_ = 0;
   bool sd_root_churn_latch_ = false;
@@ -241,7 +228,7 @@ struct HighsMipSolverData {
   // their LP points sit close to the root point and make poor re-seeds.
   int64_t usersol_node_freq_ = 0;
   int64_t usersol_min_depth_ = 0;
-  int64_t usersol_node_count_ = 0;
+  std::atomic<int64_t> usersol_node_count_{0};
   double firstlpsolobj;
   HighsBasis firstrootbasis;
   double rootlpsolobj;
@@ -264,17 +251,11 @@ struct HighsMipSolverData {
   // provably dry. Stays true when the rebuild changed anything -- the
   // post-restart pass is load-bearing there (see the runSetup NOTE).
   bool compl_probe_rearm_ = true;
-  // Restart-churn guard, scoped to models WITH complementarity pairs: set
-  // by performRestart when the rebuilt presolved model came back
-  // byte-identical to the one it replaced (the same signature the
-  // compl_probe_rearm_ decision uses).  The restart triggers key on
-  // percentageInactiveIntegers(), a level (not a delta): an unchanged
-  // rebuild leaves that level exactly where it was, so the trigger re-fires
-  // forever -- measured on cclw/interdiction45-1 -r mip-lp as 7
-  // byte-identical restarts (same rows/cols/nz/pairs) straight into the
-  // time limit.  Once set, restartAllowed() returns false: a restart that
-  // provably changed nothing has demonstrated that further rebuilds from
-  // this state are dry.  Pair-free models keep stock behavior.
+  // Restart-churn guard, scoped to models WITH complementarity pairs: set by
+  // performRestart when the rebuilt presolved model came back byte-identical
+  // to the one it replaced.  Once set, restartAllowed() returns false --
+  // further rebuilds from this state are provably dry.  Pair-free models
+  // keep stock behavior. (rationale + measurements: docs/restart_policy.md)
   bool restart_sig_stalled_ = false;
   // Cumulative wall time spent in root reduced-cost tightening
   // (complementarityAddRootRedcost + complementarityPropagateRootRedcost),
@@ -404,7 +385,9 @@ struct HighsMipSolverData {
   double drv_plunge_time_ = 0.0;   // backtrackPlunge + conflict aging
   double drv_sepa_separate_time_ = 0.0;  // just the sepa_ptr_->separate() call
   double drv_sepa_basis_time_ = 0.0;     // storeBasis + isBasisConsistent
-  int64_t drv_sepa_calls_ = 0;           // separating-node counter (freq gate)
+  // separating-node counter (freq gate); atomic because every parallel
+  // worker increments it on each separating node
+  std::atomic<int64_t> drv_sepa_calls_{0};
   // In-eval bookkeeping sub-split (HBS_NODE_PROFILE): non-LP, non-prop work
   // inside evaluateNode(). flush = lp->flushDomain + setObjectiveLimit; prelp =
   // symmetry + pseudocost inference before the LP; post = derived remainder
@@ -566,30 +549,53 @@ struct HighsMipSolverData {
   // snapshots -> safe off-thread. Shared by the serial root probe and the
   // background side-probe (so the latter is not a weaker copy).
   void applyRootRedcostCaps(HighsDomain& dom, double cutoff);
+  // Knob block for one probePass call (the former flat bool/double tail).
+  // Defaults reproduce the historical parameter defaults.
+  struct ProbePassConfig {
+    // Harvest one-sided bounds into compl_force0_degradation_/_target_
+    // (serial only -- member write, not thread-safe).
+    bool seed_pseudocost = false;
+    // Allow row pins regardless of the num_nodes guard: the background
+    // side-probe queues every decision for the sync barrier, so it may pin
+    // mid-search too (the serial root probe keeps the guard).
+    bool force_row_pins = false;
+    // Publish each fixing to bgprobe_queue_ the moment it is found
+    // (background side-probe) instead of batching to `out` only.
+    bool stream_live = false;
+    // Scan the row-pair loop at all (parallel side workers slice only the
+    // column pairs and leave the row pairs to worker 0).
+    bool do_row_pairs = true;
+    // Absolute mipsolver.timer_ deadline: stops the pass once timer_.read()
+    // reaches it -- the serial root probe passes the global time limit so a
+    // single blocking pass cannot overrun -t; the background side-probe
+    // keeps the default (its cancel flag owns termination there).
+    double deadline = kHighsInf;
+  };
+  // Optional by-product sinks of one probePass call (the former out-pointer
+  // tail); nullptr = do not collect.
+  struct ProbePassOutputs {
+    // Max-over-pairs min(zA, zB): a valid improving-solution lower bound.
+    double* improving_lb = nullptr;
+    // Globalized dual proofs of refuted evals (built by the LP's run();
+    // see ProbeProof).
+    std::vector<ProbeProof>* proofs = nullptr;
+    // Sized to the column-pair count, caller-initialized to -inf:
+    // accumulates each pair's best finite forced-LP objective -- the
+    // re-sweep ordering signal: pairs that came closest to the cutoff are
+    // the ones a tighter cutoff/domain refutes next.
+    std::vector<double>* pair_z = nullptr;
+    // Cross-worker decision bus of the parallel root pass (in/out).
+    ProbeShare* share = nullptr;
+  };
   // THE one complementarity probe pass -- shared by the serial root probe and
   // the background side-probe (caps + LP warm-up + column/row probing +
-  // yield-stall). `seed_pseudocost` harvests one-sided bounds (serial only,
-  // member write). Returns true iff root closure was proved. See the .cpp.
-  // `improving_lb`/`proofs` (optional) collect the pass by-products: the
-  // max-over-pairs min(zA, zB) improving-solution bound, and globalized dual
-  // proofs of refuted evals (built by the LP's run(); see ProbeProof).
-  // `pair_z` (optional, sized to the column-pair count, caller-initialized
-  // to -inf) accumulates each pair's best finite forced-LP objective -- the
-  // re-sweep ordering signal: pairs that came closest to the cutoff are the
-  // ones a tighter cutoff/domain refutes next.
-  // `deadline` (optional, absolute value of mipsolver.timer_) stops the pass
-  // once timer_.read() reaches it -- the serial root probe passes the global
-  // time limit so a single blocking pass cannot overrun -t; the background
-  // side-probe keeps the default (its cancel flag owns termination there).
+  // yield-stall). Knobs and by-product sinks in the structs above. Returns
+  // true iff root closure was proved. See the .cpp.
   bool probePass(HighsDomain& dom, HighsLpRelaxation* lp, double cutoff,
                  const std::vector<size_t>& order, size_t stall_limit,
-                 std::atomic<bool>& cancel, bool seed_pseudocost,
-                 bool force_row_pins, std::vector<HighsDomainChange>& out,
-                 bool stream_live = false, double* improving_lb = nullptr,
-                 std::vector<ProbeProof>* proofs = nullptr,
-                 std::vector<double>* pair_z = nullptr,
-                 ProbeShare* share = nullptr, bool do_row_pairs = true,
-                 double deadline = kHighsInf);
+                 std::atomic<bool>& cancel, std::vector<HighsDomainChange>& out,
+                 const ProbePassConfig& config,
+                 const ProbePassOutputs& outputs);
   // One-shot FBBT of a harvested probe proof against the global domain
   // (main thread only): derives bound tightenings from sum vals*x <= rhs
   // over the current global bounds. Returns the number of changes.
@@ -637,16 +643,37 @@ struct HighsMipSolverData {
   void basisTransfer();
   void checkObjIntegrality();
   void runMipPresolve(const HighsInt presolve_reduction_limit);
+
+  // Inverse column map original -> presolved shared by the remap sites
+  // below (remapComplementarityPairs, remapProductTriples,
+  // remapCapBoundLinks).  Built from the cumulative postsolve stack's
+  // presolved -> original index array; entries whose original index is out
+  // of range are skipped (the same bounds guard every site carried).
+  struct PresolvedColMap {
+    HighsInt n_orig = 0;
+    // presolved -> original (postSolveStack.getOrigColsIndex()).
+    const HighsInt* orig_col = nullptr;
+    const presolve::HighsPostsolveStack* stack = nullptr;
+    // original -> presolved; -1 when the column did not survive.
+    std::vector<HighsInt> presolved_of;
+    // Identity-only round trip: the original column oc is safe to follow iff
+    // presolve merely RENUMBERED it -- never transformed it, and the inverse
+    // lands back on oc.  Returns the presolved index, or -1 to drop.
+    HighsInt identityMapped(HighsInt oc) const {
+      if (oc < 0 || oc >= n_orig) return -1;
+      if (stack->origColTransformed(oc)) return -1;
+      const HighsInt pc = presolved_of[oc];
+      if (pc < 0) return -1;
+      if (orig_col[pc] != oc) return -1;  // inverse must land back on oc
+      return pc;
+    }
+  };
+  // n_pres is the caller's presolved column count (presolvedModel.num_col_).
+  PresolvedColMap buildPresolvedColMap(HighsInt n_pres) const;
+
   // Remap bilevel_.pairs indices from original to presolved column
   // space after presolve.  Pairs where either side was eliminated are dropped.
   void remapComplementarityPairs();
-
-  // Map the original model's seeded cuts (HighsLp::seeded_cuts_) into the
-  // presolved column space and add them to the global cut pool; a cut is
-  // dropped if any support column was removed or transformed by presolve.
-  // Called once, at the end of the first runSetup (restart rounds carry
-  // surviving pool cuts through the standard restart machinery).
-  void seedCutPool();
 
   // Map the SD projected-cut template into the presolved column space so the
   // separator can run with presolve on; drops the template if presolve broke
@@ -764,6 +791,20 @@ struct HighsMipSolverData {
   bool complementarityFeasible(const std::vector<double>& colvalue,
                                HighsInt* num_violated = nullptr,
                                double* max_violation = nullptr) const;
+  // Separation-gate variant of the violated-pair test, canonical for the
+  // "should we cut on this LP solution" question (HighsSeparation::separate
+  // and the root-separation loop): a pair is violated when BOTH members
+  // exceed feastol with their SIGNED values -- the s/row member by its signed
+  // residual from the pair's reference bound, the dual by its signed value.
+  // Deliberately distinct from complementarityFeasible above, which certifies
+  // candidate points with |.|-based violations (min(|primal|, |dual|), so a
+  // bound-side excursion also counts), supports a clamp domain, and recomputes
+  // row activities from the model matrix because node-context LP row values
+  // are not reliably populated.  Here the LP was just solved, so its own
+  // row_value is authoritative (and includes nothing beyond lp's rows: pairs
+  // referencing rows outside it are skipped, as is the whole row-pair scan
+  // when row_value is not populated at the LP's full row count).
+  bool hasViolatedComplementarityPair(const HighsLpRelaxation& lp) const;
   std::vector<std::tuple<HighsInt, HighsInt, double>> getInfeasibleRows(
       const std::vector<double>& solution) const;
   bool trySolution(const std::vector<double>& solution,

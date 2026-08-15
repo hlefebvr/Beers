@@ -26,10 +26,8 @@
 ///         in C) and no complementarity pair is fully DECOUPLED from the
 ///         follower: its reduced cost is an ordinary leader-block dual, so
 ///         dominated-column fixing on it is sound even under complementarity.
-///         Regular presolve forgoes it; this pass recovers it. Measured
-///         prevalence on the curated set: ~28% of instances carry pure-leader
-///         columns, ~18% are >=50% pure-leader (e.g. the MIPLIB-split family,
-///         atlanta-ip_50_50 at 91%).
+///         Regular presolve forgoes it; this pass recovers it.
+///         (measured prevalence: docs/presolve_paper_analysis.md)
 ///
 ///         SOUNDNESS. A pure-leader var x_j appears only in the leader
 ///         objective (cu_j; not in the quadratic Hu/Gu) and leader rows (A).
@@ -58,6 +56,7 @@
 #include <string>
 #include <vector>
 
+#include <bilevel/data/env_flag.hpp>
 #include <bilevel/data/highs_model_ops.hpp>
 #include <bilevel/data/instance_data.hpp>
 
@@ -90,9 +89,9 @@ namespace highs::bilevel
     private:
       static bool env_gate_on(const char* name)
       {
-        const char* v = std::getenv(name);
-        return v == nullptr || !(std::strcmp(v, "0") == 0 ||
-                                 std::strcmp(v, "off") == 0);
+        // shared parser (bilevel/data/env_flag.hpp): case-insensitive, and
+        // consistent with the other gates
+        return ::highs::bilevel::util::hbs_env_on(name, /*default_on=*/true);
       }
 
       static constexpr Real kObjEps = Real(1e-9);

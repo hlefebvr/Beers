@@ -200,12 +200,9 @@ main(int argc, char** argv)
 
   std::vector<double> M = highs::bilevel::core::gated_network::reachability_bounds(S);
   // TIGHTNESS PROBE (HBS_SDTEST_MCAP=<int>): clamp every M_v to a uniform
-  // cap and re-run the validity samples. The certified bound M_v = |R(v)|
-  // is only known to be VALID; nobody has measured how loose it is. Binary
-  // searching the smallest cap that still passes tells us the true dual
-  // requirement -- and the LP floor of the SD block behaves like
-  // n - Phi*M, so the gap between the true requirement and |R(v)| is
-  // exactly the headroom available to the whole M avenue.
+  // cap and re-run the validity samples; binary-searching the smallest cap
+  // that still passes measures how loose M_v = |R(v)| really is.
+  // (headroom rationale: docs/sd_capacity_bound.md)
   if (const char* mc = std::getenv("HBS_SDTEST_MCAP"))
     {
       const int cap = std::atoi(mc);
@@ -222,12 +219,10 @@ main(int argc, char** argv)
         std::find(leader_cols.begin(), leader_cols.end(), S.node_y[v]) == leader_cols.end())
       leader_cols.push_back(S.node_y[v]);
 
-  // PAYOFF PROBE (HBS_SDTEST_ZPAYOFF=<incumbent Z>). The SD block is
-  // neutralisable at the root exactly when the leader can buy off every
-  // McCormick term within its budget: hiding one unit of h_v costs
-  // 1/M_v of budget, so the block is vacuous iff sum_v 1/M_v <= Phi.
-  // Print that sum for the certified M_v = |R(v)| against the capacity
-  // bound at a given incumbent Z, which is the whole case for switching.
+  // PAYOFF PROBE (HBS_SDTEST_ZPAYOFF=<incumbent Z>): print sum_v 1/M_v
+  // (the SD block is vacuous iff sum_v 1/M_v <= Phi) for M_v = |R(v)|
+  // against the capacity bound at Z.
+  // (vacuity criterion: docs/sd_capacity_bound.md)
   if (const char* zs = std::getenv("HBS_SDTEST_ZPAYOFF"))
     {
       const Real Z = std::atof(zs);
@@ -287,17 +282,12 @@ main(int argc, char** argv)
 
       const Real primal_val = solve_primal(data, leader_cols, assignment);
 
-      // CAPACITY-BOUND PROBE (HBS_SDTEST_CAPBOUND=1). The certified
-      // M_v = |R(v)| is the connected-component size, which on these
-      // (symmetric) graphs is the whole component -- large enough that the
-      // McCormick block is neutralisable at the root. The follower dual's
-      // flow structure gives a phi-aware alternative:
+      // CAPACITY-BOUND PROBE (HBS_SDTEST_CAPBOUND=1): assert the
+      // PER-SAMPLE, cutoff-free form
       //     h_v <= 1 + phi(y) * max(deg+(v)/Lambda, 1)
-      // (h_v <= 1 + out_v; each out-arc q_vw <= in_w <= p + t_w; and
-      // Lambda*p + sum_j t_j <= phi(y) at optimality). This is the
-      // PER-SAMPLE, cutoff-free form -- phi(y) is the sample's own primal
-      // value -- so it is directly falsifiable here, unlike the
-      // incumbent-cutoff version which is only optimality-valid.
+      // with phi(y) the sample's own primal value -- directly falsifiable
+      // here, unlike the incumbent-cutoff version, which is only
+      // optimality-valid.  (derivation: docs/sd_capacity_bound.md)
       std::vector<double> M_sample = M;
       if (std::getenv("HBS_SDTEST_CAPBOUND"))
         {

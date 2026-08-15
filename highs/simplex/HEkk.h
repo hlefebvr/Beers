@@ -291,7 +291,6 @@ class HEkk {
   // is unchanged, so HighsBasis stamps it alongside the weights it carries.
   // Deliberately NOT reset by clear(): it must never repeat a value.
   HighsInt matrix_generation_ = 0;
-  HighsInt matrixGeneration() const { return matrix_generation_; }
 
   // Dual steepest-edge weights salvaged from a re-installed basis, held
   // SCATTERED by variable index until HEkkDual asks for them.
@@ -495,51 +494,6 @@ class HEkk {
   void fullPrice(const HVector& full_col, HVector& full_row);
   void computePrimal();
   void computeDual();
-  // Dense small-LP warm-restart kernel (HEkkDenseResolve.cpp). Step 2:
-  // full dual-simplex pivot loop computed on scratch, stashed, and compared to
-  // the full solve AFTER it completes (denseShadowCompare). Still never commits.
-  bool denseKernelApplicable() const;
-  int denseNodeResolveShadow();
-  void denseShadowCompare();
-
-  // Kernel result stash for post-solve shadow comparison. Populated by
-  // denseNodeResolveShadow() (which runs BEFORE the full solve), consumed by
-  // denseShadowCompare() (which runs AFTER, once info_ holds the full answer).
-  bool dense_shadow_pending_ = false;
-  int dense_shadow_status_ = 0;       // kernel status (see HEkkDenseResolve.cpp)
-  double dense_shadow_obj_ = 0.0;     // kernel objective at OPTIMAL
-  int dense_shadow_pivots_ = 0;       // kernel pivot count
-  double dense_shadow_pinf_ = 0.0;    // kernel final max primal infeasibility
-  double dense_shadow_dinf_ = 0.0;    // kernel final max dual infeasibility
-  double dense_shadow_gap_ = 0.0;     // kernel final complementary-slackness gap
-  vector<double> dense_shadow_colvalue_;  // kernel structural primal
-  // STEP 4 commit mode: when dense_commit_mode_ is set by the HEkk::solve hook
-  // (env HBS_DENSE_KERNEL_COMMIT), a kernel SUCCESS writes its result back into
-  // basis_/info_/model_status_ and sets dense_committed_, so the hook returns
-  // kOk and the full solver is skipped. On any bail dense_committed_ stays false
-  // and the full solver runs from the untouched warm state. In shadow mode
-  // (dense_commit_mode_ false) the kernel never writes back (unchanged step-2).
-  bool dense_commit_mode_ = false;
-  bool dense_committed_ = false;
-
-  // STEP 5a: persistent, basis-tagged dense B^{-1} cache. In DFS B&B a child
-  // node inherits the parent's basis set (only bounds change), so B^{-1} is
-  // bit-for-bit identical parent->child (design_numerics.md §2.1). Caching it
-  // lets consecutive fired nodes SKIP the O(m^3) Gauss-Jordan re-inversion.
-  //   dense_binv_cache_ : the m*m inverse, SAME column-major layout as the
-  //                       kernel's working Binv (Binv[i + k*m] = (B^-1)_{i,k}).
-  //   dense_binv_basis_ : the basicIndex_ this cache was built for = its
-  //                       VALIDITY TAG. Reuse only when the current node's
-  //                       basicIndex EXACTLY equals this tag.
-  //   dense_binv_valid_ : slot holds a usable inverse.
-  // Soundness: reuse is gated by an exact element-wise tag compare AND an
-  // always-on entry cross-check (xB from cached Binv vs info_.baseValue_,
-  // which HiGHS's initialiseForSolve re-factored INDEPENDENTLY this node). A
-  // stale/drifted cache is caught by that cross-check and rebuilt. Single slot
-  // (last basis); no LRU until measured to underperform.
-  std::vector<double> dense_binv_cache_;
-  std::vector<HighsInt> dense_binv_basis_;
-  bool dense_binv_valid_ = false;
   double computeDualForTableauColumn(const HighsInt iVar,
                                      const HVector& tableau_column) const;
   bool reinvertOnNumericalTrouble(const std::string method_name,

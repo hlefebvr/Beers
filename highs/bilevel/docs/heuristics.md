@@ -1,0 +1,185 @@
+# Heuristics
+
+Design rationale, experiment results, and decision records migrated from
+source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
+
+# Staged: root/node heuristics (from source comments)
+
+## FJ design rationale + decision experiment (from bilevel_fj.hpp, file header)
+
+The pull-based FJ variant evaluates each sampled variable's exact 1-D
+weighted-violation minimizer fresh over the breakpoint-candidate set, and it
+survives dense KKT matrices where push-based score maintenance collapses.
+GLS weight bumps + an uphill kick escape local minima; a soft
+objective-cutoff row armed at the incumbent provides improvement pressure;
+restarts from every feasible polish walk tie plateaus.
+
+Decision experiment (offline prototype, 2026-07-15): finds exact optima
+where root rounding fails (interdiction55-10), feasible incumbents on
+tree/rndgraph, plateau-walk improvements; sparse families only.
+
+## FJ event sweep complexity (from bilevel_fj.hpp, best_jump())
+
+The analytic event sweep is O(E log E) per jump with
+E = O(col nnz + pairs of j), against O(E^2) for evaluating every candidate
+from scratch -- this is what makes dense KKT columns affordable, and the
+old 64-candidate subsample cap is gone.
+
+## Rounding: integer-column bug history + LPCC framing (from bilevel_rounding.hpp, file header)
+
+Before integer columns were handled, the polish LP silently relaxed them
+and "rounding" returned the fractional root LP point itself, which the MIP
+solver then rejected -- wasting the manager's single injection.
+
+The heuristic is the relaxation-driven recovery step of LPCC
+branch-and-cut (Yu-Mitchell-Pang) recast as a root heuristic, and the
+control any FJ-style side-pattern generator has to beat.
+
+## Rounding: one-sided pin detail (from bilevel_rounding.hpp, decode/apply)
+
+bv == 0 on the lower side reproduces the historic [0,0] fix: lb is
+already 0.
+
+## PADM eps-optimality certificate: full argument + fire rate (from padm_heuristic.hpp, improvement phase)
+
+1. The infeasibility must come from the 1st solve. The 2nd (dual) solve
+   can also set INFEASIBILITY_DETECTED and break the loop, and that says
+   nothing about the HPR -- hence infeasible_from_1st_.
+2. The 1st model must be a RELAXATION of the bilevel feasible set. It has
+   no dual columns at all (ModelBuilder::hpr builds exactly
+   num_primal_vars x num_primal_constraints), so the KKT model's static
+   SD / VI block -- whose rows live in the [primal|dual] space -- cannot
+   appear here, and the lambda-derived localization layers that once could
+   shrink it are gone. What DOES still restrict it is
+   apply_padm_integrality, which imposes integrality on the certified
+   integer columns for embedded and portfolio instances. That is sound
+   only because those columns are integral at every bilevel feasible
+   point, so none is removed. Any FUTURE 1st-block restriction must meet
+   the same standard: one that merely helps the heuristic (a node bound
+   fixing, a heuristic-only cut) would silently invalidate this bound, and
+   PadmPortfolio::run consumes it to break workers out of their
+   improvement ladder.
+3. A cut must actually be in force (improvement_rounds_ > 0).
+
+Expect this to fire rarely. Infeasibility requires
+(incumbent - HPR_opt) / |incumbent| < eps, i.e. the incumbent must already
+be within eps (1e-2) of the HPR optimum -- and the HPR is looser than the
+tree's own root bound. Measured on the 2AP05 family: it fired once in 277
+attempts, on the single instance that solves at the root with 0 nodes; the
+other 23 would have needed eps between 4% and 217% (median 75%). A real
+certificate, but one that appears only when the relaxation is already
+tight.
+
+## PADM improvement-round localization removal (from padm_heuristic.hpp, begin_improvement_round())
+
+The round used to also LOCALIZE around the incumbent -- a relative box on
+the upper-level x, or the incumbent's decisive complementarity pattern
+fixed into both models, each relaxed and finally dropped by a recovery
+path when it made a model infeasible. Both were removed 2026-08-10 after
+the full-set benchmark the option's own docs had been asking for: on 188
+instances (95 mixed-integer + 69 interdiction + 24
+assignment-interdiction, root node only) the pattern was byte-identical to
+plain on every instance measured -- a pure no-op -- and the box won
+nothing while losing on several, worst on interdiction.
+
+That is the expected outcome rather than a surprise. In a KKT
+reformulation the complementarity pattern IS the decision, so fixing the
+"decisive" pairs leaves only near-degenerate slack to search; and
+restricting the neighbourhood while simultaneously demanding a strictly
+better objective pushes on the very reason an improvement round already
+struggles to move at all. The recovery machinery -- expand x10 twice,
+then drop -- was itself the tell: a neighbourhood that has to be
+dismantled to make progress is not buying locality.
+
+Removing them also makes the eps-optimality certificate unconditional:
+nothing can shrink the 1st model any more, so its feasible set is the HPR
+plus the objective cut, by construction.
+
+The scalar shared_incumbent_->best(g_ub) overload is used there because
+the vector-returning one existed for localization, which is gone --
+copying two solution vectors under the bus mutex (shared with the FJ
+lane's publishes) only to discard them would be pure overhead on every
+improvement round of every worker.
+
+## PADM per-pair weights: derivation vs the uniform identity (from padm_reformulation.hpp, set_penalty_weights())
+
+The uniform penalty enters update_1st through the dual-feasibility
+identity gap = -[(C^T lambda)^T x + dl^T y] + const, which only exists for
+a single scalar weight. Per-pair weights instead expand the
+strong-duality gap into its complementarity products (see the short form
+in code); the expansion stays linear per block (the other block fixed),
+so both models remain LPs and the warm primal-simplex economics survive.
+With all weights 1 the mode is mathematically equivalent to the uniform
+path (same argmins at dual-feasible lambda); the uniform code path itself
+is untouched when no weights are set.
+
+## PADM MIP-start feasibility elaboration (from padm_reformulation.hpp, impose_integrality())
+
+The LP alternation re-solves warm off the basis the Highs instance retains
+between calls, but a MIP solve cannot reuse a basis or a tree -- each
+iteration is a fresh branch-and-bound. The MIP-start seed stays feasible
+because the only edits between solves are to the OBJECTIVE (update_1st
+rewrites coefficients; add_or_update_objective_cut only moves a rhs that
+the previous point already satisfied), so the feasible set never shrinks
+under it -- every re-solve therefore opens with an incumbent for pruning.
+
+## PADM root-mode default sweeps (from app/RunHighsBilevel.cpp, option defaults)
+
+padm_mode default 3 (objective-cut improvement rounds): mode-1 points are
+barely feasible and rarely prune; mode 2 lands within a few percent of the
+optimum for ~2 extra ADM iterations; mode 3's rounds re-solve off warm
+bases and get within a fraction of a percent at the same wall cost -- see
+the sweeps in the padm-root commits.
+# Staged from kkt_reformulation.hpp -> heuristics.md
+
+## FJ default flipped to OFF, 2026-07-30 (from kkt_reformulation.hpp, setup_root_heuristics)
+
+Measured with the complementarity-propagation fix in place, -j 1, -r lp-lp -R -I:
+
+| instance | default | FJ+rnd-nodes off |
+|---|---|---|
+| interKP-400-100-4-1 | 20.48s | 16.49s (-19%, same 18022 nodes) |
+| 2AP05-1 | 13.25s | 9.25s (-30%, same optimum) |
+| tree-50_1-5-5_007 | primal 31 | primal 28 (BETTER incumbent) |
+
+FJ was dry or negative on every one of 11 instances tried, spanning interKP/interdiction/tree/rndgraph/general20/2AP05 -- including tree-50, where paying for FJ cost enough throughput to end on a WORSE incumbent, and including interdiction55-10, the instance the old header rationale cited as FJ's win case (now solved in 0.6 s with a bit-identical tree either way, i.e. that justification was stale). Kept in the build and one flag away (HBS_FJ=1) rather than removed: the evidence is single-instance-per-family at -j 1, and FJ also runs as a parallel bus lane at -j >= 2, a regime the study did not cover. Re-enable + re-measure before trusting it again.
+
+## PADM 1st-block integrality: default, no knob (decision 2026-08-04) (from kkt_reformulation.hpp, apply_padm_integrality)
+
+User decision 2026-08-04: a heuristic exists to produce FEASIBLE points, and implied binarity of the leader BUDGET polytope does not survive into PADM's 1st-block polytope (the HPR couples x to the follower rows, plus objective cuts / trust regions cut it further), so explicit integrality is the only mechanism that delivers integer-feasible linking vars -- at the price of a small MIP per 1st-block solve, warm-seeded with the previous iterate (see impose_integrality).
+
+## Greedy wall cap vs PADM runtime (from kkt_reformulation.hpp, heuristics_callback)
+
+A greedy pass much longer than PADM rarely earns its wall-clock: on eil33, 114 s of greedy produced a point worse than PADM's. Hence the cap at a small multiple of PADM's runtime with cooperative cancel; greedy yields valid intermediate points (each hill-climbing move updates the best-so-far), so a cancel returns a less-refined feasible point, never junk.
+
+## Root FJ disabled at j == 1 (from kkt_reformulation.hpp, heuristics_callback)
+
+At a single thread FJ would run serially after PADM for its full budget and, on the dense KKT model, rarely beats PADM -- pure wall-clock waste. The time-gated node bursts (fj_run_node) cover the hard instances instead. At j >= 2 root FJ normally runs in its own parallel lane overlapping PADM for free.
+
+## Option B restructured, 2026-07-16: fj-root IS the first burst (from kkt_reformulation.hpp, fj_padm_ladder)
+
+The serial fj-root run is the first burst -- seeded at the best candidate with the cutoff armed and self-limiting via the stall exit. fj-root is a pre-B component, so a dry run leaves pre-B behavior bit-for-bit. The former standalone first burst taxed every easy instance ~0.5 s of dry runs (+18% sgm total time), and its nothing-to-gain dual-bound gate proved vacuous -- the root bound is still unlifted when heuristics fire. Only an fj-root HIT, which proves the basin has more to give, buys the coupling ladder: PADM re-solves warm from the FJ point under the tighter objective cut (with the B+ per-pair penalty weights from FJ's bump profile), a further burst hunts from the improved basin, and the loop repeats until either side comes back dry.
+
+## Ladder burst budget fraction (from kkt_reformulation.hpp, fj_padm_ladder)
+
+Cumulative burst wall must stay under a small fraction of the remaining B&B time so ladder bursts only run where they are effectively free: replicates at TL 45 showed root gains did not survive the tree search losing 7-25% of its time.
+
+## Root PADM opens LOW; scale-aware is the fallback (2026-08-09) (from kkt_reformulation.hpp, padm_run_root)
+
+The scale-aware penalty (several doublings above the standalone start, balanced against the objective scales) buys fast feasibility -- it crushes the complementarity products immediately -- at the cost of freezing the first basin the warm seed sits in. Measured 2026-08-09 (root-only probes, 95 mixed-integer + 45 interdiction-family instances): opening LOW instead reaches far better basins on interdiction-type models (rndgraph root gaps 411% -> 0.7%, 1338% -> 13.5%) and is neutral-to-better on 93/95 mixed-integer instances; its one failure mode is a cheap, detectable stall. So the root run opens at the standalone value 1 and keeps the scale-aware value as the fallback; a user -Q value pins both. Node runs keep the scale-aware start (node LP re-seeds are genuinely near-complementary, where the low-penalty ramp would only stall); ladder re-solves use the penalty that actually opened the root run.
+
+## Portfolio worker diversification: collision history (from kkt_reformulation.hpp, padm_run_root)
+
+The fourth portfolio slot used to run a box trust region, dropped with the localization feature (188-instance A/B: no wins, several losses). Replacing it with a plain seed flip made worker 3 byte-identical to worker 1 -- same seed side, same ipm, and both odd so the same penalty -- silently costing a core; the bit decomposition (three independent binary axes, one per bit of the worker index) removes that whole class of collision. Axes TOGGLE rather than assign so the workers stay distinct when the user has already flipped a default (HBS_PADM_IPM=1 previously collapsed worker 2 onto worker 0).
+
+## Low-open stall rescue: measurements (from kkt_reformulation.hpp, padm_run_root)
+
+At the low opening penalty the warm-seeded iterate can fail to move at all; the stall escalation then jumps to the max penalty and gives up after ~10 iterations without a point (measured: xuLarge1000-2/-10; MAX_PENALTY_PARAM_REACHED is the measured signature, but any no-incumbent exit gets the retry). The failed attempt poisons the persistent instance: re-solving on it at the scale-aware penalty reproduces the stall (warm simplex) or hits numerical trouble (barrier, or after clearSolver) -- all measured -- so the problem is rebuilt outright. The rescue gets the FULL original cap: rebuild + first cold MIP solve already exceed typical leftovers on the largest instances (measured: half-cap rescues finished 0 iterations). Only stall instances pay the overrun (~1.5x cap total), clamped against the remaining B&B budget.
+
+## Node-PADM localization removed 2026-08-10 (from kkt_reformulation.hpp, padm_run_node)
+
+The node-pattern localization that used to fix the node point's complementarity pattern was removed 2026-08-10 after a 188-instance A/B measured it byte-identical to plain. With it went the never-recover policy and the catch-block unrestrict, so nothing a node run does can leave the shared persistent instance restricted -- the invariant retained in the code comment.
+
+## Node-heuristic dry-streak latch and combined pool (from kkt_reformulation.hpp, node_heur_* members)
+
+On most instances the node heuristics never improve the incumbent (repo measurement: +1 solve in a 59-instance family) yet each kept burning its 5%-of-TL wall pool, adding several seconds of pure overhead (historically mis-charged to "root heuristics") -- hence the latch after a configurable number of consecutive dry Dive passes. The combined pool: on interKP the node PADM finds the optimal incumbent in its first ~1 ms run, so a small shared pool keeps that early win while capping the dry-run tax.

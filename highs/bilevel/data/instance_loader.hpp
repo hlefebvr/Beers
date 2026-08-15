@@ -26,6 +26,7 @@
 
 #include <bilevel/data/aux_file_parser.hpp>
 #include <bilevel/data/default_exception.hpp>
+#include <bilevel/data/env_flag.hpp>
 #include <bilevel/data/highs_model_ops.hpp>
 #include <bilevel/data/instance_data.hpp>
 #include <bilevel/data/sparse_matrix.hpp>
@@ -106,7 +107,7 @@ namespace highs::bilevel
 	// idiom as HBS_VI_TIMING: the headline "instance load" figure hides
 	// whether a slow load is the MPS parse, the aux parse or our own
 	// post-processing.
-	load_timing_ = std::getenv("HBS_LOAD_TIMING") != nullptr;
+	load_timing_ = ::highs::bilevel::util::hbs_env_on("HBS_LOAD_TIMING", false);
 
 	const auto t0 = std::chrono::steady_clock::now();
 	get_aux_data();
@@ -126,8 +127,6 @@ namespace highs::bilevel
 
 	result_.linking_vars_idxs   = result_.C.unique_cols();
 
-	result_.ul_num_var_with_lb  = ul_var_with_lb_idxs_.size();
-	result_.ul_num_var_with_ub  = ul_var_with_ub_idxs_.size();
 	result_.ll_num_var_with_lb  = ll_var_with_lb_idxs_.size();
 	result_.ll_num_var_with_ub  = ll_var_with_ub_idxs_.size();
 	result_.num_linking_variables = result_.linking_vars_idxs.size();
@@ -252,11 +251,7 @@ namespace highs::bilevel
 	objectives();
 	constraints(all_constrs_lhs);
 	vars();
-	t = stamp_load(t, "extract obj/rows/vars");
-
-	// 6. extract some additional info that can not be done on the fly...
-	get_linking_vars_information();
-	stamp_load(t, "linking vars");
+	stamp_load(t, "extract obj/rows/vars");
       }
 
       // Print one "  [load] <label> <secs>" line under HBS_LOAD_TIMING and
@@ -313,11 +308,7 @@ namespace highs::bilevel
 			      << " is " << lb << std::endl;
 		  }
 		if (ordered_var_idx >= ul_num_vars_)
-		  {
-		    ll_var_with_lb_idxs_.push_back(ordered_var_idx);
-		    ++ll_num_complementarities_;
-		  }
-		else ul_var_with_lb_idxs_.push_back(ordered_var_idx);
+		  ll_var_with_lb_idxs_.push_back(ordered_var_idx);
 	      }
 	    if (ub < ::highs::bilevel::util::hgs_infinity())
 	      {
@@ -329,11 +320,7 @@ namespace highs::bilevel
 			      << " is " << ub << std::endl;
 		  }
 		if (ordered_var_idx >= ul_num_vars_)
-		  {
-		    ll_var_with_ub_idxs_.push_back(ordered_var_idx);
-		    ++ll_num_complementarities_;
-		  }
-		else ul_var_with_ub_idxs_.push_back(ordered_var_idx);
+		  ll_var_with_ub_idxs_.push_back(ordered_var_idx);
 	      }
 
 	    // 4. count variable types
@@ -395,22 +382,11 @@ namespace highs::bilevel
       IndexVector
       get_constraint_index_conversion_map(const ::highs::bilevel::util::HgsAllConstrsLhs& all_constrs_lhs)
       {
-	// NOTE: this only READS mps_model_ (via all_constrs_lhs) and never
-	// removes rows from it. hgs_remove_constr physically deletes a row
-	// and shifts every subsequent row's index down by one; empty rows
-	// used to be removed here as they were found, which (a) desynced
-	// every later hgs_constr_num_nz call in THIS function from the row
-	// it intended to touch once any earlier row had been removed, and
-	// (b) left mps_model_'s physical row layout permanently misaligned
-	// with orig_constraint_idx_to_ordered_constraint_idx_'s ORIGINAL-
-	// index keys for every function running after this one (constraints()
-	// below iterates original indices against mps_model_ and looks up
-	// this same map -- both assume original, unshifted indices). Both
-	// manifested downstream as HiGHS "Interval [...] out of range" and
-	// duplicate-column-index errors on addConstrs. Skipping empty rows
-	// (rather than deleting them) is sufficient: constraints() already
-	// independently re-checks num_nz==0 and skips such rows, so they
-	// simply never reach the sparse A_/B_/C_/D_ matrices or model_builder.
+	// NOTE: this only READS mps_model_ and never removes rows from it --
+	// deleting rows desyncs both this function's later num_nz lookups and
+	// every ORIGINAL-index consumer downstream.  Skipping empty rows is
+	// sufficient: constraints() independently re-checks num_nz==0.
+	// (bug history: docs/misc.md)
 	const Index original_num_constrs = num_constrs_;
 	IndexVector orig_constraint_idxs_to_ordered_constraint_idxs(original_num_constrs);
 
@@ -439,21 +415,12 @@ namespace highs::bilevel
 	      visit(ul_orig_constraint_idx, false);
 	  };
 
-	// Pass 1 (counting only, no ordered-index assignment yet): determine
-	// the FINAL ul_num_constrs_/ll_num_constrs_/num_constrs_, i.e. how many
-	// of each survive after skipping empty rows. This has to happen before
-	// any lower-level ordered index is assigned: lower-level indices are
-	// supposed to start immediately after ALL valid upper-level ones, but
-	// upper-level rows can appear both before AND after a given lower-
-	// level row in original-index order (interleaved gaps, plus the
-	// trailing block) -- so the final upper-level count isn't known until
-	// the whole original range has been scanned once. Assigning lower-
-	// level indices from the STARTING (pre-reduction) ul_num_constrs_, as
-	// this used to, leaves a gap the size of however many empty upper-
-	// level rows exist -- every lower-level ordered index (and everything
-	// computed from it downstream, e.g. add_linearized_sd_to's lambda-dual
-	// indices) then lands that many positions too high, eventually
-	// colliding with the lambda-lb-dual block.
+	// Pass 1 (counting only): determine the FINAL ul/ll constraint counts
+	// BEFORE assigning any lower-level ordered index -- LL indices must
+	// start after ALL valid UL rows, and UL rows can appear both before
+	// and after a given LL row in original order, so the final UL count
+	// is unknown until the whole range is scanned once.
+	// (bug history: docs/misc.md)
 	for_each_original_index([&](Index orig_idx, bool is_ll)
 	  {
 	    if (all_constrs_lhs.num_nz(orig_idx) == 0)
@@ -489,7 +456,10 @@ namespace highs::bilevel
       objectives()
       {
 	HuGu();
-	HlGl();
+	// The lower-level quadratic objective (Hl/Gl) used to be read from a
+	// quadratic constraint, but HiGHS does not support quadratic
+	// constraints (hgs_num_qconstrs is hardcoded 0), so Hl_/Gl_ always
+	// stay empty.
 	ensure(Hl_.num_nonzeros() == 0); // Hl should be empty!
 	cu_du();
 	cl_dl();
@@ -624,7 +594,6 @@ namespace highs::bilevel
 	      {
 		ensure(ordered_constraint_idx >= ul_num_constrs_);
 		constraint_sense_[ordered_constraint_idx] = (sense != ::highs::bilevel::util::hgs_equal()) ? ::highs::bilevel::util::hgs_less_equal() : ::highs::bilevel::util::hgs_equal();
-		if (sense != ::highs::bilevel::util::hgs_equal()) ll_num_complementarities_++;
 	      }
 
 	  } // run through all constraints
@@ -642,28 +611,6 @@ namespace highs::bilevel
 	  }
 
       } // get all constraints
-
-      /**
-       *  @brief  Get some info on the linking vars like the bound range and variable type numbers.
-       */
-      void
-      get_linking_vars_information()
-      {
-	min_lb_linking_vars_ = ::highs::bilevel::util::hgs_infinity();
-	max_ub_linking_vars_ = -::highs::bilevel::util::hgs_infinity();
-	for (Index ordered_var_idx : C_.unique_cols())
-	  {
-	    Real lb = var_vector_.lb(ordered_var_idx);
-	    if (lb < min_lb_linking_vars_) min_lb_linking_vars_ = lb;
-
-	    Real ub = var_vector_.ub(ordered_var_idx);
-	    if (ub > max_ub_linking_vars_) max_ub_linking_vars_ = ub;
-
-	    char type = var_vector_.type(ordered_var_idx);
-	    if (type == ::highs::bilevel::util::hgs_integer()) link_num_integer_vars_ += 1;
-	    if (type == ::highs::bilevel::util::hgs_binary()) link_num_binary_vars_ += 1;
-	  }
-      }
 
       void
       HuGu()
@@ -697,61 +644,6 @@ namespace highs::bilevel
 
 	quadratic_expression_to_matrices(Hu_, Gu_, col_var_idxs, row_var_idxs,
 					   coeffs, model_sense);
-      }
-
-      void
-      HlGl()
-      {
-	// HlGl is stored as a quadratic constraint
-	// there is at most one quadratic constraint
-	const Dimension num_q_constrs = ::highs::bilevel::util::hgs_num_qconstrs(mps_model_);
-	if (num_q_constrs == 1)
-	  {
-	    const Index q_const_idx = 0; // the only one qc has index 0
-
-	    // get number of linear and quadratic non-zeros to specify array sizes
-	    Count num_lnz(0), num_qnz(0);
-	    ::highs::bilevel::util::hgs_qconstr_num_nz(mps_model_, q_const_idx, num_lnz, num_qnz);
-	    // ensure that QC holds no linear terms
-	    ensure(num_lnz == 0);
-	    IndexVector l_var_idxs(num_lnz);
-	    RealVector l_coeffs(num_lnz);
-	    IndexVector q_row_var_idxs(num_qnz);
-	    IndexVector q_col_var_idxs(num_qnz);
-	    RealVector q_coeffs(num_qnz);
-
-	    // according to the input format, the sense of the qc is always ">"
-	    ensure(::highs::bilevel::util::hgs_qcsense(mps_model_, q_const_idx) == ::highs::bilevel::util::hgs_greater_equal());
-
-	    // optimization sense
-	    // we want the lower level to be a maximization problem
-	    // since ll_obj_sense_ == 1 means minimization, we have to turn this around
-	    int sense = -ll_obj_sense_;
-
-	    // get coefficients
-	    ::highs::bilevel::util::hgs_qlhs(mps_model_, q_const_idx, num_lnz, l_var_idxs, l_coeffs,
-			     num_qnz, q_row_var_idxs, q_col_var_idxs, q_coeffs);
-
-	    // convert original variable indices to ordered variable indices
-	    Count col_pos = 0;
-	    for (Index idx : q_col_var_idxs)
-	      {
-		q_col_var_idxs[col_pos] = orig_var_idx_to_ordered_var_idx_[idx];
-		++col_pos;
-	      }
-	    Count row_pos = 0;
-	    for (Index idx : q_row_var_idxs)
-	      {
-		q_row_var_idxs[row_pos] = orig_var_idx_to_ordered_var_idx_[idx];
-		++row_pos;
-	      }
-
-	    // build matrices
-	    quadratic_expression_to_matrices(Hl_, Gl_, q_col_var_idxs, q_row_var_idxs,
-					       q_coeffs, sense);
-	  }
-
-	else ensure(num_q_constrs == 0);
       }
 
       void
@@ -827,11 +719,8 @@ namespace highs::bilevel
 		  }
 		else
 		  {
-		    // @todo: think about this!
-		    // it doesn't really make sense to store only the (symmetric)
-		    // upper triangle of this matrix because the user wants to
-		    // iterate over all non-zero values without paying attention
-		    // if the matrix is symmetric or not
+		    // both triangles stored so consumers can iterate all nonzeros
+		    // without symmetry-awareness
 		    y_mat.add_entry(col_var_idx, row_var_idx, sense * coeffs[i]);
 		    y_mat.add_entry(row_var_idx, col_var_idx, sense * coeffs[i]);
 		  }
@@ -880,7 +769,6 @@ namespace highs::bilevel
       // shrunk -- see get_constraint_index_conversion_map()), so it cannot
       // reuse the by-then-reduced num_constrs_ as its loop bound.
       Dimension orig_num_constrs_;
-      Dimension& ll_num_complementarities_ = result_.ll_num_complementarities;
 
       // stuff for index conversion
       IndexVector ll_orig_vars_idxs_;   //< ll var indices (sorted, resolved from aux names)
@@ -898,8 +786,6 @@ namespace highs::bilevel
       bool load_timing_ = false;
 
       // vectors for ll variable bounds
-      IndexVector& ul_var_with_lb_idxs_ = result_.ul_var_with_lb_idxs;
-      IndexVector& ul_var_with_ub_idxs_ = result_.ul_var_with_ub_idxs;
       IndexVector& ll_var_with_lb_idxs_ = result_.ll_var_with_lb_idxs;
       IndexVector& ll_var_with_ub_idxs_ = result_.ll_var_with_ub_idxs;
 
@@ -928,10 +814,6 @@ namespace highs::bilevel
       Dimension& ul_num_binary_vars_ = result_.ul_num_binary_vars;
       Dimension& ll_num_integer_vars_ = result_.ll_num_integer_vars;
       Dimension& ll_num_binary_vars_ = result_.ll_num_binary_vars;
-      Dimension& link_num_integer_vars_ = result_.link_num_integer_vars;
-      Dimension& link_num_binary_vars_ = result_.link_num_binary_vars;
-      Real& min_lb_linking_vars_ = result_.min_lb_linking_vars;
-      Real& max_ub_linking_vars_ = result_.max_ub_linking_vars;
       //@}
 
     }; // class InstanceLoader

@@ -26,8 +26,6 @@ namespace highs::bilevel
 
       Options()
         : time_limit_(3600.0)
-        , compl_tolerance_(1e-6)
-        , feasibility_tolerance_(1e-7)
         , add_initial_vis_(false)
         , initial_lambda_bounds_(false)
         , first_mccormick_only_(false)
@@ -49,8 +47,6 @@ namespace highs::bilevel
 
       // setters (fluent)
       Options& time_limit(Real v)            { time_limit_ = v;              return *this; }
-      Options& compl_tolerance(Real v)       { compl_tolerance_ = v;         return *this; }
-      Options& feasibility_tolerance(Real v) { feasibility_tolerance_ = v;   return *this; }
       Options& add_initial_vis(bool v)       { add_initial_vis_ = v;         return *this; }
       Options& initial_lambda_bounds(bool v) { initial_lambda_bounds_ = v;   return *this; }
       Options& first_mccormick_only(bool v)  { first_mccormick_only_ = v;    return *this; }
@@ -62,8 +58,6 @@ namespace highs::bilevel
       Options& complementarity_node_cuts(bool v)  { complementarity_node_cuts_ = v;   return *this; }
       Options& padm_mode(int v)                   { padm_mode_ = v;                   return *this; }
       Options& padm_penalty(Real v)               { padm_penalty_ = v;                return *this; }
-      Options& padm_time_limit(Real v)            { padm_time_limit_ = v;             return *this; }
-      Options& padm_max_iteration(Count v)        { padm_max_iteration_ = v;          return *this; }
       Options& padm_ipm_init(bool v)              { padm_ipm_init_ = v;               return *this; }
       Options& padm_seed_primal(bool v)           { padm_seed_primal_ = v;            return *this; }
       Options& padm_node_freq(int v)              { padm_node_freq_ = v;              return *this; }
@@ -71,8 +65,6 @@ namespace highs::bilevel
 
       // getters
       Real  time_limit()            const { return time_limit_; }
-      Real  compl_tolerance()       const { return compl_tolerance_; }
-      Real  feasibility_tolerance() const { return feasibility_tolerance_; }
       bool  add_initial_vis()       const { return add_initial_vis_; }
       bool  initial_lambda_bounds() const { return initial_lambda_bounds_; }
       bool  first_mccormick_only()  const { return first_mccormick_only_; }
@@ -96,8 +88,6 @@ namespace highs::bilevel
 
     private:
       Real  time_limit_;
-      Real  compl_tolerance_;
-      Real  feasibility_tolerance_;
       bool  add_initial_vis_;
       bool  initial_lambda_bounds_;
       bool  first_mccormick_only_;

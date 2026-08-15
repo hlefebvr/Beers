@@ -28,8 +28,7 @@ namespace highs::bilevel
   {
 
     /**
-     * @brief  @todo TK doc!
-     *
+     * @brief  Dense per-variable storage: bounds, type and name.
      */
     template<typename T_Real, typename T_Dimension, typename T_Count>
     class VariableVector
@@ -74,7 +73,6 @@ namespace highs::bilevel
 
 
       void
-      // @todo  TK  naming "+_at_pos"?
       add_entry(Index position, Real lb, Real ub, char type, std::string name="")
       {
 	lbs_[position] = lb;
@@ -88,10 +86,12 @@ namespace highs::bilevel
 
       /** @name Getter methods. */
       //@{
-      const RealVector lbs()     const { return lbs_; }
-      const RealVector ubs()     const { return ubs_; }
-      const CharVector types()   const { return types_; }
-      const StringVector names() const { return names_; }
+      // by reference: callers (ModelBuilder::variables and friends) only
+      // read; returning by value copied four vectors per call
+      const RealVector& lbs()     const { return lbs_; }
+      const RealVector& ubs()     const { return ubs_; }
+      const CharVector& types()   const { return types_; }
+      const StringVector& names() const { return names_; }
 
       const Real lb(Index index)          const { require(index < size()); return lbs_[index]; }
       const Real ub(Index index)          const { require(index < size()); return ubs_[index]; }

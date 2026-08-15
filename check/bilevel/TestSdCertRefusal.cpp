@@ -1,45 +1,27 @@
 // -----------------------------------------------------------------------------
 /// @file
 /// @brief  Negative acceptance tests for leader_binarization_certified():
-///         three near-miss variants of synth_sdbrute_cont, each violating
-///         exactly one leg of the "leader polytope is box + integral
-///         cardinality" claim, must make the certificate REFUSE -- the
-///         default-on HBS_SD_EXACT path must not fire, and the solver must
-///         reproduce the true LP-LP optimum (which is fractional-leader on
-///         two of them, so a wrongly-fired binarization would visibly move
-///         the proven bounds).
+///         near-miss variants of synth_sdbrute_cont, each violating exactly
+///         one leg of the "leader polytope is box + integral cardinality"
+///         claim, must make the certificate REFUSE (HBS_SD_EXACT must not
+///         fire) and the solver must reproduce the true LP-LP optimum.
 ///
-///           synth_sdcert_ulrow    a second UL row Y1+Y2+Y3 <= 0.5 beside
-///                                 LEADBUD <= 1 (integral-rhs leg of the
-///                                 laminar UL-block check -- a fractional
-///                                 touching row cuts the box+cardinality
-///                                 polytope; contrast synth_sdbrute_twobud,
-///                                 where a nested INTEGER second budget
-///                                 must keep the certificate firing);
-///                                 true optimum 2.5 at y = (0.5, 0, 0).
+///           synth_sdcert_ulrow    second UL row Y1+Y2+Y3 <= 0.5
+///                                 (integral-rhs leg); true optimum 2.5.
 ///           synth_sdcert_fracphi  LEADBUD rhs 0.5 (Phi-integrality leg);
-///                                 true optimum 2.5 at y = (0.5, 0, 0).
+///                                 true optimum 2.5.
 ///           synth_sdcert_lbbox    Y2, Y3 boxed to [0.4, 1] (exact-[0,1]
-///                                 leg); binarizing a [0.4, 1] var
-///                                 manufactures inconsistent bounds and a
-///                                 false "Infeasible" verdict.
-///           synth_sdcert_mixrow   a UL row W1 + Y1 <= 1 mixing a
-///                                 pure-leader column into a touching row
-///                                 (only-linking-vars leg); true optimum 1.
-///           synth_sdcert_nonlam   overlapping non-nested supports
-///                                 {Y1,Y2} <= 1, {Y2,Y3} <= 1 with integer
-///                                 rhs (laminarity leg; this interval
-///                                 structure happens to be TU, so the
-///                                 refusal is conservative -- the test
-///                                 pins the conservatism, and both arms
-///                                 agree on the optimum of 1).
+///                                 leg).
+///           synth_sdcert_mixrow   UL row W1 + Y1 <= 1 mixing a pure-leader
+///                                 column in (only-linking-vars leg);
+///                                 true optimum 1.
+///           synth_sdcert_nonlam   overlapping non-nested supports, integer
+///                                 rhs (laminarity leg; refusal is
+///                                 conservative and pinned; optimum 1).
 ///
-///         Each of these fired the certificate and produced a wrong
-///         proven-"Optimal" or a false "Infeasible" before the guards
-///         (adversarial review of the structure-only certificate,
-///         2026-08-04). The positive twin lives in TestSdBruteForce.cpp,
-///         which asserts the certificate DOES fire on synth_sdbrute and
-///         synth_sdbrute_cont.
+///         Each variant produced a wrong proven-"Optimal" or a false
+///         "Infeasible" before the guards.  Positive twin:
+///         TestSdBruteForce.cpp.  (review history: docs/sd_capacity_bound.md)
 ///
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------

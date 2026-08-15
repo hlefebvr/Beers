@@ -15,11 +15,13 @@
 #include <iomanip>
 #include <getopt.h>
 #include <sstream>
+#include <cstdlib>
 #include <stdlib.h>
 #include <string>
 
 #include <bilevel/core/kkt_reformulation.hpp>
 #include <bilevel/core/solver.hpp>
+#include <bilevel/data/env_flag.hpp>
 #include <bilevel/data/file_handling.hpp>
 #include <bilevel/data/default_exception.hpp>
 
@@ -57,10 +59,9 @@ main(int argc, char** argv)
 
   std::string instance_path = "";
   int         time_limit    = 3600;
-  // The static SD block (-R) is the DEFAULT since 2026-08-08: measured
-  // +5 solved and ~1.3x faster than the lazy separator over 434 curated
-  // instances at 300s. -R is kept as an accepted no-op for old scripts;
+  // The static SD block (-R) is the DEFAULT; -R stays an accepted no-op,
   // --no-initial-vis (-X) opts back out to the lazy path.
+  // (measurements: docs/solver_options.md)
   bool        add_vis       = true;
   bool        init_lb       = false;
   bool        first_mc_only = false;
@@ -73,11 +74,8 @@ main(int argc, char** argv)
   bool        complementarity_root_cuts = false;
   bool        complementarity_node_cuts = true;
   // PADM root heuristic: 0=off, 1=first feasible, 2=partial minimum,
-  // 3=objective-cut improvement rounds (default: mode-1 points are barely
-  // feasible and rarely prune; mode 2 lands within a few percent of the
-  // optimum for ~2 extra ADM iterations; mode 3's rounds re-solve off warm
-  // bases and get within a fraction of a percent at the same wall cost --
-  // see the sweeps in the padm-root commits)
+  // 3=objective-cut improvement rounds (default).
+  // (mode sweeps: docs/heuristics.md)
   int         padm_mode = 3;
   double      padm_penalty = 0.0;  // 0 = scale-aware default
   bool        padm_ipm_init = false;
@@ -100,6 +98,31 @@ main(int argc, char** argv)
     + " -i <instance> [-t <secs>] [-r lp-lp] [-X|--no-initial-vis]\n"
       "  The static SD block (-R) is ON by default; -X opts out to the lazy separator.\n";
 
+  // strict numeric parse: atoi/atof silently return 0 on garbage, which
+  // turns "-t abc" into an instant timeout instead of a diagnostic
+  auto parse_int = [&usage_string](const char* s, const char* what) {
+    char* end = nullptr;
+    const long v = std::strtol(s, &end, 10);
+    if (end == s || *end != '\0')
+      {
+        std::cerr << "Invalid " << what << ": '" << s << "'\n"
+                  << usage_string << std::endl;
+        std::exit(1);
+      }
+    return (int)v;
+  };
+  auto parse_double = [&usage_string](const char* s, const char* what) {
+    char* end = nullptr;
+    const double v = std::strtod(s, &end);
+    if (end == s || *end != '\0')
+      {
+        std::cerr << "Invalid " << what << ": '" << s << "'\n"
+                  << usage_string << std::endl;
+        std::exit(1);
+      }
+    return v;
+  };
+
   std::cout << "\n";
   while (true)
     {
@@ -109,8 +132,8 @@ main(int argc, char** argv)
       switch (opt)
         {
         case 'i': instance_path = optarg;  break;
-        case 't': time_limit    = std::atoi(optarg); break;
-        case 'j': threads       = std::max(1, std::atoi(optarg)); break;
+        case 't': time_limit    = parse_int(optarg, "time limit (-t)"); break;
+        case 'j': threads       = std::max(1, parse_int(optarg, "thread count (-j)")); break;
         case 'R': add_vis       = true;    break;   // no-op: now the default
         case 'X': add_vis       = false;   break;
         case 'I': init_lb       = true;    break;
@@ -125,7 +148,12 @@ main(int argc, char** argv)
             else if (b == "maxminviolation")
               branching_rule = 3;  // argmax over pairs of min(|s|,|lambda|)
             else
-              branching_rule = 0;  // "max-product" or default
+              {
+                if (b != "max-product" && b != "default")
+                  std::cerr << "Warning: unknown -b value '" << b
+                            << "', using max-product\n";
+                branching_rule = 0;  // "max-product" or default
+              }
           }
           break;
         case 'r':
@@ -150,13 +178,17 @@ main(int argc, char** argv)
                                      complementarity_node_cuts = true; }
             else if (m == "both")  { complementarity_root_cuts = true;
                                      complementarity_node_cuts = true; }
-            // unknown value: leave defaults
+            else
+              std::cerr << "Warning: unknown -C value '" << m
+                        << "', keeping defaults\n";
           }
           break;
         case 'P': padm_mode = parse_padm_mode(optarg, padm_mode); break;
-        case 'Q': padm_penalty = std::atof(optarg); break;
+        case 'Q': padm_penalty = parse_double(optarg, "PADM penalty (-Q)"); break;
         case 's': break;  // ignore backend flag (always HiGHS)
         case 'h':
+          std::cout << usage_string << std::endl;
+          return 0;  // asking for help is not an error
         case '?':
         default:
           std::cout << usage_string << std::endl;
@@ -170,14 +202,18 @@ main(int argc, char** argv)
     padm_mode = parse_padm_mode(pm, padm_mode);
   if (const char* pp = std::getenv("HBS_PADM_PENALTY"))
     padm_penalty = std::atof(pp);
-  if (const char* pi = std::getenv("HBS_PADM_IPM"))
-    padm_ipm_init = std::atoi(pi) != 0;
+  // boolean/integer knobs go through hbs_env_on/hbs_env_int so "off"/"on"
+  // words and "=0" behave consistently (defaulting to the CLI value when
+  // the variable is unset)
+  padm_ipm_init =
+    highs::bilevel::util::hbs_env_on("HBS_PADM_IPM", padm_ipm_init);
   if (const char* ps = std::getenv("HBS_PADM_SEED"))
     padm_seed_primal = std::string(ps) != "dual";
-  if (const char* pn = std::getenv("HBS_PADM_NODE"))
-    padm_node_freq = std::atoi(pn);
-  if (const char* pd = std::getenv("HBS_PADM_NODE_DEPTH"))
-    padm_node_min_depth = std::atoi(pd);
+  padm_node_freq =
+    highs::bilevel::util::hbs_env_int("HBS_PADM_NODE", padm_node_freq);
+  padm_node_min_depth =
+    highs::bilevel::util::hbs_env_int("HBS_PADM_NODE_DEPTH",
+                                      padm_node_min_depth);
 
   // Expose -V to the deeper layers (HiGHS MIP core) that have no access to the
   // Options object -- currently the "Src:" legend gate. Unset otherwise so a
@@ -214,9 +250,7 @@ main(int argc, char** argv)
         .padm_node_min_depth(padm_node_min_depth)
         .threads(threads);
 
-      // Banner BEFORE the instance load: parsing a large MPS/aux pair can
-      // take minutes, and until this printed a big instance was
-      // indistinguishable from a hang (no output, then SIGKILL).
+      // Banner BEFORE the instance load (see print_config_banner).
       Solver::print_config_banner(options, relaxation);
       std::cout << std::flush;
 
@@ -243,14 +277,10 @@ main(int argc, char** argv)
 
       Solver solver(problem);
       solver.solve(options);
-      // Correctness verification (min-based, column- AND row-based pairs,
-      // plus a product-based cross-check) now happens inside the native
-      // MIP solver itself -- see HighsMipSolver::cleanupSolve and the
-      // "compl. viol." / product-violation lines in its Solution status
-      // report. The wrapper's own guardrail used to duplicate a WEAKER
-      // version of that check (product-only, and blind to row-based
-      // pairs via compl_pairs() -- compl_row_pairs_ was never exposed
-      // here at all), so it is removed rather than kept in parallel.
+      // Correctness verification happens inside the native MIP solver
+      // (HighsMipSolver::cleanupSolve, "compl. viol." lines); the wrapper's
+      // former, weaker duplicate check was removed.
+      // (history: docs/misc.md)
     }
   catch (const highs::bilevel::util::DefaultException& e)
     {

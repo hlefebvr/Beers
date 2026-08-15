@@ -37,9 +37,11 @@
 
 #include <Highs.h>
 
+#include <bilevel/data/env_flag.hpp>
 #include <bilevel/data/mip_solver_exit_codes.hpp>
 #include <bilevel/data/solver_parameters.hpp>
 #include <bilevel/data/highs_model_ops.hpp>
+#include <bilevel/data/ll_row_view.hpp>
 
 namespace highs::bilevel
 {
@@ -80,7 +82,7 @@ namespace highs::bilevel
         {
           if (!ok_) return false;
           const auto t0 = std::chrono::steady_clock::now();
-          const bool dbg = std::getenv("HBS_GREEDY_DEBUG") != nullptr;
+          const bool dbg = ::highs::bilevel::util::hbs_env_on("HBS_GREEDY_DEBUG", false);
 
           // Two seeds: the supplied leader point (relaxation/node completion --
           // the general primitive), and the all-lb corner (no interdiction --
@@ -134,21 +136,17 @@ namespace highs::bilevel
           for (Index j = 0; j < data_.ll_num_primal_vars; ++j)
             best_primal_[data_.ul_num_primal_vars + j] = best_foll[j];
 
-          extract_duals(best_leader);
+          // The dual re-solve must come back clean: on a failed or infeasible
+          // re-solve getSolution() would hold the LAST sweep candidate's LP,
+          // and the packaged duals would be inconsistent with best_primal_.
+          // Better no candidate than one that wastes the single injection.
+          if (!extract_duals(best_leader)) return false;
           return true;
         }
 
         const std::vector<Real>& best_primal() const { return best_primal_; }
         const std::vector<Real>& best_duals()  const { return best_duals_; }
         Real best_obj() const { return best_obj_; }
-
-        // The caller resolves the KKT dual-sign convention against its
-        // strong-duality (sd_error) check; a single global flip suffices
-        // because row / bound duals come from HiGHS in consistent signs.
-        void flip_duals()
-        {
-          for (Real& d : best_duals_) d = -d;
-        }
 
       private:
         // Usable whenever there is a lower level to respond to.  Records the
@@ -208,6 +206,10 @@ namespace highs::bilevel
             }
 
           bool improved = true;
+          // hoisted out of the candidate sweep: solve_follower assigns into
+          // it, so one buffer serves every candidate instead of a fresh
+          // allocation per follower LP
+          std::vector<Real> f;
           while (improved && !cand_.empty())
             {
               improved = false;
@@ -241,10 +243,15 @@ namespace highs::bilevel
                     {
                       if (std::fabs(orig - target) < Real(1e-9)) continue;
                       leader[c] = target;
-                      std::vector<Real> f;
                       Real F;
+                      // Without a feasible incumbent, accept the FIRST feasible
+                      // candidate (move_c still unset) and from then on require
+                      // strict improvement over it -- otherwise every feasible
+                      // candidate would overwrite the move and the sweep would
+                      // keep the last one found, not the best.
                       if (solve_follower(leader, f, F, feas) && feas &&
-                          (!have_feasible || F < move_F - eps))
+                          ((!have_feasible && move_c == Index(-1)) ||
+                           F < move_F - eps))
                         {
                           move_F = F;
                           move_c = c;
@@ -301,32 +308,25 @@ namespace highs::bilevel
           ::highs::bilevel::util::hgs_update(*foll_);
 
           const Index ul_rows = data_.ul_num_primal_constraints;
-          std::vector<std::vector<std::pair<Index, Real>>> rows(
-            data_.ll_num_primal_constraints);
-          for (Count p = 0; p < data_.D.num_nonzeros(); ++p)
-            rows[data_.D.row(p) - ul_rows].push_back(
-              {data_.D.col(p), data_.D.value(p)});
-          for (Count p = 0; p < data_.C.num_nonzeros(); ++p)
-            rows[data_.C.row(p) - ul_rows].push_back(
-              {data_.C.col(p), data_.C.value(p)});
-          std::vector<Real> rhs(data_.ll_num_primal_constraints, Real(0));
-          for (Count p = 0; p < data_.b.num_nonzeros(); ++p)
-            {
-              const Index pos = data_.b.index(p) - ul_rows;
-              if (pos < data_.ll_num_primal_constraints)
-                rhs[pos] = data_.b.value(p);
-            }
+          // per-row D/C entries + dense rhs via the shared LL row view
+          const ::highs::bilevel::util::LLRowView view =
+            ::highs::bilevel::util::build_ll_row_view(data_);
           for (Index r = 0; r < data_.ll_num_primal_constraints; ++r)
             {
               std::vector<int> idxs;
               std::vector<double> vals;
-              for (const auto& e : rows[r])
+              for (const auto& e : view.D[r])
+                {
+                  idxs.push_back(e.first);
+                  vals.push_back(e.second);
+                }
+              for (const auto& e : view.C[r])
                 {
                   idxs.push_back(e.first);
                   vals.push_back(e.second);
                 }
               ::highs::bilevel::util::hgs_add_constr(*foll_, Count(idxs.size()), idxs, vals,
-                                ::highs::bilevel::util::hgs_constr_sense(src, ul_rows + r), rhs[r],
+                                ::highs::bilevel::util::hgs_constr_sense(src, ul_rows + r), view.rhs[r],
                                 "llr_" + std::to_string(r));
             }
           ::highs::bilevel::util::hgs_update(*foll_);
@@ -404,13 +404,14 @@ namespace highs::bilevel
 
         // follower LP duals for the best leader, in KKT injection order:
         // [ ll-row duals | ll-lb-bound duals | ll-ub-bound duals ]
-        void
+        // Returns false when the re-solve does not come back feasible.
+        bool
         extract_duals(const std::vector<Real>& leader)
         {
           std::vector<Real> f;
           Real F;
           bool feas;
-          solve_follower(leader, f, F, feas);
+          if (!solve_follower(leader, f, F, feas) || !feas) return false;
 
           const HighsSolution& sol = (*foll_).getSolution();
           const Index n_duals = data_.ll_num_primal_constraints
@@ -441,6 +442,7 @@ namespace highs::bilevel
                 ? Real(sol.col_dual[v]) : Real(0);
               best_duals_[off + p] = std::max(Real(0), -rc);
             }
+          return true;
         }
 
         struct ULRow

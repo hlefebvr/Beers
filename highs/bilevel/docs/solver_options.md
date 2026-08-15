@@ -197,3 +197,38 @@ All are cached on first read (one value per process).
 | `PADM_DUAL_RESOLVE` | set/unset | Use dual simplex for warm re-solves (default: primal from warm basis) |
 | `PADM_IPM_INIT` | set/unset | Barrier for the cold initial solves; warm re-solves stay simplex |
 | `PADM_SOLVER_LOG` | set/unset | Enable solver logging in the PADM sub-solves |
+
+---
+
+# Migrated from source comments (2026-08-14)
+
+# Staged: solver options / banner history (from source comments)
+
+## Banner must reproduce solve() precedence (from solver.hpp, print_config_banner())
+
+-R and the lazy SD separator are MUTUALLY EXCLUSIVE branches in solve(): with
+-R no SD template is installed, so HighsSdProjectedCuts (all three slicing
+channels and the OBBT refiner) never fires -- verified by a -R run emitting
+zero sd-proj/sd-remap lines. The banner used to read HBS_LAZY_SD alone and
+printed "Strong duality on (root: off, node: on)" on every -R run, which is
+simply false: it is the env state, not what runs. The banner is printed
+before the branch is chosen, so it cannot observe the outcome -- it has to
+reproduce the same precedence itself.
+
+## -t budget semantics change (from solver.hpp, run_native_bnb())
+
+-t bounds TOTAL wall clock: the B&B gets whatever preparation left over.
+Before 2026-08 the full -t went to the B&B and prep time came on top, so
+time-limited runs overshot by the prep cost.
+
+## lazy_sd_root_cuts_ naming history (from solver.hpp, member)
+
+lazy_sd_root_cuts_ was also set by the removed HBS_AUTO_R probe, which is why
+it used to be called auto_root_cuts_.
+
+## -R default flip (from app/RunHighsBilevel.cpp, option defaults)
+
+The static SD block (-R) is the DEFAULT since 2026-08-08: measured +5
+solved and ~1.3x faster than the lazy separator over 434 curated instances
+at 300s. -R is kept as an accepted no-op for old scripts; --no-initial-vis
+(-X) opts back out to the lazy path.

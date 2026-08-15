@@ -953,3 +953,242 @@ and one merged-blocked bad fix in a single session.
   characterizing THIS failure -- the decisive experiment was suppressing the
   existing propagator's own applications directly (see above), not adding
   unrelated work.
+
+---
+
+# Migrated from source comments (2026-08-14)
+
+# propagation_hardening narrative moved from core presolve source comments
+
+## Scratch-floor margin: measured amplification (from highs/presolve/HPresolve.cpp, complementarityBoundTighten / freshImpliedBounds)
+
+The scratch floor (`lb = max(lb, scratchLb[col])`) is left UNMARGINED because
+scratchLb/Ub can be the result of up to complFbbtRounds() rounds of chained
+propagation through DIFFERENT rows each round, and this module's own
+investigation found that recurrence has no fixpoint: successive rounds'
+worst-case amplification measured 1e5 -> 5e6 -> 5e11 on the case that
+motivated it.  There is no derived, defensible per-round error bound to apply,
+and inventing one would be exactly the kind of unverified fix the hardening
+rules warn against.  Everything else in the function reads a SINGLE row's
+activity or one-hop residual, the well-understood amplification model already
+validated at the node level, and is margined (feastol * max(1, 10*row_scale),
+scaled by 1/|val| for per-column candidates).
+
+## Row-nonbinding certificate: review history of the scratch half (from highs/presolve/HPresolve.cpp, complementarityBoundTighten, row-pair rules)
+
+The SCRATCH half of the row-nonbinding test is deliberately left at bare
+`eps`, NOT given the scale-aware margin.  Caught in review: an earlier version
+of the hardening fix gave it the same margin, and that was inconsistent with
+the function's own policy in `freshImpliedBounds`, which explicitly declines
+to margin the scratch floor because `scratchActHi/Lo` are the output of up to
+`complFbbtRounds()` rounds of chained propagation through DIFFERENT rows --
+the same recurrence the dead-ends investigation found has no fixpoint.
+`rowScale(row)`, a SINGLE row's coefficient scale, cannot bound multi-row
+chained error; using it there would launder that same underivable error
+through a margin that looks rigorous but is not.  Left at bare `eps` for the
+same reason the scratch floor is: an honest open gap, not silently sound.
+
+The TRACKED half is a plain row activity compared against a row bound -- the
+same shape as the node-level twin in HighsDomain::propagateComplementarity --
+so it gets the same scale-aware margin (item 1): a bare eps chains with the
+column-pair deduction into excluding eps-complementary optima on
+big-M-coefficient rows exactly as it did at the node level, and unlike there
+the presolve fixing is PERMANENT (cannot be backtracked).
+
+## Row-pin-active certificate: why the near-equality half stays at bare eps (from highs/presolve/HPresolve.cpp, complementarityBoundTighten, row-pair rules)
+
+The `getSumLowerOrig`/`getSumUpperOrig`/`scratchRowAct*` half of the
+pin-active test is deliberately left at bare `eps`, not given the `margin`
+used for nonbinding just above, even though it looks like the same shape.  It
+is not: nonbinding proves activity can never REACH the bound (a robust-GAP
+claim, where understating the best case is the risk a bigger margin protects
+against).  Pin-active proves the opposite -- activity can never be anything
+BUT AT the bound -- which is a near-EQUALITY claim against a value (`ru`/`rl`)
+the row constraint itself already upper/lower-bounds activity by.  Widening
+this side the same way would mean requiring the estimate to clear the bound by
+a row-scale-amplified margin BEFORE firing, i.e. demanding activity provably
+OVERSHOOT its own row limit -- not analyzed carefully enough in that session
+to be confident it is not simply vacuous on the instances that matter (a wrong
+guess that turns out too weak is silent and unmeasured, exactly the failure
+mode the hardening rules warn about).  Left as future work alongside the
+still-open scratch-floor gap rather than shipped unverified.
+# Staged from source comments: propagation hardening (product McCormick separator)
+
+## Product-cut dynamism default 1e5: the hang and the sweep (from HighsProductMcCormickCuts.cpp, productCutMaxDynamism)
+
+DEFAULT LOWERED 1e8 -> 1e5 (2026-08-02) after this separator was found to
+HANG the solver.  The McCormick multipliers here are variable BOUNDS
+(uhi/whi/ulo/wlo), so a dual variable with a huge-but-finite upper bound
+puts that bound straight into the row as a coefficient -- i.e. the separator
+quietly reintroduces the big-M rows the whole fork exists to avoid (see the
+opening of propagation_hardening.md), and 1e8 was far too loose to catch it.
+
+Measured on general20-20-10-20-20-4 (-r lp-lp -R -j 1, links registered via
+HBS_PRODUCT_PROP=1): the run emits exactly ONE distinct facet, dynamism
+7.22e5, carrying a_w = 721836 taken from a lambda upper bound, as a
+node-local cut.  It is mathematically valid -- plain McCormick from
+(uhi - u)(w - wlo) >= 0 -- but adding it drives stock HiGHS's dual simplex
+into a repeated factorSolveError/rebuildRefactor cycle that never returns.
+Sweep: 1e8/1e7/1e6 hang, 1e5 and below clean.
+
+Cost of the tighter default, measured over the instances where links
+actually register: 2AP05-1, K5020W01.KNP and bmilplib_310_10 emit no facets
+at either threshold; 2AP05-13 emits 6 and keeps all 6 at 1e5 (their dynamism
+is already below it).  Node counts identical in every case.  So on the
+corpus tested this rejects only the pathological facet.  NOTE this is a
+4-instance sample -- a full-corpus A/B is still owed before treating the
+separator's value at this threshold as settled.
+
+This mitigates the symptom, not the underlying fragility: a VALID row should
+not be able to hang the simplex, so there is a stock-HiGHS robustness bug
+here too.  Refusing to hand it big-M rows is the right move for this fork
+regardless.
+
+Related: the HBS_PRODUCT_CUT_DIAG facet dump is kept permanently (not
+temporary) because the separator is known to be able to hang the solver by
+emitting a big-M row and the dynamism default is tuned off a 4-instance
+sample -- the next person here will want to see exactly what is being
+emitted.  Free when the variable is unset.
+# Propagation hardening — narratives moved from highs/mip (staging)
+
+## Row-bound harvest poisoning the implication stores (from HighsImplications.cpp, computeImplications)
+
+ROW-bound changes (complementarity row pins from
+HighsDomain::propagateComplementarity, and anything else the bilevel
+row-branching machinery puts on the stack) are not variable implications and
+must not be harvested: every implication store (clique table, VLB/VUB
+tables, implications[loc]) is COLUMN-indexed, so a row entry would be
+misread as a bound on the column sharing the row's index. Observed on
+cclw/interdiction40-7 (-r mip-lp, HBS_BOUND_PAIRS=1, restarts on): probing
+x_39=1 pinned ROW 41 active (lb:=1) and the harvest loop stored it as the
+unsound VLB "col41 >= x_39", while a pin of ROW 12 under x_10=1 became the
+unsound clique "x10=1 => x12=1" (row index 12 naming a binary column), which
+pruned the true optimum and let the solve claim Optimal 335 against a true
+150. Stock HiGHS never had row changes on the domain stack; the filter
+restores that invariant for the harvest.
+
+## The no-op-child infinite dive (from HighsSearch.cpp, pair-branching candidate guard)
+
+What the removed loop was: HighsDomain::changeBound ACCEPTS a non-tightening
+bound when the reason is kBranching, so a child that changes nothing still
+lands on the domain stack and dive() reads it as progress. Measured on
+general20-20-10-20-20-4 with the product links registered: row 21 pinned to
+[1.53125, 1.53125], node LP kUnscaledDualFeasible returning row activity
+-0.5038696832, so the pair looked violated against the MODEL bounds and the
+same pin was re-issued at every depth from 312 to >295,000. The
+tightens-the-local-domain guard also covers the one case the clamp does not:
+a column pair whose primal side has a NEGATIVE lower bound, where
+|value| > feastol can hold at a value the `col_upper = 0` child does not
+exclude (such a pair is malformed anyway: that child expresses "s = 0" only
+for a nonnegative s).
+
+## Complementarity backtrack must fix the sibling, never the integer flip (from HighsSearch.cpp, backtrack variant)
+
+The second child of a complementarity branch fixes the sibling (dual)
+variable -- never the integer-complement flip, which would turn the
+disjunction (s = 0 OR lambda = 0) into (s <= 0 OR s >= 1) on a continuous
+column and silently lose every solution with s in (0,1). The other two
+backtrack variants had this handling; its omission in the third made whole
+feasible regions disappear and produced spurious Infeasible results (e.g.
+general20-20-10-20-20-4).
+
+## CORRECTION (2026-08-02): product propagator is sound; default-off is performance (from HighsDomain.cpp, propagateProductTriples)
+
+An earlier version of the comment claimed this propagator was UNSOUND, on
+the strength of general20-30-10-20-20-4 reporting "Optimal" 525.505655878
+against a true 524.806826689 whenever it was enabled. That attribution was
+WRONG and is retracted. The wrong answer came from shifted-apex
+globalization publishing an invalid complementarity intersection cut into
+the global pool (fixed in 67086304d: the gate ignored rays dropped under a
+margin-relative noise floor whose entity had been widened to an unbounded
+global range). This propagator merely perturbed the search into a basis
+where that cut got built -- it never clamped the optimum away. Verified
+directly: with a debug-solution build carrying the true optimum, every
+tightening this propagator applied in a node still containing that optimum
+was checked, and ZERO of them excluded it across ~99k such evaluations; the
+triples' identity z = u*(a'x) also holds exactly at the optimum in presolved
+space (0/10 violations). With 67086304d in place the instance is correct
+with this propagator ON.
+
+What the default rests on now is measurement: 42 instances across 2AP05 /
+K50* / bmilplib / general20, all registering links and all solving to
+optimality, geomean node ratio 1.03x -- 7 clearly better, 4 clearly worse,
+29 neutral, and exactly 1.00x on every bmilplib instance. Roughly 3% of
+nodes is not worth a default change, but it is a performance question and
+re-measuring it is on the list
+(highs/bilevel/docs/computational_test_plan.md). Note the flag is
+structurally inert on tree-*/rndgraph-*: HBS_SD_EXACT skips -R there, so the
+links never register and prop=0 vs prop=1 is bit-identical -- do not cite
+that family as evidence either way.
+
+## Three attempts, two wrong diagnoses (from HighsDomain.cpp, propagateProductTriples)
+
+Items 2/3 of propagation_hardening.md were twice built and twice backed out
+after the solver hung deterministically on general20-20-10-20-20-4 -R.
+Extensive bisection established that the hang had NOTHING to do with any
+bound this function computes: forcing the ORIGINAL, unmodified code to
+merely SKIP its own applications reproduced the identical hang with no
+fix-specific code present. That pointed the blame at "this propagator's
+over-tight bounds are load-bearing for stability", which was wrong too.
+
+The actual culprit was HighsProductMcCormickCuts. Its McCormick multipliers
+are variable BOUNDS, so a dual column with a huge finite upper bound emitted
+a big-M cut row (measured: one facet, coefficient 721836 taken from a lambda
+upper bound, dynamism 7.2e5) that drove stock HiGHS's dual simplex into a
+non-terminating factorSolveError -> rebuildRefactor cycle. The product
+propagator's un-margined tightenings were MASKING it: with them applied, no
+McCormick facet is ever violated and the separator emits nothing (0 cuts in
+88 calls). Any weakening -- a rigorous margin, or bluntly skipping
+applications -- unmasked it, which is why a REDUCTION in propagation
+strength appeared to cause a hang and why no single triple was ever to
+blame. Fixed at the source by tightening that separator's dynamism default
+(1e8 -> 1e5); items 2/3 then land with no interaction.
+
+The lesson worth keeping: this propagator being slightly too aggressive was
+hiding a real bug elsewhere. Do not treat "it got slower/less stable when I
+made this rigorous" as evidence the rigour is wrong.
+
+## Widen-first interval product: why post-hoc margins are unsound (from HighsDomain.cpp, propagateProductTriples)
+
+Widening BOTH inputs by their errors FIRST and then taking the 4-corner
+interval product is item 2's outward rounding, done at the source: the
+interval-product identity is exact over whatever box it is given, so a box
+that already contains every value the true u and e could take yields a z
+range containing the true z. Margining only the corner that happens to win
+on the UNWIDENED box is not equivalent and is unsound when u and e straddle
+zero, because the widened box's extremum can move to a different corner
+(measured: nominal winner ~100 versus a true widened ~100099). The old gate
+also assumed err was driven by |zub|; it is driven by the expression's
+coefficients, err(e) <= feastol * L1(a).
+
+The anti-churn floor on applying the tightening is scale-aware ONLY --
+correctness is carried by the widening. A flat 10*feastol floor was tried
+and needs ~1e10 fixpoint rounds to shrink a ~1e5-scale bound in
+feastol-sized steps, which is its own (separate, measured) hang.
+
+## Complementarity propagation mask history (from HighsDomain.cpp, propagateComplementarity)
+
+Deduction classes (HIGHS_COMPL_PROP): 1 = column pairs, 2 = row residual
+nonbinding -> dual zero, 4 = dual positive -> pin row active. Default 5
+(1+4). With the scale-aware trigger margins, every PAIRWISE combination
+(masks 3, 5, 6) is sound: the margins dominate the tolerance amplification
+through big-M row coefficients (~1e5 on big-M instances) that previously let
+1+2 chain into excluding every eps-complementary optimum (observed: no
+incumbent in 100k+ nodes on general20-20-10-20-20-4 with the old masks 3/7).
+Mask 6 (2+4) is a sound alternative (best on general20-20-20-20-20-8,
+slightly worse elsewhere). Mask 7 (all three) still churns on
+general20-20-10-20-20-4 -- the three-way cascade exceeds the pairwise
+margins -- and is not recommended. The dual-positive trigger with bit 2
+active and a bare-feastol margin re-created the no-incumbent cascade on the
+same instance.
+
+## Row-scale reuse perf history (from HighsDomain.cpp, propagateComplementarity)
+
+The row inf-norm used in the margins is maintained per model as
+maxAbsRowCoef; rescanning the row per certificate repeated that work on
+every one of the ~1e6 propagate() calls. The dual-column inf-norm bound
+(lam_scale) used to be recomputed behind a linear search over every row for
+the pair's known index, which dominated the whole solve: O(numRow) per pair
+per call, 74% of instructions on interKP-400. Both now reuse the
+precomputed values; the max(1.0, .) floor keeps the margin unchanged for
+rows whose norm is < 1.

@@ -20,15 +20,10 @@
 ///         (a relaxation, so certificates stay sound in lp-lp AND mip-lp).
 ///
 ///         SIGN CONVENTION (the spec's #1 trap, verified against this fork):
-///         the follower objective `data.dl` is stored in MAXIMIZE convention.
-///         Two independent witnesses in the code base:
-///           * InstanceLoader::cl_dl() stores  dl = -1 * ll_obj_sense * coeff
-///             with ll_obj_sense == 1 meaning the aux file MINIMIZES -- i.e.
-///             an aux-min objective arrives NEGATED; and
-///           * ModelBuilder::lower_level() sets the LL model to hgs_maximize().
-///         The stationarity rows built by ModelBuilder::
-///         ll_stationarity_constraints() (dual_lower_level path) are, per LL
-///         primal variable j:
+///         the follower objective `data.dl` is stored in MAXIMIZE convention
+///         (code witnesses: docs/ll_presolve_spec.md).  The stationarity rows
+///         built by ModelBuilder::ll_stationarity_constraints()
+///         (dual_lower_level path) are, per LL primal variable j:
 ///
 ///             - sum_i D_ij * lambda_i  +  mu_lb_j  -  mu_ub_j  =  -dl_j   (*)
 ///
@@ -60,34 +55,15 @@
 #include <string>
 #include <vector>
 
+#include <bilevel/data/env_flag.hpp>
 #include <bilevel/data/highs_model_ops.hpp>
 #include <bilevel/data/instance_data.hpp>
+#include <bilevel/data/ll_row_view.hpp>
 
 namespace highs::bilevel
 {
   namespace core
   {
-
-    /// One recorded reduction (spec C1.d).  `idx` is a GLOBAL variable index
-    /// for variable-side reductions and a GLOBAL constraint index for
-    /// row-side reductions; `value` is the fixing value / pinned lambda.
-    enum class LLReductionKind
-    {
-      DUALITY_FIX_LB,   //< follower var pinned at its lower bound
-      DUALITY_FIX_UB,   //< follower var pinned at its upper bound
-      DEAD_ROW,         //< LL inequality can never bind -> lambda := 0
-      FORCED_ROW,       //< LL inequality always binds -> sense flipped to '='
-      BOUND_RELEASE_LB, //< follower lb can never be active -> mu_lb := 0
-      BOUND_RELEASE_UB, //< follower ub can never be active -> mu_ub := 0
-      LAMBDA_PIN,       //< stationarity pins lambda (0 => dead, >0 => flip)
-    };
-
-    struct LL_Reduction
-    {
-      LLReductionKind kind;
-      int             idx;
-      double          value;
-    };
 
     /// Aggregated statistics (spec C1.d + C3).  `pairs_removed` (Delta k) is
     /// the headline number: complementarity pairs whose registration is
@@ -124,7 +100,7 @@ namespace highs::bilevel
      * Usage (KktReformulation::build_model):
      *   1. run(data)                -- BEFORE ModelBuilder::hpr.  Pins bounds
      *      in data.primal_vars and flips LL row senses in
-     *      data.constraint_sense; records everything else.
+     *      data.constraint_sense; remembers the rest for steps 2 and 3.
      *   2. apply_dual_side(...)     -- AFTER ModelBuilder::dual_lower_level.
      *      Zeroes the dual columns of dead rows / released bounds / fixed
      *      vars, so add_complementarity_pairs' existing "ub <= 1e-8" guard
@@ -146,16 +122,11 @@ namespace highs::bilevel
       using InstanceData = highs::bilevel::util::InstanceData<Real, Index, Count>;
 
       // --------------------------------------------------------------------
-      // env gates ("off"/"0"/"false"/"no" disable; unset/anything else = on)
+      // env gates (shared parser; see bilevel/data/env_flag.hpp)
       // --------------------------------------------------------------------
       static bool env_gate_on(const char* name)
       {
-        const char* v = std::getenv(name);
-        if (!v) return true;
-        std::string s(v);
-        std::transform(s.begin(), s.end(), s.begin(),
-                       [](unsigned char c) { return std::tolower(c); });
-        return !(s == "off" || s == "0" || s == "false" || s == "no");
+        return ::highs::bilevel::util::hbs_env_on(name, /*default_on=*/true);
       }
 
       // --------------------------------------------------------------------
@@ -169,7 +140,6 @@ namespace highs::bilevel
         const Index n_vars = data.num_primal_vars;
         const Index n_ll_rows = data.ll_num_primal_constraints;
         fixed_side_.assign(n_vars, 0);
-        fixed_value_.assign(n_vars, Real(0));
         released_lb_.assign(n_vars, 0);
         released_ub_.assign(n_vars, 0);
         dead_row_.assign(n_ll_rows, 0);
@@ -269,16 +239,13 @@ namespace highs::bilevel
 
       // --------------------------------------------------------------------
       // C3 -- lambda-ub FBBT at model build (gate HBS_LAMBDA_FBBT, default
-      // on, INDEPENDENT of the master gate).  Runs the stationarity interval
-      // FBBT seeded from the KKT model's CURRENT dual column bounds (so it
-      // sees the C1 zeroings and the equality rows' free lambdas) and
-      // commits every finite derived upper bound as a column bound.  These
-      // are master-valid facts: any KKT point's dual block satisfies
-      // stationarity + the dual sign constraints, and the derived bounds are
-      // interval consequences of exactly those -- committing an implied
-      // bound never changes the feasible set, but it feeds the McCormick /
-      // OBBT / SD / Balas machinery ("the interdiction lever is finite
-      // lambda bounds").  No follower-primal data is touched.
+      // on, INDEPENDENT of the master gate).  Stationarity interval FBBT
+      // seeded from the KKT model's CURRENT dual column bounds; commits every
+      // finite derived upper bound as a column bound.  SOUND: the bounds are
+      // interval consequences of stationarity + dual sign constraints, so
+      // they are master-valid implied bounds -- the feasible set is
+      // unchanged.  No follower-primal data is touched.
+      // (rationale: docs/ll_presolve_spec.md)
       // --------------------------------------------------------------------
       void
       lambda_fbbt_commit(Highs& model, const InstanceData& data,
@@ -317,27 +284,14 @@ namespace highs::bilevel
                 // sdUb): the bound feeds cut machinery that can be exactly
                 // tight at the optimum, so never commit a razor-tight value.
                 const Real safe_ub = hi[k] + kSafeMargin * (1.0 + std::fabs(hi[k]));
-                // Do NOT clamp the FIXED-side bound dual of a duality-fixed
-                // variable.  C1.a pins y_j at one bound and apply_dual_side
-                // deliberately leaves that side's mu free-ranged [0, inf):
-                // stationarity row (*) becomes  mu_fixed = d_j - sum_i D_ij
-                // lambda_i, and that mu is the ONLY term left to absorb the
-                // follower reduced cost (the opposite-side mu is zeroed).
-                // When every LL row incident to y_j is dead (lambda_i := 0)
-                // the stationarity FBBT pins mu_fixed to exactly d_j and C3
-                // would commit mu_fixed <= d_j.  The commit is *redundant*
-                // (stationarity + the committed lambda := 0 already force
-                // mu_fixed = d_j, so no branching lever is lost by skipping
-                // it), but NOT inert: turning that free dual into a
-                // finite-ub column flips it from "kept free" to "clamped" in
-                // the downstream complementarity presolve / node strong-
-                // duality handling, which then reports feasible nodes as
-                // Infeasible (the fast0507_0_100 / vpphard_50_50 bug -- the
-                // interaction of C1.a duality fixing and C1.b dead rows,
-                // surfaced through C3).  Skipping the fixed side keeps every
-                // sound reduction (dead-row lambda := 0, opposite-side
-                // mu := 0, and all non-fixed-side C3 bounds still commit)
-                // while honoring apply_dual_side's free-mu invariant.
+                // CONTRACT: never clamp the FIXED-side bound dual of a
+                // duality-fixed variable -- apply_dual_side keeps that mu
+                // free-ranged [0, inf) as the only term absorbing the
+                // follower reduced cost in row (*), and clamping it makes
+                // the downstream complementarity presolve / node SD handling
+                // report feasible nodes as Infeasible.  Skipping it loses no
+                // sound reduction (the commit would be redundant).
+                // (full derivation + bug history: docs/ll_presolve_spec.md)
                 if (k >= n_ll_rows && is_fixed_side_dual(data, n_ll_rows, k))
                   continue;
                 if (safe_ub < ::highs::bilevel::util::hgs_ub(model, col))
@@ -367,10 +321,12 @@ namespace highs::bilevel
         if (k < n_ll_rows + n_lb)
           {
             const Index v = data.ll_var_with_lb_idxs[k - n_ll_rows];
-            return fixed_side_[v] == 'l';
+            // fixed_side_ is sized only by run(); a standalone
+            // lambda_fbbt_commit (master gate off) never fixed anything
+            return v < (Index)fixed_side_.size() && fixed_side_[v] == 'l';
           }
         const Index v = data.ll_var_with_ub_idxs[k - n_ll_rows - n_lb];
-        return fixed_side_[v] == 'u';
+        return v < (Index)fixed_side_.size() && fixed_side_[v] == 'u';
       }
 
       bool fixed_at_lb(Index var_idx) const
@@ -384,9 +340,7 @@ namespace highs::bilevel
                fixed_side_[var_idx] == 'u';
       }
 
-      bool enabled() const { return enabled_; }
-      const LL_Presolve_Stats&        stats()      const { return stats_; }
-      const std::vector<LL_Reduction>& reductions() const { return reductions_; }
+      const LL_Presolve_Stats& stats() const { return stats_; }
 
       // --------------------------------------------------------------------
       // C4 -- runtime report, printed next to "Bilevel structure".  One quiet
@@ -473,13 +427,12 @@ namespace highs::bilevel
       // tolerances -----------------------------------------------------------
       // Optimism catch: |dl_j| <= kObjEps never fixes (a zero-cost follower
       // var can be tie-broken by the leader; fixing it would silently turn
-      // the optimistic solution pessimistic -- paper section 3.4).  Kept at
-      // 1e-7 (not 1e-9) so a file-level rounding artifact of an intended
-      // zero cannot silently violate the catch (review finding 4).
+      // the optimistic solution pessimistic -- paper section 3.4).  1e-7 so
+      // a file-level rounding artifact of an intended zero cannot silently
+      // violate the catch.
       static constexpr Real kObjEps    = 1e-7;
-      // Strictness margin for "provably" dead / forced / released, matched to
-      // the LP primal feasibility tolerance and to the certificate-ceiling
-      // prototype (scripts/ll_presolve_sweep_prototype.py, EPS = 1e-6).
+      // Strictness margin for "provably" dead / forced / released, matched
+      // to the LP primal feasibility tolerance.
       static constexpr Real kCertEps   = 1e-6;
       // Exactness margin for the forced-row ('<=' -> '=') flip: the flip's
       // certificate needs act_lo >= b exactly (see the deduction site), so
@@ -487,10 +440,9 @@ namespace highs::bilevel
       static constexpr Real kForcedEps = 1e-9;
       // FBBT division guard: skip pivots with |a| below this when deriving
       // scratch bounds -- tiny stored coefficients yield huge-but-finite
-      // bounds that would then feed strict-inequality certificates
-      // (review finding 3).
+      // bounds that would then feed strict-inequality certificates.
       static constexpr Real kDivEps    = 1e-10;
-      // Interval improvement threshold inside the FBBT (prototype parity).
+      // Interval improvement threshold inside the FBBT.
       static constexpr Real kImprEps   = 1e-9;
       // Lambda pin detection: interval width for "pinned", positivity floor.
       static constexpr Real kPinGap    = 1e-7;
@@ -537,17 +489,10 @@ namespace highs::bilevel
                 work += (long)nnz;
                 if (work > work_limit) return round + 1;
                 // activity bounds with per-side infinity counters
-                Real act_lo = 0.0, act_hi = 0.0;
-                int n_lo_inf = 0, n_hi_inf = 0;
-                for (std::size_t p = 0; p < nnz; ++p)
-                  {
-                    const Real a = row.val[p];
-                    const Index j = row.idx[p];
-                    const Real clo = a > 0 ? a * lo[j] : a * hi[j];
-                    const Real chi = a > 0 ? a * hi[j] : a * lo[j];
-                    if (clo == -inf) ++n_lo_inf; else act_lo += clo;
-                    if (chi ==  inf) ++n_hi_inf; else act_hi += chi;
-                  }
+                Real act_lo, act_hi;
+                int n_lo_inf, n_hi_inf;
+                row_activity_counted(row, lo, hi, act_lo, act_hi,
+                                     n_lo_inf, n_hi_inf);
                 for (std::size_t p = 0; p < nnz; ++p)
                   {
                     const Real a = row.val[p];
@@ -596,21 +541,37 @@ namespace highs::bilevel
         return round;
       }
 
+      // shared per-row interval-activity scan: finite-part sums plus per-side
+      // infinity counters.  fbbt_fixpoint needs the counters for its
+      // single-inf residual trick; row_activity saturates them back to +-inf.
       static void
-      row_activity(const FbbtRow& row, const std::vector<Real>& lo,
-                   const std::vector<Real>& hi, Real& act_lo, Real& act_hi)
+      row_activity_counted(const FbbtRow& row, const std::vector<Real>& lo,
+                           const std::vector<Real>& hi, Real& act_lo,
+                           Real& act_hi, int& n_lo_inf, int& n_hi_inf)
       {
         const Real inf = std::numeric_limits<Real>::infinity();
         act_lo = 0.0; act_hi = 0.0;
+        n_lo_inf = 0; n_hi_inf = 0;
         for (std::size_t p = 0; p < row.idx.size(); ++p)
           {
             const Real a = row.val[p];
             const Index j = row.idx[p];
             const Real clo = a > 0 ? a * lo[j] : a * hi[j];
             const Real chi = a > 0 ? a * hi[j] : a * lo[j];
-            if (act_lo != -inf) act_lo = clo == -inf ? -inf : act_lo + clo;
-            if (act_hi !=  inf) act_hi = chi ==  inf ?  inf : act_hi + chi;
+            if (clo == -inf) ++n_lo_inf; else act_lo += clo;
+            if (chi ==  inf) ++n_hi_inf; else act_hi += chi;
           }
+      }
+
+      static void
+      row_activity(const FbbtRow& row, const std::vector<Real>& lo,
+                   const std::vector<Real>& hi, Real& act_lo, Real& act_hi)
+      {
+        const Real inf = std::numeric_limits<Real>::infinity();
+        int n_lo_inf, n_hi_inf;
+        row_activity_counted(row, lo, hi, act_lo, act_hi, n_lo_inf, n_hi_inf);
+        if (n_lo_inf > 0) act_lo = -inf;
+        if (n_hi_inf > 0) act_hi =  inf;
       }
 
       // ----------------------------------------------------------------------
@@ -624,47 +585,44 @@ namespace highs::bilevel
         const Index n_ll_rows = data.ll_num_primal_constraints;
         const Index ul_rows = data.ul_num_primal_constraints;
 
-        // dense follower objective (MAX convention, see file header)
+        // dense follower objective (MAX convention, see file header);
+        // guarded like the identical scatters in gated_network_structure /
+        // bilevel_greedy
         dl_.assign(n_vars, 0.0);
         for (Count p = 0; p < data.dl.num_nonzeros(); ++p)
-          dl_[data.dl.index(p)] += data.dl.value(p);
+          if (data.dl.index(p) >= 0 && data.dl.index(p) < n_vars)
+            dl_[data.dl.index(p)] += data.dl.value(p);
 
-        // dense LL rhs
-        ll_rhs_.assign(n_ll_rows, 0.0);
-        for (Count p = 0; p < data.b.num_nonzeros(); ++p)
-          {
-            const Index r = data.b.index(p) - ul_rows;
-            if (r >= 0 && r < n_ll_rows) ll_rhs_[r] += data.b.value(p);
-          }
+        // per-row C/D entries + dense LL rhs via the shared LL row view
+        const ::highs::bilevel::util::LLRowView view =
+          ::highs::bilevel::util::build_ll_row_view(data);
+        ll_rhs_ = view.rhs;
 
         // LL primal rows (C block: leader vars, D block: follower vars) as
         // FBBT rows over the GLOBAL variable index space.  LL inequality rows
         // are always '<=' internally (loader normalization); '=' stays '='.
         ll_rows_.assign(n_ll_rows, FbbtRow());
+        // D column view for the duality-fixing scan (per follower var:
+        // (local row, coeff) pairs)
+        dcol_idx_.assign(n_vars, std::vector<Index>());
+        dcol_val_.assign(n_vars, std::vector<Real>());
         for (Index r = 0; r < n_ll_rows; ++r)
           {
             ll_rows_[r].rhs = ll_rhs_[r];
             ll_rows_[r].eq =
               data.constraint_sense[ul_rows + r] == ::highs::bilevel::util::hgs_equal();
-          }
-        for (Count p = 0; p < data.C.num_nonzeros(); ++p)
-          {
-            const Index r = data.C.row(p) - ul_rows;
-            ll_rows_[r].idx.push_back(data.C.col(p));
-            ll_rows_[r].val.push_back(data.C.value(p));
-          }
-        // D column view for the duality-fixing scan (per follower var:
-        // (local row, coeff) pairs)
-        dcol_idx_.assign(n_vars, std::vector<Index>());
-        dcol_val_.assign(n_vars, std::vector<Real>());
-        for (Count p = 0; p < data.D.num_nonzeros(); ++p)
-          {
-            const Index r = data.D.row(p) - ul_rows;
-            const Index j = data.D.col(p);
-            ll_rows_[r].idx.push_back(j);
-            ll_rows_[r].val.push_back(data.D.value(p));
-            dcol_idx_[j].push_back(r);
-            dcol_val_[j].push_back(data.D.value(p));
+            for (const auto& e : view.C[r])
+              {
+                ll_rows_[r].idx.push_back(e.first);
+                ll_rows_[r].val.push_back(e.second);
+              }
+            for (const auto& e : view.D[r])
+              {
+                ll_rows_[r].idx.push_back(e.first);
+                ll_rows_[r].val.push_back(e.second);
+                dcol_idx_[e.first].push_back(r);
+                dcol_val_[e.first].push_back(e.second);
+              }
           }
 
         // Stationarity system (*) over LOCAL dual ids: [0, n_ll_rows) lambda,
@@ -681,7 +639,6 @@ namespace highs::bilevel
           for (Index v : data.ll_var_with_ub_idxs) mu_ub_pos_[v] = pos++;
         }
         stat_rows_.clear();
-        stat_row_var_.clear();
         for (Index j = data.ul_num_primal_vars; j < n_vars; ++j)
           {
             FbbtRow row;
@@ -704,10 +661,7 @@ namespace highs::bilevel
                 row.val.push_back(-1.0);
               }
             if (!row.idx.empty())
-              {
-                stat_rows_.push_back(std::move(row));
-                stat_row_var_.push_back(j);
-              }
+              stat_rows_.push_back(std::move(row));
           }
       }
 
@@ -761,8 +715,6 @@ namespace highs::bilevel
                 data.primal_vars.add_entry(j, lb, lb, data.primal_vars.type(j),
                                            data.primal_vars.name(j));
                 fixed_side_[j] = 'l';
-                fixed_value_[j] = lb;
-                reductions_.push_back({LLReductionKind::DUALITY_FIX_LB, j, lb});
                 ++stats_.duality_fix_lb;
               }
             else if (d > kObjEps && all_nonpos && ub < inf)
@@ -770,8 +722,6 @@ namespace highs::bilevel
                 data.primal_vars.add_entry(j, ub, ub, data.primal_vars.type(j),
                                            data.primal_vars.name(j));
                 fixed_side_[j] = 'u';
-                fixed_value_[j] = ub;
-                reductions_.push_back({LLReductionKind::DUALITY_FIX_UB, j, ub});
                 ++stats_.duality_fix_ub;
               }
           }
@@ -781,12 +731,8 @@ namespace highs::bilevel
       // C1.b -- shared fixpoint interval FBBT over the LL rows only, with
       // variable boxes = leader bounds (integrality relaxed to the box) +
       // follower bounds POST-fixing.  Scratch arrays only; the model's
-      // follower bounds are NEVER tightened (a derived y-bound would change
-      // follower data consumed by greedy / fathoming / PADM -- the scratch
-      // bounds serve purely as certificates).  The fixpoint is essential:
-      // single-round interval arithmetic provably misses the general*
-      // reductions (dense-row activities become finite only after y-ubs
-      // propagate in).
+      // follower bounds are NEVER tightened (the scratch bounds serve purely
+      // as certificates).
       //
       // Deductions per LL inequality row r ('<='-form, rhs b_r):
       //  1. dead row:   act_hi < b_r - eps  -> the row can never bind at any
@@ -800,12 +746,8 @@ namespace highs::bilevel
       //  3. bound release: scratch lb' > lb + eps -> the bound can never be
       //     active -> mu_lb = 0 at every KKT point (bound NOT moved).
       //
-      // Regime-1 soundness of using OTHER LL rows in a certificate: a dead/
-      // forced/release fact must hold at every FOLLOWER-FEASIBLE point, and
-      // follower-feasible points satisfy all LL rows simultaneously.  Using
-      // C1.a-pinned boxes is sound compositionally: the deductions then hold
-      // on the pinned model, which is the model actually solved (and the
-      // pinning itself preserved the follower optimal set).
+      // Using other LL rows and C1.a-pinned boxes in a certificate is sound
+      // (proof + why the fixpoint is essential: docs/ll_presolve_spec.md).
       // ----------------------------------------------------------------------
       void
       fbbt_rows_and_bounds(InstanceData& data)
@@ -837,8 +779,6 @@ namespace highs::bilevel
             if (act_hi < b - kCertEps)
               {
                 dead_row_[r] = 1;
-                reductions_.push_back(
-                  {LLReductionKind::DEAD_ROW, ul_rows + r, 0.0});
                 ++stats_.dead_rows;
               }
             else if (act_lo > b - kForcedEps)
@@ -853,8 +793,6 @@ namespace highs::bilevel
                   ::highs::bilevel::util::hgs_equal();
                 ll_rows_[r].eq = true;  // keep the cached system in sync
                 flipped_row_[r] = 1;
-                reductions_.push_back(
-                  {LLReductionKind::FORCED_ROW, ul_rows + r, b});
                 ++stats_.forced_rows;
               }
           }
@@ -868,8 +806,6 @@ namespace highs::bilevel
             if (scratch_lo_[v] > lb + kCertEps)
               {
                 released_lb_[v] = 1;
-                reductions_.push_back(
-                  {LLReductionKind::BOUND_RELEASE_LB, v, scratch_lo_[v]});
                 ++stats_.bound_releases_lb;
               }
           }
@@ -880,8 +816,6 @@ namespace highs::bilevel
             if (scratch_hi_[v] < ub - kCertEps)
               {
                 released_ub_[v] = 1;
-                reductions_.push_back(
-                  {LLReductionKind::BOUND_RELEASE_UB, v, scratch_hi_[v]});
                 ++stats_.bound_releases_ub;
               }
           }
@@ -891,28 +825,21 @@ namespace highs::bilevel
       // C1.c -- elastic chain (lambda pinning; the general* mechanism).
       //
       // Interval FBBT over the stationarity system (*) with the C1.b results
-      // applied as inputs (released mu := 0, dead lambda := 0, fixed vars'
-      // opposite-side mu := 0 -- all of which become COMMITTED model facts in
-      // apply_dual_side, so they are valid inputs regardless of what else
-      // changes).  A lambda whose interval pins:
+      // applied as inputs (all committed model facts, so valid inputs).  A
+      // lambda whose interval pins:
       //  * to a strictly positive value: the row binds at every KKT point
-      //    (complementarity), so its sense is flipped to '=' in data
-      //    (releasing the row pair; the flipped model's feasible set only
-      //    keeps points every KKT point satisfies anyway).
-      //  * to 0: same commitment as a dead row (lambda ub := 0, pair skipped)
-      //    -- the row itself stays '<='.
+      //    (complementarity) -> sense flipped to '=' in data.
+      //  * to 0: same commitment as a dead row (lambda ub := 0, pair
+      //    skipped) -- the row itself stays '<='.
       //
-      // FLIP VERIFICATION (soundness subtlety beyond the spec's letter): a
-      // pin derived WITH lambda_r's own sign constraint might not survive the
-      // flip, because the flipped model's lambda_r is FREE -- a "flipped-KKT"
-      // point could then carry lambda_r < 0, which does NOT certify follower
-      // optimality over the ORIGINAL (larger) '<=' feasible set.  So flip
-      // candidates are re-verified with ALL candidates' lambdas relaxed to
-      // free; candidates whose pin does not survive are dropped (monotone
-      // shrink, terminates).  The 0-pins and any pin VALUES reported are
-      // taken from the FINAL verification run for the same reason.  (Forced
-      // rows from C1.b need no such check: there the '<=' and '=' feasible
-      // sets coincide, so any dual sign is certified.)
+      // FLIP VERIFICATION (soundness-critical): a pin derived WITH
+      // lambda_r's own sign constraint might not survive the flip (the
+      // flipped model's lambda_r is FREE), so flip candidates are
+      // re-verified with ALL candidates' lambdas relaxed to free; pins that
+      // do not survive are dropped (monotone shrink, terminates), and the
+      // 0-pins / reported pin values are read from the FINAL run.  Forced
+      // rows from C1.b need no such check.
+      // (full argument: docs/ll_presolve_spec.md)
       // ----------------------------------------------------------------------
       void
       elastic_chain(InstanceData& data)
@@ -954,7 +881,6 @@ namespace highs::bilevel
 
         std::vector<char> cand(n_ll_rows, 0);
         std::vector<Real> lo, hi;
-        bool have_result = false;
         for (int iter = 0; iter < kMaxFlipVerifyIters; ++iter)
           {
             seed_boxes(cand, lo, hi);
@@ -964,7 +890,6 @@ namespace highs::bilevel
             // interval-infeasible dual space: no KKT point exists at all;
             // deduce nothing (conservative), the solver will find out.
             if (infeasible) return;
-            have_result = true;
             bool shrunk = false;
             for (Index r = 0; r < n_ll_rows; ++r)
               {
@@ -990,7 +915,6 @@ namespace highs::bilevel
               }
             if (!found) break;  // nothing to verify; lo/hi are final
           }
-        if (!have_result) return;
 
         // commit: positive pins -> flip to '='; 0-pins -> dead (lambda := 0).
         // Both read from the FINAL verification run (see comment above).
@@ -1002,8 +926,6 @@ namespace highs::bilevel
                   ::highs::bilevel::util::hgs_equal();
                 ll_rows_[r].eq = true;
                 flipped_row_[r] = 1;
-                reductions_.push_back(
-                  {LLReductionKind::LAMBDA_PIN, ul_rows + r, lo[r]});
                 pin_values_.push_back(lo[r]);
                 ++stats_.lambda_pinned;
               }
@@ -1014,16 +936,12 @@ namespace highs::bilevel
                 // stationarity system.  Counted as a pin (value 0) to match
                 // the certificate-ceiling sweep's lam_pinned accounting; the
                 // pair removal was already booked by the dead-row record.
-                reductions_.push_back(
-                  {LLReductionKind::LAMBDA_PIN, ul_rows + r, 0.0});
                 pin_values_.push_back(0.0);
                 ++stats_.lambda_pinned;
               }
             else if (!ll_rows_[r].eq && hi[r] <= kPosTol)
               {
                 dead_row_[r] = 1;  // lambda ub := 0 in apply_dual_side
-                reductions_.push_back(
-                  {LLReductionKind::LAMBDA_PIN, ul_rows + r, 0.0});
                 pin_values_.push_back(0.0);
                 ++stats_.lambda_pinned;
               }
@@ -1031,14 +949,12 @@ namespace highs::bilevel
       }
 
       // ---- state ----
-      bool                      enabled_ = true;
-      LL_Presolve_Stats         stats_;
-      std::vector<LL_Reduction> reductions_;
-      std::vector<Real>         pin_values_;
+      bool              enabled_ = true;
+      LL_Presolve_Stats stats_;
+      std::vector<Real> pin_values_;
 
       // per-variable (GLOBAL index): 0 = untouched, 'l'/'u' = duality-fixed
       std::vector<char> fixed_side_;
-      std::vector<Real> fixed_value_;
       std::vector<char> released_lb_;
       std::vector<char> released_ub_;
       // per LL row (LOCAL index)
@@ -1054,10 +970,6 @@ namespace highs::bilevel
       std::vector<Index>              mu_lb_pos_;
       std::vector<Index>              mu_ub_pos_;
       std::vector<FbbtRow>            stat_rows_;
-      // GLOBAL LL primal var index owning stat_rows_[t] (rows with an empty
-      // support are dropped, so the mapping is not the identity).  Needed by
-      // the complementarity-aware pass, which must look at y_j's own box.
-      std::vector<Index>              stat_row_var_;
       std::vector<Real>               scratch_lo_;
       std::vector<Real>               scratch_hi_;
     }; // class LLPresolve

@@ -42,6 +42,15 @@ namespace highs::bilevel
 {
   namespace util
   {
+    // Several helpers below pass std::vector<int>::data() to HiGHS as
+    // HighsInt*.  That is only sound while the two types have identical
+    // layout; under HIGHSINT64=ON it would silently read 8 bytes per index
+    // from a 4-byte-stride array.  Fail the build instead.
+    static_assert(sizeof(HighsInt) == sizeof(int),
+                  "bilevel model ops assume HighsInt == int; the "
+                  "(HighsInt*) casts on std::vector<int>::data() are unsound "
+                  "under HIGHSINT64=ON");
+
     // ------------------------------------------------------------------
     // constants (receiver-less)
     // ------------------------------------------------------------------
@@ -106,7 +115,15 @@ namespace highs::bilevel
       const double hi = lp.row_upper_[idx];
       const bool lo_inf = lo <= -kHighsInf / 2;
       const bool hi_inf = hi >=  kHighsInf / 2;
-      if (lo_inf && hi_inf) return '=';
+      // A FREE row has no (sense, rhs) representation; mapping it to '=' 0
+      // would force it to equal zero (silently over-constrained).  No
+      // current producer creates free rows (HMpsFF drops non-objective N
+      // rows), so fail loudly if one ever appears.
+      if (lo_inf && hi_inf)
+        throw highs::bilevel::util::DefaultException(
+          "HGS_MODEL_OPS::constr_sense",
+          "free row " + std::to_string(idx) +
+            " has no sense/rhs representation");
       if (lo_inf)           return '<';
       if (hi_inf)           return '>';
       if (lo == hi)         return '=';
@@ -135,7 +152,11 @@ namespace highs::bilevel
       const double hi = lp.row_upper_[idx];
       const bool lo_inf = lo <= -kHighsInf / 2;
       const bool hi_inf = hi >=  kHighsInf / 2;
-      if (lo_inf && hi_inf) return 0.0;
+      if (lo_inf && hi_inf)
+        throw highs::bilevel::util::DefaultException(
+          "HGS_MODEL_OPS::constr_rhs",
+          "free row " + std::to_string(idx) +
+            " has no sense/rhs representation");
       if (lo_inf)           return hi;
       if (hi_inf)           return lo;
       if (lo == hi)         return lo;
@@ -150,7 +171,6 @@ namespace highs::bilevel
 
     inline double hgs_lb(const Highs& m, int idx) { return m.getLp().col_lower_[idx]; }
     inline double hgs_ub(const Highs& m, int idx) { return m.getLp().col_upper_[idx]; }
-    inline double hgs_obj(const Highs& m, int idx){ return m.getLp().col_cost_[idx]; }
 
     // RHS getter (reconstructed); the setter is hgs_rhs(Highs&, int, double).
     inline double hgs_rhs(const Highs& m, int idx) { return hgs_constr_rhs(m, idx); }
@@ -177,36 +197,17 @@ namespace highs::bilevel
       return name;
     }
 
-    inline int hgs_constr_num_nz(const Highs& m, int idx)
-    {
-      HighsInt num_row, num_nz;
-      const_cast<Highs&>(m).getRows(HighsInt(idx), HighsInt(idx), num_row,
-                                    nullptr, nullptr, num_nz, nullptr, nullptr, nullptr);
-      return int(num_nz);
-    }
-
-    inline void hgs_lhs(const Highs& m, int idx, int num_nz,
-                        std::vector<int>& var_idxs, std::vector<double>& coeffs)
-    {
-      HighsInt num_row, numnz;
-      std::vector<HighsInt> starts(2);
-      var_idxs.resize(num_nz);
-      coeffs.resize(num_nz);
-      const_cast<Highs&>(m).getRows(HighsInt(idx), HighsInt(idx), num_row,
-                                    nullptr, nullptr, numnz, starts.data(),
-                                    (HighsInt*)var_idxs.data(), coeffs.data());
-    }
-
     // Bulk row extraction (all rows in one Highs::getRows call).
     //
     // Highs::getRows(from,to,...) does O(num_row) internal bookkeeping
     // (building an index mask over ALL rows, see getSubVectorsTranspose in
     // HighsLpUtils.cpp) EVERY call, regardless of how many rows are actually
-    // requested -- calling it once per row to get per-row nnz/lhs data (as
-    // hgs_constr_num_nz/hgs_lhs above do) is therefore O(num_row^2), not
+    // requested -- calling it once per row to get per-row nnz/lhs data
+    // is therefore O(num_row^2), not
     // O(num_row). Fetching the full [0, num_row-1] range in a single call
     // pays that O(num_row) setup cost exactly once; num_nz(idx) and the
     // per-row slice are then O(1)/O(row nnz) lookups into the result below.
+    // (The per-row hgs_constr_num_nz/hgs_lhs helpers this replaced are gone.)
     struct HgsAllConstrsLhs
     {
       std::vector<int> row_start; // size num_row + 1
@@ -432,13 +433,9 @@ namespace highs::bilevel
     // model construction
     // ------------------------------------------------------------------
     inline void hgs_add_var(Highs& m, double lb, double ub, double obj, char type,
-                            std::string name = "", int nz_num = 0,
-                            const std::vector<int>& nz_ind = std::vector<int>(),
-                            const std::vector<double>& nz_coeff = std::vector<double>())
+                            std::string name = "")
     {
-      const HighsInt* ind_ptr = nz_num > 0 ? (const HighsInt*)nz_ind.data() : nullptr;
-      const double*   val_ptr = nz_num > 0 ? nz_coeff.data() : nullptr;
-      hgs_check(m.addCol(obj, lb, ub, (HighsInt)nz_num, ind_ptr, val_ptr), "addVar");
+      hgs_check(m.addCol(obj, lb, ub, 0, nullptr, nullptr), "addVar");
       HighsInt col = m.getNumCol() - 1;
       if (type == 'I' || type == 'B')
         m.changeColIntegrality(col, HighsVarType::kInteger);
@@ -506,20 +503,6 @@ namespace highs::bilevel
       for (int i = 0; i < numconstrs; ++i)
         if (!names.empty() && !names[i].empty())
           m.passRowName(base + (HighsInt)i, names[i]);
-    }
-
-    inline void hgs_add_qconstr(Highs&, int, const std::vector<int>&, const std::vector<double>&,
-                                int, const std::vector<int>&, const std::vector<int>&,
-                                const std::vector<double>&, char, double, std::string = "")
-    {
-      throw highs::bilevel::util::DefaultException(
-        "HGS_MODEL_OPS", "addQConstr: HiGHS does not support quadratic constraints");
-    }
-
-    inline void hgs_remove_constr(Highs& m, int idx)
-    {
-      HighsInt i = (HighsInt)idx;
-      hgs_check(m.deleteRows(1, &i), "removeConstr");
     }
 
     // ------------------------------------------------------------------
@@ -592,8 +575,6 @@ namespace highs::bilevel
       return h.dim_ > 0 ? int(h.numNz()) : 0;
     }
 
-    inline int hgs_num_qconstrs(const Highs&) { return 0; }
-
     // Quadratic objective read (wrapper QObjCoeffs): reconstruct (i,j,value)
     // triplets from the HiGHS triangular hessian (diagonal /2).  On LP-LP the
     // hessian is empty and this returns nothing.
@@ -619,23 +600,6 @@ namespace highs::bilevel
       return vals;
     }
 
-    inline void hgs_qconstr_num_nz(const Highs&, int, int&, int&)
-    {
-      throw highs::bilevel::util::DefaultException(
-        "HGS_MODEL_OPS", "QConstrNumNZ: HiGHS does not support quadratic constraints");
-    }
-    inline void hgs_qlhs(const Highs&, int, int, std::vector<int>&, std::vector<double>&,
-                         int, std::vector<int>&, std::vector<int>&, std::vector<double>&)
-    {
-      throw highs::bilevel::util::DefaultException(
-        "HGS_MODEL_OPS", "QLHS: HiGHS does not support quadratic constraints");
-    }
-    inline char hgs_qcsense(const Highs&, int)
-    {
-      throw highs::bilevel::util::DefaultException(
-        "HGS_MODEL_OPS", "QCSense: HiGHS does not support quadratic constraints");
-    }
-
     // ------------------------------------------------------------------
     // options
     // ------------------------------------------------------------------
@@ -653,8 +617,6 @@ namespace highs::bilevel
         case SolverIntParam::OUTPUT_FLAG:    return "output_flag";
         case SolverIntParam::NUM_THREADS:    return "threads";
         case SolverIntParam::PRESOLVE:       return "presolve";
-        case SolverIntParam::SOLUTION_LIMIT: return "mip_max_improving_sols";
-        case SolverIntParam::NODE_LIMIT:     return "mip_max_nodes";
         case SolverIntParam::LP_METHOD:      return "simplex_strategy";
         default:                               return "";
         }
@@ -665,10 +627,6 @@ namespace highs::bilevel
       switch (name)
         {
         case SolverRealParam::TIME_LIMIT:                return "time_limit";
-        case SolverRealParam::FEASIBILITY_TOLERANCE:     return "primal_feasibility_tolerance";
-        case SolverRealParam::INT_FEASIBILITY_TOLERANCE: return "mip_feasibility_tolerance";
-        case SolverRealParam::BEST_OBJ_STOP:             return "objective_target";
-        case SolverRealParam::CUTOFF:                    return "objective_bound";
         default:                                           return "";
         }
     }
@@ -736,18 +694,6 @@ namespace highs::bilevel
       m.setOptionValue("presolve", presolve_str);
       if (output)
         std::cout << "Set parameter presolve to " << presolve_str << "." << std::endl;
-      if (output)
-        {
-          if (opts.cuts_factor()         != double(-1))  std::cout << "Warning: Cuts Factor cannot be set in HiGHS." << std::endl;
-          if (opts.heuristic_time_perc() != double(-1))  std::cout << "Warning: Heuristic Time Percentage cannot be set in HiGHS." << std::endl;
-          if (opts.pre_sos1_bigM()       != double(-1))  std::cout << "Warning: Pre SOS1 BigM cannot be set in HiGHS." << std::endl;
-          if (opts.numeric_focus()       != int(-1))     std::cout << "Warning: Numeric Focus cannot be set in HiGHS." << std::endl;
-          if (opts.mip_focus()           != int(-1))     std::cout << "Warning: MIP Focus cannot be set in HiGHS." << std::endl;
-          if (opts.cb_presolved_model()  != int(-1))     std::cout << "Warning: CB Presolved Model cannot be set in HiGHS." << std::endl;
-          if (opts.node_presolve()       != int(-1))     std::cout << "Warning: Node Presolve cannot be set in HiGHS." << std::endl;
-          if (opts.repeat_presolve()     != int(-1))     std::cout << "Warning: Repeat Presolve cannot be set in HiGHS." << std::endl;
-          if (opts.heuristic_node_freq() != int(-1))     std::cout << "Warning: Heuristic Node Frequency cannot be set in HiGHS." << std::endl;
-        }
     }
 
     // ------------------------------------------------------------------
@@ -805,17 +751,37 @@ namespace highs::bilevel
         }
     }
 
+    // POSIX-shell single-quote: safe against spaces and metacharacters in
+    // user-supplied paths handed to std::system.
+    inline std::string hgs_shell_quote(const std::string& s)
+    {
+      std::string q;
+      q.reserve(s.size() + 2);
+      q += '\'';
+      for (char c : s)
+        {
+          if (c == '\'') q += "'\\''";
+          else q += c;
+        }
+      q += '\'';
+      return q;
+    }
+
     inline void hgs_read(Highs& m, std::string filename)
     {
       if (filename.size() >= 3 && filename.substr(filename.size() - 3) == ".gz")
         {
+          // HiGHS reads .mps.gz natively when built with zlib; only fall
+          // back to an external gunzip when that fails.
+          if (m.readModel(filename) == HighsStatus::kOk) return;
           char tmp_base[] = "/tmp/highs_mps_XXXXXX";
           int fd = mkstemp(tmp_base);
           if (fd == -1)
             throw highs::bilevel::util::DefaultException("HGS_MODEL_OPS::read", "mkstemp failed");
           ::close(fd);
           std::string tmp_file = std::string(tmp_base) + ".mps";
-          std::string cmd = "gunzip -c " + filename + " > " + tmp_file;
+          std::string cmd = "gunzip -c " + hgs_shell_quote(filename) + " > " +
+                            hgs_shell_quote(tmp_file);
           int rc = std::system(cmd.c_str());
           if (rc != 0)
             {
@@ -882,54 +848,9 @@ namespace highs::bilevel
                 "addProductTriple");
     }
 
-    inline void hgs_add_seeded_cut(Highs& m, int num_nz, const std::vector<int>& index,
-                                   const std::vector<double>& value, double rhs)
-    {
-      std::vector<HighsInt> idx(index.begin(), index.begin() + num_nz);
-      hgs_check(m.addSeededCut((HighsInt)num_nz, idx.data(), value.data(), rhs),
-                "addSeededCut");
-    }
-
     inline void hgs_clear_compl_data(Highs& m)
     {
       hgs_check(m.clearComplementarityData(), "clearComplementarityData");
-    }
-
-    inline void hgs_set_sd_template(Highs& m,
-                                    const std::vector<int>& base_idx,
-                                    const std::vector<double>& base_val,
-                                    double base_const,
-                                    const std::vector<int>& link_u,
-                                    const std::vector<std::vector<int>>& link_expr_idx,
-                                    const std::vector<std::vector<double>>& link_expr_val,
-                                    const std::vector<double>& link_expr_lb,
-                                    const std::vector<double>& link_expr_ub,
-                                    const std::vector<double>& link_u_lb,
-                                    const std::vector<double>& link_u_ub,
-                                    std::shared_ptr<HighsLp::HighsSdBoundRefiner>
-                                        refiner = nullptr,
-                                    bool presolve_transform = false)
-    {
-      HighsLp::HighsSdTemplate t;
-      t.refiner = std::move(refiner);
-      t.presolve_transform = presolve_transform;
-      t.base_index.assign(base_idx.begin(), base_idx.end());
-      t.base_value.assign(base_val.begin(), base_val.end());
-      t.base_const = base_const;
-      t.links.reserve(link_u.size());
-      for (std::size_t i = 0; i < link_u.size(); ++i)
-        {
-          HighsLp::HighsSdLink lk;
-          lk.u_col = (HighsInt)link_u[i];
-          lk.expr_index.assign(link_expr_idx[i].begin(), link_expr_idx[i].end());
-          lk.expr_value.assign(link_expr_val[i].begin(), link_expr_val[i].end());
-          lk.expr_lb = link_expr_lb[i];
-          lk.expr_ub = link_expr_ub[i];
-          lk.u_lb = link_u_lb[i];
-          lk.u_ub = link_u_ub[i];
-          t.links.push_back(std::move(lk));
-        }
-      hgs_check(m.setSdTemplate(t), "setSdTemplate");
     }
 
   } // namespace util

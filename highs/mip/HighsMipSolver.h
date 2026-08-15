@@ -20,6 +20,7 @@ class HighsCutPool;
 struct HighsPseudocostInitialization;
 class HighsCliqueTable;
 class HighsImplications;
+class HighsMipWorker;
 
 struct HighsTerminator {
   HighsInt num_instance;
@@ -193,6 +194,24 @@ class HighsMipSolver {
     if (has_pairs) return nthreads + 1;
     return static_cast<HighsInt>(std::ceil(1.7 * nthreads));
   }
+
+ private:
+  // --- run() phase helpers (mechanical extractions from the run() body;
+  // same code, same order -- see their definitions) ---
+  // One-time HBS_VERBOSE configuration banner (parallel + tuning flags);
+  // no-op for sub-MIPs or without HBS_VERBOSE.
+  void reportRunBanner();
+  // One root evaluation phase (initial root and every restart target),
+  // including the [root-timing] diagnostic block and the post-root cut
+  // aging.  Returns false when the solve must stop (the caller performs
+  // cleanupSolve()).
+  bool runRootRestartPhase(HighsMipWorker& master_worker,
+                           HighsInt& root_eval_index,
+                           double root_timing_presolve,
+                           double root_timing_setup);
+  // One dive of worker i, bounded by nodeLim (kHighsIInf = unbounded);
+  // true = stop this worker's plunge loop.  The old `dive` lambda.
+  bool diveWorker(HighsInt i, HighsInt nodeLim);
 };
 
 std::array<char, 128> getGapString(const double gap_,

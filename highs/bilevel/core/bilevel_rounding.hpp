@@ -18,14 +18,9 @@
 ///
 ///         Integer columns arise on the SD-exact path (leader binarized,
 ///         complementarity dropped -- there rounding IS the heuristic, pairs
-///         are empty) and in MIP-LP mode (integer upper level).  Before they
-///         were handled, the polish LP silently relaxed them and "rounding"
-///         returned the fractional root LP point itself, which the MIP solver
-///         then rejected -- wasting the manager's single injection.
-///
-///         This is the relaxation-driven recovery step of LPCC branch-and-cut
-///         (Yu-Mitchell-Pang) recast as a root heuristic, and the control any
-///         FJ-style side-pattern generator has to beat.
+///         are empty) and in MIP-LP mode (integer upper level); the polish
+///         LP fixes them at rounded integral values.
+///         (bug history + LPCC framing: docs/heuristics.md)
 // -----------------------------------------------------------------------------
 
 #ifndef HIGHS_BILEVEL_BILEVEL_ROUNDING_CCT
@@ -42,7 +37,9 @@
 
 #include <Highs.h>
 
+#include <bilevel/data/env_flag.hpp>
 #include <bilevel/data/mip_solver_exit_codes.hpp>
+#include <bilevel/data/pbc.hpp>
 #include <bilevel/data/highs_model_ops.hpp>
 #include "bilevel/core/det_effort.hpp"
 
@@ -105,7 +102,6 @@ namespace highs::bilevel
           // polish_ DOES persist from an earlier run() its accumulated ticks
           // are captured here, which is what makes the delta per-run.
           polish_ticks0_ = polish_ ? polish_->cumulativeSyntheticTick() : 0.0;
-          debug_ = std::getenv("HBS_ROUND_DEBUG") != nullptr;
           if (!polish_)
             build_polish();
           if (Index(point.size()) != num_cols_)
@@ -125,9 +121,7 @@ namespace highs::bilevel
               return found;
             }
 
-          int tries = 3;
-          if (const char* t = std::getenv("HBS_ROUND_TRIES"))
-            tries = std::atoi(t);
+          const int tries = ::highs::bilevel::util::hbs_env_int("HBS_ROUND_TRIES", 3);
 
           // Attempt 1 (primal trust): the point's active set decides.  A
           // pair's primal side (slack / y / row residual) is fixed to zero
@@ -174,9 +168,6 @@ namespace highs::bilevel
         // products could violate the lin_sd row check instead).
         const std::vector<Real>& best_full() const { return best_full_; }
         Real best_obj() const { return best_obj_; }
-
-        // canonical sigma string of the last decode (for dedup across fires)
-        const std::string& last_key() const { return last_key_; }
 
         // decode-only (no model mutation, no LP): the argmin sigma key of
         // `point` -- cheap enough for the engine thread.  Must build the
@@ -346,16 +337,13 @@ namespace highs::bilevel
                   if (fix == p.first)
                     {
                       // Pin the PRIMAL side at its reference bound with a
-                      // ONE-SIDED tightening (keep the other bound as it
-                      // currently is in the polish model): a y carrying
-                      // both an lb-pair and a ub-pair can receive both
-                      // pins, and one-sided tightenings then intersect to
-                      // an empty box -> the polish LP goes infeasible and
-                      // the candidate is soundly discarded, instead of a
-                      // second two-sided fix silently overwriting the
-                      // first and certifying a point that violates the
-                      // overwritten pair.  (bv == 0 lower-side reproduces
-                      // the historic [0,0] fix: lb is already 0.)
+                      // ONE-SIDED tightening: a y carrying both an lb-pair
+                      // and a ub-pair can receive both pins, and one-sided
+                      // tightenings then intersect to an empty box -> the
+                      // polish LP goes infeasible and the candidate is
+                      // soundly discarded, instead of a second two-sided
+                      // fix certifying a point that violates the
+                      // overwritten pair.
                       const HighsLp& plp = polish_->getLp();
                       if (up)
                         polish_->changeColBounds(fix, bv,
@@ -371,16 +359,28 @@ namespace highs::bilevel
             }
           last_key_.push_back('|');
 
-          // row pairs need the row activities at the point
+          // row pairs need the row activities at the point.  The walk below
+          // indexes a_matrix_ COLUMN-wise; the incumbent model stays colwise
+          // today, but a silent format flip would misindex every activity,
+          // so fail loudly instead.  Skipped entirely when there are no row
+          // pairs: decode_key() advertises itself as cheap and is called per
+          // node trigger, and this O(nnz) pass was its dominant cost.
           const HighsLp& lp = src_.getLp();
-          std::vector<Real> act(lp.num_row_, Real(0));
-          for (Index j = 0; j < lp.num_col_; ++j)
+          // act_ is a MEMBER buffer: decode fires once per node trigger, and
+          // a fresh O(num_row) allocation per fire showed up in the profile;
+          // assign() reuses the capacity across fires.
+          if (!row_pairs_.empty())
             {
-              const Real xj = point[j];
-              if (xj == Real(0)) continue;
-              for (HighsInt e = lp.a_matrix_.start_[j];
-                   e < lp.a_matrix_.start_[j + 1]; ++e)
-                act[lp.a_matrix_.index_[e]] += lp.a_matrix_.value_[e] * xj;
+              require(lp.a_matrix_.isColwise());
+              act_.assign(lp.num_row_, Real(0));
+              for (Index j = 0; j < lp.num_col_; ++j)
+                {
+                  const Real xj = point[j];
+                  if (xj == Real(0)) continue;
+                  for (HighsInt e = lp.a_matrix_.start_[j];
+                       e < lp.a_matrix_.start_[j + 1]; ++e)
+                    act_[lp.a_matrix_.index_[e]] += lp.a_matrix_.value_[e] * xj;
+                }
             }
           for (const auto& p : row_pairs_)
             {
@@ -392,9 +392,9 @@ namespace highs::bilevel
               // engine's pair certificate, never accept an unsound one)
               Real slack, bnd;
               if (hi < kHighsInf && lo <= -kHighsInf)
-                { slack = hi - act[p.first]; bnd = hi; }
+                { slack = hi - act_[p.first]; bnd = hi; }
               else if (lo > -kHighsInf && hi >= kHighsInf)
-                { slack = act[p.first] - lo; bnd = lo; }
+                { slack = act_[p.first] - lo; bnd = lo; }
               else
                 { last_key_.push_back('-'); continue; }
               const Real lam = std::fabs(point[p.second]);
@@ -513,7 +513,21 @@ namespace highs::bilevel
         std::vector<Real> best_full_;
         Real best_obj_ = Real(0);
         std::string last_key_;
-        bool debug_ = false;
+        // row-activity scratch for decode(); member so the buffer's
+        // allocation is reused across per-node fires
+        std::vector<Real> act_;
+        // HBS_ROUND_DEBUG, latched ONCE per process.  Previously run()
+        // re-read getenv on every fire while build_polish() -- which can
+        // also be reached first through decode_key() -- consumed a stale
+        // default-false debug_, so the env var only half-controlled the
+        // polish model's output flag.
+        static bool debug_env()
+        {
+          static const bool v =
+            ::highs::bilevel::util::hbs_env_on("HBS_ROUND_DEBUG", false);
+          return v;
+        }
+        const bool debug_ = debug_env();
       };
     } // namespace rounding
   } // namespace core

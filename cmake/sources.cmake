@@ -430,7 +430,6 @@ set(highs_sources
     qpsolver/ratiotest.cpp
     qpsolver/scaling.cpp
     simplex/HEkk.cpp
-    simplex/HEkkDenseResolve.cpp
     simplex/HEkkControl.cpp
     simplex/HEkkDebug.cpp
     simplex/HEkkDual.cpp
@@ -632,6 +631,7 @@ set(highs_headers
     util/HighsMatrixSlice.h
     util/HighsMatrixUtils.h
     util/HighsMemoryAllocation.h
+    util/HighsNodeProfile.h
     util/HighsRandom.h
     util/HighsRbTree.h
     util/HighsSort.h

@@ -21,6 +21,7 @@
 #include <unistd.h>   // environ, for the env-knob report in solve()
 #endif
 
+#include <bilevel/data/env_flag.hpp>
 #include <bilevel/data/mip_solver_exit_codes.hpp>
 #include <bilevel/core/status_codes.hpp>
 #include <bilevel/data/pbc.hpp>
@@ -38,42 +39,17 @@ namespace highs::bilevel
      * Lower-level presolve
      * --------------------
      * Before the KKT reformulation is built, a follower-only presolve
-     * (LLPresolve, highs/bilevel/core/ll_presolve.hpp; spec in
-     * highs/bilevel/docs/ll_presolve_spec.md) reduces the bilevel instance:
-     *
-     *  - C1.a duality fixing: a follower variable whose (maximize-convention)
-     *    objective coefficient strictly prefers one bound while all of its
-     *    '<='-form LL row coefficients make that move feasibility-safe sits
-     *    at that bound at EVERY follower optimum, for every leader decision
-     *    -- its bounds are pinned (lb = ub) and both of its bound pairs are
-     *    skipped.  Zero-coefficient variables are never fixed (optimistic
-     *    tie: the leader may prefer a non-bound optimum).
-     *  - C1.b fixpoint interval FBBT over the LL rows (scratch boxes only):
-     *    dead rows (never binding -> lambda := 0, row pair skipped), forced
-     *    rows (always binding -> sense flipped to '=', free dual, no pair),
-     *    and bound releases (a follower bound that can never be active ->
-     *    its mu := 0, bound pair skipped; the bound itself is NOT moved).
-     *  - C1.c elastic chain: interval FBBT on the KKT stationarity system
-     *    with the C1.b releases applied; a lambda pinned to a positive value
-     *    means its row binds at every KKT point (sense flipped to '='), a
-     *    lambda pinned at 0 is treated like a dead row.
-     *  - C3 lambda-ub FBBT: after the dual columns exist, the same
-     *    stationarity FBBT derives finite lambda/mu upper bounds that are
-     *    committed onto the KKT model (master-valid implied bounds; they
-     *    feed the McCormick/OBBT/SD/Balas machinery).
+     * (LLPresolve, highs/bilevel/core/ll_presolve.hpp) applies C1.a duality
+     * fixing, C1.b interval-FBBT dead/forced rows + bound releases, C1.c
+     * elastic-chain lambda pins, and C3 lambda-ub FBBT on the dual columns.
      *
      * REGIME RULE: every certificate uses only follower rows + variable
      * boxes (leader integrality relaxed) -- leader ROWS are never imported
-     * into a follower deduction (Kleinert/Manns/Schmidt/Weninger, EJCO 2021,
-     * Fig. 1 catch).  Reductions are applied by bound pinning and
+     * into a follower deduction (Kleinert/Manns/Schmidt/Weninger, EJCO
+     * 2021, Fig. 1 catch).  Reductions are applied by bound pinning and
      * pair-registration skipping only; InstanceData is never structurally
      * shrunk, so no bilevel postsolve exists or is needed.
-     *
-     * Env gates: HBS_LL_PRESOLVE (master, default on; "off"/"0" disables),
-     * sub-gates HBS_LL_DUALITY_FIX / HBS_LL_DEADROWS / HBS_LL_ELASTIC, and
-     * HBS_LAMBDA_FBBT for C3 (independent of the master gate, default on).
-     * A stats block ("Lower-level presolve") is printed next to the
-     * "Bilevel structure" report after build_model().
+     * (full spec, env gates + rationale: docs/ll_presolve_spec.md)
      */
     class HiGHSBilevelSolver
     {
@@ -85,11 +61,7 @@ namespace highs::bilevel
       using Index   = typename Problem::Index;
       using Count   = typename Problem::Count;
 
-      using RealVector  = typename Problem::RealVector;
-      using IndexVector = typename Problem::IndexVector;
-
-      using TimePoint    = std::chrono::time_point<std::chrono::system_clock>;
-      using TimeDuration = std::chrono::duration<Real>;
+      using TimePoint = std::chrono::time_point<std::chrono::system_clock>;
 
       explicit HiGHSBilevelSolver(Problem& problem)
         : problem_(problem)
@@ -97,8 +69,6 @@ namespace highs::bilevel
         , incumbent_(std::numeric_limits<Real>::infinity())
         , best_bound_(-std::numeric_limits<Real>::infinity())
         , nodes_explored_(0)
-        , solution_time_(0.0)
-        , total_time_(0.0)
       {}
 
       HiGHSBilevelSolver() = delete;
@@ -120,19 +90,84 @@ namespace highs::bilevel
         std::vector<std::pair<std::string, Real>> prep_phases;
         prep_phases.emplace_back("instance load",
                                  problem_.construction_time());
-        auto phase_start = std::chrono::system_clock::now();
-        auto stamp_phase = [&](const char* label) {
-          const auto now = std::chrono::system_clock::now();
-          prep_phases.emplace_back(
-              label,
-              Real(std::chrono::duration<double>(now - phase_start).count()));
-          phase_start = now;
-        };
+        phase_start_ = std::chrono::system_clock::now();
 
         // The configuration banner is NOT printed here: the app prints it
         // (print_config_banner is static) before constructing the Problem,
         // so the log shows signs of life during a long instance load.
 
+        setup_model(options, prep_phases);       // build + reports  ("reformulation")
+        configure_cuts(options, prep_phases);    // SD/VI/strategy   ("cut setup", "strategy-value root cuts")
+        setup_heuristics(options, prep_phases);  // PADM/greedy      ("heuristic setup")
+
+        // Publish the collected preparation times onto the B&B model (the
+        // total is re-measured from time_start_ so the report figure also
+        // covers whatever fell between the stamps).
+        const Real prep_total =
+          problem_.construction_time() +
+          Real(std::chrono::duration<double>(std::chrono::system_clock::now()
+                                             - time_start_).count());
+        problem_.publish_prep_time(prep_total, std::move(prep_phases));
+
+        run_native_bnb(options, prep_total);
+      }
+
+    private:
+
+      // ------------------------------------------------------------------
+      // -R / lazy-SD precedence -- the SINGLE source of truth shared by
+      // solve()'s branch selection and print_config_banner's display (the
+      // two used to be hand-synced copies).  HBS_SD_EXACT outranks both,
+      // but its certificate is per-instance runtime state
+      // (problem_.sd_exact_mode(), decided after the banner prints), so it
+      // stays a Problem query at the use sites; everything an options/env
+      // read can decide lives here.
+      // ------------------------------------------------------------------
+      struct SdPrecedence
+      {
+        bool vis_on;       //< -R requested (add_initial_vis)
+        int  lazy_mode;    //< HBS_LAZY_SD mode value (default 1)
+        bool lazy_env_on;  //< lazy_mode != 0
+        bool lazy_active;  //< lazy separator actually runs: env on AND not
+                           //  superseded by -R's static block
+      };
+
+      static SdPrecedence
+      resolve_sd_precedence(const Options& options)
+      {
+        SdPrecedence p;
+        p.vis_on = options.add_initial_vis();
+        // Mode knob; non-numeric values (e.g. "on") keep the default instead
+        // of atoi'ing to 0 and silently disabling a default-on feature.
+        p.lazy_mode =
+            ::highs::bilevel::util::hbs_env_int("HBS_LAZY_SD", 1);
+        p.lazy_env_on = p.lazy_mode != 0;
+        p.lazy_active = p.lazy_env_on && !p.vis_on;  // -R supersedes lazy SD
+        return p;
+      }
+
+      // ------------------------------------------------------------------
+      // solve() phases, in call order.  Purely mechanical split of the
+      // former monolithic body; each phase closes with a stamp_phase call
+      // naming the prep-timing sub-line it accounts for.
+      // ------------------------------------------------------------------
+
+      void
+      stamp_phase(std::vector<std::pair<std::string, Real>>& prep_phases,
+                  const char* label)
+      {
+        const auto now = std::chrono::system_clock::now();
+        prep_phases.emplace_back(
+            label,
+            Real(std::chrono::duration<double>(now - phase_start_).count()));
+        phase_start_ = now;
+      }
+
+      // Phase 1: KKT build + presolve/structure reports + Slater bounds.
+      void
+      setup_model(const Options& options,
+                  std::vector<std::pair<std::string, Real>>& prep_phases)
+      {
         // Build the LP model: HPR + dual lower level
         problem_.build_model();
         // Register complementarity conditions (column- and row-based) with
@@ -151,7 +186,7 @@ namespace highs::bilevel
 
         // KKT build + UL/LL presolve + complementarity registration +
         // thread-scheduler setup.
-        stamp_phase("reformulation");
+        stamp_phase(prep_phases, "reformulation");
 
         // Pre-solve structure info: per-level dimensions + variable types (as
         // relaxed in the solved reformulation), then leader<->follower coupling
@@ -186,27 +221,27 @@ namespace highs::bilevel
                                                  s == "row",
                                                  options.threads());
           }
+      }
 
-        const int lz_mode = [] {
-          const char* lz = std::getenv("HBS_LAZY_SD");
-          return lz ? std::atoi(lz) : 1;  // default ON
-        }();
+      // Phase 2: -R / lazy-SD / SD-exact cut configuration + strategy-value
+      // root cuts.
+      void
+      configure_cuts(const Options& options,
+                     std::vector<std::pair<std::string, Real>>& prep_phases)
+      {
+        const SdPrecedence sd = resolve_sd_precedence(options);
 
         // Optionally strengthen the LP relaxation with a linearized SD cut
         // and initial McCormick overestimators.
         //
-        // Skipped when HBS_SD_EXACT fired: add_linearized_sd()'s z/lin_sd
-        // machinery is built for the complementarity-registered model and
-        // was found (empirically, the same way as the HBS_LAZY_SD
-        // interaction above) to produce a wrong "Infeasible" verdict on a
-        // real inter-fire instance with a known true optimum when combined
-        // with the exact SD row + dropped complementarity. The exact row
-        // already supersedes what -R would add here.
-        if (options.add_initial_vis() && problem_.sd_exact_mode())
+        // Skipped when HBS_SD_EXACT fired: the exact persistent row already
+        // supersedes -R, and combining them produced a wrong Infeasible
+        // verdict.  (rationale + measurements: docs/sd_lazy_modes.md)
+        if (sd.vis_on && problem_.sd_exact_mode())
           std::cout << "\n-R (add_initial_vis) skipped: HBS_SD_EXACT's "
                        "persistent row already supersedes it, and combining "
                        "them produced a wrong Infeasible verdict when tried.\n";
-        else if (options.add_initial_vis())
+        else if (sd.vis_on)
           {
             // HBS_R_BOXBOUNDS builds every overestimator from committed
             // column bounds, so no bound LP is solved and the separation
@@ -242,18 +277,12 @@ namespace highs::bilevel
                 std::cout << "Added " << soes
                           << " initial second overestimators.\n";
               }
-            // HBS_R_COMPL_OES=1 (default OFF): the complementarity-substituted
-            // overestimators of the SAME z_p. Estimators of one term, not a
-            // rival partition, so they stack with the two above rather than
-            // needing their own lin_sd row. Default off because the identical
-            // substitution in the lazy separator is still gated on an open
-            // soundness question, and a static row cannot be retracted the way
-            // a lazy cut can.
-            // =2 adds only the facets that cut the root LP point (Kelley
-            // loop on a plain-LP side copy), which is the direct answer to
-            // what made =1 lose: there, all 2*m_C facets ride in every node
-            // LP and the measurements said they are dominated at the points
-            // actually visited.
+            // HBS_R_COMPL_OES: complementarity-substituted overestimators of
+            // the SAME z_p -- estimators of one term, so they stack with the
+            // two above.  =1 adds all facets; =2 only those cutting the root
+            // LP point.  The identical substitution in the LAZY separator
+            // stays gated on an open soundness question (see add_compl_oes_to).
+            // (rationale + measurements: docs/sd_lazy_modes.md)
             if (Problem::r_compl_oes() == 1)
               {
                 Count coes = problem_.add_initial_compl_overestimators();
@@ -273,112 +302,44 @@ namespace highs::bilevel
             std::cout << "\n";
               }
           }
-        // Lazy SD is ON BY DEFAULT (user decision 2026-07-16, ahead of the
-        // full-collection sweep): the mapped template + gap-triggered
-        // refinement + dry-out combination is transformative on
-        // SD-bound-critical families (clique: unsolvable -> node-0
-        // seconds), at-or-near default elsewhere, with the known worst
-        // case capped by the dry-out (xuLarge +26%, sweep to tune).
-        // HBS_LAZY_SD=0 opts out; =2/3 select the A/B variants.
-        //
-        // Skipped entirely when HBS_SD_EXACT fired (problem_.sd_exact_mode()):
-        // the exact persistent SD row it added already provides the same
-        // guarantee for binary leaves, so the lazy separator is redundant --
-        // and empirically, running BOTH together produced a wrong (too
-        // high) "proven optimal" bound on a real inter-fire instance
-        // (verified against the independently-established true optimum),
-        // most likely from the two mechanisms tightening the same h_v/p
-        // dual columns via different, interacting bound-setting paths.
-        // Root-caused only as far as "don't combine them"; not worth
-        // chasing further since HBS_SD_EXACT's own row makes it unneeded.
-        else if (!problem_.sd_exact_mode() && lz_mode != 0)
+        // Lazy SD is ON BY DEFAULT (HBS_LAZY_SD=0 opts out; =2/3 select the
+        // A/B variants).  Skipped entirely when HBS_SD_EXACT fired: the
+        // exact persistent row provides the same guarantee for binary
+        // leaves, and running BOTH once produced a wrong "proven optimal"
+        // bound -- do not combine them.
+        // (rationale + measurements: docs/sd_lazy_modes.md)
+        else if (!problem_.sd_exact_mode() && sd.lazy_env_on)
           {
-            // Lazy-SD variants (measured 2026-07-15 per family).  The
-            // DEFAULT (=1, =4, any other nonzero) is the mapped template:
-            // the original column-list template is pushed through the
-            // affine postsolve map after every presolve round -- in-tree
-            // separation with presolve ON, no carrier rows, no fill-in;
-            // at-or-near best-known on every measured family.  A/B modes:
+            // Lazy-SD modes (full catalog, measurements + the mode-6
+            // post-mortem: docs/sd_lazy_modes.md):
+            //  =1/=4/other nonzero (DEFAULT) mapped template: the column-list
+            //     template is pushed through the affine postsolve map after
+            //     every presolve round -- in-tree separation with presolve
+            //     ON, no carrier rows, no fill-in.
             //  =2 root-Kelley: SD cuts derived pre-presolve as model rows,
-            //     presolve ON, no in-tree re-derivation.
-            //  =3 row-carried template: protected free carrier rows (cause
-            //     presolve fill-in, xuLarge 2.7x -- superseded by mapped).
-            // A mode =5 built the SAME column-list template as the default but
-            // skipped the postsolve remap, so it forced presolve+restarts off
-            // for the whole solve.  It was the baseline the remap was measured
-            // against, never a configuration worth shipping, and it is gone;
-            // =5 now falls through to the mapped default.
-            // NOTE a root gate ("skip SD if root-slack") was considered and
-            // REJECTED: hp1/K5030 are root-slack under presolve yet won via
-            // 30/37 in-tree node cuts; if slack-instance overhead ever
-            // matters, add a dry-out counter (stop separating after N calls
-            // with the TRUE bilinear gap non-violated), not a root gate.
-            //  =6 z-persistent scaffold: the lin_sd row + z_p columns +
-            //     registered product links, with NO static overestimator
-            //     rows -- HighsProductMcCormickCuts separates the violated
-            //     McCormick facets on demand. The motivation was that this
-            //     is per-link stronger than the z-free modes, which pick only
-            //     the single pointwise-tightest estimator per link, fold it
-            //     into ONE aggregate row, and discard it next round: here
-            //     both facets of every violated link would enter the pool and
-            //     accumulate.
-            //
-            //     MEASURED DEAD (2026-08-03, 13 instances x 4 dynamism
-            //     thresholds, lp-lp, TL 120, -j 1). Objectives always matched
-            //     the default arm, so it is sound -- and uniformly worthless.
-            //     Two independent reasons, either one fatal:
-            //
-            //     (a) It cannot survive presolve. remapProductTriples admits
-            //         only a PURE RENAMING of z_col/u_col/every expression
-            //         column, because a triple asserts the nonlinear identity
-            //         z = u*(a'x) and no affine rewrite preserves that. The
-            //         z_p are free continuous columns sitting in one row, so
-            //         presolve substitutes them away immediately: measured
-            //         0/857 triples surviving on normalClique50-70-3, at
-            //         every restart generation. Both consumers (propagation
-            //         and the separator) then refuse for the whole solve, so
-            //         mode 6 adds 857 columns plus a vacuous row and gets
-            //         nothing back -- dual bound pinned at 0 where the
-            //         default closes the instance at node 0.
-            //
-            //     (b) Even with presolve off, where the links do survive and
-            //         facets do get emitted (41 on that instance), the bound
-            //         still does not move. lin_sd is base + sum_p z_p >= 0
-            //         with every z_p free ABOVE, so it is vacuous until EVERY
-            //         link carries a finite upper facet; short of that the LP
-            //         simply reallocates the needed slack into whichever z_p
-            //         still has a loose envelope, and no individual McCormick
-            //         facet reads as violated. Raising the per-call cut limit
-            //         from 10 to 5000 changed nothing (still 41 facets) --
-            //         it is not a separation-throughput problem. Covering all
-            //         m_C links up front is exactly what -R already does.
-            //
-            //     So HIGHS_PRODUCT_CUT_DYN could not be gated on measurement
-            //     here: with presolve on, zero facets are emitted at 1e4,
-            //     1e5, 1e6 and 1e8 alike, so the threshold is unobservable.
-            //     Its 1e5 default remains justified only by the -R +
-            //     HBS_PRODUCT_PROP=1 hang it was tuned on.
-            //     Kept as a labelled negative result, not a tuning knob.
-            if (lz_mode == 2)
+            //     no in-tree re-derivation.
+            //  =3 row-carried template: protected free carrier rows
+            //     (presolve fill-in; superseded by the mapped default).
+            //  =5 removed (unmapped baseline); falls through to the default.
+            //  =6 z-persistent scaffold: MEASURED DEAD 2026-08-03; kept as a
+            //     labelled negative result, not a tuning knob.
+            if (sd.lazy_mode == 2)
               problem_.add_root_sd_cuts_kelley();
-            else if (lz_mode == 6)
+            else if (sd.lazy_mode == 6)
               problem_.setup_lazy_sd();
             else
-              problem_.setup_lazy_sd_projected(lz_mode == 3 ? 3 : 4);
-            // Root intersection cuts synergize with SD in principle, but
-            // they also fill the pool and dominate the runtime on this
-            // family -- keep them OFF by default so the SD separator is
-            // measured in isolation; HBS_LAZY_SD_ROOTCUTS=1 re-enables.
-            const char* rc = std::getenv("HBS_LAZY_SD_ROOTCUTS");
-            lazy_sd_root_cuts_ = rc && std::atoi(rc) != 0;
+              problem_.setup_lazy_sd_projected(sd.lazy_mode == 3 ? 3 : 4);
+            // Root intersection cuts stay OFF by default so the SD separator
+            // is measured in isolation; HBS_LAZY_SD_ROOTCUTS=1 re-enables.
+            // (rationale: docs/sd_lazy_modes.md)
+            lazy_sd_root_cuts_ = ::highs::bilevel::util::hbs_env_on(
+                "HBS_LAZY_SD_ROOTCUTS", false);
           }
 
-        // One line covering BOTH cut paths above: the max-lambda OBBT LPs
+        // One line covering BOTH cut paths above: max-lambda OBBT LPs
         // avoided because derive_and_apply_lambda_bounds() already had a
-        // closed-form bound for the row. Reported here rather than inside the
-        // -R branch because the skip also fires in the lazy-SD path
-        // (setup_lazy_sd_projected's link_u_ub), which is the DEFAULT -- so
-        // reporting only under -R hid it on the common configuration.
+        // closed-form bound.  Reported here so the DEFAULT lazy-SD path
+        // shows it too, not just -R.
         if (problem_.lambda_obbt_skipped() > 0)
           std::cout << "Skipped " << (long long) problem_.lambda_obbt_skipped()
                     << " max-lambda OBBT LPs of "
@@ -387,26 +348,28 @@ namespace highs::bilevel
 
         // Slater dual bounds + initial VIs / lazy-SD / auto-SD-probe setup
         // (whichever of the branches above ran).
-        stamp_phase("cut setup");
+        stamp_phase(prep_phases, "cut setup");
 
-        // Family-structural strategy-value root cuts (tree/forest
-        // consensus interdiction, the bound-tied-at-0 family): strict
-        // structural detection, then a Kelley closure of linear minorants
-        // of the follower value function -- valid at every bilevel-feasible
-        // point.  No-op on non-matching instances.  HBS_STRATCUTS=0
-        // disables.
+        // Strategy-value root cuts: strict structural detection (consensus
+        // interdiction), then a Kelley closure of value-function minorants
+        // -- valid at every bilevel-feasible point.  No-op on non-matching
+        // instances; HBS_STRATCUTS=0 disables.
         {
-          const char* sc = std::getenv("HBS_STRATCUTS");
-          if (!sc || std::atoi(sc) != 0)
-            strategy_root_cuts_ =
-              problem_.add_strategy_value_root_cuts(options.time_limit(),
-                                                     options.threads());
+          if (::highs::bilevel::util::hbs_env_on("HBS_STRATCUTS", true))
+            problem_.add_strategy_value_root_cuts(options.time_limit(),
+                                                  options.threads());
         }
         // Kelley closure with real LP solves, capped at
         // min(30, max(5, 0.1*TL)) seconds -- the largest single uncounted
         // block before this timing existed.
-        stamp_phase("strategy-value root cuts");
+        stamp_phase(prep_phases, "strategy-value root cuts");
+      }
 
+      // Phase 3: root-heuristic (PADM / greedy / rounding) wiring.
+      void
+      setup_heuristics(const Options& options,
+                       std::vector<std::pair<std::string, Real>>& prep_phases)
+      {
         // Root heuristics (PADM, greedy, LP-point rounding): run after
         // root-node evaluation via the HiGHS user-solution callback,
         // warm-started from the root LP point; the manager injects the best
@@ -426,36 +389,10 @@ namespace highs::bilevel
           padm_opts.node_min_depth  = options.padm_node_min_depth();
           problem_.setup_root_heuristics(padm_opts);
         }
-        stamp_phase("heuristic setup");
-
-        // Publish the collected preparation times onto the B&B model (the
-        // total is re-measured from time_start_ so the report figure also
-        // covers whatever fell between the stamps).
-        const Real prep_total =
-          problem_.construction_time() +
-          Real(std::chrono::duration<double>(std::chrono::system_clock::now()
-                                             - time_start_).count());
-        problem_.publish_prep_time(prep_total, std::move(prep_phases));
-
-        run_native_bnb(options, prep_total);
-
-        time_end_    = std::chrono::system_clock::now();
-        total_time_  = time_end_ - time_start_;
-        solution_time_ = total_time_;
+        stamp_phase(prep_phases, "heuristic setup");
       }
 
-      // ---- Result accessors (embedding API) ----
-
-      StatusCode status_code()         const { return status_; }
-      Real        incumbent()           const { return incumbent_; }
-      Real        best_bound()          const { return best_bound_; }
-      Count       nodes_explored()      const { return nodes_explored_; }
-      Count       strategy_root_cuts()  const { return strategy_root_cuts_; }
-      TimeDuration total_time()        const { return total_time_; }
-      TimeDuration solution_time()     const { return solution_time_; }
-      const RealVector& solution()     const { return best_solution_; }
-      Problem& problem()                      { return problem_; }
-      const Problem& problem()          const { return problem_; }
+    public:
 
       static std::string exit_msg(StatusCode code)
       {
@@ -504,8 +441,7 @@ namespace highs::bilevel
                  + ", node: " + (node ? "on" : "off") + ")";
         };
         auto env_on = [](const char* n, bool def) {
-          const char* v = std::getenv(n);
-          return v ? std::atoi(v) != 0 : def;
+          return ::highs::bilevel::util::hbs_env_on(n, def);
         };
         const char* branching =
             options.branching_rule() == 1   ? "pseudocost"
@@ -527,18 +463,11 @@ namespace highs::bilevel
         std::cout << "Search\n";
         row("Threads", std::to_string((long long)options.threads()));
         row("Branching", branching);
-        // Mirrors HighsMipSolverData::restartAllowed(): for a pure-pair
-        // model the MIP core suppresses ALL restarts, whatever the pair
-        // branching rule -- a rebuild re-solves the root from a fresh
-        // basis, discarding the incremental basis lineage every pair rule
-        // depends on (measured on interKP-500-100-1-2 -R: value-based
-        // rules 408 nodes -> timeout with any rebuild; pseudocost rules
-        // an order of magnitude in nodes PER rebuild). The hedge, because
-        // this banner prints before the instance even loads and the banner
-        // must not lie (see the lazy-SD banner note above): HBS_SD_EXACT
-        // (default on), when its certificate fires, BINARIZES the leader
-        // and drops the pairs -- the core model then has integer columns
-        // and restarts run stock even though the relaxation was LP-LP.
+        // Mirrors HighsMipSolverData::restartAllowed(): pure-pair models
+        // suppress ALL restarts (a rebuild discards the basis lineage every
+        // pair rule depends on); if HBS_SD_EXACT's certificate fires it
+        // binarizes the leader and drops the pairs, so restarts run stock.
+        // (measurements: docs/restart_policy.md)
         if (relaxation == RelaxationMode::LP_LP)
           row("Restarts", "off (pure-pair; stock if SD-exact binarizes)");
 
@@ -550,17 +479,13 @@ namespace highs::bilevel
                       + "  freq 1"
                 : "off");
         // -R and the lazy SD separator are MUTUALLY EXCLUSIVE branches in
-        // solve(): with -R no SD template is installed, so HighsSdProjectedCuts
-        // (all three slicing channels and the OBBT refiner) never fires --
-        // verified by a -R run emitting zero sd-proj/sd-remap lines.  This
-        // banner used to read HBS_LAZY_SD alone and printed
-        // "Strong duality on (root: off, node: on)" on every -R run, which is
-        // simply false: it is the env state, not what runs.  The banner is
-        // printed before the branch is chosen, so it cannot observe the
-        // outcome -- it has to reproduce the same precedence here.
-        const bool vis_on = options.add_initial_vis();
-        const bool sd_env = env_on("HBS_LAZY_SD", true);
-        const bool sd_on  = sd_env && !vis_on;   // -R supersedes the lazy path
+        // solve().  The banner prints before the branch is chosen, so it
+        // shares solve()'s precedence via resolve_sd_precedence rather than
+        // echoing the env state.  (history: docs/solver_options.md)
+        const SdPrecedence sd = resolve_sd_precedence(options);
+        const bool vis_on = sd.vis_on;
+        const bool sd_env = sd.lazy_env_on;
+        const bool sd_on  = sd.lazy_active;      // -R supersedes the lazy path
         row("Strong duality",
             !sd_env  ? "off"
             : vis_on ? "off (superseded by -R's static block)"
@@ -572,11 +497,9 @@ namespace highs::bilevel
             : sd_on    ? "on (inter-fire fingerprint only)"
             : vis_on   ? "on (no-op: -R supersedes the lazy SD path)"
                        : "on (no-op: HBS_LAZY_SD off)");
-        // HBS_SD_EXACT outranks BOTH of the above where its certificate holds:
-        // solve() skips -R entirely and prints a line saying so. Whether it
-        // fires is a per-instance structural question decided after this
-        // banner, so name the precedence rather than implying the block below
-        // is what will run.
+        // HBS_SD_EXACT outranks BOTH of the above where its certificate
+        // holds.  Certification is per-instance and decided after this
+        // banner, so name the precedence rather than the outcome.
         row("SD exact row",
             env_on("HBS_SD_EXACT", true)
                 ? (vis_on ? "on (if certified: supersedes -R, binarize leader,"
@@ -710,8 +633,7 @@ namespace highs::bilevel
         const bool solves_as_mip = problem_.model_is_mip();
 
         // -t bounds TOTAL wall clock: the B&B gets whatever preparation left
-        // over.  (Before 2026-08 the full -t went to the B&B and prep time
-        // came on top, so time-limited runs overshot by the prep cost.)
+        // over.  (history: docs/solver_options.md)
         const Real bnb_budget =
           std::max(Real(0), options.time_limit() - prep_total);
         // The heuristic wall caps must measure against the SAME reduced
@@ -735,7 +657,6 @@ namespace highs::bilevel
             incumbent_     = problem_.mip_obj_val();
             best_bound_    = problem_.mip_dual_bound();
             nodes_explored_ = Count(problem_.mip_node_count());
-            best_solution_ = problem_.mip_solution();
             break;
           case MIPSolverExitCode::INFEASIBLE:
           case MIPSolverExitCode::INFEASIBLE_OR_UNBOUNDED:
@@ -748,8 +669,6 @@ namespace highs::bilevel
             incumbent_  = problem_.mip_obj_val();
             best_bound_ = problem_.mip_dual_bound();
             nodes_explored_ = Count(problem_.mip_node_count());
-            if (incumbent_ < inf)
-              best_solution_ = problem_.mip_solution();
             break;
           default:
             status_ = StatusCode::NUMERIC;
@@ -803,22 +722,15 @@ namespace highs::bilevel
       // ---- Data ----
       Problem&      problem_;
       StatusCode   status_;
-      // Auto-SD probe fired: force root intersection-cut separation on.
-      // Set only by HBS_LAZY_SD_ROOTCUTS. Was also set by the removed
-      // HBS_AUTO_R probe, which is why it used to be called auto_root_cuts_.
+      // Force root intersection-cut separation on; set only by
+      // HBS_LAZY_SD_ROOTCUTS.
       bool          lazy_sd_root_cuts_ = false;
-      // Strategy-value root cuts added to the model before the B&B
-      // (bilevel-side; not part of the MIP separator statistics).
-      Count         strategy_root_cuts_ = 0;
       Real          incumbent_;
       Real          best_bound_;
       Count         nodes_explored_;
-      RealVector   best_solution_;
 
       TimePoint    time_start_;
-      TimePoint    time_end_;
-      TimeDuration total_time_;
-      TimeDuration solution_time_;
+      TimePoint    phase_start_;  //< rolling start of the current prep phase
 
     }; // class HiGHSBilevelSolver
 

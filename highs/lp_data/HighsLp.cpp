@@ -219,7 +219,6 @@ void HighsLp::clear() {
   this->row_names_.clear();
 
   this->integrality_.clear();
-  this->seeded_cuts_.clear();
   this->bilevel_.clear();
 
   this->col_hash_.clear();

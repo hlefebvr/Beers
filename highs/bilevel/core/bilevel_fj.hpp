@@ -7,29 +7,20 @@
 ///         2023): variables are sampled from violated constraints and their
 ///         exact 1-D weighted-violation minimizer is evaluated fresh over
 ///         the breakpoint-candidate set -- correct for the CONCAVE min(a,b)
-///         complementarity violation terms (FJ's convex early-stop is not),
-///         and it survives dense KKT matrices where push-based score
-///         maintenance collapses.  GLS weight bumps + an uphill kick escape
-///         local minima; a soft objective-cutoff row armed at the incumbent
-///         provides improvement pressure; restarts from every feasible
-///         polish walk tie plateaus.
+///         complementarity violation terms (FJ's convex early-stop is not).
 ///
-///         FJ itself never fixes pair sides: it moves a continuous point
-///         whose min(a,b) terms pressure one side of each pair toward zero,
-///         and hands near-complementary points to the rounding polisher
-///         (argmin side decode + LP(sigma) solve).  Any feasible polish
-///         below the cutoff is automatically a strict global improvement.
-///
-///         Decision experiment (offline prototype, 2026-07-15): finds exact
-///         optima where root rounding fails (interdiction55-10), feasible
-///         incumbents on tree/rndgraph, plateau-walk improvements; sparse
-///         families only.
+///         FJ itself never fixes pair sides: it moves a continuous point and
+///         hands near-complementary points to the rounding polisher (argmin
+///         side decode + LP(sigma) solve).  Any feasible polish below the
+///         cutoff is automatically a strict global improvement.
+///         (design rationale + decision experiment: docs/heuristics.md)
 // -----------------------------------------------------------------------------
 
 #ifndef HIGHS_BILEVEL_BILEVEL_FJ_CCT
 #define HIGHS_BILEVEL_BILEVEL_FJ_CCT 1
 
 #include <algorithm>
+#include <cassert>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -44,6 +35,7 @@
 #include <Highs.h>
 
 #include <bilevel/core/bilevel_rounding.hpp>
+#include <bilevel/data/env_flag.hpp>
 #include "bilevel/core/det_effort.hpp"
 
 namespace highs::bilevel
@@ -236,7 +228,13 @@ namespace highs::bilevel
             {
               apply(best_j, best_t);
               ++n_moves_;
-              return pair_violation_count() == 0;
+              // viol_cpairs_/viol_rpairs_ track exactly the
+              // pair_violation_count() predicate incrementally (same
+              // kFeasTol test, maintained in apply()); the O(#pairs) fresh
+              // scan here was the dominant per-step cost of the hot loop.
+              assert((viol_cpairs_.size() == 0 && viol_rpairs_.size() == 0) ==
+                     (pair_violation_count() == 0));
+              return viol_cpairs_.size() == 0 && viol_rpairs_.size() == 0;
             }
           ++n_minima_;
           bump_weights();
@@ -244,6 +242,10 @@ namespace highs::bilevel
           return false;
         }
 
+#ifndef NDEBUG
+        // Assert-only oracle for the incremental viol_cpairs_/viol_rpairs_
+        // tracking (see step()); the O(#pairs) fresh scan is exactly what
+        // the incremental sets replaced in the hot loop.
         int pair_violation_count() const
         {
           int n = 0;
@@ -255,6 +257,7 @@ namespace highs::bilevel
               ++n;
           return n;
         }
+#endif
 
       private:
         static Real pos(Real v) { return v > 0 ? v : 0; }
@@ -294,11 +297,18 @@ namespace highs::bilevel
           const auto& rp = p_.row_pairs[k];
           return std::min(pos(row_slack(rp.first)), pos(x_[rp.second]));
         }
+        // Objective value at the current point, maintained INCREMENTALLY by
+        // apply() (rank-1 update, mirroring act_): the fresh O(|obj support|)
+        // summation ran inside every best_jump/local_f cutoff term.
         Real cutoff_val() const
         {
+#ifndef NDEBUG
           Real v = p_.obj_offset;
           for (int j : obj_support_) v += p_.obj[j] * x_[j];
-          return v;
+          assert(std::fabs(v - obj_val_)
+                 <= Real(1e-6) * std::max(Real(1), std::fabs(v)));
+#endif
+          return obj_val_;
         }
         Real cutoff_viol() const
         {
@@ -316,6 +326,8 @@ namespace highs::bilevel
               for (int e = p_.cstart[j]; e < p_.cstart[j + 1]; ++e)
                 act_[p_.cindex[e]] += p_.cvalue[e] * xj;
             }
+          obj_val_ = p_.obj_offset;
+          for (int j : obj_support_) obj_val_ += p_.obj[j] * x_[j];
           refresh_violated();
         }
 
@@ -334,8 +346,15 @@ namespace highs::bilevel
 
         void collect_candidates(int sample_constraints, int max_candidates)
         {
+          // seen_ is only ever set for entries pushed into cand_ (add_var),
+          // so resetting exactly the previous candidate set -- capped at
+          // max_candidates, ~25 -- replaces the O(num_col) assign that ran
+          // every step.
+          if (seen_.size() != size_t(p_.num_col))
+            seen_.assign(p_.num_col, 0);
+          else
+            for (int j : cand_) seen_[j] = 0;
           cand_.clear();
-          seen_.assign(p_.num_col, 0);
           const size_t nv =
             viol_rows_.size() + viol_cpairs_.size() + viol_rpairs_.size()
             + (cutoff_viol() > kFeasTol ? 1 : 0);
@@ -384,10 +403,8 @@ namespace highs::bilevel
         // events (negative deltas from the concave min(a,b) pair terms are
         // fine -- the sweep tracks values, not convexity), the sorted
         // events are walked once accumulating the value, and the minimum
-        // over all kinks/bounds is exact.  O(E log E) per jump with
-        // E = O(col nnz + pairs of j), against O(E^2) for evaluating every
-        // candidate from scratch -- this is what makes dense KKT columns
-        // affordable, and the old 64-candidate subsample cap is gone.
+        // over all kinks/bounds is exact.  O(E log E) per jump, which is
+        // what makes dense KKT columns affordable.
         //
         // best_t is the best NON-current value (usable as an uphill kick),
         // gain relative to the current value decides improvement.
@@ -659,6 +676,7 @@ namespace highs::bilevel
         {
           const Real dt = t - x_[j];
           x_[j] = t;
+          obj_val_ += p_.obj[j] * dt;   // see cutoff_val()
           for (int e = p_.cstart[j]; e < p_.cstart[j + 1]; ++e)
             {
               const int i = p_.cindex[e];
@@ -707,6 +725,7 @@ namespace highs::bilevel
         std::vector<Real> x_, act_, w_row_, w_cpair_, w_rpair_;
         std::vector<Real> bump_cpair_, bump_rpair_;  // cumulative, never reset
         Real cutoff_ub_, w_cutoff_;
+        Real obj_val_ = 0;   // incremental objective (see cutoff_val())
         ViolSet viol_rows_, viol_cpairs_, viol_rpairs_;
         std::vector<int> cand_, obj_support_;
         std::vector<char> seen_, dual_in_own_row_;
@@ -759,12 +778,10 @@ namespace highs::bilevel
             PublishFn publish = {}, SnapshotFn snapshot = {})
         {
           const auto t0 = std::chrono::steady_clock::now();
-          // Deterministic clock for the burst.  FJ is NOT LP-bound: its inner
-          // loop is combinatorial (engine.step), and it additionally triggers
-          // LP polishes through `polisher`.  So its work model has two terms,
-          // each converted to seconds at its own calibrated rate.  Wall clock
-          // here would let machine speed decide how many steps and polishes
-          // happen, which changes what FJ returns and hence the tree.
+          // Deterministic clock for the burst: FJ is NOT LP-bound, so its
+          // work model has two terms (engine steps + polish LP ticks), each
+          // converted to seconds at its own calibrated rate.
+          // (rationale: docs/determinism.md)
           long long fj_steps = 0;
           const double polish_ticks0 =
             det_effort() ? polisher.polish_ticks() : 0.0;
@@ -777,7 +794,7 @@ namespace highs::bilevel
               std::chrono::steady_clock::now() - t0).count();
           };
 
-          const bool check = std::getenv("HBS_FJ_CHECK") != nullptr;
+          const bool check = ::highs::bilevel::util::hbs_env_on("HBS_FJ_CHECK", false);
           Real best = incumbent_obj;
           bool found = false;
           if (!seed.empty())
@@ -802,9 +819,9 @@ namespace highs::bilevel
           // HBS_FJ_SEED shifts the walk-RNG base seed: replicate studies
           // need independent trajectories, and FJ outcomes are otherwise
           // only perturbed by wall-clock jitter
-          unsigned rng_seed = 42;
-          if (const char* s = std::getenv("HBS_FJ_SEED"))
-            rng_seed += unsigned(std::atoi(s)) * 1000003u;
+          unsigned rng_seed =
+            42 + unsigned(::highs::bilevel::util::hbs_env_int("HBS_FJ_SEED", 0))
+                   * 1000003u;
           long bus_seen = 0;
           long long minima = 0, check_fails = 0;
           while (elapsed() < time_cap)
@@ -915,7 +932,7 @@ namespace highs::bilevel
           if (check_fails > 0)
             std::fprintf(stderr, "[fj-check] %lld sweep mismatches!\n",
                          check_fails);
-          if (std::getenv("HBS_FJ_DEBUG"))
+          if (::highs::bilevel::util::hbs_env_on("HBS_FJ_DEBUG", false))
             std::fprintf(stderr,
               "[fj-dbg] moves=%lld (%.0f/s) minima=%lld triggers=%lld "
               "polish=%lld/%lld sigmas=%zu restarts=%u secs=%.2f\n",
@@ -936,10 +953,6 @@ namespace highs::bilevel
         { return bumps_cpair_; }
         const std::vector<Real>& bump_counts_rpair() const
         { return bumps_rpair_; }
-        long long moves() const { return moves_; }
-        long long triggers() const { return triggers_; }
-        long long polish_tries() const { return polish_tries_; }
-        long long polish_feas() const { return polish_feas_; }
 
       private:
         FjProblem problem_;

@@ -65,19 +65,30 @@ namespace highs::bilevel
         auto knap_combine = [B](std::vector<Cell>& cur,
                                 const std::vector<Cell>& add)
         {
+          // Argmin first on the VALUES (same scan order and strict 1e-12
+          // improvement as before, so ties break identically), then build
+          // each region list once -- the old form deep-copied the
+          // vector-of-vectors on every improving (j, jc) pair.
           std::vector<Cell> nxt(B + 1);
+          std::vector<int> best_jc(B + 1, -1);   // -1: keep the empty cell
           for (int j = 0; j <= B; ++j)
             for (int jc = 0; jc <= j; ++jc)
               {
                 const Real v = cur[j - jc].val + add[jc].val;
                 if (v > nxt[j].val + Real(1e-12))
                   {
-                    nxt[j].val  = v;
-                    nxt[j].regs = cur[j - jc].regs;
-                    nxt[j].regs.insert(nxt[j].regs.end(),
-                                       add[jc].regs.begin(),
-                                       add[jc].regs.end());
+                    nxt[j].val = v;
+                    best_jc[j] = jc;
                   }
+              }
+          for (int j = 0; j <= B; ++j)
+            if (best_jc[j] >= 0)
+              {
+                const int jc = best_jc[j];
+                nxt[j].regs = cur[j - jc].regs;
+                nxt[j].regs.insert(nxt[j].regs.end(),
+                                   add[jc].regs.begin(),
+                                   add[jc].regs.end());
               }
           cur = std::move(nxt);
         };
@@ -218,10 +229,7 @@ namespace highs::bilevel
       // Each region gives an INDEPENDENTLY valid minorant (shielding R is one
       // feasible follower strategy costing cut(R) <= budget gates), so the
       // Kelley loop adds every violated one (order-independent closure).
-      // This replaces a per-round HiGHS MIP whose cost was fixed per-run()
-      // overhead, not search; the enumerated closure is deterministic and
-      // dominates the MIP's greedy bound (it also covers non-connected regions
-      // the MIP found but a connected-only enumeration would miss).
+      // (why this replaced the per-round HiGHS MIP: docs/sd_capacity_bound.md)
       // -----------------------------------------------------------------
       inline std::vector<std::vector<int>>
       build_cyclic_candidates(const Consensus& S)

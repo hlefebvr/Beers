@@ -2,7 +2,7 @@
 /*                                                                       */
 /*    This file is part of the HiGHS linear optimization suite           */
 /*                                                                       */
-/*    Available Hias open-source under the MIT License                     */
+/*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 #ifndef HIGHS_MIP_WORKER_H_
@@ -163,10 +163,6 @@ class HighsMipWorker {
 
   void setHeurTerminationStatus(HighsModelStatus status) {
     heur_stats.termination_status_ = status;
-  }
-
-  HighsModelStatus getHeurTerminationStatus() const {
-    return heur_stats.termination_status_;
   }
 
   bool terminatorTerminated() const {

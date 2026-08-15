@@ -371,6 +371,10 @@ class HighsDomain {
   // Row literals cannot be represented in the column-literal conflict
   // machinery, so conflict analysis is skipped when one is present.
   bool stackHasRowChange() const {
+    // Row changes only arise from row-pair branching; without registered
+    // row pairs the answer is always false -- skip the O(stack) walk that
+    // would otherwise run on every conflict-analysis call on plain MIPs.
+    if (mipsolver->model_->bilevel_.row_pairs.empty()) return false;
     for (const HighsDomainChange& c : domchgstack_)
       if (c.isRow) return true;
     return false;
@@ -597,11 +601,7 @@ class HighsDomain {
   // Callers that build conflicts/cuts from the domain must skip them: the
   // column-literal conflict machinery and dual proofs cannot represent a
   // node-local row-bound tightening, so the derived cut would be invalid.
-  bool hasRowChangeOnStack() const {
-    for (const HighsDomainChange& c : domchgstack_)
-      if (c.isRow) return true;
-    return false;
-  }
+  bool hasRowChangeOnStack() const { return stackHasRowChange(); }
 
   void addCutpool(HighsCutPool& cutpool);
 
@@ -634,12 +634,20 @@ class HighsDomain {
       changedcolsflags_[i] = mipsolver->isColIntegral(i) ? 1 : 2;
 
     // Protect complementarity pair columns: their branching bounds (fixing s_i or
-    // λ_i to 0) are decisions on continuous variables that must reach the LP solver.
-    for (const auto& pair : mipsolver->model_->bilevel_.pairs) {
-      if (changedcolsflags_[pair.first] == 2) changedcolsflags_[pair.first] = 1;
-      if (changedcolsflags_[pair.second] == 2) changedcolsflags_[pair.second] = 1;
+    // λ_i to 0) are decisions on continuous variables that must reach the LP
+    // solver.  Membership is read from the signature-checked pair adjacency
+    // (O(#changedcols) instead of O(#pairs) per flush -- 1.43M pairs on
+    // supportcase19); complEnsureAdjacency rebuilds it on any pair remap.
+    if (!mipsolver->model_->bilevel_.pairs.empty()) {
+      complEnsureAdjacency();
+      const ComplPairAdjacency& adj = *complAdj_;
+      for (HighsInt i : changedcols_)
+        if (changedcolsflags_[i] == 2 && i < adj.num_col &&
+            adj.colStart[i + 1] > adj.colStart[i])
+          changedcolsflags_[i] = 1;
     }
-    // Likewise protect the dual column of each row-based complementarity pair.
+    // Likewise protect the dual column of each row-based complementarity pair
+    // (their count is tiny, so the direct loop stays).
     for (const auto& pair : mipsolver->model_->bilevel_.row_pairs) {
       if (changedcolsflags_[pair.second] == 2) changedcolsflags_[pair.second] = 1;
     }

@@ -27,6 +27,7 @@
 #include "parallel/HighsParallel.h"
 #include "simplex/HEkk.h"
 #include "simplex/HSimplex.h"
+#include "util/HighsNodeProfile.h"
 
 // Single method to solve an LP with the simplex method. Solves the
 // scaled LP then analyses the unscaled solution. If it doesn't satisfy
@@ -198,9 +199,6 @@ inline HighsStatus solveLpSimplex(HighsLpSolverObject& solver_object) {
   // NLA pointers, since they may have moved if the LP has been
   // modified
   // Wrapper split profiling (HBS_NODE_PROFILE): moveLp / copyout / moveback.
-  extern double hekk_wrap_movelp_global, hekk_wrap_copyout_global,
-      hekk_wrap_moveback_global;
-  extern int64_t hekk_wrap_calls_global;
   static const bool _wrap_prof = std::getenv("HBS_NODE_PROFILE") != nullptr;
   auto _wrap_now = [] {
     return std::chrono::duration<double>(
@@ -210,8 +208,8 @@ inline HighsStatus solveLpSimplex(HighsLpSolverObject& solver_object) {
   double _wrap_t = _wrap_prof ? _wrap_now() : 0.0;
   ekk_instance.moveLp(solver_object);
   if (_wrap_prof) {
-    hekk_wrap_movelp_global += _wrap_now() - _wrap_t;
-    hekk_wrap_calls_global++;
+    nodeProfile().hekk_wrap_movelp += _wrap_now() - _wrap_t;
+    nodeProfile().hekk_wrap_calls++;
   }
   if (!status.has_basis) {
     // There is no simplex basis, so use any HiGHS basis
@@ -512,7 +510,7 @@ inline HighsStatus solveLpSimplex(HighsLpSolverObject& solver_object) {
     const double _wrap_tc = _wrap_prof ? _wrap_now() : 0.0;
     solution = ekk_instance.getSolution();
     basis = ekk_instance.getHighsBasis(ekk_lp);
-    if (_wrap_prof) hekk_wrap_copyout_global += _wrap_now() - _wrap_tc;
+    if (_wrap_prof) nodeProfile().hekk_wrap_copyout += _wrap_now() - _wrap_tc;
     assert(basis.valid);
     highs_info.basis_validity = kBasisValidityValid;
   }
@@ -520,7 +518,7 @@ inline HighsStatus solveLpSimplex(HighsLpSolverObject& solver_object) {
   const double _wrap_tm = _wrap_prof ? _wrap_now() : 0.0;
   incumbent_lp = std::move(ekk_lp);
   incumbent_lp.is_moved_ = false;
-  if (_wrap_prof) hekk_wrap_moveback_global += _wrap_now() - _wrap_tm;
+  if (_wrap_prof) nodeProfile().hekk_wrap_moveback += _wrap_now() - _wrap_tm;
   ekk_instance.setNlaPointersForLpAndScale(incumbent_lp);
   if (return_status == HighsStatus::kError) {
     // Error return, so make sure that the unscaled and scaled model

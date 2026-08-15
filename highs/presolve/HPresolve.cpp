@@ -11,6 +11,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <unordered_map>
 
@@ -163,6 +164,13 @@ bool HPresolve::okSetInput(HighsLp& model_, const HighsOptions& options_,
   model = &model_;
   options = &options_;
   this->timer = timer;
+
+  // Presolve rewrites a_matrix_.value_ in place; a scale-space value cache
+  // copied in with the model would afterwards describe the PRE-reduction
+  // matrix, and applyScale would swap the stale array back in whenever a
+  // reduction preserves the nonzero count.  Invalidate up front.
+  model->scale_space_value_cache_valid_ = false;
+  model->scale_space_value_cache_.clear();
 
   if (!okResize(colLowerSource, model->num_col_, HighsInt{-1})) return false;
   if (!okResize(colUpperSource, model->num_col_, HighsInt{-1})) return false;
@@ -368,16 +376,10 @@ bool HPresolve::isImpliedFree(HighsInt col) const {
 // reported redundant on the strength of a recorded implied bound; only a
 // genuinely infinite hard bound counts.
 //
-// KEEP THIS GUARD EXPLICIT.  Today it is equivalent to the plain predicates,
-// because changeImplColLower/changeImplColUpper refuse to record anything for
-// a member, so implColLower/implColUpper stay at -+inf and isLower/
-// isUpperImplied already reduce to the infinite-hard-bound test.  That
-// equivalence is a consequence of the blanket recording block, not of
-// anything modifyImpliedRowDualBound does: the moment a future change lets a
-// member carry an implied bound (as HBS_MEMBER_IMPLBOUNDS did, removed after
-// measuring), the plain predicates would silently license an unsound dual
-// reduction here.  The exclusion is the soundness statement; the blanket
-// block is merely why it currently costs nothing.
+// KEEP THIS GUARD EXPLICIT even though it is currently equivalent to the
+// plain predicates (changeImplColLower/Upper refuse to record for members):
+// the exclusion is the soundness statement; the recording block is merely
+// why it costs nothing today.  (rationale + measurements: docs/misc.md)
 bool HPresolve::isLowerImpliedForDual(HighsInt col) const {
   if (hasComplementarity() && isComplMember(col))
     return model->col_lower_[col] == -kHighsInf;
@@ -858,18 +860,10 @@ bool HPresolve::checkUpdateColImpliedBounds(HighsInt row, double* rowLower,
   // the same reason when complementarity is enforced by branching rather than
   // by the LP: isImpliedEquationAt{Lower,Upper} read implRowDual{Lower,Upper}
   // and conclude from complementary slackness of the RELAXATION that the row
-  // is tight, which need not hold at the true optimum.
-  //
-  // This is the LARGER of the two sites: the substituted side flows into
-  // updateColImpliedBounds -> changeImplCol{Upper,Lower} -> implCol{Upper,
-  // Lower}, and prepareProbing promotes those to HARD column bounds with no
-  // complementarity guard (changeImplCol* only skips complementarity MEMBER
-  // columns, so every other column is exposed).  Measured on co-100_0_100:
-  // ~2.5M implied-column tightenings derived from a substituted row side, 771
-  // of them promoted to hard bounds.
-  //
-  // Gating it here leaves the honest row bounds in place; callers then derive
-  // implied column bounds only from sides the primal actually guarantees.
+  // is tight, which need not hold at the true optimum.  Gating it here leaves
+  // the honest row bounds in place; callers then derive implied column bounds
+  // only from sides the primal actually guarantees.
+  // (exposure path + measurements: docs/misc.md)
   const bool dual_implied_ok = !hasComplementarity();
   double myRowLower = (dual_implied_ok && isImpliedEquationAtUpper(row))
                           ? model->row_upper_[row]
@@ -1047,12 +1041,18 @@ HighsInt HPresolve::findNonzero(HighsInt row, HighsInt col) {
   return -1;
 }
 
-void HPresolve::shrinkProblem(HighsPostsolveStack& postsolve_stack) {
+HPresolve::Result HPresolve::shrinkProblem(
+    HighsPostsolveStack& postsolve_stack) {
   // Release resolved pairs before compressing indices, so that surviving
-  // partners of resolved pairs do not stay flagged as members.  Any entry
-  // left in complColFixValue afterwards belongs to a pair that the remap
-  // below drops anyway (its column is deleted), so the map can be cleared.
-  if (hasComplementarity()) dropResolvedComplementarityPairs();
+  // partners of resolved pairs do not stay flagged as members.  This must be
+  // the COMMITTING release, not the flags-only drop: a member can be fixed
+  // strictly positive by a generic reduction outside fastPresolveLoop (e.g.
+  // a forcing row firing during detectParallelRowsAndCols), and dropping
+  // that half-decided pair without forcing the partner to zero silently
+  // relaxes the model.  Any entry left in complColFixValue afterwards
+  // belongs to a pair whose column is deleted, so the map can be cleared.
+  if (hasComplementarity())
+    HPRESOLVE_CHECKED_CALL(releaseResolvedComplementarityPairs());
   complColFixValue.clear();
 
   HighsInt oldNumCol = model->num_col_;
@@ -1331,10 +1331,16 @@ void HPresolve::shrinkProblem(HighsPostsolveStack& postsolve_stack) {
     // Need to set the constraint matrix dimensions
     model->setMatrixDimensions();
   }
+  // The deleted-row verdicts are keyed by OLD row indices; the pairs they
+  // belonged to were released/dropped above, so clear rather than remap --
+  // stale entries would alias new rows and mis-key the "model may be
+  // relaxed" diagnostic in dropResolvedComplementarityPairs.
+  complRowDeletedResolved.clear();
   // Need to set the constraint matrix dimensions
   model->setMatrixDimensions();
   // Need to reset current number of deleted rows and columns in logging
   analysis_.resetNumDeleted();
+  return Result::kOk;
 }
 
 HPresolve::Result HPresolve::dominatedColumns(
@@ -1764,7 +1770,7 @@ HPresolve::Result HPresolve::prepareProbing(
   HighsDomain& domain = mipsolver->mipdata_->getDomain();
   HighsCliqueTable& cliquetable = mipsolver->mipdata_->cliquetable;
 
-  shrinkProblem(postsolve_stack);
+  HPRESOLVE_CHECKED_CALL(shrinkProblem(postsolve_stack));
 
   toCSC(model->a_matrix_.value_, model->a_matrix_.index_,
         model->a_matrix_.start_);
@@ -3971,23 +3977,13 @@ HPresolve::Result HPresolve::rowPresolve(HighsPostsolveStack& postsolve_stack,
   // The implied-equation conversion is a DUAL reduction: isImpliedEquationAt-
   // Lower/Upper read implRowDualLower/Upper, i.e. bounds derived from LP dual
   // feasibility, and conclude by complementary slackness of the RELAXATION
-  // that the row must be tight.  When the model carries complementarity pairs
-  // the LP relaxation is not the problem being solved -- complementarity is
-  // enforced by branching -- so "tight at every LP optimum" does not imply
-  // "tight at the true optimum", and forcing the row to an equality can cut
-  // off the solution we need.  This is exactly the class HPresolve.h documents
-  // as unsound ("dual-implied bound tightening") and that dominatedColumns
-  // (4812), dualFixing/singletonColStuffing (4982), removeDependentFreeCols
-  // and the non-equation free-column substitution (3649) already gate.  This
-  // site was missed.
-  //
-  // Gated on hasComplementarity() rather than isComplRow(row): the argument
-  // rests on the LP optimum, so it is invalid for ANY row of such a model, not
-  // only for rows that carry a pair.
-  //
-  // Measured on co-100_0_100: the conversion fires 787 times, 783 of them on
-  // rows whose dual is completely free (ub = inf); gating it preserves 1808 of
-  // 2011 complementarity pairs through presolve instead of 1128.
+  // that the row must be tight.  With complementarity pairs the LP relaxation
+  // is not the problem being solved, so forcing the row to an equality can
+  // cut off the solution we need -- the same class HPresolve.h documents as
+  // unsound ("dual-implied bound tightening").  Gated on hasComplementarity()
+  // rather than isComplRow(row): the argument rests on the LP optimum, so it
+  // is invalid for ANY row of such a model, not only rows carrying a pair.
+  // (sibling-site catalog + measurements: docs/misc.md)
   if (!isEquation(row) && !hasComplementarity()) {
     if (isImpliedEquationAtLower(row)) {
       // Convert to equality constraint (note that currently postsolve will not
@@ -6284,81 +6280,18 @@ HPresolve::Result HPresolve::fastPresolveLoop(
   return Result::kOk;
 }
 
-HPresolve::Result HPresolve::complementarityBoundTighten(
-    HighsPostsolveStack& postsolve_stack) {
-  // Accumulate this call's wall time on every return path.
-  struct ComplTimeGuard {
-    std::chrono::steady_clock::time_point t0 =
-        std::chrono::steady_clock::now();
-    ~ComplTimeGuard() {
-      hpresolve_compl_time_global +=
-          std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
-              .count();
-    }
-  } _compl_time_guard;
-  const double eps = primal_feastol;
-
-  // Complementarity bound tightening over the registered pairs, iterated to a
-  // fixpoint.  All certificates are *fresh* interval arithmetic over the
-  // current committed hard bounds -- never the stored implied bounds
-  // (implColLower/Upper), which are soft, may be stale, and are not
-  // maintained for members at all.  (The original soft-bound Phase 2 fixed
-  // the complementary side from implColLower and measurably produced
-  // spurious infeasibility; the freshly computed hard-bound certificate
-  // below is its sound replacement.)
-  //
-  // Deductions per pair (s, lam), all sound for the complementarity problem:
-  //   1. a side provably zero      -> commit it (pure primal certificate);
-  //   2. a side provably positive  -> the partner must be zero;
-  //   3. row pairs: residual provably positive (row can never bind) -> dual
-  //      is zero; residual provably zero or dual provably positive -> pin the
-  //      row active (equality), which resolves the pair.
-  // Every fixing shrinks a hard bound, which strengthens the residual bounds
-  // of the remaining pairs -- hence the fixpoint loop (this chained
-  // propagation is what an SOS-aware presolve does when it "eliminates
-  // redundant SOS constraints" wholesale).
-  //
-  // Scratch-fixpoint upgrade (spec component C2): one-level residuals over
-  // hard bounds miss every fact that needs two hops of propagation through a
-  // *member* column, because member implied bounds are never recorded (the
-  // guard in changeImplColLower/Upper) and member hard bounds only move when
-  // a pair rule commits.  The general* KKT models are the motivating class:
-  // the 'inter' rows imply finite y-upper bounds, and only with those do the
-  // dense follower rows become provably non-binding / the y-lower bounds
-  // provably positive.  So before the pair-rule fixpoint each call runs K
-  // rounds (HIGHS_COMPL_FBBT_ROUNDS, default 2, 0 = old behaviour) of plain
-  // row-based interval tightening over SCRATCH copies of the hard bounds.
-  // Soundness: scratch bounds are derived from the row system + hard bounds
-  // by interval arithmetic only, hence valid inequalities for every feasible
-  // point of the relaxation (a fortiori of the complementarity problem) --
-  // exactly the strength the pair rules need for their certificates.  They
-  // must NEVER be committed as implied or hard bounds: recording them for a
-  // member re-opens the door the changeImplCol* guard closed (downstream
-  // reductions treating a member as implied-free, substituting or fixing it
-  // and collapsing the KKT row it lives in).  The scratch arrays are local
-  // to this call and feed nothing but the certificate tests below; the
-  // deductions COMMITTED are exactly the pre-existing ones.  Staleness note:
-  // commits made inside the do/while below are not folded back into the
-  // scratch state; a scratch certificate stays valid because commits only
-  // shrink the feasible set, and fastPresolveLoop re-enters this function
-  // (recomputing scratch) while progress is being made.
-
-  // --- C2 scratch fixpoint FBBT --------------------------------------------
-  // Local (never committed) bound arrays over ALL non-deleted columns,
-  // members included, seeded from the committed hard bounds, plus per-row
-  // activity bounds from the scratch bounds.  impliedRowBounds is NOT used
-  // for this pass: it tracks committed/implied state and by design carries
-  // nothing for members.
+// --- C2 scratch fixpoint FBBT ----------------------------------------------
+// Local (never committed) bound arrays over ALL non-deleted columns,
+// members included, seeded from the committed hard bounds, plus per-row
+// activity bounds from the scratch bounds.  impliedRowBounds is NOT used
+// for this pass: it tracks committed/implied state and by design carries
+// nothing for members.
+void HPresolve::complScratchFbbt(ComplScratchBounds& scratch) {
+  // The scratch object is reused across calls (member scratch): reset the
+  // validity flag so a call that skips the pass leaves it invalid, exactly
+  // like a freshly constructed instance.
+  scratch.valid = false;
   const HighsInt fbbtRounds = complFbbtRounds();
-  bool scratchValid = false;
-  std::vector<double> scratchLb, scratchUb;
-  // Finite-part activity sums per row and the number of infinite
-  // contributors per side (standard n_inf trick, so a column whose own
-  // contribution is the only infinite one still gets a finite residual and a
-  // single infinite bound does not poison the whole row).
-  std::vector<double> scratchActLo, scratchActHi;
-  std::vector<HighsInt> scratchNInfLo, scratchNInfHi;
-
   if (fbbtRounds > 0 && !complFbbtDried) {
     // Per-call work limit: the pass visits each nonzero once per activity
     // pass (K + 1 of them) and once per tighten round (K), so huge models
@@ -6368,23 +6301,31 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
       ++complTiming.fbbtSkipped;
     } else {
       const double fbbtStart = complTiming.enabled ? complTiming.now() : 0.0;
-      scratchValid = true;
-      scratchLb = model->col_lower_;
-      scratchUb = model->col_upper_;
-      scratchActLo.resize(model->num_row_);
-      scratchActHi.resize(model->num_row_);
-      scratchNInfLo.resize(model->num_row_);
-      scratchNInfHi.resize(model->num_row_);
+      scratch.valid = true;
+      scratch.lb = model->col_lower_;
+      scratch.ub = model->col_upper_;
+      scratch.actLo.resize(model->num_row_);
+      scratch.actHi.resize(model->num_row_);
+      scratch.nInfLo.resize(model->num_row_);
+      scratch.nInfHi.resize(model->num_row_);
 
       auto computeScratchActivities = [&]() {
         for (HighsInt row = 0; row < model->num_row_; ++row) {
-          if (rowDeleted[row]) continue;
+          if (rowDeleted[row]) {
+            // Keep deleted-row entries at the values a freshly resized
+            // vector would hold (the arrays are reused across calls).
+            scratch.actLo[row] = 0.0;
+            scratch.actHi[row] = 0.0;
+            scratch.nInfLo[row] = 0;
+            scratch.nInfHi[row] = 0;
+            continue;
+          }
           double lo = 0.0, hi = 0.0;
           HighsInt nInfLo = 0, nInfHi = 0;
           for (const HighsSliceNonzero& nz : getRowVector(row)) {
             const double val = nz.value();
-            const double lb = scratchLb[nz.index()];
-            const double ub = scratchUb[nz.index()];
+            const double lb = scratch.lb[nz.index()];
+            const double ub = scratch.ub[nz.index()];
             if (val > 0) {
               if (ub == kHighsInf)
                 ++nInfHi;
@@ -6405,10 +6346,10 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
                 lo += val * ub;
             }
           }
-          scratchActLo[row] = lo;
-          scratchActHi[row] = hi;
-          scratchNInfLo[row] = nInfLo;
-          scratchNInfHi[row] = nInfHi;
+          scratch.actLo[row] = lo;
+          scratch.actHi[row] = hi;
+          scratch.nInfLo[row] = nInfLo;
+          scratch.nInfHi[row] = nInfHi;
         }
       };
 
@@ -6433,27 +6374,27 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
             double cHi, cLo;
             bool cHiInf, cLoInf;
             if (val > 0) {
-              cHiInf = scratchUb[col] == kHighsInf;
-              cHi = cHiInf ? 0.0 : val * scratchUb[col];
-              cLoInf = scratchLb[col] == -kHighsInf;
-              cLo = cLoInf ? 0.0 : val * scratchLb[col];
+              cHiInf = scratch.ub[col] == kHighsInf;
+              cHi = cHiInf ? 0.0 : val * scratch.ub[col];
+              cLoInf = scratch.lb[col] == -kHighsInf;
+              cLo = cLoInf ? 0.0 : val * scratch.lb[col];
             } else {
-              cHiInf = scratchLb[col] == -kHighsInf;
-              cHi = cHiInf ? 0.0 : val * scratchLb[col];
-              cLoInf = scratchUb[col] == kHighsInf;
-              cLo = cLoInf ? 0.0 : val * scratchUb[col];
+              cHiInf = scratch.lb[col] == -kHighsInf;
+              cHi = cHiInf ? 0.0 : val * scratch.lb[col];
+              cLoInf = scratch.ub[col] == kHighsInf;
+              cLo = cLoInf ? 0.0 : val * scratch.ub[col];
             }
             // Residual activity of the OTHER columns: finite only when no
             // other contributor is infinite.
-            const double resMax = scratchNInfHi[row] == 0
-                                      ? scratchActHi[row] - cHi
-                                  : (scratchNInfHi[row] == 1 && cHiInf)
-                                      ? scratchActHi[row]
+            const double resMax = scratch.nInfHi[row] == 0
+                                      ? scratch.actHi[row] - cHi
+                                  : (scratch.nInfHi[row] == 1 && cHiInf)
+                                      ? scratch.actHi[row]
                                       : kHighsInf;
-            const double resMin = scratchNInfLo[row] == 0
-                                      ? scratchActLo[row] - cLo
-                                  : (scratchNInfLo[row] == 1 && cLoInf)
-                                      ? scratchActLo[row]
+            const double resMin = scratch.nInfLo[row] == 0
+                                      ? scratch.actLo[row] - cLo
+                                  : (scratch.nInfLo[row] == 1 && cLoInf)
+                                      ? scratch.actLo[row]
                                       : -kHighsInf;
             if (ru != kHighsInf && resMin != -kHighsInf) {
               const double bound = (ru - resMin) / val;
@@ -6461,12 +6402,12 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
                 double newUb = bound;
                 if (model->integrality_[col] != HighsVarType::kContinuous)
                   newUb = std::floor(newUb + primal_feastol);
-                scratchUb[col] = std::min(scratchUb[col], newUb);
+                scratch.ub[col] = std::min(scratch.ub[col], newUb);
               } else {
                 double newLb = bound;
                 if (model->integrality_[col] != HighsVarType::kContinuous)
                   newLb = std::ceil(newLb - primal_feastol);
-                scratchLb[col] = std::max(scratchLb[col], newLb);
+                scratch.lb[col] = std::max(scratch.lb[col], newLb);
               }
             }
             if (rl != -kHighsInf && resMax != kHighsInf) {
@@ -6475,12 +6416,12 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
                 double newLb = bound;
                 if (model->integrality_[col] != HighsVarType::kContinuous)
                   newLb = std::ceil(newLb - primal_feastol);
-                scratchLb[col] = std::max(scratchLb[col], newLb);
+                scratch.lb[col] = std::max(scratch.lb[col], newLb);
               } else {
                 double newUb = bound;
                 if (model->integrality_[col] != HighsVarType::kContinuous)
                   newUb = std::floor(newUb + primal_feastol);
-                scratchUb[col] = std::min(scratchUb[col], newUb);
+                scratch.ub[col] = std::min(scratch.ub[col], newUb);
               }
             }
             // Crossed scratch bounds (empty box) are left as they are: they
@@ -6498,16 +6439,195 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
         complTiming.fbbt += complTiming.now() - fbbtStart;
     }
   }
+}
+
+void HPresolve::pinRowActive(HighsInt row, double bound_val, bool at_upper) {
+  if (at_upper)
+    model->row_lower_[row] = bound_val;
+  else
+    model->row_upper_[row] = bound_val;
+  // the row is an equality now: drop the inequality's dual sign claim
+  // (freeing both sides is always sound; the claim would be invalid
+  // when the pin comes from the complementarity certificate)
+  changeRowDualLower(row, -kHighsInf);
+  changeRowDualUpper(row, kHighsInf);
+  markChangedRow(row);
+  // a newly created equation must enter the equation set
+  // (reinsertEquation only handles rows that are already in it)
+  if (eqiters[row] == equations.end())
+    eqiters[row] = equations.emplace(rowsize[row], row).first;
+}
+
+// Live row scale (max abs coefficient of the row's CURRENT nonzero set),
+// needed to margin the certificates the same way HighsDomain::
+// propagateComplementarity margins its node-level row-pair certificates
+// (docs/propagation_hardening.md item 1).  Recomputed here because presolve
+// rewrites rows as it runs.  Caching per row (in the caller-owned
+// rowScaleCache) is safe within one tighten call: every fixing committed
+// there is bound-only, so a surviving row keeps its coefficients, and
+// deleted rows are skipped by the rowDeleted checks at every call site
+// before this helper is consulted.  Returns the margin
+// eps * max(1, 10 * row_scale).
+double HPresolve::complCertMargin(
+    HighsInt row, std::unordered_map<HighsInt, double>& rowScaleCache) const {
+  double scale;
+  auto it = rowScaleCache.find(row);
+  if (it != rowScaleCache.end()) {
+    scale = it->second;
+  } else {
+    double maxabsval = 0.0;
+    for (const HighsSliceNonzero& nz : getRowVector(row))
+      maxabsval = std::max(maxabsval, std::abs(nz.value()));
+    scale = std::max(1.0, maxabsval);
+    rowScaleCache.emplace(row, scale);
+  }
+  return primal_feastol * std::max(1.0, 10.0 * scale);
+}
+
+// Fresh implied bounds of a column from the rows it appears in, using only
+// committed hard bounds of the other columns (Orig variants).  When the
+// scratch pass ran, lb/ub are additionally seeded from the scratch bounds
+// (clamped with the live hard bounds, which commits made during the
+// pair-rule fixpoint may have tightened further); lbHard/ubHard carry the
+// scratch-free (pre-C2) certificate alongside, so callers can attribute a
+// firing to the scratch pass for the dry-out latch.
+//
+// NOTE on the scratch floor (`lb = max(lb, scratch.lb[col])` below): it is
+// deliberately left UNMARGINED -- a real, open gap, not an oversight.
+// scratch.lb/ub are the result of multi-round chained propagation through
+// DIFFERENT rows, a recurrence with no fixpoint and no defensible per-round
+// error bound.  Everything else in complementarityBoundTighten reads a
+// SINGLE row's activity or one-hop residual, the amplification model already
+// validated at the node level, and is margined below.
+// (measured amplification: docs/propagation_hardening.md)
+void HPresolve::complFreshImpliedBounds(
+    HighsInt col, const ComplScratchBounds& scratch,
+    std::unordered_map<HighsInt, double>& rowScaleCache, double& lb,
+    double& ub, double& lbHard, double& ubHard) {
+  lb = model->col_lower_[col];
+  ub = model->col_upper_[col];
+  if (scratch.valid) {
+    lb = std::max(lb, scratch.lb[col]);
+    ub = std::min(ub, scratch.ub[col]);
+  }
+  lbHard = model->col_lower_[col];
+  ubHard = model->col_upper_[col];
+  for (HighsInt pos = colhead[col]; pos != -1; pos = Anext[pos]) {
+    const HighsInt row = Arow[pos];
+    const double val = Avalue[pos];
+    if (rowDeleted[row]) continue;
+    const double rowLower = model->row_lower_[row];
+    const double rowUpper = model->row_upper_[row];
+    // Outward margin for this one-hop candidate: the residual sum
+    // amplifies feastol-level errors in the row's OTHER members by their
+    // coefficients (row_scale), and dividing by val amplifies again when
+    // val is small relative to them -- the textbook big-M shape the module
+    // doc's intro warns about. Same margin family as the node-level
+    // certificate (feastol * max(1, 10*row_scale)), scaled by 1/|val|
+    // because this candidate is a per-column bound rather than a row
+    // activity.
+    const double margin = complCertMargin(row, rowScaleCache) / std::fabs(val);
+    if (val > 0) {
+      if (rowLower != -kHighsInf) {
+        const double resMax =
+            impliedRowBounds.getResidualSumUpperOrig(row, col, val);
+        if (resMax < kHighsInf) {
+          const double cand = (rowLower - resMax) / val - margin;
+          lb = std::max(lb, cand);
+          lbHard = std::max(lbHard, cand);
+        }
+      }
+      if (rowUpper != kHighsInf) {
+        const double resMin =
+            impliedRowBounds.getResidualSumLowerOrig(row, col, val);
+        if (resMin > -kHighsInf) {
+          const double cand = (rowUpper - resMin) / val + margin;
+          ub = std::min(ub, cand);
+          ubHard = std::min(ubHard, cand);
+        }
+      }
+    } else {
+      if (rowUpper != kHighsInf) {
+        const double resMin =
+            impliedRowBounds.getResidualSumLowerOrig(row, col, val);
+        if (resMin > -kHighsInf) {
+          const double cand = (rowUpper - resMin) / val - margin;
+          lb = std::max(lb, cand);
+          lbHard = std::max(lbHard, cand);
+        }
+      }
+      if (rowLower != -kHighsInf) {
+        const double resMax =
+            impliedRowBounds.getResidualSumUpperOrig(row, col, val);
+        if (resMax < kHighsInf) {
+          const double cand = (rowLower - resMax) / val + margin;
+          ub = std::min(ub, cand);
+          ubHard = std::min(ubHard, cand);
+        }
+      }
+    }
+  }
+}
+
+HPresolve::Result HPresolve::complementarityBoundTighten(
+    HighsPostsolveStack& postsolve_stack) {
+  // Accumulate this call's wall time on every return path.
+  struct ComplTimeGuard {
+    std::chrono::steady_clock::time_point t0 =
+        std::chrono::steady_clock::now();
+    ~ComplTimeGuard() {
+      hpresolve_compl_time_global +=
+          std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
+              .count();
+    }
+  } _compl_time_guard;
+  const double eps = primal_feastol;
+
+  // Complementarity bound tightening over the registered pairs, iterated to a
+  // fixpoint.  All certificates are *fresh* interval arithmetic over the
+  // current committed hard bounds -- never the stored implied bounds
+  // (implColLower/Upper), which are soft, may be stale, and are not
+  // maintained for members at all.
+  //
+  // Deductions per pair (s, lam), all sound for the complementarity problem:
+  //   1. a side provably zero      -> commit it (pure primal certificate);
+  //   2. a side provably positive  -> the partner must be zero;
+  //   3. row pairs: residual provably positive (row can never bind) -> dual
+  //      is zero; residual provably zero or dual provably positive -> pin the
+  //      row active (equality), which resolves the pair.
+  // Every fixing shrinks a hard bound, which strengthens the residual bounds
+  // of the remaining pairs -- hence the fixpoint loop.
+  //
+  // Scratch-fixpoint upgrade (spec component C2): before the pair-rule
+  // fixpoint each call runs K rounds (HIGHS_COMPL_FBBT_ROUNDS, default 2,
+  // 0 = old behaviour) of plain row-based interval tightening over SCRATCH
+  // copies of the hard bounds, to see through *member* columns (whose implied
+  // bounds are never recorded).  Scratch bounds are valid inequalities for
+  // every feasible point of the relaxation -- exactly the strength the pair
+  // rules need -- but must NEVER be committed as implied or hard bounds:
+  // recording them for a member re-opens the door the changeImplCol* guard
+  // closed.  The scratch arrays are local to this call and feed nothing but
+  // the certificate tests below.  Commits made inside the do/while are not
+  // folded back into the scratch state; a scratch certificate stays valid
+  // because commits only shrink the feasible set, and fastPresolveLoop
+  // re-enters this function (recomputing scratch) while progress is made.
+  // (history + motivating instances: docs/ll_presolve_spec.md)
+
+  // --- C2 scratch fixpoint FBBT (see complScratchFbbt) ---------------------
+  // Member scratch, reused across calls to avoid the per-call allocations
+  // (complScratchFbbt rebuilds/invalidates it; same semantics as a local).
+  ComplScratchBounds& scratch = complScratch_;
+  complScratchFbbt(scratch);
 
   // Scratch activity bounds of a row (whole-row versions for the row-pair
   // tests): finite only when the pass ran and no contributor is infinite.
   auto scratchRowActLo = [&](HighsInt row) {
-    return scratchValid && scratchNInfLo[row] == 0 ? scratchActLo[row]
-                                                   : -kHighsInf;
+    return scratch.valid && scratch.nInfLo[row] == 0 ? scratch.actLo[row]
+                                                     : -kHighsInf;
   };
   auto scratchRowActHi = [&](HighsInt row) {
-    return scratchValid && scratchNInfHi[row] == 0 ? scratchActHi[row]
-                                                   : kHighsInf;
+    return scratch.valid && scratch.nInfHi[row] == 0 ? scratch.actHi[row]
+                                                     : kHighsInf;
   };
 
   // Per-fixing evidence log (HIGHS_COMPL_FBBT_LOG), original model indices.
@@ -6525,117 +6645,21 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
   // is not re-run on the remaining tighten calls of this presolve run.
   bool scratchPaid = false;
 
-  // Live row scale (max abs coefficient of the row's CURRENT, possibly
-  // shrunk, nonzero set), needed to margin the certificates below the same
-  // way HighsDomain::propagateComplementarity margins its node-level row-pair
-  // certificates (propagation_hardening.md item 1). Recomputed here rather
-  // than read from a fixed per-model array: presolve rewrites rows as it
-  // runs, so a row's scale mid-presolve can differ from what it will be at
-  // the start of the MIP solve. Cached per row for the remainder of this
-  // call: every fixing this function commits is bound-only (changeColUpper /
-  // pinning a row's OTHER side to its current value), so a row that survives
-  // the rest of this call keeps its coefficients; a row that gets deleted
-  // mid-call is skipped by the existing rowDeleted checks at every call site
-  // below before this lambda would be consulted for it.
-  std::unordered_map<HighsInt, double> rowScaleCache;
-  auto rowScale = [&](HighsInt row) -> double {
-    auto it = rowScaleCache.find(row);
-    if (it != rowScaleCache.end()) return it->second;
-    double maxabsval = 0.0;
-    for (const HighsSliceNonzero& nz : getRowVector(row))
-      maxabsval = std::max(maxabsval, std::abs(nz.value()));
-    const double scale = std::max(1.0, maxabsval);
-    rowScaleCache.emplace(row, scale);
-    return scale;
-  };
+  // Per-call cache for the scale-aware certificate margin (complCertMargin);
+  // see its definition for the live-row-scale rationale and why per-call
+  // caching is safe.  Member storage, cleared here so each call still starts
+  // from an empty cache (the per-call safety argument is unchanged).
+  std::unordered_map<HighsInt, double>& rowScaleCache = complRowScaleCache_;
+  rowScaleCache.clear();
 
-  // Fresh implied bounds of a column from the rows it appears in, using only
-  // committed hard bounds of the other columns (Orig variants).  When the
-  // scratch pass ran, lb/ub are additionally seeded from the scratch bounds
-  // (clamped with the live hard bounds, which commits made during the
-  // pair-rule fixpoint may have tightened further); lbHard/ubHard carry the
-  // scratch-free (pre-C2) certificate alongside, so callers can attribute a
-  // firing to the scratch pass for the dry-out latch.
-  //
-  // NOTE on the scratch floor (`lb = max(lb, scratchLb[col])` below): unlike
-  // the one-hop Orig candidates margined per-row just below, scratchLb/Ub can
-  // be the result of up to complFbbtRounds() rounds of chained propagation
-  // through DIFFERENT rows each round, and this module's own investigation
-  // found that recurrence has no fixpoint (successive rounds' worst-case
-  // amplification measured 1e5 -> 5e6 -> 5e11 on the case that motivated it)
-  // -- there is no derived, defensible per-round error bound to apply here,
-  // and inventing one would be exactly the kind of unverified fix this
-  // document warns against. That floor is therefore left UNMARGINED: a real,
-  // open gap, not an oversight. Everything else in this function reads a
-  // SINGLE row's activity or a single row's one-hop residual, which is the
-  // well-understood amplification model already validated at the node level,
-  // and is margined below.
+  // Fresh implied bounds of a column (complFreshImpliedBounds carries the
+  // full soundness contract, including the deliberately unmargined scratch
+  // floor): lb/ub see the scratch bounds, lbHard/ubHard carry the
+  // scratch-free (pre-C2) certificate for the dry-out latch attribution.
   auto freshImpliedBounds = [&](HighsInt col, double& lb, double& ub,
                                 double& lbHard, double& ubHard) {
-    lb = model->col_lower_[col];
-    ub = model->col_upper_[col];
-    if (scratchValid) {
-      lb = std::max(lb, scratchLb[col]);
-      ub = std::min(ub, scratchUb[col]);
-    }
-    lbHard = model->col_lower_[col];
-    ubHard = model->col_upper_[col];
-    for (HighsInt pos = colhead[col]; pos != -1; pos = Anext[pos]) {
-      const HighsInt row = Arow[pos];
-      const double val = Avalue[pos];
-      if (rowDeleted[row]) continue;
-      const double rowLower = model->row_lower_[row];
-      const double rowUpper = model->row_upper_[row];
-      // Outward margin for this one-hop candidate: the residual sum
-      // amplifies feastol-level errors in the row's OTHER members by their
-      // coefficients (row_scale), and dividing by val amplifies again when
-      // val is small relative to them -- the textbook big-M shape the module
-      // doc's intro warns about. Same margin family as the node-level
-      // certificate (feastol * max(1, 10*row_scale)), scaled by 1/|val|
-      // because this candidate is a per-column bound rather than a row
-      // activity.
-      const double margin =
-          eps * std::max(1.0, 10.0 * rowScale(row)) / std::fabs(val);
-      if (val > 0) {
-        if (rowLower != -kHighsInf) {
-          const double resMax =
-              impliedRowBounds.getResidualSumUpperOrig(row, col, val);
-          if (resMax < kHighsInf) {
-            const double cand = (rowLower - resMax) / val - margin;
-            lb = std::max(lb, cand);
-            lbHard = std::max(lbHard, cand);
-          }
-        }
-        if (rowUpper != kHighsInf) {
-          const double resMin =
-              impliedRowBounds.getResidualSumLowerOrig(row, col, val);
-          if (resMin > -kHighsInf) {
-            const double cand = (rowUpper - resMin) / val + margin;
-            ub = std::min(ub, cand);
-            ubHard = std::min(ubHard, cand);
-          }
-        }
-      } else {
-        if (rowUpper != kHighsInf) {
-          const double resMin =
-              impliedRowBounds.getResidualSumLowerOrig(row, col, val);
-          if (resMin > -kHighsInf) {
-            const double cand = (rowUpper - resMin) / val - margin;
-            lb = std::max(lb, cand);
-            lbHard = std::max(lbHard, cand);
-          }
-        }
-        if (rowLower != -kHighsInf) {
-          const double resMax =
-              impliedRowBounds.getResidualSumUpperOrig(row, col, val);
-          if (resMax < kHighsInf) {
-            const double cand = (rowLower - resMax) / val + margin;
-            ub = std::min(ub, cand);
-            ubHard = std::min(ubHard, cand);
-          }
-        }
-      }
-    }
+    complFreshImpliedBounds(col, scratch, rowScaleCache, lb, ub, lbHard,
+                            ubHard);
   };
 
   const double timeStart = complTiming.enabled ? complTiming.now() : 0.0;
@@ -6764,32 +6788,19 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
       // the tracked activity bounds (getSumUpper/Lower; live, so they see
       // commits made earlier in this fixpoint) and, when the scratch pass
       // ran, the scratch-bound activities (which see through member columns
-      // the tracked state is blind to).  With K=0 only the former apply --
-      // the old behaviour.
+      // the tracked state is blind to).  With K=0 only the former apply.
       //
-      // The TRACKED half is a plain row activity compared against a row
-      // bound -- the same shape as the node-level twin in
-      // HighsDomain::propagateComplementarity -- so it gets the same
-      // scale-aware margin (propagation_hardening.md item 1): a bare eps here
-      // chains with the column-pair deduction into excluding
-      // eps-complementary optima on big-M-coefficient rows exactly as it did
-      // at the node level, and unlike there this fixing is PERMANENT (cannot
-      // be backtracked).
-      //
-      // The SCRATCH half is deliberately left at bare `eps`, NOT given this
-      // margin (caught in review: an earlier version of this fix gave it the
-      // same margin and that was inconsistent with this function's own
-      // policy a few lines above in `freshImpliedBounds`, which explicitly
-      // declines to margin the scratch floor because `scratchActHi/Lo` are
-      // the output of up to `complFbbtRounds()` rounds of chained
-      // propagation through DIFFERENT rows -- the same recurrence the
-      // dead-ends section found has no fixpoint. `rowScale(row)`, a
-      // SINGLE row's coefficient scale, cannot bound multi-row chained
-      // error; using it here would launder that same underivable error
-      // through a margin that looks rigorous but is not. Left at bare `eps`
-      // for the same reason the scratch floor is: an honest open gap, not
-      // silently sound.
-      const double margin = eps * std::max(1.0, 10.0 * rowScale(row));
+      // The TRACKED half gets the scale-aware margin (docs/
+      // propagation_hardening.md item 1): a bare eps chains with the
+      // column-pair deduction into excluding eps-complementary optima on
+      // big-M-coefficient rows, and unlike the node-level twin this fixing
+      // is PERMANENT.  The SCRATCH half is deliberately left at bare `eps`:
+      // a SINGLE row's scale cannot bound multi-row chained error, so
+      // margining it would launder an underivable error through a margin
+      // that looks rigorous but is not -- the same honest open gap as the
+      // scratch floor in freshImpliedBounds.
+      // (review history: docs/propagation_hardening.md)
+      const double margin = complCertMargin(row, rowScaleCache);
       bool nonbinding = false;
       bool nonbindingScratch = false;
       if (pair.at_upper) {
@@ -6817,27 +6828,15 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
       // -- the release sweep drops it, or remapComplementarityPairs reports
       // a survivor as "row primal active".
       //
-      // `lb_l > eps` is a bare comparison against lam_col's OWN
-      // freshImpliedBounds output, which already carries its own margin from
-      // the fix above -- that half of this OR is hardened.
-      //
-      // The `getSumLowerOrig`/`getSumUpperOrig`/`scratchRowAct*` half is
-      // DELIBERATELY LEFT AT BARE `eps`, not given the `margin` used for
-      // nonbinding just above, even though it looks like the same shape.  It
-      // is not: nonbinding proves activity can never REACH the bound (a
-      // robust-GAP claim, where understating the best case is the risk a
-      // bigger margin protects against). This proves the opposite --
-      // activity can never be anything BUT AT the bound -- which is a
-      // near-EQUALITY claim against a value (`ru`/`rl`) the row constraint
-      // itself already upper/lower-bounds activity by. Widening this side
-      // the same way would mean requiring the estimate to clear the bound by
-      // a row-scale-amplified margin BEFORE firing, i.e. demanding activity
-      // provably OVERSHOOT its own row limit -- not analyzed carefully enough
-      // this session to be confident it is not simply vacuous on the
-      // instances that matter (a wrong guess here that turns out too weak is
-      // silent and unmeasured, exactly the failure mode this document's
-      // rules section warns about). Left as future work alongside item 1's
-      // still-open scratch-floor gap rather than shipped unverified.
+      // `lb_l > eps` compares against lam_col's OWN freshImpliedBounds
+      // output, which already carries its own margin -- that half of this OR
+      // is hardened.  The `getSum*Orig`/`scratchRowAct*` half is DELIBERATELY
+      // LEFT AT BARE `eps`: unlike nonbinding (a robust-GAP claim), this is a
+      // near-EQUALITY claim against a value the row constraint itself already
+      // bounds activity by, and widening it would demand activity provably
+      // OVERSHOOT its own row limit.  Left as future work alongside the
+      // scratch-floor gap rather than shipped unverified.
+      // (full deliberation: docs/propagation_hardening.md)
       bool pinActive = false;
       if (pair.at_upper) {
         if (lb_l > eps ||
@@ -6847,7 +6846,6 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
               scratchPaid ||
               (lbHard_l <= eps &&
                impliedRowBounds.getSumLowerOrig(row) < bv - eps);
-          model->row_lower_[row] = bv;
           pinActive = true;
         }
       } else {
@@ -6858,22 +6856,12 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
               scratchPaid ||
               (lbHard_l <= eps &&
                impliedRowBounds.getSumUpperOrig(row) > bv + eps);
-          model->row_upper_[row] = bv;
           pinActive = true;
         }
       }
       if (pinActive) {
         logFix("row-pin-active", lam_col, row);
-        // the row is an equality now: drop the inequality's dual sign claim
-        // (freeing both sides is always sound; the claim would be invalid
-        // when the pin comes from the complementarity certificate)
-        changeRowDualLower(row, -kHighsInf);
-        changeRowDualUpper(row, kHighsInf);
-        markChangedRow(row);
-        // a newly created equation must enter the equation set
-        // (reinsertEquation only handles rows that are already in it)
-        if (eqiters[row] == equations.end())
-          eqiters[row] = equations.emplace(rowsize[row], row).first;
+        pinRowActive(row, bv, pair.at_upper);
         ++numFixed;
       }
     }
@@ -6885,7 +6873,7 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
   // tighten calls of this run (measured: the dense xu KKT models pay
   // seconds across 6 calls for zero decisions).  Paying passes keep the
   // latch open, so the general*-class cascades are unaffected.
-  if (scratchValid && !scratchPaid) complFbbtDried = true;
+  if (scratch.valid && !scratchPaid) complFbbtDried = true;
 
   if (complTiming.enabled) complTiming.tighten += complTiming.now() - timeStart;
 
@@ -7061,15 +7049,10 @@ void HPresolve::dropResolvedComplementarityPairs() {
     // case that would actually relax the model.
     //
     // The three reasons are distinguished HERE because this is the only place
-    // that can tell them apart.  removeRow leaves row_lower_/row_upper_ intact
-    // (it marks the row deleted and unlinks the nonzeros), so isEquation still
-    // reads the bounds the row had when it was removed.  Once presolve has
-    // finished and the row is gone from the reduced model, that information is
-    // unrecoverable -- which is why the post-hoc check in
-    // HighsMipSolverData::remapComplementarityPairs cannot make this call and
-    // used to warn on every equality-pinned release (305 false alarms on
-    // co-100_0_100, and one on weish10/weish11 where row 16 was legitimately
-    // pinned to [1,1] and then deleted).
+    // that can tell them apart: removeRow leaves row_lower_/row_upper_ intact,
+    // so isEquation still reads the bounds the row had when it was removed;
+    // once presolve has finished that information is unrecoverable.
+    // (post-hoc-check false-alarm history: docs/misc.md)
     const bool dual_pinned = complSideFixedAtZero(lam);
     // Residual zero means the row is pinned active AT THIS PAIR'S reference
     // side: its far bound has reached the pair's side bound.  For a
@@ -7164,31 +7147,14 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
   // Pair-safe guard.  commitIntersection below may pin a complementarity
   // MEMBER at zero.  That RESOLVES the pair: releaseResolvedComplementarityPairs
   // drops it, both members lose colComplMember protection, and the generic
-  // reductions then substitute away the KKT rows they live in.
+  // reductions then substitute away the KKT rows they live in.  The deduction
+  // itself is sound (union of the two probe branches) but resolving pairs
+  // this way can be catastrophic for the search; declining a valid tightening
+  // is always sound, so the guard is safe by construction.
   //
-  // The deduction itself is sound -- it is the union of the two probe
-  // branches, and it does not cut off the optimum (verified on
-  // OR30x100-0.75_4.dat-0 and OR30x250-0.75_2.dat-50: after every restart
-  // presolve the model still admits the known optimum; no bound, row or pair
-  // is violated).  It is nevertheless catastrophic there.  With the derived
-  // lambda upper bounds in place (derive_and_apply_lambda_bounds, default on)
-  // the FIRST RESTART presolve resolves 100 of the 200 column pairs; the
-  // model goes 600 -> 400 cols / 330 -> 230 rows / 300 -> 200 pairs, and the
-  // search then makes no progress at all:
-  //   OR30x100  dual 2193 after 1.45M nodes / 300s   vs  optimal, 2441 nodes, 0.7s
-  //   OR30x250  dual  745 after  834k nodes / 300s   vs  optimal, 12288 nodes, 7.4s
-  // (the "vs" column is this guard on).  Without the lambda bounds probing
-  // resolves nothing here and the instances solve, which is why the
-  // regression only shows up together with them.  Declining a valid
-  // tightening is always sound, so the guard is safe by construction.
-  //
-  // HBS_COMPL_PROBE_PAIRSAFE:
-  //   2 (default) decline only on RESTART presolve rounds -- that is where
-  //     the damage was measured, and the root pass has already banked its
-  //     non-resolving tightenings by then;
-  //   1 decline always -- also fixes the two instances but costs
-  //     weish10.dat-100 30960 -> 74138 nodes, hence not the default;
-  //   0 old behaviour.
+  // HBS_COMPL_PROBE_PAIRSAFE: 3 (default, mechanism-based -- see below);
+  // 2 decline only on RESTART presolve rounds; 1 decline always; 0 off.
+  // (OR30/weish10 measurements + mode history: docs/presolve_paper_analysis.md)
   const int pairSafeMode = [] {
     const char* e = std::getenv("HBS_COMPL_PROBE_PAIRSAFE");
     return e ? std::atoi(e) : 3;
@@ -7198,12 +7164,10 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
       (pairSafeMode == 2 && mipsolver && mipsolver->mipdata_ &&
        mipsolver->mipdata_->numRestarts > 0);
   // Mode 3 (mechanism-based, round-independent): decline a zero pin on a
-  // member whose CURRENT upper bound is already FINITE.  Measured root cause:
-  // what hurts is not the pin's strength but that ub=0 KILLS the pair -- it is
-  // satisfied at every LP point, so it is never branched on and never yields a
-  // complementarity cut again.  A member still carrying +inf is exempt: pinning
-  // it is a genuine strengthening (weish10's single beneficial pin is exactly
-  // that case, and mode 1 loses it).
+  // member whose CURRENT upper bound is already FINITE -- what hurts is not
+  // the pin's strength but that ub=0 KILLS the pair (never branched on, never
+  // yields a complementarity cut again).  A member still carrying +inf is
+  // exempt: pinning it is a genuine strengthening.
   const bool pairSafeFinite = pairSafeMode == 3;
   HighsInt numPairSafeSkips = 0;
   // Resolving-pin levels per member column, for the pair-safe guard below:
@@ -7289,8 +7253,13 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
     ++complTiming.probes;
     ++epoch;
     touched.clear();
+    // Reset only the residual inQueue flags: every popped row clears its own
+    // flag, so the set rows are exactly those still sitting in `queue` from
+    // the previous probe's exit (unpopped tail / pair-rule enqueues).
+    // Sweeping the queue (idempotent on already-popped entries) replaces the
+    // O(num_row) full fill.
+    for (HighsInt r : queue) inQueue[r] = 0;
     queue.clear();
-    std::fill(inQueue.begin(), inQueue.end(), uint8_t{0});
     probeBudget = std::min(nzBudget, kProbeNzCap);
 
     auto setOverlay = [&](HighsInt c, double lb, double ub) {
@@ -7428,8 +7397,11 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
           enqueueRowsOfCol(c);
         }
       }
+      // Reset the residual inQueue flags (the unpopped tail left on budget
+      // exhaustion; popped rows already cleared their own flag) instead of
+      // the O(num_row) full fill.
+      for (HighsInt r : queue) inQueue[r] = 0;
       queue.clear();
-      std::fill(inQueue.begin(), inQueue.end(), uint8_t{0});
 
       // complementarity-pair rules under the overlay.  The s side is
       // measured as its residual from the pair's reference bound (see
@@ -7486,7 +7458,9 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
   // Commit every bound that holds under both assumptions: the union of the
   // two branch feasible sets contains all complementarity-feasible points.
   auto commitIntersection = [&]() -> Result {
-    for (const auto& [c, bA] : sideBounds) {
+    for (const auto& side_entry : sideBounds) {
+      const HighsInt c = side_entry.first;
+      const auto& bA = side_entry.second;
       if (probeEpoch[c] != epoch) continue;  // not tightened on side B
       if (colDeleted[c]) continue;
       const double newUb = std::max(bA.second, probeUb[c]);
@@ -7528,19 +7502,40 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
     return Result::kOk;
   };
 
-  // Productivity budget. Complementarity probing is linear in the pair count
-  // with a non-trivial per-probe cost (each probe cascades through the LP
-  // rows). On instances whose structure yields nothing it grinds through every
-  // pair for zero commits (eilA101: 131664 probes / 0 commits / 35s) -- the
-  // nzBudget and unproductive() guards never fire because each probe is
-  // individually cheap so the nz-budget barely moves. Track a fruitless streak
-  // (probed pairs since the last commit) and stop once it exceeds a generous
-  // cap: productive instances reset it on every commit and are never
-  // truncated, fast/small instances finish long before the cap, and truncating
-  // probing is always sound (it only forgoes optional tightenings). Env-tunable
-  // for tuning.
+  // Productivity budget: track a fruitless streak (probed pairs since the
+  // last commit) and stop once it exceeds a generous cap.  Truncating probing
+  // is always sound -- it only forgoes optional tightenings -- and productive
+  // instances reset the streak on every commit, so they are never truncated.
+  // (rationale + measurements: docs/misc.md)
   const char* mf = std::getenv("HBS_COMPL_PROBE_MAXFRUITLESS");
   const int64_t kMaxFruitlessPairs = mf ? std::atoll(mf) : 2000;
+
+  // Shared two-sided probe skeleton of the column-pair and row-pair loops
+  // below.  Side A (dual = 0) and the side-B-infeasible commit are identical
+  // for both pair kinds; the side-B assumption (probeSideB) and the
+  // side-A-infeasible commit (commitSideA) are supplied by the caller.
+  auto probePairAndCommit =
+      [&](HighsInt lam_col, const std::function<bool()>& probeSideB,
+          const std::function<Result()>& commitSideA) -> Result {
+    // side A: dual = 0
+    const bool feasA =
+        probe(lam_col, model->col_lower_[lam_col], 0.0, -1, 0.0);
+    if (feasA) snapshotOverlay();
+    // side B: the pair's own reference-side assumption
+    const bool feasB = probeSideB();
+
+    if (!feasA && !feasB) return Result::kPrimalInfeasible;
+    if (!feasA) {
+      HPRESOLVE_CHECKED_CALL(commitSideA());
+      ++numCommits;
+    } else if (!feasB) {
+      HPRESOLVE_CHECKED_CALL(changeColUpper(lam_col, 0.0));
+      ++numCommits;
+    } else {
+      HPRESOLVE_CHECKED_CALL(commitIntersection());
+    }
+    return Result::kOk;
+  };
 
   // ---- column pairs ----
   int64_t fruitlessPairs = 0;
@@ -7560,24 +7555,15 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
     const double sPinLb = cpair.at_upper ? bv : model->col_lower_[s_col];
     const double sPinUb = cpair.at_upper ? model->col_upper_[s_col] : bv;
 
-    // side A: dual = 0
-    const bool feasA =
-        probe(lam_col, model->col_lower_[lam_col], 0.0, -1, 0.0);
-    if (feasA) snapshotOverlay();
-    // side B: s side pinned at its reference bound
-    const bool feasB = probe(s_col, sPinLb, sPinUb, -1, 0.0);
-
-    if (!feasA && !feasB) return Result::kPrimalInfeasible;
-    if (!feasA) {
-      HPRESOLVE_CHECKED_CALL(cpair.at_upper ? changeColLower(s_col, bv)
-                                            : changeColUpper(s_col, bv));
-      ++numCommits;
-    } else if (!feasB) {
-      HPRESOLVE_CHECKED_CALL(changeColUpper(lam_col, 0.0));
-      ++numCommits;
-    } else {
-      HPRESOLVE_CHECKED_CALL(commitIntersection());
-    }
+    HPRESOLVE_CHECKED_CALL(probePairAndCommit(
+        lam_col,
+        // side B: s side pinned at its reference bound
+        [&]() { return probe(s_col, sPinLb, sPinUb, -1, 0.0); },
+        // side A infeasible: the s side must sit at its reference bound
+        [&]() {
+          return cpair.at_upper ? changeColLower(s_col, bv)
+                                : changeColUpper(s_col, bv);
+        }));
     if (numCommits > commitsBefore)
       fruitlessPairs = 0;
     else if (++fruitlessPairs > kMaxFruitlessPairs)
@@ -7606,32 +7592,16 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
                        : model->row_upper_[row] <= pinnedVal + eps)
       continue;
 
-    // side A: dual = 0
-    const bool feasA =
-        probe(lam_col, model->col_lower_[lam_col], 0.0, -1, 0.0);
-    if (feasA) snapshotOverlay();
-    // side B: row active
-    const bool feasB = probe(-1, 0.0, 0.0, row, pinnedVal);
-
-    if (!feasA && !feasB) return Result::kPrimalInfeasible;
-    if (!feasA) {
-      // the dual cannot vanish: the row must bind at the pair's side
-      if (rpair.at_upper)
-        model->row_lower_[row] = pinnedVal;
-      else
-        model->row_upper_[row] = pinnedVal;
-      changeRowDualLower(row, -kHighsInf);
-      changeRowDualUpper(row, kHighsInf);
-      markChangedRow(row);
-      if (eqiters[row] == equations.end())
-        eqiters[row] = equations.emplace(rowsize[row], row).first;
-      ++numCommits;
-    } else if (!feasB) {
-      HPRESOLVE_CHECKED_CALL(changeColUpper(lam_col, 0.0));
-      ++numCommits;
-    } else {
-      HPRESOLVE_CHECKED_CALL(commitIntersection());
-    }
+    HPRESOLVE_CHECKED_CALL(probePairAndCommit(
+        lam_col,
+        // side B: row active
+        [&]() { return probe(-1, 0.0, 0.0, row, pinnedVal); },
+        // side A infeasible: the dual cannot vanish, so the row must bind at
+        // the pair's side
+        [&]() {
+          pinRowActive(row, pinnedVal, rpair.at_upper);
+          return Result::kOk;
+        }));
     if (numCommits > commitsBefore)
       fruitlessPairs = 0;
     else if (++fruitlessPairs > kMaxFruitlessPairs)
@@ -7847,7 +7817,7 @@ HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
           numParallelRowColCalls < 5) {
         if (shrinkProblemEnabled && (numDeletedCols >= model->num_col_ / 2 ||
                                      numDeletedRows >= model->num_row_ / 2)) {
-          shrinkProblem(postsolve_stack);
+          HPRESOLVE_CHECKED_CALL(shrinkProblem(postsolve_stack));
 
           toCSC(model->a_matrix_.value_, model->a_matrix_.index_,
                 model->a_matrix_.start_);
@@ -7927,7 +7897,7 @@ HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
       if (!dependentEquationsCalled) {
         if (shrinkProblemEnabled && (numDeletedCols >= model->num_col_ / 2 ||
                                      numDeletedRows >= model->num_row_ / 2)) {
-          shrinkProblem(postsolve_stack);
+          HPRESOLVE_CHECKED_CALL(shrinkProblem(postsolve_stack));
 
           toCSC(model->a_matrix_.value_, model->a_matrix_.index_,
                 model->a_matrix_.start_);
@@ -8299,7 +8269,19 @@ HighsModelStatus HPresolve::run(HighsPostsolveStack& postsolve_stack) {
   }
   reportReductions();
 
-  shrinkProblem(postsolve_stack);
+  // The committing release inside shrinkProblem can detect (primal)
+  // infeasibility -- handle it like the presolve() statuses above.
+  switch (shrinkProblem(postsolve_stack)) {
+    case Result::kStopped:
+    case Result::kOk:
+      break;
+    case Result::kPrimalInfeasible:
+      presolve_status_ = HighsPresolveStatus::kInfeasible;
+      return HighsModelStatus::kInfeasible;
+    case Result::kDualInfeasible:
+      presolve_status_ = HighsPresolveStatus::kUnboundedOrInfeasible;
+      return HighsModelStatus::kUnboundedOrInfeasible;
+  }
 
   if (mipsolver != nullptr) {
     mipsolver->mipdata_->cliquetable.setPresolveFlag(false);
@@ -8845,9 +8827,7 @@ void HPresolve::removeRow(HighsInt row) {
   // Record WHY a complementarity row is being deleted, while the answer is
   // still knowable.  dropResolvedComplementarityPairs cannot re-derive it: it
   // runs after a batch of reductions, by which point the row's bounds no
-  // longer describe its state here.  (Measured on co-100_0_100: re-deriving at
-  // release time reported 7 relaxing releases where zero rows were actually
-  // deleted in that state.)
+  // longer describe its state here.  (measurement: docs/misc.md)
   if (hasComplementarity() && isComplRow(row)) {
     if (complRowDeletedResolved.size() < static_cast<size_t>(model->num_row_))
       complRowDeletedResolved.resize(model->num_row_, 0);

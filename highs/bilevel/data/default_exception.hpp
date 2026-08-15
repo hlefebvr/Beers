@@ -29,16 +29,10 @@ namespace highs::bilevel
     /**
      * @brief  A default exception class
      *
-     *         Derives from std::exception ON PURPOSE.  It did not originally,
-     *         and every defensive `catch (const std::exception&)` guarding a
-     *         bilevel call was therefore dead code -- 17 of them in
-     *         core/kkt_reformulation.hpp alone.  The visible cost: a PADM node
-     *         heuristic whose sub-solve failed threw straight out through the
-     *         HiGHS MIP callback and aborted the whole solve
-     *         (neos-3754480-nidda_0_100, "EXCEPTION IN HGS_MODEL_OPS::optimize"
-     *         at 2.4s), even though padm_run_node wraps the call in exactly
-     *         such a catch.  Anything that catches the concrete type still
-     *         matches first, so this is additive.
+     *         Derives from std::exception ON PURPOSE, so defensive
+     *         `catch (const std::exception&)` guards actually match; the
+     *         concrete type still matches first, so this is additive.
+     *         (bug history: docs/misc.md)
      */
     class DefaultException : public std::exception
     {

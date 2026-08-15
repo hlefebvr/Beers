@@ -85,12 +85,10 @@ HighsDebugStatus debugHighsSolution(
   //
   // Copy the data from info to highs_info so general method can be used
   //
-  // Guard on the debug level BEFORE the copy.  This overload is called from
-  // Highs::returnFromOptimizeModel(), i.e. once per node LP re-solve on the
-  // B&B hot path, and HighsInfo's copy constructor runs initRecords(), which
-  // heap-allocates one InfoRecord (each owning two std::strings) per info
-  // field -- tens of mallocs per node for a function that, at the default
-  // highs_debug_level of 0, does nothing but return kNotChecked.
+  // Guard on the debug level BEFORE the info copy: this overload runs once
+  // per node LP re-solve on the B&B hot path, and HighsInfo's copy
+  // constructor heap-allocates per info field.
+  // (details: docs/node_lp_fast_lanes.md)
   if (options.highs_debug_level < kHighsDebugLevelCheap)
     return HighsDebugStatus::kNotChecked;
   HighsInfo highs_info = info;

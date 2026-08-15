@@ -657,6 +657,9 @@ HighsInt HighsCutPool::addCut(const HighsMipSolver& mipsolver, HighsInt* Rindex,
     maxabscoef_.resize(rowindex + 1);
     rowintegral.resize(rowindex + 1);
   }
+  if (rowindex >= (HighsInt)slot_generation_.size())
+    slot_generation_.resize(rowindex + 1, 0);
+  ++slot_generation_[rowindex];
 
   // set the right hand side and reset the age
   rhs_[rowindex] = rhs;

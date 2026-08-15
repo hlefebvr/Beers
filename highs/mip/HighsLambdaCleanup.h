@@ -30,8 +30,8 @@ struct HighsMipSolverData;
 // everything else fixed at the node solution, finds the minimum-gap lambda:
 // min sum_pairs w_i * lambda_i, w_i = 1 per violated-partner pair by default
 // (HBS_LAMBDA_CLEANUP_W=gap restores w_i = |partner value|, which makes the
-// objective the TRUE complementarity gap -- see the weight site in the .cpp
-// for why uniform measures better).  lambda_i > 0 at that optimum means
+// objective the TRUE complementarity gap -- docs/lambda_cleanup.md for why
+// uniform measures better).  lambda_i > 0 at that optimum means
 // stationarity plus the node's fixings FORCE the violation (a load-bearing
 // pair); optimum 0 means every violated pair's dual can be driven to zero, so
 // a fully complementary point exists at this (x, y) and the overlay is an
@@ -63,6 +63,11 @@ struct HighsLambdaCleanupWorker {
   // Columns given a nonzero cost by the previous call, so the objective swap
   // stays sparse (mirrors optimize_over in kkt_reformulation.hpp).
   std::vector<HighsInt> cost_cols;
+  // Per-call scratch buffers of HighsLambdaCleanup::run, persisted here so
+  // their heap capacity is reused across nodes.  Opaque: the pair-value
+  // element type lives in HighsMipSolverData.h, which includes this header.
+  struct Scratch;
+  std::unique_ptr<Scratch> scratch;
   HighsLambdaCleanupWorker();
   ~HighsLambdaCleanupWorker();
 };

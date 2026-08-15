@@ -136,13 +136,10 @@ if(BUILD_BILEVEL)
   # ---------------------------------------------------------------------------
 
   # Unit test: strong duality (primal==dual) + M-validity, on two real
-  # gated-network instances now VENDORED under instances/ (see
-  # reference_optima.txt for their proven optima). They used to be read from a
-  # sibling BOBILib checkout via HBS_BOBILIB_DIR, which meant that on any
-  # machine without that checkout these tests silently vanished and the only
-  # remaining HBS_SD_EXACT coverage was hbs_unit_sd_bruteforce -- an instance
-  # baseline already solves at 0 nodes, i.e. no real coverage at all. Vendoring
-  # costs ~6 KB and makes the regression net unconditional.
+  # gated-network instances VENDORED under instances/ (proven optima in
+  # reference_optima.txt) so the regression net is unconditional -- an
+  # external-checkout dependency silently skipped them before.
+  # (history: docs/sd_capacity_bound.md)
   set(HBS_INTERFIRE_DIR "${HBS_INSTANCE_ROOT}/benchmark-network-interdiction")
 
   add_executable(hbs-test-sd-bound TestSdBound.cpp)
@@ -284,20 +281,11 @@ if(BUILD_BILEVEL)
 
   # ---------------------------------------------------------------------------
   # Product-triple presolve remap: assert it is ALIVE, not merely harmless.
-  #
-  # The correctness tests above cannot cover this. A wrong remap is silent (a
-  # stale index is still IN RANGE and addresses a different column), and it was
-  # MEASURED that corrupting the mapping changes the search substantially while
-  # leaving the objective correct -- 14/14 on 2AP05, 7/7 under the sharp z-only
-  # mutation -- because the z columns are contiguous and interchangeable. So a
-  # green objective proves nothing here.
-  #
-  # check_remap_live.py instead asserts the remap ran, kept links, reproduced
-  # the reference optimum, AND that deliberately corrupting the mapping CHANGES
-  # the node count -- which can only happen if a consumer really reads it. That
-  # last assertion is what catches a silent-disable regression, the failure mode
-  # the old `model_ != orig_model_` guard actually produced. Verified to fail
-  # when that bug is reintroduced.
+  # A wrong remap is silent (a stale index is still IN RANGE) and a green
+  # objective proves nothing here, so check_remap_live.py asserts the remap
+  # ran, kept links, reproduced the reference optimum, AND that corrupting
+  # the mapping CHANGES the node count -- which can only happen if a
+  # consumer really reads it.  (mutation-oracle measurements: docs/misc.md)
   # ---------------------------------------------------------------------------
   add_test(
     NAME hbs_remap_live_product

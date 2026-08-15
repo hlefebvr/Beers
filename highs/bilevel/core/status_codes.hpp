@@ -18,11 +18,8 @@ namespace highs::bilevel
       OPTIMAL              = 1,
       SUBOPTIMAL           = 2,
       INFEASIBLE           = 3,
-      INFEASIBLE_OR_UNBOUNDED = 4,
-      UNBOUNDED            = 5,
       TIME_LIMIT           = 6,
-      NUMERIC              = 7,
-      OUT_OF_MEMORY        = 8
+      NUMERIC              = 7
     };
   } // namespace core
 } // namespace highs::bilevel

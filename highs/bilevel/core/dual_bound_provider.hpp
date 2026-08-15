@@ -118,15 +118,9 @@ namespace highs::bilevel
     //         outdeg(v)*p + sum over the out-neighbourhood of t under that
     //         budget yields phi(y)*max(outdeg(v)/Lambda, 1).
     //
-    // WHY THIS MATTERS. The SD block is neutralisable at the root exactly
-    // when the leader can buy off every McCormick term inside its budget:
-    // concealing one unit of h_v costs 1/M_v of leader budget, so the whole
-    // block is VACUOUS iff sum_v 1/M_v <= Phi. With M_v = W(R(v)) -- which
-    // on these (symmetric) graphs is the whole connected component -- that
-    // sum measures 2.000 against Phi = 3 on rndgraph-80_3-3-3_001: the
-    // McCormick block contributes literally nothing, which is why the dual
-    // bound there does not move even at 16k nodes. The capacity bound takes
-    // the same sum to 5.414 > 3, so the root row bites.
+    // The point: with M_v = W(R(v)) the SD block can be VACUOUS
+    // (sum_v 1/M_v <= Phi); the capacity bound makes the root row bite.
+    // (vacuity criterion + measurements: docs/sd_capacity_bound.md)
     //
     // OPTIMALITY-VALID, NOT GLOBALLY VALID. phi(y) is not known while the
     // model is being built, so an incumbent objective Z is substituted. The

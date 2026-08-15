@@ -1191,18 +1191,8 @@ class Highs {
                                double expr_ub = kHighsInf);
 
   /**
-   * @brief Register a seeded cut a'x <= rhs, FEASIBILITY-valid in the
-   * incumbent model's column space.  After each presolve round it is
-   * remapped into the presolved space and added to the global MIP cut
-   * pool (efficacy selection and aging decide its use); it is dropped if
-   * any support column was removed or linearly transformed by presolve.
-   */
-  HighsStatus addSeededCut(HighsInt num_nz, const HighsInt* index,
-                           const double* value, double rhs);
-
-  /**
    * @brief Clears all complementarity metadata (column and row pairs,
-   * product triples, seeded cuts) from the incumbent model.  Use on model
+   * product triples) from the incumbent model.  Use on model
    * copies that must solve as plain LPs (side/bounding models).
    */
   HighsStatus clearComplementarityData();
@@ -1214,6 +1204,13 @@ class Highs {
    * are this model's columns; requires presolve/restarts off (no remap yet).
    */
   HighsStatus setSdTemplate(const HighsLp::HighsSdTemplate& tmpl);
+
+  /**
+   * @brief Install the lazy SD capacity-bound link data (see
+   * HighsLp::bilevel_.sd_capbound) from which HighsSdCapBoundCuts separates.
+   * Indices are this model's columns.
+   */
+  HighsStatus setSdCapBound(const HighsLp::HighsSdCapBoundData& capbound);
 
   /**
    * @brief Publish the wall time the bilevel wrapper spent preparing the
@@ -1468,33 +1465,25 @@ class Highs {
   HighsStatus calledOptimizeModel();
   // Used in MIP solver as minimal LP solve
   HighsStatus optimizeLp();
-  // Resident node-LP fast lane (bilevel MIP): for a warm, unscaled re-solve
-  // from a resident simplex basis, skip calledOptimizeModel's per-call
-  // preamble (handleInfCost / exactResizeModel / completeSolution /
-  // infeasibleBoundsOk / presolve+basis decision -- none apply to a warm
-  // bounds-only node re-solve) and drive callSolveLp directly.  Falls back to
-  // calledOptimizeModel() whenever any precondition is unmet, so it is always
-  // safe to call.
+  // Shared precondition check for the node-LP fast lanes below: warm,
+  // unscaled re-solve from a resident simplex basis.
+  bool nodeLpWarmFastApplicable() const;
+  // Resident node-LP fast lane (bilevel MIP): warm, unscaled re-solve from a
+  // resident simplex basis, skipping calledOptimizeModel's per-call preamble.
+  // Falls back to calledOptimizeModel() whenever any precondition is unmet,
+  // so it is always safe to call.  (rationale: docs/node_lp_fast_lanes.md)
   HighsStatus optimizeLpNodeWarmFast();
 
-  // Leaner warm node-LP re-solve (opt-in via HBS_LEAN_RESOLVE): for a warm,
-  // unscaled re-solve with NO scale factors at all, replicate only the
-  // unscaled branch of solveLpSimplex inline (moveLp + ekk.solve() + copyout),
-  // bypassing the diffuse per-call bookkeeping of solveLp / solveLpSimplex
-  // setup+teardown and returnFromOptimizeModel.  Falls back to
-  // optimizeLpNodeWarmFast() whenever any precondition is unmet, so it is
-  // always safe to call.  Populates exactly the state HighsLpRelaxation reads.
+  // Leaner warm node-LP re-solve (opt-in via HBS_LEAN_RESOLVE): dispatches a
+  // warm, constrained node LP to optimizeLpNodeLeanScaled (a genuinely
+  // unscaled LP takes solveLpSimplex's unscaled branch there).  Falls back to
+  // optimizeLpNodeWarmFast() whenever any precondition is unmet.
   HighsStatus optimizeLpNodeLean();
 
-  // Leaner warm node-LP re-solve for the DEFAULT SCALED config (opt-in via
-  // HBS_LEAN_RESOLVE): for a warm node re-solve that meets optimizeLpNodeWarmFast's
-  // preconditions but has scale factors (so the inline unscaled path of
-  // optimizeLpNodeLean() cannot fire), call solveLpSimplex(solver_object)
-  // DIRECTLY -- reusing its correct scaled+refine handling unchanged -- and
-  // bypass only the outer wrapper (callSolveLp / solveLp indirection and
-  // returnFromOptimizeModel postamble).  Bit-identical to the default scaled
-  // path.  Falls back to optimizeLpNodeWarmFast() whenever any precondition is
-  // unmet, so it is always safe to call.
+  // Lean-lane worker (opt-in via HBS_LEAN_RESOLVE): calls solveLpSimplex
+  // directly, bypassing only the outer wrapper; bit-identical to the default
+  // scaled/unscaled path.  Preconditions are checked by the caller
+  // optimizeLpNodeLean.
   HighsStatus optimizeLpNodeLeanScaled();
 
   // Cumulative deterministic simplex work (see HEkk::cumulative_synthetic_tick_).

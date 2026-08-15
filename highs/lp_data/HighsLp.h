@@ -69,21 +69,12 @@ class HighsLp {
     double expr_ub = kHighsInf;
   };
 
-  // Bilevel annotations attached to this model.
-  //
-  // This struct is the home for ALL bilevel side-data that the MIP core
-  // consumes, and THE MIGRATION INTO IT IS COMPLETE.  complementarity_pairs_,
-  // complementarity_row_pairs_, product_triples_ and sd_template_ all used to
-  // sit loose on HighsLp, accreted one field per feature -- each with its own
-  // index-space contract, its own (or missing) presolve-remap story, and its
-  // own set of places needing to be kept in sync.  That divergence is exactly
-  // what produced the silent bugs this struct exists to prevent: a scalar a
-  // remap forgot to copy, and annotations riding into a sub-MIP because one
-  // clear site listed three names out of four.  They are now `pairs`,
-  // `row_pairs`, `product` and `sd_template` below.
-  //
-  // Keep it that way: a new annotation goes HERE, never as a loose HighsLp
-  // field.  One struct means one clear(), one copy, one place to audit.
+  // Bilevel annotations attached to this model: `pairs`, `row_pairs`,
+  // `product` and `sd_template`.  This struct is the home for ALL bilevel
+  // side-data the MIP core consumes; a new annotation goes HERE, never as a
+  // loose HighsLp field.  One struct means one clear(), one copy, one place
+  // to audit.  (migration history + the silent bugs the old loose fields
+  // caused: docs/presolve_raw_index_contract.md)
   //
   // INDEX-SPACE CONTRACT.  Everything in here is expressed in THIS model's
   // column/row space, not the original instance space (that is InstanceData's
@@ -173,11 +164,8 @@ class HighsLp {
     HighsInt published_num_col = -1;
     // numRestarts+1 of the presolve round that produced the mapping.
     // DIAGNOSTIC ONLY -- unlike sd_capbound's identically-named field, no
-    // consumer gates on it, because neither product-link consumer caches
-    // anything across rounds that a stale generation could misalign. It earns
-    // its place by making restart behaviour observable in the debug log (a
-    // second round reports gen 2), which is how the restart path was verified
-    // at all. Do not mistake it for a guard: published_num_col is the guard.
+    // consumer gates on it.  Do not mistake it for a guard: published_num_col
+    // is the guard.  (why it exists: docs/presolve_raw_index_contract.md)
     HighsInt mapped_generation = -1;
 
     bool empty() const { return triples.empty(); }
@@ -539,21 +527,6 @@ class HighsLp {
   };
 
   HighsBilevelAnnotations bilevel_;
-
-
-  // Seeded cuts a'x <= rhs, FEASIBILITY-valid in THIS model's column space.
-  // They are remapped into the presolved space after each presolve round
-  // (from the MIP solver's orig_model_, like the complementarity pairs) and
-  // added to the global cut pool, where efficacy selection and aging decide
-  // their use.  A cut is dropped -- conservatively, never mapped wrongly --
-  // if any support column was removed by presolve or touched by a
-  // linear transform (HighsPostsolveStack::origColTransformed).
-  struct HighsSeededCut {
-    std::vector<HighsInt> index;
-    std::vector<double> value;
-    double rhs;
-  };
-  std::vector<HighsSeededCut> seeded_cuts_;
 
   HighsNameHash col_hash_;
   HighsNameHash row_hash_;
