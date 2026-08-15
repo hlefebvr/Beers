@@ -150,11 +150,13 @@ struct HighsMipSolverData {
   // for this solve.  Root eval is serial, so plain members; pending indices
   // are cleared in runSetup, the strike count and latch persist.
   // (measurements: docs/sd_lazy_modes.md)
-  // Pending entries carry the pool rhs recorded at add time: pool slots can
-  // be aged out and reused between record and verdict (5x performAging after
-  // root eval, OBBT pushes at nodes), so an index alone may point at an
-  // unrelated cut by verdict time -- retract only when the rhs still matches.
-  std::vector<std::pair<HighsInt, double>> sd_pending_cuts_;
+  // Pending entries carry the pool SLOT GENERATION recorded at add time:
+  // pool slots can be aged out and reused between record and verdict (5x
+  // performAging after root eval, OBBT pushes at nodes), so an index alone
+  // may point at an unrelated cut by verdict time -- retract only when the
+  // generation still matches (the earlier rhs matching mis-fired on
+  // coincidentally equal rhs, e.g. the common 0.0).
+  std::vector<std::pair<HighsInt, uint32_t>> sd_pending_cuts_;
   double sd_pending_obj_ = -kHighsInf;
   HighsInt sd_root_retract_strikes_ = 0;
   bool sd_root_churn_latch_ = false;

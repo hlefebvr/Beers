@@ -73,6 +73,12 @@ class HighsCutPool {
   double minDensityLim;
 
   std::vector<uint8_t> retracted_;  // see retractCut
+  // Per-slot occupancy generation, bumped whenever addCut (re)assigns the
+  // slot.  Lets a holder of a pool index (e.g. the provisional-SD verdict)
+  // tell whether the slot still holds ITS cut after aging reused the slot;
+  // matching on rhs alone mis-fires on coincidentally equal rhs (0.0 is
+  // common).
+  std::vector<uint32_t> slot_generation_;
   void deleteCutNow(HighsInt cut);  // shared by aging-out and retraction
 
   HighsInt agelim_;
@@ -103,6 +109,13 @@ class HighsCutPool {
   const HighsDynamicRowMatrix& getMatrix() const { return matrix_; }
 
   const std::vector<double>& getRhs() const { return rhs_; }
+
+  // 0 for a never-assigned slot; see slot_generation_.
+  uint32_t getSlotGeneration(HighsInt cut) const {
+    return cut >= 0 && cut < (HighsInt)slot_generation_.size()
+               ? slot_generation_[cut]
+               : 0;
+  }
 
   bool isDuplicate(size_t hash, double norm, const HighsInt* Rindex,
                    const double* Rvalue, HighsInt Rlen, double rhs);

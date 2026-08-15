@@ -168,14 +168,12 @@ void HighsSdProjectedCuts::separateLpSolution(
           // can be aged out and reused between record and verdict (5x
           // performAging after root eval, OBBT pushes at nodes), and
           // retracting a reused slot would delete an unrelated valid cut.
-          // The recorded rhs identifies the cut (deleted slots read +inf).
+          // The recorded slot generation identifies OUR cut exactly.
           std::vector<HighsInt> retract;
-          const std::vector<double>& poolRhs = cutpool.getRhs();
           for (const auto& pend : md.sd_pending_cuts_) {
             const HighsInt c = pend.first;
-            const double rhs_rec = pend.second;
-            if (c < 0 || c >= (HighsInt)poolRhs.size()) continue;
-            if (poolRhs[c] != rhs_rec) continue;  // aged out / slot reused
+            if (cutpool.getSlotGeneration(c) != pend.second)
+              continue;  // aged out / slot reused
             cutpool.retractCut(c);
             retract.push_back(c);
           }
@@ -1011,10 +1009,11 @@ void HighsSdProjectedCuts::separateLpSolution(
                        /*extractCliques=*/false);
     if (provisional && cut_idx >= 0 && !mip.mipdata_->parallelLockActive()) {
       // Provisional until the next call sees the root LP objective lift
-      // (see the acceptance block above).  The rhs is recorded alongside so
-      // the verdict can tell whether the pool slot still holds this cut.
+      // (see the acceptance block above).  The slot generation is recorded
+      // so the verdict can tell whether the pool slot still holds this cut.
       // Root eval is serial, so the parallel guard is only a backstop.
-      mip.mipdata_->sd_pending_cuts_.emplace_back(cut_idx, rhs);
+      mip.mipdata_->sd_pending_cuts_.emplace_back(
+          cut_idx, cutpool.getSlotGeneration(cut_idx));
       mip.mipdata_->sd_pending_obj_ = lpRelaxation.getObjective();
     }
     ++sdstats.root_cuts;
