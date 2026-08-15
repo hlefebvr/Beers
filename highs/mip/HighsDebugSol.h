@@ -82,6 +82,22 @@ struct HighsDebugSol {
           reconvergenceFrontier,
       const HighsDomain::ConflictSet::LocalDomChg& reconvDomchgPos,
       const std::vector<HighsDomainChange>& domchgstack) const;
+
+  // Checks the conflict as it is actually STORED, which the frontier checks
+  // above cannot: they run in computeCuts BEFORE HighsConflictPool rewrites
+  // the bound values (the +-feastol weakening for continuous columns).  A
+  // clause is valid only if the reference solution violates at least one of
+  // its entries; if every entry is satisfied, the clause excludes the
+  // optimum.  Without this nothing in the codebase ever inspected a stored
+  // clause -- `grep debugSolution HighsConflictPool.cpp` had no hits.
+  // numUnweakenedLeading: how many LEADING entries must be compared EXACTLY,
+  // because flip() has already moved them by feastol (1 for a reconvergence
+  // cut's flipped head, 0 otherwise).  Deliberately not phrased as "entries
+  // the pool did not weaken": integral entries are not weakened either, yet
+  // they still want the feastol slack, which matches
+  // checkConflictReasonFrontier and absorbs rounding in a solution file.
+  void checkStoredConflict(const HighsDomainChange* entries, HighsInt len,
+                           HighsInt numUnweakenedLeading = 0) const;
 };
 
 #else
@@ -127,6 +143,9 @@ struct HighsDebugSol {
       const std::set<HighsDomain::ConflictSet::LocalDomChg>&,
       const HighsDomain::ConflictSet::LocalDomChg&,
       const std::vector<HighsDomainChange>&) const {}
+
+  void checkStoredConflict(const HighsDomainChange*, HighsInt,
+                           HighsInt = 0) const {}
 };
 #endif
 

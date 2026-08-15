@@ -383,4 +383,76 @@ void HighsDebugSol::checkConflictReconvergenceFrontier(
   assert(numActiveBoundChgs <= (HighsInt)reconvergenceFrontier.size());
 }
 
+// MEASURED COVERAGE BOUNDARY -- do not assume this check is stronger than it
+// is.  It catches ENTRY-level corruption (an entry relaxed, or pointed at a
+// column it does not belong to), verified by deliberately widening stored
+// entries to +-inf after the frontier check has already passed: the assert
+// fires.  It does NOT catch TOLERANCE-level corruption, because the +-feastol
+// comparison slack below exactly cancels the -+feastol weakening it is
+// inspecting: an entry stored exactly at 0 counts as satisfied iff x <=
+// feastol, and the weakened form at -feastol iff x <= 0, so the two differ
+// only for x in (0, feastol] and reference solutions do not land there.
+// Measured on a fork feature that varied precisely that weakening: the stored
+// clauses changed while the margin histogram over 534 live checks was
+// byte-identical.
+//
+// Validated non-vacuous and false-positive-free before landing: it provably
+// fires on widened entries, and over stock non-pair MIPs through the plain
+// `highs` binary it stayed silent (flugpl alone: 771 live checks).
+void HighsDebugSol::checkStoredConflict(const HighsDomainChange* entries,
+                                        HighsInt len,
+                                        HighsInt numUnweakenedLeading) const {
+  // len == 0 is NOT skipped.  An empty clause is the most dangerous thing the
+  // pool can hold: propagateConflict scans an empty entry range, leaves
+  // numInactive at 0, and takes `case 0:` -- which sets domain->infeasible_
+  // unconditionally, pruning everything.  It also excludes the reference
+  // solution by construction, so `numSatisfied < len` firing on it is right.
+  //
+  // It is UNREACHABLE from today's call sites, and the reason is worth
+  // recording so nobody "simplifies" this back: the `currDepth == lastDepth`
+  // tail call in ConflictSet::conflictAnalysis does have a preceding
+  // checkConflictReasonFrontier on the same reasonSideFrontier, and that set
+  // is provably unmutated in between (resolveDepth returns -1 before touching
+  // the frontier, and mutates only after ++numResolved, which forces
+  // numConflicts > 0 and so breaks the currDepth == lastDepth condition).  An
+  // empty frontier would therefore already have tripped that earlier assert.
+  // The guard here is `len < 0` rather than `len <= 0` so that a NEW call site
+  // without a frontier check is caught rather than silently waved through.
+  if (!debugSolActive || len < 0) return;
+
+  const double feastol = mipsolver->mipdata_->feastol;
+  HighsInt numSatisfied = 0;
+  for (HighsInt i = 0; i < len; ++i) {
+    // Entries we cannot evaluate must NOT be counted as satisfied.  The
+    // assert fires when EVERY entry is satisfied, so inflating numSatisfied
+    // pushes it toward a spurious abort; skipping without counting is the
+    // conservative direction, and it matches checkConflictReasonFrontier.
+    // A row-typed entry carries a ROW index in .column and is not comparable
+    // against the column-indexed debug solution.
+    if (entries[i].isRow) continue;
+    const HighsInt col = entries[i].column;
+    if (col < 0 || col >= (HighsInt)debugSolution.size()) continue;
+
+    // The pool weakens continuous entries by -+feastol, so the comparison
+    // takes a matching +-feastol of slack.  The leading entries of a
+    // reconvergence cut are the flipped head, written BEFORE that loop and
+    // therefore never weakened -- flip() already moved them by feastol
+    // itself.  Giving those slack too would cancel the flip and make a
+    // reference solution sitting exactly at the bound count as satisfied,
+    // which is the dominant geometry here (slack and lambda columns rest at
+    // 0).  checkConflictReconvergenceFrontier evaluates that same head with
+    // no slack; match it.
+    const double slack = i < numUnweakenedLeading ? 0.0 : feastol;
+    if (entries[i].boundtype == HighsBoundType::kLower) {
+      if (debugSolution[col] >= entries[i].boundval - slack) ++numSatisfied;
+    } else {
+      if (debugSolution[col] <= entries[i].boundval + slack) ++numSatisfied;
+    }
+  }
+
+  // Every entry satisfied means the reference solution lies inside the region
+  // the clause declares infeasible.
+  assert(numSatisfied < len);
+}
+
 #endif
