@@ -1687,13 +1687,13 @@ void HighsMipSolver::cleanupSolve() {
                 << (double(lpc) / n) << ")\n";
       {
         const HighsNodeProfile& np = nodeProfile();
-        std::cout << "[node-profile]   warm-fast lane: taken=" << np.warmfast_taken
-                  << "  fallback=" << np.warmfast_fallback << "\n";
-        if (np.warmfast_taken) {
-          std::cout << "[node-profile]   warm-fast split/taken-call: callSolveLp="
-                    << (1e3 * np.warmfast_callsolve_time / np.warmfast_taken)
+        std::cout << "[node-profile]   node-resolve lane: taken=" << np.node_resolve_taken
+                  << "  fallback=" << np.node_resolve_fallback << "\n";
+        if (np.node_resolve_taken) {
+          std::cout << "[node-profile]   node-resolve split/taken-call: callSolveLp="
+                    << (1e3 * np.node_resolve_callsolve_time / np.node_resolve_taken)
                     << "ms  returnFromOptimizeModel="
-                    << (1e3 * np.warmfast_return_time / np.warmfast_taken)
+                    << (1e3 * np.node_resolve_return_time / np.node_resolve_taken)
                     << "ms\n";
         }
       }

@@ -108,3 +108,23 @@ gate. Sampling stops once freezing is already off on the solver (e.g.
 latched by the HEkk-level backstop from a lower-level LP solve): those
 samples measure regenerated, not frozen, vectors and would only pollute the
 window.
+
+---
+
+## Renames + lean-lane removal (2026-08-16)
+
+The lean lane (`HBS_LEAN_RESOLVE`, `optimizeLpNodeLean`/`optimizeLpNodeLeanScaled`)
+was REMOVED after `leanresolve-300` measured its increment over the warm-fast
+lane as a wash (328 solved both, geomean 0.78 vs 0.78) -- it only skipped
+provably no-op wrapper work.
+
+Renames (clean break, no aliases):
+* `optimizeLpNodeWarmFast` -> `optimizeLpNodeResolve`
+* `nodeLpWarmFastApplicable` -> `nodeLpResolveApplicable`
+* `HighsNodeProfile::warmfast_*` -> `node_resolve_*`
+* env knob `HBS_NO_RESIDENT_LP` (set = lane off) -> `HBS_NODE_LP_FAST`
+  (default ON, `=0`/`off` disables, parsed by hbs_env_on)
+
+Measured value of the lanes (434 curated, -t 300, binary 701f72c43):
+dispatch ladder ~2.5% geomean (`residentlp-off-300`); all env-gateable LP
+tweaks incl. in-simplex ~11% (`lpall-off-300`).

@@ -1467,12 +1467,12 @@ class Highs {
   HighsStatus optimizeLp();
   // Shared precondition check for the node-LP fast lanes below: warm,
   // unscaled re-solve from a resident simplex basis.
-  bool nodeLpWarmFastApplicable() const;
+  bool nodeLpResolveApplicable() const;
   // Resident node-LP fast lane (bilevel MIP): warm, unscaled re-solve from a
   // resident simplex basis, skipping calledOptimizeModel's per-call preamble.
   // Falls back to calledOptimizeModel() whenever any precondition is unmet,
   // so it is always safe to call.  (rationale: docs/node_lp_fast_lanes.md)
-  HighsStatus optimizeLpNodeWarmFast();
+  HighsStatus optimizeLpNodeResolve();
 
   // Cumulative deterministic simplex work (see HEkk::cumulative_synthetic_tick_).
   // A machine-independent stand-in for elapsed solve time.

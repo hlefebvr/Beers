@@ -1158,8 +1158,8 @@ HighsStatus Highs::optimizeLp() {
   return this->calledOptimizeModel();
 }
 
-bool Highs::nodeLpWarmFastApplicable() const {
-  // Preconditions for the node-LP fast lane (optimizeLpNodeWarmFast): a
+bool Highs::nodeLpResolveApplicable() const {
+  // Preconditions for the node-LP fast lane (optimizeLpNodeResolve): a
   // warm, unscaled node re-solve from a resident simplex basis, for which
   // the calledOptimizeModel preamble is a no-op.
   // (The leaner HBS_LEAN_RESOLVE lane on top was REMOVED 2026-08-16 after
@@ -1178,17 +1178,17 @@ bool Highs::nodeLpWarmFastApplicable() const {
          basis_.row_status.size() == static_cast<size_t>(model_.lp_.num_row_);
 }
 
-HighsStatus Highs::optimizeLpNodeWarmFast() {
+HighsStatus Highs::optimizeLpNodeResolve() {
   // Fast lane for a warm, unscaled node re-solve from a resident simplex
   // basis.  Preconditions guarantee the calledOptimizeModel preamble is a
   // no-op for this case; if any is unmet, defer to the full path.
-  const bool can_fast = nodeLpWarmFastApplicable();
+  const bool can_fast = nodeLpResolveApplicable();
   static const bool _wfprof = std::getenv("HBS_NODE_PROFILE") != nullptr;
   if (_wfprof) {
     if (can_fast)
-      ++nodeProfile().warmfast_taken;
+      ++nodeProfile().node_resolve_taken;
     else
-      ++nodeProfile().warmfast_fallback;
+      ++nodeProfile().node_resolve_fallback;
   }
   if (!can_fast) return this->calledOptimizeModel();
 
@@ -1208,7 +1208,7 @@ HighsStatus Highs::optimizeLpNodeWarmFast() {
                                    .count()
                              : 0.0;
   HighsStatus call_status =
-      callSolveLp(model_.lp_, "Solving LP without presolve (node warm-fast)");
+      callSolveLp(model_.lp_, "Solving LP without presolve (node resolve)");
   HighsStatus return_status = interpretCallStatus(
       options_.log_options, call_status, HighsStatus::kOk, "callSolveLp");
   const double _t1 = _wfprof ? std::chrono::duration<double>(
@@ -1221,8 +1221,8 @@ HighsStatus Highs::optimizeLpNodeWarmFast() {
     const double _t2 = std::chrono::duration<double>(
                            std::chrono::steady_clock::now().time_since_epoch())
                            .count();
-    nodeProfile().warmfast_callsolve_time += _t1 - _t0;
-    nodeProfile().warmfast_return_time += _t2 - _t1;
+    nodeProfile().node_resolve_callsolve_time += _t1 - _t0;
+    nodeProfile().node_resolve_return_time += _t2 - _t1;
   }
   return rc;
 }

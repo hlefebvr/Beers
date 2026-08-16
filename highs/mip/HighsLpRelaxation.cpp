@@ -8,6 +8,8 @@
 #include "mip/HighsLpRelaxation.h"
 
 #include <algorithm>
+
+#include "bilevel/data/env_flag.hpp"
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -1695,14 +1697,16 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
       mipsolver.profiling_->solveCall("LP2", mipsolver.submip);
     }
     static const bool _slvprof = std::getenv("HBS_NODE_PROFILE") != nullptr;
-    // Resident node-LP fast lane: default ON (bit-identical + self-guarding);
-    // opt out with HBS_NO_RESIDENT_LP for A/B.
-    static const bool _resident = std::getenv("HBS_NO_RESIDENT_LP") == nullptr;
+    // Node-LP fast lane: default ON (bit-identical + self-guarding);
+    // HBS_NODE_LP_FAST=0 opts out for A/B (was HBS_NO_RESIDENT_LP,
+    // renamed 2026-08-16; see docs/node_lp_fast_lanes.md).
+    static const bool _fast_lane =
+        ::highs::bilevel::util::hbs_env_on("HBS_NODE_LP_FAST", true);
     const double _ts = (_slvprof && node_resolve_active_) ? mipsolver.timer_.read() : 0.0;
-    // Resident node-LP fast lane: only for genuine node re-solves (not root /
-    // heuristic / probe), where the LP is warm and unscaled.
-    if (_resident && node_resolve_active_)
-      callstatus = lpsolver.optimizeLpNodeWarmFast();
+    // Fast lane only for genuine node re-solves (not root / heuristic /
+    // probe), where the LP is warm and unscaled.
+    if (_fast_lane && node_resolve_active_)
+      callstatus = lpsolver.optimizeLpNodeResolve();
     else
       callstatus = lpsolver.optimizeLp();
     if (_slvprof && node_resolve_active_)
