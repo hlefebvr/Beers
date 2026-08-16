@@ -1474,18 +1474,6 @@ class Highs {
   // so it is always safe to call.  (rationale: docs/node_lp_fast_lanes.md)
   HighsStatus optimizeLpNodeWarmFast();
 
-  // Leaner warm node-LP re-solve (opt-in via HBS_LEAN_RESOLVE): dispatches a
-  // warm, constrained node LP to optimizeLpNodeLeanScaled (a genuinely
-  // unscaled LP takes solveLpSimplex's unscaled branch there).  Falls back to
-  // optimizeLpNodeWarmFast() whenever any precondition is unmet.
-  HighsStatus optimizeLpNodeLean();
-
-  // Lean-lane worker (opt-in via HBS_LEAN_RESOLVE): calls solveLpSimplex
-  // directly, bypassing only the outer wrapper; bit-identical to the default
-  // scaled/unscaled path.  Preconditions are checked by the caller
-  // optimizeLpNodeLean.
-  HighsStatus optimizeLpNodeLeanScaled();
-
   // Cumulative deterministic simplex work (see HEkk::cumulative_synthetic_tick_).
   // A machine-independent stand-in for elapsed solve time.
   double cumulativeSyntheticTick() const {

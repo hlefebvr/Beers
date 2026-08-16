@@ -43,14 +43,11 @@ struct HighsNodeProfile {
   double hekk_wrap_moveback = 0.0;  // incumbent_lp = std::move(ekk_lp)
   int64_t hekk_wrap_calls = 0;      // solveLpSimplex unscaled-path calls
   // Node-LP fast-lane dispatch counters (Highs::optimizeLpNodeWarmFast /
-  // optimizeLpNodeLean / optimizeLpNodeLeanScaled).
+  // optimizeLpNodeWarmFast).
   int64_t warmfast_taken = 0;
   int64_t warmfast_fallback = 0;
   double warmfast_callsolve_time = 0.0;
   double warmfast_return_time = 0.0;
-  int64_t lean_taken = 0;
-  int64_t lean_fallback = 0;
-  int64_t scaled_lean_taken = 0;
 };
 
 // Meyers-singleton accessor: one shared instance across all translation

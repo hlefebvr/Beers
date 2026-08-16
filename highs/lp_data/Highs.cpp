@@ -1159,9 +1159,12 @@ HighsStatus Highs::optimizeLp() {
 }
 
 bool Highs::nodeLpWarmFastApplicable() const {
-  // Preconditions shared by the node-LP fast lanes (optimizeLpNodeWarmFast /
-  // optimizeLpNodeLean): a warm, unscaled node re-solve from a resident
-  // simplex basis, for which the calledOptimizeModel preamble is a no-op.
+  // Preconditions for the node-LP fast lane (optimizeLpNodeWarmFast): a
+  // warm, unscaled node re-solve from a resident simplex basis, for which
+  // the calledOptimizeModel preamble is a no-op.
+  // (The leaner HBS_LEAN_RESOLVE lane on top was REMOVED 2026-08-16 after
+  // leanresolve-300 measured it as a wash -- it only skipped provably
+  // no-op wrapper work; see docs/node_lp_fast_lanes.md.)
   // The basis-size checks guard the exactResizeModel skip: a row/column added
   // without basis_ being extended defers to the full path.
   // (warm-signal + scaling rationale: docs/node_lp_fast_lanes.md)
@@ -1222,104 +1225,6 @@ HighsStatus Highs::optimizeLpNodeWarmFast() {
     nodeProfile().warmfast_return_time += _t2 - _t1;
   }
   return rc;
-}
-
-HighsStatus Highs::optimizeLpNodeLean() {
-  // Leanest lane for a warm, genuinely-unscaled node re-solve: same
-  // preconditions as optimizeLpNodeWarmFast PLUS no scale factors at all, so
-  // solveLpSimplex takes its unscaled branch.  can_lean implies
-  // can_scaled_lean's preconditions, so the unscaled case routes through the
-  // same direct solveLpSimplex call as the scaled-lean lane
-  // (optimizeLpNodeLeanScaled), which reproduces the unscaled path exactly.
-  // (rationale: docs/node_lp_fast_lanes.md)
-  const bool can_fast = nodeLpWarmFastApplicable();
-  // The unscaled solveLpSimplex branch requires: no scale factors, the scale
-  // strategy off (else considerScaling would create scaling), no cost scaling,
-  // and a genuinely-constrained LP (else solveLp routes to solveUnconstrained).
-  const bool can_lean =
-      can_fast && !model_.lp_.scale_.has_scaling &&
-      options_.simplex_scale_strategy == kSimplexScaleStrategyOff &&
-      !options_.cost_scale_factor && model_.lp_.num_row_ > 0 &&
-      model_.lp_.a_matrix_.numNz() > 0;
-  static const bool _leanprof = std::getenv("HBS_NODE_PROFILE") != nullptr;
-  if (_leanprof) {
-    if (can_lean)
-      ++nodeProfile().lean_taken;
-    else
-      ++nodeProfile().lean_fallback;
-  }
-  if (!can_lean) {
-    // Not genuinely unscaled -> try the scaled-lean lane (calls solveLpSimplex
-    // directly) for a warm, constrained node LP meeting the warm-fast
-    // preconditions; else the full warm-fast path.  solveLp routes a truly
-    // unconstrained LP to solveUnconstrainedLp, so require rows + nonzeros
-    // here to stay bit-identical.
-    const bool can_scaled_lean = can_fast && model_.lp_.num_row_ > 0 &&
-                                 model_.lp_.a_matrix_.numNz() > 0;
-    if (can_scaled_lean) {
-      if (_leanprof) ++nodeProfile().scaled_lean_taken;
-      return this->optimizeLpNodeLeanScaled();
-    }
-    return this->optimizeLpNodeWarmFast();
-  }
-
-  return this->optimizeLpNodeLeanScaled();
-}
-
-HighsStatus Highs::optimizeLpNodeLeanScaled() {
-  // Node re-solve lean lane, scaled or genuinely unscaled.  Preconditions
-  // (can_scaled_lean, checked by the caller optimizeLpNodeLean) guarantee
-  // exactly what optimizeLpNodeWarmFast would drive into solveLpSimplex's
-  // simplex branch.  Reuse solveLpSimplex UNCHANGED (scaling + Refine handled
-  // identically; a genuinely-unscaled LP takes its unscaled branch) and
-  // remove only the outer indirection (callSolveLp/solveLp wrappers and the
-  // returnFromOptimizeModel postamble -- debug checks + reporting only).
-  // The scaled_lean_taken profile counter is bumped by the caller, which
-  // distinguishes the scaled dispatch from the unscaled (lean_taken) one.
-  // (call-graph detail: docs/node_lp_fast_lanes.md)
-
-  // --- warm-fast preamble: flag contract + cheap per-call resets ---
-  called_return_from_optimize_model = false;
-  model_status_ = HighsModelStatus::kNotset;
-  invalidateInfo();
-  invalidateRunData();
-  zeroIterationCounts();
-  timer_.start();
-
-  // Build the solver object exactly as callSolveLp does; basis_/solution_/info_
-  // are the resident Highs members, so solveLpSimplex populates them in place.
-  HighsLpSolverObject solver_object(model_.lp_, basis_, solution_, info_,
-                                    ekk_instance_, callback_, options_, timer_);
-  solver_object.setProfiling(this->profiling_);
-
-  // solveLp's essential pre-solveLpSimplex setup: reset the unscaled model
-  // status + solution params (except iteration counts); idempotent with
-  // solveLpSimplex's internal reset, kept to match solveLp exactly.  assessLp
-  // is debug-only and the unconstrained branch is excluded by the caller's
-  // rows+nonzeros guard, so this reset is solveLp's only remaining work.
-  resetModelStatusAndHighsInfo(solver_object);
-
-  // Reuse solveLpSimplex UNCHANGED for the scaled (+ optional Refine) solve.
-  HighsStatus call_status = solveLpSimplex(solver_object);
-
-  // Mirror callSolveLp: extract the model status from the solver object.
-  model_status_ = solver_object.model_status_;
-
-  if (call_status == HighsStatus::kError) {
-    // solveLpSimplex has already run returnFromSolveLpSimplex; HighsLpRelaxation
-    // handles kError via clearSolver()/recoverBasis(), same as the full path.
-    called_return_from_optimize_model = true;
-    if (timer_.running()) timer_.stop();
-    return HighsStatus::kError;
-  }
-
-  // Skip returnFromOptimizeModel (debug checks + reporting + returnFromHighs
-  // bookkeeping only): honour the flag contract and stop the clock.  The
-  // returned HighsStatus matches returnFromOptimizeModel's value in a non-debug
-  // build (highsStatusFromHighsModelStatus(model_status_)).
-  called_return_from_optimize_model = true;
-  if (timer_.running()) timer_.stop();
-  return highsStatusFromHighsModelStatus(model_status_);
 }
 
 HighsStatus Highs::optimizeModel() {
