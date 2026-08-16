@@ -448,6 +448,20 @@ class HPresolve {
                                double& lb, double& ub, double& lbHard,
                                double& ubHard);
 
+  // HBS_COMPL_REDUNDANCY (experiment arm, default OFF): "vacuous-dual"
+  // pair-redundancy release.  A pair (s, lambda) -- column- or row-based --
+  // is released by fixing lambda := 0 when a per-column mapping certificate
+  // shows that EVERY feasible point of the current pair-constrained model
+  // can be replaced by one with identical (x, y) (hence identical
+  // objective), lambda = 0, and all pairs still satisfied.  See the
+  // definition for the full certificate and docs/ll_presolve_spec.md for the
+  // soundness spec.  Called at the end of complementarityBoundTighten's
+  // fixpoint; fixes are committed through the standard changeColUpper path
+  // so the release sweep drops the pairs.  numFixed is incremented per
+  // released lambda.
+  Result complRedundancyRelease(HighsPostsolveStack& postsolve_stack,
+                                size_t& numFixed);
+
   // Release complementarity pairs that presolve has resolved: force the
   // partner of a side that is bounded away from zero, then drop every pair
   // with a side pinned at zero (releasing the surviving side to the generic

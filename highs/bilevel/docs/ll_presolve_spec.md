@@ -359,3 +359,142 @@ Soundness argument: scratch bounds are derived from the row system + hard
 bounds by interval arithmetic only, hence valid inequalities for every
 feasible point of the relaxation (a fortiori of the complementarity problem);
 the deductions COMMITTED are exactly the pre-existing ones.
+
+---
+
+# Component C5 — vacuous-dual redundancy release (HBS_COMPL_REDUNDANCY)
+
+Experiment arm, env gate `HBS_COMPL_REDUNDANCY` (default **OFF**; any value
+other than `0`/`off` enables).  Implemented in
+`HPresolve::complRedundancyRelease`, called at the end of every
+`complementarityBoundTighten` fixpoint, before the release sweep; every fix
+is committed via `changeColUpper(lambda, 0)` so
+`releaseResolvedComplementarityPairs` drops the pair through the standard
+path.
+
+## Motivation (measured)
+
+On `sorrell3_0_100` CPLEX's presolve removes ALL 170,186 complementarity
+conditions; waves 1+2 (512 duality fixings + 42,990 dead rows) match our C1,
+but the remaining 126,684 SOS fall to an aggregator cascade (209,732
+substitutions through the stationarity equalities) that we had no analogue
+of: our root LP then grinds 66k simplex iterations (54.6s).  Structural
+cause, verified on the model dump: C1.a fixes ALL follower variables, so
+every surviving lambda is a zero-cost column whose entries sit only in (i)
+stationarity rows of FIXED variables, each carrying a free-ub cost-0
+column-singleton mu that absorbs any lambda value, and (ii) the -R block
+(lin_sd + OE rows), where the move lambda -> 0, z -> z - t*lambda is
+feasibility-preserving.  The complementarity conditions constrain nothing;
+only member protection keeps the dual block alive.
+
+## The rule
+
+Release pair (s, lambda) — column- or row-based — by fixing lambda := 0 when
+lambda is continuous, cost-0, lb in [-eps, 0], the dual (`second`) side of
+EXACTLY one pair and no pair's primal side, and a per-row certificate shows
+the map
+
+    lambda -> 0,   z -> z - t*lambda   (one optional helper column z),
+    w -> (rhs - rest)/a_w              (one absorber per equality row)
+
+turns EVERY feasible point of the current pair-constrained model into a
+feasible point with identical values elsewhere.  Row classes over the union
+of lambda's and z's rows:
+
+1. **Absorbed equality row**: contains a cost-0 continuous non-member column
+   singleton w whose forced value `(rhs - rest)/a_w` is interval-contained
+   in w's bounds over the hard boxes of all other columns, with the standard
+   scale-aware margin (`complCertMargin/|a_w|`).  Activity is invariant, so
+   the row is member-safe.  Rows containing any free column other than w
+   fail automatically (infinite residual).
+2. **Twin-exempt inequality**: another one-sided row K of lambda's column
+   has, in <=-normalized form, exactly identical coefficients everywhere
+   except lambda and `rhs_K <= rhs_E`.  At the mapped point lambda = 0, so
+   act(E) = act(K) <= rhs_K <= rhs_E.  K stays enforced in class 3
+   (exemption cannot chain through an unenforced row); coefficient equality
+   is exact fp equality (the rows come from the same generator), no
+   tolerance.
+3. **Direction inequality** (<=-normalized, coefficients a'_lam, a'_z): the
+   per-unit activity change -a'_lam - t*a'_z must be <= 0; all such
+   conditions are one-sided linear constraints on t and the release fires
+   iff their intersection with t >= 0 is nonempty.  Rows whose activity
+   changes must not be complementarity member rows (their residual feeds
+   another pair).
+
+## Soundness argument
+
+The mapped point P' preserves the objective (all moved columns are cost-0),
+satisfies every remaining pair (no other pair's member moves) and pair p
+itself (lambda = 0 zeroes the product).  Because P' is primal feasible, dual
+feasible (stationarity rows are absorbed exactly) and fully complementary,
+it is a genuine KKT point: strong duality holds at P', so every SD-derived
+downstream certificate (lin_sd row, OE rows, z-free sd-template cuts,
+compl-probe deductions) remains valid at P'.  Hence fixing lambda's ub to 0
+preserves the optimal value and at least one optimal solution, and no
+downstream all-KKT-point certificate is endangered.
+
+Why the blanket dual-reduction ban (`hasComplementarity()`) does not apply:
+the generic dominated-column rule is blind to the pairs; this rule demands
+lambda be the dual side of exactly one pair, moves only non-member columns,
+and its mapped point satisfies every pair by construction.
+
+Numerics: interval claims (absorbers) carry the standard scale-aware margin.
+The t-direction conditions are exact coefficient arithmetic evaluated in
+plain floating point; a binding condition can be off by sub-ulp rounding —
+orders of magnitude below primal_feastol — the same class of honest,
+documented gap as the C2 scratch floor (docs/propagation_hardening.md).
+
+Work caps: lambda/helper column length <= 32 nonzeros, absorbed/twin/scanned
+row length <= 64, <= 4 helper candidates per lambda.  Anything larger is
+skipped, never half-checked.
+
+## Rules considered and rejected
+
+- **Always-binding release (candidate a)**: `row provably binding at every
+  feasible point => pin row active` already exists (`row-pin-active` in the
+  tighten fixpoint); no stronger sound version was found — an implied-bounds
+  variant is a near-equality claim against the row's own limit, exactly the
+  case propagation_hardening.md documents as unhardenable.
+- **Stronger never-binding via multi-round scratch bounds without margin**:
+  rejected; multi-row chained interval error has no defensible per-round
+  bound (same reason the C2 scratch floor is unmargined and confined).
+- **Naive singleton-lambda (candidate c, literal)**: "lambda appears only in
+  its own stationarity column" is NOT sufficient on its own — the
+  stationarity row is an equality and fixing lambda := 0 shifts it onto the
+  other duals; sound only when the row can provably absorb the shift, which
+  is exactly the absorber certificate above (class 1).
+- **Linear-direction-only rule (no twin exemption)**: fails on rows kept
+  redundant by a tighter sibling (sorrell3's UL-UL OE1 vs compl-OE facets);
+  the twin rule captures those without any interval arithmetic.
+- **Wrapper-level "all follower vars fixed => skip all pair registration"**:
+  strictly weaker (fires only in the all-fixed case), bypasses the
+  in-presolve release path the task requires, and the HPresolve rule
+  subsumes it; not built.
+
+## Measured results (2026-08-16, scratch build of bilevel tip)
+
+- `sorrell3_0_100`: gate OFF 56.9s (root LP ~54s, 66k iters); gate ON all
+  126,684 row pairs released in presolve, presolved MIP 43,636 rows x 512
+  cols (exactly CPLEX's reduced model), root LP 0.09s, total 2.17s,
+  objective -256 (matches).  CPLEX (sos1_kkt): 9.4s.
+- `neos-873061_50_50`: all 46,568 row pairs released (its LL presolve also
+  fixes all follower vars), objective 258644.419889 (matches), 21.97s vs
+  23.93s baseline, root LP 21.2s -> 19.5s — the residual cost is the
+  base-LP engine gap, not the pairs.
+- 12-instance sweep (2AP05-1, weish10.dat-100, rndgraph-80_3-3-3_002,
+  interdiction35-6, K5030W09.KNP, fast0507_0_100, vpphard_50_50,
+  bmilplib_310_10, general20-20-20-20-20-10, xuLarge500-1,
+  OR10x250-0.75_4.dat-100, tree-80_2-2-2_002): all statuses/objectives match
+  the sweep2-defaults-300 baselines (see session report for the table).
+  Where duals are genuinely needed the rule stays quiet: bound-dual pairs
+  make the stationarity mus members, so no absorber exists and no release
+  fires.
+
+### C5 validation-coverage note (2026-08-16 review)
+
+The 12-instance cross-family sweep exercises mostly the DECLINE path (the
+rule fires 0 times on 10 of 12).  The firing-path evidence, all
+objective-exact vs sweep2-defaults-300: sorrell3_0_100 (126,684 releases),
+sorrell3_50_50 (63,265), neos-873061_0_100 (87,420), neos-873061_50_50
+(46,568), neos8_50_50 (10,342), neos-933966_50_50 (3,059; TL with identical
+incumbent 12320).

@@ -7,13 +7,17 @@
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 #include "presolve/HPresolve.h"
 
+#include "bilevel/data/env_flag.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <functional>
 #include <limits>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "../extern/pdqsort/pdqsort.h"
 #include "Highs.h"
@@ -6877,6 +6881,19 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
 
   if (complTiming.enabled) complTiming.tighten += complTiming.now() - timeStart;
 
+  // HBS_COMPL_REDUNDANCY (default OFF): vacuous-dual redundancy release.
+  // Runs after the resolution fixpoint (its certificates only get stronger
+  // as bounds commit) and before the release sweep, which then drops the
+  // pairs whose lambdas it fixed.  Progress is folded into
+  // complTightenProgress so fastPresolveLoop lets the generic reductions
+  // cascade on the released columns/rows.
+  {
+    size_t redundancyFixed = 0;
+    HPRESOLVE_CHECKED_CALL(
+        complRedundancyRelease(postsolve_stack, redundancyFixed));
+    complTightenProgress += (HighsInt)redundancyFixed;
+  }
+
   // Release the pairs that the passes above (or any generic reduction) have
   // resolved, so that the surviving sides become ordinary columns/rows again.
   const double timeRelease = complTiming.enabled ? complTiming.now() : 0.0;
@@ -6889,6 +6906,327 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
   if (complTiming.enabled)
     complTiming.release += complTiming.now() - timeRelease;
 
+  return Result::kOk;
+}
+
+// HBS_COMPL_REDUNDANCY (default OFF; experiment arm): vacuous-dual pair
+// redundancy release.  Read-once env gate via the shared parser so
+// off-words (false/no/Off/...) behave like every other knob.
+static bool complRedundancyOn() {
+  static const bool v =
+      ::highs::bilevel::util::hbs_env_on("HBS_COMPL_REDUNDANCY", false);
+  return v;
+}
+
+// Vacuous-dual redundancy release (HBS_COMPL_REDUNDANCY, default OFF).
+//
+// CERTIFICATE.  A pair (s, lambda) -- column- or row-based -- is released by
+// fixing lambda := 0 when every feasible point P of the CURRENT
+// pair-constrained model maps to a feasible point P' with identical values
+// on every column except lambda, an optional free helper column z, and one
+// designated cost-0 column-singleton absorber w per equality row, such that
+// P' has lambda = 0.  Since none of the moved columns carries objective
+// cost, P' has the SAME objective value; since lambda = 0 satisfies the
+// pair's product trivially and no other pair's member moves, P' satisfies
+// every pair; and because P' is primal feasible + dual feasible + fully
+// complementary, it is a genuine KKT point -- strong duality holds at P',
+// so every SD-derived downstream certificate (lin_sd row, OE rows, z-free
+// SD-template cuts) remains valid at P'.  Fixing lambda's upper bound to 0
+// therefore preserves the optimal value and at least one optimal solution.
+//
+// The map is  lambda -> 0,  z -> z - t*lambda  (t >= 0 chosen below), and
+// per absorbed equality row w := (rhs - rest)/a_w.  Feasibility of P' is
+// certified row-by-row over the union of lambda's and z's rows:
+//
+//  1. ABSORBED equality row: the row contains a cost-0, continuous,
+//     non-member column singleton w whose forced value (rhs - rest)/a_w is
+//     interval-certified inside w's bounds over the hard boxes of ALL other
+//     columns (margin: complCertMargin/|a_w|).  The row stays satisfied
+//     with unchanged activity for ANY values of the other columns --
+//     including the mapped ones -- so it is member-safe.  When w itself is
+//     FREE the containment test passes unconditionally (a free singleton
+//     absorbs anything -- sound); a free NON-singleton column elsewhere in
+//     the row makes the residual interval infinite and the test declines,
+//     unless a free w covers it (also sound, same absorber argument).
+//  2. TWIN-EXEMPT one-sided inequality: another one-sided row K of lambda's
+//     column has, after normalizing both rows to <=-form, identical
+//     coefficients on every column except lambda (exact fp equality; the
+//     rows come from the same generator) and rhs_K <= rhs_E.  At the mapped
+//     point lambda = 0, so act(E) = act(K) + (aE - aK)*0 = act(K) <= rhs_K
+//     <= rhs_E: E is satisfied whenever K is.  K itself stays in the
+//     direction system (3.), so this cannot chain through an unenforced row.
+//  3. DIRECTION one-sided inequality (normalized to <=-form, coefficients
+//     a'_lam, a'_z): the per-unit activity change is c0 + c1*t with
+//     c0 = -a'_lam, c1 = -a'_z, and the certificate demands c0 + c1*t <= 0,
+//     i.e. the row only relaxes along the map.  All such conditions are
+//     one-sided linear constraints on t; the release fires iff their
+//     intersection with t >= 0 is nonempty.  Rows whose activity changes
+//     must not be complementarity member rows (their residual feeds another
+//     pair) -- absorbed rows are exempt from that requirement because their
+//     activity is invariant.
+//
+// Numerics: the t-conditions are evaluated in plain floating point; a
+// binding condition (c0 + c1*t == 0 at the chosen t) can be off by sub-ulp
+// rounding, orders of magnitude below primal_feastol.  This is the same
+// class of honest, documented gap as the C2 scratch floor (see
+// docs/propagation_hardening.md); everything interval-based (absorbers)
+// carries the standard scale-aware margin.
+//
+// WHY the blanket dual-reduction ban (hasComplementarity()) does not apply:
+// the generic dominated-column argument is blind to the pairs; this rule
+// requires lambda to be the dual side of EXACTLY ONE pair, moves only
+// non-member helper columns, and produces a mapped point that satisfies
+// every pair -- the mapping preserves the complementarity-feasible set's
+// optimal value by construction.
+HPresolve::Result HPresolve::complRedundancyRelease(
+    HighsPostsolveStack& postsolve_stack, size_t& numFixed) {
+  if (!complRedundancyOn()) return Result::kOk;
+  const double eps = primal_feastol;
+  const double inf = kHighsInf;
+
+  // Work caps: the certificate only pays on small dual columns; anything
+  // bigger is skipped rather than half-checked.
+  const HighsInt kMaxLamCol = 32;   // lambda / helper column length
+  const HighsInt kMaxRowLen = 64;   // absorbed / twin / helper-scan row length
+  const int kMaxHelpers = 4;        // helper candidates tried per lambda
+
+  // lambda must be the dual (second) side of exactly one pair and never a
+  // primal (first) side.
+  std::unordered_map<HighsInt, int> secondCount;
+  std::unordered_set<HighsInt> firstCols;
+  for (const auto& pair : model->bilevel_.pairs) {
+    ++secondCount[pair.second];
+    firstCols.insert(pair.first);
+  }
+  for (const auto& pair : model->bilevel_.row_pairs) ++secondCount[pair.second];
+
+  std::unordered_map<HighsInt, double>& rowScaleCache = complRowScaleCache_;
+
+  auto isContinuous = [&](HighsInt col) {
+    return model->integrality_.empty() ||
+           model->integrality_[col] == HighsVarType::kContinuous;
+  };
+
+  // One-sided-inequality normalization to <=-form.  Returns false for
+  // equality/ranged rows.  sgn = +1 keeps the row, -1 negates it.
+  auto normalizeIneq = [&](HighsInt row, double& sgn, double& rhs) {
+    const double rl = model->row_lower_[row];
+    const double ru = model->row_upper_[row];
+    const bool hasLo = rl != -inf, hasUp = ru != inf;
+    if (hasLo == hasUp) return false;  // equality/ranged or free row
+    if (hasUp) {
+      sgn = 1.0;
+      rhs = ru;
+    } else {
+      sgn = -1.0;
+      rhs = -rl;
+    }
+    return true;
+  };
+
+  // Absorber test for an equality row (rl == ru finite): some cost-0
+  // continuous non-member column singleton w != lam whose forced value is
+  // interval-contained in its bounds (margin complCertMargin/|a_w|).
+  auto rowAbsorbable = [&](HighsInt row, HighsInt lam) {
+    const double rl = model->row_lower_[row];
+    if (rl != model->row_upper_[row] || rl == -inf || rl == inf) return false;
+    if (rowsize[row] > kMaxRowLen) return false;
+    for (const HighsSliceNonzero& nz : getRowVector(row)) {
+      const HighsInt w = nz.index();
+      if (w == lam) continue;
+      if (colsize[w] != 1) continue;
+      if (isComplMember(w)) continue;
+      if (model->col_cost_[w] != 0.0) continue;
+      if (!isContinuous(w)) continue;
+      const double a = nz.value();
+      if (a == 0.0) continue;
+      const double resLo = impliedRowBounds.getResidualSumLowerOrig(row, w, a);
+      const double resHi = impliedRowBounds.getResidualSumUpperOrig(row, w, a);
+      double wlo, whi;
+      if (a > 0) {
+        wlo = resHi >= inf ? -inf : (rl - resHi) / a;
+        whi = resLo <= -inf ? inf : (rl - resLo) / a;
+      } else {
+        wlo = resLo <= -inf ? -inf : (rl - resLo) / a;
+        whi = resHi >= inf ? inf : (rl - resHi) / a;
+      }
+      const double m = complCertMargin(row, rowScaleCache) / std::fabs(a);
+      const double wl = model->col_lower_[w], wu = model->col_upper_[w];
+      const bool loOk = wl == -inf || (wlo > -inf && wlo >= wl + m);
+      const bool hiOk = wu == inf || (whi < inf && whi <= wu - m);
+      if (loOk && hiOk) return true;
+    }
+    return false;
+  };
+
+  // Attempt to certify the release of `lam`; on success commit lam := 0.
+  // Returns kOk always except on a propagation error from changeColUpper.
+  auto tryRelease = [&](HighsInt lam, HighsInt pairRow) -> Result {
+    if (colDeleted[lam]) return Result::kOk;
+    if (model->col_upper_[lam] <= eps) return Result::kOk;  // already resolved
+    if (model->col_lower_[lam] > 0.0 || model->col_lower_[lam] < -eps)
+      return Result::kOk;
+    if (model->col_cost_[lam] != 0.0) return Result::kOk;
+    if (!isContinuous(lam)) return Result::kOk;
+    if (secondCount[lam] != 1 || firstCols.count(lam)) return Result::kOk;
+    if (colsize[lam] > kMaxLamCol) return Result::kOk;
+
+    // Classify lambda's rows.
+    struct IneqRow {
+      HighsInt row;
+      double sgn;    // normalization to <=-form
+      double rhs;    // normalized rhs
+      double aLam;   // normalized lambda coefficient
+      bool exempt;
+    };
+    std::vector<IneqRow> ineq;
+    for (HighsInt pos = colhead[lam]; pos != -1; pos = Anext[pos]) {
+      const HighsInt row = Arow[pos];
+      if (rowDeleted[row]) continue;
+      if (model->row_lower_[row] == -inf && model->row_upper_[row] == inf)
+        continue;  // free row constrains nothing
+      double sgn, rhs;
+      if (normalizeIneq(row, sgn, rhs)) {
+        if (isComplRow(row)) return Result::kOk;  // residual feeds a pair
+        ineq.push_back({row, sgn, rhs, sgn * Avalue[pos], false});
+      } else {
+        // equality (or ranged, which rowAbsorbable rejects): must absorb
+        if (!rowAbsorbable(row, lam)) return Result::kOk;
+      }
+    }
+
+    // Twin exemption: process in (rhs asc, aLam desc) order so every kept
+    // row precedes the rows it can exempt (kept.rhs <= exempt.rhs) and the
+    // kept representative of a twin group carries the weakest t-burden.
+    std::sort(ineq.begin(), ineq.end(), [](const IneqRow& a, const IneqRow& b) {
+      return a.rhs < b.rhs || (a.rhs == b.rhs && a.aLam > b.aLam);
+    });
+    auto twinOf = [&](const IneqRow& kept, const IneqRow& cand) {
+      // identical normalized coefficients on every column except lam
+      if (rowsize[kept.row] != rowsize[cand.row]) return false;
+      if (rowsize[cand.row] > kMaxRowLen) return false;
+      for (const HighsSliceNonzero& nz : getRowVector(cand.row)) {
+        const HighsInt c = nz.index();
+        if (c == lam) continue;
+        const HighsInt kpos = findNonzero(kept.row, c);
+        if (kpos == -1) return false;
+        if (kept.sgn * Avalue[kpos] != cand.sgn * nz.value()) return false;
+      }
+      return true;
+    };
+    for (size_t i = 0; i < ineq.size(); ++i) {
+      if (ineq[i].exempt) continue;
+      for (size_t k = 0; k < i; ++k) {
+        if (ineq[k].exempt) continue;
+        if (ineq[k].rhs <= ineq[i].rhs && twinOf(ineq[k], ineq[i])) {
+          ineq[i].exempt = true;
+          break;
+        }
+      }
+    }
+
+    // Direction system.  First try without a helper (t irrelevant): every
+    // kept row must have c0 = -aLam <= 0.
+    std::vector<const IneqRow*> kept;
+    std::vector<const IneqRow*> blocked;
+    for (const IneqRow& r : ineq) {
+      if (r.exempt) continue;
+      kept.push_back(&r);
+      if (-r.aLam > 0.0) blocked.push_back(&r);
+    }
+    bool certified = blocked.empty();
+
+    if (!certified) {
+      // Helper candidates: free, cost-0, continuous, non-member columns of
+      // the blocked rows whose own rows are all one-sided non-member
+      // inequalities.
+      std::vector<HighsInt> helpers;
+      for (size_t bi = 0; bi < blocked.size() && bi < 2; ++bi) {
+        const HighsInt brow = blocked[bi]->row;
+        if (rowsize[brow] > kMaxRowLen) continue;
+        for (const HighsSliceNonzero& nz : getRowVector(brow)) {
+          const HighsInt h = nz.index();
+          if ((int)helpers.size() >= kMaxHelpers) break;
+          if (h == lam || isComplMember(h)) continue;
+          if (model->col_cost_[h] != 0.0) continue;
+          if (!isContinuous(h)) continue;
+          if (model->col_lower_[h] != -inf || model->col_upper_[h] != inf)
+            continue;
+          if (colsize[h] > kMaxLamCol) continue;
+          if (std::find(helpers.begin(), helpers.end(), h) != helpers.end())
+            continue;
+          helpers.push_back(h);
+        }
+      }
+
+      for (const HighsInt h : helpers) {
+        // z's own rows must all be one-sided non-member inequalities (an
+        // equality containing the free z can never absorb it).
+        bool hOk = true;
+        for (HighsInt pos = colhead[h]; pos != -1 && hOk; pos = Anext[pos]) {
+          const HighsInt row = Arow[pos];
+          if (rowDeleted[row]) continue;
+          if (model->row_lower_[row] == -inf && model->row_upper_[row] == inf)
+            continue;  // free row constrains nothing
+          double sgn, rhs;
+          if (!normalizeIneq(row, sgn, rhs) || isComplRow(row)) hOk = false;
+        }
+        if (!hOk) continue;
+
+        double tlo = 0.0, thi = inf;
+        bool tInfeasible = false;
+        auto addCond = [&](double c0, double c1) {
+          // condition: c0 + c1 * t <= 0 over t in [tlo, thi]
+          if (c1 == 0.0) {
+            if (c0 > 0.0) tInfeasible = true;
+          } else if (c1 < 0.0) {
+            tlo = std::max(tlo, c0 / -c1);
+          } else {
+            thi = std::min(thi, -c0 / c1);
+          }
+        };
+        // kept lambda-rows (helper coefficient looked up per row)
+        for (const IneqRow* r : kept) {
+          const HighsInt hpos = findNonzero(r->row, h);
+          const double aH = hpos == -1 ? 0.0 : r->sgn * Avalue[hpos];
+          addCond(-r->aLam, -aH);
+        }
+        // helper-only rows (rows of z that do not contain lam; rows that do
+        // are already classified above -- kept or twin-exempt)
+        for (HighsInt pos = colhead[h]; pos != -1; pos = Anext[pos]) {
+          const HighsInt row = Arow[pos];
+          if (rowDeleted[row]) continue;
+          if (findNonzero(row, lam) != -1) continue;
+          double sgn, rhs;
+          if (!normalizeIneq(row, sgn, rhs)) continue;  // unreachable (hOk)
+          addCond(0.0, -sgn * Avalue[pos]);
+        }
+        if (!tInfeasible && tlo <= thi) {
+          certified = true;
+          break;
+        }
+      }
+    }
+
+    if (!certified) return Result::kOk;
+    if (complFbbtLog())
+      fprintf(stderr, "[compl-redundancy] release origCol=%d origRow=%d\n",
+              (int)postsolve_stack.getOrigColIndex(lam),
+              pairRow >= 0 ? (int)postsolve_stack.getOrigRowIndex(pairRow)
+                           : -1);
+    HPRESOLVE_CHECKED_CALL(changeColUpper(lam, 0.0));
+    ++numFixed;
+    return Result::kOk;
+  };
+
+  for (const auto& pair : model->bilevel_.row_pairs) {
+    if (rowDeleted[pair.first]) continue;
+    HPRESOLVE_CHECKED_CALL(tryRelease(pair.second, pair.first));
+  }
+  for (const auto& pair : model->bilevel_.pairs) {
+    if (colDeleted[pair.first]) continue;
+    HPRESOLVE_CHECKED_CALL(tryRelease(pair.second, HighsInt{-1}));
+  }
   return Result::kOk;
 }
 
