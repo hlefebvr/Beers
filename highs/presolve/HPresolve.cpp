@@ -213,7 +213,7 @@ struct ParallelRCStats {
   int calls = 0;
   // per-call fields, reset in start()
   double t0 = 0.0, tHash = 0.0, tCol = 0.0, tRow = 0.0;
-  double tAlloc = 0.0, tPass1 = 0.0, tPass2 = 0.0;
+  double tAlloc = 0.0, tPass1 = 0.0, tPass2 = 0.0, tPow = 0.0;
   int64_t colsSeen = 0, colCands = 0, colBucketMax = 0, colRefusedMember = 0,
           colRefusedSize = 0, colParallelChecks = 0, colFindNz = 0,
           colSuccess = 0, colMemberSkipped = 0;
@@ -222,6 +222,18 @@ struct ParallelRCStats {
           rowMemberSkipped = 0;
   int64_t rowRefusedSingletonRule = 0, rowRefusedLpBasis = 0,
           rowPureSingleton = 0, rowMaxBucketCore = -1;
+  // Change witness vs the previous call on the SAME HPresolve object: the
+  // hashes are a pure function of the row/column's own nonzeros (plus the
+  // singleton status of the columns it meets), so comparing them against the
+  // previous call's is an exact test of "did this row/column change".
+  const void* owner = nullptr;
+  int64_t prevNumRow = -1, prevNumCol = -1;
+  std::vector<std::uint64_t> prevRowHash, prevColHash;
+  bool haveWitness = false;
+  int64_t rowsCmp = 0, rowsSame = 0, colsCmp = 0, colsSame = 0;
+  int64_t nnzTotal = 0, nnzChangedRows = 0, nnzComplRow = 0, nnzMemberCol = 0;
+  // reductions achieved by the whole call (not just bucket merges)
+  int64_t delRowsCall = 0, delColsCall = 0;
   double now() const {
     return std::chrono::duration<double>(
                std::chrono::steady_clock::now().time_since_epoch())
@@ -230,19 +242,24 @@ struct ParallelRCStats {
   void start() {
     if (!enabled) return;
     ++calls;
-    tHash = tCol = tRow = tAlloc = tPass1 = tPass2 = 0.0;
+    tHash = tCol = tRow = tAlloc = tPass1 = tPass2 = tPow = 0.0;
     colsSeen = colCands = colBucketMax = colRefusedMember = colRefusedSize =
         colParallelChecks = colFindNz = colSuccess = colMemberSkipped = 0;
     rowsSeen = rowCands = rowBucketMax = rowRefusedSize = rowParallelChecks =
         rowFindNz = rowSuccess = rowMemberSkipped = 0;
     rowRefusedSingletonRule = rowRefusedLpBasis = rowPureSingleton = 0;
     rowMaxBucketCore = -1;
+    rowsCmp = rowsSame = colsCmp = colsSame = 0;
+    nnzTotal = nnzChangedRows = nnzComplRow = nnzMemberCol = 0;
+    delRowsCall = delColsCall = 0;
+    haveWitness = false;
     t0 = now();
   }
   void report(int64_t numCol, int64_t numRow) const {
     if (!enabled) return;
     fprintf(stderr,
-            "[prc #%d] hash %.3fs (alloc %.3fs, pass1 %.3fs, pass2 %.3fs) | "
+            "[prc #%d] hash %.3fs (alloc %.3fs, pass1 %.3fs, pow %.3fs, "
+            "pass2 %.3fs) | "
             "cols %.3fs | rows %.3fs\n"
             "[prc #%d]  COL live %lld (member-skipped %lld) cands %lld "
             "(max bucket %lld, mean %.2f) refused: member %lld size %lld | "
@@ -251,7 +268,7 @@ struct ParallelRCStats {
             "%lld) cands %lld (max bucket %lld [core %lld], mean %.2f) "
             "refused: size %lld singleton-rule %lld lp-basis %lld | "
             "parallel-checks %lld findNz %lld | reductions %lld\n",
-            calls, tHash, tAlloc, tPass1, tPass2, tCol, tRow, calls,
+            calls, tHash, tAlloc, tPass1, tPow, tPass2, tCol, tRow, calls,
             (long long)colsSeen,
             (long long)colMemberSkipped, (long long)colCands,
             (long long)colBucketMax,
@@ -266,6 +283,15 @@ struct ParallelRCStats {
             (long long)rowRefusedSize, (long long)rowRefusedSingletonRule,
             (long long)rowRefusedLpBasis, (long long)rowParallelChecks,
             (long long)rowFindNz, (long long)rowSuccess);
+    fprintf(stderr,
+            "[prc #%d]  CHANGE nnz %lld (compl-row %lld, member-col %lld) | "
+            "witness %s rows %lld/%lld unchanged, cols %lld/%lld unchanged, "
+            "nnz in changed rows %lld | call deletions: rows %lld cols %lld\n",
+            calls, (long long)nnzTotal, (long long)nnzComplRow,
+            (long long)nnzMemberCol, haveWitness ? "yes" : "no",
+            (long long)rowsSame, (long long)rowsCmp, (long long)colsSame,
+            (long long)colsCmp, (long long)nnzChangedRows,
+            (long long)delRowsCall, (long long)delColsCall);
     (void)numCol;
     (void)numRow;
   }
@@ -10072,7 +10098,30 @@ HPresolve::Result HPresolve::detectParallelRowsAndCols(
     prcStats.tPass1 = prcStats.now() - prcStats.t0 - prcStats.tAlloc;
 
   // Step 2: Compute hash values for rows and columns excluding singleton
-  // columns
+  // columns.
+  //
+  // sparse_combine() spends a full modular exponentiation on deriving the
+  // factor that belongs to the index it is given, ~15 modular multiplications,
+  // and this loop calls it twice per nonzero -- which is where the hash build
+  // spent nearly all of its time (0.67s of 0.71s per call on
+  // neos-5114902-kasavu_50_50).  The factor depends on nothing but the index,
+  // so derive it once per index into a grow-only cache and multiply with the
+  // looked-up factor instead.  Bit for bit the same hashes; the whole matrix
+  // scan drops from 2 * nnz exponentiations to max(numRow, numCol) of them,
+  // and to none at all on the second and later calls.
+  const double tPow0 = prcStats.enabled ? prcStats.now() : 0.0;
+  const size_t numIndexPow =
+      static_cast<size_t>(std::max(model->num_row_, model->num_col_));
+  if (sparseIndexPow.size() < numIndexPow) {
+    const size_t oldSize = sparseIndexPow.size();
+    sparseIndexPow.resize(numIndexPow);
+    for (size_t i = oldSize; i < numIndexPow; ++i)
+      sparseIndexPow[i] = HighsHashHelpers::sparse_index_pow(
+          static_cast<HighsInt>(i));
+  }
+  const std::uint64_t* indexPow = sparseIndexPow.data();
+  if (prcStats.enabled) prcStats.tPow = prcStats.now() - tPow0;
+
   for (HighsInt i = 0; i != nnz; ++i) {
     if (Avalue[i] == 0.0) continue;
     assert(!rowDeleted[Arow[i]] && !colDeleted[Acol[i]]);
@@ -10082,15 +10131,17 @@ HPresolve::Result HPresolve::detectParallelRowsAndCols(
       // The row hash must see every non-singleton nonzero, including those in
       // member columns: only member COLUMNS are excluded from the buckets, the
       // rows they sit in are still candidates.
-      HighsHashHelpers::sparse_combine(rowHashes[Arow[i]], Acol[i],
-                                       HighsHashHelpers::double_hash_code(
-                                           Avalue[i] / rowMax[Arow[i]].first));
+      HighsHashHelpers::sparse_combine_pow(
+          rowHashes[Arow[i]], indexPow[Acol[i]],
+          HighsHashHelpers::double_hash_code(Avalue[i] /
+                                             rowMax[Arow[i]].first));
       // Same predicate as the colMax skip in step 1 -- it has to be, since
       // without that update colMax would still be zero here.
       if (colHashDead(Acol[i])) continue;
-      HighsHashHelpers::sparse_combine(colHashes[Acol[i]], Arow[i],
-                                       HighsHashHelpers::double_hash_code(
-                                           Avalue[i] / colMax[Acol[i]].first));
+      HighsHashHelpers::sparse_combine_pow(
+          colHashes[Acol[i]], indexPow[Arow[i]],
+          HighsHashHelpers::double_hash_code(Avalue[i] /
+                                             colMax[Acol[i]].first));
     }
   }
 
@@ -10102,7 +10153,45 @@ HPresolve::Result HPresolve::detectParallelRowsAndCols(
 
   if (prcStats.enabled) {
     prcStats.tHash = prcStats.now() - prcStats.t0;
-    prcStats.tPass2 = prcStats.tHash - prcStats.tAlloc - prcStats.tPass1;
+    prcStats.tPass2 =
+        prcStats.tHash - prcStats.tAlloc - prcStats.tPass1 - prcStats.tPow;
+    // Change witness: compare the freshly built hashes against those of the
+    // previous call on this same object.  Not part of any timed region: the
+    // origin is shifted by the time spent here.
+    const double tw0 = prcStats.now();
+    prcStats.delRowsCall = numDeletedRows;
+    prcStats.delColsCall = numDeletedCols;
+    for (HighsInt i = 0; i != nnz; ++i) {
+      if (Avalue[i] == 0.0) continue;
+      ++prcStats.nnzTotal;
+      if (isComplRow(Arow[i])) ++prcStats.nnzComplRow;
+      if (isComplMember(Acol[i])) ++prcStats.nnzMemberCol;
+    }
+    prcStats.haveWitness =
+        prcStats.owner == static_cast<const void*>(this) &&
+        prcStats.prevNumRow == model->num_row_ &&
+        prcStats.prevNumCol == model->num_col_;
+    if (prcStats.haveWitness) {
+      for (HighsInt i = 0; i != model->num_row_; ++i) {
+        if (rowDeleted[i]) continue;
+        ++prcStats.rowsCmp;
+        if (prcStats.prevRowHash[i] == rowHashes[i])
+          ++prcStats.rowsSame;
+        else
+          prcStats.nnzChangedRows += rowsize[i];
+      }
+      for (HighsInt i = 0; i != model->num_col_; ++i) {
+        if (colDeleted[i]) continue;
+        ++prcStats.colsCmp;
+        if (prcStats.prevColHash[i] == colHashes[i]) ++prcStats.colsSame;
+      }
+    }
+    prcStats.owner = static_cast<const void*>(this);
+    prcStats.prevNumRow = model->num_row_;
+    prcStats.prevNumCol = model->num_col_;
+    prcStats.prevRowHash = rowHashes;
+    prcStats.prevColHash = colHashes;
+    prcStats.t0 += prcStats.now() - tw0;
   }
 
   const bool debug_report = false;
@@ -10813,6 +10902,8 @@ HPresolve::Result HPresolve::detectParallelRowsAndCols(
   if (prcStats.enabled) {
     prcStats.tRow = prcStats.now() - prcStats.t0 - prcStats.tHash -
                     prcStats.tCol;
+    prcStats.delRowsCall = numDeletedRows - prcStats.delRowsCall;
+    prcStats.delColsCall = numDeletedCols - prcStats.delColsCall;
     prcStats.report(model->num_col_, model->num_row_);
   }
 
