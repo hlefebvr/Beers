@@ -178,7 +178,7 @@ All are cached on first read (one value per process).
 | Variable | Values | Meaning |
 |---|---|---|
 | `HBS_BNB_TRACE` | set/unset | Node-by-node B&B trace (`mip/HighsSearch.cpp`) |
-| `HBS_PRESOLVE_TIMING` | set/unset | Per-rule presolve timing to stderr after each `HPresolve::presolve` (`presolve/HPresolve.cpp`) |
+| `HBS_PRESOLVE_TIMING` | set/unset | Per-phase presolve timing to stderr after each `HPresolve::presolve` call, reported as DELTAS since the previous report so the upper-level / lower-level / KKT / restart presolves read independently (`presolve/HPresolve.cpp`). Five lines: `compl-timing` (whole call, tighten fixpoint, C2 scratch FBBT, pair release, complementarity probing), `c5-timing` (vacuous-dual release: scans / certificate tries / dirty-set memo skips / releases), `generic-timing` (fastPresolveLoop with call+iteration counts, aggregator, parallel rows/cols, sparsify, strengthen), `fastloop-timing` (the loop's own generic sub-passes) and `maploop-timing` (everything else, including `initialRowCol` and `mainLoop`, which together account for the whole call) |
 | `HBS_PROBING_TRACE` | set/unset | Presolve probing trace (`presolve/HPresolve.cpp`) |
 | `HIGHS_MIP_LP_NO_SCALING` | set/unset | (A/B experiment) skip the O(nnz) scale/unscale round-trip on node LP solves |
 | `HIGHS_USERSOL_NODE_FREQ` | int, default 0 | Publish the node LP point (postsolved to the original space) to the user-solution callback at every K-th evaluated open node, via the fork-added `kExternalMipSolutionQueryOriginDive` origin fired from `HighsSearch::dive`. Set automatically by `setup_padm_root_heuristic` from `HBS_PADM_NODE` |
