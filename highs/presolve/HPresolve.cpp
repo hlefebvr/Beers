@@ -101,6 +101,13 @@ struct ComplPresolveTiming {
          initialRCT = 0.0;
   int64_t tightenCalls = 0, tightenRounds = 0, probes = 0;
   int64_t fbbtRounds = 0, fbbtSkipped = 0;
+  // Anatomy of complementarityProbing: row-propagation sweeps vs the
+  // complementarity-pair rule block, plus the static-pair bookkeeping.
+  double probeRowT = 0.0, probePairT = 0.0, probeSetupT = 0.0,
+         probeRebuildT = 0.0;
+  int64_t probeSweeps = 0, probeRowPops = 0, probeStaticPushes = 0,
+          probePairRuleCalls = 0, probeRebuilds = 0, probeRebuildScans = 0,
+          probeStaticSize = 0;
   int64_t fastLoopCalls = 0, fastLoopIters = 0;
   int64_t redundancyCalls = 0, redundancyScans = 0, redundancyTries = 0,
           redundancyReleases = 0, redundancySkips = 0;
@@ -145,6 +152,15 @@ struct ComplPresolveTiming {
             D(depEqT), D(conflictSubT), D(enumT), D(shrinkT), D(implIntT),
             D(depFreeColT), D(slacksT), D(scaleMipT), D(mainLoopT),
             D(initialRCT));
+    fprintf(stderr,
+            "[probe-anatomy] setup %.3fs | rowSweeps %.3fs (%lld sweeps, %lld "
+            "row pops) | pairRules %.3fs (%lld calls, %lld static pushes) | "
+            "rebuild %.3fs (%lld calls, %lld pair scans, last |static| %lld)\n",
+            D(probeSetupT), D(probeRowT), (long long)D(probeSweeps),
+            (long long)D(probeRowPops), D(probePairT),
+            (long long)D(probePairRuleCalls), (long long)D(probeStaticPushes),
+            D(probeRebuildT), (long long)D(probeRebuilds),
+            (long long)D(probeRebuildScans), (long long)cur.probeStaticSize);
 #undef D
     prev = cur;
   }
@@ -7722,6 +7738,13 @@ void HPresolve::dropResolvedComplementarityPairs() {
 
   if (!anyReleased) return;
 
+  if (complTiming.enabled)
+    fprintf(stderr,
+            "[compl-state] after drop: %zu col pairs, %zu row pairs "
+            "(live rows %d, cols %d; deleted %d/%d)\n",
+            pairs.size(), rowPairs.size(), (int)model->num_row_,
+            (int)model->num_col_, (int)numDeletedRows, (int)numDeletedCols);
+
   // Rebuild the member flags from the surviving pairs and queue every
   // released column/row (and the rows it appears in) for another pass of the
   // generic reductions, which may now act on it.
@@ -7774,6 +7797,7 @@ void HPresolve::dropResolvedComplementarityPairs() {
 }
 
 HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
+  ComplTimeScope setupScope(complTiming.probeSetupT);
   numCommits = 0;
   const double eps = primal_feastol;
   // Pair-safe guard.  commitIntersection below may pin a complementarity
@@ -7823,6 +7847,7 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
   }
   for (const auto& rp : model->bilevel_.row_pairs)
     ubPinLevel.emplace(rp.second, 0.0);
+  setupScope.stop();
   const double timeStart = complTiming.enabled ? complTiming.now() : 0.0;
   struct TimeGuard {
     double start;
@@ -7918,22 +7943,96 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
         pairAdj[fill[cpairs[k].second]++] = (HighsInt)k;
     }
   }
-  // Pairs that fire off the committed bounds alone (no overlay needed).
-  // Only commitIntersection/changeCol* can move committed bounds, and they
-  // run strictly between probes, so the set is rebuilt whenever a commit
-  // happened since the last rebuild.
+  // Pairs that fire off the committed bounds alone (no overlay needed), i.e.
+  // the ones a full ascending scan would evaluate even with an empty overlay.
+  //
+  // Maintained INCREMENTALLY.  The membership test below reads only
+  // col_lower_/col_upper_ of the pair's own two columns, and inside this
+  // function the only writers of committed column bounds are changeColUpper/
+  // changeColLower (neither cascades to another column: they update implied
+  // ROW bounds and mark rows changed, nothing else) called from
+  // commitIntersection and probePairAndCommit.  So a pair's membership can
+  // only change when one of its two columns is committed, and the column ->
+  // pairs adjacency above turns the rebuild into work proportional to the
+  // committed columns instead of a full pass over every pair.  The full pass
+  // was O(#commits x #pairs) and dominated presolve on pair-dense models with
+  // an EMPTY static set (neos-787933_50_50: 16,058 rebuilds x 232,848 pairs =
+  // 3.74e9 evaluations = 6.0s of a 6.4s probing pass, |staticPairs| == 0
+  // throughout).
+  //
+  // The set is additionally filtered to pairs whose rule can still DO
+  // something.  applyPairRules acts only under `sPos && colUb(lam) > eps` or
+  // `lamPos && !sResolved`, and the probe overlay is always contained in the
+  // committed bounds, so a pair failing both action guards on the committed
+  // bounds fails them under every overlay too -- evaluating it is a no-op in
+  // every sweep of every probe.  Pairs already resolved by an earlier commit
+  // of this very pass are exactly that case, and re-pushing them into every
+  // sweep was the other O(#probes x #pairs) leftover (nexp-150-20-8-5_50_50:
+  // 149.6M of 149.7M pair-rule calls came from 10,832 static pairs re-pushed
+  // across 31,422 sweeps = 6.7s of a 7.0s probing pass).
+  // `sPos && lamPos` (a committed-bound infeasibility) is kept unconditionally.
   std::vector<HighsInt> staticPairs;
-  HighsInt staticPairsCommits = -1;
-  auto rebuildStaticPairs = [&]() {
-    staticPairs.clear();
-    for (size_t k = 0; k < cpairs.size(); ++k) {
-      const auto& pr = cpairs[k];
-      const double bv = pr.bound_val;
-      const bool sPos = (pr.at_upper ? bv - model->col_upper_[pr.first]
-                                     : model->col_lower_[pr.first] - bv) > eps;
-      const bool lamPos = model->col_lower_[pr.second] > eps;
-      if (sPos || lamPos) staticPairs.push_back((HighsInt)k);
+  std::vector<uint8_t> inStatic(cpairs.size(), 0);
+  std::vector<HighsInt> dirtyCols;
+  std::vector<uint8_t> dirtyColFlag(model->num_col_, 0);
+  bool staticInitialised = false;
+  // Record a committed bound change so the next refresh revisits this
+  // column's pairs.  Must be called for EVERY changeCol{Upper,Lower} in this
+  // function.
+  auto markProbeDirty = [&](HighsInt c) {
+    if (c < 0 || c >= model->num_col_ || dirtyColFlag[c]) return;
+    dirtyColFlag[c] = 1;
+    dirtyCols.push_back(c);
+  };
+  auto staticQualifies = [&](HighsInt k) {
+    const auto& pr = cpairs[k];
+    const double bv = pr.bound_val;
+    const bool sPos = (pr.at_upper ? bv - model->col_upper_[pr.first]
+                                   : model->col_lower_[pr.first] - bv) > eps;
+    const bool lamPos = model->col_lower_[pr.second] > eps;
+    if (!sPos && !lamPos) return false;
+    if (sPos && lamPos) return true;  // committed-bound infeasibility
+    if (sPos) return model->col_upper_[pr.second] > eps;
+    // lamPos: the s side must not already sit at the pair's reference bound
+    return !(pr.at_upper ? model->col_lower_[pr.first] >= bv - eps
+                         : model->col_upper_[pr.first] <= bv + eps);
+  };
+  auto refreshStaticPairs = [&]() {
+    ComplTimeScope reb(complTiming.probeRebuildT);
+    ++complTiming.probeRebuilds;
+    if (!staticInitialised) {
+      staticInitialised = true;
+      complTiming.probeRebuildScans += (int64_t)cpairs.size();
+      for (size_t k = 0; k < cpairs.size(); ++k) {
+        if (!staticQualifies((HighsInt)k)) continue;
+        inStatic[k] = 1;
+        staticPairs.push_back((HighsInt)k);
+      }
+    } else {
+      bool dropped = false;
+      for (HighsInt c : dirtyCols) {
+        dirtyColFlag[c] = 0;
+        for (HighsInt i = pairAdjStart[c]; i != pairAdjStart[c + 1]; ++i) {
+          const HighsInt k = pairAdj[i];
+          ++complTiming.probeRebuildScans;
+          const bool q = staticQualifies(k);
+          if (q && !inStatic[k]) {
+            inStatic[k] = 1;
+            staticPairs.push_back(k);
+          } else if (!q && inStatic[k]) {
+            inStatic[k] = 0;
+            dropped = true;
+          }
+        }
+      }
+      if (dropped)
+        staticPairs.erase(
+            std::remove_if(staticPairs.begin(), staticPairs.end(),
+                           [&](HighsInt k) { return !inStatic[k]; }),
+            staticPairs.end());
     }
+    dirtyCols.clear();
+    complTiming.probeStaticSize = (int64_t)staticPairs.size();
   };
   // Per-sweep "already evaluated" stamps and the ascending-order work heap.
   std::vector<HighsInt> pairSweepStamp(cpairs.size(), -1);
@@ -7951,11 +8050,8 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
                    HighsInt pinnedRow, double pinnedVal) -> bool {
     ++complTiming.probes;
     // committed bounds only move between probes (commitIntersection and the
-    // two single-side commits, each of which bumps numCommits)
-    if (staticPairsCommits != numCommits) {
-      rebuildStaticPairs();
-      staticPairsCommits = numCommits;
-    }
+    // two single-side commits, each of which marks the columns it moved)
+    if (!staticInitialised || !dirtyCols.empty()) refreshStaticPairs();
     ++epoch;
     touched.clear();
     // Reset only the residual inQueue flags: every popped row clears its own
@@ -8005,8 +8101,11 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
     // between different pairs come from.
     bool pairRulesPending = true;
     while (pairRulesPending && probeBudget > 0) {
+      ++complTiming.probeSweeps;
+      ComplTimeScope rowScope(complTiming.probeRowT);
       for (size_t qi = 0; qi < queue.size() && probeBudget > 0; ++qi) {
         const HighsInt row = queue[qi];
+        ++complTiming.probeRowPops;
         inQueue[row] = 0;
         const double rl =
             row == pinnedRow ? pinnedVal : model->row_lower_[row];
@@ -8112,8 +8211,11 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
       // measured as its residual from the pair's reference bound (see
       // HighsComplementarityPair); for the historic lower-side bv == 0
       // pairs both directions reduce to the old symmetric value rule.
+      rowScope.stop();
+      ComplTimeScope pairScope(complTiming.probePairT);
       pairRulesPending = false;
       auto applyPairRules = [&](const HighsLp::HighsComplementarityPair& pr) {
+        ++complTiming.probePairRuleCalls;
         const HighsInt s = pr.first, lam = pr.second;
         if (colDeleted[s] || colDeleted[lam]) return true;
         const double bv = pr.bound_val;
@@ -8160,6 +8262,7 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
         for (HighsInt i = pairAdjStart[c]; i != pairAdjStart[c + 1]; ++i)
           if (pairAdj[i] > after) pushPair(pairAdj[i]);
       };
+      complTiming.probeStaticPushes += (int64_t)staticPairs.size();
       for (HighsInt p : staticPairs) pushPair(p);
       size_t touchedSeen = touched.size();
       for (size_t ti = 0; ti < touchedSeen; ++ti)
@@ -8217,6 +8320,7 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
           continue;  // historic flow: a declined pin skips the whole column
         }
         HPRESOLVE_CHECKED_CALL(changeColUpper(c, newUb));
+        markProbeDirty(c);
         ++numCommits;
       }
       if (newLb > oldLb + std::max(1000.0 * eps, 1e-3 * std::fabs(oldLb)) ||
@@ -8232,6 +8336,7 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
           continue;
         }
         HPRESOLVE_CHECKED_CALL(changeColLower(c, newLb));
+        markProbeDirty(c);
         ++numCommits;
       }
     }
@@ -8266,6 +8371,7 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
       ++numCommits;
     } else if (!feasB) {
       HPRESOLVE_CHECKED_CALL(changeColUpper(lam_col, 0.0));
+      markProbeDirty(lam_col);
       ++numCommits;
     } else {
       HPRESOLVE_CHECKED_CALL(commitIntersection());
@@ -8297,6 +8403,7 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
         [&]() { return probe(s_col, sPinLb, sPinUb, -1, 0.0); },
         // side A infeasible: the s side must sit at its reference bound
         [&]() {
+          markProbeDirty(s_col);
           return cpair.at_upper ? changeColLower(s_col, bv)
                                 : changeColUpper(s_col, bv);
         }));
