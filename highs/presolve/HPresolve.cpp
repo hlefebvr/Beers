@@ -6909,12 +6909,24 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
   return Result::kOk;
 }
 
-// HBS_COMPL_REDUNDANCY (default OFF; experiment arm): vacuous-dual pair
-// redundancy release.  Read-once env gate via the shared parser so
-// off-words (false/no/Off/...) behave like every other knob.
+// HBS_COMPL_REDUNDANCY (default ON since c5-redundancy-300): vacuous-dual
+// pair redundancy release.  Read-once env gate via the shared parser so
+// off-words (false/no/Off/...) behave like every other knob;
+// HBS_COMPL_REDUNDANCY=0 restores the pre-C5 behaviour for A/B.
+//
+// Evidence (434 curated, -t 300, -j 1, same binary with the gate toggled):
+// 329 vs 328 solved, geomean 0.77 vs 0.78 at both shifts, 0 objective
+// disagreements.  Fired on 40 instances, 36 timing-neutral; sorrell3
+// 63.5->2.6s and 16.8->1.9s (all pairs released, reaching CPLEX's reduced
+// model size), n3seq24_0_100 newly solved.  One known regression:
+// cvs16r128-89_0_100 0.5->2.0s, where only 16 of 4,633 pairs are
+// certifiable and the certificate scan repeats every fastPresolveLoop
+// iteration -- the fix is a dirty-set scan (re-examine only pairs whose
+// lambda column/rows changed), NOT a dry-pass latch, which would forfeit
+// releases that later bound commits make certifiable.
 static bool complRedundancyOn() {
   static const bool v =
-      ::highs::bilevel::util::hbs_env_on("HBS_COMPL_REDUNDANCY", false);
+      ::highs::bilevel::util::hbs_env_on("HBS_COMPL_REDUNDANCY", true);
   return v;
 }
 
