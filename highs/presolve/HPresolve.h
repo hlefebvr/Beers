@@ -107,6 +107,23 @@ class HPresolve {
   std::set<std::pair<HighsInt, HighsInt>> equations;
   std::vector<std::set<std::pair<HighsInt, HighsInt>>::iterator> eqiters;
 
+  // Deferred re-keying of `equations`.  Its key is (row size, row), so every
+  // single nonzero removed from an equation row invalidates that row's key
+  // and, eagerly, costs a red-black erase + insert.  On a KKT model where
+  // presolve removes millions of nonzeros from a handful of dense equation
+  // rows this dominates: square47_0_100 does 18.8M re-keys of ~2.3k rows,
+  // 12% of the presolve.  Instead the row is queued here and re-keyed once,
+  // in flushEquationReinserts().  Only three places ever READ the set
+  // (removeDoubletonEquations, removeDependentEquations, sparsify); each is
+  // wrapped in an EquationReadScope that flushes on entry and switches
+  // reinsertEquation back to the eager path for its duration, so no reader
+  // can ever observe a set that differs from the eagerly maintained one --
+  // in particular the order in which the readers walk the set, and hence
+  // which reductions fire, is unchanged.
+  std::vector<HighsInt> pendingEqReinsert;
+  std::vector<uint8_t> eqReinsertPending;
+  bool eqDeferActive = true;
+
   bool shrinkProblemEnabled;
   size_t reductionLimit;
 
@@ -313,6 +330,21 @@ class HPresolve {
                    HighsInt row, HighsInt col);
 
   void reinsertEquation(HighsInt row);
+
+  // Apply every queued re-key (see pendingEqReinsert).
+  void flushEquationReinserts();
+
+  // RAII guard for the three functions that iterate `equations`: flushes the
+  // queue and forces eager re-keying while the reader is running.
+  struct EquationReadScope {
+    HPresolve& hp;
+    bool prev;
+    explicit EquationReadScope(HPresolve& hp) : hp(hp), prev(hp.eqDeferActive) {
+      hp.flushEquationReinserts();
+      hp.eqDeferActive = false;
+    }
+    ~EquationReadScope() { hp.eqDeferActive = prev; }
+  };
 
   void clearLiftingOpportunities(HighsInt row) {
     auto search = liftingOpportunities.find(row);
