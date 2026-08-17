@@ -8560,8 +8560,13 @@ HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
         if (problemSizeReduction() > 0.05) continue;
       }
 
-      // enumerate solutions
-      if (mipsolver != nullptr &&
+      // enumerate solutions.  Same gate as probing above: enumeration only
+      // looks at PURE BINARY rows, so on a KKT model that is a MIP solely
+      // because of its complementarity pairs it can never fire -- but it
+      // still pays prepareProbing's shrinkProblem + full toCSC/okFromCSC
+      // round trip every round (measured 1.0-1.3s per call on four curated
+      // instances with a 9.46M-nonzero matrix, finding nothing).
+      if (mipsolver != nullptr && modelHasIntegerCol &&
           analysis_.allow_rule_[kPresolveRuleEnumeration]) {
         storeCurrentProblemSize();
         {
