@@ -202,6 +202,75 @@ struct ComplTimeScope {
   }
   ~ComplTimeScope() { stop(); }
 };
+
+// Per-call anatomy of detectParallelRowsAndCols (env HBS_PRC_STATS): where the
+// time goes (column side vs row side vs the two hash-build passes), how large
+// the hash buckets get, how many candidate pairs are actually compared, and how
+// many of those comparisons are refused up front by a guard rather than by a
+// genuine parallelism failure.
+struct ParallelRCStats {
+  bool enabled = std::getenv("HBS_PRC_STATS") != nullptr;
+  int calls = 0;
+  // per-call fields, reset in start()
+  double t0 = 0.0, tHash = 0.0, tCol = 0.0, tRow = 0.0;
+  double tAlloc = 0.0, tPass1 = 0.0, tPass2 = 0.0;
+  int64_t colsSeen = 0, colCands = 0, colBucketMax = 0, colRefusedMember = 0,
+          colRefusedSize = 0, colParallelChecks = 0, colFindNz = 0,
+          colSuccess = 0, colMemberSkipped = 0;
+  int64_t rowsSeen = 0, rowCands = 0, rowBucketMax = 0, rowRefusedSize = 0,
+          rowParallelChecks = 0, rowFindNz = 0, rowSuccess = 0,
+          rowMemberSkipped = 0;
+  int64_t rowRefusedSingletonRule = 0, rowRefusedLpBasis = 0,
+          rowPureSingleton = 0, rowMaxBucketCore = -1;
+  double now() const {
+    return std::chrono::duration<double>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+  }
+  void start() {
+    if (!enabled) return;
+    ++calls;
+    tHash = tCol = tRow = tAlloc = tPass1 = tPass2 = 0.0;
+    colsSeen = colCands = colBucketMax = colRefusedMember = colRefusedSize =
+        colParallelChecks = colFindNz = colSuccess = colMemberSkipped = 0;
+    rowsSeen = rowCands = rowBucketMax = rowRefusedSize = rowParallelChecks =
+        rowFindNz = rowSuccess = rowMemberSkipped = 0;
+    rowRefusedSingletonRule = rowRefusedLpBasis = rowPureSingleton = 0;
+    rowMaxBucketCore = -1;
+    t0 = now();
+  }
+  void report(int64_t numCol, int64_t numRow) const {
+    if (!enabled) return;
+    fprintf(stderr,
+            "[prc #%d] hash %.3fs (alloc %.3fs, pass1 %.3fs, pass2 %.3fs) | "
+            "cols %.3fs | rows %.3fs\n"
+            "[prc #%d]  COL live %lld (member-skipped %lld) cands %lld "
+            "(max bucket %lld, mean %.2f) refused: member %lld size %lld | "
+            "parallel-checks %lld findNz %lld | reductions %lld\n"
+            "[prc #%d]  ROW live %lld (member-skipped %lld, pure-singleton "
+            "%lld) cands %lld (max bucket %lld [core %lld], mean %.2f) "
+            "refused: size %lld singleton-rule %lld lp-basis %lld | "
+            "parallel-checks %lld findNz %lld | reductions %lld\n",
+            calls, tHash, tAlloc, tPass1, tPass2, tCol, tRow, calls,
+            (long long)colsSeen,
+            (long long)colMemberSkipped, (long long)colCands,
+            (long long)colBucketMax,
+            colsSeen ? (double)colCands / (double)colsSeen : 0.0,
+            (long long)colRefusedMember, (long long)colRefusedSize,
+            (long long)colParallelChecks, (long long)colFindNz,
+            (long long)colSuccess, calls, (long long)rowsSeen,
+            (long long)rowMemberSkipped, (long long)rowPureSingleton,
+            (long long)rowCands, (long long)rowBucketMax,
+            (long long)rowMaxBucketCore,
+            rowsSeen ? (double)rowCands / (double)rowsSeen : 0.0,
+            (long long)rowRefusedSize, (long long)rowRefusedSingletonRule,
+            (long long)rowRefusedLpBasis, (long long)rowParallelChecks,
+            (long long)rowFindNz, (long long)rowSuccess);
+    (void)numCol;
+    (void)numRow;
+  }
+};
+ParallelRCStats prcStats;
 }  // namespace
 
 bool HPresolve::okSetInput(HighsLp& model_, const HighsOptions& options_,
@@ -9906,6 +9975,7 @@ HPresolve::Result HPresolve::detectImpliedIntegers() {
 HPresolve::Result HPresolve::detectParallelRowsAndCols(
     HighsPostsolveStack& postsolve_stack) {
   ComplTimeScope complTimeScope(complTiming.parallelRC);
+  prcStats.start();
   assert(analysis_.allow_rule_[kPresolveRuleParallelRowsAndCols]);
   const bool logging_on = analysis_.logging_on_;
   if (logging_on)
@@ -9921,6 +9991,18 @@ HPresolve::Result HPresolve::detectParallelRowsAndCols(
   HighsInt nnz = Avalue.size();
   rowHashes.assign(rowsize.begin(), rowsize.end());
   colHashes.assign(colsize.begin(), colsize.end());
+
+  if (prcStats.enabled) prcStats.tAlloc = prcStats.now() - prcStats.t0;
+
+  // Complementarity-pair member columns are pre-filtered out of the column
+  // buckets below, so their colMax scale and their column hash are never read
+  // and need not be built.  Hoist the "are there any pairs at all" test out of
+  // the two per-nonzero loops; without complementarity this is a constant
+  // false and the loops are unchanged.
+  const bool haveComplCols = !colComplMember.empty();
+  auto colHashDead = [&](HighsInt col) {
+    return haveComplCols && colComplMember[col];
+  };
 
   // Step 1: Determine scales for rows and columns and remove column singletons
   // from the initial row hashes which are initialized with the row sizes
@@ -9951,6 +10033,8 @@ HPresolve::Result HPresolve::detectParallelRowsAndCols(
       }
     }
 
+    if (colHashDead(Acol[i])) continue;
+
     double absColMax = std::abs(colMax[Acol[i]].first);
     if (absVal >= absColMax - options->small_matrix_value) {
       if (absVal > absColMax + options->small_matrix_value ||
@@ -9961,6 +10045,9 @@ HPresolve::Result HPresolve::detectParallelRowsAndCols(
     }
   }
 
+  if (prcStats.enabled)
+    prcStats.tPass1 = prcStats.now() - prcStats.t0 - prcStats.tAlloc;
+
   // Step 2: Compute hash values for rows and columns excluding singleton
   // columns
   for (HighsInt i = 0; i != nnz; ++i) {
@@ -9969,9 +10056,15 @@ HPresolve::Result HPresolve::detectParallelRowsAndCols(
     if (colsize[Acol[i]] == 1) {
       colHashes[Acol[i]] = Arow[i];
     } else {
+      // The row hash must see every non-singleton nonzero, including those in
+      // member columns: only member COLUMNS are excluded from the buckets, the
+      // rows they sit in are still candidates.
       HighsHashHelpers::sparse_combine(rowHashes[Arow[i]], Acol[i],
                                        HighsHashHelpers::double_hash_code(
                                            Avalue[i] / rowMax[Arow[i]].first));
+      // Same predicate as the colMax skip in step 1 -- it has to be, since
+      // without that update colMax would still be zero here.
+      if (colHashDead(Acol[i])) continue;
       HighsHashHelpers::sparse_combine(colHashes[Acol[i]], Arow[i],
                                        HighsHashHelpers::double_hash_code(
                                            Avalue[i] / colMax[Acol[i]].first));
@@ -9984,6 +10077,11 @@ HPresolve::Result HPresolve::detectParallelRowsAndCols(
   // parallel/dominated column reduction.
   std::unordered_multimap<std::uint64_t, HighsInt> buckets;
 
+  if (prcStats.enabled) {
+    prcStats.tHash = prcStats.now() - prcStats.t0;
+    prcStats.tPass2 = prcStats.tHash - prcStats.tAlloc - prcStats.tPass1;
+  }
+
   const bool debug_report = false;
   for (HighsInt i = 0; i != model->num_col_; ++i) {
     if (colDeleted[i]) continue;
@@ -9991,23 +10089,48 @@ HPresolve::Result HPresolve::detectParallelRowsAndCols(
       HPRESOLVE_CHECKED_CALL(colPresolve(postsolve_stack, i));
       continue;
     }
+    if (prcStats.enabled) {
+      ++prcStats.colsSeen;
+      if (isComplMember(i)) ++prcStats.colMemberSkipped;
+    }
+    // A complementarity-pair member is refused by the guard inside the
+    // candidate loop below no matter what it is paired with, so keep it out of
+    // the buckets entirely -- as the row loop already does for
+    // complementarity rows.  Every pair it could appear in, on either side,
+    // ends at that guard, so no reduction changes; what goes away is one
+    // hash-map insertion and one bucket scan per member column.  On KKT models
+    // that is most of the column loop (1.08M of 1.50M live columns on
+    // neos-5114902-kasavu_50_50).
+    if (isComplMember(i)) continue;
     auto it = buckets.find(colHashes[i]);
     decltype(it) last = it;
 
     HighsInt delCol = -1;
     HighsInt parallelColCandidate = -2;
+    int64_t bucketLen = 0;
 
     while (it != buckets.end() && it->first == colHashes[i]) {
       parallelColCandidate = it->second;
       last = it++;
+      if (prcStats.enabled) {
+        ++prcStats.colCands;
+        ++bucketLen;
+      }
 
       // we want to check if the columns are parallel, first rule out
       // hash collisions with different size columns
-      if (colsize[i] != colsize[parallelColCandidate]) continue;
+      if (colsize[i] != colsize[parallelColCandidate]) {
+        if (prcStats.enabled) ++prcStats.colRefusedSize;
+        continue;
+      }
       // Skip if either column is a complementarity-pair member: merging would
       // eliminate one column and dominance fixing could remove its branchable
-      // variable.
-      if (isComplMember(i) || isComplMember(parallelColCandidate)) continue;
+      // variable.  (Both sides are now pre-filtered above, so this is a
+      // belt-and-braces check.)
+      if (isComplMember(i) || isComplMember(parallelColCandidate)) {
+        if (prcStats.enabled) ++prcStats.colRefusedMember;
+        continue;
+      }
       // The columns have the same length. Next we determine whether domination
       // is possible in one of the directions, and if it is we designate the
       // dominating column as column 2. The first thing we check is whether the
@@ -10227,8 +10350,10 @@ HPresolve::Result HPresolve::detectParallelRowsAndCols(
       }
 
       bool parallel = true;
+      if (prcStats.enabled) ++prcStats.colParallelChecks;
       // now check whether the coefficients are actually parallel
       for (const HighsSliceNonzero& colNz : getColumnVector(col)) {
+        if (prcStats.enabled) ++prcStats.colFindNz;
         HighsInt duplicateColRowPos = findNonzero(colNz.index(), duplicateCol);
         parallel = duplicateColRowPos != -1;
         if (!parallel) break;
@@ -10372,7 +10497,11 @@ HPresolve::Result HPresolve::detectParallelRowsAndCols(
       break;
     }
 
+    if (prcStats.enabled)
+      prcStats.colBucketMax = std::max(prcStats.colBucketMax, bucketLen);
+
     if (delCol != -1) {
+      if (prcStats.enabled) ++prcStats.colSuccess;
       if (delCol != i) buckets.erase(last);
 
       // we could have new row singletons since a column was removed. Remove
@@ -10386,6 +10515,9 @@ HPresolve::Result HPresolve::detectParallelRowsAndCols(
 
   buckets.clear();
 
+  if (prcStats.enabled)
+    prcStats.tCol = prcStats.now() - prcStats.t0 - prcStats.tHash;
+
   for (HighsInt i = 0; i != model->num_row_; ++i) {
     if (rowDeleted[i]) continue;
     // A complementarity row is branched on and must survive: keep it out of
@@ -10394,14 +10526,14 @@ HPresolve::Result HPresolve::detectParallelRowsAndCols(
     // parallel complementarity rows -- residuals coincide, so their duals
     // can be aggregated and one pair dropped -- would be a valid future
     // reduction, but requires merging the pairs as well.)
-    if (isComplRow(i)) continue;
+    if (isComplRow(i)) {
+      if (prcStats.enabled) ++prcStats.rowMemberSkipped;
+      continue;
+    }
     if (rowsize[i] <= 1 || (rowsize[i] == 2 && isEquation(i))) {
       HPRESOLVE_CHECKED_CALL(rowPresolve(postsolve_stack, i));
       continue;
     }
-    auto it = buckets.find(rowHashes[i]);
-    decltype(it) last = it;
-
     auto getNumSingletons = [&](HighsInt row) {
       const HighsInt* numSingletonPtr = numRowSingletons.find(row);
       return (numSingletonPtr ? *numSingletonPtr : 0);
@@ -10409,28 +10541,64 @@ HPresolve::Result HPresolve::detectParallelRowsAndCols(
 
     const HighsInt numSingleton = getNumSingletons(i);
 
+    if (prcStats.enabled) {
+      ++prcStats.rowsSeen;
+      if (rowsize[i] - numSingleton == 0) ++prcStats.rowPureSingleton;
+    }
+
+    // A row whose nonzeros all sit in singleton columns can never take part in
+    // a parallel-row reduction, so keep it out of the buckets entirely.
+    // Proof, against the two guards below: the first requires the candidate to
+    // have the same non-singleton size, i.e. also zero, so both rows have
+    // numSingleton == rowsize >= 2 (rowsize <= 1 was handled above); the
+    // second then hits the `numSingletonCandidate > 1 || numSingleton > 1`
+    // branch, whose escape needs one of the two rows to have NO extra
+    // singleton -- impossible here.  A candidate with a nonzero non-singleton
+    // size is refused by the first guard.  So every pair involving such a row
+    // is refused, and dropping them changes no reduction.
+    //
+    // This matters because these rows all hash to the same value: rowHashes is
+    // seeded with rowsize and decremented once per singleton-column nonzero,
+    // and only non-singleton nonzeros are mixed in, so a pure-singleton row
+    // hashes to 0.  On KKT models they are numerous (25.9k on
+    // neos-4722843-widden_50_50), and the resulting single bucket made the
+    // scan quadratic: 336M candidate visits, 100% refused.
+    if (rowsize[i] - numSingleton == 0) continue;
+
+    auto it = buckets.find(rowHashes[i]);
+    decltype(it) last = it;
+
 #if !ENABLE_SPARSIFY_FOR_LP
     if (mipsolver == nullptr && options->lp_presolve_requires_basis_postsolve &&
         numSingleton != 0)
       continue;
 #endif
     HighsInt delRow = -1;
+    int64_t rowBucketLen = 0;
     if (it != buckets.end()) storeRow(i);
     while (it != buckets.end() && it->first == rowHashes[i]) {
       HighsInt parallelRowCand = it->second;
       last = it++;
+      if (prcStats.enabled) {
+        ++prcStats.rowCands;
+        ++rowBucketLen;
+      }
 
       const HighsInt numSingletonCandidate = getNumSingletons(parallelRowCand);
 
 #if !ENABLE_SPARSIFY_FOR_LP
       if (mipsolver == nullptr &&
           options->lp_presolve_requires_basis_postsolve &&
-          numSingletonCandidate != 0)
+          numSingletonCandidate != 0) {
+        if (prcStats.enabled) ++prcStats.rowRefusedLpBasis;
         continue;
+      }
 #endif
       if (rowsize[i] - numSingleton !=
-          rowsize[parallelRowCand] - numSingletonCandidate)
+          rowsize[parallelRowCand] - numSingletonCandidate) {
+        if (prcStats.enabled) ++prcStats.rowRefusedSize;
         continue;
+      }
 
       if (numSingletonCandidate > 1 || numSingleton > 1) {
         // we only handle the case where the rows have at most one extra
@@ -10439,23 +10607,30 @@ HPresolve::Result HPresolve::detectParallelRowsAndCols(
         // equation and can subsequently solve it as an individual component as
         // it is a row which only contains singletons
         if ((numSingleton != 0 || !isEquation(i)) &&
-            (numSingletonCandidate != 0 || !isEquation(parallelRowCand)))
+            (numSingletonCandidate != 0 || !isEquation(parallelRowCand))) {
+          if (prcStats.enabled) ++prcStats.rowRefusedSingletonRule;
           continue;
+        }
       } else if (numSingletonCandidate != numSingleton) {
         // if only one of the two constraints has an extra singleton,
         // we require at least one of the constraints to be an equation
         // if that is the case we can add that equation to the other row
         // and will make it into either a row singleton or a doubleton equation
         // which is removed afterwards
-        if (!isEquation(i) && !isEquation(parallelRowCand)) continue;
+        if (!isEquation(i) && !isEquation(parallelRowCand)) {
+          if (prcStats.enabled) ++prcStats.rowRefusedSingletonRule;
+          continue;
+        }
       }
 
       double rowScale = rowMax[parallelRowCand].first / rowMax[i].first;
       // check parallel case
       bool parallel = true;
+      if (prcStats.enabled) ++prcStats.rowParallelChecks;
       for (const HighsSliceNonzero& rowNz : getStoredRow()) {
         if (colsize[rowNz.index()] == 1)  // skip singletons
           continue;
+        if (prcStats.enabled) ++prcStats.rowFindNz;
         HighsInt nzPos = findNonzero(parallelRowCand, rowNz.index());
         parallel = nzPos != -1;
         if (!parallel) break;
@@ -10597,12 +10772,24 @@ HPresolve::Result HPresolve::detectParallelRowsAndCols(
       }
     }
 
+    if (prcStats.enabled && rowBucketLen > prcStats.rowBucketMax) {
+      prcStats.rowBucketMax = rowBucketLen;
+      prcStats.rowMaxBucketCore = rowsize[i] - numSingleton;
+    }
+
     if (delRow != -1) {
+      if (prcStats.enabled) ++prcStats.rowSuccess;
       if (delRow != i) buckets.erase(last);
 
       HPRESOLVE_CHECKED_CALL(checkLimits(postsolve_stack));
     } else
       buckets.emplace_hint(last, rowHashes[i], i);
+  }
+
+  if (prcStats.enabled) {
+    prcStats.tRow = prcStats.now() - prcStats.t0 - prcStats.tHash -
+                    prcStats.tCol;
+    prcStats.report(model->num_col_, model->num_row_);
   }
 
   analysis_.logging_on_ = logging_on;
