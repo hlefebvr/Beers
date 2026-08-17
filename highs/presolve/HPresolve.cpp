@@ -7738,13 +7738,6 @@ void HPresolve::dropResolvedComplementarityPairs() {
 
   if (!anyReleased) return;
 
-  if (complTiming.enabled)
-    fprintf(stderr,
-            "[compl-state] after drop: %zu col pairs, %zu row pairs "
-            "(live rows %d, cols %d; deleted %d/%d)\n",
-            pairs.size(), rowPairs.size(), (int)model->num_row_,
-            (int)model->num_col_, (int)numDeletedRows, (int)numDeletedCols);
-
   // Rebuild the member flags from the surviving pairs and queue every
   // released column/row (and the rows it appears in) for another pass of the
   // generic reductions, which may now act on it.
@@ -8011,7 +8004,6 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
     } else {
       bool dropped = false;
       for (HighsInt c : dirtyCols) {
-        dirtyColFlag[c] = 0;
         for (HighsInt i = pairAdjStart[c]; i != pairAdjStart[c + 1]; ++i) {
           const HighsInt k = pairAdj[i];
           ++complTiming.probeRebuildScans;
@@ -8031,6 +8023,10 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
                            [&](HighsInt k) { return !inStatic[k]; }),
             staticPairs.end());
     }
+    // Clear the flags on BOTH paths: the initial full scan also consumes
+    // dirtyCols, and leaving a flag set would make markProbeDirty a permanent
+    // no-op for that column, silently freezing its pairs' membership.
+    for (HighsInt c : dirtyCols) dirtyColFlag[c] = 0;
     dirtyCols.clear();
     complTiming.probeStaticSize = (int64_t)staticPairs.size();
   };
