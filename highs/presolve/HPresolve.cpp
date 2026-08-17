@@ -7152,11 +7152,19 @@ HPresolve::Result HPresolve::complRedundancyRelease(
   std::vector<uint8_t>& firstCols = complC5IsFirst_;
   secondCount.assign(model->num_col_, 0);
   firstCols.assign(model->num_col_, 0);
+  // Range-guarded exactly like okSetInput's member-flag loops: these are
+  // DENSE arrays indexed by raw pair column indices, so an out-of-range
+  // index would be a silent heap write here (the unordered_map/set this
+  // replaced merely stored a garbage key).  The codebase does not assume
+  // pair indices are in range -- do not assume it here either.
+  const HighsInt nCol = model->num_col_;
+  auto validCol = [nCol](HighsInt c) { return c >= 0 && c < nCol; };
   for (const auto& pair : model->bilevel_.pairs) {
-    ++secondCount[pair.second];
-    firstCols[pair.first] = 1;
+    if (validCol(pair.second)) ++secondCount[pair.second];
+    if (validCol(pair.first)) firstCols[pair.first] = 1;
   }
-  for (const auto& pair : model->bilevel_.row_pairs) ++secondCount[pair.second];
+  for (const auto& pair : model->bilevel_.row_pairs)
+    if (validCol(pair.second)) ++secondCount[pair.second];
 
   // --- dirty-set bookkeeping (see the memo contract in HPresolve.h) -------
   // Propagate the column channel first, stamped at the pass we are leaving,
@@ -7857,9 +7865,17 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
   std::vector<HighsInt> pairAdjStart(model->num_col_ + 1, 0);
   std::vector<HighsInt> pairAdj;
   {
+    // Range-guarded like okSetInput's member-flag loops: pairAdjStart is a
+    // DENSE array indexed by raw pair column indices, so an out-of-range
+    // index would be a silent heap write (the probing code this replaced
+    // never indexed by column at all).  A pair with an invalid column
+    // simply gets no adjacency entry -- it can then only be visited via
+    // staticPairs, which is what the pre-change full scan did for it too.
+    const HighsInt nCol = model->num_col_;
+    auto validCol = [nCol](HighsInt c) { return c >= 0 && c < nCol; };
     for (const auto& pr : cpairs) {
-      ++pairAdjStart[pr.first];
-      ++pairAdjStart[pr.second];
+      if (validCol(pr.first)) ++pairAdjStart[pr.first];
+      if (validCol(pr.second)) ++pairAdjStart[pr.second];
     }
     HighsInt sum = 0;
     for (HighsInt c = 0; c <= model->num_col_; ++c) {
@@ -7870,8 +7886,10 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
     pairAdj.resize(sum);
     std::vector<HighsInt> fill(pairAdjStart.begin(), pairAdjStart.end() - 1);
     for (size_t k = 0; k < cpairs.size(); ++k) {
-      pairAdj[fill[cpairs[k].first]++] = (HighsInt)k;
-      pairAdj[fill[cpairs[k].second]++] = (HighsInt)k;
+      if (validCol(cpairs[k].first))
+        pairAdj[fill[cpairs[k].first]++] = (HighsInt)k;
+      if (validCol(cpairs[k].second))
+        pairAdj[fill[cpairs[k].second]++] = (HighsInt)k;
     }
   }
   // Pairs that fire off the committed bounds alone (no overlay needed).
@@ -10435,8 +10453,9 @@ HPresolve::Result HPresolve::detectParallelRowsAndCols(
               model->integrality_[col] == HighsVarType::kInteger;
           if (rowsizeIntReduction)
             model->integrality_[col] = HighsVarType::kContinuous;
-            complC5TouchCol(col);
 
+          // markChangedCol stamps the C5 column channel itself, so the
+          // integrality change above needs no separate complC5TouchCol.
           markChangedCol(col);
           if (colsize[duplicateCol] == 1) {
             HighsInt row = Arow[colhead[duplicateCol]];
