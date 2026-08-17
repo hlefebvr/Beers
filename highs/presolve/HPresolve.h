@@ -12,6 +12,7 @@
 #define PRESOLVE_HIGHS_PRESOLVE_H_
 #include <cassert>
 #include <cmath>
+#include <cstdint>
 #include <list>
 #include <queue>
 #include <set>
@@ -108,6 +109,14 @@ class HPresolve {
 
   bool shrinkProblemEnabled;
   size_t reductionLimit;
+
+  // Cache of HighsHashHelpers::sparse_index_pow(i) for i = 0, 1, ...: the
+  // index factor the row/column hashing in detectParallelRowsAndCols would
+  // otherwise re-derive with a modular exponentiation for every nonzero, twice.
+  // The entries depend on nothing but the index (row and column indices share
+  // the same table), so this is grow-only and never invalidated -- not even by
+  // shrinkProblem, which only renumbers indices downwards.
+  std::vector<std::uint64_t> sparseIndexPow;
 
   // vectors storing singleton rows and columns
   std::vector<HighsInt> singletonRows;
