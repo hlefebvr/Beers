@@ -2656,6 +2656,18 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   // overrun the global time limit: pass it into probePass as an absolute
   // deadline (timer_ value; kHighsInf when no limit is set). Without this a
   // pass on a large pairs model ran to its yield-stall regardless of -t.
+  //
+  // NOTE this is the GLOBAL limit, deliberately -- `pass_budget` above gates
+  // whether a pass STARTS, and does not cap one that has. A started pass runs
+  // to its yield-stall, so HIGHS_COMPL_PROBE_TIME=5 routinely produces an 8.7s
+  // pass. Tightening this to min(time_limit, probe_t0 + remaining) is a
+  // one-liner and was measured: xuLarge800-4 -37..-48% and xuLarge600-10
+  // -16..-18%, but interKP +16..+22%,
+  // because interKP's fixing yield is back-loaded (3 fixings in the first 190
+  // evals, 269 in the full 1190) and a truncated pass lands in a middle where
+  // node LPs cost 2.2x the iterations per node of either extreme. Do not
+  // "fix" this into a per-pass cap; the futile-pass case needs a yield-based
+  // abort. See docs/compl_probe.md.
   const double probe_deadline = mipsolver.options_mip_->time_limit;
 
   // The private LP copy is taken from the root relaxation (with all cuts

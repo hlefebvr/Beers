@@ -62,6 +62,23 @@ budget many times over before its first (never-arriving) fixing. A
 decision-less pass that has already spent 2x the documented cumulative probe
 budget (HIGHS_COMPL_PROBE_TIME, 5s) is not going to pay for itself.
 
+Note what that budget does and does not do. `HIGHS_COMPL_PROBE_TIME` is an
+**entry gate**: `complementarityProbe` refuses to *start* a pass once the
+cumulative probe time already spent reaches it, but a pass that has started
+runs to its own yield-stall, bounded only by the global `-t`. That is why a
+5 s budget can produce an 8.7 s pass. Capping the running pass is a
+one-line change (`probe_deadline = min(time_limit, probe_t0 + remaining)`)
+and it was implemented and measured: xuLarge800-4 -37 % to -48 %
+(cap 2 s / 1 s) and xuLarge600-10 -16 to -18 %, but interKP
+**+16 to +22 %**. The reason is the yield profile above read in reverse --
+interKP's fixings are strongly back-loaded (3 in the first 190 evaluations,
+269 across the full 1190), so a truncated pass throws away almost all of the
+yield and lands in a pathological middle where node LPs cost 2.2x the
+iterations per node of either extreme (260 it/node capped, vs 116 for the
+full pass and 120 with no probing at all). The cap is therefore deliberately
+**not** applied; the futile-pass problem needs a yield-based abort, not a
+clock.
+
 ## Primal witness cache: what it skips (from HighsMipSolverData.cpp, probePass)
 
 The full-optimality "prove obj<cutoff then discard" solve was the measured
