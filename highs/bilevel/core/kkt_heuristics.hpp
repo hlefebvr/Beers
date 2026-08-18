@@ -1505,7 +1505,24 @@ namespace highs::bilevel
           std::min(Real(0.05) * r_.padm_opts_.bnb_time_limit,
                    r_.padm_opts_.bnb_time_limit - r_.heur_clock(data_out)));
         const auto t0 = std::chrono::steady_clock::now();
-        const bool found = r_.greedy_->run(leader, incumbent, cap, &r_.greedy_cancel_);
+        // A throw out of run() unwinds across the std::async and is
+        // discarded by the caller's `catch (...) {}`, leaving greedy_secs_ at
+        // its initial 0 -- so a hard exception printed EXACTLY like an honest
+        // "ran, found nothing": `greedy-root -- 0.0000`.  That is what hid
+        // the -inf seed bug on satellites2-40_0_100.  Catch it where the
+        // timing lives, and say so on stderr (CoutSilencer only redirects
+        // cout).
+        bool found = false;
+        try
+          {
+            found = r_.greedy_->run(leader, incumbent, cap, &r_.greedy_cancel_);
+          }
+        catch (const std::exception& e)
+          {
+            std::cerr << "[greedy-root] aborted by exception: " << e.what()
+                      << "\n";
+            found = false;
+          }
         r_.greedy_secs_ = std::chrono::duration<Real>(
           std::chrono::steady_clock::now() - t0).count();
         return found;

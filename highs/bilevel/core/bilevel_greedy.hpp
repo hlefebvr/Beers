@@ -96,20 +96,42 @@ namespace highs::bilevel
               Real val = (v < Index(leader0.size())) ? leader0[v] : Real(0);
               if (is_integer_[v]) val = std::round(val);
               seed_relax[v] = std::min(ub_[v], std::max(lb_[v], val));
-              seed_lb[v] = lb_[v];
+              // A free leader column has no "all-lb corner": pinning it to
+              // -inf is not an unlucky seed, it is a malformed model.
+              // solve_follower sets lb = ub = seed, and HiGHS rejects
+              // `upper <= -infinite_bound` with kError, which hgs_check turns
+              // into a throw -- unwinding out of run() and taking the SECOND
+              // (finite, clamped) seed with it.  On satellites2-40_0_100 that
+              // discarded a completion that could not have failed: 961 free
+              // leader columns, 0 upper-level constraints.  detect() already
+              // applies exactly this finiteness test when it builds cand_;
+              // fall back to the relaxation value where the corner does not
+              // exist.
+              seed_lb[v] = (lb_[v] > -Real(1e29)) ? lb_[v] : seed_relax[v];
             }
 
           Real best_F = Real(1e300);
           std::vector<Real> best_leader, best_foll;
           bool have_feasible = false;
-          for (const auto* seed : {&seed_lb, &seed_relax})
+          const std::vector<Real>* seeds[] = {&seed_lb, &seed_relax};
+          const int n_seeds = int(sizeof(seeds) / sizeof(seeds[0]));
+          for (int si = 0; si < n_seeds; ++si)
             {
+              const std::vector<Real>* seed = seeds[si];
               std::vector<Real> l, f;
               Real F;
               if (cancel && cancel->load(std::memory_order_relaxed)) break;
-              const Real remaining = time_cap - std::chrono::duration<Real>(
+              const Real left = time_cap - std::chrono::duration<Real>(
                 std::chrono::steady_clock::now() - t0).count();
-              if (remaining <= Real(0)) break;
+              if (left <= Real(0)) break;
+              // Split what is left evenly over the seeds still to try, rather
+              // than letting the first one spend everything.  seed_lb runs
+              // first and can be a dead end -- on satellites2-40_0_100 its
+              // follower LP is INFEASIBLE at every leader the sweep reaches,
+              // and an unsplit budget let it burn the whole cap rejecting
+              // leaders so seed_relax, the completion that the zero-UL-row
+              // structure guarantees, was never attempted at all.
+              const Real remaining = left / Real(n_seeds - si);
               if (search_from(*seed, l, f, F, remaining, dbg, cancel) &&
                   F < best_F)
                 {
@@ -140,7 +162,14 @@ namespace highs::bilevel
           // re-solve getSolution() would hold the LAST sweep candidate's LP,
           // and the packaged duals would be inconsistent with best_primal_.
           // Better no candidate than one that wastes the single injection.
-          if (!extract_duals(best_leader)) return false;
+          // A candidate without duals is unusable, so the dual re-solve gets
+          // at least a second even when the sweep spent the cap -- it is one
+          // warm re-solve at a leader point already solved during the search,
+          // so the bounded overrun is far cheaper than discarding the point.
+          const Real dual_secs = std::max(Real(1),
+            time_cap - std::chrono::duration<Real>(
+              std::chrono::steady_clock::now() - t0).count());
+          if (!extract_duals(best_leader, dual_secs)) return false;
           return true;
         }
 
@@ -185,12 +214,25 @@ namespace highs::bilevel
           const auto t0 = std::chrono::steady_clock::now();
           const Real eps = Real(1e-9);
           std::vector<Real> leader = seed;
+          const auto budget_left = [&] {
+            return time_cap - std::chrono::duration<Real>(
+              std::chrono::steady_clock::now() - t0).count();
+          };
 
           std::vector<Real> foll;
           Real cur_F;
-          bool feas;
-          if (!solve_follower(leader, foll, cur_F, feas))
+          bool feas = false;
+          const FollowerStatus seed_st =
+            solve_follower(leader, foll, cur_F, feas, budget_left());
+          if (seed_st == FollowerStatus::ABORT)
             return false;
+          // A LEADER_REJECTED seed (follower infeasible/unbounded at this x)
+          // is not a dead end for the SEARCH: the bound-move sweep below
+          // explores other leaders, and one of them may admit a follower
+          // optimum.  Only leave `feas` false so the seed itself is never
+          // recorded as a solution.
+          if (seed_st != FollowerStatus::OK)
+            feas = false;
 
           Real best_F = feas ? cur_F : Real(1e300);
           out_l = leader;
@@ -249,7 +291,14 @@ namespace highs::bilevel
                       // strict improvement over it -- otherwise every feasible
                       // candidate would overwrite the move and the sweep would
                       // keep the last one found, not the best.
-                      if (solve_follower(leader, f, F, feas) && feas &&
+                      const FollowerStatus st =
+                        solve_follower(leader, f, F, feas, budget_left());
+                      if (st == FollowerStatus::ABORT)
+                        {
+                          timed_out = true;
+                          break;
+                        }
+                      if (st == FollowerStatus::OK && feas &&
                           ((!have_feasible && move_c == Index(-1)) ||
                            F < move_F - eps))
                         {
@@ -260,6 +309,7 @@ namespace highs::bilevel
                         }
                     }
                   leader[c] = orig;
+                  if (timed_out) break;
                 }
               if (move_c == Index(-1))
                 {
@@ -357,19 +407,69 @@ namespace highs::bilevel
               ul_obj_[data_.du.index(p)] += data_.du.value(p);
         }
 
-        bool
+        // Outcome of one follower solve.  Three cases, not two: a rejected
+        // LEADER must not be confused with an exhausted BUDGET.
+        enum class FollowerStatus { OK, LEADER_REJECTED, ABORT };
+
+        FollowerStatus
         solve_follower(const std::vector<Real>& leader,
-                         std::vector<Real>& foll_out, Real& F_out, bool& feas)
+                         std::vector<Real>& foll_out, Real& F_out, bool& feas,
+                         Real time_limit)
         {
+          // The caller's cap used to bound only the SWEEP: it was polled
+          // between candidate moves while each individual solve ran
+          // unbounded.  On the largest models that let greedy run past the
+          // whole solver time limit (measured: neos-5049753-cuanza and
+          // neos-5104907-jarama at -t 300 were still inside greedy when the
+          // harness killed them at 400s; ex10_0_100 took 33.99s against a
+          // 15s cap; on ex9_0_100 the two completions cost ~12.3s whatever
+          // the cap was set to).  Every solve now carries the remaining
+          // budget.
+          //
+          // The floor mirrors PadmReformulation::solve_1st: HiGHS aborts at
+          // iteration 0 with model status kNotset for a ~0 limit, which
+          // surfaces as kError and throws.  Declining to solve is the
+          // honest answer when we have no time to give.
+          if (!(time_limit > Real(1e-4)))
+            return FollowerStatus::ABORT;
           for (Index v = 0; v < data_.ul_num_primal_vars; ++v)
             {
               ::highs::bilevel::util::hgs_lb(*foll_, v, leader[v]);
               ::highs::bilevel::util::hgs_ub(*foll_, v, leader[v]);
             }
+          ::highs::bilevel::util::hgs_param(*foll_,
+            ::highs::bilevel::util::SolverRealParam::TIME_LIMIT,
+            Real(time_limit), false);
           ::highs::bilevel::util::hgs_update(*foll_);
           ::highs::bilevel::util::hgs_optimize(*foll_);
-          if (::highs::bilevel::util::hgs_status(*foll_) != MIPSolverExitCode::OPTIMAL)
-            return false;
+          const MIPSolverExitCode st =
+            ::highs::bilevel::util::hgs_status(*foll_);
+          if (st != MIPSolverExitCode::OPTIMAL)
+            {
+              if (::highs::bilevel::util::hbs_env_on("HBS_GREEDY_DEBUG", false))
+                std::cerr << "[greedy-dbg] follower status "
+                          << unsigned(st) << " at this leader\n";
+              // An INFEASIBLE or UNBOUNDED follower is a statement about
+              // THIS leader, not about the search: with no follower optimum
+              // the pair (x, y(x)) does not exist, so x cannot be bilevel
+              // feasible and the search must move to a different leader.
+              // Collapsing that into the same failure as "out of time" made
+              // one rejected leader abort the whole seed -- and, since the
+              // all-lb seed is tried first, abort the run before the
+              // relaxation seed was ever attempted (satellites2-40_0_100).
+              switch (st)
+                {
+                case MIPSolverExitCode::INFEASIBLE:
+                case MIPSolverExitCode::INFEASIBLE_OR_UNBOUNDED:
+                case MIPSolverExitCode::UNBOUNDED:
+                case MIPSolverExitCode::CUTOFF:
+                  return FollowerStatus::LEADER_REJECTED;
+                default:
+                  // TIME_LIMIT, NUMERIC, OUT_OF_MEMORY, ...: a statement
+                  // about US, not about the leader.  Stop.
+                  return FollowerStatus::ABORT;
+                }
+            }
 
           foll_out.assign(data_.ll_num_primal_vars, Real(0));
           for (Index j = 0; j < data_.ll_num_primal_vars; ++j)
@@ -399,19 +499,21 @@ namespace highs::bilevel
                   break;
                 }
             }
-          return true;
+          return FollowerStatus::OK;
         }
 
         // follower LP duals for the best leader, in KKT injection order:
         // [ ll-row duals | ll-lb-bound duals | ll-ub-bound duals ]
         // Returns false when the re-solve does not come back feasible.
         bool
-        extract_duals(const std::vector<Real>& leader)
+        extract_duals(const std::vector<Real>& leader, Real time_limit)
         {
           std::vector<Real> f;
           Real F;
           bool feas;
-          if (!solve_follower(leader, f, F, feas) || !feas) return false;
+          if (solve_follower(leader, f, F, feas, time_limit)
+                != FollowerStatus::OK || !feas)
+            return false;
 
           const HighsSolution& sol = (*foll_).getSolution();
           const Index n_duals = data_.ll_num_primal_constraints
