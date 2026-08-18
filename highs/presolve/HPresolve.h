@@ -120,8 +120,21 @@ class HPresolve {
   // can ever observe a set that differs from the eagerly maintained one --
   // in particular the order in which the readers walk the set, and hence
   // which reductions fire, is unchanged.
+  //
+  // LOAD-BEARING: the queue defers only an erase+emplace PAIR for one row, so
+  // it never changes the set's CARDINALITY.  That is what makes the two
+  // unscoped `equations.empty()` tests in okFromCSC/okFromCSR safe.  Deferring
+  // a pure insert or a pure erase would break them silently.
+  // The key is captured at DEFERRAL time, not recomputed at flush time.  The
+  // eager path writes the key at the moment of the size change, while
+  // isEquation(row) still holds; recomputing it later would diverge if the
+  // row stopped being an equation in between (eager would hold the new key,
+  // deferred the old one) -- a differently ordered set, hence a different set
+  // of reductions.  No current code path relaxes one side of an equation, but
+  // capturing the key costs nothing and removes the dependency on that.
   std::vector<HighsInt> pendingEqReinsert;
   std::vector<uint8_t> eqReinsertPending;
+  std::vector<HighsInt> pendingEqKey;
   bool eqDeferActive = true;
 
   bool shrinkProblemEnabled;

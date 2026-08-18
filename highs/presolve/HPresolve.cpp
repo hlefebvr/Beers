@@ -106,6 +106,13 @@ const char* const kPhaseName[kPhCount] = {
     "initial-rowscan", "initial-colscan", "fast-loop",   "parallel-row-col",
     "aggregator",      "sparsify",        "dependent-eq", "shrink+CSC",
     "compl-tighten",   "compl-probing",   "scale-mip",   "set-input"};
+// Phases whose row/col/nnz deltas are not meaningful, so the report prints
+// dashes rather than a misleading number: set-input builds the structure and
+// reduces nothing, and shrinkProblem resets numDeletedRows/Cols to 0 inside
+// its own scope, which would otherwise show up as a large NEGATIVE yield.
+constexpr bool kPhaseYieldMeaningless(int p) {
+  return p == kPhSetInput || p == kPhShrink;
+}
 struct PhaseAcc {
   double t = 0.0;
   int64_t rows = 0, cols = 0, nnz = 0, calls = 0;
@@ -190,11 +197,19 @@ struct ComplPresolveTiming {
     for (int p = 0; p < kPhCount; ++p) {
       double dt = cur.phase[p].t - prev.phase[p].t;
       if (dt <= 0.0005) continue;
+      const long long calls =
+          (long long)(cur.phase[p].calls - prev.phase[p].calls);
+      if (kPhaseYieldMeaningless(p)) {
+        fprintf(stderr,
+                "[phase-yield] %-17s %8.3fs  calls %6lld  -rows %8s  -cols "
+                "%8s  -nnz %10s\n",
+                kPhaseName[p], dt, calls, "-", "-", "-");
+        continue;
+      }
       fprintf(stderr,
               "[phase-yield] %-17s %8.3fs  calls %6lld  -rows %8lld  -cols "
               "%8lld  -nnz %10lld\n",
-              kPhaseName[p], dt, (long long)(cur.phase[p].calls -
-                                             prev.phase[p].calls),
+              kPhaseName[p], dt, calls,
               (long long)(cur.phase[p].rows - prev.phase[p].rows),
               (long long)(cur.phase[p].cols - prev.phase[p].cols),
               (long long)(cur.phase[p].nnz - prev.phase[p].nnz));
@@ -1519,6 +1534,7 @@ HPresolve::Result HPresolve::shrinkProblem(
   equations.clear();
   eqiters.assign(model->num_row_, equations.end());
   eqReinsertPending.assign(model->num_row_, 0);
+  pendingEqKey.assign(model->num_row_, 0);
   for (HighsInt i = 0; i != model->num_row_; ++i) {
     if (isEquation(i)) eqiters[i] = equations.emplace(rowsize[i], i).first;
   }
@@ -3228,6 +3244,7 @@ bool HPresolve::okFromCSC(const std::vector<double>& Aval,
     try {
       eqiters.assign(model->num_row_, equations.end());
       eqReinsertPending.assign(model->num_row_, 0);
+      pendingEqKey.assign(model->num_row_, 0);
     } catch (const std::bad_alloc& e) {
       printf("HPresolve::okFromCSC eqiters.assign fails with %s\n", e.what());
       return false;
@@ -3293,6 +3310,7 @@ bool HPresolve::okFromCSR(const std::vector<double>& ARval,
     try {
       eqiters.assign(nrow, equations.end());
       eqReinsertPending.assign(nrow, 0);
+      pendingEqKey.assign(nrow, 0);
     } catch (const std::bad_alloc& e) {
       printf("HPresolve::okFromCSR eqiters.assign fails with %s\n", e.what());
       return false;
@@ -3390,6 +3408,8 @@ void HPresolve::reinsertEquation(HighsInt row) {
       return !(p && std::atoi(p) == 0);
     }();
     if (deferEnabled && eqDeferActive) {
+      // Last write wins, exactly as the eager path's last erase+insert would.
+      pendingEqKey[row] = rowsize[row];
       if (!eqReinsertPending[row]) {
         eqReinsertPending[row] = 1;
         pendingEqReinsert.push_back(row);
@@ -3409,16 +3429,18 @@ void HPresolve::flushEquationReinserts() {
   for (HighsInt row : pendingEqReinsert) {
     if (row < 0 || row >= (HighsInt)eqReinsertPending.size()) continue;
     eqReinsertPending[row] = 0;
-    // The row may have been deleted (markRowDeleted already erased it from
-    // the set and reset its iterator) or re-keyed back to its stored size
-    // since it was queued; both are no-ops here, exactly as they would be
-    // for the eager version.
-    if (rowDeleted[row] || !isEquation(row)) continue;
+    // Replay the queued key, NOT the current rowsize, and do not re-test
+    // isEquation/rowDeleted: those are properties of flush time, whereas the
+    // eager path decided at re-key time.  A row deleted since it was queued
+    // was erased from the set by markRowDeleted, which also reset its
+    // iterator to end(), so the first test covers deletion; a row re-keyed
+    // back to its stored size is caught by the second.  Both are no-ops here
+    // exactly as they would be for the eager version.
     if (eqiters[row] == equations.end()) continue;
-    if (eqiters[row]->first == rowsize[row]) continue;
+    if (eqiters[row]->first == pendingEqKey[row]) continue;
     if (complTiming.enabled) ++complTiming.nReinsertEqDone;
     equations.erase(eqiters[row]);
-    eqiters[row] = equations.emplace(rowsize[row], row).first;
+    eqiters[row] = equations.emplace(pendingEqKey[row], row).first;
   }
   pendingEqReinsert.clear();
 }
