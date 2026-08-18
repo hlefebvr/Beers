@@ -84,8 +84,48 @@ void HPresolve::debugPrintRow(HighsPostsolveStack& postsolve_stack,
 // complementarity presolve components, accumulated across presolve rounds
 // and reported to stderr at the end of each HPresolve::presolve call.
 namespace {
+// Cost-vs-yield accounting for one presolve family: wall time plus the model
+// reductions (rows/cols/nonzeros) that happened while the scope was open.
+// Reported under HBS_PRESOLVE_TIMING alongside the phase wall clocks.
+enum PhaseId {
+  kPhInitRow = 0,
+  kPhInitCol,
+  kPhFastLoop,
+  kPhParallelRC,
+  kPhAggregator,
+  kPhSparsify,
+  kPhDepEq,
+  kPhShrink,
+  kPhComplTighten,
+  kPhComplProbe,
+  kPhScaleMip,
+  kPhSetInput,
+  kPhCount
+};
+const char* const kPhaseName[kPhCount] = {
+    "initial-rowscan", "initial-colscan", "fast-loop",   "parallel-row-col",
+    "aggregator",      "sparsify",        "dependent-eq", "shrink+CSC",
+    "compl-tighten",   "compl-probing",   "scale-mip",   "set-input"};
+// Phases whose row/col/nnz deltas are not meaningful, so the report prints
+// dashes rather than a misleading number: set-input builds the structure and
+// reduces nothing, and shrinkProblem resets numDeletedRows/Cols to 0 inside
+// its own scope, which would otherwise show up as a large NEGATIVE yield.
+constexpr bool kPhaseYieldMeaningless(int p) {
+  return p == kPhSetInput || p == kPhShrink;
+}
+struct PhaseAcc {
+  double t = 0.0;
+  int64_t rows = 0, cols = 0, nnz = 0, calls = 0;
+};
+
 struct ComplPresolveTiming {
   bool enabled = std::getenv("HBS_PRESOLVE_TIMING") != nullptr;
+  PhaseAcc phase[kPhCount];
+  // Primitive work counters: how many times the matrix data structure is
+  // touched, so a phase's seconds can be divided by the work it did.
+  int64_t nUnlink = 0, nLink = 0, nStoreRowCalls = 0, nStoreRowNz = 0,
+          nUpdColImplRows = 0, nUpdColImplNz = 0, nFindNonzero = 0,
+          nReinsertEq = 0, nReinsertEqDone = 0;
   double presolve = 0.0, tighten = 0.0, release = 0.0, probing = 0.0;
   double fbbt = 0.0;
   double fastLoop = 0.0, aggregatorT = 0.0, parallelRC = 0.0, sparsifyT = 0.0,
@@ -101,6 +141,13 @@ struct ComplPresolveTiming {
          initialRCT = 0.0;
   int64_t tightenCalls = 0, tightenRounds = 0, probes = 0;
   int64_t fbbtRounds = 0, fbbtSkipped = 0;
+  // Anatomy of complementarityProbing: row-propagation sweeps vs the
+  // complementarity-pair rule block, plus the static-pair bookkeeping.
+  double probeRowT = 0.0, probePairT = 0.0, probeSetupT = 0.0,
+         probeRebuildT = 0.0;
+  int64_t probeSweeps = 0, probeRowPops = 0, probeStaticPushes = 0,
+          probePairRuleCalls = 0, probeRebuilds = 0, probeRebuildScans = 0,
+          probeStaticSize = 0;
   int64_t fastLoopCalls = 0, fastLoopIters = 0;
   int64_t redundancyCalls = 0, redundancyScans = 0, redundancyTries = 0,
           redundancyReleases = 0, redundancySkips = 0;
@@ -145,6 +192,44 @@ struct ComplPresolveTiming {
             D(depEqT), D(conflictSubT), D(enumT), D(shrinkT), D(implIntT),
             D(depFreeColT), D(slacksT), D(scaleMipT), D(mainLoopT),
             D(initialRCT));
+    fprintf(stderr,
+            "[probe-anatomy] setup %.3fs | rowSweeps %.3fs (%lld sweeps, %lld "
+            "row pops) | pairRules %.3fs (%lld calls, %lld static pushes) | "
+            "rebuild %.3fs (%lld calls, %lld pair scans, last |static| %lld)\n",
+            D(probeSetupT), D(probeRowT), (long long)D(probeSweeps),
+            (long long)D(probeRowPops), D(probePairT),
+            (long long)D(probePairRuleCalls), (long long)D(probeStaticPushes),
+            D(probeRebuildT), (long long)D(probeRebuilds),
+            (long long)D(probeRebuildScans), (long long)cur.probeStaticSize);
+    fprintf(stderr,
+            "[work-counters] unlink %lld | link %lld | storeRow %lld calls / "
+            "%lld nz | updColImpl %lld rows / %lld nz | findNonzero %lld | "
+            "reinsertEquation %lld calls / %lld reinserts\n",
+            (long long)D(nUnlink), (long long)D(nLink),
+            (long long)D(nStoreRowCalls), (long long)D(nStoreRowNz),
+            (long long)D(nUpdColImplRows), (long long)D(nUpdColImplNz),
+            (long long)D(nFindNonzero), (long long)D(nReinsertEq),
+            (long long)D(nReinsertEqDone));
+    for (int p = 0; p < kPhCount; ++p) {
+      double dt = cur.phase[p].t - prev.phase[p].t;
+      if (dt <= 0.0005) continue;
+      const long long calls =
+          (long long)(cur.phase[p].calls - prev.phase[p].calls);
+      if (kPhaseYieldMeaningless(p)) {
+        fprintf(stderr,
+                "[phase-yield] %-17s %8.3fs  calls %6lld  -rows %8s  -cols "
+                "%8s  -nnz %10s\n",
+                kPhaseName[p], dt, calls, "-", "-", "-");
+        continue;
+      }
+      fprintf(stderr,
+              "[phase-yield] %-17s %8.3fs  calls %6lld  -rows %8lld  -cols "
+              "%8lld  -nnz %10lld\n",
+              kPhaseName[p], dt, calls,
+              (long long)(cur.phase[p].rows - prev.phase[p].rows),
+              (long long)(cur.phase[p].cols - prev.phase[p].cols),
+              (long long)(cur.phase[p].nnz - prev.phase[p].nnz));
+    }
 #undef D
     prev = cur;
   }
@@ -202,6 +287,50 @@ struct ComplTimeScope {
   }
   ~ComplTimeScope() { stop(); }
 };
+
+// Cost-vs-yield scope: times a family AND records the reductions it achieved.
+// `snap` is a lambda supplied at the call site (inside an HPresolve member, so
+// it can read the private counters) writing deleted rows / deleted cols /
+// live nonzeros.
+template <typename Snap>
+struct PhaseScopeT {
+  PhaseAcc& acc;
+  Snap snap;
+  double t0 = 0.0;
+  int64_t r0 = 0, c0 = 0, n0 = 0;
+  bool live = true;
+  PhaseScopeT(PhaseAcc& acc, Snap snap) : acc(acc), snap(snap) {
+    if (!complTiming.enabled) return;
+    snap(r0, c0, n0);
+    t0 = complTiming.now();
+  }
+  void stop() {
+    if (!live) return;
+    live = false;
+    if (!complTiming.enabled) return;
+    double t1 = complTiming.now();
+    int64_t r1, c1, n1;
+    snap(r1, c1, n1);
+    acc.t += t1 - t0;
+    acc.rows += r1 - r0;
+    acc.cols += c1 - c0;
+    acc.nnz += n0 - n1;
+    ++acc.calls;
+  }
+  ~PhaseScopeT() { stop(); }
+};
+template <typename Snap>
+PhaseScopeT<Snap> makePhaseScope(PhaseAcc& acc, Snap snap) {
+  return PhaseScopeT<Snap>(acc, snap);
+}
+#define HBS_PHASE_SNAP                                          \
+  [&](int64_t& r, int64_t& c, int64_t& n) {                     \
+    r = numDeletedRows;                                         \
+    c = numDeletedCols;                                         \
+    n = static_cast<int64_t>(Avalue.size() - freeslots.size()); \
+  }
+#define HBS_PHASE_SCOPE(id) \
+  auto hbsPhaseScope = makePhaseScope(complTiming.phase[id], HBS_PHASE_SNAP)
 
 // Per-call anatomy of detectParallelRowsAndCols (env HBS_PRC_STATS): where the
 // time goes (column side vs row side vs the two hash-build passes), how large
@@ -305,6 +434,13 @@ bool HPresolve::okSetInput(HighsLp& model_, const HighsOptions& options_,
   model = &model_;
   options = &options_;
   this->timer = timer;
+  // Times the construction of the internal matrix representation (splay row
+  // trees + column lists + activity bookkeeping).  The row/col/nnz columns of
+  // this phase are meaningless (nothing is reduced here) -- read only its
+  // wall clock.
+  numDeletedRows = 0;
+  numDeletedCols = 0;
+  HBS_PHASE_SCOPE(kPhSetInput);
 
   // Presolve rewrites a_matrix_.value_ in place; a scale-space value cache
   // copied in with the model would afterwards describe the PRE-reduction
@@ -797,6 +933,7 @@ HPresolve::StatusResult HPresolve::convertImpliedInteger(HighsInt col,
 }
 
 void HPresolve::link(HighsInt pos) {
+  if (complTiming.enabled) ++complTiming.nLink;
   complC5TouchRow(Arow[pos]);
   complC5TouchCol(Acol[pos]);
   Anext[pos] = colhead[Acol[pos]];
@@ -824,6 +961,7 @@ void HPresolve::link(HighsInt pos) {
 }
 
 void HPresolve::unlink(HighsInt pos) {
+  if (complTiming.enabled) ++complTiming.nUnlink;
   complC5TouchRow(Arow[pos]);
   complC5TouchCol(Acol[pos]);
   HighsInt next = Anext[pos];
@@ -1110,6 +1248,10 @@ HPresolve::Result HPresolve::updateColImpliedBounds(HighsInt row) {
   // update implied bounds of all columns in given row
   assert(row >= 0 && row < model->num_row_);
   if (!checkUpdateColImpliedBounds(row)) return Result::kOk;
+  if (complTiming.enabled) {
+    ++complTiming.nUpdColImplRows;
+    complTiming.nUpdColImplNz += (int64_t)rowsize[row];
+  }
   for (const HighsSliceNonzero& nonzero : getRowVector(row))
     HPRESOLVE_CHECKED_CALL(
         updateColImpliedBounds(row, nonzero.index(), nonzero.value()));
@@ -1176,6 +1318,7 @@ void HPresolve::resetRowDualImpliedBoundsDerivedFromCol(HighsInt col) {
 }
 
 HighsInt HPresolve::findNonzero(HighsInt row, HighsInt col) {
+  if (complTiming.enabled) ++complTiming.nFindNonzero;
   if (rowroot[row] == -1) return -1;
 
   auto get_row_left = [&](HighsInt pos) -> HighsInt& { return ARleft[pos]; };
@@ -1402,8 +1545,12 @@ HPresolve::Result HPresolve::shrinkProblem(
       substitutionOpportunities.end());
 
   // todo remove equation set and replace with a vector of doubleton eqs
+  // Row indices change here, so any queued re-key refers to the old space.
+  pendingEqReinsert.clear();
   equations.clear();
   eqiters.assign(model->num_row_, equations.end());
+  eqReinsertPending.assign(model->num_row_, 0);
+  pendingEqKey.assign(model->num_row_, 0);
   for (HighsInt i = 0; i != model->num_row_; ++i) {
     if (isEquation(i)) eqiters[i] = equations.emplace(rowsize[i], i).first;
   }
@@ -3047,6 +3194,10 @@ void HPresolve::getRowPositions(HighsInt row,
   auto rowvector = getSortedRowVector(row);
   for (auto rowiter = rowvector.begin(); rowiter != rowvector.end(); ++rowiter)
     myrowpositions.push_back(rowiter.position());
+  if (complTiming.enabled) {
+    ++complTiming.nStoreRowCalls;
+    complTiming.nStoreRowNz += (int64_t)myrowpositions.size();
+  }
 }
 
 void HPresolve::storeRow(HighsInt row) { getRowPositions(row, rowpositions); }
@@ -3105,8 +3256,11 @@ bool HPresolve::okFromCSC(const std::vector<double>& Aval,
   for (HighsInt pos = 0; pos != nnz; ++pos) link(pos);
 
   if (equations.empty()) {
+    pendingEqReinsert.clear();
     try {
       eqiters.assign(model->num_row_, equations.end());
+      eqReinsertPending.assign(model->num_row_, 0);
+      pendingEqKey.assign(model->num_row_, 0);
     } catch (const std::bad_alloc& e) {
       printf("HPresolve::okFromCSC eqiters.assign fails with %s\n", e.what());
       return false;
@@ -3168,8 +3322,11 @@ bool HPresolve::okFromCSR(const std::vector<double>& ARval,
   for (HighsInt pos = 0; pos != nnz; ++pos) link(pos);
 
   if (equations.empty()) {
+    pendingEqReinsert.clear();
     try {
       eqiters.assign(nrow, equations.end());
+      eqReinsertPending.assign(nrow, 0);
+      pendingEqKey.assign(nrow, 0);
     } catch (const std::bad_alloc& e) {
       printf("HPresolve::okFromCSR eqiters.assign fails with %s\n", e.what());
       return false;
@@ -3252,14 +3409,56 @@ bool HPresolve::checkFillin(HighsHashTable<HighsInt, HighsInt>& fillinCache,
 }
 
 void HPresolve::reinsertEquation(HighsInt row) {
+  if (complTiming.enabled) ++complTiming.nReinsertEq;
   // check if this is an equation row and it now has a different size
   if (isEquation(row) && eqiters[row] != equations.end() &&
       eqiters[row]->first != rowsize[row]) {
+    // Outside a reader, only remember that this row's key is stale: the same
+    // dense row is re-keyed thousands of times while a column batch is being
+    // removed, and only the last state is ever observed.  See the comment on
+    // pendingEqReinsert in HPresolve.h.
+    // HBS_EQ_DEFER=0 restores the eager re-key (an exact A/B switch for the
+    // batching; it must never change the presolved model).
+    static const bool deferEnabled = [] {
+      const char* p = std::getenv("HBS_EQ_DEFER");
+      return !(p && std::atoi(p) == 0);
+    }();
+    if (deferEnabled && eqDeferActive) {
+      // Last write wins, exactly as the eager path's last erase+insert would.
+      pendingEqKey[row] = rowsize[row];
+      if (!eqReinsertPending[row]) {
+        eqReinsertPending[row] = 1;
+        pendingEqReinsert.push_back(row);
+      }
+      return;
+    }
+    if (complTiming.enabled) ++complTiming.nReinsertEqDone;
     // if that is the case reinsert it into the equation set that is ordered
     // by sparsity
     equations.erase(eqiters[row]);
     eqiters[row] = equations.emplace(rowsize[row], row).first;
   }
+}
+
+void HPresolve::flushEquationReinserts() {
+  if (pendingEqReinsert.empty()) return;
+  for (HighsInt row : pendingEqReinsert) {
+    if (row < 0 || row >= (HighsInt)eqReinsertPending.size()) continue;
+    eqReinsertPending[row] = 0;
+    // Replay the queued key, NOT the current rowsize, and do not re-test
+    // isEquation/rowDeleted: those are properties of flush time, whereas the
+    // eager path decided at re-key time.  A row deleted since it was queued
+    // was erased from the set by markRowDeleted, which also reset its
+    // iterator to end(), so the first test covers deletion; a row re-keyed
+    // back to its stored size is caught by the second.  Both are no-ops here
+    // exactly as they would be for the eager version.
+    if (eqiters[row] == equations.end()) continue;
+    if (eqiters[row]->first == pendingEqKey[row]) continue;
+    if (complTiming.enabled) ++complTiming.nReinsertEqDone;
+    equations.erase(eqiters[row]);
+    eqiters[row] = equations.emplace(pendingEqKey[row], row).first;
+  }
+  pendingEqReinsert.clear();
 }
 
 HPresolve::Result HPresolve::transformColumn(
@@ -6381,13 +6580,17 @@ HPresolve::Result HPresolve::initialRowAndColPresolve(
   // arrays are not initialized, also unset changedRowFlag so that the row will
   // be added to the changed row vector when it is changed after it was
   // processed
-  for (HighsInt row = 0; row != model->num_row_; ++row) {
-    if (rowDeleted[row]) continue;
-    HPRESOLVE_CHECKED_CALL(rowPresolve(postsolve_stack, row));
-    changedRowFlag[row] = false;
+  {
+    HBS_PHASE_SCOPE(kPhInitRow);
+    for (HighsInt row = 0; row != model->num_row_; ++row) {
+      if (rowDeleted[row]) continue;
+      HPRESOLVE_CHECKED_CALL(rowPresolve(postsolve_stack, row));
+      changedRowFlag[row] = false;
+    }
   }
 
   // same for the columns
+  HBS_PHASE_SCOPE(kPhInitCol);
   for (HighsInt col = 0; col != model->num_col_; ++col) {
     if (colDeleted[col]) continue;
     // round and update bounds
@@ -6404,6 +6607,7 @@ HPresolve::Result HPresolve::initialRowAndColPresolve(
 HPresolve::Result HPresolve::fastPresolveLoop(
     HighsPostsolveStack& postsolve_stack) {
   ComplTimeScope complTimeScope(complTiming.fastLoop);
+  HBS_PHASE_SCOPE(kPhFastLoop);
   ++complTiming.fastLoopCalls;
   do {
     ++complTiming.fastLoopIters;
@@ -6831,6 +7035,7 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
                             ubHard);
   };
 
+  HBS_PHASE_SCOPE(kPhComplTighten);
   const double timeStart = complTiming.enabled ? complTiming.now() : 0.0;
   ++complTiming.tightenCalls;
 
@@ -7774,6 +7979,7 @@ void HPresolve::dropResolvedComplementarityPairs() {
 }
 
 HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
+  ComplTimeScope setupScope(complTiming.probeSetupT);
   numCommits = 0;
   const double eps = primal_feastol;
   // Pair-safe guard.  commitIntersection below may pin a complementarity
@@ -7823,6 +8029,7 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
   }
   for (const auto& rp : model->bilevel_.row_pairs)
     ubPinLevel.emplace(rp.second, 0.0);
+  setupScope.stop();
   const double timeStart = complTiming.enabled ? complTiming.now() : 0.0;
   struct TimeGuard {
     double start;
@@ -7918,22 +8125,99 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
         pairAdj[fill[cpairs[k].second]++] = (HighsInt)k;
     }
   }
-  // Pairs that fire off the committed bounds alone (no overlay needed).
-  // Only commitIntersection/changeCol* can move committed bounds, and they
-  // run strictly between probes, so the set is rebuilt whenever a commit
-  // happened since the last rebuild.
+  // Pairs that fire off the committed bounds alone (no overlay needed), i.e.
+  // the ones a full ascending scan would evaluate even with an empty overlay.
+  //
+  // Maintained INCREMENTALLY.  The membership test below reads only
+  // col_lower_/col_upper_ of the pair's own two columns, and inside this
+  // function the only writers of committed column bounds are changeColUpper/
+  // changeColLower (neither cascades to another column: they update implied
+  // ROW bounds and mark rows changed, nothing else) called from
+  // commitIntersection and probePairAndCommit.  So a pair's membership can
+  // only change when one of its two columns is committed, and the column ->
+  // pairs adjacency above turns the rebuild into work proportional to the
+  // committed columns instead of a full pass over every pair.  The full pass
+  // was O(#commits x #pairs) and dominated presolve on pair-dense models with
+  // an EMPTY static set (neos-787933_50_50: 16,058 rebuilds x 232,848 pairs =
+  // 3.74e9 evaluations = 6.0s of a 6.4s probing pass, |staticPairs| == 0
+  // throughout).
+  //
+  // The set is additionally filtered to pairs whose rule can still DO
+  // something.  applyPairRules acts only under `sPos && colUb(lam) > eps` or
+  // `lamPos && !sResolved`, and the probe overlay is always contained in the
+  // committed bounds, so a pair failing both action guards on the committed
+  // bounds fails them under every overlay too -- evaluating it is a no-op in
+  // every sweep of every probe.  Pairs already resolved by an earlier commit
+  // of this very pass are exactly that case, and re-pushing them into every
+  // sweep was the other O(#probes x #pairs) leftover (nexp-150-20-8-5_50_50:
+  // 149.6M of 149.7M pair-rule calls came from 10,832 static pairs re-pushed
+  // across 31,422 sweeps = 6.7s of a 7.0s probing pass).
+  // `sPos && lamPos` (a committed-bound infeasibility) is kept unconditionally.
   std::vector<HighsInt> staticPairs;
-  HighsInt staticPairsCommits = -1;
-  auto rebuildStaticPairs = [&]() {
-    staticPairs.clear();
-    for (size_t k = 0; k < cpairs.size(); ++k) {
-      const auto& pr = cpairs[k];
-      const double bv = pr.bound_val;
-      const bool sPos = (pr.at_upper ? bv - model->col_upper_[pr.first]
-                                     : model->col_lower_[pr.first] - bv) > eps;
-      const bool lamPos = model->col_lower_[pr.second] > eps;
-      if (sPos || lamPos) staticPairs.push_back((HighsInt)k);
+  std::vector<uint8_t> inStatic(cpairs.size(), 0);
+  std::vector<HighsInt> dirtyCols;
+  std::vector<uint8_t> dirtyColFlag(model->num_col_, 0);
+  bool staticInitialised = false;
+  // Record a committed bound change so the next refresh revisits this
+  // column's pairs.  Must be called for EVERY changeCol{Upper,Lower} in this
+  // function.
+  auto markProbeDirty = [&](HighsInt c) {
+    if (c < 0 || c >= model->num_col_ || dirtyColFlag[c]) return;
+    dirtyColFlag[c] = 1;
+    dirtyCols.push_back(c);
+  };
+  auto staticQualifies = [&](HighsInt k) {
+    const auto& pr = cpairs[k];
+    const double bv = pr.bound_val;
+    const bool sPos = (pr.at_upper ? bv - model->col_upper_[pr.first]
+                                   : model->col_lower_[pr.first] - bv) > eps;
+    const bool lamPos = model->col_lower_[pr.second] > eps;
+    if (!sPos && !lamPos) return false;
+    if (sPos && lamPos) return true;  // committed-bound infeasibility
+    if (sPos) return model->col_upper_[pr.second] > eps;
+    // lamPos: the s side must not already sit at the pair's reference bound
+    return !(pr.at_upper ? model->col_lower_[pr.first] >= bv - eps
+                         : model->col_upper_[pr.first] <= bv + eps);
+  };
+  auto refreshStaticPairs = [&]() {
+    ComplTimeScope reb(complTiming.probeRebuildT);
+    ++complTiming.probeRebuilds;
+    if (!staticInitialised) {
+      staticInitialised = true;
+      complTiming.probeRebuildScans += (int64_t)cpairs.size();
+      for (size_t k = 0; k < cpairs.size(); ++k) {
+        if (!staticQualifies((HighsInt)k)) continue;
+        inStatic[k] = 1;
+        staticPairs.push_back((HighsInt)k);
+      }
+    } else {
+      bool dropped = false;
+      for (HighsInt c : dirtyCols) {
+        for (HighsInt i = pairAdjStart[c]; i != pairAdjStart[c + 1]; ++i) {
+          const HighsInt k = pairAdj[i];
+          ++complTiming.probeRebuildScans;
+          const bool q = staticQualifies(k);
+          if (q && !inStatic[k]) {
+            inStatic[k] = 1;
+            staticPairs.push_back(k);
+          } else if (!q && inStatic[k]) {
+            inStatic[k] = 0;
+            dropped = true;
+          }
+        }
+      }
+      if (dropped)
+        staticPairs.erase(
+            std::remove_if(staticPairs.begin(), staticPairs.end(),
+                           [&](HighsInt k) { return !inStatic[k]; }),
+            staticPairs.end());
     }
+    // Clear the flags on BOTH paths: the initial full scan also consumes
+    // dirtyCols, and leaving a flag set would make markProbeDirty a permanent
+    // no-op for that column, silently freezing its pairs' membership.
+    for (HighsInt c : dirtyCols) dirtyColFlag[c] = 0;
+    dirtyCols.clear();
+    complTiming.probeStaticSize = (int64_t)staticPairs.size();
   };
   // Per-sweep "already evaluated" stamps and the ascending-order work heap.
   std::vector<HighsInt> pairSweepStamp(cpairs.size(), -1);
@@ -7951,11 +8235,8 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
                    HighsInt pinnedRow, double pinnedVal) -> bool {
     ++complTiming.probes;
     // committed bounds only move between probes (commitIntersection and the
-    // two single-side commits, each of which bumps numCommits)
-    if (staticPairsCommits != numCommits) {
-      rebuildStaticPairs();
-      staticPairsCommits = numCommits;
-    }
+    // two single-side commits, each of which marks the columns it moved)
+    if (!staticInitialised || !dirtyCols.empty()) refreshStaticPairs();
     ++epoch;
     touched.clear();
     // Reset only the residual inQueue flags: every popped row clears its own
@@ -8005,8 +8286,11 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
     // between different pairs come from.
     bool pairRulesPending = true;
     while (pairRulesPending && probeBudget > 0) {
+      ++complTiming.probeSweeps;
+      ComplTimeScope rowScope(complTiming.probeRowT);
       for (size_t qi = 0; qi < queue.size() && probeBudget > 0; ++qi) {
         const HighsInt row = queue[qi];
+        ++complTiming.probeRowPops;
         inQueue[row] = 0;
         const double rl =
             row == pinnedRow ? pinnedVal : model->row_lower_[row];
@@ -8112,8 +8396,11 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
       // measured as its residual from the pair's reference bound (see
       // HighsComplementarityPair); for the historic lower-side bv == 0
       // pairs both directions reduce to the old symmetric value rule.
+      rowScope.stop();
+      ComplTimeScope pairScope(complTiming.probePairT);
       pairRulesPending = false;
       auto applyPairRules = [&](const HighsLp::HighsComplementarityPair& pr) {
+        ++complTiming.probePairRuleCalls;
         const HighsInt s = pr.first, lam = pr.second;
         if (colDeleted[s] || colDeleted[lam]) return true;
         const double bv = pr.bound_val;
@@ -8160,6 +8447,7 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
         for (HighsInt i = pairAdjStart[c]; i != pairAdjStart[c + 1]; ++i)
           if (pairAdj[i] > after) pushPair(pairAdj[i]);
       };
+      complTiming.probeStaticPushes += (int64_t)staticPairs.size();
       for (HighsInt p : staticPairs) pushPair(p);
       size_t touchedSeen = touched.size();
       for (size_t ti = 0; ti < touchedSeen; ++ti)
@@ -8217,6 +8505,7 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
           continue;  // historic flow: a declined pin skips the whole column
         }
         HPRESOLVE_CHECKED_CALL(changeColUpper(c, newUb));
+        markProbeDirty(c);
         ++numCommits;
       }
       if (newLb > oldLb + std::max(1000.0 * eps, 1e-3 * std::fabs(oldLb)) ||
@@ -8232,6 +8521,7 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
           continue;
         }
         HPRESOLVE_CHECKED_CALL(changeColLower(c, newLb));
+        markProbeDirty(c);
         ++numCommits;
       }
     }
@@ -8266,6 +8556,7 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
       ++numCommits;
     } else if (!feasB) {
       HPRESOLVE_CHECKED_CALL(changeColUpper(lam_col, 0.0));
+      markProbeDirty(lam_col);
       ++numCommits;
     } else {
       HPRESOLVE_CHECKED_CALL(commitIntersection());
@@ -8297,6 +8588,7 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
         [&]() { return probe(s_col, sPinLb, sPinUb, -1, 0.0); },
         // side A infeasible: the s side must sit at its reference bound
         [&]() {
+          markProbeDirty(s_col);
           return cpair.at_upper ? changeColLower(s_col, bv)
                                 : changeColUpper(s_col, bv);
         }));
@@ -8390,6 +8682,7 @@ HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
   auto presolveReturn = [&]() {
     if (mipsolver != nullptr) {
       ComplTimeScope s(complTiming.scaleMipT);
+      HBS_PHASE_SCOPE(kPhScaleMip);
       HPRESOLVE_CHECKED_CALL(scaleMIP(postsolve_stack));
     }
 
@@ -8534,14 +8827,19 @@ HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
         }
       }
 
-      if (analysis_.allow_rule_[kPresolveRuleAggregator])
+      if (analysis_.allow_rule_[kPresolveRuleAggregator]) {
+        HBS_PHASE_SCOPE(kPhAggregator);
         HPRESOLVE_CHECKED_CALL(aggregator(postsolve_stack));
+      }
 
       if (problemSizeReduction() > 0.05) continue;
 
       if (trySparsify && analysis_.allow_rule_[kPresolveRuleSparsify]) {
         HighsInt numNz = numNonzeros();
-        HPRESOLVE_CHECKED_CALL(sparsify(postsolve_stack));
+        {
+          HBS_PHASE_SCOPE(kPhSparsify);
+          HPRESOLVE_CHECKED_CALL(sparsify(postsolve_stack));
+        }
         double nzReduction =
             100.0 * (1.0 - (numNonzeros() / static_cast<double>(numNz)));
 
@@ -8564,6 +8862,7 @@ HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
         if (shrinkProblemEnabled && (numDeletedCols >= model->num_col_ / 2 ||
                                      numDeletedRows >= model->num_row_ / 2)) {
           ComplTimeScope s(complTiming.shrinkT);
+          HBS_PHASE_SCOPE(kPhShrink);
           HPRESOLVE_CHECKED_CALL(shrinkProblem(postsolve_stack));
 
           toCSC(model->a_matrix_.value_, model->a_matrix_.index_,
@@ -8572,7 +8871,10 @@ HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
                     model->a_matrix_.start_);
         }
         storeCurrentProblemSize();
-        HPRESOLVE_CHECKED_CALL(detectParallelRowsAndCols(postsolve_stack));
+        {
+          HBS_PHASE_SCOPE(kPhParallelRC);
+          HPRESOLVE_CHECKED_CALL(detectParallelRowsAndCols(postsolve_stack));
+        }
         ++numParallelRowColCalls;
         if (problemSizeReduction() > 0.05) continue;
       }
@@ -8645,7 +8947,10 @@ HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
         tryComplProbing = false;
         storeCurrentProblemSize();
         HighsInt numComplCommits = 0;
-        HPRESOLVE_CHECKED_CALL(complementarityProbing(numComplCommits));
+        {
+          HBS_PHASE_SCOPE(kPhComplProbe);
+          HPRESOLVE_CHECKED_CALL(complementarityProbing(numComplCommits));
+        }
         if (std::getenv("HBS_PROBING_TRACE"))
           fprintf(stderr, "[compl-probing] commits: %d\n",
                   (int)numComplCommits);
@@ -8662,6 +8967,7 @@ HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
         if (shrinkProblemEnabled && (numDeletedCols >= model->num_col_ / 2 ||
                                      numDeletedRows >= model->num_row_ / 2)) {
           ComplTimeScope s(complTiming.shrinkT);
+          HBS_PHASE_SCOPE(kPhShrink);
           HPRESOLVE_CHECKED_CALL(shrinkProblem(postsolve_stack));
 
           toCSC(model->a_matrix_.value_, model->a_matrix_.index_,
@@ -8673,6 +8979,7 @@ HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
         if (analysis_.allow_rule_[kPresolveRuleDependentEquations]) {
           {
             ComplTimeScope s(complTiming.depEqT);
+            HBS_PHASE_SCOPE(kPhDepEq);
             HPRESOLVE_CHECKED_CALL(removeDependentEquations(postsolve_stack));
           }
           dependentEquationsCalled = true;
@@ -9174,6 +9481,7 @@ HPresolve::Result HPresolve::removeDependentEquations(
     HighsPostsolveStack& postsolve_stack) {
   assert(analysis_.allow_rule_[kPresolveRuleDependentEquations]);
   const bool logging_on = analysis_.logging_on_;
+  EquationReadScope eqReadScope(*this);
   if (equations.empty()) return Result::kOk;
 
   if (logging_on)
@@ -9754,6 +10062,7 @@ HPresolve::Result HPresolve::presolveChangedCols(
 
 HPresolve::Result HPresolve::removeDoubletonEquations(
     HighsPostsolveStack& postsolve_stack) {
+  EquationReadScope eqReadScope(*this);
   auto eq = equations.begin();
   while (eq != equations.end()) {
     HighsInt eqrow = eq->second;
@@ -11261,6 +11570,7 @@ HPresolve::Result HPresolve::sparsify(HighsPostsolveStack& postsolve_stack) {
   if (logging_on) analysis_.startPresolveRuleLog(kPresolveRuleSparsify);
   HPRESOLVE_CHECKED_CALL(removeRowSingletons(postsolve_stack));
   HPRESOLVE_CHECKED_CALL(removeDoubletonEquations(postsolve_stack));
+  EquationReadScope eqReadScope(*this);
   std::vector<HighsInt> tmpEquations;
   tmpEquations.reserve(equations.size());
 
