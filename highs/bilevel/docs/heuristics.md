@@ -123,6 +123,34 @@ rewrites coefficients; add_or_update_objective_cut only moves a rhs that
 the previous point already satisfied), so the feasible set never shrinks
 under it -- every re-solve therefore opens with an incumbent for pruning.
 
+## Low-open rescue fires only on a genuine stall, not on a time-out
+
+The low-open fallback re-runs PADM once from the scale-aware start when the
+first attempt produced no point. Its old trigger was
+`best_upper_bound() >= 1e40` alone, which cannot distinguish the two ways an
+attempt can produce nothing:
+
+* `MAX_PENALTY_PARAM_REACHED` -- the penalty ladder stalled. Restarting from a
+  different start is exactly the remedy, and this is the case the rescue was
+  written for (xuLarge).
+* the attempt simply ran out of its `0.1 * TL` cap mid-solve. Here the rescue
+  rebuilds the whole PADM instance and burns a SECOND full cap.
+
+The trigger now also requires `MAX_PENALTY_PARAM_REACHED`.
+
+Measured on `bab2_0_100` (`HBS_PADM_DEBUG`): `attempt1 iters=0 exit=Time limit
+reached`, then the rescue runs 29.7 s and also completes **zero** ADM
+iterations. 59.5 s of root heuristics for nothing. Same on `bab6_0_100`
+(59.0 s) and `atlanta-ip_0_100` (58.4 s). The failure is structural rather than
+unlucky: a model too large to complete a single ADM iteration inside the cap
+will not complete one at a different penalty parameter either.
+
+Risk scan (11 instances): a no-op wherever attempt 1 succeeds or genuinely
+stalls -- xuLarge, the family the rescue exists for, is untouched. The only
+behaviour change observed anywhere is `atlanta-ip_0_100`, which times out with
+no incumbent either way but now explores 1223 nodes instead of 1041, spending
+the returned time on search.
+
 ## PADM root-mode default sweeps (from app/RunHighsBilevel.cpp, option defaults)
 
 padm_mode default 3 (objective-cut improvement rounds): mode-1 points are

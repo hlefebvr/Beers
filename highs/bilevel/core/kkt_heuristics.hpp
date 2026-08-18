@@ -1391,11 +1391,18 @@ namespace highs::bilevel
         try
           {
             padm_attempt(*padm_up);
-            // Low-open stall fallback: rerun once from the scale-aware
-            // start whenever the low open didn't produce a point, whatever
-            // the exact give-up status (the rescue_cap check below skips it
-            // once no time is left).  (measurements: docs/heuristics.md)
-            if (!user_penalty && padm_up->best_upper_bound() >= Real(1e40))
+            // Low-open stall fallback: rerun once from the scale-aware start
+            // when the low open gave up in the MAX_PENALTY_PARAM_REACHED
+            // stall -- the case this rescue exists for.  A TIME-OUT is
+            // excluded: `best_upper_bound() >= 1e40` alone cannot tell the two
+            // apart, and on a model too large to complete a single ADM
+            // iteration inside the cap the rescue rebuilds the whole PADM
+            // instance and burns a second full cap for nothing.
+            // (measurements: docs/heuristics.md)
+            if (!user_penalty && padm_up->best_upper_bound() >= Real(1e40) &&
+                padm_up->status_code() ==
+                  ::highs::bilevel::padm_heuristic::StatusCode::
+                    MAX_PENALTY_PARAM_REACHED)
               {
                 // The failed attempt poisoned the persistent instance
                 // (re-solving on it reproduces the stall or hits numerical

@@ -79,6 +79,42 @@ full pass and 120 with no probing at all). The cap is therefore deliberately
 **not** applied; the futile-pass problem needs a yield-based abort, not a
 clock.
 
+## Root-closed skip: never probe for a tree that will not exist
+
+`complementarityRootProbe` is launched from two sites, `addIncumbent` and
+`evaluateRootLp`. Both are now guarded by `lower_bound <= optimality_limit`.
+
+The whole product of a probe pass is complementarity pair fixings, and those
+serve the tree. Once `lower_bound > optimality_limit` the bound certifies the
+current incumbent optimal and the search is over -- in `evaluateRootLp` that
+prune is literally the next statement block. A pass launched at that moment
+cannot change any outcome; it can only spend time.
+
+Measured on `bab2_0_100`, where the root LP bound lands exactly on the optimum
+and the repair LP supplies the matching incumbent, so the probe is triggered
+from the `addIncumbent` path: the pass ran **86.4 s** of forced solves, 97.5 %
+of it in 65 dual-side LPs that hit the 1000-iteration cap and returned no bound
+at all (`z = -inf`), immediately before the prune fired. Total run
+175.98 s -> 53.2 s with this guard and the PADM rescue fix
+(`docs/heuristics.md`), against CPLEX's 76.3 s on the same instance -- 1 node,
+52859 LP iterations and both bounds unchanged.
+
+Note this is NOT the futility gate misfiring. The pass is front-loaded (first
+decision at eval 2, 0.91 effort-seconds), so the futility gate correctly judges
+it productive; it is productive by its own metric and useless by the one that
+matters. Nor is a yield-based abort the answer: `HBS_PROBE_ITERCAP`, which cuts
+the dual side after k consecutive information-free solves, discriminates
+perfectly (65/66 dual solves here vs 4/595 on `interKP-500-100-4-3`) and still
+costs 169.6 s -> 300 s, because those dead dual solves are the pass's only
+termination signal -- kill them and the primal side keeps deciding to the time
+limit.
+
+Verified no-change elsewhere: objectives identical and node counts bit-identical
+on 2AP05-1, weish10.dat-100, sorrell3_0_100, rndgraph-80_3-3-3_002,
+general20-30-20-20-20-1, xuLarge800-4, xuLarge600-10, interKP-500-100-4-3,
+interdiction40-2 and neos-873061_50_50; the guard never fires outside `bab*` in
+an 11-instance scan.
+
 ## Primal witness cache: what it skips (from HighsMipSolverData.cpp, probePass)
 
 The full-optimality "prove obj<cutoff then discard" solve was the measured

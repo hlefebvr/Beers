@@ -4395,7 +4395,12 @@ bool HighsMipSolverData::addIncumbent(const std::vector<double>& sol,
         complementarityPropagateRootRedcost();
         compl_redcost_time_ += mipsolver.timer_.read() - _rc_t0;
       }
-      if (!getDomain().infeasible()) complementarityRootProbe();
+      // The probe's only product is complementarity pair fixings, which serve
+      // the tree.  Once `lower_bound > optimality_limit` the bound certifies
+      // this incumbent optimal and there is no tree left to serve, so the pass
+      // cannot change any outcome.  (measurements: docs/compl_probe.md)
+      if (!getDomain().infeasible() && lower_bound <= optimality_limit)
+        complementarityRootProbe();
 
       // Two calls to printDisplayLine added for completeness,
       // ensuring that when the root node has an integer solution, a
@@ -4854,7 +4859,12 @@ HighsLpRelaxation::Status HighsMipSolverData::evaluateRootLp(
             complementarityPropagateRootRedcost();
             compl_redcost_time_ += mipsolver.timer_.read() - _rc_t0;
           }
-          if (!getDomain().infeasible()) complementarityRootProbe(&getLp());
+          // Same root-closed guard as in addIncumbent: the `lower_bound >
+          // optimality_limit` prune below is the very next statement, so
+          // probing here can only produce fixings for a tree that is about to
+          // be discarded.  (measurements: docs/compl_probe.md)
+          if (!getDomain().infeasible() && lower_bound <= optimality_limit)
+            complementarityRootProbe(&getLp());
         }
       }
     }
