@@ -59,6 +59,27 @@ namespace highs::bilevel
 	    return true;
 	  }
 
+	// Progress probe.  An ADM run that has not closed a single
+	// alternation is not "converging slowly" -- it has produced nothing
+	// at all, and the alternation cost is dominated by two cold sub-LP
+	// solves that do not get cheaper with more budget (measured: iters=0
+	// at the 0.1*TL cap AND still iters=0 at 4x that cap, on 28 of the 31
+	// large pure-continuous LP-LP instances where PADM returns nothing).
+	// Spending the rest of the budget cannot change that, so stop and
+	// leave the work to the phase's other heuristics.  Once ONE
+	// alternation has landed the probe is disarmed for good: from there
+	// the loop is iterating and the ordinary budget governs.
+	//
+	// Ticks, not seconds, for the same reason the budget above is in
+	// ticks: machine speed must not decide whether a run is judged dead.
+	if (options.probe_tick_limit() > 0.0
+	    && heuristic.iteration() == 0
+	    && heuristic.ticks_used() > options.probe_tick_limit())
+	  {
+	    status_code = StatusCode::MAX_ITER_REACHED;
+	    return true;
+	  }
+
 	// A positive tick_limit replaces the wall-clock stop as the BUDGET:
 	// ticks measure the same thing reproducibly, so machine speed cannot
 	// decide how many ADM alternations run.

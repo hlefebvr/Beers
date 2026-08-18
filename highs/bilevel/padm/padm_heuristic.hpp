@@ -20,6 +20,7 @@
 #include <cmath>
 #include <cstdlib>
 
+#include <bilevel/core/det_effort.hpp>
 #include <bilevel/core/time_traits.hpp>
 #include <bilevel/data/env_flag.hpp>
 #include <bilevel/data/mip_solver_exit_codes.hpp>
@@ -854,7 +855,23 @@ namespace highs::bilevel
       {
 	TimeDuration elapsed_time = std::chrono::system_clock::now() - time_resume_;
 	TimeDuration remaining_time = options.time_limit() - elapsed_time;
-	return std::max(0.0, remaining_time.count());
+	Real secs = std::max(0.0, remaining_time.count());
+	// While the progress probe is armed, no SINGLE sub-solve may outlive
+	// it.  The terminator can only judge progress between solves, so an
+	// unclamped solve_1st/solve_2nd would spend the entire budget before
+	// the probe is ever read -- which is exactly the observed failure
+	// (ex9_0_100: one cold solve_1st ran 22s of a 30s cap without
+	// finishing phase 1; sing44_0_100: the cold solve_2nd alone hit the
+	// cap).  Clamping here is what turns the probe from a post-hoc
+	// verdict into a budget that actually bites.
+	if (options.probe_tick_limit() > 0.0 && iteration_ == Count(0))
+	  {
+	    const Real probe_left =
+	      (options.probe_tick_limit() - ticks_used())
+	      / highs::bilevel::core::det_ticks_per_sec();
+	    secs = std::min(secs, std::max(Real(0), probe_left));
+	  }
+	return secs;
       }
 
       /**

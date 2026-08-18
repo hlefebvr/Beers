@@ -70,6 +70,20 @@ namespace highs::bilevel
       /// > 0 replaces the wall-clock stop with a deterministic work budget
       /// (cumulative synthetic ticks across both ADM solvers).
       double       tick_limit()                   const { return tick_limit_; }
+      /// > 0 arms a PROGRESS probe: if the run has not completed a single ADM
+      /// alternation once this many ticks are spent, it never will within any
+      /// budget we would grant, so abort instead of spending the rest.
+      ///
+      /// Measured on the 31 large pure-continuous LP-LP instances where PADM
+      /// returns nothing: 28 of them report iters=0 at the 0.1*TL cap AND
+      /// still iters=0 at 4x that cap -- the two cold sub-LP solves alone
+      /// exceed any budget.  The probe must not be too tight, though: the
+      /// runs that DO succeed reach iters=2 only at 15-25s of a 30s cap
+      /// (sing44_0_100 19.1s, sing326_0_100 18.6s, co-100_0_100 22.3s,
+      /// nursesched-medium-hint03_0_100 25.5s), so the probe measures only
+      /// "did the FIRST alternation land", never how many followed.
+      double       probe_tick_limit()             const
+      { return probe_tick_limit_; }
       Count	    max_iteration()		   const { return max_iteration_; }
       Count	    max_inner_iteration()	   const { return max_inner_iteration_; }
       Real	    strong_duality_error_tol()	   const { return strong_duality_error_tol_; }
@@ -97,6 +111,11 @@ namespace highs::bilevel
       { max_inner_iteration_ = max_inner_iter; return *this; }
 
       Options& tick_limit(double v) { tick_limit_ = v; return *this; }
+
+      /// > 0 aborts the run if NO ADM alternation has completed by the time
+      /// this many ticks are spent.  See probe_tick_limit().
+      Options& probe_tick_limit(double v)
+      { probe_tick_limit_ = v; return *this; }
       Options& time_limit(const IntValue& time_limit)
       { time_limit_ = std::chrono::seconds(time_limit); return *this; }
 
@@ -151,6 +170,7 @@ namespace highs::bilevel
 	max_inner_iteration_	       = IntValue(100);
 	time_limit_		       = std::chrono::seconds(300);
 	tick_limit_		       = 0.0;
+	probe_tick_limit_	       = 0.0;
 	penalty_param_		       = Real(1);
 	penalty_param_update_factor_  = Real(2);
 	max_penalty_parameter_	       = Real(1e6);
@@ -175,6 +195,7 @@ namespace highs::bilevel
       /// Time limit
       TimeDuration time_limit_;
       double       tick_limit_ = 0.0;
+      double       probe_tick_limit_ = 0.0;
 
       /// Tolerance for the error in the strong duality equation.
       Real strong_duality_error_tol_;

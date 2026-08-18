@@ -1202,8 +1202,79 @@ namespace highs::bilevel
         //            portfolio (see n_workers in padm_run_root).
         // HBS_GREEDY=0 opts out entirely.
         greedy_enabled_ = opts.threads >= 2;
+        // Greedy-first is the DEFAULT at -j 1, where the thread policy above
+        // leaves greedy off entirely, so nothing it displaces was running.
+        // It targets large pure-continuous LP-LP models where PADM does not
+        // complete a single ADM alternation inside its cap (measured iters=0
+        // on 28 of 31 such instances, unchanged at 4x the cap) while greedy
+        // needs one follower LP.  At -j >= 2 the existing lane already
+        // overlaps PADM for free and running greedy first would only
+        // serialize it, so the lane stays.  HBS_GREEDY_FIRST=0 opts out, =1
+        // forces it at any thread count.
+        greedy_first_ = ::highs::bilevel::util::hbs_env_on(
+          "HBS_GREEDY_FIRST", opts.threads == 1);
+        if (greedy_first_)
+          greedy_enabled_ = true;
         if (!::highs::bilevel::util::hbs_env_on("HBS_GREEDY", true))
           greedy_enabled_ = false;
+
+        // ---- Coupling gate -------------------------------------------------
+        // Greedy completes a fixed leader to the follower's response.  What
+        // decides whether that completion can be UL feasible is not the
+        // NUMBER of upper-level rows but how many of them contain LOWER-level
+        // variables: a leader-only UL row is decided before the follower
+        // responds and the bound-move sweep can steer it, while a coupling
+        // row is only determined by the response, so the completion cannot
+        // aim at it.  B is exactly the UL-rows x LL-vars block.
+        //
+        // Measured over 46 instances spanning 0..21340 UL rows, hits vs the
+        // coupling fraction:
+        //     frac == 0        25 hits / 28
+        //     frac <= 0.091     2 hits / 2   (mushroom-best_50_50 0.046 ->
+        //                                     Time limit -> Optimal;
+        //                                     exp-1-500-5-5_50_50 0.091)
+        //     frac >= 0.148     0 hits / 16
+        // so the threshold sits in the gap between 0.091 and 0.148.  This is
+        // NOT a count gate: mushroom-best_50_50 has 4290 UL rows and passes,
+        // general30-20-10-20-20-10 has 20 and does not.  The whole
+        // interdiction/OR family is coupling-free (the budget row is
+        // leader-only), so greedy's design case is kept.
+        //
+        // Greedy has no node-level variant, so failing this gate means greedy
+        // never runs at all on the instance.
+        //
+        // CAVEAT to revisit: in that sample every coupling-heavy model is a
+        // _50_50 split, so predicate and split are confounded.
+        {
+          std::set<Index> coupling_rows;
+          for (Count p = 0; p < data_.B.num_nonzeros(); ++p)
+            if (data_.B.row(p) < Index(data_.ul_num_primal_constraints))
+              coupling_rows.insert(data_.B.row(p));
+          const Index ul_rows = Index(data_.ul_num_primal_constraints);
+          const Index ll_rows = Index(data_.ll_num_primal_constraints);
+          const Index total_rows = ul_rows + ll_rows;
+          coupling_frac_ = total_rows > 0
+            ? Real(coupling_rows.size()) / Real(total_rows) : Real(0);
+          if (::highs::bilevel::util::hbs_env_on("HBS_COUPLING_DIAG", false))
+            std::cout << "[coupling] ul_rows=" << ul_rows
+                      << " ul_rows_with_ll_vars=" << coupling_rows.size()
+                      << " ll_rows=" << ll_rows
+                      << " total=" << total_rows
+                      << " coupling_frac=" << coupling_frac_ << "\n";
+          Real coupling_max = Real(0.10);
+          if (const char* cm = std::getenv("HBS_GREEDY_COUPLING_MAX"))
+            coupling_max = Real(std::atof(cm));
+          if (greedy_enabled_ && coupling_frac_ > coupling_max)
+            {
+              if (opts.mode != 0)
+                std::cout << "[greedy-root] disabled: " << coupling_frac_
+                          << " of all rows are upper-level rows containing "
+                             "lower-level variables (> " << coupling_max
+                          << "); a follower completion cannot satisfy them\n";
+              greedy_enabled_ = false;
+              greedy_first_ = false;
+            }
+        }
 
         // LP-point rounding (side-fix + polish), the cheapest peer: one
         // warm LP per root point.  HBS_ROUND=0 opts out; HBS_ROUND_NODES=0
@@ -4092,6 +4163,44 @@ namespace highs::bilevel
       // longer than PADM is abandoned instead of blocking the callback.
       std::atomic<bool> greedy_cancel_{false};
       std::unique_ptr<GreedyHeuristic> greedy_;
+
+      // Greedy runs ahead of PADM and its point becomes PADM's warm start +
+      // objective cut (default at -j 1, see setup_root_heuristics).
+      bool       greedy_first_ = false;
+      bool       have_greedy_seed_ = false;
+      Real       greedy_seed_obj_ = Real(1e300);
+      RealVector greedy_seed_xy_;
+      RealVector greedy_seed_duals_;
+      /// Share of ALL rows that are upper-level rows containing lower-level
+      /// variables; drives the greedy coupling gate.
+      Real       coupling_frac_ = Real(0);
+
+      // Root dual bound as of the root-heuristic callback: a candidate that
+      // attains it is optimal, so the remaining root heuristics are skipped.
+      Real root_dual_bound_ = Real(1e300);
+
+      // ---- Root-heuristic budget (HBS_HEUR_POOL_K, 0 disables) ------------
+      // ONE pool for the whole root-heuristic phase, drawn down in run order,
+      // sized from the work the solve has ALREADY done rather than from a
+      // fraction of the user's time limit.
+      //
+      // The old per-heuristic fractions (greedy 5%, PADM 10% of
+      // bnb_time_limit) had two defects.  They made the SEARCH a function of
+      // -t: on ex9_0_100 greedy got 15.0s / 3.0s / 2.0s at -t 300 / 60 / 40
+      // and produced three different trees, so re-running with a larger limit
+      // could return a worse answer.  And they were independent slices, so a
+      // greedy that finished in 0.008s (2AP05-1) handed PADM nothing back.
+      //
+      // heur_clock() at the root callback measures presolve + root LP +
+      // separation -- the only instance-intrinsic cost available at that
+      // moment, in the same units the heuristics will spend, and (under the
+      // default HBS_DETERMINISTIC) denominated in synthetic ticks rather than
+      // wall clock.  So the pool is deterministic and scales with instance
+      // hardness by construction.
+      Real heur_pool_ = Real(0);      // total pool, det pseudo-seconds
+      Real heur_spent_ = Real(0);     // drawn down by each heuristic in turn
+      Real heur_pool_left() const
+      { return std::max(Real(0), heur_pool_ - heur_spent_); }
 
       // LP-point rounding heuristic (side-fix + polish), peer of PADM and
       // greedy; built lazily at the first root callback (model_ is final

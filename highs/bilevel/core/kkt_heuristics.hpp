@@ -199,11 +199,54 @@ namespace highs::bilevel
             const bool fj_par = r_.fj_enabled_ && parallel
               && r_.padm_opts_.threads >= 2
               && ::highs::bilevel::util::hbs_env_on("HBS_FJ_PAR", true);
-            const bool greedy_lane = r_.greedy_enabled_
+            // greedy-first owns the greedy run itself (below), so the lane
+            // machinery must not fire a second one
+            const bool greedy_lane = r_.greedy_enabled_ && !r_.greedy_first_
               && (!fj_par || r_.padm_opts_.threads >= 3);
             HeurBus bus;
             const Real fj_cap = fj_time_cap(data_out);
             std::vector<HeurCandidate> cands;
+
+            // The root DUAL bound is final before any heuristic runs (the
+            // root LP and its separation rounds are done -- that is what this
+            // callback origin means).  So a heuristic point that attains it
+            // is already optimal: the tree closes at node 0 and every further
+            // root heuristic is pure wall clock.  Measured on ex9_0_100:
+            // greedy-root hits the root bound 81 at 15s, after which PADM
+            // spends 58s and rounding 5s producing nothing.
+            //
+            // The bar is the solver's OWN gap tolerance, so this only skips
+            // work the solver was going to declare finished anyway; it never
+            // decides optimality itself (the tree still proves it) and never
+            // suppresses a heuristic that could still improve the incumbent.
+            r_.root_dual_bound_ = data_out->mip_dual_bound;
+            Real opt_gap_tol = Real(1e-4);
+            r_.model_.getOptionValue("mip_rel_gap", opt_gap_tol);
+            const auto heur_proves_optimal = [&]() {
+              if (!(std::fabs(r_.root_dual_bound_) < Real(1e30)))
+                return false;   // no usable bound: never short-circuit
+              for (const HeurCandidate& c : cands)
+                if (c.found && candidate_integral(c)
+                    && c.obj - r_.root_dual_bound_
+                         <= opt_gap_tol * std::max(Real(1), std::fabs(c.obj)))
+                  return true;
+              return false;
+            };
+            bool stopped_at_bound = false;
+
+            // Size the phase pool from the work already spent (see
+            // r_.heur_pool_).  k <= 0 restores the old per-heuristic
+            // fractions.
+            Real pool_k = Real(1.5);
+            if (const char* k = std::getenv("HBS_HEUR_POOL_K"))
+              pool_k = Real(std::atof(k));
+            const Real root_work = r_.heur_clock(data_out);
+            r_.heur_spent_ = Real(0);
+            r_.heur_pool_ = pool_k > Real(0)
+              ? std::max(Real(2),
+                  std::min(pool_k * root_work,
+                           r_.padm_opts_.bnb_time_limit - root_work))
+              : Real(0);
             {
               // silence native PADM solver output; each heuristic records its
               // result, and one aggregated table is printed below.
@@ -233,7 +276,36 @@ namespace highs::bilevel
                     });
                 }
 
-              if (r_.padm_opts_.mode != 0)
+              // Greedy first: complete the root LP leader point to the
+              // follower's rational response BEFORE PADM starts, so PADM
+              // opens warm-started at a bilevel feasible point with its
+              // objective already cut off, instead of cold at the LP vertex.
+              r_.have_greedy_seed_ = false;
+              if (r_.greedy_first_ && r_.greedy_enabled_)
+                {
+                  r_.greedy_cancel_.store(false);
+                  // own thread: an aux solve on the engine thread hits the
+                  // thread-local scheduler mismatch (see polish_candidate)
+                  auto sfut = std::async(std::launch::async,
+                    [this, data_out]
+                    { return greedy_compute_root(data_out); });
+                  bool gfound = false;
+                  try { gfound = sfut.get(); }
+                  catch (const std::exception&) { gfound = false; }
+                  HeurCandidate gc = greedy_candidate(gfound);
+                  if (gc.found)
+                    {
+                      r_.have_greedy_seed_   = true;
+                      r_.greedy_seed_obj_    = gc.obj;
+                      r_.greedy_seed_xy_     = gc.xy;
+                      r_.greedy_seed_duals_  = gc.duals;
+                    }
+                  cands.push_back(std::move(gc));
+                }
+
+              stopped_at_bound = heur_proves_optimal();
+
+              if (r_.padm_opts_.mode != 0 && !stopped_at_bound)
                 cands.push_back(padm_run_root(
                   data_out, &bus, fj_par ? fj_cap : Real(0),
                   (greedy_lane && parallel ? 1 : 0) + (fj_par ? 1 : 0)));
@@ -281,7 +353,12 @@ namespace highs::bilevel
                   cands.push_back(greedy_candidate(gfound));
                 }
 
-              if (r_.rounding_enabled_)
+              stopped_at_bound = stopped_at_bound || heur_proves_optimal();
+
+              // A parallel rounding lane was launched before any candidate
+              // existed, so it is already paid for and is joined either way;
+              // only the SEQUENTIAL launch is skippable.
+              if (r_.rounding_enabled_ && (parallel || !stopped_at_bound))
                 {
                   HeurCandidate rc;
                   if (parallel)
@@ -336,7 +413,8 @@ namespace highs::bilevel
                       cands.push_back(greedy_candidate(gfound));
                     }
                 }
-              else if (r_.fj_enabled_ && r_.padm_opts_.threads >= 2)
+              else if (r_.fj_enabled_ && r_.padm_opts_.threads >= 2
+                       && !(stopped_at_bound || heur_proves_optimal()))
                 {
                   // Root FJ is DISABLED at j == 1 (serial FJ after PADM
                   // rarely beats it; node bursts cover hard instances).
@@ -362,11 +440,17 @@ namespace highs::bilevel
               // the candidate, so this is feasible by construction and can
               // only improve -- the polish frees x where the source
               // heuristic had it pinned.
-              if (r_.rounding_enabled_)
+              // Nothing to free once a candidate already sits on the root
+              // bound.
+              stopped_at_bound = stopped_at_bound || heur_proves_optimal();
+              if (r_.rounding_enabled_ && !stopped_at_bound)
                 cands.push_back(polish_candidate(cands, data_out));
             }
             inject_best(cands, data_in);
             print_heuristics_table();
+            if (stopped_at_bound)
+              std::cout << "  (root bound " << r_.root_dual_bound_
+                        << " attained: remaining root heuristics skipped)\n";
             // Tell the MIP display we wrote a log block, so it re-prints the
             // tree-table header afterwards (section break) -- see
             // queryExternalSolution. Only when the table actually printed.
@@ -1259,10 +1343,23 @@ namespace highs::bilevel
 
         Real time_cap = r_.padm_opts_.time_limit;
         if (time_cap <= Real(0))
-          time_cap = Real(0.1) * r_.padm_opts_.bnb_time_limit;
+          time_cap = r_.heur_pool_ > Real(0)
+            ? r_.heur_pool_left()
+            : Real(0.1) * r_.padm_opts_.bnb_time_limit;
         time_cap = std::max(Real(1),
           std::min(time_cap,
                    r_.padm_opts_.bnb_time_limit - r_.heur_clock(data_out)));
+
+        // Progress probe: a quarter of what PADM is about to be given.  The
+        // successful runs measured so far land their FIRST alternation well
+        // inside that, and the dead ones cannot land one at any budget.
+        // HBS_PADM_PROBE=0 disarms it.
+        Real probe_frac = Real(0.25);
+        if (const char* pf = std::getenv("HBS_PADM_PROBE"))
+          probe_frac = Real(std::atof(pf));
+        const double probe_ticks = probe_frac > Real(0)
+          ? double(probe_frac * time_cap) * det_ticks_per_sec()
+          : 0.0;
 
         const auto padm_t0 = std::chrono::steady_clock::now();
 
@@ -1318,6 +1415,7 @@ namespace highs::bilevel
                   .objective_cut(r_.padm_opts_.mode == 3)
                   .ipm_init(ipm)
                   .compute_hpr_bound(false)
+                  .probe_tick_limit(probe_ticks)
                   .strong_duality_error_tol(Real(1e-8));
                 if (seed_primal)
                   entries[i].seed = [root_primals](typename Portfolio::Heur& h)
@@ -1352,6 +1450,19 @@ namespace highs::bilevel
         // instance already, and node runs re-invoke PADM on it, so all
         // later solves warm-start off the existing bases
         ensure_padm_problem();
+        // greedy-first: a bilevel feasible point already exists, so PADM
+        // starts in improvement mode -- seeded at that point and with the
+        // 1st model cut below its value.  Publishing it to the bus makes
+        // later improvement rounds cut against it too.
+        const Real greedy_cut_rhs = r_.greedy_seed_obj_
+          - Real(1e-4) * std::max(Real(1), std::fabs(r_.greedy_seed_obj_));
+        if (r_.have_greedy_seed_)
+          {
+            r_.padm_problem_->add_or_update_objective_cut(greedy_cut_rhs);
+            if (bus)
+              bus->publish(r_.greedy_seed_obj_, r_.greedy_seed_xy_,
+                           r_.greedy_seed_duals_);
+          }
         // the retry constructs a fresh solver (PadmHeuristic::reset runs
         // only in the constructor -- a second solve() on the same object
         // would inherit the stall counters that caused the give-up)
@@ -1366,6 +1477,7 @@ namespace highs::bilevel
           .ipm_init(r_.padm_opts_.ipm_init)
           // bounding is the B&B host's job
           .compute_hpr_bound(false)
+          .probe_tick_limit(probe_ticks)
           // the fork's addIncumbent tests each pair side against the MIP
           // feasibility tolerance and the lin_sd row absorbs the full
           // strong-duality error, so only near-exact KKT points survive
@@ -1376,7 +1488,9 @@ namespace highs::bilevel
           // they exist
           if (bus)
             p.set_shared_incumbent(bus);
-          if (r_.padm_opts_.seed_primal)
+          if (r_.have_greedy_seed_)
+            p.warmstart_1st(r_.greedy_seed_xy_);
+          else if (r_.padm_opts_.seed_primal)
             p.warmstart_1st(root_primals);
           else
             p.warmstart_2nd(root_duals);
@@ -1434,6 +1548,11 @@ namespace highs::bilevel
                                              r_.padm_opts_.verbose);
                     fresh->build_models();
                     apply_padm_integrality(*fresh);
+                    // the rebuild drops the greedy-first cut with the old
+                    // instance; re-arm it or the rescue searches the uncut
+                    // HPR and can only re-find the seeded point
+                    if (r_.have_greedy_seed_)
+                      fresh->add_or_update_objective_cut(greedy_cut_rhs);
                     r_.padm_problem_ = std::move(fresh);
                     padm_up.reset(new PadmSolver(*r_.padm_problem_));
                     padm_attempt(*padm_up);
@@ -1459,6 +1578,7 @@ namespace highs::bilevel
 
         const Real padm_secs = std::chrono::duration<Real>(
           std::chrono::steady_clock::now() - padm_t0).count();
+        r_.heur_spent_ += padm_secs;
         RealVector xy = padm.primal_solution();
         RealVector duals = padm.incumbent_solution_2nd();
         bool have_incumbent = padm.best_upper_bound() < Real(1e40)
@@ -1501,11 +1621,26 @@ namespace highs::bilevel
         for (Index v = 0; v < r_.data_.ul_num_primal_vars; ++v)
           leader[v] = data_out->mip_solution[v];
 
-        const Real cap = std::max(Real(1),
-          std::min(Real(0.05) * r_.padm_opts_.bnb_time_limit,
-                   r_.padm_opts_.bnb_time_limit - r_.heur_clock(data_out)));
+        // Pool draw (see r_.heur_pool_): greedy runs first and leaves the
+        // remainder to PADM instead of expiring with its own slice.
+        const Real cap = r_.heur_pool_ > Real(0)
+          ? std::max(Real(1), std::min(r_.heur_pool_left(),
+              r_.padm_opts_.bnb_time_limit - r_.heur_clock(data_out)))
+          : std::max(Real(1),
+              std::min(Real(0.05) * r_.padm_opts_.bnb_time_limit,
+                       r_.padm_opts_.bnb_time_limit - r_.heur_clock(data_out)));
+        // Stop greedy the moment its point attains the root bound: the same
+        // rule the phase applies between heuristics, applied inside the one
+        // heuristic that would otherwise keep sweeping to fill its budget.
+        Real gap_tol = Real(1e-4);
+        r_.model_.getOptionValue("mip_rel_gap", gap_tol);
+        const Real target =
+          (std::fabs(r_.root_dual_bound_) < Real(1e30))
+            ? r_.root_dual_bound_
+                + gap_tol * std::max(Real(1), std::fabs(r_.root_dual_bound_))
+            : -std::numeric_limits<Real>::infinity();
         const auto t0 = std::chrono::steady_clock::now();
-        // A throw out of run() unwinds across the std::async and is
+        // A throw out of run() used to unwind across the std::async and get
         // discarded by the caller's `catch (...) {}`, leaving greedy_secs_ at
         // its initial 0 -- so a hard exception printed EXACTLY like an honest
         // "ran, found nothing": `greedy-root -- 0.0000`.  That is what hid
@@ -1515,7 +1650,8 @@ namespace highs::bilevel
         bool found = false;
         try
           {
-            found = r_.greedy_->run(leader, incumbent, cap, &r_.greedy_cancel_);
+            found = r_.greedy_->run(leader, incumbent, cap, &r_.greedy_cancel_,
+                                    target);
           }
         catch (const std::exception& e)
           {
@@ -1525,6 +1661,7 @@ namespace highs::bilevel
           }
         r_.greedy_secs_ = std::chrono::duration<Real>(
           std::chrono::steady_clock::now() - t0).count();
+        r_.heur_spent_ += r_.greedy_secs_;
         return found;
       }
 

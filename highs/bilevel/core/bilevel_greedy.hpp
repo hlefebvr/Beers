@@ -31,6 +31,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -76,11 +77,20 @@ namespace highs::bilevel
         // by greedy flips.  Returns true and fills best_primal()/best_duals()/
         // best_obj() if a bilevel feasible point strictly better than
         // `incumbent` was found.
+        // `target`: an objective value at or below which the point is already
+        // as good as the root bound can certify, so there is nothing left to
+        // search for.  Without it greedy expands to fill whatever budget it
+        // is handed -- on ex9_0_100 the completion produced the optimum (81 =
+        // the root bound) in ~12s and the bound-move sweep then burned the
+        // remaining 25s of a 37.6s pool without improving it.  Pass -inf (the
+        // default) to search the whole budget.
         bool
         run(const std::vector<Real>& leader0, Real incumbent, Real time_cap,
-            const std::atomic<bool>* cancel = nullptr)
+            const std::atomic<bool>* cancel = nullptr,
+            Real target = -std::numeric_limits<Real>::infinity())
         {
           if (!ok_) return false;
+          target_ = target;
           const auto t0 = std::chrono::steady_clock::now();
           const bool dbg = ::highs::bilevel::util::hbs_env_on("HBS_GREEDY_DEBUG", false);
 
@@ -140,6 +150,8 @@ namespace highs::bilevel
                   best_foll = f;
                   have_feasible = true;
                 }
+              if (have_feasible && best_F <= target_)
+                break;
             }
 
           if (dbg)
@@ -238,6 +250,11 @@ namespace highs::bilevel
           out_l = leader;
           out_f = foll;
           bool have_feasible = feas;
+          if (have_feasible && best_F <= target_)
+            {
+              out_F = best_F;
+              return true;
+            }
           if (dbg)
             {
               Real lsum = Real(0);
@@ -322,6 +339,8 @@ namespace highs::bilevel
               out_f = move_foll;
               have_feasible = true;
               improved = true;
+              if (best_F <= target_)
+                break;
               if (dbg)
                 std::cout << "[greedy-dbg]  move var=" << move_c << " -> "
                           << move_val << "  F=" << best_F << "\n";
@@ -563,6 +582,7 @@ namespace highs::bilevel
         std::vector<ULRow> ul_rows_;
         std::vector<Real> ul_obj_;
 
+        Real target_ = -std::numeric_limits<Real>::infinity();
         std::vector<Real> best_primal_;
         std::vector<Real> best_duals_;
         Real best_obj_ = Real(0);
