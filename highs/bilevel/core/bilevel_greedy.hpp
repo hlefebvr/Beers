@@ -32,8 +32,10 @@
 #include <chrono>
 #include <cmath>
 #include <limits>
+#include <cstdlib>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <Highs.h>
@@ -84,13 +86,41 @@ namespace highs::bilevel
         // the root bound) in ~12s and the bound-move sweep then burned the
         // remaining 25s of a 37.6s pool without improving it.  Pass -inf (the
         // default) to search the whole budget.
+        // The two halves of this heuristic have very different economics, so
+        // the caller can run them separately.
+        //
+        //   COMPLETION  the follower's response at a given leader: ONE LP per
+        //               seed.  This is what earns the wins on large
+        //               pure-continuous models, where it often lands on the
+        //               root bound outright (ex9_0_100, sing44_0_100,
+        //               atlanta-ip_0_100 -- all pricing-insensitive, i.e. the
+        //               sweep contributes nothing there).
+        //   SWEEP       the bound-move hill climb, 2*|cand_| follower LPs per
+        //               committed move even priced.  This is the interdiction
+        //               algorithm, and on that family it costs 1.3-2.0s to
+        //               produce a point PADM beats in 0.006-0.016s.
+        //   FULL        both, back to back (the original behaviour).
+        //
+        // Measured over the 61 curated instances that regressed in the 1-10s
+        // band: after pricing, the residual regression was 24.9s against
+        // 23.1s of greedy wall clock -- i.e. essentially all of it was greedy
+        // running at all, which no amount of making the sweep cheaper can
+        // recover.  Splitting lets the completion run always and the sweep
+        // run only when PADM came back empty.
+        enum class Phase { COMPLETION, SWEEP, FULL };
+
         bool
         run(const std::vector<Real>& leader0, Real incumbent, Real time_cap,
             const std::atomic<bool>* cancel = nullptr,
-            Real target = -std::numeric_limits<Real>::infinity())
+            Real target = -std::numeric_limits<Real>::infinity(),
+            Phase phase = Phase::FULL)
         {
           if (!ok_) return false;
           target_ = target;
+          phase_ = phase;
+          price_k_ = Count(8);
+          if (const char* pk = std::getenv("HBS_GREEDY_PRICE_K"))
+            price_k_ = Count(std::atoi(pk));
           const auto t0 = std::chrono::steady_clock::now();
           const bool dbg = ::highs::bilevel::util::hbs_env_on("HBS_GREEDY_DEBUG", false);
 
@@ -123,8 +153,21 @@ namespace highs::bilevel
           Real best_F = Real(1e300);
           std::vector<Real> best_leader, best_foll;
           bool have_feasible = false;
-          const std::vector<Real>* seeds[] = {&seed_lb, &seed_relax};
-          const int n_seeds = int(sizeof(seeds) / sizeof(seeds[0]));
+          // SWEEP resumes from where the completion phase left off: one seed,
+          // the best leader it reached.  search_from re-solves the follower
+          // there (a warm re-solve) to restore the basis and reduced costs
+          // before climbing.
+          std::vector<Real> resume_seed;
+          if (phase_ == Phase::SWEEP)
+            {
+              if (resume_leader_.empty()) return false;
+              resume_seed = resume_leader_;
+            }
+          const std::vector<Real>* full_seeds[] = {&seed_lb, &seed_relax};
+          const std::vector<Real>* sweep_seeds[] = {&resume_seed};
+          const std::vector<Real>* const* seeds =
+            (phase_ == Phase::SWEEP) ? sweep_seeds : full_seeds;
+          const int n_seeds = (phase_ == Phase::SWEEP) ? 1 : 2;
           for (int si = 0; si < n_seeds; ++si)
             {
               const std::vector<Real>* seed = seeds[si];
@@ -159,6 +202,10 @@ namespace highs::bilevel
                       << " have_feasible=" << have_feasible
                       << " incumbent=" << incumbent << "\n";
           if (!have_feasible) return false;
+          // Hand the reached point to a later SWEEP phase even when it is not
+          // reported as a candidate here.
+          if (phase_ != Phase::SWEEP)
+            resume_leader_ = best_leader;
           if (!(best_F < incumbent - Real(1e-6) * std::max(Real(1),
                                                           std::fabs(incumbent))))
             return false;
@@ -264,6 +311,14 @@ namespace highs::bilevel
                         << " cand=" << cand_.size() << "\n";
             }
 
+          // COMPLETION stops here: the follower's response at this leader is
+          // the whole product of the phase.
+          if (phase_ == Phase::COMPLETION)
+            {
+              out_F = best_F;
+              return have_feasible;
+            }
+
           bool improved = true;
           // hoisted out of the candidate sweep: solve_follower assigns into
           // it, so one buffer serves every candidate instead of a fresh
@@ -287,7 +342,27 @@ namespace highs::bilevel
               // cancel trips; any move already found this sweep is still
               // applied below.
               bool timed_out = false;
-              for (Index c : cand_)
+              // Candidate set for this round: priced down to the most
+              // promising price_k_ moves, or every move when pricing is off
+              // (HBS_GREEDY_PRICE_K=0 restores the exhaustive sweep).
+              // Pricing ranks by estimated IMPROVEMENT, which presupposes
+              // there is something to improve.  Before the first feasible
+              // point the objective is feasibility, and a top-k improvement
+              // filter prunes exactly the exploration that search needs:
+              // measured on co-100_0_100, whose completion leader is rejected
+              // so the sweep must find any feasible leader at all -- priced,
+              // greedy returned NO point where the exhaustive sweep returned
+              // 919013.7732.  Search exhaustively until a point exists.
+              moves_.clear();
+              if (price_k_ > Count(0) && have_feasible && !rc_.empty())
+                price_moves(leader, moves_, price_k_);
+              else
+                for (Index c : cand_)
+                  for (Real target : {lb_[c], ub_[c]})
+                    if (std::fabs(leader[c] - target) >= Real(1e-9))
+                      moves_.push_back({c, target});
+
+              for (const auto& mv : moves_)
                 {
                   if ((cancel && cancel->load(std::memory_order_relaxed)) ||
                       std::chrono::duration<Real>(
@@ -297,36 +372,32 @@ namespace highs::bilevel
                       timed_out = true;
                       break;
                     }
+                  const Index c = mv.first;
                   const Real orig = leader[c];
-                  for (Real target : {lb_[c], ub_[c]})
-                    {
-                      if (std::fabs(orig - target) < Real(1e-9)) continue;
-                      leader[c] = target;
-                      Real F;
-                      // Without a feasible incumbent, accept the FIRST feasible
-                      // candidate (move_c still unset) and from then on require
-                      // strict improvement over it -- otherwise every feasible
-                      // candidate would overwrite the move and the sweep would
-                      // keep the last one found, not the best.
-                      const FollowerStatus st =
-                        solve_follower(leader, f, F, feas, budget_left());
-                      if (st == FollowerStatus::ABORT)
-                        {
-                          timed_out = true;
-                          break;
-                        }
-                      if (st == FollowerStatus::OK && feas &&
-                          ((!have_feasible && move_c == Index(-1)) ||
-                           F < move_F - eps))
-                        {
-                          move_F = F;
-                          move_c = c;
-                          move_val = target;
-                          move_foll = f;
-                        }
-                    }
+                  leader[c] = mv.second;
+                  Real F;
+                  // Without a feasible incumbent, accept the FIRST feasible
+                  // candidate (move_c still unset) and from then on require
+                  // strict improvement over it -- otherwise every feasible
+                  // candidate would overwrite the move and the round would
+                  // keep the last one found, not the best.
+                  const FollowerStatus st =
+                    solve_follower(leader, f, F, feas, budget_left());
                   leader[c] = orig;
-                  if (timed_out) break;
+                  if (st == FollowerStatus::ABORT)
+                    {
+                      timed_out = true;
+                      break;
+                    }
+                  if (st == FollowerStatus::OK && feas &&
+                      ((!have_feasible && move_c == Index(-1)) ||
+                       F < move_F - eps))
+                    {
+                      move_F = F;
+                      move_c = c;
+                      move_val = mv.second;
+                      move_foll = f;
+                    }
                 }
               if (move_c == Index(-1))
                 {
@@ -341,6 +412,18 @@ namespace highs::bilevel
               improved = true;
               if (best_F <= target_)
                 break;
+              // Pricing is a first-order model taken AT the current point, so
+              // it must be rebuilt once the point moves.  One extra solve per
+              // committed move, against the 2*|cand_| it replaces.
+              if (price_k_ > Count(0))
+                {
+                  Real refresh_F;
+                  bool refresh_feas;
+                  if (solve_follower(leader, f, refresh_F, refresh_feas,
+                                     budget_left()) != FollowerStatus::OK)
+                    break;
+                  capture_pricing();
+                }
               if (dbg)
                 std::cout << "[greedy-dbg]  move var=" << move_c << " -> "
                           << move_val << "  F=" << best_F << "\n";
@@ -424,6 +507,44 @@ namespace highs::bilevel
           for (Count p = 0; p < data_.du.num_nonzeros(); ++p)
             if (data_.du.index(p) < data_.num_primal_vars)
               ul_obj_[data_.du.index(p)] += data_.du.value(p);
+
+          // Move pricing (see price_moves): the reduced cost of a pinned
+          // leader column is exactly d(follower objective)/dx_c, so it prices
+          // a candidate move for free.  What we actually rank by is the
+          // change in the UPPER objective F = cu^T x + du^T y, whose y-part
+          // needs dy/dx_c -- not available from duals.  It IS available
+          // whenever du (over follower columns) is proportional to the
+          // follower's own objective -d_l, because then du^T dy = rho * dz.
+          // That is the interdiction case (the leader maximizes exactly what
+          // the follower minimizes), where pricing becomes first-order exact.
+          // Detect the factor once; leave it undefined otherwise and fall
+          // back to ranking by raw sensitivity.
+          {
+            std::vector<Real> foll_obj(data_.ll_num_primal_vars, Real(0));
+            for (Count p = 0; p < data_.dl.num_nonzeros(); ++p)
+              {
+                const Index v = data_.dl.index(p);
+                if (v >= data_.ul_num_primal_vars && v < data_.num_primal_vars)
+                  foll_obj[v - data_.ul_num_primal_vars] = -data_.dl.value(p);
+              }
+            ul_ll_proportional_ = false;
+            ul_ll_ratio_ = Real(0);
+            bool have_ratio = false, consistent = true;
+            for (Index j = 0; j < data_.ll_num_primal_vars && consistent; ++j)
+              {
+                const Real a = ul_obj_[data_.ul_num_primal_vars + j];
+                const Real b = foll_obj[j];
+                if (std::fabs(b) <= Real(1e-12))
+                  { consistent = std::fabs(a) <= Real(1e-12); continue; }
+                const Real r = a / b;
+                if (!have_ratio) { ul_ll_ratio_ = r; have_ratio = true; }
+                else if (std::fabs(r - ul_ll_ratio_)
+                           > Real(1e-9) * std::max(Real(1), std::fabs(ul_ll_ratio_)))
+                  consistent = false;
+              }
+            ul_ll_proportional_ = have_ratio && consistent;
+            if (!ul_ll_proportional_) ul_ll_ratio_ = Real(0);
+          }
         }
 
         // Outcome of one follower solve.  Three cases, not two: a rejected
@@ -521,6 +642,74 @@ namespace highs::bilevel
           return FollowerStatus::OK;
         }
 
+        // Reduced costs of the PINNED leader columns at the current follower
+        // optimum.  For a column fixed at a bound the reduced cost is
+        // obj_c - sum_r pi_r a_rc, and leader columns carry no follower
+        // objective coefficient, so rc_c = -sum_r pi_r C_rc = dz/dx_c
+        // exactly: the first-order change in the follower's optimal value per
+        // unit of x_c.  HiGHS hands it over in col_dual, so this costs a copy
+        // and no solve.
+        void
+        capture_pricing()
+        {
+          const HighsSolution& sol = (*foll_).getSolution();
+          rc_.assign(data_.ul_num_primal_vars, Real(0));
+          for (Index v = 0; v < data_.ul_num_primal_vars; ++v)
+            if (v < Index(sol.col_dual.size()))
+              rc_[v] = Real(sol.col_dual[v]);
+        }
+
+        // Rank the single-variable moves without solving for them.
+        //
+        // The sweep's cost is 2*|cand_| follower LPs per COMMITTED move --
+        // every candidate is scored by actually re-solving.  Measured at
+        // -j 1: 40 leader columns cost 0.07s, 100 cost 0.26-0.70s, while the
+        // PADM run those instances also pay for finishes in 0.002-0.004s.
+        // The per-LP cost is already near the floor (persistent model, only
+        // bounds change, presolve off, warm basis), so the only thing left to
+        // cut is the COUNT.
+        //
+        // est(c -> target) = ul_obj_c * dx            [exact, direct term]
+        //                  + rho * rc_c * dx          [du^T dy, when defined]
+        // Where rho is undefined the indirect term is unknown, so |rc_c * dx|
+        // is used as an exploration key instead: a column the follower is
+        // insensitive to cannot move y, hence cannot move F through y.
+        //
+        // This ONLY chooses which moves to spend LPs on.  Every committed
+        // move is still verified by a real follower solve, so pricing can
+        // cost solution quality (a good move may go unpriced) but can never
+        // admit an infeasible or mis-valued point.
+        void
+        price_moves(const std::vector<Real>& leader,
+                     std::vector<std::pair<Index, Real>>& out, Count keep) const
+        {
+          std::vector<std::pair<Real, std::pair<Index, Real>>> scored;
+          scored.reserve(cand_.size() * 2);
+          for (Index c : cand_)
+            {
+              if (c >= Index(rc_.size())) continue;
+              for (Real target : {lb_[c], ub_[c]})
+                {
+                  const Real dx = target - leader[c];
+                  if (std::fabs(dx) < Real(1e-9)) continue;
+                  const Real direct = ul_obj_[c] * dx;
+                  const Real key = ul_ll_proportional_
+                    ? (direct + ul_ll_ratio_ * rc_[c] * dx)
+                    : (direct - std::fabs(rc_[c] * dx));
+                  scored.push_back({key, {c, target}});
+                }
+            }
+          // most negative key first: F is minimized
+          std::sort(scored.begin(), scored.end(),
+                    [](const auto& a, const auto& b) { return a.first < b.first; });
+          out.clear();
+          for (const auto& e : scored)
+            {
+              if (Count(out.size()) >= keep) break;
+              out.push_back(e.second);
+            }
+        }
+
         // follower LP duals for the best leader, in KKT injection order:
         // [ ll-row duals | ll-lb-bound duals | ll-ub-bound duals ]
         // Returns false when the re-solve does not come back feasible.
@@ -583,6 +772,16 @@ namespace highs::bilevel
         std::vector<Real> ul_obj_;
 
         Real target_ = -std::numeric_limits<Real>::infinity();
+        /// Moves verified by a real follower solve per sweep round
+        /// (HBS_GREEDY_PRICE_K, 0 = exhaustive sweep).
+        Count price_k_ = Count(8);
+        Phase phase_ = Phase::FULL;
+        /// Best leader reached by the completion phase, for a later SWEEP.
+        std::vector<Real> resume_leader_;
+        std::vector<Real> rc_;                       //< leader reduced costs
+        std::vector<std::pair<Index, Real>> moves_;  //< this round's candidates
+        Real ul_ll_ratio_ = Real(0);
+        bool ul_ll_proportional_ = false;
         std::vector<Real> best_primal_;
         std::vector<Real> best_duals_;
         Real best_obj_ = Real(0);

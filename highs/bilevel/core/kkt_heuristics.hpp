@@ -288,7 +288,8 @@ namespace highs::bilevel
                   // thread-local scheduler mismatch (see polish_candidate)
                   auto sfut = std::async(std::launch::async,
                     [this, data_out]
-                    { return greedy_compute_root(data_out); });
+                    { return greedy_compute_root(
+                        data_out, GreedyHeuristic::Phase::COMPLETION); });
                   bool gfound = false;
                   try { gfound = sfut.get(); }
                   catch (const std::exception&) { gfound = false; }
@@ -305,10 +306,38 @@ namespace highs::bilevel
 
               stopped_at_bound = heur_proves_optimal();
 
+              bool padm_found = false;
               if (r_.padm_opts_.mode != 0 && !stopped_at_bound)
-                cands.push_back(padm_run_root(
-                  data_out, &bus, fj_par ? fj_cap : Real(0),
-                  (greedy_lane && parallel ? 1 : 0) + (fj_par ? 1 : 0)));
+                {
+                  HeurCandidate pc = padm_run_root(
+                    data_out, &bus, fj_par ? fj_cap : Real(0),
+                    (greedy_lane && parallel ? 1 : 0) + (fj_par ? 1 : 0));
+                  padm_found = pc.found;
+                  cands.push_back(std::move(pc));
+                }
+
+              // Greedy's bound-move SWEEP is the last resort, not the opener.
+              // It only ever runs when PADM came back empty -- which is the
+              // instance class it was added for -- so the families where PADM
+              // answers instantly never pay for it.  Measured over the 61
+              // curated instances that regressed in the 1-10s band: PADM won
+              // the injection on nearly all of them in 0.006-0.016s while the
+              // sweep cost 1.3-2.0s, and across all 434 there was not one
+              // instance where PADM found a point and greedy did not.
+              if (r_.greedy_first_ && r_.greedy_enabled_ && !stopped_at_bound
+                  && !padm_found && r_.heur_pool_left() > Real(0))
+                {
+                  r_.greedy_cancel_.store(false);
+                  auto sfut = std::async(std::launch::async,
+                    [this, data_out]
+                    { return greedy_compute_root(
+                        data_out, GreedyHeuristic::Phase::SWEEP); });
+                  bool sfound = false;
+                  try { sfound = sfut.get(); }
+                  catch (const std::exception&) { sfound = false; }
+                  cands.push_back(greedy_candidate(
+                    sfound, "[greedy-sweep]", "greedy-sweep"));
+                }
 
               if (greedy_lane)
                 {
@@ -1606,7 +1635,9 @@ namespace highs::bilevel
       // Threshold is the host primal bound only; the final best-of decision
       // against PADM's injected objective happens in the inject step.
       bool
-      greedy_compute_root(const HighsCallbackOutput* data_out)
+      greedy_compute_root(const HighsCallbackOutput* data_out,
+                           typename GreedyHeuristic::Phase phase
+                             = GreedyHeuristic::Phase::FULL)
       {
         if (!r_.greedy_)
           return false;
@@ -1651,7 +1682,7 @@ namespace highs::bilevel
         try
           {
             found = r_.greedy_->run(leader, incumbent, cap, &r_.greedy_cancel_,
-                                    target);
+                                    target, phase);
           }
         catch (const std::exception& e)
           {
@@ -1669,15 +1700,16 @@ namespace highs::bilevel
       // record its result and package the point for the manager.  Resolves
       // the LL dual-sign convention against strong duality.
       HeurCandidate
-      greedy_candidate(bool found)
+      greedy_candidate(bool found, const char* tag = "[greedy-root]",
+                        const char* row = "greedy-root")
       {
         HeurCandidate c;
-        c.tag = "[greedy-root]";
+        c.tag = tag;
         c.secs = r_.greedy_secs_;
         if (!r_.greedy_)
           return c;
         const Real obj = found ? r_.greedy_->best_obj() : Real(0);
-        r_.heur_results_.push_back({"greedy-root", found, obj, r_.greedy_secs_});
+        r_.heur_results_.push_back({row, found, obj, r_.greedy_secs_});
         if (!found)
           return c;
 
