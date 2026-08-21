@@ -780,11 +780,10 @@ typename HMpsFF::Parsekey HMpsFF::parseCols(const HighsLogOptions& log_options,
   col_value.assign(num_row, 0);
   col_index.resize(num_row);
 
-  auto parseName = [&rowidx, this](std::string name) {
-    auto mit = rowname2idx.find(name);
-
-    assert(mit != rowname2idx.end());
-    rowidx = mit->second;
+  // Records the row index found for a row name by the caller, which
+  // has already looked the name up in rowname2idx
+  auto setRowIdx = [&rowidx, this](HighsInt row_index) {
+    rowidx = row_index;
 
     if (rowidx >= 0)
       this->num_nz++;
@@ -969,7 +968,7 @@ typename HMpsFF::Parsekey HMpsFF::parseCols(const HighsLogOptions& log_options,
         return HMpsFF::Parsekey::kFail;
       }
       if (value) {
-        parseName(marker);  // rowidx set and num_nz incremented
+        setRowIdx(mit->second);  // rowidx set and num_nz incremented
         if (rowidx >= 0) {
           if (col_value[rowidx]) {
             // Ignore duplicate entry
@@ -1045,7 +1044,7 @@ typename HMpsFF::Parsekey HMpsFF::parseCols(const HighsLogOptions& log_options,
         return HMpsFF::Parsekey::kFail;
       }
       if (value) {
-        parseName(marker);  // rowidx set and num_nz incremented
+        setRowIdx(mit->second);  // rowidx set and num_nz incremented
         if (rowidx >= 0) {
           if (col_value[rowidx]) {
             // Ignore duplicate entry
