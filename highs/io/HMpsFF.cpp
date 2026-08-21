@@ -216,7 +216,19 @@ HighsInt HMpsFF::fillHessian(const HighsLogOptions& log_options) {
 }
 
 bool HMpsFF::timeout() {
-  return time_limit_ > 0 && getWallTime() - start_time > time_limit_;
+  if (time_limit_ <= 0) return false;
+  // Reading the clock costs more than parsing a line of the file, so
+  // read it on only every kTimeoutCallInterval'th call, beginning with
+  // the first. The time limit can therefore be overrun by the time
+  // taken to read kTimeoutCallInterval lines, which for the largest
+  // files seen so far is under a millisecond
+  const HighsInt kTimeoutCallInterval = 1024;
+  if (num_call_before_clock_read > 0) {
+    num_call_before_clock_read--;
+    return false;
+  }
+  num_call_before_clock_read = kTimeoutCallInterval - 1;
+  return getWallTime() - start_time > time_limit_;
 }
 
 bool HMpsFF::getMpsLine(std::istream& file, std::string& strline, bool& skip) {
@@ -263,6 +275,7 @@ FreeFormatParserReturnCode HMpsFF::parse(const HighsLogOptions& log_options,
 #endif
   if (f.is_open()) {
     start_time = getWallTime();
+    num_call_before_clock_read = 0;
     num_row = 0;
     num_col = 0;
     num_nz = 0;
