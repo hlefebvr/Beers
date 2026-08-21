@@ -623,6 +623,11 @@ struct HighsMipSolverData {
   // probe is skipped. Needs a spare thread (num_threads>=2);
   // HIGHS_COMPL_PROBE_BACKGROUND=0/1 overrides the default.
   bool complementarityBackgroundEnabled() const;
+  // Yield-stall limit of ONE probe pass (consecutive decision-free probes that
+  // end it): max(_STALL_MIN, min(_STALL_MAX, _STALL_FRAC * total_pairs)).
+  // Shared by the serial root probe and the background side-probe. See the
+  // .cpp for why the limit needs an upper bound as well as a floor.
+  static size_t complProbeStallLimit(size_t total_pairs);
   // Background side-probe lifecycle (see the members above and the .cpp).
   void backgroundProbeLoop(HighsDomain& dom, HighsLpRelaxation& lp,
                            const std::vector<size_t>& order, size_t stall_limit,

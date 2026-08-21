@@ -178,6 +178,97 @@ Without the absolute deadline, a pass on a large pairs model ran to its
 yield-stall regardless of -t: observed 355s under a 300s limit on
 neos-4300652-rahue_0_100.
 
+## The yield-stall limit needs an upper bound too: `_STALL_MAX` (from HighsMipSolverData.cpp, complProbeStallLimit)
+
+`stall_limit = max(_STALL_MIN, _STALL_FRAC x total_pairs)` **grows with the
+model while the wall budget does not**, so on a large-pair model the abort
+becomes unreachable and never fires: `nw04-0.100000` has 17496 pairs => limit
+350, and the pass could only afford 345 consecutive misses in the 53.7s it had
+before the global deadline. The whole yield-stall mechanism was therefore
+inert exactly where it was needed most. `HIGHS_COMPL_PROBE_STALL_MAX`
+bounds the `_FRAC` term: `max(_MIN, min(_MAX, _FRAC x pairs))`.
+
+`_MAX` is an **arithmetic no-op below `_MAX/_FRAC` pairs** (8000 at the
+defaults) -- the expression is unchanged there -- and in practice it is inert
+on far more than that, because most passes never accumulate even `_MIN`
+consecutive misses.
+
+### `_MAX` sweep on nw04-0.100000 (`-t 60`, `-j 1`, 17496 pairs, base limit 349)
+
+| `_MAX` | probe wall | tree nodes | dual bound | primal |
+|---|---|---|---|---|
+| 0 (off) | 52.38 s | 0 | 16310.667 | 40768 |
+| 80 | 15.37 | 538 | 16310.667 | 38349.238 |
+| 100 | 18.53 | 499 | 16310.667 | 38349.238 |
+| 120 | 21.37 | 452 | 16310.667 | 38349.238 |
+| **160** | **27.32** | 429 | 16310.667 | 38349.238 |
+| 200 | 33.56 | 312 | 16310.667 | 38349.238 |
+| 250 | 40.52 | 141 | 16310.667 | 38349.238 |
+| 300 | 48.88 | 11 | 16310.667 | 38349.238 |
+| 350 | 53.76 | 0 | 16310.667 | 38349.238 |
+
+Probe wall is monotone in `_MAX` and **the dual bound is identical at every
+value**: nw04's 4 fixings all land in the first ~20 evaluations, so everything
+after them is dead tail.
+
+### Why the default is 160 and not 80: the nursesched cliff
+
+The whole population where `_MAX` can bite was enumerated: every curated
+instance whose `.aux` pair proxy exceeds 3000 (200 of 434) was run at `-t 30`
+with the cap disabled, and **41 of them actually enter a probe pass with an
+uncapped limit above the floor**. Those 41 were then A/B'd at `-t 60`, `-j 1`,
+pinned executable + `libhighs.so` per arm.
+
+A flat 80 looks better on almost all of them -- roughly twice the probe-wall
+saving of 160 (`nw04-0.100000` 53.8 -> 27.8 (160) -> 15.4 s (80),
+`neos-5188808-nattai_0_100` 18.0 -> 2.6 -> 1.1, `comp07-2idx_0_100`
+19.4 -> 15.2 -> 4.3, `neos-4722843-widden_0_100` 51.1 -> 32.4 -> 25.2), no
+dual-bound loss anywhere, and strictly MORE fixings on `co-100_0_100`
+(115 -> 571) and `cmflsp50-24-8-8_0_100` (605 -> 704) because the per-side
+adaptive abort revives on a refutation, so a tighter limit re-orders which
+side keeps the budget rather than simply truncating it.
+
+**One instance refutes it.** `nursesched-sprint02_0_100`, 11040 pairs,
+uncapped limit 215, `-t 60`, two reps at load ~1, fully reproducible:
+
+| `_MAX` | status | wall | probe | fixings | nodes |
+|---|---|---|---|---|---|
+| 0 (off) / base | Optimal | 45.7 s | 19.6 | 934 | 365 |
+| 80 | **TIMEOUT** | 60 | 3.8 | 844 | 1025 |
+| 100 | **TIMEOUT** | 60 | 4.2 | 844 | 1024 |
+| 120 | **TIMEOUT** | 60 | 5.5 | 844 | 998 |
+| **160** | Optimal | **37.4** | 11.3 | 933 | 365 |
+| 200 | Optimal | 44.3 | 18.3 | 934 | 365 |
+
+The last 90 of its 934 fixings arrive after a dead stretch longer than 120
+misses and they are what closes the tree. At 160 the instance is not merely
+kept, it is **8.4s faster than uncapped** -- the cap removes the dead tail
+after the last fixing without cutting into the yield. So the tolerated dead
+tail must not collapse to the floor, and 160 is the measured knee: the
+smallest tested value that keeps every instance the uncapped default keeps.
+
+Two further measured notes:
+
+* `neos-3024952-loue_0_100` loses dual bound at `-t 60`: 27332 (base) ->
+  26674 at **both** 160 and 80, identical fixing counts (63). Tree steering,
+  not lost probe yield; it does not discriminate between cap values.
+* An apparent `_MAX=80` regression on `nw04-0.500000` (probe 16.7 -> 28.9 s,
+  LP iterations 10176 -> 176) was a **load artifact** -- the box hit load
+  11.4 during that run. It did not reproduce at load ~1 (16.53 / 16.49 /
+  16.47 s for base / 160 / 80). Retracted.
+
+The aggregate effect over the full 434-instance curated set is **not
+measured**.
+
+### Run-to-run nondeterminism on deadline-truncated passes
+
+`probe_deadline` is the global `-t` in wall clock, so on an instance whose
+pass is cut off by the deadline the pass ends at a load-dependent point and
+the run is not reproducible even arm-against-itself. Measured on
+`nw04-0.500000` (base, two reps: 10176 vs 10426 LP iterations) and
+`neos-4300652-rahue_0_100` (base: 425 vs 456 nodes). Pre-existing, unrelated
+to `_MAX` -- but it means those instances cannot carry an identity claim.
+
 ## Cumulative probe budget is a dead end (from HighsMipSolverData.cpp, runSetup)
 
 A cumulative (never-reset) budget was tried to avoid the mid-eval restart
