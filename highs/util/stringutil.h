@@ -145,5 +145,9 @@ bool is_end(std::string& str, size_t end,
 // copy and also using function below. or do it properly with iterators.
 std::string first_word(std::string& str, size_t start);
 size_t first_word_end(std::string& str, size_t start);
+// Returns the first word in str at or after start, setting word_end to
+// the position just after it. Callers that need both scan the string
+// once rather than twice
+std::string first_word(std::string& str, size_t start, size_t& word_end);
 
 #endif

@@ -65,6 +65,9 @@ class HMpsFF {
 
  private:
   double start_time;
+  // Number of calls to timeout() that may be made before the clock is
+  // read again
+  HighsInt num_call_before_clock_read = 0;
 
   HighsInt num_row;
   HighsInt num_col;
