@@ -211,10 +211,14 @@ size_t first_word_end(std::string& str, size_t start) {
 }
 
 std::string first_word(std::string& str, size_t start) {
+  size_t word_end;
+  return first_word(str, start, word_end);
+}
+
+std::string first_word(std::string& str, size_t start, size_t& word_end) {
   // If there is no word at or after start, both ends of the span are
   // the length of str, so the empty string is returned
   size_t word_start;
-  size_t word_end;
   firstWordSpan(str, start, word_start, word_end);
   return str.substr(word_start, word_end - word_start);
 }

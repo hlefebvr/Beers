@@ -657,8 +657,8 @@ HMpsFF::Parsekey HMpsFF::parseRows(const HighsLogOptions& log_options,
       return HMpsFF::Parsekey::kFail;
     }
 
-    std::string rowname = first_word(strline, start + 1);
-    size_t rowname_end = first_word_end(strline, start + 1);
+    size_t rowname_end;
+    std::string rowname = first_word(strline, start + 1, rowname_end);
 
     // Detect if file is in fixed format.
     if (!is_end(strline, rowname_end)) {
@@ -786,8 +786,8 @@ typename HMpsFF::Parsekey HMpsFF::parseCols(const HighsLogOptions& log_options,
     }
 
     // check for integrality marker
-    std::string marker = first_word(strline, end);
-    size_t end_marker = first_word_end(strline, end);
+    size_t end_marker;
+    std::string marker = first_word(strline, end, end_marker);
 
     if (marker == "'MARKER'") {
       marker = first_word(strline, end_marker);
@@ -889,9 +889,7 @@ typename HMpsFF::Parsekey HMpsFF::parseCols(const HighsLogOptions& log_options,
     assert(num_col > 0);
 
     // here marker is the row name and end marks its end
-    word = "";
-    word = first_word(strline, end_marker);
-    end = first_word_end(strline, end_marker);
+    word = first_word(strline, end_marker, end);
 
     if (word == "") {
       trim(marker);
@@ -960,7 +958,7 @@ typename HMpsFF::Parsekey HMpsFF::parseCols(const HighsLogOptions& log_options,
 
     if (!is_end(strline, end)) {
       // parse second coefficient
-      marker = first_word(strline, end);
+      marker = first_word(strline, end, end_marker);
       if (word == "") {
         trim(marker);
         highsLogUser(log_options, HighsLogType::kError,
@@ -968,13 +966,10 @@ typename HMpsFF::Parsekey HMpsFF::parseCols(const HighsLogOptions& log_options,
                      marker.c_str());
         return HMpsFF::Parsekey::kFail;
       }
-      end_marker = first_word_end(strline, end);
 
       // here marker is the row name and end marks its end
-      word = "";
       end_marker++;
-      word = first_word(strline, end_marker);
-      end = first_word_end(strline, end_marker);
+      word = first_word(strline, end_marker, end);
 
       assert(is_end(strline, end));
 
@@ -1125,13 +1120,11 @@ HMpsFF::Parsekey HMpsFF::parseRhs(const HighsLogOptions& log_options,
 
     HighsInt rowidx;
 
-    std::string marker = first_word(strline, end);
-    size_t end_marker = first_word_end(strline, end);
+    size_t end_marker;
+    std::string marker = first_word(strline, end, end_marker);
 
     // here marker is the row name and end marks its end
-    word = "";
-    word = first_word(strline, end_marker);
-    end = first_word_end(strline, end_marker);
+    word = first_word(strline, end_marker, end);
 
     if (word == "") {
       trim(marker);
@@ -1150,9 +1143,7 @@ HMpsFF::Parsekey HMpsFF::parseRhs(const HighsLogOptions& log_options,
       if (marker == mps_name) {
         marker = word;
         end_marker = end;
-        word = "";
-        word = first_word(strline, end_marker);
-        end = first_word_end(strline, end_marker);
+        word = first_word(strline, end_marker, end);
         if (word == "") {
           trim(marker);
           highsLogUser(log_options, HighsLogType::kError,
@@ -1198,7 +1189,7 @@ HMpsFF::Parsekey HMpsFF::parseRhs(const HighsLogOptions& log_options,
 
     if (!is_end(strline, end)) {
       // parse second coefficient
-      marker = first_word(strline, end);
+      marker = first_word(strline, end, end_marker);
       if (word == "") {
         trim(marker);
         highsLogUser(log_options, HighsLogType::kError,
@@ -1206,13 +1197,10 @@ HMpsFF::Parsekey HMpsFF::parseRhs(const HighsLogOptions& log_options,
                      marker.c_str());
         return HMpsFF::Parsekey::kFail;
       }
-      end_marker = first_word_end(strline, end);
 
       // here marker is the row name and end marks its end
-      word = "";
       end_marker++;
-      word = first_word(strline, end_marker);
-      end = first_word_end(strline, end_marker);
+      word = first_word(strline, end_marker, end);
 
       assert(is_end(strline, end));
 
@@ -1402,8 +1390,8 @@ HMpsFF::Parsekey HMpsFF::parseBounds(const HighsLogOptions& log_options,
       return HMpsFF::Parsekey::kFail;
     }
 
-    std::string bound_name = first_word(strline, end);
-    size_t end_bound_name = first_word_end(strline, end);
+    size_t end_bound_name;
+    std::string bound_name = first_word(strline, end, end_bound_name);
 
     std::string marker;
     size_t end_marker;
@@ -1414,8 +1402,7 @@ HMpsFF::Parsekey HMpsFF::parseBounds(const HighsLogOptions& log_options,
       end_marker = end_bound_name;
     } else {
       // The first word is the bound name, which should be ignored.
-      marker = first_word(strline, end_bound_name);
-      end_marker = first_word_end(strline, end_bound_name);
+      marker = first_word(strline, end_bound_name, end_marker);
     }
 
     // BOUNDS: get column index from name, without adding new column
@@ -1478,9 +1465,7 @@ HMpsFF::Parsekey HMpsFF::parseBounds(const HighsLogOptions& log_options,
     }
     // Bounds now are UP, LO, FX, LI, UI, SI or SC
     // here marker is the col name and end marks its end
-    word = "";
-    word = first_word(strline, end_marker);
-    end = first_word_end(strline, end_marker);
+    word = first_word(strline, end_marker, end);
 
     if (word == "") {
       trim(marker);
@@ -1596,13 +1581,11 @@ HMpsFF::Parsekey HMpsFF::parseRanges(const HighsLogOptions& log_options,
 
     HighsInt rowidx;
 
-    std::string marker = first_word(strline, end);
-    size_t end_marker = first_word_end(strline, end);
+    size_t end_marker;
+    std::string marker = first_word(strline, end, end_marker);
 
     // here marker is the row name and end marks its end
-    word = "";
-    word = first_word(strline, end_marker);
-    end = first_word_end(strline, end_marker);
+    word = first_word(strline, end_marker, end);
 
     if (word == "") {
       trim(marker);
@@ -1658,13 +1641,11 @@ HMpsFF::Parsekey HMpsFF::parseRanges(const HighsLogOptions& log_options,
     }
 
     if (!is_end(strline, end)) {
-      std::string marker = first_word(strline, end);
-      size_t end_marker = first_word_end(strline, end);
+      size_t end_marker;
+      std::string marker = first_word(strline, end, end_marker);
 
       // here marker is the row name and end marks its end
-      word = "";
-      word = first_word(strline, end_marker);
-      end = first_word_end(strline, end_marker);
+      word = first_word(strline, end_marker, end);
 
       if (word == "") {
         trim(marker);
@@ -1840,15 +1821,11 @@ typename HMpsFF::Parsekey HMpsFF::parseQuadMatrix(
     // Loop over the maximum of two entries per row of the file
     for (int entry = 0; entry < 2; entry++) {
       // Get the row name
-      row_name = "";
-      row_name = first_word(strline, end);
-      end_row_name = first_word_end(strline, end);
+      row_name = first_word(strline, end, end_row_name);
 
       if (row_name == "") break;
 
-      coeff_name = "";
-      coeff_name = first_word(strline, end_row_name);
-      end_coeff_name = first_word_end(strline, end_row_name);
+      coeff_name = first_word(strline, end_row_name, end_coeff_name);
 
       if (coeff_name == "") {
         trim(row_name);
