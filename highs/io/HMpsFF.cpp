@@ -395,6 +395,52 @@ bool HMpsFF::cannotParseSection(const HighsLogOptions& log_options,
   return true;
 }
 
+namespace {
+
+bool isAsciiLetter(char c) {
+  const unsigned char u = static_cast<unsigned char>(c);
+  return (u >= 'A' && u <= 'Z') || (u >= 'a' && u <= 'z');
+}
+
+// Whether c is upper_case_letter, ignoring case
+bool isLetter(char c, char upper_case_letter) {
+  return c == upper_case_letter || c == upper_case_letter + 'a' - 'A';
+}
+
+// Necessary condition for word to be identified as a section keyword
+// by the sequence of comparisons in HMpsFF::checkFirstWord, so that a
+// word failing this test can be rejected without performing them.
+//
+// All the keywords compared against there consist of ASCII letters,
+// and all but MAX and MIN are compared in full and are between three
+// and eleven characters long, DELAYEDROWS being the longest. MAX and
+// MIN are compared as prefixes, so a word beginning with either can be
+// identified as a keyword whatever its remaining characters are, and
+// must be accepted here regardless of its length.
+//
+// Note that the comparisons are made against an upper-case copy of
+// word, and that std::toupper maps a character onto an ASCII letter
+// only if it is an ASCII letter already, so testing the characters of
+// word itself loses nothing.
+bool couldBeSectionKeyword(const std::string& word) {
+  if (word.size() < 3) return false;
+  if (!isAsciiLetter(word[0]) || !isAsciiLetter(word[1]) ||
+      !isAsciiLetter(word[2]))
+    return false;
+  // MAX and MIN are matched as prefixes
+  if (isLetter(word[0], 'M') &&
+      ((isLetter(word[1], 'A') && isLetter(word[2], 'X')) ||
+       (isLetter(word[1], 'I') && isLetter(word[2], 'N'))))
+    return true;
+  // Every other keyword is matched in full
+  if (word.size() > 11) return false;
+  for (size_t iChar = 3; iChar < word.size(); iChar++)
+    if (!isAsciiLetter(word[iChar])) return false;
+  return true;
+}
+
+}  // namespace
+
 // Assuming string is not empty.
 HMpsFF::Parsekey HMpsFF::checkFirstWord(std::string& strline, size_t& start,
                                         size_t& end, std::string& word) const {
@@ -408,6 +454,12 @@ HMpsFF::Parsekey HMpsFF::checkFirstWord(std::string& strline, size_t& start,
   end = first_word_end(strline, start + 1);
 
   word = strline.substr(start, end - start);
+
+  // Reject a word that cannot be a section keyword before copying it
+  // and comparing it against each keyword in turn. This is what the
+  // first word of a data line is, so the comparisons are otherwise
+  // made, and all fail, for every entry in the file
+  if (!couldBeSectionKeyword(word)) return HMpsFF::Parsekey::kNone;
 
   // Create an upper-case version of WORD, so that keywords are
   // read as if they were in lower or mixed case
