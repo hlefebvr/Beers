@@ -2266,9 +2266,10 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   if (probeEnv().trace)
     fprintf(stderr,
             "[probe] pass done: scanned=%zu refuted=%zu (prop=%zu lp=%zu) "
-            "decided=%zu forced-obj[min=%.6g max=%.6g] cutoff=%.6g\n",
+            "decided=%zu stall_limit=%zu forced-obj[min=%.6g max=%.6g] "
+            "cutoff=%.6g\n",
             dbg_scanned, dbg_prop + dbg_lpref, dbg_prop, dbg_lpref, out.size(),
-            dbg_minobj, dbg_maxobj, cutoff);
+            stall_limit, dbg_minobj, dbg_maxobj, cutoff);
   // Drop the frozen-base anchor: the LP object outlives the pass (bg sweeps,
   // depth-2 diag, -R bound LPs) and must go back to in-place factor updates.
   if (frozen_base && use_lp) {
@@ -2443,6 +2444,56 @@ void HighsMipSolverData::backgroundProbeLoop(HighsDomain& dom,
   }
 }
 
+// Yield-stall limit for ONE complementarity probe pass -- the number of
+// consecutive probes without a recorded decision that ends the pass. Single
+// source of truth for the serial root probe and the background side-probe
+// (the two formulas used to be duplicated, and the side-probe's copy ignored
+// the env knobs even though the comment claimed otherwise).
+//
+//   stall_limit = max(_STALL_MIN, min(_STALL_MAX, _STALL_FRAC * total_pairs))
+//
+// The _FRAC term scales the tolerated dead tail with the model size. That is
+// reasonable while the limit stays small, but it degenerates on large-pair
+// models: the abort must be REACHABLE inside the wall budget, and the pass
+// budget does not grow with the pair count. nw04-0.100000 has 17496 pairs =>
+// limit 350, and the pass could only afford 345 consecutive misses in 53.7s
+// before the global deadline hit -- so the abort never fired and the pass
+// burned the entire budget for nothing. _STALL_MAX bounds the _FRAC term from
+// above so that cannot happen. It only ever bites where _FRAC*pairs had
+// already pushed the limit past it, so it is an EXACT no-op on every model
+// whose limit was at the floor. _STALL_MIN stays the authoritative floor and
+// wins if _STALL_MAX is set below it.
+//
+// The default 160 = 2 x _STALL_MIN is the measured knee, and it is NOT the
+// smallest workable value: a flat 80 is cheaper wherever the cap bites, but
+// nursesched-sprint02_0_100 (11040 pairs, uncapped limit 215) is SOLVED at
+// -t 60 with _MAX >= 160 (37.4s, faster than the 45.8s uncapped run) and
+// TIMES OUT at _MAX <= 120, losing 90 of its 934 fixings. Both reps, load ~1.
+// So the tolerated dead tail cannot simply collapse to the floor.
+// (sweeps + the full bite-set A/B: docs/compl_probe.md)
+//
+// _STALL_MAX <= 0 disables the cap (pre-2026-08-22 behaviour); _FRAC <= 0
+// disables the stall abort entirely.
+size_t HighsMipSolverData::complProbeStallLimit(size_t total_pairs) {
+  static const double stall_frac = [] {
+    const char* p = std::getenv("HIGHS_COMPL_PROBE_STALL_FRAC");
+    return p ? std::atof(p) : 0.02;
+  }();
+  static const size_t stall_floor = [] {
+    const char* p = std::getenv("HIGHS_COMPL_PROBE_STALL_MIN");
+    return p ? (size_t)std::max(1L, std::atol(p)) : (size_t)80;
+  }();
+  static const size_t stall_cap = [] {
+    const char* p = std::getenv("HIGHS_COMPL_PROBE_STALL_MAX");
+    const long v = p ? std::atol(p) : 160L;
+    return v > 0 ? (size_t)v : ~size_t(0);
+  }();
+  if (!(stall_frac > 0.0)) return ~size_t(0);
+  const size_t scaled =
+      std::min((size_t)(stall_frac * (double)total_pairs), stall_cap);
+  return std::max(stall_floor, scaled);
+}
+
 // Default-on for j>=2 (HIGHS_COMPL_PROBE_BACKGROUND=0/1 overrides): the side
 // probe owns complementarity probing so the serial root probe can be skipped.
 bool HighsMipSolverData::complementarityBackgroundEnabled() const {
@@ -2501,8 +2552,7 @@ void HighsMipSolverData::startBackgroundProbe(HighsLpRelaxation& rootlp) {
   // root probe -- free upside on the side.
   auto order =
       std::make_shared<std::vector<size_t>>(complementarityProbeOrder());
-  const size_t stall_limit =
-      std::max<size_t>(80, (size_t)(0.02 * (double)pairs.size()));
+  const size_t stall_limit = complProbeStallLimit(pairs.size());
   // Pristine spawn-time snapshot: the dual-proof baseline (computeDualProof
   // folds the forced side and sweep-local decisions against it, globalizing
   // the proof). Detached like the working copy -- a registered copy would
@@ -2697,21 +2747,10 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   // decisions on some instances, never fewer -- ordering is aggressiveness, not
   // validity.
   const std::vector<size_t> order = complementarityProbeOrder();
-  // Yield-stall limit as a fraction of total pairs (floored) -- shared with the
-  // background side-probe (HIGHS_COMPL_PROBE_STALL_FRAC / _MIN).
-  static const double stall_frac = [] {
-    const char* p = std::getenv("HIGHS_COMPL_PROBE_STALL_FRAC");
-    return p ? std::atof(p) : 0.02;
-  }();
-  static const size_t stall_floor = [] {
-    const char* p = std::getenv("HIGHS_COMPL_PROBE_STALL_MIN");
-    return p ? (size_t)std::max(1L, std::atol(p)) : (size_t)80;
-  }();
+  // Yield-stall limit (HIGHS_COMPL_PROBE_STALL_FRAC / _MIN / _MAX) -- shared
+  // with the background side-probe via complProbeStallLimit.
   const size_t total_pairs = pairs.size() + row_pairs.size();
-  const size_t stall_limit =
-      stall_frac > 0.0
-          ? std::max(stall_floor, (size_t)(stall_frac * (double)total_pairs))
-          : ~size_t(0);
+  const size_t stall_limit = complProbeStallLimit(total_pairs);
   std::atomic<bool> no_cancel{false};
   std::vector<HighsDomainChange> decisions;
   // Multi-literal (depth-2) probing DIAGNOSTIC, env-gated -- measures whether
