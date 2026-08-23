@@ -75,7 +75,12 @@ restores parity (0.9s, `kept coupled-cut=1`) while preserving the xuLarge win
 
 ### Results
 
-18-instance A/B (base vs frozen-gated):
+> **Everything in this section is conditional on `-X`, and the original
+> measurements below predate the `-R` static SD block becoming the default on
+> 2026-08-08. Under the current default the gate never fires at all — see
+> "The `-R` default masks this entirely" immediately after.**
+
+18-instance A/B (base vs frozen-gated), measured before the `-R` default flip:
 
 - **Parity on all 18** (identical dual bound); no regressions.
 - **xuLarge ~14–16 % faster** (clean machine, 3-rep min) — the dense-LP,
@@ -84,12 +89,85 @@ restores parity (0.9s, `kept coupled-cut=1`) while preserving the xuLarge win
   gate) → no win, no harm. Only xuLarge / interdiction / bmilplib / K* / interKP
   are pure two-block.
 
+### The `-R` default masks this entirely
+
+Gate (a) scans **all** rows. The `-R` static SD block adds McCormick rows whose
+support is `{z, λ, x}`, and `hasCouplingCut` is a whole-LP, all-or-nothing
+test — one such row makes every dual force "coupled". Since `-R` became the
+default, gate (a) therefore fails on **100 %** of dual forces, on every model.
+Measured on `xuLarge800-4` (`HBS_PROBE_SIDE_STATS=1`):
+
+| arm | gate outcome |
+|---|---|
+| default (`-R`) | `frozen→SKIP=0    kept: coupled-cut=564` |
+| `-X` | `frozen→SKIP=444  kept: coupled-cut=0` |
+
+So **mode `1` is a measured no-op under the default** (median ratio 0.999 over
+6 instances) — not because the gate is wrong, but because it is correctly
+reporting that `-R`'s own rows couple the objective to `λ`.
+
+Under `-X` the skip is worth far more than the 14–16 % above (2026-08-22,
+`-t 120 -j 1`, single reps):
+
+| instance | `-X` mode 0 | `-X` mode 1 | speedup |
+|---|---|---|---|
+| xuLarge800-4 | 10.72 s | **5.04 s** | 2.13× |
+| xuLarge600-10 | 5.11 s | **3.02 s** | 1.69× |
+| interKP-500-100-4-3 | 6.47 s | 6.44 s | flat (coupled, expected) |
+
+Identical optimum and dual bound in every arm; `xuLarge800-4` is bit-identical
+(0 nodes, 961 LP iterations both). Skipping only ever forgoes a valid fixing,
+so a slightly different tree (`xuLarge600-10`: 14→15 nodes) is expected and
+sound.
+
+### Do not try to unblock the gate under `-R`
+
+Two routes were built and measured, and both are dead. Do not re-propose either
+without new evidence:
+
+- **Objective-reachability-refined gate.** Classifying coupling rows by whether
+  their non-lambda support reaches an objective-bearing column finds exactly
+  **one** such row per target, and it is `lin_sd`. A sound refinement still says
+  "coupled" and unlocks **zero** skips. A *direct*-reachability variant is worse
+  than useless: `neos-1109824_0_100` has 760 coupled rows, none touching an
+  objective column directly, yet its single dual force is a `cutoff` refute — it
+  would reproduce the regression in "the neos lesson" above.
+- **λ-only feasibility sub-LP.** Built as a genuine relaxation and run in shadow
+  mode against every dual force: reproduced **0 of 269** monolith infeasibilities
+  on `interKP-500-100-4-3` and **0 of 11** on `xuLarge800-4`; on neos the
+  λ-only block is empty. The dual-side refutes *require* the primal block.
+
+Also refuted: a per-solve iteration cap (refute and non-refute iteration
+distributions coincide), a zero-objective/phase-1 solve (these are warm dual
+simplex re-solves — primal feasibility *is* optimality, there is no separate
+phase to drop), and a prefix/primal-yield gate (implemented, measured a no-op,
+because `HBS_PROBE_ADAPT`'s per-side stall abort already suppresses the dual
+tail).
+
+Mode `2` (unconditional) remains as a **ceiling instrument only**. It is
+genuinely unsound, not merely theoretically: `neos-1109824_0_100` goes
+0.74 s → 162.56 s under it.
+
 ### Verdict
 
-A legitimate, sound, **opt-in** optimization for two-block instances — a
-targeted lever (or auto-enable once an instance is detected pure two-block), not
-a universal default. The frozen slice the gate can safely harvest is large only
-on xuLarge; elsewhere the gate correctly protects the coupled dual solves.
+A legitimate, sound, **opt-in** optimization for two-block instances — but it
+can only pay under `-X`, because `-R`'s own rows defeat gate (a) by
+construction. Do **not** "auto-enable once an instance is detected pure
+two-block" without also turning `-R` off for that instance: the detection would
+succeed and the gate would still block.
+
+For the record, `-X` + mode `1` did beat the `-R` default on all three
+instances above (interKP-500-100-4-3 10.17→6.44, xuLarge800-4 7.33→5.04,
+xuLarge600-10 5.22→3.02, single reps), roughly halving the gap to CPLEX on
+each. This is recorded as an observation, not a recommendation: `-X` is
+globally worse (309 vs 314 solved over the curated set) and **is not a
+direction this project is pursuing** (decision, 2026-08-22), so the pairing is
+not being developed and was never swept beyond those three instances.
+
+Mode `1` is consequently inert in every configuration we actually run. It is
+kept rather than deleted so that the negative result stays legible and `-X`
+users keep the optimization; do not mistake its presence for an active code
+path.
 
 ## Env flags (all off by default, diagnostics-only unless noted)
 
