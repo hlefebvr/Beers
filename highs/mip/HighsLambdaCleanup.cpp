@@ -503,3 +503,130 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
   time_ += mipdata.mipsolver.timer_.read() - t0;
   return Result::kCleaned;
 }
+
+bool HighsLambdaCleanup::repairAtFixedPrimal(
+    const HighsMipSolverData& mipdata, const std::vector<double>& sol,
+    HighsLambdaCleanupWorker& worker, std::vector<double>& repaired) {
+  if (!built) return false;
+  const double feastol = mipdata.feastol;
+  const HighsInt numpairs = mipdata.numComplementarityPairs();
+  const double t0 = mipdata.mipsolver.timer_.read();
+
+  if (!worker.lp || worker.generation != generation)
+    buildWorkerLp(*this, mipdata, worker);
+  Highs& lp = *worker.lp;
+  const HighsInt n = (HighsInt)float_cols.size();
+  if (n == 0) return false;
+  ++calls_;
+
+  // Float bounds come from the MODEL, which already carries every dual-side
+  // presolve pin (a pinned column arrives as [0, 0]).  Deliberately NOT from
+  // a HighsDomain: worker domains carry node-local and cutoff-conditional
+  // redcost tightenings, and certifying a candidate against those could
+  // exclude a valid optimum.  A reused worker LP may still hold bounds a
+  // previous run() wrote from a local domain, so rewrite them every call.
+  const HighsLp& full = *mipdata.mipsolver.model_;
+  std::vector<double>& lb = worker.scratch->lb;
+  std::vector<double>& ub = worker.scratch->ub;
+  lb.resize(n);
+  ub.resize(n);
+  for (HighsInt c = 0; c < n; ++c) {
+    lb[c] = full.col_lower_[float_cols[c]];
+    ub[c] = full.col_upper_[float_cols[c]];
+  }
+
+  // Complementarity, with (x, y) fixed, is no longer a disjunction: a pair
+  // whose PRIMAL side is slack at `sol` forces its dual to zero; a tight one
+  // leaves the dual free.  Both are bound fixings, which is exactly what
+  // turns the dual-completion problem into an LP.  Pairs whose dual did not
+  // make the float set keep the candidate's own value and are re-certified
+  // downstream.
+  for (HighsInt i = 0; i < numpairs; ++i) {
+    const HighsMipSolverData::ComplementarityPairValue pv =
+        mipdata.complementarityPairValue(i, sol, nullptr);
+    if (!pv.valid || pv.dual_col < 0 || pv.dual_col >= (HighsInt)cleanup_col_of.size())
+      continue;
+    const HighsInt c = cleanup_col_of[pv.dual_col];
+    if (c < 0) continue;
+    if (std::fabs(pv.primal) > feastol) {
+      lb[c] = 0.0;
+      ub[c] = 0.0;
+    }
+  }
+  bool ok_desc =
+      lp.changeColsBounds(0, n - 1, lb.data(), ub.data()) != HighsStatus::kError;
+
+  // Pure feasibility: any dual completion will do, so do not bias the vertex.
+  // Only columns a previous call gave a cost need clearing -- the same sparse
+  // objective swap run() uses, so this stays O(touched), not O(n).
+  if (!worker.cost_cols.empty()) {
+    std::vector<double>& vals = worker.scratch->vals;
+    vals.assign(worker.cost_cols.size(), 0.0);
+    ok_desc &= lp.changeColsCost((HighsInt)worker.cost_cols.size(),
+                                 worker.cost_cols.data(),
+                                 vals.data()) != HighsStatus::kError;
+    worker.cost_cols.clear();
+  }
+
+  // Fold the FIXED primal entries at this candidate into the row bounds --
+  // the same per-call shift run() applies, and the step that makes this "the
+  // KKT system at this (x, y)".  Row-pair rows take their bounds from the
+  // model, not a node-local tightening: we are certifying against the model.
+  for (size_t r = 0; r < rows.size(); ++r) {
+    const Row& row = rows[r];
+    if (!row.is_row_pair && row.fixed_entries.empty()) continue;
+    double shift = 0.0;
+    for (const auto& e : row.fixed_entries)
+      if (e.first >= 0 && e.first < (HighsInt)sol.size())
+        shift += e.second * sol[e.first];
+    double rl = row.lower;
+    double ru = row.upper;
+    if (rl != -kHighsInf) rl -= shift + feastol;
+    if (ru != kHighsInf) ru -= shift - feastol;
+    ok_desc &= lp.changeRowBounds((HighsInt)r, rl, ru) != HighsStatus::kError;
+  }
+  if (!ok_desc) {
+    worker.generation = -1;  // LP no longer describes the system; rebuild
+    ++fallbacks_;
+    time_ += mipdata.mipsolver.timer_.read() - t0;
+    return false;
+  }
+
+  lp.run();
+  lp_iters_ += lp.getInfo().simplex_iteration_count;
+  if (lp.getModelStatus() != HighsModelStatus::kOptimal) {
+    // Same warm-basis degradation run() documents under streams of exact
+    // ub=0 fixings; these LPs are tiny, so a cold re-solve is cheap.
+    ++retries_cold_;
+    lp.clearSolver();
+    if (lp.run() == HighsStatus::kError) {
+      ++fallbacks_;
+      time_ += mipdata.mipsolver.timer_.read() - t0;
+      return false;
+    }
+    lp_iters_ += lp.getInfo().simplex_iteration_count;
+  }
+  if (lp.getModelStatus() != HighsModelStatus::kOptimal) {
+    // Infeasible here is INFORMATION, not a failure: no dual completion
+    // exists at this (x, y), so the candidate is not bilevel-feasible.  It
+    // is NOT a subtree prune -- the rows carry this candidate's fixed primal
+    // entries, so the verdict is about this point only (the same reason
+    // run() refuses to prune on mixed rows).
+    time_ += mipdata.mipsolver.timer_.read() - t0;
+    return false;
+  }
+
+  const std::vector<double>& v = lp.getSolution().col_value;
+  if ((HighsInt)v.size() < n) {
+    time_ += mipdata.mipsolver.timer_.read() - t0;
+    return false;
+  }
+  for (HighsInt c = 0; c < n; ++c) {
+    const HighsInt col = float_cols[c];
+    if (col < 0 || col >= (HighsInt)repaired.size()) continue;
+    repaired[col] = v[c];
+  }
+  ++incumbent_attempts_;
+  time_ += mipdata.mipsolver.timer_.read() - t0;
+  return true;
+}

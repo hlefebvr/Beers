@@ -6474,19 +6474,45 @@ void HighsMipSolverData::queryExternalSolution(
           user_solution_quad_objective_value);
       double user_solution_objective_value =
           double(user_solution_quad_objective_value);
-      if (!feasible) {
-        highsLogUser(
-            mipsolver.options_mip_->log_options, HighsLogType::kWarning,
-            "User-supplied solution has with objective %g has violations: "
-            "bound = %.4g; integrality = %.4g; row = %.4g; "
-            "complementarity = %.4g\n",
-            user_solution_objective_value, bound_violation_,
-            integrality_violation_, row_violation_, complementarity_violation_);
-        return;
-      }
       std::vector<double> reduced_user_solution;
       reduced_user_solution =
           postSolveStack.getReducedPrimalSolution(user_solution);
+      if (!feasible) {
+        // The candidate's DUALS came from a model that is not this one: a
+        // heuristic that solves the follower independently returns whichever
+        // optimal dual basis its own LP landed on, which need not respect the
+        // KKT model's dual-side presolve pins (dead rows, released bounds,
+        // duality-fixed sides, elastic lambda pins, dominated bounds).  Its
+        // PRIMAL part is usually fine -- often the optimum.  So do not throw
+        // the candidate away: re-derive the duals at this fixed (x, y) and
+        // re-certify.  See HighsLambdaCleanup::repairAtFixedPrimal.
+        // Re-deriving duals can only fix violations in the DUAL block -- bound
+        // violations on pinned duals, stationarity rows, complementarity.  An
+        // INTEGRALITY violation is on an integer, hence primal, column and is
+        // out of reach, so do not pay for the LP there.  Everything else is
+        // worth attempting: addIncumbent is the judge either way.
+        const bool repairable = integrality_violation_ <= feastol;
+        bool repaired_ok = false;
+        if (repairable &&
+            lambda_cleanup_.repairAtFixedPrimal(*this, reduced_user_solution,
+                                                user_solution_cleanup_worker_,
+                                                reduced_user_solution)) {
+          // addIncumbent re-certifies (complementarity + original-space
+          // feasibility), so a bad repair is rejected there, never trusted.
+          repaired_ok = true;
+        }
+        if (!repaired_ok) {
+          highsLogUser(mipsolver.options_mip_->log_options,
+                       HighsLogType::kWarning,
+                       "User-supplied solution has with objective %g has "
+                       "violations: bound = %.4g; integrality = %.4g; row = "
+                       "%.4g; complementarity = %.4g\n",
+                       user_solution_objective_value, bound_violation_,
+                       integrality_violation_, row_violation_,
+                       complementarity_violation_);
+          return;
+        }
+      }
       const bool print_display_line = true;
       const bool is_user_solution = true;
       addIncumbent(reduced_user_solution, user_solution_objective_value,

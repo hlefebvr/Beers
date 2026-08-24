@@ -153,6 +153,50 @@ struct HighsLambdaCleanup {
              const std::vector<double>& sol, HighsLambdaCleanupWorker& worker,
              std::vector<double>& cleaned_dual,
              std::vector<double>& cleaned_float);
+
+  // ---------------------------------------------------------------------
+  // Re-derive a candidate's DUALS at a fixed primal point.
+  //
+  // A heuristic that solves the follower independently (greedy's own LP,
+  // PADM's 2nd block) returns whichever optimal dual basis its LP landed on.
+  // That basis knows nothing about the KKT model's dual-side presolve
+  // reductions -- dead rows, released bounds, duality-fixed sides, elastic
+  // lambda pins, C1.d dominated bounds -- each of which pins a dual column
+  // to zero.  A violating vector is discarded whole at the user-solution
+  // gate, losing a candidate that was often the optimum.  See
+  // highs/bilevel/docs (heuristic dual injection) for how that lost an
+  // instance.
+  //
+  // Rather than repair per rule, discard the candidate's duals and solve for
+  // them: with (x, y) FIXED, complementarity stops being a disjunction --
+  // a pair whose primal side is slack forces its dual to zero, a tight one
+  // leaves it free, and both are plain bound fixings.  What remains is an LP
+  // over the dual block: stationarity, dual signs, and the model's own
+  // column bounds (which ARE the presolve pins).  Feasible => consistent
+  // duals, by construction respecting every reduction, present and future.
+  // Infeasible => this (x, y) admits no KKT completion and the candidate is
+  // genuinely not bilevel-feasible.
+  //
+  // Distinct from run() on purpose: run() answers a BRANCHING question
+  // (minimum-gap lambda for pair scores) and preconditions on an existing
+  // violated pair, which a candidate need not have.  This answers a
+  // CERTIFICATION question and always solves.
+  //
+  // Column bounds come from the MODEL, never from a HighsDomain: worker
+  // domains carry cutoff-conditional redcost tightenings, and certifying a
+  // candidate against those could exclude a valid optimum.
+  //
+  // `sol` and `repaired` are REDUCED-space model vectors.  On success the
+  // float columns of `repaired` carry the re-derived duals; every other
+  // column is untouched, so a dual column outside the float set keeps the
+  // candidate's own value (addIncumbent re-certifies, so that is a missed
+  // repair, never an unsound one).  Pass the GLOBAL domain: this certifies a
+  // candidate rather than describing a node.
+  // ---------------------------------------------------------------------
+  bool repairAtFixedPrimal(const HighsMipSolverData& mipdata,
+                           const std::vector<double>& sol,
+                           HighsLambdaCleanupWorker& worker,
+                           std::vector<double>& repaired);
 };
 
 #endif
