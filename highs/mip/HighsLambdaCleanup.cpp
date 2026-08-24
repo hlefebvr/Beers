@@ -29,6 +29,16 @@ bool lambdaCleanupEnabled() {
   return on;
 }
 
+// DEFAULT ON.  HBS_USERSOL_DUAL_REPAIR=0 restores the plain discard of a
+// user solution whose duals do not certify (see the header).
+bool userSolutionDualRepairEnabled() {
+  static const bool on = [] {
+    const char* e = std::getenv("HBS_USERSOL_DUAL_REPAIR");
+    return !e || std::atoi(e) != 0;
+  }();
+  return on;
+}
+
 // Per-call scratch of HighsLambdaCleanup::run (see the header comment).
 // Every buffer is assigned/resized at the start of the code that uses it;
 // no state is carried between calls, only capacity.
@@ -221,12 +231,21 @@ void HighsLambdaCleanup::build(const HighsMipSolverData& mipdata) {
   }
 }
 
+// `elastic` builds the min-violation variant repairAtFixedPrimal needs:
+// closure rows keep their EXACT bounds and each finite side gets a
+// unit-priced slack column, so the LP measures the smallest achievable row
+// violation instead of being handed feastol of it for free.  run() passes
+// false and gets the feastol-widened pure-feasibility LP it has always had.
 static void buildWorkerLp(const HighsLambdaCleanup& lc,
                           const HighsMipSolverData& mipdata,
-                          HighsLambdaCleanupWorker& worker) {
+                          HighsLambdaCleanupWorker& worker,
+                          bool elastic = false) {
   worker.lp.reset(new Highs());
   worker.generation = lc.generation;
+  worker.elastic = elastic;
   worker.cost_cols.clear();
+  worker.elastic_lo.clear();
+  worker.elastic_hi.clear();
   Highs& lp = *worker.lp;
   // Fresh Highs instances need the profiling pointer re-attached (solveLp
   // dereferences it unconditionally; see complementarityProbeSeedLp).
@@ -241,30 +260,29 @@ static void buildWorkerLp(const HighsLambdaCleanup& lc,
   HighsLp model;
   const HighsInt n = (HighsInt)lc.float_cols.size();
   const HighsInt m = (HighsInt)lc.rows.size();
-  model.num_col_ = n;
   model.num_row_ = m;
-  model.col_cost_.assign(n, 0.0);
-  model.col_lower_.resize(n);
-  model.col_upper_.resize(n);
-  for (HighsInt c = 0; c < n; ++c) {
-    model.col_lower_[c] = full.col_lower_[lc.float_cols[c]];
-    model.col_upper_[c] = full.col_upper_[lc.float_cols[c]];
-  }
   // Constant rows (no fixed support, not row pairs) keep these bounds for the
-  // whole solve; the others are overwritten per call.  Every row is relaxed
-  // by feastol on both sides: the node solution satisfies these rows only to
-  // the node LP's tolerance, and once propagation has pinned many duals the
-  // EXACT system (in particular the stationarity equalities) can be empty
-  // while tolerance-feasible points exist -- observed as kInfeasible
-  // fallbacks on enigma.  The raw dual vertex is no better a witness than a
-  // feastol-relaxed cleaned point.
-  const double feastol = mipdata.feastol;
+  // whole solve; the others are overwritten per call.  In the NON-elastic
+  // (branching) build every row is relaxed by feastol on both sides: the node
+  // solution satisfies these rows only to the node LP's tolerance, and once
+  // propagation has pinned many duals the EXACT system (in particular the
+  // stationarity equalities) can be empty while tolerance-feasible points
+  // exist -- observed as kInfeasible fallbacks on enigma.  The raw dual
+  // vertex is no better a witness than a feastol-relaxed cleaned point.
+  // The elastic build must NOT do that: there the same slack would be handed
+  // straight to the certification gate as a row violation, which is exactly
+  // the defect the elastic columns exist to measure instead.
+  const double feastol = elastic ? 0.0 : mipdata.feastol;
   model.row_lower_.resize(m);
   model.row_upper_.resize(m);
   model.a_matrix_.format_ = MatrixFormat::kRowwise;
-  model.a_matrix_.num_col_ = n;
   model.a_matrix_.num_row_ = m;
   model.a_matrix_.start_.assign(1, 0);
+  if (elastic) {
+    worker.elastic_lo.assign(m, -1);
+    worker.elastic_hi.assign(m, -1);
+  }
+  HighsInt num_col = n;
   for (HighsInt r = 0; r < m; ++r) {
     const auto& row = lc.rows[r];
     model.row_lower_[r] =
@@ -275,7 +293,38 @@ static void buildWorkerLp(const HighsLambdaCleanup& lc,
       model.a_matrix_.index_.push_back(e.first);
       model.a_matrix_.value_.push_back(e.second);
     }
+    if (elastic) {
+      // +1 on the lower side, -1 on the upper: activity + s_lo - s_hi in
+      // [lower, upper] is activity in [lower - s_lo, upper + s_hi], so each
+      // slack's VALUE is that side's violation, in the same absolute units
+      // solutionFeasible measures row infeasibility in.  A side with no
+      // finite bound has nothing to relax and gets no column.
+      if (row.lower != -kHighsInf) {
+        worker.elastic_lo[r] = num_col++;
+        model.a_matrix_.index_.push_back(worker.elastic_lo[r]);
+        model.a_matrix_.value_.push_back(1.0);
+      }
+      if (row.upper != kHighsInf) {
+        worker.elastic_hi[r] = num_col++;
+        model.a_matrix_.index_.push_back(worker.elastic_hi[r]);
+        model.a_matrix_.value_.push_back(-1.0);
+      }
+    }
     model.a_matrix_.start_.push_back((HighsInt)model.a_matrix_.index_.size());
+  }
+  model.num_col_ = num_col;
+  model.a_matrix_.num_col_ = num_col;
+  // Float columns: zero cost (their values are not what is being minimised)
+  // and the MODEL's own bounds.  Elastic columns: [0, inf) at cost 1, so the
+  // optimal objective is the minimum total row violation.  Unit weights, not
+  // row-scaled ones, because the gate's row test is absolute too.
+  model.col_cost_.assign(n, 0.0);
+  model.col_cost_.resize(num_col, 1.0);
+  model.col_lower_.assign(num_col, 0.0);
+  model.col_upper_.assign(num_col, kHighsInf);
+  for (HighsInt c = 0; c < n; ++c) {
+    model.col_lower_[c] = full.col_lower_[lc.float_cols[c]];
+    model.col_upper_[c] = full.col_upper_[lc.float_cols[c]];
   }
   lp.passModel(std::move(model));
 }
@@ -304,8 +353,10 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
   ++calls_;
   pairs_violated_ += num_violated;
 
-  if (!worker.lp || worker.generation != generation)
-    buildWorkerLp(*this, mipdata, worker);
+  // `worker.elastic` in the test because an elastic LP is a different program
+  // (extra columns, exact row bounds); run() must never inherit one.
+  if (!worker.lp || worker.generation != generation || worker.elastic)
+    buildWorkerLp(*this, mipdata, worker, /*elastic=*/false);
   Highs& lp = *worker.lp;
   const HighsInt n = (HighsInt)float_cols.size();
 
@@ -506,25 +557,45 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
 
 bool HighsLambdaCleanup::repairAtFixedPrimal(
     const HighsMipSolverData& mipdata, const std::vector<double>& sol,
-    HighsLambdaCleanupWorker& worker, std::vector<double>& repaired) {
+    HighsLambdaCleanupWorker& worker, std::vector<double>& repaired,
+    double& residual) {
+  residual = kHighsInf;
   if (!built) return false;
-  const double feastol = mipdata.feastol;
+  // ONE tolerance, read from the gate that will judge the repaired candidate
+  // (HighsMipSolver::solutionFeasible).  mipdata.feastol is assigned from the
+  // same option and never re-scaled, so the two agree today; the assert keeps
+  // that an invariant rather than a coincidence, because BOTH uses below
+  // depend on it:
+  //   * the complementarity fixings: pinning the dual to 0 whenever
+  //     |primal| > certtol is what makes min(|primal|, |dual|) = 0 under the
+  //     gate's own measure, and leaving it free when |primal| <= certtol
+  //     passes that measure whatever the dual is.  Read against a LOOSER
+  //     tolerance than the gate's, a pair could be left free while the gate
+  //     still calls its primal side slack;
+  //   * the residual acceptance test, which is the same absolute row
+  //     infeasibility the gate computes.
+  // Nothing here may be loosened to make a candidate pass.
+  const double certtol =
+      mipdata.mipsolver.options_mip_->mip_feasibility_tolerance;
+  assert(certtol == mipdata.feastol);
   const HighsInt numpairs = mipdata.numComplementarityPairs();
   const double t0 = mipdata.mipsolver.timer_.read();
 
-  if (!worker.lp || worker.generation != generation)
-    buildWorkerLp(*this, mipdata, worker);
-  Highs& lp = *worker.lp;
   const HighsInt n = (HighsInt)float_cols.size();
   if (n == 0) return false;
-  ++calls_;
+  // An LP built by run() is a different program (feastol-widened rows, no
+  // slack columns), so it is rebuilt rather than reused.  In practice this
+  // worker is only ever used from here, so the rebuild fires once.
+  if (!worker.lp || worker.generation != generation || !worker.elastic)
+    buildWorkerLp(*this, mipdata, worker, /*elastic=*/true);
+  Highs& lp = *worker.lp;
+  ++repair_attempts_;
 
   // Float bounds come from the MODEL, which already carries every dual-side
   // presolve pin (a pinned column arrives as [0, 0]).  Deliberately NOT from
   // a HighsDomain: worker domains carry node-local and cutoff-conditional
   // redcost tightenings, and certifying a candidate against those could
-  // exclude a valid optimum.  A reused worker LP may still hold bounds a
-  // previous run() wrote from a local domain, so rewrite them every call.
+  // exclude a valid optimum.
   const HighsLp& full = *mipdata.mipsolver.model_;
   std::vector<double>& lb = worker.scratch->lb;
   std::vector<double>& ub = worker.scratch->ub;
@@ -538,27 +609,41 @@ bool HighsLambdaCleanup::repairAtFixedPrimal(
   // Complementarity, with (x, y) fixed, is no longer a disjunction: a pair
   // whose PRIMAL side is slack at `sol` forces its dual to zero; a tight one
   // leaves the dual free.  Both are bound fixings, which is exactly what
-  // turns the dual-completion problem into an LP.  Pairs whose dual did not
-  // make the float set keep the candidate's own value and are re-certified
-  // downstream.
+  // turns the dual-completion problem into an LP.  The test is |primal| >
+  // certtol -- the gate's own tolerance, see the contract above.  Pairs whose
+  // dual did not make the float set keep the candidate's own value and are
+  // re-certified downstream.
   for (HighsInt i = 0; i < numpairs; ++i) {
     const HighsMipSolverData::ComplementarityPairValue pv =
         mipdata.complementarityPairValue(i, sol, nullptr);
-    if (!pv.valid || pv.dual_col < 0 || pv.dual_col >= (HighsInt)cleanup_col_of.size())
+    if (!pv.valid || pv.dual_col < 0 ||
+        pv.dual_col >= (HighsInt)cleanup_col_of.size())
       continue;
     const HighsInt c = cleanup_col_of[pv.dual_col];
     if (c < 0) continue;
-    if (std::fabs(pv.primal) > feastol) {
-      lb[c] = 0.0;
-      ub[c] = 0.0;
+    if (std::fabs(pv.primal) > certtol) {
+      // Pin to the value CLOSEST TO ZERO the model allows, not to a literal
+      // zero.  Duals normally arrive with lower bound 0 and the two coincide,
+      // but the closure can admit a dual column whose model bounds exclude 0
+      // (see the pair_dual_col comment in build()), and overwriting the bound
+      // there would hand back a point violating a bound the gate checks --
+      // while intersecting would leave lower > upper, which is not a bound
+      // change any LP will accept.  The clamped pin minimises |dual| and so
+      // minimises min(|primal|, |dual|), the gate's own complementarity
+      // measure; if even that minimum is too big, the gate rejects, which is
+      // the correct outcome and not this function's call to make.
+      const double pin = std::max(lb[c], std::min(0.0, ub[c]));
+      lb[c] = pin;
+      ub[c] = pin;
     }
   }
   bool ok_desc =
       lp.changeColsBounds(0, n - 1, lb.data(), ub.data()) != HighsStatus::kError;
 
-  // Pure feasibility: any dual completion will do, so do not bias the vertex.
-  // Only columns a previous call gave a cost need clearing -- the same sparse
-  // objective swap run() uses, so this stays O(touched), not O(n).
+  // The objective is the elastic columns' unit costs, installed at build time
+  // and never changed.  Only float columns a previous call gave a cost need
+  // clearing; on this worker that list is always empty (run() never touches
+  // it), but clearing it keeps the invariant local instead of assumed.
   if (!worker.cost_cols.empty()) {
     std::vector<double>& vals = worker.scratch->vals;
     vals.assign(worker.cost_cols.size(), 0.0);
@@ -569,9 +654,11 @@ bool HighsLambdaCleanup::repairAtFixedPrimal(
   }
 
   // Fold the FIXED primal entries at this candidate into the row bounds --
-  // the same per-call shift run() applies, and the step that makes this "the
-  // KKT system at this (x, y)".  Row-pair rows take their bounds from the
-  // model, not a node-local tightening: we are certifying against the model.
+  // the step that makes this "the KKT system at this (x, y)".  No feastol
+  // widening, unlike run(): the whole point is to MEASURE the miss (through
+  // the elastic columns) rather than to be handed feastol of it and hand that
+  // straight on to the gate.  Row-pair rows take their bounds from the model,
+  // not a node-local tightening: we are certifying against the model.
   for (size_t r = 0; r < rows.size(); ++r) {
     const Row& row = rows[r];
     if (!row.is_row_pair && row.fixed_entries.empty()) continue;
@@ -581,12 +668,13 @@ bool HighsLambdaCleanup::repairAtFixedPrimal(
         shift += e.second * sol[e.first];
     double rl = row.lower;
     double ru = row.upper;
-    if (rl != -kHighsInf) rl -= shift + feastol;
-    if (ru != kHighsInf) ru -= shift - feastol;
+    if (rl != -kHighsInf) rl -= shift;
+    if (ru != kHighsInf) ru -= shift;
     ok_desc &= lp.changeRowBounds((HighsInt)r, rl, ru) != HighsStatus::kError;
   }
   if (!ok_desc) {
     worker.generation = -1;  // LP no longer describes the system; rebuild
+    ++repair_lp_failed_;
     ++fallbacks_;
     time_ += mipdata.mipsolver.timer_.read() - t0;
     return false;
@@ -600,6 +688,7 @@ bool HighsLambdaCleanup::repairAtFixedPrimal(
     ++retries_cold_;
     lp.clearSolver();
     if (lp.run() == HighsStatus::kError) {
+      ++repair_lp_failed_;
       ++fallbacks_;
       time_ += mipdata.mipsolver.timer_.read() - t0;
       return false;
@@ -607,26 +696,57 @@ bool HighsLambdaCleanup::repairAtFixedPrimal(
     lp_iters_ += lp.getInfo().simplex_iteration_count;
   }
   if (lp.getModelStatus() != HighsModelStatus::kOptimal) {
-    // Infeasible here is INFORMATION, not a failure: no dual completion
-    // exists at this (x, y), so the candidate is not bilevel-feasible.  It
-    // is NOT a subtree prune -- the rows carry this candidate's fixed primal
-    // entries, so the verdict is about this point only (the same reason
-    // run() refuses to prune on mixed rows).
+    // With the elastic columns the row system alone can no longer be
+    // infeasible, so this is an LP failure (iteration limit, kUnknown), not
+    // a verdict about the candidate.  Infeasible is still reachable through
+    // the COLUMN bounds -- a pair whose dual must be 0 for complementarity
+    // and nonzero to respect its model bound -- and that IS information: this
+    // (x, y) admits no KKT completion.  Either way there is nothing to
+    // report but the failure; it is NOT a subtree prune, because the rows
+    // carry this candidate's fixed primal entries (the same reason run()
+    // refuses to prune on mixed rows).
+    ++repair_lp_failed_;
     time_ += mipdata.mipsolver.timer_.read() - t0;
     return false;
   }
 
   const std::vector<double>& v = lp.getSolution().col_value;
-  if ((HighsInt)v.size() < n) {
+  if ((HighsInt)v.size() < lp.getLp().num_col_) {
+    ++repair_lp_failed_;
     time_ += mipdata.mipsolver.timer_.read() - t0;
     return false;
   }
+
+  // The residual reported is the LARGEST single-row violation, because that
+  // is what the gate tests (max row infeasibility <= certtol); the LP
+  // minimises their SUM, which bounds the max and is an LP rather than the
+  // min-max program.  A sum optimum of 0 gives max 0, so an exactly
+  // completable candidate is still recognised as exact.
+  double max_viol = 0.0;
+  for (size_t r = 0; r < rows.size(); ++r) {
+    if (worker.elastic_lo[r] >= 0)
+      max_viol = std::max(max_viol, v[worker.elastic_lo[r]]);
+    if (worker.elastic_hi[r] >= 0)
+      max_viol = std::max(max_viol, v[worker.elastic_hi[r]]);
+  }
+  residual = max_viol;
+  repair_max_residual_ = std::max(repair_max_residual_, max_viol);
+  if (max_viol > certtol) {
+    // A dual completion exists only with more slack than the gate allows.
+    // Leave `repaired` untouched so the caller reports the candidate's own
+    // violations, and let it be discarded -- that is the gate doing its job,
+    // not a case to widen the tolerance for.
+    ++repair_over_tol_;
+    time_ += mipdata.mipsolver.timer_.read() - t0;
+    return false;
+  }
+
+  ++repair_within_tol_;
   for (HighsInt c = 0; c < n; ++c) {
     const HighsInt col = float_cols[c];
     if (col < 0 || col >= (HighsInt)repaired.size()) continue;
     repaired[col] = v[c];
   }
-  ++incumbent_attempts_;
   time_ += mipdata.mipsolver.timer_.read() - t0;
   return true;
 }

@@ -116,3 +116,142 @@ fed every pseudocost observation of a cleanup-overridden pick the wrong
 delta (and mis-tested the "branching_point != boundval" skip gate). Same
 class as the pin fix in 41bc605d3, which synced col_boundval/col_boundtype
 after the bound-pairs merge and missed col_value.
+
+## Re-deriving a user solution's duals (`repairAtFixedPrimal`, `HBS_USERSOL_DUAL_REPAIR`)
+
+The root heuristics solve the follower on *their own* model -- greedy's
+completion LP, PADM's second block -- and hand back whichever optimal dual
+basis that LP happened to land on.  That basis knows nothing about the KKT
+model's dual-side presolve reductions (dead rows, released bounds,
+duality-fixed sides, elastic lambda pins, the C1.d dominated-bound skips),
+each of which pins a dual column.  `solutionFeasible` then rejects the whole
+candidate on a *bound* violation -- and the primal part it threw away was
+often the optimum.  Measured cost on `atlanta-ip_0_100` when C1.d merged:
+greedy-root produced 81.2482 at 0.5s (the true optimum, and the root dual
+bound was already 81.2432), the gate discarded it over `bound = 7.745e-06`,
+and the solve then timed out at 300s with **no primal bound at all**.
+
+The repair does not patch the duals rule by rule.  It discards them and
+solves for them: with `(x, y)` FIXED, complementarity stops being a
+disjunction -- a pair whose primal side is slack forces its dual to the value
+closest to zero its model bounds allow, a tight one leaves the dual free, and
+both are plain bound fixings.  What is left is an LP over the dual block
+(stationarity rows, dual signs, the model's own column bounds, which *are*
+the presolve pins), reusing the cleanup's existing closure structure on a
+worker of its own.  Feasible => duals consistent with every reduction,
+present and future.
+
+### Why min-violation, not feasibility-with-slack
+
+The first cut of this reused `run()`'s per-call row relaxation
+(`rl -= shift + feastol`).  `run()` relaxes because for BRANCHING a witness
+that satisfies stationarity to within feastol is no worse than the raw dual
+vertex, which satisfies it only to tolerance anyway.  For CERTIFICATION that
+slack is exactly what the gate measures, and the LP spends all of it -- it
+has no reason not to.  Measured on `atlanta-ip_0_100`:
+
+| | bound | row | complementarity |
+|---|---|---|---|
+| no repair (user-solution gate) | 7.745e-06 | 0 | 6.424e-09 |
+| repair, feastol-relaxed rows | 0 | **8e-06** | 6.385e-15 |
+| repair, elastic min-violation | 0 | **0** | 0 |
+
+So the mechanism was right and the formulation was wrong: the pinned-mu bound
+violation and the complementarity gap both went away, and a fresh
+stationarity violation of about feastol took their place.
+
+The fix is to make the miss a *measured number* instead of a baked-in
+allowance.  In the elastic build the closure rows keep their EXACT bounds and
+every finite side gets a slack column at `[0, inf)` with cost 1, so the LP
+minimises the total row violation and each slack's value is that row's own
+violation.  L1 rather than L-infinity because min-max needs either a shared
+`t` bounded above every per-row slack (more columns, not fewer) or the rows
+split one-sided; the sum bounds the max, a sum optimum of 0 gives a max of 0,
+and the *max* is what gets reported and tested.  Unit weights, not row-scaled
+ones, because `solutionFeasible`'s row test is absolute too.  On
+`atlanta-ip_0_100` the achieved residual is exactly 0 -- an exact dual
+completion existed all along; the old formulation simply never asked for one.
+
+### One tolerance, and a second gate
+
+Everything in `repairAtFixedPrimal` is measured against
+`options_mip_->mip_feasibility_tolerance` -- read from the gate that will
+judge the result, not from `mipdata.feastol`, with an assert tying the two.
+Both uses depend on it: the complementarity fixings are only correct because
+pinning the dual whenever `|primal| > certtol` is what drives
+`min(|primal|, |dual|)` to 0 under the gate's own measure, and the residual
+test is the same absolute row infeasibility the gate computes.
+
+The reduced-space residual is nevertheless a *proxy*: postsolve reconstructs
+eliminated rows and columns from the surviving ones, so a reduced-space miss
+is not the original-space miss (which is how a feastol relaxation showed up
+as 8e-06 above).  The caller therefore postsolves the repaired point and runs
+`solutionFeasible` on the ORIGINAL model -- the identical function, the
+identical tolerance, that rejected the candidate a few lines earlier.  The
+contract is then exact: **the repair is accepted only if the repaired point
+passes the same test the original failed.**  A still-infeasible repair is
+dropped rather than handed to `addIncumbent`, so it can never be stored as
+the reported solution.
+
+Every attempt reports: accepted at `kInfo` with the residual, over-tolerance
+/ still-violating / not-taken-by-the-incumbent-gate at `kWarning`.  None of
+those lines is reachable for a candidate that certified on its own, so a
+healthy solve stays silent -- but a repaired candidate never vanishes without
+a word, which is what an earlier draft did.
+
+### Coverage limits (not defects)
+
+* The cleanup's structure guard (`max_float = max(2*num_seed, num_col/2)`)
+  makes the whole structure refuse and stay inert when the closure escapes
+  the dual block.  The repair is simply unavailable there and says so.
+* A pair whose dual did not make the float set cannot be fixed; it keeps the
+  candidate's own value.  A missed repair, never an unsound one -- the
+  original-space re-certification is downstream of it.
+* An INTEGRALITY violation is on an integer, hence primal, column: out of
+  reach of any dual re-derivation, so the LP is not paid for there.
+
+### What it did to the affected instances (-t 300 -j 1, vs results/c1d-dombound-300)
+
+Only 10 of the 434 curated instances ever hit the discard warning, so this is
+a narrow path.  On them:
+
+| instance | baseline primal | with the repair |
+|---|---|---|
+| `atlanta-ip_0_100` | Time limit, **inf** | **Optimal 81.248203246** at 0 nodes |
+| `nursesched-medium-hint03_0_100` | Time limit, **inf** | 44254.5333333 (dual bound unchanged) |
+| `OR30x250-0.25_9.dat-0` | 50579.4172433 | **48445.5476758** |
+| `OR30x500-0.25_2.dat-50` | 99287.1513699 | **98342.1018425** |
+| `momentum1_0_100` | Optimal (bound viol. 20.71 discarded) | same optimum, violation repaired to 0 |
+| `biella1_0_100`, `tree-50_1-5-5_007` | Optimal | identical |
+| `netdiversion_0_100` | Time limit, inf | unchanged |
+| `neos-4722843-widden_50_50` | Time limit | identical (see below) |
+| `cmflsp50-24-8-8_0_100` | 55226892.4846 | 65240455.2837 (see below) |
+
+Soundness spot-check over 40 instances that solve fast at baseline: 40/40
+objectives identical, maximum relative difference 0.0e+00.
+
+`netdiversion_0_100` is a correct non-repair for two reasons at once: the
+candidate's bound violation is 1e+05, nothing a dual pin explains, and its
+dual block is 214400 pairs, so the auxiliary LP hits its 10000-iteration
+limit.  That is reported as "the auxiliary LP reached no verdict", never as a
+claim that no completion exists.
+
+`neos-4722843-widden_50_50` and `cmflsp50-24-8-8_0_100` were both A/B'd
+deterministically on one binary (`HBS_DETERMINISTIC=1`,
+`HBS_USERSOL_DUAL_REPAIR=0/1`), because the wall-clock heuristic budgets make
+raw log-to-log comparison unreliable (see docs/determinism.md):
+
+* widden is IDENTICAL both ways.  The repair runs and correctly refuses --
+  residual 78.125, far over the tolerance -- so the candidate is discarded
+  exactly as before.  An earlier non-deterministic pair that showed 4759 vs
+  4107 was heuristic noise, not this change.
+* cmflsp is a genuine loss, and the cause is the COMPLEMENTARITY ROOT PROBE,
+  not the repair.  The probe already eats 284.74s of the 300s budget on this
+  instance.  Accepting an incumbent makes `addIncumbent` fire a second root
+  probe (294.39s), leaving the tree 1.90s and 0 nodes instead of 11.64s and
+  14 nodes -- and it was in those 14 nodes that the baseline's
+  `transformNewIntegerFeasibleSolution` repair LP found the better point.
+  The re-derived candidate itself is clean (residual 0, all violations 0).
+  Instances where the probe owns the budget will trade like this whenever
+  anything hands them an earlier incumbent; the lever is the probe's budget
+  share (docs/compl_probe.md), not this path.

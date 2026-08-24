@@ -1817,7 +1817,10 @@ void HighsMipSolver::cleanupSolve() {
   if (!submip && lambdaCleanupEnabled() &&
       std::getenv("HBS_LAMBDA_CLEANUP_STATS")) {
     const auto& lc = mipdata_->lambda_cleanup_;
-    if (lc.calls_ || lc.refused_)
+    // repair_attempts_ in the gate too: the user-solution repair can fire at
+    // the root of a solve that never branches (atlanta-ip closes at 0 nodes),
+    // where calls_ is 0 and the line would otherwise be suppressed.
+    if (lc.calls_ || lc.refused_ || lc.repair_attempts_)
       std::cout << "[lambda-cleanup] calls=" << lc.calls_
                 << " lp-iters=" << lc.lp_iters_ << " time=" << lc.time_
                 << "s cold-retries=" << lc.retries_cold_
@@ -1831,7 +1834,13 @@ void HighsMipSolver::cleanupSolve() {
                 << " accepted=" << lc.incumbents_
                 << " picks-changed=" << lc.picks_changed_
                 << " pairs-zeroed/violated=" << lc.pairs_zeroed_ << "/"
-                << lc.pairs_violated_ << "\n";
+                << lc.pairs_violated_
+                << " usersol-repair=" << lc.repair_attempts_
+                << " (within-tol=" << lc.repair_within_tol_
+                << " accepted=" << lc.repair_accepted_
+                << " over-tol=" << lc.repair_over_tol_
+                << " lp-failed=" << lc.repair_lp_failed_
+                << " max-residual=" << lc.repair_max_residual_ << ")\n";
   }
   for (HighsMipWorker& worker : mipdata_->workers) {
     assert(worker.solutions_.empty());
