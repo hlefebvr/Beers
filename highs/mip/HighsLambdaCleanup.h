@@ -52,6 +52,14 @@ struct HighsMipSolverData;
 // True iff HBS_LAMBDA_CLEANUP is set (cached; one value per process).
 bool lambdaCleanupEnabled();
 
+// HBS_USERSOL_DUAL_REPAIR -- re-derive a rejected user solution's duals at its
+// fixed primal point instead of discarding the candidate (DEFAULT ON;
+// HBS_USERSOL_DUAL_REPAIR=0 restores the plain discard).  A separate switch
+// from HBS_LAMBDA_CLEANUP on purpose: turning the cleanup off also changes
+// pair branching, so it cannot isolate this path's effect on a solve.
+// See HighsLambdaCleanup::repairAtFixedPrimal.
+bool userSolutionDualRepairEnabled();
+
 // Per-HighsSearch solver state: a persistent Highs instance so the warm basis
 // survives across nodes (per call only costs and bounds change).  Owned by
 // the search, not the shared mipdata, so concurrent workers never share an LP.
@@ -60,6 +68,18 @@ struct HighsLambdaCleanupWorker {
   // Structure generation the LP was built from; a mismatch (MIP restart
   // rebuilt the structure for a re-presolved model) forces a rebuild.
   int64_t generation = -1;
+  // True when the LP carries the elastic min-violation columns that
+  // repairAtFixedPrimal needs (see its comment).  run() and
+  // repairAtFixedPrimal build STRUCTURALLY DIFFERENT LPs over the same
+  // closure, so a worker belongs to exactly one of them; a mismatch forces a
+  // rebuild rather than silently solving the wrong program.
+  bool elastic = false;
+  // Elastic column of each closure row, -1 when that side is infinite (no
+  // bound to relax).  elastic_lo carries +1 in the row and so relaxes its
+  // LOWER bound; elastic_hi carries -1 and relaxes the UPPER bound.  Both are
+  // >= 0 with cost 1, so the LP's optimal objective is the minimum achievable
+  // total row violation and each column's value is that row's own violation.
+  std::vector<HighsInt> elastic_lo, elastic_hi;
   // Columns given a nonzero cost by the previous call, so the objective swap
   // stays sparse (mirrors optimize_over in kkt_reformulation.hpp).
   std::vector<HighsInt> cost_cols;
@@ -129,6 +149,14 @@ struct HighsLambdaCleanup {
   int64_t picks_changed_ = 0;
   int64_t pairs_zeroed_ = 0;
   int64_t pairs_violated_ = 0;
+  // repairAtFixedPrimal (user-solution dual re-derivation) -- kept apart from
+  // the search-side incumbent counters above so the two paths never blur.
+  int64_t repair_attempts_ = 0;    // LP actually solved
+  int64_t repair_lp_failed_ = 0;   // no usable LP verdict (rebuild/kError)
+  int64_t repair_within_tol_ = 0;  // residual <= the certification tolerance
+  int64_t repair_over_tol_ = 0;    // a completion exists, but not a tight one
+  int64_t repair_accepted_ = 0;    // and the incumbent gate then took it
+  double repair_max_residual_ = 0.0;
 
   // Precompute the float set F and row closure R for the current (presolved)
   // model.  Called from runSetup after the row-wise matrix and the integral
@@ -153,6 +181,74 @@ struct HighsLambdaCleanup {
              const std::vector<double>& sol, HighsLambdaCleanupWorker& worker,
              std::vector<double>& cleaned_dual,
              std::vector<double>& cleaned_float);
+
+  // ---------------------------------------------------------------------
+  // Re-derive a candidate's DUALS at a fixed primal point.
+  //
+  // A heuristic that solves the follower independently (greedy's own LP,
+  // PADM's 2nd block) returns whichever optimal dual basis its LP landed on.
+  // That basis knows nothing about the KKT model's dual-side presolve
+  // reductions -- dead rows, released bounds, duality-fixed sides, elastic
+  // lambda pins, C1.d dominated bounds -- each of which pins a dual column
+  // to zero.  A violating vector is discarded whole at the user-solution
+  // gate, losing a candidate that was often the optimum.  See
+  // highs/bilevel/docs (heuristic dual injection) for how that lost an
+  // instance.
+  //
+  // Rather than repair per rule, discard the candidate's duals and solve for
+  // them: with (x, y) FIXED, complementarity stops being a disjunction --
+  // a pair whose primal side is slack forces its dual to zero, a tight one
+  // leaves it free, and both are plain bound fixings.  What remains is an LP
+  // over the dual block: stationarity, dual signs, and the model's own
+  // column bounds (which ARE the presolve pins).  Feasible => consistent
+  // duals, by construction respecting every reduction, present and future.
+  // Infeasible => this (x, y) admits no KKT completion and the candidate is
+  // genuinely not bilevel-feasible.
+  //
+  // Distinct from run() on purpose: run() answers a BRANCHING question
+  // (minimum-gap lambda for pair scores) and preconditions on an existing
+  // violated pair, which a candidate need not have.  This answers a
+  // CERTIFICATION question and always solves.
+  //
+  // MIN-VIOLATION, not feasibility-with-slack.  run() widens every closure
+  // row by feastol before solving, because for BRANCHING a witness that
+  // satisfies stationarity to within feastol is no worse than the raw dual
+  // vertex, which satisfies it only to tolerance anyway.  For CERTIFICATION
+  // that slack is precisely what the incumbent gate measures and rejects: the
+  // relaxed LP is free to spend the whole feastol on any row, and it does
+  // (measured on atlanta-ip_0_100: bound and complementarity violations gone,
+  // a fresh row violation of ~feastol in their place).  So the closure rows
+  // keep their EXACT bounds and each gets elastic slack columns priced at 1;
+  // the LP then minimises the total row violation and reports the achieved
+  // one.  A candidate that admits an exact dual completion gets residual 0
+  // instead of "0 to feastol"; one that does not degrades to the smallest
+  // miss instead of an arbitrary feasible-by-slack point.
+  //
+  // TOLERANCE CONTRACT: everything here is measured against the tolerance the
+  // CERTIFICATION GATE applies -- HighsMipSolver::solutionFeasible's
+  // options_mip_->mip_feasibility_tolerance -- read from that one place and
+  // used for both the complementarity fixings and the residual acceptance
+  // test.  Nothing may be loosened to make a candidate pass: a point that
+  // only survives a looser tolerance than the gate applies is a point the
+  // gate is right to reject.
+  //
+  // Column bounds come from the MODEL, never from a HighsDomain: worker
+  // domains carry cutoff-conditional redcost tightenings, and certifying a
+  // candidate against those could exclude a valid optimum.
+  //
+  // `sol` and `repaired` are REDUCED-space model vectors and must NOT alias.
+  // On success (return true) the float columns of `repaired` carry the
+  // re-derived duals and `residual` is the largest closure-row violation
+  // attained; every other column is untouched, so a dual column outside the
+  // float set keeps the candidate's own value (the caller re-certifies, so
+  // that is a missed repair, never an unsound one).  On false `repaired` is
+  // left exactly as passed in, and `residual` is the measured miss when the
+  // LP produced one and kHighsInf when it did not.
+  // ---------------------------------------------------------------------
+  bool repairAtFixedPrimal(const HighsMipSolverData& mipdata,
+                           const std::vector<double>& sol,
+                           HighsLambdaCleanupWorker& worker,
+                           std::vector<double>& repaired, double& residual);
 };
 
 #endif

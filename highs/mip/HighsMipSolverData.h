@@ -293,6 +293,13 @@ struct HighsMipSolverData {
   // (re)presolve; each HighsSearch owns its persistent cleanup LP (see
   // HighsLambdaCleanupWorker), keyed to this structure's generation.
   HighsLambdaCleanup lambda_cleanup_;
+  // Cleanup worker for the USER-SOLUTION path (candidate dual re-derivation
+  // in repairAtFixedPrimal).  Deliberately NOT borrowed from a HighsSearch:
+  // those are per-search precisely so concurrent workers never share an LP,
+  // and this path runs from the callback, off the search threads.  It also
+  // carries a structurally different LP -- the elastic min-violation build,
+  // exact row bounds plus slack columns -- which run() must never inherit.
+  HighsLambdaCleanupWorker user_solution_cleanup_worker_;
 
   // --- Background side-probe (HIGHS_COMPL_PROBE_BACKGROUND, j>=2) ---
   // A fully independent side thread (its OWN thread-local HiGHS scheduler, so
