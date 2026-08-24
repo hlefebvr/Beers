@@ -76,6 +76,8 @@ namespace highs::bilevel
       int    forced_rows         = 0;
       int    bound_releases_lb   = 0;
       int    bound_releases_ub   = 0;
+      int    dominated_ub        = 0;  //< C1.d: ub duplicated by a singleton row
+      int    dominated_restored  = 0;  //< C1.d: witness lambda later pinned to 0
       int    lambda_pinned       = 0;
       int    pairs_removed       = 0;
       int    fbbt_rounds         = 0;
@@ -87,7 +89,8 @@ namespace highs::bilevel
       bool fired() const
       {
         return duality_fix_lb || duality_fix_ub || dead_rows || forced_rows ||
-               bound_releases_lb || bound_releases_ub || lambda_pinned ||
+               bound_releases_lb || bound_releases_ub || dominated_ub ||
+               lambda_pinned ||
                pairs_removed || lambda_ubs_committed || mu_ubs_committed;
       }
     };
@@ -144,6 +147,7 @@ namespace highs::bilevel
         released_ub_.assign(n_vars, 0);
         dead_row_.assign(n_ll_rows, 0);
         flipped_row_.assign(n_ll_rows, 0);
+        dom_ub_row_.assign(n_vars, Index(-1));
         if (!enabled_) return;
 
         // Quadratic follower data (Gl) changes both the duality-fixing rule
@@ -163,6 +167,8 @@ namespace highs::bilevel
         if (env_gate_on("HBS_LL_DUALITY_FIX")) duality_fixing(data);
         if (env_gate_on("HBS_LL_DEADROWS"))    fbbt_rows_and_bounds(data);
         if (env_gate_on("HBS_LL_ELASTIC"))     elastic_chain(data);
+        // C1.d LAST: it reads dead_row_/eq, which elastic_chain still writes.
+        if (env_gate_on("HBS_LL_DOMBOUND"))    dominated_bounds(data);
 
         stats_.secs += std::chrono::duration<double>(
                          std::chrono::steady_clock::now() - t0).count();
@@ -227,11 +233,60 @@ namespace highs::bilevel
           {
             const Index dual_col = first_dual_var_idx + n_ll_rows +
               data.ll_num_var_with_lb + pos;
+            // NB C1.d does NOT commit here -- see apply_dominated(), which
+            // runs after every lambda-pinning mechanism.
             if (released_ub_[var_idx] || fixed_side_[var_idx] == 'l')
               ::highs::bilevel::util::hgs_ub(model, dual_col, 0.0);
             if (released_ub_[var_idx] || fixed_side_[var_idx] != 0)
               ++stats_.pairs_removed;
             ++pos;
+          }
+        stats_.secs += std::chrono::duration<double>(
+                         std::chrono::steady_clock::now() - t0).count();
+      }
+
+      // --------------------------------------------------------------------
+      // C1.d commit.  Must run AFTER every mechanism that can pin a lambda
+      // upper bound (apply_dual_side's dead rows, lambda_fbbt_commit,
+      // derive_and_apply_lambda_bounds) and BEFORE add_complementarity_pairs.
+      //
+      // Deliberately NOT done inside apply_dual_side: lambda_fbbt_commit runs
+      // afterwards and seeds its interval FBBT from the live dual bounds, so a
+      // provisional mu_j := 0 there would let it derive bounds JUSTIFIED BY
+      // that commit.  Undoing the commit later (witness lambda pinned to 0 in
+      // the meantime) would not undo those derived bounds -- an unsound
+      // ordering.  Committing once, last, when the witness bounds are final,
+      // removes the failure mode instead of compensating for it.
+      //
+      // The witness lambda must be free to absorb mu (see dominated_bounds()):
+      // if it has since been pinned to 0, forcing mu_j = 0 as well can make
+      // stationarity unsatisfiable at a genuine KKT point and cut off
+      // bilevel-feasible solutions, so that variable is simply skipped.
+      // --------------------------------------------------------------------
+      void
+      apply_dominated(Highs& model, const InstanceData& data,
+                      Index first_dual_var_idx)
+      {
+        if (!enabled_) return;
+        const auto t0 = std::chrono::steady_clock::now();
+        const Index n_ll_rows = data.ll_num_primal_constraints;
+        Count pos = 0;
+        for (Index var_idx : data.ll_var_with_ub_idxs)
+          {
+            const Index dual_col = first_dual_var_idx + n_ll_rows +
+              data.ll_num_var_with_lb + pos;
+            ++pos;
+            const Index wrow = dom_ub_row_[var_idx];
+            if (wrow < 0) continue;
+            if (::highs::bilevel::util::hgs_ub(model, first_dual_var_idx + wrow)
+                  <= kZeroDualUb)
+              {                       // witness lambda pinned: cannot absorb
+                --stats_.dominated_ub;
+                ++stats_.dominated_restored;
+                continue;
+              }
+            ::highs::bilevel::util::hgs_ub(model, dual_col, 0.0);
+            ++stats_.pairs_removed;
           }
         stats_.secs += std::chrono::duration<double>(
                          std::chrono::steady_clock::now() - t0).count();
@@ -388,6 +443,15 @@ namespace highs::bilevel
               << ", ub " << stats_.bound_releases_ub << ")";
           row("Bound releases", oss.str());
         }
+        if (stats_.dominated_ub || stats_.dominated_restored)
+          {
+            std::ostringstream oss;
+            oss << stats_.dominated_ub << " ub";
+            if (stats_.dominated_restored)
+              oss << " (" << stats_.dominated_restored
+                  << " restored: witness lambda pinned)";
+            row("Dominated ubs", oss.str());
+          }
         {
           std::ostringstream oss;
           oss << stats_.lambda_pinned;
@@ -822,6 +886,93 @@ namespace highs::bilevel
       }
 
       // ----------------------------------------------------------------------
+      // C1.d -- dominated variable bounds (leader-parameterised duplicates).
+      //
+      // An explicit follower upper bound that is ALREADY implied, over the
+      // whole leader box, by a lower-level row that is a SINGLETON in the
+      // follower variables needs no complementarity pair of its own.
+      //
+      //   row r:  a*y_j + C_r x <= rhs   (a > 0, r an inequality)
+      //     =>    y_j <= (rhs - C_r x)/a  at every leader point
+      //   let t_hi = max over the leader box of (rhs - C_r x);
+      //   if t_hi/a <= ub_j the row dominates the bound everywhere.
+      //
+      // SOUNDNESS is the DUAL-SHIFT argument, NOT C1.b's "never active" one:
+      // here the bound CAN be active (at the tie, e.g. x_j = 0 in
+      // y_j <= 1 - x_j against y_j <= 1).  If mu_j > 0 then y_j = ub_j, and
+      // row feasibility gives y_j <= (rhs - C_r x)/a <= ub_j, so row r is
+      // TIGHT.  Then lambda_r' = lambda_r + mu_j/a, mu_j' = 0 preserves
+      // stationarity -- row r touches no other follower column, being a
+      // singleton -- keeps lambda' >= 0 because a > 0, and keeps
+      // complementarity because the row is tight.  So an optimal dual with
+      // mu_j = 0 always exists, and committing mu_j := 0 retains it.
+      //
+      // We must FORCE mu_j = 0 (commit ub := 0), not merely drop the pair:
+      // leaving mu_j free without its complementarity condition would let a
+      // spurious mu_j > 0 absorb reduced cost at y_j < ub_j and admit
+      // NON-optimal followers.
+      //
+      // The witness row must keep a FREE lambda -- a lambda pinned to 0 can
+      // absorb nothing -- hence the !dead_row_/!eq guards here, the live
+      // re-check in apply_dual_side, and reconcile_dominated() for pins
+      // committed after apply_dual_side runs.
+      //
+      // NB this canNOT be expressed as "relax C1.b's strict <": scratch_hi_ is
+      // an FBBT fixpoint SEEDED WITH ub_j itself, so scratch_hi_[j] <= ub_j
+      // holds by construction for EVERY variable and would release the whole
+      // model.  The implied bound is recomputed here from the row alone.
+      // ----------------------------------------------------------------------
+      void
+      dominated_bounds(const InstanceData& data)
+      {
+        const Index n_ll_rows = data.ll_num_primal_constraints;
+        const Index n_ul_vars = data.ul_num_primal_vars;
+        const Real  inf = ::highs::bilevel::util::hgs_infinity();
+        for (Index r = 0; r < n_ll_rows; ++r)
+          {
+            // equality rows carry a free dual and no pair; dead rows have
+            // lambda pinned to 0 and cannot absorb mu.
+            if (ll_rows_[r].eq || dead_row_[r]) continue;
+            Index j = Index(-1);
+            Real  a = 0.0;
+            Real  t_hi = ll_rows_[r].rhs;   // max of (rhs - C_r x) over the box
+            bool  bad = false;
+            for (std::size_t p = 0; p < ll_rows_[r].idx.size(); ++p)
+              {
+                const Index c = ll_rows_[r].idx[p];
+                const Real  v = ll_rows_[r].val[p];
+                if (c >= n_ul_vars)
+                  {
+                    if (j >= 0) { bad = true; break; }  // not a singleton
+                    j = c;
+                    a = v;
+                  }
+                else
+                  {
+                    // subtract the MINIMUM of v*x_c to maximise (rhs - C_r x)
+                    const Real lo = data.primal_vars.lb(c);
+                    const Real hi = data.primal_vars.ub(c);
+                    const Real m = (v >= 0.0) ? v * lo : v * hi;
+                    if (m <= -inf || m >= inf) { bad = true; break; }
+                    t_hi -= m;
+                  }
+              }
+            if (bad || j < 0 || a <= kCertEps) continue;
+            // a duality-fixed var's mu is handled by the fixing itself, and
+            // the fixed side's mu must stay free-ranged (see apply_dual_side)
+            if (fixed_side_[j]) continue;
+            if (released_ub_[j] || dom_ub_row_[j] >= 0) continue;
+            const Real ub = data.primal_vars.ub(j);
+            if (ub >= inf) continue;
+            if (t_hi / a <= ub + kCertEps)
+              {
+                dom_ub_row_[j] = r;
+                ++stats_.dominated_ub;
+              }
+          }
+      }
+
+      // ----------------------------------------------------------------------
       // C1.c -- elastic chain (lambda pinning; the general* mechanism).
       //
       // Interval FBBT over the stationarity system (*) with the C1.b results
@@ -960,6 +1111,13 @@ namespace highs::bilevel
       // per LL row (LOCAL index)
       std::vector<char> dead_row_;     //< lambda := 0 (dead or pinned at 0)
       std::vector<char> flipped_row_;  //< sense flipped to '=' (forced / pin>0)
+
+      // C1.d: per-variable (GLOBAL index) witness LL row (LOCAL index) whose
+      // singleton bound dominates the explicit ub, or -1
+      std::vector<Index> dom_ub_row_;
+      // a dual column ub at or below this counts as pinned to zero -- matches
+      // add_complementarity_pairs' own "ub <= 1e-8" pair-skipping guard
+      static constexpr double kZeroDualUb = 1e-8;
 
       // cached structure
       std::vector<Real>               dl_;

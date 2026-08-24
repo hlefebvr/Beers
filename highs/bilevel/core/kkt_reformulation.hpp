@@ -193,6 +193,13 @@ namespace highs::bilevel
         // commit above may already be stronger on a given column.
         // HBS_LAMBDA_DERIVED=0 disables.
         derive_and_apply_lambda_bounds();
+        // C1.d commit: zero the mu of follower ubs already implied by a
+        // singleton LL row, so add_complementarity_pairs' "ub <= 1e-8" guard
+        // skips their pairs.  Deliberately LAST of the dual-bound mutations --
+        // it needs every lambda pin (dead rows, lambda_fbbt_commit, the closed
+        // form above) to be final, because a witness whose lambda is pinned to
+        // 0 can no longer absorb mu.  (rationale: ll_presolve.hpp C1.d)
+        ll_presolve_.apply_dominated(model_, data_, first_dual_var_idx_);
         // HBS_SD_EXACT (default on, strict certificate gate): when the
         // STRUCTURE certifies the linking leader vars are implied binary,
         // add the exact SD row, re-declare the linking vars (only) as
