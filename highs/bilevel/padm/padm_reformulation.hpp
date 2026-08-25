@@ -279,6 +279,77 @@ namespace highs::bilevel
       }
 
       /**
+       *  @brief  Adopt the host KKT model's DUAL COLUMN BOUNDS.
+       *
+       *  `lb`/`ub` are the host's bounds for its dual block, in this model's
+       *  own column order: build_2nd() calls dual_lower_level_native at
+       *  offset 0 and the KKT model's dual block is built by the SAME
+       *  builder from the SAME InstanceData, so entry k describes this
+       *  model's column k over [0, lb.size()).  Extra 2nd-model columns
+       *  beyond that (the Gl mus) are left alone.
+       *
+       *  WHY.  The host commits a whole family of dual-column facts that
+       *  this model, built free-ranged, knows nothing about:
+       *    * LL presolve's dual-side ZERO PINS -- dead rows, released
+       *      bounds, duality-fixed opposite sides, elastic lambda 0-pins,
+       *      C1.d dominated ubs (LLPresolve::apply_dual_side/apply_dominated);
+       *    * FINITE upper bounds -- the C3 stationarity FBBT commit
+       *      (lambda_fbbt_commit), the closed-form singleton bounds
+       *      (derive_and_apply_lambda_bounds), the SD-exact/capacity-bound
+       *      M_v column bounds, the optional Slater bounds.
+       *  Each of them says the host keeps ONE dual representative and drops
+       *  the others.  Left free, the alternation converges to whichever
+       *  representative its own LP lands on, and a candidate carrying a
+       *  discarded one is thrown out wholesale at the user-solution gate on
+       *  a dual bound violation -- or has to be rebuilt by an auxiliary
+       *  repair LP, which is not always even available.  Adopting the host's
+       *  bounds makes the unreachable multipliers structurally unreachable
+       *  HERE, so PADM reproduces the host's representative directly.
+       *
+       *  TIGHTEN-ONLY, deliberately.  Both blocks start from identical
+       *  builder bounds and the host only ever tightens, so intersecting is
+       *  the same thing as copying -- but stated as an intersection it can
+       *  never LOOSEN a bound, in particular it can never clamp a free
+       *  ('='-row) lambda whose lb the host leaves at -inf.
+       *
+       *  SOUNDNESS SCOPE -- read before reusing this anywhere else.  Not all
+       *  of the adopted bounds are globally valid: the capacity/SD-exact M_v
+       *  is derived from an incumbent, so it RETAINS AN OPTIMUM rather than
+       *  every KKT point.  That is fine here and only here, because PADM's
+       *  output is never trusted: it is a CANDIDATE that addIncumbent
+       *  re-certifies against the real model.  Do not reuse this copy for
+       *  anything that needs the duals to be valid at every KKT point.
+       *
+       *  Must be called after build_models(); returns the number of columns
+       *  actually tightened.
+       */
+      Count
+      restrict_dual_columns(const RealVector& lb, const RealVector& ub)
+      {
+	require(models_built_);
+	require(lb.size() == ub.size());
+	const Index n_cols = ::highs::bilevel::util::hgs_num_vars(model_2nd_);
+	const Index n = std::min(Index(lb.size()), n_cols);
+	Count n_tightened = Count(0);
+	for (Index k = Index(0); k < n; ++k)
+	  {
+	    bool changed = false;
+	    if (lb[k] > ::highs::bilevel::util::hgs_lb(model_2nd_, k))
+	      {
+		::highs::bilevel::util::hgs_lb(model_2nd_, k, lb[k]);
+		changed = true;
+	      }
+	    if (ub[k] < ::highs::bilevel::util::hgs_ub(model_2nd_, k))
+	      {
+		::highs::bilevel::util::hgs_ub(model_2nd_, k, ub[k]);
+		changed = true;
+	      }
+	    if (changed) ++n_tightened;
+	  }
+	return n_tightened;
+      }
+
+      /**
        *  @brief  Seed the 1st-block (primal) solution for a warm start.
        *
        *  Mirror of seed_2nd_solution(): solution_1st() returns these values

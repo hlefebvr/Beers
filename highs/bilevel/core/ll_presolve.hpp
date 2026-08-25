@@ -149,6 +149,7 @@ namespace highs::bilevel
         flipped_row_.assign(n_ll_rows, 0);
         dom_ub_row_.assign(n_vars, Index(-1));
         dom_ub_pinned_.assign(n_vars, 0);
+        pinned_dual_ids_.clear();
         if (!enabled_) return;
 
         // Quadratic follower data (Gl) changes both the duality-fixing rule
@@ -209,6 +210,7 @@ namespace highs::bilevel
           if (dead_row_[r])
             {
               ::highs::bilevel::util::hgs_ub(model, first_dual_var_idx + r, 0.0);
+              record_pin(r);
               ++stats_.pairs_removed;  // row pair skipped by the <=1e-8 guard
             }
         // Flipped rows ('=' in data now) already lost their pair: equality
@@ -222,7 +224,10 @@ namespace highs::bilevel
           {
             const Index dual_col = first_dual_var_idx + n_ll_rows + pos;
             if (released_lb_[var_idx] || fixed_side_[var_idx] == 'u')
-              ::highs::bilevel::util::hgs_ub(model, dual_col, 0.0);
+              {
+                ::highs::bilevel::util::hgs_ub(model, dual_col, 0.0);
+                record_pin(dual_col - first_dual_var_idx);
+              }
             // lb pair removed for: release / ub-fix (mu_lb zeroed above) or
             // lb-fix (primal-side carrier fixed to 0).
             if (released_lb_[var_idx] || fixed_side_[var_idx] != 0)
@@ -237,7 +242,10 @@ namespace highs::bilevel
             // NB C1.d does NOT commit here -- see apply_dominated(), which
             // runs after every lambda-pinning mechanism.
             if (released_ub_[var_idx] || fixed_side_[var_idx] == 'l')
-              ::highs::bilevel::util::hgs_ub(model, dual_col, 0.0);
+              {
+                ::highs::bilevel::util::hgs_ub(model, dual_col, 0.0);
+                record_pin(dual_col - first_dual_var_idx);
+              }
             if (released_ub_[var_idx] || fixed_side_[var_idx] != 0)
               ++stats_.pairs_removed;
             ++pos;
@@ -287,6 +295,7 @@ namespace highs::bilevel
                 continue;
               }
             ::highs::bilevel::util::hgs_ub(model, dual_col, 0.0);
+            record_pin(dual_col - first_dual_var_idx);
             if (var_idx < (Index)dom_ub_pinned_.size())
               dom_ub_pinned_[var_idx] = 1;
             ++stats_.pairs_removed;
@@ -414,6 +423,31 @@ namespace highs::bilevel
       {
         return var_idx >= 0 && var_idx < (Index)dom_ub_pinned_.size() &&
                dom_ub_pinned_[var_idx] != 0;
+      }
+
+      // --------------------------------------------------------------------
+      // The dual-side COMMIT record.  LOCAL dual ids (offsets from
+      // first_dual_var_idx into the [lambda | mu_lb | mu_ub] block) whose
+      // upper bound apply_dual_side()/apply_dominated() actually wrote to 0
+      // in the KKT model -- dead rows, released bounds, duality-fixed
+      // opposite sides, elastic 0-pins and C1.d dominated ubs, in the order
+      // they were committed.
+      //
+      // The record exists so a SECOND model over the same dual block (PADM's
+      // 2nd block: ModelBuilder::dual_lower_level_native at offset 0) can be
+      // given the IDENTICAL pins without re-running the appliers.  Re-running
+      // them would double-count stats_ and re-decide the C1.d skips against
+      // the other model's bounds, which is exactly the disagreement the
+      // record removes: a heuristic that hands back a dual violating a pin
+      // the KKT model committed has its whole candidate rejected at the
+      // user-solution gate.  (see PadmReformulation::pin_dual_columns)
+      // --------------------------------------------------------------------
+      // Replaying the record writes column bounds only -- no statistics, no
+      // C1.d re-decision -- so it is safe for any number of models in any
+      // order relative to the appliers.
+      const std::vector<Index>& pinned_dual_ids() const
+      {
+        return pinned_dual_ids_;
       }
 
       const LL_Presolve_Stats& stats() const { return stats_; }
@@ -1139,9 +1173,18 @@ namespace highs::bilevel
       // C1.d: per-variable (GLOBAL index) flag, set by apply_dominated() only
       // for the mu columns it actually pinned to 0 (see dominated_ub_pinned)
       std::vector<char>  dom_ub_pinned_;
+      // Every dual column the appliers committed to ub 0, as a LOCAL dual id
+      // (see pinned_dual_ids()).  Appended at the write site so the record
+      // can never drift from what the model actually carries.
+      std::vector<Index> pinned_dual_ids_;
       // a dual column ub at or below this counts as pinned to zero -- matches
       // add_complementarity_pairs' own "ub <= 1e-8" pair-skipping guard
       static constexpr double kZeroDualUb = 1e-8;
+
+      void record_pin(Index local_dual_id)
+      {
+        pinned_dual_ids_.push_back(local_dual_id);
+      }
 
       // cached structure
       std::vector<Real>               dl_;
