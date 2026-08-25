@@ -591,6 +591,25 @@ bool HighsLambdaCleanup::repairAtFixedPrimal(
   Highs& lp = *worker.lp;
   ++repair_attempts_;
 
+  // buildWorkerLp's 10000-iteration cap is sized for run(): per-NODE cleanup
+  // where the LP is WARM-STARTED and only costs and bounds move between calls.
+  // This caller's FIRST solve is COLD, on an LP whose float set is seeded from
+  // every complementarity pair -- ~90k columns on the larger KKT models, plus
+  // the elastic slacks -- where 10000 iterations returns kUnknown ("no
+  // verdict") instead of a verdict we can act on.  That is what made the
+  // repair unavailable on sing44_0_100 (89373 pairs) while succeeding on
+  // atlanta-ip_0_100 (60439).  Scale the cap with the LP, floored at the
+  // original value.  HBS_USERSOL_REPAIR_ITERS overrides; 0 = unlimited.
+  {
+    static const HighsInt cap_env = [] {
+      const char* e = std::getenv("HBS_USERSOL_REPAIR_ITERS");
+      return e ? (HighsInt)std::atoi(e) : (HighsInt)-1;
+    }();
+    HighsInt cap = cap_env;
+    if (cap < 0) cap = std::max((HighsInt)10000, (HighsInt)(20 * n));
+    lp.setOptionValue("simplex_iteration_limit", cap == 0 ? kHighsIInf : cap);
+  }
+
   // Float bounds come from the MODEL, which already carries every dual-side
   // presolve pin (a pinned column arrives as [0, 0]).  Deliberately NOT from
   // a HighsDomain: worker domains carry node-local and cutoff-conditional
