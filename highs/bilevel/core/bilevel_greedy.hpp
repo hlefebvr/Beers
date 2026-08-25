@@ -61,10 +61,25 @@ namespace highs::bilevel
         using Count    = int;
         using IntValue = int;
 
+        // `dom_ub_released`: GLOBAL indices of the follower columns whose
+        // EXPLICIT upper bound LL presolve rule C1.d dominated and whose mu
+        // column the KKT model therefore pinned to 0.  build_follower() opens
+        // those bounds to +inf in its private LP; see the note there.  Pass
+        // empty to keep the KKT model's column bounds verbatim.
         BilevelGreedy(const Highs& src,
-                       const TInstanceData& data)
+                       const TInstanceData& data,
+                       const std::vector<Index>& dom_ub_released
+                         = std::vector<Index>())
           : data_(data)
         {
+          if (::highs::bilevel::util::hbs_env_on("HBS_GREEDY_DOMBOUND_RELEASE",
+                                                 true))
+            {
+              release_ub_.assign(data_.num_primal_vars, 0);
+              for (Index v : dom_ub_released)
+                if (v >= 0 && v < Index(release_ub_.size()))
+                  release_ub_[v] = 1;
+            }
           ok_ = detect(src);
           if (ok_)
             build_follower(src);
@@ -455,8 +470,46 @@ namespace highs::bilevel
             if (data_.dl.index(p) < data_.num_primal_vars)
               obj[data_.dl.index(p)] = -data_.dl.value(p);
 
+          // C1.d dual-representative alignment (gate HBS_GREEDY_DOMBOUND_RELEASE,
+          // default on).  LL presolve rule C1.d keeps the PRIMAL upper bound of
+          // a dominated follower variable but pins its mu column to 0 in the KKT
+          // model, because a singleton LL row already implies that bound over
+          // the whole leader box.  Soundness there is a DUAL SHIFT: whenever the
+          // bound is active the witness row r is tight, so
+          // lambda_r' = lambda_r + mu_j/|a|, mu_j' = 0 is an equally optimal
+          // dual.  The model keeps that representative and discards the others.
+          //
+          // This LP is greedy's own, and HiGHS is free to pick ANY of the
+          // representatives off it -- typically the one with mu_j > 0, which
+          // the KKT model no longer has a column for.  Injecting such a
+          // candidate then fails the user-solution gate on a dual bound
+          // violation and the whole point (often the optimum) is thrown away or
+          // has to be rebuilt by an auxiliary repair LP.
+          //
+          // Opening the dominated bound to +inf HERE makes the forbidden
+          // multiplier structurally unreachable, so greedy reproduces the
+          // model's representative directly.  It cannot change what this LP
+          // computes: the witness row is added below with all the other LL rows
+          // and solve_follower() fixes every leader column inside the box the
+          // certificate was proved over, so y_j <= ub_j still holds at every
+          // feasible point and the optimal VALUE is untouched -- only the dual
+          // choice moves.  Scoped to this LP on purpose: data_/model_ keep the
+          // finite bound for propagation, McCormick corners and OBBT.
+          const Real hgs_inf = ::highs::bilevel::util::hgs_infinity();
           for (Index v = 0; v < data_.num_primal_vars; ++v)
-            ::highs::bilevel::util::hgs_add_var(*foll_, ::highs::bilevel::util::hgs_lb(src, v), ::highs::bilevel::util::hgs_ub(src, v), obj[v], ::highs::bilevel::util::hgs_continuous());
+            {
+              Real vub = ::highs::bilevel::util::hgs_ub(src, v);
+              if (v < Index(release_ub_.size()) && release_ub_[v])
+                {
+                  vub = hgs_inf;
+                  ++n_released_;
+                }
+              ::highs::bilevel::util::hgs_add_var(*foll_, ::highs::bilevel::util::hgs_lb(src, v), vub, obj[v], ::highs::bilevel::util::hgs_continuous());
+            }
+          if (n_released_ > 0 &&
+              ::highs::bilevel::util::hbs_env_on("HBS_GREEDY_DEBUG", false))
+            std::cout << "[greedy-dbg] C1.d released " << n_released_
+                      << " dominated follower ub(s) in the private LP\n";
           ::highs::bilevel::util::hgs_update(*foll_);
 
           const Index ul_rows = data_.ul_num_primal_constraints;
@@ -768,6 +821,9 @@ namespace highs::bilevel
         std::vector<bool>  is_integer_;         // per UL column (declared)
         std::vector<Real>  lb_, ub_;           // UL column bounds
         std::unique_ptr<Highs> foll_;
+        /// per GLOBAL column: C1.d-dominated ub, opened to +inf in foll_ only
+        std::vector<char>  release_ub_;
+        Count              n_released_ = Count(0);
         std::vector<ULRow> ul_rows_;
         std::vector<Real> ul_obj_;
 

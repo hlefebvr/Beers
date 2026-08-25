@@ -148,6 +148,7 @@ namespace highs::bilevel
         dead_row_.assign(n_ll_rows, 0);
         flipped_row_.assign(n_ll_rows, 0);
         dom_ub_row_.assign(n_vars, Index(-1));
+        dom_ub_pinned_.assign(n_vars, 0);
         if (!enabled_) return;
 
         // Quadratic follower data (Gl) changes both the duality-fixing rule
@@ -286,6 +287,8 @@ namespace highs::bilevel
                 continue;
               }
             ::highs::bilevel::util::hgs_ub(model, dual_col, 0.0);
+            if (var_idx < (Index)dom_ub_pinned_.size())
+              dom_ub_pinned_[var_idx] = 1;
             ++stats_.pairs_removed;
           }
         stats_.secs += std::chrono::duration<double>(
@@ -393,6 +396,24 @@ namespace highs::bilevel
       {
         return var_idx >= 0 && var_idx < (Index)fixed_side_.size() &&
                fixed_side_[var_idx] == 'u';
+      }
+
+      // --------------------------------------------------------------------
+      // C1.d query.  True when apply_dominated() actually COMMITTED mu_j := 0
+      // for follower variable `var_idx` (GLOBAL index) -- i.e. the KKT model
+      // no longer owns a multiplier for that upper bound and has adopted the
+      // shifted dual representative (lambda_witness += mu_j/a) instead.
+      //
+      // NOT the same as "dom_ub_row_[j] >= 0": apply_dominated skips a
+      // variable whose witness lambda was pinned to 0 in the meantime, and
+      // for those the KKT model DOES still carry mu_j.  Any consumer that
+      // wants to reproduce the model's dual choice must key off the commit,
+      // not off the detection (see BilevelGreedy::build_follower).
+      // --------------------------------------------------------------------
+      bool dominated_ub_pinned(Index var_idx) const
+      {
+        return var_idx >= 0 && var_idx < (Index)dom_ub_pinned_.size() &&
+               dom_ub_pinned_[var_idx] != 0;
       }
 
       const LL_Presolve_Stats& stats() const { return stats_; }
@@ -1115,6 +1136,9 @@ namespace highs::bilevel
       // C1.d: per-variable (GLOBAL index) witness LL row (LOCAL index) whose
       // singleton bound dominates the explicit ub, or -1
       std::vector<Index> dom_ub_row_;
+      // C1.d: per-variable (GLOBAL index) flag, set by apply_dominated() only
+      // for the mu columns it actually pinned to 0 (see dominated_ub_pinned)
+      std::vector<char>  dom_ub_pinned_;
       // a dual column ub at or below this counts as pinned to zero -- matches
       // add_complementarity_pairs' own "ub <= 1e-8" pair-skipping guard
       static constexpr double kZeroDualUb = 1e-8;

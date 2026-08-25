@@ -1348,7 +1348,17 @@ namespace highs::bilevel
 
         if (greedy_enabled_)
           {
-            greedy_.reset(new GreedyHeuristic(model_, data_));
+            // Hand greedy the C1.d commits so its private follower LP can
+            // reproduce the KKT model's dual representative instead of an
+            // equivalent one the model has no column for (see
+            // BilevelGreedy::build_follower).  Keyed off the actual COMMIT,
+            // not off the detection: a variable apply_dominated() skipped
+            // still owns its mu here.
+            std::vector<Index> dom_ub_released;
+            for (Index v : data_.ll_var_with_ub_idxs)
+              if (ll_presolve_.dominated_ub_pinned(v))
+                dom_ub_released.push_back(v);
+            greedy_.reset(new GreedyHeuristic(model_, data_, dom_ub_released));
             if (!greedy_->ok())
               {
                 std::cout << "[greedy-root] no lower level detected; "
