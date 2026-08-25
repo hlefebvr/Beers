@@ -45,6 +45,7 @@
 #include <bilevel/data/pbc.hpp>
 #include <bilevel/data/instance_data.hpp>
 #include <bilevel/data/instance_loader.hpp>
+#include <bilevel/data/ll_row_view.hpp>
 #include <bilevel/data/model_builder.hpp>
 #include <bilevel/data/model_sanity_checker.hpp>
 #include <bilevel/data/solution_handler.hpp>
@@ -200,6 +201,10 @@ namespace highs::bilevel
         // form above) to be final, because a witness whose lambda is pinned to
         // 0 can no longer absorb mu.  (rationale: ll_presolve.hpp C1.d)
         ll_presolve_.apply_dominated(model_, data_, first_dual_var_idx_);
+        // Audit only, off by default and OUTSIDE apply_dominated's loop:
+        // HBS_C1D_ABSORB_STATS=1 reports whether any C1.d pin sits on a
+        // witness lambda whose committed ub is only REPRESENTATIVE-valid.
+        if (std::getenv("HBS_C1D_ABSORB_STATS")) report_c1d_absorption();
         // HBS_SD_EXACT (default on, strict certificate gate): when the
         // STRUCTURE certifies the linking leader vars are implied binary,
         // add the exact SD row, re-declare the linking vars (only) as
@@ -298,6 +303,12 @@ namespace highs::bilevel
           }
         if (applied > 0) ::highs::bilevel::util::hgs_update(model_);
         lambda_derived_count_ = res.derived;
+        // Kept for the C1.d absorption audit only (HBS_C1D_ABSORB_STATS):
+        // this is the one PRE-C1.d lambda-ub source that is
+        // representative-valid ("SOME optimal dual satisfies it") rather than
+        // globally valid, so it is the only one whose room C1.d's dual shift
+        // could in principle exhaust.  See report_c1d_absorption().
+        closed_form_bound_ = res.bound;
         if (res.derived > 0 || applied > 0)
           std::cout << "[lambda-derived] coupled rows " << res.coupled_rows
                     << ", singleton " << res.singleton_rows
@@ -305,6 +316,114 @@ namespace highs::bilevel
                     << ", tightened " << (int) applied
                     << (applied > 0 ? " (smallest bound " + std::to_string(tightest) + ")" : "")
                     << "\n";
+      }
+
+      // ---------------------------------------------------------------------
+      // C1.d ABSORPTION AUDIT (HBS_C1D_ABSORB_STATS=1; off by default, and
+      // deliberately a separate sweep rather than a test inside
+      // apply_dominated's per-bound loop).
+      //
+      // C1.d pins mu_j := 0 and relies on the shifted dual
+      // lambda_r' = lambda_r + mu_j/a being REPRESENTABLE.  apply_dominated
+      // only checks that the witness lambda is not pinned to 0; it does not
+      // check that a finite committed ub M_r leaves room for the shift.  That
+      // check is unnecessary for every GLOBALLY VALID M_r (a bound that holds
+      // at every KKT dual holds at the shifted one, which is itself a KKT
+      // dual), so the audit only counts the pins whose witness ub is
+      // REPRESENTATIVE-valid -- i.e. supplied by the closed form
+      // (lambda_bound_derivation.hpp, "SOME optimal dual satisfies it") and
+      // not undercut by a globally valid source.  For those it also counts
+      // the two configurations in which the composition proof fails:
+      // lb_j == ub_j (both bound duals may be positive at once, so the
+      // absorption bound picks up a mu_lb_j term) and a follower column
+      // touched by an LL EQUALITY row (free dual, so the sign argument the
+      // closed form's forcing step needs is lost as well).
+      // ---------------------------------------------------------------------
+      void
+      report_c1d_absorption()
+      {
+        const Real  inf  = ::highs::bilevel::util::hgs_infinity();
+        const Index n_ll = data_.ll_num_primal_constraints;
+        const Index ul   = data_.ul_num_primal_constraints;
+        const Index n_pv = data_.num_primal_vars;
+        const ::highs::bilevel::util::LLRowView view =
+          ::highs::bilevel::util::build_ll_row_view(data_);
+
+        // in_eq_row[j] = 1: some LL '=' row touches j and that row was '=' in
+        // the INSTANCE (genuinely free dual).  = 2: only presolve-FLIPPED '='
+        // rows touch j, which still admit their original lambda >= 0
+        // representative, so the sign argument survives.
+        std::vector<char> in_eq_row(n_pv > 0 ? n_pv : 0, 0);
+        for (Index r = 0; r < n_ll; ++r)
+          if (data_.constraint_sense[ul + r] ==
+              ::highs::bilevel::util::hgs_equal())
+            {
+              const char mark = ll_presolve_.row_sense_flipped(r) ? 2 : 1;
+              for (const auto& e : view.D[r])
+                if (e.first >= 0 && e.first < n_pv &&
+                    in_eq_row[e.first] != 1)
+                  in_eq_row[e.first] = mark;
+            }
+
+        Count pins = 0, wit_finite = 0, wit_cf = 0;
+        Count hole_fixed = 0, hole_freedual = 0, soft_freedual = 0;
+        Real  min_headroom = inf;   // min over risky pins of (M_r - lambda-free)
+        for (Index j : data_.ll_var_with_ub_idxs)
+          {
+            if (!ll_presolve_.dominated_ub_pinned(j)) continue;
+            ++pins;
+            const Index r = ll_presolve_.dominated_ub_row(j);
+            if (r < 0 || r >= n_ll) continue;
+            const Real wub =
+              ::highs::bilevel::util::hgs_ub(model_, first_dual_var_idx_ + r);
+            if (!(wub < inf)) continue;      // no finite ub: unlimited room
+            ++wit_finite;
+            const double cf = (r < (Index) closed_form_bound_.size())
+                                ? closed_form_bound_[r] : -1.0;
+            // A committed ub STRICTLY below the closed-form value came from a
+            // globally valid source (dual zeroing / C3 FBBT), and a globally
+            // valid bound cannot be broken by the shift.
+            if (!(cf >= 0.0 && wub >= Real(cf) * Real(1.0 - 1e-9))) continue;
+            ++wit_cf;
+            min_headroom = std::min(min_headroom, wub);
+            const Real lbj = data_.primal_vars.lb(j);
+            const Real ubj = data_.primal_vars.ub(j);
+            if (ubj - lbj <= Real(1e-9)) ++hole_fixed;
+            if (j >= 0 && j < n_pv)
+              {
+                if (in_eq_row[j] == 1) ++hole_freedual;
+                else if (in_eq_row[j] == 2) ++soft_freedual;
+              }
+          }
+
+        // The closed form's OWN exposure to the same free-dual configuration,
+        // independent of C1.d: a derived row whose follower column is touched
+        // by a genuine '=' LL row has no sign argument for the forcing step.
+        Count cf_rows = 0, cf_freedual = 0;
+        for (Index r = 0; r < (Index) closed_form_bound_.size() && r < n_ll; ++r)
+          {
+            if (!(closed_form_bound_[r] >= 0.0)) continue;
+            ++cf_rows;
+            for (const auto& e : view.D[r])
+              if (e.first >= 0 && e.first < n_pv && in_eq_row[e.first] == 1)
+                { ++cf_freedual; break; }
+          }
+        std::cout << "[c1d-absorb] closed-form rows " << cf_rows
+                  << ", of those on a genuine-'=' column " << cf_freedual
+                  << "\n";
+
+        std::cout << "[c1d-absorb] pins " << pins
+                  << ", witness ub finite " << wit_finite
+                  << ", of those closed-form-bound (representative-valid) "
+                  << wit_cf;
+        if (wit_cf > 0)
+          std::cout << " [smallest M_r " << min_headroom << "]";
+        std::cout << ", proof holes: lb==ub " << hole_fixed
+                  << ", free-dual column " << hole_freedual
+                  << " (flipped-only " << soft_freedual << ")\n";
+        if (hole_fixed > 0 || hole_freedual > 0)
+          std::cout << "[c1d-absorb] WARNING: C1.d pin on a representative-"
+                       "valid witness bound outside the proof's guards\n";
       }
 
       // ---------------------------------------------------------------------
@@ -4150,6 +4269,8 @@ namespace highs::bilevel
 
       Count lambda_obbt_skipped_ = 0;          // max-lambda LPs avoided
       Count lambda_derived_count_ = 0;         // rows with a closed-form ub
+      // Per LL row: the ClosedFormLambdaProvider bound, or -1.  Audit only.
+      std::vector<double> closed_form_bound_;
       // The single place that answers "tightest certified ub on lambda_r"
       // (lambda_bound_oracle.hpp).  Sources register as they certify.
       core::LambdaBoundOracle lambda_oracle_;
