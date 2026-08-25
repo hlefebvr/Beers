@@ -426,6 +426,26 @@ namespace highs::bilevel
       }
 
       // --------------------------------------------------------------------
+      // True when LL row `r` (LOCAL) carries '=' in data ONLY because C1.b's
+      // forced-row rule or C1.c's positive lambda pin flipped it.
+      //
+      // The distinction is load-bearing for any argument that needs
+      // lambda_r >= 0: the KKT model gives every '=' row a FREE dual column,
+      // but a flipped row still admits its original sign-constrained dual --
+      // C1.b's flip certificate requires act_lo >= b (dust-only margin), so
+      // the '<=' and '=' follower feasible sets coincide and every KKT dual
+      // of the '<=' model is one of the flipped model; and C1.c's flip
+      // re-verifies its pin with ALL candidate lambdas relaxed to free, so in
+      // the flipped model lambda_r is forced >= the pin value > 0 anyway.  A
+      // row that was '=' in the INSTANCE has no such fallback.
+      // (consumer: lambda_bounds::derive()'s free-dual guard)
+      // --------------------------------------------------------------------
+      bool row_sense_flipped(Index r) const
+      {
+        return r >= 0 && r < (Index)flipped_row_.size() && flipped_row_[r] != 0;
+      }
+
+      // --------------------------------------------------------------------
       // The dual-side COMMIT record.  LOCAL dual ids (offsets from
       // first_dual_var_idx into the [lambda | mu_lb | mu_ub] block) whose
       // upper bound apply_dual_side()/apply_dominated() actually wrote to 0

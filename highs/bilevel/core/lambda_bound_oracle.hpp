@@ -43,9 +43,13 @@ namespace highs::bilevel
     class ClosedFormLambdaProvider : public DualBoundProvider
     {
     public:
+      // `presolve_flipped` (per LOCAL LL row, optional) lets the derivation
+      // tell an ORIGINAL equality from one LL presolve flipped -- only the
+      // former has a genuinely free dual.  See lambda_bounds::derive().
       explicit ClosedFormLambdaProvider(
-          const lambda_bounds::InstanceData& data)
-        : res_(lambda_bounds::derive(data))
+          const lambda_bounds::InstanceData& data,
+          const std::vector<char>* presolve_flipped = nullptr)
+        : res_(lambda_bounds::derive(data, presolve_flipped))
       {}
 
       bool certified() const override { return res_.derived > 0; }
