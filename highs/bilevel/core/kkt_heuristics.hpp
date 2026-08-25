@@ -135,6 +135,68 @@ namespace highs::bilevel
           p.impose_integrality(cols);
       }
 
+      // Hand PADM's 2nd block the KKT model's DUAL COLUMN BOUNDS.
+      //
+      // PADM's 2nd block IS the lower-level dual block -- same ModelBuilder,
+      // same InstanceData, offset 0 -- but it is built free-ranged, so it
+      // knows none of the dual-column facts model_ has committed by the time
+      // the heuristics run:
+      //   * LL presolve's dual-side ZERO PINS (apply_dual_side: dead rows,
+      //     released bounds, duality-fixed opposite sides, elastic lambda
+      //     0-pins; apply_dominated: C1.d dominated ubs), and
+      //   * FINITE upper bounds -- lambda_fbbt_commit's C3 stationarity
+      //     FBBT, derive_and_apply_lambda_bounds' closed form,
+      //     add_exact_sd_row's oracle/capacity M_v column bound, and
+      //     compute_slater_dual_bounds under HBS_SLATER=apply.
+      // Each says the model keeps ONE dual representative; a PADM candidate
+      // carrying a discarded one is rejected at the user-solution gate on a
+      // dual bound violation.  The repair LP can sometimes rebuild it, but
+      // not always (its closure guard refuses on some models), and it is not
+      // free either.
+      //
+      // WHOLESALE COPY rather than replaying the presolve appliers: the
+      // appliers have side effects (they would double-count the presolve
+      // statistics and re-decide the C1.d skips against the other model's
+      // bounds, i.e. reintroduce the disagreement), and they cover only the
+      // zero pins.  Reading the finished column bounds off model_ subsumes
+      // every source above and picks up future ones for free.
+      //
+      // ORDERING: every one of those mechanisms runs inside build_model() or
+      // the solver's setup phases, all of which complete before Highs::run()
+      // and therefore before this callback-driven code builds any PADM
+      // instance.  The bounds read here are final.
+      //
+      // SOUNDNESS SCOPE: some adopted bounds (the capacity/SD-exact M_v) are
+      // optimality-valid, not globally valid -- they retain an optimum, not
+      // every KKT point.  That is fine here because PADM's output is only
+      // ever a CANDIDATE which addIncumbent re-certifies; see the fuller
+      // note on PadmReformulation::restrict_dual_columns.
+      //
+      // Gate HBS_PADM_DUAL_BOUNDS, default on.
+      void
+      apply_padm_dual_bounds(PadmProblem& p) const
+      {
+        if (!::highs::bilevel::util::hbs_env_on("HBS_PADM_DUAL_BOUNDS", true))
+          return;
+        const Index n_duals = r_.data_.ll_num_primal_constraints
+          + r_.data_.ll_num_var_with_lb + r_.data_.ll_num_var_with_ub;
+        RealVector lb(n_duals), ub(n_duals);
+        for (Index k = 0; k < n_duals; ++k)
+          {
+            const Index col = r_.first_dual_var_idx_ + k;
+            lb[k] = ::highs::bilevel::util::hgs_lb(r_.model_, col);
+            ub[k] = ::highs::bilevel::util::hgs_ub(r_.model_, col);
+          }
+        const Count n = p.restrict_dual_columns(lb, ub);
+        // stderr: the root heuristics build their PADM instances inside a
+        // CoutSilencer, which would swallow a std::cout line here.
+        if (n > 0 && ::highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG", false))
+          std::cerr << "[padm-dbg] adopted " << n << " of " << n_duals
+                    << " KKT dual column bound(s) in the 2nd block ("
+                    << r_.ll_presolve_.pinned_dual_ids().size()
+                    << " of them LL-presolve zero pins)\n";
+      }
+
       void
       ensure_padm_problem()
       {
@@ -146,6 +208,7 @@ namespace highs::bilevel
                                          r_.padm_opts_.verbose);
         r_.padm_problem_->build_models();
         apply_padm_integrality(*r_.padm_problem_);
+        apply_padm_dual_bounds(*r_.padm_problem_);
       }
 
       // Build N distinct PADM problems for the root portfolio (cached). Each
@@ -163,6 +226,7 @@ namespace highs::bilevel
             p->configure_models(IntValue(1), false);
             p->build_models();
             apply_padm_integrality(*p);
+            apply_padm_dual_bounds(*p);
             r_.padm_portfolio_problems_.push_back(std::move(p));
           }
       }
@@ -1577,6 +1641,7 @@ namespace highs::bilevel
                                              r_.padm_opts_.verbose);
                     fresh->build_models();
                     apply_padm_integrality(*fresh);
+                    apply_padm_dual_bounds(*fresh);
                     // the rebuild drops the greedy-first cut with the old
                     // instance; re-arm it or the rescue searches the uncut
                     // HPR and can only re-find the seeded point
@@ -1902,6 +1967,42 @@ namespace highs::bilevel
           }
 
         RealVector sol = assemble_kkt_solution(xy, duals);
+
+        // Diagnostic (HBS_PADM_DEBUG): how far the candidate's DUAL block
+        // falls outside the KKT model's dual column bounds.  A nonzero count
+        // here is the user-solution gate's "bound = ..." violation before it
+        // happens, attributed to PADM -- the measurement that says whether
+        // apply_padm_dual_bounds is doing anything on this instance.
+        if (::highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG", false))
+          {
+            const Index n_duals = r_.data_.ll_num_primal_constraints
+              + r_.data_.ll_num_var_with_lb + r_.data_.ll_num_var_with_ub;
+            // split the misses by cause: a column LL presolve PINNED to 0 vs
+            // any other dual-block tightening (C3 FBBT ubs, the closed form,
+            // the SD-exact/capacity M_v, Slater).  Both are adopted by
+            // apply_padm_dual_bounds; the split says which source was biting.
+            std::vector<char> is_pin(n_duals, 0);
+            for (Index k : r_.ll_presolve_.pinned_dual_ids())
+              if (k >= 0 && k < n_duals) is_pin[k] = 1;
+            Index n_viol = Index(0), n_viol_pin = Index(0);
+            Real  max_viol = Real(0);
+            for (Index k = 0; k < n_duals; ++k)
+              {
+                const Index col = r_.first_dual_var_idx_ + k;
+                const Real v = std::max(
+                  ::highs::bilevel::util::hgs_lb(r_.model_, col) - sol[col],
+                  sol[col] - ::highs::bilevel::util::hgs_ub(r_.model_, col));
+                if (v > Real(1e-9))
+                  {
+                    ++n_viol;
+                    if (is_pin[k]) ++n_viol_pin;
+                    max_viol = std::max(max_viol, v);
+                  }
+              }
+            std::cout << tag << " dual-bound check: " << n_viol
+                      << " column(s) out of bounds (" << n_viol_pin
+                      << " LL-presolve pins), max " << max_viol << "\n";
+          }
 
         // The lin_sd VI row (-R) absorbs the strong-duality error of the
         // point: with the z auxiliaries at their exact products the row

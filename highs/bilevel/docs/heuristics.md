@@ -176,6 +176,71 @@ FJ was dry or negative on every one of 11 instances tried, spanning interKP/inte
 
 User decision 2026-08-04: a heuristic exists to produce FEASIBLE points, and implied binarity of the leader BUDGET polytope does not survive into PADM's 1st-block polytope (the HPR couples x to the follower rows, plus objective cuts / trust regions cut it further), so explicit integrality is the only mechanism that delivers integer-feasible linking vars -- at the price of a small MIP per 1st-block solve, warm-seeded with the previous iterate (see impose_integrality).
 
+## PADM's 2nd block adopts the KKT model's dual column bounds (2026-08-25) (from kkt_heuristics.hpp, apply_padm_dual_bounds)
+
+PADM's 2nd block IS the lower-level dual block -- `dual_lower_level_native`,
+same `InstanceData`, offset 0 -- but it is built FREE-RANGED, while `model_`
+carries a whole family of committed dual-column facts by the time the
+heuristics run:
+
+* LL presolve's dual-side ZERO PINS: dead rows, released bounds,
+  duality-fixed opposite sides, elastic lambda 0-pins (`apply_dual_side`) and
+  C1.d dominated ubs (`apply_dominated`);
+* FINITE upper bounds: `lambda_fbbt_commit` (C3 stationarity FBBT),
+  `derive_and_apply_lambda_bounds` (closed form), `add_exact_sd_row`'s
+  oracle/capacity `M_v` column bound, `compute_slater_dual_bounds` under
+  `HBS_SLATER=apply`.
+
+Each says the model keeps ONE dual representative and drops the others. Left
+free, the alternation converges to whichever one its own LP lands on, and the
+candidate is then rejected at the user-solution gate on a dual bound
+violation. `repairAtFixedPrimal` can often rebuild it, but not always -- its
+closure guard refuses on some models -- and it is not free either.
+
+The fix is a WHOLESALE bound copy at PADM-build time, not a replay of the
+presolve appliers. Replaying covers only the zero pins, and the appliers have
+side effects (they double-count the presolve statistics and re-decide the
+C1.d skips against the other model's bounds, i.e. reintroduce the very
+disagreement being closed). Applied as an INTERSECTION so it can never loosen
+a bound -- in particular never clamps an `=`-row lambda the KKT model leaves
+free. Ordering is safe by construction: every source runs in `build_model()`
+or the solver setup phases, all before `Highs::run()`, hence before any PADM
+instance is built in the root callback.
+
+SOUNDNESS SCOPE: the capacity/SD-exact `M_v` is optimality-valid, not
+globally valid -- it retains an optimum, not every KKT point. Acceptable here
+ONLY because PADM's output is a candidate `addIncumbent` re-certifies. Do not
+reuse this copy where the duals must be valid at every KKT point.
+
+Measured (`HBS_DETERMINISTIC=1`, sequential, pinned binary + .so, TL 300):
+
+* `OR30x250-0.25_9.dat-0`: 7 injections carried a pin violation and each one
+  had to be rescued by the repair LP; now 0 violations and `usersol-repair`
+  7 -> 0. Primal 48445.55 -> 48438.70.
+* `OR30x500-0.25_2.dat-50`: 6 -> 0 violations, `usersol-repair` 1 -> 0, same
+  primal.
+* `tree-50_1-5-5_007` -- the case the GENERALIZATION exists for: the miss is
+  a finite `M_v` bound, not a pin (`0 LL-presolve pins`, max 1), and the
+  repair LP is unavailable (`closure guard refused`), so the candidate was
+  discarded outright. Adopting 98 of 336 bounds (49 pins + 49 finite ubs)
+  removes the rejection; P-D integral 0.887 -> 0.883, same optimum, same tree.
+* Root PADM trajectory (`iters`/`penalty_updates`/`improvement_rounds`) is
+  unchanged on every instance measured: the bounds change which dual
+  representative is reached, not how.
+
+Known cost, and the reason this is an empirical question rather than a free
+win: restricting the dual block CAN cost PADM a point. On
+`neos-4722843-widden_50_50` node run 3 used to produce an incumbent of 9997
+and now produces nothing. Net zero there -- that candidate was rejected by
+the gate anyway (`bound = 200`, `no dual completion within the tolerance`) --
+but the mechanism is real.
+
+NOT covered: `cmflsp50-24-8-8_0_100`'s violation is a `[greedy-root]`
+candidate against a finite lambda ub (max 2829.8), i.e. the same bug class on
+the GREEDY side. `HBS_GREEDY_DOMBOUND_RELEASE` releases the C1.d dominated
+ubs in greedy's private follower LP but nothing tells it about the finite
+bounds. Open.
+
 ## Greedy wall cap vs PADM runtime (from kkt_reformulation.hpp, heuristics_callback)
 
 A greedy pass much longer than PADM rarely earns its wall-clock: on eil33, 114 s of greedy produced a point worse than PADM's. Hence the cap at a small multiple of PADM's runtime with cooperative cancel; greedy yields valid intermediate points (each hill-climbing move updates the best-so-far), so a cancel returns a less-refined feasible point, never junk.
