@@ -77,9 +77,13 @@ namespace highs::bilevel
       int    bound_releases_lb   = 0;
       int    bound_releases_ub   = 0;
       int    dominated_ub        = 0;  //< C1.d: ub duplicated by a singleton row
-      int    dominated_restored  = 0;  //< C1.d: pin refused (see the two causes)
+      int    dominated_restored  = 0;  //< C1.d: pin refused (see the causes)
       int    dominated_no_room   = 0;  //< of those: witness ub cannot be shown
                                        //  to absorb (absorption_certified)
+      int    dominated_late_bound = 0; //< of those: a LATER dual-bound writer
+                                       //  can commit an only-representative-
+                                       //  valid witness ub, so C1.d stands down
+                                       //  wholesale (see apply_dominated)
       int    lambda_pinned       = 0;
       int    pairs_removed       = 0;
       int    fbbt_rounds         = 0;
@@ -301,10 +305,51 @@ namespace highs::bilevel
       // (measurements + the closed form's own exposure to the same free-dual
       //  configuration: kkt_reformulation::report_c1d_absorption,
       //  HBS_C1D_ABSORB_STATS=1)
+      //
+      // WHAT MAY STILL RUN AFTER THIS (`witness_ubs_final`).  C1.d is NOT the
+      // last dual-bound mutation, and does not need to be.  add_exact_sd_row
+      // commits h_r <= M_col on LL rows, and the opt-in Slater/CC caps write
+      // later still, all after build_model has called this.  The invariant
+      // that is actually required is narrower:
+      //   every LATER ub committed on a C1.d WITNESS lambda must be certified
+      //   by an argument that survives C1.d's own reduction.
+      //
+      // This is load-bearing, not hypothetical: on the gated-network family
+      // C1.d's witness rows ARE the node cap rows the SD machinery bounds
+      // (measured 22 of 22 pins on rndgraph-25_3-3-3_001), so the two always
+      // meet.  What makes it safe is that C1.d does not change the follower's
+      // FEASIBLE SET -- the ub it drops is implied by the witness row at every
+      // leader point -- so the reduced follower LP P' is P with a redundant
+      // constraint removed, and any certificate proved by a PRIMAL argument
+      // over that feasible set re-derives verbatim on P'.  The reachability
+      // bound M_v = W(R(v)) is exactly such a certificate: its proof shrinks a
+      // primal solution's a_w on the reachable set (gated_network_structure.hpp,
+      // reachability_bounds), which is untouched by dropping a redundant
+      // bound.  So "dual optimal face of P' intersect {h_v <= M_v}" is
+      // non-empty -- the composition holds.  (NB the reachability bound is
+      // itself only a SOME-optimal-dual statement; it is the re-derivation on
+      // P', not global validity, that licenses composing it with C1.d.)
+      //
+      // HBS_SD_CAPBOUND=<Z> is the one live configuration with no such
+      // re-derivation.  The capacity bound is OPTIMALITY-valid: it constrains
+      // the LEADER space (it holds where phi(y) <= Z), so it is not an
+      // argument over the follower's feasible set at all, and composing it
+      // with C1.d would combine two independent "SOME optimal ..." claims into
+      // one that neither certificate makes.  The caller passes
+      // witness_ubs_final = false there and C1.d stands down wholesale.
+      //
+      // Deliberately NOT handled by re-checking after the fact: the sharper
+      // test below only recognises the CLOSED FORM as representative-valid, so
+      // re-running it after a capacity-bound write would silently pass.  A
+      // real re-check would need every later writer to declare its validity
+      // class -- machinery for one experiment knob.  The stand-down is
+      // conservative (it does not ask whether the capacity provider is
+      // certified, nor whether it reaches a witness row) and costs nothing on
+      // defaults, where the variable is unset.
       // --------------------------------------------------------------------
       void
       apply_dominated(Highs& model, const InstanceData& data,
-                      Index first_dual_var_idx)
+                      Index first_dual_var_idx, bool witness_ubs_final)
       {
         if (!enabled_) return;
         const auto t0 = std::chrono::steady_clock::now();
@@ -318,6 +363,13 @@ namespace highs::bilevel
             ++pos;
             const Index wrow = dom_ub_row_[var_idx];
             if (wrow < 0) continue;
+            if (!witness_ubs_final)
+              {                       // a later writer may undercut the witness
+                --stats_.dominated_ub;
+                ++stats_.dominated_restored;
+                ++stats_.dominated_late_bound;
+                continue;
+              }
             const Real wub =
               ::highs::bilevel::util::hgs_ub(model, first_dual_var_idx + wrow);
             if (wub <= kZeroDualUb)
@@ -601,11 +653,15 @@ namespace highs::bilevel
             if (stats_.dominated_restored)
               {
                 oss << " (" << stats_.dominated_restored << " restored: "
-                    << (stats_.dominated_restored - stats_.dominated_no_room)
+                    << (stats_.dominated_restored - stats_.dominated_no_room -
+                        stats_.dominated_late_bound)
                     << " witness lambda pinned";
                 if (stats_.dominated_no_room)
                   oss << ", " << stats_.dominated_no_room
                       << " witness ub cannot absorb";
+                if (stats_.dominated_late_bound)
+                  oss << ", " << stats_.dominated_late_bound
+                      << " later dual-bound writer not globally valid";
                 oss << ")";
               }
             row("Dominated ubs", oss.str());

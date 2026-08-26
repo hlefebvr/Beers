@@ -196,11 +196,25 @@ namespace highs::bilevel
         derive_and_apply_lambda_bounds();
         // C1.d commit: zero the mu of follower ubs already implied by a
         // singleton LL row, so add_complementarity_pairs' "ub <= 1e-8" guard
-        // skips their pairs.  Deliberately LAST of the dual-bound mutations --
-        // it needs every lambda pin (dead rows, lambda_fbbt_commit, the closed
-        // form above) to be final, because a witness whose lambda is pinned to
-        // 0 can no longer absorb mu.  (rationale: ll_presolve.hpp C1.d)
-        ll_presolve_.apply_dominated(model_, data_, first_dual_var_idx_);
+        // skips their pairs.  Deliberately LAST of the dual-bound mutations
+        // that can PIN A WITNESS LAMBDA TO 0 (dead rows, lambda_fbbt_commit,
+        // the closed form above): a witness whose lambda is pinned to 0 can no
+        // longer absorb mu.
+        //
+        // It is NOT last overall, and does not need to be.  enable_sd_exact_mode
+        // below and the opt-in Slater caps still write LL-row dual ubs
+        // afterwards -- on the gated-network family they land on C1.d's own
+        // witness rows -- and that is safe because their certificates
+        // re-derive on the follower LP C1.d reduces (which has the SAME
+        // feasible set: the dropped ub was redundant).  The one configuration
+        // with no such re-derivation is HBS_SD_CAPBOUND=<Z>, the
+        // OPTIMALITY-valid capacity provider, and C1.d stands down there
+        // rather than compose two independent "SOME optimal ..." claims.
+        // (full statement of the invariant, and why a re-check cannot replace
+        //  the stand-down: ll_presolve.hpp apply_dominated)
+        ll_presolve_.apply_dominated(model_, data_, first_dual_var_idx_,
+                                     /*witness_ubs_final=*/
+                                     !(capbound_experiment_Z() > 0.0));
         // Audit only, off by default and OUTSIDE apply_dominated's loop:
         // HBS_C1D_ABSORB_STATS=1 reports whether any C1.d pin sits on a
         // witness lambda whose committed ub is only REPRESENTATIVE-valid.
@@ -450,6 +464,18 @@ namespace highs::bilevel
       //     complementarity is only sound when this holds too.
       // (full rationale: docs/sd_capacity_bound.md)
       // ---------------------------------------------------------------------
+      // HBS_SD_CAPBOUND=<Z>, parsed once and shared by the two call sites that
+      // must agree on it: enable_sd_exact_mode(), which selects the capacity
+      // provider, and build_model(), which must know BEFORE apply_dominated
+      // that a later dual-bound write may be only optimality-valid.
+      // Non-positive / unset / unparseable => the experiment is off.
+      static double
+      capbound_experiment_Z()
+      {
+        const char* z = std::getenv("HBS_SD_CAPBOUND");
+        return z ? std::atof(z) : -1.0;
+      }
+
       void
       enable_sd_exact_mode()
       {
@@ -462,9 +488,7 @@ namespace highs::bilevel
         // keeps the globally-valid reachability bound; the real tightening
         // is the lazy HighsSdCapBoundCuts path.
         // (measurements + why lazy beats eager: docs/sd_capacity_bound.md)
-        double capbound_Z = -1.0;
-        if (const char* z = std::getenv("HBS_SD_CAPBOUND"))
-          capbound_Z = std::atof(z);
+        const double capbound_Z = capbound_experiment_Z();
         std::shared_ptr<const ::highs::bilevel::core::DualBoundProvider>
           provider =
             capbound_Z > 0.0
