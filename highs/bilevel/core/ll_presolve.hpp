@@ -77,7 +77,9 @@ namespace highs::bilevel
       int    bound_releases_lb   = 0;
       int    bound_releases_ub   = 0;
       int    dominated_ub        = 0;  //< C1.d: ub duplicated by a singleton row
-      int    dominated_restored  = 0;  //< C1.d: witness lambda later pinned to 0
+      int    dominated_restored  = 0;  //< C1.d: pin refused (see the two causes)
+      int    dominated_no_room   = 0;  //< of those: witness ub cannot be shown
+                                       //  to absorb (absorption_certified)
       int    lambda_pinned       = 0;
       int    pairs_removed       = 0;
       int    fbbt_rounds         = 0;
@@ -149,6 +151,7 @@ namespace highs::bilevel
         flipped_row_.assign(n_ll_rows, 0);
         dom_ub_row_.assign(n_vars, Index(-1));
         dom_ub_pinned_.assign(n_vars, 0);
+        col_free_dual_.clear();
         pinned_dual_ids_.clear();
         if (!enabled_) return;
 
@@ -271,6 +274,33 @@ namespace highs::bilevel
       // if it has since been pinned to 0, forcing mu_j = 0 as well can make
       // stationarity unsatisfiable at a genuine KKT point and cut off
       // bilevel-feasible solutions, so that variable is simply skipped.
+      //
+      // ROOM FOR THE SHIFT (the invariant, not a defensive check).  A witness
+      // lambda whose committed ub is finite must still admit
+      // lambda_r + mu_j/a.  No test is needed for a GLOBALLY VALID ub: the
+      // shifted point is itself a KKT dual, and a bound that holds at every
+      // KKT dual holds at that one too.  That covers apply_dual_side's zero
+      // pins and lambda_fbbt_commit's interval bounds, which are implications
+      // of stationarity plus already-committed globally valid bounds.
+      //
+      // The one PRE-C1.d source that is only REPRESENTATIVE-valid ("SOME
+      // optimal dual satisfies it") is the closed form
+      // M_r = dl_j/a (lambda_bound_derivation.hpp), and it lands on exactly
+      // the rows C1.d uses as witnesses -- both rules need r to be a
+      // singleton in the follower columns, so they meet on the same (r, j).
+      // For those, stationarity for column j after the shift reads
+      //     a*lambda_r' = dl_j + mu_lb_j - sum_{r' != r} D_r'j lambda_r'
+      // so lambda_r' <= dl_j/a = M_r EXACTLY WHEN the last sum is >= 0 and
+      // mu_lb_j = 0.  The closed form's own guards give D_r'j >= 0; the sum
+      // is then >= 0 provided no OTHER row carrying j has a FREE dual, and
+      // mu_lb_j = 0 follows from complementarity (mu_j > 0 puts y_j at ub_j,
+      // and mu_lb_j > 0 would put it at lb_j) provided lb_j < ub_j.  Those
+      // two residual conditions are what absorption_certified() tests, and
+      // only where a finite ub makes them load-bearing -- 5% of the pins on
+      // the curated set, 0 of them on the cheap side.
+      // (measurements + the closed form's own exposure to the same free-dual
+      //  configuration: kkt_reformulation::report_c1d_absorption,
+      //  HBS_C1D_ABSORB_STATS=1)
       // --------------------------------------------------------------------
       void
       apply_dominated(Highs& model, const InstanceData& data,
@@ -279,6 +309,7 @@ namespace highs::bilevel
         if (!enabled_) return;
         const auto t0 = std::chrono::steady_clock::now();
         const Index n_ll_rows = data.ll_num_primal_constraints;
+        const Real  inf = ::highs::bilevel::util::hgs_infinity();
         Count pos = 0;
         for (Index var_idx : data.ll_var_with_ub_idxs)
           {
@@ -287,11 +318,21 @@ namespace highs::bilevel
             ++pos;
             const Index wrow = dom_ub_row_[var_idx];
             if (wrow < 0) continue;
-            if (::highs::bilevel::util::hgs_ub(model, first_dual_var_idx + wrow)
-                  <= kZeroDualUb)
+            const Real wub =
+              ::highs::bilevel::util::hgs_ub(model, first_dual_var_idx + wrow);
+            if (wub <= kZeroDualUb)
               {                       // witness lambda pinned: cannot absorb
                 --stats_.dominated_ub;
                 ++stats_.dominated_restored;
+                continue;
+              }
+            // Only a FINITE witness ub can run out of room, so the two
+            // structural tests never run on the (vast) majority of bounds.
+            if (wub < inf && !absorption_certified(data, var_idx))
+              {
+                --stats_.dominated_ub;
+                ++stats_.dominated_restored;
+                ++stats_.dominated_no_room;
                 continue;
               }
             ::highs::bilevel::util::hgs_ub(model, dual_col, 0.0);
@@ -425,6 +466,17 @@ namespace highs::bilevel
                dom_ub_pinned_[var_idx] != 0;
       }
 
+      // The WITNESS row (LOCAL LL row index) C1.d detected for `var_idx`
+      // (GLOBAL), or -1.  Detection, not commit -- pair with
+      // dominated_ub_pinned() when the model's actual dual choice matters.
+      // Read-only; exposed for the absorption audit
+      // (kkt_reformulation::report_c1d_absorption).
+      Index dominated_ub_row(Index var_idx) const
+      {
+        return (var_idx >= 0 && var_idx < (Index)dom_ub_row_.size())
+                 ? dom_ub_row_[var_idx] : Index(-1);
+      }
+
       // --------------------------------------------------------------------
       // True when LL row `r` (LOCAL) carries '=' in data ONLY because C1.b's
       // forced-row rule or C1.c's positive lambda pin flipped it.
@@ -446,6 +498,30 @@ namespace highs::bilevel
       }
 
       // --------------------------------------------------------------------
+      // The two residual conditions under which the C1.d dual shift is
+      // guaranteed to fit inside a finite, only-representative-valid witness
+      // ub (derivation at apply_dominated()):
+      //   * no OTHER row carrying y_j has a FREE dual -- a free lambda can
+      //     contribute a NEGATIVE term to y_j's stationarity row, which is
+      //     what would let the shifted lambda_r overshoot dl_j/a.  Rows that
+      //     presolve FLIPPED to '=' do not count: the flip certificate says
+      //     the '<=' and '=' feasible sets coincide, so the original
+      //     sign-constrained dual is still admissible and can be chosen.
+      //   * lb_j < ub_j -- otherwise complementarity permits mu_lb_j > 0 and
+      //     mu_ub_j > 0 at the same point, and the mu_lb_j term reappears.
+      // Both are cheap lookups; the caller reaches them only for a witness
+      // whose committed ub is finite.
+      // --------------------------------------------------------------------
+      bool
+      absorption_certified(const InstanceData& data, Index var_idx) const
+      {
+        if (var_idx >= 0 && var_idx < (Index)col_free_dual_.size() &&
+            col_free_dual_[var_idx])
+          return false;
+        return data.primal_vars.ub(var_idx) - data.primal_vars.lb(var_idx)
+                 > kCertEps;
+      }
+
       // The dual-side COMMIT record.  LOCAL dual ids (offsets from
       // first_dual_var_idx into the [lambda | mu_lb | mu_ub] block) whose
       // upper bound apply_dual_side()/apply_dominated() actually wrote to 0
@@ -523,8 +599,15 @@ namespace highs::bilevel
             std::ostringstream oss;
             oss << stats_.dominated_ub << " ub";
             if (stats_.dominated_restored)
-              oss << " (" << stats_.dominated_restored
-                  << " restored: witness lambda pinned)";
+              {
+                oss << " (" << stats_.dominated_restored << " restored: "
+                    << (stats_.dominated_restored - stats_.dominated_no_room)
+                    << " witness lambda pinned";
+                if (stats_.dominated_no_room)
+                  oss << ", " << stats_.dominated_no_room
+                      << " witness ub cannot absorb";
+                oss << ")";
+              }
             row("Dominated ubs", oss.str());
           }
         {
@@ -1003,6 +1086,21 @@ namespace highs::bilevel
         const Index n_ll_rows = data.ll_num_primal_constraints;
         const Index n_ul_vars = data.ul_num_primal_vars;
         const Real  inf = ::highs::bilevel::util::hgs_infinity();
+
+        // Follower columns carrying a FREE dual somewhere, for
+        // absorption_certified().  A row that presolve FLIPPED to '=' keeps
+        // its original nonnegative dual as an admissible representative, so
+        // it is deliberately NOT marked.  One pass over the cached rows.
+        col_free_dual_.assign(data.num_primal_vars > 0 ? data.num_primal_vars
+                                                       : 0, 0);
+        for (Index r = 0; r < n_ll_rows; ++r)
+          {
+            if (!ll_rows_[r].eq || flipped_row_[r]) continue;
+            for (const Index c : ll_rows_[r].idx)
+              if (c >= n_ul_vars && c < (Index)col_free_dual_.size())
+                col_free_dual_[c] = 1;
+          }
+
         for (Index r = 0; r < n_ll_rows; ++r)
           {
             // equality rows carry a free dual and no pair; dead rows have
@@ -1190,6 +1288,10 @@ namespace highs::bilevel
       // C1.d: per-variable (GLOBAL index) witness LL row (LOCAL index) whose
       // singleton bound dominates the explicit ub, or -1
       std::vector<Index> dom_ub_row_;
+      // C1.d: per-variable (GLOBAL index) flag -- the column sits in an LL row
+      // that was '=' in the INSTANCE, so its dual is genuinely free
+      // (see absorption_certified()).  Presolve-flipped rows excluded.
+      std::vector<char>  col_free_dual_;
       // C1.d: per-variable (GLOBAL index) flag, set by apply_dominated() only
       // for the mu columns it actually pinned to 0 (see dominated_ub_pinned)
       std::vector<char>  dom_ub_pinned_;
