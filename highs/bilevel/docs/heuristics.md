@@ -241,6 +241,57 @@ the GREEDY side. `HBS_GREEDY_DOMBOUND_RELEASE` releases the C1.d dominated
 ubs in greedy's private follower LP but nothing tells it about the finite
 bounds. Open.
 
+## Injection acceptance: the verdict, not the receipt (2026-08-26) (from kkt_heuristics.hpp, inject_best / heur_proves_optimal)
+
+`setSolution` only RECORDS a point. The verdict -- `solutionFeasible`, then
+`repairAtFixedPrimal` if only the dual block is wrong, then `addIncumbent` --
+used to run in `HighsMipSolverData` AFTER the callback had returned, with no
+signal back. Reading its `kOk` as "accepted" cost two things:
+
+* `inject_best` stopped at the first candidate it offered. If that one was
+  later discarded, the single injection was spent and every better candidate
+  behind it was lost -- and the report table's `*` claimed it had been used.
+* `heur_proves_optimal` short-circuited the remaining root heuristics on a
+  candidate that merely REPORTED an objective at the root dual bound. On
+  `biella1_0_100` the "(root bound attained: remaining root heuristics
+  skipped)" line printed immediately before the rejection warning for that
+  very point: PADM, the greedy sweep and the polish were abandoned for a
+  point that was then thrown away.
+
+Fix: `HighsCallbackInput::trySolution` -- the solver installs a certification
+hook for the duration of a user-solution query, so the callback can put a
+candidate to the REAL gate while it can still act on the answer. A rejected
+point is disarmed and costs nothing; the next candidate still gets its turn.
+The verdict covers certification (feasibility + dual re-derivation); the
+incumbent gate still runs afterwards and may decline a certified point for
+not improving, which no later candidate could fix anyway.
+
+What the fix deliberately does NOT do is PREDICT the answer by checking the
+candidate's bounds and rows here. That would discard exactly the candidates
+`repairAtFixedPrimal` exists to rescue: a heuristic that solves the follower
+on its own returns whichever dual basis its LP landed on, which need not
+respect this model's dual-side pins, and is accepted after re-derivation.
+The two gates that ARE applied up front -- integrality and the `lin_sd`
+exactness check -- are primal, out of any repair's reach.
+
+Measured (`HBS_DETERMINISTIC=1`, sequential, pinned binary + .so):
+
+* `biella1_0_100`: baseline skipped padm/greedy-sweep/round-polish and starred
+  a `greedy-root` point it then rejected. Now the rejection is seen first, the
+  short-circuit does not fire, all five lanes run, and no lane is starred --
+  because none was taken. Same optimum, same 489 nodes, 7.3 s -> 8.1 s (the
+  cost of the work that used to be skipped for nothing).
+* `tree-50_1-5-5_007` with `HBS_PADM_DUAL_BOUNDS=0` (a supported knob that
+  restores the free-ranged 2nd block, so PADM's duals violate the model and
+  the closure guard refuses the repair): baseline starred the rejected
+  `padm-root` 30.0 and stopped. Now `padm-root` is rejected and `round-root`
+  49.0 is offered and certified -- the second candidate gets the turn the
+  burned slot used to deny it. Same optimum 24, same 547 nodes.
+* Exposure is small by design: on the 434-instance baseline only
+  `biella1_0_100` produces a user-solution rejection at all, the repair having
+  absorbed the rest. This is graceful degradation for a bug class that has
+  now bitten four times, not throughput.
+
 ## Greedy wall cap vs PADM runtime (from kkt_reformulation.hpp, heuristics_callback)
 
 A greedy pass much longer than PADM rarely earns its wall-clock: on eil33, 114 s of greedy produced a point worse than PADM's. Hence the cap at a small multiple of PADM's runtime with cooperative cancel; greedy yields valid intermediate points (each hill-climbing move updates the best-so-far), so a cancel returns a less-refined feasible point, never junk.

@@ -300,6 +300,34 @@ struct HighsMipSolverData {
   // carries a structurally different LP -- the elastic min-violation build,
   // exact row bounds plus slack columns -- which run() must never inherit.
   HighsLambdaCleanupWorker user_solution_cleanup_worker_;
+  // Outcome of the last user-solution CERTIFICATION (feasibility gate plus,
+  // where it applies, the dual re-derivation).  A callback that holds several
+  // candidates certifies them one by one through
+  // HighsCallbackInput::trySolution while it can still act on the verdict; the
+  // point it finally arms is then certified a second time by the deferred
+  // handler below.  Caching the last verdict keeps that second pass free --
+  // it is the same point, and certifying it again would re-solve the repair
+  // LP.  Keyed by the point itself, so a stale entry can never be mistaken
+  // for a fresh one.
+  struct UserSolutionCertification {
+    bool valid = false;
+    std::vector<double> point;    // certified point, original space
+    bool accepted = false;        // passed the certification gate
+    std::vector<double> reduced;  // the (possibly repaired) reduced point
+    double objective = 0;
+    bool repaired = false;  // accepted only after re-deriving its duals
+    double repair_residual = 0;
+  };
+  UserSolutionCertification user_solution_cert_;
+  // Runs the certification gate on a candidate user solution and returns
+  // whether it passed; a rejection is reported (once per candidate) exactly
+  // where the old single-shot path reported it.  Result cached in
+  // user_solution_cert_ for the arming pass that follows.
+  bool certifyUserSolution(const std::vector<double>& user_solution);
+  // Trampoline for HighsCallbackInput::user_solution_certifier (the callback
+  // header cannot see the MIP solver's types).
+  static bool userSolutionCertifierCallback(void* mipdata,
+                                            const std::vector<double>& sol);
 
   // --- Background side-probe (HIGHS_COMPL_PROBE_BACKGROUND, j>=2) ---
   // A fully independent side thread (its OWN thread-local HiGHS scheduler, so
