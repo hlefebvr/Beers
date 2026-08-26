@@ -183,8 +183,14 @@ namespace highs::bilevel
               (v < consensus.node_w.size()) ? consensus.node_w[v] : 1.0;
             const double cap =
               w_v + incumbent_Z * std::max(double(outdeg) / Lambda, 1.0);
-            // Tighten-only against the reachability bound: that one is
-            // globally valid, so keeping the min never loosens anything.
+            // Tighten-only against the reachability bound: keeping the min
+            // never loosens anything.  NB "globally valid" would be the wrong
+            // word for reachability -- gated_network_structure.hpp states it
+            // as a bound "at SOME optimal dual solution, for every y in the
+            // tree".  What separates the two is the CONDITION: reachability
+            // holds at every leader assignment, the capacity bound only where
+            // phi(y) <= Z.  (why that distinction is load-bearing for C1.d:
+            // ll_presolve.hpp, apply_dominated)
             M_by_row_[r] = std::min(reach[v], cap);
           }
       }

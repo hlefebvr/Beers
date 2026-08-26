@@ -1071,12 +1071,6 @@ namespace highs::bilevel
         // whose bound pinning lands in the model via hpr).  Belt and
         // braces: also consult fixed_at_lb/fixed_at_ub directly.
         const Real eps_fixed = 1e-8;
-        // Which pairs actually reached hgs_add_compl_pair -- the derived
-        // dual-dual pass below requires BOTH of a variable's primal pairs to
-        // be registered (a skipped primal pair means that side's
-        // complementarity is trivially resolved, and the derived pair is
-        // then vacuous or implied by the surviving single pair).
-        std::vector<char> registered(compl_pairs_.size(), 0);
         for (Count k = 0; k < (Count)compl_pairs_.size(); ++k)
           {
             const auto& p = compl_pairs_[k];
@@ -1096,7 +1090,6 @@ namespace highs::bilevel
               continue;
             ::highs::bilevel::util::hgs_add_compl_pair(model_, p.first,
                                                        p.second, up);
-            registered[k] = 1;
           }
         for (const auto& p : compl_row_pairs_)
           if (::highs::bilevel::util::hgs_ub(model_, p.second) > eps_fixed)

@@ -98,9 +98,14 @@ namespace highs::bilevel
       int  bound_releases() const { return bound_releases_lb + bound_releases_ub; }
       bool fired() const
       {
+        // dominated_restored is in here deliberately: apply_dominated
+        // DECREMENTS dominated_ub on every refusal, so an instance where
+        // every C1.d pin is refused would otherwise report "No reductions"
+        // and suppress the very "Dominated ubs ... (N restored: ...)" line
+        // that explains why.
         return duality_fix_lb || duality_fix_ub || dead_rows || forced_rows ||
                bound_releases_lb || bound_releases_ub || dominated_ub ||
-               lambda_pinned ||
+               dominated_restored || lambda_pinned ||
                pairs_removed || lambda_ubs_committed || mu_ubs_committed;
       }
     };
@@ -700,7 +705,13 @@ namespace highs::bilevel
       // the other model's bounds, which is exactly the disagreement the
       // record removes: a heuristic that hands back a dual violating a pin
       // the KKT model committed has its whole candidate rejected at the
-      // user-solution gate.  (see PadmReformulation::pin_dual_columns)
+      // user-solution gate.
+      //
+      // NB the PADM 2nd block no longer replays this record: 603903eb2
+      // replaced PadmReformulation::pin_dual_columns with a wholesale copy of
+      // the KKT model's dual column bounds (restrict_dual_columns), which
+      // subsumes the pins.  The accessor stays live, but its only remaining
+      // consumers are two HBS_PADM_DEBUG diagnostics in kkt_heuristics.hpp.
       // --------------------------------------------------------------------
       // Replaying the record writes column bounds only -- no statistics, no
       // C1.d re-decision -- so it is safe for any number of models in any
@@ -1242,9 +1253,9 @@ namespace highs::bilevel
       // NON-optimal followers.
       //
       // The witness row must keep a FREE lambda -- a lambda pinned to 0 can
-      // absorb nothing -- hence the !dead_row_/!eq guards here, the live
-      // re-check in apply_dual_side, and reconcile_dominated() for pins
-      // committed after apply_dual_side runs.
+      // absorb nothing -- hence the !dead_row_/!eq guards here, and the LIVE
+      // re-check in apply_dominated(), which reads the witness column's ub
+      // off the built model after every lambda-pinning mechanism has run.
       //
       // NB this canNOT be expressed as "relax C1.b's strict <": scratch_hi_ is
       // an FBBT fixpoint SEEDED WITH ub_j itself, so scratch_hi_[j] <= ub_j
