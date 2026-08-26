@@ -78,10 +78,35 @@ struct HighsCallbackInput {
   bool user_printed_log = false;
   std::vector<double> user_solution;
 
+  // fork addition: synchronous certification of a candidate user solution.
+  //
+  // setSolution only RECORDS a point -- the verdict (feasibility check,
+  // dual re-derivation) runs after the callback has returned, and a point
+  // that is rejected there has already consumed the single injection slot,
+  // taking every better candidate behind it with it.  A caller that has
+  // several candidates needs the verdict while it can still act on it, so
+  // the solver installs a certification hook here for the duration of a
+  // user-solution callback.  Not exposed through the C API.
+  using UserSolutionCertifier = bool (*)(void*, const std::vector<double>&);
+  UserSolutionCertifier user_solution_certifier = nullptr;
+  void* user_solution_certifier_data = nullptr;
+
   HighsStatus setSolution(HighsInt num_entries, const double* value);
 
   HighsStatus setSolution(HighsInt num_entries, const HighsInt* index,
                           const double* value);
+
+  // Record the point AND return the solver's real verdict on it: true means
+  // it passed the same certification gate that decides acceptance after the
+  // callback returns, and the point stays armed for injection; false means
+  // it is rejected and has been DISARMED, so the caller may go on and offer
+  // a different candidate without having spent the injection.
+  //
+  // The verdict covers the certification gate only -- the incumbent gate
+  // (addIncumbent) still runs afterwards and may decline a certified point
+  // for not improving.  With no certifier installed this degrades to
+  // setSolution's "recorded" semantics.
+  bool trySolution(HighsInt num_entries, const double* value);
 
   HighsStatus repairSolution();
 

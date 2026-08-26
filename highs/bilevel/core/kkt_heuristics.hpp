@@ -286,13 +286,26 @@ namespace highs::bilevel
             r_.root_dual_bound_ = data_out->mip_dual_bound;
             Real opt_gap_tol = Real(1e-4);
             r_.model_.getOptionValue("mip_rel_gap", opt_gap_tol);
+            //
+            // The candidate has to be one the solver will actually TAKE, not
+            // merely one that reports a good objective.  Attaining the bound
+            // is checked first because it is free; the point is then put to
+            // the MIP side's own acceptance gate (try_candidate ->
+            // trySolution), which both answers the question and arms the
+            // point.  Skipping the remaining heuristics for a candidate that
+            // is afterwards discarded abandons the search for nothing --
+            // observed on atlanta-ip_0_100, where "root bound attained" was
+            // printed immediately before the rejection warning for that very
+            // point.  With no certifier installed the verdict is unavailable
+            // and the short-circuit simply does not fire.
             const auto heur_proves_optimal = [&]() {
               if (!(std::fabs(r_.root_dual_bound_) < Real(1e30)))
                 return false;   // no usable bound: never short-circuit
-              for (const HeurCandidate& c : cands)
+              for (HeurCandidate& c : cands)
                 if (c.found && candidate_integral(c)
                     && c.obj - r_.root_dual_bound_
-                         <= opt_gap_tol * std::max(Real(1), std::fabs(c.obj)))
+                         <= opt_gap_tol * std::max(Real(1), std::fabs(c.obj))
+                    && try_candidate(c, data_in))
                   return true;
               return false;
             };
@@ -718,9 +731,11 @@ namespace highs::bilevel
             if (improved)
               {
                 const RealVector& full = r_.rounding_->best_full();
-                injected = data_in->setSolution(HighsInt(full.size()),
-                                                full.data())
-                           == HighsStatus::kOk;
+                // the real verdict, not "recorded": a point the gate turns
+                // down must not be counted as an injection (it drives the
+                // dry-run backoff below)
+                injected = data_in->trySolution(HighsInt(full.size()),
+                                                full.data());
               }
             injected_obj = r_.rounding_->best_obj();
             return injected ? 1 : 0;
@@ -794,22 +809,20 @@ namespace highs::bilevel
             if (improved)
               {
                 const RealVector& full = r_.fj_->best_full();
-                injected = data_in->setSolution(HighsInt(full.size()),
-                                                full.data())
-                           == HighsStatus::kOk;
+                // the real verdict, not "recorded" (see round_run_node)
+                injected = data_in->trySolution(HighsInt(full.size()),
+                                                full.data());
               }
             injected_obj = r_.fj_->best_obj();
             return injected ? 1 : 0;
           });
       }
 
-      // A candidate is only worth injecting if it is integral on the KKT
+      // A candidate is only worth OFFERING if it is integral on the KKT
       // model's integer columns (SD-exact binarized leader, MIP-LP integer
-      // upper level).  setSolution kOk merely means "recorded": the real
-      // feasibility check runs later in HighsMipSolverData::solutionFeasible,
-      // which REJECTS a fractional point with a log warning and no signal
-      // back here -- so an unchecked fractional candidate silently consumes
-      // the single injection and every feasible candidate behind it is lost.
+      // upper level): the certification gate rejects a fractional point, and
+      // the dual re-derivation cannot save it (integrality is a primal
+      // fault).  Checking it here just avoids paying for that verdict.
       // Duals are never integer, so a partial xy vector covers every integer
       // column it needs to.
       bool
@@ -836,11 +849,63 @@ namespace highs::bilevel
         return point_integral(c.full.empty() ? c.xy : c.full);
       }
 
-      // Manager injection: try candidates best-objective-first until one
-      // passes the injection gates; setSolution is called exactly once.
-      // Fractional candidates are skipped up front (candidate_integral) --
-      // downstream would reject them after the slot is already spent.  The
-      // injected lane is recorded for the report table's "used" star.
+      // Hand one candidate to the MIP side's acceptance gate and record what
+      // it said.  trySolution returns the REAL verdict -- the same
+      // certification (feasibility, and the dual re-derivation that rescues a
+      // point whose only fault is its dual block) that decides whether the
+      // point becomes an incumbent -- and disarms a rejected point, so a no
+      // here costs nothing and the next candidate still gets its chance.
+      //
+      // Note what this deliberately does NOT do: it never inspects the
+      // candidate's bounds or rows itself to predict the answer.  Predicting
+      // would throw away exactly the candidates the repair exists to rescue
+      // (a heuristic that solves the follower on its own returns a dual that
+      // need not respect this model's dual-side presolve pins, and is
+      // accepted after re-derivation).  The two gates that ARE applied up
+      // front -- integrality, and the lin_sd exactness check inside
+      // inject_padm_point -- are on the PRIMAL side, which no repair can
+      // reach, so they cannot discard a rescuable point.
+      bool
+      try_candidate(HeurCandidate& c, HighsCallbackInput* data_in)
+      {
+        // A REJECTION is treated as final.  That is a POLICY, not a proven
+        // property of the gate: repairAtFixedPrimal reuses a warm basis across
+        // calls and its LP carries an iteration cap, so a re-ask could in
+        // principle land on a different verdict (a kUnknown that resolves, or
+        // the reverse).  Re-asking is not worth that -- it costs another
+        // repair LP and, far more likely than not, repeats the same discard
+        // report -- so the first answer stands.
+        //
+        // An ACCEPTANCE is re-offered every time, because the winner has to be
+        // left ARMED and any candidate tried in between has disarmed the
+        // buffer.  Re-offering the SAME point is cheap because the MIP side
+        // caches its verdict keyed on the point -- but user_solution_cert_ is
+        // a ONE-ENTRY cache, so that only holds while no OTHER candidate is
+        // certified in between.  Interleaved candidates do evict it and do
+        // re-solve the repair LP; inject_best's best-first order keeps that
+        // rare rather than impossible.
+        if (c.cert == HeurCandidate::Cert::kRejected)
+          return false;
+        bool accepted;
+        if (!c.full.empty())
+          accepted = data_in->trySolution(HighsInt(c.full.size()),
+                                          c.full.data());
+        else
+          accepted = inject_padm_point(c.xy, c.duals, data_in, c.tag);
+        c.cert = accepted ? HeurCandidate::Cert::kAccepted
+                          : HeurCandidate::Cert::kRejected;
+        return accepted;
+      }
+
+      // Manager injection: try candidates best-objective-first until one is
+      // ACCEPTED.  A candidate the gate turns down no longer consumes the
+      // injection -- before trySolution existed, "recorded" was read as
+      // "accepted", so the first candidate offered spent the slot even when
+      // the MIP side went on to discard it, and every better candidate
+      // behind it was lost with no signal back here.  Fractional candidates
+      // are skipped up front (candidate_integral).  The injected lane is
+      // recorded for the report table's "used" star, which now means the
+      // point that was actually taken.
       void
       inject_best(std::vector<HeurCandidate>& cands,
                   HighsCallbackInput* data_in)
@@ -848,20 +913,13 @@ namespace highs::bilevel
         std::sort(cands.begin(), cands.end(),
                   [](const HeurCandidate& a, const HeurCandidate& b)
                   { return a.obj < b.obj; });
-        for (const HeurCandidate& c : cands)
+        for (HeurCandidate& c : cands)
           {
             if (!c.found)
               continue;
             if (!candidate_integral(c))
               continue;
-            bool injected;
-            if (!c.full.empty())
-              injected = data_in->setSolution(HighsInt(c.full.size()),
-                                              c.full.data())
-                         == HighsStatus::kOk;
-            else
-              injected = inject_padm_point(c.xy, c.duals, data_in, c.tag);
-            if (injected)
+            if (try_candidate(c, data_in))
               {
                 // "[round-root]" -> "round-root" (table row name)
                 r_.injected_heur_ = c.tag;
@@ -1949,16 +2007,18 @@ namespace highs::bilevel
       }
 
       // Shared injection tail: sd-error gate for the lin_sd row, assembly,
-      // and the user-solution handoff. Returns true when the point was
-      // handed to HiGHS.
+      // and the user-solution handoff. Returns true when HiGHS ACCEPTED the
+      // point (trySolution's verdict), false when it was turned down -- in
+      // which case the point is disarmed and the caller may offer another.
       bool
       inject_padm_point(const RealVector& xy, const RealVector& duals,
                           HighsCallbackInput* data_in, const char* tag)
       {
         // Integer columns: a fractional point would pass setSolution (kOk
         // means "recorded", not "feasible") and be rejected later by
-        // solutionFeasible with no signal back here.  Gate here so every
-        // PADM injection path reports failure honestly and throttles.
+        // solutionFeasible.  It is a PRIMAL fault, out of the dual repair's
+        // reach, so refusing it here can never discard a rescuable point --
+        // and it saves the certification.
         if (!point_integral(xy))
           {
             std::cout << tag << " point fractional on the model's integer "
@@ -2020,14 +2080,16 @@ namespace highs::bilevel
               }
           }
 
-        HighsStatus status =
-          data_in->setSolution(HighsInt(sol.size()), sol.data());
-        if (status != HighsStatus::kOk)
-          {
-            std::cout << tag << " HiGHS rejected the solution vector\n";
-            return false;
-          }
-        return true;
+        // No report on a negative verdict.  trySolution now runs the full
+        // certification gate, and that gate already emits the ONLY useful
+        // description of the failure -- the "User-supplied solution has ...
+        // violations: bound / integrality / row / complementarity (dual
+        // re-derivation: ...)" warning, with the actual numbers, from
+        // HighsMipSolverData.  A second line here says less than that one and
+        // describes a condition that no longer exists: it read "HiGHS rejected
+        // the solution vector" back when this call was setSolution, which
+        // merely RECORDED the point and could only fail on a malformed vector.
+        return data_in->trySolution(HighsInt(sol.size()), sol.data());
       }
 
       // Assemble a full KKT-space point from a PADM (primal, dual) pair:

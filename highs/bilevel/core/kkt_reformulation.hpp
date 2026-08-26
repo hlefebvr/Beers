@@ -4200,6 +4200,13 @@ namespace highs::bilevel
         Real obj = Real(1e300);
         Real secs = Real(0);
         RealVector xy, duals, full;
+        // Memo of the MIP side's acceptance verdict on this point (see
+        // HighsCallbackInput::trySolution), so a candidate that the
+        // bound short-circuit already put to the gate is not certified --
+        // and its dual-repair LP not re-solved -- when the injection
+        // comes round to it.
+        enum class Cert { kUnknown, kRejected, kAccepted };
+        Cert cert = Cert::kUnknown;
       };
 
       // Cross-heuristic bus type: the portfolio's shared incumbent, extended

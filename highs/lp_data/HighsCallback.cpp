@@ -51,6 +51,12 @@ void HighsCallback::clearHighsCallbackInput() {
   this->data_in.user_interrupt = false;
   this->data_in.user_has_solution = false;
   this->data_in.user_printed_log = false;
+  // The certification hook is owned by the caller that fires the
+  // user-solution query: it installs it after this reset and takes it down
+  // again once the callback has returned, so no other callback type can
+  // reach a stale one.
+  this->data_in.user_solution_certifier = nullptr;
+  this->data_in.user_solution_certifier_data = nullptr;
 }
 
 void HighsCallback::clear() {
@@ -178,6 +184,29 @@ HighsStatus HighsCallbackInput::setSolution(HighsInt num_entries,
 
     return HighsStatus::kError;
   }
+}
+
+bool HighsCallbackInput::trySolution(const HighsInt num_entries,
+                                     const double* value) {
+  if (setSolution(num_entries, value) != HighsStatus::kOk) return false;
+  // No certifier: the caller gets setSolution's "recorded" answer, which is
+  // what it had before this entry point existed.
+  if (!user_solution_certifier) return true;
+  if (user_solution_certifier(user_solution_certifier_data, user_solution))
+    return true;
+  // Rejected: disarm, so the point is neither injected after the callback
+  // returns nor left behind to be merged into a later partial setSolution.
+  //
+  // The buffer holds ONE point, so this also clears a candidate armed
+  // earlier in the same callback.  That is what setSolution did too -- the
+  // second call overwrote the first, and only the survivor was ever
+  // processed -- so no caller is worse off; but a caller that offers a
+  // second candidate AFTER one has been accepted is relying on nothing, and
+  // should offer its best candidate last.  inject_best does not hit this: it
+  // returns on the first acceptance.
+  user_has_solution = false;
+  user_solution.assign(user_solution.size(), kHighsUndefined);
+  return false;
 }
 
 // User provides a partial solution

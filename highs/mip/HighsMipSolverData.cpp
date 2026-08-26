@@ -6418,11 +6418,22 @@ void HighsMipSolverData::queryExternalSolution(
       callback->data_out.mip_solution = std::move(publish_solution.col_value);
     }
     callback->clearHighsCallbackInput();
+    // Let the callback ask for the real verdict on a candidate while it can
+    // still act on it (HighsCallbackInput::trySolution): without that, one
+    // candidate that this handler goes on to reject consumes the single
+    // injection and every better candidate behind it is lost.  Installed
+    // after the reset above, taken down again as soon as the callback
+    // returns, so no other callback type can reach it.
+    callback->data_in.user_solution_certifier = &userSolutionCertifierCallback;
+    callback->data_in.user_solution_certifier_data = this;
+    user_solution_cert_.valid = false;
 
     const double _cb_t0 = mipsolver.timer_.read();
     const bool interrupt =
         callback->callbackAction(kCallbackMipUserSolution, "MIP User solution");
     const double _cb_dt = mipsolver.timer_.read() - _cb_t0;
+    callback->data_in.user_solution_certifier = nullptr;
+    callback->data_in.user_solution_certifier_data = nullptr;
     user_solution_cb_time_ += _cb_dt;
     // Split the callback wall time by origin so the solving report can charge
     // the root heuristics (end-of-root origin) separately from the node-level
@@ -6445,167 +6456,24 @@ void HighsMipSolverData::queryExternalSolution(
       num_disp_lines = 0;
     assert(!interrupt);
     if (callback->data_in.user_has_solution) {
-      // Objective is assumed to be original_offset +
-      // (original_c)^T(original_x), but MIP solver bounds are based on the
-      // reduced objective (reduced_c)^T(reduced_x)
-      //
-      // Now, original_sense*[reduced_offset + (reduced_c)^T(reduced_x)] is an
-      // objective in the original space, so
-      //
-      // f0 + c0^Tx0 = s*(f1 + c1^Tx1)
-      //
-      // where 0 => original; 1 => reduced
-      //
-      // This allows the reduced objective value to be deduced as
-      //
-      // c1^Tx1 = s*(f0 + c0^Tx0) - f1
-      //
-      // (reduced_c)^T(reduced_x) = original_sense*[original_offset +
-      // (original_c)^T(original_x) - reduced_offset]
-      const auto& user_solution = callback->data_in.user_solution;
-      double bound_violation_ = 0;
-      double row_violation_ = 0;
-      double integrality_violation_ = 0;
-      double complementarity_violation_ = 0;
-      HighsCDouble user_solution_quad_objective_value = 0;
-      const bool feasible = mipsolver.solutionFeasible(
-          mipsolver.orig_model_, user_solution, nullptr, bound_violation_,
-          row_violation_, integrality_violation_, complementarity_violation_,
-          user_solution_quad_objective_value);
-      double user_solution_objective_value =
-          double(user_solution_quad_objective_value);
-      std::vector<double> reduced_user_solution;
-      reduced_user_solution =
-          postSolveStack.getReducedPrimalSolution(user_solution);
-      // Set when the dual re-derivation below produced a candidate that
-      // passes the SAME gate that rejected the original, so the outcome can
-      // be reported once, after addIncumbent has had its say.
-      bool repaired = false;
-      double repair_residual = kHighsInf;
-      // Why the repair did not save the candidate, for the discard report.
-      const char* repair_note = "";
-      if (!feasible) {
-        // The candidate's DUALS came from a model that is not this one: a
-        // heuristic that solves the follower independently returns whichever
-        // optimal dual basis its own LP landed on, which need not respect the
-        // KKT model's dual-side presolve pins (dead rows, released bounds,
-        // duality-fixed sides, elastic lambda pins, dominated bounds).  Its
-        // PRIMAL part is usually fine -- often the optimum.  So do not throw
-        // the candidate away: re-derive the duals at this fixed (x, y) and
-        // re-certify.  See HighsLambdaCleanup::repairAtFixedPrimal.
-        // Re-deriving duals can only fix violations in the DUAL block -- bound
-        // violations on pinned duals, stationarity rows, complementarity.  An
-        // INTEGRALITY violation is on an integer, hence primal, column and is
-        // out of reach, so do not pay for the LP there.
-        //
-        // The tolerance is read from mipsolver.options_mip_ rather than
-        // mipdata's feastol mirror, because it is the CERTIFICATION gate's
-        // tolerance that has to govern here -- the same one
-        // repairAtFixedPrimal builds its fixings and its residual test
-        // against (see the contract in HighsLambdaCleanup.h).
-        const double certtol =
-            mipsolver.options_mip_->mip_feasibility_tolerance;
-        // Provisional: the reasons it could not even be attempted.  If it does
-        // run, the note is replaced by what the LP actually said, so an
-        // iteration-limit-out is never reported as a proof about the point.
-        repair_note = !userSolutionDualRepairEnabled() ? "disabled"
-                      : !lambda_cleanup_.built
-                          ? "no cleanup structure (closure guard refused)"
-                      : integrality_violation_ > certtol
-                          ? "integrality violation is out of its reach"
-                          : "not attempted";
-        if (userSolutionDualRepairEnabled() && lambda_cleanup_.built &&
-            integrality_violation_ <= certtol) {
-          // A separate vector: repairAtFixedPrimal reads `sol` while it
-          // builds the LP and writes the result at the end, so the two must
-          // not alias, and a failed repair must leave the candidate's own
-          // values intact for the report below.
-          std::vector<double> repaired_reduced = reduced_user_solution;
-          const bool lp_ok = lambda_cleanup_.repairAtFixedPrimal(
-              *this, reduced_user_solution, user_solution_cleanup_worker_,
-              repaired_reduced, repair_residual);
-          // An infinite residual means the LP returned no verdict (its
-          // iteration limit, typically, on the very large dual blocks): say
-          // that, rather than claiming no completion exists.
-          repair_note = repair_residual == kHighsInf
-                            ? "the auxiliary LP reached no verdict"
-                            : "no dual completion within the tolerance";
-          if (lp_ok) {
-            // Re-certify in the ORIGINAL space, with the same function and
-            // the same tolerance that rejected the candidate a few lines up.
-            // The auxiliary LP measures the closure rows in the REDUCED
-            // space; postsolve reconstructs eliminated rows and columns from
-            // them, so a reduced-space residual is a proxy, not the verdict.
-            // Running the real gate costs one postsolve on a path that only
-            // fires for an already-rejected candidate, and it makes the
-            // contract exact: the repair is accepted only if the repaired
-            // point passes the identical test the original failed.
-            HighsSolution repaired_solution;
-            repaired_solution.col_value = repaired_reduced;
-            repaired_solution.value_valid = true;
-            postSolveStack.undoPrimal(*mipsolver.options_mip_,
-                                      repaired_solution);
-            calculateRowValuesQuad(*mipsolver.orig_model_, repaired_solution);
-            double repaired_bound_violation = 0;
-            double repaired_row_violation = 0;
-            double repaired_integrality_violation = 0;
-            double repaired_complementarity_violation = 0;
-            HighsCDouble repaired_quad_objective_value = 0;
-            if (mipsolver.solutionFeasible(
-                    mipsolver.orig_model_, repaired_solution.col_value,
-                    &repaired_solution.row_value, repaired_bound_violation,
-                    repaired_row_violation, repaired_integrality_violation,
-                    repaired_complementarity_violation,
-                    repaired_quad_objective_value)) {
-              repaired = true;
-              reduced_user_solution = std::move(repaired_reduced);
-              // The re-derived duals are a different point, so its objective
-              // is re-read rather than inherited (dual columns are cost-free
-              // in the presolved model, but postsolve can reconstruct
-              // eliminated columns -- with their original cost -- from them).
-              user_solution_objective_value =
-                  double(repaired_quad_objective_value);
-            } else {
-              // Reported below with the ORIGINAL violations; the repaired
-              // point is dropped rather than handed on, so a still-infeasible
-              // repair can never be stored as the reported solution.
-              highsLogUser(
-                  mipsolver.options_mip_->log_options, HighsLogType::kWarning,
-                  "User-supplied solution: re-derived duals (stationarity "
-                  "residual %.4g) still violate the original model: bound = "
-                  "%.4g; row = %.4g; complementarity = %.4g\n",
-                  repair_residual, repaired_bound_violation,
-                  repaired_row_violation,
-                  repaired_complementarity_violation);
-            }
-          }
-        }
-        if (!repaired) {
-          highsLogUser(mipsolver.options_mip_->log_options,
-                       HighsLogType::kWarning,
-                       "User-supplied solution has with objective %g has "
-                       "violations: bound = %.4g; integrality = %.4g; row = "
-                       "%.4g; complementarity = %.4g (dual re-derivation: "
-                       "%s)\n",
-                       user_solution_objective_value, bound_violation_,
-                       integrality_violation_, row_violation_,
-                       complementarity_violation_, repair_note);
-          return;
-        }
-      }
+      // The armed point still has to be certified -- but if the callback
+      // already certified this very point through trySolution, the cached
+      // verdict answers for it and the repair LP is not solved twice.
+      if (!certifyUserSolution(callback->data_in.user_solution)) return;
       const bool print_display_line = true;
       const bool is_user_solution = true;
-      const bool added =
-          addIncumbent(reduced_user_solution, user_solution_objective_value,
-                       kSolutionSourceUserSolution, print_display_line,
-                       is_user_solution);
+      const double user_solution_objective_value = user_solution_cert_.objective;
+      const double repair_residual = user_solution_cert_.repair_residual;
+      const bool added = addIncumbent(
+          user_solution_cert_.reduced, user_solution_objective_value,
+          kSolutionSourceUserSolution, print_display_line, is_user_solution);
       // A repaired candidate must never disappear without a word: it reached
       // this point only because its duals were discarded and re-solved for,
       // and whether the incumbent gate then took it is exactly the fact this
       // path exists to establish.  kInfo, not kWarning, on the accepting
       // branch -- and neither line is reachable for a candidate that
       // certified on its own, so a healthy solve stays silent.
-      if (repaired) {
+      if (user_solution_cert_.repaired) {
         if (added) {
           ++lambda_cleanup_.repair_accepted_;
           highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
@@ -6625,6 +6493,184 @@ void HighsMipSolverData::queryExternalSolution(
       }
     }
   }
+}
+
+bool HighsMipSolverData::userSolutionCertifierCallback(
+    void* mipdata, const std::vector<double>& sol) {
+  return static_cast<HighsMipSolverData*>(mipdata)->certifyUserSolution(sol);
+}
+
+// The acceptance gate for a candidate user solution, as a question that can be
+// asked before the injection is spent.  Everything that decides whether a
+// point can become an incumbent lives here -- the original-space feasibility
+// check and, for a point whose DUAL block is the only thing wrong with it, the
+// re-derivation that rescues it -- so a caller with several candidates can put
+// each one to the real gate and move on to the next when the answer is no.
+// The incumbent gate (addIncumbent) is deliberately NOT part of it: it mutates
+// the search, and a certified point that it declines for not improving cannot
+// be beaten by anything behind it anyway.
+bool HighsMipSolverData::certifyUserSolution(
+    const std::vector<double>& user_solution) {
+  // Same point as last time: reuse the verdict rather than re-solving the
+  // repair LP (see UserSolutionCertification).
+  if (user_solution_cert_.valid && user_solution_cert_.point == user_solution)
+    return user_solution_cert_.accepted;
+  user_solution_cert_.valid = true;
+  user_solution_cert_.point = user_solution;
+  user_solution_cert_.accepted = false;
+  user_solution_cert_.repaired = false;
+  user_solution_cert_.repair_residual = kHighsInf;
+  user_solution_cert_.reduced.clear();
+  user_solution_cert_.objective = 0;
+
+  // Objective is assumed to be original_offset +
+  // (original_c)^T(original_x), but MIP solver bounds are based on the
+  // reduced objective (reduced_c)^T(reduced_x)
+  //
+  // Now, original_sense*[reduced_offset + (reduced_c)^T(reduced_x)] is an
+  // objective in the original space, so
+  //
+  // f0 + c0^Tx0 = s*(f1 + c1^Tx1)
+  //
+  // where 0 => original; 1 => reduced
+  //
+  // This allows the reduced objective value to be deduced as
+  //
+  // c1^Tx1 = s*(f0 + c0^Tx0) - f1
+  //
+  // (reduced_c)^T(reduced_x) = original_sense*[original_offset +
+  // (original_c)^T(original_x) - reduced_offset]
+  double bound_violation_ = 0;
+  double row_violation_ = 0;
+  double integrality_violation_ = 0;
+  double complementarity_violation_ = 0;
+  HighsCDouble user_solution_quad_objective_value = 0;
+  const bool feasible = mipsolver.solutionFeasible(
+      mipsolver.orig_model_, user_solution, nullptr, bound_violation_,
+      row_violation_, integrality_violation_, complementarity_violation_,
+      user_solution_quad_objective_value);
+  double user_solution_objective_value =
+      double(user_solution_quad_objective_value);
+  std::vector<double> reduced_user_solution =
+      postSolveStack.getReducedPrimalSolution(user_solution);
+  // Set when the dual re-derivation below produced a candidate that
+  // passes the SAME gate that rejected the original, so the outcome can
+  // be reported once, after addIncumbent has had its say.
+  bool repaired = false;
+  double repair_residual = kHighsInf;
+  // Why the repair did not save the candidate, for the discard report.
+  const char* repair_note = "";
+  if (!feasible) {
+    // The candidate's DUALS came from a model that is not this one: a
+    // heuristic that solves the follower independently returns whichever
+    // optimal dual basis its own LP landed on, which need not respect the
+    // KKT model's dual-side presolve pins (dead rows, released bounds,
+    // duality-fixed sides, elastic lambda pins, dominated bounds).  Its
+    // PRIMAL part is usually fine -- often the optimum.  So do not throw
+    // the candidate away: re-derive the duals at this fixed (x, y) and
+    // re-certify.  See HighsLambdaCleanup::repairAtFixedPrimal.
+    // Re-deriving duals can only fix violations in the DUAL block -- bound
+    // violations on pinned duals, stationarity rows, complementarity.  An
+    // INTEGRALITY violation is on an integer, hence primal, column and is
+    // out of reach, so do not pay for the LP there.
+    //
+    // The tolerance is read from mipsolver.options_mip_ rather than
+    // mipdata's feastol mirror, because it is the CERTIFICATION gate's
+    // tolerance that has to govern here -- the same one
+    // repairAtFixedPrimal builds its fixings and its residual test
+    // against (see the contract in HighsLambdaCleanup.h).
+    const double certtol = mipsolver.options_mip_->mip_feasibility_tolerance;
+    // Provisional: the reasons it could not even be attempted.  If it does
+    // run, the note is replaced by what the LP actually said, so an
+    // iteration-limit-out is never reported as a proof about the point.
+    repair_note = !userSolutionDualRepairEnabled() ? "disabled"
+                  : !lambda_cleanup_.built
+                      ? "no cleanup structure (closure guard refused)"
+                  : integrality_violation_ > certtol
+                      ? "integrality violation is out of its reach"
+                      : "not attempted";
+    if (userSolutionDualRepairEnabled() && lambda_cleanup_.built &&
+        integrality_violation_ <= certtol) {
+      // A separate vector: repairAtFixedPrimal reads `sol` while it
+      // builds the LP and writes the result at the end, so the two must
+      // not alias, and a failed repair must leave the candidate's own
+      // values intact for the report below.
+      std::vector<double> repaired_reduced = reduced_user_solution;
+      const bool lp_ok = lambda_cleanup_.repairAtFixedPrimal(
+          *this, reduced_user_solution, user_solution_cleanup_worker_,
+          repaired_reduced, repair_residual);
+      // An infinite residual means the LP returned no verdict (its
+      // iteration limit, typically, on the very large dual blocks): say
+      // that, rather than claiming no completion exists.
+      repair_note = repair_residual == kHighsInf
+                        ? "the auxiliary LP reached no verdict"
+                        : "no dual completion within the tolerance";
+      if (lp_ok) {
+        // Re-certify in the ORIGINAL space, with the same function and
+        // the same tolerance that rejected the candidate a few lines up.
+        // The auxiliary LP measures the closure rows in the REDUCED
+        // space; postsolve reconstructs eliminated rows and columns from
+        // them, so a reduced-space residual is a proxy, not the verdict.
+        // Running the real gate costs one postsolve on a path that only
+        // fires for an already-rejected candidate, and it makes the
+        // contract exact: the repair is accepted only if the repaired
+        // point passes the identical test the original failed.
+        HighsSolution repaired_solution;
+        repaired_solution.col_value = repaired_reduced;
+        repaired_solution.value_valid = true;
+        postSolveStack.undoPrimal(*mipsolver.options_mip_, repaired_solution);
+        calculateRowValuesQuad(*mipsolver.orig_model_, repaired_solution);
+        double repaired_bound_violation = 0;
+        double repaired_row_violation = 0;
+        double repaired_integrality_violation = 0;
+        double repaired_complementarity_violation = 0;
+        HighsCDouble repaired_quad_objective_value = 0;
+        if (mipsolver.solutionFeasible(
+                mipsolver.orig_model_, repaired_solution.col_value,
+                &repaired_solution.row_value, repaired_bound_violation,
+                repaired_row_violation, repaired_integrality_violation,
+                repaired_complementarity_violation,
+                repaired_quad_objective_value)) {
+          repaired = true;
+          reduced_user_solution = std::move(repaired_reduced);
+          // The re-derived duals are a different point, so its objective
+          // is re-read rather than inherited (dual columns are cost-free
+          // in the presolved model, but postsolve can reconstruct
+          // eliminated columns -- with their original cost -- from them).
+          user_solution_objective_value = double(repaired_quad_objective_value);
+        } else {
+          // Reported below with the ORIGINAL violations; the repaired
+          // point is dropped rather than handed on, so a still-infeasible
+          // repair can never be stored as the reported solution.
+          highsLogUser(mipsolver.options_mip_->log_options,
+                       HighsLogType::kWarning,
+                       "User-supplied solution: re-derived duals (stationarity "
+                       "residual %.4g) still violate the original model: bound "
+                       "= %.4g; row = %.4g; complementarity = %.4g\n",
+                       repair_residual, repaired_bound_violation,
+                       repaired_row_violation,
+                       repaired_complementarity_violation);
+        }
+      }
+    }
+    if (!repaired) {
+      highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kWarning,
+                   "User-supplied solution has with objective %g has "
+                   "violations: bound = %.4g; integrality = %.4g; row = "
+                   "%.4g; complementarity = %.4g (dual re-derivation: "
+                   "%s)\n",
+                   user_solution_objective_value, bound_violation_,
+                   integrality_violation_, row_violation_,
+                   complementarity_violation_, repair_note);
+      return false;
+    }
+  }
+  user_solution_cert_.accepted = true;
+  user_solution_cert_.reduced = std::move(reduced_user_solution);
+  user_solution_cert_.objective = user_solution_objective_value;
+  user_solution_cert_.repaired = repaired;
+  user_solution_cert_.repair_residual = repair_residual;
+  return true;
 }
 
 HighsInt HighsMipSolverData::terminatorConcurrency() const {
