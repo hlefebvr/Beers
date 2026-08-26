@@ -1840,6 +1840,9 @@ void HighsMipSolver::cleanupSolve() {
                 << " accepted=" << lc.repair_accepted_
                 << " over-tol=" << lc.repair_over_tol_
                 << " lp-failed=" << lc.repair_lp_failed_
+                << " lp-iters=" << lc.repair_lp_iters_
+                << " cold-retries=" << lc.repair_retries_cold_
+                << " time=" << lc.repair_time_ << "s"
                 << " max-residual=" << lc.repair_max_residual_ << ")\n";
   }
   for (HighsMipWorker& worker : mipdata_->workers) {

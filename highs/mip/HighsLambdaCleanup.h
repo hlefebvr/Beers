@@ -179,9 +179,17 @@ struct HighsLambdaCleanup {
   int64_t pairs_zeroed_ = 0;
   int64_t pairs_violated_ = 0;
   // repairAtFixedPrimal (user-solution dual re-derivation) -- kept apart from
-  // the search-side incumbent counters above so the two paths never blur.
+  // the SEARCH-side counters above so the two paths never blur.  That means
+  // ALL of them, effort included: the repair used to add its simplex
+  // iterations, cold retries and wall time to run()'s, and to bump fallbacks_
+  // from two of its four failure exits but not the other two.  repair_lp_failed_
+  // is the repair's own "no usable verdict" counter and covers all four.
   int64_t repair_attempts_ = 0;    // LP actually solved
-  int64_t repair_lp_failed_ = 0;   // no usable LP verdict (rebuild/kError)
+  int64_t repair_lp_failed_ = 0;   // no usable LP verdict (setup/kError/
+                                   // kUnknown/infeasible-columns)
+  int64_t repair_lp_iters_ = 0;    // simplex iterations, this path only
+  int64_t repair_retries_cold_ = 0;
+  double  repair_time_ = 0.0;
   int64_t repair_within_tol_ = 0;  // residual <= the certification tolerance
   int64_t repair_over_tol_ = 0;    // a completion exists, but not a tight one
   int64_t repair_accepted_ = 0;    // and the incumbent gate then took it

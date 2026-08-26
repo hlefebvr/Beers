@@ -706,26 +706,24 @@ bool HighsLambdaCleanup::repairAtFixedPrimal(
     worker.generation = -1;  // LP no longer describes the system; rebuild
     last_repair_verdict = RepairVerdict::kNotAttempted;
     ++repair_lp_failed_;
-    ++fallbacks_;
-    time_ += mipdata.mipsolver.timer_.read() - t0;
+    repair_time_ += mipdata.mipsolver.timer_.read() - t0;
     return false;
   }
 
   lp.run();
-  lp_iters_ += lp.getInfo().simplex_iteration_count;
+  repair_lp_iters_ += lp.getInfo().simplex_iteration_count;
   if (lp.getModelStatus() != HighsModelStatus::kOptimal) {
     // Same warm-basis degradation run() documents under streams of exact
     // ub=0 fixings; these LPs are tiny, so a cold re-solve is cheap.
-    ++retries_cold_;
+    ++repair_retries_cold_;
     lp.clearSolver();
     if (lp.run() == HighsStatus::kError) {
       last_repair_verdict = RepairVerdict::kNoVerdict;
       ++repair_lp_failed_;
-      ++fallbacks_;
-      time_ += mipdata.mipsolver.timer_.read() - t0;
+      repair_time_ += mipdata.mipsolver.timer_.read() - t0;
       return false;
     }
-    lp_iters_ += lp.getInfo().simplex_iteration_count;
+    repair_lp_iters_ += lp.getInfo().simplex_iteration_count;
   }
   if (lp.getModelStatus() != HighsModelStatus::kOptimal) {
     // With the elastic columns the row system alone can no longer be
@@ -743,7 +741,7 @@ bool HighsLambdaCleanup::repairAtFixedPrimal(
             ? RepairVerdict::kNoCompletion
             : RepairVerdict::kNoVerdict;
     ++repair_lp_failed_;
-    time_ += mipdata.mipsolver.timer_.read() - t0;
+    repair_time_ += mipdata.mipsolver.timer_.read() - t0;
     return false;
   }
 
@@ -751,7 +749,7 @@ bool HighsLambdaCleanup::repairAtFixedPrimal(
   if ((HighsInt)v.size() < lp.getLp().num_col_) {
     last_repair_verdict = RepairVerdict::kNoVerdict;
     ++repair_lp_failed_;
-    time_ += mipdata.mipsolver.timer_.read() - t0;
+    repair_time_ += mipdata.mipsolver.timer_.read() - t0;
     return false;
   }
 
@@ -776,7 +774,7 @@ bool HighsLambdaCleanup::repairAtFixedPrimal(
     // not a case to widen the tolerance for.
     last_repair_verdict = RepairVerdict::kOverTolerance;
     ++repair_over_tol_;
-    time_ += mipdata.mipsolver.timer_.read() - t0;
+    repair_time_ += mipdata.mipsolver.timer_.read() - t0;
     return false;
   }
 
@@ -787,6 +785,6 @@ bool HighsLambdaCleanup::repairAtFixedPrimal(
     if (col < 0 || col >= (HighsInt)repaired.size()) continue;
     repaired[col] = v[c];
   }
-  time_ += mipdata.mipsolver.timer_.read() - t0;
+  repair_time_ += mipdata.mipsolver.timer_.read() - t0;
   return true;
 }
