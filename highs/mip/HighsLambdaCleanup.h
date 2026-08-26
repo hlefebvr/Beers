@@ -109,6 +109,35 @@ struct HighsLambdaCleanup {
   };
 
   bool built = false;
+  // Why `built` is false, so a caller can report the ACTUAL cause instead of
+  // guessing.  Three of these are reachable on a healthy solve and only one of
+  // them is the closure guard: HBS_LAMBDA_CLEANUP=0 never calls build() at
+  // all, and an SD-EXACT model has no complementarity pairs to build from.
+  enum class BuildStatus {
+    kNeverBuilt,      // build() has not run (runSetup not reached yet)
+    kDisabled,        // HBS_LAMBDA_CLEANUP=0: build() is not called
+    kNoPairs,         // the model carries no pairs -- e.g. HBS_SD_EXACT fired
+    kClosureRefused,  // the size guard tripped, or the float set came out empty
+    kOk,
+  };
+  BuildStatus build_status = BuildStatus::kNeverBuilt;
+
+  // One sentence naming the cause, for the user-solution discard report.
+  const char* notBuiltReason() const {
+    switch (build_status) {
+      case BuildStatus::kDisabled:
+        return "the lambda cleanup is off (HBS_LAMBDA_CLEANUP)";
+      case BuildStatus::kNoPairs:
+        return "the model carries no complementarity pairs";
+      case BuildStatus::kClosureRefused:
+        return "no cleanup structure (closure guard refused)";
+      case BuildStatus::kNeverBuilt:
+        return "the cleanup structure was never built";
+      case BuildStatus::kOk:
+        break;
+    }
+    return "built";
+  }
   // True when no closure row carries fixed (node-solution-valued) entries.
   // Then the cleanup LP is the EXACT dual-completion system of the subtree
   // (stationarity involves no primal columns), and its proven infeasibility
@@ -150,9 +179,17 @@ struct HighsLambdaCleanup {
   int64_t pairs_zeroed_ = 0;
   int64_t pairs_violated_ = 0;
   // repairAtFixedPrimal (user-solution dual re-derivation) -- kept apart from
-  // the search-side incumbent counters above so the two paths never blur.
+  // the SEARCH-side counters above so the two paths never blur.  That means
+  // ALL of them, effort included: the repair used to add its simplex
+  // iterations, cold retries and wall time to run()'s, and to bump fallbacks_
+  // from two of its four failure exits but not the other two.  repair_lp_failed_
+  // is the repair's own "no usable verdict" counter and covers all four.
   int64_t repair_attempts_ = 0;    // LP actually solved
-  int64_t repair_lp_failed_ = 0;   // no usable LP verdict (rebuild/kError)
+  int64_t repair_lp_failed_ = 0;   // no usable LP verdict (setup/kError/
+                                   // kUnknown/infeasible-columns)
+  int64_t repair_lp_iters_ = 0;    // simplex iterations, this path only
+  int64_t repair_retries_cold_ = 0;
+  double  repair_time_ = 0.0;
   int64_t repair_within_tol_ = 0;  // residual <= the certification tolerance
   int64_t repair_over_tol_ = 0;    // a completion exists, but not a tight one
   int64_t repair_accepted_ = 0;    // and the incumbent gate then took it
@@ -249,6 +286,37 @@ struct HighsLambdaCleanup {
                            const std::vector<double>& sol,
                            HighsLambdaCleanupWorker& worker,
                            std::vector<double>& repaired, double& residual);
+
+  // What the LAST repairAtFixedPrimal call concluded.  `residual` alone cannot
+  // carry this: kHighsInf means both "the LP hit its iteration limit" and "the
+  // COLUMN bounds are infeasible, so this (x, y) admits no KKT completion",
+  // and those are opposite statements about the candidate.
+  enum class RepairVerdict {
+    kNotAttempted,     // no structure, no float set, or the LP could not be
+                       // described (rebuild required)
+    kNoVerdict,        // iteration limit / kUnknown: says nothing about (x, y)
+    kNoCompletion,     // proven infeasible: this (x, y) has no KKT completion
+    kOverTolerance,    // a completion exists, but outside the gate's tolerance
+    kWithinTolerance,  // duals re-derived; `repaired` is filled
+  };
+  RepairVerdict last_repair_verdict = RepairVerdict::kNotAttempted;
+
+  // One sentence for the user-solution discard report.
+  const char* repairNote() const {
+    switch (last_repair_verdict) {
+      case RepairVerdict::kNotAttempted:
+        return "the auxiliary LP could not be set up";
+      case RepairVerdict::kNoVerdict:
+        return "the auxiliary LP reached no verdict";
+      case RepairVerdict::kNoCompletion:
+        return "this point admits no KKT dual completion";
+      case RepairVerdict::kOverTolerance:
+        return "no dual completion within the tolerance";
+      case RepairVerdict::kWithinTolerance:
+        break;
+    }
+    return "the duals were re-derived";
+  }
 };
 
 #endif

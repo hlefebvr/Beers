@@ -43,13 +43,15 @@ namespace highs::bilevel
     class ClosedFormLambdaProvider : public DualBoundProvider
     {
     public:
-      // `presolve_flipped` (per LOCAL LL row, optional) lets the derivation
-      // tell an ORIGINAL equality from one LL presolve flipped -- only the
-      // former has a genuinely free dual.  See lambda_bounds::derive().
+      // `col_eq_mark` (per GLOBAL primal column, optional) is
+      // LLPresolve::eq_row_column_marks(): it lets the derivation tell a
+      // column touched by an ORIGINAL equality from one touched only by a row
+      // LL presolve flipped -- only the former has a genuinely free dual.
+      // See lambda_bounds::derive().
       explicit ClosedFormLambdaProvider(
           const lambda_bounds::InstanceData& data,
-          const std::vector<char>* presolve_flipped = nullptr)
-        : res_(lambda_bounds::derive(data, presolve_flipped))
+          const std::vector<char>* col_eq_mark = nullptr)
+        : res_(lambda_bounds::derive(data, col_eq_mark))
       {}
 
       bool certified() const override { return res_.derived > 0; }

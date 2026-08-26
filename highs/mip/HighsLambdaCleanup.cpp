@@ -53,6 +53,7 @@ HighsLambdaCleanupWorker::~HighsLambdaCleanupWorker() = default;
 
 void HighsLambdaCleanup::build(const HighsMipSolverData& mipdata) {
   built = false;
+  build_status = BuildStatus::kNeverBuilt;
   ++generation;
   float_cols.clear();
   cleanup_col_of.clear();
@@ -63,7 +64,14 @@ void HighsLambdaCleanup::build(const HighsMipSolverData& mipdata) {
   const HighsLp& model = *mipsolver.model_;
   const auto& pairs = model.bilevel_.pairs;
   const auto& row_pairs = model.bilevel_.row_pairs;
-  if (pairs.empty() && row_pairs.empty()) return;
+  if (pairs.empty() && row_pairs.empty()) {
+    // Not a refusal: an SD-EXACT model (kkt_reformulation::enable_sd_exact_mode
+    // drops every complementarity) legitimately lands here, and so does any
+    // plain MIP.  Recorded so the user-solution report does not blame the
+    // closure guard, which never ran.
+    build_status = BuildStatus::kNoPairs;
+    return;
+  }
   const HighsInt num_col = model.num_col_;
   const HighsInt num_row = model.num_row_;
 
@@ -157,6 +165,7 @@ void HighsLambdaCleanup::build(const HighsMipSolverData& mipdata) {
   }
 
   if (overflow || float_cols.empty()) {
+    build_status = BuildStatus::kClosureRefused;
     ++refused_;
     float_cols.clear();
     cleanup_col_of.clear();
@@ -217,6 +226,7 @@ void HighsLambdaCleanup::build(const HighsMipSolverData& mipdata) {
   }
 
   built = true;
+  build_status = BuildStatus::kOk;
   if (std::getenv("HBS_LAMBDA_CLEANUP_DIAG")) {
     size_t fixed_rows = 0, fixed_nnz = 0;
     for (const auto& r : rows) {
@@ -560,6 +570,7 @@ bool HighsLambdaCleanup::repairAtFixedPrimal(
     HighsLambdaCleanupWorker& worker, std::vector<double>& repaired,
     double& residual) {
   residual = kHighsInf;
+  last_repair_verdict = RepairVerdict::kNotAttempted;
   if (!built) return false;
   // ONE tolerance, read from the gate that will judge the repaired candidate
   // (HighsMipSolver::solutionFeasible).  mipdata.feastol is assigned from the
@@ -693,26 +704,26 @@ bool HighsLambdaCleanup::repairAtFixedPrimal(
   }
   if (!ok_desc) {
     worker.generation = -1;  // LP no longer describes the system; rebuild
+    last_repair_verdict = RepairVerdict::kNotAttempted;
     ++repair_lp_failed_;
-    ++fallbacks_;
-    time_ += mipdata.mipsolver.timer_.read() - t0;
+    repair_time_ += mipdata.mipsolver.timer_.read() - t0;
     return false;
   }
 
   lp.run();
-  lp_iters_ += lp.getInfo().simplex_iteration_count;
+  repair_lp_iters_ += lp.getInfo().simplex_iteration_count;
   if (lp.getModelStatus() != HighsModelStatus::kOptimal) {
     // Same warm-basis degradation run() documents under streams of exact
     // ub=0 fixings; these LPs are tiny, so a cold re-solve is cheap.
-    ++retries_cold_;
+    ++repair_retries_cold_;
     lp.clearSolver();
     if (lp.run() == HighsStatus::kError) {
+      last_repair_verdict = RepairVerdict::kNoVerdict;
       ++repair_lp_failed_;
-      ++fallbacks_;
-      time_ += mipdata.mipsolver.timer_.read() - t0;
+      repair_time_ += mipdata.mipsolver.timer_.read() - t0;
       return false;
     }
-    lp_iters_ += lp.getInfo().simplex_iteration_count;
+    repair_lp_iters_ += lp.getInfo().simplex_iteration_count;
   }
   if (lp.getModelStatus() != HighsModelStatus::kOptimal) {
     // With the elastic columns the row system alone can no longer be
@@ -720,19 +731,25 @@ bool HighsLambdaCleanup::repairAtFixedPrimal(
     // a verdict about the candidate.  Infeasible is still reachable through
     // the COLUMN bounds -- a pair whose dual must be 0 for complementarity
     // and nonzero to respect its model bound -- and that IS information: this
-    // (x, y) admits no KKT completion.  Either way there is nothing to
-    // report but the failure; it is NOT a subtree prune, because the rows
-    // carry this candidate's fixed primal entries (the same reason run()
-    // refuses to prune on mixed rows).
+    // (x, y) admits no KKT completion -- reported as such through
+    // last_repair_verdict, so the discard message does not call a proof about
+    // the point an LP failure or vice versa.  Neither is a subtree prune,
+    // because the rows carry this candidate's fixed primal entries (the same
+    // reason run() refuses to prune on mixed rows).
+    last_repair_verdict =
+        lp.getModelStatus() == HighsModelStatus::kInfeasible
+            ? RepairVerdict::kNoCompletion
+            : RepairVerdict::kNoVerdict;
     ++repair_lp_failed_;
-    time_ += mipdata.mipsolver.timer_.read() - t0;
+    repair_time_ += mipdata.mipsolver.timer_.read() - t0;
     return false;
   }
 
   const std::vector<double>& v = lp.getSolution().col_value;
   if ((HighsInt)v.size() < lp.getLp().num_col_) {
+    last_repair_verdict = RepairVerdict::kNoVerdict;
     ++repair_lp_failed_;
-    time_ += mipdata.mipsolver.timer_.read() - t0;
+    repair_time_ += mipdata.mipsolver.timer_.read() - t0;
     return false;
   }
 
@@ -755,17 +772,19 @@ bool HighsLambdaCleanup::repairAtFixedPrimal(
     // Leave `repaired` untouched so the caller reports the candidate's own
     // violations, and let it be discarded -- that is the gate doing its job,
     // not a case to widen the tolerance for.
+    last_repair_verdict = RepairVerdict::kOverTolerance;
     ++repair_over_tol_;
-    time_ += mipdata.mipsolver.timer_.read() - t0;
+    repair_time_ += mipdata.mipsolver.timer_.read() - t0;
     return false;
   }
 
+  last_repair_verdict = RepairVerdict::kWithinTolerance;
   ++repair_within_tol_;
   for (HighsInt c = 0; c < n; ++c) {
     const HighsInt col = float_cols[c];
     if (col < 0 || col >= (HighsInt)repaired.size()) continue;
     repaired[col] = v[c];
   }
-  time_ += mipdata.mipsolver.timer_.read() - t0;
+  repair_time_ += mipdata.mipsolver.timer_.read() - t0;
   return true;
 }

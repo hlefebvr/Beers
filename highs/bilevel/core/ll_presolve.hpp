@@ -77,9 +77,17 @@ namespace highs::bilevel
       int    bound_releases_lb   = 0;
       int    bound_releases_ub   = 0;
       int    dominated_ub        = 0;  //< C1.d: ub duplicated by a singleton row
-      int    dominated_restored  = 0;  //< C1.d: pin refused (see the two causes)
+      int    dominated_restored  = 0;  //< C1.d: pin refused (see the causes)
       int    dominated_no_room   = 0;  //< of those: witness ub cannot be shown
                                        //  to absorb (absorption_certified)
+      int    dominated_late_bound = 0; //< of those: a LATER dual-bound writer
+                                       //  can commit an only-representative-
+                                       //  valid witness ub, so C1.d stands down
+                                       //  wholesale (see apply_dominated)
+      int    dominated_gv_witness = 0; //< pins KEPT although the absorption
+                                       //  guards fail, because the finite
+                                       //  witness ub is globally valid and so
+                                       //  needs no absorption argument
       int    lambda_pinned       = 0;
       int    pairs_removed       = 0;
       int    fbbt_rounds         = 0;
@@ -90,9 +98,14 @@ namespace highs::bilevel
       int  bound_releases() const { return bound_releases_lb + bound_releases_ub; }
       bool fired() const
       {
+        // dominated_restored is in here deliberately: apply_dominated
+        // DECREMENTS dominated_ub on every refusal, so an instance where
+        // every C1.d pin is refused would otherwise report "No reductions"
+        // and suppress the very "Dominated ubs ... (N restored: ...)" line
+        // that explains why.
         return duality_fix_lb || duality_fix_ub || dead_rows || forced_rows ||
                bound_releases_lb || bound_releases_ub || dominated_ub ||
-               lambda_pinned ||
+               dominated_restored || lambda_pinned ||
                pairs_removed || lambda_ubs_committed || mu_ubs_committed;
       }
     };
@@ -151,7 +164,8 @@ namespace highs::bilevel
         flipped_row_.assign(n_ll_rows, 0);
         dom_ub_row_.assign(n_vars, Index(-1));
         dom_ub_pinned_.assign(n_vars, 0);
-        col_free_dual_.clear();
+        eq_col_mark_.clear();
+        eq_marks_computed_ = false;
         pinned_dual_ids_.clear();
         if (!enabled_) return;
 
@@ -295,16 +309,74 @@ namespace highs::bilevel
       // is then >= 0 provided no OTHER row carrying j has a FREE dual, and
       // mu_lb_j = 0 follows from complementarity (mu_j > 0 puts y_j at ub_j,
       // and mu_lb_j > 0 would put it at lb_j) provided lb_j < ub_j.  Those
-      // two residual conditions are what absorption_certified() tests, and
-      // only where a finite ub makes them load-bearing -- 5% of the pins on
-      // the curated set, 0 of them on the cheap side.
+      // two residual conditions are what absorption_certified() tests -- and
+      // only where the committed ub is actually REPRESENTATIVE-valid makes
+      // them load-bearing, which is what witness_ub_representative_valid()
+      // decides (the same discriminator the audit uses).  FINITENESS IS NOT
+      // THAT TEST: a globally valid finite ub -- an apply_dual_side zero pin,
+      // a lambda_fbbt_commit interval bound -- is satisfied by the shifted
+      // dual too, so gating on finiteness alone refused pins for nothing.
       // (measurements + the closed form's own exposure to the same free-dual
       //  configuration: kkt_reformulation::report_c1d_absorption,
       //  HBS_C1D_ABSORB_STATS=1)
+      //
+      // WHAT MAY STILL RUN AFTER THIS (`witness_ubs_final`).  C1.d is NOT the
+      // last dual-bound mutation, and does not need to be.  add_exact_sd_row
+      // commits h_r <= M_col on LL rows, and the opt-in Slater/CC caps write
+      // later still, all after build_model has called this.  The invariant
+      // that is actually required is narrower:
+      //   every LATER ub committed on a C1.d WITNESS lambda must be certified
+      //   by an argument that survives C1.d's own reduction.
+      //
+      // This is load-bearing, not hypothetical: on the gated-network family
+      // C1.d's witness rows ARE the node cap rows the SD machinery bounds
+      // (measured 22 of 22 pins on rndgraph-25_3-3-3_001), so the two always
+      // meet.  What makes it safe is that C1.d does not change the follower's
+      // FEASIBLE SET -- the ub it drops is implied by the witness row at every
+      // leader point -- so the reduced follower LP P' is P with a redundant
+      // constraint removed, and any certificate proved by a PRIMAL argument
+      // over that feasible set re-derives verbatim on P'.  The reachability
+      // bound M_v = W(R(v)) is exactly such a certificate: its proof shrinks a
+      // primal solution's a_w on the reachable set (gated_network_structure.hpp,
+      // reachability_bounds), which is untouched by dropping a redundant
+      // bound.  So "dual optimal face of P' intersect {h_v <= M_v}" is
+      // non-empty -- the composition holds.  (NB the reachability bound is
+      // itself only a SOME-optimal-dual statement; it is the re-derivation on
+      // P', not global validity, that licenses composing it with C1.d.)
+      //
+      // HBS_SD_CAPBOUND=<Z> is the one live configuration with no such
+      // re-derivation.  The capacity bound is OPTIMALITY-valid: it constrains
+      // the LEADER space (it holds where phi(y) <= Z), so it is not an
+      // argument over the follower's feasible set at all, and composing it
+      // with C1.d would combine two independent "SOME optimal ..." claims into
+      // one that neither certificate makes.  The caller passes
+      // witness_ubs_final = false there and C1.d stands down wholesale.
+      //
+      // Deliberately NOT handled by re-checking after the fact: the sharper
+      // test below only recognises the CLOSED FORM as representative-valid, so
+      // re-running it after a capacity-bound write would silently pass.  A
+      // real re-check would need every later writer to declare its validity
+      // class -- machinery for one experiment knob.  The stand-down is
+      // conservative (it does not ask whether the capacity provider is
+      // certified, nor whether it reaches a witness row) and costs nothing on
+      // defaults, where the variable is unset.
+      //
+      // ASYMMETRY, ON PURPOSE.  HBS_SD_CAPBOUND_LAZY is default ON and emits
+      // the SAME optimality-valid capacity bound as node cuts, and C1.d is
+      // NOT stood down there.  That is a decision, not an oversight: the
+      // composition is argued (C1.d leaves the follower feasible set and hence
+      // phi(y) untouched, and the capacity derivation never uses the a_v
+      // upper-bound dual) but NOT PROVED, and standing C1.d down on the lazy
+      // path would forfeit its pairs_removed on every interdiction instance.
+      // Do not "restore symmetry" in either direction without reading
+      // docs/sd_capacity_bound.md, "OPEN (2026-08-26): does the capacity bound
+      // compose with LL presolve's C1.d?", which states exactly what would
+      // have to be shown to close it.
       // --------------------------------------------------------------------
       void
       apply_dominated(Highs& model, const InstanceData& data,
-                      Index first_dual_var_idx)
+                      Index first_dual_var_idx, bool witness_ubs_final,
+                      const std::vector<double>& closed_form_ub)
       {
         if (!enabled_) return;
         const auto t0 = std::chrono::steady_clock::now();
@@ -318,6 +390,13 @@ namespace highs::bilevel
             ++pos;
             const Index wrow = dom_ub_row_[var_idx];
             if (wrow < 0) continue;
+            if (!witness_ubs_final)
+              {                       // a later writer may undercut the witness
+                --stats_.dominated_ub;
+                ++stats_.dominated_restored;
+                ++stats_.dominated_late_bound;
+                continue;
+              }
             const Real wub =
               ::highs::bilevel::util::hgs_ub(model, first_dual_var_idx + wrow);
             if (wub <= kZeroDualUb)
@@ -326,14 +405,27 @@ namespace highs::bilevel
                 ++stats_.dominated_restored;
                 continue;
               }
-            // Only a FINITE witness ub can run out of room, so the two
-            // structural tests never run on the (vast) majority of bounds.
-            if (wub < inf && !absorption_certified(data, var_idx))
+            // Only a REPRESENTATIVE-valid witness ub can run out of room.
+            // Finiteness alone is the wrong test: a globally valid ub is
+            // satisfied by the shifted dual too (which is itself a KKT dual),
+            // so refusing the pin there gives up a reduction for nothing.
+            if (witness_ub_representative_valid(closed_form_ub, wrow, wub))
               {
-                --stats_.dominated_ub;
-                ++stats_.dominated_restored;
-                ++stats_.dominated_no_room;
-                continue;
+                if (!absorption_certified(data, var_idx))
+                  {
+                    --stats_.dominated_ub;
+                    ++stats_.dominated_restored;
+                    ++stats_.dominated_no_room;
+                    continue;
+                  }
+              }
+            else if (wub < inf && !absorption_certified(data, var_idx))
+              {
+                // Kept: the guards fail, but the ub they would protect is
+                // globally valid and needs no absorption argument.  Counted
+                // because this is exactly the set the old finiteness test
+                // refused.
+                ++stats_.dominated_gv_witness;
               }
             ::highs::bilevel::util::hgs_ub(model, dual_col, 0.0);
             record_pin(dual_col - first_dual_var_idx);
@@ -509,15 +601,104 @@ namespace highs::bilevel
       //     sign-constrained dual is still admissible and can be chosen.
       //   * lb_j < ub_j -- otherwise complementarity permits mu_lb_j > 0 and
       //     mu_ub_j > 0 at the same point, and the mu_lb_j term reappears.
+      //     REACHABLE, and doing real work: dominated_bounds() skips a
+      //     DUALITY-FIXED j (fixed_side_[j]) but not a j the INSTANCE already
+      //     fixes with lb_j == ub_j, so that one arrives here.
       // Both are cheap lookups; the caller reaches them only for a witness
-      // whose committed ub is finite.
+      // whose committed ub is representative-valid.
       // --------------------------------------------------------------------
+      // --------------------------------------------------------------------
+      // "Which follower columns carry a genuinely FREE dual" -- the single
+      // implementation.  Indexed by GLOBAL primal column, tri-state:
+      //   0  no LL '=' row touches this column
+      //   1  a row that is '=' IN THE INSTANCE touches it: its dual column is
+      //      free, so no argument may assume lambda_r >= 0 for it
+      //   2  only rows presolve FLIPPED to '=' touch it: those still admit
+      //      their original sign-constrained dual as a representative (see
+      //      row_sense_flipped), so the sign argument survives -- a WEAKER
+      //      mark that the absorption audit reports separately
+      //
+      // Three copies of this predicate existed, disagreeing about the mark:
+      // dominated_bounds' col_free_dual_ (binary, from the cached ll_rows_),
+      // lambda_bound_derivation's col_free_dual (binary, from
+      // data.constraint_sense plus a marshalled `presolve_flipped` vector) and
+      // report_c1d_absorption's in_eq_row (tri-state).  They are equivalent --
+      // both flip sites keep ll_rows_[r].eq, data.constraint_sense and
+      // flipped_row_ in step -- but "equivalent by inspection" is what item 2
+      // of the review turned out to be about.  One source now, with the
+      // tri-state, and each consumer says which marks it treats as free.
+      //
+      // Computed on first use rather than in run(): run() returns early when
+      // the master gate is off or the follower is quadratic, and the closed
+      // form still needs the marks then.  flipped_row_ is empty in that case,
+      // so every '=' row correctly reads as a genuine one.
+      // --------------------------------------------------------------------
+      const std::vector<char>&
+      eq_row_column_marks(const InstanceData& data) const
+      {
+        if (eq_marks_computed_) return eq_col_mark_;
+        eq_marks_computed_ = true;
+        const Index n_pv = data.num_primal_vars;
+        eq_col_mark_.assign(n_pv > 0 ? n_pv : 0, 0);
+        const Index n_ll = data.ll_num_primal_constraints;
+        const Index ul   = data.ul_num_primal_constraints;
+        const ::highs::bilevel::util::LLRowView view =
+          ::highs::bilevel::util::build_ll_row_view(data);
+        for (Index r = 0; r < n_ll && r < (Index) view.D.size(); ++r)
+          {
+            if (data.constraint_sense[ul + r] !=
+                ::highs::bilevel::util::hgs_equal())
+              continue;
+            const char mark = row_sense_flipped(r) ? 2 : 1;
+            for (const auto& e : view.D[r])
+              if (e.first >= 0 && e.first < n_pv && eq_col_mark_[e.first] != 1)
+                eq_col_mark_[e.first] = mark;
+          }
+        return eq_col_mark_;
+      }
+
+      // Convenience for the consumers that only care about mark 1.
+      bool col_has_free_dual(const InstanceData& data, Index j) const
+      {
+        const std::vector<char>& m = eq_row_column_marks(data);
+        return j >= 0 && j < (Index) m.size() && m[j] == 1;
+      }
+
+      // --------------------------------------------------------------------
+      // Is the committed ub `wub` on witness row `r` only REPRESENTATIVE-valid
+      // ("SOME optimal dual satisfies it"), i.e. does the C1.d shift have to
+      // be shown to fit inside it?
+      //
+      // `closed_form_ub` is lambda_bound_derivation's per-row result (< 0
+      // where it derived nothing; empty when it never ran).  It is the ONE
+      // pre-C1.d source that is not globally valid, and it lands on exactly
+      // the rows C1.d uses as witnesses -- both rules need r to be a singleton
+      // in the follower columns.  A committed ub STRICTLY BELOW the closed-form
+      // value therefore came from a globally valid source (apply_dual_side's
+      // zero pins, lambda_fbbt_commit's interval bounds), and a bound that
+      // holds at EVERY KKT dual holds at the shifted one, which is itself a
+      // KKT dual -- no absorption argument needed.
+      //
+      // Shared verbatim with the audit (kkt_reformulation::report_c1d_absorption)
+      // so the decision and the report can never disagree about which pins
+      // are at risk.
+      // --------------------------------------------------------------------
+      static bool
+      witness_ub_representative_valid(const std::vector<double>& closed_form_ub,
+                                      Index r, Real wub)
+      {
+        if (!(wub < ::highs::bilevel::util::hgs_infinity())) return false;
+        const double cf = (r >= 0 && r < (Index)closed_form_ub.size())
+                            ? closed_form_ub[r] : -1.0;
+        return cf >= 0.0 && wub >= Real(cf) * Real(1.0 - 1e-9);
+      }
+
       bool
       absorption_certified(const InstanceData& data, Index var_idx) const
       {
-        if (var_idx >= 0 && var_idx < (Index)col_free_dual_.size() &&
-            col_free_dual_[var_idx])
-          return false;
+        // Mark 1 only: a presolve-flipped '=' row (mark 2) still admits its
+        // original nonnegative dual, so the sign argument survives there.
+        if (col_has_free_dual(data, var_idx)) return false;
         return data.primal_vars.ub(var_idx) - data.primal_vars.lb(var_idx)
                  > kCertEps;
       }
@@ -536,7 +717,13 @@ namespace highs::bilevel
       // the other model's bounds, which is exactly the disagreement the
       // record removes: a heuristic that hands back a dual violating a pin
       // the KKT model committed has its whole candidate rejected at the
-      // user-solution gate.  (see PadmReformulation::pin_dual_columns)
+      // user-solution gate.
+      //
+      // NB the PADM 2nd block no longer replays this record: 603903eb2
+      // replaced PadmReformulation::pin_dual_columns with a wholesale copy of
+      // the KKT model's dual column bounds (restrict_dual_columns), which
+      // subsumes the pins.  The accessor stays live, but its only remaining
+      // consumers are two HBS_PADM_DEBUG diagnostics in kkt_heuristics.hpp.
       // --------------------------------------------------------------------
       // Replaying the record writes column bounds only -- no statistics, no
       // C1.d re-decision -- so it is safe for any number of models in any
@@ -601,13 +788,20 @@ namespace highs::bilevel
             if (stats_.dominated_restored)
               {
                 oss << " (" << stats_.dominated_restored << " restored: "
-                    << (stats_.dominated_restored - stats_.dominated_no_room)
+                    << (stats_.dominated_restored - stats_.dominated_no_room -
+                        stats_.dominated_late_bound)
                     << " witness lambda pinned";
                 if (stats_.dominated_no_room)
                   oss << ", " << stats_.dominated_no_room
                       << " witness ub cannot absorb";
+                if (stats_.dominated_late_bound)
+                  oss << ", " << stats_.dominated_late_bound
+                      << " later dual-bound writer not globally valid";
                 oss << ")";
               }
+            if (stats_.dominated_gv_witness)
+              oss << " [" << stats_.dominated_gv_witness
+                  << " kept on a globally valid witness ub]";
             row("Dominated ubs", oss.str());
           }
         {
@@ -1071,9 +1265,9 @@ namespace highs::bilevel
       // NON-optimal followers.
       //
       // The witness row must keep a FREE lambda -- a lambda pinned to 0 can
-      // absorb nothing -- hence the !dead_row_/!eq guards here, the live
-      // re-check in apply_dual_side, and reconcile_dominated() for pins
-      // committed after apply_dual_side runs.
+      // absorb nothing -- hence the !dead_row_/!eq guards here, and the LIVE
+      // re-check in apply_dominated(), which reads the witness column's ub
+      // off the built model after every lambda-pinning mechanism has run.
       //
       // NB this canNOT be expressed as "relax C1.b's strict <": scratch_hi_ is
       // an FBBT fixpoint SEEDED WITH ub_j itself, so scratch_hi_[j] <= ub_j
@@ -1087,19 +1281,10 @@ namespace highs::bilevel
         const Index n_ul_vars = data.ul_num_primal_vars;
         const Real  inf = ::highs::bilevel::util::hgs_infinity();
 
-        // Follower columns carrying a FREE dual somewhere, for
-        // absorption_certified().  A row that presolve FLIPPED to '=' keeps
-        // its original nonnegative dual as an admissible representative, so
-        // it is deliberately NOT marked.  One pass over the cached rows.
-        col_free_dual_.assign(data.num_primal_vars > 0 ? data.num_primal_vars
-                                                       : 0, 0);
-        for (Index r = 0; r < n_ll_rows; ++r)
-          {
-            if (!ll_rows_[r].eq || flipped_row_[r]) continue;
-            for (const Index c : ll_rows_[r].idx)
-              if (c >= n_ul_vars && c < (Index)col_free_dual_.size())
-                col_free_dual_[c] = 1;
-          }
+        // Materialise the shared '='-row column marks now, while the flip
+        // state is final (elastic_chain ran) and before absorption_certified()
+        // needs them.  See eq_row_column_marks().
+        (void) eq_row_column_marks(data);
 
         for (Index r = 0; r < n_ll_rows; ++r)
           {
@@ -1288,10 +1473,11 @@ namespace highs::bilevel
       // C1.d: per-variable (GLOBAL index) witness LL row (LOCAL index) whose
       // singleton bound dominates the explicit ub, or -1
       std::vector<Index> dom_ub_row_;
-      // C1.d: per-variable (GLOBAL index) flag -- the column sits in an LL row
-      // that was '=' in the INSTANCE, so its dual is genuinely free
-      // (see absorption_certified()).  Presolve-flipped rows excluded.
-      std::vector<char>  col_free_dual_;
+      // Shared '='-row column marks, built once on first use (see
+      // eq_row_column_marks()).  mutable: the accessor is const because its
+      // consumers are, and the vector is a pure cache of `data`.
+      mutable std::vector<char> eq_col_mark_;
+      mutable bool              eq_marks_computed_ = false;
       // C1.d: per-variable (GLOBAL index) flag, set by apply_dominated() only
       // for the mu columns it actually pinned to 0 (see dominated_ub_pinned)
       std::vector<char>  dom_ub_pinned_;

@@ -76,14 +76,17 @@ namespace highs::bilevel
       // Derive the bounds. Reads only `data` plus the follower/leader column
       // bounds; solves nothing. `data.constraint_sense` is indexed in the
       // GLOBAL row space (UL rows first), matching instance_data.
-      // `presolve_flipped` (optional, per LOCAL LL row): row sense reads '='
-      // in `data` only because LL presolve flipped it.  Such a row keeps its
-      // original non-negative dual as an admissible representative, so it is
-      // NOT disqualifying for the free-dual guard.  Passing nullptr treats
-      // every '=' row as an original equality -- correct, just weaker.
+      // `col_eq_mark` (optional, per GLOBAL primal column) is
+      // LLPresolve::eq_row_column_marks(): 1 where a row that is '=' IN THE
+      // INSTANCE touches the column (genuinely free dual, disqualifying), 2
+      // where only rows LL presolve flipped to '=' do (those keep their
+      // original non-negative dual as an admissible representative, so they
+      // are NOT disqualifying).  Passing nullptr recomputes the binary form
+      // locally, which treats every '=' row as an original equality --
+      // correct, just weaker.
       inline Result
       derive(const InstanceData& data,
-             const std::vector<char>* presolve_flipped = nullptr)
+             const std::vector<char>* col_eq_mark = nullptr)
       {
         using Real  = double;
         using Index = int;
@@ -132,19 +135,26 @@ namespace highs::bilevel
         // forcing step needs.  ('<=' rows own a [0, inf) dual column;
         // ModelBuilder::ll_dual_variables_for_primal_constraints gives only
         // '=' rows a free one, and nothing later writes an LL row dual's lb.)
-        std::vector<char> col_free_dual(data.num_primal_vars, 0);
-        for (Index r = 0; r < n; ++r)
+        // Mark 1 only -- see the parameter contract above.
+        std::vector<char> local_mark;
+        if (!col_eq_mark)
           {
-            if (data.constraint_sense[ul + r] !=
-                ::highs::bilevel::util::hgs_equal())
-              continue;
-            if (presolve_flipped && r < (Index) presolve_flipped->size() &&
-                (*presolve_flipped)[r])
-              continue;
-            for (const auto& e : view.D[r])
-              if (e.first >= 0 && e.first < data.num_primal_vars)
-                col_free_dual[e.first] = 1;
+            local_mark.assign(data.num_primal_vars, 0);
+            for (Index r = 0; r < n; ++r)
+              {
+                if (data.constraint_sense[ul + r] !=
+                    ::highs::bilevel::util::hgs_equal())
+                  continue;
+                for (const auto& e : view.D[r])
+                  if (e.first >= 0 && e.first < data.num_primal_vars)
+                    local_mark[e.first] = 1;
+              }
+            col_eq_mark = &local_mark;
           }
+        auto free_dual = [&](Index c) {
+          return c >= 0 && c < (Index) col_eq_mark->size() &&
+                 (*col_eq_mark)[c] == 1;
+        };
 
         // The worst case of the leader term C_r . x over the leader BOX
         // (max, since we need b_r - C_r.x >= 0 to hold everywhere).
@@ -199,7 +209,7 @@ namespace highs::bilevel
             // LAST, so the counter measures the bounds actually GIVEN UP:
             // j must appear elsewhere with a dual that is >= 0, not merely
             // with a coefficient that is.
-            if (col_free_dual[j])
+            if (free_dual(j))
               {
                 ++res.declined_free_dual;
                 continue;

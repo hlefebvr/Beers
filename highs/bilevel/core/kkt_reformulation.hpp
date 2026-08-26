@@ -196,11 +196,31 @@ namespace highs::bilevel
         derive_and_apply_lambda_bounds();
         // C1.d commit: zero the mu of follower ubs already implied by a
         // singleton LL row, so add_complementarity_pairs' "ub <= 1e-8" guard
-        // skips their pairs.  Deliberately LAST of the dual-bound mutations --
-        // it needs every lambda pin (dead rows, lambda_fbbt_commit, the closed
-        // form above) to be final, because a witness whose lambda is pinned to
-        // 0 can no longer absorb mu.  (rationale: ll_presolve.hpp C1.d)
-        ll_presolve_.apply_dominated(model_, data_, first_dual_var_idx_);
+        // skips their pairs.  Deliberately LAST of the dual-bound mutations
+        // that can PIN A WITNESS LAMBDA TO 0 (dead rows, lambda_fbbt_commit,
+        // the closed form above): a witness whose lambda is pinned to 0 can no
+        // longer absorb mu.
+        //
+        // It is NOT last overall, and does not need to be.  enable_sd_exact_mode
+        // below and the opt-in Slater caps still write LL-row dual ubs
+        // afterwards -- on the gated-network family they land on C1.d's own
+        // witness rows -- and that is safe because their certificates
+        // re-derive on the follower LP C1.d reduces (which has the SAME
+        // feasible set: the dropped ub was redundant).  The one configuration
+        // with no such re-derivation is HBS_SD_CAPBOUND=<Z>, the
+        // OPTIMALITY-valid capacity provider, and C1.d stands down there
+        // rather than compose two independent "SOME optimal ..." claims.
+        // (full statement of the invariant, and why a re-check cannot replace
+        //  the stand-down: ll_presolve.hpp apply_dominated)
+        // closed_form_bound_ (set by derive_and_apply_lambda_bounds above) is
+        // the ONE pre-C1.d lambda-ub source that is only representative-valid,
+        // so it is what decides whether a finite witness ub needs the
+        // absorption argument at all.  Empty when the closed form never ran,
+        // which correctly means "no representative-valid ub exists".
+        ll_presolve_.apply_dominated(model_, data_, first_dual_var_idx_,
+                                     /*witness_ubs_final=*/
+                                     !(capbound_experiment_Z() > 0.0),
+                                     closed_form_bound_);
         // Audit only, off by default and OUTSIDE apply_dominated's loop:
         // HBS_C1D_ABSORB_STATS=1 reports whether any C1.d pin sits on a
         // witness lambda whose committed ub is only REPRESENTATIVE-valid.
@@ -278,17 +298,17 @@ namespace highs::bilevel
         if (!::highs::bilevel::util::hbs_env_on("HBS_LAMBDA_DERIVED", true) &&
             !sd_exact_gates_pass())
           return;
-        // Which LL rows read '=' only because C1.b's forced-row rule or
-        // C1.c's positive lambda pin flipped them: those keep an admissible
-        // non-negative dual, so they must NOT disqualify the closed form's
-        // free-dual guard (lambda_bound_derivation.hpp).
-        std::vector<char> presolve_flipped(
-            data_.ll_num_primal_constraints > 0
-              ? data_.ll_num_primal_constraints : 0, 0);
-        for (Index r = 0; r < (Index) presolve_flipped.size(); ++r)
-          presolve_flipped[r] = ll_presolve_.row_sense_flipped(r) ? 1 : 0;
+        // The shared column marks: a column touched only by rows C1.b's
+        // forced-row rule or C1.c's positive lambda pin FLIPPED to '=' keeps
+        // an admissible non-negative dual, so it must NOT disqualify the
+        // closed form's free-dual guard (mark 2, not 1).  One implementation,
+        // shared with absorption_certified() and the C1.d audit
+        // (LLPresolve::eq_row_column_marks) -- the whole point of item 2 of
+        // the review was these predicates drifting apart.
+        const std::vector<char>& col_eq_mark =
+          ll_presolve_.eq_row_column_marks(data_);
         auto closed_form = std::make_shared<core::ClosedFormLambdaProvider>(
-            data_, &presolve_flipped);
+            data_, &col_eq_mark);
         lambda_oracle_.add(closed_form);
         const auto& res = closed_form->result();
         Count applied = 0;
@@ -356,7 +376,6 @@ namespace highs::bilevel
       {
         const Real  inf  = ::highs::bilevel::util::hgs_infinity();
         const Index n_ll = data_.ll_num_primal_constraints;
-        const Index ul   = data_.ul_num_primal_constraints;
         const Index n_pv = data_.num_primal_vars;
         const ::highs::bilevel::util::LLRowView view =
           ::highs::bilevel::util::build_ll_row_view(data_);
@@ -365,17 +384,11 @@ namespace highs::bilevel
         // the INSTANCE (genuinely free dual).  = 2: only presolve-FLIPPED '='
         // rows touch j, which still admit their original lambda >= 0
         // representative, so the sign argument survives.
-        std::vector<char> in_eq_row(n_pv > 0 ? n_pv : 0, 0);
-        for (Index r = 0; r < n_ll; ++r)
-          if (data_.constraint_sense[ul + r] ==
-              ::highs::bilevel::util::hgs_equal())
-            {
-              const char mark = ll_presolve_.row_sense_flipped(r) ? 2 : 1;
-              for (const auto& e : view.D[r])
-                if (e.first >= 0 && e.first < n_pv &&
-                    in_eq_row[e.first] != 1)
-                  in_eq_row[e.first] = mark;
-            }
+        // Same marks the applier (absorption_certified) and the closed form
+        // decide on -- one implementation, so the audit cannot report a
+        // different set from the one the code acted on.
+        const std::vector<char>& in_eq_row =
+          ll_presolve_.eq_row_column_marks(data_);
 
         Count pins = 0, wit_finite = 0, wit_cf = 0;
         Count hole_fixed = 0, hole_freedual = 0, soft_freedual = 0;
@@ -390,12 +403,13 @@ namespace highs::bilevel
               ::highs::bilevel::util::hgs_ub(model_, first_dual_var_idx_ + r);
             if (!(wub < inf)) continue;      // no finite ub: unlimited room
             ++wit_finite;
-            const double cf = (r < (Index) closed_form_bound_.size())
-                                ? closed_form_bound_[r] : -1.0;
             // A committed ub STRICTLY below the closed-form value came from a
             // globally valid source (dual zeroing / C3 FBBT), and a globally
-            // valid bound cannot be broken by the shift.
-            if (!(cf >= 0.0 && wub >= Real(cf) * Real(1.0 - 1e-9))) continue;
+            // valid bound cannot be broken by the shift.  Same predicate the
+            // APPLIER decides on, so the report cannot drift from the code.
+            if (!LLPresolve::witness_ub_representative_valid(closed_form_bound_,
+                                                             r, wub))
+              continue;
             ++wit_cf;
             min_headroom = std::min(min_headroom, wub);
             const Real lbj = data_.primal_vars.lb(j);
@@ -450,6 +464,18 @@ namespace highs::bilevel
       //     complementarity is only sound when this holds too.
       // (full rationale: docs/sd_capacity_bound.md)
       // ---------------------------------------------------------------------
+      // HBS_SD_CAPBOUND=<Z>, parsed once and shared by the two call sites that
+      // must agree on it: enable_sd_exact_mode(), which selects the capacity
+      // provider, and build_model(), which must know BEFORE apply_dominated
+      // that a later dual-bound write may be only optimality-valid.
+      // Non-positive / unset / unparseable => the experiment is off.
+      static double
+      capbound_experiment_Z()
+      {
+        const char* z = std::getenv("HBS_SD_CAPBOUND");
+        return z ? std::atof(z) : -1.0;
+      }
+
       void
       enable_sd_exact_mode()
       {
@@ -462,9 +488,7 @@ namespace highs::bilevel
         // keeps the globally-valid reachability bound; the real tightening
         // is the lazy HighsSdCapBoundCuts path.
         // (measurements + why lazy beats eager: docs/sd_capacity_bound.md)
-        double capbound_Z = -1.0;
-        if (const char* z = std::getenv("HBS_SD_CAPBOUND"))
-          capbound_Z = std::atof(z);
+        const double capbound_Z = capbound_experiment_Z();
         std::shared_ptr<const ::highs::bilevel::core::DualBoundProvider>
           provider =
             capbound_Z > 0.0
@@ -1047,12 +1071,6 @@ namespace highs::bilevel
         // whose bound pinning lands in the model via hpr).  Belt and
         // braces: also consult fixed_at_lb/fixed_at_ub directly.
         const Real eps_fixed = 1e-8;
-        // Which pairs actually reached hgs_add_compl_pair -- the derived
-        // dual-dual pass below requires BOTH of a variable's primal pairs to
-        // be registered (a skipped primal pair means that side's
-        // complementarity is trivially resolved, and the derived pair is
-        // then vacuous or implied by the surviving single pair).
-        std::vector<char> registered(compl_pairs_.size(), 0);
         for (Count k = 0; k < (Count)compl_pairs_.size(); ++k)
           {
             const auto& p = compl_pairs_[k];
@@ -1072,7 +1090,6 @@ namespace highs::bilevel
               continue;
             ::highs::bilevel::util::hgs_add_compl_pair(model_, p.first,
                                                        p.second, up);
-            registered[k] = 1;
           }
         for (const auto& p : compl_row_pairs_)
           if (::highs::bilevel::util::hgs_ub(model_, p.second) > eps_fixed)
