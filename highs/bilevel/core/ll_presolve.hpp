@@ -84,6 +84,10 @@ namespace highs::bilevel
                                        //  can commit an only-representative-
                                        //  valid witness ub, so C1.d stands down
                                        //  wholesale (see apply_dominated)
+      int    dominated_gv_witness = 0; //< pins KEPT although the absorption
+                                       //  guards fail, because the finite
+                                       //  witness ub is globally valid and so
+                                       //  needs no absorption argument
       int    lambda_pinned       = 0;
       int    pairs_removed       = 0;
       int    fbbt_rounds         = 0;
@@ -299,9 +303,13 @@ namespace highs::bilevel
       // is then >= 0 provided no OTHER row carrying j has a FREE dual, and
       // mu_lb_j = 0 follows from complementarity (mu_j > 0 puts y_j at ub_j,
       // and mu_lb_j > 0 would put it at lb_j) provided lb_j < ub_j.  Those
-      // two residual conditions are what absorption_certified() tests, and
-      // only where a finite ub makes them load-bearing -- 5% of the pins on
-      // the curated set, 0 of them on the cheap side.
+      // two residual conditions are what absorption_certified() tests -- and
+      // only where the committed ub is actually REPRESENTATIVE-valid makes
+      // them load-bearing, which is what witness_ub_representative_valid()
+      // decides (the same discriminator the audit uses).  FINITENESS IS NOT
+      // THAT TEST: a globally valid finite ub -- an apply_dual_side zero pin,
+      // a lambda_fbbt_commit interval bound -- is satisfied by the shifted
+      // dual too, so gating on finiteness alone refused pins for nothing.
       // (measurements + the closed form's own exposure to the same free-dual
       //  configuration: kkt_reformulation::report_c1d_absorption,
       //  HBS_C1D_ABSORB_STATS=1)
@@ -349,7 +357,8 @@ namespace highs::bilevel
       // --------------------------------------------------------------------
       void
       apply_dominated(Highs& model, const InstanceData& data,
-                      Index first_dual_var_idx, bool witness_ubs_final)
+                      Index first_dual_var_idx, bool witness_ubs_final,
+                      const std::vector<double>& closed_form_ub)
       {
         if (!enabled_) return;
         const auto t0 = std::chrono::steady_clock::now();
@@ -378,14 +387,27 @@ namespace highs::bilevel
                 ++stats_.dominated_restored;
                 continue;
               }
-            // Only a FINITE witness ub can run out of room, so the two
-            // structural tests never run on the (vast) majority of bounds.
-            if (wub < inf && !absorption_certified(data, var_idx))
+            // Only a REPRESENTATIVE-valid witness ub can run out of room.
+            // Finiteness alone is the wrong test: a globally valid ub is
+            // satisfied by the shifted dual too (which is itself a KKT dual),
+            // so refusing the pin there gives up a reduction for nothing.
+            if (witness_ub_representative_valid(closed_form_ub, wrow, wub))
               {
-                --stats_.dominated_ub;
-                ++stats_.dominated_restored;
-                ++stats_.dominated_no_room;
-                continue;
+                if (!absorption_certified(data, var_idx))
+                  {
+                    --stats_.dominated_ub;
+                    ++stats_.dominated_restored;
+                    ++stats_.dominated_no_room;
+                    continue;
+                  }
+              }
+            else if (wub < inf && !absorption_certified(data, var_idx))
+              {
+                // Kept: the guards fail, but the ub they would protect is
+                // globally valid and needs no absorption argument.  Counted
+                // because this is exactly the set the old finiteness test
+                // refused.
+                ++stats_.dominated_gv_witness;
               }
             ::highs::bilevel::util::hgs_ub(model, dual_col, 0.0);
             record_pin(dual_col - first_dual_var_idx);
@@ -561,9 +583,41 @@ namespace highs::bilevel
       //     sign-constrained dual is still admissible and can be chosen.
       //   * lb_j < ub_j -- otherwise complementarity permits mu_lb_j > 0 and
       //     mu_ub_j > 0 at the same point, and the mu_lb_j term reappears.
+      //     REACHABLE, and doing real work: dominated_bounds() skips a
+      //     DUALITY-FIXED j (fixed_side_[j]) but not a j the INSTANCE already
+      //     fixes with lb_j == ub_j, so that one arrives here.
       // Both are cheap lookups; the caller reaches them only for a witness
-      // whose committed ub is finite.
+      // whose committed ub is representative-valid.
       // --------------------------------------------------------------------
+      // --------------------------------------------------------------------
+      // Is the committed ub `wub` on witness row `r` only REPRESENTATIVE-valid
+      // ("SOME optimal dual satisfies it"), i.e. does the C1.d shift have to
+      // be shown to fit inside it?
+      //
+      // `closed_form_ub` is lambda_bound_derivation's per-row result (< 0
+      // where it derived nothing; empty when it never ran).  It is the ONE
+      // pre-C1.d source that is not globally valid, and it lands on exactly
+      // the rows C1.d uses as witnesses -- both rules need r to be a singleton
+      // in the follower columns.  A committed ub STRICTLY BELOW the closed-form
+      // value therefore came from a globally valid source (apply_dual_side's
+      // zero pins, lambda_fbbt_commit's interval bounds), and a bound that
+      // holds at EVERY KKT dual holds at the shifted one, which is itself a
+      // KKT dual -- no absorption argument needed.
+      //
+      // Shared verbatim with the audit (kkt_reformulation::report_c1d_absorption)
+      // so the decision and the report can never disagree about which pins
+      // are at risk.
+      // --------------------------------------------------------------------
+      static bool
+      witness_ub_representative_valid(const std::vector<double>& closed_form_ub,
+                                      Index r, Real wub)
+      {
+        if (!(wub < ::highs::bilevel::util::hgs_infinity())) return false;
+        const double cf = (r >= 0 && r < (Index)closed_form_ub.size())
+                            ? closed_form_ub[r] : -1.0;
+        return cf >= 0.0 && wub >= Real(cf) * Real(1.0 - 1e-9);
+      }
+
       bool
       absorption_certified(const InstanceData& data, Index var_idx) const
       {
@@ -664,6 +718,9 @@ namespace highs::bilevel
                       << " later dual-bound writer not globally valid";
                 oss << ")";
               }
+            if (stats_.dominated_gv_witness)
+              oss << " [" << stats_.dominated_gv_witness
+                  << " kept on a globally valid witness ub]";
             row("Dominated ubs", oss.str());
           }
         {

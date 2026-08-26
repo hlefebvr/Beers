@@ -212,9 +212,15 @@ namespace highs::bilevel
         // rather than compose two independent "SOME optimal ..." claims.
         // (full statement of the invariant, and why a re-check cannot replace
         //  the stand-down: ll_presolve.hpp apply_dominated)
+        // closed_form_bound_ (set by derive_and_apply_lambda_bounds above) is
+        // the ONE pre-C1.d lambda-ub source that is only representative-valid,
+        // so it is what decides whether a finite witness ub needs the
+        // absorption argument at all.  Empty when the closed form never ran,
+        // which correctly means "no representative-valid ub exists".
         ll_presolve_.apply_dominated(model_, data_, first_dual_var_idx_,
                                      /*witness_ubs_final=*/
-                                     !(capbound_experiment_Z() > 0.0));
+                                     !(capbound_experiment_Z() > 0.0),
+                                     closed_form_bound_);
         // Audit only, off by default and OUTSIDE apply_dominated's loop:
         // HBS_C1D_ABSORB_STATS=1 reports whether any C1.d pin sits on a
         // witness lambda whose committed ub is only REPRESENTATIVE-valid.
@@ -404,12 +410,13 @@ namespace highs::bilevel
               ::highs::bilevel::util::hgs_ub(model_, first_dual_var_idx_ + r);
             if (!(wub < inf)) continue;      // no finite ub: unlimited room
             ++wit_finite;
-            const double cf = (r < (Index) closed_form_bound_.size())
-                                ? closed_form_bound_[r] : -1.0;
             // A committed ub STRICTLY below the closed-form value came from a
             // globally valid source (dual zeroing / C3 FBBT), and a globally
-            // valid bound cannot be broken by the shift.
-            if (!(cf >= 0.0 && wub >= Real(cf) * Real(1.0 - 1e-9))) continue;
+            // valid bound cannot be broken by the shift.  Same predicate the
+            // APPLIER decides on, so the report cannot drift from the code.
+            if (!LLPresolve::witness_ub_representative_valid(closed_form_bound_,
+                                                             r, wub))
+              continue;
             ++wit_cf;
             min_headroom = std::min(min_headroom, wub);
             const Real lbj = data_.primal_vars.lb(j);
