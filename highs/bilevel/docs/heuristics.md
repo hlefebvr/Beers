@@ -185,7 +185,7 @@ heuristics run:
 
 * LL presolve's dual-side ZERO PINS: dead rows, released bounds,
   duality-fixed opposite sides, elastic lambda 0-pins (`apply_dual_side`) and
-  C1.d dominated ubs (`apply_dominated`);
+  C1.d dominated bounds, BOTH sides (`apply_dominated`);
 * FINITE upper bounds: `lambda_fbbt_commit` (C3 stationarity FBBT),
   `derive_and_apply_lambda_bounds` (closed form), `add_exact_sd_row`'s
   oracle/capacity `M_v` column bound, `compute_slater_dual_bounds` under
@@ -240,6 +240,21 @@ candidate against a finite lambda ub (max 2829.8), i.e. the same bug class on
 the GREEDY side. `HBS_GREEDY_DOMBOUND_RELEASE` releases the C1.d dominated
 ubs in greedy's private follower LP but nothing tells it about the finite
 bounds. Open.
+
+Also NOT covered: C1.d pins the multiplier of dominated LOWER bounds too, and
+`HBS_GREEDY_DOMBOUND_RELEASE` has no lb analogue -- it only opens `ub` to
+`+inf`. `extract_duals` reads `mu_lb` off the same reduced costs
+(`max(0, rc)`), so the exposure is identical in kind -- and it is REAL, not
+hypothetical. On a 47-instance spot check (`bilevel` tip vs the lb side) the
+baseline produces no user-solution repair at all; the lb side produces one
+repaired-and-accepted candidate on each of `momentum1_0_100`,
+`neos-934278_0_100` and `sing44_0_100`, and two hard REJECTIONS on
+`sing326_0_100` (`bound = 2.232e+04`; `repairAtFixedPrimal` refuses). Measured
+cost where it was isolated: `sing44_0_100` 12.2s -> 19.5s, all of it the repair
+LP; `sing326_0_100`'s 12x is a SEARCH regression (142s even at `HBS_GREEDY=0`)
+of which the rejection accounts for only ~9s. Deliberately left as a separate
+change so it carries its own measurement. PADM is unaffected -- its wholesale
+dual-bound copy already covers lb pins.
 
 ## Injection acceptance: the verdict, not the receipt (2026-08-26) (from kkt_heuristics.hpp, inject_best / heur_proves_optimal)
 

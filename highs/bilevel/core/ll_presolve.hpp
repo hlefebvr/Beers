@@ -65,6 +65,27 @@ namespace highs::bilevel
   namespace core
   {
 
+    /// C1.d counters, PER BOUND SIDE.  Kept apart on purpose: the two sides
+    /// commit different dual shifts and reach different refusal causes (the
+    /// absorption argument is asymmetric -- see apply_dominated()), so a
+    /// shared counter would attribute to one side a verdict the other side's
+    /// code path reached.
+    struct LL_Dominated_Side_Stats
+    {
+      int found      = 0;  //< bounds detected by dominated_bounds();
+                           //  DECREMENTED by apply_dominated() on every
+                           //  refusal, so it ends as the number actually PINNED
+      int refused    = 0;  //< pins refused, all causes
+      int no_room    = 0;  //< of those: the witness ub is not certified to
+                           //  leave room for the shift
+      int late_bound = 0;  //< of those: a LATER dual-bound writer can commit an
+                           //  only-representative-valid witness ub, so C1.d
+                           //  stands down wholesale (see apply_dominated)
+      int gv_witness = 0;  //< pins KEPT on a FINITE witness ub that needs no
+                           //  absorption argument because it is globally valid
+      bool any() const { return found || refused; }
+    };
+
     /// Aggregated statistics (spec C1.d + C3).  `pairs_removed` (Delta k) is
     /// the headline number: complementarity pairs whose registration is
     /// skipped, i.e. branching dimensions removed.
@@ -76,18 +97,9 @@ namespace highs::bilevel
       int    forced_rows         = 0;
       int    bound_releases_lb   = 0;
       int    bound_releases_ub   = 0;
-      int    dominated_ub        = 0;  //< C1.d: ub duplicated by a singleton row
-      int    dominated_restored  = 0;  //< C1.d: pin refused (see the causes)
-      int    dominated_no_room   = 0;  //< of those: witness ub cannot be shown
-                                       //  to absorb (absorption_certified)
-      int    dominated_late_bound = 0; //< of those: a LATER dual-bound writer
-                                       //  can commit an only-representative-
-                                       //  valid witness ub, so C1.d stands down
-                                       //  wholesale (see apply_dominated)
-      int    dominated_gv_witness = 0; //< pins KEPT although the absorption
-                                       //  guards fail, because the finite
-                                       //  witness ub is globally valid and so
-                                       //  needs no absorption argument
+      //< C1.d: explicit follower bounds duplicated by a singleton LL row
+      LL_Dominated_Side_Stats dominated_ub;
+      LL_Dominated_Side_Stats dominated_lb;
       int    lambda_pinned       = 0;
       int    pairs_removed       = 0;
       int    fbbt_rounds         = 0;
@@ -98,14 +110,14 @@ namespace highs::bilevel
       int  bound_releases() const { return bound_releases_lb + bound_releases_ub; }
       bool fired() const
       {
-        // dominated_restored is in here deliberately: apply_dominated
-        // DECREMENTS dominated_ub on every refusal, so an instance where
-        // every C1.d pin is refused would otherwise report "No reductions"
-        // and suppress the very "Dominated ubs ... (N restored: ...)" line
-        // that explains why.
+        // `refused` is in here deliberately (that is what any() adds to
+        // `found`): apply_dominated DECREMENTS `found` on every refusal, so an
+        // instance where every C1.d pin is refused would otherwise report "No
+        // reductions" and suppress the very "Dominated bnds ... (N restored:
+        // ...)" line that explains why.
         return duality_fix_lb || duality_fix_ub || dead_rows || forced_rows ||
-               bound_releases_lb || bound_releases_ub || dominated_ub ||
-               dominated_restored || lambda_pinned ||
+               bound_releases_lb || bound_releases_ub ||
+               dominated_ub.any() || dominated_lb.any() || lambda_pinned ||
                pairs_removed || lambda_ubs_committed || mu_ubs_committed;
       }
     };
@@ -163,6 +175,7 @@ namespace highs::bilevel
         dead_row_.assign(n_ll_rows, 0);
         flipped_row_.assign(n_ll_rows, 0);
         dom_ub_row_.assign(n_vars, Index(-1));
+        dom_lb_row_.assign(n_vars, Index(-1));
         dom_ub_pinned_.assign(n_vars, 0);
         eq_col_mark_.clear();
         eq_marks_computed_ = false;
@@ -240,6 +253,8 @@ namespace highs::bilevel
         for (Index var_idx : data.ll_var_with_lb_idxs)
           {
             const Index dual_col = first_dual_var_idx + n_ll_rows + pos;
+            // NB C1.d does NOT commit here either -- see apply_dominated(),
+            // which runs after every lambda-pinning mechanism.
             if (released_lb_[var_idx] || fixed_side_[var_idx] == 'u')
               {
                 ::highs::bilevel::util::hgs_ub(model, dual_col, 0.0);
@@ -284,6 +299,15 @@ namespace highs::bilevel
       // ordering.  Committing once, last, when the witness bounds are final,
       // removes the failure mode instead of compensating for it.
       //
+      // BOTH BOUND SIDES are committed here: the ub side pins mu_ub_j in the
+      // mu_ub block, the lb side pins mu_lb_j (nu_j) in the mu_lb block.  A
+      // witness row is a SINGLETON in the follower columns, so it serves at
+      // most one variable and -- the sign of its coefficient decides which --
+      // at most one SIDE of it; the two loops can never target the same
+      // lambda, and a variable with both sides dominated uses two DIFFERENT
+      // rows whose shifts are independent.  (Detection and the two shifts:
+      // dominated_bounds().)
+      //
       // The witness lambda must be free to absorb mu (see dominated_bounds()):
       // if it has since been pinned to 0, forcing mu_j = 0 as well can make
       // stationarity unsatisfiable at a genuine KKT point and cut off
@@ -319,6 +343,37 @@ namespace highs::bilevel
       // (measurements + the closed form's own exposure to the same free-dual
       //  configuration: kkt_reformulation::report_c1d_absorption,
       //  HBS_C1D_ABSORB_STATS=1)
+      //
+      // THE LB SIDE DOES NOT REUSE absorption_certified(), AND MUST NOT.  That
+      // predicate is not the mirror of itself: run the same algebra for the nu
+      // side and the residual condition comes out with the OPPOSITE sign.  With
+      // stationarity written as  sum_i D_ij lambda_i + mu_ub_j - mu_lb_j = dl_j
+      // and the lb shift lambda_r' = lambda_r - mu_lb_j/a (a < 0),
+      //     a*lambda_r' = dl_j - sum_{i != r} D_ij lambda_i - mu_ub_j,
+      // and dividing by the NEGATIVE a flips the comparison, so
+      // lambda_r' <= dl_j/a demands
+      //     sum_{i != r} D_ij lambda_i + mu_ub_j <= 0,
+      // whereas the ub side demands that same sum be >= 0.  The closed form's
+      // guards (every other D_ij >= 0) deliver >= 0, i.e. exactly the WRONG
+      // direction here; absorption_certified() would silently certify a claim
+      // its derivation does not support.
+      //
+      // So the lb side runs the same discriminator and, where it says
+      // "representative-valid", REFUSES the pin outright (counted as
+      // dominated_lb.no_room) rather than reaching for a certificate it does
+      // not have.  That costs nothing today, because the branch is
+      // structurally unreachable -- twice over:
+      //   * the closed form derives nothing for a row whose singleton follower
+      //     coefficient is negative (`a <= eps` in lambda_bounds::derive), and
+      //     an lb witness row has a < -kCertEps by construction; and
+      //   * that same negative entry makes col_neg[j] != 0, which makes the
+      //     closed form decline EVERY row whose singleton column is j.
+      // The second half also settles the converse direction: the closed form's
+      // compensation step needs the mu_lb_j column of its OWN singleton column
+      // j to be free, and C1.d's lb side can never pin that column, because
+      // the closed form never derives a bound on any row carrying such a j.
+      // The two rules are disjoint on the lb side; the refusal above exists so
+      // that stays true if the closed form is ever extended to a < 0.
       //
       // WHAT MAY STILL RUN AFTER THIS (`witness_ubs_final`).  C1.d is NOT the
       // last dual-bound mutation, and does not need to be.  add_exact_sd_row
@@ -382,7 +437,56 @@ namespace highs::bilevel
         const auto t0 = std::chrono::steady_clock::now();
         const Index n_ll_rows = data.ll_num_primal_constraints;
         const Real  inf = ::highs::bilevel::util::hgs_infinity();
+
+        // ---- mu_lb (nu) block: dual columns [first_dual + n_ll_rows, ...) --
         Count pos = 0;
+        for (Index var_idx : data.ll_var_with_lb_idxs)
+          {
+            const Index dual_col = first_dual_var_idx + n_ll_rows + pos;
+            ++pos;
+            const Index wrow = dom_lb_row_[var_idx];
+            if (wrow < 0) continue;
+            if (!witness_ubs_final)
+              {                       // a later writer may undercut the witness
+                --stats_.dominated_lb.found;
+                ++stats_.dominated_lb.refused;
+                ++stats_.dominated_lb.late_bound;
+                continue;
+              }
+            const Real wub =
+              ::highs::bilevel::util::hgs_ub(model, first_dual_var_idx + wrow);
+            if (wub <= kZeroDualUb)
+              {                       // witness lambda pinned: cannot absorb
+                --stats_.dominated_lb.found;
+                ++stats_.dominated_lb.refused;
+                continue;
+              }
+            // No absorption CERTIFICATE exists on this side (the ub side's
+            // predicate needs the opposite sign; see the note above), so a
+            // representative-valid witness ub is refused outright.  Structurally
+            // unreachable today -- the closed form declines every a < 0 row --
+            // and deliberately kept as a stand-down rather than a claim.
+            if (witness_ub_representative_valid(closed_form_ub, wrow, wub))
+              {
+                --stats_.dominated_lb.found;
+                ++stats_.dominated_lb.refused;
+                ++stats_.dominated_lb.no_room;
+                continue;
+              }
+            // Anything left is a witness ub that is +inf or GLOBALLY valid
+            // (apply_dual_side's zero pins, lambda_fbbt_commit's interval
+            // bounds).  Neither needs an argument: the shifted dual is itself a
+            // KKT dual, so a bound holding at every KKT dual holds at it too.
+            // gv_witness is deliberately NOT counted here -- on the ub side it
+            // measures the pins the old finiteness test used to refuse, which
+            // is a ub-side artefact with no lb counterpart.
+            ::highs::bilevel::util::hgs_ub(model, dual_col, 0.0);
+            record_pin(dual_col - first_dual_var_idx);
+            ++stats_.pairs_removed;
+          }
+
+        // ---- mu_ub block: after the whole mu_lb block -----------------------
+        pos = 0;
         for (Index var_idx : data.ll_var_with_ub_idxs)
           {
             const Index dual_col = first_dual_var_idx + n_ll_rows +
@@ -392,17 +496,17 @@ namespace highs::bilevel
             if (wrow < 0) continue;
             if (!witness_ubs_final)
               {                       // a later writer may undercut the witness
-                --stats_.dominated_ub;
-                ++stats_.dominated_restored;
-                ++stats_.dominated_late_bound;
+                --stats_.dominated_ub.found;
+                ++stats_.dominated_ub.refused;
+                ++stats_.dominated_ub.late_bound;
                 continue;
               }
             const Real wub =
               ::highs::bilevel::util::hgs_ub(model, first_dual_var_idx + wrow);
             if (wub <= kZeroDualUb)
               {                       // witness lambda pinned: cannot absorb
-                --stats_.dominated_ub;
-                ++stats_.dominated_restored;
+                --stats_.dominated_ub.found;
+                ++stats_.dominated_ub.refused;
                 continue;
               }
             // Only a REPRESENTATIVE-valid witness ub can run out of room.
@@ -413,9 +517,9 @@ namespace highs::bilevel
               {
                 if (!absorption_certified(data, var_idx))
                   {
-                    --stats_.dominated_ub;
-                    ++stats_.dominated_restored;
-                    ++stats_.dominated_no_room;
+                    --stats_.dominated_ub.found;
+                    ++stats_.dominated_ub.refused;
+                    ++stats_.dominated_ub.no_room;
                     continue;
                   }
               }
@@ -425,7 +529,7 @@ namespace highs::bilevel
                 // globally valid and needs no absorption argument.  Counted
                 // because this is exactly the set the old finiteness test
                 // refused.
-                ++stats_.dominated_gv_witness;
+                ++stats_.dominated_ub.gv_witness;
               }
             ::highs::bilevel::util::hgs_ub(model, dual_col, 0.0);
             record_pin(dual_col - first_dual_var_idx);
@@ -551,6 +655,26 @@ namespace highs::bilevel
       // for those the KKT model DOES still carry mu_j.  Any consumer that
       // wants to reproduce the model's dual choice must key off the commit,
       // not off the detection (see BilevelGreedy::build_follower).
+      //
+      // THERE IS NO lb SIBLING OF THIS ACCESSOR, and that is a MEASURED gap,
+      // not a statement that the lb side needs none.  Its only consumer is
+      // HBS_GREEDY_DOMBOUND_RELEASE, which opens the dominated bound in
+      // greedy's PRIVATE follower LP so HiGHS cannot hand back the discarded
+      // representative; greedy assembles mu_lb from the same reduced costs
+      // (BilevelGreedy::extract_duals, max(0, rc)), so a C1.d lb pin exposes
+      // it to exactly the same rejection -- and does, on the curated set: of
+      // 47 spot-checked instances the baseline produces no user-solution
+      // repair at all, while the lb side produces one on each of
+      // momentum1_0_100, neos-934278_0_100 and sing44_0_100 (repaired,
+      // accepted) and two hard rejections on sing326_0_100 (bound violation
+      // 2.232e+04, the repair refuses).  The cost is real but small where it
+      // was measured: sing44_0_100 12.2s -> 19.5s is entirely the repair LP,
+      // and sing326_0_100's 12x is a SEARCH regression (142s even with
+      // HBS_GREEDY=0), of which the rejection accounts for only ~9s.
+      // PADM needs no analogue -- its 2nd block copies this model's dual
+      // column bounds wholesale.  Adding the greedy lb release is deliberately
+      // NOT part of this change: it is a heuristic-alignment change with its
+      // own measurement, and bundling it would confound this rule's numbers.
       // --------------------------------------------------------------------
       bool dominated_ub_pinned(Index var_idx) const
       {
@@ -739,6 +863,32 @@ namespace highs::bilevel
       // C4 -- runtime report, printed next to "Bilevel structure".  One quiet
       // line when nothing fired, the full block otherwise.
       // --------------------------------------------------------------------
+      // One side's C1.d refusal detail, appended only where there is any --
+      // so an instance that pins everything on both sides still prints the
+      // bare "N (lb X, ub Y)".
+      static void
+      append_dominated_detail(std::ostringstream& oss, const char* side,
+                              const LL_Dominated_Side_Stats& s)
+      {
+        if (!s.refused && !s.gv_witness) return;
+        oss << "; " << side << ":";
+        if (s.refused)
+          {
+            oss << " " << s.refused << " restored ("
+                << (s.refused - s.no_room - s.late_bound)
+                << " witness lambda pinned";
+            if (s.no_room)
+              oss << ", " << s.no_room << " witness ub cannot absorb";
+            if (s.late_bound)
+              oss << ", " << s.late_bound
+                  << " later dual-bound writer not globally valid";
+            oss << ")";
+          }
+        if (s.gv_witness)
+          oss << " [" << s.gv_witness
+              << " kept on a globally valid witness ub]";
+      }
+
       void
       print_report() const
       {
@@ -781,28 +931,15 @@ namespace highs::bilevel
               << ", ub " << stats_.bound_releases_ub << ")";
           row("Bound releases", oss.str());
         }
-        if (stats_.dominated_ub || stats_.dominated_restored)
+        if (stats_.dominated_ub.any() || stats_.dominated_lb.any())
           {
             std::ostringstream oss;
-            oss << stats_.dominated_ub << " ub";
-            if (stats_.dominated_restored)
-              {
-                oss << " (" << stats_.dominated_restored << " restored: "
-                    << (stats_.dominated_restored - stats_.dominated_no_room -
-                        stats_.dominated_late_bound)
-                    << " witness lambda pinned";
-                if (stats_.dominated_no_room)
-                  oss << ", " << stats_.dominated_no_room
-                      << " witness ub cannot absorb";
-                if (stats_.dominated_late_bound)
-                  oss << ", " << stats_.dominated_late_bound
-                      << " later dual-bound writer not globally valid";
-                oss << ")";
-              }
-            if (stats_.dominated_gv_witness)
-              oss << " [" << stats_.dominated_gv_witness
-                  << " kept on a globally valid witness ub]";
-            row("Dominated ubs", oss.str());
+            oss << (stats_.dominated_lb.found + stats_.dominated_ub.found)
+                << " (lb " << stats_.dominated_lb.found
+                << ", ub " << stats_.dominated_ub.found << ")";
+            append_dominated_detail(oss, "lb", stats_.dominated_lb);
+            append_dominated_detail(oss, "ub", stats_.dominated_ub);
+            row("Dominated bnds", oss.str());
           }
         {
           std::ostringstream oss;
@@ -1240,39 +1377,93 @@ namespace highs::bilevel
       // ----------------------------------------------------------------------
       // C1.d -- dominated variable bounds (leader-parameterised duplicates).
       //
-      // An explicit follower upper bound that is ALREADY implied, over the
-      // whole leader box, by a lower-level row that is a SINGLETON in the
-      // follower variables needs no complementarity pair of its own.
+      // An explicit follower bound -- EITHER side -- that is ALREADY implied,
+      // over the whole leader box, by a lower-level row that is a SINGLETON in
+      // the follower variables needs no complementarity pair of its own.
       //
-      //   row r:  a*y_j + C_r x <= rhs   (a > 0, r an inequality)
-      //     =>    y_j <= (rhs - C_r x)/a  at every leader point
-      //   let t_hi = max over the leader box of (rhs - C_r x);
-      //   if t_hi/a <= ub_j the row dominates the bound everywhere.
+      // DETECTION.  LL inequality rows are '<=' internally (the loader negates
+      // '>=' rows; build_ll_structure flags only '=' separately, via
+      // FbbtRow::eq), so there is ONE row shape and the SIGN OF a picks the
+      // side:
+      //
+      //   row r:  a*y_j + C_r x <= rhs   (r an inequality)
+      //     =>    a*y_j <= t(x)   with  t(x) = rhs - C_r x
+      //   t_hi = max over the leader box of t(x)  (subtract the MINIMUM of each
+      //   v*x_c), i.e. the row at its LOOSEST.
+      //
+      //  * a > 0:  y_j <= t(x)/a at every leader point, and t/a is INCREASING
+      //    in t, so the weakest implied ub is t_hi/a.  The explicit ub is
+      //    dominated when t_hi/a <= ub_j.
+      //  * a < 0:  dividing FLIPS the row into a LOWER bound, y_j >= t(x)/a at
+      //    every leader point, and t/a is DECREASING in t, so min_x t(x)/a is
+      //    ALSO attained at t_hi.  The explicit lb is dominated when
+      //    t_hi/a >= lb_j.
+      //
+      // The box extreme is therefore the SAME t_hi on both sides, NOT the
+      // opposite one.  Flipping the division direction and flipping which
+      // extreme is the worst case for "must hold at EVERY leader point" cancel:
+      // both sides need the WEAKEST row-implied bound, which is the row at its
+      // loosest rhs.  (a < 0 example:  -2y + 3x <= 6, x in [0,1]  =>
+      //  y >= (6-3x)/(-2) = -3 + 1.5x, weakest at x = 0, i.e. at t_hi = 6,
+      //  giving y >= -3; any explicit lb_j <= -3 is dominated.)
+      //
+      // This is the one step of the rule that is easy to get backwards, so it
+      // is measured, not asserted: taking the other extreme on the lb side
+      // fires on  -y + x <= 1, x in [0,1], y >= 0  -- where the row only ever
+      // gives y >= -1 -- and returns 1 for a leader `min x` whose true optimum
+      // is 0, i.e. it cuts the optimum off.  The rule above does not fire
+      // there: t_hi = 1, t_hi/a = -1, and -1 >= 0 is false.
       //
       // SOUNDNESS is the DUAL-SHIFT argument, NOT C1.b's "never active" one:
       // here the bound CAN be active (at the tie, e.g. x_j = 0 in
-      // y_j <= 1 - x_j against y_j <= 1).  If mu_j > 0 then y_j = ub_j, and
-      // row feasibility gives y_j <= (rhs - C_r x)/a <= ub_j, so row r is
-      // TIGHT.  Then lambda_r' = lambda_r + mu_j/a, mu_j' = 0 preserves
-      // stationarity -- row r touches no other follower column, being a
-      // singleton -- keeps lambda' >= 0 because a > 0, and keeps
-      // complementarity because the row is tight.  So an optimal dual with
-      // mu_j = 0 always exists, and committing mu_j := 0 retains it.
+      // y_j <= 1 - x_j against y_j <= 1).  Write stationarity per follower
+      // column j as
+      //     (*)   sum_i D_ij lambda_i + mu_ub_j - mu_lb_j = dl_j,
+      // in which the witness row contributes only the term a*lambda_r, being a
+      // singleton -- it touches no OTHER follower column.
       //
-      // We must FORCE mu_j = 0 (commit ub := 0), not merely drop the pair:
-      // leaving mu_j free without its complementarity condition would let a
-      // spurious mu_j > 0 absorb reduced cost at y_j < ub_j and admit
-      // NON-optimal followers.
+      //  * ub side (a > 0).  If mu_ub_j > 0 then y_j = ub_j, and row
+      //    feasibility gives y_j <= t(x)/a <= t_hi/a <= ub_j, so the chain
+      //    collapses to equality and row r is TIGHT.  Set
+      //    lambda_r' = lambda_r + mu_ub_j/a, mu_ub_j' = 0: the two changes to
+      //    (*) are +a*(mu_ub_j/a) = +mu_ub_j and -mu_ub_j, so stationarity is
+      //    preserved; lambda_r' > lambda_r >= 0 because a > 0; complementarity
+      //    holds because row r is tight.
+      //  * lb side (a < 0).  If mu_lb_j > 0 then y_j = lb_j, and row
+      //    feasibility gives y_j >= t(x)/a >= t_hi/a >= lb_j; with y_j = lb_j
+      //    the chain again collapses to equality, so row r is TIGHT.  Set
+      //    lambda_r' = lambda_r - mu_lb_j/a, mu_lb_j' = 0: the changes to (*)
+      //    are a*(-mu_lb_j/a) = -mu_lb_j and +mu_lb_j, so stationarity is
+      //    preserved; the shift -mu_lb_j/a is POSITIVE precisely because a < 0,
+      //    so lambda_r' > lambda_r >= 0 again; complementarity holds because
+      //    row r is tight.
+      //
+      // The shift's SIGN differs between the sides (mu_ub enters (*) with +1,
+      // mu_lb with -1) and in both cases the sign of a is what makes the shift
+      // itself positive, which is what keeps lambda' dual-feasible.  Both
+      // sides' magnitude is mu/|a|.  So an optimal dual with the bound's
+      // multiplier at 0 always exists, and committing it to 0 retains one.
+      //
+      // We must FORCE the multiplier to 0 (commit ub := 0), not merely drop the
+      // pair: leaving it free without its complementarity condition would let a
+      // spurious mu > 0 absorb reduced cost at a strictly interior y_j and
+      // admit NON-optimal followers.
       //
       // The witness row must keep a FREE lambda -- a lambda pinned to 0 can
       // absorb nothing -- hence the !dead_row_/!eq guards here, and the LIVE
       // re-check in apply_dominated(), which reads the witness column's ub
       // off the built model after every lambda-pinning mechanism has run.
       //
-      // NB this canNOT be expressed as "relax C1.b's strict <": scratch_hi_ is
-      // an FBBT fixpoint SEEDED WITH ub_j itself, so scratch_hi_[j] <= ub_j
-      // holds by construction for EVERY variable and would release the whole
-      // model.  The implied bound is recomputed here from the row alone.
+      // A witness row is a SINGLETON in y, so it serves at most one variable
+      // and, the sign of a deciding, at most one SIDE of it: the two shifts can
+      // never compete for the same lambda.  A variable with BOTH sides
+      // dominated uses two DIFFERENT rows, and the two shifts are independent.
+      //
+      // NB this canNOT be expressed as "relax C1.b's strict <": scratch_hi_ /
+      // scratch_lo_ are FBBT fixpoints SEEDED WITH ub_j / lb_j themselves, so
+      // scratch_hi_[j] <= ub_j and scratch_lo_[j] >= lb_j hold by construction
+      // for EVERY variable and that change would release the whole model.  The
+      // implied bound is recomputed here from the row alone.
       // ----------------------------------------------------------------------
       void
       dominated_bounds(const InstanceData& data)
@@ -1315,17 +1506,31 @@ namespace highs::bilevel
                     t_hi -= m;
                   }
               }
-            if (bad || j < 0 || a <= kCertEps) continue;
+            if (bad || j < 0) continue;
             // a duality-fixed var's mu is handled by the fixing itself, and
             // the fixed side's mu must stay free-ranged (see apply_dual_side)
             if (fixed_side_[j]) continue;
-            if (released_ub_[j] || dom_ub_row_[j] >= 0) continue;
-            const Real ub = data.primal_vars.ub(j);
-            if (ub >= inf) continue;
-            if (t_hi / a <= ub + kCertEps)
-              {
-                dom_ub_row_[j] = r;
-                ++stats_.dominated_ub;
+            if (a > kCertEps)
+              {                                    // ub side: y_j <= t_hi/a
+                if (released_ub_[j] || dom_ub_row_[j] >= 0) continue;
+                const Real ub = data.primal_vars.ub(j);
+                if (ub >= inf) continue;
+                if (t_hi / a <= ub + kCertEps)
+                  {
+                    dom_ub_row_[j] = r;
+                    ++stats_.dominated_ub.found;
+                  }
+              }
+            else if (a < -kCertEps)
+              {                                    // lb side: y_j >= t_hi/a
+                if (released_lb_[j] || dom_lb_row_[j] >= 0) continue;
+                const Real lb = data.primal_vars.lb(j);
+                if (lb <= -inf) continue;
+                if (t_hi / a >= lb - kCertEps)
+                  {
+                    dom_lb_row_[j] = r;
+                    ++stats_.dominated_lb.found;
+                  }
               }
           }
       }
@@ -1471,8 +1676,11 @@ namespace highs::bilevel
       std::vector<char> flipped_row_;  //< sense flipped to '=' (forced / pin>0)
 
       // C1.d: per-variable (GLOBAL index) witness LL row (LOCAL index) whose
-      // singleton bound dominates the explicit ub, or -1
+      // singleton bound dominates the explicit ub / lb, or -1.  Disjoint by
+      // construction: the sign of the row's follower coefficient decides which
+      // of the two a given row can ever land in.
       std::vector<Index> dom_ub_row_;
+      std::vector<Index> dom_lb_row_;
       // Shared '='-row column marks, built once on first use (see
       // eq_row_column_marks()).  mutable: the accessor is const because its
       // consumers are, and the vector is a pure cache of `data`.

@@ -194,8 +194,9 @@ namespace highs::bilevel
         // commit above may already be stronger on a given column.
         // HBS_LAMBDA_DERIVED=0 disables.
         derive_and_apply_lambda_bounds();
-        // C1.d commit: zero the mu of follower ubs already implied by a
-        // singleton LL row, so add_complementarity_pairs' "ub <= 1e-8" guard
+        // C1.d commit: zero the mu of follower bounds -- BOTH sides, mu_ub and
+        // mu_lb -- already implied by a singleton LL row, so
+        // add_complementarity_pairs' "ub <= 1e-8" guard
         // skips their pairs.  Deliberately LAST of the dual-bound mutations
         // that can PIN A WITNESS LAMBDA TO 0 (dead rows, lambda_fbbt_commit,
         // the closed form above): a witness whose lambda is pinned to 0 can no
