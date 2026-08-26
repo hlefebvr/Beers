@@ -159,7 +159,8 @@ namespace highs::bilevel
         flipped_row_.assign(n_ll_rows, 0);
         dom_ub_row_.assign(n_vars, Index(-1));
         dom_ub_pinned_.assign(n_vars, 0);
-        col_free_dual_.clear();
+        eq_col_mark_.clear();
+        eq_marks_computed_ = false;
         pinned_dual_ids_.clear();
         if (!enabled_) return;
 
@@ -590,6 +591,63 @@ namespace highs::bilevel
       // whose committed ub is representative-valid.
       // --------------------------------------------------------------------
       // --------------------------------------------------------------------
+      // "Which follower columns carry a genuinely FREE dual" -- the single
+      // implementation.  Indexed by GLOBAL primal column, tri-state:
+      //   0  no LL '=' row touches this column
+      //   1  a row that is '=' IN THE INSTANCE touches it: its dual column is
+      //      free, so no argument may assume lambda_r >= 0 for it
+      //   2  only rows presolve FLIPPED to '=' touch it: those still admit
+      //      their original sign-constrained dual as a representative (see
+      //      row_sense_flipped), so the sign argument survives -- a WEAKER
+      //      mark that the absorption audit reports separately
+      //
+      // Three copies of this predicate existed, disagreeing about the mark:
+      // dominated_bounds' col_free_dual_ (binary, from the cached ll_rows_),
+      // lambda_bound_derivation's col_free_dual (binary, from
+      // data.constraint_sense plus a marshalled `presolve_flipped` vector) and
+      // report_c1d_absorption's in_eq_row (tri-state).  They are equivalent --
+      // both flip sites keep ll_rows_[r].eq, data.constraint_sense and
+      // flipped_row_ in step -- but "equivalent by inspection" is what item 2
+      // of the review turned out to be about.  One source now, with the
+      // tri-state, and each consumer says which marks it treats as free.
+      //
+      // Computed on first use rather than in run(): run() returns early when
+      // the master gate is off or the follower is quadratic, and the closed
+      // form still needs the marks then.  flipped_row_ is empty in that case,
+      // so every '=' row correctly reads as a genuine one.
+      // --------------------------------------------------------------------
+      const std::vector<char>&
+      eq_row_column_marks(const InstanceData& data) const
+      {
+        if (eq_marks_computed_) return eq_col_mark_;
+        eq_marks_computed_ = true;
+        const Index n_pv = data.num_primal_vars;
+        eq_col_mark_.assign(n_pv > 0 ? n_pv : 0, 0);
+        const Index n_ll = data.ll_num_primal_constraints;
+        const Index ul   = data.ul_num_primal_constraints;
+        const ::highs::bilevel::util::LLRowView view =
+          ::highs::bilevel::util::build_ll_row_view(data);
+        for (Index r = 0; r < n_ll && r < (Index) view.D.size(); ++r)
+          {
+            if (data.constraint_sense[ul + r] !=
+                ::highs::bilevel::util::hgs_equal())
+              continue;
+            const char mark = row_sense_flipped(r) ? 2 : 1;
+            for (const auto& e : view.D[r])
+              if (e.first >= 0 && e.first < n_pv && eq_col_mark_[e.first] != 1)
+                eq_col_mark_[e.first] = mark;
+          }
+        return eq_col_mark_;
+      }
+
+      // Convenience for the consumers that only care about mark 1.
+      bool col_has_free_dual(const InstanceData& data, Index j) const
+      {
+        const std::vector<char>& m = eq_row_column_marks(data);
+        return j >= 0 && j < (Index) m.size() && m[j] == 1;
+      }
+
+      // --------------------------------------------------------------------
       // Is the committed ub `wub` on witness row `r` only REPRESENTATIVE-valid
       // ("SOME optimal dual satisfies it"), i.e. does the C1.d shift have to
       // be shown to fit inside it?
@@ -621,9 +679,9 @@ namespace highs::bilevel
       bool
       absorption_certified(const InstanceData& data, Index var_idx) const
       {
-        if (var_idx >= 0 && var_idx < (Index)col_free_dual_.size() &&
-            col_free_dual_[var_idx])
-          return false;
+        // Mark 1 only: a presolve-flipped '=' row (mark 2) still admits its
+        // original nonnegative dual, so the sign argument survives there.
+        if (col_has_free_dual(data, var_idx)) return false;
         return data.primal_vars.ub(var_idx) - data.primal_vars.lb(var_idx)
                  > kCertEps;
       }
@@ -1200,19 +1258,10 @@ namespace highs::bilevel
         const Index n_ul_vars = data.ul_num_primal_vars;
         const Real  inf = ::highs::bilevel::util::hgs_infinity();
 
-        // Follower columns carrying a FREE dual somewhere, for
-        // absorption_certified().  A row that presolve FLIPPED to '=' keeps
-        // its original nonnegative dual as an admissible representative, so
-        // it is deliberately NOT marked.  One pass over the cached rows.
-        col_free_dual_.assign(data.num_primal_vars > 0 ? data.num_primal_vars
-                                                       : 0, 0);
-        for (Index r = 0; r < n_ll_rows; ++r)
-          {
-            if (!ll_rows_[r].eq || flipped_row_[r]) continue;
-            for (const Index c : ll_rows_[r].idx)
-              if (c >= n_ul_vars && c < (Index)col_free_dual_.size())
-                col_free_dual_[c] = 1;
-          }
+        // Materialise the shared '='-row column marks now, while the flip
+        // state is final (elastic_chain ran) and before absorption_certified()
+        // needs them.  See eq_row_column_marks().
+        (void) eq_row_column_marks(data);
 
         for (Index r = 0; r < n_ll_rows; ++r)
           {
@@ -1401,10 +1450,11 @@ namespace highs::bilevel
       // C1.d: per-variable (GLOBAL index) witness LL row (LOCAL index) whose
       // singleton bound dominates the explicit ub, or -1
       std::vector<Index> dom_ub_row_;
-      // C1.d: per-variable (GLOBAL index) flag -- the column sits in an LL row
-      // that was '=' in the INSTANCE, so its dual is genuinely free
-      // (see absorption_certified()).  Presolve-flipped rows excluded.
-      std::vector<char>  col_free_dual_;
+      // Shared '='-row column marks, built once on first use (see
+      // eq_row_column_marks()).  mutable: the accessor is const because its
+      // consumers are, and the vector is a pure cache of `data`.
+      mutable std::vector<char> eq_col_mark_;
+      mutable bool              eq_marks_computed_ = false;
       // C1.d: per-variable (GLOBAL index) flag, set by apply_dominated() only
       // for the mu columns it actually pinned to 0 (see dominated_ub_pinned)
       std::vector<char>  dom_ub_pinned_;

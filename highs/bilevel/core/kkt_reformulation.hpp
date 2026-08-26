@@ -298,17 +298,17 @@ namespace highs::bilevel
         if (!::highs::bilevel::util::hbs_env_on("HBS_LAMBDA_DERIVED", true) &&
             !sd_exact_gates_pass())
           return;
-        // Which LL rows read '=' only because C1.b's forced-row rule or
-        // C1.c's positive lambda pin flipped them: those keep an admissible
-        // non-negative dual, so they must NOT disqualify the closed form's
-        // free-dual guard (lambda_bound_derivation.hpp).
-        std::vector<char> presolve_flipped(
-            data_.ll_num_primal_constraints > 0
-              ? data_.ll_num_primal_constraints : 0, 0);
-        for (Index r = 0; r < (Index) presolve_flipped.size(); ++r)
-          presolve_flipped[r] = ll_presolve_.row_sense_flipped(r) ? 1 : 0;
+        // The shared column marks: a column touched only by rows C1.b's
+        // forced-row rule or C1.c's positive lambda pin FLIPPED to '=' keeps
+        // an admissible non-negative dual, so it must NOT disqualify the
+        // closed form's free-dual guard (mark 2, not 1).  One implementation,
+        // shared with absorption_certified() and the C1.d audit
+        // (LLPresolve::eq_row_column_marks) -- the whole point of item 2 of
+        // the review was these predicates drifting apart.
+        const std::vector<char>& col_eq_mark =
+          ll_presolve_.eq_row_column_marks(data_);
         auto closed_form = std::make_shared<core::ClosedFormLambdaProvider>(
-            data_, &presolve_flipped);
+            data_, &col_eq_mark);
         lambda_oracle_.add(closed_form);
         const auto& res = closed_form->result();
         Count applied = 0;
@@ -376,7 +376,6 @@ namespace highs::bilevel
       {
         const Real  inf  = ::highs::bilevel::util::hgs_infinity();
         const Index n_ll = data_.ll_num_primal_constraints;
-        const Index ul   = data_.ul_num_primal_constraints;
         const Index n_pv = data_.num_primal_vars;
         const ::highs::bilevel::util::LLRowView view =
           ::highs::bilevel::util::build_ll_row_view(data_);
@@ -385,17 +384,11 @@ namespace highs::bilevel
         // the INSTANCE (genuinely free dual).  = 2: only presolve-FLIPPED '='
         // rows touch j, which still admit their original lambda >= 0
         // representative, so the sign argument survives.
-        std::vector<char> in_eq_row(n_pv > 0 ? n_pv : 0, 0);
-        for (Index r = 0; r < n_ll; ++r)
-          if (data_.constraint_sense[ul + r] ==
-              ::highs::bilevel::util::hgs_equal())
-            {
-              const char mark = ll_presolve_.row_sense_flipped(r) ? 2 : 1;
-              for (const auto& e : view.D[r])
-                if (e.first >= 0 && e.first < n_pv &&
-                    in_eq_row[e.first] != 1)
-                  in_eq_row[e.first] = mark;
-            }
+        // Same marks the applier (absorption_certified) and the closed form
+        // decide on -- one implementation, so the audit cannot report a
+        // different set from the one the code acted on.
+        const std::vector<char>& in_eq_row =
+          ll_presolve_.eq_row_column_marks(data_);
 
         Count pins = 0, wit_finite = 0, wit_cf = 0;
         Count hole_fixed = 0, hole_freedual = 0, soft_freedual = 0;
