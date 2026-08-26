@@ -360,6 +360,18 @@ namespace highs::bilevel
       // conservative (it does not ask whether the capacity provider is
       // certified, nor whether it reaches a witness row) and costs nothing on
       // defaults, where the variable is unset.
+      //
+      // ASYMMETRY, ON PURPOSE.  HBS_SD_CAPBOUND_LAZY is default ON and emits
+      // the SAME optimality-valid capacity bound as node cuts, and C1.d is
+      // NOT stood down there.  That is a decision, not an oversight: the
+      // composition is argued (C1.d leaves the follower feasible set and hence
+      // phi(y) untouched, and the capacity derivation never uses the a_v
+      // upper-bound dual) but NOT PROVED, and standing C1.d down on the lazy
+      // path would forfeit its pairs_removed on every interdiction instance.
+      // Do not "restore symmetry" in either direction without reading
+      // docs/sd_capacity_bound.md, "OPEN (2026-08-26): does the capacity bound
+      // compose with LL presolve's C1.d?", which states exactly what would
+      // have to be shown to close it.
       // --------------------------------------------------------------------
       void
       apply_dominated(Highs& model, const InstanceData& data,

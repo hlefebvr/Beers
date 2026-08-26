@@ -200,3 +200,92 @@ Two more retained observations:
 ## McCormick coefficient vs column bound (from kkt_reformulation.hpp, add_exact_sd_row)
 
 The COLUMN bound h_r <= M comes from the oracle (min over every certified source -- structural and closed form); the McCormick COEFFICIENT stays the provider's own M_r. They are not interchangeable: the envelope's exactness argument is stated for the M it was built with, so swapping a different number into the row would change the row, not just a bound. A tighter column bound only shrinks the domain the envelope must be exact over, which is always safe. (The compact form of this contract remains in the code.)
+
+## OPEN (2026-08-26): does the capacity bound compose with LL presolve's C1.d? -- UNSETTLED, default deliberately left ON
+
+Status: **open question, consciously not closed.** Recorded here so nobody
+re-discovers it as a surprise, and so nobody "fixes" the asymmetry below by
+symmetry without reading this.
+
+### The question
+
+LL presolve rule C1.d (`ll_presolve.hpp`, `apply_dominated`) pins `mu_j := 0`
+for a follower upper bound already implied by a SINGLETON lower-level row, on
+the strength of a DUAL SHIFT: whenever the bound is active the witness row `r`
+is tight, so `lambda_r' = lambda_r + mu_j/a`, `mu_j' = 0` is an equally optimal
+dual. That is an "there EXISTS an optimal dual with property P" claim.
+
+The capacity bound (`CapacityBoundProvider`) is also an existential claim, of a
+different shape: for every `y` with `phi(y) <= Z` there is an optimal follower
+dual with `h_v <= w_v + phi(y)*max(outdeg(v)/Lambda, 1)`.
+
+Two independent "SOME optimal dual satisfies ..." claims do not compose into
+"SOME optimal dual satisfies BOTH" for free. And they DO meet in practice: on
+the gated-network family C1.d's witness rows ARE the node cap rows the capacity
+bound tightens -- measured 22 of 22 pins on `rndgraph-25_3-3-3_001`.
+
+### Why the reachability bound is fine and this one is not obviously fine
+
+The reachability bound `M_v = W(R(v))` composes with C1.d for a specific
+reason, not by luck: its certificate is a PRIMAL DOMINANCE argument (shrink
+`a_w` on the reachable set), and C1.d does not change the follower's feasible
+set at all -- the ub it drops is implied by the witness row at every leader
+point, so the reduced follower LP `P'` is `P` minus a redundant constraint.
+A primal argument over an unchanged feasible set re-derives on `P'` verbatim,
+which gives "dual optimal face of `P'` intersect `{h_v <= M_v}` non-empty".
+That is the composition, and it is a proof.
+
+(Note this is also why "the reachability bound is globally valid" -- as
+`dual_bound_provider.hpp` used to say -- is the wrong justification: it is not
+globally valid. `gated_network_structure.hpp` states it at SOME optimal dual,
+for every `y` in the tree. The re-derivation is what does the work.)
+
+### The argument that it probably DOES compose (unproved)
+
+1. C1.d leaves the follower's feasible set unchanged, hence leaves `phi(y)`
+   unchanged, hence leaves the condition `phi(y) <= Z` and the leader region it
+   carves out unchanged. So the capacity bound's PRECONDITION is unaffected.
+2. The capacity derivation's step (i) reads `a_v`'s stationarity row as
+   `h_v <= w_v + out_v`, which already presumes no `a_v` UPPER-bound dual term
+   is present. Pinning `mu_{a_v} = 0` makes that literally true rather than
+   implicitly assumed, so C1.d can only help step (i).
+3. Steps (ii)-(iv) are about arc duals and the follower budget row and never
+   mention `mu_{a_v}`.
+
+### What would close it
+
+The gap is step (i)'s "WLOG one of `h_v` and the `a_v` lower-bound dual is
+zero". That is a MOVE ALONG THE DUAL OPTIMAL FACE. C1.d has already restricted
+attention to the sub-face `{mu_{a_v} = 0}`, and the argument does not show the
+move is still available there. To close this, show either
+
+* that the `h_v` / lb-dual exchange in step (i) preserves `mu_{a_v} = 0` (it
+  plausibly does -- the exchange touches only `a_v`'s stationarity row and
+  `mu_{a_v}` sits in that same row with a fixed sign -- but this needs writing
+  out), **or**
+* the same thing the reachability bound has: a primal-side certificate for the
+  capacity bound, which would then re-derive on `P'` for free.
+
+A counterexample would equally settle it. None has been found; the
+`HBS_SD_CAPBOUND_LAZY` path is mutation-checked end to end
+(`HBS_SD_CAPBOUND_MUT`, bites at 0.7/0.5), and no objective disagreement has
+ever been observed on the family.
+
+### The decision, and why the two knobs are treated differently
+
+* **`HBS_SD_CAPBOUND` (eager, default OFF): C1.d STANDS DOWN.** Wholesale, and
+  deliberately over-conservative -- it does not ask whether the capacity
+  provider is certified or whether it reaches a witness row. The knob is an
+  experiment knob whose real deployment is the lazy path, so the cost is only
+  paid in experiments, and the guard is trivially auditable.
+* **`HBS_SD_CAPBOUND_LAZY` (default ON): C1.d IS NOT STOOD DOWN.** Standing it
+  down would forfeit C1.d's `pairs_removed` on every interdiction instance --
+  the largest measured win in this line of work (+9 solved). Trading a measured
+  win of that size for an unfalsified, argued-against hazard is the wrong side
+  of the bet.
+
+**The asymmetry is reasoned, not an oversight.** Do not "restore symmetry" in
+either direction without either closing the question above or producing a
+counterexample. If the question is ever closed POSITIVELY, the eager guard can
+be dropped too; if it is closed NEGATIVELY, the lazy default has to go and the
++9 has to be re-measured without C1.d on that family.
