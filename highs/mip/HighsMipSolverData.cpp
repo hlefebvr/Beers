@@ -3547,7 +3547,12 @@ void HighsMipSolverData::runSetup() {
   // the row-wise matrix transpose and the integral row-bound rounding above
   // so the stored rows match what the tree solves; a restart lands here again
   // and the generation bump invalidates every worker's persistent cleanup LP.
-  if (lambdaCleanupEnabled()) lambda_cleanup_.build(*this);
+  if (lambdaCleanupEnabled())
+    lambda_cleanup_.build(*this);
+  else
+    // build() is what records why it did not build, so the one path that
+    // never calls it has to record its own reason.
+    lambda_cleanup_.build_status = HighsLambdaCleanup::BuildStatus::kDisabled;
 
   // compute row activities and propagate all rows once
   objectiveFunction.setupCliquePartition(getDomain(), cliquetable);
@@ -6510,7 +6515,7 @@ void HighsMipSolverData::queryExternalSolution(
         // iteration-limit-out is never reported as a proof about the point.
         repair_note = !userSolutionDualRepairEnabled() ? "disabled"
                       : !lambda_cleanup_.built
-                          ? "no cleanup structure (closure guard refused)"
+                          ? lambda_cleanup_.notBuiltReason()
                       : integrality_violation_ > certtol
                           ? "integrality violation is out of its reach"
                           : "not attempted";
@@ -6524,12 +6529,13 @@ void HighsMipSolverData::queryExternalSolution(
           const bool lp_ok = lambda_cleanup_.repairAtFixedPrimal(
               *this, reduced_user_solution, user_solution_cleanup_worker_,
               repaired_reduced, repair_residual);
-          // An infinite residual means the LP returned no verdict (its
-          // iteration limit, typically, on the very large dual blocks): say
-          // that, rather than claiming no completion exists.
-          repair_note = repair_residual == kHighsInf
-                            ? "the auxiliary LP reached no verdict"
-                            : "no dual completion within the tolerance";
+          // Report what the LP ACTUALLY said.  An infinite residual covers
+          // three different outcomes -- the iteration limit (no verdict), a
+          // proven-infeasible column system (this point has no KKT completion
+          // at all) and a setup failure -- and calling all three "no verdict"
+          // both hides a real proof and, in the other direction, would let an
+          // iteration-limit-out read as one.
+          repair_note = lambda_cleanup_.repairNote();
           if (lp_ok) {
             // Re-certify in the ORIGINAL space, with the same function and
             // the same tolerance that rejected the candidate a few lines up.
