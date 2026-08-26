@@ -273,8 +273,17 @@ namespace highs::bilevel
         if (!::highs::bilevel::util::hbs_env_on("HBS_LAMBDA_DERIVED", true) &&
             !sd_exact_gates_pass())
           return;
-        auto closed_form =
-            std::make_shared<core::ClosedFormLambdaProvider>(data_);
+        // Which LL rows read '=' only because C1.b's forced-row rule or
+        // C1.c's positive lambda pin flipped them: those keep an admissible
+        // non-negative dual, so they must NOT disqualify the closed form's
+        // free-dual guard (lambda_bound_derivation.hpp).
+        std::vector<char> presolve_flipped(
+            data_.ll_num_primal_constraints > 0
+              ? data_.ll_num_primal_constraints : 0, 0);
+        for (Index r = 0; r < (Index) presolve_flipped.size(); ++r)
+          presolve_flipped[r] = ll_presolve_.row_sense_flipped(r) ? 1 : 0;
+        auto closed_form = std::make_shared<core::ClosedFormLambdaProvider>(
+            data_, &presolve_flipped);
         lambda_oracle_.add(closed_form);
         const auto& res = closed_form->result();
         Count applied = 0;
@@ -298,10 +307,11 @@ namespace highs::bilevel
           }
         if (applied > 0) ::highs::bilevel::util::hgs_update(model_);
         lambda_derived_count_ = res.derived;
-        if (res.derived > 0 || applied > 0)
+        if (res.derived > 0 || applied > 0 || res.declined_free_dual > 0)
           std::cout << "[lambda-derived] coupled rows " << res.coupled_rows
                     << ", singleton " << res.singleton_rows
                     << ", derived " << res.derived
+                    << ", declined (free dual) " << res.declined_free_dual
                     << ", tightened " << (int) applied
                     << (applied > 0 ? " (smallest bound " + std::to_string(tightest) + ")" : "")
                     << "\n";

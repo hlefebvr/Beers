@@ -23,6 +23,14 @@
 ///         bound over the whole tree.  Guards, each load-bearing:
 ///           * singleton |D_r| == 1;
 ///           * every OTHER row containing j has D_r'j >= 0;
+///           * no OTHER row containing j carries a FREE dual -- i.e. none is
+///             an equality IN THE ORIGINAL INSTANCE.  D_r'j >= 0 bounds the
+///             forcing step's sum from below only when the lambda_r' it
+///             multiplies is itself >= 0, and only '<='-sense rows get a
+///             sign-constrained dual column.  Rows that LL PRESOLVE flipped
+///             to '=' do not disqualify: their flip certificate makes the
+///             '<=' and '=' feasible sets coincide, so the original
+///             non-negative dual stays admissible and may be the one chosen;
 ///           * dl_j >= 0;
 ///           * rhs_eff_r >= 0 over the whole leader box, and lb_j == 0;
 ///           * the lambda_lb_j column exists.
@@ -60,13 +68,22 @@ namespace highs::bilevel
         int coupled_rows   = 0;  // rows carrying a leader column
         int singleton_rows = 0;  // of those, exactly one follower column
         int derived        = 0;  // of those, all guards passed
+        // Of the singleton rows, those declined ONLY because the follower
+        // column also sits in an original-instance equality row (free dual).
+        int declined_free_dual = 0;
       };
 
       // Derive the bounds. Reads only `data` plus the follower/leader column
       // bounds; solves nothing. `data.constraint_sense` is indexed in the
       // GLOBAL row space (UL rows first), matching instance_data.
+      // `presolve_flipped` (optional, per LOCAL LL row): row sense reads '='
+      // in `data` only because LL presolve flipped it.  Such a row keeps its
+      // original non-negative dual as an admissible representative, so it is
+      // NOT disqualifying for the free-dual guard.  Passing nullptr treats
+      // every '=' row as an original equality -- correct, just weaker.
       inline Result
-      derive(const InstanceData& data)
+      derive(const InstanceData& data,
+             const std::vector<char>* presolve_flipped = nullptr)
       {
         using Real  = double;
         using Index = int;
@@ -107,6 +124,27 @@ namespace highs::bilevel
               row_coeff[r] = v;
               if (c >= 0 && c < data.num_primal_vars && v < -eps) ++col_neg[c];
             }
+
+        // Follower columns that sit in a row whose dual is genuinely FREE:
+        // '=' in `data` and NOT one of LL presolve's flips.  These are the
+        // columns for which "every other D_r'j >= 0" fails to imply
+        // "sum_{r' != r} D_r'j lambda_r' >= 0", which is the inequality the
+        // forcing step needs.  ('<=' rows own a [0, inf) dual column;
+        // ModelBuilder::ll_dual_variables_for_primal_constraints gives only
+        // '=' rows a free one, and nothing later writes an LL row dual's lb.)
+        std::vector<char> col_free_dual(data.num_primal_vars, 0);
+        for (Index r = 0; r < n; ++r)
+          {
+            if (data.constraint_sense[ul + r] !=
+                ::highs::bilevel::util::hgs_equal())
+              continue;
+            if (presolve_flipped && r < (Index) presolve_flipped->size() &&
+                (*presolve_flipped)[r])
+              continue;
+            for (const auto& e : view.D[r])
+              if (e.first >= 0 && e.first < data.num_primal_vars)
+                col_free_dual[e.first] = 1;
+          }
 
         // The worst case of the leader term C_r . x over the leader BOX
         // (max, since we need b_r - C_r.x >= 0 to hold everywhere).
@@ -158,6 +196,14 @@ namespace highs::bilevel
             if (std::abs(data.primal_vars.lb(j)) > eps) continue;  // need lb_j == 0
             if (cx_unbounded[r]) continue;         // leader term not box-bounded
             if (rhs[r] - cx_max[r] < -eps) continue;  // need rhs_eff_r >= 0 always
+            // LAST, so the counter measures the bounds actually GIVEN UP:
+            // j must appear elsewhere with a dual that is >= 0, not merely
+            // with a coefficient that is.
+            if (col_free_dual[j])
+              {
+                ++res.declined_free_dual;
+                continue;
+              }
 
             res.bound[r] = dl[j] / a;
             ++res.derived;
