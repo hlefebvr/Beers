@@ -868,12 +868,22 @@ namespace highs::bilevel
       bool
       try_candidate(HeurCandidate& c, HighsCallbackInput* data_in)
       {
-        // A REJECTION is final: the gate is deterministic on the point, so
-        // re-asking would only repeat its discard report.  An ACCEPTANCE is
-        // re-offered every time, because the winner has to be left ARMED and
-        // any candidate tried in between has disarmed the buffer.  The MIP
-        // side keys its certification on the point itself, so re-offering
-        // the same point does not re-solve its repair LP.
+        // A REJECTION is treated as final.  That is a POLICY, not a proven
+        // property of the gate: repairAtFixedPrimal reuses a warm basis across
+        // calls and its LP carries an iteration cap, so a re-ask could in
+        // principle land on a different verdict (a kUnknown that resolves, or
+        // the reverse).  Re-asking is not worth that -- it costs another
+        // repair LP and, far more likely than not, repeats the same discard
+        // report -- so the first answer stands.
+        //
+        // An ACCEPTANCE is re-offered every time, because the winner has to be
+        // left ARMED and any candidate tried in between has disarmed the
+        // buffer.  Re-offering the SAME point is cheap because the MIP side
+        // caches its verdict keyed on the point -- but user_solution_cert_ is
+        // a ONE-ENTRY cache, so that only holds while no OTHER candidate is
+        // certified in between.  Interleaved candidates do evict it and do
+        // re-solve the repair LP; inject_best's best-first order keeps that
+        // rare rather than impossible.
         if (c.cert == HeurCandidate::Cert::kRejected)
           return false;
         bool accepted;
@@ -2070,12 +2080,16 @@ namespace highs::bilevel
               }
           }
 
-        if (!data_in->trySolution(HighsInt(sol.size()), sol.data()))
-          {
-            std::cout << tag << " HiGHS rejected the solution vector\n";
-            return false;
-          }
-        return true;
+        // No report on a negative verdict.  trySolution now runs the full
+        // certification gate, and that gate already emits the ONLY useful
+        // description of the failure -- the "User-supplied solution has ...
+        // violations: bound / integrality / row / complementarity (dual
+        // re-derivation: ...)" warning, with the actual numbers, from
+        // HighsMipSolverData.  A second line here says less than that one and
+        // describes a condition that no longer exists: it read "HiGHS rejected
+        // the solution vector" back when this call was setSolution, which
+        // merely RECORDED the point and could only fail on a malformed vector.
+        return data_in->trySolution(HighsInt(sol.size()), sol.data());
       }
 
       // Assemble a full KKT-space point from a PADM (primal, dual) pair:
