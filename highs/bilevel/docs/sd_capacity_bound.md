@@ -209,11 +209,15 @@ symmetry without reading this.
 
 ### The question
 
-LL presolve rule C1.d (`ll_presolve.hpp`, `apply_dominated`) pins `mu_j := 0`
-for a follower upper bound already implied by a SINGLETON lower-level row, on
-the strength of a DUAL SHIFT: whenever the bound is active the witness row `r`
-is tight, so `lambda_r' = lambda_r + mu_j/a`, `mu_j' = 0` is an equally optimal
-dual. That is an "there EXISTS an optimal dual with property P" claim.
+LL presolve rule C1.d (`ll_presolve.hpp`, `apply_dominated`) pins a follower
+bound's multiplier to 0 -- EITHER side, `mu_ub_j` for a dominated upper bound
+and `mu_lb_j` for a dominated lower one -- when the bound is already implied by
+a SINGLETON lower-level row, on the strength of a DUAL SHIFT: whenever the
+bound is active the witness row `r` is tight, so `lambda_r' = lambda_r + mu/|a|`
+with the multiplier at 0 is an equally optimal dual. That is an "there EXISTS an
+optimal dual with property P" claim. Everything below applies to both sides: the
+stand-down under `HBS_SD_CAPBOUND` is `witness_ubs_final`, which gates the whole
+of `apply_dominated`.
 
 The capacity bound (`CapacityBoundProvider`) is also an existential claim, of a
 different shape: for every `y` with `phi(y) <= Z` there is an optimal follower
