@@ -1503,11 +1503,30 @@ namespace highs::bilevel
             // BilevelGreedy::build_follower).  Keyed off the actual COMMIT,
             // not off the detection: a variable apply_dominated() skipped
             // still owns its mu here.
+            //
+            // THE TWO SIDES ARE HANDED OVER DIFFERENTLY, on purpose (see
+            // BilevelGreedy::build_follower / extract_duals):
+            //   ub  a list of columns whose bound greedy OPENS to +inf, which
+            //       makes the discarded representative unreachable.
+            //   lb  a list of (mu_lb block position, witness row) pairs, from
+            //       which greedy applies the proof's own dual SHIFT to the
+            //       duals it extracted.  Opening the lower bound instead would
+            //       work too and was measured -- it is the same dual, and it
+            //       costs greedy the vertex it usually sits on.
             std::vector<Index> dom_ub_released;
             for (Index v : data_.ll_var_with_ub_idxs)
               if (ll_presolve_.dominated_ub_pinned(v))
                 dom_ub_released.push_back(v);
-            greedy_.reset(new GreedyHeuristic(model_, data_, dom_ub_released));
+            std::vector<std::pair<Index, Index>> dom_lb_shift;
+            for (Count p = 0; p < Count(data_.ll_var_with_lb_idxs.size()); ++p)
+              {
+                const Index v = data_.ll_var_with_lb_idxs[p];
+                if (!ll_presolve_.dominated_lb_pinned(v)) continue;
+                const Index r = ll_presolve_.dominated_lb_row(v);
+                if (r >= 0) dom_lb_shift.push_back({Index(p), r});
+              }
+            greedy_.reset(new GreedyHeuristic(model_, data_, dom_ub_released,
+                                              dom_lb_shift));
             if (!greedy_->ok())
               {
                 std::cout << "[greedy-root] no lower level detected; "

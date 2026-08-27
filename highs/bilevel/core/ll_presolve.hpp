@@ -177,6 +177,7 @@ namespace highs::bilevel
         dom_ub_row_.assign(n_vars, Index(-1));
         dom_lb_row_.assign(n_vars, Index(-1));
         dom_ub_pinned_.assign(n_vars, 0);
+        dom_lb_pinned_.assign(n_vars, 0);
         eq_col_mark_.clear();
         eq_marks_computed_ = false;
         pinned_dual_ids_.clear();
@@ -482,6 +483,8 @@ namespace highs::bilevel
             // is a ub-side artefact with no lb counterpart.
             ::highs::bilevel::util::hgs_ub(model, dual_col, 0.0);
             record_pin(dual_col - first_dual_var_idx);
+            if (var_idx < (Index)dom_lb_pinned_.size())
+              dom_lb_pinned_[var_idx] = 1;
             ++stats_.pairs_removed;
           }
 
@@ -645,10 +648,11 @@ namespace highs::bilevel
       }
 
       // --------------------------------------------------------------------
-      // C1.d query.  True when apply_dominated() actually COMMITTED mu_j := 0
-      // for follower variable `var_idx` (GLOBAL index) -- i.e. the KKT model
-      // no longer owns a multiplier for that upper bound and has adopted the
-      // shifted dual representative (lambda_witness += mu_j/a) instead.
+      // C1.d query, one per SIDE.  True when apply_dominated() actually
+      // COMMITTED mu_j := 0 for follower variable `var_idx` (GLOBAL index) --
+      // i.e. the KKT model no longer owns a multiplier for that upper (resp.
+      // lower) bound and has adopted the shifted dual representative
+      // (lambda_witness += mu_j/a on the ub side, -= on the lb side) instead.
       //
       // NOT the same as "dom_ub_row_[j] >= 0": apply_dominated skips a
       // variable whose witness lambda was pinned to 0 in the meantime, and
@@ -656,30 +660,33 @@ namespace highs::bilevel
       // wants to reproduce the model's dual choice must key off the commit,
       // not off the detection (see BilevelGreedy::build_follower).
       //
-      // THERE IS NO lb SIBLING OF THIS ACCESSOR, and that is a MEASURED gap,
-      // not a statement that the lb side needs none.  Its only consumer is
-      // HBS_GREEDY_DOMBOUND_RELEASE, which opens the dominated bound in
-      // greedy's PRIVATE follower LP so HiGHS cannot hand back the discarded
-      // representative; greedy assembles mu_lb from the same reduced costs
-      // (BilevelGreedy::extract_duals, max(0, rc)), so a C1.d lb pin exposes
-      // it to exactly the same rejection -- and does, on the curated set: of
-      // 47 spot-checked instances the baseline produces no user-solution
-      // repair at all, while the lb side produces one on each of
-      // momentum1_0_100, neos-934278_0_100 and sing44_0_100 (repaired,
-      // accepted) and two hard rejections on sing326_0_100 (bound violation
-      // 2.232e+04, the repair refuses).  The cost is real but small where it
-      // was measured: sing44_0_100 12.2s -> 19.5s is entirely the repair LP,
-      // and sing326_0_100's 12x is a SEARCH regression (142s even with
-      // HBS_GREEDY=0), of which the rejection accounts for only ~9s.
+      // The two are INDEPENDENT flags on the same variable, not a tri-state: a
+      // variable can have both bounds dominated, by two different witness rows
+      // (a witness is a singleton in y and the sign of its coefficient picks
+      // the side, so one row can never serve both).
+      //
+      // The consumer is HBS_GREEDY_DOMBOUND_RELEASE, which opens the dominated
+      // bound in greedy's PRIVATE follower LP so HiGHS cannot hand back the
+      // discarded representative.  Both sides need it for the same reason and
+      // the lb side needs it MORE: greedy assembles mu_lb from the same reduced
+      // costs (BilevelGreedy::extract_duals, max(0, rc)), and a follower
+      // variable sitting at its LOWER bound -- the common case -- is exactly
+      // when that multiplier is nonzero.  Measured: with the lb pins in and no
+      // lb release, sing326_0_100 has greedy's exact-optimum candidate rejected
+      // on a bound violation of 2.232e+04 and pays 14.1s -> 177.0s for it.
       // PADM needs no analogue -- its 2nd block copies this model's dual
-      // column bounds wholesale.  Adding the greedy lb release is deliberately
-      // NOT part of this change: it is a heuristic-alignment change with its
-      // own measurement, and bundling it would confound this rule's numbers.
+      // column bounds wholesale.
       // --------------------------------------------------------------------
       bool dominated_ub_pinned(Index var_idx) const
       {
         return var_idx >= 0 && var_idx < (Index)dom_ub_pinned_.size() &&
                dom_ub_pinned_[var_idx] != 0;
+      }
+
+      bool dominated_lb_pinned(Index var_idx) const
+      {
+        return var_idx >= 0 && var_idx < (Index)dom_lb_pinned_.size() &&
+               dom_lb_pinned_[var_idx] != 0;
       }
 
       // The WITNESS row (LOCAL LL row index) C1.d detected for `var_idx`
@@ -691,6 +698,14 @@ namespace highs::bilevel
       {
         return (var_idx >= 0 && var_idx < (Index)dom_ub_row_.size())
                  ? dom_ub_row_[var_idx] : Index(-1);
+      }
+
+      // Same for the LOWER side.  Consumer: the greedy dual shift, which needs
+      // the row AND its coefficient to reproduce lambda_r' = lambda_r - mu/a.
+      Index dominated_lb_row(Index var_idx) const
+      {
+        return (var_idx >= 0 && var_idx < (Index)dom_lb_row_.size())
+                 ? dom_lb_row_[var_idx] : Index(-1);
       }
 
       // --------------------------------------------------------------------
@@ -1686,9 +1701,11 @@ namespace highs::bilevel
       // consumers are, and the vector is a pure cache of `data`.
       mutable std::vector<char> eq_col_mark_;
       mutable bool              eq_marks_computed_ = false;
-      // C1.d: per-variable (GLOBAL index) flag, set by apply_dominated() only
-      // for the mu columns it actually pinned to 0 (see dominated_ub_pinned)
+      // C1.d: per-variable (GLOBAL index) flags, set by apply_dominated() only
+      // for the mu columns it actually pinned to 0 -- one per SIDE, and a
+      // variable can carry both (see dominated_ub_pinned/dominated_lb_pinned)
       std::vector<char>  dom_ub_pinned_;
+      std::vector<char>  dom_lb_pinned_;
       // Every dual column the appliers committed to ub 0, as a LOCAL dual id
       // (see pinned_dual_ids()).  Appended at the write site so the record
       // can never drift from what the model actually carries.

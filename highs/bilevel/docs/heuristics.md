@@ -241,20 +241,124 @@ the GREEDY side. `HBS_GREEDY_DOMBOUND_RELEASE` releases the C1.d dominated
 ubs in greedy's private follower LP but nothing tells it about the finite
 bounds. Open.
 
-Also NOT covered: C1.d pins the multiplier of dominated LOWER bounds too, and
-`HBS_GREEDY_DOMBOUND_RELEASE` has no lb analogue -- it only opens `ub` to
-`+inf`. `extract_duals` reads `mu_lb` off the same reduced costs
-(`max(0, rc)`), so the exposure is identical in kind -- and it is REAL, not
-hypothetical. On a 47-instance spot check (`bilevel` tip vs the lb side) the
-baseline produces no user-solution repair at all; the lb side produces one
-repaired-and-accepted candidate on each of `momentum1_0_100`,
-`neos-934278_0_100` and `sing44_0_100`, and two hard REJECTIONS on
-`sing326_0_100` (`bound = 2.232e+04`; `repairAtFixedPrimal` refuses). Measured
-cost where it was isolated: `sing44_0_100` 12.2s -> 19.5s, all of it the repair
-LP; `sing326_0_100`'s 12x is a SEARCH regression (142s even at `HBS_GREEDY=0`)
-of which the rejection accounts for only ~9s. Deliberately left as a separate
-change so it carries its own measurement. PADM is unaffected -- its wholesale
-dual-bound copy already covers lb pins.
+## The greedy lb side: the dual SHIFT (2026-08-26) (from bilevel_greedy.hpp, build_follower / extract_duals)
+
+`HBS_GREEDY_DOMBOUND_RELEASE` used to cover the C1.d-dominated UPPER bounds
+only. C1.d also pins the multiplier of dominated LOWER bounds, and
+`extract_duals` reads `mu_lb` off the same reduced costs (`max(0, rc)`), so the
+lb side had the identical exposure -- and a bigger one, because a follower
+variable sitting at its lower bound is the COMMON case, which is exactly when
+that multiplier is nonzero.
+
+THE TWO SIDES ARE FIXED DIFFERENTLY, and the reason is measured.
+
+* **ub: open the bound.** `y_j <= +inf` in greedy's private LP makes the
+  discarded multiplier structurally unreachable. Nearly free, because `y_j` at
+  its UPPER bound is the rare case, so the optimal basis barely moves.
+* **lb: shift the dual.** `extract_duals` applies the proof's own step,
+  `lambda_r' = lambda_r - mu_lb_j/a`, `mu_lb_j := 0`, to what the LP returned.
+  The LP is untouched.
+
+Opening the lower bound is equally SOUND -- detection required `t_hi/a >= lb_j`
+on a witness row with `a < 0`, so every leader point in the box has
+`t(x)/a >= t_hi/a >= lb_j`, the row keeps `y_j >= lb_j` by itself, the optimal
+value is unchanged and the minimisation stays bounded. It was built and
+measured. It is what a variable SITS ON that makes it expensive: removing that
+bound moves the vertex the simplex lands on, and on the instances where greedy
+carries the solve that is a disaster --
+
+| open the lb instead | before | after |
+|---|---|---|
+| `ex9_0_100` | 29.5s, greedy-root 81.0 accepted, 0 nodes | 62.9s, **greedy-root finds nothing in 30.7s**, 1 node |
+| `ex10_0_100` | 106.1s, 0 nodes | 177.3s, 1 node |
+
+The shift has no such exposure: same LP, same basis, same primal, only the dual
+vector moves -- and it moves onto exactly the representative the model kept.
+
+WHY THE SHIFT IS EXACT, not a tolerance-grade repair. Column `j`'s row of
+`D^T lambda - mu_lb + mu_ub = d_l` receives `a*lambda_r - mu_lb_j` before and
+`a*lambda_r' = a*lambda_r - mu_lb_j` after; a witness row is a SINGLETON in `y`
+so no other column's row moves. `a < 0` on every lb witness row -- that sign is
+what put it on this side -- so the shift is `>= 0` and `lambda_r' >= 0`.
+Complementarity survives: a strictly positive shift needs `mu_lb_j > 0`, which
+forces `y_j = lb_j`, and feasibility then gives
+`y_j >= t(x)/a >= t_hi/a >= lb_j = y_j`, collapsing the chain and making row `r`
+TIGHT. And the model's own ub on that lambda column cannot be broken:
+`apply_dominated` commits an lb pin only when the witness ub is `+inf` or
+GLOBALLY valid, and a globally valid bound holds at every KKT dual.
+
+MEASURED (`HBS_DETERMINISTIC=1`, sequential, pinned binary + `.so`, TL 300,
+`-r lp-lp -j 1`), the case this exists for:
+
+| `sing326_0_100` | greedy-root | time | nodes |
+|---|---|---|---|
+| C1.d ub only | 7717674.8012 accepted | 12.14s | 0 |
+| \+ C1.d lb, nothing on the lb side | 7717674.8012 REJECTED (`bound = 2.232e+04`) | 151.11s | 15 |
+| \+ C1.d lb \+ lb release | 7717674.8012 accepted | 11.81s | 0 |
+| \+ C1.d lb \+ lb SHIFT | 7717674.8012 accepted | 12.10s | 0 |
+
+Greedy finds the EXACT optimum in all of them; the second row throws it away.
+`repairAtFixedPrimal` does run there and gets a stationarity residual of 0, but
+the re-derived point misses the gate by `bound = 1.277e-06` / `row = 2.624e-06`
+-- just over `mip_feasibility_tolerance` -- so the rescue fails and the
+candidate is discarded. 2546 lb pins are involved on that instance.
+
+The shift is also the GENTLER perturbation of the two, measured on the
+`round-polish` channel above: it leaves the node count identical to the
+do-nothing arm wherever that arm was healthy -- `nursesched-sprint02_0_100` 702
+= 702, `ex9_0_100` 0 = 0, `ex10_0_100` 0 = 0 -- while the release re-rolled all
+three (2312, 1, 1). Zeroing a multiplier the model has no column for, and
+paying for it on a lambda the model does have, apparently does not flip which
+side the sigma decode picks; moving the vertex does.
+
+| | ub only | \+ lb, nothing | \+ lb \+ release | \+ lb \+ SHIFT |
+|---|---|---|---|---|
+| `sing326_0_100` | 12.14s / 0 | 151.11s / 15 | 11.79s / 0 | 12.10s / 0 |
+| `sing44_0_100` | 12.15s / 0 | 19.48s / 0 | 12.63s / 0 | 13.07s / 0 |
+| `ex9_0_100` | 28.50s / 0 | 28.78s / 0 | 61.46s / 1 | 28.64s / 0 |
+| `ex10_0_100` | 104.55s / 0 | 100.61s / 0 | 177.28s / 1 | 103.22s / 0 |
+| `nursesched-sprint02_0_100` | 20.85s / 126 | 50.56s / 702 | 105.39s / 2312 | 52.28s / 702 |
+| `lotsize_0_100` | TL / 96210 | 3.05s / 1505 | 3.05s / 1505 | 3.13s / 1505 |
+
+THE CONTROL THAT MATTERS, because the obvious one is misleading:
+`HBS_GREEDY=0` on the lb arm gives 142.23s / 15 nodes, which reads like a
+search regression no heuristic change can touch. It is not. `HBS_GREEDY=0` on
+the UB-ONLY arm gives 303.77s TIME LIMIT at a 32% gap / 36 nodes -- the ub-only
+arm's 12s close is ENTIRELY greedy's candidate too. Against that control the
+C1.d lb rule IMPROVES the search on this instance (303.77s TL -> 142.23s
+optimal); what it cost was the heuristic. Never read a `HBS_GREEDY=0` number on
+one arm as a statement about the other.
+
+PADM needs no analogue -- its wholesale dual-bound copy
+(`HBS_PADM_DUAL_BOUNDS`) already covers lb pins.
+
+STILL NOT A STRICT IMPROVEMENT, even as a shift, and the reason is structural:
+greedy's dual block is not only shipped as part of greedy's own candidate.
+`polish_candidate` re-assembles EVERY candidate into a KKT vector and hands it
+to `BilevelRounding::run`, whose sigma decode reads the DUAL entries to choose
+a side per complementarity pair. So changing which optimal dual greedy returns
+changes the point `round-polish` produces -- at an unchanged objective -- and
+therefore changes the tree, on instances where greedy's own candidate is never
+injected.
+
+`nursesched-sprint02_0_100` is that case, and it also shows how little it
+means. Its dual bound is 1089.5 = the optimum from the root LP, so the whole
+tree is a hunt for a complementary point at that value and its length is close
+to a lottery draw. Node counts for the SAME optimum, all deterministic:
+
+| | ub only | \+ lb, nothing | \+ lb \+ release |
+|---|---|---|---|
+| default | 126 | 702 | 2312 |
+| `HBS_GREEDY_DOMBOUND_RELEASE=0` | 126 | 378 | 378 |
+| `HBS_GREEDY=0` | 2058 | 2812 | 2812 |
+
+Turning greedy OFF on the ub-only arm costs 126 -> 2058 nodes by itself: a
+bigger swing than anything C1.d's lb side or this change does. Read the
+columns, not the rows -- and do not attribute a node-count change on this
+instance to any of these knobs. The bottom two rows being identical across the
+right-hand columns (`378`/`378`, `2812`/`2812`, to the node) is the check that
+this change has exactly ONE channel: greedy's duals. Nothing else in it is
+observable.
 
 ## Injection acceptance: the verdict, not the receipt (2026-08-26) (from kkt_heuristics.hpp, inject_best / heur_proves_optimal)
 
