@@ -1504,28 +1504,30 @@ namespace highs::bilevel
             // actual COMMIT, not off the detection: a variable
             // apply_dominated() skipped still owns its mu here.
             //
-            // ONE SHAPE FOR BOTH SIDES -- (mu block position, witness row) --
-            // because both sides do the same thing with it: the dual
-            // aggregation lambda_r' = lambda_r + mu_j/|a|, mu_j := 0.  The two
-            // loops differ only in which block the position indexes.
-            std::vector<std::pair<Index, Index>> dom_lb_shift;
+            // ONE LIST, ONE SHAPE, BOTH SIDES.  Each entry names the pinned
+            // multiplier by its position in the injection-order dual vector
+            // [ lambda | mu_lb | mu_ub ], the follower column and the witness
+            // row; greedy does the same thing to every one of them,
+            // lambda_r += mu_j/|a| with mu_j := 0.  The block the dual index
+            // lands in IS the side, so nothing downstream has to be told.
+            std::vector<typename GreedyHeuristic::DomShift> dom_shift;
+            const Index lb_off = data_.ll_num_primal_constraints;
+            const Index ub_off = lb_off + data_.ll_num_var_with_lb;
             for (Count p = 0; p < Count(data_.ll_var_with_lb_idxs.size()); ++p)
               {
                 const Index v = data_.ll_var_with_lb_idxs[p];
                 if (!ll_presolve_.dominated_lb_pinned(v)) continue;
                 const Index r = ll_presolve_.dominated_lb_row(v);
-                if (r >= 0) dom_lb_shift.push_back({Index(p), r});
+                if (r >= 0) dom_shift.push_back({lb_off + Index(p), v, r});
               }
-            std::vector<std::pair<Index, Index>> dom_ub_shift;
             for (Count p = 0; p < Count(data_.ll_var_with_ub_idxs.size()); ++p)
               {
                 const Index v = data_.ll_var_with_ub_idxs[p];
                 if (!ll_presolve_.dominated_ub_pinned(v)) continue;
                 const Index r = ll_presolve_.dominated_ub_row(v);
-                if (r >= 0) dom_ub_shift.push_back({Index(p), r});
+                if (r >= 0) dom_shift.push_back({ub_off + Index(p), v, r});
               }
-            greedy_.reset(new GreedyHeuristic(model_, data_, dom_lb_shift,
-                                              dom_ub_shift));
+            greedy_.reset(new GreedyHeuristic(model_, data_, dom_shift));
             if (!greedy_->ok())
               {
                 std::cout << "[greedy-root] no lower level detected; "
