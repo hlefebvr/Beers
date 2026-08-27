@@ -61,43 +61,36 @@ namespace highs::bilevel
         using Count    = int;
         using IntValue = int;
 
-        // Both arguments describe LL presolve rule C1.d's commits -- follower
-        // bounds whose mu column the KKT model pinned to 0, so that the model
-        // owns exactly ONE dual representative and greedy's private LP must be
-        // made to reproduce it rather than an equivalent one.  The two sides
-        // are handed over differently because the cheap fix is different:
+        // ONE C1.d commit, in the ONE shape both bound sides share: a follower
+        // bound whose mu column the KKT model pinned to 0, so that the model
+        // owns exactly ONE dual representative and greedy has to hand back that
+        // one rather than an equivalent it no longer has a column for.
         //
-        //   `dom_ub_released`  GLOBAL follower columns whose dominated UPPER
-        //                      bound build_follower() opens to +inf, which
-        //                      makes the discarded multiplier structurally
-        //                      unreachable.
-        //   `dom_lb_shift`     (position in data.ll_var_with_lb_idxs, LOCAL
-        //                      witness LL row) for each dominated LOWER bound.
-        //                      extract_duals() applies the proof's own dual
-        //                      shift to what the LP returned instead of
-        //                      touching the LP.  See the derivation there.
+        //   `dual`  position in the injection-order dual vector
+        //           [ ll-row lambda | ll-lb mu | ll-ub mu ] -- i.e. the pinned
+        //           multiplier.  Which BLOCK it lands in is the side; nothing
+        //           downstream needs to name the side again.
+        //   `col`   GLOBAL follower column the dominated bound belongs to.
+        //   `row`   LOCAL witness LL row that keeps the representative.
         //
-        // Pass empty to keep greedy's LP and duals verbatim.  A variable whose
-        // BOTH bounds are dominated appears in both lists -- that takes two
+        // extract_duals() aggregates every entry the same way,
+        // lambda_row += mu_dual/|a| and mu_dual := 0, leaving the LP itself
+        // alone.  The derivation, per side, is there.
+        struct DomShift { Index dual; Index col; Index row; };
+
+        // Pass empty to keep greedy's duals verbatim.  A variable whose BOTH
+        // bounds are dominated contributes TWO entries -- that takes two
         // different witness rows, since a witness is a singleton in y and the
         // sign of its coefficient decides which side it can serve.
         BilevelGreedy(const Highs& src,
                        const TInstanceData& data,
-                       const std::vector<Index>& dom_ub_released
-                         = std::vector<Index>(),
-                       const std::vector<std::pair<Index, Index>>& dom_lb_shift
-                         = std::vector<std::pair<Index, Index>>())
+                       const std::vector<DomShift>& dom_shift
+                         = std::vector<DomShift>())
           : data_(data)
         {
-          if (::highs::bilevel::util::hbs_env_on("HBS_GREEDY_DOMBOUND_RELEASE",
+          if (::highs::bilevel::util::hbs_env_on("HBS_GREEDY_DOMBOUND_SHIFT",
                                                  true))
-            {
-              release_ub_.assign(data_.num_primal_vars, 0);
-              for (Index v : dom_ub_released)
-                if (v >= 0 && v < Index(release_ub_.size()))
-                  release_ub_[v] = 1;
-              lb_shift_ = dom_lb_shift;
-            }
+            dom_shift_ = dom_shift;
           ok_ = detect(src);
           if (ok_)
             build_follower(src);
@@ -488,61 +481,12 @@ namespace highs::bilevel
             if (data_.dl.index(p) < data_.num_primal_vars)
               obj[data_.dl.index(p)] = -data_.dl.value(p);
 
-          // C1.d dual-representative alignment (gate HBS_GREEDY_DOMBOUND_RELEASE,
-          // default on).  LL presolve rule C1.d keeps the PRIMAL upper bound of
-          // a dominated follower variable but pins its mu column to 0 in the KKT
-          // model, because a singleton LL row already implies that bound over
-          // the whole leader box.  Soundness there is a DUAL SHIFT: whenever the
-          // bound is active the witness row r is tight, so
-          // lambda_r' = lambda_r + mu_j/|a|, mu_j' = 0 is an equally optimal
-          // dual.  The model keeps that representative and discards the others.
-          //
-          // This LP is greedy's own, and HiGHS is free to pick ANY of the
-          // representatives off it -- typically the one with mu_j > 0, which
-          // the KKT model no longer has a column for.  Injecting such a
-          // candidate then fails the user-solution gate on a dual bound
-          // violation and the whole point (often the optimum) is thrown away or
-          // has to be rebuilt by an auxiliary repair LP.
-          //
-          // Opening the dominated bound to +inf HERE makes the forbidden
-          // multiplier structurally unreachable, so greedy reproduces the
-          // model's representative directly.  It cannot change what this LP
-          // computes: the witness row is added below with all the other LL rows
-          // and solve_follower() fixes every leader column inside the box the
-          // certificate was proved over, so y_j <= ub_j still holds at every
-          // feasible point and the optimal VALUE is untouched -- only the dual
-          // choice moves.  Scoped to this LP on purpose: data_/model_ keep the
-          // finite bound for propagation, McCormick corners and OBBT.
-          //
-          // THE LOWER SIDE IS NOT DONE THIS WAY, and that is a measurement, not
-          // a symmetry judgement.  Opening the dominated LOWER bound to -inf is
-          // equally sound -- detection required t_hi/a >= lb_j on a witness row
-          // with a < 0, so every leader point in the box has
-          // t(x)/a >= t_hi/a >= lb_j and the row keeps y_j >= lb_j by itself,
-          // which also keeps this minimisation bounded.  But it changes the
-          // OPTIMAL BASIS rather than just the dual choice: a follower variable
-          // usually SITS AT its lower bound, so removing that bound moves the
-          // vertex the simplex lands on.  Measured, both at -t 300 -j 1:
-          // ex9_0_100 29.5s / 0 nodes -> greedy-root finds NOTHING in 30.7s and
-          // the solve takes 62.9s; ex10_0_100 106.1s -> 177.3s.  The ub side is
-          // free of that because y_j at its UPPER bound is the rare case.
-          // extract_duals() applies the dual shift instead.
-          const Real hgs_inf = ::highs::bilevel::util::hgs_infinity();
+          // Follower columns verbatim from the KKT model.  NEITHER C1.d side
+          // touches this LP: the dominated bounds stay in, and extract_duals()
+          // moves the DUALS onto the representative the model kept.  See the
+          // derivation there, and the note on the released variant it replaced.
           for (Index v = 0; v < data_.num_primal_vars; ++v)
-            {
-              Real vub = ::highs::bilevel::util::hgs_ub(src, v);
-              if (v < Index(release_ub_.size()) && release_ub_[v])
-                {
-                  vub = hgs_inf;
-                  ++n_released_;
-                }
-              ::highs::bilevel::util::hgs_add_var(*foll_, ::highs::bilevel::util::hgs_lb(src, v), vub, obj[v], ::highs::bilevel::util::hgs_continuous());
-            }
-          if ((n_released_ > 0 || !lb_shift_.empty()) &&
-              ::highs::bilevel::util::hbs_env_on("HBS_GREEDY_DEBUG", false))
-            std::cout << "[greedy-dbg] C1.d: released " << n_released_
-                      << " dominated follower ub(s) in the private LP, "
-                      << lb_shift_.size() << " lb dual shift(s) armed\n";
+            ::highs::bilevel::util::hgs_add_var(*foll_, ::highs::bilevel::util::hgs_lb(src, v), ::highs::bilevel::util::hgs_ub(src, v), obj[v], ::highs::bilevel::util::hgs_continuous());
           ::highs::bilevel::util::hgs_update(*foll_);
 
           const Index ul_rows = data_.ul_num_primal_constraints;
@@ -569,30 +513,48 @@ namespace highs::bilevel
             }
           ::highs::bilevel::util::hgs_update(*foll_);
 
-          // Resolve the C1.d lb shifts against the same row view the LP was
-          // built from, so the coefficient used by extract_duals is the one
-          // this LP actually carries rather than a second lookup that could
-          // drift.  A witness row is a SINGLETON in y, so `a` is unique.  An
-          // entry whose coefficient cannot be found or is numerically zero is
-          // dropped: the shift would divide by it, and a zero coefficient
-          // means the row cannot carry the multiplier anyway.
+          // Resolve the C1.d shifts against the same row view the LP was built
+          // from, so the coefficient used by extract_duals is the one this LP
+          // actually carries rather than a second lookup that could drift.  A
+          // witness row is a SINGLETON in y, so `a` is unique.
+          //
+          // ONE LOOP, BOTH SIDES.  The only thing the side decides here is the
+          // SIGN `a` must have -- a '<='-normalised witness row bounds y_j from
+          // above iff a > 0 and from below iff a < 0 -- and that sign is
+          // exactly what makes mu/|a| the shift on both sides.  Checking it
+          // rather than assuming it is what keeps the unified loop honest: an
+          // entry whose sign disagrees with its block would be a hand-over bug,
+          // and applying mu/|a| to it would move lambda the wrong way.  Dropped
+          // along with any entry out of range or with a numerically zero `a`
+          // (the shift would divide by it, and such a row cannot carry the
+          // multiplier anyway).
           {
-            std::vector<LbShift> resolved;
-            resolved.reserve(lb_shift_.size());
-            for (const auto& e : lb_shift_)
+            const Index lb_end =
+              data_.ll_num_primal_constraints + data_.ll_num_var_with_lb;
+            const Index ub_end = lb_end + data_.ll_num_var_with_ub;
+            std::vector<Shift> resolved;
+            resolved.reserve(dom_shift_.size());
+            for (const DomShift& e : dom_shift_)
               {
-                const Index pos = e.first, r = e.second;
-                if (pos < 0 || pos >= data_.ll_num_var_with_lb) continue;
-                if (r < 0 || r >= data_.ll_num_primal_constraints) continue;
-                const Index col = data_.ll_var_with_lb_idxs[pos];
+                if (e.dual < data_.ll_num_primal_constraints ||
+                    e.dual >= ub_end) continue;
+                if (e.row < 0 || e.row >= data_.ll_num_primal_constraints)
+                  continue;
                 Real a = Real(0);
-                for (const auto& d : view.D[r])
-                  if (d.first == col) { a = d.second; break; }
-                if (std::fabs(a) > Real(1e-12))
-                  resolved.push_back({pos, r, a});
+                for (const auto& d : view.D[e.row])
+                  if (d.first == e.col) { a = d.second; break; }
+                const bool is_lb = e.dual < lb_end;
+                if (!(std::fabs(a) > Real(1e-12))) continue;
+                if (is_lb ? !(a < Real(0)) : !(a > Real(0))) continue;
+                resolved.push_back({e.dual, e.row, Real(1) / std::fabs(a)});
               }
-            lb_shift_resolved_.swap(resolved);
+            dom_shift_resolved_.swap(resolved);
           }
+          if (!dom_shift_.empty() &&
+              ::highs::bilevel::util::hbs_env_on("HBS_GREEDY_DEBUG", false))
+            std::cout << "[greedy-dbg] C1.d: " << dom_shift_resolved_.size()
+                      << " of " << dom_shift_.size()
+                      << " dual aggregation(s) armed\n";
 
           // UL rows (all matrices are global-indexed) for the bilevel
           // feasibility test of a completed point
@@ -864,41 +826,80 @@ namespace highs::bilevel
               best_duals_[off + p] = std::max(Real(0), -rc);
             }
 
-          // ---- C1.d lb: move to the representative the KKT model KEPT ------
-          // The model pinned mu_lb_j := 0 and adopted lambda_r' = lambda_r -
-          // mu_lb_j/a on the witness row.  This LP knows nothing about that and
-          // hands back whichever optimal basis it landed on -- typically one
-          // with mu_lb_j > 0, for which the model has no column, so the whole
-          // candidate is rejected at the user-solution gate on a dual bound
-          // violation.  Apply the shift the proof itself uses.
+          // ---- C1.d: aggregate onto the representative the KKT model KEPT --
+          // C1.d is dual-variable AGGREGATION.  A dominated follower bound and
+          // its witness row constrain y_j from the same side, and because the
+          // witness row is a SINGLETON in y both duals live in exactly ONE
+          // stationarity row -- the same one.  They are one degree of freedom
+          // there, so the KKT model pins mu_j := 0 and keeps lambda_r as the
+          // single representative.  This LP knows nothing about that and hands
+          // back whichever optimal basis it landed on -- typically one with
+          // mu_j > 0, for which the model has no column, so the whole candidate
+          // is rejected at the user-solution gate on a dual bound violation.
+          // Apply the aggregation the proof itself uses.
           //
-          // IT PRESERVES STATIONARITY EXACTLY, not to a tolerance.  Column j's
-          // row of  D^T lambda - mu_lb + mu_ub = d_l  receives
-          // a*lambda_r - mu_lb_j before and a*lambda_r' = a*lambda_r - mu_lb_j
-          // after, and the witness row is a singleton in y so no other column's
-          // row moves.
+          // ONE LOOP FOR BOTH SIDES, and that is a derived identity rather than
+          // an assumed symmetry.  With stationarity written
+          //     D^T lambda - mu_lb + mu_ub = d_l
+          // column j's row receives, on the two sides,
+          //     lb   a*lambda_r - mu_lb_j   ->   lambda_r' = lambda_r - mu_lb_j/a
+          //     ub   a*lambda_r + mu_ub_j   ->   lambda_r' = lambda_r + mu_ub_j/a
+          // -- OPPOSITE signs, because mu_lb and mu_ub enter stationarity with
+          // opposite signs.  The witness coefficients are opposite too: a '<='-
+          // normalised row  a*y_j + C_r x <= rhs  bounds y_j from BELOW only
+          // when a < 0 and from ABOVE only when a > 0, and that sign is what
+          // put the row on its side in the first place.  The two flips cancel:
+          //     lambda_r' = lambda_r + mu_j/|a|   on both sides,
+          // which is the single statement this loop implements.  (The resolve
+          // in build_follower CHECKS the sign per entry rather than trusting
+          // it; a wrong-signed witness is dropped, not aggregated.)
           //
-          // IT IS ALWAYS ADMISSIBLE.  a < 0 on every lb witness row (that sign
-          // is what put it on this side), so the shift -mu_lb_j/a is >= 0 and
-          // lambda_r' >= lambda_r >= 0.  Complementarity survives too: a
-          // strictly positive shift needs mu_lb_j > 0, which forces y_j = lb_j,
-          // and feasibility then gives y_j >= t(x)/a >= t_hi/a >= lb_j = y_j --
-          // the chain collapses, so row r is TIGHT and lambda_r' > 0 is allowed
-          // on it.  mu_lb_j = 0 makes the shift a no-op.
-          // The model's own ub on that lambda column cannot be broken either:
-          // apply_dominated commits an lb pin only when the witness ub is +inf
-          // or GLOBALLY valid, and a globally valid bound holds at every KKT
-          // dual -- lambda' among them.
+          // IT PRESERVES STATIONARITY EXACTLY, not to a tolerance: column j's
+          // row is unchanged by construction above, and the witness row is a
+          // singleton in y, so no OTHER column's row moves.
           //
-          // Doing this instead of opening the lower bound in the LP is
-          // deliberate; see the note in build_follower for what that costs.
-          for (const LbShift& s : lb_shift_resolved_)
+          // IT IS ALWAYS ADMISSIBLE.  mu_j >= 0 and |a| > 0 make the shift
+          // >= 0, so lambda_r' >= lambda_r >= 0.
+          //
+          // COMPLEMENTARITY SURVIVES, by the same collapse on each side.  A
+          // strictly positive shift needs mu_j > 0, which pins y_j to the
+          // dominated bound; feasibility of row r then closes the detection
+          // chain onto equality, so row r is TIGHT and lambda_r' > 0 is allowed
+          // on it.  Written out, with t(x) = rhs - C_r x and t_hi its largest
+          // value over the leader box:
+          //     lb   mu_lb_j > 0 => y_j = lb_j, and a < 0 gives
+          //          y_j >= t(x)/a >= t_hi/a >= lb_j = y_j
+          //     ub   mu_ub_j > 0 => y_j = ub_j, and a > 0 gives
+          //          y_j <= t(x)/a <= t_hi/a <= ub_j = y_j
+          // both collapsing to a*y_j = t(x).  mu_j = 0 makes the shift a no-op.
+          //
+          // ROOM UNDER THE MODEL'S OWN lambda ub is the ONE place the two sides
+          // do NOT share an argument, and the difference is already spent in
+          // apply_dominated rather than here.  A witness ub that is +inf or
+          // GLOBALLY valid needs nothing: lambda' is itself a KKT dual, and
+          // such a bound holds at every KKT dual.  A REPRESENTATIVE-valid one
+          // (the closed form M_r = dl_j/a) is admitted on the UB side only,
+          // behind absorption_certified(), which is exactly the predicate that
+          // lambda_r + mu_ub_j/a <= M_r; on the LB side that certificate's
+          // derivation yields the OPPOSITE inequality, so apply_dominated
+          // refuses representative-valid lb witnesses outright instead of
+          // reusing it.  Either way every entry reaching this loop has room.
+          //
+          // NOT by opening the dominated bound in the LP, which is how the ub
+          // side used to do it.  That works and is sound, but it changes what
+          // this LP COMPUTES -- the simplex can land on a different vertex, so
+          // greedy can return a different primal candidate -- whereas the
+          // aggregation leaves the LP alone and moves only the duals.  On the
+          // lb side the release was measured to be the coarser of the two
+          // (ex9_0_100 29.5s -> 62.9s with greedy-root finding nothing);
+          // docs/heuristics.md has the numbers for both sides.
+          for (const Shift& s : dom_shift_resolved_)
             {
-              const Index d = data_.ll_num_primal_constraints + s.pos;
-              if (d >= Index(best_duals_.size())) continue;
-              if (best_duals_[d] == Real(0)) continue;
-              best_duals_[s.row] -= best_duals_[d] / s.a;
-              best_duals_[d] = Real(0);
+              if (s.dual >= Index(best_duals_.size())) continue;
+              const Real mu = best_duals_[s.dual];
+              if (!(mu > Real(0))) continue;
+              best_duals_[s.row] += mu * s.w;
+              best_duals_[s.dual] = Real(0);
             }
           return true;
         }
@@ -916,16 +917,14 @@ namespace highs::bilevel
         std::vector<bool>  is_integer_;         // per UL column (declared)
         std::vector<Real>  lb_, ub_;           // UL column bounds
         std::unique_ptr<Highs> foll_;
-        /// per GLOBAL column: C1.d-dominated ub, opened to +inf in foll_ only
-        std::vector<char>  release_ub_;
-        Count              n_released_ = Count(0);
-        /// C1.d-dominated lb, as handed over: (mu_lb block position, LOCAL
-        /// witness LL row).  extract_duals shifts rather than releasing.
-        std::vector<std::pair<Index, Index>> lb_shift_;
-        /// the same, with the witness coefficient resolved off the row view
-        /// build_follower built the LP from (see there)
-        struct LbShift { Index pos; Index row; Real a; };
-        std::vector<LbShift> lb_shift_resolved_;
+        /// C1.d commits, as handed over (see DomShift).  extract_duals
+        /// aggregates the duals; the LP itself is left alone.
+        std::vector<DomShift> dom_shift_;
+        /// the same, validated and with the witness coefficient resolved off
+        /// the row view build_follower built the LP from: `w` = 1/|a|, the
+        /// per-unit weight the pinned multiplier moves onto lambda_row with.
+        struct Shift { Index dual; Index row; Real w; };
+        std::vector<Shift> dom_shift_resolved_;
         std::vector<ULRow> ul_rows_;
         std::vector<Real> ul_obj_;
 

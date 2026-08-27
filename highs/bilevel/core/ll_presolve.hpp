@@ -665,17 +665,18 @@ namespace highs::bilevel
       // (a witness is a singleton in y and the sign of its coefficient picks
       // the side, so one row can never serve both).
       //
-      // The consumer is HBS_GREEDY_DOMBOUND_RELEASE, which opens the dominated
-      // bound in greedy's PRIVATE follower LP so HiGHS cannot hand back the
-      // discarded representative.  Both sides need it for the same reason and
-      // the lb side needs it MORE: greedy assembles mu_lb from the same reduced
-      // costs (BilevelGreedy::extract_duals, max(0, rc)), and a follower
-      // variable sitting at its LOWER bound -- the common case -- is exactly
-      // when that multiplier is nonzero.  Measured: with the lb pins in and no
-      // lb release, sing326_0_100 has greedy's exact-optimum candidate rejected
-      // on a bound violation of 2.232e+04 and pays 14.1s -> 177.0s for it.
-      // PADM needs no analogue -- its 2nd block copies this model's dual
-      // column bounds wholesale.
+      // The consumer is HBS_GREEDY_DOMBOUND_SHIFT, which replays this same
+      // aggregation on the duals greedy read off its PRIVATE follower LP, so
+      // HiGHS cannot hand back a discarded representative.  Both sides need it
+      // for the same reason: greedy assembles mu_lb and mu_ub from the same
+      // reduced costs (BilevelGreedy::extract_duals, max(0, +-rc)), and a
+      // multiplier is nonzero exactly when its bound is tight.  The lb side
+      // needs it MORE, because a follower variable sitting at its LOWER bound
+      // is the common case.  Measured: with the lb pins in and no lb
+      // aggregation, sing326_0_100 has greedy's exact-optimum candidate
+      // rejected on a bound violation of 2.232e+04 and pays 14.1s -> 177.0s
+      // for it.  PADM needs no analogue -- its 2nd block copies this model's
+      // dual column bounds wholesale.
       // --------------------------------------------------------------------
       bool dominated_ub_pinned(Index var_idx) const
       {

@@ -237,55 +237,172 @@ but the mechanism is real.
 
 NOT covered: `cmflsp50-24-8-8_0_100`'s violation is a `[greedy-root]`
 candidate against a finite lambda ub (max 2829.8), i.e. the same bug class on
-the GREEDY side. `HBS_GREEDY_DOMBOUND_RELEASE` releases the C1.d dominated
-ubs in greedy's private follower LP but nothing tells it about the finite
-bounds. Open.
+the GREEDY side. `HBS_GREEDY_DOMBOUND_SHIFT` aggregates the C1.d dominated
+multipliers onto their witness lambdas but nothing tells greedy about the
+finite bounds. Open.
 
-## The greedy lb side: the dual SHIFT (2026-08-26) (from bilevel_greedy.hpp, build_follower / extract_duals)
+## C1.d in greedy: ONE dual aggregation, both sides (2026-08-27) (from bilevel_greedy.hpp, extract_duals)
 
-`HBS_GREEDY_DOMBOUND_RELEASE` used to cover the C1.d-dominated UPPER bounds
-only. C1.d also pins the multiplier of dominated LOWER bounds, and
-`extract_duals` reads `mu_lb` off the same reduced costs (`max(0, rc)`), so the
-lb side had the identical exposure -- and a bigger one, because a follower
-variable sitting at its lower bound is the COMMON case, which is exactly when
-that multiplier is nonzero.
+LL presolve rule C1.d is **dual-variable AGGREGATION**. A dominated follower
+bound and its witness row both constrain `y_j` from the same side, and because
+the witness row is a **singleton in `y`**, both of their duals live in exactly
+ONE stationarity row -- the same one. They are one degree of freedom there, so
+the KKT model aggregates them: it pins `mu := 0` and keeps `lambda_r` as the
+single representative.
 
-THE TWO SIDES ARE FIXED DIFFERENTLY, and the reason is measured.
+The direction is forced, not chosen. `mu > 0` requires the BOUND tight,
+`lambda_r > 0` requires the ROW tight, and domination gives bound-tight =>
+row-tight but not the converse. So mass can always be absorbed
+`mu -> lambda`, never reliably back.
 
-* **ub: open the bound.** `y_j <= +inf` in greedy's private LP makes the
-  discarded multiplier structurally unreachable. Nearly free, because `y_j` at
-  its UPPER bound is the rare case, so the optimal basis barely moves.
-* **lb: shift the dual.** `extract_duals` applies the proof's own step,
-  `lambda_r' = lambda_r - mu_lb_j/a`, `mu_lb_j := 0`, to what the LP returned.
-  The LP is untouched.
+Each consumer meets that aggregation wherever its own structure allows:
 
-Opening the lower bound is equally SOUND -- detection required `t_hi/a >= lb_j`
-on a witness row with `a < 0`, so every leader point in the box has
-`t(x)/a >= t_hi/a >= lb_j`, the row keeps `y_j >= lb_j` by itself, the optimal
-value is unchanged and the minimisation stays bounded. It was built and
-measured. It is what a variable SITS ON that makes it expensive: removing that
-bound moves the vertex the simplex lands on, and on the instances where greedy
-carries the solve that is a disaster --
+* **KKT model** -- owns the dual columns, so it aggregates at construction
+  (the pin). Nothing else to do.
+* **PADM** -- its 2nd block IS the dual model, so `HBS_PADM_DUAL_BOUNDS` adopts
+  the model's dual column bounds wholesale and it solves the AGGREGATED dual
+  from the start. Needs nothing side-specific (verified: 2497 of 2497 lb pins
+  adopted on `neos-934278_0_100`).
+* **greedy** -- solves a PRIMAL follower LP and reads duals off reduced costs,
+  so it solves the DISAGGREGATED dual and must be aggregated afterwards. That
+  is what `HBS_GREEDY_DOMBOUND_SHIFT` does, in `extract_duals`, in ONE loop
+  over both sides.
+
+### The single form is derived, not assumed
+
+With stationarity written `D^T lambda - mu_lb + mu_ub = d_l`, column `j`'s row
+receives, on the two sides,
+
+| side | before | aggregate to |
+|---|---|---|
+| lb | `a*lambda_r - mu_lb_j` | `lambda_r' = lambda_r - mu_lb_j/a` |
+| ub | `a*lambda_r + mu_ub_j` | `lambda_r' = lambda_r + mu_ub_j/a` |
+
+-- **opposite** signs, because `mu_lb` and `mu_ub` enter stationarity with
+opposite signs. The witness coefficients are opposite too: a `<=`-normalised
+row `a*y_j + C_r x <= rhs` bounds `y_j` from BELOW only when `a < 0` and from
+ABOVE only when `a > 0`, and that sign is what put the row on its side in the
+first place. The two flips cancel, and both sides come out as
+
+    lambda_r' = lambda_r + mu_j/|a| ,   mu_j := 0
+
+which is the single statement the loop implements. This is an identity, not an
+analogy -- and the resolve in `build_follower` **checks** each witness
+coefficient's sign against the block its dual index names, dropping a
+disagreement rather than aggregating it, so the unified loop cannot silently
+paper over a hand-over bug.
+
+WHY IT IS EXACT, not a tolerance-grade repair. Column `j`'s row is unchanged by
+construction, and a witness row is a SINGLETON in `y`, so no OTHER column's row
+moves. `mu_j >= 0` and `|a| > 0` make the shift `>= 0`, so
+`lambda_r' >= lambda_r >= 0`. Complementarity survives by the same collapse on
+each side: a strictly positive shift needs `mu_j > 0`, which pins `y_j` to the
+dominated bound, and feasibility of row `r` then closes the detection chain
+onto equality --
+
+    lb   y_j >= t(x)/a >= t_hi/a >= lb_j = y_j
+    ub   y_j <= t(x)/a <= t_hi/a <= ub_j = y_j
+
+-- both giving `a*y_j = t(x)`, i.e. row `r` TIGHT, so `lambda_r' > 0` is
+allowed on it. `mu_j = 0` makes the shift a no-op.
+
+THE ONE ASYMMETRY is room under the model's own `lambda` ub, and it is spent in
+`apply_dominated`, not here. A witness ub that is `+inf` or GLOBALLY valid needs
+no argument -- `lambda'` is itself a KKT dual, and such a bound holds at every
+KKT dual. A REPRESENTATIVE-valid one (the closed form `M_r = dl_j/a`) is
+admitted on the **ub** side behind `absorption_certified()`, which is exactly
+the predicate that `lambda_r + mu_ub_j/a <= M_r`; on the **lb** side that
+certificate's derivation yields the OPPOSITE inequality, so `apply_dominated`
+refuses representative-valid lb witnesses outright instead of reusing it. Every
+entry that reaches this loop therefore has room, by one route or the other.
+
+### What the ub side used to do, and why it stopped
+
+Until 2026-08-27 the ub side was `HBS_GREEDY_DOMBOUND_RELEASE`: open the
+dominated bound to `+inf` in greedy's private LP, which makes the discarded
+multiplier structurally unreachable. That is sound -- the witness row is in the
+LP and `solve_follower` fixes every leader column inside the box the
+certificate was proved over, so `y_j <= ub_j` still holds at every feasible
+point and the optimal VALUE is untouched.
+
+THE RELEASE AND THE AGGREGATION ARE NOT EQUIVALENT, and that is the whole
+reason to prefer one:
+
+* the release changes greedy's **LP** (the bound is gone), so the simplex can
+  land on a different vertex and greedy can return a different PRIMAL
+  candidate;
+* the aggregation leaves the LP untouched and changes only the duals it hands
+  back.
+
+The lb side never used the release, and the reason is a measurement, not a
+symmetry judgement. Opening the dominated LOWER bound is equally SOUND -- with
+`a < 0`, `t(x)/a >= t_hi/a >= lb_j` at every leader point in the box, so the
+row keeps `y_j >= lb_j` by itself and the minimisation stays bounded. It is
+what a variable SITS ON that makes it expensive: a follower variable normally
+sits at its lower bound, so removing it moves the vertex.
 
 | open the lb instead | before | after |
 |---|---|---|
 | `ex9_0_100` | 29.5s, greedy-root 81.0 accepted, 0 nodes | 62.9s, **greedy-root finds nothing in 30.7s**, 1 node |
 | `ex10_0_100` | 106.1s, 0 nodes | 177.3s, 1 node |
 
-The shift has no such exposure: same LP, same basis, same primal, only the dual
-vector moves -- and it moves onto exactly the representative the model kept.
+An upper bound on a follower column is usually PRESOLVE-DERIVED (the
+model-intrinsic ub is `+inf`), so releasing it restores the modeller's own
+formulation and `y_j` at its UPPER bound is the rare case -- which is why the
+ub release cost so much less than the lb one would have. But "less" is not
+"nothing", and the release was ALSO measured to be the coarser perturbation on
+the channel where both were available: on the `round-polish` channel below it
+re-rolled node counts the aggregation left identical to the do-nothing arm.
 
-WHY THE SHIFT IS EXACT, not a tolerance-grade repair. Column `j`'s row of
-`D^T lambda - mu_lb + mu_ub = d_l` receives `a*lambda_r - mu_lb_j` before and
-`a*lambda_r' = a*lambda_r - mu_lb_j` after; a witness row is a SINGLETON in `y`
-so no other column's row moves. `a < 0` on every lb witness row -- that sign is
-what put it on this side -- so the shift is `>= 0` and `lambda_r' >= 0`.
-Complementarity survives: a strictly positive shift needs `mu_lb_j > 0`, which
-forces `y_j = lb_j`, and feasibility then gives
-`y_j >= t(x)/a >= t_hi/a >= lb_j = y_j`, collapsing the chain and making row `r`
-TIGHT. And the model's own ub on that lambda column cannot be broken:
-`apply_dominated` commits an lb pin only when the witness ub is `+inf` or
-GLOBALLY valid, and a globally valid bound holds at every KKT dual.
+### MEASURED, when the ub side switched (2026-08-27)
+
+`atlanta-ip_0_100` is the case the ub side exists for, and the aggregation
+covers it exactly as the release did -- the duals are corrected BEFORE
+injection, so the user-solution repair LP never fires:
+
+| `atlanta-ip_0_100` | `usersol-repair` | repair LP iters | time | nodes | greedy-root |
+|---|---|---|---|---|---|
+| alignment OFF | 1 | 7581 | 11.01s | 0 | 81.2482 accepted |
+| ub RELEASE (old) | 0 | 0 | 10.96s | 0 | 81.2482 accepted |
+| ub AGGREGATION | 0 | 0 | 10.96s | 0 | 81.2482 accepted |
+
+(`HBS_LAMBDA_CLEANUP_STATS=1`, pinned binary + `.so`. The two OFF arms agree to
+the iteration, which is what shows the mechanism is the thing being measured.)
+
+122-instance check against `lb-shift-300` (`--jobs 3`, `-t 300`, same setting as
+the baseline; restricted to instances that RAN TO COMPLETION there, so
+wall-clock load cannot change the result) -- 92 ub-only, 9 both-sides, 11
+lb-only, 10 non-firing controls:
+
+* **0 objective disagreements**, worst relative deviation `1.2e-12`. 0 status
+  changes; all 122 Optimal in both arms.
+* **121 of 122 node counts IDENTICAL.** The one change is
+  `nursesched-sprint02_0_100`, 702 -> 378 nodes and 53.1s -> 40.9s -- i.e. an
+  improvement, on the one instance already documented as a lottery draw.
+* **0 of 122 greedy-root candidates changed** (objective or acceptance). This
+  is the prediction the framing makes and the reason to prefer the aggregation:
+  restoring the presolve-derived ub into greedy's LP did NOT move the vertex
+  the simplex lands on, on any instance where it fires.
+* Timing is flat and the residual is measurement noise, established by
+  components the change CANNOT touch. Geomean new/base of the solver's own
+  `Timing`: ub-only 1.011, both 1.045, lb-only 0.995, **controls 1.016** --
+  the controls, where C1.d never fires, move as much as the ub group. Medians
+  are 1.000 everywhere except the controls (1.011). The root-LP time ratio over
+  all 122 -- a component with no path to this change -- has geomean 1.004, p95
+  1.068 and max 1.333, which is the noise floor; the two largest ub-group
+  movers, `ex10_50_50` (+6.6s) and `ex9_50_50` (+2.6s), are +6.8% and +15.6%
+  ROOT LP at identical node counts, i.e. entirely inside it.
+
+Structural check of the unified loop on all 26 both-sides-fire instances
+(`HBS_GREEDY_DEBUG=1`): on the 19 where greedy is enabled, the armed count
+equals the committed pin count EXACTLY -- 43k entries in total across both dual
+blocks, `neos-4722843-widden_0_100` alone contributing 36955 (2743 lb + 34212
+ub) -- so the per-entry sign check never dropped anything. The derived
+invariant (`a < 0` on every lb witness, `a > 0` on every ub witness) holds
+universally in practice. The other 7 are `[greedy-root] disabled` by the
+UL-rows-containing-LL-variables gate, so greedy never runs there at all.
+
+### The lb side, when it landed (2026-08-26)
 
 MEASURED (`HBS_DETERMINISTIC=1`, sequential, pinned binary + `.so`, TL 300,
 `-r lp-lp -j 1`), the case this exists for:
@@ -295,7 +412,7 @@ MEASURED (`HBS_DETERMINISTIC=1`, sequential, pinned binary + `.so`, TL 300,
 | C1.d ub only | 7717674.8012 accepted | 12.14s | 0 |
 | \+ C1.d lb, nothing on the lb side | 7717674.8012 REJECTED (`bound = 2.232e+04`) | 151.11s | 15 |
 | \+ C1.d lb \+ lb release | 7717674.8012 accepted | 11.81s | 0 |
-| \+ C1.d lb \+ lb SHIFT | 7717674.8012 accepted | 12.10s | 0 |
+| \+ C1.d lb \+ lb aggregation | 7717674.8012 accepted | 12.10s | 0 |
 
 Greedy finds the EXACT optimum in all of them; the second row throws it away.
 `repairAtFixedPrimal` does run there and gets a stationarity residual of 0, but
@@ -303,15 +420,7 @@ the re-derived point misses the gate by `bound = 1.277e-06` / `row = 2.624e-06`
 -- just over `mip_feasibility_tolerance` -- so the rescue fails and the
 candidate is discarded. 2546 lb pins are involved on that instance.
 
-The shift is also the GENTLER perturbation of the two, measured on the
-`round-polish` channel above: it leaves the node count identical to the
-do-nothing arm wherever that arm was healthy -- `nursesched-sprint02_0_100` 702
-= 702, `ex9_0_100` 0 = 0, `ex10_0_100` 0 = 0 -- while the release re-rolled all
-three (2312, 1, 1). Zeroing a multiplier the model has no column for, and
-paying for it on a lambda the model does have, apparently does not flip which
-side the sigma decode picks; moving the vertex does.
-
-| | ub only | \+ lb, nothing | \+ lb \+ release | \+ lb \+ SHIFT |
+| | ub only | \+ lb, nothing | \+ lb \+ release | \+ lb \+ AGGREGATION |
 |---|---|---|---|---|
 | `sing326_0_100` | 12.14s / 0 | 151.11s / 15 | 11.79s / 0 | 12.10s / 0 |
 | `sing44_0_100` | 12.15s / 0 | 19.48s / 0 | 12.63s / 0 | 13.07s / 0 |
@@ -329,11 +438,9 @@ C1.d lb rule IMPROVES the search on this instance (303.77s TL -> 142.23s
 optimal); what it cost was the heuristic. Never read a `HBS_GREEDY=0` number on
 one arm as a statement about the other.
 
-PADM needs no analogue -- its wholesale dual-bound copy
-(`HBS_PADM_DUAL_BOUNDS`) already covers lb pins.
+### The second channel: greedy's duals are read even when its candidate is not injected
 
-STILL NOT A STRICT IMPROVEMENT, even as a shift, and the reason is structural:
-greedy's dual block is not only shipped as part of greedy's own candidate.
+Neither side is a strict improvement, and the reason is structural.
 `polish_candidate` re-assembles EVERY candidate into a KKT vector and hands it
 to `BilevelRounding::run`, whose sigma decode reads the DUAL entries to choose
 a side per complementarity pair. So changing which optimal dual greedy returns
@@ -349,11 +456,11 @@ to a lottery draw. Node counts for the SAME optimum, all deterministic:
 | | ub only | \+ lb, nothing | \+ lb \+ release |
 |---|---|---|---|
 | default | 126 | 702 | 2312 |
-| `HBS_GREEDY_DOMBOUND_RELEASE=0` | 126 | 378 | 378 |
+| C1.d greedy alignment OFF | 126 | 378 | 378 |
 | `HBS_GREEDY=0` | 2058 | 2812 | 2812 |
 
 Turning greedy OFF on the ub-only arm costs 126 -> 2058 nodes by itself: a
-bigger swing than anything C1.d's lb side or this change does. Read the
+bigger swing than anything C1.d's lb side or the aggregation does. Read the
 columns, not the rows -- and do not attribute a node-count change on this
 instance to any of these knobs. The bottom two rows being identical across the
 right-hand columns (`378`/`378`, `2812`/`2812`, to the node) is the check that
