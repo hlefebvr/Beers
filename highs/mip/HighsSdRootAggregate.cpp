@@ -249,9 +249,16 @@ HighsInt addSdRootAggregateCuts(HighsMipSolverData& mipdata) {
   // basis (z nonbasic at zero, block-row slacks basic -- a consistent basis,
   // so the solve is a dual-simplex cleanup, not a second cold root). ----
   const double t0 = mipsolver.timer_.read();
+  // HBS_SD_AGGREGATE_WARM (default 1): warm-start the aux LP from the root
+  // basis, presolve off -- the cheap path this mode exists for.  =0 solves
+  // it cold with its own presolve, reproducing mode 1's simplex trajectory:
+  // the dual CERTIFICATE depends on which optimal basis the simplex
+  // reaches (docs/sd_aggregation.md, aux-corner experiment), and the warm
+  // path reaches a different one (interKP: 1415-nnz row vs mode 1's 1297).
+  const bool warm = envFrac("HBS_SD_AGGREGATE_WARM", 1.0) != 0.0;
   Highs aux;
   aux.setOptionValue("output_flag", false);
-  aux.setOptionValue("presolve", kHighsOffString);
+  aux.setOptionValue("presolve", warm ? kHighsOffString : kHighsOnString);
   aux.setOptionValue("threads", 1);
   if (budget < kHighsInf) aux.setOptionValue("time_limit", budget);
   {
@@ -271,7 +278,7 @@ HighsInt addSdRootAggregateCuts(HighsMipSolverData& mipdata) {
     if (aux.addRow(r.lo, r.up, (HighsInt)r.index.size(), r.index.data(),
                    r.value.data()) != HighsStatus::kOk)
       return 0;
-  {
+  if (warm) {
     HighsBasis b = root_basis;
     b.col_status.resize(ncol0 + nl, HighsBasisStatus::kZero);
     b.row_status.resize(nrow0 + (HighsInt)block.size(),
@@ -336,6 +343,13 @@ HighsInt addSdRootAggregateCuts(HighsMipSolverData& mipdata) {
       have_agg_row = false;
     }
   }
+  // HBS_SD_AGGREGATE_PROTECT (default 1): exempt the pooled cuts from
+  // every aging path and force their re-entry when violated (see
+  // HighsCutPool::setProtected).  Without it the aux-LP row -- the bound
+  // carrier -- ages out on its first slack stretch and cannot come back
+  // through the density-biased separation score; measured 2-5x tree
+  // inflation on interKP/OR/2AP.  =0 restores the unprotected first shot.
+  const bool protect = envFrac("HBS_SD_AGGREGATE_PROTECT", 1.0) != 0.0;
   HighsInt pooled = 0;
   if (have_agg_row) {
     if (std::getenv("HBS_SD_ROOT_AGG_DEBUG")) {
@@ -346,10 +360,12 @@ HighsInt addSdRootAggregateCuts(HighsMipSolverData& mipdata) {
                   "(violation %.6g), %d nnz\n",
                   act, rhs, rhs - act, (int)inds.size());
     }
-    mipdata.getCutPool().addCut(mipsolver, inds.data(), vals.data(),
-                                (HighsInt)inds.size(), rhs, HighsCutSense::kGe,
-                                /*integral=*/false, /*propagate=*/true,
-                                /*extractCliques=*/false);
+    const HighsInt cut = mipdata.getCutPool().addCut(
+        mipsolver, inds.data(), vals.data(), (HighsInt)inds.size(), rhs,
+        HighsCutSense::kGe,
+        /*integral=*/false, /*propagate=*/true,
+        /*extractCliques=*/false);
+    if (protect) mipdata.getCutPool().setProtected(cut);
     ++pooled;
   }
 
@@ -382,11 +398,19 @@ HighsInt addSdRootAggregateCuts(HighsMipSolverData& mipdata) {
           cv.push_back(t.second);
         }
       if (ci.empty()) continue;
-      mipdata.getCutPool().addCut(mipsolver, ci.data(), cv.data(),
-                                  (HighsInt)ci.size(), crhs,
-                                  HighsCutSense::kGe, /*integral=*/false,
-                                  /*propagate=*/true,
-                                  /*extractCliques=*/false);
+      if (std::getenv("HBS_SD_ROOT_AGG_DEBUG")) {
+        std::printf("[sd-root-agg] debug: corner fam %d rhs %.12g nnz %d:",
+                    fam, crhs, (int)ci.size());
+        for (size_t k = 0; k < ci.size() && k < 12; ++k)
+          std::printf(" %d:%.12g", (int)ci[k], cv[k]);
+        std::printf("\n");
+      }
+      const HighsInt cut = mipdata.getCutPool().addCut(
+          mipsolver, ci.data(), cv.data(), (HighsInt)ci.size(), crhs,
+          HighsCutSense::kGe, /*integral=*/false,
+          /*propagate=*/true,
+          /*extractCliques=*/false);
+      if (protect) mipdata.getCutPool().setProtected(cut);
       ++corners;
       ++pooled;
     }
