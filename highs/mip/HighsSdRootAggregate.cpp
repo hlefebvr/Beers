@@ -107,16 +107,18 @@ double envFrac(const char* name, double dflt) {
 bool deriveSdRootAggregate(const HighsMipSolver& mipsolver, const HighsLp& base,
                            const HighsLp::HighsSdTemplate& tmpl,
                            const HighsBasis* warm_basis, SdAggDerivation& out) {
-  // Budget: a slice of the solve's own time limit -- unlike mode 1 this LP
-  // runs INSIDE the -t accounting.  Out of budget -> no rows (there is no
-  // block to "keep" on this path).
+  // No fractional cap: this LP IS the root-scale solve of this design (the
+  // root LP warm-starts off its basis), and the root LP is not capped
+  // either.  Mode 1's HBS_SD_AGGREGATE_LP_FRAC cap made sense there
+  // because its fallback kept the block (status quo); here a cap-out
+  // would waste the spent time AND lose all SD content.  Only the solve's
+  // own -t remaining time applies -- if the aux runs into it, the whole
+  // solve is out of time regardless.
   const double tl = mipsolver.options_mip_->time_limit;
   double budget = kHighsInf;
   if (tl < kHighsInf) {
-    const double remaining = tl - mipsolver.timer_.read();
-    if (remaining <= 0) return false;
-    budget = std::min(envFrac("HBS_SD_AGGREGATE_LP_FRAC", 0.01) * tl,
-                      remaining);
+    budget = tl - mipsolver.timer_.read();
+    if (budget <= 0) return false;
   }
 
   const HighsInt nrow0 = base.num_row_;
