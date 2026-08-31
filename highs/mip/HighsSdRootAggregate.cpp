@@ -20,27 +20,22 @@ namespace {
 
 // A block row in local storage:  for the lin_sd row  coeffs >= lo
 // (up = +inf), for a facet row  coeffs <= up  (lo = -inf).  Coefficients
-// are kept locally so the dual aggregation never queries the aux solver's
-// matrix back.
+// are kept locally so nothing ever queries a solver's matrix back.
 struct BlockRow {
   std::vector<HighsInt> index;
   std::vector<double> value;
   double lo = -kHighsInf;
   double up = kHighsInf;
-  // Facet metadata for the regime corners: family 1/2 = classic McCormick
-  // OE1/OE2, 3/4 = compl-substituted C1/C2 (same tags as the mode-1
-  // sd_facet_family_); -1 for lin_sd.  link = position in tmpl.links.
+  // Facet metadata: family 1/2 = classic McCormick OE1/OE2, 3/4 =
+  // compl-substituted C1/C2 (same tags as the mode-1 sd_facet_family_);
+  // -1 for lin_sd.  link = position in tmpl.links.
   int family = -1;
   HighsInt link = -1;
 };
 
-// The derived rows, base-model space (a'x >= rhs each), plus the aux
-// solve's byproducts the delivery wrappers need.
+// The presolve-end derivation: the assembled (unsolved) block and the
+// pure-family regime corners.  All corner rows read  a'x >= rhs.
 struct SdAggDerivation {
-  bool have_agg_row = false;
-  std::vector<HighsInt> agg_inds;
-  std::vector<double> agg_vals;
-  double agg_rhs = 0.0;
   struct Corner {
     int family;
     std::vector<HighsInt> inds;
@@ -48,13 +43,8 @@ struct SdAggDerivation {
     double rhs;
   };
   std::vector<Corner> corners;
-  // Aux optimal basis in the full aux space (ncol0+nl cols, nrow0+nblock
-  // rows); the rows wrapper restricts it to warm-start the root LP.
-  HighsBasis aux_basis;
-  HighsInt ncol0 = 0, nrow0 = 0, nl = 0, nblock = 0;
-  double aux_obj = 0.0;
-  long long iters = 0;
-  double secs = 0.0;
+  std::vector<BlockRow> block;
+  HighsInt ncol0 = 0, nrow0 = 0, nl = 0;
 };
 
 // Interval of a linear form over the current column boxes; +-inf-safe.
@@ -98,29 +88,86 @@ double envFrac(const char* name, double dflt) {
   return end && end != v ? x : dflt;
 }
 
-// Core derivation, shared by both delivery wrappers: rebuild the z-block
-// over `base`'s columns from the presolved-space template, solve the aux
-// LP (warm from `warm_basis` when given, else cold with its own presolve),
-// dual-aggregate the block rows into one row and assemble the pure-family
-// regime corners.  Returns false when nothing was derived (gate failures,
-// aux not optimal, budget).  All output rows read  a'x >= rhs.
-bool deriveSdRootAggregate(const HighsMipSolver& mipsolver, const HighsLp& base,
-                           const HighsLp::HighsSdTemplate& tmpl,
-                           const HighsBasis* warm_basis, SdAggDerivation& out) {
-  // No fractional cap: this LP IS the root-scale solve of this design (the
-  // root LP warm-starts off its basis), and the root LP is not capped
-  // either.  Mode 1's HBS_SD_AGGREGATE_LP_FRAC cap made sense there
-  // because its fallback kept the block (status quo); here a cap-out
-  // would waste the spent time AND lose all SD content.  Only the solve's
-  // own -t remaining time applies -- if the aux runs into it, the whole
-  // solve is out of time regardless.
-  const double tl = mipsolver.options_mip_->time_limit;
-  double budget = kHighsInf;
-  if (tl < kHighsInf) {
-    budget = tl - mipsolver.timer_.read();
-    if (budget <= 0) return false;
+// The closed-form vacuity gate at a point x of the base space: the block
+// admits x iff  base(x) + sum_p min_k OE_pk(x) >= lin_sd's lower bound --
+// then the block-augmented LP has the same optimum as the plain LP at x's
+// objective, the aggregation is provably vacuous, and no aux LP need ever
+// be solved.  Returns the margin (>= -tol: vacuous); `scale` returns the
+// activity scale for the caller's tolerance.
+double sdGateMargin(const std::vector<BlockRow>& block, HighsInt ncol0,
+                    HighsInt nl, const std::vector<double>& x,
+                    double& scale) {
+  double lin_act = 0.0, lin_lo = 0.0;
+  std::vector<double> min_oe(nl, kHighsInf);
+  for (const auto& r : block) {
+    if (r.link < 0) {
+      lin_lo = r.lo;
+      for (size_t k = 0; k < r.index.size(); ++k)
+        if (r.index[k] < ncol0) lin_act += r.value[k] * x[r.index[k]];
+      continue;
+    }
+    double oe = r.up;
+    for (size_t k = 0; k < r.index.size(); ++k)
+      if (r.index[k] < ncol0) oe -= r.value[k] * x[r.index[k]];
+    min_oe[r.link] = std::min(min_oe[r.link], oe);
   }
+  double gate_val = lin_act;
+  scale = std::max(1.0, std::abs(lin_act));
+  for (HighsInt p = 0; p < nl; ++p) {
+    if (min_oe[p] >= kHighsInf) return -kHighsInf;  // defensive
+    gate_val += min_oe[p];
+    scale = std::max(scale, std::abs(min_oe[p]));
+  }
+  return gate_val - lin_lo;
+}
 
+// Dual-aggregate the block rows (aux rows [nrow_base, ...)) into one
+// globally valid row over the base columns.  Every z is free and
+// zero-cost, so dual feasibility prices it out exactly; a residual z
+// coefficient kills the row.  Returns false on residual/inf-side/empty.
+bool sdAggregateBlock(const std::vector<BlockRow>& block, HighsInt ncol0,
+                      HighsInt nl, HighsInt nrow_base,
+                      const std::vector<double>& rdual,
+                      std::vector<HighsInt>& inds, std::vector<double>& vals,
+                      double& rhs) {
+  std::vector<double> agg(ncol0 + nl, 0.0);
+  rhs = 0.0;
+  for (size_t r = 0; r < block.size(); ++r) {
+    const double y = rdual[nrow_base + r];
+    if (std::abs(y) <= 1e-12) continue;
+    const double side = y > 0 ? block[r].lo : block[r].up;
+    if (std::abs(side) >= kHighsInf) return false;
+    rhs += y * side;
+    for (size_t k = 0; k < block[r].index.size(); ++k)
+      agg[block[r].index[k]] += y * block[r].value[k];
+  }
+  double scale = std::abs(rhs);
+  for (HighsInt c = 0; c < ncol0; ++c)
+    scale = std::max(scale, std::abs(agg[c]));
+  for (HighsInt c = ncol0; c < ncol0 + nl; ++c)
+    if (std::abs(agg[c]) > 1e-7 * std::max(1.0, scale)) {
+      std::printf("[sd-root-agg] z coefficients did not cancel (residual "
+                  "%g); no aggregated row\n",
+                  agg[c]);
+      return false;
+    }
+  inds.clear();
+  vals.clear();
+  for (HighsInt c = 0; c < ncol0; ++c)
+    if (std::abs(agg[c]) > 1e-11) {
+      inds.push_back(c);
+      vals.push_back(agg[c]);
+    }
+  return !inds.empty();
+}
+
+// Assemble the z-block and the regime corners from the presolved-space
+// template -- NO LP is solved here.  Returns false when the coverage gate
+// fails (a link without a classic facet leaves its z unbounded above and
+// makes lin_sd vacuous for EVERY link).
+bool deriveSdBlockAndCorners(const HighsLp& base,
+                             const HighsLp::HighsSdTemplate& tmpl,
+                             SdAggDerivation& out) {
   const HighsInt nrow0 = base.num_row_;
   const HighsInt ncol0 = base.num_col_;
   const HighsInt nl = (HighsInt)tmpl.links.size();
@@ -161,9 +208,7 @@ bool deriveSdRootAggregate(const HighsMipSolver& mipsolver, const HighsLp& base,
     }
   }
 
-  // ---- coverage gate (the mode-1 rule, post-presolve): one link without a
-  // classic facet leaves its z unbounded above and makes lin_sd vacuous for
-  // EVERY link -- an incomplete sum is not a valid inequality. ----
+  // ---- coverage gate (the mode-1 rule, post-presolve). ----
   for (HighsInt p = 0; p < nl; ++p) {
     const bool have1 = e_hi[p] < kHighsInf && u_lo[p] > -kHighsInf;
     const bool have2 = u_hi[p] < kHighsInf && e_lo[p] > -kHighsInf;
@@ -176,9 +221,8 @@ bool deriveSdRootAggregate(const HighsMipSolver& mipsolver, const HighsLp& base,
     }
   }
 
-  // ---- assemble the block rows in local storage.  z column of link p is
-  // aux column ncol0 + p. ----
-  std::vector<BlockRow> block;
+  // ---- assemble the block rows.  z column of link p is column ncol0+p. --
+  std::vector<BlockRow>& block = out.block;
   block.reserve(1 + 4 * nl);
   {
     // lin_sd:  base'w + sum_p z_p >= -base_const
@@ -265,110 +309,12 @@ bool deriveSdRootAggregate(const HighsMipSolver& mipsolver, const HighsLp& base,
       ++nfac[4];
     }
   }
-  out.nblock = (HighsInt)block.size();
-
-  // ---- aux LP: base copy + z columns + block rows.  Warm from the given
-  // basis (z nonbasic at zero, block-row slacks basic -- consistent, so the
-  // solve is a dual-simplex cleanup); cold with its own presolve otherwise
-  // (the rows path runs before any root LP exists). ----
-  const double t0 = mipsolver.timer_.read();
-  Highs aux;
-  aux.setOptionValue("output_flag", false);
-  aux.setOptionValue("presolve",
-                     warm_basis ? kHighsOffString : kHighsOnString);
-  aux.setOptionValue("threads", 1);
-  if (budget < kHighsInf) aux.setOptionValue("time_limit", budget);
-  {
-    HighsLp auxlp = base;
-    auxlp.integrality_.clear();
-    auxlp.bilevel_ = decltype(auxlp.bilevel_)();
-    if (aux.passModel(std::move(auxlp)) != HighsStatus::kOk) return false;
-  }
-  {
-    const std::vector<double> zeros(nl, 0.0);
-    std::vector<double> lbs(nl, -kHighsInf), ubs(nl, kHighsInf);
-    if (aux.addCols(nl, zeros.data(), lbs.data(), ubs.data(), 0, nullptr,
-                    nullptr, nullptr) != HighsStatus::kOk)
-      return false;
-  }
-  for (const BlockRow& r : block)
-    if (aux.addRow(r.lo, r.up, (HighsInt)r.index.size(), r.index.data(),
-                   r.value.data()) != HighsStatus::kOk)
-      return false;
-  if (warm_basis) {
-    HighsBasis b = *warm_basis;
-    b.col_status.resize(ncol0 + nl, HighsBasisStatus::kZero);
-    b.row_status.resize(nrow0 + (HighsInt)block.size(),
-                        HighsBasisStatus::kBasic);
-    aux.setBasis(b, "HighsSdRootAggregate");
-  }
-  if (aux.run() != HighsStatus::kOk ||
-      aux.getModelStatus() != HighsModelStatus::kOptimal) {
-    std::printf("[sd-root-agg] aux LP not optimal (%s); no rows\n",
-                aux.modelStatusToString(aux.getModelStatus()).c_str());
-    return false;
-  }
-  out.aux_basis = aux.getBasis();
-  out.aux_obj = aux.getInfo().objective_function_value;
-  out.iters = aux.getInfo().simplex_iteration_count;
-  out.secs = mipsolver.timer_.read() - t0;
-
-  // ---- dual aggregation of the BLOCK rows only (rows nrow0..): a
-  // nonnegative combination of valid rows, taking each row's bound on the
-  // side its multiplier sign makes valid.  Every z is free and zero-cost,
-  // so dual feasibility prices it out exactly; a residual z coefficient
-  // (free column, no box to charge it to) kills the row. ----
-  const std::vector<double>& rdual = aux.getSolution().row_dual;
-  std::vector<double> agg(ncol0 + nl, 0.0);
-  double rhs = 0.0;
-  bool sides_ok = true;
-  for (size_t r = 0; r < block.size(); ++r) {
-    const double y = rdual[nrow0 + r];
-    if (std::abs(y) <= 1e-12) continue;
-    const double side = y > 0 ? block[r].lo : block[r].up;
-    if (std::abs(side) >= kHighsInf) {
-      sides_ok = false;
-      break;
-    }
-    rhs += y * side;
-    for (size_t k = 0; k < block[r].index.size(); ++k)
-      agg[block[r].index[k]] += y * block[r].value[k];
-  }
-  out.have_agg_row = sides_ok;
-  if (out.have_agg_row) {
-    double scale = std::abs(rhs);
-    for (HighsInt c = 0; c < ncol0; ++c)
-      scale = std::max(scale, std::abs(agg[c]));
-    for (HighsInt c = ncol0; c < ncol0 + nl; ++c)
-      if (std::abs(agg[c]) > 1e-7 * std::max(1.0, scale)) {
-        std::printf("[sd-root-agg] z coefficients did not cancel (residual "
-                    "%g); no aux-LP row\n",
-                    agg[c]);
-        out.have_agg_row = false;
-        break;
-      }
-  }
-  if (out.have_agg_row) {
-    for (HighsInt c = 0; c < ncol0; ++c)
-      if (std::abs(agg[c]) > 1e-11) {
-        out.agg_inds.push_back(c);
-        out.agg_vals.push_back(agg[c]);
-      }
-    out.agg_rhs = rhs;
-    if (out.agg_inds.empty()) {
-      // Vacuous: no block row carries a dual, the block does not move the
-      // root LP.  The corners are pure box arithmetic and still go in.
-      std::printf("[sd-root-agg] vacuous (block does not move the root LP); "
-                  "no aux-LP row\n");
-      out.have_agg_row = false;
-    }
-  }
 
   // ---- regime corners (HBS_SD_AGGREGATE_CORNERS, default on): one PURE
   // row per facet family,  base + sum_p OE_{f,p} >= 0.  Substituting any
   // valid upper estimate for z_p keeps the row valid; a family missing on
   // even one link leaves that z unbounded and the row vacuous, so it is
-  // emitted only under full coverage.  They do NOT depend on the duals. ----
+  // emitted only under full coverage.  Pure box arithmetic, no duals. ----
   if (envFrac("HBS_SD_AGGREGATE_CORNERS", 1.0) != 0.0) {
     for (int fam = 1; fam <= 4; ++fam) {
       if (nfac[fam] != nl) continue;
@@ -423,29 +369,18 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   if (mipsolver.model_ != &mipdata.presolvedModel) return 0;
 
   SdAggDerivation d;
-  if (!deriveSdRootAggregate(mipsolver, mipdata.presolvedModel, tmpl,
-                             /*warm_basis=*/nullptr, d))
-    return 0;
-  // A successful derivation is final for this solve even if it produced
-  // nothing (vacuous, no corners): the cut path at the root would re-derive
-  // the same emptiness from marginally different bounds.
+  if (!deriveSdBlockAndCorners(mipdata.presolvedModel, tmpl, d)) return 0;
+  // A successful derivation is final for this solve.
   mipdata.sd_root_agg_rows_done = true;
 
-  // Debug harness: stash the rows and DON'T append -- the solve then runs
-  // clean (correct optimum), and cleanup evaluates every stashed row at the
-  // final presolved-space incumbent, printing true violations.
+  // Debug harness: stash the corners and DON'T append -- the solve runs
+  // clean, and cleanup evaluates every stashed row at the final
+  // presolved-space incumbent, printing true violations.
   if (envFrac("HBS_SD_ROOT_AGG_CHECK", 0.0) != 0.0) {
-    if (d.have_agg_row)
-      mipdata.sd_rows_check_.push_back(
-          {d.agg_inds, d.agg_vals, d.agg_rhs, "agg-row"});
     for (const auto& cr : d.corners)
       mipdata.sd_rows_check_.push_back(
           {cr.inds, cr.vals, cr.rhs,
            "corner-fam-" + std::to_string(cr.family)});
-    // Interval max-activity over the presolved box: a row with
-    // maxact < rhs is infeasible for the whole box -- with valid bounds
-    // that proves the ROW invalid; maxact >= rhs while propagation still
-    // derives a conflict points at the propagator instead.
     for (const auto& r : mipdata.sd_rows_check_) {
       double maxact = 0.0;
       bool inf_act = false;
@@ -472,181 +407,350 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     return 0;
   }
 
-  // Append as PERMANENT model rows through a Highs wrapper (setup-time
-  // only; keeps the HighsLp invariants without hand-editing the matrix).
-  const HighsInt nnew = (d.have_agg_row ? 1 : 0) + (HighsInt)d.corners.size();
-  if (nnew == 0) return 0;
-  {
-    const size_t pairs0 = mipdata.presolvedModel.bilevel_.pairs.size();
-    const size_t rpairs0 = mipdata.presolvedModel.bilevel_.row_pairs.size();
+  // HBS_SD_ROOT_GATE=1 (A/B arm): defer the gate to the root LP and
+  // deliver the aggregated row as a protected CUT (addSdRootAggregateCuts).
+  // Measured 1.65-3x tree inflation on interKP/OR vs rows delivery -- the
+  // model-row vs pool-cut residual -- so the default is the hybrid below.
+  const bool gate_at_root = envFrac("HBS_SD_ROOT_GATE", 0.0) != 0.0;
+
+  // ---- hybrid (default): plain-LP PROBE + gate at its optimum. ----
+  // Vacuity is by definition "the block cannot move the plain optimum",
+  // so the gate is exact at the probe point.  Vacuous (252/434 measured,
+  // including the heavy tail: opm2 167s, neos-933966 40+66s, tanglegram,
+  // vpphard) -> corners only, the aux is NEVER solved.  Violated -> the
+  // monolithic cold aux (its own presolve; measured strictly better than
+  // any warm/split variant on the heavy instances), uncapped except -t,
+  // and the aggregated row is delivered as a PERMANENT row.  The probe
+  // basis seeds nothing: every firstrootbasis seed measured 4-10x tree
+  // inflation family-wide on degenerate LPs.
+  bool have_agg_row = false;
+  std::vector<HighsInt> agg_inds;
+  std::vector<double> agg_vals;
+  double agg_rhs = 0.0;
+  if (!gate_at_root) {
+    const double t0 = mipsolver.timer_.read();
+    const double tl = mipsolver.options_mip_->time_limit;
+    Highs probe;
+    probe.setOptionValue("output_flag", false);
+    probe.setOptionValue("threads", 1);
+    if (tl < kHighsInf) {
+      const double remaining = tl - t0;
+      if (remaining <= 0) return 0;
+      probe.setOptionValue("time_limit", remaining);
+    }
+    HighsLp plainlp = mipdata.presolvedModel;
+    plainlp.integrality_.clear();
+    plainlp.bilevel_ = decltype(plainlp.bilevel_)();
+    bool gate_violated = false;
+    double margin = 0.0;
+    if (probe.passModel(plainlp) == HighsStatus::kOk &&
+        probe.run() == HighsStatus::kOk &&
+        probe.getModelStatus() == HighsModelStatus::kOptimal) {
+      double scale = 1.0;
+      margin = sdGateMargin(d.block, d.ncol0, d.nl,
+                            probe.getSolution().col_value, scale);
+      gate_violated = margin < -1e-6 * scale;
+      std::printf("[sd-root-agg] gate at plain optimum: margin %.6g -> %s "
+                  "(probe %.2fs/%lld iters)\n",
+                  margin, gate_violated ? "aux" : "VACUOUS, no aux",
+                  mipsolver.timer_.read() - t0,
+                  (long long)probe.getInfo().simplex_iteration_count);
+    } else {
+      std::printf("[sd-root-agg] plain probe not optimal (%s); corners "
+                  "only\n",
+                  probe.modelStatusToString(probe.getModelStatus()).c_str());
+    }
+    if (gate_violated) {
+      const double ta = mipsolver.timer_.read();
+      Highs aux;
+      aux.setOptionValue("output_flag", false);
+      aux.setOptionValue("presolve", kHighsOnString);
+      aux.setOptionValue("threads", 1);
+      if (tl < kHighsInf) {
+        const double remaining = tl - ta;
+        if (remaining <= 0) return 0;
+        aux.setOptionValue("time_limit", remaining);
+      }
+      // The plain probe model is reused as the aux base; z columns + block
+      // rows on top, solved cold with its own presolve.
+      bool aux_ok = true;
+      {
+        HighsLp auxlp = std::move(plainlp);
+        if (aux.passModel(std::move(auxlp)) != HighsStatus::kOk)
+          aux_ok = false;
+      }
+      if (aux_ok) {
+        const std::vector<double> zeros(d.nl, 0.0);
+        std::vector<double> lbs(d.nl, -kHighsInf), ubs(d.nl, kHighsInf);
+        aux_ok = aux.addCols(d.nl, zeros.data(), lbs.data(), ubs.data(), 0,
+                             nullptr, nullptr, nullptr) == HighsStatus::kOk;
+      }
+      if (aux_ok)
+        for (const BlockRow& r : d.block)
+          if (aux.addRow(r.lo, r.up, (HighsInt)r.index.size(),
+                         r.index.data(), r.value.data()) != HighsStatus::kOk) {
+            aux_ok = false;
+            break;
+          }
+      if (aux_ok && aux.run() == HighsStatus::kOk &&
+          aux.getModelStatus() == HighsModelStatus::kOptimal) {
+        have_agg_row = sdAggregateBlock(d.block, d.ncol0, d.nl, d.nrow0,
+                                        aux.getSolution().row_dual, agg_inds,
+                                        agg_vals, agg_rhs);
+        std::printf("[sd-root-agg] aux solved cold in %.2fs, %lld simplex "
+                    "iterations, aux LP %.6g; %s\n",
+                    mipsolver.timer_.read() - ta,
+                    (long long)aux.getInfo().simplex_iteration_count,
+                    aux.getInfo().objective_function_value,
+                    have_agg_row ? "aggregated row derived"
+                                 : "no aggregated row");
+      } else {
+        std::printf("[sd-root-agg] aux LP not optimal (%s); corners only\n",
+                    aux.modelStatusToString(aux.getModelStatus()).c_str());
+      }
+    }
+  }
+
+  // Append the derived rows as PERMANENT model rows through a Highs
+  // wrapper (setup-time only; keeps the HighsLp invariants without
+  // hand-editing the matrix).
+  HighsInt nnew = (have_agg_row ? 1 : 0) + (HighsInt)d.corners.size();
+  if (nnew > 0) {
     Highs h;
     h.setOptionValue("output_flag", false);
     if (h.passModel(std::move(mipdata.presolvedModel)) != HighsStatus::kOk)
       return 0;
-    if (d.have_agg_row)
-      h.addRow(d.agg_rhs, kHighsInf, (HighsInt)d.agg_inds.size(),
-               d.agg_inds.data(), d.agg_vals.data());
+    if (have_agg_row)
+      h.addRow(agg_rhs, kHighsInf, (HighsInt)agg_inds.size(),
+               agg_inds.data(), agg_vals.data());
     // HBS_SD_ROOT_AGG_ONLY_FAM: 0 (default) all families; 12 = classic
-    // McCormick corners only (drop the compl-substituted 3/4); f = that
-    // family alone (isolation).
+    // McCormick corners only; f = that family alone (isolation).
     const int only_fam = (int)envFrac("HBS_SD_ROOT_AGG_ONLY_FAM", 0.0);
+    HighsInt appended_corners = 0;
     for (const auto& cr : d.corners) {
       if (only_fam == 12 && cr.family > 2) continue;
       if (only_fam != 0 && only_fam != 12 && cr.family != only_fam) continue;
       h.addRow(cr.rhs, kHighsInf, (HighsInt)cr.inds.size(), cr.inds.data(),
                cr.vals.data());
+      ++appended_corners;
     }
+    nnew = (have_agg_row ? 1 : 0) + appended_corners;
     mipdata.presolvedModel = h.getLp();
     // The domain, row-wise matrix and propagation coefficients were built
     // INSIDE presolve (HPresolve calls setupDomainPropagation before this
     // hook runs), sized for the row count WITHOUT these rows; runSetup
     // rebuilds the transpose but NOT the domain's per-row state, and the
-    // mismatch produced garbage activities (a fabricated x <= -9.5e-4 from
-    // a row with 1.9e5 slack, proving false infeasibility on OR5x250).
-    // Rebuild the whole propagation state over the extended model.
+    // mismatch fabricates propagation deductions (measured: a false
+    // Infeasible on OR5x250).  Rebuild the whole propagation state.
     mipdata.setupDomainPropagation();
-    if (std::getenv("HBS_SD_ROOT_AGG_DEBUG")) {
-      // Read the appended rows back from the model and print them for a
-      // direct diff against the derivation.
-      const HighsLp& m = mipdata.presolvedModel;
-      std::vector<std::map<HighsInt, double>> back(m.num_row_ - d.nrow0);
-      for (HighsInt c = 0; c < m.num_col_; ++c)
-        for (HighsInt k = m.a_matrix_.start_[c]; k < m.a_matrix_.start_[c + 1];
-             ++k)
-          if (m.a_matrix_.index_[k] >= d.nrow0)
-            back[m.a_matrix_.index_[k] - d.nrow0][c] = m.a_matrix_.value_[k];
-      for (size_t r = 0; r < back.size(); ++r) {
-        std::printf("[sd-root-agg] debug: model row %d lo %.12g nnz %d:",
-                    (int)(d.nrow0 + r), m.row_lower_[d.nrow0 + r],
-                    (int)back[r].size());
-        int cnt = 0;
-        for (const auto& t : back[r]) {
-          if (++cnt > 6) break;
-          std::printf(" %d:%.12g", (int)t.first, t.second);
-        }
-        std::printf("\n");
-      }
-    }
-    if (std::getenv("HBS_SD_ROOT_AGG_DEBUG")) {
-      std::printf("[sd-root-agg] debug: round trip pairs %zu -> %zu, "
-                  "row_pairs %zu -> %zu, rows %d, integrality %zu\n",
-                  pairs0, mipdata.presolvedModel.bilevel_.pairs.size(),
-                  rpairs0, mipdata.presolvedModel.bilevel_.row_pairs.size(),
-                  (int)mipdata.presolvedModel.num_row_,
-                  mipdata.presolvedModel.integrality_.size());
-      Highs chk;
-      chk.setOptionValue("output_flag", false);
-      HighsLp chklp = mipdata.presolvedModel;
-      chklp.integrality_.clear();
-      chklp.bilevel_ = decltype(chklp.bilevel_)();
-      chk.passModel(std::move(chklp));
-      chk.run();
-      std::printf("[sd-root-agg] debug: appended-model LP relaxation: %s "
-                  "obj %.6g\n",
-                  chk.modelStatusToString(chk.getModelStatus()).c_str(),
-                  chk.getInfo().objective_function_value);
-    }
   }
 
-  // Root LP warm start from the restricted aux basis -- DEFAULT OFF
-  // (HBS_SD_AGGREGATE_SEED_BASIS=1 re-enables).  Measured on sdagg-root-300:
-  // the seed buys nothing where the aggregation bites (interKP-500 10.79s
-  // seeded vs 10.71s cold) because the root LP is cheap next to the tree,
-  // and on the degenerate xu family it steers the root to a bad vertex the
-  // whole tree inherits (xuLarge900-9: 149s/961 nodes seeded vs 14s/53
-  // cold; five xuLarge instances regressed 18-144s, one to timeout).
-  if (envFrac("HBS_SD_AGGREGATE_SEED_BASIS", 0.0) != 0.0) {
-    HighsBasis& frb = mipdata.firstrootbasis;
-    frb.col_status.assign(d.aux_basis.col_status.begin(),
-                          d.aux_basis.col_status.begin() + d.ncol0);
-    frb.row_status.assign(d.aux_basis.row_status.begin(),
-                          d.aux_basis.row_status.begin() + d.nrow0);
-    if (d.have_agg_row) frb.row_status.push_back(HighsBasisStatus::kLower);
-    for (size_t k = 0; k < d.corners.size(); ++k)
-      frb.row_status.push_back(HighsBasisStatus::kBasic);
-    frb.valid = true;
-    frb.alien = true;
-    frb.useful = true;
+  if (gate_at_root) {
+    // Arm the root gate: the block is stashed unsolved.
+    mipdata.sd_gate_.armed = true;
+    mipdata.sd_gate_.done = false;
+    mipdata.sd_gate_.ncol0 = d.ncol0;
+    mipdata.sd_gate_.nl = d.nl;
+    mipdata.sd_gate_.block.clear();
+    mipdata.sd_gate_.block.reserve(d.block.size());
+    for (BlockRow& r : d.block) {
+      HighsMipSolverData::SdRootAggGate::Row gr;
+      gr.index = std::move(r.index);
+      gr.value = std::move(r.value);
+      gr.lo = r.lo;
+      gr.up = r.up;
+      gr.link = r.link;
+      mipdata.sd_gate_.block.push_back(std::move(gr));
+    }
   }
 
   std::printf(
       "[sd-root-agg] %d link(s), %d facet(s): appended %d PERMANENT row(s) "
-      "(%s aux-LP row, %d corner(s)) in %.2fs, %lld simplex iterations; aux "
-      "LP %.6g\n",
-      (int)d.nl, (int)(d.nblock - 1), (int)nnew, d.have_agg_row ? "1" : "no",
-      (int)d.corners.size(), d.secs, d.iters, d.aux_obj);
+      "(%s aux-LP row, %d corner(s))%s\n",
+      (int)d.nl, (int)(d.block.size() - 1), (int)nnew,
+      have_agg_row ? "1" : "no", (int)d.corners.size(),
+      gate_at_root ? ", root gate armed" : "");
   return nnew;
 }
 
 HighsInt addSdRootAggregateCuts(HighsMipSolverData& mipdata) {
   const HighsMipSolver& mipsolver = mipdata.mipsolver;
   if (mipsolver.submip) return 0;
-  // The rows path already delivered (or definitively failed to derive) at
-  // presolve time; never double-deliver.
-  if (mipdata.sd_root_agg_rows_done) return 0;
-  const HighsLp::HighsSdTemplate& tmpl = mipsolver.model_->bilevel_.sd_template;
-  if (!tmpl.aggregate_root || tmpl.links.empty()) return 0;
+  HighsMipSolverData::SdRootAggGate& gate = mipdata.sd_gate_;
+  if (!gate.armed || gate.done) return 0;
 
   HighsLpRelaxation& lp = mipdata.getLp();
   const HighsLp& rlp = lp.getLp();
-  const HighsBasis root_basis = lp.getLpSolver().getBasis();
-  if (!root_basis.valid ||
-      (HighsInt)root_basis.col_status.size() != rlp.num_col_ ||
-      (HighsInt)root_basis.row_status.size() != rlp.num_row_)
+  // Restart or dimension drift disarms the gate: the stash is bound to the
+  // presolved space it was built in.
+  if (rlp.num_col_ != gate.ncol0) {
+    gate.armed = false;
     return 0;
+  }
+  const std::vector<double>& x = lp.getSolution().col_value;
+  if ((HighsInt)x.size() < gate.ncol0) return 0;
 
-  // HBS_SD_AGGREGATE_WARM (default 1): warm-start the aux LP from the root
-  // basis, presolve off -- the cheap path.  =0 solves it cold with its own
-  // presolve (certificate-identity experiment: the dual certificate depends
-  // on which optimal basis the simplex reaches; interKP measured 1415-nnz
-  // warm vs 1197-nnz cold vs mode 1's 1297 -- same tree size for all).
-  const bool warm = envFrac("HBS_SD_AGGREGATE_WARM", 1.0) != 0.0;
-  SdAggDerivation d;
-  if (!deriveSdRootAggregate(mipsolver, rlp, tmpl,
-                             warm ? &root_basis : nullptr, d))
-    return 0;
-
-  // HBS_SD_AGGREGATE_PROTECT (default 1): exempt the pooled cuts from
-  // every aging path and force their re-entry when violated (see
-  // HighsCutPool::setProtected).  Without it the aux-LP row -- the bound
-  // carrier -- ages out on its first slack stretch and cannot come back
-  // through the density-biased separation score; measured 2-5x tree
-  // inflation on interKP/OR/2AP.  =0 restores the unprotected first shot.
-  const bool protect = envFrac("HBS_SD_AGGREGATE_PROTECT", 1.0) != 0.0;
-  HighsInt pooled = 0;
-  if (d.have_agg_row) {
-    if (std::getenv("HBS_SD_ROOT_AGG_DEBUG")) {
-      const std::vector<double>& x = lp.getSolution().col_value;
-      double act = 0.0;
-      for (size_t k = 0; k < d.agg_inds.size(); ++k)
-        act += d.agg_vals[k] * x[d.agg_inds[k]];
-      std::printf("[sd-root-agg] debug: agg row activity %.6g vs rhs %.6g "
-                  "(violation %.6g), %d nnz\n",
-                  act, d.agg_rhs, d.agg_rhs - act, (int)d.agg_inds.size());
+  // ---- the vacuity gate, closed form at the root optimum v*: the block
+  // admits v* iff  base(v*) + sum_p min_k OE_pk(v*) >= lin_sd's lower
+  // bound -- then the aux optimum EQUALS the root optimum, the
+  // aggregation is provably vacuous, and no LP is ever solved for it. ----
+  double lin_act = 0.0, lin_lo = 0.0;
+  std::vector<double> min_oe(gate.nl, kHighsInf);
+  double act_scale = 1.0;
+  for (const auto& r : gate.block) {
+    if (r.link < 0) {
+      lin_lo = r.lo;
+      for (size_t k = 0; k < r.index.size(); ++k)
+        if (r.index[k] < gate.ncol0) lin_act += r.value[k] * x[r.index[k]];
+      continue;
     }
-    const HighsInt cut = mipdata.getCutPool().addCut(
-        mipsolver, d.agg_inds.data(), d.agg_vals.data(),
-        (HighsInt)d.agg_inds.size(), d.agg_rhs, HighsCutSense::kGe,
-        /*integral=*/false, /*propagate=*/true,
-        /*extractCliques=*/false);
-    if (protect) mipdata.getCutPool().setProtected(cut);
-    ++pooled;
+    double oe = r.up;
+    for (size_t k = 0; k < r.index.size(); ++k)
+      if (r.index[k] < gate.ncol0) oe -= r.value[k] * x[r.index[k]];
+    min_oe[r.link] = std::min(min_oe[r.link], oe);
   }
-  for (auto& cr : d.corners) {
-    const HighsInt cut = mipdata.getCutPool().addCut(
-        mipsolver, cr.inds.data(), cr.vals.data(), (HighsInt)cr.inds.size(),
-        cr.rhs, HighsCutSense::kGe, /*integral=*/false,
-        /*propagate=*/true,
-        /*extractCliques=*/false);
-    if (protect) mipdata.getCutPool().setProtected(cut);
-    ++pooled;
+  double gate_val = lin_act;
+  for (HighsInt p = 0; p < gate.nl; ++p) {
+    if (min_oe[p] >= kHighsInf) {
+      gate.done = true;  // defensive; coverage gate should prevent this
+      return 0;
+    }
+    gate_val += min_oe[p];
+    act_scale = std::max(act_scale, std::abs(min_oe[p]));
   }
+  act_scale = std::max(act_scale, std::abs(lin_act));
+  const double tol = 1e-6 * act_scale;
+  const double margin = gate_val - lin_lo;
+  if (margin >= -tol) {
+    std::printf("[sd-root-agg] gate: block admits the root optimum (margin "
+                "%.6g); aggregation provably vacuous, no aux solved\n",
+                margin);
+    gate.done = true;
+    return 0;
+  }
+
+  // ---- gate violated: the block will move the root bound.  Solve the aux
+  // NOW, warm from the root basis (HBS_SD_AGGREGATE_WARM=0: cold with its
+  // own presolve instead), uncapped except by -t. ----
+  const double t0 = mipsolver.timer_.read();
+  const double tl = mipsolver.options_mip_->time_limit;
+  const bool warm = envFrac("HBS_SD_AGGREGATE_WARM", 1.0) != 0.0;
+  const HighsBasis root_basis = lp.getLpSolver().getBasis();
+  const bool basis_ok = warm && root_basis.valid &&
+                        (HighsInt)root_basis.col_status.size() == rlp.num_col_ &&
+                        (HighsInt)root_basis.row_status.size() == rlp.num_row_;
+  Highs aux;
+  aux.setOptionValue("output_flag", false);
+  aux.setOptionValue("presolve", basis_ok ? kHighsOffString : kHighsOnString);
+  aux.setOptionValue("threads", 1);
+  if (tl < kHighsInf) {
+    const double remaining = tl - t0;
+    if (remaining <= 0) {
+      gate.done = true;
+      return 0;
+    }
+    aux.setOptionValue("time_limit", remaining);
+  }
+  {
+    HighsLp auxlp = rlp;
+    auxlp.integrality_.clear();
+    auxlp.bilevel_ = decltype(auxlp.bilevel_)();
+    if (aux.passModel(std::move(auxlp)) != HighsStatus::kOk) return 0;
+  }
+  {
+    const std::vector<double> zeros(gate.nl, 0.0);
+    std::vector<double> lbs(gate.nl, -kHighsInf), ubs(gate.nl, kHighsInf);
+    if (aux.addCols(gate.nl, zeros.data(), lbs.data(), ubs.data(), 0, nullptr,
+                    nullptr, nullptr) != HighsStatus::kOk)
+      return 0;
+  }
+  for (const auto& r : gate.block)
+    if (aux.addRow(r.lo, r.up, (HighsInt)r.index.size(), r.index.data(),
+                   r.value.data()) != HighsStatus::kOk)
+      return 0;
+  if (basis_ok) {
+    HighsBasis b = root_basis;
+    b.col_status.resize(gate.ncol0 + gate.nl, HighsBasisStatus::kZero);
+    b.row_status.resize(rlp.num_row_ + (HighsInt)gate.block.size(),
+                        HighsBasisStatus::kBasic);
+    aux.setBasis(b, "HighsSdRootAggregate");
+  }
+  gate.done = true;
+  if (aux.run() != HighsStatus::kOk ||
+      aux.getModelStatus() != HighsModelStatus::kOptimal) {
+    std::printf("[sd-root-agg] aux LP not optimal (%s); no aggregated cut\n",
+                aux.modelStatusToString(aux.getModelStatus()).c_str());
+    return 0;
+  }
+
+  // ---- dual aggregation of the BLOCK rows only: a nonnegative
+  // combination of valid rows, taking each row's bound on the side its
+  // multiplier sign makes valid.  Every z is free and zero-cost, so dual
+  // feasibility prices it out exactly; a residual z coefficient (free
+  // column, no box to charge it to) kills the row. ----
+  const HighsInt nrow_lp = rlp.num_row_;
+  const std::vector<double>& rdual = aux.getSolution().row_dual;
+  std::vector<double> agg(gate.ncol0 + gate.nl, 0.0);
+  double rhs = 0.0;
+  for (size_t r = 0; r < gate.block.size(); ++r) {
+    const double y = rdual[nrow_lp + r];
+    if (std::abs(y) <= 1e-12) continue;
+    const double side = y > 0 ? gate.block[r].lo : gate.block[r].up;
+    if (std::abs(side) >= kHighsInf) return 0;
+    rhs += y * side;
+    for (size_t k = 0; k < gate.block[r].index.size(); ++k)
+      agg[gate.block[r].index[k]] += y * gate.block[r].value[k];
+  }
+  double scale = std::abs(rhs);
+  for (HighsInt c = 0; c < gate.ncol0; ++c)
+    scale = std::max(scale, std::abs(agg[c]));
+  for (HighsInt c = gate.ncol0; c < gate.ncol0 + gate.nl; ++c)
+    if (std::abs(agg[c]) > 1e-7 * std::max(1.0, scale)) {
+      std::printf("[sd-root-agg] z coefficients did not cancel (residual "
+                  "%g); no aggregated cut\n",
+                  agg[c]);
+      return 0;
+    }
+  std::vector<HighsInt> inds;
+  std::vector<double> vals;
+  for (HighsInt c = 0; c < gate.ncol0; ++c)
+    if (std::abs(agg[c]) > 1e-11) {
+      inds.push_back(c);
+      vals.push_back(agg[c]);
+    }
+  if (inds.empty()) {
+    // Should not happen behind a violated gate; harmless if it does.
+    std::printf("[sd-root-agg] vacuous despite violated gate (numerics); "
+                "no aggregated cut\n");
+    return 0;
+  }
+
+  if (std::getenv("HBS_SD_ROOT_AGG_DEBUG")) {
+    double act = 0.0;
+    for (size_t k = 0; k < inds.size(); ++k) act += vals[k] * x[inds[k]];
+    std::printf("[sd-root-agg] debug: agg row activity %.6g vs rhs %.6g "
+                "(violation %.6g), %d nnz\n",
+                act, rhs, rhs - act, (int)inds.size());
+  }
+
+  // Deliver as a PROTECTED cut (see HighsCutPool::setProtected): exempt
+  // from every aging path and force-selected when violated, since the
+  // per-nonzero efficacy score and the parallelism filter structurally
+  // discard dense bound carriers.  HBS_SD_AGGREGATE_PROTECT=0 opts out.
+  const HighsInt cut = mipdata.getCutPool().addCut(
+      mipsolver, inds.data(), vals.data(), (HighsInt)inds.size(), rhs,
+      HighsCutSense::kGe,
+      /*integral=*/false, /*propagate=*/true,
+      /*extractCliques=*/false);
+  if (envFrac("HBS_SD_AGGREGATE_PROTECT", 1.0) != 0.0)
+    mipdata.getCutPool().setProtected(cut);
 
   std::printf(
-      "[sd-root-agg] %d link(s), %d facet(s): pooled %d cut(s) (%s aux-LP "
-      "row, %d corner(s)) in %.2fs, %lld simplex iterations; root LP %.6g -> "
-      "aux LP %.6g\n",
-      (int)d.nl, (int)(d.nblock - 1), (int)pooled, d.have_agg_row ? "1" : "no",
-      (int)d.corners.size(), d.secs, d.iters, lp.getObjective(), d.aux_obj);
-  return pooled;
+      "[sd-root-agg] gate violated (margin %.6g): aux solved %s in %.2fs, "
+      "%lld simplex iterations, aux LP %.6g; pooled 1 protected aggregated "
+      "cut (%d nnz)\n",
+      margin, basis_ok ? "warm" : "cold", mipsolver.timer_.read() - t0,
+      (long long)aux.getInfo().simplex_iteration_count,
+      aux.getInfo().objective_function_value, (int)inds.size());
+  return 1;
 }

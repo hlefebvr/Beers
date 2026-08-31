@@ -30,30 +30,29 @@
 
 struct HighsMipSolverData;
 
-/// Derive and pool the root SD aggregation cuts.  Self-gates: no-op unless
-/// the solving model carries an aggregate_root SD template, the solver is
-/// not a submip, and the root LP basis is valid.  Safe to call once per
-/// root pass (evaluateRootNode), including after restarts -- the template
-/// is recomposed by restart presolve and the pool dedups repeated cuts.
-///
-/// Returns the number of cuts pooled.  The CALLER must then flush them
-/// into the root LP (the separateLpCutsAfterRestart + addCuts + resolve
-/// pattern): the pool's own separation scores efficacy per nonzero and
-/// filters parallel cuts, which discards exactly the dense bound-carrying
-/// aggregate this routine exists to produce.
+/// ROOT-GATE stage: called in evaluateRootNode after the root LP solve.
+/// Evaluates the closed-form vacuity gate at the root optimum v* --
+/// base(v*) + sum_p min_k OE_pk(v*) >= lin_sd's bound proves the block
+/// cannot move this root LP (252/434 measured) and no LP is ever solved
+/// for it.  Only on a violated gate is the aux (root LP + stashed block)
+/// solved, warm from the root basis -- the sound direction: the block
+/// face flows away from the tree, never into it -- and the dual-
+/// aggregated row pooled as a PROTECTED cut.  Returns the number of cuts
+/// pooled; the CALLER must then flush them into the root LP (the
+/// separateLpCutsAfterRestart + addCuts + resolve pattern): the pool's
+/// own separation scores efficacy per nonzero and filters parallel cuts,
+/// which discards exactly this dense bound carrier.
 HighsInt addSdRootAggregateCuts(HighsMipSolverData& mipdata);
 
-/// Permanent-row delivery (HBS_SD_AGGREGATE_ROWS, default 1): derive at
-/// the END OF PRESOLVE -- aux LP solved cold on the presolved model, before
-/// any MIP structure exists -- and append the aggregated row + corners to
-/// presolvedModel as ordinary model rows.  Motivation: with pool-cut
-/// delivery the trees stay 1.8-2.3x inflated even with content identical
-/// to mode 1's rows and aging fully disabled; only the model-row vs cut
-/// treatment in the tree differs.  Also seeds firstrootbasis (alien) from
-/// the aux optimal basis so the first root LP is a warm cleanup -- the
-/// root-scale LP is paid ONCE, in the aux solve.  Sets
-/// sd_root_agg_rows_done, which addSdRootAggregateCuts respects.  Returns
-/// the number of rows appended.
+/// PRESOLVE-END stage (HBS_SD_AGGREGATE_ROWS, default 1): assemble the
+/// z-block from the mapped template -- NO LP is solved -- append the
+/// pure-family regime corners to presolvedModel as permanent model rows
+/// (pool-cut delivery measured 1.8-2.3x tree inflation for corners), and
+/// arm the root gate with the unsolved block (sd_gate_).  Nothing seeds
+/// any basis: every externally-set firstrootbasis measured 4-10x tree
+/// inflation family-wide on degenerate LPs (xuLarge), plain-LP vertex
+/// included -- the root's own presolve+crash is the vertex selector.
+/// Returns the number of corner rows appended.
 HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata);
 
 #endif
