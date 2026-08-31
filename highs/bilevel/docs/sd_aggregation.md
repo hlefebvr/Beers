@@ -1,0 +1,152 @@
+# Replacing the static SD block by its dual-aggregated rows
+
+The `-R` block (`lin_sd` + one FREE zero-cost `z_p` per link + 2·m_C
+overestimator rows) is a net win on the curated set but harmful on 20 of the
+270 instances where it builds, and a net drag outside the 59 it helps.
+Mechanism, measured previously: `lin_sd` is one aggregated row over free
+zero-cost columns, so the LP optimum is a face the simplex wanders, branching
+scores become pivot noise, and an 80%-dense row rides in every node LP.
+
+This builds the block, extracts what it PROVES into a handful of ordinary rows
+over the original KKT columns, and deletes it. No `z` column reaches the MIP.
+
+## The rows
+
+Write the block as `base(v) + Σ_p z_p ≥ 0` with `z_p ≤ OE_{p,k}(v)` for each
+facet `k` of link `p`. Substituting any valid upper estimate of `z_p` for
+`z_p` weakens the row and keeps it valid, so **every per-link facet selection
+gives a valid row**. The projection is the intersection of all `2^m` of them;
+we ship a handful.
+
+1. **Dual-optimal row.** Solve the plain LP relaxation once with the block in
+   place. Each `z_p` is free and zero-cost, so LP dual feasibility prices it
+   out exactly — `y0 = Σ_k μ_pk` *per link* — the `z` terms of the dual
+   aggregate cancel identically, and what remains is
+   `base(v) + Σ_p Σ_k α_pk·g_pk(v) ≥ 0` with `α_pk = μ_pk/y0` convex per link.
+   It reproduces the block's root LP bound EXACTLY.
+2. **Regime corners**, `base(v) + Σ_p OE_f,p(v) ≥ 0`, one per facet family
+   `f` (first/second McCormick, and the two complementarity-substituted C1/C2).
+   Pure box arithmetic, no LP. A family is used only when EVERY link has a
+   facet of it — one missing link leaves that `z` unbounded above and the row
+   vacuous (the coverage-gate rule).
+
+The corners do NOT depend on the duals, so they are emitted even when the
+aggregation is vacuous (no block row carries a dual). That case is 137 of the
+270, and emitting them there is worth 2AP going 1.55 → 0.94.
+
+## Why the corners are needed, and why these
+
+Ablating the block's facet families on interKP, where it wins biggest:
+
+| interKP-500-100-3-1 | time | nodes | root LP |
+|---|---|---|---|
+| full block | 4.08 | 178 | 2769.87 |
+| first McCormick only (`-F`) | 300 (TL) | 253013 | **0** |
+| no complementarity overestimators | 4.13 | 178 | 2769.87 |
+
+The families do DIFFERENT jobs. **OE2 carries the root level** — drop it and
+the root LP falls to 0. It needs a finite `λ_ub`, which is why the block pays
+on interKP/OR/KNP/interdiction/weish and not on general/2AP/xu/normalClique/
+plusBCP, where zero second overestimators are built. **OE1 carries the
+collapse**: with `λ_lo = 0` it reads `z_p ≤ Cix_max·λ_p`, so branching `λ_p` to
+0 forces `z_p ≤ 0` and the bound rises.
+
+The block holds both per link and the LP takes the min, so it **switches regime
+per link for free** as branching drives each `λ` down. A single aggregated row
+freezes one combination, chosen at the root where OE2 binds, and can never
+reach the OE1 regime — which is exactly why it holds the root bound and still
+explodes in the tree (identical root LP, 47 nodes against 129851). The pure
+corners supply both regimes as standing rows.
+
+## Measured
+
+**Full curated set, 434 instances, `-t 300`, `-j 1`, `--jobs 3`**
+(`sdagg-C-434` vs `greedy-unify-300`):
+
+| | solved | geo | sgm10 |
+|---|---|---|---|
+| static `-R` block (previous default) | 343 | 1.000 | 1.000 |
+| **this** | **346** | **0.952** | **0.977** |
+
+**0 objective disagreements over 434.** Three gains, no losses, all previously
+timing out: `OR5x250-0.50_9` 300 → 2.3 s, `OR10x100-0.50_1` 300 → 1.8 s,
+`OR10x500-0.50_6` 300 → 5.2 s.
+
+Confined to where the block builds, verified rather than assumed:
+
+| population | n | geo | solved |
+|---|---|---|---|
+| block builds (the 270) | 270 | **0.922** | 241 → **244** |
+| gate-skipped / SD-exact | 164 | 1.003 | 102 → 102 |
+
+Of the 164, every instance that finishes is **node-identical** to the baseline
+(132/132); the 32 that differ are all at the 300 s wall clock, i.e. the known
+timeout jitter.
+
+By label on the 270: harmful (20) **0.25**, helpful (59) **1.17**, neutral
+(191) **0.97**. Per family vs the block: OR 0.22, general 0.74, KNP 0.80,
+neos 1.13, miplib-dm 1.20, interKP 1.35, 2AP 0.94.
+
+## Knobs
+
+- `HBS_SD_AGGREGATE=0` — keep the static block (previous default), restores it
+  exactly.
+- `HBS_SD_AGGREGATE_CORNERS=0` — dual-optimal row only.
+- `HBS_SD_AGGREGATE_LP_FRAC` (default 0.01) — cap the aggregation LP at this
+  fraction of the time limit. Median cost 0.015 s, but it exceeds 5 s on 15 of
+  the 270; out of budget the block is simply kept, which is the status quo.
+- `HBS_SD_AGGREGATE_PRESOLVE=0` — solve the aggregation LP without presolve.
+
+## Measured and rejected
+
+Each of these was implemented, swept over the 270, and removed.
+
+- **Corners without the dual-optimal row** (no LP at all): 241 solved, geo
+  1.081. Loses 3 solves and 14% geomean, concentrated in the helpful bucket
+  (2.03 vs 1.52). Box arithmetic reproduces the regime extremes but not the
+  LP-optimal mixture supporting the root optimum.
+- **Root SD separation instead of the aux-LP row**: 241 / 1.057, helpful 1.61.
+  The separator IS the argmin proxy of the dual aggregation, but derived at a
+  weaker point. It fires only where estimators exist (zero SD cuts on 105 of
+  181 sampled, max 18) and does not converge to the block's bound. The three
+  instances it loses — `mine-90-10_50_50`, `n3div36_0_100`,
+  `reblock115_50_50` — are solved by the aux row at 1–19 nodes and time out
+  without it.
+- **Root SD separation ON TOP of the aux row**: 244 / 0.968, all the damage in
+  the neutral bucket (0.97 → 1.04). Bound-neutral churn.
+- **Corners added to the AUX model too**: 244 / 0.935. They are implied by the
+  block already there, so they cannot change its optimal value — only which
+  optimal basis the simplex reaches. Steering it toward the regimes yields a
+  measurably WORSE certificate than leaving the simplex alone.
+- **Partial aggregation** (keep the top-K links in extended form, aggregate the
+  rest): NOT an interpolation. Geomean 0.94 at K=0, 1.11 at 10%, 1.45 at 50%,
+  with a non-monotone per-instance K-curve and a catastrophic middle
+  (`OR30x250-0.50_7`: 2.9 s at 25 kept links, 221.9 s at 125, 34.0 s with all
+  250). A kept link brings back its free `z` and its degeneracy; a frozen link
+  permanently loses the collapse. Half and half pays both.
+- **Staircase rows** (order links by root `λ`, top `j` take OE2, step `j`):
+  flat on five probes at ~1300 extra nonzeros per row.
+- **Keeping the block AND adding the row**: the row is then redundant, so it
+  can only pin the (x, y, λ) part. Real where the `z` face destroyed the
+  branching signal (`OR30x250-0.50_7` 34.0 → 1.9 s) and pure dense-row cost
+  elsewhere: geomean 1.15, both OR timeouts unrecovered.
+- **z box bounds**: fixes the tree where free columns were the problem
+  (xuLarge1000-6 894 → 29 nodes) but per-node cost rises and the wall clock
+  moves only 1.7x. Row density, not the free columns, is the residual.
+- **Per-link hole filling** for incomplete facet families: fires on nothing.
+  Families are all-or-nothing per instance, not partial.
+- **Predictors for when to keep the block**: `lin_sd` density, family name,
+  block size relative to the model, root-bound lift, and a lambda-dive probe
+  (fix the largest link lambdas to 0 — a real branching child — and compare
+  what block and row then prove) ALL fail to separate. On the 54 non-vacuous
+  instances above 0.5 s the dive's win bucket straddles the entire loss bucket,
+  and every threshold in the discriminating range costs solved instances.
+
+## Known wart
+
+The block is built into `model_` and then deleted (`drop_sd_block`), whose
+correctness rests on its rows and columns being contiguous at the end of the
+model. Every builder already takes a target model, so the block could instead
+be built directly into the auxiliary copy and `model_` never touched. That
+removes the deletion and its contiguity argument entirely. Deferred: it is a
+refactor of a fully benchmarked artifact.
