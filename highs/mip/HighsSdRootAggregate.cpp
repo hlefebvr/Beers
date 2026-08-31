@@ -548,12 +548,14 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     }
   }
 
-  // Root LP warm start: the aux basis restricted to the model columns/rows,
-  // the agg row tight at the aux optimum (kLower), corner slacks basic.
-  // The restriction drops basic z columns and block rows, so the count is
-  // repaired by the alien-basis path; still far warmer than a cold solve.
-  // HBS_SD_AGGREGATE_SEED_BASIS=0 disables the seed (isolation knob).
-  if (envFrac("HBS_SD_AGGREGATE_SEED_BASIS", 1.0) != 0.0) {
+  // Root LP warm start from the restricted aux basis -- DEFAULT OFF
+  // (HBS_SD_AGGREGATE_SEED_BASIS=1 re-enables).  Measured on sdagg-root-300:
+  // the seed buys nothing where the aggregation bites (interKP-500 10.79s
+  // seeded vs 10.71s cold) because the root LP is cheap next to the tree,
+  // and on the degenerate xu family it steers the root to a bad vertex the
+  // whole tree inherits (xuLarge900-9: 149s/961 nodes seeded vs 14s/53
+  // cold; five xuLarge instances regressed 18-144s, one to timeout).
+  if (envFrac("HBS_SD_AGGREGATE_SEED_BASIS", 0.0) != 0.0) {
     HighsBasis& frb = mipdata.firstrootbasis;
     frb.col_status.assign(d.aux_basis.col_status.begin(),
                           d.aux_basis.col_status.begin() + d.ncol0);
