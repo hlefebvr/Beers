@@ -357,6 +357,15 @@ class HighsLp {
     // supported on non-affine recoveries (ForcingColumn/DuplicateColumn)
     // are dropped conservatively.
     bool presolve_transform = false;
+    // Root-aggregation carrier (HBS_SD_AGGREGATE=2): the template is
+    // installed purely as post-presolve bookkeeping for the one-shot root
+    // aux-LP aggregation (HighsSdRootAggregate) -- the z-block and its
+    // overestimators are rebuilt in PRESOLVED space at the root, solved
+    // once warm from the root basis, and replaced by their dual-aggregated
+    // cut.  The HighsSdProjectedCuts separator is NOT armed for such a
+    // template (root separation on top of the aux row measured harmful:
+    // docs/sd_aggregation.md).
+    bool aggregate_root = false;
     std::vector<HighsSdLink> links;
     // Shared: copies of the template (presolvedModel etc.) see the same
     // refined bounds.  Refiner bounds are scalars on the ORIGINAL expr

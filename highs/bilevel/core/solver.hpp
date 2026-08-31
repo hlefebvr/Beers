@@ -265,12 +265,25 @@ namespace highs::bilevel
               }
             else
               {
-            // HBS_SD_AGGREGATE: replace the block by its dual-aggregated
-            // rows once it is built (see aggregate_and_drop_sd_block).  The
-            // block's rows and columns are appended contiguously from here, so
-            // the mark taken now is what the drop rewinds to.
-            static const bool aggregate =
-              ::highs::bilevel::util::hbs_env_on("HBS_SD_AGGREGATE", true);
+            // HBS_SD_AGGREGATE: 0 = keep the static block; 1 (default) =
+            // replace it by its dual-aggregated rows once built, derived
+            // pre-presolve on an aux copy (aggregate_and_drop_sd_block);
+            // 2 = root-aggregation mode -- NOTHING is built here, only the
+            // mapped SD template is installed as bookkeeping, and the
+            // z-block is rebuilt in presolved space at the MIP root, solved
+            // warm from the root basis and replaced by pooled cuts
+            // (HighsSdRootAggregate).  Mode 2 pays presolve and the
+            // root-scale LP once instead of twice.
+            static const int agg_mode = (int)::highs::bilevel::util::
+              hbs_env_num("HBS_SD_AGGREGATE", 1);
+            if (agg_mode == 2)
+              {
+                problem_.setup_sd_aggregate_root_template();
+                std::cout << "\n";
+              }
+            else
+              {
+            const bool aggregate = agg_mode != 0;
             const auto gate_mark = problem_.model_dims();
             const Index gate_first_row = gate_mark.first;
             const Index gate_first_col = gate_mark.second;
@@ -329,6 +342,7 @@ namespace highs::bilevel
                     gate_first_row, gate_first_col, agg_budget);
               }
             std::cout << "\n";
+              }
               }
           }
         // Lazy SD is ON BY DEFAULT (HBS_LAZY_SD=0 opts out; =2/3 select the

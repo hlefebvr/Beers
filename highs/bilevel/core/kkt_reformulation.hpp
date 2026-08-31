@@ -2841,6 +2841,85 @@ namespace highs::bilevel
         return true;
       }
 
+      // HBS_SD_AGGREGATE=2 (root-aggregation mode): install the mapped SD
+      // template as PURE BOOKKEEPING -- no z column, no lin_sd row, no
+      // overestimator touches model_.  remapSdTemplate pushes the forms
+      // through the affine postsolve map, and HighsSdRootAggregate rebuilds
+      // the z-block in PRESOLVED space at the root, solves it once warm from
+      // the root basis, and pools the dual-aggregated row + regime corners
+      // as cuts.  Against mode 1 this pays presolve and the root-scale LP
+      // ONCE instead of twice, at the price of deriving the certificate on
+      // the presolved model (a different, to-be-measured cut).
+      //
+      // The per-link corner data mirrors exactly what the mode-1 builders
+      // consume (prepare_sd_corners must have run): expr box = [Cix-, Cix+],
+      // u box = [lam-, lam+], and -- when HBS_R_COMPL_OES=1, its default --
+      // the compl-substituted form  z_i = b_i*lambda_i - lambda_i*(D_i y)
+      // with the box of D_i y.  All boxes are ORIGINAL-space; the mip-side
+      // builder recomputes presolved-space boxes and intersects.
+      void
+      setup_sd_aggregate_root_template()
+      {
+        ensure_c_rows();
+
+        HighsLp::HighsSdTemplate t;
+        t.presolve_transform = true;
+        t.aggregate_root = true;
+        t.base_const = Real(0.0);
+        {
+          IndexVector base_idx;
+          RealVector base_val;
+          build_sd_base_form(base_idx, base_val);
+          t.base_index.assign(base_idx.begin(), base_idx.end());
+          t.base_value.assign(base_val.begin(), base_val.end());
+        }
+
+        const bool with_compl = r_compl_oes() == 1;
+        std::vector<SparseVector> D_rows;
+        RealVector b_of;
+        if (with_compl)
+          {
+            D_rows = build_d_rows();
+            b_of = b_of_vector();
+          }
+
+        Count links = 0;
+        for (Index p = 0; p < data_.ll_num_primal_constraints; ++p)
+          {
+            const SparseVector& C_i = C_rows_for_primal_var_idxs_[p];
+            if (C_i.num_nonzeros() == 0) continue;
+            HighsLp::HighsSdLink lk;
+            lk.u_col = (HighsInt)(data_.num_primal_vars + p);
+            lk.expr_index.assign(C_i.indices().begin(), C_i.indices().end());
+            lk.expr_value.assign(C_i.values().begin(), C_i.values().end());
+            lk.expr_lb = vi_cix_minus_[p];
+            lk.expr_ub = vi_cix_plus_[p];
+            lk.u_lb = vi_lam_lo_[p];
+            lk.u_ub = vi_lam_hi_[p];
+            if (with_compl)
+              {
+                lk.has_compl_form = true;
+                lk.compl_b = b_of[p];
+                lk.expr2_index.assign(D_rows[p].indices().begin(),
+                                      D_rows[p].indices().end());
+                lk.expr2_value.assign(D_rows[p].values().begin(),
+                                      D_rows[p].values().end());
+                Real vlo = Real(0.0), vhi = Real(0.0);
+                cix_box_bounds(D_rows[p], vlo, vhi);
+                lk.expr2_lb = vlo;
+                lk.expr2_ub = vhi;
+              }
+            t.links.push_back(std::move(lk));
+            ++links;
+          }
+
+        ::highs::bilevel::util::hgs_check(model_.setSdTemplate(t),
+                                          "setSdTemplate(aggregate-root)");
+        std::cout << "[sd-root-agg] template installed: " << (long long)links
+                  << " links, compl forms "
+                  << (with_compl ? "on" : "off") << "\n";
+      }
+
       Count
       add_initial_first_overestimators(bool initial_lambda_bounds, Count threads = 1)
       {

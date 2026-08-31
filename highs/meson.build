@@ -289,6 +289,7 @@ _srcs = [
     'mip/HighsProductMcCormickCuts.cpp',
     'mip/HighsSdCapBoundCuts.cpp',
     'mip/HighsSdProjectedCuts.cpp',
+    'mip/HighsSdRootAggregate.cpp',
     'mip/HighsTransformedLp.cpp',
     'model/HighsHessian.cpp',
     'model/HighsHessianUtils.cpp',

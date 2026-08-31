@@ -22,6 +22,7 @@
 #include "mip/HighsCutSafety.h"
 #include "mip/HighsPseudocost.h"
 #include "mip/HighsRedcostFixing.h"
+#include "mip/HighsSdRootAggregate.h"
 #include "mip/MipTimer.h"
 #include "parallel/HighsParallel.h"
 #include "presolve/HPresolve.h"
@@ -5098,6 +5099,38 @@ restart:
       return clockOff(profiling);
   }
 
+  // One-shot root SD aggregation (HBS_SD_AGGREGATE=2): rebuild the z-block
+  // in presolved space on a side copy of the just-solved root LP, warm from
+  // its basis, and pool the dual-aggregated row + regime corners as cuts.
+  // Self-gates on the aggregate_root template; placed AFTER the
+  // cutpool-after-restart block above, whose empty-pool assert would
+  // otherwise fire on the first pass.  The cuts are flushed into the LP
+  // here with the same pattern as that block, NOT left to the separation
+  // rounds: the pool scores efficacy per nonzero and filters parallel
+  // cuts, which discards exactly the dense bound-carrying aggregate (the
+  // measured symptom: root objective stuck while the aux LP proves the
+  // block bound).  They stay pool-backed, so aging applies from here on.
+  if (addSdRootAggregateCuts(*this) > 0) {
+    HighsCutSet cutset;
+    profiling->start(kMipClockSeparateLpCuts);
+    getCutPool().separateLpCutsAfterRestart(cutset);
+    profiling->stop(kMipClockSeparateLpCuts);
+#ifdef HIGHS_DEBUGSOL
+    for (HighsInt i = 0; i < cutset.numCuts(); ++i) {
+      debugSolution.checkCut(cutset.ARindex_.data() + cutset.ARstart_[i],
+                             cutset.ARvalue_.data() + cutset.ARstart_[i],
+                             cutset.ARstart_[i + 1] - cutset.ARstart_[i],
+                             cutset.upper_[i]);
+    }
+#endif
+    getLp().addCuts(cutset);
+    profiling->start(kMipClockEvaluateRootLp);
+    status = evaluateRootLp(worker);
+    profiling->stop(kMipClockEvaluateRootLp);
+    if (status == HighsLpRelaxation::Status::kInfeasible)
+      return clockOff(profiling);
+  }
+
   getLp().setIterationLimit(std::max(10000, int(10 * avgrootlpiters)));
 
   // make sure first line after solving root LP is printed
@@ -5994,7 +6027,12 @@ void HighsMipSolverData::remapSdTemplate() {
       for (HighsInt c : lk.expr_index) support.push_back(c);
     }
     presolve::HighsPostsolveStack::AffinePrimalMap amap;
-    if (!postSolveStack.buildAffinePrimalMap(support, amap)) return;
+    if (!postSolveStack.buildAffinePrimalMap(support, amap)) {
+      if (src.aggregate_root)
+        std::printf("[sd-root-agg] template DISABLED by presolve (affine map "
+                    "unavailable); no root aggregation\n");
+      return;
+    }
 
     // Compose a linear form; returns false if any support column is
     // poisoned.  Result written as (index, value) lists + constant.
@@ -6035,6 +6073,7 @@ void HighsMipSolverData::remapSdTemplate() {
     // WHOLE template -- an incomplete sum is not a valid inequality.
     HighsLp::HighsSdTemplate out;
     out.presolve_transform = true;
+    out.aggregate_root = src.aggregate_root;
     out.refiner = src.refiner;  // bounds are original-space scalars: valid
     double base_cst = 0.0;
     HighsInt links_kept = 0, links_zero = 0, links_folded = 0;
@@ -6239,6 +6278,12 @@ void HighsMipSolverData::remapSdTemplate() {
       out.base_const = src.base_const + base_cst;
       dst = std::move(out);
     }
+    // Always-on disable report for the root-aggregation carrier: the user
+    // decision on this path is "no SD rows at all when presolve breaks the
+    // template, but MEASURE how often that happens" (docs/sd_aggregation.md).
+    if (src.aggregate_root && !(usable && links_kept > 0))
+      std::printf("[sd-root-agg] template DISABLED by presolve (non-affine "
+                  "lambda recovery or unmappable expr); no root aggregation\n");
     if (std::getenv("HBS_SEEDED_CUTS_LOG") ||
         std::getenv("HIGHS_SD_PROJ_STATS"))
       // Report ALL THREE channels, not just A. Channels B and C are
