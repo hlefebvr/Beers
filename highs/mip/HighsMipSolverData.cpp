@@ -3082,6 +3082,16 @@ void HighsMipSolverData::runMipPresolve(
     reportPresolveReductions(mipsolver.options_mip_->log_options,
                              presolve_status, *mipsolver.orig_model_,
                              *mipsolver.model_);
+
+  // Root SD aggregation, permanent-row delivery (HBS_SD_AGGREGATE=2 with
+  // HBS_SD_AGGREGATE_ROWS=1): derive on the freshly presolved model and
+  // append the rows BEFORE runSetup builds any row-indexed structure, so
+  // they are ordinary model rows everywhere (node LPs, propagation,
+  // conflicts).  Self-gates on the aggregate_root template and fires once
+  // per solve (sd_root_agg_rows_done); the root cut-path delivery in
+  // evaluateRootNode is the fallback when this did not run.
+  if (mipsolver.modelstatus_ == HighsModelStatus::kNotset)
+    addSdRootAggregateModelRows(*this);
 }
 
 // Shared inverse-map builder for the four remap/seed sites (see the header
@@ -3561,6 +3571,43 @@ void HighsMipSolverData::runSetup() {
   getDomain().computeRowActivities();
   getDomain().propagate();
   if (getDomain().infeasible()) {
+    if (std::getenv("HBS_SD_ROOT_AGG_DEBUG")) {
+      std::printf("[sd-root-agg] debug: runSetup DOMAIN PROPAGATION proved "
+                  "infeasibility (reason type %d index %d, stack pos %d)\n",
+                  (int)getDomain().infeasibleReason().type,
+                  (int)getDomain().infeasibleReason().index,
+                  (int)getDomain().infeasiblePos());
+      const auto& stk = getDomain().getDomainChangeStack();
+      for (size_t k = 0; k < stk.size() && k < 8; ++k)
+        std::printf("[sd-root-agg] debug: domchg[%zu] col %d %s %.12g "
+                    "(reason type %d index %d)\n",
+                    k, (int)stk[k].column,
+                    stk[k].boundtype == HighsBoundType::kLower ? "lb" : "ub",
+                    stk[k].boundval,
+                    (int)getDomain().domchgReason((HighsInt)k).type,
+                    (int)getDomain().domchgReason((HighsInt)k).index);
+      if (getDomain().infeasibleReason().type >= -4 &&
+          getDomain().infeasibleReason().type <= -3) {
+      } else if (!stk.empty()) {
+        const auto rsn = getDomain().domchgReason(0);
+        if (rsn.type == -3 || rsn.type == -4) {
+          const HighsInt row = rsn.index;
+          std::printf("[sd-root-agg] debug: row %d domain minact %.12g "
+                      "maxact %.12g, model lo %.12g up %.12g\n",
+                      (int)row, getDomain().getMinActivity(row),
+                      getDomain().getMaxActivity(row),
+                      mipsolver.model_->row_lower_[row],
+                      mipsolver.model_->row_upper_[row]);
+          const HighsInt col = stk[0].column;
+          std::printf("[sd-root-agg] debug: col %d model bounds [%.12g, "
+                      "%.12g] domain [%.12g, %.12g]\n",
+                      (int)col, mipsolver.model_->col_lower_[col],
+                      mipsolver.model_->col_upper_[col],
+                      getDomain().col_lower_[col],
+                      getDomain().col_upper_[col]);
+        }
+      }
+    }
     mipsolver.modelstatus_ = HighsModelStatus::kInfeasible;
 
     updateLowerBound(kHighsInf);
@@ -3611,6 +3658,10 @@ void HighsMipSolverData::runSetup() {
           num_domain_fixed++;
           if (fractionality(getDomain().col_lower_[i]) > feastol) {
             // integer variable is fixed to a fractional value -> infeasible
+            if (std::getenv("HBS_SD_ROOT_AGG_DEBUG"))
+              std::printf("[sd-root-agg] debug: runSetup FRACTIONAL-FIXED "
+                          "integer col %d at %.12g\n",
+                          (int)i, getDomain().col_lower_[i]);
             mipsolver.modelstatus_ = HighsModelStatus::kInfeasible;
 
             updateLowerBound(kHighsInf);

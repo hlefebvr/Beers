@@ -43,4 +43,17 @@ struct HighsMipSolverData;
 /// aggregate this routine exists to produce.
 HighsInt addSdRootAggregateCuts(HighsMipSolverData& mipdata);
 
+/// Permanent-row delivery (HBS_SD_AGGREGATE_ROWS, default 1): derive at
+/// the END OF PRESOLVE -- aux LP solved cold on the presolved model, before
+/// any MIP structure exists -- and append the aggregated row + corners to
+/// presolvedModel as ordinary model rows.  Motivation: with pool-cut
+/// delivery the trees stay 1.8-2.3x inflated even with content identical
+/// to mode 1's rows and aging fully disabled; only the model-row vs cut
+/// treatment in the tree differs.  Also seeds firstrootbasis (alien) from
+/// the aux optimal basis so the first root LP is a warm cleanup -- the
+/// root-scale LP is paid ONCE, in the aux solve.  Sets
+/// sd_root_agg_rows_done, which addSdRootAggregateCuts respects.  Returns
+/// the number of rows appended.
+HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata);
+
 #endif

@@ -696,6 +696,13 @@ class HighsDomain {
 
   bool infeasible() const { return infeasible_; }
 
+  // Introspection of the infeasibility certificate: the Reason (its type
+  // encodes the propagator, see Reason::kModelRow*/kCliqueTable/...) and
+  // the domchg stack position it fired at.
+  Reason infeasibleReason() const { return infeasible_reason; }
+  HighsInt infeasiblePos() const { return infeasible_pos; }
+  Reason domchgReason(HighsInt pos) const { return domchgreason_[pos]; }
+
   void changeBound(HighsDomainChange boundchg,
                    Reason reason = Reason::branching());
 

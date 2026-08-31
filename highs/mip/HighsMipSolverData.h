@@ -232,6 +232,22 @@ struct HighsMipSolverData {
   double firstlpsolobj;
   HighsBasis firstrootbasis;
   double rootlpsolobj;
+  // Root SD aggregation delivered as permanent model rows at the end of
+  // presolve (addSdRootAggregateModelRows); once true the root cut-path
+  // delivery (addSdRootAggregateCuts) must not fire.  Never reset: one
+  // derivation per solve, restarts carry the rows as ordinary model rows.
+  bool sd_root_agg_rows_done = false;
+  // HBS_SD_ROOT_AGG_CHECK=1 debug harness: the derived rows are stashed
+  // here (presolved space, a'x >= rhs) instead of being appended, the
+  // solve runs untouched, and cleanup evaluates each row at the final
+  // presolved-space incumbent to measure true violations.
+  struct SdRowCheck {
+    std::vector<HighsInt> inds;
+    std::vector<double> vals;
+    double rhs;
+    std::string label;
+  };
+  std::vector<SdRowCheck> sd_rows_check_;
   // Root LP snapshot for complementarityPropagateRootRedcost: reduced
   // costs, values, the lower bounds the LP was solved over, and its
   // objective

@@ -1631,6 +1631,22 @@ restart:
 void HighsMipSolver::cleanupSolve() {
   // Catch-all: stop and join the background side-probe on every exit path.
   mipdata_->stopBackgroundProbe();
+  // HBS_SD_ROOT_AGG_CHECK harness: evaluate the stashed SD-aggregation rows
+  // at the final presolved-space incumbent (see HighsSdRootAggregate).
+  if (!mipdata_->sd_rows_check_.empty() &&
+      mipdata_->incumbent.size() >= (size_t)mipdata_->presolvedModel.num_col_) {
+    for (const auto& r : mipdata_->sd_rows_check_) {
+      double act = 0.0, scale = 1.0;
+      for (size_t k = 0; k < r.inds.size(); ++k) {
+        act += r.vals[k] * mipdata_->incumbent[r.inds[k]];
+        scale = std::max(scale, std::abs(r.vals[k]));
+      }
+      std::printf("[sd-root-agg] CHECK %s: activity %.12g rhs %.12g "
+                  "violation %.6g (rel %.3g, %d nnz)\n",
+                  r.label.c_str(), act, r.rhs, r.rhs - act,
+                  (r.rhs - act) / scale, (int)r.inds.size());
+    }
+  }
   // Cumulative side-probe impact (whenever it landed any fixings on the tree).
   if (!submip && mipdata_->bgprobe_fixings_total > 0)
     highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
