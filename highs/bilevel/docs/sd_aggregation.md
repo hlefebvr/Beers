@@ -7,8 +7,27 @@ Mechanism, measured previously: `lin_sd` is one aggregated row over free
 zero-cost columns, so the LP optimum is a face the simplex wanders, branching
 scores become pivot noise, and an 80%-dense row rides in every node LP.
 
-This builds the block, extracts what it PROVES into a handful of ordinary rows
-over the original KKT columns, and deletes it. No `z` column reaches the MIP.
+The aggregation extracts what the block PROVES into a handful of ordinary rows
+over the original KKT columns; no `z` column reaches the MIP search.
+
+## Modes (HBS_SD_AGGREGATE)
+
+- **`2` — root aggregation, the DEFAULT.** Nothing is built into `model_`
+  pre-presolve; `setup_sd_aggregate_root_template` installs the mapped SD
+  template as pure bookkeeping, and `HighsSdRootAggregate` rebuilds the
+  z-block in PRESOLVED space at the MIP root, solves it once warm from the
+  root basis, and pools the dual-aggregated row + regime corners as cuts.
+  Pays presolve and the root-scale LP once instead of twice. Certified over
+  three 434-instance sweeps: 347 solved vs mode 1's 346, leading on all
+  metrics.
+- **`0` — the static block**, kept as model rows/columns: the reference
+  semantics and the escape hatch. Restores the pre-aggregation behavior
+  exactly.
+- **`1` — DELETED** ("aggregate-and-drop", the former default; design and
+  measurements preserved below). A user-supplied `=1` is accepted as an
+  alias for `=2` with a one-line notice, so existing scripts do not break.
+  The other retired experiments (`=3`/`=4`/`=8`) are gone with it; any
+  nonzero value selects mode 2.
 
 ## The rows
 
@@ -18,7 +37,7 @@ facet `k` of link `p`. Substituting any valid upper estimate of `z_p` for
 gives a valid row**. The projection is the intersection of all `2^m` of them;
 we ship a handful.
 
-1. **Dual-optimal row.** Solve the plain LP relaxation once with the block in
+1. **Dual-optimal row.** Solve the LP relaxation once with the block in
    place. Each `z_p` is free and zero-cost, so LP dual feasibility prices it
    out exactly — `y0 = Σ_k μ_pk` *per link* — the `z` terms of the dual
    aggregate cancel identically, and what remains is
@@ -58,15 +77,32 @@ reach the OE1 regime — which is exactly why it holds the root bound and still
 explodes in the tree (identical root LP, 47 nodes against 129851). The pure
 corners supply both regimes as standing rows.
 
-## Measured
+## Knobs
+
+- `HBS_SD_AGGREGATE=0` — keep the static block, restores it exactly.
+- `HBS_SD_AGGREGATE_CORNERS=0` — dual-optimal row only (no regime corners).
+- Mode-2-only: `HBS_SD_AGGREGATE_ROWS=0` (deliver as pooled cuts instead of
+  permanent rows), `HBS_SD_AGGREGATE_WARM=0` (cold root-block solve),
+  `HBS_SD_AGGREGATE_PROTECT=0` (allow cut aging to discard the dense
+  carriers). See `highs/mip/HighsSdRootAggregate.cpp`.
+- The mode-2 root-block LP deliberately has NO time cap: it is solved warm
+  from the root basis on the presolved model, where the mode-1 budget
+  pathology (below) does not arise.
+
+## Historical: mode 1, "aggregate-and-drop" (DELETED, was the default)
+
+Mode 1 built the full block into `model_` pre-presolve, solved a full-model
+auxiliary LP copy, dual-aggregated the block rows, and deleted the block
+again (`aggregate_and_drop_sd_block` + `drop_sd_block`). Its measured record,
+kept as the baseline the current default was certified against:
 
 **Full curated set, 434 instances, `-t 300`, `-j 1`, `--jobs 3`**
 (`sdagg-C-434` vs `greedy-unify-300`):
 
 | | solved | geo | sgm10 |
 |---|---|---|---|
-| static `-R` block (previous default) | 343 | 1.000 | 1.000 |
-| **this** | **346** | **0.952** | **0.977** |
+| static `-R` block (default before mode 1) | 343 | 1.000 | 1.000 |
+| mode 1 (aggregate-and-drop) | **346** | **0.952** | **0.977** |
 
 **0 objective disagreements over 434.** Three gains, no losses, all previously
 timing out: `OR5x250-0.50_9` 300 → 2.3 s, `OR10x100-0.50_1` 300 → 1.8 s,
@@ -87,19 +123,24 @@ By label on the 270: harmful (20) **0.25**, helpful (59) **1.17**, neutral
 (191) **0.97**. Per family vs the block: OR 0.22, general 0.74, KNP 0.80,
 neos 1.13, miplib-dm 1.20, interKP 1.35, 2AP 0.94.
 
-## Knobs
+Mode 1 carried two knobs that died with it: `HBS_SD_AGGREGATE_LP_FRAC`
+(default 0.01 — cap the aux LP at this fraction of the time limit; median
+cost 0.015 s but exceeding 5 s on 15 of the 270, where the block was simply
+kept) and `HBS_SD_AGGREGATE_PRESOLVE=0` (solve the aux LP without presolve).
 
-- `HBS_SD_AGGREGATE=0` — keep the static block (previous default), restores it
-  exactly.
-- `HBS_SD_AGGREGATE_CORNERS=0` — dual-optimal row only.
-- `HBS_SD_AGGREGATE_LP_FRAC` (default 0.01) — cap the aggregation LP at this
-  fraction of the time limit. Median cost 0.015 s, but it exceeds 5 s on 15 of
-  the 270; out of budget the block is simply kept, which is the status quo.
-- `HBS_SD_AGGREGATE_PRESOLVE=0` — solve the aggregation LP without presolve.
+Mode 1 also carried the **contiguity wart**: the block was built into
+`model_` and then deleted (`drop_sd_block`), whose correctness rested on its
+rows and columns being contiguous at the end of the model. Deleting the mode
+resolved the wart; mode 2 never touches `model_`.
+
+Mode 2 superseded mode 1 with content parity of the derived rows proven
+(post-presolve derivation) and 347 vs 346 solved over three 434-instance
+sweeps.
 
 ## Measured and rejected
 
-Each of these was implemented, swept over the 270, and removed.
+Each of these was implemented, swept over the 270, and removed (all against
+the mode-1 pipeline; the arguments carry over to mode 2 unchanged).
 
 - **Corners without the dual-optimal row** (no LP at all): 241 solved, geo
   1.081. Loses 3 solves and 14% geomean, concentrated in the helpful bucket
@@ -180,12 +221,3 @@ OR5x250-0.50_9.dat-50, 2AP05-1, lseu-0.900000, neos-1109824_50_50,
 sorrell3_0_100, xuLarge900-9) reproduces its objectives exactly.  Known
 conservative edge: cross-restart chains are not tracked by the veto; they
 fail CLOSED with the `dup-chained-merge` instrument.
-
-## Known wart
-
-The block is built into `model_` and then deleted (`drop_sd_block`), whose
-correctness rests on its rows and columns being contiguous at the end of the
-model. Every builder already takes a target model, so the block could instead
-be built directly into the auxiliary copy and `model_` never touched. That
-removes the deletion and its contiguity argument entirely. Deferred: it is a
-refactor of a fully benchmarked artifact.
