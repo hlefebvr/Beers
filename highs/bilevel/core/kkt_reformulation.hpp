@@ -1141,7 +1141,7 @@ namespace highs::bilevel
         if (const char* p = std::getenv("HBS_PRESOLVE"))
           ::highs::bilevel::util::hgs_set_string_option(model_, "presolve", std::string(p));
         // NOTE: nothing forces presolve or restarts off. Every published
-        // piece of side-data (sd_capbound, bilevel_.product,
+        // piece of side-data (sd_capbound,
         // bilevel_.sd_template) is remapped through the postsolve map each
         // presolve round; consumers refuse on a published_num_col mismatch.
         // CONTRACT: any NEW publisher must arrive with its own remap and
@@ -2631,9 +2631,8 @@ namespace highs::bilevel
         return v;
       }
 
-      // Interval bounds of C_i x over the model's column box.  Mirrors the
-      // accumulation HighsProductMcCormickCuts does on the live domain, and
-      // saturates the same way so one unbounded term does not produce a NaN.
+      // Interval bounds of C_i x over the model's column box, saturating so
+      // one unbounded term does not produce a NaN.
       void
       cix_box_bounds(const SparseVector& C_i, Real& lo, Real& hi) const
       {

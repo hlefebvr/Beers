@@ -20,7 +20,7 @@
 /// by any cut check: it is satisfied at the point it was separated at, so it
 /// never looks violated -- it silently forbids the opposite half-space for a
 /// whole subtree and yields a wrong "Optimal".  That bug shipped on default
-/// paths (HighsSdProjectedCuts, HighsProductMcCormickCuts).
+/// paths (e.g. HighsSdProjectedCuts).
 ///
 /// So every sink takes the caller's sense as a REQUIRED argument -- no default
 /// value, so a new call site cannot inherit the wrong one by omission -- and

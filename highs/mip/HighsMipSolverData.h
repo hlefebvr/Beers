@@ -723,8 +723,7 @@ struct HighsMipSolverData {
   void runMipPresolve(const HighsInt presolve_reduction_limit);
 
   // Inverse column map original -> presolved shared by the remap sites
-  // below (remapComplementarityPairs, remapProductTriples,
-  // remapCapBoundLinks).  Built from the cumulative postsolve stack's
+  // below (remapComplementarityPairs, remapCapBoundLinks).  Built from the cumulative postsolve stack's
   // presolved -> original index array; entries whose original index is out
   // of range are skipped (the same bounds guard every site carried).
   struct PresolvedColMap {
@@ -766,13 +765,6 @@ struct HighsMipSolverData {
   // M_reach. Dropping a link is therefore always sound: node v simply keeps
   // the weaker static row.
   void remapCapBoundLinks();
-  // Push the ORIGINAL-space product links z = u * (a'x) through the
-  // postsolve map into presolved space, so the propagator and the McCormick
-  // separator run WITH presolve and restarts enabled. Identity-only, and
-  // necessarily so: the triple asserts a NONLINEAR identity, which only a
-  // pure column renaming preserves. Dropping a triple is always sound -- z
-  // simply keeps its weaker static bounds.
-  void remapProductTriples();
   void setupDomainPropagation();
   void saveReportMipSolution(const double new_upper_limit = -kHighsInf);
   void runSetup();
