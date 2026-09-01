@@ -6281,13 +6281,30 @@ void HighsMipSolverData::remapSdTemplate() {
           continue;
         }
         if (ue.lin.size() != 1) {
-          fail.where = "u_col";
-          fail.link = (HighsInt)li;
-          fail.kind = "multi-column-u-recovery";
-          fail.col = lk.u_col;
-          usable = false;  // multi-column lambda recovery: not representable
-          break;
-        }
+          // Multi-column affine lambda recovery: exactly representable via
+          // the link's u-form vectors, but only the aggregate-root consumer
+          // (HighsSdRootAggregate) reads them -- the projected-cuts
+          // separator is single-column.  The separator is never armed for
+          // aggregate_root templates (HighsSeparation/HighsMipSolver gate),
+          // so store the composed form there and fail closed elsewhere.
+          if (!src.aggregate_root) {
+            fail.where = "u_col";
+            fail.link = (HighsInt)li;
+            fail.kind = "multi-column-u-recovery";
+            fail.col = lk.u_col;
+            usable = false;
+            break;
+          }
+          out_lk.u_col = -1;    // sentinel: single-column consumers bail
+          out_lk.u_scale = 0.0;
+          out_lk.u_form_index.reserve(ue.lin.size());
+          out_lk.u_form_value.reserve(ue.lin.size());
+          for (const auto& t : ue.lin) {
+            out_lk.u_form_index.push_back(t.first);
+            out_lk.u_form_value.push_back(t.second);
+          }
+          out_lk.u_shift = ue.constant;
+        } else {
         out_lk.u_col = ue.lin[0].first;
         out_lk.u_scale = ue.lin[0].second;
         // Affine recovery lambda = c + s*z keeps its constant ON the link
@@ -6296,6 +6313,7 @@ void HighsMipSolverData::remapSdTemplate() {
         // and merging unshifted bounds into the (lambda - c) box was
         // inconsistent -- an invalid McCormick box whenever c != 0.)
         out_lk.u_shift = ue.constant;
+        }
         out_lk.expr_shift = cst;
         out_lk.expr_lb = lk.expr_lb;
         out_lk.expr_ub = lk.expr_ub;

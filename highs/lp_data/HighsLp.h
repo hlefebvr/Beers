@@ -218,6 +218,16 @@ class HighsLp {
     // 1.0 / 0.0 for all other modes.
     double u_scale = 1.0;
     double u_shift = 0.0;
+    // Multi-column affine lambda recovery (aggregate_root templates only):
+    // when non-empty,  lambda = sum_k u_form_value[k]*w[u_form_index[k]]
+    // + u_shift  and u_col/u_scale are the sentinels -1/0.0 (any single-
+    // column consumer that would misread such a link bails on them: the
+    // separator returns without a cut, which is sound).  Empty means the
+    // existing single-column path; full backward compatibility.  u remains
+    // the ORIGINAL lambda either way, so the lambda-space bounds
+    // (u_lb/u_ub) merge into the McCormick box without offset.
+    std::vector<HighsInt> u_form_index;
+    std::vector<double> u_form_value;
     // Key into the HighsSdBoundRefiner's per-link arrays, assigned at
     // install time as the link's position in the ORIGINAL link list (row
     // and column channels each have their own key space).  remapSdTemplate
