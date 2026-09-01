@@ -679,13 +679,15 @@ HighsInt addSdRootAggregateCuts(HighsMipSolverData& mipdata) {
   }
 
   // ---- gate violated: the block will move the root bound.  Solve the aux
-  // NOW, warm from the root basis (HBS_SD_AGGREGATE_WARM=0: cold with its
-  // own presolve instead), uncapped except by -t. ----
+  // NOW, warm from the root basis when it is usable, uncapped except by
+  // -t.  (The warm-vs-cold certificate-identity experiment is concluded:
+  // both derive the same bound on a different pivot path, see
+  // docs/sd_aggregation.md; the former HBS_SD_AGGREGATE_WARM knob is
+  // retired.) ----
   const double t0 = mipsolver.timer_.read();
   const double tl = mipsolver.options_mip_->time_limit;
-  const bool warm = envFrac("HBS_SD_AGGREGATE_WARM", 1.0) != 0.0;
   const HighsBasis root_basis = lp.getLpSolver().getBasis();
-  const bool basis_ok = warm && root_basis.valid &&
+  const bool basis_ok = root_basis.valid &&
                         (HighsInt)root_basis.col_status.size() == rlp.num_col_ &&
                         (HighsInt)root_basis.row_status.size() == rlp.num_row_;
   Highs aux;
