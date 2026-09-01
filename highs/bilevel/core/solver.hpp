@@ -265,29 +265,34 @@ namespace highs::bilevel
               }
             else
               {
-            // HBS_SD_AGGREGATE: 0 = keep the static block; 1 (default) =
-            // replace it by its dual-aggregated rows once built, derived
-            // pre-presolve on an aux copy (aggregate_and_drop_sd_block);
-            // 2 = root-aggregation mode -- NOTHING is built here, only the
-            // mapped SD template is installed as bookkeeping, and the
-            // z-block is rebuilt in presolved space at the MIP root, solved
-            // warm from the root basis and replaced by pooled cuts
-            // (HighsSdRootAggregate).  Mode 2 pays presolve and the
-            // root-scale LP once instead of twice.
-            static const int agg_mode = (int)::highs::bilevel::util::
-              hbs_env_num("HBS_SD_AGGREGATE", 1);
-            if (agg_mode == 2)
+            // HBS_SD_AGGREGATE: 2 (default) = root-aggregation mode --
+            // NOTHING is built here, only the mapped SD template is
+            // installed as bookkeeping, and the z-block is rebuilt in
+            // presolved space at the MIP root, solved warm from the root
+            // basis and replaced by pooled cuts (HighsSdRootAggregate).
+            // 0 = keep the STATIC block (z columns + lin_sd +
+            // overestimator rows in model_): the reference semantics and
+            // the escape hatch.
+            // 1 ("aggregate-and-drop", the former default) is DELETED:
+            // superseded by mode 2, which was certified over three
+            // 434-instance sweeps; =1 is kept as an alias for =2 so
+            // existing scripts do not break.  The other retired
+            // experiments (=3/=4/=8) are gone with it; any nonzero value
+            // selects mode 2.
+            static const int agg_mode_env = (int)::highs::bilevel::util::
+              hbs_env_num("HBS_SD_AGGREGATE", 2);
+            static const int agg_mode = agg_mode_env == 1 ? 2 : agg_mode_env;
+            if (agg_mode_env == 1)
+              std::cout << "\nHBS_SD_AGGREGATE=1 (aggregate-and-drop) was "
+                           "deleted; treating it as mode 2 (root "
+                           "aggregation).\n";
+            if (agg_mode != 0)
               {
                 problem_.setup_sd_aggregate_root_template();
                 std::cout << "\n";
               }
             else
               {
-            const bool aggregate = agg_mode != 0;
-            const auto gate_mark = problem_.model_dims();
-            const Index gate_first_row = gate_mark.first;
-            const Index gate_first_col = gate_mark.second;
-
             problem_.add_linearized_sd();
             Count foes = problem_.add_initial_first_overestimators(
               options.initial_lambda_bounds(), options.threads());
@@ -321,25 +326,6 @@ namespace highs::bilevel
                 Count coes = problem_.add_compl_oes_lazy(options.threads(), options.time_limit());
                 std::cout << "Added " << coes
                           << " violated complementarity overestimators.\n";
-              }
-            // =3: keep the root bound, throw the block away -- one LP, one
-            // dual-aggregated row (see aggregate_and_drop_sd_block).
-            // =4: as =3, and then arm the z-free lazy separator on the
-            // block-free model -- the root bound the block proves, kept in one
-            // row, plus in-tree re-derivation, with no free z column anywhere.
-            // =8: PARTIAL aggregation -- keep the top-K links in extended
-            // form, aggregate the rest into lin_sd.  K from HBS_R_PARTIAL_K
-            // (absolute) or HBS_R_PARTIAL_FRAC (share of links, default 0.1).
-            if (aggregate)
-              {
-                // A small slice of the solve's own time limit: this LP is pure
-                // setup, outside the -t accounting, and its median cost is
-                // 0.01 s but exceeds 5 s on 15 of the 270 curated instances --
-                // where it returns nothing and the block is simply kept.
-                const Real agg_budget = Real(::highs::bilevel::util::hbs_env_num(
-                    "HBS_SD_AGGREGATE_LP_FRAC", 0.01)) * options.time_limit();
-                problem_.aggregate_and_drop_sd_block(
-                    gate_first_row, gate_first_col, agg_budget);
               }
             std::cout << "\n";
               }
