@@ -183,12 +183,22 @@ bool deriveSdBlockAndCorners(const HighsLp& base,
   for (HighsInt p = 0; p < nl; ++p) {
     const HighsLp::HighsSdLink& lk = tmpl.links[p];
     const double s = lk.u_scale, h = lk.u_shift;
-    const double wl = base.col_lower_[lk.u_col];
-    const double wu = base.col_upper_[lk.u_col];
-    double ul = s > 0 ? (wl <= -kHighsInf ? -kHighsInf : s * wl + h)
-                      : (wu >= kHighsInf ? -kHighsInf : s * wu + h);
-    double uh = s > 0 ? (wu >= kHighsInf ? kHighsInf : s * wu + h)
-                      : (wl <= -kHighsInf ? kHighsInf : s * wl + h);
+    double ul, uh;
+    if (!lk.u_form_index.empty()) {
+      // Multi-column affine recovery: u = u_form'w + u_shift (u_col is the
+      // -1 sentinel).  Interval of the form over the live boxes.
+      formInterval(lk.u_form_index, lk.u_form_value, base.col_lower_,
+                   base.col_upper_, ul, uh);
+      if (ul > -kHighsInf) ul += h;
+      if (uh < kHighsInf) uh += h;
+    } else {
+      const double wl = base.col_lower_[lk.u_col];
+      const double wu = base.col_upper_[lk.u_col];
+      ul = s > 0 ? (wl <= -kHighsInf ? -kHighsInf : s * wl + h)
+                 : (wu >= kHighsInf ? -kHighsInf : s * wu + h);
+      uh = s > 0 ? (wu >= kHighsInf ? kHighsInf : s * wu + h)
+                 : (wl <= -kHighsInf ? kHighsInf : s * wl + h);
+    }
     intersectBox(ul, uh, lk.u_lb, lk.u_ub, u_lo[p], u_hi[p]);
 
     double fl, fh;
@@ -255,16 +265,28 @@ bool deriveSdBlockAndCorners(const HighsLp& base,
     r.link = p;
     block.push_back(std::move(r));
   };
+  // The w-space coefficients of  c * u  for link lk (the constant part
+  // c * u_shift is handled at the call sites): single-column recovery adds
+  // c * u_scale on u_col, a multi-column u-form adds c * coef per entry.
+  auto addUTerm = [](std::map<HighsInt, double>& G,
+                     const HighsLp::HighsSdLink& lk, double c) {
+    if (lk.u_form_index.empty()) {
+      G[lk.u_col] += c * lk.u_scale;
+    } else {
+      for (size_t k = 0; k < lk.u_form_index.size(); ++k)
+        G[lk.u_form_index[k]] += c * lk.u_form_value[k];
+    }
+  };
   HighsInt nfac[5] = {0, 0, 0, 0, 0};
   for (HighsInt p = 0; p < nl; ++p) {
     const HighsLp::HighsSdLink& lk = tmpl.links[p];
-    const double s = lk.u_scale, h = lk.u_shift;
+    const double h = lk.u_shift;
     const double g = lk.expr_shift;
     // OE1:  z <= Eu*u + Ul*expr - Ul*Eu   (family 1)
     if (e_hi[p] < kHighsInf && u_lo[p] > -kHighsInf) {
       const double Eu = e_hi[p], Ul = u_lo[p];
       std::map<HighsInt, double> G;
-      G[lk.u_col] += -Eu * s;
+      addUTerm(G, lk, -Eu);
       for (size_t k = 0; k < lk.expr_index.size(); ++k)
         G[lk.expr_index[k]] += -Ul * lk.expr_value[k];
       emitFacet(p, 1, G, -Ul * Eu + Eu * h + Ul * g);
@@ -274,7 +296,7 @@ bool deriveSdBlockAndCorners(const HighsLp& base,
     if (u_hi[p] < kHighsInf && e_lo[p] > -kHighsInf) {
       const double Uh = u_hi[p], El = e_lo[p];
       std::map<HighsInt, double> G;
-      G[lk.u_col] += -El * s;
+      addUTerm(G, lk, -El);
       for (size_t k = 0; k < lk.expr_index.size(); ++k)
         G[lk.expr_index[k]] += -Uh * lk.expr_value[k];
       emitFacet(p, 2, G, -Uh * El + Uh * g + El * h);
@@ -291,7 +313,7 @@ bool deriveSdBlockAndCorners(const HighsLp& base,
           Ul == 0.0 && e_hi[p] < kHighsInf && (b - Vl) >= e_hi[p];
       if (!dominated) {
         std::map<HighsInt, double> G;
-        G[lk.u_col] += -(b - Vl) * s;
+        addUTerm(G, lk, -(b - Vl));
         for (size_t k = 0; k < lk.expr2_index.size(); ++k)
           G[lk.expr2_index[k]] += Ul * lk.expr2_value[k];
         emitFacet(p, 3, G, Ul * Vl + (b - Vl) * h - Ul * g2);
@@ -302,7 +324,7 @@ bool deriveSdBlockAndCorners(const HighsLp& base,
     if (u_hi[p] < kHighsInf && v_hi[p] < kHighsInf) {
       const double Uh = u_hi[p], Vh = v_hi[p];
       std::map<HighsInt, double> G;
-      G[lk.u_col] += -(b - Vh) * s;
+      addUTerm(G, lk, -(b - Vh));
       for (size_t k = 0; k < lk.expr2_index.size(); ++k)
         G[lk.expr2_index[k]] += Uh * lk.expr2_value[k];
       emitFacet(p, 4, G, Uh * Vh + (b - Vh) * h - Uh * g2);

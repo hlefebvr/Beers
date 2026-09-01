@@ -1560,10 +1560,13 @@ bool HighsPostsolveStack::buildAffinePrimalMap(
     auto it = exprs.find(oc);
     if (it != exprs.end()) return it->second;
     AffinePrimalMap::Expr e;
-    if (oc >= 0 && oc < origNumCol && pres_of[oc] >= 0)
+    if (oc >= 0 && oc < origNumCol && pres_of[oc] >= 0) {
       e.lin.emplace_back(pres_of[oc], 1.0);
-    else
+    } else {
       e.poisoned = true;  // no defining record and not surviving
+      e.cause = AffinePrimalMap::PoisonCause::kNoRecord;
+      e.cause_col = oc;
+    }
     return exprs.emplace(oc, std::move(e)).first->second;
   };
   // Compose  (rhs - sum_{k != col} a_k x_k) / a_col  from dep expressions.
@@ -1574,6 +1577,8 @@ bool HighsPostsolveStack::buildAffinePrimalMap(
     AffinePrimalMap::Expr e;
     if (a_col == 0.0) {
       e.poisoned = true;
+      e.cause = AffinePrimalMap::PoisonCause::kZeroPivot;
+      e.cause_col = rec.col;
       exprs[rec.col] = std::move(e);
       return;
     }
@@ -1585,6 +1590,8 @@ bool HighsPostsolveStack::buildAffinePrimalMap(
       const AffinePrimalMap::Expr& de = getExpr(d.index);
       if (de.poisoned) {
         poisoned = true;
+        e.cause = de.cause;  // propagate the ORIGIN, not "dependency"
+        e.cause_col = de.cause_col;
         break;
       }
       const double s = -d.value / a_col;
@@ -1624,6 +1631,10 @@ bool HighsPostsolveStack::buildAffinePrimalMap(
         const AffinePrimalMap::Expr& de = getExpr(rec.deps[0].index);
         AffinePrimalMap::Expr e;
         e.poisoned = de.poisoned;
+        if (e.poisoned) {
+          e.cause = de.cause;
+          e.cause_col = de.cause_col;
+        }
         if (!e.poisoned) {
           const double s = -rec.deps[0].value / rec.a;
           e.constant = rec.b / rec.a + s * de.constant;
@@ -1642,6 +1653,8 @@ bool HighsPostsolveStack::buildAffinePrimalMap(
       case ReductionType::kForcingColumn: {
         AffinePrimalMap::Expr e;
         e.poisoned = true;
+        e.cause = AffinePrimalMap::PoisonCause::kForcingColumn;
+        e.cause_col = rec.col;
         exprs[rec.col] = std::move(e);
         break;
       }
@@ -1662,6 +1675,9 @@ bool HighsPostsolveStack::buildAffinePrimalMap(
           if (di.z_ok) {
             di.zlin = ze.lin;
             di.zconst = ze.constant;
+          } else {
+            di.z_cause = ze.cause;
+            di.z_cause_col = ze.cause_col;
           }
         }
         di.partner = rec.col2;
@@ -1673,8 +1689,13 @@ bool HighsPostsolveStack::buildAffinePrimalMap(
 
         AffinePrimalMap::Expr e;
         e.poisoned = true;
+        e.cause = AffinePrimalMap::PoisonCause::kDuplicateColumn;
+        e.cause_col = rec.col;
         exprs[rec.col] = e;
-        if (rec.col2 >= 0) exprs[rec.col2] = e;
+        if (rec.col2 >= 0) {
+          e.cause_col = rec.col2;
+          exprs[rec.col2] = e;
+        }
         break;
       }
       default:

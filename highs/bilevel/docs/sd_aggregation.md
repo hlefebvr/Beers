@@ -142,6 +142,45 @@ Each of these was implemented, swept over the 270, and removed.
   instances above 0.5 s the dive's win bucket straddles the entire loss bucket,
   and every threshold in the discriminating range costs solved instances.
 
+## Template mapping under presolve: the residual disabled classes (closed)
+
+The mode-2 template maps through MIP presolve via the affine primal map;
+any link support with non-affine recovery used to disable the WHOLE
+template (fail-closed).  After the duplicate-pair proportional rewrite and
+the degenerate-linear keep, 5 of 434 remained disabled.  Instrumented
+(every `DISABLED` line now names the form, the mechanism and the first
+offending original column) and closed on branch `sd-template-soundness`:
+
+- **exp-1-500-5-5_50_50** — `multi-column-u-recovery`: lambda recovers as
+  an affine form over several presolved columns.  Closed by the link
+  u-form vectors (`u_form_index`/`u_form_value`, aggregate_root consumers
+  only; the projected-cuts separator stays single-column and is never
+  armed for these templates).
+- **neos-5052403-cygnet_0_100 / _50_50, neos-787933_50_50, mas76_0_100** —
+  `dup-chained-merge`: a merged duplicate-column slot re-merged, poisoning
+  the captured merged-variable recovery that the pairwise rewrite
+  substitutes.  No pairwise identity rescues a chain, so these merges are
+  now VETOED at the presolve site (`sdTemplateVetoesMerge`), along with
+  form-non-proportional pairs and multiplier merges that violate the
+  link-merge closing condition `C_q == s*C_p` — exactly the merges the
+  rescue paths cannot undo.  Skipping a reduction is always sound.
+- Two links whose u_cols merged as a proportional duplicate pair now merge
+  into ONE link on `zeta = lambda_p + s*lambda_q` when `C_q == s*C_p`
+  (checked; identity, no preimage selection); compl candidates merge only
+  under the additional checked `b_q == s*b_p`, `D_q == s*D_p` and are
+  dropped otherwise (candidate-dropping is sound, term-dropping is not).
+- **ForcingColumn protection was NOT implemented**: the instrumented
+  measurement showed ForcingColumn as the binding poison on NONE of the 5
+  (4x dup-chained-merge, 1x multi-column-u).  If a future instance
+  reports `forcing-column` / `dup-then-forcing-column`, the planned fix
+  is to skip the ForcingColumn reduction on template-support columns.
+
+All 5 now map USABLE; the no-regression set (interKP-500-100-3-1,
+OR5x250-0.50_9.dat-50, 2AP05-1, lseu-0.900000, neos-1109824_50_50,
+sorrell3_0_100, xuLarge900-9) reproduces its objectives exactly.  Known
+conservative edge: cross-restart chains are not tracked by the veto; they
+fail CLOSED with the `dup-chained-merge` instrument.
+
 ## Known wart
 
 The block is built into `model_` and then deleted (`drop_sd_block`), whose
