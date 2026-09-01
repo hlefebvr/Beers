@@ -6101,6 +6101,23 @@ void HighsMipSolverData::remapSdTemplate() {
     // fail the check and correctly keep the form unmappable.  Single-
     // column uses (u_col, pair/col channels) never see this path: they
     // read amap.expr directly and stay disabled on poisoned entries.
+    // Precise disable diagnostics (item: sound template mapping).  Records
+    // the FIRST mechanism that fails a form: which poison type bound and the
+    // first offending ORIGINAL column.  transformForm fills kind/col; the
+    // call sites fill where/link.  Diagnostic only -- every soundness
+    // decision still keys on the boolean failure itself.
+    struct RemapFail {
+      const char* where = nullptr;  // "base" / "link-expr" / "u_col" / ...
+      HighsInt link = -1;           // ordinal in the ORIGINAL link list
+      const char* kind = nullptr;   // mechanism name
+      HighsInt col = -1;            // first offending original column
+    } fail;
+    auto poisonKind =
+        [](const presolve::HighsPostsolveStack::AffinePrimalMap::Expr& e)
+        -> const char* {
+      return presolve::HighsPostsolveStack::AffinePrimalMap::poisonCauseName(
+          e.cause);
+    };
     auto transformForm = [&](const std::vector<HighsInt>& idx,
                              const std::vector<double>& val,
                              std::vector<HighsInt>& out_idx,
@@ -6111,32 +6128,74 @@ void HighsMipSolverData::remapSdTemplate() {
       // Pass A: raw per-original-column coefficients (a column may repeat).
       std::map<HighsInt, double> raw;
       for (size_t k = 0; k < idx.size(); ++k) raw[idx[k]] += val[k];
+      // Per-form failure slots; call sites decide whether the form failure
+      // disables anything before promoting them into `fail`.
+      fail.kind = nullptr;
+      fail.col = -1;
       for (const auto& [oc, c] : raw) {
         auto it = amap.expr.find(oc);
-        if (it == amap.expr.end()) return false;
+        if (it == amap.expr.end()) {
+          fail.kind = "no-amap-entry";
+          fail.col = oc;
+          return false;
+        }
         if (!it->second.poisoned) {
           cst += c * it->second.constant;
           for (const auto& t : it->second.lin) acc[t.first] += c * t.second;
           continue;
         }
         auto dit = amap.dup.find(oc);
-        if (dit == amap.dup.end() || !dit->second.z_ok) return false;
+        if (dit == amap.dup.end() || !dit->second.z_ok) {
+          if (dit == amap.dup.end()) {
+            fail.kind = poisonKind(it->second);
+          } else {
+            // Name what poisoned the MERGED variable's recovery: chained
+            // DuplicateColumn merges vs a ForcingColumn on the merged slot.
+            using PC =
+                presolve::HighsPostsolveStack::AffinePrimalMap::PoisonCause;
+            switch (dit->second.z_cause) {
+              case PC::kDuplicateColumn:
+                fail.kind = "dup-chained-merge";
+                break;
+              case PC::kForcingColumn:
+                fail.kind = "dup-then-forcing-column";
+                break;
+              default:
+                fail.kind = "dup-merged-var-nonaffine";
+                break;
+            }
+          }
+          fail.col = it->second.cause_col >= 0 ? it->second.cause_col : oc;
+          return false;
+        }
         const auto& di = dit->second;
         // Process each pair once, from its `col` member; the partner's
         // entry is consumed here and skipped when its own turn comes.
         if (!di.is_col) {
           auto pit = raw.find(di.partner);
-          if (pit == raw.end()) return false;  // dup present, col absent
+          if (pit == raw.end()) {  // dup present, col absent
+            fail.kind = "dup-partner-absent-from-form";
+            fail.col = oc;
+            return false;
+          }
           continue;  // handled from the col side
         }
         auto pit = raw.find(di.partner);
-        if (pit == raw.end()) return false;  // col present, dup absent
+        if (pit == raw.end()) {  // col present, dup absent
+          fail.kind = "dup-partner-absent-from-form";
+          fail.col = oc;
+          return false;
+        }
         const double c_col = c;
         const double c_dup = pit->second;
         // Proportionality check: c_dup == scale * c_col, relative tol.
         const double ref =
             std::max({std::abs(c_dup), std::abs(di.scale * c_col), 1.0});
-        if (std::abs(c_dup - di.scale * c_col) > 1e-9 * ref) return false;
+        if (std::abs(c_dup - di.scale * c_col) > 1e-9 * ref) {
+          fail.kind = "dup-nonproportional-coeffs";
+          fail.col = oc;
+          return false;
+        }
         cst += c_col * di.zconst;
         for (const auto& t : di.zlin) acc[t.first] += c_col * t.second;
       }
@@ -6170,13 +6229,25 @@ void HighsMipSolverData::remapSdTemplate() {
     HighsInt links_kept = 0, links_zero = 0, links_folded = 0;
     bool usable = transformForm(src.base_index, src.base_value,
                                 out.base_index, out.base_value, base_cst);
+    if (!usable) fail.where = "base";
     std::map<HighsInt, double> base_acc;
     if (usable) {
       for (size_t k = 0; k < out.base_index.size(); ++k)
         base_acc[out.base_index[k]] += out.base_value[k];
-      for (const auto& lk : src.links) {
+      for (size_t li = 0; li < src.links.size(); ++li) {
+        const auto& lk = src.links[li];
         auto uit = amap.expr.find(lk.u_col);
         if (uit == amap.expr.end() || uit->second.poisoned) {
+          fail.where = "u_col";
+          fail.link = (HighsInt)li;
+          if (uit == amap.expr.end()) {
+            fail.kind = "no-amap-entry";
+            fail.col = lk.u_col;
+          } else {
+            fail.kind = poisonKind(uit->second);
+            fail.col = uit->second.cause_col >= 0 ? uit->second.cause_col
+                                                  : lk.u_col;
+          }
           usable = false;
           break;
         }
@@ -6190,6 +6261,8 @@ void HighsMipSolverData::remapSdTemplate() {
             ++links_zero;
             continue;
           }
+          fail.where = "link-expr";
+          fail.link = (HighsInt)li;
           usable = false;
           break;
         }
@@ -6208,6 +6281,10 @@ void HighsMipSolverData::remapSdTemplate() {
           continue;
         }
         if (ue.lin.size() != 1) {
+          fail.where = "u_col";
+          fail.link = (HighsInt)li;
+          fail.kind = "multi-column-u-recovery";
+          fail.col = lk.u_col;
           usable = false;  // multi-column lambda recovery: not representable
           break;
         }
@@ -6383,8 +6460,11 @@ void HighsMipSolverData::remapSdTemplate() {
     // decision on this path is "no SD rows at all when presolve breaks the
     // template, but MEASURE how often that happens" (docs/sd_aggregation.md).
     if (src.aggregate_root && !usable)
-      std::printf("[sd-root-agg] template DISABLED by presolve (non-affine "
-                  "lambda recovery or unmappable expr); no root aggregation\n");
+      std::printf("[sd-root-agg] template DISABLED by presolve: form %s "
+                  "(link %d) mechanism %s first-offending-origcol %d; no "
+                  "root aggregation\n",
+                  fail.where ? fail.where : "unknown", (int)fail.link,
+                  fail.kind ? fail.kind : "unknown", (int)fail.col);
     else if (src.aggregate_root && links_kept == 0 &&
              links_zero + links_folded > 0)
       std::printf("[sd-root-agg] all %d link(s) vanished under presolve "
@@ -6403,7 +6483,7 @@ void HighsMipSolverData::remapSdTemplate() {
       std::fprintf(stderr,
                    "[sd-remap] mapped template: links kept %d zero %d "
                    "folded %d -> %s under presolve; col-channel %d/%d %s, "
-                   "pair-channel %d/%d %s\n",
+                   "pair-channel %d/%d %s%s%s\n",
                    (int)links_kept, (int)links_zero, (int)links_folded,
                    !usable ? "DISABLED"
                    : links_kept > 0
@@ -6413,7 +6493,9 @@ void HighsMipSolverData::remapSdTemplate() {
                    (int)dst.col_links.size(), (int)src.col_links.size(),
                    dst.col_links.empty() ? "DISABLED" : "USABLE",
                    (int)dst.pair_links.size(), (int)src.pair_links.size(),
-                   dst.pair_links.empty() ? "DISABLED" : "USABLE");
+                   dst.pair_links.empty() ? "DISABLED" : "USABLE",
+                   !usable ? "; reason " : "",
+                   !usable ? (fail.kind ? fail.kind : "unknown") : "");
     return;
   }
 
