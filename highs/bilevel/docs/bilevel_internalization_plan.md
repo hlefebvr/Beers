@@ -32,7 +32,7 @@ solver. The wrapper repo stays intact as a multi-solver harness for the
 ## Key code-grounded facts (from Plan agent)
 
 - **`HGS_C_Wrapper`'s method set is a strict subset of the fork's `Highs` public API**
-  (`Highs.h` already exposes `addComplementarityPair/RowPair`, `addProductTriple`,
+  (`Highs.h` already exposes `addComplementarityPair/RowPair`, `addProductTriple` -- since deleted,
   `addSeededCut`, `setSdTemplate`, `clearComplementarityData`). Detemplating = 1:1 retarget.
 - **The MPS factory (`mps_aux_data_factory.hpp`) parses through the interface too**
   (`M_mps_model.read(mps)` → row-by-row queries). Detemplation maps this to

@@ -5,7 +5,7 @@
 /*                                                                       */
 /**@file mip/HighsSdRootAggregate.h
  * @brief One-shot root aggregation of the strong-duality z-block, derived
- * in PRESOLVED space (HBS_SD_AGGREGATE=2).
+ * in PRESOLVED space (the -R default; the HBS_SD_AGGREGATE mode knob is retired).
  *
  * The bilevel wrapper installs the mapped SD template as pure bookkeeping
  * (HighsSdTemplate::aggregate_root); remapSdTemplate pushes it through the

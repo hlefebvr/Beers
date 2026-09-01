@@ -7,8 +7,8 @@ source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 
 ## -R vs HBS_SD_EXACT interaction (from solver.hpp, solve())
 
--R (add_initial_vis) is skipped when HBS_SD_EXACT fired: add_linearized_sd()'s
-z/lin_sd machinery is built for the complementarity-registered model and was
+-R (add_initial_vis) is skipped when HBS_SD_EXACT fired: the SD block (in its
+historical static-z form, add_linearized_sd -- deleted 2026-09) was
 found (empirically, the same way as the HBS_LAZY_SD interaction) to produce a
 wrong "Infeasible" verdict on a real inter-fire instance with a known true
 optimum when combined with the exact SD row + dropped complementarity. The
@@ -61,13 +61,22 @@ best-known on every measured family. A/B modes:
   the postsolve remap, so it forced presolve+restarts off for the whole solve.
   It was the baseline the remap was measured against, never a configuration
   worth shipping, and it is gone; =5 now falls through to the mapped default.
+- =6 (removed 2026-09) z-persistent scaffold: DELETED together with the whole
+  model-resident z machinery (setup_lazy_sd, the product-triple stack,
+  HighsProductMcCormickCuts); =6 now falls through to the mapped default.
+  Its measured verdict is kept below as history.
 
 A root gate ("skip SD if root-slack") was considered and REJECTED: hp1/K5030
 are root-slack under presolve yet won via 30/37 in-tree node cuts; if
 slack-instance overhead ever matters, add a dry-out counter (stop separating
 after N calls with the TRUE bilinear gap non-violated), not a root gate.
 
-## Mode 6 (z-persistent scaffold) post-mortem (from solver.hpp, solve())
+## Mode 6 (z-persistent scaffold) post-mortem (HISTORICAL -- code deleted 2026-09)
+
+Everything this section names -- setup_lazy_sd, lin_sd + z_p columns,
+registered product links (HBS_PRODUCT_PROP), HighsProductMcCormickCuts,
+remapProductTriples, propagateProductTriples -- was deleted from the tree;
+the verdict below is why nothing of value was lost.
 
 =6 z-persistent scaffold: the lin_sd row + z_p columns + registered product
 links, with NO static overestimator rows -- HighsProductMcCormickCuts
@@ -211,11 +220,11 @@ Hence phase 3 re-derives the chosen candidate through the SAME enumeration
 used for evaluation (chooseCand), so value and assembly cannot drift.
 # Staged from kkt_reformulation.hpp -> sd_lazy_modes.md
 
-## One z per link that enters lin_sd (from kkt_reformulation.hpp, add_linearized_sd_to)
+## One z per link that enters lin_sd (HISTORICAL -- add_linearized_sd_to deleted 2026-09)
 
 A row with an empty C_i contributes no bilinear term, so its z would appear in no row at all: presolve strips it, but only after it has been built, shipped and remapped, and with HBS_PRESOLVE=off it simply stays. Measured on air04-0.100000: 823 z columns created for the 39 that matter. z_index_of_link_ replaces the old implicit "first_aux + p" identity mapping.
 
-## Lazy-SD scaffold design (from kkt_reformulation.hpp, setup_lazy_sd)
+## Lazy-SD scaffold design (HISTORICAL -- setup_lazy_sd deleted 2026-09)
 
 HBS_LAZY_SD=6 (also auto-SD probe mode 3) installs the lin_sd row + z columns + product links but NO static McCormick overestimator rows -- the HighsProductMcCormickCuts separator adds only the violated facets, with the box taken live from the domain, so they sharpen as redcost fixing tightens lambda and node domains tighten x. This is the "one generic scaffold, cuts added along the way only when they cut" design; contrast add_linearized_sd + add_initial_*_overestimators, which freezes 2*m_C dense rows into every node LP.
 
@@ -239,7 +248,7 @@ On normalClique60-90-1 the OBBT sweep is 6.56 s of a 7.21 s -R run while the tre
 
 Measured before the gate existed: -R builds ZERO overestimators on 48 of 434 curated instances yet still paid for the block on all of them (columns, rows, and a perturbed search) -- partial coverage is worth exactly as much as no coverage because a single uncovered z_p makes the whole lin_sd row vacuous.
 
-## Compl-substituted overestimators: why C1 pays, default-on evidence (from kkt_reformulation.hpp, add_compl_oes_to)
+## Compl-substituted overestimators: why C1 pays, default-on evidence (HISTORICAL as row builders -- add_compl_oes_to deleted 2026-09; the compl-substituted FORMS live on in the root-aggregation template, gated by HBS_R_COMPL_OES)
 
 Why this is worth it on exactly the families -R helps: C1 needs only a lambda LOWER bound, and lambda >= 0 always supplies one. With ulo = 0 it collapses to z_i <= (b_i - vlo)*lambda_i -- a facet available where the classic OE1 is NOT, since that one needs a finite lambda UPPER bound and the max-lambda LP returns +inf on clique, xuLarge and general20 alike (measured: 0 second overestimators on every one). Its coefficient b_i - vlo is a row-derived bound on max C_i x, which can be far tighter than the box bound Cix_plus the classic facet uses.
 
@@ -247,11 +256,11 @@ The classic and compl facets estimate the SAME term z_i (unlike the column/pair 
 
 DEFAULT ON since 383a4f08c (2026-08-08: 434-instance sweep, box+compl +3 solved over plain box, reproduced across four independent sweeps). NB the SAME substitution in the lazy separator (HIGHS_SD_COMPL_CANDS) remains gated off: candidate c1 there cut off the known optimum on miblp_20_20_50_0110_15_5 (-245.5 vs -285.8 true), suspected mismatch between the assumed lambda_i*s_i = 0 and the pair/dual semantics of that row-pair reformulation. The static facets went through the full sweep with no objective mismatch, which is the evidence the default rests on; the lazy-candidate root cause stays open.
 
-## Dominance merge measurement (from kkt_reformulation.hpp, add_compl_oes_to)
+## Dominance merge measurement (HISTORICAL -- add_compl_oes_to deleted 2026-09)
 
 Presolve does not remove the dominated C1 rows: the rows are not proportional, so parallel/duplicate-row detection does not match them, and z has no a-priori upper bound, so activity-based redundancy cannot prove either one redundant -- the implication needs the sign of lambda. Measured: on xuLarge500-1 (lambda_ub infinite, so A2 and C1 are the only facets) adding the 200 dominated C1 rows still moved the search, 83 -> 87 nodes.
 
-## Violation-only compl facets (=2): design + harness-kill incident (from kkt_reformulation.hpp, add_compl_oes_lazy)
+## Violation-only compl facets (=2): design + harness-kill incident (HISTORICAL -- add_compl_oes_lazy deleted 2026-09; HBS_R_COMPL_OES != 1 now just drops the compl forms from the root-aggregation template)
 
 The static form (=1) measured slightly negative on some sweeps: facets dominated by the classic ones at the points actually visited sit in every node LP earning nothing; the =2 variant pays only for the ones that bite (root Kelley loop). Why a ROOT loop rather than in-tree separation: rows added to model_ before the MIP are ordinary model rows and nothing has to survive a presolve remap; in-tree separation would need per-link metadata to stay index-stable, which is exactly what kills the product-triple path (remapProductTriples admits only a pure renaming and drops 100% of links; see the HBS_LAZY_SD=6 notes in solver.hpp).
 

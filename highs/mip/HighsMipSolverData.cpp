@@ -3079,7 +3079,7 @@ void HighsMipSolverData::runMipPresolve(
                              presolve_status, *mipsolver.orig_model_,
                              *mipsolver.model_);
 
-  // Root SD aggregation, permanent-row delivery (HBS_SD_AGGREGATE=2 with
+  // Root SD aggregation, permanent-row delivery (the -R default, with
   // HBS_SD_AGGREGATE_ROWS=1): derive on the freshly presolved model and
   // append the rows BEFORE runSetup builds any row-indexed structure, so
   // they are ordinary model rows everywhere (node LPs, propagation,
@@ -5146,7 +5146,7 @@ restart:
       return clockOff(profiling);
   }
 
-  // One-shot root SD aggregation (HBS_SD_AGGREGATE=2): rebuild the z-block
+  // One-shot root SD aggregation (the -R default): rebuild the z-block
   // in presolved space on a side copy of the just-solved root LP, warm from
   // its basis, and pool the dual-aggregated row + regime corners as cuts.
   // Self-gates on the aggregate_root template; placed AFTER the

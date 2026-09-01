@@ -315,7 +315,7 @@ class HighsLp {
     // supported on non-affine recoveries (ForcingColumn/DuplicateColumn)
     // are dropped conservatively.
     bool presolve_transform = false;
-    // Root-aggregation carrier (HBS_SD_AGGREGATE=2): the template is
+    // Root-aggregation carrier (the -R default): the template is
     // installed purely as post-presolve bookkeeping for the one-shot root
     // aux-LP aggregation (HighsSdRootAggregate) -- the z-block and its
     // overestimators are rebuilt in PRESOLVED space at the root, solved

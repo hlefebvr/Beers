@@ -1,5 +1,11 @@
 # The raw-index / presolve-off contract
 
+> HISTORICAL NOTE (2026-09): the `bilevel_.product` channel and everything
+> that consumed it (`remapProductTriples`, `propagateProductTriples`,
+> `HighsProductMcCormickCuts`, the `hbs_remap_live_product` mutation oracle)
+> was DELETED with the model-resident z machinery. The contract itself, and
+> the lessons below, still govern every surviving publisher.
+
 Standalone record. Everything needed to pick this up cold is here; no prior
 conversation required.
 

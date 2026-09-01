@@ -71,7 +71,7 @@ upper-level total over the whole original range (upper-level rows appear
 both before and after a given lower-level row: interleaved gaps plus the
 trailing block) before any lower-level index is assigned.
 
-## Remap-live mutation-oracle measurements (from check/bilevel/CMakeLists.txt)
+## Remap-live mutation-oracle measurements (HISTORICAL -- the product-triple remap and its `hbs_remap_live_product` test were DELETED 2026-09 with the z machinery; the mutation-oracle METHOD is the durable lesson)
 
 The correctness tests cannot cover the product-triple presolve remap. A
 wrong remap is silent (a stale index is still IN RANGE and addresses a

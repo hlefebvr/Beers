@@ -248,7 +248,7 @@ struct HighsMipSolverData {
     std::string label;
   };
   std::vector<SdRowCheck> sd_rows_check_;
-  // Root-aggregation GATE stash (HBS_SD_AGGREGATE=2): the z-block rows
+  // Root-aggregation GATE stash (the -R default): the z-block rows
   // assembled at presolve-end but NOT solved.  evaluateRootNode evaluates
   // the closed-form vacuity gate at the root LP optimum -- the block can
   // move the root bound iff  base(v*) + sum_p min_k OE_pk(v*) < lin_sd's
