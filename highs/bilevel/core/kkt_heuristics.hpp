@@ -1501,6 +1501,23 @@ namespace highs::bilevel
           std::min(time_cap,
                    r_.padm_opts_.bnb_time_limit - r_.heur_clock(data_out)));
 
+        // Deterministic budget denomination (HBS_DETERMINISTIC, default on):
+        // the BUDGET is time_cap converted to synthetic ticks, and the
+        // wall-clock limit is only the truncate-only OUTER deadline of the
+        // solve (remaining -t budget), exactly like the node-level PADM run.
+        // Handing time_cap itself to .time_limit made padm-root a race: on
+        // a machine slower than the tick calibration the wall stop fires
+        // first, and whether the run lands its feasible point before the
+        // deadline depends on load / binary code layout (measured flip:
+        // xuLarge1000-1, 119 vs 557 B&B nodes).
+        const double budget_ticks = det_effort()
+          ? double(time_cap) * det_ticks_per_sec()
+          : 0.0;
+        const Real wall_cap = det_effort()
+          ? std::max(Real(1), Real(r_.padm_opts_.bnb_time_limit)
+                       - Real(data_out->running_time))
+          : time_cap;
+
         // Progress probe: a quarter of what PADM is about to be given.  The
         // successful runs measured so far land their FIRST alternation well
         // inside that, and the dead ones cannot land one at any budget.
@@ -1559,7 +1576,8 @@ namespace highs::bilevel
                   : ((i % 2) ? penalty_auto : Real(1));
                 entries[i].problem = r_.padm_portfolio_problems_[i].get();
                 entries[i].options
-                  .time_limit(IntValue(time_cap))
+                  .time_limit(IntValue(wall_cap))
+                  .tick_limit(budget_ticks)
                   .max_iteration(IntValue(r_.padm_opts_.max_iteration))
                   .initial_penalty_param(worker_penalty)
                   .terminate_first_feasible(r_.padm_opts_.mode == 1)
@@ -1620,7 +1638,8 @@ namespace highs::bilevel
         std::unique_ptr<PadmSolver> padm_up(new PadmSolver(*r_.padm_problem_));
         typename PadmSolver::Options padm_options;
         padm_options
-          .time_limit(IntValue(time_cap))
+          .time_limit(IntValue(wall_cap))
+          .tick_limit(budget_ticks)
           .max_iteration(IntValue(r_.padm_opts_.max_iteration))
           .initial_penalty_param(penalty0)
           .terminate_first_feasible(r_.padm_opts_.mode == 1)
@@ -1686,9 +1705,18 @@ namespace highs::bilevel
                             << penalty_auto << " cap=" << rescue_cap << "s\n";
                 if (rescue_cap >= Real(1))
                   {
+                    // same denomination as the first attempt: budget in
+                    // ticks (det mode), wall stays the outer deadline
                     padm_options
                       .initial_penalty_param(penalty_auto)
-                      .time_limit(IntValue(rescue_cap));
+                      .time_limit(IntValue(det_effort()
+                        ? std::max(Real(1),
+                            Real(r_.padm_opts_.bnb_time_limit)
+                              - Real(data_out->running_time) - elapsed)
+                        : rescue_cap))
+                      .tick_limit(det_effort()
+                        ? double(rescue_cap) * det_ticks_per_sec()
+                        : 0.0);
                     // Build the replacement instance locally and only adopt
                     // it once fully built: if the rebuild throws, the old
                     // padm_problem_ must stay valid rather than end up null
@@ -1730,7 +1758,15 @@ namespace highs::bilevel
 
         const Real padm_secs = std::chrono::duration<Real>(
           std::chrono::steady_clock::now() - padm_t0).count();
-        r_.heur_spent_ += padm_secs;
+        // Pool draw: deterministic pseudo-seconds (this run's ticks at the
+        // reference rate) under det mode, so heur_pool_left() -- and with it
+        // every later heuristic budget -- stays machine-independent.  Wall
+        // seconds are still what the results table reports.  (If the stall
+        // rescue rebuilt the solver, only the rescue's ticks are counted;
+        // an under-draw, but a deterministic one.)
+        r_.heur_spent_ += det_effort()
+          ? Real(padm.ticks_used() / det_ticks_per_sec())
+          : padm_secs;
         RealVector xy = padm.primal_solution();
         RealVector duals = padm.incumbent_solution_2nd();
         bool have_incumbent = padm.best_upper_bound() < Real(1e40)
