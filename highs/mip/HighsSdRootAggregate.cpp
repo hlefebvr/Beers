@@ -27,8 +27,8 @@ struct BlockRow {
   double lo = -kHighsInf;
   double up = kHighsInf;
   // Facet metadata: family 1/2 = classic McCormick OE1/OE2, 3/4 =
-  // compl-substituted C1/C2 (same tags as the mode-1 sd_facet_family_);
-  // -1 for lin_sd.  link = position in tmpl.links.
+  // compl-substituted C1/C2; -1 for lin_sd.  link = position in
+  // tmpl.links.
   int family = -1;
   HighsInt link = -1;
 };

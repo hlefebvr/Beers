@@ -2574,285 +2574,17 @@ namespace highs::bilevel
         return sep_dual_ps_active_ ? &sep_dual_amap_ : nullptr;
       }
 
-      // ---------------------------------------------------------------------
-      // -R root gate: what does the static SD block actually buy at the root?
-      // ---------------------------------------------------------------------
-
-      // (rows, cols) of the master model right now -- the mark
-      // drop_sd_block rewinds to.
-      std::pair<Index, Index>
-      model_dims() const
-      {
-        return { Index(::highs::bilevel::util::hgs_num_constrs(model_)),
-                 Index(::highs::bilevel::util::hgs_num_vars(model_)) };
-      }
-
-      // Remove the static SD block again: every row and column appended since
-      // (first_row, first_col).  The z columns are the LAST columns and the
-      // lin_sd/overestimator rows the LAST rows at this point (nothing else has
-      // been added between), so the deletion shifts no index any other
-      // structure holds -- complementarity pairs live on the primal/dual
-      // columns that keep their positions.
-      void
-      drop_sd_block(Index first_row, Index first_col)
-      {
-        const Index nrow = ::highs::bilevel::util::hgs_num_constrs(model_);
-        const Index ncol = ::highs::bilevel::util::hgs_num_vars(model_);
-        if (nrow > first_row)
-          ::highs::bilevel::util::hgs_check(
-              model_.deleteRows((HighsInt)first_row, (HighsInt)(nrow - 1)),
-              "deleteRows(sd-block)");
-        if (ncol > first_col)
-          ::highs::bilevel::util::hgs_check(
-              model_.deleteCols((HighsInt)first_col, (HighsInt)(ncol - 1)),
-              "deleteCols(sd-block)");
-        z_index_of_link_.assign(data_.ll_num_primal_constraints, Index(-1));
-        has_lin_sd_ = false;
-      }
-
-      // One-shot SD surrogate: keep the block's ROOT BOUND, throw the block
-      // away.  Solve the plain LP relaxation once with the block in place and
-      // aggregate its rows with their own LP duals.  Every z column is FREE
-      // and zero-cost, so LP dual feasibility prices it out exactly -- the
-      // z terms of the aggregate cancel identically, and what is left is a
-      // single globally valid inequality over the original KKT columns that
-      // supports the root LP optimum.  It is a nonnegative combination of
-      // valid rows, so it is valid everywhere, not just at the root.
-      //
-      // What it gives up against the block: the overestimators sharpen as
-      // branching tightens the boxes, while this row is frozen at the root
-      // combination.  That is exactly the term measured NEGATIVE on the
-      // families where the block hurts.
-      //
-      // Returns false (block left untouched) when the LP does not solve or
-      // the z coefficients do not cancel to tolerance.
-      bool
-      aggregate_and_drop_sd_block(Index first_row, Index first_col,
-                                  Real lp_budget)
-      {
-        // Corners are PURE BOX ARITHMETIC -- no LP solution enters them -- so
-        // they are assembled before the auxiliary solve.  They are NOT added
-        // to the aux model: being implied by the block already in it they
-        // cannot change its optimal value, only which optimal basis the
-        // simplex reaches, and seeding it with them measured 2.2 points of
-        // geomean WORSE (c6-auxcorners-nosep-r270, 0.913 -> 0.935).
-        const HighsLp& mlp = model_.getLp();
-        const Index nrow = Index(::highs::bilevel::util::hgs_num_constrs(model_));
-        const Index ncol = Index(::highs::bilevel::util::hgs_num_vars(model_));
-        // REGIME CORNERS (HBS_SD_AGGREGATE_CORNERS, default on): the
-        // dual-optimal row freezes ONE convex combination per link, chosen at
-        // the root where OE2 binds -- so it carries the root level and can
-        // never switch to the OE1 regime that collapses when branching drives
-        // lambda_p to 0.  The block switches per link for free; a frozen row
-        // cannot.  So also emit the two PURE-FAMILY aggregates,
-        //     base(v) + sum_p OE_f,p(v) >= 0   for each facet family f,
-        // each valid by the same substitution argument (any valid upper
-        // estimate of z_p may replace it).  A family is only usable when
-        // EVERY link has a facet of it -- one missing link leaves that z
-        // unbounded above and the row vacuous, the coverage-gate rule again.
-        std::vector<std::pair<std::vector<HighsInt>, std::pair<std::vector<double>, double>>>
-            corner_rows;
-        if (::highs::bilevel::util::hbs_env_on("HBS_SD_AGGREGATE_CORNERS", true))
-          {
-            // link -> its facet row of each family
-            std::map<Index, std::map<int, Index>> facet_of;
-            for (Index r = first_row + 1; r < nrow; ++r)
-              {
-                auto fit = sd_facet_family_.find(r);
-                if (fit == sd_facet_family_.end()) continue;
-                Index link = -1;
-                for (HighsInt k = mlp.a_matrix_.start_[r];
-                     k < mlp.a_matrix_.start_[r + 1]; ++k)
-                  if (mlp.a_matrix_.index_[k] >= (HighsInt)first_col)
-                    { link = mlp.a_matrix_.index_[k]; break; }
-                if (link >= 0) facet_of[link][fit->second] = r;
-              }
-            std::vector<Index> zcols;
-            for (Index c = first_col; c < ncol; ++c) zcols.push_back(c);
-
-            // Assemble  base(v) + sum_p OE_{sel(p),p}(v) >= 0  for an
-            // arbitrary per-link family selection.  Each facet row is stored
-            // as  z_p + c_r . v <= u_r, i.e. z_p <= u_r - c_r . v, so
-            // substituting it for z_p weakens the row and keeps it valid.
-            auto assemble = [&](const std::map<Index, int>& sel) -> bool {
-              IndexVector cb_idx; RealVector cb_val;
-              build_sd_base_form(cb_idx, cb_val);
-              std::map<Index, double> ccoef;
-              for (Count k = 0; k < (Count)cb_idx.size(); ++k)
-                ccoef[cb_idx[k]] += cb_val[k];
-              double crhs = 0.0;
-              for (Index zc : zcols)
-                {
-                  auto sit = sel.find(zc);
-                  auto fit = facet_of.find(zc);
-                  if (sit == sel.end() || fit == facet_of.end()) return false;
-                  auto rit = fit->second.find(sit->second);
-                  if (rit == fit->second.end()) return false;
-                  const Index r = rit->second;
-                  if (std::abs(mlp.row_upper_[r]) >= kHighsInf) return false;
-                  crhs -= mlp.row_upper_[r];
-                  for (HighsInt k = mlp.a_matrix_.start_[r];
-                       k < mlp.a_matrix_.start_[r + 1]; ++k)
-                    if (mlp.a_matrix_.index_[k] < (HighsInt)first_col)
-                      ccoef[mlp.a_matrix_.index_[k]] -= mlp.a_matrix_.value_[k];
-                }
-              std::vector<HighsInt> ci;
-              std::vector<double> cv;
-              for (const auto& [c, v] : ccoef)
-                if (std::abs(v) > 1e-11)
-                  { ci.push_back((HighsInt)c); cv.push_back(v); }
-              if (ci.empty()) return false;
-              corner_rows.push_back({ci, {cv, crhs}});
-              return true;
-            };
-
-            // One PURE row per facet family: 1/2 are the two opposite
-            // McCormick corners of z_p = lambda_p*(C_p x), 3/4 the
-            // complementarity-substituted C1/C2 estimating the same z_p
-            // through lambda_p*(D_p y).  A family missing on even ONE link
-            // gives no row -- that z stays unbounded above and the row is
-            // vacuous.  A per-link fallback to another family was implemented
-            // and measured to fire on NOTHING: families are all-or-nothing per
-            // instance here, not partial (2AP05-17: 25 z columns, 25 with a
-            // facet, 25 tagged facet rows -- exactly one family present).
-            for (int fam : {1, 2, 3, 4})
-              {
-                std::map<Index, int> sel;
-                for (Index zc : zcols) sel[zc] = fam;
-                assemble(sel);
-              }
-          }
-
-
-        // The corners are NOT appended to the aux model.  They are implied by
-        // the block that is already in it, so they cannot change its optimal
-        // value -- only which optimal basis the simplex reaches, hence which
-        // dual certificate is extracted.  Measured (c6-auxcorners-nosep-r270):
-        // seeding the aux LP with them costs 2.2 points of geomean over the
-        // 270 (0.913 -> 0.935), harmful bucket 0.25 -> 0.29.  Steering the
-        // basis toward the regimes gives a WORSE certificate than leaving the
-        // simplex alone.
-        HighsLp lp = model_.getLp();
-        lp.bilevel_.pairs.clear();
-        lp.bilevel_.row_pairs.clear();
-        lp.bilevel_.sd_template = HighsLp::HighsSdTemplate();
-        lp.integrality_.clear();
-        Highs h;
-        h.setOptionValue("output_flag", false);
-        // Presolve ON, unlike the Kelley loop's house rule: this is a SINGLE
-        // solve with no warm basis to protect, and on the big KKT LPs the
-        // reduction is the difference between 23 s and a fraction of it
-        // (neos-934278_0_100).  Duals come back postsolved into the original
-        // row space, which is what the aggregation indexes.
-        h.setOptionValue("presolve",
-                         ::highs::bilevel::util::hbs_env_on(
-                             "HBS_SD_AGGREGATE_PRESOLVE", true) ? "on" : "off");
-        h.setOptionValue("threads", 1);
-        // Budgeted: this LP is pure setup, outside the -t accounting, and on
-        // a KKT model whose own root LP costs seconds it can dominate the
-        // solve.  Out of budget -> keep the block, which is the status quo.
-        if (lp_budget > Real(0)) h.setOptionValue("time_limit", (double)lp_budget);
-        h.passModel(lp);
-        if (h.run() != HighsStatus::kOk ||
-            h.getModelStatus() != HighsModelStatus::kOptimal)
-          {
-            std::cout << "[sd-aggregate] aux LP not optimal ("
-                      << h.modelStatusToString(h.getModelStatus())
-                      << "); block kept\n";
-            return false;
-          }
-        const std::vector<double>& rdual = h.getSolution().row_dual;
-        if (Index(rdual.size()) != nrow) return false;
-
-        // Aggregate  sum_i y_i * a_i' x >= sum_i y_i * rhs_i, taking each
-        // row's lower bound when y_i > 0 and its upper bound when y_i < 0
-        // (the side the multiplier's sign makes valid).
-        std::vector<double> agg(ncol, 0.0);
-        double rhs = 0.0;
-        for (Index r = first_row; r < nrow; ++r)
-          {
-            const double y = rdual[r];
-            if (std::abs(y) <= 1e-12) continue;
-            const double side = y > 0 ? mlp.row_lower_[r] : mlp.row_upper_[r];
-            if (std::abs(side) >= kHighsInf) return false;
-            rhs += y * side;
-            for (HighsInt k = mlp.a_matrix_.start_[r];
-                 k < mlp.a_matrix_.start_[r + 1]; ++k)
-              agg[mlp.a_matrix_.index_[k]] += y * mlp.a_matrix_.value_[k];
-          }
-
-        // The z terms must leave the aggregate.  A FREE zero-cost column is
-        // priced out exactly by dual feasibility, so the default path cancels
-        // to rounding error; any residual is charged to the rhs against the
-        // column's own box, and only an unbounded residual is unusable.
-        double scale = std::abs(rhs);
-        for (Index c = 0; c < first_col; ++c)
-          scale = std::max(scale, std::abs(agg[c]));
-        double zresid = 0.0;
-        for (Index c = first_col; c < ncol; ++c)
-          {
-            const double a = agg[c];
-            if (std::abs(a) <= 1e-7 * std::max(1.0, scale)) continue;
-            const double worst = a > 0 ? mlp.col_upper_[c] : mlp.col_lower_[c];
-            if (std::abs(worst) >= kHighsInf)
-              { zresid = std::max(zresid, std::abs(a)); continue; }
-            rhs -= a * worst;
-          }
-        if (zresid > 0.0)
-          {
-            std::cout << "[sd-aggregate] z coefficients did not cancel "
-                         "(residual " << zresid << "); block kept\n";
-            return false;
-          }
-
-        std::vector<HighsInt> inds;
-        std::vector<double> vals;
-        for (Index c = 0; c < first_col; ++c)
-          if (std::abs(agg[c]) > 1e-11)
-            { inds.push_back((HighsInt)c); vals.push_back(agg[c]); }
-        const bool vacuous = inds.empty();
-        if (vacuous)
-          // VACUOUS: no block row carries a dual, so the block does not move
-          // the root LP and there is no aggregated row to build.  The regime
-          // corners do NOT depend on the duals -- they are pure box
-          // arithmetic -- so they are still emitted below.  (This used to
-          // return here, which left 137 of the 270 instances with the block
-          // dropped and nothing put back.)
-          std::cout << "[sd-aggregate] vacuous (block does not move the root "
-                       "LP); no aux-LP row\n";
-        drop_sd_block(first_row, first_col);
-        if (!vacuous)
-          ::highs::bilevel::util::hgs_check(
-              model_.addRow(rhs, kHighsInf, (HighsInt)inds.size(), inds.data(),
-                            vals.data()),
-              "addRow(sd-aggregate)");
-        for (auto& cr : corner_rows)
-          ::highs::bilevel::util::hgs_check(
-              model_.addRow(cr.second.second, kHighsInf,
-                            (HighsInt)cr.first.size(), cr.first.data(),
-                            cr.second.first.data()),
-              "addRow(sd-aggregate-corner)");
-        if (!corner_rows.empty())
-          std::cout << "[sd-aggregate] + " << (long long) corner_rows.size()
-                    << " pure-family regime corner row(s)\n";
-        if (vacuous) return true;
-        std::cout << "[sd-aggregate] block replaced by 1 dual-aggregated row ("
-                  << inds.size() << " nonzeros)\n";
-        return true;
-      }
-
-      // HBS_SD_AGGREGATE=2 (root-aggregation mode): install the mapped SD
-      // template as PURE BOOKKEEPING -- no z column, no lin_sd row, no
-      // overestimator touches model_.  remapSdTemplate pushes the forms
+      // HBS_SD_AGGREGATE=2 (root-aggregation mode, the DEFAULT): install the
+      // mapped SD template as PURE BOOKKEEPING -- no z column, no lin_sd row,
+      // no overestimator touches model_.  remapSdTemplate pushes the forms
       // through the affine postsolve map, and HighsSdRootAggregate rebuilds
       // the z-block in PRESOLVED space at the root, solves it once warm from
       // the root basis, and pools the dual-aggregated row + regime corners
-      // as cuts.  Against mode 1 this pays presolve and the root-scale LP
-      // ONCE instead of twice, at the price of deriving the certificate on
-      // the presolved model (a different, to-be-measured cut).
+      // as cuts.  Against the deleted pre-presolve aggregate-and-drop mode
+      // this pays presolve and the root-scale LP ONCE instead of twice.
       //
-      // The per-link corner data mirrors exactly what the mode-1 builders
-      // consume (prepare_sd_corners must have run): expr box = [Cix-, Cix+],
+      // The per-link corner data mirrors exactly what the static-block (=0)
+      // builders consume (prepare_sd_corners must have run): expr box = [Cix-, Cix+],
       // u box = [lam-, lam+], and -- when HBS_R_COMPL_OES=1, its default --
       // the compl-substituted form  z_i = b_i*lambda_i - lambda_i*(D_i y)
       // with the box of D_i y.  All boxes are ORIGINAL-space; the mip-side
@@ -3256,9 +2988,6 @@ namespace highs::bilevel
 
             ::highs::bilevel::util::hgs_add_constr(m, oe.num_nonzeros(), oe.indices(), oe.values(),
                         ::highs::bilevel::util::hgs_less_equal(), rhs);
-            if (&m == &model_)
-              sd_facet_family_[Index(
-                  ::highs::bilevel::util::hgs_num_constrs(m) - 1)] = 1;
             ++first_oes;
           }
         return first_oes;
@@ -3334,9 +3063,6 @@ namespace highs::bilevel
             Real rhs = -lami_plus * Cix_minus;
             ::highs::bilevel::util::hgs_add_constr(m, oe.num_nonzeros(), oe.indices(), oe.values(),
                         ::highs::bilevel::util::hgs_less_equal(), rhs);
-            if (&m == &model_)
-              sd_facet_family_[Index(
-                  ::highs::bilevel::util::hgs_num_constrs(m) - 1)] = 2;
             ++second_oes;
           }
         return second_oes;
@@ -3419,9 +3145,6 @@ namespace highs::bilevel
                 ::highs::bilevel::util::hgs_add_constr(
                     m, oe.num_nonzeros(), oe.indices(), oe.values(),
                     ::highs::bilevel::util::hgs_less_equal(), ulo * vlo);
-                if (&m == &model_)
-                  sd_facet_family_[Index(
-                      ::highs::bilevel::util::hgs_num_constrs(m) - 1)] = 3;
                 ++added;
               }
 
@@ -3438,9 +3161,6 @@ namespace highs::bilevel
                 ::highs::bilevel::util::hgs_add_constr(
                     m, oe.num_nonzeros(), oe.indices(), oe.values(),
                     ::highs::bilevel::util::hgs_less_equal(), uhi * vhi);
-                if (&m == &model_)
-                  sd_facet_family_[Index(
-                      ::highs::bilevel::util::hgs_num_constrs(m) - 1)] = 4;
                 ++added;
               }
           }
@@ -4676,16 +4396,13 @@ namespace highs::bilevel
 
       bool has_lin_sd_;                 // lin_sd row + z auxiliaries present (-R)
       std::vector<Index> z_index_of_link_;  // link -> z column, -1 if none
-      // Block row -> overestimator family (1 = classic first / OE1,
-      // 2 = classic second / OE2, 3 = complementarity-substituted), recorded
-      // only for facets added to model_ itself.  The families do DIFFERENT
-      // jobs -- measured on interKP: OE2 carries the ROOT LEVEL (drop it and
-      // the root LP falls to 0, and interKP-500-100-3-1 goes 178 nodes ->
-      // 253013), while OE1 carries the COLLAPSE under branching (with
-      // lambda_lo = 0 it reads z_p <= Cix_max*lambda_p, so branching lambda_p
-      // to 0 forces z_p <= 0).  The regime-corner aggregates below need to
-      // tell them apart.
-      std::map<Index, int> sd_facet_family_;
+      // NB on the overestimator families (OE1/OE2/compl C1/C2): they do
+      // DIFFERENT jobs -- measured on interKP: OE2 carries the ROOT LEVEL
+      // (drop it and the root LP falls to 0, and interKP-500-100-3-1 goes
+      // 178 nodes -> 253013), while OE1 carries the COLLAPSE under branching
+      // (with lambda_lo = 0 it reads z_p <= Cix_max*lambda_p, so branching
+      // lambda_p to 0 forces z_p <= 0).  The regime-corner aggregates in
+      // HighsSdRootAggregate keep them apart for exactly this reason.
       bool sd_corners_ready_ = false;       // vi_* filled by prepare_sd_corners
       Count compl_dominated_ = 0;   // C1 facets skipped as dominated by A2
       // Retained SD bound refiner (also handed to templates as the base
