@@ -739,6 +739,11 @@ namespace highs::bilevel
         case HighsModelStatus::kObjectiveBound:        return MIPSolverExitCode::USER_OBJ_LIMIT;
         case HighsModelStatus::kObjectiveTarget:       return MIPSolverExitCode::USER_OBJ_LIMIT;
         case HighsModelStatus::kTimeLimit:             return MIPSolverExitCode::TIME_LIMIT;
+        // A user interrupt is only ever raised by our own deterministic
+        // tick clamp on PADM sub-solves (see PadmReformulation::solve_1st/
+        // solve_2nd): it is a budget stop exactly like kTimeLimit, just
+        // denominated in synthetic ticks instead of wall seconds.
+        case HighsModelStatus::kInterrupt:             return MIPSolverExitCode::TIME_LIMIT;
         case HighsModelStatus::kIterationLimit:        return MIPSolverExitCode::ITERATION_LIMIT;
         case HighsModelStatus::kSolutionLimit:         return MIPSolverExitCode::SOLUTION_LIMIT;
         case HighsModelStatus::kSolveError:            return MIPSolverExitCode::NUMERIC;

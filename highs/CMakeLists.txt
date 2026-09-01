@@ -192,6 +192,22 @@ else()
     target_link_libraries(highs PUBLIC highs_extras)
   endif()
 
+  # Layout-perturbation pad for debugging binary-layout nondeterminism.
+  # cmake -DHBS_PAD=N inserts N bytes of inert .text/.data/.bss into libhighs;
+  # solver behavior must be invariant under this knob.  Linked FIRST so the
+  # pad shifts the layout of everything after it.
+  set(HBS_PAD 0 CACHE STRING "Inert layout pad size in bytes (debugging aid)")
+  target_sources(highs PRIVATE util/HbsLayoutPad.cpp)
+  set_source_files_properties(util/HbsLayoutPad.cpp PROPERTIES
+    COMPILE_DEFINITIONS "HBS_PAD=${HBS_PAD}")
+
+  # Link-order perturbation knob (debugging aid, see HBS_PAD above): reversing
+  # the object order changes relative offsets between all symbols.
+  option(HBS_LINK_REVERSE "Reverse object link order (debugging aid)" OFF)
+  if(HBS_LINK_REVERSE)
+    list(REVERSE sources)
+  endif()
+
   target_sources(highs PRIVATE ${sources} ${headers} ${win_version_file})
 
   # Shared libhighs defaults to semantic interposition on GCC, which forces calls
