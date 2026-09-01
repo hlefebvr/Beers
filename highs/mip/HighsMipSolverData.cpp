@@ -6226,17 +6226,217 @@ void HighsMipSolverData::remapSdTemplate() {
     out.aggregate_root = src.aggregate_root;
     out.refiner = src.refiner;  // bounds are original-space scalars: valid
     double base_cst = 0.0;
-    HighsInt links_kept = 0, links_zero = 0, links_folded = 0;
+    HighsInt links_kept = 0, links_zero = 0, links_folded = 0,
+             links_merged = 0;
     bool usable = transformForm(src.base_index, src.base_value,
                                 out.base_index, out.base_value, base_cst);
     if (!usable) fail.where = "base";
     std::map<HighsInt, double> base_acc;
+
+    // ---- LAMBDA-DUPLICATE LINK MERGING support (row channel).  When the
+    // u_cols of two links p, q were merged by DuplicateColumn into
+    //   zeta = lambda_p + s*lambda_q   (affine recovery, amap.dup),
+    // the two bilinear terms merge EXACTLY into one, PROVIDED the expr
+    // forms close the algebra:
+    //   z_p + z_q = lambda_p*(C_p x) + lambda_q*(C_q x) = zeta*(C_p x)
+    // requires  C_q == s * C_p  (then lambda_p*C_p x + lambda_q*s*C_p x
+    // = (lambda_p + s*lambda_q)*(C_p x), an identity at every point --
+    // no selection involved).  The condition is CHECKED per pair; any
+    // miss fails closed with an instrument line.  Compl candidates merge
+    // only under the additional checked conditions  b_q == s*b_p  and
+    // D_q == s*D_p  (then b_p*zeta - zeta*(D_p y) = z_p + z_q at every
+    // bilevel-feasible point); otherwise they are DROPPED for the merged
+    // link -- candidate-dropping is sound, term-dropping is not. ----
+    std::map<HighsInt, HighsInt> link_of_ucol;
+    bool ucol_unique = true;
+    for (size_t li2 = 0; li2 < src.links.size(); ++li2)
+      if (!link_of_ucol.emplace(src.links[li2].u_col, (HighsInt)li2).second)
+        ucol_unique = false;
+    std::vector<uint8_t> link_consumed(src.links.size(), 0);
+    // form2 == s * form1, per aggregated original coefficient over the
+    // union of supports (same relative tolerance as the pair rewrite).
+    auto formsProportional = [](const std::vector<HighsInt>& i1,
+                                const std::vector<double>& v1,
+                                const std::vector<HighsInt>& i2,
+                                const std::vector<double>& v2,
+                                double s) -> bool {
+      std::map<HighsInt, double> r1, r2;
+      for (size_t k = 0; k < i1.size(); ++k) r1[i1[k]] += v1[k];
+      for (size_t k = 0; k < i2.size(); ++k) r2[i2[k]] += v2[k];
+      for (const auto& [c, a1] : r1) {
+        auto it2 = r2.find(c);
+        const double a2 = it2 == r2.end() ? 0.0 : it2->second;
+        const double ref = std::max({std::abs(a2), std::abs(s * a1), 1.0});
+        if (std::abs(a2 - s * a1) > 1e-9 * ref) return false;
+      }
+      for (const auto& [c, a2] : r2) {
+        if (r1.count(c)) continue;  // checked above
+        if (std::abs(a2) > 1e-9 * std::max(std::abs(a2), 1.0)) return false;
+      }
+      return true;
+    };
+    // Interval of x from valid bounds [lb, ub] on s*x (sign- and inf-safe).
+    auto divBounds = [](double lb, double ub, double s, double& olb,
+                        double& oub) {
+      if (s > 0) {
+        olb = lb <= -kHighsInf ? -kHighsInf : lb / s;
+        oub = ub >= kHighsInf ? kHighsInf : ub / s;
+      } else {
+        olb = ub >= kHighsInf ? -kHighsInf : ub / s;
+        oub = lb <= -kHighsInf ? kHighsInf : lb / s;
+      }
+    };
+    // Bounds on a + s*b from boxes of a and b (inf-safe).
+    auto sumScaledBounds = [](double alb, double aub, double blb, double bub,
+                              double s, double& olb, double& oub) {
+      double sblb, sbub;
+      if (s > 0) {
+        sblb = blb <= -kHighsInf ? -kHighsInf : s * blb;
+        sbub = bub >= kHighsInf ? kHighsInf : s * bub;
+      } else {
+        sblb = bub >= kHighsInf ? -kHighsInf : s * bub;
+        sbub = blb <= -kHighsInf ? kHighsInf : s * blb;
+      }
+      olb = (alb <= -kHighsInf || sblb <= -kHighsInf) ? -kHighsInf
+                                                      : alb + sblb;
+      oub = (aub >= kHighsInf || sbub >= kHighsInf) ? kHighsInf : aub + sbub;
+    };
+    // Intersect two valid intervals for the same quantity; on a numerically
+    // crossed result keep the first (same convention as intersectBox in the
+    // aggregate-root consumer).
+    auto safeIntersect = [](double plb, double pub, double qlb, double qub,
+                            double& olb, double& oub) {
+      olb = std::max(plb, qlb);
+      oub = std::min(pub, qub);
+      if (olb > oub + 1e-9) {
+        olb = plb;
+        oub = pub;
+      }
+    };
+
     if (usable) {
       for (size_t k = 0; k < out.base_index.size(); ++k)
         base_acc[out.base_index[k]] += out.base_value[k];
       for (size_t li = 0; li < src.links.size(); ++li) {
+        if (link_consumed[li]) continue;  // merged from its partner link
         const auto& lk = src.links[li];
         auto uit = amap.expr.find(lk.u_col);
+        if (uit != amap.expr.end() && uit->second.poisoned) {
+          // Poisoned multiplier: the only sound rescue is the link merge
+          // above -- attempt it, else fail closed with the mechanism.
+          auto dit = amap.dup.find(lk.u_col);
+          if (dit != amap.dup.end() && dit->second.z_ok && ucol_unique &&
+              dit->second.scale != 0.0) {
+            const auto& di = dit->second;
+            auto pit2 = link_of_ucol.find(di.partner);
+            if (pit2 == link_of_ucol.end() || (size_t)pit2->second == li) {
+              fail.where = "u_col";
+              fail.link = (HighsInt)li;
+              fail.kind = "dup-u-partner-not-a-link";
+              fail.col = lk.u_col;
+              usable = false;
+              break;
+            }
+            const size_t lj = (size_t)pit2->second;
+            const size_t lp = di.is_col ? li : lj;  // z = lam_p + s*lam_q
+            const size_t lq = di.is_col ? lj : li;
+            const auto& L_p = src.links[lp];
+            const auto& L_q = src.links[lq];
+            const double s = di.scale;
+            if (!formsProportional(L_p.expr_index, L_p.expr_value,
+                                   L_q.expr_index, L_q.expr_value, s)) {
+              fail.where = "u_col";
+              fail.link = (HighsInt)li;
+              fail.kind = "dup-u-links-nonproportional-exprs";
+              fail.col = lk.u_col;
+              usable = false;
+              break;
+            }
+            HighsLp::HighsSdLink m;
+            double cstm = 0.0;
+            if (!transformForm(L_p.expr_index, L_p.expr_value, m.expr_index,
+                               m.expr_value, cstm)) {
+              fail.where = "link-expr";
+              fail.link = (HighsInt)lp;
+              usable = false;
+              break;
+            }
+            if (di.zlin.empty()) {
+              // zeta fixed at zconst: the merged term is purely linear,
+              // zconst * (C_p x) -- fold into the base (or vanish at 0).
+              if (di.zconst == 0.0) {
+                links_zero += 2;
+              } else {
+                for (size_t k = 0; k < m.expr_index.size(); ++k)
+                  base_acc[m.expr_index[k]] += di.zconst * m.expr_value[k];
+                base_cst += di.zconst * cstm;
+                links_folded += 2;
+              }
+              link_consumed[lj] = 1;
+              continue;
+            }
+            if (di.zlin.size() == 1) {
+              m.u_col = di.zlin[0].first;
+              m.u_scale = di.zlin[0].second;
+              m.u_shift = di.zconst;
+            } else if (src.aggregate_root) {
+              m.u_col = -1;
+              m.u_scale = 0.0;
+              m.u_form_index.reserve(di.zlin.size());
+              m.u_form_value.reserve(di.zlin.size());
+              for (const auto& t : di.zlin) {
+                m.u_form_index.push_back(t.first);
+                m.u_form_value.push_back(t.second);
+              }
+              m.u_shift = di.zconst;
+            } else {
+              fail.where = "u_col";
+              fail.link = (HighsInt)li;
+              fail.kind = "multi-column-u-recovery";
+              fail.col = lk.u_col;
+              usable = false;
+              break;
+            }
+            m.expr_shift = cstm;
+            // expr bounds describe C_p x; q's stored bounds describe
+            // C_q x = s*(C_p x) and rescale into the same space.
+            double qelb, qeub;
+            divBounds(L_q.expr_lb, L_q.expr_ub, s, qelb, qeub);
+            safeIntersect(L_p.expr_lb, L_p.expr_ub, qelb, qeub, m.expr_lb,
+                          m.expr_ub);
+            // u bounds on zeta = lambda_p + s*lambda_q.
+            sumScaledBounds(L_p.u_lb, L_p.u_ub, L_q.u_lb, L_q.u_ub, s,
+                            m.u_lb, m.u_ub);
+            // Refiner slots hold bounds for the ORIGINAL per-link lambdas;
+            // zeta is neither, so the merged link opts out of refinement.
+            m.refiner_key = -1;
+            if (L_p.has_compl_form && L_q.has_compl_form) {
+              const double bref = std::max(
+                  {std::abs(L_q.compl_b), std::abs(s * L_p.compl_b), 1.0});
+              if (std::abs(L_q.compl_b - s * L_p.compl_b) <= 1e-9 * bref &&
+                  formsProportional(L_p.expr2_index, L_p.expr2_value,
+                                    L_q.expr2_index, L_q.expr2_value, s)) {
+                double cst2 = 0.0;
+                if (transformForm(L_p.expr2_index, L_p.expr2_value,
+                                  m.expr2_index, m.expr2_value, cst2)) {
+                  m.has_compl_form = true;
+                  m.compl_b = L_p.compl_b;
+                  m.expr2_shift = cst2;
+                  double q2lb, q2ub;
+                  divBounds(L_q.expr2_lb, L_q.expr2_ub, s, q2lb, q2ub);
+                  safeIntersect(L_p.expr2_lb, L_p.expr2_ub, q2lb, q2ub,
+                                m.expr2_lb, m.expr2_ub);
+                }
+              }
+              // else: compl candidates dropped for the merged link (sound).
+            }
+            out.links.push_back(std::move(m));
+            ++links_kept;
+            ++links_merged;
+            link_consumed[lj] = 1;
+            continue;
+          }
+        }
         if (uit == amap.expr.end() || uit->second.poisoned) {
           fail.where = "u_col";
           fail.link = (HighsInt)li;
@@ -6244,7 +6444,20 @@ void HighsMipSolverData::remapSdTemplate() {
             fail.kind = "no-amap-entry";
             fail.col = lk.u_col;
           } else {
-            fail.kind = poisonKind(uit->second);
+            auto dit = amap.dup.find(lk.u_col);
+            if (dit != amap.dup.end() && !dit->second.z_ok) {
+              using PC =
+                  presolve::HighsPostsolveStack::AffinePrimalMap::PoisonCause;
+              fail.kind = dit->second.z_cause == PC::kDuplicateColumn
+                              ? "dup-chained-merge"
+                          : dit->second.z_cause == PC::kForcingColumn
+                              ? "dup-then-forcing-column"
+                              : "dup-merged-var-nonaffine";
+            } else if (dit != amap.dup.end() && !ucol_unique) {
+              fail.kind = "dup-u-ambiguous-links";
+            } else {
+              fail.kind = poisonKind(uit->second);
+            }
             fail.col = uit->second.cause_col >= 0 ? uit->second.cause_col
                                                   : lk.u_col;
           }
@@ -6499,10 +6712,12 @@ void HighsMipSolverData::remapSdTemplate() {
       // and those two answers point opposite ways on whether to build more
       // of them.
       std::fprintf(stderr,
-                   "[sd-remap] mapped template: links kept %d zero %d "
-                   "folded %d -> %s under presolve; col-channel %d/%d %s, "
+                   "[sd-remap] mapped template: links kept %d (%d merged "
+                   "pairs) zero %d folded %d -> %s under presolve; "
+                   "col-channel %d/%d %s, "
                    "pair-channel %d/%d %s%s%s\n",
-                   (int)links_kept, (int)links_zero, (int)links_folded,
+                   (int)links_kept, (int)links_merged, (int)links_zero,
+                   (int)links_folded,
                    !usable ? "DISABLED"
                    : links_kept > 0
                        ? "USABLE"
