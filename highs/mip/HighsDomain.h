@@ -828,9 +828,6 @@ class HighsDomain {
   // propagate() whenever the generic queues drain.
   bool propagateComplementarity();
 
-  // Node-local bound tightening for product links z = u * (a'x): interval
-  // product of u's local bounds and the expression's local activity bounds.
-  bool propagateProductTriples();
 
   double getColLowerPos(HighsInt col, HighsInt stackpos, HighsInt& pos) const;
 

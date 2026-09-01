@@ -8,7 +8,9 @@ because ignoring them has already produced several false conclusions.
 
 ## Configurations to test
 
-* **Product-link propagation: ON vs OFF**
+* **Product-link propagation: ON vs OFF** (OBSOLETE 2026-09: the product
+  machinery was deleted with the model-resident z columns; kept for the
+  record.)
   (`HBS_PRODUCT_PROP=1` to register the links, `HIGHS_PRODUCT_PROP=0/1` for the
   node-local propagator; both require `-R`.)
   Currently DEFAULT OFF. It was disabled because it appeared to report wrong

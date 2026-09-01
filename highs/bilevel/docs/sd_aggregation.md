@@ -10,24 +10,25 @@ scores become pivot noise, and an 80%-dense row rides in every node LP.
 The aggregation extracts what the block PROVES into a handful of ordinary rows
 over the original KKT columns; no `z` column reaches the MIP search.
 
-## Modes (HBS_SD_AGGREGATE)
+## Root aggregation is the only -R semantics (HBS_SD_AGGREGATE retired)
 
-- **`2` — root aggregation, the DEFAULT.** Nothing is built into `model_`
-  pre-presolve; `setup_sd_aggregate_root_template` installs the mapped SD
-  template as pure bookkeeping, and `HighsSdRootAggregate` rebuilds the
-  z-block in PRESOLVED space at the MIP root, solves it once warm from the
-  root basis, and pools the dual-aggregated row + regime corners as cuts.
-  Pays presolve and the root-scale LP once instead of twice. Certified over
-  three 434-instance sweeps: 347 solved vs mode 1's 346, leading on all
-  metrics.
-- **`0` — the static block**, kept as model rows/columns: the reference
-  semantics and the escape hatch. Restores the pre-aggregation behavior
-  exactly.
-- **`1` — DELETED** ("aggregate-and-drop", the former default; design and
-  measurements preserved below). A user-supplied `=1` is accepted as an
-  alias for `=2` with a one-line notice, so existing scripts do not break.
-  The other retired experiments (`=3`/`=4`/`=8`) are gone with it; any
-  nonzero value selects mode 2.
+`-R` now means exactly one thing — **root aggregation**: nothing is built
+into `model_` pre-presolve; `setup_sd_aggregate_root_template` installs the
+mapped SD template as pure bookkeeping, and `HighsSdRootAggregate` rebuilds
+the z-block in PRESOLVED space at the MIP root — inside a throwaway SIDE
+aux LP, never the solved model — solves it once warm from the root basis,
+and pools the dual-aggregated row + regime corners as cuts. Pays presolve
+and the root-scale LP once instead of twice. Certified over three
+434-instance sweeps: 347 solved vs aggregate-and-drop's 346, leading on
+all metrics.
+
+The `HBS_SD_AGGREGATE` mode knob is retired: the historical modes were
+`0` (the static z-block kept as model rows/columns — DELETED together with
+the whole model-resident z machinery: `add_linearized_sd`, the OE row
+builders, the product-triple stack), `1` ("aggregate-and-drop", the former
+default — DELETED earlier, measurements preserved below) and `2` (root
+aggregation, now the only path). Setting the env prints a one-line
+retirement notice and changes nothing.
 
 ## The rows
 
@@ -60,7 +61,7 @@ Ablating the block's facet families on interKP, where it wins biggest:
 | interKP-500-100-3-1 | time | nodes | root LP |
 |---|---|---|---|
 | full block | 4.08 | 178 | 2769.87 |
-| first McCormick only (`-F`) | 300 (TL) | 253013 | **0** |
+| first McCormick only (the deleted `-F` flag) | 300 (TL) | 253013 | **0** |
 | no complementarity overestimators | 4.13 | 178 | 2769.87 |
 
 The families do DIFFERENT jobs. **OE2 carries the root level** — drop it and
@@ -79,17 +80,19 @@ corners supply both regimes as standing rows.
 
 ## Knobs
 
-- `HBS_SD_AGGREGATE=0` — keep the static block, restores it exactly.
 - `HBS_SD_AGGREGATE_CORNERS=0` — dual-optimal row only (no regime corners).
-- Mode-2-only: `HBS_SD_AGGREGATE_ROWS=0` (deliver as pooled cuts instead of
-  permanent rows), `HBS_SD_AGGREGATE_WARM=0` (cold root-block solve),
-  `HBS_SD_AGGREGATE_PROTECT=0` (allow cut aging to discard the dense
-  carriers). See `highs/mip/HighsSdRootAggregate.cpp`.
-- The mode-2 root-block LP deliberately has NO time cap: it is solved warm
+- `HBS_SD_AGGREGATE_ROWS=0` (deliver as pooled cuts instead of
+  permanent rows), `HBS_SD_AGGREGATE_WARM=0` — retired 2026-08 (warm root
+  start is unconditional), `HBS_SD_AGGREGATE_PROTECT=0` (allow cut aging
+  to discard the dense carriers). See `highs/mip/HighsSdRootAggregate.cpp`.
+- The root-block LP deliberately has NO time cap: it is solved warm
   from the root basis on the presolved model, where the mode-1 budget
   pathology (below) does not arise.
 
 ## Historical: mode 1, "aggregate-and-drop" (DELETED, was the default)
+
+(All mode numbers below are historical `HBS_SD_AGGREGATE` values; the knob
+itself is retired.)
 
 Mode 1 built the full block into `model_` pre-presolve, solved a full-model
 auxiliary LP copy, dual-aggregated the block rows, and deleted the block
@@ -101,7 +104,7 @@ kept as the baseline the current default was certified against:
 
 | | solved | geo | sgm10 |
 |---|---|---|---|
-| static `-R` block (default before mode 1) | 343 | 1.000 | 1.000 |
+| static `-R` block (default before mode 1; DELETED) | 343 | 1.000 | 1.000 |
 | mode 1 (aggregate-and-drop) | **346** | **0.952** | **0.977** |
 
 **0 objective disagreements over 434.** Three gains, no losses, all previously

@@ -665,12 +665,13 @@ that retained a tiny coefficient (total dynamism rejects 10680 -> 88163) and
 cut counts fell 67-77% corpus-wide.  Losing the inequality is a far worse
 trade than losing the 1e-10 term.
 
-The same policy is mirrored at HighsProductMcCormickCuts::emitFacet, where
+The same policy was mirrored at the since-deleted
+HighsProductMcCormickCuts::emitFacet, where
 the compensation branch is unexercised on the measured corpus: every
 coefficient reaching it is exactly 0.0, so that site performs zero
 compensations and zero keeps; it is kept consistent regardless.
 
-## First-plunge root predicate and the global-box coupling (from HighsProductMcCormickCuts.cpp, separateLpSolution)
+## First-plunge root predicate and the global-box coupling (HISTORICAL -- HighsProductMcCormickCuts deleted 2026-09)
 
 Root-vs-node must be decided by the explicit root-eval window
 (root_eval_active_), NOT num_nodes == 0: num_nodes is only flushed after a

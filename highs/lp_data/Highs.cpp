@@ -3068,37 +3068,6 @@ HighsStatus Highs::addComplementarityPair(HighsInt s_col, HighsInt lam_col,
   return HighsStatus::kOk;
 }
 
-HighsStatus Highs::addProductTriple(HighsInt z_col, HighsInt u_col,
-                                    HighsInt num_nz, const HighsInt* index,
-                                    const double* value, double expr_lb,
-                                    double expr_ub) {
-  if (z_col < 0 || z_col >= model_.lp_.num_col_ || u_col < 0 ||
-      u_col >= model_.lp_.num_col_) {
-    highsLogUser(options_.log_options, HighsLogType::kError,
-                 "addProductTriple: column index out of range\n");
-    return HighsStatus::kError;
-  }
-  HighsLp::HighsProductTriple triple;
-  triple.z_col = z_col;
-  triple.u_col = u_col;
-  triple.expr_index.reserve(num_nz);
-  triple.expr_value.reserve(num_nz);
-  for (HighsInt k = 0; k < num_nz; ++k) {
-    if (index[k] < 0 || index[k] >= model_.lp_.num_col_) {
-      highsLogUser(options_.log_options, HighsLogType::kError,
-                   "addProductTriple: expression index out of range\n");
-      return HighsStatus::kError;
-    }
-    triple.expr_index.push_back(index[k]);
-    triple.expr_value.push_back(value[k]);
-  }
-  triple.expr_lb = expr_lb;
-  triple.expr_ub = expr_ub;
-  model_.lp_.bilevel_.product.triples.push_back(std::move(triple));
-  model_.lp_.bilevel_.product.published_num_col = model_.lp_.num_col_;
-  return HighsStatus::kOk;
-}
-
 HighsStatus Highs::clearComplementarityData() {
   model_.lp_.bilevel_.clear();
   return HighsStatus::kOk;

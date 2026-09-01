@@ -279,20 +279,4 @@ if(BUILD_BILEVEL)
     PROPERTIES ENVIRONMENT "HBS_SD_CUT=0;HBS_SD_EXACT=0"
   )
 
-  # ---------------------------------------------------------------------------
-  # Product-triple presolve remap: assert it is ALIVE, not merely harmless.
-  # A wrong remap is silent (a stale index is still IN RANGE) and a green
-  # objective proves nothing here, so check_remap_live.py asserts the remap
-  # ran, kept links, reproduced the reference optimum, AND that corrupting
-  # the mapping CHANGES the node count -- which can only happen if a
-  # consumer really reads it.  (mutation-oracle measurements: docs/misc.md)
-  # ---------------------------------------------------------------------------
-  add_test(
-    NAME hbs_remap_live_product
-    COMMAND ${Python3_EXECUTABLE}
-            "${CMAKE_CURRENT_SOURCE_DIR}/check_remap_live.py"
-            --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
-            --instance   "${HBS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-10-20-20-4"
-            --time-limit 60
-  )
 endif()

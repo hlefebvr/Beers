@@ -836,18 +836,6 @@ namespace highs::bilevel
                 "addComplementarityRowPair");
     }
 
-    inline void hgs_add_product_triple(Highs& m, int z_col, int u_col, int num_nz,
-                                       const std::vector<int>& index,
-                                       const std::vector<double>& value,
-                                       double expr_lb = -std::numeric_limits<double>::infinity(),
-                                       double expr_ub =  std::numeric_limits<double>::infinity())
-    {
-      std::vector<HighsInt> idx(index.begin(), index.begin() + num_nz);
-      hgs_check(m.addProductTriple((HighsInt)z_col, (HighsInt)u_col, (HighsInt)num_nz,
-                                   idx.data(), value.data(), expr_lb, expr_ub),
-                "addProductTriple");
-    }
-
     inline void hgs_clear_compl_data(Highs& m)
     {
       hgs_check(m.clearComplementarityData(), "clearComplementarityData");

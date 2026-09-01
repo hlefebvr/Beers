@@ -3070,10 +3070,6 @@ void HighsMipSolverData::runMipPresolve(
     // presolve, every restart, and the presolve-only path.
     if (!mipsolver.orig_model_->bilevel_.sd_capbound.links.empty())
       remapCapBoundLinks();
-    // Likewise for the product links, so HighsDomain::propagateProductTriples
-    // and HighsProductMcCormickCuts run with presolve and restarts ON.
-    if (!mipsolver.orig_model_->bilevel_.product.triples.empty())
-      remapProductTriples();
   }
   mipsolver.timer_.stop(mipsolver.timer_.presolve_clock);
 
@@ -3083,7 +3079,7 @@ void HighsMipSolverData::runMipPresolve(
                              presolve_status, *mipsolver.orig_model_,
                              *mipsolver.model_);
 
-  // Root SD aggregation, permanent-row delivery (HBS_SD_AGGREGATE=2 with
+  // Root SD aggregation, permanent-row delivery (the -R default, with
   // HBS_SD_AGGREGATE_ROWS=1): derive on the freshly presolved model and
   // append the rows BEFORE runSetup builds any row-indexed structure, so
   // they are ordinary model rows everywhere (node LPs, propagation,
@@ -5150,7 +5146,7 @@ restart:
       return clockOff(profiling);
   }
 
-  // One-shot root SD aggregation (HBS_SD_AGGREGATE=2): rebuild the z-block
+  // One-shot root SD aggregation (the -R default): rebuild the z-block
   // in presolved space on a side copy of the just-solved root LP, warm from
   // its basis, and pool the dual-aggregated row + regime corners as cuts.
   // Self-gates on the aggregate_root template; placed AFTER the
@@ -5824,129 +5820,6 @@ void HighsMipSolverData::setupDomainPropagation() {
 
 }
 
-void HighsMipSolverData::remapProductTriples() {
-  // Same rule as every other remap here: transform FROM the immutable
-  // original, never from presolvedModel (postSolveStack is cumulative; see
-  // remapComplementarityPairs).
-  const auto& src = mipsolver.orig_model_->bilevel_.product;
-  auto& dst = presolvedModel.bilevel_.product;
-  // Copy-then-overwrite so a newly added field carries by default (see the
-  // obj_ratio incident in remapCapBoundLinks); every field that HOLDS AN
-  // INDEX must be cleared and rebuilt below -- here exactly `triples`.
-  dst = src;
-  dst.triples.clear();
-  if (src.triples.empty()) {
-    dst.clear();
-    return;
-  }
-
-  const HighsInt n_pres = presolvedModel.num_col_;
-  const PresolvedColMap cmap = buildPresolvedColMap(n_pres);
-
-  // Identity-only mapping, exactly as for the capacity-bound links (see
-  // remapCapBoundLinks).  CONTRACT: the affine escalation
-  // (buildAffinePrimalMap) the SD template uses is NOT available here even
-  // in principle -- a triple asserts the NONLINEAR identity z = u * (a'x),
-  // so only a pure renaming preserves it.  Round-trip check
-  // (PresolvedColMap::identityMapped) runs ALWAYS (release builds are
-  // -DNDEBUG); dropping a triple is unconditionally sound, so the check
-  // enforces itself.
-  auto map1 = [&](HighsInt oc) -> HighsInt { return cmap.identityMapped(oc); };
-
-  // Mutation hooks: rotate mapped indices AFTER validation, so the corruption
-  // reaches the consumers instead of being caught by the check above. A remap
-  // bug is SILENT -- a passing corpus proves nothing unless a knowingly-wrong
-  // map provably changes behaviour.
-  // Two variants, because they probe different things:
-  //   HBS_PRODUCT_PROP_MUT=<s>    rotate EVERY index -- simulates a wholesale
-  //     wrong map. Weak as a soundness oracle: a scrambled triple usually
-  //     yields a LOOSER interval product than z already has, so it is inert.
-  //   HBS_PRODUCT_PROP_MUT_Z=<s>  rotate ONLY z_col -- computes the CORRECT
-  //     bound for u*(a'x) and then clamps the WRONG column to it. This is the
-  //     sharp test: any bite is an invalid tightening.
-  static const HighsInt mut_shift = [] {
-    const char* p = std::getenv("HBS_PRODUCT_PROP_MUT");
-    return p ? (HighsInt)std::atoi(p) : 0;
-  }();
-  static const HighsInt mut_shift_z = [] {
-    const char* p = std::getenv("HBS_PRODUCT_PROP_MUT_Z");
-    return p ? (HighsInt)std::atoi(p) : 0;
-  }();
-  // Whether a mutation was ASKED FOR, which is not the same as a mutation
-  // happening: MUT_Z=0 sets the variable to a shift that is the identity.
-  // Distinguishing the two is what lets the vacuity warning below fire on
-  // "requested but inert" without spamming every ordinary run.
-  static const bool mut_requested =
-      std::getenv("HBS_PRODUCT_PROP_MUT") != nullptr ||
-      std::getenv("HBS_PRODUCT_PROP_MUT_Z") != nullptr;
-  auto rot = [&](HighsInt pc, HighsInt s) -> HighsInt {
-    if (s == 0 || n_pres <= 0) return pc;
-    return (pc + s % n_pres + n_pres) % n_pres;
-  };
-  // A rotation of 0, or by a multiple of the column count, is the IDENTITY:
-  // the mutation silently does nothing and any conclusion drawn from it is
-  // void. That is the one way these hooks can lie -- a caller would read "no
-  // behaviour change" as "nothing consumes the mapping" -- so say so loudly.
-  // Fires only when a mutation was REQUESTED, so ordinary runs stay quiet.
-  if (mut_requested && n_pres > 0 &&
-      (mut_shift % n_pres == 0 && mut_shift_z % n_pres == 0))
-    std::fprintf(stderr,
-                 "[product-remap] WARNING: the requested mutation shift is the "
-                 "identity (0, or a multiple of the presolved column count %d) "
-                 "-- this run proves NOTHING about the mapping\n",
-                 (int)n_pres);
-  auto mutate = [&](HighsInt pc) -> HighsInt { return rot(pc, mut_shift); };
-
-  HighsInt kept = 0, dropped = 0;
-  for (const auto& t : src.triples) {
-    const HighsInt pz = map1(t.z_col);
-    const HighsInt pu = map1(t.u_col);
-    if (pz < 0 || pu < 0) {
-      ++dropped;
-      continue;
-    }
-    // The expression is a'x, a LINEAR form, but it multiplies u, so every
-    // one of its columns has to survive as itself too: dropping or rewriting
-    // a term would silently change which product the triple asserts. All or
-    // nothing.
-    HighsLp::HighsProductTriple out = t;
-    out.expr_index.clear();
-    out.expr_value.clear();
-    bool ok = true;
-    for (size_t k = 0; k < t.expr_index.size(); ++k) {
-      const HighsInt pc = map1(t.expr_index[k]);
-      if (pc < 0) {
-        ok = false;
-        break;
-      }
-      out.expr_index.push_back(mutate(pc));
-      out.expr_value.push_back(t.expr_value[k]);
-    }
-    if (!ok) {
-      ++dropped;
-      continue;
-    }
-    // Independent probes, NOT composable: when MUT_Z is set it alone governs
-    // z_col, so z is displaced relative to the TRUE mapping whatever MUT is
-    // doing to the other indices. Composing them (z rotated by mut_shift +
-    // mut_shift_z) would contradict the "ONLY z_col" contract above and give
-    // a corruption neither knob describes.
-    out.z_col = (mut_shift_z != 0) ? rot(pz, mut_shift_z) : mutate(pz);
-    out.u_col = mutate(pu);
-    dst.triples.push_back(std::move(out));
-    ++kept;
-  }
-
-  dst.mapped_generation = numRestarts + 1;
-  dst.published_num_col = n_pres;
-  if (std::getenv("HBS_PRODUCT_PROP_DEBUG"))
-    std::fprintf(stderr,
-                 "[product-remap] %d/%d triples survive presolve "
-                 "(%d dropped as transformed/removed), gen %d\n",
-                 (int)kept, (int)src.triples.size(), (int)dropped,
-                 (int)dst.mapped_generation);
-}
-
 void HighsMipSolverData::remapCapBoundLinks() {
   // ALWAYS transform FROM the immutable original -- postSolveStack is
   // cumulative; same rule as remapComplementarityPairs.
@@ -6053,7 +5926,7 @@ void HighsMipSolverData::remapSdTemplate() {
   // the cumulative stack, so restarts compose (same rule as the pairs).
   //
   // NOTE this deliberately builds `out` FRESH rather than using the
-  // copy-then-overwrite idiom that remapCapBoundLinks and remapProductTriples
+  // copy-then-overwrite idiom that remapCapBoundLinks
   // adopted after the obj_ratio omission. The trade is opposite here. Those
   // two carry exactly ONE index-bearing field, so a full copy is safe and
   // protects the scalar metadata. This template carries index-bearing data in

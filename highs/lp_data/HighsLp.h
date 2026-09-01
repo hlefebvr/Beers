@@ -48,29 +48,8 @@ class HighsLp {
 
   std::vector<HighsVarType> integrality_;
 
-  // Product links z = u * (a'x): column z is DEFINED as the product of
-  // column u and the linear expression a'x, so its bounds are node-locally
-  // tightenable from the interval product of u's bounds and the expression's
-  // activity bounds (HighsDomain::propagateProductTriples).  The triples
-  // live in bilevel_.product below; HighsMipSolverData::remapProductTriples()
-  // pushes them through the postsolve map each presolve round, so presolve
-  // and restarts may stay ON.
-  struct HighsProductTriple {
-    HighsInt z_col;
-    HighsInt u_col;
-    std::vector<HighsInt> expr_index;
-    std::vector<double> expr_value;
-    // Optional externally-supplied bounds on the expression a'x, e.g. from
-    // maximizing/minimizing it over the root relaxation (much tighter than
-    // interval arithmetic over the column box).  Valid at every node (the
-    // node relaxation is a subset), so a consumer takes the tightest of
-    // these and the live interval bounds.  +/-inf = not supplied.
-    double expr_lb = -kHighsInf;
-    double expr_ub = kHighsInf;
-  };
-
   // Bilevel annotations attached to this model: `pairs`, `row_pairs`,
-  // `product` and `sd_template`.  This struct is the home for ALL bilevel
+  // `sd_capbound` and `sd_template`.  This struct is the home for ALL bilevel
   // side-data the MIP core consumes; a new annotation goes HERE, never as a
   // loose HighsLp field.  One struct means one clear(), one copy, one place
   // to audit.  (migration history + the silent bugs the old loose fields
@@ -81,7 +60,7 @@ class HighsLp {
   // job, and it is a different space).  Every member must carry an explicit
   // presolve remap, run from HighsMipSolverData::runMipPresolve, plus a
   // published_num_col stamp its consumers check before reading an index --
-  // sd_capbound has remapCapBoundLinks(), product has remapProductTriples(),
+  // sd_capbound has remapCapBoundLinks(),
   // sd_template has remapSdTemplate() (mapped form) or is rewritten in place
   // by HPresolve's protected carrier rows (row-carried form).
   // Anything added here WITHOUT a remap would have to force presolve and
@@ -140,37 +119,6 @@ class HighsLp {
       links.clear();
       lambda = 1.0;
       obj_ratio = 1.0;
-      published_num_col = -1;
-      mapped_generation = -1;
-    }
-  };
-
-  // Product links z = u * (a'x), with the same column-space stamp the
-  // capacity-bound links carry.  Both consumers (HighsDomain::
-  // propagateProductTriples and HighsProductMcCormickCuts) only ever tighten
-  // or cut against a definition that already holds in the model, so DROPPING
-  // a triple is unconditionally sound -- it just leaves z with its weaker
-  // static bounds.  That is why remapProductTriples() can afford to be
-  // identity-only and discard anything presolve transformed.
-  struct HighsProductTripleData {
-    std::vector<HighsProductTriple> triples;
-    // Column count of the model these indices were published against, i.e.
-    // THE column-space guard, checked on both the raw and the remapped path.
-    // remapProductTriples() overwrites it with the presolved width, so a
-    // consumer whose model width differs is looking at a foreign column
-    // space and must refuse.  Comparing model_ against orig_model_ instead
-    // does NOT work: HPresolve::okSetInput repoints model_ at presolvedModel
-    // unconditionally, even for a no-op presolve.
-    HighsInt published_num_col = -1;
-    // numRestarts+1 of the presolve round that produced the mapping.
-    // DIAGNOSTIC ONLY -- unlike sd_capbound's identically-named field, no
-    // consumer gates on it.  Do not mistake it for a guard: published_num_col
-    // is the guard.  (why it exists: docs/presolve_raw_index_contract.md)
-    HighsInt mapped_generation = -1;
-
-    bool empty() const { return triples.empty(); }
-    void clear() {
-      triples.clear();
       published_num_col = -1;
       mapped_generation = -1;
     }
@@ -367,7 +315,7 @@ class HighsLp {
     // supported on non-affine recoveries (ForcingColumn/DuplicateColumn)
     // are dropped conservatively.
     bool presolve_transform = false;
-    // Root-aggregation carrier (HBS_SD_AGGREGATE=2): the template is
+    // Root-aggregation carrier (the -R default): the template is
     // installed purely as post-presolve bookkeeping for the one-shot root
     // aux-LP aggregation (HighsSdRootAggregate) -- the z-block and its
     // overestimators are rebuilt in PRESOLVED space at the root, solved
@@ -476,8 +424,6 @@ class HighsLp {
   struct HighsBilevelAnnotations {
     // Populated only under HBS_SD_CAPBOUND_LAZY; empty otherwise.
     HighsSdCapBoundData sd_capbound;
-    // Populated under HBS_PRODUCT_PROP / auto-SD mode 3; empty otherwise.
-    HighsProductTripleData product;
     // Complementarity pairs (s_i, lambda_i) requiring s_i * lambda_i = 0,
     // where s_i is `first`'s residual from one of its own bounds (see
     // HighsComplementarityPair).  Triggers MIP solver routing and native
@@ -530,14 +476,13 @@ class HighsLp {
       // is not constructible today -- but an accessor whose answer depends on
       // an invariant elsewhere is exactly the divergence this struct exists to
       // end, and it would mislead the first caller that appears.
-      return sd_capbound.empty() && product.empty() && pairs.empty() &&
+      return sd_capbound.empty() && pairs.empty() &&
              row_pairs.empty() && sd_template.links.empty() &&
              sd_template.col_links.empty() && sd_template.pair_links.empty() &&
              sd_template.base_row < 0;
     }
     void clear() {
       sd_capbound.clear();
-      product.clear();
       pairs.clear();
       row_pairs.clear();
       sd_template = HighsSdTemplate();
