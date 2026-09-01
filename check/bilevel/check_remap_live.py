@@ -76,6 +76,12 @@ def run(solver, instance, time_limit, extra_env):
     env = dict(os.environ)
     env["HBS_PRODUCT_PROP"] = "1"
     env["HBS_PRODUCT_PROP_DEBUG"] = "1"
+    # The product triples point at the STATIC -R block's z columns.  The
+    # default SD mode (HBS_SD_AGGREGATE=2, root aggregation) builds no z
+    # column at all, so this test pins the static block explicitly --
+    # without it there is nothing for the remap to map and the liveness
+    # assertion is vacuous.
+    env["HBS_SD_AGGREGATE"] = "0"
     # Deliberately opt into the node-local propagator, which is DEFAULT OFF
     # because it is currently unsound (see HighsDomain::propagateProductTriples
     # -- it reports a wrong "proven optimal" on general20-30-10-20-20-4).
