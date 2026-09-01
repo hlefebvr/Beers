@@ -41,7 +41,6 @@ main(int argc, char** argv)
     { "add-initial-vis",      no_argument,       nullptr, 'R' },
     { "no-initial-vis",       no_argument,       nullptr, 'X' },
     { "initial-lambda-bounds",no_argument,       nullptr, 'I' },
-    { "first-mccormick-only", no_argument,       nullptr, 'F' },
     { "branching-rule",       required_argument, nullptr, 'b' },
     { "threads",              required_argument, nullptr, 'j' },
     { "verbose",              no_argument,       nullptr, 'V' },
@@ -55,16 +54,15 @@ main(int argc, char** argv)
     { nullptr, no_argument, nullptr, 0 }
   };
   // add -s to short opts for test-script compatibility
-  const char* const short_opts_ext = "i:t:r:RXIFb:j:VNC:P:Q:s:h";
+  const char* const short_opts_ext = "i:t:r:RXIb:j:VNC:P:Q:s:h";
 
   std::string instance_path = "";
   int         time_limit    = 3600;
-  // The static SD block (-R) is the DEFAULT; -R stays an accepted no-op,
-  // --no-initial-vis (-X) opts back out to the lazy path.
+  // The root-aggregated SD block (-R) is the DEFAULT; -R stays an accepted
+  // no-op, --no-initial-vis (-X) opts back out to the lazy path.
   // (measurements: docs/solver_options.md)
   bool        add_vis       = true;
   bool        init_lb       = false;
-  bool        first_mc_only = false;
   int         branching_rule = 0;  // 0=max-product, 1=pseudocost
   int         threads = 1;         // >1 enables parallel probing + tree search
   bool        verbose = false;
@@ -96,7 +94,7 @@ main(int argc, char** argv)
 
   std::string usage_string = "\nUsage: " + std::string(argv[0])
     + " -i <instance> [-t <secs>] [-r lp-lp] [-X|--no-initial-vis]\n"
-      "  The static SD block (-R) is ON by default; -X opts out to the lazy separator.\n";
+      "  The root-aggregated SD block (-R) is ON by default; -X opts out to the lazy separator.\n";
 
   // strict numeric parse: atoi/atof silently return 0 on garbage, which
   // turns "-t abc" into an instant timeout instead of a diagnostic
@@ -137,7 +135,6 @@ main(int argc, char** argv)
         case 'R': add_vis       = true;    break;   // no-op: now the default
         case 'X': add_vis       = false;   break;
         case 'I': init_lb       = true;    break;
-        case 'F': first_mc_only = true;    break;
         case 'b':
           {
             std::string b(optarg);
@@ -236,7 +233,6 @@ main(int argc, char** argv)
         .time_limit(Real(time_limit))
         .add_initial_vis(add_vis)
         .initial_lambda_bounds(init_lb)
-        .first_mccormick_only(first_mc_only)
         .branching_rule(branching_rule)
         .verbose(verbose)
         .complementarity_cuts(complementarity_cuts)
