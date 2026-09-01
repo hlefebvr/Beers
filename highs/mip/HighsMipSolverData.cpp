@@ -6405,7 +6405,11 @@ void HighsMipSolverData::remapSdTemplate() {
                    "folded %d -> %s under presolve; col-channel %d/%d %s, "
                    "pair-channel %d/%d %s\n",
                    (int)links_kept, (int)links_zero, (int)links_folded,
-                   (usable && links_kept > 0) ? "USABLE" : "DISABLED",
+                   !usable ? "DISABLED"
+                   : links_kept > 0
+                       ? "USABLE"
+                       : (links_zero + links_folded > 0 ? "DEGENERATE-LINEAR"
+                                                        : "DISABLED"),
                    (int)dst.col_links.size(), (int)src.col_links.size(),
                    dst.col_links.empty() ? "DISABLED" : "USABLE",
                    (int)dst.pair_links.size(), (int)src.pair_links.size(),
