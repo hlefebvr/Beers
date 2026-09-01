@@ -6087,6 +6087,20 @@ void HighsMipSolverData::remapSdTemplate() {
 
     // Compose a linear form; returns false if any support column is
     // poisoned.  Result written as (index, value) lists + constant.
+    //
+    // DUPLICATE-COLUMN PAIR REWRITE: a merged pair's individual recoveries
+    // are piecewise (poisoned), but when the FORM contains both members
+    // with coefficients proportional by the merge scale,
+    //   c_col*x_col + c_dup*x_dup = c_col*(x_col + scale*x_dup) = c_col*z
+    // is an exact identity at every feasible point, and z (the merged
+    // variable) recovers affinely -- substitute c_col * z-expression.
+    // The proportionality is CHECKED per form, never assumed: template
+    // forms drawn from model rows satisfy it automatically (that is what
+    // made the columns mergeable), while forms with private coefficients
+    // (the base form's d_l on follower duplicates with differing costs)
+    // fail the check and correctly keep the form unmappable.  Single-
+    // column uses (u_col, pair/col channels) never see this path: they
+    // read amap.expr directly and stay disabled on poisoned entries.
     auto transformForm = [&](const std::vector<HighsInt>& idx,
                              const std::vector<double>& val,
                              std::vector<HighsInt>& out_idx,
@@ -6094,11 +6108,37 @@ void HighsMipSolverData::remapSdTemplate() {
                              double& out_const) -> bool {
       std::map<HighsInt, double> acc;
       double cst = 0.0;
-      for (size_t k = 0; k < idx.size(); ++k) {
-        auto it = amap.expr.find(idx[k]);
-        if (it == amap.expr.end() || it->second.poisoned) return false;
-        cst += val[k] * it->second.constant;
-        for (const auto& t : it->second.lin) acc[t.first] += val[k] * t.second;
+      // Pass A: raw per-original-column coefficients (a column may repeat).
+      std::map<HighsInt, double> raw;
+      for (size_t k = 0; k < idx.size(); ++k) raw[idx[k]] += val[k];
+      for (const auto& [oc, c] : raw) {
+        auto it = amap.expr.find(oc);
+        if (it == amap.expr.end()) return false;
+        if (!it->second.poisoned) {
+          cst += c * it->second.constant;
+          for (const auto& t : it->second.lin) acc[t.first] += c * t.second;
+          continue;
+        }
+        auto dit = amap.dup.find(oc);
+        if (dit == amap.dup.end() || !dit->second.z_ok) return false;
+        const auto& di = dit->second;
+        // Process each pair once, from its `col` member; the partner's
+        // entry is consumed here and skipped when its own turn comes.
+        if (!di.is_col) {
+          auto pit = raw.find(di.partner);
+          if (pit == raw.end()) return false;  // dup present, col absent
+          continue;  // handled from the col side
+        }
+        auto pit = raw.find(di.partner);
+        if (pit == raw.end()) return false;  // col present, dup absent
+        const double c_col = c;
+        const double c_dup = pit->second;
+        // Proportionality check: c_dup == scale * c_col, relative tol.
+        const double ref =
+            std::max({std::abs(c_dup), std::abs(di.scale * c_col), 1.0});
+        if (std::abs(c_dup - di.scale * c_col) > 1e-9 * ref) return false;
+        cst += c_col * di.zconst;
+        for (const auto& t : di.zlin) acc[t.first] += c_col * t.second;
       }
       out_idx.clear();
       out_val.clear();
@@ -6317,7 +6357,17 @@ void HighsMipSolverData::remapSdTemplate() {
       }
       if (pair_ok) out.pair_links = std::move(pair_out);
     }
-    if (usable && links_kept > 0) {
+    // links_kept == 0 with every link accounted for (zero/folded) is NOT a
+    // failure: all bilinear terms provably vanished (lambda fixed at 0) or
+    // folded into the base, so lin_sd DEGENERATES TO THE PURELY LINEAR ROW
+    //   base(v) >= -base_const
+    // over presolved columns -- valid outright, no z, no block, no aux.
+    // Keep the template with EMPTY links as the carrier; the rows delivery
+    // appends the base row and nothing else arms (separator and gate both
+    // key on links).  Measured population: most of the 21 formerly
+    // DISABLED instances (neos-1109824 809/809 zero, sorrell3 126k/126k).
+    if (usable && (links_kept > 0 ||
+                   (src.aggregate_root && links_zero + links_folded > 0))) {
       out.base_index.clear();
       out.base_value.clear();
       for (const auto& t : base_acc) {
@@ -6332,9 +6382,16 @@ void HighsMipSolverData::remapSdTemplate() {
     // Always-on disable report for the root-aggregation carrier: the user
     // decision on this path is "no SD rows at all when presolve breaks the
     // template, but MEASURE how often that happens" (docs/sd_aggregation.md).
-    if (src.aggregate_root && !(usable && links_kept > 0))
+    if (src.aggregate_root && !usable)
       std::printf("[sd-root-agg] template DISABLED by presolve (non-affine "
                   "lambda recovery or unmappable expr); no root aggregation\n");
+    else if (src.aggregate_root && links_kept == 0 &&
+             links_zero + links_folded > 0)
+      std::printf("[sd-root-agg] all %d link(s) vanished under presolve "
+                  "(%d zero, %d folded); lin_sd degenerates to a LINEAR "
+                  "row\n",
+                  (int)(links_zero + links_folded), (int)links_zero,
+                  (int)links_folded);
     if (std::getenv("HBS_SEEDED_CUTS_LOG") ||
         std::getenv("HIGHS_SD_PROJ_STATS"))
       // Report ALL THREE channels, not just A. Channels B and C are

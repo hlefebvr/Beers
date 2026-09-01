@@ -362,11 +362,38 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   if (envFrac("HBS_SD_AGGREGATE_ROWS", 1.0) == 0.0) return 0;
   if (mipdata.sd_root_agg_rows_done) return 0;
   const HighsLp::HighsSdTemplate& tmpl = mipsolver.model_->bilevel_.sd_template;
-  if (!tmpl.aggregate_root || tmpl.links.empty()) return 0;
+  if (!tmpl.aggregate_root) return 0;
   // Rows are appended to the presolved model IN PLACE, so this path needs
   // model_ to be the mutable presolve copy (okSetInput repoints it there;
   // orig_model_ is const).
   if (mipsolver.model_ != &mipdata.presolvedModel) return 0;
+
+  // DEGENERATE-LINEAR case: every link vanished under presolve (lambda
+  // fixed at 0) or folded into the base, so lin_sd IS the linear row
+  // base(v) >= -base_const -- append it and be done: no block, no gate,
+  // no corners (every facet family is empty without links).
+  if (tmpl.links.empty()) {
+    if (tmpl.base_index.empty()) return 0;
+    mipdata.sd_root_agg_rows_done = true;
+    // COPY the base before passModel: tmpl aliases presolvedModel.bilevel_,
+    // which the move below guts (first version appended a 0-nonzero row).
+    std::vector<HighsInt> bi(tmpl.base_index.begin(), tmpl.base_index.end());
+    std::vector<double> bv(tmpl.base_value.begin(), tmpl.base_value.end());
+    const double blo = -tmpl.base_const;
+    Highs h;
+    h.setOptionValue("output_flag", false);
+    if (h.passModel(std::move(mipdata.presolvedModel)) != HighsStatus::kOk)
+      return 0;
+    h.addRow(blo, kHighsInf, (HighsInt)bi.size(), bi.data(), bv.data());
+    mipdata.presolvedModel = h.getLp();
+    // Same domain-rebuild rule as below: presolve already sized the
+    // propagation state for the row count without this row.
+    mipdata.setupDomainPropagation();
+    std::printf("[sd-root-agg] appended 1 PERMANENT row: the degenerate "
+                "LINEAR lin_sd (%d nonzeros, all links vanished)\n",
+                (int)bi.size());
+    return 1;
+  }
 
   SdAggDerivation d;
   if (!deriveSdBlockAndCorners(mipdata.presolvedModel, tmpl, d)) return 0;

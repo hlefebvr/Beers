@@ -1506,8 +1506,9 @@ bool HighsPostsolveStack::buildAffinePrimalMap(
       case ReductionType::kDuplicateColumn: {
         DuplicateColumn r;
         reductionValues.pop(r);
-        rec.col = r.col;  // piecewise split: both poisoned
-        rec.col2 = r.duplicateCol;
+        rec.col = r.col;  // piecewise split: both poisoned (pair rewrite
+        rec.col2 = r.duplicateCol;  // via out.dup, see pass 2)
+        rec.a = r.colScale;
         break;
       }
       case ReductionType::kSlackColSubstitution: {
@@ -1537,6 +1538,10 @@ bool HighsPostsolveStack::buildAffinePrimalMap(
       continue;
     for (const Nonzero& d : rec.deps)
       if (d.index != rec.col) needed.insert(d.index);
+    // DuplicateColumn: the pair rewrite needs the MERGED variable's
+    // expression, which lives on in `col`'s slot through the reductions
+    // pushed after the merge -- mark col so those records compose it.
+    if (rec.type == ReductionType::kDuplicateColumn) needed.insert(rec.col);
   }
 
   // ---- Pass 2: compose expressions in postsolve order.  A dependency is
@@ -1641,6 +1646,31 @@ bool HighsPostsolveStack::buildAffinePrimalMap(
         break;
       }
       case ReductionType::kDuplicateColumn: {
+        // The individual recoveries are piecewise (undo picks a feasible
+        // split of the merged value), so both members are poisoned for
+        // direct use.  But the MERGED variable  z = col + scale * dup  is
+        // exactly what the current expression of `col` describes at this
+        // point of the composition (the merge happened before every
+        // record processed so far, i.e. z lives in col's slot from here
+        // back to the presolved space) -- capture it for the pairwise
+        // proportional rewrite before overwriting.
+        AffinePrimalMap::DupInfo di;
+        di.scale = rec.a;
+        {
+          const AffinePrimalMap::Expr& ze = getExpr(rec.col);
+          di.z_ok = !ze.poisoned;
+          if (di.z_ok) {
+            di.zlin = ze.lin;
+            di.zconst = ze.constant;
+          }
+        }
+        di.partner = rec.col2;
+        di.is_col = true;
+        out.dup[rec.col] = di;
+        di.partner = rec.col;
+        di.is_col = false;
+        out.dup[rec.col2] = std::move(di);
+
         AffinePrimalMap::Expr e;
         e.poisoned = true;
         exprs[rec.col] = e;

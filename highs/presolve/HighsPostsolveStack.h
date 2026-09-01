@@ -848,6 +848,26 @@ class HighsPostsolveStack {
       bool poisoned = false;
     };
     std::map<HighsInt, Expr> expr;  // original col -> expression
+    // DuplicateColumn pair data for the PAIRWISE PROPORTIONAL REWRITE: the
+    // members' individual recoveries are piecewise (poisoned above), but
+    // the MERGED variable  z = x_col + scale * x_dup  recovers affinely,
+    // so a linear form containing BOTH members with proportional
+    // coefficients (c_dup == scale * c_col) rewrites exactly:
+    //   c_col*x_col + c_dup*x_dup = c_col*z = c_col*(zlin'w + zconst).
+    // No preimage selection is involved -- the identity holds at every
+    // feasible point -- so this is sound for any consumer that checks the
+    // proportionality per form (see remapSdTemplate).  Keyed by BOTH
+    // members; z_ok is false when the merged variable's own recovery is
+    // not affine (chained duplicate merges).
+    struct DupInfo {
+      HighsInt partner = -1;
+      double scale = 0.0;   // z = x_col + scale * x_dup
+      bool is_col = false;  // true: this key is `col`, partner is the dup
+      bool z_ok = false;
+      std::vector<std::pair<HighsInt, double>> zlin;
+      double zconst = 0.0;
+    };
+    std::map<HighsInt, DupInfo> dup;
   };
   // Non-const: replays the reduction stream (resetPosition + pops), like
   // undoPrimal.  Returns false only on an internal inconsistency.
