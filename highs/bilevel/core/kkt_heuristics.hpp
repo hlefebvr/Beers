@@ -1575,8 +1575,16 @@ namespace highs::bilevel
                 const Real worker_penalty = user_penalty ? penalty0
                   : ((i % 2) ? penalty_auto : Real(1));
                 entries[i].problem = r_.padm_portfolio_problems_[i].get();
+                // IPM-initialized lanes accrue NO synthetic ticks (the tick
+                // clamp fires in HEkk::bailout, simplex only), so the
+                // widened deterministic wall_cap would leave them bounded
+                // only by the whole -t budget and Portfolio::run joins all
+                // workers (review finding M2).  Keep the classic per-
+                // heuristic cap for those lanes; the simplex lanes stay on
+                // ticks + outer deadline.
+                const Real lane_wall_cap = ipm ? time_cap : wall_cap;
                 entries[i].options
-                  .time_limit(IntValue(wall_cap))
+                  .time_limit(IntValue(lane_wall_cap))
                   .tick_limit(budget_ticks)
                   .max_iteration(IntValue(r_.padm_opts_.max_iteration))
                   .initial_penalty_param(worker_penalty)

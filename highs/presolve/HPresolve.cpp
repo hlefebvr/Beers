@@ -3468,6 +3468,18 @@ HPresolve::Result HPresolve::transformColumn(
   if (mipsolver != nullptr)
     mipsolver->mipdata_->implications.columnTransformed(col, scale, constant);
 
+  // Record template-support transforms for the merge veto (review finding
+  // C1): a duplicate-column merge AFTER this transform is unrescuable by
+  // the pair rewrite (the captured merged variable lives in transformed
+  // space).  Only tracked once the veto index is built and active, so the
+  // set stays empty on non-template instances.
+  ensureSdTplVetoIndex();
+  if (sdTplVetoActive) {
+    const HighsInt oc = postsolve_stack.getOrigColIndex(col);
+    if (sdTplCoef.count(oc) || sdTplUcolLink.count(oc))
+      sdTplTransformedCol.insert(oc);
+  }
+
   postsolve_stack.linearTransform(col, scale, constant);
 
   // new variable x' has the following bounds:
@@ -10330,39 +10342,43 @@ HPresolve::Result HPresolve::detectImpliedIntegers() {
   return Result::kOk;
 }
 
-bool HPresolve::sdTemplateVetoesMerge(
-    const HighsPostsolveStack& postsolve_stack, HighsInt col,
-    HighsInt duplicateCol, double colScale) {
-  // Lazy build on the first kMergeParallelCols candidate: index the ORIGINAL
-  // template forms (base + every link's expr/expr2) per original column, and
-  // the multiplier columns per link.  The check below mirrors EXACTLY the
-  // conditions remapSdTemplate's rescue paths verify (transformForm's pair
-  // rewrite and the item-3 link merge), so veto and rescue always agree.
-  if (!sdTplVetoBuilt) {
-    sdTplVetoBuilt = true;
-    sdTplVetoActive = false;
-    const HighsLp* orig = mipsolver ? mipsolver->orig_model_ : nullptr;
-    if (orig != nullptr) {
-      const HighsLp::HighsSdTemplate& t = orig->bilevel_.sd_template;
-      if (t.aggregate_root && t.presolve_transform && t.base_row < 0 &&
-          !t.links.empty()) {
-        sdTplVetoActive = true;
-        HighsInt form = 0;
-        auto addForm = [&](const std::vector<HighsInt>& idx,
-                           const std::vector<double>& val) {
-          for (size_t k = 0; k < idx.size(); ++k)
-            if (val[k] != 0.0) sdTplCoef[idx[k]][form] += val[k];
-          ++form;
-        };
-        addForm(t.base_index, t.base_value);
-        for (size_t li = 0; li < t.links.size(); ++li) {
-          addForm(t.links[li].expr_index, t.links[li].expr_value);
-          addForm(t.links[li].expr2_index, t.links[li].expr2_value);
-          sdTplUcolLink.emplace(t.links[li].u_col, (HighsInt)li);
-        }
+void HPresolve::ensureSdTplVetoIndex() {
+  // Lazy build (first merge candidate OR first transformColumn): index the
+  // ORIGINAL template forms (base + every link's expr/expr2) per original
+  // column, and the multiplier columns per link.  The veto mirrors EXACTLY
+  // the conditions remapSdTemplate's rescue paths verify (transformForm's
+  // pair rewrite and the item-3 link merge), so veto and rescue always
+  // agree.
+  if (sdTplVetoBuilt) return;
+  sdTplVetoBuilt = true;
+  sdTplVetoActive = false;
+  const HighsLp* orig = mipsolver ? mipsolver->orig_model_ : nullptr;
+  if (orig != nullptr) {
+    const HighsLp::HighsSdTemplate& t = orig->bilevel_.sd_template;
+    if (t.aggregate_root && t.presolve_transform && t.base_row < 0 &&
+        !t.links.empty()) {
+      sdTplVetoActive = true;
+      HighsInt form = 0;
+      auto addForm = [&](const std::vector<HighsInt>& idx,
+                         const std::vector<double>& val) {
+        for (size_t k = 0; k < idx.size(); ++k)
+          if (val[k] != 0.0) sdTplCoef[idx[k]][form] += val[k];
+        ++form;
+      };
+      addForm(t.base_index, t.base_value);
+      for (size_t li = 0; li < t.links.size(); ++li) {
+        addForm(t.links[li].expr_index, t.links[li].expr_value);
+        addForm(t.links[li].expr2_index, t.links[li].expr2_value);
+        sdTplUcolLink.emplace(t.links[li].u_col, (HighsInt)li);
       }
     }
   }
+}
+
+bool HPresolve::sdTemplateVetoesMerge(
+    const HighsPostsolveStack& postsolve_stack, HighsInt col,
+    HighsInt duplicateCol, double colScale) {
+  ensureSdTplVetoIndex();
   if (!sdTplVetoActive) return false;
   const HighsInt oc = postsolve_stack.getOrigColIndex(col);
   const HighsInt od = postsolve_stack.getOrigColIndex(duplicateCol);
@@ -10383,6 +10399,19 @@ bool HPresolve::sdTemplateVetoesMerge(
       std::fprintf(stderr,
                    "[sd-veto] duplicate-col merge origcols %d ~ %d vetoed: "
                    "chain on template support\n",
+                   (int)oc, (int)od);
+    return true;
+  }
+  // PRE-MERGE TRANSFORM rule (review finding C1): a member that a
+  // transformColumn already scaled/shifted makes the pair unrescuable --
+  // the rewrite's captured merged variable would live in transformed
+  // space while the substitution uses original-space coefficients.
+  // Mirrors the map builder's z_ok invalidation exactly.
+  if (sdTplTransformedCol.count(oc) || sdTplTransformedCol.count(od)) {
+    if (log)
+      std::fprintf(stderr,
+                   "[sd-veto] duplicate-col merge origcols %d ~ %d vetoed: "
+                   "member transformed before merge\n",
                    (int)oc, (int)od);
     return true;
   }
@@ -10439,7 +10468,9 @@ bool HPresolve::sdTemplateVetoesMerge(
     for (size_t k = 0; k < lq_.expr_index.size(); ++k)
       r2[lq_.expr_index[k]] += lq_.expr_value[k];
     bool prop = true;
-    for (const auto& [c, a1] : r1) {
+    for (const auto& kv1 : r1) {
+      const HighsInt c = kv1.first;
+      const double a1 = kv1.second;
       auto it2 = r2.find(c);
       const double a2 = it2 == r2.end() ? 0.0 : it2->second;
       const double ref =
@@ -10450,7 +10481,9 @@ bool HPresolve::sdTemplateVetoesMerge(
       }
     }
     if (prop)
-      for (const auto& [c, a2] : r2) {
+      for (const auto& kv2 : r2) {
+        const HighsInt c = kv2.first;
+        const double a2 = kv2.second;
         if (r1.count(c)) continue;
         if (std::abs(a2) > 1e-9 * std::max(std::abs(a2), 1.0)) {
           prop = false;

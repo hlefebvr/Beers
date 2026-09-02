@@ -1611,6 +1611,24 @@ bool HighsPostsolveStack::buildAffinePrimalMap(
     if (rec.col < 0) continue;
     if (!needed.count(rec.col) && !(rec.col2 >= 0 && needed.count(rec.col2)))
       continue;
+    // PRE-MERGE-TRANSFORM GUARD (review finding C1): a record processed
+    // here AFTER a DuplicateColumn entry was captured redefines one of the
+    // pair's members BEFORE the merge in presolve time -- the captured
+    // z = col + scale*dup is then an identity over the TRANSFORMED
+    // members, while the pair rewrite substitutes ORIGINAL-space
+    // coefficients, silently dropping the transform's shift/scale from
+    // the rewritten form.  No sound rewrite exists through that
+    // composition, so the pair fails closed: invalidate both members'
+    // entries.  (Reachable via implied-integer bound shifts, doubleton
+    // scaling, and restart scaleMIP followed by a parallel-column merge.)
+    for (HighsInt m : {rec.col, rec.col2}) {
+      if (m < 0) continue;
+      auto dit = out.dup.find(m);
+      if (dit == out.dup.end() || !dit->second.z_ok) continue;
+      dit->second.z_ok = false;
+      auto pit = out.dup.find(dit->second.partner);
+      if (pit != out.dup.end()) pit->second.z_ok = false;
+    }
     switch (rec.type) {
       case ReductionType::kLinearTransform: {
         // undo: x = scale * x' + constant, applied to the current expr

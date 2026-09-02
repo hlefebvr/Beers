@@ -396,7 +396,6 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   // no corners (every facet family is empty without links).
   if (tmpl.links.empty()) {
     if (tmpl.base_index.empty()) return 0;
-    mipdata.sd_root_agg_rows_done = true;
     // COPY the base before passModel: tmpl aliases presolvedModel.bilevel_,
     // which the move below guts (first version appended a 0-nonzero row).
     std::vector<HighsInt> bi(tmpl.base_index.begin(), tmpl.base_index.end());
@@ -404,10 +403,19 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     const double blo = -tmpl.base_const;
     Highs h;
     h.setOptionValue("output_flag", false);
-    if (h.passModel(std::move(mipdata.presolvedModel)) != HighsStatus::kOk)
-      return 0;
+    // Pass a COPY, not a move: a passModel failure must leave
+    // presolvedModel intact (review finding M3).
+    if (h.passModel(mipdata.presolvedModel) != HighsStatus::kOk) return 0;
+    mipdata.sd_root_agg_rows_done = true;
     h.addRow(blo, kHighsInf, (HighsInt)bi.size(), bi.data(), bv.data());
     mipdata.presolvedModel = h.getLp();
+    // Register the appended row with the CUMULATIVE postsolve stack: a
+    // restart re-presolve translates rows through origRowIndex, which
+    // presolve sized WITHOUT this row -- unregistered appends shift every
+    // subsequent row's original-row attribution and read out of bounds
+    // (review finding C2).  appendCutsToModel gives it the same
+    // no-original-row bookkeeping as LP cuts rolled in by a restart.
+    mipdata.postSolveStack.appendCutsToModel(1);
     // Same domain-rebuild rule as below: presolve already sized the
     // propagation state for the row count without this row.
     mipdata.setupDomainPropagation();
@@ -567,7 +575,11 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   if (nnew > 0) {
     Highs h;
     h.setOptionValue("output_flag", false);
-    if (h.passModel(std::move(mipdata.presolvedModel)) != HighsStatus::kOk)
+    // Pass a COPY, not a move: a passModel failure must leave
+    // presolvedModel intact -- model_ still points at it and the solve
+    // continues (review finding M3).  One presolved-model copy, once per
+    // solve, is noise.
+    if (h.passModel(mipdata.presolvedModel) != HighsStatus::kOk)
       return 0;
     if (have_agg_row)
       h.addRow(agg_rhs, kHighsInf, (HighsInt)agg_inds.size(),
@@ -585,6 +597,10 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     }
     nnew = (have_agg_row ? 1 : 0) + appended_corners;
     mipdata.presolvedModel = h.getLp();
+    // Register the appended rows with the CUMULATIVE postsolve stack so a
+    // restart re-presolve keeps origRowIndex aligned (review finding C2;
+    // same bookkeeping as LP cuts rolled in by a restart).
+    if (nnew > 0) mipdata.postSolveStack.appendCutsToModel(nnew);
     // The domain, row-wise matrix and propagation coefficients were built
     // INSIDE presolve (HPresolve calls setupDomainPropagation before this
     // hook runs), sized for the row count WITHOUT these rows; runSetup

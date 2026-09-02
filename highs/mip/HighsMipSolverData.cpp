@@ -6005,7 +6005,9 @@ void HighsMipSolverData::remapSdTemplate() {
       // disables anything before promoting them into `fail`.
       fail.kind = nullptr;
       fail.col = -1;
-      for (const auto& [oc, c] : raw) {
+      for (const auto& kv : raw) {
+        const HighsInt oc = kv.first;
+        const double c = kv.second;
         auto it = amap.expr.find(oc);
         if (it == amap.expr.end()) {
           fail.kind = "no-amap-entry";
@@ -6136,13 +6138,17 @@ void HighsMipSolverData::remapSdTemplate() {
       std::map<HighsInt, double> r1, r2;
       for (size_t k = 0; k < i1.size(); ++k) r1[i1[k]] += v1[k];
       for (size_t k = 0; k < i2.size(); ++k) r2[i2[k]] += v2[k];
-      for (const auto& [c, a1] : r1) {
+      for (const auto& kv1 : r1) {
+        const HighsInt c = kv1.first;
+        const double a1 = kv1.second;
         auto it2 = r2.find(c);
         const double a2 = it2 == r2.end() ? 0.0 : it2->second;
         const double ref = std::max({std::abs(a2), std::abs(s * a1), 1.0});
         if (std::abs(a2 - s * a1) > 1e-9 * ref) return false;
       }
-      for (const auto& [c, a2] : r2) {
+      for (const auto& kv2 : r2) {
+        const HighsInt c = kv2.first;
+        const double a2 = kv2.second;
         if (r1.count(c)) continue;  // checked above
         if (std::abs(a2) > 1e-9 * std::max(std::abs(a2), 1.0)) return false;
       }

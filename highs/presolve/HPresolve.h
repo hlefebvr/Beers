@@ -211,6 +211,15 @@ class HPresolve {
   // original cols that survived an allowed template-support merge; a second
   // merge on them would form an unrescuable chain
   std::set<HighsInt> sdTplMergedSurvivor;
+  // original template-support cols that a transformColumn (scale/shift)
+  // touched: a LATER merge on them composes the transform under the pair
+  // rewrite's original-space substitution, which no pairwise identity
+  // rescues (review finding C1) -- veto, mirroring the map builder's
+  // pre-merge-transform guard.
+  std::set<HighsInt> sdTplTransformedCol;
+  // Build the veto index once (idempotent); shared by the merge veto and
+  // the transformColumn tracking above.
+  void ensureSdTplVetoIndex();
   // true iff the candidate pair must not merge (call only from the
   // kMergeParallelCols application site)
   bool sdTemplateVetoesMerge(
