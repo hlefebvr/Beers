@@ -45,7 +45,7 @@ bool highsSafeDropTinyCoefficients(HighsInt& len, HighsInt* inds, double* vals,
                                    double min_coeff_value);
 
 /// Drop-tiny-coefficient-with-rhs-compensation policy shared by the bilevel
-/// separators (complementarity intersection cuts, SD projected cuts, product
+/// separators (complementarity intersection cuts, SD projected cuts,
 /// McCormick cuts), which all hand-copied it before.  Walks the sparse cut
 /// (inds, vals, rhs) FORWARD in the caller's order, so the floating-point
 /// sequence of rhs compensations is exactly the caller's, and compacts the
@@ -76,7 +76,7 @@ void highsSafeDropTinyCoefficientsOverBox(std::vector<HighsInt>& inds,
 
 /// Inf-guarded accumulation of one term a * x, x in [lo, up], into a running
 /// interval [acc_lo, acc_hi] enclosing a'x over a box.  Extracted from the
-/// hand-rolled loops in HighsSdProjectedCuts / HighsProductMcCormickCuts with
+/// hand-rolled loops in HighsSdProjectedCuts with
 /// their exact guard semantics:
 ///  - a == 0 contributes nothing (evaluating 0 * inf bound would be NaN);
 ///  - a side saturates to -/+kHighsInf as soon as the term's contribution on

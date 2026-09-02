@@ -739,6 +739,11 @@ namespace highs::bilevel
         case HighsModelStatus::kObjectiveBound:        return MIPSolverExitCode::USER_OBJ_LIMIT;
         case HighsModelStatus::kObjectiveTarget:       return MIPSolverExitCode::USER_OBJ_LIMIT;
         case HighsModelStatus::kTimeLimit:             return MIPSolverExitCode::TIME_LIMIT;
+        // A user interrupt is only ever raised by our own deterministic
+        // tick clamp on PADM sub-solves (see PadmReformulation::solve_1st/
+        // solve_2nd): it is a budget stop exactly like kTimeLimit, just
+        // denominated in synthetic ticks instead of wall seconds.
+        case HighsModelStatus::kInterrupt:             return MIPSolverExitCode::TIME_LIMIT;
         case HighsModelStatus::kIterationLimit:        return MIPSolverExitCode::ITERATION_LIMIT;
         case HighsModelStatus::kSolutionLimit:         return MIPSolverExitCode::SOLUTION_LIMIT;
         case HighsModelStatus::kSolveError:            return MIPSolverExitCode::NUMERIC;
@@ -834,18 +839,6 @@ namespace highs::bilevel
       hgs_check(m.addComplementarityRowPair((HighsInt)row, (HighsInt)lam_col,
                                             (HighsInt)at_upper),
                 "addComplementarityRowPair");
-    }
-
-    inline void hgs_add_product_triple(Highs& m, int z_col, int u_col, int num_nz,
-                                       const std::vector<int>& index,
-                                       const std::vector<double>& value,
-                                       double expr_lb = -std::numeric_limits<double>::infinity(),
-                                       double expr_ub =  std::numeric_limits<double>::infinity())
-    {
-      std::vector<HighsInt> idx(index.begin(), index.begin() + num_nz);
-      hgs_check(m.addProductTriple((HighsInt)z_col, (HighsInt)u_col, (HighsInt)num_nz,
-                                   idx.data(), value.data(), expr_lb, expr_ub),
-                "addProductTriple");
     }
 
     inline void hgs_clear_compl_data(Highs& m)

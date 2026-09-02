@@ -232,6 +232,44 @@ struct HighsMipSolverData {
   double firstlpsolobj;
   HighsBasis firstrootbasis;
   double rootlpsolobj;
+  // Root SD aggregation delivered as permanent model rows at the end of
+  // presolve (addSdRootAggregateModelRows); once true the root cut-path
+  // delivery (addSdRootAggregateCuts) must not fire.  Never reset: one
+  // derivation per solve, restarts carry the rows as ordinary model rows.
+  bool sd_root_agg_rows_done = false;
+  // HBS_SD_ROOT_AGG_CHECK=1 debug harness: the derived rows are stashed
+  // here (presolved space, a'x >= rhs) instead of being appended, the
+  // solve runs untouched, and cleanup evaluates each row at the final
+  // presolved-space incumbent to measure true violations.
+  struct SdRowCheck {
+    std::vector<HighsInt> inds;
+    std::vector<double> vals;
+    double rhs;
+    std::string label;
+  };
+  std::vector<SdRowCheck> sd_rows_check_;
+  // Root-aggregation GATE stash (the -R default): the z-block rows
+  // assembled at presolve-end but NOT solved.  evaluateRootNode evaluates
+  // the closed-form vacuity gate at the root LP optimum -- the block can
+  // move the root bound iff  base(v*) + sum_p min_k OE_pk(v*) < lin_sd's
+  // lower bound -- and only then solves the aux (warm from the root
+  // basis) and pools the dual-aggregated row as a protected cut.  Rows
+  // are presolved-space; a z column of link p is column ncol0 + p.
+  struct SdRootAggGate {
+    bool armed = false;
+    bool done = false;
+    HighsInt ncol0 = 0;
+    HighsInt nl = 0;
+    struct Row {
+      std::vector<HighsInt> index;
+      std::vector<double> value;
+      double lo = -kHighsInf;
+      double up = kHighsInf;
+      HighsInt link = -1;  // -1 = lin_sd, else the facet's link
+    };
+    std::vector<Row> block;
+  };
+  SdRootAggGate sd_gate_;
   // Root LP snapshot for complementarityPropagateRootRedcost: reduced
   // costs, values, the lower bounds the LP was solved over, and its
   // objective
@@ -685,8 +723,7 @@ struct HighsMipSolverData {
   void runMipPresolve(const HighsInt presolve_reduction_limit);
 
   // Inverse column map original -> presolved shared by the remap sites
-  // below (remapComplementarityPairs, remapProductTriples,
-  // remapCapBoundLinks).  Built from the cumulative postsolve stack's
+  // below (remapComplementarityPairs, remapCapBoundLinks).  Built from the cumulative postsolve stack's
   // presolved -> original index array; entries whose original index is out
   // of range are skipped (the same bounds guard every site carried).
   struct PresolvedColMap {
@@ -728,13 +765,6 @@ struct HighsMipSolverData {
   // M_reach. Dropping a link is therefore always sound: node v simply keeps
   // the weaker static row.
   void remapCapBoundLinks();
-  // Push the ORIGINAL-space product links z = u * (a'x) through the
-  // postsolve map into presolved space, so the propagator and the McCormick
-  // separator run WITH presolve and restarts enabled. Identity-only, and
-  // necessarily so: the triple asserts a NONLINEAR identity, which only a
-  // pure column renaming preserves. Dropping a triple is always sound -- z
-  // simply keeps its weaker static bounds.
-  void remapProductTriples();
   void setupDomainPropagation();
   void saveReportMipSolution(const double new_upper_limit = -kHighsInf);
   void runSetup();

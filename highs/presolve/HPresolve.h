@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstdint>
 #include <list>
+#include <map>
 #include <queue>
 #include <set>
 #include <unordered_map>
@@ -190,6 +191,40 @@ class HPresolve {
   // For a complementarity row, its dual column (-1 otherwise).  A complementarity
   // row may be removed as redundant only once this dual is fixed to zero.
   std::vector<HighsInt> rowComplDual;
+
+  // Template-aware DuplicateColumn merge veto (aggregate_root SD templates,
+  // column-list mode).  remapSdTemplate can rescue a merged pair only when
+  // it appears PROPORTIONALLY (by the merge scale) in every template form
+  // and, for multiplier columns, when the two links' expr forms close the
+  // link-merge algebra; and the pairwise rewrite cannot rescue CHAINED
+  // merges (the merged slot re-merging leaves the captured z expression
+  // poisoned).  Those exact merges are vetoed here -- skipping a reduction
+  // is always sound, and everything else about the merge is untouched.
+  // State is built lazily on the first candidate; no template => zero cost.
+  bool sdTplVetoBuilt = false;
+  bool sdTplVetoActive = false;
+  // original col -> aggregated per-form coefficients (form ids enumerate
+  // base and every link's expr/expr2 in order)
+  std::unordered_map<HighsInt, std::map<HighsInt, double>> sdTplCoef;
+  // original multiplier col -> row-link ordinal in the ORIGINAL link list
+  std::unordered_map<HighsInt, HighsInt> sdTplUcolLink;
+  // original cols that survived an allowed template-support merge; a second
+  // merge on them would form an unrescuable chain
+  std::set<HighsInt> sdTplMergedSurvivor;
+  // original template-support cols that a transformColumn (scale/shift)
+  // touched: a LATER merge on them composes the transform under the pair
+  // rewrite's original-space substitution, which no pairwise identity
+  // rescues (review finding C1) -- veto, mirroring the map builder's
+  // pre-merge-transform guard.
+  std::set<HighsInt> sdTplTransformedCol;
+  // Build the veto index once (idempotent); shared by the merge veto and
+  // the transformColumn tracking above.
+  void ensureSdTplVetoIndex();
+  // true iff the candidate pair must not merge (call only from the
+  // kMergeParallelCols application site)
+  bool sdTemplateVetoesMerge(
+      const presolve::HighsPostsolveStack& postsolve_stack, HighsInt col,
+      HighsInt duplicateCol, double colScale);
 
   // flags to skip repeated single-equation handling (dual fixing) on unchanged
   // rows

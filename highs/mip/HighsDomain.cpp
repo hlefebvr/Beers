@@ -2723,159 +2723,9 @@ bool HighsDomain::propagate() {
         propagateComplementarity();
       }
     }
-    // Product-link tightening joins the same fixpoint.  Terminates: bounds
-    // only ever tighten, and each tightening requires a strict scale-aware
-    // improvement.
-    if (!infeasible_ && !havePropagationRows()) propagateProductTriples();
   }
 
   return true;
-}
-
-bool HighsDomain::propagateProductTriples() {
-  const auto& data = mipsolver->model_->bilevel_.product;
-  const auto& triples = data.triples;
-  if (triples.empty() || infeasible_) return false;
-  // Column-space check. Either the triples were remapped into this model's
-  // space by remapProductTriples() (presolve on), or they are still in the
-  // publisher's space and the width must match exactly (presolve off).
-  // NOTE: comparing model_ against orig_model_ does NOT work as a guard --
-  // HPresolve::okSetInput repoints model_ at presolvedModel unconditionally,
-  // even for a no-op presolve, so that test rejects every run and silently
-  // disables the tightening.
-  if (data.published_num_col < 0 ||
-      mipsolver->model_->num_col_ != data.published_num_col) {
-    // Announce once: a silent refusal here turns the whole tightening off for
-    // the solve and looks exactly like the feature being useless.
-    static std::atomic<bool> reported{false};
-    if (std::getenv("HBS_PRODUCT_PROP_DEBUG") && !reported.exchange(true))
-      std::fprintf(stderr,
-                   "[product-prop] REFUSED: model has %d columns but the "
-                   "triples were published/remapped against %d -- propagation "
-                   "disabled for this solve\n",
-                   (int)mipsolver->model_->num_col_,
-                   (int)data.published_num_col);
-    return false;
-  }
-  // DEFAULT OFF -- on PERFORMANCE grounds, not correctness (an earlier
-  // unsoundness claim was retracted 2026-08-02; the wrong answer came from
-  // the shifted-apex globalization bug, fixed in 67086304d).  Measured: 42
-  // instances, geomean node ratio 1.03x -- not worth a default change; the
-  // flag is structurally inert on tree-*/rndgraph-*.
-  // (correction history + measurements: docs/propagation_hardening.md)
-  static const bool enabled = [] {
-    const char* p = std::getenv("HIGHS_PRODUCT_PROP");
-    return p && std::atoi(p) != 0;
-  }();
-  if (!enabled) return false;
-
-  const HighsInt numCol = mipsolver->numCol();
-  const double feastol = mipsolver->mipdata_->feastol;
-  bool changed = false;
-
-  // Items 2, 3 and 4 of propagation_hardening.md are all implemented below.
-  // A deterministic hang twice blamed on items 2/3 was actually a
-  // HighsProductMcCormickCuts big-M facet (its dynamism default is now 1e5);
-  // this propagator's un-margined tightenings were merely masking it.
-  // (three-attempt history + lesson: docs/propagation_hardening.md)
-
-  // interval product with proper infinity handling
-  auto prod = [](double a, double b) -> double {
-    if (a == 0.0 || b == 0.0) return 0.0;
-    if (std::fabs(a) >= kHighsInf || std::fabs(b) >= kHighsInf)
-      return ((a > 0) == (b > 0)) ? kHighsInf : -kHighsInf;
-    return a * b;
-  };
-
-  // Item 4: dynamism guard, ported from HighsProductMcCormickCuts'
-  // HIGHS_PRODUCT_CUT_DYN practice. It can only ever DECLINE a tightening,
-  // never loosen one, so it is not implicated in the masked-hang history.
-  static const double max_dynamism = [] {
-    const char* p = std::getenv("HIGHS_PRODUCT_PROP_DYN");
-    return p ? std::atof(p) : 1e8;
-  }();
-
-  for (const auto& t : triples) {
-    if (infeasible_) return changed;
-    if (t.z_col < 0 || t.z_col >= numCol || t.u_col < 0 || t.u_col >= numCol)
-      continue;
-    // local activity bounds of the expression a'x, plus the min/max |coef|
-    // for the item-4 dynamism guard and the L1 norm for the item-3 error
-    // model below.
-    double elo = 0.0, ehi = 0.0, maxabs = 0.0, minabs = 0.0, l1 = 0.0;
-    bool bad = false;
-    for (size_t k = 0; k < t.expr_index.size(); ++k) {
-      const HighsInt c = t.expr_index[k];
-      if (c < 0 || c >= numCol) {
-        bad = true;
-        break;
-      }
-      const double v = t.expr_value[k];
-      if (v != 0.0) {
-        const double av = std::fabs(v);
-        maxabs = std::max(maxabs, av);
-        minabs = minabs == 0.0 ? av : std::min(minabs, av);
-        l1 += av;
-      }
-      // Shared interval helper; its a == 0 guard also fixes the latent 0*inf
-      // NaN the hand-rolled terms had for a zero coefficient on an unbounded
-      // column (a zero term contributes nothing either way).
-      highsIntervalAddBoxedTerm(v, col_lower_[c], col_upper_[c], elo, ehi);
-    }
-    if (bad) continue;
-    if (minabs > 0.0 && maxabs > minabs * max_dynamism) continue;
-
-    // Items 2 and 3, jointly.  The inputs are not exact: a column bound
-    // carries ~feastol of error and the expression bound sums those errors
-    // amplified by its coefficients, so err(e) <= feastol * L1(a) (driven by
-    // the coefficients, NOT |zub|); u is a single structural variable, so
-    // err(u) is a bare feastol.
-    // CONTRACT: widen BOTH inputs by their errors FIRST, then take the
-    // 4-corner interval product over the widened box.  Margining only the
-    // corner that wins on the UNWIDENED box is NOT equivalent and is unsound
-    // when u and e straddle zero (the widened extremum can move corners).
-    // Do not "simplify" this back into a post-hoc margin on zub/zlb.
-    // Infinite bounds stay exactly at the sentinel: the rest of the code
-    // tests bit-equality against kHighsInf.
-    // (derivation + measurements: docs/propagation_hardening.md)
-    const double err_e = feastol * l1;
-    const double err_u = feastol;
-    const double ulo = col_lower_[t.u_col];
-    const double uhi = col_upper_[t.u_col];
-    const double ulo_w = ulo > -kHighsInf ? ulo - err_u : ulo;
-    const double uhi_w = uhi < kHighsInf ? uhi + err_u : uhi;
-    const double elo_w = elo > -kHighsInf ? elo - err_e : elo;
-    const double ehi_w = ehi < kHighsInf ? ehi + err_e : ehi;
-
-    // every corner uses the WIDENED bounds -- mixing a raw bound in here
-    // would silently reintroduce the unsoundness this replaced
-    const double cands[4] = {prod(ulo_w, elo_w), prod(ulo_w, ehi_w),
-                             prod(uhi_w, elo_w), prod(uhi_w, ehi_w)};
-    double zlb = cands[0], zub = cands[0];
-    for (int k = 1; k < 4; ++k) {
-      zlb = std::min(zlb, cands[k]);
-      zub = std::max(zub, cands[k]);
-    }
-    // Anti-churn floor ONLY -- correctness is carried by the widening above,
-    // not by this. It must stay scale-aware: a flat 10*feastol floor was
-    // tried and needs ~1e10 fixpoint rounds to shrink a ~1e5-scale bound in
-    // feastol-sized steps, which is its own (separate, measured) hang.
-    const double margin_ub = 10 * feastol * std::max(1.0, std::fabs(zub));
-    if (zub < kHighsInf && zub < col_upper_[t.z_col] - margin_ub) {
-      changeBound({zub, t.z_col, HighsBoundType::kUpper},
-                  Reason::unspecified());
-      changed = true;
-      if (infeasible_) return changed;
-    }
-    const double margin_lb = 10 * feastol * std::max(1.0, std::fabs(zlb));
-    if (zlb > -kHighsInf && zlb > col_lower_[t.z_col] + margin_lb) {
-      changeBound({zlb, t.z_col, HighsBoundType::kLower},
-                  Reason::unspecified());
-      changed = true;
-      if (infeasible_) return changed;
-    }
-  }
-  return changed;
 }
 
 void HighsDomain::complEnsureAdjacency() {
@@ -3122,8 +2972,7 @@ bool HighsDomain::propagateComplementarity() {
     // huge and a tiny coefficient (the shape of a big-M row) can still lose
     // precision when its activity is summed, independent of how generous
     // that margin is.  Refuse the certificate on such rows rather than trust
-    // it -- the same defence HighsProductMcCormickCuts applies to facets via
-    // HIGHS_PRODUCT_CUT_DYN. Uses the precomputed min/max (no row rescan).
+    // it. Uses the precomputed min/max (no row rescan).
     static const double max_dynamism = [] {
       const char* p = std::getenv("HIGHS_COMPL_PROP_DYN");
       return p ? std::atof(p) : 1e8;

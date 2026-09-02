@@ -631,6 +631,11 @@ void HighsLpRelaxation::removeObsoleteRows(bool notifyPool) {
   for (HighsInt i = nummodelrows; i != nlprows; ++i) {
     if (lprows[i].origin == LpRow::Origin::kLocal) continue;
     assert(lprows[i].origin == LpRow::Origin::kCutPool);
+    // Protected bound carriers survive obsolete-row sweeps too (same
+    // rationale as in performAging below).
+    if (mipsolver.mipdata_->cutpools[lprows[i].cutpoolindex].isProtected(
+            lprows[i].index))
+      continue;
     if (lpsolver.getBasis().row_status[i] == HighsBasisStatus::kBasic) {
       if (ndelcuts == 0) deletemask.resize(nlprows);
       ++ndelcuts;
@@ -852,6 +857,14 @@ void HighsLpRelaxation::performAging(bool deleteRows) {
   for (HighsInt i = nummodelrows; i != nlprows; ++i) {
     if (lprows[i].origin == LpRow::Origin::kLocal) continue;
     assert(lprows[i].origin == LpRow::Origin::kCutPool);
+    // Protected bound carriers (HighsCutPool::setProtected) never age out
+    // of the LP: a slack stretch is expected -- the root SD aggregate
+    // supports the ROOT optimal regime mixture and goes slack in subtrees
+    // -- and re-entry through separation is throttled, so removal would
+    // permanently drop the bound support there.
+    if (mipsolver.mipdata_->cutpools[lprows[i].cutpoolindex].isProtected(
+            lprows[i].index))
+      continue;
     if (lpsolver.getBasis().row_status[i] == HighsBasisStatus::kBasic) {
       lprows[i].age += (deleteRows || lprows[i].age != 0);
       if (lprows[i].age > agelimit) {

@@ -183,10 +183,56 @@ namespace highs::bilevel
       }
 
       /**
+       *  @brief  Deterministic sub-solve clamp: interrupt the given (LP)
+       *          model once THIS solve has spent more than @p tick_clamp
+       *          synthetic ticks.
+       *
+       *  The progress probe used to clamp early sub-solves by WALL seconds
+       *  (probe ticks converted at the reference rate), which made the
+       *  truncate-or-finish verdict on a cold sub-solve a race against
+       *  machine speed: on a machine slower than the reference rate the
+       *  clamp under-allocates and the whole PADM run lives or dies on
+       *  scheduler noise (measured: xuLarge1000-1 flips 119 <-> 557 B&B
+       *  nodes under load / MALLOC_PERTURB_ / binary relink).  Ticks are
+       *  accumulated per simplex iteration and the interrupt is evaluated
+       *  in HEkk::bailout() once per iteration, so this stop is exactly
+       *  reproducible.  The resulting kInterrupt maps to TIME_LIMIT in
+       *  hgs_status.
+       */
+      void
+      arm_tick_clamp(Highs& m, double tick_clamp)
+      {
+	const double stop_tick = m.cumulativeSyntheticTick() + tick_clamp;
+	Highs* mp = &m;
+	m.setCallback(
+	  [mp, stop_tick](int, const std::string&,
+			  const HighsCallbackOutput*,
+			  HighsCallbackInput* data_in, void*)
+	  {
+	    if (mp->cumulativeSyntheticTick() > stop_tick)
+	      data_in->user_interrupt = true;
+	  },
+	  nullptr);
+	m.startCallback(kCallbackSimplexInterrupt);
+      }
+
+      void
+      disarm_tick_clamp(Highs& m)
+      {
+	// stop only; the (inert) callback stays installed so repeated
+	// arm/disarm cycles are cheap and never leave a dangling activation
+	m.stopCallback(kCallbackSimplexInterrupt);
+      }
+
+      /**
        *  @brief  Solve the 1st model.
+       *
+       *  @param  time_limit  wall-clock cap handed to the sub-solver
+       *  @param  tick_clamp  if > 0, deterministic synthetic-tick cap for
+       *                      THIS solve (LP only; see arm_tick_clamp)
        */
       MIPSolverExitCode
-      solve_1st(Real time_limit)
+      solve_1st(Real time_limit, double tick_clamp = 0.0)
       {
 	// Budget already spent: report the deadline instead of asking HiGHS to
 	// solve in ~0 seconds (a limit <= kMinSolveSecs aborts the simplex at
@@ -205,13 +251,27 @@ namespace highs::bilevel
 	    ::highs::bilevel::util::hgs_param(model_1st_, util::SolverIntParam::LP_METHOD, IntValue(3), false);
 	  }
 	::highs::bilevel::util::hgs_param(model_1st_, util::SolverRealParam::TIME_LIMIT, Real(time_limit), false);
+	// tick clamp: LP solves only -- a MIP 1st block solves its node LPs
+	// on internal Highs instances whose ticks the outer counter never
+	// sees, so the clamp could not fire there anyway
+	const bool clamp_1st = tick_clamp > 0.0 && !mip_1st_;
+	if (clamp_1st) arm_tick_clamp(model_1st_, tick_clamp);
 	// MIP 1st block (imposed certified integrality): no basis/tree to
 	// re-solve warm from, so seed the previous iterate as a MIP start --
 	// see impose_integrality.  An infeasible seed (e.g. cut off by a new
 	// objective cut) is silently discarded by HiGHS, never accepted.
-	::highs::bilevel::util::hgs_optimize(model_1st_,
-					     mip_1st_ ? mip_start_1st_
-						      : RealVector());
+	try
+	  {
+	    ::highs::bilevel::util::hgs_optimize(model_1st_,
+						 mip_1st_ ? mip_start_1st_
+							  : RealVector());
+	  }
+	catch (...)
+	  {
+	    if (clamp_1st) disarm_tick_clamp(model_1st_);
+	    throw;
+	  }
+	if (clamp_1st) disarm_tick_clamp(model_1st_);
 	if (mip_1st_
 	    && ::highs::bilevel::util::hgs_status(model_1st_)
 		 == MIPSolverExitCode::OPTIMAL)
@@ -227,9 +287,13 @@ namespace highs::bilevel
 
       /**
        *  @brief  Solve the 2nd model.
+       *
+       *  @param  time_limit  wall-clock cap handed to the sub-solver
+       *  @param  tick_clamp  if > 0, deterministic synthetic-tick cap for
+       *                      THIS solve (see arm_tick_clamp)
        */
       MIPSolverExitCode
-      solve_2nd(Real time_limit)
+      solve_2nd(Real time_limit, double tick_clamp = 0.0)
       {
 	// see solve_1st: an exhausted budget is a deadline, not an error
 	if (time_limit <= kMinSolveSecs) return MIPSolverExitCode::TIME_LIMIT;
@@ -240,7 +304,18 @@ namespace highs::bilevel
 	    ::highs::bilevel::util::hgs_param(model_2nd_, util::SolverIntParam::LP_METHOD, IntValue(3), false);
 	  }
 	::highs::bilevel::util::hgs_param(model_2nd_, util::SolverRealParam::TIME_LIMIT, Real(time_limit), false);
-	::highs::bilevel::util::hgs_optimize(model_2nd_);
+	const bool clamp_2nd = tick_clamp > 0.0;
+	if (clamp_2nd) arm_tick_clamp(model_2nd_, tick_clamp);
+	try
+	  {
+	    ::highs::bilevel::util::hgs_optimize(model_2nd_);
+	  }
+	catch (...)
+	  {
+	    if (clamp_2nd) disarm_tick_clamp(model_2nd_);
+	    throw;
+	  }
+	if (clamp_2nd) disarm_tick_clamp(model_2nd_);
 	if (ipm_pending_2nd_)
 	  {
 	    ::highs::bilevel::util::hgs_param(model_2nd_, util::SolverIntParam::LP_METHOD, IntValue(1), false);

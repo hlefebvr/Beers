@@ -24,7 +24,6 @@
 #include "mip/HighsTableauSeparator.h"
 #include "mip/HighsTransformedLp.h"
 #include "mip/HighsComplementarityCuts.h"
-#include "mip/HighsProductMcCormickCuts.h"
 #include "mip/HighsSdProjectedCuts.h"
 #include "mip/HighsSdCapBoundCuts.h"
 
@@ -55,18 +54,16 @@ HighsSeparation::HighsSeparation(HighsMipWorker& mipworker)
              mipsolver.options_mip_->mip_complementarity_cut_frequency > 0) {
     separators.emplace_back(new HighsComplementarityCuts(mipsolver));
   }
-  // Lazy McCormick separation for registered bilinear product links: a
-  // generic separator, independent of the complementarity machinery, that
-  // fires only when links are present (the wrapper registers them for the
-  // strong-duality z variables under the auto-SD lazy mode).
-  if (!mipsolver.orig_model_->bilevel_.product.triples.empty())
-    separators.emplace_back(new HighsProductMcCormickCuts(mipsolver));
   // z-free strong-duality projected cuts: active when a template is present
   // (installed by the wrapper's lazy-SD mode).  Self-gates by violation.
   // Both surviving forms run WITH presolve on: remapSdTemplate keeps the
   // mapped column-list template current through the affine postsolve map,
   // and the row-carried one is maintained inside presolve itself.
-  if (!mipsolver.orig_model_->bilevel_.sd_template.links.empty())
+  // An aggregate_root template is pure bookkeeping for the one-shot root
+  // aux-LP aggregation (HighsSdRootAggregate); arming the separator on top
+  // of the aggregated row measured harmful (docs/sd_aggregation.md).
+  if (!mipsolver.orig_model_->bilevel_.sd_template.links.empty() &&
+      !mipsolver.orig_model_->bilevel_.sd_template.aggregate_root)
     separators.emplace_back(new HighsSdProjectedCuts(mipsolver));
   // Lazy capacity-bound tightening of the exact-SD McCormick rows: fires
   // only once an incumbent exists and re-fires on each improvement, so it

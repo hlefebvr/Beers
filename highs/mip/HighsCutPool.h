@@ -73,6 +73,7 @@ class HighsCutPool {
   double minDensityLim;
 
   std::vector<uint8_t> retracted_;  // see retractCut
+  std::vector<uint8_t> protected_;  // see setProtected
   // Per-slot occupancy generation, bumped whenever addCut (re)assigns the
   // slot.  Lets a holder of a pool index (e.g. the provisional-SD verdict)
   // tell whether the slot still holds ITS cut after aging reused the slot;
@@ -158,6 +159,24 @@ class HighsCutPool {
   bool isRetracted(HighsInt cut) const {
     return cut >= 0 && cut < (HighsInt)retracted_.size() &&
            retracted_[cut] != 0;
+  }
+
+  // Bound-carrying cuts exempt from every aging path (LP performAging /
+  // removeObsoleteRows, pool performAging, separate's slack aging), and
+  // force-selected by separate() when violated -- bypassing the
+  // per-nonzero efficacy score and the parallelism filter that would
+  // otherwise permanently keep a dense cut out of the LP (the root SD
+  // aggregate, HighsSdRootAggregate, is exactly that shape).  The mark is
+  // slot-local: addCut clears it when the matrix reuses a freed slot.
+  void setProtected(HighsInt cut) {
+    if (cut < 0) return;
+    if (cut >= (HighsInt)protected_.size()) protected_.resize(cut + 1, 0);
+    protected_[cut] = 1;
+  }
+
+  bool isProtected(HighsInt cut) const {
+    return cut >= 0 && cut < (HighsInt)protected_.size() &&
+           protected_[cut] != 0;
   }
 
   void addPropagationDomain(HighsDomain::CutpoolPropagation* domain) {

@@ -1,5 +1,13 @@
 # Propagation hardening: audit findings and how to work on them
 
+> HISTORICAL NOTE (2026-09): the product-link machinery this document
+> hardens (`HBS_PRODUCT_PROP`, `HighsDomain::propagateProductTriples`,
+> `HighsProductMcCormickCuts`, `remapProductTriples`) was DELETED together
+> with the model-resident z columns; no product links exist in the tree any
+> more. The complementarity-propagation material remains current, and the
+> methodology lessons (widen-first interval products, scale-aware margins,
+> mutation oracles) carry over to any future propagator.
+
 Standalone handoff. Everything needed to pick this up cold is here.
 
 The bilevel layer adds propagation that stock HiGHS cannot do, because the

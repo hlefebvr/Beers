@@ -118,7 +118,6 @@ namespace highs::bilevel
                       RelaxationMode relaxation_mode = RelaxationMode::LP_LP)
         : data_()
         , first_dual_var_idx_(0)
-        , has_lin_sd_(false)
         , heur_root_done_(false)
         , relaxation_mode_(relaxation_mode)
       {
@@ -1142,7 +1141,7 @@ namespace highs::bilevel
         if (const char* p = std::getenv("HBS_PRESOLVE"))
           ::highs::bilevel::util::hgs_set_string_option(model_, "presolve", std::string(p));
         // NOTE: nothing forces presolve or restarts off. Every published
-        // piece of side-data (sd_capbound, bilevel_.product,
+        // piece of side-data (sd_capbound,
         // bilevel_.sd_template) is remapped through the postsolve map each
         // presolve round; consumers refuse on a published_num_col mismatch.
         // CONTRACT: any NEW publisher must arrive with its own remap and
@@ -1563,154 +1562,9 @@ namespace highs::bilevel
       }
 
       // ---------------------------------------------------------------------
-      // Optional: linearized SD (valid inequality) + McCormick overestimators
+      // Optional: strong-duality valid inequality (z-free lazy separation
+      // and the -R root-aggregation template)
       // ---------------------------------------------------------------------
-
-      // Build the linearized SD row (z auxiliaries + lin_sd) into an
-      // arbitrary target model with the same primal/dual column layout as
-      // model_; returns the index of the first z column.  Shared by the
-      // -R path (target = model_) and the auto-SD probe (target = a plain
-      // LP side copy).
-      Index
-      add_linearized_sd_to(Highs& m)
-      {
-        SparseVector vi_coeffs;
-
-        // d_l^T y
-        for (Count p = 0; p < data_.dl.num_nonzeros(); ++p)
-          vi_coeffs.add_entry(data_.dl.index(p), data_.dl.value(p));
-
-        // -b^T lambda
-        for (Count p = 0; p < data_.b.num_nonzeros(); ++p)
-          {
-            Index cstr_pos   = data_.b.index(p) - data_.ul_num_primal_constraints;
-            Index dual_idx   = data_.num_primal_vars + cstr_pos;
-            vi_coeffs.add_entry(dual_idx, -data_.b.value(p));
-          }
-
-        // lb^T lambda_lb
-        for (Index p = 0; p < data_.ll_num_var_with_lb; ++p)
-          {
-            Index dual_idx = data_.num_primal_vars + data_.ll_num_primal_constraints + p;
-            Real  coeff    = ::highs::bilevel::util::hgs_lb(m, data_.ll_var_with_lb_idxs[p]);
-            vi_coeffs.add_entry(dual_idx, coeff);
-          }
-
-        // -ub^T lambda_ub
-        for (Index p = 0; p < data_.ll_num_var_with_ub; ++p)
-          {
-            Index dual_idx = data_.num_primal_vars
-              + data_.ll_num_primal_constraints
-              + data_.ll_num_var_with_lb
-              + p;
-            Real coeff = -::highs::bilevel::util::hgs_ub(m, data_.ll_var_with_ub_idxs[p]);
-            vi_coeffs.add_entry(dual_idx, coeff);
-          }
-
-        // non-zero Ci rows
-        std::vector<bool> non_zero_rows(data_.ll_num_primal_constraints, false);
-        for (Count p = 0; p < data_.C.num_nonzeros(); ++p)
-          non_zero_rows[data_.C.row(p) - data_.ul_num_primal_constraints] = true;
-
-        // z_i auxiliary variables -- ONE PER LINK THAT ACTUALLY ENTERS
-        // lin_sd, not one per lower-level row (an empty-C_i row contributes
-        // no bilinear term).  z_index_of_link_ maps link -> z column;
-        // z_col(p) returns -1 for a link with no z.
-        // (rationale + measurement: docs/sd_lazy_modes.md)
-        const Index first_aux = ::highs::bilevel::util::hgs_num_vars(m);
-        z_index_of_link_.assign(data_.ll_num_primal_constraints, Index(-1));
-        {
-          Index next = first_aux;
-          for (Index p = 0; p < data_.ll_num_primal_constraints; ++p)
-            {
-              if (!non_zero_rows[p]) continue;
-              ::highs::bilevel::util::hgs_add_var(m, -::highs::bilevel::util::hgs_infinity(), ::highs::bilevel::util::hgs_infinity(), 0.0,
-                       ::highs::bilevel::util::hgs_continuous(), "z_" + std::to_string(p));
-              z_index_of_link_[p] = next;
-              vi_coeffs.add_entry(next, Real(1.0));
-              ++next;
-            }
-        }
-
-        ::highs::bilevel::util::hgs_add_constr(m, vi_coeffs.num_nonzeros(),
-                    vi_coeffs.indices(), vi_coeffs.values(),
-                    ::highs::bilevel::util::hgs_greater_equal(), Real(0.0), "lin_sd");
-        ::highs::bilevel::util::hgs_update(m);
-        return first_aux;
-      }
-
-      void
-      add_linearized_sd()
-      {
-        add_linearized_sd_to(model_);
-        has_lin_sd_ = true;
-
-        // HBS_PRODUCT_PROP=1: register the product links z_p = lambda_p *
-        // (C_p x) with HiGHS, so the B&B tightens the z bounds node-locally
-        // (interval products over the local domain) instead of relying only
-        // on the root-time McCormick coefficients.
-        if (::highs::bilevel::util::hbs_env_on("HBS_PRODUCT_PROP", false))
-          register_product_triples();
-      }
-
-      // Register the product links z_p = lambda_p * (C_p x) with HiGHS,
-      // driving both node-local z-bound propagation (propagateProductTriples)
-      // and the lazy McCormick separator (HighsProductMcCormickCuts).
-      // z columns must already exist (add_linearized_sd_to appended them
-      // after the structural columns).  The triples ARE remapped through
-      // presolve now
-      // (HighsMipSolverData::remapProductTriples), so presolve and restarts
-      // stay on; the consumer refuses on a published_num_col mismatch.
-      // tight_cix: also compute and attach root-LP bounds on each C_p x
-      // (max/min over the HPR relaxation) -- far tighter than the interval
-      // bounds the separator would otherwise use, and the dominant term in
-      // the McCormick cut quality.  Requires the separation model.
-      void
-      register_product_triples(bool tight_cix = false)
-      {
-        ensure_c_rows();
-        const std::vector<SparseVector>& C_rows = C_rows_for_primal_var_idxs_;
-        if (tight_cix) setup_separation_model();
-        const Real inf = std::numeric_limits<Real>::infinity();
-        Count registered = 0;
-        for (Index p = 0; p < data_.ll_num_primal_constraints; ++p)
-          {
-            if (C_rows[p].num_nonzeros() == 0) continue;
-            Real cix_lb = -inf, cix_ub = inf;
-            if (tight_cix)
-              {
-                cix_ub = optimize_over(separation_model_, C_rows[p],
-                                         ::highs::bilevel::util::hgs_maximize(),
-                                         /*primal_hpr=*/true, sep_primal_amap());
-                cix_lb = optimize_over(separation_model_, C_rows[p],
-                                         ::highs::bilevel::util::hgs_minimize(),
-                                         /*primal_hpr=*/true, sep_primal_amap());
-              }
-            if (z_col(p) < 0) continue;
-            ::highs::bilevel::util::hgs_add_product_triple(model_, z_col(p),
-                                     data_.num_primal_vars + p,
-                                     C_rows[p].num_nonzeros(),
-                                     C_rows[p].indices(),
-                                     C_rows[p].values(),
-                                     cix_lb, cix_ub);
-            ++registered;
-          }
-        std::cout << "[product-links] registered " << registered
-                  << " z = lambda*(Cx) links"
-                  << (tight_cix ? " (tight root Cix bounds)" : "") << "\n";
-      }
-
-      // Lazy-SD scaffold (HBS_LAZY_SD=6, also auto-SD probe mode 3): lin_sd
-      // row + z columns + product links, NO static McCormick rows -- the
-      // HighsProductMcCormickCuts separator adds only violated facets with
-      // the box taken live from the domain.  (design essay: docs/sd_lazy_modes.md)
-      void
-      setup_lazy_sd()
-      {
-        add_linearized_sd_to(model_);
-        has_lin_sd_ = true;
-        register_product_triples(/*tight_cix=*/true);
-      }
 
       // z-FREE lazy SD (no probe): install a projected-cut template -- the
       // base linear form of the SD inequality plus the per-link data -- and
@@ -2349,7 +2203,7 @@ namespace highs::bilevel
 
       // Build one independent LP-relaxed HPR ("primal separation") model
       // from data_, matching separation_model_'s setup exactly. Factored
-      // out of setup_separation_model() so add_first_oes_to can build
+      // out of setup_separation_model() so first_oes_cix_plus_pass can build
       // extra, fully independent copies for its worker threads: HiGHS's
       // Highs::run() is not safe to call concurrently on a shared instance,
       // and Highs has no defined copy semantics to clone an existing one.
@@ -2574,19 +2428,86 @@ namespace highs::bilevel
         return sep_dual_ps_active_ ? &sep_dual_amap_ : nullptr;
       }
 
-      Count
-      add_initial_first_overestimators(bool initial_lambda_bounds, Count threads = 1)
+      // Root-aggregation mode (the ONLY -R semantics; the former static
+      // z-block and the pre-presolve aggregate-and-drop mode are deleted):
+      // install the mapped SD template as PURE BOOKKEEPING -- no z column,
+      // no lin_sd row, no overestimator touches model_.  remapSdTemplate
+      // pushes the forms through the affine postsolve map, and
+      // HighsSdRootAggregate rebuilds the z-block in PRESOLVED space at the
+      // root -- inside a throwaway SIDE aux LP, never the solved model --
+      // solves it once warm from the root basis, and pools the
+      // dual-aggregated row + regime corners as cuts.
+      //
+      // The per-link corner data (prepare_sd_corners must have run):
+      // expr box = [Cix-, Cix+], u box = [lam-, lam+], and -- when
+      // HBS_R_COMPL_OES=1, its default -- the compl-substituted form
+      // z_i = b_i*lambda_i - lambda_i*(D_i y) with the box of D_i y.
+      // All boxes are ORIGINAL-space; the mip-side builder recomputes
+      // presolved-space boxes and intersects.
+      void
+      setup_sd_aggregate_root_template()
       {
-        return add_first_oes_to(model_, initial_lambda_bounds, threads);
+        ensure_c_rows();
+
+        HighsLp::HighsSdTemplate t;
+        t.presolve_transform = true;
+        t.aggregate_root = true;
+        t.base_const = Real(0.0);
+        {
+          IndexVector base_idx;
+          RealVector base_val;
+          build_sd_base_form(base_idx, base_val);
+          t.base_index.assign(base_idx.begin(), base_idx.end());
+          t.base_value.assign(base_val.begin(), base_val.end());
+        }
+
+        const bool with_compl = r_compl_oes() == 1;
+        std::vector<SparseVector> D_rows;
+        RealVector b_of;
+        if (with_compl)
+          {
+            D_rows = build_d_rows();
+            b_of = b_of_vector();
+          }
+
+        Count links = 0;
+        for (Index p = 0; p < data_.ll_num_primal_constraints; ++p)
+          {
+            const SparseVector& C_i = C_rows_for_primal_var_idxs_[p];
+            if (C_i.num_nonzeros() == 0) continue;
+            HighsLp::HighsSdLink lk;
+            lk.u_col = (HighsInt)(data_.num_primal_vars + p);
+            lk.expr_index.assign(C_i.indices().begin(), C_i.indices().end());
+            lk.expr_value.assign(C_i.values().begin(), C_i.values().end());
+            lk.expr_lb = vi_cix_minus_[p];
+            lk.expr_ub = vi_cix_plus_[p];
+            lk.u_lb = vi_lam_lo_[p];
+            lk.u_ub = vi_lam_hi_[p];
+            if (with_compl)
+              {
+                lk.has_compl_form = true;
+                lk.compl_b = b_of[p];
+                lk.expr2_index.assign(D_rows[p].indices().begin(),
+                                      D_rows[p].indices().end());
+                lk.expr2_value.assign(D_rows[p].values().begin(),
+                                      D_rows[p].values().end());
+                Real vlo = Real(0.0), vhi = Real(0.0);
+                cix_box_bounds(D_rows[p], vlo, vhi);
+                lk.expr2_lb = vlo;
+                lk.expr2_ub = vhi;
+              }
+            t.links.push_back(std::move(lk));
+            ++links;
+          }
+
+        ::highs::bilevel::util::hgs_check(model_.setSdTemplate(t),
+                                          "setSdTemplate(aggregate-root)");
+        std::cout << "[sd-root-agg] template installed: " << (long long)links
+                  << " links, compl forms "
+                  << (with_compl ? "on" : "off") << "\n";
       }
 
-      Count
-      add_initial_second_overestimators()
-      {
-        return add_second_oes_to(model_);
-      }
-
-      // First pass of add_first_oes_to: max(C_i x) over the UL-feasible
+      // First pass of prepare_sd_corners: max(C_i x) over the UL-feasible
       // polytope, one independent LP per lower-level row.  Each row's bound
       // is independent, so this parallelizes cleanly: split [0, n_ll) into
       // `threads` chunks, each on its OWN separation-model copy
@@ -2675,16 +2596,6 @@ namespace highs::bilevel
         }
       }
 
-      // Model column of link p's z, or -1 if that link has no z (empty C_i,
-      // so it contributes no bilinear term and never enters lin_sd).
-      // Replaces the old "first_aux + p" identity assumption.
-      Index
-      z_col(Index p) const
-      {
-        return (p >= 0 && p < (Index) z_index_of_link_.size())
-                 ? z_index_of_link_[p] : Index(-1);
-      }
-
       // Row-wise cache of the coupling matrix C, keyed by lower-level row.
       // Lives here rather than inside setup_separation_model() because it is
       // plain model data, not separation state: HBS_R_BOXBOUNDS builds the
@@ -2720,9 +2631,8 @@ namespace highs::bilevel
         return v;
       }
 
-      // Interval bounds of C_i x over the model's column box.  Mirrors the
-      // accumulation HighsProductMcCormickCuts does on the live domain, and
-      // saturates the same way so one unbounded term does not produce a NaN.
+      // Interval bounds of C_i x over the model's column box, saturating so
+      // one unbounded term does not produce a NaN.
       void
       cix_box_bounds(const SparseVector& C_i, Real& lo, Real& hi) const
       {
@@ -2765,12 +2675,14 @@ namespace highs::bilevel
             // Only links that would actually enter lin_sd can make it vacuous.
             if (p >= (Index) C_rows_for_primal_var_idxs_.size()) break;
             if (C_rows_for_primal_var_idxs_[p].num_nonzeros() == 0) continue;
-            // OE1 (add_first_oes_to): needs a finite max C_i x, and a finite
+            // OE1 (aggregated in HighsSdRootAggregate): needs a finite max
+            // C_i x, and a finite
             // lambda lower corner unless the caller supplies lambda bounds.
             const bool have1 =
               vi_cix_plus_[p] < inf
               && (initial_lambda_bounds || vi_lam_lo_[p] > -inf);
-            // OE2 (add_second_oes_to): needs a finite lambda upper corner and
+            // OE2 (aggregated in HighsSdRootAggregate): needs a finite
+            // lambda upper corner and
             // a finite min C_i x.
             const bool have2 = vi_lam_hi_[p] < inf && vi_cix_minus_[p] > -inf;
             if (!have1 && !have2) return p;   // early dropout: one is enough
@@ -2839,407 +2751,15 @@ namespace highs::bilevel
         sd_corners_ready_ = true;
       }
 
-      // Parametrized OE builders (shared by -R and the auto-SD probe).
-      // Besides adding the overestimator rows to the target model, the
-      // per-row bound data (Cix+/-, lambda-/+) is retained in members so
-      // the projected z-free SD cut can be assembled afterwards.
-      Count
-      add_first_oes_to(Highs& m, bool initial_lambda_bounds, Count threads = 1)
-      {
-        ensure_c_rows();
-        Count first_oes = 0;
-        const Index n_ll = data_.ll_num_primal_constraints;
-        if (!sd_corners_ready_)
-          {
-            vi_cix_plus_.assign(n_ll, Real(0.0));
-            vi_lam_lo_.assign(n_ll, Real(0.0));
-          }
-
-        first_oes_cix_plus_pass(n_ll, threads);
-
-        for (Index p = 0; p < n_ll; ++p)
-          {
-            const SparseVector& C_i = C_rows_for_primal_var_idxs_[p];
-            if (C_i.num_nonzeros() == 0) continue;
-
-            Real Cix_plus    = vi_cix_plus_[p];
-            Index dual_idx   = data_.num_primal_vars + p;
-
-            // The OE1 facet  z <= Cix_plus*lam + lam_lo*(C_i x)
-            // - lam_lo*Cix_plus  needs BOTH corners finite; an unbounded
-            // bound LP means the facet does not exist -- skip the row
-            // (omitting an overestimator only loosens the relaxation).
-            if (Cix_plus >= ::highs::bilevel::util::hgs_infinity()) continue;
-
-            SparseVector oe;
-            Real rhs = Real(0.0);
-
-            const Index zc = z_col(p);
-            if (zc < 0) continue;   // no z for this link -> no facet to write
-            oe.add_entry(zc, Real(1.0));
-
-            if (Cix_plus != 0)
-              oe.add_entry_with_tolerance(dual_idx, -Cix_plus);
-
-            if (!initial_lambda_bounds)
-              {
-                // Dual-block model: its variables start at 0, so the dual
-                // index drops the primal offset.
-                SparseVector lv;
-                lv.add_entry(dual_idx - data_.num_primal_vars, Real(1.0));
-                Real lami_minus =
-                  sd_corners_ready_
-                    ? vi_lam_lo_[p]
-                    : (r_box_bounds()
-                         ? Real(::highs::bilevel::util::hgs_lb(model_, dual_idx))
-                         : optimize_over(sep_dual_model_, lv,
-                                         ::highs::bilevel::util::hgs_minimize(),
-                                         /*primal_hpr=*/false, sep_dual_amap()));
-                vi_lam_lo_[p] = lami_minus;
-                // Unbounded-below lambda LP (should not happen for lambda
-                // >= 0, but optimize_over now reports it sense-correctly
-                // as -inf): no finite corner, no facet.
-                if (lami_minus <= -::highs::bilevel::util::hgs_infinity())
-                  continue;
-                if (lami_minus != 0)
-                  for (Count e = 0; e < C_i.num_nonzeros(); ++e)
-                    oe.add_entry_with_tolerance(C_i.index(e),
-                                               -lami_minus * C_i.value(e));
-                rhs = -lami_minus * Cix_plus;
-              }
-
-            ::highs::bilevel::util::hgs_add_constr(m, oe.num_nonzeros(), oe.indices(), oe.values(),
-                        ::highs::bilevel::util::hgs_less_equal(), rhs);
-            ++first_oes;
-          }
-        return first_oes;
-      }
-
-      Count
-      add_second_oes_to(Highs& m)
-      {
-        ensure_c_rows();
-        Count second_oes = 0;
-        const Index n_ll = data_.ll_num_primal_constraints;
-        if (!sd_corners_ready_)
-          {
-            vi_lam_hi_.assign(n_ll, ::highs::bilevel::util::hgs_infinity());
-            vi_cix_minus_.assign(n_ll, Real(0.0));
-          }
-        for (Index p = 0; p < n_ll; ++p)
-          {
-            Index dual_idx = data_.num_primal_vars + p;
-            // Dual-block model: variables start at 0 (no primal offset).
-            SparseVector lv;
-            lv.add_entry(Index(p), Real(1.0));
-            // Skip the max-lambda LP when a closed-form bound exists for this
-            // row (see derived_lambda_ub()): it cannot be tighter.
-            Real lami_plus = derived_lambda_ub(p);
-            if (sd_corners_ready_)
-              lami_plus = vi_lam_hi_[p];      // cached by the coverage gate
-            else if (lami_plus >= Real(0))
-              ++lambda_obbt_skipped_;
-            else if (r_box_bounds())
-              // The column already carries the tightest bound any of the
-              // pre-B&B tighteners proved; where none did it is +inf and the
-              // facet correctly does not exist.
-              lami_plus = Real(::highs::bilevel::util::hgs_ub(model_, dual_idx));
-            else
-              lami_plus = optimize_over(sep_dual_model_, lv,
-                                         ::highs::bilevel::util::hgs_maximize(),
-                                         /*primal_hpr=*/false, sep_dual_amap());
-            vi_lam_hi_[p] = lami_plus;
-
-            const SparseVector& C_i = C_rows_for_primal_var_idxs_[p];
-            if (lami_plus == ::highs::bilevel::util::hgs_infinity() || C_i.num_nonzeros() == 0)
-              continue;
-
-            SparseVector oe;
-            const Index zc = z_col(p);
-            if (zc < 0) continue;   // no z for this link -> no facet to write
-            oe.add_entry(zc, Real(1.0));
-
-            if (lami_plus != 0)
-              for (Count e = 0; e < C_i.num_nonzeros(); ++e)
-                oe.add_entry_with_tolerance(C_i.index(e), -lami_plus * C_i.value(e));
-
-            Real Cix_minus;
-            if (sd_corners_ready_)
-              Cix_minus = vi_cix_minus_[p];   // cached by the coverage gate
-            else if (r_box_bounds())
-              {
-                Real hi = Real(0.0);
-                cix_box_bounds(C_i, Cix_minus, hi);
-              }
-            else
-              Cix_minus = optimize_over(separation_model_, C_i,
-                                        ::highs::bilevel::util::hgs_minimize(),
-                                        /*primal_hpr=*/true, sep_primal_amap());
-            vi_cix_minus_[p] = Cix_minus;
-            // Same finite-corner rule as the lami_plus guard above: an
-            // unbounded min C_i x (-inf) means the OE2 facet does not exist.
-            if (Cix_minus <= -::highs::bilevel::util::hgs_infinity()) continue;
-            if (Cix_minus != 0)
-              oe.add_entry_with_tolerance(dual_idx, -Cix_minus);
-
-            Real rhs = -lami_plus * Cix_minus;
-            ::highs::bilevel::util::hgs_add_constr(m, oe.num_nonzeros(), oe.indices(), oe.values(),
-                        ::highs::bilevel::util::hgs_less_equal(), rhs);
-            ++second_oes;
-          }
-        return second_oes;
-      }
-
-      // HBS_R_COMPL_OES=1 (default): add the COMPLEMENTARITY-substituted
-      // overestimators alongside the two classic McCormick ones.
-      //
-      // At every bilevel-feasible point row i gives C_i x = b_i - D_i y
-      // (+- s_i with lambda_i*s_i = 0), so
-      //     z_i = lambda_i*(C_i x) = b_i*lambda_i - lambda_i*(D_i y).
-      // With u = lambda_i over [ulo,uhi] and v = D_i y over [vlo,vhi], the
-      // two McCormick LOWER facets of u*v give
-      //     C1:  z_i <= (b_i - vlo)*u - ulo*v + ulo*vlo     (needs ulo, vlo)
-      //     C2:  z_i <= (b_i - vhi)*u - uhi*v + uhi*vhi     (needs uhi, vhi)
-      // These estimate the SAME term z_i as the classic facets (so they may
-      // be added alongside them per link; more valid upper bounds on the
-      // same z_i is monotone).  NB the same substitution in the LAZY
-      // separator (HIGHS_SD_COMPL_CANDS) remains gated off -- root cause open.
-      // (why C1 pays on -R families, default-on evidence, lazy-candidate
-      //  incident: docs/sd_lazy_modes.md)
-      Count
-      add_compl_oes_to(Highs& m)
-      {
-        ensure_c_rows();
-        const Real inf = ::highs::bilevel::util::hgs_infinity();
-        const Index n_ll = data_.ll_num_primal_constraints;
-
-        std::vector<SparseVector> D_rows = build_d_rows();
-        RealVector b_of = b_of_vector();
-
-        Count added = 0;
-        for (Index p = 0; p < n_ll; ++p)
-          {
-            // Only links that carry a z in lin_sd: add_linearized_sd_to gives
-            // z_p a coefficient exactly when C_p is nonzero.
-            if (C_rows_for_primal_var_idxs_[p].num_nonzeros() == 0) continue;
-            const Index zc = z_col(p);
-            if (zc < 0) continue;   // no z for this link -> no facet to write
-
-            const Index dual_idx = data_.num_primal_vars + p;
-            const Real  b        = b_of[p];
-            const SparseVector& D_i = D_rows[p];
-
-            // v = D_i y over the model's column box.  Empty D_i gives
-            // vlo = vhi = 0, where z_i = b_i*lambda_i is EXACT (no
-            // overestimation error at all).
-            Real vlo = Real(0.0), vhi = Real(0.0);
-            cix_box_bounds(D_i, vlo, vhi);
-
-            // The lambda corners: whatever the column already proves.  These
-            // are the same values the classic builders consume, so the two
-            // facet families stay consistent.
-            const Real ulo = ::highs::bilevel::util::hgs_lb(m, dual_idx);
-            const Real uhi = ::highs::bilevel::util::hgs_ub(m, dual_idx);
-
-            // C1: z <= (b - vlo)*u - ulo*v + ulo*vlo
-            //
-            // DOMINANCE MERGE (ulo == 0, the usual case): C1 collapses to
-            // z <= (b - vlo)*lambda and the classic A2 facet to
-            // z <= Cix_plus*lambda; with lambda >= 0 the smaller coefficient
-            // implies the larger, so emit only the winner.  Presolve cannot
-            // rescue this (the implication needs the sign of lambda).
-            // (measurement: docs/sd_lazy_modes.md)
-            const bool lambda_only = (ulo == Real(0.0));
-            const Real a2_coeff =
-              (p < (Index) vi_cix_plus_.size()) ? vi_cix_plus_[p] : inf;
-            const bool c1_dominated =
-              lambda_only && a2_coeff < inf && (b - vlo) >= a2_coeff;
-            if (c1_dominated) ++compl_dominated_;
-            if (!c1_dominated && ulo > -inf && vlo > -inf)
-              {
-                SparseVector oe;
-                oe.add_entry(zc, Real(1.0));
-                oe.add_entry_with_tolerance(dual_idx, -(b - vlo));
-                if (ulo != Real(0.0))
-                  for (Count e = 0; e < D_i.num_nonzeros(); ++e)
-                    oe.add_entry_with_tolerance(D_i.index(e),
-                                                ulo * D_i.value(e));
-                ::highs::bilevel::util::hgs_add_constr(
-                    m, oe.num_nonzeros(), oe.indices(), oe.values(),
-                    ::highs::bilevel::util::hgs_less_equal(), ulo * vlo);
-                ++added;
-              }
-
-            // C2: z <= (b - vhi)*u - uhi*v + uhi*vhi
-            if (uhi < inf && vhi < inf)
-              {
-                SparseVector oe;
-                oe.add_entry(zc, Real(1.0));
-                oe.add_entry_with_tolerance(dual_idx, -(b - vhi));
-                if (uhi != Real(0.0))
-                  for (Count e = 0; e < D_i.num_nonzeros(); ++e)
-                    oe.add_entry_with_tolerance(D_i.index(e),
-                                                uhi * D_i.value(e));
-                ::highs::bilevel::util::hgs_add_constr(
-                    m, oe.num_nonzeros(), oe.indices(), oe.values(),
-                    ::highs::bilevel::util::hgs_less_equal(), uhi * vhi);
-                ++added;
-              }
-          }
-        return added;
-      }
-
-      Count compl_dominated() const { return compl_dominated_; }
-
-      Count
-      add_initial_compl_overestimators()
-      {
-        return add_compl_oes_to(model_);
-      }
-
-      // HBS_R_COMPL_OES=2: add the complementarity facets ON VIOLATION only
-      // -- root Kelley loop (same shape as add_root_sd_cuts_kelley), rows
-      // added to BOTH the side copy (progress) and model_ (reach the solve)
-      // BEFORE the MIP starts, so nothing must survive a presolve remap.
-      // The budget cap below is LOAD-BEARING: the loop runs outside the -t
-      // accounting, so without it it is pure additional wall clock.
-      // (why root-loop-not-in-tree + harness-kill measurements: docs/sd_lazy_modes.md)
-      Count
-      add_compl_oes_lazy(Count threads = 1, Real time_limit = Real(0))
-      {
-        static const int max_rounds =
-          ::highs::bilevel::util::hbs_env_int("HBS_R_COMPL_ROUNDS", 5);
-        // Same shape as the auto-SD probe's cap: a small fraction of the
-        // solve, with a floor so tiny time limits still allow one round.
-        const Real budget = [&] {
-          if (const char* p = std::getenv("HBS_R_COMPL_TL")) return Real(std::atof(p));
-          return time_limit > Real(0)
-                   ? std::max(Real(2.0), Real(0.05) * time_limit)
-                   : Real(10.0);
-        }();
-        const auto t_start = std::chrono::steady_clock::now();
-        auto elapsed = [&] {
-          return std::chrono::duration<Real>(std::chrono::steady_clock::now()
-                                             - t_start).count();
-        };
-        const bool log =
-          ::highs::bilevel::util::hbs_env_on("HBS_R_COMPL_LOG", false);
-
-        ensure_c_rows();
-        const Real inf  = ::highs::bilevel::util::hgs_infinity();
-        const Index n_ll = data_.ll_num_primal_constraints;
-
-        std::vector<SparseVector> D_rows = build_d_rows();
-        RealVector b_of = b_of_vector();
-
-        Highs side;
-        ::highs::bilevel::util::hgs_init(side);
-        side.passModel(model_.getModel());
-        ::highs::bilevel::util::hgs_clear_compl_data(side);
-        ::highs::bilevel::util::hgs_param(side, util::SolverIntParam::NUM_THREADS,
-                                          IntValue(threads), false);
-        ::highs::bilevel::util::hgs_param(side, util::SolverIntParam::OUTPUT_FLAG,
-                                          IntValue(0), false);
-
-        Count added = 0;
-        for (int round = 0; round < max_rounds; ++round)
-          {
-            const Real left = budget - elapsed();
-            if (left <= Real(0))
-              {
-                if (log)
-                  std::cerr << "[r-compl] budget " << budget
-                            << "s exhausted after round " << round
-                            << " -- stopping with " << added << " facets\n";
-                break;
-              }
-            // Cap the individual solve too: one slow LP must not blow the
-            // whole budget. A capped solve returns non-optimal and the loop
-            // stops below, keeping whatever facets are already committed
-            // (each is valid on its own).
-            ::highs::bilevel::util::hgs_param(side, util::SolverRealParam::TIME_LIMIT,
-                                              left, false);
-            ::highs::bilevel::util::hgs_optimize(side);
-            if (::highs::bilevel::util::hgs_status(side)
-                != MIPSolverExitCode::OPTIMAL)
-              {
-                if (log)
-                  std::cerr << "[r-compl] round " << round
-                            << ": side LP not optimal -- stopping\n";
-                break;
-              }
-
-            Count added_this = 0;
-            for (Index p = 0; p < n_ll; ++p)
-              {
-                if (C_rows_for_primal_var_idxs_[p].num_nonzeros() == 0)
-                  continue;
-                const Index dual_idx = data_.num_primal_vars + p;
-                const Index z_idx    = z_col(p);
-                if (z_idx < 0) continue;
-                const SparseVector& D_i = D_rows[p];
-                const Real b = b_of[p];
-
-                Real vlo = Real(0.0), vhi = Real(0.0);
-                cix_box_bounds(D_i, vlo, vhi);
-                const Real ulo = ::highs::bilevel::util::hgs_lb(model_, dual_idx);
-                const Real uhi = ::highs::bilevel::util::hgs_ub(model_, dual_idx);
-
-                const Real z_val = ::highs::bilevel::util::hgs_x(side, z_idx);
-                const Real u_val = ::highs::bilevel::util::hgs_x(side, dual_idx);
-                Real v_val = Real(0.0);
-                for (Count e = 0; e < D_i.num_nonzeros(); ++e)
-                  v_val += D_i.value(e)
-                           * ::highs::bilevel::util::hgs_x(side, D_i.index(e));
-
-                // Emit a facet only when it CUTS the current point: a facet
-                // that is already slack is exactly the dead weight the static
-                // variant paid for.
-                auto emit = [&](Real ucorner, Real vcorner) {
-                  const Real est = (b - vcorner) * u_val - ucorner * v_val
-                                   + ucorner * vcorner;
-                  const Real tol =
-                    Real(1e-7) * std::max(Real(1.0), std::abs(est));
-                  if (z_val <= est + tol) return;
-                  SparseVector oe;
-                    oe.add_entry(z_idx, Real(1.0));
-                  oe.add_entry_with_tolerance(dual_idx, -(b - vcorner));
-                  if (ucorner != Real(0.0))
-                    for (Count e = 0; e < D_i.num_nonzeros(); ++e)
-                      oe.add_entry_with_tolerance(D_i.index(e),
-                                                  ucorner * D_i.value(e));
-                  const Real rhs = ucorner * vcorner;
-                  ::highs::bilevel::util::hgs_add_constr(
-                      model_, oe.num_nonzeros(), oe.indices(), oe.values(),
-                      ::highs::bilevel::util::hgs_less_equal(), rhs);
-                  ::highs::bilevel::util::hgs_add_constr(
-                      side, oe.num_nonzeros(), oe.indices(), oe.values(),
-                      ::highs::bilevel::util::hgs_less_equal(), rhs);
-                  ++added;
-                  ++added_this;
-                };
-
-                if (ulo > -inf && vlo > -inf) emit(ulo, vlo);
-                if (uhi <  inf && vhi <  inf) emit(uhi, vhi);
-              }
-
-            if (log)
-              std::cerr << "[r-compl] round " << round << ": added "
-                        << added_this << " violated facets (total " << added
-                        << ")\n";
-            if (added_this == 0) break;
-            ::highs::bilevel::util::hgs_update(side);
-            ::highs::bilevel::util::hgs_update(model_);
-          }
-        return added;
-      }
-
-      // 0 = off, 1 = all facets statically (default since 383a4f08c),
-      // 2 = violated only (root Kelley loop, see add_compl_oes_lazy).
+      // HBS_R_COMPL_OES: whether the -R root-aggregation template carries
+      // the complementarity-substituted forms (setup_sd_aggregate_root_template
+      // reads == 1, the default).  Historical values: =1 once meant "all
+      // static compl facets" and =2 "violated only" in the DELETED static
+      // z-block; the row builders are gone, only the template gate remains.
       static int
       r_compl_oes()
       {
-        // DEFAULT 1 (static compl facets); =0 off
+        // DEFAULT 1 (compl forms in the template); anything else disables
         static const int v =
           ::highs::bilevel::util::hbs_env_int("HBS_R_COMPL_OES", 1);
         return v;
@@ -4119,7 +3639,7 @@ namespace highs::bilevel
         const HighsStatus run_status = model.run();
         if (vi_timing)
           {
-            // add_first_oes_to's worker threads all reach this concurrently;
+            // first_oes_cix_plus_pass's worker threads all reach this concurrently;
             // vi_lp_count_/vi_lp_time_ are plain (non-atomic) members, so
             // without a lock this races -- both the counters and the
             // interleaved stderr lines were observed corrupted under -j>1.
@@ -4274,7 +3794,7 @@ namespace highs::bilevel
       // Per-model record of which columns optimize_over last set a nonzero
       // cost on, so the next call only has to touch the (small) symmetric
       // difference instead of resetting a dense num_col-sized cost vector.
-      // Guarded by a mutex since add_first_oes_to's worker threads each
+      // Guarded by a mutex since first_oes_cix_plus_pass's worker threads each
       // call optimize_over concurrently (on their own, distinct model).
       std::unordered_map<Highs*, IndexVector> obj_prev_nz_idx_;
       std::mutex obj_prev_nz_idx_mutex_;
@@ -4316,10 +3836,14 @@ namespace highs::bilevel
       std::vector<ComplPair> compl_row_pairs_;  // (row_idx, dual_col) constraint pairs
       std::vector<SparseVector> C_rows_for_primal_var_idxs_;
 
-      bool has_lin_sd_;                 // lin_sd row + z auxiliaries present (-R)
-      std::vector<Index> z_index_of_link_;  // link -> z column, -1 if none
+      // NB on the overestimator families (OE1/OE2/compl C1/C2): they do
+      // DIFFERENT jobs -- measured on interKP: OE2 carries the ROOT LEVEL
+      // (drop it and the root LP falls to 0, and interKP-500-100-3-1 goes
+      // 178 nodes -> 253013), while OE1 carries the COLLAPSE under branching
+      // (with lambda_lo = 0 it reads z_p <= Cix_max*lambda_p, so branching
+      // lambda_p to 0 forces z_p <= 0).  The regime-corner aggregates in
+      // HighsSdRootAggregate keep them apart for exactly this reason.
       bool sd_corners_ready_ = false;       // vi_* filled by prepare_sd_corners
-      Count compl_dominated_ = 0;   // C1 facets skipped as dominated by A2
       // Retained SD bound refiner (also handed to templates as the base
       // interface); see ~KktReformulation.
       std::shared_ptr<SdExprBoundRefiner> sd_refiner_;

@@ -398,8 +398,8 @@ set(highs_sources
     mip/HighsTableauSeparator.cpp
     mip/HighsComplementarityCuts.cpp
     mip/HighsLambdaCleanup.cpp
-    mip/HighsProductMcCormickCuts.cpp
     mip/HighsSdProjectedCuts.cpp
+    mip/HighsSdRootAggregate.cpp
     mip/HighsSdCapBoundCuts.cpp
     mip/HighsTransformedLp.cpp
     model/HighsHessian.cpp
@@ -537,8 +537,8 @@ set(highs_headers
     mip/HighsTableauSeparator.h
     mip/HighsComplementarityCuts.h
     mip/HighsLambdaCleanup.h
-    mip/HighsProductMcCormickCuts.h
     mip/HighsSdProjectedCuts.h
+    mip/HighsSdRootAggregate.h
     mip/HighsTransformedLp.h
     mip/MipTimer.h
     model/HighsHessian.h

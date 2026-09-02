@@ -1178,21 +1178,8 @@ class Highs {
                                      bool at_upper = false);
 
   /**
-   * @brief Register a product link z = u * (a'x) for node-local bound
-   * tightening of z (see HighsLp::bilevel_.product).  Indices are in THIS
-   * model's column space; HighsMipSolverData::remapProductTriples() pushes
-   * them through the postsolve map each presolve round, so presolve and
-   * restarts may stay on.
-   */
-  HighsStatus addProductTriple(HighsInt z_col, HighsInt u_col,
-                               HighsInt num_nz, const HighsInt* index,
-                               const double* value,
-                               double expr_lb = -kHighsInf,
-                               double expr_ub = kHighsInf);
-
-  /**
-   * @brief Clears all complementarity metadata (column and row pairs,
-   * product triples) from the incumbent model.  Use on model
+   * @brief Clears all complementarity metadata (column and row pairs)
+   * from the incumbent model.  Use on model
    * copies that must solve as plain LPs (side/bounding models).
    */
   HighsStatus clearComplementarityData();

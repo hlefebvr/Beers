@@ -861,10 +861,10 @@ namespace highs::bilevel
       // would throw away exactly the candidates the repair exists to rescue
       // (a heuristic that solves the follower on its own returns a dual that
       // need not respect this model's dual-side presolve pins, and is
-      // accepted after re-derivation).  The two gates that ARE applied up
-      // front -- integrality, and the lin_sd exactness check inside
-      // inject_padm_point -- are on the PRIMAL side, which no repair can
-      // reach, so they cannot discard a rescuable point.
+      // accepted after re-derivation).  The one gate that IS applied up
+      // front -- integrality, inside inject_padm_point -- is on the PRIMAL
+      // side, which no repair can reach, so it cannot discard a rescuable
+      // point.
       bool
       try_candidate(HeurCandidate& c, HighsCallbackInput* data_in)
       {
@@ -1501,6 +1501,23 @@ namespace highs::bilevel
           std::min(time_cap,
                    r_.padm_opts_.bnb_time_limit - r_.heur_clock(data_out)));
 
+        // Deterministic budget denomination (HBS_DETERMINISTIC, default on):
+        // the BUDGET is time_cap converted to synthetic ticks, and the
+        // wall-clock limit is only the truncate-only OUTER deadline of the
+        // solve (remaining -t budget), exactly like the node-level PADM run.
+        // Handing time_cap itself to .time_limit made padm-root a race: on
+        // a machine slower than the tick calibration the wall stop fires
+        // first, and whether the run lands its feasible point before the
+        // deadline depends on load / binary code layout (measured flip:
+        // xuLarge1000-1, 119 vs 557 B&B nodes).
+        const double budget_ticks = det_effort()
+          ? double(time_cap) * det_ticks_per_sec()
+          : 0.0;
+        const Real wall_cap = det_effort()
+          ? std::max(Real(1), Real(r_.padm_opts_.bnb_time_limit)
+                       - Real(data_out->running_time))
+          : time_cap;
+
         // Progress probe: a quarter of what PADM is about to be given.  The
         // successful runs measured so far land their FIRST alternation well
         // inside that, and the dead ones cannot land one at any budget.
@@ -1558,8 +1575,17 @@ namespace highs::bilevel
                 const Real worker_penalty = user_penalty ? penalty0
                   : ((i % 2) ? penalty_auto : Real(1));
                 entries[i].problem = r_.padm_portfolio_problems_[i].get();
+                // IPM-initialized lanes accrue NO synthetic ticks (the tick
+                // clamp fires in HEkk::bailout, simplex only), so the
+                // widened deterministic wall_cap would leave them bounded
+                // only by the whole -t budget and Portfolio::run joins all
+                // workers (review finding M2).  Keep the classic per-
+                // heuristic cap for those lanes; the simplex lanes stay on
+                // ticks + outer deadline.
+                const Real lane_wall_cap = ipm ? time_cap : wall_cap;
                 entries[i].options
-                  .time_limit(IntValue(time_cap))
+                  .time_limit(IntValue(lane_wall_cap))
+                  .tick_limit(budget_ticks)
                   .max_iteration(IntValue(r_.padm_opts_.max_iteration))
                   .initial_penalty_param(worker_penalty)
                   .terminate_first_feasible(r_.padm_opts_.mode == 1)
@@ -1620,7 +1646,8 @@ namespace highs::bilevel
         std::unique_ptr<PadmSolver> padm_up(new PadmSolver(*r_.padm_problem_));
         typename PadmSolver::Options padm_options;
         padm_options
-          .time_limit(IntValue(time_cap))
+          .time_limit(IntValue(wall_cap))
+          .tick_limit(budget_ticks)
           .max_iteration(IntValue(r_.padm_opts_.max_iteration))
           .initial_penalty_param(penalty0)
           .terminate_first_feasible(r_.padm_opts_.mode == 1)
@@ -1630,8 +1657,7 @@ namespace highs::bilevel
           .compute_hpr_bound(false)
           .probe_tick_limit(probe_ticks)
           // the fork's addIncumbent tests each pair side against the MIP
-          // feasibility tolerance and the lin_sd row absorbs the full
-          // strong-duality error, so only near-exact KKT points survive
+          // feasibility tolerance, so only near-exact KKT points survive
           .strong_duality_error_tol(Real(1e-8));
         const auto padm_attempt = [&](PadmSolver& p) {
           // serial path feeds the bus too: improvements publish
@@ -1686,9 +1712,18 @@ namespace highs::bilevel
                             << penalty_auto << " cap=" << rescue_cap << "s\n";
                 if (rescue_cap >= Real(1))
                   {
+                    // same denomination as the first attempt: budget in
+                    // ticks (det mode), wall stays the outer deadline
                     padm_options
                       .initial_penalty_param(penalty_auto)
-                      .time_limit(IntValue(rescue_cap));
+                      .time_limit(IntValue(det_effort()
+                        ? std::max(Real(1),
+                            Real(r_.padm_opts_.bnb_time_limit)
+                              - Real(data_out->running_time) - elapsed)
+                        : rescue_cap))
+                      .tick_limit(det_effort()
+                        ? double(rescue_cap) * det_ticks_per_sec()
+                        : 0.0);
                     // Build the replacement instance locally and only adopt
                     // it once fully built: if the rebuild throws, the old
                     // padm_problem_ must stay valid rather than end up null
@@ -1730,7 +1765,15 @@ namespace highs::bilevel
 
         const Real padm_secs = std::chrono::duration<Real>(
           std::chrono::steady_clock::now() - padm_t0).count();
-        r_.heur_spent_ += padm_secs;
+        // Pool draw: deterministic pseudo-seconds (this run's ticks at the
+        // reference rate) under det mode, so heur_pool_left() -- and with it
+        // every later heuristic budget -- stays machine-independent.  Wall
+        // seconds are still what the results table reports.  (If the stall
+        // rescue rebuilt the solver, only the rescue's ticks are counted;
+        // an under-draw, but a deterministic one.)
+        r_.heur_spent_ += det_effort()
+          ? Real(padm.ticks_used() / det_ticks_per_sec())
+          : padm_secs;
         RealVector xy = padm.primal_solution();
         RealVector duals = padm.incumbent_solution_2nd();
         bool have_incumbent = padm.best_upper_bound() < Real(1e40)
@@ -2006,8 +2049,8 @@ namespace highs::bilevel
         return sd_error;
       }
 
-      // Shared injection tail: sd-error gate for the lin_sd row, assembly,
-      // and the user-solution handoff. Returns true when HiGHS ACCEPTED the
+      // Shared injection tail: integrality gate, assembly, and the
+      // user-solution handoff. Returns true when HiGHS ACCEPTED the
       // point (trySolution's verdict), false when it was turned down -- in
       // which case the point is disarmed and the caller may offer another.
       bool
@@ -2064,22 +2107,6 @@ namespace highs::bilevel
                       << " LL-presolve pins), max " << max_viol << "\n";
           }
 
-        // The lin_sd VI row (-R) absorbs the strong-duality error of the
-        // point: with the z auxiliaries at their exact products the row
-        // residual equals -sd_error, so a not-quite-exact point would be
-        // rejected by the row feasibility check anyway -- skip it early.
-        if (r_.has_lin_sd_)
-          {
-            const Real sd_error = strong_duality_residual(xy, duals);
-            if (std::fabs(sd_error) > Real(5e-7))
-              {
-                std::cout << tag << " point not exact enough for the "
-                          << "lin_sd row (sd error " << sd_error
-                          << "); skipping injection\n";
-                return false;
-              }
-          }
-
         // No report on a negative verdict.  trySolution now runs the full
         // certification gate, and that gate already emits the ONLY useful
         // description of the failure -- the "User-supplied solution has ...
@@ -2093,8 +2120,8 @@ namespace highs::bilevel
       }
 
       // Assemble a full KKT-space point from a PADM (primal, dual) pair:
-      // primal block and dual block are direct copies; explicit slack
-      // columns and lin_sd z auxiliaries follow from their defining rows.
+      // primal block and dual block are direct copies; the SD-exact
+      // McCormick columns (if any) follow from their defining rows.
       RealVector
       assemble_kkt_solution(const RealVector& xy, const RealVector& duals)
       {
@@ -2119,22 +2146,9 @@ namespace highs::bilevel
                 sol[link.u_col] = std::max(Real(0), duals[r] - link.M * xy[link.x_col]);
               }
           }
-        else
-          {
-            // No slack columns exist (bound pairs sit on y directly), so
-            // nothing lies between the duals and the z block.
-            // z auxiliaries of the linearized SD VI: z_p = lambda_p * (C_p x)
-            if (r_.has_lin_sd_)
-              for (Count p = 0; p < r_.data_.C.num_nonzeros(); ++p)
-                {
-                  const Index pos =
-                    r_.data_.C.row(p) - r_.data_.ul_num_primal_constraints;
-                  const Index zc = r_.z_col(pos);
-                  if (zc < 0) continue;   // link carries no z column
-                  sol[zc] +=
-                    duals[pos] * r_.data_.C.value(p) * xy[r_.data_.C.col(p)];
-                }
-          }
+        // else: no slack columns exist (bound pairs sit on y directly) and
+        // the model carries no z auxiliaries (the static lin_sd block is
+        // deleted), so the primal and dual copies above are the whole point.
 
         return sol;
       }

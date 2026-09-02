@@ -243,14 +243,23 @@ namespace highs::bilevel
                        "them produced a wrong Infeasible verdict when tried.\n";
         else if (sd.vis_on)
           {
-            // HBS_R_BOXBOUNDS builds every overestimator from committed
-            // column bounds, so no bound LP is solved and the separation
-            // model (an HPR build + presolve) would be pure setup cost.
+            // Retired knob: HBS_SD_AGGREGATE selected between the static
+            // z-block (=0), aggregate-and-drop (=1) and root aggregation
+            // (=2).  Modes 0 and 1 are DELETED (the whole model-resident
+            // z machinery went with them), so root aggregation is the only
+            // -R semantics left and there is nothing to select.
+            if (std::getenv("HBS_SD_AGGREGATE"))
+              std::cout << "\nHBS_SD_AGGREGATE is retired: the static "
+                           "z-block modes were deleted; -R always means "
+                           "root aggregation now.\n";
+            // HBS_R_BOXBOUNDS derives every corner from committed column
+            // bounds, so no bound LP is solved and the separation model
+            // (an HPR build + presolve) would be pure setup cost.
             if (!Problem::r_box_bounds()) problem_.setup_separation_model();
-            // COVERAGE GATE, before a single column or row is created: one
-            // link without a facet leaves its z free above and makes lin_sd
-            // vacuous for EVERY link, so the whole block is then pure cost.
-            // Corners are computed once here and reused by the builders.
+            // COVERAGE GATE, before the template is installed: one link
+            // without a facet makes the aggregated SD row vacuous for
+            // EVERY link, so the whole block is then pure cost.
+            // Corners are computed once here and reused by the template.
             problem_.prepare_sd_corners(options.initial_lambda_bounds(),
                                         options.threads());
             const auto bad =
@@ -258,48 +267,20 @@ namespace highs::bilevel
             if (bad >= 0)
               {
                 std::cout << "\n-R block skipped: link " << (long long) bad
-                          << " has no overestimator, which makes lin_sd "
+                          << " has no overestimator, which makes the SD row "
                              "vacuous for every link (an incomplete sum is "
                              "not a valid inequality, so the term cannot "
                              "just be dropped).\n\n";
               }
             else
               {
-            problem_.add_linearized_sd();
-            Count foes = problem_.add_initial_first_overestimators(
-              options.initial_lambda_bounds(), options.threads());
-            std::cout << "\nAdded " << foes
-                      << " initial first overestimators.\n";
-            Count soes = 0;
-            if (!options.initial_lambda_bounds() && !options.first_mccormick_only())
-              {
-                soes = problem_.add_initial_second_overestimators();
-                std::cout << "Added " << soes
-                          << " initial second overestimators.\n";
-              }
-            // HBS_R_COMPL_OES: complementarity-substituted overestimators of
-            // the SAME z_p -- estimators of one term, so they stack with the
-            // two above.  =1 adds all facets; =2 only those cutting the root
-            // LP point.  The identical substitution in the LAZY separator
-            // stays gated on an open soundness question (see add_compl_oes_to).
-            // (rationale + measurements: docs/sd_lazy_modes.md)
-            if (Problem::r_compl_oes() == 1)
-              {
-                Count coes = problem_.add_initial_compl_overestimators();
-                std::cout << "Added " << coes
-                          << " initial complementarity overestimators";
-                if (problem_.compl_dominated() > 0)
-                  std::cout << " (" << (long long) problem_.compl_dominated()
-                            << " skipped as dominated by the classic facet)";
-                std::cout << ".\n";
-              }
-            else if (Problem::r_compl_oes() == 2)
-              {
-                Count coes = problem_.add_compl_oes_lazy(options.threads(), options.time_limit());
-                std::cout << "Added " << coes
-                          << " violated complementarity overestimators.\n";
-              }
-            std::cout << "\n";
+                // Root-aggregation mode (the only mode): NOTHING is built
+                // here, only the mapped SD template is installed as
+                // bookkeeping, and the z-block is rebuilt in presolved
+                // space at the MIP root, solved warm from the root basis
+                // and replaced by pooled cuts (HighsSdRootAggregate).
+                problem_.setup_sd_aggregate_root_template();
+                std::cout << "\n";
               }
           }
         // Lazy SD is ON BY DEFAULT (HBS_LAZY_SD=0 opts out; =2/3 select the
@@ -321,12 +302,11 @@ namespace highs::bilevel
             //  =3 row-carried template: protected free carrier rows
             //     (presolve fill-in; superseded by the mapped default).
             //  =5 removed (unmapped baseline); falls through to the default.
-            //  =6 z-persistent scaffold: MEASURED DEAD 2026-08-03; kept as a
-            //     labelled negative result, not a tuning knob.
+            //  =6 removed (z-persistent scaffold, measured dead 2026-08-03,
+            //     deleted with the model-resident z machinery); falls
+            //     through to the default.
             if (sd.lazy_mode == 2)
               problem_.add_root_sd_cuts_kelley();
-            else if (sd.lazy_mode == 6)
-              problem_.setup_lazy_sd();
             else
               problem_.setup_lazy_sd_projected(sd.lazy_mode == 3 ? 3 : 4);
             // Root intersection cuts stay OFF by default so the SD separator
@@ -488,7 +468,7 @@ namespace highs::bilevel
         const bool sd_on  = sd.lazy_active;      // -R supersedes the lazy path
         row("Strong duality",
             !sd_env  ? "off"
-            : vis_on ? "off (superseded by -R's static block)"
+            : vis_on ? "off (superseded by -R's root aggregation)"
                      : onoff(true, env_on("HBS_LAZY_SD_ROOTCUTS", false),
                              env_on("HIGHS_SD_PROJ_NODE", true)));
         const bool sd_cut_on = env_on("HBS_SD_CUT", false);
@@ -508,15 +488,12 @@ namespace highs::bilevel
                 : "off");
         row("Initial VIs",
             vis_on
-                ? (options.first_mccormick_only()  ? "on (first McCormick only)"
-                   : options.initial_lambda_bounds() ? "on (initial lambda bounds)"
+                ? (options.initial_lambda_bounds() ? "on (initial lambda bounds)"
                    : Problem::r_box_bounds()
                        ? (Problem::r_compl_oes() == 1
-                              ? "on (-R, box bounds, + compl overestimators)"
-                          : Problem::r_compl_oes() == 2
-                              ? "on (-R, box bounds, + violated compl overestimators)"
-                              : "on (-R, box bounds, no OBBT sweep)")
-                       : "on (-R, OBBT bound sweep)")
+                              ? "on (-R root aggregation, box bounds, + compl forms)"
+                              : "on (-R root aggregation, box bounds)")
+                       : "on (-R root aggregation, OBBT bound sweep)")
                 : "off");
 
         std::cout << "Heuristics\n";

@@ -239,6 +239,9 @@ void HighsCutPool::performAging() {
       continue;
     }
 
+    // Protected bound carriers never age out of the pool.
+    if (isProtected(i)) continue;
+
     bool isPropagated = matrix_.columnsLinked(i);
     if (isPropagated) propRows.erase(std::make_pair(ages_[i], i));
     ageDistribution[ages_[i]] -= 1;
@@ -277,6 +280,7 @@ void HighsCutPool::separate(const std::vector<double>& sol,
   const double* ARvalue = matrix_.getARvalue();
 
   std::vector<std::pair<double, HighsInt>> efficacious_cuts;
+  std::vector<HighsInt> forced_cuts;  // protected + violated: see below
 
   HighsInt agelim = agelim_;
 
@@ -315,6 +319,15 @@ void HighsCutPool::separate(const std::vector<double>& sol,
       }
     }
     if (double(viol) <= feastol) {
+      // Protected bound carriers keep their age while slack: their whole
+      // point is being available again the moment they are violated.
+      if (isProtected(i)) {
+        if (!thread_safe) {
+          ageDistribution[ages_[i]] += 1;
+          if (isPropagated) propRows.emplace(ages_[i], i);
+        }
+        continue;
+      }
       if (thread_safe) continue;
       ++ages_[i];
       if (ages_[i] >= agelim) {
@@ -382,59 +395,87 @@ void HighsCutPool::separate(const std::vector<double>& sol,
     }
     double score = viol / (numActiveNzs * sqrt(double(rownorm)));
 
-    efficacious_cuts.emplace_back(score, i);
+    if (isProtected(i))
+      forced_cuts.push_back(i);
+    else
+      efficacious_cuts.emplace_back(score, i);
   }
   assert((HighsInt)propRows.size() == numPropRows);
-  if (efficacious_cuts.empty()) return;
+  if (efficacious_cuts.empty() && forced_cuts.empty()) return;
 
-  pdqsort(efficacious_cuts.begin(), efficacious_cuts.end(),
-          [&efficacious_cuts](const std::pair<double, HighsInt>& a,
-                              const std::pair<double, HighsInt>& b) {
-            if (a.first > b.first) return true;
-            if (a.first < b.first) return false;
-            return std::make_pair(
-                       HighsHashHelpers::hash((uint64_t(a.second) << 32) +
-                                              efficacious_cuts.size()),
-                       a.second) >
-                   std::make_pair(
-                       HighsHashHelpers::hash((uint64_t(b.second) << 32) +
-                                              efficacious_cuts.size()),
-                       b.second);
-          });
+  if (!efficacious_cuts.empty()) {
+    pdqsort(efficacious_cuts.begin(), efficacious_cuts.end(),
+            [&efficacious_cuts](const std::pair<double, HighsInt>& a,
+                                const std::pair<double, HighsInt>& b) {
+              if (a.first > b.first) return true;
+              if (a.first < b.first) return false;
+              return std::make_pair(
+                         HighsHashHelpers::hash((uint64_t(a.second) << 32) +
+                                                efficacious_cuts.size()),
+                         a.second) >
+                     std::make_pair(
+                         HighsHashHelpers::hash((uint64_t(b.second) << 32) +
+                                                efficacious_cuts.size()),
+                         b.second);
+            });
 
-  double bestObservedScoreCopy = bestObservedScore;
-  double& bestObservedScore_ =
-      thread_safe ? bestObservedScoreCopy : bestObservedScore;
-  bestObservedScore_ = std::max(efficacious_cuts[0].first, bestObservedScore);
-  double minScoreFactorCopy = minScoreFactor;
-  double& minScoreFactor_ = thread_safe ? minScoreFactorCopy : minScoreFactor;
-  double minScore = minScoreFactor_ * bestObservedScore_;
+    double bestObservedScoreCopy = bestObservedScore;
+    double& bestObservedScore_ =
+        thread_safe ? bestObservedScoreCopy : bestObservedScore;
+    bestObservedScore_ = std::max(efficacious_cuts[0].first, bestObservedScore);
+    double minScoreFactorCopy = minScoreFactor;
+    double& minScoreFactor_ =
+        thread_safe ? minScoreFactorCopy : minScoreFactor;
+    double minScore = minScoreFactor_ * bestObservedScore_;
 
-  HighsInt numefficacious =
-      std::upper_bound(efficacious_cuts.begin(), efficacious_cuts.end(),
-                       minScore,
-                       [](double mscore, std::pair<double, HighsInt> const& c) {
-                         return mscore > c.first;
-                       }) -
-      efficacious_cuts.begin();
+    HighsInt numefficacious =
+        std::upper_bound(
+            efficacious_cuts.begin(), efficacious_cuts.end(), minScore,
+            [](double mscore, std::pair<double, HighsInt> const& c) {
+              return mscore > c.first;
+            }) -
+        efficacious_cuts.begin();
 
-  HighsInt lowerThreshold = efficacious_cuts.size() / 20;
-  HighsInt upperThreshold = efficacious_cuts.size() - 1;
+    HighsInt lowerThreshold = efficacious_cuts.size() / 20;
+    HighsInt upperThreshold = efficacious_cuts.size() - 1;
 
-  if (numefficacious <= lowerThreshold) {
-    numefficacious = std::max(efficacious_cuts.size() / 2, size_t{1});
-    minScoreFactor_ =
-        efficacious_cuts[numefficacious - 1].first / bestObservedScore_;
-  } else if (numefficacious > upperThreshold) {
-    minScoreFactor_ =
-        efficacious_cuts[upperThreshold].first / bestObservedScore_;
+    if (numefficacious <= lowerThreshold) {
+      numefficacious = std::max(efficacious_cuts.size() / 2, size_t{1});
+      minScoreFactor_ =
+          efficacious_cuts[numefficacious - 1].first / bestObservedScore_;
+    } else if (numefficacious > upperThreshold) {
+      minScoreFactor_ =
+          efficacious_cuts[upperThreshold].first / bestObservedScore_;
+    }
+
+    efficacious_cuts.resize(numefficacious);
   }
-
-  efficacious_cuts.resize(numefficacious);
 
   HighsInt orignumcuts = cutset.numCuts();
   HighsInt origselectednnz = cutset.ARindex_.size();
   HighsInt selectednnz = origselectednnz;
+
+  // Protected violated cuts enter UNCONDITIONALLY and FIRST: the efficacy
+  // score (violation per active nonzero) is structurally biased against
+  // the dense bound-carrying SD aggregate, and the parallelism filter
+  // would discard it against its own corner rows.  Adding them first also
+  // lets the parallelism filter below measure the ordinary candidates
+  // against them.
+  for (HighsInt cut : forced_cuts) {
+    numLps_[cut].fetch_add(1, std::memory_order_relaxed);
+    if (!thread_safe) {
+      --ageDistribution[ages_[cut]];
+      ++numLpCuts;
+      if (matrix_.columnsLinked(cut)) {
+        propRows.erase(std::make_pair(ages_[cut], cut));
+        propRows.emplace(-1, cut);
+      }
+      ages_[cut] = -1;
+    }
+    cutset.cutindices.push_back(cut);
+    cutset.cutpools.push_back(index_);
+    selectednnz += matrix_.getRowEnd(cut) - matrix_.getRowStart(cut);
+  }
 
   for (const std::pair<double, HighsInt>& p : efficacious_cuts) {
     bool discard = false;
@@ -665,8 +706,11 @@ HighsInt HighsCutPool::addCut(const HighsMipSolver& mipsolver, HighsInt* Rindex,
   rhs_[rowindex] = rhs;
   // The matrix reuses freed row slots: a slot whose previous occupant was
   // retracted must not pass the mark on to the new cut (performAging would
-  // silently delete every future occupant).
+  // silently delete every future occupant).  Same rule for the protection
+  // mark, in the opposite direction: an inherited mark would make an
+  // arbitrary future cut immortal.
   if (rowindex < (HighsInt)retracted_.size()) retracted_[rowindex] = 0;
+  if (rowindex < (HighsInt)protected_.size()) protected_[rowindex] = 0;
   ages_[rowindex] = std::max(HighsInt{0}, agelim_ - 5);
   ++ageDistribution[ages_[rowindex]];
   rowintegral[rowindex] = integral;

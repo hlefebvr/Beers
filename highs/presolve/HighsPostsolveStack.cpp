@@ -1506,8 +1506,9 @@ bool HighsPostsolveStack::buildAffinePrimalMap(
       case ReductionType::kDuplicateColumn: {
         DuplicateColumn r;
         reductionValues.pop(r);
-        rec.col = r.col;  // piecewise split: both poisoned
-        rec.col2 = r.duplicateCol;
+        rec.col = r.col;  // piecewise split: both poisoned (pair rewrite
+        rec.col2 = r.duplicateCol;  // via out.dup, see pass 2)
+        rec.a = r.colScale;
         break;
       }
       case ReductionType::kSlackColSubstitution: {
@@ -1537,6 +1538,10 @@ bool HighsPostsolveStack::buildAffinePrimalMap(
       continue;
     for (const Nonzero& d : rec.deps)
       if (d.index != rec.col) needed.insert(d.index);
+    // DuplicateColumn: the pair rewrite needs the MERGED variable's
+    // expression, which lives on in `col`'s slot through the reductions
+    // pushed after the merge -- mark col so those records compose it.
+    if (rec.type == ReductionType::kDuplicateColumn) needed.insert(rec.col);
   }
 
   // ---- Pass 2: compose expressions in postsolve order.  A dependency is
@@ -1555,10 +1560,13 @@ bool HighsPostsolveStack::buildAffinePrimalMap(
     auto it = exprs.find(oc);
     if (it != exprs.end()) return it->second;
     AffinePrimalMap::Expr e;
-    if (oc >= 0 && oc < origNumCol && pres_of[oc] >= 0)
+    if (oc >= 0 && oc < origNumCol && pres_of[oc] >= 0) {
       e.lin.emplace_back(pres_of[oc], 1.0);
-    else
+    } else {
       e.poisoned = true;  // no defining record and not surviving
+      e.cause = AffinePrimalMap::PoisonCause::kNoRecord;
+      e.cause_col = oc;
+    }
     return exprs.emplace(oc, std::move(e)).first->second;
   };
   // Compose  (rhs - sum_{k != col} a_k x_k) / a_col  from dep expressions.
@@ -1569,6 +1577,8 @@ bool HighsPostsolveStack::buildAffinePrimalMap(
     AffinePrimalMap::Expr e;
     if (a_col == 0.0) {
       e.poisoned = true;
+      e.cause = AffinePrimalMap::PoisonCause::kZeroPivot;
+      e.cause_col = rec.col;
       exprs[rec.col] = std::move(e);
       return;
     }
@@ -1580,6 +1590,8 @@ bool HighsPostsolveStack::buildAffinePrimalMap(
       const AffinePrimalMap::Expr& de = getExpr(d.index);
       if (de.poisoned) {
         poisoned = true;
+        e.cause = de.cause;  // propagate the ORIGIN, not "dependency"
+        e.cause_col = de.cause_col;
         break;
       }
       const double s = -d.value / a_col;
@@ -1599,6 +1611,24 @@ bool HighsPostsolveStack::buildAffinePrimalMap(
     if (rec.col < 0) continue;
     if (!needed.count(rec.col) && !(rec.col2 >= 0 && needed.count(rec.col2)))
       continue;
+    // PRE-MERGE-TRANSFORM GUARD (review finding C1): a record processed
+    // here AFTER a DuplicateColumn entry was captured redefines one of the
+    // pair's members BEFORE the merge in presolve time -- the captured
+    // z = col + scale*dup is then an identity over the TRANSFORMED
+    // members, while the pair rewrite substitutes ORIGINAL-space
+    // coefficients, silently dropping the transform's shift/scale from
+    // the rewritten form.  No sound rewrite exists through that
+    // composition, so the pair fails closed: invalidate both members'
+    // entries.  (Reachable via implied-integer bound shifts, doubleton
+    // scaling, and restart scaleMIP followed by a parallel-column merge.)
+    for (HighsInt m : {rec.col, rec.col2}) {
+      if (m < 0) continue;
+      auto dit = out.dup.find(m);
+      if (dit == out.dup.end() || !dit->second.z_ok) continue;
+      dit->second.z_ok = false;
+      auto pit = out.dup.find(dit->second.partner);
+      if (pit != out.dup.end()) pit->second.z_ok = false;
+    }
     switch (rec.type) {
       case ReductionType::kLinearTransform: {
         // undo: x = scale * x' + constant, applied to the current expr
@@ -1619,6 +1649,10 @@ bool HighsPostsolveStack::buildAffinePrimalMap(
         const AffinePrimalMap::Expr& de = getExpr(rec.deps[0].index);
         AffinePrimalMap::Expr e;
         e.poisoned = de.poisoned;
+        if (e.poisoned) {
+          e.cause = de.cause;
+          e.cause_col = de.cause_col;
+        }
         if (!e.poisoned) {
           const double s = -rec.deps[0].value / rec.a;
           e.constant = rec.b / rec.a + s * de.constant;
@@ -1637,14 +1671,49 @@ bool HighsPostsolveStack::buildAffinePrimalMap(
       case ReductionType::kForcingColumn: {
         AffinePrimalMap::Expr e;
         e.poisoned = true;
+        e.cause = AffinePrimalMap::PoisonCause::kForcingColumn;
+        e.cause_col = rec.col;
         exprs[rec.col] = std::move(e);
         break;
       }
       case ReductionType::kDuplicateColumn: {
+        // The individual recoveries are piecewise (undo picks a feasible
+        // split of the merged value), so both members are poisoned for
+        // direct use.  But the MERGED variable  z = col + scale * dup  is
+        // exactly what the current expression of `col` describes at this
+        // point of the composition (the merge happened before every
+        // record processed so far, i.e. z lives in col's slot from here
+        // back to the presolved space) -- capture it for the pairwise
+        // proportional rewrite before overwriting.
+        AffinePrimalMap::DupInfo di;
+        di.scale = rec.a;
+        {
+          const AffinePrimalMap::Expr& ze = getExpr(rec.col);
+          di.z_ok = !ze.poisoned;
+          if (di.z_ok) {
+            di.zlin = ze.lin;
+            di.zconst = ze.constant;
+          } else {
+            di.z_cause = ze.cause;
+            di.z_cause_col = ze.cause_col;
+          }
+        }
+        di.partner = rec.col2;
+        di.is_col = true;
+        out.dup[rec.col] = di;
+        di.partner = rec.col;
+        di.is_col = false;
+        out.dup[rec.col2] = std::move(di);
+
         AffinePrimalMap::Expr e;
         e.poisoned = true;
+        e.cause = AffinePrimalMap::PoisonCause::kDuplicateColumn;
+        e.cause_col = rec.col;
         exprs[rec.col] = e;
-        if (rec.col2 >= 0) exprs[rec.col2] = e;
+        if (rec.col2 >= 0) {
+          e.cause_col = rec.col2;
+          exprs[rec.col2] = e;
+        }
         break;
       }
       default:

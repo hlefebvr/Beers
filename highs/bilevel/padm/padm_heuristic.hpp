@@ -187,7 +187,7 @@ namespace highs::bilevel
 	    // i.e. compute exact lower-level duals for the seeded x first
 	    problem_.seed_1st_solution(warmstart_1st_);
 	    problem_.update_2nd();
-	    MIPSolverExitCode initial_exit_code = problem_.solve_2nd(remaining_time(options));
+	    MIPSolverExitCode initial_exit_code = problem_.solve_2nd(remaining_time(options), probe_tick_clamp(options));
 	    status_code_ = padm_2nd_exit_code_to_status_code(initial_exit_code);
 	  }
 	else if (!warmstart_2nd_.empty())
@@ -200,7 +200,7 @@ namespace highs::bilevel
 	  }
 	else
 	  {
-	    MIPSolverExitCode initial_exit_code = problem_.solve_2nd(remaining_time(options));
+	    MIPSolverExitCode initial_exit_code = problem_.solve_2nd(remaining_time(options), probe_tick_clamp(options));
 	    status_code_ = padm_2nd_exit_code_to_status_code(initial_exit_code);
 	  }
 	initial_solution_time_ = std::chrono::system_clock::now() - time_resume_;
@@ -227,7 +227,7 @@ namespace highs::bilevel
 	    // update and solve 1st PADM problem
 	    problem_.update_1st(penalty_parameter_);
 	    TimePoint solver_time_start = std::chrono::system_clock::now();
-	    MIPSolverExitCode exit_code_1st = problem_.solve_1st(remaining_time(options));
+	    MIPSolverExitCode exit_code_1st = problem_.solve_1st(remaining_time(options), probe_tick_clamp(options));
 	    status_code_ = padm_1st_exit_code_to_status_code(exit_code_1st);
 	    // the eps-optimality certificate below reasons about the 1ST model
 	    // only, so remember which solve produced an infeasible status
@@ -245,7 +245,7 @@ namespace highs::bilevel
 	    // update and solve 2nd PADM problem
 	    problem_.update_2nd();
 	    solver_time_start = std::chrono::system_clock::now();
-	    MIPSolverExitCode exit_code_2nd = problem_.solve_2nd(remaining_time(options));
+	    MIPSolverExitCode exit_code_2nd = problem_.solve_2nd(remaining_time(options), probe_tick_clamp(options));
 	    status_code_ = padm_2nd_exit_code_to_status_code(exit_code_2nd);
 	    if (status_code_ == StatusCode::INFEASIBILITY_DETECTED
 		|| status_code_ == StatusCode::SECOND_PADM_UNBOUNDED)
@@ -685,7 +685,7 @@ namespace highs::bilevel
       {
 	problem_.update_1st(Real(0));
 	TimePoint solver_time_start = std::chrono::system_clock::now();
-	MIPSolverExitCode exit_code = problem_.solve_1st(remaining_time(options));
+	MIPSolverExitCode exit_code = problem_.solve_1st(remaining_time(options), probe_tick_clamp(options));
 	subsolver_time_ += std::chrono::system_clock::now() - solver_time_start;
 
 	switch (exit_code)
@@ -864,7 +864,15 @@ namespace highs::bilevel
 	// finishing phase 1; sing44_0_100: the cold solve_2nd alone hit the
 	// cap).  Clamping here is what turns the probe from a post-hoc
 	// verdict into a budget that actually bites.
-	if (options.probe_tick_limit() > 0.0 && iteration_ == Count(0))
+	//
+	// Under HBS_DETERMINISTIC the clamp is enforced in TICKS instead
+	// (probe_tick_clamp -> PadmReformulation::arm_tick_clamp): converting
+	// probe ticks to seconds at the reference rate makes the truncation
+	// point a race against machine speed, and on xuLarge1000-1 that race
+	// alone flipped the whole B&B tree between 119 and 557 nodes
+	// depending on binary layout / machine load.
+	if (!highs::bilevel::core::det_effort()
+	    && options.probe_tick_limit() > 0.0 && iteration_ == Count(0))
 	  {
 	    const Real probe_left =
 	      (options.probe_tick_limit() - ticks_used())
@@ -872,6 +880,24 @@ namespace highs::bilevel
 	    secs = std::min(secs, std::max(Real(0), probe_left));
 	  }
 	return secs;
+      }
+
+      /**
+       *  @brief  Deterministic counterpart of the probe clamp above: the
+       *          synthetic-tick allowance for the NEXT sub-solve while the
+       *          progress probe is armed; 0 = unclamped.
+       *
+       *  Floored at one tick so an already-exhausted probe still translates
+       *  into an (immediate, deterministic) interrupt rather than silently
+       *  unclamping the solve.
+       */
+      double
+      probe_tick_clamp(const Options& options) const
+      {
+	if (!highs::bilevel::core::det_effort()) return 0.0;
+	if (options.probe_tick_limit() > 0.0 && iteration_ == Count(0))
+	  return std::max(1.0, options.probe_tick_limit() - ticks_used());
+	return 0.0;
       }
 
       /**

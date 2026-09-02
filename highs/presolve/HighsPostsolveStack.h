@@ -841,13 +841,66 @@ class HighsPostsolveStack {
   // forms:  a'x_orig = (composed coef)'z + composed constant  at every
   // feasible point.
   struct AffinePrimalMap {
+    // Why an expression is poisoned (diagnostic only -- soundness decisions
+    // key on the `poisoned` flag).  kDependency never appears: composition
+    // propagates the ORIGIN cause and column through dependency chains.
+    enum class PoisonCause : uint8_t {
+      kNone = 0,
+      kForcingColumn,    // ForcingColumn undo picks a feasible completion
+      kDuplicateColumn,  // DuplicateColumn undo splits the merged value
+      kNoRecord,         // no defining record and not a surviving column
+      kZeroPivot,        // substitution record with a zero pivot coefficient
+    };
+    static const char* poisonCauseName(PoisonCause c) {
+      switch (c) {
+        case PoisonCause::kNone:
+          return "none";
+        case PoisonCause::kForcingColumn:
+          return "forcing-column";
+        case PoisonCause::kDuplicateColumn:
+          return "duplicate-column";
+        case PoisonCause::kNoRecord:
+          return "no-record";
+        case PoisonCause::kZeroPivot:
+          return "zero-pivot";
+      }
+      return "unknown";
+    }
     // per requested original column (keyed by the map below)
     struct Expr {
       std::vector<std::pair<HighsInt, double>> lin;  // (presolved col, coef)
       double constant = 0.0;
       bool poisoned = false;
+      // First poisoning mechanism on the recovery chain and the ORIGINAL
+      // column it fired on (the offending column, not necessarily this one).
+      PoisonCause cause = PoisonCause::kNone;
+      HighsInt cause_col = -1;
     };
     std::map<HighsInt, Expr> expr;  // original col -> expression
+    // DuplicateColumn pair data for the PAIRWISE PROPORTIONAL REWRITE: the
+    // members' individual recoveries are piecewise (poisoned above), but
+    // the MERGED variable  z = x_col + scale * x_dup  recovers affinely,
+    // so a linear form containing BOTH members with proportional
+    // coefficients (c_dup == scale * c_col) rewrites exactly:
+    //   c_col*x_col + c_dup*x_dup = c_col*z = c_col*(zlin'w + zconst).
+    // No preimage selection is involved -- the identity holds at every
+    // feasible point -- so this is sound for any consumer that checks the
+    // proportionality per form (see remapSdTemplate).  Keyed by BOTH
+    // members; z_ok is false when the merged variable's own recovery is
+    // not affine (chained duplicate merges).
+    struct DupInfo {
+      HighsInt partner = -1;
+      double scale = 0.0;   // z = x_col + scale * x_dup
+      bool is_col = false;  // true: this key is `col`, partner is the dup
+      bool z_ok = false;
+      std::vector<std::pair<HighsInt, double>> zlin;
+      double zconst = 0.0;
+      // Why the merged variable's own recovery is poisoned when !z_ok
+      // (diagnostic): chained DuplicateColumn merges vs ForcingColumn etc.
+      PoisonCause z_cause = PoisonCause::kNone;
+      HighsInt z_cause_col = -1;
+    };
+    std::map<HighsInt, DupInfo> dup;
   };
   // Non-const: replays the reduction stream (resetPosition + pops), like
   // undoPrimal.  Returns false only on an internal inconsistency.

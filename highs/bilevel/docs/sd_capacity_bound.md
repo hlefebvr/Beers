@@ -154,7 +154,7 @@ saying so; that silence is the exact failure mode the old
 `model_ != orig_model_` guard produced, and it cost real debugging time
 precisely because nothing announced it -- indistinguishable from "the
 feature simply never helped".  Hence the once-per-process report under
-HBS_SD_CAPBOUND_DEBUG (the same pattern exists in
+HBS_SD_CAPBOUND_DEBUG (the same pattern existed in the since-deleted
 HighsProductMcCormickCuts).
 
 ## Cache keyed on mapping generation (from HighsSdCapBoundCuts.cpp, separateLpSolution)
