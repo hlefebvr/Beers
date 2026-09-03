@@ -1581,18 +1581,30 @@ namespace highs::bilevel
       //   d_l^T y - b^T lambda + lb^T lambda_lb - ub^T lambda_ub
       // over the KKT model's columns; shared by setup_lazy_sd_projected and
       // add_root_sd_cuts_kelley.
+      // `groups`, when non-null, receives the DIAGNOSTIC provenance tag of
+      // each pushed entry (0 = d'y, 1 = -b'lambda, 2 = bound multipliers);
+      // see HighsLp::HighsSdTemplate::base_group.
       void
-      build_sd_base_form(IndexVector& base_idx, RealVector& base_val)
+      build_sd_base_form(IndexVector& base_idx, RealVector& base_val,
+                         std::vector<int>* groups = nullptr)
       {
+        int grp = 0;
         auto push = [&](Index j, Real v) {
-          if (v != Real(0.0)) { base_idx.push_back(j); base_val.push_back(v); }
+          if (v != Real(0.0)) {
+            base_idx.push_back(j);
+            base_val.push_back(v);
+            if (groups) groups->push_back(grp);
+          }
         };
+        grp = 0;
         for (Count p = 0; p < data_.dl.num_nonzeros(); ++p)
           push(data_.dl.index(p), data_.dl.value(p));
+        grp = 1;
         for (Count p = 0; p < data_.b.num_nonzeros(); ++p)
           push(data_.num_primal_vars
                  + (data_.b.index(p) - data_.ul_num_primal_constraints),
                -data_.b.value(p));
+        grp = 2;
         for (Index p = 0; p < data_.ll_num_var_with_lb; ++p)
           push(data_.num_primal_vars + data_.ll_num_primal_constraints + p,
                ::highs::bilevel::util::hgs_lb(model_, data_.ll_var_with_lb_idxs[p]));
@@ -2456,9 +2468,11 @@ namespace highs::bilevel
         {
           IndexVector base_idx;
           RealVector base_val;
-          build_sd_base_form(base_idx, base_val);
+          std::vector<int> base_grp;
+          build_sd_base_form(base_idx, base_val, &base_grp);
           t.base_index.assign(base_idx.begin(), base_idx.end());
           t.base_value.assign(base_val.begin(), base_val.end());
+          t.base_group = base_grp;
         }
 
         const bool with_compl = r_compl_oes() == 1;

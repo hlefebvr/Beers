@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <map>
+#include <set>
 #include <vector>
 
 #include "Highs.h"
@@ -377,6 +378,292 @@ bool deriveSdBlockAndCorners(const HighsLp& base,
   return true;
 }
 
+// ---------------------------------------------------------------------------
+// NONZERO CENSUS (HBS_SD_NNZ_CENSUS=1, read-only, print-only)
+//
+// Where do the delivered row's nonzeros LIVE?  The row is
+//   base'w - sum_p sum_k alpha_pk G_pk'w >= rhs
+// (sd_node_aggregate.md section 9), so its support is the UNION of
+//   - the base form's support, itself the disjoint union of  d'y (group 0),
+//     -b'lambda (group 1) and the bound-multiplier block (group 2), and
+//   - per link p:  the lambda column(s) of p, plus supp(C_p) for the
+//     classic McCormick facets and supp(D_p) for the compl-substituted ones.
+// The per-link expr supports OVERLAP across links (they are rows of the same
+// C / D matrices), so the union is far smaller than the sum -- which is
+// exactly what decides whether per-link surgery can sparsify anything.
+// Prints one `[sd-nnz]` line per instance plus per-row support lines.
+// Design + measurements: bilevel/docs/sd_row_sparsification.md.
+// ---------------------------------------------------------------------------
+void sdNnzCensus(const HighsLp::HighsSdTemplate& tmpl, const SdAggDerivation& d,
+                 const std::vector<HighsInt>* agg_inds) {
+  const HighsInt nl = d.nl;
+  std::set<HighsInt> U, E, V, B;
+  HighsInt u_sum = 0, e_sum = 0, v_sum = 0;
+  std::vector<HighsInt> e_each, v_each;
+  for (HighsInt p = 0; p < nl; ++p) {
+    const HighsLp::HighsSdLink& lk = tmpl.links[p];
+    if (lk.u_form_index.empty()) {
+      if (lk.u_col >= 0) {
+        U.insert(lk.u_col);
+        ++u_sum;
+      }
+    } else {
+      for (HighsInt c : lk.u_form_index) U.insert(c);
+      u_sum += (HighsInt)lk.u_form_index.size();
+    }
+    for (HighsInt c : lk.expr_index) E.insert(c);
+    e_sum += (HighsInt)lk.expr_index.size();
+    e_each.push_back((HighsInt)lk.expr_index.size());
+    for (HighsInt c : lk.expr2_index) V.insert(c);
+    v_sum += (HighsInt)lk.expr2_index.size();
+    v_each.push_back((HighsInt)lk.expr2_index.size());
+  }
+  for (HighsInt c : tmpl.base_index) B.insert(c);
+  auto med = [](std::vector<HighsInt> v) {
+    if (v.empty()) return 0;
+    std::sort(v.begin(), v.end());
+    return (int)v[v.size() / 2];
+  };
+  // Facet census per family.
+  HighsInt nfac[5] = {0, 0, 0, 0, 0};
+  for (const BlockRow& r : d.block)
+    if (r.family >= 1 && r.family <= 4) ++nfac[r.family];
+  // Base-group images (presolved space), and how they sit inside U/E/V.
+  HighsInt g_nnz[3] = {-1, -1, -1};
+  HighsInt dy_in_V = -1, dy_in_E = -1, dy_outside = -1;
+  const bool have_groups = tmpl.census_base_group_support.size() == 3;
+  if (have_groups) {
+    for (int g = 0; g < 3; ++g)
+      g_nnz[g] = (HighsInt)tmpl.census_base_group_support[g].size();
+    dy_in_V = dy_in_E = dy_outside = 0;
+    for (HighsInt c : tmpl.census_base_group_support[0]) {
+      const bool inv = V.count(c) != 0;
+      const bool ine = E.count(c) != 0;
+      if (inv) ++dy_in_V;
+      if (ine) ++dy_in_E;
+      if (!inv && !ine) ++dy_outside;
+    }
+  }
+  // Structural support of ANY member of the family: base union every armed
+  // facet's G support.  This is the floor no alpha-selection can go below.
+  std::set<HighsInt> floor_set = B;
+  for (const BlockRow& r : d.block) {
+    if (r.family < 1) continue;
+    for (HighsInt c : r.index)
+      if (c < d.ncol0) floor_set.insert(c);
+  }
+  std::printf(
+      "[sd-nnz] ncol0=%d nrow0=%d nl=%d facets=%d/%d/%d/%d "
+      "base_nnz=%d base_dy=%d base_lam=%d base_bnd=%d "
+      "dy_in_D=%d dy_in_C=%d dy_elsewhere=%d "
+      "u_union=%d u_sum=%d expr_union=%d expr_sum=%d expr_med=%d "
+      "expr2_union=%d expr2_sum=%d expr2_med=%d "
+      "floor_nnz=%d agg_nnz=%d ncorners=%d\n",
+      (int)d.ncol0, (int)d.nrow0, (int)nl, (int)nfac[1], (int)nfac[2],
+      (int)nfac[3], (int)nfac[4], (int)B.size(), (int)g_nnz[0], (int)g_nnz[1],
+      (int)g_nnz[2], (int)dy_in_V, (int)dy_in_E, (int)dy_outside,
+      (int)U.size(), (int)u_sum, (int)E.size(), (int)e_sum, med(e_each),
+      (int)V.size(), (int)v_sum, med(v_each), (int)floor_set.size(),
+      agg_inds ? (int)agg_inds->size() : -1, (int)d.corners.size());
+  // Per-delivered-row attribution of the support to the four blocks.
+  auto attribute = [&](const char* what, int fam,
+                       const std::vector<HighsInt>& inds) {
+    HighsInt on_u = 0, on_e = 0, on_v = 0, other = 0;
+    for (HighsInt c : inds) {
+      if (U.count(c))
+        ++on_u;
+      else if (E.count(c))
+        ++on_e;
+      else if (V.count(c))
+        ++on_v;
+      else
+        ++other;
+    }
+    std::printf("[sd-nnz-row] %s fam=%d nnz=%d on_lambda=%d on_C=%d on_D=%d "
+                "on_neither=%d\n",
+                what, fam, (int)inds.size(), (int)on_u, (int)on_e, (int)on_v,
+                (int)other);
+  };
+  if (agg_inds) attribute("agg", 0, *agg_inds);
+  for (const auto& cr : d.corners) attribute("corner", cr.family, cr.inds);
+}
+
+// ---------------------------------------------------------------------------
+// LEVER-C SCREEN (HBS_SD_CONSTIFY_SCREEN=1, read-only, print-only)
+//
+// A link's facet set may be replaced by a single CONSTANT upper estimate of
+// z_p -- `z_p <= max_box OE_p` -- which is valid by the same principle the
+// whole family rests on (any valid upper estimate of z_p keeps lin_sd
+// valid) and contributes ZERO nonzeros to the delivered row.  The screen
+// measures the resulting trade-off directly, with no delivery and no tree
+// perturbation:
+//   * per link, the point gap  min_k boxmax(OE_pk) - min_k OE_pk(x*)  at the
+//     plain-LP optimum x*: links with gap ~ 0 carry nonzeros but no strength;
+//   * for K links constant-ified in ASCENDING gap order, the EF objective
+//     (the root bound the family delivers -- the only thing that matters,
+//     since the row's whole value is that it reproduces it exactly) and the
+//     resulting aggregated row's nonzero count.
+// Bound AND nnz on the same axis, one extra EF LP per K.
+// ---------------------------------------------------------------------------
+void sdConstifyScreen(const HighsLp& plp, const SdAggDerivation& d,
+                      const HighsLp& plainlp,
+                      const std::vector<double>& xstar, HighsInt agg_nnz0) {
+  const HighsInt nl = d.nl, ncol0 = d.ncol0;
+  if (nl <= 0 || (HighsInt)xstar.size() < ncol0) return;
+  // Per-link: min over facets of OE at x*, and min over facets of the
+  // facet's box maximum.  OE_pk(w) = R_pk - G_pk'w, so its box max is
+  // R_pk - min_box G_pk'w.
+  std::vector<double> oe_at(nl, kHighsInf), oe_box(nl, kHighsInf);
+  for (const BlockRow& r : d.block) {
+    if (r.link < 0) continue;
+    double at = r.up, glo = 0.0;
+    bool inf_lo = false;
+    for (size_t k = 0; k < r.index.size(); ++k) {
+      const HighsInt c = r.index[k];
+      if (c >= ncol0) continue;  // the z entry
+      const double a = r.value[k];
+      at -= a * xstar[c];
+      const double l = plp.col_lower_[c], u = plp.col_upper_[c];
+      const double contrib = a > 0 ? (l <= -kHighsInf ? -kHighsInf : a * l)
+                                   : (u >= kHighsInf ? -kHighsInf : a * u);
+      if (contrib <= -kHighsInf)
+        inf_lo = true;
+      else
+        glo += contrib;
+    }
+    oe_at[r.link] = std::min(oe_at[r.link], at);
+    oe_box[r.link] =
+        std::min(oe_box[r.link], inf_lo ? kHighsInf : r.up - glo);
+  }
+  std::vector<std::pair<double, HighsInt>> gap;
+  HighsInt n_unboundable = 0, n_freegap = 0;
+  double gap_sum = 0.0;
+  for (HighsInt p = 0; p < nl; ++p) {
+    if (oe_box[p] >= kHighsInf) {
+      ++n_unboundable;  // no finite constant exists: never constant-ifiable
+      continue;
+    }
+    const double g = oe_box[p] - oe_at[p];
+    gap.emplace_back(g, p);
+    gap_sum += g;
+    if (g <= 1e-7 * std::max(1.0, std::abs(oe_at[p]))) ++n_freegap;
+  }
+  std::sort(gap.begin(), gap.end());
+  const double gmed = gap.empty() ? 0.0 : gap[gap.size() / 2].first;
+  std::printf("[sd-constify] nl=%d constifiable=%d unboundable=%d "
+              "zero_gap=%d gap_med=%.6g gap_sum=%.6g\n",
+              (int)nl, (int)gap.size(), (int)n_unboundable, (int)n_freegap,
+              gmed, gap_sum);
+  // The bound/nnz curve.  Each K solves one EF over a block in which the
+  // first K links (ascending gap) carry ONE constant facet instead of their
+  // real ones.
+  auto runK = [&](HighsInt K) {
+    std::vector<uint8_t> consted(nl, 0);
+    for (HighsInt i = 0; i < K && i < (HighsInt)gap.size(); ++i)
+      consted[gap[i].second] = 1;
+    std::vector<BlockRow> blk;
+    blk.reserve(d.block.size());
+    for (const BlockRow& r : d.block) {
+      if (r.link >= 0 && consted[r.link]) continue;
+      blk.push_back(r);
+    }
+    for (HighsInt p = 0; p < nl; ++p) {
+      if (!consted[p]) continue;
+      BlockRow r;
+      r.index.push_back(ncol0 + p);
+      r.value.push_back(1.0);
+      r.up = oe_box[p];
+      r.family = 9;
+      r.link = p;
+      blk.push_back(std::move(r));
+    }
+    Highs e;
+    e.setOptionValue("output_flag", false);
+    e.setOptionValue("threads", 1);
+    e.setOptionValue("presolve", kHighsOnString);
+    HighsLp lp2 = plainlp;
+    if (e.passModel(std::move(lp2)) != HighsStatus::kOk) return;
+    const std::vector<double> zeros(nl, 0.0);
+    std::vector<double> lbs(nl, -kHighsInf), ubs(nl, kHighsInf);
+    if (e.addCols(nl, zeros.data(), lbs.data(), ubs.data(), 0, nullptr,
+                  nullptr, nullptr) != HighsStatus::kOk)
+      return;
+    for (const BlockRow& r : blk)
+      if (e.addRow(r.lo, r.up, (HighsInt)r.index.size(), r.index.data(),
+                   r.value.data()) != HighsStatus::kOk)
+        return;
+    if (e.run() != HighsStatus::kOk ||
+        e.getModelStatus() != HighsModelStatus::kOptimal) {
+      std::printf("[sd-constify] K=%d EF not optimal\n", (int)K);
+      return;
+    }
+    std::vector<HighsInt> ai;
+    std::vector<double> av;
+    double arhs = 0.0;
+    const bool ok = sdAggregateBlock(blk, ncol0, nl, d.nrow0,
+                                     e.getSolution().row_dual, ai, av, arhs);
+    std::printf("[sd-constify] K=%d EFobj=%.10g agg_nnz=%d%s\n", (int)K,
+                e.getInfo().objective_function_value,
+                ok ? (int)ai.size() : -1, ok ? "" : " (no agg row)");
+  };
+  const HighsInt nc = (HighsInt)gap.size();
+  std::printf("[sd-constify] baseline agg_nnz=%d\n", (int)agg_nnz0);
+  runK(0);
+  if (nc > 0) {
+    runK(std::max<HighsInt>(1, nc / 4));
+    runK(nc / 2);
+    runK((3 * nc) / 4);
+    runK(nc);
+  }
+
+  // ---- FAMILY-PURE screen (the lever-A/D question): restrict every link to
+  // ONE facet family and read off the bound that member delivers and its
+  // nonzero count.  With one facet per link the family has a single member,
+  // so this IS the regime corner's bound -- measured, not asserted.  Answers
+  // "is there a SPARSER member of the family that still holds the root
+  // bound?" directly: bound and nnz on the same axis.
+  for (int f = 1; f <= 4; ++f) {
+    HighsInt have = 0;
+    for (const BlockRow& r : d.block)
+      if (r.family == f) ++have;
+    if (have != nl) continue;  // coverage-gate rule: partial family is vacuous
+    std::vector<BlockRow> blk;
+    for (const BlockRow& r : d.block)
+      if (r.family < 0 || r.family == f) blk.push_back(r);
+    Highs e;
+    e.setOptionValue("output_flag", false);
+    e.setOptionValue("threads", 1);
+    e.setOptionValue("presolve", kHighsOnString);
+    HighsLp lp2 = plainlp;
+    if (e.passModel(std::move(lp2)) != HighsStatus::kOk) continue;
+    const std::vector<double> zeros(nl, 0.0);
+    std::vector<double> lbs(nl, -kHighsInf), ubs(nl, kHighsInf);
+    if (e.addCols(nl, zeros.data(), lbs.data(), ubs.data(), 0, nullptr,
+                  nullptr, nullptr) != HighsStatus::kOk)
+      continue;
+    bool ok_rows = true;
+    for (const BlockRow& r : blk)
+      if (e.addRow(r.lo, r.up, (HighsInt)r.index.size(), r.index.data(),
+                   r.value.data()) != HighsStatus::kOk) {
+        ok_rows = false;
+        break;
+      }
+    if (!ok_rows || e.run() != HighsStatus::kOk ||
+        e.getModelStatus() != HighsModelStatus::kOptimal) {
+      std::printf("[sd-family] fam=%d EF not optimal\n", f);
+      continue;
+    }
+    std::vector<HighsInt> ai;
+    std::vector<double> av;
+    double arhs = 0.0;
+    const bool ok = sdAggregateBlock(blk, ncol0, nl, d.nrow0,
+                                     e.getSolution().row_dual, ai, av, arhs);
+    std::printf("[sd-family] fam=%d EFobj=%.10g agg_nnz=%d%s\n", f,
+                e.getInfo().objective_function_value, ok ? (int)ai.size() : -1,
+                ok ? "" : " (no agg row)");
+  }
+}
+
 }  // namespace
 
 HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
@@ -423,6 +710,9 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     std::printf("[sd-root-agg] appended 1 PERMANENT row: the degenerate "
                 "LINEAR lin_sd (%d nonzeros, all links vanished)\n",
                 (int)bi.size());
+    if (envFrac("HBS_SD_NNZ_CENSUS", 0.0) != 0.0)
+      std::printf("[sd-nnz] DEGENERATE ncol0=%d nl=0 base_nnz=%d\n",
+                  (int)mipdata.presolvedModel.num_col_, (int)bi.size());
     return 1;
   }
 
@@ -518,6 +808,17 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
                   "only\n",
                   probe.modelStatusToString(probe.getModelStatus()).c_str());
     }
+    // Read-only lever-C screen (HBS_SD_CONSTIFY_SCREEN): needs the plain LP
+    // and the probe point AFTER the EF has consumed `plainlp`, so copy them
+    // here -- only under the knob, so the default path pays nothing.
+    const bool constify_screen =
+        envFrac("HBS_SD_CONSTIFY_SCREEN", 0.0) != 0.0 && gate_violated;
+    HighsLp screen_lp;
+    std::vector<double> screen_x;
+    if (constify_screen) {
+      screen_lp = plainlp;
+      screen_x = probe.getSolution().col_value;
+    }
     if (gate_violated) {
       const double ta = mipsolver.timer_.read();
       Highs ef;
@@ -555,6 +856,34 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
         have_agg_row = sdAggregateBlock(d.block, d.ncol0, d.nl, d.nrow0,
                                         ef.getSolution().row_dual, agg_inds,
                                         agg_vals, agg_rhs);
+        // DIAGNOSTIC (HBS_SD_NNZ_CENSUS): how much MIXING does the
+        // dual-optimal alpha actually do?  alpha_pk = nu_pk / mu_0 lives on
+        // the per-link simplex; a link with ONE active facet sits at a
+        // vertex and contributes only that family's support, while a link
+        // with several active facets forces the union of their supports
+        // into the row.  This is the statistic that decides whether the
+        // delivered row's support is FORCED or merely chosen.
+        if (envFrac("HBS_SD_NNZ_CENSUS", 0.0) != 0.0) {
+          const std::vector<double>& rd = ef.getSolution().row_dual;
+          std::vector<HighsInt> act(d.nl, 0);
+          HighsInt act_fam[5] = {0, 0, 0, 0, 0};
+          for (size_t r = 0; r < d.block.size(); ++r) {
+            if (d.block[r].link < 0) continue;
+            if (std::abs(rd[d.nrow0 + r]) <= 1e-12) continue;
+            ++act[d.block[r].link];
+            if (d.block[r].family >= 1 && d.block[r].family <= 4)
+              ++act_fam[d.block[r].family];
+          }
+          HighsInt hist[6] = {0, 0, 0, 0, 0, 0};
+          for (HighsInt p = 0; p < d.nl; ++p)
+            ++hist[std::min<HighsInt>(act[p], 5)];
+          std::printf("[sd-active] nl=%d links_with_0/1/2/3/4+_active_facets="
+                      "%d/%d/%d/%d/%d active_by_fam=%d/%d/%d/%d\n",
+                      (int)d.nl, (int)hist[0], (int)hist[1], (int)hist[2],
+                      (int)hist[3], (int)(hist[4] + hist[5]),
+                      (int)act_fam[1], (int)act_fam[2], (int)act_fam[3],
+                      (int)act_fam[4]);
+        }
         std::printf("[sd-root-agg] EF solved cold in %.2fs, %lld simplex "
                     "iterations, EF LP %.6g; %s\n",
                     mipsolver.timer_.read() - ta,
@@ -566,8 +895,16 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
         std::printf("[sd-root-agg] EF LP not optimal (%s); corners only\n",
                     ef.modelStatusToString(ef.getModelStatus()).c_str());
       }
+      if (constify_screen)
+        sdConstifyScreen(mipdata.presolvedModel, d, screen_lp, screen_x,
+                         have_agg_row ? (HighsInt)agg_inds.size() : -1);
     }
   }
+
+  // Read-only nonzero census (HBS_SD_NNZ_CENSUS): print-only, changes
+  // nothing about what is appended below.
+  if (envFrac("HBS_SD_NNZ_CENSUS", 0.0) != 0.0)
+    sdNnzCensus(tmpl, d, have_agg_row ? &agg_inds : nullptr);
 
   // Append the derived rows as PERMANENT model rows through a Highs
   // wrapper (setup-time only; keeps the HighsLp invariants without
