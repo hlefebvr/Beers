@@ -5155,7 +5155,7 @@ restart:
   // here with the same pattern as that block, NOT left to the separation
   // rounds: the pool scores efficacy per nonzero and filters parallel
   // cuts, which discards exactly the dense bound-carrying aggregate (the
-  // measured symptom: root objective stuck while the aux LP proves the
+  // measured symptom: root objective stuck while the EF LP proves the
   // block bound).  They stay pool-backed, so aging applies from here on.
   if (addSdRootAggregateCuts(*this) > 0) {
     HighsCutSet cutset;
@@ -6548,7 +6548,7 @@ void HighsMipSolverData::remapSdTemplate() {
     // failure: all bilinear terms provably vanished (lambda fixed at 0) or
     // folded into the base, so lin_sd DEGENERATES TO THE PURELY LINEAR ROW
     //   base(v) >= -base_const
-    // over presolved columns -- valid outright, no z, no block, no aux.
+    // over presolved columns -- valid outright, no z, no block, no EF.
     // Keep the template with EMPTY links as the carrier; the rows delivery
     // appends the base row and nothing else arms (separator and gate both
     // key on links).  Measured population: most of the 21 formerly

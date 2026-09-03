@@ -16,7 +16,8 @@ over the original KKT columns; no `z` column reaches the MIP search.
 into `model_` pre-presolve; `setup_sd_aggregate_root_template` installs the
 mapped SD template as pure bookkeeping, and `HighsSdRootAggregate` rebuilds
 the z-block in PRESOLVED space at the MIP root — inside a throwaway SIDE
-aux LP, never the solved model — solves it once warm from the root basis,
+LP, the extended formulation (EF) of the strong-duality condition, never
+the solved model — solves it once warm from the root basis,
 and pools the dual-aggregated row + regime corners as cuts. Pays presolve
 and the root-scale LP once instead of twice. Certified over three
 434-instance sweeps: 347 solved vs aggregate-and-drop's 346, leading on
@@ -95,7 +96,7 @@ corners supply both regimes as standing rows.
 itself is retired.)
 
 Mode 1 built the full block into `model_` pre-presolve, solved a full-model
-auxiliary LP copy, dual-aggregated the block rows, and deleted the block
+EF LP copy, dual-aggregated the block rows, and deleted the block
 again (`aggregate_and_drop_sd_block` + `drop_sd_block`). Its measured record,
 kept as the baseline the current default was certified against:
 
@@ -127,9 +128,9 @@ By label on the 270: harmful (20) **0.25**, helpful (59) **1.17**, neutral
 neos 1.13, miplib-dm 1.20, interKP 1.35, 2AP 0.94.
 
 Mode 1 carried two knobs that died with it: `HBS_SD_AGGREGATE_LP_FRAC`
-(default 0.01 — cap the aux LP at this fraction of the time limit; median
+(default 0.01 — cap the EF LP at this fraction of the time limit; median
 cost 0.015 s but exceeding 5 s on 15 of the 270, where the block was simply
-kept) and `HBS_SD_AGGREGATE_PRESOLVE=0` (solve the aux LP without presolve).
+kept) and `HBS_SD_AGGREGATE_PRESOLVE=0` (solve the EF LP without presolve).
 
 Mode 1 also carried the **contiguity wart**: the block was built into
 `model_` and then deleted (`drop_sd_block`), whose correctness rested on its
@@ -149,16 +150,16 @@ the mode-1 pipeline; the arguments carry over to mode 2 unchanged).
   1.081. Loses 3 solves and 14% geomean, concentrated in the helpful bucket
   (2.03 vs 1.52). Box arithmetic reproduces the regime extremes but not the
   LP-optimal mixture supporting the root optimum.
-- **Root SD separation instead of the aux-LP row**: 241 / 1.057, helpful 1.61.
+- **Root SD separation instead of the EF-LP row**: 241 / 1.057, helpful 1.61.
   The separator IS the argmin proxy of the dual aggregation, but derived at a
   weaker point. It fires only where estimators exist (zero SD cuts on 105 of
   181 sampled, max 18) and does not converge to the block's bound. The three
   instances it loses — `mine-90-10_50_50`, `n3div36_0_100`,
-  `reblock115_50_50` — are solved by the aux row at 1–19 nodes and time out
+  `reblock115_50_50` — are solved by the EF row at 1–19 nodes and time out
   without it.
-- **Root SD separation ON TOP of the aux row**: 244 / 0.968, all the damage in
+- **Root SD separation ON TOP of the EF row**: 244 / 0.968, all the damage in
   the neutral bucket (0.97 → 1.04). Bound-neutral churn.
-- **Corners added to the AUX model too**: 244 / 0.935. They are implied by the
+- **Corners added to the EF model too**: 244 / 0.935. They are implied by the
   block already there, so they cannot change its optimal value — only which
   optimal basis the simplex reaches. Steering it toward the regimes yields a
   measurably WORSE certificate than leaving the simplex alone.

@@ -252,7 +252,7 @@ struct HighsMipSolverData {
   // assembled at presolve-end but NOT solved.  evaluateRootNode evaluates
   // the closed-form vacuity gate at the root LP optimum -- the block can
   // move the root bound iff  base(v*) + sum_p min_k OE_pk(v*) < lin_sd's
-  // lower bound -- and only then solves the aux (warm from the root
+  // lower bound -- and only then solves the EF (warm from the root
   // basis) and pools the dual-aggregated row as a protected cut.  Rows
   // are presolved-space; a z column of link p is column ncol0 + p.
   struct SdRootAggGate {

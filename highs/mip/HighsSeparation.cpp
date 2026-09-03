@@ -60,7 +60,7 @@ HighsSeparation::HighsSeparation(HighsMipWorker& mipworker)
   // mapped column-list template current through the affine postsolve map,
   // and the row-carried one is maintained inside presolve itself.
   // An aggregate_root template is pure bookkeeping for the one-shot root
-  // aux-LP aggregation (HighsSdRootAggregate); arming the separator on top
+  // EF-LP aggregation (HighsSdRootAggregate); arming the separator on top
   // of the aggregated row measured harmful (docs/sd_aggregation.md).
   if (!mipsolver.orig_model_->bilevel_.sd_template.links.empty() &&
       !mipsolver.orig_model_->bilevel_.sd_template.aggregate_root)

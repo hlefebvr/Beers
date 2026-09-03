@@ -317,11 +317,12 @@ class HighsLp {
     bool presolve_transform = false;
     // Root-aggregation carrier (the -R default): the template is
     // installed purely as post-presolve bookkeeping for the one-shot root
-    // aux-LP aggregation (HighsSdRootAggregate) -- the z-block and its
+    // EF-LP aggregation (HighsSdRootAggregate; EF = the extended
+    // formulation of the strong-duality condition) -- the z-block and its
     // overestimators are rebuilt in PRESOLVED space at the root, solved
     // once warm from the root basis, and replaced by their dual-aggregated
     // cut.  The HighsSdProjectedCuts separator is NOT armed for such a
-    // template (root separation on top of the aux row measured harmful:
+    // template (root separation on top of the EF row measured harmful:
     // docs/sd_aggregation.md).
     bool aggregate_root = false;
     std::vector<HighsSdLink> links;

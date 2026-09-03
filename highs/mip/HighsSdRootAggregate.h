@@ -14,10 +14,12 @@
  * built -- one free zero-cost z column per link, the lin_sd row
  * base'v + sum z >= 0, and the OE1/OE2/C1/C2 overestimator facets -- but
  * over the PRESOLVED columns, on a side copy of the root LP, warm-started
- * from the root basis.  The block-row duals are then aggregated into a
- * single globally valid inequality (every z is priced out exactly by dual
- * feasibility) and pooled as a kGe cut, together with the pure-family
- * regime-corner rows.  Nothing is protected from cut aging (first shot).
+ * from the root basis.  Root LP + z-block together form the EXTENDED
+ * FORMULATION (EF) of the strong-duality condition; its block-row duals
+ * are aggregated into a single globally valid inequality (every z is
+ * priced out exactly by dual feasibility) and pooled as a kGe cut,
+ * together with the pure-family regime-corner rows.  Nothing is protected
+ * from cut aging (first shot).
  *
  * Against mode 1 this pays presolve and the root-scale LP once instead of
  * twice; the certificate differs (derived on the presolved model), which
@@ -34,7 +36,7 @@ struct HighsMipSolverData;
 /// Evaluates the closed-form vacuity gate at the root optimum v* --
 /// base(v*) + sum_p min_k OE_pk(v*) >= lin_sd's bound proves the block
 /// cannot move this root LP (252/434 measured) and no LP is ever solved
-/// for it.  Only on a violated gate is the aux (root LP + stashed block)
+/// for it.  Only on a violated gate is the EF (root LP + stashed block)
 /// solved, warm from the root basis -- the sound direction: the block
 /// face flows away from the tree, never into it -- and the dual-
 /// aggregated row pooled as a PROTECTED cut.  Returns the number of cuts

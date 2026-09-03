@@ -90,10 +90,11 @@ double envFrac(const char* name, double dflt) {
 
 // The closed-form vacuity gate at a point x of the base space: the block
 // admits x iff  base(x) + sum_p min_k OE_pk(x) >= lin_sd's lower bound --
-// then the block-augmented LP has the same optimum as the plain LP at x's
-// objective, the aggregation is provably vacuous, and no aux LP need ever
-// be solved.  Returns the margin (>= -tol: vacuous); `scale` returns the
-// activity scale for the caller's tolerance.
+// then the extended formulation (EF: plain LP + z-block) has the same
+// optimum as the plain LP at x's objective, the aggregation is provably
+// vacuous, and no EF LP need ever be solved.  Returns the margin
+// (>= -tol: vacuous); `scale` returns the activity scale for the
+// caller's tolerance.
 double sdGateMargin(const std::vector<BlockRow>& block, HighsInt ncol0,
                     HighsInt nl, const std::vector<double>& x,
                     double& scale) {
@@ -121,7 +122,7 @@ double sdGateMargin(const std::vector<BlockRow>& block, HighsInt ncol0,
   return gate_val - lin_lo;
 }
 
-// Dual-aggregate the block rows (aux rows [nrow_base, ...)) into one
+// Dual-aggregate the block rows (EF rows [nrow_base, ...)) into one
 // globally valid row over the base columns.  Every z is free and
 // zero-cost, so dual feasibility prices it out exactly; a residual z
 // coefficient kills the row.  Returns false on residual/inf-side/empty.
@@ -474,8 +475,8 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   // Vacuity is by definition "the block cannot move the plain optimum",
   // so the gate is exact at the probe point.  Vacuous (252/434 measured,
   // including the heavy tail: opm2 167s, neos-933966 40+66s, tanglegram,
-  // vpphard) -> corners only, the aux is NEVER solved.  Violated -> the
-  // monolithic cold aux (its own presolve; measured strictly better than
+  // vpphard) -> corners only, the EF is NEVER solved.  Violated -> the
+  // monolithic cold EF (its own presolve; measured strictly better than
   // any warm/split variant on the heavy instances), uncapped except -t,
   // and the aggregated row is delivered as a PERMANENT row.  The probe
   // basis seeds nothing: every firstrootbasis seed measured 4-10x tree
@@ -509,7 +510,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
       gate_violated = margin < -1e-6 * scale;
       std::printf("[sd-root-agg] gate at plain optimum: margin %.6g -> %s "
                   "(probe %.2fs/%lld iters)\n",
-                  margin, gate_violated ? "aux" : "VACUOUS, no aux",
+                  margin, gate_violated ? "EF" : "VACUOUS, no EF",
                   mipsolver.timer_.read() - t0,
                   (long long)probe.getInfo().simplex_iteration_count);
     } else {
@@ -519,51 +520,51 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     }
     if (gate_violated) {
       const double ta = mipsolver.timer_.read();
-      Highs aux;
-      aux.setOptionValue("output_flag", false);
-      aux.setOptionValue("presolve", kHighsOnString);
-      aux.setOptionValue("threads", 1);
+      Highs ef;
+      ef.setOptionValue("output_flag", false);
+      ef.setOptionValue("presolve", kHighsOnString);
+      ef.setOptionValue("threads", 1);
       if (tl < kHighsInf) {
         const double remaining = tl - ta;
         if (remaining <= 0) return 0;
-        aux.setOptionValue("time_limit", remaining);
+        ef.setOptionValue("time_limit", remaining);
       }
-      // The plain probe model is reused as the aux base; z columns + block
+      // The plain probe model is reused as the EF base; z columns + block
       // rows on top, solved cold with its own presolve.
-      bool aux_ok = true;
+      bool ef_ok = true;
       {
-        HighsLp auxlp = std::move(plainlp);
-        if (aux.passModel(std::move(auxlp)) != HighsStatus::kOk)
-          aux_ok = false;
+        HighsLp eflp = std::move(plainlp);
+        if (ef.passModel(std::move(eflp)) != HighsStatus::kOk)
+          ef_ok = false;
       }
-      if (aux_ok) {
+      if (ef_ok) {
         const std::vector<double> zeros(d.nl, 0.0);
         std::vector<double> lbs(d.nl, -kHighsInf), ubs(d.nl, kHighsInf);
-        aux_ok = aux.addCols(d.nl, zeros.data(), lbs.data(), ubs.data(), 0,
-                             nullptr, nullptr, nullptr) == HighsStatus::kOk;
+        ef_ok = ef.addCols(d.nl, zeros.data(), lbs.data(), ubs.data(), 0,
+                           nullptr, nullptr, nullptr) == HighsStatus::kOk;
       }
-      if (aux_ok)
+      if (ef_ok)
         for (const BlockRow& r : d.block)
-          if (aux.addRow(r.lo, r.up, (HighsInt)r.index.size(),
-                         r.index.data(), r.value.data()) != HighsStatus::kOk) {
-            aux_ok = false;
+          if (ef.addRow(r.lo, r.up, (HighsInt)r.index.size(),
+                        r.index.data(), r.value.data()) != HighsStatus::kOk) {
+            ef_ok = false;
             break;
           }
-      if (aux_ok && aux.run() == HighsStatus::kOk &&
-          aux.getModelStatus() == HighsModelStatus::kOptimal) {
+      if (ef_ok && ef.run() == HighsStatus::kOk &&
+          ef.getModelStatus() == HighsModelStatus::kOptimal) {
         have_agg_row = sdAggregateBlock(d.block, d.ncol0, d.nl, d.nrow0,
-                                        aux.getSolution().row_dual, agg_inds,
+                                        ef.getSolution().row_dual, agg_inds,
                                         agg_vals, agg_rhs);
-        std::printf("[sd-root-agg] aux solved cold in %.2fs, %lld simplex "
-                    "iterations, aux LP %.6g; %s\n",
+        std::printf("[sd-root-agg] EF solved cold in %.2fs, %lld simplex "
+                    "iterations, EF LP %.6g; %s\n",
                     mipsolver.timer_.read() - ta,
-                    (long long)aux.getInfo().simplex_iteration_count,
-                    aux.getInfo().objective_function_value,
+                    (long long)ef.getInfo().simplex_iteration_count,
+                    ef.getInfo().objective_function_value,
                     have_agg_row ? "aggregated row derived"
                                  : "no aggregated row");
       } else {
-        std::printf("[sd-root-agg] aux LP not optimal (%s); corners only\n",
-                    aux.modelStatusToString(aux.getModelStatus()).c_str());
+        std::printf("[sd-root-agg] EF LP not optimal (%s); corners only\n",
+                    ef.modelStatusToString(ef.getModelStatus()).c_str());
       }
     }
   }
@@ -631,7 +632,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
 
   std::printf(
       "[sd-root-agg] %d link(s), %d facet(s): appended %d PERMANENT row(s) "
-      "(%s aux-LP row, %d corner(s))%s\n",
+      "(%s EF-LP row, %d corner(s))%s\n",
       (int)d.nl, (int)(d.block.size() - 1), (int)nnew,
       have_agg_row ? "1" : "no", (int)d.corners.size(),
       gate_at_root ? ", root gate armed" : "");
@@ -657,7 +658,7 @@ HighsInt addSdRootAggregateCuts(HighsMipSolverData& mipdata) {
 
   // ---- the vacuity gate, closed form at the root optimum v*: the block
   // admits v* iff  base(v*) + sum_p min_k OE_pk(v*) >= lin_sd's lower
-  // bound -- then the aux optimum EQUALS the root optimum, the
+  // bound -- then the EF optimum EQUALS the root optimum, the
   // aggregation is provably vacuous, and no LP is ever solved for it. ----
   double lin_act = 0.0, lin_lo = 0.0;
   std::vector<double> min_oe(gate.nl, kHighsInf);
@@ -688,13 +689,13 @@ HighsInt addSdRootAggregateCuts(HighsMipSolverData& mipdata) {
   const double margin = gate_val - lin_lo;
   if (margin >= -tol) {
     std::printf("[sd-root-agg] gate: block admits the root optimum (margin "
-                "%.6g); aggregation provably vacuous, no aux solved\n",
+                "%.6g); aggregation provably vacuous, no EF solved\n",
                 margin);
     gate.done = true;
     return 0;
   }
 
-  // ---- gate violated: the block will move the root bound.  Solve the aux
+  // ---- gate violated: the block will move the root bound.  Solve the EF
   // NOW, warm from the root basis when it is usable, uncapped except by
   // -t.  (The warm-vs-cold certificate-identity experiment is concluded:
   // both derive the same bound on a different pivot path, see
@@ -706,47 +707,47 @@ HighsInt addSdRootAggregateCuts(HighsMipSolverData& mipdata) {
   const bool basis_ok = root_basis.valid &&
                         (HighsInt)root_basis.col_status.size() == rlp.num_col_ &&
                         (HighsInt)root_basis.row_status.size() == rlp.num_row_;
-  Highs aux;
-  aux.setOptionValue("output_flag", false);
-  aux.setOptionValue("presolve", basis_ok ? kHighsOffString : kHighsOnString);
-  aux.setOptionValue("threads", 1);
+  Highs ef;
+  ef.setOptionValue("output_flag", false);
+  ef.setOptionValue("presolve", basis_ok ? kHighsOffString : kHighsOnString);
+  ef.setOptionValue("threads", 1);
   if (tl < kHighsInf) {
     const double remaining = tl - t0;
     if (remaining <= 0) {
       gate.done = true;
       return 0;
     }
-    aux.setOptionValue("time_limit", remaining);
+    ef.setOptionValue("time_limit", remaining);
   }
   {
-    HighsLp auxlp = rlp;
-    auxlp.integrality_.clear();
-    auxlp.bilevel_ = decltype(auxlp.bilevel_)();
-    if (aux.passModel(std::move(auxlp)) != HighsStatus::kOk) return 0;
+    HighsLp eflp = rlp;
+    eflp.integrality_.clear();
+    eflp.bilevel_ = decltype(eflp.bilevel_)();
+    if (ef.passModel(std::move(eflp)) != HighsStatus::kOk) return 0;
   }
   {
     const std::vector<double> zeros(gate.nl, 0.0);
     std::vector<double> lbs(gate.nl, -kHighsInf), ubs(gate.nl, kHighsInf);
-    if (aux.addCols(gate.nl, zeros.data(), lbs.data(), ubs.data(), 0, nullptr,
-                    nullptr, nullptr) != HighsStatus::kOk)
+    if (ef.addCols(gate.nl, zeros.data(), lbs.data(), ubs.data(), 0, nullptr,
+                   nullptr, nullptr) != HighsStatus::kOk)
       return 0;
   }
   for (const auto& r : gate.block)
-    if (aux.addRow(r.lo, r.up, (HighsInt)r.index.size(), r.index.data(),
-                   r.value.data()) != HighsStatus::kOk)
+    if (ef.addRow(r.lo, r.up, (HighsInt)r.index.size(), r.index.data(),
+                  r.value.data()) != HighsStatus::kOk)
       return 0;
   if (basis_ok) {
     HighsBasis b = root_basis;
     b.col_status.resize(gate.ncol0 + gate.nl, HighsBasisStatus::kZero);
     b.row_status.resize(rlp.num_row_ + (HighsInt)gate.block.size(),
                         HighsBasisStatus::kBasic);
-    aux.setBasis(b, "HighsSdRootAggregate");
+    ef.setBasis(b, "HighsSdRootAggregate");
   }
   gate.done = true;
-  if (aux.run() != HighsStatus::kOk ||
-      aux.getModelStatus() != HighsModelStatus::kOptimal) {
-    std::printf("[sd-root-agg] aux LP not optimal (%s); no aggregated cut\n",
-                aux.modelStatusToString(aux.getModelStatus()).c_str());
+  if (ef.run() != HighsStatus::kOk ||
+      ef.getModelStatus() != HighsModelStatus::kOptimal) {
+    std::printf("[sd-root-agg] EF LP not optimal (%s); no aggregated cut\n",
+                ef.modelStatusToString(ef.getModelStatus()).c_str());
     return 0;
   }
 
@@ -756,7 +757,7 @@ HighsInt addSdRootAggregateCuts(HighsMipSolverData& mipdata) {
   // feasibility prices it out exactly; a residual z coefficient (free
   // column, no box to charge it to) kills the row. ----
   const HighsInt nrow_lp = rlp.num_row_;
-  const std::vector<double>& rdual = aux.getSolution().row_dual;
+  const std::vector<double>& rdual = ef.getSolution().row_dual;
   std::vector<double> agg(gate.ncol0 + gate.nl, 0.0);
   double rhs = 0.0;
   for (size_t r = 0; r < gate.block.size(); ++r) {
@@ -813,11 +814,11 @@ HighsInt addSdRootAggregateCuts(HighsMipSolverData& mipdata) {
     mipdata.getCutPool().setProtected(cut);
 
   std::printf(
-      "[sd-root-agg] gate violated (margin %.6g): aux solved %s in %.2fs, "
-      "%lld simplex iterations, aux LP %.6g; pooled 1 protected aggregated "
+      "[sd-root-agg] gate violated (margin %.6g): EF solved %s in %.2fs, "
+      "%lld simplex iterations, EF LP %.6g; pooled 1 protected aggregated "
       "cut (%d nnz)\n",
       margin, basis_ok ? "warm" : "cold", mipsolver.timer_.read() - t0,
-      (long long)aux.getInfo().simplex_iteration_count,
-      aux.getInfo().objective_function_value, (int)inds.size());
+      (long long)ef.getInfo().simplex_iteration_count,
+      ef.getInfo().objective_function_value, (int)inds.size());
   return 1;
 }
