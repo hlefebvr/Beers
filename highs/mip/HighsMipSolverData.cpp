@@ -3079,6 +3079,13 @@ void HighsMipSolverData::runMipPresolve(
                              presolve_status, *mipsolver.orig_model_,
                              *mipsolver.model_);
 
+  finalizeRootModel();
+}
+
+// SD/EF finalization phase (see the header comment): the explicit tail of
+// runMipPresolve, so the pipeline reads presolve -> SD/EF finalization ->
+// root.
+void HighsMipSolverData::finalizeRootModel() {
   // Root SD aggregation, permanent-row delivery (the -R default, with
   // HBS_SD_AGGREGATE_ROWS=1): derive on the freshly presolved model and
   // append the rows BEFORE runSetup builds any row-indexed structure, so

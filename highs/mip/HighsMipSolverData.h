@@ -721,6 +721,13 @@ struct HighsMipSolverData {
   void basisTransfer();
   void checkObjIntegrality();
   void runMipPresolve(const HighsInt presolve_reduction_limit);
+  // SD/EF finalization phase, the tail of runMipPresolve: once HPresolve
+  // is done and the templates are remapped, derive the strong-duality
+  // rows on the freshly presolved model (probe LP -> vacuity gate -> EF
+  // build+solve -> dual aggregation) and append them as permanent model
+  // rows (addSdRootAggregateModelRows), so the pipeline reads
+  // presolve -> SD/EF finalization -> root.
+  void finalizeRootModel();
 
   // Inverse column map original -> presolved shared by the remap sites
   // below (remapComplementarityPairs, remapCapBoundLinks).  Built from the cumulative postsolve stack's
