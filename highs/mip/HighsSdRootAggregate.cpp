@@ -471,6 +471,58 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   // model-row vs pool-cut residual -- so the default is the hybrid below.
   const bool gate_at_root = envFrac("HBS_SD_ROOT_GATE", 0.0) != 0.0;
 
+  // ---- CLOSED-FORM SHORTCUT: one facet per link makes the probe and the
+  // aux LP provably redundant with a row that is already being appended.
+  //
+  // With a single facet  z_p <= R_p - G_p(v)  per link the extended
+  // formulation
+  //     { plain(v),  base(v) + sum_p z_p >= lo,  z_p <= R_p - G_p(v) }
+  // projects onto v EXACTLY (Fourier-Motzkin on the free z_p, whose only
+  // other occurrence is the +1 in lin_sd) as the single inequality
+  //     base(v) + sum_p (R_p - G_p(v)) >= lo,
+  // which is verbatim the family corner assembled above -- the corner
+  // builder subtracts exactly R_p from the rhs and G_p from the row for
+  // every facet of the covering family, and the coverage gate nfac[f]==nl
+  // can hold for at most one family once the total facet count equals nl.
+  // It is also verbatim the expression sdGateMargin() evaluates, so:
+  //   * the probe LP only re-discovers whether a row that is already in
+  //     the model is violated at the plain optimum -- the root LP settles
+  //     that for free;
+  //   * the aux LP's dual aggregation can only return a POSITIVE MULTIPLE
+  //     of that same inequality (dual feasibility of the free zero-cost
+  //     z_p forces mu_p == y0 per link), i.e. a duplicate row.
+  // Neither can change the delivered projection, so both are skipped.
+  // 103 of the 243 curated derivations land here.
+  //
+  // SIZE GUARD (HBS_SD_ONEFACET_MIN_NNZ, presolved nonzeros).  The row
+  // CONTENT is redundant on every one-facet instance, but on the 55 where
+  // the aux LP does return a row we deliver that positive multiple as a
+  // SECOND model row, and a duplicated halfspace is not behaviourally
+  // inert: it perturbs row scaling and branching exactly like the
+  // model-row-vs-cut channel effect measured elsewhere.  Measured on the
+  // one-facet A/B: tick-identical (1.000) wherever the row SET is
+  // unchanged, but geomean 1.099 (0.87-1.46) where the duplicate is
+  // dropped -- and those are all tiny models (<= 2579 presolved
+  // nonzeros: general*, plusBCP*) where the two LPs cost 0.00 s anyway.
+  // So skip only where the skip actually buys time.  The test is a model
+  // count, evaluated BEFORE either LP, and fully deterministic (no wall
+  // clock, cf. the padm-root wall-race regression).
+  const bool one_facet_per_link =
+      d.nl >= 1 && (HighsInt)(d.block.size() - 1) == d.nl &&
+      d.corners.size() == 1;
+  const HighsInt presolved_nnz =
+      (HighsInt)mipdata.presolvedModel.a_matrix_.value_.size();
+  const bool closed_form_projection =
+      one_facet_per_link &&
+      presolved_nnz >= (HighsInt)envFrac("HBS_SD_ONEFACET_MIN_NNZ", 10000.0) &&
+      envFrac("HBS_SD_ONEFACET_SHORTCUT", 1.0) != 0.0;
+  if (one_facet_per_link)
+    std::printf(
+        "[sd-root-agg] one facet per link (%d links, %d presolved nnz): "
+        "corner IS the exact projection, probe and aux LP %s\n",
+        (int)d.nl, (int)presolved_nnz,
+        closed_form_projection ? "skipped" : "kept (below size guard)");
+
   // ---- hybrid (default): plain-LP PROBE + gate at its optimum. ----
   // Vacuity is by definition "the block cannot move the plain optimum",
   // so the gate is exact at the probe point.  Vacuous (252/434 measured,
@@ -485,7 +537,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   std::vector<HighsInt> agg_inds;
   std::vector<double> agg_vals;
   double agg_rhs = 0.0;
-  if (!gate_at_root) {
+  if (!gate_at_root && !closed_form_projection) {
     const double t0 = mipsolver.timer_.read();
     const double tl = mipsolver.options_mip_->time_limit;
     Highs probe;
