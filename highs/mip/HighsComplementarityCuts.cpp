@@ -332,6 +332,35 @@ struct CutDiag {
 };
 static CutDiag cdiag;
 
+// TEMPORARY INSTRUMENTATION (HBS_CANDSTAT=1): node-cut candidate accounting.
+// Counts, per non-root separation call in the MAIN solve only (sub-MIPs are
+// excluded), how many violated pairs existed, how many candidates were
+// actually built, how many the greedy selection accepted, and why the rest
+// were dropped.
+struct CandStat {
+  const bool enabled = std::getenv("HBS_CANDSTAT") != nullptr;
+  std::atomic<long> calls{0}, viol{0}, cand_limit{0}, built{0}, accepted{0},
+      rej_par{0}, hit_limit{0}, viol_gt_limit{0}, sub_calls{0}, sub_built{0},
+      sub_accepted{0};
+  ~CandStat() {
+    if (!enabled) return;
+    const double c = (double)std::max<long>(1, calls.load());
+    std::fprintf(stderr,
+                 "[candstat] main-node calls %ld | violated %ld (%.2f/call, "
+                 "calls with n_violated>cand_limit: %ld) | built %ld "
+                 "(%.2f/call) | accepted %ld (%.2f/call) | rejected-parallel "
+                 "%ld | calls hitting cut limit %ld\n",
+                 calls.load(), viol.load(), viol.load() / c,
+                 viol_gt_limit.load(), built.load(), built.load() / c,
+                 accepted.load(), accepted.load() / c, rej_par.load(),
+                 hit_limit.load());
+    std::fprintf(stderr,
+                 "[candstat] sub-MIP node calls %ld built %ld accepted %ld\n",
+                 sub_calls.load(), sub_built.load(), sub_accepted.load());
+  }
+};
+static CandStat cstat;
+
 // Exit-time one-liner under HIGHS_COMPL_GLOBAL_STATS=1: outcome counts of
 // node-cut globalization attempts.  Atomic: the increments run
 // unconditionally (only the print is env-gated) and separation runs in
@@ -1611,6 +1640,17 @@ void HighsComplementarityCuts::separateLpSolution(
       atRoot ? effective_limit
              : std::min(n_violated, candidateMult() * effective_limit);
 
+  if (cstat.enabled && !atRoot) {
+    if (mip.submip) {
+      ++cstat.sub_calls;
+    } else {
+      ++cstat.calls;
+      cstat.viol += n_violated;
+      cstat.cand_limit += candidate_limit;
+      if (n_violated > candidate_limit) ++cstat.viol_gt_limit;
+    }
+  }
+
   if (n_violated > candidate_limit)
     violated.resize(candidate_limit);
 
@@ -1981,6 +2021,14 @@ void HighsComplementarityCuts::separateLpSolution(
   // best-scored candidates (efficacy with a support penalty, the same score
   // HighsCutPool::separate uses) while rejecting candidates nearly parallel
   // to an already accepted cut.
+  if (cstat.enabled && !atRoot) {
+    if (mip.submip) {
+      cstat.sub_built += (long)candidates.size();
+    } else {
+      cstat.built += (long)candidates.size();
+    }
+  }
+  const HighsInt cstat_added_before = cutsAdded;
   if (!atRoot && !candidates.empty()) {
     std::sort(candidates.begin(), candidates.end(),
               [](const Candidate& a, const Candidate& b) {
@@ -1996,7 +2044,10 @@ void HighsComplementarityCuts::separateLpSolution(
     std::vector<double> accepted_norms;
     std::vector<double> dense(numCol, 0.0);
     for (const Candidate& cand : candidates) {
-      if (cutsAdded >= effective_limit) break;
+      if (cutsAdded >= effective_limit) {
+        if (cstat.enabled && !mip.submip) ++cstat.hit_limit;
+        break;
+      }
       for (size_t i = 0; i < cand.inds.size(); ++i)
         dense[cand.inds[i]] = cand.vals[i];
       bool parallel = false;
@@ -2010,7 +2061,10 @@ void HighsComplementarityCuts::separateLpSolution(
       // Clear only the touched entries; the scatter stays all-zero between
       // candidates.
       for (size_t i = 0; i < cand.inds.size(); ++i) dense[cand.inds[i]] = 0.0;
-      if (parallel) continue;
+      if (parallel) {
+        if (cstat.enabled && !mip.submip) ++cstat.rej_par;
+        continue;
+      }
 
       lpRelaxation.addLocalCut(cand.inds.data(), cand.vals.data(),
                                static_cast<HighsInt>(cand.inds.size()),
@@ -2024,5 +2078,12 @@ void HighsComplementarityCuts::separateLpSolution(
       accepted_vals.push_back(cand.vals);
       accepted_norms.push_back(cand.norm);
     }
+  }
+  if (cstat.enabled && !atRoot) {
+    const long added = (long)(cutsAdded - cstat_added_before);
+    if (mip.submip)
+      cstat.sub_accepted += added;
+    else
+      cstat.accepted += added;
   }
 }
