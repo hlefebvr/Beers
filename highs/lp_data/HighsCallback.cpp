@@ -30,6 +30,7 @@ void HighsCallback::clearHighsCallbackOutput() {
   this->data_out.mip_dual_bound = -kHighsInf;
   this->data_out.mip_gap = -1;
   this->data_out.mip_solution.clear();
+  this->data_out.mip_solution_alt.clear();
   this->data_out.cutpool_start.clear();
   this->data_out.cutpool_index.clear();
   this->data_out.cutpool_value.clear();

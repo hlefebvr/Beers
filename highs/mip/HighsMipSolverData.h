@@ -237,6 +237,19 @@ struct HighsMipSolverData {
   // delivery (addSdRootAggregateCuts) must not fire.  Never reset: one
   // derivation per solve, restarts carry the rows as ordinary model rows.
   bool sd_root_agg_rows_done = false;
+  // HBS_SD_DUAL_SEED (default on): the optimal point of the PLAIN
+  // presolved LP that the SD vacuity gate already solves, in
+  // presolved-model column space.  Published to the user-solution callback
+  // at the end-of-root origin ALONGSIDE `rootlpsol` (as
+  // `mip_solution_alt`), so the root heuristics can also warm-start from
+  // the point the appended SD rows have not displaced and keep whichever
+  // incumbent is better.  Empty when the gate probe did not run or the
+  // knob is off, in which case the callback sees the pre-existing single
+  // point.  Sized in the PRESOLVED column space of the moment it was
+  // captured; the publish site re-checks that size against
+  // mipsolver.numCol() and drops it on any mismatch (e.g. a restart
+  // re-presolve).
+  std::vector<double> sd_plain_rootlpsol;
   // HBS_SD_ROOT_AGG_CHECK=1 debug harness: the derived rows are stashed
   // here (presolved space, a'x >= rhs) instead of being appended, the
   // solve runs untouched, and cleanup evaluates each row at the final

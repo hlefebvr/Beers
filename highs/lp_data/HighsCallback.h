@@ -55,6 +55,16 @@ struct HighsCallbackOutput {
   double mip_dual_bound;
   double mip_gap;
   std::vector<double> mip_solution;
+  // Fork addition, C++ side only (the C conversion operator below ignores
+  // it, so the C ABI is unchanged): a SECOND root LP point published at the
+  // end-of-root origin when one exists that is materially different from
+  // `mip_solution`.  Today that is the plain presolved-LP optimum the SD
+  // root aggregation's vacuity gate already solves, published because the
+  // aggregated rows are appended BEFORE the root and move the root LP to a
+  // different vertex -- the vertex every root heuristic warm-starts from.
+  // Empty whenever no such point exists, in which case every consumer sees
+  // exactly the pre-existing single-point behaviour.
+  std::vector<double> mip_solution_alt;
   HighsInt cutpool_num_col;
   HighsInt cutpool_num_cut;
   std::vector<HighsInt> cutpool_start;

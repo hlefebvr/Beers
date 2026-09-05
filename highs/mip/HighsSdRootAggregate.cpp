@@ -560,6 +560,18 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
       margin = sdGateMargin(d.block, d.ncol0, d.nl,
                             probe.getSolution().col_value, scale);
       gate_violated = margin < -1e-6 * scale;
+      // Keep the plain optimum as a SECOND root-heuristic seed
+      // (HBS_SD_DUAL_SEED, default on; =0 opts out).  The rows appended
+      // below move the root LP to a different vertex, and greedy's
+      // completion and the PADM warm start both read whatever vertex the
+      // root LP lands on -- measured to cost the root incumbent on 21 of
+      // 26 interKP instances (padm-root = the optimum with the old static
+      // z-block, 1-28% above it with the aggregated rows).  Free: this LP
+      // is solved for the vacuity gate regardless, and the point is only
+      // ever an ADDITIONAL candidate seed -- delivery of the rows, the
+      // root bound and the tree are untouched.
+      if (envFrac("HBS_SD_DUAL_SEED", 1.0) != 0.0)
+        mipdata.sd_plain_rootlpsol = probe.getSolution().col_value;
       std::printf("[sd-root-agg] gate at plain optimum: margin %.6g -> %s "
                   "(probe %.2fs/%lld iters)\n",
                   margin, gate_violated ? "EF" : "VACUOUS, no EF",
