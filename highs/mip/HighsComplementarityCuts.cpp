@@ -361,6 +361,157 @@ struct CandStat {
 };
 static CandStat cstat;
 
+// ---------------------------------------------------------------------------
+// Node-cut DEPTH gate + per-depth accounting.
+//
+// Node complementarity cuts had no notion of search depth anywhere in the
+// stack before this.  Two shapes are exposed, both read once from the
+// environment (so a run is a single fixed policy, deterministic):
+//
+//   HBS_CUT_DEPTH=D    hard cutoff: no node cuts at depth > D (0/unset=off).
+//   HBS_CUT_DEPTH_STEP=k  decaying budget: the per-node accepted-cut cap
+//                      becomes max(1, cut_limit - depth/k) (0/unset=off).
+//
+// HBS_DEPTHSTAT=1 prints, per log2 depth bucket, how many node separation
+// calls happened and how many cuts they accepted.
+// ---------------------------------------------------------------------------
+static int cutDepthBucket(HighsInt d) {
+  if (d <= 0) return 0;
+  int b = 1;
+  while ((HighsInt{1} << b) <= d && b < 12) ++b;
+  return b;
+}
+static const char* const kCutDepthName[13] = {
+    "0",      "1",       "2-3",     "4-7",    "8-15", "16-31", "32-63",
+    "64-127", "128-255", "256-511", "512-1k", "1k-2k", "2k+"};
+// Hard depth cutoff for node cuts; 0 = disabled.
+static HighsInt cutDepthMax() {
+  static const HighsInt v = [] {
+    const char* p = std::getenv("HBS_CUT_DEPTH");
+    return p ? (HighsInt)std::atoi(p) : (HighsInt)0;
+  }();
+  return v;
+}
+// Depth step for the decaying budget; 0 = disabled (flat budget).
+static HighsInt cutDepthStep() {
+  static const HighsInt v = [] {
+    const char* p = std::getenv("HBS_CUT_DEPTH_STEP");
+    return p ? (HighsInt)std::atoi(p) : (HighsInt)0;
+  }();
+  return v;
+}
+struct CutDepthStat {
+  const bool enabled = std::getenv("HBS_DEPTHSTAT") != nullptr;
+  std::atomic<long> calls[13];
+  std::atomic<long> cuts[13];
+  std::atomic<long> gated{0};
+  CutDepthStat() {
+    for (int i = 0; i < 13; ++i) {
+      calls[i].store(0);
+      cuts[i].store(0);
+    }
+  }
+  ~CutDepthStat() {
+    if (!enabled) return;
+    long tc = 0, tk = 0;
+    for (int i = 0; i < 13; ++i) {
+      tc += calls[i].load();
+      tk += cuts[i].load();
+    }
+    std::fprintf(stderr,
+                 "[depthstat-cut] main-node sepa calls %ld, cuts accepted %ld "
+                 "(%.2f/call), depth-gated calls %ld\n",
+                 tc, tk, tc ? (double)tk / tc : 0.0, gated.load());
+    for (int i = 0; i < 13; ++i) {
+      const long c = calls[i].load();
+      if (!c) continue;
+      std::fprintf(stderr,
+                   "[depthstat-cut]   d=%-8s calls %8ld (%5.1f%%) cuts %8ld "
+                   "(%5.1f%%, %.2f/call)\n",
+                   kCutDepthName[i], c, 100.0 * c / std::max(1L, tc),
+                   cuts[i].load(), 100.0 * cuts[i].load() / std::max(1L, tk),
+                   (double)cuts[i].load() / c);
+    }
+  }
+};
+static CutDepthStat cdepth;
+
+// ---------------------------------------------------------------------------
+// Add-time efficacy floor on the NODE cut path (HBS_CUT_MINSCORE=1).
+//
+// The node path had NO strength threshold: buildCut only rejects a cut that
+// is not violated at all (viol <= feastol), and the score
+//   viol / (support * ||a||)
+// was used purely to ORDER candidates and to run the parallelism filter.
+// The cut POOL, which node cuts deliberately bypass (they are derived on the
+// node-local domain and must not be globalised), does carry such a filter:
+//   minScore = minScoreFactor * bestObservedScore          (HighsCutPool.cpp)
+// a RELATIVE floor that self-calibrates, so it needs no per-instance tuning.
+// This ports that same rule, including its ratchet:
+//   * candidates are sorted by score (already the case);
+//   * bestObservedScore is the running maximum of the best score per round;
+//   * if fewer than n/20 candidates clear the floor the floor is RELAXED to
+//     admit n/2 and the factor is re-derived from that candidate -- so the
+//     floor can never starve a round below half its candidates;
+//   * if every candidate clears it, the factor is tightened to the weakest
+//     accepted one.
+// State is per separator object, i.e. per HighsMipWorker, matching the
+// pool's own scope.
+// ---------------------------------------------------------------------------
+// 0 = off (default), 1 = faithful HighsCutPool port (floor relative to the
+// best score observed SO FAR in this worker, with the pool's ratchet),
+// 2 = per-round floor (relative to the best score in THIS round only).
+//
+// Mode 2 exists because the pool's cross-round memory is there to rank an
+// ACCUMULATED pool; the node path rebuilds its candidate set from scratch at
+// every round, so "much weaker than the best cut available at this node right
+// now" is the scale-free statement that actually applies, and it cannot
+// ratchet itself into starving a cut-dependent instance.
+static int nodeCutMinScore() {
+  static const int v = [] {
+    const char* p = std::getenv("HBS_CUT_MINSCORE");
+    return p ? std::atoi(p) : 0;
+  }();
+  return v;
+}
+// Depth below which the floor is NOT applied (HBS_CUT_MINSCORE_DEPTH, 0=off).
+// Motivated by the depth histograms: the genuinely cut-dependent instances cut
+// SHALLOW (lotsize_0_100 does 79% of its node cutting at depth <= 7) while the
+// churn families cut deep (plusBCP/2AP05/enigma/ic97: 60-95% at depth >= 8).
+// Exempting the shallow rounds keeps the cut supply of the instances that need
+// it while still filtering the deep churn.
+static HighsInt nodeCutMinScoreDepth() {
+  static const HighsInt v = [] {
+    const char* p = std::getenv("HBS_CUT_MINSCORE_DEPTH");
+    return p ? (HighsInt)std::atoi(p) : (HighsInt)0;
+  }();
+  return v;
+}
+// Initial floor factor; HighsCutPool starts at 0.9.
+static double nodeCutMinScoreF0() {
+  static const double v = [] {
+    const char* p = std::getenv("HBS_CUT_MINSCORE_F0");
+    return p ? std::atof(p) : 0.9;
+  }();
+  return v;
+}
+struct FloorStat {
+  const bool enabled = std::getenv("HBS_FLOORSTAT") != nullptr;
+  std::atomic<long> rounds{0}, cand{0}, passed{0}, relaxed{0}, tightened{0};
+  ~FloorStat() {
+    if (!enabled) return;
+    const double r = (double)std::max<long>(1, rounds.load());
+    std::fprintf(stderr,
+                 "[floorstat] node rounds %ld | candidates %ld (%.2f/round) | "
+                 "cleared floor %ld (%.1f%%) | rounds relaxed-to-half %ld | "
+                 "rounds all-passed %ld\n",
+                 rounds.load(), cand.load(), cand.load() / r, passed.load(),
+                 100.0 * passed.load() / std::max<long>(1, cand.load()),
+                 relaxed.load(), tightened.load());
+  }
+};
+static FloorStat fstat;
+
 // Exit-time one-liner under HIGHS_COMPL_GLOBAL_STATS=1: outcome counts of
 // node-cut globalization attempts.  Atomic: the increments run
 // unconditionally (only the print is env-gated) and separation runs in
@@ -1360,6 +1511,14 @@ void HighsComplementarityCuts::separateLpSolution(
       mip.mipdata_->cutuse_phase_.load(std::memory_order_relaxed) == 2)
     return;
 
+  // Depth gate (node cuts only).  nodeDepth() is the search depth of the node
+  // being separated, refreshed once per HighsSeparation::separate() call.
+  const HighsInt node_depth = atRoot ? HighsInt{0} : nodeDepth();
+  if (!atRoot && cutDepthMax() > 0 && node_depth > cutDepthMax()) {
+    if (cdepth.enabled && !mip.submip) ++cdepth.gated;
+    return;
+  }
+
   const HighsInt freq = mip.options_mip_->mip_complementarity_cut_frequency;
   if (freq <= 0) return;
   if (freq > 1 && (mip.mipdata_->num_nodes % freq) != 0) return;
@@ -1589,9 +1748,27 @@ void HighsComplementarityCuts::separateLpSolution(
 
   if (violated.empty()) return;
 
-  const HighsInt cut_limit = mip.options_mip_->mip_complementarity_cut_limit > 0
-                                 ? mip.options_mip_->mip_complementarity_cut_limit
-                                 : kDefaultCutLimit;
+  // TEMPORARY (HBS_CUT_LIMIT=n): override the node cut cap from the
+  // environment so a A/B can hold the accepted-cut budget fixed while
+  // widening the candidate pool (HIGHS_COMPL_CAND_MULT).  There is no CLI
+  // or env for mip_complementarity_cut_limit otherwise.
+  static const HighsInt env_cut_limit = [] {
+    const char* p = std::getenv("HBS_CUT_LIMIT");
+    return p ? (HighsInt)std::atoi(p) : (HighsInt)0;
+  }();
+  const HighsInt base_cut_limit =
+      env_cut_limit > 0
+          ? env_cut_limit
+          : (mip.options_mip_->mip_complementarity_cut_limit > 0
+                 ? mip.options_mip_->mip_complementarity_cut_limit
+                 : kDefaultCutLimit);
+  // Decaying budget: at node depth d the accepted-cut cap shrinks by one per
+  // HBS_CUT_DEPTH_STEP levels, floored at 1.  Root cuts are unaffected (they
+  // use the fixed cap 100 below).
+  const HighsInt cut_limit =
+      (!atRoot && cutDepthStep() > 0)
+          ? std::max(HighsInt{1}, base_cut_limit - node_depth / cutDepthStep())
+          : base_cut_limit;
 
   // Process most-violated pairs first.
   // At the root node (atRoot above -- root_eval_active_, NOT num_nodes == 0)
@@ -1640,6 +1817,8 @@ void HighsComplementarityCuts::separateLpSolution(
       atRoot ? effective_limit
              : std::min(n_violated, candidateMult() * effective_limit);
 
+  if (cdepth.enabled && !atRoot && !mip.submip)
+    ++cdepth.calls[cutDepthBucket(node_depth)];
   if (cstat.enabled && !atRoot) {
     if (mip.submip) {
       ++cstat.sub_calls;
@@ -2034,6 +2213,70 @@ void HighsComplementarityCuts::separateLpSolution(
               [](const Candidate& a, const Candidate& b) {
                 return a.score > b.score;
               });
+    // Add-time efficacy floor (see the FloorStat block at the top of this
+    // file).  Drops the tail of the sorted candidate list before the budget
+    // and parallelism filters see it, so a weak cut is not merely
+    // out-prioritised but never added at all.
+    size_t n_pass = candidates.size();
+    const bool floor_here =
+        nodeCutMinScore() != 0 && node_depth > nodeCutMinScoreDepth();
+    if (!floor_here) {
+      // no filtering at this node
+    } else if (nodeCutMinScore() == 2) {
+      // Per-round relative floor: drop everything below f * (best score in
+      // this round).  candidates[0] always clears it, so a round never goes
+      // empty; there is no cross-round state, hence nothing to ratchet.
+      const double minScore = nodeCutMinScoreF0() * candidates[0].score;
+      size_t k = 0;
+      while (k < candidates.size() && candidates[k].score >= minScore) ++k;
+      n_pass = std::max(k, size_t{1});
+      if (fstat.enabled && !mip.submip) {
+        ++fstat.rounds;
+        fstat.cand += (long)candidates.size();
+        fstat.passed += (long)n_pass;
+        if (n_pass == candidates.size()) ++fstat.tightened;
+      }
+      if (n_pass < candidates.size()) candidates.resize(n_pass);
+    } else if (nodeCutMinScore() == 1) {
+      if (node_min_score_factor_ < 0.0)
+        node_min_score_factor_ = nodeCutMinScoreF0();
+      node_best_score_ = std::max(node_best_score_, candidates[0].score);
+      const double minScore = node_min_score_factor_ * node_best_score_;
+      size_t k = 0;
+      while (k < candidates.size() && candidates[k].score >= minScore) ++k;
+      // HighsCutPool uses n/20; at node scale n is at most
+      // candidateMult()*cut_limit (10 by default), so n/20 is 0 and the
+      // relax branch below would be inert.  HBS_CUT_MINSCORE_LOW exposes
+      // the divisor so the starvation guard can be made to bite.
+      static const size_t low_div = [] {
+        const char* p = std::getenv("HBS_CUT_MINSCORE_LOW");
+        return p ? (size_t)std::max(1, std::atoi(p)) : (size_t)20;
+      }();
+      const size_t lowerThreshold = candidates.size() / low_div;
+      const size_t upperThreshold = candidates.size() - 1;
+      bool relaxed = false, tightened = false;
+      if (k <= lowerThreshold) {
+        // Never starve a round below half its candidates; re-derive the
+        // factor from the candidate that ends up at the boundary.
+        k = std::max(candidates.size() / 2, size_t{1});
+        node_min_score_factor_ =
+            candidates[k - 1].score / std::max(node_best_score_, 1e-30);
+        relaxed = true;
+      } else if (k > upperThreshold) {
+        node_min_score_factor_ =
+            candidates[upperThreshold].score / std::max(node_best_score_, 1e-30);
+        tightened = true;
+      }
+      n_pass = k;
+      if (fstat.enabled && !mip.submip) {
+        ++fstat.rounds;
+        fstat.cand += (long)candidates.size();
+        fstat.passed += (long)n_pass;
+        if (relaxed) ++fstat.relaxed;
+        if (tightened) ++fstat.tightened;
+      }
+      if (n_pass < candidates.size()) candidates.resize(n_pass);
+    }
     // Accepted cuts are kept SPARSE; one reusable dense scatter of the
     // CANDIDATE serves every parallelism dot product.  Each dot sums the
     // same nonzero products in the same ascending-index order as the old
@@ -2086,4 +2329,7 @@ void HighsComplementarityCuts::separateLpSolution(
     else
       cstat.accepted += added;
   }
+  if (cdepth.enabled && !atRoot && !mip.submip)
+    cdepth.cuts[cutDepthBucket(node_depth)] +=
+        (long)(cutsAdded - cstat_added_before);
 }

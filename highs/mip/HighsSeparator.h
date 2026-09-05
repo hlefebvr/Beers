@@ -37,8 +37,19 @@ class HighsSeparator {
   HighsInt numCalls;
   int clockIndex;
   std::string name_;
+  // Search depth of the node whose LP is currently being separated.  Points
+  // at the owning HighsSeparation's member, which refreshes it once per
+  // HighsSeparation::separate() call from HighsSearch::getCurrentDepth().
+  // Null (and 0) for the root separation object, which never enters the
+  // tree.  Separators are per-worker, so no cross-thread sharing.
+  const HighsInt* node_depth_ptr_ = nullptr;
 
  public:
+  void setNodeDepthPtr(const HighsInt* p) { node_depth_ptr_ = p; }
+  HighsInt nodeDepth() const {
+    return node_depth_ptr_ ? *node_depth_ptr_ : HighsInt{0};
+  }
+
   HighsSeparator(const HighsMipSolver& mipsolver, const std::string& name);
 
   virtual void separateLpSolution(HighsLpRelaxation& lpRelaxation,

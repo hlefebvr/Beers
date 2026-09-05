@@ -10,6 +10,7 @@
 #include "mip/HighsSeparation.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cassert>
 #include <queue>
 
@@ -26,6 +27,55 @@
 #include "mip/HighsComplementarityCuts.h"
 #include "mip/HighsSdProjectedCuts.h"
 #include "mip/HighsSdCapBoundCuts.h"
+
+// TEMPORARY INSTRUMENTATION (HBS_DEPTHSTAT=1): where in the tree do node
+// separation rounds happen, and where do they actually lift the node LP
+// bound?  Bucketed by log2(depth).  Counts main-solve node rounds only.
+namespace {
+int depthBucket(HighsInt d) {
+  if (d <= 0) return 0;
+  int b = 1;
+  while ((HighsInt{1} << b) <= d && b < 12) ++b;
+  return b;  // 1 -> depth 1, 2 -> 2..3, 3 -> 4..7, ...
+}
+const char* const kDepthBucketName[13] = {
+    "0",      "1",       "2-3",     "4-7",     "8-15",    "16-31", "32-63",
+    "64-127", "128-255", "256-511", "512-1k",  "1k-2k",   "2k+"};
+struct DepthStat {
+  const bool enabled = std::getenv("HBS_DEPTHSTAT") != nullptr;
+  std::atomic<long> rounds[13];
+  std::atomic<long> improving[13];
+  std::atomic<long> maxdepth{0};
+  DepthStat() {
+    for (int i = 0; i < 13; ++i) {
+      rounds[i].store(0);
+      improving[i].store(0);
+    }
+  }
+  ~DepthStat() {
+    if (!enabled) return;
+    long tr = 0, ti = 0;
+    for (int i = 0; i < 13; ++i) {
+      tr += rounds[i].load();
+      ti += improving[i].load();
+    }
+    std::fprintf(stderr,
+                 "[depthstat-round] node sepa rounds %ld, bound-improving %ld "
+                 "(%.1f%%), maxdepth %ld\n",
+                 tr, ti, tr ? 100.0 * ti / tr : 0.0, maxdepth.load());
+    for (int i = 0; i < 13; ++i) {
+      const long r = rounds[i].load();
+      if (!r) continue;
+      std::fprintf(stderr,
+                   "[depthstat-round]   d=%-8s rounds %8ld (%5.1f%%) improving "
+                   "%8ld (%5.1f%%)\n",
+                   kDepthBucketName[i], r, 100.0 * r / std::max(1L, tr),
+                   improving[i].load(), 100.0 * improving[i].load() / r);
+    }
+  }
+};
+DepthStat dstat;
+}  // namespace
 
 HighsSeparation::HighsSeparation(HighsMipWorker& mipworker)
     : mipworker_(mipworker) {
@@ -72,6 +122,10 @@ HighsSeparation::HighsSeparation(HighsMipWorker& mipworker)
   // HBS_SD_CAPBOUND_LAZY.
   if (!mipsolver.model_->bilevel_.sd_capbound.links.empty())
     separators.emplace_back(new HighsSdCapBoundCuts(mipsolver, mipworker));
+
+  // Publish the node-depth slot to every separator (see HighsSeparator).
+  for (const std::unique_ptr<HighsSeparator>& sep : separators)
+    sep->setNodeDepthPtr(&cur_node_depth_);
 }
 
 void HighsSeparation::flushCutStats() {
@@ -193,6 +247,15 @@ HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
     const bool improved =
         forceImproved || (lp->scaledOptimal(lp->getStatus()) &&
                           lp->getObjective() - cutuse_obj_before > tol);
+    if (dstat.enabled && !lp->getMipSolver().submip) {
+      const int b = depthBucket(cur_node_depth_);
+      ++dstat.rounds[b];
+      if (improved) ++dstat.improving[b];
+      long m = dstat.maxdepth.load();
+      while (cur_node_depth_ > m &&
+             !dstat.maxdepth.compare_exchange_weak(m, cur_node_depth_)) {
+      }
+    }
     const HighsInt r = ++mipdata.cutuse_rounds_;
     if (improved) ++mipdata.cutuse_improving_;
     if (mipdata.cutuse_phase_.load(std::memory_order_relaxed) == 0 &&
@@ -289,6 +352,15 @@ HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
 void HighsSeparation::separate(HighsDomain& propdomain) {
   HighsLpRelaxation::Status status = lp->getStatus();
   const HighsMipSolver& mipsolver = lp->getMipSolver();
+
+  // Refresh the depth slot the separators read (HighsSeparator::nodeDepth).
+  // getCurrentDepth() = nodestack.size() + depthoffset, i.e. the depth of
+  // the node whose LP we are about to separate; it is a pure function of
+  // the search path, so it is deterministic.
+  cur_node_depth_ =
+      (mipworker_.search_ptr_ && mipworker_.search_ptr_->hasNode())
+          ? mipworker_.search_ptr_->getCurrentDepth()
+          : HighsInt{0};
 
   // Determine whether to run separation:
   //  (a) standard MIP case: fractional integer variables exist, OR

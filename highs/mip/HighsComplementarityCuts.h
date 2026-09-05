@@ -66,6 +66,19 @@ class HighsComplementarityCuts : public HighsSeparator {
   std::vector<double> bi_row_s_, bi_row_l_;
   std::vector<double> cut_coeff_, row_inv_t_;
 
+  // Add-time efficacy floor for NODE cuts (HBS_CUT_MINSCORE=1).  Node cuts
+  // bypass HighsCutPool (they are node-locally derived), and with it the
+  // pool's relative, self-calibrating strength filter -- the node path used
+  // to accept anything merely violated (viol > feastol).  These two members
+  // are the direct analogue of HighsCutPool's bestObservedScore /
+  // minScoreFactor: minScore = factor * best-ever-seen score, with the same
+  // ratcheting that keeps between n/20 and n candidates per round.  Scope is
+  // per separator object = per HighsMipWorker, exactly as for the pool
+  // (which is also per worker), so no synchronisation is needed and the
+  // sequence is deterministic within a worker.
+  double node_best_score_ = 0.0;
+  double node_min_score_factor_ = -1.0;  // <0: not yet initialised from env
+
   // Per-call context shared by the extracted phases of separateLpSolution,
   // and one built cut variant; both defined in the .cpp.
   struct SepCtx;
