@@ -470,7 +470,7 @@ static CutDepthStat cdepth;
 static int nodeCutMinScore() {
   static const int v = [] {
     const char* p = std::getenv("HBS_CUT_MINSCORE");
-    return p ? std::atoi(p) : 0;
+    return p ? std::atoi(p) : 2;
   }();
   return v;
 }
@@ -483,7 +483,7 @@ static int nodeCutMinScore() {
 static HighsInt nodeCutMinScoreDepth() {
   static const HighsInt v = [] {
     const char* p = std::getenv("HBS_CUT_MINSCORE_DEPTH");
-    return p ? (HighsInt)std::atoi(p) : (HighsInt)0;
+    return p ? (HighsInt)std::atoi(p) : (HighsInt)8;
   }();
   return v;
 }
@@ -491,7 +491,7 @@ static HighsInt nodeCutMinScoreDepth() {
 static double nodeCutMinScoreF0() {
   static const double v = [] {
     const char* p = std::getenv("HBS_CUT_MINSCORE_F0");
-    return p ? std::atof(p) : 0.9;
+    return p ? std::atof(p) : 0.5;
   }();
   return v;
 }
