@@ -464,6 +464,59 @@ Diagnostics: `HBS_WRITE_SOL=<file>` dumps the KKT-space solution;
 `HIGHS_COMPL_CUT_CHECK_SOL=<file>` makes the separator evaluate every
 generated cut at that reference point (presolve off) and report violations.
 
+#### Measured effect of root cuts (2026-09-06, 161 instances x 3 arms)
+
+The `mip_complementarity_root_cuts` option description used to assert that
+root cuts "do not improve the dual bound on typical LP-LP bilevel
+instances".  That is false as a general statement and has been removed from
+the option text; the family-specific measurement belongs here instead.
+
+Root dual bound moves under `--cut-mode both` (read from `Root relaxation:`
+vs `Root cut separation:` in the logs; every cut in all 483 logs was a
+complementarity cut, so no other separator is involved):
+
+| family | n | bound moved |
+|---|---|---|
+| general30 | 26 | 25 |
+| general20 | 19 | 18 |
+| OR | 17 | 2 |
+| interKP | 37 | 1 |
+| 2AP05 / plusBCPIns / enigma | 31 | 0 |
+
+48 of 124 move; median relative improvement 26%, max 3.6x.  `lotsize_0_100`
+is the extreme case: 83 rounds / 230 cut rows take the root LP from
+4,005,420 to 4,866,750 in 0.45 s -- 99.6% of the gap to the optimum
+4,870,215 -- and the tree goes 227,683 nodes / timeout (`-C none`) ->
+1,579 nodes / 3.2 s (`-C node`) -> **69 nodes / 1.0 s** (`-C root`).
+
+Why the default is nonetheless `off`, in aggregate (sgm wall, shift 1 s,
+relative to `--cut-mode node`): `both` 1.084, `root` 1.031.  Two costs
+dominate.  Enabling root cuts flips `hasViolatedComplementarityPairs()`
+(`HighsMipSolverData.cpp`), which opens the root loop for up to
+`2*sqrt(#pairs)` rounds and raises the stall limit 3 -> 25; median rounds go
+1 -> 17.  And `--cut-mode both` seeds the node-cut cascade on families whose
+bound does not move (plusBCPIns_8_7_9 node cuts 326 -> 2,883 at flat tree).
+
+Two attribution traps recorded so they are not repeated:
+
+* plusBCPIns appears to gain ~2x from root cuts, but a `-C none` arm shows
+  `root ~= none` there -- the gain is **node-cut removal**, not root cuts.
+  Only general20/general30/lotsize beat `none` on both nodes and time.
+* The add-time efficacy floor does not apply at the root: the scoring,
+  floor and parallelism selection block is guarded by `if (!atRoot ...)`,
+  and root candidates go straight to `cutpool.addCut` under a fixed cap of
+  100.  Root-cut pool survival is 9.5%.
+
+Open lead: general20 + general30 + lotsize is exactly the set where the
+`[cutuse]` detector already latches node cuts off as bound-neutral churn,
+so root cuts are the natural *replacement* there rather than an addition
+(`-C root` is 0.758x on general30, 0.912x on general20, 0.31x on lotsize).
+A gate that enables root cuts when the first two root rounds actually move
+`lower_bound`, and disables node cuts when they do, is the shape that would
+capture this without paying interKP's 1.23x or OR's 1.26x -- OR loses
+115% more nodes when node cuts are removed, so the two halves of such a
+gate must fire independently.  Not built or measured.
+
 ---
 
 ## References

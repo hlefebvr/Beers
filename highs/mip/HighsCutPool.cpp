@@ -167,6 +167,7 @@ void HighsCutPool::lpCutRemoved(HighsInt cut, bool thread_safe) {
 // aging-out path in performAging.
 void HighsCutPool::deleteCutNow(HighsInt cut) {
   assert(ages_[cut] >= 0);
+  noteCutDeleted(cut);
   const bool isPropagated = matrix_.columnsLinked(cut);
   if (isPropagated) {
     propRows.erase(std::make_pair(ages_[cut], cut));
@@ -248,6 +249,7 @@ void HighsCutPool::performAging() {
     ages_[i] += 1;
 
     if (ages_[i] > agelim) {
+      noteCutDeleted(i);
       for (HighsDomain::CutpoolPropagation* propagationdomain :
            propagationDomains)
         propagationdomain->cutDeleted(i);
@@ -331,6 +333,10 @@ void HighsCutPool::separate(const std::vector<double>& sol,
       if (thread_safe) continue;
       ++ages_[i];
       if (ages_[i] >= agelim) {
+        // Third deletion path (slack aging during selection) -- in practice
+        // the one that retires most cuts, so the family counter must see it
+        // too, not just performAging and retraction.
+        noteCutDeleted(i);
         uint64_t h = compute_cut_hash(&ARindex[start], &ARvalue[start],
                                       maxabscoef_[i], end - start);
 
@@ -711,6 +717,7 @@ HighsInt HighsCutPool::addCut(const HighsMipSolver& mipsolver, HighsInt* Rindex,
   // arbitrary future cut immortal.
   if (rowindex < (HighsInt)retracted_.size()) retracted_[rowindex] = 0;
   if (rowindex < (HighsInt)protected_.size()) protected_[rowindex] = 0;
+  if (rowindex < (HighsInt)family_.size()) family_[rowindex] = 0;
   ages_[rowindex] = std::max(HighsInt{0}, agelim_ - 5);
   ++ageDistribution[ages_[rowindex]];
   rowintegral[rowindex] = integral;

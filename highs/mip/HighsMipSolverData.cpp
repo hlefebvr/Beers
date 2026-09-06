@@ -6760,11 +6760,25 @@ void HighsMipSolverData::queryExternalSolution(
     // whole reduction stack, so the per-node publishing stays off unless
     // requested.
     callback->data_out.mip_solution.clear();
+    callback->data_out.mip_solution_alt.clear();
     const std::vector<double>* publish_src = nullptr;
+    const std::vector<double>* publish_alt_src = nullptr;
     if (external_solution_query_origin ==
             kExternalMipSolutionQueryOriginEvaluateRootNode4 &&
         rootlpsol.size() == static_cast<size_t>(mipsolver.numCol())) {
       publish_src = &rootlpsol;
+      // Second root point (HBS_SD_DUAL_SEED, default on): the PLAIN
+      // presolved-LP optimum the SD vacuity gate already solved, in the
+      // same column space.  Weaker bound -- the appended SD rows are
+      // exactly what lifts it -- but a vertex those dense rows have NOT
+      // displaced, and vertex (not bound) is what the root heuristics
+      // warm-start from.  Published alongside, never instead of,
+      // `rootlpsol`; the bilevel callback runs its seed-dependent
+      // producers from both and keeps the better OBJECTIVE.
+      publish_alt_src =
+          sd_plain_rootlpsol.size() == static_cast<size_t>(mipsolver.numCol())
+              ? &sd_plain_rootlpsol
+              : nullptr;
     } else if (external_solution_query_origin ==
                kExternalMipSolutionQueryOriginDive) {
       // node cadence already applied by possiblyQueryExternalSolutionAtNode
@@ -6779,6 +6793,25 @@ void HighsMipSolverData::queryExternalSolution(
       publish_solution.value_valid = true;
       postSolveStack.undoPrimal(*mipsolver.options_mip_, publish_solution);
       callback->data_out.mip_solution = std::move(publish_solution.col_value);
+    }
+    if (publish_alt_src && !callback->data_out.mip_solution.empty()) {
+      HighsSolution alt_solution;
+      alt_solution.col_value = *publish_alt_src;
+      alt_solution.value_valid = true;
+      postSolveStack.undoPrimal(*mipsolver.options_mip_, alt_solution);
+      // Only publish a point that actually DIFFERS: an identical vector
+      // would buy a duplicate heuristic pass and nothing else.  Compared
+      // in the published (original) space at the MIP feasibility
+      // tolerance, against the primary point only, so the test is
+      // deterministic.
+      const double tol = mipsolver.options_mip_->mip_feasibility_tolerance;
+      bool differs = alt_solution.col_value.size() !=
+                     callback->data_out.mip_solution.size();
+      for (size_t i = 0; !differs && i < alt_solution.col_value.size(); ++i)
+        differs = std::fabs(alt_solution.col_value[i] -
+                            callback->data_out.mip_solution[i]) > tol;
+      if (differs)
+        callback->data_out.mip_solution_alt = std::move(alt_solution.col_value);
     }
     callback->clearHighsCallbackInput();
     // Let the callback ask for the real verdict on a candidate while it can

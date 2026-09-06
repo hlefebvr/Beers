@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cassert>
+#include <cstdlib>
 #include <numeric>
 #include <queue>
 
@@ -59,6 +60,15 @@ static HighsCDouble computeDelta(double val, double oldbound, double newbound,
            val;
   }
 }
+
+// A/B switch for the INFINITY-REMOVAL MARK (see updateActivityLbChange):
+// HBS_FBBT_INFMARK=0 restores the pre-fix delta-sign guard, so both arms live
+// in ONE binary and an A/B cannot be confounded by binary layout.  Read once
+// at static-init time -- these guards are the hottest lines in propagation.
+static const bool kFbbtInfMark = [] {
+  const char* p = std::getenv("HBS_FBBT_INFMARK");
+  return p ? std::atoi(p) != 0 : true;
+}();
 
 static inline double boundRange(double upper_bound, double lower_bound,
                                 double tolerance, HighsVarType var_type) {
@@ -1552,6 +1562,27 @@ void HighsDomain::updateActivityLbChange(HighsInt col, double oldbound,
 
   for (HighsInt i = start; i != end; ++i) {
     if (mip->a_matrix_.value_[i] > 0) {
+      // INFINITY-REMOVAL MARK.  computeDelta expresses a bound move off
+      // +-inf as `newbound * val`, i.e. RELATIVE TO THE FINITE PART only: the
+      // activity genuinely improved from an infinite contribution to a finite
+      // one, but a delta cannot express that and routinely comes out 0 or with
+      // the "relaxing" sign.  The delta-sign guard below then takes its
+      // `continue` and skips markPropagate on exactly the event that ENABLES
+      // propagateRowUpper/Lower -- both require ninf <= 1, so dropping an
+      // infinite contributor is precisely when a previously un-propagatable
+      // row becomes propagatable.  Removing an infinity is ALWAYS a tightening
+      // (min activity rises off -inf / max activity falls off +inf), so
+      // snapshot the counter and let the guard see it.
+      //
+      // Marking a row is a SCHEDULING hint only: propagateRow* re-derives
+      // every bound from the exact current activities, so this widens WHEN a
+      // row is examined, never WHAT may be deduced.
+      //
+      // Found on mushroom-best, whose KKT stationarity chain runs through the
+      // free equality-row duals: without this, forcing even all 8466 dual
+      // literals produced zero deductions.  (docs: reported in the
+      // mushroom-best FBBT investigation, 2026-09-03.)
+      const HighsInt ninf_before_a = activitymininf_[mip->a_matrix_.index_[i]];
       HighsCDouble deltamin =
           computeDelta(mip->a_matrix_.value_[i], oldbound, newbound, -kHighsInf,
                        activitymininf_[mip->a_matrix_.index_[i]]);
@@ -1577,7 +1608,9 @@ void HighsDomain::updateActivityLbChange(HighsInt col, double oldbound,
           mip->row_upper_[mip->a_matrix_.index_[i]] == kHighsInf)
         updateRedundantRows(mip->a_matrix_.index_[i]);
 
-      if (deltamin <= 0) {
+      if (deltamin <= 0 &&
+          (!kFbbtInfMark ||
+           activitymininf_[mip->a_matrix_.index_[i]] >= ninf_before_a)) {
         updateThresholdLbChange(col, newbound, mip->a_matrix_.value_[i],
                                 capacityThreshold_[mip->a_matrix_.index_[i]]);
         continue;
@@ -1601,6 +1634,8 @@ void HighsDomain::updateActivityLbChange(HighsInt col, double oldbound,
           mip->row_upper_[mip->a_matrix_.index_[i]] != kHighsInf)
         markPropagate(mip->a_matrix_.index_[i]);
     } else {
+      // Infinity-removal mark: see updateActivityLbChange's first branch.
+      const HighsInt ninf_before_b = activitymaxinf_[mip->a_matrix_.index_[i]];
       HighsCDouble deltamax =
           computeDelta(mip->a_matrix_.value_[i], oldbound, newbound, -kHighsInf,
                        activitymaxinf_[mip->a_matrix_.index_[i]]);
@@ -1626,7 +1661,9 @@ void HighsDomain::updateActivityLbChange(HighsInt col, double oldbound,
           mip->row_upper_[mip->a_matrix_.index_[i]] != kHighsInf)
         updateRedundantRows(mip->a_matrix_.index_[i]);
 
-      if (deltamax >= 0) {
+      if (deltamax >= 0 &&
+          (!kFbbtInfMark ||
+           activitymaxinf_[mip->a_matrix_.index_[i]] >= ninf_before_b)) {
         updateThresholdLbChange(col, newbound, mip->a_matrix_.value_[i],
                                 capacityThreshold_[mip->a_matrix_.index_[i]]);
         continue;
@@ -1719,6 +1756,8 @@ void HighsDomain::updateActivityUbChange(HighsInt col, double oldbound,
 
   for (HighsInt i = start; i != end; ++i) {
     if (mip->a_matrix_.value_[i] > 0) {
+      // Infinity-removal mark: see updateActivityLbChange's first branch.
+      const HighsInt ninf_before_c = activitymaxinf_[mip->a_matrix_.index_[i]];
       HighsCDouble deltamax =
           computeDelta(mip->a_matrix_.value_[i], oldbound, newbound, kHighsInf,
                        activitymaxinf_[mip->a_matrix_.index_[i]]);
@@ -1744,7 +1783,9 @@ void HighsDomain::updateActivityUbChange(HighsInt col, double oldbound,
           mip->row_upper_[mip->a_matrix_.index_[i]] != kHighsInf)
         updateRedundantRows(mip->a_matrix_.index_[i]);
 
-      if (deltamax >= 0) {
+      if (deltamax >= 0 &&
+          (!kFbbtInfMark ||
+           activitymaxinf_[mip->a_matrix_.index_[i]] >= ninf_before_c)) {
         updateThresholdUbChange(col, newbound, mip->a_matrix_.value_[i],
                                 capacityThreshold_[mip->a_matrix_.index_[i]]);
         continue;
@@ -1771,6 +1812,8 @@ void HighsDomain::updateActivityUbChange(HighsInt col, double oldbound,
         // propagateinds_.push_back(mip->a_matrix_.index_[i]);
       }
     } else {
+      // Infinity-removal mark: see updateActivityLbChange's first branch.
+      const HighsInt ninf_before_d = activitymininf_[mip->a_matrix_.index_[i]];
       HighsCDouble deltamin =
           computeDelta(mip->a_matrix_.value_[i], oldbound, newbound, kHighsInf,
                        activitymininf_[mip->a_matrix_.index_[i]]);
@@ -1796,7 +1839,9 @@ void HighsDomain::updateActivityUbChange(HighsInt col, double oldbound,
           mip->row_upper_[mip->a_matrix_.index_[i]] == kHighsInf)
         updateRedundantRows(mip->a_matrix_.index_[i]);
 
-      if (deltamin <= 0) {
+      if (deltamin <= 0 &&
+          (!kFbbtInfMark ||
+           activitymininf_[mip->a_matrix_.index_[i]] >= ninf_before_d)) {
         updateThresholdUbChange(col, newbound, mip->a_matrix_.value_[i],
                                 capacityThreshold_[mip->a_matrix_.index_[i]]);
         continue;
