@@ -1315,9 +1315,10 @@ class HighsOptions : public HighsOptionsStruct {
     record_bool = new OptionRecordBool(
         "mip_complementarity_root_cuts",
         "Whether to also generate complementarity intersection cuts at the root "
-        "node. Disabled by default because root cuts do not improve the dual "
-        "bound on typical LP-LP bilevel instances (the upper-level objective "
-        "does not directly penalise complementarity violations).",
+        "node. Root cuts enter the global cut pool, so unlike node cuts they "
+        "are subject to its efficacy selection and aging, and enabling them "
+        "opens a multi-round root separation loop. Disabled by default: the "
+        "loop costs more than the bound it buys on most instances.",
         advanced, &mip_complementarity_root_cuts, false);
     records.push_back(record_bool);
 
