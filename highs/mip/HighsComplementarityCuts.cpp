@@ -519,14 +519,32 @@ static FloorStat fstat;
 struct GlobalizeStats {
   std::atomic<long> attempts{0}, pooled{0}, margin_dead{0}, build_dead{0},
       score_dead{0}, bpc{0};
+  // Why a violated pair produced NO bound-product cut (same env gate).  The
+  // family is emitted only where BOTH pair sides carry a finite globally
+  // valid bound, so "which filter ate them" is the first question whenever a
+  // family reports zero of them.
+  std::atomic<long> bpc_pass_blocked{0},  // whole pass skipped: pool too full
+      bpc_pass_run{0}, bpc_seen{0},       // violated pairs offered to the pass
+      bpc_no_lub{0},                      // lambda side has no finite ub
+      bpc_no_sub{0},                      // s side residual ub is infinite
+      bpc_not_viol{0},                    // finite both sides, but not cut off
+      bpc_throttled{0},                   // same bound level as last emission
+      bpc_dynamism{0};                    // rejected by the dynamism screen
   const bool enabled = std::getenv("HIGHS_COMPL_GLOBAL_STATS") != nullptr;
   ~GlobalizeStats() {
-    if (enabled && (attempts.load() || bpc.load()))
+    if (enabled && (attempts.load() || bpc.load() || bpc_seen.load()))
       std::fprintf(stderr,
                    "[compl-globalize] attempts %ld pooled %ld margin-dead %ld "
-                   "build-dead %ld score-dead %ld bpc %ld\n",
+                   "build-dead %ld score-dead %ld bpc %ld\n"
+                   "[compl-bpc] pass run %ld blocked(pool-full) %ld | pairs "
+                   "seen %ld -> no-lambda-ub %ld no-s-ub %ld not-violated %ld "
+                   "throttled %ld dynamism %ld emitted %ld\n",
                    attempts.load(), pooled.load(), margin_dead.load(),
-                   build_dead.load(), score_dead.load(), bpc.load());
+                   build_dead.load(), score_dead.load(), bpc.load(),
+                   bpc_pass_run.load(), bpc_pass_blocked.load(),
+                   bpc_seen.load(), bpc_no_lub.load(), bpc_no_sub.load(),
+                   bpc_not_viol.load(), bpc_throttled.load(),
+                   bpc_dynamism.load(), bpc.load());
   }
 };
 static GlobalizeStats gstats;
@@ -691,12 +709,22 @@ double HighsComplementarityCuts::rowResidualUpperBound(const SepCtx& ctx,
 void HighsComplementarityCuts::addGlobalCutToPool(SepCtx& ctx,
                                                   std::vector<HighsInt>& inds,
                                                   std::vector<double>& vals,
-                                                  double rhs) {
-  ctx.cutpool.addCut(ctx.mip, inds.data(), vals.data(),
-                     static_cast<HighsInt>(inds.size()), rhs,
-                     HighsCutSense::kGe,
-                     /*integral=*/false, /*propagate=*/false,
-                     /*extractCliques=*/false);
+                                                  double rhs, bool is_bpc) {
+  const HighsInt row = ctx.cutpool.addCut(
+      ctx.mip, inds.data(), vals.data(), static_cast<HighsInt>(inds.size()),
+      rhs, HighsCutSense::kGe,
+      /*integral=*/false, /*propagate=*/false,
+      /*extractCliques=*/false);
+  // addCut returns -1 for a duplicate it rejected; only accepted cuts move
+  // the pool delta that getNumCutsFound() reports, so only those are counted.
+  if (row >= 0) {
+    if (is_bpc) {
+      ++bpc_pooled_;
+      ctx.cutpool.setCutFamilyBpc(row);
+    } else {
+      ++ic_global_;
+    }
+  }
   ++gstats.pooled;
 }
 
@@ -707,7 +735,8 @@ void HighsComplementarityCuts::addGlobalCutToPool(SepCtx& ctx,
 void HighsComplementarityCuts::poolGlobalCut(SepCtx& ctx,
                                              std::vector<HighsInt> inds,
                                              std::vector<double> vals,
-                                             double rhs, HighsCutSense sense) {
+                                             double rhs, HighsCutSense sense,
+                                             bool is_bpc) {
   if (sense == HighsCutSense::kLe) {
     for (double& v : vals) v = -v;
     rhs = -rhs;
@@ -717,9 +746,10 @@ void HighsComplementarityCuts::poolGlobalCut(SepCtx& ctx,
       gbuf_inds_.push_back(std::move(inds));
       gbuf_vals_.push_back(std::move(vals));
       gbuf_rhs_.push_back(rhs);
+      gbuf_is_bpc_.push_back(is_bpc ? uint8_t{1} : uint8_t{0});
       break;
     case 1:  // active
-      addGlobalCutToPool(ctx, inds, vals, rhs);
+      addGlobalCutToPool(ctx, inds, vals, rhs, is_bpc);
       break;
     default:  // 2 = disabled
       break;
@@ -732,13 +762,16 @@ void HighsComplementarityCuts::drainGlobalBuffer(bool pool, SepCtx& ctx) {
   if (gbuf_inds_.empty()) return;
   if (pool)
     for (size_t i = 0; i < gbuf_inds_.size(); ++i)
-      addGlobalCutToPool(ctx, gbuf_inds_[i], gbuf_vals_[i], gbuf_rhs_[i]);
+      addGlobalCutToPool(ctx, gbuf_inds_[i], gbuf_vals_[i], gbuf_rhs_[i],
+                         gbuf_is_bpc_[i] != 0);
   gbuf_inds_.clear();
   gbuf_vals_.clear();
   gbuf_rhs_.clear();
+  gbuf_is_bpc_.clear();
   gbuf_inds_.shrink_to_fit();
   gbuf_vals_.shrink_to_fit();
   gbuf_rhs_.shrink_to_fit();
+  gbuf_is_bpc_.shrink_to_fit();
 }
 
 // Regime decision on the AGGREGATE cross-worker sample (HighsMipSolverData).
@@ -772,6 +805,23 @@ void HighsComplementarityCuts::decideGlobalizePhase(SepCtx& ctx) {
   }
 }
 
+// Per-family split of this separator's output.  The base class' cut count is
+// a pool+local-row delta and therefore SUMS the two families this separator
+// emits; they have different validity scope (node-local vs globally valid),
+// different delivery (LP row vs pool) and different controls (the bound-
+// product pass runs over the full violated list, before the candidate limit,
+// so no cut limit / candidate multiplier / add-time efficacy floor applies to
+// it).  Reported as sub-lines of the family total; the entries are DELIVERY
+// STAGES, so they are not meant to sum to it.
+std::vector<std::pair<std::string, int64_t>>
+HighsComplementarityCuts::cutBreakdown() const {
+  return {{"intersection (node-local rows)", ic_node_local_},
+          {"intersection (root, pooled)", ic_root_pooled_},
+          {"intersection (global companion, pooled)", ic_global_},
+          {"bound-product (emitted)", bpc_emitted_},
+          {"bound-product (pooled)", bpc_pooled_}};
+}
+
 // --- Bound-product cuts --------------------------------------------
 // For a pair whose BOTH sides carry finite, globally valid upper bounds,
 // s * l = 0 implies the linear cut  s/s_ub + l/l_ub <= 1  (each disjunct
@@ -790,13 +840,23 @@ void HighsComplementarityCuts::emitBoundProductCuts(SepCtx& ctx) {
   const HighsDomain& gdom = ctx.gdom;
   const double feastol = ctx.feastol;
   const HighsInt numCol = ctx.numCol;
+  if (gstats.enabled && bpcEnabled()) {
+    if (cutpool.getNumAvailableCuts() > mip.options_mip_->mip_pool_soft_limit)
+      ++gstats.bpc_pass_blocked;
+    else
+      ++gstats.bpc_pass_run;
+  }
   if (bpcEnabled() &&
       cutpool.getNumAvailableCuts() <= mip.options_mip_->mip_pool_soft_limit) {
     std::vector<HighsInt> bpc_inds;
     std::vector<double> bpc_vals;
     for (const ViolatedPair& vp : ctx.violated) {
+      if (gstats.enabled) ++gstats.bpc_seen;
       const double l_ub = gdom.col_upper_[vp.col_l];
-      if (l_ub >= kHighsInf || l_ub <= feastol) continue;
+      if (l_ub >= kHighsInf || l_ub <= feastol) {
+        if (gstats.enabled) ++gstats.bpc_no_lub;
+        continue;
+      }
       // Column pairs: globally valid upper bound on the RESIDUAL from the
       // global domain (s_sign < 0 means residual = bound_val - x, bounded
       // by bound_val - global col_lower).
@@ -810,14 +870,22 @@ void HighsComplementarityCuts::emitBoundProductCuts(SepCtx& ctx) {
               : (gdom.col_lower_[vp.id_s] <= -kHighsInf
                      ? kHighsInf
                      : vp.s_bound_val - gdom.col_lower_[vp.id_s]);
-      if (s_ub >= kHighsInf || s_ub <= feastol) continue;
+      if (s_ub >= kHighsInf || s_ub <= feastol) {
+        if (gstats.enabled) ++gstats.bpc_no_sub;
+        continue;
+      }
       // Violation at the current LP point.
-      if (vp.s_val / s_ub + vp.l_val / l_ub <= 1.0 + feastol) continue;
+      if (vp.s_val / s_ub + vp.l_val / l_ub <= 1.0 + feastol) {
+        if (gstats.enabled) ++gstats.bpc_not_viol;
+        continue;
+      }
       // Emit once per bound level.
       auto& last = bpc_last_[{vp.s_is_row, vp.id_s, vp.col_l}];
       if (last.first != 0.0 && s_ub > 0.99 * last.first &&
-          l_ub > 0.99 * last.second)
+          l_ub > 0.99 * last.second) {
+        if (gstats.enabled) ++gstats.bpc_throttled;
         continue;
+      }
 
       bpc_inds.clear();
       bpc_vals.clear();
@@ -864,7 +932,10 @@ void HighsComplementarityCuts::emitBoundProductCuts(SepCtx& ctx) {
         minc = std::min(minc, a);
       }
       numerics_ok = maxc > 0.0 && maxc <= minc * maxDynamism();
-      if (!numerics_ok) continue;
+      if (!numerics_ok) {
+        if (gstats.enabled) ++gstats.bpc_dynamism;
+        continue;
+      }
 
       // Same reference-point validity check the intersection cuts get
       // (HIGHS_COMPL_CUT_CHECK_SOL): BPC cuts are pooled globally, so an
@@ -914,14 +985,21 @@ void HighsComplementarityCuts::emitBoundProductCuts(SepCtx& ctx) {
       // there is no regime signal and the cut is pooled directly (explicit
       // override).  Either way the cut is the a'x <= rhs form derived above.
       if (globalizeNodeCuts() == 0) {
-        cutpool.addCut(mip, bpc_inds.data(), bpc_vals.data(),
-                       static_cast<HighsInt>(bpc_inds.size()), bpc_rhs,
-                       HighsCutSense::kLe,
-                       /*integral=*/false, /*propagate=*/false,
-                       /*extractCliques=*/false);
+        const HighsInt brow =
+            cutpool.addCut(mip, bpc_inds.data(), bpc_vals.data(),
+                           static_cast<HighsInt>(bpc_inds.size()), bpc_rhs,
+                           HighsCutSense::kLe,
+                           /*integral=*/false, /*propagate=*/false,
+                           /*extractCliques=*/false);
+        if (brow >= 0) {
+          ++bpc_pooled_;
+          cutpool.setCutFamilyBpc(brow);
+        }
       } else {
-        poolGlobalCut(ctx, bpc_inds, bpc_vals, bpc_rhs, HighsCutSense::kLe);
+        poolGlobalCut(ctx, bpc_inds, bpc_vals, bpc_rhs, HighsCutSense::kLe,
+                      /*is_bpc=*/true);
       }
+      ++bpc_emitted_;
       ++gstats.bpc;
     }
   }
@@ -2078,7 +2156,8 @@ void HighsComplementarityCuts::separateLpSolution(
     // Mode 1 pools every built global variant immediately; mode 2 defers to
     // the node-cut selection below and pools only accepted candidates.
     if (have_gcut && globalizeNodeCuts() == 1)
-      poolGlobalCut(ctx, gcut.inds, gcut.vals, gcut.rhs, HighsCutSense::kGe);
+      poolGlobalCut(ctx, gcut.inds, gcut.vals, gcut.rhs, HighsCutSense::kGe,
+                    /*is_bpc=*/false);
 
     // Tilt configurations.  The α (s̄-side) tilt is applied per the far-bound
     // guard.  The β (λ̄-side) tilt always sacrifices tiltLambdaFraction of
@@ -2167,11 +2246,12 @@ void HighsComplementarityCuts::separateLpSolution(
       // selection among the stored cuts.
       cut_inds = win.inds;
       cut_vals = win.vals;
-      cutpool.addCut(mip, cut_inds.data(), cut_vals.data(),
-                     static_cast<HighsInt>(cut_inds.size()), win.rhs,
-                     HighsCutSense::kGe,
-                     /*integral=*/false, /*propagate=*/false,
-                     /*extractCliques=*/false);
+      if (cutpool.addCut(mip, cut_inds.data(), cut_vals.data(),
+                         static_cast<HighsInt>(cut_inds.size()), win.rhs,
+                         HighsCutSense::kGe,
+                         /*integral=*/false, /*propagate=*/false,
+                         /*extractCliques=*/false) >= 0)
+        ++ic_root_pooled_;
       ++cutsAdded;
     } else {
       // Keep as a candidate; scoring and selection happen after the loop.
@@ -2313,10 +2393,11 @@ void HighsComplementarityCuts::separateLpSolution(
                                static_cast<HighsInt>(cand.inds.size()),
                                cand.rhs, HighsCutSense::kGe);
       ++cutsAdded;
+      ++ic_node_local_;
       // Accepted candidate: pool its globally valid variant (mode 2).
       if (!cand.ginds.empty())
         poolGlobalCut(ctx, cand.ginds, cand.gvals, cand.grhs,
-                      HighsCutSense::kGe);
+                      HighsCutSense::kGe, /*is_bpc=*/false);
       accepted_inds.push_back(cand.inds);
       accepted_vals.push_back(cand.vals);
       accepted_norms.push_back(cand.norm);

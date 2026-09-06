@@ -2248,7 +2248,37 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
                    "                    %lld %s (%lld calls)\n",
                    (long long)e.second.first, name.c_str(),
                    (long long)e.second.second);
+      // Sub-family split for separators that mix cut families (see
+      // HighsSeparator::cutBreakdown).  The family total above is a
+      // pool+local-row delta over the whole separator, so on its own it
+      // conflates families with different validity scope, delivery and
+      // controls -- the complementarity separator's Balas intersection cuts
+      // and its bound-product cuts.  Sub-lines are delivery stages and do
+      // NOT sum to the total; all-zero rows are skipped.
+      auto sub = mipdata_->sepa_cut_breakdown.find(e.first);
+      if (sub != mipdata_->sepa_cut_breakdown.end())
+        for (const auto& s : sub->second) {
+          if (s.second == 0) continue;
+          highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+                       "                      %lld %s\n", (long long)s.second,
+                       s.first.c_str());
+        }
     }
+    // Pool-side fate of the bound-product cuts: unlike the node-local
+    // intersection cuts they go to the pool from globally valid bounds, so
+    // they are subject to the pool's efficacy selection and aging.  Summed
+    // over every pool (worker-local pools included).
+    int64_t bpc_in = 0, bpc_out = 0;
+    for (const HighsCutPool& p : mipdata_->cutpools) {
+      bpc_in += p.getBpcPoolAdded();
+      bpc_out += p.getBpcPoolDeleted();
+    }
+    if (bpc_in)
+      highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+                   "                      %lld bound-product still in pool "
+                   "(%lld accepted, %lld aged out)\n",
+                   (long long)(bpc_in - bpc_out), (long long)bpc_in,
+                   (long long)bpc_out);
   }
 }
 

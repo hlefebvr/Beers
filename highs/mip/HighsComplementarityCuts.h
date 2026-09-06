@@ -26,6 +26,7 @@
 
 #include <cstdint>
 #include <map>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -43,6 +44,28 @@ class HighsComplementarityCuts : public HighsSeparator {
   std::vector<std::vector<HighsInt>> gbuf_inds_;
   std::vector<std::vector<double>> gbuf_vals_;
   std::vector<double> gbuf_rhs_;
+  // Family tag for the buffered cuts: the buffer carries BOTH bound-product
+  // cuts and the globally valid companions of intersection cuts, and the
+  // split counters below must not merge them when the buffer drains.
+  std::vector<uint8_t> gbuf_is_bpc_;
+
+  // --- Cut-family split (see HighsSeparator::cutBreakdown) --------------
+  // getNumCutsFound() is a pool+local-row delta over the whole separator, so
+  // it sums two families with different validity scope, different delivery
+  // and different controls.  These count the actual sinks:
+  //   ic_root_pooled_  intersection cuts accepted by the pool at the root
+  //   ic_node_local_   intersection cuts added as node-local LP rows
+  //   ic_global_       globally valid companions of node intersection cuts
+  //                    that were accepted by the pool
+  //   bpc_emitted_     bound-product cuts that passed every filter and were
+  //                    handed to a sink (the pre-buffer count)
+  //   bpc_pooled_      ... that the pool actually accepted (the buffer may
+  //                    discard them, and the pool rejects duplicates)
+  int64_t ic_root_pooled_ = 0;
+  int64_t ic_node_local_ = 0;
+  int64_t ic_global_ = 0;
+  int64_t bpc_emitted_ = 0;
+  int64_t bpc_pooled_ = 0;
   // Bound-product cuts s/s_ub + l/l_ub <= 1 (see .cpp): the (s_ub, l_ub)
   // last emitted per pair, keyed by (is_row, id, col_l); a pair is re-emitted
   // only when one of its bounds improved meaningfully since.  col_l is part
@@ -92,9 +115,10 @@ class HighsComplementarityCuts : public HighsSeparator {
   // the probing-window buffer drain, and the regime decision (see the
   // class-head comment and the .cpp file header).
   void addGlobalCutToPool(SepCtx& ctx, std::vector<HighsInt>& inds,
-                          std::vector<double>& vals, double rhs);
+                          std::vector<double>& vals, double rhs, bool is_bpc);
   void poolGlobalCut(SepCtx& ctx, std::vector<HighsInt> inds,
-                     std::vector<double> vals, double rhs, HighsCutSense sense);
+                     std::vector<double> vals, double rhs, HighsCutSense sense,
+                     bool is_bpc);
   void drainGlobalBuffer(bool pool, SepCtx& ctx);
   void decideGlobalizePhase(SepCtx& ctx);
   // The bound-product-cut emission pass over the violated-pair list.
@@ -110,6 +134,17 @@ class HighsComplementarityCuts : public HighsSeparator {
                           HighsLpAggregator& lpAggregator,
                           HighsTransformedLp& transLp,
                           HighsCutPool& cutpool) override;
+
+  std::vector<std::pair<std::string, int64_t>> cutBreakdown() const override;
+
+  void resetStats() override {
+    HighsSeparator::resetStats();
+    ic_root_pooled_ = 0;
+    ic_node_local_ = 0;
+    ic_global_ = 0;
+    bpc_emitted_ = 0;
+    bpc_pooled_ = 0;
+  }
 
   HighsComplementarityCuts(const HighsMipSolver& mipsolver)
       : HighsSeparator(mipsolver, "Separation: Complementarity") {}

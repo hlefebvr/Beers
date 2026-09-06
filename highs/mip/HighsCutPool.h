@@ -80,6 +80,19 @@ class HighsCutPool {
   // matching on rhs alone mis-fires on coincidentally equal rhs (0.0 is
   // common).
   std::vector<uint32_t> slot_generation_;
+  // Diagnostic family tag (0 = unclassified, 1 = bound-product cut), set by
+  // the separator right after a successful addCut.  Read only by the two
+  // counters below, so a stale tag can never change a solve; like the
+  // retraction/protection marks it is slot-local and addCut clears it when
+  // the matrix reuses a freed slot.  Together the counters answer "how many
+  // bound-product cuts did the pool accept, and how many survived aging".
+  std::vector<uint8_t> family_;
+  int64_t bpc_pool_added_ = 0;
+  int64_t bpc_pool_deleted_ = 0;
+  void noteCutDeleted(HighsInt cut) {
+    if (cut >= 0 && cut < (HighsInt)family_.size() && family_[cut] == 1)
+      ++bpc_pool_deleted_;
+  }
   void deleteCutNow(HighsInt cut);  // shared by aging-out and retraction
 
   HighsInt agelim_;
@@ -160,6 +173,17 @@ class HighsCutPool {
     return cut >= 0 && cut < (HighsInt)retracted_.size() &&
            retracted_[cut] != 0;
   }
+
+  // Diagnostic only (see family_): tag a just-added cut as a bound-product
+  // cut so the solving report can say how many of them survived aging.
+  void setCutFamilyBpc(HighsInt cut) {
+    if (cut < 0) return;
+    if (cut >= (HighsInt)family_.size()) family_.resize(cut + 1, 0);
+    family_[cut] = 1;
+    ++bpc_pool_added_;
+  }
+  int64_t getBpcPoolAdded() const { return bpc_pool_added_; }
+  int64_t getBpcPoolDeleted() const { return bpc_pool_deleted_; }
 
   // Bound-carrying cuts exempt from every aging path (LP performAging /
   // removeObsoleteRows, pool performAging, separate's slack aging), and

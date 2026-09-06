@@ -89,6 +89,11 @@ struct HighsMipSolverData {
   // the workers deque.
   std::mutex sepa_cut_totals_mutex;
   std::map<std::string, std::pair<int64_t, int64_t>> sepa_cut_totals;
+  // Per-separator sub-family breakdown (separator name -> sub-family name ->
+  // count), filled from HighsSeparator::cutBreakdown() by the same flush.
+  // Sub-families do NOT sum to the family total: they report distinct
+  // delivery stages (emitted vs pooled) of the families a separator mixes.
+  std::map<std::string, std::map<std::string, int64_t>> sepa_cut_breakdown;
   std::deque<HighsMipWorker> workers;
   bool parallel_lock;
   // Sticky per-worker subtree tree-search mode (HBS_TREE_SUBTREE). When on, each

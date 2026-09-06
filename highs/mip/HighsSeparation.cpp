@@ -139,6 +139,10 @@ void HighsSeparation::flushCutStats() {
     auto& total = mipdata->sepa_cut_totals[sep->getName()];
     total.first += sep->getNumCutsFound();
     total.second += sep->getNumCalls();
+    // Sub-family split, for separators that mix cut families (see
+    // HighsSeparator::cutBreakdown).
+    for (const auto& sub : sep->cutBreakdown())
+      mipdata->sepa_cut_breakdown[sep->getName()][sub.first] += sub.second;
     sep->resetStats();
   }
 }
