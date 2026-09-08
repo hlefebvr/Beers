@@ -21,9 +21,9 @@
  * model, so presolve is untouched and the separator self-gates -- on
  * instances where the inequality is slack nothing is added.
  *
- * Validity class: bounds from the global domain (root / separation on
- * mipdata.domain) give globally/optimality-valid cuts, pooled; node-local
- * bounds give local cuts.
+ * Validity class: the separator runs at the ROOT only, so its bounds always
+ * come from the global domain (separation on mipdata.domain) and every cut
+ * it emits is globally/optimality-valid and pooled.
  */
 
 #ifndef MIP_HIGHS_SD_PROJECTED_CUTS_H_

@@ -152,9 +152,12 @@ node) and the default was root-only pooling with the pool re-selecting/aging.
 Node separation was then found to be wanted: with fixed root bounds the cut
 is not re-violated at children, but as redcost fixing tightens u and node
 domains tighten x, the re-derived (stronger) cut can cut the node point.
-Current default: node separation ON, HIGHS_SD_PROJ_NODE=0 restricts to root;
-the provisional-strike and dry-out mechanisms are what keep the churn
-regimes in check.
+Current state: the separator is ROOT-ONLY again, and HIGHS_SD_PROJ_NODE is
+gone.  A node re-derivation is only valid in its subtree, and its only
+delivery -- HighsLpRelaxation's node-local cut rows -- was removed (measured
+free: 351 = 351 solved on 434 instances, 0 objective disagreements).  Node
+separation was thin anyway: 9 node cuts on one of four probed -X instances.
+The provisional-strike and dry-out mechanisms still guard the root cuts.
 
 ## Dry-out limit (from HighsSdProjectedCuts.cpp, dryout_limit)
 

@@ -102,7 +102,6 @@ class HighsSearch {
     double compl_sibling_branching_point;
     uint8_t skipDepthCount;
     uint8_t opensubtrees;
-    HighsInt localCutStart;
 
     NodeData(double parentlb = -kHighsInf, double parentestimate = -kHighsInf,
              std::shared_ptr<const HighsBasis> parentBasis = nullptr,
@@ -119,8 +118,7 @@ class HighsSearch {
           compl_sibling_col(-1),
           compl_sibling_branching_point(0.0),
           skipDepthCount(0),
-          opensubtrees(2),
-          localCutStart(0) {}
+          opensubtrees(2) {}
   };
 
   enum ReliableFlags {

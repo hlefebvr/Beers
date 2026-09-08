@@ -157,8 +157,7 @@ void HighsMipSolver::reportRunBanner() {
             << " presolve=" << ev("HBS_PRESOLVE", "on") << "\n";
   if (!orig_model_->bilevel_.sd_template.links.empty() &&
       !orig_model_->bilevel_.sd_template.aggregate_root)
-    std::cout << "[config] sd node=" << ev("HIGHS_SD_PROJ_NODE", "1")
-              << " dryout=" << ev("HIGHS_SD_DRYOUT", "12")
+    std::cout << "[config] sd dryout=" << ev("HIGHS_SD_DRYOUT", "12")
               << " refine=" << ev("HIGHS_SD_REFINE", "1")
               << " k=" << ev("HIGHS_SD_REFINE_K", "32")
               << " refine-budget-ms=" << ev("HIGHS_SD_REFINE_BUDGET_MS", "1000")

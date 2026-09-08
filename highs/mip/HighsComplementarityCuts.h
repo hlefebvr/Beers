@@ -50,11 +50,9 @@ class HighsComplementarityCuts : public HighsSeparator {
   std::vector<uint8_t> gbuf_is_bpc_;
 
   // --- Cut-family split (see HighsSeparator::cutBreakdown) --------------
-  // getNumCutsFound() is a pool+local-row delta over the whole separator, so
-  // it sums two families with different validity scope, different delivery
-  // and different controls.  These count the actual sinks:
+  // getNumCutsFound() is a pool delta over the whole separator, so it sums
+  // two families with different controls.  These count the actual sinks:
   //   ic_root_pooled_  intersection cuts accepted by the pool at the root
-  //   ic_node_local_   intersection cuts added as node-local LP rows
   //   ic_global_       globally valid companions of node intersection cuts
   //                    that were accepted by the pool
   //   bpc_emitted_     bound-product cuts that passed every filter and were
@@ -62,7 +60,6 @@ class HighsComplementarityCuts : public HighsSeparator {
   //   bpc_pooled_      ... that the pool actually accepted (the buffer may
   //                    discard them, and the pool rejects duplicates)
   int64_t ic_root_pooled_ = 0;
-  int64_t ic_node_local_ = 0;
   int64_t ic_global_ = 0;
   int64_t bpc_emitted_ = 0;
   int64_t bpc_pooled_ = 0;
@@ -90,7 +87,7 @@ class HighsComplementarityCuts : public HighsSeparator {
   std::vector<double> cut_coeff_, row_inv_t_;
 
   // Add-time efficacy floor for NODE cuts (HBS_CUT_MINSCORE=1).  Node cuts
-  // bypass HighsCutPool (they are node-locally derived), and with it the
+  // are selected before HighsCutPool sees anything, so they never pass the
   // pool's relative, self-calibrating strength filter -- the node path used
   // to accept anything merely violated (viol > feastol).  These two members
   // are the direct analogue of HighsCutPool's bestObservedScore /
@@ -140,7 +137,6 @@ class HighsComplementarityCuts : public HighsSeparator {
   void resetStats() override {
     HighsSeparator::resetStats();
     ic_root_pooled_ = 0;
-    ic_node_local_ = 0;
     ic_global_ = 0;
     bpc_emitted_ = 0;
     bpc_pooled_ = 0;

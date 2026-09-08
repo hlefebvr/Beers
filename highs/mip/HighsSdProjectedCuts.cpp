@@ -36,13 +36,11 @@ static double sdProjCutMaxDynamism() {
   return v;
 }
 
-// Diagnostic (HIGHS_SD_PROJ_STATS=1): how often the separator fired, how
-// many cuts it added, and how many were at the root vs nodes -- tells
-// churn (many node cuts) from a stable set (few, mostly root).  Atomic:
-// separation runs in MIP workers under parallel tree search.
+// Diagnostic (HIGHS_SD_PROJ_STATS=1): how often the separator fired and how
+// many cuts it added.  Atomic: separation runs in MIP workers under parallel
+// tree search.
 struct SdProjStats {
-  std::atomic<long> calls{0}, root_cuts{0}, node_cuts{0}, satisfied{0},
-      invalid{0};
+  std::atomic<long> calls{0}, root_cuts{0}, satisfied{0}, invalid{0};
   std::atomic<long> refine_lps{0}, refine_wins{0}, retracted{0};
   std::atomic<long> refine_latched{0};
   // Largest number of consecutive dry (win-less) refine LPs that immediately
@@ -58,11 +56,11 @@ struct SdProjStats {
   ~SdProjStats() {
     if (enabled && calls.load())
       std::fprintf(stderr,
-                   "[sd-proj] calls %ld root-cuts %ld node-cuts %ld "
+                   "[sd-proj] calls %ld root-cuts %ld "
                    "already-satisfied %ld invalid %ld refine-lps %ld "
                    "refine-wins %ld retracted %ld refine-latched %ld "
                    "max-lps-to-win %ld submip-calls %ld submip-cuts %ld\n",
-                   calls.load(), root_cuts.load(), node_cuts.load(),
+                   calls.load(), root_cuts.load(),
                    satisfied.load(), invalid.load(), refine_lps.load(),
                    refine_wins.load(), retracted.load(),
                    refine_latched.load(), max_lps_to_win.load(),
@@ -299,16 +297,13 @@ bool HighsSdProjectedCuts::provisionalVerdictPhase(SepCtx& ctx) {
 bool HighsSdProjectedCuts::admissionPhase(SepCtx& ctx) {
   const HighsMipSolver& mip = ctx.mip;
   const bool atRoot = ctx.atRoot;
-  // Node separation, default ON (HIGHS_SD_PROJ_NODE=0 restricts to root):
-  // as redcost fixing tightens u and node domains tighten x, the re-derived
-  // (stronger) cut can cut the node point; the provisional strikes and the
-  // dry-out below keep the churn regimes in check.
-  // (default history: docs/sd_lazy_modes.md)
-  static const bool node_ok = [] {
-    const char* p = std::getenv("HIGHS_SD_PROJ_NODE");
-    return !p || std::atoi(p) != 0;
-  }();
-  if (!atRoot && !node_ok) return false;
+  // ROOT ONLY.  A cut re-derived at a node is valid in that subtree only,
+  // and the only delivery for a subtree-valid row was HighsLpRelaxation's
+  // node-local cut mechanism, which no longer exists.  Non-root calls
+  // therefore separate nothing (the provisional verdict in the phase before
+  // this one still runs at nodes -- that is where pending root cuts that
+  // outlived the root loop are judged).
+  if (!atRoot) return false;
   if (atRoot &&
       ctx.cutpool.getNumAvailableCuts() >
           mip.options_mip_->mip_pool_soft_limit)
@@ -626,9 +621,9 @@ bool HighsSdProjectedCuts::separateChannel(SepCtx& ctx, const int channel) {
     // NODE, re-solve min lambda_k with the node's lambda boxes imposed on
     // the dual block.  The boxes are the evals' merged u boxes (ORIGINAL
     // lambda space, node-local since the McCormick box source is the node
-    // LP).  The result is subtree-valid only: it feeds THIS cut (added via
-    // addLocalCut) and is never persisted, so it re-fires per call --
-    // strictly budgeted by refine_k and opt-in.
+    // LP).  The result is subtree-valid only, so it fed a node-local cut
+    // row; with the separator now root-only (see admissionPhase) this
+    // branch is unreachable and kept only as the refiner plumbing it uses.
     static const bool local_obbt = [] {
       const char* p = std::getenv("HIGHS_SD_LOCAL_OBBT");
       return p && std::atoi(p) != 0;
@@ -942,7 +937,10 @@ bool HighsSdProjectedCuts::separateChannel(SepCtx& ctx, const int channel) {
     }
   }
 
-  if (atRoot) {
+  // Root only (see admissionPhase): every cut this separator emits is
+  // globally valid and goes to the pool.
+  assert(atRoot);
+  {
     const HighsInt cut_idx =
         cutpool.addCut(mip, inds.data(), vals.data(),
                        static_cast<HighsInt>(inds.size()), rhs,
@@ -960,15 +958,6 @@ bool HighsSdProjectedCuts::separateChannel(SepCtx& ctx, const int channel) {
       mip.mipdata_->sd_pending_obj_ = lpRelaxation.getObjective();
     }
     ++sdstats.root_cuts;
-    if (mip.submip) ++sdstats.submip_cuts;
-    ++mip.mipdata_->sd_cuts_since_gain_;
-  } else {
-    // (inds, vals, rhs) is the a'v <= rhs form derived above -- the same
-    // form handed to the pool at the root.
-    lpRelaxation.addLocalCut(inds.data(), vals.data(),
-                             static_cast<HighsInt>(inds.size()), rhs,
-                             HighsCutSense::kLe);
-    ++sdstats.node_cuts;
     if (mip.submip) ++sdstats.submip_cuts;
     ++mip.mipdata_->sd_cuts_since_gain_;
   }
@@ -1043,14 +1032,10 @@ void HighsSdProjectedCuts::separateLpSolution(
 
   const HighsDomain& dom = mip.mipdata_->getDomain();
   if ((HighsInt)dom.col_lower_.size() < numCol) return;
-  // McCormick box source.  Root cuts go to the GLOBAL pool, so they must
-  // use the global domain box.  Node cuts are added via addLocalCut (valid
-  // only in the subtree), so they may -- and should -- use the NODE LP's
-  // column bounds: branching and local propagation shrink the boxes far
-  // below the global ones (a lambda_i fixed to 0 zeroes its term exactly),
-  // which is what makes a re-derived node cut stronger than the pooled
-  // root cuts.  The node LP carries the local bound changes (the search
-  // domain flushes into it), so its col bounds ARE the local box.
+  // McCormick box source.  Cuts go to the GLOBAL pool, so they must use the
+  // global domain box.  (The separator is root-only, so use_local below is
+  // always false; the node-box branch that made a re-derived subtree cut
+  // stronger died with the node-local row it was delivered on.)
   const HighsLp& node_lp = lp.getLp();
   const bool use_local =
       !atRoot && (HighsInt)node_lp.col_lower_.size() >= numCol;
@@ -1060,9 +1045,8 @@ void HighsSdProjectedCuts::separateLpSolution(
 
 #ifdef HIGHS_DEBUGSOL
   // Does the NODE (its column bounds and every model-row bound on the path)
-  // still contain the debug reference point?  Only then is a node-local cut
-  // excluding the reference a validity bug rather than a legitimate
-  // subtree-only inequality.
+  // still contain the debug reference point?  (Kept for the DEBUGSOL report
+  // below; the separator is root-only, so cuts are globally valid.)
   if (mip.mipdata_->debugSolution.debugSolActive) {
     const auto& dsol = mip.mipdata_->debugSolution.debugSolution;
     if ((HighsInt)dsol.size() >= numCol) {

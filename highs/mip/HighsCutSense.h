@@ -11,11 +11,10 @@
 /// The sense in which a separator derived a cut, i.e. how the (inds, vals,
 /// rhs) triple it hands to a cut sink is to be read.
 ///
-/// WHY this is spelled out rather than left to convention: the two sinks that
-/// accept a derived cut store it in OPPOSITE internal forms --
-/// HighsCutPool::addCut keeps a'x <= rhs, HighsLpRelaxation::addLocalCut
-/// installs an LP row a'x >= rhs.  Separators routinely feed both from one
-/// derived triple, and a triple handed to the wrong sink unchanged installs
+/// WHY this is spelled out rather than left to convention: sinks store a
+/// derived cut in their own internal form (HighsCutPool::addCut keeps
+/// a'x <= rhs, an LP row is installed as a'x >= rhs), separators routinely
+/// derive in the other one, and a triple handed to a sink unchanged installs
 /// the NEGATION of the inequality that was proved.  Such a row is not caught
 /// by any cut check: it is satisfied at the point it was separated at, so it
 /// never looks violated -- it silently forbids the opposite half-space for a

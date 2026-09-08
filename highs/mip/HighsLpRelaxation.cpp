@@ -104,13 +104,6 @@ void HighsLpRelaxation::LpRow::get(const HighsMipSolver& mipsolver,
     case kModel:
       mipsolver.mipdata_->getRow(index, len, inds, vals);
       break;
-    case kLocal:
-      // kLocal rows are handled by the callers (HighsLpRelaxation::getRow)
-      // before dispatching here; their data lives in localCut{Inds,Vals}_.
-      assert(false);
-      len = 0;
-      inds = nullptr;
-      vals = nullptr;
   };
 }
 
@@ -122,8 +115,6 @@ HighsInt HighsLpRelaxation::LpRow::getRowLen(
     case kModel:
       return mipsolver.mipdata_->ARstart_[index + 1] -
              mipsolver.mipdata_->ARstart_[index];
-    case kLocal:
-      break;  // handled by callers; falls through to the assert below
   };
 
   assert(false);
@@ -137,8 +128,6 @@ bool HighsLpRelaxation::LpRow::isIntegral(
       return mipsolver.mipdata_->cutpools[cutpoolindex].cutIsIntegral(index);
     case kModel:
       return (mipsolver.mipdata_->rowintegral[index] != 0);
-    case kLocal:
-      break;  // handled by callers; falls through to the assert below
   };
 
   assert(false);
@@ -152,8 +141,6 @@ double HighsLpRelaxation::LpRow::getMaxAbsVal(
       return mipsolver.mipdata_->cutpools[cutpoolindex].getMaxAbsCutCoef(index);
     case kModel:
       return mipsolver.mipdata_->maxAbsRowCoef[index];
-    case kLocal:
-      break;  // handled by callers; falls through to the assert below
   };
 
   assert(false);
@@ -172,8 +159,6 @@ double HighsLpRelaxation::slackLower(HighsInt row,
       if (rowlower != -kHighsInf) return rowlower;
       return globaldom.getMinActivity(lprows[row].index);
     }
-    case LpRow::kLocal:
-      return lpsolver.getLp().row_lower_[row];
   };
 
   assert(false);
@@ -189,8 +174,6 @@ double HighsLpRelaxation::slackUpper(HighsInt row,
     case LpRow::kModel:
       if (rowupper != kHighsInf) return rowupper;
       return globaldom.getMaxActivity(lprows[row].index);
-    case LpRow::kLocal:
-      return rowupper;
   };
 
   assert(false);
@@ -276,8 +259,6 @@ HighsLpRelaxation::HighsLpRelaxation(const HighsMipSolver& mipsolver)
 HighsLpRelaxation::HighsLpRelaxation(const HighsLpRelaxation& other)
     : mipsolver(other.mipsolver),
       lprows(other.lprows),
-      localCutInds_(other.localCutInds_),
-      localCutVals_(other.localCutVals_),
       fractionalints(other.fractionalints),
       objective(other.objective),
       basischeckpoint(other.basischeckpoint),
@@ -310,7 +291,6 @@ void HighsLpRelaxation::loadModel() {
                                : mipsolver.mipdata_->getDomain().col_upper_;
   lpmodel.offset_ = 0;
   lprows.clear();
-  num_local_cut_rows_ = 0;
   lprows.reserve(lpmodel.num_row_);
   for (HighsInt i = 0; i != lpmodel.num_row_; ++i)
     lprows.push_back(LpRow::model(i));
@@ -629,7 +609,6 @@ void HighsLpRelaxation::removeObsoleteRows(bool notifyPool) {
 
   HighsInt ndelcuts = 0;
   for (HighsInt i = nummodelrows; i != nlprows; ++i) {
-    if (lprows[i].origin == LpRow::Origin::kLocal) continue;
     assert(lprows[i].origin == LpRow::Origin::kCutPool);
     // Protected bound carriers survive obsolete-row sweeps too (same
     // rationale as in performAging below).
@@ -672,58 +651,6 @@ HighsInt HighsLpRelaxation::removePoolCuts(
 
   removeCuts(ndelcuts, deletemask);
   return ndelcuts;
-}
-
-void HighsLpRelaxation::addLocalCut(const HighsInt* Rindex,
-                                    const double* Rvalue, HighsInt Rlen,
-                                    double rhs, HighsCutSense sense) {
-  // Normalize to the LP row form a'x >= rhs.  a'x <= rhs is the same
-  // inequality as (-a)'x >= -rhs; both the LP row and the stored coefficients
-  // are negated together, so getRow() keeps returning the row that is
-  // actually in the LP.
-  std::vector<double> negated;
-  if (sense == HighsCutSense::kLe) {
-    negated.assign(Rvalue, Rvalue + Rlen);
-    for (double& v : negated) v = -v;
-    Rvalue = negated.data();
-    rhs = -rhs;
-  }
-
-  status = Status::kNotSet;
-  currentbasisstored = false;
-  basischeckpoint.reset();
-  LpRow lrow = LpRow::local();
-  lrow.index = (HighsInt)localCutInds_.size();
-  lprows.push_back(lrow);
-  ++num_local_cut_rows_;
-  localCutInds_.emplace_back(Rindex, Rindex + Rlen);
-  localCutVals_.emplace_back(Rvalue, Rvalue + Rlen);
-  // Lower-bound constraint: ∑ coeff * x ≥ rhs.
-  bool ok =
-      lpsolver.addRow(rhs, kHighsInf, Rlen, Rindex, Rvalue) == HighsStatus::kOk;
-  assert(ok);
-  (void)ok;
-}
-
-void HighsLpRelaxation::removeLocalCutsAfter(HighsInt keepCount) {
-  HighsInt nlprows = (HighsInt)lprows.size();
-  HighsInt ndelcuts = 0;
-  HighsInt localIdx = 0;
-  std::vector<HighsInt> deletemask;
-  for (HighsInt i = 0; i < nlprows; ++i) {
-    if (lprows[i].origin != LpRow::Origin::kLocal) continue;
-    if (localIdx >= keepCount) {
-      if (ndelcuts == 0) deletemask.resize(nlprows);
-      ++ndelcuts;
-      deletemask[i] = 1;
-    }
-    ++localIdx;
-  }
-  if (ndelcuts > 0) {
-    localCutInds_.resize(keepCount);
-    localCutVals_.resize(keepCount);
-    removeCuts(ndelcuts, deletemask);
-  }
 }
 
 void HighsLpRelaxation::removeWorkerSpecificRows() {
@@ -775,10 +702,6 @@ void HighsLpRelaxation::removeCuts(HighsInt ndelcuts,
           break;
         }
     }
-    // keep the local-cut counter in step (mask still 1 = delete here)
-    for (HighsInt i = mipsolver.numRow(); i != nlprows; ++i)
-      if (deletemask[i] != 0 && lprows[i].origin == LpRow::Origin::kLocal)
-        --num_local_cut_rows_;
     lpsolver.deleteRows(deletemask.data());
     for (HighsInt i = mipsolver.numRow(); i != nlprows; ++i) {
       if (deletemask[i] >= 0) {
@@ -817,9 +740,6 @@ void HighsLpRelaxation::removeCuts() {
     }
   }
   lprows.resize(modelrows);
-  localCutInds_.clear();
-  localCutVals_.clear();
-  num_local_cut_rows_ = 0;
   assert(lpsolver.getLp().num_row_ ==
          (HighsInt)lpsolver.getLp().row_lower_.size());
 }
@@ -855,7 +775,6 @@ void HighsLpRelaxation::performAging(bool deleteRows) {
 
   HighsInt ndelcuts = 0;
   for (HighsInt i = nummodelrows; i != nlprows; ++i) {
-    if (lprows[i].origin == LpRow::Origin::kLocal) continue;
     assert(lprows[i].origin == LpRow::Origin::kCutPool);
     // Protected bound carriers (HighsCutPool::setProtected) never age out
     // of the LP: a slack stretch is expected -- the root SD aggregate
@@ -896,7 +815,6 @@ void HighsLpRelaxation::resetAges() {
   HighsInt nummodelrows = getNumModelRows();
 
   for (HighsInt i = nummodelrows; i != nlprows; ++i) {
-    if (lprows[i].origin == LpRow::Origin::kLocal) continue;
     assert(lprows[i].origin == LpRow::Origin::kCutPool);
     if (lpsolver.getBasis().row_status[i] != HighsBasisStatus::kBasic &&
         std::abs(lpsolver.getSolution().row_dual[i]) >
@@ -1103,13 +1021,6 @@ bool HighsLpRelaxation::computeDualProof(const HighsDomain& globaldomain,
   HighsCDouble upper = upperbound;
 
   for (HighsInt i = 0; i != lp.num_row_; ++i) {
-    // A local cut row (complementarity intersection cut added below the
-    // root) is only valid inside the subtree where it was separated.  A
-    // proof that aggregates it with nonzero dual weight is subtree-local,
-    // but the callers store proofs in the global conflict/cut pools, so
-    // refuse to build one.
-    if (row_dual[i] != 0.0 && lprows[i].origin == LpRow::Origin::kLocal)
-      return false;
     // @FlipRowDual row_dual[i] < 0 became row_dual[i] > 0
     if (row_dual[i] > 0) {
       if (lp.row_lower_[i] != -kHighsInf)
@@ -1244,13 +1155,6 @@ void HighsLpRelaxation::storeDualInfProof() {
     if (std::fabs(weight) * getMaxAbsRowVal(iRow) <=
         mipsolver.mipdata_->epsilon)
       continue;
-    // A Farkas certificate that uses a local cut row (only valid inside the
-    // subtree where the cut was separated) is subtree-local; it must not be
-    // stored as a global dual proof.
-    if (lprows[iRow].origin == LpRow::Origin::kLocal) {
-      hasdualproof = false;
-      return;
-    }
     if (weight > 0) {
       if (lp.row_upper_[iRow] == kHighsInf) continue;
       upper += weight * lp.row_upper_[iRow];
@@ -1435,7 +1339,6 @@ struct CouplingStatsAgg {
   int64_t total = 0;         // node LP solves counted
   int64_t with_coupling = 0; // solves with >=1 coupling cut row (k>=1)
   int64_t total_cut_rows = 0;
-  int64_t coupling_local = 0;  // coupling rows that are node-local cuts
   int64_t coupling_pool = 0;   // coupling rows that are global pool cuts
   std::map<int, int64_t> khist;  // k_present -> #solves
   int max_k = 0;
@@ -1446,7 +1349,6 @@ struct CouplingStatsAgg {
   int64_t with_coupling_active = 0;
   std::map<int, int64_t> khist_active;  // k_active -> #solves
   int max_k_active = 0;
-  int64_t coupling_active_local = 0;
   int64_t coupling_active_pool = 0;
   int64_t no_basis = 0;  // solves where basis was unavailable (k_active skipped)
   ~CouplingStatsAgg() {
@@ -1466,10 +1368,9 @@ struct CouplingStatsAgg {
                  "[coupling-stats]   k>=1: %lld (%.2f%%)\n",
                  (long long)with_coupling, p1);
     std::fprintf(stderr,
-                 "[coupling-stats]   coupling cut rows: local=%lld pool=%lld;"
+                 "[coupling-stats]   coupling cut rows: pool=%lld;"
                  " total cut rows scanned=%lld\n",
-                 (long long)coupling_local, (long long)coupling_pool,
-                 (long long)total_cut_rows);
+                 (long long)coupling_pool, (long long)total_cut_rows);
     std::fprintf(stderr, "[coupling-stats]   k_present histogram (k:count):");
     for (const auto& kv : khist)
       std::fprintf(stderr, " %d:%lld", kv.first, (long long)kv.second);
@@ -1485,9 +1386,7 @@ struct CouplingStatsAgg {
                  "[coupling-stats]   k_active>=1: %lld (%.2f%%)\n",
                  (long long)with_coupling_active, pa1);
     std::fprintf(stderr,
-                 "[coupling-stats]   active coupling rows: local=%lld"
-                 " pool=%lld\n",
-                 (long long)coupling_active_local,
+                 "[coupling-stats]   active coupling rows: pool=%lld\n",
                  (long long)coupling_active_pool);
     std::fprintf(stderr, "[coupling-stats]   k_active histogram (k:count):");
     for (const auto& kv : khist_active)
@@ -1558,19 +1457,13 @@ void HighsLpRelaxation::recordCouplingStats() const {
     }
     if (hasL && hasP) {
       ++k;
-      if (origin == LpRow::Origin::kLocal)
-        ++S.coupling_local;
-      else
-        ++S.coupling_pool;
+      ++S.coupling_pool;
       // Binding iff the row's slack is nonbasic at the vertex.
       const bool binding =
           have_basis && basis.row_status[r] != HighsBasisStatus::kBasic;
       if (binding) {
         ++k_active;
-        if (origin == LpRow::Origin::kLocal)
-          ++S.coupling_active_local;
-        else
-          ++S.coupling_active_pool;
+        ++S.coupling_active_pool;
       }
     }
   }

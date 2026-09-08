@@ -42,7 +42,6 @@ class HighsLpRelaxation {
     enum Origin {
       kModel,
       kCutPool,
-      kLocal,
     };
 
     Origin origin;
@@ -63,20 +62,12 @@ class HighsLpRelaxation {
       return LpRow{kCutPool, index, 0, cutpoolindex};
     }
     static LpRow model(HighsInt index) { return LpRow{kModel, index, 0, -1}; }
-    static LpRow local() { return LpRow{kLocal, -1, 0, -1}; }
   };
 
   const HighsMipSolver& mipsolver;
   Highs lpsolver;
 
   std::vector<LpRow> lprows;
-
-  // Data storage for locally-valid cuts (not kept in global pool).
-  // lprows[i].index for kLocal rows is the index into these vectors.
-  std::vector<std::vector<HighsInt>> localCutInds_;
-  std::vector<std::vector<double>> localCutVals_;
-  // number of kLocal rows currently in lprows (see numLocalCutRows)
-  HighsInt num_local_cut_rows_ = 0;
 
   std::vector<std::pair<HighsInt, double>> fractionalints;
   std::vector<double> dualproofvals;
@@ -223,14 +214,6 @@ class HighsLpRelaxation {
 
   void getRow(HighsInt row, HighsInt& len, const HighsInt*& inds,
               const double*& vals) const {
-    if (lprows[row].origin == LpRow::Origin::kLocal) {
-      const auto& iv = localCutInds_[lprows[row].index];
-      const auto& vv = localCutVals_[lprows[row].index];
-      len = (HighsInt)iv.size();
-      inds = iv.data();
-      vals = vv.data();
-      return;
-    }
     if (row < mipsolver.numRow())
       assert(lprows[row].origin == LpRow::Origin::kModel);
     else
@@ -240,30 +223,14 @@ class HighsLpRelaxation {
 
   bool isRowIntegral(HighsInt row) const {
     assert(row < (HighsInt)lprows.size());
-    if (lprows[row].origin == LpRow::Origin::kLocal) return false;
     return lprows[row].isIntegral(mipsolver);
   }
 
-  // Whether an LP row is a locally-valid cut (bounds not valid outside the
-  // current subtree).  Model rows and cut-pool rows are globally valid.
-  bool isRowLocalCut(HighsInt row) const {
-    assert(row < (HighsInt)lprows.size());
-    return lprows[row].origin == LpRow::Origin::kLocal;
-  }
-
   HighsInt getRowLen(HighsInt row) const {
-    if (lprows[row].origin == LpRow::Origin::kLocal)
-      return (HighsInt)localCutInds_[lprows[row].index].size();
     return lprows[row].getRowLen(mipsolver);
   }
 
   double getMaxAbsRowVal(HighsInt row) const {
-    if (lprows[row].origin == LpRow::Origin::kLocal) {
-      double mx = 0.0;
-      for (double v : localCutVals_[lprows[row].index])
-        mx = std::max(mx, std::abs(v));
-      return mx;
-    }
     return lprows[row].getMaxAbsVal(mipsolver);
   }
 
@@ -418,17 +385,6 @@ class HighsLpRelaxation {
   HighsInt numCols() const { return lpsolver.getNumCol(); }
 
   HighsInt numNonzeros() const { return lpsolver.getNumNz(); }
-
-  // Add a locally-valid cut derived as (Rindex, Rvalue, Rlen, rhs) read in
-  // `sense`.  The LP row is installed in the >= form, so a kLe caller's
-  // coefficients and rhs are negated here; the caller must not negate by
-  // hand.  `sense` is required -- see HighsCutSense.h for why.
-  void addLocalCut(const HighsInt* Rindex, const double* Rvalue, HighsInt Rlen,
-                   double rhs, HighsCutSense sense);
-  void removeLocalCutsAfter(HighsInt keepCount);
-  // O(1): maintained by addLocalCut/removeCuts/loadModel (called several
-  // times per node on every model, so no linear scan here)
-  HighsInt numLocalCutRows() const { return num_local_cut_rows_; }
 
   void addCuts(HighsCutSet& cutset);
 

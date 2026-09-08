@@ -34,7 +34,6 @@ void HighsSeparator::run(HighsLpRelaxation& lpRelaxation,
                          HighsTransformedLp& transLp, HighsCutPool& cutpool) {
   ++numCalls;
   HighsInt currNumCuts = cutpool.getNumCuts();
-  const HighsInt currNumLocalCutRows = lpRelaxation.numLocalCutRows();
 
   if (!lpRelaxation.getMipSolver().mipdata_->parallelLockActive())
     lpRelaxation.getMipSolver().profiling_->start(clockIndex);
@@ -42,8 +41,6 @@ void HighsSeparator::run(HighsLpRelaxation& lpRelaxation,
   if (!lpRelaxation.getMipSolver().mipdata_->parallelLockActive())
     lpRelaxation.getMipSolver().profiling_->stop(clockIndex);
 
-  // Count pool cuts AND local cuts (addLocalCut bypasses the pool, so the
-  // pool delta alone under-reports separators that emit node-local cuts).
+  // Every cut this separator delivers goes through the pool.
   numCutsFound += cutpool.getNumCuts() - currNumCuts;
-  numCutsFound += lpRelaxation.numLocalCutRows() - currNumLocalCutRows;
 }
