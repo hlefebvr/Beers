@@ -139,8 +139,16 @@ entry therefore leaves the other inside the "residual of the other variables"
 and yields an invalid tightening, which then feeds the dead-row / bound-release
 / lambda-pin certificates.
 
-### 1.12 OPEN · MEDIUM · mixing representative-valid and optimality-valid bounds
-`highs/bilevel/core/kkt_reformulation.hpp:1707-1723`
+### 1.12 MOOT 2026-09 · MEDIUM · mixing representative-valid and optimality-valid bounds
+was `highs/bilevel/core/kkt_reformulation.hpp:1707-1723`
+
+> The mixing site was inside the lazy SD path and `HBS_SD_CUT` itself was
+> deleted with it (branch `sd-cut-cleanup`), so nothing composes the two
+> validity classes any more. The underlying lesson is still worth keeping if a
+> future path registers several providers: `DualBoundProvider`s differ in
+> validity class (representative-valid = "SOME optimal dual satisfies this",
+> vs optimality-valid), and composing them across links needs a joint-witness
+> argument that `ll_presolve.hpp apply_dominated` stands down for.
 
 `HBS_SD_CUT=1` mins the reachability provider's `M` into `link_u_ub[li]`, which
 already holds the closed form. Both are representative-valid only ("SOME
