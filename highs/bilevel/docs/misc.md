@@ -198,10 +198,6 @@ exist to answer that.  If they stay zero across families, the carry is dead
 weight and the save/restore in loadModel should be deleted.
 # Staged from kkt_reformulation.hpp -> misc.md
 
-## Background prefetch: done-link re-enqueue churn (from kkt_reformulation.hpp, SdExprBoundRefiner::requestAsync)
-
-Fully-done links are pure queue churn (the worker would no-op through the done checks); measured 66k such re-enqueues on a 42-instance sweep -- hence the try_lock done-probe before enqueue.
-
 ## Bound-aware pair encoding vs the historic slack encoding (from kkt_reformulation.hpp, add_complementarity_pairs)
 
 On supportcase19_0_100 the direct bound-aware pair encoding is 714,549 columns AND 714,549 rows less than the historic slack encoding. The slack encoding was removed once bound pairs reached parity: restarts and cone-cut globalization sound, nonbasic members served by synthetic unit tableau rows.

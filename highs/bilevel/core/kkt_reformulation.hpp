@@ -136,10 +136,10 @@ namespace highs::bilevel
 
       ~KktReformulation()
       {
-        // The SD bound refiner's background worker solves on
-        // separation_model_/sep_dual_model_, which die with this object;
-        // stop it first (idempotent -- the refiner's own destructor also
-        // calls shutdown, but template shared_ptr copies may outlive us).
+        // The SD bound refiner solves on separation_model_/sep_dual_model_,
+        // which die with this object; retire it first (idempotent -- the
+        // refiner's own destructor also calls shutdown, but template
+        // shared_ptr copies may outlive us).
         if (sd_refiner_) sd_refiner_->shutdown();
         // (Node-heuristic activity is now reported in the solving report's
         // "Heuristics" section via print_heuristics_summary().)
@@ -1738,9 +1738,9 @@ namespace highs::bilevel
         std::shared_ptr<HighsLp::HighsSdBoundRefiner> refiner;
         if (!sweep && !box_static)
           {
-            // Retained as a member: the destructor must shut down the
-            // refiner's background worker before the side models it solves
-            // on die with this object.  The affine maps (nullptr unless the
+            // Retained as a member: the destructor must retire the refiner
+            // before the side models it solves on die with this object.
+            // The affine maps (nullptr unless the
             // sep model was presolved) let solveDir push its ORIGINAL-space
             // directions onto the reduced columns.
             sd_refiner_ = std::make_shared<SdExprBoundRefiner>(
@@ -3709,8 +3709,8 @@ namespace highs::bilevel
           }
         // Anything else (LOADED / INPROGRESS / OUT_OF_MEMORY) is a genuine
         // structural problem, not just an unresolved bound.  Throw rather
-        // than exit(1): destructors must run (the refiner worker thread
-        // joins in its destructor) and callers/harnesses get a status.
+        // than exit(1): destructors must run (the refiner retires itself in
+        // its destructor) and callers/harnesses get a status.
         throw ::highs::bilevel::util::DefaultException(
           "KKT_REFORMULATION::optimize_over",
           "Separation LP exited with status " + std::to_string(IntValue(st)));

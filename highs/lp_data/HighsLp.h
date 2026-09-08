@@ -248,27 +248,6 @@ class HighsLp {
     virtual double exprLb(HighsInt) const { return -kHighsInf; }
     virtual bool exprLbDone(HighsInt) const { return true; }
     virtual double refineExprLb(HighsInt) { return -kHighsInf; }
-    // Background prefetch (default no-op): request that link k's remaining
-    // not-done bound LPs be solved off the engine thread; results land in
-    // the same persistence arrays for a LATER call.  kind: 0 = row-channel
-    // corner chain, 1 = column-channel pair.
-    virtual void requestAsync(int /*kind*/, HighsInt /*k*/) {}
-    // Local OBBT: min lambda_k over the
-    // dual-feasibility block with the NODE's lambda boxes imposed
-    // (ORIGINAL lambda space, indexed by refiner key; short vectors mean
-    // "no box" for the tail).  Captures cross-lambda coupling -- a
-    // branching-fixed lambda_i = 0 tightens others via stationarity --
-    // that the plain node box cannot.  The result is valid only under
-    // those boxes (the node's subtree): callers may use it for LOCAL cuts
-    // only, and implementations must not persist it.  Default: no
-    // information.  NOTE its only caller was the deleted projected-cut
-    // separator, so the hook is currently unused (the implementation in
-    // SdExprBoundRefiner is kept).
-    virtual double refineULbLocal(HighsInt /*k*/,
-                                  const std::vector<double>& /*lam_lo*/,
-                                  const std::vector<double>& /*lam_hi*/) {
-      return -kHighsInf;
-    }
   };
   struct HighsSdTemplate {
     std::vector<HighsInt> base_index;  // base linear form (legacy col mode)
