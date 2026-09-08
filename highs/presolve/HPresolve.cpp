@@ -7300,7 +7300,7 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
 
   if (complTiming.enabled) complTiming.tighten += complTiming.now() - timeStart;
 
-  // HBS_COMPL_REDUNDANCY (default OFF): vacuous-dual redundancy release.
+  // HBS_COMPL_REDUNDANCY (default ON): vacuous-dual redundancy release.
   // Runs after the resolution fixpoint (its certificates only get stronger
   // as bounds commit) and before the release sweep, which then drops the
   // pairs whose lambdas it fixed.  Progress is folded into
@@ -7351,7 +7351,7 @@ static bool complRedundancyOn() {
   return v;
 }
 
-// Vacuous-dual redundancy release (HBS_COMPL_REDUNDANCY, default OFF).
+// Vacuous-dual redundancy release (HBS_COMPL_REDUNDANCY, default ON).
 //
 // CERTIFICATE.  A pair (s, lambda) -- column- or row-based -- is released by
 // fixing lambda := 0 when every feasible point P of the CURRENT

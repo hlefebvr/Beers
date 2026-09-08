@@ -886,12 +886,15 @@ and one merged-blocked bad fix in a single session.
     fires **with the feature under test switched off**, most likely because
     node-local complementarity/SD cuts exclude the debug solution with no
     tracked bound change.
-  - `optimizeLpNodeWarmFast` (`Highs.cpp`) calls `invalidateInfo()` and never
+  - ~~`optimizeLpNodeWarmFast` (`Highs.cpp`) calls `invalidateInfo()` and never
     restores `info_.valid`, so `returnFromOptimizeModel`'s
     `assert(have_info == true)` aborts **every** assert-enabled build before it
-    reaches tree search — reproduced on the plain `highs` binary with plain
-    `lseu.mps`, so it is not bilevel-specific. Use `HBS_NO_RESIDENT_LP=1` until
-    it is fixed.
+    reaches tree search.~~ **FIXED 2026-09** on branch `soundness-fixes`: the
+    lane is now `Highs::optimizeLpNodeResolve` and sets `info_.valid` after a
+    successful solve (solveLp has already filled the fields this path's
+    consumers read, so the full path's `callLpKktCheck` is deliberately not
+    re-run).  The workaround knob named here no longer exists: `HBS_NO_RESIDENT_LP`
+    was renamed AND inverted to `HBS_NODE_LP_FAST`.
 * **`assert` is dead here.** `CMakeLists.txt:251-260` adds `NDEBUG` whenever
   `CMAKE_BUILD_TYPE` is Release OR UNSET (it forces Release when unset), so
   `-UNDEBUG` in `CMAKE_CXX_FLAGS` can never win. Use a non-Release build type,
