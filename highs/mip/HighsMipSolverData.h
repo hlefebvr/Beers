@@ -832,6 +832,15 @@ struct HighsMipSolverData {
 
   void evaluateRootNode(HighsMipWorker& worker);
 
+  // The root heuristics pass of evaluateRootNode (reduced-cost fixing, RENS,
+  // feasibility pump, with the LP re-solves and extra separation rounds they
+  // trigger).  Returns true when the caller must stop the root clock and
+  // leave the root evaluation.
+  bool runRootHeuristicsPass(HighsMipWorker& worker, HighsSeparation& sepa,
+                             HighsProfiling* profiling,
+                             HighsLpRelaxation::Status& status,
+                             HighsInt& nseparounds);
+
   // Root-separation gate: are any complementarity pairs violated at the
   // current root LP solution, with root complementarity cutting enabled?
   bool hasViolatedComplementarityPairs();

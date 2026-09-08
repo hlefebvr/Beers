@@ -4440,6 +4440,100 @@ static void clockOff(HighsProfiling* profiling) {
   if (clock2_running) profiling->stop(kMipClockEvaluateRootNode2);
 }
 
+// The root heuristics pass of evaluateRootNode: root reduced-cost fixing,
+// RENS and the feasibility pump, each followed by a re-solve of the root LP
+// and -- when global bounds moved -- one more separation round.  It was
+// written as a `do { ... } while (false)` whose `break`s are early exits from
+// the pass, so those become `return false` (carry on with the root
+// evaluation) and the infeasible/limit exits become `return true` (the caller
+// must stop the root clock and return).
+bool HighsMipSolverData::runRootHeuristicsPass(
+    HighsMipWorker& worker, HighsSeparation& sepa, HighsProfiling* profiling,
+    HighsLpRelaxation::Status& status, HighsInt& nseparounds) {
+  if (rootlpsol.empty()) return false;
+  if (upper_limit != kHighsInf && !moreHeuristicsAllowed()) return false;
+
+  if (mipsolver.options_mip_->mip_heuristic_run_root_reduced_cost) {
+    profiling->start(kMipClockRootHeuristicsReducedCost);
+    heuristics.rootReducedCost(worker);
+    profiling->stop(kMipClockRootHeuristicsReducedCost);
+    heuristics.flushStatistics(mipsolver, worker);
+  }
+
+  if (checkLimits()) return true;
+
+  // if there are new global bound changes we re-evaluate the LP and do one
+  // more separation round
+  bool separate = !getDomain().getChangedCols().empty();
+  profiling->start(kMipClockEvaluateRootLp);
+  status = evaluateRootLp(worker);
+  profiling->stop(kMipClockEvaluateRootLp);
+  if (status == HighsLpRelaxation::Status::kInfeasible)
+    return true;
+  if (separate && getLp().scaledOptimal(status)) {
+    HighsInt ncuts;
+    profiling->start(kMipClockRootSeparationRound1);
+    const bool root_separation_round_result =
+        rootSeparationRound(worker, sepa, ncuts, status);
+    profiling->stop(kMipClockRootSeparationRound1);
+    if (root_separation_round_result) return true;
+    ++nseparounds;
+    printDisplayLine();
+  }
+
+  if (upper_limit != kHighsInf && !moreHeuristicsAllowed()) return false;
+
+  if (checkLimits()) return true;
+  if (mipsolver.options_mip_->mip_heuristic_run_rens) {
+    profiling->start(kMipClockRootHeuristicsRens);
+    heuristics.RENS(worker, rootlpsol);
+    profiling->stop(kMipClockRootHeuristicsRens);
+    heuristics.flushStatistics(mipsolver, worker);
+  }
+
+  if (checkLimits()) return true;
+  // if there are new global bound changes we re-evaluate the LP and do one
+  // more separation round
+  separate = !getDomain().getChangedCols().empty();
+  profiling->start(kMipClockEvaluateRootLp);
+  status = evaluateRootLp(worker);
+  profiling->stop(kMipClockEvaluateRootLp);
+  if (status == HighsLpRelaxation::Status::kInfeasible)
+    return true;
+  if (separate && getLp().scaledOptimal(status)) {
+    HighsInt ncuts;
+    profiling->start(kMipClockRootSeparationRound2);
+    const bool root_separation_round_result =
+        rootSeparationRound(worker, sepa, ncuts, status);
+    profiling->stop(kMipClockRootSeparationRound2);
+    if (root_separation_round_result) return true;
+    ++nseparounds;
+
+    printDisplayLine();
+    // Possibly query existence of an external solution
+    if (!mipsolver.submip)
+      mipsolver.mipdata_->queryExternalSolution(
+          mipsolver.solution_objective_,
+          kExternalMipSolutionQueryOriginEvaluateRootNode3);
+  }
+
+  if (upper_limit != kHighsInf || mipsolver.submip) return false;
+
+  if (checkLimits()) return true;
+  profiling->start(kMipClockRootFeasibilityPump);
+  heuristics.feasibilityPump(worker);
+  profiling->stop(kMipClockRootFeasibilityPump);
+  heuristics.flushStatistics(mipsolver, worker);
+
+  if (checkLimits()) return true;
+  profiling->start(kMipClockEvaluateRootLp);
+  status = evaluateRootLp(worker);
+  profiling->stop(kMipClockEvaluateRootLp);
+  if (status == HighsLpRelaxation::Status::kInfeasible)
+    return true;
+  return false;
+}
+
 // For LP-LP bilevel: no integer vars → getFractionalIntegers() is always empty.
 // Also trigger root separation when complementarity pairs are violated.
 // Root separation only fires when mip_complementarity_root_cuts=true
@@ -4947,89 +5041,8 @@ restart:
 
   profiling->stop(kMipClockEvaluateRootNode0);
   profiling->start(kMipClockEvaluateRootNode1);
-  do {
-    if (rootlpsol.empty()) break;
-    if (upper_limit != kHighsInf && !moreHeuristicsAllowed()) break;
-
-    if (mipsolver.options_mip_->mip_heuristic_run_root_reduced_cost) {
-      profiling->start(kMipClockRootHeuristicsReducedCost);
-      heuristics.rootReducedCost(worker);
-      profiling->stop(kMipClockRootHeuristicsReducedCost);
-      heuristics.flushStatistics(mipsolver, worker);
-    }
-
-    if (checkLimits()) return clockOff(profiling);
-
-    // if there are new global bound changes we re-evaluate the LP and do one
-    // more separation round
-    bool separate = !getDomain().getChangedCols().empty();
-    profiling->start(kMipClockEvaluateRootLp);
-    status = evaluateRootLp(worker);
-    profiling->stop(kMipClockEvaluateRootLp);
-    if (status == HighsLpRelaxation::Status::kInfeasible)
-      return clockOff(profiling);
-    if (separate && getLp().scaledOptimal(status)) {
-      HighsInt ncuts;
-      profiling->start(kMipClockRootSeparationRound1);
-      const bool root_separation_round_result =
-          rootSeparationRound(worker, sepa, ncuts, status);
-      profiling->stop(kMipClockRootSeparationRound1);
-      if (root_separation_round_result) return clockOff(profiling);
-      ++nseparounds;
-      printDisplayLine();
-    }
-
-    if (upper_limit != kHighsInf && !moreHeuristicsAllowed()) break;
-
-    if (checkLimits()) return clockOff(profiling);
-    if (mipsolver.options_mip_->mip_heuristic_run_rens) {
-      profiling->start(kMipClockRootHeuristicsRens);
-      heuristics.RENS(worker, rootlpsol);
-      profiling->stop(kMipClockRootHeuristicsRens);
-      heuristics.flushStatistics(mipsolver, worker);
-    }
-
-    if (checkLimits()) return clockOff(profiling);
-    // if there are new global bound changes we re-evaluate the LP and do one
-    // more separation round
-    separate = !getDomain().getChangedCols().empty();
-    profiling->start(kMipClockEvaluateRootLp);
-    status = evaluateRootLp(worker);
-    profiling->stop(kMipClockEvaluateRootLp);
-    if (status == HighsLpRelaxation::Status::kInfeasible)
-      return clockOff(profiling);
-    if (separate && getLp().scaledOptimal(status)) {
-      HighsInt ncuts;
-      profiling->start(kMipClockRootSeparationRound2);
-      const bool root_separation_round_result =
-          rootSeparationRound(worker, sepa, ncuts, status);
-      profiling->stop(kMipClockRootSeparationRound2);
-      if (root_separation_round_result) return clockOff(profiling);
-      ++nseparounds;
-
-      printDisplayLine();
-      // Possibly query existence of an external solution
-      if (!mipsolver.submip)
-        mipsolver.mipdata_->queryExternalSolution(
-            mipsolver.solution_objective_,
-            kExternalMipSolutionQueryOriginEvaluateRootNode3);
-    }
-
-    if (upper_limit != kHighsInf || mipsolver.submip) break;
-
-    if (checkLimits()) return clockOff(profiling);
-    profiling->start(kMipClockRootFeasibilityPump);
-    heuristics.feasibilityPump(worker);
-    profiling->stop(kMipClockRootFeasibilityPump);
-    heuristics.flushStatistics(mipsolver, worker);
-
-    if (checkLimits()) return clockOff(profiling);
-    profiling->start(kMipClockEvaluateRootLp);
-    status = evaluateRootLp(worker);
-    profiling->stop(kMipClockEvaluateRootLp);
-    if (status == HighsLpRelaxation::Status::kInfeasible)
-      return clockOff(profiling);
-  } while (false);
+  if (runRootHeuristicsPass(worker, sepa, profiling, status, nseparounds))
+    return clockOff(profiling);
 
   profiling->stop(kMipClockEvaluateRootNode1);
   profiling->start(kMipClockEvaluateRootNode2);
