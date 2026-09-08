@@ -3782,6 +3782,9 @@ void HighsMipSolverData::runSetup() {
       debugsolobj +=
           mipsolver.colCost(i) * HighsCDouble(debugSolution.debugSolution[i]);
     debugSolution.debugSolObjective = static_cast<double>(debugsolobj);
+    // The presolved space was just rebuilt, so any cached row activity is
+    // stale even when the row count is unchanged; registerDomain recomputes.
+    debugSolution.debugSolRowActivity.clear();
     debugSolution.registerDomain(getDomain());
     assert(checkSolution(debugSolution.debugSolution));
   }
