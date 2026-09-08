@@ -152,11 +152,21 @@ bool sdAggregateBlock(const std::vector<BlockRow>& block, HighsInt ncol0,
     for (size_t k = 0; k < block[r].index.size(); ++k)
       agg[block[r].index[k]] += y * block[r].value[k];
   }
-  double scale = std::abs(rhs);
-  for (HighsInt c = 0; c < ncol0; ++c)
-    scale = std::max(scale, std::abs(agg[c]));
+  // The z-residual test is ABSOLUTE, deliberately: it must NOT scale with
+  // the row's own magnitude.  z columns are FREE and ZERO-COST, so there is
+  // no box to charge a residual coefficient against -- unlike the base
+  // columns below, where highsSafeDropTinyCoefficientsOverBox can pay for a
+  // dropped term with a compensating rhs weakening.  ANY surviving z
+  // coefficient invalidates the projected row, whatever the row scale, as
+  // the comment above already said.  The former test was
+  // `> 1e-7 * std::max(1.0, scale)` with `scale` the row's own magnitude;
+  // measured over 159 curated instances that bar reached 1.9e-2, while the
+  // largest residual ever observed was 1.1e-13.  So the loose test was
+  // never actually admitting a bad row on this benchmark set -- but it was
+  // seven orders of magnitude of unearned headroom on a soundness guard.
+  // (review_backlog_2026_09.md entry 1.1)
   for (HighsInt c = ncol0; c < ncol0 + nl; ++c)
-    if (std::abs(agg[c]) > 1e-7 * std::max(1.0, scale)) {
+    if (std::abs(agg[c]) > 1e-9) {
       std::printf("[sd-root-agg] z coefficients did not cancel (residual "
                   "%g); no aggregated row\n",
                   agg[c]);

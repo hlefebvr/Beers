@@ -15,30 +15,46 @@ stands; unmarked items are as-reported and may have moved.
 
 ## 1. Soundness — can return a wrong answer
 
-### 1.1 OPEN · CRITICAL · z-cancellation tolerance scales with the row
-`highs/mip/HighsSdRootAggregate.cpp:159` (verified 2026-09)
+### 1.1 FIXED 2026-09 · CRITICAL · z-cancellation tolerance scaled with the row
+`highs/mip/HighsSdRootAggregate.cpp`, `sdAggregateBlock`
 
 ```cpp
-if (std::abs(agg[c]) > 1e-7 * std::max(1.0, scale)) { ... reject ... }
+if (std::abs(agg[c]) > 1e-7 * std::max(1.0, scale)) { ... reject ... }   // was
+if (std::abs(agg[c]) > 1e-9)                        { ... reject ... }   // now
 ```
 
-`scale` is the aggregated row's own magnitude, measured at 1.5e8 on
-`general20-30-20-20-20-8`, so residual z coefficients up to ~10 pass the guard.
-The z columns are FREE and zero-cost: there is no box to charge a residual to,
-so **any** nonzero residual makes the projected row invalid, which the code's
-own comment states. The test must be absolute (e.g. `> 1e-9`), not scaled.
+`scale` was the aggregated row's own magnitude, so residual z coefficients
+scaled with the row. The z columns are FREE and zero-cost: there is no box to
+charge a residual to, so **any** nonzero residual makes the projected row
+invalid, which the code's own comment states. The test is now absolute.
 
-Note this is the same function whose uncompensated coefficient drop was fixed
-as S1 — the drop was fixed, this was not.
+MEASURED before and after, on the 159 of 434 curated instances whose run
+actually reaches this test (a temporary `[ZRES]` instrument printing the
+z-residual, the row scale and both verdicts):
 
-### 1.2 OPEN · MEDIUM-HIGH · the S1 bug class at a second site
-`highs/bilevel/core/kkt_reformulation.hpp:2186` (verified 2026-09)
+| quantity | value |
+|---|---|
+| instances reaching the test | 159 (all major families; 45 `general*`) |
+| largest z-residual ever observed | 1.068e-13 |
+| largest z-residual on `general*` | 0.000e+00 (exact cancellation) |
+| largest value of the OLD threshold | 1.939e-02 |
+| rows the old test accepted and the new one rejects | **0** |
 
-`if (std::abs(v) <= 1e-11) continue;` drops a coefficient from a Kelley SD row
-without compensating `row_lower`. The row is added to the master model as a
-hard constraint, so on a badly scaled instance the dropped mass can cut off
-feasible points. Identical reasoning to S1; fix the same way
-(`highsSafeDropTinyCoefficientsOverBox`, or keep the coefficient).
+So the loose test was never actually admitting a bad row on this benchmark
+set — the fix removes seven orders of magnitude of unearned headroom on a
+soundness guard, at zero measured behaviour cost. ctest 207/207 and all
+reference node counts unchanged.
+
+### 1.2 VANISHED 2026-09 · MEDIUM-HIGH · the S1 bug class at a second site
+was `highs/bilevel/core/kkt_reformulation.hpp:2186`, inside
+`add_root_sd_cuts_kelley`
+
+`if (std::abs(v) <= 1e-11) continue;` dropped a coefficient from a Kelley SD
+row without compensating `row_lower`, on a row added to the master model as a
+hard constraint. No fix was written: `add_root_sd_cuts_kelley` was deleted
+whole with the lazy SD path, so the site no longer exists. No surviving path
+has the same pattern — every remaining permanent-row builder goes through
+`highsSafeDropTinyCoefficientsOverBox`.
 
 ### 1.3 OPEN · HIGH · `finaliseProbing` misses the complementarity guards
 `highs/presolve/HPresolve.cpp:2147, 2165`

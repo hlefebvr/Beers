@@ -531,21 +531,6 @@ class Highs {
   }
 
   /**
-   * @brief After presolve(), express each requested ORIGINAL column as an
-   * affine function of the presolved columns (constant + linear combination),
-   * with a poisoned flag for columns whose recovery is not affine.  Forwards
-   * to the postsolve stack's buildAffinePrimalMap; lets callers push an
-   * original-space linear form (e.g. a directional objective) onto the
-   * presolved model soundly:  a'x_orig = (composed)'z + constant.  Non-const:
-   * it replays the reduction stream.
-   */
-  bool getPresolveAffinePrimalMap(
-      const std::vector<HighsInt>& cols,
-      presolve::HighsPostsolveStack::AffinePrimalMap& out) {
-    return presolve_.data_.postSolveStack.buildAffinePrimalMap(cols, out);
-  }
-
-  /**
    * @brief Return an LP associated with a MIP and its solution, with
    * each integer variable fixed to the value it takes in the MIP
    * solution. If no solution is available, an error is returned.

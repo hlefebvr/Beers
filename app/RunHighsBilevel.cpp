@@ -39,7 +39,6 @@ main(int argc, char** argv)
     { "time-limit",           required_argument, nullptr, 't' },
     { "relaxation",           required_argument, nullptr, 'r' },
     { "add-initial-vis",      no_argument,       nullptr, 'R' },
-    { "no-initial-vis",       no_argument,       nullptr, 'X' },
     { "initial-lambda-bounds",no_argument,       nullptr, 'I' },
     { "branching-rule",       required_argument, nullptr, 'b' },
     { "threads",              required_argument, nullptr, 'j' },
@@ -54,14 +53,15 @@ main(int argc, char** argv)
     { nullptr, no_argument, nullptr, 0 }
   };
   // add -s to short opts for test-script compatibility
-  const char* const short_opts_ext = "i:t:r:RXIb:j:VNC:P:Q:s:h";
+  const char* const short_opts_ext = "i:t:r:RIb:j:VNC:P:Q:s:h";
 
   std::string instance_path = "";
   int         time_limit    = 3600;
-  // The root-aggregated SD block (-R) is the DEFAULT; -R stays an accepted
-  // no-op, --no-initial-vis (-X) opts back out to the lazy path.
-  // (measurements: docs/solver_options.md)
-  bool        add_vis       = true;
+  // The root-aggregated SD block is the DEFAULT and now the ONLY SD cut
+  // mechanism, so it is unconditional; -R stays an accepted no-op for
+  // scripts.  The former --no-initial-vis (-X) opt-out selected the lazy
+  // separator, which is deleted.  (history: docs/solver_options.md)
+  const bool  add_vis       = true;
   bool        init_lb       = false;
   int         branching_rule = 0;  // 0=max-product, 1=pseudocost
   int         threads = 1;         // >1 enables parallel probing + tree search
@@ -93,8 +93,8 @@ main(int argc, char** argv)
   };
 
   std::string usage_string = "\nUsage: " + std::string(argv[0])
-    + " -i <instance> [-t <secs>] [-r lp-lp] [-X|--no-initial-vis]\n"
-      "  The root-aggregated SD block (-R) is ON by default; -X opts out to the lazy separator.\n";
+    + " -i <instance> [-t <secs>] [-r lp-lp]\n"
+      "  The root-aggregated SD block (-R) is ON by default and cannot be disabled.\n";
 
   // strict numeric parse: atoi/atof silently return 0 on garbage, which
   // turns "-t abc" into an instant timeout instead of a diagnostic
@@ -132,8 +132,7 @@ main(int argc, char** argv)
         case 'i': instance_path = optarg;  break;
         case 't': time_limit    = parse_int(optarg, "time limit (-t)"); break;
         case 'j': threads       = std::max(1, parse_int(optarg, "thread count (-j)")); break;
-        case 'R': add_vis       = true;    break;   // no-op: now the default
-        case 'X': add_vis       = false;   break;
+        case 'R': break;   // accepted no-op: the SD block is unconditional
         case 'I': init_lb       = true;    break;
         case 'b':
           {

@@ -8,8 +8,8 @@
 ///         Family-specific computations (e.g. the gated-network structural
 ///         fingerprint's closed-form reachability bound) are implemented
 ///         behind this interface so the rest of the pipeline (the SD row in
-///         kkt_reformulation.hpp, the HBS_SD_CUT wiring into the lazy SD
-///         separator) never names a specific family -- it only asks
+///         kkt_reformulation.hpp) never names a specific family -- it only
+///         asks
 ///         `provider->certified()` / `provider->M(v)`. Adding a new
 ///         structural family later means adding a new DualBoundProvider
 ///         implementation, not touching the consuming code. Names describe
@@ -217,8 +217,8 @@ namespace highs::bilevel
     // meant to be called (callers gate on certified() first) and returns
     // a sentinel if misused. An unrecognized structure gets no persistent
     // SD row / no leader-branching-first / no dropped complementarity --
-    // the existing machinery (complementarity branching, the lazy SD
-    // separator's own OBBT refinement) stays fully in charge.
+    // the existing machinery (complementarity branching, the -R root
+    // aggregation) stays fully in charge.
     // -------------------------------------------------------------------
     class UncertifiedProvider : public DualBoundProvider
     {
