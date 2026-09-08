@@ -227,6 +227,13 @@ class HighsLp {
     // cut, separated in parallel.  Empty when the channel is unavailable
     // (e.g. a leader column's recovery broke under presolve -- dropping a
     // column TERM would be unsound, so the whole channel is dropped).
+    // STATICALLY DEAD since 2026-09: the only writers of col_links/pair_links
+    // on the ORIGIN template were in setup_lazy_sd_projected, deleted with the
+    // lazy separator.  setup_sd_aggregate_root_template writes `links` only, so
+    // both stay empty and mapColChannel/mapPairChannel are no-op loops over
+    // empty input.  Kept for the same reason as base_row: the remapper shares
+    // its machinery with the live row channel.  Same for HighsSdLink::expr_row,
+    // whose only writer is guarded by base_row >= 0.
     std::vector<HighsSdLink> col_links;
     // Pair-slicing links (third channel): the FINEST partition of the same
     // bilinear block -- one link per C nonzero,  C_ij * lambda_i * x_j,

@@ -26,12 +26,9 @@
 #include <chrono>
 #include <future>
 #include <condition_variable>
-#include <deque>
 #include <limits>
 #include <memory>
-#include <mutex>
 #include <set>
-#include <thread>
 #include <cstdlib>
 
 // HiGHS types for the user-solution callback (PADM root heuristic)

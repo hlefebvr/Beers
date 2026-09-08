@@ -9,7 +9,7 @@ source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 > `presolve_sep_model`, `remap_form` and the stored affine maps
 > (`sep_primal_amap_` / `sep_dual_amap_`) are gone, together with
 > `HBS_SEP_PRESOLVE`, `HBS_SEP_DUPCOL_MERGE`, `HBS_VI_TIMING`,
-> `HBS_R_BOXBOUNDS` and the fork's `presolve_no_duplicate_col_merge` HiGHS
+> `HBS_R_BOXBOUNDS`, `HBS_SD_MARGIN` and the fork's `presolve_no_duplicate_col_merge` HiGHS
 > option (nothing else ever set it).
 >
 > They existed to solve OBBT bound LPs for the SD overestimator corners.
@@ -32,9 +32,9 @@ source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 
 # Staged from kkt_reformulation.hpp -> separation_model_presolve.md
 
-## OBBT refine margin and the miblp_20_20_50 incident (from kkt_reformulation.hpp, SdExprBoundRefiner::sdRefineMargin)
+## OBBT refine margin and the miblp_20_20_50 incident (HISTORICAL -- SdExprBoundRefiner and HBS_SD_MARGIN deleted 2026-09; the lesson is kept, the knob is gone)
 
-The SD McCormick overestimator facets are built from the refined OBBT bounds and are exactly tight at the true optimum on some instances. A razor-tight exact OBBT optimum can then be invalidated by a ~1e-15 perturbation (e.g. an -march FMA, or just a different LP tolerance), so the cut cuts OFF the true optimum -- unsound: miblp_20_20_50 returned Optimal at -245.53 versus the true -285.82. The chosen margin 1e-9 is ~1e6x above FP noise and well below feastol (1e-6/1e-7), so it never collides with the cut-firing thresholds. HBS_SD_MARGIN=0 restores the pre-fix razor-tight behavior for A/B measurement of the margin's effect on SD-sensitive families.
+The SD McCormick overestimator facets are built from the refined OBBT bounds and are exactly tight at the true optimum on some instances. A razor-tight exact OBBT optimum can then be invalidated by a ~1e-15 perturbation (e.g. an -march FMA, or just a different LP tolerance), so the cut cuts OFF the true optimum -- unsound: miblp_20_20_50 returned Optimal at -245.53 versus the true -285.82. The chosen margin 1e-9 is ~1e6x above FP noise and well below feastol (1e-6/1e-7), so it never collides with the cut-firing thresholds. (HBS_SD_MARGIN=0 used to restore the pre-fix razor-tight behaviour for A/B measurement; the knob no longer exists. The lesson survives its removal: a bound published as RIGOROUS must be rounded outward at the source. Every surviving corner now comes from exact committed column bounds via cix_box_bounds rather than an LP optimum, so there is nothing left to margin -- but any future path that publishes an LP-derived bound needs one again.)
 
 ## Objective-independent separation-model presolve (HISTORICAL -- presolve_sep_model deleted 2026-09)
 

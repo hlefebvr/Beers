@@ -31,8 +31,11 @@ source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 > disabled the `-R` block, costing 2AP05-13 779->388 nodes,
 > general20-20-10-20-20-4 498->595 and general20-30-20-20-20-8 2912->3058
 > at identical objectives -- but it separated nothing: even under `-X`,
-> `optimize_over` was never entered, because `HBS_R_BOXBOUNDS` (default ON)
-> gated every one of its call sites.  The one thing `-X` still built was an
+> `optimize_over` was never entered -- but by TWO independent default-off
+> gates, not one: its four call sites on the lazy path were gated by
+> `HBS_LAZY_SD_SWEEP` (default off), and only the four in
+> `prepare_sd_corners` / `first_oes_cix_plus_pass` by `HBS_R_BOXBOUNDS`
+> (default ON).  The one thing `-X` still built was an
 > `SdExprBoundRefiner` whose methods only `add_root_sd_cuts_kelley` ever
 > called.  The sections below that name `setup_lazy_sd_projected`,
 > `add_root_sd_cuts_kelley` or the mode catalog are therefore records of

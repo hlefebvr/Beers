@@ -235,11 +235,15 @@ main(int argc, char** argv)
   std::printf("brute force: %d/%d assignments feasible, optimum = %.10f\n",
               feasible_count, 1 << n, brute_opt);
 
-  // (a) default config: root-aggregated SD block, complementarity kept --
-  // bound-consistent, not necessarily proven optimal on every run.  The env
-  // string is empty because the knob this arm used to set (HBS_SD_CUT) was
-  // deleted in 2026-09; the arm still earns its keep as the
-  // complementarity-KEPT counterpart to (b).
+  // (a) default config: root-aggregated SD block -- bound-consistent, not
+  // necessarily proven optimal on every run.  The env string is empty because
+  // the knob this arm used to set (HBS_SD_CUT) was deleted in 2026-09.
+  //
+  // NOT distinct coverage from (b): HBS_SD_EXACT defaults to 1 and (b)
+  // asserts it fires on these same stems, so (a) takes the identical
+  // SD-exact path, binarizing the leader and dropping complementarity.  It
+  // was equally redundant before the deletion (HBS_SD_CUT=1 did not suppress
+  // SD-exact either).  Arm (c) is the genuine complementarity-KEPT case.
   check_bnb_config(bnb_bin, stem, "",
                     "default", brute_opt, /*require_optimal=*/false);
 

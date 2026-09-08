@@ -132,7 +132,10 @@ if(BUILD_BILEVEL)
   )
 
   # ---------------------------------------------------------------------------
-  # Strong-duality (SD) bounding work: HBS_SD_CUT / HBS_SD_EXACT
+  # Strong-duality (SD) bounding work: HBS_SD_EXACT
+  # (HBS_SD_CUT was deleted 2026-09 with the lazy SD separator.  NOTE: these
+  # _sdoff arms no longer disable the SURVIVING mechanism -- the -R root
+  # aggregation has no off switch, so they now only suppress SD-exact.)
   # (highs/bilevel/core/dual_bound_provider.hpp's DualBoundProvider
   # interface, wired into highs/bilevel/core/kkt_reformulation.hpp's
   # setup_lazy_sd_projected / add_exact_sd_row). Both flags run through the
@@ -280,7 +283,7 @@ if(BUILD_BILEVEL)
     hbs_T1-6-2_sdoff_highs_bnb
     hbs_hp1.dat-100_sdoff_highs_bnb
     hbs_interdiction55-10_sdoff_highs_bnb
-    PROPERTIES ENVIRONMENT "HBS_SD_CUT=0;HBS_SD_EXACT=0"
+    PROPERTIES ENVIRONMENT "HBS_SD_EXACT=0"
   )
 
 endif()
