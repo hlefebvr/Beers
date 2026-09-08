@@ -93,7 +93,11 @@ corners supply both regimes as standing rows.
   a protected pool cut; it measured 1.65-3x tree inflation on interKP/OR
   against the permanent-model-row default (the same model-row-vs-pool-cut
   channel effect the corner rows show at 1.8-2.3x), so it never had a path
-  to becoming the default.
+  to becoming the default.  The cut-pool "protected cut" machinery that
+  existed only to serve it (`HighsCutPool::setProtected`/`isProtected`, the
+  aging exemptions in `HighsCutPool::performAging` /
+  `HighsLpRelaxation::performAging` / `removeObsoleteRows`, and the
+  force-selection pre-loop in `HighsCutPool::separate`) was removed with it.
   See `highs/mip/HighsSdRootAggregate.cpp`.
 - The root-block LP deliberately has NO time cap: it is solved warm
   from the root basis on the presolved model, where the mode-1 budget
