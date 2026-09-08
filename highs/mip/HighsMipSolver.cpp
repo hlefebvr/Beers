@@ -1897,9 +1897,22 @@ void HighsMipSolver::cleanupSolve() {
   // complementarity pairs (column- and row-based).  The search checks pairs
   // in the presolved space; a violation here means a presolve reduction or
   // pair remapping lost a complementarity, so warn loudly.
+  // A model WITH pairs whose solution we cannot line up against the original
+  // columns has not been verified at all.  Leaving complementarity_violation_
+  // at 0 in that case reports "no violation" for a check that never ran, so
+  // record it and fail closed below.
+  const bool have_orig_pairs = !orig_model_->bilevel_.pairs.empty() ||
+                               !orig_model_->bilevel_.row_pairs.empty();
+  bool complementarity_unverified =
+      havesolution && have_orig_pairs &&
+      (HighsInt)solution_.size() != orig_model_->num_col_;
+  if (complementarity_unverified)
+    highsLogUser(options_mip_->log_options, HighsLogType::kWarning,
+                 "cannot verify complementarity: solution has %d entries but "
+                 "the original model has %d columns\n",
+                 (int)solution_.size(), (int)orig_model_->num_col_);
   if (havesolution && (HighsInt)solution_.size() == orig_model_->num_col_ &&
-      (!orig_model_->bilevel_.pairs.empty() ||
-       !orig_model_->bilevel_.row_pairs.empty())) {
+      have_orig_pairs) {
     const double ctol = options_mip_->mip_feasibility_tolerance;
     HighsInt num_viol = 0;
     double max_viol = 0.0;
@@ -2002,8 +2015,9 @@ void HighsMipSolver::cleanupSolve() {
   // the enum is int-cast through the C/C#/Python bindings and must only grow
   // at the end, alongside kMax.
   bool complementarity_failed = false;
-  if (havesolution && complementarity_violation_ >
-                          options_mip_->mip_feasibility_tolerance) {
+  if (havesolution && (complementarity_violation_ >
+                           options_mip_->mip_feasibility_tolerance ||
+                       complementarity_unverified)) {
     complementarity_failed = true;
     feasible = false;
   }
@@ -2038,10 +2052,13 @@ void HighsMipSolver::cleanupSolve() {
       modelstatus_ = HighsModelStatus::kSolveError;
     else
       modelstatus_ = HighsModelStatus::kInfeasible;
-  } else if (complementarity_failed &&
-             modelstatus_ == HighsModelStatus::kOptimal) {
-    // A status set earlier in the solve must not survive as kOptimal when the
-    // solution we are about to report violates complementarity.
+  } else if (complementarity_failed) {
+    // A status set earlier in the solve must not survive when the solution we
+    // are about to report violates complementarity -- and that holds for the
+    // LIMIT statuses too, not just kOptimal.  A caller that legitimately
+    // accepts a kTimeLimit incumbent would otherwise be handed a
+    // bilevel-INFEASIBLE point with no indication anything was wrong, which is
+    // the same defect as reporting it optimal, minus the word "optimal".
     modelstatus_ = HighsModelStatus::kSolveError;
   }
 

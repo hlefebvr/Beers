@@ -357,7 +357,18 @@ bool HighsMipSolverData::complementarityFeasible(
   const HighsInt numpairs = numComplementarityPairs();
   for (HighsInt i = 0; i < numpairs; ++i) {
     const ComplementarityPairValue value = complementarityPairValue(i, colvalue);
-    if (!value.valid) continue;
+    if (!value.valid) {
+      // FAIL CLOSED.  This is an acceptance gate (addIncumbent), so skipping a
+      // pair we cannot evaluate certifies it vacuously: a row pair is
+      // unevaluable whenever ARstart_ has not been built yet, and any
+      // addIncumbent reaching this before runSetup would then accept an
+      // incumbent with every row pair unchecked.  "Cannot certify" must mean
+      // reject, not accept.
+      feasible = false;
+      if (num_violated) ++*num_violated;
+      if (!full_sweep) return false;
+      continue;
+    }
     if (max_violation) *max_violation = std::max(*max_violation, value.violation);
     if (value.violation > feastol) {
       feasible = false;
