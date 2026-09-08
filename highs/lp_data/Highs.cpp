@@ -2948,27 +2948,6 @@ HighsStatus Highs::getIterate() {
   return returnFromHighs(HighsStatus::kOk);
 }
 
-HighsStatus Highs::probeAnchorStore() {
-  if (!ekk_instance_.status_.has_invert) {
-    highsLogUser(options_.log_options, HighsLogType::kError,
-                 "probeAnchorStore: no simplex invert to anchor\n");
-    return HighsStatus::kError;
-  }
-  return ekk_instance_.probeAnchorStore();
-}
-
-HighsStatus Highs::probeAnchorRestore() {
-  HighsStatus call_status = ekk_instance_.probeAnchorRestore();
-  if (call_status != HighsStatus::kOk) return call_status;
-  // Get the corresponding HiGHS basis (as getIterate)
-  basis_ = ekk_instance_.getHighsBasis(model_.lp_);
-  // Clear everything else
-  invalidateModelStatusSolutionAndInfo();
-  return returnFromHighs(HighsStatus::kOk);
-}
-
-void Highs::probeAnchorClear() { ekk_instance_.probeAnchorClear(); }
-
 HighsStatus Highs::addCol(const double cost, const double lower_bound,
                           const double upper_bound, const HighsInt num_new_nz,
                           const HighsInt* indices, const double* values) {
