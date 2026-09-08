@@ -2194,6 +2194,16 @@ void HighsDomain::changeRowBound(HighsDomainChange boundchg, Reason reason) {
 
   assert(prevPos < (HighsInt)domchgstack_.size());
 
+  // Mirror the column path (see changeBound below): the debug solution has to
+  // be told about row-typed changes too.  changeBound delegates here and
+  // returns, so without this call NO row change was ever reported -- the
+  // instrument could evaluate them (HighsDebugSol::rowActivity) but was never
+  // handed one.  A row-active complementarity pin that legitimately excludes
+  // the debug solution therefore left conflictingBounds empty, and the next
+  // ordinary deduction inside that node was blamed for the exclusion.
+  mipsolver->mipdata_->debugSolution.boundChangeAdded(
+      *this, boundchg, reason.type == Reason::kBranching);
+
   double oldbound = doChangeBound(boundchg);
 
   prevboundval_.emplace_back(oldbound, prevPos);
@@ -2410,15 +2420,24 @@ void HighsDomain::setDomainChangeStack(
   }
 
   for (; k < stacksize; ++k) {
+    // Tell the debug solution about EVERY entry of the node's stack, including
+    // those already in effect -- a propagate() in the loop above may already
+    // have derived this exact bound.  Skipping the notification for them left
+    // a change that is BOTH on the node's stack AND in force absent from
+    // conflictingBounds, so a later non-branching deduction in the same node
+    // looked as though it had excluded the debug solution unaided: a false
+    // "EXCLUDED" report, and a false nodePruned assert.  (Observed on
+    // general20-20-10-20-20-4: row 37 pinned to equality at lb 1.03125 by the
+    // branch, debug-solution activity 0.712838, zero tracked entries.)
+    mipsolver->mipdata_->debugSolution.boundChangeAdded(*this, domchgstack[k],
+                                                        true);
+
     if (domchgstack[k].boundtype == HighsBoundType::kLower &&
         domchgstack[k].boundval <= curLower(domchgstack[k]))
       continue;
     if (domchgstack[k].boundtype == HighsBoundType::kUpper &&
         domchgstack[k].boundval >= curUpper(domchgstack[k]))
       continue;
-
-    mipsolver->mipdata_->debugSolution.boundChangeAdded(*this, domchgstack[k],
-                                                        true);
 
     changeBound(domchgstack[k], Reason::unspecified());
     if (!infeasible_) propagate();
