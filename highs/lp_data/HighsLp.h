@@ -161,9 +161,9 @@ class HighsLp {
     // Mapped templates: the original multiplier recovers as
     // lambda = u_scale * z[u_col] + u_shift.  Keeping the affine constant
     // ON the link (instead of folding c*expr into the base) means u IS the
-    // original multiplier, so the lambda-space bounds (u_lb/u_ub, refiner
-    // uLb/uUb) merge into the McCormick box without any offset; the
-    // separator adds u_coeff*u_shift to the cut constant at assembly.
+    // original multiplier, so the lambda-space bounds (u_lb/u_ub) merge into
+    // the McCormick box without any offset; the consumer adds
+    // u_coeff*u_shift to the row constant at assembly.
     // 1.0 / 0.0 for all other modes.
     double u_scale = 1.0;
     double u_shift = 0.0;
@@ -177,14 +177,6 @@ class HighsLp {
     // (u_lb/u_ub) merge into the McCormick box without offset.
     std::vector<HighsInt> u_form_index;
     std::vector<double> u_form_value;
-    // Key into the HighsSdBoundRefiner's per-link arrays, assigned at
-    // install time as the link's position in the ORIGINAL link list (row
-    // and column channels each have their own key space).  remapSdTemplate
-    // may DROP links (lambda fixed by presolve), so positions in the
-    // remapped list do not identify refiner slots -- this key does.  -1
-    // means "no refiner slot": the refiner returns its no-information
-    // values for it, so such a link is simply never refined.
-    HighsInt refiner_key = -1;
     // Complementarity-substituted estimator data (row-slicing links only):
     // from row i (C_i x + D_i y +- s_i = b_i) and lambda_i*s_i = 0 at every
     // bilevel-feasible point,  z_i = lambda_i*(C_i x) = b_i*lambda_i -
@@ -202,52 +194,6 @@ class HighsLp {
     double expr2_lb = -kHighsInf;
     double expr2_ub = kHighsInf;
     double expr2_shift = 0.0;
-  };
-  // Dynamic bound refiner for the SD projected cuts: implemented by the
-  // bilevel wrapper, which owns the warm-basis separation LP.  The separator
-  // merges exprUb() into the per-link McCormick box and calls refineExprUb()
-  // to request a budgeted tightening of max C_i x when the true bilinear SD
-  // gap at the LP point is violated but the box-bound cut is still slack.
-  // Implementations must be thread-safe (node separation runs in workers).
-  class HighsSdBoundRefiner {
-   public:
-    virtual ~HighsSdBoundRefiner() {}
-    // Best expr upper bound known so far for link k (+inf if none).
-    virtual double exprUb(HighsInt k) const = 0;
-    // True once link k's bound LP has been attempted (successful, capped or
-    // unbounded); callers skip done links instead of re-requesting.
-    virtual bool exprUbDone(HighsInt k) const = 0;
-    // Attempt to tighten expr_ub for link k with one budgeted LP; returns
-    // the (possibly unchanged) best bound.  A capped-out or unbounded LP
-    // leaves +inf and marks the link done so the budget is not re-spent.
-    virtual double refineExprUb(HighsInt k) = 0;
-    // Lambda lower bound over the dual-feasibility relaxation (row-channel
-    // link k): raising lambda_lb above 0 strengthens the OE2 facet by the
-    // -lambda_lb*(C_i x) term (the paper's (8b)-over-(9) tightening, now
-    // gap-triggered instead of paid upfront).
-    virtual double uLb(HighsInt k) const = 0;
-    virtual bool uLbDone(HighsInt k) const = 0;
-    virtual double refineULb(HighsInt k) = 0;
-    // Column-channel dual-form bounds:  lo/hi of  C_.j' lambda  over the
-    // dual-feasibility relaxation (col-link k).  These are what give the
-    // column slicing its teeth: the live lambda domain box is [0, inf), so
-    // mixed-sign columns have no finite facet without them.
-    virtual double colLo(HighsInt k) const = 0;
-    virtual double colHi(HighsInt k) const = 0;
-    virtual bool colDone(HighsInt k) const = 0;
-    virtual void refineCol(HighsInt k) = 0;
-    // The remaining two corners of the row-channel box: lambda upper bound
-    // (max lambda_k over the dual-feasibility relaxation) and expr lower
-    // bound (min C_k x).  Together they enable the OE1 facet
-    // (uhi*w + wlo*u - uhi*wlo), which needs BOTH to be finite -- without
-    // them only OE2 is refinable.  Non-pure with no-information defaults so
-    // implementations opt in per corner.
-    virtual double uUb(HighsInt) const { return kHighsInf; }
-    virtual bool uUbDone(HighsInt) const { return true; }
-    virtual double refineUUb(HighsInt) { return kHighsInf; }
-    virtual double exprLb(HighsInt) const { return -kHighsInf; }
-    virtual bool exprLbDone(HighsInt) const { return true; }
-    virtual double refineExprLb(HighsInt) { return -kHighsInf; }
   };
   struct HighsSdTemplate {
     std::vector<HighsInt> base_index;  // base linear form (legacy col mode)
@@ -282,12 +228,11 @@ class HighsLp {
     // column boxes.  Inert while lambda_i has no finite upper bound (the
     // only affordable facet collapses to the weak-duality-dominated
     // Cx_max*u), so it bites at NODES (branching fixes lambda_i = 0
-    // locally, an exact zero-width box) and at the root once the refiner's
-    // uUb corner lands.  refiner_key points at the ROW link of the same
-    // constraint so the u-corner OBBT results are shared (u bounds only;
-    // expr bounds are per-aggregate and do not transfer).  Like the column
-    // channel it is a partition: term-dropping is unsound, so an
-    // unmappable piece disables the whole channel.
+    // locally, an exact zero-width box).  Like the column channel it is a
+    // partition: term-dropping is unsound, so an unmappable piece disables
+    // the whole channel.  (The dynamic bound refiner that used to supply the
+    // uUb corner at the root, and the refiner_key that addressed its slots,
+    // were deleted in 2026-09 with the projected-cut separator.)
     std::vector<HighsSdLink> pair_links;
     // Column-list mode with presolve ON: remapSdTemplate pushes the
     // original-space forms through the affine postsolve map
@@ -308,10 +253,6 @@ class HighsLp {
     // docs/sd_aggregation.md, and the separator is deleted).
     bool aggregate_root = false;
     std::vector<HighsSdLink> links;
-    // Shared: copies of the template (presolvedModel etc.) see the same
-    // refined bounds.  Refiner bounds are scalars on the ORIGINAL expr
-    // values, so they stay valid across the row remap.
-    std::shared_ptr<HighsSdBoundRefiner> refiner;
   };
 
   // A column-based complementarity pair. Members are named first/second so

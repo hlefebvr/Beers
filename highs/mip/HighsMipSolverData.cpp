@@ -5603,7 +5603,6 @@ void safeIntersect(double plb, double pub, double qlb, double qub, double& olb,
 void SdTemplateRemapper::mapBaseForm() {
   out.presolve_transform = true;
   out.aggregate_root = src.aggregate_root;
-  out.refiner = src.refiner;  // bounds are original-space scalars: valid
   usable = transformForm(src.base_index, src.base_value, out.base_index,
                          out.base_value, base_cst);
   if (!usable) fail.where = "base";
@@ -5725,9 +5724,6 @@ void SdTemplateRemapper::mapRowChannel() {
         // u bounds on zeta = lambda_p + s*lambda_q.
         sumScaledBounds(L_p.u_lb, L_p.u_ub, L_q.u_lb, L_q.u_ub, s, m.u_lb,
                         m.u_ub);
-        // Refiner slots hold bounds for the ORIGINAL per-link lambdas;
-        // zeta is neither, so the merged link opts out of refinement.
-        m.refiner_key = -1;
         if (L_p.has_compl_form && L_q.has_compl_form) {
           const double bref =
               std::max({std::abs(L_q.compl_b), std::abs(s * L_p.compl_b), 1.0});
@@ -5848,12 +5844,6 @@ void SdTemplateRemapper::mapRowChannel() {
     out_lk.expr_ub = lk.expr_ub;
     out_lk.u_lb = lk.u_lb;
     out_lk.u_ub = lk.u_ub;
-    // The refiner is shared unchanged (out.refiner = src.refiner), so
-    // its slots must be addressed by the ORIGINAL install position:
-    // dropped links (links_zero/links_folded above) shift positions in
-    // out.links, and positional keying would refine the WRONG link's
-    // bound -- an invalid McCormick box.
-    out_lk.refiner_key = lk.refiner_key;
     // Compl-substituted estimator data: OPTIONAL candidates, so an
     // unmappable D_i y form just drops them for this link (sound --
     // unlike term-dropping).
@@ -5926,7 +5916,6 @@ void SdTemplateRemapper::mapColChannel() {
     out_lk.expr_ub = lk.expr_ub;
     out_lk.u_lb = lk.u_lb;
     out_lk.u_ub = lk.u_ub;
-    out_lk.refiner_key = lk.refiner_key;
     col_out.push_back(std::move(out_lk));
   }
   // Channel-private base contributions cannot be represented with the
@@ -5980,7 +5969,6 @@ void SdTemplateRemapper::mapPairChannel() {
     out_lk.expr_ub = lk.expr_ub;
     out_lk.u_lb = lk.u_lb;
     out_lk.u_ub = lk.u_ub;
-    out_lk.refiner_key = lk.refiner_key;
     pair_out.push_back(std::move(out_lk));
   }
   if (pair_ok) out.pair_links = std::move(pair_out);
@@ -6119,7 +6107,7 @@ void HighsMipSolverData::remapSdTemplate() {
   // ORIGINAL-space version of any such field in place on the failure path --
   // trading a missing-scalar bug for a stale-index bug, which is the far worse
   // of the two. Fresh-build plus explicit assignment of every scalar
-  // (presolve_transform, refiner, base_const) is the right idiom for this one.
+  // (presolve_transform, base_const) is the right idiom for this one.
   if (src.base_row < 0 && src.presolve_transform && !src.links.empty()) {
     dst = HighsLp::HighsSdTemplate();
     SdTemplateRemapper remap(src);

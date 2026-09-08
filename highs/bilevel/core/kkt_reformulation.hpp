@@ -65,7 +65,6 @@
 #include <bilevel/core/bilevel_greedy.hpp>
 #include <bilevel/core/bilevel_rounding.hpp>
 #include <bilevel/core/bilevel_fj.hpp>
-#include <bilevel/core/sd_expr_bound_refiner.hpp>
 #include <bilevel/core/kkt_heuristics.hpp>
 #include <bilevel/padm/padm_reformulation.hpp>
 #include <bilevel/padm/padm_heuristic.hpp>
@@ -132,16 +131,7 @@ namespace highs::bilevel
             std::chrono::steady_clock::now() - t0).count();
       }
 
-      ~KktReformulation()
-      {
-        // The SD bound refiner solves on separation_model_/sep_dual_model_,
-        // which die with this object; retire it first (idempotent -- the
-        // refiner's own destructor also calls shutdown, but template
-        // shared_ptr copies may outlive us).
-        if (sd_refiner_) sd_refiner_->shutdown();
-        // (Node-heuristic activity is now reported in the solving report's
-        // "Heuristics" section via print_heuristics_summary().)
-      }
+      ~KktReformulation() = default;
 
       // ---------------------------------------------------------------------
       // Model construction
@@ -2712,9 +2702,6 @@ namespace highs::bilevel
       // lambda_p to 0 forces z_p <= 0).  The regime-corner aggregates in
       // HighsSdRootAggregate keep them apart for exactly this reason.
       bool sd_corners_ready_ = false;       // vi_* filled by prepare_sd_corners
-      // Retained SD bound refiner (also handed to templates as the base
-      // interface); see ~KktReformulation.
-      std::shared_ptr<SdExprBoundRefiner> sd_refiner_;
 
       Count lambda_obbt_skipped_ = 0;          // max-lambda LPs avoided
       Count lambda_derived_count_ = 0;         // rows with a closed-form ub
