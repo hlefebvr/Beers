@@ -125,11 +125,7 @@ namespace highs::bilevel
       // ------------------------------------------------------------------
       struct SdPrecedence
       {
-        bool vis_on;       //< -R requested (add_initial_vis)
-        int  lazy_mode;    //< HBS_LAZY_SD mode value (default 1)
-        bool lazy_env_on;  //< lazy_mode != 0
-        bool lazy_active;  //< lazy separator actually runs: env on AND not
-                           //  superseded by -R's static block
+        bool vis_on;       //< the SD root-aggregation block is requested
       };
 
       static SdPrecedence
@@ -137,12 +133,6 @@ namespace highs::bilevel
       {
         SdPrecedence p;
         p.vis_on = options.add_initial_vis();
-        // Mode knob; non-numeric values (e.g. "on") keep the default instead
-        // of atoi'ing to 0 and silently disabling a default-on feature.
-        p.lazy_mode =
-            ::highs::bilevel::util::hbs_env_int("HBS_LAZY_SD", 1);
-        p.lazy_env_on = p.lazy_mode != 0;
-        p.lazy_active = p.lazy_env_on && !p.vis_on;  // -R supersedes lazy SD
         return p;
       }
 
@@ -274,40 +264,8 @@ namespace highs::bilevel
                 std::cout << "\n";
               }
           }
-        // Lazy SD is ON BY DEFAULT (HBS_LAZY_SD=0 opts out; =2/3 select the
-        // A/B variants).  Skipped entirely when HBS_SD_EXACT fired: the
-        // exact persistent row provides the same guarantee for binary
-        // leaves, and running BOTH once produced a wrong "proven optimal"
-        // bound -- do not combine them.
-        // (rationale + measurements: docs/sd_lazy_modes.md)
-        else if (!problem_.sd_exact_mode() && sd.lazy_env_on)
-          {
-            // Lazy-SD modes (full catalog, measurements + the mode-6
-            // post-mortem: docs/sd_lazy_modes.md):
-            //  =1/=4/other nonzero (DEFAULT) mapped template: the column-list
-            //     template is pushed through the affine postsolve map after
-            //     every presolve round -- in-tree separation with presolve
-            //     ON, no carrier rows, no fill-in.
-            //  =2 root-Kelley: SD cuts derived pre-presolve as model rows,
-            //     no in-tree re-derivation.
-            //  =3 row-carried template: protected free carrier rows
-            //     (presolve fill-in; superseded by the mapped default).
-            //  =5 removed (unmapped baseline); falls through to the default.
-            //  =6 removed (z-persistent scaffold, measured dead 2026-08-03,
-            //     deleted with the model-resident z machinery); falls
-            //     through to the default.
-            if (sd.lazy_mode == 2)
-              problem_.add_root_sd_cuts_kelley();
-            else
-              problem_.setup_lazy_sd_projected(sd.lazy_mode == 3 ? 3 : 4);
-            // Root intersection cuts stay OFF by default so the SD separator
-            // is measured in isolation; HBS_LAZY_SD_ROOTCUTS=1 re-enables.
-            // (rationale: docs/sd_lazy_modes.md)
-            lazy_sd_root_cuts_ = ::highs::bilevel::util::hbs_env_on(
-                "HBS_LAZY_SD_ROOTCUTS", false);
-          }
 
-        // One line covering BOTH cut paths above: max-lambda OBBT LPs
+        // max-lambda OBBT LPs
         // avoided because derive_and_apply_lambda_bounds() already had a
         // closed-form bound.  Reported here so the DEFAULT lazy-SD path
         // shows it too, not just -R.
@@ -449,32 +407,22 @@ namespace highs::bilevel
                         options.complementarity_node_cuts())
                       + "  freq 1"
                 : "off");
-        // -R and the lazy SD separator are MUTUALLY EXCLUSIVE branches in
-        // solve().  The banner prints before the branch is chosen, so it
-        // shares solve()'s precedence via resolve_sd_precedence rather than
-        // echoing the env state.  (history: docs/solver_options.md)
+        // The banner prints before solve() takes the branch, so it shares
+        // solve()'s view via resolve_sd_precedence rather than echoing the
+        // env state.  (history: docs/solver_options.md)
         const SdPrecedence sd = resolve_sd_precedence(options);
         const bool vis_on = sd.vis_on;
-        const bool sd_env = sd.lazy_env_on;
-        const bool sd_on  = sd.lazy_active;      // -R supersedes the lazy path
-        // The lazy path installs an SD template, but the separator that used
-        // to consume it (HighsSdProjectedCuts) is gone, so nothing separates
-        // from it any more: -R's root aggregation is the sole consumer.
-        // Report that instead of the old root/node split, which would claim
-        // node SD cuts that cannot fire.  HBS_LAZY_SD_ROOTCUTS still feeds
-        // complementarity_root_cuts below and is reported on the
-        // Complementarity row.
+        // Root aggregation is the ONLY surviving SD cut mechanism: the
+        // z-free regime corners plus the dual-aggregated row, appended as
+        // permanent model rows at the root (HighsSdRootAggregate).  The
+        // lazy/projected separator and its Kelley variant are deleted.
+        // (history: docs/sd_lazy_modes.md)
         row("Strong duality",
-            !sd_env  ? "off"
-            : vis_on ? "off (superseded by -R's root aggregation)"
-                     : "template only (no separator; -R's aggregation is the "
-                       "sole consumer)");
-        const bool sd_cut_on = env_on("HBS_SD_CUT", false);
+            vis_on ? "on (root aggregation: permanent model rows)" : "off");
         row("SD analytic M",
-            !sd_cut_on ? "off"
-            : sd_on    ? "on (inter-fire fingerprint only)"
-            : vis_on   ? "on (no-op: -R supersedes the lazy SD path)"
-                       : "on (no-op: HBS_LAZY_SD off)");
+            env_on("HBS_SD_CUT", false)
+                ? "on (no-op: the lazy SD path it fed is deleted)"
+                : "off");
         // HBS_SD_EXACT outranks BOTH of the above where its certificate
         // holds.  Certification is per-instance and decided after this
         // banner, so name the precedence rather than the outcome.
@@ -620,8 +568,7 @@ namespace highs::bilevel
 
         MIPSolverExitCode rc = problem_.run_mip(bnb_budget,
                                                        options.branching_rule(),
-                                                       options.complementarity_root_cuts()
-                                                         || lazy_sd_root_cuts_,
+                                                       options.complementarity_root_cuts(),
                                                        options.complementarity_node_cuts(),
                                                        options.complementarity_cuts());
 
@@ -697,9 +644,6 @@ namespace highs::bilevel
       // ---- Data ----
       Problem&      problem_;
       StatusCode   status_;
-      // Force root intersection-cut separation on; set only by
-      // HBS_LAZY_SD_ROOTCUTS.
-      bool          lazy_sd_root_cuts_ = false;
       Real          incumbent_;
       Real          best_bound_;
       Count         nodes_explored_;

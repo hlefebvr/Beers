@@ -6028,7 +6028,7 @@ void SdTemplateRemapper::report(const HighsLp::HighsSdTemplate& dst) const {
                 "row\n",
                 (int)(links_zero + links_folded), (int)links_zero,
                 (int)links_folded);
-  if (std::getenv("HBS_SEEDED_CUTS_LOG") || std::getenv("HIGHS_SD_PROJ_STATS"))
+  if (std::getenv("HBS_SEEDED_CUTS_LOG"))
     // Report ALL THREE channels, not just A. Channels B and C are
     // all-or-nothing and are silently disabled by several conditions here,
     // so reporting only `links` made "the extra channels changed nothing"
@@ -6078,7 +6078,7 @@ void HighsMipSolverData::validateRowCarriedSdTemplate() {
     }
   }
   if (!ok) dst = HighsLp::HighsSdTemplate();
-  if (std::getenv("HBS_SEEDED_CUTS_LOG") || std::getenv("HIGHS_SD_PROJ_STATS"))
+  if (std::getenv("HBS_SEEDED_CUTS_LOG"))
     std::fprintf(stderr,
                  "[sd-remap] row-carried template %s under presolve "
                  "(%d links)\n",

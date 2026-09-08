@@ -14,6 +14,30 @@ source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 > default.  Everything below is a historical record of a mechanism that
 > no longer exists; the SD template itself and the `-R` root aggregation
 > (`HighsSdRootAggregate`, docs/sd_aggregation.md) are unaffected.**
+>
+> **STATUS 2026-09 (second pass): the PRODUCERS are gone too.**
+> `KktReformulation::setup_lazy_sd_projected` (all modes) and
+> `add_root_sd_cuts_kelley` (mode 2) are deleted, with them `HBS_LAZY_SD`,
+> `HBS_LAZY_SD_ROOTCUTS`, `HBS_LAZY_SD_BOXBOUNDS`, `HBS_LAZY_SD_SWEEP`,
+> `HIGHS_SD_PROJ_STATS`, the `-X` / `--no-initial-vis` CLI flag and
+> `solver.hpp`'s mode dispatch.  Inertness was MEASURED before removal, not
+> assumed: temporary entry counters showed zero entries into
+> `setup_lazy_sd_projected`, `add_root_sd_cuts_kelley`,
+> `setup_separation_model`, `optimize_over` and the `SdExprBoundRefiner`
+> constructor on nine default runs (2AP05-1/-13, general20-20-10-20-20-4,
+> general20-30-20-20-20-8, general30-30-30-20-20-9, tree-50_1-5-5_007,
+> tree-80_2-2-2_002, rndgraph-25_3-3-3_001, rndgraph-50_1-3-3_002) AND
+> across the whole 207-test ctest suite.  `-X` was NOT a no-op -- it
+> disabled the `-R` block, costing 2AP05-13 779->388 nodes,
+> general20-20-10-20-20-4 498->595 and general20-30-20-20-20-8 2912->3058
+> at identical objectives -- but it separated nothing: even under `-X`,
+> `optimize_over` was never entered, because `HBS_R_BOXBOUNDS` (default ON)
+> gated every one of its call sites.  The one thing `-X` still built was an
+> `SdExprBoundRefiner` whose methods only `add_root_sd_cuts_kelley` ever
+> called.  The sections below that name `setup_lazy_sd_projected`,
+> `add_root_sd_cuts_kelley` or the mode catalog are therefore records of
+> deleted code; the `-R` sections (`HBS_R_COMPL_OES`, the coverage gate,
+> the box-bound decision) still describe live behaviour.**
 
 # Staged: lazy-SD modes (from source comments)
 
@@ -39,7 +63,7 @@ side copy), which is the direct answer to what made =1 lose: there, all 2*m_C
 facets ride in every node LP and the measurements said they are dominated at
 the points actually visited.
 
-## Lazy SD default-on decision (from solver.hpp, solve())
+## Lazy SD default-on decision (HISTORICAL -- lazy branch deleted 2026-09)
 
 Lazy SD is ON BY DEFAULT (user decision 2026-07-16, ahead of the
 full-collection sweep): the mapped template + gap-triggered refinement +
@@ -57,7 +81,7 @@ columns via different, interacting bound-setting paths. Root-caused only as
 far as "don't combine them"; not worth chasing further since HBS_SD_EXACT's
 own row makes it unneeded.
 
-## Lazy-SD mode catalog and history (from solver.hpp, solve())
+## Lazy-SD mode catalog and history (HISTORICAL -- all modes deleted 2026-09)
 
 Lazy-SD variants (measured 2026-07-15 per family). The DEFAULT (=1, =4, any
 other nonzero) is the mapped template: the original column-list template is
@@ -127,7 +151,7 @@ is unobservable. Its 1e5 default remains justified only by the -R +
 HBS_PRODUCT_PROP=1 hang it was tuned on. Kept as a labelled negative result,
 not a tuning knob.
 
-## Root intersection cuts default-off with lazy SD (from solver.hpp, solve())
+## Root intersection cuts default-off with lazy SD (HISTORICAL -- HBS_LAZY_SD_ROOTCUTS deleted 2026-09)
 
 Root intersection cuts synergize with SD in principle, but they also fill the
 pool and dominate the runtime on this family -- kept OFF by default so the SD
@@ -243,15 +267,15 @@ A row with an empty C_i contributes no bilinear term, so its z would appear in n
 
 HBS_LAZY_SD=6 (also auto-SD probe mode 3) installs the lin_sd row + z columns + product links but NO static McCormick overestimator rows -- the HighsProductMcCormickCuts separator adds only the violated facets, with the box taken live from the domain, so they sharpen as redcost fixing tightens lambda and node domains tighten x. This is the "one generic scaffold, cuts added along the way only when they cut" design; contrast add_linearized_sd + add_initial_*_overestimators, which freezes 2*m_C dense rows into every node LP.
 
-## Bound-mode default: box bounds (from kkt_reformulation.hpp, setup_lazy_sd_projected)
+## Bound-mode default: box bounds (HISTORICAL -- setup_lazy_sd_projected deleted 2026-09)
 
 Measured 2026-07-15 on BOBILib clique: box bounds give IDENTICAL cuts to the full upfront LP sweep at zero install cost, so the sweep is no longer the default. The default is box bounds at install (0 LPs) plus the dynamic refiner, which requests warm-started bound LPs only when the true bilinear SD gap is violated but the box-bound cut is still slack.
 
-## Carrier-row mode cost (from kkt_reformulation.hpp, setup_lazy_sd_projected)
+## Carrier-row mode cost (HISTORICAL -- setup_lazy_sd_projected deleted 2026-09)
 
 In row-carried mode (sd_mode=3) presolve protects the carrier rows (rowComplMember, unconditional), rewrites them under column substitutions, remaps their indices and tracks their constant shifts. Cost: presolve fill-in -- every column substitution splices its expression into every carrier row containing it; measured 2.7x on xuLarge1000-1.
 
-## Root-Kelley motivation (from kkt_reformulation.hpp, add_root_sd_cuts_kelley)
+## Root-Kelley motivation (HISTORICAL -- add_root_sd_cuts_kelley deleted 2026-09)
 
 Measured 2026-07-15, xuLarge1000-1 lp-lp: the template mode's entire regression vs default (95 s / 95 nodes -> 141 s / 214 nodes with the separator OFF) is its presolve+restarts-off requirement; the cuts themselves cost ~6 s. Adding the cuts as ordinary original-space model rows keeps presolve/restarts fully on (rows are first-class citizens of presolve). This is the paper's cut-and-branch done in the bilevel layer. What the mode gives up is node-level re-derivation; the follow-up for that is the compositional seeded-cut transform through the postsolve stack (push an original-space cut row through the affine substitutions instead of seeded_cuts_'s conservative drop).
 

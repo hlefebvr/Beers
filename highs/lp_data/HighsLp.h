@@ -422,14 +422,15 @@ class HighsLp {
     // that does -- so a remap must push both spaces, and a column-width
     // stamp alone would not describe them.
     std::vector<HighsComplementarityRowPair> row_pairs;
-    // z-free strong-duality projected-cut template (HBS_LAZY_SD, default on).
-    // Two forms, both surviving presolve by different means: the mapped
-    // column-list one via HighsMipSolverData::remapSdTemplate's affine
-    // transform, the row-carried one (base_row >= 0) maintained INSIDE
-    // presolve via protected carrier rows. Unlike the two members above it
-    // therefore has no published_num_col stamp -- the row-carried form is
-    // rewritten in place by HPresolve rather than re-derived, so a width
-    // comparison would not describe it.
+    // z-free strong-duality template, installed by the bilevel wrapper's
+    // setup_sd_aggregate_root_template and consumed ONLY by
+    // HighsSdRootAggregate at the MIP root.  Survives presolve as a mapped
+    // column list, via HighsMipSolverData::remapSdTemplate's affine
+    // transform.  Unlike the two members above it has no published_num_col
+    // stamp: the row-carried form (base_row >= 0) was rewritten in place by
+    // HPresolve rather than re-derived, so a width comparison would not
+    // describe it.  That form is now unreachable -- the lazy/projected
+    // separator that produced it is deleted (docs/sd_lazy_modes.md).
     HighsSdTemplate sd_template;
 
     // Wall time the bilevel wrapper spent BEFORE Highs::run() started the
