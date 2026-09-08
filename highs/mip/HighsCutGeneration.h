@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "lp_data/HConst.h"
 #include "util/HighsCDouble.h"
 #include "util/HighsInt.h"
 #include "util/HighsRandom.h"
@@ -47,6 +48,9 @@ class HighsCutGeneration {
   HighsInt* inds;
   HighsCDouble rhs;
   bool integralSupport;
+  // Set by finalizeAndAddCut; see its keepUnboundedTiny parameter.
+  bool keepUnboundedTiny_ = false;
+  bool skipTinyDrop_ = false;
   bool integralCoefficients;
   HighsInt rowlen;
   double initialScale;
@@ -107,10 +111,15 @@ class HighsCutGeneration {
                         std::vector<double>& proofvals, double& proofrhs);
 
   /// applies postprocessing to an externally generated cut and adds it to the
-  /// cutpool if it is violated enough
+  /// cutpool if it is violated enough.
+  ///
+  /// keepUnboundedTiny / skipTinyDrop control the tiny-coefficient cleanup;
+  /// see highsSafeDropTinyCoefficients and the skipTinyDrop use in
+  /// postprocessCut. Both default to the historical behaviour.
   bool finalizeAndAddCut(const HighsDomain& globaldom,
                          std::vector<HighsInt>& inds, std::vector<double>& vals,
-                         double& rhs);
+                         double& rhs, bool keepUnboundedTiny = false,
+                         bool skipTinyDrop = false);
 };
 
 #endif

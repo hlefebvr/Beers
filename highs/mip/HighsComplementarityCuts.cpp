@@ -101,6 +101,7 @@
 #include "Highs.h"
 #include "lp_data/HConst.h"
 #include "lp_data/HighsLp.h"
+#include "mip/HighsCutGeneration.h"
 #include "mip/HighsCutPool.h"
 #include "mip/HighsCutSafety.h"
 #include "util/HighsCDouble.h"
@@ -1887,9 +1888,19 @@ void HighsComplementarityCuts::separateLpSolution(
   }
 
   const HighsInt n_violated = static_cast<HighsInt>(violated.size());
+  // Root cap, HBS_CUT_ROOT_LIMIT (default 100 -- the historical hard-coded
+  // value).  Diagnostic knob: root separation cost tracks cuts PER ROUND,
+  // not the number of rounds (neos-934278 saturates this cap at ~85 cuts a
+  // call and spends 271s over 26 rounds, while lotsize emits ~9 a call and
+  // needs 83 rounds), so a round cap cannot separate the two but a volume
+  // cap might.
+  static const HighsInt env_root_limit = [] {
+    const char* p = std::getenv("HBS_CUT_ROOT_LIMIT");
+    return p ? (HighsInt)std::atoi(p) : (HighsInt)100;
+  }();
   const HighsInt effective_limit =
       (atRoot && mip.options_mip_->mip_complementarity_root_cuts)
-          ? HighsInt{100}
+          ? env_root_limit
           : cut_limit;
   const HighsInt candidate_limit =
       atRoot ? effective_limit
@@ -2241,16 +2252,33 @@ void HighsComplementarityCuts::separateLpSolution(
     }
 
     if (atRoot) {
-      // Intersection cut is a'x >= rhs; the pool normalizes to its own
-      // <= storage form.  The pool's own separation performs efficacy-based
-      // selection among the stored cuts.
+      // Root cuts go through HighsCutGeneration::finalizeAndAddCut -- the
+      // entry vanilla HiGHS provides for externally generated cuts (its other
+      // caller is HighsPathSeparator).  That buys the coefficient cleanup,
+      // the 10*feastol violation check, tightenCoefficients and duplicate
+      // rejection that every upstream separator passes through and this one
+      // previously skipped by calling cutpool.addCut directly.
+      //
+      // finalizeAndAddCut works in the a'x <= rhs form, so negate the kGe
+      // intersection cut -- exactly the transform addCut applied internally.
       cut_inds = win.inds;
       cut_vals = win.vals;
-      if (cutpool.addCut(mip, cut_inds.data(), cut_vals.data(),
-                         static_cast<HighsInt>(cut_inds.size()), win.rhs,
-                         HighsCutSense::kGe,
-                         /*integral=*/false, /*propagate=*/false,
-                         /*extractCliques=*/false) >= 0)
+      for (double& v : cut_vals) v = -v;
+      double le_rhs = -win.rhs;
+      HighsCutGeneration cutGen(ctx.lpRelaxation, cutpool);
+      // keepUnboundedTiny: KKT models carry lambda columns with infinite
+      // bounds, and a tiny coefficient on one of those cannot be compensated
+      // when dropped.  Without this the cleanup discards the WHOLE cut over a
+      // single such entry -- measured 85 of 91 root cuts on lotsize_0_100,
+      // precisely the instance whose root cuts decide it.
+      // skipTinyDrop: the drop compensates the rhs over the column's bound, so
+      // on a LARGE bound it moves the cut far enough to erase its violation
+      // (757 useful root cuts collapse to 123; bounding the shift to feastol
+      // still costs 46x), and keeping every coefficient is sound by
+      // construction.
+      if (cutGen.finalizeAndAddCut(ctx.gdom, cut_inds, cut_vals, le_rhs,
+                                   /*keepUnboundedTiny=*/true,
+                                   /*skipTinyDrop=*/true))
         ++ic_root_pooled_;
       ++cutsAdded;
     } else {
