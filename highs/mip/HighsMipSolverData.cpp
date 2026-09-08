@@ -5216,6 +5216,7 @@ restart:
   curdirection.resize(mipsolver.numCol());
 
   HighsInt stall = 0;
+  HighsInt bound_stall = 0;  // consecutive rounds with an unmoved LP objective
   double smoothprogress = 0.0;
   HighsInt nseparounds = 0;
   HighsSeparation sepa(worker);
@@ -5376,9 +5377,35 @@ restart:
       smoothprogress = nextprogress;
     }
 
+    // Bound-based tailing-off exit (HBS_SEP_BOUND_STALL_K, default 5; 0
+    // disables): k consecutive rounds without LP OBJECTIVE improvement end
+    // root separation, regardless of whether separators still produce
+    // cuts.  The stock stall test above requires the smoothed DIRECTION
+    // progress to stagnate as well, and a loop whose cuts keep displacing
+    // the vertex without lifting the bound resets it every round -- on
+    // xuLarge under -C root that ran 34-60 rounds with the bound frozen
+    // bit-for-bit from round 1 (76s over 23 instances for zero tree
+    // change).  Objective-stagnation ALONE being sufficient is standard
+    // practice (SCIP separating/maxstallroundsroot, default 1; the classic
+    // Padberg-Rinaldi tailing-off rule); k = 5 is deliberately more
+    // patient than SCIP because ncuts here also counts propagation bound
+    // changes and the SD-template rounds deliver their content late on
+    // some families.
+    static const HighsInt bound_stall_k = [] {
+      const char* p = std::getenv("HBS_SEP_BOUND_STALL_K");
+      return p ? (HighsInt)std::atoi(p) : (HighsInt)5;
+    }();
+    const double bound_improve_tol =
+        1e-6 * std::max(1.0, std::fabs(getLp().getObjective()));
+    if (getLp().getObjective() > rootlpsolobj + bound_improve_tol)
+      bound_stall = 0;
+    else
+      ++bound_stall;
+
     rootlpsolobj = getLp().getObjective();
     getLp().setIterationLimit(std::max(10000, int(10 * avgrootlpiters)));
     if (ncuts == 0) break;
+    if (bound_stall_k > 0 && bound_stall >= bound_stall_k) break;
 
     // Possibly query existence of an external solution
     if (!mipsolver.submip)
