@@ -1924,6 +1924,20 @@ void HighsComplementarityCuts::separateLpSolution(
       (HighsInt)sol.row_value.size() == numRow &&
       cutpool.getNumAvailableCuts() <= mip.options_mip_->mip_pool_soft_limit;
 
+  // poolGlobalCut is the ONLY node sink, and it only fires under `globalize`:
+  // the locally derived cut is never delivered anywhere (see the selection
+  // loop below).  So with globalize false -- globalizeNodeCuts() == 0, the
+  // adaptive kill switch latched at phase 2, a stale row_value, or a cut pool
+  // over the soft limit -- everything from here on is dead work: the BTRANs
+  // and tableau extractions, every buildCutForPair, the sort, the score floor
+  // and the O(k^2) parallelism filter, all producing nothing.  Bail out, the
+  // way the root path bails on an over-full pool above.
+  //
+  // Placed AFTER emitBoundProductCuts, the buffer drain and the candidate-cap
+  // bookkeeping, so bound-product cuts and every diagnostic counter are
+  // exactly what they were.  The set of cuts produced is unchanged.
+  if (!atRoot && !globalize) return;
+
   // --- Shifted-apex globalization tables (see file header and
   // buildGlobalizationTables) ---
   if (globalize) buildGlobalizationTables(ctx);
