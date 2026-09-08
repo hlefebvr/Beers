@@ -1570,8 +1570,22 @@ HPresolve::Result HPresolve::shrinkProblem(
       const HighsInt nl = newColIndex[pair.second];
       // carry at_upper/bound_val: the bound side and reference bound are
       // properties of the pair, not of the index space
-      if (ns != -1 && nl != -1)
+      if (ns != -1 && nl != -1) {
         remapped.push_back({ns, nl, pair.at_upper, pair.bound_val});
+      } else {
+        // Every RESOLVED pair was already removed by the committing release
+        // above, so a pair still here whose member vanished was deleted
+        // WITHOUT a resolution -- the complementarity constraint is gone and
+        // the model is relaxed.  Say so, with the same wording as the
+        // row-pair release in dropResolvedComplementarityPairs; dropping it
+        // in silence is how a substitution or duplicate-column merge that
+        // bypassed removeFixedCol turns into a wrong "proven optimal".
+        highsLogUser(options->log_options, HighsLogType::kWarning,
+                     "complementarity column pair (primal col %d, dual col "
+                     "%d) released because a member was deleted without a "
+                     "recorded resolution; model may be relaxed\n",
+                     (int)pair.first, (int)pair.second);
+      }
     }
     model->bilevel_.pairs = std::move(remapped);
   }
@@ -1584,8 +1598,16 @@ HPresolve::Result HPresolve::shrinkProblem(
       // carry at_upper/bound_val: the side is a property of the pair, not of
       // the index space (bound_val may be stale in-presolve -- see the
       // struct's docs -- and is re-synced on presolve exit)
-      if (nr != -1 && nl != -1)
+      if (nr != -1 && nl != -1) {
         remapped.push_back({nr, nl, pair.at_upper, pair.bound_val});
+      } else {
+        // Same argument as the column-pair loop above.
+        highsLogUser(options->log_options, HighsLogType::kWarning,
+                     "complementarity row pair (row %d, dual col %d) released "
+                     "because a member was deleted without a recorded "
+                     "resolution; model may be relaxed\n",
+                     (int)pair.first, (int)pair.second);
+      }
     }
     model->bilevel_.row_pairs = std::move(remapped);
   }
@@ -3140,6 +3162,18 @@ HPresolve::Result HPresolve::applyConflictGraphSubstitutions(
     if (colDeleted[substitution.substcol] || colDeleted[substitution.staycol])
       continue;
 
+    // Never substitute out a complementarity-pair column (same rule as
+    // doubletonEq above).  HighsImplications records substcol = implcol for
+    // ANY column fixed on both branches of a binary probe, so a continuous
+    // lambda/slack member is a legal target here on any KKT model with an
+    // integer leader column.  substitute() only ASSERTS this, which is a
+    // no-op in Release: the member would be markColDeleted'd with no
+    // complColFixValue entry, and shrinkProblem then drops the pair with no
+    // verdict -- the complementarity constraint silently disappears and the
+    // model is relaxed.  Unlike doubletonEq we cannot swap the roles here:
+    // the affine direction is fixed by the recorded implication.
+    if (isComplMember(substitution.substcol)) continue;
+
     ++numDelCol;
 
     postsolve_stack.doubletonEquation(
@@ -3158,6 +3192,9 @@ HPresolve::Result HPresolve::applyConflictGraphSubstitutions(
 
   for (HighsCliqueTable::Substitution subst : cliquetable.getSubstitutions()) {
     if (colDeleted[subst.substcol] || colDeleted[subst.replace.col]) continue;
+
+    // Same complementarity refusal as the implication loop above.
+    if (isComplMember(subst.substcol)) continue;
 
     double scale;
     double offset;

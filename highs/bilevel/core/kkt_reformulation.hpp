@@ -2738,6 +2738,18 @@ namespace highs::bilevel
                                     ::highs::bilevel::util::hgs_minimize(),
                                     /*primal_hpr=*/false, sep_dual_amap());
               }
+            else
+              // -I (initial_lambda_bounds): the lambda bounds are already
+              // committed as COLUMN bounds, so read them from there.  Leaving
+              // the vi_lam_lo_ vector at its 0 default instead asserts
+              // lambda_p >= 0 for EVERY link, and intersectBox() in
+              // HighsSdRootAggregate takes max(live_lo, stored_lo) -- so that
+              // 0 OVERRIDES a genuinely free dual's -inf.  A link is built
+              // from a nonempty C row, which an original '=' LL row (free
+              // dual) can perfectly well have, and OE1 plus the C1 family are
+              // invalid wherever that lambda_p goes negative.
+              vi_lam_lo_[p] =
+                Real(::highs::bilevel::util::hgs_lb(model_, dual_idx));
 
             SparseVector lv2;
             lv2.add_entry(Index(p), Real(1.0));
@@ -3673,10 +3685,26 @@ namespace highs::bilevel
           }
         MIPSolverExitCode st = ::highs::bilevel::util::hgs_status(model);
         if (st == MIPSolverExitCode::OPTIMAL)
-          // Reduced-model optimum is over eff_obj = the affine image of obj;
-          // add back the composed constant to recover max/min of obj itself.
-          // obj_const is 0 on the non-presolve path (amap == nullptr).
-          return ::highs::bilevel::util::hgs_obj_val(model) + obj_const;
+          {
+            // Reduced-model optimum is over eff_obj = the affine image of obj;
+            // add back the composed constant to recover max/min of obj itself.
+            // obj_const is 0 on the non-presolve path (amap == nullptr).
+            const Real v = ::highs::bilevel::util::hgs_obj_val(model) + obj_const;
+            // An LP optimum is only accurate to the simplex tolerance, but the
+            // callers publish this value as a RIGOROUS bound: it becomes
+            // link_expr_ub / link_u_ub / vi_cix_plus_, which HighsSdRootAggregate
+            // turns into McCormick facets and appends to the model.  A maximize
+            // that undershoots the true max by even 1e-10 makes OE1 invalid
+            // above that point.  This is the same argument the SUBOPTIMAL branch
+            // below already makes for a NON-optimal status -- the tolerance does
+            // not vanish just because HiGHS reports kOptimal.  Round outward
+            // with the refiner's shared margin (HBS_SD_MARGIN) so every
+            // consumer sees a sound bound, exactly as SdExprBoundRefiner does
+            // at its own five bound sites.
+            return sense == ::highs::bilevel::util::hgs_minimize()
+                       ? SdExprBoundRefiner::sdLb(v)
+                       : SdExprBoundRefiner::sdUb(v);
+          }
         if (st == MIPSolverExitCode::UNBOUNDED
             || st == MIPSolverExitCode::INFEASIBLE_OR_UNBOUNDED)
           return no_bound;

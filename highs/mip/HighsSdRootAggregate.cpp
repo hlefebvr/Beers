@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "Highs.h"
+#include "mip/HighsCutSafety.h"
 #include "mip/HighsCutSense.h"
 #include "mip/HighsMipSolverData.h"
 
@@ -127,11 +128,19 @@ double sdGateMargin(const std::vector<BlockRow>& block, HighsInt ncol0,
 // globally valid row over the base columns.  Every z is free and
 // zero-cost, so dual feasibility prices it out exactly; a residual z
 // coefficient kills the row.  Returns false on residual/inf-side/empty.
+//
+// box_lower/box_upper are the base model's column bounds: the emitted row is
+// delivered as a PERMANENT `>= rhs` model row, so a tiny coefficient may only
+// be dropped against a compensating rhs weakening over that box (see the
+// highsSafeDropTinyCoefficientsOverBox contract).  max_drop_shift caps how
+// much weakening is accepted; beyond it the coefficient is kept.
 bool sdAggregateBlock(const std::vector<BlockRow>& block, HighsInt ncol0,
                       HighsInt nl, HighsInt nrow_base,
                       const std::vector<double>& rdual,
-                      std::vector<HighsInt>& inds, std::vector<double>& vals,
-                      double& rhs) {
+                      const std::vector<double>& box_lower,
+                      const std::vector<double>& box_upper,
+                      double max_drop_shift, std::vector<HighsInt>& inds,
+                      std::vector<double>& vals, double& rhs) {
   std::vector<double> agg(ncol0 + nl, 0.0);
   rhs = 0.0;
   for (size_t r = 0; r < block.size(); ++r) {
@@ -156,10 +165,18 @@ bool sdAggregateBlock(const std::vector<BlockRow>& block, HighsInt ncol0,
   inds.clear();
   vals.clear();
   for (HighsInt c = 0; c < ncol0; ++c)
-    if (std::abs(agg[c]) > 1e-11) {
+    if (agg[c] != 0.0) {
       inds.push_back(c);
       vals.push_back(agg[c]);
     }
+  // Tiny coefficients may NOT simply be discarded here: the row is
+  // `sum_c agg[c]*x_c >= rhs`, so dropping a term without weakening rhs by
+  // that term's box MAXIMUM tightens the row, and this row is appended to the
+  // model permanently.  The base space contains free lambda columns, where no
+  // finite compensation exists and the coefficient has to survive.
+  highsSafeDropTinyCoefficientsOverBox(inds, vals, rhs, HighsCutSense::kGe,
+                                       box_lower, box_upper, 1e-11,
+                                       max_drop_shift);
   return !inds.empty();
 }
 
@@ -169,7 +186,7 @@ bool sdAggregateBlock(const std::vector<BlockRow>& block, HighsInt ncol0,
 // makes lin_sd vacuous for EVERY link).
 bool deriveSdBlockAndCorners(const HighsLp& base,
                              const HighsLp::HighsSdTemplate& tmpl,
-                             SdAggDerivation& out) {
+                             double max_drop_shift, SdAggDerivation& out) {
   const HighsInt nrow0 = base.num_row_;
   const HighsInt ncol0 = base.num_col_;
   const HighsInt nl = (HighsInt)tmpl.links.size();
@@ -357,12 +374,20 @@ bool deriveSdBlockAndCorners(const HighsLp& base,
       SdAggDerivation::Corner cr;
       cr.family = fam;
       for (const auto& t : acc)
-        if (std::abs(t.second) > 1e-11) {
+        if (t.second != 0.0) {
           cr.inds.push_back(t.first);
           cr.vals.push_back(t.second);
         }
-      if (cr.inds.empty()) continue;
       cr.rhs = crhs;
+      // Same contract as sdAggregateBlock: the corner is a permanent
+      // `>= cr.rhs` model row, so a tiny coefficient costs a compensating rhs
+      // weakening over the column box, and an unbounded column keeps its
+      // coefficient.  Compensating AFTER cr.rhs is set, not before.
+      highsSafeDropTinyCoefficientsOverBox(cr.inds, cr.vals, cr.rhs,
+                                           HighsCutSense::kGe, base.col_lower_,
+                                           base.col_upper_, 1e-11,
+                                           max_drop_shift);
+      if (cr.inds.empty()) continue;
       if (std::getenv("HBS_SD_ROOT_AGG_DEBUG")) {
         const size_t cap =
             envFrac("HBS_SD_ROOT_AGG_DEBUG", 1.0) >= 2.0 ? cr.inds.size() : 12;
@@ -600,8 +625,9 @@ void sdConstifyScreen(const HighsLp& plp, const SdAggDerivation& d,
     std::vector<HighsInt> ai;
     std::vector<double> av;
     double arhs = 0.0;
-    const bool ok = sdAggregateBlock(blk, ncol0, nl, d.nrow0,
-                                     e.getSolution().row_dual, ai, av, arhs);
+    const bool ok = sdAggregateBlock(
+        blk, ncol0, nl, d.nrow0, e.getSolution().row_dual, plainlp.col_lower_,
+        plainlp.col_upper_, kHighsInf, ai, av, arhs);
     std::printf("[sd-constify] K=%d EFobj=%.10g agg_nnz=%d%s\n", (int)K,
                 e.getInfo().objective_function_value,
                 ok ? (int)ai.size() : -1, ok ? "" : " (no agg row)");
@@ -656,8 +682,9 @@ void sdConstifyScreen(const HighsLp& plp, const SdAggDerivation& d,
     std::vector<HighsInt> ai;
     std::vector<double> av;
     double arhs = 0.0;
-    const bool ok = sdAggregateBlock(blk, ncol0, nl, d.nrow0,
-                                     e.getSolution().row_dual, ai, av, arhs);
+    const bool ok = sdAggregateBlock(
+        blk, ncol0, nl, d.nrow0, e.getSolution().row_dual, plainlp.col_lower_,
+        plainlp.col_upper_, kHighsInf, ai, av, arhs);
     std::printf("[sd-family] fam=%d EFobj=%.10g agg_nnz=%d%s\n", f,
                 e.getInfo().objective_function_value, ok ? (int)ai.size() : -1,
                 ok ? "" : " (no agg row)");
@@ -717,7 +744,13 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   }
 
   SdAggDerivation d;
-  if (!deriveSdBlockAndCorners(mipdata.presolvedModel, tmpl, d)) return 0;
+  // Dropping a tiny coefficient from a delivered row costs an rhs weakening
+  // over the column box; accept it only up to the model's own feasibility
+  // tolerance, so a wide box keeps the coefficient rather than hollowing the
+  // row out.
+  const double drop_shift_cap = mipdata.feastol;
+  if (!deriveSdBlockAndCorners(mipdata.presolvedModel, tmpl, drop_shift_cap, d))
+    return 0;
   // A successful derivation is final for this solve.
   mipdata.sd_root_agg_rows_done = true;
 
@@ -853,9 +886,11 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
           }
       if (ef_ok && ef.run() == HighsStatus::kOk &&
           ef.getModelStatus() == HighsModelStatus::kOptimal) {
-        have_agg_row = sdAggregateBlock(d.block, d.ncol0, d.nl, d.nrow0,
-                                        ef.getSolution().row_dual, agg_inds,
-                                        agg_vals, agg_rhs);
+        have_agg_row = sdAggregateBlock(
+            d.block, d.ncol0, d.nl, d.nrow0, ef.getSolution().row_dual,
+            mipdata.presolvedModel.col_lower_,
+            mipdata.presolvedModel.col_upper_, drop_shift_cap, agg_inds,
+            agg_vals, agg_rhs);
         // DIAGNOSTIC (HBS_SD_NNZ_CENSUS): how much MIXING does the
         // dual-optimal alpha actually do?  alpha_pk = nu_pk / mu_0 lives on
         // the per-link simplex; a link with ONE active facet sits at a
@@ -1119,10 +1154,17 @@ HighsInt addSdRootAggregateCuts(HighsMipSolverData& mipdata) {
   std::vector<HighsInt> inds;
   std::vector<double> vals;
   for (HighsInt c = 0; c < gate.ncol0; ++c)
-    if (std::abs(agg[c]) > 1e-11) {
+    if (agg[c] != 0.0) {
       inds.push_back(c);
       vals.push_back(agg[c]);
     }
+  // Same contract as sdAggregateBlock (this is its second copy, on the
+  // HBS_SD_ROOT_GATE arm): the cut is `sum_c agg[c]*x_c >= rhs` and goes into
+  // the GLOBAL pool, so a dropped tiny coefficient must be compensated over
+  // the GLOBAL column box, and a free column keeps its coefficient.
+  highsSafeDropTinyCoefficientsOverBox(
+      inds, vals, rhs, HighsCutSense::kGe, mipdata.getDomain().col_lower_,
+      mipdata.getDomain().col_upper_, 1e-11, mipdata.feastol);
   if (inds.empty()) {
     // Should not happen behind a violated gate; harmless if it does.
     std::printf("[sd-root-agg] vacuous despite violated gate (numerics); "

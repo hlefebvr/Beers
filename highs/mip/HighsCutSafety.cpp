@@ -73,17 +73,25 @@ void highsSafeDropTinyCoefficientsOverBox(std::vector<HighsInt>& inds,
       const HighsInt c = inds[i];
       // kGe compensates at the term's box MAXIMUM, kLe at its MINIMUM (see
       // the header note on the sense-dependent direction).
-      const double shift = sense == HighsCutSense::kGe
-                               ? (a > 0 ? a * box_upper[c] : a * box_lower[c])
-                               : (a > 0 ? a * box_lower[c] : a * box_upper[c]);
-      // max_shift == kHighsInf: accept any FINITE shift; else cap at
-      // max_shift.  An unacceptable shift keeps the coefficient instead.
-      const bool drop = max_shift == kHighsInf
-                            ? std::abs(shift) < kHighsInf
-                            : std::abs(shift) <= max_shift;
-      if (drop) {
-        rhs -= shift;
-        continue;
+      const double bound = sense == HighsCutSense::kGe
+                               ? (a > 0 ? box_upper[c] : box_lower[c])
+                               : (a > 0 ? box_lower[c] : box_upper[c]);
+      // The compensation only exists when the bound carrying it is FINITE.
+      // Testing the PRODUCT instead is not equivalent: at a bound of
+      // +-kHighsInf (1e30) the product is a large but finite double, so the
+      // term gets dropped against a ~1e19 rhs shift and the row -- still
+      // formally valid -- becomes vacuous.  Keep the coefficient instead.
+      if (std::abs(bound) < kHighsInf) {
+        const double shift = a * bound;
+        // max_shift == kHighsInf: accept any FINITE shift; else cap at
+        // max_shift.  An unacceptable shift keeps the coefficient instead.
+        const bool drop = max_shift == kHighsInf
+                              ? std::abs(shift) < kHighsInf
+                              : std::abs(shift) <= max_shift;
+        if (drop) {
+          rhs -= shift;
+          continue;
+        }
       }
     }
     inds[out] = inds[i];
