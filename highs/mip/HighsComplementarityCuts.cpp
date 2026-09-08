@@ -657,6 +657,21 @@ struct HighsComplementarityCuts::SepCtx {
   std::vector<ApexShift> shifted_cols, shifted_rows;
 };
 
+// Node-cut candidates kept for scoring/selection after the build loop.
+struct HighsComplementarityCuts::Candidate {
+  std::vector<HighsInt> inds;
+  std::vector<double> vals;
+  double rhs;
+  double score;  // viol / (support * ||a||), as in HighsCutPool::separate
+  double norm;
+  // Globally valid shifted-apex variant (globalize mode 2): pooled only
+  // if this candidate is accepted by the node-cut selection.  Empty inds
+  // if no global variant survived.
+  std::vector<HighsInt> ginds;
+  std::vector<double> gvals;
+  double grhs = 0.0;
+};
+
 // One built cut variant for a given tilt configuration.
 struct HighsComplementarityCuts::BuiltCut {
   std::vector<HighsInt> inds;
@@ -1742,6 +1757,133 @@ void HighsComplementarityCuts::collectViolatedPairs(SepCtx& ctx) {
   }
 }
 
+// Assemble phase: node cuts bypass the cut pool, so select here: greedily
+// accept the best-scored candidates (efficacy with a support penalty, the
+// same score HighsCutPool::separate uses) while rejecting candidates nearly
+// parallel to an already accepted cut.  Only the globally valid shifted-apex
+// variant of an accepted candidate reaches the pool; the local row itself is
+// not delivered anywhere.
+void HighsComplementarityCuts::selectNodeCuts(SepCtx& ctx,
+                                              std::vector<Candidate>& candidates,
+                                              HighsInt node_depth,
+                                              HighsInt effective_limit,
+                                              HighsInt& cutsAdded) {
+  if (ctx.atRoot || candidates.empty()) return;
+  std::sort(candidates.begin(), candidates.end(),
+            [](const Candidate& a, const Candidate& b) {
+              return a.score > b.score;
+            });
+  // Add-time efficacy floor (see the FloorStat block at the top of this
+  // file).  Drops the tail of the sorted candidate list before the budget
+  // and parallelism filters see it, so a weak cut is not merely
+  // out-prioritised but never added at all.
+  size_t n_pass = candidates.size();
+  const bool floor_here =
+      nodeCutMinScore() != 0 && node_depth > nodeCutMinScoreDepth();
+  if (!floor_here) {
+    // no filtering at this node
+  } else if (nodeCutMinScore() == 2) {
+    // Per-round relative floor: drop everything below f * (best score in
+    // this round).  candidates[0] always clears it, so a round never goes
+    // empty; there is no cross-round state, hence nothing to ratchet.
+    const double minScore = nodeCutMinScoreF0() * candidates[0].score;
+    size_t k = 0;
+    while (k < candidates.size() && candidates[k].score >= minScore) ++k;
+    n_pass = std::max(k, size_t{1});
+    if (fstat.enabled && !ctx.mip.submip) {
+      ++fstat.rounds;
+      fstat.cand += (long)candidates.size();
+      fstat.passed += (long)n_pass;
+      if (n_pass == candidates.size()) ++fstat.tightened;
+    }
+    if (n_pass < candidates.size()) candidates.resize(n_pass);
+  } else if (nodeCutMinScore() == 1) {
+    if (node_min_score_factor_ < 0.0)
+      node_min_score_factor_ = nodeCutMinScoreF0();
+    node_best_score_ = std::max(node_best_score_, candidates[0].score);
+    const double minScore = node_min_score_factor_ * node_best_score_;
+    size_t k = 0;
+    while (k < candidates.size() && candidates[k].score >= minScore) ++k;
+    // HighsCutPool uses n/20; at node scale n is at most
+    // candidateMult()*cut_limit (10 by default), so n/20 is 0 and the
+    // relax branch below would be inert.  HBS_CUT_MINSCORE_LOW exposes
+    // the divisor so the starvation guard can be made to bite.
+    static const size_t low_div = [] {
+      const char* p = std::getenv("HBS_CUT_MINSCORE_LOW");
+      return p ? (size_t)std::max(1, std::atoi(p)) : (size_t)20;
+    }();
+    const size_t lowerThreshold = candidates.size() / low_div;
+    const size_t upperThreshold = candidates.size() - 1;
+    bool relaxed = false, tightened = false;
+    if (k <= lowerThreshold) {
+      // Never starve a round below half its candidates; re-derive the
+      // factor from the candidate that ends up at the boundary.
+      k = std::max(candidates.size() / 2, size_t{1});
+      node_min_score_factor_ =
+          candidates[k - 1].score / std::max(node_best_score_, 1e-30);
+      relaxed = true;
+    } else if (k > upperThreshold) {
+      node_min_score_factor_ =
+          candidates[upperThreshold].score / std::max(node_best_score_, 1e-30);
+      tightened = true;
+    }
+    n_pass = k;
+    if (fstat.enabled && !ctx.mip.submip) {
+      ++fstat.rounds;
+      fstat.cand += (long)candidates.size();
+      fstat.passed += (long)n_pass;
+      if (relaxed) ++fstat.relaxed;
+      if (tightened) ++fstat.tightened;
+    }
+    if (n_pass < candidates.size()) candidates.resize(n_pass);
+  }
+  // Accepted cuts are kept SPARSE; one reusable dense scatter of the
+  // CANDIDATE serves every parallelism dot product.  Each dot sums the
+  // same nonzero products in the same ascending-index order as the old
+  // dense-accepted form (indices absent from either cut contribute an
+  // exact 0), so the dot results are identical.
+  std::vector<std::vector<HighsInt>> accepted_inds;
+  std::vector<std::vector<double>> accepted_vals;
+  std::vector<double> accepted_norms;
+  std::vector<double> dense(ctx.numCol, 0.0);
+  for (const Candidate& cand : candidates) {
+    if (cutsAdded >= effective_limit) {
+      if (cstat.enabled && !ctx.mip.submip) ++cstat.hit_limit;
+      break;
+    }
+    for (size_t i = 0; i < cand.inds.size(); ++i)
+      dense[cand.inds[i]] = cand.vals[i];
+    bool parallel = false;
+    for (size_t a = 0; a < accepted_inds.size() && !parallel; ++a) {
+      double dot = 0.0;
+      for (size_t i = 0; i < accepted_inds[a].size(); ++i)
+        dot += accepted_vals[a][i] * dense[accepted_inds[a][i]];
+      parallel =
+          std::abs(dot) > maxParallelism() * cand.norm * accepted_norms[a];
+    }
+    // Clear only the touched entries; the scatter stays all-zero between
+    // candidates.
+    for (size_t i = 0; i < cand.inds.size(); ++i) dense[cand.inds[i]] = 0.0;
+    if (parallel) {
+      if (cstat.enabled && !ctx.mip.submip) ++cstat.rej_par;
+      continue;
+    }
+
+    // The node cut itself is not delivered anywhere: only its globally
+    // valid shifted-apex variant is pooled below.  It is still counted, so
+    // the cut limit, the parallelism filter and hence the pooled global set
+    // are exactly what they were when the local row was appended too.
+    ++cutsAdded;
+    // Accepted candidate: pool its globally valid variant (mode 2).
+    if (!cand.ginds.empty())
+      poolGlobalCut(ctx, cand.ginds, cand.gvals, cand.grhs,
+                    HighsCutSense::kGe, /*is_bpc=*/false);
+    accepted_inds.push_back(cand.inds);
+    accepted_vals.push_back(cand.vals);
+    accepted_norms.push_back(cand.norm);
+  }
+}
+
 void HighsComplementarityCuts::separateLpSolution(
     HighsLpRelaxation& lpRelaxation, HighsLpAggregator& /*lpAggregator*/,
     HighsTransformedLp& /*transLp*/, HighsCutPool& cutpool) {
@@ -2005,21 +2147,6 @@ void HighsComplementarityCuts::separateLpSolution(
   row_inv_t_.assign(numRow, 0.0);
   std::vector<HighsInt> cut_inds;
   std::vector<double> cut_vals;
-
-  // Node-cut candidates kept for scoring/selection after the build loop.
-  struct Candidate {
-    std::vector<HighsInt> inds;
-    std::vector<double> vals;
-    double rhs;
-    double score;  // viol / (support * ||a||), as in HighsCutPool::separate
-    double norm;
-    // Globally valid shifted-apex variant (globalize mode 2): pooled only
-    // if this candidate is accepted by the node-cut selection.  Empty inds
-    // if no global variant survived.
-    std::vector<HighsInt> ginds;
-    std::vector<double> gvals;
-    double grhs = 0.0;
-  };
 
   std::vector<Candidate> candidates;
   if (!atRoot) candidates.reserve(violated.size());
@@ -2382,121 +2509,7 @@ void HighsComplementarityCuts::separateLpSolution(
     }
   }
   const HighsInt cstat_added_before = cutsAdded;
-  if (!atRoot && !candidates.empty()) {
-    std::sort(candidates.begin(), candidates.end(),
-              [](const Candidate& a, const Candidate& b) {
-                return a.score > b.score;
-              });
-    // Add-time efficacy floor (see the FloorStat block at the top of this
-    // file).  Drops the tail of the sorted candidate list before the budget
-    // and parallelism filters see it, so a weak cut is not merely
-    // out-prioritised but never added at all.
-    size_t n_pass = candidates.size();
-    const bool floor_here =
-        nodeCutMinScore() != 0 && node_depth > nodeCutMinScoreDepth();
-    if (!floor_here) {
-      // no filtering at this node
-    } else if (nodeCutMinScore() == 2) {
-      // Per-round relative floor: drop everything below f * (best score in
-      // this round).  candidates[0] always clears it, so a round never goes
-      // empty; there is no cross-round state, hence nothing to ratchet.
-      const double minScore = nodeCutMinScoreF0() * candidates[0].score;
-      size_t k = 0;
-      while (k < candidates.size() && candidates[k].score >= minScore) ++k;
-      n_pass = std::max(k, size_t{1});
-      if (fstat.enabled && !mip.submip) {
-        ++fstat.rounds;
-        fstat.cand += (long)candidates.size();
-        fstat.passed += (long)n_pass;
-        if (n_pass == candidates.size()) ++fstat.tightened;
-      }
-      if (n_pass < candidates.size()) candidates.resize(n_pass);
-    } else if (nodeCutMinScore() == 1) {
-      if (node_min_score_factor_ < 0.0)
-        node_min_score_factor_ = nodeCutMinScoreF0();
-      node_best_score_ = std::max(node_best_score_, candidates[0].score);
-      const double minScore = node_min_score_factor_ * node_best_score_;
-      size_t k = 0;
-      while (k < candidates.size() && candidates[k].score >= minScore) ++k;
-      // HighsCutPool uses n/20; at node scale n is at most
-      // candidateMult()*cut_limit (10 by default), so n/20 is 0 and the
-      // relax branch below would be inert.  HBS_CUT_MINSCORE_LOW exposes
-      // the divisor so the starvation guard can be made to bite.
-      static const size_t low_div = [] {
-        const char* p = std::getenv("HBS_CUT_MINSCORE_LOW");
-        return p ? (size_t)std::max(1, std::atoi(p)) : (size_t)20;
-      }();
-      const size_t lowerThreshold = candidates.size() / low_div;
-      const size_t upperThreshold = candidates.size() - 1;
-      bool relaxed = false, tightened = false;
-      if (k <= lowerThreshold) {
-        // Never starve a round below half its candidates; re-derive the
-        // factor from the candidate that ends up at the boundary.
-        k = std::max(candidates.size() / 2, size_t{1});
-        node_min_score_factor_ =
-            candidates[k - 1].score / std::max(node_best_score_, 1e-30);
-        relaxed = true;
-      } else if (k > upperThreshold) {
-        node_min_score_factor_ =
-            candidates[upperThreshold].score / std::max(node_best_score_, 1e-30);
-        tightened = true;
-      }
-      n_pass = k;
-      if (fstat.enabled && !mip.submip) {
-        ++fstat.rounds;
-        fstat.cand += (long)candidates.size();
-        fstat.passed += (long)n_pass;
-        if (relaxed) ++fstat.relaxed;
-        if (tightened) ++fstat.tightened;
-      }
-      if (n_pass < candidates.size()) candidates.resize(n_pass);
-    }
-    // Accepted cuts are kept SPARSE; one reusable dense scatter of the
-    // CANDIDATE serves every parallelism dot product.  Each dot sums the
-    // same nonzero products in the same ascending-index order as the old
-    // dense-accepted form (indices absent from either cut contribute an
-    // exact 0), so the dot results are identical.
-    std::vector<std::vector<HighsInt>> accepted_inds;
-    std::vector<std::vector<double>> accepted_vals;
-    std::vector<double> accepted_norms;
-    std::vector<double> dense(numCol, 0.0);
-    for (const Candidate& cand : candidates) {
-      if (cutsAdded >= effective_limit) {
-        if (cstat.enabled && !mip.submip) ++cstat.hit_limit;
-        break;
-      }
-      for (size_t i = 0; i < cand.inds.size(); ++i)
-        dense[cand.inds[i]] = cand.vals[i];
-      bool parallel = false;
-      for (size_t a = 0; a < accepted_inds.size() && !parallel; ++a) {
-        double dot = 0.0;
-        for (size_t i = 0; i < accepted_inds[a].size(); ++i)
-          dot += accepted_vals[a][i] * dense[accepted_inds[a][i]];
-        parallel =
-            std::abs(dot) > maxParallelism() * cand.norm * accepted_norms[a];
-      }
-      // Clear only the touched entries; the scatter stays all-zero between
-      // candidates.
-      for (size_t i = 0; i < cand.inds.size(); ++i) dense[cand.inds[i]] = 0.0;
-      if (parallel) {
-        if (cstat.enabled && !mip.submip) ++cstat.rej_par;
-        continue;
-      }
-
-      // The node cut itself is not delivered anywhere: only its globally
-      // valid shifted-apex variant is pooled below.  It is still counted, so
-      // the cut limit, the parallelism filter and hence the pooled global set
-      // are exactly what they were when the local row was appended too.
-      ++cutsAdded;
-      // Accepted candidate: pool its globally valid variant (mode 2).
-      if (!cand.ginds.empty())
-        poolGlobalCut(ctx, cand.ginds, cand.gvals, cand.grhs,
-                      HighsCutSense::kGe, /*is_bpc=*/false);
-      accepted_inds.push_back(cand.inds);
-      accepted_vals.push_back(cand.vals);
-      accepted_norms.push_back(cand.norm);
-    }
-  }
+  selectNodeCuts(ctx, candidates, node_depth, effective_limit, cutsAdded);
   if (cstat.enabled && !atRoot) {
     const long added = (long)(cutsAdded - cstat_added_before);
     if (mip.submip)

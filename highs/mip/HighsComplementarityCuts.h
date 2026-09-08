@@ -100,9 +100,10 @@ class HighsComplementarityCuts : public HighsSeparator {
   double node_min_score_factor_ = -1.0;  // <0: not yet initialised from env
 
   // Per-call context shared by the extracted phases of separateLpSolution,
-  // and one built cut variant; both defined in the .cpp.
+  // one built cut variant and one node-cut candidate; all defined in the .cpp.
   struct SepCtx;
   struct BuiltCut;
+  struct Candidate;
 
   // Upper bound on the residual of a row pair via interval arithmetic (see
   // the definition for the exact contract).
@@ -131,6 +132,11 @@ class HighsComplementarityCuts : public HighsSeparator {
   // One cut build for a given tilt configuration and validity scope.
   bool buildCutForPair(SepCtx& ctx, double alpha, double beta, double v_s,
                        double v_l, double s_sign, bool global, BuiltCut& out);
+  // Assemble phase: score, floor, budget and orthogonality selection over the
+  // node-cut candidates, pooling the global variant of each accepted one.
+  void selectNodeCuts(SepCtx& ctx, std::vector<Candidate>& candidates,
+                      HighsInt node_depth, HighsInt effective_limit,
+                      HighsInt& cutsAdded);
 
  public:
   void separateLpSolution(HighsLpRelaxation& lpRelaxation,
