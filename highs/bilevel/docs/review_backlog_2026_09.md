@@ -1,0 +1,549 @@
+# Review backlog (2026-09)
+
+Remainder of the ten-domain review of the fork against upstream HiGHS
+`04024d701`. Everything already fixed is on branch `cleanup` (20 commits);
+this file is what is **left**.
+
+Status key: `OPEN` · `PARKED` (deliberate, with reason) · `MOOT` (the code it
+concerned no longer exists).
+
+Severity is the reviewer's, re-checked against the current tree where noted.
+"Verified <date>" means the code was re-read on `cleanup` and the finding still
+stands; unmarked items are as-reported and may have moved.
+
+---
+
+## 1. Soundness — can return a wrong answer
+
+### 1.1 OPEN · CRITICAL · z-cancellation tolerance scales with the row
+`highs/mip/HighsSdRootAggregate.cpp:159` (verified 2026-09)
+
+```cpp
+if (std::abs(agg[c]) > 1e-7 * std::max(1.0, scale)) { ... reject ... }
+```
+
+`scale` is the aggregated row's own magnitude, measured at 1.5e8 on
+`general20-30-20-20-20-8`, so residual z coefficients up to ~10 pass the guard.
+The z columns are FREE and zero-cost: there is no box to charge a residual to,
+so **any** nonzero residual makes the projected row invalid, which the code's
+own comment states. The test must be absolute (e.g. `> 1e-9`), not scaled.
+
+Note this is the same function whose uncompensated coefficient drop was fixed
+as S1 — the drop was fixed, this was not.
+
+### 1.2 OPEN · MEDIUM-HIGH · the S1 bug class at a second site
+`highs/bilevel/core/kkt_reformulation.hpp:2186` (verified 2026-09)
+
+`if (std::abs(v) <= 1e-11) continue;` drops a coefficient from a Kelley SD row
+without compensating `row_lower`. The row is added to the master model as a
+hard constraint, so on a badly scaled instance the dropped mass can cut off
+feasible points. Identical reasoning to S1; fix the same way
+(`highsSafeDropTinyCoefficientsOverBox`, or keep the coefficient).
+
+### 1.3 OPEN · HIGH · `finaliseProbing` misses the complementarity guards
+`highs/presolve/HPresolve.cpp:2147, 2165`
+
+`removeRow(delrow)` over `cliquetable.getDeletedRows()` and the clique-lifting
+`addToMatrix` have no `isComplRow` guard, unlike every other row-touching path
+in the file (`checkRowRedundant`, `forcingRow`, `strengthenInequalities`,
+`liftingForProbing`, `storeLiftingOpportunity`). The lifting rewrites a
+complementarity row's slack function, or an SD carrier row's form, without
+going through `sdCarrierShift`.
+
+### 1.4 OPEN · HIGH · flags/pairs desync in `shrinkProblem`
+`highs/presolve/HPresolve.cpp:1378-1381, 1433-1436, 1455`
+
+Member *flags* are compressed from the old flags while the *pair vectors* are
+filtered independently, so a dropped pair leaves its partner still flagged, and
+`rowComplDual[i] = -1` is written without clearing `rowComplMember[i]`. The
+model can reach a state where `hasComplementarity()` is false while
+`isComplMember()` is true — and the two halves of the reduction defence
+disagree, because some guards test one and some the other.
+
+### 1.5 OPEN · MEDIUM · verdict-2 release is a deliberate escape hatch
+`highs/presolve/HPresolve.cpp:7924`
+
+`if (dual_pinned || residual_zero || removed)` releases a row pair even when
+the recorded verdict is 2 ("row still slack, dual not pinned"), emitting only a
+`kWarning`. That returns a wrong optimum rather than an error, and kWarning is
+routinely filtered in batch runs. Should be `kPrimalInfeasible` or an assert.
+
+### 1.6 OPEN · MEDIUM · integral shift on complementarity members
+`highs/presolve/HPresolve.cpp:5301-5317, 4667`
+
+`transformColumn(col, ±1.0, bound)` shifts a column's zero point, guarded only
+on `integrality_[col] != kContinuous`. A declared-integer follower `y_j` that
+is a pair member is not excluded; `colBoundPairPrimal` defends against
+*scaling*, not shifting, so the pair's `bound_val` afterwards refers to
+pre-shift units.
+
+### 1.7 OPEN · MEDIUM · unmargined scratch-FBBT floor
+`highs/presolve/HPresolve.cpp:6893-6896 → 7099, 7108, 7118`
+
+The scratch floor `lb = max(lb, scratch.lb[col])` is deliberately unmargined
+while every sibling certificate carries `complCertMargin`. `scratch` is a
+multi-round chained propagation with no error bound, yet it drives PERMANENT
+commits (`changeColUpper(lam,0)`, `pinAtBound()`), and is ON by default
+(`HIGHS_COMPL_FBBT_ROUNDS` = 2).
+
+### 1.8 OPEN · MEDIUM · ll_presolve C1.d tolerance points the wrong way
+`highs/bilevel/core/ll_presolve.hpp:1534, 1545`
+
+`kCertEps` is applied in the PERMISSIVE direction (`t_hi/a <= ub + kCertEps`),
+so a bound implied only up to 1e-6 counts as dominated. The dual-shift
+certificate needs the witness row TIGHT when `mu_ub_j > 0`; with that slack the
+multiplier is discarded without a replacement. Contrast `kForcedEps` (line
+1353), where exactly this tolerance direction was deliberately tightened.
+Fix: move the margin to the conservative side.
+
+### 1.9 OPEN · MEDIUM · elastic 0-pin fires on merely-small duals
+`highs/bilevel/core/ll_presolve.hpp:1672-1677`
+
+Fires on `hi[r] <= kPosTol` (1e-7) and then commits `dead_row_[r] = 1`, i.e.
+lambda ub := 0 plus pair removal. `hi[r] ∈ (0, 1e-7]` means lambda is small,
+not zero; forcing it perturbs stationarity by up to `1e-7 * max|D_ij|`, which
+no feasibility tolerance bounds on badly scaled rows.
+
+### 1.10 OPEN · MEDIUM · `lambda_fbbt_commit` can commit a negative ub
+`highs/bilevel/core/ll_presolve.hpp:588-609`
+
+`safe_ub = hi[k] + kSafeMargin*(1+|hi[k]|)` with no clamp against `lo[k]` or 0.
+`fbbt_fixpoint` only reports infeasibility at `lo > hi + 1e-6`, so a derived
+`hi[k] = -1e-7` on a sign-constrained dual passes and writes a negative upper
+bound onto a `[0, inf)` column, making the KKT model infeasible for numerical
+reasons. Fix: `safe_ub = max(safe_ub, lo[k])`, and `>= 0` for sign-constrained
+blocks.
+
+### 1.11 OPEN · MEDIUM (SUSPECTED) · duplicate `(row,col)` entries
+`highs/bilevel/core/ll_presolve.hpp:1178-1234`; `highs/bilevel/data/ll_row_view.hpp:58-69`
+
+`build_ll_row_view` copies raw triplets with no duplicate merge, and
+`fbbt_fixpoint`'s residual removes only ONE occurrence of a column. A duplicated
+entry therefore leaves the other inside the "residual of the other variables"
+and yields an invalid tightening, which then feeds the dead-row / bound-release
+/ lambda-pin certificates.
+
+### 1.12 OPEN · MEDIUM · mixing representative-valid and optimality-valid bounds
+`highs/bilevel/core/kkt_reformulation.hpp:1707-1723`
+
+`HBS_SD_CUT=1` mins the reachability provider's `M` into `link_u_ub[li]`, which
+already holds the closed form. Both are representative-valid only ("SOME
+optimal dual satisfies λ_r ≤ M"), are not committed as column bounds, and are
+composed across links with no joint-witness argument — the hazard
+`ll_presolve.hpp apply_dominated` stands down for. Fix: tag each
+`DualBoundProvider` with its validity class and refuse to mix.
+
+### 1.13 OPEN · MEDIUM · bound-source divergence between the two SD rows
+`highs/bilevel/core/kkt_reformulation.hpp:962 vs 1610`
+
+`add_exact_sd_row` builds bound-dual terms from `data_.primal_vars.lb/ub`;
+`build_sd_base_form` builds them from `hgs_lb/hgs_ub(model_, ...)`. They agree
+only because nothing currently writes a primal column bound on `model_` after
+`ModelBuilder::hpr`. Any future tightening makes the two strong-duality rows
+disagree on `lb^T mu_lb - ub^T mu_ub`.
+
+---
+
+## 2. Search, domain and node LP
+
+### 2.1 OPEN · HIGH · stale row-bound snapshot weakens vanilla FBBT
+`highs/mip/HighsDomain.cpp:80` (snapshot), `highs/mip/HighsMipSolverData.cpp:3545-3552` (rounding)
+
+`HighsDomain` snapshots `row_lower_/row_upper_` in its constructor, refreshed
+only by `setupDomainPropagation()` (three call sites). `runSetup` rounds
+integral rows' bounds AFTERWARDS, so the domain keeps the looser un-rounded
+values and propagation uses them. Direction is safe (looser ⇒ relaxation), so
+this is a strength regression, not a soundness bug — but it silently undoes
+upstream's integral-row rounding for **every ordinary MIP**.
+
+### 2.2 OPEN · HIGH · `resetToGlobalDomain` overwrites model row bounds
+`highs/mip/HighsLpRelaxation.cpp:342-352`
+
+Unconditionally pushes the domain's (stale, see 2.1) row bounds into the node
+LP's MODEL rows, on every `resetLocalDomain` — including for plain MIPs, where
+`loadModel` had just copied the correct rounded bounds.
+
+### 2.3 OPEN · HIGH · `computeRowActivities` does not resync row-indexed state
+`highs/mip/HighsDomain.cpp:1974`
+
+Upstream's de-facto "the model changed, resize row-indexed state" hook resizes
+`activitymin_/activitymax_/propagateflags_` but leaves the five fork-added
+row-indexed vectors untouched. If `numRow` grows between the last
+`setupDomainPropagation` and `computeRowActivities`, `propagate()` reads
+`row_upper_[i]` past the end.
+
+### 2.4 OPEN · MEDIUM · all-columns-fixed prune rests on one guard
+`highs/mip/HighsSearch.cpp:1853-1862`, guard at `:1511-1529`
+
+The prune (`opensubtrees = 0; result = kLpInfeasible`) is reached whenever the
+complementarity block picks no candidate. `violation` uses
+`std::fabs(value.primal)`, so a column pair whose primal side can go BELOW its
+reference bound reports a violation while the primal-tight child is a no-op —
+that pair is skipped, and if it is the only one the node is pruned. Fix: refuse
+the prune when a pair is violated but no branchable candidate was found.
+
+### 2.5 OPEN · MEDIUM · node re-evaluation drops row pins
+`highs/mip/HighsSearch.cpp:1870-1875`
+
+The all-integers-fixed fallback builds `lpCopy` with `changeColsBounds` only,
+never applying `localdom.row_lower_/row_upper_`, and `changedrows_` was already
+consumed. Any row-active pin on the path is silently dropped, so the node is
+re-evaluated on a relaxation of itself.
+
+### 2.6 OPEN · MEDIUM · `allDeletedBasic` discards the restored root basis
+`highs/mip/HighsLpRelaxation.cpp:761-775`
+
+Skips `setBasis(basis)` when any deleted cut row was non-basic.
+`removeWorkerSpecificRows` deletes by `cutpoolindex > 0` regardless of basis
+status and deliberately installs `firstrootbasis` first — so the carefully
+restored root basis is discarded and `optimizeLp()` starts cold. Vanilla
+parallel-MIP path.
+
+### 2.7 OPEN · MEDIUM · missing `kLocal` guard (debug-build abort)
+`highs/mip/HighsLpRelaxation.cpp:735`
+
+`removeWorkerSpecificRows` is the only row sweep without the
+`if (lprows[i].origin == kLocal) continue;` guard its three siblings have, and
+asserts `origin == kCutPool`.
+
+### 2.8 OPEN · MEDIUM · unguarded index into `changedcolsflags_`
+`highs/mip/HighsDomain.h:652`
+
+Indexed with a row pair's dual column with no range check, while the
+column-pair loop three lines above guards with `i < adj.num_col`.
+
+### 2.9 OPEN · MEDIUM (latent) · `slackLower/slackUpper` return node-local bounds
+`highs/mip/HighsLpRelaxation.h:292-298 → .cpp:167-183`
+
+For a `kModel` row these return the LP's row bounds, which under a row-active
+pin are NODE-LOCAL, and `HighsTransformedLp` feeds them into globally-pooled
+cuts. Currently inert only because `HighsSeparation` does not register the
+generic separators in `compl_mode`. Re-enabling any of them makes this unsound.
+
+### 2.10 OPEN · MEDIUM · column-pair rule 2 trigger is not scale-aware
+`highs/mip/HighsDomain.cpp:2848`
+
+Bare `col_lower_[lam] > feastol`, while both row-pair rules were hardened to
+`feastol * max(1, 10*row_scale)` precisely because a bare trigger "re-created
+the no-incumbent cascade".
+
+---
+
+## 3. PADM
+
+### 3.1 OPEN · HIGH · exit-code mapping holes throw away incumbents
+`highs/bilevel/padm/padm_heuristic.hpp:561-588` (2nd model), `:519-555` (1st)
+
+The mappers handle only OPTIMAL / INFEASIBLE / UNBOUNDED / TIME_LIMIT /
+SUBOPTIMAL. NUMERIC, INFEASIBLE_OR_UNBOUNDED, ITERATION_LIMIT, USER_OBJ_LIMIT
+and LOADED all hit `default:` and throw out of `resume()`. The caller catches
+and returns an EMPTY candidate, so an incumbent already in
+`best_upper_bound_` is silently discarded. Fix: make the mapping total.
+
+### 3.2 OPEN · HIGH · tick budget armed only at iteration 0
+`highs/bilevel/padm/padm_heuristic.hpp:894-901, 854-883`
+
+`probe_tick_clamp` returns 0 once `iteration_ != 0`, so from the second
+alternation on no sub-solve is tick-clamped while `remaining_time` hands HiGHS
+essentially the whole remaining `-t`. One slow sub-solve overruns PADM's
+intended 10%-of-TL budget without limit; for a MIP 1st block the clamp is
+skipped entirely.
+
+### 3.3 OPEN · HIGH · wall-clock `prep_total` clamps every tick budget
+`highs/bilevel/core/solver.hpp:106-115, 614-621`
+
+`prep_total` is `system_clock`, and `bnb_budget = time_limit - prep_total`
+clamps budgets that are otherwise tick-denominated — so under
+`HBS_DETERMINISTIC` the tick budget still varies with machine speed whenever
+the clamp binds.
+
+### 3.4 OPEN · MEDIUM · SUBOPTIMAL iterates accepted as feasible
+`highs/bilevel/padm/padm_heuristic.hpp:542-545, 577-580, 655`
+
+`SUBOPTIMAL` maps to `INPROGRESS` with a warning, so a point HiGHS did not
+certify is kept; `eval_bilevel_feasible` then judges from the strong-duality
+gap alone, whose `λ_i · slack_i` terms cancel when slacks are negative. In-tree
+this is caught by `trySolution`; standalone PADM reports it feasible.
+
+### 3.5 OPEN · MEDIUM · `compute_hpr_bound_` can be an invalid bound
+`highs/bilevel/padm/padm_heuristic.hpp:684-713`
+
+Solves `model_1st_` at penalty 0 and calls the result a valid HPR lower bound —
+but `model_1st_` may already carry an objective cut
+(`add_or_update_objective_cut`) and restricted integrality. Class default is
+`true`; only the four in-tree call sites passing `false` keep an invalid bound
+(and an invalid "infeasible" verdict) out of the log.
+
+### 3.6 OPEN · MEDIUM · NUMERIC guard uses the caller's tightened tolerance
+`highs/bilevel/padm/default_terminator.hpp:44-48`
+
+Every in-tree caller tightens it to 1e-8, an order below HiGHS's own primal
+feasibility tolerance, so a −1e-7 relative gap from ordinary round-off aborts
+the run as NUMERIC — and NUMERIC skips the tail that would have restored
+`ul_objective_value_`.
+
+### 3.7 OPEN · MEDIUM · `max_iteration` silently sets a second option
+`highs/bilevel/padm/options.hpp:106-108`
+
+`max_iteration(n)` also assigns `min_unimproved_obj_iteration_ = n`, which makes
+mode 2's stability-based stop reachable only in the final iteration.
+
+### 3.8 OPEN · MEDIUM · sub-second budgets truncate to zero
+`highs/bilevel/padm/options.hpp:119-120`
+
+The only `time_limit` setter takes `IntValue`; a cap below 1s becomes 0 and
+`remaining_time` then returns 0, so every sub-solve returns TIME_LIMIT
+immediately. Callers only avoid it via `std::max(Real(1), ...)` guards.
+
+### 3.9 OPEN · MEDIUM · `system_clock` is not monotonic
+`highs/bilevel/core/time_traits.hpp:33`
+
+All PADM deadline arithmetic uses it; an NTP step backwards inflates
+`remaining_time`, forwards fires the hard stop early. `PadmPortfolio` already
+uses `steady_clock`, so the two disagree.
+
+### 3.10 OPEN · LOW · `padm_time_limit_` / `padm_max_iteration_` have no setter
+`highs/bilevel/core/options.hpp:76-77, 104-105` — read and printed, permanently
+0.0 and 200. Lost in a rebase (both setters still exist on the
+`basis-invariance-closing` worktree).
+
+---
+
+## 4. Heuristics
+
+### 4.1 OPEN · HIGH · callback can throw across the MIP search
+`highs/bilevel/core/kkt_reformulation.hpp:1552-1560`
+
+The user-solution callback lambda has no try/catch, and
+`HighsCallback::callbackAction` has none either. Several engine-thread paths
+inside can throw outside any local try (`ensure_padm_portfolio` → `build_models`,
+`ensure_padm_problem`, `ensure_rounding`/`decode_key` → `build_polish`,
+`assemble_kkt_solution` allocations). The exception unwinds into the middle of
+the search. Fix: wrap the callback body.
+
+### 4.2 OPEN · MEDIUM · greedy packages primal and dual from different vertices
+`highs/bilevel/core/bilevel_greedy.hpp:795-797, 239-257`
+
+`extract_duals` re-solves the follower LP at `best_leader` and reads duals from
+THAT solve, while `best_primal_` came from an earlier one. On a degenerate
+follower the warm re-solve can land on a different optimal vertex, so
+complementarity fails and the candidate is rejected for no reason.
+
+### 4.3 OPEN · MEDIUM · greedy dual sign-guess is self-defeating
+`highs/bilevel/core/kkt_heuristics.hpp:1886-1896`
+
+Negates the whole dual vector and keeps whichever sign gives the smaller
+strong-duality residual. The flip fires exactly when the duals are NOT
+SD-consistent — the candidate the repair LP exists to rescue — and the flipped
+vector violates `λ >= 0`, guaranteeing rejection. It also undoes the C1.d
+aggregation `extract_duals` deliberately applied.
+
+### 4.4 OPEN · MEDIUM · FJ ignores the seed it is given
+`highs/bilevel/core/bilevel_fj.hpp:832`
+
+`run` starts from `best_full_` (a member persisting across calls) whenever
+non-empty, so from the second call on the passed `seed` only primes `sigmas_`.
+The node burst never starts from the published node LP point it is documented
+to seed from, and the dedup key is a point the walk ignores.
+
+### 4.5 OPEN · MEDIUM · rounding discards every status
+`highs/bilevel/core/bilevel_rounding.hpp:280-282, 349-356, 422-433, 453, 470`
+
+Every `changeColBounds`/`changeRowBounds`/`setOptionValue` return is dropped.
+`restore_bounds()` is the only thing keeping the shared `polish_` model
+re-runnable; a silently failed restore leaves it fixed on a stale sigma for
+every later fire.
+
+---
+
+## 5. Vanilla-path and build items (upstream mergeability)
+
+### 5.1 OPEN · HIGH · per-LP density initialisation, ungated
+`highs/simplex/HEkkControl.cpp:30` (verified 2026-09)
+
+`densities_initialised` makes the nine FTRAN/BTRAN/PRICE density estimates
+initialise once per LP rather than per solve, for every HiGHS user. Changes the
+hyper-sparse vs dense kernel choice on any second solve of one `Highs` object.
+Same treatment as the frozen random vectors: gate it on an option.
+
+### 5.2 OPEN · HIGH · `HBS_DSE_CARRY` allocates into every returned basis
+`highs/simplex/HEkk.cpp:1395, 1646` (verified 2026-09)
+
+Default ON. `getHighsBasis()` allocates and fills an O(n+m) scattered
+DSE-weight vector on EVERY basis copy-out, for a feature only the MIP node path
+consumes — and every `HighsBasis` a user holds grows by ~8(n+m) bytes. The
+in-code comment acknowledges it is "the one unconditional new cost on the
+vanilla one-shot LP path".
+
+### 5.3 OPEN · MEDIUM · `-fno-semantic-interposition` on all UNIX builds
+`highs/CMakeLists.txt:224` (verified 2026-09)
+
+Changes documented ELF semantics for `libhighs.so` (no `LD_PRELOAD`
+interposition of HiGHS symbols) for every downstream consumer and packager.
+Should be an option defaulting OFF.
+
+### 5.4 OPEN · MEDIUM · bilevel sources always compiled into libhighs
+`cmake/sources.cmake:376, 399-403`
+
+`BUILD_BILEVEL` gates only the app and the tests. Six bilevel-only MIP sources
+are unconditionally in `highs_sources`, and core files include
+`bilevel/data/env_flag.hpp` / `bilevel/core/det_effort.hpp`. A vanilla user
+compiles, links and ships all of it.
+
+### 5.5 OPEN · MEDIUM · ABI growth in installed public headers
+`HighsLp`, `HighsBasis`, `HighsOptionsStruct`, `HighsCallbackInput/Output`,
+`HEkk` (by value in `Highs`) all grew members. Any object compiled against
+upstream 1.15.1 headers and linked to this `libhighs.so` is silently corrupt.
+Bump SOVERSION for the fork.
+
+### 5.6 OPEN · MEDIUM · `changeCoeff` can reuse stale DSE weights
+`highs/simplex/HEkk.cpp:360-381` vs `highs/lp_data/HighsInterface.cpp:1108`
+
+`updateStatus` excludes `kNewRows` from the `matrix_generation_++` set, but
+`changeCoefficientInterface` reuses `kNewRows` for a CHANGED coefficient. After
+`Highs::changeCoeff`, `basis_.dse_generation == matrix_generation_` still holds
+and `restoreDualEdgeWeights` accepts weights for a different basis matrix.
+Degraded pricing, not a wrong answer.
+
+### 5.7 OPEN · MEDIUM · delete/add interfaces do not remap `bilevel_`
+`highs/lp_data/HighsInterface.cpp:719, 782`
+
+Neither `deleteColsInterface` nor `deleteRowsInterface` remaps or invalidates
+`lp_.bilevel_.pairs`/`row_pairs`, whose entries are indices into that exact LP.
+`Highs::deleteCols` after `addComplementarityPair` leaves indices addressing
+unrelated columns — the exact failure the annotation struct exists to prevent.
+
+### 5.8 OPEN · MEDIUM · `.aux` parser accepts malformed input
+`highs/bilevel/data/aux_file_parser.hpp:189, 230`
+
+`static_cast<Dimension>(std::stoll(...))` with `Dimension = int` truncates
+silently; `stoll` accepts trailing garbage (`"12abc"` → 12) with no diagnostic.
+
+### 5.9 OPEN · MEDIUM · `RunHighsBilevel` always exits 0
+`app/RunHighsBilevel.cpp:275, 298`
+
+`solve()` returns void and `main` returns 0 on every non-throwing path, so
+optimal / time-limit / infeasible / numeric-failure are indistinguishable to any
+script. `MIPSolverExitCode` exists but never reaches the exit status.
+
+### 5.10 OPEN · LOW · `.gitignore` line is concatenated
+`.gitignore:299` (verified 2026-09) — reads `build-latestbuild-fj/`, because the
+fork's addition was appended to upstream's newline-less last line. Neither
+`build-latest` nor `build-fj/` is ignored.
+
+---
+
+## 6. MIP data / instrumentation
+
+### 6.1 OPEN · HIGH · debug-solution loader has no size check
+`highs/mip/HighsDebugSol.cpp:42-43, 76-96`
+
+`nametoidx` is built from `orig_model_->col_names_` with no size check (OOB read
+when names are absent). If every lookup misses, `debugOrigSolution` stays
+all-zero, which trivially satisfies complementarity, passes the activation gate,
+prints "debug sol active", and runs the whole facility against the zero vector.
+
+### 6.2 OPEN · HIGH · `checkStoredConflict` silently skips the worst case
+`highs/mip/HighsDebugSol.cpp:432-434`
+
+`continue`s on `entries[i].isRow` and on an out-of-range `col` — the condition
+`HighsConflictPool.cpp:12-31` calls "a wrongly pruned optimum, the worst failure
+shape this subsystem has". Should assert.
+
+### 6.3 OPEN · MEDIUM · `hasSdTemplate` reads the wrong model
+`highs/mip/HighsMipSolverData.cpp` (`hasSdTemplate`)
+
+Gates on `orig_model_->bilevel_.sd_template.links` while the separator it serves
+reads the PRESOLVED template, which `remapSdTemplate` may have cleared. The two
+index spaces must not be conflated in a gate.
+
+### 6.4 OPEN · MEDIUM · `performRestart` does not stop the background probe
+`highs/mip/HighsMipSolverData.cpp:4155`
+
+Mutates `presolvedModel`, `postSolveStack`, `complroot*` and the domain while
+the side-probe thread reads exactly those. Safe today only because the callers
+happen to stop it first. Make `stopBackgroundProbe()` the first statement.
+
+### 6.5 OPEN · MEDIUM · `hasViolatedComplementarityPair` lacks the size guard
+`highs/mip/HighsMipSolverData.cpp:311-324`
+
+Indexes `sol.col_value[pair.first]` with no check that `col_value` is populated,
+while the row-pair loop two lines below does guard. Also missing `< 0` guards at
+the two `HighsMipSolver.cpp` sites where `pair.first/second` default to `-1`.
+
+### 6.6 OPEN · LOW · `std::printf` to stdout from libhighs
+`highs/mip/HighsMipSolverData.cpp` (~3 sites), `highs/mip/HighsSdRootAggregate.cpp`
+(~13 sites) — on the default `-R` path, bypassing `log_options`/`output_flag`.
+`reportSolveDiagnostics` (post-refactor) does the same for the worker and node
+profiles.
+
+---
+
+## 7. Refactoring (structural, no behaviour change)
+
+Four of the six original targets were done on branch `refactor`
+(`remapSdTemplate` 741→63, `separateLpSolution` 930→282, `evaluateRootNode`
+655→425, `cleanupSolve` 451→89). Remaining:
+
+- **OPEN** `HighsMipSolver::run` — 1201 lines, 15 lambdas. Extract a
+  `TreeSearchDriver` for the subtree/sticky machinery (which also removes it
+  from the vanilla path) and `applyBackgroundProbeResults()`.
+- **OPEN** `highs/bilevel/core/kkt_reformulation.hpp` — 4085 lines. Four clean
+  seams: `slater_dual_bounds.hpp` (~680), `sd_exact_row.hpp` (~540),
+  `separation_models.hpp` (~400), `sd_template_builder.hpp` (~990).
+- **OPEN** `highs/bilevel/core/kkt_heuristics.hpp` — 2309 lines;
+  `heuristics_callback` is ~370 lines at six nesting levels.
+- **OPEN** Missing shared abstractions, each of which would have prevented a
+  finding above: one `EffortClock` (det vs wall, hand-rolled in four files),
+  one `HeurBudget` cap formula (verbatim at seven sites), one
+  `refuseUnderComplementarity(rule,row,col)` gate (copy-pasted at ~30 sites —
+  1.3 above is exactly the site nobody pasted it into), one
+  `for_each_bound_dual(f)` (four hand-written lb/ub loops with mirrored signs),
+  and `HighsDomainChange::col()`/`row()` accessors (`.column` holding a row
+  index has forced eleven scattered `if (isRow) continue;` patches).
+
+---
+
+## 8. Test coverage
+
+- **OPEN** No test exercises any cut generator's validity claim. A test that
+  builds a small KKT model, enumerates its bilevel-feasible points, calls each
+  separator and asserts every emitted row/cut holds at all of them would have
+  caught S1, S2 and S3 statically. This is the single highest-value item in
+  this file.
+- **OPEN** `TestLLPresolve.cpp` covers C1.a sign decisions on five variables.
+  Untested: C1.d dominated bounds (both sides, all four predicates), the C1.b
+  forced-row flip, the ub-side bound release, C1.c flip verification, C3
+  `lambda_fbbt_commit` (including the fixed-side-mu skip whose absence was the
+  fast0507_0_100 wrong-infeasible bug), the `apply_dual_side` dual-column index
+  arithmetic, the `Gl`/`Hl` stand-down, and the whole of `ULPresolve`.
+- **OPEN** Upstream's own unit tests only run with `ALL_TESTS=ON`, which is not
+  the default build config.
+
+---
+
+## 9. PARKED (deliberate, with reason)
+
+- **Concurrency.** `complTiming` / `hpresolve_compl_time_global` non-atomic
+  globals raced by parallel workers; the `heur_spent_` data race between the
+  main thread and the async greedy lane; `DrvTimer` accumulating into plain
+  doubles from worker threads; the `nodeProfile()` process-wide singleton;
+  `shared_incumbent` publish-order tie-breaks. **Reason:** `-j 1` is the
+  default, so none of these is reachable in normal use. Revisit if parallel
+  search is turned on.
+- **Greedy determinism.** `bilevel_greedy.hpp` has zero `det_effort()` uses and
+  seven `steady_clock` budgets, so `HBS_DETERMINISTIC` does not actually make it
+  deterministic. **Reason:** could not be demonstrated to bite — greedy does not
+  fire at all on the instances tried, and repeated runs are bit-identical
+  (5/5 and 3/3). Real in the source, unobserved in practice.
+
+## 10. MOOT (code no longer exists)
+
+The lazy SD projected-cut separator (`HighsSdProjectedCuts.cpp`) and the
+`HBS_SD_ROOT_GATE` cut-delivery arm were deleted by `origin/bilevel`, which
+retires the reviewer findings about `pushGlobalFact` global validity, the
+`use_local` node box source, and the `max_shift = kHighsInf` caller. The two
+open wrong-optimum reports that motivated the review
+(`general20-30-20-20-20-8`, `general30-30-30-20-20-9`) no longer reproduce —
+both verified correct on the pre-fix baseline too, so upstream's cut-rework
+fixed them, not this branch.
