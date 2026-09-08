@@ -1463,8 +1463,8 @@ bool HighsComplementarityCuts::buildCutForPair(SepCtx& ctx, double alpha,
   // dropping a term a_j*x_j is sound only after weakening the rhs by that
   // term's MAXIMUM over a box valid wherever the cut applies:
   //   sum_{i!=j} a_i x_i = a'x - a_j x_j >= cut_rhs - max_box(a_j x_j).
-  // (Note the GE sense flips this relative to HighsSdProjectedCuts, whose
-  // cuts are in the <= form and therefore subtract the MINIMUM.)  The
+  // (Note the GE sense flips this relative to a <=-form cut, which
+  // subtracts the MINIMUM instead.)  The
   // dynamism guard below is no substitute: it bounds only the RETAINED
   // coefficient band, never (dropped coefficient x reachable value).
   //
@@ -1572,8 +1572,8 @@ void HighsComplementarityCuts::separateLpSolution(
   // branch, and the root branch POOLS the winning locally-derived cone
   // (rays anchored on the node-LOCAL domain, including complementarity
   // branching pins made during the plunge) into the GLOBAL cutpool -- an
-  // invalid globalization whenever local != global.  Same fix and same
-  // rationale as HighsSdProjectedCuts.cpp.
+  // invalid globalization whenever local != global.  (The same fix was
+  // applied to the SD projected-cut separator before it was deleted.)
   const bool atRoot = mip.mipdata_->root_eval_active_;
   if (atRoot && !mip.options_mip_->mip_complementarity_root_cuts) return;
   if (!atRoot && !mip.options_mip_->mip_complementarity_node_cuts) return;

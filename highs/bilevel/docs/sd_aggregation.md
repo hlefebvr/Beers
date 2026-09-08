@@ -82,10 +82,19 @@ corners supply both regimes as standing rows.
 ## Knobs
 
 - `HBS_SD_AGGREGATE_CORNERS=0` — dual-optimal row only (no regime corners).
-- `HBS_SD_AGGREGATE_ROWS=0` (deliver as pooled cuts instead of
-  permanent rows), `HBS_SD_AGGREGATE_WARM=0` — retired 2026-08 (warm root
-  start is unconditional), `HBS_SD_AGGREGATE_PROTECT=0` (allow cut aging
-  to discard the dense carriers). See `highs/mip/HighsSdRootAggregate.cpp`.
+- `HBS_SD_AGGREGATE_ROWS=0` — skip the whole presolve-end derivation.
+  (It no longer means "deliver as pooled cuts": there is no cut path any
+  more.)
+- `HBS_SD_AGGREGATE_WARM=0` — retired 2026-08 (warm root start is
+  unconditional).
+- `HBS_SD_ROOT_GATE=1` and `HBS_SD_AGGREGATE_PROTECT=0` — **DELETED
+  2026-09**, together with `addSdRootAggregateCuts`.  The root-gate arm
+  deferred the vacuity gate to the root LP and delivered the aggregate as
+  a protected pool cut; it measured 1.65-3x tree inflation on interKP/OR
+  against the permanent-model-row default (the same model-row-vs-pool-cut
+  channel effect the corner rows show at 1.8-2.3x), so it never had a path
+  to becoming the default.
+  See `highs/mip/HighsSdRootAggregate.cpp`.
 - The root-block LP deliberately has NO time cap: it is solved warm
   from the root basis on the presolved model, where the mode-1 budget
   pathology (below) does not arise.

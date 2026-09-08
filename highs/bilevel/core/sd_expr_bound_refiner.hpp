@@ -35,12 +35,13 @@ namespace highs::bilevel
 {
   namespace core
   {
-    // Warm-basis dynamic refiner for the SD projected-cut expr bounds
-    // (max C_i x over the HPR relaxation).  Handed to the separator via
-    // HighsLp::HighsSdTemplate::refiner; the separator calls refineExprUb
-    // only when the true bilinear SD gap at the LP point is violated but the
-    // box-bound cut is still slack (see HighsSdProjectedCuts.cpp), ranked by
-    // McCormick slack, under a per-call budget.  Solves run on the wrapper's
+    // Warm-basis dynamic refiner for the SD expr bounds (max C_i x over
+    // the HPR relaxation).  Handed to consumers via
+    // HighsLp::HighsSdTemplate::refiner and called only when the true
+    // bilinear SD gap at the LP point is violated but the box-bound cut is
+    // still slack, ranked by McCormick slack, under a per-call budget.
+    // (The projected-cut separator that drove it is deleted; the
+    // exact-SD/aggregate paths still consume the refined bounds.)  Solves run on the wrapper's
     // separation model -- presolve off, simplex_strategy=4 (primal) -- so
     // objective-only changes warm-start from the retained basis.  A
     // COMPLETED solve yields the exact (valid) bound; an iteration-capped or

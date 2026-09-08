@@ -1567,10 +1567,12 @@ namespace highs::bilevel
       // ---------------------------------------------------------------------
 
       // z-FREE lazy SD (no probe): install a projected-cut template -- the
-      // base linear form of the SD inequality plus the per-link data -- and
-      // let HighsSdProjectedCuts separate McCormick cuts on demand.  No z
+      // base linear form of the SD inequality plus the per-link data.  No z
       // columns, no lin_sd row, no product links: the model stays a plain
-      // KKT model.  The separator self-gates by violation.
+      // KKT model.  NOTE the on-demand McCormick separator that consumed
+      // this form is DELETED; only the aggregate_root consumer
+      // (HighsSdRootAggregate, the -R default) is left, so modes 3/4 now
+      // install bookkeeping nothing reads.
       // sd_mode: 3 = row-carried template (protected carrier rows);
       //          4 = mapped column-list template -- remapSdTemplate pushes
       //              the original forms through the affine postsolve map,
@@ -1873,8 +1875,8 @@ namespace highs::bilevel
           {
         // Carrier rows: add the base form and each link expr as FREE model
         // rows.  Presolve protects, rewrites and remaps them, so the
-        // template survives presolve/restarts and HighsSdProjectedCuts
-        // separates natively in the presolved space.  Free rows never
+        // template survives presolve/restarts and stays usable natively in
+        // the presolved space.  Free rows never
         // constrain, so model validity is untouched.  COST: presolve
         // fill-in from column substitutions (see docs/sd_lazy_modes.md);
         // pick this mode when in-tree SD cuts are expected to pay.
@@ -1982,7 +1984,8 @@ namespace highs::bilevel
       // rows, so presolve/restarts stay fully ON.
       // (motivation + measurements: docs/sd_lazy_modes.md)
       //
-      // Same evaluation math as HighsSdProjectedCuts (over-form): per link
+      // Same evaluation math as the deleted projected-cut separator
+      // (over-form): per link
       // z = lambda_p*(C_p x), the pointwise-tighter overestimator over the
       // McCormick box from the ORIGINAL column bounds, merged with
       // slack-ranked gap-triggered refinement LPs (SdExprBoundRefiner,
@@ -2048,7 +2051,7 @@ namespace highs::bilevel
 
         struct Ev { Real u_val, w_val, ulo, uhi, wlo, whi, est; };
         // Pointwise-tighter overestimator of u*w over the box (over-form
-        // only; mirrors HighsSdProjectedCuts::chooseEst).
+        // only; mirrors the deleted separator's chooseEst).
         auto chooseEst = [&](const Ev& e) -> Real {
           const bool h1 = e.uhi < inf && e.wlo > -inf;
           const bool h2 = e.ulo > -inf && e.whi < inf;

@@ -1186,9 +1186,11 @@ class Highs {
 
   /**
    * @brief Install a strong-duality projected-cut template (see
-   * HighsLp::bilevel_.sd_template): the base linear form + per-link data from which
-   * HighsSdProjectedCuts separates z-free McCormick cuts on demand.  Indices
-   * are this model's columns; requires presolve/restarts off (no remap yet).
+   * HighsLp::bilevel_.sd_template): the base linear form + per-link data
+   * describing the z-free strong-duality inequality.  Consumed by
+   * HighsSdRootAggregate (the -R default) and the exact-SD build; the
+   * on-demand McCormick separator that also read it is deleted.  Indices
+   * are this model's columns.
    */
   HighsStatus setSdTemplate(const HighsLp::HighsSdTemplate& tmpl);
 

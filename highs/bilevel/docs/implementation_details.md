@@ -101,9 +101,13 @@ presolve off):
    globally valid regardless of node-local row tightenings.
    *Verified:* results stay correct without a guard here.
 
-The local-cut wiring itself is intact (non-root complementarity cuts use
-`addLocalCut`, removed on backtrack via `removeLocalCutsAfter`); the issue is the
-cut's *validity assumption*, not its scope.
+(HISTORICAL. At the time this was written the local-cut wiring was intact:
+non-root complementarity cuts used `addLocalCut`, removed on backtrack via
+`removeLocalCutsAfter`, and the issue was the cut's *validity assumption*,
+not its scope. `addLocalCut` / `removeLocalCutsAfter` were DELETED 2026-09 —
+HiGHS has no local-cut concept and that store bypassed five cut-pool
+services — so node complementarity cuts now reach the tree only as their
+globally valid shifted-apex companions.)
 
 ## Presolve of row pairs
 

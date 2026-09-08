@@ -128,48 +128,6 @@ struct HighsMipSolverData {
   std::atomic<HighsInt> cutuse_rounds_{0};
   std::atomic<HighsInt> cutuse_improving_{0};
   std::atomic<int> cutuse_phase_{0};
-  // SD-cut dry-out: cuts added since the global dual bound last improved,
-  // and the bound at that time.  When the counter passes the limit the SD
-  // separator disables itself for the rest of the solve -- cut yield
-  // without bound progress is churn.  Atomic (like globalize_*/cutuse_*):
-  // written from separation, which parallel tree search runs in workers; a
-  // racing double-reset is benign, torn reads are what the atomics prevent.
-  // (measurements: docs/sd_lazy_modes.md)
-  std::atomic<double> sd_dryout_ref_bound_{-kHighsInf};
-  std::atomic<HighsInt> sd_cuts_since_gain_{0};
-  // Refinement latch (HIGHS_SD_REFINE_BUDGET_MS): budgets phase-2 OBBT
-  // refinement by WALL TIME since the last win, not LP count (a time budget
-  // self-scales across instances; an LP-count cap that stops one family
-  // starves another).  micros: refinement wall since the last win -- past
-  // the budget, phase-2 refinement (and its background prefetch) is skipped.
-  // lps: parallel diagnostic count.  Both reset on a refine win or any
-  // lower-bound gain.  Atomic for the same reason as the cut-dryout counter.
-  // (rationale + measurements: docs/sd_lazy_modes.md)
-  std::atomic<long> sd_refine_micros_since_win_{0};
-  std::atomic<HighsInt> sd_refine_lps_since_win_{0};
-  // Provisional root SD cuts (HighsSdProjectedCuts): pool indices of the
-  // cuts added by the most recent ROOT separator call plus the root LP
-  // objective at add time.  On the separator's next call no objective lift
-  // means the cuts were bound-neutral vertex churn and they are RETRACTED
-  // from pool and LP; two retraction strikes latch root SD separation off
-  // for this solve.  Root eval is serial, so plain members; pending indices
-  // are cleared in runSetup, the strike count and latch persist.
-  // (measurements: docs/sd_lazy_modes.md)
-  // Pending entries carry the pool SLOT GENERATION recorded at add time:
-  // pool slots can be aged out and reused between record and verdict (5x
-  // performAging after root eval, OBBT pushes at nodes), so an index alone
-  // may point at an unrelated cut by verdict time -- retract only when the
-  // generation still matches (the earlier rhs matching mis-fired on
-  // coincidentally equal rhs, e.g. the common 0.0).
-  std::vector<std::pair<HighsInt, uint32_t>> sd_pending_cuts_;
-  double sd_pending_obj_ = -kHighsInf;
-  HighsInt sd_root_retract_strikes_ = 0;
-  bool sd_root_churn_latch_ = false;
-  // Root LP objective at the last retraction: while the root LP still sits
-  // at this level the vertex is unchanged and re-deriving would reproduce
-  // the very cut just retracted -- another pointless exposure round.  The
-  // second strike (and the latch) is reserved for a genuinely moved vertex.
-  double sd_retract_obj_ = -kHighsInf;
   // True exactly while evaluateRootNode runs (set around the single call in
   // HighsMipSolver::run, so mid-eval restarts stay inside the window).  The
   // reliable root-vs-node signal for separators: num_nodes is only flushed
@@ -756,7 +714,7 @@ struct HighsMipSolverData {
 
   // Map the SD projected-cut template into the presolved column space so the
   // separator can run with presolve on; drops the template if presolve broke
-  // the base form.  See remapSdTemplate / HighsSdProjectedCuts.
+  // the base form.  See remapSdTemplate.
   void remapSdTemplate();
   // Push the ORIGINAL-space capacity-bound links through the cumulative
   // postsolve map into presolved space, so HighsSdCapBoundCuts can run WITH

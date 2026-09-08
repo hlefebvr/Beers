@@ -354,8 +354,10 @@ rows (including rows pinned by row-active branching) are skipped.
 - A step below `kMinStep` would produce a huge coefficient; the cut is
   abandoned rather than dropping the term (dropping would claim the ray never
   exits $Q$ and cut off feasible points).
-- Node cuts use node-local bounds → added via `addLocalCut` (popped on
-  backtrack). Root cuts are globally valid → cut pool.
+- Node cuts are derived over node-local bounds, so they are NOT delivered as
+  rows (the `addLocalCut` mechanism was deleted 2026-09): only the globally
+  valid shifted-apex companion of an accepted node candidate reaches the cut
+  pool. Root cuts are globally valid → cut pool directly.
 
 ### 6.3 Restart interaction (fixed alongside)
 

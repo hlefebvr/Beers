@@ -81,7 +81,7 @@ void highsSafeDropTinyCoefficientsOverBox(std::vector<HighsInt>& inds,
 
 /// Inf-guarded accumulation of one term a * x, x in [lo, up], into a running
 /// interval [acc_lo, acc_hi] enclosing a'x over a box.  Extracted from the
-/// hand-rolled loops in HighsSdProjectedCuts with
+/// hand-rolled loops in the SD projected-cut separator (since deleted) with
 /// their exact guard semantics:
 ///  - a == 0 contributes nothing (evaluating 0 * inf bound would be NaN);
 ///  - a side saturates to -/+kHighsInf as soon as the term's contribution on

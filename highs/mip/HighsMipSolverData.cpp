@@ -3056,7 +3056,7 @@ void HighsMipSolverData::runMipPresolve(
     remapComplementarityPairs();
     // Row-carried SD templates survive presolve (protected carrier rows,
     // pure index remap); mapped column-list templates are pushed through
-    // the affine postsolve map.  Both let HighsSdProjectedCuts run WITH
+    // the affine postsolve map.  Both keep the template usable WITH
     // presolve on, at the root and at tree nodes.  Legacy column-list
     // templates are only CLEARED off the presolve copy: presolve transforms
     // away ~half the SD base-form columns, so that representation cannot
@@ -3444,23 +3444,6 @@ void HighsMipSolverData::runSetup() {
   cutuse_rounds_.store(0);
   cutuse_improving_.store(0);
   cutuse_phase_.store(0);
-  // The SD dry-out reference is a lower_bound snapshot in the CURRENT
-  // objective space; after a restart the offset generally changes, so a
-  // carried value would compare mismatched spaces and could latch SD
-  // separation off for the whole solve. Re-arm fresh instead.
-  sd_dryout_ref_bound_.store(-kHighsInf, std::memory_order_relaxed);
-  sd_cuts_since_gain_.store(0, std::memory_order_relaxed);
-  // Pending provisional SD root cuts refer to pool entries, which do not
-  // survive a restart; the retract strikes and latch DO persist (see
-  // HighsMipSolverData.h).
-  sd_pending_cuts_.clear();
-  sd_pending_obj_ = -kHighsInf;
-  // Same offset round-trip as upper_limit/lower_bound above: the
-  // retraction reference survives restarts in the current objective space,
-  // so the same-vertex guard stays armed at the restarted root (a restart
-  // does not move the LP vertex the way another separator's lift does).
-  // -inf on the first setup stays -inf.
-  sd_retract_obj_ -= mipsolver.model_->offset_;
   complrootredcost.clear();
   complrootvalue.clear();
   complrootlower.clear();
@@ -4263,7 +4246,6 @@ void HighsMipSolverData::performRestart() {
 
   upper_bound += mipsolver.model_->offset_;
   lower_bound += mipsolver.model_->offset_;
-  sd_retract_obj_ += mipsolver.model_->offset_;
   // -inf stays -inf (IEEE); pairs with the subtraction in runSetup.
   compl_probe_improving_lb_ += mipsolver.model_->offset_;
 
@@ -6590,10 +6572,10 @@ void HighsMipSolverData::remapSdTemplate() {
   // one whose affine transform above bailed out.  Nothing sound can be
   // salvaged per-link -- dropping a link whose columns were transformed drops
   // a bilinear TERM, and an incomplete sum is not a valid inequality -- so
-  // clear the presolved copy and separate nothing.  HighsSdProjectedCuts
-  // reads the SOLVING model only and has no fallback to orig_model_, so an
-  // empty template here means the separator stays silent rather than
-  // reverting to original-space indices.
+  // clear the presolved copy and consume nothing.  Template consumers
+  // read the SOLVING model only and have no fallback to orig_model_, so an
+  // empty template here means they stay silent rather than reverting to
+  // original-space indices.
   dst = HighsLp::HighsSdTemplate();
 }
 
