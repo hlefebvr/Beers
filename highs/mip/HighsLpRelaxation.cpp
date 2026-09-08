@@ -219,6 +219,11 @@ HighsLpRelaxation::HighsLpRelaxation(const HighsMipSolver& mipsolver)
             ? 0.0
             : mipsolver.options_mip_->dual_simplex_cost_perturbation_multiplier);
   }
+  // The node LP is the warm, same-dimension re-solve pattern the frozen
+  // random-vector reuse was measured on, so enable it HERE rather than
+  // globally: on a plain Highs object the option stays off and the simplex
+  // reproduces upstream exactly (see HEkk::initialiseSimplexLpRandomVectors).
+  lpsolver.setOptionValue("simplex_freeze_random_vectors", true);
   lpsolver.setOptionValue("simplex_price_strategy",
                           mipsolver.options_mip_->simplex_price_strategy);
   lpsolver.setOptionValue("simplex_update_limit",

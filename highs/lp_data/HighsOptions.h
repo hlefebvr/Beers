@@ -453,6 +453,7 @@ struct HighsOptionsStruct {
   bool presolve_rule_logging;
   bool presolve_remove_slacks;
   bool presolve_no_duplicate_col_merge;
+  bool simplex_freeze_random_vectors;
   bool no_unnecessary_rebuild_refactor;
   double rebuild_refactor_solution_error_tolerance;
   double dual_steepest_edge_weight_error_tolerance;
@@ -632,6 +633,7 @@ struct HighsOptionsStruct {
         presolve_rule_logging(false),
         presolve_remove_slacks(false),
         presolve_no_duplicate_col_merge(false),
+        simplex_freeze_random_vectors(false),
         no_unnecessary_rebuild_refactor(false),
         rebuild_refactor_solution_error_tolerance(0.0),
         dual_steepest_edge_weight_error_tolerance(0.0),
@@ -1740,6 +1742,16 @@ class HighsOptions : public HighsOptionsStruct {
     record_bool = new OptionRecordBool("presolve_no_duplicate_col_merge",
                                        "Skip duplicate-column merge in presolve",
                                        advanced, &presolve_no_duplicate_col_merge, false);
+    records.push_back(record_bool);
+
+    record_bool = new OptionRecordBool(
+        "simplex_freeze_random_vectors",
+        "Reuse the simplex random permutation/perturbation vectors across "
+        "same-dimension re-solves of one HEkk instance instead of "
+        "regenerating them. Cheaper for B&B node re-solves, but NOT "
+        "bit-identical to regenerating, so it changes the pivot tie-break "
+        "sequence. Off by default; the MIP node LP turns it on.",
+        advanced, &simplex_freeze_random_vectors, false);
     records.push_back(record_bool);
 
     record_int = new OptionRecordInt(

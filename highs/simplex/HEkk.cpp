@@ -10,6 +10,8 @@
  */
 #include "simplex/HEkk.h"
 
+#include <bilevel/data/env_flag.hpp>
+
 #include "lp_data/HighsLpSolverObject.h"
 #include "lp_data/HighsLpUtils.h"
 #include "lp_data/HighsModelUtils.h"
@@ -1886,15 +1888,24 @@ void HEkk::initialiseSimplexLpRandomVectors() {
   // per-call overhead.  Reuse never affects the returned optimum; it only
   // fixes the pivot tie-break sequence across re-solves.
   //
-  // DEFAULT ON, adaptive-guarded: freezing is NOT bit-identical to
-  // regenerating, and on some instances the frozen sequence induces
-  // degenerate warm re-solves; the guard (returnFromSolve) latches freezing
-  // off for the rest of this HEkk's life once the windowed iteration mean
-  // crosses the threshold.  HBS_NO_FROZEN_RANDVEC disables freezing outright;
-  // HBS_FREEZE_NOGUARD keeps freezing but disables the guard (for A/B).
+  // OPT-IN, adaptive-guarded: freezing is NOT bit-identical to regenerating,
+  // so it changes the pivot tie-break sequence -- an ordinary LP solved twice
+  // on one Highs object would otherwise take a different path than upstream
+  // (measured: adlittle 87 -> 86 simplex iterations, and 9 of upstream's
+  // `--presolve=off` reference tests fail).  It is therefore gated on the
+  // `simplex_freeze_random_vectors` option, default FALSE, which the MIP node
+  // LP turns on for itself (HighsLpRelaxation) -- that is the warm
+  // same-dimension re-solve pattern it was measured to help.
+  //
+  // On some instances the frozen sequence induces degenerate warm re-solves;
+  // the guard (returnFromSolve) latches freezing off for the rest of this
+  // HEkk's life once the windowed iteration mean crosses the threshold.
+  // HBS_NO_FROZEN_RANDVEC=1 disables freezing even where the option enables
+  // it; HBS_FREEZE_NOGUARD keeps freezing but disables the guard (for A/B).
   // (measurements: docs/node_lp_fast_lanes.md)
-  static const bool _freeze_enabled =
-      std::getenv("HBS_NO_FROZEN_RANDVEC") == nullptr;
+  const bool _freeze_enabled =
+      options_->simplex_freeze_random_vectors &&
+      !::highs::bilevel::util::hbs_env_on("HBS_NO_FROZEN_RANDVEC", false);
   froze_randvec_this_solve_ = false;
   if (_freeze_enabled && !freeze_randvec_latched_off_ &&
       info_.numColPermutation_.size() == static_cast<size_t>(num_col) &&
