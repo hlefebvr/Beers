@@ -39,12 +39,6 @@ class HighsDomain;
 /// This performs ONLY the safe drop + compaction. It does not compute the
 /// integral-support flag or any other postprocessing (those remain the
 /// responsibility of the specific caller).
-/// \p keep_unbounded selects what happens when a tiny coefficient sits on a
-/// column with no finite bound to compensate the drop over: false (default)
-/// fails the call, so the caller discards the whole cut; true keeps that one
-/// coefficient and drops the rest, which is always sound and is what
-/// highsSafeDropTinyCoefficientsOverBox already does.
-///
 /// NOTE the drop compensates the rhs by bound * coefficient, so a tiny
 /// coefficient on a LARGE bound still moves the cut a long way and can erase
 /// its violation.  Callers whose cuts live on large-bound columns should skip
@@ -53,8 +47,7 @@ class HighsDomain;
 bool highsSafeDropTinyCoefficients(HighsInt& len, HighsInt* inds, double* vals,
                                    HighsCDouble& rhs,
                                    const HighsDomain& globaldom,
-                                   double min_coeff_value,
-                                   bool keep_unbounded = false);
+                                   double min_coeff_value);
 
 /// Drop-tiny-coefficient-with-rhs-compensation policy shared by the bilevel
 /// separators (complementarity intersection cuts, SD projected cuts,

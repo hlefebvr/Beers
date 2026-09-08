@@ -48,8 +48,7 @@ class HighsCutGeneration {
   HighsInt* inds;
   HighsCDouble rhs;
   bool integralSupport;
-  // Set by finalizeAndAddCut; see its keepUnboundedTiny parameter.
-  bool keepUnboundedTiny_ = false;
+  // Set by finalizeAndAddCut; see its skipTinyDrop parameter.
   bool skipTinyDrop_ = false;
   bool integralCoefficients;
   HighsInt rowlen;
@@ -113,9 +112,9 @@ class HighsCutGeneration {
   /// applies postprocessing to an externally generated cut and adds it to the
   /// cutpool if it is violated enough.
   ///
-  /// keepUnboundedTiny / skipTinyDrop control the tiny-coefficient cleanup;
-  /// see highsSafeDropTinyCoefficients and the skipTinyDrop use in
-  /// postprocessCut. Both default to the historical behaviour.
+  /// skipTinyDrop controls the tiny-coefficient cleanup; see
+  /// highsSafeDropTinyCoefficients and its use in postprocessCut.  It
+  /// defaults to the historical behaviour.
   ///
   /// propagate / extractCliques are forwarded verbatim to
   /// HighsCutPool::addCut; their defaults are addCut's own, so a caller that
@@ -125,9 +124,8 @@ class HighsCutGeneration {
   /// than pay the (fruitless) clique extraction.
   bool finalizeAndAddCut(const HighsDomain& globaldom,
                          std::vector<HighsInt>& inds, std::vector<double>& vals,
-                         double& rhs, bool keepUnboundedTiny = false,
-                         bool skipTinyDrop = false, bool propagate = true,
-                         bool extractCliques = true);
+                         double& rhs, bool skipTinyDrop = false,
+                         bool propagate = true, bool extractCliques = true);
 };
 
 #endif

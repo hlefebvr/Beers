@@ -2276,16 +2276,14 @@ void HighsComplementarityCuts::separateLpSolution(
       for (double& v : cut_vals) v = -v;
       double le_rhs = -win.rhs;
       HighsCutGeneration cutGen(ctx.lpRelaxation, cutpool);
-      // keepUnboundedTiny: KKT models carry lambda columns with infinite
-      // bounds, and a tiny coefficient on one of those cannot be compensated
-      // when dropped.  Without this the cleanup discards the WHOLE cut over a
-      // single such entry -- measured 85 of 91 root cuts on lotsize_0_100,
-      // precisely the instance whose root cuts decide it.
-      // skipTinyDrop: the drop compensates the rhs over the column's bound, so
-      // on a LARGE bound it moves the cut far enough to erase its violation
-      // (757 useful root cuts collapse to 123; bounding the shift to feastol
-      // still costs 46x), and keeping every coefficient is sound by
-      // construction.
+      // skipTinyDrop: skipping the tiny-coefficient drop ENTIRELY is what
+      // preserves these cuts.  The drop compensates the rhs over the column's
+      // bound, so on a LARGE bound -- and KKT models are full of them -- it
+      // moves the cut far enough to erase its violation.  Measured on
+      // lotsize_0_100: 757 root cuts pooled in 0.82s with the drop skipped
+      // versus 123 and a time limit with it, and merely bounding the shift to
+      // feastol still costs 46x.  Keeping every coefficient is sound by
+      // construction: an unmodified cut cannot be weakened.
       // propagate = true: the pooled cut takes part in CutpoolPropagation, so
       // it tightens bounds as well as cutting -- deliberate, and the reason
       // this sink does not simply mirror the old direct addCut call.
@@ -2294,7 +2292,6 @@ void HighsComplementarityCuts::separateLpSolution(
       // the extraction is pure cost.  Every cut sink in this fork passes
       // false; only vanilla HiGHS's own binary-row separators want it.
       if (cutGen.finalizeAndAddCut(ctx.gdom, cut_inds, cut_vals, le_rhs,
-                                   /*keepUnboundedTiny=*/true,
                                    /*skipTinyDrop=*/true,
                                    /*propagate=*/true,
                                    /*extractCliques=*/false))

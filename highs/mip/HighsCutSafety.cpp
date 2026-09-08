@@ -16,8 +16,7 @@
 bool highsSafeDropTinyCoefficients(HighsInt& len, HighsInt* inds, double* vals,
                                    HighsCDouble& rhs,
                                    const HighsDomain& globaldom,
-                                   double min_coeff_value,
-                                   bool keep_unbounded) {
+                                   double min_coeff_value) {
   // Drop coefficients that are too small to be numerically reliable, safely
   // compensating the right hand side over the global bounds. This mirrors the
   // logic in HighsCutGeneration::postprocessCut (from which it was extracted).
@@ -26,16 +25,7 @@ bool highsSafeDropTinyCoefficients(HighsInt& len, HighsInt* inds, double* vals,
     if (std::abs(vals[i]) <= min_coeff_value) {
       const double bound = vals[i] < 0 ? globaldom.col_upper_[inds[i]]
                                        : globaldom.col_lower_[inds[i]];
-      if (bound == kHighsInf || bound == -kHighsInf) {
-        // No finite bound to compensate the drop over.  Dropping is an
-        // OPTIMISATION, not a requirement: keeping the coefficient leaves the
-        // cut exactly as derived and is always sound, whereas failing the
-        // whole call makes the caller discard a valid cut over one tiny
-        // entry.  This mirrors highsSafeDropTinyCoefficientsOverBox, which
-        // already keeps the coefficient when no finite extreme exists.
-        if (keep_unbounded) continue;
-        return false;
-      }
+      if (bound == kHighsInf || bound == -kHighsInf) return false;
       rhs -= bound * vals[i];
       vals[i] = 0.0;
     }

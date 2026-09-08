@@ -795,8 +795,7 @@ bool HighsCutGeneration::postprocessCut(const HighsDomain& globaldom) {
   // the bilevel fork's injected-cut paths via highsSafeDropTinyCoefficients so
   // both get identical numerical hygiene.
   if (!highsSafeDropTinyCoefficients(rowlen, inds, vals, rhs, globaldom,
-                                     minCoefficientValue,
-                                     keepUnboundedTiny_)) {
+                                     minCoefficientValue)) {
     return false;
   }
 
@@ -1288,10 +1287,8 @@ bool HighsCutGeneration::finalizeAndAddCut(const HighsDomain& globaldom,
                                            std::vector<HighsInt>& inds_,
                                            std::vector<double>& vals_,
                                            double& rhs_,
-                                           bool keepUnboundedTiny,
                                            bool skipTinyDrop, bool propagate,
                                            bool extractCliques) {
-  keepUnboundedTiny_ = keepUnboundedTiny;
   skipTinyDrop_ = skipTinyDrop;
   complementation.clear();
   rowlen = inds_.size();
