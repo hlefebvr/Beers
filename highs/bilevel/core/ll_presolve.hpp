@@ -570,8 +570,10 @@ namespace highs::bilevel
         std::vector<Real> lo(n_dual), hi(n_dual);
         for (Index k = 0; k < n_dual; ++k)
           {
-            lo[k] = ::highs::bilevel::util::hgs_lb(model, first_dual_var_idx + k);
-            hi[k] = ::highs::bilevel::util::hgs_ub(model, first_dual_var_idx + k);
+            lo[k] = fbbt_seed(
+              ::highs::bilevel::util::hgs_lb(model, first_dual_var_idx + k));
+            hi[k] = fbbt_seed(
+              ::highs::bilevel::util::hgs_ub(model, first_dual_var_idx + k));
           }
         bool infeasible = false;
         stats_.fbbt_rounds +=
@@ -1113,6 +1115,22 @@ namespace highs::bilevel
       // shared per-row interval-activity scan: finite-part sums plus per-side
       // infinity counters.  fbbt_fixpoint needs the counters for its
       // single-inf residual trick; row_activity saturates them back to +-inf.
+      // HiGHS stores an infinite bound as +-kHighsInf (1e30), but the FBBT
+      // machinery below detects infinity with `== +-numeric_limits::infinity()`
+      // and saturates to it.  Seeds therefore have to be normalized on the way
+      // in, or the infinity COUNTERS never fire: n_lo_inf/n_hi_inf stay 0, the
+      // documented single-infinity residual trick is dead, and residuals
+      // computed over several 1e30 terms come out finite -- fabricating a
+      // bound, or crossing lo > hi and reporting a spurious infeasibility.
+      static Real
+      fbbt_seed(Real v)
+      {
+        const Real hgs_inf = ::highs::bilevel::util::hgs_infinity();
+        if (v >= hgs_inf) return std::numeric_limits<Real>::infinity();
+        if (v <= -hgs_inf) return -std::numeric_limits<Real>::infinity();
+        return v;
+      }
+
       static void
       row_activity_counted(const FbbtRow& row, const std::vector<Real>& lo,
                            const std::vector<Real>& hi, Real& act_lo,
@@ -1255,7 +1273,13 @@ namespace highs::bilevel
       void
       duality_fixing(InstanceData& data)
       {
-        const Real inf = std::numeric_limits<Real>::infinity();
+        // MUST be the HiGHS infinity (1e30), not numeric_limits::infinity():
+        // data.primal_vars holds bounds verbatim from HiGHS, so a FREE
+        // variable reads -+1e30 and `lb > -numeric_limits::infinity()` is
+        // true for it.  The variable would then be "fixed" at lb = -1e30 and
+        // fixed_side_ set, driving apply_dual_side's mu zeroing and pair
+        // removal for a variable that has no bound-dual column at all.
+        const Real inf = ::highs::bilevel::util::hgs_infinity();
         const Index ul_rows = data.ul_num_primal_constraints;
         for (Index j = data.ul_num_primal_vars; j < data.num_primal_vars; ++j)
           {
@@ -1328,8 +1352,8 @@ namespace highs::bilevel
         scratch_hi_.resize(n_vars);
         for (Index j = 0; j < n_vars; ++j)
           {
-            scratch_lo_[j] = data.primal_vars.lb(j);
-            scratch_hi_[j] = data.primal_vars.ub(j);
+            scratch_lo_[j] = fbbt_seed(data.primal_vars.lb(j));
+            scratch_hi_[j] = fbbt_seed(data.primal_vars.ub(j));
           }
         bool infeasible = false;
         stats_.fbbt_rounds += fbbt_fixpoint(ll_rows_, scratch_lo_, scratch_hi_,

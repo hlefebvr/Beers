@@ -103,6 +103,10 @@ if(BUILD_BILEVEL)
   #    x = 1: optimum 4.0.
   # ---------------------------------------------------------------------------
   add_hbs_test(hbs_synth_dualfix "synthetic/synth_dualfix" 30)
+  # Pins the MPS objective CONSTANT: identical to synth_dualfix but with an
+  # objective-row RHS entry, so its optimum is 7.0 rather than 0.0.  A loader
+  # that ignores HighsLp::offset_ returns 0.0 here.
+  add_hbs_test(hbs_synth_objconst "synthetic/synth_objconst" 30)
   add_hbs_test(hbs_synth_deadrow "synthetic/synth_deadrow" 30)
   add_hbs_test(hbs_synth_elastic "synthetic/synth_elastic" 30)
   _hbs_test(hbs_synth_dualfix "synthetic/synth_dualfix" 30 "_llpoff")

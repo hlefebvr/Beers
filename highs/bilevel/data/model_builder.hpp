@@ -98,6 +98,10 @@ namespace highs::bilevel
         // add upper level objective
         /// c_u^T x + d_u^T y
         linear_objective(model, data.cu, data.du);
+        // Carry the leader objective constant onto the built model so the
+        // reported optimum matches the original .mps.
+        if (data.ul_obj_const != Real(0))
+          ::highs::bilevel::util::hgs_obj_offset(model, data.ul_obj_const);
 
         /// 0.5 * x^T H_u x + 0.5 * y^T G_u y
 	if (data.Hu.num_nonzeros()>0 || data.Gu.num_nonzeros()>0)

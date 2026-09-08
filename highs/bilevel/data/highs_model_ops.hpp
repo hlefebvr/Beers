@@ -358,6 +358,16 @@ namespace highs::bilevel
       return coeffs;
     }
 
+    inline double hgs_obj_offset(const Highs& m)
+    {
+      return m.getLp().offset_;
+    }
+
+    inline void hgs_obj_offset(Highs& m, double offset)
+    {
+      hgs_check(m.changeObjectiveOffset(offset), "ObjOffset set");
+    }
+
     inline void hgs_model_sense(Highs& m, int model_sense)
     {
       ObjSense sense = (model_sense == -1) ? ObjSense::kMaximize : ObjSense::kMinimize;

@@ -191,6 +191,14 @@ namespace highs::bilevel
         // A tightening is committed only if it beats the current bound by this
         // margin, keeping sub-eps cascades from churning the fixpoint.
         auto improves = [](Real cand, Real cur) {
+          // Replacing an INFINITE bound with a finite one always improves.
+          // Without this the |cand - cur| test evaluates to inf > inf (or,
+          // with HiGHS's 1e30, to a 1e21-scale threshold) and is false, so
+          // the lever could never do the one thing run()'s own comment gives
+          // as its purpose: "make an infinite bound finite" to enable a
+          // dual-fix below.
+          const Real hgs_inf = ::highs::bilevel::util::hgs_infinity();
+          if (!(std::fabs(cur) < hgs_inf)) return std::fabs(cand) < hgs_inf;
           return std::fabs(cand - cur) >
                  std::max(Real(1e-7), Real(1e-9) * std::fabs(cur));
         };
@@ -295,7 +303,11 @@ namespace highs::bilevel
       void
       dual_fix_pure_leader(InstanceData& data)
       {
-        const Real inf   = std::numeric_limits<Real>::infinity();
+        // HiGHS infinity (1e30), not numeric_limits::infinity() -- see the
+        // note in LLPresolve::duality_fixing.  With the wrong one a free
+        // pure-leader column is fixed at -+1e30, producing a column with
+        // lower == upper == -+kHighsInf and 1e30-scale row activities.
+        const Real inf   = ::highs::bilevel::util::hgs_infinity();
         const Index n_ul = data.ul_num_primal_vars;
 
         // Dense leader objective coefficients (linear part, cu).

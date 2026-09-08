@@ -681,6 +681,12 @@ namespace highs::bilevel
       {
 	IntValue ul_obj_sense = ::highs::bilevel::util::hgs_model_sense(mps_model_);
 	RealVector coeffs = ::highs::bilevel::util::hgs_obj_coeffs(mps_model_, num_vars_);
+	// The objective CONSTANT gets the same sense treatment as the
+	// coefficients below.  It was previously never read, so any instance
+	// whose .mps puts an RHS entry on the objective row had its optimum
+	// reported off by exactly this amount.
+	ul_obj_const_ = ul_obj_sense
+	  * ::highs::bilevel::util::hgs_obj_offset(mps_model_);
 	for (Index orig_var_idx = 0; orig_var_idx < num_vars_; ++orig_var_idx)
 	  {
 	    Index ordered_var_idx = orig_var_idx_to_ordered_var_idx_[orig_var_idx];
@@ -826,6 +832,7 @@ namespace highs::bilevel
       SparseMatrix& Gl_ = result_.Gl;
       SparseVector& cu_ = result_.cu;
       SparseVector& du_ = result_.du;
+      Real& ul_obj_const_ = result_.ul_obj_const;
       SparseVector& cl_ = result_.cl;
       SparseVector& dl_ = result_.dl;
       SparseMatrix& A_ = result_.A;
