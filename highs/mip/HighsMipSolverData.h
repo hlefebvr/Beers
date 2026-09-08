@@ -699,6 +699,10 @@ struct HighsMipSolverData {
   // separator can run with presolve on; drops the template if presolve broke
   // the base form.  See remapSdTemplate.
   void remapSdTemplate();
+  // The row-carried branch of remapSdTemplate.  The template is maintained
+  // IN presolve, so this only validates the presolved copy in place and
+  // clears it when presolve broke it -- it never rebuilds from the original.
+  void validateRowCarriedSdTemplate();
   // Push the ORIGINAL-space capacity-bound links through the cumulative
   // postsolve map into presolved space, so HighsSdCapBoundCuts can run WITH
   // presolve and restarts enabled. Unlike the SD template -- whose channels

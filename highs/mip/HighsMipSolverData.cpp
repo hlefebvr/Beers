@@ -5296,37 +5296,44 @@ void HighsMipSolverData::remapCapBoundLinks() {
                  (int)dst.mapped_generation, dst.lambda, dst.obj_ratio);
 }
 
+// Row-carried template: maintained IN presolve -- carrier rows are
+// protected (rowComplMember, unconditional), their indices are remapped
+// at every shrink and their constant shifts are accumulated at every
+// constant-moving reduction (sdCarrierShift hooks in HPresolve).  So
+// presolvedModel.bilevel_.sd_template already IS the correct presolved-space
+// template when this runs (and cumulative across restarts, since restart
+// presolve starts from the previous presolved template).  Validate only;
+// do NOT rebuild from src -- that would discard the accumulated shifts.
+void HighsMipSolverData::validateRowCarriedSdTemplate() {
+  auto& dst = presolvedModel.bilevel_.sd_template;
+  bool ok = dst.base_row >= 0 && dst.base_row < presolvedModel.num_row_ &&
+            !dst.links.empty();
+  if (ok) {
+    for (const auto& lk : dst.links) {
+      if (lk.expr_row < 0 || lk.expr_row >= presolvedModel.num_row_ ||
+          lk.u_col < 0 || lk.u_col >= presolvedModel.num_col_) {
+        ok = false;
+        break;
+      }
+    }
+  }
+  if (!ok) dst = HighsLp::HighsSdTemplate();
+  if (std::getenv("HBS_SEEDED_CUTS_LOG") || std::getenv("HIGHS_SD_PROJ_STATS"))
+    std::fprintf(stderr,
+                 "[sd-remap] row-carried template %s under presolve "
+                 "(%d links)\n",
+                 ok ? "USABLE" : "DISABLED", (int)dst.links.size());
+}
+
 void HighsMipSolverData::remapSdTemplate() {
   const auto& src = mipsolver.orig_model_->bilevel_.sd_template;
   auto& dst = presolvedModel.bilevel_.sd_template;
 
-  // Row-carried template: maintained IN presolve -- carrier rows are
-  // protected (rowComplMember, unconditional), their indices are remapped
-  // at every shrink and their constant shifts are accumulated at every
-  // constant-moving reduction (sdCarrierShift hooks in HPresolve).  So
-  // presolvedModel.bilevel_.sd_template already IS the correct presolved-space
-  // template when this runs (and cumulative across restarts, since restart
-  // presolve starts from the previous presolved template).  Validate only;
-  // do NOT rebuild from src -- that would discard the accumulated shifts.
+  // Row-carried template: already maintained in presolve, so validate the
+  // presolved copy in place and never rebuild it from src.  See
+  // validateRowCarriedSdTemplate.
   if (src.base_row >= 0) {
-    bool ok = dst.base_row >= 0 && dst.base_row < presolvedModel.num_row_ &&
-              !dst.links.empty();
-    if (ok) {
-      for (const auto& lk : dst.links) {
-        if (lk.expr_row < 0 || lk.expr_row >= presolvedModel.num_row_ ||
-            lk.u_col < 0 || lk.u_col >= presolvedModel.num_col_) {
-          ok = false;
-          break;
-        }
-      }
-    }
-    if (!ok) dst = HighsLp::HighsSdTemplate();
-    if (std::getenv("HBS_SEEDED_CUTS_LOG") ||
-        std::getenv("HIGHS_SD_PROJ_STATS"))
-      std::fprintf(stderr,
-                   "[sd-remap] row-carried template %s under presolve "
-                   "(%d links)\n",
-                   ok ? "USABLE" : "DISABLED", (int)dst.links.size());
+    validateRowCarriedSdTemplate();
     return;
   }
 
