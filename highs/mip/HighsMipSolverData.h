@@ -832,6 +832,25 @@ struct HighsMipSolverData {
 
   void evaluateRootNode(HighsMipWorker& worker);
 
+  // How the caller must leave the root pass after a restart was performed
+  // (see performRootRestart).
+  enum class RootRestartOutcome {
+    kRestartLoop,     // re-enter the root pass from the top
+    kReturnClockOff,  // stop the root clock and return
+    kReturnBare       // return WITHOUT stopping the root clock
+  };
+  // The shared body of the two root restart sites in evaluateRootNode: cancel
+  // and join the background task group, announce the fixing rate, perform the
+  // restart and report how the caller must leave.  The two sites differ only
+  // in their gate and threshold (kept at the call sites), in whether the
+  // separation-round cap is clamped first (done by the caller), and in whether
+  // a terminate() check sits between performRestart and the restart counter --
+  // hence check_terminate.
+  RootRestartOutcome performRootRestart(highs::parallel::TaskGroup& tg,
+                                        HighsProfiling* profiling,
+                                        double fixingRate,
+                                        bool check_terminate);
+
   bool addIncumbent(const std::vector<double>& sol, double solobj,
                     const int solution_source,
                     const bool print_display_line = true,

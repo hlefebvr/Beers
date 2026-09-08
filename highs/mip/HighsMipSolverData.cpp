@@ -4440,6 +4440,30 @@ static void clockOff(HighsProfiling* profiling) {
   if (clock2_running) profiling->stop(kMipClockEvaluateRootNode2);
 }
 
+HighsMipSolverData::RootRestartOutcome HighsMipSolverData::performRootRestart(
+    highs::parallel::TaskGroup& tg, HighsProfiling* profiling,
+    double fixingRate, bool check_terminate) {
+  tg.cancel();
+  // With no integer columns, percentageInactiveIntegers() reports the
+  // fraction of complementarity pairs resolved by root propagation, so the
+  // stock "integer columns" wording would be misleading -- name it.
+  const bool compl_mode = isPurePairModel();
+  highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+               "\n%.1f%% %s, restarting\n", fixingRate,
+               compl_mode ? "complementarities resolved"
+                          : "inactive integer columns");
+  tg.taskWait();
+  profiling->start(kMipClockPerformRestart);
+  performRestart();
+  profiling->stop(kMipClockPerformRestart);
+  if (check_terminate && mipsolver.terminate())
+    return RootRestartOutcome::kReturnBare;
+  ++numRestartsRoot;
+  if (mipsolver.modelstatus_ == HighsModelStatus::kNotset)
+    return RootRestartOutcome::kRestartLoop;
+  return RootRestartOutcome::kReturnClockOff;
+}
+
 void HighsMipSolverData::evaluateRootNode(HighsMipWorker& worker) {
   // The analytic centre only feeds central rounding (a heuristic that cannot
   // produce complementarity-feasible points) and bound fixing; skip the IPM
@@ -4622,24 +4646,14 @@ restart:
       mipsolver.options_mip_->presolve != kHighsOffString) {
     double fixingRate = percentageInactiveIntegers();
     if (fixingRate >= 10.0) {
-      tg.cancel();
-      // With no integer columns, percentageInactiveIntegers() reports the
-      // fraction of complementarity pairs resolved by root propagation, so the
-      // stock "integer columns" wording would be misleading -- name it.
-      const bool compl_mode = isPurePairModel();
-      highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-                   "\n%.1f%% %s, restarting\n", fixingRate,
-                   compl_mode ? "complementarities resolved"
-                              : "inactive integer columns");
-      tg.taskWait();
-      profiling->start(kMipClockPerformRestart);
-      performRestart();
-      profiling->stop(kMipClockPerformRestart);
-      ++numRestartsRoot;
-      if (mipsolver.modelstatus_ == HighsModelStatus::kNotset) {
+      const RootRestartOutcome outcome =
+          performRootRestart(tg, profiling, fixingRate,
+                             /*check_terminate=*/false);
+      if (outcome == RootRestartOutcome::kRestartLoop) {
         clockOff(profiling);
         goto restart;
       }
+      if (outcome == RootRestartOutcome::kReturnBare) return;
 
       return clockOff(profiling);
     }
@@ -5057,20 +5071,14 @@ restart:
       double fixingRate = percentageInactiveIntegers();
       if (fixingRate >= 2.5 + 7.5 * mipsolver.submip ||
           (!mipsolver.submip && fixingRate > 0 && numRestarts == 0)) {
-        tg.cancel();
-        const bool compl_mode = isPurePairModel();
-        highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-                     "\n%.1f%% %s, restarting\n", fixingRate,
-                     compl_mode ? "complementarities resolved"
-                                : "inactive integer columns");
+        // Hoisted ahead of the shared restart body below; nothing that body
+        // does before this point reads stall, maxSepaRounds or nseparounds.
         if (stall != -1) maxSepaRounds = std::min(maxSepaRounds, nseparounds);
-        tg.taskWait();
-        profiling->start(kMipClockPerformRestart);
-        performRestart();
-        profiling->stop(kMipClockPerformRestart);
-        if (mipsolver.terminate()) return;
-        ++numRestartsRoot;
-        if (mipsolver.modelstatus_ == HighsModelStatus::kNotset) {
+        const RootRestartOutcome outcome =
+            performRootRestart(tg, profiling, fixingRate,
+                               /*check_terminate=*/true);
+        if (outcome == RootRestartOutcome::kReturnBare) return;
+        if (outcome == RootRestartOutcome::kRestartLoop) {
           clockOff(profiling);
           goto restart;
         }
