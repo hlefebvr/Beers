@@ -143,6 +143,15 @@ class HighsMipSolver {
   HighsProfiling* profiling_ = nullptr;
 
   void cleanupSolve();
+  // The three phases cleanupSolve is made of (see their definitions):
+  // env/output_flag-gated end-of-solve instrumentation; the original-space
+  // complementarity verification, which returns true when a pair-carrying
+  // model's solution could not be checked at all; and the derivation of the
+  // reported bounds and the final model status.
+  void reportSolveDiagnostics();
+  bool verifyComplementarityInOriginalSpace(bool havesolution);
+  void finalizeModelStatus(bool feasible, bool havesolution,
+                           bool complementarity_failed);
   void solvingReport(const std::string& solutionstatus) const;
 
   void runMipPresolve(const HighsInt presolve_reduction_limit);

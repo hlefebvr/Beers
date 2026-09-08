@@ -100,9 +100,10 @@ class HighsComplementarityCuts : public HighsSeparator {
   double node_min_score_factor_ = -1.0;  // <0: not yet initialised from env
 
   // Per-call context shared by the extracted phases of separateLpSolution,
-  // and one built cut variant; both defined in the .cpp.
+  // one built cut variant and one node-cut candidate; all defined in the .cpp.
   struct SepCtx;
   struct BuiltCut;
+  struct Candidate;
 
   // Upper bound on the residual of a row pair via interval arithmetic (see
   // the definition for the exact contract).
@@ -118,6 +119,12 @@ class HighsComplementarityCuts : public HighsSeparator {
                      bool is_bpc);
   void drainGlobalBuffer(bool pool, SepCtx& ctx);
   void decideGlobalizePhase(SepCtx& ctx);
+  // One-shot HIGHS_COMPL_ANALYTICS report on the tilt-strengthening potential
+  // of the registered pairs (no effect on the cuts produced).
+  void reportComplAnalytics(const SepCtx& ctx) const;
+  // Evaluate phase: fill ctx.violated from the column and row pairs whose
+  // two sides are both positive at the current LP solution.
+  void collectViolatedPairs(SepCtx& ctx);
   // The bound-product-cut emission pass over the violated-pair list.
   void emitBoundProductCuts(SepCtx& ctx);
   // Side-code / apex-shift tables for the shifted-apex globalization.
@@ -125,6 +132,23 @@ class HighsComplementarityCuts : public HighsSeparator {
   // One cut build for a given tilt configuration and validity scope.
   bool buildCutForPair(SepCtx& ctx, double alpha, double beta, double v_s,
                        double v_l, double s_sign, bool global, BuiltCut& out);
+  // Debug-solution validity report for one built cut of ctx.violated[vi]
+  // (diagnostic only; never changes the cut).
+  void debugCheckCut(const SepCtx& ctx, size_t vi, const BuiltCut& c,
+                     const char* tag) const;
+  // The globally valid shifted-apex companion of ctx.violated[vi].
+  bool buildGlobalApexVariant(SepCtx& ctx, size_t vi, BuiltCut& gcut);
+  // Refine phase: one pass over the violated pairs building the local cut
+  // variants and their globally valid shifted-apex companions.  Root cuts are
+  // pooled here; node cuts come back as candidates for selectNodeCuts.
+  void buildCutCandidates(SepCtx& ctx, bool globalize,
+                          std::vector<Candidate>& candidates,
+                          HighsInt& cutsAdded);
+  // Assemble phase: score, floor, budget and orthogonality selection over the
+  // node-cut candidates, pooling the global variant of each accepted one.
+  void selectNodeCuts(SepCtx& ctx, std::vector<Candidate>& candidates,
+                      HighsInt node_depth, HighsInt effective_limit,
+                      HighsInt& cutsAdded);
 
  public:
   void separateLpSolution(HighsLpRelaxation& lpRelaxation,

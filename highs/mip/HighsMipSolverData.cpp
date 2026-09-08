@@ -4440,6 +4440,284 @@ static void clockOff(HighsProfiling* profiling) {
   if (clock2_running) profiling->stop(kMipClockEvaluateRootNode2);
 }
 
+// The root heuristics pass of evaluateRootNode: root reduced-cost fixing,
+// RENS and the feasibility pump, each followed by a re-solve of the root LP
+// and -- when global bounds moved -- one more separation round.  It was
+// written as a `do { ... } while (false)` whose `break`s are early exits from
+// the pass, so those become `return false` (carry on with the root
+// evaluation) and the infeasible/limit exits become `return true` (the caller
+// must stop the root clock and return).
+bool HighsMipSolverData::runRootHeuristicsPass(
+    HighsMipWorker& worker, HighsSeparation& sepa, HighsProfiling* profiling,
+    HighsLpRelaxation::Status& status, HighsInt& nseparounds) {
+  if (rootlpsol.empty()) return false;
+  if (upper_limit != kHighsInf && !moreHeuristicsAllowed()) return false;
+
+  if (mipsolver.options_mip_->mip_heuristic_run_root_reduced_cost) {
+    profiling->start(kMipClockRootHeuristicsReducedCost);
+    heuristics.rootReducedCost(worker);
+    profiling->stop(kMipClockRootHeuristicsReducedCost);
+    heuristics.flushStatistics(mipsolver, worker);
+  }
+
+  if (checkLimits()) return true;
+
+  // if there are new global bound changes we re-evaluate the LP and do one
+  // more separation round
+  bool separate = !getDomain().getChangedCols().empty();
+  profiling->start(kMipClockEvaluateRootLp);
+  status = evaluateRootLp(worker);
+  profiling->stop(kMipClockEvaluateRootLp);
+  if (status == HighsLpRelaxation::Status::kInfeasible)
+    return true;
+  if (separate && getLp().scaledOptimal(status)) {
+    HighsInt ncuts;
+    profiling->start(kMipClockRootSeparationRound1);
+    const bool root_separation_round_result =
+        rootSeparationRound(worker, sepa, ncuts, status);
+    profiling->stop(kMipClockRootSeparationRound1);
+    if (root_separation_round_result) return true;
+    ++nseparounds;
+    printDisplayLine();
+  }
+
+  if (upper_limit != kHighsInf && !moreHeuristicsAllowed()) return false;
+
+  if (checkLimits()) return true;
+  if (mipsolver.options_mip_->mip_heuristic_run_rens) {
+    profiling->start(kMipClockRootHeuristicsRens);
+    heuristics.RENS(worker, rootlpsol);
+    profiling->stop(kMipClockRootHeuristicsRens);
+    heuristics.flushStatistics(mipsolver, worker);
+  }
+
+  if (checkLimits()) return true;
+  // if there are new global bound changes we re-evaluate the LP and do one
+  // more separation round
+  separate = !getDomain().getChangedCols().empty();
+  profiling->start(kMipClockEvaluateRootLp);
+  status = evaluateRootLp(worker);
+  profiling->stop(kMipClockEvaluateRootLp);
+  if (status == HighsLpRelaxation::Status::kInfeasible)
+    return true;
+  if (separate && getLp().scaledOptimal(status)) {
+    HighsInt ncuts;
+    profiling->start(kMipClockRootSeparationRound2);
+    const bool root_separation_round_result =
+        rootSeparationRound(worker, sepa, ncuts, status);
+    profiling->stop(kMipClockRootSeparationRound2);
+    if (root_separation_round_result) return true;
+    ++nseparounds;
+
+    printDisplayLine();
+    // Possibly query existence of an external solution
+    if (!mipsolver.submip)
+      mipsolver.mipdata_->queryExternalSolution(
+          mipsolver.solution_objective_,
+          kExternalMipSolutionQueryOriginEvaluateRootNode3);
+  }
+
+  if (upper_limit != kHighsInf || mipsolver.submip) return false;
+
+  if (checkLimits()) return true;
+  profiling->start(kMipClockRootFeasibilityPump);
+  heuristics.feasibilityPump(worker);
+  profiling->stop(kMipClockRootFeasibilityPump);
+  heuristics.flushStatistics(mipsolver, worker);
+
+  if (checkLimits()) return true;
+  profiling->start(kMipClockEvaluateRootLp);
+  status = evaluateRootLp(worker);
+  profiling->stop(kMipClockEvaluateRootLp);
+  if (status == HighsLpRelaxation::Status::kInfeasible)
+    return true;
+  return false;
+}
+
+// For LP-LP bilevel: no integer vars → getFractionalIntegers() is always empty.
+// Also trigger root separation when complementarity pairs are violated.
+// Root separation only fires when mip_complementarity_root_cuts=true
+// (mip_complementarity_root_cuts=true also raises the stall limit to 25).
+bool HighsMipSolverData::hasViolatedComplementarityPairs() {
+  if (!mipsolver.options_mip_->mip_complementarity_root_cuts) return false;
+  if (!mipsolver.options_mip_->mip_complementarity_cuts) return false;
+  // The scan itself (signed residual-vs-dual test on the LP solution) is
+  // the canonical member; see its header comment for the semantics.
+  return hasViolatedComplementarityPair(getLp());
+}
+
+// One round of the root separation loop of evaluateRootNode.  The loop
+// condition, the surrounding kMipClockRootSeparation clock and the two exits
+// that cannot cross a function boundary stay with the caller: this returns
+// kContinue for a normal round, kBreak where the inline body used to `break`,
+// and kReturn where it used to stop the separation clock and leave the root
+// evaluation.  Every local below is an alias into the per-pass loop state, so
+// the body is unchanged from when it was inline.
+HighsMipSolverData::RootSepaStep HighsMipSolverData::rootSeparationLoopStep(
+    HighsMipWorker& worker, HighsSeparation& sepa,
+    highs::parallel::TaskGroup& tg, HighsProfiling* profiling,
+    HighsLpRelaxation::Status& status, RootSepaLoop& loop,
+    HighsInt maxSepaRounds, bool hasSdTemplate,
+    bool compute_analytic_centre) {
+  HighsInt& stall = loop.stall;
+  double& smoothprogress = loop.smoothprogress;
+  HighsInt& nseparounds = loop.nseparounds;
+  std::vector<double>& avgdirection = loop.avgdirection;
+  std::vector<double>& curdirection = loop.curdirection;
+
+  printDisplayLine();
+
+  if (checkLimits()) {
+    return RootSepaStep::kReturn;
+  }
+
+  if (nseparounds == maxSepaRounds) return RootSepaStep::kBreak;
+
+  removeFixedIndices();
+
+  if (!mipsolver.submip && restartAllowed() &&
+      mipsolver.options_mip_->presolve != kHighsOffString) {
+    // Early separation exit to go restart -- pointless (and wasteful of
+    // cut rounds) when the restart below is disabled, hence the gate.
+    double fixingRate = percentageInactiveIntegers();
+    if (fixingRate >= 10.0) {
+      stall = -1;
+      return RootSepaStep::kBreak;
+    }
+  }
+
+  ++nseparounds;
+
+  HighsInt ncuts;
+
+  const HighsInt pool_cuts_before_round = getCutPool().getNumCuts();
+  profiling->start(kMipClockRootSeparationRound);
+  const bool root_separation_round_result =
+      rootSeparationRound(worker, sepa, ncuts, status);
+  profiling->stop(kMipClockRootSeparationRound);
+  if (root_separation_round_result) {
+    return RootSepaStep::kReturn;
+  }
+  // Round-exit for template-only rounds: when the SD template is the SOLE
+  // reason this loop is running (no fractional integers, no flag-enabled
+  // complementarity root cuts) and the round added no CUT, exit instead
+  // of spending the stall allowance.  The check is on cut-pool growth,
+  // not on rootSeparationRound's ncuts, which also counts propagation
+  // bound changes -- the root redcost fixpoint yields those every round
+  // on some instances (xuLarge) and would keep an SD-slack loop spinning.
+  // Node separation is unaffected: a root-slack template still separates
+  // in the tree (hp1/K5030 win via node cuts with zero root cuts), and
+  // default mode never entered this loop at all, so exiting early only
+  // converges to default behavior.
+  if (hasSdTemplate && getCutPool().getNumCuts() == pool_cuts_before_round &&
+      getLp().getFractionalIntegers().empty() &&
+      !hasViolatedComplementarityPairs())
+    return RootSepaStep::kBreak;
+  if (nseparounds >= 5 && !mipsolver.submip && !analyticCenterComputed &&
+      compute_analytic_centre) {
+    if (checkLimits()) {
+      return RootSepaStep::kReturn;
+    }
+    profiling->start(kMipClockRootSeparationFinishAnalyticCentreComputation);
+    finishAnalyticCenterComputation(tg);
+    profiling->stop(kMipClockRootSeparationFinishAnalyticCentreComputation);
+
+    profiling->start(kMipClockRootSeparationCentralRounding);
+    heuristics.centralRounding(worker);
+    profiling->stop(kMipClockRootSeparationCentralRounding);
+
+    heuristics.flushStatistics(mipsolver, worker);
+
+    if (checkLimits()) {
+      return RootSepaStep::kReturn;
+    }
+    profiling->start(kMipClockRootSeparationEvaluateRootLp);
+    status = evaluateRootLp(worker);
+    profiling->stop(kMipClockRootSeparationEvaluateRootLp);
+    if (status == HighsLpRelaxation::Status::kInfeasible) {
+      return RootSepaStep::kReturn;
+    }
+  }
+
+  HighsCDouble sqrnorm = 0.0;
+  const auto& solvals = getLp().getSolution().col_value;
+
+  for (HighsInt i = 0; i != mipsolver.numCol(); ++i) {
+    curdirection[i] = firstlpsol[i] - solvals[i];
+
+    // if (mip.integrality_[i] == 2 && lp.getObjective() > firstobj &&
+    //    std::abs(curdirection[i]) > 1e-6)
+    //  pseudocost.addObservation(i, -curdirection[i],
+    //                            lp.getObjective() - firstobj);
+
+    sqrnorm += curdirection[i] * curdirection[i];
+  }
+#if 1
+  double scale = double(1.0 / sqrt(sqrnorm));
+  sqrnorm = 0.0;
+  HighsCDouble dotproduct = 0.0;
+  for (HighsInt i = 0; i != mipsolver.numCol(); ++i) {
+    avgdirection[i] =
+        (scale * curdirection[i] - avgdirection[i]) / nseparounds;
+    sqrnorm += avgdirection[i] * avgdirection[i];
+    dotproduct += avgdirection[i] * curdirection[i];
+  }
+#endif
+
+  double progress = double(dotproduct / sqrt(sqrnorm));
+
+  if (nseparounds == 1) {
+    smoothprogress = progress;
+  } else {
+    double alpha = 1.0 / 3.0;
+    double nextprogress = (1.0 - alpha) * smoothprogress + alpha * progress;
+
+    if (nextprogress < smoothprogress * 1.01 &&
+        (getLp().getObjective() - firstlpsolobj) <=
+            (rootlpsolobj - firstlpsolobj) * 1.001)
+      ++stall;
+    else {
+      stall = 0;
+    }
+    smoothprogress = nextprogress;
+  }
+
+  rootlpsolobj = getLp().getObjective();
+  getLp().setIterationLimit(std::max(10000, int(10 * avgrootlpiters)));
+  if (ncuts == 0) return RootSepaStep::kBreak;
+
+  // Possibly query existence of an external solution
+  if (!mipsolver.submip)
+    mipsolver.mipdata_->queryExternalSolution(
+        mipsolver.solution_objective_,
+        kExternalMipSolutionQueryOriginEvaluateRootNode1);
+  return RootSepaStep::kContinue;
+}
+
+HighsMipSolverData::RootRestartOutcome HighsMipSolverData::performRootRestart(
+    highs::parallel::TaskGroup& tg, HighsProfiling* profiling,
+    double fixingRate, bool check_terminate) {
+  tg.cancel();
+  // With no integer columns, percentageInactiveIntegers() reports the
+  // fraction of complementarity pairs resolved by root propagation, so the
+  // stock "integer columns" wording would be misleading -- name it.
+  const bool compl_mode = isPurePairModel();
+  highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+               "\n%.1f%% %s, restarting\n", fixingRate,
+               compl_mode ? "complementarities resolved"
+                          : "inactive integer columns");
+  tg.taskWait();
+  profiling->start(kMipClockPerformRestart);
+  performRestart();
+  profiling->stop(kMipClockPerformRestart);
+  if (check_terminate && mipsolver.terminate())
+    return RootRestartOutcome::kReturnBare;
+  ++numRestartsRoot;
+  if (mipsolver.modelstatus_ == HighsModelStatus::kNotset)
+    return RootRestartOutcome::kRestartLoop;
+  return RootRestartOutcome::kReturnClockOff;
+}
+
 void HighsMipSolverData::evaluateRootNode(HighsMipWorker& worker) {
   // The analytic centre only feeds central rounding (a heuristic that cannot
   // produce complementarity-feasible points) and bound fixing; skip the IPM
@@ -4622,24 +4900,14 @@ restart:
       mipsolver.options_mip_->presolve != kHighsOffString) {
     double fixingRate = percentageInactiveIntegers();
     if (fixingRate >= 10.0) {
-      tg.cancel();
-      // With no integer columns, percentageInactiveIntegers() reports the
-      // fraction of complementarity pairs resolved by root propagation, so the
-      // stock "integer columns" wording would be misleading -- name it.
-      const bool compl_mode = isPurePairModel();
-      highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-                   "\n%.1f%% %s, restarting\n", fixingRate,
-                   compl_mode ? "complementarities resolved"
-                              : "inactive integer columns");
-      tg.taskWait();
-      profiling->start(kMipClockPerformRestart);
-      performRestart();
-      profiling->stop(kMipClockPerformRestart);
-      ++numRestartsRoot;
-      if (mipsolver.modelstatus_ == HighsModelStatus::kNotset) {
+      const RootRestartOutcome outcome =
+          performRootRestart(tg, profiling, fixingRate,
+                             /*check_terminate=*/false);
+      if (outcome == RootRestartOutcome::kRestartLoop) {
         clockOff(profiling);
         goto restart;
       }
+      if (outcome == RootRestartOutcome::kReturnBare) return;
 
       return clockOff(profiling);
     }
@@ -4653,28 +4921,17 @@ restart:
     fflush(stdout);
   }
   profiling->start(kMipClockRootSeparation);
-  std::vector<double> avgdirection;
-  std::vector<double> curdirection;
-  avgdirection.resize(mipsolver.numCol());
-  curdirection.resize(mipsolver.numCol());
-
-  HighsInt stall = 0;
-  double smoothprogress = 0.0;
-  HighsInt nseparounds = 0;
+  // Per-pass state of the root separation loop (see rootSeparationLoopStep).
+  // `stall` and `nseparounds` are read again after the loop -- by the restart
+  // block and the sentence-style root log -- hence the aliases, which keep
+  // every later use spelled exactly as it was.
+  RootSepaLoop loop;
+  loop.avgdirection.resize(mipsolver.numCol());
+  loop.curdirection.resize(mipsolver.numCol());
+  HighsInt& stall = loop.stall;
+  HighsInt& nseparounds = loop.nseparounds;
   HighsSeparation sepa(worker);
   sepa.setLpRelaxation(&getLp());
-
-  // For LP-LP bilevel: no integer vars → getFractionalIntegers() is always empty.
-  // Also trigger root separation when complementarity pairs are violated.
-  // Root separation only fires when mip_complementarity_root_cuts=true
-  // (mip_complementarity_root_cuts=true also raises the stall limit to 25).
-  auto hasViolatedComplementarityPairs = [&]() -> bool {
-    if (!mipsolver.options_mip_->mip_complementarity_root_cuts) return false;
-    if (!mipsolver.options_mip_->mip_complementarity_cuts) return false;
-    // The scan itself (signed residual-vs-dual test on the LP solution) is
-    // the canonical member; see its header comment for the semantics.
-    return hasViolatedComplementarityPair(getLp());
-  };
 
   // mip_complementarity_root_cuts=true:  25 rounds (aggressive root cutting).
   // mip_complementarity_root_cuts=false:  3 rounds (standard, but complementarity
@@ -4697,137 +4954,15 @@ restart:
          (!getLp().getFractionalIntegers().empty() ||
           hasViolatedComplementarityPairs() || hasSdTemplate) &&
          stall < rootStallLimit) {
-    printDisplayLine();
-
-    if (checkLimits()) {
+    const RootSepaStep step =
+        rootSeparationLoopStep(worker, sepa, tg, profiling, status, loop,
+                               maxSepaRounds, hasSdTemplate,
+                               compute_analytic_centre);
+    if (step == RootSepaStep::kReturn) {
       profiling->stop(kMipClockRootSeparation);
       return clockOff(profiling);
     }
-
-    if (nseparounds == maxSepaRounds) break;
-
-    removeFixedIndices();
-
-    if (!mipsolver.submip && restartAllowed() &&
-        mipsolver.options_mip_->presolve != kHighsOffString) {
-      // Early separation exit to go restart -- pointless (and wasteful of
-      // cut rounds) when the restart below is disabled, hence the gate.
-      double fixingRate = percentageInactiveIntegers();
-      if (fixingRate >= 10.0) {
-        stall = -1;
-        break;
-      }
-    }
-
-    ++nseparounds;
-
-    HighsInt ncuts;
-
-    const HighsInt pool_cuts_before_round = getCutPool().getNumCuts();
-    profiling->start(kMipClockRootSeparationRound);
-    const bool root_separation_round_result =
-        rootSeparationRound(worker, sepa, ncuts, status);
-    profiling->stop(kMipClockRootSeparationRound);
-    if (root_separation_round_result) {
-      profiling->stop(kMipClockRootSeparation);
-      return clockOff(profiling);
-    }
-    // Round-exit for template-only rounds: when the SD template is the SOLE
-    // reason this loop is running (no fractional integers, no flag-enabled
-    // complementarity root cuts) and the round added no CUT, exit instead
-    // of spending the stall allowance.  The check is on cut-pool growth,
-    // not on rootSeparationRound's ncuts, which also counts propagation
-    // bound changes -- the root redcost fixpoint yields those every round
-    // on some instances (xuLarge) and would keep an SD-slack loop spinning.
-    // Node separation is unaffected: a root-slack template still separates
-    // in the tree (hp1/K5030 win via node cuts with zero root cuts), and
-    // default mode never entered this loop at all, so exiting early only
-    // converges to default behavior.
-    if (hasSdTemplate && getCutPool().getNumCuts() == pool_cuts_before_round &&
-        getLp().getFractionalIntegers().empty() &&
-        !hasViolatedComplementarityPairs())
-      break;
-    if (nseparounds >= 5 && !mipsolver.submip && !analyticCenterComputed &&
-        compute_analytic_centre) {
-      if (checkLimits()) {
-        profiling->stop(kMipClockRootSeparation);
-        return clockOff(profiling);
-      }
-      profiling->start(kMipClockRootSeparationFinishAnalyticCentreComputation);
-      finishAnalyticCenterComputation(tg);
-      profiling->stop(kMipClockRootSeparationFinishAnalyticCentreComputation);
-
-      profiling->start(kMipClockRootSeparationCentralRounding);
-      heuristics.centralRounding(worker);
-      profiling->stop(kMipClockRootSeparationCentralRounding);
-
-      heuristics.flushStatistics(mipsolver, worker);
-
-      if (checkLimits()) {
-        profiling->stop(kMipClockRootSeparation);
-        return clockOff(profiling);
-      }
-      profiling->start(kMipClockRootSeparationEvaluateRootLp);
-      status = evaluateRootLp(worker);
-      profiling->stop(kMipClockRootSeparationEvaluateRootLp);
-      if (status == HighsLpRelaxation::Status::kInfeasible) {
-        profiling->stop(kMipClockRootSeparation);
-        return clockOff(profiling);
-      }
-    }
-
-    HighsCDouble sqrnorm = 0.0;
-    const auto& solvals = getLp().getSolution().col_value;
-
-    for (HighsInt i = 0; i != mipsolver.numCol(); ++i) {
-      curdirection[i] = firstlpsol[i] - solvals[i];
-
-      // if (mip.integrality_[i] == 2 && lp.getObjective() > firstobj &&
-      //    std::abs(curdirection[i]) > 1e-6)
-      //  pseudocost.addObservation(i, -curdirection[i],
-      //                            lp.getObjective() - firstobj);
-
-      sqrnorm += curdirection[i] * curdirection[i];
-    }
-#if 1
-    double scale = double(1.0 / sqrt(sqrnorm));
-    sqrnorm = 0.0;
-    HighsCDouble dotproduct = 0.0;
-    for (HighsInt i = 0; i != mipsolver.numCol(); ++i) {
-      avgdirection[i] =
-          (scale * curdirection[i] - avgdirection[i]) / nseparounds;
-      sqrnorm += avgdirection[i] * avgdirection[i];
-      dotproduct += avgdirection[i] * curdirection[i];
-    }
-#endif
-
-    double progress = double(dotproduct / sqrt(sqrnorm));
-
-    if (nseparounds == 1) {
-      smoothprogress = progress;
-    } else {
-      double alpha = 1.0 / 3.0;
-      double nextprogress = (1.0 - alpha) * smoothprogress + alpha * progress;
-
-      if (nextprogress < smoothprogress * 1.01 &&
-          (getLp().getObjective() - firstlpsolobj) <=
-              (rootlpsolobj - firstlpsolobj) * 1.001)
-        ++stall;
-      else {
-        stall = 0;
-      }
-      smoothprogress = nextprogress;
-    }
-
-    rootlpsolobj = getLp().getObjective();
-    getLp().setIterationLimit(std::max(10000, int(10 * avgrootlpiters)));
-    if (ncuts == 0) break;
-
-    // Possibly query existence of an external solution
-    if (!mipsolver.submip)
-      mipsolver.mipdata_->queryExternalSolution(
-          mipsolver.solution_objective_,
-          kExternalMipSolutionQueryOriginEvaluateRootNode1);
+    if (step == RootSepaStep::kBreak) break;
   }
   profiling->stop(kMipClockRootSeparation);
   if (profiling->mip_) {
@@ -4906,89 +5041,8 @@ restart:
 
   profiling->stop(kMipClockEvaluateRootNode0);
   profiling->start(kMipClockEvaluateRootNode1);
-  do {
-    if (rootlpsol.empty()) break;
-    if (upper_limit != kHighsInf && !moreHeuristicsAllowed()) break;
-
-    if (mipsolver.options_mip_->mip_heuristic_run_root_reduced_cost) {
-      profiling->start(kMipClockRootHeuristicsReducedCost);
-      heuristics.rootReducedCost(worker);
-      profiling->stop(kMipClockRootHeuristicsReducedCost);
-      heuristics.flushStatistics(mipsolver, worker);
-    }
-
-    if (checkLimits()) return clockOff(profiling);
-
-    // if there are new global bound changes we re-evaluate the LP and do one
-    // more separation round
-    bool separate = !getDomain().getChangedCols().empty();
-    profiling->start(kMipClockEvaluateRootLp);
-    status = evaluateRootLp(worker);
-    profiling->stop(kMipClockEvaluateRootLp);
-    if (status == HighsLpRelaxation::Status::kInfeasible)
-      return clockOff(profiling);
-    if (separate && getLp().scaledOptimal(status)) {
-      HighsInt ncuts;
-      profiling->start(kMipClockRootSeparationRound1);
-      const bool root_separation_round_result =
-          rootSeparationRound(worker, sepa, ncuts, status);
-      profiling->stop(kMipClockRootSeparationRound1);
-      if (root_separation_round_result) return clockOff(profiling);
-      ++nseparounds;
-      printDisplayLine();
-    }
-
-    if (upper_limit != kHighsInf && !moreHeuristicsAllowed()) break;
-
-    if (checkLimits()) return clockOff(profiling);
-    if (mipsolver.options_mip_->mip_heuristic_run_rens) {
-      profiling->start(kMipClockRootHeuristicsRens);
-      heuristics.RENS(worker, rootlpsol);
-      profiling->stop(kMipClockRootHeuristicsRens);
-      heuristics.flushStatistics(mipsolver, worker);
-    }
-
-    if (checkLimits()) return clockOff(profiling);
-    // if there are new global bound changes we re-evaluate the LP and do one
-    // more separation round
-    separate = !getDomain().getChangedCols().empty();
-    profiling->start(kMipClockEvaluateRootLp);
-    status = evaluateRootLp(worker);
-    profiling->stop(kMipClockEvaluateRootLp);
-    if (status == HighsLpRelaxation::Status::kInfeasible)
-      return clockOff(profiling);
-    if (separate && getLp().scaledOptimal(status)) {
-      HighsInt ncuts;
-      profiling->start(kMipClockRootSeparationRound2);
-      const bool root_separation_round_result =
-          rootSeparationRound(worker, sepa, ncuts, status);
-      profiling->stop(kMipClockRootSeparationRound2);
-      if (root_separation_round_result) return clockOff(profiling);
-      ++nseparounds;
-
-      printDisplayLine();
-      // Possibly query existence of an external solution
-      if (!mipsolver.submip)
-        mipsolver.mipdata_->queryExternalSolution(
-            mipsolver.solution_objective_,
-            kExternalMipSolutionQueryOriginEvaluateRootNode3);
-    }
-
-    if (upper_limit != kHighsInf || mipsolver.submip) break;
-
-    if (checkLimits()) return clockOff(profiling);
-    profiling->start(kMipClockRootFeasibilityPump);
-    heuristics.feasibilityPump(worker);
-    profiling->stop(kMipClockRootFeasibilityPump);
-    heuristics.flushStatistics(mipsolver, worker);
-
-    if (checkLimits()) return clockOff(profiling);
-    profiling->start(kMipClockEvaluateRootLp);
-    status = evaluateRootLp(worker);
-    profiling->stop(kMipClockEvaluateRootLp);
-    if (status == HighsLpRelaxation::Status::kInfeasible)
-      return clockOff(profiling);
-  } while (false);
+  if (runRootHeuristicsPass(worker, sepa, profiling, status, nseparounds))
+    return clockOff(profiling);
 
   profiling->stop(kMipClockEvaluateRootNode1);
   profiling->start(kMipClockEvaluateRootNode2);
@@ -5057,20 +5111,14 @@ restart:
       double fixingRate = percentageInactiveIntegers();
       if (fixingRate >= 2.5 + 7.5 * mipsolver.submip ||
           (!mipsolver.submip && fixingRate > 0 && numRestarts == 0)) {
-        tg.cancel();
-        const bool compl_mode = isPurePairModel();
-        highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-                     "\n%.1f%% %s, restarting\n", fixingRate,
-                     compl_mode ? "complementarities resolved"
-                                : "inactive integer columns");
+        // Hoisted ahead of the shared restart body below; nothing that body
+        // does before this point reads stall, maxSepaRounds or nseparounds.
         if (stall != -1) maxSepaRounds = std::min(maxSepaRounds, nseparounds);
-        tg.taskWait();
-        profiling->start(kMipClockPerformRestart);
-        performRestart();
-        profiling->stop(kMipClockPerformRestart);
-        if (mipsolver.terminate()) return;
-        ++numRestartsRoot;
-        if (mipsolver.modelstatus_ == HighsModelStatus::kNotset) {
+        const RootRestartOutcome outcome =
+            performRootRestart(tg, profiling, fixingRate,
+                               /*check_terminate=*/true);
+        if (outcome == RootRestartOutcome::kReturnBare) return;
+        if (outcome == RootRestartOutcome::kRestartLoop) {
           clockOff(profiling);
           goto restart;
         }
@@ -5296,37 +5344,756 @@ void HighsMipSolverData::remapCapBoundLinks() {
                  (int)dst.mapped_generation, dst.lambda, dst.obj_ratio);
 }
 
+namespace {
+// Composition state for the mapped column-list branch of
+// HighsMipSolverData::remapSdTemplate: the affine postsolve map `amap`, the
+// disable diagnostics `fail`, the accumulating base form (base_acc/base_cst)
+// and the per-channel counters are shared by the affine composer and all
+// three channel mappers, so they live together here rather than as a long
+// parameter list.  Every phase reads and writes `usable`; once it is false
+// the later phases are no-ops, exactly as the original `if (usable && ...)`
+// guards enforced.
+struct SdTemplateRemapper {
+  using AffinePrimalMap = presolve::HighsPostsolveStack::AffinePrimalMap;
+
+  explicit SdTemplateRemapper(const HighsLp::HighsSdTemplate& src)
+      : src(src) {}
+
+  const HighsLp::HighsSdTemplate& src;
+  AffinePrimalMap amap;
+
+  // Precise disable diagnostics (item: sound template mapping).  Records
+  // the FIRST mechanism that fails a form: which poison type bound and the
+  // first offending ORIGINAL column.  transformForm fills kind/col; the
+  // call sites fill where/link.  Diagnostic only -- every soundness
+  // decision still keys on the boolean failure itself.
+  struct RemapFail {
+    const char* where = nullptr;  // "base" / "link-expr" / "u_col" / ...
+    HighsInt link = -1;           // ordinal in the ORIGINAL link list
+    const char* kind = nullptr;   // mechanism name
+    HighsInt col = -1;            // first offending original column
+  } fail;
+
+  HighsLp::HighsSdTemplate out;
+  double base_cst = 0.0;
+  std::map<HighsInt, double> base_acc;
+  HighsInt links_kept = 0, links_zero = 0, links_folded = 0, links_merged = 0;
+  bool usable = false;
+
+  static const char* poisonKind(const AffinePrimalMap::Expr& e) {
+    return AffinePrimalMap::poisonCauseName(e.cause);
+  }
+
+  bool buildAffineMap(presolve::HighsPostsolveStack& postSolveStack);
+  bool transformForm(const std::vector<HighsInt>& idx,
+                     const std::vector<double>& val,
+                     std::vector<HighsInt>& out_idx,
+                     std::vector<double>& out_val, double& out_const);
+  void mapBaseForm();
+  void mapRowChannel();
+  void mapColChannel();
+  void mapPairChannel();
+  void publish(HighsLp::HighsSdTemplate& dst);
+  void report(const HighsLp::HighsSdTemplate& dst) const;
+};
+
+// Collect the support of every original form the template references and ask
+// the cumulative postsolve stack for the affine recovery of those columns.
+bool SdTemplateRemapper::buildAffineMap(
+    presolve::HighsPostsolveStack& postSolveStack) {
+  std::vector<HighsInt> support;
+  for (HighsInt c : src.base_index) support.push_back(c);
+  for (const auto& lk : src.links) {
+    support.push_back(lk.u_col);
+    for (HighsInt c : lk.expr_index) support.push_back(c);
+    for (HighsInt c : lk.expr2_index) support.push_back(c);
+  }
+  for (const auto& lk : src.col_links) {
+    support.push_back(lk.u_col);
+    for (HighsInt c : lk.expr_index) support.push_back(c);
+  }
+  return postSolveStack.buildAffinePrimalMap(support, amap);
+}
+
+// Compose a linear form; returns false if any support column is
+// poisoned.  Result written as (index, value) lists + constant.
+//
+// DUPLICATE-COLUMN PAIR REWRITE: a merged pair's individual recoveries
+// are piecewise (poisoned), but when the FORM contains both members
+// with coefficients proportional by the merge scale,
+//   c_col*x_col + c_dup*x_dup = c_col*(x_col + scale*x_dup) = c_col*z
+// is an exact identity at every feasible point, and z (the merged
+// variable) recovers affinely -- substitute c_col * z-expression.
+// The proportionality is CHECKED per form, never assumed: template
+// forms drawn from model rows satisfy it automatically (that is what
+// made the columns mergeable), while forms with private coefficients
+// (the base form's d_l on follower duplicates with differing costs)
+// fail the check and correctly keep the form unmappable.  Single-
+// column uses (u_col, pair/col channels) never see this path: they
+// read amap.expr directly and stay disabled on poisoned entries.
+bool SdTemplateRemapper::transformForm(const std::vector<HighsInt>& idx,
+                                       const std::vector<double>& val,
+                                       std::vector<HighsInt>& out_idx,
+                                       std::vector<double>& out_val,
+                                       double& out_const) {
+  std::map<HighsInt, double> acc;
+  double cst = 0.0;
+  // Pass A: raw per-original-column coefficients (a column may repeat).
+  std::map<HighsInt, double> raw;
+  for (size_t k = 0; k < idx.size(); ++k) raw[idx[k]] += val[k];
+  // Per-form failure slots; call sites decide whether the form failure
+  // disables anything before promoting them into `fail`.
+  fail.kind = nullptr;
+  fail.col = -1;
+  for (const auto& kv : raw) {
+    const HighsInt oc = kv.first;
+    const double c = kv.second;
+    auto it = amap.expr.find(oc);
+    if (it == amap.expr.end()) {
+      fail.kind = "no-amap-entry";
+      fail.col = oc;
+      return false;
+    }
+    if (!it->second.poisoned) {
+      cst += c * it->second.constant;
+      for (const auto& t : it->second.lin) acc[t.first] += c * t.second;
+      continue;
+    }
+    auto dit = amap.dup.find(oc);
+    if (dit == amap.dup.end() || !dit->second.z_ok) {
+      if (dit == amap.dup.end()) {
+        fail.kind = poisonKind(it->second);
+      } else {
+        // Name what poisoned the MERGED variable's recovery: chained
+        // DuplicateColumn merges vs a ForcingColumn on the merged slot.
+        using PC = AffinePrimalMap::PoisonCause;
+        switch (dit->second.z_cause) {
+          case PC::kDuplicateColumn:
+            fail.kind = "dup-chained-merge";
+            break;
+          case PC::kForcingColumn:
+            fail.kind = "dup-then-forcing-column";
+            break;
+          default:
+            fail.kind = "dup-merged-var-nonaffine";
+            break;
+        }
+      }
+      fail.col = it->second.cause_col >= 0 ? it->second.cause_col : oc;
+      return false;
+    }
+    const auto& di = dit->second;
+    // Process each pair once, from its `col` member; the partner's
+    // entry is consumed here and skipped when its own turn comes.
+    if (!di.is_col) {
+      auto pit = raw.find(di.partner);
+      if (pit == raw.end()) {  // dup present, col absent
+        fail.kind = "dup-partner-absent-from-form";
+        fail.col = oc;
+        return false;
+      }
+      continue;  // handled from the col side
+    }
+    auto pit = raw.find(di.partner);
+    if (pit == raw.end()) {  // col present, dup absent
+      fail.kind = "dup-partner-absent-from-form";
+      fail.col = oc;
+      return false;
+    }
+    const double c_col = c;
+    const double c_dup = pit->second;
+    // Proportionality check: c_dup == scale * c_col, relative tol.
+    const double ref =
+        std::max({std::abs(c_dup), std::abs(di.scale * c_col), 1.0});
+    if (std::abs(c_dup - di.scale * c_col) > 1e-9 * ref) {
+      fail.kind = "dup-nonproportional-coeffs";
+      fail.col = oc;
+      return false;
+    }
+    cst += c_col * di.zconst;
+    for (const auto& t : di.zlin) acc[t.first] += c_col * t.second;
+  }
+  out_idx.clear();
+  out_val.clear();
+  for (const auto& t : acc) {
+    // Keep every nonzero: the composed form is an exact affine identity
+    // used for both cut assembly and box computation, and dropping even
+    // cancellation noise without bound-aware rhs compensation breaks
+    // exactness.  (The separator's assembly does the sound, compensated
+    // drop of tiny coefficients.)
+    if (t.second == 0.0) continue;
+    out_idx.push_back(t.first);
+    out_val.push_back(t.second);
+  }
+  out_const = cst;
+  return true;
+}
+
+// form2 == s * form1, per aggregated original coefficient over the
+// union of supports (same relative tolerance as the pair rewrite).
+bool formsProportional(const std::vector<HighsInt>& i1,
+                       const std::vector<double>& v1,
+                       const std::vector<HighsInt>& i2,
+                       const std::vector<double>& v2, double s) {
+  std::map<HighsInt, double> r1, r2;
+  for (size_t k = 0; k < i1.size(); ++k) r1[i1[k]] += v1[k];
+  for (size_t k = 0; k < i2.size(); ++k) r2[i2[k]] += v2[k];
+  for (const auto& kv1 : r1) {
+    const HighsInt c = kv1.first;
+    const double a1 = kv1.second;
+    auto it2 = r2.find(c);
+    const double a2 = it2 == r2.end() ? 0.0 : it2->second;
+    const double ref = std::max({std::abs(a2), std::abs(s * a1), 1.0});
+    if (std::abs(a2 - s * a1) > 1e-9 * ref) return false;
+  }
+  for (const auto& kv2 : r2) {
+    const HighsInt c = kv2.first;
+    const double a2 = kv2.second;
+    if (r1.count(c)) continue;  // checked above
+    if (std::abs(a2) > 1e-9 * std::max(std::abs(a2), 1.0)) return false;
+  }
+  return true;
+}
+
+// Interval of x from valid bounds [lb, ub] on s*x (sign- and inf-safe).
+void divBounds(double lb, double ub, double s, double& olb, double& oub) {
+  if (s > 0) {
+    olb = lb <= -kHighsInf ? -kHighsInf : lb / s;
+    oub = ub >= kHighsInf ? kHighsInf : ub / s;
+  } else {
+    olb = ub >= kHighsInf ? -kHighsInf : ub / s;
+    oub = lb <= -kHighsInf ? kHighsInf : lb / s;
+  }
+}
+
+// Bounds on a + s*b from boxes of a and b (inf-safe).
+void sumScaledBounds(double alb, double aub, double blb, double bub, double s,
+                     double& olb, double& oub) {
+  double sblb, sbub;
+  if (s > 0) {
+    sblb = blb <= -kHighsInf ? -kHighsInf : s * blb;
+    sbub = bub >= kHighsInf ? kHighsInf : s * bub;
+  } else {
+    sblb = bub >= kHighsInf ? -kHighsInf : s * bub;
+    sbub = blb <= -kHighsInf ? kHighsInf : s * blb;
+  }
+  olb = (alb <= -kHighsInf || sblb <= -kHighsInf) ? -kHighsInf : alb + sblb;
+  oub = (aub >= kHighsInf || sbub >= kHighsInf) ? kHighsInf : aub + sbub;
+}
+
+// Intersect two valid intervals for the same quantity; on a numerically
+// crossed result keep the first (same convention as intersectBox in the
+// aggregate-root consumer).
+void safeIntersect(double plb, double pub, double qlb, double qub, double& olb,
+                   double& oub) {
+  olb = std::max(plb, qlb);
+  oub = std::min(pub, qub);
+  if (olb > oub + 1e-9) {
+    olb = plb;
+    oub = pub;
+  }
+}
+
+// SOUNDNESS: the SD identity needs EVERY bilinear term, so a link may
+// only be dropped when its term provably vanishes (lambda fixed to 0).
+// A lambda fixed at nonzero c, or recovered as an affine c + s*z, has
+// its constant part  c * expr  folded into the base form; the scaled
+// part rides as u_scale.  Any link that fits none of these disables the
+// WHOLE template -- an incomplete sum is not a valid inequality.
+void SdTemplateRemapper::mapBaseForm() {
+  out.presolve_transform = true;
+  out.aggregate_root = src.aggregate_root;
+  out.refiner = src.refiner;  // bounds are original-space scalars: valid
+  usable = transformForm(src.base_index, src.base_value, out.base_index,
+                         out.base_value, base_cst);
+  if (!usable) fail.where = "base";
+}
+
+// Channel A (row slicing), plus the LAMBDA-DUPLICATE LINK MERGING support.
+// When the u_cols of two links p, q were merged by DuplicateColumn into
+//   zeta = lambda_p + s*lambda_q   (affine recovery, amap.dup),
+// the two bilinear terms merge EXACTLY into one, PROVIDED the expr
+// forms close the algebra:
+//   z_p + z_q = lambda_p*(C_p x) + lambda_q*(C_q x) = zeta*(C_p x)
+// requires  C_q == s * C_p  (then lambda_p*C_p x + lambda_q*s*C_p x
+// = (lambda_p + s*lambda_q)*(C_p x), an identity at every point --
+// no selection involved).  The condition is CHECKED per pair; any
+// miss fails closed with an instrument line.  Compl candidates merge
+// only under the additional checked conditions  b_q == s*b_p  and
+// D_q == s*D_p  (then b_p*zeta - zeta*(D_p y) = z_p + z_q at every
+// bilevel-feasible point); otherwise they are DROPPED for the merged
+// link -- candidate-dropping is sound, term-dropping is not.
+void SdTemplateRemapper::mapRowChannel() {
+  if (!usable) return;
+
+  std::map<HighsInt, HighsInt> link_of_ucol;
+  bool ucol_unique = true;
+  for (size_t li2 = 0; li2 < src.links.size(); ++li2)
+    if (!link_of_ucol.emplace(src.links[li2].u_col, (HighsInt)li2).second)
+      ucol_unique = false;
+  std::vector<uint8_t> link_consumed(src.links.size(), 0);
+
+  for (size_t k = 0; k < out.base_index.size(); ++k)
+    base_acc[out.base_index[k]] += out.base_value[k];
+  for (size_t li = 0; li < src.links.size(); ++li) {
+    if (link_consumed[li]) continue;  // merged from its partner link
+    const auto& lk = src.links[li];
+    auto uit = amap.expr.find(lk.u_col);
+    if (uit != amap.expr.end() && uit->second.poisoned) {
+      // Poisoned multiplier: the only sound rescue is the link merge
+      // above -- attempt it, else fail closed with the mechanism.
+      auto dit = amap.dup.find(lk.u_col);
+      if (dit != amap.dup.end() && dit->second.z_ok && ucol_unique &&
+          dit->second.scale != 0.0) {
+        const auto& di = dit->second;
+        auto pit2 = link_of_ucol.find(di.partner);
+        if (pit2 == link_of_ucol.end() || (size_t)pit2->second == li) {
+          fail.where = "u_col";
+          fail.link = (HighsInt)li;
+          fail.kind = "dup-u-partner-not-a-link";
+          fail.col = lk.u_col;
+          usable = false;
+          return;
+        }
+        const size_t lj = (size_t)pit2->second;
+        const size_t lp = di.is_col ? li : lj;  // z = lam_p + s*lam_q
+        const size_t lq = di.is_col ? lj : li;
+        const auto& L_p = src.links[lp];
+        const auto& L_q = src.links[lq];
+        const double s = di.scale;
+        if (!formsProportional(L_p.expr_index, L_p.expr_value, L_q.expr_index,
+                               L_q.expr_value, s)) {
+          fail.where = "u_col";
+          fail.link = (HighsInt)li;
+          fail.kind = "dup-u-links-nonproportional-exprs";
+          fail.col = lk.u_col;
+          usable = false;
+          return;
+        }
+        HighsLp::HighsSdLink m;
+        double cstm = 0.0;
+        if (!transformForm(L_p.expr_index, L_p.expr_value, m.expr_index,
+                           m.expr_value, cstm)) {
+          fail.where = "link-expr";
+          fail.link = (HighsInt)lp;
+          usable = false;
+          return;
+        }
+        if (di.zlin.empty()) {
+          // zeta fixed at zconst: the merged term is purely linear,
+          // zconst * (C_p x) -- fold into the base (or vanish at 0).
+          if (di.zconst == 0.0) {
+            links_zero += 2;
+          } else {
+            for (size_t k = 0; k < m.expr_index.size(); ++k)
+              base_acc[m.expr_index[k]] += di.zconst * m.expr_value[k];
+            base_cst += di.zconst * cstm;
+            links_folded += 2;
+          }
+          link_consumed[lj] = 1;
+          continue;
+        }
+        if (di.zlin.size() == 1) {
+          m.u_col = di.zlin[0].first;
+          m.u_scale = di.zlin[0].second;
+          m.u_shift = di.zconst;
+        } else if (src.aggregate_root) {
+          m.u_col = -1;
+          m.u_scale = 0.0;
+          m.u_form_index.reserve(di.zlin.size());
+          m.u_form_value.reserve(di.zlin.size());
+          for (const auto& t : di.zlin) {
+            m.u_form_index.push_back(t.first);
+            m.u_form_value.push_back(t.second);
+          }
+          m.u_shift = di.zconst;
+        } else {
+          fail.where = "u_col";
+          fail.link = (HighsInt)li;
+          fail.kind = "multi-column-u-recovery";
+          fail.col = lk.u_col;
+          usable = false;
+          return;
+        }
+        m.expr_shift = cstm;
+        // expr bounds describe C_p x; q's stored bounds describe
+        // C_q x = s*(C_p x) and rescale into the same space.
+        double qelb, qeub;
+        divBounds(L_q.expr_lb, L_q.expr_ub, s, qelb, qeub);
+        safeIntersect(L_p.expr_lb, L_p.expr_ub, qelb, qeub, m.expr_lb,
+                      m.expr_ub);
+        // u bounds on zeta = lambda_p + s*lambda_q.
+        sumScaledBounds(L_p.u_lb, L_p.u_ub, L_q.u_lb, L_q.u_ub, s, m.u_lb,
+                        m.u_ub);
+        // Refiner slots hold bounds for the ORIGINAL per-link lambdas;
+        // zeta is neither, so the merged link opts out of refinement.
+        m.refiner_key = -1;
+        if (L_p.has_compl_form && L_q.has_compl_form) {
+          const double bref =
+              std::max({std::abs(L_q.compl_b), std::abs(s * L_p.compl_b), 1.0});
+          if (std::abs(L_q.compl_b - s * L_p.compl_b) <= 1e-9 * bref &&
+              formsProportional(L_p.expr2_index, L_p.expr2_value,
+                                L_q.expr2_index, L_q.expr2_value, s)) {
+            double cst2 = 0.0;
+            if (transformForm(L_p.expr2_index, L_p.expr2_value, m.expr2_index,
+                              m.expr2_value, cst2)) {
+              m.has_compl_form = true;
+              m.compl_b = L_p.compl_b;
+              m.expr2_shift = cst2;
+              double q2lb, q2ub;
+              divBounds(L_q.expr2_lb, L_q.expr2_ub, s, q2lb, q2ub);
+              safeIntersect(L_p.expr2_lb, L_p.expr2_ub, q2lb, q2ub,
+                            m.expr2_lb, m.expr2_ub);
+            }
+          }
+          // else: compl candidates dropped for the merged link (sound).
+        }
+        out.links.push_back(std::move(m));
+        ++links_kept;
+        ++links_merged;
+        link_consumed[lj] = 1;
+        continue;
+      }
+    }
+    if (uit == amap.expr.end() || uit->second.poisoned) {
+      fail.where = "u_col";
+      fail.link = (HighsInt)li;
+      if (uit == amap.expr.end()) {
+        fail.kind = "no-amap-entry";
+        fail.col = lk.u_col;
+      } else {
+        auto dit = amap.dup.find(lk.u_col);
+        if (dit != amap.dup.end() && !dit->second.z_ok) {
+          using PC = AffinePrimalMap::PoisonCause;
+          fail.kind = dit->second.z_cause == PC::kDuplicateColumn
+                          ? "dup-chained-merge"
+                      : dit->second.z_cause == PC::kForcingColumn
+                          ? "dup-then-forcing-column"
+                          : "dup-merged-var-nonaffine";
+        } else if (dit != amap.dup.end() && !ucol_unique) {
+          fail.kind = "dup-u-ambiguous-links";
+        } else {
+          fail.kind = poisonKind(uit->second);
+        }
+        fail.col = uit->second.cause_col >= 0 ? uit->second.cause_col
+                                              : lk.u_col;
+      }
+      usable = false;
+      return;
+    }
+    const auto& ue = uit->second;
+    HighsLp::HighsSdLink out_lk;
+    double cst = 0.0;
+    if (!transformForm(lk.expr_index, lk.expr_value, out_lk.expr_index,
+                       out_lk.expr_value, cst)) {
+      // Expr unmappable: sound only if the term vanishes anyway.
+      if (ue.lin.empty() && std::abs(ue.constant) <= 1e-12) {
+        ++links_zero;
+        continue;
+      }
+      fail.where = "link-expr";
+      fail.link = (HighsInt)li;
+      usable = false;
+      return;
+    }
+    if (ue.lin.empty()) {
+      // lambda fully fixed at c: the whole term is the linear base
+      // contribution  c * expr_orig  (= c * (form + shift)), or zero.
+      if (ue.constant == 0.0) {
+        ++links_zero;
+      } else {
+        for (size_t k = 0; k < out_lk.expr_index.size(); ++k)
+          base_acc[out_lk.expr_index[k]] += ue.constant * out_lk.expr_value[k];
+        base_cst += ue.constant * cst;
+        ++links_folded;
+      }
+      continue;
+    }
+    if (ue.lin.size() != 1) {
+      // Multi-column affine lambda recovery: exactly representable via
+      // the link's u-form vectors, but only the aggregate-root consumer
+      // (HighsSdRootAggregate) reads them -- the projected-cuts
+      // separator is single-column.  The separator is never armed for
+      // aggregate_root templates (HighsSeparation/HighsMipSolver gate),
+      // so store the composed form there and fail closed elsewhere.
+      if (!src.aggregate_root) {
+        fail.where = "u_col";
+        fail.link = (HighsInt)li;
+        fail.kind = "multi-column-u-recovery";
+        fail.col = lk.u_col;
+        usable = false;
+        return;
+      }
+      out_lk.u_col = -1;  // sentinel: single-column consumers bail
+      out_lk.u_scale = 0.0;
+      out_lk.u_form_index.reserve(ue.lin.size());
+      out_lk.u_form_value.reserve(ue.lin.size());
+      for (const auto& t : ue.lin) {
+        out_lk.u_form_index.push_back(t.first);
+        out_lk.u_form_value.push_back(t.second);
+      }
+      out_lk.u_shift = ue.constant;
+    } else {
+      out_lk.u_col = ue.lin[0].first;
+      out_lk.u_scale = ue.lin[0].second;
+      // Affine recovery lambda = c + s*z keeps its constant ON the link
+      // (u_shift), so u remains the ORIGINAL lambda and the lambda-space
+      // bounds below merge without offset.  (Folding c*expr into the base
+      // and merging unshifted bounds into the (lambda - c) box was
+      // inconsistent -- an invalid McCormick box whenever c != 0.)
+      out_lk.u_shift = ue.constant;
+    }
+    out_lk.expr_shift = cst;
+    out_lk.expr_lb = lk.expr_lb;
+    out_lk.expr_ub = lk.expr_ub;
+    out_lk.u_lb = lk.u_lb;
+    out_lk.u_ub = lk.u_ub;
+    // The refiner is shared unchanged (out.refiner = src.refiner), so
+    // its slots must be addressed by the ORIGINAL install position:
+    // dropped links (links_zero/links_folded above) shift positions in
+    // out.links, and positional keying would refine the WRONG link's
+    // bound -- an invalid McCormick box.
+    out_lk.refiner_key = lk.refiner_key;
+    // Compl-substituted estimator data: OPTIONAL candidates, so an
+    // unmappable D_i y form just drops them for this link (sound --
+    // unlike term-dropping).
+    if (lk.has_compl_form) {
+      double cst2 = 0.0;
+      if (transformForm(lk.expr2_index, lk.expr2_value, out_lk.expr2_index,
+                        out_lk.expr2_value, cst2)) {
+        out_lk.has_compl_form = true;
+        out_lk.compl_b = lk.compl_b;
+        out_lk.expr2_shift = cst2;
+        out_lk.expr2_lb = lk.expr2_lb;
+        out_lk.expr2_ub = lk.expr2_ub;
+      }
+    }
+    out.links.push_back(std::move(out_lk));
+    ++links_kept;
+  }
+}
+
+// Channel B (column slicing): a different partition of the SAME sum,
+// so dropping one column term is as unsound as dropping a row term --
+// any unmappable piece disables the whole channel (channel A survives
+// independently).  A leader column fixed by presolve contributes
+// c * (dual form) to this channel's cut only; since the channel shares
+// the base with channel A, fold-ins cannot be shared -- keep it simple
+// and require plain affine recoveries, disable otherwise.
+void SdTemplateRemapper::mapColChannel() {
+  if (!usable || src.col_links.empty()) return;
+  bool col_ok = true;
+  std::vector<HighsLp::HighsSdLink> col_out;
+  double col_base_cst = 0.0;
+  std::map<HighsInt, double> col_base_acc;
+  for (const auto& lk : src.col_links) {
+    auto uit = amap.expr.find(lk.u_col);
+    if (uit == amap.expr.end() || uit->second.poisoned) {
+      col_ok = false;
+      break;
+    }
+    const auto& ue = uit->second;
+    HighsLp::HighsSdLink out_lk;
+    double cst = 0.0;
+    if (!transformForm(lk.expr_index, lk.expr_value, out_lk.expr_index,
+                       out_lk.expr_value, cst)) {
+      col_ok = false;
+      break;
+    }
+    if (ue.lin.empty()) {
+      // x_j fixed at a constant: term = c * (dual form) -- a linear
+      // base contribution PRIVATE to this channel (c == 0: the term
+      // vanishes, drop the link without poisoning the channel).
+      if (ue.constant != 0.0) {
+        for (size_t k = 0; k < out_lk.expr_index.size(); ++k)
+          col_base_acc[out_lk.expr_index[k]] +=
+              ue.constant * out_lk.expr_value[k];
+        col_base_cst += ue.constant * cst;
+      }
+      continue;
+    }
+    if (ue.lin.size() != 1) {
+      col_ok = false;
+      break;
+    }
+    out_lk.u_col = ue.lin[0].first;
+    out_lk.u_scale = ue.lin[0].second;
+    // affine x_j recovery: constant rides on the link (u_shift), same
+    // consistency rule as the row channel
+    out_lk.u_shift = ue.constant;
+    out_lk.expr_shift = cst;
+    out_lk.expr_lb = lk.expr_lb;
+    out_lk.expr_ub = lk.expr_ub;
+    out_lk.u_lb = lk.u_lb;
+    out_lk.u_ub = lk.u_ub;
+    out_lk.refiner_key = lk.refiner_key;
+    col_out.push_back(std::move(out_lk));
+  }
+  // Channel-private base contributions cannot be represented with the
+  // shared base -- fold them into one designated link's expr shift?
+  // No: they are LINEAR terms.  Attach them by adding a pseudo-link
+  // with u fixed... simplest sound route: if any fold-in was needed,
+  // disable the channel (rare: leader columns are branching/domain
+  // variables and rarely fixed by ROOT presolve on these models).
+  if (col_ok && col_base_acc.empty() && col_base_cst == 0.0)
+    out.col_links = std::move(col_out);
+}
+
+// Channel C (pair slicing): also a partition, same all-or-nothing rule.
+// A lambda fixed at 0 vanishes its term (drop the link, sound); a
+// lambda fixed at NONZERO leaves a linear term needing a
+// channel-private base -- disable the channel (channels A/B survive).
+// A fixed x_j needs nothing special: transformForm folds it into
+// expr_shift and the term evaluates exactly (zero-width w box).
+void SdTemplateRemapper::mapPairChannel() {
+  if (!usable || src.pair_links.empty()) return;
+  bool pair_ok = true;
+  std::vector<HighsLp::HighsSdLink> pair_out;
+  for (const auto& lk : src.pair_links) {
+    auto uit = amap.expr.find(lk.u_col);
+    if (uit == amap.expr.end() || uit->second.poisoned) {
+      pair_ok = false;
+      break;
+    }
+    const auto& ue = uit->second;
+    if (ue.lin.empty()) {
+      if (std::abs(ue.constant) <= 1e-12) continue;  // term vanishes
+      pair_ok = false;
+      break;
+    }
+    if (ue.lin.size() != 1) {
+      pair_ok = false;
+      break;
+    }
+    HighsLp::HighsSdLink out_lk;
+    double cst = 0.0;
+    if (!transformForm(lk.expr_index, lk.expr_value, out_lk.expr_index,
+                       out_lk.expr_value, cst)) {
+      pair_ok = false;
+      break;
+    }
+    out_lk.u_col = ue.lin[0].first;
+    out_lk.u_scale = ue.lin[0].second;
+    out_lk.u_shift = ue.constant;
+    out_lk.expr_shift = cst;
+    out_lk.expr_lb = lk.expr_lb;
+    out_lk.expr_ub = lk.expr_ub;
+    out_lk.u_lb = lk.u_lb;
+    out_lk.u_ub = lk.u_ub;
+    out_lk.refiner_key = lk.refiner_key;
+    pair_out.push_back(std::move(out_lk));
+  }
+  if (pair_ok) out.pair_links = std::move(pair_out);
+}
+
+// links_kept == 0 with every link accounted for (zero/folded) is NOT a
+// failure: all bilinear terms provably vanished (lambda fixed at 0) or
+// folded into the base, so lin_sd DEGENERATES TO THE PURELY LINEAR ROW
+//   base(v) >= -base_const
+// over presolved columns -- valid outright, no z, no block, no EF.
+// Keep the template with EMPTY links as the carrier; the rows delivery
+// appends the base row and nothing else arms (separator and gate both
+// key on links).  Measured population: most of the 21 formerly
+// DISABLED instances (neos-1109824 809/809 zero, sorrell3 126k/126k).
+void SdTemplateRemapper::publish(HighsLp::HighsSdTemplate& dst) {
+  if (usable &&
+      (links_kept > 0 || (src.aggregate_root && links_zero + links_folded > 0))) {
+    out.base_index.clear();
+    out.base_value.clear();
+    for (const auto& t : base_acc) {
+      // Same rule as transformForm: exact identity, keep every nonzero.
+      if (t.second == 0.0) continue;
+      out.base_index.push_back(t.first);
+      out.base_value.push_back(t.second);
+    }
+    out.base_const = src.base_const + base_cst;
+    dst = std::move(out);
+  }
+}
+
+void SdTemplateRemapper::report(const HighsLp::HighsSdTemplate& dst) const {
+  // Always-on disable report for the root-aggregation carrier: the user
+  // decision on this path is "no SD rows at all when presolve breaks the
+  // template, but MEASURE how often that happens" (docs/sd_aggregation.md).
+  if (src.aggregate_root && !usable)
+    std::printf("[sd-root-agg] template DISABLED by presolve: form %s "
+                "(link %d) mechanism %s first-offending-origcol %d; no "
+                "root aggregation\n",
+                fail.where ? fail.where : "unknown", (int)fail.link,
+                fail.kind ? fail.kind : "unknown", (int)fail.col);
+  else if (src.aggregate_root && links_kept == 0 &&
+           links_zero + links_folded > 0)
+    std::printf("[sd-root-agg] all %d link(s) vanished under presolve "
+                "(%d zero, %d folded); lin_sd degenerates to a LINEAR "
+                "row\n",
+                (int)(links_zero + links_folded), (int)links_zero,
+                (int)links_folded);
+  if (std::getenv("HBS_SEEDED_CUTS_LOG") || std::getenv("HIGHS_SD_PROJ_STATS"))
+    // Report ALL THREE channels, not just A. Channels B and C are
+    // all-or-nothing and are silently disabled by several conditions here,
+    // so reporting only `links` made "the extra channels changed nothing"
+    // ambiguous between "their cuts never bind" and "they never ran" --
+    // and those two answers point opposite ways on whether to build more
+    // of them.
+    std::fprintf(stderr,
+                 "[sd-remap] mapped template: links kept %d (%d merged "
+                 "pairs) zero %d folded %d -> %s under presolve; "
+                 "col-channel %d/%d %s, "
+                 "pair-channel %d/%d %s%s%s\n",
+                 (int)links_kept, (int)links_merged, (int)links_zero,
+                 (int)links_folded,
+                 !usable ? "DISABLED"
+                 : links_kept > 0
+                     ? "USABLE"
+                     : (links_zero + links_folded > 0 ? "DEGENERATE-LINEAR"
+                                                      : "DISABLED"),
+                 (int)dst.col_links.size(), (int)src.col_links.size(),
+                 dst.col_links.empty() ? "DISABLED" : "USABLE",
+                 (int)dst.pair_links.size(), (int)src.pair_links.size(),
+                 dst.pair_links.empty() ? "DISABLED" : "USABLE",
+                 !usable ? "; reason " : "",
+                 !usable ? (fail.kind ? fail.kind : "unknown") : "");
+}
+}  // namespace
+
+// Row-carried template: maintained IN presolve -- carrier rows are
+// protected (rowComplMember, unconditional), their indices are remapped
+// at every shrink and their constant shifts are accumulated at every
+// constant-moving reduction (sdCarrierShift hooks in HPresolve).  So
+// presolvedModel.bilevel_.sd_template already IS the correct presolved-space
+// template when this runs (and cumulative across restarts, since restart
+// presolve starts from the previous presolved template).  Validate only;
+// do NOT rebuild from src -- that would discard the accumulated shifts.
+void HighsMipSolverData::validateRowCarriedSdTemplate() {
+  auto& dst = presolvedModel.bilevel_.sd_template;
+  bool ok = dst.base_row >= 0 && dst.base_row < presolvedModel.num_row_ &&
+            !dst.links.empty();
+  if (ok) {
+    for (const auto& lk : dst.links) {
+      if (lk.expr_row < 0 || lk.expr_row >= presolvedModel.num_row_ ||
+          lk.u_col < 0 || lk.u_col >= presolvedModel.num_col_) {
+        ok = false;
+        break;
+      }
+    }
+  }
+  if (!ok) dst = HighsLp::HighsSdTemplate();
+  if (std::getenv("HBS_SEEDED_CUTS_LOG") || std::getenv("HIGHS_SD_PROJ_STATS"))
+    std::fprintf(stderr,
+                 "[sd-remap] row-carried template %s under presolve "
+                 "(%d links)\n",
+                 ok ? "USABLE" : "DISABLED", (int)dst.links.size());
+}
+
 void HighsMipSolverData::remapSdTemplate() {
   const auto& src = mipsolver.orig_model_->bilevel_.sd_template;
   auto& dst = presolvedModel.bilevel_.sd_template;
 
-  // Row-carried template: maintained IN presolve -- carrier rows are
-  // protected (rowComplMember, unconditional), their indices are remapped
-  // at every shrink and their constant shifts are accumulated at every
-  // constant-moving reduction (sdCarrierShift hooks in HPresolve).  So
-  // presolvedModel.bilevel_.sd_template already IS the correct presolved-space
-  // template when this runs (and cumulative across restarts, since restart
-  // presolve starts from the previous presolved template).  Validate only;
-  // do NOT rebuild from src -- that would discard the accumulated shifts.
+  // Row-carried template: already maintained in presolve, so validate the
+  // presolved copy in place and never rebuild it from src.  See
+  // validateRowCarriedSdTemplate.
   if (src.base_row >= 0) {
-    bool ok = dst.base_row >= 0 && dst.base_row < presolvedModel.num_row_ &&
-              !dst.links.empty();
-    if (ok) {
-      for (const auto& lk : dst.links) {
-        if (lk.expr_row < 0 || lk.expr_row >= presolvedModel.num_row_ ||
-            lk.u_col < 0 || lk.u_col >= presolvedModel.num_col_) {
-          ok = false;
-          break;
-        }
-      }
-    }
-    if (!ok) dst = HighsLp::HighsSdTemplate();
-    if (std::getenv("HBS_SEEDED_CUTS_LOG") ||
-        std::getenv("HIGHS_SD_PROJ_STATS"))
-      std::fprintf(stderr,
-                   "[sd-remap] row-carried template %s under presolve "
-                   "(%d links)\n",
-                   ok ? "USABLE" : "DISABLED", (int)dst.links.size());
+    validateRowCarriedSdTemplate();
     return;
   }
 
@@ -5355,675 +6122,19 @@ void HighsMipSolverData::remapSdTemplate() {
   // (presolve_transform, refiner, base_const) is the right idiom for this one.
   if (src.base_row < 0 && src.presolve_transform && !src.links.empty()) {
     dst = HighsLp::HighsSdTemplate();
-    std::vector<HighsInt> support;
-    for (HighsInt c : src.base_index) support.push_back(c);
-    for (const auto& lk : src.links) {
-      support.push_back(lk.u_col);
-      for (HighsInt c : lk.expr_index) support.push_back(c);
-      for (HighsInt c : lk.expr2_index) support.push_back(c);
-    }
-    for (const auto& lk : src.col_links) {
-      support.push_back(lk.u_col);
-      for (HighsInt c : lk.expr_index) support.push_back(c);
-    }
-    presolve::HighsPostsolveStack::AffinePrimalMap amap;
-    if (!postSolveStack.buildAffinePrimalMap(support, amap)) {
+    SdTemplateRemapper remap(src);
+    if (!remap.buildAffineMap(postSolveStack)) {
       if (src.aggregate_root)
         std::printf("[sd-root-agg] template DISABLED by presolve (affine map "
                     "unavailable); no root aggregation\n");
       return;
     }
-
-    // Compose a linear form; returns false if any support column is
-    // poisoned.  Result written as (index, value) lists + constant.
-    //
-    // DUPLICATE-COLUMN PAIR REWRITE: a merged pair's individual recoveries
-    // are piecewise (poisoned), but when the FORM contains both members
-    // with coefficients proportional by the merge scale,
-    //   c_col*x_col + c_dup*x_dup = c_col*(x_col + scale*x_dup) = c_col*z
-    // is an exact identity at every feasible point, and z (the merged
-    // variable) recovers affinely -- substitute c_col * z-expression.
-    // The proportionality is CHECKED per form, never assumed: template
-    // forms drawn from model rows satisfy it automatically (that is what
-    // made the columns mergeable), while forms with private coefficients
-    // (the base form's d_l on follower duplicates with differing costs)
-    // fail the check and correctly keep the form unmappable.  Single-
-    // column uses (u_col, pair/col channels) never see this path: they
-    // read amap.expr directly and stay disabled on poisoned entries.
-    // Precise disable diagnostics (item: sound template mapping).  Records
-    // the FIRST mechanism that fails a form: which poison type bound and the
-    // first offending ORIGINAL column.  transformForm fills kind/col; the
-    // call sites fill where/link.  Diagnostic only -- every soundness
-    // decision still keys on the boolean failure itself.
-    struct RemapFail {
-      const char* where = nullptr;  // "base" / "link-expr" / "u_col" / ...
-      HighsInt link = -1;           // ordinal in the ORIGINAL link list
-      const char* kind = nullptr;   // mechanism name
-      HighsInt col = -1;            // first offending original column
-    } fail;
-    auto poisonKind =
-        [](const presolve::HighsPostsolveStack::AffinePrimalMap::Expr& e)
-        -> const char* {
-      return presolve::HighsPostsolveStack::AffinePrimalMap::poisonCauseName(
-          e.cause);
-    };
-    auto transformForm = [&](const std::vector<HighsInt>& idx,
-                             const std::vector<double>& val,
-                             std::vector<HighsInt>& out_idx,
-                             std::vector<double>& out_val,
-                             double& out_const) -> bool {
-      std::map<HighsInt, double> acc;
-      double cst = 0.0;
-      // Pass A: raw per-original-column coefficients (a column may repeat).
-      std::map<HighsInt, double> raw;
-      for (size_t k = 0; k < idx.size(); ++k) raw[idx[k]] += val[k];
-      // Per-form failure slots; call sites decide whether the form failure
-      // disables anything before promoting them into `fail`.
-      fail.kind = nullptr;
-      fail.col = -1;
-      for (const auto& kv : raw) {
-        const HighsInt oc = kv.first;
-        const double c = kv.second;
-        auto it = amap.expr.find(oc);
-        if (it == amap.expr.end()) {
-          fail.kind = "no-amap-entry";
-          fail.col = oc;
-          return false;
-        }
-        if (!it->second.poisoned) {
-          cst += c * it->second.constant;
-          for (const auto& t : it->second.lin) acc[t.first] += c * t.second;
-          continue;
-        }
-        auto dit = amap.dup.find(oc);
-        if (dit == amap.dup.end() || !dit->second.z_ok) {
-          if (dit == amap.dup.end()) {
-            fail.kind = poisonKind(it->second);
-          } else {
-            // Name what poisoned the MERGED variable's recovery: chained
-            // DuplicateColumn merges vs a ForcingColumn on the merged slot.
-            using PC =
-                presolve::HighsPostsolveStack::AffinePrimalMap::PoisonCause;
-            switch (dit->second.z_cause) {
-              case PC::kDuplicateColumn:
-                fail.kind = "dup-chained-merge";
-                break;
-              case PC::kForcingColumn:
-                fail.kind = "dup-then-forcing-column";
-                break;
-              default:
-                fail.kind = "dup-merged-var-nonaffine";
-                break;
-            }
-          }
-          fail.col = it->second.cause_col >= 0 ? it->second.cause_col : oc;
-          return false;
-        }
-        const auto& di = dit->second;
-        // Process each pair once, from its `col` member; the partner's
-        // entry is consumed here and skipped when its own turn comes.
-        if (!di.is_col) {
-          auto pit = raw.find(di.partner);
-          if (pit == raw.end()) {  // dup present, col absent
-            fail.kind = "dup-partner-absent-from-form";
-            fail.col = oc;
-            return false;
-          }
-          continue;  // handled from the col side
-        }
-        auto pit = raw.find(di.partner);
-        if (pit == raw.end()) {  // col present, dup absent
-          fail.kind = "dup-partner-absent-from-form";
-          fail.col = oc;
-          return false;
-        }
-        const double c_col = c;
-        const double c_dup = pit->second;
-        // Proportionality check: c_dup == scale * c_col, relative tol.
-        const double ref =
-            std::max({std::abs(c_dup), std::abs(di.scale * c_col), 1.0});
-        if (std::abs(c_dup - di.scale * c_col) > 1e-9 * ref) {
-          fail.kind = "dup-nonproportional-coeffs";
-          fail.col = oc;
-          return false;
-        }
-        cst += c_col * di.zconst;
-        for (const auto& t : di.zlin) acc[t.first] += c_col * t.second;
-      }
-      out_idx.clear();
-      out_val.clear();
-      for (const auto& t : acc) {
-        // Keep every nonzero: the composed form is an exact affine identity
-        // used for both cut assembly and box computation, and dropping even
-        // cancellation noise without bound-aware rhs compensation breaks
-        // exactness.  (The separator's assembly does the sound, compensated
-        // drop of tiny coefficients.)
-        if (t.second == 0.0) continue;
-        out_idx.push_back(t.first);
-        out_val.push_back(t.second);
-      }
-      out_const = cst;
-      return true;
-    };
-
-    // SOUNDNESS: the SD identity needs EVERY bilinear term, so a link may
-    // only be dropped when its term provably vanishes (lambda fixed to 0).
-    // A lambda fixed at nonzero c, or recovered as an affine c + s*z, has
-    // its constant part  c * expr  folded into the base form; the scaled
-    // part rides as u_scale.  Any link that fits none of these disables the
-    // WHOLE template -- an incomplete sum is not a valid inequality.
-    HighsLp::HighsSdTemplate out;
-    out.presolve_transform = true;
-    out.aggregate_root = src.aggregate_root;
-    out.refiner = src.refiner;  // bounds are original-space scalars: valid
-    double base_cst = 0.0;
-    HighsInt links_kept = 0, links_zero = 0, links_folded = 0,
-             links_merged = 0;
-    bool usable = transformForm(src.base_index, src.base_value,
-                                out.base_index, out.base_value, base_cst);
-    if (!usable) fail.where = "base";
-    std::map<HighsInt, double> base_acc;
-
-    // ---- LAMBDA-DUPLICATE LINK MERGING support (row channel).  When the
-    // u_cols of two links p, q were merged by DuplicateColumn into
-    //   zeta = lambda_p + s*lambda_q   (affine recovery, amap.dup),
-    // the two bilinear terms merge EXACTLY into one, PROVIDED the expr
-    // forms close the algebra:
-    //   z_p + z_q = lambda_p*(C_p x) + lambda_q*(C_q x) = zeta*(C_p x)
-    // requires  C_q == s * C_p  (then lambda_p*C_p x + lambda_q*s*C_p x
-    // = (lambda_p + s*lambda_q)*(C_p x), an identity at every point --
-    // no selection involved).  The condition is CHECKED per pair; any
-    // miss fails closed with an instrument line.  Compl candidates merge
-    // only under the additional checked conditions  b_q == s*b_p  and
-    // D_q == s*D_p  (then b_p*zeta - zeta*(D_p y) = z_p + z_q at every
-    // bilevel-feasible point); otherwise they are DROPPED for the merged
-    // link -- candidate-dropping is sound, term-dropping is not. ----
-    std::map<HighsInt, HighsInt> link_of_ucol;
-    bool ucol_unique = true;
-    for (size_t li2 = 0; li2 < src.links.size(); ++li2)
-      if (!link_of_ucol.emplace(src.links[li2].u_col, (HighsInt)li2).second)
-        ucol_unique = false;
-    std::vector<uint8_t> link_consumed(src.links.size(), 0);
-    // form2 == s * form1, per aggregated original coefficient over the
-    // union of supports (same relative tolerance as the pair rewrite).
-    auto formsProportional = [](const std::vector<HighsInt>& i1,
-                                const std::vector<double>& v1,
-                                const std::vector<HighsInt>& i2,
-                                const std::vector<double>& v2,
-                                double s) -> bool {
-      std::map<HighsInt, double> r1, r2;
-      for (size_t k = 0; k < i1.size(); ++k) r1[i1[k]] += v1[k];
-      for (size_t k = 0; k < i2.size(); ++k) r2[i2[k]] += v2[k];
-      for (const auto& kv1 : r1) {
-        const HighsInt c = kv1.first;
-        const double a1 = kv1.second;
-        auto it2 = r2.find(c);
-        const double a2 = it2 == r2.end() ? 0.0 : it2->second;
-        const double ref = std::max({std::abs(a2), std::abs(s * a1), 1.0});
-        if (std::abs(a2 - s * a1) > 1e-9 * ref) return false;
-      }
-      for (const auto& kv2 : r2) {
-        const HighsInt c = kv2.first;
-        const double a2 = kv2.second;
-        if (r1.count(c)) continue;  // checked above
-        if (std::abs(a2) > 1e-9 * std::max(std::abs(a2), 1.0)) return false;
-      }
-      return true;
-    };
-    // Interval of x from valid bounds [lb, ub] on s*x (sign- and inf-safe).
-    auto divBounds = [](double lb, double ub, double s, double& olb,
-                        double& oub) {
-      if (s > 0) {
-        olb = lb <= -kHighsInf ? -kHighsInf : lb / s;
-        oub = ub >= kHighsInf ? kHighsInf : ub / s;
-      } else {
-        olb = ub >= kHighsInf ? -kHighsInf : ub / s;
-        oub = lb <= -kHighsInf ? kHighsInf : lb / s;
-      }
-    };
-    // Bounds on a + s*b from boxes of a and b (inf-safe).
-    auto sumScaledBounds = [](double alb, double aub, double blb, double bub,
-                              double s, double& olb, double& oub) {
-      double sblb, sbub;
-      if (s > 0) {
-        sblb = blb <= -kHighsInf ? -kHighsInf : s * blb;
-        sbub = bub >= kHighsInf ? kHighsInf : s * bub;
-      } else {
-        sblb = bub >= kHighsInf ? -kHighsInf : s * bub;
-        sbub = blb <= -kHighsInf ? kHighsInf : s * blb;
-      }
-      olb = (alb <= -kHighsInf || sblb <= -kHighsInf) ? -kHighsInf
-                                                      : alb + sblb;
-      oub = (aub >= kHighsInf || sbub >= kHighsInf) ? kHighsInf : aub + sbub;
-    };
-    // Intersect two valid intervals for the same quantity; on a numerically
-    // crossed result keep the first (same convention as intersectBox in the
-    // aggregate-root consumer).
-    auto safeIntersect = [](double plb, double pub, double qlb, double qub,
-                            double& olb, double& oub) {
-      olb = std::max(plb, qlb);
-      oub = std::min(pub, qub);
-      if (olb > oub + 1e-9) {
-        olb = plb;
-        oub = pub;
-      }
-    };
-
-    if (usable) {
-      for (size_t k = 0; k < out.base_index.size(); ++k)
-        base_acc[out.base_index[k]] += out.base_value[k];
-      for (size_t li = 0; li < src.links.size(); ++li) {
-        if (link_consumed[li]) continue;  // merged from its partner link
-        const auto& lk = src.links[li];
-        auto uit = amap.expr.find(lk.u_col);
-        if (uit != amap.expr.end() && uit->second.poisoned) {
-          // Poisoned multiplier: the only sound rescue is the link merge
-          // above -- attempt it, else fail closed with the mechanism.
-          auto dit = amap.dup.find(lk.u_col);
-          if (dit != amap.dup.end() && dit->second.z_ok && ucol_unique &&
-              dit->second.scale != 0.0) {
-            const auto& di = dit->second;
-            auto pit2 = link_of_ucol.find(di.partner);
-            if (pit2 == link_of_ucol.end() || (size_t)pit2->second == li) {
-              fail.where = "u_col";
-              fail.link = (HighsInt)li;
-              fail.kind = "dup-u-partner-not-a-link";
-              fail.col = lk.u_col;
-              usable = false;
-              break;
-            }
-            const size_t lj = (size_t)pit2->second;
-            const size_t lp = di.is_col ? li : lj;  // z = lam_p + s*lam_q
-            const size_t lq = di.is_col ? lj : li;
-            const auto& L_p = src.links[lp];
-            const auto& L_q = src.links[lq];
-            const double s = di.scale;
-            if (!formsProportional(L_p.expr_index, L_p.expr_value,
-                                   L_q.expr_index, L_q.expr_value, s)) {
-              fail.where = "u_col";
-              fail.link = (HighsInt)li;
-              fail.kind = "dup-u-links-nonproportional-exprs";
-              fail.col = lk.u_col;
-              usable = false;
-              break;
-            }
-            HighsLp::HighsSdLink m;
-            double cstm = 0.0;
-            if (!transformForm(L_p.expr_index, L_p.expr_value, m.expr_index,
-                               m.expr_value, cstm)) {
-              fail.where = "link-expr";
-              fail.link = (HighsInt)lp;
-              usable = false;
-              break;
-            }
-            if (di.zlin.empty()) {
-              // zeta fixed at zconst: the merged term is purely linear,
-              // zconst * (C_p x) -- fold into the base (or vanish at 0).
-              if (di.zconst == 0.0) {
-                links_zero += 2;
-              } else {
-                for (size_t k = 0; k < m.expr_index.size(); ++k)
-                  base_acc[m.expr_index[k]] += di.zconst * m.expr_value[k];
-                base_cst += di.zconst * cstm;
-                links_folded += 2;
-              }
-              link_consumed[lj] = 1;
-              continue;
-            }
-            if (di.zlin.size() == 1) {
-              m.u_col = di.zlin[0].first;
-              m.u_scale = di.zlin[0].second;
-              m.u_shift = di.zconst;
-            } else if (src.aggregate_root) {
-              m.u_col = -1;
-              m.u_scale = 0.0;
-              m.u_form_index.reserve(di.zlin.size());
-              m.u_form_value.reserve(di.zlin.size());
-              for (const auto& t : di.zlin) {
-                m.u_form_index.push_back(t.first);
-                m.u_form_value.push_back(t.second);
-              }
-              m.u_shift = di.zconst;
-            } else {
-              fail.where = "u_col";
-              fail.link = (HighsInt)li;
-              fail.kind = "multi-column-u-recovery";
-              fail.col = lk.u_col;
-              usable = false;
-              break;
-            }
-            m.expr_shift = cstm;
-            // expr bounds describe C_p x; q's stored bounds describe
-            // C_q x = s*(C_p x) and rescale into the same space.
-            double qelb, qeub;
-            divBounds(L_q.expr_lb, L_q.expr_ub, s, qelb, qeub);
-            safeIntersect(L_p.expr_lb, L_p.expr_ub, qelb, qeub, m.expr_lb,
-                          m.expr_ub);
-            // u bounds on zeta = lambda_p + s*lambda_q.
-            sumScaledBounds(L_p.u_lb, L_p.u_ub, L_q.u_lb, L_q.u_ub, s,
-                            m.u_lb, m.u_ub);
-            // Refiner slots hold bounds for the ORIGINAL per-link lambdas;
-            // zeta is neither, so the merged link opts out of refinement.
-            m.refiner_key = -1;
-            if (L_p.has_compl_form && L_q.has_compl_form) {
-              const double bref = std::max(
-                  {std::abs(L_q.compl_b), std::abs(s * L_p.compl_b), 1.0});
-              if (std::abs(L_q.compl_b - s * L_p.compl_b) <= 1e-9 * bref &&
-                  formsProportional(L_p.expr2_index, L_p.expr2_value,
-                                    L_q.expr2_index, L_q.expr2_value, s)) {
-                double cst2 = 0.0;
-                if (transformForm(L_p.expr2_index, L_p.expr2_value,
-                                  m.expr2_index, m.expr2_value, cst2)) {
-                  m.has_compl_form = true;
-                  m.compl_b = L_p.compl_b;
-                  m.expr2_shift = cst2;
-                  double q2lb, q2ub;
-                  divBounds(L_q.expr2_lb, L_q.expr2_ub, s, q2lb, q2ub);
-                  safeIntersect(L_p.expr2_lb, L_p.expr2_ub, q2lb, q2ub,
-                                m.expr2_lb, m.expr2_ub);
-                }
-              }
-              // else: compl candidates dropped for the merged link (sound).
-            }
-            out.links.push_back(std::move(m));
-            ++links_kept;
-            ++links_merged;
-            link_consumed[lj] = 1;
-            continue;
-          }
-        }
-        if (uit == amap.expr.end() || uit->second.poisoned) {
-          fail.where = "u_col";
-          fail.link = (HighsInt)li;
-          if (uit == amap.expr.end()) {
-            fail.kind = "no-amap-entry";
-            fail.col = lk.u_col;
-          } else {
-            auto dit = amap.dup.find(lk.u_col);
-            if (dit != amap.dup.end() && !dit->second.z_ok) {
-              using PC =
-                  presolve::HighsPostsolveStack::AffinePrimalMap::PoisonCause;
-              fail.kind = dit->second.z_cause == PC::kDuplicateColumn
-                              ? "dup-chained-merge"
-                          : dit->second.z_cause == PC::kForcingColumn
-                              ? "dup-then-forcing-column"
-                              : "dup-merged-var-nonaffine";
-            } else if (dit != amap.dup.end() && !ucol_unique) {
-              fail.kind = "dup-u-ambiguous-links";
-            } else {
-              fail.kind = poisonKind(uit->second);
-            }
-            fail.col = uit->second.cause_col >= 0 ? uit->second.cause_col
-                                                  : lk.u_col;
-          }
-          usable = false;
-          break;
-        }
-        const auto& ue = uit->second;
-        HighsLp::HighsSdLink out_lk;
-        double cst = 0.0;
-        if (!transformForm(lk.expr_index, lk.expr_value, out_lk.expr_index,
-                           out_lk.expr_value, cst)) {
-          // Expr unmappable: sound only if the term vanishes anyway.
-          if (ue.lin.empty() && std::abs(ue.constant) <= 1e-12) {
-            ++links_zero;
-            continue;
-          }
-          fail.where = "link-expr";
-          fail.link = (HighsInt)li;
-          usable = false;
-          break;
-        }
-        if (ue.lin.empty()) {
-          // lambda fully fixed at c: the whole term is the linear base
-          // contribution  c * expr_orig  (= c * (form + shift)), or zero.
-          if (ue.constant == 0.0) {
-            ++links_zero;
-          } else {
-            for (size_t k = 0; k < out_lk.expr_index.size(); ++k)
-              base_acc[out_lk.expr_index[k]] +=
-                  ue.constant * out_lk.expr_value[k];
-            base_cst += ue.constant * cst;
-            ++links_folded;
-          }
-          continue;
-        }
-        if (ue.lin.size() != 1) {
-          // Multi-column affine lambda recovery: exactly representable via
-          // the link's u-form vectors, but only the aggregate-root consumer
-          // (HighsSdRootAggregate) reads them -- the projected-cuts
-          // separator is single-column.  The separator is never armed for
-          // aggregate_root templates (HighsSeparation/HighsMipSolver gate),
-          // so store the composed form there and fail closed elsewhere.
-          if (!src.aggregate_root) {
-            fail.where = "u_col";
-            fail.link = (HighsInt)li;
-            fail.kind = "multi-column-u-recovery";
-            fail.col = lk.u_col;
-            usable = false;
-            break;
-          }
-          out_lk.u_col = -1;    // sentinel: single-column consumers bail
-          out_lk.u_scale = 0.0;
-          out_lk.u_form_index.reserve(ue.lin.size());
-          out_lk.u_form_value.reserve(ue.lin.size());
-          for (const auto& t : ue.lin) {
-            out_lk.u_form_index.push_back(t.first);
-            out_lk.u_form_value.push_back(t.second);
-          }
-          out_lk.u_shift = ue.constant;
-        } else {
-        out_lk.u_col = ue.lin[0].first;
-        out_lk.u_scale = ue.lin[0].second;
-        // Affine recovery lambda = c + s*z keeps its constant ON the link
-        // (u_shift), so u remains the ORIGINAL lambda and the lambda-space
-        // bounds below merge without offset.  (Folding c*expr into the base
-        // and merging unshifted bounds into the (lambda - c) box was
-        // inconsistent -- an invalid McCormick box whenever c != 0.)
-        out_lk.u_shift = ue.constant;
-        }
-        out_lk.expr_shift = cst;
-        out_lk.expr_lb = lk.expr_lb;
-        out_lk.expr_ub = lk.expr_ub;
-        out_lk.u_lb = lk.u_lb;
-        out_lk.u_ub = lk.u_ub;
-        // The refiner is shared unchanged (out.refiner = src.refiner), so
-        // its slots must be addressed by the ORIGINAL install position:
-        // dropped links (links_zero/links_folded above) shift positions in
-        // out.links, and positional keying would refine the WRONG link's
-        // bound -- an invalid McCormick box.
-        out_lk.refiner_key = lk.refiner_key;
-        // Compl-substituted estimator data: OPTIONAL candidates, so an
-        // unmappable D_i y form just drops them for this link (sound --
-        // unlike term-dropping).
-        if (lk.has_compl_form) {
-          double cst2 = 0.0;
-          if (transformForm(lk.expr2_index, lk.expr2_value,
-                            out_lk.expr2_index, out_lk.expr2_value, cst2)) {
-            out_lk.has_compl_form = true;
-            out_lk.compl_b = lk.compl_b;
-            out_lk.expr2_shift = cst2;
-            out_lk.expr2_lb = lk.expr2_lb;
-            out_lk.expr2_ub = lk.expr2_ub;
-          }
-        }
-        out.links.push_back(std::move(out_lk));
-        ++links_kept;
-      }
-    }
-    // Channel B (column slicing): a different partition of the SAME sum,
-    // so dropping one column term is as unsound as dropping a row term --
-    // any unmappable piece disables the whole channel (channel A survives
-    // independently).  A leader column fixed by presolve contributes
-    // c * (dual form) to this channel's cut only; since the channel shares
-    // the base with channel A, fold-ins cannot be shared -- keep it simple
-    // and require plain affine recoveries, disable otherwise.
-    if (usable && !src.col_links.empty()) {
-      bool col_ok = true;
-      std::vector<HighsLp::HighsSdLink> col_out;
-      double col_base_cst = 0.0;
-      std::map<HighsInt, double> col_base_acc;
-      for (const auto& lk : src.col_links) {
-        auto uit = amap.expr.find(lk.u_col);
-        if (uit == amap.expr.end() || uit->second.poisoned) {
-          col_ok = false;
-          break;
-        }
-        const auto& ue = uit->second;
-        HighsLp::HighsSdLink out_lk;
-        double cst = 0.0;
-        if (!transformForm(lk.expr_index, lk.expr_value, out_lk.expr_index,
-                           out_lk.expr_value, cst)) {
-          col_ok = false;
-          break;
-        }
-        if (ue.lin.empty()) {
-          // x_j fixed at a constant: term = c * (dual form) -- a linear
-          // base contribution PRIVATE to this channel (c == 0: the term
-          // vanishes, drop the link without poisoning the channel).
-          if (ue.constant != 0.0) {
-            for (size_t k = 0; k < out_lk.expr_index.size(); ++k)
-              col_base_acc[out_lk.expr_index[k]] +=
-                  ue.constant * out_lk.expr_value[k];
-            col_base_cst += ue.constant * cst;
-          }
-          continue;
-        }
-        if (ue.lin.size() != 1) {
-          col_ok = false;
-          break;
-        }
-        out_lk.u_col = ue.lin[0].first;
-        out_lk.u_scale = ue.lin[0].second;
-        // affine x_j recovery: constant rides on the link (u_shift), same
-        // consistency rule as the row channel
-        out_lk.u_shift = ue.constant;
-        out_lk.expr_shift = cst;
-        out_lk.expr_lb = lk.expr_lb;
-        out_lk.expr_ub = lk.expr_ub;
-        out_lk.u_lb = lk.u_lb;
-        out_lk.u_ub = lk.u_ub;
-        out_lk.refiner_key = lk.refiner_key;
-        col_out.push_back(std::move(out_lk));
-      }
-      // Channel-private base contributions cannot be represented with the
-      // shared base -- fold them into one designated link's expr shift?
-      // No: they are LINEAR terms.  Attach them by adding a pseudo-link
-      // with u fixed... simplest sound route: if any fold-in was needed,
-      // disable the channel (rare: leader columns are branching/domain
-      // variables and rarely fixed by ROOT presolve on these models).
-      if (col_ok && col_base_acc.empty() && col_base_cst == 0.0)
-        out.col_links = std::move(col_out);
-    }
-    // Channel C (pair slicing): also a partition, same all-or-nothing rule.
-    // A lambda fixed at 0 vanishes its term (drop the link, sound); a
-    // lambda fixed at NONZERO leaves a linear term needing a
-    // channel-private base -- disable the channel (channels A/B survive).
-    // A fixed x_j needs nothing special: transformForm folds it into
-    // expr_shift and the term evaluates exactly (zero-width w box).
-    if (usable && !src.pair_links.empty()) {
-      bool pair_ok = true;
-      std::vector<HighsLp::HighsSdLink> pair_out;
-      for (const auto& lk : src.pair_links) {
-        auto uit = amap.expr.find(lk.u_col);
-        if (uit == amap.expr.end() || uit->second.poisoned) {
-          pair_ok = false;
-          break;
-        }
-        const auto& ue = uit->second;
-        if (ue.lin.empty()) {
-          if (std::abs(ue.constant) <= 1e-12) continue;  // term vanishes
-          pair_ok = false;
-          break;
-        }
-        if (ue.lin.size() != 1) {
-          pair_ok = false;
-          break;
-        }
-        HighsLp::HighsSdLink out_lk;
-        double cst = 0.0;
-        if (!transformForm(lk.expr_index, lk.expr_value, out_lk.expr_index,
-                           out_lk.expr_value, cst)) {
-          pair_ok = false;
-          break;
-        }
-        out_lk.u_col = ue.lin[0].first;
-        out_lk.u_scale = ue.lin[0].second;
-        out_lk.u_shift = ue.constant;
-        out_lk.expr_shift = cst;
-        out_lk.expr_lb = lk.expr_lb;
-        out_lk.expr_ub = lk.expr_ub;
-        out_lk.u_lb = lk.u_lb;
-        out_lk.u_ub = lk.u_ub;
-        out_lk.refiner_key = lk.refiner_key;
-        pair_out.push_back(std::move(out_lk));
-      }
-      if (pair_ok) out.pair_links = std::move(pair_out);
-    }
-    // links_kept == 0 with every link accounted for (zero/folded) is NOT a
-    // failure: all bilinear terms provably vanished (lambda fixed at 0) or
-    // folded into the base, so lin_sd DEGENERATES TO THE PURELY LINEAR ROW
-    //   base(v) >= -base_const
-    // over presolved columns -- valid outright, no z, no block, no EF.
-    // Keep the template with EMPTY links as the carrier; the rows delivery
-    // appends the base row and nothing else arms (separator and gate both
-    // key on links).  Measured population: most of the 21 formerly
-    // DISABLED instances (neos-1109824 809/809 zero, sorrell3 126k/126k).
-    if (usable && (links_kept > 0 ||
-                   (src.aggregate_root && links_zero + links_folded > 0))) {
-      out.base_index.clear();
-      out.base_value.clear();
-      for (const auto& t : base_acc) {
-        // Same rule as transformForm: exact identity, keep every nonzero.
-        if (t.second == 0.0) continue;
-        out.base_index.push_back(t.first);
-        out.base_value.push_back(t.second);
-      }
-      out.base_const = src.base_const + base_cst;
-      dst = std::move(out);
-    }
-    // Always-on disable report for the root-aggregation carrier: the user
-    // decision on this path is "no SD rows at all when presolve breaks the
-    // template, but MEASURE how often that happens" (docs/sd_aggregation.md).
-    if (src.aggregate_root && !usable)
-      std::printf("[sd-root-agg] template DISABLED by presolve: form %s "
-                  "(link %d) mechanism %s first-offending-origcol %d; no "
-                  "root aggregation\n",
-                  fail.where ? fail.where : "unknown", (int)fail.link,
-                  fail.kind ? fail.kind : "unknown", (int)fail.col);
-    else if (src.aggregate_root && links_kept == 0 &&
-             links_zero + links_folded > 0)
-      std::printf("[sd-root-agg] all %d link(s) vanished under presolve "
-                  "(%d zero, %d folded); lin_sd degenerates to a LINEAR "
-                  "row\n",
-                  (int)(links_zero + links_folded), (int)links_zero,
-                  (int)links_folded);
-    if (std::getenv("HBS_SEEDED_CUTS_LOG") ||
-        std::getenv("HIGHS_SD_PROJ_STATS"))
-      // Report ALL THREE channels, not just A. Channels B and C are
-      // all-or-nothing and are silently disabled by several conditions here,
-      // so reporting only `links` made "the extra channels changed nothing"
-      // ambiguous between "their cuts never bind" and "they never ran" --
-      // and those two answers point opposite ways on whether to build more
-      // of them.
-      std::fprintf(stderr,
-                   "[sd-remap] mapped template: links kept %d (%d merged "
-                   "pairs) zero %d folded %d -> %s under presolve; "
-                   "col-channel %d/%d %s, "
-                   "pair-channel %d/%d %s%s%s\n",
-                   (int)links_kept, (int)links_merged, (int)links_zero,
-                   (int)links_folded,
-                   !usable ? "DISABLED"
-                   : links_kept > 0
-                       ? "USABLE"
-                       : (links_zero + links_folded > 0 ? "DEGENERATE-LINEAR"
-                                                        : "DISABLED"),
-                   (int)dst.col_links.size(), (int)src.col_links.size(),
-                   dst.col_links.empty() ? "DISABLED" : "USABLE",
-                   (int)dst.pair_links.size(), (int)src.pair_links.size(),
-                   dst.pair_links.empty() ? "DISABLED" : "USABLE",
-                   !usable ? "; reason " : "",
-                   !usable ? (fail.kind ? fail.kind : "unknown") : "");
+    remap.mapBaseForm();
+    remap.mapRowChannel();
+    remap.mapColChannel();
+    remap.mapPairChannel();
+    remap.publish(dst);
+    remap.report(dst);
     return;
   }
 
