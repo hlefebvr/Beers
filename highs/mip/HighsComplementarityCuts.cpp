@@ -1884,257 +1884,35 @@ void HighsComplementarityCuts::selectNodeCuts(SepCtx& ctx,
   }
 }
 
-void HighsComplementarityCuts::separateLpSolution(
-    HighsLpRelaxation& lpRelaxation, HighsLpAggregator& /*lpAggregator*/,
-    HighsTransformedLp& /*transLp*/, HighsCutPool& cutpool) {
-  Highs& lp = lpRelaxation.getLpSolver();
-  if (!lp.hasInvert()) return;
-
-  const HighsMipSolver& mip = lpRelaxation.getMipSolver();
-  const auto& pairs = mip.model_->bilevel_.pairs;
-  const auto& row_pairs = mip.model_->bilevel_.row_pairs;
-  if (pairs.empty() && row_pairs.empty()) return;
-
-  // The file-static diagnostic accumulators (cdiag/gstats/debug analytics)
-  // are unsynchronized; when any of them is enabled, serialize separation
-  // calls so parallel workers do not race on them.  All are env-gated
-  // measurement aids, normally run at -j 1, so this costs nothing in
-  // production runs.
-  static std::mutex diag_mu;
-  std::unique_lock<std::mutex> diag_lock;
-  static const bool analytics_on =
-      std::getenv("HIGHS_COMPL_ANALYTICS") != nullptr;
-  if (cdiag.enabled || gstats.enabled || analytics_on)
-    diag_lock = std::unique_lock<std::mutex>(diag_mu);
-
-  // Respect the enable/disable flag and frequency setting.
-  if (!mip.options_mip_->mip_complementarity_cuts) return;
-
-  // Root-vs-node via the explicit root-eval window, NOT num_nodes == 0:
-  // num_nodes is only flushed after a plunge completes, so it reads 0 for
-  // every node of the FIRST plunge.  Those calls previously took the root
-  // branch, and the root branch POOLS the winning locally-derived cone
-  // (rays anchored on the node-LOCAL domain, including complementarity
-  // branching pins made during the plunge) into the GLOBAL cutpool -- an
-  // invalid globalization whenever local != global.  (The same fix was
-  // applied to the SD projected-cut separator before it was deleted.)
-  const bool atRoot = mip.mipdata_->root_eval_active_;
-  if (atRoot && !mip.options_mip_->mip_complementarity_root_cuts) return;
-  if (!atRoot && !mip.options_mip_->mip_complementarity_node_cuts) return;
-  // Cut-usefulness kill-switch (node cuts only): if the detector found these cuts
-  // are bound-neutral churn on this instance (general* family), stop generating
-  // them. Root cuts are exempt -- they are measured/decided separately and are
-  // not the churn source. See HighsMipSolverData cutuse_*.
-  if (!atRoot &&
-      mip.mipdata_->cutuse_phase_.load(std::memory_order_relaxed) == 2)
-    return;
-
-  // Depth gate (node cuts only).  nodeDepth() is the search depth of the node
-  // being separated, refreshed once per HighsSeparation::separate() call.
-  const HighsInt node_depth = atRoot ? HighsInt{0} : nodeDepth();
-  if (!atRoot && cutDepthMax() > 0 && node_depth > cutDepthMax()) {
-    if (cdepth.enabled && !mip.submip) ++cdepth.gated;
-    return;
-  }
-
-  const HighsInt freq = mip.options_mip_->mip_complementarity_cut_frequency;
-  if (freq <= 0) return;
-  if (freq > 1 && (mip.mipdata_->num_nodes % freq) != 0) return;
-
-  if (atRoot &&
-      cutpool.getNumAvailableCuts() > mip.options_mip_->mip_pool_soft_limit)
-    return;
-
-  const HighsSolution& sol = lp.getSolution();
-  const HighsBasis& basis = lp.getBasis();
-  const HighsLp& model_lp = lp.getLp();
-  const HighsSparseMatrix& A = model_lp.a_matrix_;
-
-  const HighsInt numCol = lp.getNumCol();
-  const HighsInt numRow = lp.getNumRow();
-  const double feastol = mip.mipdata_->feastol;
-
-  // Map LP column / LP row logical → basis position (-1 if non-basic).
-  col_to_basis_row_.assign(numCol, -1);
-  row_to_basis_row_.assign(numRow, -1);
-  {
-    const HighsInt* basisinds = lp.getBasicVariablesArray();
-    for (HighsInt r = 0; r < numRow; ++r) {
-      HighsInt bv = basisinds[r];
-      if (bv >= 0 && bv < numCol)
-        col_to_basis_row_[bv] = r;
-      else if (bv >= numCol && bv < numCol + numRow)
-        row_to_basis_row_[bv - numCol] = r;
-    }
-  }
-
-  // Globally valid bounds: the global domain for columns; for the model rows
-  // the domain's row bounds when row-active branching maintains them (see
-  // resetToGlobalDomain), else the model's static row bounds.
-  const HighsDomain& gdom = mip.mipdata_->getDomain();
-#ifdef HIGHS_DEBUGSOL
-  const bool dbg_node_contains =
-      debugNodeContainsReference(mip, model_lp, A, numCol, numRow);
-#endif
-  const HighsInt numModelRow = mip.numRow();
-  const std::vector<double>& growLower =
-      (HighsInt)gdom.row_lower_.size() >= numModelRow ? gdom.row_lower_
-                                                      : mip.model_->row_lower_;
-  const std::vector<double>& growUpper =
-      (HighsInt)gdom.row_upper_.size() >= numModelRow ? gdom.row_upper_
-                                                      : mip.model_->row_upper_;
-
-  // Per-call context shared with the extracted phases (see SepCtx).
-  SepCtx ctx{lpRelaxation, cutpool,   mip,       sol,    basis,
-             model_lp,     A,         numCol,    numRow, numModelRow,
-             feastol,      gdom,      growLower, growUpper,
-             atRoot,       false};
-#ifdef HIGHS_DEBUGSOL
-  ctx.dbg_node_contains = dbg_node_contains;
-#endif
-
-  // One-shot HIGHS_COMPL_ANALYTICS report (see reportComplAnalytics).
-  reportComplAnalytics(ctx);
-
-  // Evaluate phase: the violated-pair list every later phase works from.
-  collectViolatedPairs(ctx);
+// Refine phase: one pass over the violated pairs.  Extracts the tableau /
+// basis-inverse rows for both sides, builds the tilt variants and the
+// globally valid shifted-apex companion, pools root cuts directly and
+// returns node cuts as scored candidates for selectNodeCuts.
+//
+// Every local below is an alias for a field of the per-call context, kept
+// under its original name so the body is unchanged from when it was inline
+// in separateLpSolution.
+void HighsComplementarityCuts::buildCutCandidates(
+    SepCtx& ctx, bool globalize, std::vector<Candidate>& candidates,
+    HighsInt& cutsAdded) {
+  Highs& lp = ctx.lpRelaxation.getLpSolver();
+  const HighsMipSolver& mip = ctx.mip;
+  const HighsInt numCol = ctx.numCol;
+  const HighsInt numRow = ctx.numRow;
+  const HighsInt numModelRow = ctx.numModelRow;
+  const double feastol = ctx.feastol;
+  const HighsDomain& gdom = ctx.gdom;
+  const std::vector<double>& growLower = ctx.growLower;
+  const std::vector<double>& growUpper = ctx.growUpper;
+  const bool atRoot = ctx.atRoot;
+  HighsCutPool& cutpool = ctx.cutpool;
   std::vector<ViolatedPair>& violated = ctx.violated;
-
-  if (violated.empty()) return;
-
-  // TEMPORARY (HBS_CUT_LIMIT=n): override the node cut cap from the
-  // environment so a A/B can hold the accepted-cut budget fixed while
-  // widening the candidate pool (HIGHS_COMPL_CAND_MULT).  There is no CLI
-  // or env for mip_complementarity_cut_limit otherwise.
-  static const HighsInt env_cut_limit = [] {
-    const char* p = std::getenv("HBS_CUT_LIMIT");
-    return p ? (HighsInt)std::atoi(p) : (HighsInt)0;
-  }();
-  const HighsInt base_cut_limit =
-      env_cut_limit > 0
-          ? env_cut_limit
-          : (mip.options_mip_->mip_complementarity_cut_limit > 0
-                 ? mip.options_mip_->mip_complementarity_cut_limit
-                 : kDefaultCutLimit);
-  // Decaying budget: at node depth d the accepted-cut cap shrinks by one per
-  // HBS_CUT_DEPTH_STEP levels, floored at 1.  Root cuts are unaffected (they
-  // use the fixed cap 100 below).
-  const HighsInt cut_limit =
-      (!atRoot && cutDepthStep() > 0)
-          ? std::max(HighsInt{1}, base_cut_limit - node_depth / cutDepthStep())
-          : base_cut_limit;
-
-  // Process most-violated pairs first.
-  // At the root node (atRoot above -- root_eval_active_, NOT num_nodes == 0)
-  // use a larger cap (100) for aggressive
-  // root cutting; the cut pool performs the actual efficacy-based selection
-  // there.  At interior nodes only the globalized companion of an ACCEPTED
-  // candidate reaches the pool, so we build candidates for more pairs than
-  // the cut_limit and select the best ourselves by an efficacy score with
-  // an orthogonality filter (below).
-  std::sort(violated.begin(), violated.end(),
-            [](const ViolatedPair& a, const ViolatedPair& b) {
-              return a.violation > b.violation;
-            });
-
-  // A regime decided by ANOTHER worker must still flush/discard THIS
-  // worker's probing buffer: without this, a worker whose subtree stops
-  // producing globalization attempts keeps valid global cuts buffered (and
-  // unpooled) until resetSepa.  (Pool plumbing: addGlobalCutToPool /
-  // poolGlobalCut / drainGlobalBuffer / decideGlobalizePhase members.)
-  {
-    const int cur = mip.mipdata_->globalize_phase_.load(std::memory_order_relaxed);
-    if (cur != 0) drainGlobalBuffer(/*pool=*/cur == 1, ctx);
-  }
-
-  // Bound-product cuts over the FULL violated list (before the candidate
-  // resize below); see emitBoundProductCuts.
-  emitBoundProductCuts(ctx);
-
-  // Diagnostics: mark the lambda (dual) columns of every registered pair.
-  std::vector<char>& is_lambda_col = ctx.is_lambda_col;
-  if (cdiag.enabled) {
-    is_lambda_col.assign(numCol, 0);
-    for (const auto& pair : pairs)
-      if (pair.second >= 0 && pair.second < numCol)
-        is_lambda_col[pair.second] = 1;
-    for (const auto& rpair : row_pairs)
-      if (rpair.second >= 0 && rpair.second < numCol)
-        is_lambda_col[rpair.second] = 1;
-  }
-
-  const HighsInt n_violated = static_cast<HighsInt>(violated.size());
-  // Root cap, HBS_CUT_ROOT_LIMIT (default 100 -- the historical hard-coded
-  // value).  Diagnostic knob: root separation cost tracks cuts PER ROUND,
-  // not the number of rounds (neos-934278 saturates this cap at ~85 cuts a
-  // call and spends 271s over 26 rounds, while lotsize emits ~9 a call and
-  // needs 83 rounds), so a round cap cannot separate the two but a volume
-  // cap might.
-  // Clamped at 0: candidate_limit feeds violated.resize(), so a negative
-  // value would convert to SIZE_MAX and throw std::length_error.  0 is a
-  // legitimate setting -- "separate no root cuts".  Non-numeric input reads
-  // as 0 via atoi, i.e. it disables root cuts rather than being rejected.
-  static const HighsInt env_root_limit = [] {
-    const char* p = std::getenv("HBS_CUT_ROOT_LIMIT");
-    return p ? std::max(HighsInt{0}, (HighsInt)std::atoi(p)) : (HighsInt)100;
-  }();
-  const HighsInt effective_limit =
-      (atRoot && mip.options_mip_->mip_complementarity_root_cuts)
-          ? env_root_limit
-          : cut_limit;
-  const HighsInt candidate_limit =
-      atRoot ? effective_limit
-             : std::min(n_violated, candidateMult() * effective_limit);
-
-  if (cdepth.enabled && !atRoot && !mip.submip)
-    ++cdepth.calls[cutDepthBucket(node_depth)];
-  if (cstat.enabled && !atRoot) {
-    if (mip.submip) {
-      ++cstat.sub_calls;
-    } else {
-      ++cstat.calls;
-      cstat.viol += n_violated;
-      cstat.cand_limit += candidate_limit;
-      if (n_violated > candidate_limit) ++cstat.viol_gt_limit;
-    }
-  }
-
-  if (n_violated > candidate_limit)
-    violated.resize(candidate_limit);
-
-  const bool globalize =
-      !atRoot && globalizeNodeCuts() &&
-      mip.mipdata_->globalize_phase_.load(std::memory_order_relaxed) != 2 &&
-      (HighsInt)sol.row_value.size() == numRow &&
-      cutpool.getNumAvailableCuts() <= mip.options_mip_->mip_pool_soft_limit;
-
-  // poolGlobalCut is the ONLY node sink, and it only fires under `globalize`:
-  // the locally derived cut is never delivered anywhere (see the selection
-  // loop below).  So with globalize false -- globalizeNodeCuts() == 0, the
-  // adaptive kill switch latched at phase 2, a stale row_value, or a cut pool
-  // over the soft limit -- everything from here on is dead work: the BTRANs
-  // and tableau extractions, every buildCutForPair, the sort, the score floor
-  // and the O(k^2) parallelism filter, all producing nothing.  Bail out, the
-  // way the root path bails on an over-full pool above.
-  //
-  // Placed AFTER emitBoundProductCuts, the buffer drain and the candidate-cap
-  // bookkeeping, so bound-product cuts are exactly what they were and the set
-  // of cuts produced is unchanged.
-  //
-  // The per-round diagnostic counters (cstat/fstat/cdepth) and, under
-  // HBS_CUT_MINSCORE=1 ONLY, the cross-round floor state node_best_score_ /
-  // node_min_score_factor_ are not updated on a skipped round.  `globalize`
-  // includes a dynamic pool-fullness test that can flip back to true after
-  // aging, so under mode 1 a later round could see a staler floor than it
-  // would have without this return.  The DEFAULT is mode 2, a per-round
-  // floor with no cross-round state, so the default path is unaffected.
-  if (!atRoot && !globalize) return;
-
-  // --- Shifted-apex globalization tables (see file header and
-  // buildGlobalizationTables) ---
-  if (globalize) buildGlobalizationTables(ctx);
+  const std::vector<char>& is_lambda_col = ctx.is_lambda_col;
   const std::vector<ApexShift>& shifted_cols = ctx.shifted_cols;
   const std::vector<ApexShift>& shifted_rows = ctx.shifted_rows;
+#ifdef HIGHS_DEBUGSOL
+  const bool dbg_node_contains = ctx.dbg_node_contains;
+#endif
 
   // Reusable dense buffers (persistent members; assign() gives them the
   // same size and zero contents the old per-call construction did, while
@@ -2148,10 +1926,8 @@ void HighsComplementarityCuts::separateLpSolution(
   std::vector<HighsInt> cut_inds;
   std::vector<double> cut_vals;
 
-  std::vector<Candidate> candidates;
   if (!atRoot) candidates.reserve(violated.size());
 
-  HighsInt cutsAdded = 0;
   for (const auto& vp : violated) {
     const HighsInt p_s = vp.p_s, p_l = vp.p_l;
     const double s_val = vp.s_val;
@@ -2496,6 +2272,265 @@ void HighsComplementarityCuts::separateLpSolution(
       candidates.push_back(std::move(cand));
     }
   }
+}
+
+void HighsComplementarityCuts::separateLpSolution(
+    HighsLpRelaxation& lpRelaxation, HighsLpAggregator& /*lpAggregator*/,
+    HighsTransformedLp& /*transLp*/, HighsCutPool& cutpool) {
+  Highs& lp = lpRelaxation.getLpSolver();
+  if (!lp.hasInvert()) return;
+
+  const HighsMipSolver& mip = lpRelaxation.getMipSolver();
+  const auto& pairs = mip.model_->bilevel_.pairs;
+  const auto& row_pairs = mip.model_->bilevel_.row_pairs;
+  if (pairs.empty() && row_pairs.empty()) return;
+
+  // The file-static diagnostic accumulators (cdiag/gstats/debug analytics)
+  // are unsynchronized; when any of them is enabled, serialize separation
+  // calls so parallel workers do not race on them.  All are env-gated
+  // measurement aids, normally run at -j 1, so this costs nothing in
+  // production runs.
+  static std::mutex diag_mu;
+  std::unique_lock<std::mutex> diag_lock;
+  static const bool analytics_on =
+      std::getenv("HIGHS_COMPL_ANALYTICS") != nullptr;
+  if (cdiag.enabled || gstats.enabled || analytics_on)
+    diag_lock = std::unique_lock<std::mutex>(diag_mu);
+
+  // Respect the enable/disable flag and frequency setting.
+  if (!mip.options_mip_->mip_complementarity_cuts) return;
+
+  // Root-vs-node via the explicit root-eval window, NOT num_nodes == 0:
+  // num_nodes is only flushed after a plunge completes, so it reads 0 for
+  // every node of the FIRST plunge.  Those calls previously took the root
+  // branch, and the root branch POOLS the winning locally-derived cone
+  // (rays anchored on the node-LOCAL domain, including complementarity
+  // branching pins made during the plunge) into the GLOBAL cutpool -- an
+  // invalid globalization whenever local != global.  (The same fix was
+  // applied to the SD projected-cut separator before it was deleted.)
+  const bool atRoot = mip.mipdata_->root_eval_active_;
+  if (atRoot && !mip.options_mip_->mip_complementarity_root_cuts) return;
+  if (!atRoot && !mip.options_mip_->mip_complementarity_node_cuts) return;
+  // Cut-usefulness kill-switch (node cuts only): if the detector found these cuts
+  // are bound-neutral churn on this instance (general* family), stop generating
+  // them. Root cuts are exempt -- they are measured/decided separately and are
+  // not the churn source. See HighsMipSolverData cutuse_*.
+  if (!atRoot &&
+      mip.mipdata_->cutuse_phase_.load(std::memory_order_relaxed) == 2)
+    return;
+
+  // Depth gate (node cuts only).  nodeDepth() is the search depth of the node
+  // being separated, refreshed once per HighsSeparation::separate() call.
+  const HighsInt node_depth = atRoot ? HighsInt{0} : nodeDepth();
+  if (!atRoot && cutDepthMax() > 0 && node_depth > cutDepthMax()) {
+    if (cdepth.enabled && !mip.submip) ++cdepth.gated;
+    return;
+  }
+
+  const HighsInt freq = mip.options_mip_->mip_complementarity_cut_frequency;
+  if (freq <= 0) return;
+  if (freq > 1 && (mip.mipdata_->num_nodes % freq) != 0) return;
+
+  if (atRoot &&
+      cutpool.getNumAvailableCuts() > mip.options_mip_->mip_pool_soft_limit)
+    return;
+
+  const HighsSolution& sol = lp.getSolution();
+  const HighsBasis& basis = lp.getBasis();
+  const HighsLp& model_lp = lp.getLp();
+  const HighsSparseMatrix& A = model_lp.a_matrix_;
+
+  const HighsInt numCol = lp.getNumCol();
+  const HighsInt numRow = lp.getNumRow();
+  const double feastol = mip.mipdata_->feastol;
+
+  // Map LP column / LP row logical → basis position (-1 if non-basic).
+  col_to_basis_row_.assign(numCol, -1);
+  row_to_basis_row_.assign(numRow, -1);
+  {
+    const HighsInt* basisinds = lp.getBasicVariablesArray();
+    for (HighsInt r = 0; r < numRow; ++r) {
+      HighsInt bv = basisinds[r];
+      if (bv >= 0 && bv < numCol)
+        col_to_basis_row_[bv] = r;
+      else if (bv >= numCol && bv < numCol + numRow)
+        row_to_basis_row_[bv - numCol] = r;
+    }
+  }
+
+  // Globally valid bounds: the global domain for columns; for the model rows
+  // the domain's row bounds when row-active branching maintains them (see
+  // resetToGlobalDomain), else the model's static row bounds.
+  const HighsDomain& gdom = mip.mipdata_->getDomain();
+#ifdef HIGHS_DEBUGSOL
+  const bool dbg_node_contains =
+      debugNodeContainsReference(mip, model_lp, A, numCol, numRow);
+#endif
+  const HighsInt numModelRow = mip.numRow();
+  const std::vector<double>& growLower =
+      (HighsInt)gdom.row_lower_.size() >= numModelRow ? gdom.row_lower_
+                                                      : mip.model_->row_lower_;
+  const std::vector<double>& growUpper =
+      (HighsInt)gdom.row_upper_.size() >= numModelRow ? gdom.row_upper_
+                                                      : mip.model_->row_upper_;
+
+  // Per-call context shared with the extracted phases (see SepCtx).
+  SepCtx ctx{lpRelaxation, cutpool,   mip,       sol,    basis,
+             model_lp,     A,         numCol,    numRow, numModelRow,
+             feastol,      gdom,      growLower, growUpper,
+             atRoot,       false};
+#ifdef HIGHS_DEBUGSOL
+  ctx.dbg_node_contains = dbg_node_contains;
+#endif
+
+  // One-shot HIGHS_COMPL_ANALYTICS report (see reportComplAnalytics).
+  reportComplAnalytics(ctx);
+
+  // Evaluate phase: the violated-pair list every later phase works from.
+  collectViolatedPairs(ctx);
+  std::vector<ViolatedPair>& violated = ctx.violated;
+
+  if (violated.empty()) return;
+
+  // TEMPORARY (HBS_CUT_LIMIT=n): override the node cut cap from the
+  // environment so a A/B can hold the accepted-cut budget fixed while
+  // widening the candidate pool (HIGHS_COMPL_CAND_MULT).  There is no CLI
+  // or env for mip_complementarity_cut_limit otherwise.
+  static const HighsInt env_cut_limit = [] {
+    const char* p = std::getenv("HBS_CUT_LIMIT");
+    return p ? (HighsInt)std::atoi(p) : (HighsInt)0;
+  }();
+  const HighsInt base_cut_limit =
+      env_cut_limit > 0
+          ? env_cut_limit
+          : (mip.options_mip_->mip_complementarity_cut_limit > 0
+                 ? mip.options_mip_->mip_complementarity_cut_limit
+                 : kDefaultCutLimit);
+  // Decaying budget: at node depth d the accepted-cut cap shrinks by one per
+  // HBS_CUT_DEPTH_STEP levels, floored at 1.  Root cuts are unaffected (they
+  // use the fixed cap 100 below).
+  const HighsInt cut_limit =
+      (!atRoot && cutDepthStep() > 0)
+          ? std::max(HighsInt{1}, base_cut_limit - node_depth / cutDepthStep())
+          : base_cut_limit;
+
+  // Process most-violated pairs first.
+  // At the root node (atRoot above -- root_eval_active_, NOT num_nodes == 0)
+  // use a larger cap (100) for aggressive
+  // root cutting; the cut pool performs the actual efficacy-based selection
+  // there.  At interior nodes only the globalized companion of an ACCEPTED
+  // candidate reaches the pool, so we build candidates for more pairs than
+  // the cut_limit and select the best ourselves by an efficacy score with
+  // an orthogonality filter (below).
+  std::sort(violated.begin(), violated.end(),
+            [](const ViolatedPair& a, const ViolatedPair& b) {
+              return a.violation > b.violation;
+            });
+
+  // A regime decided by ANOTHER worker must still flush/discard THIS
+  // worker's probing buffer: without this, a worker whose subtree stops
+  // producing globalization attempts keeps valid global cuts buffered (and
+  // unpooled) until resetSepa.  (Pool plumbing: addGlobalCutToPool /
+  // poolGlobalCut / drainGlobalBuffer / decideGlobalizePhase members.)
+  {
+    const int cur = mip.mipdata_->globalize_phase_.load(std::memory_order_relaxed);
+    if (cur != 0) drainGlobalBuffer(/*pool=*/cur == 1, ctx);
+  }
+
+  // Bound-product cuts over the FULL violated list (before the candidate
+  // resize below); see emitBoundProductCuts.
+  emitBoundProductCuts(ctx);
+
+  // Diagnostics: mark the lambda (dual) columns of every registered pair.
+  std::vector<char>& is_lambda_col = ctx.is_lambda_col;
+  if (cdiag.enabled) {
+    is_lambda_col.assign(numCol, 0);
+    for (const auto& pair : pairs)
+      if (pair.second >= 0 && pair.second < numCol)
+        is_lambda_col[pair.second] = 1;
+    for (const auto& rpair : row_pairs)
+      if (rpair.second >= 0 && rpair.second < numCol)
+        is_lambda_col[rpair.second] = 1;
+  }
+
+  const HighsInt n_violated = static_cast<HighsInt>(violated.size());
+  // Root cap, HBS_CUT_ROOT_LIMIT (default 100 -- the historical hard-coded
+  // value).  Diagnostic knob: root separation cost tracks cuts PER ROUND,
+  // not the number of rounds (neos-934278 saturates this cap at ~85 cuts a
+  // call and spends 271s over 26 rounds, while lotsize emits ~9 a call and
+  // needs 83 rounds), so a round cap cannot separate the two but a volume
+  // cap might.
+  // Clamped at 0: candidate_limit feeds violated.resize(), so a negative
+  // value would convert to SIZE_MAX and throw std::length_error.  0 is a
+  // legitimate setting -- "separate no root cuts".  Non-numeric input reads
+  // as 0 via atoi, i.e. it disables root cuts rather than being rejected.
+  static const HighsInt env_root_limit = [] {
+    const char* p = std::getenv("HBS_CUT_ROOT_LIMIT");
+    return p ? std::max(HighsInt{0}, (HighsInt)std::atoi(p)) : (HighsInt)100;
+  }();
+  const HighsInt effective_limit =
+      (atRoot && mip.options_mip_->mip_complementarity_root_cuts)
+          ? env_root_limit
+          : cut_limit;
+  const HighsInt candidate_limit =
+      atRoot ? effective_limit
+             : std::min(n_violated, candidateMult() * effective_limit);
+
+  if (cdepth.enabled && !atRoot && !mip.submip)
+    ++cdepth.calls[cutDepthBucket(node_depth)];
+  if (cstat.enabled && !atRoot) {
+    if (mip.submip) {
+      ++cstat.sub_calls;
+    } else {
+      ++cstat.calls;
+      cstat.viol += n_violated;
+      cstat.cand_limit += candidate_limit;
+      if (n_violated > candidate_limit) ++cstat.viol_gt_limit;
+    }
+  }
+
+  if (n_violated > candidate_limit)
+    violated.resize(candidate_limit);
+
+  const bool globalize =
+      !atRoot && globalizeNodeCuts() &&
+      mip.mipdata_->globalize_phase_.load(std::memory_order_relaxed) != 2 &&
+      (HighsInt)sol.row_value.size() == numRow &&
+      cutpool.getNumAvailableCuts() <= mip.options_mip_->mip_pool_soft_limit;
+
+  // poolGlobalCut is the ONLY node sink, and it only fires under `globalize`:
+  // the locally derived cut is never delivered anywhere (see the selection
+  // loop below).  So with globalize false -- globalizeNodeCuts() == 0, the
+  // adaptive kill switch latched at phase 2, a stale row_value, or a cut pool
+  // over the soft limit -- everything from here on is dead work: the BTRANs
+  // and tableau extractions, every buildCutForPair, the sort, the score floor
+  // and the O(k^2) parallelism filter, all producing nothing.  Bail out, the
+  // way the root path bails on an over-full pool above.
+  //
+  // Placed AFTER emitBoundProductCuts, the buffer drain and the candidate-cap
+  // bookkeeping, so bound-product cuts are exactly what they were and the set
+  // of cuts produced is unchanged.
+  //
+  // The per-round diagnostic counters (cstat/fstat/cdepth) and, under
+  // HBS_CUT_MINSCORE=1 ONLY, the cross-round floor state node_best_score_ /
+  // node_min_score_factor_ are not updated on a skipped round.  `globalize`
+  // includes a dynamic pool-fullness test that can flip back to true after
+  // aging, so under mode 1 a later round could see a staler floor than it
+  // would have without this return.  The DEFAULT is mode 2, a per-round
+  // floor with no cross-round state, so the default path is unaffected.
+  if (!atRoot && !globalize) return;
+
+  // --- Shifted-apex globalization tables (see file header and
+  // buildGlobalizationTables) ---
+  if (globalize) buildGlobalizationTables(ctx);
+
+  std::vector<Candidate> candidates;
+  HighsInt cutsAdded = 0;
+  // Refine phase: tableau extraction, tilt variants and the globally
+  // valid shifted-apex companion, per violated pair (see
+  // buildCutCandidates).  Root cuts are pooled inside; node cuts come
+  // back as candidates for the selection below.
+  buildCutCandidates(ctx, globalize, candidates, cutsAdded);
 
   // Node cuts bypass the cut pool, so select here: greedily accept the
   // best-scored candidates (efficacy with a support penalty, the same score

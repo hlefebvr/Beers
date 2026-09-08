@@ -132,6 +132,12 @@ class HighsComplementarityCuts : public HighsSeparator {
   // One cut build for a given tilt configuration and validity scope.
   bool buildCutForPair(SepCtx& ctx, double alpha, double beta, double v_s,
                        double v_l, double s_sign, bool global, BuiltCut& out);
+  // Refine phase: one pass over the violated pairs building the local cut
+  // variants and their globally valid shifted-apex companions.  Root cuts are
+  // pooled here; node cuts come back as candidates for selectNodeCuts.
+  void buildCutCandidates(SepCtx& ctx, bool globalize,
+                          std::vector<Candidate>& candidates,
+                          HighsInt& cutsAdded);
   // Assemble phase: score, floor, budget and orthogonality selection over the
   // node-cut candidates, pooling the global variant of each accepted one.
   void selectNodeCuts(SepCtx& ctx, std::vector<Candidate>& candidates,
