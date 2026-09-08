@@ -1211,19 +1211,28 @@ HighsStatus Highs::optimizeLpNodeResolve() {
       callSolveLp(model_.lp_, "Solving LP without presolve (node resolve)");
   HighsStatus return_status = interpretCallStatus(
       options_.log_options, call_status, HighsStatus::kOk, "callSolveLp");
-  // The full path validates the HiGHS info once the INCUMBENT LP has been
+  // The full path marks the HiGHS info valid once the INCUMBENT LP has been
   // solved (calledOptimizeModel, "Unless the model status was determined
   // using the strictly reduced LP...").  The fast lane solves the incumbent
   // LP directly -- there is no reduced LP here, so that condition always
-  // holds -- but it used to skip the pair, leaving info_.valid false under a
-  // model status that promises valid info.  returnFromOptimizeModel then
-  // aborted on `assert(have_info == true)`, which made every Debug/DEBUGSOL
-  // run die at the first node re-solve; in Release the assert is compiled out
-  // and the object was simply left advertising invalid info.
-  if (return_status != HighsStatus::kError) {
-    this->callLpKktCheck(this->model_.lp_);
-    info_.valid = true;
-  }
+  // holds -- but it skipped the flag, leaving info_.valid false under a model
+  // status that promises valid info: returnFromOptimizeModel then aborted on
+  // `assert(have_info == true)` at the first node re-solve, and in Release
+  // (assert compiled out) the object was left advertising invalid info.
+  //
+  // The flag is all that was missing.  solveLp has already filled the info
+  // this path's consumers read -- objective_function_value plus the
+  // num/max/sum primal and dual infeasibilities (HighsSolve.cpp, the
+  // per-column loop ending at `highs_info.objective_function_value =
+  // objective`), and max_dual_infeasibility is the only one the MIP reads off
+  // the node LP (HighsLpRelaxation.cpp:527, 748, 797).  The full path's
+  // companion callLpKktCheck only RE-DERIVES those from the solution and adds
+  // the relative, residual, semi-variable and complementarity measures, none
+  // of which is consumed here -- so running it would be an O(n+m) recompute
+  // per node LP on the very path this lane exists to keep cheap.  Skipped
+  // deliberately; the fields it alone would set keep the explicit
+  // kHighsIllegal* "not known" sentinels that HighsInfo::invalidateKkt left.
+  if (return_status != HighsStatus::kError) info_.valid = true;
   const double _t1 = _wfprof ? std::chrono::duration<double>(
                                    std::chrono::steady_clock::now()
                                        .time_since_epoch())
