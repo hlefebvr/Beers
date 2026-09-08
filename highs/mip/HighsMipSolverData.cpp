@@ -3248,8 +3248,17 @@ void HighsMipSolverData::remapComplementarityPairs() {
     const HighsInt n_pres_row = presolvedModel.num_row_;
     const HighsInt* orig_row = postSolveStack.getOrigRowsIndex();
     std::vector<HighsInt> presolved_row_of(n_orig_row, -1);
-    for (HighsInt i = 0; i < n_pres_row; ++i)
-      presolved_row_of[orig_row[i]] = i;
+    for (HighsInt i = 0; i < n_pres_row; ++i) {
+      // Bounds-guard the scatter, exactly as buildPresolvedColMap does for the
+      // sibling column map.  origRowIndex is NOT bounded by the original row
+      // count: HighsPostsolveStack::appendCutsToModel hands appended rows
+      // indices origNumRow++, and both the restart cut roll-in and
+      // addSdRootAggregateModelRows call it -- so from the second presolve
+      // onward any surviving appended row indexes past the end here and
+      // writes out of bounds on the heap.
+      const HighsInt orow = orig_row[i];
+      if (orow >= 0 && orow < n_orig_row) presolved_row_of[orow] = i;
+    }
     row_pairs.reserve(orig_row_pairs.size());
     for (const auto& orig_rpair : orig_row_pairs) {
       const HighsInt row = orig_rpair.first, lam = orig_rpair.second;
