@@ -116,10 +116,18 @@ class HighsCutGeneration {
   /// keepUnboundedTiny / skipTinyDrop control the tiny-coefficient cleanup;
   /// see highsSafeDropTinyCoefficients and the skipTinyDrop use in
   /// postprocessCut. Both default to the historical behaviour.
+  ///
+  /// propagate / extractCliques are forwarded verbatim to
+  /// HighsCutPool::addCut; their defaults are addCut's own, so a caller that
+  /// does not care (HighsPathSeparator) keeps the upstream behaviour.  A
+  /// caller whose cuts have no clique structure -- e.g. continuous cuts over
+  /// KKT variables -- should pass extractCliques = false explicitly rather
+  /// than pay the (fruitless) clique extraction.
   bool finalizeAndAddCut(const HighsDomain& globaldom,
                          std::vector<HighsInt>& inds, std::vector<double>& vals,
                          double& rhs, bool keepUnboundedTiny = false,
-                         bool skipTinyDrop = false);
+                         bool skipTinyDrop = false, bool propagate = true,
+                         bool extractCliques = true);
 };
 
 #endif

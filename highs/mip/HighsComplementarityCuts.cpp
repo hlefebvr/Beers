@@ -2272,9 +2272,18 @@ void HighsComplementarityCuts::separateLpSolution(
       // (757 useful root cuts collapse to 123; bounding the shift to feastol
       // still costs 46x), and keeping every coefficient is sound by
       // construction.
+      // propagate = true: the pooled cut takes part in CutpoolPropagation, so
+      // it tightens bounds as well as cutting -- deliberate, and the reason
+      // this sink does not simply mirror the old direct addCut call.
+      // extractCliques = false: these are continuous cuts over KKT variables
+      // (slacks and multipliers), so there is no clique structure to find and
+      // the extraction is pure cost.  Every cut sink in this fork passes
+      // false; only vanilla HiGHS's own binary-row separators want it.
       if (cutGen.finalizeAndAddCut(ctx.gdom, cut_inds, cut_vals, le_rhs,
                                    /*keepUnboundedTiny=*/true,
-                                   /*skipTinyDrop=*/true))
+                                   /*skipTinyDrop=*/true,
+                                   /*propagate=*/true,
+                                   /*extractCliques=*/false))
         ++ic_root_pooled_;
       ++cutsAdded;
     } else {

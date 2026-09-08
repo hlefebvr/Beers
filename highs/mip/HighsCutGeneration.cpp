@@ -1289,7 +1289,8 @@ bool HighsCutGeneration::finalizeAndAddCut(const HighsDomain& globaldom,
                                            std::vector<double>& vals_,
                                            double& rhs_,
                                            bool keepUnboundedTiny,
-                                           bool skipTinyDrop) {
+                                           bool skipTinyDrop, bool propagate,
+                                           bool extractCliques) {
   keepUnboundedTiny_ = keepUnboundedTiny;
   skipTinyDrop_ = skipTinyDrop;
   complementation.clear();
@@ -1337,10 +1338,10 @@ bool HighsCutGeneration::finalizeAndAddCut(const HighsDomain& globaldom,
 
   // if the cut is violated by a small factor above the feasibility
   // tolerance, add it to the cutpool
-  HighsInt cutindex = cutpool.addCut(lpRelaxation.getMipSolver(), inds_.data(),
-                                     vals_.data(), inds_.size(), rhs_,
-                                     HighsCutSense::kLe,
-                                     integralSupport && integralCoefficients);
+  HighsInt cutindex = cutpool.addCut(
+      lpRelaxation.getMipSolver(), inds_.data(), vals_.data(), inds_.size(),
+      rhs_, HighsCutSense::kLe, integralSupport && integralCoefficients,
+      propagate, extractCliques);
 
   // only return true if cut was accepted by the cutpool, i.e. not a duplicate
   // of a cut already in the pool
