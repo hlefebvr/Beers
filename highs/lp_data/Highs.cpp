@@ -1211,6 +1211,19 @@ HighsStatus Highs::optimizeLpNodeResolve() {
       callSolveLp(model_.lp_, "Solving LP without presolve (node resolve)");
   HighsStatus return_status = interpretCallStatus(
       options_.log_options, call_status, HighsStatus::kOk, "callSolveLp");
+  // The full path validates the HiGHS info once the INCUMBENT LP has been
+  // solved (calledOptimizeModel, "Unless the model status was determined
+  // using the strictly reduced LP...").  The fast lane solves the incumbent
+  // LP directly -- there is no reduced LP here, so that condition always
+  // holds -- but it used to skip the pair, leaving info_.valid false under a
+  // model status that promises valid info.  returnFromOptimizeModel then
+  // aborted on `assert(have_info == true)`, which made every Debug/DEBUGSOL
+  // run die at the first node re-solve; in Release the assert is compiled out
+  // and the object was simply left advertising invalid info.
+  if (return_status != HighsStatus::kError) {
+    this->callLpKktCheck(this->model_.lp_);
+    info_.valid = true;
+  }
   const double _t1 = _wfprof ? std::chrono::duration<double>(
                                    std::chrono::steady_clock::now()
                                        .time_since_epoch())

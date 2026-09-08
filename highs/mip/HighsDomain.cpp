@@ -20,6 +20,25 @@
 #include "mip/HighsCutSafety.h"
 #include "mip/HighsMipSolverData.h"
 
+#ifndef NDEBUG
+// The incremental activity update and computeMin/MaxActivity sum the same row
+// in different orders, so they agree only to ROUNDING -- not to an absolute
+// tolerance.  Comparing them against feastol works while activities are
+// O(1..1e6), but the bilevel KKT models append dense SD aggregate rows whose
+// activities reach ~1e10, and there one ulp of the HighsCDouble compensation
+// word already exceeds feastol: the assert then fires on a difference whose
+// RELATIVE size is ~1e-16 (measured on general20-20-20-20-20-2: hi words
+// identical, lo words 5.8e-06 vs 2.1e-06 against an activity of 4.3e10).
+// Scale the tolerance by the activity magnitude, as the rest of the MIP code
+// does for activity comparisons.
+static bool debugActivitiesAgree(const HighsCDouble& incremental,
+                                 const HighsCDouble& recomputed,
+                                 double feastol) {
+  const double diff = std::fabs(double(incremental - recomputed));
+  return diff <= feastol * std::max(1.0, std::fabs(double(recomputed)));
+}
+#endif
+
 static double activityContributionMin(double coef, const double& lb,
                                       const double& ub) {
   if (coef < 0) {
@@ -1597,8 +1616,9 @@ void HighsDomain::updateActivityLbChange(HighsInt col, double oldbound,
             mipsolver->mipdata_->ARstart_[mip->a_matrix_.index_[i] + 1],
             mipsolver->mipdata_->ARindex_.data(),
             mipsolver->mipdata_->ARvalue_.data(), tmpinf, tmpminact);
-        assert(std::fabs(double(activitymin_[mip->a_matrix_.index_[i]] -
-                                tmpminact)) <= mipsolver->mipdata_->feastol);
+        assert(debugActivitiesAgree(activitymin_[mip->a_matrix_.index_[i]],
+                                    tmpminact,
+                                    mipsolver->mipdata_->feastol));
         assert(tmpinf == activitymininf_[mip->a_matrix_.index_[i]]);
       }
 #endif
@@ -1650,8 +1670,9 @@ void HighsDomain::updateActivityLbChange(HighsInt col, double oldbound,
             mipsolver->mipdata_->ARstart_[mip->a_matrix_.index_[i] + 1],
             mipsolver->mipdata_->ARindex_.data(),
             mipsolver->mipdata_->ARvalue_.data(), tmpinf, tmpmaxact);
-        assert(std::fabs(double(activitymax_[mip->a_matrix_.index_[i]] -
-                                tmpmaxact)) <= mipsolver->mipdata_->feastol);
+        assert(debugActivitiesAgree(activitymax_[mip->a_matrix_.index_[i]],
+                                    tmpmaxact,
+                                    mipsolver->mipdata_->feastol));
         assert(tmpinf == activitymaxinf_[mip->a_matrix_.index_[i]]);
       }
 #endif
@@ -1772,8 +1793,9 @@ void HighsDomain::updateActivityUbChange(HighsInt col, double oldbound,
             mipsolver->mipdata_->ARstart_[mip->a_matrix_.index_[i] + 1],
             mipsolver->mipdata_->ARindex_.data(),
             mipsolver->mipdata_->ARvalue_.data(), tmpinf, tmpmaxact);
-        assert(std::fabs(double(activitymax_[mip->a_matrix_.index_[i]] -
-                                tmpmaxact)) <= mipsolver->mipdata_->feastol);
+        assert(debugActivitiesAgree(activitymax_[mip->a_matrix_.index_[i]],
+                                    tmpmaxact,
+                                    mipsolver->mipdata_->feastol));
         assert(tmpinf == activitymaxinf_[mip->a_matrix_.index_[i]]);
       }
 #endif
@@ -1828,8 +1850,9 @@ void HighsDomain::updateActivityUbChange(HighsInt col, double oldbound,
             mipsolver->mipdata_->ARstart_[mip->a_matrix_.index_[i] + 1],
             mipsolver->mipdata_->ARindex_.data(),
             mipsolver->mipdata_->ARvalue_.data(), tmpinf, tmpminact);
-        assert(std::fabs(double(activitymin_[mip->a_matrix_.index_[i]] -
-                                tmpminact)) <= mipsolver->mipdata_->feastol);
+        assert(debugActivitiesAgree(activitymin_[mip->a_matrix_.index_[i]],
+                                    tmpminact,
+                                    mipsolver->mipdata_->feastol));
         assert(tmpinf == activitymininf_[mip->a_matrix_.index_[i]]);
       }
 #endif
