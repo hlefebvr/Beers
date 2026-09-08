@@ -1062,18 +1062,7 @@ restart:
   auto separateAndStoreBasis = [&](HighsInt i) -> bool {
     DrvTimer _dt(_drv_prof, timer_, mipdata_->drv_sepa_time_);
     HighsMipWorker& worker = mipdata_->workers[i];
-    static const bool _node_sepa_off = std::getenv("HBS_NODE_SEPA_OFF") != nullptr;
-    // HBS_NODE_SEPA_FREQ=k : only run node separation every k-th separating
-    // node (k=1 = default every node). Cadence test for the separation cost.
-    static const int _sepa_freq = [] {
-      const char* e = std::getenv("HBS_NODE_SEPA_FREQ");
-      return e ? std::max(1, std::atoi(e)) : 1;
-    }();
-    const bool _sepa_this =
-        (mipdata_->drv_sepa_calls_.fetch_add(1, std::memory_order_relaxed) %
-         _sepa_freq) == 0;
-    if (options_mip_->mip_allow_cut_separation_at_nodes && !_node_sepa_off &&
-        _sepa_this) {
+    if (options_mip_->mip_allow_cut_separation_at_nodes) {
       DrvTimer _dts(_drv_prof, timer_, mipdata_->drv_sepa_separate_time_);
       if (!mipdata_->parallelLockActive())
         profiling_->start(kMipClockNodeSearchSeparation);
@@ -1559,22 +1548,6 @@ restart:
         sticky ? aggregateLowerBound() : mipdata_->nodequeue.getBestLowerBound()));
     mipdata_->printDisplayLine();
 
-    static const bool tree_diag = std::getenv("HBS_TREE_DIAG") != nullptr;
-    if (tree_diag) {
-      int64_t gq = mipdata_->nodequeue.numActiveNodes();
-      int64_t wq = 0;
-      std::string per;
-      for (HighsInt i = 0; i < num_workers; ++i) {
-        int64_t n = mipdata_->workers[i].nodequeue.numActiveNodes();
-        wq += n;
-        per += " w" + std::to_string(i) + "=" + std::to_string(n);
-      }
-      fprintf(stderr,
-              "[tree-diag] lb=%.4g ub=%.4g globalq=%lld workerq=%lld(%s )\n",
-              aggregateLowerBound(), mipdata_->upper_bound, (long long)gq,
-              (long long)wq, per.c_str());
-    }
-
     if (!anyWorkRemaining()) break;
 
     // Reset global domain and sync worker's global domains. In subtree mode we
@@ -1616,22 +1589,6 @@ restart:
 void HighsMipSolver::cleanupSolve() {
   // Catch-all: stop and join the background side-probe on every exit path.
   mipdata_->stopBackgroundProbe();
-  // HBS_SD_ROOT_AGG_CHECK harness: evaluate the stashed SD-aggregation rows
-  // at the final presolved-space incumbent (see HighsSdRootAggregate).
-  if (!mipdata_->sd_rows_check_.empty() &&
-      mipdata_->incumbent.size() >= (size_t)mipdata_->presolvedModel.num_col_) {
-    for (const auto& r : mipdata_->sd_rows_check_) {
-      double act = 0.0, scale = 1.0;
-      for (size_t k = 0; k < r.inds.size(); ++k) {
-        act += r.vals[k] * mipdata_->incumbent[r.inds[k]];
-        scale = std::max(scale, std::abs(r.vals[k]));
-      }
-      std::printf("[sd-root-agg] CHECK %s: activity %.12g rhs %.12g "
-                  "violation %.6g (rel %.3g, %d nnz)\n",
-                  r.label.c_str(), act, r.rhs, r.rhs - act,
-                  (r.rhs - act) / scale, (int)r.inds.size());
-    }
-  }
   // Cumulative side-probe impact (whenever it landed any fixings on the tree).
   if (!submip && mipdata_->bgprobe_fixings_total > 0)
     highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
@@ -1666,13 +1623,6 @@ void HighsMipSolver::cleanupSolve() {
     // reported in the solving report's "Cuts" section (see solvingReport).
     for (HighsMipWorker& worker : mipdata_->workers)
       if (worker.sepa_ptr_) worker.sepa_ptr_->flushCutStats();
-  }
-  if (!submip && std::getenv("HBS_CUTUSE_LOG")) {
-    const HighsInt r = mipdata_->cutuse_rounds_.load();
-    const HighsInt imp = mipdata_->cutuse_improving_.load();
-    std::cout << "[cutuse] rounds=" << r << " improving=" << imp << " frac="
-              << (r ? double(imp) / r : 0.0)
-              << " phase=" << mipdata_->cutuse_phase_.load() << " (0probe/1keep/2off)\n";
   }
   if (!submip && std::getenv("HBS_NODE_PROFILE") && mipdata_->node_eval_count_) {
     const double p = mipdata_->node_prop_time_;

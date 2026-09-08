@@ -463,40 +463,6 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   // A successful derivation is final for this solve.
   mipdata.sd_root_agg_rows_done = true;
 
-  // Debug harness: stash the corners and DON'T append -- the solve runs
-  // clean, and cleanup evaluates every stashed row at the final
-  // presolved-space incumbent, printing true violations.
-  if (envFrac("HBS_SD_ROOT_AGG_CHECK", 0.0) != 0.0) {
-    for (const auto& cr : d.corners)
-      mipdata.sd_rows_check_.push_back(
-          {cr.inds, cr.vals, cr.rhs,
-           "corner-fam-" + std::to_string(cr.family)});
-    for (const auto& r : mipdata.sd_rows_check_) {
-      double maxact = 0.0;
-      bool inf_act = false;
-      for (size_t k = 0; k < r.inds.size(); ++k) {
-        const double a = r.vals[k];
-        const double bnd = a > 0
-                               ? mipdata.presolvedModel.col_upper_[r.inds[k]]
-                               : mipdata.presolvedModel.col_lower_[r.inds[k]];
-        if (std::abs(bnd) >= kHighsInf) {
-          inf_act = true;
-          break;
-        }
-        maxact += a * bnd;
-      }
-      std::printf("[sd-root-agg] CHECK %s: box max-activity %s rhs %.12g "
-                  "margin %.6g\n",
-                  r.label.c_str(),
-                  inf_act ? "inf" : std::to_string(maxact).c_str(), r.rhs,
-                  inf_act ? kHighsInf : maxact - r.rhs);
-    }
-    std::printf("[sd-root-agg] CHECK mode: %zu row(s) stashed, none "
-                "appended\n",
-                mipdata.sd_rows_check_.size());
-    return 0;
-  }
-
   // ---- CLOSED-FORM SHORTCUT: one facet per link makes the probe and the
   // aux LP provably redundant with a row that is already being appended.
   //

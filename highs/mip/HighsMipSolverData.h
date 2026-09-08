@@ -212,17 +212,6 @@ struct HighsMipSolverData {
   // mipsolver.numCol() and drops it on any mismatch (e.g. a restart
   // re-presolve).
   std::vector<double> sd_plain_rootlpsol;
-  // HBS_SD_ROOT_AGG_CHECK=1 debug harness: the derived rows are stashed
-  // here (presolved space, a'x >= rhs) instead of being appended, the
-  // solve runs untouched, and cleanup evaluates each row at the final
-  // presolved-space incumbent to measure true violations.
-  struct SdRowCheck {
-    std::vector<HighsInt> inds;
-    std::vector<double> vals;
-    double rhs;
-    std::string label;
-  };
-  std::vector<SdRowCheck> sd_rows_check_;
   // Root LP snapshot for complementarityPropagateRootRedcost: reduced
   // costs, values, the lower bounds the LP was solved over, and its
   // objective
@@ -413,7 +402,6 @@ struct HighsMipSolverData {
   double drv_sepa_basis_time_ = 0.0;     // storeBasis + isBasisConsistent
   // separating-node counter (freq gate); atomic because every parallel
   // worker increments it on each separating node
-  std::atomic<int64_t> drv_sepa_calls_{0};
   // In-eval bookkeeping sub-split (HBS_NODE_PROFILE): non-LP, non-prop work
   // inside evaluateNode(). flush = lp->flushDomain + setObjectiveLimit; prelp =
   // symmetry + pseudocost inference before the LP; post = derived remainder
