@@ -1282,12 +1282,25 @@ restart:
   // Is there any open work anywhere (global queue or a worker's local queue /
   // installed node)? Replaces the plain mipdata_->nodequeue.empty() loop test in
   // subtree mode, where the global queue can drain while workers stay busy.
+  //
+  // This is the loop condition for EVERY model, not just subtree mode, so its
+  // relationship to the upstream test matters.  It is the safe direction of
+  // the two: it returns true whenever `!nodequeue.empty()` would, plus
+  // possibly more, so at worst it costs an extra iteration -- whereas
+  // reverting to the upstream expression could exit while a worker still
+  // holds a node.  What it must never do outside subtree mode is keep the
+  // loop alive on worker-held work that nothing will drain, which would be a
+  // hang rather than a fix.  Outside subtree mode the test is only reached at
+  // a barrier, where workers have spilled back to the global queue, so the
+  // two agree; assert that rather than assume it.
   auto anyWorkRemaining = [&]() -> bool {
     if (!mipdata_->nodequeue.empty()) return true;
     for (HighsInt i = 0; i < num_workers; ++i) {
       const HighsMipWorker& w = mipdata_->workers[i];
-      if (w.nodequeue.numActiveNodes() > 0 || w.search_ptr_->hasNode())
+      if (w.nodequeue.numActiveNodes() > 0 || w.search_ptr_->hasNode()) {
+        assert(subtreeActive());
         return true;
+      }
     }
     return false;
   };
