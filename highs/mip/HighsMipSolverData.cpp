@@ -20,6 +20,7 @@
 #include "bilevel/core/det_effort.hpp"
 #include "lp_data/HighsModelUtils.h"
 #include "mip/HighsCutSafety.h"
+#include "mip/HighsMipHeuristicHook.h"
 #include "mip/HighsPseudocost.h"
 #include "mip/HighsRedcostFixing.h"
 #include "mip/HighsSdRootAggregate.h"
@@ -4817,6 +4818,12 @@ bool HighsMipSolverData::rootSeparationRound(
     if (mipsolver.options_mip_->mip_heuristic_run_shifting)
       heuristics.shifting(worker, solvals);
     heuristics.flushStatistics(mipsolver, worker);
+    // External heuristics on the round's re-solved LP point, mirroring the
+    // native per-round rounding/shifting above: fired only while no
+    // incumbent exists -- the gate is the throttle, there is no cadence.
+    if (!mipsolver.submip && incumbent.empty())
+      queryExternalSolution(mipsolver.solution_objective_,
+                            kExternalMipSolutionQueryOriginRootSepaRound);
     status = evaluateRootLp(worker);
     if (status == HighsLpRelaxation::Status::kInfeasible) return true;
   }
@@ -5150,6 +5157,15 @@ restart:
     heuristics.shifting(worker, firstlpsol);
 
   heuristics.flushStatistics(mipsolver, worker);
+
+  // External heuristics on the FIRST root LP solution, before any root cut
+  // separation -- the same timing as the native heuristics above.  This is
+  // the hook call point that guarantees the (bilevel) heuristics their root
+  // shot even when the separation loop goes on to consume the whole budget:
+  // the legacy end-of-root query only fires after the loop terminates.
+  if (!mipsolver.submip)
+    queryExternalSolution(mipsolver.solution_objective_,
+                          kExternalMipSolutionQueryOriginRootFirstLp);
 
   profiling->start(kMipClockEvaluateRootLp);
   status = evaluateRootLp(worker);
@@ -6696,46 +6712,89 @@ void HighsMipSolverData::queryExternalSolution(
     const ExternalMipSolutionQueryOrigin external_solution_query_origin) {
   assert(!mipsolver.submip);
   HighsCallback* callback = mipsolver.callback_;
+  // Two consumers share this dispatcher.  The solver-driven heuristic hook
+  // (mip/HighsMipHeuristicHook.h) is invoked at the four seed-publishing
+  // origins -- mapped onto its call points below -- and takes precedence;
+  // the kCallbackMipUserSolution user callback remains the external-API
+  // channel and fires at every origin when no hook is installed.
+  bool is_hook_point = true;
+  HighsMipHeuristicCallPoint call_point;
+  switch (external_solution_query_origin) {
+    case kExternalMipSolutionQueryOriginRootFirstLp:
+      call_point = HighsMipHeuristicCallPoint::kFirstRootLp;
+      break;
+    case kExternalMipSolutionQueryOriginRootSepaRound:
+      call_point = HighsMipHeuristicCallPoint::kRootSepaRound;
+      break;
+    case kExternalMipSolutionQueryOriginEvaluateRootNode4:
+      call_point = HighsMipHeuristicCallPoint::kRootDone;
+      break;
+    case kExternalMipSolutionQueryOriginDive:
+      call_point = HighsMipHeuristicCallPoint::kNode;
+      break;
+    default:
+      is_hook_point = false;
+      call_point = HighsMipHeuristicCallPoint::kRootDone;  // unused
+      break;
+  }
+  const bool use_hook = callback->mip_heuristic_hook && is_hook_point;
   const bool use_callback =
-      callback->user_callback && callback->active[kCallbackMipUserSolution];
-  if (use_callback) {
+      !use_hook && callback->user_callback &&
+      callback->active[kCallbackMipUserSolution];
+  if (use_hook || use_callback) {
     setCallbackDataOut(mipsolver_objective_value);
     callback->data_out.external_solution_query_origin =
         external_solution_query_origin;
     // Publish an LP relaxation point, postsolved to the original model
-    // space, so an external heuristic can warm-start from it: the root
-    // point at the end-of-root origin, and -- with HIGHS_USERSOL_NODE_FREQ
-    // = K > 0 -- the node LP point at every K-th evaluated open node (the
-    // Dive origin, fired from HighsSearch::dive).  undoPrimal replays the
-    // whole reduction stack, so the per-node publishing stays off unless
-    // requested.
+    // space, so an external heuristic can warm-start from it: the PLAIN
+    // root LP optimum at the first-root-LP call point, the current LP
+    // point at each incumbent-less root separation round, the
+    // cut-strengthened root point at the end-of-root origin, and -- with
+    // HIGHS_USERSOL_NODE_FREQ = K > 0 -- the node LP point at every K-th
+    // evaluated open node (the Dive origin, fired from HighsSearch::dive).
+    // undoPrimal replays the whole reduction stack, so the per-node
+    // publishing stays off unless requested.
     callback->data_out.mip_solution.clear();
     callback->data_out.mip_solution_alt.clear();
     const std::vector<double>* publish_src = nullptr;
     const std::vector<double>* publish_alt_src = nullptr;
+    const bool publish_alt_seed =
+        external_solution_query_origin ==
+            kExternalMipSolutionQueryOriginEvaluateRootNode4 ||
+        external_solution_query_origin ==
+            kExternalMipSolutionQueryOriginRootFirstLp;
     if (external_solution_query_origin ==
-            kExternalMipSolutionQueryOriginEvaluateRootNode4 &&
-        rootlpsol.size() == static_cast<size_t>(mipsolver.numCol())) {
+            kExternalMipSolutionQueryOriginRootFirstLp &&
+        firstlpsol.size() == static_cast<size_t>(mipsolver.numCol())) {
+      publish_src = &firstlpsol;
+    } else if (external_solution_query_origin ==
+                   kExternalMipSolutionQueryOriginEvaluateRootNode4 &&
+               rootlpsol.size() == static_cast<size_t>(mipsolver.numCol())) {
       publish_src = &rootlpsol;
+    } else if (external_solution_query_origin ==
+                   kExternalMipSolutionQueryOriginDive ||
+               external_solution_query_origin ==
+                   kExternalMipSolutionQueryOriginRootSepaRound) {
+      // node cadence already applied by possiblyQueryExternalSolutionAtNode;
+      // the root separation round publishes the round's re-solved LP point
+      const std::vector<double>& lpsol =
+          getLp().getLpSolver().getSolution().col_value;
+      if (lpsol.size() == static_cast<size_t>(mipsolver.numCol()))
+        publish_src = &lpsol;
+    }
+    if (publish_alt_seed && publish_src) {
       // Second root point (HBS_SD_DUAL_SEED, default on): the PLAIN
       // presolved-LP optimum the SD vacuity gate already solved, in the
       // same column space.  Weaker bound -- the appended SD rows are
       // exactly what lifts it -- but a vertex those dense rows have NOT
       // displaced, and vertex (not bound) is what the root heuristics
-      // warm-start from.  Published alongside, never instead of,
-      // `rootlpsol`; the bilevel callback runs its seed-dependent
+      // warm-start from.  Published alongside, never instead of, the
+      // primary root point; the bilevel side runs its seed-dependent
       // producers from both and keeps the better OBJECTIVE.
       publish_alt_src =
           sd_plain_rootlpsol.size() == static_cast<size_t>(mipsolver.numCol())
               ? &sd_plain_rootlpsol
               : nullptr;
-    } else if (external_solution_query_origin ==
-               kExternalMipSolutionQueryOriginDive) {
-      // node cadence already applied by possiblyQueryExternalSolutionAtNode
-      const std::vector<double>& lpsol =
-          getLp().getLpSolver().getSolution().col_value;
-      if (lpsol.size() == static_cast<size_t>(mipsolver.numCol()))
-        publish_src = &lpsol;
     }
     if (publish_src) {
       HighsSolution publish_solution;
@@ -6775,29 +6834,35 @@ void HighsMipSolverData::queryExternalSolution(
     user_solution_cert_.valid = false;
 
     const double _cb_t0 = mipsolver.timer_.read();
-    const bool interrupt =
-        callback->callbackAction(kCallbackMipUserSolution, "MIP User solution");
+    bool interrupt = false;
+    if (use_hook)
+      callback->mip_heuristic_hook->runHeuristics(
+          call_point, callback->data_out, callback->data_in);
+    else
+      interrupt = callback->callbackAction(kCallbackMipUserSolution,
+                                           "MIP User solution");
     const double _cb_dt = mipsolver.timer_.read() - _cb_t0;
     callback->data_in.user_solution_certifier = nullptr;
     callback->data_in.user_solution_certifier_data = nullptr;
     user_solution_cb_time_ += _cb_dt;
     // Split the callback wall time by origin so the solving report can charge
-    // the root heuristics (end-of-root origin) separately from the node-level
+    // the root heuristics (root call points) separately from the node-level
     // heuristics (Dive origin, fired every K-th open node).  Lumping both into
     // one "root heuristics" counter mis-attributed several seconds of NODE
     // heuristic work to the root -- see the solving-report accounting in
     // HighsMipSolver::cleanupSolve.
     if (external_solution_query_origin == kExternalMipSolutionQueryOriginDive)
       user_solution_cb_node_time_ += _cb_dt;
-    // The end-of-root callback may write its own log block (the bilevel root
-    // heuristics table) between two tree display lines. When it says so
+    // A root-call-point invocation may write its own log block (the bilevel
+    // root heuristics table) between two tree display lines. When it says so
     // (user_printed_log), re-print the display header afterwards so the block
     // reads as a section break -- like a restart does -- instead of stray
-    // rows inside the tree table. Gated on the callback's own signal, not on
-    // the origin alone: a callback that printed nothing (plain MIP with a
-    // user-solution callback) must leave the log untouched.
-    if (external_solution_query_origin ==
-            kExternalMipSolutionQueryOriginEvaluateRootNode4 &&
+    // rows inside the tree table. Gated on the invocation's own signal, not
+    // on the origin alone: an invocation that printed nothing (plain MIP with
+    // a user-solution callback) must leave the log untouched.
+    if (is_hook_point &&
+        external_solution_query_origin !=
+            kExternalMipSolutionQueryOriginDive &&
         callback->data_in.user_printed_log)
       num_disp_lines = 0;
     assert(!interrupt);

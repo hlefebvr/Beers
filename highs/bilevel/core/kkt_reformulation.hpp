@@ -38,6 +38,7 @@
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-parameter"
 #include "Highs.h"
+#include "mip/HighsMipHeuristicHook.h"
 #pragma clang diagnostic pop
 
 #include <bilevel/data/env_flag.hpp>
@@ -1548,17 +1549,16 @@ namespace highs::bilevel
         if (opts.mode != 0 && opts.node_min_depth > 0)
           setenv("HIGHS_USERSOL_MIN_DEPTH",
                  std::to_string(opts.node_min_depth).c_str(), 1);
-        Highs& highs = model_;
-        highs.setCallback(
-          [this](int callback_type, const std::string&,
-                 const HighsCallbackOutput* data_out,
-                 HighsCallbackInput* data_in, void*)
-          {
-            if (callback_type == kCallbackMipUserSolution)
-              heuristics_callback(data_out, data_in);
-          },
-          nullptr);
-        highs.startCallback(kCallbackMipUserSolution);
+        // First-class invocation: the MIP core drives the heuristics
+        // through the HighsMipHeuristicHook at its native call points
+        // (first root LP before separation, per incumbent-less separation
+        // round, end of root, node cadence) -- see run_heuristics in
+        // kkt_heuristics.hpp.  This replaces the kCallbackMipUserSolution
+        // route, whose only seeded root call point was END of root: a
+        // separation loop that ate the whole budget starved the heuristics
+        // outright (neos-934278_0_100 with root cuts).
+        heur_hook_.owner = this;
+        model_.setMipHeuristicHook(&heur_hook_);
       }
 
       // ---------------------------------------------------------------------
@@ -3735,7 +3735,7 @@ namespace highs::bilevel
       // PADM plumbing, the root/node heuristics, and their reporting live
       // in KktHeuristics (kkt_heuristics.hpp), a stateless component that
       // works on this object directly; the only entry points from here are
-      // the heuristics_callback and print_heuristics_summary forwarders
+      // the heur_hook_ adapter and the print_heuristics_summary forwarder
       // below.  The const_cast in the latter is sound: the const entry
       // point forwards to a body that was a const member here before the
       // move.  CAUTION: this also means the compiler no longer enforces
@@ -3776,10 +3776,23 @@ namespace highs::bilevel
       // the bus best, FJ adopts better bus points as seed + cutoff.
       using HeurBus = padm_heuristic::PadmPortfolio::Incumbent;
 
-      void
-      heuristics_callback(const HighsCallbackOutput* data_out,
-                          HighsCallbackInput* data_in)
-      { KktHeuristics<Self>(*this).heuristics_callback(data_out, data_in); }
+      // Adapter the MIP core calls back through (Highs::setMipHeuristicHook,
+      // installed by setup_root_heuristics).  Not owned by HiGHS; this
+      // object outlives the model_ member it is installed on, so the
+      // pointer can never dangle during a run.
+      struct HeurHookAdapter final : HighsMipHeuristicHook
+      {
+        Self* owner = nullptr;
+        void
+        runHeuristics(HighsMipHeuristicCallPoint call_point,
+                      const HighsCallbackOutput& data_out,
+                      HighsCallbackInput& data_in) override
+        {
+          KktHeuristics<Self>(*owner).run_heuristics(call_point, &data_out,
+                                                     &data_in);
+        }
+      };
+      HeurHookAdapter heur_hook_;
 
       Highs model_;
       Highs separation_model_;   // primal (HPR) block: Cix bounds
@@ -3869,7 +3882,16 @@ namespace highs::bilevel
       struct SdExactLink { Index u_col = -1; Real M = 0; Index x_col = -1; };
       std::vector<SdExactLink> sd_exact_links_by_row_;
 
-      bool heur_root_done_;             // root heuristics already ran
+      bool heur_root_done_;             // root portfolio already ran
+      // The (original-space) root point the portfolio pass ran from.  The
+      // end-of-root call point re-runs the portfolio only when the point
+      // MOVED -- once per SEED, not once per solve (see
+      // root_done_heuristics) -- and while no incumbent exists.
+      RealVector heur_root_seed_;
+      // Pair-side faces the per-separation-round lane has already tried
+      // (decode_key of the published point): a stalling loop that keeps
+      // re-publishing the same face never pays twice.
+      std::unordered_set<std::string> sepa_round_sigmas_;
       PadmRootOptions padm_opts_;
       std::unique_ptr<PadmProblem> padm_problem_;  // persistent across invocations
 
