@@ -1890,9 +1890,13 @@ void HighsComplementarityCuts::separateLpSolution(
   // call and spends 271s over 26 rounds, while lotsize emits ~9 a call and
   // needs 83 rounds), so a round cap cannot separate the two but a volume
   // cap might.
+  // Clamped at 0: candidate_limit feeds violated.resize(), so a negative
+  // value would convert to SIZE_MAX and throw std::length_error.  0 is a
+  // legitimate setting -- "separate no root cuts".  Non-numeric input reads
+  // as 0 via atoi, i.e. it disables root cuts rather than being rejected.
   static const HighsInt env_root_limit = [] {
     const char* p = std::getenv("HBS_CUT_ROOT_LIMIT");
-    return p ? (HighsInt)std::atoi(p) : (HighsInt)100;
+    return p ? std::max(HighsInt{0}, (HighsInt)std::atoi(p)) : (HighsInt)100;
   }();
   const HighsInt effective_limit =
       (atRoot && mip.options_mip_->mip_complementarity_root_cuts)
