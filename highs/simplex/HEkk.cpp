@@ -1328,7 +1328,22 @@ HighsStatus HEkk::setBasis(const HighsBasis& highs_basis) {
       } else if (highs_basis.col_status[iCol] == HighsBasisStatus::kUpper) {
         basis_.nonbasicMove_[iVar] = kNonbasicMoveDn;
       } else {
-        assert(highs_basis.col_status[iCol] == HighsBasisStatus::kZero);
+        // kNonbasic -- "side not resolved" -- reaches here as well as kZero:
+        // Highs extends a basis for newly added columns by resizing
+        // col_status with kNonbasic, and this fork appends columns and rows
+        // at the root (SD aggregate rows, cut roll-in), so a warm node
+        // re-solve can be handed one.  Release already treats it exactly
+        // like kZero, because the assert compiles out and control falls
+        // through to the same assignment; only the DEBUG build died, which
+        // is what stopped the debug-solution instrument from running on
+        // tree-25 and rndgraph-25.  Accept it explicitly and keep the
+        // Release behaviour bit-for-bit.
+        //
+        // NB this is deliberately not "resolve the side from the bounds":
+        // that would change which vertex a warm re-solve starts from in
+        // Release, which is a performance question, not a debug-build one.
+        assert(highs_basis.col_status[iCol] == HighsBasisStatus::kZero ||
+               highs_basis.col_status[iCol] == HighsBasisStatus::kNonbasic);
         basis_.nonbasicMove_[iVar] = kNonbasicMoveZe;
       }
     }
@@ -1351,7 +1366,11 @@ HighsStatus HEkk::setBasis(const HighsBasis& highs_basis) {
       } else if (highs_basis.row_status[iRow] == HighsBasisStatus::kUpper) {
         basis_.nonbasicMove_[iVar] = kNonbasicMoveUp;
       } else {
-        assert(highs_basis.row_status[iRow] == HighsBasisStatus::kZero);
+        // Same as the column branch above: kNonbasic is the unresolved
+        // sentinel a basis extension leaves behind, and Release already
+        // treats it as kZero.
+        assert(highs_basis.row_status[iRow] == HighsBasisStatus::kZero ||
+               highs_basis.row_status[iRow] == HighsBasisStatus::kNonbasic);
         basis_.nonbasicMove_[iVar] = kNonbasicMoveZe;
       }
     }

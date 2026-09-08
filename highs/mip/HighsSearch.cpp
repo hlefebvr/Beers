@@ -39,10 +39,23 @@ HighsSearch::HighsSearch(HighsMipWorker& mipworker, HighsPseudocost& pseudocost)
   countTreeWeight = true;
   childselrule = mipsolver.submip ? ChildSelectionRule::kHybridInferenceCost
                                   : ChildSelectionRule::kRootSol;
-  // the infeasibility flag is overwritten and lost when setDomainChangeStack is
-  // called. therefore, assert that localdom is not infeasible here.
-  assert(!this->localdom.infeasible());
+  // setDomainChangeStack overwrites the infeasibility flag, so a global domain
+  // that is ALREADY infeasible would silently become feasible here.  Upstream
+  // guarded that with `assert(!localdom.infeasible())`, i.e. it assumed the
+  // case never arises -- but it does: HighsMipSolver::run calls resetSearch()
+  // on the master worker after the root phase, and root propagation against
+  // the objective cutoff can prove that nothing better than the incumbent
+  // exists, which IS an infeasible global domain.  (hp1.dat-100 reaches here
+  // with lower_bound 1263.718 < upper_limit 1268.225, so it is not the
+  // gap-closed case either -- the infeasibility is the optimality proof, and
+  // lower_bound has simply not caught up yet.)  A debug build aborted on
+  // exactly those instances.
+  //
+  // Preserve the flag across the reset rather than assert it away: nothing is
+  // lost, and a search that must not dive still knows it.
+  const bool global_domain_infeasible = this->localdom.infeasible();
   this->localdom.setDomainChangeStack(std::vector<HighsDomainChange>());
+  if (global_domain_infeasible) this->localdom.markInfeasible();
 }
 
 double HighsSearch::checkSol(const std::vector<double>& sol,
