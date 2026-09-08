@@ -832,6 +832,37 @@ struct HighsMipSolverData {
 
   void evaluateRootNode(HighsMipWorker& worker);
 
+  // Root-separation gate: are any complementarity pairs violated at the
+  // current root LP solution, with root complementarity cutting enabled?
+  bool hasViolatedComplementarityPairs();
+
+  // Per-pass state of the root separation loop in evaluateRootNode.  Reset on
+  // every root pass -- an in-root restart re-enters the pass from the top and
+  // starts a fresh loop.
+  struct RootSepaLoop {
+    HighsInt stall = 0;
+    double smoothprogress = 0.0;
+    HighsInt nseparounds = 0;
+    std::vector<double> avgdirection;
+    std::vector<double> curdirection;
+  };
+  // What the caller must do after one root separation round.
+  enum class RootSepaStep {
+    kContinue,  // next round
+    kBreak,     // leave the separation loop
+    kReturn     // stop the separation clock and leave the root evaluation
+  };
+  // One round of the root separation loop (see the definition).
+  RootSepaStep rootSeparationLoopStep(HighsMipWorker& worker,
+                                      HighsSeparation& sepa,
+                                      highs::parallel::TaskGroup& tg,
+                                      HighsProfiling* profiling,
+                                      HighsLpRelaxation::Status& status,
+                                      RootSepaLoop& loop,
+                                      HighsInt maxSepaRounds,
+                                      bool hasSdTemplate,
+                                      bool compute_analytic_centre);
+
   // How the caller must leave the root pass after a restart was performed
   // (see performRootRestart).
   enum class RootRestartOutcome {

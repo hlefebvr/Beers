@@ -4440,6 +4440,166 @@ static void clockOff(HighsProfiling* profiling) {
   if (clock2_running) profiling->stop(kMipClockEvaluateRootNode2);
 }
 
+// For LP-LP bilevel: no integer vars → getFractionalIntegers() is always empty.
+// Also trigger root separation when complementarity pairs are violated.
+// Root separation only fires when mip_complementarity_root_cuts=true
+// (mip_complementarity_root_cuts=true also raises the stall limit to 25).
+bool HighsMipSolverData::hasViolatedComplementarityPairs() {
+  if (!mipsolver.options_mip_->mip_complementarity_root_cuts) return false;
+  if (!mipsolver.options_mip_->mip_complementarity_cuts) return false;
+  // The scan itself (signed residual-vs-dual test on the LP solution) is
+  // the canonical member; see its header comment for the semantics.
+  return hasViolatedComplementarityPair(getLp());
+}
+
+// One round of the root separation loop of evaluateRootNode.  The loop
+// condition, the surrounding kMipClockRootSeparation clock and the two exits
+// that cannot cross a function boundary stay with the caller: this returns
+// kContinue for a normal round, kBreak where the inline body used to `break`,
+// and kReturn where it used to stop the separation clock and leave the root
+// evaluation.  Every local below is an alias into the per-pass loop state, so
+// the body is unchanged from when it was inline.
+HighsMipSolverData::RootSepaStep HighsMipSolverData::rootSeparationLoopStep(
+    HighsMipWorker& worker, HighsSeparation& sepa,
+    highs::parallel::TaskGroup& tg, HighsProfiling* profiling,
+    HighsLpRelaxation::Status& status, RootSepaLoop& loop,
+    HighsInt maxSepaRounds, bool hasSdTemplate,
+    bool compute_analytic_centre) {
+  HighsInt& stall = loop.stall;
+  double& smoothprogress = loop.smoothprogress;
+  HighsInt& nseparounds = loop.nseparounds;
+  std::vector<double>& avgdirection = loop.avgdirection;
+  std::vector<double>& curdirection = loop.curdirection;
+
+  printDisplayLine();
+
+  if (checkLimits()) {
+    return RootSepaStep::kReturn;
+  }
+
+  if (nseparounds == maxSepaRounds) return RootSepaStep::kBreak;
+
+  removeFixedIndices();
+
+  if (!mipsolver.submip && restartAllowed() &&
+      mipsolver.options_mip_->presolve != kHighsOffString) {
+    // Early separation exit to go restart -- pointless (and wasteful of
+    // cut rounds) when the restart below is disabled, hence the gate.
+    double fixingRate = percentageInactiveIntegers();
+    if (fixingRate >= 10.0) {
+      stall = -1;
+      return RootSepaStep::kBreak;
+    }
+  }
+
+  ++nseparounds;
+
+  HighsInt ncuts;
+
+  const HighsInt pool_cuts_before_round = getCutPool().getNumCuts();
+  profiling->start(kMipClockRootSeparationRound);
+  const bool root_separation_round_result =
+      rootSeparationRound(worker, sepa, ncuts, status);
+  profiling->stop(kMipClockRootSeparationRound);
+  if (root_separation_round_result) {
+    return RootSepaStep::kReturn;
+  }
+  // Round-exit for template-only rounds: when the SD template is the SOLE
+  // reason this loop is running (no fractional integers, no flag-enabled
+  // complementarity root cuts) and the round added no CUT, exit instead
+  // of spending the stall allowance.  The check is on cut-pool growth,
+  // not on rootSeparationRound's ncuts, which also counts propagation
+  // bound changes -- the root redcost fixpoint yields those every round
+  // on some instances (xuLarge) and would keep an SD-slack loop spinning.
+  // Node separation is unaffected: a root-slack template still separates
+  // in the tree (hp1/K5030 win via node cuts with zero root cuts), and
+  // default mode never entered this loop at all, so exiting early only
+  // converges to default behavior.
+  if (hasSdTemplate && getCutPool().getNumCuts() == pool_cuts_before_round &&
+      getLp().getFractionalIntegers().empty() &&
+      !hasViolatedComplementarityPairs())
+    return RootSepaStep::kBreak;
+  if (nseparounds >= 5 && !mipsolver.submip && !analyticCenterComputed &&
+      compute_analytic_centre) {
+    if (checkLimits()) {
+      return RootSepaStep::kReturn;
+    }
+    profiling->start(kMipClockRootSeparationFinishAnalyticCentreComputation);
+    finishAnalyticCenterComputation(tg);
+    profiling->stop(kMipClockRootSeparationFinishAnalyticCentreComputation);
+
+    profiling->start(kMipClockRootSeparationCentralRounding);
+    heuristics.centralRounding(worker);
+    profiling->stop(kMipClockRootSeparationCentralRounding);
+
+    heuristics.flushStatistics(mipsolver, worker);
+
+    if (checkLimits()) {
+      return RootSepaStep::kReturn;
+    }
+    profiling->start(kMipClockRootSeparationEvaluateRootLp);
+    status = evaluateRootLp(worker);
+    profiling->stop(kMipClockRootSeparationEvaluateRootLp);
+    if (status == HighsLpRelaxation::Status::kInfeasible) {
+      return RootSepaStep::kReturn;
+    }
+  }
+
+  HighsCDouble sqrnorm = 0.0;
+  const auto& solvals = getLp().getSolution().col_value;
+
+  for (HighsInt i = 0; i != mipsolver.numCol(); ++i) {
+    curdirection[i] = firstlpsol[i] - solvals[i];
+
+    // if (mip.integrality_[i] == 2 && lp.getObjective() > firstobj &&
+    //    std::abs(curdirection[i]) > 1e-6)
+    //  pseudocost.addObservation(i, -curdirection[i],
+    //                            lp.getObjective() - firstobj);
+
+    sqrnorm += curdirection[i] * curdirection[i];
+  }
+#if 1
+  double scale = double(1.0 / sqrt(sqrnorm));
+  sqrnorm = 0.0;
+  HighsCDouble dotproduct = 0.0;
+  for (HighsInt i = 0; i != mipsolver.numCol(); ++i) {
+    avgdirection[i] =
+        (scale * curdirection[i] - avgdirection[i]) / nseparounds;
+    sqrnorm += avgdirection[i] * avgdirection[i];
+    dotproduct += avgdirection[i] * curdirection[i];
+  }
+#endif
+
+  double progress = double(dotproduct / sqrt(sqrnorm));
+
+  if (nseparounds == 1) {
+    smoothprogress = progress;
+  } else {
+    double alpha = 1.0 / 3.0;
+    double nextprogress = (1.0 - alpha) * smoothprogress + alpha * progress;
+
+    if (nextprogress < smoothprogress * 1.01 &&
+        (getLp().getObjective() - firstlpsolobj) <=
+            (rootlpsolobj - firstlpsolobj) * 1.001)
+      ++stall;
+    else {
+      stall = 0;
+    }
+    smoothprogress = nextprogress;
+  }
+
+  rootlpsolobj = getLp().getObjective();
+  getLp().setIterationLimit(std::max(10000, int(10 * avgrootlpiters)));
+  if (ncuts == 0) return RootSepaStep::kBreak;
+
+  // Possibly query existence of an external solution
+  if (!mipsolver.submip)
+    mipsolver.mipdata_->queryExternalSolution(
+        mipsolver.solution_objective_,
+        kExternalMipSolutionQueryOriginEvaluateRootNode1);
+  return RootSepaStep::kContinue;
+}
+
 HighsMipSolverData::RootRestartOutcome HighsMipSolverData::performRootRestart(
     highs::parallel::TaskGroup& tg, HighsProfiling* profiling,
     double fixingRate, bool check_terminate) {
@@ -4667,28 +4827,17 @@ restart:
     fflush(stdout);
   }
   profiling->start(kMipClockRootSeparation);
-  std::vector<double> avgdirection;
-  std::vector<double> curdirection;
-  avgdirection.resize(mipsolver.numCol());
-  curdirection.resize(mipsolver.numCol());
-
-  HighsInt stall = 0;
-  double smoothprogress = 0.0;
-  HighsInt nseparounds = 0;
+  // Per-pass state of the root separation loop (see rootSeparationLoopStep).
+  // `stall` and `nseparounds` are read again after the loop -- by the restart
+  // block and the sentence-style root log -- hence the aliases, which keep
+  // every later use spelled exactly as it was.
+  RootSepaLoop loop;
+  loop.avgdirection.resize(mipsolver.numCol());
+  loop.curdirection.resize(mipsolver.numCol());
+  HighsInt& stall = loop.stall;
+  HighsInt& nseparounds = loop.nseparounds;
   HighsSeparation sepa(worker);
   sepa.setLpRelaxation(&getLp());
-
-  // For LP-LP bilevel: no integer vars → getFractionalIntegers() is always empty.
-  // Also trigger root separation when complementarity pairs are violated.
-  // Root separation only fires when mip_complementarity_root_cuts=true
-  // (mip_complementarity_root_cuts=true also raises the stall limit to 25).
-  auto hasViolatedComplementarityPairs = [&]() -> bool {
-    if (!mipsolver.options_mip_->mip_complementarity_root_cuts) return false;
-    if (!mipsolver.options_mip_->mip_complementarity_cuts) return false;
-    // The scan itself (signed residual-vs-dual test on the LP solution) is
-    // the canonical member; see its header comment for the semantics.
-    return hasViolatedComplementarityPair(getLp());
-  };
 
   // mip_complementarity_root_cuts=true:  25 rounds (aggressive root cutting).
   // mip_complementarity_root_cuts=false:  3 rounds (standard, but complementarity
@@ -4711,137 +4860,15 @@ restart:
          (!getLp().getFractionalIntegers().empty() ||
           hasViolatedComplementarityPairs() || hasSdTemplate) &&
          stall < rootStallLimit) {
-    printDisplayLine();
-
-    if (checkLimits()) {
+    const RootSepaStep step =
+        rootSeparationLoopStep(worker, sepa, tg, profiling, status, loop,
+                               maxSepaRounds, hasSdTemplate,
+                               compute_analytic_centre);
+    if (step == RootSepaStep::kReturn) {
       profiling->stop(kMipClockRootSeparation);
       return clockOff(profiling);
     }
-
-    if (nseparounds == maxSepaRounds) break;
-
-    removeFixedIndices();
-
-    if (!mipsolver.submip && restartAllowed() &&
-        mipsolver.options_mip_->presolve != kHighsOffString) {
-      // Early separation exit to go restart -- pointless (and wasteful of
-      // cut rounds) when the restart below is disabled, hence the gate.
-      double fixingRate = percentageInactiveIntegers();
-      if (fixingRate >= 10.0) {
-        stall = -1;
-        break;
-      }
-    }
-
-    ++nseparounds;
-
-    HighsInt ncuts;
-
-    const HighsInt pool_cuts_before_round = getCutPool().getNumCuts();
-    profiling->start(kMipClockRootSeparationRound);
-    const bool root_separation_round_result =
-        rootSeparationRound(worker, sepa, ncuts, status);
-    profiling->stop(kMipClockRootSeparationRound);
-    if (root_separation_round_result) {
-      profiling->stop(kMipClockRootSeparation);
-      return clockOff(profiling);
-    }
-    // Round-exit for template-only rounds: when the SD template is the SOLE
-    // reason this loop is running (no fractional integers, no flag-enabled
-    // complementarity root cuts) and the round added no CUT, exit instead
-    // of spending the stall allowance.  The check is on cut-pool growth,
-    // not on rootSeparationRound's ncuts, which also counts propagation
-    // bound changes -- the root redcost fixpoint yields those every round
-    // on some instances (xuLarge) and would keep an SD-slack loop spinning.
-    // Node separation is unaffected: a root-slack template still separates
-    // in the tree (hp1/K5030 win via node cuts with zero root cuts), and
-    // default mode never entered this loop at all, so exiting early only
-    // converges to default behavior.
-    if (hasSdTemplate && getCutPool().getNumCuts() == pool_cuts_before_round &&
-        getLp().getFractionalIntegers().empty() &&
-        !hasViolatedComplementarityPairs())
-      break;
-    if (nseparounds >= 5 && !mipsolver.submip && !analyticCenterComputed &&
-        compute_analytic_centre) {
-      if (checkLimits()) {
-        profiling->stop(kMipClockRootSeparation);
-        return clockOff(profiling);
-      }
-      profiling->start(kMipClockRootSeparationFinishAnalyticCentreComputation);
-      finishAnalyticCenterComputation(tg);
-      profiling->stop(kMipClockRootSeparationFinishAnalyticCentreComputation);
-
-      profiling->start(kMipClockRootSeparationCentralRounding);
-      heuristics.centralRounding(worker);
-      profiling->stop(kMipClockRootSeparationCentralRounding);
-
-      heuristics.flushStatistics(mipsolver, worker);
-
-      if (checkLimits()) {
-        profiling->stop(kMipClockRootSeparation);
-        return clockOff(profiling);
-      }
-      profiling->start(kMipClockRootSeparationEvaluateRootLp);
-      status = evaluateRootLp(worker);
-      profiling->stop(kMipClockRootSeparationEvaluateRootLp);
-      if (status == HighsLpRelaxation::Status::kInfeasible) {
-        profiling->stop(kMipClockRootSeparation);
-        return clockOff(profiling);
-      }
-    }
-
-    HighsCDouble sqrnorm = 0.0;
-    const auto& solvals = getLp().getSolution().col_value;
-
-    for (HighsInt i = 0; i != mipsolver.numCol(); ++i) {
-      curdirection[i] = firstlpsol[i] - solvals[i];
-
-      // if (mip.integrality_[i] == 2 && lp.getObjective() > firstobj &&
-      //    std::abs(curdirection[i]) > 1e-6)
-      //  pseudocost.addObservation(i, -curdirection[i],
-      //                            lp.getObjective() - firstobj);
-
-      sqrnorm += curdirection[i] * curdirection[i];
-    }
-#if 1
-    double scale = double(1.0 / sqrt(sqrnorm));
-    sqrnorm = 0.0;
-    HighsCDouble dotproduct = 0.0;
-    for (HighsInt i = 0; i != mipsolver.numCol(); ++i) {
-      avgdirection[i] =
-          (scale * curdirection[i] - avgdirection[i]) / nseparounds;
-      sqrnorm += avgdirection[i] * avgdirection[i];
-      dotproduct += avgdirection[i] * curdirection[i];
-    }
-#endif
-
-    double progress = double(dotproduct / sqrt(sqrnorm));
-
-    if (nseparounds == 1) {
-      smoothprogress = progress;
-    } else {
-      double alpha = 1.0 / 3.0;
-      double nextprogress = (1.0 - alpha) * smoothprogress + alpha * progress;
-
-      if (nextprogress < smoothprogress * 1.01 &&
-          (getLp().getObjective() - firstlpsolobj) <=
-              (rootlpsolobj - firstlpsolobj) * 1.001)
-        ++stall;
-      else {
-        stall = 0;
-      }
-      smoothprogress = nextprogress;
-    }
-
-    rootlpsolobj = getLp().getObjective();
-    getLp().setIterationLimit(std::max(10000, int(10 * avgrootlpiters)));
-    if (ncuts == 0) break;
-
-    // Possibly query existence of an external solution
-    if (!mipsolver.submip)
-      mipsolver.mipdata_->queryExternalSolution(
-          mipsolver.solution_objective_,
-          kExternalMipSolutionQueryOriginEvaluateRootNode1);
+    if (step == RootSepaStep::kBreak) break;
   }
   profiling->stop(kMipClockRootSeparation);
   if (profiling->mip_) {
