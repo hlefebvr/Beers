@@ -6086,34 +6086,6 @@ void HighsMipSolverData::remapSdTemplate() {
     bool usable = transformForm(src.base_index, src.base_value,
                                 out.base_index, out.base_value, base_cst);
     if (!usable) fail.where = "base";
-    // DIAGNOSTIC (HBS_SD_NNZ_CENSUS): push each algebraic block of the base
-    // form through the SAME affine map separately, so the delivered row's
-    // nonzeros can be attributed to d'y / -b'lambda / bound multipliers.
-    // Read-only: nothing downstream keys on census_base_group_nnz.
-    if (std::getenv("HBS_SD_NNZ_CENSUS") &&
-        src.base_group.size() == src.base_index.size()) {
-      out.census_base_group_support.assign(3, std::vector<HighsInt>());
-      for (int g = 0; g < 3; ++g) {
-        std::vector<HighsInt> gi;
-        std::vector<double> gv;
-        for (size_t k = 0; k < src.base_index.size(); ++k)
-          if (src.base_group[k] == g) {
-            gi.push_back(src.base_index[k]);
-            gv.push_back(src.base_value[k]);
-          }
-        if (gi.empty()) continue;
-        std::vector<HighsInt> oi;
-        std::vector<double> ov;
-        double oc = 0.0;
-        if (transformForm(gi, gv, oi, ov, oc))
-          out.census_base_group_support[g] = oi;
-      }
-      // transformForm writes into `fail`; a slice failing must not be
-      // mistaken for the real base form failing.
-      fail.kind = nullptr;
-      fail.col = -1;
-      if (usable) fail.where = nullptr;
-    }
     std::map<HighsInt, double> base_acc;
 
     // ---- LAMBDA-DUPLICATE LINK MERGING support (row channel).  When the

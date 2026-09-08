@@ -245,18 +245,6 @@ namespace highs::bilevel
       return result;
     }
 
-    inline double hgs_slack(const Highs& m, int idx)
-    {
-      const HighsSolution& sol = m.getSolution();
-      if (idx >= int(sol.row_value.size())) return 0.0;
-      const double row_val = sol.row_value[idx];
-      const char sense = hgs_constr_sense(m, idx);
-      const double rhs  = hgs_constr_rhs(m, idx);
-      if      (sense == '<') return rhs - row_val;
-      else if (sense == '>') return row_val - rhs;
-      else                   return 0.0;
-    }
-
     inline double hgs_obj_val(const Highs& m)
     {
       return const_cast<Highs&>(m).getObjectiveValue();
@@ -849,11 +837,6 @@ namespace highs::bilevel
       hgs_check(m.addComplementarityRowPair((HighsInt)row, (HighsInt)lam_col,
                                             (HighsInt)at_upper),
                 "addComplementarityRowPair");
-    }
-
-    inline void hgs_clear_compl_data(Highs& m)
-    {
-      hgs_check(m.clearComplementarityData(), "clearComplementarityData");
     }
 
   } // namespace util

@@ -243,15 +243,6 @@ namespace highs::bilevel
                        "them produced a wrong Infeasible verdict when tried.\n";
         else if (sd.vis_on)
           {
-            // Retired knob: HBS_SD_AGGREGATE selected between the static
-            // z-block (=0), aggregate-and-drop (=1) and root aggregation
-            // (=2).  Modes 0 and 1 are DELETED (the whole model-resident
-            // z machinery went with them), so root aggregation is the only
-            // -R semantics left and there is nothing to select.
-            if (std::getenv("HBS_SD_AGGREGATE"))
-              std::cout << "\nHBS_SD_AGGREGATE is retired: the static "
-                           "z-block modes were deleted; -R always means "
-                           "root aggregation now.\n";
             // HBS_R_BOXBOUNDS derives every corner from committed column
             // bounds, so no bound LP is solved and the separation model
             // (an HPR build + presolve) would be pure setup cost.

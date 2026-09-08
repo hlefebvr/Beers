@@ -253,21 +253,6 @@ class HighsLp {
     std::vector<HighsInt> base_index;  // base linear form (legacy col mode)
     std::vector<double> base_value;
     double base_const = 0.0;
-    // DIAGNOSTIC ONLY (HBS_SD_NNZ_CENSUS, docs/sd_row_sparsification.md):
-    // provenance tag parallel to base_index, telling which of the three
-    // algebraic blocks of the strong-duality base form an entry came from:
-    //   0 = d'y   (follower objective over follower primal columns)
-    //   1 = -b'lambda (row-multiplier columns)
-    //   2 = lb'mu_lb - ub'mu_ub (bound-multiplier columns)
-    // Set by setup_sd_aggregate_root_template; empty everywhere else.  No
-    // solver decision may ever key on it -- it exists so the nonzero census
-    // can attribute the delivered row's nonzeros to their origin.
-    std::vector<int> base_group;
-    // DIAGNOSTIC ONLY: presolved-space SUPPORT of each base_group block's
-    // image under the affine presolve map, filled by remapSdTemplate under
-    // the census knob.  Empty outer vector = not computed; an empty inner
-    // vector = that block's slice did not map (or is genuinely empty).
-    std::vector<std::vector<HighsInt>> census_base_group_support;
     // Row-carried mode: the base form and each link expr are FREE model
     // rows (bounds -inf/+inf, so they never constrain).  Presolve keeps
     // them (rowComplMember protection, like complementarity rows, which
