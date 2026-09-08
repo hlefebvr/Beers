@@ -758,7 +758,8 @@ double HighsCutGeneration::scale(double val) {
   return std::ldexp(1.0, expshift);
 }
 
-bool HighsCutGeneration::postprocessCut(const HighsDomain& globaldom) {
+bool HighsCutGeneration::postprocessCut(const HighsDomain& globaldom,
+                                        bool skipTinyDrop) {
   // right hand sides slightly below zero are likely due to numerical errors and
   // can cause numerical troubles with scaling, so set them to zero
   if (rhs < 0 && rhs > -epsilon) rhs = 0;
@@ -788,7 +789,7 @@ bool HighsCutGeneration::postprocessCut(const HighsDomain& globaldom) {
   // Keeping every coefficient is sound by construction -- an unmodified cut
   // cannot be weakened -- and measured 46x faster on lotsize_0_100 than
   // bounding the shift.
-  if (skipTinyDrop_) minCoefficientValue = 0.0;
+  if (skipTinyDrop) minCoefficientValue = 0.0;
 
   // remove small coefficients (safe rhs compensation over the global domain)
   // and compact the surviving support. The drop + compaction is shared with
@@ -1159,7 +1160,8 @@ bool HighsCutGeneration::generateCut(HighsTransformedLp& transLp,
                                                                rowlen, rhs_);
   // apply cut postprocessing including scaling and removal of small
   // coefficients
-  if (!postprocessCut(transLp.getGlobaldom())) return false;
+  if (!postprocessCut(transLp.getGlobaldom(), /*skipTinyDrop=*/false))
+    return false;
   rhs_ = (double)rhs;
   vals_.resize(rowlen);
   inds_.resize(rowlen);
@@ -1262,7 +1264,7 @@ bool HighsCutGeneration::generateConflict(const HighsDomain& localdomain,
 
   // apply cut postprocessing including scaling and removal of small
   // coefficients
-  if (!postprocessCut(globaldom)) return false;
+  if (!postprocessCut(globaldom, /*skipTinyDrop=*/false)) return false;
 
   proofvals.resize(rowlen);
   proofinds.resize(rowlen);
@@ -1289,7 +1291,6 @@ bool HighsCutGeneration::finalizeAndAddCut(const HighsDomain& globaldom,
                                            double& rhs_,
                                            bool skipTinyDrop, bool propagate,
                                            bool extractCliques) {
-  skipTinyDrop_ = skipTinyDrop;
   complementation.clear();
   rowlen = inds_.size();
   inds = inds_.data();
@@ -1316,7 +1317,7 @@ bool HighsCutGeneration::finalizeAndAddCut(const HighsDomain& globaldom,
                                                                rowlen, rhs_);
   // apply cut postprocessing including scaling and removal of small
   // coefficients
-  if (!postprocessCut(globaldom)) return false;
+  if (!postprocessCut(globaldom, skipTinyDrop)) return false;
   rhs_ = (double)rhs;
   vals_.resize(rowlen);
   inds_.resize(rowlen);

@@ -48,8 +48,6 @@ class HighsCutGeneration {
   HighsInt* inds;
   HighsCDouble rhs;
   bool integralSupport;
-  // Set by finalizeAndAddCut; see its skipTinyDrop parameter.
-  bool skipTinyDrop_ = false;
   bool integralCoefficients;
   HighsInt rowlen;
   double initialScale;
@@ -75,7 +73,12 @@ class HighsCutGeneration {
 
   double scale(double val);
 
-  bool postprocessCut(const HighsDomain& globaldom);
+  /// \p skipTinyDrop is a per-call policy, NOT solver state: one
+  /// HighsCutGeneration object is reused across generateCut /
+  /// generateConflict / finalizeAndAddCut (HighsPathSeparator does exactly
+  /// that), so a sticky member would let one entry point inherit another's
+  /// setting.
+  bool postprocessCut(const HighsDomain& globaldom, bool skipTinyDrop);
 
   bool preprocessBaseInequality(bool& hasUnboundedInts, bool& hasGeneralInts,
                                 bool& hasContinuous);
