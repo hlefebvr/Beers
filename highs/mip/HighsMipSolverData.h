@@ -238,9 +238,8 @@ struct HighsMipSolverData {
   HighsBasis firstrootbasis;
   double rootlpsolobj;
   // Root SD aggregation delivered as permanent model rows at the end of
-  // presolve (addSdRootAggregateModelRows); once true the root cut-path
-  // delivery (addSdRootAggregateCuts) must not fire.  Never reset: one
-  // derivation per solve, restarts carry the rows as ordinary model rows.
+  // presolve (addSdRootAggregateModelRows).  Never reset: one derivation
+  // per solve, restarts carry the rows as ordinary model rows.
   bool sd_root_agg_rows_done = false;
   // HBS_SD_DUAL_SEED (default on): the optimal point of the PLAIN
   // presolved LP that the SD vacuity gate already solves, in
@@ -266,28 +265,6 @@ struct HighsMipSolverData {
     std::string label;
   };
   std::vector<SdRowCheck> sd_rows_check_;
-  // Root-aggregation GATE stash (the -R default): the z-block rows
-  // assembled at presolve-end but NOT solved.  evaluateRootNode evaluates
-  // the closed-form vacuity gate at the root LP optimum -- the block can
-  // move the root bound iff  base(v*) + sum_p min_k OE_pk(v*) < lin_sd's
-  // lower bound -- and only then solves the EF (warm from the root
-  // basis) and pools the dual-aggregated row as a protected cut.  Rows
-  // are presolved-space; a z column of link p is column ncol0 + p.
-  struct SdRootAggGate {
-    bool armed = false;
-    bool done = false;
-    HighsInt ncol0 = 0;
-    HighsInt nl = 0;
-    struct Row {
-      std::vector<HighsInt> index;
-      std::vector<double> value;
-      double lo = -kHighsInf;
-      double up = kHighsInf;
-      HighsInt link = -1;  // -1 = lin_sd, else the facet's link
-    };
-    std::vector<Row> block;
-  };
-  SdRootAggGate sd_gate_;
   // Root LP snapshot for complementarityPropagateRootRedcost: reduced
   // costs, values, the lower bounds the LP was solved over, and its
   // objective

@@ -5153,38 +5153,6 @@ restart:
       return clockOff(profiling);
   }
 
-  // One-shot root SD aggregation (the -R default): rebuild the z-block
-  // in presolved space on a side copy of the just-solved root LP, warm from
-  // its basis, and pool the dual-aggregated row + regime corners as cuts.
-  // Self-gates on the aggregate_root template; placed AFTER the
-  // cutpool-after-restart block above, whose empty-pool assert would
-  // otherwise fire on the first pass.  The cuts are flushed into the LP
-  // here with the same pattern as that block, NOT left to the separation
-  // rounds: the pool scores efficacy per nonzero and filters parallel
-  // cuts, which discards exactly the dense bound-carrying aggregate (the
-  // measured symptom: root objective stuck while the EF LP proves the
-  // block bound).  They stay pool-backed, so aging applies from here on.
-  if (addSdRootAggregateCuts(*this) > 0) {
-    HighsCutSet cutset;
-    profiling->start(kMipClockSeparateLpCuts);
-    getCutPool().separateLpCutsAfterRestart(cutset);
-    profiling->stop(kMipClockSeparateLpCuts);
-#ifdef HIGHS_DEBUGSOL
-    for (HighsInt i = 0; i < cutset.numCuts(); ++i) {
-      debugSolution.checkCut(cutset.ARindex_.data() + cutset.ARstart_[i],
-                             cutset.ARvalue_.data() + cutset.ARstart_[i],
-                             cutset.ARstart_[i + 1] - cutset.ARstart_[i],
-                             cutset.upper_[i]);
-    }
-#endif
-    getLp().addCuts(cutset);
-    profiling->start(kMipClockEvaluateRootLp);
-    status = evaluateRootLp(worker);
-    profiling->stop(kMipClockEvaluateRootLp);
-    if (status == HighsLpRelaxation::Status::kInfeasible)
-      return clockOff(profiling);
-  }
-
   getLp().setIterationLimit(std::max(10000, int(10 * avgrootlpiters)));
 
   // make sure first line after solving root LP is printed
