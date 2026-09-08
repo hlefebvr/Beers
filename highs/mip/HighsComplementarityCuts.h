@@ -132,6 +132,12 @@ class HighsComplementarityCuts : public HighsSeparator {
   // One cut build for a given tilt configuration and validity scope.
   bool buildCutForPair(SepCtx& ctx, double alpha, double beta, double v_s,
                        double v_l, double s_sign, bool global, BuiltCut& out);
+  // Debug-solution validity report for one built cut of ctx.violated[vi]
+  // (diagnostic only; never changes the cut).
+  void debugCheckCut(const SepCtx& ctx, size_t vi, const BuiltCut& c,
+                     const char* tag) const;
+  // The globally valid shifted-apex companion of ctx.violated[vi].
+  bool buildGlobalApexVariant(SepCtx& ctx, size_t vi, BuiltCut& gcut);
   // Refine phase: one pass over the violated pairs building the local cut
   // variants and their globally valid shifted-apex companions.  Root cuts are
   // pooled here; node cuts come back as candidates for selectNodeCuts.

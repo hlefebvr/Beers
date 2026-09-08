@@ -1892,6 +1892,181 @@ void HighsComplementarityCuts::selectNodeCuts(SepCtx& ctx,
 // Every local below is an alias for a field of the per-call context, kept
 // under its original name so the body is unchanged from when it was inline
 // in separateLpSolution.
+// Debug validity check against a known-feasible reference solution.
+// Cuts here are valid for the domain they were derived on: node
+// builds for the node domain, globalized/root cuts for the *current
+// global domain* -- which is optimality-tightened (redcost fixing,
+// depth-0 bound promotions), so a reference optimum that the domain has
+// already excluded may legitimately violate them.  A violation is only
+// reported as VIOLATED when the reference still lies inside the current
+// global domain (a definite validity bug for global/root cuts);
+// otherwise it is reported informationally as excluded-by-domain.
+void HighsComplementarityCuts::debugCheckCut(const SepCtx& ctx, size_t vi,
+                                             const BuiltCut& c,
+                                             const char* tag) const {
+  const ViolatedPair& vp = ctx.violated[vi];
+  const double s_val = vp.s_val;
+  const double l_val = vp.l_val;
+  const HighsMipSolver& mip = ctx.mip;
+  const HighsInt numCol = ctx.numCol;
+  const HighsInt numModelRow = ctx.numModelRow;
+  const HighsDomain& gdom = ctx.gdom;
+  const std::vector<double>& growLower = ctx.growLower;
+  const std::vector<double>& growUpper = ctx.growUpper;
+  const bool atRoot = ctx.atRoot;
+#ifdef HIGHS_DEBUGSOL
+  const bool dbg_node_contains = ctx.dbg_node_contains;
+#endif
+#ifdef HIGHS_DEBUGSOL
+  // Prefer the DebugSol facility's PRESOLVED-space mapping when active:
+  // the env-file reference is in original space and misaligns under
+  // presolve.
+  if (mip.mipdata_->debugSolution.debugSolActive) {
+    const auto& dsol = mip.mipdata_->debugSolution.debugSolution;
+    if ((HighsInt)dsol.size() >= numCol) {
+      double act = 0.0;
+      for (size_t i = 0; i < c.inds.size(); ++i)
+        act += c.vals[i] * dsol[c.inds[i]];
+      if (act < c.rhs - 1e-6)
+        std::fprintf(stderr,
+                     "[compl-cut-check/dbgsol] VIOLATED %s cut from %s "
+                     "pair (id_s=%d s_sign=%+.0f bv=%g s_val=%g l_val=%g "
+                     "s_ub=%g l_ub=%g) atRoot=%d nodeContains=%d: "
+                     "act=%.10g rhs=%.10g | min_t=%.6g kind=%d idx=%d\n",
+                     tag, vp.s_is_row ? "row" : "col", (int)vp.id_s,
+                     vp.s_sign, vp.s_bound_val, s_val, l_val, vp.s_ub,
+                     vp.l_ub, (int)atRoot, (int)dbg_node_contains, act,
+                     c.rhs, c.min_t, c.kind, (int)c.idx);
+    }
+  }
+#endif
+  const std::vector<double>& ref = debugCheckSolution();
+  if ((HighsInt)ref.size() < numCol) return;
+  double act = 0.0;
+  for (size_t i = 0; i < c.inds.size(); ++i)
+    act += c.vals[i] * ref[c.inds[i]];
+  if (act >= c.rhs - 1e-6) return;
+  bool inDomain = true;
+  for (HighsInt j = 0; j < numCol && inDomain; ++j)
+    inDomain = ref[j] >= gdom.col_lower_[j] - 1e-6 &&
+               ref[j] <= gdom.col_upper_[j] + 1e-6;
+  for (HighsInt k = 0; k < numModelRow && inDomain; ++k) {
+    const auto& ARstart = mip.mipdata_->ARstart_;
+    if (k + 1 >= (HighsInt)ARstart.size()) break;
+    HighsCDouble a = 0.0;
+    for (HighsInt e = ARstart[k]; e < ARstart[k + 1]; ++e)
+      a += mip.mipdata_->ARvalue_[e] * ref[mip.mipdata_->ARindex_[e]];
+    inDomain = double(a) >= growLower[k] - 1e-6 &&
+               double(a) <= growUpper[k] + 1e-6;
+  }
+  std::fprintf(stderr,
+               "[compl-cut-check] %s %s cut from %s pair "
+               "(id_s=%d s_sign=%+.0f s_val=%g l_val=%g) atRoot=%d: "
+               "act=%.10g rhs=%.10g viol=%.3g\n",
+               inDomain ? "VIOLATED" : "excluded-by-domain", tag,
+               vp.s_is_row ? "row" : "col", (int)vp.id_s, vp.s_sign,
+               s_val, l_val, (int)atRoot, act, c.rhs, c.rhs - act);
+}
+
+// Globally valid shifted-apex variant (see file header): the pair
+// margins at the shifted apex follow from the precollected apex
+// displacements and this pair's tableau data.  Derived independently of
+// the local variants below -- same tableau work, one extra dense pass.
+// The β tilt is skipped here (its best-of-both scoring would double the
+// extra dense passes); the α tilt is re-anchored on globally valid
+// bounds relative to the shifted margins.
+// Returns true and fills `gcut` when a globally valid variant survived; the
+// caller only invokes this when globalization is armed for the round.
+bool HighsComplementarityCuts::buildGlobalApexVariant(SepCtx& ctx, size_t vi,
+                                                      BuiltCut& gcut) {
+  const ViolatedPair& vp = ctx.violated[vi];
+  const double s_val = vp.s_val;
+  const double l_val = vp.l_val;
+  const double s_sign = vp.s_sign;
+  const HighsMipSolver& mip = ctx.mip;
+  const double feastol = ctx.feastol;
+  const HighsDomain& gdom = ctx.gdom;
+  const std::vector<ApexShift>& shifted_cols = ctx.shifted_cols;
+  const std::vector<ApexShift>& shifted_rows = ctx.shifted_rows;
+  // Thin binding of buildCutForPair to this pair's s_sign, as in the caller.
+  auto buildCut = [&](double alpha, double beta, double v_s, double v_l,
+                      bool global, BuiltCut& out) -> bool {
+    return buildCutForPair(ctx, alpha, beta, v_s, v_l, s_sign, global, out);
+  };
+  bool have_gcut = false;
+  HighsCDouble dv_s = 0.0, dv_l = 0.0;
+  for (const ApexShift& sh : shifted_cols) {
+    dv_s += sh.delta * (s_sign * tableau_row_s_[sh.idx]);
+    dv_l += sh.delta * tableau_row_l_[sh.idx];
+  }
+  for (const ApexShift& sh : shifted_rows) {
+    dv_s += sh.delta * (s_sign * bi_row_s_[sh.idx]);
+    dv_l += sh.delta * bi_row_l_[sh.idx];
+  }
+  const double gs = s_val + double(dv_s);
+  const double glam = l_val + double(dv_l);
+  ++gstats.attempts;
+  ++mip.mipdata_->globalize_attempts_;
+  if (cdiag.enabled) {
+    ++cdiag.g_attempt;
+    cdiag.g_absdvs += std::abs(double(dv_s));
+    cdiag.g_absdvl += std::abs(double(dv_l));
+    if (gs <= feastol) ++cdiag.g_dead_s;
+    if (glam <= feastol) ++cdiag.g_dead_l;
+  }
+  // Both margins must survive the shift: otherwise the shifted apex has
+  // left int Q and this basis yields no globally valid cut.  The
+  // margin-death rate drives the probing-window regime decision.
+  if (gs <= feastol || glam <= feastol) {
+    ++gstats.margin_dead;
+    ++mip.mipdata_->globalize_margin_dead_;
+  }
+  decideGlobalizePhase(ctx);
+  if (gs > feastol && glam > feastol) {
+    double galpha = 0.0;
+    double gv_l = glam;
+    const double gtilt = tiltFraction();
+    if (gtilt > 0.0) {
+      // Globally valid upper bound on the s RESIDUAL, side-aware: for
+      // an upper-side pair (s = bound_val - x) the residual's bound
+      // comes from the column's global LOWER bound; the raw column
+      // upper bound would be wrong there.
+      const double gs_ub =
+          vp.s_is_row ? rowResidualUpperBound(ctx, vp.id_s, s_sign,
+                                              vp.s_bound_val, true)
+          : vp.s_sign > 0
+              ? (gdom.col_upper_[vp.id_s] >= kHighsInf
+                     ? kHighsInf
+                     : gdom.col_upper_[vp.id_s] - vp.s_bound_val)
+              : (gdom.col_lower_[vp.id_s] <= -kHighsInf
+                     ? kHighsInf
+                     : vp.s_bound_val - gdom.col_lower_[vp.id_s]);
+      const double gs_gap = gs_ub - gs;
+      if (gs_ub < kHighsInf && gs_gap > feastol &&
+          gs_gap <= kTiltFarBound * std::max(1.0, gs)) {
+        galpha = gtilt * glam / gs_gap;
+        gv_l = glam - galpha * gs_gap;
+      }
+    }
+    if (!buildCut(galpha, 0.0, gs, gv_l, /*global=*/true, gcut)) {
+      ++gstats.build_dead;
+    } else {
+      have_gcut = true;
+    }
+    // Untilted global variant (see tiltBestOf).
+    if (tiltBestOf() && galpha > 0.0) {
+      BuiltCut gplain;
+      if (buildCut(0.0, 0.0, gs, glam, /*global=*/true, gplain) &&
+          (!have_gcut || gplain.score > gcut.score)) {
+        gcut = std::move(gplain);
+        have_gcut = true;
+      }
+    }
+    if (have_gcut) debugCheckCut(ctx, vi, gcut, "global");
+  }
+  return have_gcut;
+}
+
 void HighsComplementarityCuts::buildCutCandidates(
     SepCtx& ctx, bool globalize, std::vector<Candidate>& candidates,
     HighsInt& cutsAdded) {
@@ -1928,7 +2103,8 @@ void HighsComplementarityCuts::buildCutCandidates(
 
   if (!atRoot) candidates.reserve(violated.size());
 
-  for (const auto& vp : violated) {
+  for (size_t vi = 0; vi < violated.size(); ++vi) {
+    const ViolatedPair& vp = violated[vi];
     const HighsInt p_s = vp.p_s, p_l = vp.p_l;
     const double s_val = vp.s_val;
     const double l_val = vp.l_val;
@@ -1985,148 +2161,10 @@ void HighsComplementarityCuts::buildCutCandidates(
       return buildCutForPair(ctx, alpha, beta, v_s, v_l, s_sign, global, out);
     };
 
-    // Debug validity check against a known-feasible reference solution.
-    // Cuts here are valid for the domain they were derived on: node
-    // builds for the node domain, globalized/root cuts for the *current
-    // global domain* -- which is optimality-tightened (redcost fixing,
-    // depth-0 bound promotions), so a reference optimum that the domain has
-    // already excluded may legitimately violate them.  A violation is only
-    // reported as VIOLATED when the reference still lies inside the current
-    // global domain (a definite validity bug for global/root cuts);
-    // otherwise it is reported informationally as excluded-by-domain.
-    auto debugCheckCut = [&](const BuiltCut& c, const char* tag) {
-#ifdef HIGHS_DEBUGSOL
-      // Prefer the DebugSol facility's PRESOLVED-space mapping when active:
-      // the env-file reference is in original space and misaligns under
-      // presolve.
-      if (mip.mipdata_->debugSolution.debugSolActive) {
-        const auto& dsol = mip.mipdata_->debugSolution.debugSolution;
-        if ((HighsInt)dsol.size() >= numCol) {
-          double act = 0.0;
-          for (size_t i = 0; i < c.inds.size(); ++i)
-            act += c.vals[i] * dsol[c.inds[i]];
-          if (act < c.rhs - 1e-6)
-            std::fprintf(stderr,
-                         "[compl-cut-check/dbgsol] VIOLATED %s cut from %s "
-                         "pair (id_s=%d s_sign=%+.0f bv=%g s_val=%g l_val=%g "
-                         "s_ub=%g l_ub=%g) atRoot=%d nodeContains=%d: "
-                         "act=%.10g rhs=%.10g | min_t=%.6g kind=%d idx=%d\n",
-                         tag, vp.s_is_row ? "row" : "col", (int)vp.id_s,
-                         vp.s_sign, vp.s_bound_val, s_val, l_val, vp.s_ub,
-                         vp.l_ub, (int)atRoot, (int)dbg_node_contains, act,
-                         c.rhs, c.min_t, c.kind, (int)c.idx);
-        }
-      }
-#endif
-      const std::vector<double>& ref = debugCheckSolution();
-      if ((HighsInt)ref.size() < numCol) return;
-      double act = 0.0;
-      for (size_t i = 0; i < c.inds.size(); ++i)
-        act += c.vals[i] * ref[c.inds[i]];
-      if (act >= c.rhs - 1e-6) return;
-      bool inDomain = true;
-      for (HighsInt j = 0; j < numCol && inDomain; ++j)
-        inDomain = ref[j] >= gdom.col_lower_[j] - 1e-6 &&
-                   ref[j] <= gdom.col_upper_[j] + 1e-6;
-      for (HighsInt k = 0; k < numModelRow && inDomain; ++k) {
-        const auto& ARstart = mip.mipdata_->ARstart_;
-        if (k + 1 >= (HighsInt)ARstart.size()) break;
-        HighsCDouble a = 0.0;
-        for (HighsInt e = ARstart[k]; e < ARstart[k + 1]; ++e)
-          a += mip.mipdata_->ARvalue_[e] * ref[mip.mipdata_->ARindex_[e]];
-        inDomain = double(a) >= growLower[k] - 1e-6 &&
-                   double(a) <= growUpper[k] + 1e-6;
-      }
-      std::fprintf(stderr,
-                   "[compl-cut-check] %s %s cut from %s pair "
-                   "(id_s=%d s_sign=%+.0f s_val=%g l_val=%g) atRoot=%d: "
-                   "act=%.10g rhs=%.10g viol=%.3g\n",
-                   inDomain ? "VIOLATED" : "excluded-by-domain", tag,
-                   vp.s_is_row ? "row" : "col", (int)vp.id_s, vp.s_sign,
-                   s_val, l_val, (int)atRoot, act, c.rhs, c.rhs - act);
-    };
-
-    // Globally valid shifted-apex variant (see file header): the pair
-    // margins at the shifted apex follow from the precollected apex
-    // displacements and this pair's tableau data.  Derived independently of
-    // the local variants below -- same tableau work, one extra dense pass.
-    // The β tilt is skipped here (its best-of-both scoring would double the
-    // extra dense passes); the α tilt is re-anchored on globally valid
-    // bounds relative to the shifted margins.
+    // Globally valid shifted-apex variant of this pair (see
+    // buildGlobalApexVariant).
     BuiltCut gcut;
-    bool have_gcut = false;
-    if (globalize) {
-      HighsCDouble dv_s = 0.0, dv_l = 0.0;
-      for (const ApexShift& sh : shifted_cols) {
-        dv_s += sh.delta * (s_sign * tableau_row_s_[sh.idx]);
-        dv_l += sh.delta * tableau_row_l_[sh.idx];
-      }
-      for (const ApexShift& sh : shifted_rows) {
-        dv_s += sh.delta * (s_sign * bi_row_s_[sh.idx]);
-        dv_l += sh.delta * bi_row_l_[sh.idx];
-      }
-      const double gs = s_val + double(dv_s);
-      const double glam = l_val + double(dv_l);
-      ++gstats.attempts;
-      ++mip.mipdata_->globalize_attempts_;
-      if (cdiag.enabled) {
-        ++cdiag.g_attempt;
-        cdiag.g_absdvs += std::abs(double(dv_s));
-        cdiag.g_absdvl += std::abs(double(dv_l));
-        if (gs <= feastol) ++cdiag.g_dead_s;
-        if (glam <= feastol) ++cdiag.g_dead_l;
-      }
-      // Both margins must survive the shift: otherwise the shifted apex has
-      // left int Q and this basis yields no globally valid cut.  The
-      // margin-death rate drives the probing-window regime decision.
-      if (gs <= feastol || glam <= feastol) {
-        ++gstats.margin_dead;
-        ++mip.mipdata_->globalize_margin_dead_;
-      }
-      decideGlobalizePhase(ctx);
-      if (gs > feastol && glam > feastol) {
-        double galpha = 0.0;
-        double gv_l = glam;
-        const double gtilt = tiltFraction();
-        if (gtilt > 0.0) {
-          // Globally valid upper bound on the s RESIDUAL, side-aware: for
-          // an upper-side pair (s = bound_val - x) the residual's bound
-          // comes from the column's global LOWER bound; the raw column
-          // upper bound would be wrong there.
-          const double gs_ub =
-              vp.s_is_row ? rowResidualUpperBound(ctx, vp.id_s, s_sign,
-                                                  vp.s_bound_val, true)
-              : vp.s_sign > 0
-                  ? (gdom.col_upper_[vp.id_s] >= kHighsInf
-                         ? kHighsInf
-                         : gdom.col_upper_[vp.id_s] - vp.s_bound_val)
-                  : (gdom.col_lower_[vp.id_s] <= -kHighsInf
-                         ? kHighsInf
-                         : vp.s_bound_val - gdom.col_lower_[vp.id_s]);
-          const double gs_gap = gs_ub - gs;
-          if (gs_ub < kHighsInf && gs_gap > feastol &&
-              gs_gap <= kTiltFarBound * std::max(1.0, gs)) {
-            galpha = gtilt * glam / gs_gap;
-            gv_l = glam - galpha * gs_gap;
-          }
-        }
-        if (!buildCut(galpha, 0.0, gs, gv_l, /*global=*/true, gcut)) {
-          ++gstats.build_dead;
-        } else {
-          have_gcut = true;
-        }
-        // Untilted global variant (see tiltBestOf).
-        if (tiltBestOf() && galpha > 0.0) {
-          BuiltCut gplain;
-          if (buildCut(0.0, 0.0, gs, glam, /*global=*/true, gplain) &&
-              (!have_gcut || gplain.score > gcut.score)) {
-            gcut = std::move(gplain);
-            have_gcut = true;
-          }
-        }
-        if (have_gcut) debugCheckCut(gcut, "global");
-      }
-    }
+    const bool have_gcut = globalize && buildGlobalApexVariant(ctx, vi, gcut);
     // Mode 1 pools every built global variant immediately; mode 2 defers to
     // the node-cut selection below and pools only accepted candidates.
     if (have_gcut && globalizeNodeCuts() == 1)
@@ -2174,7 +2212,7 @@ void HighsComplementarityCuts::buildCutCandidates(
     if (have_notilt && (!winp || notilt.score > winp->score)) winp = &notilt;
     const BuiltCut& win = *winp;
 
-    debugCheckCut(win, atRoot ? "root" : "local");
+    debugCheckCut(ctx, vi, win, atRoot ? "root" : "local");
 
     if (cdiag.enabled) {
       const double minmarg = std::min(s_val, l_val);
