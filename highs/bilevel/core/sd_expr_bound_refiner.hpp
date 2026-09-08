@@ -271,17 +271,14 @@ namespace highs::bilevel
       // the owner must never solve on dangling Highs instances.
       void shutdown()
       {
-        {
-          std::lock_guard<std::mutex> guard(mu_);
-          if (stop_) return;
-          stop_ = true;
-        }
-        // Barrier: a synchronous refine* call through a surviving template
-        // copy may still hold mu_ and be solving on the owner's models.
-        // Taking mu_ once here guarantees it has finished before the owner
-        // (and its models) go away; later calls see stop_ and return their
-        // cached values without touching model_/dual_model_.
-        { std::lock_guard<std::mutex> guard(mu_); }
+        // The lock below IS the barrier.  A synchronous refine* call through
+        // a surviving template copy holds mu_ while it solves on the owner's
+        // models, so acquiring mu_ here cannot return until that call has
+        // finished; anything arriving afterwards sees stop_ and returns its
+        // cached value without touching model_/dual_model_.  That is what
+        // lets the owner (and its models) be destroyed safely.
+        std::lock_guard<std::mutex> guard(mu_);
+        stop_ = true;
       }
 
       ~SdExprBoundRefiner() override { shutdown(); }

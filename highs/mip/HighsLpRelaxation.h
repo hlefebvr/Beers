@@ -16,7 +16,6 @@
 
 #include "Highs.h"
 #include "mip/HighsConflictPool.h"
-#include "mip/HighsCutSense.h"
 #include "mip/HighsMipSolver.h"
 
 class HighsDomain;

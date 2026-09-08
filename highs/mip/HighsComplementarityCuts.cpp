@@ -1938,8 +1938,16 @@ void HighsComplementarityCuts::separateLpSolution(
   // way the root path bails on an over-full pool above.
   //
   // Placed AFTER emitBoundProductCuts, the buffer drain and the candidate-cap
-  // bookkeeping, so bound-product cuts and every diagnostic counter are
-  // exactly what they were.  The set of cuts produced is unchanged.
+  // bookkeeping, so bound-product cuts are exactly what they were and the set
+  // of cuts produced is unchanged.
+  //
+  // The per-round diagnostic counters (cstat/fstat/cdepth) and, under
+  // HBS_CUT_MINSCORE=1 ONLY, the cross-round floor state node_best_score_ /
+  // node_min_score_factor_ are not updated on a skipped round.  `globalize`
+  // includes a dynamic pool-fullness test that can flip back to true after
+  // aging, so under mode 1 a later round could see a staler floor than it
+  // would have without this return.  The DEFAULT is mode 2, a per-round
+  // floor with no cross-round state, so the default path is unaffected.
   if (!atRoot && !globalize) return;
 
   // --- Shifted-apex globalization tables (see file header and
