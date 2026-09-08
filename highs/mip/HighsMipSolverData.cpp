@@ -35,7 +35,6 @@ namespace {
 // statics gave -- so every consumer reads one consistent set of values.
 // Each field preserves its knob's exact historical parse and default; the
 // per-knob semantics are documented at the use sites.
-// Not consolidated here (deliberately): HBS_PROBE_DEPTH2/DEPTH3, which the
 // depth-2 diagnostic re-reads per call (its zero-cost-when-unset gate), and
 // the non-probe HIGHS_COMPL_PROBE_* family.
 struct ProbeEnvConfig {
@@ -1293,179 +1292,6 @@ std::vector<size_t> HighsMipSolverData::complementarityProbeOrder() const {
   std::stable_sort(order.begin(), order.end(),
                    [&](size_t a, size_t b) { return prio(a) > prio(b); });
   return order;
-}
-
-// Multi-literal probing diagnostic (HBS_PROBE_DEPTH2). Reuses the seeded probe
-// LP + reduced-cost caps and forces SETS of complementarity sides on a scratch
-// domain, reporting the max LP objective reached vs the cutoff:
-//   * single: force one side (baseline -- should match the ordinary probe),
-//   * double: force pairs of sides over the top-K pairs (C(K,2) combos),
-//   * full-commit: force EVERY pair's lambda=0 side, then every s=0 side.
-// If even the full commit stays far below the cutoff, no side-combination can
-// refute and multi-literal dual-proof cuts are dead on the instance; if a
-// combination jumps toward the cutoff there is a cut to harvest. HBS_PROBE_DEPTH2
-// = K (top pairs to scan; default 40); HBS_PROBE_DEPTH3=K3 adds a subsumption-
-// pruned triple scan (irreducible 3-conflicts only). No-op when unset.
-// WARNING: this runs O(K^2)/O(K3^3) LP solves at the root PER root restart, so
-// it consumes root wall-time and distorts solve timing/node counts -- use it for
-// the structure signal (refuted counts), NOT for measuring how fast an instance
-// solves. Time instances cleanly with the env unset.
-void HighsMipSolverData::complementarityProbeDepth2Diag(HighsLpRelaxation* lp,
-                                                        double cutoff) {
-  const char* e = std::getenv("HBS_PROBE_DEPTH2");
-  if (!e || std::atoi(e) == 0) return;
-  if (!lp) {
-    fprintf(stderr, "[depth2] no LP (need LP-backed probing, bit 2)\n");
-    return;
-  }
-  const auto& pairs = mipsolver.model_->bilevel_.pairs;
-  const HighsInt num_col = mipsolver.numCol();
-  if (pairs.empty() || cutoff >= kHighsInf) return;
-  const std::vector<size_t> order = complementarityProbeOrder();
-  const size_t K = std::min<size_t>(std::max(2, std::atoi(e)), order.size());
-
-  HighsDomain dom(getDomain());
-  dom.propagate();
-  if (dom.infeasible()) {
-    fprintf(stderr, "[depth2] base domain infeasible\n");
-    return;
-  }
-  applyRootRedcostCaps(dom, cutoff);
-  lp->setObjectiveLimit(cutoff);
-  lp->resolveLp(&dom);
-
-  // Force the listed columns to 0 (branching bounds), propagate, solve, return
-  // the LP objective (+inf if infeasible/LP-infeasible, -inf if not dual
-  // feasible), then backtrack all forces so `dom` is restored.
-  auto forceAndSolveChanges =
-      [&](const std::vector<HighsDomainChange>& changes) -> double {
-    int applied = 0;
-    bool infeas = false;
-    for (const HighsDomainChange& chg : changes) {
-      if (chg.column < 0 || chg.column >= num_col) continue;
-      dom.changeBound(chg, HighsDomain::Reason::branching());
-      ++applied;
-      if (dom.infeasible()) {
-        infeas = true;
-        break;
-      }
-    }
-    double z;
-    if (infeas) {
-      z = kHighsInf;
-    } else {
-      dom.propagate();
-      if (dom.infeasible()) {
-        z = kHighsInf;
-      } else {
-        HighsLpRelaxation::Status st = lp->resolveLp(&dom);
-        z = lp->unscaledDualFeasible(st)
-                ? lp->getObjective()
-                : (st == HighsLpRelaxation::Status::kInfeasible ? kHighsInf
-                                                                : -kHighsInf);
-      }
-    }
-    for (int i = 0; i < applied; ++i) dom.backtrack();
-    lp->flushDomain(dom);
-    return z;
-  };
-  // Historic column-list shape: fix the listed columns to 0 (used for the
-  // dual sides, whose pin is always ub = 0).
-  auto forceAndSolve = [&](const std::vector<HighsInt>& cols) -> double {
-    std::vector<HighsDomainChange> changes;
-    changes.reserve(cols.size());
-    for (HighsInt c : cols)
-      changes.push_back({0.0, c, HighsBoundType::kUpper});
-    return forceAndSolveChanges(changes);
-  };
-
-  auto finite = [](double v) {
-    return v < kHighsInf && v > -kHighsInf;
-  };
-  // Single-side max (lambda=0 side of each top-K pair).
-  double best1 = -kHighsInf;
-  size_t inf1 = 0;
-  for (size_t a = 0; a < K; ++a) {
-    const double z = forceAndSolve({pairs[order[a]].second});
-    if (z >= kHighsInf) ++inf1;
-    else if (finite(z)) best1 = std::max(best1, z);
-  }
-  // Double-side max over pairs of top-K pairs. Record which pairs (a,b) are
-  // jointly infeasible so depth-3 can skip triples already subsumed by a
-  // 2-literal conflict.
-  double best2 = -kHighsInf;
-  size_t inf2 = 0, combos = 0;
-  std::vector<char> bad2(K * K, 0);
-  for (size_t a = 0; a < K; ++a)
-    for (size_t b = a + 1; b < K; ++b) {
-      ++combos;
-      const double z =
-          forceAndSolve({pairs[order[a]].second, pairs[order[b]].second});
-      if (z >= kHighsInf) {
-        ++inf2;
-        bad2[a * K + b] = bad2[b * K + a] = 1;
-      } else if (finite(z))
-        best2 = std::max(best2, z);
-    }
-  // Depth-3 (HBS_PROBE_DEPTH3=K3, default min(K,25)): count IRREDUCIBLE
-  // 3-literal conflicts -- triples jointly infeasible whose every sub-pair is
-  // NOT already a 2-literal conflict. Only these add pruning power beyond the
-  // depth-2 clique. Skipped unless the env is set.
-  size_t inf3 = 0, tried3 = 0, subsumed3 = 0;
-  size_t K3 = 0;
-  if (const char* e3 = std::getenv("HBS_PROBE_DEPTH3")) {
-    K3 = std::min<size_t>(std::atoi(e3) > 1 ? std::atoi(e3) : 25, K);
-    for (size_t a = 0; a < K3; ++a)
-      for (size_t b = a + 1; b < K3; ++b) {
-        if (bad2[a * K + b]) continue;  // (a,b) already a 2-conflict
-        for (size_t c = b + 1; c < K3; ++c) {
-          if (bad2[a * K + c] || bad2[b * K + c]) {
-            ++subsumed3;
-            continue;
-          }
-          ++tried3;
-          const double z = forceAndSolve({pairs[order[a]].second,
-                                          pairs[order[b]].second,
-                                          pairs[order[c]].second});
-          if (z >= kHighsInf) ++inf3;
-        }
-      }
-  }
-  // Full-commit ceilings: force every pair to one side, then the other.
-  // The s side of an upper-side pair is pinned AT its reference bound (a
-  // raised lower bound), so the s commit goes through the change-based
-  // overload; duals are plain ub=0 fixes.
-  std::vector<HighsInt> all_lam;
-  std::vector<HighsDomainChange> all_s;
-  for (const auto& p : pairs) {
-    all_lam.push_back(p.second);
-    all_s.push_back({p.bound_val, p.first,
-                     p.at_upper ? HighsBoundType::kLower
-                                : HighsBoundType::kUpper});
-  }
-  const double commit_lam = forceAndSolve(all_lam);
-  const double commit_s = forceAndSolveChanges(all_s);
-
-  auto fmt = [&](double v) -> std::string {
-    if (v >= kHighsInf) return "INFEAS(>=cutoff)";
-    if (v <= -kHighsInf) return "n/a";
-    char buf[64];
-    snprintf(buf, sizeof(buf), "%.6g", v);
-    return std::string(buf);
-  };
-  fprintf(stderr,
-          "[depth2] pairs=%zu topK=%zu cutoff=%.6g\n"
-          "[depth2]   single: max=%s  refuted=%zu/%zu\n"
-          "[depth2]   double: max=%s  refuted=%zu/%zu combos\n"
-          "[depth2]   full-commit lambda=0(all): %s   s=0(all): %s\n",
-          pairs.size(), K, cutoff, fmt(best1).c_str(), inf1, K,
-          fmt(best2).c_str(), inf2, combos, fmt(commit_lam).c_str(),
-          fmt(commit_s).c_str());
-  if (K3)
-    fprintf(stderr,
-            "[depth2]   triple: irreducible refuted=%zu/%zu tried (topK3=%zu, "
-            "%zu subsumed by a 2-conflict)\n",
-            inf3, tried3, K3, subsumed3);
 }
 
 namespace {
@@ -2765,12 +2591,6 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   const size_t stall_limit = complProbeStallLimit(total_pairs);
   std::atomic<bool> no_cancel{false};
   std::vector<HighsDomainChange> decisions;
-  // Multi-literal (depth-2) probing DIAGNOSTIC, env-gated -- measures whether
-  // forcing COMBINATIONS of complementarity sides reaches the cutoff where
-  // single sides do not. Run with `-j 1 HBS_PROBE_DEPTH2=1` (needs the serial
-  // path + LP-backed probing). Zero cost when the env is unset.
-  complementarityProbeDepth2Diag(use_lp ? complprobelp.get() : nullptr,
-                                 upper_limit);
   // By-product gates (shared with the background side-probe).
   const bool rootlb_on = probeEnv().rootlb;
   const bool dualproof_on = probeEnv().dualproof;
