@@ -13,7 +13,6 @@
 #include <vector>
 
 #include "Highs.h"
-#include "mip/HighsCutSense.h"
 #include "mip/HighsMipSolverData.h"
 
 namespace {
@@ -465,12 +464,6 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     return 0;
   }
 
-  // HBS_SD_ROOT_GATE=1 (A/B arm): defer the gate to the root LP and
-  // deliver the aggregated row as a protected CUT (addSdRootAggregateCuts).
-  // Measured 1.65-3x tree inflation on interKP/OR vs rows delivery -- the
-  // model-row vs pool-cut residual -- so the default is the hybrid below.
-  const bool gate_at_root = envFrac("HBS_SD_ROOT_GATE", 0.0) != 0.0;
-
   // ---- CLOSED-FORM SHORTCUT: one facet per link makes the probe and the
   // aux LP provably redundant with a row that is already being appended.
   //
@@ -537,7 +530,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   std::vector<HighsInt> agg_inds;
   std::vector<double> agg_vals;
   double agg_rhs = 0.0;
-  if (!gate_at_root && !closed_form_projection) {
+  if (!closed_form_projection) {
     const double t0 = mipsolver.timer_.read();
     const double tl = mipsolver.options_mip_->time_limit;
     Highs probe;
@@ -675,214 +668,10 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     mipdata.setupDomainPropagation();
   }
 
-  if (gate_at_root) {
-    // Arm the root gate: the block is stashed unsolved.
-    mipdata.sd_gate_.armed = true;
-    mipdata.sd_gate_.done = false;
-    mipdata.sd_gate_.ncol0 = d.ncol0;
-    mipdata.sd_gate_.nl = d.nl;
-    mipdata.sd_gate_.block.clear();
-    mipdata.sd_gate_.block.reserve(d.block.size());
-    for (BlockRow& r : d.block) {
-      HighsMipSolverData::SdRootAggGate::Row gr;
-      gr.index = std::move(r.index);
-      gr.value = std::move(r.value);
-      gr.lo = r.lo;
-      gr.up = r.up;
-      gr.link = r.link;
-      mipdata.sd_gate_.block.push_back(std::move(gr));
-    }
-  }
-
   std::printf(
       "[sd-root-agg] %d link(s), %d facet(s): appended %d PERMANENT row(s) "
-      "(%s EF-LP row, %d corner(s))%s\n",
+      "(%s EF-LP row, %d corner(s))\n",
       (int)d.nl, (int)(d.block.size() - 1), (int)nnew,
-      have_agg_row ? "1" : "no", (int)d.corners.size(),
-      gate_at_root ? ", root gate armed" : "");
+      have_agg_row ? "1" : "no", (int)d.corners.size());
   return nnew;
-}
-
-HighsInt addSdRootAggregateCuts(HighsMipSolverData& mipdata) {
-  const HighsMipSolver& mipsolver = mipdata.mipsolver;
-  if (mipsolver.submip) return 0;
-  HighsMipSolverData::SdRootAggGate& gate = mipdata.sd_gate_;
-  if (!gate.armed || gate.done) return 0;
-
-  HighsLpRelaxation& lp = mipdata.getLp();
-  const HighsLp& rlp = lp.getLp();
-  // Restart or dimension drift disarms the gate: the stash is bound to the
-  // presolved space it was built in.
-  if (rlp.num_col_ != gate.ncol0) {
-    gate.armed = false;
-    return 0;
-  }
-  const std::vector<double>& x = lp.getSolution().col_value;
-  if ((HighsInt)x.size() < gate.ncol0) return 0;
-
-  // ---- the vacuity gate, closed form at the root optimum v*: the block
-  // admits v* iff  base(v*) + sum_p min_k OE_pk(v*) >= lin_sd's lower
-  // bound -- then the EF optimum EQUALS the root optimum, the
-  // aggregation is provably vacuous, and no LP is ever solved for it. ----
-  double lin_act = 0.0, lin_lo = 0.0;
-  std::vector<double> min_oe(gate.nl, kHighsInf);
-  double act_scale = 1.0;
-  for (const auto& r : gate.block) {
-    if (r.link < 0) {
-      lin_lo = r.lo;
-      for (size_t k = 0; k < r.index.size(); ++k)
-        if (r.index[k] < gate.ncol0) lin_act += r.value[k] * x[r.index[k]];
-      continue;
-    }
-    double oe = r.up;
-    for (size_t k = 0; k < r.index.size(); ++k)
-      if (r.index[k] < gate.ncol0) oe -= r.value[k] * x[r.index[k]];
-    min_oe[r.link] = std::min(min_oe[r.link], oe);
-  }
-  double gate_val = lin_act;
-  for (HighsInt p = 0; p < gate.nl; ++p) {
-    if (min_oe[p] >= kHighsInf) {
-      gate.done = true;  // defensive; coverage gate should prevent this
-      return 0;
-    }
-    gate_val += min_oe[p];
-    act_scale = std::max(act_scale, std::abs(min_oe[p]));
-  }
-  act_scale = std::max(act_scale, std::abs(lin_act));
-  const double tol = 1e-6 * act_scale;
-  const double margin = gate_val - lin_lo;
-  if (margin >= -tol) {
-    std::printf("[sd-root-agg] gate: block admits the root optimum (margin "
-                "%.6g); aggregation provably vacuous, no EF solved\n",
-                margin);
-    gate.done = true;
-    return 0;
-  }
-
-  // ---- gate violated: the block will move the root bound.  Solve the EF
-  // NOW, warm from the root basis when it is usable, uncapped except by
-  // -t.  (The warm-vs-cold certificate-identity experiment is concluded:
-  // both derive the same bound on a different pivot path, see
-  // docs/sd_aggregation.md; the former HBS_SD_AGGREGATE_WARM knob is
-  // retired.) ----
-  const double t0 = mipsolver.timer_.read();
-  const double tl = mipsolver.options_mip_->time_limit;
-  const HighsBasis root_basis = lp.getLpSolver().getBasis();
-  const bool basis_ok = root_basis.valid &&
-                        (HighsInt)root_basis.col_status.size() == rlp.num_col_ &&
-                        (HighsInt)root_basis.row_status.size() == rlp.num_row_;
-  Highs ef;
-  ef.setOptionValue("output_flag", false);
-  ef.setOptionValue("presolve", basis_ok ? kHighsOffString : kHighsOnString);
-  ef.setOptionValue("threads", 1);
-  if (tl < kHighsInf) {
-    const double remaining = tl - t0;
-    if (remaining <= 0) {
-      gate.done = true;
-      return 0;
-    }
-    ef.setOptionValue("time_limit", remaining);
-  }
-  {
-    HighsLp eflp = rlp;
-    eflp.integrality_.clear();
-    eflp.bilevel_ = decltype(eflp.bilevel_)();
-    if (ef.passModel(std::move(eflp)) != HighsStatus::kOk) return 0;
-  }
-  {
-    const std::vector<double> zeros(gate.nl, 0.0);
-    std::vector<double> lbs(gate.nl, -kHighsInf), ubs(gate.nl, kHighsInf);
-    if (ef.addCols(gate.nl, zeros.data(), lbs.data(), ubs.data(), 0, nullptr,
-                   nullptr, nullptr) != HighsStatus::kOk)
-      return 0;
-  }
-  for (const auto& r : gate.block)
-    if (ef.addRow(r.lo, r.up, (HighsInt)r.index.size(), r.index.data(),
-                  r.value.data()) != HighsStatus::kOk)
-      return 0;
-  if (basis_ok) {
-    HighsBasis b = root_basis;
-    b.col_status.resize(gate.ncol0 + gate.nl, HighsBasisStatus::kZero);
-    b.row_status.resize(rlp.num_row_ + (HighsInt)gate.block.size(),
-                        HighsBasisStatus::kBasic);
-    ef.setBasis(b, "HighsSdRootAggregate");
-  }
-  gate.done = true;
-  if (ef.run() != HighsStatus::kOk ||
-      ef.getModelStatus() != HighsModelStatus::kOptimal) {
-    std::printf("[sd-root-agg] EF LP not optimal (%s); no aggregated cut\n",
-                ef.modelStatusToString(ef.getModelStatus()).c_str());
-    return 0;
-  }
-
-  // ---- dual aggregation of the BLOCK rows only: a nonnegative
-  // combination of valid rows, taking each row's bound on the side its
-  // multiplier sign makes valid.  Every z is free and zero-cost, so dual
-  // feasibility prices it out exactly; a residual z coefficient (free
-  // column, no box to charge it to) kills the row. ----
-  const HighsInt nrow_lp = rlp.num_row_;
-  const std::vector<double>& rdual = ef.getSolution().row_dual;
-  std::vector<double> agg(gate.ncol0 + gate.nl, 0.0);
-  double rhs = 0.0;
-  for (size_t r = 0; r < gate.block.size(); ++r) {
-    const double y = rdual[nrow_lp + r];
-    if (std::abs(y) <= 1e-12) continue;
-    const double side = y > 0 ? gate.block[r].lo : gate.block[r].up;
-    if (std::abs(side) >= kHighsInf) return 0;
-    rhs += y * side;
-    for (size_t k = 0; k < gate.block[r].index.size(); ++k)
-      agg[gate.block[r].index[k]] += y * gate.block[r].value[k];
-  }
-  double scale = std::abs(rhs);
-  for (HighsInt c = 0; c < gate.ncol0; ++c)
-    scale = std::max(scale, std::abs(agg[c]));
-  for (HighsInt c = gate.ncol0; c < gate.ncol0 + gate.nl; ++c)
-    if (std::abs(agg[c]) > 1e-7 * std::max(1.0, scale)) {
-      std::printf("[sd-root-agg] z coefficients did not cancel (residual "
-                  "%g); no aggregated cut\n",
-                  agg[c]);
-      return 0;
-    }
-  std::vector<HighsInt> inds;
-  std::vector<double> vals;
-  for (HighsInt c = 0; c < gate.ncol0; ++c)
-    if (std::abs(agg[c]) > 1e-11) {
-      inds.push_back(c);
-      vals.push_back(agg[c]);
-    }
-  if (inds.empty()) {
-    // Should not happen behind a violated gate; harmless if it does.
-    std::printf("[sd-root-agg] vacuous despite violated gate (numerics); "
-                "no aggregated cut\n");
-    return 0;
-  }
-
-  if (std::getenv("HBS_SD_ROOT_AGG_DEBUG")) {
-    double act = 0.0;
-    for (size_t k = 0; k < inds.size(); ++k) act += vals[k] * x[inds[k]];
-    std::printf("[sd-root-agg] debug: agg row activity %.6g vs rhs %.6g "
-                "(violation %.6g), %d nnz\n",
-                act, rhs, rhs - act, (int)inds.size());
-  }
-
-  // Deliver as a PROTECTED cut (see HighsCutPool::setProtected): exempt
-  // from every aging path and force-selected when violated, since the
-  // per-nonzero efficacy score and the parallelism filter structurally
-  // discard dense bound carriers.  HBS_SD_AGGREGATE_PROTECT=0 opts out.
-  const HighsInt cut = mipdata.getCutPool().addCut(
-      mipsolver, inds.data(), vals.data(), (HighsInt)inds.size(), rhs,
-      HighsCutSense::kGe,
-      /*integral=*/false, /*propagate=*/true,
-      /*extractCliques=*/false);
-  if (envFrac("HBS_SD_AGGREGATE_PROTECT", 1.0) != 0.0)
-    mipdata.getCutPool().setProtected(cut);
-
-  std::printf(
-      "[sd-root-agg] gate violated (margin %.6g): EF solved %s in %.2fs, "
-      "%lld simplex iterations, EF LP %.6g; pooled 1 protected aggregated "
-      "cut (%d nnz)\n",
-      margin, basis_ok ? "warm" : "cold", mipsolver.timer_.read() - t0,
-      (long long)ef.getInfo().simplex_iteration_count,
-      ef.getInfo().objective_function_value, (int)inds.size());
-  return 1;
 }

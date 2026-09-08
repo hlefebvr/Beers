@@ -3056,7 +3056,7 @@ void HighsMipSolverData::runMipPresolve(
     remapComplementarityPairs();
     // Row-carried SD templates survive presolve (protected carrier rows,
     // pure index remap); mapped column-list templates are pushed through
-    // the affine postsolve map.  Both let HighsSdProjectedCuts run WITH
+    // the affine postsolve map.  Both keep the template usable WITH
     // presolve on, at the root and at tree nodes.  Legacy column-list
     // templates are only CLEARED off the presolve copy: presolve transforms
     // away ~half the SD base-form columns, so that representation cannot
@@ -3444,23 +3444,6 @@ void HighsMipSolverData::runSetup() {
   cutuse_rounds_.store(0);
   cutuse_improving_.store(0);
   cutuse_phase_.store(0);
-  // The SD dry-out reference is a lower_bound snapshot in the CURRENT
-  // objective space; after a restart the offset generally changes, so a
-  // carried value would compare mismatched spaces and could latch SD
-  // separation off for the whole solve. Re-arm fresh instead.
-  sd_dryout_ref_bound_.store(-kHighsInf, std::memory_order_relaxed);
-  sd_cuts_since_gain_.store(0, std::memory_order_relaxed);
-  // Pending provisional SD root cuts refer to pool entries, which do not
-  // survive a restart; the retract strikes and latch DO persist (see
-  // HighsMipSolverData.h).
-  sd_pending_cuts_.clear();
-  sd_pending_obj_ = -kHighsInf;
-  // Same offset round-trip as upper_limit/lower_bound above: the
-  // retraction reference survives restarts in the current objective space,
-  // so the same-vertex guard stays armed at the restarted root (a restart
-  // does not move the LP vertex the way another separator's lift does).
-  // -inf on the first setup stays -inf.
-  sd_retract_obj_ -= mipsolver.model_->offset_;
   complrootredcost.clear();
   complrootvalue.clear();
   complrootlower.clear();
@@ -4263,7 +4246,6 @@ void HighsMipSolverData::performRestart() {
 
   upper_bound += mipsolver.model_->offset_;
   lower_bound += mipsolver.model_->offset_;
-  sd_retract_obj_ += mipsolver.model_->offset_;
   // -inf stays -inf (IEEE); pairs with the subtraction in runSetup.
   compl_probe_improving_lb_ += mipsolver.model_->offset_;
 
@@ -5149,38 +5131,6 @@ restart:
     status = evaluateRootLp(worker);
     profiling->stop(kMipClockEvaluateRootLp);
     getLp().removeObsoleteRows();
-    if (status == HighsLpRelaxation::Status::kInfeasible)
-      return clockOff(profiling);
-  }
-
-  // One-shot root SD aggregation (the -R default): rebuild the z-block
-  // in presolved space on a side copy of the just-solved root LP, warm from
-  // its basis, and pool the dual-aggregated row + regime corners as cuts.
-  // Self-gates on the aggregate_root template; placed AFTER the
-  // cutpool-after-restart block above, whose empty-pool assert would
-  // otherwise fire on the first pass.  The cuts are flushed into the LP
-  // here with the same pattern as that block, NOT left to the separation
-  // rounds: the pool scores efficacy per nonzero and filters parallel
-  // cuts, which discards exactly the dense bound-carrying aggregate (the
-  // measured symptom: root objective stuck while the EF LP proves the
-  // block bound).  They stay pool-backed, so aging applies from here on.
-  if (addSdRootAggregateCuts(*this) > 0) {
-    HighsCutSet cutset;
-    profiling->start(kMipClockSeparateLpCuts);
-    getCutPool().separateLpCutsAfterRestart(cutset);
-    profiling->stop(kMipClockSeparateLpCuts);
-#ifdef HIGHS_DEBUGSOL
-    for (HighsInt i = 0; i < cutset.numCuts(); ++i) {
-      debugSolution.checkCut(cutset.ARindex_.data() + cutset.ARstart_[i],
-                             cutset.ARvalue_.data() + cutset.ARstart_[i],
-                             cutset.ARstart_[i + 1] - cutset.ARstart_[i],
-                             cutset.upper_[i]);
-    }
-#endif
-    getLp().addCuts(cutset);
-    profiling->start(kMipClockEvaluateRootLp);
-    status = evaluateRootLp(worker);
-    profiling->stop(kMipClockEvaluateRootLp);
     if (status == HighsLpRelaxation::Status::kInfeasible)
       return clockOff(profiling);
   }
@@ -6622,10 +6572,10 @@ void HighsMipSolverData::remapSdTemplate() {
   // one whose affine transform above bailed out.  Nothing sound can be
   // salvaged per-link -- dropping a link whose columns were transformed drops
   // a bilinear TERM, and an incomplete sum is not a valid inequality -- so
-  // clear the presolved copy and separate nothing.  HighsSdProjectedCuts
-  // reads the SOLVING model only and has no fallback to orig_model_, so an
-  // empty template here means the separator stays silent rather than
-  // reverting to original-space indices.
+  // clear the presolved copy and consume nothing.  Template consumers
+  // read the SOLVING model only and have no fallback to orig_model_, so an
+  // empty template here means they stay silent rather than reverting to
+  // original-space indices.
   dst = HighsLp::HighsSdTemplate();
 }
 

@@ -38,8 +38,10 @@
  *
  * Validity: any bilevel-feasible solution lies outside int Q, hence
  * satisfies the intersection cut (Balas 1971).  No integrality is needed.
- * Cuts separated at interior nodes use node-local bounds and are added as
- * local cuts (removed on backtrack); root cuts are globally valid.
+ * Cuts derived at interior nodes use node-local bounds and are therefore
+ * only valid in the subtree; they are never delivered as such.  What leaves
+ * this separator below the root is the globally valid shifted-apex variant
+ * (see next paragraph); root cuts are globally valid as derived.
  *
  * Shifted-apex globalization (HIGHS_COMPL_GLOBALIZE).  The disjunction Q is
  * globally valid; only the basis cone makes a node cut local, through the
@@ -51,10 +53,9 @@
  * If either adjusted margin is nonpositive the shifted apex left int Q and
  * no global cut exists for this basis.  A nonbasic whose global bound on the
  * status side is infinite is anchored at the opposite finite bound (the ray
- * then points the other way); with no finite global bound at all -- which
- * includes locally-valid cut rows in the LP -- the entity must not affect
- * the pair (same rule as free nonbasics), else the global variant is
- * abandoned.
+ * then points the other way); with no finite global bound at all the entity
+ * must not affect the pair (same rule as free nonbasics), else the global
+ * variant is abandoned.
  *
  * Soundness INVARIANT (the margin check above is necessary but NOT
  * sufficient on its own).  Write every feasible point as
@@ -73,16 +74,16 @@
  * f_widerisk counter) rather than published with a coefficient that cannot
  * be justified.  The margin-scaled eps_s/eps_l floors alone are NOT such a
  * certificate, and the rule applies to EVERY rayed entity of EVERY build --
- * interior-node local cuts are NOT exempt; `range` is read off the LP the
+ * interior-node builds are NOT exempt; `range` is read off the LP the
  * build is derived on (global bounds at the root, node bounds at an
  * interior node).
  * (rationale + the three wrong-optimum incidents that fixed this rule:
  * docs/intersection_cuts.md)
  *
- * The global variant shares all tableau work with the local cut (one extra
- * dense pass), is only kept when it still cuts off the current LP vertex,
- * and goes to the global cut pool where separationRound can select it
- * anywhere in the tree.
+ * The global variant shares all tableau work with the node-local build (one
+ * extra dense pass), is only kept when it still cuts off the current LP
+ * vertex, and goes to the global cut pool where separationRound can select
+ * it anywhere in the tree.  It is the ONLY sink for a node candidate.
  */
 
 #include "mip/HighsComplementarityCuts.h"
@@ -101,6 +102,7 @@
 #include "Highs.h"
 #include "lp_data/HConst.h"
 #include "lp_data/HighsLp.h"
+#include "mip/HighsCutGeneration.h"
 #include "mip/HighsCutPool.h"
 #include "mip/HighsCutSafety.h"
 #include "util/HighsCDouble.h"
@@ -214,8 +216,8 @@ static int globalizeNodeCuts() {
   return v;
 }
 // Mode-2 pooling gate: the global variant is pooled only when its efficacy
-// score at the deriving vertex is at least this fraction of the local cut's
-// -- a far-shifted (weak) global cut only churns the tree.
+// score at the deriving vertex is at least this fraction of the node
+// build's -- a far-shifted (weak) global cut only churns the tree.
 // (family split behind the gate: docs/intersection_cuts.md)
 static double globalizeMinRelScore() {
   static double v = [] {
@@ -314,7 +316,7 @@ struct CutDiag {
                  g_attempt ? g_absdvs / g_attempt : 0.0,
                  g_attempt ? g_absdvl / g_attempt : 0.0);
     std::fprintf(stderr,
-                 "[cutdiag] local cuts %ld: avg min(s*,l*) %.4g avg min_t "
+                 "[cutdiag] node builds %ld: avg min(s*,l*) %.4g avg min_t "
                  "%.4g avg ratio %.4g avg score %.4g | bind l %ld s %ld | "
                  "argmin ray: col@lo %ld col@up %ld row %ld (lambda %ld)\n",
                  cuts, cuts ? sum_minmarg / cuts : 0.0,
@@ -806,17 +808,15 @@ void HighsComplementarityCuts::decideGlobalizePhase(SepCtx& ctx) {
 }
 
 // Per-family split of this separator's output.  The base class' cut count is
-// a pool+local-row delta and therefore SUMS the two families this separator
-// emits; they have different validity scope (node-local vs globally valid),
-// different delivery (LP row vs pool) and different controls (the bound-
-// product pass runs over the full violated list, before the candidate limit,
-// so no cut limit / candidate multiplier / add-time efficacy floor applies to
-// it).  Reported as sub-lines of the family total; the entries are DELIVERY
-// STAGES, so they are not meant to sum to it.
+// a pool delta and therefore SUMS the two families this separator emits;
+// they have different controls (the bound-product pass runs over the full
+// violated list, before the candidate limit, so no cut limit / candidate
+// multiplier / add-time efficacy floor applies to it).  Reported as
+// sub-lines of the family total; the entries are DELIVERY STAGES, so they
+// are not meant to sum to it.
 std::vector<std::pair<std::string, int64_t>>
 HighsComplementarityCuts::cutBreakdown() const {
-  return {{"intersection (node-local rows)", ic_node_local_},
-          {"intersection (root, pooled)", ic_root_pooled_},
+  return {{"intersection (root, pooled)", ic_root_pooled_},
           {"intersection (global companion, pooled)", ic_global_},
           {"bound-product (emitted)", bpc_emitted_},
           {"bound-product (pooled)", bpc_pooled_}};
@@ -1085,10 +1085,6 @@ void HighsComplementarityCuts::buildGlobalizationTables(SepCtx& ctx) {
     if (k < numModelRow) {
       grl = ctx.growLower[k];
       gru = ctx.growUpper[k];
-    } else if (ctx.lpRelaxation.isRowLocalCut(k)) {
-      // Locally-valid cut row: no globally valid bound exists.
-      grow_side_[k] = kNeedsZero;
-      continue;
     } else {
       // Cut-pool row: its LP bounds are globally valid.
       grl = model_lp.row_lower_[k];
@@ -1204,9 +1200,9 @@ bool HighsComplementarityCuts::buildCutForPair(SepCtx& ctx, double alpha,
   // reachable displacement from the bound its ray is anchored at,
   // measured on the bounds the cut must be valid against -- the GLOBAL
   // domain for a globally pooled build (shifted-apex and root), the
-  // NODE's LP bounds for an interior-node local cut -- and is required
+  // NODE's LP bounds for an interior-node build -- and is required
   // (>= 0, possibly kHighsInf) for every rayed entity of every build;
-  // node-local cuts are NOT exempt.  A side may be treated as
+  // node-local builds are NOT exempt.  A side may be treated as
   // non-binding only under a range-keyed certificate: te <= 0 (moving
   // the entity away from its anchor only helps), or te * range <= eps
   // (total motion over the whole range is tolerance-level), or (range
@@ -1462,13 +1458,13 @@ bool HighsComplementarityCuts::buildCutForPair(SepCtx& ctx, double alpha,
   // Collect nonzeros.
   //
   // CONTRACT: the cut being assembled here is in the a'x >= cut_rhs form
-  // (kGe -- see the addCut/addLocalCut/poolGlobalCut sinks, and the
+  // (kGe -- see the addCut/poolGlobalCut sinks, and the
   // violation test further down, which fires on a'x < cut_rhs).  So
   // dropping a term a_j*x_j is sound only after weakening the rhs by that
   // term's MAXIMUM over a box valid wherever the cut applies:
   //   sum_{i!=j} a_i x_i = a'x - a_j x_j >= cut_rhs - max_box(a_j x_j).
-  // (Note the GE sense flips this relative to HighsSdProjectedCuts, whose
-  // cuts are in the <= form and therefore subtract the MINIMUM.)  The
+  // (Note the GE sense flips this relative to a <=-form cut, which
+  // subtracts the MINIMUM instead.)  The
   // dynamism guard below is no substitute: it bounds only the RETAINED
   // coefficient band, never (dropped coefficient x reachable value).
   //
@@ -1484,8 +1480,8 @@ bool HighsComplementarityCuts::buildCutForPair(SepCtx& ctx, double alpha,
   // pooled for the whole tree, so it uses the GLOBAL domain; the local
   // build (global==false) is valid only against the LP's own bounds,
   // which at the root ARE the global bounds and at an interior node are
-  // the node's (that build's only sinks are the root pool and
-  // addLocalCut).
+  // the node's (that build's only sink is the root pool; below the root it
+  // is scored and selected, and only its globalized companion is kept).
   // No finite maximum in the needed direction -> KEEP the coefficient
   // rather than dropping it uncompensated.
   // (All of the above is the shared helper's policy, parameterized here as
@@ -1576,8 +1572,8 @@ void HighsComplementarityCuts::separateLpSolution(
   // branch, and the root branch POOLS the winning locally-derived cone
   // (rays anchored on the node-LOCAL domain, including complementarity
   // branching pins made during the plunge) into the GLOBAL cutpool -- an
-  // invalid globalization whenever local != global.  Same fix and same
-  // rationale as HighsSdProjectedCuts.cpp.
+  // invalid globalization whenever local != global.  (The same fix was
+  // applied to the SD projected-cut separator before it was deleted.)
   const bool atRoot = mip.mipdata_->root_eval_active_;
   if (atRoot && !mip.options_mip_->mip_complementarity_root_cuts) return;
   if (!atRoot && !mip.options_mip_->mip_complementarity_node_cuts) return;
@@ -1635,7 +1631,7 @@ void HighsComplementarityCuts::separateLpSolution(
 #ifdef HIGHS_DEBUGSOL
   // Does the NODE (its column bounds and its model-row bounds, i.e. every
   // branching decision on the path) still contain the debug reference point?
-  // Only then is a node-local cut excluding the reference a validity bug.
+  // Only then is a node-derived cut excluding the reference a validity bug.
   bool dbg_node_contains = false;
   if (mip.mipdata_->debugSolution.debugSolActive) {
     const auto& dsol = mip.mipdata_->debugSolution.debugSolution;
@@ -1676,7 +1672,7 @@ void HighsComplementarityCuts::separateLpSolution(
                        "[dbgsol-lpscan] LP cut row %d (%s) violated by %.6g at "
                        "the reference point (act=%.10g in [%g, %g])\n",
                        (int)k,
-                       lpRelaxation.isRowLocalCut(k) ? "LOCAL" : "cutpool", vio,
+                       "cutpool", vio,
                        ract[k], lo, up);
       }
     }
@@ -1852,9 +1848,10 @@ void HighsComplementarityCuts::separateLpSolution(
   // At the root node (atRoot above -- root_eval_active_, NOT num_nodes == 0)
   // use a larger cap (100) for aggressive
   // root cutting; the cut pool performs the actual efficacy-based selection
-  // there.  At interior nodes the cuts bypass the pool (addLocalCut), so we
-  // build candidates for more pairs than the cut_limit and select the best
-  // ourselves by an efficacy score with an orthogonality filter (below).
+  // there.  At interior nodes only the globalized companion of an ACCEPTED
+  // candidate reaches the pool, so we build candidates for more pairs than
+  // the cut_limit and select the best ourselves by an efficacy score with
+  // an orthogonality filter (below).
   std::sort(violated.begin(), violated.end(),
             [](const ViolatedPair& a, const ViolatedPair& b) {
               return a.violation > b.violation;
@@ -1887,9 +1884,23 @@ void HighsComplementarityCuts::separateLpSolution(
   }
 
   const HighsInt n_violated = static_cast<HighsInt>(violated.size());
+  // Root cap, HBS_CUT_ROOT_LIMIT (default 100 -- the historical hard-coded
+  // value).  Diagnostic knob: root separation cost tracks cuts PER ROUND,
+  // not the number of rounds (neos-934278 saturates this cap at ~85 cuts a
+  // call and spends 271s over 26 rounds, while lotsize emits ~9 a call and
+  // needs 83 rounds), so a round cap cannot separate the two but a volume
+  // cap might.
+  // Clamped at 0: candidate_limit feeds violated.resize(), so a negative
+  // value would convert to SIZE_MAX and throw std::length_error.  0 is a
+  // legitimate setting -- "separate no root cuts".  Non-numeric input reads
+  // as 0 via atoi, i.e. it disables root cuts rather than being rejected.
+  static const HighsInt env_root_limit = [] {
+    const char* p = std::getenv("HBS_CUT_ROOT_LIMIT");
+    return p ? std::max(HighsInt{0}, (HighsInt)std::atoi(p)) : (HighsInt)100;
+  }();
   const HighsInt effective_limit =
       (atRoot && mip.options_mip_->mip_complementarity_root_cuts)
-          ? HighsInt{100}
+          ? env_root_limit
           : cut_limit;
   const HighsInt candidate_limit =
       atRoot ? effective_limit
@@ -1916,6 +1927,28 @@ void HighsComplementarityCuts::separateLpSolution(
       mip.mipdata_->globalize_phase_.load(std::memory_order_relaxed) != 2 &&
       (HighsInt)sol.row_value.size() == numRow &&
       cutpool.getNumAvailableCuts() <= mip.options_mip_->mip_pool_soft_limit;
+
+  // poolGlobalCut is the ONLY node sink, and it only fires under `globalize`:
+  // the locally derived cut is never delivered anywhere (see the selection
+  // loop below).  So with globalize false -- globalizeNodeCuts() == 0, the
+  // adaptive kill switch latched at phase 2, a stale row_value, or a cut pool
+  // over the soft limit -- everything from here on is dead work: the BTRANs
+  // and tableau extractions, every buildCutForPair, the sort, the score floor
+  // and the O(k^2) parallelism filter, all producing nothing.  Bail out, the
+  // way the root path bails on an over-full pool above.
+  //
+  // Placed AFTER emitBoundProductCuts, the buffer drain and the candidate-cap
+  // bookkeeping, so bound-product cuts are exactly what they were and the set
+  // of cuts produced is unchanged.
+  //
+  // The per-round diagnostic counters (cstat/fstat/cdepth) and, under
+  // HBS_CUT_MINSCORE=1 ONLY, the cross-round floor state node_best_score_ /
+  // node_min_score_factor_ are not updated on a skipped round.  `globalize`
+  // includes a dynamic pool-fullness test that can flip back to true after
+  // aging, so under mode 1 a later round could see a staler floor than it
+  // would have without this return.  The DEFAULT is mode 2, a per-round
+  // floor with no cross-round state, so the default path is unaffected.
+  if (!atRoot && !globalize) return;
 
   // --- Shifted-apex globalization tables (see file header and
   // buildGlobalizationTables) ---
@@ -2012,8 +2045,8 @@ void HighsComplementarityCuts::separateLpSolution(
     };
 
     // Debug validity check against a known-feasible reference solution.
-    // Cuts here are valid for the domain they were derived on: node-local
-    // cuts for the node domain, globalized/root cuts for the *current
+    // Cuts here are valid for the domain they were derived on: node
+    // builds for the node domain, globalized/root cuts for the *current
     // global domain* -- which is optimality-tightened (redcost fixing,
     // depth-0 bound promotions), so a reference optimum that the domain has
     // already excluded may legitimately violate them.  A violation is only
@@ -2241,16 +2274,39 @@ void HighsComplementarityCuts::separateLpSolution(
     }
 
     if (atRoot) {
-      // Intersection cut is a'x >= rhs; the pool normalizes to its own
-      // <= storage form.  The pool's own separation performs efficacy-based
-      // selection among the stored cuts.
+      // Root cuts go through HighsCutGeneration::finalizeAndAddCut -- the
+      // entry vanilla HiGHS provides for externally generated cuts (its other
+      // caller is HighsPathSeparator).  That buys the coefficient cleanup,
+      // the 10*feastol violation check, tightenCoefficients and duplicate
+      // rejection that every upstream separator passes through and this one
+      // previously skipped by calling cutpool.addCut directly.
+      //
+      // finalizeAndAddCut works in the a'x <= rhs form, so negate the kGe
+      // intersection cut -- exactly the transform addCut applied internally.
       cut_inds = win.inds;
       cut_vals = win.vals;
-      if (cutpool.addCut(mip, cut_inds.data(), cut_vals.data(),
-                         static_cast<HighsInt>(cut_inds.size()), win.rhs,
-                         HighsCutSense::kGe,
-                         /*integral=*/false, /*propagate=*/false,
-                         /*extractCliques=*/false) >= 0)
+      for (double& v : cut_vals) v = -v;
+      double le_rhs = -win.rhs;
+      HighsCutGeneration cutGen(ctx.lpRelaxation, cutpool);
+      // skipTinyDrop: skipping the tiny-coefficient drop ENTIRELY is what
+      // preserves these cuts.  The drop compensates the rhs over the column's
+      // bound, so on a LARGE bound -- and KKT models are full of them -- it
+      // moves the cut far enough to erase its violation.  Measured on
+      // lotsize_0_100: 757 root cuts pooled in 0.82s with the drop skipped
+      // versus 123 and a time limit with it, and merely bounding the shift to
+      // feastol still costs 46x.  Keeping every coefficient is sound by
+      // construction: an unmodified cut cannot be weakened.
+      // propagate = true: the pooled cut takes part in CutpoolPropagation, so
+      // it tightens bounds as well as cutting -- deliberate, and the reason
+      // this sink does not simply mirror the old direct addCut call.
+      // extractCliques = false: these are continuous cuts over KKT variables
+      // (slacks and multipliers), so there is no clique structure to find and
+      // the extraction is pure cost.  Every cut sink in this fork passes
+      // false; only vanilla HiGHS's own binary-row separators want it.
+      if (cutGen.finalizeAndAddCut(ctx.gdom, cut_inds, cut_vals, le_rhs,
+                                   /*skipTinyDrop=*/true,
+                                   /*propagate=*/true,
+                                   /*extractCliques=*/false))
         ++ic_root_pooled_;
       ++cutsAdded;
     } else {
@@ -2389,11 +2445,11 @@ void HighsComplementarityCuts::separateLpSolution(
         continue;
       }
 
-      lpRelaxation.addLocalCut(cand.inds.data(), cand.vals.data(),
-                               static_cast<HighsInt>(cand.inds.size()),
-                               cand.rhs, HighsCutSense::kGe);
+      // The node cut itself is not delivered anywhere: only its globally
+      // valid shifted-apex variant is pooled below.  It is still counted, so
+      // the cut limit, the parallelism filter and hence the pooled global set
+      // are exactly what they were when the local row was appended too.
       ++cutsAdded;
-      ++ic_node_local_;
       // Accepted candidate: pool its globally valid variant (mode 2).
       if (!cand.ginds.empty())
         poolGlobalCut(ctx, cand.ginds, cand.gvals, cand.grhs,

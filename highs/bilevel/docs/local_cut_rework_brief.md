@@ -1,5 +1,16 @@
 # Brief: cut-pool validity scope for node-local cuts
 
+> **STATUS: superseded -- the mechanism was DELETED instead of reworked.**
+> A 434-instance benchmark with node-local delivery switched off scored
+> 351 solved vs 351 with 0 objective disagreements, so the whole store
+> (`addLocalCut` / `removeLocalCutsAfter` / `numLocalCutRows` /
+> `LpRow::Origin::kLocal` / `NodeData::localCutStart`) is gone.
+> (`HighsSdProjectedCuts`, made root-only by the same change, was itself
+> DELETED 2026-09.)  Node complementarity cuts are still
+> built, scored and selected exactly as before; the globally valid
+> shifted-apex variant of each accepted candidate still goes to the cut
+> pool.  Kept below as the record of what the mechanism was.
+
 ## Target
 
 Node-local complementarity cuts are delivered through a row store that is

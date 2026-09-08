@@ -155,21 +155,6 @@ void HighsMipSolver::reportRunBanner() {
             << ev("HIGHS_COMPL_PROBE_BACKGROUND", "auto")
             << " padm-portfolio=" << ev("HBS_PADM_PORTFOLIO", "auto")
             << " presolve=" << ev("HBS_PRESOLVE", "on") << "\n";
-  if (!orig_model_->bilevel_.sd_template.links.empty() &&
-      !orig_model_->bilevel_.sd_template.aggregate_root)
-    std::cout << "[config] sd node=" << ev("HIGHS_SD_PROJ_NODE", "1")
-              << " dryout=" << ev("HIGHS_SD_DRYOUT", "12")
-              << " refine=" << ev("HIGHS_SD_REFINE", "1")
-              << " k=" << ev("HIGHS_SD_REFINE_K", "32")
-              << " refine-budget-ms=" << ev("HIGHS_SD_REFINE_BUDGET_MS", "1000")
-              << " refine-max-lps=" << ev("HIGHS_SD_REFINE_MAX_LPS", "16")
-              << " col-ch=" << ev("HIGHS_SD_COL_CHANNEL", "0")
-              << " pair-ch=" << ev("HIGHS_SD_PAIR_CHANNEL", "0")
-              << " obbt-push=" << ev("HIGHS_SD_OBBT_PUSH", "1")
-              << " bg=" << ev("HIGHS_SD_REFINE_BG", "1") << "(max "
-              << ev("HIGHS_SD_REFINE_BG_MAX", "32") << ")"
-              << " local-obbt=" << ev("HIGHS_SD_LOCAL_OBBT", "0")
-              << " compl-cands=" << ev("HIGHS_SD_COMPL_CANDS", "0") << "\n";
 }
 
 namespace {

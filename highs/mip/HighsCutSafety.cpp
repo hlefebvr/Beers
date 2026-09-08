@@ -23,20 +23,10 @@ bool highsSafeDropTinyCoefficients(HighsInt& len, HighsInt* inds, double* vals,
   for (HighsInt i = len - 1; i >= 0; --i) {
     if (vals[i] == 0.0) continue;
     if (std::abs(vals[i]) <= min_coeff_value) {
-      if (vals[i] < 0) {
-        double ub = globaldom.col_upper_[inds[i]];
-        if (ub == kHighsInf)
-          return false;
-        else
-          rhs -= ub * vals[i];
-      } else {
-        double lb = globaldom.col_lower_[inds[i]];
-        if (lb == -kHighsInf)
-          return false;
-        else
-          rhs -= lb * vals[i];
-      }
-
+      const double bound = vals[i] < 0 ? globaldom.col_upper_[inds[i]]
+                                       : globaldom.col_lower_[inds[i]];
+      if (bound == kHighsInf || bound == -kHighsInf) return false;
+      rhs -= bound * vals[i];
       vals[i] = 0.0;
     }
   }

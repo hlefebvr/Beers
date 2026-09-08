@@ -132,8 +132,9 @@ class HighsLp {
   // base + sum_i OE_i >= 0 (valid for any selection since each OE
   // dominates its term).  Only the base linear form and the per-link data
   // are stored -- no z columns, no lin_sd row, no product links -- so the
-  // model and presolve are untouched and the separator self-gates by
-  // violation.  See HighsSdProjectedCuts.
+  // model and presolve are untouched.  Consumed by HighsSdRootAggregate
+  // and the exact-SD build; the on-demand McCormick separator that also
+  // read it is deleted.
   struct HighsSdLink {
     HighsInt u_col;                 // the multiplier column (lambda_i)
     // Carrier row holding expr_i = C_i x (see HighsSdTemplate: the linear
@@ -247,25 +248,6 @@ class HighsLp {
     virtual double exprLb(HighsInt) const { return -kHighsInf; }
     virtual bool exprLbDone(HighsInt) const { return true; }
     virtual double refineExprLb(HighsInt) { return -kHighsInf; }
-    // Background prefetch (default no-op): request that link k's remaining
-    // not-done bound LPs be solved off the engine thread; results land in
-    // the same persistence arrays for a LATER call.  kind: 0 = row-channel
-    // corner chain, 1 = column-channel pair.
-    virtual void requestAsync(int /*kind*/, HighsInt /*k*/) {}
-    // Local OBBT (opt-in, HIGHS_SD_LOCAL_OBBT): min lambda_k over the
-    // dual-feasibility block with the NODE's lambda boxes imposed
-    // (ORIGINAL lambda space, indexed by refiner key; short vectors mean
-    // "no box" for the tail).  Captures cross-lambda coupling -- a
-    // branching-fixed lambda_i = 0 tightens others via stationarity --
-    // that the plain node box cannot.  The result is valid only under
-    // those boxes (the node's subtree): callers may use it for LOCAL cuts
-    // only, and implementations must not persist it.  Default: no
-    // information.
-    virtual double refineULbLocal(HighsInt /*k*/,
-                                  const std::vector<double>& /*lam_lo*/,
-                                  const std::vector<double>& /*lam_hi*/) {
-      return -kHighsInf;
-    }
   };
   struct HighsSdTemplate {
     std::vector<HighsInt> base_index;  // base linear form (legacy col mode)
@@ -321,9 +303,9 @@ class HighsLp {
     // formulation of the strong-duality condition) -- the z-block and its
     // overestimators are rebuilt in PRESOLVED space at the root, solved
     // once warm from the root basis, and replaced by their dual-aggregated
-    // cut.  The HighsSdProjectedCuts separator is NOT armed for such a
-    // template (root separation on top of the EF row measured harmful:
-    // docs/sd_aggregation.md).
+    // cut.  This is the only consumer of the template left (root
+    // separation on top of the EF row measured harmful:
+    // docs/sd_aggregation.md, and the separator is deleted).
     bool aggregate_root = false;
     std::vector<HighsSdLink> links;
     // Shared: copies of the template (presolvedModel etc.) see the same

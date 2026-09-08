@@ -32,7 +32,7 @@
  * It never mutates the installed row: that row's validity is tied to the M
  * it was built with, and the cut pool ages and re-selects rows
  * independently. Rows are global (Z is a global incumbent), so they go to
- * the pool, not to addLocalCut.
+ * the cut pool.
  */
 
 #ifndef MIP_HIGHS_SD_CAPBOUND_CUTS_H_
