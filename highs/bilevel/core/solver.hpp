@@ -417,10 +417,6 @@ namespace highs::bilevel
         // (history: docs/sd_lazy_modes.md)
         row("Strong duality",
             vis_on ? "on (root aggregation: permanent model rows)" : "off");
-        row("SD analytic M",
-            env_on("HBS_SD_CUT", false)
-                ? "on (no-op: the lazy SD path it fed is deleted)"
-                : "off");
         // HBS_SD_EXACT outranks BOTH of the above where its certificate
         // holds.  Certification is per-instance and decided after this
         // banner, so name the precedence rather than the outcome.

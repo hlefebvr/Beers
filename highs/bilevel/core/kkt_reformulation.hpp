@@ -222,9 +222,7 @@ namespace highs::bilevel
       }
 
       // Memoized structural-fingerprint accessor: gated_network::detect() is
-      // not free (scans the LL block), so compute it once per instance and
-      // share it across enable_sd_exact_mode() and setup_lazy_sd_projected()'s
-      // HBS_SD_CUT wiring.
+      // not free (scans the LL block), so compute it once per instance.
       const gated_network::Consensus&
       consensus()
       {
@@ -841,7 +839,7 @@ namespace highs::bilevel
 
       // ---------------------------------------------------------------------
       // HBS_SD_EXACT: add the exact strong-duality row as a persistent model
-      // row (not fed to the lazy separator, unlike HBS_SD_CUT). Adds only:
+      // row. Adds only:
       //   - one column u_r >= 0 per McCormick-linked row,
       //   - one McCormick row  u_r - h_r + M_r*x_r >= 0  per such row (h_r,
       //     x_r are the ALREADY-EXISTING dual/leader columns),

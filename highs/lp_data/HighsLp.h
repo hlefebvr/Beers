@@ -210,7 +210,14 @@ class HighsLp {
     // forms are accumulated in base_shift/expr_shift by the sdCarrierShift
     // hooks in HPresolve:  original form value = current form value + shift
     // (at feasible points).
-    HighsInt base_row = -1;   // -1: column-list mode
+    // UNREACHABLE since 2026-09: the row-carried mode was produced ONLY by
+    // KktReformulation::setup_lazy_sd_projected(3), which is deleted, so
+    // base_row is now always -1 and every `base_row >= 0` branch in
+    // HPresolve / HighsMipSolverData is statically dead.  Left in place
+    // deliberately: the carrier-row protection shares expr_row / u_col /
+    // expr_shift with the LIVE aggregate_root path, so unpicking it is a
+    // separate refactor, not a mechanical deletion.
+    HighsInt base_row = -1;   // -1: column-list mode (the only mode)
     double base_shift = 0.0;  // original base value = row form + shift
     // Column-slicing links (second channel): the SAME bilinear block
     // lambda'Cx re-sliced per LEADER column,  sum_j (C_.j' lambda) * x_j,
