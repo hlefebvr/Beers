@@ -124,7 +124,7 @@ class HighsLp {
     }
   };
 
-  // Strong-duality projected-cut template (z-free lazy SD separation).
+  // Strong-duality template (z-free), consumed by the root aggregation.
   // The valid inequality  base'v + sum_i u_i*(expr_i . x) >= 0  is
   // linearized WITHOUT auxiliary z columns: a separator picks, per link and
   // per LP point, the pointwise-tighter McCormick overestimator of the

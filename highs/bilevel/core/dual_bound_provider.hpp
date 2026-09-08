@@ -217,8 +217,8 @@ namespace highs::bilevel
     // meant to be called (callers gate on certified() first) and returns
     // a sentinel if misused. An unrecognized structure gets no persistent
     // SD row / no leader-branching-first / no dropped complementarity --
-    // the existing machinery (complementarity branching, the lazy SD
-    // separator's own OBBT refinement) stays fully in charge.
+    // the existing machinery (complementarity branching, the -R root
+    // aggregation) stays fully in charge.
     // -------------------------------------------------------------------
     class UncertifiedProvider : public DualBoundProvider
     {

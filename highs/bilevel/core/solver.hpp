@@ -263,18 +263,7 @@ namespace highs::bilevel
               }
           }
 
-        // max-lambda OBBT LPs
-        // avoided because derive_and_apply_lambda_bounds() already had a
-        // closed-form bound.  Reported here so the DEFAULT lazy-SD path
-        // shows it too, not just -R.
-        if (problem_.lambda_obbt_skipped() > 0)
-          std::cout << "Skipped " << (long long) problem_.lambda_obbt_skipped()
-                    << " max-lambda OBBT LPs of "
-                    << (long long) problem_.lambda_derived_count()
-                    << " rows with a closed-form lambda bound.\n\n";
-
-        // Slater dual bounds + initial VIs / lazy-SD / auto-SD-probe setup
-        // (whichever of the branches above ran).
+        // Slater dual bounds + the SD root-aggregation block setup.
         stamp_phase(prep_phases, "cut setup");
 
         // Strategy-value root cuts: strict structural detection (consensus

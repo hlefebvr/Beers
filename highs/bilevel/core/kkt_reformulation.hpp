@@ -235,15 +235,16 @@ namespace highs::bilevel
       }
 
       // Tightest certified upper bound on lambda_r, or -1 when NO source
-      // certifies one.  Where this is >= 0 the lambda-OBBT LP (max lambda_r
-      // over the dual-feasibility relaxation) is redundant and call sites
-      // skip it -- per-row, never per-family (OBBT still runs where the rule
-      // declined).  Two sources, BOTH needed: the oracle knows every
-      // certified mechanism (including late registrants); the live column ub
-      // is the accumulated min of every mechanism that COMMITTED.  CONTRACT:
-      // the -1 sentinel stays tied to the ORACLE, not the column -- an
-      // uncertified row carries ub = +inf, and returning that would make
-      // callers skip their OBBT LP and take a vacuous McCormick box.
+      // certifies one.  prepare_sd_corners prefers it over the column box
+      // for the lambda upper corner -- per-row, never per-family.  Two
+      // sources, BOTH needed: the oracle knows every certified mechanism
+      // (including late registrants); the live column ub is the accumulated
+      // min of every mechanism that COMMITTED.  CONTRACT: the -1 sentinel
+      // stays tied to the ORACLE, not the column -- an uncertified row
+      // carries ub = +inf, and returning that as a "derived" bound would
+      // hand the caller a vacuous McCormick box while claiming it was
+      // certified.  (This used to gate a max-lambda OBBT LP; that LP is
+      // deleted, so the fallback is now the column box.)
       // (redundancy measurements + guard rationale:
       //  docs/lambda_bound_tightening.md and lambda_bound_derivation.hpp)
       Real
@@ -316,7 +317,6 @@ namespace highs::bilevel
               }
           }
         if (applied > 0) ::highs::bilevel::util::hgs_update(model_);
-        lambda_derived_count_ = res.derived;
         // Kept for the C1.d absorption audit only (HBS_C1D_ABSORB_STATS):
         // this is the one PRE-C1.d lambda-ub source that is
         // representative-valid ("SOME optimal dual satisfies it") rather than
@@ -587,11 +587,6 @@ namespace highs::bilevel
         std::cout << "[sd-capbound-lazy] published " << links.size()
                   << " links (Lambda=" << capbound.lambda << ")\n";
       }
-
-      // Max-lambda OBBT LPs avoided because a closed-form bound already
-      // covered the row, and how many rows carry such a bound.
-      Count lambda_obbt_skipped() const { return lambda_obbt_skipped_; }
-      Count lambda_derived_count() const { return lambda_derived_count_; }
 
       // Whether HBS_SD_EXACT fired for this instance.
       bool sd_exact_mode() const { return sd_exact_mode_; }
@@ -2701,8 +2696,6 @@ namespace highs::bilevel
       // HighsSdRootAggregate keep them apart for exactly this reason.
       bool sd_corners_ready_ = false;       // vi_* filled by prepare_sd_corners
 
-      Count lambda_obbt_skipped_ = 0;          // max-lambda LPs avoided
-      Count lambda_derived_count_ = 0;         // rows with a closed-form ub
       // Per LL row: the ClosedFormLambdaProvider bound, or -1.  Audit only.
       std::vector<double> closed_form_bound_;
       // The single place that answers "tightest certified ub on lambda_r"
