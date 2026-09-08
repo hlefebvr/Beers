@@ -1540,6 +1540,208 @@ bool HighsComplementarityCuts::buildCutForPair(SepCtx& ctx, double alpha,
   return true;
 }
 
+#ifdef HIGHS_DEBUGSOL
+namespace {
+// Does the NODE (its column bounds and its model-row bounds, i.e. every
+// branching decision on the path) still contain the debug reference point?
+// Only then is a node-derived cut excluding the reference a validity bug.
+bool debugNodeContainsReference(const HighsMipSolver& mip,
+                                const HighsLp& model_lp,
+                                const HighsSparseMatrix& A, HighsInt numCol,
+                                HighsInt numRow) {
+  bool dbg_node_contains = false;
+  if (mip.mipdata_->debugSolution.debugSolActive) {
+    const auto& dsol = mip.mipdata_->debugSolution.debugSolution;
+    if ((HighsInt)dsol.size() >= numCol) {
+      dbg_node_contains = true;
+      for (HighsInt j = 0; j < numCol && dbg_node_contains; ++j)
+        dbg_node_contains = dsol[j] >= model_lp.col_lower_[j] - 1e-6 &&
+                            dsol[j] <= model_lp.col_upper_[j] + 1e-6;
+      const HighsInt nmr = mip.numRow();
+      for (HighsInt k = 0; k < nmr && dbg_node_contains; ++k) {
+        const auto& ARstart = mip.mipdata_->ARstart_;
+        if (k + 1 >= (HighsInt)ARstart.size()) break;
+        HighsCDouble a = 0.0;
+        for (HighsInt e = ARstart[k]; e < ARstart[k + 1]; ++e)
+          a += mip.mipdata_->ARvalue_[e] * dsol[mip.mipdata_->ARindex_[e]];
+        dbg_node_contains = double(a) >= model_lp.row_lower_[k] - 1e-6 &&
+                            double(a) <= model_lp.row_upper_[k] + 1e-6;
+      }
+    }
+    // The node still contains the reference point: then EVERY row currently in
+    // this node's LP -- model rows and every separator's cut rows alike -- must
+    // hold at it.  A violated cut row here is a validity bug no matter which
+    // separator produced it, so report it (once per row, per node).
+    if (dbg_node_contains && A.isColwise() &&
+        std::getenv("HBS_DBGSOL_LPSCAN")) {
+      std::vector<double> ract(numRow, 0.0);
+      for (HighsInt j = 0; j < numCol; ++j) {
+        const double v = dsol[j];
+        if (v == 0.0) continue;
+        for (HighsInt e = A.start_[j]; e < A.start_[j + 1]; ++e)
+          ract[A.index_[e]] += A.value_[e] * v;
+      }
+      for (HighsInt k = mip.numRow(); k < numRow; ++k) {
+        const double lo = model_lp.row_lower_[k], up = model_lp.row_upper_[k];
+        const double vio = std::max(lo - ract[k], ract[k] - up);
+        if (vio > 1e-6)
+          std::fprintf(stderr,
+                       "[dbgsol-lpscan] LP cut row %d (%s) violated by %.6g at "
+                       "the reference point (act=%.10g in [%g, %g])\n",
+                       (int)k,
+                       "cutpool", vio,
+                       ract[k], lo, up);
+      }
+    }
+  }
+  return dbg_node_contains;
+}
+}  // namespace
+#endif
+
+// One-shot analytics (HIGHS_COMPL_ANALYTICS=1): how many pair sides carry
+// finite upper bounds -- i.e. how much tilt-strengthening potential exists
+// on the λ side and the s side -- and how large the λ bounds are.  Bounds
+// are read from the LP at the first separation call (root bounds unless
+// node cuts fire first).
+void HighsComplementarityCuts::reportComplAnalytics(const SepCtx& ctx) const {
+  static bool analytics_done = false;
+  if (analytics_done || !std::getenv("HIGHS_COMPL_ANALYTICS")) return;
+  analytics_done = true;
+  const auto& pairs = ctx.mip.model_->bilevel_.pairs;
+  const auto& row_pairs = ctx.mip.model_->bilevel_.row_pairs;
+  const HighsLp& model_lp = ctx.model_lp;
+  const HighsInt numCol = ctx.numCol;
+  const HighsInt numRow = ctx.numRow;
+  auto stats = [](std::vector<double>& v) {
+    std::sort(v.begin(), v.end());
+    std::fprintf(stderr, "min %.3g / med %.3g / max %.3g", v.front(),
+                 v[v.size() / 2], v.back());
+  };
+  std::vector<double> lub;
+  HighsInt col_l_fin = 0, col_s_fin = 0;
+  for (const auto& pair : pairs) {
+    if (model_lp.col_upper_[pair.second] < kHighsInf) {
+      ++col_l_fin;
+      lub.push_back(model_lp.col_upper_[pair.second]);
+    }
+    // finite s-RESIDUAL bound: the far bound of the column relative to
+    // the pair's reference bound
+    const double far = pair.at_upper ? -model_lp.col_lower_[pair.first]
+                                     : model_lp.col_upper_[pair.first];
+    if (far < kHighsInf) ++col_s_fin;
+  }
+  HighsInt row_l_fin = 0, row_s_fin = 0;
+  for (const auto& rpair : row_pairs) {
+    const HighsInt row = rpair.first, col_l = rpair.second;
+    if (row < 0 || row >= numRow || col_l < 0 || col_l >= numCol) continue;
+    if (model_lp.col_upper_[col_l] < kHighsInf) {
+      ++row_l_fin;
+      lub.push_back(model_lp.col_upper_[col_l]);
+    }
+    const double s_sign = rpair.at_upper ? 1.0 : -1.0;
+    if (rowResidualUpperBound(ctx, row, s_sign, rpair.bound_val, false) <
+        kHighsInf)
+      ++row_s_fin;
+  }
+  std::fprintf(stderr,
+               "[compl-analytics] col pairs %d: finite λ-ub %d, finite "
+               "s-ub %d | row pairs %d: finite λ-ub %d, finite res-ub %d\n",
+               (int)pairs.size(), (int)col_l_fin, (int)col_s_fin,
+               (int)row_pairs.size(), (int)row_l_fin, (int)row_s_fin);
+  std::fprintf(stderr,
+               "[compl-analytics] λ-side tilt potential: %d/%d pairs; "
+               "s-side tilt potential: %d/%d pairs",
+               (int)(col_l_fin + row_l_fin),
+               (int)(pairs.size() + row_pairs.size()),
+               (int)(col_s_fin + row_s_fin),
+               (int)(pairs.size() + row_pairs.size()));
+  if (!lub.empty()) {
+    std::fprintf(stderr, "; finite λ-ub magnitudes: ");
+    stats(lub);
+  }
+  std::fprintf(stderr, "\n");
+}
+
+// Evaluate phase: collect violated pairs sorted by product s * λ (largest
+// first); see ViolatedPair (file scope) for the member semantics.  Reads the
+// basis-position maps built by the caller.
+void HighsComplementarityCuts::collectViolatedPairs(SepCtx& ctx) {
+  const HighsMipSolver& mip = ctx.mip;
+  const auto& pairs = mip.model_->bilevel_.pairs;
+  const auto& row_pairs = mip.model_->bilevel_.row_pairs;
+  const HighsSolution& sol = ctx.sol;
+  const HighsLp& model_lp = ctx.model_lp;
+  const HighsInt numCol = ctx.numCol;
+  const HighsInt numRow = ctx.numRow;
+  const double feastol = ctx.feastol;
+
+  std::vector<ViolatedPair>& violated = ctx.violated;
+  violated.reserve(pairs.size() + row_pairs.size());
+  for (const auto& pair : pairs) {
+    const HighsInt col_s = pair.first, col_l = pair.second;
+    // s side measured as its RESIDUAL from the pair's reference bound; an
+    // upper-side pair's residual moves opposite to the column, which the
+    // existing >= -row s_sign machinery expresses (ys = s_sign * tableau).
+    // The residual's valid upper bound comes from the column's model
+    // bounds: bound_val - col_lower for upper side, col_upper - bound_val
+    // for lower side (col_upper for the historic bound_val == 0 pairs).
+    const double s_val = pair.at_upper
+                             ? pair.bound_val - sol.col_value[col_s]
+                             : sol.col_value[col_s] - pair.bound_val;
+    const double l_val = sol.col_value[col_l];
+    if (s_val <= feastol || l_val <= feastol) continue;
+    HighsInt p_s = col_to_basis_row_[col_s];
+    HighsInt p_l = col_to_basis_row_[col_l];
+    // A nonbasic side is handled with a synthetic unit tableau row (see
+    // ViolatedPair::s_unit_row); only a genuinely un-expressible side --
+    // there is none for structural columns -- would be skipped.
+    const bool s_unit = p_s < 0;
+    const bool l_unit = p_l < 0;
+    const double s_res_ub =
+        pair.at_upper
+            ? (model_lp.col_lower_[col_s] <= -kHighsInf
+                   ? kHighsInf
+                   : pair.bound_val - model_lp.col_lower_[col_s])
+            : (model_lp.col_upper_[col_s] >= kHighsInf
+                   ? kHighsInf
+                   : model_lp.col_upper_[col_s] - pair.bound_val);
+    violated.push_back({p_s, p_l, s_val, l_val, s_res_ub,
+                        model_lp.col_upper_[col_l],
+                        pair.at_upper ? -1.0 : 1.0, s_val * l_val, col_s,
+                        false, col_l, pair.bound_val, s_unit, l_unit});
+  }
+  if (!row_pairs.empty() &&
+      (HighsInt)sol.row_value.size() == numRow) {
+    for (const auto& rpair : row_pairs) {
+      const HighsInt row = rpair.first, col_l = rpair.second;
+      if (row < 0 || row >= numRow || col_l < 0 || col_l >= numCol) continue;
+      // Residual from the pair's stored side/reference bound.  A row pinned
+      // active by branching has its activity forced to that bound, so res ~ 0
+      // and the pair drops out below -- the same verdict the old
+      // bound-structure reading gave by classifying it an equality.
+      const double act = sol.row_value[row];
+      const double s_sign = rpair.at_upper ? 1.0 : -1.0;
+      const double res = rpair.at_upper ? rpair.bound_val - act
+                                        : act - rpair.bound_val;
+      const double l_val = sol.col_value[col_l];
+      if (res <= feastol || l_val <= feastol) continue;
+      HighsInt p_s = row_to_basis_row_[row];
+      HighsInt p_l = col_to_basis_row_[col_l];
+      // A violated row pair's logical is basic (a nonbasic logical means
+      // the row is at a bound, i.e. residual 0), so only the dual side can
+      // be nonbasic here (at a positive committed upper bound).
+      if (p_s < 0) continue;
+      const bool l_unit = p_l < 0;
+      violated.push_back({p_s, p_l, res, l_val,
+                          rowResidualUpperBound(ctx, row, s_sign,
+                                                rpair.bound_val, false),
+                          model_lp.col_upper_[col_l], s_sign, res * l_val, row,
+                          true, col_l, rpair.bound_val, false, l_unit});
+    }
+  }
+}
+
 void HighsComplementarityCuts::separateLpSolution(
     HighsLpRelaxation& lpRelaxation, HighsLpAggregator& /*lpAggregator*/,
     HighsTransformedLp& /*transLp*/, HighsCutPool& cutpool) {
@@ -1629,54 +1831,8 @@ void HighsComplementarityCuts::separateLpSolution(
   // resetToGlobalDomain), else the model's static row bounds.
   const HighsDomain& gdom = mip.mipdata_->getDomain();
 #ifdef HIGHS_DEBUGSOL
-  // Does the NODE (its column bounds and its model-row bounds, i.e. every
-  // branching decision on the path) still contain the debug reference point?
-  // Only then is a node-derived cut excluding the reference a validity bug.
-  bool dbg_node_contains = false;
-  if (mip.mipdata_->debugSolution.debugSolActive) {
-    const auto& dsol = mip.mipdata_->debugSolution.debugSolution;
-    if ((HighsInt)dsol.size() >= numCol) {
-      dbg_node_contains = true;
-      for (HighsInt j = 0; j < numCol && dbg_node_contains; ++j)
-        dbg_node_contains = dsol[j] >= model_lp.col_lower_[j] - 1e-6 &&
-                            dsol[j] <= model_lp.col_upper_[j] + 1e-6;
-      const HighsInt nmr = mip.numRow();
-      for (HighsInt k = 0; k < nmr && dbg_node_contains; ++k) {
-        const auto& ARstart = mip.mipdata_->ARstart_;
-        if (k + 1 >= (HighsInt)ARstart.size()) break;
-        HighsCDouble a = 0.0;
-        for (HighsInt e = ARstart[k]; e < ARstart[k + 1]; ++e)
-          a += mip.mipdata_->ARvalue_[e] * dsol[mip.mipdata_->ARindex_[e]];
-        dbg_node_contains = double(a) >= model_lp.row_lower_[k] - 1e-6 &&
-                            double(a) <= model_lp.row_upper_[k] + 1e-6;
-      }
-    }
-    // The node still contains the reference point: then EVERY row currently in
-    // this node's LP -- model rows and every separator's cut rows alike -- must
-    // hold at it.  A violated cut row here is a validity bug no matter which
-    // separator produced it, so report it (once per row, per node).
-    if (dbg_node_contains && A.isColwise() &&
-        std::getenv("HBS_DBGSOL_LPSCAN")) {
-      std::vector<double> ract(numRow, 0.0);
-      for (HighsInt j = 0; j < numCol; ++j) {
-        const double v = dsol[j];
-        if (v == 0.0) continue;
-        for (HighsInt e = A.start_[j]; e < A.start_[j + 1]; ++e)
-          ract[A.index_[e]] += A.value_[e] * v;
-      }
-      for (HighsInt k = mip.numRow(); k < numRow; ++k) {
-        const double lo = model_lp.row_lower_[k], up = model_lp.row_upper_[k];
-        const double vio = std::max(lo - ract[k], ract[k] - up);
-        if (vio > 1e-6)
-          std::fprintf(stderr,
-                       "[dbgsol-lpscan] LP cut row %d (%s) violated by %.6g at "
-                       "the reference point (act=%.10g in [%g, %g])\n",
-                       (int)k,
-                       "cutpool", vio,
-                       ract[k], lo, up);
-      }
-    }
-  }
+  const bool dbg_node_contains =
+      debugNodeContainsReference(mip, model_lp, A, numCol, numRow);
 #endif
   const HighsInt numModelRow = mip.numRow();
   const std::vector<double>& growLower =
@@ -1695,130 +1851,12 @@ void HighsComplementarityCuts::separateLpSolution(
   ctx.dbg_node_contains = dbg_node_contains;
 #endif
 
-  // One-shot analytics (HIGHS_COMPL_ANALYTICS=1): how many pair sides carry
-  // finite upper bounds -- i.e. how much tilt-strengthening potential exists
-  // on the λ side and the s side -- and how large the λ bounds are.  Bounds
-  // are read from the LP at the first separation call (root bounds unless
-  // node cuts fire first).
-  static bool analytics_done = false;
-  if (!analytics_done && std::getenv("HIGHS_COMPL_ANALYTICS")) {
-    analytics_done = true;
-    auto stats = [](std::vector<double>& v) {
-      std::sort(v.begin(), v.end());
-      std::fprintf(stderr, "min %.3g / med %.3g / max %.3g", v.front(),
-                   v[v.size() / 2], v.back());
-    };
-    std::vector<double> lub;
-    HighsInt col_l_fin = 0, col_s_fin = 0;
-    for (const auto& pair : pairs) {
-      if (model_lp.col_upper_[pair.second] < kHighsInf) {
-        ++col_l_fin;
-        lub.push_back(model_lp.col_upper_[pair.second]);
-      }
-      // finite s-RESIDUAL bound: the far bound of the column relative to
-      // the pair's reference bound
-      const double far = pair.at_upper ? -model_lp.col_lower_[pair.first]
-                                       : model_lp.col_upper_[pair.first];
-      if (far < kHighsInf) ++col_s_fin;
-    }
-    HighsInt row_l_fin = 0, row_s_fin = 0;
-    for (const auto& rpair : row_pairs) {
-      const HighsInt row = rpair.first, col_l = rpair.second;
-      if (row < 0 || row >= numRow || col_l < 0 || col_l >= numCol) continue;
-      if (model_lp.col_upper_[col_l] < kHighsInf) {
-        ++row_l_fin;
-        lub.push_back(model_lp.col_upper_[col_l]);
-      }
-      const double s_sign = rpair.at_upper ? 1.0 : -1.0;
-      if (rowResidualUpperBound(ctx, row, s_sign, rpair.bound_val, false) <
-          kHighsInf)
-        ++row_s_fin;
-    }
-    std::fprintf(stderr,
-                 "[compl-analytics] col pairs %d: finite λ-ub %d, finite "
-                 "s-ub %d | row pairs %d: finite λ-ub %d, finite res-ub %d\n",
-                 (int)pairs.size(), (int)col_l_fin, (int)col_s_fin,
-                 (int)row_pairs.size(), (int)row_l_fin, (int)row_s_fin);
-    std::fprintf(stderr,
-                 "[compl-analytics] λ-side tilt potential: %d/%d pairs; "
-                 "s-side tilt potential: %d/%d pairs",
-                 (int)(col_l_fin + row_l_fin),
-                 (int)(pairs.size() + row_pairs.size()),
-                 (int)(col_s_fin + row_s_fin),
-                 (int)(pairs.size() + row_pairs.size()));
-    if (!lub.empty()) {
-      std::fprintf(stderr, "; finite λ-ub magnitudes: ");
-      stats(lub);
-    }
-    std::fprintf(stderr, "\n");
-  }
+  // One-shot HIGHS_COMPL_ANALYTICS report (see reportComplAnalytics).
+  reportComplAnalytics(ctx);
 
-  // Collect violated pairs sorted by product s * λ (largest first); see
-  // ViolatedPair (file scope) for the member semantics.
+  // Evaluate phase: the violated-pair list every later phase works from.
+  collectViolatedPairs(ctx);
   std::vector<ViolatedPair>& violated = ctx.violated;
-  violated.reserve(pairs.size() + row_pairs.size());
-  for (const auto& pair : pairs) {
-    const HighsInt col_s = pair.first, col_l = pair.second;
-    // s side measured as its RESIDUAL from the pair's reference bound; an
-    // upper-side pair's residual moves opposite to the column, which the
-    // existing >= -row s_sign machinery expresses (ys = s_sign * tableau).
-    // The residual's valid upper bound comes from the column's model
-    // bounds: bound_val - col_lower for upper side, col_upper - bound_val
-    // for lower side (col_upper for the historic bound_val == 0 pairs).
-    const double s_val = pair.at_upper
-                             ? pair.bound_val - sol.col_value[col_s]
-                             : sol.col_value[col_s] - pair.bound_val;
-    const double l_val = sol.col_value[col_l];
-    if (s_val <= feastol || l_val <= feastol) continue;
-    HighsInt p_s = col_to_basis_row_[col_s];
-    HighsInt p_l = col_to_basis_row_[col_l];
-    // A nonbasic side is handled with a synthetic unit tableau row (see
-    // ViolatedPair::s_unit_row); only a genuinely un-expressible side --
-    // there is none for structural columns -- would be skipped.
-    const bool s_unit = p_s < 0;
-    const bool l_unit = p_l < 0;
-    const double s_res_ub =
-        pair.at_upper
-            ? (model_lp.col_lower_[col_s] <= -kHighsInf
-                   ? kHighsInf
-                   : pair.bound_val - model_lp.col_lower_[col_s])
-            : (model_lp.col_upper_[col_s] >= kHighsInf
-                   ? kHighsInf
-                   : model_lp.col_upper_[col_s] - pair.bound_val);
-    violated.push_back({p_s, p_l, s_val, l_val, s_res_ub,
-                        model_lp.col_upper_[col_l],
-                        pair.at_upper ? -1.0 : 1.0, s_val * l_val, col_s,
-                        false, col_l, pair.bound_val, s_unit, l_unit});
-  }
-  if (!row_pairs.empty() &&
-      (HighsInt)sol.row_value.size() == numRow) {
-    for (const auto& rpair : row_pairs) {
-      const HighsInt row = rpair.first, col_l = rpair.second;
-      if (row < 0 || row >= numRow || col_l < 0 || col_l >= numCol) continue;
-      // Residual from the pair's stored side/reference bound.  A row pinned
-      // active by branching has its activity forced to that bound, so res ~ 0
-      // and the pair drops out below -- the same verdict the old
-      // bound-structure reading gave by classifying it an equality.
-      const double act = sol.row_value[row];
-      const double s_sign = rpair.at_upper ? 1.0 : -1.0;
-      const double res = rpair.at_upper ? rpair.bound_val - act
-                                        : act - rpair.bound_val;
-      const double l_val = sol.col_value[col_l];
-      if (res <= feastol || l_val <= feastol) continue;
-      HighsInt p_s = row_to_basis_row_[row];
-      HighsInt p_l = col_to_basis_row_[col_l];
-      // A violated row pair's logical is basic (a nonbasic logical means
-      // the row is at a bound, i.e. residual 0), so only the dual side can
-      // be nonbasic here (at a positive committed upper bound).
-      if (p_s < 0) continue;
-      const bool l_unit = p_l < 0;
-      violated.push_back({p_s, p_l, res, l_val,
-                          rowResidualUpperBound(ctx, row, s_sign,
-                                                rpair.bound_val, false),
-                          model_lp.col_upper_[col_l], s_sign, res * l_val, row,
-                          true, col_l, rpair.bound_val, false, l_unit});
-    }
-  }
 
   if (violated.empty()) return;
 

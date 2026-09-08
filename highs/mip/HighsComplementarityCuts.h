@@ -118,6 +118,12 @@ class HighsComplementarityCuts : public HighsSeparator {
                      bool is_bpc);
   void drainGlobalBuffer(bool pool, SepCtx& ctx);
   void decideGlobalizePhase(SepCtx& ctx);
+  // One-shot HIGHS_COMPL_ANALYTICS report on the tilt-strengthening potential
+  // of the registered pairs (no effect on the cuts produced).
+  void reportComplAnalytics(const SepCtx& ctx) const;
+  // Evaluate phase: fill ctx.violated from the column and row pairs whose
+  // two sides are both positive at the current LP solution.
+  void collectViolatedPairs(SepCtx& ctx);
   // The bound-product-cut emission pass over the violated-pair list.
   void emitBoundProductCuts(SepCtx& ctx);
   // Side-code / apex-shift tables for the shifted-apex globalization.
