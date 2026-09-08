@@ -279,7 +279,7 @@ In row-carried mode (sd_mode=3) presolve protects the carrier rows (rowComplMemb
 
 Measured 2026-07-15, xuLarge1000-1 lp-lp: the template mode's entire regression vs default (95 s / 95 nodes -> 141 s / 214 nodes with the separator OFF) is its presolve+restarts-off requirement; the cuts themselves cost ~6 s. Adding the cuts as ordinary original-space model rows keeps presolve/restarts fully on (rows are first-class citizens of presolve). This is the paper's cut-and-branch done in the bilevel layer. What the mode gives up is node-level re-derivation; the follow-up for that is the compositional seeded-cut transform through the postsolve stack (push an original-space cut row through the affine substitutions instead of seeded_cuts_'s conservative drop).
 
-## HBS_R_BOXBOUNDS motivation (from kkt_reformulation.hpp, r_box_bounds)
+## HBS_R_BOXBOUNDS motivation (HISTORICAL -- knob deleted 2026-09, box bounds are now unconditional)
 
 On normalClique60-90-1 the OBBT sweep is 6.56 s of a 7.21 s -R run while the tree itself takes 0.65 s -- the sweep, not the block, is what makes -R look expensive. The box bounds are only ever LOOSER than OBBT's (interval arithmetic cannot see the LL constraints, notably a leader cardinality budget), so every facet built from them stays valid; the open question the knob answers is whether they are as TIGHT, which shows up as the node count.
 

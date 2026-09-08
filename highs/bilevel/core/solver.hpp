@@ -115,13 +115,14 @@ namespace highs::bilevel
     private:
 
       // ------------------------------------------------------------------
-      // -R / lazy-SD precedence -- the SINGLE source of truth shared by
-      // solve()'s branch selection and print_config_banner's display (the
-      // two used to be hand-synced copies).  HBS_SD_EXACT outranks both,
-      // but its certificate is per-instance runtime state
-      // (problem_.sd_exact_mode(), decided after the banner prints), so it
-      // stays a Problem query at the use sites; everything an options/env
-      // read can decide lives here.
+      // SD-block precedence -- the SINGLE source of truth shared by solve()'s
+      // branch selection and print_config_banner's display (the two used to
+      // be hand-synced copies, and the banner lied about which branch ran:
+      // docs/solver_options.md).  Only one SD mechanism is left, so this is
+      // down to one field; HBS_SD_EXACT still outranks it, but its
+      // certificate is per-instance runtime state (problem_.sd_exact_mode(),
+      // decided after the banner prints), so it stays a Problem query at the
+      // use sites.
       // ------------------------------------------------------------------
       struct SdPrecedence
       {
@@ -233,16 +234,13 @@ namespace highs::bilevel
                        "them produced a wrong Infeasible verdict when tried.\n";
         else if (sd.vis_on)
           {
-            // HBS_R_BOXBOUNDS derives every corner from committed column
-            // bounds, so no bound LP is solved and the separation model
-            // (an HPR build + presolve) would be pure setup cost.
-            if (!Problem::r_box_bounds()) problem_.setup_separation_model();
+            // Every corner is derived from committed column bounds, so no
+            // bound LP is solved and no separation model is built.
             // COVERAGE GATE, before the template is installed: one link
             // without a facet makes the aggregated SD row vacuous for
             // EVERY link, so the whole block is then pure cost.
             // Corners are computed once here and reused by the template.
-            problem_.prepare_sd_corners(options.initial_lambda_bounds(),
-                                        options.threads());
+            problem_.prepare_sd_corners();
             const auto bad =
               problem_.first_uncovered_sd_link(options.initial_lambda_bounds());
             if (bad >= 0)
@@ -433,14 +431,11 @@ namespace highs::bilevel
                           : "on (if certified: binarize leader, drop complementarity)")
                 : "off");
         row("Initial VIs",
-            vis_on
-                ? (options.initial_lambda_bounds() ? "on (initial lambda bounds)"
-                   : Problem::r_box_bounds()
-                       ? (Problem::r_compl_oes() == 1
-                              ? "on (-R root aggregation, box bounds, + compl forms)"
-                              : "on (-R root aggregation, box bounds)")
-                       : "on (-R root aggregation, OBBT bound sweep)")
-                : "off");
+            !vis_on                          ? "off"
+            : options.initial_lambda_bounds() ? "on (initial lambda bounds)"
+            : Problem::r_compl_oes() == 1
+                ? "on (-R root aggregation, box bounds, + compl forms)"
+                : "on (-R root aggregation, box bounds)");
 
         std::cout << "Heuristics\n";
         row("PADM mode", padm);
@@ -513,37 +508,6 @@ namespace highs::bilevel
                           std::chrono::system_clock::now() - time_start_)
                           .count());
         };
-
-        // A bound LP over the primal HPR proved the HPR empty during the -R /
-        // McCormick construction.  The HPR relaxes the bilevel-feasible set,
-        // so an empty HPR means the bilevel instance itself is infeasible --
-        // report it directly instead of running a doomed B&B (which would
-        // reach the same verdict, only much later or not at all).
-        if (problem_.separation_infeasible())
-          {
-            status_     = StatusCode::INFEASIBLE;
-            incumbent_  = inf;
-            best_bound_ = inf;
-            // The normal solve summary is HiGHS's own "Solving report",
-            // printed inside run_mip -- which we deliberately skip here. Emit
-            // a minimal report in the SAME shape so downstream log parsing
-            // (and the user) see a clean "Status Infeasible", not a missing
-            // report that reads as a crash. Mirrors the fields HiGHS prints
-            // for an infeasible model (Status/Primal/Dual/Gap/Nodes).
-            char tbuf[64];
-            std::snprintf(tbuf, sizeof(tbuf), "%.2f", double(wall_now()));
-            std::cout << "\nHigh-point relaxation is empty during initial VI "
-                         "construction -> bilevel instance is infeasible.\n"
-                         "\nSolving report\n"
-                         "  Status            Infeasible\n"
-                         "  Primal bound      inf\n"
-                         "  Dual bound        inf\n"
-                         "  Gap               inf\n"
-                         "  Timing            " << tbuf << "\n"
-                         "                    " << tbuf << " (preparation)\n"
-                         "  Nodes             0\n";
-            return;
-          }
 
         // Whether run_mip will actually solve a MIP (complementarity pairs
         // OR integer columns -- the SD-exact path binarizes the leader while

@@ -11035,7 +11035,6 @@ HPresolve::Result HPresolve::detectParallelRowsAndCols(
           HPRESOLVE_CHECKED_CALL(fixColToUpper(postsolve_stack, col));
           break;
         case kMergeParallelCols:
-          if (options->presolve_no_duplicate_col_merge) break;
           // Template-aware veto: skip exactly the merges remapSdTemplate's
           // rescue paths (pair rewrite / link merge) cannot undo -- see
           // sdTemplateVetoesMerge.  Skipping a reduction is always sound.

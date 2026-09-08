@@ -126,8 +126,6 @@ namespace highs::bilevel
         // to the "instance load" preparation phase.
         const auto t0 = std::chrono::steady_clock::now();
         ::highs::bilevel::util::hgs_init(model_);
-        ::highs::bilevel::util::hgs_init(separation_model_);
-        ::highs::bilevel::util::hgs_init(sep_dual_model_);
         InstanceLoader loader(mps_filename, aux_filename);
         data_ = loader.get_instance_data();
         construction_time_ = std::chrono::duration<double>(
@@ -187,9 +185,8 @@ namespace highs::bilevel
         ll_presolve_.lambda_fbbt_commit(model_, data_, first_dual_var_idx_);
         // Closed-form lambda upper bounds for singleton leader-coupled rows
         // (lambda_bound_derivation.hpp -- no LPs, no fingerprint). Applied
-        // here, before setup_separation_model() mirrors the dual bounds and
-        // before any McCormick/OBBT/SD machinery reads them, so every consumer
-        // sees them. TIGHTEN ONLY: ll_presolve's dual zeroing and the FBBT
+        // here, before any McCormick/SD machinery reads them, so every
+        // consumer sees them. TIGHTEN ONLY: ll_presolve's dual zeroing and the FBBT
         // commit above may already be stronger on a given column.
         // HBS_LAMBDA_DERIVED=0 disables.
         derive_and_apply_lambda_bounds();
@@ -1592,233 +1589,6 @@ namespace highs::bilevel
                -::highs::bilevel::util::hgs_ub(model_, data_.ll_var_with_ub_idxs[p]));
       }
 
-      // Build one independent LP-relaxed HPR ("primal separation") model
-      // from data_, matching separation_model_'s setup exactly. Factored
-      // out of setup_separation_model() so first_oes_cix_plus_pass can build
-      // extra, fully independent copies for its worker threads: HiGHS's
-      // Highs::run() is not safe to call concurrently on a shared instance,
-      // and Highs has no defined copy semantics to clone an existing one.
-      void
-      build_separation_model_into(Highs& m)
-      {
-        ::highs::bilevel::util::hgs_param(m, util::SolverIntParam::PRESOLVE,
-                                 IntValue(0), false);
-        ::highs::bilevel::util::hgs_set_int_option(m, "simplex_strategy", 4);
-        ModelBuilder::hpr(m, data_);
-        // Relax integrality (else a bound "LP" is silently a full MIP solve
-        // on mixed-integer instances); LP-relaxation bounds remain valid --
-        // the relaxation contains every bilevel-feasible point.  One batched
-        // range call: the per-column setter is O(num_col) inside HiGHS.
-        // (profiling history: docs/separation_model_presolve.md)
-        ::highs::bilevel::util::hgs_vtype_range(
-            m, Index(0), data_.num_primal_vars - 1,
-            ::highs::bilevel::util::hgs_continuous());
-        ::highs::bilevel::util::hgs_update(m);
-      }
-
-      void
-      setup_separation_model()
-      {
-        if (sep_ready_) return;
-        sep_ready_ = true;
-        // The bound LPs (optimize_over) differ only in the objective, and
-        // every objective lives entirely in ONE block (Cix: primal HPR;
-        // lambda: dual).  Keep two separate models -- a combined model makes
-        // the simplex wander the objective-free block's degenerate subspace
-        // (measurement: docs/separation_model_presolve.md).  Recipe:
-        // presolve off + primal simplex, so hot starts survive objective
-        // flips.
-        build_separation_model_into(separation_model_);
-        ::highs::bilevel::util::hgs_param(sep_dual_model_, util::SolverIntParam::PRESOLVE,
-                               IntValue(0), false);
-        ::highs::bilevel::util::hgs_set_int_option(sep_dual_model_, "simplex_strategy", 4);
-        ModelBuilder::dual_lower_level(sep_dual_model_, data_, Index(0));
-
-        // Mirror the main model's tightened DUAL column bounds onto the
-        // dual-block separation model.  dual_lower_level builds sep_dual_model_
-        // with the ORIGINAL [0, inf] dual bounds, so without this the dual
-        // bound LPs (optimize_over on sep_dual_model_, and the SD/OBBT refiner)
-        // would solve over a LOOSER polytope than the KKT model itself -- every
-        // dual tightening derived for model_ would be invisible here.  The dual
-        // columns are built by the SAME dual_lower_level in the SAME order,
-        // sep_dual_model_ starting at 0 and model_ at first_dual_var_idx_, so
-        // sep_dual column k maps 1:1 to model_ column first_dual_var_idx_ + k.
-        // By the time setup_separation_model runs, model_ already carries, on
-        // exactly those columns:
-        //   * ll_presolve's dual-side zeroing (apply_dual_side: dead-row /
-        //     released-bound / fixed-var dual ubs set to 0),
-        //   * the committed lambda/mu-FBBT finite upper bounds
-        //     (lambda_fbbt_commit), and
-        //   * the Slater dual bounds (compute_slater_dual_bounds --apply,
-        //     which runs before setup_separation_model in the solver).
-        // Copying the bounds across imports all three at once.
-        {
-          const Index n_dual = data_.ll_num_primal_constraints +
-                               data_.ll_num_var_with_lb + data_.ll_num_var_with_ub;
-          for (Index k = 0; k < n_dual; ++k)
-            {
-              const Index src = first_dual_var_idx_ + k;
-              ::highs::bilevel::util::hgs_lb(
-                  sep_dual_model_, k, ::highs::bilevel::util::hgs_lb(model_, src));
-              ::highs::bilevel::util::hgs_ub(
-                  sep_dual_model_, k, ::highs::bilevel::util::hgs_ub(model_, src));
-            }
-          ::highs::bilevel::util::hgs_update(sep_dual_model_);
-        }
-
-        ensure_c_rows();
-
-        // Presolve-once (default ON on this branch; HBS_SEP_PRESOLVE=0
-        // disables): now that both models carry every bound tightening (primal
-        // bound pins baked into data_; dual zeroing / FBBT / Slater mirrored
-        // just above), presolve each ONCE and replace it by its reduced LP.
-        // optimize_over then solves the reduced model and remaps each
-        // directional objective through the model's affine map.
-        static const bool sep_presolve_on =
-          ::highs::bilevel::util::hbs_env_on("HBS_SEP_PRESOLVE", true);
-        if (sep_presolve_on)
-          {
-            presolve_sep_model(separation_model_, sep_primal_amap_,
-                               sep_primal_ps_active_);
-            presolve_sep_model(sep_dual_model_, sep_dual_amap_,
-                               sep_dual_ps_active_);
-          }
-      }
-
-      // Presolve `m` once and, on a genuine reduction, REPLACE its model by the
-      // reduced LP (cost zeroed + offset dropped -- optimize_over sets its own
-      // per-call objective) and build the affine map from every original column
-      // onto the reduced columns.  On anything other than a clean reduction
-      // (no reduction / infeasible / empty / timeout / map-build failure) leave
-      // `m` untouched and active=false, so optimize_over falls back to solving
-      // the original model.  presolve() does not itself replace m's model, so
-      // the fallback is always available until we passModel the reduced LP.
-      void
-      presolve_sep_model(Highs& m,
-                         presolve::HighsPostsolveStack::AffinePrimalMap& amap,
-                         bool& active)
-      {
-        active = false;
-        const HighsInt orig_ncol = HighsInt(m.getNumCol());
-        if (orig_ncol == 0) return;
-        // SOUNDNESS: presolve here must be OBJECTIVE-INDEPENDENT, since
-        // optimize_over re-solves the reduced model with a DIFFERENT
-        // directional objective every call; an objective-dependent reduction
-        // gives a wrong (too-tight) bound -> a McCormick cut that removes
-        // the true optimum.  Two complementary guards:
-        //  (1) Zero the objective (neutralizes cost-difference-keyed rules)
-        //      and switch off the objective-driven rules that can be.
-        //  (2) Disable the always-on rules that fire objective-dependently
-        //      even at zero cost -- EmptyCol and DominatedCol -- via
-        //      presolve_rule_off_allow_all.
-        // (full rationale + observed incident: docs/separation_model_presolve.md)
-        // HBS_SEP_DUPCOL_MERGE=1 restores the duplicate-column merge for A/B
-        // (parsed once, used by both the rule mask and the merge option below).
-        const bool dupcol_merge_on =
-          ::highs::bilevel::util::hbs_env_on("HBS_SEP_DUPCOL_MERGE", false);
-        {
-          RealVector zeros((std::size_t)orig_ncol, Real(0.0));
-          ::highs::bilevel::util::hgs_obj_coeffs(m, zeros);
-          m.changeObjectiveOffset(0.0);
-          HighsInt rule_off = (HighsInt(1) << kPresolveRuleForcingCol) |
-                              (HighsInt(1) << kPresolveRuleDualFixing) |
-                              (HighsInt(1) << kPresolveRuleColStuffing) |
-                              (HighsInt(1) << kPresolveRuleEmptyCol) |
-                              (HighsInt(1) << kPresolveRuleDominatedCol);
-          //  (3) ParallelRowsAndCols must be off ENTIRELY (not just the
-          //      duplicate-column merge): the rest of the rule produces a
-          //      reduced model whose affine map returns a plausible-looking
-          //      but WRONG value for a directional re-objective, yielding
-          //      invalid McCormick facets.  HBS_SEP_DUPCOL_MERGE=1 restores
-          //      the old behaviour for A/B.
-          //      (post-mortem + measurements: docs/separation_model_presolve.md)
-          if (!dupcol_merge_on)
-            rule_off |= (HighsInt(1) << kPresolveRuleParallelRowsAndCols);
-          m.setOptionValue("presolve_rule_off_allow_all", true);
-          m.setOptionValue("presolve_rule_off", rule_off);
-        }
-        // build_separation_model_into left presolve OFF (for the warm-resolve
-        // loop); turn it ON for this one-shot presolve, then ALWAYS back OFF
-        // (below) so the per-objective re-solves keep their warm basis -- both
-        // on the reduced model when we activate and on the original model when
-        // we bail (else the fallback would needlessly re-presolve every call).
-        ::highs::bilevel::util::hgs_param(m, util::SolverIntParam::PRESOLVE,
-                                          IntValue(1), false);
-        // Disable the duplicate-column MERGE for the separation models: a
-        // merged parallel column cannot recover its directional objective
-        // through the affine map, so facets get silently dropped and the
-        // tree diverges.  Merge off = bit-identical cuts to the un-presolved
-        // path.  HBS_SEP_DUPCOL_MERGE=1 restores the merge for A/B.
-        // (measurements: docs/separation_model_presolve.md)
-        m.setOptionValue("presolve_no_duplicate_col_merge", !dupcol_merge_on);
-        const HighsStatus pstat = m.presolve();
-        const HighsPresolveStatus pmodel = m.getModelPresolveStatus();
-        ::highs::bilevel::util::hgs_param(m, util::SolverIntParam::PRESOLVE,
-                                          IntValue(0), false);
-        if (pstat != HighsStatus::kOk ||
-            pmodel != HighsPresolveStatus::kReduced)
-          return;
-        // Map every original column; a directional objective supported only on
-        // non-poisoned columns can then be pushed onto the reduced model.  With
-        // the objective zeroed and the objective-dependent rules (incl. the
-        // always-on EmptyCol/DominatedCol) disabled above, every surviving
-        // fix-to-constant is feasibility-forced and hence valid for ANY
-        // objective, so the map is trustworthy as-is (no poisoning needed).
-        std::vector<HighsInt> cols(orig_ncol);
-        std::iota(cols.begin(), cols.end(), HighsInt(0));
-        if (!m.getPresolveAffinePrimalMap(cols, amap)) return;
-        HighsLp reduced = m.getPresolvedLp();   // copy before passModel
-        std::fill(reduced.col_cost_.begin(), reduced.col_cost_.end(), 0.0);
-        reduced.offset_ = 0.0;
-        reduced.bilevel_.pairs.clear();
-        reduced.bilevel_.row_pairs.clear();
-        reduced.integrality_.clear();
-        reduced.bilevel_.sd_template = HighsLp::HighsSdTemplate();
-        if (m.passModel(std::move(reduced)) != HighsStatus::kOk) return;
-        ::highs::bilevel::util::hgs_param(m, util::SolverIntParam::PRESOLVE,
-                                          IntValue(0), false);
-        ::highs::bilevel::util::hgs_set_int_option(m, "simplex_strategy", 4);
-        active = true;
-      }
-
-      // Push an original-space linear form `obj` through `amap` onto the
-      // reduced columns:  a'x_orig = (out)'z + out_const.  Returns false iff
-      // any support column is poisoned (non-affine recovery) -- the caller then
-      // takes the sound no_bound fallback rather than a wrong bound.
-      bool
-      remap_form(const SparseVector& obj,
-                 const presolve::HighsPostsolveStack::AffinePrimalMap& amap,
-                 SparseVector& out, Real& out_const) const
-      {
-        std::map<Index, Real> acc;
-        Real cst = Real(0.0);
-        for (Count p = 0; p < obj.num_nonzeros(); ++p)
-          {
-            const Index j = obj.index(p);
-            const Real  v = obj.value(p);
-            auto it = amap.expr.find(j);
-            if (it == amap.expr.end() || it->second.poisoned) return false;
-            cst += v * it->second.constant;
-            for (const auto& t : it->second.lin) acc[t.first] += v * t.second;
-          }
-        out = SparseVector();
-        for (const auto& t : acc)
-          if (t.second != Real(0.0)) out.add_entry(t.first, t.second);
-        out_const = cst;
-        return true;
-      }
-
-      // Affine map to hand optimize_over, or nullptr when the model still holds
-      // its original (un-presolved) LP -> optimize_over uses the objective as-is.
-      const presolve::HighsPostsolveStack::AffinePrimalMap* sep_primal_amap()
-      {
-        return sep_primal_ps_active_ ? &sep_primal_amap_ : nullptr;
-      }
-      const presolve::HighsPostsolveStack::AffinePrimalMap* sep_dual_amap()
-      {
-        return sep_dual_ps_active_ ? &sep_dual_amap_ : nullptr;
-      }
-
       // Root-aggregation mode (the ONLY -R semantics; the former static
       // z-block and the pre-presolve aggregate-and-drop mode are deleted):
       // install the mapped SD template as PURE BOOKKEEPING -- no z column,
@@ -1898,100 +1668,39 @@ namespace highs::bilevel
                   << (with_compl ? "on" : "off") << "\n";
       }
 
-      // First pass of prepare_sd_corners: max(C_i x) over the UL-feasible
-      // polytope, one independent LP per lower-level row.  Each row's bound
-      // is independent, so this parallelizes cleanly: split [0, n_ll) into
-      // `threads` chunks, each on its OWN separation-model copy
-      // (Highs::run() is not safe to call concurrently on a shared instance;
-      // Highs has no defined copy semantics, hence fresh independent builds).
-      // (bottleneck profile: docs/separation_model_presolve.md)
+      // First pass of prepare_sd_corners: max(C_i x) as an INTERVAL bound
+      // over the model's committed column box.  Zero LPs.
+      //
+      // This used to be an OBBT sweep -- one bound LP per lower-level row
+      // over a dedicated presolved HPR separation model, thread-chunked.
+      // HBS_R_BOXBOUNDS=1 replaced it with the box reading in 2026-08 and
+      // became the default; the sweep lost on every axis measured (nodes,
+      // tree time with setup excluded, wall time, completion rate --
+      // hard-killed on 140/434 vs 9) and on SOUNDNESS, proving an invalid
+      // optimum on general30-30-30-20-20-9.  The sweep and its separation
+      // models are deleted (2026-09), so the box reading is unconditional.
+      // (measurements: docs/sd_lazy_modes.md; the box bounds are only ever
+      // LOOSER than OBBT's, so every facet built from them stays valid)
       void
-      first_oes_cix_plus_pass(Index n_ll, Count threads)
+      first_oes_cix_plus_pass(Index n_ll)
       {
-        // Already filled by prepare_sd_corners (the coverage gate): reusing it
-        // is what keeps the gate from doubling the OBBT bound LPs.
+        // Already filled by prepare_sd_corners (the coverage gate): reusing
+        // it is what keeps the gate from doubling the work.
         if (sd_corners_ready_) return;
-        if (r_box_bounds())
+        for (Index p = 0; p < n_ll; ++p)
           {
-            for (Index p = 0; p < n_ll; ++p)
-              {
-                const SparseVector& C_i = C_rows_for_primal_var_idxs_[p];
-                if (C_i.num_nonzeros() == 0) continue;
-                Real lo = Real(0.0), hi = Real(0.0);
-                cix_box_bounds(C_i, lo, hi);
-                vi_cix_plus_[p] = hi;
-              }
-            return;
+            const SparseVector& C_i = C_rows_for_primal_var_idxs_[p];
+            if (C_i.num_nonzeros() == 0) continue;
+            Real lo = Real(0.0), hi = Real(0.0);
+            cix_box_bounds(C_i, lo, hi);
+            vi_cix_plus_[p] = hi;
           }
-        const Count nthreads =
-          std::max(Count(1), std::min(threads, Count(std::max(Index(1), n_ll))));
-        // Shared, read-only after setup: the affine map for the (possibly
-        // presolved) primal HPR.  Every worker's model is the SAME reduced LP,
-        // so they all remap through this one map.
-        const presolve::HighsPostsolveStack::AffinePrimalMap* pamap =
-          sep_primal_amap();
-        auto run_chunk = [&](Highs& model, Index lo, Index hi)
-          {
-            for (Index p = lo; p < hi; ++p)
-              {
-                const SparseVector& C_i = C_rows_for_primal_var_idxs_[p];
-                if (C_i.num_nonzeros() != 0)
-                  vi_cix_plus_[p] = optimize_over(model, C_i,
-                                                    ::highs::bilevel::util::hgs_maximize(),
-                                                    /*primal_hpr=*/true, pamap);
-              }
-          };
-        if (nthreads <= 1)
-          {
-            run_chunk(separation_model_, 0, n_ll);
-            return;
-          }
-        // One independent HPR-model copy per extra worker (main thread reuses
-        // separation_model_ for the last chunk).  When presolve is active,
-        // separation_model_ already holds the REDUCED LP -- copy that (not a
-        // fresh original build) so the workers solve the same reduced model the
-        // shared map was built against.
-        std::deque<Highs> workers(nthreads - 1);
-        for (Highs& w : workers)
-          {
-            ::highs::bilevel::util::hgs_init(w);
-            if (sep_primal_ps_active_)
-              {
-                w.passModel(separation_model_.getLp());
-                ::highs::bilevel::util::hgs_param(w, util::SolverIntParam::PRESOLVE,
-                                                  IntValue(0), false);
-                ::highs::bilevel::util::hgs_set_int_option(w, "simplex_strategy", 4);
-              }
-            else
-              build_separation_model_into(w);
-          }
-        const Index chunk = (n_ll + nthreads - 1) / nthreads;
-        std::vector<std::thread> pool;
-        pool.reserve(nthreads - 1);
-        for (Count t = 0; t < nthreads - 1; ++t)
-          {
-            const Index lo = Index(t) * chunk;
-            const Index hi = std::min(n_ll, lo + chunk);
-            if (lo < hi) pool.emplace_back(run_chunk, std::ref(workers[t]), lo, hi);
-          }
-        const Index lo = Index(nthreads - 1) * chunk;
-        run_chunk(separation_model_, lo, n_ll);
-        for (std::thread& th : pool) th.join();
-        // The workers die with this deque; their obj_prev_nz_idx_ entries are
-        // keyed by address and MUST go with them, or a later Highs allocated
-        // at a reused address would be treated as already-reset (first_touch
-        // false) and solve with the HPR's baked-in leader objective on top.
-        {
-          std::lock_guard<std::mutex> lock(obj_prev_nz_idx_mutex_);
-          for (Highs& w : workers) obj_prev_nz_idx_.erase(&w);
-        }
       }
 
       // Row-wise cache of the coupling matrix C, keyed by lower-level row.
-      // Lives here rather than inside setup_separation_model() because it is
-      // plain model data, not separation state: HBS_R_BOXBOUNDS builds the
-      // overestimators without ever constructing a separation model, and the
-      // first version of that path core-dumped on an empty cache.
+      // Plain model data, not separation state: the overestimators are built
+      // from committed column bounds without any separation model at all,
+      // and the first version of that path core-dumped on an empty cache.
       // Idempotent -- adding the entries twice would double every coefficient.
       void
       ensure_c_rows()
@@ -2006,20 +1715,6 @@ namespace highs::bilevel
             Index ll_pos = row - data_.ul_num_primal_constraints;
             C_rows_for_primal_var_idxs_[ll_pos].add_entry(col, val);
           }
-      }
-
-      // HBS_R_BOXBOUNDS=1: build the -R overestimator block from the column
-      // bounds already committed to model_ instead of from the OBBT bound
-      // LPs -- zero LPs at install.  SOUND: the box bounds are only ever
-      // LOOSER than OBBT's, so every facet built from them stays valid.
-      // (motivation + measurements: docs/sd_lazy_modes.md)
-      static bool
-      r_box_bounds()
-      {
-        // DEFAULT ON; =0 restores the OBBT sweep
-        static const bool v =
-          ::highs::bilevel::util::hbs_env_on("HBS_R_BOXBOUNDS", true);
-        return v;
       }
 
       // Interval bounds of C_i x over the model's column box, saturating so
@@ -2086,7 +1781,7 @@ namespace highs::bilevel
       // built from and the builders do not repeat the work (which under OBBT
       // means repeating the bound LPs).
       void
-      prepare_sd_corners(bool initial_lambda_bounds, Count threads)
+      prepare_sd_corners()
       {
         ensure_c_rows();
         const Real inf = ::highs::bilevel::util::hgs_infinity();
@@ -2096,7 +1791,7 @@ namespace highs::bilevel
         vi_lam_hi_.assign(n_ll, inf);
         vi_cix_minus_.assign(n_ll, Real(0.0));
 
-        first_oes_cix_plus_pass(n_ll, threads);          // -> vi_cix_plus_
+        first_oes_cix_plus_pass(n_ll);                   // -> vi_cix_plus_
 
         for (Index p = 0; p < n_ll; ++p)
           {
@@ -2104,52 +1799,27 @@ namespace highs::bilevel
             if (C_i.num_nonzeros() == 0) continue;
             const Index dual_idx = data_.num_primal_vars + p;
 
-            if (!initial_lambda_bounds)
-              {
-                SparseVector lv;
-                lv.add_entry(Index(p), Real(1.0));
-                vi_lam_lo_[p] =
-                  r_box_bounds()
-                    ? Real(::highs::bilevel::util::hgs_lb(model_, dual_idx))
-                    : optimize_over(sep_dual_model_, lv,
-                                    ::highs::bilevel::util::hgs_minimize(),
-                                    /*primal_hpr=*/false, sep_dual_amap());
-              }
-            else
-              // -I (initial_lambda_bounds): the lambda bounds are already
-              // committed as COLUMN bounds, so read them from there.  Leaving
-              // the vi_lam_lo_ vector at its 0 default instead asserts
-              // lambda_p >= 0 for EVERY link, and intersectBox() in
-              // HighsSdRootAggregate takes max(live_lo, stored_lo) -- so that
-              // 0 OVERRIDES a genuinely free dual's -inf.  A link is built
-              // from a nonempty C row, which an original '=' LL row (free
-              // dual) can perfectly well have, and OE1 plus the C1 family are
-              // invalid wherever that lambda_p goes negative.
-              vi_lam_lo_[p] =
-                Real(::highs::bilevel::util::hgs_lb(model_, dual_idx));
+            // Read the lambda corners from the COLUMN bounds committed to
+            // model_.  (Under -I / initial_lambda_bounds the bounds are
+            // already committed there too, so both cases read the same
+            // place -- they only diverged while the OBBT bound sweep
+            // existed.)  Reading is not optional: leaving the vi_lam_lo_
+            // vector at its 0 default instead asserts lambda_p >= 0 for
+            // EVERY link, and intersectBox() in HighsSdRootAggregate takes
+            // max(live_lo, stored_lo) -- so that 0 OVERRIDES a genuinely
+            // free dual's -inf.  A link is built from a nonempty C row,
+            // which an original '=' LL row (free dual) can perfectly well
+            // have, and OE1 plus the C1 family are invalid wherever that
+            // lambda_p goes negative.
+            vi_lam_lo_[p] = Real(::highs::bilevel::util::hgs_lb(model_, dual_idx));
 
-            SparseVector lv2;
-            lv2.add_entry(Index(p), Real(1.0));
             Real lami_plus = derived_lambda_ub(p);
             if (lami_plus < Real(0))
-              lami_plus =
-                r_box_bounds()
-                  ? Real(::highs::bilevel::util::hgs_ub(model_, dual_idx))
-                  : optimize_over(sep_dual_model_, lv2,
-                                  ::highs::bilevel::util::hgs_maximize(),
-                                  /*primal_hpr=*/false, sep_dual_amap());
+              lami_plus = Real(::highs::bilevel::util::hgs_ub(model_, dual_idx));
             vi_lam_hi_[p] = lami_plus;
 
-            if (r_box_bounds())
-              {
-                Real hi = Real(0.0);
-                cix_box_bounds(C_i, vi_cix_minus_[p], hi);
-              }
-            else
-              vi_cix_minus_[p] =
-                optimize_over(separation_model_, C_i,
-                              ::highs::bilevel::util::hgs_minimize(),
-                              /*primal_hpr=*/true, sep_primal_amap());
+            Real cix_hi = Real(0.0);
+            cix_box_bounds(C_i, vi_cix_minus_[p], cix_hi);
           }
         sd_corners_ready_ = true;
       }
@@ -2173,19 +1843,11 @@ namespace highs::bilevel
       {
         ::highs::bilevel::util::hgs_param(model_, util::SolverIntParam::NUM_THREADS, IntValue(threads), false);
         ::highs::bilevel::util::hgs_param(model_, util::SolverIntParam::OUTPUT_FLAG, IntValue(output ? 1 : 0), false);
-        // Also configure the separation model so the global HiGHS thread scheduler
-        // is initialized with the correct thread count before any separation solves.
-        ::highs::bilevel::util::hgs_param(separation_model_, util::SolverIntParam::NUM_THREADS, IntValue(threads), false);
-        ::highs::bilevel::util::hgs_param(sep_dual_model_, util::SolverIntParam::NUM_THREADS, IntValue(threads), false);
       }
 
       // Accessors
       const InstanceData& instance_data()  const { return data_; }
       RelaxationMode        relaxation_mode() const { return relaxation_mode_; }
-      // True once a primal-HPR bound LP proved the HPR empty during the -R /
-      // McCormick construction -> the bilevel instance is infeasible.
-      bool separation_infeasible() const { return separation_infeasible_.load(); }
-
       // True iff the KKT model still carries complementarity structure (column
       // or row pairs).  When ll_presolve fully resolves the lower level, ALL
       // pairs are removed and HiGHS solves model_ as a plain LP -- which emits
@@ -2951,190 +2613,6 @@ namespace highs::bilevel
             model_, start, end - 1, ::highs::bilevel::util::hgs_continuous());
       }
 
-      Real optimize_over(Highs& model, const SparseVector& obj,
-                           IntValue sense, bool primal_hpr = false,
-                           const presolve::HighsPostsolveStack::AffinePrimalMap*
-                               amap = nullptr)
-      {
-        // Timing diagnostic (HBS_VI_TIMING=1): per-LP wall time of the
-        // overestimator bound solves, printed at exit via vi_lp_*_ below.
-        static const bool vi_timing =
-          ::highs::bilevel::util::hbs_env_on("HBS_VI_TIMING", false);
-        const auto t0 = vi_timing ? std::chrono::steady_clock::now()
-                                  : std::chrono::steady_clock::time_point{};
-        // Sense-correct "no bound available" sentinel (see the long note at
-        // the status branches below); computed up front so the presolve
-        // poisoned-column fallback and the error/inconclusive branches can all
-        // return it.
-        const Real no_bound = sense == ::highs::bilevel::util::hgs_minimize()
-                                  ? -::highs::bilevel::util::hgs_infinity()
-                                  : ::highs::bilevel::util::hgs_infinity();
-        // Presolve-once path: `model` holds the REDUCED LP, so the original-
-        // space objective must be pushed onto the reduced columns via the
-        // affine map (a'x_orig = eff_obj'z + obj_const).  A poisoned support
-        // column has no affine image -> take the sound no_bound fallback
-        // rather than a wrong bound.  obj_const is added back to the reduced
-        // optimum at the OPTIMAL return.
-        Real obj_const = Real(0.0);
-        SparseVector remapped;
-        const SparseVector* eff_obj = &obj;
-        if (amap)
-          {
-            if (!remap_form(obj, *amap, remapped, obj_const)) return no_bound;
-            eff_obj = &remapped;
-          }
-        // Sparse objective swap (called up to tens of thousands of times
-        // against the same persistent models): only touch the columns that
-        // actually change -- zero what the PREVIOUS call left nonzero, then
-        // set the new obj's entries.  CONTRACT: pay one full O(num_col)
-        // reset on the FIRST call per model, because ModelBuilder::hpr()
-        // bakes in the original UL objective, invisible to the prev-call
-        // diff -- without the reset it leaks into every bound.
-        // Thread-safety: callers use one Highs model per thread; the lock
-        // guards only the obj_prev_nz_idx_ bookkeeping, never the solve.
-        // (perf history: docs/misc.md)
-        bool first_touch;
-        IndexVector prev_idx_snapshot;
-        {
-          std::lock_guard<std::mutex> lock(obj_prev_nz_idx_mutex_);
-          auto [cache_it, inserted] = obj_prev_nz_idx_.try_emplace(&model);
-          first_touch = inserted;
-          prev_idx_snapshot = cache_it->second;
-        }
-        if (first_touch)
-          {
-            RealVector zeros(::highs::bilevel::util::hgs_num_vars(model), Real(0.0));
-            ::highs::bilevel::util::hgs_obj_coeffs(model, zeros);
-          }
-        const IndexVector& prev_idx = prev_idx_snapshot;
-        std::unordered_set<Index> new_idx_set;
-        new_idx_set.reserve(eff_obj->num_nonzeros());
-        for (Count p = 0; p < eff_obj->num_nonzeros(); ++p)
-          new_idx_set.insert(eff_obj->index(p));
-
-        IndexVector set_idx;
-        RealVector set_val;
-        set_idx.reserve(prev_idx.size() + eff_obj->num_nonzeros());
-        set_val.reserve(prev_idx.size() + eff_obj->num_nonzeros());
-        for (Index c : prev_idx)
-          if (!new_idx_set.count(c))
-            {
-              set_idx.push_back(c);
-              set_val.push_back(Real(0.0));
-            }
-        for (Count p = 0; p < eff_obj->num_nonzeros(); ++p)
-          {
-            set_idx.push_back(eff_obj->index(p));
-            set_val.push_back(eff_obj->value(p));
-          }
-        ::highs::bilevel::util::hgs_obj_coeffs_sparse(model, set_idx, set_val);
-        {
-          std::lock_guard<std::mutex> lock(obj_prev_nz_idx_mutex_);
-          obj_prev_nz_idx_[&model].assign(new_idx_set.begin(), new_idx_set.end());
-        }
-
-        ::highs::bilevel::util::hgs_model_sense(model, sense);
-        // Call model.run() directly rather than the throwing hgs_optimize()
-        // helper: a cold start can numerically break down before HiGHS
-        // reaches any model status (kError) -- exactly as untrustworthy as
-        // a SUBOPTIMAL status below, so it gets the same safe no_bound
-        // fallback instead of crashing the whole solve.  (incident: docs/misc.md)
-        const HighsStatus run_status = model.run();
-        if (vi_timing)
-          {
-            // first_oes_cix_plus_pass's worker threads all reach this concurrently;
-            // vi_lp_count_/vi_lp_time_ are plain (non-atomic) members, so
-            // without a lock this races -- both the counters and the
-            // interleaved stderr lines were observed corrupted under -j>1.
-            const double dt = std::chrono::duration<double>(
-                std::chrono::steady_clock::now() - t0).count();
-            std::lock_guard<std::mutex> lock(vi_timing_mutex_);
-            ++vi_lp_count_;
-            vi_lp_time_ += dt;
-            std::cerr << "[vi-timing] LP " << vi_lp_count_ << ": " << dt
-                      << "s (total " << vi_lp_time_ << "s)\n";
-          }
-        if (run_status == HighsStatus::kError)
-          {
-            std::cerr << "[warn] Separation LP errored during solve, "
-                         "skipping tightening for this term\n";
-            return no_bound;
-          }
-        MIPSolverExitCode st = ::highs::bilevel::util::hgs_status(model);
-        if (st == MIPSolverExitCode::OPTIMAL)
-          {
-            // Reduced-model optimum is over eff_obj = the affine image of obj;
-            // add back the composed constant to recover max/min of obj itself.
-            // obj_const is 0 on the non-presolve path (amap == nullptr).
-            const Real v = ::highs::bilevel::util::hgs_obj_val(model) + obj_const;
-            // An LP optimum is only accurate to the simplex tolerance, but the
-            // callers publish this value as a RIGOROUS bound: it becomes
-            // link_expr_ub / link_u_ub / vi_cix_plus_, which HighsSdRootAggregate
-            // turns into McCormick facets and appends to the model.  A maximize
-            // that undershoots the true max by even 1e-10 makes OE1 invalid
-            // above that point.  This is the same argument the SUBOPTIMAL branch
-            // below already makes for a NON-optimal status -- the tolerance does
-            // not vanish just because HiGHS reports kOptimal.  Round outward
-            // with the refiner's shared margin (HBS_SD_MARGIN) so every
-            // consumer sees a sound bound, exactly as SdExprBoundRefiner does
-            // at its own five bound sites.
-            return sense == ::highs::bilevel::util::hgs_minimize()
-                       ? SdExprBoundRefiner::sdLb(v)
-                       : SdExprBoundRefiner::sdUb(v);
-          }
-        if (st == MIPSolverExitCode::UNBOUNDED
-            || st == MIPSolverExitCode::INFEASIBLE_OR_UNBOUNDED)
-          return no_bound;
-        // Definitively INFEASIBLE bound LP.  On the PRIMAL HPR this is a
-        // legitimate result: the HPR is a relaxation of the bilevel-feasible
-        // set, so an empty HPR proves the bilevel instance is infeasible --
-        // flag it and unwind via no_bound (the solver reports Infeasible
-        // before the B&B).  On the DUAL block an empty region means primal
-        // unbounded, NOT bilevel-infeasible: never set the flag there, fall
-        // through to the inconclusive no_bound below.
-        if (st == MIPSolverExitCode::INFEASIBLE && primal_hpr)
-          {
-            separation_infeasible_.store(true);
-            return no_bound;
-          }
-        // Inconclusive but not structurally wrong: the LP solver attempted a
-        // solve and stopped short of a certified optimum (numerical trouble,
-        // an internal resource limit, etc.) rather than reporting a hard
-        // problem with the model itself. Trusting hgs_obj_val(model) here
-        // would risk an UNSOUND bound (a suboptimal maximize can undershoot
-        // the true max, so using it as cix_ub could cut off the true
-        // optimum) -- fall back to the always-safe no_bound instead of
-        // crashing the whole solve over one unresolved separation LP.
-        if (st == MIPSolverExitCode::SUBOPTIMAL
-            || st == MIPSolverExitCode::NUMERIC
-            || st == MIPSolverExitCode::ITERATION_LIMIT
-            || st == MIPSolverExitCode::TIME_LIMIT
-            || st == MIPSolverExitCode::INTERRUPTED
-            || st == MIPSolverExitCode::SOLUTION_LIMIT
-            || st == MIPSolverExitCode::NODE_LIMIT
-            || st == MIPSolverExitCode::CUTOFF
-            || st == MIPSolverExitCode::USER_OBJ_LIMIT
-            // Dual-block INFEASIBLE reaches here (primal-HPR INFEASIBLE was
-            // handled above): an empty dual region is not a bilevel-
-            // infeasibility proof, so treat it as just-can't-bound.
-            || st == MIPSolverExitCode::INFEASIBLE)
-          {
-            std::cerr << "[warn] Separation LP inconclusive (status "
-                      << IntValue(st) << "), skipping tightening for this term\n";
-            return no_bound;
-          }
-        // Anything else (LOADED / INPROGRESS / OUT_OF_MEMORY) is a genuine
-        // structural problem, not just an unresolved bound.  Throw rather
-        // than exit(1): destructors must run (the refiner retires itself in
-        // its destructor) and callers/harnesses get a status.
-        throw ::highs::bilevel::util::DefaultException(
-          "KKT_REFORMULATION::optimize_over",
-          "Separation LP exited with status " + std::to_string(IntValue(st)));
-      }
-
-      Count vi_lp_count_ = 0;
-      double vi_lp_time_ = 0.0;
-      std::mutex vi_timing_mutex_; // guards the two counters above
 
       // ---------------------------------------------------------------------
       // PADM root heuristic internals
@@ -3198,41 +2676,12 @@ namespace highs::bilevel
       { KktHeuristics<Self>(*this).heuristics_callback(data_out, data_in); }
 
       Highs model_;
-      Highs separation_model_;   // primal (HPR) block: Cix bounds
-      Highs sep_dual_model_;     // dual-feasibility block: λ bounds
       // Wall time of the constructor (instance parsing); charged to the
       // "instance load" preparation phase by the solver's timing report.
       double construction_time_ = 0.0;
-      // Set true when a bound LP over the PRIMAL HPR (separation_model_ or a
-      // worker copy of it) comes back INFEASIBLE.  The HPR is a relaxation of
-      // the bilevel-feasible set, so an empty HPR proves the bilevel instance
-      // itself is infeasible (see optimize_over).  Atomic because
-      // first_oes_cix_plus_pass's worker threads may set it concurrently; only
-      // ever transitions false->true, read by the solver after the -R build.
-      std::atomic<bool> separation_infeasible_{false};
-      // Per-model record of which columns optimize_over last set a nonzero
-      // cost on, so the next call only has to touch the (small) symmetric
-      // difference instead of resetting a dense num_col-sized cost vector.
-      // Guarded by a mutex since first_oes_cix_plus_pass's worker threads each
-      // call optimize_over concurrently (on their own, distinct model).
-      std::unordered_map<Highs*, IndexVector> obj_prev_nz_idx_;
-      std::mutex obj_prev_nz_idx_mutex_;
-      // Presolve-once for the separation models (HBS_SEP_PRESOLVE, default
-      // ON on this branch; =0 disables).  After all bound tightenings are
-      // applied, each sep model is
-      // presolved ONCE and REPLACED by its reduced LP; the affine map below
-      // pushes each original-space directional objective (Cix / lambda) onto
-      // the reduced columns via buildAffinePrimalMap (a'x_orig = composed'z +
-      // const), poisoned columns -> sound no_bound fallback.  The maps are
-      // built once at setup and read-only thereafter, so the parallel
-      // first_oes worker copies can share them.
-      bool sep_primal_ps_active_ = false;  // separation_model_ holds reduced LP
-      bool sep_dual_ps_active_   = false;  // sep_dual_model_  holds reduced LP
-      presolve::HighsPostsolveStack::AffinePrimalMap sep_primal_amap_;
-      presolve::HighsPostsolveStack::AffinePrimalMap sep_dual_amap_;
-      bool sep_ready_ = false;             // separation models built
-      // Per-LL-row bound data retained by the OE builders (for the
-      // projected z-free SD cut): Cix+/-, lambda-/+ (infinity = absent).
+      // Per-LL-row corner data for the -R root-aggregation template, read
+      // from model_'s committed column box: Cix+/-, lambda-/+ (infinity =
+      // absent).
       RealVector vi_cix_plus_, vi_cix_minus_, vi_lam_lo_, vi_lam_hi_;
       InstanceData   data_;
       // Lower-level presolve (spec C1 + C3): runs at the top of

@@ -325,7 +325,7 @@ namespace highs::bilevel
     // model, when given a set (as opposed to an interval or mask). Used to
     // re-point a re-solved LP's objective at a new sparse row/column vector
     // without resetting -- and re-validating -- every other column's cost
-    // on every call (see optimize_over in kkt_reformulation.hpp).
+    // on every call (the pattern the deleted optimize_over used).
     inline void hgs_obj_coeffs_sparse(Highs& m, const std::vector<int>& idx,
                                       const std::vector<double>& val)
     {

@@ -452,7 +452,6 @@ struct HighsOptionsStruct {
   HighsInt presolve_rule_test;
   bool presolve_rule_logging;
   bool presolve_remove_slacks;
-  bool presolve_no_duplicate_col_merge;
   bool simplex_freeze_random_vectors;
   bool no_unnecessary_rebuild_refactor;
   double rebuild_refactor_solution_error_tolerance;
@@ -632,7 +631,6 @@ struct HighsOptionsStruct {
         presolve_rule_test(0),
         presolve_rule_logging(false),
         presolve_remove_slacks(false),
-        presolve_no_duplicate_col_merge(false),
         simplex_freeze_random_vectors(false),
         no_unnecessary_rebuild_refactor(false),
         rebuild_refactor_solution_error_tolerance(0.0),
@@ -1738,10 +1736,6 @@ class HighsOptions : public HighsOptionsStruct {
     record_bool = new OptionRecordBool("presolve_remove_slacks",
                                        "Remove slacks after presolve", advanced,
                                        &presolve_remove_slacks, false);
-    records.push_back(record_bool);
-    record_bool = new OptionRecordBool("presolve_no_duplicate_col_merge",
-                                       "Skip duplicate-column merge in presolve",
-                                       advanced, &presolve_no_duplicate_col_merge, false);
     records.push_back(record_bool);
 
     record_bool = new OptionRecordBool(
