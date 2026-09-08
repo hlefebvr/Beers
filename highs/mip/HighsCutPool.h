@@ -73,13 +73,25 @@ class HighsCutPool {
   double minDensityLim;
 
   std::vector<uint8_t> retracted_;  // see retractCut
-  std::vector<uint8_t> protected_;  // see setProtected
   // Per-slot occupancy generation, bumped whenever addCut (re)assigns the
   // slot.  Lets a holder of a pool index (e.g. the provisional-SD verdict)
   // tell whether the slot still holds ITS cut after aging reused the slot;
   // matching on rhs alone mis-fires on coincidentally equal rhs (0.0 is
   // common).
   std::vector<uint32_t> slot_generation_;
+  // Diagnostic family tag (0 = unclassified, 1 = bound-product cut), set by
+  // the separator right after a successful addCut.  Read only by the two
+  // counters below, so a stale tag can never change a solve; like the
+  // retraction/protection marks it is slot-local and addCut clears it when
+  // the matrix reuses a freed slot.  Together the counters answer "how many
+  // bound-product cuts did the pool accept, and how many survived aging".
+  std::vector<uint8_t> family_;
+  int64_t bpc_pool_added_ = 0;
+  int64_t bpc_pool_deleted_ = 0;
+  void noteCutDeleted(HighsInt cut) {
+    if (cut >= 0 && cut < (HighsInt)family_.size() && family_[cut] == 1)
+      ++bpc_pool_deleted_;
+  }
   void deleteCutNow(HighsInt cut);  // shared by aging-out and retraction
 
   HighsInt agelim_;
@@ -161,23 +173,16 @@ class HighsCutPool {
            retracted_[cut] != 0;
   }
 
-  // Bound-carrying cuts exempt from every aging path (LP performAging /
-  // removeObsoleteRows, pool performAging, separate's slack aging), and
-  // force-selected by separate() when violated -- bypassing the
-  // per-nonzero efficacy score and the parallelism filter that would
-  // otherwise permanently keep a dense cut out of the LP (the root SD
-  // aggregate, HighsSdRootAggregate, is exactly that shape).  The mark is
-  // slot-local: addCut clears it when the matrix reuses a freed slot.
-  void setProtected(HighsInt cut) {
+  // Diagnostic only (see family_): tag a just-added cut as a bound-product
+  // cut so the solving report can say how many of them survived aging.
+  void setCutFamilyBpc(HighsInt cut) {
     if (cut < 0) return;
-    if (cut >= (HighsInt)protected_.size()) protected_.resize(cut + 1, 0);
-    protected_[cut] = 1;
+    if (cut >= (HighsInt)family_.size()) family_.resize(cut + 1, 0);
+    family_[cut] = 1;
+    ++bpc_pool_added_;
   }
-
-  bool isProtected(HighsInt cut) const {
-    return cut >= 0 && cut < (HighsInt)protected_.size() &&
-           protected_[cut] != 0;
-  }
+  int64_t getBpcPoolAdded() const { return bpc_pool_added_; }
+  int64_t getBpcPoolDeleted() const { return bpc_pool_deleted_; }
 
   void addPropagationDomain(HighsDomain::CutpoolPropagation* domain) {
     propagationDomains.push_back(domain);

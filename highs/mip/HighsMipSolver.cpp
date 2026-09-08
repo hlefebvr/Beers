@@ -155,21 +155,6 @@ void HighsMipSolver::reportRunBanner() {
             << ev("HIGHS_COMPL_PROBE_BACKGROUND", "auto")
             << " padm-portfolio=" << ev("HBS_PADM_PORTFOLIO", "auto")
             << " presolve=" << ev("HBS_PRESOLVE", "on") << "\n";
-  if (!orig_model_->bilevel_.sd_template.links.empty() &&
-      !orig_model_->bilevel_.sd_template.aggregate_root)
-    std::cout << "[config] sd node=" << ev("HIGHS_SD_PROJ_NODE", "1")
-              << " dryout=" << ev("HIGHS_SD_DRYOUT", "12")
-              << " refine=" << ev("HIGHS_SD_REFINE", "1")
-              << " k=" << ev("HIGHS_SD_REFINE_K", "32")
-              << " refine-budget-ms=" << ev("HIGHS_SD_REFINE_BUDGET_MS", "1000")
-              << " refine-max-lps=" << ev("HIGHS_SD_REFINE_MAX_LPS", "16")
-              << " col-ch=" << ev("HIGHS_SD_COL_CHANNEL", "0")
-              << " pair-ch=" << ev("HIGHS_SD_PAIR_CHANNEL", "0")
-              << " obbt-push=" << ev("HIGHS_SD_OBBT_PUSH", "1")
-              << " bg=" << ev("HIGHS_SD_REFINE_BG", "1") << "(max "
-              << ev("HIGHS_SD_REFINE_BG_MAX", "32") << ")"
-              << " local-obbt=" << ev("HIGHS_SD_LOCAL_OBBT", "0")
-              << " compl-cands=" << ev("HIGHS_SD_COMPL_CANDS", "0") << "\n";
 }
 
 namespace {
@@ -2248,7 +2233,37 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
                    "                    %lld %s (%lld calls)\n",
                    (long long)e.second.first, name.c_str(),
                    (long long)e.second.second);
+      // Sub-family split for separators that mix cut families (see
+      // HighsSeparator::cutBreakdown).  The family total above is a
+      // pool+local-row delta over the whole separator, so on its own it
+      // conflates families with different validity scope, delivery and
+      // controls -- the complementarity separator's Balas intersection cuts
+      // and its bound-product cuts.  Sub-lines are delivery stages and do
+      // NOT sum to the total; all-zero rows are skipped.
+      auto sub = mipdata_->sepa_cut_breakdown.find(e.first);
+      if (sub != mipdata_->sepa_cut_breakdown.end())
+        for (const auto& s : sub->second) {
+          if (s.second == 0) continue;
+          highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+                       "                      %lld %s\n", (long long)s.second,
+                       s.first.c_str());
+        }
     }
+    // Pool-side fate of the bound-product cuts: unlike the node-local
+    // intersection cuts they go to the pool from globally valid bounds, so
+    // they are subject to the pool's efficacy selection and aging.  Summed
+    // over every pool (worker-local pools included).
+    int64_t bpc_in = 0, bpc_out = 0;
+    for (const HighsCutPool& p : mipdata_->cutpools) {
+      bpc_in += p.getBpcPoolAdded();
+      bpc_out += p.getBpcPoolDeleted();
+    }
+    if (bpc_in)
+      highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+                   "                      %lld bound-product still in pool "
+                   "(%lld accepted, %lld aged out)\n",
+                   (long long)(bpc_in - bpc_out), (long long)bpc_in,
+                   (long long)bpc_out);
   }
 }
 

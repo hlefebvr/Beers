@@ -466,11 +466,18 @@ namespace highs::bilevel
         const bool vis_on = sd.vis_on;
         const bool sd_env = sd.lazy_env_on;
         const bool sd_on  = sd.lazy_active;      // -R supersedes the lazy path
+        // The lazy path installs an SD template, but the separator that used
+        // to consume it (HighsSdProjectedCuts) is gone, so nothing separates
+        // from it any more: -R's root aggregation is the sole consumer.
+        // Report that instead of the old root/node split, which would claim
+        // node SD cuts that cannot fire.  HBS_LAZY_SD_ROOTCUTS still feeds
+        // complementarity_root_cuts below and is reported on the
+        // Complementarity row.
         row("Strong duality",
             !sd_env  ? "off"
             : vis_on ? "off (superseded by -R's root aggregation)"
-                     : onoff(true, env_on("HBS_LAZY_SD_ROOTCUTS", false),
-                             env_on("HIGHS_SD_PROJ_NODE", true)));
+                     : "template only (no separator; -R's aggregation is the "
+                       "sole consumer)");
         const bool sd_cut_on = env_on("HBS_SD_CUT", false);
         row("SD analytic M",
             !sd_cut_on ? "off"

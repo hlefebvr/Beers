@@ -89,6 +89,11 @@ struct HighsMipSolverData {
   // the workers deque.
   std::mutex sepa_cut_totals_mutex;
   std::map<std::string, std::pair<int64_t, int64_t>> sepa_cut_totals;
+  // Per-separator sub-family breakdown (separator name -> sub-family name ->
+  // count), filled from HighsSeparator::cutBreakdown() by the same flush.
+  // Sub-families do NOT sum to the family total: they report distinct
+  // delivery stages (emitted vs pooled) of the families a separator mixes.
+  std::map<std::string, std::map<std::string, int64_t>> sepa_cut_breakdown;
   std::deque<HighsMipWorker> workers;
   bool parallel_lock;
   // Sticky per-worker subtree tree-search mode (HBS_TREE_SUBTREE). When on, each
@@ -123,48 +128,6 @@ struct HighsMipSolverData {
   std::atomic<HighsInt> cutuse_rounds_{0};
   std::atomic<HighsInt> cutuse_improving_{0};
   std::atomic<int> cutuse_phase_{0};
-  // SD-cut dry-out: cuts added since the global dual bound last improved,
-  // and the bound at that time.  When the counter passes the limit the SD
-  // separator disables itself for the rest of the solve -- cut yield
-  // without bound progress is churn.  Atomic (like globalize_*/cutuse_*):
-  // written from separation, which parallel tree search runs in workers; a
-  // racing double-reset is benign, torn reads are what the atomics prevent.
-  // (measurements: docs/sd_lazy_modes.md)
-  std::atomic<double> sd_dryout_ref_bound_{-kHighsInf};
-  std::atomic<HighsInt> sd_cuts_since_gain_{0};
-  // Refinement latch (HIGHS_SD_REFINE_BUDGET_MS): budgets phase-2 OBBT
-  // refinement by WALL TIME since the last win, not LP count (a time budget
-  // self-scales across instances; an LP-count cap that stops one family
-  // starves another).  micros: refinement wall since the last win -- past
-  // the budget, phase-2 refinement (and its background prefetch) is skipped.
-  // lps: parallel diagnostic count.  Both reset on a refine win or any
-  // lower-bound gain.  Atomic for the same reason as the cut-dryout counter.
-  // (rationale + measurements: docs/sd_lazy_modes.md)
-  std::atomic<long> sd_refine_micros_since_win_{0};
-  std::atomic<HighsInt> sd_refine_lps_since_win_{0};
-  // Provisional root SD cuts (HighsSdProjectedCuts): pool indices of the
-  // cuts added by the most recent ROOT separator call plus the root LP
-  // objective at add time.  On the separator's next call no objective lift
-  // means the cuts were bound-neutral vertex churn and they are RETRACTED
-  // from pool and LP; two retraction strikes latch root SD separation off
-  // for this solve.  Root eval is serial, so plain members; pending indices
-  // are cleared in runSetup, the strike count and latch persist.
-  // (measurements: docs/sd_lazy_modes.md)
-  // Pending entries carry the pool SLOT GENERATION recorded at add time:
-  // pool slots can be aged out and reused between record and verdict (5x
-  // performAging after root eval, OBBT pushes at nodes), so an index alone
-  // may point at an unrelated cut by verdict time -- retract only when the
-  // generation still matches (the earlier rhs matching mis-fired on
-  // coincidentally equal rhs, e.g. the common 0.0).
-  std::vector<std::pair<HighsInt, uint32_t>> sd_pending_cuts_;
-  double sd_pending_obj_ = -kHighsInf;
-  HighsInt sd_root_retract_strikes_ = 0;
-  bool sd_root_churn_latch_ = false;
-  // Root LP objective at the last retraction: while the root LP still sits
-  // at this level the vertex is unchanged and re-deriving would reproduce
-  // the very cut just retracted -- another pointless exposure round.  The
-  // second strike (and the latch) is reserved for a genuinely moved vertex.
-  double sd_retract_obj_ = -kHighsInf;
   // True exactly while evaluateRootNode runs (set around the single call in
   // HighsMipSolver::run, so mid-eval restarts stay inside the window).  The
   // reliable root-vs-node signal for separators: num_nodes is only flushed
@@ -233,10 +196,22 @@ struct HighsMipSolverData {
   HighsBasis firstrootbasis;
   double rootlpsolobj;
   // Root SD aggregation delivered as permanent model rows at the end of
-  // presolve (addSdRootAggregateModelRows); once true the root cut-path
-  // delivery (addSdRootAggregateCuts) must not fire.  Never reset: one
-  // derivation per solve, restarts carry the rows as ordinary model rows.
+  // presolve (addSdRootAggregateModelRows).  Never reset: one derivation
+  // per solve, restarts carry the rows as ordinary model rows.
   bool sd_root_agg_rows_done = false;
+  // HBS_SD_DUAL_SEED (default on): the optimal point of the PLAIN
+  // presolved LP that the SD vacuity gate already solves, in
+  // presolved-model column space.  Published to the user-solution callback
+  // at the end-of-root origin ALONGSIDE `rootlpsol` (as
+  // `mip_solution_alt`), so the root heuristics can also warm-start from
+  // the point the appended SD rows have not displaced and keep whichever
+  // incumbent is better.  Empty when the gate probe did not run or the
+  // knob is off, in which case the callback sees the pre-existing single
+  // point.  Sized in the PRESOLVED column space of the moment it was
+  // captured; the publish site re-checks that size against
+  // mipsolver.numCol() and drops it on any mismatch (e.g. a restart
+  // re-presolve).
+  std::vector<double> sd_plain_rootlpsol;
   // HBS_SD_ROOT_AGG_CHECK=1 debug harness: the derived rows are stashed
   // here (presolved space, a'x >= rhs) instead of being appended, the
   // solve runs untouched, and cleanup evaluates each row at the final
@@ -248,28 +223,6 @@ struct HighsMipSolverData {
     std::string label;
   };
   std::vector<SdRowCheck> sd_rows_check_;
-  // Root-aggregation GATE stash (the -R default): the z-block rows
-  // assembled at presolve-end but NOT solved.  evaluateRootNode evaluates
-  // the closed-form vacuity gate at the root LP optimum -- the block can
-  // move the root bound iff  base(v*) + sum_p min_k OE_pk(v*) < lin_sd's
-  // lower bound -- and only then solves the EF (warm from the root
-  // basis) and pools the dual-aggregated row as a protected cut.  Rows
-  // are presolved-space; a z column of link p is column ncol0 + p.
-  struct SdRootAggGate {
-    bool armed = false;
-    bool done = false;
-    HighsInt ncol0 = 0;
-    HighsInt nl = 0;
-    struct Row {
-      std::vector<HighsInt> index;
-      std::vector<double> value;
-      double lo = -kHighsInf;
-      double up = kHighsInf;
-      HighsInt link = -1;  // -1 = lin_sd, else the facet's link
-    };
-    std::vector<Row> block;
-  };
-  SdRootAggGate sd_gate_;
   // Root LP snapshot for complementarityPropagateRootRedcost: reduced
   // costs, values, the lower bounds the LP was solved over, and its
   // objective
@@ -761,7 +714,7 @@ struct HighsMipSolverData {
 
   // Map the SD projected-cut template into the presolved column space so the
   // separator can run with presolve on; drops the template if presolve broke
-  // the base form.  See remapSdTemplate / HighsSdProjectedCuts.
+  // the base form.  See remapSdTemplate.
   void remapSdTemplate();
   // Push the ORIGINAL-space capacity-bound links through the cumulative
   // postsolve map into presolved space, so HighsSdCapBoundCuts can run WITH

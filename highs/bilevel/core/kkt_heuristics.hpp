@@ -358,6 +358,12 @@ namespace highs::bilevel
               // opens warm-started at a bilevel feasible point with its
               // objective already cut off, instead of cold at the LP vertex.
               r_.have_greedy_seed_ = false;
+              // Pool state at the start of the SEED-DEPENDENT block, so a
+              // second seed pass (below) can be handed exactly the budget
+              // the first one saw instead of the first one's leftovers --
+              // otherwise the alternate pass's budget would depend on how
+              // long the primary happened to take.
+              const Real heur_spent_before_seed_pass = r_.heur_spent_;
               if (r_.greedy_first_ && r_.greedy_enabled_)
                 {
                   r_.greedy_cancel_.store(false);
@@ -391,6 +397,90 @@ namespace highs::bilevel
                     (greedy_lane && parallel ? 1 : 0) + (fj_par ? 1 : 0));
                   padm_found = pc.found;
                   cands.push_back(std::move(pc));
+                }
+
+              // ---- Alternate root seed, keep-best (HBS_SD_DUAL_SEED) ----
+              // The SD root aggregation appends dense rows BEFORE the root,
+              // which moves the root LP to a different vertex of a lifted
+              // relaxation.  greedy's completion and the PADM warm start
+              // both read that vertex, and the displacement costs the root
+              // incumbent on whole families (interKP: padm-root = the
+              // optimum on 21 of 23 with the old static z-block, 1-28%
+              // above it with the aggregated rows).  When the publisher
+              // supplies a second, SD-free root point, re-run the two
+              // SEED-DEPENDENT producers -- greedy completion and PADM --
+              // from it too and let inject_best keep the better OBJECTIVE
+              // (it already sorts every candidate on c.obj and puts the
+              // winner through the MIP's own acceptance gate, so the
+              // choice is on the real objective, never a proxy).
+              //
+              // Everything here is additive: with no alternate point the
+              // block does not execute and behaviour is bit-identical.
+              // Determinism: both passes are tick-budgeted, the alternate
+              // pass is handed the primary's starting pool state, and the
+              // winner is decided by objective, not by which finished
+              // first.
+              const bool have_alt_seed =
+                !data_out->mip_solution_alt.empty()
+                && data_out->mip_solution_alt.size()
+                     == data_out->mip_solution.size()
+                && ::highs::bilevel::util::hbs_env_on("HBS_SD_DUAL_SEED",
+                                                      true);
+              if (have_alt_seed && !stopped_at_bound
+                  && !(stopped_at_bound = heur_proves_optimal()))
+                {
+                  HighsCallbackOutput alt = *data_out;
+                  alt.mip_solution = data_out->mip_solution_alt;
+                  alt.mip_solution_alt.clear();
+                  const Real spent_primary = r_.heur_spent_;
+                  r_.heur_spent_ = heur_spent_before_seed_pass;
+                  // Save the primary pass's greedy seed: every consumer
+                  // downstream (fj_padm_ladder, node PADM) must keep seeing
+                  // it, so the alternate pass only borrows the slot.
+                  const bool  save_have = r_.have_greedy_seed_;
+                  const Real  save_obj  = r_.greedy_seed_obj_;
+                  RealVector  save_xy   = r_.greedy_seed_xy_;
+                  RealVector  save_du   = r_.greedy_seed_duals_;
+                  r_.have_greedy_seed_ = false;
+                  if (r_.greedy_first_ && r_.greedy_enabled_)
+                    {
+                      r_.greedy_cancel_.store(false);
+                      auto afut = std::async(std::launch::async,
+                        [this, &alt]
+                        { return greedy_compute_root(
+                            &alt, GreedyHeuristic::Phase::COMPLETION); });
+                      bool afound = false;
+                      try { afound = afut.get(); }
+                      catch (const std::exception&) { afound = false; }
+                      HeurCandidate ac = greedy_candidate(
+                        afound, "[greedy-alt]", "greedy-alt");
+                      if (ac.found)
+                        {
+                          r_.have_greedy_seed_  = true;
+                          r_.greedy_seed_obj_   = ac.obj;
+                          r_.greedy_seed_xy_    = ac.xy;
+                          r_.greedy_seed_duals_ = ac.duals;
+                        }
+                      cands.push_back(std::move(ac));
+                    }
+                  if (r_.padm_opts_.mode != 0)
+                    {
+                      HeurCandidate ap = padm_run_root(
+                        &alt, &bus, fj_par ? fj_cap : Real(0),
+                        (greedy_lane && parallel ? 1 : 0) + (fj_par ? 1 : 0),
+                        "[padm-alt]", "padm-alt");
+                      padm_found = padm_found || ap.found;
+                      cands.push_back(std::move(ap));
+                    }
+                  r_.have_greedy_seed_  = save_have;
+                  r_.greedy_seed_obj_   = save_obj;
+                  r_.greedy_seed_xy_    = std::move(save_xy);
+                  r_.greedy_seed_duals_ = std::move(save_du);
+                  // Charge BOTH passes to the pool (the alternate pass ran
+                  // on a rewound counter only so that its budget matched).
+                  r_.heur_spent_ =
+                    spent_primary
+                    + (r_.heur_spent_ - heur_spent_before_seed_pass);
                 }
 
               // Greedy's bound-move SWEEP is the last resort, not the opener.
@@ -1445,10 +1535,12 @@ namespace highs::bilevel
 
       HeurCandidate
       padm_run_root(const HighsCallbackOutput* data_out, HeurBus* bus,
-                    Real ladder_secs, int reserved_lanes)
+                    Real ladder_secs, int reserved_lanes,
+                    const char* tag = "[padm-root]",
+                    const char* row = "padm-root")
       {
         HeurCandidate cand;
-        cand.tag = "[padm-root]";
+        cand.tag = tag;
         if (Dimension(data_out->mip_solution.size()) != ::highs::bilevel::util::hgs_num_vars(r_.model_))
           return cand;  // no root point available
 
@@ -1612,7 +1704,7 @@ namespace highs::bilevel
               && Index(s1.size()) >= r_.data_.num_primal_vars
               && Index(s2.size()) == n_duals;
             r_.heur_results_.push_back(
-              {"padm-root", have_incumbent, have_incumbent ? ub : Real(0),
+              {row, have_incumbent, have_incumbent ? ub : Real(0),
                padm_secs});
             if (!have_incumbent) return cand;
             cand.found = true;
@@ -1676,7 +1768,7 @@ namespace highs::bilevel
         const auto padm_root_giveup = [&] {
           const Real padm_secs = std::chrono::duration<Real>(
             std::chrono::steady_clock::now() - padm_t0).count();
-          r_.heur_results_.push_back({"padm-root", false, Real(0), padm_secs});
+          r_.heur_results_.push_back({row, false, Real(0), padm_secs});
           return cand;
         };
         try
@@ -1780,7 +1872,7 @@ namespace highs::bilevel
           && Index(xy.size()) >= r_.data_.num_primal_vars
           && Index(duals.size()) == n_duals;
         r_.heur_results_.push_back(
-          {"padm-root", have_incumbent,
+          {row, have_incumbent,
            have_incumbent ? padm.best_upper_bound() : Real(0), padm_secs});
         if (!have_incumbent)
           return cand;

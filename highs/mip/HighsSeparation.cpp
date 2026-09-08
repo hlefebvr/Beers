@@ -10,6 +10,7 @@
 #include "mip/HighsSeparation.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cassert>
 #include <queue>
 
@@ -24,8 +25,65 @@
 #include "mip/HighsTableauSeparator.h"
 #include "mip/HighsTransformedLp.h"
 #include "mip/HighsComplementarityCuts.h"
-#include "mip/HighsSdProjectedCuts.h"
 #include "mip/HighsSdCapBoundCuts.h"
+
+// TEMPORARY INSTRUMENTATION (HBS_DEPTHSTAT=1): where in the tree do node
+// separation rounds happen, and where do they actually lift the node LP
+// bound?  Bucketed by log2(depth).  Counts main-solve node rounds only.
+namespace {
+int depthBucket(HighsInt d) {
+  if (d <= 0) return 0;
+  int b = 1;
+  while ((HighsInt{1} << b) <= d && b < 12) ++b;
+  return b;  // 1 -> depth 1, 2 -> 2..3, 3 -> 4..7, ...
+}
+const char* const kDepthBucketName[13] = {
+    "0",      "1",       "2-3",     "4-7",     "8-15",    "16-31", "32-63",
+    "64-127", "128-255", "256-511", "512-1k",  "1k-2k",   "2k+"};
+struct DepthStat {
+  const bool enabled = std::getenv("HBS_DEPTHSTAT") != nullptr;
+  std::atomic<long> rounds[13];
+  std::atomic<long> improving[13];
+  std::atomic<long> maxdepth{0};
+  // Round-loop shape: how many separate() calls and how many of them ran
+  // more than one separationRound.
+  std::atomic<long> calls{0}, multi{0}, looprounds{0};
+  DepthStat() {
+    for (int i = 0; i < 13; ++i) {
+      rounds[i].store(0);
+      improving[i].store(0);
+    }
+  }
+  ~DepthStat() {
+    if (!enabled) return;
+    long tr = 0, ti = 0;
+    for (int i = 0; i < 13; ++i) {
+      tr += rounds[i].load();
+      ti += improving[i].load();
+    }
+    std::fprintf(stderr,
+                 "[depthstat-round] node sepa rounds %ld, bound-improving %ld "
+                 "(%.1f%%), maxdepth %ld\n",
+                 tr, ti, tr ? 100.0 * ti / tr : 0.0, maxdepth.load());
+    const long c = calls.load();
+    std::fprintf(stderr,
+                 "[depthstat-loop] separate() calls %ld, loop rounds %ld "
+                 "(%.3f/call), multi-round calls %ld (%.1f%%)\n",
+                 c, looprounds.load(), c ? double(looprounds.load()) / c : 0.0,
+                 multi.load(), c ? 100.0 * multi.load() / c : 0.0);
+    for (int i = 0; i < 13; ++i) {
+      const long r = rounds[i].load();
+      if (!r) continue;
+      std::fprintf(stderr,
+                   "[depthstat-round]   d=%-8s rounds %8ld (%5.1f%%) improving "
+                   "%8ld (%5.1f%%)\n",
+                   kDepthBucketName[i], r, 100.0 * r / std::max(1L, tr),
+                   improving[i].load(), 100.0 * improving[i].load() / r);
+    }
+  }
+};
+DepthStat dstat;
+}  // namespace
 
 HighsSeparation::HighsSeparation(HighsMipWorker& mipworker)
     : mipworker_(mipworker) {
@@ -54,17 +112,6 @@ HighsSeparation::HighsSeparation(HighsMipWorker& mipworker)
              mipsolver.options_mip_->mip_complementarity_cut_frequency > 0) {
     separators.emplace_back(new HighsComplementarityCuts(mipsolver));
   }
-  // z-free strong-duality projected cuts: active when a template is present
-  // (installed by the wrapper's lazy-SD mode).  Self-gates by violation.
-  // Both surviving forms run WITH presolve on: remapSdTemplate keeps the
-  // mapped column-list template current through the affine postsolve map,
-  // and the row-carried one is maintained inside presolve itself.
-  // An aggregate_root template is pure bookkeeping for the one-shot root
-  // EF-LP aggregation (HighsSdRootAggregate); arming the separator on top
-  // of the aggregated row measured harmful (docs/sd_aggregation.md).
-  if (!mipsolver.orig_model_->bilevel_.sd_template.links.empty() &&
-      !mipsolver.orig_model_->bilevel_.sd_template.aggregate_root)
-    separators.emplace_back(new HighsSdProjectedCuts(mipsolver));
   // Lazy capacity-bound tightening of the exact-SD McCormick rows: fires
   // only once an incumbent exists and re-fires on each improvement, so it
   // is inert until the primal side delivers. Self-gating on the published
@@ -72,6 +119,10 @@ HighsSeparation::HighsSeparation(HighsMipWorker& mipworker)
   // HBS_SD_CAPBOUND_LAZY.
   if (!mipsolver.model_->bilevel_.sd_capbound.links.empty())
     separators.emplace_back(new HighsSdCapBoundCuts(mipsolver, mipworker));
+
+  // Publish the node-depth slot to every separator (see HighsSeparator).
+  for (const std::unique_ptr<HighsSeparator>& sep : separators)
+    sep->setNodeDepthPtr(&cur_node_depth_);
 }
 
 void HighsSeparation::flushCutStats() {
@@ -85,6 +136,10 @@ void HighsSeparation::flushCutStats() {
     auto& total = mipdata->sepa_cut_totals[sep->getName()];
     total.first += sep->getNumCutsFound();
     total.second += sep->getNumCalls();
+    // Sub-family split, for separators that mix cut families (see
+    // HighsSeparator::cutBreakdown).
+    for (const auto& sub : sep->cutBreakdown())
+      mipdata->sepa_cut_breakdown[sep->getName()][sub.first] += sub.second;
     sep->resetStats();
   }
 }
@@ -193,6 +248,15 @@ HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
     const bool improved =
         forceImproved || (lp->scaledOptimal(lp->getStatus()) &&
                           lp->getObjective() - cutuse_obj_before > tol);
+    if (dstat.enabled && !lp->getMipSolver().submip) {
+      const int b = depthBucket(cur_node_depth_);
+      ++dstat.rounds[b];
+      if (improved) ++dstat.improving[b];
+      long m = dstat.maxdepth.load();
+      while (cur_node_depth_ > m &&
+             !dstat.maxdepth.compare_exchange_weak(m, cur_node_depth_)) {
+      }
+    }
     const HighsInt r = ++mipdata.cutuse_rounds_;
     if (improved) ++mipdata.cutuse_improving_;
     if (mipdata.cutuse_phase_.load(std::memory_order_relaxed) == 0 &&
@@ -263,6 +327,9 @@ HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
                                   mipdata.feastol, mipdata.cutpools, true);
   }
 
+  // Every cut a separator produces goes through the cut pools, so
+  // cutset.numCuts() is the whole story: a round that added nothing here
+  // added nothing at all.
   if (cutset.numCuts() > 0) {
     ncuts += cutset.numCuts();
     lp->addCuts(cutset);
@@ -290,6 +357,15 @@ void HighsSeparation::separate(HighsDomain& propdomain) {
   HighsLpRelaxation::Status status = lp->getStatus();
   const HighsMipSolver& mipsolver = lp->getMipSolver();
 
+  // Refresh the depth slot the separators read (HighsSeparator::nodeDepth).
+  // getCurrentDepth() = nodestack.size() + depthoffset, i.e. the depth of
+  // the node whose LP we are about to separate; it is a pure function of
+  // the search path, so it is deterministic.
+  cur_node_depth_ =
+      (mipworker_.search_ptr_ && mipworker_.search_ptr_->hasNode())
+          ? mipworker_.search_ptr_->getCurrentDepth()
+          : HighsInt{0};
+
   // Determine whether to run separation:
   //  (a) standard MIP case: fractional integer variables exist, OR
   //  (b) complementarity case: the LP is optimal but some pair (s_i, λ_i) has
@@ -299,11 +375,15 @@ void HighsSeparation::separate(HighsDomain& propdomain) {
       lp->scaledOptimal(status) &&
       mipsolver.mipdata_->hasViolatedComplementarityPair(*lp);
 
+  const bool dstat_on = dstat.enabled && !mipsolver.submip;
+  long dstat_loop_rounds = 0;
+
   if (lp->scaledOptimal(status) && (hasFractional || hasCompl)) {
     // double firstobj = lp->getObjective();
     double firstobj = mipsolver.mipdata_->rootlpsolobj;
 
     while (lp->getObjective() < mipworker_.optimality_limit) {
+      ++dstat_loop_rounds;
       double lastobj = lp->getObjective();
 
       int64_t nlpiters = -lp->getNumLpIterations();
@@ -346,5 +426,11 @@ void HighsSeparation::separate(HighsDomain& propdomain) {
     lp->performAging(true);
 
     mipworker_.getCutPool().performAging();
+  }
+
+  if (dstat_on) {
+    ++dstat.calls;
+    dstat.looprounds += dstat_loop_rounds;
+    if (dstat_loop_rounds > 1) ++dstat.multi;
   }
 }

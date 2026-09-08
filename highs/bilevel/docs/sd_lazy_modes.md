@@ -3,6 +3,18 @@
 Design rationale, experiment results, and decision records migrated from
 source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 
+> **STATUS 2026-09: `HighsSdProjectedCuts` -- the separator every section
+> below attributed to `HighsSdProjectedCuts.cpp` -- has been DELETED,
+> along with `HIGHS_SD_PROJ_CUTS`, `HIGHS_SD_PROJ_DYN`, `HIGHS_SD_DRYOUT`,
+> `HIGHS_SD_PROVISIONAL`, `HIGHS_SD_PROJ_OVER`, `HIGHS_SD_COL_CHANNEL`,
+> `HIGHS_SD_PAIR_CHANNEL`, `HIGHS_SD_OBBT_PUSH`, `HIGHS_SD_LOCAL_OBBT`,
+> `HIGHS_SD_REFINE_BG(_MAX)`, `HIGHS_SD_REFINE_MAX_LPS`,
+> `HIGHS_SD_REFINE_BUDGET_MS` and `HIGHS_SD_COMPL_CANDS`.  It was armed
+> only under `-X` (a non-`aggregate_root` template), never under the `-R`
+> default.  Everything below is a historical record of a mechanism that
+> no longer exists; the SD template itself and the `-R` root aggregation
+> (`HighsSdRootAggregate`, docs/sd_aggregation.md) are unaffected.**
+
 # Staged: lazy-SD modes (from source comments)
 
 ## -R vs HBS_SD_EXACT interaction (from solver.hpp, solve())
@@ -152,9 +164,12 @@ node) and the default was root-only pooling with the pool re-selecting/aging.
 Node separation was then found to be wanted: with fixed root bounds the cut
 is not re-violated at children, but as redcost fixing tightens u and node
 domains tighten x, the re-derived (stronger) cut can cut the node point.
-Current default: node separation ON, HIGHS_SD_PROJ_NODE=0 restricts to root;
-the provisional-strike and dry-out mechanisms are what keep the churn
-regimes in check.
+Current state: the separator is ROOT-ONLY again, and HIGHS_SD_PROJ_NODE is
+gone.  A node re-derivation is only valid in its subtree, and its only
+delivery -- HighsLpRelaxation's node-local cut rows -- was removed (measured
+free: 351 = 351 solved on 434 instances, 0 objective disagreements).  Node
+separation was thin anyway: 9 node cuts on one of four probed -X instances.
+The provisional-strike and dry-out mechanisms still guard the root cuts.
 
 ## Dry-out limit (from HighsSdProjectedCuts.cpp, dryout_limit)
 

@@ -40,6 +40,9 @@ class HighsSeparation {
 
  private:
   HighsMipWorker& mipworker_;
+  // Depth of the node currently being separated; refreshed at the top of
+  // separate() and read by the separators through setNodeDepthPtr().
+  HighsInt cur_node_depth_ = 0;
   HighsInt implBoundClock;
   HighsInt cliqueClock;
   std::vector<std::unique_ptr<HighsSeparator>> separators;

@@ -38,8 +38,10 @@
  *
  * Validity: any bilevel-feasible solution lies outside int Q, hence
  * satisfies the intersection cut (Balas 1971).  No integrality is needed.
- * Cuts separated at interior nodes use node-local bounds and are added as
- * local cuts (removed on backtrack); root cuts are globally valid.
+ * Cuts derived at interior nodes use node-local bounds and are therefore
+ * only valid in the subtree; they are never delivered as such.  What leaves
+ * this separator below the root is the globally valid shifted-apex variant
+ * (see next paragraph); root cuts are globally valid as derived.
  *
  * Shifted-apex globalization (HIGHS_COMPL_GLOBALIZE).  The disjunction Q is
  * globally valid; only the basis cone makes a node cut local, through the
@@ -51,10 +53,9 @@
  * If either adjusted margin is nonpositive the shifted apex left int Q and
  * no global cut exists for this basis.  A nonbasic whose global bound on the
  * status side is infinite is anchored at the opposite finite bound (the ray
- * then points the other way); with no finite global bound at all -- which
- * includes locally-valid cut rows in the LP -- the entity must not affect
- * the pair (same rule as free nonbasics), else the global variant is
- * abandoned.
+ * then points the other way); with no finite global bound at all the entity
+ * must not affect the pair (same rule as free nonbasics), else the global
+ * variant is abandoned.
  *
  * Soundness INVARIANT (the margin check above is necessary but NOT
  * sufficient on its own).  Write every feasible point as
@@ -73,16 +74,16 @@
  * f_widerisk counter) rather than published with a coefficient that cannot
  * be justified.  The margin-scaled eps_s/eps_l floors alone are NOT such a
  * certificate, and the rule applies to EVERY rayed entity of EVERY build --
- * interior-node local cuts are NOT exempt; `range` is read off the LP the
+ * interior-node builds are NOT exempt; `range` is read off the LP the
  * build is derived on (global bounds at the root, node bounds at an
  * interior node).
  * (rationale + the three wrong-optimum incidents that fixed this rule:
  * docs/intersection_cuts.md)
  *
- * The global variant shares all tableau work with the local cut (one extra
- * dense pass), is only kept when it still cuts off the current LP vertex,
- * and goes to the global cut pool where separationRound can select it
- * anywhere in the tree.
+ * The global variant shares all tableau work with the node-local build (one
+ * extra dense pass), is only kept when it still cuts off the current LP
+ * vertex, and goes to the global cut pool where separationRound can select
+ * it anywhere in the tree.  It is the ONLY sink for a node candidate.
  */
 
 #include "mip/HighsComplementarityCuts.h"
@@ -101,6 +102,7 @@
 #include "Highs.h"
 #include "lp_data/HConst.h"
 #include "lp_data/HighsLp.h"
+#include "mip/HighsCutGeneration.h"
 #include "mip/HighsCutPool.h"
 #include "mip/HighsCutSafety.h"
 #include "util/HighsCDouble.h"
@@ -214,8 +216,8 @@ static int globalizeNodeCuts() {
   return v;
 }
 // Mode-2 pooling gate: the global variant is pooled only when its efficacy
-// score at the deriving vertex is at least this fraction of the local cut's
-// -- a far-shifted (weak) global cut only churns the tree.
+// score at the deriving vertex is at least this fraction of the node
+// build's -- a far-shifted (weak) global cut only churns the tree.
 // (family split behind the gate: docs/intersection_cuts.md)
 static double globalizeMinRelScore() {
   static double v = [] {
@@ -314,7 +316,7 @@ struct CutDiag {
                  g_attempt ? g_absdvs / g_attempt : 0.0,
                  g_attempt ? g_absdvl / g_attempt : 0.0);
     std::fprintf(stderr,
-                 "[cutdiag] local cuts %ld: avg min(s*,l*) %.4g avg min_t "
+                 "[cutdiag] node builds %ld: avg min(s*,l*) %.4g avg min_t "
                  "%.4g avg ratio %.4g avg score %.4g | bind l %ld s %ld | "
                  "argmin ray: col@lo %ld col@up %ld row %ld (lambda %ld)\n",
                  cuts, cuts ? sum_minmarg / cuts : 0.0,
@@ -332,6 +334,186 @@ struct CutDiag {
 };
 static CutDiag cdiag;
 
+// TEMPORARY INSTRUMENTATION (HBS_CANDSTAT=1): node-cut candidate accounting.
+// Counts, per non-root separation call in the MAIN solve only (sub-MIPs are
+// excluded), how many violated pairs existed, how many candidates were
+// actually built, how many the greedy selection accepted, and why the rest
+// were dropped.
+struct CandStat {
+  const bool enabled = std::getenv("HBS_CANDSTAT") != nullptr;
+  std::atomic<long> calls{0}, viol{0}, cand_limit{0}, built{0}, accepted{0},
+      rej_par{0}, hit_limit{0}, viol_gt_limit{0}, sub_calls{0}, sub_built{0},
+      sub_accepted{0};
+  ~CandStat() {
+    if (!enabled) return;
+    const double c = (double)std::max<long>(1, calls.load());
+    std::fprintf(stderr,
+                 "[candstat] main-node calls %ld | violated %ld (%.2f/call, "
+                 "calls with n_violated>cand_limit: %ld) | built %ld "
+                 "(%.2f/call) | accepted %ld (%.2f/call) | rejected-parallel "
+                 "%ld | calls hitting cut limit %ld\n",
+                 calls.load(), viol.load(), viol.load() / c,
+                 viol_gt_limit.load(), built.load(), built.load() / c,
+                 accepted.load(), accepted.load() / c, rej_par.load(),
+                 hit_limit.load());
+    std::fprintf(stderr,
+                 "[candstat] sub-MIP node calls %ld built %ld accepted %ld\n",
+                 sub_calls.load(), sub_built.load(), sub_accepted.load());
+  }
+};
+static CandStat cstat;
+
+// ---------------------------------------------------------------------------
+// Node-cut DEPTH gate + per-depth accounting.
+//
+// Node complementarity cuts had no notion of search depth anywhere in the
+// stack before this.  Two shapes are exposed, both read once from the
+// environment (so a run is a single fixed policy, deterministic):
+//
+//   HBS_CUT_DEPTH=D    hard cutoff: no node cuts at depth > D (0/unset=off).
+//   HBS_CUT_DEPTH_STEP=k  decaying budget: the per-node accepted-cut cap
+//                      becomes max(1, cut_limit - depth/k) (0/unset=off).
+//
+// HBS_DEPTHSTAT=1 prints, per log2 depth bucket, how many node separation
+// calls happened and how many cuts they accepted.
+// ---------------------------------------------------------------------------
+static int cutDepthBucket(HighsInt d) {
+  if (d <= 0) return 0;
+  int b = 1;
+  while ((HighsInt{1} << b) <= d && b < 12) ++b;
+  return b;
+}
+static const char* const kCutDepthName[13] = {
+    "0",      "1",       "2-3",     "4-7",    "8-15", "16-31", "32-63",
+    "64-127", "128-255", "256-511", "512-1k", "1k-2k", "2k+"};
+// Hard depth cutoff for node cuts; 0 = disabled.
+static HighsInt cutDepthMax() {
+  static const HighsInt v = [] {
+    const char* p = std::getenv("HBS_CUT_DEPTH");
+    return p ? (HighsInt)std::atoi(p) : (HighsInt)0;
+  }();
+  return v;
+}
+// Depth step for the decaying budget; 0 = disabled (flat budget).
+static HighsInt cutDepthStep() {
+  static const HighsInt v = [] {
+    const char* p = std::getenv("HBS_CUT_DEPTH_STEP");
+    return p ? (HighsInt)std::atoi(p) : (HighsInt)0;
+  }();
+  return v;
+}
+struct CutDepthStat {
+  const bool enabled = std::getenv("HBS_DEPTHSTAT") != nullptr;
+  std::atomic<long> calls[13];
+  std::atomic<long> cuts[13];
+  std::atomic<long> gated{0};
+  CutDepthStat() {
+    for (int i = 0; i < 13; ++i) {
+      calls[i].store(0);
+      cuts[i].store(0);
+    }
+  }
+  ~CutDepthStat() {
+    if (!enabled) return;
+    long tc = 0, tk = 0;
+    for (int i = 0; i < 13; ++i) {
+      tc += calls[i].load();
+      tk += cuts[i].load();
+    }
+    std::fprintf(stderr,
+                 "[depthstat-cut] main-node sepa calls %ld, cuts accepted %ld "
+                 "(%.2f/call), depth-gated calls %ld\n",
+                 tc, tk, tc ? (double)tk / tc : 0.0, gated.load());
+    for (int i = 0; i < 13; ++i) {
+      const long c = calls[i].load();
+      if (!c) continue;
+      std::fprintf(stderr,
+                   "[depthstat-cut]   d=%-8s calls %8ld (%5.1f%%) cuts %8ld "
+                   "(%5.1f%%, %.2f/call)\n",
+                   kCutDepthName[i], c, 100.0 * c / std::max(1L, tc),
+                   cuts[i].load(), 100.0 * cuts[i].load() / std::max(1L, tk),
+                   (double)cuts[i].load() / c);
+    }
+  }
+};
+static CutDepthStat cdepth;
+
+// ---------------------------------------------------------------------------
+// Add-time efficacy floor on the NODE cut path (HBS_CUT_MINSCORE=1).
+//
+// The node path had NO strength threshold: buildCut only rejects a cut that
+// is not violated at all (viol <= feastol), and the score
+//   viol / (support * ||a||)
+// was used purely to ORDER candidates and to run the parallelism filter.
+// The cut POOL, which node cuts deliberately bypass (they are derived on the
+// node-local domain and must not be globalised), does carry such a filter:
+//   minScore = minScoreFactor * bestObservedScore          (HighsCutPool.cpp)
+// a RELATIVE floor that self-calibrates, so it needs no per-instance tuning.
+// This ports that same rule, including its ratchet:
+//   * candidates are sorted by score (already the case);
+//   * bestObservedScore is the running maximum of the best score per round;
+//   * if fewer than n/20 candidates clear the floor the floor is RELAXED to
+//     admit n/2 and the factor is re-derived from that candidate -- so the
+//     floor can never starve a round below half its candidates;
+//   * if every candidate clears it, the factor is tightened to the weakest
+//     accepted one.
+// State is per separator object, i.e. per HighsMipWorker, matching the
+// pool's own scope.
+// ---------------------------------------------------------------------------
+// 0 = off (default), 1 = faithful HighsCutPool port (floor relative to the
+// best score observed SO FAR in this worker, with the pool's ratchet),
+// 2 = per-round floor (relative to the best score in THIS round only).
+//
+// Mode 2 exists because the pool's cross-round memory is there to rank an
+// ACCUMULATED pool; the node path rebuilds its candidate set from scratch at
+// every round, so "much weaker than the best cut available at this node right
+// now" is the scale-free statement that actually applies, and it cannot
+// ratchet itself into starving a cut-dependent instance.
+static int nodeCutMinScore() {
+  static const int v = [] {
+    const char* p = std::getenv("HBS_CUT_MINSCORE");
+    return p ? std::atoi(p) : 2;
+  }();
+  return v;
+}
+// Depth below which the floor is NOT applied (HBS_CUT_MINSCORE_DEPTH, 0=off).
+// Motivated by the depth histograms: the genuinely cut-dependent instances cut
+// SHALLOW (lotsize_0_100 does 79% of its node cutting at depth <= 7) while the
+// churn families cut deep (plusBCP/2AP05/enigma/ic97: 60-95% at depth >= 8).
+// Exempting the shallow rounds keeps the cut supply of the instances that need
+// it while still filtering the deep churn.
+static HighsInt nodeCutMinScoreDepth() {
+  static const HighsInt v = [] {
+    const char* p = std::getenv("HBS_CUT_MINSCORE_DEPTH");
+    return p ? (HighsInt)std::atoi(p) : (HighsInt)8;
+  }();
+  return v;
+}
+// Initial floor factor; HighsCutPool starts at 0.9.
+static double nodeCutMinScoreF0() {
+  static const double v = [] {
+    const char* p = std::getenv("HBS_CUT_MINSCORE_F0");
+    return p ? std::atof(p) : 0.5;
+  }();
+  return v;
+}
+struct FloorStat {
+  const bool enabled = std::getenv("HBS_FLOORSTAT") != nullptr;
+  std::atomic<long> rounds{0}, cand{0}, passed{0}, relaxed{0}, tightened{0};
+  ~FloorStat() {
+    if (!enabled) return;
+    const double r = (double)std::max<long>(1, rounds.load());
+    std::fprintf(stderr,
+                 "[floorstat] node rounds %ld | candidates %ld (%.2f/round) | "
+                 "cleared floor %ld (%.1f%%) | rounds relaxed-to-half %ld | "
+                 "rounds all-passed %ld\n",
+                 rounds.load(), cand.load(), cand.load() / r, passed.load(),
+                 100.0 * passed.load() / std::max<long>(1, cand.load()),
+                 relaxed.load(), tightened.load());
+  }
+};
+static FloorStat fstat;
+
 // Exit-time one-liner under HIGHS_COMPL_GLOBAL_STATS=1: outcome counts of
 // node-cut globalization attempts.  Atomic: the increments run
 // unconditionally (only the print is env-gated) and separation runs in
@@ -339,14 +521,32 @@ static CutDiag cdiag;
 struct GlobalizeStats {
   std::atomic<long> attempts{0}, pooled{0}, margin_dead{0}, build_dead{0},
       score_dead{0}, bpc{0};
+  // Why a violated pair produced NO bound-product cut (same env gate).  The
+  // family is emitted only where BOTH pair sides carry a finite globally
+  // valid bound, so "which filter ate them" is the first question whenever a
+  // family reports zero of them.
+  std::atomic<long> bpc_pass_blocked{0},  // whole pass skipped: pool too full
+      bpc_pass_run{0}, bpc_seen{0},       // violated pairs offered to the pass
+      bpc_no_lub{0},                      // lambda side has no finite ub
+      bpc_no_sub{0},                      // s side residual ub is infinite
+      bpc_not_viol{0},                    // finite both sides, but not cut off
+      bpc_throttled{0},                   // same bound level as last emission
+      bpc_dynamism{0};                    // rejected by the dynamism screen
   const bool enabled = std::getenv("HIGHS_COMPL_GLOBAL_STATS") != nullptr;
   ~GlobalizeStats() {
-    if (enabled && (attempts.load() || bpc.load()))
+    if (enabled && (attempts.load() || bpc.load() || bpc_seen.load()))
       std::fprintf(stderr,
                    "[compl-globalize] attempts %ld pooled %ld margin-dead %ld "
-                   "build-dead %ld score-dead %ld bpc %ld\n",
+                   "build-dead %ld score-dead %ld bpc %ld\n"
+                   "[compl-bpc] pass run %ld blocked(pool-full) %ld | pairs "
+                   "seen %ld -> no-lambda-ub %ld no-s-ub %ld not-violated %ld "
+                   "throttled %ld dynamism %ld emitted %ld\n",
                    attempts.load(), pooled.load(), margin_dead.load(),
-                   build_dead.load(), score_dead.load(), bpc.load());
+                   build_dead.load(), score_dead.load(), bpc.load(),
+                   bpc_pass_run.load(), bpc_pass_blocked.load(),
+                   bpc_seen.load(), bpc_no_lub.load(), bpc_no_sub.load(),
+                   bpc_not_viol.load(), bpc_throttled.load(),
+                   bpc_dynamism.load(), bpc.load());
   }
 };
 static GlobalizeStats gstats;
@@ -511,12 +711,22 @@ double HighsComplementarityCuts::rowResidualUpperBound(const SepCtx& ctx,
 void HighsComplementarityCuts::addGlobalCutToPool(SepCtx& ctx,
                                                   std::vector<HighsInt>& inds,
                                                   std::vector<double>& vals,
-                                                  double rhs) {
-  ctx.cutpool.addCut(ctx.mip, inds.data(), vals.data(),
-                     static_cast<HighsInt>(inds.size()), rhs,
-                     HighsCutSense::kGe,
-                     /*integral=*/false, /*propagate=*/false,
-                     /*extractCliques=*/false);
+                                                  double rhs, bool is_bpc) {
+  const HighsInt row = ctx.cutpool.addCut(
+      ctx.mip, inds.data(), vals.data(), static_cast<HighsInt>(inds.size()),
+      rhs, HighsCutSense::kGe,
+      /*integral=*/false, /*propagate=*/false,
+      /*extractCliques=*/false);
+  // addCut returns -1 for a duplicate it rejected; only accepted cuts move
+  // the pool delta that getNumCutsFound() reports, so only those are counted.
+  if (row >= 0) {
+    if (is_bpc) {
+      ++bpc_pooled_;
+      ctx.cutpool.setCutFamilyBpc(row);
+    } else {
+      ++ic_global_;
+    }
+  }
   ++gstats.pooled;
 }
 
@@ -527,7 +737,8 @@ void HighsComplementarityCuts::addGlobalCutToPool(SepCtx& ctx,
 void HighsComplementarityCuts::poolGlobalCut(SepCtx& ctx,
                                              std::vector<HighsInt> inds,
                                              std::vector<double> vals,
-                                             double rhs, HighsCutSense sense) {
+                                             double rhs, HighsCutSense sense,
+                                             bool is_bpc) {
   if (sense == HighsCutSense::kLe) {
     for (double& v : vals) v = -v;
     rhs = -rhs;
@@ -537,9 +748,10 @@ void HighsComplementarityCuts::poolGlobalCut(SepCtx& ctx,
       gbuf_inds_.push_back(std::move(inds));
       gbuf_vals_.push_back(std::move(vals));
       gbuf_rhs_.push_back(rhs);
+      gbuf_is_bpc_.push_back(is_bpc ? uint8_t{1} : uint8_t{0});
       break;
     case 1:  // active
-      addGlobalCutToPool(ctx, inds, vals, rhs);
+      addGlobalCutToPool(ctx, inds, vals, rhs, is_bpc);
       break;
     default:  // 2 = disabled
       break;
@@ -552,13 +764,16 @@ void HighsComplementarityCuts::drainGlobalBuffer(bool pool, SepCtx& ctx) {
   if (gbuf_inds_.empty()) return;
   if (pool)
     for (size_t i = 0; i < gbuf_inds_.size(); ++i)
-      addGlobalCutToPool(ctx, gbuf_inds_[i], gbuf_vals_[i], gbuf_rhs_[i]);
+      addGlobalCutToPool(ctx, gbuf_inds_[i], gbuf_vals_[i], gbuf_rhs_[i],
+                         gbuf_is_bpc_[i] != 0);
   gbuf_inds_.clear();
   gbuf_vals_.clear();
   gbuf_rhs_.clear();
+  gbuf_is_bpc_.clear();
   gbuf_inds_.shrink_to_fit();
   gbuf_vals_.shrink_to_fit();
   gbuf_rhs_.shrink_to_fit();
+  gbuf_is_bpc_.shrink_to_fit();
 }
 
 // Regime decision on the AGGREGATE cross-worker sample (HighsMipSolverData).
@@ -592,6 +807,21 @@ void HighsComplementarityCuts::decideGlobalizePhase(SepCtx& ctx) {
   }
 }
 
+// Per-family split of this separator's output.  The base class' cut count is
+// a pool delta and therefore SUMS the two families this separator emits;
+// they have different controls (the bound-product pass runs over the full
+// violated list, before the candidate limit, so no cut limit / candidate
+// multiplier / add-time efficacy floor applies to it).  Reported as
+// sub-lines of the family total; the entries are DELIVERY STAGES, so they
+// are not meant to sum to it.
+std::vector<std::pair<std::string, int64_t>>
+HighsComplementarityCuts::cutBreakdown() const {
+  return {{"intersection (root, pooled)", ic_root_pooled_},
+          {"intersection (global companion, pooled)", ic_global_},
+          {"bound-product (emitted)", bpc_emitted_},
+          {"bound-product (pooled)", bpc_pooled_}};
+}
+
 // --- Bound-product cuts --------------------------------------------
 // For a pair whose BOTH sides carry finite, globally valid upper bounds,
 // s * l = 0 implies the linear cut  s/s_ub + l/l_ub <= 1  (each disjunct
@@ -610,13 +840,23 @@ void HighsComplementarityCuts::emitBoundProductCuts(SepCtx& ctx) {
   const HighsDomain& gdom = ctx.gdom;
   const double feastol = ctx.feastol;
   const HighsInt numCol = ctx.numCol;
+  if (gstats.enabled && bpcEnabled()) {
+    if (cutpool.getNumAvailableCuts() > mip.options_mip_->mip_pool_soft_limit)
+      ++gstats.bpc_pass_blocked;
+    else
+      ++gstats.bpc_pass_run;
+  }
   if (bpcEnabled() &&
       cutpool.getNumAvailableCuts() <= mip.options_mip_->mip_pool_soft_limit) {
     std::vector<HighsInt> bpc_inds;
     std::vector<double> bpc_vals;
     for (const ViolatedPair& vp : ctx.violated) {
+      if (gstats.enabled) ++gstats.bpc_seen;
       const double l_ub = gdom.col_upper_[vp.col_l];
-      if (l_ub >= kHighsInf || l_ub <= feastol) continue;
+      if (l_ub >= kHighsInf || l_ub <= feastol) {
+        if (gstats.enabled) ++gstats.bpc_no_lub;
+        continue;
+      }
       // Column pairs: globally valid upper bound on the RESIDUAL from the
       // global domain (s_sign < 0 means residual = bound_val - x, bounded
       // by bound_val - global col_lower).
@@ -630,14 +870,22 @@ void HighsComplementarityCuts::emitBoundProductCuts(SepCtx& ctx) {
               : (gdom.col_lower_[vp.id_s] <= -kHighsInf
                      ? kHighsInf
                      : vp.s_bound_val - gdom.col_lower_[vp.id_s]);
-      if (s_ub >= kHighsInf || s_ub <= feastol) continue;
+      if (s_ub >= kHighsInf || s_ub <= feastol) {
+        if (gstats.enabled) ++gstats.bpc_no_sub;
+        continue;
+      }
       // Violation at the current LP point.
-      if (vp.s_val / s_ub + vp.l_val / l_ub <= 1.0 + feastol) continue;
+      if (vp.s_val / s_ub + vp.l_val / l_ub <= 1.0 + feastol) {
+        if (gstats.enabled) ++gstats.bpc_not_viol;
+        continue;
+      }
       // Emit once per bound level.
       auto& last = bpc_last_[{vp.s_is_row, vp.id_s, vp.col_l}];
       if (last.first != 0.0 && s_ub > 0.99 * last.first &&
-          l_ub > 0.99 * last.second)
+          l_ub > 0.99 * last.second) {
+        if (gstats.enabled) ++gstats.bpc_throttled;
         continue;
+      }
 
       bpc_inds.clear();
       bpc_vals.clear();
@@ -684,7 +932,10 @@ void HighsComplementarityCuts::emitBoundProductCuts(SepCtx& ctx) {
         minc = std::min(minc, a);
       }
       numerics_ok = maxc > 0.0 && maxc <= minc * maxDynamism();
-      if (!numerics_ok) continue;
+      if (!numerics_ok) {
+        if (gstats.enabled) ++gstats.bpc_dynamism;
+        continue;
+      }
 
       // Same reference-point validity check the intersection cuts get
       // (HIGHS_COMPL_CUT_CHECK_SOL): BPC cuts are pooled globally, so an
@@ -734,14 +985,21 @@ void HighsComplementarityCuts::emitBoundProductCuts(SepCtx& ctx) {
       // there is no regime signal and the cut is pooled directly (explicit
       // override).  Either way the cut is the a'x <= rhs form derived above.
       if (globalizeNodeCuts() == 0) {
-        cutpool.addCut(mip, bpc_inds.data(), bpc_vals.data(),
-                       static_cast<HighsInt>(bpc_inds.size()), bpc_rhs,
-                       HighsCutSense::kLe,
-                       /*integral=*/false, /*propagate=*/false,
-                       /*extractCliques=*/false);
+        const HighsInt brow =
+            cutpool.addCut(mip, bpc_inds.data(), bpc_vals.data(),
+                           static_cast<HighsInt>(bpc_inds.size()), bpc_rhs,
+                           HighsCutSense::kLe,
+                           /*integral=*/false, /*propagate=*/false,
+                           /*extractCliques=*/false);
+        if (brow >= 0) {
+          ++bpc_pooled_;
+          cutpool.setCutFamilyBpc(brow);
+        }
       } else {
-        poolGlobalCut(ctx, bpc_inds, bpc_vals, bpc_rhs, HighsCutSense::kLe);
+        poolGlobalCut(ctx, bpc_inds, bpc_vals, bpc_rhs, HighsCutSense::kLe,
+                      /*is_bpc=*/true);
       }
+      ++bpc_emitted_;
       ++gstats.bpc;
     }
   }
@@ -827,10 +1085,6 @@ void HighsComplementarityCuts::buildGlobalizationTables(SepCtx& ctx) {
     if (k < numModelRow) {
       grl = ctx.growLower[k];
       gru = ctx.growUpper[k];
-    } else if (ctx.lpRelaxation.isRowLocalCut(k)) {
-      // Locally-valid cut row: no globally valid bound exists.
-      grow_side_[k] = kNeedsZero;
-      continue;
     } else {
       // Cut-pool row: its LP bounds are globally valid.
       grl = model_lp.row_lower_[k];
@@ -946,9 +1200,9 @@ bool HighsComplementarityCuts::buildCutForPair(SepCtx& ctx, double alpha,
   // reachable displacement from the bound its ray is anchored at,
   // measured on the bounds the cut must be valid against -- the GLOBAL
   // domain for a globally pooled build (shifted-apex and root), the
-  // NODE's LP bounds for an interior-node local cut -- and is required
+  // NODE's LP bounds for an interior-node build -- and is required
   // (>= 0, possibly kHighsInf) for every rayed entity of every build;
-  // node-local cuts are NOT exempt.  A side may be treated as
+  // node-local builds are NOT exempt.  A side may be treated as
   // non-binding only under a range-keyed certificate: te <= 0 (moving
   // the entity away from its anchor only helps), or te * range <= eps
   // (total motion over the whole range is tolerance-level), or (range
@@ -1204,13 +1458,13 @@ bool HighsComplementarityCuts::buildCutForPair(SepCtx& ctx, double alpha,
   // Collect nonzeros.
   //
   // CONTRACT: the cut being assembled here is in the a'x >= cut_rhs form
-  // (kGe -- see the addCut/addLocalCut/poolGlobalCut sinks, and the
+  // (kGe -- see the addCut/poolGlobalCut sinks, and the
   // violation test further down, which fires on a'x < cut_rhs).  So
   // dropping a term a_j*x_j is sound only after weakening the rhs by that
   // term's MAXIMUM over a box valid wherever the cut applies:
   //   sum_{i!=j} a_i x_i = a'x - a_j x_j >= cut_rhs - max_box(a_j x_j).
-  // (Note the GE sense flips this relative to HighsSdProjectedCuts, whose
-  // cuts are in the <= form and therefore subtract the MINIMUM.)  The
+  // (Note the GE sense flips this relative to a <=-form cut, which
+  // subtracts the MINIMUM instead.)  The
   // dynamism guard below is no substitute: it bounds only the RETAINED
   // coefficient band, never (dropped coefficient x reachable value).
   //
@@ -1226,8 +1480,8 @@ bool HighsComplementarityCuts::buildCutForPair(SepCtx& ctx, double alpha,
   // pooled for the whole tree, so it uses the GLOBAL domain; the local
   // build (global==false) is valid only against the LP's own bounds,
   // which at the root ARE the global bounds and at an interior node are
-  // the node's (that build's only sinks are the root pool and
-  // addLocalCut).
+  // the node's (that build's only sink is the root pool; below the root it
+  // is scored and selected, and only its globalized companion is kept).
   // No finite maximum in the needed direction -> KEEP the coefficient
   // rather than dropping it uncompensated.
   // (All of the above is the shared helper's policy, parameterized here as
@@ -1318,8 +1572,8 @@ void HighsComplementarityCuts::separateLpSolution(
   // branch, and the root branch POOLS the winning locally-derived cone
   // (rays anchored on the node-LOCAL domain, including complementarity
   // branching pins made during the plunge) into the GLOBAL cutpool -- an
-  // invalid globalization whenever local != global.  Same fix and same
-  // rationale as HighsSdProjectedCuts.cpp.
+  // invalid globalization whenever local != global.  (The same fix was
+  // applied to the SD projected-cut separator before it was deleted.)
   const bool atRoot = mip.mipdata_->root_eval_active_;
   if (atRoot && !mip.options_mip_->mip_complementarity_root_cuts) return;
   if (!atRoot && !mip.options_mip_->mip_complementarity_node_cuts) return;
@@ -1330,6 +1584,14 @@ void HighsComplementarityCuts::separateLpSolution(
   if (!atRoot &&
       mip.mipdata_->cutuse_phase_.load(std::memory_order_relaxed) == 2)
     return;
+
+  // Depth gate (node cuts only).  nodeDepth() is the search depth of the node
+  // being separated, refreshed once per HighsSeparation::separate() call.
+  const HighsInt node_depth = atRoot ? HighsInt{0} : nodeDepth();
+  if (!atRoot && cutDepthMax() > 0 && node_depth > cutDepthMax()) {
+    if (cdepth.enabled && !mip.submip) ++cdepth.gated;
+    return;
+  }
 
   const HighsInt freq = mip.options_mip_->mip_complementarity_cut_frequency;
   if (freq <= 0) return;
@@ -1369,7 +1631,7 @@ void HighsComplementarityCuts::separateLpSolution(
 #ifdef HIGHS_DEBUGSOL
   // Does the NODE (its column bounds and its model-row bounds, i.e. every
   // branching decision on the path) still contain the debug reference point?
-  // Only then is a node-local cut excluding the reference a validity bug.
+  // Only then is a node-derived cut excluding the reference a validity bug.
   bool dbg_node_contains = false;
   if (mip.mipdata_->debugSolution.debugSolActive) {
     const auto& dsol = mip.mipdata_->debugSolution.debugSolution;
@@ -1410,7 +1672,7 @@ void HighsComplementarityCuts::separateLpSolution(
                        "[dbgsol-lpscan] LP cut row %d (%s) violated by %.6g at "
                        "the reference point (act=%.10g in [%g, %g])\n",
                        (int)k,
-                       lpRelaxation.isRowLocalCut(k) ? "LOCAL" : "cutpool", vio,
+                       "cutpool", vio,
                        ract[k], lo, up);
       }
     }
@@ -1560,17 +1822,36 @@ void HighsComplementarityCuts::separateLpSolution(
 
   if (violated.empty()) return;
 
-  const HighsInt cut_limit = mip.options_mip_->mip_complementarity_cut_limit > 0
-                                 ? mip.options_mip_->mip_complementarity_cut_limit
-                                 : kDefaultCutLimit;
+  // TEMPORARY (HBS_CUT_LIMIT=n): override the node cut cap from the
+  // environment so a A/B can hold the accepted-cut budget fixed while
+  // widening the candidate pool (HIGHS_COMPL_CAND_MULT).  There is no CLI
+  // or env for mip_complementarity_cut_limit otherwise.
+  static const HighsInt env_cut_limit = [] {
+    const char* p = std::getenv("HBS_CUT_LIMIT");
+    return p ? (HighsInt)std::atoi(p) : (HighsInt)0;
+  }();
+  const HighsInt base_cut_limit =
+      env_cut_limit > 0
+          ? env_cut_limit
+          : (mip.options_mip_->mip_complementarity_cut_limit > 0
+                 ? mip.options_mip_->mip_complementarity_cut_limit
+                 : kDefaultCutLimit);
+  // Decaying budget: at node depth d the accepted-cut cap shrinks by one per
+  // HBS_CUT_DEPTH_STEP levels, floored at 1.  Root cuts are unaffected (they
+  // use the fixed cap 100 below).
+  const HighsInt cut_limit =
+      (!atRoot && cutDepthStep() > 0)
+          ? std::max(HighsInt{1}, base_cut_limit - node_depth / cutDepthStep())
+          : base_cut_limit;
 
   // Process most-violated pairs first.
   // At the root node (atRoot above -- root_eval_active_, NOT num_nodes == 0)
   // use a larger cap (100) for aggressive
   // root cutting; the cut pool performs the actual efficacy-based selection
-  // there.  At interior nodes the cuts bypass the pool (addLocalCut), so we
-  // build candidates for more pairs than the cut_limit and select the best
-  // ourselves by an efficacy score with an orthogonality filter (below).
+  // there.  At interior nodes only the globalized companion of an ACCEPTED
+  // candidate reaches the pool, so we build candidates for more pairs than
+  // the cut_limit and select the best ourselves by an efficacy score with
+  // an orthogonality filter (below).
   std::sort(violated.begin(), violated.end(),
             [](const ViolatedPair& a, const ViolatedPair& b) {
               return a.violation > b.violation;
@@ -1603,13 +1884,40 @@ void HighsComplementarityCuts::separateLpSolution(
   }
 
   const HighsInt n_violated = static_cast<HighsInt>(violated.size());
+  // Root cap, HBS_CUT_ROOT_LIMIT (default 100 -- the historical hard-coded
+  // value).  Diagnostic knob: root separation cost tracks cuts PER ROUND,
+  // not the number of rounds (neos-934278 saturates this cap at ~85 cuts a
+  // call and spends 271s over 26 rounds, while lotsize emits ~9 a call and
+  // needs 83 rounds), so a round cap cannot separate the two but a volume
+  // cap might.
+  // Clamped at 0: candidate_limit feeds violated.resize(), so a negative
+  // value would convert to SIZE_MAX and throw std::length_error.  0 is a
+  // legitimate setting -- "separate no root cuts".  Non-numeric input reads
+  // as 0 via atoi, i.e. it disables root cuts rather than being rejected.
+  static const HighsInt env_root_limit = [] {
+    const char* p = std::getenv("HBS_CUT_ROOT_LIMIT");
+    return p ? std::max(HighsInt{0}, (HighsInt)std::atoi(p)) : (HighsInt)100;
+  }();
   const HighsInt effective_limit =
       (atRoot && mip.options_mip_->mip_complementarity_root_cuts)
-          ? HighsInt{100}
+          ? env_root_limit
           : cut_limit;
   const HighsInt candidate_limit =
       atRoot ? effective_limit
              : std::min(n_violated, candidateMult() * effective_limit);
+
+  if (cdepth.enabled && !atRoot && !mip.submip)
+    ++cdepth.calls[cutDepthBucket(node_depth)];
+  if (cstat.enabled && !atRoot) {
+    if (mip.submip) {
+      ++cstat.sub_calls;
+    } else {
+      ++cstat.calls;
+      cstat.viol += n_violated;
+      cstat.cand_limit += candidate_limit;
+      if (n_violated > candidate_limit) ++cstat.viol_gt_limit;
+    }
+  }
 
   if (n_violated > candidate_limit)
     violated.resize(candidate_limit);
@@ -1619,6 +1927,28 @@ void HighsComplementarityCuts::separateLpSolution(
       mip.mipdata_->globalize_phase_.load(std::memory_order_relaxed) != 2 &&
       (HighsInt)sol.row_value.size() == numRow &&
       cutpool.getNumAvailableCuts() <= mip.options_mip_->mip_pool_soft_limit;
+
+  // poolGlobalCut is the ONLY node sink, and it only fires under `globalize`:
+  // the locally derived cut is never delivered anywhere (see the selection
+  // loop below).  So with globalize false -- globalizeNodeCuts() == 0, the
+  // adaptive kill switch latched at phase 2, a stale row_value, or a cut pool
+  // over the soft limit -- everything from here on is dead work: the BTRANs
+  // and tableau extractions, every buildCutForPair, the sort, the score floor
+  // and the O(k^2) parallelism filter, all producing nothing.  Bail out, the
+  // way the root path bails on an over-full pool above.
+  //
+  // Placed AFTER emitBoundProductCuts, the buffer drain and the candidate-cap
+  // bookkeeping, so bound-product cuts are exactly what they were and the set
+  // of cuts produced is unchanged.
+  //
+  // The per-round diagnostic counters (cstat/fstat/cdepth) and, under
+  // HBS_CUT_MINSCORE=1 ONLY, the cross-round floor state node_best_score_ /
+  // node_min_score_factor_ are not updated on a skipped round.  `globalize`
+  // includes a dynamic pool-fullness test that can flip back to true after
+  // aging, so under mode 1 a later round could see a staler floor than it
+  // would have without this return.  The DEFAULT is mode 2, a per-round
+  // floor with no cross-round state, so the default path is unaffected.
+  if (!atRoot && !globalize) return;
 
   // --- Shifted-apex globalization tables (see file header and
   // buildGlobalizationTables) ---
@@ -1715,8 +2045,8 @@ void HighsComplementarityCuts::separateLpSolution(
     };
 
     // Debug validity check against a known-feasible reference solution.
-    // Cuts here are valid for the domain they were derived on: node-local
-    // cuts for the node domain, globalized/root cuts for the *current
+    // Cuts here are valid for the domain they were derived on: node
+    // builds for the node domain, globalized/root cuts for the *current
     // global domain* -- which is optimality-tightened (redcost fixing,
     // depth-0 bound promotions), so a reference optimum that the domain has
     // already excluded may legitimately violate them.  A violation is only
@@ -1859,7 +2189,8 @@ void HighsComplementarityCuts::separateLpSolution(
     // Mode 1 pools every built global variant immediately; mode 2 defers to
     // the node-cut selection below and pools only accepted candidates.
     if (have_gcut && globalizeNodeCuts() == 1)
-      poolGlobalCut(ctx, gcut.inds, gcut.vals, gcut.rhs, HighsCutSense::kGe);
+      poolGlobalCut(ctx, gcut.inds, gcut.vals, gcut.rhs, HighsCutSense::kGe,
+                    /*is_bpc=*/false);
 
     // Tilt configurations.  The α (s̄-side) tilt is applied per the far-bound
     // guard.  The β (λ̄-side) tilt always sacrifices tiltLambdaFraction of
@@ -1943,16 +2274,40 @@ void HighsComplementarityCuts::separateLpSolution(
     }
 
     if (atRoot) {
-      // Intersection cut is a'x >= rhs; the pool normalizes to its own
-      // <= storage form.  The pool's own separation performs efficacy-based
-      // selection among the stored cuts.
+      // Root cuts go through HighsCutGeneration::finalizeAndAddCut -- the
+      // entry vanilla HiGHS provides for externally generated cuts (its other
+      // caller is HighsPathSeparator).  That buys the coefficient cleanup,
+      // the 10*feastol violation check, tightenCoefficients and duplicate
+      // rejection that every upstream separator passes through and this one
+      // previously skipped by calling cutpool.addCut directly.
+      //
+      // finalizeAndAddCut works in the a'x <= rhs form, so negate the kGe
+      // intersection cut -- exactly the transform addCut applied internally.
       cut_inds = win.inds;
       cut_vals = win.vals;
-      cutpool.addCut(mip, cut_inds.data(), cut_vals.data(),
-                     static_cast<HighsInt>(cut_inds.size()), win.rhs,
-                     HighsCutSense::kGe,
-                     /*integral=*/false, /*propagate=*/false,
-                     /*extractCliques=*/false);
+      for (double& v : cut_vals) v = -v;
+      double le_rhs = -win.rhs;
+      HighsCutGeneration cutGen(ctx.lpRelaxation, cutpool);
+      // skipTinyDrop: skipping the tiny-coefficient drop ENTIRELY is what
+      // preserves these cuts.  The drop compensates the rhs over the column's
+      // bound, so on a LARGE bound -- and KKT models are full of them -- it
+      // moves the cut far enough to erase its violation.  Measured on
+      // lotsize_0_100: 757 root cuts pooled in 0.82s with the drop skipped
+      // versus 123 and a time limit with it, and merely bounding the shift to
+      // feastol still costs 46x.  Keeping every coefficient is sound by
+      // construction: an unmodified cut cannot be weakened.
+      // propagate = true: the pooled cut takes part in CutpoolPropagation, so
+      // it tightens bounds as well as cutting -- deliberate, and the reason
+      // this sink does not simply mirror the old direct addCut call.
+      // extractCliques = false: these are continuous cuts over KKT variables
+      // (slacks and multipliers), so there is no clique structure to find and
+      // the extraction is pure cost.  Every cut sink in this fork passes
+      // false; only vanilla HiGHS's own binary-row separators want it.
+      if (cutGen.finalizeAndAddCut(ctx.gdom, cut_inds, cut_vals, le_rhs,
+                                   /*skipTinyDrop=*/true,
+                                   /*propagate=*/true,
+                                   /*extractCliques=*/false))
+        ++ic_root_pooled_;
       ++cutsAdded;
     } else {
       // Keep as a candidate; scoring and selection happen after the loop.
@@ -1981,11 +2336,83 @@ void HighsComplementarityCuts::separateLpSolution(
   // best-scored candidates (efficacy with a support penalty, the same score
   // HighsCutPool::separate uses) while rejecting candidates nearly parallel
   // to an already accepted cut.
+  if (cstat.enabled && !atRoot) {
+    if (mip.submip) {
+      cstat.sub_built += (long)candidates.size();
+    } else {
+      cstat.built += (long)candidates.size();
+    }
+  }
+  const HighsInt cstat_added_before = cutsAdded;
   if (!atRoot && !candidates.empty()) {
     std::sort(candidates.begin(), candidates.end(),
               [](const Candidate& a, const Candidate& b) {
                 return a.score > b.score;
               });
+    // Add-time efficacy floor (see the FloorStat block at the top of this
+    // file).  Drops the tail of the sorted candidate list before the budget
+    // and parallelism filters see it, so a weak cut is not merely
+    // out-prioritised but never added at all.
+    size_t n_pass = candidates.size();
+    const bool floor_here =
+        nodeCutMinScore() != 0 && node_depth > nodeCutMinScoreDepth();
+    if (!floor_here) {
+      // no filtering at this node
+    } else if (nodeCutMinScore() == 2) {
+      // Per-round relative floor: drop everything below f * (best score in
+      // this round).  candidates[0] always clears it, so a round never goes
+      // empty; there is no cross-round state, hence nothing to ratchet.
+      const double minScore = nodeCutMinScoreF0() * candidates[0].score;
+      size_t k = 0;
+      while (k < candidates.size() && candidates[k].score >= minScore) ++k;
+      n_pass = std::max(k, size_t{1});
+      if (fstat.enabled && !mip.submip) {
+        ++fstat.rounds;
+        fstat.cand += (long)candidates.size();
+        fstat.passed += (long)n_pass;
+        if (n_pass == candidates.size()) ++fstat.tightened;
+      }
+      if (n_pass < candidates.size()) candidates.resize(n_pass);
+    } else if (nodeCutMinScore() == 1) {
+      if (node_min_score_factor_ < 0.0)
+        node_min_score_factor_ = nodeCutMinScoreF0();
+      node_best_score_ = std::max(node_best_score_, candidates[0].score);
+      const double minScore = node_min_score_factor_ * node_best_score_;
+      size_t k = 0;
+      while (k < candidates.size() && candidates[k].score >= minScore) ++k;
+      // HighsCutPool uses n/20; at node scale n is at most
+      // candidateMult()*cut_limit (10 by default), so n/20 is 0 and the
+      // relax branch below would be inert.  HBS_CUT_MINSCORE_LOW exposes
+      // the divisor so the starvation guard can be made to bite.
+      static const size_t low_div = [] {
+        const char* p = std::getenv("HBS_CUT_MINSCORE_LOW");
+        return p ? (size_t)std::max(1, std::atoi(p)) : (size_t)20;
+      }();
+      const size_t lowerThreshold = candidates.size() / low_div;
+      const size_t upperThreshold = candidates.size() - 1;
+      bool relaxed = false, tightened = false;
+      if (k <= lowerThreshold) {
+        // Never starve a round below half its candidates; re-derive the
+        // factor from the candidate that ends up at the boundary.
+        k = std::max(candidates.size() / 2, size_t{1});
+        node_min_score_factor_ =
+            candidates[k - 1].score / std::max(node_best_score_, 1e-30);
+        relaxed = true;
+      } else if (k > upperThreshold) {
+        node_min_score_factor_ =
+            candidates[upperThreshold].score / std::max(node_best_score_, 1e-30);
+        tightened = true;
+      }
+      n_pass = k;
+      if (fstat.enabled && !mip.submip) {
+        ++fstat.rounds;
+        fstat.cand += (long)candidates.size();
+        fstat.passed += (long)n_pass;
+        if (relaxed) ++fstat.relaxed;
+        if (tightened) ++fstat.tightened;
+      }
+      if (n_pass < candidates.size()) candidates.resize(n_pass);
+    }
     // Accepted cuts are kept SPARSE; one reusable dense scatter of the
     // CANDIDATE serves every parallelism dot product.  Each dot sums the
     // same nonzero products in the same ascending-index order as the old
@@ -1996,7 +2423,10 @@ void HighsComplementarityCuts::separateLpSolution(
     std::vector<double> accepted_norms;
     std::vector<double> dense(numCol, 0.0);
     for (const Candidate& cand : candidates) {
-      if (cutsAdded >= effective_limit) break;
+      if (cutsAdded >= effective_limit) {
+        if (cstat.enabled && !mip.submip) ++cstat.hit_limit;
+        break;
+      }
       for (size_t i = 0; i < cand.inds.size(); ++i)
         dense[cand.inds[i]] = cand.vals[i];
       bool parallel = false;
@@ -2010,19 +2440,33 @@ void HighsComplementarityCuts::separateLpSolution(
       // Clear only the touched entries; the scatter stays all-zero between
       // candidates.
       for (size_t i = 0; i < cand.inds.size(); ++i) dense[cand.inds[i]] = 0.0;
-      if (parallel) continue;
+      if (parallel) {
+        if (cstat.enabled && !mip.submip) ++cstat.rej_par;
+        continue;
+      }
 
-      lpRelaxation.addLocalCut(cand.inds.data(), cand.vals.data(),
-                               static_cast<HighsInt>(cand.inds.size()),
-                               cand.rhs, HighsCutSense::kGe);
+      // The node cut itself is not delivered anywhere: only its globally
+      // valid shifted-apex variant is pooled below.  It is still counted, so
+      // the cut limit, the parallelism filter and hence the pooled global set
+      // are exactly what they were when the local row was appended too.
       ++cutsAdded;
       // Accepted candidate: pool its globally valid variant (mode 2).
       if (!cand.ginds.empty())
         poolGlobalCut(ctx, cand.ginds, cand.gvals, cand.grhs,
-                      HighsCutSense::kGe);
+                      HighsCutSense::kGe, /*is_bpc=*/false);
       accepted_inds.push_back(cand.inds);
       accepted_vals.push_back(cand.vals);
       accepted_norms.push_back(cand.norm);
     }
   }
+  if (cstat.enabled && !atRoot) {
+    const long added = (long)(cutsAdded - cstat_added_before);
+    if (mip.submip)
+      cstat.sub_accepted += added;
+    else
+      cstat.accepted += added;
+  }
+  if (cdepth.enabled && !atRoot && !mip.submip)
+    cdepth.cuts[cutDepthBucket(node_depth)] +=
+        (long)(cutsAdded - cstat_added_before);
 }
