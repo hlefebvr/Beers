@@ -2918,6 +2918,25 @@ namespace highs::bilevel
           ? Real(d->synthetic_ticks) / det_ticks_per_sec()
           : Real(d->running_time);
       }
+      // Effort left in the whole B&B budget, in the same seconds every
+      // heuristic cap is written in.  ALWAYS via heur_clock, never via
+      // d->running_time: under HBS_DETERMINISTIC (default on) the caps are
+      // tick-denominated, and a wall read here lets machine speed decide
+      // whether a heuristic fires and thus reshapes the tree.  That is not
+      // hypothetical -- backlog 3.3 is a wall-clock quantity clamping a tick
+      // budget, and the xu coin-flip was a wall race in exactly this spot.
+      Real bnb_time_left(const HighsCallbackOutput* d) const
+      { return padm_opts_.bnb_time_limit - heur_clock(d); }
+
+      // The heuristic cap formula: an engine's own cap, clamped against the
+      // effort left, floored so a nearly-exhausted budget still buys one
+      // usable attempt rather than a degenerate zero-length run.  Written out
+      // by hand at seven sites before this; the floor is the part that varies
+      // (1s everywhere except fj_time_cap's 0.5s), so it is a parameter.
+      Real heur_budget(Real cap, Real floor,
+                       const HighsCallbackOutput* d) const
+      { return std::max(floor, std::min(cap, bnb_time_left(d))); }
+
       // Sum of the three per-engine wall accumulators, i.e. total node-heur
       // wall so far.  Cheap to recompute from the existing *_secs_ members.
       Real node_heur_wall() const
