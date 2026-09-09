@@ -82,7 +82,14 @@ def run(binary, stem, time_limit, extra):
     # to all-None on BOTH sides, compares equal, and lands in the harmless
     # no-verdict bucket -- the harness would report a segfaulting build as
     # nothing to see.
-    if p.returncode != 0:
+    #
+    # The exit status now CARRIES the outcome (RunHighsBilevel.cpp:
+    # 0 optimal, 2 infeasible, 3 time limit, 4 numeric, 5 suboptimal), so a
+    # bare `!= 0` would relabel every legitimate time-limit run as "EXIT-3"
+    # and wipe out the comparison. Only a code outside that set -- 1 (usage /
+    # unreadable instance / exception) or a signal-derived 128+n -- means the
+    # run produced no result.
+    if p.returncode not in (0, 2, 3, 4, 5):
         r["status"] = "EXIT-%d" % p.returncode
     return r
 

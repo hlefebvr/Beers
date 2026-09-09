@@ -1327,12 +1327,40 @@ vacuous. `ctest` 207/207. Behaviour-neutral: `adlittle.mps` 87 iterations /
 `static_cast<Dimension>(std::stoll(...))` with `Dimension = int` truncates
 silently; `stoll` accepts trailing garbage (`"12abc"` → 12) with no diagnostic.
 
-### 5.9 OPEN · MEDIUM · `RunHighsBilevel` always exits 0
+### 5.9 FIXED 2026-09-09 · MEDIUM · `RunHighsBilevel` always exits 0
 `app/RunHighsBilevel.cpp:275, 298`
 
 `solve()` returns void and `main` returns 0 on every non-throwing path, so
 optimal / time-limit / infeasible / numeric-failure are indistinguishable to any
 script. `MIPSolverExitCode` exists but never reaches the exit status.
+
+**Fix.** `HiGHSBilevelSolver` gains `status()` (plus `incumbent()`,
+`best_bound()`, `nodes_explored()`); `main` maps it through `exit_code_of`:
+0 optimal, 1 no result (usage / instance / exception), 2 infeasible, 3 time
+limit, 4 numeric or any other `MIPSolverExitCode`. 5/6 exist only to keep the
+switch exhaustive and are documented as not currently produced —
+`run_native_bnb` never assigns `SUBOPTIMAL`, and `INPROGRESS` is always
+overwritten. Documented in `--help` and in `docs/solver_options.md`.
+
+**In-repo breakage this change would have caused.** `check/bilevel/ab_compare.py`
+overwrote `status` with `"EXIT-%d"` on *any* non-zero return code. Left alone,
+every time-limit run would have been relabelled `EXIT-3` on both sides and the
+comparison destroyed. Its guard now excludes the outcome codes `{0,2,3,4,5}`
+while keeping its original point (a segfault must not parse as "no data").
+
+**Verification** — each outcome produced by actually running the binary and
+reading `$?`: `2AP05-13 -r lp-lp` → 0 (Optimal); `general20-20-10-20-20-4
+-r mip-lp -t 10` → 3 (Time limit reached); a synthetic instance with
+conflicting leader rows → 2 (Infeasible); missing instance / no `-i` /
+unknown flag / `-t abc` → 1; `-h` → 0. `ctest` 207/207; `adlittle.mps` 87
+iterations / 2.2549496316e+05; all eight `-r lp-lp` references and
+`K5040W06.KNP -r mip-lp` unchanged in objective and node count. The only
+observable change on the solver path is the exit status itself.
+
+**Noted, not changed:** an instance with no bilevel-feasible point
+(`biella1_0_100`) reports `Optimal` with primal bound `1e10` and therefore
+exits 0. The exit status alone will not flag that case; it is a report-level
+convention, out of scope here.
 
 ### 5.10 OPEN · LOW · `.gitignore` line is concatenated
 `.gitignore:299` (verified 2026-09) — reads `build-latestbuild-fj/`, because the

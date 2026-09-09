@@ -26,6 +26,29 @@ Usage: `highs_bilevel_solver -i <instance> [options]`
 | `-Q <v>` | `--padm-penalty` | 0 (auto) | Initial PADM penalty parameter. 0 = auto (default): the ROOT run opens at the standalone value **1** and, if that attempt dies in the max-penalty stall give-up without a feasible point (~10 ADM iterations, measured on xuLarge1000-2/-10), restarts once from the scale-aware value `64 * max(1,‖cu,du‖∞) / max(1,‖dl‖∞)`; node-level PADM always uses the scale-aware value (node re-seeds are near-complementary, where the low ramp only stalls). At `-j>1` the portfolio diversifies instead of restarting: even workers open at 1, odd workers scale-aware. Root-only probes 2026-08-09 (95 mixed-integer + 45 interdiction-family instances): the low open fixes the entire rndgraph/tree root-gap pathology (411%→0.7%, 1338%→13.5%, four instances to 0%) and is neutral-to-better on 93/95 mixed-integer instances; the scale-aware fallback recovers the 2 stall failures. A nonzero value pins every attempt/worker to exactly that penalty (no restart, no diversification) |
 | `-s <x>` | `--mip-solver` | ignored | Accepted for test-script compatibility (backend is always HiGHS) |
 
+### Exit status
+
+Until 2026-09-09 every non-throwing path returned 0, so a harness could not
+tell a proven optimum from a wall-clock timeout, an infeasible model or a
+numerical failure — it had to parse the report, and a run that produced no
+report at all looked the same as one that solved. `main` now maps the solver's
+`StatusCode` (`app/RunHighsBilevel.cpp`, `exit_code_of`):
+
+| Code | Meaning |
+|---|---|
+| 0 | proven optimal (also `-h`) |
+| 1 | run produced no result: usage error, unreadable/missing instance, exception |
+| 2 | proven infeasible — a valid result, not a failure |
+| 3 | time limit reached; an incumbent may or may not exist |
+| 4 | numerical trouble, or any `MIPSolverExitCode` outside the four handled arms |
+| 5, 6 | not currently produced; they exist to keep `exit_code_of` exhaustive (`SUBOPTIMAL` is never assigned, `INPROGRESS` is always overwritten) |
+
+Scripts that only test `$? == 0` keep working, with one deliberate change: a
+time-limit run used to report success and now reports 3. Anything reading the
+status must therefore treat `{0,2,3,4,5}` as "the solver ran and reported" and
+only 1 / 128+n as "no result" — `check/bilevel/ab_compare.py` does exactly
+that, and a bare `!= 0` there would relabel every time-limit run `EXIT-3`.
+
 ## `HBS_*` environment variables (solver wrapper, `incl/highs_bilevel/`)
 
 | Variable | Values | Meaning |

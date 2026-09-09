@@ -112,6 +112,17 @@ namespace highs::bilevel
         run_native_bnb(options, prep_total);
       }
 
+      // Outcome of the last solve().  run_native_bnb sets this on every
+      // path (the MIPSolverExitCode switch has a default arm, and the
+      // plain-LP fallback only corrects an already-set status), so after
+      // solve() returns it is never INPROGRESS.  The app maps it to the
+      // process exit status; a benchmark harness must be able to tell
+      // "proven optimal" from "hit the wall" from "numerical trouble".
+      StatusCode status() const { return status_; }
+      Real       incumbent() const { return incumbent_; }
+      Real       best_bound() const { return best_bound_; }
+      Count      nodes_explored() const { return nodes_explored_; }
+
     private:
 
       // ------------------------------------------------------------------
