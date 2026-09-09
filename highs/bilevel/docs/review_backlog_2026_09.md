@@ -1306,20 +1306,88 @@ fork's addition was appended to upstream's newline-less last line. Neither
 
 ## 6. MIP data / instrumentation
 
-### 6.1 OPEN · HIGH · debug-solution loader has no size check
-`highs/mip/HighsDebugSol.cpp:42-43, 76-96`
+### 6.1 FIXED 2026-09-09 · HIGH · debug-solution loader has no size check
+`highs/mip/HighsDebugSol.cpp`, `activate()`
 
-`nametoidx` is built from `orig_model_->col_names_` with no size check (OOB read
-when names are absent). If every lookup misses, `debugOrigSolution` stays
-all-zero, which trivially satisfies complementarity, passes the activation gate,
-prints "debug sol active", and runs the whole facility against the zero vector.
+`nametoidx` was built from `orig_model_->col_names_` with no size check (OOB read
+when names are absent). If every lookup missed, `debugOrigSolution` stayed
+all-zero, which trivially satisfies complementarity, passed the activation gate,
+printed "debug sol active", and ran the whole facility against the zero vector.
 
-### 6.2 OPEN · HIGH · `checkStoredConflict` silently skips the worst case
-`highs/mip/HighsDebugSol.cpp:432-434`
+BOTH halves measured, both real.
 
-`continue`s on `entries[i].isRow` and on an out-of-range `col` — the condition
-`HighsConflictPool.cpp:12-31` calls "a wrongly pruned optimum, the worst failure
-shape this subsystem has". Should assert.
+*All-zero acceptance* — `highs-bilevel`, `-r lp-lp`, 2AP05-13, `-DDEBUGSOL=ON`,
+a solution file naming columns the model does not have: **0 of 145 names
+matched**, `|x|_1 = 0`, `debug sol active` printed. The run then died on
+`registerDomain`'s row-bound assert — a soundness ABORT produced by the
+instrument itself, indistinguishable from a real one. Same on `-r mip-lp`
+(`activate()` runs before any mode-specific code, so the mode cannot matter).
+
+*OOB read* — needs a model with no column names. Neither shipped binary
+produces one (`highs` gets names from the MPS reader; the bilevel model builder
+calls `passColName` — measured `col_names = 145` for the KKT model of
+2AP05-13, which refutes the "the KKT model has no names" guess). Reachable
+through the library API: a 3-column MIP passed with `Highs::passModel` and no
+names reports `num_col = 3, col_names = 0` inside `activate()`, i.e. three
+reads past the end of an empty vector. `Highs::clearModelNames()` is public and
+gets there too.
+
+FIX: refuse activation, loudly, in three cases — `col_names_.size() !=
+num_col_`; any value line in the file naming no column; and a *dense* file
+(`# Columns N`, `N >= 0`) that does not assign every column. Sparse files
+(`# Columns -k`) still load, since absence there IS the value. Every refusal
+path now clears `debugOrigSolution` / `debugSolution` / `debugSolRowActivity`
+and resets `debugSolObjective` — including the pre-existing complementarity
+refusal, which used to leave a loaded-but-inactive solution for `shrink()` to
+keep remapping.
+
+Also added `HBS_DEBUGSOL_FILE` (HIGHS_DEBUGSOL builds only, never overriding
+the option): `mip_debug_solution_file` is a HiGHS option and `RunHighsBilevel`
+has no plumbing for it, so the fork's primary soundness instrument could not be
+switched on from the fork's own binary at all.
+
+Verified: `ctest` 207/207; all eight reference instances bit-identical in nodes
+and objective (`-r lp-lp`); `highs` + a correct solution file on flugpl / gt2 /
+egout / rgn / dcmulti / lseu still activates and runs (444 live conflict checks
+across them), and the bogus-file runs above now print the refusal instead of
+aborting.
+
+### 6.2 REFUTED 2026-09-09 · was HIGH · `checkStoredConflict` silently skips the worst case
+`highs/mip/HighsDebugSol.cpp`, `checkStoredConflict`
+
+The reasoning is sound — a skipped entry makes `numSatisfied < len`
+unfalsifiable, so the clause is waved through — but neither skip is reachable,
+so an assert would sit on a path no call site can produce.
+
+`isRow` is impossible **statically**: the only two callers are
+`HighsConflictPool::addConflictCut` (returns before writing anything when
+`conflictHasRowEntry(reasonSideFrontier)`) and `addReconvergenceCut` (same,
+plus `reconvergenceDomchg.isRow`). The entries handed to this function are
+exactly those frontier members, and entry 0 of a reconvergence clause is
+`flip(head)`, whose three-member aggregate initialisation leaves `isRow`
+false. The pool-level filter is unconditional and sits *above* this call.
+
+MEASURED (stock MIPs through `highs`, `-DDEBUGSOL=ON`, correct solution files;
+counting restricted to calls where `debugSolActive` — the first pass counted
+inactive calls too and reported thousands of "out-of-range columns" that the
+function's own early return had already made irrelevant, which is the trap this
+entry is a good example of):
+
+| instance | live checks | entries | isRow | col out of range | checks with any skip |
+|---|---|---|---|---|---|
+| flugpl | 266 | 857 | 0 | 0 | 0 |
+| bell5 | 144 | 907 | 0 | 0 | 0 |
+| dcmulti | 28 | 124 | 0 | 0 | 0 |
+| lseu | 4 | 115 | 0 | 0 | 0 |
+| gt2 | 1 | 19 | 0 | 0 | 0 |
+| egout | 1 | 13 | 0 | 0 | 0 |
+
+`debugSolution.size() == numCol()` at all 444. `highs-bilevel` reaches this
+function **zero** times on 2AP05-13 and general20-20-10-20-20-4 in BOTH
+`-r lp-lp` and `-r mip-lp` (conflict analysis bails out on pair models), so
+stock MIPs are the entire live population — and there `isRow` cannot exist at
+all, no row pairs being present. No code change; the proof is recorded in the
+comment at the skip so it does not get "fixed" later.
 
 ### 6.3 OPEN · MEDIUM · `hasSdTemplate` reads the wrong model
 `highs/mip/HighsMipSolverData.cpp` (`hasSdTemplate`)

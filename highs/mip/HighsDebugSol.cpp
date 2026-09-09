@@ -10,6 +10,7 @@
 #ifdef HIGHS_DEBUGSOL
 
 #include <algorithm>
+#include <cstdlib>
 #include <fstream>
 
 #include "io/FilereaderMps.h"
@@ -26,28 +27,83 @@ HighsDebugSol::HighsDebugSol(HighsMipSolver& mipsolver)
 }
 
 void HighsDebugSol::activate() {
+  // `mip_debug_solution_file` is a HiGHS option, and the fork's own
+  // `highs-bilevel` driver has no plumbing to set one, so the instrument was
+  // unreachable from the binary this fork is actually developed against.
+  // HBS_DEBUGSOL_FILE is that plumbing; it exists only in HIGHS_DEBUGSOL
+  // builds (this whole file is inside the #ifdef) and never overrides an
+  // explicitly set option.
+  std::string solution_file = mipsolver->options_mip_->mip_debug_solution_file;
+  if (solution_file.empty()) {
+    if (const char* env = std::getenv("HBS_DEBUGSOL_FILE"))
+      solution_file = env;
+  }
   if (!mipsolver->submip &&
       debugSolObjective <= mipsolver->mipdata_->upper_limit &&
-      !mipsolver->options_mip_->mip_debug_solution_file.empty()) {
+      !solution_file.empty()) {
     highsLogDev(mipsolver->options_mip_->log_options, HighsLogType::kInfo,
-                "reading debug solution file %s\n",
-                mipsolver->options_mip_->mip_debug_solution_file.c_str());
-    std::ifstream file(mipsolver->options_mip_->mip_debug_solution_file);
+                "reading debug solution file %s\n", solution_file.c_str());
+    std::ifstream file(solution_file);
     if (file) {
       std::string varname;
       double varval;
       std::string line;
       bool incolsection = false;
       std::map<std::string, int> nametoidx;
+      const HighsLp& orig = *mipsolver->orig_model_;
 
-      for (HighsInt i = 0; i != mipsolver->orig_model_->num_col_; ++i)
-        nametoidx[mipsolver->orig_model_->col_names_[i]] = i;
+      // Refusing to activate must leave NOTHING behind: `shrink()` remaps on
+      // a non-empty debugSolution whether or not the instrument is active,
+      // and debugSolObjective feeds newIncumbentFound.  A half-loaded
+      // solution is the state this whole function exists to avoid.
+      auto refuse = [&]() {
+        debugOrigSolution.clear();
+        debugSolution.clear();
+        debugSolRowActivity.clear();
+        debugSolObjective = -kHighsInf;
+        debugSolActive = false;
+      };
 
-      debugOrigSolution.resize(mipsolver->orig_model_->num_col_, 0.0);
+      // The name table is the ONLY way this loader can line a file up with
+      // the model, and a model built through the API carries no names at all
+      // (`passModel` does not invent them; `clearModelNames()` removes them).
+      // Indexing col_names_ by column then reads past the end -- measured
+      // reachable: a 3-column API-built MIP reports col_names_ = 0 here.
+      // Neither shipped binary hits it (the MPS reader names every column,
+      // and the bilevel model builder calls passColName), but the library
+      // API does, and the read is undefined behaviour rather than a miss.
+      if ((HighsInt)orig.col_names_.size() != orig.num_col_) {
+        highsLogUser(mipsolver->options_mip_->log_options,
+                     HighsLogType::kWarning,
+                     "debug solution: model has %d columns but %d column "
+                     "names, so '%s' cannot be matched by name; debug "
+                     "solution NOT activated\n",
+                     (int)orig.num_col_, (int)orig.col_names_.size(),
+                     solution_file.c_str());
+        refuse();
+        return;
+      }
+
+      for (HighsInt i = 0; i != orig.num_col_; ++i)
+        nametoidx[orig.col_names_[i]] = i;
+
+      // Header count: >= 0 is a dense file (every column listed), < 0 is the
+      // sparse style (`# Columns -k`, only k nonzeros, "name value index"),
+      // where columns absent from the file are legitimately zero.
+      HighsInt header_num_col = 0;
+      bool have_header_count = false;
+      HighsInt num_value_lines = 0;
+      HighsInt num_unmatched_names = 0;
+      std::vector<bool> assigned(orig.num_col_, false);
+      HighsInt num_assigned = 0;
+
+      debugOrigSolution.assign(orig.num_col_, 0.0);
       while (std::getline(file, line)) {
         // Check for start and stop markers
         if (line.find("# Columns") != std::string::npos) {
           incolsection = true;
+          std::istringstream header(line.substr(line.find("# Columns") + 9));
+          have_header_count = static_cast<bool>(header >> header_num_col);
           continue;
         }
         if (line.find("# Rows") != std::string::npos) {
@@ -56,15 +112,61 @@ void HighsDebugSol::activate() {
         if (!incolsection) continue;
 
         std::istringstream linestream(line);
-        linestream >> varname;
+        // Reset per line: a blank line leaves `varname` holding the PREVIOUS
+        // line's name, which would be counted (and matched) twice.
+        varname.clear();
+        if (!(linestream >> varname)) continue;
+        ++num_value_lines;
         auto it = nametoidx.find(varname);
-        if (it != nametoidx.end()) {
-          linestream >> varval;
-          debugOrigSolution[it->second] = varval;
-          highsLogDev(mipsolver->options_mip_->log_options, HighsLogType::kInfo,
-                      "%s = %g\n", varname.c_str(), varval);
+        if (it == nametoidx.end()) {
+          ++num_unmatched_names;
+          continue;
         }
+        linestream >> varval;
+        debugOrigSolution[it->second] = varval;
+        if (!assigned[it->second]) {
+          assigned[it->second] = true;
+          ++num_assigned;
+        }
+        highsLogDev(mipsolver->options_mip_->log_options, HighsLogType::kInfo,
+                    "%s = %g\n", varname.c_str(), varval);
       }
+
+      // The failure this guards is not hypothetical: a file written for a
+      // different model (or for the same model before it was renamed) misses
+      // on every lookup, leaves debugOrigSolution ALL-ZERO, and the zero
+      // vector satisfies complementarity identically -- so it sails through
+      // the gate below and the whole facility then runs against a point that
+      // is not a solution.  Measured on 2AP05-13 (-r lp-lp): 0 of 145 names
+      // matched, "debug sol active" printed, and the first registerDomain
+      // row-bound assert fired -- a soundness abort with no soundness bug.
+      if (num_unmatched_names > 0) {
+        highsLogUser(mipsolver->options_mip_->log_options,
+                     HighsLogType::kWarning,
+                     "debug solution: %d of %d value lines in '%s' name no "
+                     "column of this model; debug solution NOT activated\n",
+                     (int)num_unmatched_names, (int)num_value_lines,
+                     solution_file.c_str());
+        refuse();
+        return;
+      }
+      // Dense files must cover every column; an unlisted column would be
+      // silently fabricated as 0.  Sparse files (negative header count) list
+      // only the nonzeros, so absence there IS the value.
+      const bool sparse_file = have_header_count && header_num_col < 0;
+      if (sparse_file ? num_value_lines != -header_num_col
+                      : num_assigned != orig.num_col_) {
+        highsLogUser(mipsolver->options_mip_->log_options,
+                     HighsLogType::kWarning,
+                     "debug solution: '%s' assigns %d of %d columns (%d value "
+                     "lines, header count %d); debug solution NOT activated\n",
+                     solution_file.c_str(), (int)num_assigned,
+                     (int)orig.num_col_, (int)num_value_lines,
+                     have_header_count ? (int)header_num_col : 0);
+        refuse();
+        return;
+      }
+
       debugSolution = debugOrigSolution;
 
       HighsCDouble debugsolobj = 0.0;
@@ -93,6 +195,7 @@ void HighsDebugSol::activate() {
             "debug solution: complementarity violation %g exceeds tolerance; "
             "debug solution NOT activated\n",
             dbg_complementarity_violation);
+        refuse();
         return;
       }
 
@@ -102,7 +205,7 @@ void HighsDebugSol::activate() {
     } else {
       highsLogUser(mipsolver->options_mip_->log_options, HighsLogType::kWarning,
                    "debug solution: could not open file '%s'\n",
-                   mipsolver->options_mip_->mip_debug_solution_file.c_str());
+                   solution_file.c_str());
       HighsModel model;
       model.lp_ = *mipsolver->model_;
       model.lp_.col_names_.clear();
@@ -490,6 +593,24 @@ void HighsDebugSol::checkStoredConflict(const HighsDomainChange* entries,
     // conservative direction, and it matches checkConflictReasonFrontier.
     // A row-typed entry carries a ROW index in .column and is not comparable
     // against the column-indexed debug solution.
+    //
+    // BOTH skips are UNREACHABLE, and were re-checked 2026-09-09 because
+    // "skipping makes numSatisfied < len unfalsifiable, so the check silently
+    // passes" is a fair reading that would otherwise get acted on:
+    //   * isRow -- statically impossible at both (only) call sites.
+    //     HighsConflictPool::addConflictCut returns before writing anything
+    //     when conflictHasRowEntry(reasonSideFrontier), and
+    //     addReconvergenceCut when that OR reconvergenceDomchg.isRow; the
+    //     entries written are exactly those frontier members, and entry 0 of
+    //     a reconvergence clause is flip(head), whose 3-member aggregate init
+    //     leaves isRow false.  Measured: isRow == 0 over 444 live checks
+    //     (flugpl 266, bell5 144, dcmulti 28, lseu 4, gt2 1, egout 1).
+    //   * col range -- 0 out of those same 444 live checks, with
+    //     debugSolution.size() == numCol() at every one of them.
+    // Turning either into an assert would put an assert on a path no call
+    // site can reach.  The bilevel binary reaches this function ZERO times in
+    // both -r lp-lp and -r mip-lp (conflict analysis bails out on pair
+    // models), so stock MIPs through `highs` are the whole live population.
     if (entries[i].isRow) continue;
     const HighsInt col = entries[i].column;
     if (col < 0 || col >= (HighsInt)debugSolution.size()) continue;
