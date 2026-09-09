@@ -214,42 +214,147 @@ never applying `localdom.row_lower_/row_upper_`, and `changedrows_` was already
 consumed. Any row-active pin on the path is silently dropped, so the node is
 re-evaluated on a relaxation of itself.
 
-### 2.6 OPEN · MEDIUM · `allDeletedBasic` discards the restored root basis
-`highs/mip/HighsLpRelaxation.cpp:761-775`
+### 2.6 CLOSED 2026-09-09 · premise REFUTED · `allDeletedBasic` and the root basis
+`highs/mip/HighsLpRelaxation.cpp`, `removeWorkerSpecificRows` / `removeCuts`
 
-Skips `setBasis(basis)` when any deleted cut row was non-basic.
-`removeWorkerSpecificRows` deletes by `cutpoolindex > 0` regardless of basis
-status and deliberately installs `firstrootbasis` first — so the carefully
-restored root basis is discarded and `optimizeLp()` starts cold. Vanilla
-parallel-MIP path.
+The structural reading is right — `removeCuts` does skip `setBasis(basis)`
+whenever a deleted cut row was non-basic — but on the
+`removeWorkerSpecificRows` path that can never happen, so the restored root
+basis is never discarded and `optimizeLp()` never starts cold there.
 
-### 2.7 OPEN · MEDIUM · missing `kLocal` guard (debug-build abort)
-`highs/mip/HighsLpRelaxation.cpp:735`
+PROOF. `firstrootbasis.row_status` is sized to EXACTLY `mipsolver.numRow()` at
+all three assignment sites (`basisTransfer`, and both arms of the
+`evaluateRootNode` save — whose "keep the current basis" arm is itself guarded
+by `getLp().numRows() == mipsolver.numRow()`). `removeWorkerSpecificRows` then
+does `root_basis.row_status.resize(numRows(), kBasic)` with
+`numRows() >= mipsolver.numRow()`, so every CUT row comes back `kBasic` — and
+the delete mask only ever marks cut rows (`getNumModelRows()` is literally
+`mipsolver.numRow()`). `allDeletedBasic` is true by construction.
 
-`removeWorkerSpecificRows` is the only row sweep without the
-`if (lprows[i].origin == kLocal) continue;` guard its three siblings have, and
-asserts `origin == kCutPool`.
+MEASURED with an `[i26]` instrument printing `basis.valid`, the basic /
+non-basic split of the deleted rows, and the verdict, on every
+`removeWorkerSpecificRows` → `removeCuts` call:
 
-### 2.8 OPEN · MEDIUM · unguarded index into `changedcolsflags_`
-`highs/mip/HighsDomain.h:652`
+| build | runs | wsr calls | deleted non-basic | basis discarded |
+|---|---|---|---|---|
+| Release, `--parallel=on --threads=8` | 5 instances | 11 | 0 | 0 |
+| Release, 8 seeds × 8 instances | 64 | 91 | 0 | 0 |
+| Debug (`-DDEBUGSOL=ON`, asserts live) | 10 instances | 11 | 0 | 0 |
 
-Indexed with a row pair's dual column with no range check, while the
-column-pair loop three lines above guards with `i < adj.num_col`.
+No code change. The `allDeletedBasic` guard itself STAYS: it was added
+(246a8d9cd) for the retracted-provisional-SD-cut path, where the deleted rows
+genuinely are non-basic and the compacted basis genuinely is inconsistent.
 
-### 2.9 OPEN · MEDIUM (latent) · `slackLower/slackUpper` return node-local bounds
-`highs/mip/HighsLpRelaxation.h:292-298 → .cpp:167-183`
+### 2.7 MOOT 2026-09-09 · the `kLocal` guard cannot be missing
+`highs/mip/HighsLpRelaxation.cpp`, `removeWorkerSpecificRows`
 
-For a `kModel` row these return the LP's row bounds, which under a row-active
-pin are NODE-LOCAL, and `HighsTransformedLp` feeds them into globally-pooled
-cuts. Currently inert only because `HighsSeparation` does not register the
-generic separators in `compl_mode`. Re-enabling any of them makes this unsound.
+`LpRow::Origin::kLocal` does not exist. `df4d86243` ("mip: delete the
+node-local cut delivery mechanism", 2026-09-08, an ancestor of this branch)
+removed the enumerator "and every branch that tested for it … the
+`performAging` and `removeObsoleteRows` skips, `resetAges`". The enum is now
+`{kModel, kCutPool}`; the finding describes the pre-`df4d86243` tree.
 
-### 2.10 OPEN · MEDIUM · column-pair rule 2 trigger is not scale-aware
-`highs/mip/HighsDomain.cpp:2848`
+The "three siblings" also do not carry the guard attributed to them:
+`performAging` and `resetAges` have the SAME `assert(origin == kCutPool)` as
+`removeWorkerSpecificRows`, and only `removePoolCuts` has an
+`origin != kCutPool` skip — which is about pool identity, not locality.
 
-Bare `col_lower_[lam] > feastol`, while both row-pair rules were hardened to
-`feastol * max(1, 10*row_scale)` precisely because a bare trigger "re-created
-the no-incumbent cascade".
+The assert is unreachable: `loadModel` pushes exactly `num_row_` `kModel` rows
+first and every later row is appended behind them, so no index in
+`[getNumModelRows(), numRows())` is ever a model row. Confirmed on a Debug
+build with assertions live: 11 `removeWorkerSpecificRows` calls across 10
+parallel-MIP runs, zero assertion failures. No code change.
+
+### 2.8 FIXED 2026-09-09 · MEDIUM (latent) · unguarded index into `changedcolsflags_`
+`highs/mip/HighsDomain.h`, `removeContinuousChangedCols`
+
+```cpp
+for (const auto& pair : ...row_pairs) {                                 // was
+  if (changedcolsflags_[pair.second] == 2) ...
+const HighsInt num_flags = (HighsInt)changedcolsflags_.size();          // now
+for (const auto& pair : ...row_pairs) {
+  if (pair.second < 0 || pair.second >= num_flags) continue;
+```
+
+PREMISE CHECK — an out-of-range `pair.second` is NOT reachable, so this is
+defence in depth, not a repair. `remapComplementarityPairs` rebuilds
+`row_pairs` from `orig_model_` on every (re)presolve and only emits a pair
+whose dual column came out of the presolved column map, while `HighsDomain`'s
+constructor sizes `changedcolsflags_` to the same model's `numCol()`.
+Instrumented over the full curated set:
+
+| quantity | value |
+|---|---|
+| curated instances run (`-t 8`) | 434 |
+| runs reaching the `row_pairs` loop | 217 |
+| out-of-range `pair.second` | 0 |
+| `changedcolsflags_.size() != numCol` | 0 |
+
+Guard rather than assert, matching what every other `row_pairs` consumer
+already does (`propagateComplementarity` skips `lam < 0 || lam >= numCol`;
+the cutoff probe and the remap both bounds-check), so a future slip costs a
+weaker flush rather than a heap index.
+
+### 2.9 FIXED 2026-09-09 · MEDIUM (latent) · `slackLower/slackUpper` returned node-local bounds
+`highs/mip/HighsLpRelaxation.cpp`
+
+For a `kModel` row they returned the LP relaxation's row bounds, which
+`flushDomain` overwrites with a row-active complementarity pin — a NODE-LOCAL
+reading — and `HighsTransformedLp` feeds them into GLOBALLY pooled cuts. They
+now read `globaldom.row_lower_/row_upper_`: the baseline
+`rowBoundsLocallyModified()` already uses for dual proofs, and the same source
+`HighsTransformedLp` already uses for column bounds.
+
+The reported inertness HOLDS, verified rather than assumed:
+`HighsTransformedLp` is constructed at exactly one site
+(`HighsSeparation.cpp:297`), and in `compl_mode` the only registered
+separators are `HighsComplementarityCuts` and `HighsSdCapBoundCuts` — both
+ignore the argument outright (`HighsTransformedLp& /*transLp*/` and
+`(void)transLp;`). So this is correct-by-construction rather than a repair of
+observed misbehaviour, and the call-site comment says so. Reference node
+counts unchanged.
+
+### 2.10 FIXED 2026-09-09 · MEDIUM · column-pair rule 2 trigger is now scale-aware
+`highs/mip/HighsDomain.cpp`, `propagateComplementarity`
+
+Rule 2 fired on a bare `col_lower_[lam] > feastol`; it now also requires
+`> feastol * max(1, 10 * lam_scale)` with
+`lam_scale = max(1, maxAbsColCoef[lam])`, matching both row-pair rules.
+`maxAbsColCoef` is a new `HighsMipSolverData` vector accumulated in the same
+row-wise scan that already fills `maxAbsRowCoef` (no extra pass).
+
+MEASURED, and the measurement does NOT flatter it. Deterministic A/B on a
+73-instance stratified sample (every 6th curated instance, `-t 90`), pre vs
+post built from the same tree:
+
+| quantity | pre | post |
+|---|---|---|
+| solved to Optimal | 52 / 73 | 52 / 73 |
+| of those, identical node count | — | 50 / 52 |
+| `lseu-0.900000` | 29136 nodes | 47479 nodes (+63%) |
+| `neos-2746589-doon_0_100` | 1 node | 0 nodes |
+
+The other 14 instances whose node count moved are all TIME-LIMIT runs, where
+the count is a wall-clock artifact: three repeats of `p0201-0.500000` on ONE
+binary give 141195 / 150891 / 143257 nodes, a spread wider than the pre/post
+gap on every one of them.
+
+Where the margin bites: over 81067 rule-2 firings logged across the same 73
+instances (`HIGHS_COMPL_PROP_VERBOSE`), the SMALLEST `col_lower_[lam]` at
+firing time is 1.05e-3 — a thousand times the bare `feastol` trigger and a
+hundred times the new `10*feastol` floor. The margin is therefore inert on any
+column with inf-norm below ~105, and reaches the firing population only on
+big-coefficient columns. `lseu-0.900000` is exactly that case. The
+eps-complementary cascade the row-pair incident produced was NOT reproduced
+here: no wrong answer, no lost incumbent, no change in what is solved.
+
+OPEN QUESTION left behind. The row-pair margin GROWS with row scale because
+its certificate is a row ACTIVITY, whose absolute error scales with
+`max|a_ij|`. Rule 2's certificate is a bound on the dual VARIABLE, and an
+error eps in the stationarity row maps to `eps/|a_ij|` in lambda — which
+argues the column margin should SHRINK, not grow, with the column's inf-norm.
+Implemented as specified (symmetric with the sibling), but that asymmetry is
+unresolved and is the likely reason `lseu-0.900000` loses.
 
 ---
 
