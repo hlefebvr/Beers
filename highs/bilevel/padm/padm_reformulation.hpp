@@ -1086,6 +1086,37 @@ namespace highs::bilevel
              + model_2nd_.cumulativeSyntheticTick();
       }
 
+      /**
+       *  @brief  Whether the 1st model is still the plain HPR.
+       *
+       *  False once anything has RESTRICTED its feasible set relative to the
+       *  high-point relaxation: an upper-level objective cut
+       *  (add_or_update_objective_cut) or imposed integrality
+       *  (impose_integrality).  Only then is the optimal value of the 1st
+       *  model at penalty 0 a valid lower bound on the bilevel value --
+       *  see PadmHeuristic::compute_hpr_bound_.
+       */
+      bool
+      first_model_is_plain_hpr() const
+      { return !has_objective_cut_ && !mip_1st_; }
+
+      /**
+       *  @brief  Largest primal-row/bound violation of the 1st model's
+       *          current solution.
+       *
+       *  The strong-duality gap is only a feasibility certificate BECAUSE
+       *  model_1st_ is the high-point relaxation with every upper- and
+       *  lower-level primal row hard: that is what makes each
+       *  lambda_i * slack_i term non-negative, so a gap of zero forces every
+       *  term to zero instead of letting them cancel.  A sub-solve that came
+       *  back SUBOPTIMAL (HiGHS kUnknown) is exactly the case where that
+       *  premise is not guaranteed, so PadmHeuristic checks it rather than
+       *  assuming it.  (backlog 3.4)
+       */
+      Real
+      first_model_primal_infeasibility() const
+      { return Real(model_1st_.getInfo().max_primal_infeasibility); }
+
     private:
 
       /**

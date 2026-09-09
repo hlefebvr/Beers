@@ -120,6 +120,7 @@ namespace highs::bilevel
 	iterates_dist_valid_      = false;
 	status_code_              = StatusCode::INPROGRESS;
 	infeasible_from_1st_      = false;
+	last_solve_uncertified_   = false;
 	is_partial_minimum_       = false;
 	is_bilevel_feasible_      = false;
 	objective_cut_enabled_    = false;
@@ -142,7 +143,7 @@ namespace highs::bilevel
       void
       solve(const Options& options)
       {
-	time_start_ = std::chrono::system_clock::now();
+	time_start_ = std::chrono::steady_clock::now();
 	configure(options);
 
 	// the objective cut requires a linear upper-level objective
@@ -168,7 +169,7 @@ namespace highs::bilevel
       void
       resume(const Options& options)
       {
-	time_resume_ = std::chrono::system_clock::now();
+	time_resume_ = std::chrono::steady_clock::now();
 	// Deterministic counterpart of time_resume_: the work already done by
 	// the two ADM solvers, so ticks_used() measures THIS run only.
 	ticks_resume_ = problem_.synthetic_ticks();
@@ -203,7 +204,7 @@ namespace highs::bilevel
 	    MIPSolverExitCode initial_exit_code = problem_.solve_2nd(remaining_time(options), probe_tick_clamp(options));
 	    status_code_ = padm_2nd_exit_code_to_status_code(initial_exit_code);
 	  }
-	initial_solution_time_ = std::chrono::system_clock::now() - time_resume_;
+	initial_solution_time_ = std::chrono::steady_clock::now() - time_resume_;
 
 	// HPR lower bound: solve the 1st model once with the pure upper-level
 	// objective (penalty parameter 0); every later solve warm-starts off it
@@ -226,7 +227,7 @@ namespace highs::bilevel
 	  {
 	    // update and solve 1st PADM problem
 	    problem_.update_1st(penalty_parameter_);
-	    TimePoint solver_time_start = std::chrono::system_clock::now();
+	    TimePoint solver_time_start = std::chrono::steady_clock::now();
 	    MIPSolverExitCode exit_code_1st = problem_.solve_1st(remaining_time(options), probe_tick_clamp(options));
 	    status_code_ = padm_1st_exit_code_to_status_code(exit_code_1st);
 	    // the eps-optimality certificate below reasons about the 1ST model
@@ -234,7 +235,7 @@ namespace highs::bilevel
 	    infeasible_from_1st_ =
 	      (status_code_ == StatusCode::INFEASIBILITY_DETECTED
 	       || status_code_ == StatusCode::INFEASIBLE_OR_UNBOUNDED);
-	    subsolver_time_ += std::chrono::system_clock::now() - solver_time_start;
+	    subsolver_time_ += std::chrono::steady_clock::now() - solver_time_start;
 
 	    // break, if 1st model is not solved
 	    if (terminator_.terminate(status_code_, *this, options))
@@ -244,13 +245,13 @@ namespace highs::bilevel
 
 	    // update and solve 2nd PADM problem
 	    problem_.update_2nd();
-	    solver_time_start = std::chrono::system_clock::now();
+	    solver_time_start = std::chrono::steady_clock::now();
 	    MIPSolverExitCode exit_code_2nd = problem_.solve_2nd(remaining_time(options), probe_tick_clamp(options));
 	    status_code_ = padm_2nd_exit_code_to_status_code(exit_code_2nd);
 	    if (status_code_ == StatusCode::INFEASIBILITY_DETECTED
 		|| status_code_ == StatusCode::SECOND_PADM_UNBOUNDED)
 	      infeasible_from_1st_ = false;   // a DUAL failure proves nothing
-	    subsolver_time_ += std::chrono::system_clock::now() - solver_time_start;
+	    subsolver_time_ += std::chrono::steady_clock::now() - solver_time_start;
 
 	    // break, if 2nd model is not solved
 	    if (terminator_.terminate(status_code_, *this, options))
@@ -270,7 +271,7 @@ namespace highs::bilevel
 	    ++inner_iteration_;
 
 	    // log this iteration
-	    solution_time_ = std::chrono::system_clock::now() - time_resume_;
+	    solution_time_ = std::chrono::steady_clock::now() - time_resume_;
 
 	    // feasible point found that is also partial minimum
 	    // or first feasible point is found and option to terminate with this one is set
@@ -327,7 +328,14 @@ namespace highs::bilevel
 		|| status_code_ == StatusCode::INFEASIBLE_OR_UNBOUNDED
 		|| status_code_ == StatusCode::MAX_ITER_REACHED
 		|| status_code_ == StatusCode::MAX_PENALTY_PARAM_REACHED
-		|| status_code_ == StatusCode::TIME_LIMIT_REACHED))
+		|| status_code_ == StatusCode::TIME_LIMIT_REACHED
+		// NUMERIC belongs here for the same reason as the rest: an
+		// incumbent recorded by an EARLIER, clean iterate does not
+		// stop being an incumbent because a later solve went numeric.
+		// Without it the tail is skipped and ul_objective_value_ is
+		// never restored to best_upper_bound_, so the run reports the
+		// failed iterate's objective. (backlog 3.6)
+		|| status_code_ == StatusCode::NUMERIC))
 	  {
 	    // eps-optimality certificate: an infeasible 1ST model proves that no
 	    // point of its feasible set attains the cut rhs, so the rhs is a
@@ -362,7 +370,7 @@ namespace highs::bilevel
 	    ul_objective_str_ = std::to_string(ul_objective_value_);
 	  }
 
-	time_end_ = std::chrono::system_clock::now();
+	time_end_ = std::chrono::steady_clock::now();
 	solution_time_ = time_end_ - time_resume_;
 	total_time_ = time_end_ - time_start_;
 
@@ -515,6 +523,17 @@ namespace highs::bilevel
 
       /**
        *  @brief  Convert exit code of the first PADM problem to algorithm's status code.
+       *
+       *  TOTAL by construction.  These mappers used to throw out of resume()
+       *  on any code they did not name, and every in-tree caller catches that
+       *  throw by returning an EMPTY candidate -- so an incumbent already
+       *  standing in best_upper_bound_ was silently discarded because the LAST
+       *  sub-solve came back with an unlisted status.  hgs_status can produce
+       *  LOADED (kNotset), ITERATION_LIMIT, SOLUTION_LIMIT and USER_OBJ_LIMIT
+       *  (kObjectiveBound / kObjectiveTarget) in addition to the codes named
+       *  below, and none of those is a fault: they all mean "the sub-solver
+       *  stopped early without a certified optimum", which is a reason to end
+       *  the alternation and KEEP what the run already has.
        */
       StatusCode
       padm_1st_exit_code_to_status_code(MIPSolverExitCode exit_code)
@@ -522,11 +541,10 @@ namespace highs::bilevel
 	switch(exit_code)
 	  {
 	  case MIPSolverExitCode::OPTIMAL:
+	    last_solve_uncertified_ = false;
 	    return StatusCode::INPROGRESS;
-	    break;
 	  case MIPSolverExitCode::INFEASIBLE:
 	    return StatusCode::INFEASIBILITY_DETECTED;
-	    break;
 	  case MIPSolverExitCode::INFEASIBLE_OR_UNBOUNDED:
 	    return StatusCode::INFEASIBLE_OR_UNBOUNDED;
 	  case MIPSolverExitCode::UNBOUNDED:
@@ -535,27 +553,37 @@ namespace highs::bilevel
 	    return StatusCode::INFEASIBLE_OR_UNBOUNDED;
 	  case MIPSolverExitCode::TIME_LIMIT:
 	    return StatusCode::TIME_LIMIT_REACHED;
-	    break;
 	  case MIPSolverExitCode::NUMERIC:
 	    return StatusCode::NUMERIC;
-	    break;
 	  case MIPSolverExitCode::SUBOPTIMAL: // suboptimal termination, this is not too much of a problem
 	    std::cout << "WARNING: 1st PADM only solved to suboptimality!" << std::endl;
+	    // HiGHS did not certify this point: eval_bilevel_feasible must
+	    // verify primal feasibility before believing the gap (3.4)
+	    last_solve_uncertified_ = true;
 	    return StatusCode::INPROGRESS;
-	    break;
-	  default:
-	    {
-	      std::string e_where("1ST_PADM");
-	      std::string e_msg = std::string("Model status = ") + std::to_string(IntValue(exit_code));
-
-	      throw highs::bilevel::util::DefaultException(e_where, e_msg);
-	    }
+	  // Budget/limit stops: no certified optimum, nothing to iterate on,
+	  // but nothing wrong either.  TIME_LIMIT_REACHED is the loop's
+	  // existing "stop here and report what you have" exit.
+	  case MIPSolverExitCode::LOADED:            // kNotset: never solved
+	  case MIPSolverExitCode::ITERATION_LIMIT:
+	  case MIPSolverExitCode::SOLUTION_LIMIT:
+	  case MIPSolverExitCode::NODE_LIMIT:
+	  case MIPSolverExitCode::CUTOFF:
+	  case MIPSolverExitCode::INTERRUPTED:
+	  case MIPSolverExitCode::USER_OBJ_LIMIT:
+	  case MIPSolverExitCode::OUT_OF_MEMORY:
+	  case MIPSolverExitCode::INPROGRESS:
+	    return StatusCode::TIME_LIMIT_REACHED;
 	  }
-
+	// Unreachable for any value of the enum; a stop rather than a throw so
+	// a future code added to MIPSolverExitCode cannot cost an incumbent.
+	return StatusCode::TIME_LIMIT_REACHED;
       }
 
       /**
        *  @brief  Convert exit code of the second PADM problem to algorithm's status code.
+       *
+       *  Total, for the same reason as the 1st-model mapper above.
        */
       StatusCode
       padm_2nd_exit_code_to_status_code(MIPSolverExitCode exit_code)
@@ -564,29 +592,38 @@ namespace highs::bilevel
 	  {
 	  case MIPSolverExitCode::OPTIMAL: // optimal
 	    return StatusCode::INPROGRESS;
-	    break;
 	  case MIPSolverExitCode::INFEASIBLE: // infeasible -> primal ll unbounded or infeasible
 	    return StatusCode::INFEASIBILITY_DETECTED;
-	    break;
+	  case MIPSolverExitCode::INFEASIBLE_OR_UNBOUNDED:
+	    // do NOT collapse to INFEASIBILITY_DETECTED: the 1st-model
+	    // eps-optimality certificate reasons about a PROVEN infeasibility,
+	    // and this status proves neither side.  Terminal, and the
+	    // terminator already handles it.
+	    return StatusCode::INFEASIBLE_OR_UNBOUNDED;
 	  case MIPSolverExitCode::UNBOUNDED: // unbounded -> what to do?
 	    return StatusCode::SECOND_PADM_UNBOUNDED;
-	    break;
 	  case MIPSolverExitCode::TIME_LIMIT: // time limit reached
 	    return StatusCode::TIME_LIMIT_REACHED;
-	    break;
+	  case MIPSolverExitCode::NUMERIC:
+	    return StatusCode::NUMERIC;
 	  case MIPSolverExitCode::SUBOPTIMAL: // suboptimal termination, this may be not to much of a problem
 	    std::cout << "WARNING: 2nd PADM only solved to suboptimality!" << std::endl;
+	    // the DUAL block is uncertified here; the gap is then untrustworthy
+	    // for the same reason, so re-check the primal side too (3.4)
+	    last_solve_uncertified_ = true;
 	    return StatusCode::INPROGRESS;
-	    break;
-	  default:
-	    {
-	      std::string e_where("2ND_PADM");
-	      std::string e_msg = std::string("Model status = ") + std::to_string(IntValue(exit_code));
-
-	      throw highs::bilevel::util::DefaultException(e_where, e_msg);
-	    }
+	  case MIPSolverExitCode::LOADED:            // kNotset: never solved
+	  case MIPSolverExitCode::ITERATION_LIMIT:
+	  case MIPSolverExitCode::SOLUTION_LIMIT:
+	  case MIPSolverExitCode::NODE_LIMIT:
+	  case MIPSolverExitCode::CUTOFF:
+	  case MIPSolverExitCode::INTERRUPTED:
+	  case MIPSolverExitCode::USER_OBJ_LIMIT:
+	  case MIPSolverExitCode::OUT_OF_MEMORY:
+	  case MIPSolverExitCode::INPROGRESS:
+	    return StatusCode::TIME_LIMIT_REACHED;
 	  }
-
+	return StatusCode::TIME_LIMIT_REACHED;
       }
 
 
@@ -653,6 +690,27 @@ namespace highs::bilevel
       eval_bilevel_feasible()
       {
 	is_bilevel_feasible_ = (std::fabs(rel_strong_duality_error_) <= strong_duality_error_tol_);
+	// The gap alone is a certificate only because model_1st_ is the
+	// high-point relaxation with every UL and LL primal row HARD: that is
+	// what makes each lambda_i * slack_i term non-negative, so a zero gap
+	// forces every term to zero rather than letting a positive and a
+	// negative one cancel.  A sub-solve that returned SUBOPTIMAL (HiGHS
+	// kUnknown) hands back a point HiGHS did not certify, which is exactly
+	// where that premise can fail -- so check it there instead of assuming
+	// it.  Only on the SUBOPTIMAL path: this costs a getInfo() read and
+	// must not become a per-iteration tax on the healthy loop.
+	// (backlog 3.4)
+	if (is_bilevel_feasible_ && last_solve_uncertified_
+	    && problem_.first_model_primal_infeasibility() > Real(1e-6))
+	  {
+	    if (!quiet_)
+	      std::cout << "WARNING: discarding an uncertified iterate whose "
+			   "strong-duality gap looks feasible but whose 1st "
+			   "model is primal infeasible by "
+			<< problem_.first_model_primal_infeasibility()
+			<< std::endl;
+	    is_bilevel_feasible_ = false;
+	  }
       }
 
       void
@@ -683,10 +741,28 @@ namespace highs::bilevel
       void
       compute_hpr_bound_(const Options& options)
       {
+	// The bound is only valid while the 1st model IS the high-point
+	// relaxation.  An upper-level objective cut (a persistent instance
+	// carrying a greedy-first cut, or a re-solve after an improvement
+	// round) and imposed integrality both RESTRICT its feasible set, so
+	// the optimum at penalty 0 moves UP and can exceed the bilevel value
+	// -- an invalid lower bound, and an invalid "HPR infeasible ->
+	// bilevel infeasible" verdict with it.  Every in-tree call site
+	// passes compute_hpr_bound(false), so this guard is what keeps the
+	// standalone path honest.
+	if (!problem_.first_model_is_plain_hpr())
+	  {
+	    if (!quiet_)
+	      std::cout << "HPR lower bound skipped: the 1st model is "
+			   "restricted (objective cut and/or imposed "
+			   "integrality), so its optimum is not a bound."
+			<< std::endl << std::endl;
+	    return;
+	  }
 	problem_.update_1st(Real(0));
-	TimePoint solver_time_start = std::chrono::system_clock::now();
+	TimePoint solver_time_start = std::chrono::steady_clock::now();
 	MIPSolverExitCode exit_code = problem_.solve_1st(remaining_time(options), probe_tick_clamp(options));
-	subsolver_time_ += std::chrono::system_clock::now() - solver_time_start;
+	subsolver_time_ += std::chrono::steady_clock::now() - solver_time_start;
 
 	switch (exit_code)
 	  {
@@ -853,7 +929,7 @@ namespace highs::bilevel
       Real
       remaining_time(const Options& options)
       {
-	TimeDuration elapsed_time = std::chrono::system_clock::now() - time_resume_;
+	TimeDuration elapsed_time = std::chrono::steady_clock::now() - time_resume_;
 	TimeDuration remaining_time = options.time_limit() - elapsed_time;
 	Real secs = std::max(0.0, remaining_time.count());
 	// While the progress probe is armed, no SINGLE sub-solve may outlive
@@ -925,7 +1001,11 @@ namespace highs::bilevel
       Real        iterates_dist_;        //< Max-norm distance of two consecutive iterates
       bool        iterates_dist_valid_;  //< Whether the distance was measured this iteration
       StatusCode status_code_;            //< Solution status
-      bool        infeasible_from_1st_;   //< Infeasibility came from the 1st model
+      bool        infeasible_from_1st_;    //< Infeasibility came from the 1st model
+      /// Set when the LAST sub-solve returned SUBOPTIMAL (HiGHS kUnknown),
+      /// i.e. handed back a point it did not certify.  Cleared by the next
+      /// OPTIMAL 1st solve.  Read by eval_bilevel_feasible (backlog 3.4).
+      bool        last_solve_uncertified_ = false;
       Real	  partial_minimum_tol_;  //< Tolerance for partial minimum indication
       Real	  strong_duality_error_tol_; //< Tolerance for the strong duality error
       Real	  rel_objective_tolerance_; //< Tolerance for the upper level objective

@@ -824,12 +824,27 @@ namespace highs::bilevel
                    * 1000003u;
           long bus_seen = 0;
           long long minima = 0, check_fails = 0;
+          // The FIRST walk of each run starts at the caller's `seed`.
+          // best_full_ is a MEMBER that persists across calls, so starting
+          // every walk there meant that from the second run() on the passed
+          // seed only primed sigmas_ -- the node burst never started from the
+          // node LP point the cadence had just published for it, and the
+          // dedup key it inserted named a point the walk never visited.
+          // Later restarts WITHIN a run still resume from the run's best:
+          // that is where the armed cutoff has traction, and it is the
+          // behaviour the restart loop was written for.  (backlog 4.4)
+          bool first_walk = true;
           while (elapsed() < time_cap)
             {
               FjEngine engine(problem_, rng_seed++);
               if (check)
                 engine.enable_check();
-              engine.set_point(!best_full_.empty() ? best_full_ : seed);
+              const std::vector<Real>& start =
+                (first_walk && !seed.empty())
+                  ? seed
+                  : (!best_full_.empty() ? best_full_ : seed);
+              first_walk = false;
+              engine.set_point(start);
               auto arm = [&](Real ub)
               { engine.set_cutoff(ub - Real(1e-4)
                                   * std::max(Real(1), std::fabs(ub))); };

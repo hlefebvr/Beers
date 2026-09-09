@@ -294,9 +294,28 @@ namespace highs::bilevel
       {
         if (r_.heur_root_done_)
           return;
-        r_.heur_root_done_ = true;
         r_.heur_root_seed_ = data_out->mip_solution;
+        // Two latches, because "the portfolio has had its shot" and "the
+        // portfolio completed" are different questions and the two consumers
+        // ask different ones.
+        //
+        // heur_root_attempted_ is set BEFORE the pass and gates the cheap
+        // per-round lane, whose gate reads `if (!attempted) return;` -- the
+        // lane is waiting its TURN, so a portfolio that threw has still had
+        // its turn.  Gating that lane on completion instead would silently
+        // disable it for the whole solve whenever the pass throws: measured
+        // on biella1_0_100 with an injected throw, 1 node -> 714, because
+        // the lane is what produced the incumbent there.
+        //
+        // heur_root_done_ is set AFTER the pass and gates re-running the
+        // portfolio.  The hook adapter now catches, so a throw no longer
+        // unwinds the search; leaving this clear on a throw gives
+        // root_done_heuristics exactly one more attempt, from the
+        // cut-strengthened end-of-root vertex.  Bounded (both call points
+        // fire at most once per root) and free on the success path.
+        r_.heur_root_attempted_ = true;
         root_portfolio_pass(data_out, data_in);
+        r_.heur_root_done_ = true;
       }
 
       // kRootDone, the legacy end-of-root timing.  The portfolio has
@@ -316,9 +335,10 @@ namespace highs::bilevel
           {
             // defensive: kFirstRootLp did not fire (it publishes nothing
             // when the first root LP came back without a usable point)
-            r_.heur_root_done_ = true;
             r_.heur_root_seed_ = data_out->mip_solution;
+            r_.heur_root_attempted_ = true;   // before the pass, as above
             root_portfolio_pass(data_out, data_in);
+            r_.heur_root_done_ = true;        // after the pass, as above
             return;
           }
         if (std::fabs(data_out->mip_primal_bound) < Real(1e30))
@@ -344,8 +364,9 @@ namespace highs::bilevel
       sepa_round_heuristics(const HighsCallbackOutput* data_out,
                             HighsCallbackInput* data_in)
       {
-        if (!r_.heur_root_done_)
-          return;   // the portfolio owns the first shot
+        if (!r_.heur_root_attempted_)
+          return;   // the portfolio owns the first shot -- its TURN, not its
+                    // success: a portfolio that threw has still had it
         if (!r_.greedy_enabled_ && !r_.rounding_enabled_)
           return;
         if (Dimension(data_out->mip_solution.size())
@@ -2138,8 +2159,11 @@ namespace highs::bilevel
       }
 
       // Greedy candidate step (main thread, after the compute future):
-      // record its result and package the point for the manager.  Resolves
-      // the LL dual-sign convention against strong duality.
+      // record its result and package the point for the manager.  The duals
+      // arrive in the KKT sign convention already -- extract_duals builds
+      // them that way -- so nothing is resolved here.  (A strong-duality
+      // sign-flip used to live here; deleted under backlog 4.3, where it is
+      // shown it could only ever have produced an inadmissible lambda.)
       HeurCandidate
       greedy_candidate(bool found, const char* tag = "[greedy-root]",
                         const char* row = "greedy-root")
@@ -2158,17 +2182,30 @@ namespace highs::bilevel
                        r_.greedy_->best_primal().end());
         RealVector duals(r_.greedy_->best_duals().begin(),
                           r_.greedy_->best_duals().end());
-        RealVector duals_neg(duals);
-        for (Real& d : duals_neg) d = -d;
-        const RealVector& d =
-          std::fabs(strong_duality_residual(xy, duals)) <=
-          std::fabs(strong_duality_residual(xy, duals_neg))
-            ? duals : duals_neg;
-
+        // NO SIGN GUESS.  This used to negate the whole dual vector and keep
+        // whichever sign gave the smaller |strong-duality residual|.  That is
+        // self-defeating three times over:
+        //
+        //  - it can only fire when the duals are NOT SD-consistent, i.e. on
+        //    exactly the candidate the repair LP exists to rescue;
+        //  - BilevelGreedy::extract_duals builds lambda >= 0 by construction
+        //    (bound duals through max(0, +-rc), row duals as -y_H for the
+        //    <=-normalised follower rows), so negating a vector with any
+        //    strictly positive entry produces one that violates the KKT
+        //    model's lambda >= 0 columns and is rejected at the
+        //    user-solution gate;
+        //  - the negation also undoes the C1.d aggregation extract_duals
+        //    deliberately applied.
+        //
+        // Measured over 62 curated instances at TL 60 (50 greedy candidates):
+        // the flip fired 0 times, and every one of the 50 dual vectors had a
+        // strictly positive entry -- so the flipped vector would have been
+        // inadmissible in all 50.  The guess was dead code carrying a live
+        // hazard.  (backlog 4.3)
         c.found = true;
         c.obj   = obj;
         c.xy    = std::move(xy);
-        c.duals = (&d == &duals) ? std::move(duals) : std::move(duals_neg);
+        c.duals = std::move(duals);
         return c;
       }
 
@@ -2293,36 +2330,6 @@ namespace highs::bilevel
           });
       }
 
-      // Strong-duality residual of a (primal xy, LL-dual duals) pair:
-      // b^T lambda - lb^T lambda_lb + ub^T lambda_ub - (Cx)^T lambda - d_l^T y.
-      // Zero at an exact bilevel point; also used to resolve the sign
-      // convention of externally computed duals (e.g. the greedy heuristic).
-      Real
-      strong_duality_residual(const RealVector& xy,
-                                const RealVector& duals) const
-      {
-        Real sd_error = Real(0);
-        for (Count p = 0; p < r_.data_.b.num_nonzeros(); ++p)
-          {
-            const Index pos =
-              r_.data_.b.index(p) - r_.data_.ul_num_primal_constraints;
-            sd_error += r_.data_.b.value(p) * duals[pos];
-          }
-        for (Index p = 0; p < r_.data_.ll_num_var_with_lb; ++p)
-          sd_error -= ::highs::bilevel::util::hgs_lb(r_.model_, r_.data_.ll_var_with_lb_idxs[p])
-            * duals[r_.data_.ll_num_primal_constraints + p];
-        for (Index p = 0; p < r_.data_.ll_num_var_with_ub; ++p)
-          sd_error += ::highs::bilevel::util::hgs_ub(r_.model_, r_.data_.ll_var_with_ub_idxs[p])
-            * duals[r_.data_.ll_num_primal_constraints
-                    + r_.data_.ll_num_var_with_lb + p];
-        for (Count p = 0; p < r_.data_.C.num_nonzeros(); ++p)
-          sd_error -= r_.data_.C.value(p)
-            * duals[r_.data_.C.row(p) - r_.data_.ul_num_primal_constraints]
-            * xy[r_.data_.C.col(p)];
-        for (Count p = 0; p < r_.data_.dl.num_nonzeros(); ++p)
-          sd_error -= r_.data_.dl.value(p) * xy[r_.data_.dl.index(p)];
-        return sd_error;
-      }
 
       // Shared injection tail: integrality gate, assembly, and the
       // user-solution handoff. Returns true when HiGHS ACCEPTED the

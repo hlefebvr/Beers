@@ -254,7 +254,35 @@ namespace highs::bilevel
           const Real dual_secs = std::max(Real(1),
             time_cap - std::chrono::duration<Real>(
               std::chrono::steady_clock::now() - t0).count());
-          if (!extract_duals(best_leader, dual_secs)) return false;
+          // extract_duals RE-SOLVES the follower at best_leader and reads the
+          // duals off THAT solve, while best_foll came from an earlier one.
+          // On a degenerate follower the warm re-solve can land on a
+          // DIFFERENT optimal vertex, and packaging best_foll's y with that
+          // vertex's lambda breaks complementarity on a candidate that is
+          // otherwise fine.  Ship the certifying solve's own y instead, so
+          // primal and dual come from ONE vertex; F is recomputed with it,
+          // and the improvement test is re-applied to the point we are
+          // actually shipping rather than to the one we measured.
+          std::vector<Real> cert_foll;
+          Real cert_F = Real(0);
+          if (!extract_duals(best_leader, dual_secs, cert_foll, cert_F))
+            return false;
+          const bool vertex_moved =
+            cert_foll.size() != best_foll.size()
+            || [&]{ for (size_t j = 0; j < cert_foll.size(); ++j)
+                      if (std::fabs(cert_foll[j] - best_foll[j]) > Real(1e-9))
+                        return true;
+                    return false; }();
+          if (vertex_moved && dbg)
+            std::cerr << "[greedy-dbg] certifying re-solve landed on a "
+                         "different follower vertex: F " << best_F
+                      << " -> " << cert_F << "\n";
+          for (Index j = 0; j < data_.ll_num_primal_vars; ++j)
+            best_primal_[data_.ul_num_primal_vars + j] = cert_foll[j];
+          best_obj_ = cert_F;
+          if (!(cert_F < incumbent - Real(1e-6) * std::max(Real(1),
+                                                           std::fabs(incumbent))))
+            return false;
           return true;
         }
 
@@ -787,7 +815,8 @@ namespace highs::bilevel
         // [ ll-row duals | ll-lb-bound duals | ll-ub-bound duals ]
         // Returns false when the re-solve does not come back feasible.
         bool
-        extract_duals(const std::vector<Real>& leader, Real time_limit)
+        extract_duals(const std::vector<Real>& leader, Real time_limit,
+                      std::vector<Real>& foll_out, Real& F_out)
         {
           std::vector<Real> f;
           Real F;
@@ -795,6 +824,10 @@ namespace highs::bilevel
           if (solve_follower(leader, f, F, feas, time_limit)
                 != FollowerStatus::OK || !feas)
             return false;
+          // hand the CERTIFYING vertex back: the duals below belong to this
+          // solve, and so must the follower primal the caller ships with them
+          foll_out = f;
+          F_out = F;
 
           const HighsSolution& sol = (*foll_).getSolution();
           const Index n_duals = data_.ll_num_primal_constraints

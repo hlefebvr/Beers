@@ -61,7 +61,7 @@ namespace highs::bilevel
       using Index   = typename Problem::Index;
       using Count   = typename Problem::Count;
 
-      using TimePoint = std::chrono::time_point<std::chrono::system_clock>;
+      using TimePoint = std::chrono::time_point<std::chrono::steady_clock>;
 
       explicit HiGHSBilevelSolver(Problem& problem)
         : problem_(problem)
@@ -77,7 +77,7 @@ namespace highs::bilevel
       void
       solve(const Options& options)
       {
-        time_start_ = std::chrono::system_clock::now();
+        time_start_ = std::chrono::steady_clock::now();
 
         // Preparation-phase timing.  Everything below until run_native_bnb
         // happens BEFORE HiGHS starts its MIP clock, so none of it would
@@ -90,7 +90,7 @@ namespace highs::bilevel
         std::vector<std::pair<std::string, Real>> prep_phases;
         prep_phases.emplace_back("instance load",
                                  problem_.construction_time());
-        phase_start_ = std::chrono::system_clock::now();
+        phase_start_ = std::chrono::steady_clock::now();
 
         // The configuration banner is NOT printed here: the app prints it
         // (print_config_banner is static) before constructing the Problem,
@@ -105,7 +105,7 @@ namespace highs::bilevel
         // covers whatever fell between the stamps).
         const Real prep_total =
           problem_.construction_time() +
-          Real(std::chrono::duration<double>(std::chrono::system_clock::now()
+          Real(std::chrono::duration<double>(std::chrono::steady_clock::now()
                                              - time_start_).count());
         problem_.publish_prep_time(prep_total, std::move(prep_phases));
 
@@ -147,7 +147,7 @@ namespace highs::bilevel
       stamp_phase(std::vector<std::pair<std::string, Real>>& prep_phases,
                   const char* label)
       {
-        const auto now = std::chrono::system_clock::now();
+        const auto now = std::chrono::steady_clock::now();
         prep_phases.emplace_back(
             label,
             Real(std::chrono::duration<double>(now - phase_start_).count()));
@@ -490,7 +490,7 @@ namespace highs::bilevel
         auto wall_now = [&] {
           return problem_.construction_time() +
                  Real(std::chrono::duration<double>(
-                          std::chrono::system_clock::now() - time_start_)
+                          std::chrono::steady_clock::now() - time_start_)
                           .count());
         };
 

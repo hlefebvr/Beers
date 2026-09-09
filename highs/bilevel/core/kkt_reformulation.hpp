@@ -30,6 +30,8 @@
 #include <memory>
 #include <set>
 #include <cstdlib>
+#include <iostream>
+#include <exception>
 
 // HiGHS types for the user-solution callback (PADM root heuristic)
 #pragma clang diagnostic push
@@ -116,6 +118,7 @@ namespace highs::bilevel
         : data_()
         , first_dual_var_idx_(0)
         , heur_root_done_(false)
+        , heur_root_attempted_(false)
         , relaxation_mode_(relaxation_mode)
       {
         // Construction (dominated by parsing the MPS/aux pair) happens before
@@ -2670,8 +2673,43 @@ namespace highs::bilevel
                       const HighsCallbackOutput& data_out,
                       HighsCallbackInput& data_in) override
         {
-          KktHeuristics<Self>(*owner).run_heuristics(call_point, &data_out,
-                                                     &data_in);
+          // A heuristic failing must never propagate into the MIP search.
+          // This is the ONLY frame between the handlers and
+          // HighsMipSolverData::queryExternalSolution: run_heuristics is a
+          // bare switch and the four handlers all do throwing work
+          // (build_models, ensure_padm_problem, build_polish, allocations),
+          // so without this an out-of-memory in a heuristic unwinds through
+          // the middle of the search with the certifier armed and the node
+          // stack live.  Swallowed LOUDLY -- a silent catch would turn a
+          // reproducible failure into "the heuristics just never fire".
+          //
+          // Deliberately NOT cleared here: data_in.user_has_solution.
+          // Clearing it would throw away a point an EARLIER producer armed
+          // just because a later one failed.  Safe to leave armed because
+          // the CONSUMER certifies -- queryExternalSolution's tail runs
+          // `if (!certifyUserSolution(data_in.user_solution)) return;` before
+          // addIncumbent -- so even a half-written vector from a producer
+          // that threw mid-setSolution is rejected there, not trusted.
+          // NB the arming itself carries no verdict: HighsCallbackInput::
+          // setSolution sets user_has_solution unconditionally.  Do not add a
+          // fast path that skips certification on the strength of this flag.
+          try
+            {
+              KktHeuristics<Self>(*owner).run_heuristics(call_point, &data_out,
+                                                         &data_in);
+            }
+          catch (const std::exception& e)
+            {
+              std::cerr << "[heur] call point " << int(call_point)
+                        << " aborted: " << e.what()
+                        << " -- search continues without it\n";
+            }
+          catch (...)
+            {
+              std::cerr << "[heur] call point " << int(call_point)
+                        << " aborted: unknown exception"
+                        << " -- search continues without it\n";
+            }
         }
       };
       HeurHookAdapter heur_hook_;
@@ -2730,7 +2768,13 @@ namespace highs::bilevel
       struct SdExactLink { Index u_col = -1; Real M = 0; Index x_col = -1; };
       std::vector<SdExactLink> sd_exact_links_by_row_;
 
-      bool heur_root_done_;             // root portfolio already ran
+      bool heur_root_done_;             // root portfolio ran AND returned
+      // Set BEFORE the portfolio pass, so it means "the portfolio has had
+      // its shot", success or not.  sepa_round_heuristics gates on this and
+      // not on heur_root_done_: the lane only has to wait its turn, and
+      // tying it to completion turns a thrown portfolio into a silently
+      // disabled lane for the rest of the solve.
+      bool heur_root_attempted_;
       // The (original-space) root point the portfolio pass ran from.  The
       // end-of-root call point re-runs the portfolio only when the point
       // MOVED -- once per SEED, not once per solve (see
