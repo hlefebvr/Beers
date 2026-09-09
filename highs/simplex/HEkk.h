@@ -296,6 +296,21 @@ class HEkk {
   // and invalidate every weight.
   HighsInt carried_dse_generation_ = -1;
 
+  // Whether this instance both stores DSE weights into a copied-out basis and
+  // gathers them back when one is installed.  Both sides must agree, hence one
+  // accessor.  Driven by the `simplex_carry_dse_weights` option, default OFF
+  // so a plain Highs pays neither the O(num_col+num_row) scatter nor the
+  // matching growth of every HighsBasis it hands out; the MIP node LP (the
+  // only re-installer) turns it on.  HBS_DSE_CARRY=0 remains a process-wide
+  // force-off for A/B runs -- it used to be the whole gate, defaulting ON.
+  bool dseCarryEnabled() const {
+    static const bool env_forced_off = [] {
+      const char* e = std::getenv("HBS_DSE_CARRY");
+      return e && std::atoi(e) == 0;
+    }();
+    return options_->simplex_carry_dse_weights && !env_forced_off;
+  }
+
   // Drop any carried weights.  Called from every path that installs a
   // different basis or tears down edge-weight state, so a stash can never
   // outlive the basis it was taken for.

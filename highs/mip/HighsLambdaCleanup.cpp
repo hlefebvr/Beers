@@ -267,6 +267,7 @@ static void buildWorkerLp(const HighsLambdaCleanup& lc,
   // the same pattern as the node LP, so carry the density estimates rather
   // than re-learning them from zero on each call (see HEkk::initialiseControl).
   lp.setOptionValue("simplex_carry_densities", true);
+  lp.setOptionValue("simplex_carry_dse_weights", true);
   lp.setOptionValue("threads", (HighsInt)1);
   lp.setOptionValue("simplex_iteration_limit", (HighsInt)10000);
 

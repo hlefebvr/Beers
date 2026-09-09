@@ -1277,7 +1277,7 @@ layout difference either — biella is 4.34/4.33/4.35s vs 4.35/4.34/4.33s, and
 the whole lp-lp set is time- and node-identical. **Wall-clock timings from the
 parallel reference harness are not usable for a per-solve cost question.**
 
-### 5.2 OPEN · HIGH · `HBS_DSE_CARRY` allocates into every returned basis
+### 5.2 FIXED 2026-09-09 · HIGH · `HBS_DSE_CARRY` allocates into every returned basis
 `highs/simplex/HEkk.cpp:1395, 1646` (verified 2026-09)
 
 Default ON. `getHighsBasis()` allocates and fills an O(n+m) scattered
@@ -1285,6 +1285,42 @@ DSE-weight vector on EVERY basis copy-out, for a feature only the MIP node path
 consumes — and every `HighsBasis` a user holds grows by ~8(n+m) bytes. The
 in-code comment acknowledges it is "the one unconditional new cost on the
 vanilla one-shot LP path".
+
+**Claim confirmed, with one refinement.** The scatter is additionally gated on
+`status_.has_dual_steepest_edge_weights`, so "every copy-out" is not literally
+true — but on a plain dual-simplex LP solve it does fire. Measured before the
+fix, presolve off: `getBasis().scattered_dual_edge_weight.size()` came back
+**153 / 2392 / 7797** on adlittle / 25fv47 / greenbea (n+m = 153 / 2392 / 7797,
+i.e. the full vector every time); after the fix, 0. With presolve ON the user's
+basis comes from postsolve and never showed the growth — but the allocation was
+still paid inside `HApp`, on the presolved LP.
+
+**Fix.** New `simplex_carry_dse_weights` option, default FALSE, read by one
+accessor `HEkk::dseCarryEnabled()` that both the producer (`getHighsBasis`) and
+the consumer (`restoreDualEdgeWeights`) use, so the two sides cannot disagree.
+Opted in at the same three sites as 5.1. `HBS_DSE_CARRY=0` is kept as a
+process-wide force-OFF for A/B runs; it can no longer force it on.
+
+**Verification.** Shipped configuration reproduces the baseline node counts
+exactly on all eight `-r lp-lp` references (19706 / 852 / 509 / 20471 / 3053 /
+773 / 100 / 1, run serially, single binary). The instrument is not vacuous:
+the same binary with `HBS_DSE_CARRY=0` — carry off everywhere, including the
+opt-in sites — moves five of them (19464 / 536 / 19615 / 2481 / 831), so if an
+opt-in had failed to take effect the shipped column would have matched that one.
+`ctest` 207/207; `adlittle.mps` 87 iterations / 2.2549496316e+05. `-r mip-lp`:
+`K5040W06.KNP` 2652 / 1122 nodes twice; `general20-20-10-20-20-4` primal
+99809.4539437, nodes in the known spread.
+
+**Bug found while verifying, NOT fixed (out of scope, pre-existing).**
+`biella1_0_100 -r lp-lp` prints `Status Optimal` and then HiGHS's own final
+check emits `MIP solver claims optimality, but with num/max/sum
+primal(1/3.8147e-06/3.8147e-06) infeasibilities` and sets the model status to
+Solve error — so under 5.9 it now exits 4. This is **not** caused by 5.1/5.2:
+the pre-change baseline log carries the same ERROR, and a control build with
+`simplex_carry_dse_weights` defaulted back to `true` reproduces it 3/3. It is
+load-dependent — 6/6 serially, but absent from several of the runs made with
+eight instances in parallel — which points at a timing-sensitive root
+heuristic. Worth its own entry.
 
 ### 5.3 OPEN · MEDIUM · `-fno-semantic-interposition` on all UNIX builds
 `highs/CMakeLists.txt:224` (verified 2026-09)

@@ -255,6 +255,10 @@ HighsLpRelaxation::HighsLpRelaxation(const HighsMipSolver& mipsolver)
   // object re-initialises per solve exactly as upstream does
   // (see HEkk::initialiseControl).
   lpsolver.setOptionValue("simplex_carry_densities", true);
+  // The node LP is the only re-installer of a stored basis (backtracks,
+  // firstrootbasis), so it is the only place the carried DSE weights are ever
+  // read back -- and the only place worth paying the scatter for.
+  lpsolver.setOptionValue("simplex_carry_dse_weights", true);
   lpsolver.setOptionValue("simplex_price_strategy",
                           mipsolver.options_mip_->simplex_price_strategy);
   lpsolver.setOptionValue("simplex_update_limit",
