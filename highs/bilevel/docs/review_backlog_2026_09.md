@@ -1485,10 +1485,18 @@ observable change on the solver path is the exit status itself.
 exits 0. The exit status alone will not flag that case; it is a report-level
 convention, out of scope here.
 
-### 5.10 OPEN · LOW · `.gitignore` line is concatenated
+### 5.10 FIXED 2026-09-09 · LOW · `.gitignore` line is concatenated
 `.gitignore:299` (verified 2026-09) — reads `build-latestbuild-fj/`, because the
 fork's addition was appended to upstream's newline-less last line. Neither
 `build-latest` nor `build-fj/` is ignored.
+
+**Premise confirmed, including the provenance.** `build-latest` came from
+upstream (Ivet Galabova, 83d77e43f) with no trailing newline; `d59fc8b8f`
+("untrack the build-fj artifact directory") appended `build-fj/` straight onto
+it — the diff shows the `\ No newline at end of file` marker on the removed
+line. Split into two lines. `git check-ignore` before → only the nonsense path
+`build-latestbuild-fj/` matched; after → `build-latest`, `build-latest/x`,
+`build-fj/` and `build-fj/x` all match and the nonsense path does not.
 
 ---
 
