@@ -2283,10 +2283,8 @@ namespace highs::bilevel
                 // resume() leaves ticks_used() covering the PERSISTENT
                 // problem's whole tick history, and the cap keeps the charge
                 // to this run's cost.
-                const Real failed_raw = det_effort()
-                  ? Real(padm.ticks_used()) / det_ticks_per_sec()
-                  : std::chrono::duration<Real>(
-                      std::chrono::steady_clock::now() - padm_t0).count();
+                const Real failed_raw =
+                  Real(effort_secs(padm.ticks_used(), padm_t0));
                 const Real failed_secs =
                   std::max(Real(0), std::min(failed_raw, padm_budget_secs));
                 r_.padm_node_secs_ += failed_secs;
@@ -2298,10 +2296,8 @@ namespace highs::bilevel
             // the seconds the pool is denominated in.  ticks_used() is
             // measured, proportional to real cost, and reproducible.
             // (flat-nominal-charge dead end: docs/determinism.md)
-            const Real padm_secs = det_effort()
-              ? Real(padm.ticks_used()) / det_ticks_per_sec()
-              : std::chrono::duration<Real>(
-                  std::chrono::steady_clock::now() - padm_t0).count();
+            const Real padm_secs = Real(effort_secs(padm.ticks_used(),
+                                                    padm_t0));
             r_.padm_node_secs_ += padm_secs;
             ++r_.padm_node_runs_;
 

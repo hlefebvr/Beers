@@ -14,6 +14,7 @@
 #ifndef HIGHS_BILEVEL_CORE_DET_EFFORT_HPP_
 #define HIGHS_BILEVEL_CORE_DET_EFFORT_HPP_
 
+#include <chrono>
 #include <cstdlib>
 
 #include <bilevel/data/env_flag.hpp>
@@ -55,6 +56,32 @@ det_fj_steps_per_sec()
     return e ? std::atof(e) : 3.0e5;
   }();
   return v;
+}
+
+/// Effort a run has spent since it began, in the seconds every budget here is
+/// written in: the WORK it did (simplex ticks at the calibrated rate) under
+/// deterministic mode, elapsed wall otherwise.  `ticks_since_start` must be a
+/// DELTA from the same instant `wall_start` marks -- passing a cumulative
+/// counter charges the whole process history to this run.
+///
+/// This is the one det-vs-wall shape that genuinely recurs (three sites, in
+/// kkt_heuristics.hpp and bilevel_rounding.hpp).  The five OTHER det-vs-wall
+/// spellings in the tree are not this shape and must not be routed here:
+/// charging a nominal cap instead of any measured quantity (the node
+/// round/FJ lanes), a two-term work model with a second calibrated rate (FJ
+/// bursts: engine steps + polish ticks), a threshold COMPARISON against an
+/// absolute tick count (the parallel-arm gate in HighsMipSolver::run), a
+/// HighsTimer rather than a steady_clock wall source (the futility gate in
+/// HighsMipSolverData), and the callback-driven heur_clock().  Folding those
+/// behind this name would hide five different decisions behind one.
+inline double
+effort_secs(double ticks_since_start,
+            const std::chrono::steady_clock::time_point& wall_start)
+{
+  return det_effort()
+    ? ticks_since_start / det_ticks_per_sec()
+    : std::chrono::duration<double>(
+        std::chrono::steady_clock::now() - wall_start).count();
 }
 
 }}}  // namespace highs::bilevel::core
