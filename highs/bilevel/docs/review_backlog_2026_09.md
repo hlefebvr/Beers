@@ -1396,12 +1396,32 @@ Gates on `orig_model_->bilevel_.sd_template.links` while the separator it serves
 reads the PRESOLVED template, which `remapSdTemplate` may have cleared. The two
 index spaces must not be conflated in a gate.
 
-### 6.4 OPEN · MEDIUM · `performRestart` does not stop the background probe
-`highs/mip/HighsMipSolverData.cpp:4155`
+### 6.4 DEFENSIVE ORDERING 2026-09-09 (not a bug fix) · MEDIUM · `performRestart` does not stop the background probe
+`highs/mip/HighsMipSolverData.cpp`, `performRestart`
 
 Mutates `presolvedModel`, `postSolveStack`, `complroot*` and the domain while
-the side-probe thread reads exactly those. Safe today only because the callers
-happen to stop it first. Make `stopBackgroundProbe()` the first statement.
+the side-probe thread reads exactly those — `mipsolver.model_` points at
+`presolvedModel`, and `probePass` reads `bilevel_.pairs` through it for the
+whole sweep. The entry's "safe today because the callers stop it first" was
+CHECKED, not assumed, and holds:
+
+* `HighsMipSolver.cpp`'s `performRestart` lambda calls `stopBackgroundProbe()`
+  on the line before, and the only `goto restart` does too.
+* `performRootRestart` runs inside `evaluateRootNode` ⊂ `runRootRestartPhase`,
+  which completes before the single `startBackgroundProbe()` call site.
+
+MEASURED with an instrument printing `bgprobe_active_` at every
+`performRestart` entry: **0 at all 9 restarts** over 4 curated instances in
+`-r mip-lp -j 8`. The necessary control — otherwise the reading is vacuous —
+is that the probe was genuinely alive in that configuration:
+`general30-30-30-20-20-9` spawned it 3 times against 3 restarts. `-r lp-lp -j 8`
+restarts **zero** times on those instances, so `mip-lp` is the only mode in
+which this is observable at all.
+
+`stopBackgroundProbe()` is now the first statement. It returns immediately when
+`!bgprobe_active_`, so it is a no-op on both paths; the point is to make the
+ordering a property of the function rather than of its callers. Not a fix, and
+this entry should not be read as one.
 
 ### 6.5 OPEN · MEDIUM · `hasViolatedComplementarityPair` lacks the size guard
 `highs/mip/HighsMipSolverData.cpp:311-324`

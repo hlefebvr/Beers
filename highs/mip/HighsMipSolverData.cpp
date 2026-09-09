@@ -3596,6 +3596,29 @@ double HighsMipSolverData::percentageInactiveIntegers() const {
 }
 
 void HighsMipSolverData::performRestart() {
+  // This function rebuilds presolvedModel, postSolveStack, the complroot*
+  // state and the global domain -- and mipsolver.model_ points AT
+  // presolvedModel, which the side probe's probePass reads throughout its
+  // sweep (bilevel_.pairs, in particular).  Running the two concurrently is a
+  // data race on the model the probe is deciding against.
+  //
+  // It cannot happen today, and this call is a NO-OP on both paths rather
+  // than a fix; it is here so the ordering is a property of this function
+  // instead of a property of who happens to call it:
+  //   * HighsMipSolver.cpp's performRestart lambda calls
+  //     stopBackgroundProbe() on the line before, and the sole `goto restart`
+  //     does too;
+  //   * performRootRestart runs inside evaluateRootNode, i.e. inside
+  //     runRootRestartPhase, which completes before the only
+  //     startBackgroundProbe() call.
+  // MEASURED (2026-09-09) at every performRestart entry: bgprobe_active == 0
+  // on 9 restarts over 4 curated instances in `-r mip-lp -j 8`, with the
+  // probe demonstrably live in that configuration (general30-30-30-20-20-9:
+  // 3 probe spawns against 3 restarts -- without that control the reading
+  // would be vacuous).  `-r lp-lp -j 8` restarts zero times on those
+  // instances, so mip-lp is where this is observable at all.
+  // stopBackgroundProbe() returns immediately when !bgprobe_active_.
+  stopBackgroundProbe();
   HighsBasis root_basis;
   HighsPseudocostInitialization pscostinit(
       getPseudoCost(), mipsolver.options_mip_->mip_pscost_minreliable,
