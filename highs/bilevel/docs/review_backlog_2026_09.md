@@ -1486,11 +1486,53 @@ round-exit does not re-check the status. That is the one call site whose
 precondition is inherited rather than local; it never produced a non-optimal
 LP in any run above.
 
-### 6.6 OPEN · LOW · `std::printf` to stdout from libhighs
-`highs/mip/HighsMipSolverData.cpp` (~3 sites), `highs/mip/HighsSdRootAggregate.cpp`
-(~13 sites) — on the default `-R` path, bypassing `log_options`/`output_flag`.
-`reportSolveDiagnostics` (post-refactor) does the same for the worker and node
-profiles.
+### 6.6 FIXED 2026-09-09 · LOW · `std::printf` to stdout from libhighs
+`highs/mip/HighsSdRootAggregate.cpp` (9 sites), `highs/mip/HighsMipSolverData.cpp`
+(3 sites), `highs/mip/HighsMipSolver.cpp` (`reportSolveDiagnostics`, the
+`[worker-profile]` block)
+
+Rerouted through `highsLogUser(..., HighsLogType::kInfo, ...)`. kInfo carries no
+prefix (`HighsIO.cpp:123`), so the bytes on stdout are unchanged for the default
+`output_flag = true` runs the benchmark tooling greps.
+
+WHICH SITES: only the ones with no `HBS_*` gate, i.e. the ones that fire on the
+default path — the SD root block is unconditional. The three
+`HBS_SD_ROOT_AGG_DEBUG` dumps in `HighsSdRootAggregate.cpp`, the
+`HBS_SD_ROOT_AGG_DEBUG` block in `runSetup`, the `complRedcostLog()`-gated
+`[compl-probe]` / `[compl-redcost]` prints and the `HBS_NODE_PROFILE`
+`[node-profile]` block deliberately KEEP `std::printf` / `std::cout`: they are
+opt-in diagnostics that are wanted regardless of log settings, and this
+project's tooling consumes them. Two file-local helpers
+(`sdAggregateBlock`, `deriveSdBlockAndCorners`) and
+`SdTemplateRemapper::report` gained a `const HighsLogOptions&` parameter; that
+is the whole structural cost.
+
+Verified:
+* `ctest` 207/207; all eight reference instances bit-identical in nodes and
+  objective (`-r lp-lp`).
+* Text preserved: the `[sd-root-agg]` lines of all eight runs are byte-identical
+  to the pre-change runs once wall-clock/iteration fields are masked (5 lines
+  each on seven of them, 3 on xuLarge1000-1).
+* Routing actually respects `log_options`, which is the point and is NOT
+  observable from the default-on runs above: `highs --parallel on --threads 8`
+  on bell5 with `log_to_console = false` and `log_file = …` now puts
+  `[worker-profile]` in the LOG FILE and **not** on stdout (`0` occurrences on
+  stdout, `1` in the file). `std::cout` could only ever have done the opposite.
+
+Not demonstrated, and stated rather than glossed: no `output_flag = false` run
+that reaches the `[sd-root-agg]` sites was constructed. `RunHighsBilevel` forces
+`output = true` for the main model (`kkt_reformulation.hpp`, `configure`), and
+`addSdRootAggregateModelRows` returns 0 for sub-MIPs, so there is no path to it
+from either shipped binary. The suppression itself is a property of
+`highsLogUser` (`HighsIO.cpp:107`, `if (!*log_options_.output_flag) return;`),
+not of these call sites, and the log-file test above exercises the same call.
+
+NOTED, not acted on (outside this section): `getMaxNumWorkers()` returns 1
+unless `options_mip_->parallel == "on"`, and nothing in the bilevel driver ever
+sets that option — `-j 8` sets `threads` only. So parallel TREE search never
+engages from `highs-bilevel` ("Using 1 max workers. Parallel search off" in
+every `-j 8` run here), and `[worker-profile]` is dead on that path. The
+background side-probe is separate and does start at `-j >= 2`.
 
 ---
 

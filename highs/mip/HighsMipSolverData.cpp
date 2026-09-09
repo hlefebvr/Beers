@@ -5507,7 +5507,8 @@ struct SdTemplateRemapper {
   void mapColChannel();
   void mapPairChannel();
   void publish(HighsLp::HighsSdTemplate& dst);
-  void report(const HighsLp::HighsSdTemplate& dst) const;
+  void report(const HighsLogOptions& log_options,
+              const HighsLp::HighsSdTemplate& dst) const;
 };
 
 // Collect the support of every original form the template references and ask
@@ -6112,23 +6113,26 @@ void SdTemplateRemapper::publish(HighsLp::HighsSdTemplate& dst) {
   }
 }
 
-void SdTemplateRemapper::report(const HighsLp::HighsSdTemplate& dst) const {
+void SdTemplateRemapper::report(const HighsLogOptions& log_options,
+                               const HighsLp::HighsSdTemplate& dst) const {
   // Always-on disable report for the root-aggregation carrier: the user
   // decision on this path is "no SD rows at all when presolve breaks the
   // template, but MEASURE how often that happens" (docs/sd_aggregation.md).
   if (src.aggregate_root && !usable)
-    std::printf("[sd-root-agg] template DISABLED by presolve: form %s "
-                "(link %d) mechanism %s first-offending-origcol %d; no "
-                "root aggregation\n",
-                fail.where ? fail.where : "unknown", (int)fail.link,
-                fail.kind ? fail.kind : "unknown", (int)fail.col);
+    highsLogUser(log_options, HighsLogType::kInfo,
+                 "[sd-root-agg] template DISABLED by presolve: form %s "
+                 "(link %d) mechanism %s first-offending-origcol %d; no "
+                 "root aggregation\n",
+                 fail.where ? fail.where : "unknown", (int)fail.link,
+                 fail.kind ? fail.kind : "unknown", (int)fail.col);
   else if (src.aggregate_root && links_kept == 0 &&
            links_zero + links_folded > 0)
-    std::printf("[sd-root-agg] all %d link(s) vanished under presolve "
-                "(%d zero, %d folded); lin_sd degenerates to a LINEAR "
-                "row\n",
-                (int)(links_zero + links_folded), (int)links_zero,
-                (int)links_folded);
+    highsLogUser(log_options, HighsLogType::kInfo,
+                 "[sd-root-agg] all %d link(s) vanished under presolve "
+                 "(%d zero, %d folded); lin_sd degenerates to a LINEAR "
+                 "row\n",
+                 (int)(links_zero + links_folded), (int)links_zero,
+                 (int)links_folded);
   if (std::getenv("HBS_SEEDED_CUTS_LOG"))
     // Report ALL THREE channels, not just A. Channels B and C are
     // all-or-nothing and are silently disabled by several conditions here,
@@ -6226,8 +6230,9 @@ void HighsMipSolverData::remapSdTemplate() {
     SdTemplateRemapper remap(src);
     if (!remap.buildAffineMap(postSolveStack)) {
       if (src.aggregate_root)
-        std::printf("[sd-root-agg] template DISABLED by presolve (affine map "
-                    "unavailable); no root aggregation\n");
+        highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+                     "[sd-root-agg] template DISABLED by presolve (affine map "
+                     "unavailable); no root aggregation\n");
       return;
     }
     remap.mapBaseForm();
@@ -6235,7 +6240,7 @@ void HighsMipSolverData::remapSdTemplate() {
     remap.mapColChannel();
     remap.mapPairChannel();
     remap.publish(dst);
-    remap.report(dst);
+    remap.report(mipsolver.options_mip_->log_options, dst);
     return;
   }
 
