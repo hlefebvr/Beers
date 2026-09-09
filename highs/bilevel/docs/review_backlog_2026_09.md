@@ -4,8 +4,10 @@ Remainder of the ten-domain review of the fork against upstream HiGHS
 `04024d701`. Everything already fixed is on branch `cleanup` (20 commits);
 this file is what is **left**.
 
-Status key: `OPEN` · `PARKED` (deliberate, with reason) · `MOOT` (the code it
-concerned no longer exists).
+Status key: `OPEN` · `FIXED` (landed, with the verification) · `PARKED`
+(deliberate, with reason) · `MOOT` (the code it concerned no longer exists) ·
+`REFUTED` (the premise was measured false) · `REVERTED` (fixed, then backed
+out — the entry says why, and those entries are the most useful ones here).
 
 Severity is the reviewer's, re-checked against the current tree where noted.
 "Verified <date>" means the code was re-read on `cleanup` and the finding still
@@ -170,24 +172,46 @@ disagree on `lb^T mu_lb - ub^T mu_ub`.
 
 ## 2. Search, domain and node LP
 
-### 2.1 OPEN · HIGH · stale row-bound snapshot weakens vanilla FBBT
+### 2.1 FIXED 2026-09-09 · was HIGH, measured LOW · stale row-bound snapshot weakens vanilla FBBT
 `highs/mip/HighsDomain.cpp:80` (snapshot), `highs/mip/HighsMipSolverData.cpp:3545-3552` (rounding)
 
 `HighsDomain` snapshots `row_lower_/row_upper_` in its constructor, refreshed
 only by `setupDomainPropagation()` (three call sites). `runSetup` rounds
 integral rows' bounds AFTERWARDS, so the domain keeps the looser un-rounded
 values and propagation uses them. Direction is safe (looser ⇒ relaxation), so
-this is a strength regression, not a soundness bug — but it silently undoes
-upstream's integral-row rounding for **every ordinary MIP**.
+this is a strength regression, not a soundness bug.
 
-### 2.2 OPEN · HIGH · `resetToGlobalDomain` overwrites model row bounds
+Fixed in `4776c7bbf` (`computeRowActivities` re-seeds `row_lower_/row_upper_`
+from the model). **The severity claim was overstated and is corrected here.**
+The original entry said this undoes upstream's integral-row rounding for
+"every ordinary MIP". It does not, at defaults:
+
+| set | calls | calls with any differing row bound | discarded tightenings |
+|---|---|---|---|
+| 23 curated bilevel instances (`-t 20`) | 39 | **0** | **0** |
+| 4 vanilla MIPs (flugpl, egout, gt2, rgn) | 24 | **0** | **0** |
+| synthetic fractional-RHS MIP, `--presolve off` | 1 | 1 (5/5 rows) | 0 |
+
+`HPresolve` already rounds integral rows' sides itself during
+implied-integrality detection, and `setupDomainPropagation` rebuilds the domain
+from that model, so by the time `runSetup`'s rounding runs there is nothing
+left to round. **The stale snapshot only survives on the `--presolve off`
+path.** The fix is still correct and still worth having — it is just not the
+every-MIP strength regression this entry originally claimed.
+
+The same instrumentation is positive evidence for the fix's own safety
+argument: `domchgstack_`, `changedrows_` and `changedcols_` were empty at every
+one of the 63 calls, so the `rowLowerPos_`/`changedrows_` reset never orphans a
+live stack entry.
+
+### 2.2 FIXED 2026-09-09 · HIGH · `resetToGlobalDomain` overwrites model row bounds
 `highs/mip/HighsLpRelaxation.cpp:342-352`
 
 Unconditionally pushes the domain's (stale, see 2.1) row bounds into the node
 LP's MODEL rows, on every `resetLocalDomain` — including for plain MIPs, where
 `loadModel` had just copied the correct rounded bounds.
 
-### 2.3 OPEN · HIGH · `computeRowActivities` does not resync row-indexed state
+### 2.3 FIXED 2026-09-09 · HIGH · `computeRowActivities` does not resync row-indexed state
 `highs/mip/HighsDomain.cpp:1974`
 
 Upstream's de-facto "the model changed, resize row-indexed state" hook resizes
@@ -195,6 +219,19 @@ Upstream's de-facto "the model changed, resize row-indexed state" hook resizes
 row-indexed vectors untouched. If `numRow` grows between the last
 `setupDomainPropagation` and `computeRowActivities`, `propagate()` reads
 `row_upper_[i]` past the end.
+
+Fixed in `4776c7bbf`, together with 2.1 and 2.2: `computeRowActivities` now
+re-seeds `row_lower_`, `row_upper_`, `rowLowerPos_`, `rowUpperPos_` and
+`changedrowsflags_`, and clears `changedrows_`.
+
+**Scope limit, found in review and recorded rather than fixed:**
+`propagateflags_` is `resize`d (old values retained) and `propagateinds_` is
+only `reserve`d, never cleared. Those are row-indexed too, and they are the
+pair `propagate()` dereferences — so under this entry's own motivating
+scenario a stale `propagateinds_` entry would index `propagateflags_` out of
+range. Not reproducible today (sizes matched `numCol`/`numRow` at all 63
+instrumented calls). Left alone deliberately: clearing them changes propagation
+state on a path with no measured traffic. The in-code comment says so.
 
 ### 2.4 REVERTED 2026-09-09 · MEDIUM · all-columns-fixed prune rests on one guard
 `highs/mip/HighsSearch.cpp`, `branch()`, the `branchingdecision.column == -1` block
