@@ -2729,6 +2729,11 @@ HighsStatus Highs::setSolution(const HighsInt num_entries,
                              return_status, "setSolution");
 }
 
+HighsStatus Highs::setMipHeuristicHook(HighsMipHeuristicHook* hook) {
+  this->callback_.mip_heuristic_hook = hook;
+  return HighsStatus::kOk;
+}
+
 HighsStatus Highs::setCallback(HighsCallbackFunctionType user_callback,
                                void* user_callback_data) {
   this->callback_.clear();

@@ -850,6 +850,10 @@ struct HighsMipSolverData {
   // starts a fresh loop.
   struct RootSepaLoop {
     HighsInt stall = 0;
+    // Consecutive rounds with an unmoved LP objective (the bound-based
+    // tailing-off signal; see rootSeparationLoopStep).  Per-pass like the
+    // rest of this struct: a restart re-enters with a fresh count.
+    HighsInt bound_stall = 0;
     double smoothprogress = 0.0;
     HighsInt nseparounds = 0;
     std::vector<double> avgdirection;

@@ -69,8 +69,13 @@ main(int argc, char** argv)
   // Complementarity bound tightening happens entirely inside HiGHS presolve
   // (HPresolve::complementarityBoundTighten); there is no external pass.
   bool        complementarity_cuts = true;
-  bool        complementarity_root_cuts = false;
-  bool        complementarity_node_cuts = true;
+  // DEFAULT -C root since 2026-09-09: root separation on, node separation
+  // off.  Certified on the curated 434 (boundstall2-rootcap30-300 vs
+  // heurhook-300): 352>351 solved and faster on every aggregate, enabled
+  // by the first-LP heuristics (no more separation starvation) and the
+  // bound-stall separation exit.  -C node/both/none still override.
+  bool        complementarity_root_cuts = true;
+  bool        complementarity_node_cuts = false;
   // PADM root heuristic: 0=off, 1=first feasible, 2=partial minimum,
   // 3=objective-cut improvement rounds (default).
   // (mode sweeps: docs/heuristics.md)

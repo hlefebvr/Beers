@@ -1327,6 +1327,14 @@ class Highs {
                           void* user_callback_data = nullptr);
 
   /**
+   * @brief Fork addition: install (or, with nullptr, remove) the
+   * solver-driven external heuristic hook the MIP core invokes at its
+   * native heuristic call points (see mip/HighsMipHeuristicHook.h).  The
+   * hook is not owned and must outlive every subsequent run() call.
+   */
+  HighsStatus setMipHeuristicHook(HighsMipHeuristicHook* hook);
+
+  /**
    * @brief Start callback of given type
    */
   HighsStatus startCallback(const int callback_type);
