@@ -671,22 +671,10 @@ void HighsLpRelaxation::removeWorkerSpecificRows() {
   if (ndelcuts > 0) {
     HighsBasis root_basis = mipsolver.mipdata_->firstrootbasis;
     root_basis.row_status.resize(numRows(), HighsBasisStatus::kBasic);
-    HighsStatus st = getLpSolver().setBasis(root_basis);
-    if (std::getenv("HBS_INSTR26"))
-      fprintf(stderr,
-              "[i26] wsr: nlprows=%d model=%d ndelcuts=%d frb.valid=%d "
-              "frb.rows=%d frb.cols=%d numCol=%d setBasis=%d gotvalid=%d\n",
-              (int)nlprows, (int)nummodelrows, (int)ndelcuts,
-              (int)mipsolver.mipdata_->firstrootbasis.valid,
-              (int)mipsolver.mipdata_->firstrootbasis.row_status.size(),
-              (int)mipsolver.mipdata_->firstrootbasis.col_status.size(),
-              (int)mipsolver.numCol(), (int)st,
-              (int)getLpSolver().getBasis().valid);
-    instr26_ = true;
+    getLpSolver().setBasis(root_basis);
   }
 
   removeCuts(ndelcuts, deletemask);
-  instr26_ = false;
 }
 
 void HighsLpRelaxation::removeCuts(HighsInt ndelcuts,
@@ -713,21 +701,6 @@ void HighsLpRelaxation::removeCuts(HighsInt ndelcuts,
           allDeletedBasic = false;
           break;
         }
-    }
-    if (instr26_ && std::getenv("HBS_INSTR26")) {
-      HighsInt nb = 0, nnb = 0;
-      for (HighsInt i = mipsolver.numRow(); i != nlprows; ++i)
-        if (deletemask[i] != 0) {
-          if (basis.valid && basis.row_status[i] == HighsBasisStatus::kBasic)
-            ++nb;
-          else
-            ++nnb;
-        }
-      fprintf(stderr,
-              "[i26] removeCuts from wsr: basis.valid=%d deleted basic=%d "
-              "nonbasic=%d -> allDeletedBasic=%d (basis %s)\n",
-              (int)basis.valid, (int)nb, (int)nnb, (int)allDeletedBasic,
-              allDeletedBasic ? "KEPT" : "DISCARDED");
     }
     lpsolver.deleteRows(deletemask.data());
     for (HighsInt i = mipsolver.numRow(); i != nlprows; ++i) {

@@ -648,30 +648,7 @@ class HighsDomain {
     }
     // Likewise protect the dual column of each row-based complementarity pair
     // (their count is tiny, so the direct loop stays).
-    if (!mipsolver->model_->bilevel_.row_pairs.empty()) {
-      static std::atomic<long> r28{0};
-      if (r28.fetch_add(1) < 3)
-        fprintf(stderr, "[i28] row_pairs loop reached, npairs=%d flags=%d numCol=%d\n",
-                (int)mipsolver->model_->bilevel_.row_pairs.size(),
-                (int)changedcolsflags_.size(), (int)mipsolver->numCol());
-    }
     for (const auto& pair : mipsolver->model_->bilevel_.row_pairs) {
-      if (pair.second < 0 ||
-          pair.second >= (HighsInt)changedcolsflags_.size()) {
-        static std::atomic<long> n28{0};
-        if (n28.fetch_add(1) < 20)
-          fprintf(stderr,
-                  "[i28] OUT OF RANGE row_pair.second=%d flags=%d numCol=%d\n",
-                  (int)pair.second, (int)changedcolsflags_.size(),
-                  (int)mipsolver->numCol());
-        continue;
-      }
-      if ((HighsInt)changedcolsflags_.size() != mipsolver->numCol()) {
-        static std::atomic<long> m28{0};
-        if (m28.fetch_add(1) < 20)
-          fprintf(stderr, "[i28] SIZE MISMATCH flags=%d numCol=%d\n",
-                  (int)changedcolsflags_.size(), (int)mipsolver->numCol());
-      }
       if (changedcolsflags_[pair.second] == 2) changedcolsflags_[pair.second] = 1;
     }
 
