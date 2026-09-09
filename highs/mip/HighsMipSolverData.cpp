@@ -377,6 +377,22 @@ bool HighsMipSolverData::hasViolatedComplementarityPair(
   const auto& row_pairs = mipsolver.model_->bilevel_.row_pairs;
   if (pairs.empty() && row_pairs.empty()) return false;
   const HighsSolution& sol = lp.getLpSolver().getSolution();
+  // The column loop indexes col_value unguarded while the row loop below
+  // checks row_value's length, and that asymmetry looks like an oversight.
+  // It was measured 2026-09-09 and it is not one -- do not "harmonise" them
+  // by adding a size guard here.  Over ~87 000 live calls on 4 curated
+  // instances x {-r lp-lp, -r mip-lp}, plus a 40-instance sweep:
+  //   * col_value.size() == num_col_ at EVERY call (never empty, never
+  //     short), and no pair index was out of range or negative;
+  //   * the LP model status was kOptimal at every call, which is why -- all
+  //     four call sites sit behind scaledOptimal() or immediately after a
+  //     separation round that keeps it;
+  //   * the row_value guard below never fired either (size == num_row_ at
+  //     every call), i.e. the precedent for adding one here is itself inert.
+  // A negative index cannot arise at all: Highs::addComplementarityPair and
+  // addComplementarityRowPair reject out-of-range indices at the API
+  // boundary and are the only writers of orig_model_->bilevel_, and
+  // remapComplementarityPairs only pushes under `ps >= 0 && pl >= 0`.
   for (const auto& pair : pairs) {
     // s side violated when its RESIDUAL from the pair's reference bound is
     // positive (== value for the historic lower-side-at-zero pairs)
@@ -5026,17 +5042,26 @@ restart:
   //   root separation is disabled via hasViolatedComplementarityPairs anyway).
   const HighsInt rootStallLimit =
       mipsolver.options_mip_->mip_complementarity_root_cuts ? 25 : 3;
-  // An installed SD projected-cut template also demands root rounds: the
-  // separator lives in the generic separators vector and self-gates by
-  // violation, but the loop gate below knows nothing about it -- without
-  // this clause an LP-LP model (no fractional integers) whose
-  // complementarity pairs happen to be root-satisfied (or with
-  // mip_complementarity_root_cuts off, e.g. the lazy-SD default) never
-  // enters the loop and the SD cut never gets its root shot, though a
-  // single root cut can close the gap outright (clique family).  The
-  // intersection/Balas separator still self-gates at the root on
-  // mip_complementarity_root_cuts (HighsComplementarityCuts.cpp), so this
-  // does not re-enable root intersection cuts.
+  // HISTORY, and why this reads orig_model_ on purpose.  This clause was
+  // added for the SD projected-cut separator, which lived in the generic
+  // `separators` vector: without it an LP-LP model (no fractional integers)
+  // whose complementarity pairs happen to be root-satisfied never entered
+  // the loop and the SD cut never got its root shot.  That separator is
+  // GONE -- `separators` now holds tableau / path / mod-k /
+  // HighsComplementarityCuts / HighsSdCapBoundCuts, and the only remaining
+  // sd_template consumer is addSdRootAggregateModelRows, which has already
+  // run (inside finalizeRootModel) by the time we get here.  So this is no
+  // longer a gate in front of a template consumer; it is a plain "take root
+  // rounds on SD-template instances" knob, and the review finding that it
+  // must therefore read the PRESOLVED template does not follow.
+  //
+  // The index spaces do differ in COUNT -- remapSdTemplate can drop links
+  // (measured e.g. orig=320 -> solving=59) and can clear the presolved copy
+  // outright -- but the BOOLEAN this gate computes never diverged: 0
+  // divergences over ~90 root evaluations, 40 curated instances x
+  // {-r lp-lp, -r mip-lp}, and the "[sd-root-agg] template DISABLED by
+  // presolve" path never fired.  Switching the read would be an unmeasured
+  // behaviour change (fewer root rounds) with no consumer to justify it.
   const bool hasSdTemplate = !mipsolver.orig_model_->bilevel_.sd_template.links.empty();
   while (getLp().scaledOptimal(status) &&
          (!getLp().getFractionalIntegers().empty() ||

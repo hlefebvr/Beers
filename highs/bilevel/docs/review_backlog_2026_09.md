@@ -1389,12 +1389,34 @@ stock MIPs are the entire live population — and there `isRow` cannot exist at
 all, no row pairs being present. No code change; the proof is recorded in the
 comment at the skip so it does not get "fixed" later.
 
-### 6.3 OPEN · MEDIUM · `hasSdTemplate` reads the wrong model
-`highs/mip/HighsMipSolverData.cpp` (`hasSdTemplate`)
+### 6.3 REFUTED 2026-09-09 (premise MOOT) · was MEDIUM · `hasSdTemplate` reads the wrong model
+`highs/mip/HighsMipSolverData.cpp` (`hasSdTemplate`, `evaluateRootNode`)
 
-Gates on `orig_model_->bilevel_.sd_template.links` while the separator it serves
-reads the PRESOLVED template, which `remapSdTemplate` may have cleared. The two
-index spaces must not be conflated in a gate.
+"The separator it serves reads the PRESOLVED template" — that separator no
+longer exists. `separators` (`HighsSeparation.cpp:108-121`) holds tableau /
+path / mod-k / `HighsComplementarityCuts` / `HighsSdCapBoundCuts`; the latter
+reads `sd_capbound`, not `sd_template`. The only remaining `sd_template`
+consumer in the MIP core is `addSdRootAggregateModelRows`, which appends
+permanent model ROWS from inside `finalizeRootModel` — before
+`evaluateRootNode` runs at all. So `hasSdTemplate` is not a gate in front of a
+template consumer any more; it is a plain "take root separation rounds on
+SD-template instances" knob, and the argument that it must therefore read the
+presolved template does not follow.
+
+The index spaces genuinely differ in COUNT — `remapSdTemplate` drops links and
+can clear the presolved copy outright — but the BOOLEAN this gate computes
+never diverged.
+
+MEASURED, ~90 root evaluations over 40 curated instances × {`-r lp-lp`,
+`-r mip-lp`}: **0 divergences**. Counts differ freely (`orig=320 solving=59`,
+`orig=415 solving=360`, `orig=84 solving=20`, …) but `solving` was never
+empty while `orig` was non-empty, and the `[sd-root-agg] template DISABLED by
+presolve` path never fired.
+
+No behaviour change: switching the read would cost root rounds on any instance
+where presolve clears the template, with no consumer to justify it and no
+measurement of the cost. The stale comment claiming a separator reads this has
+been replaced with the above.
 
 ### 6.4 DEFENSIVE ORDERING 2026-09-09 (not a bug fix) · MEDIUM · `performRestart` does not stop the background probe
 `highs/mip/HighsMipSolverData.cpp`, `performRestart`
@@ -1423,12 +1445,46 @@ which this is observable at all.
 ordering a property of the function rather than of its callers. Not a fix, and
 this entry should not be read as one.
 
-### 6.5 OPEN · MEDIUM · `hasViolatedComplementarityPair` lacks the size guard
-`highs/mip/HighsMipSolverData.cpp:311-324`
+### 6.5 REFUTED 2026-09-09 · was MEDIUM · `hasViolatedComplementarityPair` lacks the size guard
+`highs/mip/HighsMipSolverData.cpp` (`hasViolatedComplementarityPair`),
+`highs/mip/HighsMipSolver.cpp` (original-space pair verification)
 
-Indexes `sol.col_value[pair.first]` with no check that `col_value` is populated,
-while the row-pair loop two lines below does guard. Also missing `< 0` guards at
-the two `HighsMipSolver.cpp` sites where `pair.first/second` default to `-1`.
+Both halves are on paths that cannot be reached, so per the section rule
+nothing was written; only the reasoning is recorded at the code.
+
+**The `col_value` size guard.** MEASURED over ~87 000 live calls on 4 curated
+instances × {`-r lp-lp`, `-r mip-lp`} (2AP05-1, lseu-0.900000,
+general20-30-20-20-20-8, general30-30-30-20-20-9 — 31 500 / 25 500 / 8 500 /
+20 000 calls in `mip-lp`, far fewer in `lp-lp`), plus a 40-instance sweep:
+
+| quantity | count |
+|---|---|
+| calls with `col_value` empty | 0 |
+| calls with `col_value.size() != num_col_` | 0 |
+| pair index out of range | 0 |
+| pair index negative | 0 |
+| calls with LP model status != `kOptimal` | 0 |
+| calls with `row_value.size() != num_row_` | 0 |
+
+The last row matters as much as the others: the *precedent* this entry cites —
+"the row-pair loop two lines below does guard" — is itself inert, so it is not
+evidence that the column loop needs one. The status row explains the whole
+table: all four call sites sit behind `scaledOptimal()` or immediately after a
+separation round that preserves it, so the function only ever sees a solved LP.
+
+**The `< 0` guards.** Unreachable by construction, not just unobserved.
+`Highs::addComplementarityPair` and `Highs::addComplementarityRowPair` reject
+`s_col/row/lam_col < 0` at the API boundary and are the ONLY writers of
+`orig_model_->bilevel_`; `remapComplementarityPairs` pushes the presolved
+copies only under `ps >= 0 && pl >= 0`. The `-1` in the pair structs comes from
+their default constructor, which no producer uses.
+
+Residual, stated so a future reviewer knows where to look rather than
+re-deriving it: `hasViolatedComplementarityPairs()` (the wrapper) has no
+`scaledOptimal` guard of its own, and its caller at the SD template-only
+round-exit does not re-check the status. That is the one call site whose
+precondition is inherited rather than local; it never produced a non-optimal
+LP in any run above.
 
 ### 6.6 OPEN · LOW · `std::printf` to stdout from libhighs
 `highs/mip/HighsMipSolverData.cpp` (~3 sites), `highs/mip/HighsSdRootAggregate.cpp`
