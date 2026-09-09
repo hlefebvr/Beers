@@ -2964,6 +2964,7 @@ void HighsMipSolverData::runSetup() {
   // compute the maximal absolute coefficients to filter propagation
   maxAbsRowCoef.resize(mipsolver.numRow());
   minAbsRowCoef.resize(mipsolver.numRow());
+  maxAbsColCoef.assign(mipsolver.numCol(), 0.0);
   for (HighsInt i = 0; i != mipsolver.numRow(); ++i) {
     double maxabsval = 0.0;
     double minabsval = 0.0;
@@ -2979,6 +2980,8 @@ void HighsMipSolverData::runSetup() {
       maxabsval = std::max(maxabsval, absval);
       if (absval > 0.0)
         minabsval = minabsval == 0.0 ? absval : std::min(minabsval, absval);
+      double& colmax = maxAbsColCoef[ARindex_[j]];
+      if (absval > colmax) colmax = absval;
     }
 
     if (integral) {
@@ -5262,6 +5265,7 @@ void HighsMipSolverData::setupDomainPropagation() {
   // compute the maximal absolute coefficients to filter propagation
   maxAbsRowCoef.resize(mipsolver.numRow());
   minAbsRowCoef.resize(mipsolver.numRow());
+  maxAbsColCoef.assign(mipsolver.numCol(), 0.0);
   for (HighsInt i = 0; i != mipsolver.numRow(); ++i) {
     double maxabsval = 0.0;
     double minabsval = 0.0;
@@ -5273,6 +5277,8 @@ void HighsMipSolverData::setupDomainPropagation() {
       maxabsval = std::max(maxabsval, absval);
       if (absval > 0.0)
         minabsval = minabsval == 0.0 ? absval : std::min(minabsval, absval);
+      double& colmax = maxAbsColCoef[ARindex_[j]];
+      if (absval > colmax) colmax = absval;
     }
 
     maxAbsRowCoef[i] = maxabsval;

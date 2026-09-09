@@ -167,6 +167,11 @@ struct HighsMipSolverData {
   // dynamism ratio max/min that guards the complementarity propagator against
   // numerically hostile big-M-style rows (propagation_hardening.md item 4).
   std::vector<double> minAbsRowCoef;
+  // Largest |coefficient| per COLUMN, accumulated from the same row-wise scan
+  // that fills maxAbsRowCoef.  0.0 for an empty column.  Used only to give the
+  // column-pair complementarity trigger the scale-aware margin its row-pair
+  // sibling already has (see HighsDomain::propagateComplementarity).
+  std::vector<double> maxAbsColCoef;
   std::vector<uint8_t> rowintegral;
   std::vector<HighsInt> uplocks;
   std::vector<HighsInt> downlocks;
