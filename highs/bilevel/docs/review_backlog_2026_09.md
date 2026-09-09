@@ -1594,14 +1594,44 @@ Four of the six original targets were done on branch `refactor`
   `slater_dual_bounds.hpp` (~680) and `sd_exact_row.hpp` (~540).
 - **OPEN** `highs/bilevel/core/kkt_heuristics.hpp` — 2309 lines;
   `heuristics_callback` is ~370 lines at six nesting levels.
-- **OPEN** Missing shared abstractions, each of which would have prevented a
-  finding above: one `EffortClock` (det vs wall, hand-rolled in four files),
-  one `HeurBudget` cap formula (verbatim at seven sites), one
-  `refuseUnderComplementarity(rule,row,col)` gate (copy-pasted at ~30 sites —
-  1.3 above is exactly the site nobody pasted it into), one
+- **PARTLY DONE 2026-09-09** Missing shared abstractions.
+
+  **The `refuseUnderComplementarity` premise was WRONG and is corrected here.**
+  The entry claimed one gate "copy-pasted at ~30 sites". `HPresolve.cpp` has 25
+  `isComplRow` references, and they are not one pattern:
+
+  | shape | count | note |
+  |---|---|---|
+  | plain skip / early return | most | differing control flow (`continue`, `return`, `return Result::kOk`), not interchangeable |
+  | composite conditions | several | e.g. `!isComplRow(row) && (isEquation(row) \|\| !hasComplementarity())` |
+  | not a guard at all | 2 | hashing (`hashMix`) and a statistics counter |
+  | **pinned-dual variant** | **2** | the subtle one |
+
+  A single mechanical extraction over all 25 would have been worse than the
+  status quo — it would have flattened genuinely different control flow behind
+  one name.
+
+  What WAS extracted is the variant that is subtle, duplicated, and
+  demonstrably easy to miss: `HPresolve::complDeletionRelaxesModel(row)`,
+
+  ```cpp
+  isComplRow(row) && !(rowComplDual[row] >= 0 &&
+                       model->col_upper_[rowComplDual[row]] <= primal_feastol)
+  ```
+
+  It is NOT interchangeable with a plain `isComplRow` skip — it still permits
+  deletion once the dual is pinned at 0, which is what keeps ordinary
+  redundant-row removal working on solved pairs. Both users
+  (`checkRowRedundant` and the `finaliseProbing` removal added for 1.3) now
+  call it, so "which row-deleting paths are guarded?" is one grep. 1.3 was a
+  row-deleting path that had NEITHER test.
+
+  Still OPEN, untouched: one `EffortClock` (det vs wall, hand-rolled in four
+  files), one `HeurBudget` cap formula (verbatim at seven sites), one
   `for_each_bound_dual(f)` (four hand-written lb/ub loops with mirrored signs),
   and `HighsDomainChange::col()`/`row()` accessors (`.column` holding a row
-  index has forced eleven scattered `if (isRow) continue;` patches).
+  index has forced eleven scattered `if (isRow) continue;` patches — accessors
+  only, the member layout is public ABI and must not move).
 
 ---
 
