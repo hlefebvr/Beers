@@ -17,6 +17,15 @@ stands; unmarked items are as-reported and may have moved.
 
 ## 1. Soundness — can return a wrong answer
 
+> **Every measurement in this section states the relaxation mode it was taken
+> in.** This is not bookkeeping: `-r lp-lp` (the default) relaxes ALL primal
+> columns, while `-r mip-lp` relaxes only from `ul_num_primal_vars` on, so the
+> LEADER keeps its integrality while complementarity pairs are live
+> (`relax_all_vars`, `kkt_reformulation.hpp`). A whole class of presolve
+> reduction is unreachable in the first mode and routine in the second. The
+> first pass over this section measured only `lp-lp` and consequently refuted
+> two entries that are real — see 1.3 and 1.5.
+
 ### 1.1 FIXED 2026-09 · CRITICAL · z-cancellation tolerance scaled with the row
 `highs/mip/HighsSdRootAggregate.cpp`, `sdAggregateBlock`
 
@@ -58,47 +67,75 @@ whole with the lazy SD path, so the site no longer exists. No surviving path
 has the same pattern — every remaining permanent-row builder goes through
 `highsSafeDropTinyCoefficientsOverBox`.
 
-### 1.3 REFUTED 2026-09-09 · was HIGH · `finaliseProbing` misses the complementarity guards
-`highs/presolve/HPresolve.cpp:2147, 2165`
+### 1.3 FIXED 2026-09-09 · HIGH · `finaliseProbing` misses the complementarity guards
+`highs/presolve/HPresolve.cpp`, `finaliseProbing`
 
-The reading of the code is correct -- `removeRow(delrow)` over
-`cliquetable.getDeletedRows()` and the clique-lifting `addToMatrix` do lack the
-`isComplRow` guard that `checkRowRedundant`, `forcingRow`,
-`strengthenInequalities`, `liftingForProbing` and `storeLiftingOpportunity`
-all carry. The path is nevertheless unreachable, for two independent reasons,
-both MEASURED over the 434 curated instances at `-t 20` (temporary `[P13]`
-instrument counting `finaliseProbing` calls, the size of both loops, and every
-`isComplRow`/`isComplMember` hit):
+`removeRow(delrow)` over `cliquetable.getDeletedRows()` and the clique-lifting
+`addToMatrix` had no `isComplRow` guard, unlike every other row-touching path
+in the file (`checkRowRedundant`, `forcingRow`, `strengthenInequalities`,
+`liftingForProbing`, `storeLiftingOpportunity`).
+
+> **This entry was REFUTED on 2026-09-09 and the refutation was WRONG.** It
+> rested on "integrality and complementarity are mutually exclusive in this
+> pipeline", measured as 974 `finaliseProbing` calls over 10 instances with
+> `hasComplementarity()` false in every one. Both numbers are correct **and
+> both were taken in `-r lp-lp` only**, the one mode in which
+> `relax_all_vars` starts at column 0 and strips the integrality that
+> `finaliseProbing` needs to run at all. The gate was measured shut by
+> measuring only the configuration that shuts it.
+
+Re-measured on the same 434 curated instances with **`-r mip-lp`**:
 
 | quantity | value |
 |---|---|
-| instances where `finaliseProbing` runs at all | **10 of 434** |
-| those 10 instances | exactly the 10 `[sd-exact]` (gated-network) models |
-| `hasComplementarity()` on all 974 calls | **false** |
-| `getDeletedRows().size()` summed over all calls | **0** |
-| `getCliqueExtensions().size()` summed over all calls | **0** |
-| complementarity rows / members touched | **0** |
+| instances with integer cols AND live pairs simultaneously | **348** |
+| `finaliseProbing` runs with pairs live | **1523**, over 325 instances |
+| instances where the unguarded `removeRow` deletes a COMPL row | 4 |
+| instances where clique lifting targets a COMPL row | 3 |
+| instances where probing tightens a COMPL MEMBER column | 30 |
 
-The root cause is structural, not incidental. `runProbing` is gated on
-`tryProbing = mipsolver != nullptr && modelHasIntegerCol`
-(`HPresolve.cpp:8981`), and **the KKT model this solver hands to the MIP search
-has no integer columns at all** -- complementarity is enforced by pair
-branching, not by binaries. Every instance measured reports
-`(0 binary, 0 integer, 0 implied int., ... continuous)`, interdiction families
-included. The one mechanism that creates integer columns is
-`binarize_linking_vars()` inside `enable_sd_exact_mode()`
-(`kkt_reformulation.hpp:727`) -- and that same function drops every
-complementarity pair (`add_complementarity_pairs()` returns immediately when
-`sd_exact_mode_`). So integrality and complementarity are **mutually exclusive**
-in this pipeline: whenever probing can run, there is nothing for the missing
-guard to protect.
+Fixed by guarding both sites:
 
-No guard was added. Adding one would be a guard on a path no measurement can
-exercise, which is the failure mode this review round is explicitly trying to
-avoid. If a future change ever binarizes a leader while keeping pairs
-registered, this entry is the place to start.
+- the removal takes the same guard, and the same reasoning, as
+  `checkRowRedundant`: delete only when `rowComplDual[row] >= 0 &&
+  col_upper_[rowComplDual[row]] <= primal_feastol`. "Redundant as a clique
+  inequality" says nothing about the pair, because the row also carries the
+  slack the complementarity is stated over.
+- the lifting is skipped outright for complementarity rows. There is no
+  pinned-dual escape here: lifting rewrites the row's slack function (and
+  shifts both sides on the `val == 0` branch), so the pair's reference
+  residual moves even when the dual is fixed at zero.
+
+MEASURED effect, `-r mip-lp`, on the four instances that exercised it —
+the count is of the `"model may be relaxed"` release diagnostic, i.e. a direct
+count of how many times the model was actually relaxed:
+
+| instance | unguarded | guarded |
+|---|---|---|
+| `gmu-35-50_0_100` | 8 | **0** |
+| `neos-4722843-widden_0_100` | 19 | **0** |
+| `ns1830653_0_100` | 2 | **0** |
+| `ns1830653_50_50` | 2 | **0** |
+
+31 relaxations removed, none introduced. `-r lp-lp` is bit-for-bit unchanged
+(ctest 207/207 and all eight reference instances identical), which is expected:
+the guard can only fire where pairs are live during probing, which never
+happens there. No wrong final answer was demonstrated — the affected instances
+hit the time limit — but `neos-4722843-widden_0_100` goes from NO incumbent
+at all to 39723.6136575 with the guard.
 
 ### 1.4 REFUTED 2026-09-09 · was HIGH · flags/pairs desync in `shrinkProblem`
+> Refutation CONFIRMED on review, independently re-derived. Caveat: the flip
+> metric behind it was measured in `-r lp-lp` only. The structural argument
+> (flags and pairs are compressed by the same maps, so `isComplMember` can
+> never be falsely FALSE; the only divergence is stale-TRUE, and both
+> `rowComplDual` readers take the safe branch on `-1`) is mode-independent,
+> which is why this one survives where 1.3 did not.
+>
+> Data review added: `hasComplementarity()` DOES flip TRUE->FALSE mid-presolve
+> on `neos-873061_0_100` (1 of 63 sampled, 93136 original row pairs), so the
+> dual-reduction unlock is reachable. Harmless there because the presolved
+> model ends with 0 pairs, so `remapComplementarityPairs` restores none.
 `highs/presolve/HPresolve.cpp:1378-1381, 1433-1436, 1455`
 
 Two claims, and both fail -- the first on argument, the second on measurement.
@@ -135,32 +172,59 @@ The instrument's own reachability is established by the same output: it prints
 `shrink#1: hasCompl=1 pairs=25 rowpairs=44` on 2AP05-13, so it is observing
 live shrinks with pairs present, not a path that never runs.
 
-### 1.5 PARKED 2026-09-09 (diagnostic raised, control flow unchanged) · MEDIUM · verdict-2 release
-`highs/presolve/HPresolve.cpp:7924`
+### 1.5 PARKED 2026-09-09 (re-argued on review) · MEDIUM · verdict-2 release
+`highs/presolve/HPresolve.cpp`, `dropResolvedComplementarityPairs`
 
-`if (dual_pinned || residual_zero || removed)` does release a row pair on the
-`removed` disjunct alone, and verdict 2 ("row still slack, dual not pinned")
-means the model was relaxed. But the branch is never taken. MEASURED over the
-434 curated instances at `-t 20` (`[P15]` instrument on every release):
+`if (dual_pinned || residual_zero || removed)` releases a row pair even when
+the recorded verdict is 2 ("row still slack, dual not pinned"), i.e. it
+RELAXES the model, and said so only at `kWarning`.
 
-| quantity | value |
-|---|---|
-| row-pair releases | 841 291 |
-| releases whose reason was `removed` | up to 330 per instance |
-| releases with `removed_unresolved` (verdict 2) | **0** |
+Changed: the diagnostic is raised to `kError`. Control flow is deliberately
+unchanged — the model is relaxed, not infeasible, so `kPrimalInfeasible`
+would be the wrong verdict, and the release is what keeps the pair vectors
+consistent.
 
-Every removal-driven release was also `dual_pinned` or `residual_zero`, i.e.
-the `checkRowRedundant` guard at `:4259` is doing its job and no other path
-removes a complementarity row with a free dual.
+> **The original justification for parking was FALSE and is retracted.** It
+> read: "MEASURED over the 434 curated instances this branch never fires
+> (841291 row-pair releases, 330 of them by row removal, verdict 2 exactly 0
+> times), so changing control flow here would be a change to a path no
+> measurement can exercise." Those numbers are reproducible **but were taken
+> in `-r lp-lp` only**. In `-r mip-lp`: **893617 releases, 31 of them verdict
+> 2**, on `gmu-35-50_0_100`, `neos-4722843-widden_0_100`, `ns1830653_0_100`
+> and `ns1830653_50_50` — the same four instances as 1.3, which is not a
+> coincidence: 1.3's unguarded `removeRow` is what produced them.
+>
+> With 1.3's guard in place all 31 disappear. So the path is now unexercised
+> for a REASON, rather than unexercised by luck of the measurement mode. That
+> is the actual argument for parking, and it is contingent: if a future
+> reduction deletes a complementarity row with a live dual by some other
+> route, this branch fires again and silently relaxes the model.
+>
+> Also corrected: `removed` is 331, not 330.
 
-The entry asks for `kPrimalInfeasible` or an assert. Neither was implemented:
-the model in that state is **relaxed, not infeasible**, so that status would be
-a second wrong answer, and it would be a control-flow change to a path no
-measurement can exercise. What *was* implemented is the half that is free and
-addresses the actual complaint ("kWarning is routinely filtered in batch
-runs"): the message is now `HighsLogType::kError`. No state, no control flow.
+Two further review corrections, neither changing the decision:
+
+- `highsLogUser` gates `kWarning` and `kError` IDENTICALLY (`highs/io/HighsIO.cpp`);
+  only the prefix differs, and `output_flag` suppresses both. So "kWarning is
+  routinely filtered in batch runs" is not true inside HiGHS. The `kError`
+  prefix is still worth having — it is what makes the line greppable and makes
+  it read as a defect rather than a note — but not for the stated reason.
+- `HPresolve.cpp` emits the SAME "model may be relaxed" verdict for column and
+  row pairs deleted without resolution at two other sites, both still
+  `kWarning`. So "this is the one release reason that actually relaxes the
+  model" is wrong; it is one of three. The other two are candidates for the
+  same treatment and are NOT addressed here.
 
 ### 1.6 REFUTED 2026-09-09 · was MEDIUM · integral shift on complementarity members
+> Conclusion CONFIRMED on review, **stated reason RETRACTED.** The entry
+> argued the KKT model has no integer columns; that is an `-r lp-lp` artifact
+> (see the banner above). In `-r mip-lp` integral shifts go from 1 to **455**.
+> Still **0** land on a complementarity member, in EITHER mode, so the
+> conclusion holds — but the real reason is that integer columns are LEADER
+> columns while pair members are follower/dual columns. That is an empirical
+> separation, not a structural guarantee: `detectImpliedIntegers()` runs and
+> can mark follower columns `kImplicitInteger`, so this could break without
+> anyone touching the shift code.
 `highs/presolve/HPresolve.cpp:5301-5317, 4667`
 
 Same structural reason as 1.3. The shift is gated on
@@ -179,6 +243,14 @@ the code reading stands; there is simply no reachable pair to shift. Nothing
 implemented.
 
 ### 1.7 PARKED 2026-09-09 (measured, no near-miss) · MEDIUM · unmargined scratch-FBBT floor
+> Park CONFIRMED in kind on review (re-measured over 63 instances:
+> `col-slack-zero` 33 scratch-only commits with decisive `r_ub` exactly 0.0,
+> `col-slack-pos` 92 commits with worst margin 0.046 = 46000x eps,
+> `col-dual-*` 0). **Caveat the entry should carry:** "distance to threshold"
+> measures how ROBUSTLY the test passes, not whether the unmargined scratch
+> bound is itself valid — which is the risk this entry actually names. The
+> park is defensible on strength grounds; the evidence is adjacent to, not
+> on, the soundness question.
 `highs/presolve/HPresolve.cpp:6893-6896 → 7099, 7108, 7118`
 
 The floor is real, is ON by default, and does drive permanent commits -- the
@@ -212,6 +284,24 @@ revert. The follow-up experiment that would settle it: instrument the
 would-be margin at those three sites, count the flips, and only then decide.
 
 ### 1.8 FIXED 2026-09-09 · MEDIUM · ll_presolve C1.d tolerance points the wrong way
+> Change CONFIRMED correct on review, including the lb-side mirror
+> (`a<0`, so `t_hi/a >= lb  <=>  t_hi <= a*lb`) and that no caller depends on
+> the looser behaviour (`dom_*_row_` feeds only `apply_dominated`, which pins
+> a dual ub to 0 — a restriction — and a heuristic-only shift list).
+>
+> **One framing correction:** "it can only refuse a certificate, never add
+> one" is not true as stated. In BOUND space the new margin is
+> `kForcedEps/|a|` (1e-9/|a|) against the old `kCertEps` (1e-6), so for
+> `|a| < 1e-3` the new test is LOOSER, by up to 1000x. Measured: **0 added**
+> across 434 instances in both modes — every decisive case has `a == 1`
+> exactly — so this is unexercised, not impossible. The change is right for
+> the reason the ROW-SPACE bullet in the code comment gives: the quantity the
+> absorption certificate needs bounded is the witness row SLACK
+> `t_hi - a*bound`, which the new form caps uniformly at 1e-9.
+>
+> Minor: on large-magnitude rows an absolute 1e-9 can fall below the rounding
+> noise of `t_hi`'s own accumulation, degenerating to exact `<=` and losing
+> valid reductions. Strength, not soundness.
 `highs/bilevel/core/ll_presolve.hpp:1534, 1545`
 
 Confirmed, and the only entry in this section that was reachable. The C1.d
@@ -313,6 +403,14 @@ on every run, and on 178 instances the commit lands exactly one FBBT ULP above
 the crossing. ctest 207/207, reference values unchanged.
 
 ### 1.11 REFUTED 2026-09-09 · was MEDIUM (SUSPECTED) · duplicate `(row,col)` entries
+> Conclusion CONFIRMED on review (0 duplicates in `ll_rows_` over 434
+> instances, including on a hand-duplicated MPS). **Stated reason incomplete:**
+> the dedup lives in the FREE-format parser only (`HMpsFF.cpp`). The
+> fixed-format fallback (`FilereaderMps.cpp` -> `HMPSIO.cpp`) pushes
+> duplicates with no check; they are caught downstream by `assessMatrix`,
+> which either errors or SUMS them. So the protection is real but comes from
+> a different place than the entry claims. Only `ll_rows_` was instrumented;
+> `stat_rows_` was not.
 `highs/bilevel/core/ll_presolve.hpp:1178-1234`; `highs/bilevel/data/ll_row_view.hpp:58-69`
 
 The mechanism is real and worth recording: `fbbt_fixpoint`'s residual
