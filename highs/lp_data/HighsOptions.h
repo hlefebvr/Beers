@@ -453,6 +453,7 @@ struct HighsOptionsStruct {
   bool presolve_rule_logging;
   bool presolve_remove_slacks;
   bool simplex_freeze_random_vectors;
+  bool simplex_carry_densities;
   bool no_unnecessary_rebuild_refactor;
   double rebuild_refactor_solution_error_tolerance;
   double dual_steepest_edge_weight_error_tolerance;
@@ -632,6 +633,7 @@ struct HighsOptionsStruct {
         presolve_rule_logging(false),
         presolve_remove_slacks(false),
         simplex_freeze_random_vectors(false),
+        simplex_carry_densities(false),
         no_unnecessary_rebuild_refactor(false),
         rebuild_refactor_solution_error_tolerance(0.0),
         dual_steepest_edge_weight_error_tolerance(0.0),
@@ -1746,6 +1748,20 @@ class HighsOptions : public HighsOptionsStruct {
         "bit-identical to regenerating, so it changes the pivot tie-break "
         "sequence. Off by default; the MIP node LP turns it on.",
         advanced, &simplex_freeze_random_vectors, false);
+    records.push_back(record_bool);
+
+    record_bool = new OptionRecordBool(
+        "simplex_carry_densities",
+        "Carry the FTRAN/BTRAN/PRICE density estimates across re-solves of "
+        "one HEkk instance instead of re-initialising them per solve. They "
+        "estimate factor/matrix sparsity, which bound changes do not alter, "
+        "and they steer the hyper-sparse vs dense kernel choice: at ~20 "
+        "iterations per warm B&B node re-solve the running averages never "
+        "converge from a zero start, so a MIP on a dense LP pays the "
+        "sparse-path overhead almost every iteration. Off by default, so an "
+        "ordinary second solve of one Highs object picks the same kernels as "
+        "the first; the MIP node LP turns it on.",
+        advanced, &simplex_carry_densities, false);
     records.push_back(record_bool);
 
     record_int = new OptionRecordInt(

@@ -263,6 +263,10 @@ static void buildWorkerLp(const HighsLambdaCleanup& lc,
   lp.setOptionValue("output_flag", false);
   // Presolve off keeps the warm basis meaningful across cost/bound changes.
   lp.setOptionValue("presolve", kHighsOffString);
+  // Repeated warm re-solves of ONE Highs object with only cost/bound changes:
+  // the same pattern as the node LP, so carry the density estimates rather
+  // than re-learning them from zero on each call (see HEkk::initialiseControl).
+  lp.setOptionValue("simplex_carry_densities", true);
   lp.setOptionValue("threads", (HighsInt)1);
   lp.setOptionValue("simplex_iteration_limit", (HighsInt)10000);
 

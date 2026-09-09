@@ -248,6 +248,13 @@ HighsLpRelaxation::HighsLpRelaxation(const HighsMipSolver& mipsolver)
   // globally: on a plain Highs object the option stays off and the simplex
   // reproduces upstream exactly (see HEkk::initialiseSimplexLpRandomVectors).
   lpsolver.setOptionValue("simplex_freeze_random_vectors", true);
+  // Same argument for carrying the FTRAN/BTRAN/PRICE density estimates across
+  // re-solves: the node LP is the ~20-iteration warm re-solve where a
+  // zero-start running average never converges, so it never reaches the dense
+  // kernels on a dense LP.  Enabled HERE, not globally, so a plain Highs
+  // object re-initialises per solve exactly as upstream does
+  // (see HEkk::initialiseControl).
+  lpsolver.setOptionValue("simplex_carry_densities", true);
   lpsolver.setOptionValue("simplex_price_strategy",
                           mipsolver.options_mip_->simplex_price_strategy);
   lpsolver.setOptionValue("simplex_update_limit",

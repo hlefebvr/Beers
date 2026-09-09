@@ -1229,13 +1229,53 @@ with a reproducer. Reference set and 62-instance sample unchanged.
 
 ## 5. Vanilla-path and build items (upstream mergeability)
 
-### 5.1 OPEN · HIGH · per-LP density initialisation, ungated
+### 5.1 FIXED 2026-09-09 · HIGH · per-LP density initialisation, ungated
 `highs/simplex/HEkkControl.cpp:30` (verified 2026-09)
 
 `densities_initialised` makes the nine FTRAN/BTRAN/PRICE density estimates
 initialise once per LP rather than per solve, for every HiGHS user. Changes the
 hyper-sparse vs dense kernel choice on any second solve of one `Highs` object.
 Same treatment as the frozen random vectors: gate it on an option.
+
+**Premise corrections.** (a) Ten fields, not nine: nine densities are zeroed and
+`dual_col_density` is set to 1. (b) "Changes the kernel choice on any second
+solve" is too strong. Measured with a probe that solves one `Highs` nine times
+under small cost perturbations (presolve off, all Optimal, identical final
+objective): `adlittle`, `shell` and `stair` are iteration-identical across all
+nine with the flag either way; `greenbea` first diverges at solve **3** and ends
+at 6897 iterations re-initialising vs 7004 carrying. So the divergence is real
+and vanilla-visible, but model-dependent and not necessarily at solve 2.
+
+**Fix.** New `simplex_carry_densities` option, default FALSE (= upstream
+per-solve re-initialisation), exactly mirroring `simplex_freeze_random_vectors`.
+Opted in at the three sites that re-solve one `Highs` object: `hgs_init` (the
+single chokepoint for every Highs the bilevel layer builds — KKT model, PADM
+1st/2nd, greedy follower, rounding polish, instance loader), `HighsLpRelaxation`
+(node LP), `HighsLambdaCleanup` (worker LP). One-shot objects
+(`HighsSdRootAggregate`'s probe/EF/append helpers, the repair LP) are
+deliberately NOT opted in: a first solve initialises the densities either way,
+so opting them in would be noise, not coverage.
+
+**Verification.** Flipping the option's default back to `true` reproduces the
+pre-change reference set exactly (node counts 19706 / 852 / 20471 / 1122 / 509 /
+3053 / 773 / 100 / 1), which is what proves the gate is equivalent to the old
+unconditional code. With the default OFF and the three opt-ins, the shipped
+binary reproduces the same set exactly. `ctest` 207/207; `adlittle.mps` 87
+iterations / 2.2549496316e+05. `-r mip-lp`: `K5040W06.KNP` 2652 / 1122 nodes
+(twice, unchanged, and it restarts); `general20-20-10-20-20-4` primal
+99809.4539437 unchanged, nodes in the known spread.
+
+**Two intermediate results that were confounds, recorded so they are not
+re-derived.** (1) With only `hgs_init` + `HighsLpRelaxation` opted in, three
+lp-lp instances moved (2AP05-1 19706→20261, 2AP05-13 852→780, lseu 20471→20015).
+The single missing site was `HighsLambdaCleanup`'s worker LP; adding it restored
+every count. (2) `biella1_0_100` appeared to go 4.42s → 8.25s → 5.83s across
+those steps. It did not: those runs were eight instances in parallel against
+~25 concurrent solver processes from other sessions. A/B'd properly — ONE binary,
+serially, carry-all forced by a temporary env override so there is no binary
+layout difference either — biella is 4.34/4.33/4.35s vs 4.35/4.34/4.33s, and
+the whole lp-lp set is time- and node-identical. **Wall-clock timings from the
+parallel reference harness are not usable for a per-solve cost question.**
 
 ### 5.2 OPEN · HIGH · `HBS_DSE_CARRY` allocates into every returned basis
 `highs/simplex/HEkk.cpp:1395, 1646` (verified 2026-09)

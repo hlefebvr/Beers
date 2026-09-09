@@ -99,10 +99,21 @@ namespace highs::bilevel
     }
 
     // Set output flags on a fresh Highs model (wrapper ctor default: off).
+    //
+    // Also the single chokepoint where the bilevel layer opts in to carrying
+    // the simplex density estimates across re-solves.  Every Highs the layer
+    // creates goes through here -- the KKT model, the PADM sub-models, the
+    // greedy follower LP, the rounding polish LP, the instance loader -- and
+    // all of them re-solve one object many times with the same structure,
+    // which is the pattern the carry was measured on (biella1_0_100 root
+    // heuristics 3.4s -> 5.6s without it).  A plain `Highs` built by a library
+    // user does NOT come through here and keeps the upstream default of
+    // re-initialising per solve.  (see HEkk::initialiseControl)
     inline void hgs_init(Highs& m, bool output = false)
     {
       m.setOptionValue("output_flag", output);
       m.setOptionValue("log_to_console", output);
+      m.setOptionValue("simplex_carry_densities", true);
     }
 
     // ------------------------------------------------------------------
