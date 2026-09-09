@@ -1583,17 +1583,40 @@ Four of the six original targets were done on branch `refactor`
 (`remapSdTemplate` 741→63, `separateLpSolution` 930→282, `evaluateRootNode`
 655→425, `cleanupSolve` 451→89). Remaining:
 
-- **OPEN** `HighsMipSolver::run` — 1201 lines, 15 lambdas. Extract a
-  `TreeSearchDriver` for the subtree/sticky machinery (which also removes it
-  from the vanilla path) and `applyBackgroundProbeResults()`.
+- **PARTLY DONE 2026-09-09** `HighsMipSolver::run`. The sizes here were stale:
+  at the start of this pass it was **1254** lines with **28** lambdas, not
+  1201/15 — the `heuristics-rework` merge grew it.
+  `applyBackgroundProbeResults(mipdata, options)` is now lifted out (1254 →
+  **1191**), as a file-static free function rather than a member: a member
+  would grow `highs/mip/HighsMipSolver.h`, which is in `highs_headers` and so
+  installed (finding 5.5). It needed nothing from `HighsMipSolver` but
+  `mipdata_` and `options_mip_`, and `HighsMipSolverData` is a struct.
+  Still **OPEN**: the `TreeSearchDriver` for the subtree/sticky machinery.
 - **OPEN (smaller than it was)** `highs/bilevel/core/kkt_reformulation.hpp` —
   now **2902** lines, down from 4085: the SD cut cleanup took the separation
   models and the lazy template builder with it, so two of the four proposed
   seams (`separation_models.hpp` ~400, and most of `sd_template_builder.hpp`
   ~990) no longer exist. What remains worth extracting is
   `slater_dual_bounds.hpp` (~680) and `sd_exact_row.hpp` (~540).
-- **OPEN** `highs/bilevel/core/kkt_heuristics.hpp` — 2309 lines;
-  `heuristics_callback` is ~370 lines at six nesting levels.
+
+  **Caveat added 2026-09-09, before anyone starts:** the file is now **3000**
+  lines, and it is a SINGLE monolithic `class KktReformulation` spanning
+  lines 80–2996. Both proposed extractions are member functions of that class
+  reading its members directly, so neither is a file move — either one needs
+  a base class / mixin or free functions taking the state, i.e. a design
+  change, not the "structural, no behaviour change" this section promises.
+  Scope it as a design change or drop it; it is not the cheap split the
+  entry's line counts imply.
+- **PREMISE GONE 2026-09-09** `highs/bilevel/core/kkt_heuristics.hpp` — the
+  named target no longer exists. `heuristics_callback` was decomposed by the
+  `heuristics-rework` merge into a `run_heuristics` dispatcher plus per-phase
+  methods (`root_lp_heuristics`, `root_done_heuristics`,
+  `sepa_round_heuristics`, `root_portfolio_pass`, `node_heuristics`,
+  `node_heur_scaffold`), and it survives only in doc references. The file is
+  now **2484** lines; the largest remaining functions are
+  `root_portfolio_pass` (~418) and `padm_run_root` (~355). Neither is at six
+  nesting levels. Re-argue this entry against those two before acting on it —
+  the ~370-line six-level function the entry was written about is gone.
 - **PARTLY DONE 2026-09-09** Missing shared abstractions.
 
   **The `refuseUnderComplementarity` premise was WRONG and is corrected here.**
@@ -1626,12 +1649,82 @@ Four of the six original targets were done on branch `refactor`
   call it, so "which row-deleting paths are guarded?" is one grep. 1.3 was a
   row-deleting path that had NEITHER test.
 
-  Still OPEN, untouched: one `EffortClock` (det vs wall, hand-rolled in four
-  files), one `HeurBudget` cap formula (verbatim at seven sites), one
-  `for_each_bound_dual(f)` (four hand-written lb/ub loops with mirrored signs),
-  and `HighsDomainChange::col()`/`row()` accessors (`.column` holding a row
-  index has forced eleven scattered `if (isRow) continue;` patches — accessors
-  only, the member layout is public ABI and must not move).
+  **`HeurBudget` — DONE 2026-09-09** (`8e01c08a1`), as
+  `KktReformulation::bnb_time_left(d)` and
+  `KktReformulation::heur_budget(cap, floor, d)`, twelve sites routed.
+  Premise corrected on the way: the shared expression
+  `bnb_time_limit - heur_clock(d)` occurs at **twelve** sites, not seven; the
+  full `max(floor, min(cap, left))` shape occurs at seven of them, so that
+  count was right, but it is **not verbatim** — the floor is 1s at six sites
+  and 0.5s at `fj_time_cap`. Folding the floor into the helper as a constant
+  would have silently doubled `fj_time_cap`'s floor. The other five sites take
+  `bnb_time_left` only (two nest an extra per-engine-pool `min` under a 0.1s
+  floor, two subtract a locally measured elapsed, one has no floor at all).
+
+  **`EffortClock` — DONE 2026-09-09** (`1f853c2c7`), as
+  `core::effort_secs(ticks_since_start, wall_start)` in `det_effort.hpp`,
+  three sites routed. Premise corrected: it is **seven** files, not four
+  (`kkt_reformulation`, `kkt_heuristics`, `bilevel_fj`, `bilevel_rounding`,
+  `padm_heuristic`, `HighsMipSolver.cpp`, `HighsMipSolverData.cpp`) — and,
+  decisively, they are **six different clocks**, not one:
+
+  | shape | sites | why it cannot share |
+  |---|---|---|
+  | ticks-delta vs `steady_clock` wall | 3 | — **extracted** |
+  | charge the nominal CAP in det mode, not any measured quantity | 2 | deliberate; commented as such at both |
+  | two-term work model with a SECOND calibrated rate (`det_fj_steps_per_sec` + tick rate) | 1 | different unit |
+  | threshold COMPARISON against an ABSOLUTE tick count | 1 | not a delta, not seconds |
+  | `HighsTimer` (not `steady_clock`) with an explicit baseline | 1 | different wall source |
+  | `heur_clock`: the callback's `synthetic_ticks` vs its `running_time` | 1 | different tick source |
+
+  The five it does not cover are named in `effort_secs`'s doc comment so the
+  next reader does not re-derive this.
+
+  **`for_each_bound_dual(f)` — PREMISE REFUTED 2026-09-09, do not do it as
+  stated.** The entry says "four hand-written lb/ub loops". Counted:
+  `ll_var_with_lb_idxs` / `ll_var_with_ub_idxs` are referenced at **53** sites
+  across **seven** files (`kkt_reformulation` 14, `ll_presolve` 16,
+  `padm_reformulation` 10, `model_builder` 6, `solution_handler` 4,
+  `bilevel_greedy` 2, `lambda_bound_derivation` 1), forming roughly 26
+  mirrored lb/ub sites. About half are not loops at all but *index decodes*
+  (`ll_var_with_lb_idxs[pos]`), which no loop combinator can serve.
+  Of those that are loops, the bodies genuinely differ — different constraint
+  senses, different RHS signs, different row tags, different pair kinds
+  pushed — so one callback would force an `is_ub ? … : …` branch into every
+  body: the exact "flatten different control flow behind one name" mistake the
+  `refuseUnderComplementarity` correction above identified.
+
+  What IS shared and IS error-prone is the **dual-column layout**
+  `[lambda_rows | lambda_lb in ll_var_with_lb_idxs order | lambda_ub in
+  ll_var_with_ub_idxs order]`, hand-recomputed as offset arithmetic at every
+  site and spelled out as an English contract in two `ll_presolve.hpp`
+  comments ("the EXACT column layout dual_lower_level"). The abstraction worth
+  proposing is `lb_dual_col(base, pos)` / `ub_dual_col(base, pos)`, not a loop
+  combinator — but it touches seven files with four different bases
+  (`first_dual_var_idx_`, `aux_base + dual_off`, `n_ll_rows` offsets,
+  `mu_lb_pos_` maps) and was not attempted here.
+
+  **`HighsDomainChange::col()`/`row()` — PROPOSED, NOT DONE 2026-09-09.**
+  Two reasons, both checked:
+  1. The count is 15, not eleven (`HighsSearch` 4, `HighsDebugSol` 3,
+     `HighsSymmetry` 3, `HighsImplications` 2, `HighsNodeQueue` 2,
+     `HighsCliqueTable` 1) — but that is the smaller point. Accessors would
+     **not remove any of them**. Those `if (isRow) continue;` lines are
+     semantic filters ("this pass is about column bounds"), not workarounds
+     for a missing accessor; a `col()` accessor still needs the filter in
+     front of it. The entry's causal claim — that the union field "has forced"
+     these patches — is wrong.
+  2. `mip/HighsDomainChange.h` is listed in `highs_headers` in
+     `cmake/sources.cmake` and is therefore an INSTALLED public header. Adding
+     members to it is exactly open finding 5.5, and this section's own
+     constraint is to prefer removing fork code from vanilla files over adding
+     to them. All 15 sites are vanilla MIP-core files.
+
+  What accessors would actually buy is a *checked read* — `col()` asserting
+  `!isRow` would turn a silent misuse into an assert. That is worth having,
+  but it is a debug-build behaviour change plus public-header growth, so it
+  needs a decision rather than a refactor commit. Proposed, deliberately not
+  done.
 
 ---
 
