@@ -1343,7 +1343,7 @@ compiles, links and ships all of it.
 upstream 1.15.1 headers and linked to this `libhighs.so` is silently corrupt.
 Bump SOVERSION for the fork.
 
-### 5.6 OPEN · MEDIUM · `changeCoeff` can reuse stale DSE weights
+### 5.6 FIXED 2026-09-09 · MEDIUM · `changeCoeff` can reuse stale DSE weights
 `highs/simplex/HEkk.cpp:360-381` vs `highs/lp_data/HighsInterface.cpp:1108`
 
 `updateStatus` excludes `kNewRows` from the `matrix_generation_++` set, but
@@ -1351,6 +1351,26 @@ Bump SOVERSION for the fork.
 `Highs::changeCoeff`, `basis_.dse_generation == matrix_generation_` still holds
 and `restoreDualEdgeWeights` accepts weights for a different basis matrix.
 Degraded pricing, not a wrong answer.
+
+**Confirmed exactly as written**, and confirmed to be **public-API only**:
+`Highs::changeCoeff` has no in-tree caller outside the test suite and the C API,
+so like 5.7 it does not fire in our own runs.
+
+**Fix.** New `LpAction::kChangedCoefficient`, appended LAST in the enum so no
+existing enumerator's value moves. It is handled identically to `kNewRows` in
+`updateStatus`'s second switch and joins the generation-bumping set in the
+first. `changeCoefficientInterface` now reports it. The `kNewRows` exemption is
+an *append* argument — appended rows leave every existing basic variable's
+weight untouched — and changing an entry of B is not an append.
+
+**Verification.** New `changeCoeff-bumps-matrix-generation` in
+`check/TestAlienBasis.cpp` reads the generation through the one place it is
+observable, `getBasis().dse_generation`, with scaling pinned off (`kScale` also
+bumps and would make the assertion pass for the wrong reason) and a non-vacuity
+`REQUIRE(generation_before >= 0)`. Checked against the bug: reverting the one
+call site to `kNewRows` fails it with `0 != 0`. `ctest` 209/209; `adlittle.mps`
+87 iterations / 2.2549496316e+05; eight `-r lp-lp` references and both
+`-r mip-lp` runs unchanged.
 
 ### 5.7 FIXED 2026-09-09 · MEDIUM · delete interfaces do not remap `bilevel_`
 `highs/lp_data/HighsInterface.cpp:719, 782`

@@ -1240,8 +1240,12 @@ void Highs::changeCoefficientInterface(const HighsInt ext_row,
     this->basis_.alien = true;
   }
 
-  // Determine any implications for simplex data
-  ekk_instance_.updateStatus(LpAction::kNewRows);
+  // Determine any implications for simplex data.  kChangedCoefficient, not
+  // kNewRows: the two are handled identically downstream, but only kNewRows
+  // is exempt from bumping the matrix generation, and that exemption is an
+  // APPEND argument (appended rows leave every existing basic variable's dual
+  // steepest-edge weight unchanged).  Changing an entry of B invalidates them.
+  ekk_instance_.updateStatus(LpAction::kChangedCoefficient);
 }
 
 HighsStatus Highs::scaleColInterface(const HighsInt col,

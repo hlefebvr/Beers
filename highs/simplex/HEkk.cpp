@@ -365,7 +365,13 @@ void HEkk::updateStatus(LpAction action) {
   // kDelRows DOES bump: deleting a row renumbers every row variable above it,
   // so the scattered vector would need remapping that is not worth its cost
   // (row deletions are an order of magnitude rarer than additions here).
+  // kChangedCoefficient DOES bump, and is why it exists as a separate action:
+  // changeCoefficientInterface used to report a changed entry as kNewRows
+  // ("for now, treat it as if it's a new row"), which silently inherited the
+  // append exemption and let restoreDualEdgeWeights accept weights computed
+  // for a different basis matrix.
   switch (action) {
+    case LpAction::kChangedCoefficient:
     case LpAction::kNewCols:
     case LpAction::kDelCols:
     case LpAction::kDelNonbasicCols:
@@ -400,6 +406,7 @@ void HEkk::updateStatus(LpAction action) {
       this->clear();
       //    this->invalidateBasisArtifacts();
       break;
+    case LpAction::kChangedCoefficient:
     case LpAction::kNewRows:
       if (kExtendInvertWhenAddingRows) {
         // Just clear Ekk data
