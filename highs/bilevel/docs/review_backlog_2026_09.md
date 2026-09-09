@@ -1307,6 +1307,29 @@ fork's addition was appended to upstream's newline-less last line. Neither
 ## 6. MIP data / instrumentation
 
 ### 6.1 FIXED 2026-09-09 · HIGH · debug-solution loader has no size check
+
+> **Review found the first version of this fix refused on a PROXY.**
+> `activate()` receives four violations from `solutionFeasible` — bound, row,
+> integrality, complementarity — and checked only the last. A debug solution
+> simply INFEASIBLE for the model still activated, which is verbatim the
+> failure this entry exists to prevent. Measured with the repo's own
+> `check/instances/flugpl_integer.sol`, which is infeasible for `flugpl.mps`
+> (row violation 8600) and used to activate, then emitted a stream of
+> `[debugsol] EXCLUDED` lines — soundness alarms with no soundness bug. Now
+> refused on ALL FOUR, naming the worst violation and printing all of them.
+>
+> Also fixed: the coverage gate counted VALUE LINES on the sparse branch while
+> computing `num_assigned` and not using it, so a sparse file naming one
+> column twice passed with another column silently fabricated as 0 — the
+> half-loaded state the gate exists to catch. Both branches now count distinct
+> assigned columns.
+>
+> Trap worth knowing: `HBS_WRITE_MODEL`'s MPS dump renames every column to
+> `x0..x144`, so the obvious "dump the KKT model, solve it, feed the solution
+> back" workflow produces a file that misses on 120 of 145 names and is
+> correctly refused. That refusal is the guard working, not a bug. The KKT
+> model itself names all its columns.
+
 `highs/mip/HighsDebugSol.cpp`, `activate()`
 
 `nametoidx` was built from `orig_model_->col_names_` with no size check (OOB read
@@ -1390,6 +1413,24 @@ all, no row pairs being present. No code change; the proof is recorded in the
 comment at the skip so it does not get "fixed" later.
 
 ### 6.3 REFUTED 2026-09-09 (premise MOOT) · was MEDIUM · `hasSdTemplate` reads the wrong model
+
+> **Review correction 2026-09-09: the "0 divergences" measurement is FALSE and
+> is retracted.** The boolean does diverge, on `K5040W06.KNP` under
+> `-r mip-lp`: the instance restarts, the restart's `remapSdTemplate` reports
+> `all 40 link(s) vanished under presolve (0 zero, 40 folded)`, and the
+> presolved template is then empty while `orig_model_` still carries 40 links.
+> Reproduced independently. It is mode- AND restart-dependent — 15 of 24
+> sampled `mip-lp` runs restart, 0 of the `lp-lp` runs do — so a sweep that
+> never reaches a restart sees nothing. This is the same single-mode
+> measurement failure that produced the wrong refutation of 1.3.
+>
+> The verdict "no code change" still stands, but on a different basis: the
+> consequence is COST ONLY (extra root separation rounds plus the raised stall
+> allowance on a restart with no template left to serve), never a wrong
+> answer. Note the entry's original closing argument — that switching the read
+> would cost root rounds with no measurement to justify it — now has a
+> counter-case in which the CURRENT read costs them.
+
 `highs/mip/HighsMipSolverData.cpp` (`hasSdTemplate`, `evaluateRootNode`)
 
 "The separator it serves reads the PRESOLVED template" — that separator no

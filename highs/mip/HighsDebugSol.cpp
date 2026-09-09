@@ -154,7 +154,11 @@ void HighsDebugSol::activate() {
       // silently fabricated as 0.  Sparse files (negative header count) list
       // only the nonzeros, so absence there IS the value.
       const bool sparse_file = have_header_count && header_num_col < 0;
-      if (sparse_file ? num_value_lines != -header_num_col
+      // Both branches count DISTINCT columns assigned, not lines: a sparse
+      // file naming the same column twice has the right line count while
+      // leaving another column fabricated as 0 -- the half-loaded state this
+      // gate exists to catch.
+      if (sparse_file ? num_assigned != -header_num_col
                       : num_assigned != orig.num_col_) {
         highsLogUser(mipsolver->options_mip_->log_options,
                      HighsLogType::kWarning,
@@ -188,12 +192,35 @@ void HighsDebugSol::activate() {
           mipsolver->orig_model_, debugOrigSolution, nullptr,
           dbg_bound_violation, dbg_row_violation, dbg_integrality_violation,
           dbg_complementarity_violation, dbg_obj);
-      if (dbg_complementarity_violation >
-          mipsolver->options_mip_->mip_feasibility_tolerance) {
+      // All FOUR violations, not just complementarity.  solutionFeasible
+      // hands back bound/row/integrality as well, and accepting a point that
+      // violates any of them is precisely the failure this function exists to
+      // prevent: the facility would then run against something that is not a
+      // solution, and every exclusion of it -- by a correct cut or a correct
+      // prune -- would be reported as a soundness abort.  Checking only the
+      // complementarity term made the guard a PROXY for feasibility rather
+      // than a test of it; measured reachable with the repo's own
+      // check/instances/flugpl_integer.sol, which is infeasible for
+      // flugpl.mps (7 row violations) and used to activate.
+      const double dbg_tol = mipsolver->options_mip_->mip_feasibility_tolerance;
+      const char* dbg_worst = nullptr;
+      double dbg_worst_val = 0.0;
+      auto dbg_check = [&](const char* what, double v) {
+        if (v > dbg_tol && v > dbg_worst_val) { dbg_worst = what; dbg_worst_val = v; }
+      };
+      dbg_check("bound", dbg_bound_violation);
+      dbg_check("row", dbg_row_violation);
+      dbg_check("integrality", dbg_integrality_violation);
+      dbg_check("complementarity", dbg_complementarity_violation);
+      if (dbg_worst) {
         highsLogUser(
             mipsolver->options_mip_->log_options, HighsLogType::kWarning,
-            "debug solution: complementarity violation %g exceeds tolerance; "
-            "debug solution NOT activated\n",
+            "debug solution: '%s' is not feasible for this model -- %s "
+            "violation %g exceeds tolerance %g (bound %g, row %g, "
+            "integrality %g, complementarity %g); debug solution NOT "
+            "activated\n",
+            solution_file.c_str(), dbg_worst, dbg_worst_val, dbg_tol,
+            dbg_bound_violation, dbg_row_violation, dbg_integrality_violation,
             dbg_complementarity_violation);
         refuse();
         return;

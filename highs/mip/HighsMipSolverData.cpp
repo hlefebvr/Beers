@@ -5055,13 +5055,22 @@ restart:
   // rounds on SD-template instances" knob, and the review finding that it
   // must therefore read the PRESOLVED template does not follow.
   //
-  // The index spaces do differ in COUNT -- remapSdTemplate can drop links
+  // The index spaces differ in COUNT -- remapSdTemplate can drop links
   // (measured e.g. orig=320 -> solving=59) and can clear the presolved copy
-  // outright -- but the BOOLEAN this gate computes never diverged: 0
-  // divergences over ~90 root evaluations, 40 curated instances x
-  // {-r lp-lp, -r mip-lp}, and the "[sd-root-agg] template DISABLED by
-  // presolve" path never fired.  Switching the read would be an unmeasured
-  // behaviour change (fewer root rounds) with no consumer to justify it.
+  // outright -- and the BOOLEAN DOES diverge.  (An earlier revision of this
+  // comment claimed "0 divergences over ~90 root evaluations"; that was
+  // measured without reaching a restart and is RETRACTED.)  Reproduced:
+  // K5040W06.KNP under -r mip-lp restarts, and the restart's remapSdTemplate
+  // reports "all 40 link(s) vanished under presolve (0 zero, 40 folded)", so
+  // the presolved template is empty while orig_model_ still carries 40 links
+  // and this gate reads TRUE with nothing left to serve.  Mode- AND
+  // restart-dependent: 15 of 24 sampled mip-lp runs restart, 0 of the lp-lp
+  // runs do -- which is why a single-mode sweep saw nothing.
+  //
+  // Left reading orig_model_ anyway: the consequence is COST ONLY (extra root
+  // separation rounds plus the raised stall allowance), never a wrong answer,
+  // and switching the read is not obviously better -- it would also stop
+  // taking rounds on instances whose template survives. Backlog 6.3.
   const bool hasSdTemplate = !mipsolver.orig_model_->bilevel_.sd_template.links.empty();
   while (getLp().scaledOptimal(status) &&
          (!getLp().getFractionalIntegers().empty() ||
