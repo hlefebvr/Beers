@@ -741,9 +741,15 @@ Fixed in three places:
 
 - `HeurHookAdapter::runHeuristics` wraps `run_heuristics` in
   `catch (const std::exception&)` + `catch (...)`, logging to `std::cerr`.
-  `data_in.user_has_solution` is deliberately NOT cleared: a point armed by an
-  earlier producer was certified before arming, and discarding it because a
-  LATER producer failed would throw away a valid incumbent.
+  `data_in.user_has_solution` is deliberately NOT cleared, so a point armed by
+  an earlier producer is not discarded because a LATER producer failed. This
+  is safe because the CONSUMER certifies: `queryExternalSolution`'s tail runs
+  `if (!certifyUserSolution(data_in.user_solution)) return;` before
+  `addIncumbent`, so a half-written vector from a producer that threw
+  mid-`setSolution` is rejected there. It is NOT safe on the grounds that the
+  point "was certified before arming" — `HighsCallbackInput::setSolution` sets
+  the flag unconditionally and carries no verdict. Anyone tempted to skip
+  certification on the strength of this flag should not.
 - `queryExternalSolution` restores the certifier pointers and charges
   `user_solution_cb_time_` / `user_solution_cb_node_time_` from a
   `CallbackInvocationScope` destructor, scoped tightly around the invocation so

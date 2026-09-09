@@ -2682,10 +2682,16 @@ namespace highs::bilevel
           // stack live.  Swallowed LOUDLY -- a silent catch would turn a
           // reproducible failure into "the heuristics just never fire".
           //
-          // Deliberately NOT cleared here: data_in.user_has_solution.  If a
-          // producer already armed a point through inject_best it was
-          // certified before arming, and discarding it would throw away a
-          // valid incumbent because a LATER producer failed.
+          // Deliberately NOT cleared here: data_in.user_has_solution.
+          // Clearing it would throw away a point an EARLIER producer armed
+          // just because a later one failed.  Safe to leave armed because
+          // the CONSUMER certifies -- queryExternalSolution's tail runs
+          // `if (!certifyUserSolution(data_in.user_solution)) return;` before
+          // addIncumbent -- so even a half-written vector from a producer
+          // that threw mid-setSolution is rejected there, not trusted.
+          // NB the arming itself carries no verdict: HighsCallbackInput::
+          // setSolution sets user_has_solution unconditionally.  Do not add a
+          // fast path that skips certification on the strength of this flag.
           try
             {
               KktHeuristics<Self>(*owner).run_heuristics(call_point, &data_out,
