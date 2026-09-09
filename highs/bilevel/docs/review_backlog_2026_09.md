@@ -196,23 +196,81 @@ row-indexed vectors untouched. If `numRow` grows between the last
 `setupDomainPropagation` and `computeRowActivities`, `propagate()` reads
 `row_upper_[i]` past the end.
 
-### 2.4 OPEN · MEDIUM · all-columns-fixed prune rests on one guard
-`highs/mip/HighsSearch.cpp:1853-1862`, guard at `:1511-1529`
+### 2.4 REVERTED 2026-09-09 · MEDIUM · all-columns-fixed prune rests on one guard
+`highs/mip/HighsSearch.cpp`, `branch()`, the `branchingdecision.column == -1` block
 
-The prune (`opensubtrees = 0; result = kLpInfeasible`) is reached whenever the
-complementarity block picks no candidate. `violation` uses
+**The premise stands; the attempted repair did not and was backed out.**
+
+Premise: the prune (`opensubtrees = 0; result = kLpInfeasible`) is reached
+whenever the complementarity block picks no candidate. `violation` uses
 `std::fabs(value.primal)`, so a column pair whose primal side can go BELOW its
 reference bound reports a violation while the primal-tight child is a no-op —
-that pair is skipped, and if it is the only one the node is pruned. Fix: refuse
-the prune when a pair is violated but no branchable candidate was found.
+that pair is skipped, and if it is the only one the node is pruned. The
+suggested fix was "refuse the prune when a pair is violated but no branchable
+candidate was found."
 
-### 2.5 OPEN · MEDIUM · node re-evaluation drops row pins
-`highs/mip/HighsSearch.cpp:1870-1875`
+That was implemented literally, as `result = kOpen; return result;`, and it is
+**not safe**. Review found the state-machine violation:
 
-The all-integers-fixed fallback builds `lpCopy` with `changeColsBounds` only,
-never applying `localdom.row_lower_/row_upper_`, and `changedrows_` was already
-consumed. Any row-active pin on the path is silently dropped, so the node is
-re-evaluated on a relaxation of itself.
+- `branch()` asserts `opensubtrees == 2` on entry and itself sets
+  `branchingdecision.column = -1`. The guard returned without restoring either.
+- That was the ONLY `result = kOpen` assignment in `branch()`'s body. Every
+  other exit sets `opensubtrees = 0` or leaves 2 with a real decision installed.
+- `dive()` passes the value through; `diveWorker` stops only on `kSubOptimal`;
+  so the plunge loop calls `backtrackPlunge`, whose entry precondition is
+  `assert(opensubtrees == 0)`.
+- `backtrackPlunge` then skips its `while (opensubtrees == 0)` loop, falls into
+  the sibling-flip, sets `opensubtrees = 0`, and calls
+  `pseudocost.getScoreDown/Up(-1, …)` and `localdom.changeBound({… column =
+  -1 …})` — which READS `col_lower_[-1]` and WRITES `colLowerPos_[-1]`.
+
+Net effect if ever reached: the node is closed after a garbage second child, its
+remaining feasible region is discarded, and a wrong optimum is reported *as
+Optimal* — plus an out-of-bounds write. Forced reproduction on an instrumented
+copy: `2AP05-13` returned -71.4 in 497 nodes against a correct -74 in 779.
+
+Not a live bug on any measured run: the enclosing `branchingdecision.column ==
+-1` block was reached ZERO times across 45 curated bilevel instances, and the
+reproduction required forcing the return. Reverted anyway — a latent
+state-corrupting guard on an unreachable path is strictly worse than the bare
+prune it replaced.
+
+Two further defects in the reverted hunk, worth recording:
+
+- Its comment claimed the return "cannot loop, because the caller only
+  re-enters after a bound change." False: `currentNodePruned()` is
+  `opensubtrees == 0`, so the plunge loop re-enters `dive()` on the SAME node
+  with no bound change. Only the (buggy) `backtrackPlunge` consumption
+  terminated it.
+- Declining to prune without supplying a disjunction leaves no way to make
+  progress on the node, so it did not achieve what 2.4 asks for even setting
+  the corruption aside.
+
+**If revisited**, the guard must supply a disjunction — branch on the violated
+pair's dual column (`λ ≤ 0` vs `λ ≥ ε`) — or defer the node properly via
+`currentNodeToQueue(nodequeue)` followed by `opensubtrees = 0`, so the backtrack
+precondition holds. Note the queue route risks livelock: a requeued node returns
+with the same LP, the same violated pair and the same absent candidate. A
+comment at the call site records this. Neither route is worth building on a path
+with zero observed traffic.
+
+### 2.5 FIXED 2026-09-09 · MEDIUM · node re-evaluation drops row pins
+`highs/mip/HighsSearch.cpp`, the all-integers-fixed `lpCopy` fallback
+
+The fallback built `lpCopy` with `changeColsBounds` only, never applying
+`localdom.row_lower_/row_upper_`, and `changedrows_` was already consumed. Any
+row-active pin on the path was silently dropped, so the node was re-evaluated on
+a relaxation of itself.
+
+Fixed by adding the matching `lpCopy.getLpSolver().changeRowsBounds(...)`.
+Reviewed and confirmed: `loadModel()` gives exactly `numRow` model rows so the
+index space is right, the guard mirrors `resetToGlobalDomain`, and
+`localdom.row_*` can only be TIGHTER than the model (`changeRowBound` clamps
+rather than loosens), so this cannot relax the node. Retained through the 2.4
+revert — the two shipped in one commit but are independent.
+
+Behaviour-neutral on the reference set; like 2.4's block, the fallback is
+rarely entered.
 
 ### 2.6 CLOSED 2026-09-09 · premise REFUTED · `allDeletedBasic` and the root basis
 `highs/mip/HighsLpRelaxation.cpp`, `removeWorkerSpecificRows` / `removeCuts`

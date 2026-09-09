@@ -1865,25 +1865,13 @@ HighsSearch::NodeResult HighsSearch::branch() {
       // original space, otherwise the node would not be open. Hence we prune
       // this particular assignment
       //
-      // ... UNLESS a complementarity pair is still violated here.  That
-      // argument is about integer assignments; it says nothing about a node
-      // whose LP optimum violates complementarity, where another point of the
-      // SAME node may satisfy it.  Reaching this with a violated pair means
-      // the candidate loop declined every violated pair -- the no-op guard
-      // above skips a pair whose primal-tight child would not tighten, and
-      // `violation` uses |primal|, so a primal side able to move BELOW its
-      // reference bound can report a violation with a no-op child.  Pruning
-      // then discards a node with unresolved complementarity.
-      //
-      // Leave the node open instead: correctness over aggressiveness, and it
-      // cannot loop, because the caller only re-enters after a bound change.
-      // NOT OBSERVED: across 45 curated bilevel instances this whole
-      // `branchingdecision.column == -1` block was reached ZERO times, so
-      // this is a latent guard, not a repair of anything measured.
-      if (mipsolver.mipdata_->hasViolatedComplementarityPair(*lp)) {
-        result = NodeResult::kOpen;
-        return result;
-      }
+      // NOTE (backlog 2.4, tried and reverted): guarding this prune on
+      // `hasViolatedComplementarityPair` is NOT a safe repair.  Returning
+      // kOpen from here leaves opensubtrees == 2 and branchingdecision.column
+      // == -1, which violates the entry precondition of both backtrack paths
+      // and drives a sibling-flip on column -1.  Any future attempt must
+      // supply a disjunction (or queue the node and close it on the stack),
+      // not merely decline to prune.  See review_backlog_2026_09.md 2.4.
       currnode.opensubtrees = 0;
       result = NodeResult::kLpInfeasible;
       return result;
