@@ -66,7 +66,9 @@ because ignoring them has already produced several false conclusions.
   best-responding. Measure what a tighter tolerance costs in time/nodes and how
   many instances change answer.
 
-* **Lazy-SD mode** (`HBS_LAZY_SD`: default mapped template, `=3` row-carried,
+* ~~**Lazy-SD mode**~~ (DELETED 2026-09 with the lazy separator; the
+  measurement below is no longer possible and the axis no longer exists.)
+  (`HBS_LAZY_SD`: default mapped template, `=3` row-carried,
   `=2` root-Kelley, `=0` off). Mode 5 (legacy column-list) was deleted. Mode 3
   is still a genuinely distinct configuration (18 vs 24 nodes on
   normalClique40-90-8) and has never been measured against the current default
@@ -74,7 +76,8 @@ because ignoring them has already produced several false conclusions.
 
 * **`HBS_SD_EXACT` ON vs OFF.** Default-on since 2026-07-30 and it changes the
   reformulation wholesale on the inter-fire family (binary leader,
-  complementarity registration dropped, `-R` and `HBS_LAZY_SD` skipped). Any
+  complementarity registration dropped, `-R` and `HBS_LAZY_SD` skipped -- both
+  of those knobs are deleted as of 2026-09). Any
   benchmark recorded before that date is not comparable there.
 
 ## Methodology (learned the hard way -- please keep)

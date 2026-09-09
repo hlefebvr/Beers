@@ -1742,11 +1742,19 @@ namespace highs::bilevel
             if (p >= (Index) C_rows_for_primal_var_idxs_.size()) break;
             if (C_rows_for_primal_var_idxs_[p].num_nonzeros() == 0) continue;
             // OE1 (aggregated in HighsSdRootAggregate): needs a finite max
-            // C_i x, and a finite
-            // lambda lower corner unless the caller supplies lambda bounds.
+            // C_i x AND a finite lambda lower corner.
+            //
+            // This used to read `(initial_lambda_bounds || vi_lam_lo_[p] >
+            // -inf)`, because under -I the corner was not filled by a bound
+            // LP and the gate had to take the caller's word for it.  Both
+            // paths now read the same committed column bound (see the note
+            // below), so the disjunct would let the gate declare OE1
+            // "covered" for a link whose lambda lower corner is genuinely
+            // -inf.  That yields a VACUOUS row rather than an invalid one --
+            // intersectBox re-derives a finite presolved-space box -- but
+            // there is no longer any reason to claim coverage we do not have.
             const bool have1 =
-              vi_cix_plus_[p] < inf
-              && (initial_lambda_bounds || vi_lam_lo_[p] > -inf);
+              vi_cix_plus_[p] < inf && vi_lam_lo_[p] > -inf;
             // OE2 (aggregated in HighsSdRootAggregate): needs a finite
             // lambda upper corner and
             // a finite min C_i x.
