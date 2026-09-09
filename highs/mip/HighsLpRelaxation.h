@@ -404,6 +404,7 @@ class HighsLpRelaxation {
                           const std::vector<HighsInt>& poolIdx);
 
   void removeWorkerSpecificRows();
+  bool instr26_ = false;
 
   void removeCuts(HighsInt ndelcuts, std::vector<HighsInt>& deletemask);
 

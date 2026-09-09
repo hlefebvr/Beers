@@ -1864,6 +1864,26 @@ HighsSearch::NodeResult HighsSearch::branch() {
       // particular assignment is not feasible or has a worse objective in the
       // original space, otherwise the node would not be open. Hence we prune
       // this particular assignment
+      //
+      // ... UNLESS a complementarity pair is still violated here.  That
+      // argument is about integer assignments; it says nothing about a node
+      // whose LP optimum violates complementarity, where another point of the
+      // SAME node may satisfy it.  Reaching this with a violated pair means
+      // the candidate loop declined every violated pair -- the no-op guard
+      // above skips a pair whose primal-tight child would not tighten, and
+      // `violation` uses |primal|, so a primal side able to move BELOW its
+      // reference bound can report a violation with a no-op child.  Pruning
+      // then discards a node with unresolved complementarity.
+      //
+      // Leave the node open instead: correctness over aggressiveness, and it
+      // cannot loop, because the caller only re-enters after a bound change.
+      // NOT OBSERVED: across 45 curated bilevel instances this whole
+      // `branchingdecision.column == -1` block was reached ZERO times, so
+      // this is a latent guard, not a repair of anything measured.
+      if (mipsolver.mipdata_->hasViolatedComplementarityPair(*lp)) {
+        result = NodeResult::kOpen;
+        return result;
+      }
       currnode.opensubtrees = 0;
       result = NodeResult::kLpInfeasible;
       return result;
@@ -1881,6 +1901,20 @@ HighsSearch::NodeResult HighsSearch::branch() {
     lpCopy.getLpSolver().changeColsBounds(0, mipsolver.numCol() - 1,
                                           localdom.col_lower_.data(),
                                           localdom.col_upper_.data());
+    // ... and the node's ROW bounds.  A row-active complementarity branching
+    // pins a model row, and loadModel() copies the model's bounds, so without
+    // this the fresh LP is a RELAXATION of the node being re-evaluated:
+    // evaluateNode() calls flushDomain(localdom), but changedrows_ was already
+    // consumed by the earlier flush, so nothing replays the pin.  The bound
+    // direction is safe, but currnode.lower_bound, the estimate and any
+    // pseudocost observation would then describe a different node.
+    // Same NOT OBSERVED caveat as the prune above -- this block was reached
+    // zero times on 45 curated instances.
+    if (mipsolver.numRow() > 0 &&
+        (HighsInt)localdom.row_lower_.size() >= mipsolver.numRow())
+      lpCopy.getLpSolver().changeRowsBounds(0, mipsolver.numRow() - 1,
+                                            localdom.row_lower_.data(),
+                                            localdom.row_upper_.data());
     // temporarily use the fresh LP for the HighsSearch class
     HighsLpRelaxation* tmpLp = &lpCopy;
     std::swap(tmpLp, lp);
