@@ -2040,6 +2040,33 @@ void HighsDomain::markPropagate(HighsInt row) {
 }
 
 void HighsDomain::computeRowActivities() {
+  // Re-seed the row-indexed state from the model, not just resize it.  This is
+  // upstream's de-facto "the model changed" hook, and the fork added five
+  // row-indexed vectors to the domain that it did not cover:
+  //
+  //   * row_lower_/row_upper_ were snapshotted ONCE in the constructor.
+  //     runSetup rounds integral rows' bounds AFTER that snapshot
+  //     (ceil/floor at HighsMipSolverData.cpp), so the domain kept the looser
+  //     un-rounded values and propagated with them -- silently undoing
+  //     upstream's integral-row rounding for EVERY ordinary MIP, and feeding
+  //     the same stale bounds into the node LP via
+  //     HighsLpRelaxation::resetToGlobalDomain.
+  //   * rowLowerPos_/rowUpperPos_/changedrowsflags_ were only sized in the
+  //     constructor, so if numRow grew between the last full domain rebuild
+  //     and here, propagate() read row_upper_[i] past the end.
+  //
+  // Safe to re-seed here: both callers (runSetup and setupDomainPropagation)
+  // run on the GLOBAL domain during setup, never on a node-local domain that
+  // has row-active complementarity pins on its stack -- which is the only
+  // thing that ever makes these differ from the model.
+  row_lower_ = mipsolver->model_->row_lower_;
+  row_upper_ = mipsolver->model_->row_upper_;
+  rowLowerPos_.assign(mipsolver->numRow(), -1);
+  rowUpperPos_.assign(mipsolver->numRow(), -1);
+  changedrowsflags_.assign(mipsolver->numRow(), 0);
+  changedrows_.clear();
+  changedrows_.reserve(mipsolver->numRow());
+
   activitymin_.resize(mipsolver->numRow());
   activitymininf_.resize(mipsolver->numRow());
   activitymax_.resize(mipsolver->numRow());
