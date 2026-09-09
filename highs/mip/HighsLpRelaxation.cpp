@@ -147,6 +147,23 @@ double HighsLpRelaxation::LpRow::getMaxAbsVal(
   return 0.0;
 }
 
+// CONTRACT for the two slack-bound readers below: they feed
+// HighsTransformedLp, whose transformed rows become GLOBALLY pooled cuts, so
+// every bound they return must be globally valid.  For a kModel row that
+// rules out the LP's own row bounds: row-active complementarity branching
+// pins a model row NODE-LOCALLY and flushDomain pushes that pin into
+// lpsolver's row_lower_/row_upper_ (see flushDomain and
+// rowBoundsLocallyModified), so lprelaxation.rowLower/rowUpper are a
+// subtree-local reading.  Read the GLOBAL domain's row bounds instead --
+// the same baseline rowBoundsLocallyModified() uses, and the same source
+// HighsTransformedLp already uses for column bounds (globaldom_.col_lower_).
+// Cut rows are global by construction and keep reading the LP.
+//
+// Inert today (measured 2026-09-09): in complementarity mode HighsSeparation
+// registers only HighsComplementarityCuts and HighsSdCapBoundCuts, both of
+// which ignore their transLp argument, and the transformed LP is built
+// nowhere else -- so no pinned row currently reaches a pooled cut.  Correct
+// by construction here rather than by that distant registration decision.
 double HighsLpRelaxation::slackLower(HighsInt row,
                                      const HighsDomain& globaldom) const {
   switch (lprows[row].origin) {
@@ -155,9 +172,12 @@ double HighsLpRelaxation::slackLower(HighsInt row,
           mipsolver.mipdata_->cutpools[lprows[row].cutpoolindex],
           lprows[row].index);
     case LpRow::kModel: {
-      double rowlower = rowLower(row);
+      const HighsInt index = lprows[row].index;
+      double rowlower = index < (HighsInt)globaldom.row_lower_.size()
+                            ? globaldom.row_lower_[index]
+                            : mipsolver.rowLower(index);
       if (rowlower != -kHighsInf) return rowlower;
-      return globaldom.getMinActivity(lprows[row].index);
+      return globaldom.getMinActivity(index);
     }
   };
 
@@ -167,13 +187,17 @@ double HighsLpRelaxation::slackLower(HighsInt row,
 
 double HighsLpRelaxation::slackUpper(HighsInt row,
                                      const HighsDomain& globaldom) const {
-  double rowupper = rowUpper(row);
   switch (lprows[row].origin) {
     case LpRow::kCutPool:
-      return rowupper;
-    case LpRow::kModel:
+      return rowUpper(row);
+    case LpRow::kModel: {
+      const HighsInt index = lprows[row].index;
+      double rowupper = index < (HighsInt)globaldom.row_upper_.size()
+                            ? globaldom.row_upper_[index]
+                            : mipsolver.rowUpper(index);
       if (rowupper != kHighsInf) return rowupper;
-      return globaldom.getMaxActivity(lprows[row].index);
+      return globaldom.getMaxActivity(index);
+    }
   };
 
   assert(false);
