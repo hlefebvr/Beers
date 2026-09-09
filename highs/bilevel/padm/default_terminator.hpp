@@ -95,7 +95,7 @@ namespace highs::bilevel
 	// runs inside, not a budget we may trade work against.  Truncate-only,
 	// so runs stay reproducible wherever it does not bite.
 	// (bug history + failure cases: docs/determinism.md)
-	if (std::chrono::system_clock::now() - heuristic.time_resume()
+	if (std::chrono::steady_clock::now() - heuristic.time_resume()
 	    > options.time_limit())
 	  {
 	    status_code = StatusCode::TIME_LIMIT_REACHED;

@@ -469,31 +469,88 @@ rather than flipped.
 
 ## 3. PADM
 
-### 3.1 OPEN · HIGH · exit-code mapping holes throw away incumbents
-`highs/bilevel/padm/padm_heuristic.hpp:561-588` (2nd model), `:519-555` (1st)
+### 3.1 FIXED 2026-09-09 · HIGH · exit-code mapping holes throw away incumbents
+`highs/bilevel/padm/padm_heuristic.hpp` — `padm_1st_exit_code_to_status_code`,
+`padm_2nd_exit_code_to_status_code`
 
-The mappers handle only OPTIMAL / INFEASIBLE / UNBOUNDED / TIME_LIMIT /
-SUBOPTIMAL. NUMERIC, INFEASIBLE_OR_UNBOUNDED, ITERATION_LIMIT, USER_OBJ_LIMIT
-and LOADED all hit `default:` and throw out of `resume()`. The caller catches
-and returns an EMPTY candidate, so an incumbent already in
-`best_upper_bound_` is silently discarded. Fix: make the mapping total.
+The mappers handled only OPTIMAL / INFEASIBLE / UNBOUNDED / TIME_LIMIT /
+SUBOPTIMAL (plus INFEASIBLE_OR_UNBOUNDED and NUMERIC on the 1st). `hgs_status`
+can also return LOADED (kNotset), ITERATION_LIMIT, SOLUTION_LIMIT and
+USER_OBJ_LIMIT (kObjectiveBound / kObjectiveTarget); every one of those hit
+`default:` and threw out of `resume()`. The caller (`padm_root_giveup`) catches
+and returns an EMPTY candidate, so an incumbent already standing in
+`best_upper_bound_` was silently discarded because the LAST sub-solve came back
+with an unlisted status.
 
-### 3.2 OPEN · HIGH · tick budget armed only at iteration 0
-`highs/bilevel/padm/padm_heuristic.hpp:894-901, 854-883`
+Both mappers are now TOTAL: every enumerator is named, the limit-style codes
+map to `TIME_LIMIT_REACHED` (the loop's existing "stop here and report what you
+have" exit), and the post-switch fallthrough returns the same rather than
+throwing, so a future enumerator cannot cost an incumbent either. The 2nd
+mapper additionally gained INFEASIBLE_OR_UNBOUNDED (→ the like-named status,
+NOT `INFEASIBILITY_DETECTED`: the 1st-model eps-optimality certificate reasons
+about a PROVEN infeasibility and this status proves neither side) and NUMERIC.
 
-`probe_tick_clamp` returns 0 once `iteration_ != 0`, so from the second
-alternation on no sub-solve is tick-clamped while `remaining_time` hands HiGHS
-essentially the whole remaining `-t`. One slow sub-solve overruns PADM's
-intended 10%-of-TL budget without limit; for a MIP 1st block the clamp is
-skipped entirely.
+`OUT_OF_MEMORY` maps to `TIME_LIMIT_REACHED`, not to `StatusCode::OUT_OF_MEMORY`
+— that status is not one of `DefaultTerminator::terminate`'s stop conditions,
+so returning it would leave the ADM loop RUNNING. (Same hole exists for
+`StatusCode::NUMERIC`, which the 1st mapper already produced before this
+change; see 3.6.)
 
-### 3.3 OPEN · HIGH · wall-clock `prep_total` clamps every tick budget
-`highs/bilevel/core/solver.hpp:106-115, 614-621`
+MEASURED: INERT on the sample. A temporary instrument on exactly the
+newly-mapped branches (removed before commit) fired 0 times across 62 curated
+instances at TL 60 and 0 times on the eight reference instances. ctest 207/207,
+all eight reference instances identical in nodes and objective. The fix is
+correct and cheap, but no in-sample solve was reaching the holes.
 
-`prep_total` is `system_clock`, and `bnb_budget = time_limit - prep_total`
-clamps budgets that are otherwise tick-denominated — so under
-`HBS_DETERMINISTIC` the tick budget still varies with machine speed whenever
-the clamp binds.
+### 3.2 REFUTED 2026-09-09 · was HIGH · tick budget armed only at iteration 0
+`highs/bilevel/padm/padm_heuristic.hpp` — `probe_tick_clamp`, `remaining_time`
+
+The observation is accurate: `probe_tick_clamp` returns 0 once
+`iteration_ != 0`, so from the second alternation on no sub-solve carries a
+tick clamp and `remaining_time` hands HiGHS the whole remaining `-t`. It is
+not a defect, for three reasons.
+
+1. **Overrunning the tick budget inside a sub-solve is DETERMINISTIC.** Ticks
+   are reproducible work counters. A sub-solve that consumes 3x `tick_limit()`
+   consumes the same 3x on every machine, and the terminator then stops the
+   loop at the same alternation everywhere. The tick budget being *soft*
+   between alternations costs wall clock, not reproducibility. The ONLY
+   nondeterministic outcome is the wall limit truncating a sub-solve — and
+   that is the thing to measure.
+2. **It does not happen.** An instrument reporting every sub-solve that
+   returned TIME_LIMIT, with the iteration number, fired ONCE across 62
+   curated instances at TL 60 — at `iter=0`, `clamp=1`, i.e. the deterministic
+   probe clamp doing exactly its job (`arm_tick_clamp` → kInterrupt →
+   TIME_LIMIT). Zero wall-clock truncations at `iteration_ >= 1`.
+3. **The obvious fix is a strict loss.** Clamping each sub-solve at
+   `tick_limit() - ticks_used()` would truncate, and therefore DISCARD, the
+   one alternation the terminator would have accepted had it been allowed to
+   finish — converting a productive last iterate into nothing, in exchange for
+   a determinism property that measurement says is not being lost.
+
+The probe is a PROGRESS probe ("did the first alternation land"), which is
+meaningless past iteration 0 by construction. The "MIP 1st block skips the
+clamp" half is also deliberate and documented at `arm_tick_clamp`: a MIP 1st
+block solves its node LPs on internal `Highs` instances whose ticks the outer
+counter never sees, so the clamp could not fire there.
+
+Not implemented.
+
+### 3.3 REFUTED 2026-09-09 (monotonicity half FIXED as 3.9) · was HIGH · wall-clock `prep_total` clamps every tick budget
+`highs/bilevel/core/solver.hpp` — `solve()` / `run_native_bnb`
+
+Accurate as a description, but `bnb_budget = time_limit - prep_total` is the
+DESIGN, not a leak. `-t` bounds total wall clock; the B&B gets whatever
+preparation left over; and `docs/determinism.md` states the contract
+explicitly — the wall cap is *truncate-only*, so "runs stay reproducible
+wherever it does not bite, and where it does bite the alternative was violating
+the caller's time limit". A tick budget cannot denominate a wall-clock
+contract. Removing the clamp would reinstate the two failures determinism.md
+records (neos-3754224-navua_0_100 reporting 396.63s against `-t 300` and being
+SIGKILLed; neos-3754480-nidda_0_100 throwing out of the node heuristic).
+
+The one genuinely wrong part of this entry was `system_clock`, and that is
+fixed under 3.9. Nothing else implemented.
 
 ### 3.4 OPEN · MEDIUM · SUBOPTIMAL iterates accepted as feasible
 `highs/bilevel/padm/padm_heuristic.hpp:542-545, 577-580, 655`
@@ -533,12 +590,25 @@ The only `time_limit` setter takes `IntValue`; a cap below 1s becomes 0 and
 `remaining_time` then returns 0, so every sub-solve returns TIME_LIMIT
 immediately. Callers only avoid it via `std::max(Real(1), ...)` guards.
 
-### 3.9 OPEN · MEDIUM · `system_clock` is not monotonic
-`highs/bilevel/core/time_traits.hpp:33`
+### 3.9 FIXED 2026-09-09 · MEDIUM · `system_clock` is not monotonic
+`highs/bilevel/core/time_traits.hpp`, `highs/bilevel/core/solver.hpp`,
+`highs/bilevel/padm/padm_heuristic.hpp`,
+`highs/bilevel/padm/default_terminator.hpp`
 
-All PADM deadline arithmetic uses it; an NTP step backwards inflates
-`remaining_time`, forwards fires the hard stop early. `PadmPortfolio` already
-uses `steady_clock`, so the two disagree.
+All PADM and solver-phase deadline arithmetic used `system_clock`; an NTP step
+backwards inflates `remaining_time`, forwards fires the terminator's hard wall
+stop early. `PadmPortfolio` and `BilevelRounding`/`BilevelFj` already used
+`steady_clock`, so the two disagreed about "now".
+
+All 20 sites switched to `steady_clock` (`TimeTraits::TimePoint`, solver.hpp's
+duplicate local `TimePoint` alias, and every bare `system_clock::now()` in
+`solve` / `run_native_bnb` / `resume` / `compute_hpr_bound_` /
+`remaining_time` / `terminate`). Safe as a drop-in because every one of those
+time points is used ONLY as one end of a duration: audited for `to_time_t` and
+any calendar formatting — there is none.
+
+MEASURED: INERT, as expected on a machine whose clock does not step. ctest
+207/207, all eight reference instances identical in nodes and objective.
 
 ### 3.10 OPEN · LOW · `padm_time_limit_` / `padm_max_iteration_` have no setter
 `highs/bilevel/core/options.hpp:76-77, 104-105` — read and printed, permanently
