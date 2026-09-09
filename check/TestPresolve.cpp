@@ -1025,3 +1025,85 @@ TEST_CASE("compl-row-pair-registration", "[highs_test_presolve]") {
   REQUIRE(rp[3].bound_val == 1.0);
   highs.resetGlobalScheduler(true);
 }
+
+TEST_CASE("compl-pair-delete-remap", "[highs_test_presolve]") {
+  // deleteCols/deleteRows compact the LP's index spaces, and every index in
+  // bilevel_ addresses THAT space.  Without a remap the registered pairs
+  // silently come to address unrelated columns/rows -- an in-range, plausible
+  // index, so nothing crashes and the model quietly changes meaning.
+  //
+  // Read the assertions as an instrument: with the remap missing, every
+  // `pairs[k].first/second` and `row_pairs[k].first` below keeps its
+  // PRE-deletion value, so each shifted expectation fails.
+  Highs highs;
+  highs.setOptionValue("output_flag", dev_run);
+  for (HighsInt col = 0; col < 6; col++)
+    REQUIRE(highs.addCol(0.0, 0.0, 10.0, 0, nullptr, nullptr) ==
+            HighsStatus::kOk);
+  const HighsInt index[2] = {0, 1};
+  const double value[2] = {1.0, 1.0};
+  for (HighsInt row = 0; row < 3; row++)
+    REQUIRE(highs.addRow(-kHighsInf, 5.0, 2, index, value) == HighsStatus::kOk);
+
+  REQUIRE(highs.addComplementarityPair(1, 4) == HighsStatus::kOk);
+  REQUIRE(highs.addComplementarityPair(2, 5) == HighsStatus::kOk);
+  REQUIRE(highs.addComplementarityRowPair(1, 4) == HighsStatus::kOk);
+
+  // (a) interval deletion of a non-member column shifts every index above it
+  REQUIRE(highs.deleteCols(0, 0) == HighsStatus::kOk);
+  {
+    const auto& p = highs.getLp().bilevel_.pairs;
+    const auto& r = highs.getLp().bilevel_.row_pairs;
+    REQUIRE(p.size() == 2);
+    REQUIRE(p[0].first == 0);
+    REQUIRE(p[0].second == 3);
+    REQUIRE(p[1].first == 1);
+    REQUIRE(p[1].second == 4);
+    // The bound metadata must ride along with the index
+    REQUIRE(!p[0].at_upper);
+    REQUIRE(p[0].bound_val == 0.0);
+    REQUIRE(r.size() == 1);
+    REQUIRE(r[0].first == 1);   // row space untouched by a column deletion
+    REQUIRE(r[0].second == 3);
+    REQUIRE(r[0].at_upper);
+    REQUIRE(r[0].bound_val == 5.0);
+  }
+
+  // (b) row deletion moves row_pairs only
+  REQUIRE(highs.deleteRows(0, 0) == HighsStatus::kOk);
+  {
+    const auto& p = highs.getLp().bilevel_.pairs;
+    const auto& r = highs.getLp().bilevel_.row_pairs;
+    REQUIRE(p.size() == 2);
+    REQUIRE(p[0].second == 3);
+    REQUIRE(r.size() == 1);
+    REQUIRE(r[0].first == 0);
+    REQUIRE(r[0].second == 3);
+  }
+
+  // (c) set-form deletion of a column that IS a pair member: that pair can no
+  // longer be expressed, so it is dropped (and reported); the other survives,
+  // remapped.  Columns are now {0=s0, 1=s1, 2=?, 3=lam0, 4=lam1}; delete 3.
+  const HighsInt del_set[1] = {3};
+  REQUIRE(highs.deleteCols(1, del_set) == HighsStatus::kOk);
+  {
+    const auto& p = highs.getLp().bilevel_.pairs;
+    const auto& r = highs.getLp().bilevel_.row_pairs;
+    REQUIRE(p.size() == 1);
+    REQUIRE(p[0].first == 1);
+    REQUIRE(p[0].second == 3);
+    REQUIRE(r.empty());  // its dual column was 3
+  }
+
+  // (d) mask-form deletion, on the surviving pair's primal side
+  std::vector<HighsInt> mask(highs.getLp().num_col_, 0);
+  mask[0] = 1;
+  REQUIRE(highs.deleteCols(mask.data()) == HighsStatus::kOk);
+  {
+    const auto& p = highs.getLp().bilevel_.pairs;
+    REQUIRE(p.size() == 1);
+    REQUIRE(p[0].first == 0);
+    REQUIRE(p[0].second == 2);
+  }
+  highs.resetGlobalScheduler(true);
+}

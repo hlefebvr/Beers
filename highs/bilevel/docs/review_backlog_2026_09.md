@@ -1276,13 +1276,50 @@ Bump SOVERSION for the fork.
 and `restoreDualEdgeWeights` accepts weights for a different basis matrix.
 Degraded pricing, not a wrong answer.
 
-### 5.7 OPEN · MEDIUM · delete/add interfaces do not remap `bilevel_`
+### 5.7 FIXED 2026-09-09 · MEDIUM · delete interfaces do not remap `bilevel_`
 `highs/lp_data/HighsInterface.cpp:719, 782`
 
 Neither `deleteColsInterface` nor `deleteRowsInterface` remaps or invalidates
 `lp_.bilevel_.pairs`/`row_pairs`, whose entries are indices into that exact LP.
 `Highs::deleteCols` after `addComplementarityPair` leaves indices addressing
 unrelated columns — the exact failure the annotation struct exists to prevent.
+
+**Premise corrections.** (a) The title said "delete/add"; the ADD side is not a
+defect. `addCols`/`addRows` append behind the existing space, so every
+registered index keeps its meaning. Only deletion compacts. (b) The defect is
+**not reachable from inside this solver**. The only in-tree caller of
+`Highs::deleteRows` is `HighsLpRelaxation::removeCuts` on `lpsolver`, and
+`HighsLpRelaxation::loadModel` does `lpmodel.bilevel_.clear()` before
+`passModel` — deliberately, under the raw-index contract. `Highs::deleteCols`
+has no in-tree caller at all outside the QP/LP-modification tests, none of
+which register pairs. So this is a **public-API** soundness bug (C API,
+highspy, and any embedder combining `addComplementarityPair` with
+`deleteCols`), not a live bug in our own runs. Fixed anyway: the composition is
+exported, and the guard is exercised by a real test rather than being defensive
+dead code.
+
+**Fix.** `buildDeleteIndexMap` reproduces the `updateOutInIndex` compaction that
+`deleteBasisEntries` / `HighsLp::delete*FromVectors` apply, giving old→new (or
+−1). `deleteBilevelAnnotations` then splits the struct by what dropping costs:
+
+* `pairs` / `row_pairs` are model semantics, so survivors are remapped and a
+  pair that loses a member is dropped with a `kError` line saying the model is
+  now a relaxation — it cannot be expressed against the LP that remains.
+* `sd_capbound` / `sd_template` are derived cut-generation bookkeeping with no
+  per-entry survival semantics (both describe partitions of one bilinear block,
+  where dropping a single *term* is unsound). Any deletion discards them
+  wholesale with a `kWarning`; losing cuts is weaker, never wrong.
+
+Built before the `is_mask_` rewrite at the end of each interface, which
+destroys the incoming mask.
+
+**Verification.** New `compl-pair-delete-remap` (interval / set / mask forms,
+column and row spaces, member-loss drop, bound metadata carried along). The
+instrument was checked against the bug: with the remap body short-circuited the
+test fails at the first shifted index (`p[0].first`, 1 == 0), so it is not
+vacuous. `ctest` 207/207. Behaviour-neutral: `adlittle.mps` 87 iterations /
+2.2549496316e+05, and all eight `-r lp-lp` reference instances plus
+`K5040W06.KNP -r mip-lp` bit-identical in objective AND node count.
 
 ### 5.8 OPEN · MEDIUM · `.aux` parser accepts malformed input
 `highs/bilevel/data/aux_file_parser.hpp:189, 230`
