@@ -5377,12 +5377,13 @@ restart:
       smoothprogress = nextprogress;
     }
 
-    // Bound-based tailing-off exit (HBS_SEP_BOUND_STALL_K, default 5; 0
-    // disables): k consecutive rounds without LP OBJECTIVE improvement end
-    // root separation, regardless of whether separators still produce
-    // cuts.  The stock stall test above requires the smoothed DIRECTION
-    // progress to stagnate as well, and a loop whose cuts keep displacing
-    // the vertex without lifting the bound resets it every round -- on
+    // Bound-based tailing-off exit for the COMPLEMENTARITY root-cut
+    // configuration (HBS_SEP_BOUND_STALL_K, default 5; 0 disables): k
+    // consecutive rounds without LP OBJECTIVE improvement end root
+    // separation, regardless of whether separators still produce cuts.
+    // The stock stall test above requires the smoothed DIRECTION progress
+    // to stagnate as well, and a loop whose cuts keep displacing the
+    // vertex without lifting the bound resets it every round -- on
     // xuLarge under -C root that ran 34-60 rounds with the bound frozen
     // bit-for-bit from round 1 (76s over 23 instances for zero tree
     // change).  Objective-stagnation ALONE being sufficient is standard
@@ -5391,6 +5392,15 @@ restart:
     // patient than SCIP because ncuts here also counts propagation bound
     // changes and the SD-template rounds deliver their content late on
     // some families.
+    //
+    // SCOPE: armed only under mip_complementarity_root_cuts (-C root /
+    // both) -- the configuration the win was measured in.  Everything
+    // else (the native separators on integer-carrying models, the
+    // SD-template fallback rounds) keeps the stock exit criteria
+    // unchanged.  Measured on the curated 434 at defaults no instance
+    // even reaches 6 rounds, so this gate changes nothing there today;
+    // it guarantees the default path stays stock-identical by
+    // construction rather than empirically.
     static const HighsInt bound_stall_k = [] {
       const char* p = std::getenv("HBS_SEP_BOUND_STALL_K");
       return p ? (HighsInt)std::atoi(p) : (HighsInt)5;
@@ -5415,7 +5425,9 @@ restart:
     rootlpsolobj = getLp().getObjective();
     getLp().setIterationLimit(std::max(10000, int(10 * avgrootlpiters)));
     if (ncuts == 0) break;
-    if (bound_stall_k > 0 && bound_stall >= bound_stall_k) break;
+    if (mipsolver.options_mip_->mip_complementarity_root_cuts &&
+        bound_stall_k > 0 && bound_stall >= bound_stall_k)
+      break;
 
     // Possibly query existence of an external solution
     if (!mipsolver.submip)
