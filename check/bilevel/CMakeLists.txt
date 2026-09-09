@@ -75,6 +75,33 @@ if(BUILD_BILEVEL)
   add_hbs_test_pscost(hbs_bmilplib_410_8_tl  "benchmark-mixed-integer/bmilplib_410_8"  15)
 
   # ---------------------------------------------------------------------------
+  # .aux parser: malformed input must be REFUSED, not silently reinterpreted.
+  #
+  # Both stems are byte-identical to synthetic/synth_deadrow except for one
+  # mangled token.  Before 2026-09-09 std::stoll / std::stod stopped at the
+  # first unusable character and reported success, so "1abc" parsed to 1 and
+  # "1.0xyz" to 1.0 -- and BOTH files below solved to completion, reporting an
+  # optimum for a problem the file does not describe.  The coefficient case is
+  # the dangerous one: nothing downstream cross-checks it (the counts at least
+  # get compared against the actual name counts).
+  #
+  # PASS_REGULAR_EXPRESSION, so the test asserts the diagnostic itself rather
+  # than merely a non-zero exit.
+  macro(add_hbs_aux_reject NAME PATTERN)
+    add_test(
+      NAME hbs_aux_reject_${NAME}
+      COMMAND $<TARGET_FILE:highs-bilevel-bin>
+              -i "${HBS_INSTANCE_ROOT}/malformed/${NAME}" -t 5
+    )
+    set_tests_properties(hbs_aux_reject_${NAME} PROPERTIES
+      PASS_REGULAR_EXPRESSION "${PATTERN}")
+  endmacro()
+  add_hbs_aux_reject(aux_bad_count
+                     "AUX_FILE_PARSER: Trailing characters after the @NUMVARS")
+  add_hbs_aux_reject(aux_bad_coeff
+                     "AUX_FILE_PARSER: Trailing characters in objective coefficient")
+
+  # ---------------------------------------------------------------------------
   # Lower-level presolve (highs/bilevel/core/ll_presolve.hpp, spec in
   # highs/bilevel/docs/ll_presolve_spec.md).  Hand-built synthetic instances
   # with exactly known optimistic optima (listed in reference_optima.txt), so

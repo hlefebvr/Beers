@@ -365,7 +365,13 @@ void HEkk::updateStatus(LpAction action) {
   // kDelRows DOES bump: deleting a row renumbers every row variable above it,
   // so the scattered vector would need remapping that is not worth its cost
   // (row deletions are an order of magnitude rarer than additions here).
+  // kChangedCoefficient DOES bump, and is why it exists as a separate action:
+  // changeCoefficientInterface used to report a changed entry as kNewRows
+  // ("for now, treat it as if it's a new row"), which silently inherited the
+  // append exemption and let restoreDualEdgeWeights accept weights computed
+  // for a different basis matrix.
   switch (action) {
+    case LpAction::kChangedCoefficient:
     case LpAction::kNewCols:
     case LpAction::kDelCols:
     case LpAction::kDelNonbasicCols:
@@ -400,6 +406,7 @@ void HEkk::updateStatus(LpAction action) {
       this->clear();
       //    this->invalidateBasisArtifacts();
       break;
+    case LpAction::kChangedCoefficient:
     case LpAction::kNewRows:
       if (kExtendInvertWhenAddingRows) {
         // Just clear Ekk data
@@ -1391,12 +1398,8 @@ HighsStatus HEkk::setBasis(const HighsBasis& highs_basis) {
 // iterations but cannot make the LP solution wrong, and HEkkDual monitors
 // weight error and falls back to a fresh Devex framework if they prove bad.
 void HEkk::restoreDualEdgeWeights(const HighsBasis& highs_basis) {
-  static const bool enabled = []() {
-    const char* e = std::getenv("HBS_DSE_CARRY");
-    return !e || std::atoi(e) != 0;
-  }();
   has_carried_dse_ = false;
-  if (!enabled) return;
+  if (!dseCarryEnabled()) return;
   const HighsInt num_row = lp_.num_row_;
   const HighsInt num_tot = lp_.num_col_ + num_row;
   if (num_row <= 0) return;
@@ -1643,14 +1646,12 @@ HighsBasis HEkk::getHighsBasis(HighsLp& use_lp) const {
   // Carry the dual steepest-edge weights, scattered by variable index so they
   // survive the basicIndex_ re-ordering that re-installing this basis causes.
   // Whoever re-installs it checks dse_generation before trusting them.
-  // Gated on the same HBS_DSE_CARRY knob the consumer uses: without it this
-  // O(num_col+num_row) scatter would be the one unconditional new cost on
-  // the vanilla one-shot LP path (basis copied out, never re-installed).
-  static const bool dse_carry_enabled = [] {
-    const char* e = std::getenv("HBS_DSE_CARRY");
-    return !e || std::atoi(e) != 0;
-  }();
-  if (dse_carry_enabled && status_.has_dual_steepest_edge_weights &&
+  // Gated on the same knob the consumer uses (dseCarryEnabled): without it
+  // this O(num_col+num_row) allocate-and-scatter would be an unconditional
+  // new cost on the vanilla one-shot LP path -- where the basis is copied out
+  // and never re-installed, so nothing ever reads the weights -- and every
+  // HighsBasis a caller holds would grow by ~8(num_col+num_row) bytes.
+  if (dseCarryEnabled() && status_.has_dual_steepest_edge_weights &&
       (HighsInt)dual_edge_weight_.size() >= num_row &&
       (HighsInt)basis_.basicIndex_.size() >= num_row) {
     highs_basis.scattered_dual_edge_weight.assign(num_col + num_row, 0.0);

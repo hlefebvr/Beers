@@ -480,6 +480,45 @@ predicted ("they agree only because nothing currently writes a primal column
 bound on `model_` after `ModelBuilder::hpr`"). It removes the latent split
 rather than a live bug. ctest 207/207, reference values unchanged.
 
+### 1.14 OPEN (found 2026-09-09 while verifying 5.2) · MEDIUM · `biella1_0_100` reports Optimal and then fails HiGHS's own final check
+
+`highs-bilevel -i biella1_0_100 -r lp-lp` prints a clean
+
+```
+  Status            Optimal
+  Primal bound      10000000000
+  Nodes             1
+```
+
+and then HiGHS's own end-of-solve verification prints
+
+```
+ERROR:   MIP solver claims optimality, but with num/max/sum
+         primal(1/3.8147e-06/3.8147e-06) infeasibilities
+ERROR:   Setting model status to Solve error
+```
+
+so the bilevel solving report and the model status disagree. Under 5.9's exit
+codes the run now exits 4 (numeric) rather than 0, which is how it was noticed
+at all — before 5.9 every non-throwing run exited 0 and this was invisible to
+the harness.
+
+**Not caused by anything in the `vanilla-path-fixes` round.** The pre-change
+baseline log carries the same two ERROR lines, and a control build with
+`simplex_carry_dse_weights` defaulted back to `true` (i.e. 5.2 reverted in
+effect) reproduces it 3/3.
+
+**It is load-dependent**, which is the interesting part: 6/6 serial runs hit it,
+but several runs made with eight instances in parallel on a loaded box did not.
+One node, so this is a root-only path — a timing-sensitive root heuristic
+accepting a point at 3.8e-06 primal violation looks like the place to start. The
+violation is one row at ~4e-06, just past a 1e-6-scale tolerance, on an instance
+whose log also warns about excessively large row bounds (`Consider scaling the
+bounds by 1e-4`).
+
+Left alone deliberately: out of scope for section 5, and it needs its own
+investigation rather than a tolerance nudge.
+
 ---
 
 ## 2. Search, domain and node LP
@@ -1227,9 +1266,34 @@ with a reproducer. Reference set and 62-instance sample unchanged.
 
 ---
 
-## 5. Vanilla-path and build items (upstream mergeability)
+## 5. Vanilla-path, tooling and build defects
 
-### 5.1 OPEN · HIGH · per-LP density initialisation, ungated
+**The old title was "Vanilla-path and build items (upstream mergeability)", and
+it was wrong.** It made the whole section read as work that only matters if this
+fork is ever merged upstream — which the owner has confirmed it never will be —
+and that is why it sat untouched for weeks. On re-reading, 7 of the 10 entries
+are defects that bite THIS fork regardless of upstream:
+
+* 5.7 is a soundness bug (index annotations not remapped through a deletion),
+  mis-filed as hygiene.
+* 5.9 was a tooling failure: the 434-instance benchmark harness could not tell a
+  solve from a crash.
+* 5.1, 5.2 and 5.6 are ungated behaviour changes to code the fork's own solver
+  runs constantly; 5.1's gate is what surfaced the `HighsLambdaCleanup` LP as a
+  third repeated-re-solve site nobody had listed.
+* 5.8 accepted malformed instances as a *different problem*, silently.
+* 5.10 meant two build directories were never ignored.
+
+Only 5.3 (`-fno-semantic-interposition`) and 5.4 (bilevel sources always in
+`libhighs`) are genuinely upstream-only, and both are deliberate here. 5.5 is
+real locally but is the owner's call, so it is analysed and not changed.
+
+Worked 2026-09-09 on branch `vanilla-path-fixes`. `ctest` 209/209 (207 + the two
+new `.aux` rejection tests); `adlittle.mps` 87 simplex iterations /
+2.2549496316e+05 on every commit; the eight `-r lp-lp` reference instances and
+`K5040W06.KNP -r mip-lp` unchanged in objective AND node count throughout.
+
+### 5.1 FIXED 2026-09-09 · HIGH · per-LP density initialisation, ungated
 `highs/simplex/HEkkControl.cpp:30` (verified 2026-09)
 
 `densities_initialised` makes the nine FTRAN/BTRAN/PRICE density estimates
@@ -1237,7 +1301,47 @@ initialise once per LP rather than per solve, for every HiGHS user. Changes the
 hyper-sparse vs dense kernel choice on any second solve of one `Highs` object.
 Same treatment as the frozen random vectors: gate it on an option.
 
-### 5.2 OPEN · HIGH · `HBS_DSE_CARRY` allocates into every returned basis
+**Premise corrections.** (a) Ten fields, not nine: nine densities are zeroed and
+`dual_col_density` is set to 1. (b) "Changes the kernel choice on any second
+solve" is too strong. Measured with a probe that solves one `Highs` nine times
+under small cost perturbations (presolve off, all Optimal, identical final
+objective): `adlittle`, `shell` and `stair` are iteration-identical across all
+nine with the flag either way; `greenbea` first diverges at solve **3** and ends
+at 6897 iterations re-initialising vs 7004 carrying. So the divergence is real
+and vanilla-visible, but model-dependent and not necessarily at solve 2.
+
+**Fix.** New `simplex_carry_densities` option, default FALSE (= upstream
+per-solve re-initialisation), exactly mirroring `simplex_freeze_random_vectors`.
+Opted in at the three sites that re-solve one `Highs` object: `hgs_init` (the
+single chokepoint for every Highs the bilevel layer builds — KKT model, PADM
+1st/2nd, greedy follower, rounding polish, instance loader), `HighsLpRelaxation`
+(node LP), `HighsLambdaCleanup` (worker LP). One-shot objects
+(`HighsSdRootAggregate`'s probe/EF/append helpers, the repair LP) are
+deliberately NOT opted in: a first solve initialises the densities either way,
+so opting them in would be noise, not coverage.
+
+**Verification.** Flipping the option's default back to `true` reproduces the
+pre-change reference set exactly (node counts 19706 / 852 / 20471 / 1122 / 509 /
+3053 / 773 / 100 / 1), which is what proves the gate is equivalent to the old
+unconditional code. With the default OFF and the three opt-ins, the shipped
+binary reproduces the same set exactly. `ctest` 207/207; `adlittle.mps` 87
+iterations / 2.2549496316e+05. `-r mip-lp`: `K5040W06.KNP` 2652 / 1122 nodes
+(twice, unchanged, and it restarts); `general20-20-10-20-20-4` primal
+99809.4539437 unchanged, nodes in the known spread.
+
+**Two intermediate results that were confounds, recorded so they are not
+re-derived.** (1) With only `hgs_init` + `HighsLpRelaxation` opted in, three
+lp-lp instances moved (2AP05-1 19706→20261, 2AP05-13 852→780, lseu 20471→20015).
+The single missing site was `HighsLambdaCleanup`'s worker LP; adding it restored
+every count. (2) `biella1_0_100` appeared to go 4.42s → 8.25s → 5.83s across
+those steps. It did not: those runs were eight instances in parallel against
+~25 concurrent solver processes from other sessions. A/B'd properly — ONE binary,
+serially, carry-all forced by a temporary env override so there is no binary
+layout difference either — biella is 4.34/4.33/4.35s vs 4.35/4.34/4.33s, and
+the whole lp-lp set is time- and node-identical. **Wall-clock timings from the
+parallel reference harness are not usable for a per-solve cost question.**
+
+### 5.2 FIXED 2026-09-09 · HIGH · `HBS_DSE_CARRY` allocates into every returned basis
 `highs/simplex/HEkk.cpp:1395, 1646` (verified 2026-09)
 
 Default ON. `getHighsBasis()` allocates and fills an O(n+m) scattered
@@ -1246,14 +1350,53 @@ consumes — and every `HighsBasis` a user holds grows by ~8(n+m) bytes. The
 in-code comment acknowledges it is "the one unconditional new cost on the
 vanilla one-shot LP path".
 
-### 5.3 OPEN · MEDIUM · `-fno-semantic-interposition` on all UNIX builds
+**Claim confirmed, with one refinement.** The scatter is additionally gated on
+`status_.has_dual_steepest_edge_weights`, so "every copy-out" is not literally
+true — but on a plain dual-simplex LP solve it does fire. Measured before the
+fix, presolve off: `getBasis().scattered_dual_edge_weight.size()` came back
+**153 / 2392 / 7797** on adlittle / 25fv47 / greenbea (n+m = 153 / 2392 / 7797,
+i.e. the full vector every time); after the fix, 0. With presolve ON the user's
+basis comes from postsolve and never showed the growth — but the allocation was
+still paid inside `HApp`, on the presolved LP.
+
+**Fix.** New `simplex_carry_dse_weights` option, default FALSE, read by one
+accessor `HEkk::dseCarryEnabled()` that both the producer (`getHighsBasis`) and
+the consumer (`restoreDualEdgeWeights`) use, so the two sides cannot disagree.
+Opted in at the same three sites as 5.1. `HBS_DSE_CARRY=0` is kept as a
+process-wide force-OFF for A/B runs; it can no longer force it on.
+
+**Verification.** Shipped configuration reproduces the baseline node counts
+exactly on all eight `-r lp-lp` references (19706 / 852 / 509 / 20471 / 3053 /
+773 / 100 / 1, run serially, single binary). The instrument is not vacuous:
+the same binary with `HBS_DSE_CARRY=0` — carry off everywhere, including the
+opt-in sites — moves five of them (19464 / 536 / 19615 / 2481 / 831), so if an
+opt-in had failed to take effect the shipped column would have matched that one.
+`ctest` 207/207; `adlittle.mps` 87 iterations / 2.2549496316e+05. `-r mip-lp`:
+`K5040W06.KNP` 2652 / 1122 nodes twice; `general20-20-10-20-20-4` primal
+99809.4539437, nodes in the known spread.
+
+**Bug found while verifying, NOT fixed (out of scope, pre-existing).**
+`biella1_0_100 -r lp-lp` prints `Status Optimal` and then HiGHS's own final
+check emits `MIP solver claims optimality, but with num/max/sum
+primal(1/3.8147e-06/3.8147e-06) infeasibilities` and sets the model status to
+Solve error — so under 5.9 it now exits 4. This is **not** caused by 5.1/5.2:
+the pre-change baseline log carries the same ERROR, and a control build with
+`simplex_carry_dse_weights` defaulted back to `true` reproduces it 3/3. It is
+load-dependent — 6/6 serially, but absent from several of the runs made with
+eight instances in parallel — which points at a timing-sensitive root
+heuristic. Worth its own entry.
+
+### 5.3 OUT OF SCOPE 2026-09-09 (upstream-only, deliberate) · MEDIUM · `-fno-semantic-interposition` on all UNIX builds
 `highs/CMakeLists.txt:224` (verified 2026-09)
 
 Changes documented ELF semantics for `libhighs.so` (no `LD_PRELOAD`
 interposition of HiGHS symbols) for every downstream consumer and packager.
 Should be an option defaulting OFF.
 
-### 5.4 OPEN · MEDIUM · bilevel sources always compiled into libhighs
+**Not done.** It only affects downstream packagers and `LD_PRELOAD` users, of
+which this fork has none, and it is there for speed. Left as is.
+
+### 5.4 OUT OF SCOPE 2026-09-09 (upstream-only) · MEDIUM · bilevel sources always compiled into libhighs
 `cmake/sources.cmake:376, 399-403`
 
 `BUILD_BILEVEL` gates only the app and the tests. Six bilevel-only MIP sources
@@ -1261,13 +1404,93 @@ are unconditionally in `highs_sources`, and core files include
 `bilevel/data/env_flag.hpp` / `bilevel/core/det_effort.hpp`. A vanilla user
 compiles, links and ships all of it.
 
-### 5.5 OPEN · MEDIUM · ABI growth in installed public headers
+**Not done.** The cost falls entirely on vanilla users of this fork's
+`libhighs`, of which there are none. Note the coupling runs the other way too:
+core files include `bilevel/data/env_flag.hpp`, and 5.1's measurement harness
+used exactly that include from `HEkkControl.cpp`.
+
+### 5.5 ANALYSED 2026-09-09, NOT CHANGED (owner's call) · MEDIUM · ABI growth in installed public headers
 `HighsLp`, `HighsBasis`, `HighsOptionsStruct`, `HighsCallbackInput/Output`,
 `HEkk` (by value in `Highs`) all grew members. Any object compiled against
 upstream 1.15.1 headers and linked to this `libhighs.so` is silently corrupt.
 Bump SOVERSION for the fork.
 
-### 5.6 OPEN · MEDIUM · `changeCoeff` can reuse stale DSE weights
+Deliberately left alone: a SOVERSION change rewrites the `.so` name in every
+build tree in flight, including other people's right now. What follows is the
+evidence and the options.
+
+**The claim is true and the magnitudes are large.** The fork's merge base with
+upstream is `04024d701` (the 1.15.1 merge). Compiling one `sizeof` probe twice —
+once with `-I` on this tree's headers, once on `git archive 04024d701` — gives,
+for the installed public headers (all five files are in `highs_headers`):
+
+| type | upstream 1.15.1 | this fork | delta |
+|---|---|---|---|
+| `HighsLp` | 1008 | 1320 | +312 |
+| `HighsBasis` | 96 | 128 | +32 |
+| `HighsOptionsStruct` | 1368 | 1392 | +24 |
+| `HighsOptions` | 1400 | 1424 | +24 |
+| `HighsCallbackOutput` | 248 | 280 | +32 |
+| `HighsCallbackInput` | 40 | 56 | +16 |
+| `HighsCallback` | 384 | 440 | +56 |
+| `HighsSimplexInfo` | 1040 | 1048 | +8 |
+| `HEkk` | 14656 | 17464 | +2808 |
+| **`Highs`** | **23176** | **27432** | **+4256** |
+
+`Highs` is the one that bites hardest, because it is what user code holds by
+value: a TU compiled against upstream headers reserves 23176 bytes and then
+calls this library's constructor, which initialises members out to 27432. That
+is a 4 KB overwrite past the end of the object, on the stack in the common case.
+`HighsCallbackDataIn` (32) is the only probed type that did not move.
+
+**The `.so` currently gives no warning at all.** `objdump -p` on the built
+library reports `SONAME libhighs.so.1` — byte-identical to any upstream 1.x, so
+the dynamic linker binds it happily.
+
+**A bump has to be made in two places, and one of them is easy to miss.**
+`highs/CMakeLists.txt:42` and `:164` set `SOVERSION 1.15`, but under
+`FAST_BUILD=ON` — the documented build for this project — `CMakeLists.txt:880`
+pulls in `cmake/cpp-highs.cmake`, whose line 35 sets `SOVERSION
+${PROJECT_VERSION_MAJOR}` and **wins**. That is exactly why the SONAME reads
+`.so.1` and not `.so.1.15`. Editing only `highs/CMakeLists.txt` would look like
+a fix and change nothing under the build everyone uses.
+
+**Options, cheapest first.**
+
+1. **SONAME suffix, no version-number change.** `SOVERSION
+   ${PROJECT_VERSION_MAJOR}-bilevel` in `cmake/cpp-highs.cmake` (and the two
+   `highs/CMakeLists.txt` sites for the non-FAST_BUILD path) gives
+   `libhighs.so.1-bilevel`. An upstream-built consumer then fails to *load*
+   instead of corrupting memory, and nothing that builds against this tree cares
+   what the file is called — but every in-flight build tree has to relink, and
+   any script or RPATH pinning `libhighs.so.1` by name breaks.
+2. **Version-number bump** (`Version.txt` → e.g. `HIGHS_MAJOR=2`). Same
+   protection, but it also changes `highs.pc`, the CMake package version, the
+   Python wheel version and every `find_package(HIGHS 1.15)`. More collateral
+   than option 1 for the same benefit.
+3. **Namespace the symbols** (an inline namespace around the public types).
+   The only option that turns the failure into a *link* error naming the
+   symbol, rather than a load error. Much the largest diff; not proportionate.
+4. **Do nothing, document it.** Defensible if nobody outside this repo ever
+   links `libhighs.so`. The known incidents were both *inside* the repo — a
+   colleague's rebuild swapping `libhighs.so` mid-benchmark, and RUNPATH not
+   pinning the library — and an SOVERSION bump would not have stopped either,
+   since both loaded a fork-built library into fork-built binaries.
+
+**Recommendation: option 1 if it is done at all**, at a moment when no
+benchmark is in flight, with `cmake/cpp-highs.cmake` as the primary edit and the
+two `highs/CMakeLists.txt` sites kept in sync. Note that it protects against a
+scenario (upstream-built consumer, this `.so`) that has not actually happened
+here, while the scenario that HAS happened twice — fork-vs-fork `.so` mixing —
+is unaffected by it. That is the honest trade-off, and the reason this is the
+owner's call and not a mechanical fix.
+
+**Note:** 5.1 and 5.2 in this same round each added a `bool` to
+`HighsOptionsStruct`, so the +24 above includes them; the divergence grows every
+time the fork adds an option. 5.6 added an `LpAction` enumerator, appended last
+specifically so no existing enumerator's value moved.
+
+### 5.6 FIXED 2026-09-09 · MEDIUM · `changeCoeff` can reuse stale DSE weights
 `highs/simplex/HEkk.cpp:360-381` vs `highs/lp_data/HighsInterface.cpp:1108`
 
 `updateStatus` excludes `kNewRows` from the `matrix_generation_++` set, but
@@ -1276,7 +1499,27 @@ Bump SOVERSION for the fork.
 and `restoreDualEdgeWeights` accepts weights for a different basis matrix.
 Degraded pricing, not a wrong answer.
 
-### 5.7 OPEN · MEDIUM · delete/add interfaces do not remap `bilevel_`
+**Confirmed exactly as written**, and confirmed to be **public-API only**:
+`Highs::changeCoeff` has no in-tree caller outside the test suite and the C API,
+so like 5.7 it does not fire in our own runs.
+
+**Fix.** New `LpAction::kChangedCoefficient`, appended LAST in the enum so no
+existing enumerator's value moves. It is handled identically to `kNewRows` in
+`updateStatus`'s second switch and joins the generation-bumping set in the
+first. `changeCoefficientInterface` now reports it. The `kNewRows` exemption is
+an *append* argument — appended rows leave every existing basic variable's
+weight untouched — and changing an entry of B is not an append.
+
+**Verification.** New `changeCoeff-bumps-matrix-generation` in
+`check/TestAlienBasis.cpp` reads the generation through the one place it is
+observable, `getBasis().dse_generation`, with scaling pinned off (`kScale` also
+bumps and would make the assertion pass for the wrong reason) and a non-vacuity
+`REQUIRE(generation_before >= 0)`. Checked against the bug: reverting the one
+call site to `kNewRows` fails it with `0 != 0`. `ctest` 209/209; `adlittle.mps`
+87 iterations / 2.2549496316e+05; eight `-r lp-lp` references and both
+`-r mip-lp` runs unchanged.
+
+### 5.7 FIXED 2026-09-09 · MEDIUM · delete interfaces do not remap `bilevel_`
 `highs/lp_data/HighsInterface.cpp:719, 782`
 
 Neither `deleteColsInterface` nor `deleteRowsInterface` remaps or invalidates
@@ -1284,23 +1527,123 @@ Neither `deleteColsInterface` nor `deleteRowsInterface` remaps or invalidates
 `Highs::deleteCols` after `addComplementarityPair` leaves indices addressing
 unrelated columns — the exact failure the annotation struct exists to prevent.
 
-### 5.8 OPEN · MEDIUM · `.aux` parser accepts malformed input
+**Premise corrections.** (a) The title said "delete/add"; the ADD side is not a
+defect. `addCols`/`addRows` append behind the existing space, so every
+registered index keeps its meaning. Only deletion compacts. (b) The defect is
+**not reachable from inside this solver**. The only in-tree caller of
+`Highs::deleteRows` is `HighsLpRelaxation::removeCuts` on `lpsolver`, and
+`HighsLpRelaxation::loadModel` does `lpmodel.bilevel_.clear()` before
+`passModel` — deliberately, under the raw-index contract. `Highs::deleteCols`
+has no in-tree caller at all outside the QP/LP-modification tests, none of
+which register pairs. So this is a **public-API** soundness bug (C API,
+highspy, and any embedder combining `addComplementarityPair` with
+`deleteCols`), not a live bug in our own runs. Fixed anyway: the composition is
+exported, and the guard is exercised by a real test rather than being defensive
+dead code.
+
+**Fix.** `buildDeleteIndexMap` reproduces the `updateOutInIndex` compaction that
+`deleteBasisEntries` / `HighsLp::delete*FromVectors` apply, giving old→new (or
+−1). `deleteBilevelAnnotations` then splits the struct by what dropping costs:
+
+* `pairs` / `row_pairs` are model semantics, so survivors are remapped and a
+  pair that loses a member is dropped with a `kError` line saying the model is
+  now a relaxation — it cannot be expressed against the LP that remains.
+* `sd_capbound` / `sd_template` are derived cut-generation bookkeeping with no
+  per-entry survival semantics (both describe partitions of one bilinear block,
+  where dropping a single *term* is unsound). Any deletion discards them
+  wholesale with a `kWarning`; losing cuts is weaker, never wrong.
+
+Built before the `is_mask_` rewrite at the end of each interface, which
+destroys the incoming mask.
+
+**Verification.** New `compl-pair-delete-remap` (interval / set / mask forms,
+column and row spaces, member-loss drop, bound metadata carried along). The
+instrument was checked against the bug: with the remap body short-circuited the
+test fails at the first shifted index (`p[0].first`, 1 == 0), so it is not
+vacuous. `ctest` 207/207. Behaviour-neutral: `adlittle.mps` 87 iterations /
+2.2549496316e+05, and all eight `-r lp-lp` reference instances plus
+`K5040W06.KNP -r mip-lp` bit-identical in objective AND node count.
+
+### 5.8 FIXED 2026-09-09 · MEDIUM · `.aux` parser accepts malformed input
 `highs/bilevel/data/aux_file_parser.hpp:189, 230`
 
 `static_cast<Dimension>(std::stoll(...))` with `Dimension = int` truncates
 silently; `stoll` accepts trailing garbage (`"12abc"` → 12) with no diagnostic.
 
-### 5.9 OPEN · MEDIUM · `RunHighsBilevel` always exits 0
+**Premise extended — the entry named the two least dangerous sites.** There is a
+third, `std::stod(tokens.back())` on the lower-level objective coefficient in
+every `@VARSBEGIN` line, with exactly the same trailing-garbage hole. It is the
+one that actually reaches the solver: `@NUMVARS`/`@NUMCONSTRS` are cross-checked
+against the real name counts at the end of `parse_aux_file`, so a mangled count
+is usually (not always) caught downstream, whereas **nothing** cross-checks a
+coefficient. `"1.0xyz"` became 1.0 and the solve reported an optimum for a
+problem the file does not describe.
+
+**Fix.** Two strict helpers, `parse_dimension` and `parse_real`, both demanding
+the whole token be consumed (`std::stoll`/`std::stod` with the `pos`
+out-parameter), and `parse_dimension` additionally rejecting negatives and
+anything past `numeric_limits<Dimension>::max()` instead of narrowing. All three
+call sites go through them.
+
+**Verification.** Four malformed files, each run through the binary: `1abc`,
+`4294967297`, `-1` after `@NUMVARS`, and `1.5xyz` as a coefficient — all four
+now exit 1 with a specific `AUX_FILE_PARSER` message naming the offending token;
+a well-formed control still parses. The instrument was checked against the bug:
+rebuilt with the full-consumption test short-circuited, `1abc` and `1.5xyz` were
+both accepted and **solved to completion**. Two of the cases are vendored as
+`check/bilevel/instances/malformed/` and pinned by ctest with
+`PASS_REGULAR_EXPRESSION`, so the assertion is the diagnostic, not merely a
+non-zero exit. **ctest is now 209/209** (207 + these two). `adlittle.mps` 87
+iterations / 2.2549496316e+05; the eight `-r lp-lp` references and both
+`-r mip-lp` runs unchanged.
+
+### 5.9 FIXED 2026-09-09 · MEDIUM · `RunHighsBilevel` always exits 0
 `app/RunHighsBilevel.cpp:275, 298`
 
 `solve()` returns void and `main` returns 0 on every non-throwing path, so
 optimal / time-limit / infeasible / numeric-failure are indistinguishable to any
 script. `MIPSolverExitCode` exists but never reaches the exit status.
 
-### 5.10 OPEN · LOW · `.gitignore` line is concatenated
+**Fix.** `HiGHSBilevelSolver` gains `status()` (plus `incumbent()`,
+`best_bound()`, `nodes_explored()`); `main` maps it through `exit_code_of`:
+0 optimal, 1 no result (usage / instance / exception), 2 infeasible, 3 time
+limit, 4 numeric or any other `MIPSolverExitCode`. 5/6 exist only to keep the
+switch exhaustive and are documented as not currently produced —
+`run_native_bnb` never assigns `SUBOPTIMAL`, and `INPROGRESS` is always
+overwritten. Documented in `--help` and in `docs/solver_options.md`.
+
+**In-repo breakage this change would have caused.** `check/bilevel/ab_compare.py`
+overwrote `status` with `"EXIT-%d"` on *any* non-zero return code. Left alone,
+every time-limit run would have been relabelled `EXIT-3` on both sides and the
+comparison destroyed. Its guard now excludes the outcome codes `{0,2,3,4,5}`
+while keeping its original point (a segfault must not parse as "no data").
+
+**Verification** — each outcome produced by actually running the binary and
+reading `$?`: `2AP05-13 -r lp-lp` → 0 (Optimal); `general20-20-10-20-20-4
+-r mip-lp -t 10` → 3 (Time limit reached); a synthetic instance with
+conflicting leader rows → 2 (Infeasible); missing instance / no `-i` /
+unknown flag / `-t abc` → 1; `-h` → 0. `ctest` 207/207; `adlittle.mps` 87
+iterations / 2.2549496316e+05; all eight `-r lp-lp` references and
+`K5040W06.KNP -r mip-lp` unchanged in objective and node count. The only
+observable change on the solver path is the exit status itself.
+
+**Noted, not changed:** an instance with no bilevel-feasible point
+(`biella1_0_100`) reports `Optimal` with primal bound `1e10` and therefore
+exits 0. The exit status alone will not flag that case; it is a report-level
+convention, out of scope here.
+
+### 5.10 FIXED 2026-09-09 · LOW · `.gitignore` line is concatenated
 `.gitignore:299` (verified 2026-09) — reads `build-latestbuild-fj/`, because the
 fork's addition was appended to upstream's newline-less last line. Neither
 `build-latest` nor `build-fj/` is ignored.
+
+**Premise confirmed, including the provenance.** `build-latest` came from
+upstream (Ivet Galabova, 83d77e43f) with no trailing newline; `d59fc8b8f`
+("untrack the build-fj artifact directory") appended `build-fj/` straight onto
+it — the diff shows the `\ No newline at end of file` marker on the removed
+line. Split into two lines. `git check-ignore` before → only the nonsense path
+`build-latestbuild-fj/` matched; after → `build-latest`, `build-latest/x`,
+`build-fj/` and `build-fj/x` all match and the nonsense path does not.
 
 ---
 

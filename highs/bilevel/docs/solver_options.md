@@ -26,6 +26,29 @@ Usage: `highs_bilevel_solver -i <instance> [options]`
 | `-Q <v>` | `--padm-penalty` | 0 (auto) | Initial PADM penalty parameter. 0 = auto (default): the ROOT run opens at the standalone value **1** and, if that attempt dies in the max-penalty stall give-up without a feasible point (~10 ADM iterations, measured on xuLarge1000-2/-10), restarts once from the scale-aware value `64 * max(1,‖cu,du‖∞) / max(1,‖dl‖∞)`; node-level PADM always uses the scale-aware value (node re-seeds are near-complementary, where the low ramp only stalls). At `-j>1` the portfolio diversifies instead of restarting: even workers open at 1, odd workers scale-aware. Root-only probes 2026-08-09 (95 mixed-integer + 45 interdiction-family instances): the low open fixes the entire rndgraph/tree root-gap pathology (411%→0.7%, 1338%→13.5%, four instances to 0%) and is neutral-to-better on 93/95 mixed-integer instances; the scale-aware fallback recovers the 2 stall failures. A nonzero value pins every attempt/worker to exactly that penalty (no restart, no diversification) |
 | `-s <x>` | `--mip-solver` | ignored | Accepted for test-script compatibility (backend is always HiGHS) |
 
+### Exit status
+
+Until 2026-09-09 every non-throwing path returned 0, so a harness could not
+tell a proven optimum from a wall-clock timeout, an infeasible model or a
+numerical failure — it had to parse the report, and a run that produced no
+report at all looked the same as one that solved. `main` now maps the solver's
+`StatusCode` (`app/RunHighsBilevel.cpp`, `exit_code_of`):
+
+| Code | Meaning |
+|---|---|
+| 0 | proven optimal (also `-h`) |
+| 1 | run produced no result: usage error, unreadable/missing instance, exception |
+| 2 | proven infeasible — a valid result, not a failure |
+| 3 | time limit reached; an incumbent may or may not exist |
+| 4 | numerical trouble, or any `MIPSolverExitCode` outside the four handled arms |
+| 5, 6 | not currently produced; they exist to keep `exit_code_of` exhaustive (`SUBOPTIMAL` is never assigned, `INPROGRESS` is always overwritten) |
+
+Scripts that only test `$? == 0` keep working, with one deliberate change: a
+time-limit run used to report success and now reports 3. Anything reading the
+status must therefore treat `{0,2,3,4,5}` as "the solver ran and reported" and
+only 1 / 128+n as "no result" — `check/bilevel/ab_compare.py` does exactly
+that, and a bare `!= 0` there would relabel every time-limit run `EXIT-3`.
+
 ## `HBS_*` environment variables (solver wrapper, `incl/highs_bilevel/`)
 
 | Variable | Values | Meaning |
@@ -215,6 +238,8 @@ All are cached on first read (one value per process).
 | option | default | meaning |
 |---|---|---|
 | `simplex_freeze_random_vectors` | `false` | Reuse `numColPermutation_` / `numTotPermutation_` / `numTotRandomValue_` across same-dimension re-solves of one `HEkk` instead of regenerating them. Cheaper for warm B&B node re-solves but NOT bit-identical, so it changes the pivot tie-break sequence. `HighsLpRelaxation` turns it on for the node LP; everywhere else it stays off, which is what keeps a plain LP solve reproducing upstream exactly. Until 2026-09 the reuse was on for every HiGHS user and was the fork's only vanilla-visible regression (10 of upstream's reference tests) |
+| `simplex_carry_densities` | `false` | Carry the nine FTRAN/BTRAN/PRICE density estimates (plus `dual_col_density`, initialised to 1) across re-solves of one `HEkk` instead of re-initialising them per solve. They estimate factor/matrix sparsity, which bound changes do not alter, and they steer the hyper-sparse vs dense kernel choice; at ~20 iterations per warm node re-solve a zero-start running average never converges, so a MIP on a dense LP pays the sparse-path overhead almost every iteration. Until 2026-09-09 this was unconditional, so ANY second `run()` on one `Highs` object picked different kernels than the first — measured on `greenbea` (presolve off, nine solves under small cost perturbations, identical optimum): 6897 simplex iterations re-initialising vs 7004 carrying, first divergence at solve 3. Now opt-in at the three sites that re-solve one object: `hgs_init` (every Highs the bilevel layer builds), `HighsLpRelaxation` (node LP), `HighsLambdaCleanup` (worker LP). One-shot Highs objects (`HighsSdRootAggregate`'s probe/EF, the repair LP) are deliberately not opted in — a first solve initialises the densities either way |
+| `simplex_carry_dse_weights` | `false` | Scatter the dual steepest-edge weights into the `HighsBasis` returned by `getBasis()`, so re-installing that basis (the MIP backtrack pattern) skips recomputing them at one BTRAN per row. Costs an O(num_col+num_row) allocate-and-fill on **every** basis copy-out and grows every `HighsBasis` a caller holds by ~8(num_col+num_row) bytes, for a benefit only a re-installer sees. Until 2026-09-09 it was gated on `HBS_DSE_CARRY`, which defaulted ON, so a plain one-shot LP solve paid both: measured with presolve off, `getBasis().scattered_dual_edge_weight` came back with 153 / 2392 / 7797 entries on adlittle / 25fv47 / greenbea and is now empty. Opted in at the same three sites as `simplex_carry_densities`. `HBS_DSE_CARRY=0` still forces it off process-wide for A/B runs; it can no longer force it ON |
 
 ## Removed options
 
