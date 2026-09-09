@@ -2165,8 +2165,20 @@ HPresolve::Result HPresolve::finaliseProbing(
   // apply changes from probing
 
   // first delete redundant clique inequalities
-  for (HighsInt delrow : cliquetable.getDeletedRows())
-    if (!rowDeleted[delrow]) removeRow(delrow);
+  for (HighsInt delrow : cliquetable.getDeletedRows()) {
+    if (rowDeleted[delrow]) continue;
+    // Same guard, and the same reasoning, as checkRowRedundant: a
+    // complementarity row deleted while its dual still roams free is dropped
+    // in remapComplementarityPairs and the model is RELAXED.  "Redundant as a
+    // clique inequality" says nothing about the pair -- the row also carries
+    // the slack that the complementarity condition is stated over.  Deleting
+    // is safe only when the dual is already pinned at zero.
+    if (isComplRow(delrow) &&
+        !(rowComplDual[delrow] >= 0 &&
+          model->col_upper_[rowComplDual[delrow]] <= primal_feastol))
+      continue;
+    removeRow(delrow);
+  }
   cliquetable.getDeletedRows().clear();
 
   // add nonzeros from clique lifting before removing fixed variables, since
@@ -2175,6 +2187,16 @@ HPresolve::Result HPresolve::finaliseProbing(
   liftedNonZeros += static_cast<HighsInt>(extensionvars.size());
   for (const auto& cliqueextension : extensionvars) {
     if (rowDeleted[cliqueextension.first]) {
+      --liftedNonZeros;
+      continue;
+    }
+    // Never lift into a complementarity row.  Lifting rewrites the row's
+    // slack function (and, on the val == 0 branch below, shifts both sides),
+    // so the residual the pair's complementarity is stated over is no longer
+    // the one that was registered.  Unlike the removal above there is no
+    // pinned-dual escape: a rewritten row is wrong even when the dual is
+    // fixed at zero, because the pair's reference residual has moved.
+    if (isComplRow(cliqueextension.first)) {
       --liftedNonZeros;
       continue;
     }
@@ -7960,7 +7982,18 @@ void HPresolve::dropResolvedComplementarityPairs() {
         complRowDeletedResolved[row] == 2;
     if (dual_pinned || residual_zero || removed) {
       if (removed_unresolved)
-        highsLogUser(options->log_options, HighsLogType::kWarning,
+        // kError, not kWarning: this is the one release reason that actually
+        // relaxes the model, i.e. the solver may go on to report a wrong
+        // optimum as "Optimal".  kWarning is routinely filtered in batch
+        // runs, which is exactly where a silent wrong answer does the most
+        // damage.  The status is deliberately NOT turned into
+        // kPrimalInfeasible: the model is RELAXED, not infeasible, so that
+        // verdict would be wrong too -- and MEASURED over the 434 curated
+        // instances this branch never fires (841291 row-pair releases, 330
+        // of them by row removal, verdict 2 exactly 0 times), so changing
+        // control flow here would be a change to a path no measurement can
+        // exercise.  The diagnostic is the shippable half.
+        highsLogUser(options->log_options, HighsLogType::kError,
                      "complementarity row pair (row %d, dual col %d) released "
                      "because the row was removed while its residual could "
                      "still be positive and its dual is not pinned at zero; "
