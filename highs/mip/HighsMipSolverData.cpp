@@ -5395,9 +5395,19 @@ restart:
       const char* p = std::getenv("HBS_SEP_BOUND_STALL_K");
       return p ? (HighsInt)std::atoi(p) : (HighsInt)5;
     }();
+    // A clamped or quasi-infinite LP objective carries no improvement
+    // signal: on biella1_0_100 the root objective sits pinned at 1e+10 for
+    // the whole separation phase while the loop's real payoff (propagation
+    // and conflict content that close the root at ONE node) never touches
+    // it -- counting those rounds as stalled turned an 8.5s solve into a
+    // timeout.  Leave the counter untouched there: neither progress nor
+    // stagnation is observable.
     const double bound_improve_tol =
         1e-6 * std::max(1.0, std::fabs(getLp().getObjective()));
-    if (getLp().getObjective() > rootlpsolobj + bound_improve_tol)
+    if (std::fabs(getLp().getObjective()) >= 1e9 ||
+        std::fabs(rootlpsolobj) >= 1e9)
+      ;  // no signal
+    else if (getLp().getObjective() > rootlpsolobj + bound_improve_tol)
       bound_stall = 0;
     else
       ++bound_stall;
