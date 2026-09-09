@@ -1397,11 +1397,38 @@ vacuous. `ctest` 207/207. Behaviour-neutral: `adlittle.mps` 87 iterations /
 2.2549496316e+05, and all eight `-r lp-lp` reference instances plus
 `K5040W06.KNP -r mip-lp` bit-identical in objective AND node count.
 
-### 5.8 OPEN · MEDIUM · `.aux` parser accepts malformed input
+### 5.8 FIXED 2026-09-09 · MEDIUM · `.aux` parser accepts malformed input
 `highs/bilevel/data/aux_file_parser.hpp:189, 230`
 
 `static_cast<Dimension>(std::stoll(...))` with `Dimension = int` truncates
 silently; `stoll` accepts trailing garbage (`"12abc"` → 12) with no diagnostic.
+
+**Premise extended — the entry named the two least dangerous sites.** There is a
+third, `std::stod(tokens.back())` on the lower-level objective coefficient in
+every `@VARSBEGIN` line, with exactly the same trailing-garbage hole. It is the
+one that actually reaches the solver: `@NUMVARS`/`@NUMCONSTRS` are cross-checked
+against the real name counts at the end of `parse_aux_file`, so a mangled count
+is usually (not always) caught downstream, whereas **nothing** cross-checks a
+coefficient. `"1.0xyz"` became 1.0 and the solve reported an optimum for a
+problem the file does not describe.
+
+**Fix.** Two strict helpers, `parse_dimension` and `parse_real`, both demanding
+the whole token be consumed (`std::stoll`/`std::stod` with the `pos`
+out-parameter), and `parse_dimension` additionally rejecting negatives and
+anything past `numeric_limits<Dimension>::max()` instead of narrowing. All three
+call sites go through them.
+
+**Verification.** Four malformed files, each run through the binary: `1abc`,
+`4294967297`, `-1` after `@NUMVARS`, and `1.5xyz` as a coefficient — all four
+now exit 1 with a specific `AUX_FILE_PARSER` message naming the offending token;
+a well-formed control still parses. The instrument was checked against the bug:
+rebuilt with the full-consumption test short-circuited, `1abc` and `1.5xyz` were
+both accepted and **solved to completion**. Two of the cases are vendored as
+`check/bilevel/instances/malformed/` and pinned by ctest with
+`PASS_REGULAR_EXPRESSION`, so the assertion is the diagnostic, not merely a
+non-zero exit. **ctest is now 209/209** (207 + these two). `adlittle.mps` 87
+iterations / 2.2549496316e+05; the eight `-r lp-lp` references and both
+`-r mip-lp` runs unchanged.
 
 ### 5.9 FIXED 2026-09-09 · MEDIUM · `RunHighsBilevel` always exits 0
 `app/RunHighsBilevel.cpp:275, 298`
