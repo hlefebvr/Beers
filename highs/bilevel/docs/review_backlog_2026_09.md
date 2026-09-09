@@ -512,9 +512,12 @@ Four of the six original targets were done on branch `refactor`
 - **OPEN** `HighsMipSolver::run` — 1201 lines, 15 lambdas. Extract a
   `TreeSearchDriver` for the subtree/sticky machinery (which also removes it
   from the vanilla path) and `applyBackgroundProbeResults()`.
-- **OPEN** `highs/bilevel/core/kkt_reformulation.hpp` — 4085 lines. Four clean
-  seams: `slater_dual_bounds.hpp` (~680), `sd_exact_row.hpp` (~540),
-  `separation_models.hpp` (~400), `sd_template_builder.hpp` (~990).
+- **OPEN (smaller than it was)** `highs/bilevel/core/kkt_reformulation.hpp` —
+  now **2902** lines, down from 4085: the SD cut cleanup took the separation
+  models and the lazy template builder with it, so two of the four proposed
+  seams (`separation_models.hpp` ~400, and most of `sd_template_builder.hpp`
+  ~990) no longer exist. What remains worth extracting is
+  `slater_dual_bounds.hpp` (~680) and `sd_exact_row.hpp` (~540).
 - **OPEN** `highs/bilevel/core/kkt_heuristics.hpp` — 2309 lines;
   `heuristics_callback` is ~370 lines at six nesting levels.
 - **OPEN** Missing shared abstractions, each of which would have prevented a
