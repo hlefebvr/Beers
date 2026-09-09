@@ -996,7 +996,7 @@ namespace highs::bilevel
               cap = Real(std::atof(s));
             cap = std::max(Real(0.1),
               std::min(cap, std::min(pool - r_.round_node_secs_,
-                r_.padm_opts_.bnb_time_limit - r_.heur_clock(data_out))));
+                r_.bnb_time_left(data_out))));
 
             const auto t0 = std::chrono::steady_clock::now();
             // fresh thread: aux solves must not run on the engine thread
@@ -1072,7 +1072,7 @@ namespace highs::bilevel
               cap = Real(std::atof(s));
             cap = std::max(Real(0.1),
               std::min(cap, std::min(pool - r_.fj_node_secs_,
-                r_.padm_opts_.bnb_time_limit - r_.heur_clock(data_out))));
+                r_.bnb_time_left(data_out))));
 
             // Arm the cutoff at the current incumbent so any FJ hit is a
             // strict improvement (mirrors fj_root's `inc`).
@@ -1259,8 +1259,7 @@ namespace highs::bilevel
         Real cap = Real(5);
         if (const char* s = std::getenv("HBS_ROUND_SECS"))
           cap = Real(std::atof(s));
-        cap = std::max(Real(1),
-          std::min(cap, r_.padm_opts_.bnb_time_limit - r_.heur_clock(data_out)));
+        cap = r_.heur_budget(cap, Real(1), data_out);
 
         const auto t0 = std::chrono::steady_clock::now();
         for (const auto& c : cands)
@@ -1309,8 +1308,7 @@ namespace highs::bilevel
         Real cap = Real(2);
         if (const char* s = std::getenv("HBS_FJ_SECS"))
           cap = Real(std::atof(s));
-        return std::max(Real(0.5),
-          std::min(cap, r_.padm_opts_.bnb_time_limit - r_.heur_clock(data_out)));
+        return r_.heur_budget(cap, Real(0.5), data_out);
       }
 
       void
@@ -1543,8 +1541,7 @@ namespace highs::bilevel
         Real time_cap = r_.padm_opts_.time_limit;
         if (time_cap <= Real(0))
           time_cap = Real(0.1) * r_.padm_opts_.bnb_time_limit;
-        time_cap = std::min(time_cap,
-          r_.padm_opts_.bnb_time_limit - r_.heur_clock(data_out));
+        time_cap = std::min(time_cap, r_.bnb_time_left(data_out));
         for (const auto& r : r_.heur_results_)
           time_cap -= r.secs;
 
@@ -1606,8 +1603,7 @@ namespace highs::bilevel
                 // admission budgets are tick-denominated, and a wall-clock
                 // read here would let machine speed decide whether a burst
                 // fires (and thus reshape the tree).
-                const Real bnb_left = r_.padm_opts_.bnb_time_limit
-                  - r_.heur_clock(data_out) - used;
+                const Real bnb_left = r_.bnb_time_left(data_out) - used;
                 if (burst_spent + b_secs > burst_frac * bnb_left)
                   {
                     if (::highs::bilevel::util::hbs_env_on("HBS_FJ_DEBUG",
@@ -1689,8 +1685,7 @@ namespace highs::bilevel
         Real cap = Real(5);
         if (const char* s = std::getenv("HBS_ROUND_SECS"))
           cap = Real(std::atof(s));
-        cap = std::max(Real(1),
-          std::min(cap, r_.padm_opts_.bnb_time_limit - r_.heur_clock(data_out)));
+        cap = r_.heur_budget(cap, Real(1), data_out);
 
         c.found = r_.rounding_->run(data_out->mip_solution, cap);
         if (c.found)
@@ -1793,9 +1788,7 @@ namespace highs::bilevel
           time_cap = r_.heur_pool_ > Real(0)
             ? r_.heur_pool_left()
             : Real(0.1) * r_.padm_opts_.bnb_time_limit;
-        time_cap = std::max(Real(1),
-          std::min(time_cap,
-                   r_.padm_opts_.bnb_time_limit - r_.heur_clock(data_out)));
+        time_cap = r_.heur_budget(time_cap, Real(1), data_out);
 
         // Deterministic budget denomination (HBS_DETERMINISTIC, default on):
         // the BUDGET is time_cap converted to synthetic ticks, and the
@@ -2000,7 +1993,7 @@ namespace highs::bilevel
                 const Real elapsed = std::chrono::duration<Real>(
                   std::chrono::steady_clock::now() - padm_t0).count();
                 const Real rescue_cap = std::min(time_cap,
-                  r_.padm_opts_.bnb_time_limit - r_.heur_clock(data_out) - elapsed);
+                  r_.bnb_time_left(data_out) - elapsed);
                 if (::highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG",
                                                        false))
                   std::cerr << "[padm-root-dbg] stall give-up detected after "
@@ -2117,11 +2110,9 @@ namespace highs::bilevel
         // Pool draw (see r_.heur_pool_): greedy runs first and leaves the
         // remainder to PADM instead of expiring with its own slice.
         const Real cap = r_.heur_pool_ > Real(0)
-          ? std::max(Real(1), std::min(r_.heur_pool_left(),
-              r_.padm_opts_.bnb_time_limit - r_.heur_clock(data_out)))
-          : std::max(Real(1),
-              std::min(Real(0.05) * r_.padm_opts_.bnb_time_limit,
-                       r_.padm_opts_.bnb_time_limit - r_.heur_clock(data_out)));
+          ? r_.heur_budget(r_.heur_pool_left(), Real(1), data_out)
+          : r_.heur_budget(Real(0.05) * r_.padm_opts_.bnb_time_limit,
+                           Real(1), data_out);
         // Stop greedy the moment its point attains the root bound: the same
         // rule the phase applies between heuristics, applied inside the one
         // heuristic that would otherwise keep sweeping to fill its budget.
@@ -2261,10 +2252,8 @@ namespace highs::bilevel
             // REPLACE it with an equivalent budget (same seconds converted
             // to synthetic ticks) rather than drop it.
             // (measurement: docs/determinism.md)
-            const Real padm_budget_secs = std::max(Real(1),
-              std::min(pool - r_.padm_node_secs_,
-                       r_.padm_opts_.bnb_time_limit -
-                         r_.heur_clock(data_out)));
+            const Real padm_budget_secs =
+              r_.heur_budget(pool - r_.padm_node_secs_, Real(1), data_out);
             padm_options
               .time_limit(IntValue(padm_budget_secs))
               .tick_limit(det_effort()
@@ -2294,10 +2283,8 @@ namespace highs::bilevel
                 // resume() leaves ticks_used() covering the PERSISTENT
                 // problem's whole tick history, and the cap keeps the charge
                 // to this run's cost.
-                const Real failed_raw = det_effort()
-                  ? Real(padm.ticks_used()) / det_ticks_per_sec()
-                  : std::chrono::duration<Real>(
-                      std::chrono::steady_clock::now() - padm_t0).count();
+                const Real failed_raw =
+                  Real(effort_secs(padm.ticks_used(), padm_t0));
                 const Real failed_secs =
                   std::max(Real(0), std::min(failed_raw, padm_budget_secs));
                 r_.padm_node_secs_ += failed_secs;
@@ -2309,10 +2296,8 @@ namespace highs::bilevel
             // the seconds the pool is denominated in.  ticks_used() is
             // measured, proportional to real cost, and reproducible.
             // (flat-nominal-charge dead end: docs/determinism.md)
-            const Real padm_secs = det_effort()
-              ? Real(padm.ticks_used()) / det_ticks_per_sec()
-              : std::chrono::duration<Real>(
-                  std::chrono::steady_clock::now() - padm_t0).count();
+            const Real padm_secs = Real(effort_secs(padm.ticks_used(),
+                                                    padm_t0));
             r_.padm_node_secs_ += padm_secs;
             ++r_.padm_node_runs_;
 

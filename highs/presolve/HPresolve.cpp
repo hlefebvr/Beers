@@ -2173,10 +2173,7 @@ HPresolve::Result HPresolve::finaliseProbing(
     // clique inequality" says nothing about the pair -- the row also carries
     // the slack that the complementarity condition is stated over.  Deleting
     // is safe only when the dual is already pinned at zero.
-    if (isComplRow(delrow) &&
-        !(rowComplDual[delrow] >= 0 &&
-          model->col_upper_[rowComplDual[delrow]] <= primal_feastol))
-      continue;
+    if (complDeletionRelaxesModel(delrow)) continue;
     removeRow(delrow);
   }
   cliquetable.getDeletedRows().clear();
@@ -4278,10 +4275,7 @@ HPresolve::Result HPresolve::rowPresolve(HighsPostsolveStack& postsolve_stack,
       // unguarded call there silently deletes the row while its dual roams
       // free -- the pair is then dropped in remapComplementarityPairs and
       // the model is relaxed (observed as a false optimum on restart).
-      if (isComplRow(row) &&
-          !(rowComplDual[row] >= 0 &&
-            model->col_upper_[rowComplDual[row]] <= primal_feastol))
-        return Result::kOk;
+      if (complDeletionRelaxesModel(row)) return Result::kOk;
       // row is redundant
       int presolveRule =
           rowsize[row] != 0 ? kPresolveRuleRedundantRow : kPresolveRuleEmptyRow;

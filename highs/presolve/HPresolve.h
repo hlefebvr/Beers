@@ -656,6 +656,28 @@ class HPresolve {
     return !rowComplMember.empty() && rowComplMember[row];
   }
 
+  // True when DELETING `row` would relax the model: it is the primal side of
+  // a row pair whose dual is not already pinned at zero.  Every row-deleting
+  // path must refuse in that case -- the row carries the slack the
+  // complementarity condition is stated over, so removing it drops the pair
+  // in remapComplementarityPairs and the solver may then report a relaxed
+  // optimum as "Optimal".
+  //
+  // Named because the plain `isComplRow(row)` skip is NOT the same test and
+  // is not interchangeable with it: this one still permits deletion once the
+  // dual is fixed at 0, which is what keeps ordinary redundant-row removal
+  // working on solved pairs.  Getting that distinction wrong is not
+  // hypothetical -- backlog 1.3 was a row-deleting path that had NEITHER
+  // test, was wrongly refuted on a single-mode measurement, and turned out to
+  // remove 31 model relaxations under -r mip-lp once guarded.  Use this
+  // predicate at any new site that removes a row, so "which deleting paths
+  // are guarded?" is one grep rather than an audit.
+  bool complDeletionRelaxesModel(HighsInt row) const {
+    return isComplRow(row) &&
+           !(rowComplDual[row] >= 0 &&
+             model->col_upper_[rowComplDual[row]] <= primal_feastol);
+  }
+
   // True if the model carries complementarity pairs.  In that case the LP
   // relaxation omits complementarity (enforced later by branching), so the
   // LP optimum is not the problem being solved and *dual* presolve reductions

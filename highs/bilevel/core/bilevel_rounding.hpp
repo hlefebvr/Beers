@@ -216,10 +216,7 @@ namespace highs::bilevel
         remaining(const std::chrono::steady_clock::time_point& t0,
                   Real cap) const
         {
-          const Real used = det_effort()
-            ? Real(polish_ticks_used()) / Real(det_ticks_per_sec())
-            : std::chrono::duration<Real>(
-                std::chrono::steady_clock::now() - t0).count();
+          const Real used = Real(effort_secs(polish_ticks_used(), t0));
           return std::max(Real(0.05), cap - used);
         }
 
