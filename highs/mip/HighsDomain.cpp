@@ -2931,7 +2931,6 @@ bool HighsDomain::propagateComplementarity() {
     // the unfiltered ascending pass exactly (see complMarkColDirty and the
     // sweep below), keeping domchgstack_ bit-identical.
     complEnsureAdjacency();
-    const auto& maxAbsColCoef = mipsolver->mipdata_->maxAbsColCoef;
 
     auto processPair = [&](HighsInt pairIdx) {
       const auto& pair = pairs[pairIdx];
@@ -2962,23 +2961,6 @@ bool HighsDomain::propagateComplementarity() {
         prop_changes.fetch_add(1, std::memory_order_relaxed);
       } else if (col_lower_[lam] > feastol && s_unpinned) {
         // dual provably positive: the s side must sit at its reference bound.
-        // CONTRACT: the trigger margin is scale-aware, exactly like the two
-        // row-pair rules below -- a bare-feastol trigger there re-created the
-        // no-incumbent cascade (docs/propagation_hardening.md), and nothing
-        // about that argument is specific to rows: a tolerance-level lambda is
-        // indistinguishable from zero once it is weighted by the coefficients
-        // of the rows lambda appears in, and pinning s on it excludes the
-        // eps-complementary optimum.  Require the trigger to dominate 10x the
-        // column's inf-norm times feastol, reusing the precomputed
-        // maxAbsColCoef (no per-call column rescan) and keeping the
-        // max(1.0, .) floor, so the margin is never below 10*feastol.  The
-        // bare test above stays as the cheap pre-filter: it is implied by the
-        // margin, so this costs nothing on the (overwhelming) non-firing path.
-        const double lam_scale = lam < (HighsInt)maxAbsColCoef.size()
-                                     ? std::max(1.0, maxAbsColCoef[lam])
-                                     : 1.0;
-        if (col_lower_[lam] <= feastol * std::max(1.0, 10.0 * lam_scale))
-          return;
         if (prop_verbose)
           fprintf(stderr,
                   "[prop-r2] lam=%d [%g,%g] -> s=%d [%g,%g] pin %s %g up=%d\n",

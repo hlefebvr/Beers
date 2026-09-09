@@ -314,14 +314,23 @@ ignore the argument outright (`HighsTransformedLp& /*transLp*/` and
 observed misbehaviour, and the call-site comment says so. Reference node
 counts unchanged.
 
-### 2.10 FIXED 2026-09-09 · MEDIUM · column-pair rule 2 trigger is now scale-aware
+### 2.10 REVERTED 2026-09-09 · MEDIUM · column-pair rule 2 trigger, scale-aware margin tried and backed out
 `highs/mip/HighsDomain.cpp`, `propagateComplementarity`
 
-Rule 2 fired on a bare `col_lower_[lam] > feastol`; it now also requires
+> **Implemented, measured, and reverted by owner decision.** It had a measured
+> COST and no measured benefit, and the derivation behind it is contested (see
+> the open question at the end of this entry, which is the durable part of the
+> finding). The bare `col_lower_[lam] > feastol` trigger stands. Anyone
+> revisiting this should settle the scaling direction FIRST — the evidence
+> below says "symmetric with the row-pair rules" is probably the wrong
+> symmetry — rather than re-implementing the same margin.
+>
+> The `maxAbsColCoef` vector added to `HighsMipSolverData` to support it went
+> with the revert; it had no other consumer.
+
+What was tried: rule 2 fired on a bare `col_lower_[lam] > feastol`; the change also required
 `> feastol * max(1, 10 * lam_scale)` with
 `lam_scale = max(1, maxAbsColCoef[lam])`, matching both row-pair rules.
-`maxAbsColCoef` is a new `HighsMipSolverData` vector accumulated in the same
-row-wise scan that already fills `maxAbsRowCoef` (no extra pass).
 
 MEASURED, and the measurement does NOT flatter it. Deterministic A/B on a
 73-instance stratified sample (every 6th curated instance, `-t 90`), pre vs
@@ -353,8 +362,13 @@ its certificate is a row ACTIVITY, whose absolute error scales with
 `max|a_ij|`. Rule 2's certificate is a bound on the dual VARIABLE, and an
 error eps in the stationarity row maps to `eps/|a_ij|` in lambda — which
 argues the column margin should SHRINK, not grow, with the column's inf-norm.
-Implemented as specified (symmetric with the sibling), but that asymmetry is
-unresolved and is the likely reason `lseu-0.900000` loses.
+Implemented as specified (symmetric with the sibling), and that asymmetry is
+the likely reason `lseu-0.900000` loses. Note the inverted form is NOT an
+obvious improvement either: dividing by the column norm makes the trigger MORE
+permissive on big-coefficient columns, i.e. it fires more often — the
+direction the row-pair hardening was introduced to move away from. Neither
+form currently has evidence behind it, which is why the change was reverted
+rather than flipped.
 
 ---
 
