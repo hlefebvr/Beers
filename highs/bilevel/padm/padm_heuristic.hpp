@@ -1001,11 +1001,11 @@ namespace highs::bilevel
       Real        iterates_dist_;        //< Max-norm distance of two consecutive iterates
       bool        iterates_dist_valid_;  //< Whether the distance was measured this iteration
       StatusCode status_code_;            //< Solution status
-      bool        infeasible_from_1st_;
+      bool        infeasible_from_1st_;    //< Infeasibility came from the 1st model
       /// Set when the LAST sub-solve returned SUBOPTIMAL (HiGHS kUnknown),
       /// i.e. handed back a point it did not certify.  Cleared by the next
       /// OPTIMAL 1st solve.  Read by eval_bilevel_feasible (backlog 3.4).
-      bool        last_solve_uncertified_ = false;   //< Infeasibility came from the 1st model
+      bool        last_solve_uncertified_ = false;
       Real	  partial_minimum_tol_;  //< Tolerance for partial minimum indication
       Real	  strong_duality_error_tol_; //< Tolerance for the strong duality error
       Real	  rel_objective_tolerance_; //< Tolerance for the upper level objective

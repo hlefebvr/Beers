@@ -485,7 +485,8 @@ with an unlisted status.
 Both mappers are now TOTAL: every enumerator is named, the limit-style codes
 map to `TIME_LIMIT_REACHED` (the loop's existing "stop here and report what you
 have" exit), and the post-switch fallthrough returns the same rather than
-throwing, so a future enumerator cannot cost an incumbent either. The 2nd
+throwing, so a future `MIPSolverExitCode` enumerator cannot cost an incumbent
+either. **That claim does NOT extend one frame up — see 3.11.** The 2nd
 mapper additionally gained INFEASIBLE_OR_UNBOUNDED (→ the like-named status,
 NOT `INFEASIBILITY_DETECTED`: the 1st-model eps-optimality certificate reasons
 about a PROVEN infeasibility and this status proves neither side) and NUMERIC.
@@ -565,6 +566,14 @@ tolerance) and every dual is ≥ 0 by its column bound, which makes each
 `λ_i · slack_i` term non-negative: a gap of zero forces every term to zero
 instead of letting a positive and a negative one cancel. There is no
 unbounded cancellation to exploit.
+
+Precision added in review: "every term non-negative" holds for `<=` LL rows,
+whose λ column is built `[0, ∞)`. An EQUALITY LL row gets a FREE λ column
+(`ModelBuilder::ll_dual_variables_for_primal_constraints`), so its term is
+sign-indefinite. It is still bounded by `|λ_i| · feastol`, since the row is
+hard and its slack cannot exceed feasibility tolerance — so the finding's
+actual claim, unbounded cancellation hiding an infeasible point, remains
+refuted. The blanket wording just is not exact.
 
 **The SUBOPTIMAL half is real, and is exactly the case where that premise
 fails.** `SUBOPTIMAL` is HiGHS `kUnknown`: a point HiGHS did not certify, so
@@ -710,6 +719,37 @@ is documented on the setter so a caller does not read it as "no time".
 
 MEASURED: INERT — no caller uses either setter yet; they exist for
 parameterising PADM from an option set or through the HiGHS solver.
+
+### 3.11 OPEN · MEDIUM · `hgs_status` still throws, one frame above the mappers
+`highs/bilevel/data/highs_model_ops.hpp` (`hgs_status`), feeding
+`highs/bilevel/padm/padm_heuristic.hpp` (both exit-code mappers)
+
+Found reviewing the 3.1 fix, which is real but incomplete. The two mappers are
+now total over `MIPSolverExitCode` — but they are FED by `hgs_status`, which is
+not total over `HighsModelStatus` and still throws a `DefaultException` on
+`kMemoryLimit`, `kHighsInterrupt`, `kModelEmpty`, `kLoadError`, `kModelError`,
+`kPresolveError` and `kPostsolveError`.
+
+That throw leaves `solve_1st`/`solve_2nd` (which rethrow after disarming the
+tick clamp), unwinds out of `resume()`, and is caught by `padm_root_giveup`,
+which returns the EMPTY candidate — the identical lost-incumbent outcome 3.1
+set out to fix, one frame further up. `kModelEmpty` and `kHighsInterrupt` are
+both latent for PADM sub-solves today.
+
+Consequence for 3.1's own text: `OUT_OF_MEMORY` is UNREACHABLE. Presolve OOM
+sets `kMemoryLimit` with `HighsStatus::kError`, so `hgs_check` throws inside
+`hgs_optimize` before any mapper runs; the MIP path ends at `kMemoryLimit`
+too. No `HighsModelStatus` maps to `MIPSolverExitCode::OUT_OF_MEMORY` at all,
+so that `case` is dead code. The reasoning recorded in 3.1 for choosing
+`TIME_LIMIT_REACHED` over it is still correct — it is simply moot.
+
+**Do NOT fix this by making `hgs_status`'s `default:` return a status instead
+of throwing.** It has 13 call sites and only one is PADM; the other twelve
+(`strategy_cuts`, `bilevel_greedy`, `bilevel_rounding`, five in
+`kkt_reformulation`) compare the result against `OPTIMAL`, so a non-throwing
+default would convert `kModelError`/`kLoadError` from a surfaced error into a
+silent "not optimal" branch. The fix has to be scoped to the PADM sub-solve
+path — e.g. a `hgs_status_or(model, fallback)` used only there.
 
 ---
 

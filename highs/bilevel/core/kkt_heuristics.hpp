@@ -295,18 +295,26 @@ namespace highs::bilevel
         if (r_.heur_root_done_)
           return;
         r_.heur_root_seed_ = data_out->mip_solution;
+        // Two latches, because "the portfolio has had its shot" and "the
+        // portfolio completed" are different questions and the two consumers
+        // ask different ones.
+        //
+        // heur_root_attempted_ is set BEFORE the pass and gates the cheap
+        // per-round lane, whose gate reads `if (!attempted) return;` -- the
+        // lane is waiting its TURN, so a portfolio that threw has still had
+        // its turn.  Gating that lane on completion instead would silently
+        // disable it for the whole solve whenever the pass throws: measured
+        // on biella1_0_100 with an injected throw, 1 node -> 714, because
+        // the lane is what produced the incumbent there.
+        //
+        // heur_root_done_ is set AFTER the pass and gates re-running the
+        // portfolio.  The hook adapter now catches, so a throw no longer
+        // unwinds the search; leaving this clear on a throw gives
+        // root_done_heuristics exactly one more attempt, from the
+        // cut-strengthened end-of-root vertex.  Bounded (both call points
+        // fire at most once per root) and free on the success path.
+        r_.heur_root_attempted_ = true;
         root_portfolio_pass(data_out, data_in);
-        // Latch AFTER the pass, not before.  The hook adapter now catches, so
-        // a throw inside the pass no longer unwinds the search -- but with
-        // the latch set first it would still have latched the root portfolio
-        // OFF for the whole solve (and, through the gate in
-        // sepa_round_heuristics, the cheap per-round lane with it).  Setting
-        // it here means a failed pass leaves the latch clear and
-        // root_done_heuristics gets exactly one more attempt, from the
-        // cut-strengthened end-of-root vertex.  That retry is bounded (both
-        // call points fire at most once per root) and costs nothing on the
-        // success path, where the pass always returns before any later call
-        // point can observe the latch.
         r_.heur_root_done_ = true;
       }
 
@@ -328,8 +336,9 @@ namespace highs::bilevel
             // defensive: kFirstRootLp did not fire (it publishes nothing
             // when the first root LP came back without a usable point)
             r_.heur_root_seed_ = data_out->mip_solution;
+            r_.heur_root_attempted_ = true;   // before the pass, as above
             root_portfolio_pass(data_out, data_in);
-            r_.heur_root_done_ = true;   // latch after the pass, as above
+            r_.heur_root_done_ = true;        // after the pass, as above
             return;
           }
         if (std::fabs(data_out->mip_primal_bound) < Real(1e30))
@@ -355,8 +364,9 @@ namespace highs::bilevel
       sepa_round_heuristics(const HighsCallbackOutput* data_out,
                             HighsCallbackInput* data_in)
       {
-        if (!r_.heur_root_done_)
-          return;   // the portfolio owns the first shot
+        if (!r_.heur_root_attempted_)
+          return;   // the portfolio owns the first shot -- its TURN, not its
+                    // success: a portfolio that threw has still had it
         if (!r_.greedy_enabled_ && !r_.rounding_enabled_)
           return;
         if (Dimension(data_out->mip_solution.size())
@@ -2149,8 +2159,11 @@ namespace highs::bilevel
       }
 
       // Greedy candidate step (main thread, after the compute future):
-      // record its result and package the point for the manager.  Resolves
-      // the LL dual-sign convention against strong duality.
+      // record its result and package the point for the manager.  The duals
+      // arrive in the KKT sign convention already -- extract_duals builds
+      // them that way -- so nothing is resolved here.  (A strong-duality
+      // sign-flip used to live here; deleted under backlog 4.3, where it is
+      // shown it could only ever have produced an inadmissible lambda.)
       HeurCandidate
       greedy_candidate(bool found, const char* tag = "[greedy-root]",
                         const char* row = "greedy-root")

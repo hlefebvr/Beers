@@ -118,6 +118,7 @@ namespace highs::bilevel
         : data_()
         , first_dual_var_idx_(0)
         , heur_root_done_(false)
+        , heur_root_attempted_(false)
         , relaxation_mode_(relaxation_mode)
       {
         // Construction (dominated by parsing the MPS/aux pair) happens before
@@ -2767,7 +2768,13 @@ namespace highs::bilevel
       struct SdExactLink { Index u_col = -1; Real M = 0; Index x_col = -1; };
       std::vector<SdExactLink> sd_exact_links_by_row_;
 
-      bool heur_root_done_;             // root portfolio already ran
+      bool heur_root_done_;             // root portfolio ran AND returned
+      // Set BEFORE the portfolio pass, so it means "the portfolio has had
+      // its shot", success or not.  sepa_round_heuristics gates on this and
+      // not on heur_root_done_: the lane only has to wait its turn, and
+      // tying it to completion turns a thrown portfolio into a silently
+      // disabled lane for the rest of the solve.
+      bool heur_root_attempted_;
       // The (original-space) root point the portfolio pass ran from.  The
       // end-of-root call point re-runs the portfolio only when the point
       // MOVED -- once per SEED, not once per solve (see
