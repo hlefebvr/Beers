@@ -345,6 +345,74 @@ bool HighsMipSolver::diveWorker(HighsInt i, HighsInt nodeLim) {
   return nodeLim != kHighsIInf && worker.search_ptr_->nnodes >= diveNodeLim;
 }
 
+// Apply background side-probe fixings (main thread is the sole domain
+// writer): add them to the global domain, propagate, and prune the
+// now-redundant open nodes. A separate prune from the barrier's own prune so
+// the node-kill count is attributable to the probe (logged when it kills
+// nodes). A proof of no improvement below the cutoff closes the tree.
+//
+// Called from HighsMipSolver::run at the sync barrier and only when !submip.
+// Kept out of run() because none of it is vanilla-path code: it is inert
+// unless the model carries complementarity pairs and the side probe is armed
+// (j >= 2), so on a plain MIP it is 60 lines run() has to be read past.
+static void applyBackgroundProbeResults(HighsMipSolverData& mipdata,
+                                        const HighsOptions& options) {
+  std::vector<HighsDomainChange> bgfix;
+  const bool bgproved = mipdata.backgroundProbeDrain(bgfix);
+  if (bgproved) {
+    mipdata.getDomain().markInfeasible();
+    highsLogUser(options.log_options, HighsLogType::kInfo,
+                 "[probe-bg] side-probe proved no improvement below the "
+                 "cutoff -> tree closed\n");
+  } else if (!bgfix.empty()) {
+    const int64_t nodes_before = mipdata.nodequeue.numActiveNodes();
+    for (const auto& d : bgfix) {
+      if (mipdata.getDomain().infeasible()) break;
+      mipdata.getDomain().changeBound(d, HighsDomain::Reason::unspecified());
+    }
+    if (!mipdata.getDomain().infeasible()) mipdata.getDomain().propagate();
+    mipdata.pruned_treeweight += mipdata.nodequeue.pruneInfeasibleNodes(
+        mipdata.getDomain(), mipdata.feastol);
+    const int64_t killed = nodes_before - mipdata.nodequeue.numActiveNodes();
+    mipdata.bgprobe_fixings_total += (int64_t)bgfix.size();
+    mipdata.bgprobe_nodes_killed += killed;
+    // Report every time the side probe lands fixings on the tree. `removed`
+    // is the DIRECT effect (open nodes that contradict a fixing, pruned now);
+    // the larger, indirect effect is the tightened global domain shrinking
+    // the nodes branched after this point, which shows up in the final node
+    // count rather than here.
+    highsLogUser(options.log_options, HighsLogType::kInfo,
+                 "[probe-bg] side-probe applied %d global fixings "
+                 "(removed %d open tree nodes directly)\n",
+                 (int)bgfix.size(), (int)killed);
+  }
+  // Non-fixing by-products: the improving-solution lower bound folds
+  // into every updateLowerBound call; harvested dual proofs get a
+  // one-shot FBBT against the global domain (same cutoff-valid class
+  // as the fixings), then the domain re-propagates.
+  std::vector<HighsMipSolverData::ProbeProof> bgproofs;
+  const double bg_improving_lb =
+      mipdata.backgroundProbeDrainByproducts(bgproofs);
+  if (bg_improving_lb != -kHighsInf)
+    mipdata.updateProbeImprovingLb(bg_improving_lb);
+  if (!bgproofs.empty() && !mipdata.getDomain().infeasible()) {
+    HighsInt proof_changes = 0;
+    for (const auto& proof : bgproofs) {
+      if (mipdata.getDomain().infeasible()) break;
+      proof_changes += mipdata.applyProbeProofFBBT(proof);
+    }
+    if (proof_changes) {
+      if (!mipdata.getDomain().infeasible()) mipdata.getDomain().propagate();
+      mipdata.pruned_treeweight += mipdata.nodequeue.pruneInfeasibleNodes(
+          mipdata.getDomain(), mipdata.feastol);
+      highsLogUser(options.log_options, HighsLogType::kInfo,
+                   "[probe-bg] %d dual proofs tightened %d global "
+                   "bounds\n",
+                   (int)bgproofs.size(), (int)proof_changes);
+    }
+  }
+}
+
 void HighsMipSolver::run() {
   modelstatus_ = HighsModelStatus::kNotset;
   max_submip_level = std::max(submip_level, max_submip_level);
@@ -1481,72 +1549,9 @@ restart:
         mipdata_->getDomain(), mipdata_->feastol);
     profiling_->stop(kMipClockPruneInfeasibleNodes);
 
-    // Apply background side-probe fixings (main thread is the sole domain
-    // writer): add them to the global domain, propagate, and prune the
-    // now-redundant open nodes. A separate prune from the one above so the
-    // node-kill count is attributable to the probe (logged when it kills
-    // nodes). A proof of no improvement below the cutoff closes the tree.
-    if (!submip) {
-      std::vector<HighsDomainChange> bgfix;
-      const bool bgproved = mipdata_->backgroundProbeDrain(bgfix);
-      if (bgproved) {
-        mipdata_->getDomain().markInfeasible();
-        highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
-                     "[probe-bg] side-probe proved no improvement below the "
-                     "cutoff -> tree closed\n");
-      } else if (!bgfix.empty()) {
-        const int64_t nodes_before = mipdata_->nodequeue.numActiveNodes();
-        for (const auto& d : bgfix) {
-          if (mipdata_->getDomain().infeasible()) break;
-          mipdata_->getDomain().changeBound(
-              d, HighsDomain::Reason::unspecified());
-        }
-        if (!mipdata_->getDomain().infeasible())
-          mipdata_->getDomain().propagate();
-        mipdata_->pruned_treeweight += mipdata_->nodequeue.pruneInfeasibleNodes(
-            mipdata_->getDomain(), mipdata_->feastol);
-        const int64_t killed =
-            nodes_before - mipdata_->nodequeue.numActiveNodes();
-        mipdata_->bgprobe_fixings_total += (int64_t)bgfix.size();
-        mipdata_->bgprobe_nodes_killed += killed;
-        // Report every time the side probe lands fixings on the tree. `removed`
-        // is the DIRECT effect (open nodes that contradict a fixing, pruned now);
-        // the larger, indirect effect is the tightened global domain shrinking
-        // the nodes branched after this point, which shows up in the final node
-        // count rather than here.
-        highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
-                     "[probe-bg] side-probe applied %d global fixings "
-                     "(removed %d open tree nodes directly)\n",
-                     (int)bgfix.size(), (int)killed);
-      }
-      // Non-fixing by-products: the improving-solution lower bound folds
-      // into every updateLowerBound call; harvested dual proofs get a
-      // one-shot FBBT against the global domain (same cutoff-valid class
-      // as the fixings), then the domain re-propagates.
-      std::vector<HighsMipSolverData::ProbeProof> bgproofs;
-      const double bg_improving_lb =
-          mipdata_->backgroundProbeDrainByproducts(bgproofs);
-      if (bg_improving_lb != -kHighsInf)
-        mipdata_->updateProbeImprovingLb(bg_improving_lb);
-      if (!bgproofs.empty() && !mipdata_->getDomain().infeasible()) {
-        HighsInt proof_changes = 0;
-        for (const auto& proof : bgproofs) {
-          if (mipdata_->getDomain().infeasible()) break;
-          proof_changes += mipdata_->applyProbeProofFBBT(proof);
-        }
-        if (proof_changes) {
-          if (!mipdata_->getDomain().infeasible())
-            mipdata_->getDomain().propagate();
-          mipdata_->pruned_treeweight +=
-              mipdata_->nodequeue.pruneInfeasibleNodes(mipdata_->getDomain(),
-                                                       mipdata_->feastol);
-          highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
-                       "[probe-bg] %d dual proofs tightened %d global "
-                       "bounds\n",
-                       (int)bgproofs.size(), (int)proof_changes);
-        }
-      }
-    }
+    // Side-probe fixings and by-products land here, at the barrier (see
+    // applyBackgroundProbeResults above the definition of run()).
+    if (!submip) applyBackgroundProbeResults(*mipdata_, *options_mip_);
 
     if (mipdata_->getDomain().infeasible()) {
       mipdata_->nodequeue.clear();
