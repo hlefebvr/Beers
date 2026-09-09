@@ -480,6 +480,45 @@ predicted ("they agree only because nothing currently writes a primal column
 bound on `model_` after `ModelBuilder::hpr`"). It removes the latent split
 rather than a live bug. ctest 207/207, reference values unchanged.
 
+### 1.14 OPEN (found 2026-09-09 while verifying 5.2) · MEDIUM · `biella1_0_100` reports Optimal and then fails HiGHS's own final check
+
+`highs-bilevel -i biella1_0_100 -r lp-lp` prints a clean
+
+```
+  Status            Optimal
+  Primal bound      10000000000
+  Nodes             1
+```
+
+and then HiGHS's own end-of-solve verification prints
+
+```
+ERROR:   MIP solver claims optimality, but with num/max/sum
+         primal(1/3.8147e-06/3.8147e-06) infeasibilities
+ERROR:   Setting model status to Solve error
+```
+
+so the bilevel solving report and the model status disagree. Under 5.9's exit
+codes the run now exits 4 (numeric) rather than 0, which is how it was noticed
+at all — before 5.9 every non-throwing run exited 0 and this was invisible to
+the harness.
+
+**Not caused by anything in the `vanilla-path-fixes` round.** The pre-change
+baseline log carries the same two ERROR lines, and a control build with
+`simplex_carry_dse_weights` defaulted back to `true` (i.e. 5.2 reverted in
+effect) reproduces it 3/3.
+
+**It is load-dependent**, which is the interesting part: 6/6 serial runs hit it,
+but several runs made with eight instances in parallel on a loaded box did not.
+One node, so this is a root-only path — a timing-sensitive root heuristic
+accepting a point at 3.8e-06 primal violation looks like the place to start. The
+violation is one row at ~4e-06, just past a 1e-6-scale tolerance, on an instance
+whose log also warns about excessively large row bounds (`Consider scaling the
+bounds by 1e-4`).
+
+Left alone deliberately: out of scope for section 5, and it needs its own
+investigation rather than a tolerance nudge.
+
 ---
 
 ## 2. Search, domain and node LP
@@ -1227,7 +1266,32 @@ with a reproducer. Reference set and 62-instance sample unchanged.
 
 ---
 
-## 5. Vanilla-path and build items (upstream mergeability)
+## 5. Vanilla-path, tooling and build defects
+
+**The old title was "Vanilla-path and build items (upstream mergeability)", and
+it was wrong.** It made the whole section read as work that only matters if this
+fork is ever merged upstream — which the owner has confirmed it never will be —
+and that is why it sat untouched for weeks. On re-reading, 7 of the 10 entries
+are defects that bite THIS fork regardless of upstream:
+
+* 5.7 is a soundness bug (index annotations not remapped through a deletion),
+  mis-filed as hygiene.
+* 5.9 was a tooling failure: the 434-instance benchmark harness could not tell a
+  solve from a crash.
+* 5.1, 5.2 and 5.6 are ungated behaviour changes to code the fork's own solver
+  runs constantly; 5.1's gate is what surfaced the `HighsLambdaCleanup` LP as a
+  third repeated-re-solve site nobody had listed.
+* 5.8 accepted malformed instances as a *different problem*, silently.
+* 5.10 meant two build directories were never ignored.
+
+Only 5.3 (`-fno-semantic-interposition`) and 5.4 (bilevel sources always in
+`libhighs`) are genuinely upstream-only, and both are deliberate here. 5.5 is
+real locally but is the owner's call, so it is analysed and not changed.
+
+Worked 2026-09-09 on branch `vanilla-path-fixes`. `ctest` 209/209 (207 + the two
+new `.aux` rejection tests); `adlittle.mps` 87 simplex iterations /
+2.2549496316e+05 on every commit; the eight `-r lp-lp` reference instances and
+`K5040W06.KNP -r mip-lp` unchanged in objective AND node count throughout.
 
 ### 5.1 FIXED 2026-09-09 · HIGH · per-LP density initialisation, ungated
 `highs/simplex/HEkkControl.cpp:30` (verified 2026-09)
@@ -1322,14 +1386,17 @@ load-dependent — 6/6 serially, but absent from several of the runs made with
 eight instances in parallel — which points at a timing-sensitive root
 heuristic. Worth its own entry.
 
-### 5.3 OPEN · MEDIUM · `-fno-semantic-interposition` on all UNIX builds
+### 5.3 OUT OF SCOPE 2026-09-09 (upstream-only, deliberate) · MEDIUM · `-fno-semantic-interposition` on all UNIX builds
 `highs/CMakeLists.txt:224` (verified 2026-09)
 
 Changes documented ELF semantics for `libhighs.so` (no `LD_PRELOAD`
 interposition of HiGHS symbols) for every downstream consumer and packager.
 Should be an option defaulting OFF.
 
-### 5.4 OPEN · MEDIUM · bilevel sources always compiled into libhighs
+**Not done.** It only affects downstream packagers and `LD_PRELOAD` users, of
+which this fork has none, and it is there for speed. Left as is.
+
+### 5.4 OUT OF SCOPE 2026-09-09 (upstream-only) · MEDIUM · bilevel sources always compiled into libhighs
 `cmake/sources.cmake:376, 399-403`
 
 `BUILD_BILEVEL` gates only the app and the tests. Six bilevel-only MIP sources
@@ -1337,11 +1404,91 @@ are unconditionally in `highs_sources`, and core files include
 `bilevel/data/env_flag.hpp` / `bilevel/core/det_effort.hpp`. A vanilla user
 compiles, links and ships all of it.
 
-### 5.5 OPEN · MEDIUM · ABI growth in installed public headers
+**Not done.** The cost falls entirely on vanilla users of this fork's
+`libhighs`, of which there are none. Note the coupling runs the other way too:
+core files include `bilevel/data/env_flag.hpp`, and 5.1's measurement harness
+used exactly that include from `HEkkControl.cpp`.
+
+### 5.5 ANALYSED 2026-09-09, NOT CHANGED (owner's call) · MEDIUM · ABI growth in installed public headers
 `HighsLp`, `HighsBasis`, `HighsOptionsStruct`, `HighsCallbackInput/Output`,
 `HEkk` (by value in `Highs`) all grew members. Any object compiled against
 upstream 1.15.1 headers and linked to this `libhighs.so` is silently corrupt.
 Bump SOVERSION for the fork.
+
+Deliberately left alone: a SOVERSION change rewrites the `.so` name in every
+build tree in flight, including other people's right now. What follows is the
+evidence and the options.
+
+**The claim is true and the magnitudes are large.** The fork's merge base with
+upstream is `04024d701` (the 1.15.1 merge). Compiling one `sizeof` probe twice —
+once with `-I` on this tree's headers, once on `git archive 04024d701` — gives,
+for the installed public headers (all five files are in `highs_headers`):
+
+| type | upstream 1.15.1 | this fork | delta |
+|---|---|---|---|
+| `HighsLp` | 1008 | 1320 | +312 |
+| `HighsBasis` | 96 | 128 | +32 |
+| `HighsOptionsStruct` | 1368 | 1392 | +24 |
+| `HighsOptions` | 1400 | 1424 | +24 |
+| `HighsCallbackOutput` | 248 | 280 | +32 |
+| `HighsCallbackInput` | 40 | 56 | +16 |
+| `HighsCallback` | 384 | 440 | +56 |
+| `HighsSimplexInfo` | 1040 | 1048 | +8 |
+| `HEkk` | 14656 | 17464 | +2808 |
+| **`Highs`** | **23176** | **27432** | **+4256** |
+
+`Highs` is the one that bites hardest, because it is what user code holds by
+value: a TU compiled against upstream headers reserves 23176 bytes and then
+calls this library's constructor, which initialises members out to 27432. That
+is a 4 KB overwrite past the end of the object, on the stack in the common case.
+`HighsCallbackDataIn` (32) is the only probed type that did not move.
+
+**The `.so` currently gives no warning at all.** `objdump -p` on the built
+library reports `SONAME libhighs.so.1` — byte-identical to any upstream 1.x, so
+the dynamic linker binds it happily.
+
+**A bump has to be made in two places, and one of them is easy to miss.**
+`highs/CMakeLists.txt:42` and `:164` set `SOVERSION 1.15`, but under
+`FAST_BUILD=ON` — the documented build for this project — `CMakeLists.txt:880`
+pulls in `cmake/cpp-highs.cmake`, whose line 35 sets `SOVERSION
+${PROJECT_VERSION_MAJOR}` and **wins**. That is exactly why the SONAME reads
+`.so.1` and not `.so.1.15`. Editing only `highs/CMakeLists.txt` would look like
+a fix and change nothing under the build everyone uses.
+
+**Options, cheapest first.**
+
+1. **SONAME suffix, no version-number change.** `SOVERSION
+   ${PROJECT_VERSION_MAJOR}-bilevel` in `cmake/cpp-highs.cmake` (and the two
+   `highs/CMakeLists.txt` sites for the non-FAST_BUILD path) gives
+   `libhighs.so.1-bilevel`. An upstream-built consumer then fails to *load*
+   instead of corrupting memory, and nothing that builds against this tree cares
+   what the file is called — but every in-flight build tree has to relink, and
+   any script or RPATH pinning `libhighs.so.1` by name breaks.
+2. **Version-number bump** (`Version.txt` → e.g. `HIGHS_MAJOR=2`). Same
+   protection, but it also changes `highs.pc`, the CMake package version, the
+   Python wheel version and every `find_package(HIGHS 1.15)`. More collateral
+   than option 1 for the same benefit.
+3. **Namespace the symbols** (an inline namespace around the public types).
+   The only option that turns the failure into a *link* error naming the
+   symbol, rather than a load error. Much the largest diff; not proportionate.
+4. **Do nothing, document it.** Defensible if nobody outside this repo ever
+   links `libhighs.so`. The known incidents were both *inside* the repo — a
+   colleague's rebuild swapping `libhighs.so` mid-benchmark, and RUNPATH not
+   pinning the library — and an SOVERSION bump would not have stopped either,
+   since both loaded a fork-built library into fork-built binaries.
+
+**Recommendation: option 1 if it is done at all**, at a moment when no
+benchmark is in flight, with `cmake/cpp-highs.cmake` as the primary edit and the
+two `highs/CMakeLists.txt` sites kept in sync. Note that it protects against a
+scenario (upstream-built consumer, this `.so`) that has not actually happened
+here, while the scenario that HAS happened twice — fork-vs-fork `.so` mixing —
+is unaffected by it. That is the honest trade-off, and the reason this is the
+owner's call and not a mechanical fix.
+
+**Note:** 5.1 and 5.2 in this same round each added a `bool` to
+`HighsOptionsStruct`, so the +24 above includes them; the divergence grows every
+time the fork adds an option. 5.6 added an `LpAction` enumerator, appended last
+specifically so no existing enumerator's value moved.
 
 ### 5.6 FIXED 2026-09-09 · MEDIUM · `changeCoeff` can reuse stale DSE weights
 `highs/simplex/HEkk.cpp:360-381` vs `highs/lp_data/HighsInterface.cpp:1108`
