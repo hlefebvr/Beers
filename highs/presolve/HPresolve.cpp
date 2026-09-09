@@ -7960,7 +7960,18 @@ void HPresolve::dropResolvedComplementarityPairs() {
         complRowDeletedResolved[row] == 2;
     if (dual_pinned || residual_zero || removed) {
       if (removed_unresolved)
-        highsLogUser(options->log_options, HighsLogType::kWarning,
+        // kError, not kWarning: this is the one release reason that actually
+        // relaxes the model, i.e. the solver may go on to report a wrong
+        // optimum as "Optimal".  kWarning is routinely filtered in batch
+        // runs, which is exactly where a silent wrong answer does the most
+        // damage.  The status is deliberately NOT turned into
+        // kPrimalInfeasible: the model is RELAXED, not infeasible, so that
+        // verdict would be wrong too -- and MEASURED over the 434 curated
+        // instances this branch never fires (841291 row-pair releases, 330
+        // of them by row removal, verdict 2 exactly 0 times), so changing
+        // control flow here would be a change to a path no measurement can
+        // exercise.  The diagnostic is the shippable half.
+        highsLogUser(options->log_options, HighsLogType::kError,
                      "complementarity row pair (row %d, dual col %d) released "
                      "because the row was removed while its residual could "
                      "still be positive and its dual is not pinned at zero; "

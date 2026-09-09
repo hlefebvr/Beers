@@ -937,17 +937,30 @@ namespace highs::bilevel
         // Load-bearing, not cosmetic: omitting them lets the LP satisfy
         // stationarity "for free" through an untaxed slack, making the floor
         // too weak to certify anything (see check/bilevel/TestSdBound.cpp).
+        //
+        // The bounds are read off model_ (hgs_lb/hgs_ub), NOT off
+        // data_.primal_vars, so that this row and build_sd_base_form() -- the
+        // second strong-duality row, which already reads model_ -- can never
+        // disagree on lb^T mu_lb - ub^T mu_ub.  The two agree today only
+        // because nothing writes a primal column bound on model_ after
+        // ModelBuilder::hpr (MEASURED: 282 builds over the 434 curated
+        // instances, 0 divergences); any future primal tightening on model_
+        // would silently split them, and a strong-duality row built from
+        // bounds the model no longer has is not a valid inequality.  model_
+        // is the authority because it is the system actually solved.
         const Index n_ll = data_.ll_num_primal_constraints;
         for (Index k = 0; k < data_.ll_num_var_with_lb; ++k)
           {
-            const Real lbv = data_.primal_vars.lb(data_.ll_var_with_lb_idxs[k]);
+            const Real lbv = ::highs::bilevel::util::hgs_lb(
+              model_, data_.ll_var_with_lb_idxs[k]);
             if (lbv == Real(0)) continue;
             sd_idx.push_back(first_dual_var_idx_ + n_ll + k);
             sd_val.push_back(lbv);
           }
         for (Index k = 0; k < data_.ll_num_var_with_ub; ++k)
           {
-            const Real ubv = data_.primal_vars.ub(data_.ll_var_with_ub_idxs[k]);
+            const Real ubv = ::highs::bilevel::util::hgs_ub(
+              model_, data_.ll_var_with_ub_idxs[k]);
             if (ubv == Real(0)) continue;
             sd_idx.push_back(first_dual_var_idx_ + n_ll + data_.ll_num_var_with_lb + k);
             sd_val.push_back(-ubv);

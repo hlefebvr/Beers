@@ -58,88 +58,288 @@ whole with the lazy SD path, so the site no longer exists. No surviving path
 has the same pattern — every remaining permanent-row builder goes through
 `highsSafeDropTinyCoefficientsOverBox`.
 
-### 1.3 OPEN · HIGH · `finaliseProbing` misses the complementarity guards
+### 1.3 REFUTED 2026-09-09 · was HIGH · `finaliseProbing` misses the complementarity guards
 `highs/presolve/HPresolve.cpp:2147, 2165`
 
-`removeRow(delrow)` over `cliquetable.getDeletedRows()` and the clique-lifting
-`addToMatrix` have no `isComplRow` guard, unlike every other row-touching path
-in the file (`checkRowRedundant`, `forcingRow`, `strengthenInequalities`,
-`liftingForProbing`, `storeLiftingOpportunity`). The lifting rewrites a
-complementarity row's slack function, or an SD carrier row's form, without
-going through `sdCarrierShift`.
+The reading of the code is correct -- `removeRow(delrow)` over
+`cliquetable.getDeletedRows()` and the clique-lifting `addToMatrix` do lack the
+`isComplRow` guard that `checkRowRedundant`, `forcingRow`,
+`strengthenInequalities`, `liftingForProbing` and `storeLiftingOpportunity`
+all carry. The path is nevertheless unreachable, for two independent reasons,
+both MEASURED over the 434 curated instances at `-t 20` (temporary `[P13]`
+instrument counting `finaliseProbing` calls, the size of both loops, and every
+`isComplRow`/`isComplMember` hit):
 
-### 1.4 OPEN · HIGH · flags/pairs desync in `shrinkProblem`
+| quantity | value |
+|---|---|
+| instances where `finaliseProbing` runs at all | **10 of 434** |
+| those 10 instances | exactly the 10 `[sd-exact]` (gated-network) models |
+| `hasComplementarity()` on all 974 calls | **false** |
+| `getDeletedRows().size()` summed over all calls | **0** |
+| `getCliqueExtensions().size()` summed over all calls | **0** |
+| complementarity rows / members touched | **0** |
+
+The root cause is structural, not incidental. `runProbing` is gated on
+`tryProbing = mipsolver != nullptr && modelHasIntegerCol`
+(`HPresolve.cpp:8981`), and **the KKT model this solver hands to the MIP search
+has no integer columns at all** -- complementarity is enforced by pair
+branching, not by binaries. Every instance measured reports
+`(0 binary, 0 integer, 0 implied int., ... continuous)`, interdiction families
+included. The one mechanism that creates integer columns is
+`binarize_linking_vars()` inside `enable_sd_exact_mode()`
+(`kkt_reformulation.hpp:727`) -- and that same function drops every
+complementarity pair (`add_complementarity_pairs()` returns immediately when
+`sd_exact_mode_`). So integrality and complementarity are **mutually exclusive**
+in this pipeline: whenever probing can run, there is nothing for the missing
+guard to protect.
+
+No guard was added. Adding one would be a guard on a path no measurement can
+exercise, which is the failure mode this review round is explicitly trying to
+avoid. If a future change ever binarizes a leader while keeping pairs
+registered, this entry is the place to start.
+
+### 1.4 REFUTED 2026-09-09 · was HIGH · flags/pairs desync in `shrinkProblem`
 `highs/presolve/HPresolve.cpp:1378-1381, 1433-1436, 1455`
 
-Member *flags* are compressed from the old flags while the *pair vectors* are
-filtered independently, so a dropped pair leaves its partner still flagged, and
-`rowComplDual[i] = -1` is written without clearing `rowComplMember[i]`. The
-model can reach a state where `hasComplementarity()` is false while
-`isComplMember()` is true — and the two halves of the reduction defence
-disagree, because some guards test one and some the other.
+Two claims, and both fail -- the first on argument, the second on measurement.
 
-### 1.5 OPEN · MEDIUM · verdict-2 release is a deliberate escape hatch
+**The desync cannot point the dangerous way.** Member flags are compressed with
+the *same* `newColIndex`/`newRowIndex` maps that decide which pairs survive, so
+a column in a surviving pair always keeps its flag: `isComplMember` can never
+be falsely FALSE. The only achievable divergence is a *stale-true* flag left
+behind by a pair that was dropped, i.e. the flag set is a **superset** of the
+true member set. Every consumer treats that conservatively -- it declines a
+reduction it could have made. The same holds for `rowComplDual[i] = -1` beside
+a still-set `rowComplMember[i]`: the two readers, `checkRowRedundant`
+(`:4259`, refuses to remove the row) and `removeRow` (`:9970`, records
+verdict 2 = unresolved), both take the safe branch on `-1`.
+
+The one shape that *would* be unsound is `hasComplementarity()` going false
+(lifting the blanket dual-reduction ban) while `remapComplementarityPairs`
+later rebuilds pairs from the immutable original model. That is a real
+composition and worth having checked.
+
+MEASURED over the 434 curated instances at `-t 20`, with a `[CDS]` instrument
+that recomputes the flags from the surviving pairs after every shrink and
+compares, plus a `[CDS] RESTORE` probe around `remapComplementarityPairs`:
+
+| quantity | value |
+|---|---|
+| instances where `shrinkProblem` runs | 386 |
+| shrinks with complementarity pairs live | **377** |
+| stale-true col flags / row flags / `rowComplDual` | **0 / 0 / 0** |
+| missing (falsely-false) col / row flags | **0 / 0** |
+| in-presolve pairs emptied then restored by the remap | **0** |
+
+The instrument's own reachability is established by the same output: it prints
+`shrink#1: hasCompl=1 pairs=25 rowpairs=44` on 2AP05-13, so it is observing
+live shrinks with pairs present, not a path that never runs.
+
+### 1.5 PARKED 2026-09-09 (diagnostic raised, control flow unchanged) · MEDIUM · verdict-2 release
 `highs/presolve/HPresolve.cpp:7924`
 
-`if (dual_pinned || residual_zero || removed)` releases a row pair even when
-the recorded verdict is 2 ("row still slack, dual not pinned"), emitting only a
-`kWarning`. That returns a wrong optimum rather than an error, and kWarning is
-routinely filtered in batch runs. Should be `kPrimalInfeasible` or an assert.
+`if (dual_pinned || residual_zero || removed)` does release a row pair on the
+`removed` disjunct alone, and verdict 2 ("row still slack, dual not pinned")
+means the model was relaxed. But the branch is never taken. MEASURED over the
+434 curated instances at `-t 20` (`[P15]` instrument on every release):
 
-### 1.6 OPEN · MEDIUM · integral shift on complementarity members
+| quantity | value |
+|---|---|
+| row-pair releases | 841 291 |
+| releases whose reason was `removed` | up to 330 per instance |
+| releases with `removed_unresolved` (verdict 2) | **0** |
+
+Every removal-driven release was also `dual_pinned` or `residual_zero`, i.e.
+the `checkRowRedundant` guard at `:4259` is doing its job and no other path
+removes a complementarity row with a free dual.
+
+The entry asks for `kPrimalInfeasible` or an assert. Neither was implemented:
+the model in that state is **relaxed, not infeasible**, so that status would be
+a second wrong answer, and it would be a control-flow change to a path no
+measurement can exercise. What *was* implemented is the half that is free and
+addresses the actual complaint ("kWarning is routinely filtered in batch
+runs"): the message is now `HighsLogType::kError`. No state, no control flow.
+
+### 1.6 REFUTED 2026-09-09 · was MEDIUM · integral shift on complementarity members
 `highs/presolve/HPresolve.cpp:5301-5317, 4667`
 
-`transformColumn(col, ±1.0, bound)` shifts a column's zero point, guarded only
-on `integrality_[col] != kContinuous`. A declared-integer follower `y_j` that
-is a pair member is not excluded; `colBoundPairPrimal` defends against
-*scaling*, not shifting, so the pair's `bound_val` afterwards refers to
-pre-shift units.
+Same structural reason as 1.3. The shift is gated on
+`integrality_[col] != kContinuous`, and the KKT model has no integer columns
+except in `[sd-exact]` mode, which has no pairs. MEASURED over the 434 curated
+instances at `-t 20` (`[P16]` instrument on every `transformColumn` shift):
 
-### 1.7 OPEN · MEDIUM · unmargined scratch-FBBT floor
+| quantity | value |
+|---|---|
+| integral shifts across the whole set | **1** (rndgraph-25_3-3-3_001, an sd-exact model) |
+| shifts landing on a complementarity member | **0** |
+| `hasComplementarity()` at that shift | false |
+
+`colBoundPairPrimal` really does defend against scaling and not shifting, so
+the code reading stands; there is simply no reachable pair to shift. Nothing
+implemented.
+
+### 1.7 PARKED 2026-09-09 (measured, no near-miss) · MEDIUM · unmargined scratch-FBBT floor
 `highs/presolve/HPresolve.cpp:6893-6896 → 7099, 7108, 7118`
 
-The scratch floor `lb = max(lb, scratch.lb[col])` is deliberately unmargined
-while every sibling certificate carries `complCertMargin`. `scratch` is a
-multi-round chained propagation with no error bound, yet it drives PERMANENT
-commits (`changeColUpper(lam,0)`, `pinAtBound()`), and is ON by default
-(`HIGHS_COMPL_FBBT_ROUNDS` = 2).
+The floor is real, is ON by default, and does drive permanent commits -- the
+entry is right about all three, and the code comment at
+`complFreshImpliedBounds` already declares it an open gap rather than an
+oversight. What was missing was whether any decision is actually *close*.
 
-### 1.8 OPEN · MEDIUM · ll_presolve C1.d tolerance points the wrong way
+MEASURED over the 434 curated instances at `-t 20` (`[P17]` instrument firing
+on every commit whose scratch-free certificate `lbHard/ubHard/rHard_*` would
+NOT have fired, recording the decisive value and its distance to the
+threshold):
+
+| rule | scratch-only commits | decisive value | distance to threshold |
+|---|---|---|---|
+| `col-slack-zero` | 262 403 | `r_ub` = **exactly 0.0** in all 262 403 | 1.0e-6 = eps |
+| `col-slack-pos` | 366 | `r_lb` >= **1.16e-3** | >= 1158 x eps |
+| `col-dual-pos` | 17 | `lb_l` >= **1.0** | >= 1e6 x eps |
+| `col-dual-zero`, `row-dual-zero` | 0 | -- | -- |
+
+262 786 permanent commits across 16 instances rest on the scratch floor, so the
+exposure is large; but **no decision on this set is within a margin's width of
+flipping**. The dominant rule's certificate is an exact zero, not a near-miss,
+and the other two clear the threshold by three to six orders of magnitude.
+
+Not fixed, deliberately. A `complCertMargin`-sized margin
+(`feastol * max(1, 10*row_scale) / |val|`) would be inert on the 262 403
+exact-zero cases but *could* flip the 366 `col-slack-pos` commits once the row
+scale exceeds ~116 -- a behaviour change of unknown sign on a strength-critical
+rule, which is exactly the shape of the two fixes this review round had to
+revert. The follow-up experiment that would settle it: instrument the
+would-be margin at those three sites, count the flips, and only then decide.
+
+### 1.8 FIXED 2026-09-09 · MEDIUM · ll_presolve C1.d tolerance points the wrong way
 `highs/bilevel/core/ll_presolve.hpp:1534, 1545`
 
-`kCertEps` is applied in the PERMISSIVE direction (`t_hi/a <= ub + kCertEps`),
-so a bound implied only up to 1e-6 counts as dominated. The dual-shift
-certificate needs the witness row TIGHT when `mu_ub_j > 0`; with that slack the
-multiplier is discarded without a replacement. Contrast `kForcedEps` (line
-1353), where exactly this tolerance direction was deliberately tightened.
-Fix: move the margin to the conservative side.
+Confirmed, and the only entry in this section that was reachable. The C1.d
+dual-shift certificate needs the witness row TIGHT whenever the bound
+multiplier is positive, and it is tight only because
+`y_j <= t(x)/a <= t_hi/a <= ub_j` collapses to equality. The permissive
+`t_hi/a <= ub + kCertEps` breaks that chain: the witness row may carry a slack
+of up to `a * kCertEps`, complementarity then forces its lambda to 0, and the
+multiplier `apply_dominated` pins to 0 has nothing to absorb it.
 
-### 1.9 OPEN · MEDIUM · elastic 0-pin fires on merely-small duals
+```cpp
+if (t_hi / a <= ub + kCertEps)     { ... }   // was  (permissive, 1e-6)
+if (t_hi / a >= lb - kCertEps)     { ... }   // was
+if (t_hi <= a * ub + kForcedEps)   { ... }   // now  (dust only, 1e-9)
+if (t_hi <= a * lb + kForcedEps)   { ... }   // now  (a < 0, same form)
+```
+
+Three changes, each load-bearing: the margin moves to the conservative side,
+its size drops from the LP feasibility tolerance to the same "floating-point
+dust only" constant `kForcedEps` that the forced-row flip already uses for an
+identical exactness requirement, and the comparison moves to ROW space so the
+admitted witness slack does not grow with `a`.
+
+MEASURED before the fix, over the 434 curated instances at `-t 20` (`[LLP18]`
+instrument recording `found`, how many hits needed the epsilon, and the largest
+gap):
+
+| quantity | value |
+|---|---|
+| instances reaching the test | 282 |
+| ub-side certificates found | 2 344 |
+| ub-side certificates the epsilon was DECISIVE for | **4** (momentum1_0_100, momentum1_50_50) |
+| largest decisive gap | 9.2e-7 |
+| lb-side certificates the epsilon was decisive for | **0** |
+| `t_hi/a - bound` everywhere else | **exactly 0.0** |
+
+So the loose test was admitting 4 uncertified pins, and the tightened test
+keeps every other reduction because they are all exactly tight.
+
+After the fix, on the two affected instances: `Dominated bnds` ub side
+181 -> 177 (exactly the 4), `Pairs removed` 6158 -> 6154 / 3835 -> 3831,
+objective 531439.997885 unchanged, 1 node unchanged. The 4 pins were not
+changing the answer on this set -- the invalid certificate is removed, not a
+demonstrated wrong optimum. ctest 207/207, all 8 reference node counts and
+objectives unchanged.
+
+### 1.9 FIXED 2026-09-09 · MEDIUM · elastic 0-pin fires on merely-small duals
 `highs/bilevel/core/ll_presolve.hpp:1672-1677`
 
-Fires on `hi[r] <= kPosTol` (1e-7) and then commits `dead_row_[r] = 1`, i.e.
-lambda ub := 0 plus pair removal. `hi[r] ∈ (0, 1e-7]` means lambda is small,
-not zero; forcing it perturbs stationarity by up to `1e-7 * max|D_ij|`, which
-no feasibility tolerance bounds on badly scaled rows.
+```cpp
+else if (!ll_rows_[r].eq && hi[r] <= kPosTol)   // was (1e-7)
+else if (!ll_rows_[r].eq && hi[r] <= 0.0)       // now
+```
 
-### 1.10 OPEN · MEDIUM · `lambda_fbbt_commit` can commit a negative ub
+With `lo[r] >= 0` seeded from the sign constraint, `hi[r] <= 0` pins lambda_r
+at 0 *as a consequence*; `hi[r]` in `(0, kPosTol]` only says it is small, and
+committing `dead_row_[r] = 1` (lambda ub := 0 plus pair removal) then perturbs
+stationarity by up to `hi[r] * max|D_ij|`, which no feasibility tolerance
+bounds on a badly scaled row. `kPosTol` stays correct for the *positive* pin
+above it, where it only decides whether a pinned value counts as nonzero.
+
+MEASURED before the fix, over the 434 curated instances at `-t 20` (`[LLP19]`
+instrument recording every 0-pin and its `hi[r]`):
+
+| quantity | value |
+|---|---|
+| elastic 0-pins fired | 3 021 (3 instances) |
+| pins with `hi[r] > 0` | **0** |
+
+Free tightening: the slack was never load-bearing. ctest 207/207, all 8
+reference node counts and objectives unchanged.
+
+### 1.10 FIXED 2026-09-09 · MEDIUM · `lambda_fbbt_commit` can commit a negative ub
 `highs/bilevel/core/ll_presolve.hpp:588-609`
 
-`safe_ub = hi[k] + kSafeMargin*(1+|hi[k]|)` with no clamp against `lo[k]` or 0.
-`fbbt_fixpoint` only reports infeasibility at `lo > hi + 1e-6`, so a derived
-`hi[k] = -1e-7` on a sign-constrained dual passes and writes a negative upper
-bound onto a `[0, inf)` column, making the KKT model infeasible for numerical
-reasons. Fix: `safe_ub = max(safe_ub, lo[k])`, and `>= 0` for sign-constrained
-blocks.
+```cpp
+const Real col_lb = hgs_lb(model, col);
+if (safe_ub < col_lb) safe_ub = col_lb;      // added
+```
 
-### 1.11 OPEN · MEDIUM (SUSPECTED) · duplicate `(row,col)` entries
+`fbbt_fixpoint` only reports infeasibility at `lo > hi + kCertEps`, so a
+derived `hi[k]` in `[-1e-6, 0)` on a sign-constrained dual passes as feasible
+and `safe_ub = hi[k] + kSafeMargin*(1+|hi[k]|)` writes a NEGATIVE upper bound
+onto a `[0, inf)` column. Clamping to the column's own lower bound reads that
+dust as what it is -- the dual pinned at its lb -- and is a no-op whenever the
+derived bound is genuinely above it.
+
+MEASURED before the fix, over the 434 curated instances at `-t 20` (`[LLP110]`
+instrument recording every commit candidate and `safe_ub - col_lb`):
+
+| quantity | value |
+|---|---|
+| instances reaching the commit | 434 |
+| commits with `safe_ub < col_lb` | **0** |
+| instances whose minimum `safe_ub - col_lb` is exactly `kSafeMargin` (1e-9) | **178** |
+
+Inert today, but this is not a guard on an unreachable path: the path executes
+on every run, and on 178 instances the commit lands exactly one FBBT ULP above
+the crossing. ctest 207/207, reference values unchanged.
+
+### 1.11 REFUTED 2026-09-09 · was MEDIUM (SUSPECTED) · duplicate `(row,col)` entries
 `highs/bilevel/core/ll_presolve.hpp:1178-1234`; `highs/bilevel/data/ll_row_view.hpp:58-69`
 
-`build_ll_row_view` copies raw triplets with no duplicate merge, and
-`fbbt_fixpoint`'s residual removes only ONE occurrence of a column. A duplicated
-entry therefore leaves the other inside the "residual of the other variables"
-and yields an invalid tightening, which then feeds the dead-row / bound-release
-/ lambda-pin certificates.
+The mechanism is real and worth recording: `fbbt_fixpoint`'s residual
+(`rlo = act_lo - clo`) removes only ONE occurrence of a column, so a duplicated
+entry leaves the other inside "the residual of the other variables" while the
+pivot divides by a single coefficient. With coefficients `+1` and `-2` on the
+same column that produces `hi[j] := 2*hi[j]`, an INVALID tightening whenever
+`hi[j] < 0`.
+
+The premise fails at the input: **the HiGHS MPS reader rejects duplicate
+`(row, col)` entries outright**, and `-i <path>` resolves only to `.mps`/`.mps.gz`
+(`highs/bilevel/data/file_handling.hpp:50`), so there is no other way in.
+Demonstrated by splitting one COLUMNS entry of T1-6-3 into two lines:
+
+```
+WARNING: Column "C0000000" has duplicate nonzero 3 in row "R0000000": ignored
+WARNING: COLUMNS section: ignored 0 undefined rows 0 duplicate cost values and 1 duplicate matrix values
+```
+
+and the model still loads with the same 345 nonzeros. Corroborated by direct
+measurement: an `[LLP111]` instrument sorting each `FbbtRow`'s index list found
+**0 duplicate entries in 868 row-set builds** (`ll_rows_` and `stat_rows_`) over
+the 434 curated instances -- including on the hand-duplicated MPS above, which
+is what proves the instrument would have seen one.
+
+Nothing implemented. A defensive merge in `build_ll_row_view` would be dead
+code guarding against an input the reader cannot produce.
 
 ### 1.12 MOOT 2026-09 · MEDIUM · mixing representative-valid and optimality-valid bounds
 was `highs/bilevel/core/kkt_reformulation.hpp:1707-1723`
@@ -159,14 +359,28 @@ composed across links with no joint-witness argument — the hazard
 `ll_presolve.hpp apply_dominated` stands down for. Fix: tag each
 `DualBoundProvider` with its validity class and refuse to mix.
 
-### 1.13 OPEN · MEDIUM · bound-source divergence between the two SD rows
+### 1.13 FIXED 2026-09-09 (latent) · MEDIUM · bound-source divergence between the two SD rows
 `highs/bilevel/core/kkt_reformulation.hpp:962 vs 1610`
 
-`add_exact_sd_row` builds bound-dual terms from `data_.primal_vars.lb/ub`;
-`build_sd_base_form` builds them from `hgs_lb/hgs_ub(model_, ...)`. They agree
-only because nothing currently writes a primal column bound on `model_` after
-`ModelBuilder::hpr`. Any future tightening makes the two strong-duality rows
-disagree on `lb^T mu_lb - ub^T mu_ub`.
+`add_exact_sd_row` now builds its bound-dual terms from
+`hgs_lb/hgs_ub(model_, ...)`, the same source `build_sd_base_form` already
+uses, instead of `data_.primal_vars.lb/ub`. `model_` is the authority because
+it is the system actually solved; a strong-duality row built from bounds the
+model no longer carries is not a valid inequality.
+
+MEASURED before the fix, over the 434 curated instances at `-t 20` (`[P113]`
+instrument comparing the two sources entry by entry at both build sites):
+
+| quantity | value |
+|---|---|
+| builds reaching the comparison | 282 |
+| entries compared | every `ll_var_with_lb`/`ll_var_with_ub` at both sites |
+| divergences | **0** |
+
+So the fix is behaviourally inert TODAY -- which is precisely what the entry
+predicted ("they agree only because nothing currently writes a primal column
+bound on `model_` after `ModelBuilder::hpr`"). It removes the latent split
+rather than a live bug. ctest 207/207, reference values unchanged.
 
 ---
 
