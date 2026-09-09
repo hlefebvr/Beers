@@ -835,6 +835,12 @@ HighsComplementarityCuts::cutBreakdown() const {
 // violated at the current point, and re-emitted only when a bound
 // improved by >1% since the pair's last emission.
 void HighsComplementarityCuts::emitBoundProductCuts(SepCtx& ctx) {
+  // Root BPC is measurably causally inert: rootnobpc-300 vs rootcuts-300
+  // put a bound-product line in 115 of 434 logs (~16k cuts) with sgeo
+  // 0.9991, zero status changes -- pure work for no effect.  Skipped at
+  // the root since 2026-09-09 (the -C root default flip was certified with
+  // HIGHS_COMPL_BPC=0); node-level BPC behavior is unchanged.
+  if (ctx.atRoot) return;
   const HighsMipSolver& mip = ctx.mip;
   HighsCutPool& cutpool = ctx.cutpool;
   const HighsDomain& gdom = ctx.gdom;
@@ -1894,9 +1900,13 @@ void HighsComplementarityCuts::separateLpSolution(
   // value would convert to SIZE_MAX and throw std::length_error.  0 is a
   // legitimate setting -- "separate no root cuts".  Non-numeric input reads
   // as 0 via atoi, i.e. it disables root cuts rather than being rejected.
+  // Default 30 since 2026-09-09 (was 100, the historical hard-coded value):
+  // the cap-30 arm matched cap-100 on solved and cut the per-round volume
+  // cost (rootcap30-300 vs rootcuts-300), and 30 is the value the -C root
+  // DEFAULT was certified with (boundstall2-rootcap30-300).
   static const HighsInt env_root_limit = [] {
     const char* p = std::getenv("HBS_CUT_ROOT_LIMIT");
-    return p ? std::max(HighsInt{0}, (HighsInt)std::atoi(p)) : (HighsInt)100;
+    return p ? std::max(HighsInt{0}, (HighsInt)std::atoi(p)) : (HighsInt)30;
   }();
   const HighsInt effective_limit =
       (atRoot && mip.options_mip_->mip_complementarity_root_cuts)

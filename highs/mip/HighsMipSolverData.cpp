@@ -5216,6 +5216,7 @@ restart:
   curdirection.resize(mipsolver.numCol());
 
   HighsInt stall = 0;
+  HighsInt bound_stall = 0;  // consecutive rounds with an unmoved LP objective
   double smoothprogress = 0.0;
   HighsInt nseparounds = 0;
   HighsSeparation sepa(worker);
@@ -5376,9 +5377,57 @@ restart:
       smoothprogress = nextprogress;
     }
 
+    // Bound-based tailing-off exit for the COMPLEMENTARITY root-cut
+    // configuration (HBS_SEP_BOUND_STALL_K, default 5; 0 disables): k
+    // consecutive rounds without LP OBJECTIVE improvement end root
+    // separation, regardless of whether separators still produce cuts.
+    // The stock stall test above requires the smoothed DIRECTION progress
+    // to stagnate as well, and a loop whose cuts keep displacing the
+    // vertex without lifting the bound resets it every round -- on
+    // xuLarge under -C root that ran 34-60 rounds with the bound frozen
+    // bit-for-bit from round 1 (76s over 23 instances for zero tree
+    // change).  Objective-stagnation ALONE being sufficient is standard
+    // practice (SCIP separating/maxstallroundsroot, default 1; the classic
+    // Padberg-Rinaldi tailing-off rule); k = 5 is deliberately more
+    // patient than SCIP because ncuts here also counts propagation bound
+    // changes and the SD-template rounds deliver their content late on
+    // some families.
+    //
+    // SCOPE: armed only under mip_complementarity_root_cuts (-C root /
+    // both) -- the configuration the win was measured in.  Everything
+    // else (the native separators on integer-carrying models, the
+    // SD-template fallback rounds) keeps the stock exit criteria
+    // unchanged.  Measured on the curated 434 at defaults no instance
+    // even reaches 6 rounds, so this gate changes nothing there today;
+    // it guarantees the default path stays stock-identical by
+    // construction rather than empirically.
+    static const HighsInt bound_stall_k = [] {
+      const char* p = std::getenv("HBS_SEP_BOUND_STALL_K");
+      return p ? (HighsInt)std::atoi(p) : (HighsInt)5;
+    }();
+    // A clamped or quasi-infinite LP objective carries no improvement
+    // signal: on biella1_0_100 the root objective sits pinned at 1e+10 for
+    // the whole separation phase while the loop's real payoff (propagation
+    // and conflict content that close the root at ONE node) never touches
+    // it -- counting those rounds as stalled turned an 8.5s solve into a
+    // timeout.  Leave the counter untouched there: neither progress nor
+    // stagnation is observable.
+    const double bound_improve_tol =
+        1e-6 * std::max(1.0, std::fabs(getLp().getObjective()));
+    if (std::fabs(getLp().getObjective()) >= 1e9 ||
+        std::fabs(rootlpsolobj) >= 1e9)
+      ;  // no signal
+    else if (getLp().getObjective() > rootlpsolobj + bound_improve_tol)
+      bound_stall = 0;
+    else
+      ++bound_stall;
+
     rootlpsolobj = getLp().getObjective();
     getLp().setIterationLimit(std::max(10000, int(10 * avgrootlpiters)));
     if (ncuts == 0) break;
+    if (mipsolver.options_mip_->mip_complementarity_root_cuts &&
+        bound_stall_k > 0 && bound_stall >= bound_stall_k)
+      break;
 
     // Possibly query existence of an external solution
     if (!mipsolver.submip)
