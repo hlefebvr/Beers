@@ -56,6 +56,13 @@ namespace highs::bilevel
       Options& complementarity_node_cuts(bool v)  { complementarity_node_cuts_ = v;   return *this; }
       Options& padm_mode(int v)                   { padm_mode_ = v;                   return *this; }
       Options& padm_penalty(Real v)               { padm_penalty_ = v;                return *this; }
+      /// Seconds for the PADM run.  0 is the SENTINEL "10% of the B&B limit"
+      /// (see KktHeuristics::padm_compute_root's time_cap), not "no time" --
+      /// pass a positive value to pin the cap.  Sub-second values are honest
+      /// here: the PADM-side setter this feeds takes Real, so 0.5 means half
+      /// a second rather than truncating to the sentinel.
+      Options& padm_time_limit(Real v)            { padm_time_limit_ = v;             return *this; }
+      Options& padm_max_iteration(Count v)        { padm_max_iteration_ = v;          return *this; }
       Options& padm_ipm_init(bool v)              { padm_ipm_init_ = v;               return *this; }
       Options& padm_seed_primal(bool v)           { padm_seed_primal_ = v;            return *this; }
       Options& padm_node_freq(int v)              { padm_node_freq_ = v;              return *this; }

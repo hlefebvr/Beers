@@ -2169,17 +2169,30 @@ namespace highs::bilevel
                        r_.greedy_->best_primal().end());
         RealVector duals(r_.greedy_->best_duals().begin(),
                           r_.greedy_->best_duals().end());
-        RealVector duals_neg(duals);
-        for (Real& d : duals_neg) d = -d;
-        const RealVector& d =
-          std::fabs(strong_duality_residual(xy, duals)) <=
-          std::fabs(strong_duality_residual(xy, duals_neg))
-            ? duals : duals_neg;
-
+        // NO SIGN GUESS.  This used to negate the whole dual vector and keep
+        // whichever sign gave the smaller |strong-duality residual|.  That is
+        // self-defeating three times over:
+        //
+        //  - it can only fire when the duals are NOT SD-consistent, i.e. on
+        //    exactly the candidate the repair LP exists to rescue;
+        //  - BilevelGreedy::extract_duals builds lambda >= 0 by construction
+        //    (bound duals through max(0, +-rc), row duals as -y_H for the
+        //    <=-normalised follower rows), so negating a vector with any
+        //    strictly positive entry produces one that violates the KKT
+        //    model's lambda >= 0 columns and is rejected at the
+        //    user-solution gate;
+        //  - the negation also undoes the C1.d aggregation extract_duals
+        //    deliberately applied.
+        //
+        // Measured over 62 curated instances at TL 60 (50 greedy candidates):
+        // the flip fired 0 times, and every one of the 50 dual vectors had a
+        // strictly positive entry -- so the flipped vector would have been
+        // inadmissible in all 50.  The guess was dead code carrying a live
+        // hazard.  (backlog 4.3)
         c.found = true;
         c.obj   = obj;
         c.xy    = std::move(xy);
-        c.duals = (&d == &duals) ? std::move(duals) : std::move(duals_neg);
+        c.duals = std::move(duals);
         return c;
       }
 
@@ -2304,36 +2317,6 @@ namespace highs::bilevel
           });
       }
 
-      // Strong-duality residual of a (primal xy, LL-dual duals) pair:
-      // b^T lambda - lb^T lambda_lb + ub^T lambda_ub - (Cx)^T lambda - d_l^T y.
-      // Zero at an exact bilevel point; also used to resolve the sign
-      // convention of externally computed duals (e.g. the greedy heuristic).
-      Real
-      strong_duality_residual(const RealVector& xy,
-                                const RealVector& duals) const
-      {
-        Real sd_error = Real(0);
-        for (Count p = 0; p < r_.data_.b.num_nonzeros(); ++p)
-          {
-            const Index pos =
-              r_.data_.b.index(p) - r_.data_.ul_num_primal_constraints;
-            sd_error += r_.data_.b.value(p) * duals[pos];
-          }
-        for (Index p = 0; p < r_.data_.ll_num_var_with_lb; ++p)
-          sd_error -= ::highs::bilevel::util::hgs_lb(r_.model_, r_.data_.ll_var_with_lb_idxs[p])
-            * duals[r_.data_.ll_num_primal_constraints + p];
-        for (Index p = 0; p < r_.data_.ll_num_var_with_ub; ++p)
-          sd_error += ::highs::bilevel::util::hgs_ub(r_.model_, r_.data_.ll_var_with_ub_idxs[p])
-            * duals[r_.data_.ll_num_primal_constraints
-                    + r_.data_.ll_num_var_with_lb + p];
-        for (Count p = 0; p < r_.data_.C.num_nonzeros(); ++p)
-          sd_error -= r_.data_.C.value(p)
-            * duals[r_.data_.C.row(p) - r_.data_.ul_num_primal_constraints]
-            * xy[r_.data_.C.col(p)];
-        for (Count p = 0; p < r_.data_.dl.num_nonzeros(); ++p)
-          sd_error -= r_.data_.dl.value(p) * xy[r_.data_.dl.index(p)];
-        return sd_error;
-      }
 
       // Shared injection tail: integrality gate, assembly, and the
       // user-solution handoff. Returns true when HiGHS ACCEPTED the

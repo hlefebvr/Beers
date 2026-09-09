@@ -103,6 +103,12 @@ namespace highs::bilevel
 
       /** @name  Setter methods. */
       //@{
+      /// NOTE, deliberately kept: this also assigns
+      /// `min_unimproved_obj_iteration_`, which is what `reset_impl()` does
+      /// too.  Decoupling it would leave that option at the reset default
+      /// (10000) while `max_iteration` is 200, making the stability-based
+      /// stop STRICTLY MORE unreachable than the coupling makes it, and no
+      /// caller sets it independently.  See backlog 3.7 (PARKED).
       Options& max_iteration(IntValue max_iter)
       { max_iteration_ = max_iter;
 	min_unimproved_obj_iteration_ = max_iter; return *this; }
@@ -116,8 +122,20 @@ namespace highs::bilevel
       /// this many ticks are spent.  See probe_tick_limit().
       Options& probe_tick_limit(double v)
       { probe_tick_limit_ = v; return *this; }
+      /// Seconds.  TWO overloads on purpose: `std::chrono::seconds` has an
+      /// INTEGRAL representation, so the IntValue form silently truncated
+      /// every sub-second cap to 0 -- and 0 makes `remaining_time()` return 0,
+      /// which makes every sub-solve return TIME_LIMIT at once (solve_1st /
+      /// solve_2nd both short-circuit on `time_limit <= kMinSolveSecs`).
+      /// Callers were only avoiding that through `std::max(Real(1), ...)`
+      /// guards at the call sites.  The Real overload stores the duration at
+      /// full precision, so `time_limit(Real(0.5))` means half a second.
+      /// Existing `time_limit(IntValue(n))` call sites keep the integral
+      /// overload by exact match and are unchanged.
       Options& time_limit(const IntValue& time_limit)
       { time_limit_ = std::chrono::seconds(time_limit); return *this; }
+      Options& time_limit(const Real& seconds)
+      { time_limit_ = TimeDuration(seconds); return *this; }
 
       Options& initial_penalty_param(const Real& initial_penalty_param)
       { penalty_param_ = initial_penalty_param; return *this; }

@@ -101,6 +101,15 @@ namespace highs::bilevel
           // at zero ticks, so the later delta measures exactly this run.  When
           // polish_ DOES persist from an earlier run() its accumulated ticks
           // are captured here, which is what makes the delta per-run.
+          //
+          // Before any of that: a fire whose restore_bounds() failed left the
+          // model pinned on a stale sigma, so rebuild rather than polish
+          // against it.  (backlog 4.5)
+          if (polish_stale_)
+            {
+              polish_.reset();
+              polish_stale_ = false;
+            }
           polish_ticks0_ = polish_ ? polish_->cumulativeSyntheticTick() : 0.0;
           if (!polish_)
             build_polish();
@@ -131,7 +140,10 @@ namespace highs::bilevel
           // scales) and over-forces rows active.
           decode(point, Mode::kPrimalTrust);
           bool found = polish_solve(remaining(t0, time_cap), /*record=*/true);
-          restore_bounds();
+          // a failed restore invalidates every LATER attempt in this fire:
+          // attempt 2/3 would decode on top of attempt 1's leftover fixings
+          if (!restore_bounds())
+            return found;
           if (found || tries < 2)
             return found;
 
@@ -143,14 +155,16 @@ namespace highs::bilevel
           decode(point, Mode::kClearOnly);
           const bool partial =
             polish_solve(remaining(t0, time_cap), /*record=*/false);
-          restore_bounds();
+          if (!restore_bounds())
+            return found;
           if (partial)
             {
               const std::vector<Real> refined =
                 polish_->getSolution().col_value;
               decode(refined, Mode::kPrimalTrust);
               found = polish_solve(remaining(t0, time_cap), /*record=*/true);
-              restore_bounds();
+              if (!restore_bounds())
+                return found;
               if (found || tries < 3)
                 return found;
             }
@@ -273,13 +287,31 @@ namespace highs::bilevel
             col_orig_.push_back({c.idx, c.lo, c.hi});
         }
 
-        void
+        // restore_bounds() is the ONLY thing keeping the shared polish_ model
+        // re-runnable across fires: every decode() fixes pair columns/rows and
+        // this puts them back.  A silently failed restore leaves polish_
+        // pinned on a stale sigma for every LATER fire, which is not a wrong
+        // answer (the certifier still gates each candidate) but is a silent,
+        // permanent loss of the heuristic.  Report failure instead, and let
+        // run() mark the model for a rebuild.  Nothing is reset here: polish_
+        // is still in use by the caller at every call site.
+        bool
         restore_bounds()
         {
+          bool ok = true;
           for (const auto& c : col_orig_)
-            polish_->changeColBounds(c.idx, c.lo, c.hi);
+            ok = (polish_->changeColBounds(c.idx, c.lo, c.hi)
+                    == HighsStatus::kOk) && ok;
           for (const auto& r : row_orig_)
-            polish_->changeRowBounds(r.idx, r.lo, r.hi);
+            ok = (polish_->changeRowBounds(r.idx, r.lo, r.hi)
+                    == HighsStatus::kOk) && ok;
+          if (!ok)
+            {
+              polish_stale_ = true;
+              std::cerr << "[round] restoring the polish model's bounds "
+                           "failed; it will be rebuilt before the next fire\n";
+            }
+          return ok;
         }
 
         // Side-assignment decode modes.
@@ -467,7 +499,18 @@ namespace highs::bilevel
         bool
         polish_solve(Real time_cap, bool record)
         {
-          polish_->setOptionValue("time_limit", double(time_cap));
+          // a rejected time limit leaves the PREVIOUS one in force, which on a
+          // shared, long-lived polish_ means the LP can run to someone else's
+          // (larger) budget.  remaining() floors at 0.05s so this is not
+          // reachable today; decline to solve rather than overrun if it ever
+          // becomes so.
+          if (polish_->setOptionValue("time_limit", double(time_cap))
+                != HighsStatus::kOk)
+            {
+              std::cerr << "[round] polish time limit " << double(time_cap)
+                        << " rejected; skipping this polish solve\n";
+              return false;
+            }
           try
             {
               ::highs::bilevel::util::hgs_optimize(*polish_);
@@ -508,6 +551,9 @@ namespace highs::bilevel
         std::unique_ptr<Highs> polish_;
         Index num_cols_ = 0;
         std::vector<IntCol> int_cols_;
+        /// set by a failed restore_bounds(); run() rebuilds polish_ on the
+        /// next fire rather than polishing against stale fixings
+        bool polish_stale_ = false;
         std::vector<ColBounds> col_orig_;
         std::vector<RowBounds> row_orig_;
         std::vector<Real> best_full_;

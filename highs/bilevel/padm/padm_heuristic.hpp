@@ -120,6 +120,7 @@ namespace highs::bilevel
 	iterates_dist_valid_      = false;
 	status_code_              = StatusCode::INPROGRESS;
 	infeasible_from_1st_      = false;
+	last_solve_uncertified_   = false;
 	is_partial_minimum_       = false;
 	is_bilevel_feasible_      = false;
 	objective_cut_enabled_    = false;
@@ -327,7 +328,14 @@ namespace highs::bilevel
 		|| status_code_ == StatusCode::INFEASIBLE_OR_UNBOUNDED
 		|| status_code_ == StatusCode::MAX_ITER_REACHED
 		|| status_code_ == StatusCode::MAX_PENALTY_PARAM_REACHED
-		|| status_code_ == StatusCode::TIME_LIMIT_REACHED))
+		|| status_code_ == StatusCode::TIME_LIMIT_REACHED
+		// NUMERIC belongs here for the same reason as the rest: an
+		// incumbent recorded by an EARLIER, clean iterate does not
+		// stop being an incumbent because a later solve went numeric.
+		// Without it the tail is skipped and ul_objective_value_ is
+		// never restored to best_upper_bound_, so the run reports the
+		// failed iterate's objective. (backlog 3.6)
+		|| status_code_ == StatusCode::NUMERIC))
 	  {
 	    // eps-optimality certificate: an infeasible 1ST model proves that no
 	    // point of its feasible set attains the cut rhs, so the rhs is a
@@ -533,6 +541,7 @@ namespace highs::bilevel
 	switch(exit_code)
 	  {
 	  case MIPSolverExitCode::OPTIMAL:
+	    last_solve_uncertified_ = false;
 	    return StatusCode::INPROGRESS;
 	  case MIPSolverExitCode::INFEASIBLE:
 	    return StatusCode::INFEASIBILITY_DETECTED;
@@ -548,6 +557,9 @@ namespace highs::bilevel
 	    return StatusCode::NUMERIC;
 	  case MIPSolverExitCode::SUBOPTIMAL: // suboptimal termination, this is not too much of a problem
 	    std::cout << "WARNING: 1st PADM only solved to suboptimality!" << std::endl;
+	    // HiGHS did not certify this point: eval_bilevel_feasible must
+	    // verify primal feasibility before believing the gap (3.4)
+	    last_solve_uncertified_ = true;
 	    return StatusCode::INPROGRESS;
 	  // Budget/limit stops: no certified optimum, nothing to iterate on,
 	  // but nothing wrong either.  TIME_LIMIT_REACHED is the loop's
@@ -596,6 +608,9 @@ namespace highs::bilevel
 	    return StatusCode::NUMERIC;
 	  case MIPSolverExitCode::SUBOPTIMAL: // suboptimal termination, this may be not to much of a problem
 	    std::cout << "WARNING: 2nd PADM only solved to suboptimality!" << std::endl;
+	    // the DUAL block is uncertified here; the gap is then untrustworthy
+	    // for the same reason, so re-check the primal side too (3.4)
+	    last_solve_uncertified_ = true;
 	    return StatusCode::INPROGRESS;
 	  case MIPSolverExitCode::LOADED:            // kNotset: never solved
 	  case MIPSolverExitCode::ITERATION_LIMIT:
@@ -675,6 +690,27 @@ namespace highs::bilevel
       eval_bilevel_feasible()
       {
 	is_bilevel_feasible_ = (std::fabs(rel_strong_duality_error_) <= strong_duality_error_tol_);
+	// The gap alone is a certificate only because model_1st_ is the
+	// high-point relaxation with every UL and LL primal row HARD: that is
+	// what makes each lambda_i * slack_i term non-negative, so a zero gap
+	// forces every term to zero rather than letting a positive and a
+	// negative one cancel.  A sub-solve that returned SUBOPTIMAL (HiGHS
+	// kUnknown) hands back a point HiGHS did not certify, which is exactly
+	// where that premise can fail -- so check it there instead of assuming
+	// it.  Only on the SUBOPTIMAL path: this costs a getInfo() read and
+	// must not become a per-iteration tax on the healthy loop.
+	// (backlog 3.4)
+	if (is_bilevel_feasible_ && last_solve_uncertified_
+	    && problem_.first_model_primal_infeasibility() > Real(1e-6))
+	  {
+	    if (!quiet_)
+	      std::cout << "WARNING: discarding an uncertified iterate whose "
+			   "strong-duality gap looks feasible but whose 1st "
+			   "model is primal infeasible by "
+			<< problem_.first_model_primal_infeasibility()
+			<< std::endl;
+	    is_bilevel_feasible_ = false;
+	  }
       }
 
       void
@@ -705,6 +741,24 @@ namespace highs::bilevel
       void
       compute_hpr_bound_(const Options& options)
       {
+	// The bound is only valid while the 1st model IS the high-point
+	// relaxation.  An upper-level objective cut (a persistent instance
+	// carrying a greedy-first cut, or a re-solve after an improvement
+	// round) and imposed integrality both RESTRICT its feasible set, so
+	// the optimum at penalty 0 moves UP and can exceed the bilevel value
+	// -- an invalid lower bound, and an invalid "HPR infeasible ->
+	// bilevel infeasible" verdict with it.  Every in-tree call site
+	// passes compute_hpr_bound(false), so this guard is what keeps the
+	// standalone path honest.
+	if (!problem_.first_model_is_plain_hpr())
+	  {
+	    if (!quiet_)
+	      std::cout << "HPR lower bound skipped: the 1st model is "
+			   "restricted (objective cut and/or imposed "
+			   "integrality), so its optimum is not a bound."
+			<< std::endl << std::endl;
+	    return;
+	  }
 	problem_.update_1st(Real(0));
 	TimePoint solver_time_start = std::chrono::steady_clock::now();
 	MIPSolverExitCode exit_code = problem_.solve_1st(remaining_time(options), probe_tick_clamp(options));
@@ -947,7 +1001,11 @@ namespace highs::bilevel
       Real        iterates_dist_;        //< Max-norm distance of two consecutive iterates
       bool        iterates_dist_valid_;  //< Whether the distance was measured this iteration
       StatusCode status_code_;            //< Solution status
-      bool        infeasible_from_1st_;   //< Infeasibility came from the 1st model
+      bool        infeasible_from_1st_;
+      /// Set when the LAST sub-solve returned SUBOPTIMAL (HiGHS kUnknown),
+      /// i.e. handed back a point it did not certify.  Cleared by the next
+      /// OPTIMAL 1st solve.  Read by eval_bilevel_feasible (backlog 3.4).
+      bool        last_solve_uncertified_ = false;   //< Infeasibility came from the 1st model
       Real	  partial_minimum_tol_;  //< Tolerance for partial minimum indication
       Real	  strong_duality_error_tol_; //< Tolerance for the strong duality error
       Real	  rel_objective_tolerance_; //< Tolerance for the upper level objective

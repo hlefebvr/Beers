@@ -552,43 +552,130 @@ SIGKILLed; neos-3754480-nidda_0_100 throwing out of the node heuristic).
 The one genuinely wrong part of this entry was `system_clock`, and that is
 fixed under 3.9. Nothing else implemented.
 
-### 3.4 OPEN · MEDIUM · SUBOPTIMAL iterates accepted as feasible
-`highs/bilevel/padm/padm_heuristic.hpp:542-545, 577-580, 655`
+### 3.4 PARTLY REFUTED, remainder FIXED 2026-09-09 · MEDIUM · SUBOPTIMAL iterates accepted as feasible
+`highs/bilevel/padm/padm_heuristic.hpp` — the two mappers,
+`eval_bilevel_feasible`; `highs/bilevel/padm/padm_reformulation.hpp` —
+`first_model_primal_infeasibility`
 
-`SUBOPTIMAL` maps to `INPROGRESS` with a warning, so a point HiGHS did not
-certify is kept; `eval_bilevel_feasible` then judges from the strong-duality
-gap alone, whose `λ_i · slack_i` terms cancel when slacks are negative. In-tree
-this is caught by `trySolution`; standalone PADM reports it feasible.
+**The cancellation half is REFUTED.** `model_1st_` is built by
+`ModelBuilder::hpr` — the full high-point relaxation, with EVERY upper- and
+lower-level primal row hard. The penalty acts on the strong-duality gap in the
+objective, never on the rows. So every slack is ≥ −(LP primal feasibility
+tolerance) and every dual is ≥ 0 by its column bound, which makes each
+`λ_i · slack_i` term non-negative: a gap of zero forces every term to zero
+instead of letting a positive and a negative one cancel. There is no
+unbounded cancellation to exploit.
 
-### 3.5 OPEN · MEDIUM · `compute_hpr_bound_` can be an invalid bound
-`highs/bilevel/padm/padm_heuristic.hpp:684-713`
+**The SUBOPTIMAL half is real, and is exactly the case where that premise
+fails.** `SUBOPTIMAL` is HiGHS `kUnknown`: a point HiGHS did not certify, so
+its primal feasibility — the thing the refutation above rests on — is not
+guaranteed. Fixed by CHECKING the premise instead of assuming it: the mappers
+latch `last_solve_uncertified_` on SUBOPTIMAL (cleared by the next OPTIMAL 1st
+solve), and `eval_bilevel_feasible` rejects an otherwise-feasible verdict when
+that flag is set AND the 1st model's `max_primal_infeasibility` exceeds 1e-6.
+Gated on the flag so the healthy loop pays nothing (the check is one
+`getInfo()` read, on the SUBOPTIMAL path only).
 
-Solves `model_1st_` at penalty 0 and calls the result a valid HPR lower bound —
-but `model_1st_` may already carry an objective cut
-(`add_or_update_objective_cut`) and restricted integrality. Class default is
-`true`; only the four in-tree call sites passing `false` keep an invalid bound
-(and an invalid "infeasible" verdict) out of the log.
+MEASURED: INERT on the sample — no instance in the 62-instance run at TL 60
+printed either suboptimality warning, so the flag never latched. In-tree the
+exposure was already nil (`trySolution` is a hard gate); this closes the
+standalone path.
 
-### 3.6 OPEN · MEDIUM · NUMERIC guard uses the caller's tightened tolerance
-`highs/bilevel/padm/default_terminator.hpp:44-48`
+### 3.5 FIXED 2026-09-09 · MEDIUM · `compute_hpr_bound_` can be an invalid bound
+`highs/bilevel/padm/padm_heuristic.hpp` — `compute_hpr_bound_`;
+`highs/bilevel/padm/padm_reformulation.hpp` — `first_model_is_plain_hpr`
 
-Every in-tree caller tightens it to 1e-8, an order below HiGHS's own primal
-feasibility tolerance, so a −1e-7 relative gap from ordinary round-off aborts
-the run as NUMERIC — and NUMERIC skips the tail that would have restored
-`ul_objective_value_`.
+Solved `model_1st_` at penalty 0 and called the result a valid HPR lower bound
+— but `model_1st_` may already carry an objective cut
+(`add_or_update_objective_cut`, e.g. the greedy-first cut armed on the
+persistent instance) and imposed integrality (`impose_integrality`). Both
+RESTRICT its feasible set relative to the HPR, so the optimum moves UP and can
+exceed the bilevel value: an invalid lower bound, and an invalid
+"HPR infeasible ⇒ bilevel infeasible" verdict with it. Class default is `true`;
+only the in-tree call sites passing `false` were keeping it out of the log.
 
-### 3.7 OPEN · MEDIUM · `max_iteration` silently sets a second option
-`highs/bilevel/padm/options.hpp:106-108`
+`PadmReformulation::first_model_is_plain_hpr()` exposes the precondition
+(`!has_objective_cut_ && !mip_1st_`) and `compute_hpr_bound_` now skips —
+loudly — when it does not hold, rather than publishing a bound it cannot
+justify.
 
-`max_iteration(n)` also assigns `min_unimproved_obj_iteration_ = n`, which makes
-mode 2's stability-based stop reachable only in the final iteration.
+MEASURED: INERT in-tree by construction (every in-tree caller passes
+`compute_hpr_bound(false)`, so the function is not reached). ctest 207/207 and
+the eight reference instances identical. This closes the standalone path.
 
-### 3.8 OPEN · MEDIUM · sub-second budgets truncate to zero
-`highs/bilevel/padm/options.hpp:119-120`
+### 3.6 FIXED 2026-09-09 · MEDIUM · NUMERIC guard uses the caller's tightened tolerance
+`highs/bilevel/padm/default_terminator.hpp` — `terminate`;
+`highs/bilevel/padm/padm_heuristic.hpp` — the improvement-phase tail
 
-The only `time_limit` setter takes `IntValue`; a cap below 1s becomes 0 and
-`remaining_time` then returns 0, so every sub-solve returns TIME_LIMIT
-immediately. Callers only avoid it via `std::max(Real(1), ...)` guards.
+Three separate defects, all around the same status.
+
+1. **The guard reused the ACCEPTANCE tolerance as a NOISE threshold.** Every
+   in-tree caller sets `strong_duality_error_tol(1e-8)`, an order of magnitude
+   below HiGHS's own primal feasibility tolerance, so a −1e-7 relative gap from
+   ordinary round-off aborted the run as NUMERIC. The guard now takes
+   `max(strong_duality_error_tol(), 1e-6)`: a caller may still ask for
+   something LOOSER, never for something below the tolerance the sub-solves
+   themselves work to.
+2. **`StatusCode::NUMERIC` was not a terminal status.** It is not one of the
+   codes `terminate` stops on, so a numerically failed `solve_1st` left the ADM
+   loop RUNNING and `update_2nd()` built the next dual block on a solution
+   HiGHS had disowned. Added to the terminal list. (This became reachable from
+   BOTH blocks once the mappers were made total — see 3.1 — which is the
+   interaction that entry warned about.)
+3. **NUMERIC skipped the improvement-phase tail** that restores
+   `ul_objective_value_` from `best_upper_bound_`, so a run with a perfectly
+   good incumbent from an EARLIER clean iterate reported the failed iterate's
+   objective. NUMERIC added to that list too: an incumbent does not stop being
+   an incumbent because a LATER solve went numeric.
+
+MEASURED: INERT on the sample. ctest 207/207, eight reference instances
+identical in nodes and objective, 62-instance sample at TL 60 unchanged in
+node count, objective and status on every instance.
+
+### 3.7 PARKED 2026-09-09 (documented, not changed) · MEDIUM · `max_iteration` silently sets a second option
+`highs/bilevel/padm/options.hpp` — `max_iteration`
+
+The side effect is real: `max_iteration(n)` also assigns
+`min_unimproved_obj_iteration_ = n`. But "fixing" it makes the option DEADER,
+not livelier, so it stays — with a comment on the setter, so it is no longer
+silent.
+
+`reset_impl()` already sets `min_unimproved_obj_iteration_ = max_iteration_`,
+and no caller anywhere in the tree sets it independently. So the stability stop
+is today reachable at exactly one point: the iteration where
+`unimproved_obj_iteration_` reaches `max_iteration` — one step before
+`MAX_ITER_REACHED` would have fired anyway. Decouple the setter and the field
+keeps the reset default of 10000 while `max_iteration` is 200, so the stop
+becomes reachable at NO iteration. Giving it a meaningful standalone default
+(3? 5?) is a heuristic tuning change with no evidence behind it and every
+chance of a regression, and the default PADM mode (3, objective-cut
+improvement) routes both branches into `begin_improvement_round()` anyway, so
+the difference is nil outside `-P stationary`.
+
+Not implemented; the setter now documents what it does and why.
+
+### 3.8 FIXED 2026-09-09 · MEDIUM · sub-second budgets truncate to zero
+`highs/bilevel/padm/options.hpp` — `time_limit`
+
+`std::chrono::seconds` has an integral representation, so the single
+`IntValue` setter turned every sub-second cap into 0 — and 0 makes
+`remaining_time()` return 0, which makes `solve_1st`/`solve_2nd` short-circuit
+to TIME_LIMIT on their `time_limit <= kMinSolveSecs` pre-check. Callers were
+only avoiding it through `std::max(Real(1), ...)` guards at the call sites.
+
+A `Real` overload now stores the duration at full precision, so
+`time_limit(Real(0.5))` means half a second. The existing
+`time_limit(IntValue(n))` call sites bind the integral overload by exact match
+and are unchanged.
+
+NOTE for anyone chasing a sub-second PADM cap end to end: this fixes the
+SETTER, not the whole path. `KktHeuristics::padm_compute_root` still floors its
+own `time_cap` at `std::max(Real(1), ...)`, deliberately — that guard exists
+because HiGHS aborts the simplex at iteration 0 for a ~0 limit
+(`kNotset` → `kError` → throw; see `docs/determinism.md`). It was NOT removed.
+
+MEASURED: INERT — no existing call site passes a sub-second value. ctest
+207/207, reference set identical.
 
 ### 3.9 FIXED 2026-09-09 · MEDIUM · `system_clock` is not monotonic
 `highs/bilevel/core/time_traits.hpp`, `highs/bilevel/core/solver.hpp`,
@@ -610,10 +697,19 @@ any calendar formatting — there is none.
 MEASURED: INERT, as expected on a machine whose clock does not step. ctest
 207/207, all eight reference instances identical in nodes and objective.
 
-### 3.10 OPEN · LOW · `padm_time_limit_` / `padm_max_iteration_` have no setter
-`highs/bilevel/core/options.hpp:76-77, 104-105` — read and printed, permanently
-0.0 and 200. Lost in a rebase (both setters still exist on the
-`basis-invariance-closing` worktree).
+### 3.10 FIXED 2026-09-09 · LOW · `padm_time_limit_` / `padm_max_iteration_` have no setter
+`highs/bilevel/core/options.hpp` — read and printed, permanently 0.0 and 200,
+the only two PADM fields in `Options` without a setter while the six siblings
+all had one. Lost in a rebase. Both restored (`padm_time_limit(Real)`,
+`padm_max_iteration(Count)`).
+
+Done together with 3.8, which is what makes them honest: without the `Real`
+`time_limit` overload, `padm_time_limit(0.5)` would have been truncated
+downstream. The `padm_time_limit_ == 0.0` SENTINEL ("10% of the B&B limit")
+is documented on the setter so a caller does not read it as "no time".
+
+MEASURED: INERT — no caller uses either setter yet; they exist for
+parameterising PADM from an option set or through the HiGHS solver.
 
 ---
 
@@ -670,38 +766,106 @@ MEASURED EFFECT: none on the healthy path — ctest 207/207 and all eight
 reference instances byte-identical in nodes and objective. This is a
 robustness fix; it is inert unless a heuristic actually throws.
 
-### 4.2 OPEN · MEDIUM · greedy packages primal and dual from different vertices
-`highs/bilevel/core/bilevel_greedy.hpp:795-797, 239-257`
+### 4.2 FIXED 2026-09-09 · MEDIUM · greedy packages primal and dual from different vertices
+`highs/bilevel/core/bilevel_greedy.hpp` — `run`, `extract_duals`
 
 `extract_duals` re-solves the follower LP at `best_leader` and reads duals from
-THAT solve, while `best_primal_` came from an earlier one. On a degenerate
-follower the warm re-solve can land on a different optimal vertex, so
-complementarity fails and the candidate is rejected for no reason.
+THAT solve, while `best_primal_`'s follower block came from an earlier one. On
+a degenerate follower the warm re-solve can land on a different optimal vertex,
+so complementarity fails and the candidate is rejected for no reason.
 
-### 4.3 OPEN · MEDIUM · greedy dual sign-guess is self-defeating
-`highs/bilevel/core/kkt_heuristics.hpp:1886-1896`
+`extract_duals` now hands the CERTIFYING solve's own follower vector and
+upper-level objective back through out-parameters; `run` ships those instead of
+`best_foll` / `best_F`, so primal, dual and objective all come from ONE vertex.
+The improvement test is re-applied to the point actually being shipped rather
+than to the one that was measured — a different vertex can carry a different
+upper-level objective, and the earlier test judged the other one.
 
-Negates the whole dual vector and keeps whichever sign gives the smaller
-strong-duality residual. The flip fires exactly when the duals are NOT
-SD-consistent — the candidate the repair LP exists to rescue — and the flipped
-vector violates `λ >= 0`, guaranteeing rejection. It also undoes the C1.d
-aggregation `extract_duals` deliberately applied.
+MEASURED: INERT. An instrument comparing the two follower vectors (removed
+before commit) fired on all 50 greedy candidates produced across 62 curated
+instances at TL 60: `moved=0` every time — the warm re-solve landed on the
+SAME vertex in every case — and the improvement test still held in all 50. The
+degeneracy the entry describes is real in principle and did not occur once
+here. Reference set and 62-instance sample unchanged.
 
-### 4.4 OPEN · MEDIUM · FJ ignores the seed it is given
-`highs/bilevel/core/bilevel_fj.hpp:832`
+### 4.3 FIXED 2026-09-09 · MEDIUM · greedy dual sign-guess is self-defeating
+`highs/bilevel/core/kkt_heuristics.hpp` — `greedy_candidate`
 
-`run` starts from `best_full_` (a member persisting across calls) whenever
-non-empty, so from the second call on the passed `seed` only primes `sigmas_`.
-The node burst never starts from the published node LP point it is documented
-to seed from, and the dedup key is a point the walk ignores.
+Negated the whole dual vector and kept whichever sign gave the smaller
+strong-duality residual. Self-defeating three times over: it can only fire when
+the duals are NOT SD-consistent (exactly the candidate the repair LP exists to
+rescue); `extract_duals` builds `λ >= 0` BY CONSTRUCTION (bound duals through
+`max(0, ±rc)`, row duals as `−y_H` for the `<=`-normalised follower rows), so
+negating a vector with any strictly positive entry produces one that violates
+the KKT model's `λ >= 0` columns and is rejected at the user-solution gate; and
+the negation undoes the C1.d aggregation `extract_duals` deliberately applied.
 
-### 4.5 OPEN · MEDIUM · rounding discards every status
-`highs/bilevel/core/bilevel_rounding.hpp:280-282, 349-356, 422-433, 453, 470`
+Deleted. The now-unused private helper `strong_duality_residual` went with it —
+resolving this sign convention was its only remaining caller.
 
-Every `changeColBounds`/`changeRowBounds`/`setOptionValue` return is dropped.
+MEASURED: the guess was DEAD CODE carrying a live hazard. Across 62 curated
+instances at TL 60, over all 50 greedy candidates: the flip fired 0 times, and
+every one of the 50 dual vectors had a strictly positive entry — so had it
+fired, the flipped vector would have been inadmissible in all 50. Removing it
+is therefore behaviourally inert and closes the hazard. Reference set and
+62-instance sample unchanged.
+
+### 4.4 FIXED 2026-09-09 · MEDIUM · FJ ignores the seed it is given
+`highs/bilevel/core/bilevel_fj.hpp` — `run`
+
+`run` started every walk from `best_full_` — a MEMBER persisting across calls —
+whenever non-empty, so from the second call on the passed `seed` only primed
+`sigmas_`. The node burst never started from the published node LP point it is
+documented to seed from, and the dedup key it inserted named a point the walk
+never visited.
+
+The FIRST walk of each run now starts at `seed` when the caller supplied one.
+Later restarts WITHIN the same run still resume from the run's best: that is
+where the armed cutoff has traction, and it is the behaviour the restart loop
+was written for.
+
+REACH: this only affects `-j >= 2` or `HBS_FJ=1`. FJ is OFF in the default
+single-threaded configuration — every log in the 62-instance sample carries
+`[fj] node bursts off by default (HBS_FJ=1 enables them; root FJ is separately
+disabled at -j 1 regardless)` — so the default-path measurements cannot see
+this change at all, and neither can the reference set.
+
+MEASURED: INERT everywhere I could reach it. A/B on `2AP05-13`,
+`general20-30-20-20-20-8`, `general30-30-30-20-20-9`, `lseu-0.900000` at
+`-j 4 HBS_FJ=1 -t 300` (with the hunk stashed and rebuilt for the B arm) gave
+identical node counts and objectives on all four: 354 / 4177 / 516 / 675679.
+The reason is mechanical — on every FJ-enabled instance I tried (those four
+plus `interdiction45-3`, `mushroom-best_0_100`, `ex9_0_100`, `sing326_50_50`
+under `HBS_FJ_DEBUG=1`) `run()` is invoked exactly ONCE per solve, so
+`best_full_` is empty at entry and the two branches coincide. The defect needs
+a SECOND call — a node-burst cadence firing after an earlier FJ run certified
+a point — which none of these produced. The fix is correct against the
+documented contract; it has no measured effect.
+
+### 4.5 FIXED 2026-09-09 · MEDIUM · rounding discards every status
+`highs/bilevel/core/bilevel_rounding.hpp` — `restore_bounds`, `run`,
+`polish_solve`
+
+Every `changeColBounds`/`changeRowBounds`/`setOptionValue` return was dropped.
 `restore_bounds()` is the only thing keeping the shared `polish_` model
-re-runnable; a silently failed restore leaves it fixed on a stale sigma for
-every later fire.
+re-runnable across fires; a silently failed restore leaves it fixed on a stale
+sigma for every later fire — not a wrong answer (the certifier still gates each
+candidate) but a silent, permanent loss of the heuristic.
+
+`restore_bounds()` now returns whether every change took. On failure it sets
+`polish_stale_`, which makes the NEXT `run()` rebuild the model from scratch —
+deliberately not resetting `polish_` in place, because it is still in use by
+the caller at every call site. Within the failing fire, `run()` returns
+immediately rather than letting attempt 2/3 decode on top of attempt 1's
+leftover fixings. `polish_solve` declines to solve when the time limit is
+rejected, since a rejected `setOptionValue` leaves the PREVIOUS limit in force
+and a shared, long-lived `polish_` could then run to someone else's budget.
+
+MEASURED: INERT, and expected to be — none of these calls is reachable-failing
+today. `col_orig_`/`row_orig_` hold the model's ORIGINAL bounds so
+`lo <= hi` always and the indices are in range; `remaining()` floors at 0.05s
+so the time limit is never out of range. This is a fail-safe, not a bug fix
+with a reproducer. Reference set and 62-instance sample unchanged.
 
 ---
 
