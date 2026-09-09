@@ -6440,26 +6440,48 @@ void HighsMipSolverData::queryExternalSolution(
     callback->data_in.user_solution_certifier_data = this;
     user_solution_cert_.valid = false;
 
-    const double _cb_t0 = mipsolver.timer_.read();
-    bool interrupt = false;
-    if (use_hook)
-      callback->mip_heuristic_hook->runHeuristics(
-          call_point, callback->data_out, callback->data_in);
-    else
-      interrupt = callback->callbackAction(kCallbackMipUserSolution,
-                                           "MIP User solution");
-    const double _cb_dt = mipsolver.timer_.read() - _cb_t0;
-    callback->data_in.user_solution_certifier = nullptr;
-    callback->data_in.user_solution_certifier_data = nullptr;
-    user_solution_cb_time_ += _cb_dt;
+    // Take the certifier down again, and charge the elapsed time, even if the
+    // invocation leaves by exception.  The bilevel hook adapter catches its
+    // own heuristics, but callbackAction runs arbitrary EXTERNAL user code
+    // with no catch anywhere between here and the search.  A leaked certifier
+    // pointer would stay armed for every later callback of any type, and the
+    // uncharged time would silently un-account the heuristics in the solving
+    // report.  Scoped tightly around the invocation so the charging boundary
+    // is exactly what it was: the certification/addIncumbent tail below is
+    // still outside it.
+    //
     // Split the callback wall time by origin so the solving report can charge
     // the root heuristics (root call points) separately from the node-level
     // heuristics (Dive origin, fired every K-th open node).  Lumping both into
     // one "root heuristics" counter mis-attributed several seconds of NODE
     // heuristic work to the root -- see the solving-report accounting in
     // HighsMipSolver::cleanupSolve.
-    if (external_solution_query_origin == kExternalMipSolutionQueryOriginDive)
-      user_solution_cb_node_time_ += _cb_dt;
+    struct CallbackInvocationScope {
+      HighsMipSolverData& data;
+      HighsCallback* cb;
+      ExternalMipSolutionQueryOrigin origin;
+      double t0;
+      ~CallbackInvocationScope() {
+        const double dt = data.mipsolver.timer_.read() - t0;
+        cb->data_in.user_solution_certifier = nullptr;
+        cb->data_in.user_solution_certifier_data = nullptr;
+        data.user_solution_cb_time_ += dt;
+        if (origin == kExternalMipSolutionQueryOriginDive)
+          data.user_solution_cb_node_time_ += dt;
+      }
+    };
+    bool interrupt = false;
+    {
+      CallbackInvocationScope _cb_scope{*this, callback,
+                                        external_solution_query_origin,
+                                        mipsolver.timer_.read()};
+      if (use_hook)
+        callback->mip_heuristic_hook->runHeuristics(
+            call_point, callback->data_out, callback->data_in);
+      else
+        interrupt = callback->callbackAction(kCallbackMipUserSolution,
+                                             "MIP User solution");
+    }
     // A root-call-point invocation may write its own log block (the bilevel
     // root heuristics table) between two tree display lines. When it says so
     // (user_printed_log), re-print the display header afterwards so the block

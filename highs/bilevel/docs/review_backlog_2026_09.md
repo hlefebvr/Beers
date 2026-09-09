@@ -549,15 +549,56 @@ uses `steady_clock`, so the two disagree.
 
 ## 4. Heuristics
 
-### 4.1 OPEN · HIGH · callback can throw across the MIP search
-`highs/bilevel/core/kkt_reformulation.hpp:1552-1560`
+### 4.1 FIXED 2026-09-09 · HIGH · the heuristic hook chain can throw across the MIP search
+`highs/bilevel/core/kkt_reformulation.hpp` (`HeurHookAdapter::runHeuristics`),
+`highs/bilevel/core/kkt_heuristics.hpp` (`root_lp_heuristics`,
+`root_done_heuristics`), `highs/mip/HighsMipSolverData.cpp`
+(`queryExternalSolution`)
 
-The user-solution callback lambda has no try/catch, and
-`HighsCallback::callbackAction` has none either. Several engine-thread paths
-inside can throw outside any local try (`ensure_padm_portfolio` → `build_models`,
-`ensure_padm_problem`, `ensure_rounding`/`decode_key` → `build_polish`,
-`assemble_kkt_solution` allocations). The exception unwinds into the middle of
-the search. Fix: wrap the callback body.
+The original statement cited the user-solution callback lambda at
+`kkt_reformulation.hpp:1552-1560`. The `heuristics-rework` merge replaced that
+mechanism and the defect MOVED, and grew, to the hook chain
+`queryExternalSolution -> HighsMipHeuristicHook::runHeuristics ->
+HeurHookAdapter::runHeuristics -> KktHeuristics::run_heuristics -> {root_lp,
+sepa_round, root_done, node}_heuristics`. No `try`/`catch` at any level;
+`run_heuristics` is a bare switch; the handlers still do throwing work
+(`build_models`, `ensure_padm_problem`, `build_polish`, allocations). Three
+things were worse than the original finding: reach grew from one call point to
+four; the call site armed `data_in.user_solution_certifier(_data)` before the
+call and nulled them after, so a throw leaked an armed certifier into every
+later callback and lost `user_solution_cb_time_`; and `root_lp_heuristics` set
+`r_.heur_root_done_ = true` BEFORE `root_portfolio_pass`, so one throw latched
+the root portfolio (and, through the gate in `sepa_round_heuristics`, the
+per-round lane) off for the rest of the solve.
+
+Fixed in three places:
+
+- `HeurHookAdapter::runHeuristics` wraps `run_heuristics` in
+  `catch (const std::exception&)` + `catch (...)`, logging to `std::cerr`.
+  `data_in.user_has_solution` is deliberately NOT cleared: a point armed by an
+  earlier producer was certified before arming, and discarding it because a
+  LATER producer failed would throw away a valid incumbent.
+- `queryExternalSolution` restores the certifier pointers and charges
+  `user_solution_cb_time_` / `user_solution_cb_node_time_` from a
+  `CallbackInvocationScope` destructor, scoped tightly around the invocation so
+  the charging boundary is unchanged. This still matters after the adapter
+  catch, because the `else` branch is `callbackAction` — arbitrary EXTERNAL
+  user code with no catch between it and the search.
+- The `heur_root_done_` latch moved to AFTER `root_portfolio_pass` in both
+  handlers that run it. Rationale: on the success path the pass always returns
+  before any later call point can observe the latch, so behaviour is
+  unchanged; on a failed pass the latch stays clear and `root_done_heuristics`
+  gets exactly one more attempt from the cut-strengthened end-of-root vertex.
+  The retry is bounded — both call points fire at most once per root.
+
+Verified the catch actually catches: a temporary `throw` at the top of
+`run_heuristics` (env-gated, removed before commit) fired at all four call
+points on `2AP05-13`; the solve completed `Optimal`, obj `-74`, 853 nodes
+(vs 852 with the heuristics working) instead of unwinding.
+
+MEASURED EFFECT: none on the healthy path — ctest 207/207 and all eight
+reference instances byte-identical in nodes and objective. This is a
+robustness fix; it is inert unless a heuristic actually throws.
 
 ### 4.2 OPEN · MEDIUM · greedy packages primal and dual from different vertices
 `highs/bilevel/core/bilevel_greedy.hpp:795-797, 239-257`

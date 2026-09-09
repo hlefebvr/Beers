@@ -294,9 +294,20 @@ namespace highs::bilevel
       {
         if (r_.heur_root_done_)
           return;
-        r_.heur_root_done_ = true;
         r_.heur_root_seed_ = data_out->mip_solution;
         root_portfolio_pass(data_out, data_in);
+        // Latch AFTER the pass, not before.  The hook adapter now catches, so
+        // a throw inside the pass no longer unwinds the search -- but with
+        // the latch set first it would still have latched the root portfolio
+        // OFF for the whole solve (and, through the gate in
+        // sepa_round_heuristics, the cheap per-round lane with it).  Setting
+        // it here means a failed pass leaves the latch clear and
+        // root_done_heuristics gets exactly one more attempt, from the
+        // cut-strengthened end-of-root vertex.  That retry is bounded (both
+        // call points fire at most once per root) and costs nothing on the
+        // success path, where the pass always returns before any later call
+        // point can observe the latch.
+        r_.heur_root_done_ = true;
       }
 
       // kRootDone, the legacy end-of-root timing.  The portfolio has
@@ -316,9 +327,9 @@ namespace highs::bilevel
           {
             // defensive: kFirstRootLp did not fire (it publishes nothing
             // when the first root LP came back without a usable point)
-            r_.heur_root_done_ = true;
             r_.heur_root_seed_ = data_out->mip_solution;
             root_portfolio_pass(data_out, data_in);
+            r_.heur_root_done_ = true;   // latch after the pass, as above
             return;
           }
         if (std::fabs(data_out->mip_primal_bound) < Real(1e30))

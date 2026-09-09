@@ -30,6 +30,8 @@
 #include <memory>
 #include <set>
 #include <cstdlib>
+#include <iostream>
+#include <exception>
 
 // HiGHS types for the user-solution callback (PADM root heuristic)
 #pragma clang diagnostic push
@@ -2670,8 +2672,37 @@ namespace highs::bilevel
                       const HighsCallbackOutput& data_out,
                       HighsCallbackInput& data_in) override
         {
-          KktHeuristics<Self>(*owner).run_heuristics(call_point, &data_out,
-                                                     &data_in);
+          // A heuristic failing must never propagate into the MIP search.
+          // This is the ONLY frame between the handlers and
+          // HighsMipSolverData::queryExternalSolution: run_heuristics is a
+          // bare switch and the four handlers all do throwing work
+          // (build_models, ensure_padm_problem, build_polish, allocations),
+          // so without this an out-of-memory in a heuristic unwinds through
+          // the middle of the search with the certifier armed and the node
+          // stack live.  Swallowed LOUDLY -- a silent catch would turn a
+          // reproducible failure into "the heuristics just never fire".
+          //
+          // Deliberately NOT cleared here: data_in.user_has_solution.  If a
+          // producer already armed a point through inject_best it was
+          // certified before arming, and discarding it would throw away a
+          // valid incumbent because a LATER producer failed.
+          try
+            {
+              KktHeuristics<Self>(*owner).run_heuristics(call_point, &data_out,
+                                                         &data_in);
+            }
+          catch (const std::exception& e)
+            {
+              std::cerr << "[heur] call point " << int(call_point)
+                        << " aborted: " << e.what()
+                        << " -- search continues without it\n";
+            }
+          catch (...)
+            {
+              std::cerr << "[heur] call point " << int(call_point)
+                        << " aborted: unknown exception"
+                        << " -- search continues without it\n";
+            }
         }
       };
       HeurHookAdapter heur_hook_;
