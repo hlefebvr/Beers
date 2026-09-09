@@ -4,8 +4,10 @@ Remainder of the ten-domain review of the fork against upstream HiGHS
 `04024d701`. Everything already fixed is on branch `cleanup` (20 commits);
 this file is what is **left**.
 
-Status key: `OPEN` · `PARKED` (deliberate, with reason) · `MOOT` (the code it
-concerned no longer exists).
+Status key: `OPEN` · `FIXED` (landed, with the verification) · `PARKED`
+(deliberate, with reason) · `MOOT` (the code it concerned no longer exists) ·
+`REFUTED` (the premise was measured false) · `REVERTED` (fixed, then backed
+out — the entry says why, and those entries are the most useful ones here).
 
 Severity is the reviewer's, re-checked against the current tree where noted.
 "Verified <date>" means the code was re-read on `cleanup` and the finding still
@@ -170,24 +172,46 @@ disagree on `lb^T mu_lb - ub^T mu_ub`.
 
 ## 2. Search, domain and node LP
 
-### 2.1 OPEN · HIGH · stale row-bound snapshot weakens vanilla FBBT
+### 2.1 FIXED 2026-09-09 · was HIGH, measured LOW · stale row-bound snapshot weakens vanilla FBBT
 `highs/mip/HighsDomain.cpp:80` (snapshot), `highs/mip/HighsMipSolverData.cpp:3545-3552` (rounding)
 
 `HighsDomain` snapshots `row_lower_/row_upper_` in its constructor, refreshed
 only by `setupDomainPropagation()` (three call sites). `runSetup` rounds
 integral rows' bounds AFTERWARDS, so the domain keeps the looser un-rounded
 values and propagation uses them. Direction is safe (looser ⇒ relaxation), so
-this is a strength regression, not a soundness bug — but it silently undoes
-upstream's integral-row rounding for **every ordinary MIP**.
+this is a strength regression, not a soundness bug.
 
-### 2.2 OPEN · HIGH · `resetToGlobalDomain` overwrites model row bounds
+Fixed in `4776c7bbf` (`computeRowActivities` re-seeds `row_lower_/row_upper_`
+from the model). **The severity claim was overstated and is corrected here.**
+The original entry said this undoes upstream's integral-row rounding for
+"every ordinary MIP". It does not, at defaults:
+
+| set | calls | calls with any differing row bound | discarded tightenings |
+|---|---|---|---|
+| 23 curated bilevel instances (`-t 20`) | 39 | **0** | **0** |
+| 4 vanilla MIPs (flugpl, egout, gt2, rgn) | 24 | **0** | **0** |
+| synthetic fractional-RHS MIP, `--presolve off` | 1 | 1 (5/5 rows) | 0 |
+
+`HPresolve` already rounds integral rows' sides itself during
+implied-integrality detection, and `setupDomainPropagation` rebuilds the domain
+from that model, so by the time `runSetup`'s rounding runs there is nothing
+left to round. **The stale snapshot only survives on the `--presolve off`
+path.** The fix is still correct and still worth having — it is just not the
+every-MIP strength regression this entry originally claimed.
+
+The same instrumentation is positive evidence for the fix's own safety
+argument: `domchgstack_`, `changedrows_` and `changedcols_` were empty at every
+one of the 63 calls, so the `rowLowerPos_`/`changedrows_` reset never orphans a
+live stack entry.
+
+### 2.2 FIXED 2026-09-09 · HIGH · `resetToGlobalDomain` overwrites model row bounds
 `highs/mip/HighsLpRelaxation.cpp:342-352`
 
 Unconditionally pushes the domain's (stale, see 2.1) row bounds into the node
 LP's MODEL rows, on every `resetLocalDomain` — including for plain MIPs, where
 `loadModel` had just copied the correct rounded bounds.
 
-### 2.3 OPEN · HIGH · `computeRowActivities` does not resync row-indexed state
+### 2.3 FIXED 2026-09-09 · HIGH · `computeRowActivities` does not resync row-indexed state
 `highs/mip/HighsDomain.cpp:1974`
 
 Upstream's de-facto "the model changed, resize row-indexed state" hook resizes
@@ -196,60 +220,250 @@ row-indexed vectors untouched. If `numRow` grows between the last
 `setupDomainPropagation` and `computeRowActivities`, `propagate()` reads
 `row_upper_[i]` past the end.
 
-### 2.4 OPEN · MEDIUM · all-columns-fixed prune rests on one guard
-`highs/mip/HighsSearch.cpp:1853-1862`, guard at `:1511-1529`
+Fixed in `4776c7bbf`, together with 2.1 and 2.2: `computeRowActivities` now
+re-seeds `row_lower_`, `row_upper_`, `rowLowerPos_`, `rowUpperPos_` and
+`changedrowsflags_`, and clears `changedrows_`.
 
-The prune (`opensubtrees = 0; result = kLpInfeasible`) is reached whenever the
-complementarity block picks no candidate. `violation` uses
+**Scope limit, found in review and recorded rather than fixed:**
+`propagateflags_` is `resize`d (old values retained) and `propagateinds_` is
+only `reserve`d, never cleared. Those are row-indexed too, and they are the
+pair `propagate()` dereferences — so under this entry's own motivating
+scenario a stale `propagateinds_` entry would index `propagateflags_` out of
+range. Not reproducible today (sizes matched `numCol`/`numRow` at all 63
+instrumented calls). Left alone deliberately: clearing them changes propagation
+state on a path with no measured traffic. The in-code comment says so.
+
+### 2.4 REVERTED 2026-09-09 · MEDIUM · all-columns-fixed prune rests on one guard
+`highs/mip/HighsSearch.cpp`, `branch()`, the `branchingdecision.column == -1` block
+
+**The premise stands; the attempted repair did not and was backed out.**
+
+Premise: the prune (`opensubtrees = 0; result = kLpInfeasible`) is reached
+whenever the complementarity block picks no candidate. `violation` uses
 `std::fabs(value.primal)`, so a column pair whose primal side can go BELOW its
 reference bound reports a violation while the primal-tight child is a no-op —
-that pair is skipped, and if it is the only one the node is pruned. Fix: refuse
-the prune when a pair is violated but no branchable candidate was found.
+that pair is skipped, and if it is the only one the node is pruned. The
+suggested fix was "refuse the prune when a pair is violated but no branchable
+candidate was found."
 
-### 2.5 OPEN · MEDIUM · node re-evaluation drops row pins
-`highs/mip/HighsSearch.cpp:1870-1875`
+That was implemented literally, as `result = kOpen; return result;`, and it is
+**not safe**. Review found the state-machine violation:
 
-The all-integers-fixed fallback builds `lpCopy` with `changeColsBounds` only,
-never applying `localdom.row_lower_/row_upper_`, and `changedrows_` was already
-consumed. Any row-active pin on the path is silently dropped, so the node is
-re-evaluated on a relaxation of itself.
+- `branch()` asserts `opensubtrees == 2` on entry and itself sets
+  `branchingdecision.column = -1`. The guard returned without restoring either.
+- That was the ONLY `result = kOpen` assignment in `branch()`'s body. Every
+  other exit sets `opensubtrees = 0` or leaves 2 with a real decision installed.
+- `dive()` passes the value through; `diveWorker` stops only on `kSubOptimal`;
+  so the plunge loop calls `backtrackPlunge`, whose entry precondition is
+  `assert(opensubtrees == 0)`.
+- `backtrackPlunge` then skips its `while (opensubtrees == 0)` loop, falls into
+  the sibling-flip, sets `opensubtrees = 0`, and calls
+  `pseudocost.getScoreDown/Up(-1, …)` and `localdom.changeBound({… column =
+  -1 …})` — which READS `col_lower_[-1]` and WRITES `colLowerPos_[-1]`.
 
-### 2.6 OPEN · MEDIUM · `allDeletedBasic` discards the restored root basis
-`highs/mip/HighsLpRelaxation.cpp:761-775`
+Net effect if ever reached: the node is closed after a garbage second child, its
+remaining feasible region is discarded, and a wrong optimum is reported *as
+Optimal* — plus an out-of-bounds write. Forced reproduction on an instrumented
+copy: `2AP05-13` returned -71.4 in 497 nodes against a correct -74 in 779.
 
-Skips `setBasis(basis)` when any deleted cut row was non-basic.
-`removeWorkerSpecificRows` deletes by `cutpoolindex > 0` regardless of basis
-status and deliberately installs `firstrootbasis` first — so the carefully
-restored root basis is discarded and `optimizeLp()` starts cold. Vanilla
-parallel-MIP path.
+Not a live bug on any measured run: the enclosing `branchingdecision.column ==
+-1` block was reached ZERO times across 45 curated bilevel instances, and the
+reproduction required forcing the return. Reverted anyway — a latent
+state-corrupting guard on an unreachable path is strictly worse than the bare
+prune it replaced.
 
-### 2.7 OPEN · MEDIUM · missing `kLocal` guard (debug-build abort)
-`highs/mip/HighsLpRelaxation.cpp:735`
+Two further defects in the reverted hunk, worth recording:
 
-`removeWorkerSpecificRows` is the only row sweep without the
-`if (lprows[i].origin == kLocal) continue;` guard its three siblings have, and
-asserts `origin == kCutPool`.
+- Its comment claimed the return "cannot loop, because the caller only
+  re-enters after a bound change." False: `currentNodePruned()` is
+  `opensubtrees == 0`, so the plunge loop re-enters `dive()` on the SAME node
+  with no bound change. Only the (buggy) `backtrackPlunge` consumption
+  terminated it.
+- Declining to prune without supplying a disjunction leaves no way to make
+  progress on the node, so it did not achieve what 2.4 asks for even setting
+  the corruption aside.
 
-### 2.8 OPEN · MEDIUM · unguarded index into `changedcolsflags_`
-`highs/mip/HighsDomain.h:652`
+**If revisited**, the guard must supply a disjunction — branch on the violated
+pair's dual column (`λ ≤ 0` vs `λ ≥ ε`) — or defer the node properly via
+`currentNodeToQueue(nodequeue)` followed by `opensubtrees = 0`, so the backtrack
+precondition holds. Note the queue route risks livelock: a requeued node returns
+with the same LP, the same violated pair and the same absent candidate. A
+comment at the call site records this. Neither route is worth building on a path
+with zero observed traffic.
 
-Indexed with a row pair's dual column with no range check, while the
-column-pair loop three lines above guards with `i < adj.num_col`.
+### 2.5 FIXED 2026-09-09 · MEDIUM · node re-evaluation drops row pins
+`highs/mip/HighsSearch.cpp`, the all-integers-fixed `lpCopy` fallback
 
-### 2.9 OPEN · MEDIUM (latent) · `slackLower/slackUpper` return node-local bounds
-`highs/mip/HighsLpRelaxation.h:292-298 → .cpp:167-183`
+The fallback built `lpCopy` with `changeColsBounds` only, never applying
+`localdom.row_lower_/row_upper_`, and `changedrows_` was already consumed. Any
+row-active pin on the path was silently dropped, so the node was re-evaluated on
+a relaxation of itself.
 
-For a `kModel` row these return the LP's row bounds, which under a row-active
-pin are NODE-LOCAL, and `HighsTransformedLp` feeds them into globally-pooled
-cuts. Currently inert only because `HighsSeparation` does not register the
-generic separators in `compl_mode`. Re-enabling any of them makes this unsound.
+Fixed by adding the matching `lpCopy.getLpSolver().changeRowsBounds(...)`.
+Reviewed and confirmed: `loadModel()` gives exactly `numRow` model rows so the
+index space is right, the guard mirrors `resetToGlobalDomain`, and
+`localdom.row_*` can only be TIGHTER than the model (`changeRowBound` clamps
+rather than loosens), so this cannot relax the node. Retained through the 2.4
+revert — the two shipped in one commit but are independent.
 
-### 2.10 OPEN · MEDIUM · column-pair rule 2 trigger is not scale-aware
-`highs/mip/HighsDomain.cpp:2848`
+Behaviour-neutral on the reference set; like 2.4's block, the fallback is
+rarely entered.
 
-Bare `col_lower_[lam] > feastol`, while both row-pair rules were hardened to
-`feastol * max(1, 10*row_scale)` precisely because a bare trigger "re-created
-the no-incumbent cascade".
+### 2.6 CLOSED 2026-09-09 · premise REFUTED · `allDeletedBasic` and the root basis
+`highs/mip/HighsLpRelaxation.cpp`, `removeWorkerSpecificRows` / `removeCuts`
+
+The structural reading is right — `removeCuts` does skip `setBasis(basis)`
+whenever a deleted cut row was non-basic — but on the
+`removeWorkerSpecificRows` path that can never happen, so the restored root
+basis is never discarded and `optimizeLp()` never starts cold there.
+
+PROOF. `firstrootbasis.row_status` is sized to EXACTLY `mipsolver.numRow()` at
+all three assignment sites (`basisTransfer`, and both arms of the
+`evaluateRootNode` save — whose "keep the current basis" arm is itself guarded
+by `getLp().numRows() == mipsolver.numRow()`). `removeWorkerSpecificRows` then
+does `root_basis.row_status.resize(numRows(), kBasic)` with
+`numRows() >= mipsolver.numRow()`, so every CUT row comes back `kBasic` — and
+the delete mask only ever marks cut rows (`getNumModelRows()` is literally
+`mipsolver.numRow()`). `allDeletedBasic` is true by construction.
+
+MEASURED with an `[i26]` instrument printing `basis.valid`, the basic /
+non-basic split of the deleted rows, and the verdict, on every
+`removeWorkerSpecificRows` → `removeCuts` call:
+
+| build | runs | wsr calls | deleted non-basic | basis discarded |
+|---|---|---|---|---|
+| Release, `--parallel=on --threads=8` | 5 instances | 11 | 0 | 0 |
+| Release, 8 seeds × 8 instances | 64 | 91 | 0 | 0 |
+| Debug (`-DDEBUGSOL=ON`, asserts live) | 10 instances | 11 | 0 | 0 |
+
+No code change. The `allDeletedBasic` guard itself STAYS: it was added
+(246a8d9cd) for the retracted-provisional-SD-cut path, where the deleted rows
+genuinely are non-basic and the compacted basis genuinely is inconsistent.
+
+### 2.7 MOOT 2026-09-09 · the `kLocal` guard cannot be missing
+`highs/mip/HighsLpRelaxation.cpp`, `removeWorkerSpecificRows`
+
+`LpRow::Origin::kLocal` does not exist. `df4d86243` ("mip: delete the
+node-local cut delivery mechanism", 2026-09-08, an ancestor of this branch)
+removed the enumerator "and every branch that tested for it … the
+`performAging` and `removeObsoleteRows` skips, `resetAges`". The enum is now
+`{kModel, kCutPool}`; the finding describes the pre-`df4d86243` tree.
+
+The "three siblings" also do not carry the guard attributed to them:
+`performAging` and `resetAges` have the SAME `assert(origin == kCutPool)` as
+`removeWorkerSpecificRows`, and only `removePoolCuts` has an
+`origin != kCutPool` skip — which is about pool identity, not locality.
+
+The assert is unreachable: `loadModel` pushes exactly `num_row_` `kModel` rows
+first and every later row is appended behind them, so no index in
+`[getNumModelRows(), numRows())` is ever a model row. Confirmed on a Debug
+build with assertions live: 11 `removeWorkerSpecificRows` calls across 10
+parallel-MIP runs, zero assertion failures. No code change.
+
+### 2.8 FIXED 2026-09-09 · MEDIUM (latent) · unguarded index into `changedcolsflags_`
+`highs/mip/HighsDomain.h`, `removeContinuousChangedCols`
+
+```cpp
+for (const auto& pair : ...row_pairs) {                                 // was
+  if (changedcolsflags_[pair.second] == 2) ...
+const HighsInt num_flags = (HighsInt)changedcolsflags_.size();          // now
+for (const auto& pair : ...row_pairs) {
+  if (pair.second < 0 || pair.second >= num_flags) continue;
+```
+
+PREMISE CHECK — an out-of-range `pair.second` is NOT reachable, so this is
+defence in depth, not a repair. `remapComplementarityPairs` rebuilds
+`row_pairs` from `orig_model_` on every (re)presolve and only emits a pair
+whose dual column came out of the presolved column map, while `HighsDomain`'s
+constructor sizes `changedcolsflags_` to the same model's `numCol()`.
+Instrumented over the full curated set:
+
+| quantity | value |
+|---|---|
+| curated instances run (`-t 8`) | 434 |
+| runs reaching the `row_pairs` loop | 217 |
+| out-of-range `pair.second` | 0 |
+| `changedcolsflags_.size() != numCol` | 0 |
+
+Guard rather than assert, matching what every other `row_pairs` consumer
+already does (`propagateComplementarity` skips `lam < 0 || lam >= numCol`;
+the cutoff probe and the remap both bounds-check), so a future slip costs a
+weaker flush rather than a heap index.
+
+### 2.9 FIXED 2026-09-09 · MEDIUM (latent) · `slackLower/slackUpper` returned node-local bounds
+`highs/mip/HighsLpRelaxation.cpp`
+
+For a `kModel` row they returned the LP relaxation's row bounds, which
+`flushDomain` overwrites with a row-active complementarity pin — a NODE-LOCAL
+reading — and `HighsTransformedLp` feeds them into GLOBALLY pooled cuts. They
+now read `globaldom.row_lower_/row_upper_`: the baseline
+`rowBoundsLocallyModified()` already uses for dual proofs, and the same source
+`HighsTransformedLp` already uses for column bounds.
+
+The reported inertness HOLDS, verified rather than assumed:
+`HighsTransformedLp` is constructed at exactly one site
+(`HighsSeparation.cpp:297`), and in `compl_mode` the only registered
+separators are `HighsComplementarityCuts` and `HighsSdCapBoundCuts` — both
+ignore the argument outright (`HighsTransformedLp& /*transLp*/` and
+`(void)transLp;`). So this is correct-by-construction rather than a repair of
+observed misbehaviour, and the call-site comment says so. Reference node
+counts unchanged.
+
+### 2.10 REVERTED 2026-09-09 · MEDIUM · column-pair rule 2 trigger, scale-aware margin tried and backed out
+`highs/mip/HighsDomain.cpp`, `propagateComplementarity`
+
+> **Implemented, measured, and reverted by owner decision.** It had a measured
+> COST and no measured benefit, and the derivation behind it is contested (see
+> the open question at the end of this entry, which is the durable part of the
+> finding). The bare `col_lower_[lam] > feastol` trigger stands. Anyone
+> revisiting this should settle the scaling direction FIRST — the evidence
+> below says "symmetric with the row-pair rules" is probably the wrong
+> symmetry — rather than re-implementing the same margin.
+>
+> The `maxAbsColCoef` vector added to `HighsMipSolverData` to support it went
+> with the revert; it had no other consumer.
+
+What was tried: rule 2 fired on a bare `col_lower_[lam] > feastol`; the change also required
+`> feastol * max(1, 10 * lam_scale)` with
+`lam_scale = max(1, maxAbsColCoef[lam])`, matching both row-pair rules.
+
+MEASURED, and the measurement does NOT flatter it. Deterministic A/B on a
+73-instance stratified sample (every 6th curated instance, `-t 90`), pre vs
+post built from the same tree:
+
+| quantity | pre | post |
+|---|---|---|
+| solved to Optimal | 52 / 73 | 52 / 73 |
+| of those, identical node count | — | 50 / 52 |
+| `lseu-0.900000` | 29136 nodes | 47479 nodes (+63%) |
+| `neos-2746589-doon_0_100` | 1 node | 0 nodes |
+
+The other 14 instances whose node count moved are all TIME-LIMIT runs, where
+the count is a wall-clock artifact: three repeats of `p0201-0.500000` on ONE
+binary give 141195 / 150891 / 143257 nodes, a spread wider than the pre/post
+gap on every one of them.
+
+Where the margin bites: over 81067 rule-2 firings logged across the same 73
+instances (`HIGHS_COMPL_PROP_VERBOSE`), the SMALLEST `col_lower_[lam]` at
+firing time is 1.05e-3 — a thousand times the bare `feastol` trigger and a
+hundred times the new `10*feastol` floor. The margin is therefore inert on any
+column with inf-norm below ~105, and reaches the firing population only on
+big-coefficient columns. `lseu-0.900000` is exactly that case. The
+eps-complementary cascade the row-pair incident produced was NOT reproduced
+here: no wrong answer, no lost incumbent, no change in what is solved.
+
+OPEN QUESTION left behind. The row-pair margin GROWS with row scale because
+its certificate is a row ACTIVITY, whose absolute error scales with
+`max|a_ij|`. Rule 2's certificate is a bound on the dual VARIABLE, and an
+error eps in the stationarity row maps to `eps/|a_ij|` in lambda — which
+argues the column margin should SHRINK, not grow, with the column's inf-norm.
+Implemented as specified (symmetric with the sibling), and that asymmetry is
+the likely reason `lseu-0.900000` loses. Note the inverted form is NOT an
+obvious improvement either: dividing by the column norm makes the trigger MORE
+permissive on big-coefficient columns, i.e. it fires more often — the
+direction the row-pair hardening was introduced to move away from. Neither
+form currently has evidence behind it, which is why the change was reverted
+rather than flipped.
 
 ---
 

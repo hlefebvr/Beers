@@ -1864,6 +1864,14 @@ HighsSearch::NodeResult HighsSearch::branch() {
       // particular assignment is not feasible or has a worse objective in the
       // original space, otherwise the node would not be open. Hence we prune
       // this particular assignment
+      //
+      // NOTE (backlog 2.4, tried and reverted): guarding this prune on
+      // `hasViolatedComplementarityPair` is NOT a safe repair.  Returning
+      // kOpen from here leaves opensubtrees == 2 and branchingdecision.column
+      // == -1, which violates the entry precondition of both backtrack paths
+      // and drives a sibling-flip on column -1.  Any future attempt must
+      // supply a disjunction (or queue the node and close it on the stack),
+      // not merely decline to prune.  See review_backlog_2026_09.md 2.4.
       currnode.opensubtrees = 0;
       result = NodeResult::kLpInfeasible;
       return result;
@@ -1881,6 +1889,20 @@ HighsSearch::NodeResult HighsSearch::branch() {
     lpCopy.getLpSolver().changeColsBounds(0, mipsolver.numCol() - 1,
                                           localdom.col_lower_.data(),
                                           localdom.col_upper_.data());
+    // ... and the node's ROW bounds.  A row-active complementarity branching
+    // pins a model row, and loadModel() copies the model's bounds, so without
+    // this the fresh LP is a RELAXATION of the node being re-evaluated:
+    // evaluateNode() calls flushDomain(localdom), but changedrows_ was already
+    // consumed by the earlier flush, so nothing replays the pin.  The bound
+    // direction is safe, but currnode.lower_bound, the estimate and any
+    // pseudocost observation would then describe a different node.
+    // Same NOT OBSERVED caveat as the prune above -- this block was reached
+    // zero times on 45 curated instances.
+    if (mipsolver.numRow() > 0 &&
+        (HighsInt)localdom.row_lower_.size() >= mipsolver.numRow())
+      lpCopy.getLpSolver().changeRowsBounds(0, mipsolver.numRow() - 1,
+                                            localdom.row_lower_.data(),
+                                            localdom.row_upper_.data());
     // temporarily use the fresh LP for the HighsSearch class
     HighsLpRelaxation* tmpLp = &lpCopy;
     std::swap(tmpLp, lp);
