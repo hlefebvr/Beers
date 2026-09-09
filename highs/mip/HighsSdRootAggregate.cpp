@@ -20,6 +20,16 @@
 
 namespace {
 
+// REPORTING.  Everything tagged [sd-root-agg] that is NOT behind an HBS_*
+// environment gate fires on the DEFAULT path -- the SD root block is
+// unconditional -- so it must go through highsLogUser, not std::printf.  A
+// printf from inside libhighs reaches stdout whatever the embedder set
+// output_flag / log_to_console / log_stream / the user log callback to, and
+// this is a library.  HighsLogType::kInfo carries no prefix, so the bytes on
+// stdout are unchanged for the default output_flag=true runs that the
+// benchmark tooling greps.  The HBS_*-gated debug dumps deliberately stay on
+// std::printf: they are opt-in and are wanted regardless of log settings.
+//
 // A block row in local storage:  for the lin_sd row  coeffs >= lo
 // (up = +inf), for a facet row  coeffs <= up  (lo = -inf).  Coefficients
 // are kept locally so nothing ever queries a solver's matrix back.
@@ -134,7 +144,8 @@ double sdGateMargin(const std::vector<BlockRow>& block, HighsInt ncol0,
 // be dropped against a compensating rhs weakening over that box (see the
 // highsSafeDropTinyCoefficientsOverBox contract).  max_drop_shift caps how
 // much weakening is accepted; beyond it the coefficient is kept.
-bool sdAggregateBlock(const std::vector<BlockRow>& block, HighsInt ncol0,
+bool sdAggregateBlock(const HighsLogOptions& log_options,
+                      const std::vector<BlockRow>& block, HighsInt ncol0,
                       HighsInt nl, HighsInt nrow_base,
                       const std::vector<double>& rdual,
                       const std::vector<double>& box_lower,
@@ -167,9 +178,10 @@ bool sdAggregateBlock(const std::vector<BlockRow>& block, HighsInt ncol0,
   // (review_backlog_2026_09.md entry 1.1)
   for (HighsInt c = ncol0; c < ncol0 + nl; ++c)
     if (std::abs(agg[c]) > 1e-9) {
-      std::printf("[sd-root-agg] z coefficients did not cancel (residual "
-                  "%g); no aggregated row\n",
-                  agg[c]);
+      highsLogUser(log_options, HighsLogType::kInfo,
+                   "[sd-root-agg] z coefficients did not cancel (residual "
+                   "%g); no aggregated row\n",
+                   agg[c]);
       return false;
     }
   inds.clear();
@@ -194,7 +206,8 @@ bool sdAggregateBlock(const std::vector<BlockRow>& block, HighsInt ncol0,
 // template -- NO LP is solved here.  Returns false when the coverage gate
 // fails (a link without a classic facet leaves its z unbounded above and
 // makes lin_sd vacuous for EVERY link).
-bool deriveSdBlockAndCorners(const HighsLp& base,
+bool deriveSdBlockAndCorners(const HighsLogOptions& log_options,
+                             const HighsLp& base,
                              const HighsLp::HighsSdTemplate& tmpl,
                              double max_drop_shift, SdAggDerivation& out) {
   const HighsInt nrow0 = base.num_row_;
@@ -252,7 +265,8 @@ bool deriveSdBlockAndCorners(const HighsLp& base,
     const bool have1 = e_hi[p] < kHighsInf && u_lo[p] > -kHighsInf;
     const bool have2 = u_hi[p] < kHighsInf && e_lo[p] > -kHighsInf;
     if (!have1 && !have2) {
-      std::printf(
+      highsLogUser(
+          log_options, HighsLogType::kInfo,
           "[sd-root-agg] skipped: link %d has no classic overestimator in "
           "presolved space\n",
           (int)p);
@@ -417,6 +431,7 @@ bool deriveSdBlockAndCorners(const HighsLp& base,
 
 HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   HighsMipSolver& mipsolver = mipdata.mipsolver;
+  const HighsLogOptions& log_options = mipsolver.options_mip_->log_options;
   if (mipsolver.submip) return 0;
   if (envFrac("HBS_SD_AGGREGATE_ROWS", 1.0) == 0.0) return 0;
   if (mipdata.sd_root_agg_rows_done) return 0;
@@ -456,9 +471,10 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     // Same domain-rebuild rule as below: presolve already sized the
     // propagation state for the row count without this row.
     mipdata.setupDomainPropagation();
-    std::printf("[sd-root-agg] appended 1 PERMANENT row: the degenerate "
-                "LINEAR lin_sd (%d nonzeros, all links vanished)\n",
-                (int)bi.size());
+    highsLogUser(log_options, HighsLogType::kInfo,
+                 "[sd-root-agg] appended 1 PERMANENT row: the degenerate "
+                 "LINEAR lin_sd (%d nonzeros, all links vanished)\n",
+                 (int)bi.size());
     return 1;
   }
 
@@ -468,7 +484,8 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   // tolerance, so a wide box keeps the coefficient rather than hollowing the
   // row out.
   const double drop_shift_cap = mipdata.feastol;
-  if (!deriveSdBlockAndCorners(mipdata.presolvedModel, tmpl, drop_shift_cap, d))
+  if (!deriveSdBlockAndCorners(log_options, mipdata.presolvedModel, tmpl,
+                               drop_shift_cap, d))
     return 0;
   // A successful derivation is final for this solve.
   mipdata.sd_root_agg_rows_done = true;
@@ -519,7 +536,8 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
       presolved_nnz >= (HighsInt)envFrac("HBS_SD_ONEFACET_MIN_NNZ", 10000.0) &&
       envFrac("HBS_SD_ONEFACET_SHORTCUT", 1.0) != 0.0;
   if (one_facet_per_link)
-    std::printf(
+    highsLogUser(
+        log_options, HighsLogType::kInfo,
         "[sd-root-agg] one facet per link (%d links, %d presolved nnz): "
         "corner IS the exact projection, probe and aux LP %s\n",
         (int)d.nl, (int)presolved_nnz,
@@ -574,15 +592,17 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
       // root bound and the tree are untouched.
       if (envFrac("HBS_SD_DUAL_SEED", 1.0) != 0.0)
         mipdata.sd_plain_rootlpsol = probe.getSolution().col_value;
-      std::printf("[sd-root-agg] gate at plain optimum: margin %.6g -> %s "
-                  "(probe %.2fs/%lld iters)\n",
-                  margin, gate_violated ? "EF" : "VACUOUS, no EF",
-                  mipsolver.timer_.read() - t0,
-                  (long long)probe.getInfo().simplex_iteration_count);
+      highsLogUser(log_options, HighsLogType::kInfo,
+                   "[sd-root-agg] gate at plain optimum: margin %.6g -> %s "
+                   "(probe %.2fs/%lld iters)\n",
+                   margin, gate_violated ? "EF" : "VACUOUS, no EF",
+                   mipsolver.timer_.read() - t0,
+                   (long long)probe.getInfo().simplex_iteration_count);
     } else {
-      std::printf("[sd-root-agg] plain probe not optimal (%s); corners "
-                  "only\n",
-                  probe.modelStatusToString(probe.getModelStatus()).c_str());
+      highsLogUser(log_options, HighsLogType::kInfo,
+                   "[sd-root-agg] plain probe not optimal (%s); corners "
+                   "only\n",
+                   probe.modelStatusToString(probe.getModelStatus()).c_str());
     }
     if (gate_violated) {
       const double ta = mipsolver.timer_.read();
@@ -619,20 +639,23 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
       if (ef_ok && ef.run() == HighsStatus::kOk &&
           ef.getModelStatus() == HighsModelStatus::kOptimal) {
         have_agg_row = sdAggregateBlock(
-            d.block, d.ncol0, d.nl, d.nrow0, ef.getSolution().row_dual,
+            log_options, d.block, d.ncol0, d.nl, d.nrow0,
+            ef.getSolution().row_dual,
             mipdata.presolvedModel.col_lower_,
             mipdata.presolvedModel.col_upper_, drop_shift_cap, agg_inds,
             agg_vals, agg_rhs);
-        std::printf("[sd-root-agg] EF solved cold in %.2fs, %lld simplex "
-                    "iterations, EF LP %.6g; %s\n",
-                    mipsolver.timer_.read() - ta,
-                    (long long)ef.getInfo().simplex_iteration_count,
-                    ef.getInfo().objective_function_value,
-                    have_agg_row ? "aggregated row derived"
-                                 : "no aggregated row");
+        highsLogUser(log_options, HighsLogType::kInfo,
+                     "[sd-root-agg] EF solved cold in %.2fs, %lld simplex "
+                     "iterations, EF LP %.6g; %s\n",
+                     mipsolver.timer_.read() - ta,
+                     (long long)ef.getInfo().simplex_iteration_count,
+                     ef.getInfo().objective_function_value,
+                     have_agg_row ? "aggregated row derived"
+                                  : "no aggregated row");
       } else {
-        std::printf("[sd-root-agg] EF LP not optimal (%s); corners only\n",
-                    ef.modelStatusToString(ef.getModelStatus()).c_str());
+        highsLogUser(log_options, HighsLogType::kInfo,
+                     "[sd-root-agg] EF LP not optimal (%s); corners only\n",
+                     ef.modelStatusToString(ef.getModelStatus()).c_str());
       }
     }
   }
@@ -679,7 +702,8 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     mipdata.setupDomainPropagation();
   }
 
-  std::printf(
+  highsLogUser(
+      log_options, HighsLogType::kInfo,
       "[sd-root-agg] %d link(s), %d facet(s): appended %d PERMANENT row(s) "
       "(%s EF-LP row, %d corner(s))\n",
       (int)d.nl, (int)(d.block.size() - 1), (int)nnew,

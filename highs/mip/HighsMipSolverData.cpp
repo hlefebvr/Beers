@@ -377,6 +377,22 @@ bool HighsMipSolverData::hasViolatedComplementarityPair(
   const auto& row_pairs = mipsolver.model_->bilevel_.row_pairs;
   if (pairs.empty() && row_pairs.empty()) return false;
   const HighsSolution& sol = lp.getLpSolver().getSolution();
+  // The column loop indexes col_value unguarded while the row loop below
+  // checks row_value's length, and that asymmetry looks like an oversight.
+  // It was measured 2026-09-09 and it is not one -- do not "harmonise" them
+  // by adding a size guard here.  Over ~87 000 live calls on 4 curated
+  // instances x {-r lp-lp, -r mip-lp}, plus a 40-instance sweep:
+  //   * col_value.size() == num_col_ at EVERY call (never empty, never
+  //     short), and no pair index was out of range or negative;
+  //   * the LP model status was kOptimal at every call, which is why -- all
+  //     four call sites sit behind scaledOptimal() or immediately after a
+  //     separation round that keeps it;
+  //   * the row_value guard below never fired either (size == num_row_ at
+  //     every call), i.e. the precedent for adding one here is itself inert.
+  // A negative index cannot arise at all: Highs::addComplementarityPair and
+  // addComplementarityRowPair reject out-of-range indices at the API
+  // boundary and are the only writers of orig_model_->bilevel_, and
+  // remapComplementarityPairs only pushes under `ps >= 0 && pl >= 0`.
   for (const auto& pair : pairs) {
     // s side violated when its RESIDUAL from the pair's reference bound is
     // positive (== value for the historic lower-side-at-zero pairs)
@@ -3596,6 +3612,29 @@ double HighsMipSolverData::percentageInactiveIntegers() const {
 }
 
 void HighsMipSolverData::performRestart() {
+  // This function rebuilds presolvedModel, postSolveStack, the complroot*
+  // state and the global domain -- and mipsolver.model_ points AT
+  // presolvedModel, which the side probe's probePass reads throughout its
+  // sweep (bilevel_.pairs, in particular).  Running the two concurrently is a
+  // data race on the model the probe is deciding against.
+  //
+  // It cannot happen today, and this call is a NO-OP on both paths rather
+  // than a fix; it is here so the ordering is a property of this function
+  // instead of a property of who happens to call it:
+  //   * HighsMipSolver.cpp's performRestart lambda calls
+  //     stopBackgroundProbe() on the line before, and the sole `goto restart`
+  //     does too;
+  //   * performRootRestart runs inside evaluateRootNode, i.e. inside
+  //     runRootRestartPhase, which completes before the only
+  //     startBackgroundProbe() call.
+  // MEASURED (2026-09-09) at every performRestart entry: bgprobe_active == 0
+  // on 9 restarts over 4 curated instances in `-r mip-lp -j 8`, with the
+  // probe demonstrably live in that configuration (general30-30-30-20-20-9:
+  // 3 probe spawns against 3 restarts -- without that control the reading
+  // would be vacuous).  `-r lp-lp -j 8` restarts zero times on those
+  // instances, so mip-lp is where this is observable at all.
+  // stopBackgroundProbe() returns immediately when !bgprobe_active_.
+  stopBackgroundProbe();
   HighsBasis root_basis;
   HighsPseudocostInitialization pscostinit(
       getPseudoCost(), mipsolver.options_mip_->mip_pscost_minreliable,
@@ -5003,17 +5042,35 @@ restart:
   //   root separation is disabled via hasViolatedComplementarityPairs anyway).
   const HighsInt rootStallLimit =
       mipsolver.options_mip_->mip_complementarity_root_cuts ? 25 : 3;
-  // An installed SD projected-cut template also demands root rounds: the
-  // separator lives in the generic separators vector and self-gates by
-  // violation, but the loop gate below knows nothing about it -- without
-  // this clause an LP-LP model (no fractional integers) whose
-  // complementarity pairs happen to be root-satisfied (or with
-  // mip_complementarity_root_cuts off, e.g. the lazy-SD default) never
-  // enters the loop and the SD cut never gets its root shot, though a
-  // single root cut can close the gap outright (clique family).  The
-  // intersection/Balas separator still self-gates at the root on
-  // mip_complementarity_root_cuts (HighsComplementarityCuts.cpp), so this
-  // does not re-enable root intersection cuts.
+  // HISTORY, and why this reads orig_model_ on purpose.  This clause was
+  // added for the SD projected-cut separator, which lived in the generic
+  // `separators` vector: without it an LP-LP model (no fractional integers)
+  // whose complementarity pairs happen to be root-satisfied never entered
+  // the loop and the SD cut never got its root shot.  That separator is
+  // GONE -- `separators` now holds tableau / path / mod-k /
+  // HighsComplementarityCuts / HighsSdCapBoundCuts, and the only remaining
+  // sd_template consumer is addSdRootAggregateModelRows, which has already
+  // run (inside finalizeRootModel) by the time we get here.  So this is no
+  // longer a gate in front of a template consumer; it is a plain "take root
+  // rounds on SD-template instances" knob, and the review finding that it
+  // must therefore read the PRESOLVED template does not follow.
+  //
+  // The index spaces differ in COUNT -- remapSdTemplate can drop links
+  // (measured e.g. orig=320 -> solving=59) and can clear the presolved copy
+  // outright -- and the BOOLEAN DOES diverge.  (An earlier revision of this
+  // comment claimed "0 divergences over ~90 root evaluations"; that was
+  // measured without reaching a restart and is RETRACTED.)  Reproduced:
+  // K5040W06.KNP under -r mip-lp restarts, and the restart's remapSdTemplate
+  // reports "all 40 link(s) vanished under presolve (0 zero, 40 folded)", so
+  // the presolved template is empty while orig_model_ still carries 40 links
+  // and this gate reads TRUE with nothing left to serve.  Mode- AND
+  // restart-dependent: 15 of 24 sampled mip-lp runs restart, 0 of the lp-lp
+  // runs do -- which is why a single-mode sweep saw nothing.
+  //
+  // Left reading orig_model_ anyway: the consequence is COST ONLY (extra root
+  // separation rounds plus the raised stall allowance), never a wrong answer,
+  // and switching the read is not obviously better -- it would also stop
+  // taking rounds on instances whose template survives. Backlog 6.3.
   const bool hasSdTemplate = !mipsolver.orig_model_->bilevel_.sd_template.links.empty();
   while (getLp().scaledOptimal(status) &&
          (!getLp().getFractionalIntegers().empty() ||
@@ -5459,7 +5516,8 @@ struct SdTemplateRemapper {
   void mapColChannel();
   void mapPairChannel();
   void publish(HighsLp::HighsSdTemplate& dst);
-  void report(const HighsLp::HighsSdTemplate& dst) const;
+  void report(const HighsLogOptions& log_options,
+              const HighsLp::HighsSdTemplate& dst) const;
 };
 
 // Collect the support of every original form the template references and ask
@@ -6064,23 +6122,26 @@ void SdTemplateRemapper::publish(HighsLp::HighsSdTemplate& dst) {
   }
 }
 
-void SdTemplateRemapper::report(const HighsLp::HighsSdTemplate& dst) const {
+void SdTemplateRemapper::report(const HighsLogOptions& log_options,
+                               const HighsLp::HighsSdTemplate& dst) const {
   // Always-on disable report for the root-aggregation carrier: the user
   // decision on this path is "no SD rows at all when presolve breaks the
   // template, but MEASURE how often that happens" (docs/sd_aggregation.md).
   if (src.aggregate_root && !usable)
-    std::printf("[sd-root-agg] template DISABLED by presolve: form %s "
-                "(link %d) mechanism %s first-offending-origcol %d; no "
-                "root aggregation\n",
-                fail.where ? fail.where : "unknown", (int)fail.link,
-                fail.kind ? fail.kind : "unknown", (int)fail.col);
+    highsLogUser(log_options, HighsLogType::kInfo,
+                 "[sd-root-agg] template DISABLED by presolve: form %s "
+                 "(link %d) mechanism %s first-offending-origcol %d; no "
+                 "root aggregation\n",
+                 fail.where ? fail.where : "unknown", (int)fail.link,
+                 fail.kind ? fail.kind : "unknown", (int)fail.col);
   else if (src.aggregate_root && links_kept == 0 &&
            links_zero + links_folded > 0)
-    std::printf("[sd-root-agg] all %d link(s) vanished under presolve "
-                "(%d zero, %d folded); lin_sd degenerates to a LINEAR "
-                "row\n",
-                (int)(links_zero + links_folded), (int)links_zero,
-                (int)links_folded);
+    highsLogUser(log_options, HighsLogType::kInfo,
+                 "[sd-root-agg] all %d link(s) vanished under presolve "
+                 "(%d zero, %d folded); lin_sd degenerates to a LINEAR "
+                 "row\n",
+                 (int)(links_zero + links_folded), (int)links_zero,
+                 (int)links_folded);
   if (std::getenv("HBS_SEEDED_CUTS_LOG"))
     // Report ALL THREE channels, not just A. Channels B and C are
     // all-or-nothing and are silently disabled by several conditions here,
@@ -6178,8 +6239,9 @@ void HighsMipSolverData::remapSdTemplate() {
     SdTemplateRemapper remap(src);
     if (!remap.buildAffineMap(postSolveStack)) {
       if (src.aggregate_root)
-        std::printf("[sd-root-agg] template DISABLED by presolve (affine map "
-                    "unavailable); no root aggregation\n");
+        highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+                     "[sd-root-agg] template DISABLED by presolve (affine map "
+                     "unavailable); no root aggregation\n");
       return;
     }
     remap.mapBaseForm();
@@ -6187,7 +6249,7 @@ void HighsMipSolverData::remapSdTemplate() {
     remap.mapColChannel();
     remap.mapPairChannel();
     remap.publish(dst);
-    remap.report(dst);
+    remap.report(mipsolver.options_mip_->log_options, dst);
     return;
   }
 

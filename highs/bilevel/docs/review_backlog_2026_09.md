@@ -1306,47 +1306,274 @@ fork's addition was appended to upstream's newline-less last line. Neither
 
 ## 6. MIP data / instrumentation
 
-### 6.1 OPEN · HIGH · debug-solution loader has no size check
-`highs/mip/HighsDebugSol.cpp:42-43, 76-96`
+### 6.1 FIXED 2026-09-09 · HIGH · debug-solution loader has no size check
 
-`nametoidx` is built from `orig_model_->col_names_` with no size check (OOB read
-when names are absent). If every lookup misses, `debugOrigSolution` stays
-all-zero, which trivially satisfies complementarity, passes the activation gate,
-prints "debug sol active", and runs the whole facility against the zero vector.
+> **Review found the first version of this fix refused on a PROXY.**
+> `activate()` receives four violations from `solutionFeasible` — bound, row,
+> integrality, complementarity — and checked only the last. A debug solution
+> simply INFEASIBLE for the model still activated, which is verbatim the
+> failure this entry exists to prevent. Measured with the repo's own
+> `check/instances/flugpl_integer.sol`, which is infeasible for `flugpl.mps`
+> (row violation 8600) and used to activate, then emitted a stream of
+> `[debugsol] EXCLUDED` lines — soundness alarms with no soundness bug. Now
+> refused on ALL FOUR, naming the worst violation and printing all of them.
+>
+> Also fixed: the coverage gate counted VALUE LINES on the sparse branch while
+> computing `num_assigned` and not using it, so a sparse file naming one
+> column twice passed with another column silently fabricated as 0 — the
+> half-loaded state the gate exists to catch. Both branches now count distinct
+> assigned columns.
+>
+> Trap worth knowing: `HBS_WRITE_MODEL`'s MPS dump renames every column to
+> `x0..x144`, so the obvious "dump the KKT model, solve it, feed the solution
+> back" workflow produces a file that misses on 120 of 145 names and is
+> correctly refused. That refusal is the guard working, not a bug. The KKT
+> model itself names all its columns.
 
-### 6.2 OPEN · HIGH · `checkStoredConflict` silently skips the worst case
-`highs/mip/HighsDebugSol.cpp:432-434`
+`highs/mip/HighsDebugSol.cpp`, `activate()`
 
-`continue`s on `entries[i].isRow` and on an out-of-range `col` — the condition
-`HighsConflictPool.cpp:12-31` calls "a wrongly pruned optimum, the worst failure
-shape this subsystem has". Should assert.
+`nametoidx` was built from `orig_model_->col_names_` with no size check (OOB read
+when names are absent). If every lookup missed, `debugOrigSolution` stayed
+all-zero, which trivially satisfies complementarity, passed the activation gate,
+printed "debug sol active", and ran the whole facility against the zero vector.
 
-### 6.3 OPEN · MEDIUM · `hasSdTemplate` reads the wrong model
-`highs/mip/HighsMipSolverData.cpp` (`hasSdTemplate`)
+BOTH halves measured, both real.
 
-Gates on `orig_model_->bilevel_.sd_template.links` while the separator it serves
-reads the PRESOLVED template, which `remapSdTemplate` may have cleared. The two
-index spaces must not be conflated in a gate.
+*All-zero acceptance* — `highs-bilevel`, `-r lp-lp`, 2AP05-13, `-DDEBUGSOL=ON`,
+a solution file naming columns the model does not have: **0 of 145 names
+matched**, `|x|_1 = 0`, `debug sol active` printed. The run then died on
+`registerDomain`'s row-bound assert — a soundness ABORT produced by the
+instrument itself, indistinguishable from a real one. Same on `-r mip-lp`
+(`activate()` runs before any mode-specific code, so the mode cannot matter).
 
-### 6.4 OPEN · MEDIUM · `performRestart` does not stop the background probe
-`highs/mip/HighsMipSolverData.cpp:4155`
+*OOB read* — needs a model with no column names. Neither shipped binary
+produces one (`highs` gets names from the MPS reader; the bilevel model builder
+calls `passColName` — measured `col_names = 145` for the KKT model of
+2AP05-13, which refutes the "the KKT model has no names" guess). Reachable
+through the library API: a 3-column MIP passed with `Highs::passModel` and no
+names reports `num_col = 3, col_names = 0` inside `activate()`, i.e. three
+reads past the end of an empty vector. `Highs::clearModelNames()` is public and
+gets there too.
+
+FIX: refuse activation, loudly, in three cases — `col_names_.size() !=
+num_col_`; any value line in the file naming no column; and a *dense* file
+(`# Columns N`, `N >= 0`) that does not assign every column. Sparse files
+(`# Columns -k`) still load, since absence there IS the value. Every refusal
+path now clears `debugOrigSolution` / `debugSolution` / `debugSolRowActivity`
+and resets `debugSolObjective` — including the pre-existing complementarity
+refusal, which used to leave a loaded-but-inactive solution for `shrink()` to
+keep remapping.
+
+Also added `HBS_DEBUGSOL_FILE` (HIGHS_DEBUGSOL builds only, never overriding
+the option): `mip_debug_solution_file` is a HiGHS option and `RunHighsBilevel`
+has no plumbing for it, so the fork's primary soundness instrument could not be
+switched on from the fork's own binary at all.
+
+Verified: `ctest` 207/207; all eight reference instances bit-identical in nodes
+and objective (`-r lp-lp`); `highs` + a correct solution file on flugpl / gt2 /
+egout / rgn / dcmulti / lseu still activates and runs (444 live conflict checks
+across them), and the bogus-file runs above now print the refusal instead of
+aborting.
+
+### 6.2 REFUTED 2026-09-09 · was HIGH · `checkStoredConflict` silently skips the worst case
+`highs/mip/HighsDebugSol.cpp`, `checkStoredConflict`
+
+The reasoning is sound — a skipped entry makes `numSatisfied < len`
+unfalsifiable, so the clause is waved through — but neither skip is reachable,
+so an assert would sit on a path no call site can produce.
+
+`isRow` is impossible **statically**: the only two callers are
+`HighsConflictPool::addConflictCut` (returns before writing anything when
+`conflictHasRowEntry(reasonSideFrontier)`) and `addReconvergenceCut` (same,
+plus `reconvergenceDomchg.isRow`). The entries handed to this function are
+exactly those frontier members, and entry 0 of a reconvergence clause is
+`flip(head)`, whose three-member aggregate initialisation leaves `isRow`
+false. The pool-level filter is unconditional and sits *above* this call.
+
+MEASURED (stock MIPs through `highs`, `-DDEBUGSOL=ON`, correct solution files;
+counting restricted to calls where `debugSolActive` — the first pass counted
+inactive calls too and reported thousands of "out-of-range columns" that the
+function's own early return had already made irrelevant, which is the trap this
+entry is a good example of):
+
+| instance | live checks | entries | isRow | col out of range | checks with any skip |
+|---|---|---|---|---|---|
+| flugpl | 266 | 857 | 0 | 0 | 0 |
+| bell5 | 144 | 907 | 0 | 0 | 0 |
+| dcmulti | 28 | 124 | 0 | 0 | 0 |
+| lseu | 4 | 115 | 0 | 0 | 0 |
+| gt2 | 1 | 19 | 0 | 0 | 0 |
+| egout | 1 | 13 | 0 | 0 | 0 |
+
+`debugSolution.size() == numCol()` at all 444. `highs-bilevel` reaches this
+function **zero** times on 2AP05-13 and general20-20-10-20-20-4 in BOTH
+`-r lp-lp` and `-r mip-lp` (conflict analysis bails out on pair models), so
+stock MIPs are the entire live population — and there `isRow` cannot exist at
+all, no row pairs being present. No code change; the proof is recorded in the
+comment at the skip so it does not get "fixed" later.
+
+### 6.3 REFUTED 2026-09-09 (premise MOOT) · was MEDIUM · `hasSdTemplate` reads the wrong model
+
+> **Review correction 2026-09-09: the "0 divergences" measurement is FALSE and
+> is retracted.** The boolean does diverge, on `K5040W06.KNP` under
+> `-r mip-lp`: the instance restarts, the restart's `remapSdTemplate` reports
+> `all 40 link(s) vanished under presolve (0 zero, 40 folded)`, and the
+> presolved template is then empty while `orig_model_` still carries 40 links.
+> Reproduced independently. It is mode- AND restart-dependent — 15 of 24
+> sampled `mip-lp` runs restart, 0 of the `lp-lp` runs do — so a sweep that
+> never reaches a restart sees nothing. This is the same single-mode
+> measurement failure that produced the wrong refutation of 1.3.
+>
+> The verdict "no code change" still stands, but on a different basis: the
+> consequence is COST ONLY (extra root separation rounds plus the raised stall
+> allowance on a restart with no template left to serve), never a wrong
+> answer. Note the entry's original closing argument — that switching the read
+> would cost root rounds with no measurement to justify it — now has a
+> counter-case in which the CURRENT read costs them.
+
+`highs/mip/HighsMipSolverData.cpp` (`hasSdTemplate`, `evaluateRootNode`)
+
+"The separator it serves reads the PRESOLVED template" — that separator no
+longer exists. `separators` (`HighsSeparation.cpp:108-121`) holds tableau /
+path / mod-k / `HighsComplementarityCuts` / `HighsSdCapBoundCuts`; the latter
+reads `sd_capbound`, not `sd_template`. The only remaining `sd_template`
+consumer in the MIP core is `addSdRootAggregateModelRows`, which appends
+permanent model ROWS from inside `finalizeRootModel` — before
+`evaluateRootNode` runs at all. So `hasSdTemplate` is not a gate in front of a
+template consumer any more; it is a plain "take root separation rounds on
+SD-template instances" knob, and the argument that it must therefore read the
+presolved template does not follow.
+
+The index spaces genuinely differ in COUNT — `remapSdTemplate` drops links and
+can clear the presolved copy outright — but the BOOLEAN this gate computes
+never diverged.
+
+MEASURED, ~90 root evaluations over 40 curated instances × {`-r lp-lp`,
+`-r mip-lp`}: **0 divergences**. Counts differ freely (`orig=320 solving=59`,
+`orig=415 solving=360`, `orig=84 solving=20`, …) but `solving` was never
+empty while `orig` was non-empty, and the `[sd-root-agg] template DISABLED by
+presolve` path never fired.
+
+No behaviour change: switching the read would cost root rounds on any instance
+where presolve clears the template, with no consumer to justify it and no
+measurement of the cost. The stale comment claiming a separator reads this has
+been replaced with the above.
+
+### 6.4 DEFENSIVE ORDERING 2026-09-09 (not a bug fix) · MEDIUM · `performRestart` does not stop the background probe
+`highs/mip/HighsMipSolverData.cpp`, `performRestart`
 
 Mutates `presolvedModel`, `postSolveStack`, `complroot*` and the domain while
-the side-probe thread reads exactly those. Safe today only because the callers
-happen to stop it first. Make `stopBackgroundProbe()` the first statement.
+the side-probe thread reads exactly those — `mipsolver.model_` points at
+`presolvedModel`, and `probePass` reads `bilevel_.pairs` through it for the
+whole sweep. The entry's "safe today because the callers stop it first" was
+CHECKED, not assumed, and holds:
 
-### 6.5 OPEN · MEDIUM · `hasViolatedComplementarityPair` lacks the size guard
-`highs/mip/HighsMipSolverData.cpp:311-324`
+* `HighsMipSolver.cpp`'s `performRestart` lambda calls `stopBackgroundProbe()`
+  on the line before, and the only `goto restart` does too.
+* `performRootRestart` runs inside `evaluateRootNode` ⊂ `runRootRestartPhase`,
+  which completes before the single `startBackgroundProbe()` call site.
 
-Indexes `sol.col_value[pair.first]` with no check that `col_value` is populated,
-while the row-pair loop two lines below does guard. Also missing `< 0` guards at
-the two `HighsMipSolver.cpp` sites where `pair.first/second` default to `-1`.
+MEASURED with an instrument printing `bgprobe_active_` at every
+`performRestart` entry: **0 at all 9 restarts** over 4 curated instances in
+`-r mip-lp -j 8`. The necessary control — otherwise the reading is vacuous —
+is that the probe was genuinely alive in that configuration:
+`general30-30-30-20-20-9` spawned it 3 times against 3 restarts. `-r lp-lp -j 8`
+restarts **zero** times on those instances, so `mip-lp` is the only mode in
+which this is observable at all.
 
-### 6.6 OPEN · LOW · `std::printf` to stdout from libhighs
-`highs/mip/HighsMipSolverData.cpp` (~3 sites), `highs/mip/HighsSdRootAggregate.cpp`
-(~13 sites) — on the default `-R` path, bypassing `log_options`/`output_flag`.
-`reportSolveDiagnostics` (post-refactor) does the same for the worker and node
-profiles.
+`stopBackgroundProbe()` is now the first statement. It returns immediately when
+`!bgprobe_active_`, so it is a no-op on both paths; the point is to make the
+ordering a property of the function rather than of its callers. Not a fix, and
+this entry should not be read as one.
+
+### 6.5 REFUTED 2026-09-09 · was MEDIUM · `hasViolatedComplementarityPair` lacks the size guard
+`highs/mip/HighsMipSolverData.cpp` (`hasViolatedComplementarityPair`),
+`highs/mip/HighsMipSolver.cpp` (original-space pair verification)
+
+Both halves are on paths that cannot be reached, so per the section rule
+nothing was written; only the reasoning is recorded at the code.
+
+**The `col_value` size guard.** MEASURED over ~87 000 live calls on 4 curated
+instances × {`-r lp-lp`, `-r mip-lp`} (2AP05-1, lseu-0.900000,
+general20-30-20-20-20-8, general30-30-30-20-20-9 — 31 500 / 25 500 / 8 500 /
+20 000 calls in `mip-lp`, far fewer in `lp-lp`), plus a 40-instance sweep:
+
+| quantity | count |
+|---|---|
+| calls with `col_value` empty | 0 |
+| calls with `col_value.size() != num_col_` | 0 |
+| pair index out of range | 0 |
+| pair index negative | 0 |
+| calls with LP model status != `kOptimal` | 0 |
+| calls with `row_value.size() != num_row_` | 0 |
+
+The last row matters as much as the others: the *precedent* this entry cites —
+"the row-pair loop two lines below does guard" — is itself inert, so it is not
+evidence that the column loop needs one. The status row explains the whole
+table: all four call sites sit behind `scaledOptimal()` or immediately after a
+separation round that preserves it, so the function only ever sees a solved LP.
+
+**The `< 0` guards.** Unreachable by construction, not just unobserved.
+`Highs::addComplementarityPair` and `Highs::addComplementarityRowPair` reject
+`s_col/row/lam_col < 0` at the API boundary and are the ONLY writers of
+`orig_model_->bilevel_`; `remapComplementarityPairs` pushes the presolved
+copies only under `ps >= 0 && pl >= 0`. The `-1` in the pair structs comes from
+their default constructor, which no producer uses.
+
+Residual, stated so a future reviewer knows where to look rather than
+re-deriving it: `hasViolatedComplementarityPairs()` (the wrapper) has no
+`scaledOptimal` guard of its own, and its caller at the SD template-only
+round-exit does not re-check the status. That is the one call site whose
+precondition is inherited rather than local; it never produced a non-optimal
+LP in any run above.
+
+### 6.6 FIXED 2026-09-09 · LOW · `std::printf` to stdout from libhighs
+`highs/mip/HighsSdRootAggregate.cpp` (9 sites), `highs/mip/HighsMipSolverData.cpp`
+(3 sites), `highs/mip/HighsMipSolver.cpp` (`reportSolveDiagnostics`, the
+`[worker-profile]` block)
+
+Rerouted through `highsLogUser(..., HighsLogType::kInfo, ...)`. kInfo carries no
+prefix (`HighsIO.cpp:123`), so the bytes on stdout are unchanged for the default
+`output_flag = true` runs the benchmark tooling greps.
+
+WHICH SITES: only the ones with no `HBS_*` gate, i.e. the ones that fire on the
+default path — the SD root block is unconditional. The three
+`HBS_SD_ROOT_AGG_DEBUG` dumps in `HighsSdRootAggregate.cpp`, the
+`HBS_SD_ROOT_AGG_DEBUG` block in `runSetup`, the `complRedcostLog()`-gated
+`[compl-probe]` / `[compl-redcost]` prints and the `HBS_NODE_PROFILE`
+`[node-profile]` block deliberately KEEP `std::printf` / `std::cout`: they are
+opt-in diagnostics that are wanted regardless of log settings, and this
+project's tooling consumes them. Two file-local helpers
+(`sdAggregateBlock`, `deriveSdBlockAndCorners`) and
+`SdTemplateRemapper::report` gained a `const HighsLogOptions&` parameter; that
+is the whole structural cost.
+
+Verified:
+* `ctest` 207/207; all eight reference instances bit-identical in nodes and
+  objective (`-r lp-lp`).
+* Text preserved: the `[sd-root-agg]` lines of all eight runs are byte-identical
+  to the pre-change runs once wall-clock/iteration fields are masked (5 lines
+  each on seven of them, 3 on xuLarge1000-1).
+* Routing actually respects `log_options`, which is the point and is NOT
+  observable from the default-on runs above: `highs --parallel on --threads 8`
+  on bell5 with `log_to_console = false` and `log_file = …` now puts
+  `[worker-profile]` in the LOG FILE and **not** on stdout (`0` occurrences on
+  stdout, `1` in the file). `std::cout` could only ever have done the opposite.
+
+Not demonstrated, and stated rather than glossed: no `output_flag = false` run
+that reaches the `[sd-root-agg]` sites was constructed. `RunHighsBilevel` forces
+`output = true` for the main model (`kkt_reformulation.hpp`, `configure`), and
+`addSdRootAggregateModelRows` returns 0 for sub-MIPs, so there is no path to it
+from either shipped binary. The suppression itself is a property of
+`highsLogUser` (`HighsIO.cpp:107`, `if (!*log_options_.output_flag) return;`),
+not of these call sites, and the log-file test above exercises the same call.
+
+NOTED, not acted on (outside this section): `getMaxNumWorkers()` returns 1
+unless `options_mip_->parallel == "on"`, and nothing in the bilevel driver ever
+sets that option — `-j 8` sets `threads` only. So parallel TREE search never
+engages from `highs-bilevel` ("Using 1 max workers. Parallel search off" in
+every `-j 8` run here), and `[worker-profile]` is dead on that path. The
+background side-probe is separate and does start at `-j >= 2`.
 
 ---
 

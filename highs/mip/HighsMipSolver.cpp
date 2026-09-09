@@ -10,6 +10,7 @@
 #include <chrono>
 #include <iomanip>
 #include <iostream>
+#include <sstream>
 
 #include "bilevel/core/det_effort.hpp"
 #include "lp_data/HighsLpUtils.h"
@@ -1621,13 +1622,23 @@ if (!submip && options_mip_->output_flag &&
     total += b;
   }
   if (busiest > 0.0) {
-    std::cout << "[worker-profile] busiest=" << busiest << "s";
+    // std::cout from inside libhighs reaches the process's stdout whatever
+    // the embedder set log_to_console / log_stream / the user log callback
+    // to.  This block is not behind an HBS_* gate (the [node-profile] one
+    // below is), so it is on the default path and belongs in the log
+    // stream.  Assembled into one string so the line stays atomic, and
+    // emitted at kInfo, which carries no prefix -- the bytes are unchanged
+    // for the default output_flag=true runs.
+    std::ostringstream line;
+    line << "[worker-profile] busiest=" << busiest << "s";
     for (size_t i = 0; i < mipdata_->worker_busy_time_.size(); ++i) {
       const double b = mipdata_->worker_busy_time_[i];
-      std::cout << "  w" << i << "=" << b << "s(idle "
-                << (100.0 * (busiest - b) / busiest) << "%)";
+      line << "  w" << i << "=" << b << "s(idle "
+           << (100.0 * (busiest - b) / busiest) << "%)";
     }
-    std::cout << "\n";
+    line << "\n";
+    highsLogUser(options_mip_->log_options, HighsLogType::kInfo, "%s",
+                 line.str().c_str());
   }
 }
 // Final cut summary: how many cuts each separator family added (root
