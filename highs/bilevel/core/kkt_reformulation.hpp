@@ -1118,8 +1118,8 @@ namespace highs::bilevel
       // 2 = probe strong-branching scores (needs LP-backed probing).
       MIPSolverExitCode
       run_mip(Real time_limit, int branching_rule = 0,
-              bool complementarity_root_cuts = false,
-              bool complementarity_node_cuts = true,
+              bool complementarity_root_cuts = true,
+              bool complementarity_node_cuts = false,
               bool complementarity_cuts = true)
       {
         ::highs::bilevel::util::hgs_param(model_, util::SolverRealParam::TIME_LIMIT, time_limit, false);

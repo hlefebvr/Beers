@@ -32,8 +32,8 @@ namespace highs::bilevel
         , branching_rule_(0)
         , verbose_(false)
         , complementarity_cuts_(true)
-        , complementarity_root_cuts_(false)
-        , complementarity_node_cuts_(true)
+        , complementarity_root_cuts_(true)   // default -C root (2026-09-09)
+        , complementarity_node_cuts_(false)  // certified 352>351 + faster
         , padm_mode_(3)
         , padm_penalty_(0.0)
         , padm_time_limit_(0.0)
