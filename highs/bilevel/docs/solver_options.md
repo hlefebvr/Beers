@@ -127,6 +127,28 @@ Usage: `highs_bilevel_solver -i <instance> [options]`
 | `-Q <v>` | `--padm-penalty` | 0 (auto) | Initial PADM penalty parameter. 0 = auto (default): the ROOT run opens at the standalone value **1** and, if that attempt dies in the max-penalty stall give-up without a feasible point (~10 ADM iterations, measured on xuLarge1000-2/-10), restarts once from the scale-aware value `64 * max(1,‖cu,du‖∞) / max(1,‖dl‖∞)`; node-level PADM always uses the scale-aware value (node re-seeds are near-complementary, where the low ramp only stalls). At `-j>1` the portfolio diversifies instead of restarting: even workers open at 1, odd workers scale-aware. Root-only probes 2026-08-09 (95 mixed-integer + 45 interdiction-family instances): the low open fixes the entire rndgraph/tree root-gap pathology (411%→0.7%, 1338%→13.5%, four instances to 0%) and is neutral-to-better on 93/95 mixed-integer instances; the scale-aware fallback recovers the 2 stall failures. A nonzero value pins every attempt/worker to exactly that penalty (no restart, no diversification) |
 | `-s <x>` / `--mip-solver` | **DELETED 2026-09-10** | — | Parsed and discarded (`case 's': break;`). The backend is always HiGHS |
 
+### Which CLI configurations have ever been benchmarked
+
+Same evidence base as the knob rows: the 157 runs in
+`bilevel-benchmarks/results/runs.db`.  The gate columns throughout this file
+lean on these four facts.
+
+| configuration | recorded runs | consequence for the knob rows |
+|---|---|---|
+| `-r lp-lp` | 157 (156 explicit + 1 with no `-r`) | -- |
+| `-r mip-lp` | **0** | the structural `mip-lp` path (leader keeps its integrality, `relax_all_vars` starts at `ul_num_primal_vars`) has never been benchmarked. It also *reduces* heuristic reachability: `kkt_reformulation.hpp:1478-1488` disables greedy, rounding and root PADM under `mip-lp` |
+| `-j 1` | 157 (132 explicit + 25 defaulting) | **no recorded run has ever used `-j >= 2`**, so the background side-probe, the PADM portfolio, the FJ bus lane and eight further knobs have never run under measurement |
+| `HBS_HIGHS_OPTS="parallel=on"` | **0** | the parallel MIP tree has never run under measurement (it is not auto-enabled by `-j`) |
+| `-C` absent | 144 — of which **140 pre-2026-09-09 ran node separation** (the then-default) and 4 post-flip ran root | the ~25 node-only cut knobs WERE live, for most of the DB's history |
+| `-C root` | 6 explicit (+ the 4 post-flip defaults) | the five root-touching cut knobs are covered |
+| `-C node` / `-C both` | **0 explicit, ever** | -- |
+| `-C none` | 7 | -- |
+| `-P improve` | 6 explicit (+ 150 defaulting to the same) | `-P off` / `first` / `stationary` have **never** been benchmarked; nor has `HBS_PADM=off` |
+| `-Q <v>` | **0** | the pinned-penalty arm has never been benchmarked; only the auto policy |
+| `-b <rule>` | **0** | every recorded run used `max-product`. The documented negatives for `pseudocost` / `probe` / `maxminviolation` are the ad-hoc 2026-07-08 measurements quoted in the `-b` row, not `runs.db` entries |
+| `-V` | 39 | this is the only route to `HBS_VERBOSE` |
+| `-t` | 300 (124 runs), 600 (15), 30 (10), 60 (7) | -- |
+
 ### Exit status
 
 Until 2026-09-09 every non-throwing path returned 0, so a harness could not
