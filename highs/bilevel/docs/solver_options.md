@@ -172,7 +172,7 @@ status must therefore treat `{0,2,3,4,5}` as "the solver ran and reported" and
 only 1 / 128+n as "no result" — `check/bilevel/ab_compare.py` does exactly
 that, and a bare `!= 0` there would relabel every time-limit run `EXIT-3`.
 
-## `HBS_*` environment variables (solver wrapper, `incl/highs_bilevel/`)
+## `HBS_*` environment variables (solver wrapper, `highs/bilevel/`)
 
 | Variable | Gate | Exercised? | Verdict | Values | Meaning |
 |---|---|---|---|---|---|
@@ -285,7 +285,7 @@ Caveat: `HBS_SLATER=apply` tightens dual column bounds as a model
 restriction ("some optimal dual complies"); a PADM dual may violate them,
 in which case the injection is safely rejected by the feasibility check.
 
-## `HIGHS_*` / `HBS_*` environment variables (fork, `incl/highs_bilevel/highs/`)
+## `HIGHS_*` / `HBS_*` environment variables (fork, `highs/mip/`, `highs/presolve/`, `highs/simplex/`)
 
 All are cached on first read (one value per process).
 
@@ -548,7 +548,7 @@ so the first four rows below tune the LIVE DEFAULT path.
 |---|---|---|
 | `HBS_PADM_LOCAL`, `HBS_PADM_NODE_PATTERN`, `PADM_LOCAL` (and with them `PadmReformulation::set_trust_region` / `apply_incumbent_pattern`, `Options::local_improvement` / `trust_region_radius` / `recover_localization`) | 2026-08-10 | **Improvement-round localization: measured to add nothing.** The options' own docs had been asking for a full-set benchmark; it was finally run on 188 instances (95 mixed-integer + 69 interdiction + 24 assignment-interdiction), root node only (`mip_max_nodes=1`, `-t 120` so the root cap stays realistic), comparing the root-PADM objective against `HBS_PADM_LOCAL=0` on plain `origin/bilevel` (no restart ladder, so localization is the only variable). **Pattern (`2`) was byte-identical to plain on 188/188 -- every single instance.** Not approximately a no-op: literally one. Since an identical root point cannot change the tree, this also retires the old unsubstantiated "the localizations only pay off inside the B&B" claim. **Box (`1`) was net negative: 1 better against 15 worse** (172/188 identical), worst on interdiction (0 better / 8 worse). An earlier run of the same A/B *with* a restart ladder active credited the box with 4 wins; those were the ladder's own seed diversity, not the box -- removing the confound removed the wins. That is the expected outcome: in a KKT reformulation the complementarity pattern *is* the decision, so fixing the decisive pairs leaves only near-degenerate slack to search, and restricting the neighbourhood while simultaneously demanding a strictly better objective pushes on the very reason an improvement round already struggles to move. The recovery machinery (expand x10 twice, then drop) was the tell. Removing them also makes the eps-optimality certificate unconditional -- nothing can shrink the 1st model any more, so its feasible set is the HPR plus the objective cut by construction -- and frees the portfolio's fourth worker slot for the seed axis, the one measured to relocate the search |
 
-## `PADM_*` environment variables (`incl/padm_heuristic/`)
+## `PADM_*` environment variables (`highs/bilevel/padm/`)
 
 | Variable | Gate | Exercised? | Verdict | Values | Meaning |
 |---|---|---|---|---|---|
