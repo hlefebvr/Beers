@@ -253,7 +253,7 @@ namespace highs::bilevel
             // Corners are computed once here and reused by the template.
             problem_.prepare_sd_corners();
             const auto bad =
-              problem_.first_uncovered_sd_link(options.initial_lambda_bounds());
+              problem_.first_uncovered_sd_link();
             if (bad >= 0)
               {
                 std::cout << "\n-R block skipped: link " << (long long) bad
@@ -427,8 +427,7 @@ namespace highs::bilevel
                           : "on (if certified: binarize leader, drop complementarity)")
                 : "off");
         row("Initial VIs",
-            !vis_on                          ? "off"
-            : options.initial_lambda_bounds() ? "on (initial lambda bounds)"
+            !vis_on ? "off"
             : Problem::r_compl_oes() == 1
                 ? "on (-R root aggregation, box bounds, + compl forms)"
                 : "on (-R root aggregation, box bounds)");

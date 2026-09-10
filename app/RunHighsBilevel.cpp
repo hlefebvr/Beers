@@ -82,22 +82,18 @@ main(int argc, char** argv)
     { "instance",             required_argument, nullptr, 'i' },
     { "time-limit",           required_argument, nullptr, 't' },
     { "relaxation",           required_argument, nullptr, 'r' },
-    { "add-initial-vis",      no_argument,       nullptr, 'R' },
-    { "initial-lambda-bounds",no_argument,       nullptr, 'I' },
     { "branching-rule",       required_argument, nullptr, 'b' },
     { "threads",              required_argument, nullptr, 'j' },
     { "verbose",              no_argument,       nullptr, 'V' },
-    { "no-cuts",              no_argument,       nullptr, 'N' },
     { "cut-mode",             required_argument, nullptr, 'C' },
     { "padm",                 required_argument, nullptr, 'P' },
     { "padm-penalty",         required_argument, nullptr, 'Q' },
     { "help",                 no_argument,       nullptr, 'h' },
     // Accept and ignore -s (solver backend) for compatibility with test script
-    { "mip-solver",           required_argument, nullptr, 's' },
     { nullptr, no_argument, nullptr, 0 }
   };
   // add -s to short opts for test-script compatibility
-  const char* const short_opts_ext = "i:t:r:RIb:j:VNC:P:Q:s:h";
+  const char* const short_opts_ext = "i:t:r:b:j:VC:P:Q:h";
 
   std::string instance_path = "";
   int         time_limit    = 3600;
@@ -105,8 +101,9 @@ main(int argc, char** argv)
   // mechanism, so it is unconditional; -R stays an accepted no-op for
   // scripts.  The former --no-initial-vis (-X) opt-out selected the lazy
   // separator, which is deleted.  (history: docs/solver_options.md)
+  // The root-aggregated SD block is unconditional; -R used to toggle it and
+  // had already decayed to an accepted no-op before being removed.
   const bool  add_vis       = true;
-  bool        init_lb       = false;
   int         branching_rule = 0;  // 0=max-product, 1=pseudocost
   int         threads = 1;         // >1 enables parallel probing + tree search
   bool        verbose = false;
@@ -142,8 +139,19 @@ main(int argc, char** argv)
   };
 
   std::string usage_string = "\nUsage: " + std::string(argv[0])
-    + " -i <instance> [-t <secs>] [-r lp-lp]\n"
-      "  The root-aggregated SD block (-R) is ON by default and cannot be disabled.\n"
+    + " -i <instance> [options]\n"
+      "\n  -i, --instance <path>     instance to solve (required)\n"
+      "  -t, --time-limit <secs>   wall-clock limit\n"
+      "  -r, --relaxation <mode>   lp-lp (default) | mip-lp\n"
+      "  -b, --branching-rule <r>  max-product (default) | pseudocost\n"
+      "  -j, --threads <n>         parallel heuristics and probing (default 1).\n"
+      "                            Tree search is deliberately SERIAL.\n"
+      "  -C, --cut-mode <mode>     none | root (default) | node | both\n"
+      "  -P, --padm <mode>         off | first | stationary | improve (default)\n"
+      "  -Q, --padm-penalty <x>    0 = scale-aware default\n"
+      "  -V, --verbose             verbose output\n"
+      "  -h, --help                this message\n"
+      "\n  The root-aggregated SD block is ON unconditionally.\n"
       "\nExit status: 0 optimal, 1 error (usage/instance/exception),\n"
       "  2 infeasible, 3 time limit, 4 numerical trouble, 5 suboptimal.\n";
 
@@ -183,8 +191,6 @@ main(int argc, char** argv)
         case 'i': instance_path = optarg;  break;
         case 't': time_limit    = parse_int(optarg, "time limit (-t)"); break;
         case 'j': threads       = std::max(1, parse_int(optarg, "thread count (-j)")); break;
-        case 'R': break;   // accepted no-op: the SD block is unconditional
-        case 'I': init_lb       = true;    break;
         case 'b':
           {
             std::string b(optarg);
@@ -214,7 +220,6 @@ main(int argc, char** argv)
           }
           break;
         case 'V': verbose = true; break;
-        case 'N': complementarity_cuts = false; break;
         case 'C':
           {
             std::string m(optarg);
@@ -232,7 +237,6 @@ main(int argc, char** argv)
           break;
         case 'P': padm_mode = parse_padm_mode(optarg, padm_mode); break;
         case 'Q': padm_penalty = parse_double(optarg, "PADM penalty (-Q)"); break;
-        case 's': break;  // ignore backend flag (always HiGHS)
         case 'h':
           std::cout << usage_string << std::endl;
           return 0;  // asking for help is not an error
@@ -282,7 +286,6 @@ main(int argc, char** argv)
       options
         .time_limit(Real(time_limit))
         .add_initial_vis(add_vis)
-        .initial_lambda_bounds(init_lb)
         .branching_rule(branching_rule)
         .verbose(verbose)
         .complementarity_cuts(complementarity_cuts)
