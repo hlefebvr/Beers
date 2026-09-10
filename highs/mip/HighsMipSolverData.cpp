@@ -45,7 +45,14 @@ size_t complLeverageMax() {
 double complLeverageFrac() {
   static const double v = [] {
     const char* p = std::getenv("HBS_BRANCH_LEVERAGE_FRAC");
-    return p ? std::atof(p) : 0.1;
+    // 0.3, not 0.1: measured on the full curated sweep (leverage-300).  A pair
+    // that only just clears the gate is not a leverage pair, it is noise, and
+    // branching on it costs a worse tree.  The separation is wide and was
+    // measured per instance -- the harmful lseu-0.900000 pair drops out between
+    // 0.1 and 0.2, while both useful pairs (mushroom-best, neos-2978193-inde)
+    // survive to 0.5 and only drop between 0.5 and 0.8.  Anything in [0.2, 0.5]
+    // keeps every win and sheds the loss; 0.3 is the midpoint.
+    return p ? std::atof(p) : 0.3;
   }();
   return v;
 }

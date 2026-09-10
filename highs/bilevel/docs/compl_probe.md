@@ -331,7 +331,7 @@ while the solver branched on `error_j` pairs of residual 1, one per node, for
 **The fix.** `probePass` already evaluates BOTH sides of every pair (that is
 how `improving_lb` is built), so the two-sided value `min(zA, zB)` is free.
 `complementarityRootProbe` keeps the pairs whose `min(zA, zB)` reaches
-`complrootlpobj + HBS_BRANCH_LEVERAGE_FRAC * root_gap` (default 0.1), best
+`complrootlpobj + HBS_BRANCH_LEVERAGE_FRAC * root_gap` (default 0.3), best
 first, capped at `HBS_BRANCH_LEVERAGE_MAX` (default 8), in
 `compl_leverage_pairs_`. `selectBranchingCandidate` branches on the first one
 still open in the node.
