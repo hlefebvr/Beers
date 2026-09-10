@@ -51,17 +51,18 @@ are kept deliberately as the record.
 **The 10 with an explicit negative verdict** -- read these first if the goal is
 surface reduction:
 
-`HBS_SLATER` (geomean 1.275, 64 slower / 0 faster, plus 29 setup SIGKILLs) *
-`HBS_PADM_IPM` (slower than cold primal simplex) *
-`HBS_PADM_NODE_DEPTH` (depth gate within noise, -2 TL-edge solves) *
-`HBS_FJ` (dry or negative on all 11 instances; **12 further knobs hang off it**) *
-`HBS_FJ_BURST` and `HBS_FJ_BURST_FRAC` (dry bursts +18% sgm on easy instances; the
-burst gains washed out at TL 45) *
-`HBS_ROUND_NODES` (retired in the same 2026-07-30 sweep as `HBS_FJ`) *
-`HIGHS_COMPL_GLOBALIZE` (2.4% SLOWER over 434, `glob-434`) *
-`HIGHS_COMPL_BPC` (root pass causally inert, `rootnobpc-300` sgeo 0.9991 -- which
-is why root BPC is now skipped outright) *
-`HIGHS_COMPL_PROBE_PAR` (net-neutral-to-loss; workers starve each other).
+1. `HBS_SLATER` -- geomean 1.275, 64 slower / 0 faster, plus 29 setup SIGKILLs.
+2. `HBS_PADM_IPM` -- benchmarked slower than cold primal simplex.
+3. `HBS_PADM_NODE_DEPTH` -- depth gate within noise, losing 2 TL-edge solves.
+4. `HBS_FJ` -- dry or negative on all 11 instances measured. **12 further knobs
+   hang off it**, which makes this the single largest surface reduction available.
+5. `HBS_FJ_BURST` and 6. `HBS_FJ_BURST_FRAC` -- dry bursts taxed every easy
+   instance ~0.5 s (+18% sgm total time); the burst gains washed out at TL 45.
+7. `HBS_ROUND_NODES` -- retired in the same 2026-07-30 sweep as `HBS_FJ`.
+8. `HIGHS_COMPL_GLOBALIZE` -- 2.4% SLOWER over 434 (`glob-434`, geo 0.9761).
+9. `HIGHS_COMPL_BPC` -- root pass causally inert (`rootnobpc-300`, sgeo 0.9991
+   over 429), which is why root BPC is now skipped outright.
+10. `HIGHS_COMPL_PROBE_PAR` -- net-neutral-to-loss; the workers starve each other.
 
 **The 31 whose gate was never exercised**, by reason:
 
