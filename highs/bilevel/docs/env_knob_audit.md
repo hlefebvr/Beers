@@ -87,6 +87,157 @@ GROUP A NOTES:
 - Doc mismatches: HBS_STRATCUTS doc path `incl/highs_bilevel/strategy_cuts.hpp` stale (now `highs/bilevel/core/strategy_cuts.hpp`; also stale in paper_roadmap.md:293, todo.md:295). HBS_R_COMPL_OES row still describes `-R` as a flag. HBS_SLATER_ALPHA doc says "box fallback value (float)" but code only tests `== "box"`. HBS_SLATER_EXISTS doc says "skip the existence check"; code enables interdiction "exists"-bounds and additionally requires `apply`.
 - Bugs (report only): HBS_VERBOSE parsed two ways (getenv presence at HighsMipSolver.cpp:106,175 + HighsMipSolverData.cpp:4172 vs hbs_env_on at instance_data.hpp:280) so `HBS_VERBOSE=0` turns MIP-side dumps ON but instance diagnostics OFF. HBS_C1D_ABSORB_STATS presence-tested so `=0` enables. HBS_GREEDY_COUPLING_MAX raw atof, non-numeric -> 0.0 silently disables greedy everywhere. HBS_SLATER raw getenv+string compare, so `HBS_SLATER=0`/`off` ENABLES report-only mode.
 
+### Group B — heuristics (PADM / greedy / rounding / FJ) and deterministic effort
+
+| knob | class | read site (file:line) | default | what it does | doc? | conf |
+|---|---|---|---|---|---|---|
+| `HBS_DETERMINISTIC` | live-default | `highs/bilevel/core/det_effort.hpp:32` | 1 (on) | `=0` switches every heuristic/PADM budget from tick-denominated work back to wall clock (13 live consumers) | no | high |
+| `HBS_TICKS_PER_SEC` | live-default | `highs/bilevel/core/det_effort.hpp:41` | 2.1e8 | Simplex-ticks-per-second calibration; multiplies every seconds→ticks conversion on the default (deterministic) path | no | high |
+| `HBS_FJ_STEPS_PER_SEC` | live-diagnostic | `highs/bilevel/core/det_effort.hpp:54` | 3.0e5 | FJ engine-steps-per-second calibration; sole consumer is `FjHeuristic::run` (`bilevel_fj.hpp:790`), i.e. only under `HBS_FJ=1` | no | high |
+| `HBS_FJ_CHECK` | live-diagnostic | `highs/bilevel/core/bilevel_fj.hpp:797` | off | Brute-force cross-check of every event-sweep jump; prints `[fj-check] N sweep mismatches` | yes | high |
+| `HBS_FJ_STALL_SECS` | live-diagnostic | `highs/bilevel/core/bilevel_fj.hpp:810` | 0.5 | Walk stall-exit threshold inside `FjHeuristic::run` | yes | high |
+| `HBS_FJ_WALK_SECS` | live-diagnostic | `highs/bilevel/core/bilevel_fj.hpp:816` | `max(stall, cap/4)` | Per-walk restart cap inside `FjHeuristic::run` | yes | high |
+| `HBS_FJ_SEED` | live-diagnostic | `highs/bilevel/core/bilevel_fj.hpp:823` | 0 | Shifts the FJ walk-RNG base seed (`42 + k*1000003`) for replicate studies | yes | high |
+| `HBS_FJ_DEBUG` | live-diagnostic | `highs/bilevel/core/bilevel_fj.hpp:950` (+2) | off | Per-run FJ stats plus `[padm-pw]` / `[fj-burst] gated` lines on stderr | yes | high |
+| `HBS_GREEDY_DOMBOUND_SHIFT` | live-default | `highs/bilevel/core/bilevel_greedy.hpp:91` | 1 (on) | `=0` drops the C1.d dom-shift list, so greedy's `extract_duals` stops aggregating `mu_j/\|a\|` into the witness lambda and its candidates get rejected on dual bounds | yes | high |
+| `HBS_GREEDY_PRICE_K` | live-default | `highs/bilevel/core/bilevel_greedy.hpp:148` | 8 | Top-k move pricing in the greedy bound-move sweep; `=0` restores the exhaustive sweep | no | high |
+| `HBS_GREEDY_DEBUG` | live-diagnostic | `highs/bilevel/core/bilevel_greedy.hpp:151` (+2) | off | `[greedy-dbg]` seed/move/C1.d/follower-status traces | no | high |
+| `HBS_ROUND_TRIES` | live-default | `highs/bilevel/core/bilevel_rounding.hpp:133` | 3 | Number of sigma-decode attempts in the non-KKT-consistent rounding path; `<2` stops after primal-trust | no | high |
+| `HBS_ROUND_DEBUG` | live-diagnostic | `highs/bilevel/core/bilevel_rounding.hpp:570` | off | `[round-dbg]` traces + polish model `output_flag`, latched once per process | no | high |
+| `HBS_PADM_DUAL_BOUNDS` | live-default | `highs/bilevel/core/kkt_heuristics.hpp:183` | 1 (on) | `=0` leaves PADM's 2nd block free-ranged instead of intersecting it with the KKT model's dual column bounds | yes | high |
+| `HBS_PADM_DEBUG` | live-diagnostic | `highs/bilevel/core/kkt_heuristics.hpp:2048` (+4) | off | `[padm-*-dbg]` lines: node query, dual-bound adoption/violation counts, stall-rescue, serial-run exit stats | yes | high |
+| `HBS_HEUR_POOL_K` | live-default | `highs/bilevel/core/kkt_heuristics.hpp:517` (+1) | 1.5 | Multiplier sizing the shared root heuristic pool from root work spent; `<=0` reverts to per-heuristic fractions | no | high |
+| `HBS_GREEDY_PARALLEL` | live-default | `highs/bilevel/core/kkt_heuristics.hpp:451` | 1 (on) | `=0` forces the greedy/rounding side lanes sequential; also a precondition of `fj_par` | no | high |
+| `HBS_FJ_PAR` | live-diagnostic | `highs/bilevel/core/kkt_heuristics.hpp:463` | 1 (on) | `=0` drops the FJ bus lane for the sequential `fj_root`+ladder topology; needs `HBS_FJ=1` and `-j>=2` | yes | high |
+| `HBS_SD_DUAL_SEED` | live-default | `highs/bilevel/core/kkt_heuristics.hpp:626` (+1) | 1 (on) | One feature, two ends: `HighsSdRootAggregate.cpp:593` stores the SD-free plain root LP optimum, `kkt_heuristics.hpp:626` re-runs greedy+PADM from it as an alternate seed (keep-best) | no | high |
+| `HBS_GREEDY_PADM_MULT` | live-default (`-j>=2`) | `highs/bilevel/core/kkt_heuristics.hpp:722` | 1.5 | Multiple of padm-root's runtime the parallel greedy lane may keep running before cancel | no | high |
+| `HBS_GREEDY_MIN_SECS` | live-default (`-j>=2`) | `highs/bilevel/core/kkt_heuristics.hpp:724` (+1) | 2 | Floor of that greedy grace window (site 800 is the `-j 2` FJ-filler variant, FJ-only) | no | high |
+| `HBS_NODE_HEUR_START` | live-default | `highs/bilevel/core/kkt_heuristics.hpp:872` | 5 | Warm-up gate: no node heuristic (PADM/round/FJ) fires before this much heuristic-clock work | no | high |
+| `HBS_ROUND_NODE_SECS` | live-diagnostic | `highs/bilevel/core/kkt_heuristics.hpp:995` | 1 | Per-fire cap of the node rounding polish; unreachable unless `HBS_ROUND_NODES=1` (default off) | no | high |
+| `HBS_FJ_NODE_SECS` | live-diagnostic | `highs/bilevel/core/kkt_heuristics.hpp:1071` | 1 | Per-fire cap of the node FJ burst; needs `HBS_FJ=1` (works at `-j 1`) | no | high |
+| `HBS_ROUND_SECS` | live-default | `highs/bilevel/core/kkt_heuristics.hpp:1686` (+1) | 5 | Time cap of root rounding (1686) and of the candidate polish lane (1260) | no | high |
+| `HBS_FJ_SECS` | live-diagnostic | `highs/bilevel/core/kkt_heuristics.hpp:1309` | 2 | fj-root time cap; `fj_time_cap()` is called on the default path but the value is discarded unless `HBS_FJ=1` and `-j>=2` | yes | high |
+| `HBS_FJ_BURST` | live-diagnostic | `highs/bilevel/core/kkt_heuristics.hpp:1458` | 1 (on) | `=0` disables the FJ→PADM ladder; only caller is the serial `fj_root` hit path (triple-gated) | yes | high |
+| `HBS_FJ_BURST_SECS` | live-diagnostic | `highs/bilevel/core/kkt_heuristics.hpp:1462` | 0.5 | Per-burst budget in that ladder (same triple gate) | yes | high |
+| `HBS_FJ_BURST_MAX` | live-diagnostic | `highs/bilevel/core/kkt_heuristics.hpp:1465` | 4 | Max burst→re-solve rounds in that ladder (same triple gate) | yes | high |
+| `HBS_FJ_BURST_FRAC` | live-diagnostic | `highs/bilevel/core/kkt_heuristics.hpp:1470` | 0.02 | Cumulative burst-time tax cap as a fraction of remaining B&B time; `<=0` disables the gate | yes | high |
+| `HBS_PADM_PW` | live-diagnostic | `highs/bilevel/core/kkt_heuristics.hpp:1476` | 1 (on) | `=0` keeps the ladder's PADM re-solves uniform instead of weighting by FJ's per-pair GLS bump counts | yes | high |
+| `HBS_PADM_PW_CAP` | live-diagnostic | `highs/bilevel/core/kkt_heuristics.hpp:1478` | 10 | Clamp `w_i in [1/cap, cap]` on those per-pair weights | yes | high |
+| `HBS_STRATCUT_DIAG` | live-diagnostic | `highs/bilevel/core/kkt_heuristics.hpp:1710` | off | `[stratcut-diag]` line reporting strategy-value family-cut violation at the root LP and up to 20 node LPs | no | high |
+| `HBS_PADM_PROBE` | live-default | `highs/bilevel/core/kkt_heuristics.hpp:1815` | 0.25 | Fraction of padm-root's budget after which a run that has closed zero ADM alternations is aborted (`probe_tick_limit`); `=0` disarms | no | high |
+| `HBS_PADM_PORTFOLIO` | live-default (`-j>=2`) | `highs/bilevel/core/kkt_heuristics.hpp:1829` (+2) | 1 (on) | `=0` reverts root PADM to the single instance instead of `j - reserved_lanes` diversified workers; the two `HighsMipSolver.cpp` sites are `-V` banner text | yes | high |
+
+GROUP B NOTES:
+- Zero dead/unreachable. `FjHeuristic` and `fj_padm_ladder` are both fully present and called.
+- FJ sub-knob reachability tiers under `HBS_FJ=1`:
+  * any `-j` (node bursts): `HBS_FJ_STALL_SECS`, `_WALK_SECS`, `_SEED`, `_CHECK`, `_DEBUG`, `HBS_FJ_STEPS_PER_SEC`, `HBS_FJ_NODE_SECS`.
+  * `HBS_FJ=1` + `-j>=2`: `HBS_FJ_PAR`, `HBS_FJ_SECS`.
+  * `HBS_FJ=1` + `-j>=2` + `HBS_FJ_PAR=0` (triple-gated; `fj_padm_ladder` has exactly one caller, `kkt_heuristics.hpp:827`, on the `!fj_par` branch): `HBS_FJ_BURST`, `_BURST_SECS`, `_BURST_MAX`, `_BURST_FRAC`, `HBS_PADM_PW`, `HBS_PADM_PW_CAP`.
+- All of group B is additionally gated on `relaxation_mode_ == LP_LP` (`kkt_reformulation.hpp:1478-1488` disables greedy/rounding/PADM-root under `-r mip-lp`), so here mip-lp REDUCES reachability rather than adding it.
+- `HBS_PADM_PROBE` is live on both the portfolio and the serial padm-root path, in both det and wall mode: `probe_frac` -> `probe_ticks` -> `Options::probe_tick_limit`, consumed at `default_terminator.hpp:98` and `padm_heuristic.hpp:951/974`.
+- `HBS_STRATCUT_DIAG`'s target is alive and internalized: `family_cut_violation` at `highs/bilevel/core/strategy_cuts.hpp:192`.
+- Doc mismatches: `HBS_FJ_DEBUG`, `HBS_PADM_DEBUG`, `HBS_FJ_CHECK` are documented as `set/unset` but now go through `hbs_env_on(..., false)`, so `=0` does NOT enable.
+- Bugs (report only): `HighsMipSolver.cpp:119` reports portfolio state with `atoi(pf) != 0` while the real gate (`kkt_heuristics.hpp:1829`) uses `hbs_env_on`, so `HBS_PADM_PORTFOLIO=on` prints `padm-portfolio=off` while the portfolio runs. `HBS_GREEDY_PRICE_K` raw `atoi`: `=on` means 0, i.e. DISABLES pricing. Raw-`atof` seconds knobs (`HBS_ROUND_SECS=off` -> cap 0). `HBS_SD_DUAL_SEED` parsed by two parsers (`envFrac` producer, `hbs_env_on` consumer) that diverge on words/fractions. `kkt_heuristics.hpp:469` calls `fj_time_cap(data_out)` unconditionally even when `fj_enabled_` is false.
+
+### Group C — complementarity intersection cuts (`HighsComplementarityCuts.cpp`, `HighsSeparation.cpp`)
+
+Under the `-C root` default the ROOT pass runs and the NODE pass does not. Only five of
+these 30 knobs touch the root pass at all; the rest are gated behind `!atRoot`
+(`HighsComplementarityCuts.cpp:2357`) and need `-C node` / `-C both`.
+
+| knob | class | read site (file:line) | default | what it does | doc? | conf |
+|---|---|---|---|---|---|---|
+| `HIGHS_COMPL_DYN` | live-default | `highs/mip/HighsComplementarityCuts.cpp:137` | 1e7 | Coefficient-dynamism rejection threshold in `buildCutForPair` (:1542) — root AND node | yes | high |
+| `HIGHS_COMPL_PAR` | live-diagnostic | `highs/mip/HighsComplementarityCuts.cpp:150` | 0.9 | Cosine-parallelism filter in `selectNodeCuts` (:1868) — NODE only | yes | high |
+| `HIGHS_COMPL_TILT` | live-default | `highs/mip/HighsComplementarityCuts.cpp:166` | 0.5 | α (s-bound) tilt fraction (:2186) — root AND node | yes | high |
+| `HIGHS_COMPL_TILT_L` | live-default | `highs/mip/HighsComplementarityCuts.cpp:178` | 0.5 | β (λ-bound) tilt candidate fraction (:2201) — root AND node | yes | high |
+| `HBS_CUT_TILT_BESTOF` | live-default | `highs/mip/HighsComplementarityCuts.cpp:190` | 1 (on) | Also build the untilted variant and keep the better score (:2212); `=0` restores blind α tilt | yes | high |
+| `HIGHS_COMPL_CAND_MULT` | live-diagnostic | `highs/mip/HighsComplementarityCuts.cpp:202` | 1 | Node candidate pool = mult × cut limit (:2525) — NODE only | yes | high |
+| `HIGHS_COMPL_GLOBALIZE` | live-diagnostic | `highs/mip/HighsComplementarityCuts.cpp:213` (+1) | 2 | Shifted-apex globalization mode; every read is behind `!atRoot` — NODE only | yes | high |
+| `HIGHS_COMPL_GLOBALIZE_MINREL` | live-diagnostic | `highs/mip/HighsComplementarityCuts.cpp:224` | 0.5 | Mode-2 relative-score gate for pooling the global companion (:2308) — NODE only | yes | high |
+| `HIGHS_COMPL_GLOBALIZE_MAXDEAD` | live-diagnostic | `highs/mip/HighsComplementarityCuts.cpp:235` | 0.2 | Margin-death fraction latching the globalization kill-switch (:813) — NODE only | yes | high |
+| `HIGHS_COMPL_BPC` | live-diagnostic | `highs/mip/HighsComplementarityCuts.cpp:253` | 1 (on) | Enables bound-product cuts (:870); `emitBoundProductCuts` returns unconditionally at the root (:858) — NODE only | yes | high |
+| `HBS_CUT_ANCHOR_MINSHIFT` | live-diagnostic | `highs/mip/HighsComplementarityCuts.cpp:269` | 1 (on) | Anchor-side choice in `buildGlobalizationTables` (:1083, :1140), called only under `globalize` — NODE only | yes | high |
+| `HBS_CUT_DIAG` | live-diagnostic | `highs/mip/HighsComplementarityCuts.cpp:277` (+1) | unset (off) | `[cutdiag]` exit summary + `=2` per-cut `[cutrow]` lines (:2241); counters fire on both passes, print-only | no | high |
+| `HBS_CANDSTAT` | live-diagnostic | `highs/mip/HighsComplementarityCuts.cpp:343` | unset (off) | `[candstat]` candidate accounting; every increment is `!atRoot`, so it prints an all-zero line under `-C root` | no | high |
+| `HBS_CUT_DEPTH` | live-diagnostic | `highs/mip/HighsComplementarityCuts.cpp:392` | 0 (off) | Hard depth cutoff for node cuts (:2369) — NODE only | no | high |
+| `HBS_CUT_DEPTH_STEP` | live-diagnostic | `highs/mip/HighsComplementarityCuts.cpp:400` | 0 (off) | Decaying per-node accepted-cut cap (:2457) — NODE only | no | high |
+| `HBS_DEPTHSTAT` | live-diagnostic | `highs/mip/HighsComplementarityCuts.cpp:406` (+1) | unset (off) | Two print-only histograms: `[depthstat-cut]` (node only) and `[depthstat-round]`/`[depthstat-loop]` in `HighsSeparation.cpp:44`, which DOES fill on the default path | no | high |
+| `HBS_CUT_MINSCORE` | live-diagnostic | `highs/mip/HighsComplementarityCuts.cpp:474` | 2 | Selects the add-time efficacy floor mode in `selectNodeCuts` (:1788) — NODE only | no | high |
+| `HBS_CUT_MINSCORE_DEPTH` | live-diagnostic | `highs/mip/HighsComplementarityCuts.cpp:487` | 8 | Depth below which the score floor is not applied (:1788) — NODE only | no | high |
+| `HBS_CUT_MINSCORE_F0` | live-diagnostic | `highs/mip/HighsComplementarityCuts.cpp:495` | 0.5 | Initial/only floor factor, used by both floor modes (:1795, :1808) — NODE only | no | high |
+| `HBS_CUT_MINSCORE_LOW` | live-diagnostic | `highs/mip/HighsComplementarityCuts.cpp:1818` | 20 | Starvation-guard divisor `n/low_div`; read only inside the `nodeCutMinScore()==1` branch — needs `-C node`/`both` AND `HBS_CUT_MINSCORE=1` | no | high |
+| `HBS_FLOORSTAT` | live-diagnostic | `highs/mip/HighsComplementarityCuts.cpp:501` | unset (off) | `[floorstat]` score-floor accounting; incremented only inside `selectNodeCuts` — NODE only, print-only | no | high |
+| `HIGHS_COMPL_GLOBAL_STATS` | live-diagnostic | `highs/mip/HighsComplementarityCuts.cpp:535` | unset (off) | `[compl-globalize]`/`[compl-bpc]` exit one-liner; all counted events are node-only, so nothing prints under `-C root` | yes | high |
+| `HIGHS_COMPL_CUT_CHECK_SOL` | live-diagnostic | `highs/mip/HighsComplementarityCuts.cpp:561` | unset | Loads a reference point and reports cuts that cut it off (`debugCheckCut` :1949, BPC :985); works in a NORMAL build, covers root and node cuts | yes | high |
+| `HBS_DBGSOL_LPSCAN` | live-diagnostic | `highs/mip/HighsComplementarityCuts.cpp:1597` | unset (off) | Scans all LP cut rows against the DebugSol reference; inside `#ifdef HIGHS_DEBUGSOL` AND `debugSolActive` — needs a DEBUGSOL build | no | high |
+| `HIGHS_COMPL_ANALYTICS` | live-diagnostic | `highs/mip/HighsComplementarityCuts.cpp:1630` (+1) | unset (off) | One-shot `[compl-analytics]` pair/bound report at the first separation call (:2431) — fires on the ROOT pass | yes | high |
+| `HBS_CCUT_NO_BTRAN_REUSE` | live-diagnostic | `highs/mip/HighsComplementarityCuts.cpp:2129` | unset (off) | Disables the `getBasisInverseRow`→`getReducedRow` BTRAN reuse (:2142, :2155) — both passes; pure A/B, coefficients bit-identical | no | high |
+| `HBS_CUT_LIMIT` | live-diagnostic | `highs/mip/HighsComplementarityCuts.cpp:2444` | 0 (off) | Overrides `mip_complementarity_cut_limit`; `effective_limit` uses it only in the non-root arm (:2519) — NODE only | no | high |
+| `HBS_CUT_ROOT_LIMIT` | live-default | `highs/mip/HighsComplementarityCuts.cpp:2516` | 30 | Cap on violated pairs turned into cuts per ROOT separation call (:2519) | yes | high |
+| `HBS_CUTUSE_WINDOW` | live-diagnostic | `highs/mip/HighsSeparation.cpp:239` (+1) | 50 | Rounds before the `[cutuse]` detector latches `cutuse_phase_`; the counter DOES run by default but both consumers are inert then | no | med |
+| `HBS_CUTUSE_MINFRAC` | live-diagnostic | `highs/mip/HighsSeparation.cpp:243` (+1) | 0.15 | Improving-round fraction below which `cutuse_phase_` latches to 2 (kill node cuts); same inert-consumer situation | no | med |
+
+GROUP C NOTES:
+- Zero dead/unreachable.
+- `HIGHS_COMPL_BPC`: `emitBoundProductCuts` starts with `if (ctx.atRoot) return;` (:858, the rootnobpc-300 result), and node separation is off by default, so under the shipped default the knob cannot change anything. Reachable only under `-C node`/`-C both`, where its `=0` arm is a real feature switch.
+- `HBS_CUTUSE_WINDOW`/`_MINFRAC`: contrary to the "never opens" note, the detector DOES run on the default path (`HighsSeparation.cpp:232` needs only `compl_mode && num_nodes != 0 && scaledOptimal`; node separation rounds still happen under `-C root` because they are gated by `mip_allow_cut_separation_at_nodes`, default true). But `cutuse_phase_` has exactly two consumers and both are inert by default: `HighsComplementarityCuts.cpp:2363` kills NODE cut generation (already off), and `HighsMipSolver.cpp:1464` shortens the plunge limit only when `max_num_workers > 1` (needs `HBS_HIGHS_OPTS="parallel=on"` plus `-j>=2`). Confidence med: could not rule out by reading that a sub-MIP or restart path re-reads the phase.
+- All four `HBS_CUT_MINSCORE*` still feed the gate, none superseded. Default mode is 2, so `_LOW` (mode-1 only) is doubly off-default.
+- Every print-only knob still has live `fprintf`s; none is an orphaned flag.
+- Doc mismatches: the `HIGHS_COMPL_BPC` row (`solver_options.md:206`) reads as if the knob is live on the default path — root BPC is now skipped unconditionally. `HBS_CUT_ANCHOR_MINSHIFT` (:96), `HIGHS_COMPL_PAR` (:199), `HIGHS_COMPL_CAND_MULT` (:202), `HIGHS_COMPL_GLOBALIZE*` (:203-205), `HIGHS_COMPL_GLOBAL_STATS` (:207) are all described without noting they are unreachable under the `-C root` default. The `HBS_CUTUSE_LOG` tombstone (:117) says the counters "drive the node-cut phase" — true of the code, but the phase no longer steers anything by default.
+- Stale in-code comments (report only): `HighsComplementarityCuts.cpp:463` says `HBS_CUT_MINSCORE` "0 = off (default)" but :475 returns 2 when unset (same stale framing at :442 and `HighsComplementarityCuts.h:89`); :2455 and :2463 still say the root cap is "the fixed cap 100" — it is `HBS_CUT_ROOT_LIMIT`, default 30 since 2026-09-09.
+- Presence-test knobs where `=0` still ENABLES: `HBS_CUT_DIAG`, `HBS_CANDSTAT`, `HBS_DEPTHSTAT` (both sites), `HBS_FLOORSTAT`, `HIGHS_COMPL_GLOBAL_STATS`, `HIGHS_COMPL_ANALYTICS`, `HBS_DBGSOL_LPSCAN`, `HBS_CCUT_NO_BTRAN_REUSE`.
+- Bug (report only): `HBS_DBGSOL_LPSCAN`'s `getenv` at :1597 is not latched into a static, so it re-reads the environment on every node containing the reference point — the only knob in this group paying a `getenv` per call.
+
+### Group D — MIP driver (`HighsMipSolver.cpp` / `HighsMipSolverData.cpp`)
+
+| knob | class | read site (file:line) | default | what it does | doc? | conf |
+|---|---|---|---|---|---|---|
+| `HBS_PROBE_TRACE` | live-diagnostic | `highs/mip/HighsMipSolverData.cpp:67` | off (presence-test) | `ProbeEnvConfig::trace`; stderr probe traces (10 consumers) plus the `trace_time` accumulators at :1390 | no | high |
+| `HBS_PROBE_PERTURB` | live-default | `highs/mip/HighsMipSolverData.cpp:68` | 1 (on) | `ProbeEnvConfig::perturb` (:1158 serial, :2018 bg); `=0` zeroes `dual_simplex_cost_perturbation_multiplier` on the probe LP, load-bearing for the objective-bound bailout | no | high |
+| `HBS_PROBE_FUTILITY` | live-default | `highs/mip/HighsMipSolverData.cpp:70` | 30.0 | `futility_secs` (:1375 → `futileAbort()`): aborts a probe pass that produced no decision after N effort-seconds | no | high |
+| `HBS_PROBE_EVALPROP` | live-default | `highs/mip/HighsMipSolverData.cpp:73` | 2 (adaptive) | `eval_prop_mode` (:1411-1414): per-eval propagation of the forced side (0 never / 1 always / 2 adaptive) | no | high |
+| `HBS_PROBE_DECPROP` | live-default | `highs/mip/HighsMipSolverData.cpp:74` | 8 | `dec_prop` (:1498): `applyDecision` cascade-propagation cadence | no | high |
+| `HBS_PROBE_ADAPT` | live-default | `highs/mip/HighsMipSolverData.cpp:75` | 1 (on) | `adapt` (:1604, :1691-1697): per-side adaptive stall abort instead of the joint `stallCheck()` | no | high |
+| `HBS_PROBE_STREAM` | live-default (`-j>=2`) | `highs/mip/HighsMipSolverData.cpp:76` | 1 (on) | `stream` → `cfg.stream_live` (:1843): bg probe publishes each fixing live vs batching at pass end | no | high |
+| `HBS_PROBE_ZORDER` | live-default (`-j>=2`) | `highs/mip/HighsMipSolverData.cpp:77` | 1 (on) | `zorder` (:1819, :1857-1870): descending best-z re-sweep ordering in the bg probe | no | high |
+| `HBS_PROBE_ROOTLB` | live-default | `highs/mip/HighsMipSolverData.cpp:78` | 1 (on) | `rootlb` (bg :1846/:1868 and serial :2228/:2290/:2304/:2336): enables the improving-solution lower-bound by-product sink | no | high |
+| `HBS_PROBE_DUALPROOF` | live-default | `highs/mip/HighsMipSolverData.cpp:79` | 1 (on) | `dualproof` (bg :1847-1869, serial :2229-2337): harvests refutation dual proofs, applied as FBBT rows at :2389-2391 | no | high |
+| `HIGHS_COMPL_REDCOST` | live-default | `highs/mip/HighsMipSolverData.cpp:977` (+1 echo) | 3 | Bitmask via `complRedcostMode()`; bit0→:2415, bit1→:1073, bit2→:1051, bit3→:4428 — all four bits have live consumers | yes | high |
+| `HIGHS_COMPL_REDCOST_LOG` | live-diagnostic | `highs/mip/HighsMipSolverData.cpp:984` | 0 (off) | `complRedcostLog()`; log prints only (7 sites) | yes | high |
+| `HIGHS_COMPL_PROBE` | live-default | `highs/mip/HighsMipSolverData.cpp:1124` | 7 | Bitmask via `complProbeMode()`; `&3` gate :1132/:2154, `&2` :1710, `&4` :1132/:2166/:2199/:2200, `&8` :2158, `&16` :1711. **Bit 0 has no dedicated consumer** — see notes | yes | high |
+| `HIGHS_COMPL_PROBE_STALL_FRAC` | live-default | `highs/mip/HighsMipSolverData.cpp:1950` | 0.02 | Scaled term of `complProbeStallLimit()`; `<=0` disables the yield-stall abort entirely | yes | high |
+| `HIGHS_COMPL_PROBE_STALL_MIN` | live-default | `highs/mip/HighsMipSolverData.cpp:1954` | 80 | Floor of the yield-stall limit | yes (grouped row) | high |
+| `HIGHS_COMPL_PROBE_STALL_MAX` | live-default | `highs/mip/HighsMipSolverData.cpp:1958` | 160 | Cap of the yield-stall limit; `<=0` uncaps | yes (grouped row) | high |
+| `HIGHS_COMPL_PROBE_BACKGROUND` | live-default (`-j>=2`) | `highs/mip/HighsMipSolverData.cpp:1972` (+1 echo) | auto = on for `-j>=2` | `complementarityBackgroundEnabled()`; gates `startBackgroundProbe` (:1980) and the serial-probe skip (:2131) | yes | high |
+| `HIGHS_COMPL_PROBE_SERIAL` | live-default (`-j>=2`) | `highs/mip/HighsMipSolverData.cpp:2128` | 1 (on) | `serial_first`; `=0` returns 0 from `complementarityRootProbe` when bg probing is on (no-op at `-j 1`) | yes | high |
+| `HIGHS_COMPL_PROBE_TIME` | live-default | `highs/mip/HighsMipSolverData.cpp:2136` | 5.0 | Cumulative serial-probe budget; gates pass start at :2154 and feeds `pass_budget`/`min_followup` | yes | high |
+| `HIGHS_COMPL_PROBE_MIN_FOLLOWUP` | live-default | `highs/mip/HighsMipSolverData.cpp:2148` | `max(1, budget/5)` | Floor on the post-restart probe pass budget (:2151) | yes | high |
+| `HIGHS_COMPL_PROBE_PAR` | live-diagnostic | `highs/mip/HighsMipSolverData.cpp:2239` | 0 (off) | `par_env`; fans the root probe scan across N workers (:2244-2320). Off-by-default experiment; needs `-j>=2`, `use_lp`, `pairs>=64`, not `seed_pseudocost` | no | high |
+| `HBS_SEP_BOUND_STALL_K` | live-default | `highs/mip/HighsMipSolverData.cpp:4757` | 5 | Bound-tailing-off exit for the root separation loop (:4781-4783), under `mip_complementarity_root_cuts` (default true) | yes | med |
+| `HBS_SD_CAPBOUND_DEBUG` | live-diagnostic | `highs/mip/HighsMipSolverData.cpp:5460` (+2 in `HighsSdCapBoundCuts.cpp`) | off (presence-test) | This site: one `[sd-capbound-remap]` stderr line reporting link survival across presolve | yes | high |
+| `HBS_SD_ROOT_AGG_DEBUG` | live-diagnostic | `highs/mip/HighsMipSolverData.cpp:3033` (+3) | off (presence-test) | This site: two `[sd-root-agg] debug:` stderr prints on runSetup infeasibility / fractional-fixed integer | no | high |
+| `HBS_SEEDED_CUTS_LOG` | live-diagnostic | `highs/mip/HighsMipSolverData.cpp:6145` (+2) | off (presence-test) | This site: `[sd-root-agg]` three-channel report and `[sd-remap]` template USABLE/DISABLED stderr lines | yes | high |
+| `HBS_TREE_WORKERS` | live-diagnostic | `highs/mip/HighsMipSolver.h:192` (+1 echo) | `j+1` for pair models | Overrides `getMaxNumWorkers()`, which hard-returns 1 unless `options_mip_->parallel == "on"` — bites only under `HBS_HIGHS_OPTS="parallel=on"` + `-j>=2` | no | high |
+| `HBS_TREE_SUBTREE` | live-diagnostic | `highs/mip/HighsMipSolver.cpp:528` (+1 echo) | 0 (off) | Sets `mipdata_->subtree_mode_` (needs `getMaxNumWorkers()>1`); consumed :579, :593, :1459, :1478 — sticky per-worker subtree search, labelled EXPERIMENTAL in the code | no | high |
+| `HBS_PARALLEL_START_SECS` | live-diagnostic | `highs/mip/HighsMipSolver.cpp:1388` (+1 echo) | 2.0 | `par_start_secs` → `parallelArmed()` (:1408-1414) ramp-up threshold; `parallelArmed` returns false when `max_num_workers<=1`, so it needs `parallel=on` | no | high |
+| `HBS_PARALLEL_START_NODES` | live-diagnostic | `highs/mip/HighsMipSolver.cpp:1392` (+1 echo) | 5000 | Same `parallelArmed()` node threshold (:1415); same `parallel=on` precondition | no | high |
+| `HBS_PLUNGE` | live-default | `highs/mip/HighsMipSolver.cpp:1455` (+2) | unset (adaptive: 100 serial / 15 parallel-with-cuts) | Forces the `plunge_limit` passed to `processNodes` (:1466-1473). Reached on the DEFAULT SERIAL path — the `env_plunge_set` branch precedes the `max_num_workers>1` branch | no | high |
+| `HBS_TREE_PLUNGE` | live-diagnostic | `highs/mip/HighsMipSolver.cpp:579` (+1 echo) | 100 | Sets `subtree_plunge_limit`, used only when `subtreeActive()` (:1462): `parallel=on` AND `HBS_TREE_SUBTREE=1` AND fully ramped up | no | high |
+| `HBS_LAMBDA_CLEANUP_STATS` | live-diagnostic | `highs/mip/HighsMipSolver.cpp:1802` | off (presence-test) | Gates the `[lambda-cleanup]` stdout stats block in `cleanupSolve()` | yes | high |
+
+GROUP D NOTES:
+- Zero dead/unreachable. The parallel tree code is intact, not removed: `getMaxNumWorkers()` (`HighsMipSolver.h:184`) hard-returns 1 unless `options_mip_->parallel == "on"`; the option default is `choose`, and `HBS_HIGHS_OPTS` is applied at `kkt_reformulation.hpp:1150` before the MIP solve, so `HBS_HIGHS_OPTS="parallel=on"` genuinely reaches it. All five parallel-tree knobs are reachable in that opt-in configuration.
+- `HBS_SEP_BOUND_STALL_K` med confidence: the code comment at :4745-4755 states that on the curated 434 at defaults no instance even reaches 6 rounds, so at k=5 the gate is asserted to be a no-op today. Non-default values (k=1,2) demonstrably change results, so it is not dead — but hard-coding 5 would provably change nothing. Open question: whether that measurement survived the 2026-09 cut-front changes.
+- `HBS_PLUNGE` vs `HBS_TREE_PLUNGE`: `HBS_PLUNGE` overrides the GLOBAL plunge/barrier interval in the main node loop and is reachable on the plain default serial path; `HBS_TREE_PLUNGE` sets a PER-WORKER plunge length used only inside sticky subtree mode. In the priority chain at :1461-1473, `subtreeActive()` wins over `HBS_PLUNGE`, so setting both leaves `HBS_PLUNGE` inert.
+- Doc mismatches:
+  * **`HIGHS_COMPL_PROBE` bit 0 is not honoured.** `solver_options.md:180` says "Bit 0 = column-pair decisions". The only low-bit test in the code is `!(mode & 3)` (:1132, :2154), which gates the WHOLE pass on EITHER bit. The column loop at :1631 has no `mode & 1` guard and `order` is built unconditionally (`complementarityProbeOrder()` :2220/:2025). So `HIGHS_COMPL_PROBE=2` ("row pins only") still runs full column-pair probing. Bits 1-4 are correctly honoured.
+  * `HIGHS_COMPL_PROBE` bit 1 description is stale: the doc says row-pin decisions are "applied only while the tree is empty", but :1710-1711 also allows them whenever `force_row_pins` is set, which the background side-probe sets unconditionally (:1862).
+  * `HBS_PARALLEL_START_SECS` is no longer seconds by default: :1408-1414 denominates the threshold in synthetic simplex ticks whenever `det_effort()` is on (the default). Name and `[config]` banner both still say seconds.
+  * The ten `HBS_PROBE_*` knobs, the four `HBS_TREE_*`/`HBS_PARALLEL_START_*` knobs, `HBS_PLUNGE`, `HIGHS_COMPL_PROBE_PAR`, `HBS_SD_ROOT_AGG_DEBUG` and `HBS_VERBOSE` have no `solver_options.md` row (the `HBS_PROBE_*` entries there are all `DELETED 2026-09` tombstones for DIFFERENT knobs).
+- Bugs (report only): presence-test knobs where `=0` still enables — `HBS_PROBE_TRACE`, `HBS_SD_CAPBOUND_DEBUG`, `HBS_SD_ROOT_AGG_DEBUG`, `HBS_SEEDED_CUTS_LOG`, `HBS_LAMBDA_CLEANUP_STATS`, `HBS_VERBOSE`, and the behaviour-changing one, **`HBS_PLUNGE`**: :1455 presence-tests and :1457 does `max(1, atoi(...))`, so `HBS_PLUNGE=0` sets plunge length **1**, not "disabled". `reportRunBanner()` writes to raw `std::cout`, bypassing `log_options`/`output_flag` (:124-158).
+- Banner-only sites (behaviour lives elsewhere): `HBS_PRESOLVE` `HighsMipSolver.cpp:158`, `HBS_PADM_PORTFOLIO` :119/:157, `HIGHS_COMPL_GLOBALIZE` :153, `HBS_VERBOSE` :106/:175 + `HighsMipSolverData.cpp:4172`.
+
 <!-- MAIN TABLE INSERTED BELOW -->
 
 ## Appendix A — env knobs outside the 185-knob list
