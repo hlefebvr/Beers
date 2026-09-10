@@ -480,17 +480,21 @@ predicted ("they agree only because nothing currently writes a primal column
 bound on `model_` after `ModelBuilder::hpr`"). It removes the latent split
 rather than a live bug. ctest 207/207, reference values unchanged.
 
-### 1.14 OPEN (found 2026-09-09 while verifying 5.2) · MEDIUM · `biella1_0_100` reports Optimal and then fails HiGHS's own final check
+### 1.14 FIXED 2026-09-10 · MEDIUM, and it was a REPORTING disagreement, not a soundness bug · `biella1_0_100` reports Optimal and then fails HiGHS's own final check
 
-`highs-bilevel -i biella1_0_100 -r lp-lp` prints a clean
+`highs/lp_data/Highs.cpp:4647-4690` (the fix), `highs/util/HighsSparseMatrix.cpp:1231`
+and `highs/lp_data/HighsLpUtils.cpp:3016` (the two routines), `biella1_0_100`.
+
+`highs-bilevel -i biella1_0_100 -r lp-lp` printed a clean
 
 ```
   Status            Optimal
   Primal bound      10000000000
   Nodes             1
+                    0 (row viol.)
 ```
 
-and then HiGHS's own end-of-solve verification prints
+and then HiGHS's own end-of-solve verification printed
 
 ```
 ERROR:   MIP solver claims optimality, but with num/max/sum
@@ -498,26 +502,156 @@ ERROR:   MIP solver claims optimality, but with num/max/sum
 ERROR:   Setting model status to Solve error
 ```
 
-so the bilevel solving report and the model status disagree. Under 5.9's exit
-codes the run now exits 4 (numeric) rather than 0, which is how it was noticed
-at all — before 5.9 every non-throwing run exited 0 and this was invisible to
-the harness.
+Under 5.9's exit codes the run exited 4 (numeric) rather than 0, which is how it
+was noticed at all.
 
-**Not caused by anything in the `vanilla-path-fixes` round.** The pre-change
-baseline log carries the same two ERROR lines, and a control build with
-`simplex_carry_dse_weights` defaulted back to `true` (i.e. 5.2 reverted in
-effect) reproduces it 3/3.
+**The offending entity: row 0** of the KKT MIP — an equality row, `lower =
+upper = 1e10`, 7328 nonzeros, individual terms up to 7.4e9. Massive
+cancellation down to 1e10.
 
-**It is load-dependent**, which is the interesting part: 6/6 serial runs hit it,
-but several runs made with eight instances in parallel on a loaded box did not.
-One node, so this is a root-only path — a timing-sensitive root heuristic
-accepting a point at 3.8e-06 primal violation looks like the place to start. The
-violation is one row at ~4e-06, just past a 1e-6-scale tolerance, on an instance
-whose log also warns about excessively large row bounds (`Consider scaling the
-bounds by 1e-4`).
+**What each side computed for it** (measured with a temporary instrument that
+printed both evaluations from the same solve, plus a 128-bit reference):
 
-Left alone deliberately: out of scope for section 5, and it needs its own
-investigation rather than a tolerance nudge.
+| | activity | residual vs. `upper` | verdict |
+|---|---|---|---|
+| true value (`__float128`) | `10000000000.000002` | `+1.907e-06` = 1 ulp | — |
+| MIP, `calculateRowValuesQuad` | `10000000000.000002` | `+1.907e-06` | feasible |
+| `Highs`, `productQuad` | `10000000000.000004` | `+3.815e-06` = 2 ulp | 1 primal infeasibility |
+
+`ulp(1e10)` is `2^-19` = `1.9073486328125e-06`. The reported violation of exactly
+`2^-18` is two of them. That is why it was a power of two.
+
+**Mechanism.** Three of the obvious explanations really are refuted, and the
+instrument confirmed each on the live run: the two sides hold the *same* `HighsLp`
+(`solver.orig_model_ == &model_.lp_` printed as true), read the *same* bounds
+(`1e10` on both sides — the "modified bounds" hypothesis via
+`activeModifiedUpperBounds` is wrong), use the *same* tolerance, and the MIP's
+cached `row_violation_` was *not* stale (re-running `solutionFeasible` on the
+shipped data at the end of `Highs::run` reproduced the cached `0`).
+
+The predicates are also identical, which is worth stating because it looks like a
+likely culprit and is not. `HighsMipSolver::solutionFeasible` rejects when `value
+> upper + tol` and then requires `value - upper <= tol`; `infeasibility()` in
+`HighsUtils.h`, reached from `getVariableKktFailures`, computes an infeasibility
+under the same `value > upper + tol` test and clamps the reported residual to
+`tol` whenever that infeasibility is zero. Both therefore flag exactly when
+`value > upper + tol` **and** `value - upper > tol`. (Both do absorb the
+tolerance: `1e10 + 1e-6` rounds to `1e10 + 1ulp`, because `1e-6` is only ~5% above
+the half-ulp `9.537e-07`. But they absorb it identically.)
+
+The disagreement was entirely about the **row activity**, and it comes from two
+routines that both call themselves quad while only one of them multiplies in quad:
+
+```cpp
+// HighsSparseMatrix::productQuad          -- the term is a DOUBLE product
+value[this->index_[iEl]] += row[iCol] * this->value_[iEl];
+
+// calculateRowValuesQuad                  -- the term is an exact two_product
+row_value_quad[row] += static_cast<HighsCDouble>(col_value[col]) * value_[i];
+```
+
+`HighsCDouble::operator+=(double)` takes an already-rounded double, so
+`productQuad` only accumulates in quad; every `a_ij * x_j` loses up to half an ulp
+of the term first, and with terms at 7.4e9 those losses accumulate to a full ulp
+at 1e10. `HighsCDouble::operator*(double)` uses `two_product`, so
+`calculateRowValuesQuad` is a true double-double dot product — and on this row it
+reproduces the 128-bit reference exactly.
+
+The MIP accepted the incumbent using `calculateRowValuesQuad`
+(`HighsMipSolverData::addIncumbent`), and `Highs::run`'s MIP tail then re-derived
+the row activities with `productQuad` before handing them to `getKktFailures`.
+One ulp of drift, straddling a threshold that sits 5% above half an ulp, was the
+whole difference between `Optimal` and `Solve error`.
+
+**Which evaluation described the true model: the MIP's.** The 128-bit reference
+agrees with it bit for bit. The point genuinely sits 1 ulp above an equality row
+whose bound is 1e10 — a *relative* residual of 1.9e-16, one machine epsilon. No
+double vector can satisfy that row more closely, so the MIP's acceptance has no
+hole here and this was never a soundness issue: it was the less accurate of the
+two evaluations overruling the more accurate one.
+
+**Fix** (`Highs.cpp:4683`, `Highs::callSolveMip`): use `calculateRowValuesQuad` for the row activities
+the final check will judge. This is not merely a nudge that happens to clear
+biella — with the same activity vector the two predicates are identical, so
+`checkOptimality` can no longer contradict the MIP for *any* model. The MIP is
+the thing that decided to report `kOptimal`; the final check must judge the point
+on the numbers the MIP used.
+
+One wrinkle the change has to carry: `productQuad` only required
+`col_value.size() >= num_col_` whereas `calculateRowValuesQuad` requires an exact
+match, and on the semi-variable path `solver.solution_` is a solution of `use_lp`
+and carries the binaries appended by `withoutSemiVariables`. The leading
+`model_.lp_.num_col_` entries are passed explicitly rather than resizing the
+solution returned to the user. Without this, four unit tests fail — three in
+`TestSemiVariables.cpp` (including `semi-variable-lower-bound` and
+`semi-variable-file`) plus `get-fixed-lp-semi` in `TestMipSolver.cpp`, each on
+`run()` returning `kError`. With it, ctest is 209/209.
+
+**Verification.** Before: 6 of 10 serial runs exited 4. After: 8/8 serial `-r
+lp-lp` runs exit 0, `Status Optimal`, 1 node, 1e10. Crucially the post-fix runs
+land on the *same* incumbent that used to fail — the instrument still computed
+`productQuad` separately and showed it still giving `10000000000.000004` and
+still failing `solutionFeasible` at `3.814697265625e-06`, while the shipped
+vector now matches the 128-bit truth. So the probe remained able to see the bug
+had the fix not worked. All seven reference instances unchanged (nodes and
+objective): 2AP05-1 19706/-38.8571428571, 2AP05-13 852/-74,
+general20-20-10-20-20-4 509/-201.513513514, lseu-0.900000 20471/5891.1,
+general20-30-20-20-20-8 3053/446.743969459, general30-30-30-20-20-9 773/83.5,
+xuLarge1000-1 100/-127.771272802. A further 11-instance spread across the
+curated set (every 40th, 60s each) produced no `Solve error` on any of them —
+6 Optimal, 5 Infeasible. Note that the change cannot affect an Infeasible
+outcome at all: it sits inside `if (solver.solution_objective_ != kHighsInf)`,
+so it only runs when there is a primal solution to judge.
+
+**Notes for whoever comes next.**
+
+- The earlier "load-dependent" reading was a red herring in its diagnosis but
+  correct in its observation. Root heuristics on this instance are on a wall-clock
+  budget (cf. the xu coin-flip finding), so which of several 1e10-objective points
+  becomes the incumbent is a path lottery. Some land on a true activity of `1e10 -
+  1ulp`, where `productQuad` happens not to drift and the run passes. Nothing is
+  load-*dependent* about the arithmetic.
+- **`-r mip-lp` measured, both ways.** On `biella1_0_100` it cannot exhibit this
+  at all: at `-t 1200` it reaches 240288 nodes with `Primal bound inf` — no
+  incumbent is ever found, let alone accepted — and ends `Time limit reached`, so
+  the MIP tail never runs with a solution to judge. (`-r lp-lp` finds the 1e10
+  point at the root, in one node.) The fixed path was therefore exercised under
+  `-r mip-lp` on instances that do finish: `2AP05-13` (Optimal, -74, matching its
+  `lp-lp` reference) and `2AP05-16` (Optimal, -34), plus three that time out
+  cleanly. No `Solve error` on any of them. Noted in passing and not pursued: the
+  gulf between the two modes here is stark — `lp-lp` has the incumbent at the
+  root, `mip-lp` has nothing after 240k nodes.
+- **`productQuad` is still the less accurate routine**, and it is left alone here.
+  It is vanilla, and it and its transpose twin have six other call sites,
+  including HEkk proof generation (`HEkk.cpp:4548,4551`) and IIS
+  (`HighsIis.cpp:711`), where changing the arithmetic is a much larger blast
+  radius than this entry warrants. If it is ever worth doing upstream, the change
+  is to form the term as `HighsCDouble(row[iCol]) * value_[iEl]` in both branches
+  of both routines. Two remaining `productQuad` call sites can in principle show
+  the same 1-ulp discrepancy in what they report: `assessLpPrimalSolution`
+  (`HighsSolution.cpp:201`) and `Highs::elasticityFilterReturn`, which recomputes
+  row activities the same way and then also calls `getKktFailures`
+  (`HighsInterface.cpp:2369`) — i.e. the exact pattern fixed here, one function
+  over.
+- **Left alone, benign, noticed on the way.** On the post-fix biella run
+  `info_.max_primal_infeasibility` is exactly `1e-06`, not the true residual
+  `1.907e-06`: `infeasibility()` clamps the reported residual to the tolerance
+  whenever the tolerance-based infeasibility is zero (upstream's #2653 comment).
+  The MIP meanwhile reports `row_violation_ = 0`, so the `delta_max_bound_
+  violation > 1e-12` test a few lines below `checkOptimality` still logs
+  "Inconsistent max bound violation: MIP solver (0); LP (1e-06)". It is
+  `highsLogDev`, so invisible at the default `log_dev_level`, and the two numbers
+  are measuring different things by construction (a clamped residual against an
+  unclamped violation), not disagreeing about the point. Worth knowing that
+  `max_primal_infeasibility` landing exactly on the tolerance is the signature of
+  that clamp having fired, not of a point sitting exactly on it.
+- The model is badly scaled and HiGHS says so on load (`excessively large row
+  bounds`, `Consider scaling the bounds by 1e-4`). An absolute `1e-6` feasibility
+  tolerance on a row whose bound is 1e10 is *below the representation granularity
+  of that row's own activity*. This fix removes the inconsistency between the two
+  checks; it does not make the tolerance meaningful on such a row. A point whose
+  true residual were 3 ulps would now be rejected by *both* — correctly by their
+  own rules, and arguably wrongly by any relative standard.
 
 ---
 
