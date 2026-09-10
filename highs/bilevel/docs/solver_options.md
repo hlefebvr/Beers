@@ -5,6 +5,107 @@ Maintained reference for every CLI option and environment variable of
 new flag, env var, or bitmask bit lands here in the same commit that
 introduces it.
 
+## How to read this file (2026-09-10 rewrite)
+
+Every knob row carries four things before the description:
+
+| column | question it answers |
+|---|---|
+| **Gate** | what configuration must hold for this knob to reach live code (`default path`, `-C node`/`both`, `-j >= 2`, `HBS_FJ=1`, `parallel=on`, a `HIGHS_DEBUGSOL` build, ...) |
+| **Exercised?** | has any recorded benchmark run ever used that configuration -- measured against the 157 runs in `bilevel-benchmarks/results/runs.db` (`solver_args` + `env_knobs`), spanning 2026-07-20 .. 2026-09-09 |
+| **Verdict** | the MEASURED result on record for this knob or for the mechanism it gates, with the number quoted |
+| Values | the accepted values and the default |
+
+"Never set" means the knob name never appears in any run's `env_knobs`.
+"Gate never exercised" (**never** in bold) means no recorded run ever reached
+the code at all.  Neither is proof a knob is useless -- `HBS_DEBUGSOL_FILE` has
+never been set and is the fork's primary soundness instrument -- but together
+with the Verdict column they are what tells the difference between a tool, a
+tuning parameter nobody tunes, and a retired experiment that still parses.
+
+### Evidence base and its two blind spots
+
+* `runs.db` has **no build-type column**, so nothing can be said about
+  `HIGHS_DEBUGSOL` builds; those rows say "not recorded" rather than "never".
+* Ad-hoc measurements quoted in prose (the `-j` parallel numbers, `eil33
+  17->9 s`, the 2026-07-09 <=4-core work) are **not** in `runs.db`.  Where a
+  Verdict rests only on those, it says so.
+
+### Reviewer's summary -- what the columns actually show
+
+**193 env names are read by the tree**, across 188 rows (five rows group
+closely-related names).  34 further rows are `DELETED`/`REMOVED` tombstones and
+are kept deliberately as the record.
+
+| finding | count |
+|---|---|
+| live knobs **never set in any of the 157 recorded runs** | **158 of 193** |
+| live knobs ever set in a recorded run | 35 |
+| ... of those, ever set to a value that is not today's default | 29 |
+| rows whose **gating configuration was never exercised at all** | **31** |
+| rows carrying an explicit **NEGATIVE** measured verdict | **10** |
+| rows carrying an explicit **POSITIVE** measured verdict | 28 |
+| rows that are print-only instruments | 36 |
+| rows with **no measurement of any kind** on record | 48 |
+
+**The 10 with an explicit negative verdict** -- read these first if the goal is
+surface reduction:
+
+`HBS_SLATER` (geomean 1.275, 64 slower / 0 faster, plus 29 setup SIGKILLs) *
+`HBS_PADM_IPM` (slower than cold primal simplex) *
+`HBS_PADM_NODE_DEPTH` (depth gate within noise, -2 TL-edge solves) *
+`HBS_FJ` (dry or negative on all 11 instances; **12 further knobs hang off it**) *
+`HBS_FJ_BURST` and `HBS_FJ_BURST_FRAC` (dry bursts +18% sgm on easy instances; the
+burst gains washed out at TL 45) *
+`HBS_ROUND_NODES` (retired in the same 2026-07-30 sweep as `HBS_FJ`) *
+`HIGHS_COMPL_GLOBALIZE` (2.4% SLOWER over 434, `glob-434`) *
+`HIGHS_COMPL_BPC` (root pass causally inert, `rootnobpc-300` sgeo 0.9991 -- which
+is why root BPC is now skipped outright) *
+`HIGHS_COMPL_PROBE_PAR` (net-neutral-to-loss; workers starve each other).
+
+**The 31 whose gate was never exercised**, by reason:
+
+* **needs `-j >= 2`** (8): `HBS_PADM_PORTFOLIO`, `HIGHS_COMPL_PROBE_BACKGROUND`,
+  `HIGHS_COMPL_PROBE_SERIAL`, `HIGHS_COMPL_PROBE_PAR`, `HBS_GREEDY_PADM_MULT`,
+  `HBS_GREEDY_MIN_SECS`, `HBS_PROBE_STREAM`, `HBS_PROBE_ZORDER`.
+  **All 157 recorded runs ran `-j 1`.**
+* **needs `HBS_HIGHS_OPTS="parallel=on"`** (5): `HBS_TREE_WORKERS`,
+  `HBS_TREE_SUBTREE`, `HBS_TREE_PLUNGE`, `HBS_PARALLEL_START_SECS`,
+  `HBS_PARALLEL_START_NODES`.  `HBS_HIGHS_OPTS` has never been set, so the
+  parallel tree has never run under measurement.
+* **behind `HBS_FJ`'s further gates** (8): `HBS_FJ_SECS`, `HBS_FJ_PAR`,
+  `HBS_FJ_BURST`, `_BURST_SECS`, `_BURST_MAX`, `_BURST_FRAC`, `HBS_PADM_PW`,
+  `HBS_PADM_PW_CAP` -- six of them triple-gated on `HBS_FJ=1` + `-j>=2` +
+  `HBS_FJ_PAR=0`.  Exactly one recorded run ever set `HBS_FJ=1`, and it was `-j 1`.
+* **doubly off-default or inert at the default** (6): `HBS_SLATER_ALPHA`,
+  `HBS_PADM_NODE_DEPTH` and `HIGHS_USERSOL_MIN_DEPTH` (the depth gate is never
+  installed at 0), `HBS_USERSOL_REPAIR_ITERS` (the sentinel `-1` hands the
+  decision to the formula), `HBS_ROUND_NODE_SECS`, `HBS_CUT_MINSCORE_LOW`.
+* **instruments, reached only through their own tooling** (4): `HBS_SD_CAPBOUND`,
+  `HBS_SD_CAPBOUND_MUT`, the grouped `HBS_SDTEST_*` row, `HBS_SDTEST_DEBUG`.
+  These are soundness/mutation instruments; "never exercised in a benchmark" is
+  expected and is not an argument for deleting them.
+
+**The node-cut question, stated precisely.**  Node complementarity separation
+was the **shipped default until 2026-09-09** (`fbd55a518` flipped
+`complementarity_node_cuts` from `true` to `false`), so the ~25 node-only cut
+knobs were live in **140 of the 157 recorded runs** -- the claim that they were
+"never exercised" is not right.  What IS right, and is what the rows record:
+`-C node` / `-C both` has **never been passed explicitly** in any recorded run;
+no run since the default flip reaches them; and the mechanism they tune carries
+an explicit negative -- removing node separation entirely (`nonodesep-300`) was a
+small aggregate WIN (351 = 351 solved, sgeo(10) 2.68 v 2.75), and `globonly-300`
+priced the local rows at "worth ~-0.3% = nothing", with trees growing almost
+everywhere while wall clock did not follow.
+
+**Deliberately keep despite never being set:** `HBS_DEBUGSOL_FILE` (the fork
+binary's only route to the debug-solution machinery), `HIGHS_COMPL_CUT_CHECK_SOL`
+(cut-validity checking, works in a normal build), `HBS_SD_CAPBOUND_MUT` and the
+`HBS_SDTEST_*` probes (a bound that cannot be scaled cannot be proven binding),
+`HBS_DETERMINISTIC` and `HBS_TICKS_PER_SEC` (default-ON; the `=0` arm is the only
+way to A/B wall clock against work budgets), and the 15 UL/LL presolve rule gates
+(the only ablation that layer has).
+
 ## `highs_bilevel_solver` CLI
 
 Usage: `highs_bilevel_solver -i <instance> [options]`
