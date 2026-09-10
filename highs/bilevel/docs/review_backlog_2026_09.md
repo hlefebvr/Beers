@@ -582,10 +582,12 @@ One wrinkle the change has to carry: `productQuad` only required
 match, and on the semi-variable path `solver.solution_` is a solution of `use_lp`
 and carries the binaries appended by `withoutSemiVariables`. The leading
 `model_.lp_.num_col_` entries are passed explicitly rather than resizing the
-solution returned to the user. Without this the four semi-variable unit tests
-fail; with it, ctest is 209/209.
+solution returned to the user. Without this, four unit tests fail — three in
+`TestSemiVariables.cpp` (including `semi-variable-lower-bound` and
+`semi-variable-file`) plus `get-fixed-lp-semi` in `TestMipSolver.cpp`, each on
+`run()` returning `kError`. With it, ctest is 209/209.
 
-**Verification.** Before: 6 of 9 serial runs exited 4. After: 8/8 serial `-r
+**Verification.** Before: 6 of 10 serial runs exited 4. After: 8/8 serial `-r
 lp-lp` runs exit 0, `Status Optimal`, 1 node, 1e10. Crucially the post-fix runs
 land on the *same* incumbent that used to fail — the instrument still computed
 `productQuad` separately and showed it still giving `10000000000.000004` and
@@ -595,7 +597,11 @@ had the fix not worked. All seven reference instances unchanged (nodes and
 objective): 2AP05-1 19706/-38.8571428571, 2AP05-13 852/-74,
 general20-20-10-20-20-4 509/-201.513513514, lseu-0.900000 20471/5891.1,
 general20-30-20-20-20-8 3053/446.743969459, general30-30-30-20-20-9 773/83.5,
-xuLarge1000-1 100/-127.771272802.
+xuLarge1000-1 100/-127.771272802. A further 11-instance spread across the
+curated set (every 40th, 60s each) produced no `Solve error` on any of them —
+6 Optimal, 5 Infeasible. Note that the change cannot affect an Infeasible
+outcome at all: it sits inside `if (solver.solution_objective_ != kHighsInf)`,
+so it only runs when there is a primal solution to judge.
 
 **Notes for whoever comes next.**
 
