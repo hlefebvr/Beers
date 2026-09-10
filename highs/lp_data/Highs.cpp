@@ -4644,7 +4644,50 @@ HighsStatus Highs::callSolveMip() {
     // solution_.col_value.resize(model_.lp_.num_col_);
     solution_.col_value = solver.solution_;
     this->saved_objective_and_solution_ = solver.saved_objective_and_solution_;
-    model_.lp_.a_matrix_.productQuad(solution_.row_value, solution_.col_value);
+    // Use calculateRowValuesQuad, NOT a_matrix_.productQuad, to recover the
+    // row activities the end-of-solve check below will judge.
+    //
+    // Both routines accumulate in HighsCDouble, but only one of them
+    // multiplies in it.  productQuad forms the term as
+    //
+    //   value[row] += row[iCol] * value_[iEl];        // double product
+    //
+    // so each a_ij*x_j is rounded to double before it reaches the quad
+    // accumulator, whereas calculateRowValuesQuad forms it as
+    //
+    //   row_value_quad[row] += HighsCDouble(col_value[col]) * value_[i];
+    //
+    // which is an exact two_product.  On a badly scaled row the two differ,
+    // and the MIP solver accepted this point using calculateRowValuesQuad
+    // (HighsMipSolverData::addIncumbent).  Judging it below with the less
+    // accurate activities lets checkOptimality overturn a solution the MIP
+    // correctly accepted: biella1_0_100 has an equality row with 7328
+    // nonzeros, terms up to 7.4e9 and bound 1e10, whose true activity is
+    // 1e10 + 1ulp; productQuad drifts to 1e10 + 2ulp, and since ulp(1e10) =
+    // 1.907e-6 is just over the 1e-6 tolerance that is the difference
+    // between "feasible" and "1 primal infeasibility of 3.8147e-06".
+    //
+    // With the same activity vector the two tests are identical: both
+    // HighsMipSolver::solutionFeasible and infeasibility() in
+    // getVariableKktFailures reject exactly when value > upper + tol and
+    // value - upper > tol.  So this also makes the two agree by
+    // construction, not just on this instance.
+    //
+    // productQuad only required col_value.size() >= num_col_, whereas
+    // calculateRowValuesQuad requires an exact match. With semi-variables
+    // solver.solution_ is a solution of use_lp, which carries the binaries
+    // appended by withoutSemiVariables, and (see above) only its first
+    // model_.lp_.num_col_ entries belong to the original model, so pass
+    // just those rather than resizing the solution we return to the user.
+    if (HighsInt(solution_.col_value.size()) == model_.lp_.num_col_) {
+      calculateRowValuesQuad(model_.lp_, solution_);
+    } else {
+      assert(HighsInt(solution_.col_value.size()) > model_.lp_.num_col_);
+      const std::vector<double> orig_col_value(
+          solution_.col_value.begin(),
+          solution_.col_value.begin() + model_.lp_.num_col_);
+      calculateRowValuesQuad(model_.lp_, orig_col_value, solution_.row_value);
+    }
     solution_.value_valid = true;
   } else {
     // There is no primal solution: should be so by default
