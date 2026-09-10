@@ -4679,14 +4679,15 @@ HighsStatus Highs::callSolveMip() {
     // appended by withoutSemiVariables, and (see above) only its first
     // model_.lp_.num_col_ entries belong to the original model, so pass
     // just those rather than resizing the solution we return to the user.
-    if (HighsInt(solution_.col_value.size()) == model_.lp_.num_col_) {
-      calculateRowValuesQuad(model_.lp_, solution_);
-    } else {
-      assert(HighsInt(solution_.col_value.size()) > model_.lp_.num_col_);
+    // Anything shorter than num_col_ goes down the plain branch, where
+    // calculateRowValuesQuad rejects the size before touching the data.
+    const HighsInt num_col = model_.lp_.num_col_;
+    if (HighsInt(solution_.col_value.size()) > num_col) {
       const std::vector<double> orig_col_value(
-          solution_.col_value.begin(),
-          solution_.col_value.begin() + model_.lp_.num_col_);
+          solution_.col_value.begin(), solution_.col_value.begin() + num_col);
       calculateRowValuesQuad(model_.lp_, orig_col_value, solution_.row_value);
+    } else {
+      calculateRowValuesQuad(model_.lp_, solution_);
     }
     solution_.value_valid = true;
   } else {
