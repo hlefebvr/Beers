@@ -620,6 +620,18 @@ xuLarge1000-1 100/-127.771272802.
   row activities the same way and then also calls `getKktFailures`
   (`HighsInterface.cpp:2369`) — i.e. the exact pattern fixed here, one function
   over.
+- **Left alone, benign, noticed on the way.** On the post-fix biella run
+  `info_.max_primal_infeasibility` is exactly `1e-06`, not the true residual
+  `1.907e-06`: `infeasibility()` clamps the reported residual to the tolerance
+  whenever the tolerance-based infeasibility is zero (upstream's #2653 comment).
+  The MIP meanwhile reports `row_violation_ = 0`, so the `delta_max_bound_
+  violation > 1e-12` test a few lines below `checkOptimality` still logs
+  "Inconsistent max bound violation: MIP solver (0); LP (1e-06)". It is
+  `highsLogDev`, so invisible at the default `log_dev_level`, and the two numbers
+  are measuring different things by construction (a clamped residual against an
+  unclamped violation), not disagreeing about the point. Worth knowing that
+  `max_primal_infeasibility` landing exactly on the tolerance is the signature of
+  that clamp having fired, not of a point sitting exactly on it.
 - The model is badly scaled and HiGHS says so on load (`excessively large row
   bounds`, `Consider scaling the bounds by 1e-4`). An absolute `1e-6` feasibility
   tolerance on a row whose bound is 1e10 is *below the representation granularity
