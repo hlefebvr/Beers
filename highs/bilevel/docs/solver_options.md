@@ -233,6 +233,184 @@ All are cached on first read (one value per process).
 | `HIGHS_USERSOL_NODE_FREQ` | internal transport — `setenv`'d by `setup_padm_root_heuristic` on the default path | set by the solver itself in every run with node PADM on (151 of 157); never set by hand | not a user knob: reading it as one is a documentation trap | int, default 0 | Publish the node LP point (postsolved to the original space) to the user-solution callback at every K-th evaluated open node, via the fork-added `kExternalMipSolutionQueryOriginDive` origin fired from `HighsSearch::dive`. Set automatically by `setup_padm_root_heuristic` from `HBS_PADM_NODE` |
 | `HIGHS_USERSOL_MIN_DEPTH` | internal transport — `setenv`'d only when `HBS_PADM_NODE_DEPTH > 0` | **never** — no run set `HBS_PADM_NODE_DEPTH`, so the gate is never installed | inherits `HBS_PADM_NODE_DEPTH`'s negative verdict | int, default 0 | Depth gate for the node cadence: nodes shallower than this neither publish nor advance the counter. Set automatically from `HBS_PADM_NODE_DEPTH` |
 
+## Previously undocumented knobs (added 2026-09-10)
+
+93 knobs read by the tree had no row in this file until now.  They are
+grouped by subsystem below and follow the same column convention.
+
+### Upper- and lower-level presolve rule gates (`bilevel/core/ul_presolve.hpp`, `ll_presolve.hpp`)
+
+Fifteen per-rule gates, all default-ON and all on the default path.  They are
+the only ablation the bilevel presolve work has, which is the argument for
+keeping them despite never having been set in a benchmark run.  `ctest`
+exercises the two master gates.
+
+| Variable | Gate | Exercised? | Verdict | Values | Meaning |
+|---|---|---|---|---|---|
+| `HBS_UL_PRESOLVE` | default path | never set in any of the 157 recorded runs | no isolated A/B; the layer as a whole is covered by `ctg-paper-baseline-ll-presolve` | `0`/`off` disables, **default on** | Master gate of the upper-level presolve (`ul_presolve.hpp:107`); `=0` early-returns before any rule |
+| `HBS_UL_FBBT` | default path (sub-gate of `HBS_UL_PRESOLVE`) | never set in any of the 157 recorded runs | no isolated A/B | `0` disables, **default on** | `fbbt_leader_boxes` — leader box tightening, which then feeds the LL presolve (`ul_presolve.hpp:114`) |
+| `HBS_UL_DUALFIX` | default path (sub-gate of `HBS_UL_PRESOLVE`) | never set in any of the 157 recorded runs | no isolated A/B | `0` disables, **default on** | `dual_fix_pure_leader` — pure-leader dominated-column fixings (`ul_presolve.hpp:115`) |
+| `HBS_LL_PRESOLVE` | default path | never set in `runs.db`; **ctest sets `HBS_LL_PRESOLVE=off`** in the C1 equivalence arm | the layer's payoff is recorded per rule (see `HBS_LL_DOMBOUND`, the +10 solved win) | `0`/`off` disables, **default on** | Master gate of the whole C1 lower-level presolve (`ll_presolve.hpp:169`); `=0` early-returns before any rule. Previously mentioned only parenthetically inside `HBS_LL_DOMBOUND`'s row |
+| `HBS_LL_DEADROWS` | default path (sub-gate of `HBS_LL_PRESOLVE`) | never set in any of the 157 recorded runs | no isolated A/B | `0` disables, **default on** | LL FBBT rows/bounds rule (`fbbt_rows_and_bounds`, `ll_presolve.hpp:201`) |
+| `HBS_LL_DUALITY_FIX` | default path (sub-gate of `HBS_LL_PRESOLVE`) | never set in any of the 157 recorded runs | no isolated A/B | `0` disables, **default on** | LL duality fixing (`duality_fixing`, `ll_presolve.hpp:200`) |
+| `HBS_LL_ELASTIC` | default path (sub-gate of `HBS_LL_PRESOLVE`) | never set in any of the 157 recorded runs | no isolated A/B | `0` disables, **default on** | LL elastic-chain rule (`elastic_chain`, `ll_presolve.hpp:202`) |
+| `HBS_LAMBDA_FBBT` | default path — **independent of `HBS_LL_PRESOLVE`** | never set in `runs.db`; **ctest sets `HBS_LAMBDA_FBBT=off`** alongside `HBS_LL_PRESOLVE=off` | no isolated A/B on the curated set | `0`/`off` disables, **default on** | `lambda_fbbt_commit` — C3 stationarity FBBT committing finite λ upper bounds (`ll_presolve.hpp:561`) |
+| `HBS_LAMBDA_DERIVED` | default path | 2 runs, both `=0` (`full-lambda-off`, `qs-lambda-off`) | the closed-form derivation is load-bearing but the `=0` arm has no recorded aggregate; the related **`closedform-guard-300`** run measured the soundness guard as flat (342 = 342, 0 disagreements) while declining 63% of derived λ bounds on 9 instances | `0` disables, **default on** | `derive_and_apply_lambda_bounds` (closed-form λ upper bounds), except where the SD-exact gates make it mandatory (`kkt_reformulation.hpp:285`) |
+
+### Complementarity presolve rules (`presolve/HPresolve.cpp`)
+
+| Variable | Gate | Exercised? | Verdict | Values | Meaning |
+|---|---|---|---|---|---|
+| `HBS_COMPL_REDUNDANCY` | default path | 1 run (`c5-redundancy-300`, `=1`) — the flip certification, when `1` was not yet the default | **POSITIVE, and it set the default:** 329 vs 328 solved, geo 0.77 v 0.78 both shifts, 0 disagreements; sorrell3 63.5 → 2.6 s, n3seq24_0_100 newly solved; one regression (cvs16r128 0.5 → 2.0 s) | `0` disables, **default 1** | Gates the C5 vacuous-dual pair release (`HPresolve.cpp:7366`, early-return at `:7432`); `=0` restores pre-C5 presolve |
+| `HBS_COMPL_PROBE_PAIRSAFE` | default path | never set in any of the 157 recorded runs | **the mode history IS the measurement** (`presolve_paper_analysis.md:674`): mode 1 (decline always) costs weish10.dat-100 30960 → 74138 nodes; mode 3 (default) declines a zero pin only on a member whose current ub is already finite, because what hurts is that `ub=0` KILLS the pair — never branched on, never yields a cut again | `0`/`1`/`2`/`3`, **default 3** | Pair-resolving-pin refusal guard in `complementarityProbing` (`HPresolve.cpp:8073`) |
+| `HBS_COMPL_PROBE_MAXFRUITLESS` | default path | never set in any of the 157 recorded runs | no measurement recorded | int, **default 2000** | Fruitless-streak cap (pairs probed since the last commit) that truncates a probing pass (`HPresolve.cpp:8612`) |
+| `HIGHS_COMPL_FBBT_ROUNDS` | default path | never set in `runs.db`; **ctest sets `HIGHS_COMPL_FBBT_ROUNDS=0`** | no aggregate A/B; `propagation_hardening.md:477` records that sweeping it did NOT implicate it in the known wrong answers | int, **default 2**; `0` restores one-level certificates | Scratch (C2) FBBT rounds run before the pair rules of each tighten call (`HPresolve.cpp:247`) |
+| `HIGHS_COMPL_FBBT_BUDGET` | default path | never set in any of the 157 recorded runs | no measurement recorded; the default IS the live constant | float, **default 1e8** | Nonzero-visit budget above which the scratch FBBT pass is skipped for that call (`HPresolve.cpp:260`) |
+| `HIGHS_COMPL_FBBT_LOG` | default path | never set in any of the 157 recorded runs | print-only | set/unset (presence-test) | Per-fixing evidence log, in ORIGINAL indices, for the complementarity tighten rules (`HPresolve.cpp:270`) |
+
+### Heuristics: greedy, rounding, node budgets (`bilevel/core/*`, `kkt_heuristics.hpp`)
+
+Everything in this section is additionally gated on `-r lp-lp`:
+`kkt_reformulation.hpp:1478-1488` disables greedy, rounding and root PADM
+outright under `-r mip-lp`.  **No recorded run has ever used `-r mip-lp`**, so
+that gate has never removed anything in practice.
+
+| Variable | Gate | Exercised? | Verdict | Values | Meaning |
+|---|---|---|---|---|---|
+| `HBS_GREEDY` | default path | 6 runs, all `=0` (the `ctg-paper-*` all-heuristics-off baselines) | **POSITIVE:** the greedy rework is `heur-split-300` — 332 vs 329 solved (+3, 0 lost: atlanta-ip, sing326, sing44), geo 0.68 v 0.72, sgm(10) 2.98 v 3.46, net −1593.5 s | `0` disables, **default 1** | The greedy follower-completion heuristic (`kkt_reformulation.hpp:1367`) |
+| `HBS_GREEDY_FIRST` | default path at `-j 1` | never set in any of the 157 recorded runs | part of the `heur-split-300` bundle above; not isolated | `0` opts out; **default = on when `threads == 1`** | Runs greedy before PADM on the serial path, and force-enables greedy (`kkt_reformulation.hpp:1364`) |
+| `HBS_GREEDY_COUPLING_MAX` | default path | never set in any of the 157 recorded runs | introduced with the `heur-budget-300` bundle (332 vs 329); not isolated | float, **default 0.10** | Max fraction of UL rows containing LL vars before greedy is disabled (`kkt_reformulation.hpp:1414`). **Raw `atof`: a non-numeric value yields 0.0, silently disabling greedy on every instance with any coupling row** |
+| `HBS_GREEDY_PRICE_K` | default path | never set in any of the 157 recorded runs | **POSITIVE, named in the run note:** `heur-split-300` "adds reduced-cost move pricing (`HBS_GREEDY_PRICE_K=8`) and the completion/sweep split" — this is what fixed `heur-budget-300`'s 1.3-2.0 s per-move cost on interKP/K50\* | int, **default 8**; `0` restores the exhaustive sweep | Top-k move pricing in the greedy bound-move sweep (`bilevel_greedy.hpp:148`). **Raw `atoi`: `=on` reads as 0, i.e. DISABLES pricing** |
+| `HBS_GREEDY_PARALLEL` | default path | never set in any of the 157 recorded runs | no measurement recorded | `0` forces sequential, **default 1** | Greedy/rounding side lanes run concurrently; also a precondition of `fj_par` (`kkt_heuristics.hpp:451`) |
+| `HBS_GREEDY_PADM_MULT` | `-j >= 2` | **never** — all 157 runs ran `-j 1` | no measurement recorded | float, **default 1.5** | Multiple of padm-root's runtime the parallel greedy lane may keep running before cancel (`kkt_heuristics.hpp:722`) |
+| `HBS_GREEDY_MIN_SECS` | `-j >= 2` | **never** — all 157 runs ran `-j 1` | no measurement recorded | float, **default 2** | Floor of that greedy grace window (`kkt_heuristics.hpp:724`) |
+| `HBS_GREEDY_DEBUG` | default path | never set in any of the 157 recorded runs | print-only | set/unset | `[greedy-dbg]` seed / move / C1.d / follower-status traces (`bilevel_greedy.hpp:151`) |
+| `HBS_ROUND` | default path | 6 runs, all `=0` (the `ctg-paper-*` baselines) | no isolated A/B; note that `=0` also disables FJ, which is gated on it | `0` disables, **default 1** | The LP-point rounding heuristic (`kkt_reformulation.hpp:1431`) |
+| `HBS_ROUND_TRIES` | default path | never set in any of the 157 recorded runs | no measurement recorded | int, **default 3**; `<2` stops after primal-trust | Sigma-decode attempts in the non-KKT-consistent rounding path (`bilevel_rounding.hpp:133`) |
+| `HBS_ROUND_SECS` | default path | never set in any of the 157 recorded runs | no measurement recorded | float, **default 5** | Time cap of root rounding and of the candidate polish lane (`kkt_heuristics.hpp:1686`, `:1260`) |
+| `HBS_ROUND_NODE_SECS` | `HBS_ROUND_NODES=1` (default 0) | **never** — the one `HBS_ROUND_NODES=1` run did not set it | inherits `HBS_ROUND_NODES`' negative verdict (retired 2026-07-30) | float, **default 1** | Per-fire cap of the node rounding polish (`kkt_heuristics.hpp:995`) |
+| `HBS_ROUND_DEBUG` | default path | never set in any of the 157 recorded runs | print-only | set/unset | `[round-dbg]` traces plus polish-model `output_flag` (`bilevel_rounding.hpp:570`) |
+| `HBS_HEUR_POOL_K` | default path | never set in any of the 157 recorded runs | the pool itself is part of `heur-budget-300` (332 vs 329); the multiplier is not isolated | float, **default 1.5**; `<=0` reverts to per-heuristic fractions | Multiplier sizing the shared root heuristic pool from root work spent (`kkt_heuristics.hpp:517`) |
+| `HBS_NODE_HEUR_START` | default path | never set in any of the 157 recorded runs | no measurement recorded | float, **default 5** | Warm-up gate: no node heuristic fires before this much heuristic-clock work (`kkt_heuristics.hpp:872`) |
+| `HBS_NODE_HEUR_DRY_MAX` | default path | never set in any of the 157 recorded runs | no measurement recorded | int, **default 8** | Consecutive dry Dive callbacks after which ALL node heuristics latch off (`kkt_reformulation.hpp:2898`) |
+| `HBS_NODE_HEUR_POOL_FRAC` | default path | never set in any of the 157 recorded runs | no measurement recorded | float, **default 0.02** | Combined node-heuristic wall budget as a fraction of the B&B limit (`kkt_reformulation.hpp:2905`) |
+| `HBS_PADM_PROBE` | default path (both the serial and the portfolio padm-root path) | never set in any of the 157 recorded runs | introduced as the "PADM tick progress probe" in the `heur-budget-300` bundle (332 vs 329); not isolated | float, **default 0.25**; `0` disarms | Fraction of padm-root's budget after which a run that has closed zero ADM alternations is aborted (`kkt_heuristics.hpp:1815`) |
+| `HBS_SD_DUAL_SEED` | default path (needs an SD root-aggregate template) | never set in any of the 157 recorded runs | **POSITIVE, named in the run note:** `newloss-fix-300` arm B — "aggregate rows move the root LP vertex that seeds greedy/padm-root; publish the plain-LP optimum as a second candidate and keep-best". Together with arm A: 348 vs 347 solved, geo 0.51 v 0.52, interKP losses vs `sos1_kkt` 11 → 1 | `0` disables, **default 1** | One feature, two ends: `HighsSdRootAggregate.cpp:593` stores the SD-free plain root LP optimum; `kkt_heuristics.hpp:626` re-runs greedy+PADM from it (keep-best). **Read by two different parsers** — `envFrac` at the producer, `hbs_env_on` at the consumer; they agree on `0`/`1` and diverge on words and fractions |
+| `HBS_COUPLING_DIAG` | default path | never set in any of the 157 recorded runs | print-only | set/unset | Prints the greedy coupling-gate numbers (`ul_rows`, rows with LL vars, `coupling_frac`) (`kkt_reformulation.hpp:1407`) |
+| `HBS_STRATCUT_DIAG` | default path (`HBS_STRATCUTS` on) | never set in any of the 157 recorded runs | print-only | set/unset | `[stratcut-diag]`: strategy-value family-cut violation at the root LP and up to 20 node LPs (`kkt_heuristics.hpp:1710`) |
+| `HBS_FJ_NODE_SECS` | `HBS_FJ=1` (works at `-j 1`) | gate reached in **1** run (`ctg-perf3-defaults-fjon`); knob never set | inherits FJ's negative verdict | float, **default 1** | Per-fire cap of the node FJ burst (`kkt_heuristics.hpp:1071`) |
+| `HBS_FJ_STEPS_PER_SEC` | `HBS_FJ=1` | gate reached in **1** run; knob never set | calibration is measured (`determinism.md`): median over interdiction45-3 / 2AP05-1 / weish10, observed range 2.1e5..4.7e5. An earlier placeholder of 2.0e6 was 6.7x too high and let every FJ burst overrun its cap by that factor | float, **default 3.0e5** | FJ engine-steps-per-second calibration; sole consumer is `FjHeuristic::run` (`det_effort.hpp:54`) |
+
+### Deterministic effort (`bilevel/core/det_effort.hpp`)
+
+| Variable | Gate | Exercised? | Verdict | Values | Meaning |
+|---|---|---|---|---|---|
+| `HBS_DETERMINISTIC` | default path — **13 live consumers** | never set in any of the 157 recorded runs (it is DEFAULT ON, so setting `=1` is a no-op; the informative arm is `=0`) | **POSITIVE and free:** measured on the full curated 434 at TL 300, `-j 1`, four images on a per-instance barrier — the same binary toggled solved 250 either way, **none gained, none lost**, at −0.7% geomean time and −0.3% geomean nodes. "Reproducibility here is free, not a trade" | `0` reverts to wall clock, **default 1** | Switches every heuristic/PADM budget from tick-denominated work to wall clock. The `=0` arm is the only way to A/B wall-clock against work budgets — that is the argument for keeping it |
+| `HBS_TICKS_PER_SEC` | default path (whenever `HBS_DETERMINISTIC` is on) | never set in any of the 157 recorded runs | the calibration's own tolerance is documented in `determinism.md`: a budget calibrated to T seconds lands within ~3x of T, and the constants are machine-specific | float, **default 2.1e8** | Simplex-ticks-per-second calibration; multiplies every seconds→ticks conversion on the default path |
+
+### Root complementarity probe internals (`mip/HighsMipSolverData.cpp`, `ProbeEnvConfig`)
+
+| Variable | Gate | Exercised? | Verdict | Values | Meaning |
+|---|---|---|---|---|---|
+| `HBS_PROBE_PERTURB` | default path | never set in any of the 157 recorded runs | no A/B in `runs.db`; load-bearing for the objective-bound bailout | `0` zeroes the probe LP's cost perturbation, **default 1** | `dual_simplex_cost_perturbation_multiplier` on the probe LP (`:1158` serial, `:2018` background) |
+| `HBS_PROBE_FUTILITY` | default path | never set in any of the 157 recorded runs | no measurement recorded | float seconds, **default 30.0** | `futileAbort()`: aborts a probe pass that produced no decision after N effort-seconds (`:1375`) |
+| `HBS_PROBE_EVALPROP` | default path | never set in any of the 157 recorded runs | **POSITIVE, and mode 2 is the default because of it** (`compl_probe.md:142`): cross-family sweep over 18 instances / 10 families — propagation refuted **0 everywhere**; adaptive (mode 2) never lost a decision, cut xu probe walls 11-34%, found 88/135 MORE fixings on xuLarge900-1/1000-9 and turned a 900-1 timeout into a solve. Mode 1 costs ~37% of the pass wall for nothing | `0` never / `1` always / `2` adaptive, **default 2** | Per-eval propagation of the forced side (`:1411-1414`) |
+| `HBS_PROBE_DECPROP` | default path | never set in any of the 157 recorded runs | **POSITIVE:** the dense-KKT fixpoint after each applied decision was measured at 52% of the xu pass wall (24.4 s of 46.5 s on xuLarge1000-1: 349 decisions × ~70 ms FBBT); batching every 8th removes that without losing decisions | int, **default 8** | `applyDecision` cascade-propagation cadence (`:1498`) |
+| `HBS_PROBE_ADAPT` | default path | never set in any of the 157 recorded runs | referenced as load-bearing in `block_structure_probing.md:144` (its per-side stall abort already suppresses the dual side), but no isolated A/B | `0` restores the joint `stallCheck()`, **default 1** | Per-side adaptive stall abort (`:1604`, `:1691-1697`) |
+| `HBS_PROBE_ROOTLB` | default path | never set in any of the 157 recorded runs | no measurement recorded | `0` disables, **default 1** | Improving-solution lower-bound by-product sink (serial `:2228`ff, background `:1846`ff) |
+| `HBS_PROBE_DUALPROOF` | default path | never set in any of the 157 recorded runs | no measurement recorded | `0` disables, **default 1** | Harvests refutation dual proofs, applied as FBBT rows at `:2389-2391` |
+| `HBS_PROBE_STREAM` | `-j >= 2` (background probe) | **never** — all 157 runs ran `-j 1` | no measurement recorded | `0` batches at pass end, **default 1** | Background probe publishes each fixing live (`:1843`) |
+| `HBS_PROBE_ZORDER` | `-j >= 2` (background probe) | **never** — all 157 runs ran `-j 1` | **POSITIVE where measured** (`compl_probe.md`): re-sweeps previously reused the stale spawn-time value order — measured waste on xu800-2 of 588 evals / 11 finds, then 252 / 0 twice | `0` disables, **default 1** | Descending best-z re-sweep ordering in the background probe (`:1819`, `:1857-1870`) |
+| `HBS_PROBE_TRACE` | default path | never set in any of the 157 recorded runs | print-only (10 consumers plus the `trace_time` accumulators) | set/unset (presence-test) | Stderr probe traces (`:67`) |
+| `HIGHS_COMPL_PROBE_PAR` | `-j >= 2` + `use_lp` + `pairs >= 64` + not `seed_pseudocost` | **never** — all 157 runs ran `-j 1` | **NEGATIVE (documented, `compl_probe.md:285`):** net-neutral-to-loss on the 4-core dev box — xu800-2 pass serial 13.0 s, k=2 14.4 s, k=4 17.5 s; dense-KKT probe LPs are memory-bandwidth-bound so workers starve each other. Decisions identical (274/274 merged). "Do not enable by default without re-measuring" | int workers, **default 0 (off)** | Fans the root probe scan across N workers (`:2239`, `:2244-2320`) |
+
+### Node complementarity-cut tuning (`-C node`/`both` only)
+
+**This is the block the owner is asking about.**  Node separation was the
+shipped DEFAULT until 2026-09-09, so these knobs were live in 140 of the 157
+recorded runs — but since the flip nothing reaches them, `-C node`/`both` has
+**never** been passed explicitly in any recorded run, and the mechanism they
+tune carries an explicit negative: removing node separation entirely
+(`nonodesep-300`) was a small aggregate WIN (351 = 351 solved, sgeo(10) 2.68 v
+2.75), and `globonly-300` measured the local rows at "worth ~−0.3% = nothing"
+with trees growing almost everywhere but wall clock not following, i.e. the
+cuts cost what they save.
+
+| Variable | Gate | Exercised? | Verdict | Values | Meaning |
+|---|---|---|---|---|---|
+| `HBS_CUT_LIMIT` | `-C node`/`both` (`effective_limit`'s non-root arm, `:2519`) | 3 runs (`candsel-sweep`, `=5`), all under the then-default node separation; those runs carry no notes | sweep left no recorded verdict | int, **default 0 (off)** | Overrides `mip_complementarity_cut_limit` (`:2444`) |
+| `HBS_CUT_DEPTH` | `-C node`/`both` | never set in any of the 157 recorded runs | no measurement recorded | int, **default 0 (off)** | Hard depth cutoff for node cuts (`:2369`) |
+| `HBS_CUT_DEPTH_STEP` | `-C node`/`both` | never set in any of the 157 recorded runs | no measurement recorded | int, **default 0 (off)** | Decaying per-node accepted-cut cap (`:2457`) |
+| `HBS_CUT_MINSCORE` | `-C node`/`both` (`selectNodeCuts`, `:1788`) | 5 runs, all `=2` — which is the CURRENT default (they are the certification runs `minscore-300`, `localcut-floor-300`, `bpc-abc-300`) | **POSITIVE when node cuts ran:** `localcut-floor-300` — the floor survives on the corrected `[cutuse]` signal at 0.9939 (plusBCPIns 0.849, 2AP05 0.926, general30 0.983). Moot on today's default, which never enters the node pass. **In-code comment at `HighsComplementarityCuts.cpp:463` is stale**: it says "0 = off (default)" while `:475` returns **2** when unset | `0`/`1`/`2`, **default 2** | Add-time efficacy floor mode |
+| `HBS_CUT_MINSCORE_DEPTH` | `-C node`/`both` | 5 runs, all `=8` (= the default) | part of the floor certification above; not isolated | int, **default 8** | Depth below which the score floor is not applied (`:487`) |
+| `HBS_CUT_MINSCORE_F0` | `-C node`/`both` | 5 runs, all `=0.5` (= the default) | part of the floor certification above; not isolated | float, **default 0.5** | Initial/only floor factor, used by both floor modes (`:495`) |
+| `HBS_CUT_MINSCORE_LOW` | `-C node`/`both` **AND** `HBS_CUT_MINSCORE=1` (default is 2) | **never** — doubly off-default | no measurement recorded | int, **default 20** | Starvation-guard divisor `n/low_div`, read only inside the `nodeCutMinScore()==1` branch (`:1818`) |
+| `HBS_CUTUSE_WINDOW` | detector runs on the default path, but **both consumers are inert there** (one kills node cut generation, already off; the other shortens the plunge limit only at `max_num_workers > 1`) | 1 run (`nodecutoff-177`, `=1`) | **the mechanism carries a negative:** the `[cutuse]` detector was found to be judging node cuts on a structurally impossible signal; with the signal corrected the latch fires 16 → 5 (`localcut-300`), i.e. cost-blind-harmful cuts stay on. The detector has no cost term | int, **default 50** | Rounds before the detector latches `cutuse_phase_` (`HighsSeparation.cpp:239`) |
+| `HBS_CUTUSE_MINFRAC` | same as `HBS_CUTUSE_WINDOW` | 4 runs (`nodecutoff-177` `=1.0`, `gaudit-cutuse` `=0` ×3) | same as `HBS_CUTUSE_WINDOW` | float, **default 0.15** | Improving-round fraction below which `cutuse_phase_` latches to 2 (`HighsSeparation.cpp:243`) |
+| `HBS_CCUT_NO_BTRAN_REUSE` | both passes | never set in any of the 157 recorded runs | pure A/B of a settled optimization; documented as producing **bit-identical coefficients** | set/unset (presence-test) | Disables the `getBasisInverseRow`→`getReducedRow` BTRAN reuse (`:2129`, `:2142`, `:2155`) |
+| `HBS_CUT_DIAG` | counters fire on both passes; print-only | never set in any of the 157 recorded runs | print-only | unset / set / `2` for per-cut `[cutrow]` lines | `[cutdiag]` exit summary (`:277`, `:2241`) |
+| `HBS_CANDSTAT` | `-C node`/`both` — **every increment is `!atRoot`** | never set in any of the 157 recorded runs | print-only, and under today's default it prints an all-zero line | set/unset (presence-test) | `[candstat]` candidate accounting (`:343`) |
+| `HBS_FLOORSTAT` | `-C node`/`both` — incremented only inside `selectNodeCuts` | never set in any of the 157 recorded runs | print-only; nothing prints under today's default | set/unset (presence-test) | `[floorstat]` score-floor accounting (`:501`) |
+| `HBS_DEPTHSTAT` | `[depthstat-cut]` is node-only; **`[depthstat-round]`/`[depthstat-loop]` DO fill on the default path** (`HighsSeparation.cpp:44`) | never set in any of the 157 recorded runs | print-only | set/unset (presence-test) | Two histograms (`:406` and `HighsSeparation.cpp:44`) |
+| `HBS_DBGSOL_LPSCAN` | **`HIGHS_DEBUGSOL` build** AND `debugSolActive` | not recorded — `runs.db` has no build-type column; no recorded run is a DEBUGSOL build | soundness instrument | set/unset (presence-test) | Scans all LP cut rows against the DebugSol reference (`:1597`). **Its `getenv` is not latched into a `static`, so it re-reads the environment on every node containing the reference point** — the only knob in the tree paying a `getenv` per call |
+
+### Parallel tree search (needs `HBS_HIGHS_OPTS="parallel=on"`)
+
+`getMaxNumWorkers()` (`HighsMipSolver.h:184`) hard-returns 1 unless
+`options_mip_->parallel == "on"`, and the HiGHS option default is `choose`.
+`-j N` alone does NOT enable the parallel tree.  **`HBS_HIGHS_OPTS` has never
+been set in any recorded run**, so this entire group has never executed under
+measurement.
+
+| Variable | Gate | Exercised? | Verdict | Values | Meaning |
+|---|---|---|---|---|---|
+| `HBS_TREE_WORKERS` | `parallel=on` + `-j >= 2` | **never** | tree search measured a net loss on ≤4 cores (node inflation ~6×), which is why it is not auto-enabled — see the `-j` CLI row | int, **default `j+1` for pair models** | Overrides `getMaxNumWorkers()` (`HighsMipSolver.h:192`) |
+| `HBS_TREE_SUBTREE` | `parallel=on` + `getMaxNumWorkers() > 1` | **never** | **MIXED, explicitly kept rather than deleted** (`parallel_tree_search.md:10`): "+5-16% nodes/s, ~2x scaling on 2 workers, better than the plunge model", but it does not convert to a wall-clock win — the bottleneck is one hard subtree and the extra throughput is spent on speculation that does not advance the global bound | `0`/`1`, **default 0**, labelled EXPERIMENTAL in the code | Sticky per-worker subtree search (`HighsMipSolver.cpp:528`; consumed `:579`, `:593`, `:1459`, `:1478`) |
+| `HBS_TREE_PLUNGE` | `parallel=on` + `HBS_TREE_SUBTREE=1` + full ramp-up | **never** — triple opt-in | no measurement recorded; `subtreeActive()` outranks `HBS_PLUNGE` anyway | int, **default 100** | `subtree_plunge_limit`, used only when `subtreeActive()` (`:579`, `:1462`) |
+| `HBS_PARALLEL_START_SECS` | `parallel=on` (`parallelArmed()` returns false at `max_num_workers <= 1`) | **never** | no measurement recorded | float, **default 2.0** | Ramp-up threshold (`:1388`, `:1408-1414`). **Name and `[config]` banner say seconds, but the threshold is denominated in simplex TICKS whenever `det_effort()` is on — which is the default** |
+| `HBS_PARALLEL_START_NODES` | `parallel=on` | **never** | no measurement recorded | int, **default 5000** | Same `parallelArmed()` node threshold (`:1392`, `:1415`) |
+| `HBS_PLUNGE` | **default path, plain serial** — the `env_plunge_set` branch precedes the `max_num_workers > 1` branch | never set in any of the 157 recorded runs | no measurement recorded | int; **unset = adaptive (100 serial, 15 parallel-with-cuts)** | Forces the `plunge_limit` passed to `processNodes` (`HighsMipSolver.cpp:1455-1473`). **`HBS_PLUNGE=0` does NOT mean off**: the site is a presence-test plus `max(1, atoi(...))`, so `=0` sets a plunge length of **1** — an aggressive best-first search, on the plain default path. The only behaviour-changing presence-test knob in the tree |
+
+### Node LP, propagation and simplex (`mip/HighsLpRelaxation.cpp`, `HighsDomain.cpp`, `simplex/`)
+
+| Variable | Gate | Exercised? | Verdict | Values | Meaning |
+|---|---|---|---|---|---|
+| `HBS_NODE_LP_FAST` | default path | never set in `runs.db` under this name; its **predecessor** `HBS_NO_RESIDENT_LP` (same lane, inverted sense) was set in 2 runs | **POSITIVE:** `residentlp-off-300` — identical 274/54/105 and 328 solved, geo 0.80 vs 0.78, i.e. the LP-path work is worth ~2.5% geomean on its own | `0` routes node re-solves back through `optimizeLp`, **default 1** | The `optimizeLpNodeResolve` fast lane (`HighsLpRelaxation.cpp:1637`) |
+| `HBS_EKK_DUAL_REUSE` | default path | 1 run (`lpall-off-300`, `=0`, bundled with four other LP ablations) | **the bundle is measured, not the knob:** all five LP tweaks off gives geo 0.87-0.89 vs baseline 0.78 — total LP work ~11% (ladder 2.5% + in-simplex ~8.5%) | `0` disables, **default on** | Reuses an exact `workDual_` instead of forcing `computeDual()` (BTRAN+PRICE) on every warm rebuild (`HEkkDual.cpp:37`) |
+| `HBS_EKK_OBJBOUND_FIRSTCHECK` | default path | 1 run (`lpall-off-300`, `=0`, bundled) | same bundle verdict | `0` disables, **default on** | Immediate exact objective-bound recompute on the first perturbed-bound crossing (`HEkkDual.cpp:44`, consumer `:2884`) |
+| `HBS_DSE_CARRY` | default path — **only the `=0` arm still acts** | 1 run (`lpall-off-300`, `=0`, bundled) | same bundle verdict. Since 2026-09-09 the underlying option defaults OFF and is opted in at three named sites, so the process-wide force-off is an A/B remnant of a gate that no longer exists | `0` forces `simplex_carry_dse_weights` off process-wide; it can no longer force it ON | See the fork-option table below (`HEkk.h:308`) |
+| `HBS_NODE_EDGEWT` | default path | never set in any of the 157 recorded runs | no measurement recorded; **self-labelled EXPERIMENT** and passes an unvalidated `atoi` straight into `setOptionValue` — a non-numeric value reads as 0 (Dantzig), not "unset" | int, **unset = use `simplex_dual_edge_weight_strategy` (−1)** | Override of the node-LP dual edge-weight strategy (`HighsLpRelaxation.cpp:229`) |
+| `HBS_NODE_NO_PERTURB` | default path | never set in any of the 157 recorded runs | pure A/B ablation | `1` zeroes the node LP's cost perturbation | Node-LP-only `dual_simplex_cost_perturbation_multiplier` (`HighsLpRelaxation.cpp:239`) |
+| `HBS_FREEZE_NOGUARD` | default path | never set in any of the 157 recorded runs | pure A/B ablation of a settled guard | set/unset (presence-test) | Disables the adaptive frozen-randvec latch-off guard at both layers (`HighsLpRelaxation.cpp:1677`, `HEkk.cpp:3842`) |
+| `HBS_FREEZE_DEBUG` | default path | never set in any of the 157 recorded runs | print-only | set/unset (presence-test) | `[freeze-guard] LATCH OFF` line (`HighsLpRelaxation.cpp:1683`, `HEkk.cpp:3844`) |
+| `HBS_COUPLING_STATS` | default path | never set in any of the 157 recorded runs | print-only | set/unset (presence-test) | Per-node-LP Schur-border coupling histograms at exit (`HighsLpRelaxation.cpp:1433`) |
+| `HBS_FBBT_INFMARK` | default path | 2 runs, both `=0` (`bpc-abc-300:fbbtoff`, `bpc-abc-nomin-300:fbbtoff`) | **POSITIVE net, with a named trade-off:** `allfix-300` — the FBBT infinity-removal fix takes 348 → 351 solved (all four TL → Optimal, including beating CPLEX 2.5x on neos-2978193-inde), but "C eats most of B's interKP win — 14 interKP regress 1.2-2.7x" | `0` restores the pre-fix delta-sign guard, **default 1** | Infinity-removal mark in `updateActivityLb/UbChange` (`HighsDomain.cpp:88`, use sites `:1632`/`:1686`/`:1809`/`:1866`) |
+| `HIGHS_COMPL_PROP_DYN` | default path | never set in any of the 157 recorded runs | no measurement recorded; the default IS the live constant | float, **default 1e8** | Row max/min-coefficient dynamism ceiling above which the row-pair certificate is refused (`HighsDomain.cpp:3107`) |
+
+### SD root aggregation (`mip/HighsSdRootAggregate.cpp`)
+
+`addSdRootAggregateModelRows` is called unconditionally from
+`finalizeRootModel()`, self-gating only on `submip` and `tmpl.aggregate_root`,
+so the first four rows below tune the LIVE DEFAULT path.
+
+| Variable | Gate | Exercised? | Verdict | Values | Meaning |
+|---|---|---|---|---|---|
+| `HBS_SD_AGGREGATE_ROWS` | default path | never set in any of the 157 recorded runs | **POSITIVE — this is the shipped SD design:** `sdagg-root4-300` 347 solved (first config beating mode 1's 346 on solved AND every metric, geo 0.53/0.55); `sdagg-root6-300` re-certified it at bare defaults with zero flips | `0` skips the whole presolve-end SD derivation and row append, **default 1** | `addSdRootAggregateModelRows` (`:436`) |
+| `HBS_SD_AGGREGATE_CORNERS` | default path | never set in any of the 157 recorded runs | **POSITIVE:** on the 270 where the block builds, `complcorner-r270` (dual row + all four corner families) gives 244 solved vs 241 and geo 0.913; `aggdrop-r270` (dual row only, no corners) gives 244 / 1.005 | `0` drops the per-family regime corner rows, **default 1** | Regime corner rows in the SD root block (`:383`) |
+| `HBS_SD_ONEFACET_SHORTCUT` | default path | never set in any of the 157 recorded runs | **POSITIVE, named in the run note:** `newloss-fix-300` arm A — one facet per link makes the vacuity probe LP and the EF LP provably redundant with the corner already appended (Fourier-Motzkin), so both are skipped. With arm B: 348 vs 347, geo 0.51 v 0.52 | `0` always runs the probe + EF LPs, **default 1** | The one-facet-per-link closed form (`:537`) |
+| `HBS_SD_ONEFACET_MIN_NNZ` | default path | never set in any of the 157 recorded runs | no isolated measurement; the default IS the live constant | int, **default 10000** | Presolved-nnz floor above which the shortcut may skip the probe + EF LPs (`:536`) |
+| `HBS_SD_ROOT_AGG_ONLY_FAM` | default path (isolation filter) | never set in any of the 157 recorded runs | diagnostic; the per-family isolation it supports produced the `*-r270` corner-family results quoted above | `0` = all families; `12` = classic McCormick corners only; `f` = family `f` alone | Family isolation filter (`:681`) |
+| `HBS_SD_ROOT_AGG_DEBUG` | default path | never set in any of the 157 recorded runs | print-only. **Read twice with different parsers** — presence-test at `:415`, `envFrac(...) >= 2.0` at `:417` — so `=0` still ENABLES the dump | set/unset; `>=2` prints the full support | Corner-row dumps and `runSetup` infeasibility dumps (`:415`, plus `HighsMipSolverData.cpp:3033`/`:3120`) |
+
+### Diagnostics and internal transport
+
+| Variable | Gate | Exercised? | Verdict | Values | Meaning |
+|---|---|---|---|---|---|
+| `HBS_VERBOSE` | **`-V` transport** — `app/RunHighsBilevel.cpp:273` does `setenv("HBS_VERBOSE","1")` under `-V` and `unsetenv` otherwise | reached in **39 runs** (every run that passed `-V`); never set directly | print-only | set/unset | Gates the raw run banner, root-timing block, `Src:` legend and instance-structure diagnostics. **Parsed two incompatible ways**: `getenv` presence at `HighsMipSolver.cpp:106`/`:175` and `HighsMipSolverData.cpp:4172`, but `hbs_env_on("HBS_VERBOSE", false)` at `instance_data.hpp:280` — so `HBS_VERBOSE=0` turns the MIP-side dumps ON while the instance diagnostics stay OFF. Latent only because the app writes `"1"` or unsets |
+| `HBS_LOAD_TIMING` | default path | never set in any of the 157 recorded runs | print-only, but it is the instrument that found the MPS-reader load front | `0`/`1`, **default 0** | Per-step `[load]` wall-time lines: aux parse / MPS parse / post-processing (`instance_loader.hpp:110`) |
+| `HBS_DEBUGSOL_FILE` | **`HIGHS_DEBUGSOL` build** | not recorded — `runs.db` has no build-type column | **do not delete:** this is the fork binary's ONLY plumbing to the debug-solution machinery, i.e. the primary soundness instrument | file path | Supplies `mip_debug_solution_file` in `HIGHS_DEBUGSOL` builds (`HighsDebugSol.cpp:38`) |
+| `HBS_SDTEST_DEBUG` | `hbs-test-sd-bound` binary (ctest) | **never** in `runs.db` — exercised by ctest only | test-only | set/unset | Per-sample primal/dual LP status + objective to stderr in `TestSdBound` (`check/bilevel/TestSdBound.cpp:102`, `:159`, `:275`). Omitted from the grouped `HBS_SDTEST_*` row above |
+
 ## HiGHS options added by the fork
 
 | option | default | meaning |
