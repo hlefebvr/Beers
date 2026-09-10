@@ -56,8 +56,10 @@ surface reduction:
 3. `HBS_PADM_NODE_DEPTH` -- depth gate within noise, losing 2 TL-edge solves.
 4. `HBS_FJ` -- dry or negative on all 11 instances measured. **12 further knobs
    hang off it**, which makes this the single largest surface reduction available.
-5. `HBS_FJ_BURST` and 6. `HBS_FJ_BURST_FRAC` -- dry bursts taxed every easy
-   instance ~0.5 s (+18% sgm total time); the burst gains washed out at TL 45.
+5. `HBS_FJ_BURST` -- the standalone first burst it used to drive taxed every
+   easy instance ~0.5 s (+18% sgm total time) and its dual-bound gate was vacuous.
+6. `HBS_FJ_BURST_FRAC` -- at TL 45 bursts improved root incumbents 13/2/9, but
+   the finals were a wash: the tree losing 7-25% of its time washed the gains out.
 7. `HBS_ROUND_NODES` -- retired in the same 2026-07-30 sweep as `HBS_FJ`.
 8. `HIGHS_COMPL_GLOBALIZE` -- 2.4% SLOWER over 434 (`glob-434`, geo 0.9761).
 9. `HIGHS_COMPL_BPC` -- root pass causally inert (`rootnobpc-300`, sgeo 0.9991
