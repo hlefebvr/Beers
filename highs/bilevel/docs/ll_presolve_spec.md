@@ -498,3 +498,86 @@ objective-exact vs sweep2-defaults-300: sorrell3_0_100 (126,684 releases),
 sorrell3_50_50 (63,265), neos-873061_0_100 (87,420), neos-873061_50_50
 (46,568), neos8_50_50 (10,342), neos-933966_50_50 (3,059; TL with identical
 incumbent 12320).
+
+---
+
+# Component C6 — up-front complementarity infeasibility prescan (HBS_COMPL_PRESCAN)
+
+Default **ON**; `HBS_COMPL_PRESCAN=0` restores the pre-C6 behaviour exactly.
+Implemented in `HPresolve::complInfeasiblePrescan`, called from
+`HPresolve::presolve` immediately **before** `initialRowAndColPresolve`.
+
+## Motivation (measured 2026-09-10)
+
+Four curated instances are lost to CPLEX without ever entering the search
+tree (`Nodes 0`): the verdict is `Infeasible` and it is decided in presolve.
+On `square47_50_50` CPLEX spends 0.77s and reports *"Inconsistency between
+regular and SOS constraints"* — a fast **abort**, not a fast presolve.  We
+reach the *same* verdict, but only after the full scan (21.3s presolve in
+`rootdefault-300`).
+
+The reason is placement, not capability.  Our verdict comes from
+`checkRowInfeasible` inside `rowPresolve` (`HPresolve.cpp`), reached only
+after `complementarityBoundTighten` has committed `lambda := 0` on a pair
+whose primal residual is provably positive, and after that commit has
+propagated into some row's activity bounds.  `complementarityBoundTighten`
+runs inside `fastPresolveLoop`, i.e. **after** `initialRowAndColPresolve` —
+the single most expensive pass on a dense KKT model (measured: 10.95s of
+square47's 18.73s).  On `square41_50_50` the verdict lands after 58,430 row
+and 104,573 column deletions.
+
+## The rule
+
+For every column pair `(s, lambda)` with reference bound `bv` and side
+`at_upper`, compute one-hop fresh implied bounds (`complFreshImpliedBounds`
+with an INVALID scratch, i.e. the pre-C2, scale-margined, one-hop
+certificate only) and test the **conjunction**
+
+    residual(s) >= r_lb > eps    AND    lambda >= lb_l > eps
+
+where `residual(s) = at_upper ? bv - value(s) : value(s) - bv`.  Row pairs
+use the row's tracked activity bounds (`getSumUpper`/`getSumLower` with
+`complCertMargin`) as the residual certificate — the same `nonbinding`
+certificate the tighten fixpoint uses.  Either conjunction firing returns
+`Result::kPrimalInfeasible`.
+
+Cheap side first: `lambda`'s implied lower bound is scanned before the
+primal side, so the (much more common) pairs with a vacuous dual bound cost
+one column scan instead of two.
+
+## Soundness
+
+1. `complFreshImpliedBounds` derives its bounds from the current hard column
+   boxes by one-hop row residual arithmetic carrying the standard
+   scale-aware outward margin (`complCertMargin`).  They are therefore valid
+   at every feasible point of the linear relaxation, a fortiori at every
+   feasible point of the complementarity problem.
+2. Complementarity states `residual(s) * lambda == 0` with both factors
+   `>= 0`.  If both are provably `> eps` at every feasible point, the
+   product is `> 0` there, so no feasible point exists.
+3. **Both halves are already-trusted certificates.**  `r_lb > eps` is
+   exactly the `col-slack-pos` rule's certificate (which *commits*
+   `ub(lambda) := 0` on it) and `lb_l > eps` is exactly the `col-dual-pos`
+   rule's (which *commits* a pin of `s` at `bv`).  The prescan only tests
+   their conjunction — a strictly weaker action than either commit.  The
+   same conjunction is already an in-tree infeasibility proof at
+   `releaseResolvedComplementarityPairs` (`if (sPos && lamPos) return
+   Result::kPrimalInfeasible;`), there read off committed hard bounds; the
+   prescan reads valid implied bounds instead, which is equally sound.
+4. The multi-round chained C2 scratch bounds — whose unmargined floor is a
+   documented open gap — are **deliberately excluded**: the prescan passes
+   an invalid `ComplScratchBounds`.
+5. **Read-only by construction.**  No `changeCol*`, no `changeRow*`, no
+   postsolve record, no deletion; the only mutable state it touches is a
+   function-local `rowScaleCache`.  A run in which the prescan does not fire
+   is therefore bit-identical to a run without it, which is what makes
+   `HBS_COMPL_PRESCAN=0` an exact A/B and confines the entire risk surface
+   to the instances on which it fires.
+
+## Placement note (why not earlier still)
+
+The prescan needs `impliedRowBounds`, which `okSetInput` builds; it cannot
+move ahead of `setInput` without re-implementing the residual bookkeeping
+and the margin outside `HPresolve`.  On square47 `setInput` is ~2.7s of the
+remaining presolve time — a further, separate opportunity, deliberately not
+taken here because it would duplicate the certificate machinery.
