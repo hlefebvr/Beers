@@ -1748,7 +1748,7 @@ namespace highs::bilevel
       // a facet AT BUILD TIME" -- revisit if OEs ever become dynamic.
       // (measurement + revisit notes: docs/sd_lazy_modes.md, docs/todo.md)
       Index
-      first_uncovered_sd_link(bool initial_lambda_bounds) const
+      first_uncovered_sd_link() const
       {
         const Real inf = ::highs::bilevel::util::hgs_infinity();
         const Index n_ll = data_.ll_num_primal_constraints;

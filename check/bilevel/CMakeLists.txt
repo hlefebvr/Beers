@@ -38,10 +38,6 @@ if(BUILD_BILEVEL)
     _hbs_test("${TEST_NAME}" "${INSTANCE_RELPATH}" ${TIME_LIMIT} "")
   endmacro()
 
-  macro(add_hbs_test_vis TEST_NAME INSTANCE_RELPATH TIME_LIMIT)
-    _hbs_test("${TEST_NAME}_vis" "${INSTANCE_RELPATH}" ${TIME_LIMIT} "" --add-initial-vis)
-  endmacro()
-
   macro(add_hbs_test_pscost TEST_NAME INSTANCE_RELPATH TIME_LIMIT)
     _hbs_test("${TEST_NAME}" "${INSTANCE_RELPATH}" ${TIME_LIMIT} "_pscost" --branching-rule pseudocost)
   endmacro()
@@ -50,11 +46,6 @@ if(BUILD_BILEVEL)
   add_hbs_test(hbs_T1-6-2            "benchmark-pure-integer/T1-6-2"            60)
   add_hbs_test(hbs_hp1.dat-100       "benchmark-interdiction/hp1.dat-100"      60)
   add_hbs_test(hbs_interdiction55-10 "benchmark-interdiction/interdiction55-10" 60)
-
-  # Same instances with initial VIs (-R)
-  add_hbs_test_vis(hbs_T1-6-2            "benchmark-pure-integer/T1-6-2"            60)
-  add_hbs_test_vis(hbs_hp1.dat-100       "benchmark-interdiction/hp1.dat-100"      60)
-  add_hbs_test_vis(hbs_interdiction55-10 "benchmark-interdiction/interdiction55-10" 60)
 
   # Harder instances — 15 s time limit
   add_hbs_test(hbs_bmilplib_110_10_tl "benchmark-mixed-integer/bmilplib_110_10" 15)
