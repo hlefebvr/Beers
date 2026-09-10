@@ -273,7 +273,7 @@ namespace highs::bilevel
 	  }
 	if (clamp_1st) disarm_tick_clamp(model_1st_);
 	if (mip_1st_
-	    && ::highs::bilevel::util::hgs_status(model_1st_)
+	    && ::highs::bilevel::util::hgs_status_or(model_1st_, MIPSolverExitCode::NUMERIC)
 		 == MIPSolverExitCode::OPTIMAL)
 	  mip_start_1st_ = model_1st_.getSolution().col_value;
 	if (ipm_pending_1st_)
@@ -282,7 +282,13 @@ namespace highs::bilevel
 	    ipm_pending_1st_ = false;
 	  }
 
-	return ::highs::bilevel::util::hgs_status(model_1st_);
+	// NUMERIC, not a throw: an unmappable sub-solve status must not
+	// unwind past padm_root_giveup and take a standing incumbent with
+	// it.  NUMERIC both stops the ADM loop (DefaultTerminator) and
+	// keeps the incumbent-restoring tail, which backlog 3.6 put there.
+	// See backlog 3.11.
+	return ::highs::bilevel::util::hgs_status_or(
+	  model_1st_, MIPSolverExitCode::NUMERIC);
       }
 
       /**
@@ -322,7 +328,13 @@ namespace highs::bilevel
 	    ipm_pending_2nd_ = false;
 	  }
 
-	return ::highs::bilevel::util::hgs_status(model_2nd_);
+	// NUMERIC, not a throw: an unmappable sub-solve status must not
+	// unwind past padm_root_giveup and take a standing incumbent with
+	// it.  NUMERIC both stops the ADM loop (DefaultTerminator) and
+	// keeps the incumbent-restoring tail, which backlog 3.6 put there.
+	// See backlog 3.11.
+	return ::highs::bilevel::util::hgs_status_or(
+	  model_2nd_, MIPSolverExitCode::NUMERIC);
       }
 
       /**

@@ -1205,7 +1205,7 @@ is documented on the setter so a caller does not read it as "no time".
 MEASURED: INERT — no caller uses either setter yet; they exist for
 parameterising PADM from an option set or through the HiGHS solver.
 
-### 3.11 OPEN · MEDIUM · `hgs_status` still throws, one frame above the mappers
+### 3.11 FIXED 2026-09-10 · MEDIUM · `hgs_status` still throws, one frame above the mappers
 `highs/bilevel/data/highs_model_ops.hpp` (`hgs_status`), feeding
 `highs/bilevel/padm/padm_heuristic.hpp` (both exit-code mappers)
 
@@ -1227,6 +1227,35 @@ sets `kMemoryLimit` with `HighsStatus::kError`, so `hgs_check` throws inside
 too. No `HighsModelStatus` maps to `MIPSolverExitCode::OUT_OF_MEMORY` at all,
 so that `case` is dead code. The reasoning recorded in 3.1 for choosing
 `TIME_LIMIT_REACHED` over it is still correct — it is simply moot.
+
+**FIXED** by `hgs_status_or(model, fallback)`, used at the three PADM
+sub-solve sites only (`solve_1st`'s MIP-start probe and both `solve_*`
+returns), with `NUMERIC` as the fallback. `NUMERIC` is the right choice on
+both counts that matter: `DefaultTerminator` treats it as a stop condition, so
+the ADM loop ends rather than spinning, and backlog 3.6 already added it to
+the incumbent-restoring tail, so `ul_objective_value_` is still restored to
+`best_upper_bound_`. It is also the honest description of `kModelError` /
+`kMemoryLimit`, which `TIME_LIMIT_REACHED` would not be.
+
+Written as a `try`/`catch` rather than a seven-case list, so a future upstream
+enumerator cannot cost an incumbent either.
+
+MEASURED, by injecting a throw at the Nth `hgs_status` call on
+`2AP05-13 -P improve` and comparing the pre-fix rethrow against the fix:
+
+| injection point | pre-fix | post-fix |
+|---|---|---|
+| N = 3, 5, 9 — before any incumbent exists | `padm-root --` | `padm-root --` |
+| **N = 12, 16, 20, 30** | **`padm-root --` (LOST)** | **`padm-root -64.0000` (KEPT)** |
+| N = 50, 100 — after PADM has finished | `-64.0000` | `-64.0000` |
+
+The outer rows are the control: the fix correctly makes NO difference when
+there is no incumbent to save, or when the failure lands after PADM is done.
+Only the middle window — an incumbent already recorded, then a later sub-solve
+returning an unmappable status — diverges, which is exactly the scenario this
+entry describes. A first attempt at this measurement injected at N = 3-9 only,
+saw both arms lose the candidate, and would have "shown" the fix was inert;
+the instrument has to reach the state the bug needs.
 
 **Do NOT fix this by making `hgs_status`'s `default:` return a status instead
 of throwing.** It has 13 call sites and only one is PADM; the other twelve

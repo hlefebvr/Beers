@@ -756,6 +756,37 @@ namespace highs::bilevel
         }
     }
 
+    // Total over HighsModelStatus by construction: never throws, returning
+    // `fallback` for anything hgs_status does not map.
+    //
+    // FOR THE PADM SUB-SOLVE PATH ONLY.  hgs_status's throwing `default:` is
+    // correct at its other twelve call sites -- strategy_cuts, bilevel_greedy,
+    // bilevel_rounding and five in kkt_reformulation all compare the result
+    // against OPTIMAL, so a non-throwing default there would silently convert
+    // kModelError/kLoadError from a surfaced error into an ordinary "not
+    // optimal" branch.  Do NOT "simplify" this by making hgs_status total.
+    //
+    // On the PADM path the throw is wrong for a different reason: it unwinds
+    // out of solve_1st/solve_2nd, out of resume(), and is caught by
+    // padm_root_giveup, which returns an EMPTY candidate -- discarding an
+    // incumbent already standing in best_upper_bound_.  That is exactly the
+    // lost-incumbent failure 3.1 fixed at the mapper level, one frame further
+    // up (backlog 3.11).
+    //
+    // Seven enumerators reach it today: kLoadError, kModelError,
+    // kPresolveError, kPostsolveError, kModelEmpty, kMemoryLimit and
+    // kHighsInterrupt.  (kInterrupt IS mapped -- it is our own tick clamp --
+    // but kHighsInterrupt is a distinct, later enumerator and is not.)
+    // Written as a catch rather than a seven-case list so a future upstream
+    // enumerator cannot cost an incumbent either.
+    inline MIPSolverExitCode hgs_status_or(const Highs& m,
+                                           MIPSolverExitCode fallback) noexcept
+    {
+      try { return hgs_status(m); }
+      catch (...) { return fallback; }
+    }
+
+
     // POSIX-shell single-quote: safe against spaces and metacharacters in
     // user-supplied paths handed to std::system.
     inline std::string hgs_shell_quote(const std::string& s)
