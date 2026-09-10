@@ -534,6 +534,117 @@ so the first four rows below tune the LIVE DEFAULT path.
 | `PADM_IPM_INIT` | PADM sub-solves run | never set in any of the 157 recorded runs | duplicates what `HBS_PADM_IPM` reaches through the CLI option — two independent env gates for one effect; keep one | set/unset | Barrier for the cold initial solves; warm re-solves stay simplex |
 | `PADM_SOLVER_LOG` | PADM sub-solves run | never set in any of the 157 recorded runs | print-only | set/unset | Enable solver logging in the PADM sub-solves |
 
+## Appendix A -- parsing traps (report only, no code changed)
+
+`highs/bilevel/util/env_flag.hpp` exists precisely to prevent these, but ~20
+sites still use raw `getenv` / `atoi` / `atof`.  All of the following were
+verified against the code on 2026-09-10.
+
+**Presence-tested, so `X=0` still ENABLES the feature** -- 23 knobs:
+`HBS_CUT_DIAG`, `HBS_CANDSTAT`, `HBS_DEPTHSTAT` (both sites), `HBS_FLOORSTAT`,
+`HIGHS_COMPL_GLOBAL_STATS`, `HIGHS_COMPL_ANALYTICS`, `HBS_DBGSOL_LPSCAN`,
+`HBS_CCUT_NO_BTRAN_REUSE`, `HBS_PROBE_TRACE`, `HBS_SD_CAPBOUND_DEBUG`,
+`HBS_SD_ROOT_AGG_DEBUG`, `HBS_SEEDED_CUTS_LOG`, `HBS_LAMBDA_CLEANUP_STATS`,
+`HBS_VERBOSE`, `HBS_C1D_ABSORB_STATS`, `HIGHS_MIP_LP_NO_SCALING`,
+`HBS_NODE_EDGEWT`, `HBS_FREEZE_NOGUARD`, `HBS_FREEZE_DEBUG`,
+`HBS_COUPLING_STATS`, `HBS_PROBING_TRACE`, `HBS_NODE_PROFILE`, `HBS_PLUNGE`.
+
+All but one are print-only, so the trap is harmless there.  **The exception is
+`HBS_PLUNGE`, which changes behaviour**: `HighsMipSolver.cpp:1455-1457` is a
+presence-test plus `std::max(1, std::atoi(...))`, so `HBS_PLUNGE=0` sets a
+plunge length of **1** -- an aggressive best-first search on the plain serial
+default path -- rather than disabling plunging.
+
+**Knobs read by two incompatible parsers:**
+
+* `HBS_VERBOSE` -- `getenv` presence at `HighsMipSolver.cpp:106`/`:175` and
+  `HighsMipSolverData.cpp:4172`, but `hbs_env_on("HBS_VERBOSE", false)` at
+  `instance_data.hpp:280`.  With `HBS_VERBOSE=0` the MIP-side dumps turn ON
+  while the instance diagnostics stay OFF.  Latent only because the app writes
+  `"1"` under `-V` and `unsetenv`s otherwise.
+* `HBS_SD_ROOT_AGG_DEBUG` -- presence-test at `HighsSdRootAggregate.cpp:415`,
+  `envFrac(...) >= 2.0` at `:417`, so `=0` still enables the dump.
+* `HBS_SD_DUAL_SEED` -- `envFrac` at the producer
+  (`HighsSdRootAggregate.cpp:593`), `hbs_env_on` at the consumer
+  (`kkt_heuristics.hpp:626`).  They agree on `0`/`1` and diverge on words and
+  fractions.
+
+**Knobs whose "off" spelling turns the feature ON:**
+
+* `HBS_SLATER=0` / `=off` **ENABLES** report-only mode -- `solver.hpp:219` is
+  `if (const char* sl = std::getenv("HBS_SLATER"))` plus a string compare, so
+  any value at all arms it.
+* `HBS_PADM_SEED=0` / `=off` / `=no` selects **primal** (`std::string(ps) !=
+  "dual"`, `app/RunHighsBilevel.cpp:261`) -- and it sits between two knobs in
+  the same block that DO use `hbs_env_*`.
+* `HBS_GREEDY_PRICE_K=on` means 0 via raw `atoi`, i.e. it **disables** pricing.
+
+**Unvalidated numeric parses:**
+
+* `HBS_GREEDY_COUPLING_MAX` is raw `atof` with no validation: a non-numeric
+  value yields `0.0`, which silently disables greedy on every instance carrying
+  any coupling row.
+* `HBS_NODE_EDGEWT` is raw `atoi` with no range check before `setOptionValue`;
+  a non-numeric value reads as 0 (Dantzig), not "unset".
+* `HBS_PADM_PENALTY` is raw `atof`; a typo like `1e` silently pins the penalty
+  at 1.0.
+* `HBS_CUT_ROOT_LIMIT` reads non-numeric input as 0 via `atoi`, which disables
+  root cuts.
+
+**Other reporting defects:**
+
+* `HighsMipSolver.cpp:119` reports the PADM portfolio with `atoi(pf) != 0`
+  while the real gate (`kkt_heuristics.hpp:1829`) uses `hbs_env_on`, so
+  `HBS_PADM_PORTFOLIO=on` prints `padm-portfolio=off` while the portfolio runs.
+* `HBS_DBGSOL_LPSCAN`'s `getenv` (`HighsComplementarityCuts.cpp:1597`) is not
+  latched into a `static`, so it re-reads the environment on every node
+  containing the reference point -- the only knob in the tree paying a `getenv`
+  per call.
+* `kkt_heuristics.hpp:469` calls `fj_time_cap(data_out)` unconditionally, even
+  when `fj_enabled_` is false.
+* `reportRunBanner()` writes to raw `std::cout`, bypassing `log_options` /
+  `output_flag` (`HighsMipSolver.cpp:124-158`).
+
+## Appendix B -- in-code comments this file now contradicts
+
+Each of these was checked against the code and the benchmark record on
+2026-09-10.  **The doc is the winner in every case below**; the comments are
+stale, not wrong-at-the-time.
+
+| site | says | why it is stale |
+|---|---|---|
+| `HighsMipSolverData.cpp:4745-4755` | the `HBS_SEP_BOUND_STALL_K` SCOPE paragraph: "Measured on the curated 434 at defaults no instance even reaches 6 rounds, so this gate changes nothing there today" | true when it was written, because the default was then `-C node` (root separation off).  **`-C root` became the default on 2026-09-09** and the same comment's own preceding paragraph records xuLarge running 34-60 frozen rounds under `-C root`.  `boundstall2-rootcap30-300` then measured `k=5` at 13-15% faster with zero status flips and the xuLarge family tax 1.495 -> 0.965, and `boundstall-k1-300` showed `k=1` structurally losing lotsize.  The gate is load-bearing on today's default |
+| `HighsComplementarityCuts.cpp:463` (also `:442`, `HighsComplementarityCuts.h:89`) | `HBS_CUT_MINSCORE` "0 = off (default)" | `:475` returns **2** when the variable is unset |
+| `HighsComplementarityCuts.cpp:2455`, `:2463` | "the fixed cap 100" for root cuts | it is `HBS_CUT_ROOT_LIMIT`, default **30** since 2026-09-09.  The `:2501` comment block is correct |
+| `HighsMipSolver.cpp:1388`-`:1414` and the `[config]` banner | `HBS_PARALLEL_START_SECS` is seconds | the threshold is denominated in synthetic simplex TICKS whenever `det_effort()` is on, which is the default |
+| `paper_roadmap.md:293`, `todo.md:295` | `HBS_STRATCUTS` lives at `incl/highs_bilevel/strategy_cuts.hpp` | it is `highs/bilevel/core/strategy_cuts.hpp` since internalization |
+| `presolve_paper_analysis.md:540`, `:548`, `:576`, `:598` | `HBS_VERIFY` is the presolve regression check | `HBS_VERIFY` was deleted 2026-07-22; the check is the native `compl. viol.` line in the Solution status block |
+
+## Appendix C -- what could not be established
+
+1. **`HIGHS_COMPL_PROBE` bit 0 -- code bug or doc bug?**  There is no `mode & 1`
+   test anywhere in the tree (verified by exhaustive grep; the only bit tests
+   present are `& 2`, `& 3`, `& 4`, `& 8`, `& 16`).  Either the column-pair guard
+   is missing or the bitmask description was always aspirational.  Both fixes are
+   cheap; the choice changes how the historical probe sweeps should be read,
+   which is why it needs an owner decision rather than a doc edit.
+2. **`HBS_CUTUSE_WINDOW` / `_MINFRAC` reachability.**  The detector genuinely
+   runs on the default path (`HighsSeparation.cpp:232` needs only `compl_mode &&
+   num_nodes != 0 && scaledOptimal`; node separation ROUNDS still happen under
+   `-C root` because they are gated by `mip_allow_cut_separation_at_nodes`, not
+   by the cut mode), so `cutuse_phase_` can latch.  Both of its consumers are
+   inert at the default -- one kills node cut generation, already off; the other
+   shortens the plunge limit only at `max_num_workers > 1`.  It could not be
+   ruled out **by reading** that a sub-MIP or restart path re-reads the phase.
+3. **DEBUGSOL-gated knobs.**  `runs.db` records no build type, so `HBS_DEBUGSOL_FILE`
+   and `HBS_DBGSOL_LPSCAN` are marked "not recorded", never "never exercised".
+4. **Three sweeps ran but their conclusions were never written down.**
+   `candmult-sweep` (`HIGHS_COMPL_CAND_MULT` = 2/4/8), `candsel-sweep`
+   (`HBS_CUT_LIMIT=5`, `HIGHS_COMPL_PAR=0.7`) and the `gaudit-*` arms all carry
+   empty `notes`.  The runs exist and the per-instance results are on disk, so
+   the verdicts for those three knobs are recoverable but are not on record
+   today.
+
 ---
 
 # Migrated from source comments (2026-08-14)
