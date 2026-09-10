@@ -1265,6 +1265,33 @@ default would convert `kModelError`/`kLoadError` from a surfaced error into a
 silent "not optimal" branch. The fix has to be scoped to the PADM sub-solve
 path — e.g. a `hgs_status_or(model, fallback)` used only there.
 
+### 3.12 OPEN · MEDIUM · `HIGHS_COMPL_PROBE` bit 0 has no consumer
+`highs/mip/HighsMipSolverData.cpp:1132, 2154`
+
+The knob is documented as a bitmask whose bit 0 selects column-pair probing and
+bit 1 row pins. Bit 0 is never tested. The only guards are `!(mode & 3)` — true
+for EITHER bit — and `& 4`; the column-pair loop itself has no guard at all.
+(The single `& 1` in that file belongs to `complRedcostMode`, a different knob.)
+
+So `HIGHS_COMPL_PROBE=2`, meaning "row pins only", still runs full column-pair
+probing. Any ablation on bit 0 measures something other than what it claims.
+
+NOT currently harmful: `runs.db` shows the recorded runs used 0, 3 and 7 only,
+all of which behave correctly under `& 3`, so no past conclusion depends on it.
+Latent for whoever tries `=2` next.
+
+Fix: guard the column-pair loop on `& 1`, or correct the documentation to say
+the low two bits are a single on/off.
+
+### 3.13 OPEN · LOW · `HBS_PLUNGE=0` means plunge length 1, not "off"
+`highs/mip/HighsMipSolver.cpp:1455-1457`
+
+`env_plunge = env_plunge_set ? std::max(1, std::atoi(...)) : 0`, and
+`env_plunge_set` is presence-based. Setting `HBS_PLUNGE=0` therefore takes the
+forced branch with a limit of 1 rather than disabling plunging. Reachable on the
+plain serial default path. Either clamp at 0 with a documented "0 = off", or
+document that the minimum is 1.
+
 ---
 
 ## 4. Heuristics
