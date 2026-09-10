@@ -390,6 +390,22 @@ struct HighsMipSolverData {
   // pinned UP at its reference bound).  Lets the pseudocost seeding compute
   // the signed move target - rootvalue instead of assuming "down to 0".
   std::vector<double> compl_force0_target_;
+
+  // LEVERAGE-PROMOTED BRANCHING CANDIDATES (docs: compl_probe.md).
+  // Column-pair indices whose root-probe TWO-SIDED value min(zA, zB) closes a
+  // large fraction of the root gap, best first.  These are exactly the pairs
+  // whose dual-zero child unlocks a mass FBBT cascade -- and, because the node
+  // LP typically SATISFIES such a pair (its dual sits at 0 in the LP), the
+  // ordinary violation filter in HighsSearch::selectBranchingCandidate never
+  // admits them as candidates.  The list lets selectBranchingCandidate branch
+  // on them anyway.  PRIORITY ONLY: a complementarity pair is a valid
+  // dichotomy whether or not the node LP violates it, and both children are
+  // still required to strictly tighten the local domain, so this can never
+  // affect correctness.
+  // Rebuilt by complementarityRootProbe (per restart, in the CURRENT index
+  // space); empty when the probe did not run.
+  std::vector<HighsInt> compl_leverage_pairs_;
+
   // HBS_NODE_PROFILE diagnostic: cumulative wall time in the per-node entry
   // FBBT propagation (localdom.propagate() at evaluateNode entry -- the dense
   // KKT-row propagation) vs the node LP resolve, and the node count. Reported
@@ -610,6 +626,11 @@ struct HighsMipSolverData {
     // re-sweep ordering signal: pairs that came closest to the cutoff are
     // the ones a tighter cutoff/domain refutes next.
     std::vector<double>* pair_z = nullptr;
+    // Sized to the column-pair count, caller-initialized to -inf: each pair's
+    // TWO-SIDED value min(zA, zB) -- what branching on that pair is actually
+    // worth, as opposed to pair_z's one-sided best.  Feeds the leverage
+    // promotion (compl_leverage_pairs_).
+    std::vector<double>* pair_minz = nullptr;
     // Cross-worker decision bus of the parallel root pass (in/out).
     ProbeShare* share = nullptr;
   };

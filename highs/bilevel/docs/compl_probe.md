@@ -294,3 +294,88 @@ without re-measuring there.
 Mid-search passes (bit 3) are opt-in: their cutoff-valid decisions reshape
 the tree with instance-dependent sign (interdiction40-7 bound 48->58 at 60s,
 interdiction40-9 48->35, both reproducible).
+
+## Leverage-promoted branching candidates (from HighsMipSolverData.cpp, complementarityRootProbe / HighsSearch.cpp, branch)
+
+**The gap.** `HighsSearch::selectBranchingCandidate` only considers pairs the
+node LP *violates* (`pairval.violation <= feastol` -> `continue`). On a KKT
+model the highest-leverage dichotomy is routinely one the LP *satisfies*: its
+dual sits at 0 in the LP optimum, so the pair scores zero violation, yet
+pinning that dual's upper bound to 0 is exactly what unlocks the stationarity
+FBBT cascade.
+
+**mushroom-best_50_50 / _0_100** (bilevel feature selection, 8124 `error_i` in
+the leader objective, the follower owning 4230 of them at LL cost -1, optimum
+4230.000005) is the extreme case. The KKT chain is three
+single-infinite-contribution FBBT steps on stationarity equalities:
+
+```
+R(total_error)     : -lam_8579 + mu_lb(tot) - mu_ub(tot)              =  0
+R(total_error_pos) : -lam_8577 + lam_8579 + mu_lb(pos) - mu_ub(pos)   =  0
+R(error_j)         :  lam_8577 + mu_lb(e_j) - mu_ub(e_j)              = -1
+```
+
+`mu_ub(tot)=0 => lam_8579>=0 => lam_8577>=0 => mu_ub(e_j)>=1 > 0`, and the
+[prop-r2] rule then pins `error_j = 1` for all 3305 pos-side errors (the neg
+analogue gives the other 925; 3305+925 = 4230). Both cascades are *healthy* on
+tip -- the INFINITY-REMOVAL MARK in `HighsDomain::updateActivityLbChange` is
+what made them fire; `HIGHS_COMPL_PROP_VERBOSE` shows `calls=3 changes=925` and
+`calls=7 changes=5159` inside the probe's own domain.
+
+What was missing was the *branch*. At depth 0 the two aggregate pairs measure
+`primal=3916 dual=0 viol=0` and `primal=4208 dual=0 viol=0` -- filtered out --
+while the solver branched on `error_j` pairs of residual 1, one per node, for
+815 consecutive depths. Forcing the two aggregate pairs collapses the tree from
+**2231 nodes to 5**.
+
+**The fix.** `probePass` already evaluates BOTH sides of every pair (that is
+how `improving_lb` is built), so the two-sided value `min(zA, zB)` is free.
+`complementarityRootProbe` keeps the pairs whose `min(zA, zB)` reaches
+`complrootlpobj + HBS_BRANCH_LEVERAGE_FRAC * root_gap` (default 0.1), best
+first, capped at `HBS_BRANCH_LEVERAGE_MAX` (default 8), in
+`compl_leverage_pairs_`. `selectBranchingCandidate` branches on the first one
+still open in the node.
+
+**Why min and not the one-sided degradation.** The first implementation ranked
+by `compl_force0_degradation_` (the dual-zero child's LP jump). On mushroom
+that promotes the *wrong* pairs: 4230 of the `error_j` pairs report a 4208
+dual-side jump while their sibling child stays at the root value, so the branch
+guarantees nothing and the tree stayed at 2233 nodes. With `min(zA, zB)`
+exactly **1** pair is promoted (min-z 3305) and the tree is 5 nodes.
+
+**Safety.** Priority only, never correctness: a complementarity pair is a valid
+dichotomy whether or not the LP violates it, both children are still required
+to strictly tighten the local domain (the same guard the violated loop
+applies), and the promotion only ever *reorders* a decision the ordinary loop
+already made (`best_lam == -1` -> skip), so a node with no violated pair still
+falls through to the all-fixed prune. Each promoted pair is rejected in both of
+its own children, so at most `_MAX` promoted branchings occur per root-to-leaf
+path. `compl_leverage_pairs_` holds indices into the current epoch's pair list
+and is cleared in `runSetup` (a restart remaps them).
+
+**Measured** (`-t 300 -j 1`, tip bb78631e6, idle box):
+
+| instance | base | leverage |
+|---|---|---|
+| mushroom-best_50_50 | 2231 nodes, 31.3s (B&B 15.3s) | 5 nodes, 16.4s (B&B 0.54s) |
+| mushroom-best_0_100 | 2231 nodes, 30.4s (B&B 15.3s) | 5 nodes, 15.8s (B&B 0.70s) |
+
+Objective 4230.00001268 in every arm. The residual on both is now the
+complementarity probe itself (13.9s of the 16.4s) -- a separate front.
+CPLEX/sos1_kkt solves these in 1.6s / 2.2s.
+
+**60-instance curated control** (`levctl-60`, synchronized 2-arm, `-t 300 -j 1
+--jobs 2`): soundness clean, **0 objective mismatches** against
+`rootdefault-300`, 47 solved in both arms, **0 gained / 0 lost**, geomean time
++0.9%, geomean nodes +2.0%. Only 9 of 60 instances change node count at all;
+the +2.0% is carried by two sub-second cases (`xuLarge600-10` 11->27 nodes at an
+unchanged 5.9s, `general30-30-30-20-20-4` 168->219 at 0.1s) against wins on
+`neos-2978193-inde_50_50` (4912->4450, 90.4->83.4s) and two other general30
+variants.
+
+**Do not confuse this with the FBBT fix that preceded it.** The INFINITY-REMOVAL
+MARK in `HighsDomain::updateActivityLbChange` (`kFbbtInfMark`, default on, in
+since 2026-09-06) is what makes the cascade fire at all: `HBS_FBBT_INFMARK=0` on
+the same binary takes mushroom-best_50_50 from 5 nodes/16.4s to a **300s TIMEOUT
+at 47793 nodes**. Project notes predating that fix describe mushroom as timing
+out -- they are stale.
