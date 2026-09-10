@@ -611,9 +611,16 @@ so it only runs when there is a primal solution to judge.
   becomes the incumbent is a path lottery. Some land on a true activity of `1e10 -
   1ulp`, where `productQuad` happens not to drift and the run passes. Nothing is
   load-*dependent* about the arithmetic.
-- `-r mip-lp` cannot exhibit this on `biella1_0_100`: it does not terminate (22844
-  nodes at the 90s limit, `Time limit reached`), so the MIP tail is never reached
-  with `kOptimal`.
+- **`-r mip-lp` measured, both ways.** On `biella1_0_100` it cannot exhibit this
+  at all: at `-t 1200` it reaches 240288 nodes with `Primal bound inf` — no
+  incumbent is ever found, let alone accepted — and ends `Time limit reached`, so
+  the MIP tail never runs with a solution to judge. (`-r lp-lp` finds the 1e10
+  point at the root, in one node.) The fixed path was therefore exercised under
+  `-r mip-lp` on instances that do finish: `2AP05-13` (Optimal, -74, matching its
+  `lp-lp` reference) and `2AP05-16` (Optimal, -34), plus three that time out
+  cleanly. No `Solve error` on any of them. Noted in passing and not pursued: the
+  gulf between the two modes here is stark — `lp-lp` has the incumbent at the
+  root, `mip-lp` has nothing after 240k nodes.
 - **`productQuad` is still the less accurate routine**, and it is left alone here.
   It is vanilla, and it and its transpose twin have six other call sites,
   including HEkk proof generation (`HEkk.cpp:4548,4551`) and IIS
