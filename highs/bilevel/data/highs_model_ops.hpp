@@ -115,6 +115,28 @@ namespace highs::bilevel
       m.setOptionValue("log_to_console", output);
       m.setOptionValue("simplex_carry_densities", true);
       m.setOptionValue("simplex_carry_dse_weights", true);
+      // Third cross-solve carry, same rationale as the two above and the same
+      // scope: every Highs the bilevel layer builds re-solves ONE object many
+      // times at the SAME dimensions, which is the pattern frozen random
+      // vectors pay off on.  A plain `Highs` built by a library user does not
+      // come through here and keeps the upstream default (regenerate per
+      // solve), so the vanilla behaviour 972ef5f1e restored is untouched --
+      // this is a third opt-in, not a revert of that fix.
+      //
+      // Load-bearing, not cosmetic.  The vectors fix the pivot TIE-BREAK
+      // sequence across warm re-solves; they never change an LP's optimum.
+      // With them regenerating, the root heuristics take a different path and
+      // a candidate no longer lands within mip_rel_gap of the root dual bound
+      // at the moment root_portfolio_pass runs, so heur_proves_optimal()
+      // never fires and the "root bound attained: remaining root heuristics
+      // skipped" short-circuit is lost.  MEASURED on ex9_0_100: 8.4s of root
+      // heuristics becomes 55.5s, total 26.3s -> 73.4s, same optimum, 1 node
+      // in both.  Bisected to 972ef5f1e.
+      //
+      // Still defended per-object: HEkk's adaptive guard latches freezing off
+      // for the rest of an HEkk's life if the windowed iteration mean
+      // degrades, and HBS_NO_FROZEN_RANDVEC=1 disables it outright.
+      m.setOptionValue("simplex_freeze_random_vectors", true);
     }
 
     // ------------------------------------------------------------------
