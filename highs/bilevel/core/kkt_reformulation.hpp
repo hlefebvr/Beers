@@ -1823,11 +1823,19 @@ namespace highs::bilevel
       // its dual column carries [-inf, +inf] unless something derives a
       // two-sided range.  The screen reports free-dual links separately so
       // that population can be sized on its own.
+      // 0 = off (default), 1 = census, 2 = census + per-blocker detail.
+      static int
+      screen_level()
+      {
+        static const int v =
+          ::highs::bilevel::util::hbs_env_int("HBS_SD_GATE_SCREEN", 0);
+        return v;
+      }
+
       void
       screen_sd_gate()
       {
-        if (!::highs::bilevel::util::hbs_env_on("HBS_SD_GATE_SCREEN", false))
-          return;
+        if (screen_level() <= 0) return;
         ensure_c_rows();
         const Real inf = ::highs::bilevel::util::hgs_infinity();
         const Index n_ll = data_.ll_num_primal_constraints;
@@ -1851,6 +1859,8 @@ namespace highs::bilevel
         Count links = 0, exact = 0, free_dual = 0, uncovered = 0;
         Count cix_hi_inf = 0, cix_lo_inf = 0, lam_hi_inf = 0, lam_lo_inf = 0;
         Count classic = 0, compl_only = 0;
+        // Blocker anatomy: which single missing quantity would cover it.
+        Count blk_lam_only = 0, blk_box_only = 0, blk_both = 0;
         for (Index p = 0; p < n_ll; ++p)
           {
             if (p >= (Index) C_rows_for_primal_var_idxs_.size()) break;
@@ -1879,7 +1889,52 @@ namespace highs::bilevel
             if (is_exact) ++exact;
             if (h1 || h2) ++classic;
             else if (is_exact || h3 || h4) ++compl_only;
-            else { ++uncovered; continue; }
+            else
+              {
+                ++uncovered;
+                // A link is coverable by C1 as soon as BOTH lam_lo and the
+                // D_p y lower corner are finite.  Split the blockers by which
+                // of the two is missing: a free dual needs a derived lambda
+                // range, an unbounded D_p y needs follower column bounds.
+                // They are different levers with different costs.
+                const bool lam_ok = Ul > -inf;
+                const bool box_ok = Vl > -inf;
+                if (!lam_ok && box_ok) ++blk_lam_only;
+                else if (lam_ok && !box_ok) ++blk_box_only;
+                else ++blk_both;
+                // HBS_SD_GATE_SCREEN=2: name the FIRST few blocking links and
+                // the offending column, so an "N links block the whole block"
+                // instance can be costed without guessing which bound is
+                // missing.
+                if (screen_level() >= 2 && uncovered <= Count(8))
+                  {
+                    std::cout << "[sd-gate-screen]   blocker link " << (long long) p
+                              << ": lam [" << Ul << ", " << Uh << "]"
+                              << (Ul <= -inf && Uh >= inf ? " FREE-DUAL" : "")
+                              << ", Cx [" << El << ", " << Eu << "] (nnz "
+                              << (long long) C_i.num_nonzeros() << ")"
+                              << ", Dy [" << Vl << ", " << Vh << "] (nnz "
+                              << (long long) D_i.num_nonzeros() << ")\n";
+                    auto blame = [&](const char* tag, const SparseVector& v) {
+                      Count shown = 0;
+                      for (Count e = 0; e < v.num_nonzeros() && shown < Count(3); ++e)
+                        {
+                          const Index c = v.index(e);
+                          const Real cl = ::highs::bilevel::util::hgs_lb(model_, c);
+                          const Real cu = ::highs::bilevel::util::hgs_ub(model_, c);
+                          if (cl > -inf && cu < inf) continue;
+                          std::cout << "[sd-gate-screen]     " << tag
+                                    << " unbounded col " << (long long) c
+                                    << " coeff " << v.value(e) << " box ["
+                                    << cl << ", " << cu << "]\n";
+                          ++shown;
+                        }
+                    };
+                    blame("C", C_i);
+                    blame("D", D_i);
+                  }
+                continue;
+              }
 
             // Add each armed family's UB_p to its corner row.  MIX takes the
             // family with the smallest box-max of UB_p (least overestimation
@@ -1959,6 +2014,11 @@ namespace highs::bilevel
                   << ", exact(D=0) " << (long long) exact
                   << ", uncovered " << (long long) uncovered
                   << ", free-dual " << (long long) free_dual << "\n";
+        if (uncovered > Count(0))
+          std::cout << "[sd-gate-screen] blockers by missing quantity: "
+                    << "lambda-range-only " << (long long) blk_lam_only
+                    << ", Dy-box-only " << (long long) blk_box_only
+                    << ", both " << (long long) blk_both << "\n";
         std::cout << "[sd-gate-screen] infinite corners: max Cx "
                   << (long long) cix_hi_inf << ", min Cx "
                   << (long long) cix_lo_inf << ", lam ub "
