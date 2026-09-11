@@ -1919,7 +1919,7 @@ void HEkk::initialiseSimplexLpRandomVectors() {
   // the guard (returnFromSolve) latches freezing off for the rest of this
   // HEkk's life once the windowed iteration mean crosses the threshold.
   // HBS_NO_FROZEN_RANDVEC=1 disables freezing even where the option enables
-  // it; HBS_FREEZE_NOGUARD keeps freezing but disables the guard (for A/B).
+  // it -- one global override, for A/B, and it only ever forces OFF.
   // (measurements: docs/node_lp_fast_lanes.md)
   const bool _freeze_enabled =
       options_->simplex_freeze_random_vectors &&
@@ -3835,31 +3835,20 @@ HighsStatus HEkk::returnFromSolve(const HighsStatus return_status) {
   // HEkk instance whose solves do flow through returnFromSolve (e.g. the
   // bilevel lower-level LP solvers).  Once the windowed mean iteration count
   // on frozen warm re-solves crosses the threshold, latch freezing off for
-  // this instance's life.  HBS_FREEZE_NOGUARD keeps freezing without the
-  // latch (for A/B).  (rationale: docs/node_lp_fast_lanes.md)
+  // this instance's life.  The latch is unconditional: it is the safety net
+  // that makes freezing acceptable as a default on these objects, so it is
+  // not something to switch off.  (rationale: docs/node_lp_fast_lanes.md)
   if (froze_randvec_this_solve_) {
-    static const bool _freeze_noguard =
-        std::getenv("HBS_FREEZE_NOGUARD") != nullptr;
-    static const bool _freeze_debug =
-        std::getenv("HBS_FREEZE_DEBUG") != nullptr;
     const HighsInt solve_iters = iteration_count_ - freeze_guard_iter_at_entry_;
     freeze_guard_sum_ -= freeze_guard_iters_[freeze_guard_pos_];
     freeze_guard_iters_[freeze_guard_pos_] = solve_iters;
     freeze_guard_sum_ += solve_iters;
     freeze_guard_pos_ = (freeze_guard_pos_ + 1) % kFreezeGuardWindow;
     if (freeze_guard_count_ < kFreezeGuardWindow) ++freeze_guard_count_;
-    if (!_freeze_noguard && freeze_guard_count_ >= kFreezeGuardMinSamples &&
+    if (freeze_guard_count_ >= kFreezeGuardMinSamples &&
         freeze_guard_sum_ >
-            static_cast<int64_t>(kFreezeGuardIterMean) * freeze_guard_count_) {
+            static_cast<int64_t>(kFreezeGuardIterMean) * freeze_guard_count_)
       freeze_randvec_latched_off_ = true;
-      if (_freeze_debug)
-        fprintf(stderr,
-                "[freeze-guard] LATCH OFF: count=%d sum=%lld mean=%.1f "
-                "(delta=%d)\n",
-                (int)freeze_guard_count_, (long long)freeze_guard_sum_,
-                double(freeze_guard_sum_) / freeze_guard_count_,
-                (int)solve_iters);
-    }
     froze_randvec_this_solve_ = false;
   }
 

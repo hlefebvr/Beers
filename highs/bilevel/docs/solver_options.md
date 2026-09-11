@@ -508,8 +508,8 @@ measurement.
 | `HBS_DSE_CARRY` | default path — **only the `=0` arm still acts** | 1 run (`lpall-off-300`, `=0`, bundled) | same bundle verdict. Since 2026-09-09 the underlying option defaults OFF and is opted in at three named sites, so the process-wide force-off is an A/B remnant of a gate that no longer exists | `0` forces `simplex_carry_dse_weights` off process-wide; it can no longer force it ON | See the fork-option table below (`HEkk.h:308`) |
 | `HBS_NODE_EDGEWT` | default path | never set in any of the 157 recorded runs | no measurement recorded; **self-labelled EXPERIMENT** and passes an unvalidated `atoi` straight into `setOptionValue` — a non-numeric value reads as 0 (Dantzig), not "unset" | int, **unset = use `simplex_dual_edge_weight_strategy` (−1)** | Override of the node-LP dual edge-weight strategy (`HighsLpRelaxation.cpp:229`) |
 | `HBS_NODE_NO_PERTURB` | default path | never set in any of the 157 recorded runs | pure A/B ablation | `1` zeroes the node LP's cost perturbation | Node-LP-only `dual_simplex_cost_perturbation_multiplier` (`HighsLpRelaxation.cpp:239`) |
-| `HBS_FREEZE_NOGUARD` | default path | never set in any of the 157 recorded runs | pure A/B ablation of a settled guard | set/unset (presence-test) | Disables the adaptive frozen-randvec latch-off guard at both layers (`HighsLpRelaxation.cpp:1677`, `HEkk.cpp:3842`) |
-| `HBS_FREEZE_DEBUG` | default path | never set in any of the 157 recorded runs | print-only | set/unset (presence-test) | `[freeze-guard] LATCH OFF` line (`HighsLpRelaxation.cpp:1683`, `HEkk.cpp:3844`) |
+| `HBS_FREEZE_NOGUARD` | **DELETED 2026-09-11** | never set in any recorded run | — | — | Disabled the adaptive frozen-randvec latch-off guard. Removed when `simplex_freeze_random_vectors` became a default on the fork's own Highs objects: the latch is the safety net that makes freezing acceptable there, so it is not something to switch off. The guard is now unconditional |
+| `HBS_FREEZE_DEBUG` | **DELETED 2026-09-11** | never set in any recorded run | — | — | Printed `[freeze-guard] LATCH OFF`. Removed with `HBS_FREEZE_NOGUARD` |
 | `HBS_COUPLING_STATS` | default path | never set in any of the 157 recorded runs | print-only | set/unset (presence-test) | Per-node-LP Schur-border coupling histograms at exit (`HighsLpRelaxation.cpp:1433`) |
 | `HBS_FBBT_INFMARK` | default path | 2 runs, both `=0` (`bpc-abc-300:fbbtoff`, `bpc-abc-nomin-300:fbbtoff`) | **POSITIVE net, with a named trade-off:** `allfix-300` — the FBBT infinity-removal fix takes 348 → 351 solved (all four TL → Optimal, including beating CPLEX 2.5x on neos-2978193-inde), but "C eats most of B's interKP win — 14 interKP regress 1.2-2.7x" | `0` restores the pre-fix delta-sign guard, **default 1** | Infinity-removal mark in `updateActivityLb/UbChange` (`HighsDomain.cpp:88`, use sites `:1632`/`:1686`/`:1809`/`:1866`) |
 | `HIGHS_COMPL_PROP_DYN` | default path | never set in any of the 157 recorded runs | no measurement recorded; the default IS the live constant | float, **default 1e8** | Row max/min-coefficient dynamism ceiling above which the row-pair certificate is refused (`HighsDomain.cpp:3107`) |
@@ -572,7 +572,7 @@ verified against the code on 2026-09-10.
 `HBS_CCUT_NO_BTRAN_REUSE`, `HBS_PROBE_TRACE`, `HBS_SD_CAPBOUND_DEBUG`,
 `HBS_SD_ROOT_AGG_DEBUG`, `HBS_SEEDED_CUTS_LOG`, `HBS_LAMBDA_CLEANUP_STATS`,
 `HBS_VERBOSE`, `HBS_C1D_ABSORB_STATS`, `HIGHS_MIP_LP_NO_SCALING`,
-`HBS_NODE_EDGEWT`, `HBS_FREEZE_NOGUARD`, `HBS_FREEZE_DEBUG`,
+`HBS_NODE_EDGEWT`,
 `HBS_COUPLING_STATS`, `HBS_PROBING_TRACE`, `HBS_NODE_PROFILE`, `HBS_PLUNGE`.
 
 All but one are print-only, so the trap is harmless there.  **The exception is

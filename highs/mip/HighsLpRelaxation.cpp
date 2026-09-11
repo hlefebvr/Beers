@@ -1730,18 +1730,11 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
       freeze_guard_sum_ += itercount;
       freeze_guard_pos_ = (freeze_guard_pos_ + 1) % kFreezeGuardWindow;
       if (freeze_guard_count_ < kFreezeGuardWindow) ++freeze_guard_count_;
-      static const bool _freeze_noguard =
-          std::getenv("HBS_FREEZE_NOGUARD") != nullptr;
-      if (!_freeze_noguard && freeze_guard_count_ >= kFreezeGuardMinSamples &&
+      if (freeze_guard_count_ >= kFreezeGuardMinSamples &&
           freeze_guard_sum_ >
               static_cast<int64_t>(kFreezeGuardIterMean) * freeze_guard_count_) {
         freeze_guard_latched_ = true;
         lpsolver.disableFrozenRandvec();
-        if (std::getenv("HBS_FREEZE_DEBUG"))
-          fprintf(stderr,
-                  "[freeze-guard/relax] LATCH OFF: count=%d mean=%.1f\n",
-                  (int)freeze_guard_count_,
-                  double(freeze_guard_sum_) / freeze_guard_count_);
       }
     }
   }
