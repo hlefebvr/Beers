@@ -147,6 +147,23 @@ double HighsLpRelaxation::LpRow::getMaxAbsVal(
   return 0.0;
 }
 
+// CONTRACT for the two slack-bound readers below: they feed
+// HighsTransformedLp, whose transformed rows become GLOBALLY pooled cuts, so
+// every bound they return must be globally valid.  For a kModel row that
+// rules out the LP's own row bounds: row-active complementarity branching
+// pins a model row NODE-LOCALLY and flushDomain pushes that pin into
+// lpsolver's row_lower_/row_upper_ (see flushDomain and
+// rowBoundsLocallyModified), so lprelaxation.rowLower/rowUpper are a
+// subtree-local reading.  Read the GLOBAL domain's row bounds instead --
+// the same baseline rowBoundsLocallyModified() uses, and the same source
+// HighsTransformedLp already uses for column bounds (globaldom_.col_lower_).
+// Cut rows are global by construction and keep reading the LP.
+//
+// Inert today (measured 2026-09-09): in complementarity mode HighsSeparation
+// registers only HighsComplementarityCuts and HighsSdCapBoundCuts, both of
+// which ignore their transLp argument, and the transformed LP is built
+// nowhere else -- so no pinned row currently reaches a pooled cut.  Correct
+// by construction here rather than by that distant registration decision.
 double HighsLpRelaxation::slackLower(HighsInt row,
                                      const HighsDomain& globaldom) const {
   switch (lprows[row].origin) {
@@ -155,9 +172,12 @@ double HighsLpRelaxation::slackLower(HighsInt row,
           mipsolver.mipdata_->cutpools[lprows[row].cutpoolindex],
           lprows[row].index);
     case LpRow::kModel: {
-      double rowlower = rowLower(row);
+      const HighsInt index = lprows[row].index;
+      double rowlower = index < (HighsInt)globaldom.row_lower_.size()
+                            ? globaldom.row_lower_[index]
+                            : mipsolver.rowLower(index);
       if (rowlower != -kHighsInf) return rowlower;
-      return globaldom.getMinActivity(lprows[row].index);
+      return globaldom.getMinActivity(index);
     }
   };
 
@@ -167,13 +187,17 @@ double HighsLpRelaxation::slackLower(HighsInt row,
 
 double HighsLpRelaxation::slackUpper(HighsInt row,
                                      const HighsDomain& globaldom) const {
-  double rowupper = rowUpper(row);
   switch (lprows[row].origin) {
     case LpRow::kCutPool:
-      return rowupper;
-    case LpRow::kModel:
+      return rowUpper(row);
+    case LpRow::kModel: {
+      const HighsInt index = lprows[row].index;
+      double rowupper = index < (HighsInt)globaldom.row_upper_.size()
+                            ? globaldom.row_upper_[index]
+                            : mipsolver.rowUpper(index);
       if (rowupper != kHighsInf) return rowupper;
-      return globaldom.getMaxActivity(lprows[row].index);
+      return globaldom.getMaxActivity(index);
+    }
   };
 
   assert(false);
@@ -219,6 +243,22 @@ HighsLpRelaxation::HighsLpRelaxation(const HighsMipSolver& mipsolver)
             ? 0.0
             : mipsolver.options_mip_->dual_simplex_cost_perturbation_multiplier);
   }
+  // The node LP is the warm, same-dimension re-solve pattern the frozen
+  // random-vector reuse was measured on, so enable it HERE rather than
+  // globally: on a plain Highs object the option stays off and the simplex
+  // reproduces upstream exactly (see HEkk::initialiseSimplexLpRandomVectors).
+  lpsolver.setOptionValue("simplex_freeze_random_vectors", true);
+  // Same argument for carrying the FTRAN/BTRAN/PRICE density estimates across
+  // re-solves: the node LP is the ~20-iteration warm re-solve where a
+  // zero-start running average never converges, so it never reaches the dense
+  // kernels on a dense LP.  Enabled HERE, not globally, so a plain Highs
+  // object re-initialises per solve exactly as upstream does
+  // (see HEkk::initialiseControl).
+  lpsolver.setOptionValue("simplex_carry_densities", true);
+  // The node LP is the only re-installer of a stored basis (backtracks,
+  // firstrootbasis), so it is the only place the carried DSE weights are ever
+  // read back -- and the only place worth paying the scatter for.
+  lpsolver.setOptionValue("simplex_carry_dse_weights", true);
   lpsolver.setOptionValue("simplex_price_strategy",
                           mipsolver.options_mip_->simplex_price_strategy);
   lpsolver.setOptionValue("simplex_update_limit",
@@ -1690,18 +1730,11 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
       freeze_guard_sum_ += itercount;
       freeze_guard_pos_ = (freeze_guard_pos_ + 1) % kFreezeGuardWindow;
       if (freeze_guard_count_ < kFreezeGuardWindow) ++freeze_guard_count_;
-      static const bool _freeze_noguard =
-          std::getenv("HBS_FREEZE_NOGUARD") != nullptr;
-      if (!_freeze_noguard && freeze_guard_count_ >= kFreezeGuardMinSamples &&
+      if (freeze_guard_count_ >= kFreezeGuardMinSamples &&
           freeze_guard_sum_ >
               static_cast<int64_t>(kFreezeGuardIterMean) * freeze_guard_count_) {
         freeze_guard_latched_ = true;
         lpsolver.disableFrozenRandvec();
-        if (std::getenv("HBS_FREEZE_DEBUG"))
-          fprintf(stderr,
-                  "[freeze-guard/relax] LATCH OFF: count=%d mean=%.1f\n",
-                  (int)freeze_guard_count_,
-                  double(freeze_guard_sum_) / freeze_guard_count_);
       }
     }
   }

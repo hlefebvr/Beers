@@ -718,6 +718,125 @@ static void deleteBasisRows(HighsBasis& basis,
   if (deleted_nonbasic) basis.valid = false;
 }
 
+// Build the old -> new index map that a deletion induces: map[old] is the
+// entry's index after compaction, or -1 if the entry was deleted.  The walk
+// mirrors deleteBasisEntries / HighsLp::delete{Cols,Rows}FromVectors exactly,
+// so the map IS the permutation those applied.
+static std::vector<HighsInt> buildDeleteIndexMap(
+    const HighsIndexCollection& index_collection, const HighsInt entry_dim) {
+  std::vector<HighsInt> new_index(entry_dim, -1);
+  HighsInt from_k;
+  HighsInt to_k;
+  limits(index_collection, from_k, to_k);
+  if (from_k > to_k) {
+    // Nothing is deleted, so the map is the identity
+    for (HighsInt entry = 0; entry < entry_dim; entry++) new_index[entry] = entry;
+    return new_index;
+  }
+  HighsInt delete_from_entry;
+  HighsInt delete_to_entry;
+  HighsInt keep_from_entry;
+  HighsInt keep_to_entry = -1;
+  HighsInt current_set_entry = 0;
+  HighsInt new_num_entry = 0;
+  for (HighsInt k = from_k; k <= to_k; k++) {
+    updateOutInIndex(index_collection, delete_from_entry, delete_to_entry,
+                     keep_from_entry, keep_to_entry, current_set_entry);
+    if (k == from_k) {
+      // The entries before the first deletion are kept, unshifted
+      for (HighsInt entry = 0; entry < delete_from_entry; entry++)
+        new_index[entry] = entry;
+      new_num_entry = delete_from_entry;
+    }
+    if (delete_to_entry >= entry_dim - 1) break;
+    for (HighsInt entry = keep_from_entry; entry <= keep_to_entry; entry++)
+      new_index[entry] = new_num_entry++;
+    if (keep_to_entry >= entry_dim - 1) break;
+  }
+  return new_index;
+}
+
+// Push a column and/or row deletion through lp.bilevel_.
+//
+// Every index in HighsBilevelAnnotations addresses THIS LP (see the
+// INDEX-SPACE CONTRACT on HighsLp::bilevel_), so a deletion that compacts the
+// column or row space silently re-points them at unrelated columns/rows --
+// exactly the failure the struct exists to prevent.  Nothing else in
+// delete{Cols,Rows}Interface touches bilevel_, so this is the only remap on
+// the Highs-interface path (presolve has its own, in HighsMipSolverData).
+//
+// The two member classes get different treatment, because dropping them is
+// not equally sound:
+//  - `pairs` / `row_pairs` are MODEL SEMANTICS (s_i * lambda_i = 0 is part of
+//    the problem).  Dropping one relaxes the model, so surviving pairs are
+//    remapped and a pair that loses a member is reported as a user error --
+//    it cannot be expressed against the LP that remains.
+//  - `sd_capbound` / `sd_template` are derived CUT-GENERATION bookkeeping tied
+//    to the exact model they were built from.  Dropping them only costs cuts
+//    (weaker, never wrong), and neither has per-entry survival semantics --
+//    both describe partitions of one bilinear block, where dropping a single
+//    term would be unsound.  So any deletion invalidates them wholesale.
+static void deleteBilevelAnnotations(HighsLp& lp,
+                                     const std::vector<HighsInt>* col_map,
+                                     const std::vector<HighsInt>* row_map,
+                                     const HighsLogOptions& log_options) {
+  if (lp.bilevel_.empty()) return;
+  auto map_index = [](const std::vector<HighsInt>* map, HighsInt ix) {
+    if (!map) return ix;  // that space was not touched by this deletion
+    return (ix >= 0 && ix < static_cast<HighsInt>(map->size())) ? (*map)[ix]
+                                                                : -1;
+  };
+
+  HighsInt num_dropped = 0;
+  if (!lp.bilevel_.pairs.empty()) {
+    std::vector<HighsLp::HighsComplementarityPair> kept;
+    kept.reserve(lp.bilevel_.pairs.size());
+    for (const auto& pair : lp.bilevel_.pairs) {
+      const HighsInt first = map_index(col_map, pair.first);
+      const HighsInt second = map_index(col_map, pair.second);
+      if (first < 0 || second < 0) {
+        num_dropped++;
+        continue;
+      }
+      kept.push_back({first, second, pair.at_upper, pair.bound_val});
+    }
+    lp.bilevel_.pairs.swap(kept);
+  }
+  if (!lp.bilevel_.row_pairs.empty()) {
+    std::vector<HighsLp::HighsComplementarityRowPair> kept;
+    kept.reserve(lp.bilevel_.row_pairs.size());
+    for (const auto& pair : lp.bilevel_.row_pairs) {
+      const HighsInt first = map_index(row_map, pair.first);
+      const HighsInt second = map_index(col_map, pair.second);
+      if (first < 0 || second < 0) {
+        num_dropped++;
+        continue;
+      }
+      kept.push_back({first, second, pair.at_upper, pair.bound_val});
+    }
+    lp.bilevel_.row_pairs.swap(kept);
+  }
+  if (num_dropped)
+    highsLogUser(log_options, HighsLogType::kError,
+                 "deleteCols/deleteRows: %d complementarity pair(s) lost a "
+                 "member and have been dropped; the model is now a RELAXATION "
+                 "of the one those pairs were registered against\n",
+                 int(num_dropped));
+
+  const bool had_cut_data = !lp.bilevel_.sd_capbound.empty() ||
+                            !lp.bilevel_.sd_template.links.empty() ||
+                            !lp.bilevel_.sd_template.col_links.empty() ||
+                            !lp.bilevel_.sd_template.pair_links.empty() ||
+                            lp.bilevel_.sd_template.base_row >= 0;
+  if (had_cut_data) {
+    lp.bilevel_.sd_capbound.clear();
+    lp.bilevel_.sd_template = HighsLp::HighsSdTemplate();
+    highsLogUser(log_options, HighsLogType::kWarning,
+                 "deleteCols/deleteRows: strong-duality cut data is indexed "
+                 "against the pre-deletion model and has been discarded\n");
+  }
+}
+
 void Highs::deleteColsInterface(HighsIndexCollection& index_collection) {
   checked_matrix_large_value_ = -1;
   model_.lp_.scale_space_value_cache_valid_ = false;
@@ -735,6 +854,15 @@ void Highs::deleteColsInterface(HighsIndexCollection& index_collection) {
   if (lp.num_col_ == original_num_col) return;
 
   assert(lp.num_col_ < original_num_col);
+
+  // Push the deletion through the bilevel annotations, whose entries index
+  // this LP's column space.  Built here, BEFORE the is_mask_ rewrite at the
+  // end of this method destroys the incoming mask.
+  if (!lp.bilevel_.empty()) {
+    const std::vector<HighsInt> col_map =
+        buildDeleteIndexMap(index_collection, original_num_col);
+    deleteBilevelAnnotations(lp, &col_map, nullptr, options_.log_options);
+  }
 
   // Nontrivial deletion so reset the model_status and update any
   // Highs basis
@@ -793,6 +921,14 @@ void Highs::deleteRowsInterface(HighsIndexCollection& index_collection) {
   if (lp.num_row_ == original_num_row) return;
 
   assert(lp.num_row_ < original_num_row);
+
+  // Push the deletion through the bilevel annotations, whose row_pairs index
+  // this LP's row space (see deleteColsInterface for the mask ordering).
+  if (!lp.bilevel_.empty()) {
+    const std::vector<HighsInt> row_map =
+        buildDeleteIndexMap(index_collection, original_num_row);
+    deleteBilevelAnnotations(lp, nullptr, &row_map, options_.log_options);
+  }
 
   // Nontrivial deletion so reset the model_status and update any
   // Highs basis
@@ -1104,8 +1240,12 @@ void Highs::changeCoefficientInterface(const HighsInt ext_row,
     this->basis_.alien = true;
   }
 
-  // Determine any implications for simplex data
-  ekk_instance_.updateStatus(LpAction::kNewRows);
+  // Determine any implications for simplex data.  kChangedCoefficient, not
+  // kNewRows: the two are handled identically downstream, but only kNewRows
+  // is exempt from bumping the matrix generation, and that exemption is an
+  // APPEND argument (appended rows leave every existing basic variable's dual
+  // steepest-edge weight unchanged).  Changing an entry of B invalidates them.
+  ekk_instance_.updateStatus(LpAction::kChangedCoefficient);
 }
 
 HighsStatus Highs::scaleColInterface(const HighsInt col,

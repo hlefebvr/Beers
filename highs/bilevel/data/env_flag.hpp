@@ -72,27 +72,6 @@ namespace highs::bilevel::util
     return (int)n;
   }
 
-  /// Floating-point knob (tolerances etc.).  Same off-word handling as
-  /// hbs_env_int; a non-numeric value warns and keeps the default.
-  inline double hbs_env_num(const char* name, double default_value)
-  {
-    const char* v = std::getenv(name);
-    if (!v) return default_value;
-    std::string s(v);
-    std::transform(s.begin(), s.end(), s.begin(),
-                   [](unsigned char c) { return (char)std::tolower(c); });
-    if (s == "off" || s == "false" || s == "no") return 0.0;
-    if (s == "on" || s == "true" || s == "yes") return default_value;
-    char* end = nullptr;
-    const double d = std::strtod(v, &end);
-    if (end == v || *end != '\0')
-      {
-        std::cerr << "[env] warning: non-numeric value '" << v << "' for "
-                  << name << ", keeping default " << default_value << "\n";
-        return default_value;
-      }
-    return d;
-  }
 }  // namespace highs::bilevel::util
 
 #endif  // BILEVEL_DATA_ENV_FLAG_HPP

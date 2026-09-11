@@ -113,19 +113,6 @@ class HEkk {
   void putIterate();
   HighsStatus getIterate();
 
-  // Probe anchor (frozen-base product-form probing, used by the bilevel
-  // complementarity probe): freeze the current fresh INVERT as an immutable
-  // base B0, record subsequent pivots as NLA-level product-form etas
-  // (HSimplexNla::update_) so the LU is never modified, and rewind to the
-  // anchored iterate by dropping the etas + reinstalling the basis and DSE
-  // weights -- O(num_row+num_col) per restore, no LU copy (putIterate) and no
-  // refactorization (setBasis). A mid-solve INVERT (eta limit or numerical
-  // safeguard) overwrites B0; restore detects it via the NLA invert counter
-  // and refactorizes at the anchor basis instead.
-  HighsStatus probeAnchorStore();
-  HighsStatus probeAnchorRestore();
-  void probeAnchorClear();
-
   void addCols(const HighsLp& lp, const HighsSparseMatrix& scaled_a_matrix);
   void addRows(const HighsLp& lp, const HighsSparseMatrix& scaled_ar_matrix);
   void deleteCols(const HighsIndexCollection& index_collection);
@@ -246,15 +233,6 @@ class HEkk {
     return true;
   }
 
-  // Probe anchor state (see probeAnchorStore/Restore/Clear).
-  struct ProbeAnchor {
-    bool valid = false;
-    SimplexBasis basis;
-    std::vector<double> dual_edge_weight;
-    bool has_dse_weights = false;
-    HighsInt num_invert = 0;
-  } probe_anchor_;
-
   // Per-row max |a_ij| of ar_matrix_, computed lazily in
   // getMaxAbsRowValue and cleared with the row-wise matrix
   std::vector<double> ar_matrix_max_abs_value_;
@@ -317,6 +295,21 @@ class HEkk {
   // must be re-checked at consume: cuts added or deleted in between change B
   // and invalidate every weight.
   HighsInt carried_dse_generation_ = -1;
+
+  // Whether this instance both stores DSE weights into a copied-out basis and
+  // gathers them back when one is installed.  Both sides must agree, hence one
+  // accessor.  Driven by the `simplex_carry_dse_weights` option, default OFF
+  // so a plain Highs pays neither the O(num_col+num_row) scatter nor the
+  // matching growth of every HighsBasis it hands out; the MIP node LP (the
+  // only re-installer) turns it on.  HBS_DSE_CARRY=0 remains a process-wide
+  // force-off for A/B runs -- it used to be the whole gate, defaulting ON.
+  bool dseCarryEnabled() const {
+    static const bool env_forced_off = [] {
+      const char* e = std::getenv("HBS_DSE_CARRY");
+      return e && std::atoi(e) == 0;
+    }();
+    return options_->simplex_carry_dse_weights && !env_forced_off;
+  }
 
   // Drop any carried weights.  Called from every path that installs a
   // different basis or tears down edge-weight state, so a stash can never

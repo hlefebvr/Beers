@@ -7,8 +7,8 @@
 ///         The structural fingerprint (Consensus/detect/reachability_bounds/
 ///         find_leader_budget_row) this used to define locally now lives in
 ///         gated_network_structure.hpp -- it's a general-purpose detector
-///         consumed by several unrelated features (HBS_SD_CUT,
-///         HBS_SD_EXACT), not just these cuts.
+///         consumed by unrelated features (HBS_SD_EXACT), not just these
+///         cuts.
 ///
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------

@@ -27,10 +27,18 @@ namespace highs::bilevel
    *
    *  @brief  Traits for the time measurement of the bilevel solver.
    */
+  //  steady_clock, not system_clock: every TimePoint in this solver is used
+  //  ONLY as one end of a duration -- elapsed time, remaining budget, a
+  //  deadline check -- and none is ever formatted as a calendar time.  A
+  //  system_clock step (NTP, manual set, container clock sync) therefore has
+  //  no upside here and two failure modes: a backwards step inflates
+  //  remaining_time so PADM outlives the caller's -t, and a forwards step
+  //  fires the terminator's hard wall stop early.  PadmPortfolio already used
+  //  steady_clock, so the two used to disagree about "now".
   template<class Real>
   struct TimeTraits
   {
-    using TimePoint    = std::chrono::time_point<std::chrono::system_clock>;
+    using TimePoint    = std::chrono::time_point<std::chrono::steady_clock>;
     using TimeDuration = std::chrono::duration<Real>;
 
   }; // struct TimeTraits<...>

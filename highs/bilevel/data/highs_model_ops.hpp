@@ -99,10 +99,44 @@ namespace highs::bilevel
     }
 
     // Set output flags on a fresh Highs model (wrapper ctor default: off).
+    //
+    // Also the single chokepoint where the bilevel layer opts in to the two
+    // cross-solve simplex carries.  Every Highs the layer creates goes through
+    // here -- the KKT model, the PADM sub-models, the greedy follower LP, the
+    // rounding polish LP, the instance loader -- and all of them re-solve one
+    // object many times with the same structure, which is the pattern both
+    // carries pay off on.  A plain `Highs` built by a library user does NOT
+    // come through here and keeps the upstream defaults: densities
+    // re-initialised per solve, and no DSE weights scattered into the basis it
+    // hands out.  (see HEkk::initialiseControl / HEkk::dseCarryEnabled)
     inline void hgs_init(Highs& m, bool output = false)
     {
       m.setOptionValue("output_flag", output);
       m.setOptionValue("log_to_console", output);
+      m.setOptionValue("simplex_carry_densities", true);
+      m.setOptionValue("simplex_carry_dse_weights", true);
+      // Third cross-solve carry, same rationale as the two above and the same
+      // scope: every Highs the bilevel layer builds re-solves ONE object many
+      // times at the SAME dimensions, which is the pattern frozen random
+      // vectors pay off on.  A plain `Highs` built by a library user does not
+      // come through here and keeps the upstream default (regenerate per
+      // solve), so the vanilla behaviour 972ef5f1e restored is untouched --
+      // this is a third opt-in, not a revert of that fix.
+      //
+      // Load-bearing, not cosmetic.  The vectors fix the pivot TIE-BREAK
+      // sequence across warm re-solves; they never change an LP's optimum.
+      // With them regenerating, the root heuristics take a different path and
+      // a candidate no longer lands within mip_rel_gap of the root dual bound
+      // at the moment root_portfolio_pass runs, so heur_proves_optimal()
+      // never fires and the "root bound attained: remaining root heuristics
+      // skipped" short-circuit is lost.  MEASURED on ex9_0_100: 8.4s of root
+      // heuristics becomes 55.5s, total 26.3s -> 73.4s, same optimum, 1 node
+      // in both.  Bisected to 972ef5f1e.
+      //
+      // Still defended per-object: HEkk's adaptive guard latches freezing off
+      // for the rest of an HEkk's life if the windowed iteration mean
+      // degrades, and HBS_NO_FROZEN_RANDVEC=1 disables it outright.
+      m.setOptionValue("simplex_freeze_random_vectors", true);
     }
 
     // ------------------------------------------------------------------
@@ -245,18 +279,6 @@ namespace highs::bilevel
       return result;
     }
 
-    inline double hgs_slack(const Highs& m, int idx)
-    {
-      const HighsSolution& sol = m.getSolution();
-      if (idx >= int(sol.row_value.size())) return 0.0;
-      const double row_val = sol.row_value[idx];
-      const char sense = hgs_constr_sense(m, idx);
-      const double rhs  = hgs_constr_rhs(m, idx);
-      if      (sense == '<') return rhs - row_val;
-      else if (sense == '>') return row_val - rhs;
-      else                   return 0.0;
-    }
-
     inline double hgs_obj_val(const Highs& m)
     {
       return const_cast<Highs&>(m).getObjectiveValue();
@@ -337,17 +359,7 @@ namespace highs::bilevel
     // model, when given a set (as opposed to an interval or mask). Used to
     // re-point a re-solved LP's objective at a new sparse row/column vector
     // without resetting -- and re-validating -- every other column's cost
-    // on every call (see optimize_over in kkt_reformulation.hpp).
-    inline void hgs_obj_coeffs_sparse(Highs& m, const std::vector<int>& idx,
-                                      const std::vector<double>& val)
-    {
-      if (idx.empty()) return;
-      hgs_check(m.changeColsCost(HighsInt(idx.size()), (const HighsInt*)idx.data(),
-                                 val.data()),
-               "ObjCoeffs sparse set");
-    }
-
-    // objective get (wrapper ObjCoeffs(num_vars))
+    // on every call (the pattern the deleted optimize_over used).
     inline std::vector<double> hgs_obj_coeffs(Highs& m, int num_vars)
     {
       std::vector<double> coeffs(num_vars, 0.0);
@@ -356,6 +368,16 @@ namespace highs::bilevel
       m.getCols(0, (HighsInt)num_vars - 1, num_col, coeffs.data(), nullptr, nullptr,
                 num_nz, nullptr, nullptr, nullptr);
       return coeffs;
+    }
+
+    inline double hgs_obj_offset(const Highs& m)
+    {
+      return m.getLp().offset_;
+    }
+
+    inline void hgs_obj_offset(Highs& m, double offset)
+    {
+      hgs_check(m.changeObjectiveOffset(offset), "ObjOffset set");
     }
 
     inline void hgs_model_sense(Highs& m, int model_sense)
@@ -756,6 +778,37 @@ namespace highs::bilevel
         }
     }
 
+    // Total over HighsModelStatus by construction: never throws, returning
+    // `fallback` for anything hgs_status does not map.
+    //
+    // FOR THE PADM SUB-SOLVE PATH ONLY.  hgs_status's throwing `default:` is
+    // correct at its other twelve call sites -- strategy_cuts, bilevel_greedy,
+    // bilevel_rounding and five in kkt_reformulation all compare the result
+    // against OPTIMAL, so a non-throwing default there would silently convert
+    // kModelError/kLoadError from a surfaced error into an ordinary "not
+    // optimal" branch.  Do NOT "simplify" this by making hgs_status total.
+    //
+    // On the PADM path the throw is wrong for a different reason: it unwinds
+    // out of solve_1st/solve_2nd, out of resume(), and is caught by
+    // padm_root_giveup, which returns an EMPTY candidate -- discarding an
+    // incumbent already standing in best_upper_bound_.  That is exactly the
+    // lost-incumbent failure 3.1 fixed at the mapper level, one frame further
+    // up (backlog 3.11).
+    //
+    // Seven enumerators reach it today: kLoadError, kModelError,
+    // kPresolveError, kPostsolveError, kModelEmpty, kMemoryLimit and
+    // kHighsInterrupt.  (kInterrupt IS mapped -- it is our own tick clamp --
+    // but kHighsInterrupt is a distinct, later enumerator and is not.)
+    // Written as a catch rather than a seven-case list so a future upstream
+    // enumerator cannot cost an incumbent either.
+    inline MIPSolverExitCode hgs_status_or(const Highs& m,
+                                           MIPSolverExitCode fallback) noexcept
+    {
+      try { return hgs_status(m); }
+      catch (...) { return fallback; }
+    }
+
+
     // POSIX-shell single-quote: safe against spaces and metacharacters in
     // user-supplied paths handed to std::system.
     inline std::string hgs_shell_quote(const std::string& s)
@@ -839,11 +892,6 @@ namespace highs::bilevel
       hgs_check(m.addComplementarityRowPair((HighsInt)row, (HighsInt)lam_col,
                                             (HighsInt)at_upper),
                 "addComplementarityRowPair");
-    }
-
-    inline void hgs_clear_compl_data(Highs& m)
-    {
-      hgs_check(m.clearComplementarityData(), "clearComplementarityData");
     }
 
   } // namespace util

@@ -17,6 +17,29 @@ bottleneck subtree without leaking its subtree-local proofs to the global
 domain -- is the open follow-up. See project_parallel_tree_search memory for
 the full analysis.
 
+## What subtree mode costs the SHARED path (2026-09)
+
+Kept, not deleted: the mode is off by default but carries a measured
+positive result (+5-16% nodes/s, ~2x scaling on 2 workers), so it stays
+available for the bottleneck-steering follow-up above.
+
+It puts exactly one thing on the path every model takes: `anyWorkRemaining()`
+replaces upstream's `while (!mipdata_->nodequeue.empty())` loop test, because
+in subtree mode the global queue can drain while workers are still busy.
+`aggregateLowerBound()` is NOT on the shared path -- both its call sites are
+already `sticky ? aggregateLowerBound() : nodequeue.getBestLowerBound()`.
+
+`anyWorkRemaining()` is the safe direction of the two possible tests: it
+returns true whenever the upstream expression would, plus possibly more, so
+at worst it costs one extra iteration -- whereas reverting to the upstream
+expression could exit while a worker still holds a node.  What it must never
+do outside subtree mode is keep the loop alive on worker-held work that
+nothing will drain (a hang, not a fix).  Outside subtree mode the test is
+only reached at a barrier, where workers have spilled back to the global
+queue, so the two agree.  That is now ASSERTED rather than assumed, and the
+assertion has been exercised on all 8 bilevel test instances at `-j 1` and
+`-j 4`, plus the 41-case Debug ctest run: it never fired.
+
 ## Per-worker best-bound cadence (from HighsMipSolver.cpp, installNodes)
 
 Each worker keeps a PER-WORKER best-bound cadence (own leaf counter): to

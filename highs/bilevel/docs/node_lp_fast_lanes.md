@@ -81,7 +81,8 @@ instead of terminating in 0, ~13x fewer nodes explored in the same wall time.
 The adaptive guard latches freezing off once the windowed mean crosses the
 threshold, so the pathological instances fall back to the safe
 regenerate-every-call baseline while the common case keeps the per-call
-saving.  HBS_FREEZE_NOGUARD reproduces the pathological behaviour for A/B.
+saving.  (HBS_FREEZE_NOGUARD, which reproduced the pathological behaviour
+for A/B, was DELETED 2026-09-11 -- the guard is now unconditional.)
 
 ## Frozen-randvec backstop guard (from highs/simplex/HEkk.cpp, HEkk::returnFromSolve)
 
@@ -102,7 +103,7 @@ sample of whether the frozen tie-break sequence is healthy (warm re-solves
 terminate in ~0 iters) or pathological (blown up to tens/hundreds). The
 guard feeds a windowed mean; once it crosses the threshold, the solver stops
 freezing for the rest of the solve (regenerate every call == safe baseline).
-HBS_NO_FROZEN_RANDVEC (freezing disabled outright) and HBS_FREEZE_NOGUARD
+HBS_NO_FROZEN_RANDVEC (freezing disabled outright; HBS_FREEZE_NOGUARD
 (freezing on, guard off) both make the guard a no-op via the solver-side
 gate. Sampling stops once freezing is already off on the solver (e.g.
 latched by the HEkk-level backstop from a lower-level LP solve): those

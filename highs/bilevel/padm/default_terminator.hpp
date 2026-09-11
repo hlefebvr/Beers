@@ -13,6 +13,7 @@
 // inclcudes
 // ----------------------------------------------------------------------------
 
+#include <algorithm>
 #include <chrono>
 #include <bilevel/padm/status_codes.hpp>
 
@@ -41,9 +42,31 @@ namespace highs::bilevel
 		const T_Heuristic& heuristic,
 		const T_Options& options)
       {
-	if (heuristic.rel_strong_duality_error() < - options.strong_duality_error_tol())
+	// A strong-duality gap that has gone NEGATIVE is numerical trouble --
+	// but "how negative counts as trouble" is not the same number as "how
+	// small counts as feasible".  strong_duality_error_tol() is the
+	// ACCEPTANCE threshold, and every in-tree caller tightens it to 1e-8,
+	// an order of magnitude below HiGHS's own primal feasibility
+	// tolerance; used as the noise threshold it turns a -1e-7 relative gap
+	// from ordinary round-off into an aborted run.  Give the guard its own
+	// floor: the caller may still ask for something LOOSER, never for
+	// something below the tolerance the sub-solves themselves work to.
+	if (heuristic.rel_strong_duality_error()
+	      < - std::max(options.strong_duality_error_tol(),
+			   decltype(options.strong_duality_error_tol())(1e-6)))
 	  {
 	    status_code = StatusCode::NUMERIC;
+	    return true;
+	  }
+
+	// A NUMERIC status arriving from a sub-solve must stop the loop too.
+	// It was not in the terminal list below, so a numerically failed
+	// solve_1st left the loop running -- update_2nd() then built the next
+	// dual block on top of a solution HiGHS had disowned.  (This became
+	// reachable from BOTH blocks when the exit-code mappers were made
+	// total; see backlog 3.1.)
+	if (status_code == StatusCode::NUMERIC)
+	  {
 	    return true;
 	  }
 
@@ -95,7 +118,7 @@ namespace highs::bilevel
 	// runs inside, not a budget we may trade work against.  Truncate-only,
 	// so runs stay reproducible wherever it does not bite.
 	// (bug history + failure cases: docs/determinism.md)
-	if (std::chrono::system_clock::now() - heuristic.time_resume()
+	if (std::chrono::steady_clock::now() - heuristic.time_resume()
 	    > options.time_limit())
 	  {
 	    status_code = StatusCode::TIME_LIMIT_REACHED;

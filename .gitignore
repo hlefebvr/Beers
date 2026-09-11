@@ -296,5 +296,6 @@ highs-problem-set
 # Generated HiGHS options file
 Options.md
 
-build-latestbuild-fj/
+build-latest
+build-fj/
 build-dbg/

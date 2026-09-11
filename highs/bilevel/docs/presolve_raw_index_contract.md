@@ -33,8 +33,8 @@ option path — could break it again.
 |---|---|---|---|---|
 | `bilevel_.sd_capbound` | `HBS_SD_CAPBOUND_LAZY` | `HighsMipSolverData::remapCapBoundLinks()` | **ON** | `published_num_col` width check + `submip` refusal |
 | `bilevel_.product` | `HBS_PRODUCT_PROP` / auto-SD mode 3 | `HighsMipSolverData::remapProductTriples()` | **ON** | `published_num_col` width check (both consumers) |
-| `sd_template_` mapped column-list | `HBS_LAZY_SD` default | `remapSdTemplate()` affine transform | **ON** | reads the solving model only |
-| `sd_template_` row-carried | `HBS_LAZY_SD=3` | maintained inside presolve (protected carrier rows) | **ON** | reads the solving model only |
+| `sd_template_` mapped column-list | `setup_sd_aggregate_root_template` (`-R`, the only producer since 2026-09) | `remapSdTemplate()` affine transform | **ON** | reads the solving model only |
+| ~~`sd_template_` row-carried~~ | ~~`HBS_LAZY_SD=3`~~ | maintained inside presolve (protected carrier rows) | **UNREACHABLE 2026-09** | producer deleted; `base_row` is now statically -1, so every `base_row >= 0` branch is dead (kept: shares machinery with the live row channel) |
 
 The legacy `sd_template_` column-list mode (`HBS_LAZY_SD=5`) is **deleted**, not
 remapped — see the audit below.

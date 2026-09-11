@@ -1570,8 +1570,22 @@ HPresolve::Result HPresolve::shrinkProblem(
       const HighsInt nl = newColIndex[pair.second];
       // carry at_upper/bound_val: the bound side and reference bound are
       // properties of the pair, not of the index space
-      if (ns != -1 && nl != -1)
+      if (ns != -1 && nl != -1) {
         remapped.push_back({ns, nl, pair.at_upper, pair.bound_val});
+      } else {
+        // Every RESOLVED pair was already removed by the committing release
+        // above, so a pair still here whose member vanished was deleted
+        // WITHOUT a resolution -- the complementarity constraint is gone and
+        // the model is relaxed.  Say so, with the same wording as the
+        // row-pair release in dropResolvedComplementarityPairs; dropping it
+        // in silence is how a substitution or duplicate-column merge that
+        // bypassed removeFixedCol turns into a wrong "proven optimal".
+        highsLogUser(options->log_options, HighsLogType::kWarning,
+                     "complementarity column pair (primal col %d, dual col "
+                     "%d) released because a member was deleted without a "
+                     "recorded resolution; model may be relaxed\n",
+                     (int)pair.first, (int)pair.second);
+      }
     }
     model->bilevel_.pairs = std::move(remapped);
   }
@@ -1584,8 +1598,16 @@ HPresolve::Result HPresolve::shrinkProblem(
       // carry at_upper/bound_val: the side is a property of the pair, not of
       // the index space (bound_val may be stale in-presolve -- see the
       // struct's docs -- and is re-synced on presolve exit)
-      if (nr != -1 && nl != -1)
+      if (nr != -1 && nl != -1) {
         remapped.push_back({nr, nl, pair.at_upper, pair.bound_val});
+      } else {
+        // Same argument as the column-pair loop above.
+        highsLogUser(options->log_options, HighsLogType::kWarning,
+                     "complementarity row pair (row %d, dual col %d) released "
+                     "because a member was deleted without a recorded "
+                     "resolution; model may be relaxed\n",
+                     (int)pair.first, (int)pair.second);
+      }
     }
     model->bilevel_.row_pairs = std::move(remapped);
   }
@@ -2143,8 +2165,17 @@ HPresolve::Result HPresolve::finaliseProbing(
   // apply changes from probing
 
   // first delete redundant clique inequalities
-  for (HighsInt delrow : cliquetable.getDeletedRows())
-    if (!rowDeleted[delrow]) removeRow(delrow);
+  for (HighsInt delrow : cliquetable.getDeletedRows()) {
+    if (rowDeleted[delrow]) continue;
+    // Same guard, and the same reasoning, as checkRowRedundant: a
+    // complementarity row deleted while its dual still roams free is dropped
+    // in remapComplementarityPairs and the model is RELAXED.  "Redundant as a
+    // clique inequality" says nothing about the pair -- the row also carries
+    // the slack that the complementarity condition is stated over.  Deleting
+    // is safe only when the dual is already pinned at zero.
+    if (complDeletionRelaxesModel(delrow)) continue;
+    removeRow(delrow);
+  }
   cliquetable.getDeletedRows().clear();
 
   // add nonzeros from clique lifting before removing fixed variables, since
@@ -2153,6 +2184,16 @@ HPresolve::Result HPresolve::finaliseProbing(
   liftedNonZeros += static_cast<HighsInt>(extensionvars.size());
   for (const auto& cliqueextension : extensionvars) {
     if (rowDeleted[cliqueextension.first]) {
+      --liftedNonZeros;
+      continue;
+    }
+    // Never lift into a complementarity row.  Lifting rewrites the row's
+    // slack function (and, on the val == 0 branch below, shifts both sides),
+    // so the residual the pair's complementarity is stated over is no longer
+    // the one that was registered.  Unlike the removal above there is no
+    // pinned-dual escape: a rewritten row is wrong even when the dual is
+    // fixed at zero, because the pair's reference residual has moved.
+    if (isComplRow(cliqueextension.first)) {
       --liftedNonZeros;
       continue;
     }
@@ -3140,6 +3181,18 @@ HPresolve::Result HPresolve::applyConflictGraphSubstitutions(
     if (colDeleted[substitution.substcol] || colDeleted[substitution.staycol])
       continue;
 
+    // Never substitute out a complementarity-pair column (same rule as
+    // doubletonEq above).  HighsImplications records substcol = implcol for
+    // ANY column fixed on both branches of a binary probe, so a continuous
+    // lambda/slack member is a legal target here on any KKT model with an
+    // integer leader column.  substitute() only ASSERTS this, which is a
+    // no-op in Release: the member would be markColDeleted'd with no
+    // complColFixValue entry, and shrinkProblem then drops the pair with no
+    // verdict -- the complementarity constraint silently disappears and the
+    // model is relaxed.  Unlike doubletonEq we cannot swap the roles here:
+    // the affine direction is fixed by the recorded implication.
+    if (isComplMember(substitution.substcol)) continue;
+
     ++numDelCol;
 
     postsolve_stack.doubletonEquation(
@@ -3158,6 +3211,9 @@ HPresolve::Result HPresolve::applyConflictGraphSubstitutions(
 
   for (HighsCliqueTable::Substitution subst : cliquetable.getSubstitutions()) {
     if (colDeleted[subst.substcol] || colDeleted[subst.replace.col]) continue;
+
+    // Same complementarity refusal as the implication loop above.
+    if (isComplMember(subst.substcol)) continue;
 
     double scale;
     double offset;
@@ -4219,10 +4275,7 @@ HPresolve::Result HPresolve::rowPresolve(HighsPostsolveStack& postsolve_stack,
       // unguarded call there silently deletes the row while its dual roams
       // free -- the pair is then dropped in remapComplementarityPairs and
       // the model is relaxed (observed as a false optimum on restart).
-      if (isComplRow(row) &&
-          !(rowComplDual[row] >= 0 &&
-            model->col_upper_[rowComplDual[row]] <= primal_feastol))
-        return Result::kOk;
+      if (complDeletionRelaxesModel(row)) return Result::kOk;
       // row is redundant
       int presolveRule =
           rowsize[row] != 0 ? kPresolveRuleRedundantRow : kPresolveRuleEmptyRow;
@@ -7263,7 +7316,7 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
 
   if (complTiming.enabled) complTiming.tighten += complTiming.now() - timeStart;
 
-  // HBS_COMPL_REDUNDANCY (default OFF): vacuous-dual redundancy release.
+  // HBS_COMPL_REDUNDANCY (default ON): vacuous-dual redundancy release.
   // Runs after the resolution fixpoint (its certificates only get stronger
   // as bounds commit) and before the release sweep, which then drops the
   // pairs whose lambdas it fixed.  Progress is folded into
@@ -7314,7 +7367,7 @@ static bool complRedundancyOn() {
   return v;
 }
 
-// Vacuous-dual redundancy release (HBS_COMPL_REDUNDANCY, default OFF).
+// Vacuous-dual redundancy release (HBS_COMPL_REDUNDANCY, default ON).
 //
 // CERTIFICATE.  A pair (s, lambda) -- column- or row-based -- is released by
 // fixing lambda := 0 when every feasible point P of the CURRENT
@@ -7923,7 +7976,18 @@ void HPresolve::dropResolvedComplementarityPairs() {
         complRowDeletedResolved[row] == 2;
     if (dual_pinned || residual_zero || removed) {
       if (removed_unresolved)
-        highsLogUser(options->log_options, HighsLogType::kWarning,
+        // kError, not kWarning: this is the one release reason that actually
+        // relaxes the model, i.e. the solver may go on to report a wrong
+        // optimum as "Optimal".  kWarning is routinely filtered in batch
+        // runs, which is exactly where a silent wrong answer does the most
+        // damage.  The status is deliberately NOT turned into
+        // kPrimalInfeasible: the model is RELAXED, not infeasible, so that
+        // verdict would be wrong too -- and MEASURED over the 434 curated
+        // instances this branch never fires (841291 row-pair releases, 330
+        // of them by row removal, verdict 2 exactly 0 times), so changing
+        // control flow here would be a change to a path no measurement can
+        // exercise.  The diagnostic is the shippable half.
+        highsLogUser(options->log_options, HighsLogType::kError,
                      "complementarity row pair (row %d, dual col %d) released "
                      "because the row was removed while its residual could "
                      "still be positive and its dual is not pinned at zero; "
@@ -10998,7 +11062,6 @@ HPresolve::Result HPresolve::detectParallelRowsAndCols(
           HPRESOLVE_CHECKED_CALL(fixColToUpper(postsolve_stack, col));
           break;
         case kMergeParallelCols:
-          if (options->presolve_no_duplicate_col_merge) break;
           // Template-aware veto: skip exactly the merges remapSdTemplate's
           // rescue paths (pair rewrite / link merge) cannot undo -- see
           // sdTemplateVetoesMerge.  Skipping a reduction is always sound.

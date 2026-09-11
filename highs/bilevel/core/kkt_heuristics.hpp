@@ -294,9 +294,28 @@ namespace highs::bilevel
       {
         if (r_.heur_root_done_)
           return;
-        r_.heur_root_done_ = true;
         r_.heur_root_seed_ = data_out->mip_solution;
+        // Two latches, because "the portfolio has had its shot" and "the
+        // portfolio completed" are different questions and the two consumers
+        // ask different ones.
+        //
+        // heur_root_attempted_ is set BEFORE the pass and gates the cheap
+        // per-round lane, whose gate reads `if (!attempted) return;` -- the
+        // lane is waiting its TURN, so a portfolio that threw has still had
+        // its turn.  Gating that lane on completion instead would silently
+        // disable it for the whole solve whenever the pass throws: measured
+        // on biella1_0_100 with an injected throw, 1 node -> 714, because
+        // the lane is what produced the incumbent there.
+        //
+        // heur_root_done_ is set AFTER the pass and gates re-running the
+        // portfolio.  The hook adapter now catches, so a throw no longer
+        // unwinds the search; leaving this clear on a throw gives
+        // root_done_heuristics exactly one more attempt, from the
+        // cut-strengthened end-of-root vertex.  Bounded (both call points
+        // fire at most once per root) and free on the success path.
+        r_.heur_root_attempted_ = true;
         root_portfolio_pass(data_out, data_in);
+        r_.heur_root_done_ = true;
       }
 
       // kRootDone, the legacy end-of-root timing.  The portfolio has
@@ -316,9 +335,10 @@ namespace highs::bilevel
           {
             // defensive: kFirstRootLp did not fire (it publishes nothing
             // when the first root LP came back without a usable point)
-            r_.heur_root_done_ = true;
             r_.heur_root_seed_ = data_out->mip_solution;
+            r_.heur_root_attempted_ = true;   // before the pass, as above
             root_portfolio_pass(data_out, data_in);
+            r_.heur_root_done_ = true;        // after the pass, as above
             return;
           }
         if (std::fabs(data_out->mip_primal_bound) < Real(1e30))
@@ -344,8 +364,9 @@ namespace highs::bilevel
       sepa_round_heuristics(const HighsCallbackOutput* data_out,
                             HighsCallbackInput* data_in)
       {
-        if (!r_.heur_root_done_)
-          return;   // the portfolio owns the first shot
+        if (!r_.heur_root_attempted_)
+          return;   // the portfolio owns the first shot -- its TURN, not its
+                    // success: a portfolio that threw has still had it
         if (!r_.greedy_enabled_ && !r_.rounding_enabled_)
           return;
         if (Dimension(data_out->mip_solution.size())
@@ -975,7 +996,7 @@ namespace highs::bilevel
               cap = Real(std::atof(s));
             cap = std::max(Real(0.1),
               std::min(cap, std::min(pool - r_.round_node_secs_,
-                r_.padm_opts_.bnb_time_limit - r_.heur_clock(data_out))));
+                r_.bnb_time_left(data_out))));
 
             const auto t0 = std::chrono::steady_clock::now();
             // fresh thread: aux solves must not run on the engine thread
@@ -1051,7 +1072,7 @@ namespace highs::bilevel
               cap = Real(std::atof(s));
             cap = std::max(Real(0.1),
               std::min(cap, std::min(pool - r_.fj_node_secs_,
-                r_.padm_opts_.bnb_time_limit - r_.heur_clock(data_out))));
+                r_.bnb_time_left(data_out))));
 
             // Arm the cutoff at the current incumbent so any FJ hit is a
             // strict improvement (mirrors fj_root's `inc`).
@@ -1238,8 +1259,7 @@ namespace highs::bilevel
         Real cap = Real(5);
         if (const char* s = std::getenv("HBS_ROUND_SECS"))
           cap = Real(std::atof(s));
-        cap = std::max(Real(1),
-          std::min(cap, r_.padm_opts_.bnb_time_limit - r_.heur_clock(data_out)));
+        cap = r_.heur_budget(cap, Real(1), data_out);
 
         const auto t0 = std::chrono::steady_clock::now();
         for (const auto& c : cands)
@@ -1288,8 +1308,7 @@ namespace highs::bilevel
         Real cap = Real(2);
         if (const char* s = std::getenv("HBS_FJ_SECS"))
           cap = Real(std::atof(s));
-        return std::max(Real(0.5),
-          std::min(cap, r_.padm_opts_.bnb_time_limit - r_.heur_clock(data_out)));
+        return r_.heur_budget(cap, Real(0.5), data_out);
       }
 
       void
@@ -1522,8 +1541,7 @@ namespace highs::bilevel
         Real time_cap = r_.padm_opts_.time_limit;
         if (time_cap <= Real(0))
           time_cap = Real(0.1) * r_.padm_opts_.bnb_time_limit;
-        time_cap = std::min(time_cap,
-          r_.padm_opts_.bnb_time_limit - r_.heur_clock(data_out));
+        time_cap = std::min(time_cap, r_.bnb_time_left(data_out));
         for (const auto& r : r_.heur_results_)
           time_cap -= r.secs;
 
@@ -1585,8 +1603,7 @@ namespace highs::bilevel
                 // admission budgets are tick-denominated, and a wall-clock
                 // read here would let machine speed decide whether a burst
                 // fires (and thus reshape the tree).
-                const Real bnb_left = r_.padm_opts_.bnb_time_limit
-                  - r_.heur_clock(data_out) - used;
+                const Real bnb_left = r_.bnb_time_left(data_out) - used;
                 if (burst_spent + b_secs > burst_frac * bnb_left)
                   {
                     if (::highs::bilevel::util::hbs_env_on("HBS_FJ_DEBUG",
@@ -1668,8 +1685,7 @@ namespace highs::bilevel
         Real cap = Real(5);
         if (const char* s = std::getenv("HBS_ROUND_SECS"))
           cap = Real(std::atof(s));
-        cap = std::max(Real(1),
-          std::min(cap, r_.padm_opts_.bnb_time_limit - r_.heur_clock(data_out)));
+        cap = r_.heur_budget(cap, Real(1), data_out);
 
         c.found = r_.rounding_->run(data_out->mip_solution, cap);
         if (c.found)
@@ -1772,9 +1788,7 @@ namespace highs::bilevel
           time_cap = r_.heur_pool_ > Real(0)
             ? r_.heur_pool_left()
             : Real(0.1) * r_.padm_opts_.bnb_time_limit;
-        time_cap = std::max(Real(1),
-          std::min(time_cap,
-                   r_.padm_opts_.bnb_time_limit - r_.heur_clock(data_out)));
+        time_cap = r_.heur_budget(time_cap, Real(1), data_out);
 
         // Deterministic budget denomination (HBS_DETERMINISTIC, default on):
         // the BUDGET is time_cap converted to synthetic ticks, and the
@@ -1979,7 +1993,7 @@ namespace highs::bilevel
                 const Real elapsed = std::chrono::duration<Real>(
                   std::chrono::steady_clock::now() - padm_t0).count();
                 const Real rescue_cap = std::min(time_cap,
-                  r_.padm_opts_.bnb_time_limit - r_.heur_clock(data_out) - elapsed);
+                  r_.bnb_time_left(data_out) - elapsed);
                 if (::highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG",
                                                        false))
                   std::cerr << "[padm-root-dbg] stall give-up detected after "
@@ -2096,11 +2110,9 @@ namespace highs::bilevel
         // Pool draw (see r_.heur_pool_): greedy runs first and leaves the
         // remainder to PADM instead of expiring with its own slice.
         const Real cap = r_.heur_pool_ > Real(0)
-          ? std::max(Real(1), std::min(r_.heur_pool_left(),
-              r_.padm_opts_.bnb_time_limit - r_.heur_clock(data_out)))
-          : std::max(Real(1),
-              std::min(Real(0.05) * r_.padm_opts_.bnb_time_limit,
-                       r_.padm_opts_.bnb_time_limit - r_.heur_clock(data_out)));
+          ? r_.heur_budget(r_.heur_pool_left(), Real(1), data_out)
+          : r_.heur_budget(Real(0.05) * r_.padm_opts_.bnb_time_limit,
+                           Real(1), data_out);
         // Stop greedy the moment its point attains the root bound: the same
         // rule the phase applies between heuristics, applied inside the one
         // heuristic that would otherwise keep sweeping to fill its budget.
@@ -2138,8 +2150,11 @@ namespace highs::bilevel
       }
 
       // Greedy candidate step (main thread, after the compute future):
-      // record its result and package the point for the manager.  Resolves
-      // the LL dual-sign convention against strong duality.
+      // record its result and package the point for the manager.  The duals
+      // arrive in the KKT sign convention already -- extract_duals builds
+      // them that way -- so nothing is resolved here.  (A strong-duality
+      // sign-flip used to live here; deleted under backlog 4.3, where it is
+      // shown it could only ever have produced an inadmissible lambda.)
       HeurCandidate
       greedy_candidate(bool found, const char* tag = "[greedy-root]",
                         const char* row = "greedy-root")
@@ -2158,17 +2173,30 @@ namespace highs::bilevel
                        r_.greedy_->best_primal().end());
         RealVector duals(r_.greedy_->best_duals().begin(),
                           r_.greedy_->best_duals().end());
-        RealVector duals_neg(duals);
-        for (Real& d : duals_neg) d = -d;
-        const RealVector& d =
-          std::fabs(strong_duality_residual(xy, duals)) <=
-          std::fabs(strong_duality_residual(xy, duals_neg))
-            ? duals : duals_neg;
-
+        // NO SIGN GUESS.  This used to negate the whole dual vector and keep
+        // whichever sign gave the smaller |strong-duality residual|.  That is
+        // self-defeating three times over:
+        //
+        //  - it can only fire when the duals are NOT SD-consistent, i.e. on
+        //    exactly the candidate the repair LP exists to rescue;
+        //  - BilevelGreedy::extract_duals builds lambda >= 0 by construction
+        //    (bound duals through max(0, +-rc), row duals as -y_H for the
+        //    <=-normalised follower rows), so negating a vector with any
+        //    strictly positive entry produces one that violates the KKT
+        //    model's lambda >= 0 columns and is rejected at the
+        //    user-solution gate;
+        //  - the negation also undoes the C1.d aggregation extract_duals
+        //    deliberately applied.
+        //
+        // Measured over 62 curated instances at TL 60 (50 greedy candidates):
+        // the flip fired 0 times, and every one of the 50 dual vectors had a
+        // strictly positive entry -- so the flipped vector would have been
+        // inadmissible in all 50.  The guess was dead code carrying a live
+        // hazard.  (backlog 4.3)
         c.found = true;
         c.obj   = obj;
         c.xy    = std::move(xy);
-        c.duals = (&d == &duals) ? std::move(duals) : std::move(duals_neg);
+        c.duals = std::move(duals);
         return c;
       }
 
@@ -2224,10 +2252,8 @@ namespace highs::bilevel
             // REPLACE it with an equivalent budget (same seconds converted
             // to synthetic ticks) rather than drop it.
             // (measurement: docs/determinism.md)
-            const Real padm_budget_secs = std::max(Real(1),
-              std::min(pool - r_.padm_node_secs_,
-                       r_.padm_opts_.bnb_time_limit -
-                         r_.heur_clock(data_out)));
+            const Real padm_budget_secs =
+              r_.heur_budget(pool - r_.padm_node_secs_, Real(1), data_out);
             padm_options
               .time_limit(IntValue(padm_budget_secs))
               .tick_limit(det_effort()
@@ -2257,10 +2283,8 @@ namespace highs::bilevel
                 // resume() leaves ticks_used() covering the PERSISTENT
                 // problem's whole tick history, and the cap keeps the charge
                 // to this run's cost.
-                const Real failed_raw = det_effort()
-                  ? Real(padm.ticks_used()) / det_ticks_per_sec()
-                  : std::chrono::duration<Real>(
-                      std::chrono::steady_clock::now() - padm_t0).count();
+                const Real failed_raw =
+                  Real(effort_secs(padm.ticks_used(), padm_t0));
                 const Real failed_secs =
                   std::max(Real(0), std::min(failed_raw, padm_budget_secs));
                 r_.padm_node_secs_ += failed_secs;
@@ -2272,10 +2296,8 @@ namespace highs::bilevel
             // the seconds the pool is denominated in.  ticks_used() is
             // measured, proportional to real cost, and reproducible.
             // (flat-nominal-charge dead end: docs/determinism.md)
-            const Real padm_secs = det_effort()
-              ? Real(padm.ticks_used()) / det_ticks_per_sec()
-              : std::chrono::duration<Real>(
-                  std::chrono::steady_clock::now() - padm_t0).count();
+            const Real padm_secs = Real(effort_secs(padm.ticks_used(),
+                                                    padm_t0));
             r_.padm_node_secs_ += padm_secs;
             ++r_.padm_node_runs_;
 
@@ -2293,36 +2315,6 @@ namespace highs::bilevel
           });
       }
 
-      // Strong-duality residual of a (primal xy, LL-dual duals) pair:
-      // b^T lambda - lb^T lambda_lb + ub^T lambda_ub - (Cx)^T lambda - d_l^T y.
-      // Zero at an exact bilevel point; also used to resolve the sign
-      // convention of externally computed duals (e.g. the greedy heuristic).
-      Real
-      strong_duality_residual(const RealVector& xy,
-                                const RealVector& duals) const
-      {
-        Real sd_error = Real(0);
-        for (Count p = 0; p < r_.data_.b.num_nonzeros(); ++p)
-          {
-            const Index pos =
-              r_.data_.b.index(p) - r_.data_.ul_num_primal_constraints;
-            sd_error += r_.data_.b.value(p) * duals[pos];
-          }
-        for (Index p = 0; p < r_.data_.ll_num_var_with_lb; ++p)
-          sd_error -= ::highs::bilevel::util::hgs_lb(r_.model_, r_.data_.ll_var_with_lb_idxs[p])
-            * duals[r_.data_.ll_num_primal_constraints + p];
-        for (Index p = 0; p < r_.data_.ll_num_var_with_ub; ++p)
-          sd_error += ::highs::bilevel::util::hgs_ub(r_.model_, r_.data_.ll_var_with_ub_idxs[p])
-            * duals[r_.data_.ll_num_primal_constraints
-                    + r_.data_.ll_num_var_with_lb + p];
-        for (Count p = 0; p < r_.data_.C.num_nonzeros(); ++p)
-          sd_error -= r_.data_.C.value(p)
-            * duals[r_.data_.C.row(p) - r_.data_.ul_num_primal_constraints]
-            * xy[r_.data_.C.col(p)];
-        for (Count p = 0; p < r_.data_.dl.num_nonzeros(); ++p)
-          sd_error -= r_.data_.dl.value(p) * xy[r_.data_.dl.index(p)];
-        return sd_error;
-      }
 
       // Shared injection tail: integrality gate, assembly, and the
       // user-solution handoff. Returns true when HiGHS ACCEPTED the

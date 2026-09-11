@@ -20,6 +20,25 @@
 #include "mip/HighsCutSafety.h"
 #include "mip/HighsMipSolverData.h"
 
+#ifndef NDEBUG
+// The incremental activity update and computeMin/MaxActivity sum the same row
+// in different orders, so they agree only to ROUNDING -- not to an absolute
+// tolerance.  Comparing them against feastol works while activities are
+// O(1..1e6), but the bilevel KKT models append dense SD aggregate rows whose
+// activities reach ~1e10, and there one ulp of the HighsCDouble compensation
+// word already exceeds feastol: the assert then fires on a difference whose
+// RELATIVE size is ~1e-16 (measured on general20-20-20-20-20-2: hi words
+// identical, lo words 5.8e-06 vs 2.1e-06 against an activity of 4.3e10).
+// Scale the tolerance by the activity magnitude, as the rest of the MIP code
+// does for activity comparisons.
+static bool debugActivitiesAgree(const HighsCDouble& incremental,
+                                 const HighsCDouble& recomputed,
+                                 double feastol) {
+  const double diff = std::fabs(double(incremental - recomputed));
+  return diff <= feastol * std::max(1.0, std::fabs(double(recomputed)));
+}
+#endif
+
 static double activityContributionMin(double coef, const double& lb,
                                       const double& ub) {
   if (coef < 0) {
@@ -1597,8 +1616,9 @@ void HighsDomain::updateActivityLbChange(HighsInt col, double oldbound,
             mipsolver->mipdata_->ARstart_[mip->a_matrix_.index_[i] + 1],
             mipsolver->mipdata_->ARindex_.data(),
             mipsolver->mipdata_->ARvalue_.data(), tmpinf, tmpminact);
-        assert(std::fabs(double(activitymin_[mip->a_matrix_.index_[i]] -
-                                tmpminact)) <= mipsolver->mipdata_->feastol);
+        assert(debugActivitiesAgree(activitymin_[mip->a_matrix_.index_[i]],
+                                    tmpminact,
+                                    mipsolver->mipdata_->feastol));
         assert(tmpinf == activitymininf_[mip->a_matrix_.index_[i]]);
       }
 #endif
@@ -1650,8 +1670,9 @@ void HighsDomain::updateActivityLbChange(HighsInt col, double oldbound,
             mipsolver->mipdata_->ARstart_[mip->a_matrix_.index_[i] + 1],
             mipsolver->mipdata_->ARindex_.data(),
             mipsolver->mipdata_->ARvalue_.data(), tmpinf, tmpmaxact);
-        assert(std::fabs(double(activitymax_[mip->a_matrix_.index_[i]] -
-                                tmpmaxact)) <= mipsolver->mipdata_->feastol);
+        assert(debugActivitiesAgree(activitymax_[mip->a_matrix_.index_[i]],
+                                    tmpmaxact,
+                                    mipsolver->mipdata_->feastol));
         assert(tmpinf == activitymaxinf_[mip->a_matrix_.index_[i]]);
       }
 #endif
@@ -1772,8 +1793,9 @@ void HighsDomain::updateActivityUbChange(HighsInt col, double oldbound,
             mipsolver->mipdata_->ARstart_[mip->a_matrix_.index_[i] + 1],
             mipsolver->mipdata_->ARindex_.data(),
             mipsolver->mipdata_->ARvalue_.data(), tmpinf, tmpmaxact);
-        assert(std::fabs(double(activitymax_[mip->a_matrix_.index_[i]] -
-                                tmpmaxact)) <= mipsolver->mipdata_->feastol);
+        assert(debugActivitiesAgree(activitymax_[mip->a_matrix_.index_[i]],
+                                    tmpmaxact,
+                                    mipsolver->mipdata_->feastol));
         assert(tmpinf == activitymaxinf_[mip->a_matrix_.index_[i]]);
       }
 #endif
@@ -1828,8 +1850,9 @@ void HighsDomain::updateActivityUbChange(HighsInt col, double oldbound,
             mipsolver->mipdata_->ARstart_[mip->a_matrix_.index_[i] + 1],
             mipsolver->mipdata_->ARindex_.data(),
             mipsolver->mipdata_->ARvalue_.data(), tmpinf, tmpminact);
-        assert(std::fabs(double(activitymin_[mip->a_matrix_.index_[i]] -
-                                tmpminact)) <= mipsolver->mipdata_->feastol);
+        assert(debugActivitiesAgree(activitymin_[mip->a_matrix_.index_[i]],
+                                    tmpminact,
+                                    mipsolver->mipdata_->feastol));
         assert(tmpinf == activitymininf_[mip->a_matrix_.index_[i]]);
       }
 #endif
@@ -2017,6 +2040,49 @@ void HighsDomain::markPropagate(HighsInt row) {
 }
 
 void HighsDomain::computeRowActivities() {
+  // Re-seed the five row-indexed vectors below from the model, not just resize
+  // them.  This is upstream's de-facto "the model changed" hook, and the fork
+  // added row-indexed state to the domain that it did not cover:
+  //
+  //   * row_lower_/row_upper_ were snapshotted ONCE in the constructor.
+  //     runSetup rounds integral rows' bounds AFTER that snapshot
+  //     (ceil/floor at HighsMipSolverData.cpp), so the domain kept the looser
+  //     un-rounded values and propagated with them, feeding stale bounds into
+  //     the node LP via HighsLpRelaxation::resetToGlobalDomain.
+  //     REACHABLE ON THE PRESOLVE-OFF PATH ONLY.  With presolve on, HPresolve
+  //     rounds integral rows' sides itself during implied-integrality
+  //     detection and setupDomainPropagation rebuilds the domain from that
+  //     model, so runSetup's rounding finds nothing left to round.  Measured:
+  //     over 23 curated bilevel instances and 4 vanilla MIPs, 63 calls, ZERO
+  //     with any differing row bound; the synthetic fractional-RHS MIP differs
+  //     on 5/5 rows only under --presolve off.
+  //   * rowLowerPos_/rowUpperPos_/changedrowsflags_ were only sized in the
+  //     constructor, so if numRow grew between the last full domain rebuild
+  //     and here, propagate() read row_upper_[i] past the end.
+  //
+  // Safe to re-seed here: both callers (runSetup and setupDomainPropagation)
+  // run on the GLOBAL domain during setup, never on a node-local domain that
+  // has row-active complementarity pins on its stack -- which is the only
+  // thing that ever makes these differ from the model.  Measured over the same
+  // 63 calls: domchgstack_, changedrows_ and changedcols_ were empty at EVERY
+  // one, so resetting rowLowerPos_/changedrows_ cannot orphan a live stack
+  // entry.
+  //
+  // NOT covered here, deliberately: propagateflags_ is resized (old values
+  // retained) and propagateinds_ is only reserved, never cleared -- see the
+  // resize block below.  They are row-indexed too, and they are the pair
+  // propagate() dereferences, so if numRow ever DID change across this call a
+  // stale propagateinds_ entry would index propagateflags_ out of range.  Not
+  // reproducible today (sizes matched numCol/numRow at all 63 calls); left
+  // alone rather than changing propagation state on an unmeasured path.
+  row_lower_ = mipsolver->model_->row_lower_;
+  row_upper_ = mipsolver->model_->row_upper_;
+  rowLowerPos_.assign(mipsolver->numRow(), -1);
+  rowUpperPos_.assign(mipsolver->numRow(), -1);
+  changedrowsflags_.assign(mipsolver->numRow(), 0);
+  changedrows_.clear();
+  changedrows_.reserve(mipsolver->numRow());
+
   activitymin_.resize(mipsolver->numRow());
   activitymininf_.resize(mipsolver->numRow());
   activitymax_.resize(mipsolver->numRow());
@@ -2170,6 +2236,16 @@ void HighsDomain::changeRowBound(HighsDomainChange boundchg, Reason reason) {
     branchPos_.push_back(domchgstack_.size());
 
   assert(prevPos < (HighsInt)domchgstack_.size());
+
+  // Mirror the column path (see changeBound below): the debug solution has to
+  // be told about row-typed changes too.  changeBound delegates here and
+  // returns, so without this call NO row change was ever reported -- the
+  // instrument could evaluate them (HighsDebugSol::rowActivity) but was never
+  // handed one.  A row-active complementarity pin that legitimately excludes
+  // the debug solution therefore left conflictingBounds empty, and the next
+  // ordinary deduction inside that node was blamed for the exclusion.
+  mipsolver->mipdata_->debugSolution.boundChangeAdded(
+      *this, boundchg, reason.type == Reason::kBranching);
 
   double oldbound = doChangeBound(boundchg);
 
@@ -2387,15 +2463,24 @@ void HighsDomain::setDomainChangeStack(
   }
 
   for (; k < stacksize; ++k) {
+    // Tell the debug solution about EVERY entry of the node's stack, including
+    // those already in effect -- a propagate() in the loop above may already
+    // have derived this exact bound.  Skipping the notification for them left
+    // a change that is BOTH on the node's stack AND in force absent from
+    // conflictingBounds, so a later non-branching deduction in the same node
+    // looked as though it had excluded the debug solution unaided: a false
+    // "EXCLUDED" report, and a false nodePruned assert.  (Observed on
+    // general20-20-10-20-20-4: row 37 pinned to equality at lb 1.03125 by the
+    // branch, debug-solution activity 0.712838, zero tracked entries.)
+    mipsolver->mipdata_->debugSolution.boundChangeAdded(*this, domchgstack[k],
+                                                        true);
+
     if (domchgstack[k].boundtype == HighsBoundType::kLower &&
         domchgstack[k].boundval <= curLower(domchgstack[k]))
       continue;
     if (domchgstack[k].boundtype == HighsBoundType::kUpper &&
         domchgstack[k].boundval >= curUpper(domchgstack[k]))
       continue;
-
-    mipsolver->mipdata_->debugSolution.boundChangeAdded(*this, domchgstack[k],
-                                                        true);
 
     changeBound(domchgstack[k], Reason::unspecified());
     if (!infeasible_) propagate();

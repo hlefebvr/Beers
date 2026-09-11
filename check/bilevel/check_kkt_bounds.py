@@ -10,7 +10,6 @@ Usage:
                       [--solver-backend <highs|cplex>]
                       [--time-limit <secs>]
                       [--relaxation <lp-lp|mip-lp>]
-                      [--add-initial-vis]
 """
 
 import argparse
@@ -58,7 +57,6 @@ def parse_args():
     p.add_argument("--solver-backend",  default="highs")
     p.add_argument("--time-limit",      type=int, default=60)
     p.add_argument("--relaxation",      default="lp-lp")
-    p.add_argument("--add-initial-vis", action="store_true")
     p.add_argument("--branching-rule",  default=None)
     # Require a PROVEN optimum, not merely a bound-consistent one. Without this
     # a run that hits the time limit still passes as long as its incumbent does
@@ -94,16 +92,13 @@ def obj_sense(instance_base: str) -> str:
 
 
 def run_solver(kkt_solver, instance, solver_backend, time_limit, relaxation,
-               add_initial_vis=False, branching_rule=None):
+               branching_rule=None):
     cmd = [
         kkt_solver,
-        "-s", solver_backend,
         "-r", relaxation,
         "-t", str(time_limit),
         "-i", instance,
     ]
-    if add_initial_vis:
-        cmd.append("-R")
     if branching_rule is not None:
         cmd.extend(["-b", branching_rule])
     try:
@@ -143,11 +138,10 @@ def main():
     print(f"Instance:  {os.path.basename(args.instance)}")
     print(f"Backend:   {args.solver_backend}")
     print(f"TL:        {args.time_limit}s  relaxation: {args.relaxation}"
-          + ("  +VIs" if args.add_initial_vis else ""))
+          )
 
     output = run_solver(args.kkt_solver, args.instance,
                         args.solver_backend, args.time_limit, args.relaxation,
-                        add_initial_vis=args.add_initial_vis,
                         branching_rule=args.branching_rule)
 
     if output is None:

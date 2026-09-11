@@ -212,17 +212,6 @@ struct HighsMipSolverData {
   // mipsolver.numCol() and drops it on any mismatch (e.g. a restart
   // re-presolve).
   std::vector<double> sd_plain_rootlpsol;
-  // HBS_SD_ROOT_AGG_CHECK=1 debug harness: the derived rows are stashed
-  // here (presolved space, a'x >= rhs) instead of being appended, the
-  // solve runs untouched, and cleanup evaluates each row at the final
-  // presolved-space incumbent to measure true violations.
-  struct SdRowCheck {
-    std::vector<HighsInt> inds;
-    std::vector<double> vals;
-    double rhs;
-    std::string label;
-  };
-  std::vector<SdRowCheck> sd_rows_check_;
   // Root LP snapshot for complementarityPropagateRootRedcost: reduced
   // costs, values, the lower bounds the LP was solved over, and its
   // objective
@@ -429,7 +418,6 @@ struct HighsMipSolverData {
   double drv_sepa_basis_time_ = 0.0;     // storeBasis + isBasisConsistent
   // separating-node counter (freq gate); atomic because every parallel
   // worker increments it on each separating node
-  std::atomic<int64_t> drv_sepa_calls_{0};
   // In-eval bookkeeping sub-split (HBS_NODE_PROFILE): non-LP, non-prop work
   // inside evaluateNode(). flush = lp->flushDomain + setObjectiveLimit; prelp =
   // symmetry + pseudocost inference before the LP; post = derived remainder
@@ -659,11 +647,6 @@ struct HighsMipSolverData {
   // aggressiveness knob, not a validity one. Shared by the serial root probe
   // and the background side-probe.
   std::vector<size_t> complementarityProbeOrder() const;
-  // DIAGNOSTIC (HBS_PROBE_DEPTH2): measure whether forcing combinations of
-  // complementarity sides (depth-2 + full-commit ceilings) reaches the cutoff
-  // where single sides do not -- the go/no-go for multi-literal dual-proof
-  // cuts. No-op unless the env is set. See the .cpp.
-  void complementarityProbeDepth2Diag(HighsLpRelaxation* lp, double cutoff);
   // Whether the background side-probe owns complementarity probing (default for
   // j>=2): the tree starts immediately and the bg probes concurrently instead of
   // the serial root probe blocking the root for ~5s. When true, the serial root
@@ -737,6 +720,10 @@ struct HighsMipSolverData {
   // separator can run with presolve on; drops the template if presolve broke
   // the base form.  See remapSdTemplate.
   void remapSdTemplate();
+  // The row-carried branch of remapSdTemplate.  The template is maintained
+  // IN presolve, so this only validates the presolved copy in place and
+  // clears it when presolve broke it -- it never rebuilds from the original.
+  void validateRowCarriedSdTemplate();
   // Push the ORIGINAL-space capacity-bound links through the cumulative
   // postsolve map into presolved space, so HighsSdCapBoundCuts can run WITH
   // presolve and restarts enabled. Unlike the SD template -- whose channels
@@ -865,6 +852,69 @@ struct HighsMipSolverData {
   HighsLpRelaxation::Status evaluateRootLp(HighsMipWorker& worker);
 
   void evaluateRootNode(HighsMipWorker& worker);
+
+  // The root heuristics pass of evaluateRootNode (reduced-cost fixing, RENS,
+  // feasibility pump, with the LP re-solves and extra separation rounds they
+  // trigger).  Returns true when the caller must stop the root clock and
+  // leave the root evaluation.
+  bool runRootHeuristicsPass(HighsMipWorker& worker, HighsSeparation& sepa,
+                             HighsProfiling* profiling,
+                             HighsLpRelaxation::Status& status,
+                             HighsInt& nseparounds);
+
+  // Root-separation gate: are any complementarity pairs violated at the
+  // current root LP solution, with root complementarity cutting enabled?
+  bool hasViolatedComplementarityPairs();
+
+  // Per-pass state of the root separation loop in evaluateRootNode.  Reset on
+  // every root pass -- an in-root restart re-enters the pass from the top and
+  // starts a fresh loop.
+  struct RootSepaLoop {
+    HighsInt stall = 0;
+    // Consecutive rounds with an unmoved LP objective (the bound-based
+    // tailing-off signal; see rootSeparationLoopStep).  Per-pass like the
+    // rest of this struct: a restart re-enters with a fresh count.
+    HighsInt bound_stall = 0;
+    double smoothprogress = 0.0;
+    HighsInt nseparounds = 0;
+    std::vector<double> avgdirection;
+    std::vector<double> curdirection;
+  };
+  // What the caller must do after one root separation round.
+  enum class RootSepaStep {
+    kContinue,  // next round
+    kBreak,     // leave the separation loop
+    kReturn     // stop the separation clock and leave the root evaluation
+  };
+  // One round of the root separation loop (see the definition).
+  RootSepaStep rootSeparationLoopStep(HighsMipWorker& worker,
+                                      HighsSeparation& sepa,
+                                      highs::parallel::TaskGroup& tg,
+                                      HighsProfiling* profiling,
+                                      HighsLpRelaxation::Status& status,
+                                      RootSepaLoop& loop,
+                                      HighsInt maxSepaRounds,
+                                      bool hasSdTemplate,
+                                      bool compute_analytic_centre);
+
+  // How the caller must leave the root pass after a restart was performed
+  // (see performRootRestart).
+  enum class RootRestartOutcome {
+    kRestartLoop,     // re-enter the root pass from the top
+    kReturnClockOff,  // stop the root clock and return
+    kReturnBare       // return WITHOUT stopping the root clock
+  };
+  // The shared body of the two root restart sites in evaluateRootNode: cancel
+  // and join the background task group, announce the fixing rate, perform the
+  // restart and report how the caller must leave.  The two sites differ only
+  // in their gate and threshold (kept at the call sites), in whether the
+  // separation-round cap is clamped first (done by the caller), and in whether
+  // a terminate() check sits between performRestart and the restart counter --
+  // hence check_terminate.
+  RootRestartOutcome performRootRestart(highs::parallel::TaskGroup& tg,
+                                        HighsProfiling* profiling,
+                                        double fixingRate,
+                                        bool check_terminate);
 
   bool addIncumbent(const std::vector<double>& sol, double solobj,
                     const int solution_source,

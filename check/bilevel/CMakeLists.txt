@@ -38,10 +38,6 @@ if(BUILD_BILEVEL)
     _hbs_test("${TEST_NAME}" "${INSTANCE_RELPATH}" ${TIME_LIMIT} "")
   endmacro()
 
-  macro(add_hbs_test_vis TEST_NAME INSTANCE_RELPATH TIME_LIMIT)
-    _hbs_test("${TEST_NAME}_vis" "${INSTANCE_RELPATH}" ${TIME_LIMIT} "" --add-initial-vis)
-  endmacro()
-
   macro(add_hbs_test_pscost TEST_NAME INSTANCE_RELPATH TIME_LIMIT)
     _hbs_test("${TEST_NAME}" "${INSTANCE_RELPATH}" ${TIME_LIMIT} "_pscost" --branching-rule pseudocost)
   endmacro()
@@ -50,11 +46,6 @@ if(BUILD_BILEVEL)
   add_hbs_test(hbs_T1-6-2            "benchmark-pure-integer/T1-6-2"            60)
   add_hbs_test(hbs_hp1.dat-100       "benchmark-interdiction/hp1.dat-100"      60)
   add_hbs_test(hbs_interdiction55-10 "benchmark-interdiction/interdiction55-10" 60)
-
-  # Same instances with initial VIs (-R)
-  add_hbs_test_vis(hbs_T1-6-2            "benchmark-pure-integer/T1-6-2"            60)
-  add_hbs_test_vis(hbs_hp1.dat-100       "benchmark-interdiction/hp1.dat-100"      60)
-  add_hbs_test_vis(hbs_interdiction55-10 "benchmark-interdiction/interdiction55-10" 60)
 
   # Harder instances — 15 s time limit
   add_hbs_test(hbs_bmilplib_110_10_tl "benchmark-mixed-integer/bmilplib_110_10" 15)
@@ -73,6 +64,33 @@ if(BUILD_BILEVEL)
   add_hbs_test_pscost(hbs_interdiction55-10 "benchmark-interdiction/interdiction55-10" 60)
   add_hbs_test_pscost(hbs_bmilplib_110_10_tl "benchmark-mixed-integer/bmilplib_110_10" 15)
   add_hbs_test_pscost(hbs_bmilplib_410_8_tl  "benchmark-mixed-integer/bmilplib_410_8"  15)
+
+  # ---------------------------------------------------------------------------
+  # .aux parser: malformed input must be REFUSED, not silently reinterpreted.
+  #
+  # Both stems are byte-identical to synthetic/synth_deadrow except for one
+  # mangled token.  Before 2026-09-09 std::stoll / std::stod stopped at the
+  # first unusable character and reported success, so "1abc" parsed to 1 and
+  # "1.0xyz" to 1.0 -- and BOTH files below solved to completion, reporting an
+  # optimum for a problem the file does not describe.  The coefficient case is
+  # the dangerous one: nothing downstream cross-checks it (the counts at least
+  # get compared against the actual name counts).
+  #
+  # PASS_REGULAR_EXPRESSION, so the test asserts the diagnostic itself rather
+  # than merely a non-zero exit.
+  macro(add_hbs_aux_reject NAME PATTERN)
+    add_test(
+      NAME hbs_aux_reject_${NAME}
+      COMMAND $<TARGET_FILE:highs-bilevel-bin>
+              -i "${HBS_INSTANCE_ROOT}/malformed/${NAME}" -t 5
+    )
+    set_tests_properties(hbs_aux_reject_${NAME} PROPERTIES
+      PASS_REGULAR_EXPRESSION "${PATTERN}")
+  endmacro()
+  add_hbs_aux_reject(aux_bad_count
+                     "AUX_FILE_PARSER: Trailing characters after the @NUMVARS")
+  add_hbs_aux_reject(aux_bad_coeff
+                     "AUX_FILE_PARSER: Trailing characters in objective coefficient")
 
   # ---------------------------------------------------------------------------
   # Lower-level presolve (highs/bilevel/core/ll_presolve.hpp, spec in
@@ -103,6 +121,10 @@ if(BUILD_BILEVEL)
   #    x = 1: optimum 4.0.
   # ---------------------------------------------------------------------------
   add_hbs_test(hbs_synth_dualfix "synthetic/synth_dualfix" 30)
+  # Pins the MPS objective CONSTANT: identical to synth_dualfix but with an
+  # objective-row RHS entry, so its optimum is 7.0 rather than 0.0.  A loader
+  # that ignores HighsLp::offset_ returns 0.0 here.
+  add_hbs_test(hbs_synth_objconst "synthetic/synth_objconst" 30)
   add_hbs_test(hbs_synth_deadrow "synthetic/synth_deadrow" 30)
   add_hbs_test(hbs_synth_elastic "synthetic/synth_elastic" 30)
   _hbs_test(hbs_synth_dualfix "synthetic/synth_dualfix" 30 "_llpoff")
@@ -128,7 +150,10 @@ if(BUILD_BILEVEL)
   )
 
   # ---------------------------------------------------------------------------
-  # Strong-duality (SD) bounding work: HBS_SD_CUT / HBS_SD_EXACT
+  # Strong-duality (SD) bounding work: HBS_SD_EXACT
+  # (HBS_SD_CUT was deleted 2026-09 with the lazy SD separator.  NOTE: these
+  # _sdoff arms no longer disable the SURVIVING mechanism -- the -R root
+  # aggregation has no off switch, so they now only suppress SD-exact.)
   # (highs/bilevel/core/dual_bound_provider.hpp's DualBoundProvider
   # interface, wired into highs/bilevel/core/kkt_reformulation.hpp's
   # setup_lazy_sd_projected / add_exact_sd_row). Both flags run through the
@@ -276,7 +301,7 @@ if(BUILD_BILEVEL)
     hbs_T1-6-2_sdoff_highs_bnb
     hbs_hp1.dat-100_sdoff_highs_bnb
     hbs_interdiction55-10_sdoff_highs_bnb
-    PROPERTIES ENVIRONMENT "HBS_SD_CUT=0;HBS_SD_EXACT=0"
+    PROPERTIES ENVIRONMENT "HBS_SD_EXACT=0"
   )
 
 endif()

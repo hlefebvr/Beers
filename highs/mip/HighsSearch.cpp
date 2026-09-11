@@ -39,10 +39,23 @@ HighsSearch::HighsSearch(HighsMipWorker& mipworker, HighsPseudocost& pseudocost)
   countTreeWeight = true;
   childselrule = mipsolver.submip ? ChildSelectionRule::kHybridInferenceCost
                                   : ChildSelectionRule::kRootSol;
-  // the infeasibility flag is overwritten and lost when setDomainChangeStack is
-  // called. therefore, assert that localdom is not infeasible here.
-  assert(!this->localdom.infeasible());
+  // setDomainChangeStack overwrites the infeasibility flag, so a global domain
+  // that is ALREADY infeasible would silently become feasible here.  Upstream
+  // guarded that with `assert(!localdom.infeasible())`, i.e. it assumed the
+  // case never arises -- but it does: HighsMipSolver::run calls resetSearch()
+  // on the master worker after the root phase, and root propagation against
+  // the objective cutoff can prove that nothing better than the incumbent
+  // exists, which IS an infeasible global domain.  (hp1.dat-100 reaches here
+  // with lower_bound 1263.718 < upper_limit 1268.225, so it is not the
+  // gap-closed case either -- the infeasibility is the optimality proof, and
+  // lower_bound has simply not caught up yet.)  A debug build aborted on
+  // exactly those instances.
+  //
+  // Preserve the flag across the reset rather than assert it away: nothing is
+  // lost, and a search that must not dive still knows it.
+  const bool global_domain_infeasible = this->localdom.infeasible();
   this->localdom.setDomainChangeStack(std::vector<HighsDomainChange>());
+  if (global_domain_infeasible) this->localdom.markInfeasible();
 }
 
 double HighsSearch::checkSol(const std::vector<double>& sol,
@@ -1919,6 +1932,14 @@ HighsSearch::NodeResult HighsSearch::branch() {
       // particular assignment is not feasible or has a worse objective in the
       // original space, otherwise the node would not be open. Hence we prune
       // this particular assignment
+      //
+      // NOTE (backlog 2.4, tried and reverted): guarding this prune on
+      // `hasViolatedComplementarityPair` is NOT a safe repair.  Returning
+      // kOpen from here leaves opensubtrees == 2 and branchingdecision.column
+      // == -1, which violates the entry precondition of both backtrack paths
+      // and drives a sibling-flip on column -1.  Any future attempt must
+      // supply a disjunction (or queue the node and close it on the stack),
+      // not merely decline to prune.  See review_backlog_2026_09.md 2.4.
       currnode.opensubtrees = 0;
       result = NodeResult::kLpInfeasible;
       return result;
@@ -1936,6 +1957,20 @@ HighsSearch::NodeResult HighsSearch::branch() {
     lpCopy.getLpSolver().changeColsBounds(0, mipsolver.numCol() - 1,
                                           localdom.col_lower_.data(),
                                           localdom.col_upper_.data());
+    // ... and the node's ROW bounds.  A row-active complementarity branching
+    // pins a model row, and loadModel() copies the model's bounds, so without
+    // this the fresh LP is a RELAXATION of the node being re-evaluated:
+    // evaluateNode() calls flushDomain(localdom), but changedrows_ was already
+    // consumed by the earlier flush, so nothing replays the pin.  The bound
+    // direction is safe, but currnode.lower_bound, the estimate and any
+    // pseudocost observation would then describe a different node.
+    // Same NOT OBSERVED caveat as the prune above -- this block was reached
+    // zero times on 45 curated instances.
+    if (mipsolver.numRow() > 0 &&
+        (HighsInt)localdom.row_lower_.size() >= mipsolver.numRow())
+      lpCopy.getLpSolver().changeRowsBounds(0, mipsolver.numRow() - 1,
+                                            localdom.row_lower_.data(),
+                                            localdom.row_upper_.data());
     // temporarily use the fresh LP for the HighsSearch class
     HighsLpRelaxation* tmpLp = &lpCopy;
     std::swap(tmpLp, lp);
