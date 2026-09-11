@@ -1780,6 +1780,216 @@ namespace highs::bilevel
         return Index(-1);
       }
 
+      // ---------------------------------------------------------------------
+      // SD GATE SCREEN (HBS_SD_GATE_SCREEN=1, default OFF, READ-ONLY).
+      //
+      // first_uncovered_sd_link() asks only for a CLASSIC overestimator per
+      // link (OE1 / OE2), both of which need a finite box on C_i x.  The
+      // complementarity-substituted forms C1 / C2 -- which the template
+      // already carries (r_compl_oes(), default on) and which
+      // HighsSdRootAggregate already emits -- need a box on D_i y instead,
+      // and are never consulted by either gate.  On an instance whose leader
+      // columns are unbounded but whose follower columns are boxed, the
+      // block is therefore discarded although a valid upper estimate of
+      // every z_p exists.
+      //
+      // This screen answers "is there substrate" WITHOUT changing a single
+      // decision: it prints a per-family coverage census and, for every
+      // family that covers ALL links, the box-arithmetic vacuity margin of
+      // the corner row that family would produce.  Nothing is added to
+      // model_ and the gate's verdict is untouched.
+      //
+      //   lin_sd is   base'w + sum_p z_p >= 0 .
+      //   Substituting any valid  z_p <= UB_p(w) + K_p  keeps it valid:
+      //     R(w) := base'w + sum_p UB_p(w)  >=  -sum_p K_p .
+      //   The row can never cut iff  min_box R  >=  -sum_p K_p , and
+      //   margin := min_box R + sum_p K_p  is then >= 0 (VACUOUS).
+      //   A negative margin is necessary (not sufficient) for the row to
+      //   have content -- same criterion as the shipped vacuity gate, see
+      //   docs/sd_row_sparsification.md.
+      //
+      // Families, exactly as HighsSdRootAggregate emits them:
+      //   OE1  z <= Ul*(C_p x) + Eu*lam  - Ul*Eu     needs Ul, Eu finite
+      //   OE2  z <= Uh*(C_p x) + El*lam  - Uh*El     needs Uh, El finite
+      //   C1   z <= (b-Vl)*lam - Ul*(D_p y) + Ul*Vl  needs Ul, Vl finite
+      //   C2   z <= (b-Vh)*lam - Uh*(D_p y) + Uh*Vh  needs Uh, Vh finite
+      // plus the EXACT case D_p = 0, where z_p = b_p*lam_p is LINEAR and
+      // needs no bound at all (HighsLp.h:188) -- it is always covered, and
+      // the current gate can still reject the link that carries it.
+      //
+      // McCormick validity needs FINITE corners, not SIGNED ones: none of
+      // the four families assumes lambda >= 0.  An equality LL row is
+      // therefore not hopeless in principle, only unbounded in practice --
+      // its dual column carries [-inf, +inf] unless something derives a
+      // two-sided range.  The screen reports free-dual links separately so
+      // that population can be sized on its own.
+      void
+      screen_sd_gate()
+      {
+        if (!::highs::bilevel::util::hbs_env_on("HBS_SD_GATE_SCREEN", false))
+          return;
+        ensure_c_rows();
+        const Real inf = ::highs::bilevel::util::hgs_infinity();
+        const Index n_ll = data_.ll_num_primal_constraints;
+        const std::vector<SparseVector> D_rows = build_d_rows();
+        const RealVector b_of = b_of_vector();
+
+        // Per-family accumulators for the corner row R(w) and its constant.
+        enum { kOE1 = 0, kOE2, kC1, kC2, kMix, kNumFam };
+        static const char* fam_name[kNumFam] =
+          { "OE1", "OE2", "C1", "C2", "MIX" };
+        std::vector<std::map<Index, Real>> acc(kNumFam);
+        RealVector konst(kNumFam, Real(0.0));
+        std::vector<Count> armed(kNumFam, Count(0));
+        for (int f = 0; f < kNumFam; ++f)
+          {
+            IndexVector bi; RealVector bv;
+            build_sd_base_form(bi, bv);
+            for (Count k = 0; k < (Count) bi.size(); ++k) acc[f][bi[k]] += bv[k];
+          }
+
+        Count links = 0, exact = 0, free_dual = 0, uncovered = 0;
+        Count cix_hi_inf = 0, cix_lo_inf = 0, lam_hi_inf = 0, lam_lo_inf = 0;
+        Count classic = 0, compl_only = 0;
+        for (Index p = 0; p < n_ll; ++p)
+          {
+            if (p >= (Index) C_rows_for_primal_var_idxs_.size()) break;
+            const SparseVector& C_i = C_rows_for_primal_var_idxs_[p];
+            if (C_i.num_nonzeros() == 0) continue;
+            ++links;
+            const Index u_col = data_.num_primal_vars + p;
+            const Real Ul = vi_lam_lo_[p], Uh = vi_lam_hi_[p];
+            const Real Eu = vi_cix_plus_[p], El = vi_cix_minus_[p];
+            const SparseVector& D_i = D_rows[p];
+            Real Vl = Real(0.0), Vh = Real(0.0);
+            cix_box_bounds(D_i, Vl, Vh);
+            const Real b_p = b_of[p];
+
+            if (Ul <= -inf && Uh >= inf) ++free_dual;
+            if (Eu >= inf) ++cix_hi_inf;
+            if (El <= -inf) ++cix_lo_inf;
+            if (Uh >= inf) ++lam_hi_inf;
+            if (Ul <= -inf) ++lam_lo_inf;
+
+            const bool is_exact = (D_i.num_nonzeros() == 0);
+            const bool h1 = Eu < inf && Ul > -inf;
+            const bool h2 = Uh < inf && El > -inf;
+            const bool h3 = Ul > -inf && Vl > -inf;
+            const bool h4 = Uh < inf && Vh < inf;
+            if (is_exact) ++exact;
+            if (h1 || h2) ++classic;
+            else if (is_exact || h3 || h4) ++compl_only;
+            else { ++uncovered; continue; }
+
+            // Add each armed family's UB_p to its corner row.  MIX takes the
+            // family with the smallest box-max of UB_p (least overestimation
+            // over the whole box) -- mixing is sound, only TERM-dropping is
+            // not (HighsLp.h:188).
+            Real best_hi = inf; int best = -1;
+            auto add = [&](int f, const std::map<Index, Real>& G, Real K) {
+              for (const auto& t : G) acc[f][t.first] += t.second;
+              konst[f] += K;
+              ++armed[f];
+            };
+            auto ub_hi = [&](const std::map<Index, Real>& G, Real K) {
+              SparseVector v;
+              for (const auto& t : G) v.add_entry(t.first, t.second);
+              Real lo = Real(0.0), hi = Real(0.0);
+              cix_box_bounds(v, lo, hi);
+              return hi >= inf ? inf : hi + K;
+            };
+            std::map<Index, Real> G[kNumFam]; RealVector K(kNumFam, Real(0.0));
+            if (is_exact)
+              {
+                // z_p = b_p*lam_p exactly; file it under C1 (its Vl=Vh=0
+                // degenerate case) so a D=0 instance can still be covered.
+                G[kC1][u_col] += b_p; K[kC1] = Real(0.0);
+              }
+            else
+              {
+                if (h3)
+                  {
+                    G[kC1][u_col] += b_p - Vl;
+                    for (Count e = 0; e < D_i.num_nonzeros(); ++e)
+                      G[kC1][D_i.index(e)] += -Ul * D_i.value(e);
+                    K[kC1] = Ul * Vl;
+                  }
+                if (h4)
+                  {
+                    G[kC2][u_col] += b_p - Vh;
+                    for (Count e = 0; e < D_i.num_nonzeros(); ++e)
+                      G[kC2][D_i.index(e)] += -Uh * D_i.value(e);
+                    K[kC2] = Uh * Vh;
+                  }
+              }
+            if (h1)
+              {
+                G[kOE1][u_col] += Eu;
+                for (Count e = 0; e < C_i.num_nonzeros(); ++e)
+                  G[kOE1][C_i.index(e)] += Ul * C_i.value(e);
+                K[kOE1] = -Ul * Eu;
+              }
+            if (h2)
+              {
+                G[kOE2][u_col] += El;
+                for (Count e = 0; e < C_i.num_nonzeros(); ++e)
+                  G[kOE2][C_i.index(e)] += Uh * C_i.value(e);
+                K[kOE2] = -Uh * El;
+              }
+            const bool have[kNumFam] = { h1, h2, is_exact || h3, h4, false };
+            for (int f = 0; f < kC2 + 1; ++f)
+              {
+                if (!have[f]) continue;
+                add(f, G[f], K[f]);
+                // Smallest box-max of UB_p wins.  An infinite box-max is
+                // still a VALID estimate (it only risks vacuity), so a
+                // family must be picked even when every candidate is
+                // infinite -- otherwise MIX silently under-counts its own
+                // coverage and reads as un-armed.
+                const Real hi = ub_hi(G[f], K[f]);
+                if (best < 0 || hi < best_hi) { best_hi = hi; best = f; }
+              }
+            if (best >= 0) add(kMix, G[best], K[best]);
+          }
+
+        // Vacuity margin of every family that covers ALL links.
+        std::cout << "[sd-gate-screen] links " << (long long) links
+                  << ", classic-covered " << (long long) classic
+                  << ", compl-only " << (long long) compl_only
+                  << ", exact(D=0) " << (long long) exact
+                  << ", uncovered " << (long long) uncovered
+                  << ", free-dual " << (long long) free_dual << "\n";
+        std::cout << "[sd-gate-screen] infinite corners: max Cx "
+                  << (long long) cix_hi_inf << ", min Cx "
+                  << (long long) cix_lo_inf << ", lam ub "
+                  << (long long) lam_hi_inf << ", lam lb "
+                  << (long long) lam_lo_inf << " (of " << (long long) links
+                  << ")\n";
+        for (int f = 0; f < kNumFam; ++f)
+          {
+            if (armed[f] != links || links == 0)
+              {
+                std::cout << "[sd-gate-screen] " << fam_name[f]
+                          << ": armed " << (long long) armed[f] << "/"
+                          << (long long) links << " -- no corner\n";
+                continue;
+              }
+            SparseVector row;
+            for (const auto& t : acc[f])
+              if (t.second != Real(0.0)) row.add_entry(t.first, t.second);
+            Real lo = Real(0.0), hi = Real(0.0);
+            cix_box_bounds(row, lo, hi);
+            const Real margin = (lo <= -inf) ? -inf : lo + konst[f];
+            std::cout << "[sd-gate-screen] " << fam_name[f]
+                      << ": armed " << (long long) links << "/"
+                      << (long long) links << ", nnz "
+                      << (long long) row.num_nonzeros() << ", margin "
+                      << margin << (margin >= Real(0.0) ? "  VACUOUS"
+                                                        : "  has content")
+                      << "\n";
+          }
+      }
+
       // Fill the four corner arrays ONCE, using exactly the sources the
       // builders use, so the gate decides on the same numbers that would be
       // built from and the builders do not repeat the work (which under OBBT
