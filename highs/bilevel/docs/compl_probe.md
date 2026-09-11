@@ -379,3 +379,125 @@ since 2026-09-06) is what makes the cascade fire at all: `HBS_FBBT_INFMARK=0` on
 the same binary takes mushroom-best_50_50 from 5 nodes/16.4s to a **300s TIMEOUT
 at 47793 nodes**. Project notes predating that fix describe mushroom as timing
 out -- they are stale.
+
+## Where a probe pass's time goes (2026-09-11 pass, `HBS_PROBE_TRACE`)
+
+Every pass measured is 98-100 % forced-LP solves; propagation, changeBound,
+backtrack+flush and decision cascades are together <= 2 % (the pre-2026-07
+53 % non-LP share is gone).  So the only levers left are (a) how many LP
+solves a pass makes and (b) what each one costs.  `-t 120 -j 1`, idle box:
+
+| instance | probe / total | LP solves | it/solve | refuted it/solve | open it/solve | dead tail |
+|---|---|---|---|---|---|---|
+| mushroom-best_50_50 | 13.5 / 15.9 s | 640 | 67 | (0 refuted) | 67 (p99 356, max 1000) | **100 %** (1 decision at eval 2) |
+| nw04-0.100000 | 31.4 s (run times out) | 343 | 108 | 66 | 108 (p99 1000) | **82 %** (4 decisions by eval 46) |
+| nursesched-sprint02 | 11.5 / 92.7 s | 930 | 45 | 40 | 46 (p99 1000) | 51 % |
+| xuLarge1000-1 | 9.9 / 19.8 s | 640 | 64 | 47 | 86 | 0 % |
+| xuLarge800-2 | 5.1 / 11.8 s | 560 | 49 | 29 | 67 | 0 % |
+| interKP-500-100-4-3 | 1.5 / 8.6 s | 759 | 75 | 35 | 97 | 0 % |
+| bmilplib_410_8 | 1.4 / 2.2 s | 617 | 16 | 10 | 18 | 0 % |
+| co-100_0_100 | 100 / 120 s | 51 | 899 | -- | 1000 (every solve caps out) | 1 % |
+
+"Dead tail" = LP wall spent after the pass's last decision.  Three distinct
+pathologies, each with a distinct lever:
+
+1. **Dead tail** (mushroom, nw04, half of nursesched).  The yield-stall
+   counts MISSES and is blind to their cost; 160 misses per side is 2 s on
+   nursesched and 29 s on nw04.  Lever: `HBS_PROBE_TAIL_MIN` /
+   `HBS_PROBE_TAIL_FRAC` -- abort once the effort since the last decision
+   exceeds `max(_MIN, _FRAC x effort spent up to that decision)`, in the
+   futility gate's deterministic effort units.  `_MIN=2 _FRAC=1` fires on
+   exactly the two dead-tail instances of the 7-set and is bit-identical
+   (same solves, same iterations) on the other five:
+
+   | instance | base | tail (2, 1.0) | tail (2, 0.5) |
+   |---|---|---|---|
+   | mushroom-best_50_50 | probe 17.3 s, total 21.2 s, 5 nodes | **probe 2.0 s, total 4.9 s, 5 nodes**, leverage pair kept | probe 2.7 s, 5 nodes |
+   | nw04-0.100000 | 343 solves, 37066 it | 258 solves, 31866 it, same dual bound | 148 solves, 26067 it, same dual bound |
+   | nursesched-sprint02 | 933 fixings, 1096 nodes, 92.7 s Optimal | identical | **844 fixings** (the documented cliff), 94.3 s |
+
+   `_FRAC=0.5` reproduces the nursesched cliff the `_STALL_MAX` sweep found,
+   so 1.0 is the tested setting.  (Loaded-box walls above; the solve/iteration
+   columns are deterministic.)
+
+   Regression sweep, 16 further instances with probe passes (`-t 120 -j 1`,
+   base vs `_MIN=2 _FRAC=1`): the abort fires on ONE of them (eil33-2_0_100:
+   467 -> 445 solves, same 2257 fixings, same 51 nodes, Optimal both) and
+   every other instance has identical solves, iterations and fixings.
+   Across all 23 instances measured it never removed a fixing.
+
+2. **Cap-out grinding** (co-100_0_100: 26k rows, 3.0M nz).  Every forced
+   solve hits the 1000-iteration cap, ~2 s each, returns `kError` -> z=-inf,
+   and the pass burns 100 s of a 120 s run while all 50 of its decisions
+   come from propagation.  Lever: `HBS_PROBE_CAPOUT=k` -- after k consecutive
+   cap-outs with no LP-derived bound anywhere in the pass, switch the LP off
+   and continue propagation-only.  Sound (the LP only supplies bounds).
+   Companion knob `HBS_PROBE_ITERLIMIT` exposes the historical per-solve cap.
+
+   Measured on co-100 at `-t 120`: base pass 100.6 s, 101 evals, 50 fixings,
+   0 tree nodes; `HBS_PROBE_CAPOUT=3` fires at eval 15, the pass then scans
+   all 46512 evals propagation-only in 34 s and finds **17959 fixings**.  The
+   LP was not merely wasting time there -- it was preventing the pass from
+   reaching the pairs propagation alone decides.  (The instance still times
+   out: its node LPs are the residual.  Of the 34 s, 16 s is propagation and
+   14 s is backtracking the per-eval cascades -- the price of
+   `HBS_PROBE_EVALPROP` on a model where every force cascades.)  A first cut
+   also required "no LP bound anywhere in the pass" before disarming, which
+   co-100's 0-iteration no-op sides defeated; consecutive cap-outs alone is
+   the rule.
+
+   **Unresolved: nw04-0.100000 refutes every form tried.**  Its first 8
+   pairs in value order all cap out (0.9 s each -- the cap-outs are NOT cheap
+   there either, so `HBS_PROBE_CAPOUT_SECS` does not separate it from
+   co-100), and its 4 LP refutations come from the pairs immediately after
+   them.  A permanent switch-off loses all 4; the exponential-backoff pause
+   (8, 16, 32, ... evals, reset by a converging retry) still loses all 4
+   because every retry lands on another capping pair and the refuting pairs
+   fall inside the pauses; nursesched, mushroom and the rest of the 7-set
+   are untouched by the thresholded version.  nw04's dual bound is the same
+   with or without those fixings (the `_STALL_MAX` table above already
+   showed that), so the loss is measured-harmless on this instance, but a
+   trigger that skips exactly the informative pairs of one instance is not
+   a default.  A pause keyed on the *pass* budget (only when capping solves
+   have burnt a large share of it) or a retry from the base basis instead
+   of the capped mid-iteration basis are the next things to try.
+
+   Implementation trap: while paused, an eval must still flush the LP if it
+   holds un-flushed state (the last capped eval's force, or a decision).  The
+   first cut cleared the change lists unconditionally, so every retry solved
+   a wrongly restricted LP; `lp_dirty` guards the skip now.
+
+3. **Walk-back solves** (all instances, 16-44 % of LP solves).  For a pair
+   with one member already at its bound in the base optimum, that side's
+   forced LP is a no-op -- it re-derives the base optimum after the sibling
+   side's solve walked away from it -- yet costs 5-77 iterations.  Lever:
+   `HBS_PROBE_BASEWIT=1` -- keep the base optimum as a primal witness; a side
+   it satisfies has `z == base objective` exactly (feasible for the forced LP
+   + the forced LP is a restriction), so the skip is decision- AND
+   z-lossless.  Two subtleties the first cut got wrong: evalSide's
+   propagation includes the complementarity rules, which are NOT implied by
+   the LP relaxation, so (i) the witness must also satisfy every bound the
+   eval's propagation derived (else the LP could still refute the side) and
+   (ii) a solution harvested from a propagated eval is only an upper bound on
+   the new base optimum (`wit_exact` tracks this; non-exact hits report the
+   last provable base bound, since z feeds `improving_lb`).  The unsound
+   first cut took mushroom from 5 to 1257 nodes; the fixed one keeps 5.
+
+   Measured (fixed version): solves -42..-50 %, but LP iterations only
+   -0.7..-13 % -- the skipped solves were the cheap ones, and the remaining
+   solves chain from farther vertices.  Probe wall -8..-17 % on
+   xuLarge800-2 / xuLarge1000-1 / bmilplib_410_8 / interKP; identical
+   decisions everywhere.  It is NOT path-neutral: refuting solves start from
+   different bases, so the harvested dual proofs differ (nursesched: 118
+   proofs -> 31 vs 26 global tightenings) and the tree path moves
+   (nursesched 1096 -> 1326 nodes, 92.7 s -> timeout at 120 s in a single
+   run).  One instance, one seed -- inside the documented noise floor -- but
+   it means the witness needs the 434-instance benchmark before it can be
+   default-on, whereas the tail abort does not perturb anything it does not
+   fire on.
+
+Not levers: iteration caps below 1000 for the "open" solves (refuted solves
+cross as late as 624 iterations on nursesched, 377 on interKP -- a cap that
+saves the p99=1000 open solves loses refutations), and the LP fixed cost per
+solve (rebuild / computeDual / bound-change API) -- at 45-108 iterations per
+solve the pivots dominate.
