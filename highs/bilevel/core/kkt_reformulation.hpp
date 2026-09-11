@@ -1558,6 +1558,56 @@ namespace highs::bilevel
       // Strong-duality valid inequality: the -R root-aggregation template
       // ---------------------------------------------------------------------
 
+      // ---------------------------------------------------------------------
+      // C1.e: lower-level row p carries NO follower variable (D_p == 0), so
+      // ll_presolve committed its multiplier to [0, 0] (ll_presolve.hpp,
+      // apply_dual_side).  BOTH of the row's contributions to lin_sd are then
+      // identically zero:
+      //     base form:  -b_p * lambda_p         == 0
+      //     link:        z_p = lambda_p*(C_p x) == 0
+      // so neither is emitted at all.  What the row still is, of course, is an
+      // ordinary model row constraining x -- C1.e pins the DUAL, it does not
+      // delete the row.
+      //
+      // THIS IS NOT THE FORBIDDEN TERM DROP, and the next reader will assume
+      // it is.  The standing rule the coverage gate enforces -- "an incomplete
+      // sum is not a valid inequality, so the term cannot just be dropped"
+      // (first_uncovered_sd_link, remapSdTemplate) -- is about terms we cannot
+      // ESTIMATE.  Dropping an uncovered z_p there replaces an UNKNOWN
+      // quantity with 0, and the resulting row is no longer implied by the
+      // KKT system, i.e. it can cut off feasible points.  Here the quantity IS
+      // 0, provably and at every point of the model, because the column is
+      // pinned to [0, 0].  Removing it changes lin_sd by exactly 0.  The
+      // distinction is "unknown" versus "known to be zero" -- never "small"
+      // versus "large", which is why no tolerance appears below.
+      //
+      // The bound re-read is the self-certification.  This predicate deletes
+      // model content, so it asks the MODEL whether the pin is really
+      // committed instead of trusting a detection flag: if some future
+      // dual-bound writer ever left the column unpinned, the term comes back
+      // rather than silently vanishing.  (Nothing can today -- every dual-ub
+      // writer in this file is tighten-only guarded and none writes an lb.)
+      //
+      // Keyed on C1.e ALONE, deliberately.  A DEAD row's lambda is pinned to
+      // [0, 0] as well and its link is equally vacuous, but that is a second,
+      // independent reduction with its own flip-set risk; it is not made here
+      // so this change carries exactly one behavioural delta.  Rides the
+      // HBS_LL_EMPTY_D gate for free: with C1.e off nothing is detected, the
+      // predicate is false everywhere and every link and base entry is emitted
+      // exactly as before.
+      // ---------------------------------------------------------------------
+      bool
+      sd_row_contributes_nothing(Index p) const
+      {
+        // Order matters: row_has_empty_d() is the RANGE-GUARDED query, so a
+        // stray out-of-range row index short-circuits here and never reaches
+        // the column read below.
+        if (!ll_presolve_.row_has_empty_d(p)) return false;
+        const Index dual_col = data_.num_primal_vars + p;
+        return ::highs::bilevel::util::hgs_lb(model_, dual_col) == Real(0.0) &&
+               ::highs::bilevel::util::hgs_ub(model_, dual_col) == Real(0.0);
+      }
+
       // Base linear form of the SD row:
       //   d_l^T y - b^T lambda + lb^T lambda_lb - ub^T lambda_ub
       // over the KKT model's columns.
@@ -1573,9 +1623,16 @@ namespace highs::bilevel
         for (Count p = 0; p < data_.dl.num_nonzeros(); ++p)
           push(data_.dl.index(p), data_.dl.value(p));
         for (Count p = 0; p < data_.b.num_nonzeros(); ++p)
-          push(data_.num_primal_vars
-                 + (data_.b.index(p) - data_.ul_num_primal_constraints),
-               -data_.b.value(p));
+          {
+            const Index ll_row =
+              data_.b.index(p) - data_.ul_num_primal_constraints;
+            // C1.e: -b_p*lambda_p is identically 0 on an empty-D row, so the
+            // entry would be pure bookkeeping -- carried through
+            // remapSdTemplate on every presolve round for nothing.  (Why this
+            // is not the forbidden term drop: sd_row_contributes_nothing.)
+            if (sd_row_contributes_nothing(ll_row)) continue;
+            push(data_.num_primal_vars + ll_row, -data_.b.value(p));
+          }
         for (Index p = 0; p < data_.ll_num_var_with_lb; ++p)
           push(data_.num_primal_vars + data_.ll_num_primal_constraints + p,
                ::highs::bilevel::util::hgs_lb(model_, data_.ll_var_with_lb_idxs[p]));
@@ -1632,6 +1689,12 @@ namespace highs::bilevel
           {
             const SparseVector& C_i = C_rows_for_primal_var_idxs_[p];
             if (C_i.num_nonzeros() == 0) continue;
+            // C1.e: z_p = lambda_p*(C_p x) is identically 0 on an empty-D
+            // row, so the link carries no content -- only an expr vector to
+            // remap and a corner box to intersect at every root rebuild.
+            // (Why this is not the forbidden term drop:
+            // sd_row_contributes_nothing.)
+            if (sd_row_contributes_nothing(p)) continue;
             HighsLp::HighsSdLink lk;
             lk.u_col = (HighsInt)(data_.num_primal_vars + p);
             lk.expr_index.assign(C_i.indices().begin(), C_i.indices().end());
@@ -1757,6 +1820,27 @@ namespace highs::bilevel
             // Only links that would actually enter lin_sd can make it vacuous.
             if (p >= (Index) C_rows_for_primal_var_idxs_.size()) break;
             if (C_rows_for_primal_var_idxs_[p].num_nonzeros() == 0) continue;
+            // C1.e: setup_sd_aggregate_root_template no longer emits a link
+            // for this row, so it is not in the sum and cannot make it
+            // vacuous.  This removes rows from the SET being iterated; the
+            // ACCEPTANCE RULE below is untouched and still demands OE1 or
+            // OE2 of every link that remains.
+            //
+            // NOT a pure no-op, and the difference was measured rather than
+            // reasoned about.  Judging an empty-D link on its merits used to
+            // accept it via the trivially finite [0, 0] lambda corners --
+            // but ONLY when the row's C_p x box also had a finite side, since
+            // have1 still wants Cix+ < inf and have2 still wants Cix- > -inf.
+            // An empty-D row whose C_p x is unbounded in BOTH directions was
+            // therefore REJECTED, and rejecting one link discards the whole
+            // block: the gate was demanding an estimate of a term that is
+            // identically zero.  Over the 434 curated instances this changes
+            // exactly ONE verdict -- neos-476283_50_50, where old link 1362
+            // is such a row and the block flips from skipped to installed
+            // (2419 links, all of them classic-covered).  The installed row
+            // is valid: every emitted term carries OE1/OE2 and every omitted
+            // term is 0, so nothing was estimated away.
+            if (sd_row_contributes_nothing(p)) continue;
             // OE1 (aggregated in HighsSdRootAggregate): needs a finite max
             // C_i x AND a finite lambda lower corner.
             //
@@ -1816,6 +1900,14 @@ namespace highs::bilevel
       // plus the EXACT case D_p = 0, where z_p = b_p*lam_p is LINEAR and
       // needs no bound at all (HighsLp.h:188) -- it is always covered, and
       // the current gate can still reject the link that carries it.
+      //
+      // NB the `exact` counter below still censuses D_p = 0 rows that the
+      // template no longer emits at all (C1.e pins their lambda to [0, 0],
+      // see sd_row_contributes_nothing).  That is deliberate: this screen is
+      // a census of RAW STRUCTURE, asking what substrate exists, not a
+      // mirror of what was installed.  Read `exact` as "rows for which the
+      // linear form would apply", and expect it to exceed the difference
+      // between the template's link count and this screen's.
       //
       // McCormick validity needs FINITE corners, not SIGNED ones: none of
       // the four families assumes lambda >= 0.  An equality LL row is
