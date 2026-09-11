@@ -30,6 +30,32 @@
 #include "util/HighsIntegers.h"
 
 namespace {
+// LEVERAGE-PROMOTED BRANCHING knobs (see the promotion block at the end of
+// complementarityRootProbe).  HBS_BRANCH_LEVERAGE_MAX=0 turns the feature off
+// entirely (and with it the per-pair min(zA,zB) harvest).
+size_t complLeverageMax() {
+  static const size_t v = [] {
+    const char* p = std::getenv("HBS_BRANCH_LEVERAGE_MAX");
+    if (!p) return size_t{8};
+    const long x = std::atol(p);
+    return x <= 0 ? size_t{0} : (size_t)x;
+  }();
+  return v;
+}
+double complLeverageFrac() {
+  static const double v = [] {
+    const char* p = std::getenv("HBS_BRANCH_LEVERAGE_FRAC");
+    // 0.3, not 0.1: measured on the full curated sweep (leverage-300).  A pair
+    // that only just clears the gate is not a leverage pair, it is noise, and
+    // branching on it costs a worse tree.  The separation is wide and was
+    // measured per instance -- the harmful lseu-0.900000 pair drops out between
+    // 0.1 and 0.2, while both useful pairs (mushroom-best, neos-2978193-inde)
+    // survive to 0.5 and only drop between 0.5 and 0.8.  Anything in [0.2, 0.5]
+    // keeps every win and sheds the loss; 0.3 is the midpoint.
+    return p ? std::atof(p) : 0.3;
+  }();
+  return v;
+}
 // One-shot snapshot of the HBS_PROBE_* experiment-knob family for the
 // complementarity probe (probePass and its drivers). Latched per process on
 // first use -- the same per-process latching the former per-knob function-local
@@ -1331,6 +1357,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   double* const improving_lb = outputs.improving_lb;
   std::vector<ProbeProof>* const proofs = outputs.proofs;
   std::vector<double>* const pair_z = outputs.pair_z;
+  std::vector<double>* const pair_minz = outputs.pair_minz;
   ProbeShare* const share = outputs.share;
   // Wall-clock stop for the pass (see the header comment): checked at the
   // same granularity as `cancel`, i.e. between forced-LP evaluations.
@@ -1678,6 +1705,15 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       const double zbest = std::max(zA, zB);
       if (zbest > -kHighsInf && zbest < kHighsInf && zbest > (*pair_z)[i])
         (*pair_z)[i] = zbest;
+    }
+    // Two-sided branching value of this pair.  Only meaningful when BOTH
+    // sides produced a finite bound (an aborted / witness-skipped side is
+    // -inf and says nothing); a refuted side (+inf) means the pair is being
+    // DECIDED right below, not branched on, so it is excluded too.
+    if (pair_minz && i < pair_minz->size() && zA > -kHighsInf &&
+        zB > -kHighsInf && zA < kHighsInf && zB < kHighsInf) {
+      const double pairV = std::min(zA, zB);
+      if (pairV > (*pair_minz)[i]) (*pair_minz)[i] = pairV;
     }
     if (rA && rB) {
       proved = true;
@@ -2204,12 +2240,17 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
 
   // Only harvest per-side bounds for pseudocost seeding when the probe-seeded
   // pseudocost branching rule is selected; otherwise the store is never built.
+  const bool leverage_on = complLeverageMax() > 0;
   const bool seed_pseudocost =
       mipsolver.options_mip_->mip_complementarity_branching_rule == 2;
+  compl_leverage_pairs_.clear();
   if (seed_pseudocost) {
     compl_force0_degradation_.assign(num_col, -1.0);
     compl_force0_target_.assign(num_col, 0.0);
   }
+  // Two-sided per-pair branching value for the leverage promotion below.
+  std::vector<double> pair_minz;
+  if (leverage_on) pair_minz.assign(pairs.size(), -kHighsInf);
 
   // All probing happens on a private copy of the global domain; only the
   // recorded decisions are applied back to the global domain at the end.
@@ -2335,6 +2376,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
     ProbePassOutputs sinks;
     sinks.improving_lb = rootlb_on ? &improving_lb : nullptr;
     sinks.proofs = dualproof_on ? &proofs : nullptr;
+    sinks.pair_minz = leverage_on ? &pair_minz : nullptr;
     proved_no_improvement =
         probePass(probedom, use_lp ? complprobelp.get() : nullptr, upper_limit,
                   order, stall_limit, no_cancel, decisions, cfg, sinks);
@@ -2356,6 +2398,52 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
       const double delta = compl_force0_target_[col] - complrootvalue[col];
       if (std::fabs(delta) <= feastol) continue;  // need a nonzero move
       ps.addObservation(col, delta, deg);   // delta<0 down, delta>0 up
+    }
+  }
+
+  // LEVERAGE PROMOTION.  A pair whose TWO-SIDED probe value min(zA, zB)
+  // covers a large slice of the root gap is a high-value branching dichotomy
+  // -- but such a pair is usually SATISFIED by the node LP (its dual sits at 0
+  // there), so HighsSearch's violation filter never offers it as a candidate
+  // and the search grinds through the unit-leverage pairs instead.  Publish
+  // the top few so selectBranchingCandidate can branch on them anyway.
+  //
+  // Why min and not the one-sided degradation: zeroing a dual can look
+  // spectacular on its own (on mushroom-best 4230 of the error pairs report a
+  // 4208 dual-side jump) while the sibling child stays at the root value, so
+  // the branch is worth nothing.  min(zA, zB) is what the dichotomy actually
+  // guarantees.
+  //
+  // The gate is deliberately narrow: at least `complLeverageFrac()` of the
+  // root gap the probe measured against, and at most `complLeverageMax()`
+  // pairs.  PRIORITY only, never a correctness input.
+  // (mechanism + measurements: docs/compl_probe.md)
+  if (leverage_on && upper_limit < kHighsInf && complrootlpobj > -kHighsInf) {
+    const double root_gap = upper_limit - complrootlpobj;
+    if (root_gap > feastol) {
+      const double thresh = complrootlpobj + complLeverageFrac() * root_gap;
+      std::vector<std::pair<double, HighsInt>> cand;
+      for (size_t i = 0; i < pair_minz.size(); ++i)
+        if (pair_minz[i] >= thresh) cand.emplace_back(pair_minz[i], (HighsInt)i);
+      std::sort(cand.begin(), cand.end(),
+                [](const std::pair<double, HighsInt>& a,
+                   const std::pair<double, HighsInt>& b) {
+                  return a.first > b.first;
+                });
+      const size_t keep = std::min<size_t>(cand.size(), complLeverageMax());
+      compl_leverage_pairs_.reserve(keep);
+      for (size_t k = 0; k < keep; ++k)
+        compl_leverage_pairs_.push_back(cand[k].second);
+      if (probeEnv().trace && !compl_leverage_pairs_.empty()) {
+        fprintf(stderr,
+                "[probe-lev] %zu/%zu promoted pair(s), rootlp=%.6g gap=%.6g "
+                "thr=%.6g:",
+                compl_leverage_pairs_.size(), cand.size(), complrootlpobj,
+                root_gap, thresh);
+        for (HighsInt p : compl_leverage_pairs_)
+          fprintf(stderr, " %d(%.6g)", (int)p, pair_minz[p]);
+        fprintf(stderr, "\n");
+      }
     }
   }
 
@@ -2825,6 +2913,12 @@ void HighsMipSolverData::runSetup() {
 
   // Indicate that the first LP has not been solved
   this->getLp().setSolvedFirstLp(false);
+
+  // Leverage-promoted branching pairs are indices into the PREVIOUS epoch's
+  // pair list; a restart re-presolves and remaps.  Drop them here rather than
+  // rely on complementarityRootProbe running again (it may be budget-skipped),
+  // which would otherwise leave the search preferring an unrelated pair.
+  compl_leverage_pairs_.clear();
 
   last_disptime = -kHighsInf;
   disptime = 0;

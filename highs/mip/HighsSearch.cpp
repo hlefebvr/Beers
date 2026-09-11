@@ -1833,6 +1833,74 @@ HighsSearch::NodeResult HighsSearch::branch() {
           }
         }
       }
+      // LEVERAGE-PROMOTED PICK.  The loop above only considers pairs the node
+      // LP VIOLATES.  A complementarity pair is a valid dichotomy either way
+      // (one child pins the primal member at its reference bound, the other
+      // zeroes the dual; together they cover every complementarity-feasible
+      // point), and the highest-value dichotomy on a KKT model is routinely
+      // one the LP satisfies: the dual sits at 0 in the LP, so the pair scores
+      // zero violation, yet fixing its UPPER bound to 0 is what unlocks the
+      // stationarity FBBT cascade that pins thousands of primal members at
+      // once.  complementarityRootProbe measured each pair's TWO-SIDED value
+      // min(zA, zB) and published the winners in compl_leverage_pairs_ (best
+      // first, capped, gated on a large fraction of the root gap).  Branch on
+      // the first one still open here.
+      //
+      // Both children must still strictly tighten the local domain -- the same
+      // guard the violated loop applies -- so this can neither lose a feasible
+      // subtree nor create a no-op dive.  Priority only; never correctness.
+      // (mushroom-best_50_50: 2231 -> 5 nodes.  docs: compl_probe.md)
+      //
+      // CONTRACT: only ever REORDER a branching decision the ordinary loop
+      // already made.  With no violated pair the node is not a branching node
+      // at all -- it falls through to the all-fixed prune below -- and turning
+      // that into a branch would spend nodes re-deriving the same prune.
+      for (HighsInt pi : mipsolver.mipdata_->compl_leverage_pairs_) {
+        if (best_lam == -1) break;
+        if (pi < 0 || pi >= numpairs) continue;
+        const auto pv =
+            mipsolver.mipdata_->complementarityPairValue(pi, sol, &localdom);
+        if (!pv.valid) continue;
+        // Already resolved in this node: nothing left to branch on.
+        if (pv.dual_col < 0 ||
+            localdom.col_upper_[pv.dual_col] <= mipsolver.mipdata_->feastol)
+          continue;
+        if (pv.is_row) {
+          if (pv.row_boundtype == HighsBoundType::kLower
+                  ? pv.row_boundval <= localdom.row_lower_[pv.row]
+                  : pv.row_boundval >= localdom.row_upper_[pv.row])
+            continue;
+        } else {
+          if (pv.col_boundtype == HighsBoundType::kUpper
+                  ? localdom.col_upper_[pv.primal_col] <= pv.col_boundval
+                  : localdom.col_lower_[pv.primal_col] >= pv.col_boundval)
+            continue;
+        }
+        best_lam = pv.dual_col;
+        best_is_row = pv.is_row;
+        best_dual_point = pv.dual;
+        if (pv.is_row) {
+          best_row = pv.row;
+          best_row_boundval = pv.row_boundval;
+          best_row_boundtype = pv.row_boundtype;
+          best_row_point = pv.row_activity;
+        } else {
+          best_s = pv.primal_col;
+          best_primal_point = pv.col_value;
+          best_col_boundval = pv.col_boundval;
+          best_col_boundtype = pv.col_boundtype;
+        }
+        break;
+      }
+      // DIAGNOSTIC ONLY (HBS_BRANCH_TRACE): one line per complementarity
+      // branching decision -- which dual column was picked and at what depth.
+      {
+        static const bool btrace = std::getenv("HBS_BRANCH_TRACE") != nullptr;
+        if (btrace)
+          fprintf(stderr, "[btrace] depth=%d lam=%d s=%d row=%d score=%g\n",
+                  (int)localdom.getBranchDepth(), (int)best_lam, (int)best_s,
+                  best_is_row ? (int)best_row : -1, best_score);
+      }
       if (best_is_row) {
         currnode.branchingdecision.column = best_row;
         currnode.branchingdecision.boundtype = best_row_boundtype;
