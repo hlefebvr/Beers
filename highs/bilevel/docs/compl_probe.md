@@ -430,9 +430,12 @@ pathologies, each with a distinct lever:
    solve hits the 1000-iteration cap, ~2 s each, returns `kError` -> z=-inf,
    and the pass burns 100 s of a 120 s run while all 50 of its decisions
    come from propagation.  Lever: `HBS_PROBE_CAPOUT=k` -- after k consecutive
-   cap-outs with no LP-derived bound anywhere in the pass, switch the LP off
-   and continue propagation-only.  Sound (the LP only supplies bounds).
-   Companion knob `HBS_PROBE_ITERLIMIT` exposes the historical per-solve cap.
+   cap-outs that together burnt at least `HBS_PROBE_CAPOUT_SECS` (default 2)
+   effort-seconds, PAUSE the LP for 8 evals (propagation-only); a retry that
+   caps again doubles the pause, a converging retry resets it.  Sound (the LP
+   only supplies bounds).  Companion knob `HBS_PROBE_ITERLIMIT` sets the
+   per-solve cap of every probe LP (serial, parallel workers, background
+   copy; default 1000, <= 0 = default).
 
    Measured on co-100 at `-t 120`: base pass 100.6 s, 101 evals, 50 fixings,
    0 tree nodes; `HBS_PROBE_CAPOUT=3` fires at eval 15, the pass then scans
@@ -443,8 +446,8 @@ pathologies, each with a distinct lever:
    14 s is backtracking the per-eval cascades -- the price of
    `HBS_PROBE_EVALPROP` on a model where every force cascades.)  A first cut
    also required "no LP bound anywhere in the pass" before disarming, which
-   co-100's 0-iteration no-op sides defeated; consecutive cap-outs alone is
-   the rule.
+   co-100's 0-iteration no-op sides defeated; consecutive cap-outs plus the
+   `_SECS` effort floor is the rule.
 
    **Unresolved: nw04-0.100000 refutes every form tried.**  Its first 8
    pairs in value order all cap out (0.9 s each -- the cap-outs are NOT cheap
@@ -465,7 +468,18 @@ pathologies, each with a distinct lever:
    Implementation trap: while paused, an eval must still flush the LP if it
    holds un-flushed state (the last capped eval's force, or a decision).  The
    first cut cleared the change lists unconditionally, so every retry solved
-   a wrongly restricted LP; `lp_dirty` guards the skip now.
+   a wrongly restricted LP; `lp_dirty` guards the skip now, and an
+   adapt-aborted side (no flush of its own) leaves dirty lists in place for
+   the next flush rather than dropping them.
+
+   Review pass (2026-09-11, `/code-review high`): besides the two traps
+   above it found that `kOptimal` from `resolveLp` can describe a REPAIRED
+   point (clamped/rounded `col_value`, raw `objective`), so a witness is
+   harvested only when the raw solve's own infeasibility measures are within
+   tolerance; that a non-exact witness with `base_lb = -inf` must not seed a
+   zero-degradation pseudocost; that `HBS_PROBE_ITERLIMIT` has to reach the
+   background LP copy too; and that the row loop's tail window must be its
+   own (datum = effort at its entry), not the column loop's total.
 
 3. **Walk-back solves** (all instances, 16-44 % of LP solves).  For a pair
    with one member already at its bound in the base optimum, that side's

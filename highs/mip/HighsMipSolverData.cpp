@@ -75,7 +75,9 @@ struct ProbeEnvConfig {
   bool zorder;         // HBS_PROBE_ZORDER: z-history re-sweep order (dflt on)
   bool rootlb;         // HBS_PROBE_ROOTLB: improving-lb by-product (dflt on)
   bool dualproof;      // HBS_PROBE_DUALPROOF: dual-proof by-product (dflt on)
-  // EXPERIMENTS (2026-09-11), both default OFF:
+  // EXPERIMENTS (2026-09-11).  The three levers (basewit, tail_min, capout)
+  // are default OFF; tail_frac / capout_secs / iter_limit are their
+  // parameters and carry their tested defaults.
   // HBS_PROBE_BASEWIT=1: skip the forced LP of a side the current base
   // optimum already satisfies (lossless: z == base objective exactly).
   bool basewit;
@@ -85,14 +87,18 @@ struct ProbeEnvConfig {
   double tail_min;
   double tail_frac;
   // HBS_PROBE_CAPOUT=k (0 = off): after k CONSECUTIVE forced solves that hit
-  // the per-solve iteration cap, stop solving LPs (propagation-only for the
-  // rest of the pass).
+  // the per-solve iteration cap, PAUSE the LP (propagation-only evals) for 8
+  // evals; a retry that caps again doubles the pause, a converging retry
+  // resets it.
   int capout;
-  // HBS_PROBE_CAPOUT_SECS: the consecutive cap-outs must also have burnt at
-  // least this much effort (effort-secs) before the pause arms -- nw04's
-  // cap-outs cost 0.09 s each and sit between its refuting solves, co-100's
-  // cost 2 s each.
+  // HBS_PROBE_CAPOUT_SECS (default 2): the consecutive cap-outs must also
+  // have burnt at least this much effort (effort-secs) before the pause
+  // arms.  (Does not separate nw04 from co-100 -- see docs/compl_probe.md.)
   double capout_secs;
+  // HBS_PROBE_ITERLIMIT (default 1000; <= 0 or unparsable = default): the
+  // per-solve simplex iteration cap of EVERY probe LP (serial, parallel
+  // workers, background copy).
+  int iter_limit;
 };
 const ProbeEnvConfig& probeEnv() {
   static const ProbeEnvConfig cfg = [] {
@@ -108,12 +114,13 @@ const ProbeEnvConfig& probeEnv() {
       const char* p = std::getenv(name);
       return p ? std::atoi(p) : dflt;
     };
+    auto dblKnob = [](const char* name, double dflt) {
+      const char* p = std::getenv(name);
+      return p ? std::atof(p) : dflt;
+    };
     c.trace = flagSet("HBS_PROBE_TRACE");
     c.perturb = flagDefaultOn("HBS_PROBE_PERTURB");
-    {
-      const char* p = std::getenv("HBS_PROBE_FUTILITY");
-      c.futility_secs = p ? std::atof(p) : 30.0;
-    }
+    c.futility_secs = dblKnob("HBS_PROBE_FUTILITY", 30.0);
     c.eval_prop_mode = intKnob("HBS_PROBE_EVALPROP", 2);
     c.dec_prop = intKnob("HBS_PROBE_DECPROP", 8);
     c.adapt = flagDefaultOn("HBS_PROBE_ADAPT");
@@ -122,17 +129,12 @@ const ProbeEnvConfig& probeEnv() {
     c.rootlb = flagDefaultOn("HBS_PROBE_ROOTLB");
     c.dualproof = flagDefaultOn("HBS_PROBE_DUALPROOF");
     c.basewit = intKnob("HBS_PROBE_BASEWIT", 0) != 0;
-    {
-      const char* p = std::getenv("HBS_PROBE_TAIL_MIN");
-      c.tail_min = p ? std::atof(p) : 0.0;
-      const char* q = std::getenv("HBS_PROBE_TAIL_FRAC");
-      c.tail_frac = q ? std::atof(q) : 1.0;
-    }
+    c.tail_min = dblKnob("HBS_PROBE_TAIL_MIN", 0.0);
+    c.tail_frac = dblKnob("HBS_PROBE_TAIL_FRAC", 1.0);
     c.capout = intKnob("HBS_PROBE_CAPOUT", 0);
-    {
-      const char* p = std::getenv("HBS_PROBE_CAPOUT_SECS");
-      c.capout_secs = p ? std::atof(p) : 2.0;
-    }
+    c.capout_secs = dblKnob("HBS_PROBE_CAPOUT_SECS", 2.0);
+    c.iter_limit = intKnob("HBS_PROBE_ITERLIMIT", 1000);
+    if (c.iter_limit <= 0) c.iter_limit = 1000;
     return c;
   }();
   return cfg;
@@ -1202,13 +1204,12 @@ void HighsMipSolverData::complementarityProbeSeedLp(
   complprobelp->setProfiling(mipsolver.profiling_);
   // Per-solve simplex iteration cap of the probe LP (a limited-out solve
   // returns no bound: kError -> z=-inf, no decision).  HBS_PROBE_ITERLIMIT
-  // overrides the historical 1000 (experiment 2026-09-11: forced solves that
-  // hit the cap are pure cost, refuting solves cross far earlier).
-  static const HighsInt probe_iter_limit = [] {
-    const char* p = std::getenv("HBS_PROBE_ITERLIMIT");
-    return p ? (HighsInt)std::max(1, std::atoi(p)) : (HighsInt)1000;
-  }();
-  complprobelp->setIterationLimit(probe_iter_limit);
+  // overrides the historical 1000; the background copy applies the same
+  // value (startBackgroundProbe).
+  complprobelp->setIterationLimit(probeEnv().iter_limit);
+  if (probeEnv().trace && probeEnv().iter_limit != 1000)
+    fprintf(stderr, "[probe] per-solve iteration limit %d\n",
+            probeEnv().iter_limit);
   // A probe re-solve that limits out must return "no valid bound" (kError ->
   // z=-inf, no decision), NOT enter run()'s IPM / from-scratch-presolve
   // recovery: that recovery costs orders of magnitude more than the probe LP
@@ -1514,34 +1515,53 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
                        ? lp->getObjective()
                        : -kHighsInf;
   bool last_eval_extra_changes = false;  // propagation tightened beyond the force
-  size_t wit_prop_rejects = 0;
+  bool last_ran_lp = false;              // the last evalSide actually solved the LP
+  bool last_lp_genuine = false;          // see lpGenuineOptimal
+  size_t wit_prop_rejects = 0, wit_harvest_rejects = 0;
+  // A harvestable solve: resolveLp can promote a non-primal-feasible solve
+  // to kOptimal after REPAIRING col_value (clamp/round) while `objective`
+  // still describes the raw point, so kOptimal alone does not certify that
+  // the stored vectors are a feasible point of objective wit_obj.  Require
+  // the raw solve's own infeasibility measures to be within tolerance.
+  // Must be read RIGHT AFTER the solve: the flushDomain that follows every
+  // eval invalidates HighsInfo (measures read back as +inf).
+  auto lpGenuineOptimal = [&](HighsLpRelaxation::Status st) -> bool {
+    if (st != HighsLpRelaxation::Status::kOptimal) return false;
+    const HighsInfo& info = lp->getLpSolver().getInfo();
+    return info.valid && info.max_primal_infeasibility <= feastol &&
+           info.max_dual_infeasibility <= feastol;
+  };
+  const bool warm_genuine = use_lp && lpGenuineOptimal(warm_status);
   size_t wit_version = SIZE_MAX;  // dom change-stack size last verified against
   size_t wit_hits = 0, wit_verifies = 0, wit_drops = 0;
   HighsLpRelaxation::Status last_lp_status = HighsLpRelaxation::Status::kNotSet;
-  size_t last_lp_tag = 0;  // increments per actual LP solve in evalSide
-  auto harvestWitnessFrom = [&](HighsLpRelaxation::Status st,
-                                const std::vector<double>& col,
-                                const std::vector<double>& row, double o,
-                                bool exact) {
+  // `genuine`: lpGenuineOptimal() evaluated when the vectors were taken.
+  // `v0`: the base change-stack size the solve was flushed against (before
+  // the decision that made this point the new base optimum) -- verifyWitness
+  // checks only the entries appended since.  Vectors are swapped in (the
+  // caller's copy is dead afterwards).
+  auto harvestWitnessFrom = [&](bool genuine, std::vector<double>& col,
+                                std::vector<double>& row, double o, bool exact,
+                                size_t v0) {
     if (!basewit_on) return;
-    if (st != HighsLpRelaxation::Status::kOptimal || !(o < cutoff) ||
-        (HighsInt)col.size() < num_col) {
+    if (!genuine || !(o < cutoff) || (HighsInt)col.size() < num_col) {
+      ++wit_harvest_rejects;
       wit_valid = false;
       return;
     }
-    wit_col = col;
-    wit_row = row;
+    std::swap(wit_col, col);
+    std::swap(wit_row, row);
     wit_obj = o;
     wit_valid = true;
     wit_exact = exact;
     if (exact) base_lb = std::max(base_lb, o);
-    wit_version = SIZE_MAX;  // force a verify at the next loop top
+    wit_version = v0;
   };
-  auto harvestWitnessFromLp = [&](HighsLpRelaxation::Status st, bool exact) {
+  auto harvestWitnessFromLp = [&](bool genuine, bool exact, size_t v0) {
     if (!basewit_on) return;
     const auto& sol = lp->getSolution();
-    harvestWitnessFrom(st, sol.col_value, sol.row_value, lp->getObjective(),
-                       exact);
+    std::vector<double> col = sol.col_value, row = sol.row_value;
+    harvestWitnessFrom(genuine, col, row, lp->getObjective(), exact, v0);
   };
   // Witness feasibility for THIS eval: every change-stack entry from `stack0`
   // on (the force and its propagation) must hold at the witness.
@@ -1564,30 +1584,42 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     }
     return true;
   };
-  // Called with `dom` at its base state (no force applied).
+  // Called with `dom` at its base state (no force applied).  Every base
+  // tightening since the witness was taken is a change-stack entry at index
+  // >= wit_version (decisions and their cascades go through changeBound,
+  // and the pass never backtracks a decision), so checking those entries is
+  // exact and O(#changes) rather than O(n+m).
   auto verifyWitness = [&]() {
     if (!wit_valid) return;
-    const size_t v = dom.getDomainChangeStack().size();
+    const auto& stk = dom.getDomainChangeStack();
+    const size_t v = stk.size();
     if (v == wit_version) return;
     ++wit_verifies;
     bool ok = true;
-    for (HighsInt c = 0; ok && c < num_col; ++c) {
-      const double tol = feastol * std::max(1.0, std::fabs(wit_col[c]));
-      ok = wit_col[c] >= dom.col_lower_[c] - tol &&
-           wit_col[c] <= dom.col_upper_[c] + tol;
-    }
-    const HighsInt nrow =
-        std::min((HighsInt)dom.row_lower_.size(), (HighsInt)wit_row.size());
-    for (HighsInt r = 0; ok && r < nrow; ++r) {
-      const double tol = feastol * std::max(1.0, std::fabs(wit_row[r]));
-      ok = wit_row[r] >= dom.row_lower_[r] - tol &&
-           wit_row[r] <= dom.row_upper_[r] + tol;
+    if (wit_version > v) {
+      // Cannot happen within a pass (the base stack only grows); fail safe.
+      ok = false;
+    } else {
+      for (size_t k = wit_version; ok && k < v; ++k) {
+        const HighsDomainChange& c = stk[k];
+        const std::vector<double>& vec = c.isRow ? wit_row : wit_col;
+        if (c.column < 0 || c.column >= (HighsInt)vec.size()) {
+          ok = false;
+          break;
+        }
+        const double val = vec[c.column];
+        const double tol = feastol * std::max(1.0, std::fabs(val));
+        ok = c.boundtype == HighsBoundType::kUpper ? val <= c.boundval + tol
+                                                   : val >= c.boundval - tol;
+      }
     }
     if (!ok) ++wit_drops;
     wit_valid = ok;
     wit_version = v;
   };
-  if (basewit_on) harvestWitnessFromLp(warm_status, /*exact=*/true);
+  if (basewit_on)
+    harvestWitnessFromLp(warm_genuine, /*exact=*/true,
+                         dom.getDomainChangeStack().size());
   // --- Effort-aware dead-tail abort (HBS_PROBE_TAIL_MIN / _FRAC, experiment
   // 2026-09-11).  The yield-stall counts MISSES and is blind to what a miss
   // costs: on nw04-0.100000 the 4 fixings land in the first ~20 evals and
@@ -1600,6 +1632,10 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   const bool tail_on = tail_min > 0.0 && use_lp;
   bool tail_seen = false;
   double tail_last_dec = 0.0;
+  // Per-loop datum: the allowance is _FRAC x the effort THIS loop spent up
+  // to its last decision (the row loop starts a fresh window at its entry
+  // rather than inheriting the column loop's total, dead tail included).
+  double tail_loop_start = 0.0;
   // --- Cap-out fallback (HBS_PROBE_CAPOUT, experiment 2026-09-11).  On
   // co-100_0_100 (26k rows, 3.0M nz) EVERY forced solve ground to the
   // 1000-iteration cap: 51 solves, ~2 s each, 100 s of a 120 s run, z=-inf
@@ -1615,7 +1651,9 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // the LP is PAUSED instead -- k consecutive cap-outs skip the LP for the
   // next `capout_pause` evals, a capping retry doubles the pause, a
   // converging solve resets it.  co-100 keeps ~all of the gain (retries are
-  // exponentially sparse), nw04 gets its LP back within a few evals.
+  // exponentially sparse).  nw04 still loses its 4 fixings under every
+  // variant tried (its refuting pairs sit right behind the capping ones and
+  // every retry lands on another capping pair); see the doc.
   const int capout_k = probeEnv().capout;
   int capout_run = 0;
   bool lp_off = false;
@@ -1674,10 +1712,14 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       // branch's by-products.
       ++wit_hits;
       z = wit_exact ? wit_obj : base_lb;
-      dbg_minobj = std::min(dbg_minobj, z);
-      dbg_maxobj = std::max(dbg_maxobj, z);
-      if (seed_pseudocost && !force.isRow && force.column >= 0 &&
-          force.column < num_col) {
+      if (z > -kHighsInf) {
+        dbg_minobj = std::min(dbg_minobj, z);
+        dbg_maxobj = std::max(dbg_maxobj, z);
+      }
+      // Seed only with a finite bound, as the LP branch does (dfeas && o <
+      // inf): a -inf base_lb must not become a zero-degradation observation.
+      if (z > -kHighsInf && seed_pseudocost && !force.isRow &&
+          force.column >= 0 && force.column < num_col) {
         compl_force0_degradation_[force.column] =
             std::max(0.0, z - complrootlpobj);
         compl_force0_target_[force.column] = force.boundval;
@@ -1695,7 +1737,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
                : dbg_base_col[force.column] >= force.boundval - feastol);
       HighsLpRelaxation::Status st = lp->resolveLp(&dom);
       last_lp_status = st;
-      ++last_lp_tag;
+      last_lp_genuine = lpGenuineOptimal(st);
       lp_dirty = true;  // the force is in the LP until the next flush
       if (capout_k > 0) {
         const bool capped =
@@ -1796,24 +1838,26 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     {
       const double tb0 = trace_time ? mipsolver.timer_.read() : 0.0;
       dom.backtrack();
-      // With the LP switched off (cap-out fallback) nothing reads the LP
-      // again in this pass, so skip the per-eval changeColsBounds round trip
-      // (measured 48 % of a propagation-only pass on co-100) and just drop
-      // the change lists.
-      // A paused eval may skip the flush ONLY if the LP is clean (already at
-      // the base bounds): the first cut cleared the lists unconditionally,
-      // leaving the last capped eval's force inside the LP -- every retry
-      // then solved a wrongly restricted LP (nw04: all retries "capped").
+      // While the LP is paused (cap-out fallback) its next solve is many
+      // evals away, so the per-eval changeColsBounds round trip (measured
+      // 48 % of a propagation-only pass on co-100) can be skipped -- but ONLY
+      // when the LP is clean, i.e. holds exactly the base bounds.  With
+      // un-flushed state (the last solved eval's force, a decision, a peer
+      // drain) the lists are either flushed now or kept for the next flush,
+      // never dropped: the first cut cleared them unconditionally, so every
+      // retry solved a wrongly restricted LP, and an adapt-aborted side
+      // (lp_allowed == false) could drop a decision's bound for good.
       const bool lp_paused = lp_off && dbg_scanned < capout_resume_at;
       if (use_lp && lp_allowed && (!lp_paused || lp_dirty)) {
         lp->flushDomain(dom);
         lp_dirty = false;
-      } else if (use_lp && lp_paused) {
+      } else if (use_lp && lp_paused && !lp_dirty) {
         dom.clearChangedCols();
         dom.clearChangedRows();
       }
       if (trace_time) dbg_t_back += mipsolver.timer_.read() - tb0;
     }
+    last_ran_lp = ran_lp;
     return z;
   };
   // Apply a decided side globally (record it + cascade its propagation). Sets
@@ -1974,21 +2018,57 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   auto tailAbort = [&]() -> bool {
     if (!tail_on || !tail_seen) return false;
     const double e = futilityElapsed();
-    const double allow = std::max(tail_min, tail_frac * tail_last_dec);
+    const double allow =
+        std::max(tail_min, tail_frac * (tail_last_dec - tail_loop_start));
     if (e - tail_last_dec < allow) return false;
     if (probeEnv().trace)
       fprintf(stderr,
               "[probe-tail] abort: %.2f effort-secs since the last decision "
-              "(at %.2f), allowance %.2f, %zu evals, %zu decisions\n",
-              e - tail_last_dec, tail_last_dec, allow, dbg_scanned, out.size());
+              "(at %.2f, loop start %.2f), allowance %.2f, %zu evals, "
+              "%zu decisions\n",
+              e - tail_last_dec, tail_last_dec, tail_loop_start, allow,
+              dbg_scanned, out.size());
     return true;
   };
-  // Stash of side A's optimal solution for the witness refresh (side B's is
-  // still the LP's current solution when the pair is decided).
+  // Witness bookkeeping shared by the column and row loops.  Side A's
+  // optimal solution is stashed only when side B will actually solve the LP
+  // (otherwise the LP still holds A's solution when the pair is decided).
   std::vector<double> stashA_col, stashA_row;
   double stashA_obj = -kHighsInf;
-  HighsLpRelaxation::Status stashA_st = HighsLpRelaxation::Status::kNotSet;
-  bool stashA_exact = false, lastB_exact = false;
+  bool stashA_genuine = false;
+  bool ranA = false, ranB = false, exactA = false, exactB = false;
+  auto afterSideA = [&](double zA, bool doB) {
+    ranA = last_ran_lp;
+    exactA = !last_eval_extra_changes;
+    stashA_genuine = false;
+    if (!basewit_on || !ranA || !(zA < cutoff) || !doB) return;
+    stashA_genuine = last_lp_genuine;
+    if (!stashA_genuine) return;
+    stashA_obj = lp->getObjective();
+    stashA_col = lp->getSolution().col_value;
+    stashA_row = lp->getSolution().row_value;
+  };
+  auto afterSideB = [&]() {
+    ranB = last_ran_lp;
+    exactB = !last_eval_extra_changes;
+  };
+  // After the pair's decision was applied: dom ∩ decided-side is the new
+  // base, and the decided side's own optimal solution is its optimum.  `v0`
+  // is the change-stack size before the decision.  A witnessed (skipped)
+  // decided side leaves the existing witness in place -- it satisfies the
+  // decision already and verifyWitness re-checks the cascade.
+  auto harvestPairDecision = [&](bool rA, bool rB, size_t v0) {
+    if (!basewit_on) return;
+    if (rA) {
+      if (ranB) harvestWitnessFromLp(last_lp_genuine, exactB, v0);
+    } else if (rB && ranA) {
+      if (ranB)
+        harvestWitnessFrom(stashA_genuine, stashA_col, stashA_row, stashA_obj,
+                           exactA, v0);
+      else
+        harvestWitnessFromLp(last_lp_genuine, exactA, v0);
+    }
+  };
   for (size_t ii = 0; ii < order.size() && !proved; ++ii) {
     if (cancel.load(std::memory_order_relaxed) || pastDeadline()) break;
     drainShare();
@@ -2023,24 +2103,11 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     // opposite is decided.
     const bool doA = !adapt || !abortA_c;   // LP-probe A unless that side aborted
     const bool doB = !adapt || !abortB_c;
-    const size_t tag0 = last_lp_tag;
     const double zA = evalSide({0.0, lam, HighsBoundType::kUpper}, doA);
-    const size_t tagA = last_lp_tag;
-    if (basewit_on && tagA != tag0 && zA < cutoff) {
-      // A ran the LP and was not refuted: keep its solution in case A is the
-      // side decided below (B's solve overwrites the LP's solution).
-      stashA_st = last_lp_status;
-      stashA_obj = lp->getObjective();
-      stashA_col = lp->getSolution().col_value;
-      stashA_row = lp->getSolution().row_value;
-      stashA_exact = !last_eval_extra_changes;
-    } else {
-      stashA_st = HighsLpRelaxation::Status::kNotSet;
-    }
+    afterSideA(zA, doB);
     if (cancel.load(std::memory_order_relaxed) || pastDeadline()) break;
     const double zB = evalSide(s_pin, doB);
-    const size_t tagB = last_lp_tag;
-    lastB_exact = !last_eval_extra_changes;
+    afterSideB();
     const bool rA = zA >= cutoff, rB = zB >= cutoff;
     // Every improving solution takes one side of this pair, so its
     // objective is >= min(zA, zB); the pass-wide max over pairs is a valid
@@ -2070,19 +2137,12 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       proved = true;
       break;
     }
-    if (rA) {
+    const size_t v0 = dom.getDomainChangeStack().size();
+    if (rA)
       applyDecision(s_pin);
-      // dom ∩ s_pin is the new base; B's optimum (the LP's current solution
-      // when B actually ran) is its optimal solution.  A witnessed B leaves
-      // the existing witness in place (it satisfies s_pin already).
-      if (basewit_on && tagB != tagA)
-        harvestWitnessFromLp(last_lp_status, lastB_exact);
-    } else if (rB) {
+    else if (rB)
       applyDecision({0.0, lam, HighsBoundType::kUpper});
-      if (basewit_on && tagA != tag0)
-        harvestWitnessFrom(stashA_st, stashA_col, stashA_row, stashA_obj,
-                           stashA_exact);
-    }
+    if (rA || rB) harvestPairDecision(rA, rB, v0);
     if (proved) break;
     if (adapt) {
       // Witness-skips count as misses: a hit means the LP would have returned
@@ -2107,10 +2167,15 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       (force_row_pins || num_nodes == num_nodes_before_run || (mode & 16));
   size_t missA_r = 0, missB_r = 0;      // row-loop per-side consecutive misses
   bool abortA_r = false, abortB_r = false;
-  // The row loop gets its own tail allowance (a column-loop tail abort must
-  // not pre-empt row pins, which are the only refutation source on some
-  // instances).
-  if (tail_on && tail_seen) tail_last_dec = std::max(tail_last_dec, futilityElapsed());
+  // The row loop gets its own tail window (a column-loop tail abort must not
+  // pre-empt row pins, which are the only refutation source on some
+  // instances): its datum is the effort at its entry, so its allowance is
+  // _FRAC x the effort IT spent up to its last decision, floored at _MIN --
+  // not the column loop's total including the dead tail just cut.
+  if (tail_on) {
+    tail_loop_start = futilityElapsed();
+    tail_last_dec = std::max(tail_last_dec, tail_loop_start);
+  }
   for (size_t i = 0; i < row_pairs.size() && allow_row_pins && !proved; ++i) {
     if (cancel.load(std::memory_order_relaxed) || pastDeadline()) break;
     drainShare();
@@ -2138,22 +2203,11 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     // (opposite lambda=0); closure/decision logic mirrors the column pairs.
     const bool doA = !adapt || !abortA_r;
     const bool doB = !adapt || !abortB_r;
-    const size_t tag0 = last_lp_tag;
     const double zA = evalSide({0.0, lam, HighsBoundType::kUpper}, doA);
-    const size_t tagA = last_lp_tag;
-    if (basewit_on && tagA != tag0 && zA < cutoff) {
-      stashA_st = last_lp_status;
-      stashA_obj = lp->getObjective();
-      stashA_col = lp->getSolution().col_value;
-      stashA_row = lp->getSolution().row_value;
-      stashA_exact = !last_eval_extra_changes;
-    } else {
-      stashA_st = HighsLpRelaxation::Status::kNotSet;
-    }
+    afterSideA(zA, doB);
     if (cancel.load(std::memory_order_relaxed) || pastDeadline()) break;
     const double zB = evalSide(pin, doB);
-    const size_t tagB = last_lp_tag;
-    lastB_exact = !last_eval_extra_changes;
+    afterSideB();
     const bool rA = zA >= cutoff, rB = zB >= cutoff;
     // Same improving-bound harvest as the column loop: residual-0 OR
     // lambda=0 covers every solution of a row pair.
@@ -2165,16 +2219,12 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       proved = true;
       break;
     }
-    if (rA) {
+    const size_t v0 = dom.getDomainChangeStack().size();
+    if (rA)
       applyDecision(pin);
-      if (basewit_on && tagB != tagA)
-        harvestWitnessFromLp(last_lp_status, lastB_exact);
-    } else if (rB) {
+    else if (rB)
       applyDecision({0.0, lam, HighsBoundType::kUpper});
-      if (basewit_on && tagA != tag0)
-        harvestWitnessFrom(stashA_st, stashA_col, stashA_row, stashA_obj,
-                           stashA_exact);
-    }
+    if (rA || rB) harvestPairDecision(rA, rB, v0);
     if (proved) break;
     if (adapt) {
       updateSide(rA, doA, missA_r, abortA_r);
@@ -2194,9 +2244,10 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   if (probeEnv().trace && basewit_on)
     fprintf(stderr,
             "[probe-wit] base-witness hits=%zu (LP solves skipped) "
-            "verifies=%zu drops=%zu prop-rejects=%zu valid-at-end=%d exact=%d\n",
-            wit_hits, wit_verifies, wit_drops, wit_prop_rejects, (int)wit_valid,
-            (int)wit_exact);
+            "verifies=%zu drops=%zu prop-rejects=%zu harvest-rejects=%zu "
+            "valid-at-end=%d exact=%d\n",
+            wit_hits, wit_verifies, wit_drops, wit_prop_rejects,
+            wit_harvest_rejects, (int)wit_valid, (int)wit_exact);
   if (trace_time) {
     const double pass_dt = mipsolver.timer_.read() - dbg_pass_t0;
     const double rest =
@@ -2468,7 +2519,7 @@ void HighsMipSolverData::startBackgroundProbe(HighsLpRelaxation& rootlp) {
   // mutated from the side thread. Kept alive via the shared_ptr capture.
   auto prof = std::make_shared<HighsProfiling>();
   lp->getLpSolver().initializeSingleThreadedProfiling(prof.get());
-  lp->setIterationLimit(1000);
+  lp->setIterationLimit(probeEnv().iter_limit);
   // Same probe-LP tuning as complementarityProbeSeedLp: perturbation stays
   // ON (load-bearing bailout trigger -- see the comment there);
   // HBS_PROBE_PERTURB=0 disables for experiments.
