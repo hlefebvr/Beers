@@ -37,6 +37,7 @@ synth_dualfix                  0.0
 synth_objconst                 7.0
 synth_deadrow                  0.0
 synth_elastic                  4.0
+synth_emptyd                  -2.0
 
 # Gated-network interdiction (BOBILib network-interdiction/inter-fire), vendored
 # so the HBS_SD_EXACT regression net runs without an external checkout. Optima

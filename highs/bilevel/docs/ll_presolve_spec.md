@@ -141,6 +141,75 @@ Certificate note: this chain is regime-1-sound because every input fact
 (release, dead row) was follower-only certified; the stationarity system is
 follower data by construction.
 
+### C1.e Empty-D rows (`HBS_LL_EMPTY_D`, 2026-09-11)
+
+NAMING NOTE: the source calls the dominated-bounds rule **C1.d** (it postdates
+this section's "C1.d Records & stats" heading, which was never renamed), so
+the empty-D rule is **C1.e** everywhere in code, report and
+`solver_options.md`.
+
+A lower-level row `p` whose follower block is empty — `D_p == 0`, i.e. the row
+reads `C_p x <=/= b_p` and constrains the leader only — has a provably
+removable multiplier. Detection is **purely structural** (`view.D[r].empty()`
+in `build_ll_structure`): no FBBT, no tolerance, no fixpoint, no LP. The
+commit is `λ_p := [0, 0]` in `apply_dual_side`, alongside the dead rows.
+
+Certificate (three independent facts):
+
+1. `λ_p` occurs in **no** stationarity row: its coefficient in column `j` is
+   `-D_pj`, which is 0 for every `j` (`ll_stationarity_constraints` scatters
+   exactly `data.D`). Pinning it therefore cannot make stationarity
+   unsatisfiable.
+2. Its contribution to the strong-duality row is identically zero: the base
+   form carries `-b_p*λ_p` and the SD link carries `z_p = λ_p*(C_p x)`,
+   together `λ_p*(C_p x - b_p) = -λ_p*s_p`, which complementarity forces to 0
+   for an inequality row and which vanishes identically for an equality row
+   (`s_p == 0` there).
+3. In the follower's dual objective the term is `λ_p*(b_p - C_p x) =
+   λ_p*s_p >= 0` for an inequality (primal feasibility of the row gives
+   `s_p >= 0`, the sign constraint gives `λ_p >= 0`), and identically 0 for an
+   equality. Zeroing it therefore weakly **improves** the minimised dual
+   objective while preserving dual feasibility.
+
+Follower optimality is certified by the EXISTENCE of a valid multiplier
+vector, so from any KKT multiplier vector we reach another one with `λ_p = 0`
+and the SAME `(x, y)`: no bilevel-feasible point is discarded.
+
+Two things the rule must get right:
+
+- **BOTH bounds**, not just the ub. An LL equality row's dual column is FREE
+  (`ll_dual_variables_for_primal_constraints`), so a ub-only commit would
+  leave `[-inf, 0]` — an assertion `λ_p <= 0` that the certificate does not
+  make, and which would not trip `add_complementarity_pairs`' `ub <= 1e-8`
+  guard in the intended way either. Equality rows are a large share of the
+  population (on `square47_0_100`, almost all of it).
+- **The row stays enforced.** It constrains `x`, and under the optimistic
+  convention `x` must keep the follower feasible. Deleting it changes the
+  feasible set; re-tagging it as a leader row would shift
+  `ul_num_primal_constraints` and with it every index keyed off the UL/LL
+  split (`C_rows_for_primal_var_idxs_`, `build_d_rows`, the dual column
+  layout, the SD template). Pinning the dual buys the same reduction with
+  none of that blast radius.
+
+Ordering: the commit rides inside `apply_dual_side`, hence **before** C1.d's
+`apply_dominated`. That is required — C1.e is a λ-pin SOURCE, and C1.d is
+deliberately last among those because a witness λ pinned to 0 can absorb no μ.
+It could not collide with a C1.d witness in any case: a witness row is a
+SINGLETON in the follower columns, which an empty-D row is not
+(`dominated_bounds` bails on `j < 0`).
+
+`lambda_fbbt_commit`'s `seed_boxes` deliberately does NOT seed the `[0, 0]`
+pin: an empty-D row contributes nothing to `dcol_idx_`, so its λ column
+appears in no stationarity row and the FBBT never reads its interval.
+
+Side effect: both λ corners become finite, so the λ-side blocker disappears
+from the SD coverage gate (`first_uncovered_sd_link`) on those links. The
+classic OE1/OE2 also need a finite corner on `C_p x`, so this removes one of
+two blockers rather than making coverage unconditional —
+`check/bilevel/instances/synthetic/synth_emptyd` is an instance where it is
+decisive (3 links installed with the rule on, whole block discarded with it
+off).
+
 ### C1.d Records & stats
 
 Wire the old branch's `LL_Reduction` POD design properly this time:
