@@ -452,7 +452,9 @@ struct HighsOptionsStruct {
   HighsInt presolve_rule_test;
   bool presolve_rule_logging;
   bool presolve_remove_slacks;
-  bool presolve_no_duplicate_col_merge;
+  bool simplex_freeze_random_vectors;
+  bool simplex_carry_densities;
+  bool simplex_carry_dse_weights;
   bool no_unnecessary_rebuild_refactor;
   double rebuild_refactor_solution_error_tolerance;
   double dual_steepest_edge_weight_error_tolerance;
@@ -631,7 +633,9 @@ struct HighsOptionsStruct {
         presolve_rule_test(0),
         presolve_rule_logging(false),
         presolve_remove_slacks(false),
-        presolve_no_duplicate_col_merge(false),
+        simplex_freeze_random_vectors(false),
+        simplex_carry_densities(false),
+        simplex_carry_dse_weights(false),
         no_unnecessary_rebuild_refactor(false),
         rebuild_refactor_solution_error_tolerance(0.0),
         dual_steepest_edge_weight_error_tolerance(0.0),
@@ -1737,9 +1741,41 @@ class HighsOptions : public HighsOptionsStruct {
                                        "Remove slacks after presolve", advanced,
                                        &presolve_remove_slacks, false);
     records.push_back(record_bool);
-    record_bool = new OptionRecordBool("presolve_no_duplicate_col_merge",
-                                       "Skip duplicate-column merge in presolve",
-                                       advanced, &presolve_no_duplicate_col_merge, false);
+
+    record_bool = new OptionRecordBool(
+        "simplex_freeze_random_vectors",
+        "Reuse the simplex random permutation/perturbation vectors across "
+        "same-dimension re-solves of one HEkk instance instead of "
+        "regenerating them. Cheaper for B&B node re-solves, but NOT "
+        "bit-identical to regenerating, so it changes the pivot tie-break "
+        "sequence. Off by default; the MIP node LP turns it on.",
+        advanced, &simplex_freeze_random_vectors, false);
+    records.push_back(record_bool);
+
+    record_bool = new OptionRecordBool(
+        "simplex_carry_densities",
+        "Carry the FTRAN/BTRAN/PRICE density estimates across re-solves of "
+        "one HEkk instance instead of re-initialising them per solve. They "
+        "estimate factor/matrix sparsity, which bound changes do not alter, "
+        "and they steer the hyper-sparse vs dense kernel choice: at ~20 "
+        "iterations per warm B&B node re-solve the running averages never "
+        "converge from a zero start, so a MIP on a dense LP pays the "
+        "sparse-path overhead almost every iteration. Off by default, so an "
+        "ordinary second solve of one Highs object picks the same kernels as "
+        "the first; the MIP node LP turns it on.",
+        advanced, &simplex_carry_densities, false);
+    records.push_back(record_bool);
+
+    record_bool = new OptionRecordBool(
+        "simplex_carry_dse_weights",
+        "Carry dual steepest-edge weights inside the HighsBasis returned by "
+        "getBasis(), so that re-installing that basis (the MIP backtrack "
+        "pattern) skips recomputing them at one BTRAN per row. Costs an "
+        "O(num_col+num_row) allocate-and-scatter on every basis copy-out and "
+        "grows every HighsBasis a caller holds by ~8(num_col+num_row) bytes, "
+        "for a benefit only a re-installer sees. Off by default; the MIP node "
+        "LP turns it on. HBS_DSE_CARRY=0 still forces it off everywhere.",
+        advanced, &simplex_carry_dse_weights, false);
     records.push_back(record_bool);
 
     record_int = new OptionRecordInt(

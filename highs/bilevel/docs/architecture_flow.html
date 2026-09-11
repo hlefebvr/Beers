@@ -1,0 +1,531 @@
+<title>HiGHS Bilevel Solver Flow</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<style>
+  :root {
+    --bg: #F5F6F4;
+    --surface: #FDFDFC;
+    --surface2: #EEF0EC;
+    --ink: #20262C;
+    --muted: #5C6670;
+    --faint: #8B949D;
+    --line: #D8DCD6;
+    --spine: #C3C9C1;
+    --custom: #C05A00;
+    --custom-bg: #F9EADC;
+    --vanilla: #5C7186;
+    --vanilla-bg: #E7ECF1;
+    --ext: #177A6E;
+    --ext-bg: #DFEEEB;
+    --mono-ink: #39424B;
+    --plan: #6A4FBF;
+    --plan-bg: #EDE9F7;
+  }
+  :root:not([data-theme="light"]) { }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #14181D;
+      --surface: #1B2027;
+      --surface2: #232932;
+      --ink: #E4E8EB;
+      --muted: #9BA6AF;
+      --faint: #6E7981;
+      --line: #2E353D;
+      --spine: #3A424B;
+      --custom: #F09048;
+      --custom-bg: #35261A;
+      --vanilla: #92A7BB;
+      --vanilla-bg: #232B34;
+      --ext: #4FB3A5;
+      --ext-bg: #17302C;
+      --mono-ink: #B7C0C8;
+      --plan: #A78FE8;
+      --plan-bg: #2A2340;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #14181D;
+    --surface: #1B2027;
+    --surface2: #232932;
+    --ink: #E4E8EB;
+    --muted: #9BA6AF;
+    --faint: #6E7981;
+    --line: #2E353D;
+    --spine: #3A424B;
+    --custom: #F09048;
+    --custom-bg: #35261A;
+    --vanilla: #92A7BB;
+    --vanilla-bg: #232B34;
+    --ext: #4FB3A5;
+    --ext-bg: #17302C;
+    --mono-ink: #B7C0C8;
+    --plan: #A78FE8;
+    --plan-bg: #2A2340;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+    font-size: 15px;
+    line-height: 1.5;
+    padding: 0 20px 80px;
+  }
+  .wrap { max-width: 920px; margin: 0 auto; }
+  code, .mono { font-family: "IBM Plex Mono", ui-monospace, "Cascadia Mono", monospace; }
+
+  /* ---------- header ---------- */
+  header { padding: 44px 0 10px; }
+  .eyebrow {
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 12px; letter-spacing: .12em; text-transform: uppercase;
+    color: var(--muted); margin: 0 0 10px;
+  }
+  h1 {
+    font-size: 30px; font-weight: 700; letter-spacing: -0.015em;
+    margin: 0 0 10px; text-wrap: balance;
+  }
+  .thesis { color: var(--muted); max-width: 68ch; margin: 0 0 14px; }
+  .thesis strong { color: var(--ink); font-weight: 600; }
+  .thesis code { font-size: 13.5px; color: var(--mono-ink); }
+
+  .setup {
+    display: grid; gap: 8px; margin: 0 0 16px;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  }
+  .setup .pairkind {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 4px;
+    border-left: 3px solid var(--custom);
+    padding: 10px 13px; font-size: 13px;
+  }
+  .pairkind .pk-name { font-weight: 600; margin: 0 0 2px; }
+  .pairkind .pk-name code { font-size: 12.5px; color: var(--mono-ink); font-weight: 500; }
+  .pairkind p { margin: 2px 0 0; color: var(--muted); }
+  .pairkind .branch {
+    display: flex; gap: 8px; margin-top: 8px; align-items: stretch;
+  }
+  .pairkind .child {
+    flex: 1; background: var(--surface2); border-radius: 3px;
+    padding: 5px 9px; font-family: "IBM Plex Mono", monospace; font-size: 11.5px;
+    color: var(--mono-ink);
+  }
+  .pairkind .child b { display: block; font-family: "IBM Plex Sans", sans-serif; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600; margin-bottom: 1px; }
+
+  .legend {
+    display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center;
+    border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
+    padding: 12px 2px; margin-bottom: 8px;
+  }
+  .legend .item { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+
+  .chip {
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 11px; font-weight: 600; letter-spacing: .04em;
+    padding: 2px 8px; border-radius: 3px; white-space: nowrap;
+    flex: none;
+  }
+  .chip.c  { color: var(--custom);  background: var(--custom-bg); }
+  .chip.v  { color: var(--vanilla); background: var(--vanilla-bg); }
+  .chip.vx { color: var(--ext);     background: var(--ext-bg); }
+
+  /* ---------- phases ---------- */
+  .phase { margin-top: 34px; }
+  .phase-head {
+    display: flex; align-items: baseline; gap: 14px; margin-bottom: 4px;
+  }
+  .phase-num {
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 13px; font-weight: 600; color: var(--faint);
+  }
+  .phase-head h2 { font-size: 19px; font-weight: 600; margin: 0; letter-spacing: -0.01em; }
+  .phase-head .where {
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 12px; color: var(--faint); margin-left: auto; text-align: right;
+  }
+
+  /* spine + steps */
+  .steps { position: relative; padding-left: 26px; margin-top: 14px; }
+  .steps::before {
+    content: ""; position: absolute; left: 7px; top: 8px; bottom: 8px;
+    width: 2px; background: var(--spine);
+  }
+  .step { position: relative; padding: 0 0 20px; }
+  .step:last-child { padding-bottom: 4px; }
+  .step::before {
+    content: ""; position: absolute; left: -24px; top: 7px;
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--bg); border: 2px solid var(--faint);
+  }
+  .step.c::before  { border-color: var(--custom); background: var(--custom); }
+  .step.v::before  { border-color: var(--vanilla); background: var(--bg); }
+  .step.vx::before { border-color: var(--ext); background: var(--bg); }
+
+  .step-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .step-head h3 { font-size: 15px; font-weight: 600; margin: 0; }
+  .step-head .file {
+    font-family: "IBM Plex Mono", monospace; font-size: 12px; color: var(--faint);
+  }
+  .step p { margin: 3px 0 0; color: var(--muted); max-width: 68ch; }
+  .step p code { font-size: 13px; color: var(--mono-ink); }
+
+  /* nested lanes (heuristics, cuts, rules) */
+  .lanes {
+    display: grid; gap: 6px; margin-top: 10px;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  }
+  .lane {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 4px;
+    padding: 8px 11px; font-size: 13px;
+  }
+  .lane b { font-weight: 600; }
+  .lane .sub { color: var(--muted); display: block; margin-top: 1px; }
+  .lane.c { border-left: 3px solid var(--custom); }
+  .lane.v { border-left: 3px solid var(--vanilla); }
+  .lane.vx { border-left: 3px solid var(--ext); }
+
+  /* ordered sub-groups inside a step (UL / LL presolve) */
+  .lane-group { margin-top: 10px; }
+  .lane-group + .lane-group { margin-top: 12px; }
+  .lane-group .group-head {
+    display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px;
+  }
+  .lane-group .group-head .seq {
+    font-family: "IBM Plex Mono", monospace; font-size: 11px; font-weight: 600;
+    color: var(--custom); background: var(--custom-bg);
+    border-radius: 3px; padding: 1px 7px;
+  }
+  .lane-group .group-head b { font-size: 13px; font-weight: 600; }
+  .lane-group .group-head .file {
+    font-family: "IBM Plex Mono", monospace; font-size: 11.5px; color: var(--faint);
+  }
+  .lane .order {
+    font-family: "IBM Plex Mono", monospace; font-size: 10.5px; font-weight: 600;
+    color: var(--faint); margin-right: 5px;
+  }
+  /* ---------- extension overlay ---------- */
+  .ext-item { display: none; }
+  .show-ext .ext-item { display: block; }
+  .show-ext .lanes.ext-item { display: grid; }
+  .lane.ext {
+    border: 1px dashed var(--plan); border-left: 3px dashed var(--plan);
+    background: var(--plan-bg);
+  }
+  .lane.ext b { color: var(--plan); }
+  .lane.ext .sub { color: var(--muted); }
+  .ext-mark {
+    font-family: "IBM Plex Mono", monospace; font-size: 10px; font-weight: 600;
+    color: var(--plan); letter-spacing: .06em; margin-right: 5px;
+  }
+  .ext-toggle {
+    margin-left: auto; display: inline-flex; align-items: center; gap: 7px;
+    font: 600 12px "IBM Plex Mono", monospace; letter-spacing: .03em;
+    color: var(--plan); background: none;
+    border: 1px dashed var(--plan); border-radius: 3px;
+    padding: 4px 10px; cursor: pointer;
+  }
+  .ext-toggle:hover { background: var(--plan-bg); }
+  .ext-toggle:focus-visible { outline: 2px solid var(--plan); outline-offset: 2px; }
+  .show-ext .ext-toggle { background: var(--plan-bg); border-style: solid; }
+  .ext-toggle .state::after { content: "hidden"; }
+  .show-ext .ext-toggle .state::after { content: "shown"; }
+
+  .fix {
+    font-family: "IBM Plex Mono", monospace; font-size: 10px; font-weight: 600;
+    color: var(--ext); background: var(--ext-bg);
+    border-radius: 3px; padding: 1px 6px; margin-left: 6px;
+    white-space: nowrap; vertical-align: 1px;
+  }
+
+  /* loop marker for the tree phase */
+  .loop-tag {
+    font-family: "IBM Plex Mono", monospace; font-size: 11px; font-weight: 600;
+    color: var(--muted); background: var(--surface2);
+    border: 1px solid var(--line); border-radius: 3px; padding: 2px 8px;
+  }
+
+  /* phase connector arrow */
+  .flow-gap {
+    display: flex; align-items: center; gap: 10px; margin: 26px 0 0 1px;
+    color: var(--faint); font-family: "IBM Plex Mono", monospace; font-size: 12px;
+  }
+  .flow-gap::before { content: "▼"; font-size: 10px; margin-left: 3px; }
+
+  footer {
+    margin-top: 48px; padding-top: 14px; border-top: 1px solid var(--line);
+    font-size: 12.5px; color: var(--faint);
+  }
+  footer code { font-size: 12px; }
+</style>
+
+<div class="wrap">
+<header>
+  <p class="eyebrow">highs-bilevel · fork of HiGHS v1.15.1</p>
+  <h1>HiGHS Bilevel Solver Flow</h1>
+  <p class="thesis">The leader minimizes <code>c'x + d'y</code> subject to <code>Ax + By ≥ a</code>, where <code>y</code> must be optimal for the follower's LP <code>min&nbsp;{&nbsp;f'y&nbsp;:&nbsp;Cx + Dy ≤ b,&nbsp;l ≤ y ≤ u&nbsp;}</code>. The solver replaces follower optimality by its <strong>KKT conditions</strong> — follower feasibility, dual feasibility (stationarity rows in duals <code>λ, µ</code>), and complementarity. Everything is linear except complementarity, and that is <strong>not</strong> linearized: no binaries, no big-M, <strong>no slack variables</strong>. Each condition is registered as a <strong>pair on the model</strong>, in exactly two shapes, and branch &amp; bound enforces the disjunction:</p>
+  <div class="setup">
+    <div class="pairkind">
+      <p class="pk-name">Row pair <code>(row_i, λ_i)</code> — one per follower inequality row</p>
+      <p>Enforces <code>λ_i · (b_i − C_i x − D_i y) = 0</code>. The primal side is the row's residual itself — no slack column, no defining row.</p>
+      <div class="branch">
+        <div class="child"><b>child A</b>pin row active<br>(row bound := b_i)</div>
+        <div class="child"><b>child B</b>λ_i := 0</div>
+      </div>
+    </div>
+    <div class="pairkind">
+      <p class="pk-name">Column pair <code>(y_j, µ_j)</code> — one per finite variable bound</p>
+      <p>Enforces <code>µ_j · (y_j − l_j) = 0</code> (mirrored for <code>u_j</code>). Residual measured against <code>y_j</code>'s own model bound (<code>at_upper</code>/<code>bound_val</code>, frozen at registration) — nonzero bounds included, still no slack.</p>
+      <div class="branch">
+        <div class="child"><b>child A</b>pin y_j at its bound</div>
+        <div class="child"><b>child B</b>µ_j := 0</div>
+      </div>
+    </div>
+  </div>
+  <p class="thesis">Ranged rows carry one pair per side; equality rows carry none (their duals are free). With <em>k</em> registered pairs the tree is worst-case 2<sup>k</sup>, so the currency of every reduction below is <strong>pairs eliminated (Δk)</strong>, not rows and columns removed. Row-pair branching pins a <em>row</em> bound — a first-class, backtrackable domain change the fork teaches the whole MIP stack to handle.</p>
+  <div class="legend">
+    <span class="item"><span class="chip c">CUSTOM</span> fork code</span>
+    <span class="item"><span class="chip v">VANILLA</span> stock HiGHS</span>
+    <span class="item"><span class="chip vx">EXTENDED</span> vanilla, modified by the fork</span>
+    <button class="ext-toggle" onclick="toggleExt()">◇ extensions: <span class="state"></span></button>
+  </div>
+</header>
+
+<!-- ================= PHASE 1 ================= -->
+<section class="phase">
+  <div class="phase-head">
+    <span class="phase-num">1</span>
+    <h2>Front end</h2>
+    <span class="where">highs/bilevel/ · header-only</span>
+  </div>
+  <div class="steps">
+
+    <div class="step c">
+      <div class="step-head"><h3>Instance load</h3><span class="chip c">CUSTOM</span><span class="file">data/instance_loader.hpp</span></div>
+      <p>Read <code>.mps.gz</code> + <code>.aux</code> (MibS/BOBILib) into <code>InstanceData</code>; follower <code>≥</code> rows normalized to <code>≤</code>.</p>
+    </div>
+
+    <div class="step c">
+      <div class="step-head"><h3>Bilevel-model presolve</h3><span class="chip c">CUSTOM</span><span class="file">core/ll_presolve.hpp · ul_presolve.hpp</span></div>
+      <p>On the bilevel instance, before any KKT model. Exploits follower optimality — the layer generic presolve cannot reproduce. Never shrinks: pins bounds and skips pair registration only.</p>
+      <div class="lane-group">
+        <div class="group-head"><span class="seq">1st</span><b>UL presolve</b><span class="file">ul_presolve.hpp</span></div>
+        <div class="lanes">
+          <div class="lane c"><b>Dual fixing</b><span class="fix">↻ fixpoint</span><span class="sub">dominated-column fixing for leader columns decoupled from the follower; iterated until nothing changes. Runs first, so leader-box tightening feeds the follower certificates below</span></div>
+        </div>
+      </div>
+      <div class="lane-group">
+        <div class="group-head"><span class="seq">2nd</span><b>LL presolve</b><span class="file">ll_presolve.hpp · ONE pass a→d, no outer loop; rule order matters: fixings shrink the FBBT boxes</span></div>
+        <div class="lanes">
+          <div class="lane c"><span class="order">a</span><b>C1.a</b> duality fixing<span class="sub">objective-preferred bound is safe at every follower optimum → pin, skip both pairs</span></div>
+          <div class="lane c"><span class="order">b</span><b>C1.b</b> follower-only FBBT<span class="fix">↻ fixpoint</span><span class="sub">interval propagation to a fixpoint (≤ 10 rounds + work limit); dead rows (λ:=0), forced rows (→ =, dual free), bound releases (µ:=0)</span></div>
+          <div class="lane c"><span class="order">c</span><b>C1.c</b> elastic chain<span class="fix">↻ fixpoint</span><span class="sub">fixpoint FBBT on the stationarity system: λ pinned positive → row binds</span></div>
+          <div class="lane c"><span class="order">d</span><b>C1.d</b> dominated bounds<span class="sub">last — reads C1.b/C1.c's dead-row marks; singleton-row-implied bound needs no pair, certified by a dual shift</span></div>
+          <div class="lane ext ext-item"><span class="ext-mark">◇</span><b>Outer C1 loop</b><span class="sub">re-run C1.a after C1.b's dead rows unblock columns; needs touches_eq to exempt forced flips</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="step c">
+      <div class="step-head"><h3>KKT reformulation</h3><span class="chip c">CUSTOM</span><span class="file">core/kkt_reformulation.hpp build_model()</span></div>
+      <p>Build the single-level LP, with the presolve's <b>dual-side commits interleaved</b> — C1 was detected above on the bilevel instance, but its dual consequences and C3 need the dual block to exist:</p>
+      <div class="lanes">
+        <div class="lane c"><span class="order">1</span><b>HPR rows</b><span class="sub">leader + follower primal constraints, integers relaxed (model_builder.hpp)</span></div>
+        <div class="lane c"><span class="order">2</span><b>Dual block</b><span class="sub">dual columns (λ, µ) + stationarity rows</span></div>
+      </div>
+      <div class="lane-group">
+        <div class="group-head"><span class="seq">3–6</span><b>Dual-bound commit block</b><span class="file">must precede pair registration — a dual ub ≤ 1e-8 means the pair is never created (Δk); C1.d strictly last among witness-λ-pinning mutations</span></div>
+        <div class="lanes">
+          <div class="lane c"><span class="order">3</span><b>C1 dual-side commit</b><span class="sub">apply_dual_side: zero λ/µ of dead rows, released bounds, fixed vars → their pairs get skipped</span></div>
+          <div class="lane c"><span class="order">4</span><b>C3 λ-ub FBBT</b><span class="fix">↻ fixpoint</span><span class="sub">lambda_fbbt_commit: fixpoint stationarity-interval FBBT over the dual columns, commits finite λ/µ upper bounds — fuel for SD, McCormick, Balas cuts. Runs here, not in HPresolve, because the consumers are pre-run: the box-arithmetic SD corners/facets and the heuristic dual spaces read these bounds before Highs::run(). (The fixed-side-µ exemption could be threaded into HPresolve as an annotation — plumbing, not a blocker)</span></div>
+          <div class="lane c"><span class="order">5</span><b>Closed-form λ bounds</b><span class="sub">singleton leader-coupled rows, tighten-only (lambda_bound_derivation.hpp)</span></div>
+          <div class="lane c"><span class="order">6</span><b>C1.d commit</b><span class="sub">apply_dominated — deliberately after every mutation that can pin a witness λ to 0</span></div>
+          <div class="lane ext ext-item"><span class="ext-mark">◇</span><b>Name the phase: presolve_kkt_model()</b><span class="sub">own the 3→6 sequence in one function (invariant becomes local), with mint_lambda_bounds() wrapping C3 + the closed form — the KKT-model presolve is here to stay, so name it; a future HPresolve C3-refresh then has an obvious sibling</span></div>
+        </div>
+      </div>
+      <p style="margin-top:10px">Then <b>register the pairs</b> on <code>HighsLp::bilevel_</code> (row pairs + column pairs, trivially satisfied ones skipped) — unless the exact-SD gate fired (implied-binary gated networks), which certifies follower optimality without any pairs.</p>
+    </div>
+
+    <div class="step c">
+      <div class="step-head"><h3>Cut &amp; heuristic setup</h3><span class="chip c">CUSTOM</span><span class="file">core/solver.hpp phases 2–3</span></div>
+      <p>Default (<code>-R</code>, on by default): <b>LP-free</b>. SD corners from <b>box arithmetic</b> (<code>HBS_R_BOXBOUNDS</code>, default on), λ ubs from the committed/closed-form bounds, coverage gate, then install the <b>SD root-aggregation template</b> — the one EF LP at the MIP root is the only SD LP anywhere. Plus capacity-bound data and <b>strategy-value root cuts</b> (Kelley) on the gated-network fingerprint; install the <b>heuristic hook</b> (<code>HighsMipHeuristicHook</code> — the MIP core drives the bilevel heuristics at its native timings). Then hand the model to <code>Highs::run()</code>.</p>
+      <p>The <b>separation models</b> (two block LPs for directional OBBT bound LPs) survive only on opt-in arms: <code>HBS_R_BOXBOUNDS=0</code> (the OBBT sweep) and mode-2 root-Kelley. The in-tree SD separator (<code>HighsSdProjectedCuts</code>) and its refiner hooks are <b>deleted</b> — SD content lives entirely in the −R root aggregation.</p>
+      <div class="lanes ext-item">
+        <div class="lane ext ext-item"><span class="ext-mark">◇</span><b>Delete the front-end producer stack</b><span class="sub">the MIP-side consumer is gone, the producers remain: setup_separation_model, the two block models, SdExprBoundRefiner, presolve_sep_model, mode-2 Kelley — and the −X lazy arm now installs a template nothing separates from (dead-ended)</span></div>
+      </div>
+    </div>
+
+  </div>
+</section>
+
+<div class="flow-gap">Highs::run() — the fork's MIP stack</div>
+
+<!-- ================= PHASE 2 ================= -->
+<section class="phase">
+  <div class="phase-head">
+    <span class="phase-num">2</span>
+    <h2>MIP presolve</h2>
+    <span class="where">highs/presolve/ · highs/mip/</span>
+  </div>
+  <div class="steps">
+
+    <div class="step vx">
+      <div class="step-head"><h3>Generic presolve rounds, pair-safe</h3><span class="chip vx">EXTENDED</span><span class="file">HPresolve.cpp</span></div>
+      <p>Stock reductions guarded at 32 sites (<code>colComplMember</code>, frozen <code>bound_val</code>); dual reductions disabled under pairs. Custom routines interleaved:</p>
+      <div class="lanes">
+        <div class="lane c"><b>complementarityBoundTighten</b><span class="sub">bound strictly inside a pair's frozen value → λ := 0</span></div>
+        <div class="lane c"><b>complScratchFbbt</b> (C2)<span class="sub">scratch-box FBBT feeding the tightener</span></div>
+        <div class="lane c"><b>complRedundancyRelease</b><span class="sub">vacuous-dual λ := 0, certified row-by-row</span></div>
+        <div class="lane c"><b>pair retirement</b><span class="sub">drop pairs whose disjunction presolve already decided</span></div>
+        <div class="lane ext ext-item"><span class="ext-mark">◇</span><b>C3 refresh on presolved boxes</b><span class="sub">build-time λ ubs are minted once on raw boxes; re-deriving late in HPresolve (via the annotation channels) would tighten them — parallel to SD post-append bound minting</span></div>
+      </div>
+    </div>
+
+    <div class="step c">
+      <div class="step-head"><h3>SD root aggregation (EF)</h3><span class="chip c">CUSTOM</span><span class="file">HighsSdRootAggregate.cpp · finalizeRootModel()</span></div>
+      <p>Post-presolve: closed-form vacuity gate, then <b>one EF LP</b> whose dual is the bound-optimal aggregation of the SD family. The aggregated row + pure-facet corners are appended as <b>permanent model rows</b> before any row-indexed structure exists — everything downstream is conditioned on the SD-bounded root.</p>
+      <div class="lanes ext-item">
+        <div class="lane ext ext-item"><span class="ext-mark">◇</span><b>Post-append bound minting</b><span class="sub">OBBT/FBBT off the appended rows — today they anchor the root LP but propagate almost nothing (sd_architecture.md)</span></div>
+        <div class="lane ext ext-item"><span class="ext-mark">◇</span><b>Node-level EF re-derivation</b><span class="sub">re-solve the EF under the node's local boxes, deliver as pool cuts with the channel held fixed (sd_architecture.md)</span></div>
+      </div>
+    </div>
+
+    <div class="step vx">
+      <div class="step-head"><h3>Setup + complementarity probing</h3><span class="chip vx">EXTENDED</span><span class="file">runSetup() · complementarityProbing</span></div>
+      <p>Root structures built; the <b>complementarity probe</b> (fix one side of a pair, propagate, harvest fixings and conflicts) runs serially at <code>-j 1</code> or on a background thread at <code>-j &gt; 1</code>.</p>
+      <div class="lanes ext-item">
+        <div class="lane ext ext-item"><span class="ext-mark">◇</span><b>Probe by-products</b><span class="sub">harvest a root lower bound from the probe's side-LPs; turn refuted sides' dual proofs into global cuts (todo.md)</span></div>
+        <div class="lane ext ext-item"><span class="ext-mark">◇</span><b>Parallel probe fan-out</b><span class="sub">partition the probe order across workers instead of one background thread (todo.md)</span></div>
+      </div>
+    </div>
+
+  </div>
+</section>
+
+<div class="flow-gap">root evaluation window</div>
+
+<!-- ================= PHASE 3 ================= -->
+<section class="phase">
+  <div class="phase-head">
+    <span class="phase-num">3</span>
+    <h2>Root node</h2>
+    <span class="where">HighsMipSolverData::evaluateRootNode</span>
+  </div>
+  <div class="steps">
+
+    <div class="step v">
+      <div class="step-head"><h3>Pre-root heuristics</h3><span class="chip v">VANILLA</span></div>
+      <p>Trivial heuristics; upstream FJ optional. Stock MIP heuristics can't produce complementarity-feasible points — central rounding and the analytic-centre IPM are skipped on pair models.</p>
+    </div>
+
+    <div class="step v">
+      <div class="step-head"><h3>Root LP</h3><span class="chip v">VANILLA</span></div>
+      <p>Plain dual simplex on the SD-anchored root model.</p>
+    </div>
+
+    <div class="step c">
+      <div class="step-head"><h3>Root heuristics (solver-driven hook)</h3><span class="chip c">CUSTOM</span><span class="file">HighsMipHeuristicHook.h · core/kkt_heuristics.hpp</span></div>
+      <p>The MIP core invokes the hook at its <b>native heuristic timings</b>: the first root LP (before any separation), each separation round's re-solved point while no incumbent exists, root done, and every K-th node. The manager runs lanes concurrently, injects the single best candidate; every point is <b>re-certified MIP-side</b>, never trusted.</p>
+      <div class="lanes">
+        <div class="lane c"><b>Greedy</b> follower response<span class="sub">fix x, solve the true follower LP → bilevel feasible by construction; + bound-move search</span></div>
+        <div class="lane c"><b>PADM</b> portfolio<span class="sub">alternate primal/dual blocks with penalties; N diversified workers, shared incumbent</span></div>
+        <div class="lane c"><b>LP-point rounding</b><span class="sub">decode a side per pair, re-solve; a feasible polish is exact</span></div>
+        <div class="lane c"><b>Pair-aware FJ</b> (off at −j 1)<span class="sub">exact 1-D breakpoint minimizer for the concave min(a,b) violation</span></div>
+      </div>
+    </div>
+
+    <div class="step vx">
+      <div class="step-head"><h3>Separation rounds</h3><span class="chip vx">EXTENDED</span><span class="file">rootSeparationRound · ≤ 2·√(#pairs) rounds</span></div>
+      <p>Per round: LP re-solve, propagation, reduced-cost fixing, a hook fire (while no incumbent), then the separators. A <b>bound-stall exit</b> (<code>HBS_SEP_BOUND_STALL_K</code>=5 consecutive rounds without LP objective movement) ends the loop even while cuts still flow — scoped to the compl root-cut config, clamped ≥1e9 objectives exempt.</p>
+      <div class="lanes">
+        <div class="lane c"><b>Balas intersection cuts — root default</b><span class="sub">HighsComplementarityCuts, −C root (default): routed through finalizeAndAddCut into the pool, ≤ HBS_CUT_ROOT_LIMIT=30 cuts/call</span></div>
+        <div class="lane c"><b>SD capacity-bound cuts</b><span class="sub">interdiction-only φ-aware tightening</span></div>
+        <div class="lane v"><b>Stock cut families</b><span class="sub">mostly inert on pure-LP bilevel — no integrality to exploit</span></div>
+        <div class="lane ext ext-item"><span class="ext-mark">◇</span><b>Row ⊥ dual intersection cuts</b><span class="sub">extend the Balas separator to the remaining row-pair configurations (todo.md)</span></div>
+        <div class="lane ext ext-item"><span class="ext-mark">◇</span><b>SD term-mixing</b><span class="sub">mix McCormick facets across links within one cut; general instances mix under Slater dual bounds — interdiction is 100% diagonal</span></div>
+      </div>
+    </div>
+
+    <div class="step vx">
+      <div class="step-head"><h3>Restart check</h3><span class="chip vx">EXTENDED</span><span class="file">restartAllowed()</span></div>
+      <p>Vanilla trigger, but disabled outright on pure-complementarity models; when it fires (mixed-integer), presolve + setup re-run with pair remapping and a byte-identical-rebuild stall latch.</p>
+    </div>
+
+  </div>
+</section>
+
+<div class="flow-gap">branch &amp; bound</div>
+
+<!-- ================= PHASE 4 ================= -->
+<section class="phase">
+  <div class="phase-head">
+    <span class="phase-num">4</span>
+    <h2>Tree search <span class="loop-tag">per node ↺</span></h2>
+    <span class="where">HighsSearch · HighsDomain</span>
+  </div>
+  <div class="steps">
+
+    <div class="step vx">
+      <div class="step-head"><h3>Propagation</h3><span class="chip vx">EXTENDED</span><span class="file">HighsDomain.cpp</span></div>
+      <p>Vanilla FBBT + <code>propagateComplementarity</code>: one side provably positive → other side fixed to zero. Row bounds are first-class, backtrackable domain changes (<code>isRow</code>).</p>
+    </div>
+
+    <div class="step vx">
+      <div class="step-head"><h3>Node LP</h3><span class="chip vx">EXTENDED</span><span class="file">optimizeLpNodeResolve · HEkk</span></div>
+      <p>Warm re-solve fast lane: carried DSE weights, matrix reuse across bounds-only re-solves. General HiGHS performance work exposed by the node-LP workload, not bilevel-specific.</p>
+    </div>
+
+    <div class="step c">
+      <div class="step-head"><h3>Node heuristic re-fires</h3><span class="chip c">CUSTOM</span></div>
+      <p>The heuristic hook fires every K-th evaluated open node (cadence + dry-streak backoff): node PADM, greedy, rounding. <b>Node cut separation is off by default</b> (−C root — node separation's structural content is delivered once by the root pass), and the node-local cut delivery mechanism is <b>deleted</b>; <code>-C node/both</code> re-enables pool-delivered node separation, skipped when it provably cannot deliver a cut.</p>
+    </div>
+
+    <div class="step vx">
+      <div class="step-head"><h3>Branching</h3><span class="chip vx">EXTENDED</span><span class="file">HighsSearch.cpp · HighsLambdaCleanup</span></div>
+      <p>Fractional integer columns first (stock rules). Otherwise <b>pair branching</b>:</p>
+      <div class="lanes">
+        <div class="lane c"><b>Feasibility per part</b><span class="sub">min(|s|,|λ|) &gt; feastol — never the scale-sensitive product</span></div>
+        <div class="lane c"><b>λ-cleanup</b> before scoring<span class="sub">aux LP for canonical minimum-gap duals; infeasible → prune the node</span></div>
+        <div class="lane c"><b>Max-product rule</b><span class="sub">score |s|·|λ|; children: primal side = 0 vs dual side = 0 (row-bound pin for row pairs)</span></div>
+        <div class="lane c"><b>Row-active guards</b><span class="sub">excluded from conflict analysis, symmetry, pseudocosts; node-local dual proofs never stored globally</span></div>
+        <div class="lane ext ext-item"><span class="ext-mark">◇</span><b>Pseudocosts for row pairs</b><span class="sub">row-active branches carry no pseudocost history today (todo.md)</span></div>
+        <div class="lane ext ext-item"><span class="ext-mark">◇</span><b>Additive scoring levers</b><span class="sub">depth-gated strong branching (domain-reduction payoff) or a degeneracy tie-break on top of max-product — the field's own baseline</span></div>
+      </div>
+    </div>
+
+    <div class="step c">
+      <div class="step-head"><h3>Parallel search &amp; determinism</h3><span class="chip c">CUSTOM</span><span class="file">diveWorker · det_effort.hpp</span></div>
+      <p>Worker threads with per-worker best-bound cadence; stays serial until the tree proves deep enough. Deterministic mode (default on): every budget denominated in simplex ticks, not wall clock.</p>
+    </div>
+
+  </div>
+</section>
+
+<div class="flow-gap">termination</div>
+
+<!-- ================= PHASE 5 ================= -->
+<section class="phase">
+  <div class="phase-head">
+    <span class="phase-num">5</span>
+    <h2>Finish</h2>
+    <span class="where">highs/bilevel/data/</span>
+  </div>
+  <div class="steps">
+    <div class="step c">
+      <div class="step-head"><h3>Solution extraction</h3><span class="chip c">CUSTOM</span><span class="file">data/solution_handler.hpp</span></div>
+      <p>Map back to original bilevel space; report and write.</p>
+    </div>
+  </div>
+</section>
+
+<footer>
+  Sources: <code>highs/bilevel/README.md</code>, <code>UPSTREAM_DIFF.md</code>, <code>docs/sd_architecture.md</code>, <code>docs/heuristics.md</code>, <code>docs/ll_presolve_spec.md</code>. Fork tip <code>bb78631e6</code>, branch <code>bilevel</code>.
+</footer>
+</div>
+<script>
+function toggleExt() {
+  var on = document.documentElement.classList.toggle('show-ext');
+  try { localStorage.setItem('bsf-ext', on ? '1' : '0'); } catch (e) {}
+}
+try {
+  if (localStorage.getItem('bsf-ext') === '1')
+    document.documentElement.classList.add('show-ext');
+} catch (e) {}
+</script>

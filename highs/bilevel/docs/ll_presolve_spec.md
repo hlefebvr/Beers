@@ -364,8 +364,10 @@ the deductions COMMITTED are exactly the pre-existing ones.
 
 # Component C5 — vacuous-dual redundancy release (HBS_COMPL_REDUNDANCY)
 
-Experiment arm, env gate `HBS_COMPL_REDUNDANCY` (default **OFF**; any value
-other than `0`/`off` enables).  Implemented in
+Env gate `HBS_COMPL_REDUNDANCY` (default **ON** -- `hbs_env_on(..., true)`
+at `HPresolve.cpp`; set `0`/`off` to disable).  This was documented as an
+off-by-default experiment arm until 2026-09, which understated the risk
+surface of a soundness-critical release rule.  Implemented in
 `HPresolve::complRedundancyRelease`, called at the end of every
 `complementarityBoundTighten` fixpoint, before the release sweep; every fix
 is committed via `changeColUpper(lambda, 0)` so

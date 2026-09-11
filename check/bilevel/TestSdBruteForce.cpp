@@ -6,7 +6,9 @@
 ///         enumerate every binary leader assignment respecting the budget,
 ///         compute the true bilevel optimum by brute force, and assert the
 ///         real B&C solver reproduces that exact optimum both with
-///           (a) HBS_SD_CUT=1 (lazy McCormick, complementarity kept), and
+///           (a) the DEFAULT config (root-aggregated SD block,
+///               complementarity kept) -- this arm used to set HBS_SD_CUT=1,
+///               a knob deleted in 2026-09 with the lazy SD path it fed, and
 ///           (b) HBS_SD_EXACT=1 (persistent exact SD row, leader binarized,
 ///               complementarity dropped).
 ///
@@ -233,10 +235,17 @@ main(int argc, char** argv)
   std::printf("brute force: %d/%d assignments feasible, optimum = %.10f\n",
               feasible_count, 1 << n, brute_opt);
 
-  // (a) sd_cut: lazy McCormick, complementarity kept -- bound-consistent,
-  // not necessarily proven optimal on every run.
-  check_bnb_config(bnb_bin, stem, "HBS_SD_CUT=1",
-                    "sd_cut", brute_opt, /*require_optimal=*/false);
+  // (a) default config: root-aggregated SD block -- bound-consistent, not
+  // necessarily proven optimal on every run.  The env string is empty because
+  // the knob this arm used to set (HBS_SD_CUT) was deleted in 2026-09.
+  //
+  // NOT distinct coverage from (b): HBS_SD_EXACT defaults to 1 and (b)
+  // asserts it fires on these same stems, so (a) takes the identical
+  // SD-exact path, binarizing the leader and dropping complementarity.  It
+  // was equally redundant before the deletion (HBS_SD_CUT=1 did not suppress
+  // SD-exact either).  Arm (c) is the genuine complementarity-KEPT case.
+  check_bnb_config(bnb_bin, stem, "",
+                    "default", brute_opt, /*require_optimal=*/false);
 
   // (b) HBS_SD_EXACT: the persistent exact SD row, leader binarized,
   // complementarity dropped entirely. Must still reproduce the brute-forced

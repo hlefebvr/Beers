@@ -570,8 +570,10 @@ namespace highs::bilevel
         std::vector<Real> lo(n_dual), hi(n_dual);
         for (Index k = 0; k < n_dual; ++k)
           {
-            lo[k] = ::highs::bilevel::util::hgs_lb(model, first_dual_var_idx + k);
-            hi[k] = ::highs::bilevel::util::hgs_ub(model, first_dual_var_idx + k);
+            lo[k] = fbbt_seed(
+              ::highs::bilevel::util::hgs_lb(model, first_dual_var_idx + k));
+            hi[k] = fbbt_seed(
+              ::highs::bilevel::util::hgs_ub(model, first_dual_var_idx + k));
           }
         bool infeasible = false;
         stats_.fbbt_rounds +=
@@ -590,7 +592,21 @@ namespace highs::bilevel
                 // Outward safety margin (same rationale as the SD refiner's
                 // sdUb): the bound feeds cut machinery that can be exactly
                 // tight at the optimum, so never commit a razor-tight value.
-                const Real safe_ub = hi[k] + kSafeMargin * (1.0 + std::fabs(hi[k]));
+                Real safe_ub = hi[k] + kSafeMargin * (1.0 + std::fabs(hi[k]));
+                // Never commit an upper bound below the column's own lower
+                // bound.  fbbt_fixpoint only reports infeasibility at
+                // lo > hi + kCertEps, so a derived hi[k] in [-kCertEps, 0)
+                // on a sign-constrained dual (lb = 0) passes as "feasible"
+                // and would be written as a NEGATIVE ub on a [0, inf)
+                // column, making the KKT model infeasible for purely
+                // numerical reasons.  Clamping to the column lb reads that
+                // dust as what it is -- the dual pinned at its lb -- and is
+                // a no-op whenever the derived bound is genuinely above it.
+                // MEASURED on the 434 curated instances: 434 runs, 0
+                // crossings, but 178 of them commit at exactly
+                // safe_ub - lb == kSafeMargin, i.e. one FBBT ULP away.
+                const Real col_lb = ::highs::bilevel::util::hgs_lb(model, col);
+                if (safe_ub < col_lb) safe_ub = col_lb;
                 // CONTRACT: never clamp the FIXED-side bound dual of a
                 // duality-fixed variable -- apply_dual_side keeps that mu
                 // free-ranged [0, inf) as the only term absorbing the
@@ -1113,6 +1129,22 @@ namespace highs::bilevel
       // shared per-row interval-activity scan: finite-part sums plus per-side
       // infinity counters.  fbbt_fixpoint needs the counters for its
       // single-inf residual trick; row_activity saturates them back to +-inf.
+      // HiGHS stores an infinite bound as +-kHighsInf (1e30), but the FBBT
+      // machinery below detects infinity with `== +-numeric_limits::infinity()`
+      // and saturates to it.  Seeds therefore have to be normalized on the way
+      // in, or the infinity COUNTERS never fire: n_lo_inf/n_hi_inf stay 0, the
+      // documented single-infinity residual trick is dead, and residuals
+      // computed over several 1e30 terms come out finite -- fabricating a
+      // bound, or crossing lo > hi and reporting a spurious infeasibility.
+      static Real
+      fbbt_seed(Real v)
+      {
+        const Real hgs_inf = ::highs::bilevel::util::hgs_infinity();
+        if (v >= hgs_inf) return std::numeric_limits<Real>::infinity();
+        if (v <= -hgs_inf) return -std::numeric_limits<Real>::infinity();
+        return v;
+      }
+
       static void
       row_activity_counted(const FbbtRow& row, const std::vector<Real>& lo,
                            const std::vector<Real>& hi, Real& act_lo,
@@ -1255,7 +1287,13 @@ namespace highs::bilevel
       void
       duality_fixing(InstanceData& data)
       {
-        const Real inf = std::numeric_limits<Real>::infinity();
+        // MUST be the HiGHS infinity (1e30), not numeric_limits::infinity():
+        // data.primal_vars holds bounds verbatim from HiGHS, so a FREE
+        // variable reads -+1e30 and `lb > -numeric_limits::infinity()` is
+        // true for it.  The variable would then be "fixed" at lb = -1e30 and
+        // fixed_side_ set, driving apply_dual_side's mu zeroing and pair
+        // removal for a variable that has no bound-dual column at all.
+        const Real inf = ::highs::bilevel::util::hgs_infinity();
         const Index ul_rows = data.ul_num_primal_constraints;
         for (Index j = data.ul_num_primal_vars; j < data.num_primal_vars; ++j)
           {
@@ -1328,8 +1366,8 @@ namespace highs::bilevel
         scratch_hi_.resize(n_vars);
         for (Index j = 0; j < n_vars; ++j)
           {
-            scratch_lo_[j] = data.primal_vars.lb(j);
-            scratch_hi_[j] = data.primal_vars.ub(j);
+            scratch_lo_[j] = fbbt_seed(data.primal_vars.lb(j));
+            scratch_hi_[j] = fbbt_seed(data.primal_vars.ub(j));
           }
         bool infeasible = false;
         stats_.fbbt_rounds += fbbt_fixpoint(ll_rows_, scratch_lo_, scratch_hi_,
@@ -1526,12 +1564,37 @@ namespace highs::bilevel
             // a duality-fixed var's mu is handled by the fixing itself, and
             // the fixed side's mu must stay free-ranged (see apply_dual_side)
             if (fixed_side_[j]) continue;
+            // The dominance test is stated in ROW space (t_hi <= a*bound)
+            // rather than as t_hi/a vs the bound, and carries only
+            // floating-point dust -- NOT a feasibility slack.  Both halves
+            // are load-bearing:
+            //  * DIRECTION.  The absorption argument above needs the witness
+            //    row TIGHT whenever the multiplier is positive, and it is
+            //    tight only because y_j <= t(x)/a <= t_hi/a <= bound
+            //    collapses to equality.  A permissive margin (the historic
+            //    `t_hi/a <= ub + kCertEps`) breaks that chain: the witness
+            //    row may then carry a slack of up to a*kCertEps, its lambda
+            //    is forced to 0 by complementarity, and the multiplier this
+            //    site pins to 0 has nothing to absorb it.
+            //  * SIZE.  kCertEps is the LP primal feasibility tolerance;
+            //    tolerating that much here would admit witness slack larger
+            //    than the tolerance the complementarity branching itself
+            //    uses.  kForcedEps is the same "only dust" choice made for
+            //    the forced-row flip, whose certificate has the same
+            //    exactness requirement.
+            //  * ROW SPACE.  Dividing the margin by a would make the
+            //    admitted witness slack (a * margin) grow with the
+            //    coefficient; comparing t_hi against a*bound keeps it flat.
+            // MEASURED on the 434 curated instances: the permissive form was
+            // decisive on 4 of 2344 ub-side certificates (momentum1_0_100 /
+            // _50_50, max gap 9.2e-7); everywhere else t_hi/a == bound
+            // EXACTLY, so the tightened test keeps every other reduction.
             if (a > kCertEps)
               {                                    // ub side: y_j <= t_hi/a
                 if (released_ub_[j] || dom_ub_row_[j] >= 0) continue;
                 const Real ub = data.primal_vars.ub(j);
                 if (ub >= inf) continue;
-                if (t_hi / a <= ub + kCertEps)
+                if (t_hi <= a * ub + kForcedEps)
                   {
                     dom_ub_row_[j] = r;
                     ++stats_.dominated_ub.found;
@@ -1542,7 +1605,8 @@ namespace highs::bilevel
                 if (released_lb_[j] || dom_lb_row_[j] >= 0) continue;
                 const Real lb = data.primal_vars.lb(j);
                 if (lb <= -inf) continue;
-                if (t_hi / a >= lb - kCertEps)
+                // a < 0, so t_hi/a >= lb  <=>  t_hi <= a*lb
+                if (t_hi <= a * lb + kForcedEps)
                   {
                     dom_lb_row_[j] = r;
                     ++stats_.dominated_lb.found;
@@ -1669,8 +1733,21 @@ namespace highs::bilevel
                 pin_values_.push_back(0.0);
                 ++stats_.lambda_pinned;
               }
-            else if (!ll_rows_[r].eq && hi[r] <= kPosTol)
+            else if (!ll_rows_[r].eq && hi[r] <= 0.0)
               {
+                // The interval must say lambda_r <= 0, not merely "small":
+                // with lo[r] >= 0 seeded from the sign constraint, hi[r] <= 0
+                // pins lambda_r at 0 as a consequence, whereas hi[r] in
+                // (0, kPosTol] only says it is small.  Forcing that to zero
+                // perturbs stationarity by up to hi[r]*max|D_ij|, which no
+                // feasibility tolerance bounds on a badly scaled row -- and
+                // the commit is PERMANENT (lambda ub := 0 plus pair removal).
+                // kPosTol stays the right test for the POSITIVE pin above,
+                // where it only decides whether a pinned value counts as
+                // nonzero.
+                // MEASURED on the 434 curated instances: the 0-pin fires
+                // 3021 times (3 instances) and hi[r] <= 0 held in every
+                // single case, so this is a free tightening.
                 dead_row_[r] = 1;  // lambda ub := 0 in apply_dual_side
                 pin_values_.push_back(0.0);
                 ++stats_.lambda_pinned;

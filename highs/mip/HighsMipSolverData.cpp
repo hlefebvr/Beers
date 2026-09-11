@@ -30,24 +30,44 @@
 #include "util/HighsIntegers.h"
 
 namespace {
+// LEVERAGE-PROMOTED BRANCHING knobs (see the promotion block at the end of
+// complementarityRootProbe).  HBS_BRANCH_LEVERAGE_MAX=0 turns the feature off
+// entirely (and with it the per-pair min(zA,zB) harvest).
+size_t complLeverageMax() {
+  static const size_t v = [] {
+    const char* p = std::getenv("HBS_BRANCH_LEVERAGE_MAX");
+    if (!p) return size_t{8};
+    const long x = std::atol(p);
+    return x <= 0 ? size_t{0} : (size_t)x;
+  }();
+  return v;
+}
+double complLeverageFrac() {
+  static const double v = [] {
+    const char* p = std::getenv("HBS_BRANCH_LEVERAGE_FRAC");
+    // 0.3, not 0.1: measured on the full curated sweep (leverage-300).  A pair
+    // that only just clears the gate is not a leverage pair, it is noise, and
+    // branching on it costs a worse tree.  The separation is wide and was
+    // measured per instance -- the harmful lseu-0.900000 pair drops out between
+    // 0.1 and 0.2, while both useful pairs (mushroom-best, neos-2978193-inde)
+    // survive to 0.5 and only drop between 0.5 and 0.8.  Anything in [0.2, 0.5]
+    // keeps every win and sheds the loss; 0.3 is the midpoint.
+    return p ? std::atof(p) : 0.3;
+  }();
+  return v;
+}
 // One-shot snapshot of the HBS_PROBE_* experiment-knob family for the
 // complementarity probe (probePass and its drivers). Latched per process on
 // first use -- the same per-process latching the former per-knob function-local
 // statics gave -- so every consumer reads one consistent set of values.
 // Each field preserves its knob's exact historical parse and default; the
 // per-knob semantics are documented at the use sites.
-// Not consolidated here (deliberately): HBS_PROBE_DEPTH2/DEPTH3, which the
 // depth-2 diagnostic re-reads per call (its zero-cost-when-unset gate), and
 // the non-probe HIGHS_COMPL_PROBE_* family.
 struct ProbeEnvConfig {
   bool trace;          // HBS_PROBE_TRACE: probe tracing/time-split diagnostics
   bool perturb;        // HBS_PROBE_PERTURB: probe-LP cost perturbation (dflt on)
   double futility_secs;  // HBS_PROBE_FUTILITY: futility-gate effort-seconds
-  int witness_mode;    // HBS_PROBE_WITNESS: 0=off, 1=count-only, 2=skip the LP
-  size_t witness_cap;  // HBS_PROBE_WITNESS_CAP: witness ring size (min 1)
-  int frozen_base;     // HBS_PROBE_FROZEN_BASE: 1=rewind always, 2=refutes only
-  int skip_dual_lp;    // HBS_PROBE_SKIP_DUAL_LP: 0=off, 1=frozen-gated, 2=all
-  bool side_stats;     // HBS_PROBE_SIDE_STATS: per-block forced-solve stats
   int eval_prop_mode;  // HBS_PROBE_EVALPROP: 2=adaptive (dflt), 1=always, 0=off
   int dec_prop;        // HBS_PROBE_DECPROP: propagate every N-th decision
   bool adapt;          // HBS_PROBE_ADAPT: per-side explore-then-commit (dflt on)
@@ -76,14 +96,6 @@ const ProbeEnvConfig& probeEnv() {
       const char* p = std::getenv("HBS_PROBE_FUTILITY");
       c.futility_secs = p ? std::atof(p) : 30.0;
     }
-    c.witness_mode = intKnob("HBS_PROBE_WITNESS", 0);
-    {
-      const char* p = std::getenv("HBS_PROBE_WITNESS_CAP");
-      c.witness_cap = p ? (size_t)std::max(1L, std::atol(p)) : (size_t)48;
-    }
-    c.frozen_base = intKnob("HBS_PROBE_FROZEN_BASE", 0);
-    c.skip_dual_lp = intKnob("HBS_PROBE_SKIP_DUAL_LP", 0);
-    c.side_stats = flagSet("HBS_PROBE_SIDE_STATS");
     c.eval_prop_mode = intKnob("HBS_PROBE_EVALPROP", 2);
     c.dec_prop = intKnob("HBS_PROBE_DECPROP", 8);
     c.adapt = flagDefaultOn("HBS_PROBE_ADAPT");
@@ -358,7 +370,18 @@ bool HighsMipSolverData::complementarityFeasible(
   const HighsInt numpairs = numComplementarityPairs();
   for (HighsInt i = 0; i < numpairs; ++i) {
     const ComplementarityPairValue value = complementarityPairValue(i, colvalue);
-    if (!value.valid) continue;
+    if (!value.valid) {
+      // FAIL CLOSED.  This is an acceptance gate (addIncumbent), so skipping a
+      // pair we cannot evaluate certifies it vacuously: a row pair is
+      // unevaluable whenever ARstart_ has not been built yet, and any
+      // addIncumbent reaching this before runSetup would then accept an
+      // incumbent with every row pair unchecked.  "Cannot certify" must mean
+      // reject, not accept.
+      feasible = false;
+      if (num_violated) ++*num_violated;
+      if (!full_sweep) return false;
+      continue;
+    }
     if (max_violation) *max_violation = std::max(*max_violation, value.violation);
     if (value.violation > feastol) {
       feasible = false;
@@ -380,6 +403,22 @@ bool HighsMipSolverData::hasViolatedComplementarityPair(
   const auto& row_pairs = mipsolver.model_->bilevel_.row_pairs;
   if (pairs.empty() && row_pairs.empty()) return false;
   const HighsSolution& sol = lp.getLpSolver().getSolution();
+  // The column loop indexes col_value unguarded while the row loop below
+  // checks row_value's length, and that asymmetry looks like an oversight.
+  // It was measured 2026-09-09 and it is not one -- do not "harmonise" them
+  // by adding a size guard here.  Over ~87 000 live calls on 4 curated
+  // instances x {-r lp-lp, -r mip-lp}, plus a 40-instance sweep:
+  //   * col_value.size() == num_col_ at EVERY call (never empty, never
+  //     short), and no pair index was out of range or negative;
+  //   * the LP model status was kOptimal at every call, which is why -- all
+  //     four call sites sit behind scaledOptimal() or immediately after a
+  //     separation round that keeps it;
+  //   * the row_value guard below never fired either (size == num_row_ at
+  //     every call), i.e. the precedent for adding one here is itself inert.
+  // A negative index cannot arise at all: Highs::addComplementarityPair and
+  // addComplementarityRowPair reject out-of-range indices at the API
+  // boundary and are the only writers of orig_model_->bilevel_, and
+  // remapComplementarityPairs only pushes under `ps >= 0 && pl >= 0`.
   for (const auto& pair : pairs) {
     // s side violated when its RESIDUAL from the pair's reference bound is
     // positive (== value for the historic lower-side-at-zero pairs)
@@ -1285,390 +1324,6 @@ std::vector<size_t> HighsMipSolverData::complementarityProbeOrder() const {
   return order;
 }
 
-// Multi-literal probing diagnostic (HBS_PROBE_DEPTH2). Reuses the seeded probe
-// LP + reduced-cost caps and forces SETS of complementarity sides on a scratch
-// domain, reporting the max LP objective reached vs the cutoff:
-//   * single: force one side (baseline -- should match the ordinary probe),
-//   * double: force pairs of sides over the top-K pairs (C(K,2) combos),
-//   * full-commit: force EVERY pair's lambda=0 side, then every s=0 side.
-// If even the full commit stays far below the cutoff, no side-combination can
-// refute and multi-literal dual-proof cuts are dead on the instance; if a
-// combination jumps toward the cutoff there is a cut to harvest. HBS_PROBE_DEPTH2
-// = K (top pairs to scan; default 40); HBS_PROBE_DEPTH3=K3 adds a subsumption-
-// pruned triple scan (irreducible 3-conflicts only). No-op when unset.
-// WARNING: this runs O(K^2)/O(K3^3) LP solves at the root PER root restart, so
-// it consumes root wall-time and distorts solve timing/node counts -- use it for
-// the structure signal (refuted counts), NOT for measuring how fast an instance
-// solves. Time instances cleanly with the env unset.
-void HighsMipSolverData::complementarityProbeDepth2Diag(HighsLpRelaxation* lp,
-                                                        double cutoff) {
-  const char* e = std::getenv("HBS_PROBE_DEPTH2");
-  if (!e || std::atoi(e) == 0) return;
-  if (!lp) {
-    fprintf(stderr, "[depth2] no LP (need LP-backed probing, bit 2)\n");
-    return;
-  }
-  const auto& pairs = mipsolver.model_->bilevel_.pairs;
-  const HighsInt num_col = mipsolver.numCol();
-  if (pairs.empty() || cutoff >= kHighsInf) return;
-  const std::vector<size_t> order = complementarityProbeOrder();
-  const size_t K = std::min<size_t>(std::max(2, std::atoi(e)), order.size());
-
-  HighsDomain dom(getDomain());
-  dom.propagate();
-  if (dom.infeasible()) {
-    fprintf(stderr, "[depth2] base domain infeasible\n");
-    return;
-  }
-  applyRootRedcostCaps(dom, cutoff);
-  lp->setObjectiveLimit(cutoff);
-  lp->resolveLp(&dom);
-
-  // Force the listed columns to 0 (branching bounds), propagate, solve, return
-  // the LP objective (+inf if infeasible/LP-infeasible, -inf if not dual
-  // feasible), then backtrack all forces so `dom` is restored.
-  auto forceAndSolveChanges =
-      [&](const std::vector<HighsDomainChange>& changes) -> double {
-    int applied = 0;
-    bool infeas = false;
-    for (const HighsDomainChange& chg : changes) {
-      if (chg.column < 0 || chg.column >= num_col) continue;
-      dom.changeBound(chg, HighsDomain::Reason::branching());
-      ++applied;
-      if (dom.infeasible()) {
-        infeas = true;
-        break;
-      }
-    }
-    double z;
-    if (infeas) {
-      z = kHighsInf;
-    } else {
-      dom.propagate();
-      if (dom.infeasible()) {
-        z = kHighsInf;
-      } else {
-        HighsLpRelaxation::Status st = lp->resolveLp(&dom);
-        z = lp->unscaledDualFeasible(st)
-                ? lp->getObjective()
-                : (st == HighsLpRelaxation::Status::kInfeasible ? kHighsInf
-                                                                : -kHighsInf);
-      }
-    }
-    for (int i = 0; i < applied; ++i) dom.backtrack();
-    lp->flushDomain(dom);
-    return z;
-  };
-  // Historic column-list shape: fix the listed columns to 0 (used for the
-  // dual sides, whose pin is always ub = 0).
-  auto forceAndSolve = [&](const std::vector<HighsInt>& cols) -> double {
-    std::vector<HighsDomainChange> changes;
-    changes.reserve(cols.size());
-    for (HighsInt c : cols)
-      changes.push_back({0.0, c, HighsBoundType::kUpper});
-    return forceAndSolveChanges(changes);
-  };
-
-  auto finite = [](double v) {
-    return v < kHighsInf && v > -kHighsInf;
-  };
-  // Single-side max (lambda=0 side of each top-K pair).
-  double best1 = -kHighsInf;
-  size_t inf1 = 0;
-  for (size_t a = 0; a < K; ++a) {
-    const double z = forceAndSolve({pairs[order[a]].second});
-    if (z >= kHighsInf) ++inf1;
-    else if (finite(z)) best1 = std::max(best1, z);
-  }
-  // Double-side max over pairs of top-K pairs. Record which pairs (a,b) are
-  // jointly infeasible so depth-3 can skip triples already subsumed by a
-  // 2-literal conflict.
-  double best2 = -kHighsInf;
-  size_t inf2 = 0, combos = 0;
-  std::vector<char> bad2(K * K, 0);
-  for (size_t a = 0; a < K; ++a)
-    for (size_t b = a + 1; b < K; ++b) {
-      ++combos;
-      const double z =
-          forceAndSolve({pairs[order[a]].second, pairs[order[b]].second});
-      if (z >= kHighsInf) {
-        ++inf2;
-        bad2[a * K + b] = bad2[b * K + a] = 1;
-      } else if (finite(z))
-        best2 = std::max(best2, z);
-    }
-  // Depth-3 (HBS_PROBE_DEPTH3=K3, default min(K,25)): count IRREDUCIBLE
-  // 3-literal conflicts -- triples jointly infeasible whose every sub-pair is
-  // NOT already a 2-literal conflict. Only these add pruning power beyond the
-  // depth-2 clique. Skipped unless the env is set.
-  size_t inf3 = 0, tried3 = 0, subsumed3 = 0;
-  size_t K3 = 0;
-  if (const char* e3 = std::getenv("HBS_PROBE_DEPTH3")) {
-    K3 = std::min<size_t>(std::atoi(e3) > 1 ? std::atoi(e3) : 25, K);
-    for (size_t a = 0; a < K3; ++a)
-      for (size_t b = a + 1; b < K3; ++b) {
-        if (bad2[a * K + b]) continue;  // (a,b) already a 2-conflict
-        for (size_t c = b + 1; c < K3; ++c) {
-          if (bad2[a * K + c] || bad2[b * K + c]) {
-            ++subsumed3;
-            continue;
-          }
-          ++tried3;
-          const double z = forceAndSolve({pairs[order[a]].second,
-                                          pairs[order[b]].second,
-                                          pairs[order[c]].second});
-          if (z >= kHighsInf) ++inf3;
-        }
-      }
-  }
-  // Full-commit ceilings: force every pair to one side, then the other.
-  // The s side of an upper-side pair is pinned AT its reference bound (a
-  // raised lower bound), so the s commit goes through the change-based
-  // overload; duals are plain ub=0 fixes.
-  std::vector<HighsInt> all_lam;
-  std::vector<HighsDomainChange> all_s;
-  for (const auto& p : pairs) {
-    all_lam.push_back(p.second);
-    all_s.push_back({p.bound_val, p.first,
-                     p.at_upper ? HighsBoundType::kLower
-                                : HighsBoundType::kUpper});
-  }
-  const double commit_lam = forceAndSolve(all_lam);
-  const double commit_s = forceAndSolveChanges(all_s);
-
-  auto fmt = [&](double v) -> std::string {
-    if (v >= kHighsInf) return "INFEAS(>=cutoff)";
-    if (v <= -kHighsInf) return "n/a";
-    char buf[64];
-    snprintf(buf, sizeof(buf), "%.6g", v);
-    return std::string(buf);
-  };
-  fprintf(stderr,
-          "[depth2] pairs=%zu topK=%zu cutoff=%.6g\n"
-          "[depth2]   single: max=%s  refuted=%zu/%zu\n"
-          "[depth2]   double: max=%s  refuted=%zu/%zu combos\n"
-          "[depth2]   full-commit lambda=0(all): %s   s=0(all): %s\n",
-          pairs.size(), K, cutoff, fmt(best1).c_str(), inf1, K,
-          fmt(best2).c_str(), inf2, combos, fmt(commit_lam).c_str(),
-          fmt(commit_s).c_str());
-  if (K3)
-    fprintf(stderr,
-            "[depth2]   triple: irreducible refuted=%zu/%zu tried (topK3=%zu, "
-            "%zu subsumed by a 2-conflict)\n",
-            inf3, tried3, K3, subsumed3);
-}
-
-namespace {
-// HBS_PROBE_SIDE_STATS: per-process aggregation of probe forced-solve cost,
-// split by which BLOCK the forced bound lives in -- dual (lambda=0 -> D block)
-// vs primal (s=0 / row-pin -> P block).  Answers: (Q1) are dual-side solves
-// actually cheap under warm start (iters), and (free-lunch size) how many
-// dual-side solves are OBJECTIVE-NEUTRAL (LP-feasible with objective == base
-// root objective -> the objective solve was provably wasted; only D-feasibility
-// mattered) vs how many refute by infeasibility (the useful signal) or moved
-// the objective (propagation bridged into P).
-struct ProbeSideStatsAgg {
-  std::mutex mu;
-  bool active = false;
-  std::vector<char> is_lambda;
-  bool lambda_built = false;
-  struct Side {
-    int64_t n = 0;            // forced LP solves on this side
-    int64_t iters = 0;        // total simplex iterations
-    double wall = 0.0;        // total wall seconds in the forced LP solves
-    int64_t cap_hits = 0;     // solves at/over the 1000-iter cap
-    // Refuting = produces a fixing (prop-infeasible, LP-infeasible, or a
-    // dual-feasible bound >= cutoff).  Non-refuting = feasible below cutoff or
-    // no valid bound: the objective-proving solve yielded no decision.
-    int64_t refute_n = 0, refute_iters = 0;
-    int64_t nonref_n = 0, nonref_iters = 0;
-    double nonref_wall = 0.0;
-    int64_t prop_infeas = 0, lp_infeas = 0, cutoff_ref = 0;  // refute breakdown
-  } dual, primal;
-  // Dual-skip gate outcomes (atomic; incremented without the struct mutex).
-  std::atomic<int64_t> gate_frozen_skip{0};   // objective frozen -> LP skipped
-  std::atomic<int64_t> gate_kept_coupled{0};  // kept: coupling cut on lambda
-  std::atomic<int64_t> gate_kept_bridge{0};   // kept: propagation reached P
-  ~ProbeSideStatsAgg() {
-    if (!active) return;
-    const int64_t all_iters = dual.iters + primal.iters;
-    const double all_wall = dual.wall + primal.wall;
-    auto dump = [&](const char* tag, const Side& s) {
-      const double avg = s.n ? (double)s.iters / (double)s.n : 0.0;
-      const double ra = s.refute_n ? (double)s.refute_iters / (double)s.refute_n
-                                   : 0.0;
-      const double na = s.nonref_n ? (double)s.nonref_iters / (double)s.nonref_n
-                                   : 0.0;
-      std::fprintf(stderr,
-                   "[probe-side] %-6s solves=%lld avg_iters=%.1f wall=%.3fs "
-                   "cap_hits=%lld\n"
-                   "[probe-side]   REFUTE (fixing): n=%lld avg_iters=%.1f "
-                   "(prop=%lld lp_infeas=%lld cutoff=%lld)\n"
-                   "[probe-side]   NON-REFUTE (no fixing): n=%lld avg_iters=%.1f "
-                   "iters=%lld (%.1f%% of all probe iters) wall=%.3fs "
-                   "(%.1f%% of all probe wall)\n",
-                   tag, (long long)s.n, avg, s.wall, (long long)s.cap_hits,
-                   (long long)s.refute_n, ra, (long long)s.prop_infeas,
-                   (long long)s.lp_infeas, (long long)s.cutoff_ref,
-                   (long long)s.nonref_n, na, (long long)s.nonref_iters,
-                   all_iters ? 100.0 * (double)s.nonref_iters / (double)all_iters
-                             : 0.0,
-                   s.nonref_wall,
-                   all_wall > 0 ? 100.0 * s.nonref_wall / all_wall : 0.0);
-    };
-    std::fprintf(stderr, "\n[probe-side] === forced-solve cost by block ===\n");
-    dump("DUAL", dual);
-    dump("PRIMAL", primal);
-    std::fprintf(stderr,
-                 "[probe-side] free-lunch: dual-side NON-REFUTE solves burn "
-                 "%lld iters (%.1f%% of probe iters) = %.3fs (%.1f%% of probe "
-                 "wall) -- a D-only feasibility check would replace those\n",
-                 (long long)dual.nonref_iters,
-                 all_iters ? 100.0 * (double)dual.nonref_iters /
-                                 (double)all_iters
-                           : 0.0,
-                 dual.nonref_wall,
-                 all_wall > 0 ? 100.0 * dual.nonref_wall / all_wall : 0.0);
-    const int64_t fs = gate_frozen_skip.load(), kc = gate_kept_coupled.load(),
-                  kb = gate_kept_bridge.load();
-    if (fs || kc || kb)
-      std::fprintf(stderr,
-                   "[probe-side] dual-skip gate: frozen->SKIP=%lld  kept: "
-                   "coupled-cut=%lld  prop-bridged-to-primal=%lld (these two "
-                   "are the objective-refute cases the gate preserves)\n",
-                   (long long)fs, (long long)kc, (long long)kb);
-  }
-};
-ProbeSideStatsAgg g_probe_side_stats;
-
-// HBS_PROBE_SIDE_STATS recorder (probePass): classify one forced-solve
-// outcome by block and fold it into the per-process aggregate above.
-// `cutoff` is the pass cutoff the objective-refute test runs against.
-void recordProbeSide(double cutoff, bool dual_side, bool ran_lp,
-                     bool prop_infeas, HighsLpRelaxation::Status st, bool dfeas,
-                     double o, int64_t iters, double wall) {
-  if (!probeEnv().side_stats) return;
-  auto& S = g_probe_side_stats;
-  std::lock_guard<std::mutex> g(S.mu);
-  S.active = true;
-  auto& side = dual_side ? S.dual : S.primal;
-  ++side.n;
-  side.iters += iters;
-  side.wall += wall;
-  if (iters >= 999) ++side.cap_hits;
-  auto refute = [&](int which) {
-    ++side.refute_n;
-    side.refute_iters += iters;
-    if (which == 0) ++side.prop_infeas;
-    else if (which == 1) ++side.lp_infeas;
-    else ++side.cutoff_ref;
-  };
-  auto nonrefute = [&]() {
-    ++side.nonref_n;
-    side.nonref_iters += iters;
-    side.nonref_wall += wall;
-  };
-  if (prop_infeas) return refute(0);
-  if (!ran_lp) return nonrefute();
-  if (st == HighsLpRelaxation::Status::kInfeasible) return refute(1);
-  if (dfeas && o < kHighsInf && o >= cutoff) return refute(2);
-  nonrefute();  // dual-feasible below cutoff, or no valid bound
-}
-
-// --- Primal witness cache (HBS_PROBE_WITNESS, experiment; probePass). A
-// stored primal-feasible LP solution with obj < cutoff certifies, for every
-// side it already satisfies (under the CURRENT probe domain), that forcing the
-// side cannot be refuted: the forced LP's min <= witness obj < cutoff. That
-// makes the full-optimality "prove obj<cutoff then discard" solve skippable at
-// a vector-compare cost (measurements: docs/compl_probe.md). The pool is
-// pass-local and screened newest-first (recent solutions match the drifted
-// domain best). mode 1 = count-only (solve anyway, verify the prediction),
-// 2 = skip the LP.
-struct ProbeWitnessPool {
-  struct ProbeWitness {
-    std::vector<double> col, row;
-    double obj;
-  };
-  const int mode;   // HBS_PROBE_WITNESS
-  const size_t cap; // HBS_PROBE_WITNESS_CAP
-  // Ring buffer of the newest `cap` witnesses: only the newest entries are
-  // ever scanned (drift locality), so storing more than that -- previously
-  // every optimal solve, ~2*(n+m) doubles each -- was unbounded dead memory
-  // on long passes. Overwriting reuses the vectors' capacity. `pos` counts
-  // total inserts; the j-th newest lives at (pos-1-j) % pool.size().
-  std::vector<ProbeWitness> pool;
-  size_t pos = 0;
-  size_t dbg_lp_evals = 0, dbg_hits = 0, dbg_wrong = 0, dbg_checks = 0;
-  int64_t dbg_iters_hit = 0, dbg_iters_miss = 0;  // count mode only
-  ProbeWitnessPool(int mode, size_t cap) : mode(mode), cap(cap) {}
-  void harvest(HighsLpRelaxation& lp, HighsLpRelaxation::Status st,
-               double cutoff, HighsInt num_col) {
-    if (mode == 0) return;
-    if (st != HighsLpRelaxation::Status::kOptimal) return;  // need primal feas
-    const double o = lp.getObjective();
-    if (!(o < cutoff)) return;
-    const auto& sol = lp.getSolution();
-    if ((HighsInt)sol.col_value.size() < num_col) return;
-    if (pool.size() < cap) {
-      pool.push_back({sol.col_value, sol.row_value, o});
-    } else {
-      ProbeWitness& w = pool[pos % cap];
-      w.col = sol.col_value;
-      w.row = sol.row_value;
-      w.obj = o;
-    }
-    ++pos;
-  }
-  // Called with the force applied + propagated on `dom`: true iff some cached
-  // solution lies inside the current domain box (cols AND model rows), i.e. it
-  // is feasible for the exact LP about to be solved, proving min < cutoff.
-  // Scan newest-first (drift locality -- recent solutions match the current
-  // domain best); the pool itself is capped at `cap` entries (ring above).
-  bool find(const HighsDomain& dom, double cutoff, double feastol,
-            HighsInt num_col) {
-    const HighsInt nrow = (HighsInt)dom.row_lower_.size();
-    const size_t n = pool.size();
-    for (size_t j = 0; j < n; ++j) {
-      const auto& w = pool[(pos - 1 - j) % n];
-      ++dbg_checks;
-      bool ok = w.obj < cutoff;
-      for (HighsInt c = 0; ok && c < num_col; ++c) {
-        const double tol = feastol * std::max(1.0, std::fabs(w.col[c]));
-        ok = w.col[c] >= dom.col_lower_[c] - tol &&
-             w.col[c] <= dom.col_upper_[c] + tol;
-      }
-      const HighsInt rlim = std::min(nrow, (HighsInt)w.row.size());
-      for (HighsInt r = 0; ok && r < rlim; ++r) {
-        const double tol = feastol * std::max(1.0, std::fabs(w.row[r]));
-        ok = w.row[r] >= dom.row_lower_[r] - tol &&
-             w.row[r] <= dom.row_upper_[r] + tol;
-      }
-      if (ok) return true;
-    }
-    return false;
-  }
-};
-
-// Dual-skip gate (HBS_PROBE_SKIP_DUAL_LP) stack scan: did propagating a dual
-// (lambda=0) force stay entirely inside the dual block? Any row pin or
-// non-lambda column change from stack position `nstack0` on touches the
-// PRIMAL block (the propagation "bridged into P"), which would let the
-// P-only objective move -- so the force is not frozen.
-bool probeForceStayedInDualBlock(const HighsDomain& dom, HighsInt nstack0,
-                                 HighsInt num_col,
-                                 const std::vector<char>& is_lambda) {
-  const auto& stack = dom.getDomainChangeStack();
-  for (HighsInt i = nstack0; i < (HighsInt)stack.size(); ++i) {
-    const HighsDomainChange& c = stack[i];
-    // A row pin or any non-lambda column change touches the primal block.
-    if (c.isRow || c.column < 0 || c.column >= num_col ||
-        !is_lambda[c.column])
-      return false;
-  }
-  return true;
-}
-}  // namespace
-
 // THE one complementarity probe pass, shared by the serial root probe and the
 // background side-probe. On CALLER-OWNED copies under `cutoff`: applies the
 // reduced-cost caps, warms the LP against the capped base domain (so forced
@@ -1702,6 +1357,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   double* const improving_lb = outputs.improving_lb;
   std::vector<ProbeProof>* const proofs = outputs.proofs;
   std::vector<double>* const pair_z = outputs.pair_z;
+  std::vector<double>* const pair_minz = outputs.pair_minz;
   ProbeShare* const share = outputs.share;
   // Wall-clock stop for the pass (see the header comment): checked at the
   // same granularity as `cancel`, i.e. between forced-LP evaluations.
@@ -1756,25 +1412,6 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
                               ::highs::bilevel::core::det_ticks_per_sec()
                         : mipsolver.timer_.read() - futility_effort0;
   };
-  // --- Primal witness cache (HBS_PROBE_WITNESS, experiment): pass-local pool
-  // of primal-feasible below-cutoff LP solutions; see ProbeWitnessPool above
-  // for the rationale, ring-buffer memory bound, and mode semantics. Every
-  // harvest/find call below happens under use_lp (lp is valid there).
-  const int witness_mode = probeEnv().witness_mode;
-  ProbeWitnessPool witness(witness_mode, probeEnv().witness_cap);
-  if (use_lp)  // the base solution is a witness
-    witness.harvest(*lp, warm_status, cutoff, num_col);
-  // --- Frozen-base probing (HBS_PROBE_FROZEN_BASE, experiment). Anchor the
-  // warm base iterate; each probe re-solve warm-starts from the BASE basis
-  // (not the previous forced basis) via an O(n+m) rewind. Purely a warm-start
-  // change: solve results (and thus decisions) stay valid either way; restore
-  // failure falls back to chaining. (measurements: docs/compl_probe.md)
-  const int frozen_base =
-      probeEnv().frozen_base;  // 1 = rewind always, 2 = after refutes only
-  bool anchor_on = frozen_base && use_lp &&
-                   lp->getLpSolver().probeAnchorStore() == HighsStatus::kOk;
-  bool anchor_dirty = false;    // base domain tightened since the anchor
-  size_t dbg_reanchors = 0;
   // Pass-level wall split (HBS_PROBE_TRACE): where the probe time actually
   // goes -- forced-domain propagation vs LP solves vs everything else.
   const bool trace_time = probeEnv().trace;
@@ -1783,39 +1420,6 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // force changeBound, backtrack+flushDomain, decision cascades.
   double dbg_t_chg = 0.0, dbg_t_back = 0.0, dbg_t_dec = 0.0;
   const double dbg_pass_t0 = trace_time ? mipsolver.timer_.read() : 0.0;
-  // Block classification of a forced bound, shared by the side-stats recorder
-  // and the dual-skip experiment: a column pair's .second (lambda) lives in the
-  // dual block; s / row-pins live in the primal block.
-  std::vector<char> probe_is_lambda((size_t)num_col, 0);
-  for (const auto& p : mipsolver.model_->bilevel_.pairs)
-    if (p.second >= 0 && p.second < num_col) probe_is_lambda[p.second] = 1;
-  for (const auto& p : mipsolver.model_->bilevel_.row_pairs)
-    if (p.second >= 0 && p.second < num_col) probe_is_lambda[p.second] = 1;
-  auto isDualForce = [&](const HighsDomainChange& f) {
-    return !f.isRow && f.column >= 0 && f.column < num_col &&
-           probe_is_lambda[f.column];
-  };
-  // HBS_PROBE_SKIP_DUAL_LP: skip the full-monolith LP solve for dual-side
-  // (lambda=0) forces, but ONLY when the objective is provably frozen -- so the
-  // skip can never miss an objective (cutoff) refute.  Frozen requires BOTH:
-  //   (a) no coupling cut in the probe LP ties lambda to the objective, and
-  //   (b) propagating lambda=0 changed no primal-block bound (no bridge into P).
-  // When frozen, forcing lambda=0 leaves the P-only objective unchanged, so the
-  // only refute it could ever produce is D-infeasibility (measured ~never); a
-  // non-frozen dual force (coupled, or propagation bridged into P as on
-  // neos-1109824) falls through to the full solve.  Mode 2 = unconditional skip
-  // (the old ceiling experiment) for A/B.
-  const int skip_dual_lp =
-      probeEnv().skip_dual_lp;  // 0=off, 1=frozen-gated, 2=unconditional
-  // Probe LP coupling flag: does any cut in the (copied) probe LP re-couple the
-  // blocks?  Scanned once per pass -- when false, no lambda is objective-coupled
-  // through a cut, so gate (a) is satisfied for every dual force.
-  const bool probe_lp_coupled =
-      (skip_dual_lp && use_lp) ? lp->hasCouplingCut(probe_is_lambda) : false;
-  // HBS_PROBE_SIDE_STATS: recordProbeSide (namespace above) classifies each
-  // forced-solve outcome by block; this flag gates the per-solve iteration
-  // and wall snapshots that feed it.
-  const bool side_stats_on = probeEnv().side_stats;
   // Evaluate one forced side on the base domain and return a VALID lower bound
   // on the objective over {improving solutions with this side forced}: +inf if
   // the side is refuted (propagation-infeasible, LP-infeasible, or a
@@ -1826,18 +1430,6 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   auto evalSide = [&](const HighsDomainChange& force,
                       bool lp_allowed = true) -> double {
     ++dbg_scanned;
-    // Re-anchor at the tightened base before probing: CHAIN from the current
-    // basis to the new base optimum and anchor there (dom holds the base
-    // domain here; the force is applied below).  Near-free after a decision.
-    // (rationale + measurements: docs/compl_probe.md)
-    if (anchor_on && anchor_dirty && use_lp && lp_allowed) {
-      anchor_dirty = false;
-      HighsLpRelaxation::Status st = lp->resolveLp(&dom);
-      witness.harvest(*lp, st, cutoff, num_col);
-      ++dbg_reanchors;
-      if (lp->getLpSolver().probeAnchorStore() != HighsStatus::kOk)
-        anchor_on = false;
-    }
     // Per-eval propagation of the force (HBS_PROBE_EVALPROP: 2 = adaptive,
     // the default; 1 = always; 0 = never).  Skipping is VALID: the LP solves
     // a weaker relaxation, so z can only be weaker -- fewer decisions at
@@ -1847,12 +1439,6 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     const bool eval_prop =
         eval_prop_mode == 1 ||
         (eval_prop_mode == 2 && (dbg_scanned <= 50 || dbg_prop > 0));
-    // Dual-side (lambda=0) force?  Drives the skip gate and side stats.
-    const bool dual_force = isDualForce(force);
-    // Snapshot the change stack so we can tell whether propagating lambda=0
-    // bridges into a PRIMAL bound (which would let the P-only objective move).
-    const HighsInt nstack0 =
-        (skip_dual_lp && dual_force) ? dom.getNumDomainChanges() : 0;
     {
       const double tc0 = trace_time ? mipsolver.timer_.read() : 0.0;
       dom.changeBound(force, HighsDomain::Reason::branching());
@@ -1864,54 +1450,16 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       if (trace_time) dbg_t_prop += mipsolver.timer_.read() - t0;
     }
     double z;
-    bool wit_hit = false;
     bool ran_lp = false;
-    // Frozen dual force => objective provably cannot move, so a full solve can
-    // only ever return the base bound (non-refuting) or D-infeasibility; skip
-    // it.  Frozen requires no coupling cut on lambda AND no primal bound
-    // touched by propagation.  Mode 2 forces frozen=true (ceiling experiment).
-    bool frozen = false;
-    if (skip_dual_lp && dual_force && !dom.infeasible()) {
-      if (skip_dual_lp >= 2) {
-        frozen = true;
-      } else if (!probe_lp_coupled) {
-        frozen = probeForceStayedInDualBlock(dom, nstack0, num_col,
-                                             probe_is_lambda);
-      }
-      if (frozen)
-        g_probe_side_stats.gate_frozen_skip.fetch_add(1);
-      else if (probe_lp_coupled)
-        g_probe_side_stats.gate_kept_coupled.fetch_add(1);
-      else
-        g_probe_side_stats.gate_kept_bridge.fetch_add(1);
-    }
-    const bool lp_ok = lp_allowed && !(skip_dual_lp && dual_force && frozen);
-    // HBS_PROBE_SIDE_STATS: snapshot iters + wall before the forced solve.
-    int64_t side_it0 = 0;
-    double side_wall0 = 0.0;
-    if (side_stats_on && !dom.infeasible() && use_lp && lp_ok) {
-      side_it0 = lp->getNumLpIterations();
-      side_wall0 = mipsolver.timer_.read();
-    }
-    if (!dom.infeasible() && use_lp && lp_ok && witness_mode) {
-      ++witness.dbg_lp_evals;
-      wit_hit = witness.find(dom, cutoff, feastol, num_col);
-      if (wit_hit) ++witness.dbg_hits;
-    }
+    const bool lp_ok = lp_allowed;
     if (dom.infeasible()) {
       ++dbg_prop;
       z = kHighsInf;
-      recordProbeSide(cutoff, dual_force, /*ran_lp=*/false, /*prop_infeas=*/true,
-                      HighsLpRelaxation::Status::kInfeasible, false, 0.0, 0, 0.0);
-    } else if (use_lp && lp_ok && !(wit_hit && witness_mode >= 2)) {
+    } else if (use_lp && lp_ok) {
       ran_lp = true;
-      const int64_t it0 = witness_mode ? lp->getNumLpIterations() : 0;
       const double lp_t0 = trace_time ? mipsolver.timer_.read() : 0.0;
       HighsLpRelaxation::Status st = lp->resolveLp(&dom);
       if (trace_time) dbg_t_lp += mipsolver.timer_.read() - lp_t0;
-      if (witness_mode)
-        (wit_hit ? witness.dbg_iters_hit : witness.dbg_iters_miss) +=
-            lp->getNumLpIterations() - it0;
       const double o = lp->getObjective();
       const bool dfeas = lp->unscaledDualFeasible(st);
       if (dfeas && o < kHighsInf) {
@@ -1953,17 +1501,9 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       } else {
         z = -kHighsInf;  // no valid bound
       }
-      // Count-mode soundness check: a witnessed side must never refute.
-      if (wit_hit && z >= cutoff) ++witness.dbg_wrong;
-      witness.harvest(*lp, st, cutoff, num_col);
-      if (side_stats_on)
-        recordProbeSide(cutoff, dual_force, /*ran_lp=*/true,
-                        /*prop_infeas=*/false, st, dfeas, o,
-                        lp->getNumLpIterations() - side_it0,
-                        mipsolver.timer_.read() - side_wall0);
     } else {
-      // LP skipped: witnessed (mode 2, cannot refute), aborted direction, or
-      // unavailable. No valid lower bound either way.
+      // LP skipped: aborted direction, or unavailable.  No valid lower bound
+      // either way.
       z = -kHighsInf;
     }
     {
@@ -1972,15 +1512,6 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       if (use_lp && lp_allowed) lp->flushDomain(dom);
       if (trace_time) dbg_t_back += mipsolver.timer_.read() - tb0;
     }
-    // Frozen-base rewind: drop this probe's pivots so the next solve
-    // warm-starts from the anchored base basis.  Mode 1 rewinds after every
-    // solve (measured net loss); mode 2 only after refuted evals, whose
-    // objective-limit exit leaves a poor warm start.  On failure fall back
-    // to chaining (correctness unaffected either way).
-    // (measurements: docs/compl_probe.md)
-    if (anchor_on && ran_lp && (frozen_base == 1 || z >= cutoff) &&
-        lp->getLpSolver().probeAnchorRestore() != HighsStatus::kOk)
-      anchor_on = false;
     return z;
   };
   // Apply a decided side globally (record it + cascade its propagation). Sets
@@ -2022,11 +1553,6 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       dom.propagate();
     }
     if (dom.infeasible()) proved = true;
-    // The decision tightened the BASE domain, so the frozen anchor no longer
-    // sits at the base optimum: probes rewinding to it would re-pivot through
-    // every accumulated fixing.  Re-anchor at the new base before the next
-    // probe.
-    anchor_dirty = true;
     if (trace_time) dbg_t_dec += mipsolver.timer_.read() - td0;
   };
   // Cross-worker bus drain (parallel root pass): apply the decisions other
@@ -2075,7 +1601,6 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
         dec_since_prop = 0;
         dom.propagate();
       }
-      anchor_dirty = true;
     }
     if (dom.infeasible()) {
       proved = true;
@@ -2181,6 +1706,15 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       if (zbest > -kHighsInf && zbest < kHighsInf && zbest > (*pair_z)[i])
         (*pair_z)[i] = zbest;
     }
+    // Two-sided branching value of this pair.  Only meaningful when BOTH
+    // sides produced a finite bound (an aborted / witness-skipped side is
+    // -inf and says nothing); a refuted side (+inf) means the pair is being
+    // DECIDED right below, not branched on, so it is excluded too.
+    if (pair_minz && i < pair_minz->size() && zA > -kHighsInf &&
+        zB > -kHighsInf && zA < kHighsInf && zB < kHighsInf) {
+      const double pairV = std::min(zA, zB);
+      if (pairV > (*pair_minz)[i]) (*pair_minz)[i] = pairV;
+    }
     if (rA && rB) {
       proved = true;
       break;
@@ -2272,14 +1806,6 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
             "cutoff=%.6g\n",
             dbg_scanned, dbg_prop + dbg_lpref, dbg_prop, dbg_lpref, out.size(),
             stall_limit, dbg_minobj, dbg_maxobj, cutoff);
-  // Drop the frozen-base anchor: the LP object outlives the pass (bg sweeps,
-  // depth-2 diag, -R bound LPs) and must go back to in-place factor updates.
-  if (frozen_base && use_lp) {
-    lp->getLpSolver().probeAnchorClear();
-    if (probeEnv().trace)
-      fprintf(stderr, "[probe-fb] anchor=%d reanchors=%zu\n", (int)anchor_on,
-              dbg_reanchors);
-  }
   if (trace_time) {
     const double pass_dt = mipsolver.timer_.read() - dbg_pass_t0;
     const double rest =
@@ -2298,27 +1824,6 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // Signal closure to the peer workers of a parallel pass (their drains and
   // the shared cancel pick it up).
   if (share && proved) share->proved.store(true, std::memory_order_relaxed);
-  if (witness_mode && witness.dbg_lp_evals) {
-    fprintf(stderr,
-            "[probe-wit] mode=%d lp_evals=%zu hits=%zu (%.1f%%) wrong=%zu "
-            "pool=%zu checks=%zu\n",
-            witness_mode, witness.dbg_lp_evals, witness.dbg_hits,
-            100.0 * (double)witness.dbg_hits / (double)witness.dbg_lp_evals,
-            witness.dbg_wrong, witness.pool.size(), witness.dbg_checks);
-    if (witness_mode == 1)
-      fprintf(stderr,
-              "[probe-wit] iters/solve: witnessed=%.1f (n=%zu) "
-              "unwitnessed=%.1f (n=%zu)\n",
-              witness.dbg_hits
-                  ? (double)witness.dbg_iters_hit / (double)witness.dbg_hits
-                  : 0.0,
-              witness.dbg_hits,
-              witness.dbg_lp_evals > witness.dbg_hits
-                  ? (double)witness.dbg_iters_miss /
-                        (double)(witness.dbg_lp_evals - witness.dbg_hits)
-                  : 0.0,
-              witness.dbg_lp_evals - witness.dbg_hits);
-  }
   return proved;
 }
 
@@ -2735,12 +2240,17 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
 
   // Only harvest per-side bounds for pseudocost seeding when the probe-seeded
   // pseudocost branching rule is selected; otherwise the store is never built.
+  const bool leverage_on = complLeverageMax() > 0;
   const bool seed_pseudocost =
       mipsolver.options_mip_->mip_complementarity_branching_rule == 2;
+  compl_leverage_pairs_.clear();
   if (seed_pseudocost) {
     compl_force0_degradation_.assign(num_col, -1.0);
     compl_force0_target_.assign(num_col, 0.0);
   }
+  // Two-sided per-pair branching value for the leverage promotion below.
+  std::vector<double> pair_minz;
+  if (leverage_on) pair_minz.assign(pairs.size(), -kHighsInf);
 
   // All probing happens on a private copy of the global domain; only the
   // recorded decisions are applied back to the global domain at the end.
@@ -2755,12 +2265,6 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   const size_t stall_limit = complProbeStallLimit(total_pairs);
   std::atomic<bool> no_cancel{false};
   std::vector<HighsDomainChange> decisions;
-  // Multi-literal (depth-2) probing DIAGNOSTIC, env-gated -- measures whether
-  // forcing COMBINATIONS of complementarity sides reaches the cutoff where
-  // single sides do not. Run with `-j 1 HBS_PROBE_DEPTH2=1` (needs the serial
-  // path + LP-backed probing). Zero cost when the env is unset.
-  complementarityProbeDepth2Diag(use_lp ? complprobelp.get() : nullptr,
-                                 upper_limit);
   // By-product gates (shared with the background side-probe).
   const bool rootlb_on = probeEnv().rootlb;
   const bool dualproof_on = probeEnv().dualproof;
@@ -2872,6 +2376,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
     ProbePassOutputs sinks;
     sinks.improving_lb = rootlb_on ? &improving_lb : nullptr;
     sinks.proofs = dualproof_on ? &proofs : nullptr;
+    sinks.pair_minz = leverage_on ? &pair_minz : nullptr;
     proved_no_improvement =
         probePass(probedom, use_lp ? complprobelp.get() : nullptr, upper_limit,
                   order, stall_limit, no_cancel, decisions, cfg, sinks);
@@ -2893,6 +2398,52 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
       const double delta = compl_force0_target_[col] - complrootvalue[col];
       if (std::fabs(delta) <= feastol) continue;  // need a nonzero move
       ps.addObservation(col, delta, deg);   // delta<0 down, delta>0 up
+    }
+  }
+
+  // LEVERAGE PROMOTION.  A pair whose TWO-SIDED probe value min(zA, zB)
+  // covers a large slice of the root gap is a high-value branching dichotomy
+  // -- but such a pair is usually SATISFIED by the node LP (its dual sits at 0
+  // there), so HighsSearch's violation filter never offers it as a candidate
+  // and the search grinds through the unit-leverage pairs instead.  Publish
+  // the top few so selectBranchingCandidate can branch on them anyway.
+  //
+  // Why min and not the one-sided degradation: zeroing a dual can look
+  // spectacular on its own (on mushroom-best 4230 of the error pairs report a
+  // 4208 dual-side jump) while the sibling child stays at the root value, so
+  // the branch is worth nothing.  min(zA, zB) is what the dichotomy actually
+  // guarantees.
+  //
+  // The gate is deliberately narrow: at least `complLeverageFrac()` of the
+  // root gap the probe measured against, and at most `complLeverageMax()`
+  // pairs.  PRIORITY only, never a correctness input.
+  // (mechanism + measurements: docs/compl_probe.md)
+  if (leverage_on && upper_limit < kHighsInf && complrootlpobj > -kHighsInf) {
+    const double root_gap = upper_limit - complrootlpobj;
+    if (root_gap > feastol) {
+      const double thresh = complrootlpobj + complLeverageFrac() * root_gap;
+      std::vector<std::pair<double, HighsInt>> cand;
+      for (size_t i = 0; i < pair_minz.size(); ++i)
+        if (pair_minz[i] >= thresh) cand.emplace_back(pair_minz[i], (HighsInt)i);
+      std::sort(cand.begin(), cand.end(),
+                [](const std::pair<double, HighsInt>& a,
+                   const std::pair<double, HighsInt>& b) {
+                  return a.first > b.first;
+                });
+      const size_t keep = std::min<size_t>(cand.size(), complLeverageMax());
+      compl_leverage_pairs_.reserve(keep);
+      for (size_t k = 0; k < keep; ++k)
+        compl_leverage_pairs_.push_back(cand[k].second);
+      if (probeEnv().trace && !compl_leverage_pairs_.empty()) {
+        fprintf(stderr,
+                "[probe-lev] %zu/%zu promoted pair(s), rootlp=%.6g gap=%.6g "
+                "thr=%.6g:",
+                compl_leverage_pairs_.size(), cand.size(), complrootlpobj,
+                root_gap, thresh);
+        for (HighsInt p : compl_leverage_pairs_)
+          fprintf(stderr, " %d(%.6g)", (int)p, pair_minz[p]);
+        fprintf(stderr, "\n");
+      }
     }
   }
 
@@ -3238,8 +2789,17 @@ void HighsMipSolverData::remapComplementarityPairs() {
     const HighsInt n_pres_row = presolvedModel.num_row_;
     const HighsInt* orig_row = postSolveStack.getOrigRowsIndex();
     std::vector<HighsInt> presolved_row_of(n_orig_row, -1);
-    for (HighsInt i = 0; i < n_pres_row; ++i)
-      presolved_row_of[orig_row[i]] = i;
+    for (HighsInt i = 0; i < n_pres_row; ++i) {
+      // Bounds-guard the scatter, exactly as buildPresolvedColMap does for the
+      // sibling column map.  origRowIndex is NOT bounded by the original row
+      // count: HighsPostsolveStack::appendCutsToModel hands appended rows
+      // indices origNumRow++, and both the restart cut roll-in and
+      // addSdRootAggregateModelRows call it -- so from the second presolve
+      // onward any surviving appended row indexes past the end here and
+      // writes out of bounds on the heap.
+      const HighsInt orow = orig_row[i];
+      if (orow >= 0 && orow < n_orig_row) presolved_row_of[orow] = i;
+    }
     row_pairs.reserve(orig_row_pairs.size());
     for (const auto& orig_rpair : orig_row_pairs) {
       const HighsInt row = orig_rpair.first, lam = orig_rpair.second;
@@ -3353,6 +2913,12 @@ void HighsMipSolverData::runSetup() {
 
   // Indicate that the first LP has not been solved
   this->getLp().setSolvedFirstLp(false);
+
+  // Leverage-promoted branching pairs are indices into the PREVIOUS epoch's
+  // pair list; a restart re-presolves and remaps.  Drop them here rather than
+  // rely on complementarityRootProbe running again (it may be budget-skipped),
+  // which would otherwise leave the search preferring an unrelated pair.
+  compl_leverage_pairs_.clear();
 
   last_disptime = -kHighsInf;
   disptime = 0;
@@ -3783,6 +3349,9 @@ void HighsMipSolverData::runSetup() {
       debugsolobj +=
           mipsolver.colCost(i) * HighsCDouble(debugSolution.debugSolution[i]);
     debugSolution.debugSolObjective = static_cast<double>(debugsolobj);
+    // The presolved space was just rebuilt, so any cached row activity is
+    // stale even when the row count is unchanged; registerDomain recomputes.
+    debugSolution.debugSolRowActivity.clear();
     debugSolution.registerDomain(getDomain());
     assert(checkSolution(debugSolution.debugSolution));
   }
@@ -4137,6 +3706,29 @@ double HighsMipSolverData::percentageInactiveIntegers() const {
 }
 
 void HighsMipSolverData::performRestart() {
+  // This function rebuilds presolvedModel, postSolveStack, the complroot*
+  // state and the global domain -- and mipsolver.model_ points AT
+  // presolvedModel, which the side probe's probePass reads throughout its
+  // sweep (bilevel_.pairs, in particular).  Running the two concurrently is a
+  // data race on the model the probe is deciding against.
+  //
+  // It cannot happen today, and this call is a NO-OP on both paths rather
+  // than a fix; it is here so the ordering is a property of this function
+  // instead of a property of who happens to call it:
+  //   * HighsMipSolver.cpp's performRestart lambda calls
+  //     stopBackgroundProbe() on the line before, and the sole `goto restart`
+  //     does too;
+  //   * performRootRestart runs inside evaluateRootNode, i.e. inside
+  //     runRootRestartPhase, which completes before the only
+  //     startBackgroundProbe() call.
+  // MEASURED (2026-09-09) at every performRestart entry: bgprobe_active == 0
+  // on 9 restarts over 4 curated instances in `-r mip-lp -j 8`, with the
+  // probe demonstrably live in that configuration (general30-30-30-20-20-9:
+  // 3 probe spawns against 3 restarts -- without that control the reading
+  // would be vacuous).  `-r lp-lp -j 8` restarts zero times on those
+  // instances, so mip-lp is where this is observable at all.
+  // stopBackgroundProbe() returns immediately when !bgprobe_active_.
+  stopBackgroundProbe();
   HighsBasis root_basis;
   HighsPseudocostInitialization pscostinit(
       getPseudoCost(), mipsolver.options_mip_->mip_pscost_minreliable,
@@ -4988,6 +4580,333 @@ static void clockOff(HighsProfiling* profiling) {
   if (clock2_running) profiling->stop(kMipClockEvaluateRootNode2);
 }
 
+// The root heuristics pass of evaluateRootNode: root reduced-cost fixing,
+// RENS and the feasibility pump, each followed by a re-solve of the root LP
+// and -- when global bounds moved -- one more separation round.  It was
+// written as a `do { ... } while (false)` whose `break`s are early exits from
+// the pass, so those become `return false` (carry on with the root
+// evaluation) and the infeasible/limit exits become `return true` (the caller
+// must stop the root clock and return).
+bool HighsMipSolverData::runRootHeuristicsPass(
+    HighsMipWorker& worker, HighsSeparation& sepa, HighsProfiling* profiling,
+    HighsLpRelaxation::Status& status, HighsInt& nseparounds) {
+  if (rootlpsol.empty()) return false;
+  if (upper_limit != kHighsInf && !moreHeuristicsAllowed()) return false;
+
+  if (mipsolver.options_mip_->mip_heuristic_run_root_reduced_cost) {
+    profiling->start(kMipClockRootHeuristicsReducedCost);
+    heuristics.rootReducedCost(worker);
+    profiling->stop(kMipClockRootHeuristicsReducedCost);
+    heuristics.flushStatistics(mipsolver, worker);
+  }
+
+  if (checkLimits()) return true;
+
+  // if there are new global bound changes we re-evaluate the LP and do one
+  // more separation round
+  bool separate = !getDomain().getChangedCols().empty();
+  profiling->start(kMipClockEvaluateRootLp);
+  status = evaluateRootLp(worker);
+  profiling->stop(kMipClockEvaluateRootLp);
+  if (status == HighsLpRelaxation::Status::kInfeasible)
+    return true;
+  if (separate && getLp().scaledOptimal(status)) {
+    HighsInt ncuts;
+    profiling->start(kMipClockRootSeparationRound1);
+    const bool root_separation_round_result =
+        rootSeparationRound(worker, sepa, ncuts, status);
+    profiling->stop(kMipClockRootSeparationRound1);
+    if (root_separation_round_result) return true;
+    ++nseparounds;
+    printDisplayLine();
+  }
+
+  if (upper_limit != kHighsInf && !moreHeuristicsAllowed()) return false;
+
+  if (checkLimits()) return true;
+  if (mipsolver.options_mip_->mip_heuristic_run_rens) {
+    profiling->start(kMipClockRootHeuristicsRens);
+    heuristics.RENS(worker, rootlpsol);
+    profiling->stop(kMipClockRootHeuristicsRens);
+    heuristics.flushStatistics(mipsolver, worker);
+  }
+
+  if (checkLimits()) return true;
+  // if there are new global bound changes we re-evaluate the LP and do one
+  // more separation round
+  separate = !getDomain().getChangedCols().empty();
+  profiling->start(kMipClockEvaluateRootLp);
+  status = evaluateRootLp(worker);
+  profiling->stop(kMipClockEvaluateRootLp);
+  if (status == HighsLpRelaxation::Status::kInfeasible)
+    return true;
+  if (separate && getLp().scaledOptimal(status)) {
+    HighsInt ncuts;
+    profiling->start(kMipClockRootSeparationRound2);
+    const bool root_separation_round_result =
+        rootSeparationRound(worker, sepa, ncuts, status);
+    profiling->stop(kMipClockRootSeparationRound2);
+    if (root_separation_round_result) return true;
+    ++nseparounds;
+
+    printDisplayLine();
+    // Possibly query existence of an external solution
+    if (!mipsolver.submip)
+      mipsolver.mipdata_->queryExternalSolution(
+          mipsolver.solution_objective_,
+          kExternalMipSolutionQueryOriginEvaluateRootNode3);
+  }
+
+  if (upper_limit != kHighsInf || mipsolver.submip) return false;
+
+  if (checkLimits()) return true;
+  profiling->start(kMipClockRootFeasibilityPump);
+  heuristics.feasibilityPump(worker);
+  profiling->stop(kMipClockRootFeasibilityPump);
+  heuristics.flushStatistics(mipsolver, worker);
+
+  if (checkLimits()) return true;
+  profiling->start(kMipClockEvaluateRootLp);
+  status = evaluateRootLp(worker);
+  profiling->stop(kMipClockEvaluateRootLp);
+  if (status == HighsLpRelaxation::Status::kInfeasible)
+    return true;
+  return false;
+}
+
+// For LP-LP bilevel: no integer vars → getFractionalIntegers() is always empty.
+// Also trigger root separation when complementarity pairs are violated.
+// Root separation only fires when mip_complementarity_root_cuts=true
+// (mip_complementarity_root_cuts=true also raises the stall limit to 25).
+bool HighsMipSolverData::hasViolatedComplementarityPairs() {
+  if (!mipsolver.options_mip_->mip_complementarity_root_cuts) return false;
+  if (!mipsolver.options_mip_->mip_complementarity_cuts) return false;
+  // The scan itself (signed residual-vs-dual test on the LP solution) is
+  // the canonical member; see its header comment for the semantics.
+  return hasViolatedComplementarityPair(getLp());
+}
+
+// One round of the root separation loop of evaluateRootNode.  The loop
+// condition, the surrounding kMipClockRootSeparation clock and the two exits
+// that cannot cross a function boundary stay with the caller: this returns
+// kContinue for a normal round, kBreak where the inline body used to `break`,
+// and kReturn where it used to stop the separation clock and leave the root
+// evaluation.  Every local below is an alias into the per-pass loop state, so
+// the body is unchanged from when it was inline.
+HighsMipSolverData::RootSepaStep HighsMipSolverData::rootSeparationLoopStep(
+    HighsMipWorker& worker, HighsSeparation& sepa,
+    highs::parallel::TaskGroup& tg, HighsProfiling* profiling,
+    HighsLpRelaxation::Status& status, RootSepaLoop& loop,
+    HighsInt maxSepaRounds, bool hasSdTemplate,
+    bool compute_analytic_centre) {
+  HighsInt& stall = loop.stall;
+  HighsInt& bound_stall = loop.bound_stall;
+  double& smoothprogress = loop.smoothprogress;
+  HighsInt& nseparounds = loop.nseparounds;
+  std::vector<double>& avgdirection = loop.avgdirection;
+  std::vector<double>& curdirection = loop.curdirection;
+
+  printDisplayLine();
+
+  if (checkLimits()) {
+    return RootSepaStep::kReturn;
+  }
+
+  if (nseparounds == maxSepaRounds) return RootSepaStep::kBreak;
+
+  removeFixedIndices();
+
+  if (!mipsolver.submip && restartAllowed() &&
+      mipsolver.options_mip_->presolve != kHighsOffString) {
+    // Early separation exit to go restart -- pointless (and wasteful of
+    // cut rounds) when the restart below is disabled, hence the gate.
+    double fixingRate = percentageInactiveIntegers();
+    if (fixingRate >= 10.0) {
+      stall = -1;
+      return RootSepaStep::kBreak;
+    }
+  }
+
+  ++nseparounds;
+
+  HighsInt ncuts;
+
+  const HighsInt pool_cuts_before_round = getCutPool().getNumCuts();
+  profiling->start(kMipClockRootSeparationRound);
+  const bool root_separation_round_result =
+      rootSeparationRound(worker, sepa, ncuts, status);
+  profiling->stop(kMipClockRootSeparationRound);
+  if (root_separation_round_result) {
+    return RootSepaStep::kReturn;
+  }
+  // Round-exit for template-only rounds: when the SD template is the SOLE
+  // reason this loop is running (no fractional integers, no flag-enabled
+  // complementarity root cuts) and the round added no CUT, exit instead
+  // of spending the stall allowance.  The check is on cut-pool growth,
+  // not on rootSeparationRound's ncuts, which also counts propagation
+  // bound changes -- the root redcost fixpoint yields those every round
+  // on some instances (xuLarge) and would keep an SD-slack loop spinning.
+  // Node separation is unaffected: a root-slack template still separates
+  // in the tree (hp1/K5030 win via node cuts with zero root cuts), and
+  // default mode never entered this loop at all, so exiting early only
+  // converges to default behavior.
+  if (hasSdTemplate && getCutPool().getNumCuts() == pool_cuts_before_round &&
+      getLp().getFractionalIntegers().empty() &&
+      !hasViolatedComplementarityPairs())
+    return RootSepaStep::kBreak;
+  if (nseparounds >= 5 && !mipsolver.submip && !analyticCenterComputed &&
+      compute_analytic_centre) {
+    if (checkLimits()) {
+      return RootSepaStep::kReturn;
+    }
+    profiling->start(kMipClockRootSeparationFinishAnalyticCentreComputation);
+    finishAnalyticCenterComputation(tg);
+    profiling->stop(kMipClockRootSeparationFinishAnalyticCentreComputation);
+
+    profiling->start(kMipClockRootSeparationCentralRounding);
+    heuristics.centralRounding(worker);
+    profiling->stop(kMipClockRootSeparationCentralRounding);
+
+    heuristics.flushStatistics(mipsolver, worker);
+
+    if (checkLimits()) {
+      return RootSepaStep::kReturn;
+    }
+    profiling->start(kMipClockRootSeparationEvaluateRootLp);
+    status = evaluateRootLp(worker);
+    profiling->stop(kMipClockRootSeparationEvaluateRootLp);
+    if (status == HighsLpRelaxation::Status::kInfeasible) {
+      return RootSepaStep::kReturn;
+    }
+  }
+
+  HighsCDouble sqrnorm = 0.0;
+  const auto& solvals = getLp().getSolution().col_value;
+
+  for (HighsInt i = 0; i != mipsolver.numCol(); ++i) {
+    curdirection[i] = firstlpsol[i] - solvals[i];
+
+    // if (mip.integrality_[i] == 2 && lp.getObjective() > firstobj &&
+    //    std::abs(curdirection[i]) > 1e-6)
+    //  pseudocost.addObservation(i, -curdirection[i],
+    //                            lp.getObjective() - firstobj);
+
+    sqrnorm += curdirection[i] * curdirection[i];
+  }
+#if 1
+  double scale = double(1.0 / sqrt(sqrnorm));
+  sqrnorm = 0.0;
+  HighsCDouble dotproduct = 0.0;
+  for (HighsInt i = 0; i != mipsolver.numCol(); ++i) {
+    avgdirection[i] =
+        (scale * curdirection[i] - avgdirection[i]) / nseparounds;
+    sqrnorm += avgdirection[i] * avgdirection[i];
+    dotproduct += avgdirection[i] * curdirection[i];
+  }
+#endif
+
+  double progress = double(dotproduct / sqrt(sqrnorm));
+
+  if (nseparounds == 1) {
+    smoothprogress = progress;
+  } else {
+    double alpha = 1.0 / 3.0;
+    double nextprogress = (1.0 - alpha) * smoothprogress + alpha * progress;
+
+    if (nextprogress < smoothprogress * 1.01 &&
+        (getLp().getObjective() - firstlpsolobj) <=
+            (rootlpsolobj - firstlpsolobj) * 1.001)
+      ++stall;
+    else {
+      stall = 0;
+    }
+    smoothprogress = nextprogress;
+  }
+
+  // Bound-based tailing-off exit for the COMPLEMENTARITY root-cut
+  // configuration (HBS_SEP_BOUND_STALL_K, default 5; 0 disables): k
+  // consecutive rounds without LP OBJECTIVE improvement end root
+  // separation, regardless of whether separators still produce cuts.
+  // The stock stall test above requires the smoothed DIRECTION progress
+  // to stagnate as well, and a loop whose cuts keep displacing the
+  // vertex without lifting the bound resets it every round -- on
+  // xuLarge under -C root that ran 34-60 rounds with the bound frozen
+  // bit-for-bit from round 1 (76s over 23 instances for zero tree
+  // change).  Objective-stagnation ALONE being sufficient is standard
+  // practice (SCIP separating/maxstallroundsroot, default 1; the classic
+  // Padberg-Rinaldi tailing-off rule); k = 5 is deliberately more
+  // patient than SCIP because ncuts here also counts propagation bound
+  // changes and the SD-template rounds deliver their content late on
+  // some families.
+  //
+  // SCOPE: armed only under mip_complementarity_root_cuts (-C root /
+  // both) -- the configuration the win was measured in.  Everything
+  // else (the native separators on integer-carrying models, the
+  // SD-template fallback rounds) keeps the stock exit criteria
+  // unchanged.  Measured on the curated 434 at defaults no instance
+  // even reaches 6 rounds, so this gate changes nothing there today;
+  // it guarantees the default path stays stock-identical by
+  // construction rather than empirically.
+  static const HighsInt bound_stall_k = [] {
+    const char* p = std::getenv("HBS_SEP_BOUND_STALL_K");
+    return p ? (HighsInt)std::atoi(p) : (HighsInt)5;
+  }();
+  // A clamped or quasi-infinite LP objective carries no improvement
+  // signal: on biella1_0_100 the root objective sits pinned at 1e+10 for
+  // the whole separation phase while the loop's real payoff (propagation
+  // and conflict content that close the root at ONE node) never touches
+  // it -- counting those rounds as stalled turned an 8.5s solve into a
+  // timeout.  Leave the counter untouched there: neither progress nor
+  // stagnation is observable.
+  const double bound_improve_tol =
+      1e-6 * std::max(1.0, std::fabs(getLp().getObjective()));
+  if (std::fabs(getLp().getObjective()) >= 1e9 ||
+      std::fabs(rootlpsolobj) >= 1e9)
+    ;  // no signal
+  else if (getLp().getObjective() > rootlpsolobj + bound_improve_tol)
+    bound_stall = 0;
+  else
+    ++bound_stall;
+
+  rootlpsolobj = getLp().getObjective();
+  getLp().setIterationLimit(std::max(10000, int(10 * avgrootlpiters)));
+  if (ncuts == 0) return RootSepaStep::kBreak;
+  if (mipsolver.options_mip_->mip_complementarity_root_cuts &&
+      bound_stall_k > 0 && bound_stall >= bound_stall_k)
+    return RootSepaStep::kBreak;
+
+  // Possibly query existence of an external solution
+  if (!mipsolver.submip)
+    mipsolver.mipdata_->queryExternalSolution(
+        mipsolver.solution_objective_,
+        kExternalMipSolutionQueryOriginEvaluateRootNode1);
+  return RootSepaStep::kContinue;
+}
+
+HighsMipSolverData::RootRestartOutcome HighsMipSolverData::performRootRestart(
+    highs::parallel::TaskGroup& tg, HighsProfiling* profiling,
+    double fixingRate, bool check_terminate) {
+  tg.cancel();
+  // With no integer columns, percentageInactiveIntegers() reports the
+  // fraction of complementarity pairs resolved by root propagation, so the
+  // stock "integer columns" wording would be misleading -- name it.
+  const bool compl_mode = isPurePairModel();
+  highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+               "\n%.1f%% %s, restarting\n", fixingRate,
+               compl_mode ? "complementarities resolved"
+                          : "inactive integer columns");
+  tg.taskWait();
+  profiling->start(kMipClockPerformRestart);
+  performRestart();
+  profiling->stop(kMipClockPerformRestart);
+  if (check_terminate && mipsolver.terminate())
+    return RootRestartOutcome::kReturnBare;
+  ++numRestartsRoot;
+  if (mipsolver.modelstatus_ == HighsModelStatus::kNotset)
+    return RootRestartOutcome::kRestartLoop;
+  return RootRestartOutcome::kReturnClockOff;
+}
+
 void HighsMipSolverData::evaluateRootNode(HighsMipWorker& worker) {
   // The analytic centre only feeds central rounding (a heuristic that cannot
   // produce complementarity-feasible points) and bound fixing; skip the IPM
@@ -5179,24 +5098,14 @@ restart:
       mipsolver.options_mip_->presolve != kHighsOffString) {
     double fixingRate = percentageInactiveIntegers();
     if (fixingRate >= 10.0) {
-      tg.cancel();
-      // With no integer columns, percentageInactiveIntegers() reports the
-      // fraction of complementarity pairs resolved by root propagation, so the
-      // stock "integer columns" wording would be misleading -- name it.
-      const bool compl_mode = isPurePairModel();
-      highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-                   "\n%.1f%% %s, restarting\n", fixingRate,
-                   compl_mode ? "complementarities resolved"
-                              : "inactive integer columns");
-      tg.taskWait();
-      profiling->start(kMipClockPerformRestart);
-      performRestart();
-      profiling->stop(kMipClockPerformRestart);
-      ++numRestartsRoot;
-      if (mipsolver.modelstatus_ == HighsModelStatus::kNotset) {
+      const RootRestartOutcome outcome =
+          performRootRestart(tg, profiling, fixingRate,
+                             /*check_terminate=*/false);
+      if (outcome == RootRestartOutcome::kRestartLoop) {
         clockOff(profiling);
         goto restart;
       }
+      if (outcome == RootRestartOutcome::kReturnBare) return;
 
       return clockOff(profiling);
     }
@@ -5210,230 +5119,66 @@ restart:
     fflush(stdout);
   }
   profiling->start(kMipClockRootSeparation);
-  std::vector<double> avgdirection;
-  std::vector<double> curdirection;
-  avgdirection.resize(mipsolver.numCol());
-  curdirection.resize(mipsolver.numCol());
-
-  HighsInt stall = 0;
-  HighsInt bound_stall = 0;  // consecutive rounds with an unmoved LP objective
-  double smoothprogress = 0.0;
-  HighsInt nseparounds = 0;
+  // Per-pass state of the root separation loop (see rootSeparationLoopStep).
+  // `stall` and `nseparounds` are read again after the loop -- by the restart
+  // block and the sentence-style root log -- hence the aliases, which keep
+  // every later use spelled exactly as it was.
+  RootSepaLoop loop;
+  loop.avgdirection.resize(mipsolver.numCol());
+  loop.curdirection.resize(mipsolver.numCol());
+  HighsInt& stall = loop.stall;
+  HighsInt& nseparounds = loop.nseparounds;
   HighsSeparation sepa(worker);
   sepa.setLpRelaxation(&getLp());
-
-  // For LP-LP bilevel: no integer vars → getFractionalIntegers() is always empty.
-  // Also trigger root separation when complementarity pairs are violated.
-  // Root separation only fires when mip_complementarity_root_cuts=true
-  // (mip_complementarity_root_cuts=true also raises the stall limit to 25).
-  auto hasViolatedComplementarityPairs = [&]() -> bool {
-    if (!mipsolver.options_mip_->mip_complementarity_root_cuts) return false;
-    if (!mipsolver.options_mip_->mip_complementarity_cuts) return false;
-    // The scan itself (signed residual-vs-dual test on the LP solution) is
-    // the canonical member; see its header comment for the semantics.
-    return hasViolatedComplementarityPair(getLp());
-  };
 
   // mip_complementarity_root_cuts=true:  25 rounds (aggressive root cutting).
   // mip_complementarity_root_cuts=false:  3 rounds (standard, but complementarity
   //   root separation is disabled via hasViolatedComplementarityPairs anyway).
   const HighsInt rootStallLimit =
       mipsolver.options_mip_->mip_complementarity_root_cuts ? 25 : 3;
-  // An installed SD projected-cut template also demands root rounds: the
-  // separator lives in the generic separators vector and self-gates by
-  // violation, but the loop gate below knows nothing about it -- without
-  // this clause an LP-LP model (no fractional integers) whose
-  // complementarity pairs happen to be root-satisfied (or with
-  // mip_complementarity_root_cuts off, e.g. the lazy-SD default) never
-  // enters the loop and the SD cut never gets its root shot, though a
-  // single root cut can close the gap outright (clique family).  The
-  // intersection/Balas separator still self-gates at the root on
-  // mip_complementarity_root_cuts (HighsComplementarityCuts.cpp), so this
-  // does not re-enable root intersection cuts.
+  // HISTORY, and why this reads orig_model_ on purpose.  This clause was
+  // added for the SD projected-cut separator, which lived in the generic
+  // `separators` vector: without it an LP-LP model (no fractional integers)
+  // whose complementarity pairs happen to be root-satisfied never entered
+  // the loop and the SD cut never got its root shot.  That separator is
+  // GONE -- `separators` now holds tableau / path / mod-k /
+  // HighsComplementarityCuts / HighsSdCapBoundCuts, and the only remaining
+  // sd_template consumer is addSdRootAggregateModelRows, which has already
+  // run (inside finalizeRootModel) by the time we get here.  So this is no
+  // longer a gate in front of a template consumer; it is a plain "take root
+  // rounds on SD-template instances" knob, and the review finding that it
+  // must therefore read the PRESOLVED template does not follow.
+  //
+  // The index spaces differ in COUNT -- remapSdTemplate can drop links
+  // (measured e.g. orig=320 -> solving=59) and can clear the presolved copy
+  // outright -- and the BOOLEAN DOES diverge.  (An earlier revision of this
+  // comment claimed "0 divergences over ~90 root evaluations"; that was
+  // measured without reaching a restart and is RETRACTED.)  Reproduced:
+  // K5040W06.KNP under -r mip-lp restarts, and the restart's remapSdTemplate
+  // reports "all 40 link(s) vanished under presolve (0 zero, 40 folded)", so
+  // the presolved template is empty while orig_model_ still carries 40 links
+  // and this gate reads TRUE with nothing left to serve.  Mode- AND
+  // restart-dependent: 15 of 24 sampled mip-lp runs restart, 0 of the lp-lp
+  // runs do -- which is why a single-mode sweep saw nothing.
+  //
+  // Left reading orig_model_ anyway: the consequence is COST ONLY (extra root
+  // separation rounds plus the raised stall allowance), never a wrong answer,
+  // and switching the read is not obviously better -- it would also stop
+  // taking rounds on instances whose template survives. Backlog 6.3.
   const bool hasSdTemplate = !mipsolver.orig_model_->bilevel_.sd_template.links.empty();
   while (getLp().scaledOptimal(status) &&
          (!getLp().getFractionalIntegers().empty() ||
           hasViolatedComplementarityPairs() || hasSdTemplate) &&
          stall < rootStallLimit) {
-    printDisplayLine();
-
-    if (checkLimits()) {
+    const RootSepaStep step =
+        rootSeparationLoopStep(worker, sepa, tg, profiling, status, loop,
+                               maxSepaRounds, hasSdTemplate,
+                               compute_analytic_centre);
+    if (step == RootSepaStep::kReturn) {
       profiling->stop(kMipClockRootSeparation);
       return clockOff(profiling);
     }
-
-    if (nseparounds == maxSepaRounds) break;
-
-    removeFixedIndices();
-
-    if (!mipsolver.submip && restartAllowed() &&
-        mipsolver.options_mip_->presolve != kHighsOffString) {
-      // Early separation exit to go restart -- pointless (and wasteful of
-      // cut rounds) when the restart below is disabled, hence the gate.
-      double fixingRate = percentageInactiveIntegers();
-      if (fixingRate >= 10.0) {
-        stall = -1;
-        break;
-      }
-    }
-
-    ++nseparounds;
-
-    HighsInt ncuts;
-
-    const HighsInt pool_cuts_before_round = getCutPool().getNumCuts();
-    profiling->start(kMipClockRootSeparationRound);
-    const bool root_separation_round_result =
-        rootSeparationRound(worker, sepa, ncuts, status);
-    profiling->stop(kMipClockRootSeparationRound);
-    if (root_separation_round_result) {
-      profiling->stop(kMipClockRootSeparation);
-      return clockOff(profiling);
-    }
-    // Round-exit for template-only rounds: when the SD template is the SOLE
-    // reason this loop is running (no fractional integers, no flag-enabled
-    // complementarity root cuts) and the round added no CUT, exit instead
-    // of spending the stall allowance.  The check is on cut-pool growth,
-    // not on rootSeparationRound's ncuts, which also counts propagation
-    // bound changes -- the root redcost fixpoint yields those every round
-    // on some instances (xuLarge) and would keep an SD-slack loop spinning.
-    // Node separation is unaffected: a root-slack template still separates
-    // in the tree (hp1/K5030 win via node cuts with zero root cuts), and
-    // default mode never entered this loop at all, so exiting early only
-    // converges to default behavior.
-    if (hasSdTemplate && getCutPool().getNumCuts() == pool_cuts_before_round &&
-        getLp().getFractionalIntegers().empty() &&
-        !hasViolatedComplementarityPairs())
-      break;
-    if (nseparounds >= 5 && !mipsolver.submip && !analyticCenterComputed &&
-        compute_analytic_centre) {
-      if (checkLimits()) {
-        profiling->stop(kMipClockRootSeparation);
-        return clockOff(profiling);
-      }
-      profiling->start(kMipClockRootSeparationFinishAnalyticCentreComputation);
-      finishAnalyticCenterComputation(tg);
-      profiling->stop(kMipClockRootSeparationFinishAnalyticCentreComputation);
-
-      profiling->start(kMipClockRootSeparationCentralRounding);
-      heuristics.centralRounding(worker);
-      profiling->stop(kMipClockRootSeparationCentralRounding);
-
-      heuristics.flushStatistics(mipsolver, worker);
-
-      if (checkLimits()) {
-        profiling->stop(kMipClockRootSeparation);
-        return clockOff(profiling);
-      }
-      profiling->start(kMipClockRootSeparationEvaluateRootLp);
-      status = evaluateRootLp(worker);
-      profiling->stop(kMipClockRootSeparationEvaluateRootLp);
-      if (status == HighsLpRelaxation::Status::kInfeasible) {
-        profiling->stop(kMipClockRootSeparation);
-        return clockOff(profiling);
-      }
-    }
-
-    HighsCDouble sqrnorm = 0.0;
-    const auto& solvals = getLp().getSolution().col_value;
-
-    for (HighsInt i = 0; i != mipsolver.numCol(); ++i) {
-      curdirection[i] = firstlpsol[i] - solvals[i];
-
-      // if (mip.integrality_[i] == 2 && lp.getObjective() > firstobj &&
-      //    std::abs(curdirection[i]) > 1e-6)
-      //  pseudocost.addObservation(i, -curdirection[i],
-      //                            lp.getObjective() - firstobj);
-
-      sqrnorm += curdirection[i] * curdirection[i];
-    }
-#if 1
-    double scale = double(1.0 / sqrt(sqrnorm));
-    sqrnorm = 0.0;
-    HighsCDouble dotproduct = 0.0;
-    for (HighsInt i = 0; i != mipsolver.numCol(); ++i) {
-      avgdirection[i] =
-          (scale * curdirection[i] - avgdirection[i]) / nseparounds;
-      sqrnorm += avgdirection[i] * avgdirection[i];
-      dotproduct += avgdirection[i] * curdirection[i];
-    }
-#endif
-
-    double progress = double(dotproduct / sqrt(sqrnorm));
-
-    if (nseparounds == 1) {
-      smoothprogress = progress;
-    } else {
-      double alpha = 1.0 / 3.0;
-      double nextprogress = (1.0 - alpha) * smoothprogress + alpha * progress;
-
-      if (nextprogress < smoothprogress * 1.01 &&
-          (getLp().getObjective() - firstlpsolobj) <=
-              (rootlpsolobj - firstlpsolobj) * 1.001)
-        ++stall;
-      else {
-        stall = 0;
-      }
-      smoothprogress = nextprogress;
-    }
-
-    // Bound-based tailing-off exit for the COMPLEMENTARITY root-cut
-    // configuration (HBS_SEP_BOUND_STALL_K, default 5; 0 disables): k
-    // consecutive rounds without LP OBJECTIVE improvement end root
-    // separation, regardless of whether separators still produce cuts.
-    // The stock stall test above requires the smoothed DIRECTION progress
-    // to stagnate as well, and a loop whose cuts keep displacing the
-    // vertex without lifting the bound resets it every round -- on
-    // xuLarge under -C root that ran 34-60 rounds with the bound frozen
-    // bit-for-bit from round 1 (76s over 23 instances for zero tree
-    // change).  Objective-stagnation ALONE being sufficient is standard
-    // practice (SCIP separating/maxstallroundsroot, default 1; the classic
-    // Padberg-Rinaldi tailing-off rule); k = 5 is deliberately more
-    // patient than SCIP because ncuts here also counts propagation bound
-    // changes and the SD-template rounds deliver their content late on
-    // some families.
-    //
-    // SCOPE: armed only under mip_complementarity_root_cuts (-C root /
-    // both) -- the configuration the win was measured in.  Everything
-    // else (the native separators on integer-carrying models, the
-    // SD-template fallback rounds) keeps the stock exit criteria
-    // unchanged.  Measured on the curated 434 at defaults no instance
-    // even reaches 6 rounds, so this gate changes nothing there today;
-    // it guarantees the default path stays stock-identical by
-    // construction rather than empirically.
-    static const HighsInt bound_stall_k = [] {
-      const char* p = std::getenv("HBS_SEP_BOUND_STALL_K");
-      return p ? (HighsInt)std::atoi(p) : (HighsInt)5;
-    }();
-    // A clamped or quasi-infinite LP objective carries no improvement
-    // signal: on biella1_0_100 the root objective sits pinned at 1e+10 for
-    // the whole separation phase while the loop's real payoff (propagation
-    // and conflict content that close the root at ONE node) never touches
-    // it -- counting those rounds as stalled turned an 8.5s solve into a
-    // timeout.  Leave the counter untouched there: neither progress nor
-    // stagnation is observable.
-    const double bound_improve_tol =
-        1e-6 * std::max(1.0, std::fabs(getLp().getObjective()));
-    if (std::fabs(getLp().getObjective()) >= 1e9 ||
-        std::fabs(rootlpsolobj) >= 1e9)
-      ;  // no signal
-    else if (getLp().getObjective() > rootlpsolobj + bound_improve_tol)
-      bound_stall = 0;
-    else
-      ++bound_stall;
-
-    rootlpsolobj = getLp().getObjective();
-    getLp().setIterationLimit(std::max(10000, int(10 * avgrootlpiters)));
-    if (ncuts == 0) break;
-    if (mipsolver.options_mip_->mip_complementarity_root_cuts &&
-        bound_stall_k > 0 && bound_stall >= bound_stall_k)
-      break;
-
-    // Possibly query existence of an external solution
-    if (!mipsolver.submip)
-      mipsolver.mipdata_->queryExternalSolution(
-          mipsolver.solution_objective_,
-          kExternalMipSolutionQueryOriginEvaluateRootNode1);
+    if (step == RootSepaStep::kBreak) break;
   }
   profiling->stop(kMipClockRootSeparation);
   if (profiling->mip_) {
@@ -5512,89 +5257,8 @@ restart:
 
   profiling->stop(kMipClockEvaluateRootNode0);
   profiling->start(kMipClockEvaluateRootNode1);
-  do {
-    if (rootlpsol.empty()) break;
-    if (upper_limit != kHighsInf && !moreHeuristicsAllowed()) break;
-
-    if (mipsolver.options_mip_->mip_heuristic_run_root_reduced_cost) {
-      profiling->start(kMipClockRootHeuristicsReducedCost);
-      heuristics.rootReducedCost(worker);
-      profiling->stop(kMipClockRootHeuristicsReducedCost);
-      heuristics.flushStatistics(mipsolver, worker);
-    }
-
-    if (checkLimits()) return clockOff(profiling);
-
-    // if there are new global bound changes we re-evaluate the LP and do one
-    // more separation round
-    bool separate = !getDomain().getChangedCols().empty();
-    profiling->start(kMipClockEvaluateRootLp);
-    status = evaluateRootLp(worker);
-    profiling->stop(kMipClockEvaluateRootLp);
-    if (status == HighsLpRelaxation::Status::kInfeasible)
-      return clockOff(profiling);
-    if (separate && getLp().scaledOptimal(status)) {
-      HighsInt ncuts;
-      profiling->start(kMipClockRootSeparationRound1);
-      const bool root_separation_round_result =
-          rootSeparationRound(worker, sepa, ncuts, status);
-      profiling->stop(kMipClockRootSeparationRound1);
-      if (root_separation_round_result) return clockOff(profiling);
-      ++nseparounds;
-      printDisplayLine();
-    }
-
-    if (upper_limit != kHighsInf && !moreHeuristicsAllowed()) break;
-
-    if (checkLimits()) return clockOff(profiling);
-    if (mipsolver.options_mip_->mip_heuristic_run_rens) {
-      profiling->start(kMipClockRootHeuristicsRens);
-      heuristics.RENS(worker, rootlpsol);
-      profiling->stop(kMipClockRootHeuristicsRens);
-      heuristics.flushStatistics(mipsolver, worker);
-    }
-
-    if (checkLimits()) return clockOff(profiling);
-    // if there are new global bound changes we re-evaluate the LP and do one
-    // more separation round
-    separate = !getDomain().getChangedCols().empty();
-    profiling->start(kMipClockEvaluateRootLp);
-    status = evaluateRootLp(worker);
-    profiling->stop(kMipClockEvaluateRootLp);
-    if (status == HighsLpRelaxation::Status::kInfeasible)
-      return clockOff(profiling);
-    if (separate && getLp().scaledOptimal(status)) {
-      HighsInt ncuts;
-      profiling->start(kMipClockRootSeparationRound2);
-      const bool root_separation_round_result =
-          rootSeparationRound(worker, sepa, ncuts, status);
-      profiling->stop(kMipClockRootSeparationRound2);
-      if (root_separation_round_result) return clockOff(profiling);
-      ++nseparounds;
-
-      printDisplayLine();
-      // Possibly query existence of an external solution
-      if (!mipsolver.submip)
-        mipsolver.mipdata_->queryExternalSolution(
-            mipsolver.solution_objective_,
-            kExternalMipSolutionQueryOriginEvaluateRootNode3);
-    }
-
-    if (upper_limit != kHighsInf || mipsolver.submip) break;
-
-    if (checkLimits()) return clockOff(profiling);
-    profiling->start(kMipClockRootFeasibilityPump);
-    heuristics.feasibilityPump(worker);
-    profiling->stop(kMipClockRootFeasibilityPump);
-    heuristics.flushStatistics(mipsolver, worker);
-
-    if (checkLimits()) return clockOff(profiling);
-    profiling->start(kMipClockEvaluateRootLp);
-    status = evaluateRootLp(worker);
-    profiling->stop(kMipClockEvaluateRootLp);
-    if (status == HighsLpRelaxation::Status::kInfeasible)
-      return clockOff(profiling);
-  } while (false);
+  if (runRootHeuristicsPass(worker, sepa, profiling, status, nseparounds))
+    return clockOff(profiling);
 
   profiling->stop(kMipClockEvaluateRootNode1);
   profiling->start(kMipClockEvaluateRootNode2);
@@ -5663,20 +5327,14 @@ restart:
       double fixingRate = percentageInactiveIntegers();
       if (fixingRate >= 2.5 + 7.5 * mipsolver.submip ||
           (!mipsolver.submip && fixingRate > 0 && numRestarts == 0)) {
-        tg.cancel();
-        const bool compl_mode = isPurePairModel();
-        highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-                     "\n%.1f%% %s, restarting\n", fixingRate,
-                     compl_mode ? "complementarities resolved"
-                                : "inactive integer columns");
+        // Hoisted ahead of the shared restart body below; nothing that body
+        // does before this point reads stall, maxSepaRounds or nseparounds.
         if (stall != -1) maxSepaRounds = std::min(maxSepaRounds, nseparounds);
-        tg.taskWait();
-        profiling->start(kMipClockPerformRestart);
-        performRestart();
-        profiling->stop(kMipClockPerformRestart);
-        if (mipsolver.terminate()) return;
-        ++numRestartsRoot;
-        if (mipsolver.modelstatus_ == HighsModelStatus::kNotset) {
+        const RootRestartOutcome outcome =
+            performRootRestart(tg, profiling, fixingRate,
+                               /*check_terminate=*/true);
+        if (outcome == RootRestartOutcome::kReturnBare) return;
+        if (outcome == RootRestartOutcome::kRestartLoop) {
           clockOff(profiling);
           goto restart;
         }
@@ -5902,37 +5560,748 @@ void HighsMipSolverData::remapCapBoundLinks() {
                  (int)dst.mapped_generation, dst.lambda, dst.obj_ratio);
 }
 
+namespace {
+// Composition state for the mapped column-list branch of
+// HighsMipSolverData::remapSdTemplate: the affine postsolve map `amap`, the
+// disable diagnostics `fail`, the accumulating base form (base_acc/base_cst)
+// and the per-channel counters are shared by the affine composer and all
+// three channel mappers, so they live together here rather than as a long
+// parameter list.  Every phase reads and writes `usable`; once it is false
+// the later phases are no-ops, exactly as the original `if (usable && ...)`
+// guards enforced.
+struct SdTemplateRemapper {
+  using AffinePrimalMap = presolve::HighsPostsolveStack::AffinePrimalMap;
+
+  explicit SdTemplateRemapper(const HighsLp::HighsSdTemplate& src)
+      : src(src) {}
+
+  const HighsLp::HighsSdTemplate& src;
+  AffinePrimalMap amap;
+
+  // Precise disable diagnostics (item: sound template mapping).  Records
+  // the FIRST mechanism that fails a form: which poison type bound and the
+  // first offending ORIGINAL column.  transformForm fills kind/col; the
+  // call sites fill where/link.  Diagnostic only -- every soundness
+  // decision still keys on the boolean failure itself.
+  struct RemapFail {
+    const char* where = nullptr;  // "base" / "link-expr" / "u_col" / ...
+    HighsInt link = -1;           // ordinal in the ORIGINAL link list
+    const char* kind = nullptr;   // mechanism name
+    HighsInt col = -1;            // first offending original column
+  } fail;
+
+  HighsLp::HighsSdTemplate out;
+  double base_cst = 0.0;
+  std::map<HighsInt, double> base_acc;
+  HighsInt links_kept = 0, links_zero = 0, links_folded = 0, links_merged = 0;
+  bool usable = false;
+
+  static const char* poisonKind(const AffinePrimalMap::Expr& e) {
+    return AffinePrimalMap::poisonCauseName(e.cause);
+  }
+
+  bool buildAffineMap(presolve::HighsPostsolveStack& postSolveStack);
+  bool transformForm(const std::vector<HighsInt>& idx,
+                     const std::vector<double>& val,
+                     std::vector<HighsInt>& out_idx,
+                     std::vector<double>& out_val, double& out_const);
+  void mapBaseForm();
+  void mapRowChannel();
+  void mapColChannel();
+  void mapPairChannel();
+  void publish(HighsLp::HighsSdTemplate& dst);
+  void report(const HighsLogOptions& log_options,
+              const HighsLp::HighsSdTemplate& dst) const;
+};
+
+// Collect the support of every original form the template references and ask
+// the cumulative postsolve stack for the affine recovery of those columns.
+bool SdTemplateRemapper::buildAffineMap(
+    presolve::HighsPostsolveStack& postSolveStack) {
+  std::vector<HighsInt> support;
+  for (HighsInt c : src.base_index) support.push_back(c);
+  for (const auto& lk : src.links) {
+    support.push_back(lk.u_col);
+    for (HighsInt c : lk.expr_index) support.push_back(c);
+    for (HighsInt c : lk.expr2_index) support.push_back(c);
+  }
+  for (const auto& lk : src.col_links) {
+    support.push_back(lk.u_col);
+    for (HighsInt c : lk.expr_index) support.push_back(c);
+  }
+  return postSolveStack.buildAffinePrimalMap(support, amap);
+}
+
+// Compose a linear form; returns false if any support column is
+// poisoned.  Result written as (index, value) lists + constant.
+//
+// DUPLICATE-COLUMN PAIR REWRITE: a merged pair's individual recoveries
+// are piecewise (poisoned), but when the FORM contains both members
+// with coefficients proportional by the merge scale,
+//   c_col*x_col + c_dup*x_dup = c_col*(x_col + scale*x_dup) = c_col*z
+// is an exact identity at every feasible point, and z (the merged
+// variable) recovers affinely -- substitute c_col * z-expression.
+// The proportionality is CHECKED per form, never assumed: template
+// forms drawn from model rows satisfy it automatically (that is what
+// made the columns mergeable), while forms with private coefficients
+// (the base form's d_l on follower duplicates with differing costs)
+// fail the check and correctly keep the form unmappable.  Single-
+// column uses (u_col, pair/col channels) never see this path: they
+// read amap.expr directly and stay disabled on poisoned entries.
+bool SdTemplateRemapper::transformForm(const std::vector<HighsInt>& idx,
+                                       const std::vector<double>& val,
+                                       std::vector<HighsInt>& out_idx,
+                                       std::vector<double>& out_val,
+                                       double& out_const) {
+  std::map<HighsInt, double> acc;
+  double cst = 0.0;
+  // Pass A: raw per-original-column coefficients (a column may repeat).
+  std::map<HighsInt, double> raw;
+  for (size_t k = 0; k < idx.size(); ++k) raw[idx[k]] += val[k];
+  // Per-form failure slots; call sites decide whether the form failure
+  // disables anything before promoting them into `fail`.
+  fail.kind = nullptr;
+  fail.col = -1;
+  for (const auto& kv : raw) {
+    const HighsInt oc = kv.first;
+    const double c = kv.second;
+    auto it = amap.expr.find(oc);
+    if (it == amap.expr.end()) {
+      fail.kind = "no-amap-entry";
+      fail.col = oc;
+      return false;
+    }
+    if (!it->second.poisoned) {
+      cst += c * it->second.constant;
+      for (const auto& t : it->second.lin) acc[t.first] += c * t.second;
+      continue;
+    }
+    auto dit = amap.dup.find(oc);
+    if (dit == amap.dup.end() || !dit->second.z_ok) {
+      if (dit == amap.dup.end()) {
+        fail.kind = poisonKind(it->second);
+      } else {
+        // Name what poisoned the MERGED variable's recovery: chained
+        // DuplicateColumn merges vs a ForcingColumn on the merged slot.
+        using PC = AffinePrimalMap::PoisonCause;
+        switch (dit->second.z_cause) {
+          case PC::kDuplicateColumn:
+            fail.kind = "dup-chained-merge";
+            break;
+          case PC::kForcingColumn:
+            fail.kind = "dup-then-forcing-column";
+            break;
+          default:
+            fail.kind = "dup-merged-var-nonaffine";
+            break;
+        }
+      }
+      fail.col = it->second.cause_col >= 0 ? it->second.cause_col : oc;
+      return false;
+    }
+    const auto& di = dit->second;
+    // Process each pair once, from its `col` member; the partner's
+    // entry is consumed here and skipped when its own turn comes.
+    if (!di.is_col) {
+      auto pit = raw.find(di.partner);
+      if (pit == raw.end()) {  // dup present, col absent
+        fail.kind = "dup-partner-absent-from-form";
+        fail.col = oc;
+        return false;
+      }
+      continue;  // handled from the col side
+    }
+    auto pit = raw.find(di.partner);
+    if (pit == raw.end()) {  // col present, dup absent
+      fail.kind = "dup-partner-absent-from-form";
+      fail.col = oc;
+      return false;
+    }
+    const double c_col = c;
+    const double c_dup = pit->second;
+    // Proportionality check: c_dup == scale * c_col, relative tol.
+    const double ref =
+        std::max({std::abs(c_dup), std::abs(di.scale * c_col), 1.0});
+    if (std::abs(c_dup - di.scale * c_col) > 1e-9 * ref) {
+      fail.kind = "dup-nonproportional-coeffs";
+      fail.col = oc;
+      return false;
+    }
+    cst += c_col * di.zconst;
+    for (const auto& t : di.zlin) acc[t.first] += c_col * t.second;
+  }
+  out_idx.clear();
+  out_val.clear();
+  for (const auto& t : acc) {
+    // Keep every nonzero: the composed form is an exact affine identity
+    // used for both cut assembly and box computation, and dropping even
+    // cancellation noise without bound-aware rhs compensation breaks
+    // exactness.  (The separator's assembly does the sound, compensated
+    // drop of tiny coefficients.)
+    if (t.second == 0.0) continue;
+    out_idx.push_back(t.first);
+    out_val.push_back(t.second);
+  }
+  out_const = cst;
+  return true;
+}
+
+// form2 == s * form1, per aggregated original coefficient over the
+// union of supports (same relative tolerance as the pair rewrite).
+bool formsProportional(const std::vector<HighsInt>& i1,
+                       const std::vector<double>& v1,
+                       const std::vector<HighsInt>& i2,
+                       const std::vector<double>& v2, double s) {
+  std::map<HighsInt, double> r1, r2;
+  for (size_t k = 0; k < i1.size(); ++k) r1[i1[k]] += v1[k];
+  for (size_t k = 0; k < i2.size(); ++k) r2[i2[k]] += v2[k];
+  for (const auto& kv1 : r1) {
+    const HighsInt c = kv1.first;
+    const double a1 = kv1.second;
+    auto it2 = r2.find(c);
+    const double a2 = it2 == r2.end() ? 0.0 : it2->second;
+    const double ref = std::max({std::abs(a2), std::abs(s * a1), 1.0});
+    if (std::abs(a2 - s * a1) > 1e-9 * ref) return false;
+  }
+  for (const auto& kv2 : r2) {
+    const HighsInt c = kv2.first;
+    const double a2 = kv2.second;
+    if (r1.count(c)) continue;  // checked above
+    if (std::abs(a2) > 1e-9 * std::max(std::abs(a2), 1.0)) return false;
+  }
+  return true;
+}
+
+// Interval of x from valid bounds [lb, ub] on s*x (sign- and inf-safe).
+void divBounds(double lb, double ub, double s, double& olb, double& oub) {
+  if (s > 0) {
+    olb = lb <= -kHighsInf ? -kHighsInf : lb / s;
+    oub = ub >= kHighsInf ? kHighsInf : ub / s;
+  } else {
+    olb = ub >= kHighsInf ? -kHighsInf : ub / s;
+    oub = lb <= -kHighsInf ? kHighsInf : lb / s;
+  }
+}
+
+// Bounds on a + s*b from boxes of a and b (inf-safe).
+void sumScaledBounds(double alb, double aub, double blb, double bub, double s,
+                     double& olb, double& oub) {
+  double sblb, sbub;
+  if (s > 0) {
+    sblb = blb <= -kHighsInf ? -kHighsInf : s * blb;
+    sbub = bub >= kHighsInf ? kHighsInf : s * bub;
+  } else {
+    sblb = bub >= kHighsInf ? -kHighsInf : s * bub;
+    sbub = blb <= -kHighsInf ? kHighsInf : s * blb;
+  }
+  olb = (alb <= -kHighsInf || sblb <= -kHighsInf) ? -kHighsInf : alb + sblb;
+  oub = (aub >= kHighsInf || sbub >= kHighsInf) ? kHighsInf : aub + sbub;
+}
+
+// Intersect two valid intervals for the same quantity; on a numerically
+// crossed result keep the first (same convention as intersectBox in the
+// aggregate-root consumer).
+void safeIntersect(double plb, double pub, double qlb, double qub, double& olb,
+                   double& oub) {
+  olb = std::max(plb, qlb);
+  oub = std::min(pub, qub);
+  if (olb > oub + 1e-9) {
+    olb = plb;
+    oub = pub;
+  }
+}
+
+// SOUNDNESS: the SD identity needs EVERY bilinear term, so a link may
+// only be dropped when its term provably vanishes (lambda fixed to 0).
+// A lambda fixed at nonzero c, or recovered as an affine c + s*z, has
+// its constant part  c * expr  folded into the base form; the scaled
+// part rides as u_scale.  Any link that fits none of these disables the
+// WHOLE template -- an incomplete sum is not a valid inequality.
+void SdTemplateRemapper::mapBaseForm() {
+  out.presolve_transform = true;
+  out.aggregate_root = src.aggregate_root;
+  usable = transformForm(src.base_index, src.base_value, out.base_index,
+                         out.base_value, base_cst);
+  if (!usable) fail.where = "base";
+}
+
+// Channel A (row slicing), plus the LAMBDA-DUPLICATE LINK MERGING support.
+// When the u_cols of two links p, q were merged by DuplicateColumn into
+//   zeta = lambda_p + s*lambda_q   (affine recovery, amap.dup),
+// the two bilinear terms merge EXACTLY into one, PROVIDED the expr
+// forms close the algebra:
+//   z_p + z_q = lambda_p*(C_p x) + lambda_q*(C_q x) = zeta*(C_p x)
+// requires  C_q == s * C_p  (then lambda_p*C_p x + lambda_q*s*C_p x
+// = (lambda_p + s*lambda_q)*(C_p x), an identity at every point --
+// no selection involved).  The condition is CHECKED per pair; any
+// miss fails closed with an instrument line.  Compl candidates merge
+// only under the additional checked conditions  b_q == s*b_p  and
+// D_q == s*D_p  (then b_p*zeta - zeta*(D_p y) = z_p + z_q at every
+// bilevel-feasible point); otherwise they are DROPPED for the merged
+// link -- candidate-dropping is sound, term-dropping is not.
+void SdTemplateRemapper::mapRowChannel() {
+  if (!usable) return;
+
+  std::map<HighsInt, HighsInt> link_of_ucol;
+  bool ucol_unique = true;
+  for (size_t li2 = 0; li2 < src.links.size(); ++li2)
+    if (!link_of_ucol.emplace(src.links[li2].u_col, (HighsInt)li2).second)
+      ucol_unique = false;
+  std::vector<uint8_t> link_consumed(src.links.size(), 0);
+
+  for (size_t k = 0; k < out.base_index.size(); ++k)
+    base_acc[out.base_index[k]] += out.base_value[k];
+  for (size_t li = 0; li < src.links.size(); ++li) {
+    if (link_consumed[li]) continue;  // merged from its partner link
+    const auto& lk = src.links[li];
+    auto uit = amap.expr.find(lk.u_col);
+    if (uit != amap.expr.end() && uit->second.poisoned) {
+      // Poisoned multiplier: the only sound rescue is the link merge
+      // above -- attempt it, else fail closed with the mechanism.
+      auto dit = amap.dup.find(lk.u_col);
+      if (dit != amap.dup.end() && dit->second.z_ok && ucol_unique &&
+          dit->second.scale != 0.0) {
+        const auto& di = dit->second;
+        auto pit2 = link_of_ucol.find(di.partner);
+        if (pit2 == link_of_ucol.end() || (size_t)pit2->second == li) {
+          fail.where = "u_col";
+          fail.link = (HighsInt)li;
+          fail.kind = "dup-u-partner-not-a-link";
+          fail.col = lk.u_col;
+          usable = false;
+          return;
+        }
+        const size_t lj = (size_t)pit2->second;
+        const size_t lp = di.is_col ? li : lj;  // z = lam_p + s*lam_q
+        const size_t lq = di.is_col ? lj : li;
+        const auto& L_p = src.links[lp];
+        const auto& L_q = src.links[lq];
+        const double s = di.scale;
+        if (!formsProportional(L_p.expr_index, L_p.expr_value, L_q.expr_index,
+                               L_q.expr_value, s)) {
+          fail.where = "u_col";
+          fail.link = (HighsInt)li;
+          fail.kind = "dup-u-links-nonproportional-exprs";
+          fail.col = lk.u_col;
+          usable = false;
+          return;
+        }
+        HighsLp::HighsSdLink m;
+        double cstm = 0.0;
+        if (!transformForm(L_p.expr_index, L_p.expr_value, m.expr_index,
+                           m.expr_value, cstm)) {
+          fail.where = "link-expr";
+          fail.link = (HighsInt)lp;
+          usable = false;
+          return;
+        }
+        if (di.zlin.empty()) {
+          // zeta fixed at zconst: the merged term is purely linear,
+          // zconst * (C_p x) -- fold into the base (or vanish at 0).
+          if (di.zconst == 0.0) {
+            links_zero += 2;
+          } else {
+            for (size_t k = 0; k < m.expr_index.size(); ++k)
+              base_acc[m.expr_index[k]] += di.zconst * m.expr_value[k];
+            base_cst += di.zconst * cstm;
+            links_folded += 2;
+          }
+          link_consumed[lj] = 1;
+          continue;
+        }
+        if (di.zlin.size() == 1) {
+          m.u_col = di.zlin[0].first;
+          m.u_scale = di.zlin[0].second;
+          m.u_shift = di.zconst;
+        } else if (src.aggregate_root) {
+          m.u_col = -1;
+          m.u_scale = 0.0;
+          m.u_form_index.reserve(di.zlin.size());
+          m.u_form_value.reserve(di.zlin.size());
+          for (const auto& t : di.zlin) {
+            m.u_form_index.push_back(t.first);
+            m.u_form_value.push_back(t.second);
+          }
+          m.u_shift = di.zconst;
+        } else {
+          fail.where = "u_col";
+          fail.link = (HighsInt)li;
+          fail.kind = "multi-column-u-recovery";
+          fail.col = lk.u_col;
+          usable = false;
+          return;
+        }
+        m.expr_shift = cstm;
+        // expr bounds describe C_p x; q's stored bounds describe
+        // C_q x = s*(C_p x) and rescale into the same space.
+        double qelb, qeub;
+        divBounds(L_q.expr_lb, L_q.expr_ub, s, qelb, qeub);
+        safeIntersect(L_p.expr_lb, L_p.expr_ub, qelb, qeub, m.expr_lb,
+                      m.expr_ub);
+        // u bounds on zeta = lambda_p + s*lambda_q.
+        sumScaledBounds(L_p.u_lb, L_p.u_ub, L_q.u_lb, L_q.u_ub, s, m.u_lb,
+                        m.u_ub);
+        if (L_p.has_compl_form && L_q.has_compl_form) {
+          const double bref =
+              std::max({std::abs(L_q.compl_b), std::abs(s * L_p.compl_b), 1.0});
+          if (std::abs(L_q.compl_b - s * L_p.compl_b) <= 1e-9 * bref &&
+              formsProportional(L_p.expr2_index, L_p.expr2_value,
+                                L_q.expr2_index, L_q.expr2_value, s)) {
+            double cst2 = 0.0;
+            if (transformForm(L_p.expr2_index, L_p.expr2_value, m.expr2_index,
+                              m.expr2_value, cst2)) {
+              m.has_compl_form = true;
+              m.compl_b = L_p.compl_b;
+              m.expr2_shift = cst2;
+              double q2lb, q2ub;
+              divBounds(L_q.expr2_lb, L_q.expr2_ub, s, q2lb, q2ub);
+              safeIntersect(L_p.expr2_lb, L_p.expr2_ub, q2lb, q2ub,
+                            m.expr2_lb, m.expr2_ub);
+            }
+          }
+          // else: compl candidates dropped for the merged link (sound).
+        }
+        out.links.push_back(std::move(m));
+        ++links_kept;
+        ++links_merged;
+        link_consumed[lj] = 1;
+        continue;
+      }
+    }
+    if (uit == amap.expr.end() || uit->second.poisoned) {
+      fail.where = "u_col";
+      fail.link = (HighsInt)li;
+      if (uit == amap.expr.end()) {
+        fail.kind = "no-amap-entry";
+        fail.col = lk.u_col;
+      } else {
+        auto dit = amap.dup.find(lk.u_col);
+        if (dit != amap.dup.end() && !dit->second.z_ok) {
+          using PC = AffinePrimalMap::PoisonCause;
+          fail.kind = dit->second.z_cause == PC::kDuplicateColumn
+                          ? "dup-chained-merge"
+                      : dit->second.z_cause == PC::kForcingColumn
+                          ? "dup-then-forcing-column"
+                          : "dup-merged-var-nonaffine";
+        } else if (dit != amap.dup.end() && !ucol_unique) {
+          fail.kind = "dup-u-ambiguous-links";
+        } else {
+          fail.kind = poisonKind(uit->second);
+        }
+        fail.col = uit->second.cause_col >= 0 ? uit->second.cause_col
+                                              : lk.u_col;
+      }
+      usable = false;
+      return;
+    }
+    const auto& ue = uit->second;
+    HighsLp::HighsSdLink out_lk;
+    double cst = 0.0;
+    if (!transformForm(lk.expr_index, lk.expr_value, out_lk.expr_index,
+                       out_lk.expr_value, cst)) {
+      // Expr unmappable: sound only if the term vanishes anyway.
+      if (ue.lin.empty() && std::abs(ue.constant) <= 1e-12) {
+        ++links_zero;
+        continue;
+      }
+      fail.where = "link-expr";
+      fail.link = (HighsInt)li;
+      usable = false;
+      return;
+    }
+    if (ue.lin.empty()) {
+      // lambda fully fixed at c: the whole term is the linear base
+      // contribution  c * expr_orig  (= c * (form + shift)), or zero.
+      if (ue.constant == 0.0) {
+        ++links_zero;
+      } else {
+        for (size_t k = 0; k < out_lk.expr_index.size(); ++k)
+          base_acc[out_lk.expr_index[k]] += ue.constant * out_lk.expr_value[k];
+        base_cst += ue.constant * cst;
+        ++links_folded;
+      }
+      continue;
+    }
+    if (ue.lin.size() != 1) {
+      // Multi-column affine lambda recovery: exactly representable via
+      // the link's u-form vectors, but only the aggregate-root consumer
+      // (HighsSdRootAggregate) reads them -- the projected-cuts
+      // separator is single-column.  The separator is never armed for
+      // aggregate_root templates (HighsSeparation/HighsMipSolver gate),
+      // so store the composed form there and fail closed elsewhere.
+      if (!src.aggregate_root) {
+        fail.where = "u_col";
+        fail.link = (HighsInt)li;
+        fail.kind = "multi-column-u-recovery";
+        fail.col = lk.u_col;
+        usable = false;
+        return;
+      }
+      out_lk.u_col = -1;  // sentinel: single-column consumers bail
+      out_lk.u_scale = 0.0;
+      out_lk.u_form_index.reserve(ue.lin.size());
+      out_lk.u_form_value.reserve(ue.lin.size());
+      for (const auto& t : ue.lin) {
+        out_lk.u_form_index.push_back(t.first);
+        out_lk.u_form_value.push_back(t.second);
+      }
+      out_lk.u_shift = ue.constant;
+    } else {
+      out_lk.u_col = ue.lin[0].first;
+      out_lk.u_scale = ue.lin[0].second;
+      // Affine recovery lambda = c + s*z keeps its constant ON the link
+      // (u_shift), so u remains the ORIGINAL lambda and the lambda-space
+      // bounds below merge without offset.  (Folding c*expr into the base
+      // and merging unshifted bounds into the (lambda - c) box was
+      // inconsistent -- an invalid McCormick box whenever c != 0.)
+      out_lk.u_shift = ue.constant;
+    }
+    out_lk.expr_shift = cst;
+    out_lk.expr_lb = lk.expr_lb;
+    out_lk.expr_ub = lk.expr_ub;
+    out_lk.u_lb = lk.u_lb;
+    out_lk.u_ub = lk.u_ub;
+    // Compl-substituted estimator data: OPTIONAL candidates, so an
+    // unmappable D_i y form just drops them for this link (sound --
+    // unlike term-dropping).
+    if (lk.has_compl_form) {
+      double cst2 = 0.0;
+      if (transformForm(lk.expr2_index, lk.expr2_value, out_lk.expr2_index,
+                        out_lk.expr2_value, cst2)) {
+        out_lk.has_compl_form = true;
+        out_lk.compl_b = lk.compl_b;
+        out_lk.expr2_shift = cst2;
+        out_lk.expr2_lb = lk.expr2_lb;
+        out_lk.expr2_ub = lk.expr2_ub;
+      }
+    }
+    out.links.push_back(std::move(out_lk));
+    ++links_kept;
+  }
+}
+
+// Channel B (column slicing): a different partition of the SAME sum,
+// so dropping one column term is as unsound as dropping a row term --
+// any unmappable piece disables the whole channel (channel A survives
+// independently).  A leader column fixed by presolve contributes
+// c * (dual form) to this channel's cut only; since the channel shares
+// the base with channel A, fold-ins cannot be shared -- keep it simple
+// and require plain affine recoveries, disable otherwise.
+void SdTemplateRemapper::mapColChannel() {
+  if (!usable || src.col_links.empty()) return;
+  bool col_ok = true;
+  std::vector<HighsLp::HighsSdLink> col_out;
+  double col_base_cst = 0.0;
+  std::map<HighsInt, double> col_base_acc;
+  for (const auto& lk : src.col_links) {
+    auto uit = amap.expr.find(lk.u_col);
+    if (uit == amap.expr.end() || uit->second.poisoned) {
+      col_ok = false;
+      break;
+    }
+    const auto& ue = uit->second;
+    HighsLp::HighsSdLink out_lk;
+    double cst = 0.0;
+    if (!transformForm(lk.expr_index, lk.expr_value, out_lk.expr_index,
+                       out_lk.expr_value, cst)) {
+      col_ok = false;
+      break;
+    }
+    if (ue.lin.empty()) {
+      // x_j fixed at a constant: term = c * (dual form) -- a linear
+      // base contribution PRIVATE to this channel (c == 0: the term
+      // vanishes, drop the link without poisoning the channel).
+      if (ue.constant != 0.0) {
+        for (size_t k = 0; k < out_lk.expr_index.size(); ++k)
+          col_base_acc[out_lk.expr_index[k]] +=
+              ue.constant * out_lk.expr_value[k];
+        col_base_cst += ue.constant * cst;
+      }
+      continue;
+    }
+    if (ue.lin.size() != 1) {
+      col_ok = false;
+      break;
+    }
+    out_lk.u_col = ue.lin[0].first;
+    out_lk.u_scale = ue.lin[0].second;
+    // affine x_j recovery: constant rides on the link (u_shift), same
+    // consistency rule as the row channel
+    out_lk.u_shift = ue.constant;
+    out_lk.expr_shift = cst;
+    out_lk.expr_lb = lk.expr_lb;
+    out_lk.expr_ub = lk.expr_ub;
+    out_lk.u_lb = lk.u_lb;
+    out_lk.u_ub = lk.u_ub;
+    col_out.push_back(std::move(out_lk));
+  }
+  // Channel-private base contributions cannot be represented with the
+  // shared base -- fold them into one designated link's expr shift?
+  // No: they are LINEAR terms.  Attach them by adding a pseudo-link
+  // with u fixed... simplest sound route: if any fold-in was needed,
+  // disable the channel (rare: leader columns are branching/domain
+  // variables and rarely fixed by ROOT presolve on these models).
+  if (col_ok && col_base_acc.empty() && col_base_cst == 0.0)
+    out.col_links = std::move(col_out);
+}
+
+// Channel C (pair slicing): also a partition, same all-or-nothing rule.
+// A lambda fixed at 0 vanishes its term (drop the link, sound); a
+// lambda fixed at NONZERO leaves a linear term needing a
+// channel-private base -- disable the channel (channels A/B survive).
+// A fixed x_j needs nothing special: transformForm folds it into
+// expr_shift and the term evaluates exactly (zero-width w box).
+void SdTemplateRemapper::mapPairChannel() {
+  if (!usable || src.pair_links.empty()) return;
+  bool pair_ok = true;
+  std::vector<HighsLp::HighsSdLink> pair_out;
+  for (const auto& lk : src.pair_links) {
+    auto uit = amap.expr.find(lk.u_col);
+    if (uit == amap.expr.end() || uit->second.poisoned) {
+      pair_ok = false;
+      break;
+    }
+    const auto& ue = uit->second;
+    if (ue.lin.empty()) {
+      if (std::abs(ue.constant) <= 1e-12) continue;  // term vanishes
+      pair_ok = false;
+      break;
+    }
+    if (ue.lin.size() != 1) {
+      pair_ok = false;
+      break;
+    }
+    HighsLp::HighsSdLink out_lk;
+    double cst = 0.0;
+    if (!transformForm(lk.expr_index, lk.expr_value, out_lk.expr_index,
+                       out_lk.expr_value, cst)) {
+      pair_ok = false;
+      break;
+    }
+    out_lk.u_col = ue.lin[0].first;
+    out_lk.u_scale = ue.lin[0].second;
+    out_lk.u_shift = ue.constant;
+    out_lk.expr_shift = cst;
+    out_lk.expr_lb = lk.expr_lb;
+    out_lk.expr_ub = lk.expr_ub;
+    out_lk.u_lb = lk.u_lb;
+    out_lk.u_ub = lk.u_ub;
+    pair_out.push_back(std::move(out_lk));
+  }
+  if (pair_ok) out.pair_links = std::move(pair_out);
+}
+
+// links_kept == 0 with every link accounted for (zero/folded) is NOT a
+// failure: all bilinear terms provably vanished (lambda fixed at 0) or
+// folded into the base, so lin_sd DEGENERATES TO THE PURELY LINEAR ROW
+//   base(v) >= -base_const
+// over presolved columns -- valid outright, no z, no block, no EF.
+// Keep the template with EMPTY links as the carrier; the rows delivery
+// appends the base row and nothing else arms (separator and gate both
+// key on links).  Measured population: most of the 21 formerly
+// DISABLED instances (neos-1109824 809/809 zero, sorrell3 126k/126k).
+void SdTemplateRemapper::publish(HighsLp::HighsSdTemplate& dst) {
+  if (usable &&
+      (links_kept > 0 || (src.aggregate_root && links_zero + links_folded > 0))) {
+    out.base_index.clear();
+    out.base_value.clear();
+    for (const auto& t : base_acc) {
+      // Same rule as transformForm: exact identity, keep every nonzero.
+      if (t.second == 0.0) continue;
+      out.base_index.push_back(t.first);
+      out.base_value.push_back(t.second);
+    }
+    out.base_const = src.base_const + base_cst;
+    dst = std::move(out);
+  }
+}
+
+void SdTemplateRemapper::report(const HighsLogOptions& log_options,
+                               const HighsLp::HighsSdTemplate& dst) const {
+  // Always-on disable report for the root-aggregation carrier: the user
+  // decision on this path is "no SD rows at all when presolve breaks the
+  // template, but MEASURE how often that happens" (docs/sd_aggregation.md).
+  if (src.aggregate_root && !usable)
+    highsLogUser(log_options, HighsLogType::kInfo,
+                 "[sd-root-agg] template DISABLED by presolve: form %s "
+                 "(link %d) mechanism %s first-offending-origcol %d; no "
+                 "root aggregation\n",
+                 fail.where ? fail.where : "unknown", (int)fail.link,
+                 fail.kind ? fail.kind : "unknown", (int)fail.col);
+  else if (src.aggregate_root && links_kept == 0 &&
+           links_zero + links_folded > 0)
+    highsLogUser(log_options, HighsLogType::kInfo,
+                 "[sd-root-agg] all %d link(s) vanished under presolve "
+                 "(%d zero, %d folded); lin_sd degenerates to a LINEAR "
+                 "row\n",
+                 (int)(links_zero + links_folded), (int)links_zero,
+                 (int)links_folded);
+  if (std::getenv("HBS_SEEDED_CUTS_LOG"))
+    // Report ALL THREE channels, not just A. Channels B and C are
+    // all-or-nothing and are silently disabled by several conditions here,
+    // so reporting only `links` made "the extra channels changed nothing"
+    // ambiguous between "their cuts never bind" and "they never ran" --
+    // and those two answers point opposite ways on whether to build more
+    // of them.
+    std::fprintf(stderr,
+                 "[sd-remap] mapped template: links kept %d (%d merged "
+                 "pairs) zero %d folded %d -> %s under presolve; "
+                 "col-channel %d/%d %s, "
+                 "pair-channel %d/%d %s%s%s\n",
+                 (int)links_kept, (int)links_merged, (int)links_zero,
+                 (int)links_folded,
+                 !usable ? "DISABLED"
+                 : links_kept > 0
+                     ? "USABLE"
+                     : (links_zero + links_folded > 0 ? "DEGENERATE-LINEAR"
+                                                      : "DISABLED"),
+                 (int)dst.col_links.size(), (int)src.col_links.size(),
+                 dst.col_links.empty() ? "DISABLED" : "USABLE",
+                 (int)dst.pair_links.size(), (int)src.pair_links.size(),
+                 dst.pair_links.empty() ? "DISABLED" : "USABLE",
+                 !usable ? "; reason " : "",
+                 !usable ? (fail.kind ? fail.kind : "unknown") : "");
+}
+}  // namespace
+
+// Row-carried template: maintained IN presolve -- carrier rows are
+// protected (rowComplMember, unconditional), their indices are remapped
+// at every shrink and their constant shifts are accumulated at every
+// constant-moving reduction (sdCarrierShift hooks in HPresolve).  So
+// presolvedModel.bilevel_.sd_template already IS the correct presolved-space
+// template when this runs (and cumulative across restarts, since restart
+// presolve starts from the previous presolved template).  Validate only;
+// do NOT rebuild from src -- that would discard the accumulated shifts.
+void HighsMipSolverData::validateRowCarriedSdTemplate() {
+  auto& dst = presolvedModel.bilevel_.sd_template;
+  bool ok = dst.base_row >= 0 && dst.base_row < presolvedModel.num_row_ &&
+            !dst.links.empty();
+  if (ok) {
+    for (const auto& lk : dst.links) {
+      if (lk.expr_row < 0 || lk.expr_row >= presolvedModel.num_row_ ||
+          lk.u_col < 0 || lk.u_col >= presolvedModel.num_col_) {
+        ok = false;
+        break;
+      }
+    }
+  }
+  if (!ok) dst = HighsLp::HighsSdTemplate();
+  if (std::getenv("HBS_SEEDED_CUTS_LOG"))
+    std::fprintf(stderr,
+                 "[sd-remap] row-carried template %s under presolve "
+                 "(%d links)\n",
+                 ok ? "USABLE" : "DISABLED", (int)dst.links.size());
+}
+
 void HighsMipSolverData::remapSdTemplate() {
   const auto& src = mipsolver.orig_model_->bilevel_.sd_template;
   auto& dst = presolvedModel.bilevel_.sd_template;
 
-  // Row-carried template: maintained IN presolve -- carrier rows are
-  // protected (rowComplMember, unconditional), their indices are remapped
-  // at every shrink and their constant shifts are accumulated at every
-  // constant-moving reduction (sdCarrierShift hooks in HPresolve).  So
-  // presolvedModel.bilevel_.sd_template already IS the correct presolved-space
-  // template when this runs (and cumulative across restarts, since restart
-  // presolve starts from the previous presolved template).  Validate only;
-  // do NOT rebuild from src -- that would discard the accumulated shifts.
+  // Row-carried template: already maintained in presolve, so validate the
+  // presolved copy in place and never rebuild it from src.  See
+  // validateRowCarriedSdTemplate.
   if (src.base_row >= 0) {
-    bool ok = dst.base_row >= 0 && dst.base_row < presolvedModel.num_row_ &&
-              !dst.links.empty();
-    if (ok) {
-      for (const auto& lk : dst.links) {
-        if (lk.expr_row < 0 || lk.expr_row >= presolvedModel.num_row_ ||
-            lk.u_col < 0 || lk.u_col >= presolvedModel.num_col_) {
-          ok = false;
-          break;
-        }
-      }
-    }
-    if (!ok) dst = HighsLp::HighsSdTemplate();
-    if (std::getenv("HBS_SEEDED_CUTS_LOG") ||
-        std::getenv("HIGHS_SD_PROJ_STATS"))
-      std::fprintf(stderr,
-                   "[sd-remap] row-carried template %s under presolve "
-                   "(%d links)\n",
-                   ok ? "USABLE" : "DISABLED", (int)dst.links.size());
+    validateRowCarriedSdTemplate();
     return;
   }
 
@@ -5958,678 +6327,23 @@ void HighsMipSolverData::remapSdTemplate() {
   // ORIGINAL-space version of any such field in place on the failure path --
   // trading a missing-scalar bug for a stale-index bug, which is the far worse
   // of the two. Fresh-build plus explicit assignment of every scalar
-  // (presolve_transform, refiner, base_const) is the right idiom for this one.
+  // (presolve_transform, base_const) is the right idiom for this one.
   if (src.base_row < 0 && src.presolve_transform && !src.links.empty()) {
     dst = HighsLp::HighsSdTemplate();
-    std::vector<HighsInt> support;
-    for (HighsInt c : src.base_index) support.push_back(c);
-    for (const auto& lk : src.links) {
-      support.push_back(lk.u_col);
-      for (HighsInt c : lk.expr_index) support.push_back(c);
-      for (HighsInt c : lk.expr2_index) support.push_back(c);
-    }
-    for (const auto& lk : src.col_links) {
-      support.push_back(lk.u_col);
-      for (HighsInt c : lk.expr_index) support.push_back(c);
-    }
-    presolve::HighsPostsolveStack::AffinePrimalMap amap;
-    if (!postSolveStack.buildAffinePrimalMap(support, amap)) {
+    SdTemplateRemapper remap(src);
+    if (!remap.buildAffineMap(postSolveStack)) {
       if (src.aggregate_root)
-        std::printf("[sd-root-agg] template DISABLED by presolve (affine map "
-                    "unavailable); no root aggregation\n");
+        highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+                     "[sd-root-agg] template DISABLED by presolve (affine map "
+                     "unavailable); no root aggregation\n");
       return;
     }
-
-    // Compose a linear form; returns false if any support column is
-    // poisoned.  Result written as (index, value) lists + constant.
-    //
-    // DUPLICATE-COLUMN PAIR REWRITE: a merged pair's individual recoveries
-    // are piecewise (poisoned), but when the FORM contains both members
-    // with coefficients proportional by the merge scale,
-    //   c_col*x_col + c_dup*x_dup = c_col*(x_col + scale*x_dup) = c_col*z
-    // is an exact identity at every feasible point, and z (the merged
-    // variable) recovers affinely -- substitute c_col * z-expression.
-    // The proportionality is CHECKED per form, never assumed: template
-    // forms drawn from model rows satisfy it automatically (that is what
-    // made the columns mergeable), while forms with private coefficients
-    // (the base form's d_l on follower duplicates with differing costs)
-    // fail the check and correctly keep the form unmappable.  Single-
-    // column uses (u_col, pair/col channels) never see this path: they
-    // read amap.expr directly and stay disabled on poisoned entries.
-    // Precise disable diagnostics (item: sound template mapping).  Records
-    // the FIRST mechanism that fails a form: which poison type bound and the
-    // first offending ORIGINAL column.  transformForm fills kind/col; the
-    // call sites fill where/link.  Diagnostic only -- every soundness
-    // decision still keys on the boolean failure itself.
-    struct RemapFail {
-      const char* where = nullptr;  // "base" / "link-expr" / "u_col" / ...
-      HighsInt link = -1;           // ordinal in the ORIGINAL link list
-      const char* kind = nullptr;   // mechanism name
-      HighsInt col = -1;            // first offending original column
-    } fail;
-    auto poisonKind =
-        [](const presolve::HighsPostsolveStack::AffinePrimalMap::Expr& e)
-        -> const char* {
-      return presolve::HighsPostsolveStack::AffinePrimalMap::poisonCauseName(
-          e.cause);
-    };
-    auto transformForm = [&](const std::vector<HighsInt>& idx,
-                             const std::vector<double>& val,
-                             std::vector<HighsInt>& out_idx,
-                             std::vector<double>& out_val,
-                             double& out_const) -> bool {
-      std::map<HighsInt, double> acc;
-      double cst = 0.0;
-      // Pass A: raw per-original-column coefficients (a column may repeat).
-      std::map<HighsInt, double> raw;
-      for (size_t k = 0; k < idx.size(); ++k) raw[idx[k]] += val[k];
-      // Per-form failure slots; call sites decide whether the form failure
-      // disables anything before promoting them into `fail`.
-      fail.kind = nullptr;
-      fail.col = -1;
-      for (const auto& kv : raw) {
-        const HighsInt oc = kv.first;
-        const double c = kv.second;
-        auto it = amap.expr.find(oc);
-        if (it == amap.expr.end()) {
-          fail.kind = "no-amap-entry";
-          fail.col = oc;
-          return false;
-        }
-        if (!it->second.poisoned) {
-          cst += c * it->second.constant;
-          for (const auto& t : it->second.lin) acc[t.first] += c * t.second;
-          continue;
-        }
-        auto dit = amap.dup.find(oc);
-        if (dit == amap.dup.end() || !dit->second.z_ok) {
-          if (dit == amap.dup.end()) {
-            fail.kind = poisonKind(it->second);
-          } else {
-            // Name what poisoned the MERGED variable's recovery: chained
-            // DuplicateColumn merges vs a ForcingColumn on the merged slot.
-            using PC =
-                presolve::HighsPostsolveStack::AffinePrimalMap::PoisonCause;
-            switch (dit->second.z_cause) {
-              case PC::kDuplicateColumn:
-                fail.kind = "dup-chained-merge";
-                break;
-              case PC::kForcingColumn:
-                fail.kind = "dup-then-forcing-column";
-                break;
-              default:
-                fail.kind = "dup-merged-var-nonaffine";
-                break;
-            }
-          }
-          fail.col = it->second.cause_col >= 0 ? it->second.cause_col : oc;
-          return false;
-        }
-        const auto& di = dit->second;
-        // Process each pair once, from its `col` member; the partner's
-        // entry is consumed here and skipped when its own turn comes.
-        if (!di.is_col) {
-          auto pit = raw.find(di.partner);
-          if (pit == raw.end()) {  // dup present, col absent
-            fail.kind = "dup-partner-absent-from-form";
-            fail.col = oc;
-            return false;
-          }
-          continue;  // handled from the col side
-        }
-        auto pit = raw.find(di.partner);
-        if (pit == raw.end()) {  // col present, dup absent
-          fail.kind = "dup-partner-absent-from-form";
-          fail.col = oc;
-          return false;
-        }
-        const double c_col = c;
-        const double c_dup = pit->second;
-        // Proportionality check: c_dup == scale * c_col, relative tol.
-        const double ref =
-            std::max({std::abs(c_dup), std::abs(di.scale * c_col), 1.0});
-        if (std::abs(c_dup - di.scale * c_col) > 1e-9 * ref) {
-          fail.kind = "dup-nonproportional-coeffs";
-          fail.col = oc;
-          return false;
-        }
-        cst += c_col * di.zconst;
-        for (const auto& t : di.zlin) acc[t.first] += c_col * t.second;
-      }
-      out_idx.clear();
-      out_val.clear();
-      for (const auto& t : acc) {
-        // Keep every nonzero: the composed form is an exact affine identity
-        // used for both cut assembly and box computation, and dropping even
-        // cancellation noise without bound-aware rhs compensation breaks
-        // exactness.  (The separator's assembly does the sound, compensated
-        // drop of tiny coefficients.)
-        if (t.second == 0.0) continue;
-        out_idx.push_back(t.first);
-        out_val.push_back(t.second);
-      }
-      out_const = cst;
-      return true;
-    };
-
-    // SOUNDNESS: the SD identity needs EVERY bilinear term, so a link may
-    // only be dropped when its term provably vanishes (lambda fixed to 0).
-    // A lambda fixed at nonzero c, or recovered as an affine c + s*z, has
-    // its constant part  c * expr  folded into the base form; the scaled
-    // part rides as u_scale.  Any link that fits none of these disables the
-    // WHOLE template -- an incomplete sum is not a valid inequality.
-    HighsLp::HighsSdTemplate out;
-    out.presolve_transform = true;
-    out.aggregate_root = src.aggregate_root;
-    out.refiner = src.refiner;  // bounds are original-space scalars: valid
-    double base_cst = 0.0;
-    HighsInt links_kept = 0, links_zero = 0, links_folded = 0,
-             links_merged = 0;
-    bool usable = transformForm(src.base_index, src.base_value,
-                                out.base_index, out.base_value, base_cst);
-    if (!usable) fail.where = "base";
-    std::map<HighsInt, double> base_acc;
-
-    // ---- LAMBDA-DUPLICATE LINK MERGING support (row channel).  When the
-    // u_cols of two links p, q were merged by DuplicateColumn into
-    //   zeta = lambda_p + s*lambda_q   (affine recovery, amap.dup),
-    // the two bilinear terms merge EXACTLY into one, PROVIDED the expr
-    // forms close the algebra:
-    //   z_p + z_q = lambda_p*(C_p x) + lambda_q*(C_q x) = zeta*(C_p x)
-    // requires  C_q == s * C_p  (then lambda_p*C_p x + lambda_q*s*C_p x
-    // = (lambda_p + s*lambda_q)*(C_p x), an identity at every point --
-    // no selection involved).  The condition is CHECKED per pair; any
-    // miss fails closed with an instrument line.  Compl candidates merge
-    // only under the additional checked conditions  b_q == s*b_p  and
-    // D_q == s*D_p  (then b_p*zeta - zeta*(D_p y) = z_p + z_q at every
-    // bilevel-feasible point); otherwise they are DROPPED for the merged
-    // link -- candidate-dropping is sound, term-dropping is not. ----
-    std::map<HighsInt, HighsInt> link_of_ucol;
-    bool ucol_unique = true;
-    for (size_t li2 = 0; li2 < src.links.size(); ++li2)
-      if (!link_of_ucol.emplace(src.links[li2].u_col, (HighsInt)li2).second)
-        ucol_unique = false;
-    std::vector<uint8_t> link_consumed(src.links.size(), 0);
-    // form2 == s * form1, per aggregated original coefficient over the
-    // union of supports (same relative tolerance as the pair rewrite).
-    auto formsProportional = [](const std::vector<HighsInt>& i1,
-                                const std::vector<double>& v1,
-                                const std::vector<HighsInt>& i2,
-                                const std::vector<double>& v2,
-                                double s) -> bool {
-      std::map<HighsInt, double> r1, r2;
-      for (size_t k = 0; k < i1.size(); ++k) r1[i1[k]] += v1[k];
-      for (size_t k = 0; k < i2.size(); ++k) r2[i2[k]] += v2[k];
-      for (const auto& kv1 : r1) {
-        const HighsInt c = kv1.first;
-        const double a1 = kv1.second;
-        auto it2 = r2.find(c);
-        const double a2 = it2 == r2.end() ? 0.0 : it2->second;
-        const double ref = std::max({std::abs(a2), std::abs(s * a1), 1.0});
-        if (std::abs(a2 - s * a1) > 1e-9 * ref) return false;
-      }
-      for (const auto& kv2 : r2) {
-        const HighsInt c = kv2.first;
-        const double a2 = kv2.second;
-        if (r1.count(c)) continue;  // checked above
-        if (std::abs(a2) > 1e-9 * std::max(std::abs(a2), 1.0)) return false;
-      }
-      return true;
-    };
-    // Interval of x from valid bounds [lb, ub] on s*x (sign- and inf-safe).
-    auto divBounds = [](double lb, double ub, double s, double& olb,
-                        double& oub) {
-      if (s > 0) {
-        olb = lb <= -kHighsInf ? -kHighsInf : lb / s;
-        oub = ub >= kHighsInf ? kHighsInf : ub / s;
-      } else {
-        olb = ub >= kHighsInf ? -kHighsInf : ub / s;
-        oub = lb <= -kHighsInf ? kHighsInf : lb / s;
-      }
-    };
-    // Bounds on a + s*b from boxes of a and b (inf-safe).
-    auto sumScaledBounds = [](double alb, double aub, double blb, double bub,
-                              double s, double& olb, double& oub) {
-      double sblb, sbub;
-      if (s > 0) {
-        sblb = blb <= -kHighsInf ? -kHighsInf : s * blb;
-        sbub = bub >= kHighsInf ? kHighsInf : s * bub;
-      } else {
-        sblb = bub >= kHighsInf ? -kHighsInf : s * bub;
-        sbub = blb <= -kHighsInf ? kHighsInf : s * blb;
-      }
-      olb = (alb <= -kHighsInf || sblb <= -kHighsInf) ? -kHighsInf
-                                                      : alb + sblb;
-      oub = (aub >= kHighsInf || sbub >= kHighsInf) ? kHighsInf : aub + sbub;
-    };
-    // Intersect two valid intervals for the same quantity; on a numerically
-    // crossed result keep the first (same convention as intersectBox in the
-    // aggregate-root consumer).
-    auto safeIntersect = [](double plb, double pub, double qlb, double qub,
-                            double& olb, double& oub) {
-      olb = std::max(plb, qlb);
-      oub = std::min(pub, qub);
-      if (olb > oub + 1e-9) {
-        olb = plb;
-        oub = pub;
-      }
-    };
-
-    if (usable) {
-      for (size_t k = 0; k < out.base_index.size(); ++k)
-        base_acc[out.base_index[k]] += out.base_value[k];
-      for (size_t li = 0; li < src.links.size(); ++li) {
-        if (link_consumed[li]) continue;  // merged from its partner link
-        const auto& lk = src.links[li];
-        auto uit = amap.expr.find(lk.u_col);
-        if (uit != amap.expr.end() && uit->second.poisoned) {
-          // Poisoned multiplier: the only sound rescue is the link merge
-          // above -- attempt it, else fail closed with the mechanism.
-          auto dit = amap.dup.find(lk.u_col);
-          if (dit != amap.dup.end() && dit->second.z_ok && ucol_unique &&
-              dit->second.scale != 0.0) {
-            const auto& di = dit->second;
-            auto pit2 = link_of_ucol.find(di.partner);
-            if (pit2 == link_of_ucol.end() || (size_t)pit2->second == li) {
-              fail.where = "u_col";
-              fail.link = (HighsInt)li;
-              fail.kind = "dup-u-partner-not-a-link";
-              fail.col = lk.u_col;
-              usable = false;
-              break;
-            }
-            const size_t lj = (size_t)pit2->second;
-            const size_t lp = di.is_col ? li : lj;  // z = lam_p + s*lam_q
-            const size_t lq = di.is_col ? lj : li;
-            const auto& L_p = src.links[lp];
-            const auto& L_q = src.links[lq];
-            const double s = di.scale;
-            if (!formsProportional(L_p.expr_index, L_p.expr_value,
-                                   L_q.expr_index, L_q.expr_value, s)) {
-              fail.where = "u_col";
-              fail.link = (HighsInt)li;
-              fail.kind = "dup-u-links-nonproportional-exprs";
-              fail.col = lk.u_col;
-              usable = false;
-              break;
-            }
-            HighsLp::HighsSdLink m;
-            double cstm = 0.0;
-            if (!transformForm(L_p.expr_index, L_p.expr_value, m.expr_index,
-                               m.expr_value, cstm)) {
-              fail.where = "link-expr";
-              fail.link = (HighsInt)lp;
-              usable = false;
-              break;
-            }
-            if (di.zlin.empty()) {
-              // zeta fixed at zconst: the merged term is purely linear,
-              // zconst * (C_p x) -- fold into the base (or vanish at 0).
-              if (di.zconst == 0.0) {
-                links_zero += 2;
-              } else {
-                for (size_t k = 0; k < m.expr_index.size(); ++k)
-                  base_acc[m.expr_index[k]] += di.zconst * m.expr_value[k];
-                base_cst += di.zconst * cstm;
-                links_folded += 2;
-              }
-              link_consumed[lj] = 1;
-              continue;
-            }
-            if (di.zlin.size() == 1) {
-              m.u_col = di.zlin[0].first;
-              m.u_scale = di.zlin[0].second;
-              m.u_shift = di.zconst;
-            } else if (src.aggregate_root) {
-              m.u_col = -1;
-              m.u_scale = 0.0;
-              m.u_form_index.reserve(di.zlin.size());
-              m.u_form_value.reserve(di.zlin.size());
-              for (const auto& t : di.zlin) {
-                m.u_form_index.push_back(t.first);
-                m.u_form_value.push_back(t.second);
-              }
-              m.u_shift = di.zconst;
-            } else {
-              fail.where = "u_col";
-              fail.link = (HighsInt)li;
-              fail.kind = "multi-column-u-recovery";
-              fail.col = lk.u_col;
-              usable = false;
-              break;
-            }
-            m.expr_shift = cstm;
-            // expr bounds describe C_p x; q's stored bounds describe
-            // C_q x = s*(C_p x) and rescale into the same space.
-            double qelb, qeub;
-            divBounds(L_q.expr_lb, L_q.expr_ub, s, qelb, qeub);
-            safeIntersect(L_p.expr_lb, L_p.expr_ub, qelb, qeub, m.expr_lb,
-                          m.expr_ub);
-            // u bounds on zeta = lambda_p + s*lambda_q.
-            sumScaledBounds(L_p.u_lb, L_p.u_ub, L_q.u_lb, L_q.u_ub, s,
-                            m.u_lb, m.u_ub);
-            // Refiner slots hold bounds for the ORIGINAL per-link lambdas;
-            // zeta is neither, so the merged link opts out of refinement.
-            m.refiner_key = -1;
-            if (L_p.has_compl_form && L_q.has_compl_form) {
-              const double bref = std::max(
-                  {std::abs(L_q.compl_b), std::abs(s * L_p.compl_b), 1.0});
-              if (std::abs(L_q.compl_b - s * L_p.compl_b) <= 1e-9 * bref &&
-                  formsProportional(L_p.expr2_index, L_p.expr2_value,
-                                    L_q.expr2_index, L_q.expr2_value, s)) {
-                double cst2 = 0.0;
-                if (transformForm(L_p.expr2_index, L_p.expr2_value,
-                                  m.expr2_index, m.expr2_value, cst2)) {
-                  m.has_compl_form = true;
-                  m.compl_b = L_p.compl_b;
-                  m.expr2_shift = cst2;
-                  double q2lb, q2ub;
-                  divBounds(L_q.expr2_lb, L_q.expr2_ub, s, q2lb, q2ub);
-                  safeIntersect(L_p.expr2_lb, L_p.expr2_ub, q2lb, q2ub,
-                                m.expr2_lb, m.expr2_ub);
-                }
-              }
-              // else: compl candidates dropped for the merged link (sound).
-            }
-            out.links.push_back(std::move(m));
-            ++links_kept;
-            ++links_merged;
-            link_consumed[lj] = 1;
-            continue;
-          }
-        }
-        if (uit == amap.expr.end() || uit->second.poisoned) {
-          fail.where = "u_col";
-          fail.link = (HighsInt)li;
-          if (uit == amap.expr.end()) {
-            fail.kind = "no-amap-entry";
-            fail.col = lk.u_col;
-          } else {
-            auto dit = amap.dup.find(lk.u_col);
-            if (dit != amap.dup.end() && !dit->second.z_ok) {
-              using PC =
-                  presolve::HighsPostsolveStack::AffinePrimalMap::PoisonCause;
-              fail.kind = dit->second.z_cause == PC::kDuplicateColumn
-                              ? "dup-chained-merge"
-                          : dit->second.z_cause == PC::kForcingColumn
-                              ? "dup-then-forcing-column"
-                              : "dup-merged-var-nonaffine";
-            } else if (dit != amap.dup.end() && !ucol_unique) {
-              fail.kind = "dup-u-ambiguous-links";
-            } else {
-              fail.kind = poisonKind(uit->second);
-            }
-            fail.col = uit->second.cause_col >= 0 ? uit->second.cause_col
-                                                  : lk.u_col;
-          }
-          usable = false;
-          break;
-        }
-        const auto& ue = uit->second;
-        HighsLp::HighsSdLink out_lk;
-        double cst = 0.0;
-        if (!transformForm(lk.expr_index, lk.expr_value, out_lk.expr_index,
-                           out_lk.expr_value, cst)) {
-          // Expr unmappable: sound only if the term vanishes anyway.
-          if (ue.lin.empty() && std::abs(ue.constant) <= 1e-12) {
-            ++links_zero;
-            continue;
-          }
-          fail.where = "link-expr";
-          fail.link = (HighsInt)li;
-          usable = false;
-          break;
-        }
-        if (ue.lin.empty()) {
-          // lambda fully fixed at c: the whole term is the linear base
-          // contribution  c * expr_orig  (= c * (form + shift)), or zero.
-          if (ue.constant == 0.0) {
-            ++links_zero;
-          } else {
-            for (size_t k = 0; k < out_lk.expr_index.size(); ++k)
-              base_acc[out_lk.expr_index[k]] +=
-                  ue.constant * out_lk.expr_value[k];
-            base_cst += ue.constant * cst;
-            ++links_folded;
-          }
-          continue;
-        }
-        if (ue.lin.size() != 1) {
-          // Multi-column affine lambda recovery: exactly representable via
-          // the link's u-form vectors, but only the aggregate-root consumer
-          // (HighsSdRootAggregate) reads them -- the projected-cuts
-          // separator is single-column.  The separator is never armed for
-          // aggregate_root templates (HighsSeparation/HighsMipSolver gate),
-          // so store the composed form there and fail closed elsewhere.
-          if (!src.aggregate_root) {
-            fail.where = "u_col";
-            fail.link = (HighsInt)li;
-            fail.kind = "multi-column-u-recovery";
-            fail.col = lk.u_col;
-            usable = false;
-            break;
-          }
-          out_lk.u_col = -1;    // sentinel: single-column consumers bail
-          out_lk.u_scale = 0.0;
-          out_lk.u_form_index.reserve(ue.lin.size());
-          out_lk.u_form_value.reserve(ue.lin.size());
-          for (const auto& t : ue.lin) {
-            out_lk.u_form_index.push_back(t.first);
-            out_lk.u_form_value.push_back(t.second);
-          }
-          out_lk.u_shift = ue.constant;
-        } else {
-        out_lk.u_col = ue.lin[0].first;
-        out_lk.u_scale = ue.lin[0].second;
-        // Affine recovery lambda = c + s*z keeps its constant ON the link
-        // (u_shift), so u remains the ORIGINAL lambda and the lambda-space
-        // bounds below merge without offset.  (Folding c*expr into the base
-        // and merging unshifted bounds into the (lambda - c) box was
-        // inconsistent -- an invalid McCormick box whenever c != 0.)
-        out_lk.u_shift = ue.constant;
-        }
-        out_lk.expr_shift = cst;
-        out_lk.expr_lb = lk.expr_lb;
-        out_lk.expr_ub = lk.expr_ub;
-        out_lk.u_lb = lk.u_lb;
-        out_lk.u_ub = lk.u_ub;
-        // The refiner is shared unchanged (out.refiner = src.refiner), so
-        // its slots must be addressed by the ORIGINAL install position:
-        // dropped links (links_zero/links_folded above) shift positions in
-        // out.links, and positional keying would refine the WRONG link's
-        // bound -- an invalid McCormick box.
-        out_lk.refiner_key = lk.refiner_key;
-        // Compl-substituted estimator data: OPTIONAL candidates, so an
-        // unmappable D_i y form just drops them for this link (sound --
-        // unlike term-dropping).
-        if (lk.has_compl_form) {
-          double cst2 = 0.0;
-          if (transformForm(lk.expr2_index, lk.expr2_value,
-                            out_lk.expr2_index, out_lk.expr2_value, cst2)) {
-            out_lk.has_compl_form = true;
-            out_lk.compl_b = lk.compl_b;
-            out_lk.expr2_shift = cst2;
-            out_lk.expr2_lb = lk.expr2_lb;
-            out_lk.expr2_ub = lk.expr2_ub;
-          }
-        }
-        out.links.push_back(std::move(out_lk));
-        ++links_kept;
-      }
-    }
-    // Channel B (column slicing): a different partition of the SAME sum,
-    // so dropping one column term is as unsound as dropping a row term --
-    // any unmappable piece disables the whole channel (channel A survives
-    // independently).  A leader column fixed by presolve contributes
-    // c * (dual form) to this channel's cut only; since the channel shares
-    // the base with channel A, fold-ins cannot be shared -- keep it simple
-    // and require plain affine recoveries, disable otherwise.
-    if (usable && !src.col_links.empty()) {
-      bool col_ok = true;
-      std::vector<HighsLp::HighsSdLink> col_out;
-      double col_base_cst = 0.0;
-      std::map<HighsInt, double> col_base_acc;
-      for (const auto& lk : src.col_links) {
-        auto uit = amap.expr.find(lk.u_col);
-        if (uit == amap.expr.end() || uit->second.poisoned) {
-          col_ok = false;
-          break;
-        }
-        const auto& ue = uit->second;
-        HighsLp::HighsSdLink out_lk;
-        double cst = 0.0;
-        if (!transformForm(lk.expr_index, lk.expr_value, out_lk.expr_index,
-                           out_lk.expr_value, cst)) {
-          col_ok = false;
-          break;
-        }
-        if (ue.lin.empty()) {
-          // x_j fixed at a constant: term = c * (dual form) -- a linear
-          // base contribution PRIVATE to this channel (c == 0: the term
-          // vanishes, drop the link without poisoning the channel).
-          if (ue.constant != 0.0) {
-            for (size_t k = 0; k < out_lk.expr_index.size(); ++k)
-              col_base_acc[out_lk.expr_index[k]] +=
-                  ue.constant * out_lk.expr_value[k];
-            col_base_cst += ue.constant * cst;
-          }
-          continue;
-        }
-        if (ue.lin.size() != 1) {
-          col_ok = false;
-          break;
-        }
-        out_lk.u_col = ue.lin[0].first;
-        out_lk.u_scale = ue.lin[0].second;
-        // affine x_j recovery: constant rides on the link (u_shift), same
-        // consistency rule as the row channel
-        out_lk.u_shift = ue.constant;
-        out_lk.expr_shift = cst;
-        out_lk.expr_lb = lk.expr_lb;
-        out_lk.expr_ub = lk.expr_ub;
-        out_lk.u_lb = lk.u_lb;
-        out_lk.u_ub = lk.u_ub;
-        out_lk.refiner_key = lk.refiner_key;
-        col_out.push_back(std::move(out_lk));
-      }
-      // Channel-private base contributions cannot be represented with the
-      // shared base -- fold them into one designated link's expr shift?
-      // No: they are LINEAR terms.  Attach them by adding a pseudo-link
-      // with u fixed... simplest sound route: if any fold-in was needed,
-      // disable the channel (rare: leader columns are branching/domain
-      // variables and rarely fixed by ROOT presolve on these models).
-      if (col_ok && col_base_acc.empty() && col_base_cst == 0.0)
-        out.col_links = std::move(col_out);
-    }
-    // Channel C (pair slicing): also a partition, same all-or-nothing rule.
-    // A lambda fixed at 0 vanishes its term (drop the link, sound); a
-    // lambda fixed at NONZERO leaves a linear term needing a
-    // channel-private base -- disable the channel (channels A/B survive).
-    // A fixed x_j needs nothing special: transformForm folds it into
-    // expr_shift and the term evaluates exactly (zero-width w box).
-    if (usable && !src.pair_links.empty()) {
-      bool pair_ok = true;
-      std::vector<HighsLp::HighsSdLink> pair_out;
-      for (const auto& lk : src.pair_links) {
-        auto uit = amap.expr.find(lk.u_col);
-        if (uit == amap.expr.end() || uit->second.poisoned) {
-          pair_ok = false;
-          break;
-        }
-        const auto& ue = uit->second;
-        if (ue.lin.empty()) {
-          if (std::abs(ue.constant) <= 1e-12) continue;  // term vanishes
-          pair_ok = false;
-          break;
-        }
-        if (ue.lin.size() != 1) {
-          pair_ok = false;
-          break;
-        }
-        HighsLp::HighsSdLink out_lk;
-        double cst = 0.0;
-        if (!transformForm(lk.expr_index, lk.expr_value, out_lk.expr_index,
-                           out_lk.expr_value, cst)) {
-          pair_ok = false;
-          break;
-        }
-        out_lk.u_col = ue.lin[0].first;
-        out_lk.u_scale = ue.lin[0].second;
-        out_lk.u_shift = ue.constant;
-        out_lk.expr_shift = cst;
-        out_lk.expr_lb = lk.expr_lb;
-        out_lk.expr_ub = lk.expr_ub;
-        out_lk.u_lb = lk.u_lb;
-        out_lk.u_ub = lk.u_ub;
-        out_lk.refiner_key = lk.refiner_key;
-        pair_out.push_back(std::move(out_lk));
-      }
-      if (pair_ok) out.pair_links = std::move(pair_out);
-    }
-    // links_kept == 0 with every link accounted for (zero/folded) is NOT a
-    // failure: all bilinear terms provably vanished (lambda fixed at 0) or
-    // folded into the base, so lin_sd DEGENERATES TO THE PURELY LINEAR ROW
-    //   base(v) >= -base_const
-    // over presolved columns -- valid outright, no z, no block, no EF.
-    // Keep the template with EMPTY links as the carrier; the rows delivery
-    // appends the base row and nothing else arms (separator and gate both
-    // key on links).  Measured population: most of the 21 formerly
-    // DISABLED instances (neos-1109824 809/809 zero, sorrell3 126k/126k).
-    if (usable && (links_kept > 0 ||
-                   (src.aggregate_root && links_zero + links_folded > 0))) {
-      out.base_index.clear();
-      out.base_value.clear();
-      for (const auto& t : base_acc) {
-        // Same rule as transformForm: exact identity, keep every nonzero.
-        if (t.second == 0.0) continue;
-        out.base_index.push_back(t.first);
-        out.base_value.push_back(t.second);
-      }
-      out.base_const = src.base_const + base_cst;
-      dst = std::move(out);
-    }
-    // Always-on disable report for the root-aggregation carrier: the user
-    // decision on this path is "no SD rows at all when presolve breaks the
-    // template, but MEASURE how often that happens" (docs/sd_aggregation.md).
-    if (src.aggregate_root && !usable)
-      std::printf("[sd-root-agg] template DISABLED by presolve: form %s "
-                  "(link %d) mechanism %s first-offending-origcol %d; no "
-                  "root aggregation\n",
-                  fail.where ? fail.where : "unknown", (int)fail.link,
-                  fail.kind ? fail.kind : "unknown", (int)fail.col);
-    else if (src.aggregate_root && links_kept == 0 &&
-             links_zero + links_folded > 0)
-      std::printf("[sd-root-agg] all %d link(s) vanished under presolve "
-                  "(%d zero, %d folded); lin_sd degenerates to a LINEAR "
-                  "row\n",
-                  (int)(links_zero + links_folded), (int)links_zero,
-                  (int)links_folded);
-    if (std::getenv("HBS_SEEDED_CUTS_LOG") ||
-        std::getenv("HIGHS_SD_PROJ_STATS"))
-      // Report ALL THREE channels, not just A. Channels B and C are
-      // all-or-nothing and are silently disabled by several conditions here,
-      // so reporting only `links` made "the extra channels changed nothing"
-      // ambiguous between "their cuts never bind" and "they never ran" --
-      // and those two answers point opposite ways on whether to build more
-      // of them.
-      std::fprintf(stderr,
-                   "[sd-remap] mapped template: links kept %d (%d merged "
-                   "pairs) zero %d folded %d -> %s under presolve; "
-                   "col-channel %d/%d %s, "
-                   "pair-channel %d/%d %s%s%s\n",
-                   (int)links_kept, (int)links_merged, (int)links_zero,
-                   (int)links_folded,
-                   !usable ? "DISABLED"
-                   : links_kept > 0
-                       ? "USABLE"
-                       : (links_zero + links_folded > 0 ? "DEGENERATE-LINEAR"
-                                                        : "DISABLED"),
-                   (int)dst.col_links.size(), (int)src.col_links.size(),
-                   dst.col_links.empty() ? "DISABLED" : "USABLE",
-                   (int)dst.pair_links.size(), (int)src.pair_links.size(),
-                   dst.pair_links.empty() ? "DISABLED" : "USABLE",
-                   !usable ? "; reason " : "",
-                   !usable ? (fail.kind ? fail.kind : "unknown") : "");
+    remap.mapBaseForm();
+    remap.mapRowChannel();
+    remap.mapColChannel();
+    remap.mapPairChannel();
+    remap.publish(dst);
+    remap.report(mipsolver.options_mip_->log_options, dst);
     return;
   }
 
@@ -6882,26 +6596,48 @@ void HighsMipSolverData::queryExternalSolution(
     callback->data_in.user_solution_certifier_data = this;
     user_solution_cert_.valid = false;
 
-    const double _cb_t0 = mipsolver.timer_.read();
-    bool interrupt = false;
-    if (use_hook)
-      callback->mip_heuristic_hook->runHeuristics(
-          call_point, callback->data_out, callback->data_in);
-    else
-      interrupt = callback->callbackAction(kCallbackMipUserSolution,
-                                           "MIP User solution");
-    const double _cb_dt = mipsolver.timer_.read() - _cb_t0;
-    callback->data_in.user_solution_certifier = nullptr;
-    callback->data_in.user_solution_certifier_data = nullptr;
-    user_solution_cb_time_ += _cb_dt;
+    // Take the certifier down again, and charge the elapsed time, even if the
+    // invocation leaves by exception.  The bilevel hook adapter catches its
+    // own heuristics, but callbackAction runs arbitrary EXTERNAL user code
+    // with no catch anywhere between here and the search.  A leaked certifier
+    // pointer would stay armed for every later callback of any type, and the
+    // uncharged time would silently un-account the heuristics in the solving
+    // report.  Scoped tightly around the invocation so the charging boundary
+    // is exactly what it was: the certification/addIncumbent tail below is
+    // still outside it.
+    //
     // Split the callback wall time by origin so the solving report can charge
     // the root heuristics (root call points) separately from the node-level
     // heuristics (Dive origin, fired every K-th open node).  Lumping both into
     // one "root heuristics" counter mis-attributed several seconds of NODE
     // heuristic work to the root -- see the solving-report accounting in
     // HighsMipSolver::cleanupSolve.
-    if (external_solution_query_origin == kExternalMipSolutionQueryOriginDive)
-      user_solution_cb_node_time_ += _cb_dt;
+    struct CallbackInvocationScope {
+      HighsMipSolverData& data;
+      HighsCallback* cb;
+      ExternalMipSolutionQueryOrigin origin;
+      double t0;
+      ~CallbackInvocationScope() {
+        const double dt = data.mipsolver.timer_.read() - t0;
+        cb->data_in.user_solution_certifier = nullptr;
+        cb->data_in.user_solution_certifier_data = nullptr;
+        data.user_solution_cb_time_ += dt;
+        if (origin == kExternalMipSolutionQueryOriginDive)
+          data.user_solution_cb_node_time_ += dt;
+      }
+    };
+    bool interrupt = false;
+    {
+      CallbackInvocationScope _cb_scope{*this, callback,
+                                        external_solution_query_origin,
+                                        mipsolver.timer_.read()};
+      if (use_hook)
+        callback->mip_heuristic_hook->runHeuristics(
+            call_point, callback->data_out, callback->data_in);
+      else
+        interrupt = callback->callbackAction(kCallbackMipUserSolution,
+                                             "MIP User solution");
+    }
     // A root-call-point invocation may write its own log block (the bilevel
     // root heuristics table) between two tree display lines. When it says so
     // (user_printed_log), re-print the display header afterwards so the block

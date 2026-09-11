@@ -7,9 +7,9 @@
 ///
 ///         Extracted out of strategy_cuts.hpp (which now only holds the
 ///         tree-DP cut-SEPARATION logic that consumes this fingerprint) so
-///         it can be reused as a general-purpose detector: HBS_SD_CUT and
-///         HBS_SD_EXACT both need this same structural information but
-///         have nothing to do with strategy cuts specifically. Named for
+///         it can be reused as a general-purpose detector: HBS_SD_EXACT
+///         needs this same structural information but has nothing to do
+///         with strategy cuts specifically. Named for
 ///         the STRUCTURE it detects (a gated network), not for any one
 ///         benchmark family's instance names.
 ///

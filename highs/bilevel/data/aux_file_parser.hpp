@@ -22,6 +22,8 @@
 #include <vector>
 #include <algorithm>
 #include <cctype>
+#include <limits>
+#include <cstddef>
 
 #include "bilevel/data/default_exception.hpp"
 
@@ -56,6 +58,76 @@ namespace highs::bilevel
       //@}
 
       AUXFileParser() = delete;
+
+      // Strict scalar parsers.
+      //
+      // std::stoll / std::stod stop at the first character they cannot use and
+      // report success, so "12abc" parsed to 12 and "1.5e" to 1.5 with no
+      // diagnostic at all -- a malformed .aux file silently became a DIFFERENT
+      // instance.  The dimension case had a second hole: the result was
+      // narrowed with static_cast<Dimension> (int), so any value above INT_MAX
+      // wrapped.  Both parsers below demand that the ENTIRE token is consumed
+      // and, for dimensions, that the value fits and is non-negative.
+      //
+      // The counts are cross-checked against the actual @VARSBEGIN /
+      // @CONSTRSBEGIN name counts at the end of parse_aux_file, so a mangled
+      // dimension was usually (not always) caught downstream.  A mangled
+      // OBJECTIVE COEFFICIENT was not checked by anything -- that is the case
+      // that reached the solver as a wrong problem.
+      static
+      Dimension
+      parse_dimension(const std::string& text, const char* what)
+      {
+	std::string e_where("AUX_FILE_PARSER");
+	long long value = 0;
+	std::size_t consumed = 0;
+	try
+	  {
+	    value = std::stoll(text, &consumed);
+	  }
+	catch (...)
+	  {
+	    throw highs::bilevel::util::DefaultException(
+	      e_where, std::string("Invalid number after ") + what + ": '"
+	                 + text + "'.");
+	  }
+	if (consumed != text.size())
+	  throw highs::bilevel::util::DefaultException(
+	    e_where, std::string("Trailing characters after the ") + what
+	               + " value: '" + text + "'.");
+	if (value < 0)
+	  throw highs::bilevel::util::DefaultException(
+	    e_where, std::string("Negative ") + what + " value: '" + text
+	               + "'.");
+	if (value > static_cast<long long>(std::numeric_limits<Dimension>::max()))
+	  throw highs::bilevel::util::DefaultException(
+	    e_where, std::string("Value after ") + what
+	               + " does not fit the index type: '" + text + "'.");
+	return static_cast<Dimension>(value);
+      }
+
+      static
+      Real
+      parse_real(const std::string& text, const char* what)
+      {
+	std::string e_where("AUX_FILE_PARSER");
+	double value = 0.0;
+	std::size_t consumed = 0;
+	try
+	  {
+	    value = std::stod(text, &consumed);
+	  }
+	catch (...)
+	  {
+	    throw highs::bilevel::util::DefaultException(
+	      e_where, std::string("Invalid ") + what + ": '" + text + "'.");
+	  }
+	if (consumed != text.size())
+	  throw highs::bilevel::util::DefaultException(
+	    e_where, std::string("Trailing characters in ") + what + ": '"
+	               + text + "'.");
+	return static_cast<Real>(value);
+      }
 
       // Parse the .aux file directly into the caller's storage (the factory's
       // lower-level fields).  No intermediate object: the aux file gives the
@@ -129,17 +201,8 @@ namespace highs::bilevel
 		    std::string e_msg("Variable line must contain name and objective coefficient.");
 		    throw highs::bilevel::util::DefaultException(e_where, e_msg);
 		  }
-		Real coeff = Real(0);
-		try
-		  {
-		    coeff = static_cast<Real>(std::stod(tokens.back()));
-		  }
-		catch (...)
-		  {
-		    std::string e_where("AUX_FILE_PARSER");
-		    std::string e_msg("Invalid objective coefficient in variable line.");
-		    throw highs::bilevel::util::DefaultException(e_where, e_msg);
-		  }
+		const Real coeff =
+		  parse_real(tokens.back(), "objective coefficient in variable line");
 		tokens.pop_back();
 		std::string var_name;
 		for (size_t i = 0; i < tokens.size(); ++i)
@@ -184,16 +247,7 @@ namespace highs::bilevel
 		    while (start < line.size() && std::isspace(static_cast<unsigned char>(line[start]))) ++start;
 		    value_part = line.substr(start);
 		  }
-		try
-		  {
-		    N = static_cast<Dimension>(std::stoll(value_part));
-		  }
-		catch (...)
-		  {
-		    std::string e_where("AUX_FILE_PARSER");
-		    std::string e_msg("Invalid number after @NUMVARS.");
-		    throw highs::bilevel::util::DefaultException(e_where, e_msg);
-		  }
+		N = parse_dimension(value_part, "@NUMVARS");
 		if (N_seen)
 		  {
 		    std::string e_where("AUX_FILE_PARSER");
@@ -225,16 +279,7 @@ namespace highs::bilevel
 		    while (start < line.size() && std::isspace(static_cast<unsigned char>(line[start]))) ++start;
 		    value_part = line.substr(start);
 		  }
-		try
-		  {
-		    M = static_cast<Dimension>(std::stoll(value_part));
-		  }
-		catch (...)
-		  {
-		    std::string e_where("AUX_FILE_PARSER");
-		    std::string e_msg("Invalid number after @NUMCONSTRS.");
-		    throw highs::bilevel::util::DefaultException(e_where, e_msg);
-		  }
+		M = parse_dimension(value_part, "@NUMCONSTRS");
 		if (seen_)
 		  {
 		    std::string e_where("AUX_FILE_PARSER");

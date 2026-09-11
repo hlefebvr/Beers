@@ -21,9 +21,53 @@
 
 #include <bilevel/core/kkt_reformulation.hpp>
 #include <bilevel/core/solver.hpp>
+#include <bilevel/core/status_codes.hpp>
 #include <bilevel/data/env_flag.hpp>
 #include <bilevel/data/file_handling.hpp>
 #include <bilevel/data/default_exception.hpp>
+
+// Process exit status.  Every non-throwing path used to return 0, so a
+// benchmark harness could not tell a proven optimum from a wall-clock
+// timeout, an infeasible model or a numerical failure -- the run either
+// produced a log line it could parse or it did not, and a crashed run and a
+// solved one looked alike.  These codes make the outcome machine-readable
+// without parsing the report.
+//
+// STABILITY CONTRACT: 0 stays "proven optimal" and 1 stays "the run did not
+// produce a result" (usage error, unreadable instance, exception), which is
+// what the shell reports for an aborted process anyway.  Scripts that only
+// test `$? == 0` therefore keep working, except that a TIME LIMIT run -- which
+// used to report success -- now reports 3.  That is the point of the change.
+//
+// 0-4 are live.  5 and 6 exist only to keep the switch below exhaustive:
+// run_native_bnb never assigns SUBOPTIMAL, and INPROGRESS is the constructor
+// value, always overwritten before solve() returns.  Seeing either in a
+// harness means that changed.
+enum HighsBilevelExitCode : int {
+  kExitOptimal    = 0,  // proven optimal
+  kExitError      = 1,  // usage / unreadable instance / exception
+  kExitInfeasible = 2,  // proven infeasible (a valid result, not a failure)
+  kExitTimeLimit  = 3,  // time limit reached; incumbent may or may not exist
+  kExitNumeric    = 4,  // numerical trouble / any other MIP exit code
+  kExitSuboptimal = 5,  // (not currently produced) unproven incumbent
+  kExitInProgress = 6   // (not currently produced) solve() set no status
+};
+
+static int
+exit_code_of(highs::bilevel::core::StatusCode status)
+{
+  using SC = highs::bilevel::core::StatusCode;
+  switch (status)
+    {
+    case SC::OPTIMAL:     return kExitOptimal;
+    case SC::INFEASIBLE:  return kExitInfeasible;
+    case SC::TIME_LIMIT:  return kExitTimeLimit;
+    case SC::NUMERIC:     return kExitNumeric;
+    case SC::SUBOPTIMAL:  return kExitSuboptimal;
+    case SC::INPROGRESS:  return kExitInProgress;
+    }
+  return kExitNumeric;
+}
 
 int
 main(int argc, char** argv)
@@ -38,31 +82,28 @@ main(int argc, char** argv)
     { "instance",             required_argument, nullptr, 'i' },
     { "time-limit",           required_argument, nullptr, 't' },
     { "relaxation",           required_argument, nullptr, 'r' },
-    { "add-initial-vis",      no_argument,       nullptr, 'R' },
-    { "no-initial-vis",       no_argument,       nullptr, 'X' },
-    { "initial-lambda-bounds",no_argument,       nullptr, 'I' },
     { "branching-rule",       required_argument, nullptr, 'b' },
     { "threads",              required_argument, nullptr, 'j' },
     { "verbose",              no_argument,       nullptr, 'V' },
-    { "no-cuts",              no_argument,       nullptr, 'N' },
     { "cut-mode",             required_argument, nullptr, 'C' },
     { "padm",                 required_argument, nullptr, 'P' },
     { "padm-penalty",         required_argument, nullptr, 'Q' },
     { "help",                 no_argument,       nullptr, 'h' },
     // Accept and ignore -s (solver backend) for compatibility with test script
-    { "mip-solver",           required_argument, nullptr, 's' },
     { nullptr, no_argument, nullptr, 0 }
   };
   // add -s to short opts for test-script compatibility
-  const char* const short_opts_ext = "i:t:r:RXIb:j:VNC:P:Q:s:h";
+  const char* const short_opts_ext = "i:t:r:b:j:VC:P:Q:h";
 
   std::string instance_path = "";
   int         time_limit    = 3600;
-  // The root-aggregated SD block (-R) is the DEFAULT; -R stays an accepted
-  // no-op, --no-initial-vis (-X) opts back out to the lazy path.
-  // (measurements: docs/solver_options.md)
-  bool        add_vis       = true;
-  bool        init_lb       = false;
+  // The root-aggregated SD block is the DEFAULT and now the ONLY SD cut
+  // mechanism, so it is unconditional; -R stays an accepted no-op for
+  // scripts.  The former --no-initial-vis (-X) opt-out selected the lazy
+  // separator, which is deleted.  (history: docs/solver_options.md)
+  // The root-aggregated SD block is unconditional; -R used to toggle it and
+  // had already decayed to an accepted no-op before being removed.
+  const bool  add_vis       = true;
   int         branching_rule = 0;  // 0=max-product, 1=pseudocost
   int         threads = 1;         // >1 enables parallel probing + tree search
   bool        verbose = false;
@@ -98,8 +139,21 @@ main(int argc, char** argv)
   };
 
   std::string usage_string = "\nUsage: " + std::string(argv[0])
-    + " -i <instance> [-t <secs>] [-r lp-lp] [-X|--no-initial-vis]\n"
-      "  The root-aggregated SD block (-R) is ON by default; -X opts out to the lazy separator.\n";
+    + " -i <instance> [options]\n"
+      "\n  -i, --instance <path>     instance to solve (required)\n"
+      "  -t, --time-limit <secs>   wall-clock limit\n"
+      "  -r, --relaxation <mode>   lp-lp (default) | mip-lp\n"
+      "  -b, --branching-rule <r>  max-product (default) | pseudocost\n"
+      "  -j, --threads <n>         parallel heuristics and probing (default 1).\n"
+      "                            Tree search is deliberately SERIAL.\n"
+      "  -C, --cut-mode <mode>     none | root (default) | node | both\n"
+      "  -P, --padm <mode>         off | first | stationary | improve (default)\n"
+      "  -Q, --padm-penalty <x>    0 = scale-aware default\n"
+      "  -V, --verbose             verbose output\n"
+      "  -h, --help                this message\n"
+      "\n  The root-aggregated SD block is ON unconditionally.\n"
+      "\nExit status: 0 optimal, 1 error (usage/instance/exception),\n"
+      "  2 infeasible, 3 time limit, 4 numerical trouble, 5 suboptimal.\n";
 
   // strict numeric parse: atoi/atof silently return 0 on garbage, which
   // turns "-t abc" into an instant timeout instead of a diagnostic
@@ -137,9 +191,6 @@ main(int argc, char** argv)
         case 'i': instance_path = optarg;  break;
         case 't': time_limit    = parse_int(optarg, "time limit (-t)"); break;
         case 'j': threads       = std::max(1, parse_int(optarg, "thread count (-j)")); break;
-        case 'R': add_vis       = true;    break;   // no-op: now the default
-        case 'X': add_vis       = false;   break;
-        case 'I': init_lb       = true;    break;
         case 'b':
           {
             std::string b(optarg);
@@ -169,7 +220,6 @@ main(int argc, char** argv)
           }
           break;
         case 'V': verbose = true; break;
-        case 'N': complementarity_cuts = false; break;
         case 'C':
           {
             std::string m(optarg);
@@ -187,14 +237,13 @@ main(int argc, char** argv)
           break;
         case 'P': padm_mode = parse_padm_mode(optarg, padm_mode); break;
         case 'Q': padm_penalty = parse_double(optarg, "PADM penalty (-Q)"); break;
-        case 's': break;  // ignore backend flag (always HiGHS)
         case 'h':
           std::cout << usage_string << std::endl;
           return 0;  // asking for help is not an error
         case '?':
         default:
           std::cout << usage_string << std::endl;
-          return 1;
+          return kExitError;
         }
     }
 
@@ -228,7 +277,7 @@ main(int argc, char** argv)
   if (instance_path.empty())
     {
       std::cout << "No instance specified.\n" << usage_string << std::endl;
-      return 1;
+      return kExitError;
     }
 
   try
@@ -237,7 +286,6 @@ main(int argc, char** argv)
       options
         .time_limit(Real(time_limit))
         .add_initial_vis(add_vis)
-        .initial_lambda_bounds(init_lb)
         .branching_rule(branching_rule)
         .verbose(verbose)
         .complementarity_cuts(complementarity_cuts)
@@ -282,23 +330,22 @@ main(int argc, char** argv)
       // (HighsMipSolver::cleanupSolve, "compl. viol." lines); the wrapper's
       // former, weaker duplicate check was removed.
       // (history: docs/misc.md)
+      return exit_code_of(solver.status());
     }
   catch (const highs::bilevel::util::DefaultException& e)
     {
       std::cerr << "\nEXCEPTION IN " << e.where() << ": " << e.message()
                 << "\n\n";
-      return 1;
+      return kExitError;
     }
   catch (const std::exception& e)
     {
       std::cerr << "\nEXCEPTION: " << e.what() << "\n\n";
-      return 1;
+      return kExitError;
     }
   catch (...)
     {
       std::cerr << "\nUNDEFINED_EXCEPTION\n";
-      return 1;
+      return kExitError;
     }
-
-  return 0;
 }

@@ -31,11 +31,26 @@ struct HighsDebugSol {
   double debugSolObjective;
   std::vector<double> debugOrigSolution;
   std::vector<double> debugSolution;
+  // Activity of the debug solution on every row of the CURRENT model, so that
+  // row-typed domain changes (the row-active complementarity branchings) can
+  // be judged exactly like column ones.  Without it those changes could not be
+  // evaluated at all, which is why they used to be skipped wholesale -- and
+  // that in turn forced the hasRowChangeOnStack() amnesties that disabled this
+  // whole instrument for every node below the first row branch.
+  std::vector<double> debugSolRowActivity;
   bool debugSolActive;
   std::unordered_map<const HighsDomain*, std::multiset<HighsDomainChange>>
       conflictingBounds;
 
   HighsDebugSol(HighsMipSolver& mipsolver);
+
+  // Rebuild debugSolRowActivity when the model's row count no longer matches
+  // it (presolve, a restart, or appended SD root rows).  Cheap no-op otherwise.
+  void ensureRowActivities();
+
+  // Debug-solution activity on `row`, false when it cannot be evaluated in the
+  // current space (mismatched dimensions, or a row index past the model).
+  bool rowActivity(HighsInt row, double& activity);
 
   void newIncumbentFound();
 
@@ -103,6 +118,10 @@ struct HighsDebugSol {
 #else
 struct HighsDebugSol {
   HighsDebugSol(HighsMipSolver&) {}
+
+  void ensureRowActivities() const {}
+
+  bool rowActivity(HighsInt, double&) const { return false; }
 
   void newIncumbentFound() const {}
 

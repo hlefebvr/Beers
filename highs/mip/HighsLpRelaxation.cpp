@@ -147,6 +147,23 @@ double HighsLpRelaxation::LpRow::getMaxAbsVal(
   return 0.0;
 }
 
+// CONTRACT for the two slack-bound readers below: they feed
+// HighsTransformedLp, whose transformed rows become GLOBALLY pooled cuts, so
+// every bound they return must be globally valid.  For a kModel row that
+// rules out the LP's own row bounds: row-active complementarity branching
+// pins a model row NODE-LOCALLY and flushDomain pushes that pin into
+// lpsolver's row_lower_/row_upper_ (see flushDomain and
+// rowBoundsLocallyModified), so lprelaxation.rowLower/rowUpper are a
+// subtree-local reading.  Read the GLOBAL domain's row bounds instead --
+// the same baseline rowBoundsLocallyModified() uses, and the same source
+// HighsTransformedLp already uses for column bounds (globaldom_.col_lower_).
+// Cut rows are global by construction and keep reading the LP.
+//
+// Inert today (measured 2026-09-09): in complementarity mode HighsSeparation
+// registers only HighsComplementarityCuts and HighsSdCapBoundCuts, both of
+// which ignore their transLp argument, and the transformed LP is built
+// nowhere else -- so no pinned row currently reaches a pooled cut.  Correct
+// by construction here rather than by that distant registration decision.
 double HighsLpRelaxation::slackLower(HighsInt row,
                                      const HighsDomain& globaldom) const {
   switch (lprows[row].origin) {
@@ -155,9 +172,12 @@ double HighsLpRelaxation::slackLower(HighsInt row,
           mipsolver.mipdata_->cutpools[lprows[row].cutpoolindex],
           lprows[row].index);
     case LpRow::kModel: {
-      double rowlower = rowLower(row);
+      const HighsInt index = lprows[row].index;
+      double rowlower = index < (HighsInt)globaldom.row_lower_.size()
+                            ? globaldom.row_lower_[index]
+                            : mipsolver.rowLower(index);
       if (rowlower != -kHighsInf) return rowlower;
-      return globaldom.getMinActivity(lprows[row].index);
+      return globaldom.getMinActivity(index);
     }
   };
 
@@ -167,13 +187,17 @@ double HighsLpRelaxation::slackLower(HighsInt row,
 
 double HighsLpRelaxation::slackUpper(HighsInt row,
                                      const HighsDomain& globaldom) const {
-  double rowupper = rowUpper(row);
   switch (lprows[row].origin) {
     case LpRow::kCutPool:
-      return rowupper;
-    case LpRow::kModel:
+      return rowUpper(row);
+    case LpRow::kModel: {
+      const HighsInt index = lprows[row].index;
+      double rowupper = index < (HighsInt)globaldom.row_upper_.size()
+                            ? globaldom.row_upper_[index]
+                            : mipsolver.rowUpper(index);
       if (rowupper != kHighsInf) return rowupper;
-      return globaldom.getMaxActivity(lprows[row].index);
+      return globaldom.getMaxActivity(index);
+    }
   };
 
   assert(false);
@@ -219,6 +243,22 @@ HighsLpRelaxation::HighsLpRelaxation(const HighsMipSolver& mipsolver)
             ? 0.0
             : mipsolver.options_mip_->dual_simplex_cost_perturbation_multiplier);
   }
+  // The node LP is the warm, same-dimension re-solve pattern the frozen
+  // random-vector reuse was measured on, so enable it HERE rather than
+  // globally: on a plain Highs object the option stays off and the simplex
+  // reproduces upstream exactly (see HEkk::initialiseSimplexLpRandomVectors).
+  lpsolver.setOptionValue("simplex_freeze_random_vectors", true);
+  // Same argument for carrying the FTRAN/BTRAN/PRICE density estimates across
+  // re-solves: the node LP is the ~20-iteration warm re-solve where a
+  // zero-start running average never converges, so it never reaches the dense
+  // kernels on a dense LP.  Enabled HERE, not globally, so a plain Highs
+  // object re-initialises per solve exactly as upstream does
+  // (see HEkk::initialiseControl).
+  lpsolver.setOptionValue("simplex_carry_densities", true);
+  // The node LP is the only re-installer of a stored basis (backtracks,
+  // firstrootbasis), so it is the only place the carried DSE weights are ever
+  // read back -- and the only place worth paying the scatter for.
+  lpsolver.setOptionValue("simplex_carry_dse_weights", true);
   lpsolver.setOptionValue("simplex_price_strategy",
                           mipsolver.options_mip_->simplex_price_strategy);
   lpsolver.setOptionValue("simplex_update_limit",
@@ -1573,6 +1613,61 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
       use_simplex = true;
     }
   }
+  // Solve a COLD main-MIP LP that has NO OBJECTIVE with the PRIMAL simplex.
+  // Default ON; HBS_ROOT_PRIMAL=0 restores the stock dual-simplex behaviour.
+  //
+  // WHY.  Presolve absorbs every nonzero cost into the objective offset on some
+  // KKT models (neos-873061: HiGHS itself reports "Initially have 0 nonzero
+  // costs ( 0%) but perturb as if max cost was 1", and the whole bound
+  // 258644.419889 IS the offset).  With c == 0 the LP is a pure FEASIBILITY
+  // problem and every primal-feasible basis is optimal.
+  //
+  //   * Primal simplex spends its work in phase 1, whose merit function -- the
+  //     sum of primal infeasibilities -- is real and decreases monotonically.
+  //     Phase 2 then finds all reduced costs zero and stops at once.
+  //   * Dual simplex maintains dual feasibility and drives toward primal
+  //     feasibility using THE DUAL OBJECTIVE as its merit function.  With
+  //     c == 0 every basis is trivially dual feasible, the dual objective is
+  //     identically CONSTANT, and the dual ratio test -- reduced cost over
+  //     pivot element -- ties at 0 for every candidate.  The algorithm has no
+  //     descent measure left, so only HiGHS's artificial cost perturbation
+  //     breaks the ties: it invents a random objective and chases it.  On
+  //     neos-873061 that is 49k degenerate pivots creeping -6.4e-3 -> -5.3e-3
+  //     before "Perturbation cleanup" resets it to exactly 0.
+  //
+  // Dual simplex's advantage is warm-starting a basis that stays dual feasible
+  // after a bound change, which is why node re-solves keep it.  At a COLD root
+  // with c == 0 that advantage is vacuous.  Hence the two guards: !valid_basis
+  // (cold only) and the c == 0 scan.
+  //
+  // Measured: neos-873061_50_50 132156 -> 8488 iters, root LP 33.24 -> 1.94s;
+  // over the 9 of 434 curated instances with c == 0, geomean 0.774 (shift 1),
+  // 91.93 -> 31.73s total, 0 objective mismatches, 9/9 solved both arms.
+  //
+  // REFUTED, do not retry: applying primal to EVERY cold LP (131 instances,
+  // geomean 1.124, 90 -> 86 solved, 4 new timeouts), and any STATIC STRUCTURAL
+  // gate -- ex9_0_100, the worst regression there, has the same root-LP
+  // fingerprint (all |a_ij| = 1, unit costs) as cvs16r128-89_0_100, a win.
+  // c == 0 is the only signal causally tied to the pathology.
+  bool _root_primal_applied = false;
+  HighsInt _saved_strategy = 0;
+  static const bool _root_primal_on =
+      ::highs::bilevel::util::hbs_env_on("HBS_ROOT_PRIMAL", true);
+  if (_root_primal_on && use_simplex && !valid_basis && !mipsolver.submip &&
+      !side_thread_mode_) {
+    const HighsLp& l = lpsolver.getLp();
+    bool fire = true;
+    for (HighsInt c = 0; c < l.num_col_; c++)
+      if (l.col_cost_[c] != 0.0) {
+        fire = false;
+        break;
+      }
+    _saved_strategy = lpsolver.getOptions().simplex_strategy;
+    if (fire && _saved_strategy != kSimplexStrategyPrimal) {
+      lpsolver.setOptionValue("simplex_strategy", kSimplexStrategyPrimal);
+      _root_primal_applied = true;
+    }
+  }
   if (use_simplex) {
     // Side-thread copies (background probe) must not mutate the shared
     // profiling object (setSubMip flips shared state).
@@ -1605,6 +1700,8 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
     if (_slvprof && node_resolve_active_)
       mipsolver.mipdata_->node_lp_solve_time_ += mipsolver.timer_.read() - _ts;
   }
+  if (_root_primal_applied)
+    lpsolver.setOptionValue("simplex_strategy", _saved_strategy);
   // Revert the value of lpsolver.options_.solver unconditionally: the
   // IPM-failure path above may have switched it to simplex mid-call.
   lpsolver.setSolverFast(solver);
@@ -1633,18 +1730,11 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
       freeze_guard_sum_ += itercount;
       freeze_guard_pos_ = (freeze_guard_pos_ + 1) % kFreezeGuardWindow;
       if (freeze_guard_count_ < kFreezeGuardWindow) ++freeze_guard_count_;
-      static const bool _freeze_noguard =
-          std::getenv("HBS_FREEZE_NOGUARD") != nullptr;
-      if (!_freeze_noguard && freeze_guard_count_ >= kFreezeGuardMinSamples &&
+      if (freeze_guard_count_ >= kFreezeGuardMinSamples &&
           freeze_guard_sum_ >
               static_cast<int64_t>(kFreezeGuardIterMean) * freeze_guard_count_) {
         freeze_guard_latched_ = true;
         lpsolver.disableFrozenRandvec();
-        if (std::getenv("HBS_FREEZE_DEBUG"))
-          fprintf(stderr,
-                  "[freeze-guard/relax] LATCH OFF: count=%d mean=%.1f\n",
-                  (int)freeze_guard_count_,
-                  double(freeze_guard_sum_) / freeze_guard_count_);
       }
     }
   }

@@ -185,7 +185,15 @@ enum class LpAction {
   kDelRowsBasisOk,
   kScaledCol,
   kScaledRow,
-  kBacktracking
+  kBacktracking,
+  // A single matrix entry was CHANGED in place.  Everything downstream of
+  // this treats it like kNewRows (see Highs::changeCoefficientInterface), but
+  // it must NOT share kNewRows' matrix-generation exemption: that exemption
+  // rests on an append leaving every existing basic variable's dual
+  // steepest-edge weight untouched, which is exactly what changing an entry
+  // of B does not do.  (see HEkk::updateStatus)  Appended LAST so that no
+  // existing enumerator's value moves.
+  kChangedCoefficient
 };
 
 enum class BadBasisChangeReason {

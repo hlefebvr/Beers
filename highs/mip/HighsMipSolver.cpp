@@ -10,6 +10,7 @@
 #include <chrono>
 #include <iomanip>
 #include <iostream>
+#include <sstream>
 
 #include "bilevel/core/det_effort.hpp"
 #include "lp_data/HighsLpUtils.h"
@@ -342,6 +343,74 @@ bool HighsMipSolver::diveWorker(HighsInt i, HighsInt nodeLim) {
     worker.search_ptr_->getLocalLeaves()++;
   }
   return nodeLim != kHighsIInf && worker.search_ptr_->nnodes >= diveNodeLim;
+}
+
+// Apply background side-probe fixings (main thread is the sole domain
+// writer): add them to the global domain, propagate, and prune the
+// now-redundant open nodes. A separate prune from the barrier's own prune so
+// the node-kill count is attributable to the probe (logged when it kills
+// nodes). A proof of no improvement below the cutoff closes the tree.
+//
+// Called from HighsMipSolver::run at the sync barrier and only when !submip.
+// Kept out of run() because none of it is vanilla-path code: it is inert
+// unless the model carries complementarity pairs and the side probe is armed
+// (j >= 2), so on a plain MIP it is 60 lines run() has to be read past.
+static void applyBackgroundProbeResults(HighsMipSolverData& mipdata,
+                                        const HighsOptions& options) {
+  std::vector<HighsDomainChange> bgfix;
+  const bool bgproved = mipdata.backgroundProbeDrain(bgfix);
+  if (bgproved) {
+    mipdata.getDomain().markInfeasible();
+    highsLogUser(options.log_options, HighsLogType::kInfo,
+                 "[probe-bg] side-probe proved no improvement below the "
+                 "cutoff -> tree closed\n");
+  } else if (!bgfix.empty()) {
+    const int64_t nodes_before = mipdata.nodequeue.numActiveNodes();
+    for (const auto& d : bgfix) {
+      if (mipdata.getDomain().infeasible()) break;
+      mipdata.getDomain().changeBound(d, HighsDomain::Reason::unspecified());
+    }
+    if (!mipdata.getDomain().infeasible()) mipdata.getDomain().propagate();
+    mipdata.pruned_treeweight += mipdata.nodequeue.pruneInfeasibleNodes(
+        mipdata.getDomain(), mipdata.feastol);
+    const int64_t killed = nodes_before - mipdata.nodequeue.numActiveNodes();
+    mipdata.bgprobe_fixings_total += (int64_t)bgfix.size();
+    mipdata.bgprobe_nodes_killed += killed;
+    // Report every time the side probe lands fixings on the tree. `removed`
+    // is the DIRECT effect (open nodes that contradict a fixing, pruned now);
+    // the larger, indirect effect is the tightened global domain shrinking
+    // the nodes branched after this point, which shows up in the final node
+    // count rather than here.
+    highsLogUser(options.log_options, HighsLogType::kInfo,
+                 "[probe-bg] side-probe applied %d global fixings "
+                 "(removed %d open tree nodes directly)\n",
+                 (int)bgfix.size(), (int)killed);
+  }
+  // Non-fixing by-products: the improving-solution lower bound folds
+  // into every updateLowerBound call; harvested dual proofs get a
+  // one-shot FBBT against the global domain (same cutoff-valid class
+  // as the fixings), then the domain re-propagates.
+  std::vector<HighsMipSolverData::ProbeProof> bgproofs;
+  const double bg_improving_lb =
+      mipdata.backgroundProbeDrainByproducts(bgproofs);
+  if (bg_improving_lb != -kHighsInf)
+    mipdata.updateProbeImprovingLb(bg_improving_lb);
+  if (!bgproofs.empty() && !mipdata.getDomain().infeasible()) {
+    HighsInt proof_changes = 0;
+    for (const auto& proof : bgproofs) {
+      if (mipdata.getDomain().infeasible()) break;
+      proof_changes += mipdata.applyProbeProofFBBT(proof);
+    }
+    if (proof_changes) {
+      if (!mipdata.getDomain().infeasible()) mipdata.getDomain().propagate();
+      mipdata.pruned_treeweight += mipdata.nodequeue.pruneInfeasibleNodes(
+          mipdata.getDomain(), mipdata.feastol);
+      highsLogUser(options.log_options, HighsLogType::kInfo,
+                   "[probe-bg] %d dual proofs tightened %d global "
+                   "bounds\n",
+                   (int)bgproofs.size(), (int)proof_changes);
+    }
+  }
 }
 
 void HighsMipSolver::run() {
@@ -1062,18 +1131,7 @@ restart:
   auto separateAndStoreBasis = [&](HighsInt i) -> bool {
     DrvTimer _dt(_drv_prof, timer_, mipdata_->drv_sepa_time_);
     HighsMipWorker& worker = mipdata_->workers[i];
-    static const bool _node_sepa_off = std::getenv("HBS_NODE_SEPA_OFF") != nullptr;
-    // HBS_NODE_SEPA_FREQ=k : only run node separation every k-th separating
-    // node (k=1 = default every node). Cadence test for the separation cost.
-    static const int _sepa_freq = [] {
-      const char* e = std::getenv("HBS_NODE_SEPA_FREQ");
-      return e ? std::max(1, std::atoi(e)) : 1;
-    }();
-    const bool _sepa_this =
-        (mipdata_->drv_sepa_calls_.fetch_add(1, std::memory_order_relaxed) %
-         _sepa_freq) == 0;
-    if (options_mip_->mip_allow_cut_separation_at_nodes && !_node_sepa_off &&
-        _sepa_this) {
+    if (options_mip_->mip_allow_cut_separation_at_nodes) {
       DrvTimer _dts(_drv_prof, timer_, mipdata_->drv_sepa_separate_time_);
       if (!mipdata_->parallelLockActive())
         profiling_->start(kMipClockNodeSearchSeparation);
@@ -1293,12 +1351,25 @@ restart:
   // Is there any open work anywhere (global queue or a worker's local queue /
   // installed node)? Replaces the plain mipdata_->nodequeue.empty() loop test in
   // subtree mode, where the global queue can drain while workers stay busy.
+  //
+  // This is the loop condition for EVERY model, not just subtree mode, so its
+  // relationship to the upstream test matters.  It is the safe direction of
+  // the two: it returns true whenever `!nodequeue.empty()` would, plus
+  // possibly more, so at worst it costs an extra iteration -- whereas
+  // reverting to the upstream expression could exit while a worker still
+  // holds a node.  What it must never do outside subtree mode is keep the
+  // loop alive on worker-held work that nothing will drain, which would be a
+  // hang rather than a fix.  Outside subtree mode the test is only reached at
+  // a barrier, where workers have spilled back to the global queue, so the
+  // two agree; assert that rather than assume it.
   auto anyWorkRemaining = [&]() -> bool {
     if (!mipdata_->nodequeue.empty()) return true;
     for (HighsInt i = 0; i < num_workers; ++i) {
       const HighsMipWorker& w = mipdata_->workers[i];
-      if (w.nodequeue.numActiveNodes() > 0 || w.search_ptr_->hasNode())
+      if (w.nodequeue.numActiveNodes() > 0 || w.search_ptr_->hasNode()) {
+        assert(subtreeActive());
         return true;
+      }
     }
     return false;
   };
@@ -1478,72 +1549,9 @@ restart:
         mipdata_->getDomain(), mipdata_->feastol);
     profiling_->stop(kMipClockPruneInfeasibleNodes);
 
-    // Apply background side-probe fixings (main thread is the sole domain
-    // writer): add them to the global domain, propagate, and prune the
-    // now-redundant open nodes. A separate prune from the one above so the
-    // node-kill count is attributable to the probe (logged when it kills
-    // nodes). A proof of no improvement below the cutoff closes the tree.
-    if (!submip) {
-      std::vector<HighsDomainChange> bgfix;
-      const bool bgproved = mipdata_->backgroundProbeDrain(bgfix);
-      if (bgproved) {
-        mipdata_->getDomain().markInfeasible();
-        highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
-                     "[probe-bg] side-probe proved no improvement below the "
-                     "cutoff -> tree closed\n");
-      } else if (!bgfix.empty()) {
-        const int64_t nodes_before = mipdata_->nodequeue.numActiveNodes();
-        for (const auto& d : bgfix) {
-          if (mipdata_->getDomain().infeasible()) break;
-          mipdata_->getDomain().changeBound(
-              d, HighsDomain::Reason::unspecified());
-        }
-        if (!mipdata_->getDomain().infeasible())
-          mipdata_->getDomain().propagate();
-        mipdata_->pruned_treeweight += mipdata_->nodequeue.pruneInfeasibleNodes(
-            mipdata_->getDomain(), mipdata_->feastol);
-        const int64_t killed =
-            nodes_before - mipdata_->nodequeue.numActiveNodes();
-        mipdata_->bgprobe_fixings_total += (int64_t)bgfix.size();
-        mipdata_->bgprobe_nodes_killed += killed;
-        // Report every time the side probe lands fixings on the tree. `removed`
-        // is the DIRECT effect (open nodes that contradict a fixing, pruned now);
-        // the larger, indirect effect is the tightened global domain shrinking
-        // the nodes branched after this point, which shows up in the final node
-        // count rather than here.
-        highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
-                     "[probe-bg] side-probe applied %d global fixings "
-                     "(removed %d open tree nodes directly)\n",
-                     (int)bgfix.size(), (int)killed);
-      }
-      // Non-fixing by-products: the improving-solution lower bound folds
-      // into every updateLowerBound call; harvested dual proofs get a
-      // one-shot FBBT against the global domain (same cutoff-valid class
-      // as the fixings), then the domain re-propagates.
-      std::vector<HighsMipSolverData::ProbeProof> bgproofs;
-      const double bg_improving_lb =
-          mipdata_->backgroundProbeDrainByproducts(bgproofs);
-      if (bg_improving_lb != -kHighsInf)
-        mipdata_->updateProbeImprovingLb(bg_improving_lb);
-      if (!bgproofs.empty() && !mipdata_->getDomain().infeasible()) {
-        HighsInt proof_changes = 0;
-        for (const auto& proof : bgproofs) {
-          if (mipdata_->getDomain().infeasible()) break;
-          proof_changes += mipdata_->applyProbeProofFBBT(proof);
-        }
-        if (proof_changes) {
-          if (!mipdata_->getDomain().infeasible())
-            mipdata_->getDomain().propagate();
-          mipdata_->pruned_treeweight +=
-              mipdata_->nodequeue.pruneInfeasibleNodes(mipdata_->getDomain(),
-                                                       mipdata_->feastol);
-          highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
-                       "[probe-bg] %d dual proofs tightened %d global "
-                       "bounds\n",
-                       (int)bgproofs.size(), (int)proof_changes);
-        }
-      }
-    }
+    // Side-probe fixings and by-products land here, at the barrier (see
+    // applyBackgroundProbeResults above the definition of run()).
+    if (!submip) applyBackgroundProbeResults(*mipdata_, *options_mip_);
 
     if (mipdata_->getDomain().infeasible()) {
       mipdata_->nodequeue.clear();
@@ -1558,22 +1566,6 @@ restart:
         mipdata_->upper_bound,
         sticky ? aggregateLowerBound() : mipdata_->nodequeue.getBestLowerBound()));
     mipdata_->printDisplayLine();
-
-    static const bool tree_diag = std::getenv("HBS_TREE_DIAG") != nullptr;
-    if (tree_diag) {
-      int64_t gq = mipdata_->nodequeue.numActiveNodes();
-      int64_t wq = 0;
-      std::string per;
-      for (HighsInt i = 0; i < num_workers; ++i) {
-        int64_t n = mipdata_->workers[i].nodequeue.numActiveNodes();
-        wq += n;
-        per += " w" + std::to_string(i) + "=" + std::to_string(n);
-      }
-      fprintf(stderr,
-              "[tree-diag] lb=%.4g ub=%.4g globalq=%lld workerq=%lld(%s )\n",
-              aggregateLowerBound(), mipdata_->upper_bound, (long long)gq,
-              (long long)wq, per.c_str());
-    }
 
     if (!anyWorkRemaining()) break;
 
@@ -1613,240 +1605,413 @@ restart:
   cleanupSolve();
 }
 
+// Diagnostic and instrumentation reporting at the end of a solve: the
+// cumulative side-probe impact, the per-worker busy/idle profile, the final
+// per-separator cut totals flush, the HBS_NODE_PROFILE breakdown and the
+// HBS_LAMBDA_CLEANUP_STATS line.  Everything here is either env-gated or
+// output_flag-gated; none of it affects the solution or the model status.
+void HighsMipSolver::reportSolveDiagnostics() {
+// Cumulative side-probe impact (whenever it landed any fixings on the tree).
+if (!submip && mipdata_->bgprobe_fixings_total > 0)
+  highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+               "[probe-bg] side-probe applied %lld global fixings total, "
+               "removed %lld open tree nodes directly\n",
+               (long long)mipdata_->bgprobe_fixings_total,
+               (long long)mipdata_->bgprobe_nodes_killed);
+// Per-worker busy time / idleness (only meaningful when >1 worker ran).
+if (!submip && options_mip_->output_flag &&
+    mipdata_->worker_busy_time_.size() > 1) {
+  double busiest = 0.0, total = 0.0;
+  for (double b : mipdata_->worker_busy_time_) {
+    busiest = std::max(busiest, b);
+    total += b;
+  }
+  if (busiest > 0.0) {
+    // std::cout from inside libhighs reaches the process's stdout whatever
+    // the embedder set log_to_console / log_stream / the user log callback
+    // to.  This block is not behind an HBS_* gate (the [node-profile] one
+    // below is), so it is on the default path and belongs in the log
+    // stream.  Assembled into one string so the line stays atomic, and
+    // emitted at kInfo, which carries no prefix -- the bytes are unchanged
+    // for the default output_flag=true runs.
+    std::ostringstream line;
+    line << "[worker-profile] busiest=" << busiest << "s";
+    for (size_t i = 0; i < mipdata_->worker_busy_time_.size(); ++i) {
+      const double b = mipdata_->worker_busy_time_[i];
+      line << "  w" << i << "=" << b << "s(idle "
+           << (100.0 * (busiest - b) / busiest) << "%)";
+    }
+    line << "\n";
+    highsLogUser(options_mip_->log_options, HighsLogType::kInfo, "%s",
+                 line.str().c_str());
+  }
+}
+// Final cut summary: how many cuts each separator family added (root
+// separation + all workers).  Live worker separation objects are flushed
+// here; the root-separation object flushed on destruction at the end of
+// root evaluation.
+if (!submip) {
+  // Flush worker cut stats into sepa_cut_totals; the per-family counts are
+  // reported in the solving report's "Cuts" section (see solvingReport).
+  for (HighsMipWorker& worker : mipdata_->workers)
+    if (worker.sepa_ptr_) worker.sepa_ptr_->flushCutStats();
+}
+if (!submip && std::getenv("HBS_NODE_PROFILE") && mipdata_->node_eval_count_) {
+  const double p = mipdata_->node_prop_time_;
+  const double l = mipdata_->node_lp_time_;
+  const int64_t n = mipdata_->node_eval_count_;
+  const int64_t bc = mipdata_->node_prop_boundchg_;
+  const int64_t inf = mipdata_->node_prop_infeas_;
+  const int64_t lpc = mipdata_->node_lp_calls_;
+  const int64_t lpi = mipdata_->node_lp_iters_;
+  if (lpc) {
+    std::cout << "[node-profile] LP-CALLS=" << lpc << "  " << (1e3 * l / lpc)
+              << "ms/call  " << (double(lpi) / lpc) << " iters/call  "
+              << (lpi ? 1e3 * l / lpi : 0.0) << "ms/iter  (calls/node="
+              << (double(lpc) / n) << ")\n";
+    {
+      const HighsNodeProfile& np = nodeProfile();
+      std::cout << "[node-profile]   node-resolve lane: taken=" << np.node_resolve_taken
+                << "  fallback=" << np.node_resolve_fallback << "\n";
+      if (np.node_resolve_taken) {
+        std::cout << "[node-profile]   node-resolve split/taken-call: callSolveLp="
+                  << (1e3 * np.node_resolve_callsolve_time / np.node_resolve_taken)
+                  << "ms  returnFromOptimizeModel="
+                  << (1e3 * np.node_resolve_return_time / np.node_resolve_taken)
+                  << "ms\n";
+      }
+    }
+    const auto* h = mipdata_->node_lp_iter_hist_;
+    std::cout << "[node-profile]   iters/call hist: 0=" << (100.0 * h[0] / lpc)
+              << "% 1=" << (100.0 * h[1] / lpc) << "% 2=" << (100.0 * h[2] / lpc)
+              << "% 3=" << (100.0 * h[3] / lpc) << "% 4-7=" << (100.0 * h[4] / lpc)
+              << "% 8-15=" << (100.0 * h[5] / lpc) << "% 16-31="
+              << (100.0 * h[6] / lpc) << "% 32+=" << (100.0 * h[7] / lpc) << "%\n";
+    const double fl = mipdata_->node_lp_flush_time_;
+    const double sv = mipdata_->node_lp_solve_time_;
+    const double ex = l - fl - sv;
+    std::cout << "[node-profile]   resolveLp split/call: flush="
+              << (1e3 * fl / lpc) << "ms  solve(optimizeLp)=" << (1e3 * sv / lpc)
+              << "ms  extract(rest)=" << (1e3 * ex / lpc) << "ms\n";
+    const HighsNodeProfile& np = nodeProfile();
+    if (np.hekk_solve_calls) {
+      const double hk = np.hekk_solve_time;
+      const int64_t hkc = np.hekk_solve_calls;
+      const double ri = np.hekk_reinit_time;
+      std::cout << "[node-profile]   HEkk::solve=" << (1e3 * hk / hkc)
+                << "ms/ekk-call (" << hkc << " calls)  optimizeLp-minus-HEkk="
+                << (1e3 * (sv - hk) / lpc)
+                << "ms/call (wrapper+moveLp+copyout)\n";
+      std::cout << "[node-profile]   HEkk split/ekk-call: reinit(setup)="
+                << (1e3 * ri / hkc) << "ms  pivot+cleanup="
+                << (1e3 * (hk - ri) / hkc) << "ms\n";
+      const double rb = np.hekk_rebuild_time;
+      std::cout << "[node-profile]   of pivot+cleanup: dualRebuild="
+                << (1e3 * rb / hkc) << "ms  true-pivot-loop="
+                << (1e3 * (hk - ri - rb) / hkc) << "ms/ekk-call\n";
+      // Per-iteration dual-simplex phase breakdown (locates the hotspot).
+      const int64_t itc = np.hekk_it_count ? np.hekk_it_count : 1;
+      // solveLpSimplex wrapper split (where optimizeLp-minus-HEkk goes).
+      const int64_t wc = np.hekk_wrap_calls ? np.hekk_wrap_calls : 1;
+      std::cout << "[node-profile]   wrapper us/call (over " << wc
+                << "): moveLp=" << (1e6 * np.hekk_wrap_movelp / wc)
+                << " copyout[getSol+getBasis]=" << (1e6 * np.hekk_wrap_copyout / wc)
+                << " moveBack=" << (1e6 * np.hekk_wrap_moveback / wc) << "\n";
+      std::cout << "[node-profile]   per-iterate us (over " << itc
+                << " iters): chuzr=" << (1e6 * np.hekk_it_chuzr / itc)
+                << " chuzc[btran+price+ratio]=" << (1e6 * np.hekk_it_chuzc / itc)
+                << " ftran=" << (1e6 * np.hekk_it_ftran / itc)
+                << " dual=" << (1e6 * np.hekk_it_dual / itc)
+                << " primal=" << (1e6 * np.hekk_it_primal / itc)
+                << " pivots[factor-upd]=" << (1e6 * np.hekk_it_pivots / itc)
+                << "\n";
+    }
+  }
+  std::cout << "[node-profile] nodes=" << n << "  entry-propagate=" << p
+            << "s (" << (1e3 * p / n) << "ms/node)  node-lp=" << l << "s ("
+            << (1e3 * l / n) << "ms/node)  prop/lp="
+            << (l > 0 ? p / l : 0.0) << "  yield: boundchg/node="
+            << (double(bc) / n) << "  infeas-prune="
+            << (100.0 * inf / n) << "% of nodes\n";
+  {
+    const double et = mipdata_->node_eval_total_time_;
+    const double bt = mipdata_->node_branch_time_;
+    const double inEvalResidual = et - l - p;  // bookkeeping inside eval
+    std::cout << "[node-profile]   RESIDUAL split: eval-total=" << et << "s ("
+              << (1e3 * et / n) << "ms/node)  of which lp=" << l
+              << "s prop=" << p << "s in-eval-bookkeeping=" << inEvalResidual
+              << "s (" << (1e3 * inEvalResidual / n) << "ms/node)\n";
+    std::cout << "[node-profile]   RESIDUAL split: branch-total=" << bt
+              << "s (" << (1e3 * bt / n)
+              << "ms/node, incl strong-branch LPs + child open)\n";
+    const double fl = mipdata_->node_flush_time_;
+    const double pr = mipdata_->node_prelp_other_time_;
+    const double postbk = inEvalResidual - fl - pr;  // storeBasis+estimate+aging+compl-check
+    std::cout << "[node-profile]     in-eval-bookkeeping split: flushDomain+objlim="
+              << fl << "s (" << (1e3 * fl / n)
+              << "ms/node) symmetry+inference=" << pr << "s post-LP(store+estimate+aging+complchk)="
+              << postbk << "s (" << (1e3 * postbk / n) << "ms/node)\n";
+    const double sb = mipdata_->node_storebasis_time_;
+    const double ag = mipdata_->node_aging_time_;
+    const double es = mipdata_->node_estimate_time_;
+    std::cout << "[node-profile]       post-LP split: storeBasis=" << sb
+              << "s (" << (1e3 * sb / n) << "ms/node) performAging=" << ag
+              << "s estimate+getBasis+getObj=" << es << "s (" << (1e3 * es / n)
+              << "ms/node) complchk+fracint+other=" << (postbk - sb - ag - es)
+              << "s\n";
+    const double rc = mipdata_->node_redcost_time_;
+    std::cout << "[node-profile]       post-LP redcost-fixing block: time=" << rc
+              << "s (" << (1e3 * rc / n) << "ms/node)  yield: boundchg/node="
+              << (double(mipdata_->node_redcost_boundchg_) / n)
+              << "  infeas-prune=" << mipdata_->node_redcost_infeas_
+              << " nodes (" << (100.0 * mipdata_->node_redcost_infeas_ / n)
+              << "%)\n";
+    // Search-loop driver clocks (serial only): where the wall outside the
+    // node LP goes. eval1 = the per-queue-node evaluateNode BEFORE the dive
+    // (redundant re-solve of the freshly installed node); theDive = the
+    // dive() loop (evaluateNode+branch chain); sepa = node cut separation +
+    // storeBasis + basis-consistency; prune/plunge/heur as named.
+    const double dq = mipdata_->drv_queue_time_;
+    const double ds = mipdata_->drv_sepa_time_;
+    const double dp = mipdata_->drv_prune_time_;
+    const double dpl = mipdata_->drv_plunge_time_;
+    const double driverSum = dq + ds + dp + dpl;
+    std::cout << "[node-profile]   SEARCH-LOOP segments(s): queue-pop/push="
+              << dq << " sepa+storeBasis=" << ds << " prune+backtrack=" << dp
+              << " backtrackPlunge=" << dpl << "  (sum=" << driverSum << "s, "
+              << (1e3 * driverSum / n) << "ms/node)\n";
+    std::cout << "[node-profile]     sepa+storeBasis breakdown: separate()="
+              << mipdata_->drv_sepa_separate_time_
+              << "s storeBasis+consistency="
+              << mipdata_->drv_sepa_basis_time_ << "s\n";
+  }
+  const int64_t cc = mipdata_->compl_prop_calls_;
+  if (cc)
+    std::cout << "[node-profile]   of which compl-propagate: "
+              << mipdata_->compl_prop_time_ << "s over " << cc
+              << " calls  yield: changes/call="
+              << (double(mipdata_->compl_prop_changes_) / cc)
+              << "  infeas-prune=" << mipdata_->compl_prop_infeas_
+              << " calls\n";
+}
+// Gated like every other diagnostic in cleanupSolve(): now that the feature
+// is default-ON this would otherwise write to stdout on every solve of a
+// pair-carrying model, ignoring output_flag/log_options -- a behaviour
+// change for library consumers and for anything parsing solver output.
+if (!submip && lambdaCleanupEnabled() &&
+    std::getenv("HBS_LAMBDA_CLEANUP_STATS")) {
+  const auto& lc = mipdata_->lambda_cleanup_;
+  // repair_attempts_ in the gate too: the user-solution repair can fire at
+  // the root of a solve that never branches (atlanta-ip closes at 0 nodes),
+  // where calls_ is 0 and the line would otherwise be suppressed.
+  if (lc.calls_ || lc.refused_ || lc.repair_attempts_)
+    std::cout << "[lambda-cleanup] calls=" << lc.calls_
+              << " lp-iters=" << lc.lp_iters_ << " time=" << lc.time_
+              << "s cold-retries=" << lc.retries_cold_
+              << " fallbacks=" << lc.fallbacks_ << " (infeas="
+              << lc.fallback_infeasible_
+              << " iterlim=" << lc.fallback_iterlimit_ << ")"
+              << " refused=" << lc.refused_
+              << " infeas-prunes=" << lc.infeas_prunes_
+              << " gap-zero-nodes=" << lc.gapzero_nodes_
+              << " incumbent-attempts=" << lc.incumbent_attempts_
+              << " accepted=" << lc.incumbents_
+              << " picks-changed=" << lc.picks_changed_
+              << " pairs-zeroed/violated=" << lc.pairs_zeroed_ << "/"
+              << lc.pairs_violated_
+              << " usersol-repair=" << lc.repair_attempts_
+              << " (within-tol=" << lc.repair_within_tol_
+              << " accepted=" << lc.repair_accepted_
+              << " over-tol=" << lc.repair_over_tol_
+              << " lp-failed=" << lc.repair_lp_failed_
+              << " lp-iters=" << lc.repair_lp_iters_
+              << " cold-retries=" << lc.repair_retries_cold_
+              << " time=" << lc.repair_time_ << "s"
+              << " max-residual=" << lc.repair_max_residual_ << ")\n";
+}
+}
+
+// Verify the reported original-space solution against the ORIGINAL model's
+// complementarity pairs, storing the counts in
+// complementarity_num_violated_ / complementarity_violation_.  Returns true
+// when the model HAS pairs but the solution could not be lined up against the
+// original columns, i.e. the check never ran -- the caller fails closed on
+// that, exactly as on a real violation.
+bool HighsMipSolver::verifyComplementarityInOriginalSpace(bool havesolution) {
+// Cleared before the check below so the values can never be stale from an
+// earlier cleanupSolve on this object -- they now feed the model status,
+// not just a log line.
+complementarity_num_violated_ = 0;
+complementarity_violation_ = 0.0;
+// Verify the original-space solution against the ORIGINAL model's
+// complementarity pairs (column- and row-based).  The search checks pairs
+// in the presolved space; a violation here means a presolve reduction or
+// pair remapping lost a complementarity, so warn loudly.
+// A model WITH pairs whose solution we cannot line up against the original
+// columns has not been verified at all.  Leaving complementarity_violation_
+// at 0 in that case reports "no violation" for a check that never ran, so
+// record it and fail closed below.
+const bool have_orig_pairs = !orig_model_->bilevel_.pairs.empty() ||
+                             !orig_model_->bilevel_.row_pairs.empty();
+bool complementarity_unverified =
+    havesolution && have_orig_pairs &&
+    (HighsInt)solution_.size() != orig_model_->num_col_;
+if (complementarity_unverified)
+  highsLogUser(options_mip_->log_options, HighsLogType::kWarning,
+               "cannot verify complementarity: solution has %d entries but "
+               "the original model has %d columns\n",
+               (int)solution_.size(), (int)orig_model_->num_col_);
+if (havesolution && (HighsInt)solution_.size() == orig_model_->num_col_ &&
+    have_orig_pairs) {
+  const double ctol = options_mip_->mip_feasibility_tolerance;
+  HighsInt num_viol = 0;
+  double max_viol = 0.0;
+  // Cross-check: the min(|a|,|b|) test above requires BOTH sides of a
+  // pair to be non-negligible before flagging a violation, which is
+  // fairly robust to scale mismatch between the two sides. The product
+  // |a*b| is the more traditional complementarity residual, but is more
+  // sensitive to scale mismatch (a huge b can push the product over
+  // ctol even when a alone would pass) -- track both so a mismatch
+  // between the two counts is itself a visible signal.
+  HighsInt num_viol_product = 0;
+  double max_viol_product = 0.0;
+  HighsInt max_viol_first = -1, max_viol_second = -1;
+  double max_viol_a = 0.0, max_viol_b = 0.0;
+  for (const auto& pair : orig_model_->bilevel_.pairs) {
+    if (pair.first >= (HighsInt)solution_.size() ||
+        pair.second >= (HighsInt)solution_.size())
+      continue;
+    // a = s-side RESIDUAL from the pair's reference bound (== value for
+    // the historic lower-side-at-zero pairs); the product cross-check
+    // below then tests residual * dual, the actual complementarity
+    // product.
+    const double a = pair.at_upper
+                         ? pair.bound_val - solution_[pair.first]
+                         : solution_[pair.first] - pair.bound_val;
+    const double b = solution_[pair.second];
+    const double viol = std::min(std::fabs(a), std::fabs(b));
+    if (viol > ctol) {
+      ++num_viol;
+      if (viol > max_viol) {
+        max_viol = viol;
+        max_viol_first = pair.first;
+        max_viol_second = pair.second;
+        max_viol_a = a;
+        max_viol_b = b;
+      }
+    }
+    const double viol_product = std::fabs(a * b);
+    if (viol_product > ctol) {
+      ++num_viol_product;
+      max_viol_product = std::max(max_viol_product, viol_product);
+    }
+  }
+  if (!orig_model_->bilevel_.row_pairs.empty()) {
+    std::vector<double> activity(orig_model_->num_row_, 0.0);
+    orig_model_->a_matrix_.product(activity, solution_);
+    for (const auto& pair : orig_model_->bilevel_.row_pairs) {
+      HighsInt row = pair.first;
+      if (row < 0 || row >= orig_model_->num_row_ ||
+          pair.second >= (HighsInt)solution_.size())
+        continue;
+      // residual from the pair's stored reference bound -- this loop runs
+      // in the ORIGINAL model space, where the registration snapshot is
+      // authoritative
+      const double a = activity[row];
+      const double resid = pair.at_upper ? pair.bound_val - a
+                                         : a - pair.bound_val;
+      const double dual = solution_[pair.second];
+      const double viol = std::min(std::fabs(resid), std::fabs(dual));
+      if (viol > ctol) {
+        ++num_viol;
+        if (viol > max_viol) {
+          max_viol = viol;
+          max_viol_first = row;
+          max_viol_second = pair.second;
+          max_viol_a = resid;
+          max_viol_b = dual;
+        }
+      }
+      const double viol_product = std::fabs(resid * dual);
+      if (viol_product > ctol) {
+        ++num_viol_product;
+        max_viol_product = std::max(max_viol_product, viol_product);
+      }
+    }
+  }
+  // Stored unconditionally (0 if no violations) so it always has a
+  // meaningful value for solvingReport's Solution status block, not
+  // just when something is wrong.
+  complementarity_num_violated_ = num_viol;
+  complementarity_violation_ = max_viol;
+  if (num_viol > 0)
+    highsLogUser(options_mip_->log_options, HighsLogType::kWarning,
+                 "MIP solution violates %d complementarity pair(s) of the "
+                 "original model (max violation %g, at pair "
+                 "col/row=%d,col=%d with terms %g and %g)\n",
+                 (int)num_viol, max_viol, (int)max_viol_first,
+                 (int)max_viol_second, max_viol_a, max_viol_b);
+  if (num_viol_product > 0)
+    highsLogUser(options_mip_->log_options, HighsLogType::kWarning,
+                 "MIP solution violates %d complementarity pair(s) "
+                 "product-wise (|a*b| > %g, max product %g)\n",
+                 (int)num_viol_product, ctol, max_viol_product);
+}
+  return complementarity_unverified;
+}
+
+// Turn the search results into the reported bounds and the final model
+// status: the (integrality-rounded) dual bound, the primal bound, the node
+// and iteration counts, the maximization sense flip, and the status decision
+// itself -- including the complementarity override that must beat any status
+// set earlier in the solve.
+void HighsMipSolver::finalizeModelStatus(bool feasible, bool havesolution,
+                                         bool complementarity_failed) {
+dual_bound_ = mipdata_->lower_bound;
+if (mipdata_->objectiveFunction.isIntegral()) {
+  double rounded_lower_bound =
+      std::ceil(mipdata_->lower_bound *
+                    mipdata_->objectiveFunction.integralScale() -
+                mipdata_->feastol) /
+      mipdata_->objectiveFunction.integralScale();
+  dual_bound_ = std::max(dual_bound_, rounded_lower_bound);
+}
+dual_bound_ += model_->offset_;
+primal_bound_ = mipdata_->upper_bound + model_->offset_;
+node_count_ = mipdata_->num_nodes;
+total_lp_iterations_ = mipdata_->total_lp_iterations;
+dual_bound_ = std::min(dual_bound_, primal_bound_);
+primal_dual_integral_ = mipdata_->primal_dual_integral.value;
+
+// adjust objective sense in case of maximization problem
+if (orig_model_->sense_ == ObjSense::kMaximize) {
+  dual_bound_ = -dual_bound_;
+  primal_bound_ = -primal_bound_;
+}
+
+if (modelstatus_ == HighsModelStatus::kNotset ||
+    modelstatus_ == HighsModelStatus::kInfeasible) {
+  if (feasible && havesolution)
+    modelstatus_ = HighsModelStatus::kOptimal;
+  else if (complementarity_failed)
+    modelstatus_ = HighsModelStatus::kSolveError;
+  else
+    modelstatus_ = HighsModelStatus::kInfeasible;
+} else if (complementarity_failed) {
+  // A status set earlier in the solve must not survive when the solution we
+  // are about to report violates complementarity -- and that holds for the
+  // LIMIT statuses too, not just kOptimal.  A caller that legitimately
+  // accepts a kTimeLimit incumbent would otherwise be handed a
+  // bilevel-INFEASIBLE point with no indication anything was wrong, which is
+  // the same defect as reporting it optimal, minus the word "optimal".
+  modelstatus_ = HighsModelStatus::kSolveError;
+}
+}
+
 void HighsMipSolver::cleanupSolve() {
   // Catch-all: stop and join the background side-probe on every exit path.
   mipdata_->stopBackgroundProbe();
-  // HBS_SD_ROOT_AGG_CHECK harness: evaluate the stashed SD-aggregation rows
-  // at the final presolved-space incumbent (see HighsSdRootAggregate).
-  if (!mipdata_->sd_rows_check_.empty() &&
-      mipdata_->incumbent.size() >= (size_t)mipdata_->presolvedModel.num_col_) {
-    for (const auto& r : mipdata_->sd_rows_check_) {
-      double act = 0.0, scale = 1.0;
-      for (size_t k = 0; k < r.inds.size(); ++k) {
-        act += r.vals[k] * mipdata_->incumbent[r.inds[k]];
-        scale = std::max(scale, std::abs(r.vals[k]));
-      }
-      std::printf("[sd-root-agg] CHECK %s: activity %.12g rhs %.12g "
-                  "violation %.6g (rel %.3g, %d nnz)\n",
-                  r.label.c_str(), act, r.rhs, r.rhs - act,
-                  (r.rhs - act) / scale, (int)r.inds.size());
-    }
-  }
-  // Cumulative side-probe impact (whenever it landed any fixings on the tree).
-  if (!submip && mipdata_->bgprobe_fixings_total > 0)
-    highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
-                 "[probe-bg] side-probe applied %lld global fixings total, "
-                 "removed %lld open tree nodes directly\n",
-                 (long long)mipdata_->bgprobe_fixings_total,
-                 (long long)mipdata_->bgprobe_nodes_killed);
-  // Per-worker busy time / idleness (only meaningful when >1 worker ran).
-  if (!submip && options_mip_->output_flag &&
-      mipdata_->worker_busy_time_.size() > 1) {
-    double busiest = 0.0, total = 0.0;
-    for (double b : mipdata_->worker_busy_time_) {
-      busiest = std::max(busiest, b);
-      total += b;
-    }
-    if (busiest > 0.0) {
-      std::cout << "[worker-profile] busiest=" << busiest << "s";
-      for (size_t i = 0; i < mipdata_->worker_busy_time_.size(); ++i) {
-        const double b = mipdata_->worker_busy_time_[i];
-        std::cout << "  w" << i << "=" << b << "s(idle "
-                  << (100.0 * (busiest - b) / busiest) << "%)";
-      }
-      std::cout << "\n";
-    }
-  }
-  // Final cut summary: how many cuts each separator family added (root
-  // separation + all workers).  Live worker separation objects are flushed
-  // here; the root-separation object flushed on destruction at the end of
-  // root evaluation.
-  if (!submip) {
-    // Flush worker cut stats into sepa_cut_totals; the per-family counts are
-    // reported in the solving report's "Cuts" section (see solvingReport).
-    for (HighsMipWorker& worker : mipdata_->workers)
-      if (worker.sepa_ptr_) worker.sepa_ptr_->flushCutStats();
-  }
-  if (!submip && std::getenv("HBS_CUTUSE_LOG")) {
-    const HighsInt r = mipdata_->cutuse_rounds_.load();
-    const HighsInt imp = mipdata_->cutuse_improving_.load();
-    std::cout << "[cutuse] rounds=" << r << " improving=" << imp << " frac="
-              << (r ? double(imp) / r : 0.0)
-              << " phase=" << mipdata_->cutuse_phase_.load() << " (0probe/1keep/2off)\n";
-  }
-  if (!submip && std::getenv("HBS_NODE_PROFILE") && mipdata_->node_eval_count_) {
-    const double p = mipdata_->node_prop_time_;
-    const double l = mipdata_->node_lp_time_;
-    const int64_t n = mipdata_->node_eval_count_;
-    const int64_t bc = mipdata_->node_prop_boundchg_;
-    const int64_t inf = mipdata_->node_prop_infeas_;
-    const int64_t lpc = mipdata_->node_lp_calls_;
-    const int64_t lpi = mipdata_->node_lp_iters_;
-    if (lpc) {
-      std::cout << "[node-profile] LP-CALLS=" << lpc << "  " << (1e3 * l / lpc)
-                << "ms/call  " << (double(lpi) / lpc) << " iters/call  "
-                << (lpi ? 1e3 * l / lpi : 0.0) << "ms/iter  (calls/node="
-                << (double(lpc) / n) << ")\n";
-      {
-        const HighsNodeProfile& np = nodeProfile();
-        std::cout << "[node-profile]   node-resolve lane: taken=" << np.node_resolve_taken
-                  << "  fallback=" << np.node_resolve_fallback << "\n";
-        if (np.node_resolve_taken) {
-          std::cout << "[node-profile]   node-resolve split/taken-call: callSolveLp="
-                    << (1e3 * np.node_resolve_callsolve_time / np.node_resolve_taken)
-                    << "ms  returnFromOptimizeModel="
-                    << (1e3 * np.node_resolve_return_time / np.node_resolve_taken)
-                    << "ms\n";
-        }
-      }
-      const auto* h = mipdata_->node_lp_iter_hist_;
-      std::cout << "[node-profile]   iters/call hist: 0=" << (100.0 * h[0] / lpc)
-                << "% 1=" << (100.0 * h[1] / lpc) << "% 2=" << (100.0 * h[2] / lpc)
-                << "% 3=" << (100.0 * h[3] / lpc) << "% 4-7=" << (100.0 * h[4] / lpc)
-                << "% 8-15=" << (100.0 * h[5] / lpc) << "% 16-31="
-                << (100.0 * h[6] / lpc) << "% 32+=" << (100.0 * h[7] / lpc) << "%\n";
-      const double fl = mipdata_->node_lp_flush_time_;
-      const double sv = mipdata_->node_lp_solve_time_;
-      const double ex = l - fl - sv;
-      std::cout << "[node-profile]   resolveLp split/call: flush="
-                << (1e3 * fl / lpc) << "ms  solve(optimizeLp)=" << (1e3 * sv / lpc)
-                << "ms  extract(rest)=" << (1e3 * ex / lpc) << "ms\n";
-      const HighsNodeProfile& np = nodeProfile();
-      if (np.hekk_solve_calls) {
-        const double hk = np.hekk_solve_time;
-        const int64_t hkc = np.hekk_solve_calls;
-        const double ri = np.hekk_reinit_time;
-        std::cout << "[node-profile]   HEkk::solve=" << (1e3 * hk / hkc)
-                  << "ms/ekk-call (" << hkc << " calls)  optimizeLp-minus-HEkk="
-                  << (1e3 * (sv - hk) / lpc)
-                  << "ms/call (wrapper+moveLp+copyout)\n";
-        std::cout << "[node-profile]   HEkk split/ekk-call: reinit(setup)="
-                  << (1e3 * ri / hkc) << "ms  pivot+cleanup="
-                  << (1e3 * (hk - ri) / hkc) << "ms\n";
-        const double rb = np.hekk_rebuild_time;
-        std::cout << "[node-profile]   of pivot+cleanup: dualRebuild="
-                  << (1e3 * rb / hkc) << "ms  true-pivot-loop="
-                  << (1e3 * (hk - ri - rb) / hkc) << "ms/ekk-call\n";
-        // Per-iteration dual-simplex phase breakdown (locates the hotspot).
-        const int64_t itc = np.hekk_it_count ? np.hekk_it_count : 1;
-        // solveLpSimplex wrapper split (where optimizeLp-minus-HEkk goes).
-        const int64_t wc = np.hekk_wrap_calls ? np.hekk_wrap_calls : 1;
-        std::cout << "[node-profile]   wrapper us/call (over " << wc
-                  << "): moveLp=" << (1e6 * np.hekk_wrap_movelp / wc)
-                  << " copyout[getSol+getBasis]=" << (1e6 * np.hekk_wrap_copyout / wc)
-                  << " moveBack=" << (1e6 * np.hekk_wrap_moveback / wc) << "\n";
-        std::cout << "[node-profile]   per-iterate us (over " << itc
-                  << " iters): chuzr=" << (1e6 * np.hekk_it_chuzr / itc)
-                  << " chuzc[btran+price+ratio]=" << (1e6 * np.hekk_it_chuzc / itc)
-                  << " ftran=" << (1e6 * np.hekk_it_ftran / itc)
-                  << " dual=" << (1e6 * np.hekk_it_dual / itc)
-                  << " primal=" << (1e6 * np.hekk_it_primal / itc)
-                  << " pivots[factor-upd]=" << (1e6 * np.hekk_it_pivots / itc)
-                  << "\n";
-      }
-    }
-    std::cout << "[node-profile] nodes=" << n << "  entry-propagate=" << p
-              << "s (" << (1e3 * p / n) << "ms/node)  node-lp=" << l << "s ("
-              << (1e3 * l / n) << "ms/node)  prop/lp="
-              << (l > 0 ? p / l : 0.0) << "  yield: boundchg/node="
-              << (double(bc) / n) << "  infeas-prune="
-              << (100.0 * inf / n) << "% of nodes\n";
-    {
-      const double et = mipdata_->node_eval_total_time_;
-      const double bt = mipdata_->node_branch_time_;
-      const double inEvalResidual = et - l - p;  // bookkeeping inside eval
-      std::cout << "[node-profile]   RESIDUAL split: eval-total=" << et << "s ("
-                << (1e3 * et / n) << "ms/node)  of which lp=" << l
-                << "s prop=" << p << "s in-eval-bookkeeping=" << inEvalResidual
-                << "s (" << (1e3 * inEvalResidual / n) << "ms/node)\n";
-      std::cout << "[node-profile]   RESIDUAL split: branch-total=" << bt
-                << "s (" << (1e3 * bt / n)
-                << "ms/node, incl strong-branch LPs + child open)\n";
-      const double fl = mipdata_->node_flush_time_;
-      const double pr = mipdata_->node_prelp_other_time_;
-      const double postbk = inEvalResidual - fl - pr;  // storeBasis+estimate+aging+compl-check
-      std::cout << "[node-profile]     in-eval-bookkeeping split: flushDomain+objlim="
-                << fl << "s (" << (1e3 * fl / n)
-                << "ms/node) symmetry+inference=" << pr << "s post-LP(store+estimate+aging+complchk)="
-                << postbk << "s (" << (1e3 * postbk / n) << "ms/node)\n";
-      const double sb = mipdata_->node_storebasis_time_;
-      const double ag = mipdata_->node_aging_time_;
-      const double es = mipdata_->node_estimate_time_;
-      std::cout << "[node-profile]       post-LP split: storeBasis=" << sb
-                << "s (" << (1e3 * sb / n) << "ms/node) performAging=" << ag
-                << "s estimate+getBasis+getObj=" << es << "s (" << (1e3 * es / n)
-                << "ms/node) complchk+fracint+other=" << (postbk - sb - ag - es)
-                << "s\n";
-      const double rc = mipdata_->node_redcost_time_;
-      std::cout << "[node-profile]       post-LP redcost-fixing block: time=" << rc
-                << "s (" << (1e3 * rc / n) << "ms/node)  yield: boundchg/node="
-                << (double(mipdata_->node_redcost_boundchg_) / n)
-                << "  infeas-prune=" << mipdata_->node_redcost_infeas_
-                << " nodes (" << (100.0 * mipdata_->node_redcost_infeas_ / n)
-                << "%)\n";
-      // Search-loop driver clocks (serial only): where the wall outside the
-      // node LP goes. eval1 = the per-queue-node evaluateNode BEFORE the dive
-      // (redundant re-solve of the freshly installed node); theDive = the
-      // dive() loop (evaluateNode+branch chain); sepa = node cut separation +
-      // storeBasis + basis-consistency; prune/plunge/heur as named.
-      const double dq = mipdata_->drv_queue_time_;
-      const double ds = mipdata_->drv_sepa_time_;
-      const double dp = mipdata_->drv_prune_time_;
-      const double dpl = mipdata_->drv_plunge_time_;
-      const double driverSum = dq + ds + dp + dpl;
-      std::cout << "[node-profile]   SEARCH-LOOP segments(s): queue-pop/push="
-                << dq << " sepa+storeBasis=" << ds << " prune+backtrack=" << dp
-                << " backtrackPlunge=" << dpl << "  (sum=" << driverSum << "s, "
-                << (1e3 * driverSum / n) << "ms/node)\n";
-      std::cout << "[node-profile]     sepa+storeBasis breakdown: separate()="
-                << mipdata_->drv_sepa_separate_time_
-                << "s storeBasis+consistency="
-                << mipdata_->drv_sepa_basis_time_ << "s\n";
-    }
-    const int64_t cc = mipdata_->compl_prop_calls_;
-    if (cc)
-      std::cout << "[node-profile]   of which compl-propagate: "
-                << mipdata_->compl_prop_time_ << "s over " << cc
-                << " calls  yield: changes/call="
-                << (double(mipdata_->compl_prop_changes_) / cc)
-                << "  infeas-prune=" << mipdata_->compl_prop_infeas_
-                << " calls\n";
-  }
-  // Gated like every other diagnostic in cleanupSolve(): now that the feature
-  // is default-ON this would otherwise write to stdout on every solve of a
-  // pair-carrying model, ignoring output_flag/log_options -- a behaviour
-  // change for library consumers and for anything parsing solver output.
-  if (!submip && lambdaCleanupEnabled() &&
-      std::getenv("HBS_LAMBDA_CLEANUP_STATS")) {
-    const auto& lc = mipdata_->lambda_cleanup_;
-    // repair_attempts_ in the gate too: the user-solution repair can fire at
-    // the root of a solve that never branches (atlanta-ip closes at 0 nodes),
-    // where calls_ is 0 and the line would otherwise be suppressed.
-    if (lc.calls_ || lc.refused_ || lc.repair_attempts_)
-      std::cout << "[lambda-cleanup] calls=" << lc.calls_
-                << " lp-iters=" << lc.lp_iters_ << " time=" << lc.time_
-                << "s cold-retries=" << lc.retries_cold_
-                << " fallbacks=" << lc.fallbacks_ << " (infeas="
-                << lc.fallback_infeasible_
-                << " iterlim=" << lc.fallback_iterlimit_ << ")"
-                << " refused=" << lc.refused_
-                << " infeas-prunes=" << lc.infeas_prunes_
-                << " gap-zero-nodes=" << lc.gapzero_nodes_
-                << " incumbent-attempts=" << lc.incumbent_attempts_
-                << " accepted=" << lc.incumbents_
-                << " picks-changed=" << lc.picks_changed_
-                << " pairs-zeroed/violated=" << lc.pairs_zeroed_ << "/"
-                << lc.pairs_violated_
-                << " usersol-repair=" << lc.repair_attempts_
-                << " (within-tol=" << lc.repair_within_tol_
-                << " accepted=" << lc.repair_accepted_
-                << " over-tol=" << lc.repair_over_tol_
-                << " lp-failed=" << lc.repair_lp_failed_
-                << " lp-iters=" << lc.repair_lp_iters_
-                << " cold-retries=" << lc.repair_retries_cold_
-                << " time=" << lc.repair_time_ << "s"
-                << " max-residual=" << lc.repair_max_residual_ << ")\n";
-  }
+  reportSolveDiagnostics();
   for (HighsMipWorker& worker : mipdata_->workers) {
     assert(worker.solutions_.empty());
   }
@@ -1888,112 +2053,8 @@ void HighsMipSolver::cleanupSolve() {
   else
     feasible = false;
 
-  // Cleared before the check below so the values can never be stale from an
-  // earlier cleanupSolve on this object -- they now feed the model status,
-  // not just a log line.
-  complementarity_num_violated_ = 0;
-  complementarity_violation_ = 0.0;
-  // Verify the original-space solution against the ORIGINAL model's
-  // complementarity pairs (column- and row-based).  The search checks pairs
-  // in the presolved space; a violation here means a presolve reduction or
-  // pair remapping lost a complementarity, so warn loudly.
-  if (havesolution && (HighsInt)solution_.size() == orig_model_->num_col_ &&
-      (!orig_model_->bilevel_.pairs.empty() ||
-       !orig_model_->bilevel_.row_pairs.empty())) {
-    const double ctol = options_mip_->mip_feasibility_tolerance;
-    HighsInt num_viol = 0;
-    double max_viol = 0.0;
-    // Cross-check: the min(|a|,|b|) test above requires BOTH sides of a
-    // pair to be non-negligible before flagging a violation, which is
-    // fairly robust to scale mismatch between the two sides. The product
-    // |a*b| is the more traditional complementarity residual, but is more
-    // sensitive to scale mismatch (a huge b can push the product over
-    // ctol even when a alone would pass) -- track both so a mismatch
-    // between the two counts is itself a visible signal.
-    HighsInt num_viol_product = 0;
-    double max_viol_product = 0.0;
-    HighsInt max_viol_first = -1, max_viol_second = -1;
-    double max_viol_a = 0.0, max_viol_b = 0.0;
-    for (const auto& pair : orig_model_->bilevel_.pairs) {
-      if (pair.first >= (HighsInt)solution_.size() ||
-          pair.second >= (HighsInt)solution_.size())
-        continue;
-      // a = s-side RESIDUAL from the pair's reference bound (== value for
-      // the historic lower-side-at-zero pairs); the product cross-check
-      // below then tests residual * dual, the actual complementarity
-      // product.
-      const double a = pair.at_upper
-                           ? pair.bound_val - solution_[pair.first]
-                           : solution_[pair.first] - pair.bound_val;
-      const double b = solution_[pair.second];
-      const double viol = std::min(std::fabs(a), std::fabs(b));
-      if (viol > ctol) {
-        ++num_viol;
-        if (viol > max_viol) {
-          max_viol = viol;
-          max_viol_first = pair.first;
-          max_viol_second = pair.second;
-          max_viol_a = a;
-          max_viol_b = b;
-        }
-      }
-      const double viol_product = std::fabs(a * b);
-      if (viol_product > ctol) {
-        ++num_viol_product;
-        max_viol_product = std::max(max_viol_product, viol_product);
-      }
-    }
-    if (!orig_model_->bilevel_.row_pairs.empty()) {
-      std::vector<double> activity(orig_model_->num_row_, 0.0);
-      orig_model_->a_matrix_.product(activity, solution_);
-      for (const auto& pair : orig_model_->bilevel_.row_pairs) {
-        HighsInt row = pair.first;
-        if (row < 0 || row >= orig_model_->num_row_ ||
-            pair.second >= (HighsInt)solution_.size())
-          continue;
-        // residual from the pair's stored reference bound -- this loop runs
-        // in the ORIGINAL model space, where the registration snapshot is
-        // authoritative
-        const double a = activity[row];
-        const double resid = pair.at_upper ? pair.bound_val - a
-                                           : a - pair.bound_val;
-        const double dual = solution_[pair.second];
-        const double viol = std::min(std::fabs(resid), std::fabs(dual));
-        if (viol > ctol) {
-          ++num_viol;
-          if (viol > max_viol) {
-            max_viol = viol;
-            max_viol_first = row;
-            max_viol_second = pair.second;
-            max_viol_a = resid;
-            max_viol_b = dual;
-          }
-        }
-        const double viol_product = std::fabs(resid * dual);
-        if (viol_product > ctol) {
-          ++num_viol_product;
-          max_viol_product = std::max(max_viol_product, viol_product);
-        }
-      }
-    }
-    // Stored unconditionally (0 if no violations) so it always has a
-    // meaningful value for solvingReport's Solution status block, not
-    // just when something is wrong.
-    complementarity_num_violated_ = num_viol;
-    complementarity_violation_ = max_viol;
-    if (num_viol > 0)
-      highsLogUser(options_mip_->log_options, HighsLogType::kWarning,
-                   "MIP solution violates %d complementarity pair(s) of the "
-                   "original model (max violation %g, at pair "
-                   "col/row=%d,col=%d with terms %g and %g)\n",
-                   (int)num_viol, max_viol, (int)max_viol_first,
-                   (int)max_viol_second, max_viol_a, max_viol_b);
-    if (num_viol_product > 0)
-      highsLogUser(options_mip_->log_options, HighsLogType::kWarning,
-                   "MIP solution violates %d complementarity pair(s) "
-                   "product-wise (|a*b| > %g, max product %g)\n",
-                   (int)num_viol_product, ctol, max_viol_product);
-  }
+  const bool complementarity_unverified =
+      verifyComplementarityInOriginalSpace(havesolution);
 
   // CONTRACT: a solution that fails the complementarity test in the ORIGINAL
   // space is not feasible for the bilevel model and must not be reported as
@@ -2002,48 +2063,14 @@ void HighsMipSolver::cleanupSolve() {
   // the enum is int-cast through the C/C#/Python bindings and must only grow
   // at the end, alongside kMax.
   bool complementarity_failed = false;
-  if (havesolution && complementarity_violation_ >
-                          options_mip_->mip_feasibility_tolerance) {
+  if (havesolution && (complementarity_violation_ >
+                           options_mip_->mip_feasibility_tolerance ||
+                       complementarity_unverified)) {
     complementarity_failed = true;
     feasible = false;
   }
 
-  dual_bound_ = mipdata_->lower_bound;
-  if (mipdata_->objectiveFunction.isIntegral()) {
-    double rounded_lower_bound =
-        std::ceil(mipdata_->lower_bound *
-                      mipdata_->objectiveFunction.integralScale() -
-                  mipdata_->feastol) /
-        mipdata_->objectiveFunction.integralScale();
-    dual_bound_ = std::max(dual_bound_, rounded_lower_bound);
-  }
-  dual_bound_ += model_->offset_;
-  primal_bound_ = mipdata_->upper_bound + model_->offset_;
-  node_count_ = mipdata_->num_nodes;
-  total_lp_iterations_ = mipdata_->total_lp_iterations;
-  dual_bound_ = std::min(dual_bound_, primal_bound_);
-  primal_dual_integral_ = mipdata_->primal_dual_integral.value;
-
-  // adjust objective sense in case of maximization problem
-  if (orig_model_->sense_ == ObjSense::kMaximize) {
-    dual_bound_ = -dual_bound_;
-    primal_bound_ = -primal_bound_;
-  }
-
-  if (modelstatus_ == HighsModelStatus::kNotset ||
-      modelstatus_ == HighsModelStatus::kInfeasible) {
-    if (feasible && havesolution)
-      modelstatus_ = HighsModelStatus::kOptimal;
-    else if (complementarity_failed)
-      modelstatus_ = HighsModelStatus::kSolveError;
-    else
-      modelstatus_ = HighsModelStatus::kInfeasible;
-  } else if (complementarity_failed &&
-             modelstatus_ == HighsModelStatus::kOptimal) {
-    // A status set earlier in the solve must not survive as kOptimal when the
-    // solution we are about to report violates complementarity.
-    modelstatus_ = HighsModelStatus::kSolveError;
-  }
+  finalizeModelStatus(feasible, havesolution, complementarity_failed);
 
   profiling_->stop(kPostsolveTime);
   timer_.stop();

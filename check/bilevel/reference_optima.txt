@@ -31,6 +31,10 @@ general20-20-10-20-20-4     -201.513514
 # Synthetic lower-level-presolve instances (hand-built, optima derived by hand;
 # see the derivation comments in check/bilevel/CMakeLists.txt).
 synth_dualfix                  0.0
+# synth_objconst: synth_dualfix plus an objective-row RHS entry of -7.0, i.e.
+# a leader objective CONSTANT of +7.  Same optimum shifted by exactly that
+# constant, so a loader that drops HighsLp::offset_ reports 0.0 and fails.
+synth_objconst                 7.0
 synth_deadrow                  0.0
 synth_elastic                  4.0
 

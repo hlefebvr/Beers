@@ -81,7 +81,7 @@ struct HighsLambdaCleanupWorker {
   // total row violation and each column's value is that row's own violation.
   std::vector<HighsInt> elastic_lo, elastic_hi;
   // Columns given a nonzero cost by the previous call, so the objective swap
-  // stays sparse (mirrors optimize_over in kkt_reformulation.hpp).
+  // stays sparse (mirrors the deleted optimize_over in the bilevel wrapper).
   std::vector<HighsInt> cost_cols;
   // Per-call scratch buffers of HighsLambdaCleanup::run, persisted here so
   // their heap capacity is reused across nodes.  Opaque: the pair-value

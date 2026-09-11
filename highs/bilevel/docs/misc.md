@@ -187,7 +187,14 @@ co-100_0_100: re-deriving at release time reported 7 relaxing releases where
 zero rows were actually deleted in that state.
 # Staged from source comments: misc
 
-## Sub-MIP carry of the SD template: worth never measured (from HighsSdProjectedCuts.cpp, SdProjStats)
+## Sub-MIP carry of the SD template: OBSOLETE (2026-09)
+
+> **This section is wrong twice over.**  `HighsLpRelaxation::loadModel` does
+> the OPPOSITE of what is claimed -- it calls `lpmodel.bilevel_.clear()`, so
+> the template is deliberately NOT carried into the relaxation copy -- and
+> `HighsSdProjectedCuts.cpp`, the separator this note and its
+> `HIGHS_SD_PROJ_STATS` counters belong to, was deleted from the tree by
+> origin/bilevel.  Kept only as a record of the question.
 
 The SD template is deliberately carried into sub-MIPs by
 HighsLpRelaxation::loadModel -- sound, since the inequality holds at every

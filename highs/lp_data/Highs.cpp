@@ -1211,6 +1211,28 @@ HighsStatus Highs::optimizeLpNodeResolve() {
       callSolveLp(model_.lp_, "Solving LP without presolve (node resolve)");
   HighsStatus return_status = interpretCallStatus(
       options_.log_options, call_status, HighsStatus::kOk, "callSolveLp");
+  // The full path marks the HiGHS info valid once the INCUMBENT LP has been
+  // solved (calledOptimizeModel, "Unless the model status was determined
+  // using the strictly reduced LP...").  The fast lane solves the incumbent
+  // LP directly -- there is no reduced LP here, so that condition always
+  // holds -- but it skipped the flag, leaving info_.valid false under a model
+  // status that promises valid info: returnFromOptimizeModel then aborted on
+  // `assert(have_info == true)` at the first node re-solve, and in Release
+  // (assert compiled out) the object was left advertising invalid info.
+  //
+  // The flag is all that was missing.  solveLp has already filled the info
+  // this path's consumers read -- objective_function_value plus the
+  // num/max/sum primal and dual infeasibilities (HighsSolve.cpp, the
+  // per-column loop ending at `highs_info.objective_function_value =
+  // objective`), and max_dual_infeasibility is the only one the MIP reads off
+  // the node LP (HighsLpRelaxation.cpp:527, 748, 797).  The full path's
+  // companion callLpKktCheck only RE-DERIVES those from the solution and adds
+  // the relative, residual, semi-variable and complementarity measures, none
+  // of which is consumed here -- so running it would be an O(n+m) recompute
+  // per node LP on the very path this lane exists to keep cheap.  Skipped
+  // deliberately; the fields it alone would set keep the explicit
+  // kHighsIllegal* "not known" sentinels that HighsInfo::invalidateKkt left.
+  if (return_status != HighsStatus::kError) info_.valid = true;
   const double _t1 = _wfprof ? std::chrono::duration<double>(
                                    std::chrono::steady_clock::now()
                                        .time_since_epoch())
@@ -2931,27 +2953,6 @@ HighsStatus Highs::getIterate() {
   return returnFromHighs(HighsStatus::kOk);
 }
 
-HighsStatus Highs::probeAnchorStore() {
-  if (!ekk_instance_.status_.has_invert) {
-    highsLogUser(options_.log_options, HighsLogType::kError,
-                 "probeAnchorStore: no simplex invert to anchor\n");
-    return HighsStatus::kError;
-  }
-  return ekk_instance_.probeAnchorStore();
-}
-
-HighsStatus Highs::probeAnchorRestore() {
-  HighsStatus call_status = ekk_instance_.probeAnchorRestore();
-  if (call_status != HighsStatus::kOk) return call_status;
-  // Get the corresponding HiGHS basis (as getIterate)
-  basis_ = ekk_instance_.getHighsBasis(model_.lp_);
-  // Clear everything else
-  invalidateModelStatusSolutionAndInfo();
-  return returnFromHighs(HighsStatus::kOk);
-}
-
-void Highs::probeAnchorClear() { ekk_instance_.probeAnchorClear(); }
-
 HighsStatus Highs::addCol(const double cost, const double lower_bound,
                           const double upper_bound, const HighsInt num_new_nz,
                           const HighsInt* indices, const double* values) {
@@ -4643,7 +4644,51 @@ HighsStatus Highs::callSolveMip() {
     // solution_.col_value.resize(model_.lp_.num_col_);
     solution_.col_value = solver.solution_;
     this->saved_objective_and_solution_ = solver.saved_objective_and_solution_;
-    model_.lp_.a_matrix_.productQuad(solution_.row_value, solution_.col_value);
+    // Use calculateRowValuesQuad, NOT a_matrix_.productQuad, to recover the
+    // row activities the end-of-solve check below will judge.
+    //
+    // Both routines accumulate in HighsCDouble, but only one of them
+    // multiplies in it.  productQuad forms the term as
+    //
+    //   value[row] += row[iCol] * value_[iEl];        // double product
+    //
+    // so each a_ij*x_j is rounded to double before it reaches the quad
+    // accumulator, whereas calculateRowValuesQuad forms it as
+    //
+    //   row_value_quad[row] += HighsCDouble(col_value[col]) * value_[i];
+    //
+    // which is an exact two_product.  On a badly scaled row the two differ,
+    // and the MIP solver accepted this point using calculateRowValuesQuad
+    // (HighsMipSolverData::addIncumbent).  Judging it below with the less
+    // accurate activities lets checkOptimality overturn a solution the MIP
+    // correctly accepted: biella1_0_100 has an equality row with 7328
+    // nonzeros, terms up to 7.4e9 and bound 1e10, whose true activity is
+    // 1e10 + 1ulp; productQuad drifts to 1e10 + 2ulp, and since ulp(1e10) =
+    // 1.907e-6 is just over the 1e-6 tolerance that is the difference
+    // between "feasible" and "1 primal infeasibility of 3.8147e-06".
+    //
+    // With the same activity vector the two tests are identical: both
+    // HighsMipSolver::solutionFeasible and infeasibility() in
+    // getVariableKktFailures reject exactly when value > upper + tol and
+    // value - upper > tol.  So this also makes the two agree by
+    // construction, not just on this instance.
+    //
+    // productQuad only required col_value.size() >= num_col_, whereas
+    // calculateRowValuesQuad requires an exact match. With semi-variables
+    // solver.solution_ is a solution of use_lp, which carries the binaries
+    // appended by withoutSemiVariables, and (see above) only its first
+    // model_.lp_.num_col_ entries belong to the original model, so pass
+    // just those rather than resizing the solution we return to the user.
+    // Anything shorter than num_col_ goes down the plain branch, where
+    // calculateRowValuesQuad rejects the size before touching the data.
+    const HighsInt num_col = model_.lp_.num_col_;
+    if (HighsInt(solution_.col_value.size()) > num_col) {
+      const std::vector<double> orig_col_value(
+          solution_.col_value.begin(), solution_.col_value.begin() + num_col);
+      calculateRowValuesQuad(model_.lp_, orig_col_value, solution_.row_value);
+    } else {
+      calculateRowValuesQuad(model_.lp_, solution_);
+    }
     solution_.value_valid = true;
   } else {
     // There is no primal solution: should be so by default

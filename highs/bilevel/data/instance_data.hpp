@@ -75,6 +75,12 @@ namespace highs::bilevel
       SparseVector cu;
       SparseMatrix Gu;
       SparseVector du;
+      // Leader objective CONSTANT (HighsLp::offset_ of the .mps, already
+      // multiplied by the leader's sense the same way cu/du are).  The MPS
+      // objective row's RHS entry lands here; dropping it shifts the reported
+      // optimum by exactly this value.  The follower has no constant: the .aux
+      // file carries coefficients only.
+      Real ul_obj_const = Real(0);
       /// upper level constraints
       SparseMatrix A;
       SparseMatrix B;

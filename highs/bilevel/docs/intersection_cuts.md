@@ -420,9 +420,12 @@ optima preserved) and help search: gen-10-4 `none` mode 3670 → 2034 nodes,
 the tilt-fraction of the s margin** ($\beta(\bar\lambda-\lambda^*) =
 \text{tilt}\cdot s^*$ identically) while a far bound buys negligible slope
 — with 1e5–4e7-scale dual bounds it exploded gen-10-4 to 200k+ nodes. The
-λ̄-side tilt is therefore **off by default** (`HIGHS_COMPL_TILT_L`, plus a
-far-bound guard `kTiltFarBound`); the s̄-side (α) tilt, whose bounds have
-sane magnitudes, remains on. `HIGHS_COMPL_ANALYTICS=1` prints, once, how
+λ̄-side tilt was therefore reduced, NOT disabled: `HIGHS_COMPL_TILT_L`
+defaults to **0.5** (`HighsComplementarityCuts.cpp`: `return p ?
+std::atof(p) : 0.5;`), with a far-bound guard `kTiltFarBound`.  The s̄-side
+(α) tilt is best-of-two since 2026-07-31 (`tiltBestOf()`, default true),
+not unconditionally on.  Both claims read "off by default" / "remains on"
+here until 2026-09. `HIGHS_COMPL_ANALYTICS=1` prints, once, how
 many pair sides carry finite bounds and the λ-bound magnitudes.
 
 Program status (2026-07-03): the certificate row is implemented

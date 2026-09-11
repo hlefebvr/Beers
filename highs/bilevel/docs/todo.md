@@ -1,5 +1,12 @@
 # TODO
 
+> **The 2026-09 review remainder lives in `review_backlog_2026_09.md`.**
+> That file is the authoritative list of what the ten-domain review found and
+> did NOT get fixed on branch `cleanup`: 1 CRITICAL, ~8 HIGH, ~25 MEDIUM, plus
+> the test-coverage gap, the refactor remainder, and the two deliberate parks
+> (concurrency, greedy determinism). Start there before re-deriving anything.
+
+
 - [~] **Block structure of the KKT LP (primal P / dual D).** Investigated
   2026-07-24, see `block_structure_probing.md`. Node-LP decomposition REJECTED
   (warm dual simplex already reclaims it; coupling anti-correlates with tree

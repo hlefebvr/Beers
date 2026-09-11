@@ -273,7 +273,7 @@ namespace highs::bilevel
 	  }
 	if (clamp_1st) disarm_tick_clamp(model_1st_);
 	if (mip_1st_
-	    && ::highs::bilevel::util::hgs_status(model_1st_)
+	    && ::highs::bilevel::util::hgs_status_or(model_1st_, MIPSolverExitCode::NUMERIC)
 		 == MIPSolverExitCode::OPTIMAL)
 	  mip_start_1st_ = model_1st_.getSolution().col_value;
 	if (ipm_pending_1st_)
@@ -282,7 +282,13 @@ namespace highs::bilevel
 	    ipm_pending_1st_ = false;
 	  }
 
-	return ::highs::bilevel::util::hgs_status(model_1st_);
+	// NUMERIC, not a throw: an unmappable sub-solve status must not
+	// unwind past padm_root_giveup and take a standing incumbent with
+	// it.  NUMERIC both stops the ADM loop (DefaultTerminator) and
+	// keeps the incumbent-restoring tail, which backlog 3.6 put there.
+	// See backlog 3.11.
+	return ::highs::bilevel::util::hgs_status_or(
+	  model_1st_, MIPSolverExitCode::NUMERIC);
       }
 
       /**
@@ -322,7 +328,13 @@ namespace highs::bilevel
 	    ipm_pending_2nd_ = false;
 	  }
 
-	return ::highs::bilevel::util::hgs_status(model_2nd_);
+	// NUMERIC, not a throw: an unmappable sub-solve status must not
+	// unwind past padm_root_giveup and take a standing incumbent with
+	// it.  NUMERIC both stops the ADM loop (DefaultTerminator) and
+	// keeps the incumbent-restoring tail, which backlog 3.6 put there.
+	// See backlog 3.11.
+	return ::highs::bilevel::util::hgs_status_or(
+	  model_2nd_, MIPSolverExitCode::NUMERIC);
       }
 
       /**
@@ -1085,6 +1097,37 @@ namespace highs::bilevel
         return model_1st_.cumulativeSyntheticTick()
              + model_2nd_.cumulativeSyntheticTick();
       }
+
+      /**
+       *  @brief  Whether the 1st model is still the plain HPR.
+       *
+       *  False once anything has RESTRICTED its feasible set relative to the
+       *  high-point relaxation: an upper-level objective cut
+       *  (add_or_update_objective_cut) or imposed integrality
+       *  (impose_integrality).  Only then is the optimal value of the 1st
+       *  model at penalty 0 a valid lower bound on the bilevel value --
+       *  see PadmHeuristic::compute_hpr_bound_.
+       */
+      bool
+      first_model_is_plain_hpr() const
+      { return !has_objective_cut_ && !mip_1st_; }
+
+      /**
+       *  @brief  Largest primal-row/bound violation of the 1st model's
+       *          current solution.
+       *
+       *  The strong-duality gap is only a feasibility certificate BECAUSE
+       *  model_1st_ is the high-point relaxation with every upper- and
+       *  lower-level primal row hard: that is what makes each
+       *  lambda_i * slack_i term non-negative, so a gap of zero forces every
+       *  term to zero instead of letting them cancel.  A sub-solve that came
+       *  back SUBOPTIMAL (HiGHS kUnknown) is exactly the case where that
+       *  premise is not guaranteed, so PadmHeuristic checks it rather than
+       *  assuming it.  (backlog 3.4)
+       */
+      Real
+      first_model_primal_infeasibility() const
+      { return Real(model_1st_.getInfo().max_primal_infeasibility); }
 
     private:
 

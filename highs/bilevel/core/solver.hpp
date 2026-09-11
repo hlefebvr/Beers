@@ -61,7 +61,7 @@ namespace highs::bilevel
       using Index   = typename Problem::Index;
       using Count   = typename Problem::Count;
 
-      using TimePoint = std::chrono::time_point<std::chrono::system_clock>;
+      using TimePoint = std::chrono::time_point<std::chrono::steady_clock>;
 
       explicit HiGHSBilevelSolver(Problem& problem)
         : problem_(problem)
@@ -77,7 +77,7 @@ namespace highs::bilevel
       void
       solve(const Options& options)
       {
-        time_start_ = std::chrono::system_clock::now();
+        time_start_ = std::chrono::steady_clock::now();
 
         // Preparation-phase timing.  Everything below until run_native_bnb
         // happens BEFORE HiGHS starts its MIP clock, so none of it would
@@ -90,7 +90,7 @@ namespace highs::bilevel
         std::vector<std::pair<std::string, Real>> prep_phases;
         prep_phases.emplace_back("instance load",
                                  problem_.construction_time());
-        phase_start_ = std::chrono::system_clock::now();
+        phase_start_ = std::chrono::steady_clock::now();
 
         // The configuration banner is NOT printed here: the app prints it
         // (print_config_banner is static) before constructing the Problem,
@@ -105,31 +105,39 @@ namespace highs::bilevel
         // covers whatever fell between the stamps).
         const Real prep_total =
           problem_.construction_time() +
-          Real(std::chrono::duration<double>(std::chrono::system_clock::now()
+          Real(std::chrono::duration<double>(std::chrono::steady_clock::now()
                                              - time_start_).count());
         problem_.publish_prep_time(prep_total, std::move(prep_phases));
 
         run_native_bnb(options, prep_total);
       }
 
+      // Outcome of the last solve().  run_native_bnb sets this on every
+      // path (the MIPSolverExitCode switch has a default arm, and the
+      // plain-LP fallback only corrects an already-set status), so after
+      // solve() returns it is never INPROGRESS.  The app maps it to the
+      // process exit status; a benchmark harness must be able to tell
+      // "proven optimal" from "hit the wall" from "numerical trouble".
+      StatusCode status() const { return status_; }
+      Real       incumbent() const { return incumbent_; }
+      Real       best_bound() const { return best_bound_; }
+      Count      nodes_explored() const { return nodes_explored_; }
+
     private:
 
       // ------------------------------------------------------------------
-      // -R / lazy-SD precedence -- the SINGLE source of truth shared by
-      // solve()'s branch selection and print_config_banner's display (the
-      // two used to be hand-synced copies).  HBS_SD_EXACT outranks both,
-      // but its certificate is per-instance runtime state
-      // (problem_.sd_exact_mode(), decided after the banner prints), so it
-      // stays a Problem query at the use sites; everything an options/env
-      // read can decide lives here.
+      // SD-block precedence -- the SINGLE source of truth shared by solve()'s
+      // branch selection and print_config_banner's display (the two used to
+      // be hand-synced copies, and the banner lied about which branch ran:
+      // docs/solver_options.md).  Only one SD mechanism is left, so this is
+      // down to one field; HBS_SD_EXACT still outranks it, but its
+      // certificate is per-instance runtime state (problem_.sd_exact_mode(),
+      // decided after the banner prints), so it stays a Problem query at the
+      // use sites.
       // ------------------------------------------------------------------
       struct SdPrecedence
       {
-        bool vis_on;       //< -R requested (add_initial_vis)
-        int  lazy_mode;    //< HBS_LAZY_SD mode value (default 1)
-        bool lazy_env_on;  //< lazy_mode != 0
-        bool lazy_active;  //< lazy separator actually runs: env on AND not
-                           //  superseded by -R's static block
+        bool vis_on;       //< the SD root-aggregation block is requested
       };
 
       static SdPrecedence
@@ -137,12 +145,6 @@ namespace highs::bilevel
       {
         SdPrecedence p;
         p.vis_on = options.add_initial_vis();
-        // Mode knob; non-numeric values (e.g. "on") keep the default instead
-        // of atoi'ing to 0 and silently disabling a default-on feature.
-        p.lazy_mode =
-            ::highs::bilevel::util::hbs_env_int("HBS_LAZY_SD", 1);
-        p.lazy_env_on = p.lazy_mode != 0;
-        p.lazy_active = p.lazy_env_on && !p.vis_on;  // -R supersedes lazy SD
         return p;
       }
 
@@ -156,7 +158,7 @@ namespace highs::bilevel
       stamp_phase(std::vector<std::pair<std::string, Real>>& prep_phases,
                   const char* label)
       {
-        const auto now = std::chrono::system_clock::now();
+        const auto now = std::chrono::steady_clock::now();
         prep_phases.emplace_back(
             label,
             Real(std::chrono::duration<double>(now - phase_start_).count()));
@@ -243,27 +245,15 @@ namespace highs::bilevel
                        "them produced a wrong Infeasible verdict when tried.\n";
         else if (sd.vis_on)
           {
-            // Retired knob: HBS_SD_AGGREGATE selected between the static
-            // z-block (=0), aggregate-and-drop (=1) and root aggregation
-            // (=2).  Modes 0 and 1 are DELETED (the whole model-resident
-            // z machinery went with them), so root aggregation is the only
-            // -R semantics left and there is nothing to select.
-            if (std::getenv("HBS_SD_AGGREGATE"))
-              std::cout << "\nHBS_SD_AGGREGATE is retired: the static "
-                           "z-block modes were deleted; -R always means "
-                           "root aggregation now.\n";
-            // HBS_R_BOXBOUNDS derives every corner from committed column
-            // bounds, so no bound LP is solved and the separation model
-            // (an HPR build + presolve) would be pure setup cost.
-            if (!Problem::r_box_bounds()) problem_.setup_separation_model();
+            // Every corner is derived from committed column bounds, so no
+            // bound LP is solved and no separation model is built.
             // COVERAGE GATE, before the template is installed: one link
             // without a facet makes the aggregated SD row vacuous for
             // EVERY link, so the whole block is then pure cost.
             // Corners are computed once here and reused by the template.
-            problem_.prepare_sd_corners(options.initial_lambda_bounds(),
-                                        options.threads());
+            problem_.prepare_sd_corners();
             const auto bad =
-              problem_.first_uncovered_sd_link(options.initial_lambda_bounds());
+              problem_.first_uncovered_sd_link();
             if (bad >= 0)
               {
                 std::cout << "\n-R block skipped: link " << (long long) bad
@@ -283,51 +273,8 @@ namespace highs::bilevel
                 std::cout << "\n";
               }
           }
-        // Lazy SD is ON BY DEFAULT (HBS_LAZY_SD=0 opts out; =2/3 select the
-        // A/B variants).  Skipped entirely when HBS_SD_EXACT fired: the
-        // exact persistent row provides the same guarantee for binary
-        // leaves, and running BOTH once produced a wrong "proven optimal"
-        // bound -- do not combine them.
-        // (rationale + measurements: docs/sd_lazy_modes.md)
-        else if (!problem_.sd_exact_mode() && sd.lazy_env_on)
-          {
-            // Lazy-SD modes (full catalog, measurements + the mode-6
-            // post-mortem: docs/sd_lazy_modes.md):
-            //  =1/=4/other nonzero (DEFAULT) mapped template: the column-list
-            //     template is pushed through the affine postsolve map after
-            //     every presolve round -- in-tree separation with presolve
-            //     ON, no carrier rows, no fill-in.
-            //  =2 root-Kelley: SD cuts derived pre-presolve as model rows,
-            //     no in-tree re-derivation.
-            //  =3 row-carried template: protected free carrier rows
-            //     (presolve fill-in; superseded by the mapped default).
-            //  =5 removed (unmapped baseline); falls through to the default.
-            //  =6 removed (z-persistent scaffold, measured dead 2026-08-03,
-            //     deleted with the model-resident z machinery); falls
-            //     through to the default.
-            if (sd.lazy_mode == 2)
-              problem_.add_root_sd_cuts_kelley();
-            else
-              problem_.setup_lazy_sd_projected(sd.lazy_mode == 3 ? 3 : 4);
-            // Root intersection cuts stay OFF by default so the SD separator
-            // is measured in isolation; HBS_LAZY_SD_ROOTCUTS=1 re-enables.
-            // (rationale: docs/sd_lazy_modes.md)
-            lazy_sd_root_cuts_ = ::highs::bilevel::util::hbs_env_on(
-                "HBS_LAZY_SD_ROOTCUTS", false);
-          }
 
-        // One line covering BOTH cut paths above: max-lambda OBBT LPs
-        // avoided because derive_and_apply_lambda_bounds() already had a
-        // closed-form bound.  Reported here so the DEFAULT lazy-SD path
-        // shows it too, not just -R.
-        if (problem_.lambda_obbt_skipped() > 0)
-          std::cout << "Skipped " << (long long) problem_.lambda_obbt_skipped()
-                    << " max-lambda OBBT LPs of "
-                    << (long long) problem_.lambda_derived_count()
-                    << " rows with a closed-form lambda bound.\n\n";
-
-        // Slater dual bounds + initial VIs / lazy-SD / auto-SD-probe setup
-        // (whichever of the branches above ran).
+        // Slater dual bounds + the SD root-aggregation block setup.
         stamp_phase(prep_phases, "cut setup");
 
         // Strategy-value root cuts: strict structural detection (consensus
@@ -458,32 +405,18 @@ namespace highs::bilevel
                         options.complementarity_node_cuts())
                       + "  freq 1"
                 : "off");
-        // -R and the lazy SD separator are MUTUALLY EXCLUSIVE branches in
-        // solve().  The banner prints before the branch is chosen, so it
-        // shares solve()'s precedence via resolve_sd_precedence rather than
-        // echoing the env state.  (history: docs/solver_options.md)
+        // The banner prints before solve() takes the branch, so it shares
+        // solve()'s view via resolve_sd_precedence rather than echoing the
+        // env state.  (history: docs/solver_options.md)
         const SdPrecedence sd = resolve_sd_precedence(options);
         const bool vis_on = sd.vis_on;
-        const bool sd_env = sd.lazy_env_on;
-        const bool sd_on  = sd.lazy_active;      // -R supersedes the lazy path
-        // The lazy path installs an SD template, but the separator that used
-        // to consume it (HighsSdProjectedCuts) is gone, so nothing separates
-        // from it any more: -R's root aggregation is the sole consumer.
-        // Report that instead of the old root/node split, which would claim
-        // node SD cuts that cannot fire.  HBS_LAZY_SD_ROOTCUTS still feeds
-        // complementarity_root_cuts below and is reported on the
-        // Complementarity row.
+        // Root aggregation is the ONLY surviving SD cut mechanism: the
+        // z-free regime corners plus the dual-aggregated row, appended as
+        // permanent model rows at the root (HighsSdRootAggregate).  The
+        // lazy/projected separator and its Kelley variant are deleted.
+        // (history: docs/sd_lazy_modes.md)
         row("Strong duality",
-            !sd_env  ? "off"
-            : vis_on ? "off (superseded by -R's root aggregation)"
-                     : "template only (no separator; -R's aggregation is the "
-                       "sole consumer)");
-        const bool sd_cut_on = env_on("HBS_SD_CUT", false);
-        row("SD analytic M",
-            !sd_cut_on ? "off"
-            : sd_on    ? "on (inter-fire fingerprint only)"
-            : vis_on   ? "on (no-op: -R supersedes the lazy SD path)"
-                       : "on (no-op: HBS_LAZY_SD off)");
+            vis_on ? "on (root aggregation: permanent model rows)" : "off");
         // HBS_SD_EXACT outranks BOTH of the above where its certificate
         // holds.  Certification is per-instance and decided after this
         // banner, so name the precedence rather than the outcome.
@@ -494,14 +427,10 @@ namespace highs::bilevel
                           : "on (if certified: binarize leader, drop complementarity)")
                 : "off");
         row("Initial VIs",
-            vis_on
-                ? (options.initial_lambda_bounds() ? "on (initial lambda bounds)"
-                   : Problem::r_box_bounds()
-                       ? (Problem::r_compl_oes() == 1
-                              ? "on (-R root aggregation, box bounds, + compl forms)"
-                              : "on (-R root aggregation, box bounds)")
-                       : "on (-R root aggregation, OBBT bound sweep)")
-                : "off");
+            !vis_on ? "off"
+            : Problem::r_compl_oes() == 1
+                ? "on (-R root aggregation, box bounds, + compl forms)"
+                : "on (-R root aggregation, box bounds)");
 
         std::cout << "Heuristics\n";
         row("PADM mode", padm);
@@ -571,40 +500,9 @@ namespace highs::bilevel
         auto wall_now = [&] {
           return problem_.construction_time() +
                  Real(std::chrono::duration<double>(
-                          std::chrono::system_clock::now() - time_start_)
+                          std::chrono::steady_clock::now() - time_start_)
                           .count());
         };
-
-        // A bound LP over the primal HPR proved the HPR empty during the -R /
-        // McCormick construction.  The HPR relaxes the bilevel-feasible set,
-        // so an empty HPR means the bilevel instance itself is infeasible --
-        // report it directly instead of running a doomed B&B (which would
-        // reach the same verdict, only much later or not at all).
-        if (problem_.separation_infeasible())
-          {
-            status_     = StatusCode::INFEASIBLE;
-            incumbent_  = inf;
-            best_bound_ = inf;
-            // The normal solve summary is HiGHS's own "Solving report",
-            // printed inside run_mip -- which we deliberately skip here. Emit
-            // a minimal report in the SAME shape so downstream log parsing
-            // (and the user) see a clean "Status Infeasible", not a missing
-            // report that reads as a crash. Mirrors the fields HiGHS prints
-            // for an infeasible model (Status/Primal/Dual/Gap/Nodes).
-            char tbuf[64];
-            std::snprintf(tbuf, sizeof(tbuf), "%.2f", double(wall_now()));
-            std::cout << "\nHigh-point relaxation is empty during initial VI "
-                         "construction -> bilevel instance is infeasible.\n"
-                         "\nSolving report\n"
-                         "  Status            Infeasible\n"
-                         "  Primal bound      inf\n"
-                         "  Dual bound        inf\n"
-                         "  Gap               inf\n"
-                         "  Timing            " << tbuf << "\n"
-                         "                    " << tbuf << " (preparation)\n"
-                         "  Nodes             0\n";
-            return;
-          }
 
         // Whether run_mip will actually solve a MIP (complementarity pairs
         // OR integer columns -- the SD-exact path binarizes the leader while
@@ -629,8 +527,7 @@ namespace highs::bilevel
 
         MIPSolverExitCode rc = problem_.run_mip(bnb_budget,
                                                        options.branching_rule(),
-                                                       options.complementarity_root_cuts()
-                                                         || lazy_sd_root_cuts_,
+                                                       options.complementarity_root_cuts(),
                                                        options.complementarity_node_cuts(),
                                                        options.complementarity_cuts());
 
@@ -706,9 +603,6 @@ namespace highs::bilevel
       // ---- Data ----
       Problem&      problem_;
       StatusCode   status_;
-      // Force root intersection-cut separation on; set only by
-      // HBS_LAZY_SD_ROOTCUTS.
-      bool          lazy_sd_root_cuts_ = false;
       Real          incumbent_;
       Real          best_bound_;
       Count         nodes_explored_;

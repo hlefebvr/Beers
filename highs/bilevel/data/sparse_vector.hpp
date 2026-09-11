@@ -75,15 +75,6 @@ namespace highs::bilevel
 	values_.push_back(value);
       }
 
-      void
-      add_entry_with_tolerance(Index index, Real value, Real tol=1e-10)
-      {
-	if(value>tol || value<-tol)
-	  {
-	    add_entry(index,value);
-	  }
-      }
-
       Count num_nonzeros() const { return Count(values_.size()); }
 
       void

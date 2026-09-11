@@ -648,7 +648,24 @@ class HighsDomain {
     }
     // Likewise protect the dual column of each row-based complementarity pair
     // (their count is tiny, so the direct loop stays).
+    // The range check is defence in depth, in the same spirit as every other
+    // row_pairs consumer (propagateComplementarity's `lam >= numCol` skip, the
+    // probe's and the remap's index guards) -- but note it bounds by
+    // changedcolsflags_.size(), NOT by numCol.  That is deliberate: this is a
+    // heap-safety guard on THIS vector, and the domain's own size is the only
+    // quantity that makes it safe if the two ever diverge.  It is also
+    // partial by design -- changedcolsflags_[i] is still indexed unguarded
+    // for i drawn from changedcols_ elsewhere in this function, where i comes
+    // from the domain itself rather than from model_->bilevel_.
+    // The presolve remap only ever emits
+    // presolved-space columns and changedcolsflags_ is sized to numCol, so an
+    // out-of-range dual column is not reachable today (instrumented over the
+    // 434-instance curated set: 217 runs reach this loop, zero out-of-range
+    // dual columns, zero flags/numCol size mismatches) -- but this is an
+    // unguarded heap index in Release if that invariant ever slips.
+    const HighsInt num_flags = (HighsInt)changedcolsflags_.size();
     for (const auto& pair : mipsolver->model_->bilevel_.row_pairs) {
+      if (pair.second < 0 || pair.second >= num_flags) continue;
       if (changedcolsflags_[pair.second] == 2) changedcolsflags_[pair.second] = 1;
     }
 

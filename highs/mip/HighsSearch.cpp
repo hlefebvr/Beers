@@ -39,10 +39,23 @@ HighsSearch::HighsSearch(HighsMipWorker& mipworker, HighsPseudocost& pseudocost)
   countTreeWeight = true;
   childselrule = mipsolver.submip ? ChildSelectionRule::kHybridInferenceCost
                                   : ChildSelectionRule::kRootSol;
-  // the infeasibility flag is overwritten and lost when setDomainChangeStack is
-  // called. therefore, assert that localdom is not infeasible here.
-  assert(!this->localdom.infeasible());
+  // setDomainChangeStack overwrites the infeasibility flag, so a global domain
+  // that is ALREADY infeasible would silently become feasible here.  Upstream
+  // guarded that with `assert(!localdom.infeasible())`, i.e. it assumed the
+  // case never arises -- but it does: HighsMipSolver::run calls resetSearch()
+  // on the master worker after the root phase, and root propagation against
+  // the objective cutoff can prove that nothing better than the incumbent
+  // exists, which IS an infeasible global domain.  (hp1.dat-100 reaches here
+  // with lower_bound 1263.718 < upper_limit 1268.225, so it is not the
+  // gap-closed case either -- the infeasibility is the optimality proof, and
+  // lower_bound has simply not caught up yet.)  A debug build aborted on
+  // exactly those instances.
+  //
+  // Preserve the flag across the reset rather than assert it away: nothing is
+  // lost, and a search that must not dive still knows it.
+  const bool global_domain_infeasible = this->localdom.infeasible();
   this->localdom.setDomainChangeStack(std::vector<HighsDomainChange>());
+  if (global_domain_infeasible) this->localdom.markInfeasible();
 }
 
 double HighsSearch::checkSol(const std::vector<double>& sol,
@@ -1820,6 +1833,74 @@ HighsSearch::NodeResult HighsSearch::branch() {
           }
         }
       }
+      // LEVERAGE-PROMOTED PICK.  The loop above only considers pairs the node
+      // LP VIOLATES.  A complementarity pair is a valid dichotomy either way
+      // (one child pins the primal member at its reference bound, the other
+      // zeroes the dual; together they cover every complementarity-feasible
+      // point), and the highest-value dichotomy on a KKT model is routinely
+      // one the LP satisfies: the dual sits at 0 in the LP, so the pair scores
+      // zero violation, yet fixing its UPPER bound to 0 is what unlocks the
+      // stationarity FBBT cascade that pins thousands of primal members at
+      // once.  complementarityRootProbe measured each pair's TWO-SIDED value
+      // min(zA, zB) and published the winners in compl_leverage_pairs_ (best
+      // first, capped, gated on a large fraction of the root gap).  Branch on
+      // the first one still open here.
+      //
+      // Both children must still strictly tighten the local domain -- the same
+      // guard the violated loop applies -- so this can neither lose a feasible
+      // subtree nor create a no-op dive.  Priority only; never correctness.
+      // (mushroom-best_50_50: 2231 -> 5 nodes.  docs: compl_probe.md)
+      //
+      // CONTRACT: only ever REORDER a branching decision the ordinary loop
+      // already made.  With no violated pair the node is not a branching node
+      // at all -- it falls through to the all-fixed prune below -- and turning
+      // that into a branch would spend nodes re-deriving the same prune.
+      for (HighsInt pi : mipsolver.mipdata_->compl_leverage_pairs_) {
+        if (best_lam == -1) break;
+        if (pi < 0 || pi >= numpairs) continue;
+        const auto pv =
+            mipsolver.mipdata_->complementarityPairValue(pi, sol, &localdom);
+        if (!pv.valid) continue;
+        // Already resolved in this node: nothing left to branch on.
+        if (pv.dual_col < 0 ||
+            localdom.col_upper_[pv.dual_col] <= mipsolver.mipdata_->feastol)
+          continue;
+        if (pv.is_row) {
+          if (pv.row_boundtype == HighsBoundType::kLower
+                  ? pv.row_boundval <= localdom.row_lower_[pv.row]
+                  : pv.row_boundval >= localdom.row_upper_[pv.row])
+            continue;
+        } else {
+          if (pv.col_boundtype == HighsBoundType::kUpper
+                  ? localdom.col_upper_[pv.primal_col] <= pv.col_boundval
+                  : localdom.col_lower_[pv.primal_col] >= pv.col_boundval)
+            continue;
+        }
+        best_lam = pv.dual_col;
+        best_is_row = pv.is_row;
+        best_dual_point = pv.dual;
+        if (pv.is_row) {
+          best_row = pv.row;
+          best_row_boundval = pv.row_boundval;
+          best_row_boundtype = pv.row_boundtype;
+          best_row_point = pv.row_activity;
+        } else {
+          best_s = pv.primal_col;
+          best_primal_point = pv.col_value;
+          best_col_boundval = pv.col_boundval;
+          best_col_boundtype = pv.col_boundtype;
+        }
+        break;
+      }
+      // DIAGNOSTIC ONLY (HBS_BRANCH_TRACE): one line per complementarity
+      // branching decision -- which dual column was picked and at what depth.
+      {
+        static const bool btrace = std::getenv("HBS_BRANCH_TRACE") != nullptr;
+        if (btrace)
+          fprintf(stderr, "[btrace] depth=%d lam=%d s=%d row=%d score=%g\n",
+                  (int)localdom.getBranchDepth(), (int)best_lam, (int)best_s,
+                  best_is_row ? (int)best_row : -1, best_score);
+      }
       if (best_is_row) {
         currnode.branchingdecision.column = best_row;
         currnode.branchingdecision.boundtype = best_row_boundtype;
@@ -1851,6 +1932,14 @@ HighsSearch::NodeResult HighsSearch::branch() {
       // particular assignment is not feasible or has a worse objective in the
       // original space, otherwise the node would not be open. Hence we prune
       // this particular assignment
+      //
+      // NOTE (backlog 2.4, tried and reverted): guarding this prune on
+      // `hasViolatedComplementarityPair` is NOT a safe repair.  Returning
+      // kOpen from here leaves opensubtrees == 2 and branchingdecision.column
+      // == -1, which violates the entry precondition of both backtrack paths
+      // and drives a sibling-flip on column -1.  Any future attempt must
+      // supply a disjunction (or queue the node and close it on the stack),
+      // not merely decline to prune.  See review_backlog_2026_09.md 2.4.
       currnode.opensubtrees = 0;
       result = NodeResult::kLpInfeasible;
       return result;
@@ -1868,6 +1957,20 @@ HighsSearch::NodeResult HighsSearch::branch() {
     lpCopy.getLpSolver().changeColsBounds(0, mipsolver.numCol() - 1,
                                           localdom.col_lower_.data(),
                                           localdom.col_upper_.data());
+    // ... and the node's ROW bounds.  A row-active complementarity branching
+    // pins a model row, and loadModel() copies the model's bounds, so without
+    // this the fresh LP is a RELAXATION of the node being re-evaluated:
+    // evaluateNode() calls flushDomain(localdom), but changedrows_ was already
+    // consumed by the earlier flush, so nothing replays the pin.  The bound
+    // direction is safe, but currnode.lower_bound, the estimate and any
+    // pseudocost observation would then describe a different node.
+    // Same NOT OBSERVED caveat as the prune above -- this block was reached
+    // zero times on 45 curated instances.
+    if (mipsolver.numRow() > 0 &&
+        (HighsInt)localdom.row_lower_.size() >= mipsolver.numRow())
+      lpCopy.getLpSolver().changeRowsBounds(0, mipsolver.numRow() - 1,
+                                            localdom.row_lower_.data(),
+                                            localdom.row_upper_.data());
     // temporarily use the fresh LP for the HighsSearch class
     HighsLpRelaxation* tmpLp = &lpCopy;
     std::swap(tmpLp, lp);

@@ -10,6 +10,8 @@
  */
 #include "simplex/HEkk.h"
 
+#include <bilevel/data/env_flag.hpp>
+
 #include "lp_data/HighsLpSolverObject.h"
 #include "lp_data/HighsLpUtils.h"
 #include "lp_data/HighsModelUtils.h"
@@ -161,8 +163,6 @@ void HEkk::clearEkkData() {
   this->fresh_dual_basic_index_.clear();
   this->fresh_dual_effective_cost_.clear();
   this->ar_matrix_max_abs_value_.clear();
-  // Deactivate any probe anchor: the LP/EKK data it froze is going away.
-  this->probeAnchorClear();
 
   this->cost_scale_ = 1;
   this->iteration_count_ = 0;
@@ -365,7 +365,13 @@ void HEkk::updateStatus(LpAction action) {
   // kDelRows DOES bump: deleting a row renumbers every row variable above it,
   // so the scattered vector would need remapping that is not worth its cost
   // (row deletions are an order of magnitude rarer than additions here).
+  // kChangedCoefficient DOES bump, and is why it exists as a separate action:
+  // changeCoefficientInterface used to report a changed entry as kNewRows
+  // ("for now, treat it as if it's a new row"), which silently inherited the
+  // append exemption and let restoreDualEdgeWeights accept weights computed
+  // for a different basis matrix.
   switch (action) {
+    case LpAction::kChangedCoefficient:
     case LpAction::kNewCols:
     case LpAction::kDelCols:
     case LpAction::kDelNonbasicCols:
@@ -400,6 +406,7 @@ void HEkk::updateStatus(LpAction action) {
       this->clear();
       //    this->invalidateBasisArtifacts();
       break;
+    case LpAction::kChangedCoefficient:
     case LpAction::kNewRows:
       if (kExtendInvertWhenAddingRows) {
         // Just clear Ekk data
@@ -1326,7 +1333,22 @@ HighsStatus HEkk::setBasis(const HighsBasis& highs_basis) {
       } else if (highs_basis.col_status[iCol] == HighsBasisStatus::kUpper) {
         basis_.nonbasicMove_[iVar] = kNonbasicMoveDn;
       } else {
-        assert(highs_basis.col_status[iCol] == HighsBasisStatus::kZero);
+        // kNonbasic -- "side not resolved" -- reaches here as well as kZero:
+        // Highs extends a basis for newly added columns by resizing
+        // col_status with kNonbasic, and this fork appends columns and rows
+        // at the root (SD aggregate rows, cut roll-in), so a warm node
+        // re-solve can be handed one.  Release already treats it exactly
+        // like kZero, because the assert compiles out and control falls
+        // through to the same assignment; only the DEBUG build died, which
+        // is what stopped the debug-solution instrument from running on
+        // tree-25 and rndgraph-25.  Accept it explicitly and keep the
+        // Release behaviour bit-for-bit.
+        //
+        // NB this is deliberately not "resolve the side from the bounds":
+        // that would change which vertex a warm re-solve starts from in
+        // Release, which is a performance question, not a debug-build one.
+        assert(highs_basis.col_status[iCol] == HighsBasisStatus::kZero ||
+               highs_basis.col_status[iCol] == HighsBasisStatus::kNonbasic);
         basis_.nonbasicMove_[iVar] = kNonbasicMoveZe;
       }
     }
@@ -1349,7 +1371,11 @@ HighsStatus HEkk::setBasis(const HighsBasis& highs_basis) {
       } else if (highs_basis.row_status[iRow] == HighsBasisStatus::kUpper) {
         basis_.nonbasicMove_[iVar] = kNonbasicMoveUp;
       } else {
-        assert(highs_basis.row_status[iRow] == HighsBasisStatus::kZero);
+        // Same as the column branch above: kNonbasic is the unresolved
+        // sentinel a basis extension leaves behind, and Release already
+        // treats it as kZero.
+        assert(highs_basis.row_status[iRow] == HighsBasisStatus::kZero ||
+               highs_basis.row_status[iRow] == HighsBasisStatus::kNonbasic);
         basis_.nonbasicMove_[iVar] = kNonbasicMoveZe;
       }
     }
@@ -1372,12 +1398,8 @@ HighsStatus HEkk::setBasis(const HighsBasis& highs_basis) {
 // iterations but cannot make the LP solution wrong, and HEkkDual monitors
 // weight error and falls back to a fresh Devex framework if they prove bad.
 void HEkk::restoreDualEdgeWeights(const HighsBasis& highs_basis) {
-  static const bool enabled = []() {
-    const char* e = std::getenv("HBS_DSE_CARRY");
-    return !e || std::atoi(e) != 0;
-  }();
   has_carried_dse_ = false;
-  if (!enabled) return;
+  if (!dseCarryEnabled()) return;
   const HighsInt num_row = lp_.num_row_;
   const HighsInt num_tot = lp_.num_col_ + num_row;
   if (num_row <= 0) return;
@@ -1624,14 +1646,12 @@ HighsBasis HEkk::getHighsBasis(HighsLp& use_lp) const {
   // Carry the dual steepest-edge weights, scattered by variable index so they
   // survive the basicIndex_ re-ordering that re-installing this basis causes.
   // Whoever re-installs it checks dse_generation before trusting them.
-  // Gated on the same HBS_DSE_CARRY knob the consumer uses: without it this
-  // O(num_col+num_row) scatter would be the one unconditional new cost on
-  // the vanilla one-shot LP path (basis copied out, never re-installed).
-  static const bool dse_carry_enabled = [] {
-    const char* e = std::getenv("HBS_DSE_CARRY");
-    return !e || std::atoi(e) != 0;
-  }();
-  if (dse_carry_enabled && status_.has_dual_steepest_edge_weights &&
+  // Gated on the same knob the consumer uses (dseCarryEnabled): without it
+  // this O(num_col+num_row) allocate-and-scatter would be an unconditional
+  // new cost on the vanilla one-shot LP path -- where the basis is copied out
+  // and never re-installed, so nothing ever reads the weights -- and every
+  // HighsBasis a caller holds would grow by ~8(num_col+num_row) bytes.
+  if (dseCarryEnabled() && status_.has_dual_steepest_edge_weights &&
       (HighsInt)dual_edge_weight_.size() >= num_row &&
       (HighsInt)basis_.basicIndex_.size() >= num_row) {
     highs_basis.scattered_dual_edge_weight.assign(num_col + num_row, 0.0);
@@ -1886,15 +1906,24 @@ void HEkk::initialiseSimplexLpRandomVectors() {
   // per-call overhead.  Reuse never affects the returned optimum; it only
   // fixes the pivot tie-break sequence across re-solves.
   //
-  // DEFAULT ON, adaptive-guarded: freezing is NOT bit-identical to
-  // regenerating, and on some instances the frozen sequence induces
-  // degenerate warm re-solves; the guard (returnFromSolve) latches freezing
-  // off for the rest of this HEkk's life once the windowed iteration mean
-  // crosses the threshold.  HBS_NO_FROZEN_RANDVEC disables freezing outright;
-  // HBS_FREEZE_NOGUARD keeps freezing but disables the guard (for A/B).
+  // OPT-IN, adaptive-guarded: freezing is NOT bit-identical to regenerating,
+  // so it changes the pivot tie-break sequence -- an ordinary LP solved twice
+  // on one Highs object would otherwise take a different path than upstream
+  // (measured: adlittle 87 -> 86 simplex iterations, and 9 of upstream's
+  // `--presolve=off` reference tests fail).  It is therefore gated on the
+  // `simplex_freeze_random_vectors` option, default FALSE, which the MIP node
+  // LP turns on for itself (HighsLpRelaxation) -- that is the warm
+  // same-dimension re-solve pattern it was measured to help.
+  //
+  // On some instances the frozen sequence induces degenerate warm re-solves;
+  // the guard (returnFromSolve) latches freezing off for the rest of this
+  // HEkk's life once the windowed iteration mean crosses the threshold.
+  // HBS_NO_FROZEN_RANDVEC=1 disables freezing even where the option enables
+  // it -- one global override, for A/B, and it only ever forces OFF.
   // (measurements: docs/node_lp_fast_lanes.md)
-  static const bool _freeze_enabled =
-      std::getenv("HBS_NO_FROZEN_RANDVEC") == nullptr;
+  const bool _freeze_enabled =
+      options_->simplex_freeze_random_vectors &&
+      !::highs::bilevel::util::hbs_env_on("HBS_NO_FROZEN_RANDVEC", false);
   froze_randvec_this_solve_ = false;
   if (_freeze_enabled && !freeze_randvec_latched_off_ &&
       info_.numColPermutation_.size() == static_cast<size_t>(num_col) &&
@@ -3806,31 +3835,20 @@ HighsStatus HEkk::returnFromSolve(const HighsStatus return_status) {
   // HEkk instance whose solves do flow through returnFromSolve (e.g. the
   // bilevel lower-level LP solvers).  Once the windowed mean iteration count
   // on frozen warm re-solves crosses the threshold, latch freezing off for
-  // this instance's life.  HBS_FREEZE_NOGUARD keeps freezing without the
-  // latch (for A/B).  (rationale: docs/node_lp_fast_lanes.md)
+  // this instance's life.  The latch is unconditional: it is the safety net
+  // that makes freezing acceptable as a default on these objects, so it is
+  // not something to switch off.  (rationale: docs/node_lp_fast_lanes.md)
   if (froze_randvec_this_solve_) {
-    static const bool _freeze_noguard =
-        std::getenv("HBS_FREEZE_NOGUARD") != nullptr;
-    static const bool _freeze_debug =
-        std::getenv("HBS_FREEZE_DEBUG") != nullptr;
     const HighsInt solve_iters = iteration_count_ - freeze_guard_iter_at_entry_;
     freeze_guard_sum_ -= freeze_guard_iters_[freeze_guard_pos_];
     freeze_guard_iters_[freeze_guard_pos_] = solve_iters;
     freeze_guard_sum_ += solve_iters;
     freeze_guard_pos_ = (freeze_guard_pos_ + 1) % kFreezeGuardWindow;
     if (freeze_guard_count_ < kFreezeGuardWindow) ++freeze_guard_count_;
-    if (!_freeze_noguard && freeze_guard_count_ >= kFreezeGuardMinSamples &&
+    if (freeze_guard_count_ >= kFreezeGuardMinSamples &&
         freeze_guard_sum_ >
-            static_cast<int64_t>(kFreezeGuardIterMean) * freeze_guard_count_) {
+            static_cast<int64_t>(kFreezeGuardIterMean) * freeze_guard_count_)
       freeze_randvec_latched_off_ = true;
-      if (_freeze_debug)
-        fprintf(stderr,
-                "[freeze-guard] LATCH OFF: count=%d sum=%lld mean=%.1f "
-                "(delta=%d)\n",
-                (int)freeze_guard_count_, (long long)freeze_guard_sum_,
-                double(freeze_guard_sum_) / freeze_guard_count_,
-                (int)solve_iters);
-    }
     froze_randvec_this_solve_ = false;
   }
 
@@ -4157,81 +4175,6 @@ HighsStatus HEkk::getIterate() {
   }
   this->status_.has_invert = true;
   return HighsStatus::kOk;
-}
-
-HighsStatus HEkk::probeAnchorStore() {
-  if (!status_.has_invert) return HighsStatus::kError;
-  // The anchor must be a fresh INVERT: with updates pending, the factor holds
-  // FT-modified L/U which cannot be rewound. computeFactor is a no-op when the
-  // invert is already fresh; nonzero return = rank deficiency.
-  if (computeFactor()) return HighsStatus::kError;
-  // Activate NLA-level product-form updates: from here pivots accumulate as
-  // etas in HSimplexNla::update_ and never touch the anchored LU.
-  simplex_nla_.update_.clear();
-  simplex_nla_.update_.setup(lp_.num_row_,
-                             std::max(0.05, info_.col_aq_density));
-  probe_anchor_.valid = true;
-  probe_anchor_.basis = basis_;
-  probe_anchor_.has_dse_weights = status_.has_dual_steepest_edge_weights;
-  if (probe_anchor_.has_dse_weights)
-    probe_anchor_.dual_edge_weight = dual_edge_weight_;
-  else
-    probe_anchor_.dual_edge_weight.clear();
-  probe_anchor_.num_invert = simplex_nla_.num_invert_;
-  return HighsStatus::kOk;
-}
-
-HighsStatus HEkk::probeAnchorRestore() {
-  if (!probe_anchor_.valid) return HighsStatus::kError;
-  basis_ = probe_anchor_.basis;
-  // Wholesale basis install (see setBasis/getIterate): the preserved
-  // partitioned row-wise matrix no longer matches nonbasicFlag_.
-  status_.has_ar_matrix = false;
-  if (simplex_nla_.num_invert_ == probe_anchor_.num_invert) {
-    // Fast path: the anchored LU is intact, so dropping the accumulated etas
-    // makes the factor once again an exact fresh INVERT of the anchor basis.
-    simplex_nla_.update_.clear();
-    simplex_nla_.update_.setup(lp_.num_row_,
-                               std::max(0.05, info_.col_aq_density));
-    status_.has_invert = true;
-    status_.has_fresh_invert = true;
-  } else {
-    // A mid-solve INVERT (eta limit / numerical safeguard) overwrote the
-    // anchored LU: refactorize at the anchor basis and re-anchor. invert()
-    // re-arms update_ and bumps num_invert_.
-    status_.has_invert = false;
-    status_.has_fresh_invert = false;
-    if (computeFactor()) {
-      probe_anchor_.valid = false;
-      return HighsStatus::kError;
-    }
-    probe_anchor_.num_invert = simplex_nla_.num_invert_;
-  }
-  if (probe_anchor_.has_dse_weights) {
-    dual_edge_weight_ = probe_anchor_.dual_edge_weight;
-    status_.has_dual_steepest_edge_weights = true;
-  } else {
-    status_.has_dual_steepest_edge_weights = false;
-  }
-  info_.update_count = 0;
-  return HighsStatus::kOk;
-}
-
-void HEkk::probeAnchorClear() {
-  if (!probe_anchor_.valid) {
-    simplex_nla_.update_.clear();
-    return;
-  }
-  probe_anchor_.valid = false;
-  probe_anchor_.basis.clear();
-  probe_anchor_.dual_edge_weight.clear();
-  if (simplex_nla_.update_.update_count_ > 0) {
-    // Etas pending: the bare LU no longer represents the current basis, so
-    // the next solve must refactorize.
-    status_.has_invert = false;
-    status_.has_fresh_invert = false;
-  }
-  simplex_nla_.update_.clear();
 }
 
 double HEkk::factorSolveError() {
