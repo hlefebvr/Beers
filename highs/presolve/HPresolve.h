@@ -486,6 +486,12 @@ class HPresolve {
   // presolveChangedRows pass.
   Result complementarityBoundTighten(HighsPostsolveStack& postsolve_stack);
 
+  // Up-front complementarity infeasibility prescan (HBS_COMPL_PRESCAN,
+  // default ON).  Read-only: it commits nothing and returns either kOk or
+  // kPrimalInfeasible, so the reduction order of a feasible run is
+  // bit-identical to a run without it.  See the definition for the proof.
+  Result complInfeasiblePrescan();
+
   // Scratch (never committed) bound state of complementarityBoundTighten's
   // C2 scratch fixpoint FBBT pass: filled by complScratchFbbt, read only by
   // the certificate tests of the same tighten call.  `valid` stays false
