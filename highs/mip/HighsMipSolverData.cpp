@@ -6976,10 +6976,11 @@ void SdTemplateRemapper::report(const HighsLogOptions& log_options,
                  "degenerates to a LINEAR row\n",
                  (int)(links_zero + links_folded + links_expr_folded),
                  (int)links_zero, (int)links_folded, (int)links_expr_folded);
-  // PARTIAL collapse was previously invisible: the line above fires only when
-  // EVERY link vanishes, and the full [sd-remap] breakdown sits behind
-  // HBS_SEEDED_CUTS_LOG on stderr.  That is why a whole class of foldable
-  // links went unnoticed.  Report it whenever anything collapsed.
+  // PARTIAL collapse was previously invisible: the line above fires only
+  // when EVERY link vanishes (and the [sd-remap] stderr breakdown that once
+  // showed it went with its HBS_SEEDED_CUTS_LOG knob in the knob cull).
+  // That is why a whole class of foldable links went unnoticed.  Report it
+  // whenever anything collapsed.
   else if (src.aggregate_root && links_kept > 0 &&
            links_zero + links_folded + links_expr_folded > 0)
     highsLogUser(log_options, HighsLogType::kInfo,
@@ -6989,33 +6990,6 @@ void SdTemplateRemapper::report(const HighsLogOptions& log_options,
                  (int)(links_zero + links_folded + links_expr_folded),
                  (int)src.links.size(), (int)links_zero, (int)links_folded,
                  (int)links_expr_folded, (int)links_kept);
-  if (std::getenv("HBS_SEEDED_CUTS_LOG"))
-    // Report ALL THREE channels, not just A. Channels B and C are
-    // all-or-nothing and are silently disabled by several conditions here,
-    // so reporting only `links` made "the extra channels changed nothing"
-    // ambiguous between "their cuts never bind" and "they never ran" --
-    // and those two answers point opposite ways on whether to build more
-    // of them.
-    std::fprintf(stderr,
-                 "[sd-remap] mapped template: links kept %d (%d merged "
-                 "pairs) zero %d folded %d expr-folded %d -> %s under "
-                 "presolve; "
-                 "col-channel %d/%d %s, "
-                 "pair-channel %d/%d %s%s%s\n",
-                 (int)links_kept, (int)links_merged, (int)links_zero,
-                 (int)links_folded, (int)links_expr_folded,
-                 !usable ? "DISABLED"
-                 : links_kept > 0
-                     ? "USABLE"
-                     : (links_zero + links_folded + links_expr_folded > 0
-                            ? "DEGENERATE-LINEAR"
-                            : "DISABLED"),
-                 (int)dst.col_links.size(), (int)src.col_links.size(),
-                 dst.col_links.empty() ? "DISABLED" : "USABLE",
-                 (int)dst.pair_links.size(), (int)src.pair_links.size(),
-                 dst.pair_links.empty() ? "DISABLED" : "USABLE",
-                 !usable ? "; reason " : "",
-                 !usable ? (fail.kind ? fail.kind : "unknown") : "");
 }
 }  // namespace
 
@@ -7041,11 +7015,6 @@ void HighsMipSolverData::validateRowCarriedSdTemplate() {
     }
   }
   if (!ok) dst = HighsLp::HighsSdTemplate();
-  if (std::getenv("HBS_SEEDED_CUTS_LOG"))
-    std::fprintf(stderr,
-                 "[sd-remap] row-carried template %s under presolve "
-                 "(%d links)\n",
-                 ok ? "USABLE" : "DISABLED", (int)dst.links.size());
 }
 
 void HighsMipSolverData::remapSdTemplate() {

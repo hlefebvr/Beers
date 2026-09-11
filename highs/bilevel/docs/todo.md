@@ -292,7 +292,7 @@
   root and let HiGHS presolve/probing engage.
 
 - [x] **Strategy-value root cuts for the tied-at-0 tree-KNP family — SHIPPED**
-  (`incl/highs_bilevel/strategy_cuts.hpp`, `HBS_STRATCUTS`, default on).
+  (`highs/bilevel/core/strategy_cuts.hpp`, unconditional since 2026-09-11).
   Structure decoded from `tree-50_1-3-3_004`: forest "influence consensus"
   interdiction — edge rows `a_i − a_j − x_i ≤ 0` (both orientations per tree
   edge), cap rows `a_v + y_p ≤ 1`, unit gate budget `Σx ≤ Λ`; the follower

@@ -10635,17 +10635,11 @@ bool HPresolve::sdTemplateVetoesMerge(
   const bool c_sup = ic != sdTplCoef.end() || c_u;
   const bool d_sup = id != sdTplCoef.end() || d_u;
   if (!c_sup && !d_sup) return false;  // pair foreign to the template
-  const bool log = std::getenv("HBS_SEEDED_CUTS_LOG") != nullptr;
   // CHAIN rule: the pairwise rewrite captures the merged variable's own
   // recovery at merge time; a SECOND merge on the surviving slot poisons
   // that capture (dup-chained-merge), and no pairwise identity rescues a
   // chain -- veto.
   if (sdTplMergedSurvivor.count(oc) || sdTplMergedSurvivor.count(od)) {
-    if (log)
-      std::fprintf(stderr,
-                   "[sd-veto] duplicate-col merge origcols %d ~ %d vetoed: "
-                   "chain on template support\n",
-                   (int)oc, (int)od);
     return true;
   }
   // PRE-MERGE TRANSFORM rule (review finding C1): a member that a
@@ -10654,11 +10648,6 @@ bool HPresolve::sdTemplateVetoesMerge(
   // space while the substitution uses original-space coefficients.
   // Mirrors the map builder's z_ok invalidation exactly.
   if (sdTplTransformedCol.count(oc) || sdTplTransformedCol.count(od)) {
-    if (log)
-      std::fprintf(stderr,
-                   "[sd-veto] duplicate-col merge origcols %d ~ %d vetoed: "
-                   "member transformed before merge\n",
-                   (int)oc, (int)od);
     return true;
   }
   // FORM proportionality: every form containing either member must contain
@@ -10682,11 +10671,6 @@ bool HPresolve::sdTemplateVetoesMerge(
       const double ref =
           std::max({std::abs(b), std::abs(colScale * a), 1.0});
       if (std::abs(b - colScale * a) > 1e-9 * ref) {
-        if (log)
-          std::fprintf(stderr,
-                       "[sd-veto] duplicate-col merge origcols %d ~ %d "
-                       "vetoed: non-proportional in template form %d\n",
-                       (int)oc, (int)od, (int)f);
         return true;
       }
     }
@@ -10696,11 +10680,6 @@ bool HPresolve::sdTemplateVetoesMerge(
   // lambdas merge into one link only when the links' expr forms close the
   // item-3 algebra  C_od-link == colScale * C_oc-link.
   if (c_u != d_u) {
-    if (log)
-      std::fprintf(stderr,
-                   "[sd-veto] duplicate-col merge origcols %d ~ %d vetoed: "
-                   "multiplier merged with non-multiplier\n",
-                   (int)oc, (int)od);
     return true;
   }
   if (c_u && d_u) {
@@ -10737,11 +10716,6 @@ bool HPresolve::sdTemplateVetoesMerge(
         }
       }
     if (!prop) {
-      if (log)
-        std::fprintf(stderr,
-                     "[sd-veto] duplicate-col merge origcols %d ~ %d "
-                     "vetoed: link exprs do not close the merge algebra\n",
-                     (int)oc, (int)od);
       return true;
     }
   }

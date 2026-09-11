@@ -290,7 +290,7 @@ the unbounded part needs machinery beyond level-1 boxes.
 
 The "every generic level-1 convexification = 0" claim above is about
 *generic* machinery. A **family-structural** cut family finally bites: the
-strategy-value cuts (`HBS_STRATCUTS`, `incl/highs_bilevel/strategy_cuts.hpp`)
+strategy-value cuts (`highs/bilevel/core/strategy_cuts.hpp`, unconditional)
 — LL-optimality value-function minorants `Σ w_v a_v ≥ Σ_i W(R_i)(1−y(R_i))`
 over gate-budgeted shield regions, separated by exact tree DP — lift the
 root bound from 0 to **17.9 / 20 / 23.8 (tree-50), 34–56 (tree-80)** in

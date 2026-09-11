@@ -284,13 +284,15 @@ namespace highs::bilevel
 
         // Strategy-value root cuts: strict structural detection (consensus
         // interdiction), then a Kelley closure of value-function minorants
-        // -- valid at every bilevel-feasible point.  No-op on non-matching
-        // instances; HBS_STRATCUTS=0 disables.
-        {
-          if (::highs::bilevel::util::hbs_env_on("HBS_STRATCUTS", true))
-            problem_.add_strategy_value_root_cuts(options.time_limit(),
-                                                  options.threads());
-        }
+        // -- valid at every bilevel-feasible point.  Unconditional: the
+        // detection is strict and O(nnz), a verified no-op on every
+        // non-matching family (interdiction/general/T).  Where it DOES
+        // match it is the only technique that moves the tree-* root bound
+        // off 0 (0 -> 17.9-19.8; CGLP closure, level-1 RLT, SD/McCormick
+        // and Slater all measured exactly 0), so there is nothing an
+        // off-switch buys.
+        problem_.add_strategy_value_root_cuts(options.time_limit(),
+                                              options.threads());
         // Kelley closure with real LP solves, capped at
         // min(30, max(5, 0.1*TL)) seconds -- the largest single uncounted
         // block before this timing existed.
