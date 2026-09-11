@@ -354,8 +354,9 @@ Before `870a4ec0a` this never returned; it now solves in 0.4s of B&B (1570
 nodes, objective -201.513513514, matching the 1534-node shipped configuration).
 BOTH env vars are required -- `HBS_PRODUCT_PROP=1`
 REGISTERS the links (1534 nodes without it vs 1428 with); a run with only
-`HIGHS_PRODUCT_PROP=1` registers nothing and tests nothing. Add
-`HBS_HIGHS_OPTS="simplex_scale_strategy=0"` to watch it finish. At the shipped
+`HIGHS_PRODUCT_PROP=1` registers nothing and tests nothing. To watch it
+finish you needed `HBS_HIGHS_OPTS="simplex_scale_strategy=0"`; that knob was
+deleted 2026-09-11, so this now needs a source edit or an added option. At the shipped
 `HIGHS_PRODUCT_CUT_DYN=1e5` the provoking facet is rejected and this
 configuration is clean -- that is a mitigation, NOT a fix.
 

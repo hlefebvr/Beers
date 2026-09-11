@@ -279,7 +279,9 @@ below yields **exactly 0**:
 Positive controls: the CGLP separator's cuts are re-verified violated at
 their spawning points; the RLT builder provably closes a synthetic LPCC
 (−2 → −1). Tooling: `scripts/cglp_root_prototype.py`,
-`scripts/rlt_root_probe.py`, on `HBS_WRITE_MODEL`/`HBS_WRITE_PAIRS` dumps.
+`scripts/rlt_root_probe.py`, on `HBS_WRITE_MODEL`/`HBS_WRITE_PAIRS` dumps
+(`HBS_WRITE_PAIRS` deleted 2026-09-11 -- reviving this tooling means restoring
+the pair dump).
 
 Honest scope limits (state in the note): 98 of 332 pair multipliers have no
 finite Slater bound and are excluded from RLT products; 34.6k row-products

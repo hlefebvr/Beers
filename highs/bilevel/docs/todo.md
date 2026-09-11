@@ -81,7 +81,8 @@
   LP presolve sees, so the relaxation is convex while the real problem is
   disjunctive. **Dual** (optimality/objective-based) reductions assume the
   convex-LP optimum is the true optimum and are unsound — the same class CPLEX
-  restricts under SOS constraints. Symptoms (presolve on vs `HBS_PRESOLVE=off` /
+  restricts under SOS constraints. Symptoms (presolve on vs presolve off -- via the
+  `HBS_PRESOLVE` knob, deleted 2026-09-11 /
   CPLEX): wrong `Optimal` objectives that violate complementarity, and spurious
   `Infeasible` (e.g. T1-6-2 → −134.688889).
 

@@ -155,7 +155,7 @@ void HighsMipSolver::reportRunBanner() {
   std::cout << "[config] probe-bg="
             << ev("HIGHS_COMPL_PROBE_BACKGROUND", "auto")
             << " padm-portfolio=" << ev("HBS_PADM_PORTFOLIO", "auto")
-            << " presolve=" << ev("HBS_PRESOLVE", "on") << "\n";
+            << "\n";
 }
 
 namespace {

@@ -295,20 +295,20 @@ are the only ablation the presolve work has.
 | knob | class | read site (file:line) | default | what it does | doc? | conf |
 |---|---|---|---|---|---|---|
 | `HBS_C1D_ABSORB_STATS` | live-diagnostic | `highs/bilevel/core/kkt_reformulation.hpp:215` | unset (off) | Presence-test running `report_c1d_absorption()`, a print-only audit of C1.d pins sitting on representative-only λ ubs | yes | high |
-| `HBS_COMPL_BREAKDOWN` | live-diagnostic | `highs/bilevel/core/kkt_reformulation.hpp:1093` | off | Prints the registered complementarity-pair breakdown (row / var-lb / var-ub) | yes | high |
+| `HBS_COMPL_BREAKDOWN` | **DELETED 2026-09-11** | `highs/bilevel/core/kkt_reformulation.hpp:1093` | off | Prints the registered complementarity-pair breakdown (row / var-lb / var-ub) | yes | high |
 | `HBS_COUPLING_DIAG` | live-diagnostic | `highs/bilevel/core/kkt_reformulation.hpp:1407` | off | Prints the greedy coupling-gate numbers (`ul_rows`, rows with LL vars, `coupling_frac`) | no | high |
 | `HBS_FJ` | live-diagnostic | `highs/bilevel/core/kkt_reformulation.hpp:1444` | 0 (off) | Enables the pair-aware Feasibility Jump heuristic (root FJ at `-j>=2`, node bursts); measured dry/negative, kept opt-in | yes | high |
 | `HBS_FJ_NODE` | live-diagnostic | `highs/bilevel/core/kkt_reformulation.hpp:1474` | 1, but `&& fj_enabled_` | Node-level FJ burst; can only take effect when `HBS_FJ=1`, so inert on the default path | yes | high |
 | `HBS_GREEDY` | live-default | `highs/bilevel/core/kkt_reformulation.hpp:1367` | 1 (on) | `=0` disables the greedy follower-completion heuristic, which IS on by default | no | high |
 | `HBS_GREEDY_COUPLING_MAX` | live-default | `highs/bilevel/core/kkt_reformulation.hpp:1414` | 0.10 | Max fraction of UL rows containing LL vars before greedy is disabled; feeds the live gate | no | high |
 | `HBS_GREEDY_FIRST` | live-default | `highs/bilevel/core/kkt_reformulation.hpp:1364` | `threads==1` (on at `-j 1`) | Runs greedy before PADM on the serial path (and force-enables greedy); `=0` opts out | no | high |
-| `HBS_HIGHS_OPTS` | live-diagnostic | `highs/bilevel/core/kkt_reformulation.hpp:1150` | unset | Experiment hook: sets arbitrary HiGHS options from a `k=v,k=v` string before the MIP solve | yes | high |
+| `HBS_HIGHS_OPTS` | **DELETED 2026-09-11** | `highs/bilevel/core/kkt_reformulation.hpp:1150` | unset | Experiment hook: sets arbitrary HiGHS options from a `k=v,k=v` string before the MIP solve | yes | high |
 | `HBS_LAMBDA_DERIVED` | live-default | `highs/bilevel/core/kkt_reformulation.hpp:285` | 1 (on) | `=0` suppresses `derive_and_apply_lambda_bounds` (closed-form λ ubs), except where the SD-exact gates make it mandatory | no | high |
-| `HBS_LOAD_SOL` | live-diagnostic | `highs/bilevel/core/kkt_reformulation.hpp:1172` | unset | Loads a reference solution file as a MIP start | yes | high |
-| `HBS_MIP_TIMING` | live-diagnostic | `highs/bilevel/core/kkt_reformulation.hpp:1145` | unset | Sets HiGHS `highs_analysis_level` to `128 \| atoi(v)` to turn on analysis clocks | yes | high |
+| `HBS_LOAD_SOL` | **DELETED 2026-09-11** | `highs/bilevel/core/kkt_reformulation.hpp:1172` | unset | Loads a reference solution file as a MIP start | yes | high |
+| `HBS_MIP_TIMING` | **DELETED 2026-09-11** | `highs/bilevel/core/kkt_reformulation.hpp:1145` | unset | Sets HiGHS `highs_analysis_level` to `128 \| atoi(v)` to turn on analysis clocks | yes | high |
 | `HBS_NODE_HEUR_DRY_MAX` | live-default | `highs/bilevel/core/kkt_reformulation.hpp:2898` | 8 | Consecutive dry Dive callbacks after which ALL node heuristics latch off (consumed `kkt_heuristics.hpp:885`) | no | high |
 | `HBS_NODE_HEUR_POOL_FRAC` | live-default | `highs/bilevel/core/kkt_reformulation.hpp:2905` | 0.02 | Combined node-heuristic wall budget as a fraction of the B&B limit (consumed `kkt_reformulation.hpp:2946`) | no | high |
-| `HBS_PRESOLVE` | live-diagnostic | `highs/bilevel/core/kkt_reformulation.hpp:1135` (+1) | unset (HiGHS default) | Forwards its string to the HiGHS `presolve` option; `HighsMipSolver.cpp:158` only echoes it in the `[config]` banner | yes | high |
+| `HBS_PRESOLVE` | **DELETED 2026-09-11** | `highs/bilevel/core/kkt_reformulation.hpp:1135` (+1) | unset (HiGHS default) | Forwards its string to the HiGHS `presolve` option; `HighsMipSolver.cpp:158` only echoes it in the `[config]` banner | yes | high |
 | `HBS_ROUND` | live-default | `highs/bilevel/core/kkt_reformulation.hpp:1431` | 1 (on) | `=0` disables the LP-point rounding heuristic entirely (and with it FJ, which is gated on it) | no | high |
 | `HBS_ROUND_NODES` | live-diagnostic | `highs/bilevel/core/kkt_reformulation.hpp:1436` | 0 (off) | Restores node-level re-fires of the rounding polisher; root rounding unaffected | yes | high |
 | `HBS_R_COMPL_OES` | live-default | `highs/bilevel/core/kkt_reformulation.hpp:1841` (+1) | 1 | `==1` makes `setup_sd_aggregate_root_template` attach the compl-substituted forms to every SD link; block is unconditional now | yes | high |
@@ -316,11 +316,11 @@ are the only ablation the presolve work has.
 | `HBS_SD_CAPBOUND_LAZY` | live-default | `highs/bilevel/core/kkt_reformulation.hpp:520` | 1 (on) | `=0` stops `publish_capbound_links` publishing the per-link data the lazy `HighsSdCapBoundCuts` separator consumes | yes | high |
 | `HBS_SD_EXACT` | live-default | `highs/bilevel/core/kkt_reformulation.hpp:2320` (+1) | 1 (on) | `=0` disables the exact SD row + leader binarization + complementarity drop on certified instances; `solver.hpp:424` is banner-only | yes | high |
 | `HBS_SLATER` | live-diagnostic | `highs/bilevel/core/solver.hpp:219` | unset (off) | Opt-in Slater aggregate dual bounds: `1` report, `apply` tightens dual col ubs, `row` also adds the certificate row | yes | high |
-| `HBS_SLATER_ALPHA` | live-diagnostic | `highs/bilevel/core/kkt_reformulation.hpp:1971` | unset (exact LP) | `=box` swaps the per-row `max C_i x` LP for interval arithmetic; reachable only under `HBS_SLATER` | yes | high |
-| `HBS_SLATER_EXISTS` | live-diagnostic | `highs/bilevel/core/kkt_reformulation.hpp:2210` | 0 (off) | Opt-in structural "exists"-bounds for interdiction duals; needs `HBS_SLATER=apply\|row` | yes | high |
-| `HBS_SLATER_RELAX` | live-diagnostic | `highs/bilevel/core/kkt_reformulation.hpp:2120` | 1+1e-4 | Headroom factor on each applied Slater bound, clamped to `>=1`; reachable only under `HBS_SLATER` | yes | high |
+| `HBS_SLATER_ALPHA_LP` | **RENAMED+INVERTED 2026-09-11** | `highs/bilevel/core/kkt_reformulation.hpp:1971` | unset (exact LP) | `=box` swaps the per-row `max C_i x` LP for interval arithmetic; reachable only under `HBS_SLATER` | yes | high |
+| `HBS_SLATER_EXISTS` | **DELETED 2026-09-11** | `highs/bilevel/core/kkt_reformulation.hpp:2210` | 0 (off) | Opt-in structural "exists"-bounds for interdiction duals; needs `HBS_SLATER=apply\|row` | yes | high |
+| `HBS_SLATER_RELAX` | **DELETED 2026-09-11** | `highs/bilevel/core/kkt_reformulation.hpp:2120` | 1+1e-4 | Headroom factor on each applied Slater bound, clamped to `>=1`; reachable only under `HBS_SLATER` | yes | high |
 | `HBS_WRITE_MODEL` | live-diagnostic | `highs/bilevel/core/kkt_reformulation.hpp:1186` | unset | Writes the KKT model to the given path before solving | yes | high |
-| `HBS_WRITE_PAIRS` | live-diagnostic | `highs/bilevel/core/kkt_reformulation.hpp:1195` | unset | Dumps the registered complementarity pairs in the written model's index space | yes | high |
+| `HBS_WRITE_PAIRS` | **DELETED 2026-09-11** | `highs/bilevel/core/kkt_reformulation.hpp:1195` | unset | Dumps the registered complementarity pairs in the written model's index space | yes | high |
 | `HBS_WRITE_SOL` | live-diagnostic | `highs/bilevel/core/kkt_reformulation.hpp:1234` | unset | Dumps the full KKT-space solution at 17 digits after the solve | yes | high |
 | `HIGHS_USERSOL_MIN_DEPTH` | live-diagnostic | `highs/mip/HighsMipSolverData.cpp:2823` (+1) | 0 (never `setenv`'d by default) | Depth gate for node LP publication; only set when `HBS_PADM_NODE_DEPTH`>0 | yes | med |
 | `HIGHS_USERSOL_NODE_FREQ` | live-default | `highs/mip/HighsMipSolverData.cpp:2821` (+1) | `setenv`'d to 50 by the wrapper | Internal transport: set on the default path (padm `improve`), read into `usersol_node_freq_` to drive node LP publication | yes | high |

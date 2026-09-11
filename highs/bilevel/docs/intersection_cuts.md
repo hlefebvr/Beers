@@ -432,12 +432,17 @@ Program status (2026-07-03): the certificate row is implemented
 (`HBS_SLATER=row`, neutral-to-better everywhere, bmilplib_110 −38% nodes);
 structure-specific "exists" bounds for interdiction duals are implemented
 but **opt-in** (`HBS_SLATER_EXISTS=1`: valid and close coverage to 80/80,
-but slow the plain B&B 3–6× — their consumer is the VI machinery);
+but slow the plain B&B 3–6× — their consumer is the VI machinery)
+— *superseded 2026-09-11: the knob is deleted and the path hardwired off,
+since the VI machinery (`-R`) is gone; see `lambda_bound_tightening.md`*;
 propagation bit 2 is sound with scale-aware margins (pairwise masks 3/5/6
 all valid; default stays 5; mask 7 remains unrecommended). Applied bounds
 carry 1e-4 relative headroom: exactly-tight caps sit on stationarity-forced
 values and trigger a latent fixed-positive-pair-member B&B bug (filed;
-repro: gen-20-5 `HBS_SLATER=apply HBS_SLATER_RELAX=1.0`).
+repro: gen-20-5 `HBS_SLATER=apply HBS_SLATER_RELAX=1.0` — the knob is deleted
+as of 2026-09-11 and the 1e-4 headroom hardwired, so reproducing the bug now
+needs a source edit; that headroom is a soundness margin, not a tuning
+parameter).
 
 Still open:
 - making `HBS_SLATER=apply` a CLI option once it has broader benchmarking;

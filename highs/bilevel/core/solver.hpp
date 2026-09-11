@@ -219,9 +219,15 @@ namespace highs::bilevel
         if (const char* sl = std::getenv("HBS_SLATER"))
           {
             const std::string s(sl);
+            // 10% of the solve budget, capped at 30s, as the per-LP wall
+            // limit -- the pipeline previously had no deadline at all and
+            // could SIGKILL setup before the B&B started.
+            const Real slater_cap =
+              std::min(Real(30.0), Real(0.1) * options.time_limit());
             problem_.compute_slater_dual_bounds(s == "apply" || s == "row",
                                                  s == "row",
-                                                 options.threads());
+                                                 options.threads(),
+                                                 slater_cap);
           }
       }
 

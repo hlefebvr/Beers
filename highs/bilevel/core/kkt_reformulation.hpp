@@ -1089,21 +1089,6 @@ namespace highs::bilevel
           if (::highs::bilevel::util::hgs_ub(model_, p.second) > eps_fixed)
             ::highs::bilevel::util::hgs_add_compl_row_pair(model_, p.first, p.second);
 
-        // Diagnostic breakdown, gated behind an env var.
-        if (::highs::bilevel::util::hbs_env_on("HBS_COMPL_BREAKDOWN", false))
-          {
-            Count n_lb = 0, n_ub = 0;
-            for (Count k = 0; k < (Count)compl_pairs_.size(); ++k)
-              {
-                if (compl_kind_[k] == ComplKind::VAR_UB) ++n_ub;
-                else ++n_lb;
-              }
-            std::cout << "\n[compl-breakdown] total pairs: "
-                      << (compl_pairs_.size() + compl_row_pairs_.size()) << "\n"
-                      << "  constraint (row-based): " << compl_row_pairs_.size() << "\n"
-                      << "  var lower-bnd: " << n_lb << "\n"
-                      << "  var upper-bnd: " << n_ub << "\n\n";
-          }
       }
 
       // Run HiGHS native MIP B&B (complementarity branching inside HiGHS).
@@ -1121,9 +1106,12 @@ namespace highs::bilevel
         //    HIGHS_COMPL_PROBE_BACKGROUND=0) -- runs the complementarity probe
         //    concurrently with the tree instead of the serial root probe
         //    blocking the root ~5s,
-        //  - parallel MIP tree search: -j N + HBS_HIGHS_OPTS="parallel=on"
-        //    (measured negative on <=4 cores: node inflation, net slower).
-        // The tree search is NOT auto-enabled by -j because it currently hurts.
+        // Parallel MIP TREE search is deliberately unreachable: it is not
+        // auto-enabled by -j, it measured negative on <=4 cores (node
+        // inflation, net slower), and the env hook that could opt into it
+        // (HBS_HIGHS_OPTS="parallel=on") was deleted 2026-09-11.  Setting
+        // the HiGHS `parallel` option from library code is still possible;
+        // nothing in this binary does it.
         ::highs::bilevel::util::hgs_set_int_option(model_, "mip_complementarity_branching_rule",
                              branching_rule);
         ::highs::bilevel::util::hgs_set_bool_option(model_, "mip_complementarity_root_cuts",
@@ -1132,99 +1120,18 @@ namespace highs::bilevel
                               complementarity_node_cuts);
         ::highs::bilevel::util::hgs_set_bool_option(model_, "mip_complementarity_cuts",
                               complementarity_cuts);
-        if (const char* p = std::getenv("HBS_PRESOLVE"))
-          ::highs::bilevel::util::hgs_set_string_option(model_, "presolve", std::string(p));
         // NOTE: nothing forces presolve or restarts off. Every published
         // piece of side-data (sd_capbound,
         // bilevel_.sd_template) is remapped through the postsolve map each
         // presolve round; consumers refuse on a published_num_col mismatch.
         // CONTRACT: any NEW publisher must arrive with its own remap and
         // stamp -- see highs/bilevel/docs/presolve_raw_index_contract.md.
-        // Diagnostic: enable HiGHS analysis clocks (bitmask, see
-        // HighsAnalysisLevel; 128 = MIP time, 8 = solver time, 32 = NLA time).
-        if (const char* a = std::getenv("HBS_MIP_TIMING"))
-          ::highs::bilevel::util::hgs_set_int_option(model_, "highs_analysis_level",
-                               128 | std::atoi(a));
-        // Experiment hook: HBS_HIGHS_OPTS="opt=value,opt=value" sets
-        // arbitrary HiGHS options (values parsed per option type).
-        if (const char* o = std::getenv("HBS_HIGHS_OPTS"))
-          {
-            std::string s(o);
-            for (std::size_t pos = 0; pos < s.size();)
-              {
-                std::size_t comma = s.find(',', pos);
-                if (comma == std::string::npos) comma = s.size();
-                std::string kv = s.substr(pos, comma - pos);
-                std::size_t eq = kv.find('=');
-                if (eq != std::string::npos)
-                  ::highs::bilevel::util::hgs_set_string_option(model_, kv.substr(0, eq),
-                                          kv.substr(eq + 1));
-                pos = comma + 1;
-              }
-            // Nothing is re-asserted after this hook: every publisher is
-            // remapped (see presolve_raw_index_contract.md), so the
-            // experiment hook is free to set whatever it likes.
-          }
-        // Diagnostic oracle: load a reference solution (first NumVars values of
-        // a correct solve) as a MIP start.  If HiGHS accepts it, the optimum is
-        // feasible and only unreachable by branching; if rejected, a check
-        // discards it.
-        if (const char* fp = std::getenv("HBS_LOAD_SOL"))
-          {
-            std::ifstream in(fp);
-            RealVector vals;
-            Real v;
-            while (in >> v) vals.push_back(v);
-            Dimension n = ::highs::bilevel::util::hgs_num_vars(model_);
-            if ((Dimension)vals.size() >= n)
-              {
-                vals.resize(n);
-                mip_start_ = vals;
-                std::cout << "[load-sol] MIP start with " << n << " values\n";
-              }
-          }
         if (const char* wp = std::getenv("HBS_WRITE_MODEL"))
           {
             ::highs::bilevel::util::hgs_write(model_, wp);
             std::cout << "[write-model] KKT model written to " << wp << "\n";
           }
-        // Companion dump for offline cut prototyping: the registered
-        // complementarity pairs in the written model's index space, using
-        // the same fixed-side filter as the registration above.
-        // Lines: "C <col_s> <col_lambda>" and "R <row> <col_lambda>".
-        if (const char* pp = std::getenv("HBS_WRITE_PAIRS"))
-          {
-            std::ofstream out(pp);
-            const Real eps_fixed = 1e-8;
-            // "C <col_s> <col_l>" keeps the historic zero-side meaning; a
-            // bound-aware pair emits "CL <y> <col_l> <lb>" / "CU <y> <col_l>
-            // <ub>" instead, so offline consumers can reconstruct the
-            // residual (the first column of a plain C line is NOT one for
-            // these pairs).  The skip guard mirrors the registration guard.
-            for (Count k = 0; k < (Count)compl_pairs_.size(); ++k)
-              {
-                const auto& p = compl_pairs_[k];
-                if (::highs::bilevel::util::hgs_ub(model_, p.second) <=
-                    eps_fixed)
-                  continue;
-                const bool up = compl_at_upper_[k] != 0;
-                const Real bv = compl_bound_val_[k];
-                const Real resid_range =
-                    up ? bv - ::highs::bilevel::util::hgs_lb(model_, p.first)
-                       : ::highs::bilevel::util::hgs_ub(model_, p.first) - bv;
-                if (resid_range <= eps_fixed) continue;
-                if (!up && bv == Real(0))
-                  out << "C " << p.first << " " << p.second << "\n";
-                else
-                  out << (up ? "CU " : "CL ") << p.first << " " << p.second
-                      << " " << bv << "\n";
-              }
-            for (const auto& p : compl_row_pairs_)
-              if (::highs::bilevel::util::hgs_ub(model_, p.second) > eps_fixed)
-                out << "R " << p.first << " " << p.second << "\n";
-            std::cout << "[write-pairs] pairs written to " << pp << "\n";
-          }
-        ::highs::bilevel::util::hgs_optimize(model_, mip_start_);
+        ::highs::bilevel::util::hgs_optimize(model_);
         // Append the heuristics fire-count section to the solving report just
         // emitted by the HiGHS solve above.
         print_heuristics_summary();
@@ -2405,8 +2312,10 @@ namespace highs::bilevel
       // when apply is true, tightens the dual column upper bounds.
       // ---------------------------------------------------------------------
       Real
-      compute_slater_dual_bounds(bool apply, bool add_row, Count threads)
+      compute_slater_dual_bounds(bool apply, bool add_row, Count threads,
+                                Real time_budget)
       {
+        slater_budget_ = time_budget;
         const auto slater_t0 = std::chrono::steady_clock::now();
         Count slater_lps = 0;
         const Real inf = ::highs::bilevel::util::hgs_infinity();
@@ -2456,15 +2365,22 @@ namespace highs::bilevel
           return inf;  // unbounded or numerical trouble: no certificate
         };
 
-        // alpha_i = max C_i x: exact LP over the HPR per row (default).
-        // HBS_SLATER_ALPHA=box switches to interval arithmetic over the x
-        // box -- O(nnz) but far looser (it lost ALL coverage on
-        // miblp/bmilplib, whose x boxes are wide); the box value is always
-        // used as a fallback attempt before the LP.
-        const bool alpha_lp_exact = [] {
-          const char* p = std::getenv("HBS_SLATER_ALPHA");
-          return !(p && std::string(p) == "box");
-        }();
+        // alpha_i = max C_i x.  BOX BY DEFAULT since 2026-09-11: interval
+        // arithmetic over the x box, O(nnz) and no LP.  HBS_SLATER_ALPHA_LP=1
+        // opts into the exact LP over the HPR instead -- one solve per LL row.
+        //
+        // The default was the LP.  It was flipped because the LP pipeline had
+        // no deadline and was the dominant cost: slater-apply-300 lost 29
+        // instances to setup SIGKILLs.  The box is looser -- it lost ALL
+        // coverage on miblp/bmilplib, whose x boxes are wide -- so the exact
+        // LP stays available for anyone who wants the tighter bound.
+        //
+        // Note the fallback direction: the LP is the FALLBACK, not the box.
+        // `a` starts at inf, the box branch fills it, and the LP runs only if
+        // the box came back infinite (an unbounded column in this row).  The
+        // comment that used to sit here claimed the reverse.
+        const bool alpha_lp_exact =
+          ::highs::bilevel::util::hbs_env_on("HBS_SLATER_ALPHA_LP", false);
         RealVector alpha(data_.ll_num_primal_constraints, Real(0.0));
         for (Index pos = 0; pos < data_.ll_num_primal_constraints; ++pos)
           {
@@ -2610,14 +2526,13 @@ namespace highs::bilevel
             // value the stationarity rows force, which propagation then
             // pins with bad consequences.  (incident: docs/misc.md)
             {
-              double relax = 1.0 + 1e-4;
-              if (const char* rl = std::getenv("HBS_SLATER_RELAX"))
-                relax = std::atof(rl);
-              // A factor < 1 would TIGHTEN the bound below the certified
-              // value (unsound); clamp to >= 1 so a typo or parse failure
-              // (atof -> 0) cannot cut off the optimum.
-              relax = std::max(relax, 1.0);
-              bound_i *= relax;
+              // Outward safety margin, NOT a tuning parameter: an exactly
+              // tight cap can sit at a value the stationarity rows force,
+              // which propagation then pins with bad consequences.  A factor
+              // < 1 would tighten below the certified value and be unsound,
+              // so this is fixed rather than settable -- HBS_SLATER_RELAX was
+              // deleted 2026-09-11.
+              bound_i *= Real(1.0 + 1e-4);
             }
             if (apply)
               {
@@ -2686,7 +2601,7 @@ namespace highs::bilevel
           }
 
         // Structure-specific "exists" bounds for interdiction-type duals
-        // (OPT-IN, HBS_SLATER_EXISTS=1).  For a single-y-variable LL row
+        // (disabled -- see below).  For a single-y-variable LL row
         // c'x + d y_j <= b, d > 0, whose dual lambda_r pairs against y_j's
         // lower-bound dual mu_lb_j, an optimal dual with
         // min(lambda_r, mu_lb_j) = 0 exists for EVERY x (the shift
@@ -2696,12 +2611,14 @@ namespace highs::bilevel
         // whose interval max needs finite ubs only for NEGATIVE-coefficient
         // duals.  Sound model restriction (unlike the heuristic -I lever).
         // Skips y_j touched by equality rows (free duals); exists-bounds
-        // never feed each other (no circularity).  Kept opt-in: valid but
-        // slows the plain complementarity B&B; intended consumer is -R.
+        // never feed each other (no circularity).  DISABLED since
+        // 2026-09-11: valid but slows the plain complementarity B&B, and its
+        // intended consumer was -R, which no longer exists.
+        // HBS_SLATER_EXISTS went with it.  The derivation is kept because it
+        // is the expensive part and a future consumer would want it.
         // (measurements: docs/lambda_bound_tightening.md)
         Count exists_tightened = 0;
-        const bool exists_enabled =
-          ::highs::bilevel::util::hbs_env_on("HBS_SLATER_EXISTS", false);
+        const bool exists_enabled = false;
         if (apply && exists_enabled)
           {
             // var -> (row pos, coeff) incidence of D, and per-var dl
@@ -2939,6 +2856,13 @@ namespace highs::bilevel
       build_slater_hpr_lp(Highs& hpr, Count threads)
       {
         ::highs::bilevel::util::hgs_init(hpr);
+        // Deadline.  The Slater pipeline had NONE, and that -- not its
+        // bound quality -- is what made it dangerous: slater-apply-300
+        // lost 29 of 434 instances to setup SIGKILLs because these
+        // solves can run unbounded before the B&B ever starts.
+        if (slater_budget_ > Real(0))
+          ::highs::bilevel::util::hgs_param(
+            hpr, util::SolverRealParam::TIME_LIMIT, slater_budget_, false);
         // match the configured thread count: HiGHS has one global scheduler
         // and a mismatching aux solve breaks later solves (see configure())
         ::highs::bilevel::util::hgs_param(hpr, util::SolverIntParam::NUM_THREADS, IntValue(threads), false);
@@ -2968,6 +2892,13 @@ namespace highs::bilevel
       {
         const Real inf = ::highs::bilevel::util::hgs_infinity();
         ::highs::bilevel::util::hgs_init(cc);
+        // Deadline.  The Slater pipeline had NONE, and that -- not its
+        // bound quality -- is what made it dangerous: slater-apply-300
+        // lost 29 of 434 instances to setup SIGKILLs because these
+        // solves can run unbounded before the B&B ever starts.
+        if (slater_budget_ > Real(0))
+          ::highs::bilevel::util::hgs_param(
+            cc, util::SolverRealParam::TIME_LIMIT, slater_budget_, false);
         ::highs::bilevel::util::hgs_param(cc, util::SolverIntParam::NUM_THREADS, IntValue(threads), false);
         ::highs::bilevel::util::hgs_param(cc, util::SolverIntParam::OUTPUT_FLAG, IntValue(0), false);
         // one rhs flip per solve: let simplex warm-start from the previous
@@ -3009,6 +2940,13 @@ namespace highs::bilevel
       {
         const Real inf = ::highs::bilevel::util::hgs_infinity();
         ::highs::bilevel::util::hgs_init(screen);
+        // Deadline.  The Slater pipeline had NONE, and that -- not its
+        // bound quality -- is what made it dangerous: slater-apply-300
+        // lost 29 of 434 instances to setup SIGKILLs because these
+        // solves can run unbounded before the B&B ever starts.
+        if (slater_budget_ > Real(0))
+          ::highs::bilevel::util::hgs_param(
+            screen, util::SolverRealParam::TIME_LIMIT, slater_budget_, false);
         ::highs::bilevel::util::hgs_param(screen, util::SolverIntParam::NUM_THREADS, IntValue(threads),
                      false);
         ::highs::bilevel::util::hgs_param(screen, util::SolverIntParam::OUTPUT_FLAG, IntValue(0),
@@ -3711,9 +3649,9 @@ namespace highs::bilevel
 
       RelaxationMode relaxation_mode_;
 
-      // Optional MIP warm-start vector (HBS_LOAD_SOL); applied at run_mip's
-      // optimize (formerly wrapper Start()/optimize()).
-      RealVector mip_start_;
+      // Wall cap handed to each Slater aux LP (hpr / cc / screen).
+      // <= 0 means no cap, which is what it was before 2026-09-11.
+      Real slater_budget_ = Real(0);
 
     }; // class KktReformulation
   } // namespace core

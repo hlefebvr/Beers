@@ -450,7 +450,8 @@ Ordered for compounding value and risk control:
    and columns of `D`; fix the variable and skip its pairs in `add_complementarity_slacks()`
    (`mps_aux_problem.hpp:125`). **Use the `≤`-convention signs in §4.1, not the paper's.** Guard
    `|dl_j| ≤ ε` (defer to E5). *First concrete PR.*
-2. **`Δk` instrumentation (E6).** Extend the `HBS_COMPL_BREAKDOWN` reporting
+2. **`Δk` instrumentation (E6).** Extend the complementarity-pair breakdown reporting
+   (its `HBS_COMPL_BREAKDOWN` print gate was deleted 2026-09-11; re-add one)
    (`mps_aux_problem.hpp:255`) to log pairs removed per technique; surface in the compare scripts.
    Do this second so every later change is measured.
 3. **Bound moving (4.2) + leader/follower OBBT (4.3).** OBBT over `Ω`; move implied follower bounds to
