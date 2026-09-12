@@ -2614,8 +2614,25 @@ void HighsMipSolverData::runMipPresolve(
     // away ~half the SD base-form columns, so that representation cannot
     // survive (measured); its path runs presolve off and reads
     // orig_model_'s template directly.
-    if (mipsolver.orig_model_->bilevel_.sd_template.base_row >= 0 ||
-        !mipsolver.orig_model_->bilevel_.sd_template.links.empty())
+    // LIVENESS, NOT LINK COUNT.  This gate used to read
+    //   base_row >= 0 || !links.empty()
+    // which silently skipped the remap for a template that is live but has
+    // ZERO links -- and a 0-link template is legitimate, not degenerate:
+    // setup_sd_aggregate_root_template emits one link per lower-level row
+    // that contains a leader variable, so a model whose lower level has no
+    // coupling row installs a template with a full base form and no links at
+    // all.  Skipping the remap leaves presolvedModel's template holding
+    // ORIGINAL KKT column indices, which the root delivery then applies to
+    // the PRESOLVED model: either rejected outright, or -- when presolve
+    // removed few enough columns that the stale indices stay in range --
+    // silently attached to the wrong columns.
+    // So key it on the template being PRESENT: a base form is the thing the
+    // consumers actually read, and `aggregate_root` marks the -R carrier
+    // even before anything else is filled in.
+    const HighsLp::HighsSdTemplate& orig_sd_template =
+        mipsolver.orig_model_->bilevel_.sd_template;
+    if (orig_sd_template.base_row >= 0 || !orig_sd_template.links.empty() ||
+        !orig_sd_template.base_index.empty() || orig_sd_template.aggregate_root)
       remapSdTemplate();
     // Same treatment for the capacity-bound links, so HighsSdCapBoundCuts
     // runs with presolve and restarts ON. This single hook covers the root
@@ -6200,9 +6217,18 @@ void SdTemplateRemapper::mapPairChannel() {
 // appends the base row and nothing else arms (separator and gate both
 // key on links).  Measured population: most of the 21 formerly
 // DISABLED instances (neos-1109824 809/809 zero, sorrell3 126k/126k).
+// ... and the same case one more time: `src.links.empty()` means the template
+// was BUILT with no bilinear terms (no lower-level row mentions a leader
+// variable), so lin_sd is the purely linear base row from the outset --
+// exactly the same delivered object as the all-links-vanished case above,
+// reached without presolve having to remove anything.  Without that arm the
+// mapped base form is computed and then dropped on the floor, and the root
+// delivery sees an EMPTY presolved template.
 void SdTemplateRemapper::publish(HighsLp::HighsSdTemplate& dst) {
   if (usable &&
-      (links_kept > 0 || (src.aggregate_root && links_zero + links_folded > 0))) {
+      (links_kept > 0 ||
+       (src.aggregate_root &&
+        (links_zero + links_folded > 0 || src.links.empty())))) {
     out.base_index.clear();
     out.base_value.clear();
     for (const auto& t : base_acc) {
@@ -6328,7 +6354,16 @@ void HighsMipSolverData::remapSdTemplate() {
   // trading a missing-scalar bug for a stale-index bug, which is the far worse
   // of the two. Fresh-build plus explicit assignment of every scalar
   // (presolve_transform, base_const) is the right idiom for this one.
-  if (src.base_row < 0 && src.presolve_transform && !src.links.empty()) {
+  // Same liveness rule as the call-site gate in runMipPresolve: a template
+  // with a base form but no links still has to be pushed through the affine
+  // map, because its base_index is exactly what the root delivery appends.
+  // Guarding on `!src.links.empty()` here sent a base-only template to the
+  // clear-everything fallback below -- sound (nothing is delivered) but it
+  // threw away a perfectly mappable row, and it left the ACTUAL hazard in
+  // place whenever the call-site gate had already let such a template
+  // through unmapped.
+  if (src.base_row < 0 && src.presolve_transform &&
+      (!src.links.empty() || !src.base_index.empty())) {
     dst = HighsLp::HighsSdTemplate();
     SdTemplateRemapper remap(src);
     if (!remap.buildAffineMap(postSolveStack)) {

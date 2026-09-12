@@ -285,6 +285,31 @@ if(BUILD_BILEVEL)
   )
 
   # ---------------------------------------------------------------------------
+  # Root SD aggregation: the PERMANENT-row delivery contract
+  # (TestSdRootAggDelivery.cpp).  synth_nolink's lower level has no row
+  # mentioning a leader variable, so setup_sd_aggregate_root_template
+  # installs a template with a full base form and ZERO links -- the
+  # degenerate-linear delivery branch of HighsSdRootAggregate, which no
+  # curated instance reaches.  That branch used to set its one-shot latch and
+  # log a successful append without checking addRow's return, while being fed
+  # an UNMAPPED (original-KKT-space) template, because remapSdTemplate was
+  # gated on the template having links.  The test asserts the claim matches
+  # the model: rows(append on) == rows(append off) + rows claimed.
+  add_executable(hbs-test-sd-rootagg-delivery TestSdRootAggDelivery.cpp)
+  target_compile_features(hbs-test-sd-rootagg-delivery PRIVATE cxx_std_17)
+  set_target_properties(hbs-test-sd-rootagg-delivery PROPERTIES UNITY_BUILD OFF)
+  add_test(
+    NAME hbs_unit_sd_rootagg_delivery
+    COMMAND hbs-test-sd-rootagg-delivery
+            "${HBS_INSTANCE_ROOT}/synthetic/synth_nolink"
+            "$<TARGET_FILE:highs-bilevel-bin>" "-1.0"
+  )
+  # End-to-end twin: the same instance through the ordinary reference-optimum
+  # driver.  Catches a wrong optimum / false Infeasible from a row delivered
+  # onto the wrong columns, which is the in-range variant of the same defect.
+  add_hbs_test(hbs_synth_nolink "synthetic/synth_nolink" 30)
+
+  # ---------------------------------------------------------------------------
   # Regression: SD-bounding flags pinned OFF => the pre-SD behavior stays
   # reproducible across the existing vendored instance subset (no new
   # instances needed). NOT the defaults (HBS_SD_EXACT defaults ON): this
