@@ -1953,6 +1953,13 @@ namespace highs::bilevel
         Count classic = 0, compl_only = 0;
         // Blocker anatomy: which single missing quantity would cover it.
         Count blk_lam_only = 0, blk_box_only = 0, blk_both = 0;
+        // Q3 census: links whose lambda is ALREADY PINNED to [0,0] by some
+        // reduction (dead row, FBBT commit, C1.d, C1.e, ...).  For those
+        // z_p = lambda_p*expr_p is identically 0, so every McCormick facet we
+        // emit for them is arithmetic over a settled product.  Split by
+        // whether C1.e's empty-D rule is the cause, so the PRE-EXISTING
+        // population can be read off with HBS_LL_EMPTY_D=0.
+        Count pinned_links = 0, pinned_emptyd = 0, pinned_other = 0;
         for (Index p = 0; p < n_ll; ++p)
           {
             if (p >= (Index) C_rows_for_primal_var_idxs_.size()) break;
@@ -1973,6 +1980,11 @@ namespace highs::bilevel
             if (Uh >= inf) ++lam_hi_inf;
             if (Ul <= -inf) ++lam_lo_inf;
 
+            if (Ul == Real(0.0) && Uh == Real(0.0))
+              {
+                ++pinned_links;
+                if (D_i.num_nonzeros() == 0) ++pinned_emptyd; else ++pinned_other;
+              }
             const bool is_exact = (D_i.num_nonzeros() == 0);
             const bool h1 = Eu < inf && Ul > -inf;
             const bool h2 = Uh < inf && El > -inf;
@@ -2106,6 +2118,10 @@ namespace highs::bilevel
                   << ", exact(D=0) " << (long long) exact
                   << ", uncovered " << (long long) uncovered
                   << ", free-dual " << (long long) free_dual << "\n";
+        std::cout << "[sd-gate-screen] lambda pinned to [0,0] on "
+                  << (long long) pinned_links << " of " << (long long) links
+                  << " links (empty-D " << (long long) pinned_emptyd
+                  << ", other cause " << (long long) pinned_other << ")\n";
         if (uncovered > Count(0))
           std::cout << "[sd-gate-screen] blockers by missing quantity: "
                     << "lambda-range-only " << (long long) blk_lam_only
