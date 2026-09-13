@@ -37,6 +37,7 @@ synth_dualfix                  0.0
 synth_objconst                 7.0
 synth_deadrow                  0.0
 synth_elastic                  4.0
+synth_emptyd                  -2.0
 
 # Zero-link SD-template carrier (root SD aggregation delivery contract; see
 # TestSdRootAggDelivery.cpp and the CMake comment).  Derivation by hand:
