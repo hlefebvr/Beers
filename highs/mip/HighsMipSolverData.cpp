@@ -5611,6 +5611,10 @@ struct SdTemplateRemapper {
   double base_cst = 0.0;
   std::map<HighsInt, double> base_acc;
   HighsInt links_kept = 0, links_zero = 0, links_folded = 0, links_merged = 0;
+  // Folded because the EXPR factor was constant (the mirror of
+  // links_folded, which counts a constant LAMBDA factor).  Counted
+  // separately so the report says WHICH factor collapsed.
+  HighsInt links_expr_folded = 0;
   bool usable = false;
 
   static const char* poisonKind(const AffinePrimalMap::Expr& e) {
@@ -6039,6 +6043,44 @@ void SdTemplateRemapper::mapRowChannel() {
       }
       continue;
     }
+    // MIRROR OF THE lambda-FIXED BRANCH ABOVE, for the OTHER factor.
+    //
+    // z_p = lambda_p * (C_p x).  The branch above folds the term when the
+    // LAMBDA factor recovers to a constant; this one folds it when the EXPR
+    // factor does.  An empty transformed index list is exactly that condition
+    // and not a proxy for it: transformForm pushes every column's affine
+    // recovery through, a presolve-FIXED column recovers to a constant and so
+    // lands in `cst` rather than in the index list.  (Equivalently, it is the
+    // only way deriveSdBlockAndCorners can see e_lo == e_hi, since
+    // formInterval derives a degenerate interval only when every column of
+    // the form is individually fixed.)
+    //
+    // With the expr equal to the constant `cst`, z_p = cst * lambda_p is
+    // LINEAR: it needs no McCormick estimator, no z column and no facet.
+    // Compose with lambda's own affine recovery  lambda_p = ue.constant +
+    // sum_k ue.lin[k].second * w_k  -- the exact mirror of what the branch
+    // above does with the expr's form and shift.
+    //
+    // WHY THIS IS NOT TERM-DROPPING (the rule the coverage gate enforces):
+    // the term is not discarded, it is MOVED into the base form, exactly and
+    // at every feasible point.  Only a term we cannot ESTIMATE may not be
+    // dropped; this one we can represent exactly.
+    //
+    // Leaving it un-folded was not unsound -- the resulting facets over a
+    // degenerate box are exact -- but it spent a z column and two redundant
+    // facets per link, and, because corners are assembled from the surviving
+    // link list, put the pair into every corner row as well.
+    if (out_lk.expr_index.empty()) {
+      if (cst == 0.0) {
+        // z_p is identically zero whatever lambda does.
+        ++links_zero;
+      } else {
+        base_cst += cst * ue.constant;
+        for (const auto& t : ue.lin) base_acc[t.first] += cst * t.second;
+        ++links_expr_folded;
+      }
+      continue;
+    }
     if (ue.lin.size() != 1) {
       // Multi-column affine lambda recovery: exactly representable via
       // the link's u-form vectors, but only the aggregate-root consumer
@@ -6228,7 +6270,8 @@ void SdTemplateRemapper::publish(HighsLp::HighsSdTemplate& dst) {
   if (usable &&
       (links_kept > 0 ||
        (src.aggregate_root &&
-        (links_zero + links_folded > 0 || src.links.empty())))) {
+        (links_zero + links_folded + links_expr_folded > 0 ||
+         src.links.empty())))) {
     out.base_index.clear();
     out.base_value.clear();
     for (const auto& t : base_acc) {
@@ -6255,13 +6298,26 @@ void SdTemplateRemapper::report(const HighsLogOptions& log_options,
                  fail.where ? fail.where : "unknown", (int)fail.link,
                  fail.kind ? fail.kind : "unknown", (int)fail.col);
   else if (src.aggregate_root && links_kept == 0 &&
-           links_zero + links_folded > 0)
+           links_zero + links_folded + links_expr_folded > 0)
     highsLogUser(log_options, HighsLogType::kInfo,
                  "[sd-root-agg] all %d link(s) vanished under presolve "
-                 "(%d zero, %d folded); lin_sd degenerates to a LINEAR "
-                 "row\n",
-                 (int)(links_zero + links_folded), (int)links_zero,
-                 (int)links_folded);
+                 "(%d zero, %d lambda-folded, %d expr-folded); lin_sd "
+                 "degenerates to a LINEAR row\n",
+                 (int)(links_zero + links_folded + links_expr_folded),
+                 (int)links_zero, (int)links_folded, (int)links_expr_folded);
+  // PARTIAL collapse was previously invisible: the line above fires only when
+  // EVERY link vanishes, and the full [sd-remap] breakdown sits behind
+  // HBS_SEEDED_CUTS_LOG on stderr.  That is why a whole class of foldable
+  // links went unnoticed.  Report it whenever anything collapsed.
+  else if (src.aggregate_root && links_kept > 0 &&
+           links_zero + links_folded + links_expr_folded > 0)
+    highsLogUser(log_options, HighsLogType::kInfo,
+                 "[sd-root-agg] %d of %d link(s) collapsed to linear "
+                 "(%d zero, %d lambda-folded, %d expr-folded); %d bilinear "
+                 "link(s) reach the EF\n",
+                 (int)(links_zero + links_folded + links_expr_folded),
+                 (int)src.links.size(), (int)links_zero, (int)links_folded,
+                 (int)links_expr_folded, (int)links_kept);
   if (std::getenv("HBS_SEEDED_CUTS_LOG"))
     // Report ALL THREE channels, not just A. Channels B and C are
     // all-or-nothing and are silently disabled by several conditions here,
@@ -6271,16 +6327,18 @@ void SdTemplateRemapper::report(const HighsLogOptions& log_options,
     // of them.
     std::fprintf(stderr,
                  "[sd-remap] mapped template: links kept %d (%d merged "
-                 "pairs) zero %d folded %d -> %s under presolve; "
+                 "pairs) zero %d folded %d expr-folded %d -> %s under "
+                 "presolve; "
                  "col-channel %d/%d %s, "
                  "pair-channel %d/%d %s%s%s\n",
                  (int)links_kept, (int)links_merged, (int)links_zero,
-                 (int)links_folded,
+                 (int)links_folded, (int)links_expr_folded,
                  !usable ? "DISABLED"
                  : links_kept > 0
                      ? "USABLE"
-                     : (links_zero + links_folded > 0 ? "DEGENERATE-LINEAR"
-                                                      : "DISABLED"),
+                     : (links_zero + links_folded + links_expr_folded > 0
+                            ? "DEGENERATE-LINEAR"
+                            : "DISABLED"),
                  (int)dst.col_links.size(), (int)src.col_links.size(),
                  dst.col_links.empty() ? "DISABLED" : "USABLE",
                  (int)dst.pair_links.size(), (int)src.pair_links.size(),
