@@ -1352,8 +1352,22 @@ HighsInt HighsMipSolverData::applyProbeProofFBBT(const ProbeProof& proof) {
 // one side NOT already satisfied by the root optimum, then the trivial pairs
 // in default order, 7 = ascending column scan, then the row loop, then a
 // descending fallback over the unscanned column pairs if the whole pass
-// decided (almost) nothing, 8 = default order with the ROW loop first.
-// See probePass.  Latched per process.
+// decided (almost) nothing, 8 = default order with the ROW loop first,
+// 9 = mode 7 preceded by a SNIFF of the top HBS_PROBE_SNIFF (4) pairs in
+// default order: if the sniff decides anything the pass stays in default
+// order (nursesched-type: the refuting pairs are the large ones; also keeps
+// the leverage pairs evaluated), otherwise it continues as mode 7.  See
+// 10 = mode 7 plus, at the very end, the top HBS_PROBE_SNIFF (4) pairs of the
+// default order if the scan never reached them (keeps the leverage pairs
+// evaluated without perturbing the ascending warm-start chain), 11 = the top
+// HBS_PROBE_SNIFF pairs FIRST with per-eval propagation forced on and the
+// LP basis restored afterwards, then mode 7 (the leverage value of a pair
+// needs the propagation cascade, which the adaptive EVALPROP switches off
+// after 50 evals; restoring the basis keeps the ascending chain on its
+// original base vertex), 12 = mode 11 with the pre-sniff run on a PRIVATE
+// copy of the probe LP (restoring the basis did not restore the chain's
+// cost on xu: 16k vs 5k pivots) and the main LP's bounds re-synced from the
+// domain afterwards.  See probePass.  Latched per process.
 static int probeOrderMode() {
   static const int v = [] {
     const char* p = std::getenv("HBS_PROBE_ORDER");
@@ -1422,7 +1436,8 @@ std::vector<size_t> HighsMipSolverData::complementarityProbeOrder() const {
     });
     return order;
   }
-  if (order_mode == 1 || order_mode == 5 || order_mode == 7) {
+  if (order_mode == 1 || order_mode == 5 || order_mode == 7 ||
+      order_mode == 10 || order_mode == 11 || order_mode == 12) {
     std::stable_sort(order.begin(), order.end(),
                      [&](size_t a, size_t b) { return prio(a) < prio(b); });
     return order;
@@ -1627,6 +1642,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
                        : -kHighsInf;
   bool last_eval_extra_changes = false;  // propagation tightened beyond the force
   bool last_ran_lp = false;              // the last evalSide actually solved the LP
+  bool force_eval_prop = false;          // mode 11 pre-sniff: propagate every eval
   int64_t last_lp_iters = 0;             // simplex iterations of that solve (0 if none)
   bool last_lp_genuine = false;          // see lpGenuineOptimal
   size_t wit_prop_rejects = 0, wit_harvest_rejects = 0;
@@ -1794,7 +1810,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     // drops it if it refuted nothing. (measurements: docs/compl_probe.md)
     const int eval_prop_mode = probeEnv().eval_prop_mode;
     const bool eval_prop =
-        eval_prop_mode == 1 ||
+        eval_prop_mode == 1 || force_eval_prop ||
         (eval_prop_mode == 2 && (dbg_scanned <= 50 || dbg_prop > 0));
     const size_t stack0 = dom.getDomainChangeStack().size();
     {
@@ -2219,13 +2235,64 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // the large end with fresh counters.  Costs at most one extra stall run
   // where ascending was wrong, nothing where it was right.
   const int order_mode_now = probeOrderMode();
-  const bool asc_fallback = order_mode_now == 5 || order_mode_now == 7;
+  const bool asc_fallback = order_mode_now == 5 || order_mode_now == 7 ||
+                            order_mode_now == 9 || order_mode_now == 10 ||
+                            order_mode_now == 11 || order_mode_now == 12;
+  const bool mode7_like = order_mode_now == 7 || order_mode_now == 10 ||
+                          order_mode_now == 11 || order_mode_now == 12;
+  const bool presniff = order_mode_now == 11 || order_mode_now == 12;
+  const bool presniff_on_copy = order_mode_now == 12;
+  size_t presniff_decisions = 0;
+  // Mode 10 epilogue: the top pairs (LAST in the ascending `order`) that the
+  // scan never reached.  `scanned` marks positions handed out by pickNext.
+  std::vector<char> scanned(order.size(), 0);
+  size_t epilogue_pos = order.size();  // walks down over the top pairs
+  // Mode 9 state: 0 = sniffing the top pairs, 1 = default order for the
+  // rest (sniff decided something), 2 = ascending over the rest (mode 7).
+  const bool sniff_mode = order_mode_now == 9;
+  // Sniff length (HBS_PROBE_SNIFF, default 4): the top pairs are the most
+  // expensive solves on the xu family (8 pairs cost 12.5k pivots there,
+  // more than the whole ascending pass), while nursesched's first decision
+  // is pair 1 and mushroom's leverage pairs are pairs 1-2.
+  static const size_t sniff_len_knob = [] {
+    const char* p = std::getenv("HBS_PROBE_SNIFF");
+    return p ? (size_t)std::max(1, std::atoi(p)) : (size_t)4;
+  }();
+  const size_t sniff_len = sniff_mode ? sniff_len_knob : 0;
+  // Iteration budget for the sniff (HBS_PROBE_SNIFF_ITERS, default 1500):
+  // on the xu family the top pairs are cap-out solves (~1000 pivots each),
+  // so a 4-pair sniff cost 11.5k pivots -- more than the whole ascending
+  // pass.  The sniff ends early once its solves exceed the budget.
+  static const int64_t sniff_iters_knob = [] {
+    const char* p = std::getenv("HBS_PROBE_SNIFF_ITERS");
+    return p ? (int64_t)std::max(0, std::atoi(p)) : (int64_t)1500;
+  }();
+  int64_t sniff_iters = 0;
+  int sniff_state = sniff_mode ? 0 : -1;
+  size_t sniff_pairs = 0;     // pairs evaluated during the sniff
+  size_t asc_pos = order.size();  // mode 9 ascending cursor (walks down)
   const bool noop_rule = two_cursor || order_mode_now == 5;
   static const double fallback_frac = [] {
     const char* p = std::getenv("HBS_PROBE_ORDER_FALLBACK_FRAC");
     return p ? std::atof(p) : 0.02;
   }();
   size_t phase1_pairs = 0;  // pairs actually evaluated in the ascending phase
+  // Fallback effort budget: max(HBS_PROBE_FALLBACK_MIN effort-secs (5),
+  // HBS_PROBE_FALLBACK_FRAC (1.0) x the effort spent before the fallback).
+  // Without it the descending rescan on nursesched keeps finding fixings
+  // (1943 vs the default's 933) and runs 3x the default's pivots (+20 %
+  // total wall); with it the fallback is bounded by what the pass had
+  // already spent, and eil33 (whose ascending phase is ~free) keeps the
+  // floor.
+  static const double fallback_min_secs = [] {
+    const char* p = std::getenv("HBS_PROBE_FALLBACK_MIN");
+    return p ? std::atof(p) : 5.0;
+  }();
+  static const double fallback_effort_frac = [] {
+    const char* p = std::getenv("HBS_PROBE_FALLBACK_FRAC");
+    return p ? std::atof(p) : 1.0;
+  }();
+  double fallback_start = 0.0, fallback_budget = kHighsInf;
   int scan_phase = 1;
   size_t phase2_pos = order.size();  // walks down to seq_ii in phase 2
   size_t seq_ii = 0;                 // sequential modes
@@ -2236,13 +2303,59 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   int64_t it_lo = 0, it_hi = 0;
   bool from_lo = false;
   auto pickNext = [&](size_t& i) -> bool {
-    if (!two_cursor) {
-      if (scan_phase == 2) {
+    if (sniff_mode) {
+      if (sniff_state == 0 &&
+          (sniff_pairs >= sniff_len ||
+           (sniff_pairs > 0 && sniff_iters >= sniff_iters_knob))) {
+        // Sniff over: decided anything -> stay in default order; else
+        // ascending over the remainder with fresh stall counters.
+        sniff_state = (!out.empty() || seen_peer_decision) ? 1 : 2;
+        if (sniff_state == 2) {
+          abortA_c = abortB_c = false;
+          missA_c = missB_c = 0;
+        }
+        if (probeEnv().trace)
+          fprintf(stderr,
+                  "[probe-order] sniff of %zu pairs (%lld pivots) decided %zu "
+                  "-> %s\n",
+                  sniff_pairs, (long long)sniff_iters, out.size(),
+                  sniff_state == 1 ? "default order" : "ascending remainder");
+      }
+      if (scan_phase == 2) {  // fallback: descending over the unscanned middle
         if (phase2_pos <= seq_ii) return false;
         i = order[--phase2_pos];
         return true;
       }
+      if (sniff_state == 2) {
+        if (asc_pos <= seq_ii) return false;
+        i = order[--asc_pos];
+        return true;
+      }
       if (seq_ii >= order.size()) return false;
+      i = order[seq_ii++];
+      return true;
+    }
+    if (!two_cursor) {
+      if (scan_phase == 3 || scan_phase == 4) {  // top pairs: mode 10 epilogue / mode 11 pre-sniff
+        while (epilogue_pos > 0 && order.size() - epilogue_pos < sniff_len_knob) {
+          --epilogue_pos;
+          if (!scanned[epilogue_pos]) {
+            scanned[epilogue_pos] = 1;
+            i = order[epilogue_pos];
+            return true;
+          }
+        }
+        return false;
+      }
+      if (scan_phase == 2) {
+        if (phase2_pos <= seq_ii) return false;
+        scanned[--phase2_pos] = 1;
+        i = order[phase2_pos];
+        return true;
+      }
+      while (seq_ii < order.size() && scanned[seq_ii]) ++seq_ii;
+      if (seq_ii >= order.size()) return false;
+      scanned[seq_ii] = 1;
       i = order[seq_ii++];
       return true;
     }
@@ -2293,8 +2406,18 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     if (proved) break;
     // After the drain, so a peer decision published since the last pair
     // disarms the gate before it can fire.
-    if (futileAbort()) break;
-    if (tailAbort()) break;
+    // The mode-10 epilogue is at most a handful of pairs: exempt from the
+    // futility and tail gates (the tail has typically fired already).
+    if (scan_phase < 3 && futileAbort()) break;
+    if (scan_phase < 3 && tailAbort()) break;
+    if (scan_phase == 2 && futilityElapsed() - fallback_start >= fallback_budget) {
+      if (probeEnv().trace)
+        fprintf(stderr,
+                "[probe-order] fallback budget %.2f effort-secs exhausted "
+                "(%zu decisions)\n",
+                fallback_budget, out.size());
+      break;
+    }
     if (basewit_on) verifyWitness();
     size_t i;
     if (!pickNext(i)) break;
@@ -2328,6 +2451,10 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     const double zB = evalSide(s_pin, doB);
     afterSideB();
     if (scan_phase == 1) ++phase1_pairs;
+    if (sniff_state == 0) {
+      ++sniff_pairs;
+      sniff_iters += itersA + itersB;
+    }
     const bool rA = zA >= cutoff, rB = zB >= cutoff;
     // Every improving solution takes one side of this pair, so its
     // objective is >= min(zA, zB); the pass-wide max over pairs is a valid
@@ -2484,19 +2611,78 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     rowLoop();
     columnLoop();
   } else {
-    columnLoop();
-    rowLoop();
-    if (order_mode_now == 7 && !proved && scan_phase == 1 &&
-        !seen_peer_decision && seq_ii < order.size() &&
-        (double)out.size() < fallback_frac * (double)phase1_pairs) {
-      scan_phase = 2;
+    if (presniff && use_lp && !proved) {
+      // Pre-sniff: the top pairs with propagation forced.  Mode 11 solves
+      // them on the main LP and restores its basis afterwards; mode 12
+      // solves them on a private copy so the main LP's warm-start state is
+      // untouched, then re-syncs the main LP's column bounds from the domain
+      // (the copy's flushDomain consumed the change lists, including the
+      // sniff's decisions).
+      HighsLpRelaxation* main_lp = lp;
+      std::unique_ptr<HighsLpRelaxation> sniff_lp;
+      HighsBasis saved;
+      if (presniff_on_copy) {
+        sniff_lp.reset(new HighsLpRelaxation(*lp));
+        sniff_lp->setProfiling(mipsolver.profiling_);
+        sniff_lp->setNoRecoveryResolve();
+        sniff_lp->setObjectiveLimit(cutoff);
+        lp = sniff_lp.get();
+      } else {
+        saved = lp->getLpSolver().getBasis();
+      }
+      scan_phase = 4;
+      force_eval_prop = true;
+      columnLoop();
+      force_eval_prop = false;
+      presniff_decisions = out.size();
+      if (presniff_on_copy) {
+        lp = main_lp;
+        if (!proved) {
+          const HighsInt ncol = (HighsInt)dom.col_lower_.size();
+          lp->getLpSolver().changeColsBounds(0, ncol - 1, dom.col_lower_.data(),
+                                             dom.col_upper_.data());
+          dom.clearChangedCols();
+        }
+      } else if (saved.valid && !proved) {
+        lp->getLpSolver().setBasis(saved, "probePass pre-sniff restore");
+      }
+      scan_phase = 1;
       abortA_c = abortB_c = false;
       missA_c = missB_c = 0;
+      if (probeEnv().trace)
+        fprintf(stderr, "[probe-order] pre-sniff of the top %zu pairs decided %zu\n",
+                sniff_len_knob, presniff_decisions);
+    }
+    columnLoop();
+    rowLoop();
+    const bool asc_ran = mode7_like || (sniff_mode && sniff_state == 2);
+    if (asc_ran && !proved && scan_phase == 1 && !seen_peer_decision &&
+        seq_ii < order.size() &&
+        (double)(out.size() - presniff_decisions) <
+            fallback_frac * (double)phase1_pairs) {
+      scan_phase = 2;
+      if (sniff_mode) phase2_pos = asc_pos;  // the unscanned middle
+      abortA_c = abortB_c = false;
+      missA_c = missB_c = 0;
+      fallback_start = futilityElapsed();
+      fallback_budget =
+          std::max(fallback_min_secs, fallback_effort_frac * fallback_start);
       if (probeEnv().trace)
         fprintf(stderr,
                 "[probe-order] ascending columns + rows decided %zu in %zu "
                 "column pairs; descending fallback over %zu pairs\n",
                 out.size(), phase1_pairs, order.size() - seq_ii);
+      columnLoop();
+    }
+    if (order_mode_now == 10 && !proved) {
+      // Epilogue: evaluate the top pairs the ascending scan (and any
+      // fallback) never reached -- both sides, so pair_minz can promote a
+      // leverage pair (mushroom: 5 vs 475 nodes) -- with fresh counters.
+      // Done LAST because evaluating them first moves the LP to a base
+      // vertex from which every later solve costs ~3x the pivots (xu).
+      scan_phase = 3;
+      abortA_c = abortB_c = false;
+      missA_c = missB_c = 0;
       columnLoop();
     }
   }

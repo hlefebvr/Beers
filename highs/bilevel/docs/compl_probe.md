@@ -685,3 +685,74 @@ default candidate.
 **Candidate configuration: `HBS_PROBE_ORDER=7 HBS_PROBE_TAIL_MIN=2
 HBS_PROBE_TAIL_FRAC=1`.**  Base-vs-candidate over all 23 instances with a
 probe pass follows below.
+
+### The candidate configuration (2026-09-14): `HBS_PROBE_ORDER=12 HBS_PROBE_TAIL_MIN=2 HBS_PROBE_TAIL_FRAC=1`
+
+Mode 12 = (a) pre-sniff the top `HBS_PROBE_SNIFF` (4) pairs of the default
+order on a PRIVATE copy of the probe LP with per-eval propagation forced
+(keeps the leverage pairs evaluated -- their two-sided value needs the
+cascade, which the adaptive EVALPROP switches off after 50 evals -- without
+touching the main LP's warm-start state: mode 9's sniff on the main LP cost
+xuLarge800-2 16.7k pivots instead of 5.6k, and restoring the basis (mode
+11) did not recover it), then (b) the ascending column scan, (c) the row
+loop, (d) a descending rescan of the unscanned column pairs only if (b)+(c)
+decided fewer than `HBS_PROBE_ORDER_FALLBACK_FRAC` (0.02) of the column
+pairs evaluated, bounded by `max(HBS_PROBE_FALLBACK_MIN 5 effort-secs,
+HBS_PROBE_FALLBACK_FRAC 1.0 x effort spent before it)` -- unbounded, the
+fallback on nursesched found 1943 fixings at 3x the default's pivots and
++20 % total wall; bounded it finds 845 and the run is 28 % faster than the
+default.  Plus the tail abort.
+
+Base vs candidate, all 23 instances with a probe pass, same pinned binary,
+`-t 120 -j 1`, this machine, sequential, single run each:
+
+```
+instance                   st            total b/c     probe b/c     nodes b/c     fix b/c      LPit b/c fb tl primal-match
+2AP05-1                    Opt/Opt    1.89/   1.87   0.00/  0.00  21937/ 21937     0/    0    239/   239  0  0 yes
+bab2_0_100                 Opt/Opt   31.65/  30.59   0.00/  0.00      1/     1     0/    0      0/     0  0  0 yes
+bmilplib_410_8             Opt/Opt    2.74/   1.53   1.59/  0.82      2/     5   170/  148   9649/  5237  0  0 yes
+cmflsp50-24-8-8_0_100      Tim/Tim  120.05/ 120.01  10.54/ 14.87    360/   363     0/    2  27282/ 45778  2  1 NO 54825895.4869|55342575.6726
+co-100_0_100               Tim/Tim  120.09/ 123.26 108.77/  9.62      0/     5    65/    9  60696/  9501  1  2 yes
+eil33-2_0_100              Opt/Opt    4.36/   4.72   1.60/  1.88     51/    51  2257/ 2259  13875/ 16884  2  1 yes
+general20-30-20-20-20-1    Opt/Opt    0.06/   0.06   0.02/  0.02    108/   108    31/   33   1953/  1792  0  0 yes
+interKP-500-100-4-3        Opt/Opt    9.40/   8.95   1.49/  1.34   9788/  9792   270/  268  56910/ 51962  0  0 yes
+interdiction55-10          Opt/Opt    0.01/   0.01   0.00/  0.00      1/     1     0/    0      0/     0  0  0 yes
+mushroom-best_50_50        Opt/Opt   14.83/   4.24  12.46/  1.83      5/     5     1/    1  43142/  8094  1  2 yes
+neos-2978193-inde_50_50    Opt/Opt   49.39/  53.16  10.79/ 13.55   4450/  4759  5259/ 7896  15570/ 18270  0  0 yes
+neos-3024952-loue_0_100    Tim/Tim  120.00/ 120.00   1.32/  1.64  10149/  9810    63/   63  15935/ 16631  1  0 yes
+neos-4722843-widden_0_100  Tim/Tim  120.01/ 120.02  13.21/  7.47    450/   442     0/   30   5597/  4822  1  1 NO 11862.218378|2196.01321225
+neos-5188808-nattai_0_100  Tim/Tim  120.02/ 120.01   2.55/  3.40   2797/  3682     0/    0   1586/  1890  1  0 yes
+nursesched-sprint02_0_100  Opt/Opt   74.62/  53.84  10.62/  3.52   1096/   889   933/  845  41764/ 15987  1  1 yes
+nw04-0.100000              Tim/Tim  120.00/ 120.24  30.18/  4.13    985/  1072     4/    0  37066/ 14298  1  0 NO 34478|28474
+nw04-0.500000              Tim/Tim  129.43/ 134.74  17.21/ 10.89      4/     6     0/    0  15433/ 12151  1  0 yes
+sorrell3_0_100             Opt/Opt    2.29/   1.65   0.00/  0.00      1/     1     0/    0      0/     0  0  0 yes
+weish10.dat-100            Opt/Opt    0.02/   0.02   0.01/  0.01      1/     1    23/   23    506/   464  0  0 yes
+xuLarge1000-1              Opt/Opt   22.51/  16.51  11.53/  5.32    100/   100   349/  349  41204/  8086  0  0 yes
+xuLarge600-10              Opt/Opt    7.69/   3.86   4.58/  1.74     25/    12   263/  219  25368/  5336  0  0 yes
+xuLarge800-2               Opt/Opt   11.23/  10.14   4.83/  2.63    151/   151   274/  274  27245/  5632  0  0 yes
+xuLarge800-4               Opt/Opt    9.55/   6.10   7.09/  3.41      1/     2    47/  299  18436/  4278  0  0 yes
+
+geomean total-time ratio cand/base over 13 solved-by-both (>0.5s): 0.736
+geomean probe-time ratio over 17 instances with probe>0.5s: 0.521
+```
+
+* **Geomean total time 0.736** over the 13 instances both arms solve (and
+  take > 0.5 s); geomean probe time 0.521 over the 17 with a pass > 0.5 s.
+* Every solved instance stays solved with the same objective; no solved
+  instance is lost.  Wins: mushroom 3.5x, xuLarge600-10 2.0x, bmilplib 1.8x,
+  xuLarge800-4 1.6x, nursesched 1.4x, xuLarge1000-1 1.4x, sorrell 1.4x,
+  xuLarge800-2 1.1x, interKP 1.05x.
+* Regressions among the solved: neos-2978193-inde +8 % (7896 fixings vs
+  5259, probe +2.8 s, tree +7 % nodes) and eil33-2 +8 % (+0.36 s: the
+  ascending phase plus fallback costs 3k more pivots than the default's
+  direct scan).
+* The time-limited instances are noise-floor territory (different fixing
+  sets, different incumbents): co-100's probe drops from 109 s to 9.6 s and
+  the tree finally runs (0 -> 5 nodes) but still times out; nw04-0.1 loses
+  its 4 harmless fixings and 26 s of probe; widden finds a much better
+  incumbent (2196 vs 11862), cmflsp a slightly worse one.
+
+This is a same-machine, single-seed, 23-instance result.  Before the
+default changes it needs the curated 434-set run (`--arm` synchronized,
+pinned binaries) and, for the tree effects, the seed/instance aggregation
+the noise-floor notes demand.
