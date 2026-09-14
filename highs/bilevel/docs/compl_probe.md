@@ -756,3 +756,93 @@ This is a same-machine, single-seed, 23-instance result.  Before the
 default changes it needs the curated 434-set run (`--arm` synchronized,
 pinned binaries) and, for the tree effects, the seed/instance aggregation
 the noise-floor notes demand.
+
+### Second wave (2026-09-14/15): propagation sweep, per-base reduced-cost fixing, sibling witness
+
+Three knobs on top of the mode-12 candidate, all default off:
+
+* `HBS_PROBE_PROPSWEEP=1` -- classic probing first: propagate both sides of
+  every column and row pair with no LP, largest values first, harvesting
+  the free refutations and cascades before any LP work.  Bounded three
+  ways, all deterministic: `_EVALS` (50000), a yield stall `_STALL` (1000
+  evals without a decision) and a work budget `_WORK` (5e8 units of
+  `HighsDomain::getPropWork`, a new meter counting rows propagated, matrix
+  entries touched by activity updates and pairs scanned by the
+  complementarity propagator; 70-240 M units/s on this machine).  A
+  wall-clock cap was tried first and withdrawn: it made the sweep's
+  decision set load-dependent.
+* `HBS_PROBE_REDCOST=1` -- reduced-cost fixing from the duals of every new
+  base optimum (the decided side's own genuine optimum, or side A's
+  stash), column and row pairs.  nursesched alone: 1022 fixings with 3 LP
+  refutations.
+* `HBS_PROBE_SIBWIT=1` -- side A's optimum witnesses side B of the same
+  pair; B's LP is skipped.
+
+Base = default, cand = mode 12 + tail abort, +1+2 = cand + sweep + redcost,
++3 adds the sibling witness.  23 instances, same binary, `-t 120 -j 1`:
+
+```
+instance                   st            total b/c     probe b/c     nodes b/c     fix b/c      LPit b/c     sw/rc/sib primal-match
+bmilplib_410_8             Opt/Opt    1.53/   1.37   0.82/  0.73      5/     5   148/  148   5237/  5237     0/   0/  0 yes
+cmflsp50-24-8-8_0_100      Tim/Tim  120.01/ 120.01  14.87/  5.24    363/   507     2/    5  45778/ 17906     3/   0/  0 NO 55342575.6726|55210893.4475
+co-100_0_100               Tim/Tim  123.26/ 135.59   9.62/  8.00      5/     5     9/ 4976   9501/  6000  4976/   0/  0 yes
+eil33-2_0_100              Opt/Opt    4.72/   4.94   1.88/  2.19     51/    51  2259/ 2260  16884/ 17887  2190/   8/  0 yes
+interKP-500-100-4-3        Opt/Opt    8.95/   8.09   1.34/  1.29   9792/  9792   268/  268  51962/ 51948     0/   0/  0 yes
+mushroom-best_50_50        Opt/Opt    4.24/   5.01   1.83/  2.49      5/     5     1/    1   8094/  8094     1/   0/  0 yes
+neos-2978193-inde_50_50    Opt/Opt   53.16/  38.75  13.55/  1.88   4759/  4857  7896/ 5779  18270/  6934  5779/   0/  0 yes
+neos-3024952-loue_0_100    Tim/Tim  120.00/ 120.01   1.64/  1.69   9810/ 10425    63/   63  16631/ 18178    63/   0/  0 yes
+neos-4722843-widden_0_100  Tim/Tim  120.02/ 120.01   7.47/ 10.06    442/   460    30/  162   4822/  5002   162/   0/  0 NO 2196.01321225|3030.93305551
+neos-5188808-nattai_0_100  Tim/Tim  120.01/ 120.00   3.40/  3.18   3682/  3840     0/    0   1890/  1890     0/   0/  0 yes
+nursesched-sprint02_0_100  Opt/Opt   53.84/  11.74   3.52/  2.90    889/   149   845/ 1014  15987/ 10542   823/ 188/  0 yes
+nw04-0.100000              Tim/Tim  120.24/ 120.31   4.13/ 10.07   1072/  1060     0/    0  14298/ 14298     0/   0/  0 yes
+nw04-0.500000              Tim/Tim  134.74/ 121.32  10.89/ 17.07      6/     4     0/    0  12151/ 12151     0/   0/  0 yes
+xuLarge1000-1              Opt/Opt   16.51/  15.74   5.32/  5.87    100/   100   349/  349   8086/  8086     0/   0/  0 yes
+xuLarge600-10              Opt/Opt    3.86/   3.87   1.74/  1.93     12/    32   219/  228   5336/  5314     0/   0/  0 yes
+xuLarge800-2               Opt/Opt   10.14/   9.56   2.63/  2.95    151/   151   274/  274   5632/  5632     0/   0/  0 yes
+xuLarge800-4               Opt/Opt    6.10/   5.77   3.41/  3.34      2/     2   299/  299   4278/  4278     0/   0/  0 yes
+
+geomean total-time ratio cand/base over 13 solved-by-both (>0.5s): 0.845
+geomean probe-time ratio over 17 instances with probe>0.5s: 0.932
+```
+
+* **Options 1+2: geomean total 0.845 of the candidate, 0.622 of the
+  default; probe 0.932 / 0.486.**  nursesched 53.8 -> 11.7 s (823 sweep
+  fixings + 188 reduced-cost fixings, 149 nodes), neos-2978193 53.2 ->
+  38.8 s (all 5779 fixings from the sweep, probe LP pivots 18k -> 7k).
+  On the xu family, bmilplib and interKP both options are inert (no
+  propagation refutations, basic duals) and cost 0.1-0.5 s of sweep.
+  Regressions among the solved: mushroom +0.8 s, eil33 +0.2 s -- the sweep
+  itself.  On the time-limited instances the sweep finds 4976 fixings on
+  co-100 in 3.5 s and 162 on widden in 2.7 s; nw04-0.1 pays 6 s for a
+  1000-eval stall run at 3.6 ms per propagation.
+* **Option 3 is neutral** (+3 vs +1+2: total 0.989, probe 1.002).  It skips
+  50-320 B-side solves per instance, but the pivots do not move -- the same
+  finding as the base-optimum witness: the skipped solves are the cheap
+  walk-backs and the rest chain from farther vertices.  Opt-in only.
+
+**Mushroom and the root cut loop.**  In the first sweep version the sweep's
+extra decisions cascaded into 400 fixings that lifted the root LP bound from
+0 to 3305 of 4230; root cut separation then ran to its cap of 2*sqrt(pairs)
+= 221 rounds (73 s) where the 5-node tree needs 0.5 s.  `HBS_SEP_TRACE`
+(new, diagnostic) shows why no stall fires: the bound creeps by about 1 per
+round every round, so neither the direction stall nor the bound stall (k
+rounds WITHOUT improvement) triggers.  A relative-progress exit (rounds
+needed to close the gap at the observed rate versus the cap) is the
+separation-loop fix; it is not attempted here.  The final sweep (value
+order, stall, work budget) happens not to find those decisions, so the
+current numbers do not show the effect -- it is latent.
+
+**Row-pair propagation scans every row pair on every call.**  The work-meter
+calibration showed 99.8 % of widden's sweep inside
+`propagateComplementarity`: the column pairs have a dirty set, the row
+pairs do not, so each propagate() scans all 107,867 row pairs.  This taxes
+every propagation in the solver, not only the probe; a row-pair dirty set
+is the fix.
+
+**Recommended configuration: `HBS_PROBE_ORDER=12 HBS_PROBE_TAIL_MIN=2
+HBS_PROBE_TAIL_FRAC=1 HBS_PROBE_PROPSWEEP=1 HBS_PROBE_REDCOST=1`** -- 0.62
+of the default's total time on the 13 solved instances of this set, no
+solved instance lost, same objectives.  Still single-machine, single-seed,
+23 instances; the branch is 14 commits behind origin/bilevel (SD remap /
+lower-level presolve changes, nothing in the probe), so the 434-set run
+must follow a rebase and a fresh base arm.
