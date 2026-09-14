@@ -163,11 +163,13 @@ namespace highs::bilevel
           const auto t0 = std::chrono::steady_clock::now();
           const bool dbg = ::highs::bilevel::util::hbs_env_on("HBS_GREEDY_DEBUG", false);
 
-          // Two seeds: the supplied leader point (relaxation/node completion --
-          // the general primitive), and the all-lb corner (no interdiction --
-          // the proven start from which bound moves ADD interdictions one at a
-          // time; the relaxation point is often budget-saturated and single
-          // moves cannot escape it).
+          // Up to two seeds: the supplied leader point (relaxation/node
+          // completion -- the general primitive), and the all-lb corner (no
+          // interdiction -- the proven start from which bound moves ADD
+          // interdictions one at a time; the relaxation point is often
+          // budget-saturated and single moves cannot escape it).  The corner
+          // is a SWEEP seed and only the phases that sweep get it; see
+          // `completion_corner` below for why COMPLETION does not.
           std::vector<Real> seed_relax(data_.ul_num_primal_vars, Real(0));
           std::vector<Real> seed_lb(data_.ul_num_primal_vars, Real(0));
           for (Index v = 0; v < data_.ul_num_primal_vars; ++v)
@@ -232,10 +234,10 @@ namespace highs::bilevel
           // 400s on a -t 300 run).  The cap stays; only the ORDER changes, so
           // the seed that is feasible by construction is served first.
           //
-          // The corner keeps its turn -- it is the proven start for the
-          // interdiction family, where bound moves add interdictions one at a
-          // time -- it just no longer pre-empts the principled seed.
-          // HBS_GREEDY_CORNER_FIRST=1 restores the old order.
+          // The corner keeps its turn in the phases that SWEEP -- it is the
+          // proven start for the interdiction family, where bound moves add
+          // interdictions one at a time -- it just no longer pre-empts the
+          // principled seed.  HBS_GREEDY_CORNER_FIRST=1 restores the old order.
           // MEASURED: the reorder ALONE is INERT on the three targets -- every
           // seed still reports TIME_LIMIT.  It is kept because serving the
           // feasible-by-construction seed first is right on its own terms, and
@@ -243,16 +245,48 @@ namespace highs::bilevel
           const bool corner_first =
             ::highs::bilevel::util::hbs_env_on("HBS_GREEDY_CORNER_FIRST",
                                                false);
+          // THE CORNER IS NOT A COMPLETION SEED.  Every argument for it is an
+          // argument about the SWEEP: it is "the proven start from which bound
+          // moves ADD interdictions one at a time; the relaxation point is
+          // often budget-saturated and single moves cannot escape it".  That is
+          // a hill-climb argument and it needs a hill climb to cash in.  A
+          // COMPLETION is ONE follower LP with no moves at all, so at that
+          // leader the corner is just an arbitrary point -- and, unlike
+          // seed_relax, nothing makes its follower LP feasible (seed_relax came
+          // out of a solved LP over all the primal rows, so a completion exists
+          // there by construction).  Running it buys at best a duplicate and at
+          // worst a refutation of one arbitrary leader, paid for out of the
+          // same cap the principled seed needs.
+          //
+          // Dropping it also retires the doubling that the previous attempt at
+          // this introduced.  The cap used to be split evenly over the seeds
+          // still to try, which starved seed_relax on large models; handing
+          // each completion seed the WHOLE remaining cap fixed the starvation
+          // but doubled the worst case, and that cost real wall clock
+          // (neos-5049753-cuanza_0_100: greedy-root 42.43s -> 84.35s, still
+          // finding nothing).  With one seed there is nothing to split: the
+          // even split below stays exactly as it was, and `left / 1` is the
+          // whole cap.  One fix, not two knobs fighting.
+          //
+          // HBS_GREEDY_COMPLETION_CORNER=1 puts the corner back in COMPLETION.
+          const bool completion_corner =
+            ::highs::bilevel::util::hbs_env_on("HBS_GREEDY_COMPLETION_CORNER",
+                                               false);
           const std::vector<Real>* full_seeds_relax_first[] =
             {&seed_relax, &seed_lb};
           const std::vector<Real>* full_seeds_corner_first[] =
             {&seed_lb, &seed_relax};
+          const bool drop_corner =
+            (phase_ == Phase::COMPLETION) && !completion_corner;
+          // corner_first only has anything to order when the corner runs at all
           const std::vector<Real>* const* full_seeds =
-            corner_first ? full_seeds_corner_first : full_seeds_relax_first;
+            (corner_first && !drop_corner) ? full_seeds_corner_first
+                                           : full_seeds_relax_first;
           const std::vector<Real>* sweep_seeds[] = {&resume_seed};
           const std::vector<Real>* const* seeds =
             (phase_ == Phase::SWEEP) ? sweep_seeds : full_seeds;
-          const int n_seeds = (phase_ == Phase::SWEEP) ? 1 : 2;
+          const int n_seeds =
+            (phase_ == Phase::SWEEP || drop_corner) ? 1 : 2;
           for (int si = 0; si < n_seeds; ++si)
             {
               const std::vector<Real>* seed = seeds[si];
@@ -269,21 +303,14 @@ namespace highs::bilevel
               // and an unsplit budget let it burn the whole cap rejecting
               // leaders so seed_relax, the completion that the zero-UL-row
               // structure guarantees, was never attempted at all.
-              // COMPLETION runs exactly ONE follower LP per seed, so splitting
-              // the cap across seeds cannot stop a runaway -- there is nothing
-              // to run away.  What it does do is halve a cap whose floor is 1s,
-              // and half of that does not fit one follower LP on a large model:
-              // on eilA101-2_0_100 every seed then reports TIME_LIMIT and the
-              // solve ends with no incumbent, though the model has ZERO
-              // upper-level rows and any follower-optimal y is bilevel feasible.
-              // Give each completion seed the whole remaining cap; the total is
-              // still bounded by n_seeds * cap, unlike the unbounded per-solve
-              // behaviour that let greedy overrun the solver limit (see
-              // solve_follower_on).  The SWEEP keeps the even split: its many
-              // candidate moves are exactly the runaway the split guards.
-              const Real remaining = (phase_ == Phase::SWEEP)
-                ? left / Real(n_seeds - si)
-                : left;
+              // The split is the ONE thing that bounds this: the sweep's many
+              // candidate moves are exactly the runaway it guards, and the
+              // worst case it bounds is n_seeds * cap.  It is NOT relaxed for
+              // the completion -- the starvation it used to cause there is
+              // fixed at the source above, by not running a second completion
+              // seed at all, so `left / (n_seeds - si)` is `left / 1` and the
+              // single principled seed gets the whole cap with no doubling.
+              const Real remaining = left / Real(n_seeds - si);
               if (search_from(*seed, l, f, F, remaining, dbg, cancel) &&
                   F < best_F)
                 {
