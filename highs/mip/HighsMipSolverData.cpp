@@ -2745,6 +2745,21 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     if (proved) break;
     if (scan_phase < 3 && futileAbort()) break;
     if (scan_phase < 3 && tailAbort()) break;
+    if (scan_phase == 5) {
+      // The sweep's caps apply to the row loop too (widden: 107k row pairs,
+      // 105 s of an otherwise 5e8-bounded sweep were spent here).
+      if (dbg_scanned - sweep_evals >= (size_t)std::max(0, probeEnv().propsweep_evals))
+        break;
+      if ((double)(dom.getPropWork() - sweep_work0) >= probeEnv().propsweep_work)
+        break;
+      if (out.size() > sweep_last_dec_out) {
+        sweep_last_dec_out = out.size();
+        sweep_last_dec_eval = dbg_scanned;
+      } else if (dbg_scanned - sweep_last_dec_eval >=
+                 (size_t)std::max(1, probeEnv().propsweep_stall)) {
+        break;
+      }
+    }
     if (basewit_on) verifyWitness();
     const HighsInt row = row_pairs[i].first;
     const HighsInt lam = row_pairs[i].second;
