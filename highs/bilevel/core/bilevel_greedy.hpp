@@ -381,28 +381,57 @@ namespace highs::bilevel
               std::chrono::steady_clock::now() - t_all).count();
           };
 
+          // HBS_FC_HPR_SEED: 0 = supplied leader only, 1 = HPR leader as a
+          // FALLBACK (default), 2 = always try both and keep the better
+          // objective.
+          Index hpr_mode = Index(1);
+          if (const char* m = std::getenv("HBS_FC_HPR_SEED"))
+            hpr_mode = Index(std::atoi(m));
+
           // SEED 1: the leader we were handed (the root LP point).
-          if (try_leader(leader0, incumbent, left_all(), cancel, dbg))
-            { fc_seed_used_ = "root-lp"; return true; }
+          const bool got1 = try_leader(leader0, incumbent, left_all(), cancel,
+                                       dbg);
+          if (got1)
+            {
+              fc_seed_used_ = "root-lp";
+              // Mode 1 stops here: on 3 of the 5 measured gains this seed is
+              // the one that works, and the HPR LP would be pure added cost.
+              if (hpr_mode != Index(2)) return true;
+            }
+          if (hpr_mode <= Index(0)) return got1;
 
           // SEED 2: a feasibility point of the high-point relaxation.  The
           // root LP point optimises the upper-level objective, which lands it
           // on a vertex where the follower's optimal face need not meet the
           // upper-level rows even when some other vertex's does (see
-          // build_fc_model for the measured numbers).  Lazy: only reached
-          // because seed 1 already failed.
-          if (cancel && cancel->load(std::memory_order_relaxed)) return false;
+          // build_fc_model for the measured numbers).
+          if (cancel && cancel->load(std::memory_order_relaxed)) return got1;
+          // Snapshot seed 1's result: try_leader writes the fc_* outputs, so
+          // a losing seed 2 must not be allowed to leave them half-overwritten.
+          std::vector<Real> s1_primal, s1_duals;
+          Real s1_obj = Real(0);
+          bool s1_ul_ok = false;
+          if (got1)
+            { s1_primal = fc_primal_; s1_duals = fc_duals_; s1_obj = fc_obj_;
+              s1_ul_ok = fc_lp1_ul_ok_; }
+
           std::vector<Real> hpr;
-          if (!hpr_leader(left_all(), hpr))
-            return false;
-          // Nothing to gain from re-running an identical leader.
-          bool same = hpr.size() == leader0.size();
+          const bool have_hpr = hpr_leader(left_all(), hpr);
+          bool same = have_hpr && hpr.size() == leader0.size();
           for (size_t v = 0; same && v < hpr.size(); ++v)
             if (std::fabs(hpr[v] - leader0[v]) > Real(1e-9)) same = false;
-          if (same)
-            { fc_outcome_ = "hpr-seed-same-as-root"; return false; }
-          if (try_leader(hpr, incumbent, left_all(), cancel, dbg))
+          // Nothing to gain from re-running an identical leader.
+          const bool got2 = have_hpr && !same
+            && try_leader(hpr, incumbent, left_all(), cancel, dbg);
+
+          if (got2 && (!got1 || fc_obj_ < s1_obj))
             { fc_seed_used_ = "hpr"; return true; }
+          if (got1)
+            { fc_primal_ = s1_primal; fc_duals_ = s1_duals; fc_obj_ = s1_obj;
+              fc_lp1_ul_ok_ = s1_ul_ok; fc_seed_used_ = "root-lp";
+              fc_outcome_ = "found"; return true; }
+          if (!have_hpr) return false;
+          if (same) fc_outcome_ = "hpr-seed-same-as-root";
           return false;
         }
 
@@ -441,7 +470,7 @@ namespace highs::bilevel
                 {
                   fc_outcome_ = "leader-only-UL-row-violated";
                   if (dbg)
-                    std::cout << "[fc] leader-only UL row " << r
+                    std::cerr << "[fc] leader-only UL row " << r
                               << " violated by " << slack << "\n";
                   return false;
                 }
@@ -465,6 +494,14 @@ namespace highs::bilevel
                 ? "LP1-leader-rejected" : "LP1-abort";
               return false;
             }
+          // Did the ARBITRARY follower vertex already satisfy the upper-level
+          // rows?  This is the whole question the tie-break exists to answer,
+          // so record the answer rather than inferring it: feas1 true means
+          // LP2 contributes NOTHING at this leader and the credit belongs to
+          // the seed; feas1 false with a zero-violation LP2 means the
+          // tie-break is what produced the point.  Two independent
+          // contributions, separately attributable.
+          fc_lp1_ul_ok_ = feas1;
           const Real phi = ::highs::bilevel::util::hgs_obj_val(*foll_);
           // The duals belong to the solve foll_ is holding RIGHT NOW.  Read
           // them before anything else can touch that model.
@@ -535,7 +572,7 @@ namespace highs::bilevel
                   // is a time limit or a numerical failure, about US.
                   fc_outcome_ = "LP2-not-optimal";
                   if (dbg)
-                    std::cout << "[fc] LP2 status "
+                    std::cerr << "[fc] LP2 status "
                               << unsigned(::highs::bilevel::util::hgs_status(*fc_))
                               << "\n";
                   return false;
@@ -556,7 +593,7 @@ namespace highs::bilevel
             {
               fc_outcome_ = "UL-infeasible";
               if (dbg)
-                std::cout << "[fc] LP2 violation " << fc_viol_
+                std::cerr << "[fc] LP2 violation " << fc_viol_
                           << " but the per-row UL check still fails\n";
               return false;
             }
@@ -575,8 +612,9 @@ namespace highs::bilevel
           fc_obj_ = F;
           fc_outcome_ = "found";
           if (dbg)
-            std::cout << "[fc] phi=" << phi << " viol=" << fc_viol_
-                      << " F=" << F << " lp1=" << fc_lp1_secs_
+            std::cerr << "[fc] phi=" << phi << " viol=" << fc_viol_
+                      << " F=" << F << " lp1_ul_ok=" << fc_lp1_ul_ok_
+                      << " lp1=" << fc_lp1_secs_
                       << "s lp2=" << fc_lp2_secs_ << "s\n";
           return true;
         }
@@ -588,6 +626,10 @@ namespace highs::bilevel
         Real fc_lp2_secs() const { return fc_lp2_secs_; }
         Real fc_hpr_secs() const { return fc_hpr_secs_; }
         Real fc_violation() const { return fc_viol_; }
+        /// True when LP1's own (arbitrary) follower vertex ALREADY satisfied
+        /// the upper-level rows at the winning seed -- i.e. LP2's tie-break
+        /// contributed nothing and the SEED is what produced the point.
+        bool fc_lp1_ul_ok() const { return fc_lp1_ul_ok_; }
         const char* fc_outcome() const { return fc_outcome_; }
         /// which leader seed produced the candidate ("root-lp" / "hpr")
         const char* fc_seed_used() const { return fc_seed_used_; }
@@ -1123,7 +1165,9 @@ namespace highs::bilevel
           // leader source.  Solved at most once per solve, and only when the
           // supplied leader has already failed, so instances that succeed at
           // the root point never pay for it.
-          if (::highs::bilevel::util::hbs_env_on("HBS_FC_HPR_SEED", true))
+          if (::highs::bilevel::util::hbs_env_on("HBS_FC_HPR_SEED", true) ||
+              (std::getenv("HBS_FC_HPR_SEED") &&
+               std::atoi(std::getenv("HBS_FC_HPR_SEED")) > 0))
             {
               fc_hpr_.reset(new Highs());
               ::highs::bilevel::util::hgs_init(*fc_hpr_);
@@ -1579,6 +1623,7 @@ namespace highs::bilevel
         std::vector<Real> fc_hpr_leader_;
         Real fc_hpr_secs_ = Real(0);
         const char* fc_seed_used_ = "none";
+        bool fc_lp1_ul_ok_ = false;
         /// UL rows that contain follower columns -- elastic in LP2, one
         /// slack column each (an '=' row spends two LP2 rows on that slack).
         std::vector<Index> fc_coupling_;

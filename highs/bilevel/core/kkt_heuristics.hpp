@@ -2274,7 +2274,10 @@ namespace highs::bilevel
         r_.heur_results_.push_back({row, found, obj, r_.fc_secs_});
         if (::highs::bilevel::util::hbs_env_on("HBS_FC_DEBUG", false))
           std::cerr << "[fc-root] outcome=" << r_.greedy_->fc_outcome()
+                    << " seed=" << r_.greedy_->fc_seed_used()
+                    << " lp1_ul_ok=" << r_.greedy_->fc_lp1_ul_ok()
                     << " viol=" << r_.greedy_->fc_violation()
+                    << " hpr=" << r_.greedy_->fc_hpr_secs() << "s"
                     << " lp1=" << r_.fc_lp1_secs_
                     << "s lp2=" << r_.fc_lp2_secs_ << "s total="
                     << r_.fc_secs_ << "s\n";
