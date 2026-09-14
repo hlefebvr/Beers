@@ -1479,6 +1479,16 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   std::vector<int64_t> dbg_it_refuted, dbg_it_open;
   size_t dbg_last_dec_eval = 0;
   double dbg_last_dec_lpwall = 0.0;
+  // Yield curve: one point per own decision -- (evals so far, effort so far,
+  // LP wall so far).  Printed downsampled at pass end ([probe-yield]); the
+  // slope is fixings per effort-second, its flattening is where a pass
+  // stops paying for itself, and two orderings on the same instance compare
+  // as two curves over the same pairs.
+  struct YieldPt {
+    size_t eval;
+    double effort, lpwall;
+  };
+  std::vector<YieldPt> dbg_yield;
   // --- Base-optimum witness (HBS_PROBE_BASEWIT, experiment 2026-09-11).
   // The optimal solution of the CURRENT base LP (the pass domain without any
   // force) is a primal-feasible point below the cutoff.  A forced side it
@@ -1881,6 +1891,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     if (trace_time) {
       dbg_last_dec_eval = dbg_scanned;
       dbg_last_dec_lpwall = dbg_t_lp;
+      dbg_yield.push_back({dbg_scanned, futilityElapsed(), dbg_t_lp});
     }
     if (tail_on) {
       tail_seen = true;
@@ -2292,6 +2303,23 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
             dbg_last_dec_eval, dbg_scanned, dbg_last_dec_lpwall, dbg_t_lp,
             dbg_t_lp > 0 ? 100.0 * (dbg_t_lp - dbg_last_dec_lpwall) / dbg_t_lp
                          : 0.0);
+    // Downsampled to <= 40 points (every k-th decision plus the last), each
+    // as decisions@eval/effort-secs/lp-wall-secs; the pass end is appended
+    // as a final point with the same fields so the dead tail is visible.
+    {
+      const size_t n = dbg_yield.size();
+      const size_t step = n <= 40 ? 1 : (n + 39) / 40;
+      fprintf(stderr, "[probe-yield] decisions=%zu evals=%zu effort=%.2f "
+                      "lpwall=%.2f pts(dec@eval/effort/lpwall):",
+              n, dbg_scanned, futilityElapsed(), dbg_t_lp);
+      for (size_t k = 0; k < n; ++k) {
+        if (k % step != 0 && k + 1 != n) continue;
+        fprintf(stderr, " %zu@%zu/%.2f/%.2f", k + 1, dbg_yield[k].eval,
+                dbg_yield[k].effort, dbg_yield[k].lpwall);
+      }
+      fprintf(stderr, " end@%zu/%.2f/%.2f\n", dbg_scanned, futilityElapsed(),
+              dbg_t_lp);
+    }
   }
   // Signal closure to the peer workers of a parallel pass (their drains and
   // the shared cancel pick it up).
