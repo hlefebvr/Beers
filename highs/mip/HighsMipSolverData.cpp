@@ -111,6 +111,17 @@ struct ProbeEnvConfig {
   // LP work (classic probing), capped at HBS_PROBE_PROPSWEEP_EVALS evals.
   bool propsweep;
   int propsweep_evals;
+  // HBS_PROBE_PROPSWEEP_STALL (default 1000): consecutive sweep evals
+  // without a decision that end the sweep.  nw04-0.1 / neos-4722843-widden
+  // spent 116 s / 112 s propagating 32k / 266k evals for zero decisions.
+  int propsweep_stall;
+  // HBS_PROBE_PROPSWEEP_SECS (default 5, wall-clock): the sweep's time
+  // budget.  Its per-eval cost is propagation, which the deterministic
+  // effort meter (LP ticks) does not see: neos-4722843-widden spent 111 s on
+  // 50k evals at 2 ms each for 162 fixings.  Wall-clock, hence load
+  // dependent -- acceptable for the experiment, a deterministic work proxy
+  // is needed before this can be a default.
+  double propsweep_secs;
   // HBS_PROBE_REDCOST=1: reduced-cost fixing from the duals of every new
   // base optimum (the decided side's own solve), not only the root's.
   bool redcost;
@@ -157,6 +168,8 @@ const ProbeEnvConfig& probeEnv() {
     if (c.iter_limit <= 0) c.iter_limit = 1000;
     c.propsweep = intKnob("HBS_PROBE_PROPSWEEP", 0) != 0;
     c.propsweep_evals = intKnob("HBS_PROBE_PROPSWEEP_EVALS", 50000);
+    c.propsweep_stall = intKnob("HBS_PROBE_PROPSWEEP_STALL", 1000);
+    c.propsweep_secs = dblKnob("HBS_PROBE_PROPSWEEP_SECS", 5.0);
     c.redcost = intKnob("HBS_PROBE_REDCOST", 0) != 0;
     c.sibwit = intKnob("HBS_PROBE_SIBWIT", 0) != 0;
     return c;
@@ -2404,6 +2417,8 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   std::vector<char> scanned(order.size(), 0);
   size_t epilogue_pos = order.size();  // walks down over the top pairs
   size_t sweep_pos = 0;                // option 2 sweep cursor
+  size_t sweep_last_dec_out = 0, sweep_last_dec_eval = 0;
+  double sweep_t0 = 0.0;
   // Mode 9 state: 0 = sniffing the top pairs, 1 = default order for the
   // rest (sniff decided something), 2 = ascending over the rest (mode 7).
   const bool sniff_mode = order_mode_now == 9;
@@ -2495,7 +2510,12 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     if (!two_cursor) {
       if (scan_phase == 5) {  // propagation-only sweep over every pair
         if (sweep_pos >= order.size()) return false;
-        i = order[sweep_pos++];
+        // Largest values first: warm-start locality is irrelevant without
+        // an LP, and the propagation refutations sit at the large end
+        // (co-100 in ascending order: 1 decision in 53k evals; in default
+        // order 17959).  `order` is ascending in the mode-7 family.
+        i = mode7_like ? order[order.size() - 1 - sweep_pos] : order[sweep_pos];
+        ++sweep_pos;
         return true;
       }
       if (scan_phase == 3 || scan_phase == 4) {  // top pairs: mode 10 epilogue / mode 11 pre-sniff
@@ -2572,9 +2592,19 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     // futility and tail gates (the tail has typically fired already).
     if (scan_phase < 3 && futileAbort()) break;
     if (scan_phase < 3 && tailAbort()) break;
-    if (scan_phase == 5 &&
-        dbg_scanned - sweep_evals >= (size_t)std::max(0, probeEnv().propsweep_evals))
-      break;
+    if (scan_phase == 5) {
+      if (dbg_scanned - sweep_evals >= (size_t)std::max(0, probeEnv().propsweep_evals))
+        break;
+      if (mipsolver.timer_.read() - sweep_t0 >= probeEnv().propsweep_secs) break;
+      // Yield stall of the sweep: evals since its last decision.
+      if (out.size() > sweep_last_dec_out) {
+        sweep_last_dec_out = out.size();
+        sweep_last_dec_eval = dbg_scanned;
+      } else if (dbg_scanned - sweep_last_dec_eval >=
+                 (size_t)std::max(1, probeEnv().propsweep_stall)) {
+        break;
+      }
+    }
     if (scan_phase == 2 && futilityElapsed() - fallback_start >= fallback_budget) {
       if (probeEnv().trace)
         fprintf(stderr,
@@ -2784,6 +2814,9 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       scan_phase = 5;
       force_eval_prop = true;
       sweep_evals = dbg_scanned;
+      sweep_last_dec_out = out.size();
+      sweep_last_dec_eval = dbg_scanned;
+      sweep_t0 = mipsolver.timer_.read();
       const size_t dec0 = out.size();
       columnLoop();
       if (!proved) rowLoop();
@@ -6019,6 +6052,16 @@ HighsMipSolverData::RootSepaStep HighsMipSolverData::rootSeparationLoopStep(
     bound_stall = 0;
   else
     ++bound_stall;
+
+  // HBS_SEP_TRACE: one line per root separation round (diagnostic only).
+  static const bool sep_trace = std::getenv("HBS_SEP_TRACE") != nullptr;
+  if (sep_trace)
+    fprintf(stderr,
+            "[sep] round=%d obj=%.9g prev=%.9g ncuts=%d stall=%d bound_stall=%d "
+            "lpcuts=%d t=%.2f\n",
+            (int)nseparounds, getLp().getObjective(), rootlpsolobj, (int)ncuts,
+            (int)stall, (int)bound_stall, (int)getLp().numRows(),
+            mipsolver.timer_.read());
 
   rootlpsolobj = getLp().getObjective();
   getLp().setIterationLimit(std::max(10000, int(10 * avgrootlpiters)));
