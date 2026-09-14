@@ -202,7 +202,53 @@ namespace highs::bilevel
               if (resume_leader_.empty()) return false;
               resume_seed = resume_leader_;
             }
-          const std::vector<Real>* full_seeds[] = {&seed_lb, &seed_relax};
+          // SEED ORDER.  seed_relax -- the supplied leader, i.e. the root LP
+          // optimum the hook publishes (firstlpsol, postsolved to original
+          // space) -- goes FIRST.  It used to go second, behind the all-lb
+          // corner, and that cost incumbents:
+          //
+          //   * the corner is an ARBITRARY point.  Nothing makes its follower
+          //     LP feasible, and when it is not, its half of the budget buys
+          //     a refutation of one leader.  seed_relax by contrast comes
+          //     from a solved LP over all the primal rows, so a follower
+          //     completion exists there by construction.
+          //   * the budget is split evenly over the seeds still to try
+          //     (`left / (n_seeds - si)` below), so running the corner first
+          //     hands it half of a cap whose floor is 1s.  On a large model
+          //     half of that does not fit ONE follower LP, and seed_relax --
+          //     the seed that was going to work -- times out.
+          //
+          // Measured on supportcase6_0_100 / eilA101-2_0_100 / tbfp-network_0_100
+          // (zero upper-level rows, so ANY follower-optimal y is bilevel
+          // feasible, i.e. the completion cannot legitimately fail): the trace
+          // is one `follower status 2` (INFEASIBLE -- the corner) followed by
+          // `status 8` (TIME_LIMIT -- seed_relax starved).  All three report
+          // `greedy-root --` and the solve ends with no incumbent at all.
+          //
+          // NOT the fix that was first considered: uncapping the completion's
+          // solve.  The per-solve budget exists because without it greedy ran
+          // past the whole solver time limit (see solve_follower_on: cuanza
+          // and jarama still inside greedy when the harness killed them at
+          // 400s on a -t 300 run).  The cap stays; only the ORDER changes, so
+          // the seed that is feasible by construction is served first.
+          //
+          // The corner keeps its turn -- it is the proven start for the
+          // interdiction family, where bound moves add interdictions one at a
+          // time -- it just no longer pre-empts the principled seed.
+          // HBS_GREEDY_CORNER_FIRST=1 restores the old order.
+          // MEASURED: the reorder ALONE is INERT on the three targets -- every
+          // seed still reports TIME_LIMIT.  It is kept because serving the
+          // feasible-by-construction seed first is right on its own terms, and
+          // because it is what makes the budget change below reach that seed.
+          const bool corner_first =
+            ::highs::bilevel::util::hbs_env_on("HBS_GREEDY_CORNER_FIRST",
+                                               false);
+          const std::vector<Real>* full_seeds_relax_first[] =
+            {&seed_relax, &seed_lb};
+          const std::vector<Real>* full_seeds_corner_first[] =
+            {&seed_lb, &seed_relax};
+          const std::vector<Real>* const* full_seeds =
+            corner_first ? full_seeds_corner_first : full_seeds_relax_first;
           const std::vector<Real>* sweep_seeds[] = {&resume_seed};
           const std::vector<Real>* const* seeds =
             (phase_ == Phase::SWEEP) ? sweep_seeds : full_seeds;
@@ -223,7 +269,21 @@ namespace highs::bilevel
               // and an unsplit budget let it burn the whole cap rejecting
               // leaders so seed_relax, the completion that the zero-UL-row
               // structure guarantees, was never attempted at all.
-              const Real remaining = left / Real(n_seeds - si);
+              // COMPLETION runs exactly ONE follower LP per seed, so splitting
+              // the cap across seeds cannot stop a runaway -- there is nothing
+              // to run away.  What it does do is halve a cap whose floor is 1s,
+              // and half of that does not fit one follower LP on a large model:
+              // on eilA101-2_0_100 every seed then reports TIME_LIMIT and the
+              // solve ends with no incumbent, though the model has ZERO
+              // upper-level rows and any follower-optimal y is bilevel feasible.
+              // Give each completion seed the whole remaining cap; the total is
+              // still bounded by n_seeds * cap, unlike the unbounded per-solve
+              // behaviour that let greedy overrun the solver limit (see
+              // solve_follower_on).  The SWEEP keeps the even split: its many
+              // candidate moves are exactly the runaway the split guards.
+              const Real remaining = (phase_ == Phase::SWEEP)
+                ? left / Real(n_seeds - si)
+                : left;
               if (search_from(*seed, l, f, F, remaining, dbg, cancel) &&
                   F < best_F)
                 {
