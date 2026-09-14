@@ -106,6 +106,18 @@ struct ProbeEnvConfig {
   // per-solve simplex iteration cap of EVERY probe LP (serial, parallel
   // workers, background copy).
   int iter_limit;
+  // 2026-09-14 second wave (all default OFF):
+  // HBS_PROBE_PROPSWEEP=1: propagation-only sweep over ALL pairs before any
+  // LP work (classic probing), capped at HBS_PROBE_PROPSWEEP_EVALS evals.
+  bool propsweep;
+  int propsweep_evals;
+  // HBS_PROBE_REDCOST=1: reduced-cost fixing from the duals of every new
+  // base optimum (the decided side's own solve), not only the root's.
+  bool redcost;
+  // HBS_PROBE_SIBWIT=1: side A's optimal solution witnesses side B of the
+  // same pair when it already satisfies B's force (and B's propagated
+  // bounds); B's LP is then skipped.
+  bool sibwit;
 };
 const ProbeEnvConfig& probeEnv() {
   static const ProbeEnvConfig cfg = [] {
@@ -143,6 +155,10 @@ const ProbeEnvConfig& probeEnv() {
     c.capout_secs = dblKnob("HBS_PROBE_CAPOUT_SECS", 2.0);
     c.iter_limit = intKnob("HBS_PROBE_ITERLIMIT", 1000);
     if (c.iter_limit <= 0) c.iter_limit = 1000;
+    c.propsweep = intKnob("HBS_PROBE_PROPSWEEP", 0) != 0;
+    c.propsweep_evals = intKnob("HBS_PROBE_PROPSWEEP_EVALS", 50000);
+    c.redcost = intKnob("HBS_PROBE_REDCOST", 0) != 0;
+    c.sibwit = intKnob("HBS_PROBE_SIBWIT", 0) != 0;
     return c;
   }();
   return cfg;
@@ -1642,7 +1658,17 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
                        : -kHighsInf;
   bool last_eval_extra_changes = false;  // propagation tightened beyond the force
   bool last_ran_lp = false;              // the last evalSide actually solved the LP
-  bool force_eval_prop = false;          // mode 11 pre-sniff: propagate every eval
+  bool force_eval_prop = false;          // pre-sniff / prop sweep: propagate every eval
+  bool in_presniff = false;              // mode 11/12 sniff in progress
+  const bool propsweep_on = probeEnv().propsweep;
+  const bool redcost_on = probeEnv().redcost && use_lp;
+  const bool sibwit_on = probeEnv().sibwit && use_lp;
+  // Sibling witness (option 3): side A's optimal solution, valid for side B
+  // of the SAME pair only (reset after B).  Vectors live in the stash below.
+  bool sib_valid = false;
+  size_t sib_hits = 0, redcost_fixes = 0, sweep_decisions = 0, sweep_evals = 0;
+  const std::vector<double>* sib_col = nullptr;
+  const std::vector<double>* sib_row = nullptr;
   int64_t last_lp_iters = 0;             // simplex iterations of that solve (0 if none)
   bool last_lp_genuine = false;          // see lpGenuineOptimal
   size_t wit_prop_rejects = 0, wit_harvest_rejects = 0;
@@ -1833,6 +1859,27 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       z = kHighsInf;
     } else if (use_lp && lp_ok && lp_off && dbg_scanned < capout_resume_at) {
       z = -kHighsInf;  // LP paused after consecutive cap-outs
+    } else if (use_lp && lp_ok && sib_valid && sib_col && sib_row &&
+               [&]() {
+                 const auto& stk = dom.getDomainChangeStack();
+                 for (size_t k = stack0; k < stk.size(); ++k) {
+                   const HighsDomainChange& c = stk[k];
+                   const std::vector<double>& vec = c.isRow ? *sib_row : *sib_col;
+                   if (c.column < 0 || c.column >= (HighsInt)vec.size()) return false;
+                   const double v = vec[c.column];
+                   const double tol = feastol * std::max(1.0, std::fabs(v));
+                   if (!(c.boundtype == HighsBoundType::kUpper ? v <= c.boundval + tol
+                                                               : v >= c.boundval - tol))
+                     return false;
+                 }
+                 return true;
+               }()) {
+      // Sibling witness hit: A's optimum satisfies B's force and its
+      // propagated bounds, so B's forced LP has a feasible point below the
+      // cutoff -> not refutable.  z is the last provable base bound (a valid
+      // lower bound; B's exact optimum is not known).
+      ++sib_hits;
+      z = base_lb;
     } else if (use_lp && lp_ok && witnessFeasibleForEval(stack0)) {
       // Base-optimum witness hit (see the block above): the side cannot be
       // refuted; z is the base objective when the witness is known to be the
@@ -2166,27 +2213,124 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // Witness bookkeeping shared by the column and row loops.  Side A's
   // optimal solution is stashed only when side B will actually solve the LP
   // (otherwise the LP still holds A's solution when the pair is decided).
-  std::vector<double> stashA_col, stashA_row;
+  std::vector<double> stashA_col, stashA_row, stashA_cdual, stashA_rdual;
+  std::vector<HighsBasisStatus> stashA_cstat, stashA_rstat;
   double stashA_obj = -kHighsInf;
   bool stashA_genuine = false;
   bool ranA = false, ranB = false, exactA = false, exactB = false;
   int64_t itersA = 0, itersB = 0;
+  const bool stash_on = basewit_on || redcost_on || sibwit_on;
   auto afterSideA = [&](double zA, bool doB) {
     ranA = last_ran_lp;
     itersA = last_lp_iters;
     exactA = !last_eval_extra_changes;
     stashA_genuine = false;
-    if (!basewit_on || !ranA || !(zA < cutoff) || !doB) return;
+    sib_valid = false;
+    if (!stash_on || !ranA || !(zA < cutoff) || !doB) return;
     stashA_genuine = last_lp_genuine;
     if (!stashA_genuine) return;
     stashA_obj = lp->getObjective();
     stashA_col = lp->getSolution().col_value;
     stashA_row = lp->getSolution().row_value;
+    if (redcost_on) {
+      stashA_cdual = lp->getSolution().col_dual;
+      stashA_rdual = lp->getSolution().row_dual;
+      stashA_cstat = lp->getLpSolver().getBasis().col_status;
+      stashA_rstat = lp->getLpSolver().getBasis().row_status;
+    }
+    // The sniff evaluates the top pairs fully (leverage needs both z's).
+    if (sibwit_on && !in_presniff) {
+      sib_valid = true;
+      sib_col = &stashA_col;
+      sib_row = &stashA_row;
+    }
   };
   auto afterSideB = [&]() {
     ranB = last_ran_lp;
     itersB = last_lp_iters;
     exactB = !last_eval_extra_changes;
+    sib_valid = false;
+  };
+  // --- Option 1: reduced-cost fixing from a genuine optimum of the current
+  // base (duals + basis statuses + objective z*).  For an open pair, forcing
+  // a nonbasic column away from its bound by distance t costs at least
+  // |d| x t, so z* + |d| x t >= cutoff refutes that side without an LP.
+  // Valid for any restriction of the LP the duals came from -- the forced
+  // LPs are restrictions of it.
+  const bool allow_row_pins_rc =
+      do_row_pairs && (mode & 2) &&
+      (force_row_pins || num_nodes == num_nodes_before_run || (mode & 16));
+  auto redcostFix = [&](const std::vector<HighsBasisStatus>& cst,
+                        const std::vector<double>& cval,
+                        const std::vector<double>& cdual,
+                        const std::vector<HighsBasisStatus>& rst,
+                        const std::vector<double>& rval,
+                        const std::vector<double>& rdual, double zstar) {
+    if (!redcost_on || proved || dom.infeasible()) return;
+    if (!(zstar > -kHighsInf) || (HighsInt)cst.size() < num_col ||
+        (HighsInt)cval.size() < num_col || (HighsInt)cdual.size() < num_col)
+      return;
+    const double need = cutoff - zstar;
+    if (!(need > 0)) return;
+    const double margin = 1e-9 * std::max(1.0, std::fabs(cutoff));
+    auto sideCost = [&](HighsInt j, bool move_up, double target) -> double {
+      // cost of moving nonbasic column j from its bound to `target`
+      if (move_up && cst[j] == HighsBasisStatus::kLower)
+        return std::fabs(cdual[j]) * std::max(0.0, target - cval[j]);
+      if (!move_up && cst[j] == HighsBasisStatus::kUpper)
+        return std::fabs(cdual[j]) * std::max(0.0, cval[j] - target);
+      return 0.0;
+    };
+    for (size_t i = 0; i < pairs.size() && !proved && !dom.infeasible(); ++i) {
+      const HighsInt sc = pairs[i].first, lam = pairs[i].second;
+      if (sc < 0 || sc >= num_col || lam < 0 || lam >= num_col) continue;
+      const double bv = pairs[i].bound_val;
+      const bool s_pinned = pairs[i].at_upper ? dom.col_lower_[sc] >= bv - feastol
+                                              : dom.col_upper_[sc] <= bv + feastol;
+      if (s_pinned || dom.col_upper_[lam] <= feastol) continue;
+      const double cA = sideCost(lam, /*move_up=*/false, 0.0);       // lambda -> 0
+      const double cB = sideCost(sc, pairs[i].at_upper, bv);          // s -> bound
+      const bool rA = cA >= need + margin, rB = cB >= need + margin;
+      if (rA && rB) { proved = true; break; }
+      const HighsDomainChange s_pin{bv, sc, pairs[i].at_upper ? HighsBoundType::kLower
+                                                              : HighsBoundType::kUpper};
+      if (rA) { applyDecision(s_pin); ++redcost_fixes; }
+      else if (rB) { applyDecision({0.0, lam, HighsBoundType::kUpper}); ++redcost_fixes; }
+    }
+    if (!allow_row_pins_rc) return;
+    const HighsInt nrow = (HighsInt)dom.row_upper_.size();
+    if ((HighsInt)rst.size() < nrow || (HighsInt)rval.size() < nrow ||
+        (HighsInt)rdual.size() < nrow)
+      return;
+    for (size_t i = 0; i < row_pairs.size() && !proved && !dom.infeasible(); ++i) {
+      const HighsInt row = row_pairs[i].first, lam = row_pairs[i].second;
+      if (lam < 0 || lam >= num_col || row < 0 || row >= nrow) continue;
+      if (dom.col_upper_[lam] <= feastol) continue;
+      const double bv = row_pairs[i].bound_val;
+      if (row_pairs[i].at_upper ? dom.row_lower_[row] >= bv - feastol
+                                : dom.row_upper_[row] <= bv + feastol)
+        continue;
+      const double cA = sideCost(lam, false, 0.0);
+      double cB = 0.0;
+      if (row_pairs[i].at_upper && rst[row] == HighsBasisStatus::kLower)
+        cB = std::fabs(rdual[row]) * std::max(0.0, bv - rval[row]);
+      else if (!row_pairs[i].at_upper && rst[row] == HighsBasisStatus::kUpper)
+        cB = std::fabs(rdual[row]) * std::max(0.0, rval[row] - bv);
+      const bool rA = cA >= need + margin, rB = cB >= need + margin;
+      if (rA && rB) { proved = true; break; }
+      const HighsDomainChange pin =
+          row_pairs[i].at_upper ? HighsDomainChange{bv, row, HighsBoundType::kLower, true}
+                                : HighsDomainChange{bv, row, HighsBoundType::kUpper, true};
+      if (rA) { applyDecision(pin); ++redcost_fixes; }
+      else if (rB) { applyDecision({0.0, lam, HighsBoundType::kUpper}); ++redcost_fixes; }
+    }
+  };
+  auto redcostFixFromLp = [&]() {
+    if (!redcost_on || !last_lp_genuine) return;
+    const auto& sol = lp->getSolution();
+    const auto& bas = lp->getLpSolver().getBasis();
+    redcostFix(bas.col_status, sol.col_value, sol.col_dual, bas.row_status,
+               sol.row_value, sol.row_dual, lp->getObjective());
   };
   // After the pair's decision was applied: dom ∩ decided-side is the new
   // base, and the decided side's own optimal solution is its optimum.  `v0`
@@ -2194,6 +2338,18 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // decided side leaves the existing witness in place -- it satisfies the
   // decision already and verifyWitness re-checks the cascade.
   auto harvestPairDecision = [&](bool rA, bool rB, size_t v0) {
+    // Reduced-cost fixing (option 1) from the decided side's own optimum:
+    // B's is the LP's current solution when B ran; A's is the stash.
+    if (redcost_on) {
+      if (rA && ranB) redcostFixFromLp();
+      else if (rB && ranA && stashA_genuine) {
+        if (ranB)
+          redcostFix(stashA_cstat, stashA_col, stashA_cdual, stashA_rstat,
+                     stashA_row, stashA_rdual, stashA_obj);
+        else
+          redcostFixFromLp();
+      }
+    }
     if (!basewit_on) return;
     if (rA) {
       if (ranB) harvestWitnessFromLp(last_lp_genuine, exactB, v0);
@@ -2247,6 +2403,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // scan never reached.  `scanned` marks positions handed out by pickNext.
   std::vector<char> scanned(order.size(), 0);
   size_t epilogue_pos = order.size();  // walks down over the top pairs
+  size_t sweep_pos = 0;                // option 2 sweep cursor
   // Mode 9 state: 0 = sniffing the top pairs, 1 = default order for the
   // rest (sniff decided something), 2 = ascending over the rest (mode 7).
   const bool sniff_mode = order_mode_now == 9;
@@ -2336,6 +2493,11 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       return true;
     }
     if (!two_cursor) {
+      if (scan_phase == 5) {  // propagation-only sweep over every pair
+        if (sweep_pos >= order.size()) return false;
+        i = order[sweep_pos++];
+        return true;
+      }
       if (scan_phase == 3 || scan_phase == 4) {  // top pairs: mode 10 epilogue / mode 11 pre-sniff
         while (epilogue_pos > 0 && order.size() - epilogue_pos < sniff_len_knob) {
           --epilogue_pos;
@@ -2410,6 +2572,9 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     // futility and tail gates (the tail has typically fired already).
     if (scan_phase < 3 && futileAbort()) break;
     if (scan_phase < 3 && tailAbort()) break;
+    if (scan_phase == 5 &&
+        dbg_scanned - sweep_evals >= (size_t)std::max(0, probeEnv().propsweep_evals))
+      break;
     if (scan_phase == 2 && futilityElapsed() - fallback_start >= fallback_budget) {
       if (probeEnv().trace)
         fprintf(stderr,
@@ -2443,8 +2608,8 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     // neither fixing propagates to infeasibility -- the case single-sided
     // probing misses. Exactly one side >= cutoff refutes it, so its
     // opposite is decided.
-    const bool doA = !adapt || !abortA_c;   // LP-probe A unless that side aborted
-    const bool doB = !adapt || !abortB_c;
+    const bool doA = scan_phase != 5 && (!adapt || !abortA_c);  // LP-probe A unless aborted / sweep
+    const bool doB = scan_phase != 5 && (!adapt || !abortB_c);
     const double zA = evalSide({0.0, lam, HighsBoundType::kUpper}, doA);
     afterSideA(zA, doB);
     if (cancel.load(std::memory_order_relaxed) || pastDeadline()) break;
@@ -2545,8 +2710,8 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     if (cancel.load(std::memory_order_relaxed) || pastDeadline()) break;
     drainShare();
     if (proved) break;
-    if (futileAbort()) break;
-    if (tailAbort()) break;
+    if (scan_phase < 3 && futileAbort()) break;
+    if (scan_phase < 3 && tailAbort()) break;
     if (basewit_on) verifyWitness();
     const HighsInt row = row_pairs[i].first;
     const HighsInt lam = row_pairs[i].second;
@@ -2566,8 +2731,8 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
             : HighsDomainChange{bv, row, HighsBoundType::kUpper, true};
     // side A forces lambda=0 (opposite = the row pin), side B forces the pin
     // (opposite lambda=0); closure/decision logic mirrors the column pairs.
-    const bool doA = !adapt || !abortA_r;
-    const bool doB = !adapt || !abortB_r;
+    const bool doA = scan_phase != 5 && (!adapt || !abortA_r);
+    const bool doB = scan_phase != 5 && (!adapt || !abortB_r);
     const double zA = evalSide({0.0, lam, HighsBoundType::kUpper}, doA);
     afterSideA(zA, doB);
     if (cancel.load(std::memory_order_relaxed) || pastDeadline()) break;
@@ -2611,6 +2776,40 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     rowLoop();
     columnLoop();
   } else {
+    if (propsweep_on && !proved) {
+      // Option 2: classic probing -- propagate every side of every pair with
+      // no LP at all, harvesting the free refutations and their cascades
+      // before any LP work.  Exempt from the stall (no LP misses), the
+      // futility gate and the tail; capped at propsweep_evals evals.
+      scan_phase = 5;
+      force_eval_prop = true;
+      sweep_evals = dbg_scanned;
+      const size_t dec0 = out.size();
+      columnLoop();
+      if (!proved) rowLoop();
+      force_eval_prop = false;
+      sweep_decisions = out.size() - dec0;
+      sweep_evals = dbg_scanned - sweep_evals;
+      scan_phase = 1;
+      abortA_c = abortB_c = false;
+      missA_c = missB_c = 0;
+      if (probeEnv().trace)
+        fprintf(stderr, "[probe-sweep] propagation-only sweep: %zu evals, %zu decisions\n",
+                sweep_evals, sweep_decisions);
+    }
+    // Option 1 at the pass base: the warm solve's duals (the root caps used
+    // the root's; after the sweep the base may already be tighter).
+    if (redcost_on && !proved && use_lp) {
+      if (sweep_decisions > 0 || !lp->getLpSolver().getInfo().valid) {
+        // Re-solve the base so the duals describe the swept domain.
+        HighsLpRelaxation::Status st = lp->resolveLp(&dom);
+        last_lp_genuine = lpGenuineOptimal(st);
+        lp_dirty = false;
+      } else {
+        last_lp_genuine = lpGenuineOptimal(warm_status);
+      }
+      redcostFixFromLp();
+    }
     if (presniff && use_lp && !proved) {
       // Pre-sniff: the top pairs with propagation forced.  Mode 11 solves
       // them on the main LP and restores its basis afterwards; mode 12
@@ -2632,7 +2831,9 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       }
       scan_phase = 4;
       force_eval_prop = true;
+      in_presniff = true;
       columnLoop();
+      in_presniff = false;
       force_eval_prop = false;
       presniff_decisions = out.size();
       if (presniff_on_copy) {
@@ -2699,6 +2900,10 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
             "cutoff=%.6g\n",
             dbg_scanned, dbg_prop + dbg_lpref, dbg_prop, dbg_lpref, out.size(),
             stall_limit, dbg_minobj, dbg_maxobj, cutoff);
+  if (probeEnv().trace && (propsweep_on || redcost_on || sibwit_on))
+    fprintf(stderr,
+            "[probe-opts] sweep-decisions=%zu redcost-fixes=%zu sibling-witness-hits=%zu\n",
+            sweep_decisions, redcost_fixes, sib_hits);
   if (probeEnv().trace && basewit_on)
     fprintf(stderr,
             "[probe-wit] base-witness hits=%zu (LP solves skipped) "
