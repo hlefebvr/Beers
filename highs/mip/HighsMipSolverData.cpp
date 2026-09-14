@@ -1343,6 +1343,22 @@ HighsInt HighsMipSolverData::applyProbeProofFBBT(const ProbeProof& proof) {
   return num_changes;
 }
 
+// HBS_PROBE_ORDER (2026-09-14 experiment, default 0): 0 = largest |root
+// value| first (historical), 1 = smallest first, 2 = root reduced-cost score
+// first, 3 = interleaved from both ends, 4 = adaptive two-cursor scan inside
+// probePass over the default order, 5 = ascending with 0-iteration solves not
+// counted as misses and a descending fallback phase when the ascending scan
+// decided nothing (see probePass), 6 = ascending over the pairs with at least
+// one side NOT already satisfied by the root optimum, then the trivial pairs
+// in default order.  Latched per process.
+static int probeOrderMode() {
+  static const int v = [] {
+    const char* p = std::getenv("HBS_PROBE_ORDER");
+    return p ? std::atoi(p) : 0;
+  }();
+  return v;
+}
+
 // Column-pair scan order: largest |root-LP value| first (stable), falling back
 // to index order when the root snapshot is not yet available. See the header.
 std::vector<size_t> HighsMipSolverData::complementarityProbeOrder() const {
@@ -1377,11 +1393,33 @@ std::vector<size_t> HighsMipSolverData::complementarityProbeOrder() const {
   //       cutoff is closest to refuting, and whose refuting solve exits
   //       earliest,
   //   3 = interleave 0 and 1 (alternate from both ends of the value order).
-  static const int order_mode = [] {
-    const char* p = std::getenv("HBS_PROBE_ORDER");
-    return p ? std::atoi(p) : 0;
-  }();
-  if (order_mode == 1) {
+  const int order_mode = probeOrderMode();
+  if (order_mode == 6) {
+    // A pair whose dual is 0 AND whose primal member sits at its reference
+    // bound in the root optimum has two no-op sides: neither forced LP can
+    // move, so the LP never refutes it (only propagation can).  Scanned in
+    // ascending order those pairs are what eats the stall budget on eil33 /
+    // nursesched; scanned last they cost the pass nothing until the
+    // productive pairs are done.
+    auto trivial = [&](size_t k) -> bool {
+      const HighsInt sc = pairs[k].first, lc = pairs[k].second;
+      if (sc < 0 || sc >= num_col || lc < 0 || lc >= num_col) return false;
+      const double tol = mipsolver.mipdata_->feastol;
+      const bool lam0 = std::fabs(complrootvalue[lc]) <= tol;
+      const bool s_at = pairs[k].at_upper
+                            ? complrootvalue[sc] >= pairs[k].bound_val - tol
+                            : complrootvalue[sc] <= pairs[k].bound_val + tol;
+      return lam0 && s_at;
+    };
+    std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+      const bool ta = trivial(a), tb = trivial(b);
+      if (ta != tb) return !ta;               // non-trivial first
+      return ta ? prio(a) > prio(b)           // trivial: default order
+                : prio(a) < prio(b);          // non-trivial: ascending
+    });
+    return order;
+  }
+  if (order_mode == 1 || order_mode == 5) {
     std::stable_sort(order.begin(), order.end(),
                      [&](size_t a, size_t b) { return prio(a) < prio(b); });
     return order;
@@ -1586,6 +1624,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
                        : -kHighsInf;
   bool last_eval_extra_changes = false;  // propagation tightened beyond the force
   bool last_ran_lp = false;              // the last evalSide actually solved the LP
+  int64_t last_lp_iters = 0;             // simplex iterations of that solve (0 if none)
   bool last_lp_genuine = false;          // see lpGenuineOptimal
   size_t wit_prop_rejects = 0, wit_harvest_rejects = 0;
   // A harvestable solve: resolveLp can promote a non-primal-feasible solve
@@ -1805,7 +1844,9 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
           (force.boundtype == HighsBoundType::kUpper
                ? dbg_base_col[force.column] <= force.boundval + feastol
                : dbg_base_col[force.column] >= force.boundval - feastol);
+      const int64_t it_before = lp->getNumLpIterations();
       HighsLpRelaxation::Status st = lp->resolveLp(&dom);
+      last_lp_iters = lp->getNumLpIterations() - it_before;
       last_lp_status = st;
       last_lp_genuine = lpGenuineOptimal(st);
       lp_dirty = true;  // the force is in the LP until the next flush
@@ -1928,6 +1969,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       if (trace_time) dbg_t_back += mipsolver.timer_.read() - tb0;
     }
     last_ran_lp = ran_lp;
+    if (!ran_lp) last_lp_iters = 0;
     return z;
   };
   // Apply a decided side globally (record it + cascade its propagation). Sets
@@ -2109,8 +2151,10 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   double stashA_obj = -kHighsInf;
   bool stashA_genuine = false;
   bool ranA = false, ranB = false, exactA = false, exactB = false;
+  int64_t itersA = 0, itersB = 0;
   auto afterSideA = [&](double zA, bool doB) {
     ranA = last_ran_lp;
+    itersA = last_lp_iters;
     exactA = !last_eval_extra_changes;
     stashA_genuine = false;
     if (!basewit_on || !ranA || !(zA < cutoff) || !doB) return;
@@ -2122,6 +2166,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   };
   auto afterSideB = [&]() {
     ranB = last_ran_lp;
+    itersB = last_lp_iters;
     exactB = !last_eval_extra_changes;
   };
   // After the pair's decision was applied: dom ∩ decided-side is the new
@@ -2141,7 +2186,79 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
         harvestWitnessFromLp(last_lp_genuine, exactA, v0);
     }
   };
-  for (size_t ii = 0; ii < order.size() && !proved; ++ii) {
+  // --- Adaptive two-cursor scan (HBS_PROBE_ORDER=4, experiment 2026-09-14).
+  // The yield curves showed no fixed order wins: smallest-value-first is a
+  // 5-6x LP-iteration win on the xu family but collapses eil33 / nursesched
+  // (their refuting pairs are the large-value ones, and the small-value
+  // no-ops feed the per-side stall), while largest-first is the reverse.
+  // Two cursors walk `order` (largest first) from both ends; each pair is
+  // taken from the end with the better recent yield per LP iteration
+  // (decisions / (iterations + 1), decayed), alternating for the first 16
+  // picks and exploring the other end every 8th pick.  A side's miss is
+  // counted only when its solve pivoted (a 0-iteration no-op was not a
+  // question the LP answered), so a run of trivially satisfied pairs cannot
+  // abort a side.  Modes 0-3 keep the sequential scan.
+  const bool two_cursor = probeOrderMode() == 4 && order.size() >= 2;
+  // --- Mode 5: ascending scan, 0-iteration solves are not misses, and if
+  // the ascending phase ends (both sides stalled) with NO decision the
+  // remaining pairs are scanned in DESCENDING order with fresh stall
+  // counters.  Two-cursor mode 4 measured wrong-footed: the yield sits in
+  // the MIDDLE of the value range, the smallest pairs are no-ops that earn
+  // the low cursor no score, so it drifted to the expensive top end.
+  const bool asc_fallback = probeOrderMode() == 5;
+  const bool noop_rule = two_cursor || asc_fallback;
+  int scan_phase = 1;
+  size_t phase2_pos = order.size();  // walks down to seq_ii in phase 2
+  size_t seq_ii = 0;                 // sequential modes
+  size_t cur_hi = 0, cur_lo = order.size();  // [cur_hi, cur_lo) unscanned
+  double yield_hi = 0.0, yield_lo = 0.0;     // decayed decisions
+  double cost_hi = 1.0, cost_lo = 1.0;       // decayed iterations (+1)
+  size_t picks = 0, picks_lo = 0, dec_lo = 0, dec_hi = 0;
+  int64_t it_lo = 0, it_hi = 0;
+  bool from_lo = false;
+  auto pickNext = [&](size_t& i) -> bool {
+    if (!two_cursor) {
+      if (scan_phase == 2) {
+        if (phase2_pos <= seq_ii) return false;
+        i = order[--phase2_pos];
+        return true;
+      }
+      if (seq_ii >= order.size()) return false;
+      i = order[seq_ii++];
+      return true;
+    }
+    if (cur_hi >= cur_lo) return false;
+    const double score_lo = yield_lo / cost_lo, score_hi = yield_hi / cost_hi;
+    const bool prefer_lo = score_lo > score_hi;
+    if (picks < 16) from_lo = (picks % 2) == 1;
+    else if (picks % 8 == 7) from_lo = !prefer_lo;  // explore the other end
+    else from_lo = prefer_lo;
+    ++picks;
+    if (from_lo) {
+      ++picks_lo;
+      i = order[--cur_lo];
+    } else {
+      i = order[cur_hi++];
+    }
+    return true;
+  };
+  // Credit the pair just evaluated to the cursor that picked it.
+  auto creditPair = [&](bool decided, int64_t iters) {
+    if (!two_cursor) return;
+    constexpr double kDecay = 0.9;
+    if (from_lo) {
+      yield_lo = kDecay * yield_lo + (decided ? 1.0 : 0.0);
+      cost_lo = kDecay * cost_lo + (double)iters + 1.0;
+      it_lo += iters;
+      dec_lo += decided;
+    } else {
+      yield_hi = kDecay * yield_hi + (decided ? 1.0 : 0.0);
+      cost_hi = kDecay * cost_hi + (double)iters + 1.0;
+      it_hi += iters;
+      dec_hi += decided;
+    }
+  };
+  while (!proved) {
     if (cancel.load(std::memory_order_relaxed) || pastDeadline()) break;
     drainShare();
     if (proved) break;
@@ -2150,7 +2267,8 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     if (futileAbort()) break;
     if (tailAbort()) break;
     if (basewit_on) verifyWitness();
-    const size_t i = order[ii];
+    size_t i;
+    if (!pickNext(i)) break;
     if (i >= pairs.size()) continue;
     const HighsInt s = pairs[i].first, lam = pairs[i].second;
     if (s < 0 || s >= num_col || lam < 0 || lam >= num_col) continue;
@@ -2220,13 +2338,42 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       // Witness-skips count as misses: a hit means the LP would have returned
       // z<cutoff (a miss), so this reproduces the baseline scan/abort behavior
       // exactly -- the scan itself is not free (dense propagation per eval).
-      updateSide(rA, doA && (witmiss || ranA || rA), missA_c, abortA_c);
-      updateSide(rB, doB && (witmiss || ranB || rB), missB_c, abortB_c);
-      if (abortA_c && abortB_c) break;   // both column-loop sides unproductive
-    } else if (stallCheck()) {
-      break;
+      // A miss needs an LP answer: with WITMISS=0 a witness skip is none,
+      // in the two-cursor scan a 0-iteration no-op solve is none either.
+      const bool askedA = (witmiss || ranA) && (!noop_rule || itersA > 0);
+      const bool askedB = (witmiss || ranB) && (!noop_rule || itersB > 0);
+      updateSide(rA, doA && (askedA || rA), missA_c, abortA_c);
+      updateSide(rB, doB && (askedB || rB), missB_c, abortB_c);
+      creditPair(rA || rB, itersA + itersB);
+      if (abortA_c && abortB_c) {        // both column-loop sides unproductive
+        if (asc_fallback && scan_phase == 1 && out.empty() &&
+            !seen_peer_decision) {
+          // Ascending phase decided nothing: its productive region was not
+          // at the small end.  Rescan the unscanned remainder from the
+          // large end with fresh counters (bounded by one more stall run).
+          scan_phase = 2;
+          abortA_c = abortB_c = false;
+          missA_c = missB_c = 0;
+          if (probeEnv().trace)
+            fprintf(stderr,
+                    "[probe-order] ascending phase stalled with no decision "
+                    "after %zu evals; descending fallback over %zu pairs\n",
+                    dbg_scanned, order.size() - seq_ii);
+          continue;
+        }
+        break;
+      }
+    } else {
+      creditPair(rA || rB, itersA + itersB);
+      if (stallCheck()) break;
     }
   }
+  if (probeEnv().trace && two_cursor)
+    fprintf(stderr,
+            "[probe-cursor] picks=%zu lo=%zu (dec=%zu it=%lld) hi=%zu (dec=%zu "
+            "it=%lld) unscanned=%zu\n",
+            picks, picks_lo, dec_lo, (long long)it_lo, picks - picks_lo, dec_hi,
+            (long long)it_hi, cur_lo > cur_hi ? cur_lo - cur_hi : 0);
   // Row-pin decisions change global ROW bounds. The serial root probe applies
   // them directly to the live domain, so it only pins while the tree is empty
   // (num_nodes guard; bit 4 overrides). The background side-probe (force_row_pins)

@@ -597,3 +597,46 @@ pass cut at points along the yield curve) remains the way to measure it.
 two-phase scan: ascending with `WITMISS=0` semantics until the stall would
 fire with no decision, then the descending remainder; measure on the
 41-instance probe population with fixings, iterations and yield curves.
+
+### Adaptive and hybrid orders (modes 4-6, 2026-09-14): all measured negative
+
+| instance | 0 default | 1 ascending | 4 two-cursor | 5 asc + no-op rule + fallback | 6 asc non-trivial first |
+|---|---|---|---|---|---|
+| xuLarge1000-1 | 349 / 41204 | 349 / **7510** | 349 / 38965 | 349 / 32770 | 349 / 32487 |
+| xuLarge800-2 | 274 / 27245 | 274 / **5078** | 274 / 26386 | 274 / 19663 | 274 / 18976 |
+| xuLarge600-10 | 211 / 17577 | 211 / **3465** | 211 / 17025 | 211 / 13593 | 211 / 13541 |
+| eil33-2 | 2256 / 7751 | 0 / 0 | 2257 / 21527 | 2256 / 7928 (6842 solves) | 2256 / 7324 |
+| nursesched | 933 / 41764 | 0 / 34734 | 933 / 49352 | 1943 / 148889 | 0 / 37166 |
+| neos-2978193 | 5259 / 15570 | 7896 / 13616 | 6212 / 46381 | 7912 / 26702 | 5967 / 48902 |
+
+(fixings / probe LP iterations)
+
+* **Mode 4** (two cursors from both ends, pick by recent decisions per
+  iteration): drifts to the expensive large end everywhere.  The yield is
+  not at the small end but in the MIDDLE of the value range; the smallest
+  pairs are no-ops that earn the low cursor no score.
+* **Mode 5** (ascending, 0-iteration solves not counted as misses,
+  descending fallback if the ascending phase decided nothing): restores
+  eil33 but removes the stall's natural exit, so the scan runs on into the
+  expensive region (xu 4x more iterations than mode 1; nursesched 3.5x the
+  default after the fallback).
+* **Mode 6** (ascending over pairs with at least one non-trivial side at
+  the root optimum, trivial pairs last): restores eil33 at a cheaper pass
+  than the default (1.08 vs 1.53 s), still 0 fixings on nursesched, and
+  loses most of the xu win.
+
+**What the xu win actually is.**  Modes 1 and 6 scan the SAME 560 pairs and
+find the SAME 274 fixings on xuLarge800-2; mode 1 needs 5078 pivots, mode 6
+18976, the default 27245.  The difference is warm-start locality only: in
+mode 1 the no-op pairs interleaved with the real ones re-anchor the LP at
+the base optimum for free, so every real solve starts from the base and
+moves a small distance; remove the no-ops (mode 6) or skip their solves
+(`BASEWIT`, mode 1w: 20308) and each real solve chains from the previous
+forced vertex instead.  So the lever is "ascending order + re-anchoring at
+the base between pairs", which is the frozen-base rewind that measured as a
+LOSS in 2026-07 -- measured then in DESCENDING order, where every solve is a
+far move.  Untested and the most promising next step: ascending order with
+an explicit base re-solve between pairs, or the anchor-restore machinery
+revived under ascending order.  nursesched is the counterexample to keep in
+the set: its refuting pairs are the large-value ones and no ascending
+variant reaches them before the stall.
