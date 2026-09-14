@@ -81,6 +81,13 @@ struct ProbeEnvConfig {
   // HBS_PROBE_BASEWIT=1: skip the forced LP of a side the current base
   // optimum already satisfies (lossless: z == base objective exactly).
   bool basewit;
+  // HBS_PROBE_WITMISS (default 1): whether a witness-skipped side counts as
+  // a MISS for the per-side yield-stall.  1 reproduces the pre-witness
+  // scan/abort behaviour exactly; 0 counts only sides the LP was actually
+  // asked about, so a run of trivially satisfied pairs (both sides no-ops
+  // at the base optimum) cannot abort the pass before its productive
+  // region -- the failure mode of smallest-value-first on eil33.
+  bool witmiss;
   // HBS_PROBE_TAIL_MIN (effort-secs, 0 = off) / HBS_PROBE_TAIL_FRAC: abort a
   // pass once the effort since its last decision exceeds
   // max(_MIN, _FRAC x effort spent up to that decision).
@@ -129,6 +136,7 @@ const ProbeEnvConfig& probeEnv() {
     c.rootlb = flagDefaultOn("HBS_PROBE_ROOTLB");
     c.dualproof = flagDefaultOn("HBS_PROBE_DUALPROOF");
     c.basewit = intKnob("HBS_PROBE_BASEWIT", 0) != 0;
+    c.witmiss = intKnob("HBS_PROBE_WITMISS", 1) != 0;
     c.tail_min = dblKnob("HBS_PROBE_TAIL_MIN", 0.0);
     c.tail_frac = dblKnob("HBS_PROBE_TAIL_FRAC", 1.0);
     c.capout = intKnob("HBS_PROBE_CAPOUT", 0);
@@ -1358,8 +1366,60 @@ std::vector<size_t> HighsMipSolverData::complementarityProbeOrder() const {
             : 0.0;
     return std::max(s_res, v(pairs[k].second));
   };
+  // Scan-order experiment (HBS_PROBE_ORDER, 2026-09-14; default 0 = the
+  // historical largest-|value|-first).  The yield curves showed the value
+  // order puts the refuting pairs LAST on the xu / bmilplib / interKP
+  // families (half the fixings only after 76-97 % of the pass effort), so:
+  //   1 = smallest |value| first (the reverse),
+  //   2 = root reduced-cost score first: predicted objective increase of
+  //       forcing each side (|redcost| x distance to the forced bound, 0 for
+  //       basic columns), max over the two sides, largest first -- pairs the
+  //       cutoff is closest to refuting, and whose refuting solve exits
+  //       earliest,
+  //   3 = interleave 0 and 1 (alternate from both ends of the value order).
+  static const int order_mode = [] {
+    const char* p = std::getenv("HBS_PROBE_ORDER");
+    return p ? std::atoi(p) : 0;
+  }();
+  if (order_mode == 1) {
+    std::stable_sort(order.begin(), order.end(),
+                     [&](size_t a, size_t b) { return prio(a) < prio(b); });
+    return order;
+  }
+  if (order_mode == 2 && (HighsInt)complrootredcost.size() >= num_col) {
+    auto rcscore = [&](size_t k) -> double {
+      const HighsInt s = pairs[k].first, l = pairs[k].second;
+      double best = 0.0;
+      if (l >= 0 && l < num_col)
+        best = std::max(best, std::fabs(complrootredcost[l]) *
+                                  std::fabs(complrootvalue[l]));
+      if (s >= 0 && s < num_col) {
+        const double dist = pairs[k].at_upper
+                                ? pairs[k].bound_val - complrootvalue[s]
+                                : complrootvalue[s] - pairs[k].bound_val;
+        best = std::max(best, std::fabs(complrootredcost[s]) *
+                                  std::fabs(dist));
+      }
+      return best;
+    };
+    std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+      const double sa = rcscore(a), sb = rcscore(b);
+      return sa != sb ? sa > sb : prio(a) > prio(b);
+    });
+    return order;
+  }
   std::stable_sort(order.begin(), order.end(),
                    [&](size_t a, size_t b) { return prio(a) > prio(b); });
+  if (order_mode == 3) {
+    std::vector<size_t> mixed;
+    mixed.reserve(order.size());
+    size_t lo = 0, hi = order.size();
+    while (lo < hi) {
+      mixed.push_back(order[lo++]);
+      if (lo < hi) mixed.push_back(order[--hi]);
+    }
+    return mixed;
+  }
   return order;
 }
 
@@ -2000,6 +2060,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // the loop.  Skipping only ever forgoes a valid fixing (larger tree), never
   // emits a wrong one, so correctness holds regardless of stall_limit.
   const bool adapt = probeEnv().adapt;
+  const bool witmiss = probeEnv().witmiss;  // see ProbeEnvConfig
   size_t missA_c = 0, missB_c = 0;      // column-loop per-side consecutive misses
   bool abortA_c = false, abortB_c = false;
   auto updateSide = [&](bool refuted, bool did_lp, size_t& miss, bool& aborted) {
@@ -2159,8 +2220,8 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       // Witness-skips count as misses: a hit means the LP would have returned
       // z<cutoff (a miss), so this reproduces the baseline scan/abort behavior
       // exactly -- the scan itself is not free (dense propagation per eval).
-      updateSide(rA, doA, missA_c, abortA_c);
-      updateSide(rB, doB, missB_c, abortB_c);
+      updateSide(rA, doA && (witmiss || ranA || rA), missA_c, abortA_c);
+      updateSide(rB, doB && (witmiss || ranB || rB), missB_c, abortB_c);
       if (abortA_c && abortB_c) break;   // both column-loop sides unproductive
     } else if (stallCheck()) {
       break;
@@ -2238,8 +2299,8 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     if (rA || rB) harvestPairDecision(rA, rB, v0);
     if (proved) break;
     if (adapt) {
-      updateSide(rA, doA, missA_r, abortA_r);
-      updateSide(rB, doB, missB_r, abortB_r);
+      updateSide(rA, doA && (witmiss || ranA || rA), missA_r, abortA_r);
+      updateSide(rB, doB && (witmiss || ranB || rB), missB_r, abortB_r);
       if (abortA_r && abortB_r) break;   // both row-loop sides unproductive
     } else if (stallCheck()) {
       break;

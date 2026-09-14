@@ -515,3 +515,85 @@ cross as late as 624 iterations on nursesched, 377 on interKP -- a cap that
 saves the p99=1000 open solves loses refutations), and the LP fixed cost per
 solve (rebuild / computeDual / bound-change API) -- at 45-108 iterations per
 solve the pivots dominate.
+
+## Yield curves and scan order (2026-09-14, `[probe-yield]`, `HBS_PROBE_ORDER`)
+
+`[probe-yield]` (under `HBS_PROBE_TRACE`) records one point per decision:
+evals, deterministic effort and LP wall so far.  Over 20 instances that run
+a pass (`-t 120 -j 1`, this machine) the curves split into two populations:
+
+| shape | instances | 50 % of fixings in by | dead tail |
+|---|---|---|---|
+| back-loaded | xuLarge800-4 / 1000-1 / 600-10 / 800-2, bmilplib_410_8, interKP, eil33 | 76-97 % of the effort | 0-1 % |
+| front-loaded | nursesched (12 %), nw04-0.1 (35 %), neos-3024952-loue (0 %), mushroom (0 %) | | 58-100 % |
+
+In the default largest-|value|-first order the refuting pairs of the whole
+xu / bmilplib / interKP group come LAST: nothing is in hand at 25 % of the
+effort.  That is why truncating those passes hurt (interKP, `_STALL_MAX`
+notes above) -- the remedy there is to move the yield forward, not to cut
+the pass; the tail abort is the remedy for the other population.
+
+### Scan-order experiment (10 probe-heavy instances, `HBS_PROBE_ORDER`)
+
+0 = default (largest |value| first), 1 = smallest first, 2 = root reduced-cost
+score first, 3 = interleaved from both ends.  Fixings / probe LP iterations:
+
+| instance | 0 (default) | 1 (ascending) | 2 (redcost) | 3 (interleave) |
+|---|---|---|---|---|
+| xuLarge1000-1 | 349 / 41204 | 349 / **7510** | = default | 349 / 36039 |
+| xuLarge800-2 | 274 / 27245 | 274 / **5078** | = default | 274 / 23135 |
+| xuLarge600-10 | 211 / 17577 | 211 / **3465** | = default | 211 / 14800 |
+| xuLarge800-4 | 47 / 18436 | **299** / 3654 | = default | 299 / 23783 |
+| bmilplib_410_8 | 170 / 9649 | 148 / 4953 | = default | 148 / 8200 |
+| interKP-500-100-4-3 | 270 / 56910 | 268 / 51161 | = default | 269 / 52225 |
+| eil33-2_0_100 | 2256 / 7751 | **0** / 0 | 2257 / 11015 | 2257 / 11527 |
+| nursesched-sprint02 | 933 / 41764 | **0** / 34734 | 1278 / 54183 | 844 / 39618 |
+| neos-2978193-inde | 5259 / 15570 | 7896 / 13616 | **0** / 5049 (timeout) | 7230 / 40132 |
+| general20-30-20-20-20-1 | 31 / 1953 | 27 / 1691 | 32 / 2041 | 35 / 1922 |
+
+* **Ascending order is a 5-6x LP-iteration win on the entire xu family at
+  identical fixings** (probe wall roughly halved, xuLarge800-4 also finds
+  6x the fixings): small-value pairs refute in a few pivots and their
+  decisions cascade early.
+* **Ascending order collapses to zero fixings on eil33 and nursesched.**
+  eil33 shows the mechanism exactly: 180 solves, 0 iterations in total --
+  the small-value pairs are no-ops at the base optimum, every no-op counts
+  as a miss, and the per-side stall (`_STALL_MAX` 160) aborts both sides
+  before the productive pairs.  This is what the historical choice of the
+  descending order protected against (eil33 was its motivating case).
+* The reduced-cost score ties to zero on basic columns, so it degenerates to
+  the default order on the xu group, and it collapses neos-2978193 (0
+  fixings, timeout).  Interleaving never collapses anywhere but keeps most
+  of the default order's cost on xu.
+
+### Not counting witness-skipped sides as misses (`HBS_PROBE_WITMISS=0`)
+
+With `HBS_PROBE_BASEWIT=1`, a no-op side is a witness hit; `WITMISS=0`
+stops it from feeding the stall counters.  Ascending order + witness +
+`WITMISS=0` restores eil33 (2256 fixings, 87 solves, probe 1.53 -> 0.86 s)
+but not nursesched (8 fixings: its refuting pairs are the LARGE-value ones,
+and 160 genuine LP misses still arrive first), and it gives back most of
+the xu iteration win (xuLarge1000-1 7510 -> 31599, xuLarge800-2 5078 ->
+20308): with the no-op walk-back solves skipped, each real solve chains from
+the previous real optimum instead of the base, and on ascending order the
+walk-back to base is the cheaper warm start.  (Consistent with, not
+contradicting, the frozen-base finding above: that measured far solves in
+descending order.)
+
+### Fixings versus tree effort, what the data says so far
+
+nursesched under the six configurations: 933 fixings -> 1096 nodes / 74 s,
+0 -> 31 nodes / 10 s, 8 -> 257 / 29 s, 1278 -> 28 / 19 s, 844 -> 1535 / 90 s.
+No monotone relation -- this tree sits in the documented noise floor, so the
+data neither shows fixings helping nor hurting there.  On the xu group the
+fixing set is identical across orders and so is the tree (100 / 151 / 25
+nodes), i.e. the order only changes the price.  On neos-2978193 losing the
+fixings (order 2) turns a 47 s solve into a timeout, and on xuLarge800-4
+the extra 252 fixings do nothing to a 1-node tree.  The value of a fixing is
+instance-shaped; the truncated-tree experiment (rerun the tree with the
+pass cut at points along the yield curve) remains the way to measure it.
+
+**No single order dominates.**  The robust candidate to test next is a
+two-phase scan: ascending with `WITMISS=0` semantics until the stall would
+fire with no decision, then the descending remainder; measure on the
+41-instance probe population with fixings, iterations and yield curves.
