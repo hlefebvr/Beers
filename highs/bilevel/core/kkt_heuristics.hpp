@@ -586,6 +586,36 @@ namespace highs::bilevel
               cands.push_back(std::move(gc));
             }
 
+          // Optimal follower completion, on the same root leader point.  It
+          // runs BEFORE PADM for the same reason greedy-first does: its point
+          // becomes PADM's warm start and objective cut.  Its whole population
+          // is the one the coupling gate turns greedy off on, so on those
+          // instances this is the only completion that runs at all.
+          if (r_.fc_enabled_)
+            {
+              r_.greedy_cancel_.store(false);
+              // own thread: an aux solve on the engine thread hits the
+              // thread-local scheduler mismatch (see polish_candidate)
+              auto ffut = std::async(std::launch::async,
+                [this, data_out] { return fc_compute_root(data_out); });
+              bool ffound = false;
+              try { ffound = ffut.get(); }
+              catch (const std::exception&) { ffound = false; }
+              HeurCandidate fcc = fc_candidate(ffound);
+              if (fcc.found && !r_.have_greedy_seed_)
+                {
+                  // PADM's warm start slot: greedy's own point wins it when
+                  // both fired (greedy ran first and is the measured default);
+                  // on the gated population greedy never runs, so this is the
+                  // only thing that can fill it.
+                  r_.have_greedy_seed_   = true;
+                  r_.greedy_seed_obj_    = fcc.obj;
+                  r_.greedy_seed_xy_     = fcc.xy;
+                  r_.greedy_seed_duals_  = fcc.duals;
+                }
+              cands.push_back(std::move(fcc));
+            }
+
           stopped_at_bound = heur_proves_optimal();
 
           bool padm_found = false;
@@ -2147,6 +2177,117 @@ namespace highs::bilevel
           std::chrono::steady_clock::now() - t0).count();
         r_.heur_spent_ += r_.greedy_secs_;
         return found;
+      }
+
+      // Optimal follower completion compute step (thread-safe in the same
+      // sense as greedy_compute_root: it reads data_out and data_, solves its
+      // own two LPs on greedy_'s private models, and never touches data_in or
+      // model_).  Two LPs, so it is budgeted but not cancellable mid-solve.
+      bool
+      fc_compute_root(const HighsCallbackOutput* data_out)
+      {
+        if (!r_.fc_enabled_ || !r_.greedy_)
+          return false;
+        if (Index(data_out->mip_solution.size()) < r_.data_.num_primal_vars)
+          return false;
+
+        const Real ub = data_out->mip_primal_bound;
+        const Real incumbent =
+          (std::fabs(ub) < Real(1e30)) ? ub : Real(1e300);
+
+        std::vector<Real> leader(r_.data_.ul_num_primal_vars, Real(0));
+        for (Index v = 0; v < r_.data_.ul_num_primal_vars; ++v)
+          leader[v] = data_out->mip_solution[v];
+
+        // Same pool draw as greedy, but with a FLOOR -- and the floor is the
+        // whole reason these instances get a primal at all.
+        //
+        // The shared budget floor is 1s, sized for search heuristics that
+        // expand to fill whatever they are given (greedy's bound-move sweep
+        // is 2*|cand_| follower LPs per committed move, so an unbounded
+        // budget is an unbounded cost).  This heuristic is not one of those:
+        // its work is FIXED at at most two LPs per leader seed and at most
+        // two seeds, so it cannot overrun -- the cap is a backstop, never a
+        // throttle, and a bigger one buys the LPs the chance to FINISH
+        // rather than buying more search.
+        //
+        // MEASURED: on the large zero-upper-level-row models the single cold
+        // follower LP costs more than the 1-2s the pool draw yields, and
+        // being cut off mid-solve is the entire reason they report no primal.
+        //   eilA101-2_0_100     65832 cols   LP1 4.18s -> cut off at ~2s
+        //   tbfp-network_0_100  72747 cols   LP1 2.09s -> cut off at ~1.1s
+        // Allowed to finish, both produce a point the gate ACCEPTS
+        // (1073.22508006 and 67.9797188462).  Note this is not a presolve
+        // problem: running LP1 with presolve on was measured SLOWER on
+        // eilA101-2 (6.77s), so the fix is the budget, not the LP.
+        Real fc_floor = std::min(Real(0.05) * r_.padm_opts_.bnb_time_limit,
+                                 Real(15));
+        if (const char* f = std::getenv("HBS_FC_MIN_SECS"))
+          fc_floor = Real(std::atof(f));
+        const Real pool_draw = r_.heur_pool_ > Real(0)
+          ? r_.heur_pool_left()
+          : Real(0.05) * r_.padm_opts_.bnb_time_limit;
+        // heur_budget still clamps to the wall clock actually left, so the
+        // floor can never push past the solver's own deadline.
+        const Real cap = r_.heur_budget(std::max(pool_draw, fc_floor),
+                                        Real(1), data_out);
+
+        const auto t0 = std::chrono::steady_clock::now();
+        bool found = false;
+        try
+          {
+            found = r_.greedy_->run_follower_completion(
+              leader, incumbent, cap, &r_.greedy_cancel_);
+          }
+        catch (const std::exception& e)
+          {
+            // Same trap greedy_compute_root documents: a throw out of the
+            // std::async would otherwise be swallowed and print exactly like
+            // an honest "ran, found nothing".
+            std::cerr << "[fc-root] aborted by exception: " << e.what()
+                      << "\n";
+            found = false;
+          }
+        r_.fc_secs_ = std::chrono::duration<Real>(
+          std::chrono::steady_clock::now() - t0).count();
+        r_.fc_lp1_secs_ = r_.greedy_->fc_lp1_secs();
+        r_.fc_lp2_secs_ = r_.greedy_->fc_lp2_secs();
+        r_.heur_spent_ += r_.fc_secs_;
+        ++r_.fc_runs_;
+        return found;
+      }
+
+      // Follower-completion candidate step (main thread).  The duals are
+      // already in the KKT sign convention -- they come off the same
+      // extract_duals plumbing greedy uses (package_duals), including the
+      // C1.d aggregation -- so nothing is resolved here.
+      HeurCandidate
+      fc_candidate(bool found, const char* tag = "[fc-root]",
+                   const char* row = "fc-root")
+      {
+        HeurCandidate c;
+        c.tag = tag;
+        c.secs = r_.fc_secs_;
+        if (!r_.greedy_)
+          return c;
+        const Real obj = found ? r_.greedy_->fc_obj() : Real(0);
+        r_.heur_results_.push_back({row, found, obj, r_.fc_secs_});
+        if (::highs::bilevel::util::hbs_env_on("HBS_FC_DEBUG", false))
+          std::cerr << "[fc-root] outcome=" << r_.greedy_->fc_outcome()
+                    << " viol=" << r_.greedy_->fc_violation()
+                    << " lp1=" << r_.fc_lp1_secs_
+                    << "s lp2=" << r_.fc_lp2_secs_ << "s total="
+                    << r_.fc_secs_ << "s\n";
+        if (!found)
+          return c;
+        ++r_.fc_candidates_;
+        c.found = true;
+        c.obj   = obj;
+        c.xy    = RealVector(r_.greedy_->fc_primal().begin(),
+                             r_.greedy_->fc_primal().end());
+        c.duals = RealVector(r_.greedy_->fc_duals().begin(),
+                             r_.greedy_->fc_duals().end());
+        return c;
       }
 
       // Greedy candidate step (main thread, after the compute future):
