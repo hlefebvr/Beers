@@ -119,6 +119,19 @@ if(BUILD_BILEVEL)
   #    10*S with S >= 5*Y - x - 2 and Y >= 1 forces the unique optimum Y = 1,
   #    S = 3 - x.  UL objective = -x + 1 + 2*(3-x) = 7 - 3x, minimized at
   #    x = 1: optimum 4.0.
+  #  * synth_emptyd (C1.e, LL rows with NO follower variable):
+  #      UL  min X2 - 2*Y,  X1, X2 in [0,2] (leader), Y in [0,1] (follower)
+  #      LL  max Y  s.t.  RE1: X1 <= 1,  RE2: X1 + X2 = 1,  RF3: Y - X1 <= 0.
+  #    RE1 and RE2 carry no follower column, so both lambdas are provably
+  #    removable -- and the two cover BOTH shapes: RE1 is an inequality (dual
+  #    [0, inf), a complementarity pair to drop) and RE2 an equality (dual
+  #    FREE, no pair, so only the [0, 0] pin is left to make).  The follower
+  #    response is Y = min(1, X1) = X1, and the UL objective is
+  #    (1 - X1) - 2*X1 = 1 - 3*X1 over X1 in [0,1]: optimum -2.0 at
+  #    X1 = Y = 1, X2 = 0.  The _llpoff arm is what proves the pins change no
+  #    optimum.  Side effect this instance also exercises: with the pin, the
+  #    -R SD template installs all 3 links; without it, RE2's free dual has
+  #    no finite corner and the whole block is discarded as uncoverable.
   # ---------------------------------------------------------------------------
   add_hbs_test(hbs_synth_dualfix "synthetic/synth_dualfix" 30)
   # Pins the MPS objective CONSTANT: identical to synth_dualfix but with an
@@ -127,13 +140,16 @@ if(BUILD_BILEVEL)
   add_hbs_test(hbs_synth_objconst "synthetic/synth_objconst" 30)
   add_hbs_test(hbs_synth_deadrow "synthetic/synth_deadrow" 30)
   add_hbs_test(hbs_synth_elastic "synthetic/synth_elastic" 30)
+  add_hbs_test(hbs_synth_emptyd "synthetic/synth_emptyd" 30)
   _hbs_test(hbs_synth_dualfix "synthetic/synth_dualfix" 30 "_llpoff")
   _hbs_test(hbs_synth_deadrow "synthetic/synth_deadrow" 30 "_llpoff")
   _hbs_test(hbs_synth_elastic "synthetic/synth_elastic" 30 "_llpoff")
+  _hbs_test(hbs_synth_emptyd "synthetic/synth_emptyd" 30 "_llpoff")
   set_tests_properties(
     hbs_synth_dualfix_llpoff_highs_bnb
     hbs_synth_deadrow_llpoff_highs_bnb
     hbs_synth_elastic_llpoff_highs_bnb
+    hbs_synth_emptyd_llpoff_highs_bnb
     PROPERTIES ENVIRONMENT
       "HBS_LL_PRESOLVE=off;HBS_LAMBDA_FBBT=off;HIGHS_COMPL_FBBT_ROUNDS=0")
 
@@ -147,6 +163,14 @@ if(BUILD_BILEVEL)
   add_test(
     NAME hbs_unit_ll_presolve_signs
     COMMAND hbs-test-ll-presolve "${HBS_INSTANCE_ROOT}/synthetic/synth_signs"
+  )
+  # Same binary, second case table: C1.e (LL rows with D_p == 0).  Separate
+  # ctest case so a failure names the RULE, not just the file -- and because
+  # this arm builds the KKT dual block, which the sign arm has no need for.
+  add_test(
+    NAME hbs_unit_ll_presolve_emptyd
+    COMMAND hbs-test-ll-presolve --emptyd
+            "${HBS_INSTANCE_ROOT}/synthetic/synth_emptyd"
   )
 
   # ---------------------------------------------------------------------------
@@ -283,6 +307,31 @@ if(BUILD_BILEVEL)
             "${HBS_INSTANCE_ROOT}/synthetic/synth_sdcert_nonlam"
             "$<TARGET_FILE:highs-bilevel-bin>" "1.0"
   )
+
+  # ---------------------------------------------------------------------------
+  # Root SD aggregation: the PERMANENT-row delivery contract
+  # (TestSdRootAggDelivery.cpp).  synth_nolink's lower level has no row
+  # mentioning a leader variable, so setup_sd_aggregate_root_template
+  # installs a template with a full base form and ZERO links -- the
+  # degenerate-linear delivery branch of HighsSdRootAggregate, which no
+  # curated instance reaches.  That branch used to set its one-shot latch and
+  # log a successful append without checking addRow's return, while being fed
+  # an UNMAPPED (original-KKT-space) template, because remapSdTemplate was
+  # gated on the template having links.  The test asserts the claim matches
+  # the model: rows(append on) == rows(append off) + rows claimed.
+  add_executable(hbs-test-sd-rootagg-delivery TestSdRootAggDelivery.cpp)
+  target_compile_features(hbs-test-sd-rootagg-delivery PRIVATE cxx_std_17)
+  set_target_properties(hbs-test-sd-rootagg-delivery PROPERTIES UNITY_BUILD OFF)
+  add_test(
+    NAME hbs_unit_sd_rootagg_delivery
+    COMMAND hbs-test-sd-rootagg-delivery
+            "${HBS_INSTANCE_ROOT}/synthetic/synth_nolink"
+            "$<TARGET_FILE:highs-bilevel-bin>" "-1.0"
+  )
+  # End-to-end twin: the same instance through the ordinary reference-optimum
+  # driver.  Catches a wrong optimum / false Infeasible from a row delivered
+  # onto the wrong columns, which is the in-range variant of the same defect.
+  add_hbs_test(hbs_synth_nolink "synthetic/synth_nolink" 30)
 
   # ---------------------------------------------------------------------------
   # Regression: SD-bounding flags pinned OFF => the pre-SD behavior stays

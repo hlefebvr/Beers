@@ -238,3 +238,41 @@ OR5x250-0.50_9.dat-50, 2AP05-1, lseu-0.900000, neos-1109824_50_50,
 sorrell3_0_100, xuLarge900-9) reproduces its objectives exactly.  Known
 conservative edge: cross-restart chains are not tracked by the veto; they
 fail CLOSED with the `dup-chained-merge` instrument.
+
+### Zero-link templates are templates too (delivery guard)
+
+`setup_sd_aggregate_root_template` emits one link per lower-level row that
+contains a leader variable, so a model whose lower level has NO coupling row
+installs a template with a full base form and **zero links** at build time.
+That is a legitimate carrier, not a broken one: `lin_sd` is then the purely
+linear row `base(v) >= -base_const` from the outset — the same delivered
+object the all-links-vanished-under-presolve case produces, reached without
+presolve having to remove anything.
+
+Three guards keyed on `links` being non-empty rather than on the template
+being live, and together they let such a template reach the root delivery
+UNMAPPED, i.e. still carrying ORIGINAL KKT column indices:
+
+- the `remapSdTemplate()` call gate in `runMipPresolve`,
+- the mapped-path branch inside `remapSdTemplate()`, and
+- `SdTemplateRemapper::publish`, which writes the mapped result back.
+
+All three now test liveness (`base_index` non-empty / `aggregate_root`), so a
+base-only template maps like any other.  The hazard this closes is not the
+visible one: an out-of-range stale index merely makes `addRow` fail, but a
+stale index that is still IN RANGE (presolve removed few enough columns)
+passes `addRow`'s range-only validation and silently attaches the base
+coefficients to unrelated presolved columns — a permanent invalid model row,
+i.e. a wrong optimum or a false Infeasible with no error anywhere.  The
+delivery sites therefore also check `addRow`'s return, validate indices
+against `presolvedModel.num_col_` first, and set `sd_root_agg_rows_done` /
+register with the postsolve stack / log a successful append only once a row
+has actually landed.  The block/corner path needed the same treatment for a
+second reason: `nnew` is what `appendCutsToModel` is told, and it used to
+count append *attempts*, so a rejected `addRow` would desynchronise
+`origRowIndex` for every subsequent row.
+
+Regression: `check/bilevel/TestSdRootAggDelivery.cpp` on `synth_nolink`,
+which asserts `rows(append on) == rows(append off) + rows claimed`.  No
+curated instance installs a zero-link template, so this is behaviour-neutral
+on the test set.

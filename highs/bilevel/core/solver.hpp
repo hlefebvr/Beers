@@ -252,6 +252,11 @@ namespace highs::bilevel
             // EVERY link, so the whole block is then pure cost.
             // Corners are computed once here and reused by the template.
             problem_.prepare_sd_corners();
+            // READ-ONLY substrate census (HBS_SD_GATE_SCREEN=1, default off):
+            // how many links the classic gate rejects that the C1/C2
+            // complementarity forms would cover, and whether the corner
+            // rows those families produce are vacuous.  Changes no verdict.
+            problem_.screen_sd_gate();
             const auto bad =
               problem_.first_uncovered_sd_link();
             if (bad >= 0)
