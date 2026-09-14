@@ -208,9 +208,22 @@ namespace highs::bilevel
         if (r_.padm_problem_) return;
         r_.padm_problem_.reset(new PadmProblem(r_.data_, RelaxationMode::LP_LP));
         // same thread count as the host solve: HiGHS has one global thread
-        // scheduler and a mismatching LP solve breaks later ones
+        // scheduler and a mismatching LP solve breaks later ones.
+        //
+        // Output stays OFF regardless of -V.  -V is the HOST solve's verbosity;
+        // PADM's two block LPs are internal machinery re-solved once per ADM
+        // iteration, so forwarding it printed a full HiGHS solve banner per
+        // iteration per block.  Measured: on ctg-paper-defaults-R the single
+        // log for exp-1-500-5-5_50_50 reached 37 MB, 65205 copies of "Solving
+        // LP with useful basis so presolve not used" -- `-V` runs averaged
+        // 64.8 MB/run against 3.5 MB without it, 84% of the whole results
+        // archive.  Every other internal solver the fork builds is already
+        // silent (greedy hardwires 0, rounding uses its own debug_ gate) and
+        // the portfolio path below already passed false; this was the outlier.
+        // PADM block logging keeps its own dedicated opt-in, PADM_SOLVER_LOG,
+        // which build_models() applies after this call and so still wins.
         r_.padm_problem_->configure_models(IntValue(r_.padm_opts_.threads),
-                                         r_.padm_opts_.verbose);
+                                           false);
         r_.padm_problem_->build_models();
         apply_padm_integrality(*r_.padm_problem_);
         apply_padm_dual_bounds(*r_.padm_problem_);
@@ -2414,8 +2427,11 @@ namespace highs::bilevel
                     // (else node-level PADM is silently disabled).
                     std::unique_ptr<PadmProblem> fresh(
                       new PadmProblem(r_.data_, RelaxationMode::LP_LP));
+                    // output off regardless of -V, same rationale as
+                    // ensure_padm_problem(): this is the NODE-level rebuild,
+                    // the site that produced the 37 MB logs.
                     fresh->configure_models(IntValue(r_.padm_opts_.threads),
-                                             r_.padm_opts_.verbose);
+                                            false);
                     fresh->build_models();
                     apply_padm_integrality(*fresh);
                     apply_padm_dual_bounds(*fresh);

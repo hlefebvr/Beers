@@ -322,7 +322,6 @@ namespace highs::bilevel
           padm_opts.max_iteration   = options.padm_max_iteration();
           padm_opts.bnb_time_limit  = options.time_limit();
           padm_opts.threads         = options.threads();
-          padm_opts.verbose         = options.verbose();
           padm_opts.ipm_init        = options.padm_ipm_init();
           padm_opts.seed_primal     = options.padm_seed_primal();
           padm_opts.node_freq       = options.padm_node_freq();

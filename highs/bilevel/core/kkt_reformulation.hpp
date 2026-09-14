@@ -1238,7 +1238,6 @@ namespace highs::bilevel
         Count max_iteration   = Count(200);
         Real  bnb_time_limit  = Real(3600);
         Count threads         = Count(1);
-        bool  verbose         = false;
         bool  ipm_init        = false;    //< barrier for each model's first solve
         bool  seed_primal     = false;    //< seed root (x,y), open with the 2nd problem
         int   node_freq       = 0;        //< re-run PADM every K-th open node (0 = root only)
