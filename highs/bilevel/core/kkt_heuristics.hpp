@@ -2136,6 +2136,14 @@ namespace highs::bilevel
         std::vector<Real> leader(r_.data_.ul_num_primal_vars, Real(0));
         for (Index v = 0; v < r_.data_.ul_num_primal_vars; ++v)
           leader[v] = data_out->mip_solution[v];
+        // The published point carries the FOLLOWER coordinates too, and they
+        // satisfy the lower-level rows at this very leader -- so they are a
+        // feasible starting point for the follower LP, not a guess.  Hand
+        // them over for the (cold) first follower solve; the engine ignores
+        // them afterwards (see BilevelGreedy::set_warm_point).
+        r_.greedy_->set_warm_point(std::vector<Real>(
+          data_out->mip_solution.begin(),
+          data_out->mip_solution.begin() + r_.data_.num_primal_vars));
 
         // Pool draw (see r_.heur_pool_): greedy runs first and leaves the
         // remainder to PADM instead of expiring with its own slice.
@@ -2198,6 +2206,12 @@ namespace highs::bilevel
         std::vector<Real> leader(r_.data_.ul_num_primal_vars, Real(0));
         for (Index v = 0; v < r_.data_.ul_num_primal_vars; ++v)
           leader[v] = data_out->mip_solution[v];
+        // Same warm point as greedy's completion: LP1 is literally the same
+        // persistent follower model, so whichever of the two runs first pays
+        // the cold solve and the other inherits the basis.
+        r_.greedy_->set_warm_point(std::vector<Real>(
+          data_out->mip_solution.begin(),
+          data_out->mip_solution.begin() + r_.data_.num_primal_vars));
 
         // Same pool draw as greedy, but with a FLOOR -- and the floor is the
         // whole reason these instances get a primal at all.

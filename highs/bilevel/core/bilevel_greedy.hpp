@@ -115,6 +115,19 @@ namespace highs::bilevel
         // usable on any LP-LP bilevel (needs a lower level to respond to)
         bool ok() const { return ok_; }
 
+        /// A full primal point (x AND y, in the KKT model's column order) to
+        /// warm-start the FIRST follower solve from.  The caller has one: the
+        /// root LP point the hook publishes carries the follower coordinates
+        /// as well as the leader ones, and it satisfies the lower-level rows
+        /// at its own x, so at seed_relax it is a feasible point of the
+        /// follower LP rather than a guess.  Ignored once the first solve has
+        /// happened -- from then on the model's own basis is strictly better,
+        /// and setSolution would destroy it.
+        void set_warm_point(const std::vector<Real>& xy)
+        {
+          if (foll_solves_ == Count(0)) warm_xy_ = xy;
+        }
+
         // From a leader point `leader0` (values over the UL columns -- e.g. the
         // relaxation/node point, or all zero at the root): complete it to the
         // follower's response, then, if the leader has binary variables, refine
@@ -935,8 +948,34 @@ namespace highs::bilevel
           foll_.reset(new Highs()); ::highs::bilevel::util::hgs_init(*foll_);
           ::highs::bilevel::util::hgs_param(*foll_, highs::bilevel::util::SolverIntParam::OUTPUT_FLAG,
                         IntValue(0), false);
+          // PRESOLVE.  The model is PERSISTENT and only the leader column
+          // bounds move between solves, so from the second solve on HiGHS has
+          // a warm basis and presolve is pure overhead -- that is why it was
+          // off.  But the FIRST solve has neither, and on a 65k-column model
+          // that one solve is the whole cost of the phase.
+          //   0  never (the behaviour this replaces)
+          //   1  FIRST solve only -- pay for it exactly where there is no
+          //      basis to lose, then drop back to the warm path
+          //   2  always
+          foll_presolve_mode_ = IntValue(1);
+          if (const char* p = std::getenv("HBS_GREEDY_FOLL_PRESOLVE"))
+            foll_presolve_mode_ = IntValue(std::atoi(p));
+          foll_presolve_on_ = (foll_presolve_mode_ >= IntValue(1));
           ::highs::bilevel::util::hgs_param(*foll_, highs::bilevel::util::SolverIntParam::PRESOLVE,
-                        IntValue(0), false);
+                        IntValue(foll_presolve_on_ ? 1 : 0), false);
+          // WARM START -- MEASURED NEGATIVE, so it ships OFF.  See
+          // set_warm_point for what it does and solver_options.md for the
+          // numbers: on ex9_0_100 the same completion that costs 22.90s cold
+          // costs 44.98s started from the published point, and combined with
+          // first-solve presolve it stops finding anything at all (61.41s,
+          // `greedy-root --`).  The point is FEASIBLE, so this is not a bad
+          // start in the modelling sense -- it is that HiGHS's crash basis
+          // from an interior-ish LP point is worse for dual simplex than its
+          // own default logical basis, and that presolve and a user basis
+          // fight over the same solve.
+          warm_enabled_ =
+            ::highs::bilevel::util::hbs_env_on("HBS_GREEDY_FOLL_WARMSTART",
+                                               false);
           // single-threaded: greedy may run concurrently with PADM's root
           // portfolio, so keep its tiny LP off the shared work-stealing pool
           ::highs::bilevel::util::hgs_param(*foll_, highs::bilevel::util::SolverIntParam::NUM_THREADS,
@@ -1419,9 +1458,57 @@ namespace highs::bilevel
           // Pass the budget in the units HiGHS actually reads it in.
           // HBS_GREEDY_CUMULATIVE_CLOCK=0 restores the old reading.
           give_budget(m, time_limit);
+          // ---- the FIRST solve is the cold one; treat it as such ---------
+          // Everything about this model is tuned for the warm path: it is
+          // persistent, only the leader bounds move, so HiGHS keeps the basis
+          // and presolve would be overhead.  None of that is true of the very
+          // first solve, which starts from nothing -- and on the large models
+          // the first solve IS the phase (eilA101-2_0_100, 65832 cols: one
+          // cold LP1 costs 4.18s, against a whole pool draw of ~2s).  Two
+          // levers, independently switchable, and both are FIRST-SOLVE only so
+          // that the warm path they do not belong on is untouched.
+          const bool first_solve = (&m == foll_.get())
+            && (foll_solves_ == Count(0));
+          if (&m == foll_.get())
+            {
+              // presolve mode 1 = first solve only: turn it back off once the
+              // basis exists, so the warm re-solves keep the cost they had
+              const bool want_presolve =
+                (foll_presolve_mode_ >= IntValue(2))
+                || (foll_presolve_mode_ == IntValue(1) && first_solve);
+              if (want_presolve != foll_presolve_on_)
+                {
+                  ::highs::bilevel::util::hgs_param(m,
+                    highs::bilevel::util::SolverIntParam::PRESOLVE,
+                    IntValue(want_presolve ? 1 : 0), false);
+                  foll_presolve_on_ = want_presolve;
+                }
+            }
+          // WARM START.  The root LP point the hook publishes is a point of
+          // the KKT relaxation, so its y-part already satisfies the
+          // lower-level rows at ITS OWN x -- i.e. at seed_relax, the seed this
+          // phase serves first, it is a genuinely FEASIBLE point of this very
+          // LP, not a guess.  setSolution + HiGHS's basisForSolution turns it
+          // into a starting basis.  Only on the first solve: setSolution
+          // invalidates solver data, so calling it later would DESTROY the
+          // warm basis this model exists to keep.
+          if (first_solve && warm_enabled_
+              && Index(warm_xy_.size()) >= data_.num_primal_vars)
+            {
+              HighsSolution start;
+              start.col_value.assign(warm_xy_.begin(),
+                                     warm_xy_.begin() + data_.num_primal_vars);
+              // the leader columns are PINNED to `leader` here, so hand over
+              // the pinned values rather than the published ones -- a
+              // col_value outside its own bounds is not a starting point
+              for (Index v = 0; v < data_.ul_num_primal_vars; ++v)
+                start.col_value[v] = leader[v];
+              m.setSolution(start);
+            }
           ::highs::bilevel::util::hgs_update(m);
           const auto t_solve = std::chrono::steady_clock::now();
           ::highs::bilevel::util::hgs_optimize(m);
+          if (&m == foll_.get()) ++foll_solves_;
           if (::highs::bilevel::util::hbs_env_on("HBS_GREEDY_DEBUG", false))
             std::cerr << "[greedy-dbg] follower solve limit=" << time_limit
                       << " took " << std::chrono::duration<Real>(
@@ -1718,6 +1805,17 @@ namespace highs::bilevel
         std::vector<bool>  is_integer_;         // per UL column (declared)
         std::vector<Real>  lb_, ub_;           // UL column bounds
         std::unique_ptr<Highs> foll_;
+        /// follower-LP solves done so far on foll_ -- the FIRST one is the
+        /// cold one, and both first-solve levers below key off it
+        Count foll_solves_ = Count(0);
+        /// HBS_GREEDY_FOLL_PRESOLVE: 0 never, 1 first solve only, 2 always
+        IntValue foll_presolve_mode_ = IntValue(1);
+        /// what the option is actually set to right now on foll_
+        bool foll_presolve_on_ = false;
+        /// HBS_GREEDY_FOLL_WARMSTART
+        bool warm_enabled_ = true;
+        /// full primal point for the first solve (see set_warm_point)
+        std::vector<Real> warm_xy_;
         /// C1.d commits, as handed over (see DomShift).  extract_duals
         /// aggregates the duals; the LP itself is left alone.
         std::vector<DomShift> dom_shift_;
