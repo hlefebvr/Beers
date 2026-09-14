@@ -476,6 +476,8 @@ namespace highs::bilevel
                                 const std::atomic<bool>* cancel = nullptr)
         {
           fc_lp1_secs_ = fc_lp2_secs_ = Real(0);
+          fc_lp2b_secs_ = Real(0);
+          fc_lead_phase_ = false;
           fc_hpr_secs_ = Real(0);
           fc_viol_ = Real(-1);
           fc_outcome_ = "not-run";
@@ -616,6 +618,10 @@ namespace highs::bilevel
           package_duals(*foll_, fc_duals_);
 
           std::vector<Real> y2;
+          /// LP2 phase A's point, kept only when phase B is going to overwrite
+          /// y2, so that a phase B which lands on a worse corner of the SAME
+          /// face cannot cost us a candidate phase A had already earned
+          std::vector<Real> y2_phase_a;
           if (fc_coupling_.empty())
             {
               // Nothing for LP2 to trade off -- every UL row is leader-only
@@ -661,6 +667,11 @@ namespace highs::bilevel
                   ::highs::bilevel::util::hgs_ub(*fc_, v, leader[v]);
                 }
               ::highs::bilevel::util::hgs_rhs(*fc_, fc_vf_row_, rhs_vf);
+              // Phase A state, restated every call rather than assumed: the
+              // objective is the violation sum and the violation-budget row is
+              // wide open.  Phase B below moves both.
+              ::highs::bilevel::util::hgs_obj_coeffs(*fc_, fc_obj_viol_);
+              set_viol_budget(::highs::bilevel::util::hgs_infinity());
               const Real lp2_budget = left();
               if (!(lp2_budget > Real(1e-4)))
                 { fc_outcome_ = "LP2-no-budget"; return false; }
@@ -689,7 +700,78 @@ namespace highs::bilevel
                 y2[j] = ::highs::bilevel::util::hgs_x(
                   *fc_, data_.ul_num_primal_vars + j);
 
-           }
+              // ---- LP2 phase B: optimise the LEADER objective -------------
+              // Phase A answers "is there a bilevel feasible y here at all?".
+              // Once the answer is yes, ANY point of that face is accepted and
+              // we were taking an arbitrary one -- but the face is generally
+              // not a single point, and the upper level has a preference over
+              // it.  Phase B spends it: minimise the LEADER objective subject
+              // to the violation staying at its phase-A optimum.  That is a
+              // LEXICOGRAPHIC refinement, so feasibility is never traded for
+              // objective -- the point phase B returns is feasible exactly
+              // when phase A's was.
+              //
+              // SOUNDNESS IS UNCHANGED, and it is worth saying why explicitly
+              // because this is a third solve.  The duals still come from LP1
+              // and the primal still comes from LP2, which is sound because
+              // for an LP complementary slackness holds between ANY optimal
+              // primal and ANY optimal dual (see the note on
+              // run_follower_completion) -- there is no matched-pair
+              // requirement.  The only proviso is that y stay optimal for
+              // LP1, and the value-function row `d_l^T y <= phi + tol` is
+              // untouched by phase B, so it still holds.  Phase B narrows the
+              // feasible set further; it cannot leave LP1's optimal face.
+              //
+              // COST is one warm re-solve: same model, same basis, only the
+              // objective row and one rhs move.  And it is only paid where it
+              // can buy something -- a leader whose phase-A violation is
+              // already above the per-row acceptance tolerance is going to be
+              // rejected by evaluate_point regardless, so there is nothing to
+              // optimise over and phase B is skipped.
+              //
+              // MEASURED NEUTRAL, so it ships OFF.  On the five instances the
+              // follower completion produces a point for, LP2 only runs at all
+              // on two -- eilA101-2_0_100 and tbfp-network_0_100 have ZERO
+              // coupling rows, so there is no face to search.  On the two that
+              // do (neos-933966_50_50, neos-934278_50_50) phase B FIRES
+              // (lead_phase=1) in 6-7ms and returns the SAME objective as
+              // phase A, 484405 and 468435 -- i.e. at those leaders the
+              // zero-violation part of the follower's optimal face is already
+              // at its leader-objective optimum.  Fires, costs nothing, buys
+              // nothing on the population available here.  The mechanism is
+              // sound and the substrate question is a set-level one, so the
+              // knob is a one-character flip if a 434-instance run disagrees.
+              const bool leader_obj =
+                ::highs::bilevel::util::hbs_env_on("HBS_FC_LP2_LEADER_OBJ",
+                                                   false);
+              if (leader_obj && fc_viol_ <= Real(1e-6) && left() > Real(1e-4))
+                {
+                  y2_phase_a = y2;   // keep the point phase A earned
+                  set_viol_budget(std::max(fc_viol_, Real(0)) + Real(1e-9));
+                  ::highs::bilevel::util::hgs_obj_coeffs(*fc_, fc_obj_lead_);
+                  give_budget(*fc_, left());
+                  ::highs::bilevel::util::hgs_update(*fc_);
+                  const auto t3 = std::chrono::steady_clock::now();
+                  ::highs::bilevel::util::hgs_optimize(*fc_);
+                  fc_lp2b_secs_ += std::chrono::duration<Real>(
+                    std::chrono::steady_clock::now() - t3).count();
+                  // A failed phase B costs us the refinement, nothing else:
+                  // phase A's y2 is already in hand and is still a perfectly
+                  // good candidate, so fall through with it.
+                  if (::highs::bilevel::util::hgs_status(*fc_)
+                        == MIPSolverExitCode::OPTIMAL)
+                    {
+                      for (Index j = 0; j < data_.ll_num_primal_vars; ++j)
+                        y2[j] = ::highs::bilevel::util::hgs_x(
+                          *fc_, data_.ul_num_primal_vars + j);
+                      fc_lead_phase_ = true;
+                    }
+                  else if (dbg)
+                    std::cerr << "[fc] LP2 phase B status "
+                              << unsigned(::highs::bilevel::util::hgs_status(*fc_))
+                              << " -- keeping the phase A point\n";
+                }
+            }
 
           // The verdict is the UL check itself, not LP2's objective: the
           // objective is a SUM over rows while the acceptance test the rest
@@ -698,11 +780,28 @@ namespace highs::bilevel
           Real F = Real(0);
           if (!evaluate_point(leader, y2, F))
             {
-              fc_outcome_ = "UL-infeasible";
-              if (dbg)
-                std::cerr << "[fc] LP2 violation " << fc_viol_
-                          << " but the per-row UL check still fails\n";
-              return false;
+              // Phase B optimises over a face whose TOTAL violation is capped,
+              // while the acceptance test is PER ROW -- so in principle it can
+              // redistribute a residual onto one row and fail a test phase A
+              // passed.  Phase B is a refinement and must never cost a
+              // candidate, so fall back to the point phase A produced.
+              if (!y2_phase_a.empty()
+                  && evaluate_point(leader, y2_phase_a, F))
+                {
+                  y2 = y2_phase_a;
+                  fc_lead_phase_ = false;
+                  if (dbg)
+                    std::cerr << "[fc] LP2 phase B point fails the per-row UL "
+                                 "check; falling back to phase A\n";
+                }
+              else
+                {
+                  fc_outcome_ = "UL-infeasible";
+                  if (dbg)
+                    std::cerr << "[fc] LP2 violation " << fc_viol_
+                              << " but the per-row UL check still fails\n";
+                  return false;
+                }
             }
           if (!(F < incumbent - Real(1e-6) * std::max(Real(1),
                                                       std::fabs(incumbent))))
@@ -721,8 +820,10 @@ namespace highs::bilevel
           if (dbg)
             std::cerr << "[fc] phi=" << phi << " viol=" << fc_viol_
                       << " F=" << F << " lp1_ul_ok=" << fc_lp1_ul_ok_
+                      << " lead_phase=" << fc_lead_phase_
                       << " lp1=" << fc_lp1_secs_
-                      << "s lp2=" << fc_lp2_secs_ << "s\n";
+                      << "s lp2=" << fc_lp2_secs_
+                      << "s lp2b=" << fc_lp2b_secs_ << "s\n";
           return true;
         }
 
@@ -731,6 +832,10 @@ namespace highs::bilevel
         Real fc_obj() const { return fc_obj_; }
         Real fc_lp1_secs() const { return fc_lp1_secs_; }
         Real fc_lp2_secs() const { return fc_lp2_secs_; }
+        /// wall spent in LP2's leader-objective phase B
+        Real fc_lp2b_secs() const { return fc_lp2b_secs_; }
+        /// whether phase B ran to optimality and supplied the shipped y
+        bool fc_lead_phase() const { return fc_lead_phase_; }
         Real fc_hpr_secs() const { return fc_hpr_secs_; }
         Real fc_violation() const { return fc_viol_; }
         /// True when LP1's own (arbitrary) follower vertex ALREADY satisfied
@@ -1214,9 +1319,20 @@ namespace highs::bilevel
             ::highs::bilevel::util::hgs_add_vars(*fc_, n_prim + n_slack, lbs,
                                                  ubs, types);
             ::highs::bilevel::util::hgs_update(*fc_);
-            std::vector<double> obj(n_prim + n_slack, Real(0));
-            for (Index k = 0; k < n_slack; ++k) obj[n_prim + k] = Real(1);
-            ::highs::bilevel::util::hgs_obj_coeffs(*fc_, obj);
+            // TWO objectives over the SAME columns, both built here so the
+            // phases below only ever swap a prepared vector in:
+            //   viol  sum of the elastic slacks  -- phase A, feasibility
+            //   lead  the upper-level objective  -- phase B, quality
+            // The leader block of `lead` is a constant at a pinned x; it is
+            // carried anyway so the vector is literally the F that
+            // evaluate_point computes, with no second derivation to drift.
+            fc_obj_viol_.assign(n_prim + n_slack, Real(0));
+            for (Index k = 0; k < n_slack; ++k)
+              fc_obj_viol_[n_prim + k] = Real(1);
+            fc_obj_lead_.assign(n_prim + n_slack, Real(0));
+            for (Index v = 0; v < n_prim; ++v)
+              fc_obj_lead_[v] = ul_obj_[v];
+            ::highs::bilevel::util::hgs_obj_coeffs(*fc_, fc_obj_viol_);
             ::highs::bilevel::util::hgs_update(*fc_);
           }
 
@@ -1250,6 +1366,19 @@ namespace highs::bilevel
               { cols.push_back(v); vals.push_back(foll_obj_all_[v]); }
           senses.push_back('<');
           rhs.push_back(Real(0));
+
+          // The violation-BUDGET row, `sum_k s_k <= bound`.  Phase A leaves it
+          // wide open (bound = +inf, so it is not even a constraint); phase B
+          // closes it onto phase A's optimum, which is what makes the leader
+          // objective a lexicographic REFINEMENT rather than a trade.  Built
+          // here because the structure of this model is fixed and only rhs
+          // values move per call.
+          fc_viol_row_ = Index(senses.size());
+          open_row();
+          for (Index k = 0; k < Index(fc_coupling_.size()); ++k)
+            { cols.push_back(n_prim + k); vals.push_back(Real(1)); }
+          senses.push_back('<');
+          rhs.push_back(::highs::bilevel::util::hgs_infinity());
 
           for (Index k = 0; k < Index(fc_coupling_.size()); ++k)
             {
@@ -1351,6 +1480,22 @@ namespace highs::bilevel
                 hr, names);
               ::highs::bilevel::util::hgs_update(*fc_hpr_);
             }
+        }
+
+        /// Open or close the violation-BUDGET row `sum_k s_k <= bound`.
+        /// NOT via hgs_rhs: "wide open" means bound = +inf, which makes the
+        /// row FREE, and hgs_rhs starts by reading the row's SENSE back out of
+        /// its bounds -- a free row has none, and hgs_constr_sense throws
+        /// ("free row has no sense/rhs representation").  The row's sense is
+        /// ours and fixed, so set the bound the sense implies directly.
+        void set_viol_budget(Real bound)
+        {
+          if (fc_viol_row_ < Index(0)) return;
+          ::highs::bilevel::util::hgs_check(
+            fc_->changeRowBounds(HighsInt(fc_viol_row_),
+                                 -::highs::bilevel::util::hgs_infinity(),
+                                 bound),
+            "fc violation budget");
         }
 
         // The leader coordinates of a FEASIBILITY point of the high-point
@@ -1864,6 +2009,15 @@ namespace highs::bilevel
         std::vector<Index> fc_leader_only_;
         /// index of the value-function row in fc_ (its rhs moves per call)
         Index fc_vf_row_ = Index(-1);
+        /// index of the violation-BUDGET row `sum_k s_k <= bound`: +inf in
+        /// LP2 phase A, phase A's optimum in phase B (see try_leader)
+        Index fc_viol_row_ = Index(-1);
+        /// fc_'s two prepared objectives: the violation sum (phase A) and the
+        /// upper-level objective (phase B)
+        std::vector<Real> fc_obj_viol_, fc_obj_lead_;
+        /// wall spent in LP2 phase B, and whether it produced the shipped y
+        Real fc_lp2b_secs_ = Real(0);
+        bool fc_lead_phase_ = false;
         std::vector<Real> fc_primal_;
         std::vector<Real> fc_duals_;
         Real fc_obj_ = Real(0);

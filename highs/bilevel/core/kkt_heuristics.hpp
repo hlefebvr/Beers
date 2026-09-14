@@ -2291,9 +2291,11 @@ namespace highs::bilevel
                     << " seed=" << r_.greedy_->fc_seed_used()
                     << " lp1_ul_ok=" << r_.greedy_->fc_lp1_ul_ok()
                     << " viol=" << r_.greedy_->fc_violation()
+                    << " lead_phase=" << r_.greedy_->fc_lead_phase()
                     << " hpr=" << r_.greedy_->fc_hpr_secs() << "s"
                     << " lp1=" << r_.fc_lp1_secs_
-                    << "s lp2=" << r_.fc_lp2_secs_ << "s total="
+                    << "s lp2=" << r_.fc_lp2_secs_
+                    << "s lp2b=" << r_.greedy_->fc_lp2b_secs() << "s total="
                     << r_.fc_secs_ << "s\n";
         if (!found)
           return c;
