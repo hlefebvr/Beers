@@ -676,6 +676,7 @@ namespace highs::bilevel
               if (!(lp2_budget > Real(1e-4)))
                 { fc_outcome_ = "LP2-no-budget"; return false; }
               give_budget(*fc_, lp2_budget);
+              seed_fc_basis_from_lp1();
               ::highs::bilevel::util::hgs_update(*fc_);
               const auto t2 = std::chrono::steady_clock::now();
               ::highs::bilevel::util::hgs_optimize(*fc_);
@@ -1410,6 +1411,8 @@ namespace highs::bilevel
             *fc_, Index(senses.size()), int(cols.size()), begins, cols, vals,
             senses, rhs, names);
           ::highs::bilevel::util::hgs_update(*fc_);
+          fc_num_rows_ = Index(senses.size());
+          fc_num_cols_ = n_prim + Index(fc_coupling_.size());
 
           // ---- the HPR seed model (built here, solved lazily) ------------
           // The leader point this heuristic is handed is the root LP's, which
@@ -1496,6 +1499,56 @@ namespace highs::bilevel
                                  -::highs::bilevel::util::hgs_infinity(),
                                  bound),
             "fc violation budget");
+        }
+
+        // ---------------------------------------------------------------
+        // Warm-start LP2 from LP1's basis (the FIRST time only).
+        //
+        // LP2 is LP1 with columns and rows APPENDED -- the same n_prim
+        // columns in the same order, the same n_ll lower-level rows in the
+        // same order, then the elastic slacks, the value-function row and the
+        // elastic rows.  That is exactly the shape a basis extends over: keep
+        // LP1's statuses verbatim, make every appended column NONBASIC at its
+        // lower bound (the slacks start at 0, which is where LP1's own point
+        // puts them) and every appended row's logical BASIC.
+        //
+        // IT IS A VALID BASIS, by counting and by structure.  LP1's basis has
+        // exactly n_ll basic variables; the appended rows contribute one basic
+        // logical each, giving n_ll + (fc_num_rows_ - n_ll) = fc_num_rows_,
+        // which is what LP2 needs.  The basis matrix is block triangular --
+        // the appended rows are covered by their own logicals -- so it is
+        // nonsingular whenever LP1's was.  It is not necessarily primal
+        // FEASIBLE (an elastic row's logical can start out of bounds, which is
+        // precisely the violation phase A exists to remove), and that is fine:
+        // a basis is a starting point, not a solution.
+        //
+        // ONCE only.  From the second call on, fc_ is holding its own basis
+        // from the previous leader, which is strictly closer than LP1's -- the
+        // two models differ by more rows than two leaders differ by.
+        // HBS_FC_LP2_WARMSTART=0 leaves LP2 cold.
+        void
+        seed_fc_basis_from_lp1()
+        {
+          if (fc_basis_seeded_ || !fc_ || !foll_) return;
+          fc_basis_seeded_ = true;
+          if (!::highs::bilevel::util::hbs_env_on("HBS_FC_LP2_WARMSTART", true))
+            return;
+          const HighsBasis& b1 = foll_->getBasis();
+          if (!b1.valid) return;
+          const Index n_prim = data_.num_primal_vars;
+          const Index n_ll   = data_.ll_num_primal_constraints;
+          if (Index(b1.col_status.size()) != n_prim ||
+              Index(b1.row_status.size()) != n_ll)
+            return;   // not the model we think it is; leave LP2 cold
+          HighsBasis b2;
+          b2.col_status = b1.col_status;
+          b2.col_status.resize(fc_num_cols_, HighsBasisStatus::kLower);
+          b2.row_status = b1.row_status;
+          b2.row_status.resize(fc_num_rows_, HighsBasisStatus::kBasic);
+          b2.valid = true;
+          // left alien: HiGHS then factors and repairs it rather than trusting
+          // us, which is the right contract for a basis assembled by hand
+          fc_->setBasis(b2, "fc-lp2-from-lp1");
         }
 
         // The leader coordinates of a FEASIBILITY point of the high-point
@@ -2015,6 +2068,9 @@ namespace highs::bilevel
         /// fc_'s two prepared objectives: the violation sum (phase A) and the
         /// upper-level objective (phase B)
         std::vector<Real> fc_obj_viol_, fc_obj_lead_;
+        /// fc_'s dimensions, for the LP1 -> LP2 basis extension
+        Index fc_num_rows_ = Index(0), fc_num_cols_ = Index(0);
+        bool fc_basis_seeded_ = false;
         /// wall spent in LP2 phase B, and whether it produced the shipped y
         Real fc_lp2b_secs_ = Real(0);
         bool fc_lead_phase_ = false;
