@@ -104,6 +104,9 @@ namespace highs::bilevel
           if (::highs::bilevel::util::hbs_env_on("HBS_GREEDY_DOMBOUND_SHIFT",
                                                  true))
             dom_shift_ = dom_shift;
+          cumulative_clock_ =
+            ::highs::bilevel::util::hbs_env_on("HBS_GREEDY_CUMULATIVE_CLOCK",
+                                               true);
           ok_ = detect(src);
           if (ok_)
             build_follower(src);
@@ -311,6 +314,11 @@ namespace highs::bilevel
               // seed at all, so `left / (n_seeds - si)` is `left / 1` and the
               // single principled seed gets the whole cap with no doubling.
               const Real remaining = left / Real(n_seeds - si);
+              if (dbg)
+                std::cerr << "[greedy-dbg] phase=" << int(phase_)
+                          << " n_seeds=" << n_seeds << " si=" << si
+                          << " time_cap=" << time_cap << " left=" << left
+                          << " remaining=" << remaining << "\n";
               if (search_from(*seed, l, f, F, remaining, dbg, cancel) &&
                   F < best_F)
                 {
@@ -643,9 +651,7 @@ namespace highs::bilevel
               const Real lp2_budget = left();
               if (!(lp2_budget > Real(1e-4)))
                 { fc_outcome_ = "LP2-no-budget"; return false; }
-              ::highs::bilevel::util::hgs_param(*fc_,
-                ::highs::bilevel::util::SolverRealParam::TIME_LIMIT,
-                lp2_budget, false);
+              give_budget(*fc_, lp2_budget);
               ::highs::bilevel::util::hgs_update(*fc_);
               const auto t2 = std::chrono::steady_clock::now();
               ::highs::bilevel::util::hgs_optimize(*fc_);
@@ -669,7 +675,8 @@ namespace highs::bilevel
               for (Index j = 0; j < data_.ll_num_primal_vars; ++j)
                 y2[j] = ::highs::bilevel::util::hgs_x(
                   *fc_, data_.ul_num_primal_vars + j);
-            }
+
+           }
 
           // The verdict is the UL check itself, not LP2's objective: the
           // objective is a SUM over rows while the acceptance test the rest
@@ -1318,9 +1325,7 @@ namespace highs::bilevel
           if (fc_hpr_done_) { out = fc_hpr_leader_; return !out.empty(); }
           fc_hpr_done_ = true;
           if (!(time_limit > Real(1e-4))) return false;
-          ::highs::bilevel::util::hgs_param(*fc_hpr_,
-            ::highs::bilevel::util::SolverRealParam::TIME_LIMIT, time_limit,
-            false);
+          give_budget(*fc_hpr_, time_limit);
           ::highs::bilevel::util::hgs_update(*fc_hpr_);
           const auto t0 = std::chrono::steady_clock::now();
           ::highs::bilevel::util::hgs_optimize(*fc_hpr_);
@@ -1334,6 +1339,19 @@ namespace highs::bilevel
             fc_hpr_leader_[v] = ::highs::bilevel::util::hgs_x(*fc_hpr_, v);
           out = fc_hpr_leader_;
           return true;
+        }
+
+        /// Give `m` `budget` seconds OF ITS OWN, on a model that is solved
+        /// repeatedly.  See the long note in solve_follower_on: HiGHS reads
+        /// options_.time_limit against the object's CUMULATIVE run clock, so
+        /// a bare per-solve budget is a countdown that has already expired.
+        void give_budget(Highs& m, Real budget) const
+        {
+          const Real limit = cumulative_clock_
+            ? Real(m.getRunTime()) + budget : budget;
+          ::highs::bilevel::util::hgs_param(m,
+            ::highs::bilevel::util::SolverRealParam::TIME_LIMIT, limit,
+            false);
         }
 
         // Outcome of one follower solve.  Three cases, not two: a rejected
@@ -1377,11 +1395,38 @@ namespace highs::bilevel
               ::highs::bilevel::util::hgs_lb(m, v, leader[v]);
               ::highs::bilevel::util::hgs_ub(m, v, leader[v]);
             }
-          ::highs::bilevel::util::hgs_param(m,
-            ::highs::bilevel::util::SolverRealParam::TIME_LIMIT,
-            Real(time_limit), false);
+          // THE TIME LIMIT ON A PERSISTENT MODEL IS CUMULATIVE, NOT PER-SOLVE.
+          // HiGHS compares options_.time_limit against timer_.read() -- the
+          // object's run clock -- and HighsTimer::start() ACCUMULATES into
+          // clock_time[] rather than zeroing it; only the constructor zeroes.
+          // So on a model that is solved over and over (which is the entire
+          // design of this one) "time_limit = my remaining budget" means "stop
+          // once TOTAL wall across every solve ever made on this object
+          // exceeds my remaining budget" -- and since the budget SHRINKS while
+          // the total GROWS, every solve after the model has cumulatively run
+          // longer than the budget left is refused at iteration 0.
+          //
+          // MEASURED on neos-5049753-cuanza_0_100 (-t 300, two-seed
+          // completion, cap 84.20s):
+          //   seed 1: limit 42.10 -> ran 42.14s -> TIME_LIMIT   (honest)
+          //   seed 2: limit 41.94 -> ran  0.06s -> TIME_LIMIT   (refused)
+          // The second seed never got a solve at all.  That is the whole of
+          // the "every seed reports TIME_LIMIT" pathology the seed-order and
+          // budget-split changes were chasing: it was never about the seeds.
+          // It also silently truncates the bound-move SWEEP, whose budget
+          // shrinks with every candidate while the model's total only grows.
+          //
+          // Pass the budget in the units HiGHS actually reads it in.
+          // HBS_GREEDY_CUMULATIVE_CLOCK=0 restores the old reading.
+          give_budget(m, time_limit);
           ::highs::bilevel::util::hgs_update(m);
+          const auto t_solve = std::chrono::steady_clock::now();
           ::highs::bilevel::util::hgs_optimize(m);
+          if (::highs::bilevel::util::hbs_env_on("HBS_GREEDY_DEBUG", false))
+            std::cerr << "[greedy-dbg] follower solve limit=" << time_limit
+                      << " took " << std::chrono::duration<Real>(
+                           std::chrono::steady_clock::now() - t_solve).count()
+                      << "s\n";
           const MIPSolverExitCode st =
             ::highs::bilevel::util::hgs_status(m);
           if (st != MIPSolverExitCode::OPTIMAL)
@@ -1666,6 +1711,9 @@ namespace highs::bilevel
 
         const TInstanceData& data_;
         bool ok_ = false;
+        /// HBS_GREEDY_CUMULATIVE_CLOCK: read HiGHS's time_limit as the
+        /// cumulative run clock it actually is (see give_budget)
+        bool cumulative_clock_ = true;
         std::vector<Index> cand_;               // finitely-bounded leader cols
         std::vector<bool>  is_integer_;         // per UL column (declared)
         std::vector<Real>  lb_, ub_;           // UL column bounds
