@@ -115,13 +115,13 @@ struct ProbeEnvConfig {
   // without a decision that end the sweep.  nw04-0.1 / neos-4722843-widden
   // spent 116 s / 112 s propagating 32k / 266k evals for zero decisions.
   int propsweep_stall;
-  // HBS_PROBE_PROPSWEEP_SECS (default 5, wall-clock): the sweep's time
-  // budget.  Its per-eval cost is propagation, which the deterministic
-  // effort meter (LP ticks) does not see: neos-4722843-widden spent 111 s on
-  // 50k evals at 2 ms each for 162 fixings.  Wall-clock, hence load
-  // dependent -- acceptable for the experiment, a deterministic work proxy
-  // is needed before this can be a default.
-  double propsweep_secs;
+  // HBS_PROBE_PROPSWEEP_WORK (default 5e8; ~2-7 s of sweep at the 70-240 M units/s calibrated 2026-09-14): the sweep's work budget in
+  // propagated ROWS (HighsDomain::getPropWork), deterministic.  Its
+  // per-eval cost is propagation, which the LP-tick effort meter does not
+  // see: neos-4722843-widden spent 111 s on 50k evals at 2 ms each for 162
+  // fixings.  (A first cut used wall-clock seconds; that made the sweep's
+  // decision set load-dependent and was withdrawn.)
+  double propsweep_work;
   // HBS_PROBE_REDCOST=1: reduced-cost fixing from the duals of every new
   // base optimum (the decided side's own solve), not only the root's.
   bool redcost;
@@ -169,7 +169,7 @@ const ProbeEnvConfig& probeEnv() {
     c.propsweep = intKnob("HBS_PROBE_PROPSWEEP", 0) != 0;
     c.propsweep_evals = intKnob("HBS_PROBE_PROPSWEEP_EVALS", 50000);
     c.propsweep_stall = intKnob("HBS_PROBE_PROPSWEEP_STALL", 1000);
-    c.propsweep_secs = dblKnob("HBS_PROBE_PROPSWEEP_SECS", 5.0);
+    c.propsweep_work = dblKnob("HBS_PROBE_PROPSWEEP_WORK", 5e8);
     c.redcost = intKnob("HBS_PROBE_REDCOST", 0) != 0;
     c.sibwit = intKnob("HBS_PROBE_SIBWIT", 0) != 0;
     return c;
@@ -2419,6 +2419,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   size_t sweep_pos = 0;                // option 2 sweep cursor
   size_t sweep_last_dec_out = 0, sweep_last_dec_eval = 0;
   double sweep_t0 = 0.0;
+  int64_t sweep_work0 = 0;
   // Mode 9 state: 0 = sniffing the top pairs, 1 = default order for the
   // rest (sniff decided something), 2 = ascending over the rest (mode 7).
   const bool sniff_mode = order_mode_now == 9;
@@ -2595,7 +2596,9 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     if (scan_phase == 5) {
       if (dbg_scanned - sweep_evals >= (size_t)std::max(0, probeEnv().propsweep_evals))
         break;
-      if (mipsolver.timer_.read() - sweep_t0 >= probeEnv().propsweep_secs) break;
+      if ((double)(dom.getPropWork() - sweep_work0) >=
+          probeEnv().propsweep_work)
+        break;
       // Yield stall of the sweep: evals since its last decision.
       if (out.size() > sweep_last_dec_out) {
         sweep_last_dec_out = out.size();
@@ -2817,6 +2820,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       sweep_last_dec_out = out.size();
       sweep_last_dec_eval = dbg_scanned;
       sweep_t0 = mipsolver.timer_.read();
+      sweep_work0 = dom.getPropWork();
       const size_t dec0 = out.size();
       columnLoop();
       if (!proved) rowLoop();
@@ -2827,8 +2831,12 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       abortA_c = abortB_c = false;
       missA_c = missB_c = 0;
       if (probeEnv().trace)
-        fprintf(stderr, "[probe-sweep] propagation-only sweep: %zu evals, %zu decisions\n",
-                sweep_evals, sweep_decisions);
+        fprintf(stderr,
+                "[probe-sweep] propagation-only sweep: %zu evals, %zu decisions, "
+                "%lld prop-work, %.2fs\n",
+                sweep_evals, sweep_decisions,
+                (long long)(dom.getPropWork() - sweep_work0),
+                mipsolver.timer_.read() - sweep_t0);
     }
     // Option 1 at the pass base: the warm solve's duals (the root caps used
     // the root's; after the sweep the base may already be tighter).

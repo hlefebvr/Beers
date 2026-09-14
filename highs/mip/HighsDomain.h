@@ -323,6 +323,7 @@ class HighsDomain {
   std::vector<double> capacityThreshold_;
   std::vector<uint8_t> propagateflags_;
   std::vector<HighsInt> propagateinds_;
+  int64_t prop_work_ = 0;
   ObjectivePropagation objProp_;
 
   HighsMipSolver* mipsolver;
@@ -778,6 +779,13 @@ class HighsDomain {
   }
 
   HighsInt getNumDomainChanges() const { return domchgstack_.size(); }
+  // Deterministic propagation work meter over the domain's lifetime: rows
+  // processed by propagate() plus matrix entries touched by the activity
+  // updates of every bound change.  The probe's propagation-only sweep
+  // budgets itself against it (wall clock would make its decision set
+  // load-dependent; rows alone missed the per-change activity work that
+  // dominates on wide models).
+  int64_t getPropWork() const { return prop_work_; }
 
   bool colBoundsAreGlobal(HighsInt col) const {
     return colLowerPos_[col] == -1 && colUpperPos_[col] == -1;

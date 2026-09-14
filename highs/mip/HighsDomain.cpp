@@ -1571,6 +1571,7 @@ void HighsDomain::updateActivityLbChange(HighsInt col, double oldbound,
   auto mip = mipsolver->model_;
   HighsInt start = mip->a_matrix_.start_[col];
   HighsInt end = mip->a_matrix_.start_[col + 1];
+  prop_work_ += end - start;
 
   assert(!infeasible_);
 
@@ -1767,6 +1768,7 @@ void HighsDomain::updateActivityUbChange(HighsInt col, double oldbound,
   auto mip = mipsolver->model_;
   HighsInt start = mip->a_matrix_.start_[col];
   HighsInt end = mip->a_matrix_.start_[col + 1];
+  prop_work_ += end - start;
 
   assert(!infeasible_);
 
@@ -2694,6 +2696,7 @@ bool HighsDomain::propagate() {
       propagateinds.swap(propagateinds_);
 
       HighsInt numproprows = propagateinds.size();
+      prop_work_ += numproprows;
       for (HighsInt i = 0; i != numproprows; ++i) {
         HighsInt row = propagateinds[i];
         propagateflags_[row] = 0;
@@ -2780,6 +2783,7 @@ bool HighsDomain::propagate() {
         propagateinds.swap(cutpoolprop.propagatecutinds_);
 
         HighsInt numproprows = propagateinds.size();
+      prop_work_ += numproprows;
         for (HighsInt i = 0; i != numproprows; ++i) {
           HighsInt cut = propagateinds[i];
           cutpoolprop.propagatecutflags_[cut] &= 2;
@@ -3001,6 +3005,7 @@ bool HighsDomain::propagateComplementarity() {
       for (HighsInt p : complDirtyPairs_) complPairDirty_[p] = 0;
       complDirtyPairs_.clear();
       const HighsInt numPairs = (HighsInt)pairs.size();
+      prop_work_ += numPairs;  // full scan: every pair examined
       for (HighsInt k = 0; k < numPairs; ++k) {
         if (infeasible_) return changed;  // keep complFullScan_: rescan later
         complPairDirty_[k] = 0;
@@ -3018,6 +3023,7 @@ bool HighsDomain::propagateComplementarity() {
       // list entry goes stale), one at or behind the position stays flagged
       // for the next call, exactly like the full scan handles its marks.
       const HighsInt numPairs = (HighsInt)pairs.size();
+      prop_work_ += numPairs;  // flag sweep: every pair's flag examined
       for (HighsInt k = 0; k < numPairs; ++k) {
         if (!complPairDirty_[k]) continue;
         // On infeasibility everything still flagged is already on the list
@@ -3040,6 +3046,7 @@ bool HighsDomain::propagateComplementarity() {
       std::vector<HighsInt>& work = complInpassHeap_;  // empty between calls
       assert(work.empty());
       work.swap(complDirtyPairs_);
+      prop_work_ += (int64_t)work.size();  // dirty pass: listed pairs only
       std::make_heap(work.begin(), work.end(), std::greater<HighsInt>());
       while (!work.empty()) {
         if (infeasible_) {
@@ -3062,6 +3069,11 @@ bool HighsDomain::propagateComplementarity() {
     }
   }
 
+  // NOTE: this scans EVERY row pair on every call (no dirty set, unlike the
+  // column pairs above) -- 108k pairs per propagate() on
+  // neos-4722843-widden, 99.8 % of a propagation-only probe sweep there.
+  // Counted in the work meter; a row-pair dirty set is the real fix.
+  prop_work_ += (int64_t)row_pairs.size();
   for (const auto& pair : row_pairs) {
     if (!(prop_mask & 6)) break;
     if (infeasible_) return changed;
