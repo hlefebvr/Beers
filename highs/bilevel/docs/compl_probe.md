@@ -640,3 +640,48 @@ an explicit base re-solve between pairs, or the anchor-restore machinery
 revived under ascending order.  nursesched is the counterexample to keep in
 the set: its refuting pairs are the large-value ones and no ascending
 variant reaches them before the stall.
+
+### What the ascending win really is, and modes 7 / 8 (2026-09-14)
+
+On xuLarge800-2 the COLUMN loop decides nothing in either order: it stalls
+after 80 pairs (stall limit 80) with zero decisions, and all 274 fixings
+are ROW pins found by the row loop afterwards (first decision at eval 162 =
+the first row pair, in both orders).  The "5x" is that the 80 wasted column
+pairs are cheap no-ops in ascending order (~0 pivots) instead of the 80
+most expensive pairs in descending order (22k pivots).  The whole xu group
+behaves this way, and it is why every hybrid that re-scanned the column
+pairs descending (modes 4-6, the first cut of mode 7) gave the win back.
+
+* **Mode 7**: ascending column loop, then the row loop, then -- only if the
+  pass as a whole decided fewer than `HBS_PROBE_ORDER_FALLBACK_FRAC`
+  (default 0.02) of the column pairs it evaluated -- the unscanned column
+  remainder in descending order with fresh stall counters.
+* **Mode 8**: default order, row loop FIRST.
+
+| instance | 0 default | 7 | 8 |
+|---|---|---|---|
+| xuLarge1000-1 | 349 / 41204 | 349 / **7510** | 369 / 17978 |
+| xuLarge800-2 | 274 / 27245 | 274 / **5078** | 285 / 14868 |
+| xuLarge600-10 | 211 / 17577 | 211 / **3465** | 252 / 10337 |
+| xuLarge800-4 | 47 / 18436 | **299** / 3654 | 334 / 5000 |
+| bmilplib_410_8 | 170 / 9649 | 148 / 4953 | 300 / 4139 |
+| interKP-500-100-4-3 | 270 / 56910 | 268 / 51161 | 268 / 49285, tree **timeout** (85682 nodes vs 9788) |
+| eil33-2 | 2256 / 7751 | 2256 / 7470 (fallback) | 2256 / 7751 |
+| nursesched | 933 / 41764 | **1943 / 143256** (fallback) | 933 / 41795 |
+| neos-2978193-inde | 5259 / 15570 | 7896 / 13616 | 5259 / 15570 |
+
+(fixings / probe LP iterations)
+
+Mode 7 keeps the full ascending win on every xu instance, bmilplib,
+interKP and neos-2978193, repairs eil33 at the default's cost (the
+ascending phase is 90 free no-op pairs), and has one regression: on
+nursesched the fallback's descending scan finds 2x the fixings but keeps
+finding them, so it runs 3.5x the default's LP iterations (probe 10 -> 39 s,
+total 74 -> 81 s, tree 1096 -> 776 nodes).  Mode 8 finds more fixings on xu
+at 2-3x mode 7's cost and its different fixing SET sent interKP's tree from
+9788 nodes to a 120 s timeout -- single seed, but disqualifying as a
+default candidate.
+
+**Candidate configuration: `HBS_PROBE_ORDER=7 HBS_PROBE_TAIL_MIN=2
+HBS_PROBE_TAIL_FRAC=1`.**  Base-vs-candidate over all 23 instances with a
+probe pass follows below.

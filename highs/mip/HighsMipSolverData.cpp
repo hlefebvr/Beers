@@ -1350,7 +1350,10 @@ HighsInt HighsMipSolverData::applyProbeProofFBBT(const ProbeProof& proof) {
 // counted as misses and a descending fallback phase when the ascending scan
 // decided nothing (see probePass), 6 = ascending over the pairs with at least
 // one side NOT already satisfied by the root optimum, then the trivial pairs
-// in default order.  Latched per process.
+// in default order, 7 = ascending column scan, then the row loop, then a
+// descending fallback over the unscanned column pairs if the whole pass
+// decided (almost) nothing, 8 = default order with the ROW loop first.
+// See probePass.  Latched per process.
 static int probeOrderMode() {
   static const int v = [] {
     const char* p = std::getenv("HBS_PROBE_ORDER");
@@ -1419,7 +1422,7 @@ std::vector<size_t> HighsMipSolverData::complementarityProbeOrder() const {
     });
     return order;
   }
-  if (order_mode == 1 || order_mode == 5) {
+  if (order_mode == 1 || order_mode == 5 || order_mode == 7) {
     std::stable_sort(order.begin(), order.end(),
                      [&](size_t a, size_t b) { return prio(a) < prio(b); });
     return order;
@@ -2205,8 +2208,24 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // counters.  Two-cursor mode 4 measured wrong-footed: the yield sits in
   // the MIDDLE of the value range, the smallest pairs are no-ops that earn
   // the low cursor no score, so it drifted to the expensive top end.
-  const bool asc_fallback = probeOrderMode() == 5;
-  const bool noop_rule = two_cursor || asc_fallback;
+  // --- Mode 7 (candidate): plain ascending scan -- the 5x xu-family
+  // warm-start win of mode 1, including the no-op pairs that re-anchor the
+  // LP at the base for free -- with the historical miss accounting, so the
+  // stall still ends the pass where mode 1 ends it.  Its one failure mode
+  // (eil33, nursesched: the refuting pairs are the large-value ones and the
+  // ascending scan stalls with nothing) is detected AT the stall: if the
+  // ascending phase decided fewer than HBS_PROBE_ORDER_FALLBACK_FRAC (default
+  // 0.02) of the pairs it scanned, the unscanned remainder is rescanned from
+  // the large end with fresh counters.  Costs at most one extra stall run
+  // where ascending was wrong, nothing where it was right.
+  const int order_mode_now = probeOrderMode();
+  const bool asc_fallback = order_mode_now == 5 || order_mode_now == 7;
+  const bool noop_rule = two_cursor || order_mode_now == 5;
+  static const double fallback_frac = [] {
+    const char* p = std::getenv("HBS_PROBE_ORDER_FALLBACK_FRAC");
+    return p ? std::atof(p) : 0.02;
+  }();
+  size_t phase1_pairs = 0;  // pairs actually evaluated in the ascending phase
   int scan_phase = 1;
   size_t phase2_pos = order.size();  // walks down to seq_ii in phase 2
   size_t seq_ii = 0;                 // sequential modes
@@ -2258,6 +2277,16 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       dec_hi += decided;
     }
   };
+  // Each loop owns its tail window (datum = effort at its entry) so a tail
+  // abort in one loop cannot pre-empt the other -- on xu / bmilplib_460_5 the
+  // row pins are the only refutation source.
+  auto openTailWindow = [&]() {
+    if (!tail_on) return;
+    tail_loop_start = futilityElapsed();
+    tail_last_dec = std::max(tail_last_dec, tail_loop_start);
+  };
+  auto columnLoop = [&]() {
+  openTailWindow();
   while (!proved) {
     if (cancel.load(std::memory_order_relaxed) || pastDeadline()) break;
     drainShare();
@@ -2298,6 +2327,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     if (cancel.load(std::memory_order_relaxed) || pastDeadline()) break;
     const double zB = evalSide(s_pin, doB);
     afterSideB();
+    if (scan_phase == 1) ++phase1_pairs;
     const bool rA = zA >= cutoff, rB = zB >= cutoff;
     // Every improving solution takes one side of this pair, so its
     // objective is >= min(zA, zB); the pass-wide max over pairs is a valid
@@ -2346,8 +2376,9 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       updateSide(rB, doB && (askedB || rB), missB_c, abortB_c);
       creditPair(rA || rB, itersA + itersB);
       if (abortA_c && abortB_c) {        // both column-loop sides unproductive
-        if (asc_fallback && scan_phase == 1 && out.empty() &&
-            !seen_peer_decision) {
+        // Mode 5 switches in-loop; mode 7 decides after the row loop.
+        if (order_mode_now == 5 && scan_phase == 1 && !seen_peer_decision &&
+            (double)out.size() < fallback_frac * (double)phase1_pairs) {
           // Ascending phase decided nothing: its productive region was not
           // at the small end.  Rescan the unscanned remainder from the
           // large end with fresh counters (bounded by one more stall run).
@@ -2356,9 +2387,9 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
           missA_c = missB_c = 0;
           if (probeEnv().trace)
             fprintf(stderr,
-                    "[probe-order] ascending phase stalled with no decision "
-                    "after %zu evals; descending fallback over %zu pairs\n",
-                    dbg_scanned, order.size() - seq_ii);
+                    "[probe-order] ascending phase stalled with %zu decisions "
+                    "in %zu pairs; descending fallback over %zu pairs\n",
+                    out.size(), phase1_pairs, order.size() - seq_ii);
           continue;
         }
         break;
@@ -2368,12 +2399,9 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       if (stallCheck()) break;
     }
   }
-  if (probeEnv().trace && two_cursor)
-    fprintf(stderr,
-            "[probe-cursor] picks=%zu lo=%zu (dec=%zu it=%lld) hi=%zu (dec=%zu "
-            "it=%lld) unscanned=%zu\n",
-            picks, picks_lo, dec_lo, (long long)it_lo, picks - picks_lo, dec_hi,
-            (long long)it_hi, cur_lo > cur_hi ? cur_lo - cur_hi : 0);
+  };  // columnLoop
+  auto rowLoop = [&]() {
+  openTailWindow();
   // Row-pin decisions change global ROW bounds. The serial root probe applies
   // them directly to the live domain, so it only pins while the tree is empty
   // (num_nodes guard; bit 4 overrides). The background side-probe (force_row_pins)
@@ -2386,15 +2414,6 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       (force_row_pins || num_nodes == num_nodes_before_run || (mode & 16));
   size_t missA_r = 0, missB_r = 0;      // row-loop per-side consecutive misses
   bool abortA_r = false, abortB_r = false;
-  // The row loop gets its own tail window (a column-loop tail abort must not
-  // pre-empt row pins, which are the only refutation source on some
-  // instances): its datum is the effort at its entry, so its allowance is
-  // _FRAC x the effort IT spent up to its last decision, floored at _MIN --
-  // not the column loop's total including the dead tail just cut.
-  if (tail_on) {
-    tail_loop_start = futilityElapsed();
-    tail_last_dec = std::max(tail_last_dec, tail_loop_start);
-  }
   for (size_t i = 0; i < row_pairs.size() && allow_row_pins && !proved; ++i) {
     if (cancel.load(std::memory_order_relaxed) || pastDeadline()) break;
     drainShare();
@@ -2453,6 +2472,40 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       break;
     }
   }
+  };  // rowLoop
+  // Loop sequencing per scan mode (docs/compl_probe.md, "Yield curves and
+  // scan order").  Default and modes 1-6: columns then rows.  Mode 8: rows
+  // first (on the xu family the column loop is a futile stall run in both
+  // orders and every fixing is a row pin).  Mode 7: ascending columns, rows,
+  // then -- if the pass as a whole decided fewer than fallback_frac of the
+  // column pairs it evaluated -- the unscanned column remainder in
+  // descending order with fresh stall counters.
+  if (order_mode_now == 8) {
+    rowLoop();
+    columnLoop();
+  } else {
+    columnLoop();
+    rowLoop();
+    if (order_mode_now == 7 && !proved && scan_phase == 1 &&
+        !seen_peer_decision && seq_ii < order.size() &&
+        (double)out.size() < fallback_frac * (double)phase1_pairs) {
+      scan_phase = 2;
+      abortA_c = abortB_c = false;
+      missA_c = missB_c = 0;
+      if (probeEnv().trace)
+        fprintf(stderr,
+                "[probe-order] ascending columns + rows decided %zu in %zu "
+                "column pairs; descending fallback over %zu pairs\n",
+                out.size(), phase1_pairs, order.size() - seq_ii);
+      columnLoop();
+    }
+  }
+  if (probeEnv().trace && two_cursor)
+    fprintf(stderr,
+            "[probe-cursor] picks=%zu lo=%zu (dec=%zu it=%lld) hi=%zu (dec=%zu "
+            "it=%lld) unscanned=%zu\n",
+            picks, picks_lo, dec_lo, (long long)it_lo, picks - picks_lo, dec_hi,
+            (long long)it_hi, cur_lo > cur_hi ? cur_lo - cur_hi : 0);
   if (probeEnv().trace)
     fprintf(stderr,
             "[probe] pass done: scanned=%zu refuted=%zu (prop=%zu lp=%zu) "
