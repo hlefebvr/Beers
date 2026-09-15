@@ -951,3 +951,24 @@ drops to 400.  Measured on the nine affected instances: neos-950242 probe
 in fixings, nodes and LP iterations (co-100's deadline-truncated pass
 4976 -> 4986 fixings).  The residual on neos-950242 (+1.5 s over the
 default, 3 %) is the ascending phase's stall run itself.
+
+### Options 4 and 5 (2026-09-15): both neutral, kept as opt-in knobs
+
+`HBS_PROBE_ITERCAP_MULT=2` (cap open solves at 2x the longest refuting
+solve once 10 refutations were seen, floor 100) and `HBS_PROBE_SKIPSIB=1`
+(side B propagation-only when side A refuted), each on top of the
+recommended configuration, 23 instances, same binary:
+
+| arm vs recommended | probe time (17) | total time (13 solved) | pivots changed on |
+|---|---|---|---|
+| + iteration cap | 1.028 | 1.11 (wall noise; trajectories identical except interKP) | interKP only: 51948 -> 41404, fixings 268 -> 265 |
+| + skip sibling | 1.012 | 1.03 | interKP -2 %, eil33 -0.4 %, nothing else |
+| + both | 0.998 | 1.02 | as above |
+
+The cap binds almost nowhere: with the ascending scan the open solves are
+already short, and where it binds (interKP, 67 solves) it trades three
+late refutations for 20 % of that pass's pivots and no wall change.  The
+sibling solves it would skip are the cheap "new base" solves, so skipping
+them saves ~1 % of pivots while removing the optimum that option 1's
+reduced-cost fixing and the witness read.  Neither enters the recommended
+configuration.
