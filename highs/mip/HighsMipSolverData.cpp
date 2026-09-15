@@ -111,9 +111,11 @@ struct ProbeEnvConfig {
   // LP work (classic probing), capped at HBS_PROBE_PROPSWEEP_EVALS evals.
   bool propsweep;
   int propsweep_evals;
-  // HBS_PROBE_PROPSWEEP_STALL (default 1000): consecutive sweep evals
-  // without a decision that end the sweep.  nw04-0.1 / neos-4722843-widden
-  // spent 116 s / 112 s propagating 32k / 266k evals for zero decisions.
+  // HBS_PROBE_PROPSWEEP_STALL (default 400; was 1000): consecutive sweep
+  // evals without a decision that end the sweep.  nw04-0.1 /
+  // neos-4722843-widden spent 116 s / 112 s propagating 32k / 266k evals
+  // for zero decisions; at 1000 nw04 still paid 6 s (3.6 ms per
+  // propagation) for nothing.
   int propsweep_stall;
   // HBS_PROBE_PROPSWEEP_WORK (default 5e8; ~2-7 s of sweep at the 70-240 M units/s calibrated 2026-09-14): the sweep's work budget in
   // propagated ROWS (HighsDomain::getPropWork), deterministic.  Its
@@ -168,7 +170,7 @@ const ProbeEnvConfig& probeEnv() {
     if (c.iter_limit <= 0) c.iter_limit = 1000;
     c.propsweep = intKnob("HBS_PROBE_PROPSWEEP", 0) != 0;
     c.propsweep_evals = intKnob("HBS_PROBE_PROPSWEEP_EVALS", 50000);
-    c.propsweep_stall = intKnob("HBS_PROBE_PROPSWEEP_STALL", 1000);
+    c.propsweep_stall = intKnob("HBS_PROBE_PROPSWEEP_STALL", 400);
     c.propsweep_work = dblKnob("HBS_PROBE_PROPSWEEP_WORK", 5e8);
     c.redcost = intKnob("HBS_PROBE_REDCOST", 0) != 0;
     c.sibwit = intKnob("HBS_PROBE_SIBWIT", 0) != 0;
@@ -2477,6 +2479,17 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     const char* p = std::getenv("HBS_PROBE_FALLBACK_FRAC");
     return p ? std::atof(p) : 1.0;
   }();
+  // HBS_PROBE_FALLBACK_FUTILE (effort-secs, default 2, 0 = off): a fallback
+  // that has decided NOTHING after this much of its budget stops early.
+  // The fallback exists for eil33 / nursesched, whose large-value pairs
+  // refute within its first pairs; on neos-950242 (nothing refutes anywhere)
+  // it ran its whole 5-effort-second floor for zero decisions on top of the
+  // ascending phase's own futile stall run (+8 % total).
+  static const double fallback_futile_secs = [] {
+    const char* p = std::getenv("HBS_PROBE_FALLBACK_FUTILE");
+    return p ? std::atof(p) : 2.0;
+  }();
+  size_t fallback_dec0 = 0;
   double fallback_start = 0.0, fallback_budget = kHighsInf;
   int scan_phase = 1;
   size_t phase2_pos = order.size();  // walks down to seq_ii in phase 2
@@ -2620,13 +2633,25 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
         break;
       }
     }
-    if (scan_phase == 2 && futilityElapsed() - fallback_start >= fallback_budget) {
-      if (probeEnv().trace)
-        fprintf(stderr,
-                "[probe-order] fallback budget %.2f effort-secs exhausted "
-                "(%zu decisions)\n",
-                fallback_budget, out.size());
-      break;
+    if (scan_phase == 2) {
+      const double spent = futilityElapsed() - fallback_start;
+      if (spent >= fallback_budget) {
+        if (probeEnv().trace)
+          fprintf(stderr,
+                  "[probe-order] fallback budget %.2f effort-secs exhausted "
+                  "(%zu decisions)\n",
+                  fallback_budget, out.size());
+        break;
+      }
+      if (fallback_futile_secs > 0.0 && spent >= fallback_futile_secs &&
+          out.size() == fallback_dec0 && !seen_peer_decision) {
+        if (probeEnv().trace)
+          fprintf(stderr,
+                  "[probe-order] fallback futile: no decision after %.2f "
+                  "effort-secs\n",
+                  spent);
+        break;
+      }
     }
     if (basewit_on) verifyWitness();
     size_t i;
@@ -2938,6 +2963,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       abortA_c = abortB_c = false;
       missA_c = missB_c = 0;
       fallback_start = futilityElapsed();
+      fallback_dec0 = out.size();
       fallback_budget =
           std::max(fallback_min_secs, fallback_effort_frac * fallback_start);
       if (probeEnv().trace)

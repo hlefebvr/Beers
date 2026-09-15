@@ -936,3 +936,18 @@ geomean probe-time ratio over 24 instances with probe>0.5s: 0.621
   bogus pairs were promoted.  The value is now measured against the current
   base (from the decided side's genuine optimum).  After the fix: 44 nodes,
   1.56 s; mushroom's promotion unchanged (5 nodes).
+
+### Futile-probe overhead (item 4, 2026-09-15)
+
+Two bounded wastes on instances where nothing refutes: the descending
+fallback ran its whole 5-effort-second floor for zero decisions after the
+ascending phase's own futile stall run (neos-950242: probe 1.6 s default ->
+5.2 s), and the sweep's 1000-eval yield stall cost 6 s on nw04-0.1 at 3.6 ms
+per propagation.  `HBS_PROBE_FALLBACK_FUTILE` (2 effort-secs, 0 = off) stops
+a fallback that has decided nothing by then -- eil33's and nursesched's
+fallbacks decide within their first pairs -- and `HBS_PROBE_PROPSWEEP_STALL`
+drops to 400.  Measured on the nine affected instances: neos-950242 probe
+5.2 -> 3.2 s, nw04-0.1 probe 10.3 -> 5.7 s, every other instance identical
+in fixings, nodes and LP iterations (co-100's deadline-truncated pass
+4976 -> 4986 fixings).  The residual on neos-950242 (+1.5 s over the
+default, 3 %) is the ascending phase's stall run itself.
