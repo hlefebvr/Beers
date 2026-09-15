@@ -138,7 +138,7 @@ struct ComplPresolveTiming {
   double genProbingT = 0.0, domColT = 0.0, depEqT = 0.0;
   double conflictSubT = 0.0, enumT = 0.0, shrinkT = 0.0, implIntT = 0.0,
          depFreeColT = 0.0, slacksT = 0.0, scaleMipT = 0.0, mainLoopT = 0.0,
-         initialRCT = 0.0;
+         initialRCT = 0.0, prescanT = 0.0;
   int64_t tightenCalls = 0, tightenRounds = 0, probes = 0;
   int64_t fbbtRounds = 0, fbbtSkipped = 0;
   // Anatomy of complementarityProbing: row-propagation sweeps vs the
@@ -177,7 +177,7 @@ struct ComplPresolveTiming {
             "[maploop-timing] genProbing %.3fs | domCols %.3fs | depEq %.3fs "
             "| conflictSub %.3fs | enumerate %.3fs | shrink %.3fs | implInt "
             "%.3fs | depFreeCols %.3fs | slacks %.3fs | scaleMip %.3fs | "
-            "mainLoop %.3fs | initialRowCol %.3fs\n",
+            "mainLoop %.3fs | initialRowCol %.3fs | complPrescan %.3fs\n",
             D(presolve), D(tighten), (long long)D(tightenCalls),
             (long long)D(tightenRounds), D(fbbt), (long long)D(fbbtRounds),
             (long long)D(fbbtSkipped), D(release), D(probing),
@@ -191,7 +191,7 @@ struct ComplPresolveTiming {
             D(colSingletonsT), D(changedColsT), D(genProbingT), D(domColT),
             D(depEqT), D(conflictSubT), D(enumT), D(shrinkT), D(implIntT),
             D(depFreeColT), D(slacksT), D(scaleMipT), D(mainLoopT),
-            D(initialRCT));
+            D(initialRCT), D(prescanT));
     fprintf(stderr,
             "[probe-anatomy] setup %.3fs | rowSweeps %.3fs (%lld sweeps, %lld "
             "row pops) | pairRules %.3fs (%lld calls, %lld static pushes) | "
@@ -7007,6 +7007,127 @@ void HPresolve::complFreshImpliedBounds(
   }
 }
 
+// HBS_COMPL_PRESCAN (default ON): up-front complementarity infeasibility
+// prescan.  HBS_COMPL_PRESCAN=0 restores the pre-prescan behaviour exactly
+// (the pass is read-only, so off == on on every feasible model).
+static bool complPrescanOn() {
+  static const bool v =
+      ::highs::bilevel::util::hbs_env_on("HBS_COMPL_PRESCAN", true);
+  return v;
+}
+
+// HBS_DEBUG_PRESCAN: print the certificate whenever the prescan fires.
+static bool complPrescanLog() {
+  static const bool v = getenv("HBS_DEBUG_PRESCAN") != nullptr;
+  return v;
+}
+
+// ---------------------------------------------------------------------------
+// Up-front complementarity infeasibility prescan.
+//
+// PROOF.  A column pair (s, lambda) with reference bound bv and side
+// at_upper states  residual(s) * lambda == 0  with residual(s) >= 0,
+// lambda >= 0, where residual(s) = at_upper ? bv - value(s)
+//                                           : value(s) - bv.
+// complFreshImpliedBounds derives, from the current hard column boxes by
+// ONE-HOP row residual arithmetic carrying the standard scale-aware outward
+// margin (complCertMargin), bounds valid at every feasible point of the
+// linear relaxation -- hence at every feasible point of the complementarity
+// problem, which is a subset of it.  If those bounds give
+//        residual(s) >= r_lb > eps   AND   lambda >= lb_l > eps,
+// then residual(s) * lambda > 0 at every feasible point, so there is none:
+// the model is infeasible.  Row pairs use the row's tracked activity bounds
+// (getSumUpper/getSumLower, same margin) as the residual certificate, which
+// is the certificate the tighten fixpoint's `nonbinding` rule already uses.
+//
+// This conjunction is exactly what the tighten fixpoint's two one-sided
+// rules each see half of ("residual provably positive => lambda := 0";
+// "lambda provably positive => pin s at bv"): the fixpoint commits the first
+// and only reaches the contradiction once that commit has propagated into
+// some row's activity bounds -- and it only runs at all AFTER
+// initialRowAndColPresolve, the single most expensive pass on dense KKT
+// models.  The prescan runs before it and returns immediately.
+//
+// READ-ONLY BY CONSTRUCTION: no changeCol*/changeRow*/postsolve call, no
+// bound write, no deletion.  A run in which it does not fire is therefore
+// bit-identical to a run without it -- the only observable difference is the
+// verdict on models it proves infeasible.
+//
+// Cheap side first: lambda's implied lower bound is scanned before the
+// primal side, so the (much more common) pairs with a vacuous dual bound
+// cost one column scan rather than two.
+HPresolve::Result HPresolve::complInfeasiblePrescan() {
+  if (!complPrescanOn()) return Result::kOk;
+  if (model->bilevel_.pairs.empty() && model->bilevel_.row_pairs.empty())
+    return Result::kOk;
+  const double eps = primal_feastol;
+  // Deliberately INVALID scratch: the prescan uses only the one-hop
+  // certificates, never the multi-round chained scratch bounds whose
+  // unmargined floor is a documented open gap (see complFreshImpliedBounds).
+  ComplScratchBounds noScratch;
+  noScratch.valid = false;
+  std::unordered_map<HighsInt, double> rowScaleCache;
+  double lb_l, ub_l, lbHard_l, ubHard_l;
+  double lb_s, ub_s, lbHard_s, ubHard_s;
+
+  for (const auto& pair : model->bilevel_.pairs) {
+    const HighsInt s_col = pair.first, lam_col = pair.second;
+    if (s_col < 0 || s_col >= model->num_col_) continue;
+    if (lam_col < 0 || lam_col >= model->num_col_) continue;
+    if (colDeleted[s_col] || colDeleted[lam_col]) continue;
+    // pair already resolved on the dual side (same skip as the fixpoint)
+    if (model->col_upper_[lam_col] <= eps) continue;
+    complFreshImpliedBounds(lam_col, noScratch, rowScaleCache, lb_l, ub_l,
+                            lbHard_l, ubHard_l);
+    if (!(lb_l > eps)) continue;  // dual not provably positive
+    complFreshImpliedBounds(s_col, noScratch, rowScaleCache, lb_s, ub_s,
+                            lbHard_s, ubHard_s);
+    const double r_lb = pair.at_upper ? pair.bound_val - ub_s
+                                      : lb_s - pair.bound_val;
+    if (r_lb > eps) {
+      if (complPrescanLog())
+        fprintf(stderr,
+                "[compl-prescan] FIRE colpair s=%d lam=%d at_upper=%d bv=%g "
+                "r_lb=%g lam_lb=%g s_box=[%g,%g] lam_box=[%g,%g]\n",
+                (int)s_col, (int)lam_col, (int)pair.at_upper, pair.bound_val,
+                r_lb, lb_l, model->col_lower_[s_col], model->col_upper_[s_col],
+                model->col_lower_[lam_col], model->col_upper_[lam_col]);
+      return Result::kPrimalInfeasible;
+    }
+  }
+
+  for (const auto& pair : model->bilevel_.row_pairs) {
+    const HighsInt row = pair.first, lam_col = pair.second;
+    if (row < 0 || row >= model->num_row_) continue;
+    if (lam_col < 0 || lam_col >= model->num_col_) continue;
+    if (rowDeleted[row] || colDeleted[lam_col]) continue;
+    if (model->col_upper_[lam_col] <= eps) continue;  // already resolved
+    const double bv =
+        pair.at_upper ? model->row_upper_[row] : model->row_lower_[row];
+    if (bv <= -kHighsInf || bv >= kHighsInf) continue;
+    complFreshImpliedBounds(lam_col, noScratch, rowScaleCache, lb_l, ub_l,
+                            lbHard_l, ubHard_l);
+    if (!(lb_l > eps)) continue;
+    const double margin = complCertMargin(row, rowScaleCache);
+    const bool nonbinding =
+        pair.at_upper
+            ? impliedRowBounds.getSumUpper(row) < bv - margin
+            : impliedRowBounds.getSumLower(row) > bv + margin;
+    if (nonbinding) {
+      if (complPrescanLog())
+        fprintf(stderr,
+                "[compl-prescan] FIRE rowpair row=%d lam=%d at_upper=%d bv=%g "
+                "sumLo=%g sumUp=%g margin=%g lam_lb=%g\n",
+                (int)row, (int)lam_col, (int)pair.at_upper, bv,
+                (double)impliedRowBounds.getSumLower(row),
+                (double)impliedRowBounds.getSumUpper(row), margin, lb_l);
+      return Result::kPrimalInfeasible;
+    }
+  }
+
+  return Result::kOk;
+}
+
 HPresolve::Result HPresolve::complementarityBoundTighten(
     HighsPostsolveStack& postsolve_stack) {
   // Accumulate this call's wall time on every return path.
@@ -8834,6 +8955,14 @@ HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
     if (options->presolve_rule_test) {
       HPRESOLVE_CHECKED_CALL(presolveRuleTest(postsolve_stack));
       return presolveReturn();
+    }
+    // Read-only complementarity infeasibility prescan: proves the model
+    // infeasible from one-hop certificates alone, before the expensive
+    // initial row/column scan.  Commits nothing, so a model it cannot
+    // decide leaves the run bit-identical (see complInfeasiblePrescan).
+    {
+      ComplTimeScope s(complTiming.prescanT);
+      HPRESOLVE_CHECKED_CALL(complInfeasiblePrescan());
     }
     {
       ComplTimeScope s(complTiming.initialRCT);

@@ -33,20 +33,20 @@ tuning parameter nobody tunes, and a retired experiment that still parses.
 
 ### Reviewer's summary -- what the columns actually show
 
-**193 env names are read by the tree**, across 188 rows (five rows group
+**194 env names are read by the tree**, across 189 rows (five rows group
 closely-related names).  34 further rows are `DELETED`/`REMOVED` tombstones and
 are kept deliberately as the record.
 
 | finding | count |
 |---|---|
-| live knobs **never set in any of the 157 recorded runs** | **158 of 193** |
+| live knobs **never set in any of the 157 recorded runs** | **159 of 194** |
 | live knobs ever set in a recorded run | 35 |
 | ... of those, ever set to a value that is not today's default | 29 |
 | rows whose **gating configuration was never exercised at all** | **31** |
 | rows carrying an explicit **NEGATIVE** measured verdict | **10** |
 | rows carrying an explicit **POSITIVE** measured verdict | 28 |
 | rows that are print-only instruments | 36 |
-| rows with **no measurement of any kind** on record | 48 |
+| rows with **no measurement of any kind** on record | 49 |
 
 **The 10 with an explicit negative verdict** -- read these first if the goal is
 surface reduction:
@@ -376,11 +376,12 @@ exercises the two master gates.
 | `HBS_UL_PRESOLVE` | default path | never set in any of the 157 recorded runs | no isolated A/B; the layer as a whole is covered by `ctg-paper-baseline-ll-presolve` | `0`/`off` disables, **default on** | Master gate of the upper-level presolve (`ul_presolve.hpp:107`); `=0` early-returns before any rule |
 | `HBS_UL_FBBT` | default path (sub-gate of `HBS_UL_PRESOLVE`) | never set in any of the 157 recorded runs | no isolated A/B | `0` disables, **default on** | `fbbt_leader_boxes` — leader box tightening, which then feeds the LL presolve (`ul_presolve.hpp:114`) |
 | `HBS_UL_DUALFIX` | default path (sub-gate of `HBS_UL_PRESOLVE`) | never set in any of the 157 recorded runs | no isolated A/B | `0` disables, **default on** | `dual_fix_pure_leader` — pure-leader dominated-column fixings (`ul_presolve.hpp:115`) |
-| `HBS_LL_PRESOLVE` | default path | never set in `runs.db`; **ctest sets `HBS_LL_PRESOLVE=off`** in the C1 equivalence arm | the layer's payoff is recorded per rule (see `HBS_LL_DOMBOUND`, the +10 solved win) | `0`/`off` disables, **default on** | Master gate of the whole C1 lower-level presolve (`ll_presolve.hpp:169`); `=0` early-returns before any rule. Previously mentioned only parenthetically inside `HBS_LL_DOMBOUND`'s row |
-| `HBS_LL_DEADROWS` | default path (sub-gate of `HBS_LL_PRESOLVE`) | never set in any of the 157 recorded runs | no isolated A/B | `0` disables, **default on** | LL FBBT rows/bounds rule (`fbbt_rows_and_bounds`, `ll_presolve.hpp:201`) |
-| `HBS_LL_DUALITY_FIX` | default path (sub-gate of `HBS_LL_PRESOLVE`) | never set in any of the 157 recorded runs | no isolated A/B | `0` disables, **default on** | LL duality fixing (`duality_fixing`, `ll_presolve.hpp:200`) |
-| `HBS_LL_ELASTIC` | default path (sub-gate of `HBS_LL_PRESOLVE`) | never set in any of the 157 recorded runs | no isolated A/B | `0` disables, **default on** | LL elastic-chain rule (`elastic_chain`, `ll_presolve.hpp:202`) |
-| `HBS_LAMBDA_FBBT` | default path — **independent of `HBS_LL_PRESOLVE`** | never set in `runs.db`; **ctest sets `HBS_LAMBDA_FBBT=off`** alongside `HBS_LL_PRESOLVE=off` | no isolated A/B on the curated set | `0`/`off` disables, **default on** | `lambda_fbbt_commit` — C3 stationarity FBBT committing finite λ upper bounds (`ll_presolve.hpp:561`) |
+| `HBS_LL_PRESOLVE` | default path | never set in `runs.db`; **ctest sets `HBS_LL_PRESOLVE=off`** in the C1 equivalence arm | the layer's payoff is recorded per rule (see `HBS_LL_DOMBOUND`, the +10 solved win) | `0`/`off` disables, **default on** | Master gate of the whole C1 lower-level presolve (`ll_presolve.hpp:177`); `=0` early-returns before any rule. Previously mentioned only parenthetically inside `HBS_LL_DOMBOUND`'s row |
+| `HBS_LL_DEADROWS` | default path (sub-gate of `HBS_LL_PRESOLVE`) | never set in any of the 157 recorded runs | no isolated A/B | `0` disables, **default on** | LL FBBT rows/bounds rule (`fbbt_rows_and_bounds`, `ll_presolve.hpp:214`) |
+| `HBS_LL_DUALITY_FIX` | default path (sub-gate of `HBS_LL_PRESOLVE`) | never set in any of the 157 recorded runs | no isolated A/B | `0` disables, **default on** | LL duality fixing (`duality_fixing`, `ll_presolve.hpp:213`) |
+| `HBS_LL_ELASTIC` | default path (sub-gate of `HBS_LL_PRESOLVE`) | never set in any of the 157 recorded runs | no isolated A/B | `0` disables, **default on** | LL elastic-chain rule (`elastic_chain`, `ll_presolve.hpp:215`) |
+| `HBS_LL_EMPTY_D` | default path (sub-gate of `HBS_LL_PRESOLVE`) | new in this commit, so never set in any of the 157 recorded runs; ctest exercises BOTH shapes (`hbs_unit_ll_presolve_emptyd` asserts the `[0, 0]` commit on an inequality and an equality row, `hbs_synth_emptyd` + its `_llpoff` arm assert the optimum is unchanged) | **no aggregate measurement yet** -- a curated-set sweep is a separate step. What IS established: the rule is purely structural (no FBBT, no tolerance, no LP), and on the smoke set it fires in the tens of thousands of links (`neos-5114902-kasavu_0_100` 124124, `supportcase12_0_100` 84968). Node counts are EXPECTED to move; objectives are not | `0` disables, **default on** (sub-gate of `HBS_LL_PRESOLVE`) | LL presolve rule **C1.e**: a lower-level row whose follower block is EMPTY (`D_p == 0`, i.e. the row reads `C_p x <=/= b_p` and constrains the leader only) has a provably removable multiplier, committed as `lambda_p := [0, 0]` in `apply_dual_side`. Three facts, none of them a tolerance: (i) `lambda_p` occurs in NO stationarity row, since its coefficient in column `j` is `-D_pj == 0`; (ii) its contribution to the strong-duality row is identically zero -- the base form carries `-b_p*lambda_p` and the SD link carries `z_p = lambda_p*(C_p x)`, together `-lambda_p*s_p`, which complementarity forces to 0 (inequality) or which vanishes identically (equality, `s_p == 0`); (iii) the follower dual objective term is `lambda_p*s_p >= 0`, so zeroing it weakly improves the minimised dual while preserving dual feasibility. Follower optimality is certified by the EXISTENCE of a valid multiplier vector, so no bilevel-feasible `(x, y)` is discarded. **BOTH bounds** are committed, not just the ub: an LL equality row's dual column is FREE, and a ub-only pin would leave `[-inf, 0]`, asserting `lambda_p <= 0`. The ROW ITSELF STAYS ENFORCED -- it constrains `x`, and re-tagging it as a leader row would shift `ul_num_primal_constraints` and every index keyed off the UL/LL split. Lands with the dead rows, i.e. BEFORE C1.d, because it is a pin SOURCE (a witness lambda pinned to 0 can absorb no mu); it can never collide with a C1.d witness anyway, since a witness is a singleton in the follower columns and an empty-D row is not. Side effect: both lambda corners become finite, removing the lambda-side blocker from the SD coverage gate (`first_uncovered_sd_link`) on those links. Reported on the `Empty-D rows` line of the lower-level presolve block (`ll_presolve.hpp:209`, commit in `apply_dual_side`) |
+| `HBS_LAMBDA_FBBT` | default path — **independent of `HBS_LL_PRESOLVE`** | never set in `runs.db`; **ctest sets `HBS_LAMBDA_FBBT=off`** alongside `HBS_LL_PRESOLVE=off` | no isolated A/B on the curated set | `0`/`off` disables, **default on** | `lambda_fbbt_commit` — C3 stationarity FBBT committing finite λ upper bounds (`ll_presolve.hpp:643`) |
 | `HBS_LAMBDA_DERIVED` | default path | 2 runs, both `=0` (`full-lambda-off`, `qs-lambda-off`) | the closed-form derivation is load-bearing but the `=0` arm has no recorded aggregate; the related **`closedform-guard-300`** run measured the soundness guard as flat (342 = 342, 0 disagreements) while declining 63% of derived λ bounds on 9 instances | `0` disables, **default on** | `derive_and_apply_lambda_bounds` (closed-form λ upper bounds), except where the SD-exact gates make it mandatory (`kkt_reformulation.hpp:285`) |
 
 ### Complementarity presolve rules (`presolve/HPresolve.cpp`)

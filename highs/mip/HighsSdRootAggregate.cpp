@@ -427,6 +427,54 @@ bool deriveSdBlockAndCorners(const HighsLogOptions& log_options,
   return true;
 }
 
+// ---------------------------------------------------------------------------
+// DELIVERY GUARD: every index of a row about to be appended must address a
+// column of the model it is appended TO.
+//
+// WHY THIS EXISTS AND WHY IT IS *NOT* REDUNDANT WITH addRow's OWN CHECK.
+// Every row assembled here is indexed in PRESOLVED column space, because the
+// template it is built from was pushed through the postsolve map by
+// remapSdTemplate.  If any path ever hands us a template that was NOT
+// remapped, its indices are still in ORIGINAL KKT column space, and then
+// exactly two things can happen:
+//
+//   (a) max(index) >= presolved num_col_.  addRow rejects the row, returns
+//       kError and adds nothing.  Survivable ONLY if the caller checks the
+//       return -- which is the other half of this fix.
+//
+//   (b) max(index) <  presolved num_col_, i.e. presolve happened to remove
+//       few enough columns that the stale original indices are still in
+//       range.  addRow's validation is a pure RANGE test, so it sees nothing
+//       wrong and SUCCEEDS -- attaching the base coefficients to entirely
+//       unrelated presolved columns.  The result is a permanent, invalid
+//       model row: a silently wrong optimum or a false Infeasible, with no
+//       error anywhere.
+//
+// Case (b) is why a future reader must not "simplify" this away as duplicated
+// work.  addRow cannot distinguish a correct row from a stale-index row, and
+// neither can anything downstream -- this is the last point in the pipeline
+// where the distinction is still cheap to enforce.  We cannot verify the
+// indices are the RIGHT columns (nothing here knows the intended mapping), but
+// we can refuse the one shape that is certainly wrong, and we make the same
+// refusal loud so the underlying remap gap gets fixed rather than absorbed.
+bool sdRootAggIndicesDeliverable(const HighsLogOptions& log_options,
+                                 const HighsLp& lp,
+                                 const std::vector<HighsInt>& inds,
+                                 const char* what) {
+  const HighsInt ncol = lp.num_col_;
+  for (size_t k = 0; k < inds.size(); ++k) {
+    if (inds[k] >= 0 && inds[k] < ncol) continue;
+    highsLogUser(log_options, HighsLogType::kWarning,
+                 "[sd-root-agg] REFUSED to append %s: index %d of %d is "
+                 "outside the presolved column space [0, %d) -- the template "
+                 "was not mapped into presolved space, so its coefficients "
+                 "would land on the WRONG columns.  No row appended.\n",
+                 what, (int)inds[k], (int)inds.size(), (int)ncol);
+    return false;
+  }
+  return true;
+}
+
 }  // namespace
 
 HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
@@ -453,13 +501,37 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     std::vector<HighsInt> bi(tmpl.base_index.begin(), tmpl.base_index.end());
     std::vector<double> bv(tmpl.base_value.begin(), tmpl.base_value.end());
     const double blo = -tmpl.base_const;
+    // Guard BEFORE any Highs object is built: a stale (unmapped) template is
+    // a bug upstream, not a condition to recover from, so refuse cheaply and
+    // say so.  See sdRootAggIndicesDeliverable for why addRow's own range
+    // check is not a substitute.
+    if (!sdRootAggIndicesDeliverable(log_options, mipdata.presolvedModel, bi,
+                                     "the degenerate LINEAR lin_sd"))
+      return 0;
     Highs h;
     h.setOptionValue("output_flag", false);
     // Pass a COPY, not a move: a passModel failure must leave
     // presolvedModel intact (review finding M3).
     if (h.passModel(mipdata.presolvedModel) != HighsStatus::kOk) return 0;
+    // CHECK THE RETURN.  This used to be ignored, with
+    // sd_root_agg_rows_done set BEFORE the call -- so a rejected addRow left
+    // the solver believing a row had been delivered: the latch was set, the
+    // postsolve stack was told to account for a row that does not exist, and
+    // the log reported a successful append.  A failed append must be a
+    // complete no-op instead, so the same-shaped M3 rule as passModel above
+    // applies: presolvedModel is only overwritten on success.
+    if (h.addRow(blo, kHighsInf, (HighsInt)bi.size(), bi.data(), bv.data()) !=
+        HighsStatus::kOk) {
+      highsLogUser(log_options, HighsLogType::kWarning,
+                   "[sd-root-agg] REFUSED to append the degenerate LINEAR "
+                   "lin_sd: addRow rejected the row (%d nonzeros) against the "
+                   "presolved model (%d columns).  No row appended, nothing "
+                   "registered with the postsolve stack.\n",
+                   (int)bi.size(), (int)mipdata.presolvedModel.num_col_);
+      return 0;
+    }
+    // Only NOW is the delivery real: latch the one-shot, adopt the model.
     mipdata.sd_root_agg_rows_done = true;
-    h.addRow(blo, kHighsInf, (HighsInt)bi.size(), bi.data(), bv.data());
     mipdata.presolvedModel = h.getLp();
     // Register the appended row with the CUMULATIVE postsolve stack: a
     // restart re-presolve translates rows through origRowIndex, which
@@ -673,9 +745,20 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     // solve, is noise.
     if (h.passModel(mipdata.presolvedModel) != HighsStatus::kOk)
       return 0;
-    if (have_agg_row)
-      h.addRow(agg_rhs, kHighsInf, (HighsInt)agg_inds.size(),
-               agg_inds.data(), agg_vals.data());
+    // Same delivery guard and same return check as the degenerate path.  The
+    // rows here are derived from the presolved model directly, so a stale
+    // index is not expected -- but `nnew` is what gets handed to
+    // appendCutsToModel, and counting an append that addRow rejected would
+    // desynchronise origRowIndex for every subsequent row (the very review
+    // finding C2 hazard the registration below exists to avoid).  So count
+    // only what actually landed, and never count a row we refused.
+    HighsInt appended_agg = 0;
+    if (have_agg_row &&
+        sdRootAggIndicesDeliverable(log_options, mipdata.presolvedModel,
+                                    agg_inds, "the aggregated EF-LP row") &&
+        h.addRow(agg_rhs, kHighsInf, (HighsInt)agg_inds.size(),
+                 agg_inds.data(), agg_vals.data()) == HighsStatus::kOk)
+      appended_agg = 1;
     // HBS_SD_ROOT_AGG_ONLY_FAM: 0 (default) all families; 12 = classic
     // McCormick corners only; f = that family alone (isolation).
     const int only_fam = (int)envFrac("HBS_SD_ROOT_AGG_ONLY_FAM", 0.0);
@@ -683,23 +766,41 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     for (const auto& cr : d.corners) {
       if (only_fam == 12 && cr.family > 2) continue;
       if (only_fam != 0 && only_fam != 12 && cr.family != only_fam) continue;
-      h.addRow(cr.rhs, kHighsInf, (HighsInt)cr.inds.size(), cr.inds.data(),
-               cr.vals.data());
+      if (!sdRootAggIndicesDeliverable(log_options, mipdata.presolvedModel,
+                                       cr.inds, "an SD corner row"))
+        continue;
+      if (h.addRow(cr.rhs, kHighsInf, (HighsInt)cr.inds.size(), cr.inds.data(),
+                   cr.vals.data()) != HighsStatus::kOk) {
+        highsLogUser(log_options, HighsLogType::kWarning,
+                     "[sd-root-agg] REFUSED an SD corner row (family %d, %d "
+                     "nonzeros): addRow rejected it; not counted.\n",
+                     (int)cr.family, (int)cr.inds.size());
+        continue;
+      }
       ++appended_corners;
     }
-    nnew = (have_agg_row ? 1 : 0) + appended_corners;
-    mipdata.presolvedModel = h.getLp();
-    // Register the appended rows with the CUMULATIVE postsolve stack so a
-    // restart re-presolve keeps origRowIndex aligned (review finding C2;
-    // same bookkeeping as LP cuts rolled in by a restart).
-    if (nnew > 0) mipdata.postSolveStack.appendCutsToModel(nnew);
-    // The domain, row-wise matrix and propagation coefficients were built
-    // INSIDE presolve (HPresolve calls setupDomainPropagation before this
-    // hook runs), sized for the row count WITHOUT these rows; runSetup
-    // rebuilds the transpose but NOT the domain's per-row state, and the
-    // mismatch fabricates propagation deductions (measured: a false
-    // Infeasible on OR5x250).  Rebuild the whole propagation state.
-    mipdata.setupDomainPropagation();
+    have_agg_row = appended_agg != 0;
+    nnew = appended_agg + appended_corners;
+    // Adopt the model only if something actually landed.  With every append
+    // refused, h.getLp() is just a copy of what we already have, and both the
+    // stack registration and the propagation rebuild below would be pure
+    // churn on an unchanged model -- "a failed append is a complete no-op"
+    // is easier to reason about than "a failed append is a no-op except for
+    // the parts that are idempotent".
+    if (nnew > 0) {
+      mipdata.presolvedModel = h.getLp();
+      // Register the appended rows with the CUMULATIVE postsolve stack so a
+      // restart re-presolve keeps origRowIndex aligned (review finding C2;
+      // same bookkeeping as LP cuts rolled in by a restart).
+      mipdata.postSolveStack.appendCutsToModel(nnew);
+      // The domain, row-wise matrix and propagation coefficients were built
+      // INSIDE presolve (HPresolve calls setupDomainPropagation before this
+      // hook runs), sized for the row count WITHOUT these rows; runSetup
+      // rebuilds the transpose but NOT the domain's per-row state, and the
+      // mismatch fabricates propagation deductions (measured: a false
+      // Infeasible on OR5x250).  Rebuild the whole propagation state.
+      mipdata.setupDomainPropagation();
+    }
   }
 
   highsLogUser(

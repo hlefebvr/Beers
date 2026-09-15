@@ -94,6 +94,8 @@ namespace highs::bilevel
       int    duality_fix_lb      = 0;
       int    duality_fix_ub      = 0;
       int    dead_rows           = 0;
+      int    empty_d_rows        = 0;  //< C1.e: LL rows with D_p == 0, lambda
+                                       //  pinned to [0, 0] (see apply_dual_side)
       int    forced_rows         = 0;
       int    bound_releases_lb   = 0;
       int    bound_releases_ub   = 0;
@@ -115,7 +117,13 @@ namespace highs::bilevel
         // instance where every C1.d pin is refused would otherwise report "No
         // reductions" and suppress the very "Dominated bnds ... (N restored:
         // ...)" line that explains why.
-        return duality_fix_lb || duality_fix_ub || dead_rows || forced_rows ||
+        // empty_d_rows is in here for the same reason the report prints it:
+        // an instance whose ONLY reduction is the empty-D pin (common -- the
+        // rule is purely structural and fires on models where no FBBT
+        // certificate does) must not report "No reductions" and suppress the
+        // block that explains where its pairs went.
+        return duality_fix_lb || duality_fix_ub || dead_rows ||
+               empty_d_rows || forced_rows ||
                bound_releases_lb || bound_releases_ub ||
                dominated_ub.any() || dominated_lb.any() || lambda_pinned ||
                pairs_removed || lambda_ubs_committed || mu_ubs_committed;
@@ -139,9 +147,9 @@ namespace highs::bilevel
      *      the (post-zeroing) dual columns; commits finite upper bounds.
      *
      * Env gates: HBS_LL_PRESOLVE (master, default on; "off"/"0" disables),
-     * sub-gates HBS_LL_DUALITY_FIX / HBS_LL_DEADROWS / HBS_LL_ELASTIC (each
-     * default on when the master gate is on), and HBS_LAMBDA_FBBT for C3
-     * (independent of the master gate, default on).
+     * sub-gates HBS_LL_DUALITY_FIX / HBS_LL_DEADROWS / HBS_LL_ELASTIC /
+     * HBS_LL_EMPTY_D (each default on when the master gate is on), and
+     * HBS_LAMBDA_FBBT for C3 (independent of the master gate, default on).
      */
     class LLPresolve
     {
@@ -173,6 +181,7 @@ namespace highs::bilevel
         released_lb_.assign(n_vars, 0);
         released_ub_.assign(n_vars, 0);
         dead_row_.assign(n_ll_rows, 0);
+        empty_d_row_.assign(n_ll_rows, 0);
         flipped_row_.assign(n_ll_rows, 0);
         dom_ub_row_.assign(n_vars, Index(-1));
         dom_lb_row_.assign(n_vars, Index(-1));
@@ -194,6 +203,10 @@ namespace highs::bilevel
             return;
           }
 
+        // C1.e's detection rides inside build_ll_structure (it is the one
+        // place that already holds the per-row D lists), so its gate has to
+        // be read BEFORE the call rather than in the dispatch block below.
+        empty_d_enabled_ = env_gate_on("HBS_LL_EMPTY_D");
         build_ll_structure(data);
 
         // Rule order matters: fixings shrink the boxes the FBBT uses.
@@ -218,6 +231,39 @@ namespace highs::bilevel
       //  * dead row r: activity < rhs at EVERY follower-feasible point (of
       //    the pinned model), so the row never binds and complementarity
       //    forces lambda_r = 0 at every KKT point.  Commit ub := 0.
+      //  * empty-D row p (C1.e): D_p == 0, i.e. the LL row C_p x <=/= b_p
+      //    contains no follower variable at all.  Commit lb := ub := 0.
+      //    Certificate (three independent facts, none of them a tolerance):
+      //     1. lambda_p occurs in NO stationarity row.  Its coefficient in
+      //        column j is -D_pj (ll_stationarity_constraints scatters
+      //        exactly data.D), which is 0 for every j -- so pinning it
+      //        cannot make stationarity unsatisfiable.
+      //     2. Its contribution to the strong-duality row is identically
+      //        zero: build_sd_base_form carries -b_p*lambda_p and the SD
+      //        link carries z_p = lambda_p*(C_p x), together
+      //        lambda_p*(C_p x - b_p) = -lambda_p*s_p, which complementarity
+      //        forces to 0 for an inequality row and which vanishes
+      //        identically for an equality row (s_p == 0 there).
+      //     3. In the follower's dual objective the term is
+      //        lambda_p*(b_p - C_p x) = lambda_p*s_p >= 0 for an inequality
+      //        (primal feasibility of the row gives s_p >= 0, the sign
+      //        constraint lambda_p >= 0), and identically 0 for an equality.
+      //        So zeroing it weakly IMPROVES the (minimised) dual objective
+      //        while keeping dual feasibility: from any KKT multiplier
+      //        vector we reach another one with lambda_p = 0 and the SAME
+      //        (x, y).
+      //    Follower optimality is certified by the EXISTENCE of a valid
+      //    multiplier vector, so discarding the others discards no
+      //    bilevel-feasible (x, y).
+      //
+      //    The ROW ITSELF STAYS ENFORCED as an ordinary model row: it
+      //    constrains x, and under the optimistic convention x must keep the
+      //    follower feasible.  Deleting it would change the feasible set;
+      //    RE-TAGGING it as a leader row would shift
+      //    data.ul_num_primal_constraints and with it every index keyed off
+      //    the UL/LL split (C_rows_for_primal_var_idxs_, build_d_rows, the
+      //    dual column layout, the SD template).  Pinning the dual buys the
+      //    same reduction with none of that blast radius.
       //  * released bound: the bound can never be active, so its mu is 0 at
       //    every KKT point.  Commit ub := 0.
       //  * duality-fixed var: y_j sits at ONE bound, so the OPPOSITE bound
@@ -244,6 +290,42 @@ namespace highs::bilevel
               record_pin(r);
               ++stats_.pairs_removed;  // row pair skipped by the <=1e-8 guard
             }
+        // C1.e -- empty-D rows (certificate above).  Runs alongside the dead
+        // rows, i.e. BEFORE C1.d's apply_dominated: this is a lambda PIN
+        // SOURCE, and C1.d is deliberately last among those because a
+        // witness lambda pinned to 0 can no longer absorb mu.  C1.d's live
+        // re-check reads the witness column's ub off the model, so it sees
+        // this pin -- but it can never collide with it anyway: a witness row
+        // is a SINGLETON in the follower columns, which an empty-D row is
+        // not (dominated_bounds bails on `j < 0`).
+        for (Index r = 0; r < n_ll_rows; ++r)
+          {
+            // A dead row already committed ub := 0 above and booked its pair;
+            // both rules want the same [0, 0] column, so let the first one
+            // own it rather than double-count.  (Dead rows are inequalities
+            // only, so their lb is already 0 -- nothing is left to pin.)
+            if (!empty_d_row_[r] || dead_row_[r]) continue;
+            const Index dual_col = first_dual_var_idx + r;
+            // BOTH bounds, and this is the trap.  An LL EQUALITY row's dual
+            // column is FREE ([-inf, +inf], see
+            // ll_dual_variables_for_primal_constraints), so committing only
+            // ub := 0 would leave [-inf, 0] -- which asserts lambda_p <= 0,
+            // a claim the certificate does not make and which is plainly
+            // wrong for a row whose equality multiplier wants either sign.
+            // Equality rows are a large share of this population (they are
+            // also the rows that never had a complementarity pair to remove,
+            // so the pin is pure dual-space tightening there).
+            ::highs::bilevel::util::hgs_lb(model, dual_col, 0.0);
+            ::highs::bilevel::util::hgs_ub(model, dual_col, 0.0);
+            record_pin(r);
+            ++stats_.empty_d_rows;
+            // Only an INEQUALITY row ever had a pair to lose.  ll_rows_[r].eq
+            // is the live sense (elastic_chain's and the forced-row flip both
+            // keep it in step with data.constraint_sense), so this covers
+            // originally-'=' rows and flipped ones alike -- the latter are
+            // booked by the flipped_row_ loop below.
+            if (!ll_rows_[r].eq) ++stats_.pairs_removed;
+          }
         // Flipped rows ('=' in data now) already lost their pair: equality
         // LL rows get free duals and no row pair in add_complementarity_
         // slacks.  Count them here so pairs_removed is complete.
@@ -745,6 +827,15 @@ namespace highs::bilevel
         return r >= 0 && r < (Index)flipped_row_.size() && flipped_row_[r] != 0;
       }
 
+      // C1.e detection result for LOCAL LL row r: the row carries no follower
+      // variable, so apply_dual_side committed lambda_r := [0, 0].  Detection
+      // AND commit agree here (unlike C1.d's witness/pin split): the rule has
+      // no refusal path.  Read-only; exposed for the unit test.
+      bool row_has_empty_d(Index r) const
+      {
+        return r >= 0 && r < (Index)empty_d_row_.size() && empty_d_row_[r] != 0;
+      }
+
       // --------------------------------------------------------------------
       // The two residual conditions under which the C1.d dual shift is
       // guaranteed to fit inside a finite, only-representative-valid witness
@@ -956,6 +1047,7 @@ namespace highs::bilevel
           row("Duality fixings", oss.str());
         }
         row("Dead rows", std::to_string(stats_.dead_rows));
+        row("Empty-D rows", std::to_string(stats_.empty_d_rows));
         row("Forced rows", std::to_string(stats_.forced_rows));
         {
           std::ostringstream oss;
@@ -1224,6 +1316,18 @@ namespace highs::bilevel
                 dcol_idx_[e.first].push_back(r);
                 dcol_val_[e.first].push_back(e.second);
               }
+            // C1.e -- LL row with NO follower variable (D_p == 0).  Purely
+            // structural: the test is the emptiness of the D list, no FBBT,
+            // no tolerance, no fixpoint, so it is done here rather than in a
+            // rule of its own.  The commit (lambda_p := 0 on BOTH bounds) is
+            // in apply_dual_side, which carries the certificate.
+            //
+            // The test is on STORED entries, not on values: an explicit
+            // structural zero in D, or two entries that cancel, leaves the
+            // list non-empty and the rule simply does not fire.  That is the
+            // conservative direction (we forgo a reduction, never claim an
+            // unjustified one), so no value scan is worth its cost here.
+            if (empty_d_enabled_ && view.D[r].empty()) empty_d_row_[r] = 1;
           }
 
         // Stationarity system (*) over LOCAL dual ids: [0, n_ll_rows) lambda,
@@ -1656,6 +1760,14 @@ namespace highs::bilevel
                               ::highs::bilevel::util::hgs_equal();
               if (eq || lam_free[r]) lo[r] = -inf;
               if (dead_row_[r]) { lo[r] = 0.0; hi[r] = 0.0; }
+              // C1.e's [0, 0] pin is deliberately NOT seeded here.  An
+              // empty-D row contributes no entry to dcol_idx_, so its lambda
+              // column appears in NO stationarity row and stat_rows_ never
+              // reads lo[r]/hi[r] for it -- seeding would be inert.  Worse
+              // than inert, in fact: the commit loop below would then see
+              // hi[r] <= 0 on an inequality row and re-book the same column
+              // as a dead row plus a lambda pin, inflating two counters for
+              // a reduction apply_dual_side already made.
             }
           Count pos = 0;
           for (Index v : data.ll_var_with_lb_idxs)
@@ -1766,7 +1878,11 @@ namespace highs::bilevel
       std::vector<char> released_ub_;
       // per LL row (LOCAL index)
       std::vector<char> dead_row_;     //< lambda := 0 (dead or pinned at 0)
+      std::vector<char> empty_d_row_;  //< C1.e: D_p == 0, lambda := [0, 0]
       std::vector<char> flipped_row_;  //< sense flipped to '=' (forced / pin>0)
+      // C1.e gate, read once in run() because the detection sits inside
+      // build_ll_structure rather than in the rule dispatch block
+      bool              empty_d_enabled_ = true;
 
       // C1.d: per-variable (GLOBAL index) witness LL row (LOCAL index) whose
       // singleton bound dominates the explicit ub / lb, or -1.  Disjoint by

@@ -141,6 +141,75 @@ Certificate note: this chain is regime-1-sound because every input fact
 (release, dead row) was follower-only certified; the stationarity system is
 follower data by construction.
 
+### C1.e Empty-D rows (`HBS_LL_EMPTY_D`, 2026-09-11)
+
+NAMING NOTE: the source calls the dominated-bounds rule **C1.d** (it postdates
+this section's "C1.d Records & stats" heading, which was never renamed), so
+the empty-D rule is **C1.e** everywhere in code, report and
+`solver_options.md`.
+
+A lower-level row `p` whose follower block is empty — `D_p == 0`, i.e. the row
+reads `C_p x <=/= b_p` and constrains the leader only — has a provably
+removable multiplier. Detection is **purely structural** (`view.D[r].empty()`
+in `build_ll_structure`): no FBBT, no tolerance, no fixpoint, no LP. The
+commit is `λ_p := [0, 0]` in `apply_dual_side`, alongside the dead rows.
+
+Certificate (three independent facts):
+
+1. `λ_p` occurs in **no** stationarity row: its coefficient in column `j` is
+   `-D_pj`, which is 0 for every `j` (`ll_stationarity_constraints` scatters
+   exactly `data.D`). Pinning it therefore cannot make stationarity
+   unsatisfiable.
+2. Its contribution to the strong-duality row is identically zero: the base
+   form carries `-b_p*λ_p` and the SD link carries `z_p = λ_p*(C_p x)`,
+   together `λ_p*(C_p x - b_p) = -λ_p*s_p`, which complementarity forces to 0
+   for an inequality row and which vanishes identically for an equality row
+   (`s_p == 0` there).
+3. In the follower's dual objective the term is `λ_p*(b_p - C_p x) =
+   λ_p*s_p >= 0` for an inequality (primal feasibility of the row gives
+   `s_p >= 0`, the sign constraint gives `λ_p >= 0`), and identically 0 for an
+   equality. Zeroing it therefore weakly **improves** the minimised dual
+   objective while preserving dual feasibility.
+
+Follower optimality is certified by the EXISTENCE of a valid multiplier
+vector, so from any KKT multiplier vector we reach another one with `λ_p = 0`
+and the SAME `(x, y)`: no bilevel-feasible point is discarded.
+
+Two things the rule must get right:
+
+- **BOTH bounds**, not just the ub. An LL equality row's dual column is FREE
+  (`ll_dual_variables_for_primal_constraints`), so a ub-only commit would
+  leave `[-inf, 0]` — an assertion `λ_p <= 0` that the certificate does not
+  make, and which would not trip `add_complementarity_pairs`' `ub <= 1e-8`
+  guard in the intended way either. Equality rows are a large share of the
+  population (on `square47_0_100`, almost all of it).
+- **The row stays enforced.** It constrains `x`, and under the optimistic
+  convention `x` must keep the follower feasible. Deleting it changes the
+  feasible set; re-tagging it as a leader row would shift
+  `ul_num_primal_constraints` and with it every index keyed off the UL/LL
+  split (`C_rows_for_primal_var_idxs_`, `build_d_rows`, the dual column
+  layout, the SD template). Pinning the dual buys the same reduction with
+  none of that blast radius.
+
+Ordering: the commit rides inside `apply_dual_side`, hence **before** C1.d's
+`apply_dominated`. That is required — C1.e is a λ-pin SOURCE, and C1.d is
+deliberately last among those because a witness λ pinned to 0 can absorb no μ.
+It could not collide with a C1.d witness in any case: a witness row is a
+SINGLETON in the follower columns, which an empty-D row is not
+(`dominated_bounds` bails on `j < 0`).
+
+`lambda_fbbt_commit`'s `seed_boxes` deliberately does NOT seed the `[0, 0]`
+pin: an empty-D row contributes nothing to `dcol_idx_`, so its λ column
+appears in no stationarity row and the FBBT never reads its interval.
+
+Side effect: both λ corners become finite, so the λ-side blocker disappears
+from the SD coverage gate (`first_uncovered_sd_link`) on those links. The
+classic OE1/OE2 also need a finite corner on `C_p x`, so this removes one of
+two blockers rather than making coverage unconditional —
+`check/bilevel/instances/synthetic/synth_emptyd` is an instance where it is
+decisive (3 links installed with the rule on, whole block discarded with it
+off).
+
 ### C1.d Records & stats
 
 Wire the old branch's `LL_Reduction` POD design properly this time:
@@ -500,3 +569,86 @@ objective-exact vs sweep2-defaults-300: sorrell3_0_100 (126,684 releases),
 sorrell3_50_50 (63,265), neos-873061_0_100 (87,420), neos-873061_50_50
 (46,568), neos8_50_50 (10,342), neos-933966_50_50 (3,059; TL with identical
 incumbent 12320).
+
+---
+
+# Component C6 — up-front complementarity infeasibility prescan (HBS_COMPL_PRESCAN)
+
+Default **ON**; `HBS_COMPL_PRESCAN=0` restores the pre-C6 behaviour exactly.
+Implemented in `HPresolve::complInfeasiblePrescan`, called from
+`HPresolve::presolve` immediately **before** `initialRowAndColPresolve`.
+
+## Motivation (measured 2026-09-10)
+
+Four curated instances are lost to CPLEX without ever entering the search
+tree (`Nodes 0`): the verdict is `Infeasible` and it is decided in presolve.
+On `square47_50_50` CPLEX spends 0.77s and reports *"Inconsistency between
+regular and SOS constraints"* — a fast **abort**, not a fast presolve.  We
+reach the *same* verdict, but only after the full scan (21.3s presolve in
+`rootdefault-300`).
+
+The reason is placement, not capability.  Our verdict comes from
+`checkRowInfeasible` inside `rowPresolve` (`HPresolve.cpp`), reached only
+after `complementarityBoundTighten` has committed `lambda := 0` on a pair
+whose primal residual is provably positive, and after that commit has
+propagated into some row's activity bounds.  `complementarityBoundTighten`
+runs inside `fastPresolveLoop`, i.e. **after** `initialRowAndColPresolve` —
+the single most expensive pass on a dense KKT model (measured: 10.95s of
+square47's 18.73s).  On `square41_50_50` the verdict lands after 58,430 row
+and 104,573 column deletions.
+
+## The rule
+
+For every column pair `(s, lambda)` with reference bound `bv` and side
+`at_upper`, compute one-hop fresh implied bounds (`complFreshImpliedBounds`
+with an INVALID scratch, i.e. the pre-C2, scale-margined, one-hop
+certificate only) and test the **conjunction**
+
+    residual(s) >= r_lb > eps    AND    lambda >= lb_l > eps
+
+where `residual(s) = at_upper ? bv - value(s) : value(s) - bv`.  Row pairs
+use the row's tracked activity bounds (`getSumUpper`/`getSumLower` with
+`complCertMargin`) as the residual certificate — the same `nonbinding`
+certificate the tighten fixpoint uses.  Either conjunction firing returns
+`Result::kPrimalInfeasible`.
+
+Cheap side first: `lambda`'s implied lower bound is scanned before the
+primal side, so the (much more common) pairs with a vacuous dual bound cost
+one column scan instead of two.
+
+## Soundness
+
+1. `complFreshImpliedBounds` derives its bounds from the current hard column
+   boxes by one-hop row residual arithmetic carrying the standard
+   scale-aware outward margin (`complCertMargin`).  They are therefore valid
+   at every feasible point of the linear relaxation, a fortiori at every
+   feasible point of the complementarity problem.
+2. Complementarity states `residual(s) * lambda == 0` with both factors
+   `>= 0`.  If both are provably `> eps` at every feasible point, the
+   product is `> 0` there, so no feasible point exists.
+3. **Both halves are already-trusted certificates.**  `r_lb > eps` is
+   exactly the `col-slack-pos` rule's certificate (which *commits*
+   `ub(lambda) := 0` on it) and `lb_l > eps` is exactly the `col-dual-pos`
+   rule's (which *commits* a pin of `s` at `bv`).  The prescan only tests
+   their conjunction — a strictly weaker action than either commit.  The
+   same conjunction is already an in-tree infeasibility proof at
+   `releaseResolvedComplementarityPairs` (`if (sPos && lamPos) return
+   Result::kPrimalInfeasible;`), there read off committed hard bounds; the
+   prescan reads valid implied bounds instead, which is equally sound.
+4. The multi-round chained C2 scratch bounds — whose unmargined floor is a
+   documented open gap — are **deliberately excluded**: the prescan passes
+   an invalid `ComplScratchBounds`.
+5. **Read-only by construction.**  No `changeCol*`, no `changeRow*`, no
+   postsolve record, no deletion; the only mutable state it touches is a
+   function-local `rowScaleCache`.  A run in which the prescan does not fire
+   is therefore bit-identical to a run without it, which is what makes
+   `HBS_COMPL_PRESCAN=0` an exact A/B and confines the entire risk surface
+   to the instances on which it fires.
+
+## Placement note (why not earlier still)
+
+The prescan needs `impliedRowBounds`, which `okSetInput` builds; it cannot
+move ahead of `setInput` without re-implementing the residual bookkeeping
+and the margin outside `HPresolve`.  On square47 `setInput` is ~2.7s of the
+remaining presolve time — a further, separate opportunity, deliberately not
+taken here because it would duplicate the certificate machinery.
