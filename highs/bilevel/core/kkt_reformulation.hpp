@@ -1389,8 +1389,17 @@ namespace highs::bilevel
         // interdiction/OR family is coupling-free (the budget row is
         // leader-only), so greedy's design case is kept.
         //
-        // Greedy has no node-level variant, so failing this gate means greedy
-        // never runs at all on the instance.
+        // SCOPE, 2026-09-15: the gate now stops the bound-move SWEEP only.
+        // Its premise -- "a follower completion cannot satisfy the coupling
+        // rows" -- is a statement about an ARBITRARY follower optimum, and
+        // the completion is no longer arbitrary: it tie-breaks over the
+        // follower's optimal FACE, lexicographically on UL violation and then
+        // on the leader objective (BilevelGreedy::lp2_tiebreak).  Disabling
+        // the completion on the gated population would therefore be disabling
+        // it exactly where the tie-break was built to pay.  The SWEEP keeps
+        // the gate: its evidence is a COST argument (2*|cand_| follower LPs
+        // per committed move against 0 hits in 16 gated instances) and
+        // nothing about LP2 makes a hill climb over rejected leaders cheaper.
         //
         // CAVEAT to revisit: in that sample every coupling-heavy model is a
         // _50_50 split, so predicate and split are confounded.
@@ -1414,40 +1423,14 @@ namespace highs::bilevel
           if (const char* cm = std::getenv("HBS_GREEDY_COUPLING_MAX"))
             coupling_max = Real(std::atof(cm));
           const bool coupling_gated = coupling_frac_ > coupling_max;
-          if (greedy_enabled_ && coupling_gated)
-            {
-              if (opts.mode != 0)
-                std::cout << "[greedy-root] disabled: " << coupling_frac_
-                          << " of all rows are upper-level rows containing "
-                             "lower-level variables (> " << coupling_max
-                          << "); an ARBITRARY follower completion cannot "
-                             "satisfy them (HBS_FOLLOWER_COMPLETION=1 tries "
-                             "an OPTIMAL one)\n";
-              greedy_enabled_ = false;
-              greedy_first_ = false;
-            }
-
-          // ---- Optimal follower completion ---------------------------------
-          // The gate above rests on "a follower completion cannot satisfy the
-          // coupling rows".  That is only true of an ARBITRARY follower
-          // optimum.  Under follower degeneracy the follower LP has a whole
-          // optimal FACE, and some point of it may satisfy the coupling rows
-          // even though the vertex HiGHS happened to return does not -- greedy
-          // never tie-breaks.  BilevelGreedy::run_follower_completion does,
-          // with one extra LP; see the soundness argument there.
-          //
-          // Runnable everywhere (so both populations can be measured), but the
-          // population it exists for is exactly the one the gate rejects.
-          //   HBS_FOLLOWER_COMPLETION=1   on wherever greedy could construct
-          //   HBS_FOLLOWER_COMPLETION=0   off (default)
-          //   HBS_FC_GATED_ONLY=1         restrict it to the gated population
-          fc_enabled_ =
-            ::highs::bilevel::util::hbs_env_on("HBS_FOLLOWER_COMPLETION",
-                                               false);
-          if (fc_enabled_
-              && ::highs::bilevel::util::hbs_env_on("HBS_FC_GATED_ONLY", false)
-              && !coupling_gated)
-            fc_enabled_ = false;
+          greedy_sweep_enabled_ = !coupling_gated;
+          if (greedy_enabled_ && coupling_gated && opts.mode != 0)
+            std::cout << "[greedy-root] bound-move sweep disabled: "
+                      << coupling_frac_
+                      << " of all rows are upper-level rows containing "
+                         "lower-level variables (> " << coupling_max
+                      << "); the completion still runs and tie-breaks over "
+                         "the follower's optimal face\n";
         }
 
         // LP-point rounding (side-fix + polish), the cheapest peer: one
@@ -1498,8 +1481,7 @@ namespace highs::bilevel
           fj_enabled_ &&
           ::highs::bilevel::util::hbs_env_on("HBS_FJ_NODE", true);
 
-        if (opts.mode == 0 && !greedy_enabled_ && !rounding_enabled_
-            && !fc_enabled_)
+        if (opts.mode == 0 && !greedy_enabled_ && !rounding_enabled_)
           return;
         if (relaxation_mode_ != RelaxationMode::LP_LP)
           {
@@ -1508,19 +1490,13 @@ namespace highs::bilevel
             if (greedy_enabled_)
               std::cout << "[greedy-root] disabled (requires lp-lp "
                            "relaxation)\n";
-            if (fc_enabled_)
-              std::cout << "[fc-root] disabled (requires lp-lp relaxation)\n";
             greedy_enabled_ = false;
-            fc_enabled_ = false;
             rounding_enabled_ = false;
             return;
           }
         padm_opts_ = opts;
 
-        // The follower-completion heuristic runs on greedy's engine (same
-        // follower LP, same C1.d dual aggregation), so it needs the object
-        // even where the coupling gate turned greedy itself off.
-        if (greedy_enabled_ || fc_enabled_)
+        if (greedy_enabled_)
           {
             // Hand greedy the C1.d commits so the duals it reads off its
             // private follower LP can be moved onto the KKT model's dual
@@ -1552,20 +1528,18 @@ namespace highs::bilevel
                 const Index r = ll_presolve_.dominated_ub_row(v);
                 if (r >= 0) dom_shift.push_back({ub_off + Index(p), v, r});
               }
-            greedy_.reset(new GreedyHeuristic(model_, data_, dom_shift,
-                                              fc_enabled_));
+            greedy_.reset(new GreedyHeuristic(model_, data_, dom_shift));
             if (!greedy_->ok())
               {
                 std::cout << "[greedy-root] no lower level detected; "
                              "disabled\n";
                 greedy_.reset();
                 greedy_enabled_ = false;
-                fc_enabled_ = false;
               }
-            else if (fc_enabled_ && opts.mode != 0)
-              std::cout << "[fc-root] optimal follower completion enabled ("
+            else if (opts.mode != 0 && greedy_->fc_num_elastic() > 0)
+              std::cout << "[greedy-root] completion tie-break armed ("
                         << greedy_->fc_num_elastic()
-                        << " elastic upper-level rows)\n";
+                        << " coupling upper-level rows)\n";
           }
 
         // the fork publishes the node LP point at every K-th evaluated open
@@ -3239,16 +3213,11 @@ namespace highs::bilevel
       /// Share of ALL rows that are upper-level rows containing lower-level
       /// variables; drives the greedy coupling gate.
       Real       coupling_frac_ = Real(0);
-
-      // Optimal follower completion (HBS_FOLLOWER_COMPLETION): the two-LP
-      // tie-break that runs where the coupling gate turns greedy off.  It
-      // shares greedy_'s engine, so it has no object of its own.
-      bool fc_enabled_ = false;
-      Real fc_secs_ = Real(0);            //< wall time of the last FC run
-      Real fc_lp1_secs_ = Real(0);        //< of which, the follower LP
-      Real fc_lp2_secs_ = Real(0);        //< of which, the elastic LP
-      Count fc_runs_ = 0;                 //< invocations this solve
-      Count fc_candidates_ = 0;           //< of which produced a candidate
+      /// The coupling gate's verdict, which since 2026-09-15 scopes the
+      /// bound-move SWEEP only -- the completion runs regardless, because it
+      /// tie-breaks over the follower's optimal face rather than taking an
+      /// arbitrary vertex (see the gate, and BilevelGreedy::lp2_tiebreak).
+      bool       greedy_sweep_enabled_ = true;
 
       // Root dual bound as of the root-heuristic callback: a candidate that
       // attains it is optimal, so the remaining root heuristics are skipped.

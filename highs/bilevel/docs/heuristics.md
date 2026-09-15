@@ -554,9 +554,21 @@ The node-pattern localization that used to fix the node point's complementarity 
 
 On most instances the node heuristics never improve the incumbent (repo measurement: +1 solve in a 59-instance family) yet each kept burning its 5%-of-TL wall pool, adding several seconds of pure overhead (historically mis-charged to "root heuristics") -- hence the latch after a configurable number of consecutive dry Dive passes. The combined pool: on interKP the node PADM finds the optimal incumbent in its first ~1 ms run, so a small shared pool keeps that early win while capping the dry-run tax.
 
+## ONE completion engine, with LP2 as a conditional step (2026-09-15) (from bilevel_greedy.hpp)
+
+There used to be two engines doing the same LP. `greedy_compute_root(COMPLETION)` called `solve_follower` on the persistent follower model at the root leader; the follower completion's LP1 called the SAME `solve_follower` on the SAME model at the SAME leader. The only thing the second added was LP2, the tie-break over the follower's optimal face. They are now one engine: one follower LP, with LP2 conditional.
+
+**LP2 optimises the LEADER objective, not merely feasibility.** Under the optimistic convention the leader CHOOSES among follower-optimal `y`. Taking whatever vertex HiGHS returned is not that choice, and it costs twice: the vertex may be leader-INFEASIBLE while a feasible sibling exists (the point is lost), or feasible but SUBOPTIMAL (a pessimistic incumbent, never noticed). LP2 is therefore lexicographic -- minimise UL-row violation, then minimise the leader objective subject to that optimum -- and phase B ships ON (`HBS_FC_LP2_LEADER_OBJ`).
+
+**Gated on FLEXIBILITY, not on failure.** LP2 runs whenever the follower optimum is NON-UNIQUE, i.e. whenever there is a face to search, including when LP1's vertex was already UL feasible -- that is the only way the SUBOPTIMAL case is ever caught. Uniqueness is read off LP1's own solution (a nonbasic variable, or an active row's logical, with a zero reduced cost admits an alternative optimum), so the gate costs no solve. It is skipped when there are no coupling UL rows, when a leader-only UL row is violated, and when the optimum is unique.
+
+**What the merge removed.** A whole engine (`run_follower_completion` / `try_leader` / `fc_compute_root` / `fc_candidate`, the `fc-root` report row, `HBS_FOLLOWER_COMPLETION`, `HBS_FC_GATED_ONLY`, `HBS_FC_MIN_SECS`) and, on every completion, a follower RE-SOLVE: the old code certified its duals with a second `extract_duals` solve at the same leader, which on a degenerate follower could land on a different optimal vertex and then had to be detected and repaired. The duals now come from LP1 directly, so primal and dual provably come from one solve.
+
+**The coupling gate is re-scoped to the SWEEP.** `HBS_GREEDY_COUPLING_MAX` rested on "an ARBITRARY follower completion cannot satisfy the coupling rows"; the completion is no longer arbitrary, and the gated population is exactly where the tie-break was built to pay. The sweep keeps the gate -- its evidence is a cost argument that LP2 does not change.
+
 ## Root-heuristic chain budget: soft, and checked BETWEEN engines (2026-09-15) (from kkt_heuristics.hpp, root_portfolio_pass)
 
-The root heuristics run as one consecutive chain -- greedy `COMPLETION`, follower completion, PADM, greedy `SWEEP` -- and share ONE soft budget (`HBS_HEUR_POOL_FRAC`, 2% of the B&B limit, floored at 2 s). Three properties, in order of importance:
+The root heuristics run as one consecutive chain -- greedy `COMPLETION` (one follower LP, plus the conditional LP2 tie-break), PADM, greedy `SWEEP` -- and share ONE soft budget (`HBS_HEUR_POOL_FRAC`, 2% of the B&B limit, floored at 2 s). Three properties, in order of importance:
 
 **An engine is never truncated mid-run.** The budget is checked between engines only. Truncating is what made the old design waste work: a partial follower LP yields nothing at all, and the trace on the zero-upper-level-row models is literally `follower status 8` followed by `greedy-root --` and a solve that ends with no incumbent. The completions are therefore UNCAPPED -- bounded only by the wall deadline and the effort left -- and their cost still accrues to `heur_spent_`, it just cannot cut them off. This is what makes `eilA101-2_0_100`, `tbfp-network_0_100` and `supportcase6_0_100` produce a point from greedy's own completion, and what lets `neos-5104907-jarama_0_100` find 54500.8814088 where the shipped code found nothing at all.
 

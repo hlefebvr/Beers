@@ -11,6 +11,14 @@
 ///         Search:
 ///          * completion -- evaluate the follower response at a supplied
 ///            leader point (the relaxation/node point); works for any leader.
+///            ONE follower LP (LP1), plus a CONDITIONAL second LP (LP2) that
+///            searches LP1's optimal FACE when that face is not a point: see
+///            lp2_tiebreak.  Under the optimistic convention the leader
+///            CHOOSES among follower-optimal y, and LP2 is where that choice
+///            is actually made -- lexicographically, UL violation first and
+///            then the leader objective.  The duals-from-LP1 /
+///            primal-from-LP2 pairing is sound; the argument is on
+///            lp2_tiebreak and is not obvious.
 ///          * bound-move greedy -- for bounded leader variables, refine by
 ///            repeatedly moving the single leader variable (to a bound) that
 ///            most improves the upper-level objective while staying UL
@@ -20,14 +28,6 @@
 ///            y in [0,1]).  Interdiction is the special case: continuous
 ///            [0,1] leaders + a budget row that enforces itself through the
 ///            UL-feasibility check.
-///          * OPTIMAL follower completion (run_follower_completion,
-///            HBS_FOLLOWER_COMPLETION) -- the completion above takes whatever
-///            follower vertex HiGHS returns; this one adds a second LP that
-///            SEARCHES the follower's optimal face for a y satisfying the
-///            upper-level rows.  It is the tie-break the coupling gate's
-///            "a follower completion cannot satisfy them" assumes away.
-///            The duals-from-LP1 / primal-from-LP2 pairing is sound; the
-///            argument is on run_follower_completion and is not obvious.
 ///
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
@@ -90,16 +90,18 @@ namespace highs::bilevel
         // bounds are dominated contributes TWO entries -- that takes two
         // different witness rows, since a witness is a singleton in y and the
         // sign of its coefficient decides which side it can serve.
-        // `want_fc` arms the optimal-follower completion (see
-        // run_follower_completion): it builds a SECOND, elastic LP alongside
-        // the follower LP.  Default false, so a caller that does not ask for
-        // it pays nothing -- not even the model build.
+        //
+        // There is no "arm the tie-break" argument any more: LP2 is part of
+        // the completion, and its elastic model is built LAZILY, the first
+        // time a completion actually reaches it (see ensure_fc_model).  A
+        // model with no coupling upper-level rows -- which is most of the
+        // curated set, and every instance in the cost pair -- therefore still
+        // pays nothing at all, not even the build.
         BilevelGreedy(const Highs& src,
                        const TInstanceData& data,
                        const std::vector<DomShift>& dom_shift
-                         = std::vector<DomShift>(),
-                       bool want_fc = false)
-          : data_(data), fc_wanted_(want_fc)
+                         = std::vector<DomShift>())
+          : data_(data)
         {
           if (::highs::bilevel::util::hbs_env_on("HBS_GREEDY_DOMBOUND_SHIFT",
                                                  true))
@@ -203,6 +205,13 @@ namespace highs::bilevel
           if (!ok_) return false;
           target_ = target;
           phase_ = phase;
+          have_best_duals_ = false;
+          have_pending_duals_ = false;
+          completion_seed_ = "root-lp";
+          lp2_fired_ = lp2_improved_ = lp2_rescued_ = Count(0);
+          lp2_unique_skips_ = Count(0);
+          lp2_secs_ = lp2b_secs_ = Real(0);
+          lp2_viol_ = Real(-1);
           price_k_ = Count(8);
           if (const char* pk = std::getenv("HBS_GREEDY_PRICE_K"))
             price_k_ = Count(std::atoi(pk));
@@ -369,9 +378,65 @@ namespace highs::bilevel
                   best_leader = l;
                   best_foll = f;
                   have_feasible = true;
+                  take_pending_duals();
                 }
               if (have_feasible && best_F <= target_)
                 break;
+            }
+
+          // ---- HPR fallback seed (COMPLETION only) -----------------------
+          // The leader this phase is handed is the root LP's, which minimises
+          // the UPPER-level objective.  That is not the only leader worth
+          // trying, and measurably not the best one: on neos-933966_50_50 the
+          // upper-objective-optimal leader leaves LP2 with a residual
+          // violation of 12 (matching an external value-function oracle to 7
+          // digits), while the leader from a plain FEASIBILITY point of the
+          // high-point relaxation leaves 0 -- same instance, different vertex
+          // of the same polyhedron.  Same story on neos-934278_50_50 (8
+          // against 0).  Both are instances the completion otherwise returns
+          // nothing on at all.
+          //
+          // Strictly a FALLBACK, and narrowly gated, because it is a second
+          // LP over the whole high-point relaxation plus a second follower
+          // solve:
+          //   * COMPLETION only  -- the sweep already explores other leaders,
+          //   * no point yet     -- a seed that worked is not improved on,
+          //   * coupling rows    -- with none, LP2 never runs and every
+          //                         follower-optimal y is UL feasible, so a
+          //                         different leader cannot be the fix (this
+          //                         is what keeps the whole cost pair, both
+          //                         of them zero-UL-row, at exactly zero).
+          // HBS_FC_HPR_SEED=0 turns it off.
+          if (!have_feasible && phase_ == Phase::COMPLETION
+              && !fc_coupling_.empty()
+              && ::highs::bilevel::util::hbs_env_on("HBS_FC_HPR_SEED", true)
+              && !(cancel && cancel->load(std::memory_order_relaxed)))
+            {
+              const Real left = time_cap - std::chrono::duration<Real>(
+                std::chrono::steady_clock::now() - t0).count();
+              std::vector<Real> hpr;
+              bool same = hpr_leader(left, hpr)
+                && hpr.size() == seed_relax.size();
+              for (size_t v = 0; same && v < hpr.size(); ++v)
+                if (std::fabs(hpr[v] - seed_relax[v]) > Real(1e-9))
+                  same = false;
+              if (!hpr.empty() && !same)
+                {
+                  std::vector<Real> l, f;
+                  Real F;
+                  const Real hleft = time_cap - std::chrono::duration<Real>(
+                    std::chrono::steady_clock::now() - t0).count();
+                  if (search_from(hpr, l, f, F, hleft, dbg, cancel)
+                      && F < best_F)
+                    {
+                      best_F = F;
+                      best_leader = l;
+                      best_foll = f;
+                      have_feasible = true;
+                      completion_seed_ = "hpr";
+                      take_pending_duals();
+                    }
+                }
             }
 
           if (dbg)
@@ -393,6 +458,29 @@ namespace highs::bilevel
             best_primal_[v] = best_leader[v];
           for (Index j = 0; j < data_.ll_num_primal_vars; ++j)
             best_primal_[data_.ul_num_primal_vars + j] = best_foll[j];
+
+          // ---- duals: ONE follower LP where there is one ------------------
+          // A COMPLETION solves the follower ONCE, at the leader it ships, so
+          // the duals of that very solve are already in hand (search_from
+          // packages them off foll_ before anything else touches the model)
+          // and the re-solve below has nothing to add.  It is not merely
+          // redundant: the re-solve is a second optimisation of a degenerate
+          // LP and can land on a DIFFERENT optimal vertex, which is exactly
+          // the hazard the block below then has to repair.  Skipping it is
+          // both cheaper and stricter -- primal and dual provably come from
+          // one solve.
+          //
+          // The SWEEP is the case that genuinely needs it: best_leader is a
+          // leader the search moved to, and foll_ holds whichever candidate
+          // move it evaluated last.
+          if (have_best_duals_)
+            {
+              // best_duals_ was taken from the winning seed's LP1; best_foll
+              // is that same LP1's y, or a point of its optimal FACE (see
+              // lp2_tiebreak, where the pairing argument lives).
+              best_obj_ = best_F;
+              return true;
+            }
 
           // The dual re-solve must come back clean: on a failed or infeasible
           // re-solve getSolution() would hold the LAST sweep candidate's LP,
@@ -441,442 +529,27 @@ namespace highs::bilevel
         const std::vector<Real>& best_duals()  const { return best_duals_; }
         Real best_obj() const { return best_obj_; }
 
-        // =================================================================
-        // OPTIMAL FOLLOWER COMPLETION  (HBS_FOLLOWER_COMPLETION)
-        // =================================================================
-        // Two LPs at a fixed leader x.  Where the plain completion above takes
-        // whatever follower vertex HiGHS happens to return, this one SEARCHES
-        // the follower's optimal face for a y that also satisfies the
-        // upper-level rows.
-        //
-        //   LP1   phi(x) = min d_l^T y  over the lower-level rows at this x.
-        //         That is the follower LP -- literally solve_follower(), the
-        //         same model, so nothing is re-derived.  Keep its DUALS.
-        //   LP2   min (total upper-level row violation) over y, subject to the
-        //         lower-level rows AND d_l^T y <= phi(x) + tol, with elastic
-        //         slacks on the coupling upper-level rows.
-        //
-        // If LP2's optimal violation is 0 then (x, y) is upper-level feasible
-        // AND follower-optimal, i.e. bilevel feasible, and we emit it.
-        //
-        // WHY THIS EXISTS.  The greedy coupling gate disables the plain
-        // completion whenever too many upper-level rows contain follower
-        // variables, on the stated ground that "a follower completion cannot
-        // satisfy them".  That is false under follower DEGENERACY: when the
-        // follower LP has multiple optima, some follower-optimal y may satisfy
-        // those rows even though an arbitrary one does not.  The plain
-        // completion never tie-breaks, so it misses them; raising the gate was
-        // measured and does NOT help (greedy still returns nothing).  The
-        // tie-break is the fix, and LP2 is the tie-break.
-        //
-        // ---- SOUNDNESS OF THE PAIRING -- READ THIS BEFORE "FIXING" IT ----
-        // The duals come from LP1 and the primal y from LP2.  They are two
-        // different solves, and mixing a primal from one LP with a dual from
-        // another is normally wrong.  Here it is not, and the reason is not
-        // an approximation:
-        //
-        //   For a linear program, complementary slackness holds between ANY
-        //   optimal primal and ANY optimal dual -- not merely between a
-        //   matched pair.  Both attain the same objective value (strong
-        //   duality), and the complementarity terms are exactly the gap
-        //   between the primal and dual objectives, so a zero gap FORCES
-        //   every term to vanish.  There is no "matched pair" requirement.
-        //
-        // So a lambda optimal for LP1 is complementary with LP2's y, PROVIDED
-        // that y is genuinely optimal for LP1.  That proviso is what the
-        // d_l^T y <= phi(x) + tol row enforces: LP2 may only move y inside
-        // LP1's optimal face.
-        //
-        // The TOLERANCE is the one soft spot -- with tol > 0 the y is
-        // optimal for LP1 only up to tol, so complementarity holds only up to
-        // tol.  That is acceptable because it is not the last word:
-        // addIncumbent independently re-certifies every candidate this
-        // produces (complementarity AND original-space feasibility) and
-        // rejects it if it does not hold.  We propose; the certifier decides.
-        // tol cannot be zero -- LP1's own y satisfies the row only to within
-        // the simplex's primal tolerance, and a zero-tolerance row could make
-        // LP2 infeasible on nothing but round-off.
-        //
-        // Returns true and fills fc_primal()/fc_duals()/fc_obj() when the
-        // completed point is upper-level feasible AND strictly better than
-        // `incumbent`.
-        bool
-        run_follower_completion(const std::vector<Real>& leader0,
-                                Real incumbent, Real time_cap,
-                                const std::atomic<bool>* cancel = nullptr)
-        {
-          fc_lp1_secs_ = fc_lp2_secs_ = Real(0);
-          fc_lp2b_secs_ = Real(0);
-          fc_lead_phase_ = false;
-          fc_hpr_secs_ = Real(0);
-          fc_viol_ = Real(-1);
-          fc_outcome_ = "not-run";
-          fc_seed_used_ = "none";
-          if (!ok_ || !fc_) return false;
-          const bool dbg =
-            ::highs::bilevel::util::hbs_env_on("HBS_FC_DEBUG", false);
-          const auto t_all = std::chrono::steady_clock::now();
-          const auto left_all = [&] {
-            return time_cap - std::chrono::duration<Real>(
-              std::chrono::steady_clock::now() - t_all).count();
-          };
-
-          // HBS_FC_HPR_SEED: 0 = supplied leader only, 1 = HPR leader as a
-          // FALLBACK (default), 2 = always try both and keep the better
-          // objective.
-          Index hpr_mode = Index(1);
-          if (const char* m = std::getenv("HBS_FC_HPR_SEED"))
-            hpr_mode = Index(std::atoi(m));
-
-          // SEED 1: the leader we were handed (the root LP point).
-          const bool got1 = try_leader(leader0, incumbent, left_all(), cancel,
-                                       dbg);
-          if (got1)
-            {
-              fc_seed_used_ = "root-lp";
-              // Mode 1 stops here: on 3 of the 5 measured gains this seed is
-              // the one that works, and the HPR LP would be pure added cost.
-              if (hpr_mode != Index(2)) return true;
-            }
-          if (hpr_mode <= Index(0)) return got1;
-
-          // SEED 2: a feasibility point of the high-point relaxation.  The
-          // root LP point optimises the upper-level objective, which lands it
-          // on a vertex where the follower's optimal face need not meet the
-          // upper-level rows even when some other vertex's does (see
-          // build_fc_model for the measured numbers).
-          if (cancel && cancel->load(std::memory_order_relaxed)) return got1;
-          // Snapshot seed 1's result: try_leader writes the fc_* outputs, so
-          // a losing seed 2 must not be allowed to leave them half-overwritten.
-          std::vector<Real> s1_primal, s1_duals;
-          Real s1_obj = Real(0);
-          bool s1_ul_ok = false;
-          if (got1)
-            { s1_primal = fc_primal_; s1_duals = fc_duals_; s1_obj = fc_obj_;
-              s1_ul_ok = fc_lp1_ul_ok_; }
-
-          std::vector<Real> hpr;
-          const bool have_hpr = hpr_leader(left_all(), hpr);
-          bool same = have_hpr && hpr.size() == leader0.size();
-          for (size_t v = 0; same && v < hpr.size(); ++v)
-            if (std::fabs(hpr[v] - leader0[v]) > Real(1e-9)) same = false;
-          // Nothing to gain from re-running an identical leader.
-          const bool got2 = have_hpr && !same
-            && try_leader(hpr, incumbent, left_all(), cancel, dbg);
-
-          if (got2 && (!got1 || fc_obj_ < s1_obj))
-            { fc_seed_used_ = "hpr"; return true; }
-          if (got1)
-            { fc_primal_ = s1_primal; fc_duals_ = s1_duals; fc_obj_ = s1_obj;
-              fc_lp1_ul_ok_ = s1_ul_ok; fc_seed_used_ = "root-lp";
-              fc_outcome_ = "found"; return true; }
-          if (!have_hpr) return false;
-          if (same) fc_outcome_ = "hpr-seed-same-as-root";
-          return false;
-        }
-
-        // One (x -> LP1 -> LP2 -> verdict) pass at a single leader.
-        bool
-        try_leader(const std::vector<Real>& leader0, Real incumbent,
-                   Real time_cap, const std::atomic<bool>* cancel, bool dbg)
-        {
-          const auto t0 = std::chrono::steady_clock::now();
-          const auto left = [&] {
-            return time_cap - std::chrono::duration<Real>(
-              std::chrono::steady_clock::now() - t0).count();
-          };
-
-          // Same clamping the plain completion applies to its relaxation seed.
-          std::vector<Real> leader(data_.ul_num_primal_vars, Real(0));
-          for (Index v = 0; v < data_.ul_num_primal_vars; ++v)
-            {
-              Real val = (v < Index(leader0.size())) ? leader0[v] : Real(0);
-              if (is_integer_[v]) val = std::round(val);
-              leader[v] = std::min(ub_[v], std::max(lb_[v], val));
-            }
-
-          // Leader-only UL rows first: no y can move them, so a violation
-          // here rejects the LEADER outright and saves both LPs.
-          for (Index r : fc_leader_only_)
-            {
-              const ULRow& row = ul_rows_[r];
-              Real lhs = Real(0);
-              for (const auto& t : row.terms)
-                lhs += t.second * leader[t.first];
-              const Real slack = lhs - row.rhs;
-              if ((row.sense == '<' && slack > Real(1e-6)) ||
-                  (row.sense == '>' && slack < -Real(1e-6)) ||
-                  (row.sense == '=' && std::fabs(slack) > Real(1e-6)))
-                {
-                  fc_outcome_ = "leader-only-UL-row-violated";
-                  if (dbg)
-                    std::cerr << "[fc] leader-only UL row " << r
-                              << " violated by " << slack << "\n";
-                  return false;
-                }
-            }
-
-          if (cancel && cancel->load(std::memory_order_relaxed))
-            { fc_outcome_ = "cancelled"; return false; }
-
-          // ---- LP1: the follower LP.  Keep its duals. -------------------
-          std::vector<Real> y1;
-          Real F1 = Real(0);
-          bool feas1 = false;
-          const auto t1 = std::chrono::steady_clock::now();
-          const FollowerStatus st =
-            solve_follower(leader, y1, F1, feas1, left());
-          fc_lp1_secs_ += std::chrono::duration<Real>(
-            std::chrono::steady_clock::now() - t1).count();
-          if (st != FollowerStatus::OK)
-            {
-              fc_outcome_ = (st == FollowerStatus::LEADER_REJECTED)
-                ? "LP1-leader-rejected" : "LP1-abort";
-              return false;
-            }
-          // Did the ARBITRARY follower vertex already satisfy the upper-level
-          // rows?  This is the whole question the tie-break exists to answer,
-          // so record the answer rather than inferring it: feas1 true means
-          // LP2 contributes NOTHING at this leader and the credit belongs to
-          // the seed; feas1 false with a zero-violation LP2 means the
-          // tie-break is what produced the point.  Two independent
-          // contributions, separately attributable.
-          fc_lp1_ul_ok_ = feas1;
-          const Real phi = ::highs::bilevel::util::hgs_obj_val(*foll_);
-          // The duals belong to the solve foll_ is holding RIGHT NOW.  Read
-          // them before anything else can touch that model.
-          package_duals(*foll_, fc_duals_);
-
-          std::vector<Real> y2;
-          /// LP2 phase A's point, kept only when phase B is going to overwrite
-          /// y2, so that a phase B which lands on a worse corner of the SAME
-          /// face cannot cost us a candidate phase A had already earned
-          std::vector<Real> y2_phase_a;
-          if (fc_coupling_.empty())
-            {
-              // Nothing for LP2 to trade off -- every UL row is leader-only
-              // and has already been checked.  The plain completion is
-              // already exact here.
-              y2 = y1;
-              fc_outcome_ = "no-coupling-rows";
-            }
-          else
-            {
-              if (cancel && cancel->load(std::memory_order_relaxed))
-                { fc_outcome_ = "cancelled"; return false; }
-              // ---- LP2: minimise UL violation over the optimal face -----
-              // HOW BIG MAY THIS TOLERANCE BE?  It is not a free parameter.
-              // Every unit of slack allowed here is a unit of follower
-              // SUBOPTIMALITY, and the duality gap it opens is exactly the
-              // complementarity residual of the candidate we ship -- so the
-              // acceptance gate's complementarity test
-              // (<= mip_feasibility_tolerance, 1e-6) is a HARD CEILING on it.
-              //
-              // MEASURED, and this is how the ceiling was found: with a
-              // relative 1e-7 and phi = -405, neos-933966_50_50 produced a
-              // point with bound = 0, integrality = 0, row = 0 and
-              // complementarity = 4.05e-05 -- i.e. exactly 1e-7 * 405, the
-              // tolerance reappearing verbatim as the violation -- and was
-              // rejected on that one number alone.
-              //
-              // So the tolerance must be ABSOLUTE, not relative to phi: the
-              // gate it has to clear is absolute.  1e-9 is the floor, with a
-              // 1e-13 relative term that only wakes up for very large phi,
-              // where it covers round-off in the dot product itself (the row
-              // recomputes d_l^T y in a different summation order than the
-              // objective value it is compared against, so a strictly zero
-              // tolerance could make LP2 infeasible on nothing but that).
-              Real vf_tol = Real(1e-9);
-              if (const char* t = std::getenv("HBS_FC_VF_TOL"))
-                vf_tol = Real(std::atof(t));
-              const Real rhs_vf =
-                phi + std::max(vf_tol, Real(1e-13) * std::fabs(phi));
-              for (Index v = 0; v < data_.ul_num_primal_vars; ++v)
-                {
-                  ::highs::bilevel::util::hgs_lb(*fc_, v, leader[v]);
-                  ::highs::bilevel::util::hgs_ub(*fc_, v, leader[v]);
-                }
-              ::highs::bilevel::util::hgs_rhs(*fc_, fc_vf_row_, rhs_vf);
-              // Phase A state, restated every call rather than assumed: the
-              // objective is the violation sum and the violation-budget row is
-              // wide open.  Phase B below moves both.
-              ::highs::bilevel::util::hgs_obj_coeffs(*fc_, fc_obj_viol_);
-              set_viol_budget(::highs::bilevel::util::hgs_infinity());
-              const Real lp2_budget = left();
-              if (!(lp2_budget > Real(1e-4)))
-                { fc_outcome_ = "LP2-no-budget"; return false; }
-              give_budget(*fc_, lp2_budget);
-              seed_fc_basis_from_lp1();
-              ::highs::bilevel::util::hgs_update(*fc_);
-              const auto t2 = std::chrono::steady_clock::now();
-              ::highs::bilevel::util::hgs_optimize(*fc_);
-              fc_lp2_secs_ += std::chrono::duration<Real>(
-                std::chrono::steady_clock::now() - t2).count();
-              if (::highs::bilevel::util::hgs_status(*fc_)
-                    != MIPSolverExitCode::OPTIMAL)
-                {
-                  // LP2 cannot be infeasible in exact arithmetic -- LP1's own
-                  // y is feasible for it with large enough slacks -- so this
-                  // is a time limit or a numerical failure, about US.
-                  fc_outcome_ = "LP2-not-optimal";
-                  if (dbg)
-                    std::cerr << "[fc] LP2 status "
-                              << unsigned(::highs::bilevel::util::hgs_status(*fc_))
-                              << "\n";
-                  return false;
-                }
-              fc_viol_ = ::highs::bilevel::util::hgs_obj_val(*fc_);
-              y2.assign(data_.ll_num_primal_vars, Real(0));
-              for (Index j = 0; j < data_.ll_num_primal_vars; ++j)
-                y2[j] = ::highs::bilevel::util::hgs_x(
-                  *fc_, data_.ul_num_primal_vars + j);
-
-              // ---- LP2 phase B: optimise the LEADER objective -------------
-              // Phase A answers "is there a bilevel feasible y here at all?".
-              // Once the answer is yes, ANY point of that face is accepted and
-              // we were taking an arbitrary one -- but the face is generally
-              // not a single point, and the upper level has a preference over
-              // it.  Phase B spends it: minimise the LEADER objective subject
-              // to the violation staying at its phase-A optimum.  That is a
-              // LEXICOGRAPHIC refinement, so feasibility is never traded for
-              // objective -- the point phase B returns is feasible exactly
-              // when phase A's was.
-              //
-              // SOUNDNESS IS UNCHANGED, and it is worth saying why explicitly
-              // because this is a third solve.  The duals still come from LP1
-              // and the primal still comes from LP2, which is sound because
-              // for an LP complementary slackness holds between ANY optimal
-              // primal and ANY optimal dual (see the note on
-              // run_follower_completion) -- there is no matched-pair
-              // requirement.  The only proviso is that y stay optimal for
-              // LP1, and the value-function row `d_l^T y <= phi + tol` is
-              // untouched by phase B, so it still holds.  Phase B narrows the
-              // feasible set further; it cannot leave LP1's optimal face.
-              //
-              // COST is one warm re-solve: same model, same basis, only the
-              // objective row and one rhs move.  And it is only paid where it
-              // can buy something -- a leader whose phase-A violation is
-              // already above the per-row acceptance tolerance is going to be
-              // rejected by evaluate_point regardless, so there is nothing to
-              // optimise over and phase B is skipped.
-              //
-              // MEASURED NEUTRAL, so it ships OFF.  On the five instances the
-              // follower completion produces a point for, LP2 only runs at all
-              // on two -- eilA101-2_0_100 and tbfp-network_0_100 have ZERO
-              // coupling rows, so there is no face to search.  On the two that
-              // do (neos-933966_50_50, neos-934278_50_50) phase B FIRES
-              // (lead_phase=1) in 6-7ms and returns the SAME objective as
-              // phase A, 484405 and 468435 -- i.e. at those leaders the
-              // zero-violation part of the follower's optimal face is already
-              // at its leader-objective optimum.  Fires, costs nothing, buys
-              // nothing on the population available here.  The mechanism is
-              // sound and the substrate question is a set-level one, so the
-              // knob is a one-character flip if a 434-instance run disagrees.
-              const bool leader_obj =
-                ::highs::bilevel::util::hbs_env_on("HBS_FC_LP2_LEADER_OBJ",
-                                                   false);
-              if (leader_obj && fc_viol_ <= Real(1e-6) && left() > Real(1e-4))
-                {
-                  y2_phase_a = y2;   // keep the point phase A earned
-                  set_viol_budget(std::max(fc_viol_, Real(0)) + Real(1e-9));
-                  ::highs::bilevel::util::hgs_obj_coeffs(*fc_, fc_obj_lead_);
-                  give_budget(*fc_, left());
-                  ::highs::bilevel::util::hgs_update(*fc_);
-                  const auto t3 = std::chrono::steady_clock::now();
-                  ::highs::bilevel::util::hgs_optimize(*fc_);
-                  fc_lp2b_secs_ += std::chrono::duration<Real>(
-                    std::chrono::steady_clock::now() - t3).count();
-                  // A failed phase B costs us the refinement, nothing else:
-                  // phase A's y2 is already in hand and is still a perfectly
-                  // good candidate, so fall through with it.
-                  if (::highs::bilevel::util::hgs_status(*fc_)
-                        == MIPSolverExitCode::OPTIMAL)
-                    {
-                      for (Index j = 0; j < data_.ll_num_primal_vars; ++j)
-                        y2[j] = ::highs::bilevel::util::hgs_x(
-                          *fc_, data_.ul_num_primal_vars + j);
-                      fc_lead_phase_ = true;
-                    }
-                  else if (dbg)
-                    std::cerr << "[fc] LP2 phase B status "
-                              << unsigned(::highs::bilevel::util::hgs_status(*fc_))
-                              << " -- keeping the phase A point\n";
-                }
-            }
-
-          // The verdict is the UL check itself, not LP2's objective: the
-          // objective is a SUM over rows while the acceptance test the rest
-          // of this file uses is PER ROW at 1e-6, and it is that test a
-          // candidate has to pass.
-          Real F = Real(0);
-          if (!evaluate_point(leader, y2, F))
-            {
-              // Phase B optimises over a face whose TOTAL violation is capped,
-              // while the acceptance test is PER ROW -- so in principle it can
-              // redistribute a residual onto one row and fail a test phase A
-              // passed.  Phase B is a refinement and must never cost a
-              // candidate, so fall back to the point phase A produced.
-              if (!y2_phase_a.empty()
-                  && evaluate_point(leader, y2_phase_a, F))
-                {
-                  y2 = y2_phase_a;
-                  fc_lead_phase_ = false;
-                  if (dbg)
-                    std::cerr << "[fc] LP2 phase B point fails the per-row UL "
-                                 "check; falling back to phase A\n";
-                }
-              else
-                {
-                  fc_outcome_ = "UL-infeasible";
-                  if (dbg)
-                    std::cerr << "[fc] LP2 violation " << fc_viol_
-                              << " but the per-row UL check still fails\n";
-                  return false;
-                }
-            }
-          if (!(F < incumbent - Real(1e-6) * std::max(Real(1),
-                                                      std::fabs(incumbent))))
-            {
-              fc_outcome_ = "not-improving";
-              return false;
-            }
-
-          fc_primal_.assign(data_.num_primal_vars, Real(0));
-          for (Index v = 0; v < data_.ul_num_primal_vars; ++v)
-            fc_primal_[v] = leader[v];
-          for (Index j = 0; j < data_.ll_num_primal_vars; ++j)
-            fc_primal_[data_.ul_num_primal_vars + j] = y2[j];
-          fc_obj_ = F;
-          fc_outcome_ = "found";
-          if (dbg)
-            std::cerr << "[fc] phi=" << phi << " viol=" << fc_viol_
-                      << " F=" << F << " lp1_ul_ok=" << fc_lp1_ul_ok_
-                      << " lead_phase=" << fc_lead_phase_
-                      << " lp1=" << fc_lp1_secs_
-                      << "s lp2=" << fc_lp2_secs_
-                      << "s lp2b=" << fc_lp2b_secs_ << "s\n";
-          return true;
-        }
-
-        const std::vector<Real>& fc_primal() const { return fc_primal_; }
-        const std::vector<Real>& fc_duals()  const { return fc_duals_; }
-        Real fc_obj() const { return fc_obj_; }
-        Real fc_lp1_secs() const { return fc_lp1_secs_; }
-        Real fc_lp2_secs() const { return fc_lp2_secs_; }
-        /// wall spent in LP2's leader-objective phase B
-        Real fc_lp2b_secs() const { return fc_lp2b_secs_; }
-        /// whether phase B ran to optimality and supplied the shipped y
-        bool fc_lead_phase() const { return fc_lead_phase_; }
-        Real fc_hpr_secs() const { return fc_hpr_secs_; }
-        Real fc_violation() const { return fc_viol_; }
-        /// True when LP1's own (arbitrary) follower vertex ALREADY satisfied
-        /// the upper-level rows at the winning seed -- i.e. LP2's tie-break
-        /// contributed nothing and the SEED is what produced the point.
-        bool fc_lp1_ul_ok() const { return fc_lp1_ul_ok_; }
-        const char* fc_outcome() const { return fc_outcome_; }
-        /// which leader seed produced the candidate ("root-lp" / "hpr")
-        const char* fc_seed_used() const { return fc_seed_used_; }
-        /// Coupling UL rows -- the ones LP2 makes elastic.
+        // ---- completion diagnostics (the LP2 tie-break) ----------------
+        /// which leader seed produced the completion ("root-lp" / "hpr")
+        const char* completion_seed() const { return completion_seed_; }
+        /// LP2 invocations in the last run(), and what they bought:
+        /// `rescued` = LP1's own vertex was UL INFEASIBLE and LP2's is not
+        /// (a point we would otherwise have lost), `improved` = both are UL
+        /// feasible and LP2's has a strictly better LEADER objective (a
+        /// pessimistic incumbent we would otherwise have reported).
+        Count lp2_fired()    const { return lp2_fired_; }
+        Count lp2_rescued()  const { return lp2_rescued_; }
+        Count lp2_improved() const { return lp2_improved_; }
+        /// completions where the follower optimum was provably UNIQUE, so
+        /// LP2 could not have differed from LP1 and was not solved
+        Count lp2_unique_skips() const { return lp2_unique_skips_; }
+        Real lp2_secs()  const { return lp2_secs_; }
+        Real lp2b_secs() const { return lp2b_secs_; }
+        /// LP2's optimal total UL violation on its last run, or -1
+        Real lp2_violation() const { return lp2_viol_; }
+        Real hpr_secs() const { return fc_hpr_secs_; }
+        /// Coupling UL rows -- the ones LP2 makes elastic.  Zero means the
+        /// tie-break can never run on this instance.
         Index fc_num_elastic() const { return Index(fc_coupling_.size()); }
 
       private:
@@ -915,6 +588,7 @@ namespace highs::bilevel
         {
           const auto t0 = std::chrono::steady_clock::now();
           const Real eps = Real(1e-9);
+          have_pending_duals_ = false;
           std::vector<Real> leader = seed;
           const auto budget_left = [&] {
             return time_cap - std::chrono::duration<Real>(
@@ -935,6 +609,19 @@ namespace highs::bilevel
           // recorded as a solution.
           if (seed_st != FollowerStatus::OK)
             feas = false;
+
+          // ---- the completion's own two steps ---------------------------
+          // LP1 is the solve above and foll_ is holding it RIGHT NOW, so the
+          // duals belong here, before anything else can touch that model.
+          // Then the conditional tie-break over LP1's optimal face.  Neither
+          // runs in the sweeping phases: there the leader keeps moving and
+          // the duals are taken once, at the end, from the leader that won.
+          if (phase_ == Phase::COMPLETION && seed_st == FollowerStatus::OK)
+            {
+              package_duals(*foll_, pending_duals_);
+              have_pending_duals_ = true;
+              lp2_tiebreak(leader, foll, cur_F, feas, budget_left(), dbg);
+            }
 
           Real best_F = feas ? cur_F : Real(1e300);
           out_l = leader;
@@ -1266,16 +953,362 @@ namespace highs::bilevel
             if (!ul_ll_proportional_) ul_ll_ratio_ = Real(0);
           }
 
-          // Built from the SAME src snapshot and the SAME row view as the
-          // follower LP above, so LP1 and LP2 cannot drift apart.  Only when
-          // the caller armed it.
-          if (fc_wanted_)
-            build_fc_model(src, view);
+          // ---- what the LAZY LP2 build will need -------------------------
+          // Split the UL rows: `terms` is global-indexed, so a follower
+          // column is exactly one with index >= ul_num_primal_vars.  This is
+          // a scan, not a model, and it is what the completion's zero-UL
+          // early path tests -- so it happens ALWAYS, while the elastic LP
+          // itself is built only if a completion ever reaches it.
+          fc_coupling_.clear();
+          fc_leader_only_.clear();
+          for (Index r = 0; r < Index(ul_rows_.size()); ++r)
+            {
+              bool has_y = false;
+              for (const auto& t : ul_rows_[r].terms)
+                if (t.first >= data_.ul_num_primal_vars) { has_y = true; break; }
+              (has_y ? fc_coupling_ : fc_leader_only_).push_back(r);
+            }
+          // LP2 and the HPR seed are built from the SAME src snapshot as the
+          // follower LP, so they cannot drift apart from it.  `src` is a
+          // reference the caller owns and only guarantees for the duration of
+          // this call, so take the three things off it that the lazy builds
+          // need rather than keeping the reference.
+          if (!fc_coupling_.empty())
+            {
+              src_lb_.resize(data_.num_primal_vars);
+              src_ub_.resize(data_.num_primal_vars);
+              for (Index v = 0; v < data_.num_primal_vars; ++v)
+                {
+                  src_lb_[v] = ::highs::bilevel::util::hgs_lb(src, v);
+                  src_ub_[v] = ::highs::bilevel::util::hgs_ub(src, v);
+                }
+              ll_sense_.resize(data_.ll_num_primal_constraints);
+              for (Index r = 0; r < data_.ll_num_primal_constraints; ++r)
+                ll_sense_[r] = ::highs::bilevel::util::hgs_constr_sense(
+                  src, data_.ul_num_primal_constraints + r);
+            }
+        }
+
+        /// Promote the duals of the LP1 that produced the winning seed.  A
+        /// COMPLETION is one follower LP at one leader, so these are the
+        /// duals of the very solve whose primal we are about to ship.
+        void take_pending_duals()
+        {
+          if (!have_pending_duals_) return;
+          best_duals_ = pending_duals_;
+          have_best_duals_ = true;
+        }
+
+        // Is the follower optimum NON-UNIQUE -- i.e. is there a FACE for LP2
+        // to search?  Answered from LP1's own solution, so it costs no solve.
+        //
+        // A nonbasic variable with a zero reduced cost can be moved off its
+        // bound without changing the objective, so the optimum is not a
+        // single point.  Contrapositive, which is the direction that matters
+        // here: if EVERY nonbasic variable has a nonzero reduced cost the
+        // optimal vertex is unique, LP2's feasible set is the single point
+        // LP1 already returned, and solving it is pure cost.  That direction
+        // is EXACT -- a unique optimum cannot have a zero-reduced-cost
+        // nonbasic.  The other direction is conservative: primal degeneracy
+        // can leave a zero-reduced-cost nonbasic blocked at zero step length,
+        // so we may run an LP2 that cannot move.  Erring that way costs one
+        // warm LP; erring the other way costs a candidate outright, which is
+        // the whole reason this tie-break exists.
+        //
+        // SLACKS COUNT, and leaving them out would miss most of the
+        // flexibility: a nonbasic ROW logical is an ACTIVE constraint, its
+        // reduced cost is the row dual, and an active row with a zero dual
+        // is the same signal.
+        //
+        // FIXED columns are skipped.  The leader block is pinned lb = ub by
+        // solve_follower and can never move whatever its reduced cost is, so
+        // counting it would report flexibility that does not exist -- and on
+        // these models the leader block is most of the columns.
+        bool
+        follower_optimum_nonunique() const
+        {
+          if (!foll_) return false;
+          const HighsBasis& b = foll_->getBasis();
+          const HighsSolution& sol = foll_->getSolution();
+          if (!b.valid || !sol.dual_valid)
+            return true;   // cannot tell: let LP2 decide, it is one warm LP
+          Real tol = Real(1e-9);
+          if (const char* t = std::getenv("HBS_FC_UNIQUE_TOL"))
+            tol = Real(std::atof(t));
+          const Index n_col = std::min<Index>(
+            Index(b.col_status.size()), Index(sol.col_dual.size()));
+          for (Index v = data_.ul_num_primal_vars; v < n_col; ++v)
+            {
+              if (b.col_status[v] == HighsBasisStatus::kBasic) continue;
+              if (v < Index(src_lb_.size())
+                  && src_ub_[v] - src_lb_[v] <= Real(1e-12)) continue;
+              if (std::fabs(Real(sol.col_dual[v])) <= tol) return true;
+            }
+          const Index n_row = std::min<Index>(
+            Index(b.row_status.size()), Index(sol.row_dual.size()));
+          for (Index r = 0; r < n_row; ++r)
+            {
+              if (b.row_status[r] == HighsBasisStatus::kBasic) continue;
+              if (std::fabs(Real(sol.row_dual[r])) <= tol) return true;
+            }
+          return false;
+        }
+
+        // =================================================================
+        // THE COMPLETION'S TIE-BREAK  (LP2)
+        // =================================================================
+        // The follower LP above returns whatever optimal vertex HiGHS landed
+        // on.  Under the OPTIMISTIC convention that is not the leader's
+        // point: the leader CHOOSES among follower-optimal y, and taking an
+        // arbitrary one costs us twice --
+        //
+        //   * the vertex may be upper-level INFEASIBLE while a
+        //     follower-optimal sibling is feasible, and we lose the point
+        //     altogether (this is the case the greedy coupling gate was
+        //     built around: "an ARBITRARY follower completion cannot satisfy
+        //     the coupling rows" is true of an arbitrary one only);
+        //   * or it is upper-level feasible but SUBOPTIMAL for the leader,
+        //     and we report a pessimistic incumbent and never find out.
+        //
+        // So LP2 optimises over the face, LEXICOGRAPHICALLY: phase A
+        // minimises total UL-row violation, phase B then minimises the
+        // LEADER objective subject to the violation staying at phase A's
+        // optimum.  Feasibility is therefore never traded for objective --
+        // phase B's point is UL feasible exactly when phase A's was.
+        //
+        // ---- SOUNDNESS OF THE PAIRING -- READ THIS BEFORE "FIXING" IT ----
+        // The duals come from LP1 and the primal y from LP2.  They are two
+        // different solves, and mixing a primal from one LP with a dual from
+        // another is normally wrong.  Here it is not, and the reason is not
+        // an approximation:
+        //
+        //   For a linear program, complementary slackness holds between ANY
+        //   optimal primal and ANY optimal dual -- not merely between a
+        //   matched pair.  Both attain the same objective value (strong
+        //   duality), and the complementarity terms are exactly the gap
+        //   between the primal and dual objectives, so a zero gap FORCES
+        //   every term to vanish.  There is no "matched pair" requirement.
+        //
+        // So a lambda optimal for LP1 is complementary with LP2's y, PROVIDED
+        // that y is genuinely optimal for LP1.  That proviso is what the
+        // d_l^T y <= phi(x) + tol row enforces: LP2 may only move y inside
+        // LP1's optimal face.  Phase B narrows the feasible set further and
+        // leaves that row untouched, so it cannot leave the face either.
+        //
+        // The TOLERANCE is the one soft spot -- with tol > 0 the y is
+        // optimal for LP1 only up to tol, so complementarity holds only up to
+        // tol.  That is acceptable because it is not the last word:
+        // addIncumbent independently re-certifies every candidate this
+        // produces (complementarity AND original-space feasibility) and
+        // rejects it if it does not hold.  We propose; the certifier decides.
+        // tol cannot be zero -- LP1's own y satisfies the row only to within
+        // the simplex's primal tolerance, and a zero-tolerance row could make
+        // LP2 infeasible on nothing but round-off.
+        //
+        // GATED ON FLEXIBILITY, NOT ON FAILURE.  It runs whenever the
+        // follower optimum is non-unique, including when LP1's vertex was
+        // already UL feasible -- that is the only way the SUBOPTIMAL case
+        // above is ever caught.  It is skipped when there are no coupling UL
+        // rows (nothing to trade off: every follower-optimal y scores the
+        // same on every UL row, and the plain completion is already exact),
+        // when a leader-only UL row is violated (no y can repair it), and
+        // when the optimum is unique (LP2 provably returns LP1's own point).
+        //
+        // On failure it leaves `foll`/`F`/`feas` exactly as LP1 left them: a
+        // tie-break must never cost the candidate it was asked to improve.
+        // HBS_FC_LP2=0 disables it.
+        void
+        lp2_tiebreak(const std::vector<Real>& leader, std::vector<Real>& foll,
+                     Real& F, bool& feas, Real budget, bool dbg)
+        {
+          lp2_viol_ = Real(-1);
+          if (fc_coupling_.empty()) return;
+          if (!::highs::bilevel::util::hbs_env_on("HBS_FC_LP2", true)) return;
+          // Leader-only UL rows: no y can move them, so a violation here
+          // rejects the LEADER outright and there is nothing to search for.
+          for (Index r : fc_leader_only_)
+            {
+              const ULRow& row = ul_rows_[r];
+              Real lhs = Real(0);
+              for (const auto& t : row.terms)
+                lhs += t.second * leader[t.first];
+              const Real slack = lhs - row.rhs;
+              if ((row.sense == '<' && slack > Real(1e-6)) ||
+                  (row.sense == '>' && slack < -Real(1e-6)) ||
+                  (row.sense == '=' && std::fabs(slack) > Real(1e-6)))
+                {
+                  if (dbg)
+                    std::cerr << "[lp2] leader-only UL row " << r
+                              << " violated by " << slack
+                              << "; no y can repair it\n";
+                  return;
+                }
+            }
+          if (!follower_optimum_nonunique())
+            {
+              ++lp2_unique_skips_;
+              if (dbg)
+                std::cerr << "[lp2] follower optimum is unique; LP2 skipped\n";
+              return;
+            }
+          if (!(budget > Real(1e-4))) return;
+          if (!ensure_fc_model()) return;
+
+          const Real phi = ::highs::bilevel::util::hgs_obj_val(*foll_);
+          // HOW BIG MAY THIS TOLERANCE BE?  It is not a free parameter.
+          // Every unit of slack allowed here is a unit of follower
+          // SUBOPTIMALITY, and the duality gap it opens is exactly the
+          // complementarity residual of the candidate we ship -- so the
+          // acceptance gate's complementarity test
+          // (<= mip_feasibility_tolerance, 1e-6) is a HARD CEILING on it.
+          //
+          // MEASURED, and this is how the ceiling was found: with a relative
+          // 1e-7 and phi = -405, neos-933966_50_50 produced a point with
+          // bound = 0, integrality = 0, row = 0 and complementarity =
+          // 4.05e-05 -- i.e. exactly 1e-7 * 405, the tolerance reappearing
+          // verbatim as the violation -- and was rejected on that one number.
+          //
+          // So the tolerance must be ABSOLUTE, not relative to phi: the gate
+          // it has to clear is absolute.  1e-9 is the floor, with a 1e-13
+          // relative term that only wakes up for very large phi, where it
+          // covers round-off in the dot product itself (the row recomputes
+          // d_l^T y in a different summation order than the objective value
+          // it is compared against, so a strictly zero tolerance could make
+          // LP2 infeasible on nothing but that).
+          Real vf_tol = Real(1e-9);
+          if (const char* t = std::getenv("HBS_FC_VF_TOL"))
+            vf_tol = Real(std::atof(t));
+          const Real rhs_vf =
+            phi + std::max(vf_tol, Real(1e-13) * std::fabs(phi));
+          for (Index v = 0; v < data_.ul_num_primal_vars; ++v)
+            {
+              ::highs::bilevel::util::hgs_lb(*fc_, v, leader[v]);
+              ::highs::bilevel::util::hgs_ub(*fc_, v, leader[v]);
+            }
+          ::highs::bilevel::util::hgs_rhs(*fc_, fc_vf_row_, rhs_vf);
+          // Phase A state, restated every call rather than assumed: the
+          // objective is the violation sum and the violation-budget row is
+          // wide open.  Phase B below moves both.
+          ::highs::bilevel::util::hgs_obj_coeffs(*fc_, fc_obj_viol_);
+          set_viol_budget(::highs::bilevel::util::hgs_infinity());
+          const auto t_all = std::chrono::steady_clock::now();
+          const auto left = [&] {
+            return budget - std::chrono::duration<Real>(
+              std::chrono::steady_clock::now() - t_all).count();
+          };
+          give_budget(*fc_, left());
+          seed_fc_basis_from_lp1();
+          ::highs::bilevel::util::hgs_update(*fc_);
+          const auto t2 = std::chrono::steady_clock::now();
+          ::highs::bilevel::util::hgs_optimize(*fc_);
+          lp2_secs_ += std::chrono::duration<Real>(
+            std::chrono::steady_clock::now() - t2).count();
+          ++lp2_fired_;
+          if (::highs::bilevel::util::hgs_status(*fc_)
+                != MIPSolverExitCode::OPTIMAL)
+            {
+              // LP2 cannot be infeasible in exact arithmetic -- LP1's own y
+              // is feasible for it with large enough slacks -- so this is a
+              // time limit or a numerical failure, about US.
+              if (dbg)
+                std::cerr << "[lp2] phase A status "
+                          << unsigned(::highs::bilevel::util::hgs_status(*fc_))
+                          << "; keeping LP1's point\n";
+              return;
+            }
+          lp2_viol_ = ::highs::bilevel::util::hgs_obj_val(*fc_);
+          std::vector<Real> y2(data_.ll_num_primal_vars, Real(0));
+          for (Index j = 0; j < data_.ll_num_primal_vars; ++j)
+            y2[j] = ::highs::bilevel::util::hgs_x(
+              *fc_, data_.ul_num_primal_vars + j);
+          /// phase A's point, kept so that a phase B landing on a worse
+          /// corner of the SAME face cannot cost what phase A already earned
+          std::vector<Real> y2_phase_a;
+
+          // ---- phase B: optimise the LEADER objective over that face ------
+          // COST is one warm re-solve: same model, same basis, only the
+          // objective row and one rhs move.  Only paid where it can buy
+          // something -- with the violation already above the per-row
+          // acceptance tolerance the point is going to be rejected by
+          // evaluate_point regardless, so there is nothing to optimise over.
+          // HBS_FC_LP2_LEADER_OBJ=0 stops at phase A (feasibility repair
+          // only), which is NOT the optimistic convention and is kept only
+          // as a diagnostic.
+          const bool leader_obj =
+            ::highs::bilevel::util::hbs_env_on("HBS_FC_LP2_LEADER_OBJ", true);
+          if (leader_obj && lp2_viol_ <= Real(1e-6) && left() > Real(1e-4))
+            {
+              y2_phase_a = y2;
+              set_viol_budget(std::max(lp2_viol_, Real(0)) + Real(1e-9));
+              ::highs::bilevel::util::hgs_obj_coeffs(*fc_, fc_obj_lead_);
+              give_budget(*fc_, left());
+              ::highs::bilevel::util::hgs_update(*fc_);
+              const auto t3 = std::chrono::steady_clock::now();
+              ::highs::bilevel::util::hgs_optimize(*fc_);
+              lp2b_secs_ += std::chrono::duration<Real>(
+                std::chrono::steady_clock::now() - t3).count();
+              // A failed phase B costs us the refinement, nothing else:
+              // phase A's y2 is already in hand and is still a perfectly
+              // good candidate, so fall through with it.
+              if (::highs::bilevel::util::hgs_status(*fc_)
+                    == MIPSolverExitCode::OPTIMAL)
+                {
+                  for (Index j = 0; j < data_.ll_num_primal_vars; ++j)
+                    y2[j] = ::highs::bilevel::util::hgs_x(
+                      *fc_, data_.ul_num_primal_vars + j);
+                }
+              else if (dbg)
+                std::cerr << "[lp2] phase B status "
+                          << unsigned(::highs::bilevel::util::hgs_status(*fc_))
+                          << " -- keeping the phase A point\n";
+            }
+
+          // The verdict is the UL check itself, not LP2's objective: the
+          // objective is a SUM over rows while the acceptance test the rest
+          // of this file uses is PER ROW at 1e-6, and it is that test a
+          // candidate has to pass.  Phase B optimises over a face whose TOTAL
+          // violation is capped, so in principle it can redistribute a
+          // residual onto one row and fail a test phase A passed -- hence the
+          // fallback.
+          Real F2 = Real(0);
+          bool ok2 = evaluate_point(leader, y2, F2);
+          if (!ok2 && !y2_phase_a.empty()
+              && evaluate_point(leader, y2_phase_a, F2))
+            {
+              y2 = y2_phase_a;
+              ok2 = true;
+              if (dbg)
+                std::cerr << "[lp2] phase B point fails the per-row UL check;"
+                             " falling back to phase A\n";
+            }
+          if (!ok2)
+            {
+              if (dbg)
+                std::cerr << "[lp2] violation " << lp2_viol_
+                          << " but the per-row UL check still fails\n";
+              return;
+            }
+          if (!feas)
+            {
+              ++lp2_rescued_;
+              foll = y2; F = F2; feas = true;
+            }
+          else if (F2 < F - Real(1e-9) * std::max(Real(1), std::fabs(F)))
+            {
+              ++lp2_improved_;
+              foll = y2; F = F2;
+            }
+          if (dbg)
+            std::cerr << "[lp2] phi=" << phi << " viol=" << lp2_viol_
+                      << " F=" << F << " lp1_ul_ok=" << feas
+                      << " elastic=" << fc_coupling_.size()
+                      << " lp2=" << lp2_secs_ << "s lp2b=" << lp2b_secs_
+                      << "s\n";
         }
 
         // ---------------------------------------------------------------
-        // LP2 of the optimal-follower completion: minimise total upper-level
-        // row violation over the follower-OPTIMAL face at a fixed leader.
+        // LP2 of the completion: minimise total upper-level row violation
+        // over the follower-OPTIMAL face at a fixed leader.
         //
         //   min  sum_r s_r
         //   s.t. lower-level rows at this x        (same rows as LP1)
@@ -1286,34 +1319,33 @@ namespace highs::bilevel
         // Only COUPLING upper-level rows -- those that actually contain
         // follower columns -- get a slack, and only they are carried here at
         // all.  A leader-only UL row's activity is decided by x alone, so no
-        // choice of y can move it; run_follower_completion checks those
-        // directly and gives up on the leader when one is violated.  That is
-        // not an approximation, it is the same test with the LP removed from
-        // in front of it, and on the large models it is the difference
-        // between one slack column per UL row and one per coupling row.
+        // choice of y can move it; lp2_tiebreak checks those directly and
+        // gives up on the leader when one is violated.  That is not an
+        // approximation, it is the same test with the LP removed from in
+        // front of it, and on the large models it is the difference between
+        // one slack column per UL row and one per coupling row.
         //
         // Structure is FIXED; per invocation only the leader column bounds
         // and the value-function row's rhs move.
+        //
+        // BUILT LAZILY, on the first completion that actually reaches LP2.
+        // The gate in front of it (coupling rows exist AND the follower
+        // optimum is not unique) rejects most of the curated set outright,
+        // and on the models where it does not the build is a copy of a
+        // several-hundred-thousand-row LP -- so paying for it up front, on
+        // every instance, is exactly the "latent cost" this merge removes.
+        // Returns false when there is nothing to build on.
         // ---------------------------------------------------------------
-        void
-        build_fc_model(const Highs& src,
-                       const ::highs::bilevel::util::LLRowView& view)
+        bool
+        ensure_fc_model()
         {
-          const Index ul_rows = data_.ul_num_primal_constraints;
+          if (fc_) return true;
+          if (fc_coupling_.empty()) return false;
+          if (Index(src_lb_.size()) != data_.num_primal_vars) return false;
+          const ::highs::bilevel::util::LLRowView view =
+            ::highs::bilevel::util::build_ll_row_view(data_);
           const Index n_ll    = data_.ll_num_primal_constraints;
           const Index n_prim  = data_.num_primal_vars;
-
-          // Split the UL rows.  `terms` is global-indexed, so a follower
-          // column is exactly one with index >= ul_num_primal_vars.
-          fc_coupling_.clear();
-          fc_leader_only_.clear();
-          for (Index r = 0; r < Index(ul_rows_.size()); ++r)
-            {
-              bool has_y = false;
-              for (const auto& t : ul_rows_[r].terms)
-                if (t.first >= data_.ul_num_primal_vars) { has_y = true; break; }
-              (has_y ? fc_coupling_ : fc_leader_only_).push_back(r);
-            }
 
           fc_.reset(new Highs());
           ::highs::bilevel::util::hgs_init(*fc_);
@@ -1339,8 +1371,8 @@ namespace highs::bilevel
                          ::highs::bilevel::util::hgs_continuous());
             for (Index v = 0; v < n_prim; ++v)
               {
-                lbs.push_back(::highs::bilevel::util::hgs_lb(src, v));
-                ubs.push_back(::highs::bilevel::util::hgs_ub(src, v));
+                lbs.push_back(src_lb_[v]);
+                ubs.push_back(src_ub_[v]);
               }
             for (Index k = 0; k < n_slack; ++k)
               {
@@ -1381,8 +1413,7 @@ namespace highs::bilevel
               open_row();
               for (const auto& e : view.D[r]) { cols.push_back(e.first); vals.push_back(e.second); }
               for (const auto& e : view.C[r]) { cols.push_back(e.first); vals.push_back(e.second); }
-              senses.push_back(
-                ::highs::bilevel::util::hgs_constr_sense(src, ul_rows + r));
+              senses.push_back(ll_sense_[r]);
               rhs.push_back(view.rhs[r]);
             }
 
@@ -1444,26 +1475,36 @@ namespace highs::bilevel
           fc_num_rows_ = Index(senses.size());
           fc_num_cols_ = n_prim + Index(fc_coupling_.size());
 
-          // ---- the HPR seed model (built here, solved lazily) ------------
-          // The leader point this heuristic is handed is the root LP's, which
-          // minimises the UPPER-level objective.  That is not the only leader
-          // worth trying, and measurably not the best one: on
-          // neos-933966_50_50 the upper-objective-optimal leader leaves a
-          // residual violation of 12 (LP2's optimum, matching an external
-          // value-function oracle to 7 digits), while the leader from a
-          // plain FEASIBILITY point of the high-point relaxation leaves 0 --
-          // the same instance, a different vertex of the same polyhedron.
-          // Same story on neos-934278_50_50 (8 against 0).
-          //
-          // So keep a zero-objective LP over the FULL high-point relaxation
-          // (all upper- and lower-level rows, original boxes) as a second
-          // leader source.  Solved at most once per solve, and only when the
-          // supplied leader has already failed, so instances that succeed at
-          // the root point never pay for it.
-          if (::highs::bilevel::util::hbs_env_on("HBS_FC_HPR_SEED", true) ||
-              (std::getenv("HBS_FC_HPR_SEED") &&
-               std::atoi(std::getenv("HBS_FC_HPR_SEED")) > 0))
-            {
+          return true;
+        }
+
+        // ---- the HPR seed model (built and solved lazily) ----------------
+        // The leader point the completion is handed is the root LP's, which
+        // minimises the UPPER-level objective.  That is not the only leader
+        // worth trying, and measurably not the best one: on
+        // neos-933966_50_50 the upper-objective-optimal leader leaves a
+        // residual violation of 12 (LP2's optimum, matching an external
+        // value-function oracle to 7 digits), while the leader from a
+        // plain FEASIBILITY point of the high-point relaxation leaves 0 --
+        // the same instance, a different vertex of the same polyhedron.
+        // Same story on neos-934278_50_50 (8 against 0).
+        //
+        // So keep a zero-objective LP over the FULL high-point relaxation
+        // (all upper- and lower-level rows, original boxes) as a second
+        // leader source.  Built and solved at most once per solve, and only
+        // when the supplied leader has already failed, so instances that
+        // succeed at the root point never pay for it.
+        bool
+        ensure_hpr_model()
+        {
+          if (fc_hpr_) return true;
+          if (Index(src_lb_.size()) != data_.num_primal_vars) return false;
+          const ::highs::bilevel::util::LLRowView view =
+            ::highs::bilevel::util::build_ll_row_view(data_);
+          const Index n_ll   = data_.ll_num_primal_constraints;
+          const Index n_prim = data_.num_primal_vars;
+          std::vector<std::string> names;
+          {
               fc_hpr_.reset(new Highs());
               ::highs::bilevel::util::hgs_init(*fc_hpr_);
               ::highs::bilevel::util::hgs_param(*fc_hpr_,
@@ -1477,8 +1518,8 @@ namespace highs::bilevel
                 ::highs::bilevel::util::hgs_continuous());
               for (Index v = 0; v < n_prim; ++v)
                 {
-                  lbs[v] = ::highs::bilevel::util::hgs_lb(src, v);
-                  ubs[v] = ::highs::bilevel::util::hgs_ub(src, v);
+                  lbs[v] = src_lb_[v];
+                  ubs[v] = src_ub_[v];
                 }
               ::highs::bilevel::util::hgs_add_vars(*fc_hpr_, n_prim, lbs, ubs,
                                                    types);
@@ -1504,15 +1545,15 @@ namespace highs::bilevel
                     { hc.push_back(e.first); hv.push_back(e.second); }
                   for (const auto& e : view.C[r])
                     { hc.push_back(e.first); hv.push_back(e.second); }
-                  hs.push_back(::highs::bilevel::util::hgs_constr_sense(
-                    src, ul_rows + r));
+                  hs.push_back(ll_sense_[r]);
                   hr.push_back(view.rhs[r]);
                 }
               ::highs::bilevel::util::hgs_add_constrs(
                 *fc_hpr_, Index(hs.size()), int(hc.size()), hb, hc, hv, hs,
                 hr, names);
               ::highs::bilevel::util::hgs_update(*fc_hpr_);
-            }
+          }
+          return true;
         }
 
         /// Open or close the violation-BUDGET row `sum_k s_k <= bound`.
@@ -1588,10 +1629,10 @@ namespace highs::bilevel
         bool
         hpr_leader(Real time_limit, std::vector<Real>& out)
         {
-          if (!fc_hpr_) return false;
           if (fc_hpr_done_) { out = fc_hpr_leader_; return !out.empty(); }
-          fc_hpr_done_ = true;
           if (!(time_limit > Real(1e-4))) return false;
+          if (!ensure_hpr_model()) return false;
+          fc_hpr_done_ = true;
           give_budget(*fc_hpr_, time_limit);
           ::highs::bilevel::util::hgs_update(*fc_hpr_);
           const auto t0 = std::chrono::steady_clock::now();
@@ -2081,21 +2122,32 @@ namespace highs::bilevel
         std::vector<Real> best_duals_;
         Real best_obj_ = Real(0);
 
-        // ---- optimal follower completion (see run_follower_completion) ----
-        /// armed by the constructor; nothing below is built when false
-        bool fc_wanted_ = false;
+        /// Duals of the LP1 that produced the winning COMPLETION seed, and
+        /// whether best_duals_ already holds them.  Set here, the closing
+        /// dual re-solve in run() is not needed at all -- one follower LP.
+        std::vector<Real> pending_duals_;
+        bool have_pending_duals_ = false;
+        bool have_best_duals_ = false;
+        /// which leader seed the completion's point came from
+        const char* completion_seed_ = "root-lp";
+
+        // ---- the completion's LP2 tie-break (see lp2_tiebreak) ------------
         /// the follower LP's objective over ALL primal columns, in HiGHS MIN
         /// convention.  Shared by LP1 and LP2 so the sign is derived once.
         std::vector<Real> foll_obj_all_;
+        /// column bounds and lower-level row senses of the source model, kept
+        /// so LP2 and the HPR seed can be built LAZILY from the same snapshot
+        /// the follower LP was built from.  Only filled when there are
+        /// coupling rows, i.e. when LP2 can ever run.
+        std::vector<Real> src_lb_, src_ub_;
+        std::vector<char> ll_sense_;
         std::unique_ptr<Highs> fc_;
         /// zero-objective LP over the full high-point relaxation; supplies
-        /// the second leader seed.  Solved at most once, lazily.
+        /// the fallback leader seed.  Built and solved at most once, lazily.
         std::unique_ptr<Highs> fc_hpr_;
         bool fc_hpr_done_ = false;
         std::vector<Real> fc_hpr_leader_;
         Real fc_hpr_secs_ = Real(0);
-        const char* fc_seed_used_ = "none";
-        bool fc_lp1_ul_ok_ = false;
         /// UL rows that contain follower columns -- elastic in LP2, one
         /// slack column each (an '=' row spends two LP2 rows on that slack).
         std::vector<Index> fc_coupling_;
@@ -2104,7 +2156,7 @@ namespace highs::bilevel
         /// index of the value-function row in fc_ (its rhs moves per call)
         Index fc_vf_row_ = Index(-1);
         /// index of the violation-BUDGET row `sum_k s_k <= bound`: +inf in
-        /// LP2 phase A, phase A's optimum in phase B (see try_leader)
+        /// LP2 phase A, phase A's optimum in phase B (see lp2_tiebreak)
         Index fc_viol_row_ = Index(-1);
         /// fc_'s two prepared objectives: the violation sum (phase A) and the
         /// upper-level objective (phase B)
@@ -2112,18 +2164,15 @@ namespace highs::bilevel
         /// fc_'s dimensions, for the LP1 -> LP2 basis extension
         Index fc_num_rows_ = Index(0), fc_num_cols_ = Index(0);
         bool fc_basis_seeded_ = false;
-        /// wall spent in LP2 phase B, and whether it produced the shipped y
-        Real fc_lp2b_secs_ = Real(0);
-        bool fc_lead_phase_ = false;
-        std::vector<Real> fc_primal_;
-        std::vector<Real> fc_duals_;
-        Real fc_obj_ = Real(0);
-        Real fc_lp1_secs_ = Real(0);
-        Real fc_lp2_secs_ = Real(0);
+        /// per-run() tie-break accounting (see the accessors)
+        Count lp2_fired_ = Count(0);
+        Count lp2_rescued_ = Count(0);
+        Count lp2_improved_ = Count(0);
+        Count lp2_unique_skips_ = Count(0);
+        Real lp2_secs_ = Real(0);
+        Real lp2b_secs_ = Real(0);
         /// LP2's optimal total violation, or -1 when LP2 did not run
-        Real fc_viol_ = Real(-1);
-        /// why the last invocation ended the way it did (diagnostics)
-        const char* fc_outcome_ = "not-run";
+        Real lp2_viol_ = Real(-1);
       };
 
     } // namespace greedy
