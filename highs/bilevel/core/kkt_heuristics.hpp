@@ -614,6 +614,15 @@ namespace highs::bilevel
           // follower's rational response BEFORE PADM starts, so PADM
           // opens warm-started at a bilevel feasible point with its
           // objective already cut off, instead of cold at the LP vertex.
+          //
+          // ...unless the coupling gate says otherwise.  On a coupling-heavy
+          // model an arbitrary completion probably cannot satisfy the
+          // upper-level rows, and a weak point taken FIRST costs PADM both
+          // the opening slot and the "no point exists yet" cap override
+          // below -- so there PADM opens and greedy runs after it
+          // (greedy_after_padm_, see the coupling gate in
+          // kkt_reformulation.hpp for the two measured instances).  The two
+          // engines are the same in either order; only the order changes.
           r_.have_greedy_seed_ = false;
           // Pool state at the start of the SEED-DEPENDENT block, so a
           // second seed pass (below) can be handed exactly the budget
@@ -621,53 +630,74 @@ namespace highs::bilevel
           // otherwise the alternate pass's budget would depend on how
           // long the primary happened to take.
           const Real heur_spent_before_seed_pass = r_.heur_spent_;
-          if (r_.greedy_first_ && r_.greedy_enabled_)
-            {
-              r_.greedy_cancel_.store(false);
-              // own thread: an aux solve on the engine thread hits the
-              // thread-local scheduler mismatch (see polish_candidate)
-              auto sfut = std::async(std::launch::async,
-                [this, data_out]
-                { return greedy_compute_root(
-                    data_out, GreedyHeuristic::Phase::COMPLETION); });
-              bool gfound = false;
-              try { gfound = sfut.get(); }
-              catch (const std::exception&) { gfound = false; }
-              HeurCandidate gc = greedy_candidate(gfound);
-              if (gc.found)
-                {
-                  r_.have_greedy_seed_   = true;
-                  r_.greedy_seed_obj_    = gc.obj;
-                  r_.greedy_seed_xy_     = gc.xy;
-                  r_.greedy_seed_duals_  = gc.duals;
-                }
-              cands.push_back(std::move(gc));
-            }
-
-          stopped_at_bound = heur_proves_optimal();
-
-          // FIRST between-engine check: the completion is through.  Over
-          // budget with a point -> the chain is done and the tree gets the
-          // rest.  Over budget with nothing -> PADM still runs.
-          chain_budget_check();
-
           bool padm_found = false;
-          if (r_.padm_opts_.mode != 0 && !stopped_at_bound && !chain_stop)
-            {
-              // PADM runs UNCONDITIONALLY when the chain reaches it.  With no
-              // point in hand it is also handed the whole remaining effort
-              // rather than the pool leftovers -- the completions may have
-              // spent the pool, but a run floored at 1 s is not an attempt.
-              HeurCandidate pc = padm_run_root(
-                data_out, &bus, fj_par ? fj_cap : Real(0),
-                (greedy_lane && parallel ? 1 : 0) + (fj_par ? 1 : 0),
-                have_point() ? Real(0) : r_.bnb_time_left(data_out));
-              padm_found = pc.found;
-              cands.push_back(std::move(pc));
-            }
 
-          // SECOND between-engine check: PADM is through.
-          chain_budget_check();
+          const auto run_greedy_completion = [&]()
+          {
+            if (!(r_.greedy_first_ && r_.greedy_enabled_))
+              return;
+            r_.greedy_cancel_.store(false);
+            // own thread: an aux solve on the engine thread hits the
+            // thread-local scheduler mismatch (see polish_candidate)
+            auto sfut = std::async(std::launch::async,
+              [this, data_out]
+              { return greedy_compute_root(
+                  data_out, GreedyHeuristic::Phase::COMPLETION); });
+            bool gfound = false;
+            try { gfound = sfut.get(); }
+            catch (const std::exception&) { gfound = false; }
+            HeurCandidate gc = greedy_candidate(gfound);
+            if (gc.found)
+              {
+                r_.have_greedy_seed_   = true;
+                r_.greedy_seed_obj_    = gc.obj;
+                r_.greedy_seed_xy_     = gc.xy;
+                r_.greedy_seed_duals_  = gc.duals;
+              }
+            cands.push_back(std::move(gc));
+          };
+
+          const auto run_padm_primary = [&]()
+          {
+            if (r_.padm_opts_.mode == 0 || stopped_at_bound || chain_stop)
+              return;
+            // PADM runs UNCONDITIONALLY when the chain reaches it.  With no
+            // point in hand it is also handed the whole remaining effort
+            // rather than the pool leftovers -- the completions may have
+            // spent the pool, but a run floored at 1 s is not an attempt.
+            HeurCandidate pc = padm_run_root(
+              data_out, &bus, fj_par ? fj_cap : Real(0),
+              (greedy_lane && parallel ? 1 : 0) + (fj_par ? 1 : 0),
+              have_point() ? Real(0) : r_.bnb_time_left(data_out));
+            padm_found = pc.found;
+            cands.push_back(std::move(pc));
+          };
+
+          if (r_.greedy_after_padm_)
+            {
+              run_padm_primary();
+              // FIRST between-engine check: PADM is through.  Over budget
+              // with a point -> the chain is done and the tree gets the
+              // rest.  Over budget with nothing -> greedy still runs.
+              chain_budget_check();
+              if (!stopped_at_bound && !chain_stop)
+                run_greedy_completion();
+              stopped_at_bound = stopped_at_bound || heur_proves_optimal();
+              // SECOND between-engine check: the completion is through.
+              chain_budget_check();
+            }
+          else
+            {
+              run_greedy_completion();
+              stopped_at_bound = heur_proves_optimal();
+              // FIRST between-engine check: the completion is through.  Over
+              // budget with a point -> the chain is done and the tree gets
+              // the rest.  Over budget with nothing -> PADM still runs.
+              chain_budget_check();
+              run_padm_primary();
+              // SECOND between-engine check: PADM is through.
+              chain_budget_check();
+            }
 
           // ---- Alternate root seed, keep-best (HBS_SD_DUAL_SEED) ----
           // The SD root aggregation appends dense rows BEFORE the root,
@@ -712,36 +742,55 @@ namespace highs::bilevel
               RealVector  save_xy   = r_.greedy_seed_xy_;
               RealVector  save_du   = r_.greedy_seed_duals_;
               r_.have_greedy_seed_ = false;
-              if (r_.greedy_first_ && r_.greedy_enabled_)
+              // Same order decision as the primary pass, for the same
+              // reason: the alternate pass is the primary pass on a second
+              // root point, and it is where the 933966 loss was actually
+              // measured (padm-alt 25.45 s -> 3.37 s once greedy had gone
+              // first and drawn the pool down).
+              const auto run_greedy_alt = [&]()
+              {
+                if (!(r_.greedy_first_ && r_.greedy_enabled_))
+                  return;
+                r_.greedy_cancel_.store(false);
+                auto afut = std::async(std::launch::async,
+                  [this, &alt]
+                  { return greedy_compute_root(
+                      &alt, GreedyHeuristic::Phase::COMPLETION); });
+                bool afound = false;
+                try { afound = afut.get(); }
+                catch (const std::exception&) { afound = false; }
+                HeurCandidate ac = greedy_candidate(
+                  afound, "[greedy-alt]", "greedy-alt");
+                if (ac.found)
+                  {
+                    r_.have_greedy_seed_  = true;
+                    r_.greedy_seed_obj_   = ac.obj;
+                    r_.greedy_seed_xy_    = ac.xy;
+                    r_.greedy_seed_duals_ = ac.duals;
+                  }
+                cands.push_back(std::move(ac));
+              };
+              const auto run_padm_alt = [&]()
+              {
+                if (r_.padm_opts_.mode == 0)
+                  return;
+                HeurCandidate ap = padm_run_root(
+                  &alt, &bus, fj_par ? fj_cap : Real(0),
+                  (greedy_lane && parallel ? 1 : 0) + (fj_par ? 1 : 0),
+                  have_point() ? Real(0) : r_.bnb_time_left(data_out),
+                  "[padm-alt]", "padm-alt");
+                padm_found = padm_found || ap.found;
+                cands.push_back(std::move(ap));
+              };
+              if (r_.greedy_after_padm_)
                 {
-                  r_.greedy_cancel_.store(false);
-                  auto afut = std::async(std::launch::async,
-                    [this, &alt]
-                    { return greedy_compute_root(
-                        &alt, GreedyHeuristic::Phase::COMPLETION); });
-                  bool afound = false;
-                  try { afound = afut.get(); }
-                  catch (const std::exception&) { afound = false; }
-                  HeurCandidate ac = greedy_candidate(
-                    afound, "[greedy-alt]", "greedy-alt");
-                  if (ac.found)
-                    {
-                      r_.have_greedy_seed_  = true;
-                      r_.greedy_seed_obj_   = ac.obj;
-                      r_.greedy_seed_xy_    = ac.xy;
-                      r_.greedy_seed_duals_ = ac.duals;
-                    }
-                  cands.push_back(std::move(ac));
+                  run_padm_alt();
+                  run_greedy_alt();
                 }
-              if (r_.padm_opts_.mode != 0)
+              else
                 {
-                  HeurCandidate ap = padm_run_root(
-                    &alt, &bus, fj_par ? fj_cap : Real(0),
-                    (greedy_lane && parallel ? 1 : 0) + (fj_par ? 1 : 0),
-                    have_point() ? Real(0) : r_.bnb_time_left(data_out),
-                    "[padm-alt]", "padm-alt");
-                  padm_found = padm_found || ap.found;
-                  cands.push_back(std::move(ap));
+                  run_greedy_alt();
+                  run_padm_alt();
                 }
               r_.have_greedy_seed_  = save_have;
               r_.greedy_seed_obj_   = save_obj;

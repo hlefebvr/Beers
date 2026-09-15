@@ -1389,17 +1389,40 @@ namespace highs::bilevel
         // interdiction/OR family is coupling-free (the budget row is
         // leader-only), so greedy's design case is kept.
         //
-        // SCOPE, 2026-09-15: the gate now stops the bound-move SWEEP only.
-        // Its premise -- "a follower completion cannot satisfy the coupling
-        // rows" -- is a statement about an ARBITRARY follower optimum, and
-        // the completion is no longer arbitrary: it tie-breaks over the
-        // follower's optimal FACE, lexicographically on UL violation and then
-        // on the leader objective (BilevelGreedy::lp2_tiebreak).  Disabling
-        // the completion on the gated population would therefore be disabling
-        // it exactly where the tie-break was built to pay.  The SWEEP keeps
-        // the gate: its evidence is a COST argument (2*|cand_| follower LPs
-        // per committed move against 0 hits in 16 gated instances) and
-        // nothing about LP2 makes a hill climb over rejected leaders cheaper.
+        // SCOPE, 2026-09-15: the gate stops the bound-move SWEEP, and for
+        // the COMPLETION it is no longer a disable at all -- it ORDERS the
+        // chain.  Above the threshold greedy's completion still runs, but
+        // PADM runs FIRST and greedy after it; at or below the threshold
+        // greedy opens the chain as before.
+        //
+        // Why ordering and not disabling.  A high coupling fraction is
+        // exactly the signal that an ARBITRARY follower completion cannot
+        // satisfy the upper-level rows, so greedy's point is likely WEAK
+        // there.  A weak point is not merely useless, it is expensive: it
+        // takes the chain's opening slot, it draws down the soft pool, and
+        // it flips the "no point exists yet" cap override that hands PADM
+        // the whole remaining effort (kkt_heuristics.hpp, padm_run_root's
+        // min_cap).  So greedy must not PRE-EMPT PADM here -- but it should
+        // still get its shot afterwards, because when PADM comes back empty
+        // greedy's point is the only one there is.
+        //
+        // MEASURED, 19 instances, both signs present and both recovered by
+        // the ordering:
+        //   neos-933966_50_50 (coupling 0.2594, minimisation) greedy-first
+        //     shipped 484405 against PADM's 12320 -- a 39x loss, mechanism
+        //     confirmed: greedy's point collapsed padm-alt from 25.45 s
+        //     (finding 12320) to 3.37 s (finding nothing).  PADM-first finds
+        //     12320 and greedy's 484405 is then rejected as worse.
+        //   neos-934278_50_50 (coupling 0.2986) PADM finds nothing either
+        //     way and greedy's 468435 is still accepted -- the first primal
+        //     ever produced on that instance.
+        // Reverting to "disable the completion above the threshold" would
+        // recover the first and throw the second away.
+        //
+        // The SWEEP keeps the gate as a DISABLE: its evidence is a COST
+        // argument (2*|cand_| follower LPs per committed move against 0 hits
+        // in 16 gated instances) and nothing about the completion's
+        // tie-break makes a hill climb over rejected leaders cheaper.
         //
         // CAVEAT to revisit: in that sample every coupling-heavy model is a
         // _50_50 split, so predicate and split are confounded.
@@ -1419,18 +1442,21 @@ namespace highs::bilevel
                       << " ll_rows=" << ll_rows
                       << " total=" << total_rows
                       << " coupling_frac=" << coupling_frac_ << "\n";
-          Real coupling_max = Real(0.10);
+          // 0.15 sits in the measured 0.091 / 0.148 gap, like the 0.10 it
+          // replaces; the value moved with the SCOPE, because a threshold
+          // that only decides an ORDER can afford to be crossed.
+          Real coupling_max = Real(0.15);
           if (const char* cm = std::getenv("HBS_GREEDY_COUPLING_MAX"))
             coupling_max = Real(std::atof(cm));
           const bool coupling_gated = coupling_frac_ > coupling_max;
           greedy_sweep_enabled_ = !coupling_gated;
+          greedy_after_padm_    = coupling_gated;
           if (greedy_enabled_ && coupling_gated && opts.mode != 0)
-            std::cout << "[greedy-root] bound-move sweep disabled: "
-                      << coupling_frac_
+            std::cout << "[greedy-root] PADM runs first, bound-move sweep "
+                         "disabled: " << coupling_frac_
                       << " of all rows are upper-level rows containing "
                          "lower-level variables (> " << coupling_max
-                      << "); the completion still runs and tie-breaks over "
-                         "the follower's optimal face\n";
+                      << "); the completion still runs, after PADM\n";
         }
 
         // LP-point rounding (side-fix + polish), the cheapest peer: one
@@ -3213,11 +3239,17 @@ namespace highs::bilevel
       /// Share of ALL rows that are upper-level rows containing lower-level
       /// variables; drives the greedy coupling gate.
       Real       coupling_frac_ = Real(0);
-      /// The coupling gate's verdict, which since 2026-09-15 scopes the
-      /// bound-move SWEEP only -- the completion runs regardless, because it
-      /// tie-breaks over the follower's optimal face rather than taking an
-      /// arbitrary vertex (see the gate, and BilevelGreedy::lp2_tiebreak).
+      /// The coupling gate's verdict for the bound-move SWEEP, which it
+      /// still DISABLES (cost argument; see the gate).
       bool       greedy_sweep_enabled_ = true;
+      /// The same gate's verdict for the COMPLETION, which it only ORDERS:
+      /// true => PADM opens the root chain and greedy's completion runs
+      /// after it, in both the primary and the alternate-seed pass.  High
+      /// coupling means an arbitrary completion probably cannot satisfy the
+      /// upper-level rows, so its point must not pre-empt PADM -- but it
+      /// still runs, because when PADM is empty it is the only point there
+      /// is (see the gate for the two measured instances).
+      bool       greedy_after_padm_ = false;
 
       // Root dual bound as of the root-heuristic callback: a candidate that
       // attains it is optimal, so the remaining root heuristics are skipped.
