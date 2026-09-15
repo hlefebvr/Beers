@@ -531,13 +531,55 @@ namespace highs::bilevel
         // where the remaining engines were the only thing that could still
         // produce a primal.  The condition is a CONJUNCTION -- over budget
         // AND holding a point.
-        const auto have_point = [&]() {
+        //
+        // ...but "holding a point" was EXISTENCE-aware and not QUALITY-aware,
+        // and that is the other wrong half.  MEASURED on neos-933966_50_50:
+        // greedy's completion produced a point whose relative gap to the root
+        // dual bound was 99.93%, and on the strength of that the chain both
+        // latched its stop and denied PADM the "no point yet" cap override --
+        // padm-alt fell from 25.45 s (finding 12320) to 3.37 s (finding
+        // nothing) and the 99.93%-gap point shipped.  A point that bad is not
+        // a reason to stop searching; it is barely better than no point.
+        //
+        // So the predicate is "holding a point GOOD ENOUGH to stop on":
+        //
+        //     gap = (best - root_dual_bound) / max(1, |best|)
+        //
+        // with `best` the smallest objective in hand (the tree's incumbent
+        // and every found candidate; the KKT MIP is a minimisation, which is
+        // the same sense inject_best sorts in) and the bound the root dual
+        // bound this callback published.  Denominator `max(1, |best|)` --
+        // absolute below 1, relative above -- matches heur_proves_optimal
+        // just above, guards `best == 0`, and errs toward the OLD answer
+        // (a smaller gap is more likely to count as good enough).
+        //
+        // Two cases cannot be judged and therefore keep the old answer,
+        // "good enough": no usable root dual bound, and the knob turned off.
+        // `best` itself is never inf here -- the existence test comes first.
+        // HBS_HEUR_SKIP_GAP < 0 restores the existence-only predicate.
+        Real skip_gap = Real(0.50);
+        if (const char* g = std::getenv("HBS_HEUR_SKIP_GAP"))
+          skip_gap = Real(std::atof(g));
+        const auto best_point_obj = [&]() {
+          Real best = Real(1e300);
           if (std::fabs(data_out->mip_primal_bound) < Real(1e30))
-            return true;   // the tree already has an incumbent
+            best = Real(data_out->mip_primal_bound);  // the tree's incumbent
           for (const HeurCandidate& c : cands)
-            if (c.found)
-              return true;
-          return false;
+            if (c.found && c.obj < best)
+              best = c.obj;
+          return best;
+        };
+        const auto have_point = [&]() {
+          const Real best = best_point_obj();
+          if (!(std::fabs(best) < Real(1e30)))
+            return false;                 // no point at all
+          if (skip_gap < Real(0))
+            return true;                  // knob off: existence-only
+          if (!(std::fabs(r_.root_dual_bound_) < Real(1e30)))
+            return true;                  // no bound: quality unjudgeable
+          const Real gap = (best - r_.root_dual_bound_)
+            / std::max(Real(1), std::fabs(best));
+          return gap <= skip_gap;
         };
         bool chain_stop = false;
         // The one stop that does NOT wait for a point: the user's wall
