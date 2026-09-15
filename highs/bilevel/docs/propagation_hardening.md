@@ -1232,3 +1232,40 @@ the pair's known index, which dominated the whole solve: O(numRow) per pair
 per call, 74% of instructions on interKP-400. Both now reuse the
 precomputed values; the max(1.0, .) floor keeps the margin unchanged for
 rows whose norm is < 1.
+
+## Row-pair dirty set (2026-09-15)
+
+`propagateComplementarity` filtered the COLUMN pairs through a dirty set but
+scanned every ROW pair on every call.  On neos-4722843-widden that is
+107,867 row pairs per `propagate()`; a propagation-only probe sweep there
+spent 99.8 % of its time in that loop (sampled), and every node propagation
+paid the same tax.
+
+Mechanism (mirrors the column-pair scheme in `HighsDomain`): the shared
+`ComplPairAdjacency` now also maps row -> row pairs and col -> row pairs
+where the column is the dual, plus a per-column flag "appears in a row that
+has a pair" (built from the row-wise matrix; conservative all-set when that
+is not built yet).  A row pair's rules read the row's activity bounds, the
+dual's bounds and the row's own bounds, so `doChangeBound` marks the dual
+pairs of the changed column and the pairs of every row the column appears
+in (flagged columns only; the walk is the column's own entries, the same
+order as the activity update already done there), and `doChangeRowBound`
+marks the row's pairs.  The pass is the column code verbatim: full scan on
+the first call / adjacency rebuild, dense flag walk at dirty fractions
+above 1/8, otherwise an ascending-index heap sweep with the cursor rule, so
+visitation order equals the historic loop and `domchgstack_` is
+bit-identical.
+
+Knobs: `HBS_COMPL_ROWDIRTY=0` restores the full scan; `HBS_COMPL_ROWDIRTY_CHECK=1`
+re-runs the full scan after the filtered pass and prints `[rowdirty-check]
+MISSED n` for any firing the filter skipped.
+
+Verification: 0 missed firings under the check mode on widden, xuLarge800-2,
+bmilplib_410_8, bmilplib_460_5 (whose fixings are all row pins),
+nursesched, mushroom and co-100 with the recommended probe configuration;
+on/off runs bit-identical in nodes, fixings, objective and tree LP
+iterations on all 17 of 23 instances that finish (the 6 others are
+time-limited and wall-clock dependent by construction).  Speed: widden's
+sweep of 8580 evals 3.55 s -> 0.16 s (work meter 467 M -> 15.6 M units);
+nursesched wall unchanged within noise (80.6 / 82.4 s on vs 78.4 / 88.0 s
+off, identical trajectories).

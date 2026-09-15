@@ -832,12 +832,11 @@ separation-loop fix; it is not attempted here.  The final sweep (value
 order, stall, work budget) happens not to find those decisions, so the
 current numbers do not show the effect -- it is latent.
 
-**Row-pair propagation scans every row pair on every call.**  The work-meter
-calibration showed 99.8 % of widden's sweep inside
-`propagateComplementarity`: the column pairs have a dirty set, the row
-pairs do not, so each propagate() scans all 107,867 row pairs.  This taxes
-every propagation in the solver, not only the probe; a row-pair dirty set
-is the fix.
+**Row-pair propagation scanned every row pair on every call** (found by the
+work-meter calibration: 99.8 % of widden's sweep).  FIXED 2026-09-15 with a
+row-pair dirty set mirroring the column pairs' -- see
+docs/propagation_hardening.md, "Row-pair dirty set" (widden sweep 3.55 s ->
+0.16 s, trajectories bit-identical).
 
 **Recommended configuration: `HBS_PROBE_ORDER=12 HBS_PROBE_TAIL_MIN=2
 HBS_PROBE_TAIL_FRAC=1 HBS_PROBE_PROPSWEEP=1 HBS_PROBE_REDCOST=1`** -- 0.62
