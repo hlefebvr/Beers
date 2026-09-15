@@ -3272,10 +3272,78 @@ namespace highs::bilevel
       // default HBS_DETERMINISTIC) denominated in synthetic ticks rather than
       // wall clock.  So the pool is deterministic and scales with instance
       // hardness by construction.
+      // 2026-09-15 REDESIGN.  The pool is now a SOFT budget for the whole
+      // consecutive chain (completion -> PADM -> sweep), sized as a fixed
+      // FRACTION of the user's time limit instead of from root work, and
+      // checked BETWEEN engines rather than inside them:
+      //
+      //   * completion runs UNCAPPED (the wall deadline is its only bound).
+      //     A truncated follower LP yields NOTHING -- that is the whole
+      //     mechanism behind the five no-primal instances -- so cutting an
+      //     engine off mid-run does not save work, it destroys it.
+      //   * PADM then runs unconditionally while we are under the budget.
+      //   * if an engine finishes with a POINT in hand and the accumulated
+      //     heuristic spend is over the budget, the chain stops.  With NO
+      //     point we keep going: a point is worth more than the budget.
+      //
+      // SIZING (HBS_HEUR_POOL_FRAC, default 0.02 -> 6 s at -t 300), and the
+      // value was MEASURED, not assumed.  The old formula's two tails pull
+      // in opposite directions and only one of them is visible from the
+      // instances that motivated this:
+      //
+      //   * upper tail: `1.5 * root_work` gives ~117 s on
+      //     neos-5104907-jarama_0_100 and ~84 s on neos-5049753-cuanza_0_100
+      //     at -t 300 -- 39% and 28% of the user's limit.
+      //   * lower tail, and this is the one that decides k: root_work is
+      //     under a second on most of the curated set, so the pool is its
+      //     `max(2, ...)` FLOOR.  The shipped, measured-best budget for the
+      //     whole chain is therefore ~2 s on a typical instance, and any k
+      //     that puts the pool far above that is not "a budget" -- it is a
+      //     licence for the two engines that expand to fill one.
+      //
+      // Measured with the redesign in place, root-heuristic seconds at -t 300
+      // (`bd131ac21` in brackets), objective identical in every cell:
+      //     tbfp-network_0_100     k=0.10  33.3   k=0.05 15.2   k=0.02  8.4  [8.6]
+      //     eilA101-2_0_100        k=0.10  32.7   k=0.05 (n/a)  k=0.02  6.8  [6.9]
+      //     supportcase6_0_100     k=0.10  43.3                              [4.1]
+      // i.e. the larger pools bought 25-40 s of PADM and bound-move sweep
+      // per instance and changed NO objective, while 0.02 lands at parity
+      // with the branch tip.  It is also ~3x the effective shipped budget,
+      // which is the headroom the completions that used to be truncated
+      // need.  The two pathologies are far above any of these values, so
+      // they trip the between-engine check at every k.
+      // HBS_HEUR_POOL_FRAC=0 restores the old root-work formula.
       Real heur_pool_ = Real(0);      // total pool, det pseudo-seconds
       Real heur_spent_ = Real(0);     // drawn down by each heuristic in turn
       Real heur_pool_left() const
       { return std::max(Real(0), heur_pool_ - heur_spent_); }
+
+      // Size of the soft chain budget.  ONE formula, used by the portfolio
+      // pass and by the per-separation-round lane, so the two can never
+      // disagree about how big the pool is (they did: the lane re-grew the
+      // pool with the root-work formula, which is what let it reach 117 s).
+      Real heur_pool_size(const HighsCallbackOutput* d) const
+      {
+        Real frac = Real(0.02);
+        if (const char* f = std::getenv("HBS_HEUR_POOL_FRAC"))
+          frac = Real(std::atof(f));
+        if (frac > Real(0))
+          return std::max(Real(2), frac * padm_opts_.bnb_time_limit);
+        // --- legacy: pool sized from the root work already spent ---------
+        Real pool_k = Real(1.5);
+        if (const char* k = std::getenv("HBS_HEUR_POOL_K"))
+          pool_k = Real(std::atof(k));
+        if (pool_k <= Real(0))
+          return Real(0);   // per-heuristic fractions, no pool at all
+        const Real root_work = heur_clock(d);
+        const bool pool_full =
+          ::highs::bilevel::util::hbs_env_on("HBS_HEUR_POOL_FULL", false);
+        const Real ceiling = pool_full
+          ? padm_opts_.bnb_time_limit - root_work
+          : std::min(pool_k * root_work,
+                     padm_opts_.bnb_time_limit - root_work);
+        return std::max(Real(2), ceiling);
+      }
 
       // LP-point rounding heuristic (side-fix + polish), peer of PADM and
       // greedy; built lazily at the first root callback (model_ is final

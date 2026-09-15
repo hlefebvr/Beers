@@ -372,13 +372,12 @@ namespace highs::bilevel
         if (Dimension(data_out->mip_solution.size())
             != ::highs::bilevel::util::hgs_num_vars(r_.model_))
           return;   // no point published
-        Real pool_k = Real(1.5);
-        if (const char* k = std::getenv("HBS_HEUR_POOL_K"))
-          pool_k = Real(std::atof(k));
-        if (pool_k > Real(0))
-          r_.heur_pool_ = std::max(r_.heur_pool_,
-            std::min(pool_k * r_.heur_clock(data_out),
-                     r_.padm_opts_.bnb_time_limit));
+        // Same sizing as the portfolio pass, via the one shared formula: this
+        // lane used to re-grow the pool with the root-work multiplier of its
+        // own, so by the late separation rounds it disagreed with the pass
+        // about how big the budget was.  With the fraction-of-limit pool the
+        // re-grow is a no-op, which is the point.
+        r_.heur_pool_ = std::max(r_.heur_pool_, r_.heur_pool_size(data_out));
         if (r_.heur_pool_ > Real(0) && r_.heur_pool_left() <= Real(0))
           return;
         ensure_rounding();
@@ -510,35 +509,75 @@ namespace highs::bilevel
         };
         bool stopped_at_bound = false;
 
-        // Size the phase pool from the work already spent (see
-        // r_.heur_pool_).  k <= 0 restores the old per-heuristic
-        // fractions.
-        Real pool_k = Real(1.5);
-        if (const char* k = std::getenv("HBS_HEUR_POOL_K"))
-          pool_k = Real(std::atof(k));
-        const Real root_work = r_.heur_clock(data_out);
+        // The SOFT budget for the whole consecutive chain (see
+        // r_.heur_pool_size).  A fraction of the user's time limit, not a
+        // multiple of the root work: the budget exists to protect the TREE,
+        // and how hard the root LP was says nothing about how much of the
+        // limit the tree needs.
         r_.heur_spent_ = Real(0);
-        // POOL CEILING.  `pool_k * root_work` ties the root heuristics' budget
-        // to how hard the ROOT was.  That is backwards on the family it
-        // matters for -- a truncated follower LP yields NOTHING, and on
-        // cuanza the budget it "protects" goes to a tree that closes exactly
-        // zero (3 nodes, dual bound 464 -> 464, ~42s/node).  HBS_HEUR_POOL_FULL
-        // lifts it to the whole remaining time.
+        r_.heur_pool_ = r_.heur_pool_size(data_out);
+
+        // --- the between-engine stop --------------------------------------
+        // Checked BETWEEN engines, never inside one.  Truncating an engine
+        // mid-run is what makes a budget waste work (a half-finished follower
+        // LP yields nothing at all), so the chain either lets an engine
+        // finish or does not start it.
         //
-        // Lifting it is only SAFE because BilevelGreedy::set_wall_deadline now
-        // clamps every greedy LP by the real wall time left: the pool is in
-        // DET PSEUDO-SECONDS and HiGHS enforces against a wall clock, so
-        // without that clamp an unceilinged pool ran ~570s and ~625s of
-        // heuristics on -t 300 solves (measured, hard-killed at 700s).
-        const bool pool_full =
-          ::highs::bilevel::util::hbs_env_on("HBS_HEUR_POOL_FULL", false);
-        const Real pool_ceiling = pool_full
-          ? r_.padm_opts_.bnb_time_limit - root_work
-          : std::min(pool_k * root_work,
-                     r_.padm_opts_.bnb_time_limit - root_work);
-        r_.heur_pool_ = pool_k > Real(0)
-          ? std::max(Real(2), pool_ceiling)
-          : Real(0);
+        // The old check was `heur_pool_left() <= 0` with NO point condition,
+        // which is the wrong half: it quit the chain empty-handed exactly
+        // where the remaining engines were the only thing that could still
+        // produce a primal.  The condition is a CONJUNCTION -- over budget
+        // AND holding a point.
+        const auto have_point = [&]() {
+          if (std::fabs(data_out->mip_primal_bound) < Real(1e30))
+            return true;   // the tree already has an incumbent
+          for (const HeurCandidate& c : cands)
+            if (c.found)
+              return true;
+          return false;
+        };
+        bool chain_stop = false;
+        // The one stop that does NOT wait for a point: the user's wall
+        // deadline.  data_out->running_time is the reading at callback ENTRY
+        // and the chain can run for minutes after that, so the live wall has
+        // to be reconstructed here.
+        //
+        // Every engine cap goes through heur_budget, which FLOORS at 1 s --
+        // so with the time already gone each remaining engine still starts,
+        // with a 1 s allowance it cannot honour.  MEASURED on
+        // neos-5049753-cuanza_0_100 (-t 300, 642674 columns, no point exists
+        // at any budget): the completion runs to the deadline, padm-root then
+        // starts on a 1 s wall cap and takes 17.89 s inside one block LP,
+        // and the solve reports 318.65 s.  Not starting an engine whose whole
+        // allowance is already spent is not truncation -- it is the same
+        // between-engine decision, made against the deadline instead of
+        // against the soft pool.  HBS_HEUR_WALL_STOP=0 opts out.
+        const auto pass_t0 = std::chrono::steady_clock::now();
+        const Real wall_at_entry = Real(data_out->running_time);
+        const auto wall_left_now = [&]() {
+          return r_.padm_opts_.bnb_time_limit - wall_at_entry
+            - std::chrono::duration<Real>(
+                std::chrono::steady_clock::now() - pass_t0).count();
+        };
+        const auto chain_budget_check = [&]() {
+          if (chain_stop)
+            return true;
+          if (wall_left_now() <= Real(0)
+              && ::highs::bilevel::util::hbs_env_on("HBS_HEUR_WALL_STOP",
+                                                    true))
+            {
+              chain_stop = true;   // the time is up; a point cannot buy more
+              return true;
+            }
+          if (!(r_.heur_pool_ > Real(0)))
+            return false;                      // no pool: no stop
+          if (r_.heur_spent_ < r_.heur_pool_)
+            return false;                      // still inside the budget
+          if (!have_point())
+            return false;                      // a point outranks the budget
+          chain_stop = true;
+          return true;
+        };
         {
           // silence native PADM solver output; each heuristic records its
           // result, and one aggregated table is printed below.
@@ -634,15 +673,28 @@ namespace highs::bilevel
 
           stopped_at_bound = heur_proves_optimal();
 
+          // FIRST between-engine check: both completions are through.  Over
+          // budget with a point -> the chain is done and the tree gets the
+          // rest.  Over budget with nothing -> PADM still runs.
+          chain_budget_check();
+
           bool padm_found = false;
-          if (r_.padm_opts_.mode != 0 && !stopped_at_bound)
+          if (r_.padm_opts_.mode != 0 && !stopped_at_bound && !chain_stop)
             {
+              // PADM runs UNCONDITIONALLY when the chain reaches it.  With no
+              // point in hand it is also handed the whole remaining effort
+              // rather than the pool leftovers -- the completions may have
+              // spent the pool, but a run floored at 1 s is not an attempt.
               HeurCandidate pc = padm_run_root(
                 data_out, &bus, fj_par ? fj_cap : Real(0),
-                (greedy_lane && parallel ? 1 : 0) + (fj_par ? 1 : 0));
+                (greedy_lane && parallel ? 1 : 0) + (fj_par ? 1 : 0),
+                have_point() ? Real(0) : r_.bnb_time_left(data_out));
               padm_found = pc.found;
               cands.push_back(std::move(pc));
             }
+
+          // SECOND between-engine check: PADM is through.
+          chain_budget_check();
 
           // ---- Alternate root seed, keep-best (HBS_SD_DUAL_SEED) ----
           // The SD root aggregation appends dense rows BEFORE the root,
@@ -671,7 +723,7 @@ namespace highs::bilevel
                  == data_out->mip_solution.size()
             && ::highs::bilevel::util::hbs_env_on("HBS_SD_DUAL_SEED",
                                                   true);
-          if (have_alt_seed && !stopped_at_bound
+          if (have_alt_seed && !stopped_at_bound && !chain_stop
               && !(stopped_at_bound = heur_proves_optimal()))
             {
               HighsCallbackOutput alt = *data_out;
@@ -713,6 +765,7 @@ namespace highs::bilevel
                   HeurCandidate ap = padm_run_root(
                     &alt, &bus, fj_par ? fj_cap : Real(0),
                     (greedy_lane && parallel ? 1 : 0) + (fj_par ? 1 : 0),
+                    have_point() ? Real(0) : r_.bnb_time_left(data_out),
                     "[padm-alt]", "padm-alt");
                   padm_found = padm_found || ap.found;
                   cands.push_back(std::move(ap));
@@ -736,8 +789,18 @@ namespace highs::bilevel
           // the injection on nearly all of them in 0.006-0.016s while the
           // sweep cost 1.3-2.0s, and across all 434 there was not one
           // instance where PADM found a point and greedy did not.
+          //
+          // The sweep is the one engine that stays CAPPED (it is the search
+          // that expands to fill whatever it is given: 2*|cand_| follower LPs
+          // per committed move, and on jarama it spent 156.58 s re-deriving
+          // greedy-root's own 54500.8814).  Its `!padm_found` gate is
+          // deliberate and unchanged: completion feeds PADM as an improver,
+          // and the sweep is the improver of last resort when PADM returns
+          // nothing -- so it is NOT gated on "no point exists".
+          chain_budget_check();
           if (r_.greedy_first_ && r_.greedy_enabled_ && !stopped_at_bound
-              && !padm_found && r_.heur_pool_left() > Real(0))
+              && !padm_found && !chain_stop
+              && r_.heur_pool_left() > Real(0))
             {
               r_.greedy_cancel_.store(false);
               auto sfut = std::async(std::launch::async,
@@ -892,6 +955,10 @@ namespace highs::bilevel
         if (stopped_at_bound)
           std::cout << "  (root bound " << r_.root_dual_bound_
                     << " attained: remaining root heuristics skipped)\n";
+        else if (chain_stop)
+          std::cout << "  (heuristic budget " << r_.heur_pool_
+                    << "s spent (" << r_.heur_spent_ << "s), wall left "
+                    << wall_left_now() << "s: chain stopped)\n";
         // Tell the MIP display we wrote a log block, so it re-prints the
         // tree-table header afterwards (section break) -- see
         // queryExternalSolution. Only when the table actually printed.
@@ -1781,6 +1848,7 @@ namespace highs::bilevel
       HeurCandidate
       padm_run_root(const HighsCallbackOutput* data_out, HeurBus* bus,
                     Real ladder_secs, int reserved_lanes,
+                    Real min_cap = Real(0),
                     const char* tag = "[padm-root]",
                     const char* row = "padm-root")
       {
@@ -1831,9 +1899,17 @@ namespace highs::bilevel
 
         Real time_cap = r_.padm_opts_.time_limit;
         if (time_cap <= Real(0))
-          time_cap = r_.heur_pool_ > Real(0)
-            ? r_.heur_pool_left()
-            : Real(0.1) * r_.padm_opts_.bnb_time_limit;
+          {
+            time_cap = r_.heur_pool_ > Real(0)
+              ? r_.heur_pool_left()
+              : Real(0.1) * r_.padm_opts_.bnb_time_limit;
+            // `min_cap` is the caller's "no point exists yet" override: the
+            // completions may have spent the whole soft pool without
+            // producing anything, and a PADM run floored at 1 s is not an
+            // attempt.  heur_budget still clamps it to the effort and the
+            // wall clock actually left.
+            time_cap = std::max(time_cap, min_cap);
+          }
         time_cap = r_.heur_budget(time_cap, Real(1), data_out);
 
         // Deterministic budget denomination (HBS_DETERMINISTIC, default on):
@@ -1853,15 +1929,37 @@ namespace highs::bilevel
                        - Real(data_out->running_time))
           : time_cap;
 
-        // Progress probe: a quarter of what PADM is about to be given.  The
-        // successful runs measured so far land their FIRST alternation well
-        // inside that, and the dead ones cannot land one at any budget.
-        // HBS_PADM_PROBE=0 disarms it.
+        // Progress probe: abort a run that has closed ZERO ADM alternations.
+        // A quarter of what PADM is about to be given, AND an absolute
+        // ceiling -- the fraction alone is the wrong shape.
+        //
+        // The question the probe asks is "has the first alternation closed",
+        // i.e. have two block LPs been solved.  That is a property of the
+        // MODEL, not of the budget: no amount of extra allowance makes a
+        // first alternation appear, and the cost of waiting for one is
+        // absolute.  With the budget a fraction of the pool, the probe grew
+        // with the pool and the dead runs got proportionally more expensive.
+        // MEASURED on neos-5104907-jarama_0_100 (-t 300, second PADM block =
+        // 672266 dual columns): iters=0 penalty_updates=0
+        // improvement_rounds=0 either way -- 4.37 s from a small pool, 49.29 s
+        // from a large one.  Identical verdict, 11x the price, and the new
+        // soft pool would have made every large-budget run pay it.
+        //
+        // The ceiling only ever binds where the fraction was going to exceed
+        // it, so on every instance whose old probe was under 10 s this is
+        // bit-identical.  HBS_PADM_PROBE=0 disarms the probe;
+        // HBS_PADM_PROBE_MAX=0 drops the ceiling.
         Real probe_frac = Real(0.25);
         if (const char* pf = std::getenv("HBS_PADM_PROBE"))
           probe_frac = Real(std::atof(pf));
+        Real probe_max = Real(10);
+        if (const char* pm = std::getenv("HBS_PADM_PROBE_MAX"))
+          probe_max = Real(std::atof(pm));
+        Real probe_secs = probe_frac * time_cap;
+        if (probe_max > Real(0))
+          probe_secs = std::min(probe_secs, probe_max);
         const double probe_ticks = probe_frac > Real(0)
-          ? double(probe_frac * time_cap) * det_ticks_per_sec()
+          ? double(probe_secs) * det_ticks_per_sec()
           : 0.0;
 
         const auto padm_t0 = std::chrono::steady_clock::now();
@@ -2161,12 +2259,30 @@ namespace highs::bilevel
           data_out->mip_solution.begin(),
           data_out->mip_solution.begin() + r_.data_.num_primal_vars));
 
-        // Pool draw (see r_.heur_pool_): greedy runs first and leaves the
-        // remainder to PADM instead of expiring with its own slice.
-        const Real cap = r_.heur_pool_ > Real(0)
-          ? r_.heur_budget(r_.heur_pool_left(), Real(1), data_out)
-          : r_.heur_budget(Real(0.05) * r_.padm_opts_.bnb_time_limit,
-                           Real(1), data_out);
+        // BUDGET.  The COMPLETION phase is UNCAPPED: bounded by the wall
+        // deadline (and the effort left) and by nothing else.  It is one
+        // follower LP at one seed, so it cannot expand to fill a budget --
+        // and a follower LP cut off mid-solve yields NOTHING, which is the
+        // entire mechanism behind the no-primal instances (`follower status
+        // 8`, then `greedy-root --`).  Truncating it does not save work, it
+        // destroys the work already done.  Its cost still ACCRUES to
+        // heur_spent_, so the chain's soft budget still sees it -- the
+        // between-engine check is where that is paid for.
+        //
+        // SWEEP and FULL keep the pool draw: the sweep is 2*|cand_| follower
+        // LPs per committed move, i.e. exactly the search a budget has to
+        // bound.  HBS_HEUR_COMPLETION_UNCAPPED=0 restores the pool draw for
+        // the completion too.
+        const bool uncapped_completion =
+          phase == GreedyHeuristic::Phase::COMPLETION
+          && ::highs::bilevel::util::hbs_env_on("HBS_HEUR_COMPLETION_UNCAPPED",
+                                                true);
+        const Real cap = uncapped_completion
+          ? r_.heur_budget(r_.padm_opts_.bnb_time_limit, Real(1), data_out)
+          : (r_.heur_pool_ > Real(0)
+             ? r_.heur_budget(r_.heur_pool_left(), Real(1), data_out)
+             : r_.heur_budget(Real(0.05) * r_.padm_opts_.bnb_time_limit,
+                              Real(1), data_out));
         // Stop greedy the moment its point attains the root bound: the same
         // rule the phase applies between heuristics, applied inside the one
         // heuristic that would otherwise keep sweeping to fill its budget.
@@ -2263,10 +2379,19 @@ namespace highs::bilevel
         const Real pool_draw = r_.heur_pool_ > Real(0)
           ? r_.heur_pool_left()
           : Real(0.05) * r_.padm_opts_.bnb_time_limit;
-        // heur_budget still clamps to the wall clock actually left, so the
-        // floor can never push past the solver's own deadline.
-        const Real cap = r_.heur_budget(std::max(pool_draw, fc_floor),
-                                        Real(1), data_out);
+        // This heuristic IS a completion, so it is uncapped for the same
+        // reason greedy's COMPLETION phase is (see greedy_compute_root): at
+        // most two LPs per seed, at most two seeds, and a truncated LP is
+        // worth nothing.  The floor below becomes the fallback rather than
+        // the mechanism.  heur_budget still clamps to the effort and the wall
+        // clock actually left, so neither can push past the solver's own
+        // deadline.
+        const bool uncapped_completion =
+          ::highs::bilevel::util::hbs_env_on("HBS_HEUR_COMPLETION_UNCAPPED",
+                                             true);
+        const Real cap = uncapped_completion
+          ? r_.heur_budget(r_.padm_opts_.bnb_time_limit, Real(1), data_out)
+          : r_.heur_budget(std::max(pool_draw, fc_floor), Real(1), data_out);
 
         const auto t0 = std::chrono::steady_clock::now();
         bool found = false;
