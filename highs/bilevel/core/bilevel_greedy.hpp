@@ -1116,14 +1116,24 @@ namespace highs::bilevel
         //
         // On failure it leaves `foll`/`F`/`feas` exactly as LP1 left them: a
         // tie-break must never cost the candidate it was asked to improve.
-        // HBS_FC_LP2=0 disables it.
+        //
+        // DEFAULT OFF (2026-09-15), and the reason is MEASUREMENT, not doubt
+        // about the argument above.  Over 19 instances the counters totalled
+        // `lp2_fired=9, lp2_rescued=0, lp2_improved=0`: it fired nine times
+        // and changed no candidate, either by rescuing a UL-infeasible vertex
+        // or by improving a feasible one.  The whole case for merging the two
+        // completion engines was CLEANUP -- one engine, one follower LP, and
+        // one fewer follower re-solve -- and that stands on its own; LP2 was
+        // never measured to be worth its LP.  The code is retained in full,
+        // one knob away (`HBS_FC_LP2=1`), pending a 434-instance sweep where
+        // a nine-fire sample is not the evidence base.
         void
         lp2_tiebreak(const std::vector<Real>& leader, std::vector<Real>& foll,
                      Real& F, bool& feas, Real budget, bool dbg)
         {
           lp2_viol_ = Real(-1);
           if (fc_coupling_.empty()) return;
-          if (!::highs::bilevel::util::hbs_env_on("HBS_FC_LP2", true)) return;
+          if (!::highs::bilevel::util::hbs_env_on("HBS_FC_LP2", false)) return;
           // Leader-only UL rows: no y can move them, so a violation here
           // rejects the LEADER outright and there is nothing to search for.
           for (Index r : fc_leader_only_)
