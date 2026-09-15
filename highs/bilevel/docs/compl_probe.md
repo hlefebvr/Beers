@@ -846,3 +846,94 @@ solved instance lost, same objectives.  Still single-machine, single-seed,
 23 instances; the branch is 14 commits behind origin/bilevel (SD remap /
 lower-level presolve changes, nothing in the probe), so the 434-set run
 must follow a rebase and a fresh base arm.
+
+### Verification on the merged tree (2026-09-15): 54 instances, origin/bilevel 6dff23982 merged
+
+Branch merged with origin/bilevel (clean, no conflicts; the 16 bilevel/SD
+ctests pass).  Base (default) vs the recommended configuration
+(`HBS_PROBE_ORDER=12 HBS_PROBE_TAIL_MIN=2 HBS_PROBE_TAIL_FRAC=1
+HBS_PROBE_PROPSWEEP=1 HBS_PROBE_REDCOST=1`) on the 23 probe-heavy
+instances plus 32 seeded from the curated 434 (seed 20260915; supportcase12
+dropped -- 1.76M columns, the candidate run was killed for memory on this
+16 GB machine), same pinned binary, `-t 120 -j 1`, single run each:
+
+```
+instance                   st            total b/c     probe b/c     nodes b/c     fix b/c      LPit b/c     sw/rc/sib primal-match
+2AP05-1                    Opt/Opt    1.98/   1.82   0.00/  0.00  21937/ 21937     0/    0    239/   233     0/   0/  0 yes
+2AP05-17                   Opt/Opt    0.58/   0.58   0.01/  0.01   7387/  7387     0/    0    399/   418     0/   0/  0 yes
+2AP05-19                   Opt/Opt    1.90/   1.86   0.00/  0.00  23209/ 23209     0/    0    175/   180     0/   0/  0 yes
+2AP05-7                    Opt/Opt    0.70/   0.73   0.00/  0.01   9517/  9517     0/    0    311/   333     0/   0/  0 yes
+K5020W20.KNP               Opt/Opt    0.01/   0.01   0.00/  0.00      1/     1     7/    9    145/   114     3/   2/  0 yes
+OR5x250-0.25_7.dat-100     Opt/Opt    0.72/   0.58   0.45/  0.30    424/   456    96/   93  23340/ 10861    18/   0/  0 yes
+OR5x250-0.50_9.dat-50      Opt/Opt    2.32/   2.31   0.65/  0.66   3493/  3493   114/  114  34248/ 34573     0/   0/  0 yes
+T1-10-1                    Opt/Opt    0.01/   0.01   0.00/  0.00      1/     1     0/    0      5/     5     0/   0/  0 yes
+atlanta-ip_0_100           Opt/Opt    7.95/   7.93   0.00/  0.00      1/     1     0/    0      0/     0     0/   0/  0 yes
+bab2_0_100                 Opt/Opt   27.50/  27.71   0.00/  0.00      1/     1     0/    0      0/     0     0/   0/  0 yes
+bmilplib_210_2             Opt/Opt    0.36/   0.34   0.13/  0.12     33/    33    68/   68   3567/  2612     0/   0/  0 yes
+bmilplib_360_4             Opt/Opt    1.65/   1.56   0.93/  0.85     36/    44   169/  170  12275/  8202     0/   0/  0 yes
+bmilplib_410_8             Opt/Opt    1.82/   1.37   1.29/  0.73      2/     5   170/  148   9649/  5237     0/   0/  0 yes
+cmflsp50-24-8-8_0_100      Tim/Tim  120.12/ 120.27   7.15/  9.57    551/   550     0/ 1176  27282/ 30226     3/   0/  0 NO 54825895.4869|55210893.4475
+co-100_0_100               Tim/Tim  120.06/ 132.82 109.67/  7.79      0/     5    79/ 4976  74606/  6000  4976/   0/  0 yes
+drayage-25-23_0_100        Tim/Tim  120.00/ 120.00  14.45/ 14.81   1693/  1692     0/    0  73772/ 78108     0/   0/  0 yes
+eil33-2_0_100              Opt/Opt    4.21/   4.82   1.51/  2.15     51/    51  2257/ 2260  13875/ 17887  2190/   8/  0 yes
+ex10_0_100                 Opt/Opt   54.02/  54.50   0.00/  0.00      1/     1     0/    0      0/     0     0/   0/  0 yes
+general20-30-20-20-20-1    Opt/Opt    0.06/   0.06   0.02/  0.02    108/   108    31/   33   1953/  1792     1/   0/  0 yes
+general20-30-20-20-20-4    Opt/Opt    0.07/   0.07   0.02/  0.02    132/   143    22/   19   1721/  1900     0/   0/  0 yes
+general30-30-10-20-20-9    Opt/Opt    0.09/   0.10   0.02/  0.03    261/   261    22/   28   2060/  2111     1/   0/  0 yes
+general30-30-30-20-20-2    Opt/Opt    0.20/   0.19   0.05/  0.04    615/   615     6/    5   3979/  3734     0/   0/  0 yes
+interKP-100-100-5-3        Opt/Opt    0.14/   0.15   0.03/  0.04    732/   734    49/   49   2310/  2409     2/   0/  0 yes
+interKP-500-100-4-3        Opt/Opt    8.18/   8.19   1.45/  1.42   9788/  9792   270/  268  56910/ 51948     0/   0/  0 yes
+interdiction40-9           Opt/Opt    0.01/   0.01   0.00/  0.00      1/     1     0/    0      0/     0     0/   0/  0 yes
+interdiction55-10          Opt/Opt    0.01/   0.01   0.00/  0.00      1/     1     0/    0      0/     0     0/   0/  0 yes
+mine-166-5_50_50           Tim/Tim  120.00/ 120.00   0.00/  0.00  23836/ 23817     0/    0      0/     0     0/   0/  0 yes
+mitre-0.500000             Tim/Tim  120.00/ 120.00   2.33/  2.96  11305/ 12348   313/  315  14527/ 19795   231/   0/  0 yes
+mushroom-best_50_50        Opt/Opt   15.50/   4.58  13.05/  2.14      5/     5     1/    1  43142/  8094     1/   0/  0 yes
+neos-2978193-inde_50_50    Opt/Opt   43.66/  38.43   7.22/  1.90   4912/  4857  5259/ 5779  15570/  6934  5779/   0/  0 yes
+neos-3024952-loue_0_100    Tim/Tim  120.00/ 120.01   1.27/  1.62  10856/ 10464    63/   63  15935/ 18178    63/   0/  0 yes
+neos-3024952-loue_50_50    Inf/Inf    0.02/   0.02   0.00/  0.00      0/     0     0/    0      0/     0     0/   0/  0 yes
+neos-4722843-widden_0_100  Tim/Tim  120.01/ 120.01  12.18/  8.72    470/   506     0/  162   5597/  5002   162/   0/  0 NO 2196.01321225|2455.0877944
+neos-5188808-nattai_0_100  Tim/Tim  120.01/ 120.00   2.12/  3.09   4019/  3940     0/    0   1586/  1890     0/   0/  0 yes
+neos-827175_0_100          Opt/Opt    0.53/   0.54   0.00/  0.00      1/     1     0/    0      0/     0     0/   0/  0 yes
+neos-950242_0_100          Opt/Opt   44.78/  48.17   1.63/  5.21    458/   419     0/    0   1172/  9763     0/   0/  0 yes
+nursesched-sprint02_0_100  Opt/Opt   69.76/  11.41   9.97/  2.85   1096/   149   933/ 1014  41764/ 11154   823/ 189/  0 yes
+nw04-0.100000              Tim/Tim  120.01/ 120.69  28.74/ 10.27    982/  1067     4/    0  37066/ 14298     0/   0/  0 NO 34478|28474
+nw04-0.500000              Tim/Tim  124.37/ 127.07  14.53/ 18.29      5/     5     0/    0  15433/ 12151     0/   0/  0 yes
+plusBCPIns_8_7_9           Opt/Opt    0.86/   0.66   0.01/  0.01   9905/  8115     2/    2    828/   560     0/   0/  0 yes
+ran14x18-disj-8_50_50      Inf/Inf    0.01/   0.01   0.00/  0.00      0/     0     0/    0      0/     0     0/   0/  0 yes
+reblock115_0_100           Tim/Tim  120.00/ 120.01   8.23/  1.28  29983/ 31388     8/    5 100825/ 17857     4/   0/  0 yes
+seymour-0.500000           Opt/Opt    0.10/   0.10   0.00/  0.00      1/     1     0/    0      0/     0     0/   0/  0 yes
+snp-02-004-104_0_100       Inf/Inf    1.51/   1.42   0.00/  0.00      0/     0     0/    0      0/     0     0/   0/  0 yes
+sorrell3_0_100             Opt/Opt    1.41/   1.37   0.00/  0.00      1/     1     0/    0      0/     0     0/   0/  0 yes
+sorrell3_50_50             Opt/Opt    0.90/   0.90   0.00/  0.00      1/     1     0/    0      0/     0     0/   0/  0 yes
+sp98ar_50_50               Opt/Opt    1.11/   1.07   0.00/  0.00      1/     1     0/    0      0/     0     0/   0/  0 yes
+stein45-0.500000           Opt/Opt    0.01/   0.01   0.00/  0.00      1/     1     0/    0      0/     0     0/   0/  0 yes
+weish10.dat-100            Opt/Opt    0.02/   0.02   0.01/  0.01      1/     1    23/   26    506/   356     5/   4/  0 yes
+xuLarge1000-1              Opt/Opt   20.81/  15.89  10.65/  5.70    100/   100   349/  349  41204/  8086     0/   0/  0 yes
+xuLarge1000-6              Opt/Opt   17.47/  10.47  11.68/  5.07     29/    29   360/  360  38447/  5572     0/   0/  0 yes
+xuLarge600-10              Opt/Opt    5.97/   3.72   4.15/  1.84     11/    16   263/  228  25368/  5314     0/   0/  0 yes
+xuLarge800-2               Opt/Opt   10.56/   8.63   4.71/  2.79    151/   151   274/  274  27245/  5632     0/   0/  0 yes
+xuLarge800-4               Opt/Opt    8.44/   5.73   6.19/  3.29      1/     2    47/  299  18436/  4278     0/   0/  0 yes
+
+geomean total-time ratio cand/base over 27 solved-by-both (>0.5s): 0.809
+geomean probe-time ratio over 24 instances with probe>0.5s: 0.621
+```
+
+* **Geomean total time 0.809 over the 27 instances both arms solve (and
+  take > 0.5 s), geomean probe time 0.621 over the 24 with a pass.**  This
+  set deliberately includes instances with no probe pass at all (ratio ~1);
+  on the 13-instance probe-heavy subset the ratio is 0.62.  No solved
+  instance lost, identical objectives on every solved instance.
+* Largest wins: nursesched 70 -> 11 s, mushroom 15 -> 4.5 s, xuLarge1000-6
+  17.5 -> 10.5 s, xuLarge1000-1 20.8 -> 15.9 s, neos-2978193 41.5 -> 38.4 s,
+  bmilplib_410_8 1.8 -> 1.4 s, OR5x250-0.25_7 0.72 -> 0.58 s.
+* Regressions among the solved: neos-950242 44.8 -> 48.2 s (nothing refutes;
+  the ascending scan finds nothing and the descending fallback re-does the
+  default's stall run inside its 5-effort-second floor) and eil33 4.2 ->
+  4.8 s (sweep + fallback overhead).
+* **Defect found by the wider set and fixed:** bmilplib_360_4 went 36 ->
+  1647 nodes (1.6 -> 5.0 s) with the same fixings because the leverage
+  promotion compared min(zA, zB) with the PASS-START root objective; after
+  early decisions lift the base every open pair clears that threshold and 8
+  bogus pairs were promoted.  The value is now measured against the current
+  base (from the decided side's genuine optimum).  After the fix: 44 nodes,
+  1.56 s; mushroom's promotion unchanged (5 nodes).
