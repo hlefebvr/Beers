@@ -1670,6 +1670,13 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
                        ? lp->getObjective()
                        : -kHighsInf;
   bool last_eval_extra_changes = false;  // propagation tightened beyond the force
+  // Objective of the CURRENT base LP (pass domain, no force), maintained
+  // from the decided side's genuine optimum after each decision.  The
+  // leverage value of a pair is min(zA, zB) relative to THIS, not to the
+  // pass-start root objective: once early decisions have lifted the base,
+  // every open pair's z clears a root-relative threshold and the promotion
+  // degenerates (bmilplib_360_4: 8 bogus promotions, 36 -> 1647 nodes).
+  double cur_base_obj = base_lb > -kHighsInf ? base_lb : complrootlpobj;
   bool last_ran_lp = false;              // the last evalSide actually solved the LP
   bool force_eval_prop = false;          // pre-sniff / prop sweep: propagate every eval
   bool in_presniff = false;              // mode 11/12 sniff in progress
@@ -2351,6 +2358,11 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // decided side leaves the existing witness in place -- it satisfies the
   // decision already and verifyWitness re-checks the cascade.
   auto harvestPairDecision = [&](bool rA, bool rB, size_t v0) {
+    // New base objective from the decided side's genuine optimum.
+    if (rA && ranB && last_lp_genuine)
+      cur_base_obj = std::max(cur_base_obj, lp->getObjective());
+    else if (rB && ranA && stashA_genuine)
+      cur_base_obj = std::max(cur_base_obj, stashA_obj);
     // Reduced-cost fixing (option 1) from the decided side's own optimum:
     // B's is the LP's current solution when B ran; A's is the stash.
     if (redcost_on) {
@@ -2675,7 +2687,11 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     // DECIDED right below, not branched on, so it is excluded too.
     if (pair_minz && i < pair_minz->size() && zA > -kHighsInf &&
         zB > -kHighsInf && zA < kHighsInf && zB < kHighsInf) {
-      const double pairV = std::min(zA, zB);
+      // Expressed in the root frame: the pair's gain over the CURRENT base,
+      // added to the root objective, so the root-relative threshold in
+      // complementarityRootProbe measures leverage, not base drift.
+      const double pairV =
+          std::min(zA, zB) - (cur_base_obj - complrootlpobj);
       if (pairV > (*pair_minz)[i]) (*pair_minz)[i] = pairV;
     }
     if (rA && rB) {
