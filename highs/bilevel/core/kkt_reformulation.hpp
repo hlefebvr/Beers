@@ -3361,7 +3361,36 @@ namespace highs::bilevel
       // (1s everywhere except fj_time_cap's 0.5s), so it is a parameter.
       Real heur_budget(Real cap, Real floor,
                        const HighsCallbackOutput* d) const
-      { return std::max(floor, std::min(cap, bnb_time_left(d))); }
+      {
+        // TWO clamps, and they are not the same clamp.
+        //
+        // bnb_time_left is TICK-denominated under HBS_DETERMINISTIC (default
+        // on): that is the EFFORT budget, and it is what keeps the search
+        // reproducible across machines.  Keep it.
+        //
+        // But ticks are not seconds.  determinism.md puts the calibration
+        // tolerance at roughly 3x, so a phase that respects its tick budget
+        // can still run far past the wall deadline the user asked for -- and
+        // several phases each doing that COMPOUND.  Measured on
+        // neos-5104907-jarama_0_100 at -t 300: root LP 3.89 + separation 0.47
+        // + root heuristics 116.93 + compl. probe 69.09 + B&B ~156 = 346s of
+        // Solve, every phase inside its own allowance and the total 15% over.
+        //
+        // So also clamp by the WALL time actually remaining.  When the time is
+        // up it is up; that is a contract with the caller, not a modelling
+        // choice, and it has nothing to do with determinism -- this clamp only
+        // ever binds where we were going to break the stated limit anyway.
+        // HBS_HEUR_WALL_CLAMP=0 restores the tick-only budget.
+        const Real tick_left = bnb_time_left(d);
+        Real left = tick_left;
+        if (::highs::bilevel::util::hbs_env_on("HBS_HEUR_WALL_CLAMP", true))
+          {
+            const Real wall_left =
+              padm_opts_.bnb_time_limit - Real(d->running_time);
+            left = std::min(left, std::max(Real(0), wall_left));
+          }
+        return std::max(floor, std::min(cap, left));
+      }
 
       // Sum of the three per-engine wall accumulators, i.e. total node-heur
       // wall so far.  Cheap to recompute from the existing *_secs_ members.
