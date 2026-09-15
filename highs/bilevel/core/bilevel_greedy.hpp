@@ -164,6 +164,36 @@ namespace highs::bilevel
         // run only when PADM came back empty.
         enum class Phase { COMPLETION, SWEEP, FULL };
 
+        /// Hard WALL deadline for every LP this object solves, as a steady_clock
+        /// point.  Set once per run() from the solver's own remaining time.
+        ///
+        /// Without it the LPs are never actually bounded by the time we have
+        /// left.  `budget` below comes from heur_budget(), which is denominated
+        /// in DET PSEUDO-SECONDS (ticks), while HiGHS compares its time_limit
+        /// against a WALL clock -- and determinism.md documents the calibration
+        /// tolerance as "a budget calibrated to T seconds lands within roughly
+        /// 3x of T".  Adding a tick quantity to a wall one and handing the sum
+        /// to HiGHS is therefore an allowance that can be several times the
+        /// wall time actually remaining.  Measured: with the pool ceiling
+        /// lifted, cuanza and jarama were still inside the root heuristics when
+        /// a hard kill fired at 700s on -t 300 solves.
+        ///
+        /// So the tick budget still decides how much EFFORT to spend -- that
+        /// part stays deterministic -- and this clamp only ever fires where the
+        /// solve would otherwise run past the deadline, turning an overrun into
+        /// a clean exit. A non-deterministic guard on a path that was going to
+        /// break the contract anyway is the right trade.
+        void set_wall_deadline(Real secs_left)
+        {
+          have_deadline_ = secs_left > Real(0);
+          if (have_deadline_)
+            deadline_ = std::chrono::steady_clock::now()
+              + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                  std::chrono::duration<Real>(secs_left));
+        }
+
+
+
         bool
         run(const std::vector<Real>& leader0, Real incumbent, Real time_cap,
             const std::atomic<bool>* cancel = nullptr,
@@ -1584,8 +1614,17 @@ namespace highs::bilevel
         /// a bare per-solve budget is a countdown that has already expired.
         void give_budget(Highs& m, Real budget) const
         {
+          Real eff = budget;
+          if (have_deadline_)
+            {
+              const Real wall_left = std::chrono::duration<Real>(
+                deadline_ - std::chrono::steady_clock::now()).count();
+              // Leave the floor solve_follower_on already honours; below it the
+              // call is refused there rather than being handed a silly limit.
+              eff = std::min(eff, std::max(Real(0), wall_left));
+            }
           const Real limit = cumulative_clock_
-            ? Real(m.getRunTime()) + budget : budget;
+            ? Real(m.getRunTime()) + eff : eff;
           ::highs::bilevel::util::hgs_param(m,
             ::highs::bilevel::util::SolverRealParam::TIME_LIMIT, limit,
             false);
@@ -2030,6 +2069,8 @@ namespace highs::bilevel
         /// (HBS_GREEDY_PRICE_K, 0 = exhaustive sweep).
         Count price_k_ = Count(8);
         Phase phase_ = Phase::FULL;
+        bool have_deadline_ = false;
+        std::chrono::steady_clock::time_point deadline_{};
         /// Best leader reached by the completion phase, for a later SWEEP.
         std::vector<Real> resume_leader_;
         std::vector<Real> rc_;                       //< leader reduced costs

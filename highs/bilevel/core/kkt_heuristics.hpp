@@ -518,10 +518,26 @@ namespace highs::bilevel
           pool_k = Real(std::atof(k));
         const Real root_work = r_.heur_clock(data_out);
         r_.heur_spent_ = Real(0);
+        // POOL CEILING.  `pool_k * root_work` ties the root heuristics' budget
+        // to how hard the ROOT was.  That is backwards on the family it
+        // matters for -- a truncated follower LP yields NOTHING, and on
+        // cuanza the budget it "protects" goes to a tree that closes exactly
+        // zero (3 nodes, dual bound 464 -> 464, ~42s/node).  HBS_HEUR_POOL_FULL
+        // lifts it to the whole remaining time.
+        //
+        // Lifting it is only SAFE because BilevelGreedy::set_wall_deadline now
+        // clamps every greedy LP by the real wall time left: the pool is in
+        // DET PSEUDO-SECONDS and HiGHS enforces against a wall clock, so
+        // without that clamp an unceilinged pool ran ~570s and ~625s of
+        // heuristics on -t 300 solves (measured, hard-killed at 700s).
+        const bool pool_full =
+          ::highs::bilevel::util::hbs_env_on("HBS_HEUR_POOL_FULL", false);
+        const Real pool_ceiling = pool_full
+          ? r_.padm_opts_.bnb_time_limit - root_work
+          : std::min(pool_k * root_work,
+                     r_.padm_opts_.bnb_time_limit - root_work);
         r_.heur_pool_ = pool_k > Real(0)
-          ? std::max(Real(2),
-              std::min(pool_k * root_work,
-                       r_.padm_opts_.bnb_time_limit - root_work))
+          ? std::max(Real(2), pool_ceiling)
           : Real(0);
         {
           // silence native PADM solver output; each heuristic records its
@@ -2169,6 +2185,12 @@ namespace highs::bilevel
         // the -inf seed bug on satellites2-40_0_100.  Catch it where the
         // timing lives, and say so on stderr (CoutSilencer only redirects
         // cout).
+        // Hard wall deadline for greedy's LPs: whatever the solver itself has
+        // left.  `cap` is tick-denominated and HiGHS enforces against a wall
+        // clock, so without this the LPs are never bounded by the real
+        // remaining time (see BilevelGreedy::set_wall_deadline).
+        r_.greedy_->set_wall_deadline(
+          r_.padm_opts_.bnb_time_limit - Real(data_out->running_time));
         bool found = false;
         try
           {
