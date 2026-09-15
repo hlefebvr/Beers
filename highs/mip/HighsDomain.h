@@ -425,6 +425,16 @@ class HighsDomain {
     // pairs and `second` of at most one).
     std::vector<HighsInt> colStart;
     std::vector<HighsInt> colEntry;
+    // Row pairs (2026-09-15): same scheme.  A row pair (row, lam) reads the
+    // row's activity bounds (any member column of the row can move them),
+    // lam's bounds and the row's own bounds, so it is marked from every
+    // bound change of a member column, of lam, and of the row.
+    const void* rp_data = nullptr;
+    size_t num_row_pairs = 0;
+    HighsInt num_row = 0;
+    std::vector<HighsInt> rowStart, rowEntry;  // model row -> row-pair indices
+    std::vector<HighsInt> lamStart, lamEntry;  // col -> row pairs where it is lam
+    std::vector<uint8_t> colTouchesRowPair;    // col appears in a row with a pair
   };
   std::shared_ptr<const ComplPairAdjacency> complAdj_;
   std::vector<uint8_t> complPairDirty_;
@@ -440,6 +450,29 @@ class HighsDomain {
   // Examine every pair on the next call (construction, adjacency rebuild,
   // or an infeasibility-aborted full scan).
   bool complFullScan_ = true;
+  // Row-pair mirror of the state above.
+  std::vector<uint8_t> complRowPairDirty_;
+  std::vector<HighsInt> complDirtyRowPairs_;
+  std::vector<HighsInt> complRowInpassHeap_;
+  HighsInt complRowCursor_ = -1;
+  bool complRowFullScan_ = true;
+
+  void complMarkRowPair(HighsInt p) {
+    if (complRowPairDirty_[p]) return;
+    complRowPairDirty_[p] = 1;
+    if (complRowCursor_ >= 0 && p > complRowCursor_) {
+      complRowInpassHeap_.push_back(p);
+      std::push_heap(complRowInpassHeap_.begin(), complRowInpassHeap_.end(),
+                     std::greater<HighsInt>());
+    } else {
+      complDirtyRowPairs_.push_back(p);
+    }
+  }
+  // Mark the row pairs a column-bound change can re-arm (lam pairs of the
+  // column + pairs of every row the column appears in) / a row-bound change
+  // can re-arm (pairs of that row).  Defined in the .cpp (need the matrix).
+  void complMarkRowPairsForCol(HighsInt col);
+  void complMarkRowPairsForRow(HighsInt row);
 
   // Mark all column pairs incident to col; called from doChangeBound on any
   // actual column-bound mutation.
@@ -511,6 +544,11 @@ class HighsDomain {
         complInpassHeap_(other.complInpassHeap_),
         complCursor_(other.complCursor_),
         complFullScan_(other.complFullScan_),
+        complRowPairDirty_(other.complRowPairDirty_),
+        complDirtyRowPairs_(other.complDirtyRowPairs_),
+        complRowInpassHeap_(other.complRowInpassHeap_),
+        complRowCursor_(other.complRowCursor_),
+        complRowFullScan_(other.complRowFullScan_),
         col_lower_(other.col_lower_),
         col_upper_(other.col_upper_),
         row_lower_(other.row_lower_),
@@ -554,6 +592,11 @@ class HighsDomain {
     complInpassHeap_ = other.complInpassHeap_;
     complCursor_ = other.complCursor_;
     complFullScan_ = other.complFullScan_;
+    complRowPairDirty_ = other.complRowPairDirty_;
+    complDirtyRowPairs_ = other.complDirtyRowPairs_;
+    complRowInpassHeap_ = other.complRowInpassHeap_;
+    complRowCursor_ = other.complRowCursor_;
+    complRowFullScan_ = other.complRowFullScan_;
     col_lower_ = other.col_lower_;
     col_upper_ = other.col_upper_;
     row_lower_ = other.row_lower_;

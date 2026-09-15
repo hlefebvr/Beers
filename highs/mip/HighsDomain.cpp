@@ -2141,6 +2141,7 @@ double HighsDomain::doChangeRowBound(const HighsDomainChange& boundchg) {
       propagateflags_[row] = 1;
       propagateinds_.push_back(row);
     }
+    complMarkRowPairsForRow(row);
   }
   return oldbound;
 }
@@ -2181,7 +2182,10 @@ double HighsDomain::doChangeBound(const HighsDomainChange& boundchg) {
   // implications AND backtrack restorations (a restored bound can re-arm a
   // pair rule, e.g. col_upper_[lam] popping back above 0 while the s side
   // stays tight).  Unconditional on infeasible_: bounds changed either way.
-  if (oldbound != boundchg.boundval) complMarkColDirty(boundchg.column);
+  if (oldbound != boundchg.boundval) {
+    complMarkColDirty(boundchg.column);
+    complMarkRowPairsForCol(boundchg.column);
+  }
 
   return oldbound;
 }
@@ -2864,9 +2868,14 @@ bool HighsDomain::propagate() {
 
 void HighsDomain::complEnsureAdjacency() {
   const auto& pairs = mipsolver->model_->bilevel_.pairs;
+  const auto& row_pairs = mipsolver->model_->bilevel_.row_pairs;
   const HighsInt numCol = mipsolver->numCol();
+  const HighsInt numRow = mipsolver->numRow();
   if (complAdj_ && complAdj_->pairs_data == (const void*)pairs.data() &&
-      complAdj_->num_pairs == pairs.size() && complAdj_->num_col == numCol)
+      complAdj_->num_pairs == pairs.size() && complAdj_->num_col == numCol &&
+      complAdj_->rp_data == (const void*)row_pairs.data() &&
+      complAdj_->num_row_pairs == row_pairs.size() &&
+      complAdj_->num_row == numRow)
     return;
 
   // (Re)build: pair data or column space changed under this domain (fresh
@@ -2892,12 +2901,86 @@ void HighsDomain::complEnsureAdjacency() {
     if (validCol(pairs[k].second))
       adj->colEntry[fill[pairs[k].second]++] = (HighsInt)k;
   }
+  // Row pairs: row -> pairs, lam -> pairs, and which columns touch a row
+  // that has a pair (so complMarkRowPairsForCol can skip the column walk for
+  // the vast majority of columns).
+  adj->rp_data = (const void*)row_pairs.data();
+  adj->num_row_pairs = row_pairs.size();
+  adj->num_row = numRow;
+  adj->rowStart.assign(numRow + 1, 0);
+  adj->lamStart.assign(numCol + 1, 0);
+  adj->colTouchesRowPair.assign(numCol, 0);
+  auto validRow = [&](HighsInt r) { return r >= 0 && r < numRow; };
+  for (const auto& rp : row_pairs) {
+    if (validRow(rp.first)) ++adj->rowStart[rp.first + 1];
+    if (validCol(rp.second)) ++adj->lamStart[rp.second + 1];
+  }
+  for (HighsInt r = 0; r < numRow; ++r) adj->rowStart[r + 1] += adj->rowStart[r];
+  for (HighsInt c = 0; c < numCol; ++c) adj->lamStart[c + 1] += adj->lamStart[c];
+  adj->rowEntry.resize(adj->rowStart[numRow]);
+  adj->lamEntry.resize(adj->lamStart[numCol]);
+  {
+    std::vector<HighsInt> rfill(adj->rowStart.begin(), adj->rowStart.end() - 1);
+    std::vector<HighsInt> lfill(adj->lamStart.begin(), adj->lamStart.end() - 1);
+    for (size_t k = 0; k < row_pairs.size(); ++k) {
+      if (validRow(row_pairs[k].first))
+        adj->rowEntry[rfill[row_pairs[k].first]++] = (HighsInt)k;
+      if (validCol(row_pairs[k].second))
+        adj->lamEntry[lfill[row_pairs[k].second]++] = (HighsInt)k;
+    }
+  }
+  if (!row_pairs.empty()) {
+    const auto& ARstart = mipsolver->mipdata_->ARstart_;
+    const auto& ARindex = mipsolver->mipdata_->ARindex_;
+    if ((HighsInt)ARstart.size() >= numRow + 1) {
+      for (HighsInt r = 0; r < numRow; ++r) {
+        if (adj->rowStart[r] == adj->rowStart[r + 1]) continue;
+        for (HighsInt k = ARstart[r]; k < ARstart[r + 1]; ++k)
+          if (validCol(ARindex[k])) adj->colTouchesRowPair[ARindex[k]] = 1;
+      }
+    } else {
+      // No row-wise matrix yet: be conservative, every column may touch a
+      // paired row (the marking then walks the column's rows itself).
+      std::fill(adj->colTouchesRowPair.begin(), adj->colTouchesRowPair.end(), 1);
+    }
+  }
   complAdj_ = std::move(adj);
   complPairDirty_.assign(pairs.size(), 0);
   complDirtyPairs_.clear();
   complInpassHeap_.clear();
   complCursor_ = -1;
   complFullScan_ = true;
+  complRowPairDirty_.assign(row_pairs.size(), 0);
+  complDirtyRowPairs_.clear();
+  complRowInpassHeap_.clear();
+  complRowCursor_ = -1;
+  complRowFullScan_ = true;
+}
+
+void HighsDomain::complMarkRowPairsForCol(HighsInt col) {
+  if (!complAdj_ || complAdj_->num_row_pairs == 0) return;
+  const ComplPairAdjacency& adj = *complAdj_;
+  if (col < 0 || col >= adj.num_col) return;
+  for (HighsInt i = adj.lamStart[col]; i < adj.lamStart[col + 1]; ++i)
+    complMarkRowPair(adj.lamEntry[i]);
+  if (!adj.colTouchesRowPair[col]) return;
+  const HighsLp* mip = mipsolver->model_;
+  const HighsInt start = mip->a_matrix_.start_[col];
+  const HighsInt end = mip->a_matrix_.start_[col + 1];
+  for (HighsInt k = start; k < end; ++k) {
+    const HighsInt row = mip->a_matrix_.index_[k];
+    if (row < 0 || row >= adj.num_row) continue;
+    for (HighsInt i = adj.rowStart[row]; i < adj.rowStart[row + 1]; ++i)
+      complMarkRowPair(adj.rowEntry[i]);
+  }
+}
+
+void HighsDomain::complMarkRowPairsForRow(HighsInt row) {
+  if (!complAdj_ || complAdj_->num_row_pairs == 0) return;
+  const ComplPairAdjacency& adj = *complAdj_;
+  if (row < 0 || row >= adj.num_row) return;
+  for (HighsInt i = adj.rowStart[row]; i < adj.rowStart[row + 1]; ++i)
+    complMarkRowPair(adj.rowEntry[i]);
 }
 
 bool HighsDomain::propagateComplementarity() {
@@ -3069,19 +3152,33 @@ bool HighsDomain::propagateComplementarity() {
     }
   }
 
-  // NOTE: this scans EVERY row pair on every call (no dirty set, unlike the
-  // column pairs above) -- 108k pairs per propagate() on
-  // neos-4722843-widden, 99.8 % of a propagation-only probe sweep there.
-  // Counted in the work meter; a row-pair dirty set is the real fix.
-  prop_work_ += (int64_t)row_pairs.size();
-  for (const auto& pair : row_pairs) {
-    if (!(prop_mask & 6)) break;
-    if (infeasible_) return changed;
+  // Row pairs (2026-09-15): dirty-set filtered like the column pairs.  A row
+  // pair's rules read the row's activity bounds, lam's bounds and the row's
+  // own bounds; doChangeBound marks the pairs of every row a changed column
+  // appears in plus the pairs where the column is lam, doChangeRowBound marks
+  // the row's pairs, so a clean pair's trigger cannot have become true.
+  // Visitation order matches the historic ascending loop (same cursor /
+  // heap scheme as above).  HBS_COMPL_ROWDIRTY=0 restores the full scan on
+  // every call; HBS_COMPL_ROWDIRTY_CHECK=1 re-runs the full scan after the
+  // filtered pass and reports any firing the filter missed.
+  if ((prop_mask & 6) && !row_pairs.empty()) {
+    static const bool rowdirty_on = [] {
+      const char* p = std::getenv("HBS_COMPL_ROWDIRTY");
+      return !p || std::atoi(p) != 0;
+    }();
+    static const bool rowdirty_check =
+        std::getenv("HBS_COMPL_ROWDIRTY_CHECK") != nullptr;
+    complEnsureAdjacency();
+    size_t row_fires = 0;
+    auto processRowPair = [&](HighsInt k) {
+      const auto& pair = row_pairs[k];
+
+    if (infeasible_) return;
     const HighsInt row = pair.first;
     const HighsInt lam = pair.second;
     if (row < 0 || row >= (HighsInt)row_upper_.size() || lam < 0 ||
         lam >= numCol)
-      continue;
+      return;
     // The pair's stored side and reference bound replace the historic
     // bound-structure reading (<= -> upper, >= -> lower, ranged skipped):
     // residual = at_upper ? bound_val - activity : activity - bound_val.
@@ -3092,7 +3189,7 @@ bool HighsDomain::propagateComplementarity() {
     // coincide with while rows are one-sided.
     if (pair.at_upper ? row_lower_[row] >= bv - feastol
                       : row_upper_[row] <= bv + feastol)
-      continue;
+      return;
     const double s_sign = pair.at_upper ? 1.0 : -1.0;
 
     // Residual provably positive (the row can never bind under the current
@@ -3122,7 +3219,7 @@ bool HighsDomain::propagateComplementarity() {
     const auto& minAbsRowCoef = mipsolver->mipdata_->minAbsRowCoef;
     if (row < (HighsInt)minAbsRowCoef.size() && minAbsRowCoef[row] > 0.0 &&
         maxAbsRowCoef[row] > minAbsRowCoef[row] * max_dynamism)
-      continue;
+      return;
 
     const double margin = feastol * std::max(1.0, 10.0 * row_scale);
     const bool nonbinding = s_sign > 0
@@ -3132,8 +3229,9 @@ bool HighsDomain::propagateComplementarity() {
       if ((prop_mask & 2) && col_upper_[lam] > 0.0) {
         changeBound({0.0, lam, HighsBoundType::kUpper}, Reason::unspecified());
         changed = true;
+        ++row_fires;
       }
-      continue;
+      return;
     }
 
     // Dual provably positive: the row must bind; pin it active exactly like
@@ -3152,6 +3250,74 @@ bool HighsDomain::propagateComplementarity() {
               : HighsDomainChange{bv, row, HighsBoundType::kUpper, true};
       changeBound(rowChg, Reason::unspecified());
       changed = true;
+        ++row_fires;
+    }
+      };
+    const HighsInt numRowPairs = (HighsInt)row_pairs.size();
+    if (!rowdirty_on || complRowFullScan_) {
+      for (HighsInt p : complDirtyRowPairs_) complRowPairDirty_[p] = 0;
+      complDirtyRowPairs_.clear();
+      prop_work_ += numRowPairs;
+      for (HighsInt k = 0; k < numRowPairs; ++k) {
+        if (infeasible_) return changed;  // keep complRowFullScan_
+        complRowPairDirty_[k] = 0;
+        processRowPair(k);
+      }
+      complRowFullScan_ = false;
+    } else if (complDirtyRowPairs_.size() >= (size_t)numRowPairs / 8) {
+      prop_work_ += numRowPairs;
+      for (HighsInt k = 0; k < numRowPairs; ++k) {
+        if (!complRowPairDirty_[k]) continue;
+        if (infeasible_) return changed;
+        complRowPairDirty_[k] = 0;
+        processRowPair(k);
+      }
+      complDirtyRowPairs_.erase(
+          std::remove_if(complDirtyRowPairs_.begin(), complDirtyRowPairs_.end(),
+                         [&](HighsInt p) { return !complRowPairDirty_[p]; }),
+          complDirtyRowPairs_.end());
+    } else {
+      std::vector<HighsInt>& work = complRowInpassHeap_;
+      assert(work.empty());
+      work.swap(complDirtyRowPairs_);
+      prop_work_ += (int64_t)work.size();
+      std::make_heap(work.begin(), work.end(), std::greater<HighsInt>());
+      while (!work.empty()) {
+        if (infeasible_) {
+          complDirtyRowPairs_.insert(complDirtyRowPairs_.end(), work.begin(),
+                                     work.end());
+          work.clear();
+          complRowCursor_ = -1;
+          return changed;
+        }
+        std::pop_heap(work.begin(), work.end(), std::greater<HighsInt>());
+        const HighsInt k = work.back();
+        work.pop_back();
+        if (!complRowPairDirty_[k]) continue;
+        complRowPairDirty_[k] = 0;
+        complRowCursor_ = k;
+        processRowPair(k);
+        complRowCursor_ = -1;
+      }
+    }
+    if (rowdirty_check && rowdirty_on && !infeasible_) {
+      // Verification: the filter claims every pair with a true trigger was
+      // visited.  Re-run the unfiltered scan; any firing now is a miss.
+      const size_t fires_before = row_fires;
+      for (HighsInt k = 0; k < numRowPairs && !infeasible_; ++k)
+        processRowPair(k);
+      static std::atomic<size_t> missed{0}, checks{0};
+      checks.fetch_add(1, std::memory_order_relaxed);
+      if (row_fires > fires_before) {
+        const size_t m = missed.fetch_add(row_fires - fires_before,
+                                          std::memory_order_relaxed) +
+                         (row_fires - fires_before);
+        fprintf(stderr,
+                "[rowdirty-check] MISSED %zu row-pair firing(s) (total %zu "
+                "over %zu checks)\n",
+                row_fires - fires_before, m,
+                checks.load(std::memory_order_relaxed));
+      }
     }
   }
 
