@@ -420,7 +420,7 @@ namespace highs::bilevel
               cands.push_back(std::move(rc));
             }
         }
-        inject_best(cands, data_in);
+        inject_best(cands, data_in, data_out->mip_primal_bound);
         for (const HeurCandidate& c : cands)
           if (c.cert == HeurCandidate::Cert::kAccepted)
             {
@@ -441,6 +441,9 @@ namespace highs::bilevel
       {
         stratcut_diag("root", data_out);
         r_.heur_results_.clear();
+        // The incumbent as this pass STARTS -- what a winning candidate is
+        // measured against (see inject_best).
+        const Real entry_primal_bound = data_out->mip_primal_bound;
         // Each peer COMPUTES in isolation (own models / own thread, no
         // data_in access): greedy and rounding overlap the PADM
         // portfolio on side threads, the manager then collects all
@@ -830,10 +833,54 @@ namespace highs::bilevel
 
           stopped_at_bound = stopped_at_bound || heur_proves_optimal();
 
-          // A parallel rounding lane was launched before any candidate
-          // existed, so it is already paid for and is joined either way;
-          // only the SEQUENTIAL launch is skippable.
-          if (r_.rounding_enabled_ && (parallel || !stopped_at_bound))
+          // Rounding is the last stretch of the chain, and it is the only
+          // part of it outside the budget: both call sites sit AFTER the
+          // final chain_budget_check() and test only rounding_enabled_ and
+          // stopped_at_bound, so they run even where the chain has already
+          // stopped -- measured on neos-5104907-jarama_0_100, where the
+          // chain skipped padm-root to save 2.93 s and round-root + the
+          // polish below then spent 8.24 + 0.93 = 9.17 s anyway.  Their
+          // wall does not accrue to heur_spent_ either, so the chain's own
+          // "budget spent" line under-reports by exactly that.
+          //
+          // HBS_HEUR_ROUND_BUDGETED PUTS BOTH UNDER THE CHECK, AND SHIPS
+          // OFF.  It is a diagnostic arm, not the intended design, because
+          // the two call sites do DIFFERENT JOBS and the single "rounding"
+          // label hides it:
+          //
+          //   round-root    runs on data_out->mip_solution, a relaxation
+          //                 point.  A pure PRODUCER.
+          //   round-polish  loops over every found candidate and re-solves
+          //                 the leader objective over the region that
+          //                 candidate's own complementarity pattern
+          //                 defines.  The candidate is feasible for that
+          //                 region, so the polish can only match or beat
+          //                 it: a genuine IMPROVER, and unconditional is
+          //                 exactly what an improver should be.
+          //
+          // A blanket stop suppresses the improver along with the producer,
+          // which is the wrong half.  So this knob exists to MEASURE the
+          // tax (with HBS_HEUR_INJECT_DEBUG, which splits the two by who
+          // actually won an injection and whether the win CREATED a first
+          // point or IMPROVED an existing one) and the default stays at the
+          // shipped behaviour until that split says what the real rule is.
+          //
+          // Note what the knob can and cannot reach: a parallel rounding
+          // lane was launched before any candidate existed, so it is
+          // already paid for and is joined either way.  Only the SEQUENTIAL
+          // round-root launch is skippable.
+          const bool round_budgeted =
+            ::highs::bilevel::util::hbs_env_on("HBS_HEUR_ROUND_BUDGETED",
+                                               false);
+          // Knob off => not even the CHECK runs.  chain_budget_check()
+          // latches chain_stop, which the chain's closing log line reports,
+          // so calling it unconditionally would change the output of a
+          // default solve for a decision that default solve never makes.
+          if (round_budgeted)
+            chain_budget_check();
+          const bool round_stop = round_budgeted && chain_stop;
+          if (r_.rounding_enabled_
+              && (parallel || (!stopped_at_bound && !round_stop)))
             {
               HeurCandidate rc;
               if (parallel)
@@ -853,6 +900,15 @@ namespace highs::bilevel
               r_.heur_results_.push_back(
                 {"round-root", rc.found, rc.found ? rc.obj : Real(0),
                  rc.secs});
+              // ...and under the knob it also ACCRUES, which it never did.
+              // Being outside the budget was two things: never skipped, and
+              // INVISIBLE -- the polish check below could not see the
+              // 8.24 s that had just gone, and heur_spent_ carries into the
+              // per-separation-round lane, which sizes itself from
+              // heur_pool_left().  Tied to the same knob so that the
+              // shipped default is inert here too, not merely un-skipped.
+              if (round_budgeted)
+                r_.heur_spent_ += rc.secs;
               cands.push_back(std::move(rc));
 
             }
@@ -916,12 +972,23 @@ namespace highs::bilevel
           // only improve -- the polish frees x where the source
           // heuristic had it pinned.
           // Nothing to free once a candidate already sits on the root
-          // bound.
+          // bound.  The budget stop is the diagnostic arm only (see the
+          // knob above): this is the IMPROVER of the pair, it can only
+          // match or beat the candidate it polishes, and suppressing it is
+          // the half of a blanket rounding stop that is hardest to justify.
           stopped_at_bound = stopped_at_bound || heur_proves_optimal();
-          if (r_.rounding_enabled_ && !stopped_at_bound)
-            cands.push_back(polish_candidate(cands, data_out));
+          if (round_budgeted)
+            chain_budget_check();
+          if (r_.rounding_enabled_ && !stopped_at_bound
+              && !(round_budgeted && chain_stop))
+            {
+              HeurCandidate pc = polish_candidate(cands, data_out);
+              if (round_budgeted)
+                r_.heur_spent_ += pc.secs;
+              cands.push_back(std::move(pc));
+            }
         }
-        inject_best(cands, data_in);
+        inject_best(cands, data_in, entry_primal_bound);
         print_heuristics_table();
         if (stopped_at_bound)
           std::cout << "  (root bound " << r_.root_dual_bound_
@@ -1286,8 +1353,20 @@ namespace highs::bilevel
       // point that was actually taken.
       void
       inject_best(std::vector<HeurCandidate>& cands,
-                  HighsCallbackInput* data_in)
+                  HighsCallbackInput* data_in,
+                  Real entry_bound = Real(1e300))
       {
+        // HBS_HEUR_INJECT_DEBUG: who won the injection, and whether the win
+        // CREATED the first feasible point or IMPROVED one that already
+        // existed.  The distinction is not cosmetic -- both complementarity
+        // probes are hard-gated on an incumbent existing, and `upper_limit`
+        // only ever drops in addIncumbent, so a better incumbent is a
+        // tighter cutoff and refutes strictly more pairs.  Any rule that
+        // skips a producer therefore has to know which of the two it is
+        // skipping.  stderr: CoutSilencer swallows cout on this path.
+        const bool inj_dbg =
+          ::highs::bilevel::util::hbs_env_on("HBS_HEUR_INJECT_DEBUG", false);
+        const bool had_point = std::fabs(entry_bound) < Real(1e30);
         std::sort(cands.begin(), cands.end(),
                   [](const HeurCandidate& a, const HeurCandidate& b)
                   { return a.obj < b.obj; });
@@ -1299,6 +1378,13 @@ namespace highs::bilevel
               continue;
             if (try_candidate(c, data_in))
               {
+                if (inj_dbg && had_point)
+                  std::cerr << "[heur-inject] " << c.tag << " obj " << c.obj
+                            << " IMPROVED entry-bound " << entry_bound
+                            << " delta " << (entry_bound - c.obj) << "\n";
+                else if (inj_dbg)
+                  std::cerr << "[heur-inject] " << c.tag << " obj " << c.obj
+                            << " CREATED (entry-bound inf)\n";
                 // "[round-root]" -> "round-root" (table row name)
                 r_.injected_heur_ = c.tag;
                 if (r_.injected_heur_.size() >= 2 &&
