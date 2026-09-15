@@ -3255,7 +3255,7 @@ namespace highs::bilevel
       //     heuristic spend is over the budget, the chain stops.  With NO
       //     point we keep going: a point is worth more than the budget.
       //
-      // SIZING (HBS_HEUR_POOL_FRAC, default 0.02 -> 6 s at -t 300), and the
+      // SIZING (HBS_HEUR_POOL_FRAC, default 0.05 -> 15 s at -t 300), and the
       // value was MEASURED, not assumed.  The old formula's two tails pull
       // in opposite directions and only one of them is visible from the
       // instances that motivated this:
@@ -3276,11 +3276,30 @@ namespace highs::bilevel
       //     eilA101-2_0_100        k=0.10  32.7   k=0.05 (n/a)  k=0.02  6.8  [6.9]
       //     supportcase6_0_100     k=0.10  43.3                              [4.1]
       // i.e. the larger pools bought 25-40 s of PADM and bound-move sweep
-      // per instance and changed NO objective, while 0.02 lands at parity
-      // with the branch tip.  It is also ~3x the effective shipped budget,
-      // which is the headroom the completions that used to be truncated
-      // need.  The two pathologies are far above any of these values, so
-      // they trip the between-engine check at every k.
+      // per instance and changed NO objective.  The two pathologies are far
+      // above any of these values, so they trip the between-engine check at
+      // every k.
+      //
+      // 0.05 (2026-09-15, user decision).  Two things to be honest about.
+      //
+      // First, the sweep above was taken with ROUNDING OUTSIDE the budget:
+      // round-root and the polish ran whatever the pool said, so a pool
+      // sized against the engines it did bound was sized against an
+      // incomplete chain.  The rounding tax is real and measured -- 9.17 s
+      // on neos-5104907-jarama_0_100 -- and raising the fraction is what
+      // leaves room for it once a rule brings it in.
+      //
+      // Second, and this is the part a later reader would otherwise get
+      // wrong: rounding is NOT in the budget at the shipped default.
+      // HBS_HEUR_ROUND_BUDGETED ships OFF, because round-root (producer)
+      // and round-polish (improver) want opposite treatment and a blanket
+      // stop suppresses the improver.  So this raise does not yet buy the
+      // slack it was asked for; it makes the room ahead of the rule, and
+      // what it costs meanwhile is bounded by the sweep above -- the two
+      // capped engines expand into a bigger pool and change no objective.
+      //
+      // 15 s at -t 300, with the cheap end of the set still bounded below
+      // by the same 2 s floor.
       // HBS_HEUR_POOL_FRAC=0 restores the old root-work formula.
       Real heur_pool_ = Real(0);      // total pool, det pseudo-seconds
       Real heur_spent_ = Real(0);     // drawn down by each heuristic in turn
@@ -3293,7 +3312,7 @@ namespace highs::bilevel
       // pool with the root-work formula, which is what let it reach 117 s).
       Real heur_pool_size(const HighsCallbackOutput* d) const
       {
-        Real frac = Real(0.02);
+        Real frac = Real(0.05);
         if (const char* f = std::getenv("HBS_HEUR_POOL_FRAC"))
           frac = Real(std::atof(f));
         if (frac > Real(0))
