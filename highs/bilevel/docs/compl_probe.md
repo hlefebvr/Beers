@@ -102,7 +102,7 @@ at all (`z = -inf`), immediately before the prune fired. Total run
 Note this is NOT the futility gate misfiring. The pass is front-loaded (first
 decision at eval 2, 0.91 effort-seconds), so the futility gate correctly judges
 it productive; it is productive by its own metric and useless by the one that
-matters. Nor is a yield-based abort the answer: `HBS_PROBE_ITERCAP`, which cuts
+matters. Nor is a yield-based abort the answer: `HBS_PROBE_CAPOUT`, which cuts
 the dual side after k consecutive information-free solves, discriminates
 perfectly (65/66 dual solves here vs 4/595 on `interKP-500-100-4-3`) and still
 costs 169.6 s -> 300 s, because those dead dual solves are the pass's only
@@ -776,7 +776,11 @@ Three knobs on top of the mode-12 candidate, all default off:
   stash), column and row pairs.  nursesched alone: 1022 fixings with 3 LP
   refutations.
 * `HBS_PROBE_SIBWIT=1` -- side A's optimum witnesses side B of the same
-  pair; B's LP is skipped.
+  pair; B's LP is skipped.  **REMOVED 2026-09-16**: the `sib` column below
+  is 0 on every row of this table -- the witness never hit once, here or on
+  the 91-instance probe-heavy population.  Its condition (A's optimum
+  already satisfies B's force *and* B's propagated bounds) is subsumed by
+  the base-optimum witness that runs immediately after it.
 
 Base = default, cand = mode 12 + tail abort, +1+2 = cand + sweep + redcost,
 +3 adds the sibling witness.  23 instances, same binary, `-t 120 -j 1`:
@@ -952,7 +956,7 @@ in fixings, nodes and LP iterations (co-100's deadline-truncated pass
 4976 -> 4986 fixings).  The residual on neos-950242 (+1.5 s over the
 default, 3 %) is the ascending phase's stall run itself.
 
-### Options 4 and 5 (2026-09-15): both neutral, kept as opt-in knobs
+### Options 4 and 5 (2026-09-15): measured NEUTRAL on 91 instances, then REMOVED
 
 `HBS_PROBE_ITERCAP_MULT=2` (cap open solves at 2x the longest refuting
 solve once 10 refutations were seen, floor 100) and `HBS_PROBE_SKIPSIB=1`
@@ -970,5 +974,27 @@ already short, and where it binds (interKP, 67 solves) it trades three
 late refutations for 20 % of that pass's pivots and no wall change.  The
 sibling solves it would skip are the cheap "new base" solves, so skipping
 them saves ~1 % of pivots while removing the optimum that option 1's
-reduced-cost fixing and the witness read.  Neither enters the recommended
-configuration.
+reduced-cost fixing and the witness read.
+
+**Confirmed and closed on the 91-instance probe-heavy population**
+(`probeheavy-opt45`, both options on together, barrier-paired, `-t 300`):
+geomean probe 0.983, total 1.009, LP-iterations 1.002; 46 = 46 optimal,
+**0 status differences, 0 objective disagreements**; faster > 5 % on 1
+instance, slower > 5 % on 4, net +2.8 s.
+
+The wider set overturned one claim of the 23-instance table. "Trajectories
+identical except interKP" was a sample-size artifact: **the trajectory
+changes on 48 of 91 instances.** That is the expected consequence of
+`SKIPSIB` — side B's exact optimum is exactly what option 1's reduced-cost
+fixing consumes, so the fixing set shifts and the tree follows. The spread
+is two-sided and wide (air04-0.1 21.75 -> 16.16 s at 922 -> 425 nodes;
+interKP-400-100-8-3 10.21 -> 17.32 s at 12931 -> 15415 nodes), and it
+averages to zero.
+
+A lever with a zero mean, a +-30-70 % per-instance spread and no gating
+signal cannot become a default, so **both options were removed** along with
+`HBS_PROBE_SIBWIT`, whose hit counter read 0 on every instance of the
+23-instance table -- it never fired once. Removal verified behaviourally:
+objective, dual bound, node count and LP iterations identical on
+xuLarge600-10, eil33-2_0_100, mushroom-best_50_50, interKP-400-100-8-3, and
+byte-identical logs on bmilplib_410_8.

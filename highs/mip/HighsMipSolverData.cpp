@@ -64,6 +64,9 @@ double complLeverageFrac() {
 // per-knob semantics are documented at the use sites.
 // depth-2 diagnostic re-reads per call (its zero-cost-when-unset gate), and
 // the non-probe HIGHS_COMPL_PROBE_* family.
+// Backstop on the propagation sweep's eval count.  Not a knob: the work and
+// stall budgets always fire first, so this has never bound in practice.
+constexpr int kPropsweepEvals = 50000;
 struct ProbeEnvConfig {
   bool trace;          // HBS_PROBE_TRACE: probe tracing/time-split diagnostics
   bool perturb;        // HBS_PROBE_PERTURB: probe-LP cost perturbation (dflt on)
@@ -108,9 +111,10 @@ struct ProbeEnvConfig {
   int iter_limit;
   // 2026-09-14 second wave (all default OFF):
   // HBS_PROBE_PROPSWEEP=1: propagation-only sweep over ALL pairs before any
-  // LP work (classic probing), capped at HBS_PROBE_PROPSWEEP_EVALS evals.
+  // LP work (classic probing).  The eval count is bounded by kPropsweepEvals
+  // below, but that backstop has never bound in practice: the work and stall
+  // budgets always fire first (measured 2026-09-16, arms `sweeplo`/`sweephi`).
   bool propsweep;
-  int propsweep_evals;
   // HBS_PROBE_PROPSWEEP_STALL (default 400; was 1000): consecutive sweep
   // evals without a decision that end the sweep.  nw04-0.1 /
   // neos-4722843-widden spent 116 s / 112 s propagating 32k / 266k evals
@@ -127,27 +131,6 @@ struct ProbeEnvConfig {
   // HBS_PROBE_REDCOST=1: reduced-cost fixing from the duals of every new
   // base optimum (the decided side's own solve), not only the root's.
   bool redcost;
-  // HBS_PROBE_SIBWIT=1: side A's optimal solution witnesses side B of the
-  // same pair when it already satisfies B's force (and B's propagated
-  // bounds); B's LP is then skipped.
-  bool sibwit;
-  // Option 4 (2026-09-15): adaptive per-solve iteration cap for OPEN solves.
-  // Refuting solves exit at the first cutoff crossing (median 2-42 pivots,
-  // p99 89-356 measured); open solves run to optimality (p90 92-313, p99 up
-  // to the 1000 cap) and yield only a z value.  Once itercap_minref refuting
-  // solves have been seen, every solve is capped at max(itercap_floor,
-  // itercap_mult x longest refuting solve so far).  A capped solve returns
-  // no bound (z = -inf): sound for decisions, forgoes late refutations and
-  // weakens improving_lb / leverage for the capped pairs (the pre-sniff copy
-  // is never capped).  0 = off.
-  double itercap_mult;
-  int itercap_minref;
-  int itercap_floor;
-  // Option 5 (2026-09-15): HBS_PROBE_SKIPSIB=1 -- when side A is refuted,
-  // evaluate side B propagation-only instead of solving its LP.  Closure by
-  // propagation is still detected; lost are B's exact optimum (the reduced-
-  // cost fixing of option 1 and the witness read it) and its z.
-  bool skipsib;
 };
 const ProbeEnvConfig& probeEnv() {
   static const ProbeEnvConfig cfg = [] {
@@ -186,15 +169,9 @@ const ProbeEnvConfig& probeEnv() {
     c.iter_limit = intKnob("HBS_PROBE_ITERLIMIT", 1000);
     if (c.iter_limit <= 0) c.iter_limit = 1000;
     c.propsweep = intKnob("HBS_PROBE_PROPSWEEP", 0) != 0;
-    c.propsweep_evals = intKnob("HBS_PROBE_PROPSWEEP_EVALS", 50000);
     c.propsweep_stall = intKnob("HBS_PROBE_PROPSWEEP_STALL", 400);
     c.propsweep_work = dblKnob("HBS_PROBE_PROPSWEEP_WORK", 5e8);
     c.redcost = intKnob("HBS_PROBE_REDCOST", 0) != 0;
-    c.sibwit = intKnob("HBS_PROBE_SIBWIT", 0) != 0;
-    c.itercap_mult = dblKnob("HBS_PROBE_ITERCAP_MULT", 0.0);
-    c.itercap_minref = intKnob("HBS_PROBE_ITERCAP_MINREF", 10);
-    c.itercap_floor = intKnob("HBS_PROBE_ITERCAP_FLOOR", 100);
-    c.skipsib = intKnob("HBS_PROBE_SKIPSIB", 0) != 0;
     return c;
   }();
   return cfg;
@@ -1703,23 +1680,9 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   bool last_ran_lp = false;              // the last evalSide actually solved the LP
   bool force_eval_prop = false;          // pre-sniff / prop sweep: propagate every eval
   bool in_presniff = false;              // mode 11/12 sniff in progress
-  // Option 4 state: longest refuting solve so far and the cap currently set.
-  const double itercap_mult = probeEnv().itercap_mult;
-  const bool itercap_on = itercap_mult > 0.0 && use_lp;
-  int64_t itercap_max_ref = 0;
-  size_t itercap_nref = 0, itercap_capped = 0;
-  HighsInt itercap_current = probeEnv().iter_limit;  // what the LP has now
-  const bool skipsib_on = probeEnv().skipsib;
-  size_t skipsib_skips = 0;
   const bool propsweep_on = probeEnv().propsweep;
   const bool redcost_on = probeEnv().redcost && use_lp;
-  const bool sibwit_on = probeEnv().sibwit && use_lp;
-  // Sibling witness (option 3): side A's optimal solution, valid for side B
-  // of the SAME pair only (reset after B).  Vectors live in the stash below.
-  bool sib_valid = false;
-  size_t sib_hits = 0, redcost_fixes = 0, sweep_decisions = 0, sweep_evals = 0;
-  const std::vector<double>* sib_col = nullptr;
-  const std::vector<double>* sib_row = nullptr;
+  size_t redcost_fixes = 0, sweep_decisions = 0, sweep_evals = 0;
   int64_t last_lp_iters = 0;             // simplex iterations of that solve (0 if none)
   bool last_lp_genuine = false;          // see lpGenuineOptimal
   size_t wit_prop_rejects = 0, wit_harvest_rejects = 0;
@@ -1910,27 +1873,6 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       z = kHighsInf;
     } else if (use_lp && lp_ok && lp_off && dbg_scanned < capout_resume_at) {
       z = -kHighsInf;  // LP paused after consecutive cap-outs
-    } else if (use_lp && lp_ok && sib_valid && sib_col && sib_row &&
-               [&]() {
-                 const auto& stk = dom.getDomainChangeStack();
-                 for (size_t k = stack0; k < stk.size(); ++k) {
-                   const HighsDomainChange& c = stk[k];
-                   const std::vector<double>& vec = c.isRow ? *sib_row : *sib_col;
-                   if (c.column < 0 || c.column >= (HighsInt)vec.size()) return false;
-                   const double v = vec[c.column];
-                   const double tol = feastol * std::max(1.0, std::fabs(v));
-                   if (!(c.boundtype == HighsBoundType::kUpper ? v <= c.boundval + tol
-                                                               : v >= c.boundval - tol))
-                     return false;
-                 }
-                 return true;
-               }()) {
-      // Sibling witness hit: A's optimum satisfies B's force and its
-      // propagated bounds, so B's forced LP has a feasible point below the
-      // cutoff -> not refutable.  z is the last provable base bound (a valid
-      // lower bound; B's exact optimum is not known).
-      ++sib_hits;
-      z = base_lb;
     } else if (use_lp && lp_ok && witnessFeasibleForEval(stack0)) {
       // Base-optimum witness hit (see the block above): the side cannot be
       // refuted; z is the base objective when the witness is known to be the
@@ -1961,38 +1903,9 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
           (force.boundtype == HighsBoundType::kUpper
                ? dbg_base_col[force.column] <= force.boundval + feastol
                : dbg_base_col[force.column] >= force.boundval - feastol);
-      if (itercap_on && !in_presniff) {
-        HighsInt want = probeEnv().iter_limit;
-        if (itercap_nref >= (size_t)std::max(1, probeEnv().itercap_minref)) {
-          want = (HighsInt)std::min<double>(
-              (double)probeEnv().iter_limit,
-              std::max<double>((double)probeEnv().itercap_floor,
-                               itercap_mult * (double)itercap_max_ref));
-        }
-        if (want != itercap_current) {
-          lp->setIterationLimit(want);
-          itercap_current = want;
-        }
-      } else if (itercap_on && itercap_current != probeEnv().iter_limit) {
-        lp->setIterationLimit(probeEnv().iter_limit);  // sniff: uncapped
-        itercap_current = probeEnv().iter_limit;
-      }
       const int64_t it_before = lp->getNumLpIterations();
       HighsLpRelaxation::Status st = lp->resolveLp(&dom);
       last_lp_iters = lp->getNumLpIterations() - it_before;
-      if (itercap_on) {
-        const bool refuted_by_lp =
-            st == HighsLpRelaxation::Status::kInfeasible ||
-            (lp->unscaledDualFeasible(st) && lp->getObjective() >= cutoff);
-        if (refuted_by_lp) {
-          ++itercap_nref;
-          itercap_max_ref = std::max(itercap_max_ref, last_lp_iters);
-        } else if (st == HighsLpRelaxation::Status::kError &&
-                   itercap_current < probeEnv().iter_limit &&
-                   last_lp_iters >= itercap_current) {
-          ++itercap_capped;
-        }
-      }
       last_lp_status = st;
       last_lp_genuine = lpGenuineOptimal(st);
       lp_dirty = true;  // the force is in the LP until the next flush
@@ -2299,13 +2212,12 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   bool stashA_genuine = false;
   bool ranA = false, ranB = false, exactA = false, exactB = false;
   int64_t itersA = 0, itersB = 0;
-  const bool stash_on = basewit_on || redcost_on || sibwit_on;
+  const bool stash_on = basewit_on || redcost_on;
   auto afterSideA = [&](double zA, bool doB) {
     ranA = last_ran_lp;
     itersA = last_lp_iters;
     exactA = !last_eval_extra_changes;
     stashA_genuine = false;
-    sib_valid = false;
     if (!stash_on || !ranA || !(zA < cutoff) || !doB) return;
     stashA_genuine = last_lp_genuine;
     if (!stashA_genuine) return;
@@ -2318,18 +2230,11 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       stashA_cstat = lp->getLpSolver().getBasis().col_status;
       stashA_rstat = lp->getLpSolver().getBasis().row_status;
     }
-    // The sniff evaluates the top pairs fully (leverage needs both z's).
-    if (sibwit_on && !in_presniff) {
-      sib_valid = true;
-      sib_col = &stashA_col;
-      sib_row = &stashA_row;
-    }
   };
   auto afterSideB = [&]() {
     ranB = last_ran_lp;
     itersB = last_lp_iters;
     exactB = !last_eval_extra_changes;
-    sib_valid = false;
   };
   // --- Option 1: reduced-cost fixing from a genuine optimum of the current
   // base (duals + basis statuses + objective z*).  For an open pair, forcing
@@ -2677,7 +2582,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     if (scan_phase < 3 && futileAbort()) break;
     if (scan_phase < 3 && tailAbort()) break;
     if (scan_phase == 5) {
-      if (dbg_scanned - sweep_evals >= (size_t)std::max(0, probeEnv().propsweep_evals))
+      if (dbg_scanned - sweep_evals >= (size_t)kPropsweepEvals)
         break;
       if ((double)(dom.getPropWork() - sweep_work0) >=
           probeEnv().propsweep_work)
@@ -2743,9 +2648,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     if (cancel.load(std::memory_order_relaxed) || pastDeadline()) break;
     // Option 5: A refuted -> B is the decision; skip its LP (propagation
     // only, so a propagation closure is still caught).  Not in the sniff.
-    const bool doB_eff = doB && !(skipsib_on && !in_presniff && zA >= cutoff);
-    if (doB && !doB_eff) ++skipsib_skips;
-    const double zB = evalSide(s_pin, doB_eff);
+    const double zB = evalSide(s_pin, doB);
     afterSideB();
     if (scan_phase == 1) ++phase1_pairs;
     if (sniff_state == 0) {
@@ -2851,7 +2754,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     if (scan_phase == 5) {
       // The sweep's caps apply to the row loop too (widden: 107k row pairs,
       // 105 s of an otherwise 5e8-bounded sweep were spent here).
-      if (dbg_scanned - sweep_evals >= (size_t)std::max(0, probeEnv().propsweep_evals))
+      if (dbg_scanned - sweep_evals >= (size_t)kPropsweepEvals)
         break;
       if ((double)(dom.getPropWork() - sweep_work0) >= probeEnv().propsweep_work)
         break;
@@ -2887,9 +2790,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     const double zA = evalSide({0.0, lam, HighsBoundType::kUpper}, doA);
     afterSideA(zA, doB);
     if (cancel.load(std::memory_order_relaxed) || pastDeadline()) break;
-    const bool doB_eff = doB && !(skipsib_on && !in_presniff && zA >= cutoff);
-    if (doB && !doB_eff) ++skipsib_skips;
-    const double zB = evalSide(pin, doB_eff);
+    const double zB = evalSide(pin, doB);
     afterSideB();
     const bool rA = zA >= cutoff, rB = zB >= cutoff;
     // Same improving-bound harvest as the column loop: residual-0 OR
@@ -2933,7 +2834,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       // Option 2: classic probing -- propagate every side of every pair with
       // no LP at all, harvesting the free refutations and their cascades
       // before any LP work.  Exempt from the stall (no LP misses), the
-      // futility gate and the tail; capped at propsweep_evals evals.
+      // futility gate and the tail; capped at kPropsweepEvals evals.
       scan_phase = 5;
       force_eval_prop = true;
       sweep_evals = dbg_scanned;
@@ -3062,19 +2963,9 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
             "cutoff=%.6g\n",
             dbg_scanned, dbg_prop + dbg_lpref, dbg_prop, dbg_lpref, out.size(),
             stall_limit, dbg_minobj, dbg_maxobj, cutoff);
-  if (probeEnv().trace && (itercap_on || skipsib_on))
-    fprintf(stderr,
-            "[probe-opt45] itercap: refuting-solves=%zu longest=%lld cap-now=%d "
-            "capped=%zu | skipsib: skipped=%zu\n",
-            itercap_nref, (long long)itercap_max_ref, (int)itercap_current,
-            itercap_capped, skipsib_skips);
-  // Restore the configured cap for later passes / the background copy.
-  if (itercap_on && itercap_current != probeEnv().iter_limit)
-    lp->setIterationLimit(probeEnv().iter_limit);
-  if (probeEnv().trace && (propsweep_on || redcost_on || sibwit_on))
-    fprintf(stderr,
-            "[probe-opts] sweep-decisions=%zu redcost-fixes=%zu sibling-witness-hits=%zu\n",
-            sweep_decisions, redcost_fixes, sib_hits);
+  if (probeEnv().trace && (propsweep_on || redcost_on))
+    fprintf(stderr, "[probe-opts] sweep-decisions=%zu redcost-fixes=%zu\n",
+            sweep_decisions, redcost_fixes);
   if (probeEnv().trace && basewit_on)
     fprintf(stderr,
             "[probe-wit] base-witness hits=%zu (LP solves skipped) "

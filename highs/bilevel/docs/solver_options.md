@@ -451,6 +451,35 @@ that gate has never removed anything in practice.
 | `HBS_PROBE_TRACE` | default path | never set in any of the 157 recorded runs | print-only (10 consumers plus the `trace_time` accumulators) | set/unset (presence-test) | Stderr probe traces (`:67`) |
 | `HIGHS_COMPL_PROBE_PAR` | `-j >= 2` + `use_lp` + `pairs >= 64` + not `seed_pseudocost` | **never** — all 157 runs ran `-j 1` | **NEGATIVE (documented, `compl_probe.md:285`):** net-neutral-to-loss on the 4-core dev box — xu800-2 pass serial 13.0 s, k=2 14.4 s, k=4 17.5 s; dense-KKT probe LPs are memory-bandwidth-bound so workers starve each other. Decisions identical (274/274 merged). "Do not enable by default without re-measuring" | int workers, **default 0 (off)** | Fans the root probe scan across N workers (`:2239`, `:2244-2320`) |
 
+#### Probe efficiency family (added 2026-09-11 → 09-15, branch `probe-efficiency`)
+
+The five knobs of the **recommended configuration** are marked ★. They were
+measured together on the full curated set as `probe-eff-300` (2026-09-15, vs
+baseline `dualpin-300`): **352 = 352 solved, identical 298/54/82, 0 objective
+disagreements**, sgeo(1) 1.42 → 1.41, sgeo(10) 2.70 → 2.68 — i.e. flat in
+aggregate — but geomean **probe time 0.68** and total time 0.91 on the 45
+both-optimal instances that run a probe pass ≥ 0.5 s. They are **not** on by
+default: roughly half the curated set never runs a meaningful probe pass
+(of 323 instances measured: 91 solved at the root, 34 infeasible, 7 with no
+pairs after presolve), so the aggregate cannot move.
+
+| Variable | Gate | Exercised? | Verdict | Values | Meaning |
+|---|---|---|---|---|---|
+| `HBS_PROBE_ORDER` ★ | default path | `probe-eff-300`, `probeheavy-opt45`, `probe-knobsweep` (all `=12`) | **POSITIVE as part of the recommended config** (see the family note above). Orders 4-6 measured negative and are kept as knobs; `compl_probe.md` records "no single order dominates" | int scan mode, **default 0** (largest \|root value\|); 12 = ascending + pre-sniff + descending fallback | Pair scan order for the probe pass (`probePass`) |
+| `HBS_PROBE_ORDER_FALLBACK_FRAC` | `HBS_PROBE_ORDER` in 4-6, 12 | never set explicitly | parameter of the order modes; default never swept | float, **default 0.05** | Ascending phase falls back to descending below this decided-fraction |
+| `HBS_PROBE_TAIL_MIN` ★ | default path | `probe-eff-300` etc. (`=2`) | **POSITIVE as part of the recommended config** | effort-seconds, **default 0.0 (off)** | Abort a pass once effort since its last decision exceeds `max(_MIN, _FRAC × effort up to that decision)` |
+| `HBS_PROBE_TAIL_FRAC` ★ | `HBS_PROBE_TAIL_MIN > 0` | `probe-eff-300` etc. (`=1`) | parameter of the tail abort | float, **default 1.0** | See `_TAIL_MIN` |
+| `HBS_PROBE_PROPSWEEP` ★ | default path | `probe-eff-300` etc. (`=1`) | **POSITIVE as part of the recommended config**; the single largest contributor (nursesched 1022 fixings) and also the largest waste when unbudgeted (widden 111 s for 162 fixings) | `1` = on, **default 0 (off)** | Propagation-only sweep over ALL pairs before any LP work (classic probing) |
+| `HBS_PROBE_PROPSWEEP_EVALS` | `PROPSWEEP=1` | never set explicitly | cap never reached in practice; the work/stall budgets bind first | int, **default 50000** | Eval cap for the sweep |
+| `HBS_PROBE_PROPSWEEP_STALL` | `PROPSWEEP=1` | never set explicitly | tightened 1000 → 400 in `f1bc94dcf` on the evidence that nw04 still paid 6 s for zero decisions at 1000 | int, **default 400** | Consecutive sweep evals without a decision that end the sweep |
+| `HBS_PROBE_PROPSWEEP_WORK` | `PROPSWEEP=1` | `probe-knobsweep` (arms `1e8` / `2e9`) | default is a **calibration estimate, not a measured optimum** (~2-7 s at the 70-240 M units/s measured on this box). A wall-clock version was tried first and withdrawn — it made the sweep's decision set load-dependent | float, propagated rows, **default 5e8** | Deterministic work budget for the sweep (`HighsDomain::getPropWork`) |
+| `HBS_PROBE_REDCOST` ★ | default path | `probe-eff-300` etc. (`=1`) | **POSITIVE as part of the recommended config** | `1` = on, **default 0 (off)** | Reduced-cost fixing from the duals of every new base optimum, not only the root's |
+| `HBS_PROBE_ITERLIMIT` | default path | `probe-knobsweep` (arm `=300`) | under measurement. Mechanism documented in `compl_probe.md`: refuting solves exit at 2-42 pivots median, open solves reach p99 = the full cap, so the cap only ever truncates open solves | int, **default 1000** (`<= 0` → default) | Per-solve simplex iteration cap of EVERY probe LP (serial, parallel workers, background copy) |
+| `HBS_PROBE_CAPOUT` | default path | `probe-knobsweep` (arm `=3`) | partially measured: fires at eval 15 on nw04 but `compl_probe.md:454` records that `_SECS` "does not separate nw04 from co-100". A 2026-09-15 smoke found it **inert on nw04 under the recommended config** | int k, **default 0 (off)** | After k consecutive forced solves that hit the iteration cap, pause the LP (propagation-only) for 8 evals; doubling backoff |
+| `HBS_PROBE_CAPOUT_SECS` | `CAPOUT > 0` | never set explicitly | see `CAPOUT` | effort-seconds, **default 2.0** | The consecutive cap-outs must also have burnt this much effort before the pause arms |
+| `HBS_PROBE_BASEWIT` | default path | never set in any recorded run | documented tension, never resolved: restores eil33 (probe 1.53 → 0.86 s) but gives back most of the xu iteration win (xuLarge1000-1 7510 → 31599). `compl_probe.md` names a two-phase scan as the way to get both; it was never built | `1` = on, **default 0 (off)** | Skip the forced LP of a side the current base optimum already satisfies (lossless: z == base objective exactly) |
+| `HBS_PROBE_WITMISS` | meaningful only with `BASEWIT=1` | never set in any recorded run | parameter of `BASEWIT`; `0` is what restores eil33 | `0` = a witness-skipped side is not a stall MISS, **default 1** | Whether a witness-skipped side feeds the per-side yield-stall counters |
+
 ### Node complementarity-cut tuning (`-C node`/`both` only)
 
 **This is the block the owner is asking about.**  Node separation was the
