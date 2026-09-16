@@ -318,6 +318,7 @@
           <div class="lane c"><span class="order">b</span><b>C1.b</b> follower-only FBBT<span class="fix">↻ fixpoint</span><span class="sub">interval propagation to a fixpoint (≤ 10 rounds + work limit); dead rows (λ:=0), forced rows (→ =, dual free), bound releases (µ:=0)</span></div>
           <div class="lane c"><span class="order">c</span><b>C1.c</b> elastic chain<span class="fix">↻ fixpoint</span><span class="sub">fixpoint FBBT on the stationarity system: λ pinned positive → row binds</span></div>
           <div class="lane c"><span class="order">d</span><b>C1.d</b> dominated bounds<span class="sub">last — reads C1.b/C1.c's dead-row marks; singleton-row-implied bound needs no pair, certified by a dual shift</span></div>
+          <div class="lane c"><span class="order">e</span><b>C1.e</b> empty-D duals<span class="sub">a follower row with no follower variables (D_p = 0) constrains only the leader — its λ is provably removable; pinned to 0 with the dual-side commit, the row stays enforced</span></div>
           <div class="lane ext ext-item"><span class="ext-mark">◇</span><b>Outer C1 loop</b><span class="sub">re-run C1.a after C1.b's dead rows unblock columns; needs touches_eq to exempt forced flips</span></div>
         </div>
       </div>
@@ -345,7 +346,7 @@
 
     <div class="step c">
       <div class="step-head"><h3>Cut &amp; heuristic setup</h3><span class="chip c">CUSTOM</span><span class="file">core/solver.hpp phases 2–3</span></div>
-      <p>Default (<code>-R</code>, on by default): <b>LP-free</b>. SD corners from <b>box arithmetic</b> (<code>HBS_R_BOXBOUNDS</code>, default on), λ ubs from the committed/closed-form bounds, coverage gate, then install the <b>SD root-aggregation template</b> — the one EF LP at the MIP root is the only SD LP anywhere. Plus capacity-bound data and <b>strategy-value root cuts</b> (Kelley) on the gated-network fingerprint; install the <b>heuristic hook</b> (<code>HighsMipHeuristicHook</code> — the MIP core drives the bilevel heuristics at its native timings). Then hand the model to <code>Highs::run()</code>.</p>
+      <p>Unconditional (the <code>-R</code> CLI flag is deleted; the block always builds): <b>LP-free</b>. SD corners from <b>box arithmetic</b> (<code>HBS_R_BOXBOUNDS</code>, default on), λ ubs from the committed/closed-form bounds, coverage gate, then install the <b>SD root-aggregation template</b> — the one EF LP at the MIP root is the only SD LP anywhere. Plus capacity-bound data and <b>strategy-value root cuts</b> (Kelley) on the gated-network fingerprint; install the <b>heuristic hook</b> (<code>HighsMipHeuristicHook</code> — the MIP core drives the bilevel heuristics at its native timings). Then hand the model to <code>Highs::run()</code>.</p>
       <p>The <b>separation models</b> (two block LPs for directional OBBT bound LPs) survive only on opt-in arms: <code>HBS_R_BOXBOUNDS=0</code> (the OBBT sweep) and mode-2 root-Kelley. The in-tree SD separator (<code>HighsSdProjectedCuts</code>) and its refiner hooks are <b>deleted</b> — SD content lives entirely in the −R root aggregation.</p>
       <div class="lanes ext-item">
         <div class="lane ext ext-item"><span class="ext-mark">◇</span><b>Delete the front-end producer stack</b><span class="sub">the MIP-side consumer is gone, the producers remain: setup_separation_model, the two block models, SdExprBoundRefiner, presolve_sep_model, mode-2 Kelley — and the −X lazy arm now installs a template nothing separates from (dead-ended)</span></div>
@@ -370,6 +371,7 @@
       <div class="step-head"><h3>Generic presolve rounds, pair-safe</h3><span class="chip vx">EXTENDED</span><span class="file">HPresolve.cpp</span></div>
       <p>Stock reductions guarded at 32 sites (<code>colComplMember</code>, frozen <code>bound_val</code>); dual reductions disabled under pairs. Custom routines interleaved:</p>
       <div class="lanes">
+        <div class="lane c"><b>complInfeasiblePrescan</b> (C6)<span class="sub">up-front infeasibility proof, before the first (most expensive) presolve pass: tests the two-sided conjunction the pair-tighten rules each see half of, on fresh one-hop implied bounds</span></div>
         <div class="lane c"><b>complementarityBoundTighten</b><span class="sub">bound strictly inside a pair's frozen value → λ := 0</span></div>
         <div class="lane c"><b>complScratchFbbt</b> (C2)<span class="sub">scratch-box FBBT feeding the tightener</span></div>
         <div class="lane c"><b>complRedundancyRelease</b><span class="sub">vacuous-dual λ := 0, certified row-by-row</span></div>
@@ -417,7 +419,7 @@
 
     <div class="step v">
       <div class="step-head"><h3>Root LP</h3><span class="chip v">VANILLA</span></div>
-      <p>Plain dual simplex on the SD-anchored root model.</p>
+      <p>Dual simplex on the SD-anchored root model; a cold root whose presolved costs are all zero (pure feasibility problem) is solved with primal simplex instead — dual has no merit function there.</p>
     </div>
 
     <div class="step c">
@@ -484,6 +486,7 @@
         <div class="lane c"><b>Feasibility per part</b><span class="sub">min(|s|,|λ|) &gt; feastol — never the scale-sensitive product</span></div>
         <div class="lane c"><b>λ-cleanup</b> before scoring<span class="sub">aux LP for canonical minimum-gap duals; infeasible → prune the node</span></div>
         <div class="lane c"><b>Max-product rule</b><span class="sub">score |s|·|λ|; children: primal side = 0 vs dual side = 0 (row-bound pin for row pairs)</span></div>
+        <div class="lane c"><b>Leverage promotion</b><span class="sub">a pair the LP satisfies (violation 0) can still be the best dichotomy — zeroing its dual unlocks a stationarity-FBBT cascade that pins many members at once; such pairs are promoted as candidates behind a root-gap leverage gate</span></div>
         <div class="lane c"><b>Row-active guards</b><span class="sub">excluded from conflict analysis, symmetry, pseudocosts; node-local dual proofs never stored globally</span></div>
         <div class="lane ext ext-item"><span class="ext-mark">◇</span><b>Pseudocosts for row pairs</b><span class="sub">row-active branches carry no pseudocost history today (todo.md)</span></div>
         <div class="lane ext ext-item"><span class="ext-mark">◇</span><b>Additive scoring levers</b><span class="sub">depth-gated strong branching (domain-reduction payoff) or a degeneracy tie-break on top of max-product — the field's own baseline</span></div>
@@ -516,7 +519,7 @@
 </section>
 
 <footer>
-  Sources: <code>highs/bilevel/README.md</code>, <code>UPSTREAM_DIFF.md</code>, <code>docs/sd_architecture.md</code>, <code>docs/heuristics.md</code>, <code>docs/ll_presolve_spec.md</code>. Fork tip <code>bb78631e6</code>, branch <code>bilevel</code>.
+  Sources: <code>highs/bilevel/README.md</code>, <code>UPSTREAM_DIFF.md</code>, <code>docs/sd_architecture.md</code>, <code>docs/heuristics.md</code>, <code>docs/ll_presolve_spec.md</code>. Fork tip <code>6dff23982</code>, branch <code>bilevel</code>.
 </footer>
 </div>
 <script>
