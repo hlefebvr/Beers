@@ -513,6 +513,7 @@ namespace highs::bilevel
             {
               c.obj  = r_.rounding_->best_obj();
               c.full = r_.rounding_->best_full();
+              c.leader_optimal_on_pattern = true;
             }
         }
         c.secs = std::chrono::duration<Real>(
@@ -1727,11 +1728,52 @@ namespace highs::bilevel
           cap = Real(std::atof(s));
         cap = r_.heur_budget(cap, Real(1), data_out);
 
+        // HBS_ROUND_CAND_SKIP_EXACT: skip candidates that are ALREADY the
+        // leader optimum over their own complementarity pattern -- i.e. the
+        // rounding engine's own output.  The argument is that re-polishing
+        // one is empty: every member the producer fixed to zero IS zero in
+        // its output, so the argmin decode reconstructs the same pattern and
+        // re-solves the same LP.
+        //
+        // MEASURED, and it ships OFF, because the argument is right about the
+        // OBJECTIVE and wrong about the POINT.  HBS_ROUND2_DIFF on the
+        // general30 family, `src=[round-relax]` rows:
+        //   -20-10-20-20-10   src_obj 280.49205356061168
+        //                     polish  280.49205356061378   out fingerprint differs
+        //   -20-20-20-20-3    src_obj 222.54883982878991
+        //                     polish  222.5488398287907    out fingerprint differs
+        // Same value to 1e-15, different vertex: LP(sigma) is degenerate, its
+        // argmin is not unique, and the re-solve warm-starts from a basis the
+        // earlier candidates moved.  So the skip cannot lose anything
+        // round-cand could KEEP -- its bar is a strict improvement beyond
+        // 1e-6 relative, which 1e-13 can never clear -- but "identical point"
+        // is false as stated, and the default stays at the measured
+        // behaviour until a sweep says the saved work is worth having.
+        //
+        // What the same run DID show, and it is the more interesting half:
+        // round-cand is near-inert on PADM candidates too (padm-root
+        // 159.96426543170648 -> ...648, padm-alt 179.85041811519307 ->
+        // ...321) and enormous on GREEDY ones (1999940.01 -> 672.47,
+        // 2000027.28 -> 215.98).  Its slot is earned by greedy, not by PADM.
+        const bool skip_exact =
+          ::highs::bilevel::util::hbs_env_on("HBS_ROUND_CAND_SKIP_EXACT",
+                                             false);
+        Count n_exact = 0, n_eligible = 0;
+
         const auto t0 = std::chrono::steady_clock::now();
         for (const auto& c : cands)
           {
             if (!c.found)
               continue;
+            ++n_eligible;
+            // counted whether or not the skip is on, so the OFF arm still
+            // reports how much of round-cand's work this would remove
+            if (c.leader_optimal_on_pattern)
+              {
+                ++n_exact;
+                if (skip_exact)
+                  continue;
+              }
             const RealVector vec = c.full.empty()
               ? assemble_kkt_solution(c.xy, c.duals)
               : c.full;
@@ -1747,6 +1789,16 @@ namespace highs::bilevel
             bool ok = false;
             try { ok = fut.get(); }
             catch (const std::exception&) {}
+            if (round2_diff_on())
+              std::cerr << "[round2-diff] phase=cand src=" << c.tag
+                        << " in=" << vec_fingerprint(vec)
+                        << " found=" << (ok ? 1 : 0)
+                        << " obj=" << std::setprecision(17)
+                        << double(ok ? r_.rounding_->best_obj() : Real(1e300))
+                        << " out="
+                        << (ok ? vec_fingerprint(r_.rounding_->best_full())
+                               : 0ULL)
+                        << " src_obj=" << double(c.obj) << "\n";
             if (!ok)
               continue;
             const Real obj = r_.rounding_->best_obj();
@@ -1765,6 +1817,16 @@ namespace highs::bilevel
           std::chrono::steady_clock::now() - t0).count();
         r_.heur_results_.push_back(
           {"round-cand", pc.found, pc.found ? pc.obj : Real(0), pc.secs});
+        // The skip stays VISIBLE.  With it off, `n=0 of=M` still reports how
+        // many of round-cand's M polishes were spent on its own engine's
+        // output -- which is the number that decides whether turning it on is
+        // worth anything.  Stable prefix, fixed fields, stderr, like the rest.
+        if (attr_on())
+          std::cerr << "[heur-skip] engine=round-cand"
+                    << " reason=leader-optimal-on-pattern"
+                    << " enabled=" << (skip_exact ? 1 : 0)
+                    << " n=" << int(n_exact)
+                    << " of=" << int(n_eligible) << "\n";
         return pc;
       }
 
@@ -2158,6 +2220,9 @@ namespace highs::bilevel
           {
             c.obj = r_.rounding_->best_obj();
             c.full = r_.rounding_->best_full();
+            // the polish LP IS a leader re-optimisation over this point's
+            // own pattern (see HeurCandidate::leader_optimal_on_pattern)
+            c.leader_optimal_on_pattern = true;
           }
         c.secs = std::chrono::duration<Real>(
           std::chrono::steady_clock::now() - t0).count();
