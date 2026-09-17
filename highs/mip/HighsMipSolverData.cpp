@@ -18,6 +18,7 @@
 
 #include "../extern/pdqsort/pdqsort.h"
 #include "bilevel/core/det_effort.hpp"
+#include "bilevel/data/env_flag.hpp"
 #include "lp_data/HighsModelUtils.h"
 #include "mip/HighsCutSafety.h"
 #include "mip/HighsMipHeuristicHook.h"
@@ -6687,8 +6688,18 @@ void HighsMipSolverData::queryExternalSolution(
     // at all.  Both probes are incumbent-gated (complementarityRootProbe from
     // addIncumbent, and from evaluateRootLp under `upper_limit != kHighsInf`),
     // so by the time we get here the probe has run whenever a point exists.
-    if (use_hook && external_solution_query_origin ==
-                        kExternalMipSolutionQueryOriginEvaluateRootNode4) {
+    //
+    // Gated on the CONSUMER's knob, deliberately.  The publisher and the
+    // consumer are one feature (bilevel's end-of-root round-relax), and a
+    // publisher that ran anyway would leave HBS_ROOT_ROUND2=0 paying an
+    // undoPrimal and two vector fills per solve -- i.e. not a restoration of
+    // the previous behaviour, which is the one thing that knob is for.
+    // Latched once per process, like probeEnv().
+    static const bool publish_root_domain =
+        ::highs::bilevel::util::hbs_env_on("HBS_ROOT_ROUND2", true);
+    if (publish_root_domain && use_hook &&
+        external_solution_query_origin ==
+            kExternalMipSolutionQueryOriginEvaluateRootNode4) {
       // The LIVE LP point, not `rootlpsol`.  rootlpsol is assigned exactly
       // once, before runRootHeuristicsPass, so it predates both the heuristic
       // pass's incumbent and the post-incumbent evaluateRootLp re-solve that
