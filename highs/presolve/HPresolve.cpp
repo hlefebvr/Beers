@@ -5254,6 +5254,59 @@ HPresolve::Result HPresolve::emptyCol(HighsPostsolveStack& postsolve_stack,
   // OBJECTIVE-dependent choice (it fires even at zero cost), so it is unsound
   // for a reduced model re-solved with a changing objective.
   if (!analysis_.allow_rule_[kPresolveRuleEmptyCol]) return Result::kOk;
+  // A complementarity member is never "empty" in the LP sense: its pair
+  // (s * lambda = 0) is a constraint the LP does not see.  Fixing it by cost
+  // sign alone is unsound (neos-3627168-kasai_0_100: a follower column with
+  // both bound pairs live and the optimum at its upper bound was emptied by a
+  // free-column substitution and pinned at its LOWER bound by cost sign,
+  // forcing its upper-bound multiplier to 0 and the model to "Presolve:
+  // Infeasible").  The sound version: collect the column's still-ACTIVE pair
+  // targets -- a dual member must sit at 0, a primal member at the pair's
+  // reference bound, and a pair whose dual partner is already pinned at 0
+  // imposes nothing.  With exactly one target v that is also cost-optimal for
+  // the empty column (cost 0, or the cost points at v), fixing to v satisfies
+  // every live pair regardless of the partners and loses nothing; with two
+  // targets (both bound pairs of a primal member live) or a cost pulling away
+  // from v, keep the column and let the tree resolve the pair.  No live
+  // target -> ordinary emptyCol.
+  if (isComplMember(col)) {
+    const double lb = model->col_lower_[col], ub = model->col_upper_[col];
+    const double cost = model->col_cost_[col];
+    bool keep = false;
+    double target = std::numeric_limits<double>::quiet_NaN();  // none yet
+    auto addTarget = [&](double v) {
+      if (std::isnan(target)) target = v;
+      else if (std::fabs(target - v) > primal_feastol) keep = true;
+    };
+    for (const auto& pr : model->bilevel_.pairs) {
+      if (pr.second == col) addTarget(0.0);
+      if (pr.first == col) {
+        // partner already pinned at 0 -> this pair imposes nothing on col
+        if (pr.second >= 0 && pr.second < model->num_col_ &&
+            !colDeleted[pr.second] &&
+            model->col_upper_[pr.second] <= primal_feastol)
+          continue;
+        addTarget(pr.bound_val);
+      }
+    }
+    for (const auto& pr : model->bilevel_.row_pairs)
+      if (pr.second == col) addTarget(0.0);
+    if (!std::isnan(target)) {
+      if (keep) return Result::kOk;
+      const bool at_lb = std::fabs(target - lb) <= primal_feastol;
+      const bool at_ub = std::fabs(target - ub) <= primal_feastol;
+      const bool cost_ok =
+          std::fabs(cost) <= options->dual_feasibility_tolerance ||
+          (cost > 0 && at_lb) || (cost < 0 && at_ub);
+      if (!cost_ok || !(at_lb || at_ub)) return Result::kOk;
+      if (at_lb)
+        HPRESOLVE_CHECKED_CALL(fixColToLower(postsolve_stack, col));
+      else
+        HPRESOLVE_CHECKED_CALL(fixColToUpper(postsolve_stack, col));
+      return checkLimits(postsolve_stack);
+    }
+    // no live pair left: fall through to the ordinary rule
+  }
   const bool logging_on = analysis_.logging_on_;
   if (logging_on) analysis_.startPresolveRuleLog(kPresolveRuleEmptyCol);
   if ((model->col_cost_[col] > 0 && model->col_lower_[col] == -kHighsInf) ||
