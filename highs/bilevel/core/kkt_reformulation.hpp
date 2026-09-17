@@ -3237,6 +3237,12 @@ namespace highs::bilevel
       // MOVED -- once per SEED, not once per solve (see
       // root_done_heuristics) -- and while no incumbent exists.
       RealVector heur_root_seed_;
+      // HBS_ROOT_ROUND2: the end-of-root second round-relax has fired.  Once
+      // per solve, like the portfolio's own latch -- a restart re-enters the
+      // root and re-fires kRootDone, and the fixings a second fire would see
+      // are the same ones (the probe is incumbent-gated, and the incumbent
+      // survives the restart).  (see kkt_heuristics.hpp, root_done_round2)
+      bool root_round2_done_ = false;
       // Pair-side faces the per-separation-round lane has already tried
       // (decode_key of the published point): a stalling loop that keeps
       // re-publishing the same face never pays twice.

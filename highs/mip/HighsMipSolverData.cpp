@@ -6612,6 +6612,9 @@ void HighsMipSolverData::queryExternalSolution(
     // publishing stays off unless requested.
     callback->data_out.mip_solution.clear();
     callback->data_out.mip_solution_alt.clear();
+    callback->data_out.mip_root_lp_point.clear();
+    callback->data_out.mip_domain_col_lower.clear();
+    callback->data_out.mip_domain_col_upper.clear();
     const std::vector<double>* publish_src = nullptr;
     const std::vector<double>* publish_alt_src = nullptr;
     const bool publish_alt_seed =
@@ -6677,6 +6680,60 @@ void HighsMipSolverData::queryExternalSolution(
                             callback->data_out.mip_solution[i]) > tol;
       if (differs)
         callback->data_out.mip_solution_alt = std::move(alt_solution.col_value);
+    }
+    // End-of-root snapshot of what the root node PROVED (see HighsCallback.h).
+    // Only at the end-of-root origin, and only for the hook: this is the first
+    // moment in the solve at which the complementarity probe's fixings exist
+    // at all.  Both probes are incumbent-gated (complementarityRootProbe from
+    // addIncumbent, and from evaluateRootLp under `upper_limit != kHighsInf`),
+    // so by the time we get here the probe has run whenever a point exists.
+    if (use_hook && external_solution_query_origin ==
+                        kExternalMipSolutionQueryOriginEvaluateRootNode4) {
+      // The LIVE LP point, not `rootlpsol`.  rootlpsol is assigned exactly
+      // once, before runRootHeuristicsPass, so it predates both the heuristic
+      // pass's incumbent and the post-incumbent evaluateRootLp re-solve that
+      // the probe runs inside -- i.e. it is the PRE-probe vertex.  A consumer
+      // that wants the probe's work reflected in its INPUT needs this one.
+      const std::vector<double>& livelp =
+          getLp().getLpSolver().getSolution().col_value;
+      if (livelp.size() == static_cast<size_t>(mipsolver.numCol())) {
+        HighsSolution live_solution;
+        live_solution.col_value = livelp;
+        live_solution.value_valid = true;
+        postSolveStack.undoPrimal(*mipsolver.options_mip_, live_solution);
+        callback->data_out.mip_root_lp_point =
+            std::move(live_solution.col_value);
+      }
+      // The LIVE global column domain, mapped back to original columns.
+      // There is no postsolve for BOUNDS, so the map has to be the honest
+      // one: a surviving presolved column stands for its original column
+      // only where presolve did not linearly transform it (origColTransformed
+      // records exactly that).  Everything unmapped stays +/-inf, which
+      // intersects to a no-op -- "no information", never a wrong bound.
+      const HighsInt orig_num_col = postSolveStack.getOrigNumCol();
+      if (orig_num_col > 0 &&
+          callback->data_out.mip_solution.size() ==
+              static_cast<size_t>(orig_num_col)) {
+        std::vector<double>& dlo = callback->data_out.mip_domain_col_lower;
+        std::vector<double>& dhi = callback->data_out.mip_domain_col_upper;
+        dlo.assign(orig_num_col, -kHighsInf);
+        dhi.assign(orig_num_col, kHighsInf);
+        const HighsDomain& dom = getDomain();
+        const HighsInt num_col = mipsolver.numCol();
+        if (static_cast<HighsInt>(dom.col_lower_.size()) >= num_col &&
+            static_cast<HighsInt>(dom.col_upper_.size()) >= num_col) {
+          for (HighsInt col = 0; col < num_col; ++col) {
+            const HighsInt orig_col = postSolveStack.getOrigColIndex(col);
+            if (orig_col < 0 || orig_col >= orig_num_col) continue;
+            if (postSolveStack.origColTransformed(orig_col)) continue;
+            dlo[orig_col] = dom.col_lower_[col];
+            dhi[orig_col] = dom.col_upper_[col];
+          }
+        } else {
+          dlo.clear();
+          dhi.clear();
+        }
+      }
     }
     callback->clearHighsCallbackInput();
     // Let the callback ask for the real verdict on a candidate while it can

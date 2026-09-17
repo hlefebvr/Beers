@@ -76,6 +76,37 @@ struct HighsCallbackOutput {
   // Empty whenever no such point exists, in which case every consumer sees
   // exactly the pre-existing single-point behaviour.
   std::vector<double> mip_solution_alt;
+  // Fork addition, C++ side only (the C conversion operator ignores them, so
+  // the C ABI is unchanged): the END-OF-ROOT snapshot of what the root node
+  // actually PROVED, published only at the RootNode4 origin and only when a
+  // heuristic hook is installed.  Empty everywhere else, in which case every
+  // consumer sees exactly the pre-existing behaviour.
+  //
+  // Both are in the SAME original model space as mip_solution.
+  //
+  //   mip_root_lp_point   the LIVE root LP point.  NOT the same thing as
+  //                       mip_solution at this origin: that one is
+  //                       `rootlpsol`, a snapshot taken before the root
+  //                       heuristics pass and before the post-incumbent
+  //                       re-solve, so it predates the complementarity
+  //                       probe.  This one is the LP as it stands now,
+  //                       re-solved under the probe-tightened domain.
+  //   mip_domain_col_*    the LIVE global column domain: root propagation,
+  //                       reduced-cost fixing and complementarity-probe
+  //                       fixings included.  +/-kHighsInf on every original
+  //                       column presolve did not map identity-wise (removed
+  //                       columns, and any column presolve linearly
+  //                       transformed -- the surviving column is then not the
+  //                       original variable and its bounds say nothing about
+  //                       it), so intersecting with these is always sound and
+  //                       a no-op where nothing is known.
+  //
+  // SOUNDNESS SCOPE: some of these fixings are CUTOFF-refuted, i.e. valid
+  // only for solutions that IMPROVE on the incumbent, not globally.  A
+  // consumer may only use them to restrict a search for an improving point.
+  std::vector<double> mip_root_lp_point;
+  std::vector<double> mip_domain_col_lower;
+  std::vector<double> mip_domain_col_upper;
   HighsInt cutpool_num_col;
   HighsInt cutpool_num_cut;
   std::vector<HighsInt> cutpool_start;

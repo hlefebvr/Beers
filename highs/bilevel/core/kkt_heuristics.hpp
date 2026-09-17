@@ -26,6 +26,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <future>
 #include <iomanip>
 #include <limits>
@@ -331,6 +332,15 @@ namespace highs::bilevel
       root_done_heuristics(const HighsCallbackOutput* data_out,
                            HighsCallbackInput* data_in)
       {
+        root_done_portfolio(data_out, data_in);
+        root_done_round2(data_out, data_in);
+      }
+
+      // The legacy end-of-root body, unchanged.
+      void
+      root_done_portfolio(const HighsCallbackOutput* data_out,
+                          HighsCallbackInput* data_in)
+      {
         if (!r_.heur_root_done_)
           {
             // defensive: kFirstRootLp did not fire (it publishes nothing
@@ -347,6 +357,185 @@ namespace highs::bilevel
           return;   // same root point: a second pass would replay the first
         r_.heur_root_seed_ = data_out->mip_solution;
         root_portfolio_pass(data_out, data_in);
+      }
+
+      // Deterministic fingerprint of a point, for the frozen-bounds control
+      // arm below: FNV-1a over the raw bit patterns, so "the same point" means
+      // bit-identical and nothing weaker.
+      static unsigned long long
+      vec_fingerprint(const RealVector& v)
+      {
+        unsigned long long h = 1469598103934665603ULL;
+        for (const Real x : v)
+          {
+            unsigned long long bits = 0;
+            static_assert(sizeof(bits) >= sizeof(double), "fp width");
+            std::memcpy(&bits, &x, sizeof(double));
+            for (int b = 0; b < 8; ++b)
+              {
+                h ^= (bits >> (8 * b)) & 0xffULL;
+                h *= 1099511628211ULL;
+              }
+          }
+        return h;
+      }
+
+      // HBS_ROUND2_DIFF: one line per rounding FIRE with the fingerprints of
+      // its input and output, so the two round-relax fires can be compared
+      // without a debugger.  See root_done_round2 for what the comparison is
+      // for.  stderr: a CoutSilencer swallows cout on this path.
+      static bool
+      round2_diff_on()
+      {
+        static const bool v =
+          ::highs::bilevel::util::hbs_env_on("HBS_ROUND2_DIFF", false);
+        return v;
+      }
+
+      void
+      round2_diff_line(const char* phase, const RealVector& in,
+                       bool found, Real obj, const RealVector& out) const
+      {
+        if (!round2_diff_on())
+          return;
+        std::cerr << "[round2-diff] phase=" << phase
+                  << " in=" << vec_fingerprint(in)
+                  << " found=" << (found ? 1 : 0)
+                  << " obj=" << std::setprecision(17) << double(obj)
+                  << " out=" << (found ? vec_fingerprint(out) : 0ULL)
+                  // the DIRECT test: the polish model's own bound state.
+                  // Equal across two fires means the model saw nothing the
+                  // root node proved in between -- which is the claim.
+                  << " polish_bounds="
+                  << (r_.rounding_ ? r_.rounding_->bounds_fingerprint() : 0ULL)
+                  << "\n";
+      }
+
+      // ---- CHANGE 2: a SECOND round-relax at the END of the root node -----
+      //
+      // The rounding engine is the one the complementarity probe helps on BOTH
+      // sides, and today it sees neither.
+      //
+      //   INPUT.  Its decode is "the smaller side wins".  Run on the root LP
+      //   point re-solved under the probe-tightened domain, the proven sides
+      //   sit AT their proven values, so the decode AGREES with the proof
+      //   instead of guessing against it.  (round-cand gains nothing here:
+      //   probing does not change the candidates it starts from.)
+      //
+      //   RESTRICTION.  bilevel_rounding's `src_` is the KKT model's Highs,
+      //   not the MIP's live HighsLpRelaxation, and build_polish() copies its
+      //   LP ONCE -- so the polish LP's bounds are frozen at build time and
+      //   the probe's fixings, which live in getDomain(), never reach it.  A
+      //   polish LP that carries them cannot wander onto a refuted side.
+      //
+      // WHY HERE and not earlier: both probes are incumbent-gated, so the end
+      // of the root node is the first point in the solve at which the fixings
+      // EXIST.  kRootDone is the call point that fires after the post-incumbent
+      // evaluateRootLp re-solve the probe runs inside; the earlier root origins
+      // are not even hook points.
+      //
+      // SOUNDNESS is not at risk either way: rounding validates by SOLVING the
+      // polish LP and checking feasibility, and a feasible polish is an exact
+      // bilevel-feasible point.  Applying fixings costs strength and time,
+      // never correctness.  EXPECT the infeasible-polish count to JUMP --
+      // cutoff-refuted fixings are valid only for IMPROVING solutions, so a
+      // polish whose candidate is worse than the incumbent correctly goes
+      // infeasible, which is a one-LP proof that nothing better lives there.
+      // The existing "infeasible polish => discard" path already handles it.
+      //
+      // THREE knobs, and two of them are control arms rather than tuning:
+      //   HBS_ROOT_ROUND2         run this at all (default 1)
+      //   HBS_ROOT_ROUND2_POINT   feed the LIVE post-probe LP point (default
+      //                           1); 0 feeds the same published point the
+      //                           first fire got
+      //   HBS_ROOT_ROUND2_BOUNDS  adopt the live domain (default 1); 0 leaves
+      //                           the polish model's frozen bounds alone
+      // With POINT=0 and BOUNDS=0 this fire is the FROZEN-BOUNDS CONTROL: same
+      // input, same model, and its [round2-diff] line must match the first
+      // fire's bit for bit.  If it ever does not, something DOES leak into the
+      // polish model between the two call points and this whole design needs
+      // revisiting.
+      void
+      root_done_round2(const HighsCallbackOutput* data_out,
+                       HighsCallbackInput* data_in)
+      {
+        if (!r_.rounding_enabled_)
+          return;
+        if (!::highs::bilevel::util::hbs_env_on("HBS_ROOT_ROUND2", true))
+          return;
+        if (r_.root_round2_done_)
+          return;   // once per solve, like the portfolio's own latch
+        r_.root_round2_done_ = true;
+
+        const Dimension nv = ::highs::bilevel::util::hgs_num_vars(r_.model_);
+        const bool want_live =
+          ::highs::bilevel::util::hbs_env_on("HBS_ROOT_ROUND2_POINT", true);
+        const bool have_live_point =
+          want_live && Dimension(data_out->mip_root_lp_point.size()) == nv;
+        // POINT=0 replays the PORTFOLIO'S OWN SEED, not the point published
+        // at this call point.  Those are different vectors -- kFirstRootLp
+        // publishes firstlpsol and kRootDone publishes rootlpsol -- and a
+        // control arm that changes the input is not a control arm.
+        const RealVector& pt = have_live_point
+          ? data_out->mip_root_lp_point
+          : (!want_live && Dimension(r_.heur_root_seed_.size()) == nv
+               ? r_.heur_root_seed_ : data_out->mip_solution);
+        if (Dimension(pt.size()) != nv)
+          return;   // no usable point published
+
+        ensure_rounding();
+
+        Count n_tight = 0;
+        if (::highs::bilevel::util::hbs_env_on("HBS_ROOT_ROUND2_BOUNDS", true)
+            && Dimension(data_out->mip_domain_col_lower.size()) == nv
+            && Dimension(data_out->mip_domain_col_upper.size()) == nv)
+          n_tight = r_.rounding_->adopt_domain(data_out->mip_domain_col_lower,
+                                               data_out->mip_domain_col_upper);
+
+        Real cap = Real(5);
+        if (const char* s = std::getenv("HBS_ROUND_SECS"))
+          cap = Real(std::atof(s));
+        cap = r_.heur_budget(cap, Real(1), data_out);
+
+        const size_t attr_from = r_.heur_results_.size();
+        HeurCandidate c;
+        c.tag = "[round-relax2]";
+        const auto t0 = std::chrono::steady_clock::now();
+        {
+          CoutSilencer silence;
+          // fresh thread: an aux solve on the engine thread hits the
+          // thread-local scheduler mismatch (see polish_candidate)
+          auto fut = std::async(std::launch::async,
+            [this, &pt, cap] { return r_.rounding_->run(pt, cap); });
+          try { c.found = fut.get(); }
+          catch (const std::exception&) { c.found = false; }
+          if (c.found)
+            {
+              c.obj  = r_.rounding_->best_obj();
+              c.full = r_.rounding_->best_full();
+            }
+        }
+        c.secs = std::chrono::duration<Real>(
+          std::chrono::steady_clock::now() - t0).count();
+        round2_diff_line(have_live_point ? "root2-livept" : "root2-samept",
+                         pt, c.found, c.obj, c.full);
+        if (round2_diff_on())
+          std::cerr << "[round2-diff] adopted_col_bounds=" << n_tight << "\n";
+
+        r_.heur_results_.push_back(
+          {"round-relax2", c.found, c.found ? c.obj : Real(0), c.secs});
+        const Real entry = data_out->mip_primal_bound;
+        std::vector<HeurCandidate> one;
+        one.push_back(std::move(c));
+        inject_best(one, data_in, entry);
+        emit_attribution("root2", entry, attr_from);
+        if (one.front().cert == HeurCandidate::Cert::kAccepted)
+          {
+            std::cout << "[heur-root2] injected " << one.front().tag
+                      << " objective " << one.front().obj
+                      << " at the end of the root node\n";
+            data_in->user_printed_log = true;
+          }
       }
 
       // kRootSepaRound: the cheap per-round lane, mirroring the native
@@ -1972,6 +2161,9 @@ namespace highs::bilevel
           }
         c.secs = std::chrono::duration<Real>(
           std::chrono::steady_clock::now() - t0).count();
+        // the other half of the frozen-bounds control arm (root_done_round2)
+        round2_diff_line("root", data_out->mip_solution, c.found, c.obj,
+                         c.full);
         return c;
       }
 
