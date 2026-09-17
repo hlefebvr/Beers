@@ -141,7 +141,7 @@ Also refuted: a per-solve iteration cap (refute and non-refute iteration
 distributions coincide), a zero-objective/phase-1 solve (these are warm dual
 simplex re-solves — primal feasibility *is* optimality, there is no separate
 phase to drop), and a prefix/primal-yield gate (implemented, measured a no-op,
-because `HBS_PROBE_ADAPT`'s per-side stall abort already suppresses the dual
+because the per-side stall abort (formerly `HBS_PROBE_ADAPT`, now unconditional) already suppresses the dual
 tail).
 
 Mode `2` (unconditional) remains as a **ceiling instrument only**. It is
