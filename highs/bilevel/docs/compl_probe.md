@@ -1200,3 +1200,20 @@ Not shipped.  The 200 default stands on its 434-instance aggregate
 (re-solve every k-th capped decision, or only when the fixing pass has
 been productive on this instance) is the candidate if the interaction is
 worth chasing; the instance itself is in the noise-floor list.
+
+### Root-separation creep: absent on the 434 set (2026-09-17)
+
+Grep of `Root cut separation: N rounds` over the 434-instance arms
+`dualpin-300` (base) and `probe-capout-300` (shipped configuration): the
+most rounds any instance runs is 73 (lotsize_0_100, 0.34 s), then 63
+(three interKP-500 instances, ~1.1 s); every instance above 40 rounds
+finishes separation in under 1.2 s.  The mushroom pattern -- hundreds of
+rounds at +1 objective per round -- occurs nowhere; it was produced only by
+the first sweep version's extra decisions and is latent, not live.  Total
+root-separation time is 312 s over the 227 instances that run a pass; the
+seven above 5 s are 3-5 rounds on giant LPs (neos-5049753-cuanza_50_50
+145 s in 3 rounds at 444k rows; supportcase12 83 s in 5 rounds at 1.76M
+columns; co-100 32 s), all time-limited instances, identical between the
+two arms.  That is per-round LP re-solve cost, not creep.  A
+relative-progress exit is therefore not built; the per-round trace
+`HBS_SEP_TRACE` stays for the day it is.
