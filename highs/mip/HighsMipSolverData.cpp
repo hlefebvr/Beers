@@ -70,6 +70,8 @@ constexpr int kPropsweepEvals = 50000;
 // Pre-sniff length: the top (largest-value) pairs evaluated on a copy before
 // the main ascending scan.  Was HBS_PROBE_SNIFF; only the default was used.
 constexpr size_t kPresniffLen = 4;
+// Per-solve iteration cap of the pre-sniff copy (see its use site).
+constexpr HighsInt kPresniffIterLimit = 1000;
 // Parameters of the probe pass that were knobs but were never varied in any
 // recorded run (2026-09-17 cleanup; each keeps its measurement in
 // docs/compl_probe.md).  Per-eval propagation is the adaptive policy (warm-up
@@ -2372,6 +2374,13 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
         sniff_lp->setProfiling(mipsolver.profiling_);
         sniff_lp->setNoRecoveryResolve();
         sniff_lp->setObjectiveLimit(cutoff);
+        // The sniff exists to measure the top pairs' two-sided value for
+        // the leverage promotion, which needs BOTH sides solved to
+        // optimality: run it at the historical 1000-iteration cap rather
+        // than the pass's HBS_PROBE_ITERLIMIT (200 since 2026-09-16).  At
+        // 200 mushroom's aggregate pair capped out on the copy, lost its
+        // promotion and the tree went 5 -> 1257 nodes (7.2 -> 11.0 s).
+        sniff_lp->setIterationLimit(kPresniffIterLimit);
         lp = sniff_lp.get();
       }
       scan_phase = 4;

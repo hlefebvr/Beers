@@ -1165,3 +1165,14 @@ and env_knob_audit.md; the measurements stay in this file):
 
 Verified bit-identical (objective, dual bound, nodes, LP iterations) against
 the pre-cleanup binary on the same 12 instances as cleanup 1; ctest passes.
+
+### Pre-sniff copy runs at 1000 iterations, not `HBS_PROBE_ITERLIMIT` (2026-09-17)
+
+`ITERLIMIT 200` (default since 2026-09-16) reached the pre-sniff copy
+through the LP copy constructor.  The sniff exists to measure the top
+pairs' two-sided value for the leverage promotion, which needs both sides
+solved to optimality; at 200 mushroom's aggregate pair capped out, lost its
+promotion and the tree went 5 -> 1257 nodes (7.2 -> 11.0 s).  The copy now
+runs at `kPresniffIterLimit` (1000, the historical cap): mushroom 4.5 s /
+5 nodes again, the other 13 instances of the cleanup check bit-identical
+(the sniff's four pairs were within 200 iterations everywhere else).
