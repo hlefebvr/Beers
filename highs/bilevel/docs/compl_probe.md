@@ -998,3 +998,78 @@ signal cannot become a default, so **both options were removed** along with
 objective, dual bound, node count and LP iterations identical on
 xuLarge600-10, eil33-2_0_100, mushroom-best_50_50, interKP-400-100-8-3, and
 byte-identical logs on bmilplib_410_8.
+
+### Cap-out pause (`HBS_PROBE_CAPOUT`): first measurement, verdict pending
+
+The lever survived from 2026-09-11 to 2026-09-16 on an anecdote: it was
+**never set in any of the 171 runs recorded in `runs.db`**, and its only
+evidence was the co-100 / nw04 narrative in section 2 above.
+
+Measured at last on 2026-09-16 (`probe-knobsweep`, arm `capout3` = `CAPOUT=3`
+on top of the recommended configuration, 91 probe-heavy instances,
+barrier-paired against that configuration):
+
+| population | probe time | total time | outcome |
+|---|---|---|---|
+| 46 solved | 1.003 | 1.002 | 45/46 trajectories identical -- it does essentially nothing |
+| 45 timed out | 0.914 | n/a | exit gap **4 better / 3 worse**, means within 0.02 of 43.7 |
+
+It does cut real probe work on a handful of hard instances --
+neos-4763324-toguru 34.69 -> 16.57 s (-52 %), drayage-25-23 18.77 -> 4.19 s
+(-78 %), cmflsp50 9.23 -> 5.77 s -- but all four are instances it does not
+solve, and the exit gaps move by 0.00-0.01:
+
+```
+instance                        probe            exit gap
+neos-4763324-toguru_0_100   34.69 -> 16.57    87.53 -> 87.53
+drayage-25-23_0_100         18.77 ->  4.19    94.06 -> 94.05
+neos-933966_0_100           20.22 -> 16.60     0.62 ->  0.62
+cmflsp50-24-8-8_0_100        9.23 ->  5.77     1.05 ->  1.05
+```
+
+**A measurement trap worth recording.**  The probe geomean of 0.914 quoted
+for the TL group was computed over instances filtered on `rec` probe >=
+0.5 s, and looked like an 8.6 % win.  The UNFILTERED absolute total over all
+45 TL instances runs the other way: 387.2 s -> 396.4 s, i.e. 9.2 s WORSE,
+because two instances that ran no probe pass under `rec` gained one under
+`capout3` (+11.8 s, +38.9 s) and the filter excluded exactly those.
+Filtering on the baseline arm's value is filtering on the outcome -- the
+trap [[measurement-traps-2026-09]] already names, reached from a new
+direction.
+
+**Verdict pending.**  On its own this evidence is negative-to-neutral, and
+matches [[probe-not-the-constraint]]: on these instances the probe is not
+what binds, so time taken out of it buys nothing.  But the four cuts are
+large and the owner's stated goal includes cutting probe wall time as such,
+so the knob is RETAINED pending a 434-instance arm against
+`probe-iter200-300` (the same binary at default -- verified identical on
+five instances).  If that arm is net-negative it goes.
+
+### `HBS_PROBE_ITERLIMIT` default 1000 -> 200 (2026-09-16)
+
+`probe-iterlimit`: 91 probe-heavy instances, 5 arms (1000/600/300/200/100),
+barrier-paired, `-t 120`.
+
+| arm | probe (46 solved) | total (46 solved) | traj identical | TL gap better/worse |
+|---|---|---|---|---|
+| 1000 (was default) | 1.000 | 1.000 | 46/46 | -- |
+| 600 | 1.005 | 0.981 | 41/46 | 4 / 5 |
+| 300 | 0.971 | 0.978 | 33/46 | 8 / 4 |
+| **200 (new default)** | **0.947** | **0.959** | 29/46 | 9 / 6 |
+| 100 | 0.848 | 1.034 | 20/46 | 8 / 6 |
+
+**200 is a genuine optimum on total time**, and the turn-up at 100 is the
+mechanism showing itself: a capped solve returns no bound, so cutting too
+hard loses fixings and the tree pays more than the probe saves.
+
+**The gap story does not hold.** An earlier single run (`probe-knobsweep`)
+put `300` at 8-better/2-worse on exit gap; the replication here returns
+8-better/**4**-worse, and every level sits at ~8-9 better against 4-6 worse
+with mean gaps within 0.3 of 44.4.  The default was changed on the time
+result, not the gap result.
+
+Both numbers are measured on the probe-heavy subset, where every instance
+runs a probe pass.  Roughly half the curated 434 never does (see the family
+note in `solver_options.md`), so the aggregate effect is expected to be
+much smaller -- exactly as the recommended configuration itself diluted from
+a 0.68 probe ratio to a flat 352 = 352.

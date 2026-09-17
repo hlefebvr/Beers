@@ -105,7 +105,7 @@ struct ProbeEnvConfig {
   // have burnt at least this much effort (effort-secs) before the pause
   // arms.  (Does not separate nw04 from co-100 -- see docs/compl_probe.md.)
   double capout_secs;
-  // HBS_PROBE_ITERLIMIT (default 1000; <= 0 or unparsable = default): the
+  // HBS_PROBE_ITERLIMIT (default 200; <= 0 or unparsable = default): the
   // per-solve simplex iteration cap of EVERY probe LP (serial, parallel
   // workers, background copy).
   int iter_limit;
@@ -166,8 +166,8 @@ const ProbeEnvConfig& probeEnv() {
     c.tail_frac = dblKnob("HBS_PROBE_TAIL_FRAC", 1.0);
     c.capout = intKnob("HBS_PROBE_CAPOUT", 0);
     c.capout_secs = dblKnob("HBS_PROBE_CAPOUT_SECS", 2.0);
-    c.iter_limit = intKnob("HBS_PROBE_ITERLIMIT", 1000);
-    if (c.iter_limit <= 0) c.iter_limit = 1000;
+    c.iter_limit = intKnob("HBS_PROBE_ITERLIMIT", 200);
+    if (c.iter_limit <= 0) c.iter_limit = 200;
     c.propsweep = intKnob("HBS_PROBE_PROPSWEEP", 0) != 0;
     c.propsweep_stall = intKnob("HBS_PROBE_PROPSWEEP_STALL", 400);
     c.propsweep_work = dblKnob("HBS_PROBE_PROPSWEEP_WORK", 5e8);
