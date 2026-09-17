@@ -1217,3 +1217,54 @@ columns; co-100 32 s), all time-limited instances, identical between the
 two arms.  That is per-round LP re-solve cost, not creep.  A
 relative-progress exit is therefore not built; the per-round trace
 `HBS_SEP_TRACE` stays for the day it is.
+
+### Root cuts: the branch's fixings change what the ROOT separator finds
+
+Found while explaining interKP regressions in `probe-tip-300` (2026-09-17).
+Node separation is OFF by default (`-C root`), so this is the ROOT
+separator only.  More fixings leave more violated complementarity structure
+at the root optimum, so the separator produces more cuts, and those cut rows
+are then carried by every node LP for the rest of the tree.
+
+Across the curated 434 (`probe-tip-300` vs `dualpin-300`) root cuts change
+on 42 of 429 instances (25 more, 17 fewer); the total in the LP model goes
+4473 -> 4668.  Eight are materially affected and **the sign goes both ways**:
+
+| | instance | cuts | time |
+|---|---|---|---|
+| loss | interKP-500-100-2-4 | 0 -> 60 | 0.33 -> 2.26 s |
+| loss | interKP-300-100-2-2 | 33 -> 72 | 5.32 -> 19.13 s |
+| loss | interKP-500-100-4-2 | 6 -> 63 | 12.03 -> 41.26 s |
+| loss | interKP-500-100-1-6 | 0 -> 64 | 0.24 -> 0.73 s |
+| loss | OR10x500-0.75_10.dat-50 | 0 -> 10 | 0.44 -> 1.09 s |
+| win | nursesched-sprint02_0_100 | 1 -> 10 | 39.18 -> 10.73 s |
+| win | interKP-500-100-3-1 | 73 -> 120 | 35.91 -> 24.34 s |
+| win | xuLarge800-4 | 0 -> 5 | 8.57 -> 6.19 s |
+
+about -77 s of wins against +76 s of losses.  **This is a cut SELECTION
+problem, not evidence that the cuts are bad.**
+
+Mechanism, on interKP-500-100-4-2.  The 63 cuts do their job: the root bound
+improves from 4139.08 to 4277.60 against an optimum of 4862.61, i.e. root
+gap 14.9 % -> 12.0 %.  But the 63 extra rows are in the LP for the whole
+tree, so LP iterations go 45507 -> 283795 at an essentially unchanged tree
+(11142 -> 12054 nodes) and wall time 12.03 -> 41.26 s.  Confirmed causal:
+`-C none` restores 11.27 s / 45574 iterations **while the probe still runs
+at full cost** (probe time 1.61 s either way), so the probe pass is not the
+expense -- its output is.  Direct separation cost is negligible (0.01 ->
+1.15 s); the cost is downstream.
+
+Aging does not reclaim these.  `HighsComplementarityCuts` adds through
+`cutpool.addCut`, so the full pool machinery applies (duplicate rejection,
+`agelim_`, the `softlimit_` pressure loop, `performAging()` from
+`HighsSeparation.cpp:428` and three sites in `HighsSearch`).  But a cut
+sitting in the LP has age -1 and is only removed by retraction
+(`HighsCutPool.cpp:192`), so a cut that keeps BINDING is never aged out --
+precisely the expensive case.
+
+Not a probe defect and out of scope for this branch: the open question is
+whether cut selection should weigh a cut's STANDING cost (rows carried by
+every subsequent node LP) and not only its violation and age.
+interKP-500-100-4-2 is a clean reproducer and nursesched-sprint02 is the
+control where the same mechanism is strongly positive.  A dedicated branch
+is the right place (owner decision 2026-09-17).
