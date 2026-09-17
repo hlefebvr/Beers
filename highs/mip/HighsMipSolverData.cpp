@@ -162,16 +162,16 @@ const ProbeEnvConfig& probeEnv() {
     c.dualproof = flagDefaultOn("HBS_PROBE_DUALPROOF");
     c.basewit = intKnob("HBS_PROBE_BASEWIT", 0) != 0;
     c.witmiss = intKnob("HBS_PROBE_WITMISS", 1) != 0;
-    c.tail_min = dblKnob("HBS_PROBE_TAIL_MIN", 0.0);
+    c.tail_min = dblKnob("HBS_PROBE_TAIL_MIN", 2.0);
     c.tail_frac = dblKnob("HBS_PROBE_TAIL_FRAC", 1.0);
-    c.capout = intKnob("HBS_PROBE_CAPOUT", 0);
+    c.capout = intKnob("HBS_PROBE_CAPOUT", 3);
     c.capout_secs = dblKnob("HBS_PROBE_CAPOUT_SECS", 2.0);
     c.iter_limit = intKnob("HBS_PROBE_ITERLIMIT", 200);
     if (c.iter_limit <= 0) c.iter_limit = 200;
-    c.propsweep = intKnob("HBS_PROBE_PROPSWEEP", 0) != 0;
+    c.propsweep = intKnob("HBS_PROBE_PROPSWEEP", 1) != 0;
     c.propsweep_stall = intKnob("HBS_PROBE_PROPSWEEP_STALL", 400);
     c.propsweep_work = dblKnob("HBS_PROBE_PROPSWEEP_WORK", 5e8);
-    c.redcost = intKnob("HBS_PROBE_REDCOST", 0) != 0;
+    c.redcost = intKnob("HBS_PROBE_REDCOST", 1) != 0;
     return c;
   }();
   return cfg;
@@ -1400,7 +1400,7 @@ HighsInt HighsMipSolverData::applyProbeProofFBBT(const ProbeProof& proof) {
 static int probeOrderMode() {
   static const int v = [] {
     const char* p = std::getenv("HBS_PROBE_ORDER");
-    return p ? std::atoi(p) : 0;
+    return p ? std::atoi(p) : 12;
   }();
   return v;
 }

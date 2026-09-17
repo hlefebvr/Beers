@@ -999,7 +999,7 @@ objective, dual bound, node count and LP iterations identical on
 xuLarge600-10, eil33-2_0_100, mushroom-best_50_50, interKP-400-100-8-3, and
 byte-identical logs on bmilplib_410_8.
 
-### Cap-out pause (`HBS_PROBE_CAPOUT`): first measurement, verdict pending
+### Cap-out pause (`HBS_PROBE_CAPOUT`): measured on 434, now DEFAULT 3
 
 The lever survived from 2026-09-11 to 2026-09-16 on an anecdote: it was
 **never set in any of the 171 runs recorded in `runs.db`**, and its only
@@ -1037,13 +1037,46 @@ Filtering on the baseline arm's value is filtering on the outcome -- the
 trap [[measurement-traps-2026-09]] already names, reached from a new
 direction.
 
-**Verdict pending.**  On its own this evidence is negative-to-neutral, and
-matches [[probe-not-the-constraint]]: on these instances the probe is not
-what binds, so time taken out of it buys nothing.  But the four cuts are
-large and the owner's stated goal includes cutting probe wall time as such,
-so the knob is RETAINED pending a 434-instance arm against
-`probe-iter200-300` (the same binary at default -- verified identical on
-five instances).  If that arm is net-negative it goes.
+**Verdict: default 3** (2026-09-17).  The 434-instance arm
+`probe-capout-300` vs `probe-iter200-300`, same binary with CAPOUT the only
+difference:
+
+| criterion | result |
+|---|---|
+| cut probe time | 647 s -> 393 s (-39.2%); on the 19 instances where it fires, -69% |
+| solved instances unaffected | 0 status flips, 0 objective disagreements, geomean total 0.9998, **no instance moves > 2 s** |
+| TL exit gap same or better | 5 better / 3 worse, no demonstrable regression |
+
+The three "worse" all fail to survive scrutiny: `p0548-0.5` is +0.01;
+`drayage-25-23`'s +1.30 does not reproduce -- paired ALTERNATING reps on an
+idle box give gap 92.75 in every run of both arms (CAPOUT off: 92.75/92.75
+at 7599/7581 nodes, probe 11.94/11.85 s; CAPOUT on: 92.75 at 3522 nodes,
+probe 1.75 s), i.e. an 85 % probe cut at an identical gap.  It was also
+inside the +-1.47 noise floor measured from a same-config repeat
+(`probe-knobsweep` rec vs `probe-iterlimit` rec: 30 of 35 TL gaps identical,
+max |d| 1.47).  And `nw04-0.100000`'s +22.03 is not a
+CAPOUT effect at all -- `pauses=0` there and the probe pass is byte-identical
+between arms.  nw04 is BISTABLE: it settles at either ~1.3 % or ~21.2 %
+depending on whether the node PADM run returns 20718 or 20021, and that
+choice is amplified from a ~2e-4 difference in accumulated ticks.  It joins
+[[lottery-instances-and-jobs3-noise]].
+
+**Accepted cost, recorded deliberately.**  Traced on all 19 instances where
+CAPOUT fires, it costs decisions on exactly ONE:
+
+```
+neos-686190_0_100   LP refutations 369 -> 17   fixings 1364 -> 1015   probe 94.9s -> 8.3s
+```
+
+Pausing the LP converts would-be LP refutations into propagation-only evals;
+propagation refutations are untouched (981 -> 981) and the 349 lost fixings
+are the difference.  Its exit gap nevertheless IMPROVED, 3.44 -> 2.35.  On
+the other 12 firing instances `decided` is bit-identical while probe time
+falls 69 % -- e.g. co-100_0_100 keeps all 4986 decisions, nursesched-sprint02
+all 822, cmflsp50 3/3.  A finer gate (pause only while the LP is
+unproductive) was considered and declined: it would protect one instance
+whose outcome already improved, at the cost of new code, new knobs and
+another 434-instance run.
 
 ### `HBS_PROBE_ITERLIMIT` default 1000 -> 200 (2026-09-16)
 
