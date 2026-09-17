@@ -939,25 +939,27 @@ namespace highs::bilevel
           // final chain_budget_check() and test only rounding_enabled_ and
           // stopped_at_bound, so they run even where the chain has already
           // stopped -- measured on neos-5104907-jarama_0_100, where the
-          // chain skipped padm-root to save 2.93 s and round-root + the
+          // chain skipped padm-root to save 2.93 s and round-relax + the
           // polish below then spent 8.24 + 0.93 = 9.17 s anyway.  Their
           // wall does not accrue to heur_spent_ either, so the chain's own
           // "budget spent" line under-reports by exactly that.
           //
           // HBS_HEUR_ROUND_BUDGETED PUTS BOTH UNDER THE CHECK, AND SHIPS
           // OFF.  It is a diagnostic arm, not the intended design, because
-          // the two call sites do DIFFERENT JOBS and the single "rounding"
-          // label hides it:
+          // the two call sites do DIFFERENT JOBS -- and they are ONE ENGINE
+          // differing only in its INPUT, which is what the names now say
+          // (they used to be round-root / round-polish, a call-SITE name
+          // and a verb, neither of which is the distinction):
           //
-          //   round-root    runs on data_out->mip_solution, a relaxation
-          //                 point.  A pure PRODUCER.
-          //   round-polish  loops over every found candidate and re-solves
-          //                 the leader objective over the region that
-          //                 candidate's own complementarity pattern
-          //                 defines.  The candidate is feasible for that
-          //                 region, so the polish can only match or beat
-          //                 it: a genuine IMPROVER, and unconditional is
-          //                 exactly what an improver should be.
+          //   round-relax  runs on data_out->mip_solution, a RELAXATION
+          //                point.  A pure PRODUCER.
+          //   round-cand   loops over every found CANDIDATE and re-solves
+          //                the leader objective over the region that
+          //                candidate's own complementarity pattern
+          //                defines.  The candidate is feasible for that
+          //                region, so the polish can only match or beat
+          //                it: a genuine IMPROVER, and unconditional is
+          //                exactly what an improver should be.
           //
           // A blanket stop suppresses the improver along with the producer,
           // which is the wrong half.  So this knob exists to MEASURE the
@@ -969,7 +971,7 @@ namespace highs::bilevel
           // Note what the knob can and cannot reach: a parallel rounding
           // lane was launched before any candidate existed, so it is
           // already paid for and is joined either way.  Only the SEQUENTIAL
-          // round-root launch is skippable.
+          // round-relax launch is skippable.
           const bool round_budgeted =
             ::highs::bilevel::util::hbs_env_on("HBS_HEUR_ROUND_BUDGETED",
                                                false);
@@ -999,7 +1001,7 @@ namespace highs::bilevel
                   catch (const std::exception&) {}
                 }
               r_.heur_results_.push_back(
-                {"round-root", rc.found, rc.found ? rc.obj : Real(0),
+                {"round-relax", rc.found, rc.found ? rc.obj : Real(0),
                  rc.secs});
               // ...and under the knob it also ACCRUES, which it never did.
               // Being outside the budget was two things: never skipped, and
@@ -1490,7 +1492,7 @@ namespace highs::bilevel
                 else if (inj_dbg)
                   std::cerr << "[heur-inject] " << c.tag << " obj " << c.obj
                             << " CREATED (entry-bound inf)\n";
-                // "[round-root]" -> "round-root" (table row name)
+                // "[round-relax]" -> "round-relax" (table row name)
                 r_.injected_heur_ = c.tag;
                 if (r_.injected_heur_.size() >= 2 &&
                     r_.injected_heur_.front() == '[' &&
@@ -1511,7 +1513,7 @@ namespace highs::bilevel
                        const HighsCallbackOutput* data_out)
       {
         HeurCandidate pc;
-        pc.tag = "[round-polish]";
+        pc.tag = "[round-cand]";
         // The improvement bar only counts INTEGRAL candidates: a fractional
         // one (uninjectable, see candidate_integral) carries a relaxation-
         // grade objective that would block recording the feasible point its
@@ -1573,7 +1575,7 @@ namespace highs::bilevel
         pc.secs = std::chrono::duration<Real>(
           std::chrono::steady_clock::now() - t0).count();
         r_.heur_results_.push_back(
-          {"round-polish", pc.found, pc.found ? pc.obj : Real(0), pc.secs});
+          {"round-cand", pc.found, pc.found ? pc.obj : Real(0), pc.secs});
         return pc;
       }
 
@@ -1950,7 +1952,7 @@ namespace highs::bilevel
       rounding_compute_root(const HighsCallbackOutput* data_out)
       {
         HeurCandidate c;
-        c.tag = "[round-root]";
+        c.tag = "[round-relax]";
         const auto t0 = std::chrono::steady_clock::now();
         if (Dimension(data_out->mip_solution.size())
             != ::highs::bilevel::util::hgs_num_vars(r_.model_))

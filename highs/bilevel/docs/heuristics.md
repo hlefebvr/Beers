@@ -351,7 +351,7 @@ model-intrinsic ub is `+inf`), so releasing it restores the modeller's own
 formulation and `y_j` at its UPPER bound is the rare case -- which is why the
 ub release cost so much less than the lb one would have. But "less" is not
 "nothing", and the release was ALSO measured to be the coarser perturbation on
-the channel where both were available: on the `round-polish` channel below it
+the channel where both were available: on the `round-cand` channel below it
 re-rolled node counts the aggregation left identical to the do-nothing arm.
 
 ### MEASURED, when the ub side switched (2026-08-27)
@@ -444,7 +444,7 @@ Neither side is a strict improvement, and the reason is structural.
 `polish_candidate` re-assembles EVERY candidate into a KKT vector and hands it
 to `BilevelRounding::run`, whose sigma decode reads the DUAL entries to choose
 a side per complementarity pair. So changing which optimal dual greedy returns
-changes the point `round-polish` produces -- at an unchanged objective -- and
+changes the point `round-cand` produces -- at an unchanged objective -- and
 therefore changes the tree, on instances where greedy's own candidate is never
 injected.
 
@@ -502,7 +502,7 @@ exactness check -- are primal, out of any repair's reach.
 
 Measured (`HBS_DETERMINISTIC=1`, sequential, pinned binary + .so):
 
-* `biella1_0_100`: baseline skipped padm/greedy-sweep/round-polish and starred
+* `biella1_0_100`: baseline skipped padm/greedy-sweep/round-cand and starred
   a `greedy-root` point it then rejected. Now the rejection is seen first, the
   short-circuit does not fire, all five lanes run, and no lane is starred --
   because none was taken. Same optimum, same 489 nodes, 7.3 s -> 8.1 s (the
@@ -510,7 +510,7 @@ Measured (`HBS_DETERMINISTIC=1`, sequential, pinned binary + .so):
 * `tree-50_1-5-5_007` with `HBS_PADM_DUAL_BOUNDS=0` (a supported knob that
   restores the free-ranged 2nd block, so PADM's duals violate the model and
   the closure guard refuses the repair): baseline starred the rejected
-  `padm-root` 30.0 and stopped. Now `padm-root` is rejected and `round-root`
+  `padm-root` 30.0 and stopped. Now `padm-root` is rejected and `round-relax`
   49.0 is offered and certified -- the second candidate gets the turn the
   burned slot used to deny it. Same optimum 24, same 547 nodes.
 * Exposure is small by design: on the 434-instance baseline only

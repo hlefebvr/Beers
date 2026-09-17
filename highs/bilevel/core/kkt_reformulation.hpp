@@ -3345,7 +3345,7 @@ namespace highs::bilevel
       // 0.05 (2026-09-15, user decision).  Two things to be honest about.
       //
       // First, the sweep above was taken with ROUNDING OUTSIDE the budget:
-      // round-root and the polish ran whatever the pool said, so a pool
+      // round-relax and the polish ran whatever the pool said, so a pool
       // sized against the engines it did bound was sized against an
       // incomplete chain.  The rounding tax is real and measured -- 9.17 s
       // on neos-5104907-jarama_0_100 -- and raising the fraction is what
@@ -3353,8 +3353,8 @@ namespace highs::bilevel
       //
       // Second, and this is the part a later reader would otherwise get
       // wrong: rounding is NOT in the budget at the shipped default.
-      // HBS_HEUR_ROUND_BUDGETED ships OFF, because round-root (producer)
-      // and round-polish (improver) want opposite treatment and a blanket
+      // HBS_HEUR_ROUND_BUDGETED ships OFF, because round-relax (producer)
+      // and round-cand (improver) want opposite treatment and a blanket
       // stop suppresses the improver.  So this raise does not yet buy the
       // slack it was asked for; it makes the room ahead of the rule, and
       // what it costs meanwhile is bounded by the sweep above -- the two
@@ -3374,8 +3374,8 @@ namespace highs::bilevel
       // engines all produced nothing", so a cheap early win guarantees
       // maximum waste -- `tbfp-network_0_100`, greedy holds the answer at
       // 0.9 s and the chain then spends 16.0 s producing nothing (`padm-root`
-      // 6.14, `greedy-sweep` 4.20 re-deriving the SAME 67.9797, `round-root`
-      // 5.44, `round-polish` 0.25) and overruns a 300 s limit by 8.88 s.
+      // 6.14, `greedy-sweep` 4.20 re-deriving the SAME 67.9797, `round-relax`
+      // 5.44, `round-cand` 0.25) and overruns a 300 s limit by 8.88 s.
       //
       // Before ANY gate is added, the per-engine contribution has to be
       // measured -- twice now something has been gated before it was known
