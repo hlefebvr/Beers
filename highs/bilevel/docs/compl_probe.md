@@ -1132,3 +1132,36 @@ node count and LP iterations -- on xuLarge600-10, xuLarge1000-8,
 eil33-2_0_100, mushroom-best_50_50, bmilplib_410_8, interKP-400-100-8-3,
 nursesched-sprint02_0_100, neos-2978193-inde_50_50, OR5x250-0.50_9.dat-50,
 general20-30-20-20-20-1, K5020W20.KNP and weish10.dat-100.  ctest 43/43.
+
+### Branch cleanup 2 (2026-09-17): never-varied knobs become constants
+
+Removed, per the no-tombstone policy (rows dropped from solver_options.md
+and env_knob_audit.md; the measurements stay in this file):
+
+* The trace-only "base-witnessed sides" diagnostic in `[probe-lp]`
+  (`dbg_base_col`, `dbg_free_*`): it measured the base-optimum witness,
+  which no longer exists.
+* Default-on A/B switches never set in any recorded run, now the default
+  behaviour unconditionally: `HBS_PROBE_PERTURB` (perturbation stays on --
+  load-bearing for the objective-bound bailout), `HBS_PROBE_FUTILITY`
+  (30 effort-secs, `kProbeFutilitySecs`), `HBS_PROBE_EVALPROP` (the adaptive
+  policy only: propagate for 50 warm-up evals, keep it if it refuted),
+  `HBS_PROBE_DECPROP` (batch every 8th decision, `kProbeDecPropBatch`),
+  `HBS_PROBE_ADAPT` (the per-side explore-then-commit stall; the alternative
+  pass-wide `stallCheck` path is deleted), `HBS_PROBE_ROOTLB` and
+  `HBS_PROBE_DUALPROOF` (both by-products always harvested).
+* Parameters of the shipping levers never varied: `HBS_PROBE_TAIL_FRAC`
+  (1.0), `HBS_PROBE_CAPOUT_SECS` (2), `HBS_PROBE_PROPSWEEP_STALL` (400),
+  `HBS_PROBE_ORDER_FALLBACK_FRAC` (0.02), `HBS_PROBE_FALLBACK_MIN` (5),
+  `HBS_PROBE_FALLBACK_FRAC` (1.0), `HBS_PROBE_FALLBACK_FUTILE` (2) -- all
+  `constexpr k*` now, each with its measurement in the comment.  Kept as
+  knobs: `TAIL_MIN`, `CAPOUT`, `ITERLIMIT`, `PROPSWEEP`, `PROPSWEEP_WORK`,
+  `REDCOST` (the levers and the two parameters that were swept), and the
+  `-j >= 2` family (`STREAM`, `ZORDER`, `HIGHS_COMPL_PROBE_BACKGROUND` /
+  `_SERIAL` / `_PAR`), which is reviewed separately with the parallel work.
+* `HIGHS_COMPL_PROBE` bit 0 (review backlog 3.12) now gates the column
+  loop, its pre-sniff, its fallback and its share of the propagation sweep,
+  so `=2` is row pins only, as documented.
+
+Verified bit-identical (objective, dual bound, nodes, LP iterations) against
+the pre-cleanup binary on the same 12 instances as cleanup 1; ctest passes.

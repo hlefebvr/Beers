@@ -445,15 +445,8 @@ these 30 knobs touch the root pass at all; the rest are gated behind `!atRoot`
 | knob | class | read site (file:line) | default | what it does | doc? | conf |
 |---|---|---|---|---|---|---|
 | `HBS_PROBE_TRACE` | live-diagnostic | `highs/mip/HighsMipSolverData.cpp:67` | off (presence-test) | `ProbeEnvConfig::trace`; stderr probe traces (10 consumers) plus the `trace_time` accumulators at :1390 | no | high |
-| `HBS_PROBE_PERTURB` | live-default | `highs/mip/HighsMipSolverData.cpp:68` | 1 (on) | `ProbeEnvConfig::perturb` (:1158 serial, :2018 bg); `=0` zeroes `dual_simplex_cost_perturbation_multiplier` on the probe LP, load-bearing for the objective-bound bailout | no | high |
-| `HBS_PROBE_FUTILITY` | live-default | `highs/mip/HighsMipSolverData.cpp:70` | 30.0 | `futility_secs` (:1375 → `futileAbort()`): aborts a probe pass that produced no decision after N effort-seconds | no | high |
-| `HBS_PROBE_EVALPROP` | live-default | `highs/mip/HighsMipSolverData.cpp:73` | 2 (adaptive) | `eval_prop_mode` (:1411-1414): per-eval propagation of the forced side (0 never / 1 always / 2 adaptive) | no | high |
-| `HBS_PROBE_DECPROP` | live-default | `highs/mip/HighsMipSolverData.cpp:74` | 8 | `dec_prop` (:1498): `applyDecision` cascade-propagation cadence | no | high |
-| `HBS_PROBE_ADAPT` | live-default | `highs/mip/HighsMipSolverData.cpp:75` | 1 (on) | `adapt` (:1604, :1691-1697): per-side adaptive stall abort instead of the joint `stallCheck()` | no | high |
 | `HBS_PROBE_STREAM` | live-default (`-j>=2`) | `highs/mip/HighsMipSolverData.cpp:76` | 1 (on) | `stream` → `cfg.stream_live` (:1843): bg probe publishes each fixing live vs batching at pass end | no | high |
 | `HBS_PROBE_ZORDER` | live-default (`-j>=2`) | `highs/mip/HighsMipSolverData.cpp:77` | 1 (on) | `zorder` (:1819, :1857-1870): descending best-z re-sweep ordering in the bg probe | no | high |
-| `HBS_PROBE_ROOTLB` | live-default | `highs/mip/HighsMipSolverData.cpp:78` | 1 (on) | `rootlb` (bg :1846/:1868 and serial :2228/:2290/:2304/:2336): enables the improving-solution lower-bound by-product sink | no | high |
-| `HBS_PROBE_DUALPROOF` | live-default | `highs/mip/HighsMipSolverData.cpp:79` | 1 (on) | `dualproof` (bg :1847-1869, serial :2229-2337): harvests refutation dual proofs, applied as FBBT rows at :2389-2391 | no | high |
 | `HIGHS_COMPL_REDCOST` | live-default | `highs/mip/HighsMipSolverData.cpp:977` (+1 echo) | 3 | Bitmask via `complRedcostMode()`; bit0→:2415, bit1→:1073, bit2→:1051, bit3→:4428 — all four bits have live consumers | yes | high |
 | `HIGHS_COMPL_REDCOST_LOG` | live-diagnostic | `highs/mip/HighsMipSolverData.cpp:984` | 0 (off) | `complRedcostLog()`; log prints only (7 sites) | yes | high |
 | `HIGHS_COMPL_PROBE` | live-default | `highs/mip/HighsMipSolverData.cpp:1124` | 7 | Bitmask via `complProbeMode()`; `&3` gate :1132/:2154, `&2` :1710, `&4` :1132/:2166/:2199/:2200, `&8` :2158, `&16` :1711. **Bit 0 has no dedicated consumer** — see notes | yes | high |

@@ -1265,7 +1265,9 @@ default would convert `kModelError`/`kLoadError` from a surfaced error into a
 silent "not optimal" branch. The fix has to be scoped to the PADM sub-solve
 path — e.g. a `hgs_status_or(model, fallback)` used only there.
 
-### 3.12 OPEN · MEDIUM · `HIGHS_COMPL_PROBE` bit 0 has no consumer
+### 3.12 FIXED 2026-09-17 · MEDIUM · `HIGHS_COMPL_PROBE` bit 0 has no consumer
+
+Fixed on `probe-efficiency`: bit 0 now gates the column loop, its pre-sniff, its fallback and its share of the propagation sweep, so `=2` is row pins only.  Original report:
 `highs/mip/HighsMipSolverData.cpp:1132, 2154`
 
 The knob is documented as a bitmask whose bit 0 selects column-pair probing and

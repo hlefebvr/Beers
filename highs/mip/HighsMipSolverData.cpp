@@ -70,67 +70,58 @@ constexpr int kPropsweepEvals = 50000;
 // Pre-sniff length: the top (largest-value) pairs evaluated on a copy before
 // the main ascending scan.  Was HBS_PROBE_SNIFF; only the default was used.
 constexpr size_t kPresniffLen = 4;
+// Parameters of the probe pass that were knobs but were never varied in any
+// recorded run (2026-09-17 cleanup; each keeps its measurement in
+// docs/compl_probe.md).  Per-eval propagation is the adaptive policy (warm-up
+// of 50 evals, kept only if it refuted something) and the decision cascade
+// propagates every 8th decision -- both were HBS_PROBE_EVALPROP / _DECPROP,
+// whose non-default modes measured worse or never ran.  Cost perturbation
+// stays ON for probe LPs: it is load-bearing for the objective-bound bailout
+// (was HBS_PROBE_PERTURB).  The per-side explore-then-commit stall is
+// unconditional (was HBS_PROBE_ADAPT); the improving-solution bound and the
+// dual proofs are always harvested (were HBS_PROBE_ROOTLB / _DUALPROOF).
+constexpr double kProbeFutilitySecs = 30.0;    // was HBS_PROBE_FUTILITY
+constexpr int kProbeDecPropBatch = 8;          // was HBS_PROBE_DECPROP
+constexpr double kProbeTailFrac = 1.0;         // was HBS_PROBE_TAIL_FRAC
+constexpr double kProbeCapoutSecs = 2.0;       // was HBS_PROBE_CAPOUT_SECS
+constexpr int kPropsweepStall = 400;           // was HBS_PROBE_PROPSWEEP_STALL
+constexpr double kFallbackFrac = 0.02;         // was HBS_PROBE_ORDER_FALLBACK_FRAC
+constexpr double kFallbackMinSecs = 5.0;       // was HBS_PROBE_FALLBACK_MIN
+constexpr double kFallbackEffortFrac = 1.0;    // was HBS_PROBE_FALLBACK_FRAC
+constexpr double kFallbackFutileSecs = 2.0;    // was HBS_PROBE_FALLBACK_FUTILE
 struct ProbeEnvConfig {
   bool trace;          // HBS_PROBE_TRACE: probe tracing/time-split diagnostics
-  bool perturb;        // HBS_PROBE_PERTURB: probe-LP cost perturbation (dflt on)
-  double futility_secs;  // HBS_PROBE_FUTILITY: futility-gate effort-seconds
-  int eval_prop_mode;  // HBS_PROBE_EVALPROP: 2=adaptive (dflt), 1=always, 0=off
-  int dec_prop;        // HBS_PROBE_DECPROP: propagate every N-th decision
-  bool adapt;          // HBS_PROBE_ADAPT: per-side explore-then-commit (dflt on)
   bool stream;         // HBS_PROBE_STREAM: bg probe streams fixings (dflt on)
   bool zorder;         // HBS_PROBE_ZORDER: z-history re-sweep order (dflt on)
-  bool rootlb;         // HBS_PROBE_ROOTLB: improving-lb by-product (dflt on)
-  bool dualproof;      // HBS_PROBE_DUALPROOF: dual-proof by-product (dflt on)
-  // EXPERIMENTS (2026-09-11).  The three levers (basewit, tail_min, capout)
-  // are default OFF; tail_frac / capout_secs / iter_limit are their
-  // parameters and carry their tested defaults.
-  // HBS_PROBE_BASEWIT=1: skip the forced LP of a side the current base
-  // optimum already satisfies (lossless: z == base objective exactly).
-  // HBS_PROBE_WITMISS (default 1): whether a witness-skipped side counts as
-  // a MISS for the per-side yield-stall.  1 reproduces the pre-witness
-  // scan/abort behaviour exactly; 0 counts only sides the LP was actually
-  // asked about, so a run of trivially satisfied pairs (both sides no-ops
-  // at the base optimum) cannot abort the pass before its productive
-  // region -- the failure mode of smallest-value-first on eil33.
-  // HBS_PROBE_TAIL_MIN (effort-secs, 0 = off) / HBS_PROBE_TAIL_FRAC: abort a
-  // pass once the effort since its last decision exceeds
-  // max(_MIN, _FRAC x effort spent up to that decision).
+  // HBS_PROBE_TAIL_MIN (effort-secs, 0 = off, default 2): abort a pass once
+  // the effort since its last decision exceeds max(TAIL_MIN,
+  // kProbeTailFrac x effort spent up to that decision).
   double tail_min;
-  double tail_frac;
-  // HBS_PROBE_CAPOUT=k (0 = off): after k CONSECUTIVE forced solves that hit
-  // the per-solve iteration cap, PAUSE the LP (propagation-only evals) for 8
-  // evals; a retry that caps again doubles the pause, a converging retry
+  // HBS_PROBE_CAPOUT=k (0 = off, default 3): after k CONSECUTIVE forced
+  // solves that hit the per-solve iteration cap (and have burnt at least
+  // kProbeCapoutSecs effort-secs), PAUSE the LP (propagation-only evals) for
+  // 8 evals; a retry that caps again doubles the pause, a converging retry
   // resets it.
   int capout;
-  // HBS_PROBE_CAPOUT_SECS (default 2): the consecutive cap-outs must also
-  // have burnt at least this much effort (effort-secs) before the pause
-  // arms.  (Does not separate nw04 from co-100 -- see docs/compl_probe.md.)
-  double capout_secs;
   // HBS_PROBE_ITERLIMIT (default 200; <= 0 or unparsable = default): the
   // per-solve simplex iteration cap of EVERY probe LP (serial, parallel
   // workers, background copy).
   int iter_limit;
-  // 2026-09-14 second wave (all default OFF):
-  // HBS_PROBE_PROPSWEEP=1: propagation-only sweep over ALL pairs before any
-  // LP work (classic probing).  The eval count is bounded by kPropsweepEvals
-  // below, but that backstop has never bound in practice: the work and stall
-  // budgets always fire first (measured 2026-09-16, arms `sweeplo`/`sweephi`).
+  // HBS_PROBE_PROPSWEEP (default 1): propagation-only sweep over ALL pairs
+  // before any LP work (classic probing).  Bounded by kPropsweepEvals (never
+  // binds), the kPropsweepStall yield stall and the propsweep_work budget.
   bool propsweep;
-  // HBS_PROBE_PROPSWEEP_STALL (default 400; was 1000): consecutive sweep
-  // evals without a decision that end the sweep.  nw04-0.1 /
-  // neos-4722843-widden spent 116 s / 112 s propagating 32k / 266k evals
-  // for zero decisions; at 1000 nw04 still paid 6 s (3.6 ms per
-  // propagation) for nothing.
-  int propsweep_stall;
-  // HBS_PROBE_PROPSWEEP_WORK (default 5e8; ~2-7 s of sweep at the 70-240 M units/s calibrated 2026-09-14): the sweep's work budget in
-  // propagated ROWS (HighsDomain::getPropWork), deterministic.  Its
-  // per-eval cost is propagation, which the LP-tick effort meter does not
-  // see: neos-4722843-widden spent 111 s on 50k evals at 2 ms each for 162
+  // HBS_PROBE_PROPSWEEP_WORK (default 5e8; ~2-7 s of sweep at the 70-240 M
+  // units/s calibrated 2026-09-14): the sweep's work budget in
+  // HighsDomain::getPropWork units, deterministic.  Its per-eval cost is
+  // propagation, which the LP-tick effort meter does not see:
+  // neos-4722843-widden spent 111 s on 50k evals at 2 ms each for 162
   // fixings.  (A first cut used wall-clock seconds; that made the sweep's
   // decision set load-dependent and was withdrawn.)
   double propsweep_work;
-  // HBS_PROBE_REDCOST=1: reduced-cost fixing from the duals of every new
-  // base optimum (the decided side's own solve), not only the root's.
+  // HBS_PROBE_REDCOST (default 1): reduced-cost fixing from the duals of
+  // every new base optimum (the decided side's own solve), not only the
+  // root's.
   bool redcost;
 };
 const ProbeEnvConfig& probeEnv() {
@@ -152,23 +143,13 @@ const ProbeEnvConfig& probeEnv() {
       return p ? std::atof(p) : dflt;
     };
     c.trace = flagSet("HBS_PROBE_TRACE");
-    c.perturb = flagDefaultOn("HBS_PROBE_PERTURB");
-    c.futility_secs = dblKnob("HBS_PROBE_FUTILITY", 30.0);
-    c.eval_prop_mode = intKnob("HBS_PROBE_EVALPROP", 2);
-    c.dec_prop = intKnob("HBS_PROBE_DECPROP", 8);
-    c.adapt = flagDefaultOn("HBS_PROBE_ADAPT");
     c.stream = flagDefaultOn("HBS_PROBE_STREAM");
     c.zorder = flagDefaultOn("HBS_PROBE_ZORDER");
-    c.rootlb = flagDefaultOn("HBS_PROBE_ROOTLB");
-    c.dualproof = flagDefaultOn("HBS_PROBE_DUALPROOF");
     c.tail_min = dblKnob("HBS_PROBE_TAIL_MIN", 2.0);
-    c.tail_frac = dblKnob("HBS_PROBE_TAIL_FRAC", 1.0);
     c.capout = intKnob("HBS_PROBE_CAPOUT", 3);
-    c.capout_secs = dblKnob("HBS_PROBE_CAPOUT_SECS", 2.0);
     c.iter_limit = intKnob("HBS_PROBE_ITERLIMIT", 200);
     if (c.iter_limit <= 0) c.iter_limit = 200;
     c.propsweep = intKnob("HBS_PROBE_PROPSWEEP", 1) != 0;
-    c.propsweep_stall = intKnob("HBS_PROBE_PROPSWEEP_STALL", 400);
     c.propsweep_work = dblKnob("HBS_PROBE_PROPSWEEP_WORK", 5e8);
     c.redcost = intKnob("HBS_PROBE_REDCOST", 1) != 0;
     return c;
@@ -1208,11 +1189,14 @@ void HighsMipSolverData::complementarityAddRootRedcost(
   }
 }
 
-// HIGHS_COMPL_PROBE bitmask: bit 0 = column-pair decisions, bit 1 =
-// row-pin decisions, bit 2 = LP-backed probes, bit 3 = also probe
-// mid-search (per incumbent improvement); 0 disables.  Default 7:
-// mid-search passes are opt-in -- their cutoff-valid decisions reshape
-// the tree with instance-dependent sign. (measurements: docs/compl_probe.md)
+// HIGHS_COMPL_PROBE bitmask: bit 0 = column-pair probing (the column loop,
+// its pre-sniff, its fallback and its share of the propagation sweep), bit 1
+// = row-pin probing, bit 2 = LP-backed probes, bit 3 = also probe
+// mid-search (per incumbent improvement), bit 4 = row pins even after the
+// tree started; 0 disables.  Default 7: mid-search passes are opt-in --
+// their cutoff-valid decisions reshape the tree with instance-dependent
+// sign.  (Until 2026-09-17 bit 0 had no consumer and =2 still probed the
+// column pairs -- review backlog 3.12.)  (measurements: docs/compl_probe.md)
 static int complProbeMode() {
   static const int v = [] {
     const char* p = std::getenv("HIGHS_COMPL_PROBE");
@@ -1254,12 +1238,7 @@ void HighsMipSolverData::complementarityProbeSeedLp(
   // Cost perturbation stays ON for probe LPs -- it is LOAD-BEARING, not just
   // anti-cycling: the PERTURBED dual objective crossing the cutoff triggers
   // the objective-bound bailout (confirmed by the exact Lagrangian check).
-  // HBS_PROBE_PERTURB=0 disables it (experiments only).
-  // (measurements: docs/compl_probe.md)
-  const bool probe_perturb = probeEnv().perturb;
-  if (!probe_perturb)
-    complprobelp->getLpSolver().setOptionValue(
-        "dual_simplex_cost_perturbation_multiplier", 0.0);
+  // (measurements: docs/compl_probe.md; the =0 switch was HBS_PROBE_PERTURB)
   if (probeEnv().trace)
     fprintf(stderr,
             "[probe] seed complprobelp: lp_rows=%d model_rows=%d cuts_in_pool=%d "
@@ -1480,7 +1459,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // WORK (HBS_DETERMINISTIC=0 restores wall clock).  Default 30
   // effort-seconds, set by calibration 2026-08-06.
   // (calibration + neos futility analysis: docs/compl_probe.md)
-  const double futility_secs = probeEnv().futility_secs;
+  const double futility_secs = kProbeFutilitySecs;
   const bool futility_det = ::highs::bilevel::core::det_effort();
   const double futility_effort0 =
       !use_lp ? 0.0
@@ -1501,20 +1480,8 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // force changeBound, backtrack+flushDomain, decision cascades.
   double dbg_t_chg = 0.0, dbg_t_back = 0.0, dbg_t_dec = 0.0;
   const double dbg_pass_t0 = trace_time ? mipsolver.timer_.read() : 0.0;
-  // Trace-only diagnostic: the base optimum as a primal witness.  A forced
-  // side that the base solution already satisfies cannot be refuted (the
-  // base point is feasible for the forced LP and lies below the cutoff), so
-  // its LP solve is pure cost.  Counts those sides and their iterations.
-  std::vector<double> dbg_base_col;
-  double dbg_base_obj = -kHighsInf;
-  if (trace_time && use_lp && lp->unscaledDualFeasible(warm_status) &&
-      lp->getObjective() < cutoff) {
-    dbg_base_col = lp->getSolution().col_value;
-    dbg_base_obj = lp->getObjective();
-  }
-  size_t dbg_lp_solves = 0, dbg_free_sides = 0, dbg_free_wrong = 0;
-  int64_t dbg_it_total = 0, dbg_it_ref = 0, dbg_it_free = 0;
-  double dbg_free_dz_max = 0.0;
+  size_t dbg_lp_solves = 0;
+  int64_t dbg_it_total = 0, dbg_it_ref = 0;
   // Per-solve iteration counts, split by outcome, for the cap analysis; and
   // the pass position (evals, LP wall) of the last decision for the
   // dead-tail analysis.
@@ -1561,7 +1528,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // max(_MIN, _FRAC x effort spent up to that decision) in the same
   // deterministic effort units as the futility gate.
   const double tail_min = probeEnv().tail_min;
-  const double tail_frac = probeEnv().tail_frac;
+  const double tail_frac = kProbeTailFrac;
   const bool tail_on = tail_min > 0.0 && use_lp;
   bool tail_seen = false;
   double tail_last_dec = 0.0;
@@ -1592,7 +1559,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   bool lp_off = false;
   size_t capout_pause = 8, capout_resume_at = 0;
   size_t capout_pauses = 0;
-  const double capout_secs = probeEnv().capout_secs;
+  const double capout_secs = kProbeCapoutSecs;
   double capout_run_effort0 = 0.0;  // effort at the start of the current run
   // The LP holds un-flushed state (the last eval's force, or a decision's
   // bound change) that must reach it before its next solve; only while this
@@ -1613,10 +1580,8 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     // a weaker relaxation, so z can only be weaker -- fewer decisions at
     // worst, never a wrong one.  Adaptive propagates for a warm-up window and
     // drops it if it refuted nothing. (measurements: docs/compl_probe.md)
-    const int eval_prop_mode = probeEnv().eval_prop_mode;
     const bool eval_prop =
-        eval_prop_mode == 1 || force_eval_prop ||
-        (eval_prop_mode == 2 && (dbg_scanned <= 50 || dbg_prop > 0));
+        force_eval_prop || dbg_scanned <= 50 || dbg_prop > 0;
     const size_t stack0 = dom.getDomainChangeStack().size();
     {
       const double tc0 = trace_time ? mipsolver.timer_.read() : 0.0;
@@ -1643,12 +1608,6 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       const double lp_t0 = trace_time ? mipsolver.timer_.read() : 0.0;
       const int64_t dbg_it0 = trace_time ? lp->getNumLpIterations() : 0;
       const double capout_e0 = capout_k > 0 ? futilityElapsed() : 0.0;
-      const bool dbg_free =
-          !dbg_base_col.empty() && !force.isRow && force.column >= 0 &&
-          force.column < (HighsInt)dbg_base_col.size() &&
-          (force.boundtype == HighsBoundType::kUpper
-               ? dbg_base_col[force.column] <= force.boundval + feastol
-               : dbg_base_col[force.column] >= force.boundval - feastol);
       const int64_t it_before = lp->getNumLpIterations();
       HighsLpRelaxation::Status st = lp->resolveLp(&dom);
       last_lp_iters = lp->getNumLpIterations() - it_before;
@@ -1697,13 +1656,6 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
             (lp->unscaledDualFeasible(st) && o_now >= cutoff);
         if (refuted_now) dbg_it_ref += dit;
         (refuted_now ? dbg_it_refuted : dbg_it_open).push_back(dit);
-        if (dbg_free) {
-          ++dbg_free_sides;
-          dbg_it_free += dit;
-          if (refuted_now) ++dbg_free_wrong;
-          if (!refuted_now && lp->unscaledDualFeasible(st) && o_now < kHighsInf)
-            dbg_free_dz_max = std::max(dbg_free_dz_max, o_now - dbg_base_obj);
-        }
       }
       const double o = lp->getObjective();
       const bool dfeas = lp->unscaledDualFeasible(st);
@@ -1761,7 +1713,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       // un-flushed state (the last solved eval's force, a decision, a peer
       // drain) the lists are either flushed now or kept for the next flush,
       // never dropped: the first cut cleared them unconditionally, so every
-      // retry solved a wrongly restricted LP, and an adapt-aborted side
+      // retry solved a wrongly restricted LP, and a stall-aborted side
       // (lp_allowed == false) could drop a decision's bound for good.
       const bool lp_paused = lp_off && dbg_scanned < capout_resume_at;
       if (use_lp && lp_allowed && (!lp_paused || lp_dirty)) {
@@ -1785,7 +1737,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // only weakens later z bounds -- fewer decisions at worst, never wrong
   // ones), it only risks thinning the cascade.
   // (measurements: docs/compl_probe.md)
-  const int dec_prop = probeEnv().dec_prop;
+  const int dec_prop = kProbeDecPropBatch;
   int dec_since_prop = 0;
   auto applyDecision = [&](const HighsDomainChange& side) {
     const double td0 = trace_time ? mipsolver.timer_.read() : 0.0;
@@ -1885,28 +1837,13 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       share->proved.store(true, std::memory_order_relaxed);
     }
   };
-  size_t since_dec = 0, dec_hwm = out.size();
-  bool seen_decision = false;
-  auto stallCheck = [&]() -> bool {
-    // Yield-stall, counted only after the first decision (a warm-up before the
-    // first refutation is not a stall). Returns true to stop the pass.
-    if (out.size() > dec_hwm) {
-      dec_hwm = out.size();
-      since_dec = 0;
-      seen_decision = true;
-    } else if (seen_decision && ++since_dec >= stall_limit) {
-      return true;
-    }
-    return false;
-  };
-  // Value-ordered explore-then-commit (HBS_PROBE_ADAPT, default on): each
+  // Per-side explore-then-commit (was HBS_PROBE_ADAPT, always on): each
   // forced side -- A (dual lambda=0) and B (primal s=0/row active) -- runs an
   // INDEPENDENT yield-stall armed from the FIRST probe; stall_limit
-  // consecutive misses on the highest-value pairs aborts that side (fall back
-  // to propagation-only), a refutation revives it, both sides aborted breaks
-  // the loop.  Skipping only ever forgoes a valid fixing (larger tree), never
-  // emits a wrong one, so correctness holds regardless of stall_limit.
-  const bool adapt = probeEnv().adapt;
+  // consecutive misses aborts that side (fall back to propagation-only), a
+  // refutation revives it, both sides aborted breaks the loop.  Skipping only
+  // ever forgoes a valid fixing (larger tree), never emits a wrong one, so
+  // correctness holds regardless of stall_limit.
   size_t missA_c = 0, missB_c = 0;      // column-loop per-side consecutive misses
   bool abortA_c = false, abortB_c = false;
   auto updateSide = [&](bool refuted, bool did_lp, size_t& miss, bool& aborted) {
@@ -1916,8 +1853,8 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // Futility gate (HBS_PROBE_FUTILITY = effort-seconds, default 30, 0
   // disables): abort a pass that has produced NO decision anywhere -- own,
   // peer, or closure -- after this much effort; once a pass finds any fixing
-  // the gate is off (dry-up after productivity is stallCheck's job).  Like
-  // the adapt/stall aborts above, stopping only ever forgoes potential
+  // the gate is off (dry-up after productivity is the per-side stall's job).  Like
+  // the per-side stall aborts above, stopping only ever forgoes potential
   // fixings, never emits a wrong one.  WALL-based on purpose:
   // objective-quality signals are family-dependent dead ends.
   // (dead-end catalog + measurements: docs/compl_probe.md)
@@ -2101,36 +2038,20 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   size_t sweep_last_dec_out = 0, sweep_last_dec_eval = 0;
   double sweep_t0 = 0.0;
   int64_t sweep_work0 = 0;
-  static const double fallback_frac = [] {
-    const char* p = std::getenv("HBS_PROBE_ORDER_FALLBACK_FRAC");
-    return p ? std::atof(p) : 0.02;
-  }();
+  // The descending fallback fires when the ascending phase decided fewer
+  // than kFallbackFrac of the pairs it evaluated.  Its effort budget is
+  // max(kFallbackMinSecs, kFallbackEffortFrac x the effort spent before it):
+  // unbounded, the rescan on nursesched kept finding fixings (1943 vs the
+  // default's 933) at 3x the pivots (+20 % total wall); bounded, eil33 (whose
+  // ascending phase is ~free) keeps the floor.  A fallback that has decided
+  // NOTHING after kFallbackFutileSecs stops early: eil33's and nursesched's
+  // fallbacks decide within their first pairs, neos-950242's (nothing
+  // refutes anywhere) ran its whole floor for zero decisions (+8 % total).
+  const double fallback_frac = kFallbackFrac;
   size_t phase1_pairs = 0;  // pairs actually evaluated in the ascending phase
-  // Fallback effort budget: max(HBS_PROBE_FALLBACK_MIN effort-secs (5),
-  // HBS_PROBE_FALLBACK_FRAC (1.0) x the effort spent before the fallback).
-  // Without it the descending rescan on nursesched keeps finding fixings
-  // (1943 vs the default's 933) and runs 3x the default's pivots (+20 %
-  // total wall); with it the fallback is bounded by what the pass had
-  // already spent, and eil33 (whose ascending phase is ~free) keeps the
-  // floor.
-  static const double fallback_min_secs = [] {
-    const char* p = std::getenv("HBS_PROBE_FALLBACK_MIN");
-    return p ? std::atof(p) : 5.0;
-  }();
-  static const double fallback_effort_frac = [] {
-    const char* p = std::getenv("HBS_PROBE_FALLBACK_FRAC");
-    return p ? std::atof(p) : 1.0;
-  }();
-  // HBS_PROBE_FALLBACK_FUTILE (effort-secs, default 2, 0 = off): a fallback
-  // that has decided NOTHING after this much of its budget stops early.
-  // The fallback exists for eil33 / nursesched, whose large-value pairs
-  // refute within its first pairs; on neos-950242 (nothing refutes anywhere)
-  // it ran its whole 5-effort-second floor for zero decisions on top of the
-  // ascending phase's own futile stall run (+8 % total).
-  static const double fallback_futile_secs = [] {
-    const char* p = std::getenv("HBS_PROBE_FALLBACK_FUTILE");
-    return p ? std::atof(p) : 2.0;
-  }();
+  const double fallback_min_secs = kFallbackMinSecs;
+  const double fallback_effort_frac = kFallbackEffortFrac;
+  const double fallback_futile_secs = kFallbackFutileSecs;
   size_t fallback_dec0 = 0;
   double fallback_start = 0.0, fallback_budget = kHighsInf;
   int scan_phase = 1;
@@ -2202,8 +2123,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       if (out.size() > sweep_last_dec_out) {
         sweep_last_dec_out = out.size();
         sweep_last_dec_eval = dbg_scanned;
-      } else if (dbg_scanned - sweep_last_dec_eval >=
-                 (size_t)std::max(1, probeEnv().propsweep_stall)) {
+      } else if (dbg_scanned - sweep_last_dec_eval >= (size_t)kPropsweepStall) {
         break;
       }
     }
@@ -2251,8 +2171,8 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     // neither fixing propagates to infeasibility -- the case single-sided
     // probing misses. Exactly one side >= cutoff refutes it, so its
     // opposite is decided.
-    const bool doA = scan_phase != 5 && (!adapt || !abortA_c);  // LP-probe A unless aborted / sweep
-    const bool doB = scan_phase != 5 && (!adapt || !abortB_c);
+    const bool doA = scan_phase != 5 && !abortA_c;  // LP-probe A unless aborted / sweep
+    const bool doB = scan_phase != 5 && !abortB_c;
     const double zA = evalSide({0.0, lam, HighsBoundType::kUpper}, doA);
     afterSideA(zA, doB);
     if (cancel.load(std::memory_order_relaxed) || pastDeadline()) break;
@@ -2301,22 +2221,10 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       applyDecision({0.0, lam, HighsBoundType::kUpper});
     if (rA || rB) harvestPairDecision(rA, rB, v0);
     if (proved) break;
-    if (adapt) {
-      // Witness-skips count as misses: a hit means the LP would have returned
-      // z<cutoff (a miss), so this reproduces the baseline scan/abort behavior
-      // exactly -- the scan itself is not free (dense propagation per eval).
-      // A miss needs an LP answer: with WITMISS=0 a witness skip is none,
-      // in the two-cursor scan a 0-iteration no-op solve is none either.
-      const bool askedA = true;
-      const bool askedB = true;
-      updateSide(rA, doA && (askedA || rA), missA_c, abortA_c);
-      updateSide(rB, doB && (askedB || rB), missB_c, abortB_c);
-      if (abortA_c && abortB_c) {        // both column-loop sides unproductive
-        break;
-      }
-    } else {
-      if (stallCheck()) break;
-    }
+    // A side's miss counts whenever its LP was asked (doA / doB).
+    updateSide(rA, doA, missA_c, abortA_c);
+    updateSide(rB, doB, missB_c, abortB_c);
+    if (abortA_c && abortB_c) break;   // both column-loop sides unproductive
   }
   };  // columnLoop
   auto rowLoop = [&]() {
@@ -2349,8 +2257,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       if (out.size() > sweep_last_dec_out) {
         sweep_last_dec_out = out.size();
         sweep_last_dec_eval = dbg_scanned;
-      } else if (dbg_scanned - sweep_last_dec_eval >=
-                 (size_t)std::max(1, probeEnv().propsweep_stall)) {
+      } else if (dbg_scanned - sweep_last_dec_eval >= (size_t)kPropsweepStall) {
         break;
       }
     }
@@ -2372,8 +2279,8 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
             : HighsDomainChange{bv, row, HighsBoundType::kUpper, true};
     // side A forces lambda=0 (opposite = the row pin), side B forces the pin
     // (opposite lambda=0); closure/decision logic mirrors the column pairs.
-    const bool doA = scan_phase != 5 && (!adapt || !abortA_r);
-    const bool doB = scan_phase != 5 && (!adapt || !abortB_r);
+    const bool doA = scan_phase != 5 && !abortA_r;
+    const bool doB = scan_phase != 5 && !abortB_r;
     const double zA = evalSide({0.0, lam, HighsBoundType::kUpper}, doA);
     afterSideA(zA, doB);
     if (cancel.load(std::memory_order_relaxed) || pastDeadline()) break;
@@ -2397,13 +2304,9 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       applyDecision({0.0, lam, HighsBoundType::kUpper});
     if (rA || rB) harvestPairDecision(rA, rB, v0);
     if (proved) break;
-    if (adapt) {
-      updateSide(rA, doA, missA_r, abortA_r);
-      updateSide(rB, doB, missB_r, abortB_r);
-      if (abortA_r && abortB_r) break;   // both row-loop sides unproductive
-    } else if (stallCheck()) {
-      break;
-    }
+    updateSide(rA, doA, missA_r, abortA_r);
+    updateSide(rB, doB, missB_r, abortB_r);
+    if (abortA_r && abortB_r) break;   // both row-loop sides unproductive
   }
   };  // rowLoop
   // Loop sequencing per scan mode (docs/compl_probe.md, "Yield curves and
@@ -2427,7 +2330,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       sweep_t0 = mipsolver.timer_.read();
       sweep_work0 = dom.getPropWork();
       const size_t dec0 = out.size();
-      columnLoop();
+      if (mode & 1) columnLoop();
       if (!proved) rowLoop();
       force_eval_prop = false;
       sweep_decisions = out.size() - dec0;
@@ -2456,7 +2359,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       }
       redcostFixFromLp();
     }
-    if (use_lp && !proved) {
+    if (use_lp && !proved && (mode & 1)) {
       // Pre-sniff: the top pairs with propagation forced, solved on a
       // private COPY so the main LP's warm-start state is untouched; the
       // main LP's column bounds are then re-synced from the domain (the
@@ -2494,9 +2397,9 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
         fprintf(stderr, "[probe-order] pre-sniff of the top %zu pairs decided %zu\n",
                 kPresniffLen, presniff_decisions);
     }
-    columnLoop();
+    if (mode & 1) columnLoop();
     rowLoop();
-    if (!proved && scan_phase == 1 && !seen_peer_decision &&
+    if ((mode & 1) && !proved && scan_phase == 1 && !seen_peer_decision &&
         seq_ii < order.size() &&
         (double)(out.size() - presniff_decisions) <
             fallback_frac * (double)phase1_pairs) {
@@ -2540,16 +2443,10 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
             dbg_t_dec, 100.0 * dbg_t_dec / std::max(1e-9, pass_dt),
             rest, 100.0 * rest / std::max(1e-9, pass_dt));
     fprintf(stderr,
-            "[probe-lp] solves=%zu iters=%lld (%.1f/solve) refuted-iters=%lld "
-            "base-witnessed sides=%zu (%.0f%%) their-iters=%lld (%.1f/solve) "
-            "witnessed-but-refuted=%zu max(z-base)=%.3g\n",
+            "[probe-lp] solves=%zu iters=%lld (%.1f/solve) refuted-iters=%lld\n",
             dbg_lp_solves, (long long)dbg_it_total,
             dbg_lp_solves ? (double)dbg_it_total / dbg_lp_solves : 0.0,
-            (long long)dbg_it_ref, dbg_free_sides,
-            dbg_lp_solves ? 100.0 * dbg_free_sides / dbg_lp_solves : 0.0,
-            (long long)dbg_it_free,
-            dbg_free_sides ? (double)dbg_it_free / dbg_free_sides : 0.0,
-            dbg_free_wrong, dbg_free_dz_max);
+            (long long)dbg_it_ref);
     auto pct = [](std::vector<int64_t>& v, double q) -> long long {
       if (v.empty()) return 0;
       std::sort(v.begin(), v.end());
@@ -2643,14 +2540,11 @@ void HighsMipSolverData::backgroundProbeLoop(HighsDomain& dom,
       // thread prunes on them during search instead of after the pass. Default
       // ON for the background probe (j>=2); HBS_PROBE_STREAM=0 reverts to batch.
       const bool stream = probeEnv().stream;
-      // By-product gates (shared with the serial probe): the improving-
-      // solution bound and the refutation dual proofs.
-      const bool rootlb_on = probeEnv().rootlb;
-      const bool dualproof_on = probeEnv().dualproof;
+      // By-products (shared with the serial probe): the improving-solution
+      // bound and the refutation dual proofs are always harvested.
       // Proof context: pristine spawn snapshot as baseline + this sweep's
       // cutoff (the objective limit the forced solves run under).
-      if (dualproof_on && proof_baseline)
-        lp.setSideThreadProofContext(proof_baseline, cutoff);
+      if (proof_baseline) lp.setSideThreadProofContext(proof_baseline, cutoff);
       double sweep_lb = -kHighsInf;
       std::vector<ProbeProof> sweep_proofs;
       // First sweep: spawn-time value order. Re-sweeps: descending best-z.
@@ -2667,8 +2561,8 @@ void HighsMipSolverData::backgroundProbeLoop(HighsDomain& dom,
       cfg.force_row_pins = true;  // decisions queue to the sync barrier
       cfg.stream_live = stream;
       ProbePassOutputs sinks;
-      sinks.improving_lb = rootlb_on ? &sweep_lb : nullptr;
-      sinks.proofs = (dualproof_on && proof_baseline) ? &sweep_proofs : nullptr;
+      sinks.improving_lb = &sweep_lb;
+      sinks.proofs = proof_baseline ? &sweep_proofs : nullptr;
       sinks.pair_z = zorder_on ? &pair_z : nullptr;
       const bool proved = probePass(dom, &lp, cutoff, *use_order, stall_limit,
                                     bgprobe_cancel_, found, cfg, sinks);
@@ -2815,12 +2709,7 @@ void HighsMipSolverData::startBackgroundProbe(HighsLpRelaxation& rootlp) {
   lp->getLpSolver().initializeSingleThreadedProfiling(prof.get());
   lp->setIterationLimit(probeEnv().iter_limit);
   // Same probe-LP tuning as complementarityProbeSeedLp: perturbation stays
-  // ON (load-bearing bailout trigger -- see the comment there);
-  // HBS_PROBE_PERTURB=0 disables for experiments.
-  const bool bg_probe_perturb = probeEnv().perturb;
-  if (!bg_probe_perturb)
-    lp->getLpSolver().setOptionValue(
-        "dual_simplex_cost_perturbation_multiplier", 0.0);
+  // ON (load-bearing bailout trigger -- see the comment there).
   // Value-ordered scan (largest |root-LP value| first): shared with the serial
   // root probe -- free upside on the side.
   auto order =
@@ -3031,9 +2920,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   const size_t stall_limit = complProbeStallLimit(total_pairs);
   std::atomic<bool> no_cancel{false};
   std::vector<HighsDomainChange> decisions;
-  // By-product gates (shared with the background side-probe).
-  const bool rootlb_on = probeEnv().rootlb;
-  const bool dualproof_on = probeEnv().dualproof;
+  // By-products (shared with the background side-probe), always harvested.
   double improving_lb = -kHighsInf;
   std::vector<ProbeProof> proofs;
   // Parallel root pass (HIGHS_COMPL_PROBE_PAR = N workers; DEFAULT OFF):
@@ -3081,9 +2968,8 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
       workers[w].prof.reset(new HighsProfiling());
       workers[w].lp->getLpSolver().initializeSingleThreadedProfiling(
           workers[w].prof.get());
-      if (dualproof_on)
-        workers[w].lp->setSideThreadProofContext(&par_proof_baseline,
-                                                 upper_limit);
+      workers[w].lp->setSideThreadProofContext(&par_proof_baseline,
+                                               upper_limit);
     }
     {
       std::vector<std::thread> threads;
@@ -3094,8 +2980,8 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
           cfg.do_row_pairs = false;  // side workers slice the column pairs only
           cfg.deadline = probe_deadline;
           ProbePassOutputs sinks;
-          sinks.improving_lb = rootlb_on ? &workers[w].lb : nullptr;
-          sinks.proofs = dualproof_on ? &workers[w].proofs : nullptr;
+          sinks.improving_lb = &workers[w].lb;
+          sinks.proofs = &workers[w].proofs;
           sinks.share = &share;
           workers[w].proved =
               probePass(*workers[w].dom, workers[w].lp.get(), upper_limit,
@@ -3108,8 +2994,8 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
       ProbePassConfig cfg0;
       cfg0.deadline = probe_deadline;
       ProbePassOutputs sinks0;
-      sinks0.improving_lb = rootlb_on ? &workers[0].lb : nullptr;
-      sinks0.proofs = dualproof_on ? &workers[0].proofs : nullptr;
+      sinks0.improving_lb = &workers[0].lb;
+      sinks0.proofs = &workers[0].proofs;
       sinks0.share = &share;
       workers[0].proved =
           probePass(probedom, use_lp ? complprobelp.get() : nullptr,
@@ -3140,8 +3026,8 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
     cfg.seed_pseudocost = seed_pseudocost;
     cfg.deadline = probe_deadline;
     ProbePassOutputs sinks;
-    sinks.improving_lb = rootlb_on ? &improving_lb : nullptr;
-    sinks.proofs = dualproof_on ? &proofs : nullptr;
+    sinks.improving_lb = &improving_lb;
+    sinks.proofs = &proofs;
     sinks.pair_minz = leverage_on ? &pair_minz : nullptr;
     proved_no_improvement =
         probePass(probedom, use_lp ? complprobelp.get() : nullptr, upper_limit,
