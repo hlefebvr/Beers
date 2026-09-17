@@ -1106,3 +1106,29 @@ runs a probe pass.  Roughly half the curated 434 never does (see the family
 note in `solver_options.md`), so the aggregate effect is expected to be
 much smaller -- exactly as the recommended configuration itself diluted from
 a 0.68 probe ratio to a flat 352 = 352.
+
+### Branch cleanup (2026-09-17): only the shipping path survives
+
+With scan mode 12 as the default, modes 0-11 and the base-optimum witness
+were deleted: `HighsMipSolverData.cpp` 8386 -> 7938 lines (-488/+40).
+
+Removed, each with its measurement kept above: scan orders 0-11 (the
+two-cursor scan 4, the mode-5 in-loop fallback, the mode-8 rows-first
+sequencing, the mode-9 sniff state machine and its `HBS_PROBE_SNIFF` /
+`_SNIFF_ITERS` knobs, the mode-10 epilogue) and `HBS_PROBE_BASEWIT` /
+`HBS_PROBE_WITMISS` with the whole witness store (`harvestWitnessFrom`,
+`witnessFeasibleForEval`, `verifyWitness` and their counters).  BASEWIT had
+a documented win on eil33 (probe 1.53 -> 0.86 s) but was never set in any of
+the 171 recorded runs, and the two-phase scan that would have resolved its
+tension with the xu family was never built.
+
+The scan is now unconditionally: ascending `order`, pre-sniff of the top
+`kPresniffLen` (4) pairs on a private LP copy, columns then rows, then the
+descending fallback when the ascending phase decided fewer than
+`HBS_PROBE_ORDER_FALLBACK_FRAC` of what it scanned.
+
+Verified bit-identical to the pre-cleanup binary -- objective, dual bound,
+node count and LP iterations -- on xuLarge600-10, xuLarge1000-8,
+eil33-2_0_100, mushroom-best_50_50, bmilplib_410_8, interKP-400-100-8-3,
+nursesched-sprint02_0_100, neos-2978193-inde_50_50, OR5x250-0.50_9.dat-50,
+general20-30-20-20-20-1, K5020W20.KNP and weish10.dat-100.  ctest 43/43.
