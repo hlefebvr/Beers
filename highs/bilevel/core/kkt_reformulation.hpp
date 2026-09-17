@@ -3365,8 +3365,48 @@ namespace highs::bilevel
       // HBS_HEUR_POOL_FRAC=0 restores the old root-work formula.
       Real heur_pool_ = Real(0);      // total pool, det pseudo-seconds
       Real heur_spent_ = Real(0);     // drawn down by each heuristic in turn
+
+      // ATTRIBUTION MODE (HBS_HEUR_ALL, default OFF).
+      //
+      // The chain has no diminishing-returns rule: it stops only on the wall
+      // deadline, on a proven-optimal candidate, or on (budget spent AND a
+      // good-enough point in hand).  It never stops on "the last several
+      // engines all produced nothing", so a cheap early win guarantees
+      // maximum waste -- `tbfp-network_0_100`, greedy holds the answer at
+      // 0.9 s and the chain then spends 16.0 s producing nothing (`padm-root`
+      // 6.14, `greedy-sweep` 4.20 re-deriving the SAME 67.9797, `round-root`
+      // 5.44, `round-polish` 0.25) and overruns a 300 s limit by 8.88 s.
+      //
+      // Before ANY gate is added, the per-engine contribution has to be
+      // measured -- twice now something has been gated before it was known
+      // what it did.  This knob is that measurement arm: it removes the
+      // BUDGET from every decision so that each engine actually runs, and
+      // HBS_HEUR_ATTR then reports what each one produced.
+      //
+      // Exactly two things change, and both are budget-only:
+      //   * chain_budget_check() can no longer latch on the pool (the WALL
+      //     branch is untouched: we accept overrun, not runaway), and
+      //   * heur_pool_left() reports the WHOLE pool instead of the
+      //     leftovers, so every engine sized from it gets the same shot as
+      //     the first one rather than 1 s of floor.
+      // Everything else -- the two coupling thresholds that order the chain
+      // and gate the sweep, `!padm_found`, `stopped_at_bound`, the wall
+      // clamp in heur_budget -- is deliberately UNCHANGED.
+      //
+      // NOT changed, and the deviation is deliberate: padm_run_root's
+      // `min_cap` override still consults have_point().  Ignoring it there
+      // would hand PADM the entire remaining time limit on every instance,
+      // which does not make the attribution run more informative -- it makes
+      // every engine after PADM unmeasurable.  The full pool is the fair
+      // shot; the whole limit is not a shot, it is the limit.
+      const bool heur_all_ =
+        ::highs::bilevel::util::hbs_env_on("HBS_HEUR_ALL", false);
+
       Real heur_pool_left() const
-      { return std::max(Real(0), heur_pool_ - heur_spent_); }
+      {
+        return heur_all_ ? heur_pool_
+                         : std::max(Real(0), heur_pool_ - heur_spent_);
+      }
 
       // Size of the soft chain budget.  ONE formula, used by the portfolio
       // pass and by the per-separation-round lane, so the two can never
