@@ -387,6 +387,9 @@ namespace highs::bilevel
           return;   // face already tried at an earlier round
         r_.root_dual_bound_ = data_out->mip_dual_bound;
         std::vector<HeurCandidate> cands;
+        // This lane APPENDS to heur_results_ (only the portfolio pass clears
+        // it), so attribution has to start where the lane did.
+        const size_t attr_from = r_.heur_results_.size();
         {
           CoutSilencer silence;
           if (r_.greedy_enabled_)
@@ -421,6 +424,7 @@ namespace highs::bilevel
             }
         }
         inject_best(cands, data_in, data_out->mip_primal_bound);
+        emit_attribution("sepa", data_out->mip_primal_bound, attr_from);
         for (const HeurCandidate& c : cands)
           if (c.cert == HeurCandidate::Cert::kAccepted)
             {
@@ -1087,6 +1091,10 @@ namespace highs::bilevel
         }
         inject_best(cands, data_in, entry_primal_bound);
         print_heuristics_table();
+        // Per-engine attribution (HBS_HEUR_ATTR), after the injection so
+        // the two channels agree about who won.  heur_results_ was cleared
+        // at the top of this pass, so the whole vector is this pass's.
+        emit_attribution("root", entry_primal_bound, 0);
         if (stopped_at_bound)
           std::cout << "  (root bound " << r_.root_dual_bound_
                     << " attained: remaining root heuristics skipped)\n";
@@ -2774,6 +2782,102 @@ namespace highs::bilevel
         // deleted), so the primal and dual copies above are the whole point.
 
         return sol;
+      }
+
+      // ---- per-engine attribution (HBS_HEUR_ATTR) -------------------------
+      //
+      // HBS_HEUR_INJECT_DEBUG answers "who won the injection".  That is one
+      // line per PASS, and it cannot say what the engines that did NOT win
+      // were worth -- which is exactly the question a diminishing-returns
+      // rule has to answer before it can be written.  This is the same
+      // channel widened to one line per ENGINE, so the two turn on together
+      // (HBS_HEUR_INJECT_DEBUG implies this) rather than becoming two knobs
+      // for one measurement.
+      //
+      // Latched once per process: the chain re-reads nothing per fire.
+      static bool
+      attr_on()
+      {
+        static const bool v =
+          ::highs::bilevel::util::hbs_env_on("HBS_HEUR_ATTR", false)
+          || ::highs::bilevel::util::hbs_env_on("HBS_HEUR_INJECT_DEBUG",
+                                                false);
+        return v;
+      }
+
+      // One line per engine per instance, stderr (a CoutSilencer swallows
+      // cout on this path), FIXED field order and a fixed field count so a
+      // 400-instance sweep aggregates with one awk.  Never interleaves with
+      // the B&B table, which goes to cout.
+      //
+      //   [heur-attr] phase=P engine=E secs=S found=0|1 obj=O
+      //               verdict=V entry=X best_before=B d_entry=DE d_best=DB
+      //
+      // Two reference points, because they answer different questions and
+      // only one of them is in the brief:
+      //   entry       the incumbent as the PASS started -- "did this engine
+      //               beat what the solver already had", the brief's
+      //               CREATED / IMPROVED split.
+      //   best_before the best objective in hand when THIS engine started
+      //               (entry, plus every earlier engine's find).  This is
+      //               what makes `greedy-sweep re-derived greedy-root's own
+      //               answer` legible: d_best = 0 where d_entry says
+      //               CREATED.  Without it every engine on tbfp-network
+      //               reports CREATED 67.9797 and the waste is invisible.
+      //
+      // verdict is taken against ENTRY (the brief's definition):
+      //   NONE       produced no point
+      //   CREATED    produced a point and no incumbent existed at entry
+      //   IMPROVED   strictly better than the entry incumbent
+      //   DOMINATED  produced a point that does not beat the entry incumbent
+      //
+      // Undefined objectives print `inf`, never a sentinel magnitude.
+      void
+      emit_attribution(const char* phase, Real entry_bound, size_t from) const
+      {
+        if (!attr_on())
+          return;
+        const auto num = [](Real v) {
+          std::ostringstream os;
+          if (!(std::fabs(v) < Real(1e30)))
+            os << "inf";
+          else
+            os << std::setprecision(10) << double(v);
+          return os.str();
+        };
+        Real best_before = std::fabs(entry_bound) < Real(1e30)
+          ? entry_bound : Real(1e300);
+        const Real entry = best_before;
+        for (size_t i = from; i < r_.heur_results_.size(); ++i)
+          {
+            const auto& h = r_.heur_results_[i];
+            const Real obj = h.has_obj ? h.obj : Real(1e300);
+            const char* verdict = "NONE";
+            if (h.has_obj)
+              {
+                if (!(std::fabs(entry) < Real(1e30))) verdict = "CREATED";
+                else if (obj < entry)                 verdict = "IMPROVED";
+                else                                  verdict = "DOMINATED";
+              }
+            const Real d_entry = (h.has_obj && std::fabs(entry) < Real(1e30))
+              ? entry - obj : Real(1e300);
+            const Real d_best =
+              (h.has_obj && std::fabs(best_before) < Real(1e30))
+              ? best_before - obj : Real(1e300);
+            std::cerr << "[heur-attr] phase=" << phase
+                      << " engine=" << h.name
+                      << " secs=" << std::setprecision(6) << double(h.secs)
+                      << " found=" << (h.has_obj ? 1 : 0)
+                      << " obj=" << num(obj)
+                      << " verdict=" << verdict
+                      << " entry=" << num(entry)
+                      << " best_before=" << num(best_before)
+                      << " d_entry=" << num(d_entry)
+                      << " d_best=" << num(d_best)
+                      << "\n";
+            if (h.has_obj && obj < best_before)
+              best_before = obj;
+          }
       }
 
       void
