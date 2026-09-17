@@ -442,11 +442,14 @@ that gate has never removed anything in practice.
 | `HBS_PROBE_STREAM` | `-j >= 2` (background probe) | **never** — all 157 runs ran `-j 1` | no measurement recorded | `0` batches at pass end, **default 1** | Background probe publishes each fixing live (`:1843`) |
 | `HBS_PROBE_ZORDER` | `-j >= 2` (background probe) | **never** — all 157 runs ran `-j 1` | **POSITIVE where measured** (`compl_probe.md`): re-sweeps previously reused the stale spawn-time value order — measured waste on xu800-2 of 588 evals / 11 finds, then 252 / 0 twice | `0` disables, **default 1** | Descending best-z re-sweep ordering in the background probe (`:1819`, `:1857-1870`) |
 | `HBS_PROBE_TRACE` | default path | never set in any of the 157 recorded runs | print-only (10 consumers plus the `trace_time` accumulators) | set/unset (presence-test) | Stderr probe traces (`:67`) |
+| `HBS_SEP_TRACE` | default path | never set in any recorded run | print-only diagnostic added with the probe-efficiency work (8415b4d6d); used to show why no separation stall fires (the bound creeps by ~1 per round, so neither the direction stall nor the bound stall triggers) | set/unset (presence-test) | Stderr trace of the root separation loop |
+| `HBS_COMPL_ROWDIRTY` | default path | never set in any recorded run | `0` disables the row-pair dirty set added in 8ea9ec565. Row-pair propagation previously rescanned every row pair on every call -- 99.8 % of widden's sweep; the dirty set took that sweep 3.55 s -> 0.16 s with bit-identical trajectories | `0` disables, **default 1 (on)** | Dirty-set tracking for row-pair complementarity propagation (`HighsDomain.cpp:3166`) |
+| `HBS_COMPL_ROWDIRTY_CHECK` | `HBS_COMPL_ROWDIRTY` on | never set in any recorded run | debug cross-check: recomputes the full scan and asserts the dirty set found the same pairs. Expensive; diagnostic only | `1` enables, **default off** | Validates the row-pair dirty set against a full rescan (`HighsDomain.cpp:3170`) |
 | `HIGHS_COMPL_PROBE_PAR` | `-j >= 2` + `use_lp` + `pairs >= 64` + not `seed_pseudocost` | **never** — all 157 runs ran `-j 1` | **NEGATIVE (documented, `compl_probe.md:285`):** net-neutral-to-loss on the 4-core dev box — xu800-2 pass serial 13.0 s, k=2 14.4 s, k=4 17.5 s; dense-KKT probe LPs are memory-bandwidth-bound so workers starve each other. Decisions identical (274/274 merged). "Do not enable by default without re-measuring" | int workers, **default 0 (off)** | Fans the root probe scan across N workers (`:2239`, `:2244-2320`) |
 
 #### Probe efficiency family (added 2026-09-11 → 09-15, branch `probe-efficiency`)
 
-The five knobs of the **recommended configuration** are marked ★. They were
+The knobs of the **recommended configuration** that are still knobs are marked ★. They were
 measured together on the full curated set as `probe-eff-300` (2026-09-15, vs
 baseline `dualpin-300`): **352 = 352 solved, identical 298/54/82, 0 objective
 disagreements**, sgeo(1) 1.42 → 1.41, sgeo(10) 2.70 → 2.68 — i.e. flat in
@@ -464,11 +467,11 @@ pairs after presolve), so the aggregate cannot move.
 
 | Variable | Gate | Exercised? | Verdict | Values | Meaning |
 |---|---|---|---|---|---|
-| `HBS_PROBE_TAIL_MIN` ★ | default path | `probe-eff-300` etc. (`=2`) | **POSITIVE as part of the recommended config** | effort-seconds, **default 2.0** | Abort a pass once effort since its last decision exceeds `max(_MIN, _FRAC × effort up to that decision)` |
+| `HBS_PROBE_TAIL_MIN` ★ | default path | `probe-eff-300` etc. (`=2`) | **POSITIVE as part of the recommended config** | effort-seconds, **default 2.0** | Abort a pass once effort since its last decision exceeds `max(_MIN, kProbeTailFrac × effort up to that decision)` (the former `_TAIL_FRAC` knob is now the constant 1.0) |
 | `HBS_PROBE_PROPSWEEP` ★ | default path | `probe-eff-300` etc. (`=1`) | **POSITIVE as part of the recommended config**; the single largest contributor (nursesched 1022 fixings) and also the largest waste when unbudgeted (widden 111 s for 162 fixings) | `0` = off, **default 1 (on)** | Propagation-only sweep over ALL pairs before any LP work (classic probing) |
 | `HBS_PROBE_PROPSWEEP_WORK` | `PROPSWEEP=1` | `probe-knobsweep` (arms `1e8` / `2e9`) | default is a **calibration estimate, not a measured optimum** (~2-7 s at the 70-240 M units/s measured on this box). A wall-clock version was tried first and withdrawn — it made the sweep's decision set load-dependent | float, propagated rows, **default 5e8** | Deterministic work budget for the sweep (`HighsDomain::getPropWork`) |
 | `HBS_PROBE_REDCOST` ★ | default path | `probe-eff-300` etc. (`=1`) | **POSITIVE as part of the recommended config** | `0` = off, **default 1 (on)** | Reduced-cost fixing from the duals of every new base optimum, not only the root's |
-| `HBS_PROBE_ITERLIMIT` | default path | `probe-knobsweep` (arm `=300`), `probe-iterlimit` (arms 100/200/300/600) | **POSITIVE, and 200 is the default because of it** (2026-09-16, `probe-iterlimit`, 91 probe-heavy instances, barrier-paired): on the 46 solved instances geomean total time 1.000/0.981/0.978/**0.959**/1.034 at 1000/600/300/200/100 and probe time 1.000/1.005/0.971/**0.947**/0.848 — a clear optimum at 200; below it the lost fixings cost the tree more than the probe saves. Exit gap on the 36 timed-out instances is NOT improved (every level ~8-9 better / 4-6 worse, means within 0.3 of 44.4): an earlier 8-better/2-worse reading for 300 did not replicate. Mechanism: refuting solves exit at 2-42 pivots median, so the cap only ever truncates open solves, which yield a z and no decision | int, **default 200** (`<= 0` → default) | Per-solve simplex iteration cap of EVERY probe LP (serial, parallel workers, background copy) |
+| `HBS_PROBE_ITERLIMIT` | default path | `probe-knobsweep` (arm `=300`), `probe-iterlimit` (arms 100/200/300/600) | **POSITIVE, and 200 is the default because of it** (2026-09-16, `probe-iterlimit`, 91 probe-heavy instances, barrier-paired): on the 46 solved instances geomean total time 1.000/0.981/0.978/**0.959**/1.034 at 1000/600/300/200/100 and probe time 1.000/1.005/0.971/**0.947**/0.848 — a clear optimum at 200; below it the lost fixings cost the tree more than the probe saves. Exit gap on the 36 timed-out instances is NOT improved (every level ~8-9 better / 4-6 worse, means within 0.3 of 44.4): an earlier 8-better/2-worse reading for 300 did not replicate. Mechanism: refuting solves exit at 2-42 pivots median, so the cap only ever truncates open solves, which yield a z and no decision | int, **default 200** (`<= 0` → default) | Per-solve simplex iteration cap of the probe LPs (serial, parallel workers, background copy). **EXCEPTION since 0f6dd562e:** the pre-sniff copy runs at the hard-coded `kPresniffIterLimit` (1000), not at this value |
 | `HBS_PROBE_CAPOUT` | default path | `probe-knobsweep` (arm `=3`); a 434-instance arm is queued | **POSITIVE on probe time, neutral on outcome; default 3 because of it.** 434-instance arm `probe-capout-300` vs `probe-iter200-300` (same binary, CAPOUT the only difference): probe time 647 s -> 393 s (-39.2%); solved instances untouched -- 0 status flips, 0 objective disagreements, geomean total 0.9998, and NO instance moves by more than 2 s; TL exit gap 5 better / 3 worse with no demonstrable regression (nw04-0.1's +22.03 is a bistable instance where CAPOUT never fires -- `pauses=0`, probe pass byte-identical -- and drayage's +1.30 is inside the +-1.47 noise floor measured from a same-config repeat). Traced on the 19 instances where it actually fires: it costs decisions on exactly ONE (neos-686190, LP refutations 369 -> 17, fixings 1364 -> 1015) whose exit gap nevertheless IMPROVED 3.44 -> 2.35, and costs NOTHING on 12 others while cutting their probe time 69%. Known accepted cost: the neos-686190 fixings | int k, **default 3** | After k consecutive forced solves that hit the iteration cap, pause the LP (propagation-only) for 8 evals; a capping retry doubles the pause, a converging one resets it |
 
 ### Node complementarity-cut tuning (`-C node`/`both` only)
@@ -669,12 +672,14 @@ stale, not wrong-at-the-time.
 
 ## Appendix C -- what could not be established
 
-1. **`HIGHS_COMPL_PROBE` bit 0 -- code bug or doc bug?**  There is no `mode & 1`
-   test anywhere in the tree (verified by exhaustive grep; the only bit tests
-   present are `& 2`, `& 3`, `& 4`, `& 8`, `& 16`).  Either the column-pair guard
-   is missing or the bitmask description was always aspirational.  Both fixes are
-   cheap; the choice changes how the historical probe sweeps should be read,
-   which is why it needs an owner decision rather than a doc edit.
+1. ~~**`HIGHS_COMPL_PROBE` bit 0 -- code bug or doc bug?**~~  **RESOLVED
+   2026-09-17 by `3621f0ec8`**: the missing guard was the code bug, and bit 0
+   now gates the column-pair loop (`HighsMipSolverData.cpp` -- the `mode & 1`
+   tests around the column loop and its two entry points).  The finding as
+   originally written -- "there is no `mode & 1` test anywhere in the tree" --
+   was correct when audited on 2026-09-10 and is obsolete now.  Historical
+   probe sweeps run before that commit should still be read as having run
+   full column-pair probing regardless of bit 0.
 2. **`HBS_CUTUSE_WINDOW` / `_MINFRAC` reachability.**  The detector genuinely
    runs on the default path (`HighsSeparation.cpp:232` needs only `compl_mode &&
    num_nodes != 0 && scaledOptimal`; node separation ROUNDS still happen under

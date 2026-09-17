@@ -1227,8 +1227,10 @@ at the root optimum, so the separator produces more cuts, and those cut rows
 are then carried by every node LP for the rest of the tree.
 
 Across the curated 434 (`probe-tip-300` vs `dualpin-300`) root cuts change
-on 42 of 429 instances (25 more, 17 fewer); the total in the LP model goes
-4473 -> 4668.  Eight are materially affected and **the sign goes both ways**:
+on 42 instances (25 more, 17 fewer); the total in the LP model goes
+4473 -> 4668.  **Over those 42 the interaction is NET HARMFUL: -52.4 s of
+wins on 18 instances against +83.5 s of losses on 13, net +31.1 s.**  The
+sign does go both ways, but the losses outweigh the wins by about 1.6x:
 
 | | instance | cuts | time |
 |---|---|---|---|
@@ -1241,8 +1243,17 @@ on 42 of 429 instances (25 more, 17 fewer); the total in the LP model goes
 | win | interKP-500-100-3-1 | 73 -> 120 | 35.91 -> 24.34 s |
 | win | xuLarge800-4 | 0 -> 5 | 8.57 -> 6.19 s |
 
-about -77 s of wins against +76 s of losses.  **This is a cut SELECTION
-problem, not evidence that the cuts are bad.**
+(The eight rows above are the largest movers, not the whole set; the totals
+to quote are the 42-instance figures above.  An earlier revision of this
+section claimed "roughly -77 s of wins against +76 s of losses" and
+concluded the interaction roughly cancelled -- that was ARITHMETICALLY
+WRONG: the three listed wins total -42.40 s, and over all 42 changed-cut
+instances the losses exceed the wins by 1.6x.)
+
+**This is still a cut SELECTION problem rather than evidence that cuts are
+bad** -- nursesched-sprint02 gains 28.45 s from 9 extra cuts -- but the
+selection is currently getting it wrong more often than right on this set,
+so the front is worth real work rather than being merely a curiosity.
 
 Mechanism, on interKP-500-100-4-2.  The 63 cuts do their job: the root bound
 improves from 4139.08 to 4277.60 against an optimum of 4862.61, i.e. root
