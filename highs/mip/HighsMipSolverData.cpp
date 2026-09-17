@@ -2071,7 +2071,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
         ++sweep_pos;
         return true;
       }
-      if (scan_phase == 3 || scan_phase == 4) {  // top pairs: mode 10 epilogue / mode 11 pre-sniff
+      if (scan_phase == 4) {  // top pairs: the pre-sniff
         while (epilogue_pos > 0 && order.size() - epilogue_pos < kPresniffLen) {
           --epilogue_pos;
           if (!scanned[epilogue_pos]) {
