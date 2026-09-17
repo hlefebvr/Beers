@@ -1176,3 +1176,27 @@ promotion and the tree went 5 -> 1257 nodes (7.2 -> 11.0 s).  The copy now
 runs at `kPresniffIterLimit` (1000, the historical cap): mushroom 4.5 s /
 5 nodes again, the other 13 instances of the cleanup check bit-identical
 (the sniff's four pairs were within 200 iterations everywhere else).
+
+### `ITERLIMIT 200` and the reduced-cost fixing: a recorded interaction (2026-09-17)
+
+The per-base reduced-cost fixing reads the duals of the decided side's own
+solve and needs a genuine optimum.  With the pass cap at 200 that solve
+caps out wherever it needs more, and the fixing silently finds nothing
+there.  nursesched-sprint02 on the current head:
+
+| `HBS_PROBE_ITERLIMIT` | reduced-cost fixings | LP refutations | fixings | nodes | total |
+|---|---|---|---|---|---|
+| 1000 | 189 | 2 | 1014 | 149 | 11.9 s |
+| 200 (default) | 0 | 0 | 823 | 2335 | 110 s |
+
+Tried and withdrawn: re-solving the new base once at 1000 iterations
+whenever the decided side's solve was not a genuine optimum, so the fixing
+keeps its duals.  It restores the fixings (nursesched 90 s / 2015 nodes --
+better, but the tree is still an order of magnitude off the 1000-cap run,
+which is this instance's documented chaos) and costs a full re-solve per
+capped decision: neos-2978193-inde probe 1.8 -> 15.6 s, total 40.9 -> 54.5 s.
+Not shipped.  The 200 default stands on its 434-instance aggregate
+(-3.7 %); nursesched's +100 s is inside that aggregate.  A cheaper variant
+(re-solve every k-th capped decision, or only when the fixing pass has
+been productive on this instance) is the candidate if the interaction is
+worth chasing; the instance itself is in the noise-floor list.
