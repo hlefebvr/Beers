@@ -1472,7 +1472,42 @@ namespace highs::bilevel
             coupling_order_max = Real(std::atof(om));
           const bool sweep_gated = coupling_frac_ > coupling_max;
           const bool order_gated = coupling_frac_ > coupling_order_max;
-          greedy_sweep_enabled_ = !sweep_gated;
+          // The bound-move SWEEP ships OFF (HBS_GREEDY_SWEEP=1 restores it,
+          // still coupling-gated).  It was measured on the full curated set
+          // and the case for it did not survive.
+          //
+          // Shipped cost: 33 fires, 248.9 s, of which 237.0 s (95%) is spent
+          // on 30 fires that improve NOTHING.  One round of the hill climb is
+          // 2*|cand_| follower LPs, so a single non-improving scan is the
+          // whole bill -- and the loop already stops after the first
+          // non-improving round, so there is no stall rule left to add.
+          //
+          // Its four improvements were then re-run with the sweep disabled,
+          // which is the check that decides it:
+          //
+          //   normalClique40-90-8   Opt 20, 0.93 s ->  Opt 20, 0.28 s  (3.3x FASTER)
+          //   BCPIns_10_9_1..._K10  Opt  5, 0.01 s ->  Opt  5, 0.01 s  (identical)
+          //   cmflsp50-24-8-8_0_100 54825895.4869  ->  54825895.4869   (identical)
+          //   nursesched-...-hint03 44239.90       ->  44254.53        (0.033% worse, TL)
+          //
+          // The two proven optima do NOT depend on the sweep: with it off,
+          // root cut separation drives the bound to the optimum anyway
+          // (`5 rounds, 18 cuts, objective 20` and `5 rounds, 8 cuts,
+          // objective 5`).  The sweep was racing separation to an answer
+          // separation produces for free, and winning by 0.84 s of its own
+          // time.  cmflsp is unchanged because round-cand was already
+          // polishing greedy-root's raw point to 60363024.944 in both arms.
+          //
+          // So the whole demonstrated contribution is 0.033% on ONE instance
+          // that times out either way, for 248.9 s.
+          //
+          // Its objective is also load-dependent: cmflsp improved 0.27% at a
+          // 15.02 s cap and NOT AT ALL at 11.19 s, because the climb is
+          // stopped by a steady_clock stopwatch against a tick-denominated
+          // budget.  One of the four "improvements" was a lottery ticket.
+          greedy_sweep_enabled_ =
+            !sweep_gated
+            && ::highs::bilevel::util::hbs_env_on("HBS_GREEDY_SWEEP", false);
           greedy_after_padm_    = order_gated;
           // The gate now stops the COMPLETION too, not just the sweep, and
           // that is a REVERT: before the follower-completion merge
