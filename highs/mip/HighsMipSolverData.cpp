@@ -6696,7 +6696,7 @@ void HighsMipSolverData::queryExternalSolution(
     // the previous behaviour, which is the one thing that knob is for.
     // Latched once per process, like probeEnv().
     static const bool publish_root_domain =
-        ::highs::bilevel::util::hbs_env_on("HBS_ROOT_ROUND2", true);
+        ::highs::bilevel::util::hbs_env_on("HBS_ROOT_ROUND2", false);
     if (publish_root_domain && use_hook &&
         external_solution_query_origin ==
             kExternalMipSolutionQueryOriginEvaluateRootNode4) {

@@ -1578,6 +1578,31 @@ namespace highs::bilevel
         // warm LP per root point.  HBS_ROUND=0 opts out; HBS_ROUND_NODES=0
         // keeps the root run but disables the node re-fires.
         rounding_enabled_ = ::highs::bilevel::util::hbs_env_on("HBS_ROUND", true);
+        // The two rounding lanes do OPPOSITE jobs and the 434 attribution
+        // sweep separated them cleanly, so they now have separate switches.
+        //
+        //   round-relax  PRODUCER: rounds the relaxation point.  326 runs,
+        //                324.3 s, 239 of them find nothing, 48 produce a
+        //                point WORSE than what is in hand, and it survives
+        //                as the best heuristic point exactly TWICE.  Both
+        //                survivals were re-run with rounding off and neither
+        //                changes an outcome: satellites2-60-fs_50_50 gives
+        //                -15 instead of -14.9994949431, which the 0.01% gap
+        //                tolerance already accepts (Optimal either way), and
+        //                general30-30-20-20-20-8 reaches the same
+        //                186.097560976 in 1763 nodes and 0.21 s more.  It
+        //                also feeds round-cand 66 candidates for ONE
+        //                improvement, and that one is above the coupling
+        //                gate.  324.3 s for nothing that changes an answer.
+        //                SHIPS OFF; HBS_ROUND_RELAX=1 restores it.
+        //
+        //   round-cand   IMPROVER: re-optimises the leader objective over
+        //                each found candidate's own complementarity pattern.
+        //                45.4 s, and it STAYS ON -- see the polish asymmetry
+        //                at its call site.
+        round_relax_enabled_ =
+          rounding_enabled_ &&
+          ::highs::bilevel::util::hbs_env_on("HBS_ROUND_RELAX", false);
         // Node re-fires now default OFF -- see the FJ/node-heuristic note
         // below.  HBS_ROUND_NODES=1 restores them.
         round_nodes_enabled_ =
@@ -3540,6 +3565,9 @@ namespace highs::bilevel
       // greedy; built lazily at the first root callback (model_ is final
       // there).  Reuses compl_pairs_/compl_row_pairs_ directly.
       bool rounding_enabled_ = false;
+      // round-relax (the PRODUCER lane) only; round-cand keys off
+      // rounding_enabled_ as before.  See setup_root_heuristics.
+      bool round_relax_enabled_ = false;
       std::unique_ptr<rounding::BilevelRounding> rounding_;
 
       // pair-aware Feasibility Jump (root peer, seeded from the best

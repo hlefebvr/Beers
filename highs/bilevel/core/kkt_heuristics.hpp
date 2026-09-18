@@ -461,7 +461,7 @@ namespace highs::bilevel
       {
         if (!r_.rounding_enabled_)
           return;
-        if (!::highs::bilevel::util::hbs_env_on("HBS_ROOT_ROUND2", true))
+        if (!::highs::bilevel::util::hbs_env_on("HBS_ROOT_ROUND2", false))
           return;
         if (r_.root_round2_done_)
           return;   // once per solve, like the portfolio's own latch
@@ -597,7 +597,7 @@ namespace highs::bilevel
               cands.push_back(
                 greedy_candidate(gfound, "[greedy-sepa]", "greedy-sepa"));
             }
-          if (r_.rounding_enabled_)
+          if (r_.round_relax_enabled_)
             {
               auto rfut = std::async(std::launch::async,
                 [this, data_out]
@@ -834,7 +834,7 @@ namespace highs::bilevel
             gfut = std::async(std::launch::async,
                               [this, data_out]
                               { return greedy_compute_root(data_out); });
-          if (r_.rounding_enabled_ && parallel)
+          if (r_.round_relax_enabled_ && parallel)
             rfut = std::async(std::launch::async,
                               [this, data_out]
                               { return rounding_compute_root(data_out); });
@@ -1172,7 +1172,7 @@ namespace highs::bilevel
           if (round_budgeted)
             chain_budget_check();
           const bool round_stop = round_budgeted && chain_stop;
-          if (r_.rounding_enabled_
+          if (r_.round_relax_enabled_
               && (parallel || (!stopped_at_bound && !round_stop)))
             {
               HeurCandidate rc;
