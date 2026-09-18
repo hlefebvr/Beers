@@ -1474,6 +1474,58 @@ namespace highs::bilevel
           const bool order_gated = coupling_frac_ > coupling_order_max;
           greedy_sweep_enabled_ = !sweep_gated;
           greedy_after_padm_    = order_gated;
+          // The gate now stops the COMPLETION too, not just the sweep, and
+          // that is a REVERT: before the follower-completion merge
+          // `coupling > coupling_max` disabled greedy-root entirely.  The
+          // merge quietly narrowed it to the sweep alone, and the 434
+          // attribution sweep priced what that widening bought.  Above the
+          // threshold, across 103 instances:
+          //
+          //     engine        tot_s   found   SURVIVED   surv&opt
+          //     greedy-root  1007.2      81          1          0
+          //     padm-root     284.6      87         75         35
+          //     padm-alt       42.0      61         11          5
+          //
+          // greedy-root is the most expensive engine in the chain there and
+          // its point survives ONCE, with no proven optimum -- PADM has
+          // already produced something better by the time it runs.  1007.2 s
+          // of the 1271.2 s greedy-root spends over the whole curated set is
+          // in this bucket, concentrated in four instances that each burn
+          // 170-254 s and find NOTHING (cuanza_50_50, jarama_50_50, ex9, ex10)
+          // and in sing44/sing326 at 78.4 s and 66.8 s, likewise nothing.
+          //
+          // The one survival is `neos-934278_50_50` (coupling 0.2986), the
+          // instance the merge was kept for.  Measured before deciding, at
+          // -t 300: with greedy it reports 468435 against a dual of 259.5 --
+          // a 99.94% gap on a TIME LIMIT solve -- and the incumbent then arms
+          // a 15.1 s complementarity probe that moves the bound by zero.
+          // With HBS_GREEDY=0, PADM gets the freed budget, runs four passes,
+          // and finds nothing: primal inf, SAME dual 259.5, 138 vs 136 nodes.
+          // So what the gate costs is one worthless-but-feasible point on an
+          // instance that times out either way.
+          //
+          // NOTE: at the shipped defaults this makes `greedy_after_padm_`
+          // unreachable -- greedy is off above 0.10, so it can never be
+          // ordered after PADM above 0.15.  The ordering path is retained,
+          // not deleted, because it becomes live again the moment
+          // HBS_GREEDY_COUPLING_MAX is raised above the order threshold, and
+          // that is exactly how the threshold would be re-tuned.
+          // HBS_GREEDY_COUPLING_GATES_COMPLETION=0 restores the merge's
+          // sweep-only behaviour.
+          const bool gate_completion =
+            ::highs::bilevel::util::hbs_env_on(
+              "HBS_GREEDY_COUPLING_GATES_COMPLETION", true);
+          const bool completion_gated =
+            gate_completion && sweep_gated && greedy_enabled_;
+          if (completion_gated)
+            {
+              if (opts.mode != 0)
+                std::cout << "[greedy-root] disabled: " << coupling_frac_
+                          << " of all rows are upper-level rows containing "
+                             "lower-level variables (> " << coupling_max
+                          << ")\n";
+              greedy_enabled_ = false;
+            }
           if (greedy_enabled_ && sweep_gated && opts.mode != 0)
             std::cout << "[greedy-root] bound-move sweep disabled: "
                       << coupling_frac_
