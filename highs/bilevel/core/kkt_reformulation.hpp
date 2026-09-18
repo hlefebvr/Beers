@@ -1464,50 +1464,20 @@ namespace highs::bilevel
           if (const char* cm = std::getenv("HBS_GREEDY_COUPLING_MAX"))
             coupling_max = Real(std::atof(cm));
           // The ORDER threshold: 0.15, also inside the measured 0.091 /
-          // 0.148 gap.  It may sit higher than the sweep's because it only
-          // decides an ORDER -- crossing it costs a position in the chain,
-          // not a heuristic.
+          // 0.148 gap.  It may sit higher than the disable threshold because
+          // it only decides an ORDER -- crossing it costs a position in the
+          // chain, not a heuristic.
           Real coupling_order_max = Real(0.15);
           if (const char* om = std::getenv("HBS_GREEDY_COUPLING_ORDER_MAX"))
             coupling_order_max = Real(std::atof(om));
-          const bool sweep_gated = coupling_frac_ > coupling_max;
+          // The threshold above is where the bound-move SWEEP's hit table put
+          // it.  The sweep itself is GONE -- measured on the full curated set
+          // at 33 fires and 248.9 s, 95% of it on fires that improved
+          // nothing, and its four improvements did not survive a re-run with
+          // it disabled -- so `coupling_gated` now decides only whether
+          // greedy runs AT ALL (see the completion gate below).
+          const bool coupling_gated = coupling_frac_ > coupling_max;
           const bool order_gated = coupling_frac_ > coupling_order_max;
-          // The bound-move SWEEP ships OFF (HBS_GREEDY_SWEEP=1 restores it,
-          // still coupling-gated).  It was measured on the full curated set
-          // and the case for it did not survive.
-          //
-          // Shipped cost: 33 fires, 248.9 s, of which 237.0 s (95%) is spent
-          // on 30 fires that improve NOTHING.  One round of the hill climb is
-          // 2*|cand_| follower LPs, so a single non-improving scan is the
-          // whole bill -- and the loop already stops after the first
-          // non-improving round, so there is no stall rule left to add.
-          //
-          // Its four improvements were then re-run with the sweep disabled,
-          // which is the check that decides it:
-          //
-          //   normalClique40-90-8   Opt 20, 0.93 s ->  Opt 20, 0.28 s  (3.3x FASTER)
-          //   BCPIns_10_9_1..._K10  Opt  5, 0.01 s ->  Opt  5, 0.01 s  (identical)
-          //   cmflsp50-24-8-8_0_100 54825895.4869  ->  54825895.4869   (identical)
-          //   nursesched-...-hint03 44239.90       ->  44254.53        (0.033% worse, TL)
-          //
-          // The two proven optima do NOT depend on the sweep: with it off,
-          // root cut separation drives the bound to the optimum anyway
-          // (`5 rounds, 18 cuts, objective 20` and `5 rounds, 8 cuts,
-          // objective 5`).  The sweep was racing separation to an answer
-          // separation produces for free, and winning by 0.84 s of its own
-          // time.  cmflsp is unchanged because round-cand was already
-          // polishing greedy-root's raw point to 60363024.944 in both arms.
-          //
-          // So the whole demonstrated contribution is 0.033% on ONE instance
-          // that times out either way, for 248.9 s.
-          //
-          // Its objective is also load-dependent: cmflsp improved 0.27% at a
-          // 15.02 s cap and NOT AT ALL at 11.19 s, because the climb is
-          // stopped by a steady_clock stopwatch against a tick-denominated
-          // budget.  One of the four "improvements" was a lottery ticket.
-          greedy_sweep_enabled_ =
-            !sweep_gated
-            && ::highs::bilevel::util::hbs_env_on("HBS_GREEDY_SWEEP", false);
           greedy_after_padm_    = order_gated;
           // The gate now stops the COMPLETION too, not just the sweep, and
           // that is a REVERT: before the follower-completion merge
@@ -1545,13 +1515,14 @@ namespace highs::bilevel
           // not deleted, because it becomes live again the moment
           // HBS_GREEDY_COUPLING_MAX is raised above the order threshold, and
           // that is exactly how the threshold would be re-tuned.
-          // HBS_GREEDY_COUPLING_GATES_COMPLETION=0 restores the merge's
-          // sweep-only behaviour.
+          // HBS_GREEDY_COUPLING_GATES_COMPLETION=0 makes the coupling gate
+          // inert: with the sweep deleted the completion is all greedy has,
+          // so a gate that does not stop it stops nothing.
           const bool gate_completion =
             ::highs::bilevel::util::hbs_env_on(
               "HBS_GREEDY_COUPLING_GATES_COMPLETION", true);
           const bool completion_gated =
-            gate_completion && sweep_gated && greedy_enabled_;
+            gate_completion && coupling_gated && greedy_enabled_;
           if (completion_gated)
             {
               if (opts.mode != 0)
@@ -1561,12 +1532,6 @@ namespace highs::bilevel
                           << ")\n";
               greedy_enabled_ = false;
             }
-          if (greedy_enabled_ && sweep_gated && opts.mode != 0)
-            std::cout << "[greedy-root] bound-move sweep disabled: "
-                      << coupling_frac_
-                      << " of all rows are upper-level rows containing "
-                         "lower-level variables (> " << coupling_max
-                      << "); the completion still runs\n";
           if (greedy_enabled_ && order_gated && opts.mode != 0)
             std::cout << "[greedy-root] PADM runs first: " << coupling_frac_
                       << " of all rows are upper-level rows containing "
@@ -1578,31 +1543,20 @@ namespace highs::bilevel
         // warm LP per root point.  HBS_ROUND=0 opts out; HBS_ROUND_NODES=0
         // keeps the root run but disables the node re-fires.
         rounding_enabled_ = ::highs::bilevel::util::hbs_env_on("HBS_ROUND", true);
-        // The two rounding lanes do OPPOSITE jobs and the 434 attribution
-        // sweep separated them cleanly, so they now have separate switches.
+        // The two rounding lanes did OPPOSITE jobs and the 434 attribution
+        // sweep separated them cleanly.  Only ONE is left:
         //
-        //   round-relax  PRODUCER: rounds the relaxation point.  326 runs,
-        //                324.3 s, 239 of them find nothing, 48 produce a
-        //                point WORSE than what is in hand, and it survives
-        //                as the best heuristic point exactly TWICE.  Both
-        //                survivals were re-run with rounding off and neither
-        //                changes an outcome: satellites2-60-fs_50_50 gives
-        //                -15 instead of -14.9994949431, which the 0.01% gap
-        //                tolerance already accepts (Optimal either way), and
-        //                general30-30-20-20-20-8 reaches the same
-        //                186.097560976 in 1763 nodes and 0.21 s more.  It
-        //                also feeds round-cand 66 candidates for ONE
-        //                improvement, and that one is above the coupling
-        //                gate.  324.3 s for nothing that changes an answer.
-        //                SHIPS OFF; HBS_ROUND_RELAX=1 restores it.
+        //   round-relax  PRODUCER: rounded the relaxation point.  326 runs,
+        //                324.3 s, 239 of them found nothing, 48 produced a
+        //                point WORSE than what was in hand, and it was the
+        //                best heuristic point exactly TWICE.  Both survivals
+        //                were re-run with rounding off and neither changed an
+        //                outcome.  DELETED.
         //
         //   round-cand   IMPROVER: re-optimises the leader objective over
         //                each found candidate's own complementarity pattern.
         //                45.4 s, and it STAYS ON -- see the polish asymmetry
         //                at its call site.
-        round_relax_enabled_ =
-          rounding_enabled_ &&
-          ::highs::bilevel::util::hbs_env_on("HBS_ROUND_RELAX", false);
         // Node re-fires now default OFF -- see the FJ/node-heuristic note
         // below.  HBS_ROUND_NODES=1 restores them.
         round_nodes_enabled_ =
@@ -3357,12 +3311,6 @@ namespace highs::bilevel
       // MOVED -- once per SEED, not once per solve (see
       // root_done_heuristics) -- and while no incumbent exists.
       RealVector heur_root_seed_;
-      // HBS_ROOT_ROUND2: the end-of-root second round-relax has fired.  Once
-      // per solve, like the portfolio's own latch -- a restart re-enters the
-      // root and re-fires kRootDone, and the fixings a second fire would see
-      // are the same ones (the probe is incumbent-gated, and the incumbent
-      // survives the restart).  (see kkt_heuristics.hpp, root_done_round2)
-      bool root_round2_done_ = false;
       // Pair-side faces the per-separation-round lane has already tried
       // (decode_key of the published point): a stalling loop that keeps
       // re-publishing the same face never pays twice.
@@ -3393,10 +3341,6 @@ namespace highs::bilevel
       /// Share of ALL rows that are upper-level rows containing lower-level
       /// variables; drives the greedy coupling gate.
       Real       coupling_frac_ = Real(0);
-      /// The coupling gate's verdict for the bound-move SWEEP, which it
-      /// still DISABLES, at its own threshold HBS_GREEDY_COUPLING_MAX
-      /// (0.10, where the hit table put it; cost argument, see the gate).
-      bool       greedy_sweep_enabled_ = true;
       /// The COMPLETION's verdict, off a SEPARATE threshold
       /// (HBS_GREEDY_COUPLING_ORDER_MAX, 0.15), which only ORDERS:
       /// true => PADM opens the root chain and greedy's completion runs
@@ -3479,9 +3423,9 @@ namespace highs::bilevel
       //
       // Second, and this is the part a later reader would otherwise get
       // wrong: rounding is NOT in the budget at the shipped default.
-      // HBS_HEUR_ROUND_BUDGETED ships OFF, because round-relax (producer)
-      // and round-cand (improver) want opposite treatment and a blanket
-      // stop suppresses the improver.  So this raise does not yet buy the
+      // HBS_HEUR_ROUND_BUDGETED ships OFF, because round-cand is an
+      // IMPROVER and a blanket stop suppresses it.  So this raise does not
+      // yet buy the
       // slack it was asked for; it makes the room ahead of the rule, and
       // what it costs meanwhile is bounded by the sweep above -- the two
       // capped engines expand into a bigger pool and change no objective.
@@ -3565,9 +3509,6 @@ namespace highs::bilevel
       // greedy; built lazily at the first root callback (model_ is final
       // there).  Reuses compl_pairs_/compl_row_pairs_ directly.
       bool rounding_enabled_ = false;
-      // round-relax (the PRODUCER lane) only; round-cand keys off
-      // rounding_enabled_ as before.  See setup_root_heuristics.
-      bool round_relax_enabled_ = false;
       std::unique_ptr<rounding::BilevelRounding> rounding_;
 
       // pair-aware Feasibility Jump (root peer, seeded from the best

@@ -333,7 +333,6 @@ namespace highs::bilevel
                            HighsCallbackInput* data_in)
       {
         root_done_portfolio(data_out, data_in);
-        root_done_round2(data_out, data_in);
       }
 
       // The legacy end-of-root body, unchanged.
@@ -359,9 +358,9 @@ namespace highs::bilevel
         root_portfolio_pass(data_out, data_in);
       }
 
-      // Deterministic fingerprint of a point, for the frozen-bounds control
-      // arm below: FNV-1a over the raw bit patterns, so "the same point" means
-      // bit-identical and nothing weaker.
+      // Deterministic fingerprint of a point, for the [round2-diff]
+      // diagnostic below: FNV-1a over the raw bit patterns, so "the same
+      // point" means bit-identical and nothing weaker.
       static unsigned long long
       vec_fingerprint(const RealVector& v)
       {
@@ -381,162 +380,16 @@ namespace highs::bilevel
       }
 
       // HBS_ROUND2_DIFF: one line per rounding FIRE with the fingerprints of
-      // its input and output, so the two round-relax fires can be compared
-      // without a debugger.  See root_done_round2 for what the comparison is
-      // for.  stderr: a CoutSilencer swallows cout on this path.
+      // its input and output, so fires can be compared without a debugger.
+      // This is the diagnostic that produced the producer-attribution the
+      // rounding-lane decisions were made on.  stderr: a CoutSilencer
+      // swallows cout on this path.
       static bool
       round2_diff_on()
       {
         static const bool v =
           ::highs::bilevel::util::hbs_env_on("HBS_ROUND2_DIFF", false);
         return v;
-      }
-
-      void
-      round2_diff_line(const char* phase, const RealVector& in,
-                       bool found, Real obj, const RealVector& out) const
-      {
-        if (!round2_diff_on())
-          return;
-        std::cerr << "[round2-diff] phase=" << phase
-                  << " in=" << vec_fingerprint(in)
-                  << " found=" << (found ? 1 : 0)
-                  << " obj=" << std::setprecision(17) << double(obj)
-                  << " out=" << (found ? vec_fingerprint(out) : 0ULL)
-                  // the DIRECT test: the polish model's own bound state.
-                  // Equal across two fires means the model saw nothing the
-                  // root node proved in between -- which is the claim.
-                  << " polish_bounds="
-                  << (r_.rounding_ ? r_.rounding_->bounds_fingerprint() : 0ULL)
-                  << "\n";
-      }
-
-      // ---- CHANGE 2: a SECOND round-relax at the END of the root node -----
-      //
-      // The rounding engine is the one the complementarity probe helps on BOTH
-      // sides, and today it sees neither.
-      //
-      //   INPUT.  Its decode is "the smaller side wins".  Run on the root LP
-      //   point re-solved under the probe-tightened domain, the proven sides
-      //   sit AT their proven values, so the decode AGREES with the proof
-      //   instead of guessing against it.  (round-cand gains nothing here:
-      //   probing does not change the candidates it starts from.)
-      //
-      //   RESTRICTION.  bilevel_rounding's `src_` is the KKT model's Highs,
-      //   not the MIP's live HighsLpRelaxation, and build_polish() copies its
-      //   LP ONCE -- so the polish LP's bounds are frozen at build time and
-      //   the probe's fixings, which live in getDomain(), never reach it.  A
-      //   polish LP that carries them cannot wander onto a refuted side.
-      //
-      // WHY HERE and not earlier: both probes are incumbent-gated, so the end
-      // of the root node is the first point in the solve at which the fixings
-      // EXIST.  kRootDone is the call point that fires after the post-incumbent
-      // evaluateRootLp re-solve the probe runs inside; the earlier root origins
-      // are not even hook points.
-      //
-      // SOUNDNESS is not at risk either way: rounding validates by SOLVING the
-      // polish LP and checking feasibility, and a feasible polish is an exact
-      // bilevel-feasible point.  Applying fixings costs strength and time,
-      // never correctness.  EXPECT the infeasible-polish count to JUMP --
-      // cutoff-refuted fixings are valid only for IMPROVING solutions, so a
-      // polish whose candidate is worse than the incumbent correctly goes
-      // infeasible, which is a one-LP proof that nothing better lives there.
-      // The existing "infeasible polish => discard" path already handles it.
-      //
-      // THREE knobs, and two of them are control arms rather than tuning:
-      //   HBS_ROOT_ROUND2         run this at all (default 1)
-      //   HBS_ROOT_ROUND2_POINT   feed the LIVE post-probe LP point (default
-      //                           1); 0 feeds the same published point the
-      //                           first fire got
-      //   HBS_ROOT_ROUND2_BOUNDS  adopt the live domain (default 1); 0 leaves
-      //                           the polish model's frozen bounds alone
-      // With POINT=0 and BOUNDS=0 this fire is the FROZEN-BOUNDS CONTROL: same
-      // input, same model, and its [round2-diff] line must match the first
-      // fire's bit for bit.  If it ever does not, something DOES leak into the
-      // polish model between the two call points and this whole design needs
-      // revisiting.
-      void
-      root_done_round2(const HighsCallbackOutput* data_out,
-                       HighsCallbackInput* data_in)
-      {
-        if (!r_.rounding_enabled_)
-          return;
-        if (!::highs::bilevel::util::hbs_env_on("HBS_ROOT_ROUND2", false))
-          return;
-        if (r_.root_round2_done_)
-          return;   // once per solve, like the portfolio's own latch
-        r_.root_round2_done_ = true;
-
-        const Dimension nv = ::highs::bilevel::util::hgs_num_vars(r_.model_);
-        const bool want_live =
-          ::highs::bilevel::util::hbs_env_on("HBS_ROOT_ROUND2_POINT", true);
-        const bool have_live_point =
-          want_live && Dimension(data_out->mip_root_lp_point.size()) == nv;
-        // POINT=0 replays the PORTFOLIO'S OWN SEED, not the point published
-        // at this call point.  Those are different vectors -- kFirstRootLp
-        // publishes firstlpsol and kRootDone publishes rootlpsol -- and a
-        // control arm that changes the input is not a control arm.
-        const RealVector& pt = have_live_point
-          ? data_out->mip_root_lp_point
-          : (!want_live && Dimension(r_.heur_root_seed_.size()) == nv
-               ? r_.heur_root_seed_ : data_out->mip_solution);
-        if (Dimension(pt.size()) != nv)
-          return;   // no usable point published
-
-        ensure_rounding();
-
-        Count n_tight = 0;
-        if (::highs::bilevel::util::hbs_env_on("HBS_ROOT_ROUND2_BOUNDS", true)
-            && Dimension(data_out->mip_domain_col_lower.size()) == nv
-            && Dimension(data_out->mip_domain_col_upper.size()) == nv)
-          n_tight = r_.rounding_->adopt_domain(data_out->mip_domain_col_lower,
-                                               data_out->mip_domain_col_upper);
-
-        Real cap = Real(5);
-        if (const char* s = std::getenv("HBS_ROUND_SECS"))
-          cap = Real(std::atof(s));
-        cap = r_.heur_budget(cap, Real(1), data_out);
-
-        const size_t attr_from = r_.heur_results_.size();
-        HeurCandidate c;
-        c.tag = "[round-relax2]";
-        const auto t0 = std::chrono::steady_clock::now();
-        {
-          CoutSilencer silence;
-          // fresh thread: an aux solve on the engine thread hits the
-          // thread-local scheduler mismatch (see polish_candidate)
-          auto fut = std::async(std::launch::async,
-            [this, &pt, cap] { return r_.rounding_->run(pt, cap); });
-          try { c.found = fut.get(); }
-          catch (const std::exception&) { c.found = false; }
-          if (c.found)
-            {
-              c.obj  = r_.rounding_->best_obj();
-              c.full = r_.rounding_->best_full();
-              c.leader_optimal_on_pattern = true;
-            }
-        }
-        c.secs = std::chrono::duration<Real>(
-          std::chrono::steady_clock::now() - t0).count();
-        round2_diff_line(have_live_point ? "root2-livept" : "root2-samept",
-                         pt, c.found, c.obj, c.full);
-        if (round2_diff_on())
-          std::cerr << "[round2-diff] adopted_col_bounds=" << n_tight << "\n";
-
-        r_.heur_results_.push_back(
-          {"round-relax2", c.found, c.found ? c.obj : Real(0), c.secs});
-        const Real entry = data_out->mip_primal_bound;
-        std::vector<HeurCandidate> one;
-        one.push_back(std::move(c));
-        inject_best(one, data_in, entry);
-        emit_attribution("root2", entry, attr_from);
-        if (one.front().cert == HeurCandidate::Cert::kAccepted)
-          {
-            std::cout << "[heur-root2] injected " << one.front().tag
-                      << " objective " << one.front().obj
-                      << " at the end of the root node\n";
-            data_in->user_printed_log = true;
-          }
       }
 
       // kRootSepaRound: the cheap per-round lane, mirroring the native
@@ -589,28 +442,12 @@ namespace highs::bilevel
               // (thread-local scheduler mismatch; see polish_candidate)
               auto gfut = std::async(std::launch::async,
                 [this, data_out]
-                { return greedy_compute_root(
-                    data_out, GreedyHeuristic::Phase::COMPLETION); });
+                { return greedy_compute_root(data_out); });
               bool gfound = false;
               try { gfound = gfut.get(); }
               catch (const std::exception&) { gfound = false; }
               cands.push_back(
                 greedy_candidate(gfound, "[greedy-sepa]", "greedy-sepa"));
-            }
-          if (r_.round_relax_enabled_)
-            {
-              auto rfut = std::async(std::launch::async,
-                [this, data_out]
-                { return rounding_compute_root(data_out); });
-              HeurCandidate rc;
-              try { rc = rfut.get(); }
-              catch (const std::exception&) {}
-              rc.tag = "[round-sepa]";
-              r_.heur_results_.push_back(
-                {"round-sepa", rc.found, rc.found ? rc.obj : Real(0),
-                 rc.secs});
-              r_.heur_spent_ += rc.secs;
-              cands.push_back(std::move(rc));
             }
         }
         inject_best(cands, data_in, data_out->mip_primal_bound);
@@ -828,16 +665,12 @@ namespace highs::bilevel
           // result, and one aggregated table is printed below.
           CoutSilencer silence;
           std::future<bool> gfut;
-          std::future<HeurCandidate> rfut, fjfut;
+          std::future<HeurCandidate> fjfut;
           r_.greedy_cancel_.store(false);
           if (greedy_lane && parallel)
             gfut = std::async(std::launch::async,
                               [this, data_out]
                               { return greedy_compute_root(data_out); });
-          if (r_.round_relax_enabled_ && parallel)
-            rfut = std::async(std::launch::async,
-                              [this, data_out]
-                              { return rounding_compute_root(data_out); });
           if (fj_par)
             {
               bus.helpers_.fetch_add(1);
@@ -872,7 +705,6 @@ namespace highs::bilevel
           // otherwise the alternate pass's budget would depend on how
           // long the primary happened to take.
           const Real heur_spent_before_seed_pass = r_.heur_spent_;
-          bool padm_found = false;
 
           const auto run_greedy_completion = [&]()
           {
@@ -883,8 +715,7 @@ namespace highs::bilevel
             // thread-local scheduler mismatch (see polish_candidate)
             auto sfut = std::async(std::launch::async,
               [this, data_out]
-              { return greedy_compute_root(
-                  data_out, GreedyHeuristic::Phase::COMPLETION); });
+              { return greedy_compute_root(data_out); });
             bool gfound = false;
             try { gfound = sfut.get(); }
             catch (const std::exception&) { gfound = false; }
@@ -911,7 +742,6 @@ namespace highs::bilevel
               data_out, &bus, fj_par ? fj_cap : Real(0),
               (greedy_lane && parallel ? 1 : 0) + (fj_par ? 1 : 0),
               have_point() ? Real(0) : r_.bnb_time_left(data_out));
-            padm_found = pc.found;
             cands.push_back(std::move(pc));
           };
 
@@ -996,8 +826,7 @@ namespace highs::bilevel
                 r_.greedy_cancel_.store(false);
                 auto afut = std::async(std::launch::async,
                   [this, &alt]
-                  { return greedy_compute_root(
-                      &alt, GreedyHeuristic::Phase::COMPLETION); });
+                  { return greedy_compute_root(&alt); });
                 bool afound = false;
                 try { afound = afut.get(); }
                 catch (const std::exception&) { afound = false; }
@@ -1021,7 +850,6 @@ namespace highs::bilevel
                   (greedy_lane && parallel ? 1 : 0) + (fj_par ? 1 : 0),
                   have_point() ? Real(0) : r_.bnb_time_left(data_out),
                   "[padm-alt]", "padm-alt");
-                padm_found = padm_found || ap.found;
                 cands.push_back(std::move(ap));
               };
               if (r_.greedy_after_padm_)
@@ -1045,39 +873,7 @@ namespace highs::bilevel
                 + (r_.heur_spent_ - heur_spent_before_seed_pass);
             }
 
-          // Greedy's bound-move SWEEP is the last resort, not the opener.
-          // It only ever runs when PADM came back empty -- which is the
-          // instance class it was added for -- so the families where PADM
-          // answers instantly never pay for it.  Measured over the 61
-          // curated instances that regressed in the 1-10s band: PADM won
-          // the injection on nearly all of them in 0.006-0.016s while the
-          // sweep cost 1.3-2.0s, and across all 434 there was not one
-          // instance where PADM found a point and greedy did not.
-          //
-          // The sweep is the one engine that stays CAPPED (it is the search
-          // that expands to fill whatever it is given: 2*|cand_| follower LPs
-          // per committed move, and on jarama it spent 156.58 s re-deriving
-          // greedy-root's own 54500.8814).  Its `!padm_found` gate is
-          // deliberate and unchanged: completion feeds PADM as an improver,
-          // and the sweep is the improver of last resort when PADM returns
-          // nothing -- so it is NOT gated on "no point exists".
           chain_budget_check();
-          if (r_.greedy_first_ && r_.greedy_enabled_
-              && r_.greedy_sweep_enabled_ && !stopped_at_bound
-              && !padm_found && !chain_stop
-              && r_.heur_pool_left() > Real(0))
-            {
-              r_.greedy_cancel_.store(false);
-              auto sfut = std::async(std::launch::async,
-                [this, data_out]
-                { return greedy_compute_root(
-                    data_out, GreedyHeuristic::Phase::SWEEP); });
-              bool sfound = false;
-              try { sfound = sfut.get(); }
-              catch (const std::exception&) { sfound = false; }
-              cands.push_back(greedy_candidate(
-                sfound, "[greedy-sweep]", "greedy-sweep"));
-            }
 
           if (greedy_lane)
             {
@@ -1125,43 +921,22 @@ namespace highs::bilevel
           stopped_at_bound = stopped_at_bound || heur_proves_optimal();
 
           // Rounding is the last stretch of the chain, and it is the only
-          // part of it outside the budget: both call sites sit AFTER the
-          // final chain_budget_check() and test only rounding_enabled_ and
-          // stopped_at_bound, so they run even where the chain has already
-          // stopped -- measured on neos-5104907-jarama_0_100, where the
-          // chain skipped padm-root to save 2.93 s and round-relax + the
-          // polish below then spent 8.24 + 0.93 = 9.17 s anyway.  Their
-          // wall does not accrue to heur_spent_ either, so the chain's own
-          // "budget spent" line under-reports by exactly that.
+          // part of it outside the budget: the round-cand call site sits
+          // AFTER the final chain_budget_check() and tests only
+          // rounding_enabled_ and stopped_at_bound, so it runs even where
+          // the chain has already stopped.  Its wall does not accrue to
+          // heur_spent_ either, so the chain's own "budget spent" line
+          // under-reports by exactly that.
           //
-          // HBS_HEUR_ROUND_BUDGETED PUTS BOTH UNDER THE CHECK, AND SHIPS
-          // OFF.  It is a diagnostic arm, not the intended design, because
-          // the two call sites do DIFFERENT JOBS -- and they are ONE ENGINE
-          // differing only in its INPUT, which is what the names now say
-          // (they used to be round-root / round-polish, a call-SITE name
-          // and a verb, neither of which is the distinction):
-          //
-          //   round-relax  runs on data_out->mip_solution, a RELAXATION
-          //                point.  A pure PRODUCER.
-          //   round-cand   loops over every found CANDIDATE and re-solves
-          //                the leader objective over the region that
-          //                candidate's own complementarity pattern
-          //                defines.  The candidate is feasible for that
-          //                region, so the polish can only match or beat
-          //                it: a genuine IMPROVER, and unconditional is
-          //                exactly what an improver should be.
-          //
-          // A blanket stop suppresses the improver along with the producer,
-          // which is the wrong half.  So this knob exists to MEASURE the
-          // tax (with HBS_HEUR_INJECT_DEBUG, which splits the two by who
-          // actually won an injection and whether the win CREATED a first
-          // point or IMPROVED an existing one) and the default stays at the
-          // shipped behaviour until that split says what the real rule is.
-          //
-          // Note what the knob can and cannot reach: a parallel rounding
-          // lane was launched before any candidate existed, so it is
-          // already paid for and is joined either way.  Only the SEQUENTIAL
-          // round-relax launch is skippable.
+          // HBS_HEUR_ROUND_BUDGETED PUTS IT UNDER THE CHECK, AND SHIPS OFF.
+          // It is a diagnostic arm, not the intended design, because
+          // round-cand is an IMPROVER: it loops over every found CANDIDATE
+          // and re-solves the leader objective over the region that
+          // candidate's own complementarity pattern defines.  The candidate
+          // is feasible for that region, so the polish can only match or
+          // beat it -- and unconditional is exactly what an improver should
+          // be.  (The PRODUCER lane it used to share this check with,
+          // round-relax, is deleted.)
           const bool round_budgeted =
             ::highs::bilevel::util::hbs_env_on("HBS_HEUR_ROUND_BUDGETED",
                                                false);
@@ -1171,40 +946,6 @@ namespace highs::bilevel
           // default solve for a decision that default solve never makes.
           if (round_budgeted)
             chain_budget_check();
-          const bool round_stop = round_budgeted && chain_stop;
-          if (r_.round_relax_enabled_
-              && (parallel || (!stopped_at_bound && !round_stop)))
-            {
-              HeurCandidate rc;
-              if (parallel)
-                {
-                  // bounded by the rounding heuristic's own time cap
-                  try { rc = rfut.get(); }
-                  catch (const std::exception&) {}
-                }
-              else
-                {
-                  auto sfut = std::async(std::launch::async,
-                    [this, data_out]
-                    { return rounding_compute_root(data_out); });
-                  try { rc = sfut.get(); }
-                  catch (const std::exception&) {}
-                }
-              r_.heur_results_.push_back(
-                {"round-relax", rc.found, rc.found ? rc.obj : Real(0),
-                 rc.secs});
-              // ...and under the knob it also ACCRUES, which it never did.
-              // Being outside the budget was two things: never skipped, and
-              // INVISIBLE -- the polish check below could not see the
-              // 8.24 s that had just gone, and heur_spent_ carries into the
-              // per-separation-round lane, which sizes itself from
-              // heur_pool_left().  Tied to the same knob so that the
-              // shipped default is inert here too, not merely un-skipped.
-              if (round_budgeted)
-                r_.heur_spent_ += rc.secs;
-              cands.push_back(std::move(rc));
-
-            }
 
           if (fj_par)
             {
@@ -1682,7 +1423,7 @@ namespace highs::bilevel
                 else if (inj_dbg)
                   std::cerr << "[heur-inject] " << c.tag << " obj " << c.obj
                             << " CREATED (entry-bound inf)\n";
-                // "[round-relax]" -> "round-relax" (table row name)
+                // "[round-cand]" -> "round-cand" (table row name)
                 r_.injected_heur_ = c.tag;
                 if (r_.injected_heur_.size() >= 2 &&
                     r_.injected_heur_.front() == '[' &&
@@ -1724,9 +1465,9 @@ namespace highs::bilevel
         ensure_rounding();
 
         // 2 s, MEASURED 2026-09-18, pinned from BOTH sides.  Note this is
-        // the POLISH lane's default only; root_done_round2 and round_run_node
-        // keep 5 s and both ship OFF, so the split is unobservable at the
-        // defaults and HBS_ROUND_SECS still overrides all three.
+        // the POLISH lane's default only; round_run_node keeps 5 s and ships
+        // OFF, so the split is unobservable at the defaults and
+        // HBS_ROUND_SECS still overrides both.
         //
         // It was 5 s, which never bound while round-relax ran ahead of the
         // polish and drew the pool down.  Removing round-relax handed
@@ -2268,42 +2009,6 @@ namespace highs::bilevel
           }
       }
 
-      // Rounding compute step (thread-safe: reads data_out / model_ /
-      // the pair lists, owns its polish LP; never touches data_in, model_
-      // mutably, or heur_results_ -- the manager records the result).
-      HeurCandidate
-      rounding_compute_root(const HighsCallbackOutput* data_out)
-      {
-        HeurCandidate c;
-        c.tag = "[round-relax]";
-        const auto t0 = std::chrono::steady_clock::now();
-        if (Dimension(data_out->mip_solution.size())
-            != ::highs::bilevel::util::hgs_num_vars(r_.model_))
-          return c;  // no root point published
-        ensure_rounding();
-
-        Real cap = Real(5);
-        if (const char* s = std::getenv("HBS_ROUND_SECS"))
-          cap = Real(std::atof(s));
-        cap = r_.heur_budget(cap, Real(1), data_out);
-
-        c.found = r_.rounding_->run(data_out->mip_solution, cap);
-        if (c.found)
-          {
-            c.obj = r_.rounding_->best_obj();
-            c.full = r_.rounding_->best_full();
-            // the polish LP IS a leader re-optimisation over this point's
-            // own pattern (see HeurCandidate::leader_optimal_on_pattern)
-            c.leader_optimal_on_pattern = true;
-          }
-        c.secs = std::chrono::duration<Real>(
-          std::chrono::steady_clock::now() - t0).count();
-        // the other half of the frozen-bounds control arm (root_done_round2)
-        round2_diff_line("root", data_out->mip_solution, c.found, c.obj,
-                         c.full);
-        return c;
-      }
-
       // Diagnostic (HBS_STRATCUT_DIAG): report the strategy-value family cut
       // violation at the LP solution the fork publishes (KKT root LP, then a
       // capped number of node LPs).  violation > 0 at a point means a family
@@ -2727,24 +2432,12 @@ namespace highs::bilevel
       // Threshold is the host primal bound only; the final best-of decision
       // against PADM's injected objective happens in the inject step.
       bool
-      greedy_compute_root(const HighsCallbackOutput* data_out,
-                           typename GreedyHeuristic::Phase phase
-                             = GreedyHeuristic::Phase::FULL)
+      greedy_compute_root(const HighsCallbackOutput* data_out)
       {
         if (!r_.greedy_)
           return false;
         if (Index(data_out->mip_solution.size()) < r_.data_.num_primal_vars)
           return false;
-        // The coupling gate scopes the bound-move SWEEP only (see the gate in
-        // kkt_reformulation).  A gated instance still gets the completion, so
-        // a FULL request is served as its completion half rather than
-        // refused; a bare SWEEP request has nothing left and is refused.
-        if (!r_.greedy_sweep_enabled_)
-          {
-            if (phase == GreedyHeuristic::Phase::SWEEP)
-              return false;
-            phase = GreedyHeuristic::Phase::COMPLETION;
-          }
 
         const Real ub = data_out->mip_primal_bound;
         const Real incumbent =
@@ -2762,24 +2455,19 @@ namespace highs::bilevel
           data_out->mip_solution.begin(),
           data_out->mip_solution.begin() + r_.data_.num_primal_vars));
 
-        // BUDGET.  The COMPLETION phase is UNCAPPED: bounded by the wall
-        // deadline (and the effort left) and by nothing else.  It is one
-        // follower LP at one seed, so it cannot expand to fill a budget --
-        // and a follower LP cut off mid-solve yields NOTHING, which is the
-        // entire mechanism behind the no-primal instances (`follower status
-        // 8`, then `greedy-root --`).  Truncating it does not save work, it
-        // destroys the work already done.  Its cost still ACCRUES to
-        // heur_spent_, so the chain's soft budget still sees it -- the
-        // between-engine check is where that is paid for.
-        //
-        // SWEEP and FULL keep the pool draw: the sweep is 2*|cand_| follower
-        // LPs per committed move, i.e. exactly the search a budget has to
-        // bound.  HBS_HEUR_COMPLETION_UNCAPPED=0 restores the pool draw for
-        // the completion too.
+        // BUDGET.  The COMPLETION is UNCAPPED: bounded by the wall deadline
+        // (and the effort left) and by nothing else.  It is one follower LP
+        // at one seed, so it cannot expand to fill a budget -- and a follower
+        // LP cut off mid-solve yields NOTHING, which is the entire mechanism
+        // behind the no-primal instances (`follower status 8`, then
+        // `greedy-root --`).  Truncating it does not save work, it destroys
+        // the work already done.  Its cost still ACCRUES to heur_spent_, so
+        // the chain's soft budget still sees it -- the between-engine check
+        // is where that is paid for.  HBS_HEUR_COMPLETION_UNCAPPED=0 restores
+        // the pool draw.
         const bool uncapped_completion =
-          phase == GreedyHeuristic::Phase::COMPLETION
-          && ::highs::bilevel::util::hbs_env_on("HBS_HEUR_COMPLETION_UNCAPPED",
-                                                true);
+          ::highs::bilevel::util::hbs_env_on("HBS_HEUR_COMPLETION_UNCAPPED",
+                                             true);
         const Real cap = uncapped_completion
           ? r_.heur_budget(r_.padm_opts_.bnb_time_limit, Real(1), data_out)
           : (r_.heur_pool_ > Real(0)
@@ -2814,7 +2502,7 @@ namespace highs::bilevel
         try
           {
             found = r_.greedy_->run(leader, incumbent, cap, &r_.greedy_cancel_,
-                                    target, phase);
+                                    target);
           }
         catch (const std::exception& e)
           {
@@ -2845,21 +2533,12 @@ namespace highs::bilevel
           return c;
         const Real obj = found ? r_.greedy_->best_obj() : Real(0);
         r_.heur_results_.push_back({row, found, obj, r_.greedy_secs_});
-        // The completion's tie-break, on stderr: CoutSilencer swallows cout
-        // on this path.  `rescued`/`improved` are the two things LP2 exists
-        // for -- a point the arbitrary vertex would have lost, and a leader
-        // objective the arbitrary vertex would have reported too high.
+        // The completion's own accounting, on stderr: CoutSilencer swallows
+        // cout on this path.
         if (::highs::bilevel::util::hbs_env_on("HBS_FC_DEBUG", false))
           std::cerr << "[greedy-root] seed=" << r_.greedy_->completion_seed()
-                    << " elastic=" << r_.greedy_->fc_num_elastic()
-                    << " lp2_fired=" << r_.greedy_->lp2_fired()
-                    << " lp2_rescued=" << r_.greedy_->lp2_rescued()
-                    << " lp2_improved=" << r_.greedy_->lp2_improved()
-                    << " lp2_unique_skips=" << r_.greedy_->lp2_unique_skips()
-                    << " viol=" << r_.greedy_->lp2_violation()
-                    << " lp2=" << r_.greedy_->lp2_secs()
-                    << "s lp2b=" << r_.greedy_->lp2b_secs()
-                    << "s hpr=" << r_.greedy_->hpr_secs()
+                    << " coupling_rows=" << r_.greedy_->fc_num_elastic()
+                    << " hpr=" << r_.greedy_->hpr_secs()
                     << "s total=" << r_.greedy_secs_ << "s\n";
         if (!found)
           return c;
@@ -3151,7 +2830,7 @@ namespace highs::bilevel
       //               CREATED / IMPROVED split.
       //   best_before the best objective in hand when THIS engine started
       //               (entry, plus every earlier engine's find).  This is
-      //               what makes `greedy-sweep re-derived greedy-root's own
+      //               what makes `this engine re-derived an earlier one's
       //               answer` legible: d_best = 0 where d_entry says
       //               CREATED.  Without it every engine on tbfp-network
       //               reports CREATED 67.9797 and the waste is invisible.

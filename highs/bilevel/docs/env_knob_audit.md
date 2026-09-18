@@ -194,7 +194,6 @@ instrument needs restoring.
 - **`HBS_PADM_SEED=0` / `=off` selects PRIMAL** (`std::string(ps) != "dual"`,
   `app/RunHighsBilevel.cpp:261`) — and it sits between two knobs in the same block that DO
   use `hbs_env_*`.
-- **`HBS_GREEDY_PRICE_K=on` means 0**, i.e. it DISABLES pricing (raw `atoi`) — the opposite
   of the shared parser's convention.
 - **`HBS_GREEDY_COUPLING_MAX` is raw `atof` with no validation**: a non-numeric value yields
   `0.0`, which silently disables greedy on every instance carrying any coupling row.
@@ -349,7 +348,6 @@ are the only ablation the presolve work has.
 | `HBS_FJ_SEED` | live-diagnostic | `highs/bilevel/core/bilevel_fj.hpp:823` | 0 | Shifts the FJ walk-RNG base seed (`42 + k*1000003`) for replicate studies | yes | high |
 | `HBS_FJ_DEBUG` | live-diagnostic | `highs/bilevel/core/bilevel_fj.hpp:950` (+2) | off | Per-run FJ stats plus `[padm-pw]` / `[fj-burst] gated` lines on stderr | yes | high |
 | `HBS_GREEDY_DOMBOUND_SHIFT` | live-default | `highs/bilevel/core/bilevel_greedy.hpp:91` | 1 (on) | `=0` drops the C1.d dom-shift list, so greedy's `extract_duals` stops aggregating `mu_j/\|a\|` into the witness lambda and its candidates get rejected on dual bounds | yes | high |
-| `HBS_GREEDY_PRICE_K` | live-default | `highs/bilevel/core/bilevel_greedy.hpp:148` | 8 | Top-k move pricing in the greedy bound-move sweep; `=0` restores the exhaustive sweep | no | high |
 | `HBS_GREEDY_DEBUG` | live-diagnostic | `highs/bilevel/core/bilevel_greedy.hpp:151` (+2) | off | `[greedy-dbg]` seed/move/C1.d/follower-status traces | no | high |
 | `HBS_ROUND_TRIES` | live-default | `highs/bilevel/core/bilevel_rounding.hpp:133` | 3 | Number of sigma-decode attempts in the non-KKT-consistent rounding path; `<2` stops after primal-trust | no | high |
 | `HBS_ROUND_DEBUG` | live-diagnostic | `highs/bilevel/core/bilevel_rounding.hpp:570` | off | `[round-dbg]` traces + polish model `output_flag`, latched once per process | no | high |
@@ -387,7 +385,7 @@ are the only ablation the presolve work has.
 - `HBS_PADM_PROBE` is live on both the portfolio and the serial padm-root path, in both det and wall mode: `probe_frac` -> `probe_ticks` -> `Options::probe_tick_limit`, consumed at `default_terminator.hpp:98` and `padm_heuristic.hpp:951/974`.
 - `HBS_STRATCUT_DIAG`'s target is alive and internalized: `family_cut_violation` at `highs/bilevel/core/strategy_cuts.hpp:192`.
 - Doc mismatches: `HBS_FJ_DEBUG`, `HBS_PADM_DEBUG`, `HBS_FJ_CHECK` are documented as `set/unset` but now go through `hbs_env_on(..., false)`, so `=0` does NOT enable.
-- Bugs (report only): `HighsMipSolver.cpp:119` reports portfolio state with `atoi(pf) != 0` while the real gate (`kkt_heuristics.hpp:1829`) uses `hbs_env_on`, so `HBS_PADM_PORTFOLIO=on` prints `padm-portfolio=off` while the portfolio runs. `HBS_GREEDY_PRICE_K` raw `atoi`: `=on` means 0, i.e. DISABLES pricing. Raw-`atof` seconds knobs (`HBS_ROUND_SECS=off` -> cap 0). `HBS_SD_DUAL_SEED` parsed by two parsers (`envFrac` producer, `hbs_env_on` consumer) that diverge on words/fractions. `kkt_heuristics.hpp:469` calls `fj_time_cap(data_out)` unconditionally even when `fj_enabled_` is false.
+- Bugs (report only): `HighsMipSolver.cpp:119` reports portfolio state with `atoi(pf) != 0` while the real gate (`kkt_heuristics.hpp:1829`) uses `hbs_env_on`, so `HBS_PADM_PORTFOLIO=on` prints `padm-portfolio=off` while the portfolio runs. Raw-`atof` seconds knobs (`HBS_ROUND_SECS=off` -> cap 0). `HBS_SD_DUAL_SEED` parsed by two parsers (`envFrac` producer, `hbs_env_on` consumer) that diverge on words/fractions. `kkt_heuristics.hpp:469` calls `fj_time_cap(data_out)` unconditionally even when `fj_enabled_` is false.
 
 ### Group C — complementarity intersection cuts (`HighsComplementarityCuts.cpp`, `HighsSeparation.cpp`)
 

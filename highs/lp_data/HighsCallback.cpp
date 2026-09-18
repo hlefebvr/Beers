@@ -31,9 +31,6 @@ void HighsCallback::clearHighsCallbackOutput() {
   this->data_out.mip_gap = -1;
   this->data_out.mip_solution.clear();
   this->data_out.mip_solution_alt.clear();
-  this->data_out.mip_root_lp_point.clear();
-  this->data_out.mip_domain_col_lower.clear();
-  this->data_out.mip_domain_col_upper.clear();
   this->data_out.cutpool_start.clear();
   this->data_out.cutpool_index.clear();
   this->data_out.cutpool_value.clear();
