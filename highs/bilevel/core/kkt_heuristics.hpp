@@ -695,7 +695,7 @@ namespace highs::bilevel
           // upper-level rows, and a weak point taken FIRST costs PADM both
           // the opening slot and the "no point exists yet" cap override
           // below -- so there PADM opens and greedy runs after it
-          // (greedy_after_padm_, see the coupling gate in
+          // (see the coupling gate in
           // kkt_reformulation.hpp for the two measured instances).  The two
           // engines are the same in either order; only the order changes.
           r_.have_greedy_seed_ = false;
@@ -745,31 +745,21 @@ namespace highs::bilevel
             cands.push_back(std::move(pc));
           };
 
-          if (r_.greedy_after_padm_)
-            {
-              run_padm_primary();
-              // FIRST between-engine check: PADM is through.  Over budget
-              // with a point -> the chain is done and the tree gets the
-              // rest.  Over budget with nothing -> greedy still runs.
-              chain_budget_check();
-              if (!stopped_at_bound && !chain_stop)
-                run_greedy_completion();
-              stopped_at_bound = stopped_at_bound || heur_proves_optimal();
-              // SECOND between-engine check: the completion is through.
-              chain_budget_check();
-            }
-          else
-            {
-              run_greedy_completion();
-              stopped_at_bound = heur_proves_optimal();
-              // FIRST between-engine check: the completion is through.  Over
-              // budget with a point -> the chain is done and the tree gets
-              // the rest.  Over budget with nothing -> PADM still runs.
-              chain_budget_check();
-              run_padm_primary();
-              // SECOND between-engine check: PADM is through.
-              chain_budget_check();
-            }
+          // ORDER: completion, then PADM.  There is no longer a second
+          // order to choose between -- the coupling gate disables greedy
+          // entirely above its threshold, so a greedy that RUNS is always a
+          // greedy below the threshold, and the PADM-first arm was
+          // unreachable at any default.  See the gate in
+          // kkt_reformulation.hpp.
+          run_greedy_completion();
+          stopped_at_bound = heur_proves_optimal();
+          // FIRST between-engine check: the completion is through.  Over
+          // budget with a point -> the chain is done and the tree gets
+          // the rest.  Over budget with nothing -> PADM still runs.
+          chain_budget_check();
+          run_padm_primary();
+          // SECOND between-engine check: PADM is through.
+          chain_budget_check();
 
           // ---- Alternate root seed, keep-best (HBS_SD_DUAL_SEED) ----
           // The SD root aggregation appends dense rows BEFORE the root,
@@ -852,16 +842,9 @@ namespace highs::bilevel
                   "[padm-alt]", "padm-alt");
                 cands.push_back(std::move(ap));
               };
-              if (r_.greedy_after_padm_)
-                {
-                  run_padm_alt();
-                  run_greedy_alt();
-                }
-              else
-                {
-                  run_greedy_alt();
-                  run_padm_alt();
-                }
+              // Same order as the primary pass, for the same reason.
+              run_greedy_alt();
+              run_padm_alt();
               r_.have_greedy_seed_  = save_have;
               r_.greedy_seed_obj_   = save_obj;
               r_.greedy_seed_xy_    = std::move(save_xy);

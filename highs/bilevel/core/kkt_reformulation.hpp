@@ -1389,20 +1389,19 @@ namespace highs::bilevel
         // interdiction/OR family is coupling-free (the budget row is
         // leader-only), so greedy's design case is kept.
         //
-        // SCOPE, 2026-09-15: there are now TWO gates off the same fraction,
-        // with two thresholds and two knobs, because they decide two
-        // different things and must be attributable separately.
-        //   HBS_GREEDY_COUPLING_MAX (default 0.10, unchanged) DISABLES the
-        //     bound-move SWEEP above the threshold.
-        //   HBS_GREEDY_COUPLING_ORDER_MAX (default 0.15) ORDERS the
-        //     COMPLETION: above it greedy's completion still runs, but PADM
-        //     runs FIRST and greedy after it; at or below, greedy opens the
-        //     chain as before.
-        // They were briefly one number at 0.15, which silently RE-ENABLED
-        // the sweep on every instance whose coupling fraction lies in
-        // (0.10, 0.15] -- two behaviour changes on one knob, and a
-        // regression in that band attributable to neither.  The sweep's
-        // threshold therefore stays where its evidence put it.
+        // SCOPE, 2026-09-18: ONE gate off this fraction.
+        // HBS_GREEDY_COUPLING_MAX (0.10) disables greedy-root ENTIRELY above
+        // the threshold.  Two other users of the fraction have been deleted:
+        // the bound-move SWEEP it used to gate (measured worthless on 434),
+        // and a second ORDER threshold at 0.15 that put the completion after
+        // PADM.  The ordering was unreachable once this gate disabled greedy
+        // at 0.10 -- greedy cannot be ordered after PADM above 0.15 if it is
+        // off above 0.10 -- so the chain now has exactly one order:
+        // completion, then PADM.  (Historical note, still worth knowing: the
+        // two thresholds were briefly ONE number at 0.15, which silently
+        // re-enabled the sweep on everything in (0.10, 0.15] -- two
+        // behaviour changes on one knob, and a regression in that band
+        // attributable to neither.)
         //
         // Why ordering and not disabling.  A high coupling fraction is
         // exactly the signal that an ARBITRARY follower completion cannot
@@ -1463,13 +1462,6 @@ namespace highs::bilevel
           Real coupling_max = Real(0.10);
           if (const char* cm = std::getenv("HBS_GREEDY_COUPLING_MAX"))
             coupling_max = Real(std::atof(cm));
-          // The ORDER threshold: 0.15, also inside the measured 0.091 /
-          // 0.148 gap.  It may sit higher than the disable threshold because
-          // it only decides an ORDER -- crossing it costs a position in the
-          // chain, not a heuristic.
-          Real coupling_order_max = Real(0.15);
-          if (const char* om = std::getenv("HBS_GREEDY_COUPLING_ORDER_MAX"))
-            coupling_order_max = Real(std::atof(om));
           // The threshold above is where the bound-move SWEEP's hit table put
           // it.  The sweep itself is GONE -- measured on the full curated set
           // at 33 fires and 248.9 s, 95% of it on fires that improved
@@ -1477,8 +1469,6 @@ namespace highs::bilevel
           // it disabled -- so `coupling_gated` now decides only whether
           // greedy runs AT ALL (see the completion gate below).
           const bool coupling_gated = coupling_frac_ > coupling_max;
-          const bool order_gated = coupling_frac_ > coupling_order_max;
-          greedy_after_padm_    = order_gated;
           // The gate now stops the COMPLETION too, not just the sweep, and
           // that is a REVERT: before the follower-completion merge
           // `coupling > coupling_max` disabled greedy-root entirely.  The
@@ -1509,12 +1499,11 @@ namespace highs::bilevel
           // So what the gate costs is one worthless-but-feasible point on an
           // instance that times out either way.
           //
-          // NOTE: at the shipped defaults this makes `greedy_after_padm_`
-          // unreachable -- greedy is off above 0.10, so it can never be
-          // ordered after PADM above 0.15.  The ordering path is retained,
-          // not deleted, because it becomes live again the moment
-          // HBS_GREEDY_COUPLING_MAX is raised above the order threshold, and
-          // that is exactly how the threshold would be re-tuned.
+          // This gate made the old ORDER threshold (0.15, which put the
+          // completion after PADM) unreachable -- greedy cannot be ordered
+          // after PADM above 0.15 if it is off above 0.10 -- and that path
+          // has since been DELETED.  The chain has one order: completion,
+          // then PADM.
           // HBS_GREEDY_COUPLING_GATES_COMPLETION=0 makes the coupling gate
           // inert: with the sweep deleted the completion is all greedy has,
           // so a gate that does not stop it stops nothing.
@@ -1532,11 +1521,6 @@ namespace highs::bilevel
                           << ")\n";
               greedy_enabled_ = false;
             }
-          if (greedy_enabled_ && order_gated && opts.mode != 0)
-            std::cout << "[greedy-root] PADM runs first: " << coupling_frac_
-                      << " of all rows are upper-level rows containing "
-                         "lower-level variables (> " << coupling_order_max
-                      << "); the completion still runs, after PADM\n";
         }
 
         // LP-point rounding (side-fix + polish), the cheapest peer: one
@@ -3341,15 +3325,6 @@ namespace highs::bilevel
       /// Share of ALL rows that are upper-level rows containing lower-level
       /// variables; drives the greedy coupling gate.
       Real       coupling_frac_ = Real(0);
-      /// The COMPLETION's verdict, off a SEPARATE threshold
-      /// (HBS_GREEDY_COUPLING_ORDER_MAX, 0.15), which only ORDERS:
-      /// true => PADM opens the root chain and greedy's completion runs
-      /// after it, in both the primary and the alternate-seed pass.  High
-      /// coupling means an arbitrary completion probably cannot satisfy the
-      /// upper-level rows, so its point must not pre-empt PADM -- but it
-      /// still runs, because when PADM is empty it is the only point there
-      /// is (see the gate for the two measured instances).
-      bool       greedy_after_padm_ = false;
 
       // Root dual bound as of the root-heuristic callback: a candidate that
       // attains it is optimal, so the remaining root heuristics are skipped.

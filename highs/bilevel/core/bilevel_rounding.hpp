@@ -199,29 +199,6 @@ namespace highs::bilevel
           return last_key_;
         }
 
-        /// FNV-1a over the polish model's CURRENT column bounds.  The direct
-        /// test of "the polish LP's bounds are frozen at build time": read it
-        /// at two fires and compare.  0 before the model exists.
-        unsigned long long
-        bounds_fingerprint() const
-        {
-          if (!polish_)
-            return 0;
-          const HighsLp& plp = polish_->getLp();
-          unsigned long long h = 1469598103934665603ULL;
-          const auto mix = [&h](Real x) {
-            unsigned long long bits = 0;
-            std::memcpy(&bits, &x, sizeof(double));
-            for (int b = 0; b < 8; ++b)
-              { h ^= (bits >> (8 * b)) & 0xffULL; h *= 1099511628211ULL; }
-          };
-          for (Index j = 0; j < num_cols_; ++j)
-            { mix(plp.col_lower_[j]); mix(plp.col_upper_[j]); }
-          for (Index i = 0; i < Index(plp.num_row_); ++i)
-            { mix(plp.row_lower_[i]); mix(plp.row_upper_[i]); }
-          return h;
-        }
-
         /// Absolute cumulative deterministic work done by the polish solver.
         /// Public so callers that drive this class inside their own budget
         /// (the FJ burst) can measure their share of it.
