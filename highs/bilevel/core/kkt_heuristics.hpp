@@ -1723,7 +1723,41 @@ namespace highs::bilevel
           return pc;
         ensure_rounding();
 
-        Real cap = Real(5);
+        // 2 s, MEASURED 2026-09-18, pinned from BOTH sides.  Note this is
+        // the POLISH lane's default only; root_done_round2 and round_run_node
+        // keep 5 s and both ship OFF, so the split is unobservable at the
+        // defaults and HBS_ROUND_SECS still overrides all three.
+        //
+        // It was 5 s, which never bound while round-relax ran ahead of the
+        // polish and drew the pool down.  Removing round-relax handed
+        // round-cand the full pool and the 434 sweep caught the cost:
+        //
+        //     heurattr-ctl-300   round-polish  257 fires   42.9 s   used 5
+        //     heurcull-300       round-cand    258 fires  129.9 s   used 4
+        //
+        // Three times the time for one FEWER use.  Measured at 5 / 2 / 1 s,
+        // objective in brackets:
+        //
+        //     square47_0_100     6.29 -> 3.40 -> 2.42   (645.154069767 all)
+        //     jarama_0_100       6.55 -> 3.76 -> 2.78   (54500.8814088 all)
+        //     s250r10_0_100      5.91 -> 2.97 -> 1.95   (inf all)
+        //     cmflsp50-24-8-8    2.72 -> 2.05 -> 1.05   (54825895.4869 all)
+        //     opm2-z7-s2_0_100   1.73 -> 1.80 -> 1.08
+        //                        -11259.2248389 / -11259.2248389 / -11026.9913784
+        //
+        // opm2-z7-s2_0_100 is the floor, and it is the ONE instance in 434
+        // where round-cand changes the reported answer: 2.05% better primal,
+        // 2.4 points of gap, on a TIME LIMIT solve whose tree never catches
+        // it in 5265 nodes.  At 1 s that collapses back to greedy-root's raw
+        // -11026.9914 and the lane stops doing its job.  2 s keeps every
+        // objective and roughly halves the cost.
+        //
+        // The overshoot is CONSTANT, not proportional -- 5 -> 6.3, 2 -> 3.4,
+        // 1 -> 2.4 on square47 is ~1.4 s of fixed cost outside the cap (model
+        // copy plus bound restore).  The lane has a floor no cap reaches; do
+        // not chase it by lowering the cap further, that spends the one thing
+        // the cap protects.
+        Real cap = Real(2);
         if (const char* s = std::getenv("HBS_ROUND_SECS"))
           cap = Real(std::atof(s));
         cap = r_.heur_budget(cap, Real(1), data_out);
@@ -1760,7 +1794,37 @@ namespace highs::bilevel
                                              false);
         Count n_exact = 0, n_eligible = 0;
 
+        // AGGREGATE CEILING over the whole polish loop.
+        //
+        // `cap` is PER CANDIDATE and until now t0 was only read at the end to
+        // fill pc.secs -- nothing bounded the loop as a whole, so the lane
+        // could spend k * cap on k found candidates.  That stayed hidden while
+        // round-relax ran first and drew the pool down ahead of it; removing
+        // round-relax handed the polish a bigger per-candidate cap and the
+        // missing ceiling became visible on the 434 sweep:
+        //
+        //     heurattr-ctl-300   round-polish  257 fires   42.9 s   used 5
+        //     heurcull-300       round-cand    258 fires  129.9 s   used 4
+        //
+        // Three times the time, the same number of fires, and one FEWER use --
+        // so the extra 87 s bought nothing.  Per-fire worst cases went from
+        // ~3 s to 7.3 s (supportcase12_0_100), 6.5 s (jarama_0_100), 6.3 s
+        // (square47_0_100): polish LPs running longer against a looser cap on
+        // degenerate problems, not more candidates being polished.
+        //
+        // The ceiling uses the same steady_clock the loop already reads for
+        // pc.secs, deliberately: mixing in the tick-denominated budget here
+        // would put two clocks on one decision.  The per-candidate cap keeps
+        // its own meaning; this only stops the SUM from exceeding it.
+        // HBS_ROUND_CAND_TOTAL=0 restores the unbounded-sum behaviour.
+        const bool total_cap_on =
+          ::highs::bilevel::util::hbs_env_on("HBS_ROUND_CAND_TOTAL", true);
+        const Real total_cap = cap;
         const auto t0 = std::chrono::steady_clock::now();
+        const auto elapsed = [&t0]() -> Real {
+          return std::chrono::duration<Real>(
+            std::chrono::steady_clock::now() - t0).count();
+        };
         for (const auto& c : cands)
           {
             if (!c.found)
@@ -1774,6 +1838,14 @@ namespace highs::bilevel
                 if (skip_exact)
                   continue;
               }
+            Real this_cap = cap;
+            if (total_cap_on)
+              {
+                const Real left = total_cap - elapsed();
+                if (left <= Real(0))
+                  break;          // ceiling reached: stop polishing
+                this_cap = std::min(cap, left);
+              }
             const RealVector vec = c.full.empty()
               ? assemble_kkt_solution(c.xy, c.duals)
               : c.full;
@@ -1784,7 +1856,7 @@ namespace highs::bilevel
             // thread gets its own thread-local executor (this is also why
             // the greedy/rounding async lanes are safe).
             auto fut = std::async(std::launch::async,
-              [&] { return r_.rounding_->run(vec, cap,
+              [&] { return r_.rounding_->run(vec, this_cap,
                                           /*kkt_consistent=*/true); });
             bool ok = false;
             try { ok = fut.get(); }
