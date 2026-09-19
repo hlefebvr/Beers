@@ -631,20 +631,24 @@ contributing to the over-budget half: its only reachable effect is to SHRINK
 PADM's cap through `min_cap`. On `eil33-2_0_100` `padm-root` runs anyway and
 re-derives the polish's own 817.2628784 to `d_best=3.4e-12`.
 
-**Coverage, and why there are three call sites.** The polish is windowed --
-each candidate is scanned exactly once -- and runs with greedy in the primary
-pass, with greedy in the alternate-seed pass, and once more as a sweep-up
-after all lanes join. The third call is free on a serial solve, where the
-first two already covered everything.
+**One call per candidate, at the point of production.** The polish is handed
+the greedy candidate that was just built, rather than scanning the candidate
+vector. That removes the two pieces of scaffolding the reorder originally
+needed -- index windows, so a later call would not re-polish an earlier one's
+candidates, and a producer gate, so it would not polish PADM's. Both were
+artifacts of scanning; PADM's candidates are simply never passed, and nothing
+is ever seen twice.
 
-The first two alone were not enough. At `-j >= 2` `greedy_first_` is off, so
-the only greedy candidate arrives from the parallel lane *after* both calls --
-the polish did not run at all in parallel, and on `interKP-100-100-2-1` at
-`-j 3` it now produces 526.3715 where the unpolished run stopped at 550.8031.
-And `padm-root` is pushed after the primary window closes, so on an instance
-with no SD alternate seed nothing covered it, which made the
-`HBS_ROUND_CAND_GREEDY_ONLY=0` ablation vacuous. Both were found by review;
-the `-j 1` curated sweep could not have surfaced either.
+It also removes the class of bug the windows created: they coupled
+correctness to push ORDER, which is how `padm-root` came to sit in a window
+that never opened on instances with no SD alternate seed, silently voiding
+the `HBS_ROUND_CAND_GREEDY_ONLY=0` ablation. That knob is deleted -- with the
+call sites choosing what to polish, there is nothing to gate.
+
+Call sites: the primary greedy completion, the alternate-seed completion, and
+the two parallel greedy lanes (`greedy_lane` at `-j >= 3` and the `-j == 2` FJ
+filler). At `-j 3` on `interKP-100-100-2-1` the lane polish produces 526.3715
+where the unpolished run stopped at 550.8031.
 
 Expect `round-cand`'s `found` count to RISE in attribution without `survived`
 moving much. That is not the lane improving; it is the lane finally being

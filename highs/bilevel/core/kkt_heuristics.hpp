@@ -718,6 +718,25 @@ namespace highs::bilevel
           // long the primary happened to take.
           const Real heur_spent_before_seed_pass = r_.heur_spent_;
 
+         const bool round_budgeted =
+            ::highs::bilevel::util::hbs_env_on("HBS_HEUR_ROUND_BUDGETED",
+                                               false);
+          // Polish the greedy candidate we just produced, before PADM sees
+          // it.  One call per candidate, at the point of production.
+          const auto polish_and_push = [&](HeurCandidate&& c,
+                                           const char* tag)
+          {
+            HeurCandidate pol = polish_candidate(c, cands, data_out, tag);
+            cands.push_back(std::move(c));
+            if (pol.found)
+              {
+                if (round_budgeted)
+                  r_.heur_spent_ += pol.secs;
+                cands.push_back(std::move(pol));
+                stopped_at_bound = stopped_at_bound || heur_proves_optimal();
+              }
+          };
+
           const auto run_greedy_completion = [&]()
           {
             if (!(r_.greedy_first_ && r_.greedy_enabled_))
@@ -755,7 +774,7 @@ namespace highs::bilevel
                 r_.greedy_seed_xy_     = gc.xy;
                 r_.greedy_seed_duals_  = gc.duals;
               }
-            cands.push_back(std::move(gc));
+            polish_and_push(std::move(gc), "[round-cand]");
           };
 
           const auto run_padm_primary = [&]()
@@ -786,10 +805,7 @@ namespace highs::bilevel
           // (This comment previously described the lane as sitting AFTER the
           // final chain_budget_check(); the polish now runs FIRST, ahead of
           // PADM.)
-          const bool round_budgeted =
-            ::highs::bilevel::util::hbs_env_on("HBS_HEUR_ROUND_BUDGETED",
-                                               false);
-          // POLISH SITS WITH GREEDY, AHEAD OF PADM.
+           // POLISH SITS WITH GREEDY, AHEAD OF PADM.
           //
           // round-cand only ever improves greedy points (331 of 461; 0 of
           // 384 PADM candidates, ever -- PADM's primal block already
@@ -822,50 +838,14 @@ namespace highs::bilevel
           //     chain.
           // How far the polish has already scanned.  It runs once per SEED
           // pass and each candidate is polished exactly once.
-          std::size_t polished_upto = 0;
           // The alternate-seed pass tags its fire separately, exactly as
           // greedy-alt and padm-alt do.  Two [round-cand] rows in one pass
           // broke the attribution's documented "one line per ENGINE" contract
           // -- any awk keyed on engine= double-counted or overwrote -- and
           // round-cand's cost is precisely the number the next sweep is meant
           // to judge.
-          // COVERAGE.  The polish runs in up to THREE windowed calls: with
-          // greedy in the primary pass, with greedy in the alternate-seed
-          // pass, and a sweep-up after all lanes join (see the third call
-          // below).  Each candidate is scanned exactly once -- `from` is
-          // polished_upto -- so the third call is free when the first two
-          // already covered everything.
-          //
-          // The first two alone were NOT enough, and both gaps were found by
-          // review rather than by the sweep:
-          //   * at -j >= 2 greedy_first_ is off, so the only greedy candidate
-          //     arrives from greedy_lane or the j==2 FJ filler, after both;
-          //   * padm-root is pushed after the primary window closes, so with
-          //     no SD alternate seed no window covered it at all, which made
-          //     the HBS_ROUND_CAND_GREEDY_ONLY=0 ablation vacuous.
-          const auto run_polish = [&](const char* tag = "[round-cand]")
-          {
-            if (!r_.rounding_enabled_ || stopped_at_bound)
-              return;
-            if (round_budgeted)
-              {
-                chain_budget_check();
-                if (chain_stop)
-                  return;
-              }
-            const std::size_t from = polished_upto;
-            polished_upto = cands.size();
-            HeurCandidate pc = polish_candidate(cands, data_out, from, tag);
-            if (round_budgeted)
-              r_.heur_spent_ += pc.secs;
-            cands.push_back(std::move(pc));
-            polished_upto = cands.size();   // our own output is not our input
-            stopped_at_bound = stopped_at_bound || heur_proves_optimal();
-          };
-
           run_greedy_completion();
           stopped_at_bound = heur_proves_optimal();
-          run_polish();
           // FIRST between-engine check: the completion (and its polish) are
           // through.  Over budget with a point -> the chain is done and the
           // tree gets the rest.  Over budget with nothing -> PADM still runs.
@@ -947,15 +927,13 @@ namespace highs::bilevel
                     r_.greedy_seed_xy_    = ac.xy;
                     r_.greedy_seed_duals_ = ac.duals;
                   }
-                cands.push_back(std::move(ac));
+                polish_and_push(std::move(ac), "[round-cand-alt]");
               };
               const auto run_padm_alt = [&]()
               {
-                // run_polish() sits between greedy-alt and here and can set
+                // The polish runs between greedy-alt and here and can set
                 // stopped_at_bound (its point may attain the root bound), so
-                // this twin needs the same guard run_padm_primary has.  Before
-                // the polish moved, nothing between the two lambdas could flip
-                // the flag and the guard was unnecessary.
+                // this twin needs the same guard run_padm_primary has.
                 if (r_.padm_opts_.mode == 0 || stopped_at_bound || chain_stop)
                   return;
                 HeurCandidate ap = padm_run_root(
@@ -969,7 +947,6 @@ namespace highs::bilevel
               // including the polish, which belongs with greedy on this
               // seed too.
               run_greedy_alt();
-              run_polish("[round-cand-alt]");
               run_padm_alt();
               r_.have_greedy_seed_  = save_have;
               r_.greedy_seed_obj_   = save_obj;
@@ -1024,7 +1001,8 @@ namespace highs::bilevel
                   try { gfound = sfut.get(); }
                   catch (const std::exception&) { gfound = false; }
                 }
-              cands.push_back(greedy_candidate(gfound));
+              polish_and_push(greedy_candidate(gfound),
+                              "[round-cand-lane]");
             }
 
           stopped_at_bound = stopped_at_bound || heur_proves_optimal();
@@ -1057,7 +1035,8 @@ namespace highs::bilevel
                   bool gfound = false;
                   try { gfound = sfut.get(); }
                   catch (const std::exception&) {}
-                  cands.push_back(greedy_candidate(gfound));
+                  polish_and_push(greedy_candidate(gfound),
+                                  "[round-cand-lane]");
                 }
             }
           else if (r_.fj_enabled_ && r_.padm_opts_.threads >= 2
@@ -1080,36 +1059,7 @@ namespace highs::bilevel
               cands.push_back(std::move(fc));
             }
 
-          // SWEEP-UP POLISH, after ALL lanes have joined.
-          //
-          // The two windowed calls above sit with greedy in the primary and
-          // alternate-seed passes, which is where the polish earns its slot.
-          // This third call exists for what those two cannot reach, and it is
-          // free when they already did: `from` is polished_upto, so on a
-          // serial solve where both fired it scans an empty range.
-          //
-          // It closes two gaps, both found by review:
-          //
-          //  * -j >= 2: greedy_first_ defaults on only at threads == 1, so in
-          //    a parallel run run_greedy_completion returns immediately and
-          //    the only greedy candidate arrives from greedy_lane (j>=3) or
-          //    the j==2 FJ filler -- both AFTER the two calls above.  Without
-          //    this the polish did not run at all in parallel: measured on
-          //    interKP-100-100-2-1, -j 1 turned 562.7586 into 539.1208 while
-          //    -j 3 emitted no round-cand row and left 558.1628 unpolished.
-          //    The end-of-chain call site the reorder replaced DID cover
-          //    those lanes; this restores that coverage without giving up
-          //    the ahead-of-PADM position that the reorder is for.
-          //
-          //  * the HBS_ROUND_CAND_GREEDY_ONLY=0 ablation: padm-root is pushed
-          //    after the primary window closes, so it fell inside the ALT
-          //    window -- and on an instance with NO SD alternate seed that
-          //    window never opens, leaving padm-root unscanned by anything.
-          //    The OFF arm would then report "PADM 0 improved" because PADM
-          //    was never polished.  This call scans whatever is left, so the
-          //    ablation measures what it claims to.
           stopped_at_bound = stopped_at_bound || heur_proves_optimal();
-          run_polish("[round-cand-lane]");
         }
         inject_best(cands, data_in, entry_primal_bound);
         print_heuristics_table();
@@ -1530,54 +1480,52 @@ namespace highs::bilevel
       // LP(sigma); keep the best strict improvement over the incumbent
       // candidate set.  Main thread, after all compute futures.
       HeurCandidate
-      // `from` is the index of the first candidate this call OWNS.  The
-      // alternate-seed pass runs the polish a second time, and without it the
-      // whole vector was rescanned: [greedy-root] was still in `cands` and got
-      // polished AGAIN -- same point, same pattern, same LP, found=0.
-      // Measured on interKP-100-100-2-1: `of=1` in the primary pass and
-      // `of=2` in the alternate one, and a second [round-cand] row in the
-      // table.  Worst case with the 5 s cap and no aggregate ceiling was
-      // 3 polishes x (5 s + ~1.4 s un-metered fixed cost) ~ 19 s against the
-      // ~3.4 s of the configuration that was actually swept.
-      polish_candidate(const std::vector<HeurCandidate>& cands,
+      // Polish ONE candidate -- `src`, which the caller has just produced.
+      //
+      // This scanned the whole `cands` vector until 2026-09-19, because it
+      // originally ran ONCE at the end of the chain, where scanning was the
+      // only way to see everything.  Moving it ahead of PADM kept that shape
+      // and then needed two pieces of scaffolding to constrain it: index
+      // WINDOWS, so a later call would not re-polish an earlier call's
+      // candidates, and a PRODUCER GATE, so it would not polish PADM's.
+      // Both were artifacts of scanning a vector instead of being handed the
+      // point to work on -- and the windows coupled correctness to push
+      // ORDER, which is how padm-root landed in a window that never opened on
+      // instances with no SD alternate seed, silently voiding an ablation.
+      //
+      // Called once per greedy candidate, where that candidate is built.
+      // PADM's are never passed, so there is nothing to gate; nothing is seen
+      // twice, so there is nothing to window.
+      //
+      // `cands` is read ONLY for the improvement bar: keep the polish when it
+      // strictly beats the best INTEGRAL candidate in hand (a fractional one
+      // carries a relaxation-grade objective that would block recording the
+      // feasible point the polish produces).
+      polish_candidate(const HeurCandidate& src,
+                       const std::vector<HeurCandidate>& cands,
                        const HighsCallbackOutput* data_out,
-                       std::size_t from = 0,
                        const char* tag = "[round-cand]")
       {
         HeurCandidate pc;
         pc.tag = tag;
         pc.producer = HeurCandidate::Producer::kRound;
+        if (!src.found)
+          return pc;
         // The improvement bar only counts INTEGRAL candidates: a fractional
         // one (uninjectable, see candidate_integral) carries a relaxation-
         // grade objective that would block recording the feasible point its
         // own polish produces -- exactly the case where the polish lane is
         // most valuable.  With no integral candidate the bar is +inf and any
         // feasible polish is kept.
-        Real best_obj = Real(1e300);
-        bool any_found = false;
+        // `src` counts toward the bar, and it is NOT yet in `cands`: the
+        // caller polishes at the point of production and pushes afterwards.
+        // Scanning only `cands` made the very first call see an empty vector
+        // and return without polishing -- which silently dropped the primary
+        // pass's polish entirely and cost opm2-z7-s2_0_100 its -11259.2248389.
+        Real best_obj = candidate_integral(src) ? src.obj : Real(1e300);
         for (const auto& c : cands)
-          if (c.found)
-            {
-              any_found = true;
-              if (candidate_integral(c))
-                best_obj = std::min(best_obj, c.obj);
-            }
-        if (!any_found)
-          return pc;
-        // Nothing of ours to polish -> return BEFORE ensure_rounding(), which
-        // builds a full HighsLp copy.  On the 103 coupling-gated instances
-        // greedy never runs, so every call lands here; without this the lane
-        // paid for the model and then skipped every candidate on the producer
-        // gate, twice per pass.
-        {
-          bool any_ours = false;
-          for (std::size_t i = from; i < cands.size(); ++i)
-            if (cands[i].found
-                && cands[i].producer == HeurCandidate::Producer::kGreedy)
-              { any_ours = true; break; }
-          if (!any_ours)
-            return pc;
-        }
+          if (c.found && candidate_integral(c))
+            best_obj = std::min(best_obj, c.obj);
         ensure_rounding();
 
         // 5 s.  The cap was cut to 2 s on 2026-09-18 to contain round-cand's
@@ -1614,44 +1562,11 @@ namespace highs::bilevel
         // is behaviour-preserving by construction" fails.  It IS neutral at
         // the defaults; it is not neutral for a knob whose sole writer lived
         // in the deleted block while its reader lived elsewhere.)
-        const bool greedy_only =
-          ::highs::bilevel::util::hbs_env_on("HBS_ROUND_CAND_GREEDY_ONLY",
-                                             true);
-        Count n_skipped_producer = 0, n_eligible = 0;
+        Count n_eligible = 0;
 
         const auto t0 = std::chrono::steady_clock::now();
-        for (std::size_t ci = from; ci < cands.size(); ++ci)
-          {
-            const HeurCandidate& c = cands[ci];
-            if (!c.found)
-              continue;
-            // PRODUCER GATE.  Polish ONLY greedy candidates.
-            //
-            // Measured over the full 434-instance attribution sweep, by the
-            // producer of the polished candidate:
-            //
-            //     greedy   461 candidates   331 improved   ~21% median gain
-            //     padm     384 candidates     0 improved
-            //
-            // Not one PADM candidate has ever improved, and the mechanism
-            // says it never will: PADM's primal block already optimises the
-            // LEADER objective over (x,y) with the duals held fixed, so its
-            // point is already leader-optimal on its own pattern.  Polishing
-            // it re-solves an LP whose answer is the input.
-            //
-            // This is what the 2026-09-18 cap cut should have been: it
-            // removes ~384 futile polishes outright rather than shortening
-            // them, and it lets the greedy lane keep the full cap.  It also
-            // retires the aggregate ceiling that used to sit here -- with
-            // only greedy candidates eligible, k is 1-2 and a sum ceiling
-            // has nothing to bound.
-            //
-            // HBS_ROUND_CAND_GREEDY_ONLY=0 restores polishing every producer.
-            if (greedy_only && c.producer != HeurCandidate::Producer::kGreedy)
-              {
-                ++n_skipped_producer;
-                continue;
-              }
+        {
+            const HeurCandidate& c = src;
             ++n_eligible;
             const RealVector vec = c.full.empty()
               ? assemble_kkt_solution(c.xy, c.duals)
@@ -1679,7 +1594,7 @@ namespace highs::bilevel
                                : 0ULL)
                         << " src_obj=" << double(c.obj) << "\n";
             if (!ok)
-              continue;
+              return pc;
             const Real obj = r_.rounding_->best_obj();
             const Real tol =
               Real(1e-6) * std::max(Real(1), std::fabs(best_obj));
@@ -1697,16 +1612,6 @@ namespace highs::bilevel
         r_.heur_results_.push_back(
           {std::string(tag).substr(1, std::strlen(tag) - 2),
            pc.found, pc.found ? pc.obj : Real(0), pc.secs});
-        // The gate stays VISIBLE: `n=` counts candidates skipped for their
-        // producer, `of=` the polishes actually attempted.  Stable prefix,
-        // fixed fields, stderr, like the rest.
-        if (attr_on())
-          std::cerr << "[heur-skip] engine="
-                    << std::string(tag).substr(1, std::strlen(tag) - 2)
-                    << " reason=non-greedy-producer"
-                    << " enabled=" << (greedy_only ? 1 : 0)
-                    << " n=" << int(n_skipped_producer)
-                    << " of=" << int(n_eligible) << "\n";
         return pc;
       }
 
