@@ -587,7 +587,9 @@ still the clearest record of how the quality gate and the chain order interact, 
 
 Read down the third column. The quality gate is what lifts PADM's CAP -- 3.11 to 6.82 and 3.37 to 6.95 -- but a PADM warm-started off greedy's 484405 (and objective-cut at it) then stops on its own around 7 s having found nothing, so the extra allowance buys nothing. The ordering is what lets PADM run with NO greedy seed, and that cold run is the one that works; it reproduces the pre-merge tip's timings almost exactly, which is the point -- the shipped configuration gives PADM back the run it used to have and keeps greedy's point as a fallback. Reverting the order gate to a disable would recover 933966 and throw 934278 away.
 
-Today neither arm applies to `neos-933966_50_50`: its coupling is 0.259, so the gate disables greedy outright and PADM runs with no seed at all -- which is what produced 12320 in the first place, and it still ships 12320 (verified 2026-09-19, TIME LIMIT, 241 nodes). The ordering was solving a problem the gate now prevents.\n\nOver the 19-instance set the pair was **+1 against the pre-merge tip (934278, `inf` -> 468435) and +6 against `origin/bilevel`, with 0 losses**; every other objective and every other node count is identical to the tip's.
+Today neither arm applies to `neos-933966_50_50`: its coupling is 0.259, so the gate disables greedy outright and PADM runs with no seed at all -- which is what produced 12320 in the first place, and it still ships 12320 (verified 2026-09-19, TIME LIMIT, 241 nodes). The ordering was solving a problem the gate now prevents.
+
+Over the 19-instance set the pair was **+1 against the pre-merge tip (934278, `inf` -> 468435) and +6 against `origin/bilevel`, with 0 losses**; every other objective and every other node count is identical to the tip's.
 
 ## The polish sits with greedy, ahead of PADM (2026-09-19) (from kkt_heuristics.hpp, root_portfolio_pass)
 
@@ -612,7 +614,7 @@ sees.** Two consequences, both intended:
 * a polished point has a SMALLER gap to the root dual bound, so `have_point()`
   is likelier to hold, and `min_cap` then hands PADM the pool leftovers rather
   than the whole remaining budget. That is the design: **if greedy plus polish
-  is already good enough, PADM is skipped.** Greedy only runs at coupling
+  is already good enough, PADM gets less effort.** Greedy only runs at coupling
   <= 0.10, so this cannot fire on the coupling-heavy models where PADM is the
   only producer.
 
@@ -620,6 +622,14 @@ Visible on `eil33-2_0_100`: the polish turns greedy's 1105.4181 into
 817.2629 -- the value `padm-root` independently finds, and which it previously
 never got to see, because the polish ran after it and only ever received an
 already-better point.
+
+**PADM is never SKIPPED by this.** `run_padm_primary` returns early only on
+`stopped_at_bound || chain_stop`, and `chain_stop` needs `heur_spent_ >=
+heur_pool_` AND `have_point()` -- while the polish does not charge
+`heur_spent_` at the default. So the polish can flip `have_point()` without
+contributing to the over-budget half: its only reachable effect is to SHRINK
+PADM's cap through `min_cap`. On `eil33-2_0_100` `padm-root` runs anyway and
+re-derives the polish's own 817.2628784 to `d_best=3.4e-12`.
 
 Expect `round-cand`'s `found` count to RISE in attribution without `survived`
 moving much. That is not the lane improving; it is the lane finally being

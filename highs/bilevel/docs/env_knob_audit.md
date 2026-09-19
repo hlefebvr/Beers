@@ -1,6 +1,16 @@
 # Environment-knob audit (2026-09-10)
 
-Classification of every `HBS_*` / `HIGHS_*` environment knob read by the fork.
+Classification of `HBS_*` / `HIGHS_*` environment knobs read by the fork.
+
+**SNAPSHOT, NOT A LIVE INDEX (stamped 2026-09-19).** This file was complete when
+written and has since only been PRUNED as knobs were deleted; it has never been
+extended. It is missing every knob added by the root-heuristic work --
+`HBS_HEUR_POOL_FRAC`, `HBS_HEUR_ALL`, `HBS_HEUR_ATTR`, `HBS_HEUR_SKIP_GAP`,
+`HBS_HEUR_WALL_CLAMP`, `HBS_HEUR_WALL_STOP`, `HBS_HEUR_ROUND_BUDGETED`,
+`HBS_ROUND_CAND_GREEDY_ONLY`, `HBS_ROUND2_DIFF`, `HBS_FC_HPR_SEED`,
+`HBS_GREEDY_*` and others. **`solver_options.md` is the live index; use that.**
+The value here is the PARSER-CONVENTION analysis (raw `atoi`/`atof` traps,
+divergent parsers for one knob), which is what it was written for.
 **This is a classification, not a deletion.** Nothing was removed; the owner decides
 what goes.
 

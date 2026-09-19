@@ -727,7 +727,20 @@ namespace highs::bilevel
             try { gfound = sfut.get(); }
             catch (const std::exception&) { gfound = false; }
             HeurCandidate gc = greedy_candidate(gfound);
-            if (gc.found)
+            // A12: `found` now means A POINT WAS PRODUCED (B9), so it can be
+            // a DOMINATED point.  That is right for attribution and right for
+            // round-cand -- a dominated point is exactly what the polish turns
+            // into a winning one -- but the SEED has three consumers that must
+            // not take a worse point than the incumbent: PADM's objective cut
+            // (add_or_update_objective_cut REPLACES the rhs, so a dominated
+            // seed LOOSENS it between padm-root and padm-alt), the shared-bus
+            // publish, and warmstart_1st.  Re-apply the improvement test here,
+            // where the old `found` filter used to apply it implicitly.
+            const Real seed_bar = std::fabs(data_out->mip_primal_bound) < Real(1e30)
+              ? Real(data_out->mip_primal_bound) : Real(1e300);
+            if (gc.found
+                && gc.obj < seed_bar - Real(1e-6)
+                             * std::max(Real(1), std::fabs(seed_bar)))
               {
                 r_.have_greedy_seed_   = true;
                 r_.greedy_seed_obj_    = gc.obj;
@@ -758,23 +771,13 @@ namespace highs::bilevel
           // greedy below the threshold, and the PADM-first arm was
           // unreachable at any default.  See the gate in
           // kkt_reformulation.hpp.
-          // Rounding is the last stretch of the chain, and it is the only
-          // part of it outside the budget: the round-cand call site sits
-          // AFTER the final chain_budget_check() and tests only
-          // rounding_enabled_ and stopped_at_bound, so it runs even where
-          // the chain has already stopped.  Its wall does not accrue to
-          // heur_spent_ either, so the chain's own "budget spent" line
-          // under-reports by exactly that.
-          //
-          // HBS_HEUR_ROUND_BUDGETED PUTS IT UNDER THE CHECK, AND SHIPS OFF.
-          // It is a diagnostic arm, not the intended design, because
-          // round-cand is an IMPROVER: it loops over every found CANDIDATE
-          // and re-solves the leader objective over the region that
-          // candidate's own complementarity pattern defines.  The candidate
-          // is feasible for that region, so the polish can only match or
-          // beat it -- and unconditional is exactly what an improver should
-          // be.  (The PRODUCER lane it used to share this check with,
-          // round-relax, is deleted.)
+          // The polish is the only chain member that can sit OUTSIDE the soft
+          // budget.  It is an IMPROVER -- it can only match or beat the
+          // candidate it polishes -- so suppressing it is the hardest half
+          // of a blanket stop to justify, and the knob ships OFF.
+          // (This comment previously described the lane as sitting AFTER the
+          // final chain_budget_check(); the polish now runs FIRST, ahead of
+          // PADM.)
           const bool round_budgeted =
             ::highs::bilevel::util::hbs_env_on("HBS_HEUR_ROUND_BUDGETED",
                                                false);
@@ -794,12 +797,31 @@ namespace highs::bilevel
           //     polished greedy point already beats padm-root outright.
           //   * a polished point has a SMALLER gap to the root dual bound,
           //     so have_point() is likelier to hold, and min_cap then hands
-          //     PADM the pool leftovers instead of the whole remaining
-          //     budget.  That is the intended design: if greedy + polish is
-          //     already good enough, PADM is skipped.  Greedy only runs at
-          //     coupling <= 0.10 at all, so this cannot fire on the
-          //     coupling-heavy models where PADM is the only producer.
-          const auto run_polish = [&]()
+          //     PADM the pool LEFTOVERS instead of the whole remaining
+          //     budget.  Intended: if greedy + polish is already good enough,
+          //     PADM gets less effort.  Greedy only runs at coupling <= 0.10,
+          //     so this cannot fire on the coupling-heavy models where PADM is
+          //     the only producer.
+          //
+          //     PRECISELY, because the loose phrasing is misleading: PADM is
+          //     never SKIPPED by have_point().  run_padm_primary returns early
+          //     only on stopped_at_bound || chain_stop, and chain_stop needs
+          //     heur_spent_ >= heur_pool_ AND have_point() -- while the polish
+          //     does not charge heur_spent_ at the default (round_budgeted is
+          //     off).  So the polish can flip have_point() without ever
+          //     contributing to the over-budget half: its only reachable
+          //     effect is to SHRINK PADM's cap via min_cap, never to stop the
+          //     chain.
+          // How far the polish has already scanned.  It runs once per SEED
+          // pass and each candidate is polished exactly once.
+          std::size_t polished_upto = 0;
+          // The alternate-seed pass tags its fire separately, exactly as
+          // greedy-alt and padm-alt do.  Two [round-cand] rows in one pass
+          // broke the attribution's documented "one line per ENGINE" contract
+          // -- any awk keyed on engine= double-counted or overwrote -- and
+          // round-cand's cost is precisely the number the next sweep is meant
+          // to judge.
+          const auto run_polish = [&](const char* tag = "[round-cand]")
           {
             if (!r_.rounding_enabled_ || stopped_at_bound)
               return;
@@ -809,10 +831,13 @@ namespace highs::bilevel
                 if (chain_stop)
                   return;
               }
-            HeurCandidate pc = polish_candidate(cands, data_out);
+            const std::size_t from = polished_upto;
+            polished_upto = cands.size();
+            HeurCandidate pc = polish_candidate(cands, data_out, from, tag);
             if (round_budgeted)
               r_.heur_spent_ += pc.secs;
             cands.push_back(std::move(pc));
+            polished_upto = cands.size();   // our own output is not our input
             stopped_at_bound = stopped_at_bound || heur_proves_optimal();
           };
 
@@ -899,7 +924,12 @@ namespace highs::bilevel
               };
               const auto run_padm_alt = [&]()
               {
-                if (r_.padm_opts_.mode == 0)
+                // run_polish() sits between greedy-alt and here and can set
+                // stopped_at_bound (its point may attain the root bound), so
+                // this twin needs the same guard run_padm_primary has.  Before
+                // the polish moved, nothing between the two lambdas could flip
+                // the flag and the guard was unnecessary.
+                if (r_.padm_opts_.mode == 0 || stopped_at_bound || chain_stop)
                   return;
                 HeurCandidate ap = padm_run_root(
                   &alt, &bus, fj_par ? fj_cap : Real(0),
@@ -912,7 +942,7 @@ namespace highs::bilevel
               // including the polish, which belongs with greedy on this
               // seed too.
               run_greedy_alt();
-              run_polish();
+              run_polish("[round-cand-alt]");
               run_padm_alt();
               r_.have_greedy_seed_  = save_have;
               r_.greedy_seed_obj_   = save_obj;
@@ -1450,16 +1480,32 @@ namespace highs::bilevel
           }
       }
 
+      /// Producer test for the polish lane: greedy-root / greedy-alt /
+      /// greedy-sepa, and nothing else.
+      static bool is_greedy_tag(const std::string& tag)
+      { return tag.rfind("[greedy", 0) == 0; }
+
       // Polish every found candidate: assemble its full KKT vector, decode
       // sigma from it (argmin -- exact on a KKT-consistent point) and solve
       // LP(sigma); keep the best strict improvement over the incumbent
       // candidate set.  Main thread, after all compute futures.
       HeurCandidate
+      // `from` is the index of the first candidate this call OWNS.  The
+      // alternate-seed pass runs the polish a second time, and without it the
+      // whole vector was rescanned: [greedy-root] was still in `cands` and got
+      // polished AGAIN -- same point, same pattern, same LP, found=0.
+      // Measured on interKP-100-100-2-1: `of=1` in the primary pass and
+      // `of=2` in the alternate one, and a second [round-cand] row in the
+      // table.  Worst case with the 5 s cap and no aggregate ceiling was
+      // 3 polishes x (5 s + ~1.4 s un-metered fixed cost) ~ 19 s against the
+      // ~3.4 s of the configuration that was actually swept.
       polish_candidate(const std::vector<HeurCandidate>& cands,
-                       const HighsCallbackOutput* data_out)
+                       const HighsCallbackOutput* data_out,
+                       std::size_t from = 0,
+                       const char* tag = "[round-cand]")
       {
         HeurCandidate pc;
-        pc.tag = "[round-cand]";
+        pc.tag = tag;
         // The improvement bar only counts INTEGRAL candidates: a fractional
         // one (uninjectable, see candidate_integral) carries a relaxation-
         // grade objective that would block recording the feasible point its
@@ -1477,6 +1523,19 @@ namespace highs::bilevel
             }
         if (!any_found)
           return pc;
+        // Nothing of ours to polish -> return BEFORE ensure_rounding(), which
+        // builds a full HighsLp copy.  On the 103 coupling-gated instances
+        // greedy never runs, so every call lands here; without this the lane
+        // paid for the model and then skipped every candidate on the producer
+        // gate, twice per pass.
+        {
+          bool any_ours = false;
+          for (std::size_t i = from; i < cands.size(); ++i)
+            if (cands[i].found && is_greedy_tag(cands[i].tag))
+              { any_ours = true; break; }
+          if (!any_ours)
+            return pc;
+        }
         ensure_rounding();
 
         // 5 s.  The cap was cut to 2 s on 2026-09-18 to contain round-cand's
@@ -1516,9 +1575,6 @@ namespace highs::bilevel
         const bool greedy_only =
           ::highs::bilevel::util::hbs_env_on("HBS_ROUND_CAND_GREEDY_ONLY",
                                              true);
-        const auto is_greedy_producer = [](const std::string& tag) {
-          return tag.rfind("[greedy", 0) == 0;
-        };
         Count n_skipped_producer = 0, n_eligible = 0;
 
         const auto t0 = std::chrono::steady_clock::now();
@@ -1526,8 +1582,9 @@ namespace highs::bilevel
           return std::chrono::duration<Real>(
             std::chrono::steady_clock::now() - t0).count();
         };
-        for (const auto& c : cands)
+        for (std::size_t ci = from; ci < cands.size(); ++ci)
           {
+            const HeurCandidate& c = cands[ci];
             if (!c.found)
               continue;
             // PRODUCER GATE.  Polish ONLY greedy candidates.
@@ -1552,7 +1609,7 @@ namespace highs::bilevel
             // has nothing to bound.
             //
             // HBS_ROUND_CAND_GREEDY_ONLY=0 restores polishing every producer.
-            if (greedy_only && !is_greedy_producer(c.tag))
+            if (greedy_only && !is_greedy_tag(c.tag))
               {
                 ++n_skipped_producer;
                 continue;
@@ -1600,12 +1657,14 @@ namespace highs::bilevel
         pc.secs = std::chrono::duration<Real>(
           std::chrono::steady_clock::now() - t0).count();
         r_.heur_results_.push_back(
-          {"round-cand", pc.found, pc.found ? pc.obj : Real(0), pc.secs});
+          {std::string(tag).substr(1, std::strlen(tag) - 2),
+           pc.found, pc.found ? pc.obj : Real(0), pc.secs});
         // The gate stays VISIBLE: `n=` counts candidates skipped for their
         // producer, `of=` the polishes actually attempted.  Stable prefix,
         // fixed fields, stderr, like the rest.
         if (attr_on())
-          std::cerr << "[heur-skip] engine=round-cand"
+          std::cerr << "[heur-skip] engine="
+                    << std::string(tag).substr(1, std::strlen(tag) - 2)
                     << " reason=non-greedy-producer"
                     << " enabled=" << (greedy_only ? 1 : 0)
                     << " n=" << int(n_skipped_producer)

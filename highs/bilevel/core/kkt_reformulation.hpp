@@ -3160,12 +3160,6 @@ namespace highs::bilevel
         // comes round to it.
         enum class Cert { kUnknown, kRejected, kAccepted };
         Cert cert = Cert::kUnknown;
-        // This point is already the LEADER OPTIMUM over its own
-        // complementarity pattern -- set by the rounding engine, whose whole
-        // job that is.  round-cand's argument for re-polishing such a point
-        // is empty: it decodes the point, every member the producer fixed to
-        // zero IS zero, so the argmin decode reconstructs the SAME pattern
-        // and re-solves the SAME LP.  See polish_candidate for the measured
       };
 
       // Cross-heuristic bus type: the portfolio's shared incumbent, extended
