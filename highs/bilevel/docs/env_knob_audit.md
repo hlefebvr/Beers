@@ -193,8 +193,7 @@ instrument needs restoring.
   plus string compare).
 - **`HBS_PADM_SEED=0` / `=off` selects PRIMAL** (`std::string(ps) != "dual"`,
   `app/RunHighsBilevel.cpp:261`) — and it sits between two knobs in the same block that DO
-  use `hbs_env_*`.
-  of the shared parser's convention.
+  use `hbs_env_*`, so it reads as an exception to the shared parser's convention.
 - **`HBS_GREEDY_COUPLING_MAX` is raw `atof` with no validation**: a non-numeric value yields
   `0.0`, which silently disables greedy on every instance carrying any coupling row.
 - **`HBS_SD_ROOT_AGG_DEBUG` is read twice with different parsers** — presence-test at
