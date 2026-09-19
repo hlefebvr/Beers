@@ -458,6 +458,11 @@ namespace highs::bilevel
               catch (const std::exception&) { gfound = false; }
               cands.push_back(
                 greedy_candidate(gfound, "[greedy-sepa]", "greedy-sepa"));
+              // NOTE: this candidate carries producer == kGreedy and is NOT
+              // polished -- see polish_candidate's header.  Anyone writing
+              // "polish every kGreedy candidate" wires this lane by accident
+              // and pays a 5 s cap PER SEPARATION ROUND; on biella1_0_100
+              // that is 35 s against a 1.75 s solve.
             }
         }
         inject_best(cands, data_in, data_out->mip_primal_bound);
@@ -1498,7 +1503,19 @@ namespace highs::bilevel
         const bool inj_dbg =
           ::highs::bilevel::util::hbs_env_on("HBS_HEUR_INJECT_DEBUG", false);
         const bool had_point = std::fabs(entry_bound) < Real(1e30);
-        std::sort(cands.begin(), cands.end(),
+        // STABLE: on an exact tie the earlier producer is offered first, so
+        // the "used" star is a fact about the run rather than about the sort
+        // implementation.
+        //
+        // The motivating case turned out NOT to be a tie, and the check is
+        // worth recording because the display hides it.  eil33-2_0_100 shows
+        // round-cand and padm-root both as 817.2629 in the table, which looks
+        // like PADM stealing credit for the polish's point.  At full
+        // precision padm-root is 817.26287837555981 against round-cand's
+        // 817.26287837556322 -- smaller by 3.4e-12, so it wins on merit.
+        // Read objectives at 17 digits before concluding anything about ties
+        // from this table.
+        std::stable_sort(cands.begin(), cands.end(),
                   [](const HeurCandidate& a, const HeurCandidate& b)
                   { return a.obj < b.obj; });
         for (HeurCandidate& c : cands)

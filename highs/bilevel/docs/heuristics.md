@@ -609,9 +609,20 @@ end-of-chain polish.
 **This is a behaviour change, not a tidy-up: the polished point is what PADM
 sees.** Two consequences, both intended:
 
-* PADM runs in objective-cut improvement mode, so a better incumbent is a
-  tighter cut. On 33 of 130 instances the polished greedy point already beats
-  `padm-root` outright.
+* `have_point()` sees the polished objective, so `min_cap` hands PADM the
+  pool leftovers rather than the whole remaining budget when greedy plus
+  polish is already good enough.
+
+  **NOT the objective cut, and not the warm start.** Both are built from
+  `greedy_seed_obj_` / `greedy_seed_xy_`, which are assigned from the RAW
+  greedy candidate and never promoted from the polish. On `eil33-2_0_100`
+  the polish produces 817.26287837556 in 0.18 s and PADM is then cut at
+  1105.3076 -- 35% looser than the point already in hand -- warm-started
+  from the 1105 point, and spends 0.13 s re-deriving 817.2629. Promoting
+  the scalar objective is a one-line change and is sound (a tighter cut on
+  a feasible point is valid even if PADM starts elsewhere); promoting the
+  warm start needs a `full` -> `(xy, duals)` split, because
+  `polish_candidate` fills only `full`.
 * a polished point has a SMALLER gap to the root dual bound, so `have_point()`
   is likelier to hold, and `min_cap` then hands PADM the pool leftovers rather
   than the whole remaining budget. That is the design: **if greedy plus polish
