@@ -351,7 +351,7 @@ model-intrinsic ub is `+inf`), so releasing it restores the modeller's own
 formulation and `y_j` at its UPPER bound is the rare case -- which is why the
 ub release cost so much less than the lb one would have. But "less" is not
 "nothing", and the release was ALSO measured to be the coarser perturbation on
-the channel where both were available: on the `round-polish` channel below it
+the channel where both were available: on the `round-cand` channel below it
 re-rolled node counts the aggregation left identical to the do-nothing arm.
 
 ### MEASURED, when the ub side switched (2026-08-27)
@@ -444,7 +444,7 @@ Neither side is a strict improvement, and the reason is structural.
 `polish_candidate` re-assembles EVERY candidate into a KKT vector and hands it
 to `BilevelRounding::run`, whose sigma decode reads the DUAL entries to choose
 a side per complementarity pair. So changing which optimal dual greedy returns
-changes the point `round-polish` produces -- at an unchanged objective -- and
+changes the point `round-cand` produces -- at an unchanged objective -- and
 therefore changes the tree, on instances where greedy's own candidate is never
 injected.
 
@@ -502,7 +502,7 @@ exactness check -- are primal, out of any repair's reach.
 
 Measured (`HBS_DETERMINISTIC=1`, sequential, pinned binary + .so):
 
-* `biella1_0_100`: baseline skipped padm/greedy-sweep/round-polish and starred
+* `biella1_0_100`: baseline skipped padm/greedy-sweep/round-cand and starred
   a `greedy-root` point it then rejected. Now the rejection is seen first, the
   short-circuit does not fire, all five lanes run, and no lane is starred --
   because none was taken. Same optimum, same 489 nodes, 7.3 s -> 8.1 s (the
@@ -510,7 +510,7 @@ Measured (`HBS_DETERMINISTIC=1`, sequential, pinned binary + .so):
 * `tree-50_1-5-5_007` with `HBS_PADM_DUAL_BOUNDS=0` (a supported knob that
   restores the free-ranged 2nd block, so PADM's duals violate the model and
   the closure guard refuses the repair): baseline starred the rejected
-  `padm-root` 30.0 and stopped. Now `padm-root` is rejected and `round-root`
+  `padm-root` 30.0 and stopped. Now `padm-root` is rejected and `round-relax`
   49.0 is offered and certified -- the second candidate gets the turn the
   burned slot used to deny it. Same optimum 24, same 547 nodes.
 * Exposure is small by design: on the 434-instance baseline only
@@ -553,3 +553,127 @@ The node-pattern localization that used to fix the node point's complementarity 
 ## Node-heuristic dry-streak latch and combined pool (from kkt_reformulation.hpp, node_heur_* members)
 
 On most instances the node heuristics never improve the incumbent (repo measurement: +1 solve in a 59-instance family) yet each kept burning its 5%-of-TL wall pool, adding several seconds of pure overhead (historically mis-charged to "root heuristics") -- hence the latch after a configurable number of consecutive dry Dive passes. The combined pool: on interKP the node PADM finds the optimal incumbent in its first ~1 ms run, so a small shared pool keeps that early win while capping the dry-run tax.
+
+## ONE completion engine (2026-09-15; LP2 and the SWEEP deleted 2026-09-18) (from bilevel_greedy.hpp)
+
+There used to be two engines doing the same LP. `greedy_compute_root(COMPLETION)` called `solve_follower` on the persistent follower model at the root leader; the follower completion's LP1 called the SAME `solve_follower` on the SAME model at the SAME leader. The only thing the second added was LP2, a tie-break over the follower's optimal face. They were merged into one engine: one follower LP, with LP2 conditional.
+
+**LP2 shipped OFF (`HBS_FC_LP2=0`, 2026-09-15) and is now DELETED (2026-09-18).** Over 19 instances the counters totalled `lp2_fired=9, lp2_rescued=0, lp2_improved=0`: nine fires, no candidate changed (re-measured after the default flipped: 29 completion traces, `lp2_fired=0` throughout, and no objective anywhere in the set moved) -- neither a UL-infeasible vertex rescued nor a feasible one improved. What the merge bought is the paragraph above (one engine, one follower LP) and the deleted re-solve below; LP2 was never measured to be worth its LP, so the knob and its whole elastic-model machinery (`HBS_FC_UNIQUE_TOL`, `HBS_FC_VF_TOL`, `HBS_FC_LP2_LEADER_OBJ`, `HBS_FC_LP2_WARMSTART`) are gone. The lazily-built HPR fallback seed (`HBS_FC_HPR_SEED`) is what survives from that family.
+
+**What the merge removed.** A whole engine (`run_follower_completion` / `try_leader` / `fc_compute_root` / `fc_candidate`, the `fc-root` report row, `HBS_FOLLOWER_COMPLETION`, `HBS_FC_GATED_ONLY`, `HBS_FC_MIN_SECS`) and, on every completion, a follower RE-SOLVE: the old code certified its duals with a second `extract_duals` solve at the same leader, which on a degenerate follower could land on a different optimal vertex and then had to be detected and repaired. The duals now come from LP1 directly, so primal and dual provably come from one solve.
+
+**The coupling gate DISABLES greedy above its threshold.** `HBS_GREEDY_COUPLING_MAX` (0.10) is the
+share of all rows that are upper-level rows containing lower-level variables; above it, greedy-root
+does not run at all. The gate rests on "an ARBITRARY follower completion cannot satisfy the coupling
+rows", and the 434-instance attribution priced it: above 0.10, across 103 instances, `greedy-root`
+cost **1007.2 s** for 81 points found, **1 survival and 0 proven optima**, while `padm-root` took
+284.6 s for 75 survivals and 35 optima.
+
+**HISTORICAL (the path is DELETED, 2026-09-18).** There was briefly a second threshold,
+`HBS_GREEDY_COUPLING_ORDER_MAX` (0.15), which only ORDERED: above it the completion still ran but
+PADM went first. It became unreachable the moment the gate at 0.10 disabled greedy outright --
+greedy cannot be ordered after PADM above 0.15 if it is off above 0.10 -- and was removed. The
+chain now has ONE order. The isolation that justified the ordering is kept below because it is
+still the clearest record of how the quality gate and the chain order interact, and of the
+`neos-933966_50_50` mechanism; it is NOT a description of shipped behaviour.
+
+| arm | `padm-root` | `padm-alt` | objective |
+|---|---|---|---|
+| pre-merge tip (no completion at all) | 7.10 s | **25.45 s -> 12320** | 12320 |
+| greedy first, existence-only point test | 3.11 s | 3.37 s | 484405 |
+| greedy first, QUALITY point test | 6.82 s | 6.95 s | 484405 |
+| PADM first, existence-only point test | 7.13 s | 17.46 s | 484405 |
+| PADM first, QUALITY point test | 7.14 s | **25.63 s -> 12320** | 12320 |
+
+Read down the third column. The quality gate is what lifts PADM's CAP -- 3.11 to 6.82 and 3.37 to 6.95 -- but a PADM warm-started off greedy's 484405 (and objective-cut at it) then stops on its own around 7 s having found nothing, so the extra allowance buys nothing. The ordering is what lets PADM run with NO greedy seed, and that cold run is the one that works; it reproduces the pre-merge tip's timings almost exactly, which is the point -- the shipped configuration gives PADM back the run it used to have and keeps greedy's point as a fallback. Reverting the order gate to a disable would recover 933966 and throw 934278 away.
+
+Today neither arm applies to `neos-933966_50_50`: its coupling is 0.259, so the gate disables greedy outright and PADM runs with no seed at all -- which is what produced 12320 in the first place, and it still ships 12320 (verified 2026-09-19, TIME LIMIT, 241 nodes). The ordering was solving a problem the gate now prevents.
+
+Over the 19-instance set the pair was **+1 against the pre-merge tip (934278, `inf` -> 468435) and +6 against `origin/bilevel`, with 0 losses**; every other objective and every other node count is identical to the tip's.
+
+## The polish sits with greedy, ahead of PADM (2026-09-19) (from kkt_heuristics.hpp, root_portfolio_pass)
+
+`round-cand` re-optimises the leader objective over a candidate's own
+complementarity pattern. Measured over the full curated set, by producer:
+**greedy 461 candidates -> 331 improved (~21% median gain); PADM 384
+candidates -> ZERO improved, ever.** The mechanism says that stays zero --
+PADM's primal block already optimises the leader objective over (x,y) with
+the duals held fixed, so its point is already leader-optimal on its pattern
+and the polish re-solves an LP whose answer is its input.
+
+So the polish runs immediately after greedy's completion, on the candidate
+just produced, at every site that produces one -- the primary pass, the
+alternate-seed pass, and both parallel greedy lanes. There is no
+end-of-chain polish.
+
+**This is a behaviour change, not a tidy-up: the polished point is what PADM
+sees.** Two consequences, both intended:
+
+* `have_point()` sees the polished objective, so `min_cap` hands PADM the
+  pool leftovers rather than the whole remaining budget when greedy plus
+  polish is already good enough.
+
+  **NOT the objective cut, and not the warm start.** Both are built from
+  `greedy_seed_obj_` / `greedy_seed_xy_`, which are assigned from the RAW
+  greedy candidate and never promoted from the polish. On `eil33-2_0_100`
+  the polish produces 817.26287837556 in 0.18 s and PADM is then cut at
+  1105.3076 -- 35% looser than the point already in hand -- warm-started
+  from the 1105 point, and spends 0.13 s re-deriving 817.2629. Promoting
+  the scalar objective is a one-line change and is sound (a tighter cut on
+  a feasible point is valid even if PADM starts elsewhere); promoting the
+  warm start needs a `full` -> `(xy, duals)` split, because
+  `polish_candidate` fills only `full`.
+* a polished point has a SMALLER gap to the root dual bound, so `have_point()`
+  is likelier to hold, and `min_cap` then hands PADM the pool leftovers rather
+  than the whole remaining budget. That is the design: **if greedy plus polish
+  is already good enough, PADM gets less effort.** Greedy only runs at coupling
+  <= 0.10, so this cannot fire on the coupling-heavy models where PADM is the
+  only producer.
+
+Visible on `eil33-2_0_100`: the polish turns greedy's 1105.4181 into
+817.2629 -- the value `padm-root` independently finds, and which it previously
+never got to see, because the polish ran after it and only ever received an
+already-better point.
+
+**PADM is never SKIPPED by this.** `run_padm_primary` returns early only on
+`stopped_at_bound || chain_stop`, and `chain_stop` needs `heur_spent_ >=
+heur_pool_` AND `have_point()` -- while the polish does not charge
+`heur_spent_` at the default. So the polish can flip `have_point()` without
+contributing to the over-budget half: its only reachable effect is to SHRINK
+PADM's cap through `min_cap`. On `eil33-2_0_100` `padm-root` runs anyway and
+re-derives the polish's own 817.2628784 to `d_best=3.4e-12`.
+
+**One call per candidate, at the point of production.** The polish is handed
+the greedy candidate that was just built, rather than scanning the candidate
+vector. That removes the two pieces of scaffolding the reorder originally
+needed -- index windows, so a later call would not re-polish an earlier one's
+candidates, and a producer gate, so it would not polish PADM's. Both were
+artifacts of scanning; PADM's candidates are simply never passed, and nothing
+is ever seen twice.
+
+It also removes the class of bug the windows created: they coupled
+correctness to push ORDER, which is how `padm-root` came to sit in a window
+that never opened on instances with no SD alternate seed, silently voiding
+the `HBS_ROUND_CAND_GREEDY_ONLY=0` ablation. That knob is deleted -- with the
+call sites choosing what to polish, there is nothing to gate.
+
+Call sites: the primary greedy completion, the alternate-seed completion, and
+the two parallel greedy lanes (`greedy_lane` at `-j >= 3` and the `-j == 2` FJ
+filler). At `-j 3` on `interKP-100-100-2-1` the lane polish produces 526.3715
+where the unpolished run stopped at 550.8031.
+
+Expect `round-cand`'s `found` count to RISE in attribution without `survived`
+moving much. That is not the lane improving; it is the lane finally being
+measured against its real input.
+
+## Root-heuristic chain budget: soft, and checked BETWEEN engines (2026-09-15) (from kkt_heuristics.hpp, root_portfolio_pass)
+
+The root heuristics run as one consecutive chain -- greedy's completion (one follower LP), the candidate polish, PADM -- and share ONE soft budget (`HBS_HEUR_POOL_FRAC`, 5% of the B&B limit, floored at 2 s). Three properties, in order of importance:
+
+**An engine is never truncated mid-run.** The budget is checked between engines only. Truncating is what made the old design waste work: a partial follower LP yields nothing at all, and the trace on the zero-upper-level-row models is literally `follower status 8` followed by `greedy-root --` and a solve that ends with no incumbent. The completions are therefore UNCAPPED -- bounded only by the wall deadline and the effort left -- and their cost still accrues to `heur_spent_`, it just cannot cut them off. This is what makes `eilA101-2_0_100`, `tbfp-network_0_100` and `supportcase6_0_100` produce a point from greedy's own completion, and what lets `neos-5104907-jarama_0_100` find 54500.8814088 where the shipped code found nothing at all.
+
+**The stop rule is a CONJUNCTION: over budget AND holding a point.** The old check was `heur_pool_left() <= 0` with no point condition, which is the wrong half -- it quit the chain empty-handed exactly where the remaining engines were the only thing that could still produce a primal. With no point in hand the chain keeps going and padm-root is handed the whole remaining effort instead of the pool leftovers: a point is worth far more than the budget.
+
+**...and the point has to be GOOD ENOUGH, not merely present** (`HBS_HEUR_SKIP_GAP`, default 0.50). Existence alone is the other wrong half. On `neos-933966_50_50` greedy's completion produced a point at a 99.93% relative gap, and on the strength of that the chain both latched its stop and denied PADM the "no point yet" cap override: `padm-alt` fell from 25.45 s finding 12320 to 3.37 s finding nothing, and the 99.93% point shipped. So a point counts only when `(best - root_dual_bound) / max(1, |best|) <= HBS_HEUR_SKIP_GAP`, where `best` is the smallest objective in hand (tree incumbent and every found candidate; the KKT MIP is a minimisation). The denominator is absolute below 1 and relative above, matching the root-bound short-circuit in the same function, and it errs toward the old answer. Where the quality cannot be judged -- no finite root dual bound -- the old answer stands.
+
+**Sizing is about the tree, not about the root.** `1.5 * root_work` ties the budget to how hard the root LP was, which is backwards -- the budget exists to protect the TREE. It also has two tails: 39% of a `-t 300` limit on jarama and 28% on cuanza at the top, its 2 s floor on most of the set at the bottom. A fraction of the limit has neither. The measured payoff is the one-node instances: on `neos-5104907-jarama_0_100` the chain stops after the completion, skipping a padm-root that closes zero alternations and (before it was deleted) a bound-move sweep that with a large pool spent 156.58 s re-deriving the completion's OWN objective; the tree gets ~155 s instead of 1.5 s and the solve lands at the stated limit instead of 15-60% over it.

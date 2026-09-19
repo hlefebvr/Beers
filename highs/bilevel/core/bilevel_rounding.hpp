@@ -26,9 +26,11 @@
 #ifndef HIGHS_BILEVEL_BILEVEL_ROUNDING_CCT
 #define HIGHS_BILEVEL_BILEVEL_ROUNDING_CCT 1
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <iostream>
 #include <memory>
 #include <string>
