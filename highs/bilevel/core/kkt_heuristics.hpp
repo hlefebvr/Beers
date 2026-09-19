@@ -1086,19 +1086,36 @@ namespace highs::bilevel
               cands.push_back(std::move(fc));
             }
 
-          // Candidate polish, after ALL lanes have joined (it owns the
-          // rounding_ polish instance): decode the side assignment
-          // from each found candidate's own (KKT-consistent) point and
-          // re-optimize the leader over that face.  LP(sigma) contains
-          // the candidate, so this is feasible by construction and can
-          // only improve -- the polish frees x where the source
-          // heuristic had it pinned.
-          // Nothing to free once a candidate already sits on the root
-          // bound.  The budget stop is the diagnostic arm only (see the
-          // knob above): this is the IMPROVER of the pair, it can only
-          // match or beat the candidate it polishes, and suppressing it is
-          // the half of a blanket rounding stop that is hardest to justify.
+          // SWEEP-UP POLISH, after ALL lanes have joined.
+          //
+          // The two windowed calls above sit with greedy in the primary and
+          // alternate-seed passes, which is where the polish earns its slot.
+          // This third call exists for what those two cannot reach, and it is
+          // free when they already did: `from` is polished_upto, so on a
+          // serial solve where both fired it scans an empty range.
+          //
+          // It closes two gaps, both found by review:
+          //
+          //  * -j >= 2: greedy_first_ defaults on only at threads == 1, so in
+          //    a parallel run run_greedy_completion returns immediately and
+          //    the only greedy candidate arrives from greedy_lane (j>=3) or
+          //    the j==2 FJ filler -- both AFTER the two calls above.  Without
+          //    this the polish did not run at all in parallel: measured on
+          //    interKP-100-100-2-1, -j 1 turned 562.7586 into 539.1208 while
+          //    -j 3 emitted no round-cand row and left 558.1628 unpolished.
+          //    The end-of-chain call site the reorder replaced DID cover
+          //    those lanes; this restores that coverage without giving up
+          //    the ahead-of-PADM position that the reorder is for.
+          //
+          //  * the HBS_ROUND_CAND_GREEDY_ONLY=0 ablation: padm-root is pushed
+          //    after the primary window closes, so it fell inside the ALT
+          //    window -- and on an instance with NO SD alternate seed that
+          //    window never opens, leaving padm-root unscanned by anything.
+          //    The OFF arm would then report "PADM 0 improved" because PADM
+          //    was never polished.  This call scans whatever is left, so the
+          //    ablation measures what it claims to.
           stopped_at_bound = stopped_at_bound || heur_proves_optimal();
+          run_polish("[round-cand-lane]");
         }
         inject_best(cands, data_in, entry_primal_bound);
         print_heuristics_table();
