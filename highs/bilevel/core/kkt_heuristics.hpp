@@ -1679,6 +1679,9 @@ namespace highs::bilevel
                 pc.found = true;
                 pc.obj = obj;
                 pc.full = r_.rounding_->best_full();
+                // Also keep the split halves: PADM's seed consumers
+                // (warmstart_1st, the bus publish) take xy/duals, not `full`.
+                split_kkt_solution(pc.full, pc.xy, pc.duals);
               }
           }
         pc.secs = std::chrono::duration<Real>(
@@ -2836,6 +2839,23 @@ namespace highs::bilevel
       // Assemble a full KKT-space point from a PADM (primal, dual) pair:
       // primal block and dual block are direct copies; the SD-exact
       // McCormick columns (if any) follow from their defining rows.
+      /// Inverse of assemble_kkt_solution: recover (xy, duals) from a full
+      /// KKT vector.  polish_candidate fills only `full`, and PADM's seed
+      /// consumers (warmstart_1st, the bus publish) need the split halves.
+      void
+      split_kkt_solution(const RealVector& full,
+                         RealVector& xy, RealVector& duals) const
+      {
+        const Index n_primal = r_.data_.num_primal_vars;
+        const Index n_duals = r_.data_.ll_num_primal_constraints
+          + r_.data_.ll_num_var_with_lb + r_.data_.ll_num_var_with_ub;
+        if (Index(full.size()) < r_.first_dual_var_idx_ + n_duals)
+          { xy.clear(); duals.clear(); return; }
+        xy.assign(full.begin(), full.begin() + n_primal);
+        duals.assign(full.begin() + r_.first_dual_var_idx_,
+                     full.begin() + r_.first_dual_var_idx_ + n_duals);
+      }
+
       RealVector
       assemble_kkt_solution(const RealVector& xy, const RealVector& duals)
       {
