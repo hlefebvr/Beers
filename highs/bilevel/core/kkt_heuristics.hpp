@@ -718,20 +718,65 @@ namespace highs::bilevel
           // long the primary happened to take.
           const Real heur_spent_before_seed_pass = r_.heur_spent_;
 
-         const bool round_budgeted =
+          const bool round_budgeted =
             ::highs::bilevel::util::hbs_env_on("HBS_HEUR_ROUND_BUDGETED",
                                                false);
           // Polish the greedy candidate we just produced, before PADM sees
           // it.  One call per candidate, at the point of production.
+          // GUARD BLOCK.  This wrapper replaced `run_polish`, and the first
+          // version of it inherited only two of that lambda's SIX
+          // responsibilities -- call the polish, push the result -- silently
+          // dropping four that each had a comment saying why they were there.
+          // All four were live at the defaults:
+          //
+          //   HBS_ROUND=0 stopped disabling the root polish entirely (a
+          //     shipped, documented configuration, set by the six ctg-paper-*
+          //     all-heuristics-off baselines, which were then running a
+          //     polish LP per greedy candidate);
+          //   stopped_at_bound stopped suppressing it, so a candidate already
+          //     sitting ON the root bound -- ex9_0_100's 81, greedy's own win
+          //     case -- got a full-cap polish it cannot improve;
+          //   chain_budget_check() was never called, so HBS_HEUR_ROUND_BUDGETED
+          //     lost its suppression arm while its row still documented one;
+          //   and the cost accrual moved under `if (pol.found)`, so a polish
+          //     that burned its whole cap and found NOTHING charged zero --
+          //     the budget instrument going blind to exactly the spend it
+          //     exists to catch.
+          //
+          // The producer test uses HeurCandidate::Producer, not the display
+          // tag.  That is what the enum is for, and it keeps the four call
+          // sites from having to agree on a string.
           const auto polish_and_push = [&](HeurCandidate&& c,
                                            const char* tag)
           {
+            const bool eligible =
+              r_.rounding_enabled_
+              && !stopped_at_bound
+              && c.found
+              && c.producer == HeurCandidate::Producer::kGreedy;
+            if (eligible && round_budgeted)
+              {
+                chain_budget_check();
+                if (chain_stop)
+                  {
+                    cands.push_back(std::move(c));
+                    return;
+                  }
+              }
+            if (!eligible)
+              {
+                cands.push_back(std::move(c));
+                return;
+              }
             HeurCandidate pol = polish_candidate(c, cands, data_out, tag);
             cands.push_back(std::move(c));
+            // Charged whether or not it FOUND anything: a polish that spends
+            // its cap and returns nothing is precisely the spend worth
+            // charging.
+            if (round_budgeted)
+              r_.heur_spent_ += pol.secs;
             if (pol.found)
               {
-                if (round_budgeted)
-                  r_.heur_spent_ += pol.secs;
                 cands.push_back(std::move(pol));
                 stopped_at_bound = stopped_at_bound || heur_proves_optimal();
               }
@@ -774,6 +819,10 @@ namespace highs::bilevel
                 r_.greedy_seed_xy_     = gc.xy;
                 r_.greedy_seed_duals_  = gc.duals;
               }
+            // Set BEFORE the polish: polish_and_push reads stopped_at_bound,
+            // and this used to be computed after run_greedy_completion
+            // returned, so the guard would have read a stale flag.
+            stopped_at_bound = stopped_at_bound || heur_proves_optimal();
             polish_and_push(std::move(gc), "[round-cand]");
           };
 
@@ -805,7 +854,7 @@ namespace highs::bilevel
           // (This comment previously described the lane as sitting AFTER the
           // final chain_budget_check(); the polish now runs FIRST, ahead of
           // PADM.)
-           // POLISH SITS WITH GREEDY, AHEAD OF PADM.
+          // POLISH SITS WITH GREEDY, AHEAD OF PADM.
           //
           // round-cand only ever improves greedy points (331 of 461; 0 of
           // 384 PADM candidates, ever -- PADM's primal block already
@@ -1545,29 +1594,9 @@ namespace highs::bilevel
           cap = Real(std::atof(s));
         cap = r_.heur_budget(cap, Real(1), data_out);
 
-        // PRODUCER GATE (see the loop below for the measurement).
-        //
-        // This replaces HBS_ROUND_CAND_SKIP_EXACT, which is DELETED, not
-        // merely defaulted off.  That knob skipped candidates flagged
-        // `leader_optimal_on_pattern` -- "already the leader optimum over
-        // their own pattern" -- and the ONLY producer that could carry that
-        // flag was round-relax, which solved the KKT LP under the leader
-        // objective over exactly that pattern.  round-relax was removed on
-        // 2026-09-18, which took both setters with it and left the flag
-        // permanently false: the knob became a no-op and its [heur-skip]
-        // counter could only ever print n=0.  The flag is moot with its
-        // producer gone, so the whole family goes rather than being revived.
-        //
-        // (That is also the concrete way "deleting default-unreachable code
-        // is behaviour-preserving by construction" fails.  It IS neutral at
-        // the defaults; it is not neutral for a knob whose sole writer lived
-        // in the deleted block while its reader lived elsewhere.)
-        Count n_eligible = 0;
-
         const auto t0 = std::chrono::steady_clock::now();
         {
             const HeurCandidate& c = src;
-            ++n_eligible;
             const RealVector vec = c.full.empty()
               ? assemble_kkt_solution(c.xy, c.duals)
               : c.full;
@@ -1594,7 +1623,21 @@ namespace highs::bilevel
                                : 0ULL)
                         << " src_obj=" << double(c.obj) << "\n";
             if (!ok)
-              return pc;
+              {
+                // Record the FAILURE too.  The loop form this replaced used
+                // `continue` and fell through to the accounting below; an
+                // early return here skipped pc.secs AND the heur_results_ row,
+                // so the expensive failure -- cap spent, nothing found --
+                // vanished from both channels.  Measured on co-100_0_100: a
+                // greedy candidate produced, the polish run, and no
+                // round-cand line in the table or the attribution.
+                pc.secs = std::chrono::duration<Real>(
+                  std::chrono::steady_clock::now() - t0).count();
+                r_.heur_results_.push_back(
+                  {std::string(tag).substr(1, std::strlen(tag) - 2),
+                   false, Real(0), pc.secs});
+                return pc;
+              }
             const Real obj = r_.rounding_->best_obj();
             const Real tol =
               Real(1e-6) * std::max(Real(1), std::fabs(best_obj));

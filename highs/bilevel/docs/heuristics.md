@@ -601,7 +601,9 @@ PADM's primal block already optimises the leader objective over (x,y) with
 the duals held fixed, so its point is already leader-optimal on its pattern
 and the polish re-solves an LP whose answer is its input.
 
-So the polish runs immediately after greedy's completion, in both the primary
+So the polish runs immediately after greedy's completion, on the candidate
+just produced, at every site that produces one -- the primary pass, the
+alternate-seed pass, and both parallel greedy lanes.
 and the alternate-seed pass -- **at `-j 1` only; see the limitation below**, and is gated on greedy-produced candidates
 (`HBS_ROUND_CAND_GREEDY_ONLY`). There is no end-of-chain polish.
 
