@@ -622,6 +622,11 @@ namespace highs::bilevel
             / std::max(Real(1), std::fabs(best));
           return gap <= skip_gap;
         };
+        // Is this candidate worth SEEDING from?  See the seed sites.
+        const auto seed_improves = [&](Real obj) {
+          const Real bar = best_point_obj();
+          return obj < bar - Real(1e-6) * std::max(Real(1), std::fabs(bar));
+        };
         bool chain_stop = false;
         // The one stop that does NOT wait for a point: the user's wall
         // deadline.  data_out->running_time is the reading at callback ENTRY
@@ -727,20 +732,23 @@ namespace highs::bilevel
             try { gfound = sfut.get(); }
             catch (const std::exception&) { gfound = false; }
             HeurCandidate gc = greedy_candidate(gfound);
-            // A12: `found` now means A POINT WAS PRODUCED (B9), so it can be
-            // a DOMINATED point.  That is right for attribution and right for
-            // round-cand -- a dominated point is exactly what the polish turns
-            // into a winning one -- but the SEED has three consumers that must
-            // not take a worse point than the incumbent: PADM's objective cut
-            // (add_or_update_objective_cut REPLACES the rhs, so a dominated
-            // seed LOOSENS it between padm-root and padm-alt), the shared-bus
-            // publish, and warmstart_1st.  Re-apply the improvement test here,
-            // where the old `found` filter used to apply it implicitly.
-            const Real seed_bar = std::fabs(data_out->mip_primal_bound) < Real(1e30)
-              ? Real(data_out->mip_primal_bound) : Real(1e300);
-            if (gc.found
-                && gc.obj < seed_bar - Real(1e-6)
-                             * std::max(Real(1), std::fabs(seed_bar)))
+            // `found` means A POINT WAS PRODUCED (B9), so it can be a
+            // DOMINATED point.  Right for attribution and right for
+            // round-cand -- a dominated point is exactly what the polish
+            // turns into a winning one -- but the SEED has three consumers
+            // that must not take a worse point than what is in hand: PADM's
+            // objective cut (add_or_update_objective_cut REPLACES the rhs, so
+            // a dominated seed LOOSENS it between padm-root and padm-alt),
+            // the shared-bus publish, and warmstart_1st.
+            //
+            // The bar is best_point_obj(), NOT data_out->mip_primal_bound.
+            // At the root pass the MIP bound is inf, so a bar built from it
+            // degenerates to "any real objective passes" -- a guard in name
+            // only, which is exactly what the first attempt at this shipped.
+            // best_point_obj() takes the min over the MIP incumbent AND every
+            // candidate already in `cands`, and this candidate has not been
+            // pushed yet, so it reads as "best in hand, excluding me".
+            if (gc.found && seed_improves(gc.obj))
               {
                 r_.have_greedy_seed_   = true;
                 r_.greedy_seed_obj_    = gc.obj;
@@ -821,6 +829,26 @@ namespace highs::bilevel
           // -- any awk keyed on engine= double-counted or overwrote -- and
           // round-cand's cost is precisely the number the next sweep is meant
           // to judge.
+          // KNOWN LIMITATION, -j >= 2: the polish does NOT run.  Both call
+          // sites precede the parallel greedy lanes (greedy_lane at j>=3 and
+          // the j==2 FJ filler), and greedy_first_ defaults on only at
+          // threads == 1 -- so in a parallel run the primary polish finds an
+          // empty `cands` and the only greedy candidate arrives after the
+          // last call.  Measured on interKP-100-100-2-1: at -j 1 the polish
+          // turns 562.7586 into 539.1208; at -j 3 there is no round-cand row
+          // at all and greedy-root's 558.1628 goes unpolished.
+          //
+          // The end-of-chain call site this replaced DID cover those lanes.
+          // Accepted for now (the curated sweep is -j 1); the fix is a third
+          // windowed call after the lanes join.
+          //
+          // SAME CAUSE, and it matters for measurement:
+          // HBS_ROUND_CAND_GREEDY_ONLY=0 no longer polishes every producer.
+          // padm-root sits inside the ALT window, so on an instance with no
+          // SD alternate seed no call scans it, gate on or off.  The OFF arm
+          // is therefore window-limited and CANNOT be used as-is to re-run
+          // the producer-gate ablation -- it would report "PADM 0 improved"
+          // because PADM was never polished, not because polishing it fails.
           const auto run_polish = [&](const char* tag = "[round-cand]")
           {
             if (!r_.rounding_enabled_ || stopped_at_bound)
@@ -913,7 +941,12 @@ namespace highs::bilevel
                 catch (const std::exception&) { afound = false; }
                 HeurCandidate ac = greedy_candidate(
                   afound, "[greedy-alt]", "greedy-alt");
-                if (ac.found)
+                // Same bar as the primary pass.  THIS is the site where the
+                // dominated-seed defect was measured -- interKP-100-100-2-1,
+                // greedy-alt 578.3797 against 539.1208 in hand, loosening
+                // PADM's cut from 562.64 to 578.32 -- and the first fix
+                // patched only the primary pass.
+                if (ac.found && seed_improves(ac.obj))
                   {
                     r_.have_greedy_seed_  = true;
                     r_.greedy_seed_obj_   = ac.obj;
@@ -1480,10 +1513,6 @@ namespace highs::bilevel
           }
       }
 
-      /// Producer test for the polish lane: greedy-root / greedy-alt /
-      /// greedy-sepa, and nothing else.
-      static bool is_greedy_tag(const std::string& tag)
-      { return tag.rfind("[greedy", 0) == 0; }
 
       // Polish every found candidate: assemble its full KKT vector, decode
       // sigma from it (argmin -- exact on a KKT-consistent point) and solve
@@ -1506,6 +1535,7 @@ namespace highs::bilevel
       {
         HeurCandidate pc;
         pc.tag = tag;
+        pc.producer = HeurCandidate::Producer::kRound;
         // The improvement bar only counts INTEGRAL candidates: a fractional
         // one (uninjectable, see candidate_integral) carries a relaxation-
         // grade objective that would block recording the feasible point its
@@ -1531,7 +1561,8 @@ namespace highs::bilevel
         {
           bool any_ours = false;
           for (std::size_t i = from; i < cands.size(); ++i)
-            if (cands[i].found && is_greedy_tag(cands[i].tag))
+            if (cands[i].found
+                && cands[i].producer == HeurCandidate::Producer::kGreedy)
               { any_ours = true; break; }
           if (!any_ours)
             return pc;
@@ -1578,10 +1609,6 @@ namespace highs::bilevel
         Count n_skipped_producer = 0, n_eligible = 0;
 
         const auto t0 = std::chrono::steady_clock::now();
-        const auto elapsed = [&t0]() -> Real {
-          return std::chrono::duration<Real>(
-            std::chrono::steady_clock::now() - t0).count();
-        };
         for (std::size_t ci = from; ci < cands.size(); ++ci)
           {
             const HeurCandidate& c = cands[ci];
@@ -1609,7 +1636,7 @@ namespace highs::bilevel
             // has nothing to bound.
             //
             // HBS_ROUND_CAND_GREEDY_ONLY=0 restores polishing every producer.
-            if (greedy_only && !is_greedy_tag(c.tag))
+            if (greedy_only && c.producer != HeurCandidate::Producer::kGreedy)
               {
                 ++n_skipped_producer;
                 continue;
@@ -1709,6 +1736,7 @@ namespace highs::bilevel
       {
         HeurCandidate fc;
         fc.tag = "[fj-root]";
+        fc.producer = HeurCandidate::Producer::kFj;
         const auto t0 = std::chrono::steady_clock::now();
         ensure_fj();
 
@@ -1772,6 +1800,7 @@ namespace highs::bilevel
       {
         HeurCandidate fc;
         fc.tag = "[fj-root]";
+        fc.producer = HeurCandidate::Producer::kFj;
         const auto t0 = std::chrono::steady_clock::now();
 
         const HeurCandidate* best = nullptr;
@@ -2026,6 +2055,7 @@ namespace highs::bilevel
             // objective is what the B&B received), not the stale fj-root
             // row.
             fc.tag = "[fj-burst]";
+            fc.producer = HeurCandidate::Producer::kFj;
             if (best_full.empty())
               {
                 fc.full.clear();
@@ -2081,6 +2111,7 @@ namespace highs::bilevel
       {
         HeurCandidate cand;
         cand.tag = tag;
+        cand.producer = HeurCandidate::Producer::kPadm;
         if (Dimension(data_out->mip_solution.size()) != ::highs::bilevel::util::hgs_num_vars(r_.model_))
           return cand;  // no root point available
 
@@ -2579,6 +2610,7 @@ namespace highs::bilevel
       {
         HeurCandidate c;
         c.tag = tag;
+        c.producer = HeurCandidate::Producer::kGreedy;
         c.secs = r_.greedy_secs_;
         if (!r_.greedy_)
           return c;

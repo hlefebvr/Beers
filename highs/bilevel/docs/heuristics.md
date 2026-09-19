@@ -602,7 +602,7 @@ the duals held fixed, so its point is already leader-optimal on its pattern
 and the polish re-solves an LP whose answer is its input.
 
 So the polish runs immediately after greedy's completion, in both the primary
-and the alternate-seed pass, and is gated on greedy-produced candidates
+and the alternate-seed pass -- **at `-j 1` only; see the limitation below**, and is gated on greedy-produced candidates
 (`HBS_ROUND_CAND_GREEDY_ONLY`). There is no end-of-chain polish.
 
 **This is a behaviour change, not a tidy-up: the polished point is what PADM
@@ -630,6 +630,15 @@ heur_pool_` AND `have_point()` -- while the polish does not charge
 contributing to the over-budget half: its only reachable effect is to SHRINK
 PADM's cap through `min_cap`. On `eil33-2_0_100` `padm-root` runs anyway and
 re-derives the polish's own 817.2628784 to `d_best=3.4e-12`.
+
+**LIMITATION, `-j >= 2`: the polish does not run.** Both call sites precede the
+parallel greedy lanes, and `greedy_first_` defaults on only at `threads == 1`,
+so a parallel run reaches the last polish call before any greedy candidate
+exists. On `interKP-100-100-2-1`: `-j 1` turns 562.7586 into 539.1208; `-j 3`
+emits no `round-cand` row and leaves greedy-root's 558.1628 unpolished. The
+end-of-chain call site this replaced did cover those lanes. Accepted for now
+because the curated sweep is `-j 1`; the fix is a third windowed call after
+the lanes join.
 
 Expect `round-cand`'s `found` count to RISE in attribution without `survived`
 moving much. That is not the lane improving; it is the lane finally being

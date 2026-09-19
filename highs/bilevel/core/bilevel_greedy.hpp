@@ -134,7 +134,8 @@ namespace highs::bilevel
         // bound outright (ex9_0_100, sing44_0_100, atlanta-ip_0_100).
         //
         // It used to have a second half -- a bound-move hill climb over the
-        // finitely-bounded leader columns, 2*|cand_| follower LPs per
+        // finitely-bounded leader columns (the 2*|cand_| per-round cost note
+        // here belonged to the deleted bound-move sweep), follower LPs per
         // committed move.  Measured over the full curated set it cost 248.9 s
         // for 33 fires, 95% of it on fires that improved nothing, and its
         // four improvements did not survive a re-run with it disabled.  It is
@@ -202,10 +203,8 @@ namespace highs::bilevel
               // into a throw -- unwinding out of run() and taking the SECOND
               // (finite, clamped) seed with it.  On satellites2-40_0_100 that
               // discarded a completion that could not have failed: 961 free
-              // leader columns, 0 upper-level constraints.  detect() already
-              // applies exactly this finiteness test when it builds cand_;
-              // fall back to the relaxation value where the corner does not
-              // exist.
+              // leader columns, 0 upper-level constraints.  Fall back to the
+              // relaxation value where the corner does not exist.
               seed_lb[v] = (lb_[v] > -Real(1e29)) ? lb_[v] : seed_relax[v];
             }
 
@@ -514,9 +513,6 @@ namespace highs::bilevel
               ub_[v] = ::highs::bilevel::util::hgs_ub(src, v);
               const char t = ::highs::bilevel::util::hgs_vtype(src, v);
               is_integer_[v] = (t == ::highs::bilevel::util::hgs_binary()) || (t == ::highs::bilevel::util::hgs_integer());
-              if (lb_[v] > -Real(1e29) && ub_[v] < Real(1e29) &&
-                  ub_[v] > lb_[v] + Real(1e-9))
-                cand_.push_back(v);
             }
           return true;
         }
@@ -575,7 +571,7 @@ namespace highs::bilevel
               for (Real v : leader) lsum += v;
               std::cout << "[greedy-dbg] seed_sum=" << lsum
                         << " completion F=" << cur_F << " feas=" << feas
-                        << " cand=" << cand_.size() << "\n";
+                        << "\n";
             }
 
           out_F = best_F;
@@ -1256,7 +1252,6 @@ namespace highs::bilevel
         /// HBS_GREEDY_CUMULATIVE_CLOCK: read HiGHS's time_limit as the
         /// cumulative run clock it actually is (see give_budget)
         bool cumulative_clock_ = true;
-        std::vector<Index> cand_;               // finitely-bounded leader cols
         std::vector<bool>  is_integer_;         // per UL column (declared)
         std::vector<Real>  lb_, ub_;           // UL column bounds
         std::unique_ptr<Highs> foll_;

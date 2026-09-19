@@ -11,7 +11,7 @@ extended. It is missing every knob added by the root-heuristic work --
 `HBS_GREEDY_*` and others. **`solver_options.md` is the live index; use that.**
 The value here is the PARSER-CONVENTION analysis (raw `atoi`/`atof` traps,
 divergent parsers for one knob), which is what it was written for.
-**This is a classification, not a deletion.** Nothing was removed; the owner decides
+**This audit proposes no deletions of its own.** It classifies rather than prunes; the owner decides
 what goes.
 
 ## Classes

@@ -3148,6 +3148,19 @@ namespace highs::bilevel
       // model row to LP tolerance, e.g. the rounding polish LP).
       struct HeurCandidate
       {
+        /// WHO produced this point.  Set where the candidate is built, never
+        /// inferred from `tag`.
+        ///
+        /// The polish lane's eligibility used to be recovered from the
+        /// display string (`tag.rfind("[greedy", 0) == 0`), which was correct
+        /// but silent: a new or renamed tag changed which candidates get
+        /// polished with no compile-time signal, and the failure mode is a
+        /// lane quietly losing its polish.  That happened twice -- the
+        /// parallel greedy lanes at -j >= 2, and the OFF arm of
+        /// HBS_ROUND_CAND_GREEDY_ONLY.  A typed field makes the next one a
+        /// compile error.
+        enum class Producer { kUnknown, kGreedy, kPadm, kRound, kFj };
+        Producer producer = Producer::kUnknown;
         const char* tag = "";
         bool found = false;
         Real obj = Real(1e300);
