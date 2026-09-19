@@ -749,27 +749,44 @@ namespace highs::bilevel
           const auto polish_and_push = [&](HeurCandidate&& c,
                                            const char* tag)
           {
-            const bool eligible =
-              r_.rounding_enabled_
-              && !stopped_at_bound
-              && c.found
-              && c.producer == HeurCandidate::Producer::kGreedy;
-            if (eligible && round_budgeted)
+            // PUSH FIRST.  Every predicate below reads `cands`, and the
+            // candidate being judged has to be IN it.
+            //
+            // The previous version tested before pushing and hoisted
+            // `stopped_at_bound = heur_proves_optimal()` above the call to
+            // keep the flag fresh.  Fresh it was; meaningful it was not --
+            // heur_proves_optimal() iterates `cands`, which on the primary
+            // pass is EMPTY at that point, so the call returned false
+            // unconditionally and the !stopped_at_bound term was dead on the
+            // pass it was added for.  Measured on ex9_0_100, the instance the
+            // guard names: greedy-root produced 81 = the root bound, and the
+            // polish still ran 5.12 s on it -- more than twice greedy's own
+            // 2.40 s -- before "(root bound 81 attained)" printed.
+            //
+            // The lesson is not about ordering.  Placing a guard by POSITION
+            // ("before the reader") answers a control-flow question; what
+            // matters is whether the STATE it reads is populated.  Moving it
+            // earlier made it strictly more likely to be wrong, because
+            // `cands` is emptiest at the start.
+            const bool is_greedy =
+              c.found && c.producer == HeurCandidate::Producer::kGreedy;
+            cands.push_back(std::move(c));
+            if (!r_.rounding_enabled_ || !is_greedy)
+              return;
+            // Now that the candidate is in `cands`, both predicates mean
+            // something.  Nothing to free once it already sits on the root
+            // bound.
+            stopped_at_bound = stopped_at_bound || heur_proves_optimal();
+            if (stopped_at_bound)
+              return;
+            if (round_budgeted)
               {
                 chain_budget_check();
                 if (chain_stop)
-                  {
-                    cands.push_back(std::move(c));
-                    return;
-                  }
+                  return;
               }
-            if (!eligible)
-              {
-                cands.push_back(std::move(c));
-                return;
-              }
-            HeurCandidate pol = polish_candidate(c, cands, data_out, tag);
-            cands.push_back(std::move(c));
+            HeurCandidate pol =
+              polish_candidate(cands.back(), cands, data_out, tag);
             // Charged whether or not it FOUND anything: a polish that spends
             // its cap and returns nothing is precisely the spend worth
             // charging.
@@ -819,10 +836,6 @@ namespace highs::bilevel
                 r_.greedy_seed_xy_     = gc.xy;
                 r_.greedy_seed_duals_  = gc.duals;
               }
-            // Set BEFORE the polish: polish_and_push reads stopped_at_bound,
-            // and this used to be computed after run_greedy_completion
-            // returned, so the guard would have read a stale flag.
-            stopped_at_bound = stopped_at_bound || heur_proves_optimal();
             polish_and_push(std::move(gc), "[round-cand]");
           };
 
@@ -885,16 +898,8 @@ namespace highs::bilevel
           //     contributing to the over-budget half: its only reachable
           //     effect is to SHRINK PADM's cap via min_cap, never to stop the
           //     chain.
-          // How far the polish has already scanned.  It runs once per SEED
-          // pass and each candidate is polished exactly once.
-          // The alternate-seed pass tags its fire separately, exactly as
-          // greedy-alt and padm-alt do.  Two [round-cand] rows in one pass
-          // broke the attribution's documented "one line per ENGINE" contract
-          // -- any awk keyed on engine= double-counted or overwrote -- and
-          // round-cand's cost is precisely the number the next sweep is meant
-          // to judge.
           run_greedy_completion();
-          stopped_at_bound = heur_proves_optimal();
+          stopped_at_bound = stopped_at_bound || heur_proves_optimal();
           // FIRST between-engine check: the completion (and its polish) are
           // through.  Over budget with a point -> the chain is done and the
           // tree gets the rest.  Over budget with nothing -> PADM still runs.
@@ -1542,7 +1547,16 @@ namespace highs::bilevel
       // ORDER, which is how padm-root landed in a window that never opened on
       // instances with no SD alternate seed, silently voiding an ablation.
       //
-      // Called once per greedy candidate, where that candidate is built.
+      // Called where a greedy candidate is built, on that candidate -- from
+      // the primary completion, the alternate-seed completion, and the two
+      // parallel greedy lanes.
+      //
+      // NOT from the sepa lane, which also builds [greedy-sepa] candidates
+      // with producer == kGreedy and has never polished them.  That predates
+      // this design and is left alone deliberately: the lane is load-bearing
+      // on biella1_0_100 (deleting it cost 18x there) and wiring a polish
+      // into a per-separation-round lane is a behaviour change that wants its
+      // own measurement, not a drive-by.
       // PADM's are never passed, so there is nothing to gate; nothing is seen
       // twice, so there is nothing to window.
       //

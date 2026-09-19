@@ -603,9 +603,8 @@ and the polish re-solves an LP whose answer is its input.
 
 So the polish runs immediately after greedy's completion, on the candidate
 just produced, at every site that produces one -- the primary pass, the
-alternate-seed pass, and both parallel greedy lanes.
-and the alternate-seed pass -- **at `-j 1` only; see the limitation below**, and is gated on greedy-produced candidates
-(`HBS_ROUND_CAND_GREEDY_ONLY`). There is no end-of-chain polish.
+alternate-seed pass, and both parallel greedy lanes. There is no
+end-of-chain polish.
 
 **This is a behaviour change, not a tidy-up: the polished point is what PADM
 sees.** Two consequences, both intended:
