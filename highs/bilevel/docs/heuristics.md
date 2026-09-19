@@ -613,18 +613,16 @@ sees.** Two consequences, both intended:
   pool leftovers rather than the whole remaining budget when greedy plus
   polish is already good enough.
 
-  **The objective cut, since 2026-09-19 -- but NOT the warm start.** `greedy_seed_obj_` is now promoted from the
-  polish, so the cut is built at the polished value. `greedy_seed_xy_` is
-  not: `polish_candidate` fills only `full`, and promoting the warm start
-  would need a `full` -> `(xy, duals)` split with no evidence behind it yet.
-  The cut is sound with a polished rhs and an unpolished start -- the
-  polished point is feasible, so cutting at its value excludes nothing that
-  should survive, whatever point PADM begins from. Before this,
-  `eil33-2_0_100` produced 817.2628784 from the polish and still cut PADM at
-  1105.3076, 35% looser than the point in hand, then spent 0.13 s
-  re-deriving it. The promotion only TIGHTENS an already-armed seed; if the
-  raw candidate failed `seed_improves`, arming it here would pair a new
-  objective with a stale warm-start vector.
+  **NOT the objective cut, and not the warm start.** Both are built from
+  `greedy_seed_obj_` / `greedy_seed_xy_`, which are assigned from the RAW
+  greedy candidate and never promoted from the polish. On `eil33-2_0_100`
+  the polish produces 817.26287837556 in 0.18 s and PADM is then cut at
+  1105.3076 -- 35% looser than the point already in hand -- warm-started
+  from the 1105 point, and spends 0.13 s re-deriving 817.2629. Promoting
+  the scalar objective is a one-line change and is sound (a tighter cut on
+  a feasible point is valid even if PADM starts elsewhere); promoting the
+  warm start needs a `full` -> `(xy, duals)` split, because
+  `polish_candidate` fills only `full`.
 * a polished point has a SMALLER gap to the root dual bound, so `have_point()`
   is likelier to hold, and `min_cap` then hands PADM the pool leftovers rather
   than the whole remaining budget. That is the design: **if greedy plus polish

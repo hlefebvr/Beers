@@ -799,30 +799,6 @@ namespace highs::bilevel
               r_.heur_spent_ += pol.secs;
             if (pol.found)
               {
-                // PROMOTE THE OBJECTIVE to PADM's seed.
-                //
-                // greedy_seed_obj_ drives add_or_update_objective_cut, and it
-                // was assigned from the RAW greedy candidate, so the polish's
-                // improvement never reached the cut.  On eil33-2_0_100 the
-                // polish produced 817.2628784 and PADM was still cut at
-                // 1105.3076 -- 35% looser than the point already in hand --
-                // then spent 0.13 s re-deriving 817.2628784.
-                //
-                // SCALAR ONLY, deliberately.  The cut is sound with a
-                // polished rhs and an unpolished warm start: the polished
-                // point is FEASIBLE, so cutting at its value excludes nothing
-                // that should survive, whatever point PADM happens to start
-                // from.  Promoting greedy_seed_xy_ as well would need a
-                // `full` -> (xy, duals) split, because polish_candidate fills
-                // only `full` -- a bigger change with no evidence behind it
-                // yet.
-                //
-                // Only tightens an ALREADY ARMED seed.  If the raw candidate
-                // failed seed_improves the seed was never armed, and arming
-                // it here would hand warmstart_1st a stale vector to go with
-                // the new objective.
-                if (r_.have_greedy_seed_ && pol.obj < r_.greedy_seed_obj_)
-                  r_.greedy_seed_obj_ = pol.obj;
                 cands.push_back(std::move(pol));
                 stopped_at_bound = stopped_at_bound || heur_proves_optimal();
               }
