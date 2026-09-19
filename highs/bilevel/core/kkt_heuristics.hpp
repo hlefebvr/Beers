@@ -829,26 +829,20 @@ namespace highs::bilevel
           // -- any awk keyed on engine= double-counted or overwrote -- and
           // round-cand's cost is precisely the number the next sweep is meant
           // to judge.
-          // KNOWN LIMITATION, -j >= 2: the polish does NOT run.  Both call
-          // sites precede the parallel greedy lanes (greedy_lane at j>=3 and
-          // the j==2 FJ filler), and greedy_first_ defaults on only at
-          // threads == 1 -- so in a parallel run the primary polish finds an
-          // empty `cands` and the only greedy candidate arrives after the
-          // last call.  Measured on interKP-100-100-2-1: at -j 1 the polish
-          // turns 562.7586 into 539.1208; at -j 3 there is no round-cand row
-          // at all and greedy-root's 558.1628 goes unpolished.
+          // COVERAGE.  The polish runs in up to THREE windowed calls: with
+          // greedy in the primary pass, with greedy in the alternate-seed
+          // pass, and a sweep-up after all lanes join (see the third call
+          // below).  Each candidate is scanned exactly once -- `from` is
+          // polished_upto -- so the third call is free when the first two
+          // already covered everything.
           //
-          // The end-of-chain call site this replaced DID cover those lanes.
-          // Accepted for now (the curated sweep is -j 1); the fix is a third
-          // windowed call after the lanes join.
-          //
-          // SAME CAUSE, and it matters for measurement:
-          // HBS_ROUND_CAND_GREEDY_ONLY=0 no longer polishes every producer.
-          // padm-root sits inside the ALT window, so on an instance with no
-          // SD alternate seed no call scans it, gate on or off.  The OFF arm
-          // is therefore window-limited and CANNOT be used as-is to re-run
-          // the producer-gate ablation -- it would report "PADM 0 improved"
-          // because PADM was never polished, not because polishing it fails.
+          // The first two alone were NOT enough, and both gaps were found by
+          // review rather than by the sweep:
+          //   * at -j >= 2 greedy_first_ is off, so the only greedy candidate
+          //     arrives from greedy_lane or the j==2 FJ filler, after both;
+          //   * padm-root is pushed after the primary window closes, so with
+          //     no SD alternate seed no window covered it at all, which made
+          //     the HBS_ROUND_CAND_GREEDY_ONLY=0 ablation vacuous.
           const auto run_polish = [&](const char* tag = "[round-cand]")
           {
             if (!r_.rounding_enabled_ || stopped_at_bound)

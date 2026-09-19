@@ -631,14 +631,20 @@ contributing to the over-budget half: its only reachable effect is to SHRINK
 PADM's cap through `min_cap`. On `eil33-2_0_100` `padm-root` runs anyway and
 re-derives the polish's own 817.2628784 to `d_best=3.4e-12`.
 
-**LIMITATION, `-j >= 2`: the polish does not run.** Both call sites precede the
-parallel greedy lanes, and `greedy_first_` defaults on only at `threads == 1`,
-so a parallel run reaches the last polish call before any greedy candidate
-exists. On `interKP-100-100-2-1`: `-j 1` turns 562.7586 into 539.1208; `-j 3`
-emits no `round-cand` row and leaves greedy-root's 558.1628 unpolished. The
-end-of-chain call site this replaced did cover those lanes. Accepted for now
-because the curated sweep is `-j 1`; the fix is a third windowed call after
-the lanes join.
+**Coverage, and why there are three call sites.** The polish is windowed --
+each candidate is scanned exactly once -- and runs with greedy in the primary
+pass, with greedy in the alternate-seed pass, and once more as a sweep-up
+after all lanes join. The third call is free on a serial solve, where the
+first two already covered everything.
+
+The first two alone were not enough. At `-j >= 2` `greedy_first_` is off, so
+the only greedy candidate arrives from the parallel lane *after* both calls --
+the polish did not run at all in parallel, and on `interKP-100-100-2-1` at
+`-j 3` it now produces 526.3715 where the unpolished run stopped at 550.8031.
+And `padm-root` is pushed after the primary window closes, so on an instance
+with no SD alternate seed nothing covered it, which made the
+`HBS_ROUND_CAND_GREEDY_ONLY=0` ablation vacuous. Both were found by review;
+the `-j 1` curated sweep could not have surfaced either.
 
 Expect `round-cand`'s `found` count to RISE in attribution without `survived`
 moving much. That is not the lane improving; it is the lane finally being
