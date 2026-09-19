@@ -391,9 +391,28 @@ namespace highs::bilevel
                       << " have_feasible=" << have_feasible
                       << " incumbent=" << incumbent << "\n";
           if (!have_feasible) return false;
-          if (!(best_F < incumbent - Real(1e-6) * std::max(Real(1),
-                                                          std::fabs(incumbent))))
-            return false;
+          // `found` means A POINT WAS PRODUCED, not "an improving point was
+          // produced".  This used to return false for a point that did not
+          // beat the incumbent, which had two bad effects:
+          //
+          //  * it hid the point from round-cand, whose whole job is to take
+          //    a greedy point and re-optimise the leader objective over its
+          //    pattern -- 331 of 461 greedy candidates improved, median ~21%,
+          //    with cases like 1999940.01 -> 672.47.  A DOMINATED point is
+          //    exactly the kind that can be polished into a winning one, and
+          //    suppressing it here threw away the lane's best input;
+          //  * it made `found` non-comparable across engines in the
+          //    attribution: greedy's found=0 conflated "no point" with
+          //    "dominated point" while PADM's found=1 included dominated
+          //    points, so the two columns counted different things.  The
+          //    `survived` columns were unaffected (a dominated point never
+          //    survives), but any found-vs-found comparison was apples to
+          //    oranges.
+          //
+          // Nothing downstream is harmed by the extra candidate:
+          // best_point_obj takes a MIN so a dominated point cannot lower it,
+          // inject_best sorts on objective, and the MIP's acceptance gate
+          // refuses anything worse than the incumbent.
 
           best_obj_ = best_F;
           best_primal_.assign(data_.num_primal_vars, Real(0));
@@ -849,15 +868,24 @@ namespace highs::bilevel
           if (fc_hpr_done_) { out = fc_hpr_leader_; return !out.empty(); }
           if (!(time_limit > Real(1e-4))) return false;
           if (!ensure_hpr_model()) return false;
-          fc_hpr_done_ = true;
           give_budget(*fc_hpr_, time_limit);
           ::highs::bilevel::util::hgs_update(*fc_hpr_);
           const auto t0 = std::chrono::steady_clock::now();
           ::highs::bilevel::util::hgs_optimize(*fc_hpr_);
           fc_hpr_secs_ = std::chrono::duration<Real>(
             std::chrono::steady_clock::now() - t0).count();
-          if (::highs::bilevel::util::hgs_status(*fc_hpr_)
-                != MIPSolverExitCode::OPTIMAL)
+          // LATCH ON A VERDICT, NOT ON AN ATTEMPT.  fc_hpr_done_ used to be
+          // set BEFORE the solve, so a single TIME_LIMIT left
+          // fc_hpr_leader_ empty and the cached early return disabled the
+          // HPR fallback for the whole rest of the solve -- including later
+          // sepa fires and the alternate-seed pass, which may have had the
+          // budget this call lacked.  Latch only when the LP actually
+          // decided something; a timeout is retryable.
+          const MIPSolverExitCode hpr_status =
+            ::highs::bilevel::util::hgs_status(*fc_hpr_);
+          if (hpr_status != MIPSolverExitCode::TIME_LIMIT)
+            fc_hpr_done_ = true;
+          if (hpr_status != MIPSolverExitCode::OPTIMAL)
             return false;
           fc_hpr_leader_.assign(data_.ul_num_primal_vars, Real(0));
           for (Index v = 0; v < data_.ul_num_primal_vars; ++v)
@@ -1240,7 +1268,7 @@ namespace highs::bilevel
         /// what the option is actually set to right now on foll_
         bool foll_presolve_on_ = false;
         /// HBS_GREEDY_FOLL_WARMSTART
-        bool warm_enabled_ = true;
+        bool warm_enabled_ = false;   // matches the ctor and the doc
         /// full primal point for the first solve (see set_warm_point)
         std::vector<Real> warm_xy_;
         /// C1.d commits, as handed over (see DomShift).  extract_duals

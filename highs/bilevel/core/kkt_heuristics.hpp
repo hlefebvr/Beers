@@ -251,6 +251,9 @@ namespace highs::bilevel
                      const HighsCallbackOutput* data_out,
                      HighsCallbackInput* data_in)
       {
+        // ONE anchor per callback: every wall cap below reads
+        // r_.wall_left(), which measures from here.  See note_callback_entry.
+        r_.note_callback_entry(data_out);
         switch (call_point)
           {
             case HighsMipHeuristicCallPoint::kFirstRootLp:
@@ -410,7 +413,14 @@ namespace highs::bilevel
         if (!r_.heur_root_attempted_)
           return;   // the portfolio owns the first shot -- its TURN, not its
                     // success: a portfolio that threw has still had it
-        if (!r_.greedy_enabled_ && !r_.rounding_enabled_)
+        // greedy is this lane's ONLY producer (round-relax, the other one,
+        // was deleted), so rounding_enabled_ cannot keep it useful.  With
+        // the second disjunct still in, the 103 coupling-gated instances
+        // -- greedy off, rounding on by default -- passed this guard on
+        // EVERY separation round and paid ensure_rounding(), an O(nnz)
+        // decode_key, a sepa_round_sigmas_ insert and a root_dual_bound_
+        // overwrite, to then inject_best over an empty vector.
+        if (!r_.greedy_enabled_)
           return;
         if (Dimension(data_out->mip_solution.size())
             != ::highs::bilevel::util::hgs_num_vars(r_.model_))
@@ -628,13 +638,10 @@ namespace highs::bilevel
         // allowance is already spent is not truncation -- it is the same
         // between-engine decision, made against the deadline instead of
         // against the soft pool.  HBS_HEUR_WALL_STOP=0 opts out.
-        const auto pass_t0 = std::chrono::steady_clock::now();
-        const Real wall_at_entry = Real(data_out->running_time);
-        const auto wall_left_now = [&]() {
-          return r_.padm_opts_.bnb_time_limit - wall_at_entry
-            - std::chrono::duration<Real>(
-                std::chrono::steady_clock::now() - pass_t0).count();
-        };
+        // Forwards to the ONE definition (r_.wall_left, anchored at
+        // note_callback_entry).  This used to be the only live wall read in
+        // the chain; the other three sites read the stale snapshot.
+        const auto wall_left_now = [&]() { return r_.wall_left(data_out); };
         const auto chain_budget_check = [&]() {
           if (chain_stop)
             return true;
@@ -751,11 +758,70 @@ namespace highs::bilevel
           // greedy below the threshold, and the PADM-first arm was
           // unreachable at any default.  See the gate in
           // kkt_reformulation.hpp.
+          // Rounding is the last stretch of the chain, and it is the only
+          // part of it outside the budget: the round-cand call site sits
+          // AFTER the final chain_budget_check() and tests only
+          // rounding_enabled_ and stopped_at_bound, so it runs even where
+          // the chain has already stopped.  Its wall does not accrue to
+          // heur_spent_ either, so the chain's own "budget spent" line
+          // under-reports by exactly that.
+          //
+          // HBS_HEUR_ROUND_BUDGETED PUTS IT UNDER THE CHECK, AND SHIPS OFF.
+          // It is a diagnostic arm, not the intended design, because
+          // round-cand is an IMPROVER: it loops over every found CANDIDATE
+          // and re-solves the leader objective over the region that
+          // candidate's own complementarity pattern defines.  The candidate
+          // is feasible for that region, so the polish can only match or
+          // beat it -- and unconditional is exactly what an improver should
+          // be.  (The PRODUCER lane it used to share this check with,
+          // round-relax, is deleted.)
+          const bool round_budgeted =
+            ::highs::bilevel::util::hbs_env_on("HBS_HEUR_ROUND_BUDGETED",
+                                               false);
+          // POLISH SITS WITH GREEDY, AHEAD OF PADM.
+          //
+          // round-cand only ever improves greedy points (331 of 461; 0 of
+          // 384 PADM candidates, ever -- PADM's primal block already
+          // optimises the leader objective over its own pattern), so its
+          // natural place is next to its only producer rather than at the
+          // end of the chain.
+          //
+          // Running it here, not after PADM, is a DELIBERATE behaviour
+          // change and not merely a tidy-up: the polished point is now what
+          // PADM sees.  Two consequences, both wanted:
+          //   * PADM runs in objective-cut improvement mode, so a better
+          //     incumbent is a tighter cut.  On 33 of 130 instances the
+          //     polished greedy point already beats padm-root outright.
+          //   * a polished point has a SMALLER gap to the root dual bound,
+          //     so have_point() is likelier to hold, and min_cap then hands
+          //     PADM the pool leftovers instead of the whole remaining
+          //     budget.  That is the intended design: if greedy + polish is
+          //     already good enough, PADM is skipped.  Greedy only runs at
+          //     coupling <= 0.10 at all, so this cannot fire on the
+          //     coupling-heavy models where PADM is the only producer.
+          const auto run_polish = [&]()
+          {
+            if (!r_.rounding_enabled_ || stopped_at_bound)
+              return;
+            if (round_budgeted)
+              {
+                chain_budget_check();
+                if (chain_stop)
+                  return;
+              }
+            HeurCandidate pc = polish_candidate(cands, data_out);
+            if (round_budgeted)
+              r_.heur_spent_ += pc.secs;
+            cands.push_back(std::move(pc));
+            stopped_at_bound = stopped_at_bound || heur_proves_optimal();
+          };
+
           run_greedy_completion();
           stopped_at_bound = heur_proves_optimal();
-          // FIRST between-engine check: the completion is through.  Over
-          // budget with a point -> the chain is done and the tree gets
-          // the rest.  Over budget with nothing -> PADM still runs.
+          run_polish();
+          // FIRST between-engine check: the completion (and its polish) are
+          // through.  Over budget with a point -> the chain is done and the
+          // tree gets the rest.  Over budget with nothing -> PADM still runs.
           chain_budget_check();
           run_padm_primary();
           // SECOND between-engine check: PADM is through.
@@ -842,8 +908,11 @@ namespace highs::bilevel
                   "[padm-alt]", "padm-alt");
                 cands.push_back(std::move(ap));
               };
-              // Same order as the primary pass, for the same reason.
+              // Same order as the primary pass, for the same reason --
+              // including the polish, which belongs with greedy on this
+              // seed too.
               run_greedy_alt();
+              run_polish();
               run_padm_alt();
               r_.have_greedy_seed_  = save_have;
               r_.greedy_seed_obj_   = save_obj;
@@ -902,33 +971,6 @@ namespace highs::bilevel
             }
 
           stopped_at_bound = stopped_at_bound || heur_proves_optimal();
-
-          // Rounding is the last stretch of the chain, and it is the only
-          // part of it outside the budget: the round-cand call site sits
-          // AFTER the final chain_budget_check() and tests only
-          // rounding_enabled_ and stopped_at_bound, so it runs even where
-          // the chain has already stopped.  Its wall does not accrue to
-          // heur_spent_ either, so the chain's own "budget spent" line
-          // under-reports by exactly that.
-          //
-          // HBS_HEUR_ROUND_BUDGETED PUTS IT UNDER THE CHECK, AND SHIPS OFF.
-          // It is a diagnostic arm, not the intended design, because
-          // round-cand is an IMPROVER: it loops over every found CANDIDATE
-          // and re-solves the leader objective over the region that
-          // candidate's own complementarity pattern defines.  The candidate
-          // is feasible for that region, so the polish can only match or
-          // beat it -- and unconditional is exactly what an improver should
-          // be.  (The PRODUCER lane it used to share this check with,
-          // round-relax, is deleted.)
-          const bool round_budgeted =
-            ::highs::bilevel::util::hbs_env_on("HBS_HEUR_ROUND_BUDGETED",
-                                               false);
-          // Knob off => not even the CHECK runs.  chain_budget_check()
-          // latches chain_stop, which the chain's closing log line reports,
-          // so calling it unconditionally would change the output of a
-          // default solve for a decision that default solve never makes.
-          if (round_budgeted)
-            chain_budget_check();
 
           if (fj_par)
             {
@@ -994,16 +1036,6 @@ namespace highs::bilevel
           // match or beat the candidate it polishes, and suppressing it is
           // the half of a blanket rounding stop that is hardest to justify.
           stopped_at_bound = stopped_at_bound || heur_proves_optimal();
-          if (round_budgeted)
-            chain_budget_check();
-          if (r_.rounding_enabled_ && !stopped_at_bound
-              && !(round_budgeted && chain_stop))
-            {
-              HeurCandidate pc = polish_candidate(cands, data_out);
-              if (round_budgeted)
-                r_.heur_spent_ += pc.secs;
-              cands.push_back(std::move(pc));
-            }
         }
         inject_best(cands, data_in, entry_primal_bound);
         print_heuristics_table();
@@ -1447,103 +1479,48 @@ namespace highs::bilevel
           return pc;
         ensure_rounding();
 
-        // 2 s, MEASURED 2026-09-18, pinned from BOTH sides.  Note this is
-        // the POLISH lane's default only; round_run_node keeps 5 s and ships
-        // OFF, so the split is unobservable at the defaults and
-        // HBS_ROUND_SECS still overrides both.
+        // 5 s.  The cap was cut to 2 s on 2026-09-18 to contain round-cand's
+        // cost after round-relax was removed; that was the wrong axis and it
+        // is reverted here together with the producer gate below.
         //
-        // It was 5 s, which never bound while round-relax ran ahead of the
-        // polish and drew the pool down.  Removing round-relax handed
-        // round-cand the full pool and the 434 sweep caught the cost:
-        //
-        //     heurattr-ctl-300   round-polish  257 fires   42.9 s   used 5
-        //     heurcull-300       round-cand    258 fires  129.9 s   used 4
-        //
-        // Three times the time for one FEWER use.  Measured at 5 / 2 / 1 s,
-        // objective in brackets:
-        //
-        //     square47_0_100     6.29 -> 3.40 -> 2.42   (645.154069767 all)
-        //     jarama_0_100       6.55 -> 3.76 -> 2.78   (54500.8814088 all)
-        //     s250r10_0_100      5.91 -> 2.97 -> 1.95   (inf all)
-        //     cmflsp50-24-8-8    2.72 -> 2.05 -> 1.05   (54825895.4869 all)
-        //     opm2-z7-s2_0_100   1.73 -> 1.80 -> 1.08
-        //                        -11259.2248389 / -11259.2248389 / -11026.9913784
-        //
-        // opm2-z7-s2_0_100 is the floor, and it is the ONE instance in 434
-        // where round-cand changes the reported answer: 2.05% better primal,
-        // 2.4 points of gap, on a TIME LIMIT solve whose tree never catches
-        // it in 5265 nodes.  At 1 s that collapses back to greedy-root's raw
-        // -11026.9914 and the lane stops doing its job.  2 s keeps every
-        // objective and roughly halves the cost.
-        //
-        // The overshoot is CONSTANT, not proportional -- 5 -> 6.3, 2 -> 3.4,
-        // 1 -> 2.4 on square47 is ~1.4 s of fixed cost outside the cap (model
-        // copy plus bound restore).  The lane has a floor no cap reaches; do
-        // not chase it by lowering the cap further, that spends the one thing
-        // the cap protects.
-        Real cap = Real(2);
+        // What the cut cost: opm2-z7-s2_0_100 is the ONE instance in 434
+        // where this lane changes the reported answer, and it runs
+        // 1.73 / 1.80 / 1.08 s at caps 5 / 2 / 1 -- reporting
+        // -11259.2248389 at 5 s and 2 s but -11026.9913784 at 1 s, i.e. back
+        // to greedy-root's raw point.  A global cap taxes the lane that WORKS
+        // in order to shorten the lane that cannot, and leaves the shipped
+        // value one sample point from the cliff.  The producer gate removes
+        // the futile work instead, so the cap no longer has to.
+        Real cap = Real(5);
         if (const char* s = std::getenv("HBS_ROUND_SECS"))
           cap = Real(std::atof(s));
         cap = r_.heur_budget(cap, Real(1), data_out);
 
-        // HBS_ROUND_CAND_SKIP_EXACT: skip candidates that are ALREADY the
-        // leader optimum over their own complementarity pattern -- i.e. the
-        // rounding engine's own output.  The argument is that re-polishing
-        // one is empty: every member the producer fixed to zero IS zero in
-        // its output, so the argmin decode reconstructs the same pattern and
-        // re-solves the same LP.
+        // PRODUCER GATE (see the loop below for the measurement).
         //
-        // MEASURED, and it ships OFF, because the argument is right about the
-        // OBJECTIVE and wrong about the POINT.  HBS_ROUND2_DIFF on the
-        // general30 family, `src=[round-relax]` rows:
-        //   -20-10-20-20-10   src_obj 280.49205356061168
-        //                     polish  280.49205356061378   out fingerprint differs
-        //   -20-20-20-20-3    src_obj 222.54883982878991
-        //                     polish  222.5488398287907    out fingerprint differs
-        // Same value to 1e-15, different vertex: LP(sigma) is degenerate, its
-        // argmin is not unique, and the re-solve warm-starts from a basis the
-        // earlier candidates moved.  So the skip cannot lose anything
-        // round-cand could KEEP -- its bar is a strict improvement beyond
-        // 1e-6 relative, which 1e-13 can never clear -- but "identical point"
-        // is false as stated, and the default stays at the measured
-        // behaviour until a sweep says the saved work is worth having.
+        // This replaces HBS_ROUND_CAND_SKIP_EXACT, which is DELETED, not
+        // merely defaulted off.  That knob skipped candidates flagged
+        // `leader_optimal_on_pattern` -- "already the leader optimum over
+        // their own pattern" -- and the ONLY producer that could carry that
+        // flag was round-relax, which solved the KKT LP under the leader
+        // objective over exactly that pattern.  round-relax was removed on
+        // 2026-09-18, which took both setters with it and left the flag
+        // permanently false: the knob became a no-op and its [heur-skip]
+        // counter could only ever print n=0.  The flag is moot with its
+        // producer gone, so the whole family goes rather than being revived.
         //
-        // What the same run DID show, and it is the more interesting half:
-        // round-cand is near-inert on PADM candidates too (padm-root
-        // 159.96426543170648 -> ...648, padm-alt 179.85041811519307 ->
-        // ...321) and enormous on GREEDY ones (1999940.01 -> 672.47,
-        // 2000027.28 -> 215.98).  Its slot is earned by greedy, not by PADM.
-        const bool skip_exact =
-          ::highs::bilevel::util::hbs_env_on("HBS_ROUND_CAND_SKIP_EXACT",
-                                             false);
-        Count n_exact = 0, n_eligible = 0;
+        // (That is also the concrete way "deleting default-unreachable code
+        // is behaviour-preserving by construction" fails.  It IS neutral at
+        // the defaults; it is not neutral for a knob whose sole writer lived
+        // in the deleted block while its reader lived elsewhere.)
+        const bool greedy_only =
+          ::highs::bilevel::util::hbs_env_on("HBS_ROUND_CAND_GREEDY_ONLY",
+                                             true);
+        const auto is_greedy_producer = [](const std::string& tag) {
+          return tag.rfind("[greedy", 0) == 0;
+        };
+        Count n_skipped_producer = 0, n_eligible = 0;
 
-        // AGGREGATE CEILING over the whole polish loop.
-        //
-        // `cap` is PER CANDIDATE and until now t0 was only read at the end to
-        // fill pc.secs -- nothing bounded the loop as a whole, so the lane
-        // could spend k * cap on k found candidates.  That stayed hidden while
-        // round-relax ran first and drew the pool down ahead of it; removing
-        // round-relax handed the polish a bigger per-candidate cap and the
-        // missing ceiling became visible on the 434 sweep:
-        //
-        //     heurattr-ctl-300   round-polish  257 fires   42.9 s   used 5
-        //     heurcull-300       round-cand    258 fires  129.9 s   used 4
-        //
-        // Three times the time, the same number of fires, and one FEWER use --
-        // so the extra 87 s bought nothing.  Per-fire worst cases went from
-        // ~3 s to 7.3 s (supportcase12_0_100), 6.5 s (jarama_0_100), 6.3 s
-        // (square47_0_100): polish LPs running longer against a looser cap on
-        // degenerate problems, not more candidates being polished.
-        //
-        // The ceiling uses the same steady_clock the loop already reads for
-        // pc.secs, deliberately: mixing in the tick-denominated budget here
-        // would put two clocks on one decision.  The per-candidate cap keeps
-        // its own meaning; this only stops the SUM from exceeding it.
-        // HBS_ROUND_CAND_TOTAL=0 restores the unbounded-sum behaviour.
-        const bool total_cap_on =
-          ::highs::bilevel::util::hbs_env_on("HBS_ROUND_CAND_TOTAL", true);
-        const Real total_cap = cap;
         const auto t0 = std::chrono::steady_clock::now();
         const auto elapsed = [&t0]() -> Real {
           return std::chrono::duration<Real>(
@@ -1553,23 +1530,34 @@ namespace highs::bilevel
           {
             if (!c.found)
               continue;
+            // PRODUCER GATE.  Polish ONLY greedy candidates.
+            //
+            // Measured over the full 434-instance attribution sweep, by the
+            // producer of the polished candidate:
+            //
+            //     greedy   461 candidates   331 improved   ~21% median gain
+            //     padm     384 candidates     0 improved
+            //
+            // Not one PADM candidate has ever improved, and the mechanism
+            // says it never will: PADM's primal block already optimises the
+            // LEADER objective over (x,y) with the duals held fixed, so its
+            // point is already leader-optimal on its own pattern.  Polishing
+            // it re-solves an LP whose answer is the input.
+            //
+            // This is what the 2026-09-18 cap cut should have been: it
+            // removes ~384 futile polishes outright rather than shortening
+            // them, and it lets the greedy lane keep the full cap.  It also
+            // retires the aggregate ceiling that used to sit here -- with
+            // only greedy candidates eligible, k is 1-2 and a sum ceiling
+            // has nothing to bound.
+            //
+            // HBS_ROUND_CAND_GREEDY_ONLY=0 restores polishing every producer.
+            if (greedy_only && !is_greedy_producer(c.tag))
+              {
+                ++n_skipped_producer;
+                continue;
+              }
             ++n_eligible;
-            // counted whether or not the skip is on, so the OFF arm still
-            // reports how much of round-cand's work this would remove
-            if (c.leader_optimal_on_pattern)
-              {
-                ++n_exact;
-                if (skip_exact)
-                  continue;
-              }
-            Real this_cap = cap;
-            if (total_cap_on)
-              {
-                const Real left = total_cap - elapsed();
-                if (left <= Real(0))
-                  break;          // ceiling reached: stop polishing
-                this_cap = std::min(cap, left);
-              }
             const RealVector vec = c.full.empty()
               ? assemble_kkt_solution(c.xy, c.duals)
               : c.full;
@@ -1580,7 +1568,7 @@ namespace highs::bilevel
             // thread gets its own thread-local executor (this is also why
             // the greedy/rounding async lanes are safe).
             auto fut = std::async(std::launch::async,
-              [&] { return r_.rounding_->run(vec, this_cap,
+              [&] { return r_.rounding_->run(vec, cap,
                                           /*kkt_consistent=*/true); });
             bool ok = false;
             try { ok = fut.get(); }
@@ -1613,15 +1601,14 @@ namespace highs::bilevel
           std::chrono::steady_clock::now() - t0).count();
         r_.heur_results_.push_back(
           {"round-cand", pc.found, pc.found ? pc.obj : Real(0), pc.secs});
-        // The skip stays VISIBLE.  With it off, `n=0 of=M` still reports how
-        // many of round-cand's M polishes were spent on its own engine's
-        // output -- which is the number that decides whether turning it on is
-        // worth anything.  Stable prefix, fixed fields, stderr, like the rest.
+        // The gate stays VISIBLE: `n=` counts candidates skipped for their
+        // producer, `of=` the polishes actually attempted.  Stable prefix,
+        // fixed fields, stderr, like the rest.
         if (attr_on())
           std::cerr << "[heur-skip] engine=round-cand"
-                    << " reason=leader-optimal-on-pattern"
-                    << " enabled=" << (skip_exact ? 1 : 0)
-                    << " n=" << int(n_exact)
+                    << " reason=non-greedy-producer"
+                    << " enabled=" << (greedy_only ? 1 : 0)
+                    << " n=" << int(n_skipped_producer)
                     << " of=" << int(n_eligible) << "\n";
         return pc;
       }
@@ -2105,9 +2092,11 @@ namespace highs::bilevel
         const double budget_ticks = det_effort()
           ? double(time_cap) * det_ticks_per_sec()
           : 0.0;
+        // LIVE wall, not the callback-entry snapshot: PADM is engine #2 or
+        // later, so a cap built from d->running_time would be counted from a
+        // clock that stopped before the engines ahead of it ran.
         const Real wall_cap = det_effort()
-          ? std::max(Real(1), Real(r_.padm_opts_.bnb_time_limit)
-                       - Real(data_out->running_time))
+          ? std::max(Real(1), r_.wall_left(data_out))
           : time_cap;
 
         // Progress probe: abort a run that has closed ZERO ADM alternations.
@@ -2260,7 +2249,7 @@ namespace highs::bilevel
         std::unique_ptr<PadmSolver> padm_up(new PadmSolver(*r_.padm_problem_));
         typename PadmSolver::Options padm_options;
         padm_options
-          .time_limit(IntValue(wall_cap))
+          .time_limit(wall_cap)
           .tick_limit(budget_ticks)
           .max_iteration(IntValue(r_.padm_opts_.max_iteration))
           .initial_penalty_param(penalty0)
@@ -2330,11 +2319,9 @@ namespace highs::bilevel
                     // ticks (det mode), wall stays the outer deadline
                     padm_options
                       .initial_penalty_param(penalty_auto)
-                      .time_limit(IntValue(det_effort()
-                        ? std::max(Real(1),
-                            Real(r_.padm_opts_.bnb_time_limit)
-                              - Real(data_out->running_time) - elapsed)
-                        : rescue_cap))
+                      .time_limit(det_effort()
+                        ? std::max(Real(1), r_.wall_left(data_out) - elapsed)
+                        : rescue_cap)
                       .tick_limit(det_effort()
                         ? double(rescue_cap) * det_ticks_per_sec()
                         : 0.0);
@@ -2479,8 +2466,7 @@ namespace highs::bilevel
         // left.  `cap` is tick-denominated and HiGHS enforces against a wall
         // clock, so without this the LPs are never bounded by the real
         // remaining time (see BilevelGreedy::set_wall_deadline).
-        r_.greedy_->set_wall_deadline(
-          r_.padm_opts_.bnb_time_limit - Real(data_out->running_time));
+        r_.greedy_->set_wall_deadline(r_.wall_left(data_out));
         bool found = false;
         try
           {

@@ -3166,8 +3166,6 @@ namespace highs::bilevel
         // is empty: it decodes the point, every member the producer fixed to
         // zero IS zero, so the argmin decode reconstructs the SAME pattern
         // and re-solves the SAME LP.  See polish_candidate for the measured
-        // form of that claim and for why the skip nevertheless ships OFF.
-        bool leader_optimal_on_pattern = false;
       };
 
       // Cross-heuristic bus type: the portfolio's shared incumbent, extended
@@ -3408,6 +3406,11 @@ namespace highs::bilevel
       // 15 s at -t 300, with the cheap end of the set still bounded below
       // by the same 2 s floor.
       // HBS_HEUR_POOL_FRAC=0 restores the old root-work formula.
+      // Wall-clock anchor for wall_left(); see note_callback_entry.
+      Real heur_wall_at_entry_ = Real(0);
+      std::chrono::steady_clock::time_point heur_wall_anchor_{};
+      bool heur_wall_valid_ = false;
+
       Real heur_pool_ = Real(0);      // total pool, det pseudo-seconds
       Real heur_spent_ = Real(0);     // drawn down by each heuristic in turn
 
@@ -3557,6 +3560,58 @@ namespace highs::bilevel
       Real bnb_time_left(const HighsCallbackOutput* d) const
       { return padm_opts_.bnb_time_limit - heur_clock(d); }
 
+      // ---- THE ONE definition of "wall time left" ------------------------
+      //
+      // d->running_time is written ONCE per callback, at
+      // HighsMipSolverData::setCallbackDataOut, immediately before the
+      // callback is invoked.  It does NOT advance while the chain runs, and
+      // the chain runs for minutes.  Every wall cap of the form
+      //   bnb_time_limit - d->running_time
+      // is therefore correct for the FIRST engine and stale for every engine
+      // after it: the subtrahend is time already spent, so the clamp stops
+      // binding exactly when it is needed.
+      //
+      // Measured shape of the bug (-t 300, callback entry at running_time
+      // 20 s): the completion burns 150 s and finds nothing, so nothing
+      // latches; padm_run_root is then handed min_cap = bnb_time_left and a
+      // wall_cap of 300 - 20 = 280 s, counted from when PADM STARTS -- i.e.
+      // PADM begins at wall 170 s holding a 280 s deadline.  Worst-case
+      // overrun is one whole bnb_time_limit.
+      //
+      // The correction already existed as a lambda local to
+      // root_portfolio_pass and could not be reached from padm_run_root,
+      // greedy_compute_root or heur_budget (different function, different
+      // class), which is exactly why it was applied once and never
+      // propagated.  It lives here now and there is ONE of it.
+      //
+      // FRAME OF REFERENCE (checked, not assumed): bnb_time_limit is re-based
+      // to `-t minus preparation` by set_heuristic_time_budget, and
+      // running_time is the HiGHS MIP timer, which starts after prep.  Both
+      // sides measure from the same origin, so the subtraction is sound --
+      // the defect was only ever the stale read.
+      //
+      // WALL, deliberately, and NOT via heur_clock: this is the user's
+      // -t contract, which is a wall-clock promise.  It is a CLAMP on top of
+      // the tick-denominated budgets, never a substitute for them -- it can
+      // only ever shorten a cap, so it cannot make a heuristic fire that the
+      // deterministic budget would not have fired.
+      void note_callback_entry(const HighsCallbackOutput* d)
+      {
+        heur_wall_at_entry_ = Real(d->running_time);
+        heur_wall_anchor_   = std::chrono::steady_clock::now();
+        heur_wall_valid_    = true;
+      }
+
+      Real wall_left(const HighsCallbackOutput* d) const
+      {
+        if (!heur_wall_valid_)              // no entry recorded: fall back to
+          return padm_opts_.bnb_time_limit  // the snapshot, never worse than
+                 - Real(d->running_time);   // the old behaviour
+        return padm_opts_.bnb_time_limit - heur_wall_at_entry_
+          - std::chrono::duration<Real>(
+              std::chrono::steady_clock::now() - heur_wall_anchor_).count();
+      }
+
       // The heuristic cap formula: an engine's own cap, clamped against the
       // effort left, floored so a nearly-exhausted budget still buys one
       // usable attempt rather than a degenerate zero-length run.  Written out
@@ -3588,9 +3643,7 @@ namespace highs::bilevel
         Real left = tick_left;
         if (::highs::bilevel::util::hbs_env_on("HBS_HEUR_WALL_CLAMP", true))
           {
-            const Real wall_left =
-              padm_opts_.bnb_time_limit - Real(d->running_time);
-            left = std::min(left, std::max(Real(0), wall_left));
+            left = std::min(left, std::max(Real(0), wall_left(d)));
           }
         return std::max(floor, std::min(cap, left));
       }
