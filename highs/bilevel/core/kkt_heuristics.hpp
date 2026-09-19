@@ -2366,15 +2366,38 @@ namespace highs::bilevel
 
         const Real padm_secs = std::chrono::duration<Real>(
           std::chrono::steady_clock::now() - padm_t0).count();
-        // Pool draw: deterministic pseudo-seconds (this run's ticks at the
-        // reference rate) under det mode, so heur_pool_left() -- and with it
-        // every later heuristic budget -- stays machine-independent.  Wall
-        // seconds are still what the results table reports.  (If the stall
-        // rescue rebuilt the solver, only the rescue's ticks are counted;
-        // an under-draw, but a deterministic one.)
-        r_.heur_spent_ += det_effort()
-          ? Real(padm.ticks_used() / det_ticks_per_sec())
-          : padm_secs;
+        // Pool draw: WALL seconds, matching the pool itself.
+        //
+        // This used to charge deterministic pseudo-seconds under det mode,
+        // to keep heur_pool_left() machine-independent.  That made
+        // heur_spent_ a sum of two different units -- greedy and the polish
+        // charge steady_clock, PADM charged ticks -- compared against a pool
+        // that is itself 0.05 * bnb_time_limit, i.e. WALL.  A wall-sized
+        // pool cannot be drawn down by tick-denominated spending without a
+        // conversion, and that conversion is the ~3x calibration tolerance
+        // documented in determinism.md; the budget's MEANING then drifted
+        // with machine speed on the engine that owns most of the survivals.
+        //
+        // The soft pool is a WALL-CLOCK OVERSHOOT DETECTOR: its whole job is
+        // to notice that one heuristic ran long and stop the chain.  So it
+        // is sized in wall, charged in wall, and compared in wall.
+        //
+        // Per-ENGINE caps stay TICK-denominated -- PADM's budget_ticks,
+        // greedy's follower-LP budget, BilevelRounding::remaining() -- so
+        // what an individual heuristic is allowed to do remains
+        // deterministic.  The handoff at heur_pool_left() -> padm_run_root's
+        // time_cap is therefore a deliberate wall->tick conversion: the pool
+        // says how much wall is left, the engine spends it as ticks, and the
+        // charge-back above records what it actually cost in wall so the
+        // pool keeps tracking reality.
+        //
+        // ACCEPTED COST (user decision, 2026-09-19): an engine finishing
+        // just before or just after the soft budget can flip the chain's
+        // stop on a wall read, so the chain length is not bit-deterministic
+        // at that boundary.  HBS_DETERMINISTIC still governs every per-engine
+        // budget; this is the one place the wall decides, and it decides a
+        // stop, never an allowance.
+        r_.heur_spent_ += padm_secs;
         RealVector xy = padm.primal_solution();
         RealVector duals = padm.incumbent_solution_2nd();
         bool have_incumbent = padm.best_upper_bound() < Real(1e40)

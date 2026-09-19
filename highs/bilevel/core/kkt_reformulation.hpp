@@ -3411,7 +3411,11 @@ namespace highs::bilevel
       std::chrono::steady_clock::time_point heur_wall_anchor_{};
       bool heur_wall_valid_ = false;
 
-      Real heur_pool_ = Real(0);      // total pool, det pseudo-seconds
+      // Soft chain budget, WALL seconds (0.05 * bnb_time_limit).  A
+      // wall-clock overshoot detector, not an effort budget: every
+      // per-engine cap is tick-denominated, this one is not.  See the
+      // pool draw in kkt_heuristics.hpp, padm_run_root.
+      Real heur_pool_ = Real(0);      // total pool, WALL seconds
       Real heur_spent_ = Real(0);     // drawn down by each heuristic in turn
 
       // ATTRIBUTION MODE (HBS_HEUR_ALL, default OFF).
