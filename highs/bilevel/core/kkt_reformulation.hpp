@@ -1201,12 +1201,9 @@ namespace highs::bilevel
       Count
       add_strategy_value_root_cuts(Real bnb_time_limit, Count threads)
       {
-        Highs kel; ::highs::bilevel::util::hgs_init(kel);
-        ::highs::bilevel::util::hgs_param(kel, util::SolverIntParam::NUM_THREADS, IntValue(threads),
-                  false);
-        ::highs::bilevel::util::hgs_param(kel, util::SolverIntParam::OUTPUT_FLAG, IntValue(0), false);
-        // rows are appended between solves: keep the basis warm
-        ::highs::bilevel::util::hgs_param(kel, util::SolverIntParam::PRESOLVE, IntValue(0), false);
+        Highs kel;
+        // rows are appended between solves: keep the basis warm (presolve off)
+        ::highs::bilevel::util::hgs_aux_lp(kel, IntValue(threads));
         ModelBuilder::hpr(kel, data_);
         // batched: the per-column setter is O(num_col) inside HiGHS
         ::highs::bilevel::util::hgs_vtype_range(
@@ -2853,19 +2850,14 @@ namespace highs::bilevel
       void
       build_slater_hpr_lp(Highs& hpr, Count threads)
       {
-        ::highs::bilevel::util::hgs_init(hpr);
-        // Deadline.  The Slater pipeline had NONE, and that -- not its
-        // bound quality -- is what made it dangerous: slater-apply-300
-        // lost 29 of 434 instances to setup SIGKILLs because these
-        // solves can run unbounded before the B&B ever starts.
-        if (slater_budget_ > Real(0))
-          ::highs::bilevel::util::hgs_param(
-            hpr, util::SolverRealParam::TIME_LIMIT, slater_budget_, false);
-        // match the configured thread count: HiGHS has one global scheduler
-        // and a mismatching aux solve breaks later solves (see configure())
-        ::highs::bilevel::util::hgs_param(hpr, util::SolverIntParam::NUM_THREADS, IntValue(threads), false);
-        ::highs::bilevel::util::hgs_param(hpr, util::SolverIntParam::OUTPUT_FLAG, IntValue(0), false);
-        ::highs::bilevel::util::hgs_param(hpr, util::SolverIntParam::PRESOLVE, IntValue(0), false);
+        // Deadline + threads + silence via the shared aux-LP preamble; the
+        // deadline is what keeps this pipeline safe (slater-apply-300 lost
+        // 29 of 434 instances to setup SIGKILLs when it had none), and the
+        // thread match is required by the one global scheduler (configure()).
+        // Presolve off: objective flips warm-start from the previous basis.
+        ::highs::bilevel::util::hgs_aux_lp(hpr, IntValue(threads),
+                                           /*presolve_off=*/true,
+                                           std::max(Real(0), slater_budget_));
         // objective flips keep the previous basis primal-feasible: primal
         // simplex hot-starts, dual simplex would restart cold every flip
         ::highs::bilevel::util::hgs_set_int_option(hpr, "simplex_strategy", 4);
@@ -2889,19 +2881,12 @@ namespace highs::bilevel
                          std::vector<Real>& target_rhs)
       {
         const Real inf = ::highs::bilevel::util::hgs_infinity();
-        ::highs::bilevel::util::hgs_init(cc);
-        // Deadline.  The Slater pipeline had NONE, and that -- not its
-        // bound quality -- is what made it dangerous: slater-apply-300
-        // lost 29 of 434 instances to setup SIGKILLs because these
-        // solves can run unbounded before the B&B ever starts.
-        if (slater_budget_ > Real(0))
-          ::highs::bilevel::util::hgs_param(
-            cc, util::SolverRealParam::TIME_LIMIT, slater_budget_, false);
-        ::highs::bilevel::util::hgs_param(cc, util::SolverIntParam::NUM_THREADS, IntValue(threads), false);
-        ::highs::bilevel::util::hgs_param(cc, util::SolverIntParam::OUTPUT_FLAG, IntValue(0), false);
-        // one rhs flip per solve: let simplex warm-start from the previous
-        // basis instead of re-running presolve every time
-        ::highs::bilevel::util::hgs_param(cc, util::SolverIntParam::PRESOLVE, IntValue(0), false);
+        // Shared aux-LP preamble: deadline (the SIGKILL lesson), thread
+        // match, silent; presolve off so each rhs flip warm-starts from the
+        // previous basis instead of re-running presolve.
+        ::highs::bilevel::util::hgs_aux_lp(cc, IntValue(threads),
+                                           /*presolve_off=*/true,
+                                           std::max(Real(0), slater_budget_));
         for (Index v = 0; v < data_.num_primal_vars; ++v)
           ::highs::bilevel::util::hgs_add_var(cc, 0.0, 0.0, 0.0, ::highs::bilevel::util::hgs_continuous(),
                     "z_" + std::to_string(v));
@@ -2937,18 +2922,11 @@ namespace highs::bilevel
                              Count threads)
       {
         const Real inf = ::highs::bilevel::util::hgs_infinity();
-        ::highs::bilevel::util::hgs_init(screen);
-        // Deadline.  The Slater pipeline had NONE, and that -- not its
-        // bound quality -- is what made it dangerous: slater-apply-300
-        // lost 29 of 434 instances to setup SIGKILLs because these
-        // solves can run unbounded before the B&B ever starts.
-        if (slater_budget_ > Real(0))
-          ::highs::bilevel::util::hgs_param(
-            screen, util::SolverRealParam::TIME_LIMIT, slater_budget_, false);
-        ::highs::bilevel::util::hgs_param(screen, util::SolverIntParam::NUM_THREADS, IntValue(threads),
-                     false);
-        ::highs::bilevel::util::hgs_param(screen, util::SolverIntParam::OUTPUT_FLAG, IntValue(0),
-                     false);
+        // Shared aux-LP preamble (deadline, thread match, silent); presolve
+        // stays ON for this one-shot screen LP.
+        ::highs::bilevel::util::hgs_aux_lp(screen, IntValue(threads),
+                                           /*presolve_off=*/false,
+                                           std::max(Real(0), slater_budget_));
         for (Index v = 0; v < data_.num_primal_vars; ++v)
           ::highs::bilevel::util::hgs_add_var(screen, 0.0, 0.0, 0.0, ::highs::bilevel::util::hgs_continuous(),
                         "yh_" + std::to_string(v));
@@ -2982,11 +2960,8 @@ namespace highs::bilevel
                            Real phi_max, Count threads)
       {
         const Real inf = ::highs::bilevel::util::hgs_infinity();
-        ::highs::bilevel::util::hgs_init(cert);
-        ::highs::bilevel::util::hgs_param(cert, util::SolverIntParam::NUM_THREADS, IntValue(threads),
-                   false);
-        ::highs::bilevel::util::hgs_param(cert, util::SolverIntParam::OUTPUT_FLAG, IntValue(0),
-                   false);
+        ::highs::bilevel::util::hgs_aux_lp(cert, IntValue(threads),
+                                           /*presolve_off=*/false);
         for (Index v = 0; v < data_.num_primal_vars; ++v)
           ::highs::bilevel::util::hgs_add_var(cert, 0.0, 0.0, 0.0, ::highs::bilevel::util::hgs_continuous(),
                       "yc_" + std::to_string(v));
