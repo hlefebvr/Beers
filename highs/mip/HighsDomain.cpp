@@ -2366,19 +2366,8 @@ void HighsDomain::setDomainChangeStack(
   infeasible_ = false;
   mipsolver->mipdata_->debugSolution.resetDomain(*this);
 
-  if (!domchgstack_.empty()) {
-    for (const HighsDomainChange& domchg : domchgstack_) {
-      if (domchg.isRow) {
-        if (domchg.boundtype == HighsBoundType::kLower)
-          rowLowerPos_[domchg.column] = -1;
-        else
-          rowUpperPos_[domchg.column] = -1;
-      } else if (domchg.boundtype == HighsBoundType::kLower)
-        colLowerPos_[domchg.column] = -1;
-      else
-        colUpperPos_[domchg.column] = -1;
-    }
-  }
+  if (!domchgstack_.empty())
+    for (const HighsDomainChange& domchg : domchgstack_) posSlot(domchg) = -1;
 
   prevboundval_.clear();
   domchgstack_.clear();
@@ -2405,19 +2394,8 @@ void HighsDomain::setDomainChangeStack(
   infeasible_ = false;
   mipsolver->mipdata_->debugSolution.resetDomain(*this);
 
-  if (!domchgstack_.empty()) {
-    for (const HighsDomainChange& domchg : domchgstack_) {
-      if (domchg.isRow) {
-        if (domchg.boundtype == HighsBoundType::kLower)
-          rowLowerPos_[domchg.column] = -1;
-        else
-          rowUpperPos_[domchg.column] = -1;
-      } else if (domchg.boundtype == HighsBoundType::kLower)
-        colLowerPos_[domchg.column] = -1;
-      else
-        colUpperPos_[domchg.column] = -1;
-    }
-  }
+  if (!domchgstack_.empty())
+    for (const HighsDomainChange& domchg : domchgstack_) posSlot(domchg) = -1;
 
   prevboundval_.clear();
   domchgstack_.clear();
@@ -2514,20 +2492,10 @@ void HighsDomain::backtrackToGlobal() {
     mipsolver->mipdata_->debugSolution.boundChangeRemoved(*this,
                                                           domchgstack_[k]);
 
-    if (domchgstack_[k].isRow) {
-      if (domchgstack_[k].boundtype == HighsBoundType::kLower) {
-        assert(rowLowerPos_[domchgstack_[k].column] == k);
-        rowLowerPos_[domchgstack_[k].column] = prevpos;
-      } else {
-        assert(rowUpperPos_[domchgstack_[k].column] == k);
-        rowUpperPos_[domchgstack_[k].column] = prevpos;
-      }
-    } else if (domchgstack_[k].boundtype == HighsBoundType::kLower) {
-      assert(colLowerPos_[domchgstack_[k].column] == k);
-      colLowerPos_[domchgstack_[k].column] = prevpos;
-    } else {
-      assert(colUpperPos_[domchgstack_[k].column] == k);
-      colUpperPos_[domchgstack_[k].column] = prevpos;
+    {
+      HighsInt& slot = posSlot(domchgstack_[k]);
+      assert(slot == k);
+      slot = prevpos;
     }
 
     if (prevbound != domchgstack_[k].boundval) {
@@ -2581,20 +2549,10 @@ HighsDomainChange HighsDomain::backtrack() {
     mipsolver->mipdata_->debugSolution.boundChangeRemoved(*this,
                                                           domchgstack_[k]);
 
-    if (domchgstack_[k].isRow) {
-      if (domchgstack_[k].boundtype == HighsBoundType::kLower) {
-        assert(rowLowerPos_[domchgstack_[k].column] == k);
-        rowLowerPos_[domchgstack_[k].column] = prevpos;
-      } else {
-        assert(rowUpperPos_[domchgstack_[k].column] == k);
-        rowUpperPos_[domchgstack_[k].column] = prevpos;
-      }
-    } else if (domchgstack_[k].boundtype == HighsBoundType::kLower) {
-      assert(colLowerPos_[domchgstack_[k].column] == k);
-      colLowerPos_[domchgstack_[k].column] = prevpos;
-    } else {
-      assert(colUpperPos_[domchgstack_[k].column] == k);
-      colUpperPos_[domchgstack_[k].column] = prevpos;
+    {
+      HighsInt& slot = posSlot(domchgstack_[k]);
+      assert(slot == k);
+      slot = prevpos;
     }
 
     // change back to global bound
