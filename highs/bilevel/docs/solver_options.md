@@ -40,7 +40,9 @@ audit snapshot** and have not been re-derived since; the knob culls of
 so per-row totals drift by about that much.  The per-row Gate / Exercised /
 Verdict columns, not these totals, are the maintained content.
 Tombstone rows for deleted knobs are NOT kept here: this file documents what
-exists.  The record of what was removed and why lives in git history -- search
+exists.  (The frozen 2026-09-10 audit snapshot, `env_knob_audit.md`, was
+deleted 2026-09-20 once its findings were folded in here; it lives in git
+history under `highs/bilevel/docs/env_knob_audit.md`.)  The record of what was removed and why lives in git history -- search
 the log for the knob name, and the commit that deleted it carries the reason
 and any measurement behind it.  (The `Removed options` section below is the
 one deliberate exception: entries whose measured negative verdict must stay

@@ -104,7 +104,11 @@ void HighsMipSolver::runTask(F&& f, highs::parallel::TaskGroup& tg,
 // Raw tuning dump: -V only (HBS_VERBOSE). The default view gets the wrapper's
 // structured banner instead.
 void HighsMipSolver::reportRunBanner() {
-  if (submip || !highs::bilevel::util::hbs_env_on("HBS_VERBOSE", false))
+  // Honor output_flag: this dump goes to raw std::cout (it predates the
+  // logging plumbing), so a silenced solve must skip it here -- the one
+  // gate log_options would otherwise have applied (Appendix A residue).
+  if (submip || !options_mip_->output_flag ||
+      !highs::bilevel::util::hbs_env_on("HBS_VERBOSE", false))
     return;
   const int nthreads = highs::parallel::num_threads();
   const bool has_pairs = !model_->bilevel_.pairs.empty() ||

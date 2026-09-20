@@ -526,8 +526,10 @@ namespace highs::bilevel
         const bool greedy_lane = r_.greedy_enabled_ && !r_.greedy_first_
           && (!fj_par || r_.padm_opts_.threads >= 3);
         HeurBus bus;
-        const Real fj_cap = fj_time_cap(data_out);
-        std::vector<HeurCandidate> cands;
+        // Budget the FJ lanes only when the engine is enabled -- the cap
+        // computation is harmless but used nowhere without it (Appendix A
+        // residue: it used to run unconditionally).
+        const Real fj_cap = r_.fj_enabled_ ? fj_time_cap(data_out) : Real(0);        std::vector<HeurCandidate> cands;
 
         // The root DUAL bound published with this call is valid whenever
         // it fires -- at kFirstRootLp it is the plain root LP bound (cuts

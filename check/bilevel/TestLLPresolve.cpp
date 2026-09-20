@@ -56,23 +56,15 @@
 #include <bilevel/data/ll_row_view.hpp>
 #include <bilevel/data/model_builder.hpp>
 
+#include "TestUtil.hpp"
+
 namespace
 {
-  int failures = 0;
-
-  void check(bool ok, const std::string& what)
-  {
-    if (!ok)
-      {
-        std::fprintf(stderr, "FAIL: %s\n", what.c_str());
-        ++failures;
-      }
-    else
-      {
-        std::printf("ok:   %s\n", what.c_str());
-      }
-  }
-
+  using hbs_test::check;
+  using hbs_test::failures;
+  // Deliberately NOT hbs_test::near -- exact-arithmetic expectations here
+  // (1e-12, no tolerance parameter): these are unit checks on presolve
+  // decisions, not solver outputs.
   bool near(double a, double b) { return std::fabs(a - b) <= 1e-12; }
 
   using InstanceLoader = highs::bilevel::util::InstanceLoader;

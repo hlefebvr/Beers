@@ -247,6 +247,16 @@ if(BUILD_BILEVEL)
             "$<TARGET_FILE:highs-bilevel-bin>"
             "${CMAKE_CURRENT_SOURCE_DIR}/reference_optima.txt"
   )
+  # Second arm on a row-pair-heavy mixed-integer instance, so the row-pair
+  # cut lanes get their own vacuity-guarded run (miblp above is the
+  # column-pair-dominated shape).
+  add_test(
+    NAME hbs_unit_cut_validity_rowpair
+    COMMAND hbs-test-cut-validity
+            "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10"
+            "$<TARGET_FILE:highs-bilevel-bin>"
+            "${CMAKE_CURRENT_SOURCE_DIR}/reference_optima.txt"
+  )
 
   add_executable(hbs-test-sd-bruteforce TestSdBruteForce.cpp)
   target_link_libraries(hbs-test-sd-bruteforce PRIVATE ${PROJECT_NAMESPACE}::highs)
