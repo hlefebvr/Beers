@@ -1,4 +1,12 @@
-# Environment-knob audit (2026-09-10)
+# Environment-knob audit (2026-09-10) — HISTORICAL SNAPSHOT
+
+> **Superseded.** This file is the frozen 2026-09-10 audit that drove the
+> `solver_options.md` rewrite (per-row Gate / Exercised / Verdict columns) and
+> the 2026-09-11..14 knob culls (`c95adca97`, `90f0ffe0a`), which postdate it:
+> knobs it lists may since have been deleted or renamed, and knobs added later
+> do not appear here. **`solver_options.md` is the maintained knob reference**
+> and is updated in the same commit as any knob change. This snapshot is kept
+> for its method and its findings-for-the-owner record; do not update it.
 
 Classification of `HBS_*` / `HIGHS_*` environment knobs read by the fork.
 

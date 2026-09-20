@@ -7,16 +7,18 @@
 > (concurrency, greedy determinism). Start there before re-deriving anything.
 
 
-- [~] **Block structure of the KKT LP (primal P / dual D).** Investigated
-  2026-07-24, see `block_structure_probing.md`. Node-LP decomposition REJECTED
-  (warm dual simplex already reclaims it; coupling anti-correlates with tree
-  hardness). Probe **dual-side LP skip** shipped as opt-in `HBS_PROBE_SKIP_DUAL_
-  LP=1` (frozen-gated, sound): ~14–16% on xuLarge, parity on 18 instances, inert
-  elsewhere. Gotcha found + fixed: coupling can be a MODEL row (neos-1109824),
-  so the gate scans all rows. Diagnostics: `HBS_COUPLING_STATS`,
-  `HBS_PROBE_SIDE_STATS`. Open: clean-machine magnitude confirm; broaden A/B;
-  decide auto-enable for detected two-block instances; the D-only feasibility
-  check (vs plain skip) to also catch the rare frozen-case D-infeasibility refute.
+- [x] **Block structure of the KKT LP (primal P / dual D) — CLOSED, mechanism
+  dead under the SD block.** Investigated 2026-07-24, see
+  `block_structure_probing.md`. Node-LP decomposition REJECTED (warm dual
+  simplex already reclaims it; coupling anti-correlates with tree hardness).
+  The probe **dual-side LP skip** (`HBS_PROBE_SKIP_DUAL_LP`, frozen-gated,
+  sound, ~14–16% on xuLarge) was re-audited on branch `probe-dual-skip`
+  (2026-08-18) once the root-aggregated SD block became the default: the
+  block's McCormick rows are structural coupling rows and trip the gate on
+  100% of dual forces, so the skip never fires and there is **no sound win**;
+  the knob and its diagnostics (`HBS_PROBE_SIDE_STATS`) were deleted with it.
+  Gotcha worth keeping: coupling can be a MODEL row (neos-1109824), so any
+  such gate must scan all rows, not just appended ones.
 
 ## Row-active complementarity branching (Tier 2+3)
 
@@ -42,8 +44,9 @@
   (the whole bmilplib family, plus others) from `Optimal` into spurious
   `Infeasible`. Root cause: `implColLower` is an implied/soft bound, **not** a
   committed global lower bound on `λ`, so hard-fixing the complementary side from
-  it is invalid. Both branches are now gated behind `HBS_ENABLE_PHASE2` (default
-  off); the code is kept for future work. A sound variant must gate on a
+  it is invalid. Both branches were gated behind `HBS_ENABLE_PHASE2` (default
+  off); **that code has since been removed** — the fresh-interval fixpoint
+  rewrite below soundly supersedes it. A sound variant must gate on a
   *committed hard* bound (`col_lower_[λ_i] > ε`) or on derived finite `λ` bounds
   (E3) — the former is safe but essentially never fires without finite `λ` bounds.
   > Note: the earlier "empirically inert / byte-identical" claim was wrong; it
@@ -73,8 +76,10 @@
   Implemented as the symmetric `lb(λ) > 0 → fix s` rule in
   `complementarityBoundTighten`, but **disabled by default** for the same
   unsoundness reason as the "force row active" item above (it uses HiGHS's
-  `implColLower`, a soft bound, as the `λ`-positivity certificate). Gated behind
-  `HBS_ENABLE_PHASE2`. A correct version needs a committed hard `λ` lower bound.
+  `implColLower`, a soft bound, as the `λ`-positivity certificate). Was gated
+  behind `HBS_ENABLE_PHASE2`; **removed with it** — the fresh-interval fixpoint
+  rewrite below is the correct version (committed hard bounds, on-demand
+  certificates).
 
 - [~] **Bilevel-safety of generic HiGHS presolve (pre-existing bug).**
   Root cause: complementarity is enforced by branch-and-bound, not encoded in the
