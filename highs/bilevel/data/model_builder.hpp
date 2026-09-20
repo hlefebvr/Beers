@@ -527,7 +527,7 @@ namespace highs::bilevel
 	     ++var_count)
 	  {
 	    Index primal_var_idx = data.ll_var_with_lb_idxs[var_count];
-	    Index dual_var_idx = first_dual_var_idx + data.ll_num_primal_constraints + var_count;
+	    Index dual_var_idx = first_dual_var_idx + data.lb_dual_pos(var_count);
 	    row_to_coeffs_map[primal_var_idx].push_back(-1);
 	    row_to_vars_map[primal_var_idx].push_back(dual_var_idx);
 	  }
@@ -536,8 +536,7 @@ namespace highs::bilevel
 	     ++var_count)
 	  {
 	    Index primal_var_idx = data.ll_var_with_ub_idxs[var_count];
-	    Index dual_var_idx = first_dual_var_idx + data.ll_num_primal_constraints +
-	      data.ll_num_var_with_lb + var_count;
+	    Index dual_var_idx = first_dual_var_idx + data.ub_dual_pos(var_count);
 	    row_to_coeffs_map[primal_var_idx].push_back(1);
 	    row_to_vars_map[primal_var_idx].push_back(dual_var_idx);
 	  }
@@ -605,8 +604,8 @@ namespace highs::bilevel
 	     ++ll_var_with_lb_count)
 	  {
 	    Index primal_var_idx = data.ll_var_with_lb_idxs[ll_var_with_lb_count];
-	    Index dual_var_idx = first_dual_var_idx + data.ll_num_primal_constraints +
-	      ll_var_with_lb_count;
+	    Index dual_var_idx =
+	      first_dual_var_idx + data.lb_dual_pos(ll_var_with_lb_count);
 	    row_to_vars_map[primal_var_idx].push_back(dual_var_idx);
 	    row_to_coeffs_map[primal_var_idx].push_back(1);
 	  }
@@ -615,8 +614,8 @@ namespace highs::bilevel
 	     ++ll_var_with_ub_count)
 	  {
 	    Index primal_var_idx = data.ll_var_with_ub_idxs[ll_var_with_ub_count];
-	    Index dual_var_idx = first_dual_var_idx + data.ll_num_primal_constraints +
-	      data.ll_num_var_with_lb + ll_var_with_ub_count;
+	    Index dual_var_idx =
+	      first_dual_var_idx + data.ub_dual_pos(ll_var_with_ub_count);
 	    row_to_vars_map[primal_var_idx].push_back(dual_var_idx);
 	    row_to_coeffs_map[primal_var_idx].push_back(-1);
 	  }

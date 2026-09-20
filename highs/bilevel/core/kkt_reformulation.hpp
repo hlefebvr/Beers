@@ -1652,11 +1652,10 @@ namespace highs::bilevel
             push(data_.num_primal_vars + ll_row, -data_.b.value(p));
           }
         for (Index p = 0; p < data_.ll_num_var_with_lb; ++p)
-          push(data_.num_primal_vars + data_.ll_num_primal_constraints + p,
+          push(data_.num_primal_vars + data_.lb_dual_pos(p),
                ::highs::bilevel::util::hgs_lb(model_, data_.ll_var_with_lb_idxs[p]));
         for (Index p = 0; p < data_.ll_num_var_with_ub; ++p)
-          push(data_.num_primal_vars + data_.ll_num_primal_constraints
-                 + data_.ll_num_var_with_lb + p,
+          push(data_.num_primal_vars + data_.ub_dual_pos(p),
                -::highs::bilevel::util::hgs_ub(model_, data_.ll_var_with_ub_idxs[p]));
       }
 
@@ -2440,8 +2439,7 @@ namespace highs::bilevel
 
         // Row layout of the scaled model mirrors the dual column layout
         // after first_dual_var_idx_: ineq/eq LL rows, then lb, then ub.
-        const Index n_duals = data_.ll_num_primal_constraints +
-          data_.ll_num_var_with_lb + data_.ll_num_var_with_ub;
+        const Index n_duals = data_.num_ll_duals();
         std::vector<Real> target_rhs(n_duals, Real(0.0));
         const Index t_idx = data_.num_primal_vars;
         Highs cc;

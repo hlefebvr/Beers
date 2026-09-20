@@ -183,8 +183,7 @@ namespace highs::bilevel
       {
         if (!::highs::bilevel::util::hbs_env_on("HBS_PADM_DUAL_BOUNDS", true))
           return;
-        const Index n_duals = r_.data_.ll_num_primal_constraints
-          + r_.data_.ll_num_var_with_lb + r_.data_.ll_num_var_with_ub;
+        const Index n_duals = r_.data_.num_ll_duals();
         RealVector lb(n_duals), ub(n_duals);
         for (Index k = 0; k < n_duals; ++k)
           {
@@ -1751,8 +1750,7 @@ namespace highs::bilevel
             == ::highs::bilevel::util::hgs_num_vars(r_.model_))
           seed = data_out->mip_solution;
 
-        const Index n_duals = r_.data_.ll_num_primal_constraints
-          + r_.data_.ll_num_var_with_lb + r_.data_.ll_num_var_with_ub;
+        const Index n_duals = r_.data_.num_ll_duals();
         auto publish = [this, bus, n_duals](Real obj, const RealVector& f)
         {
           RealVector xy(f.begin(), f.begin() + r_.data_.num_primal_vars);
@@ -1882,8 +1880,7 @@ namespace highs::bilevel
         Real pw_cap = Real(10);
         if (const char* s = std::getenv("HBS_PADM_PW_CAP"))
           pw_cap = std::max(Real(1), Real(std::atof(s)));
-        const Index n_duals = r_.data_.ll_num_primal_constraints
-          + r_.data_.ll_num_var_with_lb + r_.data_.ll_num_var_with_ub;
+        const Index n_duals = r_.data_.num_ll_duals();
         bool pw_set = false;
         auto apply_fj_weights = [&]() {
           if (!pw_enabled) return;
@@ -2121,8 +2118,7 @@ namespace highs::bilevel
         if (Dimension(data_out->mip_solution.size()) != ::highs::bilevel::util::hgs_num_vars(r_.model_))
           return cand;  // no root point available
 
-        const Index n_duals = r_.data_.ll_num_primal_constraints
-          + r_.data_.ll_num_var_with_lb + r_.data_.ll_num_var_with_ub;
+        const Index n_duals = r_.data_.num_ll_duals();
         RealVector root_duals(n_duals);
         for (Index k = 0; k < n_duals; ++k)
           root_duals[k] = data_out->mip_solution[r_.first_dual_var_idx_ + k];
@@ -2685,8 +2681,7 @@ namespace highs::bilevel
           r_.padm_node_seen_, r_.padm_node_backoff_, r_.padm_node_nonimp_,
           [] { return true; },  // no dedup: PADM re-seeds from every point
           [&](Real pool, Real& injected_obj) -> int {
-            const Index n_duals = r_.data_.ll_num_primal_constraints
-              + r_.data_.ll_num_var_with_lb + r_.data_.ll_num_var_with_ub;
+            const Index n_duals = r_.data_.num_ll_duals();
             // node_duals is consumed only by the non-default dual seed side
             // (its other consumer, the node-pattern localization, was
             // removed), so build it lazily instead of on every cadence fire
@@ -2811,8 +2806,7 @@ namespace highs::bilevel
         // apply_padm_dual_bounds is doing anything on this instance.
         if (::highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG", false))
           {
-            const Index n_duals = r_.data_.ll_num_primal_constraints
-              + r_.data_.ll_num_var_with_lb + r_.data_.ll_num_var_with_ub;
+            const Index n_duals = r_.data_.num_ll_duals();
             // split the misses by cause: a column LL presolve PINNED to 0 vs
             // any other dual-block tightening (C3 FBBT ubs, the closed form,
             // the SD-exact/capacity M_v, Slater).  Both are adopted by
@@ -2878,8 +2872,7 @@ namespace highs::bilevel
         RealVector sol(::highs::bilevel::util::hgs_num_vars(r_.model_), Real(0));
         for (Index v = 0; v < r_.data_.num_primal_vars; ++v)
           sol[v] = xy[v];
-        const Index n_duals = r_.data_.ll_num_primal_constraints
-          + r_.data_.ll_num_var_with_lb + r_.data_.ll_num_var_with_ub;
+        const Index n_duals = r_.data_.num_ll_duals();
         for (Index k = 0; k < n_duals; ++k)
           sol[r_.first_dual_var_idx_ + k] = duals[k];
 

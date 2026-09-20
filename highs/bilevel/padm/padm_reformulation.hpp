@@ -591,14 +591,13 @@ namespace highs::bilevel
 	      }
 	    for (Index pos = 0; pos < data_.ll_num_var_with_lb; ++pos)
 	      {
-		const Index dual_idx = data_.ll_num_primal_constraints + pos;
+		const Index dual_idx = data_.lb_dual_pos(pos);
 		coeffs[data_.ll_var_with_lb_idxs[pos]] +=
 		  penalty_param * pw_[dual_idx] * lambda[dual_idx];
 	      }
 	    for (Index pos = 0; pos < data_.ll_num_var_with_ub; ++pos)
 	      {
-		const Index dual_idx = data_.ll_num_primal_constraints
-		  + data_.ll_num_var_with_lb + pos;
+		const Index dual_idx = data_.ub_dual_pos(pos);
 		coeffs[data_.ll_var_with_ub_idxs[pos]] -=
 		  penalty_param * pw_[dual_idx] * lambda[dual_idx];
 	      }
@@ -698,15 +697,14 @@ namespace highs::bilevel
 	      {
 		const Index primal_var_idx = data_.ll_var_with_lb_idxs[pos];
 		const Real coeff = ::highs::bilevel::util::hgs_lb(model_1st_, primal_var_idx);
-		const Index dual_var_idx = data_.ll_num_primal_constraints + pos;
+		const Index dual_var_idx = data_.lb_dual_pos(pos);
 		base_coeffs_2nd_[dual_var_idx] -= coeff;
 	      }
 	    for (Index pos = 0; pos < data_.ll_num_var_with_ub; ++pos)
 	      {
 		const Index primal_var_idx = data_.ll_var_with_ub_idxs[pos];
 		const Real coeff = ::highs::bilevel::util::hgs_ub(model_1st_, primal_var_idx);
-		const Index dual_var_idx = data_.ll_num_primal_constraints +
-		  data_.ll_num_var_with_lb + pos;
+		const Index dual_var_idx = data_.ub_dual_pos(pos);
 		base_coeffs_2nd_[dual_var_idx] += coeff;
 	      }
 	  }
@@ -738,14 +736,13 @@ namespace highs::bilevel
 		: pw_[pos] * std::max(Real(0), pw_b_[pos] - pw_act_[pos]);
 	    for (Index pos = 0; pos < data_.ll_num_var_with_lb; ++pos)
 	      {
-		const Index dual_idx = data_.ll_num_primal_constraints + pos;
+		const Index dual_idx = data_.lb_dual_pos(pos);
 		coeffs[dual_idx] = pw_[dual_idx] * std::max(Real(0),
 		  x[data_.ll_var_with_lb_idxs[pos]] - pw_lb_[pos]);
 	      }
 	    for (Index pos = 0; pos < data_.ll_num_var_with_ub; ++pos)
 	      {
-		const Index dual_idx = data_.ll_num_primal_constraints
-		  + data_.ll_num_var_with_lb + pos;
+		const Index dual_idx = data_.ub_dual_pos(pos);
 		coeffs[dual_idx] = pw_[dual_idx] * std::max(Real(0),
 		  pw_ub_[pos] - x[data_.ll_var_with_ub_idxs[pos]]);
 	      }
@@ -782,8 +779,7 @@ namespace highs::bilevel
 	      {
 		// index shift to arrive at the dual variables mu for the
 		// primal variables
-		const Index idx_shift = data_.ll_num_primal_constraints +
-		  data_.ll_num_var_with_lb + data_.ll_num_var_with_ub;
+		const Index idx_shift = data_.num_ll_duals();
 		const Index n2 = ::highs::bilevel::util::hgs_num_vars(model_2nd_);
 		for (Count pos = 0; pos < data_.Gl.num_nonzeros(); ++pos)
 		  {
@@ -905,12 +901,11 @@ namespace highs::bilevel
 	      strong_duality_error_ += lambda[pos] * (pw_b_[pos] - pw_act_[pos]);
 	    for (Index pos = 0; pos < data_.ll_num_var_with_lb; ++pos)
 	      strong_duality_error_ +=
-		lambda[data_.ll_num_primal_constraints + pos]
+		lambda[data_.lb_dual_pos(pos)]
 		* (xy[data_.ll_var_with_lb_idxs[pos]] - pw_lb_[pos]);
 	    for (Index pos = 0; pos < data_.ll_num_var_with_ub; ++pos)
 	      strong_duality_error_ +=
-		lambda[data_.ll_num_primal_constraints
-		       + data_.ll_num_var_with_lb + pos]
+		lambda[data_.ub_dual_pos(pos)]
 		* (pw_ub_[pos] - xy[data_.ll_var_with_ub_idxs[pos]]);
 	    return strong_duality_error_;
 	  }

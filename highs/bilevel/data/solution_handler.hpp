@@ -199,8 +199,8 @@ namespace highs::bilevel
       	     ++ll_var_with_lb_count)
       	  {
       	    const Index primal_var_idx = data.ll_var_with_lb_idxs[ll_var_with_lb_count];
-      	    const Index dual_var_idx = first_dual_var_idx + data.ll_num_primal_constraints +
-      	      ll_var_with_lb_count;
+      	    const Index dual_var_idx =
+      	      first_dual_var_idx + data.lb_dual_pos(ll_var_with_lb_count);
       	    const Real coeff = data.primal_vars.lb(primal_var_idx);
       	    const Real var_value = solution[dual_var_idx];
       	    strong_duality_error -= coeff * var_value;
@@ -210,8 +210,8 @@ namespace highs::bilevel
       	     ++ll_var_with_ub_count)
       	  {
       	    const Index primal_var_idx = data.ll_var_with_ub_idxs[ll_var_with_ub_count];
-      	    const Index dual_var_idx = first_dual_var_idx + data.ll_num_primal_constraints +
-      	      data.ll_num_var_with_lb + ll_var_with_ub_count;
+      	    const Index dual_var_idx =
+      	      first_dual_var_idx + data.ub_dual_pos(ll_var_with_ub_count);
       	    const Real coeff = data.primal_vars.ub(primal_var_idx);
       	    const Real var_value = solution[dual_var_idx];
       	    strong_duality_error += coeff * var_value;

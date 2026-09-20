@@ -327,7 +327,7 @@ namespace highs::bilevel
         Count pos = 0;
         for (Index var_idx : data.ll_var_with_lb_idxs)
           {
-            const Index dual_col = first_dual_var_idx + n_ll_rows + pos;
+            const Index dual_col = first_dual_var_idx + (Index)data.lb_dual_pos(pos);
             // NB C1.d does NOT commit here either -- see apply_dominated(),
             // which runs after every lambda-pinning mechanism.
             if (released_lb_[var_idx] || fixed_side_[var_idx] == 'u')
@@ -344,8 +344,7 @@ namespace highs::bilevel
         pos = 0;
         for (Index var_idx : data.ll_var_with_ub_idxs)
           {
-            const Index dual_col = first_dual_var_idx + n_ll_rows +
-              data.ll_num_var_with_lb + pos;
+            const Index dual_col = first_dual_var_idx + (Index)data.ub_dual_pos(pos);
             // NB C1.d does NOT commit here -- see apply_dominated(), which
             // runs after every lambda-pinning mechanism.
             if (released_ub_[var_idx] || fixed_side_[var_idx] == 'l')
@@ -517,7 +516,7 @@ namespace highs::bilevel
         Count pos = 0;
         for (Index var_idx : data.ll_var_with_lb_idxs)
           {
-            const Index dual_col = first_dual_var_idx + n_ll_rows + pos;
+            const Index dual_col = first_dual_var_idx + (Index)data.lb_dual_pos(pos);
             ++pos;
             const Index wrow = dom_lb_row_[var_idx];
             if (wrow < 0) continue;
@@ -566,8 +565,7 @@ namespace highs::bilevel
         pos = 0;
         for (Index var_idx : data.ll_var_with_ub_idxs)
           {
-            const Index dual_col = first_dual_var_idx + n_ll_rows +
-              data.ll_num_var_with_lb + pos;
+            const Index dual_col = first_dual_var_idx + (Index)data.ub_dual_pos(pos);
             ++pos;
             const Index wrow = dom_ub_row_[var_idx];
             if (wrow < 0) continue;
@@ -639,8 +637,7 @@ namespace highs::bilevel
         if (stat_rows_.empty()) build_ll_structure(data);
 
         const Index n_ll_rows = data.ll_num_primal_constraints;
-        const Index n_dual = n_ll_rows + data.ll_num_var_with_lb +
-                             data.ll_num_var_with_ub;
+        const Index n_dual = (Index)data.num_ll_duals();
         std::vector<Real> lo(n_dual), hi(n_dual);
         for (Index k = 0; k < n_dual; ++k)
           {
@@ -1348,13 +1345,12 @@ namespace highs::bilevel
               }
             if (mu_lb_pos_[j] >= 0)
               {
-                row.idx.push_back(n_ll_rows + mu_lb_pos_[j]);
+                row.idx.push_back((Index)data.lb_dual_pos(mu_lb_pos_[j]));
                 row.val.push_back(1.0);
               }
             if (mu_ub_pos_[j] >= 0)
               {
-                row.idx.push_back(n_ll_rows + (Index)data.ll_num_var_with_lb +
-                                  mu_ub_pos_[j]);
+                row.idx.push_back((Index)data.ub_dual_pos(mu_ub_pos_[j]));
                 row.val.push_back(-1.0);
               }
             if (!row.idx.empty())
@@ -1738,8 +1734,7 @@ namespace highs::bilevel
         const Real inf = std::numeric_limits<Real>::infinity();
         const Index n_ll_rows = data.ll_num_primal_constraints;
         const Index ul_rows = data.ul_num_primal_constraints;
-        const Index n_dual = n_ll_rows + data.ll_num_var_with_lb +
-                             data.ll_num_var_with_ub;
+        const Index n_dual = (Index)data.num_ll_duals();
 
         // seed boxes reflecting what the final model will commit
         auto seed_boxes = [&](const std::vector<char>& lam_free,
@@ -1765,14 +1760,14 @@ namespace highs::bilevel
           for (Index v : data.ll_var_with_lb_idxs)
             {
               if (released_lb_[v] || fixed_side_[v] == 'u')
-                hi[n_ll_rows + pos] = 0.0;
+                hi[data.lb_dual_pos(pos)] = 0.0;
               ++pos;
             }
           pos = 0;
           for (Index v : data.ll_var_with_ub_idxs)
             {
               if (released_ub_[v] || fixed_side_[v] == 'l')
-                hi[n_ll_rows + (Index)data.ll_num_var_with_lb + pos] = 0.0;
+                hi[data.ub_dual_pos(pos)] = 0.0;
               ++pos;
             }
         };

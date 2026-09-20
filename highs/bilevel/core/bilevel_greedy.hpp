@@ -677,9 +677,8 @@ namespace highs::bilevel
           // (the shift would divide by it, and such a row cannot carry the
           // multiplier anyway).
           {
-            const Index lb_end =
-              data_.ll_num_primal_constraints + data_.ll_num_var_with_lb;
-            const Index ub_end = lb_end + data_.ll_num_var_with_ub;
+            const Index lb_end = data_.lb_dual_pos(data_.ll_num_var_with_lb);
+            const Index ub_end = data_.num_ll_duals();
             std::vector<Shift> resolved;
             resolved.reserve(dom_shift_.size());
             for (const DomShift& e : dom_shift_)
@@ -1133,8 +1132,7 @@ namespace highs::bilevel
         package_duals(const Highs& m, std::vector<Real>& out) const
         {
           const HighsSolution& sol = m.getSolution();
-          const Index n_duals = data_.ll_num_primal_constraints
-            + data_.ll_num_var_with_lb + data_.ll_num_var_with_ub;
+          const Index n_duals = data_.num_ll_duals();
           out.assign(n_duals, Real(0));
 
           // Model stationarity is  D^T lambda - lambda_lb + lambda_ub = d_l
