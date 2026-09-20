@@ -326,7 +326,8 @@ namespace highs::bilevel
         // NB with the free-dual guard above in place this set is much smaller,
         // and on the current curated set the absorption gate never refuses.
         closed_form_bound_ = res.bound;
-        if (res.derived > 0 || applied > 0 || res.declined_free_dual > 0)
+        if ((res.derived > 0 || applied > 0 || res.declined_free_dual > 0) &&
+            ::highs::bilevel::util::hbs_verbose())
           std::cout << "[lambda-derived] coupled rows " << res.coupled_rows
                     << ", singleton " << res.singleton_rows
                     << ", derived " << res.derived
@@ -495,10 +496,14 @@ namespace highs::bilevel
         publish_capbound_links(consensus());
         binarize_linking_vars();
         sd_exact_mode_ = true;
-        std::cout << "[sd-exact] structural certificate fired: "
+        // Default-view line, not a diagnostic: this changes the model that
+        // gets solved (binary leader, no complementarity, exact SD row), so
+        // it replaces the banner row that used to advertise the possibility
+        // on every instance.
+        std::cout << "Detected implied-binary leader: using the exact "
+                     "strong-duality formulation ("
                   << data_.num_linking_variables
-                  << " linking vars implied binary (binarized), "
-                     "complementarity dropped\n";
+                  << " linking vars binarized, complementarity dropped)\n";
       }
 
       // Publish the per-link data the LAZY capacity-bound separator needs
@@ -534,9 +539,10 @@ namespace highs::bilevel
         if (!zs.ok || !(zs.ratio > Real(0))) return;
         if (data_.cu.num_nonzeros() != 0)
           {
-            std::cout << "[sd-capbound-lazy] declined: leader objective has "
-                         "own (cu) terms, so the MIP objective is not a pure "
-                         "multiple of phi\n";
+            if (::highs::bilevel::util::hbs_verbose())
+              std::cout << "[sd-capbound-lazy] declined: leader objective has "
+                           "own (cu) terms, so the MIP objective is not a pure "
+                           "multiple of phi\n";
             return;
           }
 
@@ -585,8 +591,9 @@ namespace highs::bilevel
         capbound.published_num_col =
           HighsInt(::highs::bilevel::util::hgs_num_vars(model_));
         model_.setSdCapBound(capbound);
-        std::cout << "[sd-capbound-lazy] published " << links.size()
-                  << " links (Lambda=" << capbound.lambda << ")\n";
+        if (::highs::bilevel::util::hbs_verbose())
+          std::cout << "[sd-capbound-lazy] published " << links.size()
+                    << " links (Lambda=" << capbound.lambda << ")\n";
       }
 
       // Whether HBS_SD_EXACT fired for this instance.
@@ -1416,7 +1423,7 @@ namespace highs::bilevel
             gate_completion && coupling_gated && greedy_enabled_;
           if (completion_gated)
             {
-              if (opts.mode != 0)
+              if (opts.mode != 0 && ::highs::bilevel::util::hbs_verbose())
                 std::cout << "[greedy-root] disabled: " << coupling_frac_
                           << " of all rows are upper-level rows containing "
                              "lower-level variables (> " << coupling_max
@@ -1460,7 +1467,8 @@ namespace highs::bilevel
         // root FJ is independently gated on threads >= 2, so at -j 1 this
         // flag only controls the node-level FJ burst (HBS_FJ=1 will NOT
         // bring root FJ back at -j 1).
-        if (opts.mode != 0 && !fj_enabled_ && rounding_enabled_)
+        if (opts.mode != 0 && !fj_enabled_ && rounding_enabled_ &&
+            ::highs::bilevel::util::hbs_verbose())
           {
             // NB: padm_opts_ is only assigned below -- read the incoming opts
             if (opts.threads >= 2)
@@ -1471,7 +1479,8 @@ namespace highs::bilevel
                            "enables them; root FJ is separately disabled at "
                            "-j 1 regardless)\n";
           }
-        if (opts.mode != 0 && !round_nodes_enabled_ && rounding_enabled_)
+        if (opts.mode != 0 && !round_nodes_enabled_ && rounding_enabled_ &&
+            ::highs::bilevel::util::hbs_verbose())
           std::cout << "[round-node] off by default (HBS_ROUND_NODES=1 "
                        "enables)\n";
 
@@ -1491,9 +1500,10 @@ namespace highs::bilevel
           return;
         if (relaxation_mode_ != RelaxationMode::LP_LP)
           {
-            if (opts.mode != 0)
+            const bool verbose = ::highs::bilevel::util::hbs_verbose();
+            if (opts.mode != 0 && verbose)
               std::cout << "[padm-root] disabled (requires lp-lp relaxation)\n";
-            if (greedy_enabled_)
+            if (greedy_enabled_ && verbose)
               std::cout << "[greedy-root] disabled (requires lp-lp "
                            "relaxation)\n";
             greedy_enabled_ = false;
@@ -1537,12 +1547,14 @@ namespace highs::bilevel
             greedy_.reset(new GreedyHeuristic(model_, data_, dom_shift));
             if (!greedy_->ok())
               {
-                std::cout << "[greedy-root] no lower level detected; "
-                             "disabled\n";
+                if (::highs::bilevel::util::hbs_verbose())
+                  std::cout << "[greedy-root] no lower level detected; "
+                               "disabled\n";
                 greedy_.reset();
                 greedy_enabled_ = false;
               }
-            else if (opts.mode != 0 && greedy_->fc_num_elastic() > 0)
+            else if (opts.mode != 0 && greedy_->fc_num_elastic() > 0 &&
+                     ::highs::bilevel::util::hbs_verbose())
               std::cout << "[greedy-root] completion tie-break armed ("
                         << greedy_->fc_num_elastic()
                         << " coupling upper-level rows)\n";
@@ -1739,9 +1751,10 @@ namespace highs::bilevel
 
         ::highs::bilevel::util::hgs_check(model_.setSdTemplate(t),
                                           "setSdTemplate(aggregate-root)");
-        std::cout << "[sd-root-agg] template installed: " << (long long)links
-                  << " links, compl forms "
-                  << (with_compl ? "on" : "off") << "\n";
+        if (::highs::bilevel::util::hbs_verbose())
+          std::cout << "[sd-root-agg] template installed: " << (long long)links
+                    << " links, compl forms "
+                    << (with_compl ? "on" : "off") << "\n";
       }
 
       // First pass of prepare_sd_corners: max(C_i x) as an INTERVAL bound
@@ -2241,6 +2254,10 @@ namespace highs::bilevel
       configure(Count threads, bool output,
                 const std::string& presolve = "choose")
       {
+        // The app already printed a header naming this HiGHS version; the
+        // library's own one-shot header would otherwise land at the first
+        // model mutation made with output on, which is the strategy-cut pass.
+        model_.suppressLogHeader();
         ::highs::bilevel::util::hgs_param(model_, util::SolverIntParam::NUM_THREADS, IntValue(threads), false);
         ::highs::bilevel::util::hgs_param(model_, util::SolverIntParam::OUTPUT_FLAG, IntValue(output ? 1 : 0), false);
         ::highs::bilevel::util::hgs_set_string_option(model_, "presolve", presolve);

@@ -94,6 +94,14 @@ void intersectBox(double live_lo, double live_hi, double stored_lo,
   }
 }
 
+// The -V gate for every [sd-root-agg] detail line below.  The DEFAULT view
+// keeps ONE line out of this whole mechanism -- what the extended formulation
+// cost and whether it yielded the aggregated row -- because that is the only
+// part with a wall-clock price and a model consequence; the per-link coverage,
+// the vacuity margin, the corner bookkeeping and the appended-row census are
+// all diagnostics for a reader who asked for them.
+bool sdVerbose() { return highs::bilevel::util::hbs_verbose(); }
+
 double envFrac(const char* name, double dflt) {
   // Shared parser: off-words mean 0.0 (the raw strtod fallback used to make
   // "HBS_X=off" return the default, which for default-ON gates meant ON),
@@ -266,11 +274,12 @@ bool deriveSdBlockAndCorners(const HighsLogOptions& log_options,
     const bool have1 = e_hi[p] < kHighsInf && u_lo[p] > -kHighsInf;
     const bool have2 = u_hi[p] < kHighsInf && e_lo[p] > -kHighsInf;
     if (!have1 && !have2) {
-      highsLogUser(
-          log_options, HighsLogType::kInfo,
-          "[sd-root-agg] skipped: link %d has no classic overestimator in "
-          "presolved space\n",
-          (int)p);
+      if (sdVerbose())
+        highsLogUser(
+            log_options, HighsLogType::kInfo,
+            "[sd-root-agg] skipped: link %d has no classic overestimator in "
+            "presolved space\n",
+            (int)p);
       return false;
     }
   }
@@ -544,10 +553,11 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     // Same domain-rebuild rule as below: presolve already sized the
     // propagation state for the row count without this row.
     mipdata.setupDomainPropagation();
-    highsLogUser(log_options, HighsLogType::kInfo,
-                 "[sd-root-agg] appended 1 PERMANENT row: the degenerate "
-                 "LINEAR lin_sd (%d nonzeros, all links vanished)\n",
-                 (int)bi.size());
+    if (sdVerbose())
+      highsLogUser(log_options, HighsLogType::kInfo,
+                   "[sd-root-agg] appended 1 PERMANENT row: the degenerate "
+                   "LINEAR lin_sd (%d nonzeros, all links vanished)\n",
+                   (int)bi.size());
     return 1;
   }
 
@@ -608,7 +618,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
       one_facet_per_link &&
       presolved_nnz >= (HighsInt)envFrac("HBS_SD_ONEFACET_MIN_NNZ", 10000.0) &&
       envFrac("HBS_SD_ONEFACET_SHORTCUT", 1.0) != 0.0;
-  if (one_facet_per_link)
+  if (one_facet_per_link && sdVerbose())
     highsLogUser(
         log_options, HighsLogType::kInfo,
         "[sd-root-agg] one facet per link (%d links, %d presolved nnz): "
@@ -665,17 +675,19 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
       // root bound and the tree are untouched.
       if (envFrac("HBS_SD_DUAL_SEED", 1.0) != 0.0)
         mipdata.sd_plain_rootlpsol = probe.getSolution().col_value;
-      highsLogUser(log_options, HighsLogType::kInfo,
+      if (sdVerbose())
+        highsLogUser(log_options, HighsLogType::kInfo,
                    "[sd-root-agg] gate at plain optimum: margin %.6g -> %s "
                    "(probe %.2fs/%lld iters)\n",
                    margin, gate_violated ? "EF" : "VACUOUS, no EF",
                    mipsolver.timer_.read() - t0,
                    (long long)probe.getInfo().simplex_iteration_count);
     } else {
-      highsLogUser(log_options, HighsLogType::kInfo,
-                   "[sd-root-agg] plain probe not optimal (%s); corners "
-                   "only\n",
-                   probe.modelStatusToString(probe.getModelStatus()).c_str());
+      if (sdVerbose())
+        highsLogUser(log_options, HighsLogType::kInfo,
+                     "[sd-root-agg] plain probe not optimal (%s); corners "
+                     "only\n",
+                     probe.modelStatusToString(probe.getModelStatus()).c_str());
     }
     if (gate_violated) {
       const double ta = mipsolver.timer_.read();
@@ -717,17 +729,25 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
             mipdata.presolvedModel.col_lower_,
             mipdata.presolvedModel.col_upper_, drop_shift_cap, agg_inds,
             agg_vals, agg_rhs);
+        // The ONE line this mechanism gets in the default view: it is the
+        // only part of the SD block that costs measurable wall clock (the
+        // monolithic cold EF solve) and the only one whose outcome changes
+        // the model that follows.
         highsLogUser(log_options, HighsLogType::kInfo,
-                     "[sd-root-agg] EF solved cold in %.2fs, %lld simplex "
-                     "iterations, EF LP %.6g; %s\n",
+                     "Extended formulation solved in %.2fs, %s\n",
                      mipsolver.timer_.read() - ta,
-                     (long long)ef.getInfo().simplex_iteration_count,
-                     ef.getInfo().objective_function_value,
                      have_agg_row ? "aggregated row derived"
                                   : "no aggregated row");
+        if (sdVerbose())
+          highsLogUser(log_options, HighsLogType::kInfo,
+                       "[sd-root-agg] EF cold solve: %lld simplex iterations, "
+                       "EF LP %.6g\n",
+                       (long long)ef.getInfo().simplex_iteration_count,
+                       ef.getInfo().objective_function_value);
       } else {
         highsLogUser(log_options, HighsLogType::kInfo,
-                     "[sd-root-agg] EF LP not optimal (%s); corners only\n",
+                     "Extended formulation not solved to optimality (%s), no "
+                     "aggregated row\n",
                      ef.modelStatusToString(ef.getModelStatus()).c_str());
       }
     }
@@ -804,7 +824,8 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     }
   }
 
-  highsLogUser(
+  if (sdVerbose())
+    highsLogUser(
       log_options, HighsLogType::kInfo,
       "[sd-root-agg] %d link(s), %d facet(s): appended %d PERMANENT row(s) "
       "(%s EF-LP row, %d corner(s))\n",

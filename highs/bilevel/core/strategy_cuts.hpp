@@ -24,6 +24,7 @@
 #include <utility>
 #include <vector>
 
+#include <bilevel/data/env_flag.hpp>
 #include <bilevel/data/mip_solver_exit_codes.hpp>
 #include <bilevel/data/sparse_vector.hpp>
 #include <bilevel/data/instance_data.hpp>
@@ -327,10 +328,11 @@ namespace highs::bilevel
         int n_tree = 0;
         for (int c = 0; c < S.num_comps; ++c)
           if (S.comp_is_tree[c]) ++n_tree;
-        std::cout << "[strat-cuts] consensus structure: " << n << " nodes, "
-                  << S.edges.size() << " edges, " << S.num_comps
-                  << " components (" << n_tree << " trees), gate budget "
-                  << S.budget << "\n";
+        if (::highs::bilevel::util::hbs_verbose())
+          std::cout << "[strat-cuts] consensus structure: " << n << " nodes, "
+                    << S.edges.size() << " edges, " << S.num_comps
+                    << " components (" << n_tree << " trees), gate budget "
+                    << S.budget << "\n";
 
         // Graph-general cyclic sub-region cuts: enumerate all cut<=budget
         // regions once; add each violated one across Kelley rounds (closure).
@@ -345,7 +347,8 @@ namespace highs::bilevel
             ::highs::bilevel::util::hgs_optimize(kel);
             if (::highs::bilevel::util::hgs_status(kel) != MIPSolverExitCode::OPTIMAL)
               {
-                std::cout << "[strat-cuts] kelley LP not optimal; stop\n";
+                if (::highs::bilevel::util::hbs_verbose())
+                  std::cout << "[strat-cuts] kelley LP not optimal; stop\n";
                 break;
               }
             bound = ::highs::bilevel::util::hgs_obj_val(kel);
@@ -409,15 +412,17 @@ namespace highs::bilevel
               std::chrono::steady_clock::now() - t0).count();
             if (elapsed > time_cap)
               {
-                std::cout << "[strat-cuts] time cap hit\n";
+                if (::highs::bilevel::util::hbs_verbose())
+                  std::cout << "[strat-cuts] time cap hit\n";
                 break;
               }
           }
         if (n_cuts > 0) ::highs::bilevel::util::hgs_update(target);
         const Real elapsed = std::chrono::duration<Real>(
           std::chrono::steady_clock::now() - t0).count();
-        std::cout << "[strat-cuts] root bound " << bound0 << " -> " << bound
-                  << " with " << n_cuts << " cuts (" << elapsed << "s)\n";
+        if (::highs::bilevel::util::hbs_verbose())
+          std::cout << "[strat-cuts] root bound " << bound0 << " -> " << bound
+                    << " with " << n_cuts << " cuts (" << elapsed << "s)\n";
         return n_cuts;
       }
 

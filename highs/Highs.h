@@ -1658,6 +1658,21 @@ class Highs {
 
   void logHeader();
 
+  /**
+   * @brief Mark the one-shot library log header as already written, so it is
+   *        never emitted for this Highs.
+   *
+   * logHeader() fires from the first model-mutating API call made while
+   * output is on, which for an embedder that builds its model in stages puts
+   * "Running HiGHS ..." wherever that first call happens to sit -- for the
+   * bilevel driver, in the middle of the strategy-cut pass.  That driver
+   * prints its own header naming the same HiGHS version, so the library one
+   * is a duplicate in an arbitrary place.  Suppressing it this way rather
+   * than by toggling output_flag keeps genuine warnings from those same
+   * calls visible.
+   */
+  void suppressLogHeader() { written_log_header_ = true; }
+
   void deprecationMessage(const std::string& method_name,
                           const std::string& alt_method_name) const;
 

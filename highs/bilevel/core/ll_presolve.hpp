@@ -1006,8 +1006,13 @@ namespace highs::bilevel
       print_report() const
       {
         auto row = [](const std::string& label, const std::string& value) {
-          std::cout << "  " << std::left << std::setw(16) << label << value
-                    << "\n";
+          // An empty value would leave setw's padding as trailing whitespace,
+          // so a value-less row prints the bare label.
+          if (value.empty())
+            std::cout << "  " << label << "\n";
+          else
+            std::cout << "  " << std::left << std::setw(16) << label << value
+                      << "\n";
         };
         std::cout << "Lower-level presolve\n";
         if (!::highs::bilevel::util::hbs_env_gate_on("HBS_LL_PRESOLVE"))

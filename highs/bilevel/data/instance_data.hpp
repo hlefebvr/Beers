@@ -23,6 +23,7 @@
 
 #include <string>
 #include <sstream>
+#include <iomanip>
 #include <iostream>
 #include <set>
 #include <map>
@@ -277,12 +278,15 @@ namespace highs::bilevel
       // "leader optimum is at an integral vertex" claim below (this class
       // only checks the zero-sum/coupling condition -- see the comment on
       // that print for why the two are different and both required).
+      // The load line AND the per-level dimensions, as one block: the read
+      // time is a property of the instance the two lines below describe, so
+      // it heads them instead of being a separate sentence that repeats the
+      // same counts in prose.  Printed by the app right after the parse (a
+      // long KKT build must not delay the load confirmation).
       void
-      report_structure(bool ul_relaxed, bool ll_relaxed,
-                        bool budget_polytope_integral = false) const
+      report_dimensions(double load_secs, bool ul_relaxed,
+                        bool ll_relaxed) const
       {
-        // Compact per-level summary of the solved reformulation's dimensions
-        // and variable types.
         auto types = [](Dimension total, Dimension nint, Dimension nbin,
                         bool relaxed) {
           const Dimension i = relaxed ? Dimension(0) : nint;
@@ -292,19 +296,26 @@ namespace highs::bilevel
           oss << c << " cont, " << i << " int, " << b << " bin";
           return oss.str();
         };
-        std::cout << "Bilevel structure\n"
-                  << "  Upper level     " << ul_num_primal_vars << " vars ("
+        std::cout << "Read instance in " << std::fixed << std::setprecision(1)
+                  << load_secs << "s:\n"
+                  << "  Upper level  " << ul_num_primal_vars << " vars ("
                   << types(ul_num_primal_vars, ul_num_integer_vars,
                            ul_num_binary_vars, ul_relaxed)
                   << "), " << ul_num_primal_constraints << " constraints\n"
-                  << "  Lower level     " << ll_num_primal_vars << " vars ("
+                  << "  Lower level  " << ll_num_primal_vars << " vars ("
                   << types(ll_num_primal_vars, ll_num_integer_vars,
                            ll_num_binary_vars, ll_relaxed)
-                  << "), " << ll_num_primal_constraints << " constraints\n\n";
+                  << "), " << ll_num_primal_constraints << " constraints\n\n"
+                  << std::defaultfloat;
+      }
 
-        // Diagnostic-only: coupling stats + the interdiction detector. Kept out
-        // of the default view; surfaces under -V (HBS_VERBOSE).
-        if (!hbs_env_on("HBS_VERBOSE", false)) return;
+      void
+      report_structure(bool budget_polytope_integral = false) const
+      {
+        // Diagnostic-only: coupling stats + the interdiction detector. The
+        // dimensions moved to report_dimensions (printed at load time), so
+        // this whole method is now -V material.
+        if (!hbs_verbose()) return;
 
         std::set<Index> leadvars, folvars, B_llvars, B_ulrows, C_ulvars, C_llrows;
         for (Count p = 0; p < A.num_nonzeros(); ++p) leadvars.insert(A.col(p));

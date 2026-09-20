@@ -190,18 +190,19 @@ namespace highs::bilevel
         // KKT build + UL/LL presolve + complementarity registration +
         // thread-scheduler setup.
         stamp_phase(prep_phases, "reformulation");
+        // Kept for the "KKT model built in ..." line, which is printed right
+        // before HiGHS reports the model's SIZE (its "LP has ..." line) --
+        // cost and shape of the reformulation belong next to each other, and
+        // that report only happens when the MIP solve starts.
+        kkt_build_secs_ = prep_phases.back().second;
 
-        // Pre-solve structure info: per-level dimensions + variable types (as
-        // relaxed in the solved reformulation), then leader<->follower coupling
-        // stats + the implied-binary interdiction detector. LP-LP relaxes both
-        // levels; MIP-LP keeps the upper level integer.
-        {
-          const bool lp_lp =
-            problem_.relaxation_mode() == RelaxationMode::LP_LP;
-          problem_.instance_data().report_structure(
-              /*ul_relaxed=*/lp_lp, /*ll_relaxed=*/true,
-              /*budget_polytope_integral=*/problem_.leader_binarization_certified());
-        }
+        // Structural diagnostics under -V: leader<->follower coupling stats +
+        // the implied-binary interdiction detector.  The per-level dimensions
+        // print at load time (app, InstanceData::report_dimensions); these
+        // need the BUILT model, since the certificate reads its bounds.
+        problem_.instance_data().report_structure(
+            /*budget_polytope_integral=*/
+            problem_.leader_binarization_certified());
 
         // Upper-level presolve report: pure-leader dominated-column fixings.
         problem_.ul_presolve().print_report();
@@ -251,9 +252,14 @@ namespace highs::bilevel
         // supersedes -R, and combining them produced a wrong Infeasible
         // verdict.  (rationale + measurements: docs/sd_lazy_modes.md)
         if (sd.vis_on && problem_.sd_exact_mode())
-          std::cout << "\n-R (add_initial_vis) skipped: HBS_SD_EXACT's "
-                       "persistent row already supersedes it, and combining "
-                       "them produced a wrong Infeasible verdict when tried.\n";
+          {
+            // Detail behind the "implied-binary leader" line the SD-exact
+            // path already printed: -V material.
+            if (::highs::bilevel::util::hbs_verbose())
+              std::cout << "[sd-root-agg] skipped: the exact SD row already "
+                           "supersedes it, and combining the two produced a "
+                           "wrong Infeasible verdict when tried.\n";
+          }
         else if (sd.vis_on)
           {
             // Every corner is derived from committed column bounds, so no
@@ -272,11 +278,12 @@ namespace highs::bilevel
               problem_.first_uncovered_sd_link();
             if (bad >= 0)
               {
-                std::cout << "\n-R block skipped: link " << (long long) bad
+                std::cout << "Strong-duality block skipped: link "
+                          << (long long) bad
                           << " has no overestimator, which makes the SD row "
                              "vacuous for every link (an incomplete sum is "
                              "not a valid inequality, so the term cannot "
-                             "just be dropped).\n\n";
+                             "just be dropped).\n";
               }
             else
               {
@@ -286,7 +293,6 @@ namespace highs::bilevel
                 // space at the MIP root, solved warm from the root basis
                 // and replaced by pooled cuts (HighsSdRootAggregate).
                 problem_.setup_sd_aggregate_root_template();
-                std::cout << "\n";
               }
           }
 
@@ -384,9 +390,6 @@ namespace highs::bilevel
           return std::string("on  (root: ") + (root ? "on" : "off")
                  + ", node: " + (node ? "on" : "off") + ")";
         };
-        auto env_on = [](const char* n, bool def) {
-          return ::highs::bilevel::util::hbs_env_on(n, def);
-        };
         const char* branching =
             options.branching_rule() == 1   ? "pseudocost"
             : options.branching_rule() == 2 ? "probe-seeded pseudocost"
@@ -407,13 +410,12 @@ namespace highs::bilevel
         std::cout << "Search\n";
         row("Threads", std::to_string((long long)options.threads()));
         row("Branching", branching);
-        // Mirrors HighsMipSolverData::restartAllowed(): pure-pair models
-        // suppress ALL restarts (a rebuild discards the basis lineage every
-        // pair rule depends on); if HBS_SD_EXACT's certificate fires it
-        // binarizes the leader and drops the pairs, so restarts run stock.
-        // (measurements: docs/restart_policy.md)
-        if (relaxation == RelaxationMode::LP_LP)
-          row("Restarts", "off (pure-pair; stock if SD-exact binarizes)");
+        // Restarts are NOT a knob: HighsMipSolverData::restartAllowed()
+        // suppresses them for pure-pair models (a rebuild discards the basis
+        // lineage every pair rule depends on), and the only way they run
+        // stock is the SD-exact certificate binarizing the leader -- which
+        // announces itself with its own line.  Nothing to configure, so
+        // nothing to print.  (measurements: docs/restart_policy.md)
 
         std::cout << "Cuts\n";
         row("Complementarity",
@@ -434,20 +436,15 @@ namespace highs::bilevel
         // (history: docs/sd_lazy_modes.md)
         row("Strong duality",
             vis_on ? "on (root aggregation: permanent model rows)" : "off");
-        // HBS_SD_EXACT outranks BOTH of the above where its certificate
-        // holds.  Certification is per-instance and decided after this
-        // banner, so name the precedence rather than the outcome.
-        row("SD exact row",
-            env_on("HBS_SD_EXACT", true)
-                ? (vis_on ? "on (if certified: supersedes -R, binarize leader,"
-                            " drop complementarity)"
-                          : "on (if certified: binarize leader, drop complementarity)")
-                : "off");
-        row("Initial VIs",
-            !vis_on ? "off"
-            : Problem::r_compl_oes() == 1
-                ? "on (-R root aggregation, box bounds, + compl forms)"
-                : "on (-R root aggregation, box bounds)");
+        // HBS_SD_EXACT outranks the SD block where its certificate holds, but
+        // that is per-instance STATE, not configuration: it is decided after
+        // this banner and it either fires or it does not.  The firing path
+        // says so in one line of its own ("Implied-binary leader detected
+        // ..."), so the banner no longer advertises a row that on almost
+        // every instance describes something that never happens.
+        // The former "Initial VIs" row was a relict: -R has been
+        // unconditional since the lazy separator was deleted, so it printed
+        // the same thing as "Strong duality" above.
 
         std::cout << "Heuristics\n";
         row("PADM mode", padm);
@@ -542,6 +539,15 @@ namespace highs::bilevel
         // to its own cap on prep-heavy runs.
         problem_.set_heuristic_time_budget(bnb_budget);
 
+        // Immediately followed by HiGHS's own model-size line ("LP has N
+        // rows; ... complementarity pairs"), so build cost and model shape
+        // read as one item.
+        {
+          char kbuf[32];
+          std::snprintf(kbuf, sizeof(kbuf), "%.2f", double(kkt_build_secs_));
+          std::cout << "KKT model built in " << kbuf << "s\n" << std::flush;
+        }
+
         MIPSolverExitCode rc = problem_.run_mip(bnb_budget,
                                                        options.branching_rule(),
                                                        options.complementarity_root_cuts(),
@@ -626,6 +632,7 @@ namespace highs::bilevel
 
       TimePoint    time_start_;
       TimePoint    phase_start_;  //< rolling start of the current prep phase
+      Real          kkt_build_secs_ = Real(0);  //< the "reformulation" phase
 
     }; // class HiGHSBilevelSolver
 

@@ -3309,8 +3309,10 @@ void HighsMipSolverData::runMipPresolve(
     reportPresolveReductions(mipsolver.options_mip_->log_options,
                              presolve_status, *mipsolver.orig_model_,
                              *mipsolver.model_);
-
-  finalizeRootModel();
+  // finalizeRootModel() is NOT called here: the caller invokes it after it has
+  // printed the presolve wall-clock line, so the log reads presolve (with its
+  // total) -> extended formulation, and the SD/EF solve is no longer charged
+  // to the presolve figure it printed underneath itself.
 }
 
 // SD/EF finalization phase (see the header comment): the explicit tail of
@@ -4552,6 +4554,11 @@ void HighsMipSolverData::performRestart() {
           ? num_reductions + restart_presolve_reduction_limit
           : -1;
   runMipPresolve(further_presolve_reduction_limit);
+  // Restart rebuild: same finalization tail the first presolve gets (it moved
+  // out of runMipPresolve so the solve path can print the presolve line
+  // first).  Self-gates, so a restart after the rows were already delivered
+  // is a no-op.
+  finalizeRootModel();
 
   // Unchanged rebuild -> the post-restart probe pass would re-probe the
   // same pairs at the same cutoff and find nothing; tell runSetup not to

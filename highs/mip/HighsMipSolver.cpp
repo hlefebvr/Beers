@@ -477,6 +477,13 @@ void HighsMipSolver::run() {
                  root_timing_presolve,
                  std::max(0.0, root_timing_presolve - compl_presolve_time),
                  compl_presolve_time);
+  // SD/EF finalization: derive the aggregated strong-duality row on the
+  // freshly presolved model and append it (plus the regime corners) as
+  // permanent rows, before runSetup builds any row-indexed structure.  It
+  // runs HERE, after the presolve line above, so its own summary line follows
+  // the phase it comes after; it self-gates on the template and on
+  // modelstatus_ being unset, which the early return below also requires.
+  mipdata_->finalizeRootModel();
   if (profiling_->mip_ && !submip)
     highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
                  "MIP-Timing: %11.2g - completed presolve\n", timer_.read());
@@ -2311,6 +2318,9 @@ void HighsMipSolver::runMipPresolve(const HighsInt presolve_reduction_limit) {
   mipdata_ = decltype(mipdata_)(new HighsMipSolverData(*this));
   mipdata_->init();
   mipdata_->runMipPresolve(presolve_reduction_limit);
+  // Same tail as the solve path (which calls it after printing the presolve
+  // line): the SD/EF rows belong to the presolved model this path hands out.
+  mipdata_->finalizeRootModel();
 }
 
 const HighsLp& HighsMipSolver::getPresolvedModel() const {

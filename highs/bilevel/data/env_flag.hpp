@@ -46,6 +46,13 @@ namespace highs::bilevel::util
     return !hbs_env_value_off(name, v);
   }
 
+  /// The -V gate (the app sets/unsets HBS_VERBOSE from the flag).  ONE
+  /// predicate for every bracket-tagged `[tag] ...` diagnostic line: the
+  /// default log shows the phase summaries only (read instance / presolve /
+  /// KKT model / extended formulation / root / tree / report), and -V adds
+  /// the per-mechanism detail behind them.
+  inline bool hbs_verbose() { return hbs_env_on("HBS_VERBOSE", false); }
+
   /// Default-ON boolean gate: the convention for presolve rule gates
   /// (HBS_UL_*/HBS_LL_*), where unset means enabled and the knob exists as
   /// an ablation switch.  One definition here instead of a private static

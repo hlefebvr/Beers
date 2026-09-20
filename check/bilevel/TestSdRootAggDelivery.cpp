@@ -167,8 +167,15 @@ main(int argc, char** argv)
   // No -R: the root-aggregated SD block is unconditional on this tree (the
   // flag decayed to a no-op and was then dropped from the option string
   // entirely, so passing it is now an ERROR, not a compatibility nicety).
+  //
+  // -V is REQUIRED, not decoration: the "[sd-root-agg] appended N PERMANENT
+  // row(s)" line this test counts is a diagnostic, and the default log carries
+  // only the phase summary ("Extended formulation solved in ...").  The
+  // contract under test is internal bookkeeping, so the test asks for the
+  // diagnostic channel explicitly rather than the default view keeping a line
+  // alive for it.
   const std::string common =
-    " -i " + instance + " -r lp-lp -t 30 -j 1 2>&1";
+    " -i " + instance + " -r lp-lp -t 30 -j 1 -V 2>&1";
 
   const std::string out_off =
     run_capture("HBS_SD_AGGREGATE_ROWS=0 " + binary + common);
