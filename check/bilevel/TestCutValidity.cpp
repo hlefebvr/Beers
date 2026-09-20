@@ -173,9 +173,11 @@ namespace
   {
     m.setOptionValue("output_flag", false);
     m.setOptionValue("time_limit", 60.0);
-    if (m.run() != HighsStatus::kOk &&
-        m.getModelStatus() != HighsModelStatus::kOptimal)
-      return false;
+    // A run() error fails outright; anything short of a proven Optimal
+    // fails too.  (The old compound `run() != kOk && status != kOptimal`
+    // was vacuous: the second test subsumed it, and an errored run with a
+    // stale-Optimal status would have slipped through -- review finding.)
+    if (m.run() == HighsStatus::kError) return false;
     if (m.getModelStatus() != HighsModelStatus::kOptimal) return false;
     sol = m.getSolution().col_value;
     return true;
@@ -255,9 +257,9 @@ main(int argc, char** argv)
   // against it must report NEITHER a violation NOR a domain exclusion.
   {
     const std::string opt_file = "cutcheck_opt.txt";
-    const std::string out0 = run_capture("HBS_WRITE_SOL=" + opt_file + " " +
-                                         bnb_bin + " -i " + stem +
-                                         " -r lp-lp -t 60 -p off 2>&1");
+    const std::string out0 = run_capture(
+        "HBS_WRITE_SOL='" + opt_file + "' '" + bnb_bin + "' -i '" + stem +
+        "' -r lp-lp -t 60 -p off 2>&1");
     check(out0.find("Status            Optimal") != std::string::npos,
           "clean run reaches Optimal (optimum-reference lane)");
     {
@@ -276,8 +278,9 @@ main(int argc, char** argv)
          {std::string("root"), std::string("both")})
       {
         const std::string out = run_capture(
-            "HIGHS_COMPL_CUT_CHECK_SOL=" + opt_file + " " + bnb_bin +
-            " -i " + stem + " -r lp-lp -t 60 -p off -C " + cmode + " 2>&1");
+            "HIGHS_COMPL_CUT_CHECK_SOL='" + opt_file + "' '" + bnb_bin +
+            "' -i '" + stem + "' -r lp-lp -t 60 -p off -C " + cmode +
+            " 2>&1");
         size_t nviol = 0, nexcl = 0, pos = 0;
         while ((pos = out.find("[compl-cut-check] VIOLATED", pos)) !=
                std::string::npos)
@@ -420,8 +423,9 @@ main(int argc, char** argv)
       for (const std::string cmode : {std::string("root"), std::string("both")})
         {
           const std::string out = run_capture(
-              "HIGHS_COMPL_CUT_CHECK_SOL=" + ref_file + " " + bnb_bin +
-              " -i " + stem + " -r lp-lp -t 60 -p off -C " + cmode + " 2>&1");
+              "HIGHS_COMPL_CUT_CHECK_SOL='" + ref_file + "' '" + bnb_bin +
+              "' -i '" + stem + "' -r lp-lp -t 60 -p off -C " + cmode +
+              " 2>&1");
           // Any VIOLATED line is a soundness failure.
           size_t pos = 0;
           while ((pos = out.find("VIOLATED", pos)) != std::string::npos)
@@ -454,6 +458,10 @@ main(int argc, char** argv)
 
   if (failures)
     {
+      // DELIBERATE: the cutcheck_point_*.txt / cutcheck_opt.txt reference
+      // files are kept on failure -- they are exactly what reproducing a
+      // reported violation needs (feed one to HIGHS_COMPL_CUT_CHECK_SOL by
+      // hand).  They are removed on the success path only.
       std::fprintf(stderr, "%d failure(s)\n", failures);
       return 1;
     }
