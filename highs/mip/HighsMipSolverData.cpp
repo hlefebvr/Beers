@@ -18,6 +18,7 @@
 
 #include "../extern/pdqsort/pdqsort.h"
 #include "bilevel/core/det_effort.hpp"
+#include "bilevel/data/env_flag.hpp"
 #include "lp_data/HighsModelUtils.h"
 #include "mip/HighsCutSafety.h"
 #include "mip/HighsMipHeuristicHook.h"
@@ -3802,7 +3803,7 @@ void HighsMipSolverData::runSetup() {
   getDomain().computeRowActivities();
   getDomain().propagate();
   if (getDomain().infeasible()) {
-    if (std::getenv("HBS_SD_ROOT_AGG_DEBUG")) {
+    if (highs::bilevel::util::hbs_env_on("HBS_SD_ROOT_AGG_DEBUG", false)) {
       std::printf("[sd-root-agg] debug: runSetup DOMAIN PROPAGATION proved "
                   "infeasibility (reason type %d index %d, stack pos %d)\n",
                   (int)getDomain().infeasibleReason().type,
@@ -3889,7 +3890,7 @@ void HighsMipSolverData::runSetup() {
           num_domain_fixed++;
           if (fractionality(getDomain().col_lower_[i]) > feastol) {
             // integer variable is fixed to a fractional value -> infeasible
-            if (std::getenv("HBS_SD_ROOT_AGG_DEBUG"))
+            if (highs::bilevel::util::hbs_env_on("HBS_SD_ROOT_AGG_DEBUG", false))
               std::printf("[sd-root-agg] debug: runSetup FRACTIONAL-FIXED "
                           "integer col %d at %.12g\n",
                           (int)i, getDomain().col_lower_[i]);
@@ -4941,7 +4942,9 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
 
   if (num_disp_lines % 20 == 0) {
     // The "Src:" legend is verbose reference material; show it only under -V.
-    if (num_disp_lines == 0 && std::getenv("HBS_VERBOSE")) printSolutionSourceKey();
+    if (num_disp_lines == 0 &&
+        highs::bilevel::util::hbs_env_on("HBS_VERBOSE", false))
+      printSolutionSourceKey();
     std::string work_string0 = timeless_log ? "   Work" : "      Work      ";
     std::string work_string1 = timeless_log ? "LpIters" : "LpIters     Time";
     highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,

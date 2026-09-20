@@ -160,21 +160,13 @@ namespace highs::bilevel
       using InstanceData = highs::bilevel::util::InstanceData<Real, Index, Count>;
 
       // --------------------------------------------------------------------
-      // env gates (shared parser; see bilevel/data/env_flag.hpp)
-      // --------------------------------------------------------------------
-      static bool env_gate_on(const char* name)
-      {
-        return ::highs::bilevel::util::hbs_env_on(name, /*default_on=*/true);
-      }
-
-      // --------------------------------------------------------------------
       // C1 -- data-level presolve.  Must run BEFORE ModelBuilder::hpr.
       // --------------------------------------------------------------------
       void
       run(InstanceData& data)
       {
         const auto t0 = std::chrono::steady_clock::now();
-        enabled_ = env_gate_on("HBS_LL_PRESOLVE");
+        enabled_ = ::highs::bilevel::util::hbs_env_gate_on("HBS_LL_PRESOLVE");
         const Index n_vars = data.num_primal_vars;
         const Index n_ll_rows = data.ll_num_primal_constraints;
         fixed_side_.assign(n_vars, 0);
@@ -210,11 +202,11 @@ namespace highs::bilevel
         build_ll_structure(data);
 
         // Rule order matters: fixings shrink the boxes the FBBT uses.
-        if (env_gate_on("HBS_LL_DUALITY_FIX")) duality_fixing(data);
-        if (env_gate_on("HBS_LL_DEADROWS"))    fbbt_rows_and_bounds(data);
-        if (env_gate_on("HBS_LL_ELASTIC"))     elastic_chain(data);
+        if (::highs::bilevel::util::hbs_env_gate_on("HBS_LL_DUALITY_FIX")) duality_fixing(data);
+        if (::highs::bilevel::util::hbs_env_gate_on("HBS_LL_DEADROWS"))    fbbt_rows_and_bounds(data);
+        if (::highs::bilevel::util::hbs_env_gate_on("HBS_LL_ELASTIC"))     elastic_chain(data);
         // C1.d LAST: it reads dead_row_/eq, which elastic_chain still writes.
-        if (env_gate_on("HBS_LL_DOMBOUND"))    dominated_bounds(data);
+        if (::highs::bilevel::util::hbs_env_gate_on("HBS_LL_DOMBOUND"))    dominated_bounds(data);
 
         stats_.secs += std::chrono::duration<double>(
                          std::chrono::steady_clock::now() - t0).count();
@@ -640,7 +632,7 @@ namespace highs::bilevel
       lambda_fbbt_commit(Highs& model, const InstanceData& data,
                          Index first_dual_var_idx)
       {
-        if (!env_gate_on("HBS_LAMBDA_FBBT")) return;
+        if (!::highs::bilevel::util::hbs_env_gate_on("HBS_LAMBDA_FBBT")) return;
         if (data.Gl.num_nonzeros() > 0 || data.Hl.num_nonzeros() > 0) return;
         const auto t0 = std::chrono::steady_clock::now();
         // structure may not have been built if the master gate is off
@@ -1020,10 +1012,10 @@ namespace highs::bilevel
                     << "\n";
         };
         std::cout << "Lower-level presolve\n";
-        if (!env_gate_on("HBS_LL_PRESOLVE"))
+        if (!::highs::bilevel::util::hbs_env_gate_on("HBS_LL_PRESOLVE"))
           {
             row("Status", std::string("off (HBS_LL_PRESOLVE)") +
-                (env_gate_on("HBS_LAMBDA_FBBT")
+                (::highs::bilevel::util::hbs_env_gate_on("HBS_LAMBDA_FBBT")
                    ? ", lambda-ub FBBT on: " +
                      std::to_string(stats_.lambda_ubs_committed) + " committed"
                    : ", lambda-ub FBBT off"));

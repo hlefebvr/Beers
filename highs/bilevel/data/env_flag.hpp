@@ -46,6 +46,40 @@ namespace highs::bilevel::util
     return !hbs_env_value_off(name, v);
   }
 
+  /// Default-ON boolean gate: the convention for presolve rule gates
+  /// (HBS_UL_*/HBS_LL_*), where unset means enabled and the knob exists as
+  /// an ablation switch.  One definition here instead of a private static
+  /// per consumer class.
+  inline bool hbs_env_gate_on(const char* name)
+  {
+    return hbs_env_on(name, /*default_on=*/true);
+  }
+
+  /// Double knob (fractions, seconds, penalties).  Same word handling as
+  /// hbs_env_int: off-words mean 0.0, on-words mean the default, and a
+  /// non-numeric value warns and keeps the default rather than silently
+  /// parsing to 0.0 (which for a gate-like fraction would disable the
+  /// feature on a typo).
+  inline double hbs_env_double(const char* name, double default_value)
+  {
+    const char* v = std::getenv(name);
+    if (!v || !*v) return default_value;
+    std::string s(v);
+    std::transform(s.begin(), s.end(), s.begin(),
+                   [](unsigned char c) { return (char)std::tolower(c); });
+    if (s == "off" || s == "false" || s == "no") return 0.0;
+    if (s == "on" || s == "true" || s == "yes") return default_value;
+    char* end = nullptr;
+    const double x = std::strtod(v, &end);
+    if (end == v || *end != '\0')
+      {
+        std::cerr << "[env] warning: non-numeric value '" << v << "' for "
+                  << name << ", keeping default " << default_value << "\n";
+        return default_value;
+      }
+    return x;
+  }
+
   /// Integer knob (modes etc.).  Off-words (off/false/no) mean 0 -- scripts
   /// that used "HBS_X=off" under the old atoi parsing keep disabling the
   /// feature.  On-words mean the default (mode) value.  Any other

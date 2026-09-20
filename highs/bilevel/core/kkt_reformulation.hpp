@@ -1365,9 +1365,8 @@ namespace highs::bilevel
           // The SWEEP threshold: unchanged at 0.10, where the hit table put
           // it.  Raising it would hand the sweep back to instances whose
           // fraction lies in (0.10, 0.15], which no measurement asked for.
-          Real coupling_max = Real(0.10);
-          if (const char* cm = std::getenv("HBS_GREEDY_COUPLING_MAX"))
-            coupling_max = Real(std::atof(cm));
+          const Real coupling_max = Real(::highs::bilevel::util::hbs_env_double(
+            "HBS_GREEDY_COUPLING_MAX", 0.10));
           // The threshold above is where the bound-move SWEEP's hit table put
           // it.  The sweep itself is GONE -- measured on the full curated set
           // at 33 fires and 248.9 s, 95% of it on fires that improved

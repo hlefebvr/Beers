@@ -569,11 +569,13 @@ so the first four rows below tune the LIVE DEFAULT path.
 | `PADM_IPM_INIT` | PADM sub-solves run | never set in any of the 157 recorded runs | duplicates what `HBS_PADM_IPM` reaches through the CLI option — two independent env gates for one effect; keep one | set/unset | Barrier for the cold initial solves; warm re-solves stay simplex |
 | `PADM_SOLVER_LOG` | PADM sub-solves run | never set in any of the 157 recorded runs | print-only | set/unset | Enable solver logging in the PADM sub-solves. **Since 2026-09-14 this is the ONLY route to it** -- `-V` no longer forwards verbosity to the PADM blocks. Applied in `build_models()`, after `configure_models()` has set the flag off, so it still overrides. Expect a full HiGHS banner per ADM iteration per block: ~60 banners on a 20 s 2AP05-13 run, tens of thousands on a 600 s run with node-level PADM |
 
-## Appendix A -- parsing traps (report only, no code changed)
+## Appendix A -- parsing traps (reported 2026-09-10; most fixed 2026-09-20)
 
-`highs/bilevel/util/env_flag.hpp` exists precisely to prevent these, but ~20
-sites still use raw `getenv` / `atoi` / `atof`.  All of the following were
-verified against the code on 2026-09-10.
+`highs/bilevel/data/env_flag.hpp` exists precisely to prevent these.  The
+2026-09-20 pass added `hbs_env_double` and `hbs_env_gate_on` to the shared
+parser and routed the behaviour-relevant traps through it; entries below are
+annotated FIXED or LEFT accordingly.  The remaining presence-tested knobs are
+print-only, where the `X=0`-enables trap is harmless.
 
 **Presence-tested, so `X=0` still ENABLES the feature** -- 23 knobs:
 `HBS_CUT_DIAG`, `HBS_CANDSTAT`, `HBS_DEPTHSTAT` (both sites), `HBS_FLOORSTAT`,
@@ -582,58 +584,58 @@ verified against the code on 2026-09-10.
 `HBS_SD_ROOT_AGG_DEBUG`, `HBS_LAMBDA_CLEANUP_STATS`,
 `HBS_VERBOSE`, `HBS_C1D_ABSORB_STATS`, `HIGHS_MIP_LP_NO_SCALING`,
 `HBS_NODE_EDGEWT`,
-`HBS_COUPLING_STATS`, `HBS_PROBING_TRACE`, `HBS_NODE_PROFILE`, `HBS_PLUNGE`.
+`HBS_COUPLING_STATS`, `HBS_PROBING_TRACE`, `HBS_NODE_PROFILE`.
 
-All but one are print-only, so the trap is harmless there.  **The exception is
-`HBS_PLUNGE`, which changes behaviour**: `HighsMipSolver.cpp:1455-1457` is a
-presence-test plus `std::max(1, std::atoi(...))`, so `HBS_PLUNGE=0` sets a
-plunge length of **1** -- an aggressive best-first search on the plain serial
-default path -- rather than disabling plunging.
+All remaining ones are print-only, so the trap is harmless there.  **FIXED
+2026-09-20 (was the one behavioural exception):** `HBS_PLUNGE` is now parsed
+via `hbs_env_int`; `0`/`off` means "no override" (adaptive, same as unset)
+instead of a forced plunge length of **1** -- an aggressive best-first search
+on the plain serial default path.  This closes review backlog 3.13.
+`HBS_DBGSOL_LPSCAN` also left this list: parsed via `hbs_env_on` and latched
+into a static (it used to pay a `getenv` per node).
 
 **Knobs read by two incompatible parsers:**
 
-* `HBS_VERBOSE` -- `getenv` presence at `HighsMipSolver.cpp:106`/`:175` and
-  `HighsMipSolverData.cpp:4172`, but `hbs_env_on("HBS_VERBOSE", false)` at
-  `instance_data.hpp:280`.  With `HBS_VERBOSE=0` the MIP-side dumps turn ON
-  while the instance diagnostics stay OFF.  Latent only because the app writes
-  `"1"` under `-V` and `unsetenv`s otherwise.
-* `HBS_SD_ROOT_AGG_DEBUG` -- presence-test at `HighsSdRootAggregate.cpp:415`,
-  `envFrac(...) >= 2.0` at `:417`, so `=0` still enables the dump.
-* `HBS_SD_DUAL_SEED` -- `envFrac` at the producer
-  (`HighsSdRootAggregate.cpp:593`), `hbs_env_on` at the consumer
-  (`kkt_heuristics.hpp:626`).  They agree on `0`/`1` and diverge on words and
-  fractions.
+* `HBS_VERBOSE` -- FIXED 2026-09-20: all three MIP-side presence tests now go
+  through `hbs_env_on("HBS_VERBOSE", false)`, matching `instance_data.hpp`.
+  (Was latent only because the app writes `"1"` under `-V` and `unsetenv`s
+  otherwise.)
+* `HBS_SD_ROOT_AGG_DEBUG` -- FIXED 2026-09-20: one `envFrac` read decides
+  (`=0`/off silent, `>=2` full row dump), and the two presence tests in
+  `HighsMipSolverData.cpp` are `hbs_env_on`.
+* `HBS_SD_DUAL_SEED` -- MOSTLY FIXED 2026-09-20: `envFrac` now delegates to
+  the shared `hbs_env_double`, so words agree at both sites; a FRACTIONAL
+  value still reads as its value at the producer and as ON at the consumer.
 
 **Knobs whose "off" spelling turns the feature ON:**
 
-* `HBS_SLATER=0` / `=off` **ENABLES** report-only mode -- `solver.hpp:219` is
-  `if (const char* sl = std::getenv("HBS_SLATER"))` plus a string compare, so
-  any value at all arms it.
+* `HBS_SLATER=0` / `=off` -- FIXED 2026-09-20: off-words are treated as
+  unset (`hbs_env_value_off`); only `1`/`apply`/`row` (or any other
+  non-off word) arms the pipeline.
 * `HBS_PADM_SEED=0` / `=off` / `=no` selects **primal** (`std::string(ps) !=
   "dual"`, `app/RunHighsBilevel.cpp:261`) -- and it sits between two knobs in
   the same block that DO use `hbs_env_*`.
 
 **Unvalidated numeric parses:**
 
-* `HBS_GREEDY_COUPLING_MAX` is raw `atof`
-  with no validation: a non-numeric value yields `0.0`, which silently disables
-  greedy-root on every instance carrying any coupling row.
-* `HBS_NODE_EDGEWT` is raw `atoi` with no range check before `setOptionValue`;
-  a non-numeric value reads as 0 (Dantzig), not "unset".
-* `HBS_PADM_PENALTY` is raw `atof`; a typo like `1e` silently pins the penalty
-  at 1.0.
-* `HBS_CUT_ROOT_LIMIT` reads non-numeric input as 0 via `atoi`, which disables
-  root cuts.
+All four FIXED 2026-09-20 -- routed through `hbs_env_double`/`hbs_env_int`,
+whose non-numeric arm warns and keeps the default:
 
+* `HBS_GREEDY_COUPLING_MAX` (raw `atof` read a typo as `0.0`, silently
+  disabling greedy on every instance carrying a coupling row).
+* `HBS_NODE_EDGEWT` (raw `atoi` read non-numeric as 0 = Dantzig, not "unset").
+* `HBS_PADM_PENALTY` (a typo like `1e` silently pinned the penalty at 1.0).
+* `HBS_CUT_ROOT_LIMIT` (non-numeric input read as 0, disabling root cuts).
+
+(`HBS_GREEDY_PRICE_K`'s "on-word reads as 0" trap resolved differently: the
+pricing machinery itself was deleted with the greedy sweep on the trunk.)
 **Other reporting defects:**
 
-* `HighsMipSolver.cpp:119` reports the PADM portfolio with `atoi(pf) != 0`
-  while the real gate (`kkt_heuristics.hpp:1829`) uses `hbs_env_on`, so
-  `HBS_PADM_PORTFOLIO=on` prints `padm-portfolio=off` while the portfolio runs.
-* `HBS_DBGSOL_LPSCAN`'s `getenv` (`HighsComplementarityCuts.cpp:1597`) is not
-  latched into a `static`, so it re-reads the environment on every node
-  containing the reference point -- the only knob in the tree paying a `getenv`
-  per call.
+* FIXED 2026-09-20: the PADM portfolio banner uses the same `hbs_env_on`
+  as the real gate (`HBS_PADM_PORTFOLIO=on` used to print
+  `padm-portfolio=off` while the portfolio ran).
+* FIXED 2026-09-20: `HBS_DBGSOL_LPSCAN` is latched into a `static` (it used
+  to re-read the environment on every node containing the reference point).
 * `kkt_heuristics.hpp:469` calls `fj_time_cap(data_out)` unconditionally, even
   when `fj_enabled_` is false.
 * `reportRunBanner()` writes to raw `std::cout`, bypassing `log_options` /

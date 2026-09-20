@@ -226,11 +226,11 @@ HighsLpRelaxation::HighsLpRelaxation(const HighsMipSolver& mipsolver)
   // (-1 Choose / 0 Dantzig / 1 Devex / 2 Steepest).  Steepest-edge weight
   // maintenance is costly on tiny warm re-solves; Devex/Dantzig may be cheaper.
   {
-    const char* ew = std::getenv("HBS_NODE_EDGEWT");
     lpsolver.setOptionValue(
         "simplex_dual_edge_weight_strategy",
-        ew ? std::atoi(ew)
-           : mipsolver.options_mip_->simplex_dual_edge_weight_strategy);
+        (HighsInt)highs::bilevel::util::hbs_env_int(
+            "HBS_NODE_EDGEWT",
+            (int)mipsolver.options_mip_->simplex_dual_edge_weight_strategy));
   }
   // EXPERIMENT: warm B&B node re-solves start from a near-optimal parent basis;
   // cost perturbation then costs extra cleanup pivots.  HBS_NODE_NO_PERTURB=1

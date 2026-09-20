@@ -1285,14 +1285,18 @@ Latent for whoever tries `=2` next.
 Fix: guard the column-pair loop on `& 1`, or correct the documentation to say
 the low two bits are a single on/off.
 
-### 3.13 OPEN · LOW · `HBS_PLUNGE=0` means plunge length 1, not "off"
+### 3.13 FIXED 2026-09-20 · LOW · `HBS_PLUNGE=0` means plunge length 1, not "off"
 `highs/mip/HighsMipSolver.cpp:1455-1457`
 
 `env_plunge = env_plunge_set ? std::max(1, std::atoi(...)) : 0`, and
-`env_plunge_set` is presence-based. Setting `HBS_PLUNGE=0` therefore takes the
+`env_plunge_set` was presence-based. Setting `HBS_PLUNGE=0` therefore took the
 forced branch with a limit of 1 rather than disabling plunging. Reachable on the
-plain serial default path. Either clamp at 0 with a documented "0 = off", or
-document that the minimum is 1.
+plain serial default path.
+
+Fixed with the env-parsing pass: parsed via `hbs_env_int`, and `0`/`off` now
+means "no override" (the adaptive default, same as unset) — the first of the
+two suggested resolutions. ctest 40/40; behaviour changes only for a run that
+explicitly set `HBS_PLUNGE=0`, which no recorded run ever did.
 
 ---
 
