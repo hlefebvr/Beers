@@ -1739,7 +1739,6 @@ void HighsPrimalHeuristics::centralRounding(HighsMipWorker& worker) {
 
 #if 0
 void HighsPrimalHeuristics::clique() {
-  if (complementarityPresent(mipsolver)) return;
   HighsHashTable<HighsInt, double> entries;
   double offset = 0.0;
 
