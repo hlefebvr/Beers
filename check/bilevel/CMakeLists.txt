@@ -172,6 +172,28 @@ if(BUILD_BILEVEL)
     COMMAND hbs-test-ll-presolve --emptyd
             "${HBS_INSTANCE_ROOT}/synthetic/synth_emptyd"
   )
+  # C1.d dominated bounds: ub side, lb side, the slack / non-singleton /
+  # fixed-side controls, apply_dominated commits + dual-column arithmetic.
+  add_test(
+    NAME hbs_unit_ll_presolve_domb
+    COMMAND hbs-test-ll-presolve "${HBS_INSTANCE_ROOT}/synthetic/synth_domb"
+  )
+  # C1.b forced-row '=' flip beside a dead row, incl. their model lambdas.
+  add_test(
+    NAME hbs_unit_ll_presolve_forced
+    COMMAND hbs-test-ll-presolve "${HBS_INSTANCE_ROOT}/synthetic/synth_forced"
+  )
+  # C3 lambda_fbbt_commit: the exact interval commit and the fixed-side-mu
+  # skip (fast0507 wrong-infeasible bug class); elastic gated off inside.
+  add_test(
+    NAME hbs_unit_ll_presolve_c3
+    COMMAND hbs-test-ll-presolve "${HBS_INSTANCE_ROOT}/synthetic/synth_c3"
+  )
+  # ULPresolve: leader-row FBBT + pure-leader dominated-column fixing.
+  add_test(
+    NAME hbs_unit_ul_presolve
+    COMMAND hbs-test-ll-presolve "${HBS_INSTANCE_ROOT}/synthetic/synth_ulpre"
+  )
 
   # ---------------------------------------------------------------------------
   # Strong-duality (SD) bounding work: HBS_SD_EXACT

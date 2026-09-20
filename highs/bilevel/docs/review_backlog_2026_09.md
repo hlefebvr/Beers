@@ -2286,12 +2286,19 @@ Four of the six original targets were done on branch `refactor`
   through the compl-cut checker -- their validity claims are exercised by
   the existing `hbs-test-sd-bound` / `sd-bruteforce` / `rootagg-delivery`
   binaries.
-- **OPEN** `TestLLPresolve.cpp` covers C1.a sign decisions on five variables.
-  Untested: C1.d dominated bounds (both sides, all four predicates), the C1.b
-  forced-row flip, the ub-side bound release, C1.c flip verification, C3
-  `lambda_fbbt_commit` (including the fixed-side-mu skip whose absence was the
-  fast0507_0_100 wrong-infeasible bug), the `apply_dual_side` dual-column index
-  arithmetic, the `Gl`/`Hl` stand-down, and the whole of `ULPresolve`.
+- **MOSTLY DONE 2026-09-20** `TestLLPresolve.cpp` now dispatches on the
+  instance stem and covers, each with a hand-derived synthetic instance and a
+  mutation check (a broken C1.d ub predicate fails 3 assertions): C1.d
+  dominated bounds (ub side, lb side, the slack / non-singleton / fixed-side
+  negative controls, `apply_dominated`'s commits), the C1.b forced-row flip
+  beside a dead row (data sense + model lambda treatment), C3
+  `lambda_fbbt_commit` (exact interval commit on a free column, dead-row pin,
+  and the fixed-side-mu skip -- the fast0507 wrong-infeasible bug class --
+  with elastic gated off to isolate C3), the `apply_dual_side` dual-column
+  index arithmetic (via the `lb_dual_pos`/`ub_dual_pos` layout accessors),
+  and `ULPresolve` (leader FBBT + pure-leader dominated-column fixing).
+  Still untested: the ub-side bound RELEASE, C1.c flip verification (the
+  relax-and-reverify loop), and the `Gl`/`Hl` stand-down.
 - **OPEN** Upstream's own unit tests only run with `ALL_TESTS=ON`, which is not
   the default build config.
 

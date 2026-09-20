@@ -198,7 +198,8 @@ namespace highs::bilevel
         // C1.e's detection rides inside build_ll_structure (it is the one
         // place that already holds the per-row D lists), so its gate has to
         // be read BEFORE the call rather than in the dispatch block below.
-        empty_d_enabled_ = env_gate_on("HBS_LL_EMPTY_D");
+        empty_d_enabled_ =
+          ::highs::bilevel::util::hbs_env_gate_on("HBS_LL_EMPTY_D");
         build_ll_structure(data);
 
         // Rule order matters: fixings shrink the boxes the FBBT uses.

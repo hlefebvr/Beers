@@ -3,7 +3,14 @@
 /// @brief  Unit tests pinning lower-level-presolve conventions (spec section 6,
 ///         test 1 -- "pin it with a unit test, do not assume").  Two case
 ///         tables, selected by argv: the duality-fixing SIGN CONVENTION
-///         (default) and the C1.e empty-D rule (--emptyd).
+///         (default), the C1.e empty-D rule (--emptyd), and four
+///         stem-dispatched rule tables (see the bottom of this header):
+///          synth_domb   -- C1.d dominated bounds (both sides, controls,
+///                          apply_dominated commits, dual-column arithmetic);
+///          synth_forced -- C1.b forced-row '=' flip beside a dead row;
+///          synth_c3     -- C3 lambda_fbbt_commit + the fixed-side-mu skip
+///                          (fast0507 class), elastic gated off inside;
+///          synth_ulpre  -- ULPresolve leader FBBT + pure-leader dual fix.
 ///
 ///         --- default arm: the sign convention ---
 ///
@@ -50,6 +57,7 @@
 #include <vector>
 
 #include <bilevel/core/ll_presolve.hpp>
+#include <bilevel/core/ul_presolve.hpp>
 #include <bilevel/data/highs_model_ops.hpp>
 #include <bilevel/data/instance_data.hpp>
 #include <bilevel/data/instance_loader.hpp>
@@ -230,6 +238,238 @@ run_sign_checks(const std::string& stem)
         "exactly one lb fixing and one ub fixing recorded");
 }
 
+namespace
+{
+  using InstanceLoaderT = highs::bilevel::util::InstanceLoader;
+  using InstanceDataT   = highs::bilevel::util::InstanceData<double, int, int>;
+  using LLPresolveT     = highs::bilevel::core::LLPresolve;
+  using ULPresolveT     = highs::bilevel::core::ULPresolve;
+  using ModelBuilderT   = highs::bilevel::util::ModelBuilder;
+  namespace hgs         = highs::bilevel::util;
+
+  const double kInf = 1e30;  // compare against hgs_infinity() magnitudes
+
+  // Mirror KktReformulation::build_model's model-side pipeline far enough
+  // for the dual-column assertions: HPR + dual block, then the presolve's
+  // three model-side passes in their build order.
+  int build_kkt(Highs& model, InstanceDataT& data, LLPresolveT& pre,
+                bool run_apply_dominated)
+  {
+    hgs::hgs_init(model);
+    ModelBuilderT::hpr(model, data);
+    const int first_dual = hgs::hgs_num_vars(model);
+    ModelBuilderT::dual_lower_level(model, data, first_dual);
+    pre.apply_dual_side(model, data, first_dual);
+    pre.lambda_fbbt_commit(model, data, first_dual);
+    if (run_apply_dominated)
+      pre.apply_dominated(model, data, first_dual,
+                          /*witness_ubs_final=*/true,
+                          /*closed_form_ub=*/{});
+    return first_dual;
+  }
+}
+
+namespace
+{
+  // ---- synth_domb: C1.d dominated bounds --------------------------------
+  // Layout: X=0 (leader, [0,1]); Y1..Y5 = 1..5, all [0,5]; LL rows W1..W5 =
+  // 0..4, all '<='.  Hand derivation against dominated_bounds():
+  //   Y1/W1: X + Y1 <= 5.  t_hi = 5 - min(1*X) = 5; a = 1 > 0;
+  //          t_hi <= a*ub(Y1) = 5  -> UB-side witness.  (dl(Y1) = +2 in the
+  //          internal MAX convention, so duality fixing wants Y1 HIGH
+  //          against '<=' rows with +1 coefficients: not fixable.)
+  //   Y2/W2: X - Y2 <= 0.  t_hi = 0; a = -1 < 0; t_hi <= a*lb(Y2) = 0
+  //          -> LB-side witness.  (dl(Y2) = -2 wants Y2 LOW against a -1
+  //          coefficient: not fixable.)
+  //   Y3/W3: X + Y3 <= 5.5.  t_hi = 5.5 > a*ub = 5 -> NOT dominated (the
+  //          slack control); W3 is not dead (max activity 6 > 5.5).
+  //   Y4/W4: Y1 + Y4 <= 9: two follower columns -> not a singleton, both
+  //          skipped for W4 (Y1's OWN witness W1 is unaffected).
+  //   Y5/W5: X + Y5 <= 5 would be a witness, but Y5 (aux +2, coefficient
+  //          +1) is DUALITY-FIXED at its lb first, and fixed_side_ makes
+  //          C1.d stand down: the fixing already owns Y5's mu.  (After the
+  //          fixing W5's max activity is 1 < 5, so W5 also goes dead --
+  //          that is the dead_rows == 1 below.)
+  int run_domb(const std::string& stem)
+  {
+    InstanceLoaderT loader(stem + ".mps", stem + ".aux");
+    InstanceDataT data = loader.get_instance_data();
+    const int Y1 = 1, Y2 = 2, Y3 = 3, Y4 = 4, Y5 = 5;
+    const int W1 = 0, W2 = 1, W5 = 4;
+
+    LLPresolveT pre;
+    pre.run(data);
+
+    check(pre.stats().duality_fix_lb == 1 && pre.fixed_at_lb(Y5),
+          "domb: exactly Y5 duality-fixed at lb (the fixed-side control)");
+    check(pre.stats().dead_rows == 1, "domb: one dead row (W5, post-fixing)");
+    check(pre.stats().dominated_ub.found == 1 &&
+              pre.dominated_ub_row(Y1) == W1,
+          "domb: exactly one UB-side dominated bound, witness W1 for Y1");
+    check(pre.stats().dominated_lb.found == 1 &&
+              pre.dominated_lb_row(Y2) == W2,
+          "domb: exactly one LB-side dominated bound, witness W2 for Y2");
+    check(pre.dominated_ub_row(Y3) == -1,
+          "domb: Y3 NOT dominated (witness has slack: t_hi 5.5 > 5)");
+    check(pre.dominated_ub_row(Y4) == -1 && pre.dominated_lb_row(Y4) == -1,
+          "domb: Y4 NOT dominated (W4 is not a singleton in y)");
+    check(pre.dominated_ub_row(Y5) == -1,
+          "domb: Y5 NOT dominated (duality-fixed side owns its mu)");
+
+    // Model side: apply_dual_side pins, apply_dominated commits, and the
+    // dual-column arithmetic that places them ([lambda | mu_lb | mu_ub],
+    // positions in ll_var_with_lb/ub_idxs order = Y1..Y5 here).
+    Highs model;
+    LLPresolveT& p2 = pre;
+    const int fd = build_kkt(model, data, p2, /*run_apply_dominated=*/true);
+
+    check(pre.dominated_ub_pinned(Y1) && pre.dominated_lb_pinned(Y2),
+          "domb: apply_dominated committed both detections");
+    check(!pre.dominated_ub_pinned(Y3) && !pre.dominated_ub_pinned(Y5),
+          "domb: no commit on the controls");
+    check(near(hgs::hgs_ub(model, fd + W5), 0.0),
+          "domb: dead row W5's lambda ub pinned to 0 (apply_dual_side)");
+    check(near(hgs::hgs_ub(model, fd + (int)data.ub_dual_pos(0)), 0.0),
+          "domb: Y1's mu_ub column (ub_dual_pos(0)) pinned to 0");
+    check(near(hgs::hgs_ub(model, fd + (int)data.lb_dual_pos(1)), 0.0),
+          "domb: Y2's mu_lb column (lb_dual_pos(1)) pinned to 0");
+    check(hgs::hgs_ub(model, fd + (int)data.ub_dual_pos(2)) >= kInf,
+          "domb: Y3's mu_ub column stays free (no pin)");
+    check(near(hgs::hgs_ub(model, fd + (int)data.ub_dual_pos(4)), 0.0),
+          "domb: fixed-at-lb Y5's mu_ub pinned to 0 (apply_dual_side)");
+    check(hgs::hgs_ub(model, fd + (int)data.lb_dual_pos(4)) >= kInf,
+          "domb: fixed-at-lb Y5's FIXED-side mu_lb stays free-ranged");
+
+    if (failures)
+      { std::fprintf(stderr, "%d check(s) FAILED\n", failures); return 1; }
+    std::printf("all checks passed (domb)\n");
+    return 0;
+  }
+
+  // ---- synth_forced: C1.b forced-row flip -------------------------------
+  // Layout: X=0 ([0,1]); Y1, Y2 = 1, 2, both fixed boxes [1,1]; no UL rows,
+  // so LL row r has sense index r.  RF = 0: Y1 + Y2 <= 2 with min activity
+  // 1 + 1 = 2 = rhs -> the row can never be slack -> FORCED, sense flipped
+  // to '=' in data (its lambda becomes a free eq dual in the model).
+  // RL = 1: X + Y1 <= 6 with max activity 1 + 1 = 2 < 6 -> DEAD, lambda
+  // pinned to 0 on the model, sense NOT flipped.
+  int run_forced(const std::string& stem)
+  {
+    InstanceLoaderT loader(stem + ".mps", stem + ".aux");
+    InstanceDataT data = loader.get_instance_data();
+    const int RF = 0, RL = 1;
+    check(data.ul_num_primal_constraints == 0, "forced: no UL rows");
+
+    LLPresolveT pre;
+    pre.run(data);
+
+    check(pre.stats().forced_rows == 1, "forced: exactly one forced row");
+    check(pre.stats().dead_rows == 1, "forced: exactly one dead row");
+    check(pre.stats().duality_fix_lb == 0 && pre.stats().duality_fix_ub == 0,
+          "forced: point boxes leave nothing to duality-fix");
+    check(data.constraint_sense[RF] == hgs::hgs_equal(),
+          "forced: RF's sense flipped to '=' in data");
+    check(data.constraint_sense[RL] != hgs::hgs_equal(),
+          "forced: dead RL keeps its inequality sense");
+
+    Highs model;
+    const int fd = build_kkt(model, data, pre, /*run_apply_dominated=*/true);
+    check(near(hgs::hgs_ub(model, fd + RL), 0.0),
+          "forced: dead RL's lambda ub pinned to 0");
+    check(hgs::hgs_ub(model, fd + RF) >= kInf &&
+              hgs::hgs_lb(model, fd + RF) <= -kInf,
+          "forced: flipped RF's lambda is FREE (eq dual) on the model");
+
+    if (failures)
+      { std::fprintf(stderr, "%d check(s) FAILED\n", failures); return 1; }
+    std::printf("all checks passed (forced)\n");
+    return 0;
+  }
+
+  // ---- synth_c3: lambda_fbbt_commit -------------------------------------
+  // Layout: X=0 ([0,1]); YF=1 FREE (no bounds -> owns NO mu columns);
+  // YB=2 ([0,5]).  R1 = 0: X + YF <= 3; R2 = 1: YB <= 4.  dl (internal MAX
+  // convention) = +2 for YF, -2 for YB.  The elastic chain is gated OFF
+  // here so C3's interval commit is isolated from C1.c's pinning.
+  //   - YB (aux +2, coefficient +1) duality-fixes at lb 0; R2 then has max
+  //     activity 0 < 4 -> dead.
+  //   - YF's stationarity is  lambda_R1 = dl(YF) = 2  EXACTLY (a free
+  //     column contributes no mu), so C3 commits ub(lambda_R1) =
+  //     2 + kSafeMargin*(1+2) = 2 + 3e-9.
+  //   - The FIXED-side mu of YB (mu_lb: it fixed at lb) must stay
+  //     free-ranged through C3 -- committing it is the fast0507
+  //     wrong-infeasible bug class.  Dual layout: [l_R1 l_R2 mu_lb(YB)
+  //     mu_ub(YB)] = fd+0..3.
+  int run_c3(const std::string& stem)
+  {
+    setenv("HBS_LL_ELASTIC", "0", 1);
+    InstanceLoaderT loader(stem + ".mps", stem + ".aux");
+    InstanceDataT data = loader.get_instance_data();
+    const int YB = 2, R1 = 0, R2 = 1;
+
+    LLPresolveT pre;
+    pre.run(data);
+    check(pre.stats().duality_fix_lb == 1 && pre.fixed_at_lb(YB),
+          "c3: YB duality-fixed at lb");
+    check(pre.stats().dead_rows == 1, "c3: R2 dead after the fixing");
+    check(pre.stats().lambda_pinned == 0, "c3: elastic chain gated off");
+
+    Highs model;
+    const int fd = build_kkt(model, data, pre, /*run_apply_dominated=*/true);
+    const double lamR1_ub = hgs::hgs_ub(model, fd + R1);
+    check(std::fabs(lamR1_ub - 2.0) <= 1e-7,
+          "c3: lambda_R1 ub committed to 2 (+safety margin) by C3");
+    check(near(hgs::hgs_ub(model, fd + R2), 0.0),
+          "c3: dead R2's lambda ub pinned to 0");
+    check(hgs::hgs_ub(model, fd + (int)data.lb_dual_pos(0)) >= kInf,
+          "c3: fixed-side mu_lb(YB) stays free through C3 (fast0507 guard)");
+    check(near(hgs::hgs_ub(model, fd + (int)data.ub_dual_pos(0)), 0.0),
+          "c3: opposite-side mu_ub(YB) pinned to 0");
+
+    if (failures)
+      { std::fprintf(stderr, "%d check(s) FAILED\n", failures); return 1; }
+    std::printf("all checks passed (c3)\n");
+    return 0;
+  }
+
+  // ---- synth_ulpre: ULPresolve ------------------------------------------
+  // Layout: XP=0, XC=1 (leaders, [0,5]); Y1=2 (follower).  UL row U1:
+  // XP + XC <= 1 -> leader FBBT tightens BOTH ubs 5 -> 1.  XP appears in
+  // no LL row and no coupling -> pure leader; objective min XP -> the
+  // dominated-column rule fixes it at lb 0.  XC couples into LL row RL ->
+  // NOT eligible.
+  int run_ulpre(const std::string& stem)
+  {
+    setenv("HBS_UL_PRESOLVE", "1", 1);
+    setenv("HBS_UL_FBBT", "1", 1);
+    setenv("HBS_UL_DUALFIX", "1", 1);
+    InstanceLoaderT loader(stem + ".mps", stem + ".aux");
+    InstanceDataT data = loader.get_instance_data();
+    const int XP = 0, XC = 1;
+
+    ULPresolveT pre;
+    pre.run(data);
+
+    check(pre.stats().fbbt_tightened == 2,
+          "ulpre: leader FBBT tightened both leader ubs (5 -> 1)");
+    check(near(data.primal_vars.ub(XC), 1.0),
+          "ulpre: XC ub tightened to 1 by U1");
+    check(pre.stats().pure_leader == 1,
+          "ulpre: exactly one pure-leader column (XP)");
+    check(pre.stats().dualfix_lb == 1 &&
+              near(data.primal_vars.lb(XP), 0.0) &&
+              near(data.primal_vars.ub(XP), 0.0),
+          "ulpre: XP dominated-column-fixed at lb 0");
+    check(data.primal_vars.lb(XC) < data.primal_vars.ub(XC),
+          "ulpre: coupled XC NOT fixed");
+
+    if (failures)
+      { std::fprintf(stderr, "%d check(s) FAILED\n", failures); return 1; }
+    std::printf("all checks passed (ulpre)\n");
+    return 0;
+  }
+}
+
 int main(int argc, char** argv)
 {
   const bool empty_d = argc > 1 && std::strcmp(argv[1], "--emptyd") == 0;
@@ -252,6 +492,17 @@ int main(int argc, char** argv)
   setenv("HBS_LL_PRESOLVE", "1", 1);
   setenv("HBS_LL_DUALITY_FIX", "1", 1);
   setenv("HBS_LL_EMPTY_D", "1", 1);
+  setenv("HBS_LL_DEADROWS", "1", 1);
+  setenv("HBS_LL_ELASTIC", "1", 1);
+  setenv("HBS_LL_DOMBOUND", "1", 1);
+  setenv("HBS_LAMBDA_FBBT", "1", 1);
+
+  // Stem-dispatched rule tables (self-contained: they report and return).
+  const std::string base = stem.substr(stem.find_last_of('/') + 1);
+  if (base == "synth_domb")   return run_domb(stem);
+  if (base == "synth_forced") return run_forced(stem);
+  if (base == "synth_c3")     return run_c3(stem);
+  if (base == "synth_ulpre")  return run_ulpre(stem);
 
   if (empty_d) run_empty_d_checks(stem);
   else         run_sign_checks(stem);
