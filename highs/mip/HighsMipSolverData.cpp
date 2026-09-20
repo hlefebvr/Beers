@@ -7076,6 +7076,10 @@ void HighsMipSolverData::remapSdTemplate() {
     remap.mapColChannel();
     remap.mapPairChannel();
     remap.publish(dst);
+    // The remap only ever DROPS links relative to the original template
+    // (see the CONTRACT on HighsSdTemplate::links); a grown count would
+    // mean a consumer-visible index-space invention.
+    assert(dst.links.size() <= src.links.size());
     remap.report(mipsolver.options_mip_->log_options, dst);
     return;
   }

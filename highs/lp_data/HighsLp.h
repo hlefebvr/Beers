@@ -266,6 +266,16 @@ class HighsLp {
     // separation on top of the EF row measured harmful:
     // docs/sd_aggregation.md, and the separator is deleted).
     bool aggregate_root = false;
+    // CONTRACT (restarts): remapSdTemplate rebuilds the solving model's
+    // template from the immutable ORIGINAL template on every (re)presolve
+    // and may DROP links (failed affine recovery, folded fully-fixed
+    // lambda) or clear the template outright -- the link COUNT is not
+    // stable across a restart (measured orig=320 -> solving=59, and
+    // 40 -> 0 on K5040W06.KNP under -r mip-lp restarts).  Never cache
+    // links.size() or any per-link index across performRestart; re-read
+    // the solving model's template after every remap.  The one deliberate
+    // divergence is the root-loop hasSdTemplate gate, which reads
+    // orig_model_ and whose failure mode is cost-only (review backlog 6.3).
     std::vector<HighsSdLink> links;
   };
 
