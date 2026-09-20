@@ -41,6 +41,7 @@ namespace highs::bilevel
         , padm_seed_primal_(true)
         , padm_node_freq_(50)
         , padm_node_min_depth_(0)
+        , presolve_("choose")
       {}
 
       // setters (fluent)
@@ -65,6 +66,7 @@ namespace highs::bilevel
       Options& padm_seed_primal(bool v)           { padm_seed_primal_ = v;            return *this; }
       Options& padm_node_freq(int v)              { padm_node_freq_ = v;              return *this; }
       Options& padm_node_min_depth(int v)         { padm_node_min_depth_ = v;         return *this; }
+      Options& presolve(const std::string& v)     { presolve_ = v;                    return *this; }
 
       // getters
       Real  time_limit()            const { return time_limit_; }
@@ -83,6 +85,7 @@ namespace highs::bilevel
       bool  padm_seed_primal()             const { return padm_seed_primal_; }
       int   padm_node_freq()               const { return padm_node_freq_; }
       int   padm_node_min_depth()          const { return padm_node_min_depth_; }
+      const std::string& presolve()        const { return presolve_; }
 
       // (The run configuration is now printed by the solver's grouped
       // print_config_banner(); the old flat print_options() dump is gone.)
@@ -112,6 +115,11 @@ namespace highs::bilevel
                                    //  the root duals and opens with the 1st
       int   padm_node_freq_;      //< Node-level PADM every K-th open node (0 = root only)
       int   padm_node_min_depth_; //< Nodes shallower than this neither fire nor count
+      /// HiGHS presolve string for the MAIN KKT model ("choose" = HiGHS
+      /// default). "off" is the supported route to original-column-space
+      /// debugging (HIGHS_COMPL_CUT_CHECK_SOL, presolve A/B) -- the
+      /// HBS_PRESOLVE env knob this replaces was culled 2026-09-11.
+      std::string presolve_;
     };
 
   } // namespace core

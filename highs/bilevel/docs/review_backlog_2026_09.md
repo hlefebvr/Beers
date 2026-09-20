@@ -2269,11 +2269,23 @@ Four of the six original targets were done on branch `refactor`
 
 ## 8. Test coverage
 
-- **OPEN** No test exercises any cut generator's validity claim. A test that
-  builds a small KKT model, enumerates its bilevel-feasible points, calls each
-  separator and asserts every emitted row/cut holds at all of them would have
-  caught S1, S2 and S3 statically. This is the single highest-value item in
-  this file.
+- **DONE 2026-09-20 (complementarity-cut lane)** `TestCutValidity.cpp` /
+  `hbs_unit_cut_validity`: constructs VERIFIED bilevel-feasible points of the
+  real KKT model (random HPR vertices -> follower response -> dual completion
+  LP -> complementarity forcing -> full row/bound/pair verification), runs the
+  solver with the per-cut checker (`HIGHS_COMPL_CUT_CHECK_SOL`, via the new
+  `-p off` CLI route) armed on each, and fails on any VIOLATED report, on a
+  vacuous run (the checker now tallies "total cuts checked"), or on the clean
+  optimum diverging from `reference_optima.txt`. Mutation-tested: a +1e3 rhs
+  corruption of every built cut drives the solve to a wrong -245.5 "optimum"
+  and the test fails with 27 findings; the same mutation at +0.5 revealed
+  (and the test documents) that suboptimal reference points can have their
+  violations legitimately suppressed by cutoff-driven domain tightening --
+  which is why the optimum-anchor assertion exists. NOT covered by this
+  lane: the SD root-aggregate row and the capbound cuts, which do not pass
+  through the compl-cut checker -- their validity claims are exercised by
+  the existing `hbs-test-sd-bound` / `sd-bruteforce` / `rootagg-delivery`
+  binaries.
 - **OPEN** `TestLLPresolve.cpp` covers C1.a sign decisions on five variables.
   Untested: C1.d dominated bounds (both sides, all four predicates), the C1.b
   forced-row flip, the ub-side bound release, C1.c flip verification, C3

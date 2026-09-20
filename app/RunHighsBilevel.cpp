@@ -88,12 +88,13 @@ main(int argc, char** argv)
     { "cut-mode",             required_argument, nullptr, 'C' },
     { "padm",                 required_argument, nullptr, 'P' },
     { "padm-penalty",         required_argument, nullptr, 'Q' },
+    { "presolve",             required_argument, nullptr, 'p' },
     { "help",                 no_argument,       nullptr, 'h' },
     // Accept and ignore -s (solver backend) for compatibility with test script
     { nullptr, no_argument, nullptr, 0 }
   };
   // add -s to short opts for test-script compatibility
-  const char* const short_opts_ext = "i:t:r:b:j:VC:P:Q:h";
+  const char* const short_opts_ext = "i:t:r:b:j:VC:P:Q:p:h";
 
   std::string instance_path = "";
   int         time_limit    = 3600;
@@ -136,6 +137,10 @@ main(int argc, char** argv)
   int         padm_node_freq = 50;     // node-level PADM every K-th open node (0=off)
   int         padm_node_min_depth = 0; // nodes shallower than this neither fire nor count
   RelaxationMode relaxation = RelaxationMode::LP_LP;
+  // HiGHS presolve for the main KKT model; "off" restores the
+  // original-column-space debugging route (HIGHS_COMPL_CUT_CHECK_SOL,
+  // presolve A/B) that the HBS_PRESOLVE knob cull removed.
+  std::string presolve = "choose";
 
   auto parse_padm_mode = [](const std::string& m, int fallback) {
     if (m == "off")        return 0;
@@ -156,6 +161,8 @@ main(int argc, char** argv)
       "  -C, --cut-mode <mode>     none | root (default) | node | both\n"
       "  -P, --padm <mode>         off | first | stationary | improve (default)\n"
       "  -Q, --padm-penalty <x>    0 = scale-aware default\n"
+      "  -p, --presolve <mode>     on | off | choose (default). off = the\n"
+      "                            original-column-space debug route\n"
       "  -V, --verbose             verbose output\n"
       "  -h, --help                this message\n"
       "\n  The root-aggregated SD block is ON unconditionally.\n"
@@ -244,6 +251,16 @@ main(int argc, char** argv)
           break;
         case 'P': padm_mode = parse_padm_mode(optarg, padm_mode); break;
         case 'Q': padm_penalty = parse_double(optarg, "PADM penalty (-Q)"); break;
+        case 'p':
+          presolve = optarg;
+          if (presolve != "on" && presolve != "off" && presolve != "choose")
+            {
+              std::cerr << "Invalid presolve mode (-p): '" << presolve
+                        << "' (expected on|off|choose)\n"
+                        << usage_string << std::endl;
+              return kExitError;
+            }
+          break;
         case 'h':
           std::cout << usage_string << std::endl;
           return 0;  // asking for help is not an error
@@ -304,6 +321,7 @@ main(int argc, char** argv)
         .padm_seed_primal(padm_seed_primal)
         .padm_node_freq(padm_node_freq)
         .padm_node_min_depth(padm_node_min_depth)
+        .presolve(presolve)
         .threads(threads);
 
       // Banner BEFORE the instance load (see print_config_banner).

@@ -556,6 +556,8 @@ static GlobalizeStats gstats;
 // per line (a known complementarity-feasible solution in the LP's column
 // space, so only usable with presolve off), every generated cut is evaluated
 // at that point and violations are reported.  Diagnostic only.
+static std::atomic<long> debugCheckCount{0};
+
 static const std::vector<double>& debugCheckSolution() {
   static std::vector<double> sol = [] {
     std::vector<double> s;
@@ -565,6 +567,14 @@ static const std::vector<double>& debugCheckSolution() {
       while (in >> v) s.push_back(v);
       std::fprintf(stderr, "[compl-cut-check] loaded %zu values from %s\n",
                    s.size(), p);
+      // Final tally so a validity test can assert it actually checked
+      // something -- a run where no separator fired must not read as a
+      // pass (see check/bilevel/TestCutValidity.cpp).
+      if (!s.empty())
+        std::atexit([] {
+          std::fprintf(stderr, "[compl-cut-check] total cuts checked: %ld\n",
+                       debugCheckCount.load());
+        });
     }
     return s;
   }();
@@ -985,6 +995,7 @@ void HighsComplementarityCuts::emitBoundProductCuts(SepCtx& ctx) {
 #endif
         const std::vector<double>& ref = debugCheckSolution();
         if ((HighsInt)ref.size() >= numCol) {
+          ++debugCheckCount;
           double act = 0.0;
           for (size_t i = 0; i < bpc_inds.size(); ++i)
             act += bpc_vals[i] * ref[bpc_inds[i]];
@@ -1950,6 +1961,7 @@ void HighsComplementarityCuts::debugCheckCut(const SepCtx& ctx, size_t vi,
 #endif
   const std::vector<double>& ref = debugCheckSolution();
   if ((HighsInt)ref.size() < numCol) return;
+  ++debugCheckCount;
   double act = 0.0;
   for (size_t i = 0; i < c.inds.size(); ++i)
     act += c.vals[i] * ref[c.inds[i]];

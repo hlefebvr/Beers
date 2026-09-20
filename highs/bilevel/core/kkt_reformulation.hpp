@@ -2238,15 +2238,21 @@ namespace highs::bilevel
       }
 
       void
-      configure(Count threads, bool output)
+      configure(Count threads, bool output,
+                const std::string& presolve = "choose")
       {
         ::highs::bilevel::util::hgs_param(model_, util::SolverIntParam::NUM_THREADS, IntValue(threads), false);
         ::highs::bilevel::util::hgs_param(model_, util::SolverIntParam::OUTPUT_FLAG, IntValue(output ? 1 : 0), false);
+        ::highs::bilevel::util::hgs_set_string_option(model_, "presolve", presolve);
       }
 
       // Accessors
       const InstanceData& instance_data()  const { return data_; }
       RelaxationMode        relaxation_mode() const { return relaxation_mode_; }
+      // Read-only view of the built KKT model (columns, rows, bilevel_
+      // pair annotations).  Test-facing: check/bilevel/TestCutValidity.cpp
+      // samples bilevel-feasible points in exactly this column space.
+      const Highs& kkt_model() const { return model_; }
       // True iff the KKT model still carries complementarity structure (column
       // or row pairs).  When ll_presolve fully resolves the lower level, ALL
       // pairs are removed and HiGHS solves model_ as a plain LP -- which emits

@@ -184,7 +184,8 @@ namespace highs::bilevel
         // that is the primary user-facing output and is independent of -V.
         // Verbosity (-V) instead controls the AUXILIARY logging -- the PADM /
         // separation / probing LP solves -- which stay silent by default.
-        problem_.configure(options.threads(), /*main model output=*/true);
+        problem_.configure(options.threads(), /*main model output=*/true,
+                           options.presolve());
 
         // KKT build + UL/LL presolve + complementarity registration +
         // thread-scheduler setup.
