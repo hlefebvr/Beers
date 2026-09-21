@@ -24,9 +24,10 @@ namespace highs::bilevel
      * Stores the best (smallest) upper-level objective and the matching 1st/2nd
      * problem solution vectors (needed for box/pattern localization).
      */
-    template<class Real, class RealVector>
-    struct SharedIncumbent
+        struct SharedIncumbent
     {
+      using Real       = double;
+      using RealVector = std::vector<Real>;
       std::mutex  mutex_;
       bool        has_ = false;
       Real        best_ub_ = Real(0);

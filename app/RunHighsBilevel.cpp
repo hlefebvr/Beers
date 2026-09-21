@@ -5,7 +5,7 @@
 ///
 ///         Internalized into the fork from the wrapper repo. The reformulation
 ///         targets the fork-internal Highs directly (no model-interface template,
-///         no wrapper facade) via the hgs_* helpers in bilevel/data/highs_model_ops.hpp.
+///         no wrapper facade) via the hgs_* helpers in bilevel/data/highs_model_ops.h.
 ///         See docs/bilevel_internalization_plan.md.
 ///
 /// @author  Thomas Kleinert
@@ -19,8 +19,8 @@
 #include <stdlib.h>
 #include <string>
 
-#include <bilevel/core/kkt_reformulation.hpp>
-#include <bilevel/core/solver.hpp>
+#include <bilevel/core/kkt_reformulation.h>
+#include <bilevel/core/solver.h>
 #include <bilevel/core/status_codes.hpp>
 #include <bilevel/data/env_flag.hpp>
 #include <bilevel/data/file_handling.hpp>

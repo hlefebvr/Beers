@@ -56,13 +56,13 @@
 #include <string>
 #include <vector>
 
-#include <bilevel/core/ll_presolve.hpp>
-#include <bilevel/core/ul_presolve.hpp>
-#include <bilevel/data/highs_model_ops.hpp>
-#include <bilevel/data/instance_data.hpp>
-#include <bilevel/data/instance_loader.hpp>
+#include <bilevel/core/ll_presolve.h>
+#include <bilevel/core/ul_presolve.h>
+#include <bilevel/data/highs_model_ops.h>
+#include <bilevel/data/instance_data.h>
+#include <bilevel/data/instance_loader.h>
 #include <bilevel/data/ll_row_view.hpp>
-#include <bilevel/data/model_builder.hpp>
+#include <bilevel/data/model_builder.h>
 
 #include "TestUtil.hpp"
 
@@ -76,7 +76,7 @@ namespace
   bool near(double a, double b) { return std::fabs(a - b) <= 1e-12; }
 
   using InstanceLoader = highs::bilevel::util::InstanceLoader;
-  using InstanceData   = highs::bilevel::util::InstanceData<double, int, int>;
+  using InstanceData   = highs::bilevel::util::InstanceData;
   using LLPresolve     = highs::bilevel::core::LLPresolve;
   using ModelBuilder   = highs::bilevel::util::ModelBuilder;
   namespace hgs = highs::bilevel::util;
@@ -241,7 +241,7 @@ run_sign_checks(const std::string& stem)
 namespace
 {
   using InstanceLoaderT = highs::bilevel::util::InstanceLoader;
-  using InstanceDataT   = highs::bilevel::util::InstanceData<double, int, int>;
+  using InstanceDataT   = highs::bilevel::util::InstanceData;
   using LLPresolveT     = highs::bilevel::core::LLPresolve;
   using ULPresolveT     = highs::bilevel::core::ULPresolve;
   using ModelBuilderT   = highs::bilevel::util::ModelBuilder;
@@ -468,6 +468,267 @@ namespace
     std::printf("all checks passed (ulpre)\n");
     return 0;
   }
+
+  // ---- synth_release: C1.b ub-side bound RELEASE -------------------------
+  // Layout: X=0 (leader, [0,1]); Y1=1, Y2=2 (followers, both [0,5]); one LL
+  // row RA=0, '<='.  dl (internal MAX convention) = 0 for Y1, +1 for Y2.
+  //   Y1's dl is 0 (the optimism catch), so it is NOT duality-fixed -- which
+  //   the release path needs (the release loop skips a fixed var).  Y1 being
+  //   objective-INDIFFERENT is also why RA does not force-bind: with a
+  //   positive dl the follower would push RA tight and the elastic chain
+  //   would (correctly) flip it, an incidental reduction that would muddy
+  //   this test.  The release is a FEASIBILITY fact, independent of dl.
+  //   Y2's dl is +1 with a positive coefficient, so d>0 (needs all-nonpos)
+  //   does not fix it either.
+  // Hand derivation against fbbt_rows_and_bounds():
+  //   RA: X + 3*Y1 + Y2 <= 8.  FBBT tightens Y1's upper interval to
+  //       (8 - lb(X) - lb(Y2))/3 = 8/3 < 5 -> released_ub_[Y1] set
+  //       (8/3 < 5 - kCertEps).  Its mu_ub column is then pinned to 0 in
+  //       apply_dual_side, dropping the ub complementarity pair.  Y2's upper
+  //       interval is 8 - lb(X) - 3*lb(Y1) = 8, capped by the declared ub 5,
+  //       so scratch_hi[Y2] == 5 == ub -> NO release: Y2 is the negative
+  //       control, its mu_ub column stays free-ranged.
+  //   RA carries TWO follower columns, so dominated_bounds() bails on it
+  //   (not a singleton) and cannot pin either mu_ub by the C1.d certificate.
+  //   The release is therefore the SOLE mechanism touching Y1's mu_ub, which
+  //   is what makes the HBS_LL_DEADROWS=0 mutation below a clean isolation.
+  // Follower response (max Y2, Y1 indifferent): Y2 = 5, and the optimistic
+  // leader picks Y1 = (3-X)/3 = 1 at X = 0; leader min X - Y1 - Y2 =
+  // (4/3)*X - 6 is minimized at X = 0, optimum -6.
+  int run_release(const std::string& stem)
+  {
+    InstanceLoaderT loader(stem + ".mps", stem + ".aux");
+    InstanceDataT data = loader.get_instance_data();
+    const int Y1 = 1, Y2 = 2;
+    check(data.ul_num_primal_vars == 1, "release: one leader variable");
+    check(data.ll_num_primal_vars == 2, "release: two follower variables");
+    check(data.ul_num_primal_constraints == 0, "release: no UL rows");
+
+    LLPresolveT pre;
+    pre.run(data);
+
+    check(pre.stats().bound_releases_ub == 1 &&
+              pre.stats().bound_releases_lb == 0,
+          "release: exactly one ub-side release (Y1), no lb release");
+    check(pre.stats().duality_fix_lb == 0 && pre.stats().duality_fix_ub == 0,
+          "release: neither follower duality-fixed (Y1 dl==0, Y2 coeff>0)");
+    check(pre.stats().dead_rows == 0 && pre.stats().forced_rows == 0 &&
+              pre.stats().lambda_pinned == 0,
+          "release: no dead/forced row and no elastic pin");
+    check(pre.stats().dominated_ub.found == 0 &&
+              pre.stats().dominated_lb.found == 0,
+          "release: no C1.d dominated bound (Y1 taken by the release first)");
+
+    Highs model;
+    const int fd = build_kkt(model, data, pre, /*run_apply_dominated=*/true);
+    check(near(hgs::hgs_ub(model, fd + (int)data.ub_dual_pos(0)), 0.0),
+          "release: Y1's mu_ub column (ub_dual_pos(0)) pinned to 0");
+    check(hgs::hgs_ub(model, fd + (int)data.ub_dual_pos(1)) >= kInf,
+          "release: Y2's mu_ub column stays free (ub attainable, no release)");
+    check(pre.stats().pairs_removed == 1,
+          "release: exactly one pair removed (Y1's ub pair)");
+
+    // Gate, same instance: with C1.b/FBBT off nothing is released and the
+    // mu_ub column is left free.
+    setenv("HBS_LL_DEADROWS", "0", 1);
+    InstanceLoaderT loader_off(stem + ".mps", stem + ".aux");
+    InstanceDataT data_off = loader_off.get_instance_data();
+    LLPresolveT pre_off;
+    pre_off.run(data_off);
+    check(pre_off.stats().bound_releases_ub == 0,
+          "release: HBS_LL_DEADROWS=0 disables the release");
+    Highs model_off;
+    const int fd_off =
+      build_kkt(model_off, data_off, pre_off, /*run_apply_dominated=*/true);
+    check(hgs::hgs_ub(model_off, fd_off + (int)data_off.ub_dual_pos(0)) >= kInf,
+          "release: with the gate off Y1's mu_ub is NOT pinned");
+    setenv("HBS_LL_DEADROWS", "1", 1);
+
+    if (failures)
+      { std::fprintf(stderr, "%d check(s) FAILED\n", failures); return 1; }
+    std::printf("all checks passed (release)\n");
+    return 0;
+  }
+
+  // ---- synth_c1c: C1.c elastic-chain flip + its verification loop --------
+  // Layout: X=0 (leader, [0,1]); Y=1 ([1,10]); S=2 ([0,+inf)); Z=3 ([0,5]).
+  // LL rows RF1=0, RC=1, both '<='.  dl (internal MAX convention) = 0 (Y),
+  // -10 (S), +1 (Z).
+  //   RF1: -X + 5*Y - S <= 2.  FBBT floors S at 5*lb(Y) - ub(X) - 2 =
+  //        5 - 1 - 2 = 2 > 0, so S's lb is never active: released_lb_[S] pins
+  //        mu_lb_S := 0.  S's stationarity row (max convention, dl_S = -10)
+  //        is  lambda_RF1 + mu_lb_S = 10, so lambda_RF1 pins to 10 > kPosTol.
+  //        The verification loop then re-runs FBBT with the candidate lambda's
+  //        lb relaxed to -inf; lambda_RF1 = 10 - mu_lb_S is RE-DERIVED from
+  //        the SAME released-mu equation (mu_lb_S is still 0), so the pin
+  //        survives and RF1 flips to '=' (flipped_row_, lambda_pinned).
+  //   RC: X + Z <= 6.  Z is not duality-fixed (d>0, coeff +1) and its box is
+  //        untouched by FBBT (Z <= 6 - lb(X) = 6, capped at 5 = ub), so no
+  //        mu of Z is pinned and Z's stationarity row leaves lambda_RC free:
+  //        RC is never a candidate.  This is the negative control -- a live
+  //        row that the flip loop must NOT touch.
+  //
+  // A DYING candidate (pinned on the fully-signed pass, dropped once the
+  // candidate set's lb is relaxed) is deliberately NOT attempted here because
+  // it is not constructible through this loader: every positive lambda pin is
+  // rooted in a released-mu (or fixed-side) stationarity EQUALITY, and
+  // fbbt_fixpoint re-derives that same equality identically after the lb
+  // relaxation -- so a candidate can only ever be confirmed, never dropped.
+  // The drop branch fires only for a pin propped up by a bare sign bound with
+  // no equality root, which the stationarity structure cannot produce.  The
+  // gate-off mutation below therefore carries the mutation burden.
+  //
+  // Follower (max -10*S + Z): Y = 1, S = 3-X, Z = 5; leader min
+  // -X + Y + 2*S + Z = 12 - 3*X gives X = 1, optimum 9.
+  int run_c1c(const std::string& stem)
+  {
+    InstanceLoaderT loader(stem + ".mps", stem + ".aux");
+    InstanceDataT data = loader.get_instance_data();
+    const int RF1 = 0, RC = 1, S = 2;
+    check(data.ul_num_primal_vars == 1, "c1c: one leader variable");
+    check(data.ll_num_primal_vars == 3, "c1c: three follower variables");
+    check(data.ul_num_primal_constraints == 0, "c1c: no UL rows");
+
+    LLPresolveT pre;
+    pre.run(data);
+
+    check(pre.stats().bound_releases_lb == 1,
+          "c1c: S's lb released (the pin source)");
+    check(pre.stats().lambda_pinned == 1,
+          "c1c: exactly one elastic pin (RF1)");
+    check(pre.stats().duality_fix_lb == 0 && pre.stats().duality_fix_ub == 0,
+          "c1c: no follower duality-fixed");
+    check(pre.row_sense_flipped(RF1) && !pre.row_sense_flipped(RC),
+          "c1c: RF1 flipped to '=', RC (control) not flipped");
+    check(data.constraint_sense[RF1] == hgs::hgs_equal() &&
+              data.constraint_sense[RC] != hgs::hgs_equal(),
+          "c1c: the flip is reflected in data.constraint_sense");
+
+    Highs model;
+    const int fd = build_kkt(model, data, pre, /*run_apply_dominated=*/true);
+    check(hgs::hgs_lb(model, fd + RF1) <= -kInf,
+          "c1c: flipped RF1's lambda is a FREE (eq) dual, free below");
+    check(near(hgs::hgs_lb(model, fd + RC), 0.0) &&
+              hgs::hgs_ub(model, fd + RC) >= kInf,
+          "c1c: control RC's lambda stays sign-constrained [0, inf)");
+
+    // Gate, same instance: with the elastic chain off RF1 is not flipped and
+    // no pin is recorded.
+    setenv("HBS_LL_ELASTIC", "0", 1);
+    InstanceLoaderT loader_off(stem + ".mps", stem + ".aux");
+    InstanceDataT data_off = loader_off.get_instance_data();
+    LLPresolveT pre_off;
+    pre_off.run(data_off);
+    check(pre_off.stats().lambda_pinned == 0 &&
+              !pre_off.row_sense_flipped(RF1) &&
+              data_off.constraint_sense[RF1] != hgs::hgs_equal(),
+          "c1c: HBS_LL_ELASTIC=0 disables the flip");
+    setenv("HBS_LL_ELASTIC", "1", 1);
+    (void)S;
+
+    if (failures)
+      { std::fprintf(stderr, "%d check(s) FAILED\n", failures); return 1; }
+    std::printf("all checks passed (c1c)\n");
+    return 0;
+  }
+
+  // ---- synth_glstand: the Gl/Hl (quadratic follower) stand-down ----------
+  // The .aux/loader path cannot express a nonzero Gl/Hl (the loader asserts
+  // Hl empty and reads no quadratic follower data), so the stand-down is
+  // tested at unit level: load a normal instance that fires a reduction, then
+  // inject a nonzero into data.Gl (and, separately, data.Hl) before run().
+  //
+  // synth_glstand: X=0 (leader, [0,4]); Y=1 (follower, [0,5]); LL row RF=0:
+  // -X + Y <= 0.  dl(Y) = -3 (max convention), coeff of Y in RF is +1 and
+  // finite lb -> duality fixing pins Y at lb 0 (duality_fix_lb == 1), and
+  // apply_dual_side pins Y's OPPOSITE-side mu (mu_ub) to 0.  Follower min 3*Y
+  // gives Y = 0; leader min -X + Y = -X gives X = 4, optimum -4.
+  //
+  // With a nonzero Gl (or Hl) run() sets enabled_ = false and returns before
+  // any rule: no stat fires, no primal bound is pinned, and apply_dual_side /
+  // lambda_fbbt_commit no-op, so the model's dual columns are untouched.  The
+  // SAME instance without the injection is the mutation contrast (rules fire).
+  int run_glstand(const std::string& stem)
+  {
+    // Baseline (no Gl): the reduction fires.
+    InstanceLoaderT loader_b(stem + ".mps", stem + ".aux");
+    InstanceDataT data_b = loader_b.get_instance_data();
+    check(data_b.ul_num_primal_vars == 1 && data_b.ll_num_primal_vars == 1,
+          "glstand: one leader and one follower variable");
+    LLPresolveT pre_b;
+    pre_b.run(data_b);
+    check(pre_b.enabled(), "glstand: baseline is enabled");
+    check(pre_b.stats().fired() && pre_b.stats().duality_fix_lb == 1,
+          "glstand: baseline fires the duality fix (Y -> lb)");
+    check(near(data_b.primal_vars.lb(1), 0.0) &&
+              near(data_b.primal_vars.ub(1), 0.0),
+          "glstand: baseline pins Y to [0, 0]");
+    Highs model_b;
+    const int fd_b = build_kkt(model_b, data_b, pre_b,
+                               /*run_apply_dominated=*/true);
+    check(near(hgs::hgs_ub(model_b, fd_b + (int)data_b.ub_dual_pos(0)), 0.0),
+          "glstand: baseline pins the fixed var's opposite-side mu_ub to 0");
+
+    // Stand-down (nonzero Gl): nothing fires, model untouched.
+    InstanceLoaderT loader_g(stem + ".mps", stem + ".aux");
+    InstanceDataT data_g = loader_g.get_instance_data();
+    data_g.Gl.add_entry(0, 0, 1.0);  // inject a quadratic follower term
+    LLPresolveT pre_g;
+    pre_g.run(data_g);
+    check(!pre_g.enabled(), "glstand: nonzero Gl disables the component");
+    check(!pre_g.stats().fired() && pre_g.stats().duality_fix_lb == 0,
+          "glstand: no rule fired under the stand-down");
+    check(near(data_g.primal_vars.lb(1), 0.0) &&
+              near(data_g.primal_vars.ub(1), 5.0),
+          "glstand: Y's box is UNTOUCHED (not fixed) under Gl");
+    check(pre_g.pinned_dual_ids().empty(),
+          "glstand: no dual pin was recorded");
+
+    // Model side: apply_dual_side / lambda_fbbt_commit are inert.  The model
+    // is built from CLEAN data (hpr cannot be handed a quadratic follower),
+    // and the appliers are driven with the stand-down presolve.
+    InstanceDataT data_c = InstanceLoaderT(stem + ".mps",
+                                           stem + ".aux").get_instance_data();
+    Highs model_c;
+    hgs::hgs_init(model_c);
+    ModelBuilderT::hpr(model_c, data_c);
+    const int fd_c = hgs::hgs_num_vars(model_c);
+    ModelBuilderT::dual_lower_level(model_c, data_c, fd_c);
+    const int n_dual = (int)data_c.num_ll_duals();
+    std::vector<double> lb_before(n_dual), ub_before(n_dual);
+    for (int k = 0; k < n_dual; ++k)
+      {
+        lb_before[k] = hgs::hgs_lb(model_c, fd_c + k);
+        ub_before[k] = hgs::hgs_ub(model_c, fd_c + k);
+      }
+    pre_g.apply_dual_side(model_c, data_c, fd_c);   // !enabled_ -> no-op
+    pre_g.lambda_fbbt_commit(model_c, data_g, fd_c); // Gl -> early return
+    bool untouched = true;
+    for (int k = 0; k < n_dual; ++k)
+      // exact equality: "untouched" means byte-identical, and near() would
+      // report inf != inf (inf - inf is NaN) on the free dual columns.
+      if (hgs::hgs_lb(model_c, fd_c + k) != lb_before[k] ||
+          hgs::hgs_ub(model_c, fd_c + k) != ub_before[k])
+        untouched = false;
+    check(untouched, "glstand: the appliers left every dual column untouched");
+    check(pre_g.stats().lambda_ubs_committed == 0 &&
+              pre_g.stats().mu_ubs_committed == 0,
+          "glstand: lambda_fbbt_commit committed nothing (Gl early return)");
+
+    // The Hl leg of the same guard.
+    InstanceDataT data_h = InstanceLoaderT(stem + ".mps",
+                                           stem + ".aux").get_instance_data();
+    data_h.Hl.add_entry(0, 0, 1.0);
+    LLPresolveT pre_h;
+    pre_h.run(data_h);
+    check(!pre_h.enabled() && !pre_h.stats().fired(),
+          "glstand: nonzero Hl also disables the component");
+
+    if (failures)
+      { std::fprintf(stderr, "%d check(s) FAILED\n", failures); return 1; }
+    std::printf("all checks passed (glstand)\n");
+    return 0;
+  }
 }
 
 int main(int argc, char** argv)
@@ -499,10 +760,13 @@ int main(int argc, char** argv)
 
   // Stem-dispatched rule tables (self-contained: they report and return).
   const std::string base = stem.substr(stem.find_last_of('/') + 1);
-  if (base == "synth_domb")   return run_domb(stem);
-  if (base == "synth_forced") return run_forced(stem);
-  if (base == "synth_c3")     return run_c3(stem);
-  if (base == "synth_ulpre")  return run_ulpre(stem);
+  if (base == "synth_domb")    return run_domb(stem);
+  if (base == "synth_forced")  return run_forced(stem);
+  if (base == "synth_c3")      return run_c3(stem);
+  if (base == "synth_ulpre")   return run_ulpre(stem);
+  if (base == "synth_release") return run_release(stem);
+  if (base == "synth_c1c")     return run_c1c(stem);
+  if (base == "synth_glstand") return run_glstand(stem);
 
   if (empty_d) run_empty_d_checks(stem);
   else         run_sign_checks(stem);

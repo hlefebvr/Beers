@@ -1580,7 +1580,12 @@ HPresolve::Result HPresolve::shrinkProblem(
         // row-pair release in dropResolvedComplementarityPairs; dropping it
         // in silence is how a substitution or duplicate-column merge that
         // bypassed removeFixedCol turns into a wrong "proven optimal".
-        highsLogUser(options->log_options, HighsLogType::kWarning,
+        // kError, not kWarning, matching the removed-unresolved verdict in
+        // dropResolvedComplementarityPairs: this release genuinely relaxes
+        // the model.  (highsLogUser gates the two levels identically, so
+        // this buys the greppable prefix and the "defect, not note" reading
+        // -- see review_backlog_2026_09.md 1.5 -- not different filtering.)
+        highsLogUser(options->log_options, HighsLogType::kError,
                      "complementarity column pair (primal col %d, dual col "
                      "%d) released because a member was deleted without a "
                      "recorded resolution; model may be relaxed\n",
@@ -1601,8 +1606,8 @@ HPresolve::Result HPresolve::shrinkProblem(
       if (nr != -1 && nl != -1) {
         remapped.push_back({nr, nl, pair.at_upper, pair.bound_val});
       } else {
-        // Same argument as the column-pair loop above.
-        highsLogUser(options->log_options, HighsLogType::kWarning,
+        // Same argument as the column-pair loop above, kError included.
+        highsLogUser(options->log_options, HighsLogType::kError,
                      "complementarity row pair (row %d, dual col %d) released "
                      "because a member was deleted without a recorded "
                      "resolution; model may be relaxed\n",
@@ -6984,12 +6989,17 @@ double HPresolve::complCertMargin(
 // firing to the scratch pass for the dry-out latch.
 //
 // NOTE on the scratch floor (`lb = max(lb, scratch.lb[col])` below): it is
-// deliberately left UNMARGINED -- a real, open gap, not an oversight.
-// scratch.lb/ub are the result of multi-round chained propagation through
-// DIFFERENT rows, a recurrence with no fixpoint and no defensible per-round
-// error bound.  Everything else in complementarityBoundTighten reads a
-// SINGLE row's activity or one-hop residual, the amplification model already
-// validated at the node level, and is margined below.
+// deliberately left UNMARGINED -- and as of 2026-09-21 that is a MEASURED
+// decision, not just a modelling one.  scratch.lb/ub are the result of
+// multi-round chained propagation through DIFFERENT rows, a recurrence with
+// no fixpoint and no defensible per-round error bound; everything else in
+// complementarityBoundTighten reads a SINGLE row's activity or one-hop
+// residual and is margined below.  Adding even the smallest margin of the
+// complCertMargin family to the floor flips ALL 262403 scratch-only
+// col-slack-zero commits on the curated set (their decisive residual is
+// exactly 0.0 and the minimum margin is 10x the rule's eps), while flipping
+// nothing else -- it would delete the dominant rule, not harden it.  Full
+// table: review_backlog_2026_09.md 1.7.
 // (measured amplification: docs/propagation_hardening.md)
 void HPresolve::complFreshImpliedBounds(
     HighsInt col, const ComplScratchBounds& scratch,

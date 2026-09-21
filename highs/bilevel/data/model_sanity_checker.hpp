@@ -15,8 +15,8 @@
 
 #include <iostream>
 
-#include <bilevel/data/highs_model_ops.hpp>
-#include <bilevel/data/instance_data.hpp>
+#include <bilevel/data/highs_model_ops.h>
+#include <bilevel/data/instance_data.h>
 
 // ----------------------------------------------------------------------------
 // class definitions
@@ -40,7 +40,7 @@ namespace highs::bilevel
 
       using IndexVector = std::vector<int>;
 
-      using InstanceData = highs::bilevel::util::InstanceData<double, int, int>;
+      using InstanceData = highs::bilevel::util::InstanceData;
       //@}
 
       /**

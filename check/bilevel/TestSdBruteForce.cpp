@@ -43,11 +43,11 @@
 #include <vector>
 
 #include <bilevel/data/file_handling.hpp>
-#include <bilevel/data/highs_model_ops.hpp>
-#include <bilevel/data/instance_data.hpp>
-#include <bilevel/data/instance_loader.hpp>
+#include <bilevel/data/highs_model_ops.h>
+#include <bilevel/data/instance_data.h>
+#include <bilevel/data/instance_loader.h>
 #include <bilevel/data/mip_solver_exit_codes.hpp>
-#include <bilevel/data/model_builder.hpp>
+#include <bilevel/data/model_builder.h>
 
 #include "TestUtil.hpp"
 
@@ -61,7 +61,7 @@ namespace
 
   using Real         = double;
   using Index        = int;
-  using InstanceData = highs::bilevel::util::InstanceData<double, int, int>;
+  using InstanceData = highs::bilevel::util::InstanceData;
   using ModelBuilder  = highs::bilevel::util::ModelBuilder;
   namespace hgs = highs::bilevel::util;
 

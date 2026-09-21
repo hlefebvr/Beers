@@ -1,0 +1,857 @@
+// -----------------------------------------------------------------------------
+/// @file
+/// @brief  Out-of-line bodies for PadmReformulation (see padm_reformulation.h):
+///         the two-block penalty-ADM reformulation used by the PADM heuristic
+///         (build/update of the 1st and 2nd block models, strong-duality error
+///         evaluation, objective cut, penalty weights).  Trivial accessors stay
+///         inline in the header.
+///
+/// @author  Thomas Kleinert
+// -----------------------------------------------------------------------------
+
+#include <bilevel/padm/padm_reformulation.h>
+
+namespace highs::bilevel
+{
+  namespace padm_heuristic
+  {
+PadmReformulation::PadmReformulation(const InstanceData& instance_data,
+		      RelaxationMode relaxation_mode)
+	:	  data_(),
+	  map_Gl_index_to_Gl_unique_pos_(),
+	  relaxation_mode_(relaxation_mode),
+	  has_objective_cut_(false),
+	  objective_cut_row_(0),
+	  strong_duality_error_(4.2e6),
+	  ul_objective_value_(0),
+	  ul_p_objective_value_(0),
+	  ll_objective_value_(0)
+      {
+	::highs::bilevel::util::hgs_init(model_1st_);
+	::highs::bilevel::util::hgs_init(model_2nd_);
+	data_ = instance_data;
+      }
+
+void
+PadmReformulation::build_models()
+      {
+	// idempotent: a persistent instance (in-tree node heuristic) is
+	// solved repeatedly through PadmHeuristic::solve, which calls
+	// build_models each time
+	if (models_built_) return;
+	models_built_ = true;
+
+	// map each Gl index to its position among Gl.unique_indices()
+	// (holes for indices not present)
+	map_Gl_index_to_Gl_unique_pos_.resize(data_.num_primal_vars);
+	Count Gl_unique_pos = 0;
+	for (Index global_var_idx : data_.Gl.unique_indices())
+	  {
+	    map_Gl_index_to_Gl_unique_pos_[global_var_idx] = Gl_unique_pos;
+	    ++Gl_unique_pos;
+	  }
+
+	build_1st();
+
+	build_2nd();
+
+	// experiment: barrier for the cold initial solves (PADM_IPM_INIT=1);
+	// use_primal_simplex() switches back to simplex for the warm re-solves.
+	//
+	// IPM-init knob semantics (single-sourced here and in use_ipm_init):
+	// PADM_IPM_INIT is the PERMANENT build-time switch (both models start
+	// on barrier); options.ipm_init()/HBS_PADM_IPM instead routes through
+	// use_ipm_init(), whose first-solve-only ipm_pending flags WIN from
+	// the first solve onward (solve_1st/solve_2nd force LP_METHOD back to
+	// primal simplex after that first barrier solve).  Both env gates are
+	// parsed by hbs_env_on, so "=0"/"off" DISABLES them (a bare presence
+	// test used to treat "=0" as enabled).
+	if (::highs::bilevel::util::hbs_env_on("PADM_IPM_INIT", false))
+	  {
+	    ::highs::bilevel::util::hgs_param(model_1st_, util::SolverIntParam::LP_METHOD, IntValue(3), false);
+	    ::highs::bilevel::util::hgs_param(model_2nd_, util::SolverIntParam::LP_METHOD, IntValue(3), false);
+	  }
+
+	// diagnostics: enable solver logging via environment variable
+	if (::highs::bilevel::util::hbs_env_on("PADM_SOLVER_LOG", false))
+	  {
+	    ::highs::bilevel::util::hgs_param(model_1st_, util::SolverIntParam::OUTPUT_FLAG, IntValue(1), false);
+	    ::highs::bilevel::util::hgs_param(model_2nd_, util::SolverIntParam::OUTPUT_FLAG, IntValue(1), false);
+	    auto unique_pairs = [](const SparseMatrix& m) {
+	      std::set<std::pair<Index, Index>> s;
+	      for (Count pos = 0; pos < m.num_nonzeros(); ++pos)
+		s.insert({m.row(pos), m.col(pos)});
+	      return s.size();
+	    };
+	    std::cout << "[padm-debug] split: ul_constrs " << data_.ul_num_primal_constraints
+		      << ", ll_constrs " << data_.ll_num_primal_constraints
+		      << ", ul_vars " << data_.ul_num_primal_vars
+		      << ", ll_vars " << data_.ll_num_primal_vars << std::endl;
+	    std::cout << "[padm-debug] instance matrices (nnz/unique): "
+		      << "A " << data_.A.num_nonzeros() << "/" << unique_pairs(data_.A)
+		      << ", B " << data_.B.num_nonzeros() << "/" << unique_pairs(data_.B)
+		      << ", C " << data_.C.num_nonzeros() << "/" << unique_pairs(data_.C)
+		      << ", D " << data_.D.num_nonzeros() << "/" << unique_pairs(data_.D)
+		      << ", dl " << data_.dl.num_nonzeros()
+		      << ", ll_lb " << data_.ll_num_var_with_lb
+		      << ", ll_ub " << data_.ll_num_var_with_ub
+		      << " | model1 " << ::highs::bilevel::util::hgs_num_vars(model_1st_) << "x" << ::highs::bilevel::util::hgs_num_constrs(model_1st_)
+		      << ", model2 " << ::highs::bilevel::util::hgs_num_vars(model_2nd_) << "x" << ::highs::bilevel::util::hgs_num_constrs(model_2nd_)
+		      << std::endl;
+	  }
+      }
+
+void
+PadmReformulation::arm_tick_clamp(Highs& m, double tick_clamp)
+      {
+	const double stop_tick = m.cumulativeSyntheticTick() + tick_clamp;
+	Highs* mp = &m;
+	m.setCallback(
+	  [mp, stop_tick](int, const std::string&,
+			  const HighsCallbackOutput*,
+			  HighsCallbackInput* data_in, void*)
+	  {
+	    if (mp->cumulativeSyntheticTick() > stop_tick)
+	      data_in->user_interrupt = true;
+	  },
+	  nullptr);
+	m.startCallback(kCallbackSimplexInterrupt);
+      }
+
+void
+PadmReformulation::disarm_tick_clamp(Highs& m)
+      {
+	// stop only; the (inert) callback stays installed so repeated
+	// arm/disarm cycles are cheap and never leave a dangling activation
+	m.stopCallback(kCallbackSimplexInterrupt);
+      }
+
+MIPSolverExitCode
+PadmReformulation::solve_1st(Real time_limit, double tick_clamp)
+      {
+	// Budget already spent: report the deadline instead of asking HiGHS to
+	// solve in ~0 seconds (a limit <= kMinSolveSecs aborts the simplex at
+	// iteration 0 -> kNotset -> kError -> throw).  Load-bearing: the
+	// terminator checks the wall deadline only at the TOP of the ADM loop.
+	// A pre-check on the INPUT, never a reclassification of the output --
+	// mapping a real kError to TIME_LIMIT would silently swallow genuine
+	// faults.  (bug history: docs/determinism.md)
+	if (time_limit <= kMinSolveSecs) return MIPSolverExitCode::TIME_LIMIT;
+	// a real solve supersedes an externally seeded 1st-block solution
+	seeded_1st_.clear();
+	if (ipm_pending_1st_)
+	  {
+	    // cold first solve by barrier (crossover yields the basis the
+	    // primal-simplex re-solves warm-start from)
+	    ::highs::bilevel::util::hgs_param(model_1st_, util::SolverIntParam::LP_METHOD, IntValue(3), false);
+	  }
+	::highs::bilevel::util::hgs_param(model_1st_, util::SolverRealParam::TIME_LIMIT, Real(time_limit), false);
+	// tick clamp: LP solves only -- a MIP 1st block solves its node LPs
+	// on internal Highs instances whose ticks the outer counter never
+	// sees, so the clamp could not fire there anyway
+	const bool clamp_1st = tick_clamp > 0.0 && !mip_1st_;
+	if (clamp_1st) arm_tick_clamp(model_1st_, tick_clamp);
+	// MIP 1st block (imposed certified integrality): no basis/tree to
+	// re-solve warm from, so seed the previous iterate as a MIP start --
+	// see impose_integrality.  An infeasible seed (e.g. cut off by a new
+	// objective cut) is silently discarded by HiGHS, never accepted.
+	try
+	  {
+	    ::highs::bilevel::util::hgs_optimize(model_1st_,
+						 mip_1st_ ? mip_start_1st_
+							  : RealVector());
+	  }
+	catch (...)
+	  {
+	    if (clamp_1st) disarm_tick_clamp(model_1st_);
+	    throw;
+	  }
+	if (clamp_1st) disarm_tick_clamp(model_1st_);
+	if (mip_1st_
+	    && ::highs::bilevel::util::hgs_status_or(model_1st_, MIPSolverExitCode::NUMERIC)
+		 == MIPSolverExitCode::OPTIMAL)
+	  mip_start_1st_ = model_1st_.getSolution().col_value;
+	if (ipm_pending_1st_)
+	  {
+	    ::highs::bilevel::util::hgs_param(model_1st_, util::SolverIntParam::LP_METHOD, IntValue(1), false);
+	    ipm_pending_1st_ = false;
+	  }
+
+	// NUMERIC, not a throw: an unmappable sub-solve status must not
+	// unwind past padm_root_giveup and take a standing incumbent with
+	// it.  NUMERIC both stops the ADM loop (DefaultTerminator) and
+	// keeps the incumbent-restoring tail, which backlog 3.6 put there.
+	// See backlog 3.11.
+	return ::highs::bilevel::util::hgs_status_or(
+	  model_1st_, MIPSolverExitCode::NUMERIC);
+      }
+
+MIPSolverExitCode
+PadmReformulation::solve_2nd(Real time_limit, double tick_clamp)
+      {
+	// see solve_1st: an exhausted budget is a deadline, not an error
+	if (time_limit <= kMinSolveSecs) return MIPSolverExitCode::TIME_LIMIT;
+	// a real solve supersedes an externally seeded 2nd-block solution
+	seeded_2nd_.clear();
+	if (ipm_pending_2nd_)
+	  {
+	    ::highs::bilevel::util::hgs_param(model_2nd_, util::SolverIntParam::LP_METHOD, IntValue(3), false);
+	  }
+	::highs::bilevel::util::hgs_param(model_2nd_, util::SolverRealParam::TIME_LIMIT, Real(time_limit), false);
+	const bool clamp_2nd = tick_clamp > 0.0;
+	if (clamp_2nd) arm_tick_clamp(model_2nd_, tick_clamp);
+	try
+	  {
+	    ::highs::bilevel::util::hgs_optimize(model_2nd_);
+	  }
+	catch (...)
+	  {
+	    if (clamp_2nd) disarm_tick_clamp(model_2nd_);
+	    throw;
+	  }
+	if (clamp_2nd) disarm_tick_clamp(model_2nd_);
+	if (ipm_pending_2nd_)
+	  {
+	    ::highs::bilevel::util::hgs_param(model_2nd_, util::SolverIntParam::LP_METHOD, IntValue(1), false);
+	    ipm_pending_2nd_ = false;
+	  }
+
+	// NUMERIC, not a throw: an unmappable sub-solve status must not
+	// unwind past padm_root_giveup and take a standing incumbent with
+	// it.  NUMERIC both stops the ADM loop (DefaultTerminator) and
+	// keeps the incumbent-restoring tail, which backlog 3.6 put there.
+	// See backlog 3.11.
+	return ::highs::bilevel::util::hgs_status_or(
+	  model_2nd_, MIPSolverExitCode::NUMERIC);
+      }
+
+void
+PadmReformulation::use_ipm_init()
+      {
+	ipm_pending_1st_ = true;
+	ipm_pending_2nd_ = true;
+      }
+
+void
+PadmReformulation::seed_2nd_solution(const RealVector& duals)
+      {
+	require(Dimension(duals.size()) == ::highs::bilevel::util::hgs_num_vars(model_2nd_));
+	seeded_2nd_ = duals;
+      }
+
+PadmReformulation::Count
+PadmReformulation::restrict_dual_columns(const RealVector& lb, const RealVector& ub)
+      {
+	require(models_built_);
+	require(lb.size() == ub.size());
+	const Index n_cols = ::highs::bilevel::util::hgs_num_vars(model_2nd_);
+	const Index n = std::min(Index(lb.size()), n_cols);
+	Count n_tightened = Count(0);
+	for (Index k = Index(0); k < n; ++k)
+	  {
+	    bool changed = false;
+	    if (lb[k] > ::highs::bilevel::util::hgs_lb(model_2nd_, k))
+	      {
+		::highs::bilevel::util::hgs_lb(model_2nd_, k, lb[k]);
+		changed = true;
+	      }
+	    if (ub[k] < ::highs::bilevel::util::hgs_ub(model_2nd_, k))
+	      {
+		::highs::bilevel::util::hgs_ub(model_2nd_, k, ub[k]);
+		changed = true;
+	      }
+	    if (changed) ++n_tightened;
+	  }
+	return n_tightened;
+      }
+
+void
+PadmReformulation::seed_1st_solution(const RealVector& primals)
+      {
+	require(Dimension(primals.size()) == ::highs::bilevel::util::hgs_num_vars(model_1st_));
+	seeded_1st_ = primals;
+      }
+
+void
+PadmReformulation::configure_models(IntValue threads, bool output)
+      {
+	::highs::bilevel::util::hgs_param(model_1st_, util::SolverIntParam::NUM_THREADS, threads, false);
+	::highs::bilevel::util::hgs_param(model_1st_, util::SolverIntParam::OUTPUT_FLAG,
+			  IntValue(output ? 1 : 0), false);
+	::highs::bilevel::util::hgs_param(model_2nd_, util::SolverIntParam::NUM_THREADS, threads, false);
+	::highs::bilevel::util::hgs_param(model_2nd_, util::SolverIntParam::OUTPUT_FLAG,
+			  IntValue(output ? 1 : 0), false);
+      }
+
+bool
+PadmReformulation::set_penalty_weights(const RealVector& weights)
+      {
+	if (data_.Gl.num_nonzeros() > 0) return false;
+	require(models_built_);
+	require(Dimension(weights.size())
+		== ::highs::bilevel::util::hgs_num_vars(model_2nd_));
+	if (pw_b_.empty())
+	  {
+	    // dense lower-level rhs, original bounds of the bound-paired
+	    // variables, and the equality-row mask (equality rows carry no
+	    // complementarity pair: their gap term is identically zero on
+	    // the 1st model's feasible set, and their free duals must get a
+	    // zero 2nd-model objective coefficient, or epsilon-sized primal
+	    // residuals would open unbounded rays)
+	    pw_b_.assign(data_.ll_num_primal_constraints, Real(0));
+	    for (Count p = 0; p < data_.b.num_nonzeros(); ++p)
+	      pw_b_[data_.b.index(p) - data_.ul_num_primal_constraints]
+		= data_.b.value(p);
+	    pw_eq_row_.assign(data_.ll_num_primal_constraints, 0);
+	    for (Index pos = 0; pos < data_.ll_num_primal_constraints; ++pos)
+	      pw_eq_row_[pos] =
+		(data_.constraint_sense[data_.ul_num_primal_constraints + pos]
+		 == ::highs::bilevel::util::hgs_equal()) ? 1 : 0;
+	    pw_lb_.resize(data_.ll_num_var_with_lb);
+	    for (Index pos = 0; pos < data_.ll_num_var_with_lb; ++pos)
+	      pw_lb_[pos] = ::highs::bilevel::util::hgs_lb(
+		model_1st_, data_.ll_var_with_lb_idxs[pos]);
+	    pw_ub_.resize(data_.ll_num_var_with_ub);
+	    for (Index pos = 0; pos < data_.ll_num_var_with_ub; ++pos)
+	      pw_ub_[pos] = ::highs::bilevel::util::hgs_ub(
+		model_1st_, data_.ll_var_with_ub_idxs[pos]);
+	  }
+	pw_ = weights;
+	pw_active_ = true;
+	return true;
+      }
+
+void
+PadmReformulation::update_1st(Real penalty_param)
+      {
+	// 1. update the linear coeffs, starting from the invariant part
+	// cu^T x + du^T y (cached on first call)
+	if (base_coeffs_1st_.empty())
+	  {
+	    base_coeffs_1st_.assign(::highs::bilevel::util::hgs_num_vars(model_1st_), 0);
+
+	    /// c_u ^T x
+	    for (Count pos=0; pos<data_.cu.num_nonzeros(); ++pos)
+	      {
+		Index var_idx = data_.cu.index(pos);
+		Real val = data_.cu.value(pos);
+		base_coeffs_1st_[var_idx] += val;
+	      }
+
+	    /// du^T y
+	    for (Count pos=0; pos<data_.du.num_nonzeros(); ++pos)
+	      {
+		Index idx = data_.du.index(pos);
+		Real val = data_.du.value(pos);
+		base_coeffs_1st_[idx] += val;
+	      }
+	  }
+	// member scratch: copies the cached base INTO the existing buffer
+	// instead of allocating a fresh dense vector per ADM iteration
+	coeffs_scratch_1st_ = base_coeffs_1st_;
+	RealVector& coeffs = coeffs_scratch_1st_;
+
+	/// - (mu*C^T lambda)^T x
+	/// fetch the 2nd solution once instead of one X() call per nonzero
+	const RealVector& lambda = solution_2nd();
+	if (pw_active_)
+	  {
+	    // weighted gap, (x, y)-dependent parts with lambda fixed:
+	    //   - rho sum_i w_i lambda_i (Cx + Dy)_i
+	    //   + rho sum_j w_lb,j lambda_lb,j y_j - rho sum_j w_ub,j lambda_ub,j y_j
+	    // (at w == 1 this collapses to the identity branch below via
+	    // dual feasibility D^T lambda - lambda_lb + lambda_ub = dl)
+	    for (Count pos = 0; pos < data_.C.num_nonzeros(); ++pos)
+	      {
+		const Index lambda_idx =
+		  data_.C.row(pos) - data_.ul_num_primal_constraints;
+		coeffs[data_.C.col(pos)] -= penalty_param * pw_[lambda_idx]
+		  * data_.C.value(pos) * lambda[lambda_idx];
+	      }
+	    for (Count pos = 0; pos < data_.D.num_nonzeros(); ++pos)
+	      {
+		const Index lambda_idx =
+		  data_.D.row(pos) - data_.ul_num_primal_constraints;
+		coeffs[data_.D.col(pos)] -= penalty_param * pw_[lambda_idx]
+		  * data_.D.value(pos) * lambda[lambda_idx];
+	      }
+	    for (Index pos = 0; pos < data_.ll_num_var_with_lb; ++pos)
+	      {
+		const Index dual_idx = data_.lb_dual_pos(pos);
+		coeffs[data_.ll_var_with_lb_idxs[pos]] +=
+		  penalty_param * pw_[dual_idx] * lambda[dual_idx];
+	      }
+	    for (Index pos = 0; pos < data_.ll_num_var_with_ub; ++pos)
+	      {
+		const Index dual_idx = data_.ub_dual_pos(pos);
+		coeffs[data_.ll_var_with_ub_idxs[pos]] -=
+		  penalty_param * pw_[dual_idx] * lambda[dual_idx];
+	      }
+	  }
+	else
+	  {
+	for(Count pos=0; pos<data_.C.num_nonzeros(); ++pos)
+	  {
+	    Index col_idx = data_.C.col(pos); // this equals the variable index
+	    Index row_idx = data_.C.row(pos);
+	    Real C_val = data_.C.value(pos);
+	    Index lambda_idx = row_idx - data_.ul_num_primal_constraints; // row idx due to C^T
+	    coeffs[col_idx] -= penalty_param * C_val * lambda[lambda_idx];
+	  }
+
+	/// -mu*dl^T y
+	for (Count pos=0; pos<data_.dl.num_nonzeros(); ++pos)
+	  {
+	    Index idx = data_.dl.index(pos);
+	    Real val = data_.dl.value(pos);
+	    coeffs[idx] -= penalty_param*val;
+	  }
+	  }
+
+	// set linear objective coefficents
+	::highs::bilevel::util::hgs_obj_coeffs(model_1st_, coeffs);
+
+	// 2. update the quadratic coeffs
+	///   this depends whether or not the lower level is quadratic!
+	///   if the lower level is linear, then all quadratric terms remain unchanged
+	if (data_.Gl.num_nonzeros() > 0)
+	  {
+	    // the full quadratic objective is 0.5 x Hu x + 0.5 y Gu y - 0.5 mu y Gl y
+	    //
+	    // The 0.5 Hu + 0.5 Gu part is model-constant (data_ never
+	    // changes), so its triangular map is built ONCE; only the
+	    // penalty-scaled Gl merge varies per iteration.  This replaces
+	    // the remove_qobj + 3x hgs_add_qobj_coeffs sequence, each of
+	    // which re-READ the model hessian into a fresh std::map every
+	    // ADM iteration.  hgs_pass_hessian_from_map replaces the model
+	    // hessian wholesale, so the end state is identical.
+	    if (!hess_1st_base_built_)
+	      {
+		auto add = [this](const SparseMatrix& mat, Real scale)
+		{
+		  for (Count pos = 0; pos < mat.num_nonzeros(); ++pos)
+		    {
+		      HighsInt r = (HighsInt)mat.row(pos);
+		      HighsInt c = (HighsInt)mat.col(pos);
+		      if (r > c) std::swap(r, c);
+		      hess_1st_base_[{r, c}] +=
+			((r == c) ? 2.0 : 1.0) * scale * mat.value(pos);
+		    }
+		};
+		add(data_.Hu, Real(0.5));
+		add(data_.Gu, Real(0.5));
+		hess_1st_base_built_ = true;
+	      }
+	    auto hess = hess_1st_base_;
+	    for (Count pos = 0; pos < data_.Gl.num_nonzeros(); ++pos)
+	      {
+		HighsInt r = (HighsInt)data_.Gl.row(pos);
+		HighsInt c = (HighsInt)data_.Gl.col(pos);
+		if (r > c) std::swap(r, c);
+		hess[{r, c}] += ((r == c) ? 2.0 : 1.0)
+		  * (-0.5 * penalty_param) * data_.Gl.value(pos);
+	      }
+	    ::highs::bilevel::util::hgs_pass_hessian_from_map(model_1st_, hess);
+	  }
+
+	::highs::bilevel::util::hgs_update(model_1st_);
+      }
+
+void
+PadmReformulation::update_2nd()
+      {
+	// 1. update the linear coeffs, starting from the invariant part
+	// b^T lambda - y.lb^T lambda_lower + y.ub^T lambda_upper (cached on
+	// first call; the model bounds never change during the iteration)
+	if (base_coeffs_2nd_.empty())
+	  {
+	    base_coeffs_2nd_.assign(::highs::bilevel::util::hgs_num_vars(model_2nd_), 0);
+
+	    /// b^T * \lambda
+	    for (Count pos = 0; pos < data_.b.num_nonzeros(); ++pos)
+	      {
+		const Real b_entry =  data_.b.value(pos); // b
+		const Index lambda_idx = data_.b.index(pos) - data_.ul_num_primal_constraints;
+		base_coeffs_2nd_[lambda_idx] += b_entry;
+	      }
+
+	    /// - y.lb^T * lambda_lower + y.ub^T * lambda_upper
+	    for (Index pos = 0; pos < data_.ll_num_var_with_lb; ++pos)
+	      {
+		const Index primal_var_idx = data_.ll_var_with_lb_idxs[pos];
+		const Real coeff = ::highs::bilevel::util::hgs_lb(model_1st_, primal_var_idx);
+		const Index dual_var_idx = data_.lb_dual_pos(pos);
+		base_coeffs_2nd_[dual_var_idx] -= coeff;
+	      }
+	    for (Index pos = 0; pos < data_.ll_num_var_with_ub; ++pos)
+	      {
+		const Index primal_var_idx = data_.ll_var_with_ub_idxs[pos];
+		const Real coeff = ::highs::bilevel::util::hgs_ub(model_1st_, primal_var_idx);
+		const Index dual_var_idx = data_.ub_dual_pos(pos);
+		base_coeffs_2nd_[dual_var_idx] += coeff;
+	      }
+	  }
+	// member scratch, same rationale as coeffs_scratch_1st_ in update_1st
+	RealVector& coeffs = coeffs_scratch_2nd_;
+	/// fetch the 1st solution once instead of one X() call per nonzero
+	const RealVector& x = solution_1st();
+	if (pw_active_)
+	  {
+	    // weighted gap, linear in lambda with (x, y) fixed:
+	    //   coeff[lambda_i]    = w_i * (b - Cx - Dy)_i     (0 on eq rows)
+	    //   coeff[lambda_lb,j] = w_lb,j * (y_j - lb_j)
+	    //   coeff[lambda_ub,j] = w_ub,j * (ub_j - y_j)
+	    // Slacks are clamped at 0: solver-tolerance residuals would put
+	    // epsilon-negative costs on nonnegative duals (and any cost on
+	    // the free equality duals), opening unbounded rays the identity
+	    // form never has. At exact primal feasibility the clamp is a
+	    // no-op, and boundedness follows term by term.
+	    coeffs.assign(base_coeffs_2nd_.size(), Real(0));
+	    pw_act_.assign(data_.ll_num_primal_constraints, Real(0));
+	    for (Count pos = 0; pos < data_.C.num_nonzeros(); ++pos)
+	      pw_act_[data_.C.row(pos) - data_.ul_num_primal_constraints]
+		+= data_.C.value(pos) * x[data_.C.col(pos)];
+	    for (Count pos = 0; pos < data_.D.num_nonzeros(); ++pos)
+	      pw_act_[data_.D.row(pos) - data_.ul_num_primal_constraints]
+		+= data_.D.value(pos) * x[data_.D.col(pos)];
+	    for (Index pos = 0; pos < data_.ll_num_primal_constraints; ++pos)
+	      coeffs[pos] = pw_eq_row_[pos] ? Real(0)
+		: pw_[pos] * std::max(Real(0), pw_b_[pos] - pw_act_[pos]);
+	    for (Index pos = 0; pos < data_.ll_num_var_with_lb; ++pos)
+	      {
+		const Index dual_idx = data_.lb_dual_pos(pos);
+		coeffs[dual_idx] = pw_[dual_idx] * std::max(Real(0),
+		  x[data_.ll_var_with_lb_idxs[pos]] - pw_lb_[pos]);
+	      }
+	    for (Index pos = 0; pos < data_.ll_num_var_with_ub; ++pos)
+	      {
+		const Index dual_idx = data_.ub_dual_pos(pos);
+		coeffs[dual_idx] = pw_[dual_idx] * std::max(Real(0),
+		  pw_ub_[pos] - x[data_.ll_var_with_ub_idxs[pos]]);
+	      }
+	  }
+	else
+	  {
+	coeffs = base_coeffs_2nd_;
+
+	/// - x^T * C^T * lambda == - (Cx)^T * lambda
+	for (Count pos = 0; pos < data_.C.num_nonzeros(); ++pos)
+	  {
+	    const Index col_idx = data_.C.col(pos);
+	    const Index row_idx = data_.C.row(pos);
+	    const Real c_ij = data_.C.value(pos);
+	    const Index lambda_idx = row_idx - data_.ul_num_primal_constraints;
+	    coeffs[lambda_idx] -= c_ij * x[col_idx];
+	  }
+	  }
+
+	/// set linear objective of the 2nd padm problem
+	::highs::bilevel::util::hgs_obj_coeffs(model_2nd_, coeffs);
+
+	// 2. update/set the quadratic objective.  NOTE: must happen after the
+	// initial feasible point for the 2nd PADM exists, else the model with
+	// quadratic terms set may be unbounded.
+	if (data_.Gl.num_nonzeros() > 0)
+	  {
+	    // -0.5 mu Gl mu at the shifted dual indices.  The map is
+	    // MODEL-CONSTANT (no penalty factor here), so it is built once
+	    // and re-passed wholesale each iteration -- the old
+	    // remove_qobj + hgs_add_qobj_coeffs pair re-read the model
+	    // hessian into a fresh std::map every call for the same result.
+	    if (!hess_2nd_built_)
+	      {
+		// index shift to arrive at the dual variables mu for the
+		// primal variables
+		const Index idx_shift = data_.num_ll_duals();
+		const Index n2 = ::highs::bilevel::util::hgs_num_vars(model_2nd_);
+		for (Count pos = 0; pos < data_.Gl.num_nonzeros(); ++pos)
+		  {
+		    const Index col =
+		      map_Gl_index_to_Gl_unique_pos_[data_.Gl.col(pos)] + idx_shift;
+		    ensure(col >= 0);
+		    ensure(col < n2);
+		    const Index row =
+		      map_Gl_index_to_Gl_unique_pos_[data_.Gl.row(pos)] + idx_shift;
+		    ensure(row >= 0);
+		    ensure(row < n2);
+		    HighsInt r = (HighsInt)row, c = (HighsInt)col;
+		    if (r > c) std::swap(r, c);
+		    hess_2nd_[{r, c}] +=
+		      ((r == c) ? 2.0 : 1.0) * (-0.5) * data_.Gl.value(pos);
+		  }
+		hess_2nd_built_ = true;
+	      }
+	    ::highs::bilevel::util::hgs_pass_hessian_from_map(model_2nd_, hess_2nd_);
+	  }
+	::highs::bilevel::util::hgs_update(model_2nd_);
+      }
+
+void
+PadmReformulation::use_primal_simplex()
+      {
+	::highs::bilevel::util::hgs_param(model_1st_, util::SolverIntParam::LP_METHOD, IntValue(1), false);
+	::highs::bilevel::util::hgs_param(model_2nd_, util::SolverIntParam::LP_METHOD, IntValue(1), false);
+      }
+
+bool
+PadmReformulation::ul_objective_is_linear() const
+      {
+	return (data_.Hu.num_nonzeros() == 0) && (data_.Gu.num_nonzeros() == 0);
+      }
+
+void
+PadmReformulation::add_or_update_objective_cut(Real rhs)
+      {
+	if (!has_objective_cut_)
+	  {
+	    // accumulate cu^T x + du^T y into dense coefficients
+	    RealVector dense_coeffs(::highs::bilevel::util::hgs_num_vars(model_1st_), 0);
+	    for (Count pos = 0; pos < data_.cu.num_nonzeros(); ++pos)
+	      {
+		dense_coeffs[data_.cu.index(pos)] += data_.cu.value(pos);
+	      }
+	    for (Count pos = 0; pos < data_.du.num_nonzeros(); ++pos)
+	      {
+		dense_coeffs[data_.du.index(pos)] += data_.du.value(pos);
+	      }
+	    // compress to sparse representation
+	    IndexVector cut_idxs;
+	    RealVector cut_coeffs;
+	    for (Index var_idx = 0; var_idx < Index(dense_coeffs.size()); ++var_idx)
+	      {
+		if (dense_coeffs[var_idx] != Real(0))
+		  {
+		    cut_idxs.push_back(var_idx);
+		    cut_coeffs.push_back(dense_coeffs[var_idx]);
+		  }
+	      }
+	    objective_cut_row_ = ::highs::bilevel::util::hgs_num_constrs(model_1st_);
+	    ::highs::bilevel::util::hgs_add_constr(model_1st_, cut_coeffs.size(), cut_idxs, cut_coeffs,
+				  ::highs::bilevel::util::hgs_less_equal(), rhs, "ul_objective_cut");
+	    has_objective_cut_ = true;
+	  }
+	else
+	  {
+	    ::highs::bilevel::util::hgs_rhs(model_1st_, objective_cut_row_, rhs);
+	  }
+	::highs::bilevel::util::hgs_update(model_1st_);
+      }
+
+PadmReformulation::Real
+PadmReformulation::eval_strong_duality_error()
+      {
+	if (pw_active_)
+	  {
+	    // the 2nd model's objective is the WEIGHTED gap here (kept for
+	    // the penalized objective); feasibility must be decided by the
+	    // true unweighted gap, computed explicitly pair by pair
+	    weighted_gap_ = ::highs::bilevel::util::hgs_obj_val(model_2nd_);
+	    const RealVector& xy = solution_1st();
+	    const RealVector& lambda = solution_2nd();
+	    pw_act_.assign(data_.ll_num_primal_constraints, Real(0));
+	    for (Count pos = 0; pos < data_.C.num_nonzeros(); ++pos)
+	      pw_act_[data_.C.row(pos) - data_.ul_num_primal_constraints]
+		+= data_.C.value(pos) * xy[data_.C.col(pos)];
+	    for (Count pos = 0; pos < data_.D.num_nonzeros(); ++pos)
+	      pw_act_[data_.D.row(pos) - data_.ul_num_primal_constraints]
+		+= data_.D.value(pos) * xy[data_.D.col(pos)];
+	    strong_duality_error_ = 0;
+	    for (Index pos = 0; pos < data_.ll_num_primal_constraints; ++pos)
+	      strong_duality_error_ += lambda[pos] * (pw_b_[pos] - pw_act_[pos]);
+	    for (Index pos = 0; pos < data_.ll_num_var_with_lb; ++pos)
+	      strong_duality_error_ +=
+		lambda[data_.lb_dual_pos(pos)]
+		* (xy[data_.ll_var_with_lb_idxs[pos]] - pw_lb_[pos]);
+	    for (Index pos = 0; pos < data_.ll_num_var_with_ub; ++pos)
+	      strong_duality_error_ +=
+		lambda[data_.ub_dual_pos(pos)]
+		* (pw_ub_[pos] - xy[data_.ll_var_with_ub_idxs[pos]]);
+	    return strong_duality_error_;
+	  }
+
+	strong_duality_error_ = 0;
+	// -0.5 mu * Gl * mu + (b-Cx)^T \lambda + bounds_stuff
+	strong_duality_error_ += ::highs::bilevel::util::hgs_obj_val(model_2nd_);
+
+	/// fetch the 1st solution once instead of one X() call per nonzero
+	const RealVector& xy = solution_1st();
+	// -dl^T y
+      	for(Count pos=0; pos < data_.dl.num_nonzeros(); ++pos)
+      	{
+      	  strong_duality_error_ -= data_.dl.value(pos) * xy[data_.dl.index(pos)];
+      	}
+
+	// additional stuff if lower level is quadratic
+	// if lower level is linear the respective matrices are empty...
+	// -0.5 y^T Gl y
+	for (Count pos = 0; pos < data_.Gl.num_nonzeros(); ++pos)
+	  {
+	    const Real y_l = xy[data_.Gl.row(pos)];
+	    const Real y_r = xy[data_.Gl.col(pos)];
+	    strong_duality_error_ -= y_l * 0.5 * data_.Gl.value(pos) * y_r;
+	  }
+	return strong_duality_error_;
+      }
+
+void
+PadmReformulation::eval_lower_level_objective_value()
+      {
+	ll_objective_value_ = 0;
+	/// fetch the 1st solution once instead of one X() call per nonzero
+	const RealVector& xy = solution_1st();
+	// dl^T y
+      	for(Count pos=0; pos < data_.dl.num_nonzeros(); ++pos)
+      	{
+      	  ll_objective_value_ += data_.dl.value(pos) * xy[data_.dl.index(pos)];
+      	}
+	// 0.5 y^T Gl y
+	for (Count pos = 0; pos < data_.Gl.num_nonzeros(); ++pos)
+	  {
+	    const Real y_l = xy[data_.Gl.row(pos)];
+	    const Real y_r = xy[data_.Gl.col(pos)];
+	    ll_objective_value_ += y_l * data_.Gl.value(pos) * y_r;
+	  }
+      }
+
+void
+PadmReformulation::eval_upper_level_objective_value()
+      {
+	// Null upper level value
+	ul_objective_value_ = 0;
+	/// fetch the 1st solution once instead of one X() call per nonzero
+	const RealVector& xy = solution_1st();
+	// cu^T x
+	for (Count pos=0; pos<data_.cu.num_nonzeros(); ++pos)
+	  {
+	    ul_objective_value_ += data_.cu.value(pos) * xy[data_.cu.index(pos)];
+	  }
+	// du^T y
+	for (Count pos=0; pos<data_.du.num_nonzeros(); ++pos)
+	  {
+	    ul_objective_value_ += data_.du.value(pos) * xy[data_.du.index(pos)];
+	  }
+	// 0.5 * x Hu x
+	for (Count pos=0; pos<data_.Hu.num_nonzeros(); ++pos)
+	  {
+	    const Real x_l = xy[data_.Hu.row(pos)];
+	    const Real x_r = xy[data_.Hu.col(pos)];
+	    ul_objective_value_ += 0.5 * x_l * data_.Hu.value(pos) * x_r;
+	  }
+	// 0.5 * y Gu y
+	for (Count pos=0; pos<data_.Gu.num_nonzeros(); ++pos)
+	  {
+	    const Real y_l = xy[data_.Gu.row(pos)];
+	    const Real y_r = xy[data_.Gu.col(pos)];
+	    ul_objective_value_ += 0.5 * y_l * data_.Gu.value(pos) * y_r;
+	  }
+      }
+
+void
+PadmReformulation::eval_upper_level_p_objective_value(Real penalty_param)
+      {
+	// the penalized objective the alternation actually minimizes: with
+	// per-pair weights active that is the weighted gap, not the true one
+	ul_p_objective_value_ = ul_objective_value_
+	  + penalty_param * (pw_active_ ? weighted_gap_ : strong_duality_error_);
+      }
+
+const PadmReformulation::RealVector&
+PadmReformulation::solution_1st()
+      {
+	if (!seeded_1st_.empty())
+	  {
+	    return seeded_1st_;
+	  }
+	// The old per-entry hgs_x copy THREW on an unseeded pre-solve access;
+	// a ref to a short col_value would instead hand callers silent OOB.
+	// Keep the loud failure mode.
+	require((Index)model_1st_.getSolution().col_value.size() >=
+		::highs::bilevel::util::hgs_num_vars(model_1st_));
+	return model_1st_.getSolution().col_value;
+      }
+
+const PadmReformulation::RealVector&
+PadmReformulation::solution_2nd()
+      {
+	if (!seeded_2nd_.empty())
+	  {
+	    return seeded_2nd_;
+	  }
+	require((Index)model_2nd_.getSolution().col_value.size() >=
+		::highs::bilevel::util::hgs_num_vars(model_2nd_));
+	return model_2nd_.getSolution().col_value;
+      }
+
+void
+PadmReformulation::impose_integrality(const std::vector<Index>& cols)
+      {
+	// batched: the per-column setter is O(num_col) inside HiGHS, and this
+	// runs right after the (batched) relax_integer_vars above -- leaving
+	// it per-column would put the O(num_col^2) build back on the default
+	// PADM path, once per portfolio member.
+	::highs::bilevel::util::hgs_vtype_set(
+	    model_1st_, cols, ::highs::bilevel::util::hgs_integer());
+	mip_1st_ = mip_1st_ || !cols.empty();
+      }
+
+double
+PadmReformulation::synthetic_ticks() const
+      {
+        return model_1st_.cumulativeSyntheticTick()
+             + model_2nd_.cumulativeSyntheticTick();
+      }
+
+void
+PadmReformulation::build_1st()
+      {
+	// build the first PADM models
+	ModelBuilder::hpr(model_1st_, data_);
+	/// relax integer/binary to continuous if requested
+	relax_integer_vars();
+	/// require that model matches needed properties for the theory to work
+	require(ModelSanityChecker::sizes_are_sane(model_1st_,
+						     data_));
+	require(ModelSanityChecker::constraints_all_linear(model_1st_));
+	require(ModelSanityChecker::inequalities_have_correct_sense(model_1st_,
+								      data_.ul_num_primal_constraints,
+								      data_.ll_num_primal_constraints));
+	require(ModelSanityChecker::ll_vars_all_continuous(model_1st_,
+							     data_.ul_num_primal_vars,
+							     data_.ll_num_primal_vars));
+      }
+
+void
+PadmReformulation::relax_integer_vars()
+      {
+	if (relaxation_mode_ == RelaxationMode::NONE)
+	  return;
+	const Index ul = data_.ul_num_primal_vars;
+	const Index ll = data_.ll_num_primal_vars;
+	Index start = (relaxation_mode_ == RelaxationMode::LP_LP) ? Index(0) : ul;
+	const Index end = ul + ll;
+	// batched: the per-column setter is O(num_col) inside HiGHS
+	::highs::bilevel::util::hgs_vtype_range(
+	    model_1st_, start, end - 1, ::highs::bilevel::util::hgs_continuous());
+      }
+
+void
+PadmReformulation::build_2nd()
+      {
+	ModelBuilder::dual_lower_level_native(model_2nd_, data_, Index(0));
+	/// delete objective of the 2nd padm problem
+	RealVector coeffs(::highs::bilevel::util::hgs_num_vars(model_2nd_), 0);
+	::highs::bilevel::util::hgs_obj_coeffs(model_2nd_, coeffs);
+	if (data_.Gl.num_nonzeros() > 0)
+	  {
+	    ::highs::bilevel::util::hgs_remove_qobj(model_2nd_);
+	  }
+	// The linearity check must run AFTER this model exists (build_1st runs
+	// first and would only see an empty model).  NB currently vacuous:
+	// hgs_is_qcp is hardcoded false because HiGHS has no quadratic
+	// constraints at all -- kept as the correct place for the check should
+	// that ever change.
+	ensure(ModelSanityChecker::constraints_all_linear(model_2nd_));
+      }
+
+  } // namespace padm_heuristic
+} // namespace highs::bilevel

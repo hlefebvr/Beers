@@ -212,8 +212,11 @@ Two further review corrections, neither changing the decision:
 - `HPresolve.cpp` emits the SAME "model may be relaxed" verdict for column and
   row pairs deleted without resolution at two other sites, both still
   `kWarning`. So "this is the one release reason that actually relaxes the
-  model" is wrong; it is one of three. The other two are candidates for the
-  same treatment and are NOT addressed here.
+  model" is wrong; it is one of three. ~~The other two are candidates for the
+  same treatment and are NOT addressed here.~~ **DONE 2026-09-21:** both
+  `shrinkProblem` release sites (column-pair and row-pair) raised to `kError`,
+  with the comment citing the greppable-prefix reason rather than the
+  retracted "filtered in batch runs" one.
 
 ### 1.6 REFUTED 2026-09-09 · was MEDIUM · integral shift on complementarity members
 > Conclusion CONFIRMED on review, **stated reason RETRACTED.** The entry
@@ -242,7 +245,7 @@ instances at `-t 20` (`[P16]` instrument on every `transformColumn` shift):
 the code reading stands; there is simply no reachable pair to shift. Nothing
 implemented.
 
-### 1.7 PARKED 2026-09-09 (measured, no near-miss) · MEDIUM · unmargined scratch-FBBT floor
+### 1.7 CLOSED 2026-09-21 (margin measured: REJECTED) · MEDIUM · unmargined scratch-FBBT floor
 > Park CONFIRMED in kind on review (re-measured over 63 instances:
 > `col-slack-zero` 33 scratch-only commits with decisive `r_ub` exactly 0.0,
 > `col-slack-pos` 92 commits with worst margin 0.046 = 46000x eps,
@@ -282,6 +285,41 @@ scale exceeds ~116 -- a behaviour change of unknown sign on a strength-critical
 rule, which is exactly the shape of the two fixes this review round had to
 revert. The follow-up experiment that would settle it: instrument the
 would-be margin at those three sites, count the flips, and only then decide.
+
+**EXPERIMENT RUN 2026-09-21 -- the prediction above was INVERTED, margin
+REJECTED.** Temporary `[P17B]` instrument (env `HBS_P17B`, read-only): for
+every scratch-only commit, re-evaluate the full rule chain on a variant whose
+scratch floor is widened outward by the column's worst one-hop margin
+`maxM = max over live incident rows of complCertMargin(row)/|val|`, and log
+decisive value, margined value, and which rule the margined chain fires.
+Full 434-instance sweep at `-t 20`, `-j 1`, jobs 3:
+
+| rule | scratch-only commits | instances | flips |
+|---|---|---|---|
+| `col-slack-zero` | **262 403** | 13 | **262 403 = ALL** (262 388 to none, 15 to `col-slack-pos`) |
+| `col-slack-pos` | 319 | 4 | 0 (decisive >= 2.20e-2, shave ~1e-5) |
+| `col-dual-pos` | 17 | 2 | 0 (decisive >= 1.0) |
+
+The inversion: every `col-slack-zero` decisive value is exactly `+/-0.0`, and
+the SMALLEST possible margin in the family (`10 * primal_feastol / |val|` ~=
+1e-5 at unit scale) is already 10x the rule's `eps = 1e-6` -- so the margin is
+not "inert on the exact-zero cases", it fails ALL of them, categorically, at
+any row scale. Meanwhile `col-slack-pos` never comes within three orders of
+magnitude of flipping (the "row scale > ~116" arithmetic aimed at the wrong
+rule). Margining the floor would not harden it; it would delete the dominant
+rule outright on 13 instances. (The 15 `col-slack-pos` reroutes are crossed
+scratch boxes where both certificates held and the else-if order picked
+`col-slack-zero`; under the margin they would pin the dual instead of the
+primal -- academic once the margin is rejected.)
+
+Decision: the floor stays unmargined, now by measurement rather than by
+"no near-miss". The soundness comfort is also sharper than before: across all
+262 739 scratch-only commits the decisive value is either exactly `+/-0.0` or
+`>= 2.2e-2` -- nothing anywhere near the threshold on either side, consistent
+with exact propagation arithmetic, not accumulated drift sitting on eps.
+(Counts vs the 2026-09-09 table: `col-slack-zero` 262 403 = identical,
+`col-dual-pos` 17 = identical, `col-slack-pos` 366 -> 319 on the current tip.)
+Instrument stripped after the sweep; this table is its record.
 
 ### 1.8 FIXED 2026-09-09 · MEDIUM · ll_presolve C1.d tolerance points the wrong way
 > Change CONFIRMED correct on review, including the lb-side mirror
@@ -718,7 +756,7 @@ range. Not reproducible today (sizes matched `numCol`/`numRow` at all 63
 instrumented calls). Left alone deliberately: clearing them changes propagation
 state on a path with no measured traffic. The in-code comment says so.
 
-### 2.4 REVERTED 2026-09-09 · MEDIUM · all-columns-fixed prune rests on one guard
+### 2.4 FIXED 2026-09-21 (first repair REVERTED 2026-09-09) · MEDIUM · all-columns-fixed prune rests on one guard
 `highs/mip/HighsSearch.cpp`, `branch()`, the `branchingdecision.column == -1` block
 
 **The premise stands; the attempted repair did not and was backed out.**
@@ -775,6 +813,22 @@ precondition holds. Note the queue route risks livelock: a requeued node returns
 with the same LP, the same violated pair and the same absent candidate. A
 comment at the call site records this. Neither route is worth building on a path
 with zero observed traffic.
+
+**FIXED 2026-09-21, upstream of the prune.** The repair lives in the
+complementarity CANDIDATE loop, not at the prune: when the no-op guard finds
+the standard primal-tight child already implied (`col_upper <= bound_val` /
+`col_lower >= bound_val` for the pair's side), it now FLIPS the pin to the
+opposite side whenever that side still tightens, instead of `continue`. The
+flipped pin plus the existing bound on the original side genuinely enforces
+`residual = 0`, so a violated pair always yields a branchable candidate and
+the prune can no longer swallow one. This supplies the disjunction the
+reverted guard could not: both children strictly tighten, no state-machine
+changes (the sibling flip installs `{compl_sibling_col, kUpper, 0}`
+unconditionally, independent of the first child's boundtype, so the flipped
+pin composes with the existing pair-branch machinery). If NEITHER side
+tightens the pair really is decided and the skip is correct. Verified: build
++ 53/53 ctest, spot checks byte-identical to the cleanupstack2-300 baseline
+(biella1/ex9/interKP-100-100-2-1/mushroom-best objectives and node counts).
 
 ### 2.5 FIXED 2026-09-09 · MEDIUM · node re-evaluation drops row pins
 `highs/mip/HighsSearch.cpp`, the all-integers-fixed `lpCopy` fallback
@@ -2131,21 +2185,28 @@ Four of the six original targets were done on branch `refactor`
   installed (finding 5.5). It needed nothing from `HighsMipSolver` but
   `mipdata_` and `options_mip_`, and `HighsMipSolverData` is a struct.
   Still **OPEN**: the `TreeSearchDriver` for the subtree/sticky machinery.
-- **OPEN (smaller than it was)** `highs/bilevel/core/kkt_reformulation.hpp` —
-  now **2902** lines, down from 4085: the SD cut cleanup took the separation
-  models and the lazy template builder with it, so two of the four proposed
-  seams (`separation_models.hpp` ~400, and most of `sd_template_builder.hpp`
-  ~990) no longer exist. What remains worth extracting is
-  `slater_dual_bounds.hpp` (~680) and `sd_exact_row.hpp` (~540).
-
-  **Caveat added 2026-09-09, before anyone starts:** the file is now **3000**
-  lines, and it is a SINGLE monolithic `class KktReformulation` spanning
-  lines 80–2996. Both proposed extractions are member functions of that class
-  reading its members directly, so neither is a file move — either one needs
-  a base class / mixin or free functions taking the state, i.e. a design
-  change, not the "structural, no behaviour change" this section promises.
-  Scope it as a design change or drop it; it is not the cheap split the
-  entry's line counts imply.
+- **DONE 2026-09-21 (both seams, scoped by measurement)** — branch
+  `kkt-restructure`. `slater_dual_bounds.hpp` (743 lines): the whole
+  HBS_SLATER pipeline as free functions over `slater::Inputs` — the caveat's
+  predicted design cost turned out small because the block's REAL member
+  surface was only {model_, data_, first_dual_var_idx_, slater_budget_}
+  (the other underscore hits were column-name string prefixes); the class
+  keeps a 12-line forwarder owning the ensure_c_rows/build_d_rows cache
+  contracts, and slater_budget_ died as a member. `sd_exact_row.hpp` (277):
+  only the PURE leaves moved — leader_binarization_certified (surface:
+  model_+data_, consensus passed by const ref; public forwarder kept for
+  solver.hpp's banner) and SdRowSpec/build_sd_row_spec (data_ only). The
+  entry's old ~540 estimate for this seam included add_exact_sd_row and the
+  mode plumbing, which have since grown stateful couplings (lambda oracle,
+  capbound links, u_sd/link maps, both presolve objects) and stay on the
+  class — extracting them needs an SdExactState design, not a file move.
+  setup_root_heuristics was also re-split (the version dropped at the
+  cleanup-stack rebase, re-derived on the trunk). kkt_reformulation.hpp:
+  3637 → 2792 lines. Still >150 lines inside the class:
+  configure_root_heuristic_engines (~247, mostly the measured coupling-gate
+  narrative), screen_sd_gate (~238), and the b_of_vector..configure tail
+  region the span metric overstates. ctest 51/51; cert coverage =
+  TestSdCertRefusal + both TestSdBruteForce arms.
 - **PREMISE GONE 2026-09-09** `highs/bilevel/core/kkt_heuristics.hpp` — the
   named target no longer exists. `heuristics_callback` was decomposed by the
   `heuristics-rework` merge into a `run_heuristics` dispatcher plus per-phase
@@ -2286,7 +2347,7 @@ Four of the six original targets were done on branch `refactor`
   through the compl-cut checker -- their validity claims are exercised by
   the existing `hbs-test-sd-bound` / `sd-bruteforce` / `rootagg-delivery`
   binaries.
-- **MOSTLY DONE 2026-09-20** `TestLLPresolve.cpp` now dispatches on the
+- **DONE 2026-09-21** `TestLLPresolve.cpp` dispatches on the
   instance stem and covers, each with a hand-derived synthetic instance and a
   mutation check (a broken C1.d ub predicate fails 3 assertions): C1.d
   dominated bounds (ub side, lb side, the slack / non-singleton / fixed-side
@@ -2297,22 +2358,66 @@ Four of the six original targets were done on branch `refactor`
   with elastic gated off to isolate C3), the `apply_dual_side` dual-column
   index arithmetic (via the `lb_dual_pos`/`ub_dual_pos` layout accessors),
   and `ULPresolve` (leader FBBT + pure-leader dominated-column fixing).
-  Still untested: the ub-side bound RELEASE, C1.c flip verification (the
-  relax-and-reverify loop), and the `Gl`/`Hl` stand-down.
-- **OPEN** Upstream's own unit tests only run with `ALL_TESTS=ON`, which is not
-  the default build config.
+  The three remaining corners are now covered too (each with a firing +
+  control assertion, a gate-off mutation, and a reference-optimum end-to-end
+  + `_llpoff` arm):
+  - **ub-side bound RELEASE** (`synth_release`): FBBT tightens Y1's ub below
+    its declared bound (release -> `mu_ub` pinned to 0), Y2's ub stays
+    attainable (control); the release row is deliberately non-singleton so
+    `dominated_bounds` cannot pin the same column, making the
+    `HBS_LL_DEADROWS=0` mutation a clean isolation.
+  - **C1.c flip verification** (`synth_c1c`): a released `mu_lb` pins
+    `lambda_RF1 = 10`, the relax-and-reverify loop confirms the pin survives
+    the candidate's lb being relaxed to `-inf`, and the row flips to `=`
+    (free eq dual on the model); the control row `RC` stays a live
+    inequality; `HBS_LL_ELASTIC=0` is the mutation. A DYING candidate (pinned
+    on the signed pass, dropped under relaxation) is documented
+    non-constructible through the loader: every positive lambda pin is rooted
+    in a released-mu/fixed-side stationarity EQUALITY that `fbbt_fixpoint`
+    re-derives identically after the relaxation, so the drop branch fires
+    only for a pin propped by a bare sign bound with no equality root, which
+    the stationarity structure cannot produce -- the gate-off mutation
+    carries the burden there.
+  - **`Gl`/`Hl` stand-down** (`synth_glstand`, unit-level -- the `.aux`
+    loader cannot express nonzero `Gl`/`Hl`): injects a `Gl` (and separately
+    `Hl`) nonzero into a loaded `InstanceData`, asserts `enabled()` is false,
+    no stat fires, the primal box is untouched, and `apply_dual_side` /
+    `lambda_fbbt_commit` leave every dual column byte-identical; the
+    un-mutated run is the mutation contrast (the duality fix fires). A
+    read-only `LLPresolve::enabled()` accessor was added for the positive
+    assertion.
+  ctest 228/228 (was 219; +3 unit + 3 end-to-end + 3 `_llpoff`).
+- **DONE 2026-09-21** ~~Upstream's own unit tests only run with `ALL_TESTS=ON`,
+  which is not the default build config.~~ CI now configures with
+  `-DALL_TESTS=ON`; verified locally first: 219/219 ctest green including
+  `unit_tests_all` (332 upstream test cases, ~1.26M assertions, 13.5 s) on the
+  latent-fixes tip -- the fork passes upstream's own suite for the files it
+  edits (HPresolve, HighsSearch, HighsDomain, ...). Compile cost ~46 test TUs,
+  ccache-absorbed. Local dev builds: add `-DALL_TESTS=ON` when touching
+  upstream files.
 
 ---
 
 ## 9. PARKED (deliberate, with reason)
 
 - **Concurrency.** `complTiming` / `hpresolve_compl_time_global` non-atomic
-  globals raced by parallel workers; the `heur_spent_` data race between the
-  main thread and the async greedy lane; `DrvTimer` accumulating into plain
+  globals raced by parallel workers; `DrvTimer` accumulating into plain
   doubles from worker threads; the `nodeProfile()` process-wide singleton;
   `shared_incumbent` publish-order tie-breaks. **Reason:** `-j 1` is the
   default, so none of these is reachable in normal use. Revisit if parallel
   search is turned on.
+  **FIXED 2026-09-21 (carved out):** the `heur_spent_` race between the main
+  thread and the async greedy lane. Unlike the others it was reachable
+  whenever the parallel greedy/PADM overlap ran: the lane charged
+  `heur_spent_ += greedy_secs_` at lane end while the main thread charged
+  the polish/PADM and REWOUND the counter for the seed pass — so whether the
+  parallel pass's greedy spend survived the rewind depended on thread
+  timing. Now `heur_spent_` is `std::atomic<Real>` (single-writer: only the
+  main thread assigns/charges via `charge_heur_spent`; the lane only loads
+  it through `heur_pool_left`), the lane's cost is charged at the JOIN in
+  `greedy_candidate` (every join is followed by exactly one call), and
+  `greedy_compute_root` resets `greedy_secs_` on entry so a bailed-out lane
+  charges 0 instead of re-billing a stale time.
 - **Greedy determinism.** `bilevel_greedy.hpp` has zero `det_effort()` uses and
   seven `steady_clock` budgets, so `HBS_DETERMINISTIC` does not actually make it
   deterministic. **Reason:** could not be demonstrated to bite — greedy does not

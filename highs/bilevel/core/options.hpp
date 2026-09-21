@@ -17,12 +17,11 @@ namespace highs::bilevel
 {
   namespace core
   {
-    template<typename T_Real, typename T_Count>
     class Options
     {
     public:
-      using Real  = T_Real;
-      using Count = T_Count;
+      using Real  = double;
+      using Count = int;
 
       Options()
         : time_limit_(3600.0)

@@ -14,7 +14,7 @@
 // ----------------------------------------------------------------------------
 
 #include <bilevel/core/time_traits.hpp>
-#include <bilevel/data/algo_options.hpp>
+#include <bilevel/data/hgs_options.hpp>
 
 // ----------------------------------------------------------------------------
 // class definitions
@@ -25,32 +25,27 @@ namespace highs::bilevel
   namespace padm_heuristic
   {
 
-    template<typename T_Real, typename T_IntValue, typename T_Count, typename T_Solver_Options>
-    class Options:
-      public util::AlgoOptions<T_Real, T_IntValue, T_Count, T_Solver_Options,
-				Options<T_Real, T_IntValue, T_Count, T_Solver_Options>>
+    class Options
     {
     public:
 
       /** @name  Type definitions. */
       //@{
-      using Base = util::AlgoOptions<T_Real, T_IntValue, T_Count, T_Solver_Options,
-				      Options<T_Real, T_IntValue, T_Count, T_Solver_Options>>;
+      // (The former util::AlgoOptions CRTP base was a relict: its ONE member,
+      // solver_options_, had no reader anywhere.  Deleted with the templates.)
+      using Real     	   = double;
+      using IntValue       = int;
+      using Count    	   = int;
+      using SolverOptions = highs::bilevel::util::HGSOptions;
 
-      using Real     	   = typename Base::Real;
-      using IntValue       = typename Base::IntValue;
-      using Count    	   = typename Base::Count;
-      using SolverOptions = typename Base::SolverOptions;
-
-      using TimeTraits   = highs::bilevel::TimeTraits<Real>;
+      using TimeTraits   = highs::bilevel::TimeTraits;
       using TimeDuration = typename TimeTraits::TimeDuration;
       //@}
 
       /**
        * @brief  Constructor.
        */
-      Options():
-	Base()
+      Options()
       { reset_impl(); }
 
       /**
@@ -60,7 +55,6 @@ namespace highs::bilevel
       reset()
       {
 	reset_impl();
-	Base::reset();
 	return *this;
       } // reset
 
