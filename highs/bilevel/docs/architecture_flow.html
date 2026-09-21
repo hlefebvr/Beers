@@ -391,7 +391,7 @@
 
     <div class="step vx">
       <div class="step-head"><h3>Setup + complementarity probing</h3><span class="chip vx">EXTENDED</span><span class="file">runSetup() · complementarityProbing</span></div>
-      <p>Root structures built; the <b>complementarity probe</b> (fix one side of a pair, propagate, harvest fixings and conflicts) runs serially at <code>-j 1</code> or on a background thread at <code>-j &gt; 1</code>.</p>
+      <p>Root structures built; the <b>complementarity probe</b> runs serially at <code>-j 1</code> or on a background thread at <code>-j &gt; 1</code>, in three escalating tiers: a <b>propagation-only sweep</b> over both sides of every pair (classic probing, no LP — harvests the free refutations and cascades first), <b>reduced-cost fixing</b> from the duals of every new base optimum (refutes a side without an LP), then the <b>LP-backed probes</b> — force a side, warm re-solve under the cutoff (iteration-capped), a crossing proves the other side globally.</p>
       <div class="lanes ext-item">
         <div class="lane ext ext-item"><span class="ext-mark">◇</span><b>Probe by-products</b><span class="sub">harvest a root lower bound from the probe's side-LPs; turn refuted sides' dual proofs into global cuts (todo.md)</span></div>
         <div class="lane ext ext-item"><span class="ext-mark">◇</span><b>Parallel probe fan-out</b><span class="sub">partition the probe order across workers instead of one background thread (todo.md)</span></div>
@@ -424,11 +424,11 @@
 
     <div class="step c">
       <div class="step-head"><h3>Root heuristics (solver-driven hook)</h3><span class="chip c">CUSTOM</span><span class="file">HighsMipHeuristicHook.h · core/kkt_heuristics.hpp</span></div>
-      <p>The MIP core invokes the hook at its <b>native heuristic timings</b>: the first root LP (before any separation), each separation round's re-solved point while no incumbent exists, root done, and every K-th node. The manager runs lanes concurrently, injects the single best candidate; every point is <b>re-certified MIP-side</b>, never trusted.</p>
+      <p>The MIP core invokes the hook at its <b>native heuristic timings</b>: the first root LP (before any separation), each separation round's re-solved point while no incumbent exists, root done, and every K-th node. The engines run as a <b>chain under one soft wall budget</b> (checked between engines), ordered by the leader↔follower coupling gate; every candidate is <b>re-certified MIP-side</b>, never trusted.</p>
       <div class="lanes">
-        <div class="lane c"><b>Greedy</b> follower response<span class="sub">fix x, solve the true follower LP → bilevel feasible by construction; + bound-move search</span></div>
+        <div class="lane c"><b>Greedy</b> follower response<span class="sub">fix x, solve the true follower LP → bilevel feasible by construction, duals complete the KKT point; disabled above the coupling threshold, where PADM dominates it</span></div>
+        <div class="lane c"><b>Candidate polish</b><span class="sub">each greedy candidate is rounded/re-solved where it is built; the polished point — objective and warm-start vectors — is promoted to PADM's seed</span></div>
         <div class="lane c"><b>PADM</b> portfolio<span class="sub">alternate primal/dual blocks with penalties; N diversified workers, shared incumbent</span></div>
-        <div class="lane c"><b>LP-point rounding</b><span class="sub">decode a side per pair, re-solve; a feasible polish is exact</span></div>
         <div class="lane c"><b>Pair-aware FJ</b> (off at −j 1)<span class="sub">exact 1-D breakpoint minimizer for the concave min(a,b) violation</span></div>
       </div>
     </div>
@@ -519,7 +519,7 @@
 </section>
 
 <footer>
-  Sources: <code>highs/bilevel/README.md</code>, <code>UPSTREAM_DIFF.md</code>, <code>docs/sd_architecture.md</code>, <code>docs/heuristics.md</code>, <code>docs/ll_presolve_spec.md</code>. Fork tip <code>6dff23982</code>, branch <code>bilevel</code>.
+  Sources: <code>highs/bilevel/README.md</code>, <code>UPSTREAM_DIFF.md</code>, <code>docs/sd_architecture.md</code>, <code>docs/heuristics.md</code>, <code>docs/ll_presolve_spec.md</code>. Fork tip <code>7057b8ca3</code>, branch <code>bilevel</code>.
 </footer>
 </div>
 <script>
