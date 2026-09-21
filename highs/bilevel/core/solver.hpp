@@ -186,7 +186,7 @@ namespace highs::bilevel
                                problem_.ll_presolve().stats().secs))
                   << "\n";
 
-        std::cout << lg::log_title("KKT Model") << std::flush;
+        std::cout << lg::log_title("Single-level Reformulation") << std::flush;
         // Build the LP model: HPR + dual lower level
         problem_.build_model();
         // Register complementarity conditions (column- and row-based) with
@@ -223,10 +223,10 @@ namespace highs::bilevel
 
 
 
-        // The KKT model block stays open: HiGHS appends its Presolve /
-        // Compl. presolve / Extended formulation rows to it as those phases
-        // finish (HighsMipSolver, HighsSdRootAggregate), and the search
-        // block's title closes it.
+        // The block stays open: HiGHS appends its Presolve / Compl. presolve
+        // / Extended formulation rows to it as those phases finish
+        // (HighsMipSolver, HighsSdRootAggregate), and the Root block's title
+        // closes it.
         problem_.print_kkt_model_rows(kkt_build_secs_);
 
         // Slater-type dual bounds (HBS_SLATER=1 report only, =apply

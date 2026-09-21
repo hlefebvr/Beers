@@ -286,6 +286,15 @@ bool HighsMipSolver::runRootRestartPhase(HighsMipWorker& master_worker,
   mipdata_->root_eval_active_ = true;
   mipdata_->evaluateRootNode(master_worker);
   mipdata_->root_eval_active_ = false;
+  // The handover from the root phase to the tree, stated once: everything
+  // above is preparation reported in blocks, everything below is the tree
+  // table and the report, at column 0.  Only for a bilevel model -- a
+  // vanilla MIP has no root block to hand over from.
+  if (!submip && !options_mip_->timeless_log &&
+      model_->bilevel_.from_bilevel_driver() &&
+      modelstatus_ == HighsModelStatus::kNotset)
+    highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+                 "\nStart branch-and-bound\n");
   profiling_->stop(kMipClockEvaluateRootNode);
   reportRootTimingBlock(*this, root_eval_index, root_timing_presolve,
                         root_timing_setup, rt_base);

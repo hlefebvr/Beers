@@ -1220,7 +1220,7 @@ namespace highs::bilevel
         rhs.insert(rhs.end(), lp.row_lower_.begin(), lp.row_lower_.end());
         rhs.insert(rhs.end(), lp.row_upper_.begin(), lp.row_upper_.end());
 
-        std::cout << lg::log_row("Reformulation",
+        std::cout << lg::log_row("Model",
                                  size.str() +
                                    lg::log_paren(lg::log_secs(double(build_secs))))
                   << lg::log_row("Coefficients",

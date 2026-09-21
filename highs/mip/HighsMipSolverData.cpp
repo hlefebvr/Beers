@@ -5735,7 +5735,8 @@ restart:
     // Opens the search block (and closes the KKT model block above it).
     if (!bnb_block_open_) {
       highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-                   "\n%s", highs::bilevel::util::log_rule().c_str());
+                   "\n%s",
+                   highs::bilevel::util::log_title("Root").c_str());
       bnb_block_open_ = true;
     }
     // Objective reported with the same offset/sense treatment as the tree
@@ -5747,9 +5748,9 @@ restart:
                   (int)mipsolver.orig_model_->sense_ * lb,
                   (long long)(total_lp_iterations - sentence_lp_iters0),
                   mipsolver.timer_.read() - sentence_lp_t0);
-    highsLogUser(
-        mipsolver.options_mip_->log_options, HighsLogType::kInfo, "%s",
-        highs::bilevel::util::log_flat_row("Root relaxation", v).c_str());
+    highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+                 "%s",
+                 highs::bilevel::util::log_row("Relaxation", v).c_str());
   }
 
   if (getLp().getLpSolver().getBasis().valid &&
@@ -6030,9 +6031,9 @@ restart:
                   (int)nseparounds, nseparounds == 1 ? "" : "s",
                   (int)cuts_in_lp, (int)mipsolver.orig_model_->sense_ * lb,
                   root_sep_time_ - sentence_sep_time0);
-    highsLogUser(
-        mipsolver.options_mip_->log_options, HighsLogType::kInfo, "%s",
-        highs::bilevel::util::log_flat_row("Root separation", v).c_str());
+    highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+                 "%s",
+                 highs::bilevel::util::log_row("Separation", v).c_str());
   }
 
   // Possibly query existence of an external solution
