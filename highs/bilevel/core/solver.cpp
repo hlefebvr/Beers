@@ -1,81 +1,21 @@
 // -----------------------------------------------------------------------------
 /// @file
-/// @brief  LP-LP bilevel solver using HiGHS native complementarity branching.
+/// @brief  Out-of-line bodies for HiGHSBilevelSolver (see solver.h): the
+///         end-to-end driver -- model setup, cut/heuristic configuration, the
+///         config banner, and the native complementarity branch-and-bound run.
+///         Trivial result accessors stay inline in the header.
 ///
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#ifndef HIGHS_BILEVEL_SOLVER_CCT
-#define HIGHS_BILEVEL_SOLVER_CCT 1
-
-#include <algorithm>
-#include <chrono>
-#include <limits>
-#include <iomanip>
-#include <vector>
-#if defined(_WIN32)
-#include <stdlib.h>   // _environ, for the env-knob report in solve()
-#elif defined(__APPLE__)
-#include <crt_externs.h>  // _NSGetEnviron(); macOS headers never declare environ
-#else
-#include <unistd.h>   // environ, for the env-knob report in solve()
-#endif
-
-#include <bilevel/data/env_flag.hpp>
-#include <bilevel/data/mip_solver_exit_codes.hpp>
-#include <bilevel/core/status_codes.hpp>
-#include <bilevel/data/pbc.hpp>
-#include <bilevel/core/kkt_reformulation.h>
-#include <bilevel/core/options.hpp>
+#include <bilevel/core/solver.h>
 
 namespace highs::bilevel
 {
   namespace core
   {
-    /**
-     * @class HiGHSBilevelSolver
-     * @brief Delegates complementarity B&B entirely to HiGHS's MIP engine.
-     *
-     * Lower-level presolve
-     * --------------------
-     * Before the KKT reformulation is built, a follower-only presolve
-     * (LLPresolve, highs/bilevel/core/ll_presolve.hpp) applies C1.a duality
-     * fixing, C1.b interval-FBBT dead/forced rows + bound releases, C1.c
-     * elastic-chain lambda pins, and C3 lambda-ub FBBT on the dual columns.
-     *
-     * REGIME RULE: every certificate uses only follower rows + variable
-     * boxes (leader integrality relaxed) -- leader ROWS are never imported
-     * into a follower deduction (Kleinert/Manns/Schmidt/Weninger, EJCO
-     * 2021, Fig. 1 catch).  Reductions are applied by bound pinning and
-     * pair-registration skipping only; InstanceData is never structurally
-     * shrunk, so no bilevel postsolve exists or is needed.
-     * (full spec, env gates + rationale: docs/ll_presolve_spec.md)
-     */
-    class HiGHSBilevelSolver
-    {
-    public:
-      using Problem = KktReformulation;
-      using Options = core::Options;
-
-      using Real    = typename Problem::Real;
-      using Index   = typename Problem::Index;
-      using Count   = typename Problem::Count;
-
-      using TimePoint = std::chrono::time_point<std::chrono::steady_clock>;
-
-      explicit HiGHSBilevelSolver(Problem& problem)
-        : problem_(problem)
-        , status_(StatusCode::INPROGRESS)
-        , incumbent_(std::numeric_limits<Real>::infinity())
-        , best_bound_(-std::numeric_limits<Real>::infinity())
-        , nodes_explored_(0)
-      {}
-
-      HiGHSBilevelSolver() = delete;
-      HiGHSBilevelSolver(const HiGHSBilevelSolver&) = delete;
-
-      void
-      solve(const Options& options)
+void
+HiGHSBilevelSolver::solve(const Options& options)
       {
         time_start_ = std::chrono::steady_clock::now();
 
@@ -112,50 +52,16 @@ namespace highs::bilevel
         run_native_bnb(options, prep_total);
       }
 
-      // Outcome of the last solve().  run_native_bnb sets this on every
-      // path (the MIPSolverExitCode switch has a default arm, and the
-      // plain-LP fallback only corrects an already-set status), so after
-      // solve() returns it is never INPROGRESS.  The app maps it to the
-      // process exit status; a benchmark harness must be able to tell
-      // "proven optimal" from "hit the wall" from "numerical trouble".
-      StatusCode status() const { return status_; }
-      Real       incumbent() const { return incumbent_; }
-      Real       best_bound() const { return best_bound_; }
-      Count      nodes_explored() const { return nodes_explored_; }
-
-    private:
-
-      // ------------------------------------------------------------------
-      // SD-block precedence -- the SINGLE source of truth shared by solve()'s
-      // branch selection and print_config_banner's display (the two used to
-      // be hand-synced copies, and the banner lied about which branch ran:
-      // docs/solver_options.md).  Only one SD mechanism is left, so this is
-      // down to one field; HBS_SD_EXACT still outranks it, but its
-      // certificate is per-instance runtime state (problem_.sd_exact_mode(),
-      // decided after the banner prints), so it stays a Problem query at the
-      // use sites.
-      // ------------------------------------------------------------------
-      struct SdPrecedence
-      {
-        bool vis_on;       //< the SD root-aggregation block is requested
-      };
-
-      static SdPrecedence
-      resolve_sd_precedence(const Options& options)
+HiGHSBilevelSolver::SdPrecedence
+HiGHSBilevelSolver::resolve_sd_precedence(const Options& options)
       {
         SdPrecedence p;
         p.vis_on = options.add_initial_vis();
         return p;
       }
 
-      // ------------------------------------------------------------------
-      // solve() phases, in call order.  Purely mechanical split of the
-      // former monolithic body; each phase closes with a stamp_phase call
-      // naming the prep-timing sub-line it accounts for.
-      // ------------------------------------------------------------------
-
-      void
-      stamp_phase(std::vector<std::pair<std::string, Real>>& prep_phases,
+void
+HiGHSBilevelSolver::stamp_phase(std::vector<std::pair<std::string, Real>>& prep_phases,
                   const char* label)
       {
         const auto now = std::chrono::steady_clock::now();
@@ -165,9 +71,8 @@ namespace highs::bilevel
         phase_start_ = now;
       }
 
-      // Phase 1: KKT build + presolve/structure reports + Slater bounds.
-      void
-      setup_model(const Options& options,
+void
+HiGHSBilevelSolver::setup_model(const Options& options,
                   std::vector<std::pair<std::string, Real>>& prep_phases)
       {
         // Build the LP model: HPR + dual lower level
@@ -236,10 +141,8 @@ namespace highs::bilevel
           }
       }
 
-      // Phase 2: -R / lazy-SD / SD-exact cut configuration + strategy-value
-      // root cuts.
-      void
-      configure_cuts(const Options& options,
+void
+HiGHSBilevelSolver::configure_cuts(const Options& options,
                      std::vector<std::pair<std::string, Real>>& prep_phases)
       {
         const SdPrecedence sd = resolve_sd_precedence(options);
@@ -310,9 +213,8 @@ namespace highs::bilevel
         stamp_phase(prep_phases, "strategy-value root cuts");
       }
 
-      // Phase 3: root-heuristic (PADM / greedy / rounding) wiring.
-      void
-      setup_heuristics(const Options& options,
+void
+HiGHSBilevelSolver::setup_heuristics(const Options& options,
                        std::vector<std::pair<std::string, Real>>& prep_phases)
       {
         // Root heuristics (PADM, greedy, LP-point rounding): run after
@@ -336,9 +238,8 @@ namespace highs::bilevel
         stamp_phase(prep_phases, "heuristic setup");
       }
 
-    public:
-
-      static std::string exit_msg(StatusCode code)
+std::string
+HiGHSBilevelSolver::exit_msg(StatusCode code)
       {
         switch (code)
           {
@@ -351,25 +252,15 @@ namespace highs::bilevel
           }
       }
 
-      static std::string version()    { return "(version 1.0)"; }
-      static std::string copyright()  { return "(c) Thomas Kleinert"; }
-
-      static std::string algorithm_info()
+std::string
+HiGHSBilevelSolver::algorithm_info()
       {
         return "HiGHS Bilevel Solver " + version()
           + " using " + ::highs::bilevel::util::hgs_version() + ".";
       }
 
-      // ------------------------------------------------------------------
-      // Grouped run-configuration banner (Model / Search / Cuts / Heuristics
-      // / Overrides). Static and problem-free on purpose: the app prints it
-      // BEFORE the instance load, so a multi-minute MPS/aux parse on a large
-      // instance is not indistinguishable from a hang (no output at all
-      // until SIGKILL). Everything below it in the log (structure report,
-      // presolve, tree, solving report) comes from HiGHS internals.
-      // ------------------------------------------------------------------
-      static void
-      print_config_banner(const Options& options, RelaxationMode relaxation)
+void
+HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode relaxation)
       {
         std::cout << "\n" << algorithm_info() << "\n" << copyright() << "\n\n";
 
@@ -499,14 +390,8 @@ namespace highs::bilevel
         std::cout << "\n";
       }
 
-    private:
-
-      // ------------------------------------------------------------------
-      // Native HiGHS MIP B&B (complementarity branching inside HiGHS)
-      // ------------------------------------------------------------------
-
-      void
-      run_native_bnb(const Options& options, Real prep_total)
+void
+HiGHSBilevelSolver::run_native_bnb(const Options& options, Real prep_total)
       {
         const Real inf = std::numeric_limits<Real>::infinity();
 
@@ -617,19 +502,5 @@ namespace highs::bilevel
           }
       }
 
-      // ---- Data ----
-      Problem&      problem_;
-      StatusCode   status_;
-      Real          incumbent_;
-      Real          best_bound_;
-      Count         nodes_explored_;
-
-      TimePoint    time_start_;
-      TimePoint    phase_start_;  //< rolling start of the current prep phase
-
-    }; // class HiGHSBilevelSolver
-
   } // namespace core
 } // namespace highs::bilevel
-
-#endif // HIGHS_BILEVEL_SOLVER_CCT

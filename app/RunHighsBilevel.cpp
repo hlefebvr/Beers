@@ -20,7 +20,7 @@
 #include <string>
 
 #include <bilevel/core/kkt_reformulation.h>
-#include <bilevel/core/solver.hpp>
+#include <bilevel/core/solver.h>
 #include <bilevel/core/status_codes.hpp>
 #include <bilevel/data/env_flag.hpp>
 #include <bilevel/data/file_handling.hpp>
