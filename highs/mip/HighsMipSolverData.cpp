@@ -7385,18 +7385,15 @@ void HighsMipSolverData::queryExternalSolution(
         interrupt = callback->callbackAction(kCallbackMipUserSolution,
                                              "MIP User solution");
     }
-    // A root-call-point invocation may write its own log block (the bilevel
-    // root heuristics table) between two tree display lines. When it says so
-    // (user_printed_log), re-print the display header afterwards so the block
-    // reads as a section break -- like a restart does -- instead of stray
-    // rows inside the tree table. Gated on the invocation's own signal, not
-    // on the origin alone: an invocation that printed nothing (plain MIP with
-    // a user-solution callback) must leave the log untouched.
-    if (is_hook_point &&
-        external_solution_query_origin !=
-            kExternalMipSolutionQueryOriginDive &&
-        callback->data_in.user_printed_log)
-      num_disp_lines = 0;
+    // NO header re-print here.  A root-call-point invocation may write its own
+    // log block (the bilevel root heuristics table) between two tree display
+    // lines, and this used to reset num_disp_lines so the header came back as
+    // a section break.  In practice that is the ONLY thing that duplicated the
+    // header -- a solve rarely reaches the 20-row cadence -- so the table
+    // header appeared twice for no information gain.  The heuristics table is
+    // self-labelling; the tree columns do not need re-announcing after it.
+    // (user_printed_log still carries the signal for anything else that wants
+    // to know the callback printed.)
     assert(!interrupt);
     if (callback->data_in.user_has_solution) {
       // The armed point still has to be certified -- but if the callback
