@@ -70,6 +70,17 @@ enum MipSolutionSource : int {
   kSolutionSourceTrivialP,            // p
   kSolutionSourceTrivialU,            // u
   kSolutionSourceTrivialZ,            // z
+  // Fork additions: the bilevel heuristic lanes.  Upstream routes every
+  // injected point through kSolutionSourceUserSolution ("X"), which answers
+  // "a callback supplied this" but not WHICH lane -- and the lanes are the
+  // question a bilevel log has to answer.  Letters are chosen from the free
+  // ones: "C" is taken by central rounding (and fires: 82 occurrences in the
+  // 62k-log archive) and "P" by the empty-MIP source, so the mnemonic pair
+  // was unavailable.  Root and node runs of a lane share a letter -- the
+  // tree table's node count already separates them.
+  kSolutionSourceBilevelCompletion,   // G -- greedy follower completion
+  kSolutionSourceBilevelPolish,       // O -- polish of a completion point
+  kSolutionSourceBilevelPadm,         // A -- PADM (ADM alternation)
   kSolutionSourceCleanup,
   kSolutionSourceCount
 };

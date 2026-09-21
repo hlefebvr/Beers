@@ -277,6 +277,15 @@ std::string HighsMipSolverData::solutionSourceToString(
   } else if (solution_source == kSolutionSourceUserSolution) {
     if (code) return "X";
     return "User solution";
+  } else if (solution_source == kSolutionSourceBilevelCompletion) {
+    if (code) return "G";
+    return "Completion";
+  } else if (solution_source == kSolutionSourceBilevelPolish) {
+    if (code) return "O";
+    return "Polish";
+  } else if (solution_source == kSolutionSourceBilevelPadm) {
+    if (code) return "A";
+    return "PADM";
   } else if (solution_source == kSolutionSourceHighsSolution) {
     if (code) return "Y";
     return "HiGHS solution";
@@ -7458,9 +7467,17 @@ void HighsMipSolverData::queryExternalSolution(
       const bool is_user_solution = true;
       const double user_solution_objective_value = user_solution_cert_.objective;
       const double repair_residual = user_solution_cert_.repair_residual;
+      // The lane the callback named, or the generic user-solution source
+      // when it named none (every non-bilevel callback, and any bilevel lane
+      // that has no letter of its own).
+      const int user_src = callback->data_in.user_solution_source;
+      const int solution_source =
+          (user_src > kSolutionSourceNone && user_src < kSolutionSourceCount)
+              ? user_src
+              : int(kSolutionSourceUserSolution);
       const bool added = addIncumbent(
           user_solution_cert_.reduced, user_solution_objective_value,
-          kSolutionSourceUserSolution, print_display_line, is_user_solution);
+          solution_source, print_display_line, is_user_solution);
       // A repaired candidate must never disappear without a word: it reached
       // this point only because its duals were discarded and re-solved for,
       // and whether the incumbent gate then took it is exactly the fact this

@@ -15,6 +15,9 @@
 
 #include <bilevel/data/log_layout.hpp>
 
+// kSolutionSource* -- the lane letters an injected candidate reports with.
+#include "mip/HighsMipSolverData.h"
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -1151,6 +1154,7 @@ namespace highs::bilevel
                 // the real verdict, not "recorded": a point the gate turns
                 // down must not be counted as an injection (it drives the
                 // dry-run backoff below)
+                data_in->user_solution_source = kSolutionSourceBilevelPolish;
                 injected = data_in->trySolution(HighsInt(full.size()),
                                                 full.data());
               }
@@ -1215,7 +1219,12 @@ namespace highs::bilevel
             if (improved)
               {
                 const RealVector& full = r_.heur_.fj_->best_full();
-                // the real verdict, not "recorded" (see round_run_node)
+                // the real verdict, not "recorded" (see round_run_node).
+                // The pair-aware FJ has no letter of its own, so it reports
+                // as the generic user solution -- but the field PERSISTS
+                // between callbacks, so it has to be reset explicitly or the
+                // point inherits the lane of whoever injected last.
+                data_in->user_solution_source = -1;
                 injected = data_in->trySolution(HighsInt(full.size()),
                                                 full.data());
               }
@@ -1269,6 +1278,11 @@ namespace highs::bilevel
         // rare rather than impossible.
         if (c.cert == HeurCandidate::Cert::kRejected)
           return false;
+        // Name the lane BEFORE offering the point, so an accepted candidate
+        // shows its own letter in the tree table's Src column instead of the
+        // generic "X".  Root and node runs of a lane share a letter: the node
+        // count in the same row already says which it was.
+        data_in->user_solution_source = source_for_tag(c.tag);
         bool accepted;
         if (!c.full.empty())
           accepted = data_in->trySolution(HighsInt(c.full.size()),
@@ -2503,6 +2517,7 @@ namespace highs::bilevel
         // solutionFeasible.  It is a PRIMAL fault, out of the dual repair's
         // reach, so refusing it here can never discard a rescuable point --
         // and it saves the certification.
+        data_in->user_solution_source = source_for_tag(tag ? tag : "");
         if (!point_integral(xy))
           {
             std::cout << tag << " point fractional on the model's integer "
@@ -2690,6 +2705,22 @@ namespace highs::bilevel
         if (tag == "fj-node")         return suffix("Feasibility jump", "nodes");
         if (tag == "fj-burst")        return suffix("Feasibility jump", "burst");
         return tag;  // anything new shows its tag rather than vanishing
+      }
+
+      // Which solution source a candidate's tag belongs to.  Mirrors
+      // display_heur_name: the tags are the interface, the lanes are what the
+      // log reports.  An unmapped tag keeps the generic user-solution source
+      // rather than borrowing a letter that means something else.
+      int
+      KktHeuristics::source_for_tag(const std::string& tag)
+      {
+        if (tag.rfind("[greedy", 0) == 0 || tag.rfind("greedy", 0) == 0)
+          return kSolutionSourceBilevelCompletion;
+        if (tag.rfind("[round", 0) == 0 || tag.rfind("round", 0) == 0)
+          return kSolutionSourceBilevelPolish;
+        if (tag.rfind("[padm", 0) == 0 || tag.rfind("padm", 0) == 0)
+          return kSolutionSourceBilevelPadm;
+        return kSolutionSourceUserSolution;
       }
 
       void
