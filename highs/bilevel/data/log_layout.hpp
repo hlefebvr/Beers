@@ -198,6 +198,13 @@ namespace highs::bilevel::util
   /// so the next phase measures from here.  The word "total" is what tells a
   /// reader which figure is which; the slash alone reads as "of" only once
   /// you already know.
+  /// Closes a phase with a MEASURED cost instead of the clock's: for a phase
+  /// whose work is interleaved with the next one's (the bilevel presolve runs
+  /// its dual-side rules inside build_model, so the block cannot be closed
+  /// before the KKT model is built), wall-since-title would charge it the
+  /// other phase's time.  The elapsed total is still the clock's.
+  inline std::string log_phase_close_measured(double phase_secs);
+
   /// Closing a phase that is not open is a NO-OP, deliberately: the last
   /// block is closed by whoever opens the next one, and on the short paths
   /// (presolve solves the model, the lower level resolves to a plain LP, the
@@ -212,6 +219,22 @@ namespace highs::bilevel::util
     log_phase_mark() = now;
     log_phase_open() = false;
     return log_dim(log_secs(phase) + " / " + log_secs(now) + " total") + "\n";
+  }
+
+  inline std::string log_phase_close_measured(double phase_secs)
+  {
+    // Same no-op-when-closed rule as log_phase_close, and the check comes
+    // FIRST for the same reason: a closed phase must leave the mark alone, or
+    // a later close computes its figure from a mark this call moved.  Today
+    // every close is followed by a begin, which resets it -- but a helper
+    // whose correctness depends on its callers' ordering is one refactor away
+    // from a wrong number in the log.
+    if (!log_phase_open()) return std::string();
+    const double now = log_now();
+    log_phase_mark() = now;
+    log_phase_open() = false;
+    return log_dim(log_secs(phase_secs) + " / " + log_secs(now) + " total")
+           + "\n";
   }
 
   /// A trailing parenthetical, e.g. " (0.01s)" -- secondary to the fact the

@@ -78,19 +78,23 @@ HiGHSBilevelSolver::setup_model(const Options& options,
                   std::vector<std::pair<std::string, Real>>& prep_phases)
       {
         namespace lg = ::highs::bilevel::util;
-        // Each phase announces itself BEFORE it works.  A title carrying the
+        // Each phase announces itself BEFORE it works: a title carrying the
         // phase's wall time could only be printed once the phase was over, so
-        // a slow presolve or a big reformulation sat behind a silent terminal;
-        // the cost now lands on the phase's last row instead.
+        // a slow presolve or a big reformulation sat behind a silent
+        // terminal.  The cost lands on the phase's close line instead.
+        //
+        // The presolve block's ROWS are the exception.  Its ROWS, though, can
+        // only be printed once build_model has run: the data-side rules
+        // (duality fixing, dead/forced rows, FBBT) finish in
+        // run_bilevel_presolve, but the DUAL-side ones -- apply_dual_side and
+        // apply_dominated, which is where "Pairs removed" and most of the
+        // lambda pins are counted -- need the dual block and therefore run
+        // inside build_model.  Printing the block before that reported a
+        // snapshot taken too early: on 2AP05-21 it lost "Pairs removed 26"
+        // outright and showed one FBBT round too few.
         std::cout << lg::log_title("Bilevel Presolve") << std::flush;
         lg::log_phase_begin();
         problem_.run_bilevel_presolve();
-        problem_.ul_presolve().print_report();
-        problem_.ll_presolve().print_report();
-        std::cout << lg::log_phase_close() << "\n";
-
-        std::cout << lg::log_title("Single-level Reformulation") << std::flush;
-        lg::log_phase_begin();
         // Build the LP model: HPR + dual lower level
         problem_.build_model();
         // Register complementarity conditions (column- and row-based) with
@@ -111,7 +115,23 @@ HiGHSBilevelSolver::setup_model(const Options& options,
         // KKT build + UL/LL presolve + complementarity registration +
         // thread-scheduler setup.
         stamp_phase(prep_phases, "reformulation");
-        kkt_build_secs_ = prep_phases.back().second;
+
+        // The presolve rows, complete at last, and the block's own measured
+        // cost -- NOT wall-since-title, which would charge the presolve for
+        // the KKT build that ran inside its window.
+        const Real presolve_secs =
+          Real(problem_.ul_presolve().stats().secs +
+               problem_.ll_presolve().stats().secs);
+        problem_.ul_presolve().print_report();
+        problem_.ll_presolve().print_report();
+        std::cout << lg::log_phase_close_measured(double(presolve_secs))
+                  << "\n";
+
+        // ... and the build's own cost is what is left of the phase stamp.
+        kkt_build_secs_ = std::max(Real(0), prep_phases.back().second -
+                                              presolve_secs);
+        std::cout << lg::log_title("Single-level Reformulation") << std::flush;
+        lg::log_phase_begin();
 
         // Structural diagnostics under -V: leader<->follower coupling stats +
         // the implied-binary interdiction detector.  The per-level dimensions

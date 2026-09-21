@@ -546,6 +546,10 @@ namespace highs::bilevel
       /// docs and benchmark scripts key on them.
       static std::string display_heur_name(const std::string& tag);
 
+      /// MipSolutionSource for a candidate's tag, so an accepted point shows
+      /// its lane's letter in the tree table (kkt_heuristics.cpp).
+      static int source_for_tag(const std::string& tag);
+
       // Heuristics fire-count summary, printed right after HiGHS's solving
       // report so it reads as one more report section. Lists every heuristic
       // that ran and how many times -- root heuristics fire once each (from

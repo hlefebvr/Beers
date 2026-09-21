@@ -108,6 +108,12 @@ struct HighsCallbackInput {
   // several candidates needs the verdict while it can still act on it, so
   // the solver installs a certification hook here for the duration of a
   // user-solution callback.  Not exposed through the C API.
+  // Which lane produced the armed point, as a MipSolutionSource.  -1 (the
+  // default) means "unattributed", and the solver then reports the generic
+  // user-solution source: a callback that does not set this keeps upstream
+  // behaviour exactly.  Not exposed through the C API.
+  int user_solution_source = -1;
+
   using UserSolutionCertifier = bool (*)(void*, const std::vector<double>&);
   UserSolutionCertifier user_solution_certifier = nullptr;
   void* user_solution_certifier_data = nullptr;

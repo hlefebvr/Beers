@@ -56,6 +56,7 @@ void HighsCallback::clearHighsCallbackInput() {
   // user-solution query: it installs it after this reset and takes it down
   // again once the callback has returned, so no other callback type can
   // reach a stale one.
+  this->data_in.user_solution_source = -1;
   this->data_in.user_solution_certifier = nullptr;
   this->data_in.user_solution_certifier_data = nullptr;
 }
