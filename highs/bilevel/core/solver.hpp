@@ -175,7 +175,7 @@ namespace highs::bilevel
         // the phase's wall time could only be printed once the phase was
         // over, so a slow presolve or a big reformulation sat behind a silent
         // terminal; the cost now lands on the phase's last row instead.
-        std::cout << lg::log_title("Bilevel presolve") << std::flush;
+        std::cout << lg::log_title("Bilevel Presolve") << std::flush;
         problem_.run_bilevel_presolve();
         // Each level prints "no reductions" on its own row, or opens a
         // sub-block of the rules that fired (ul_presolve.hpp/ll_presolve.hpp).
@@ -186,7 +186,7 @@ namespace highs::bilevel
                                problem_.ll_presolve().stats().secs))
                   << "\n";
 
-        std::cout << lg::log_title("KKT model") << std::flush;
+        std::cout << lg::log_title("KKT Model") << std::flush;
         // Build the LP model: HPR + dual lower level
         problem_.build_model();
         // Register complementarity conditions (column- and row-based) with

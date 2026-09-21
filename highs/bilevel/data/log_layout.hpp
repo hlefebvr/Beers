@@ -95,6 +95,30 @@ namespace highs::bilevel::util
     return log_bold(title) + "\n";
   }
 
+  /// The search has no block title: from the root onwards the log is HiGHS's
+  /// -- the tree table and the solving report are printed by the MIP core at
+  /// column 0 -- so an indented block there would be a wrapper-shaped island
+  /// in front of solver-shaped output.  A rule closes the preparation blocks
+  /// instead, and the search rows are FLAT (log_flat_row), lining up with the
+  /// tree table that follows them.
+  inline std::string log_rule()
+  {
+    return log_dim(std::string(kLogWidth, '-')) + "\n";
+  }
+
+  /// A flat row: same label column as log_row, but starting at column 0.
+  inline std::string log_flat_row(const std::string& label,
+                                  const std::string& value = "")
+  {
+    std::ostringstream oss;
+    if (value.empty())
+      oss << label << "\n";
+    else
+      oss << std::left << std::setw(kLogLabel + kLogIndent) << label << value
+          << "\n";
+    return oss.str();
+  }
+
   /// "  Reformulation    202 rows, 401 cols, 698 nonzeros"
   /// An empty value prints the bare label (no trailing padding).
   inline std::string log_row(const std::string& label,
