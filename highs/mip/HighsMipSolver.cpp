@@ -14,6 +14,7 @@
 
 #include "bilevel/core/det_effort.hpp"
 #include "bilevel/data/env_flag.hpp"
+#include "bilevel/data/log_layout.hpp"
 #include "lp_data/HighsLpUtils.h"
 #include "lp_data/HighsModelUtils.h"
 #include "mip/HighsCliqueTable.h"
@@ -471,20 +472,40 @@ void HighsMipSolver::run() {
   // (keeps the reference test output deterministic).
   if (!submip && !options_mip_->timeless_log &&
       model_->bilevel_.from_bilevel_driver()) {
-    // The regular/complementarity split only says something when the model
-    // HAS pairs; the exact-SD form dropped them, so it gets the total alone
+    // The Presolve row of the KKT model block the driver opened: the model as
+    // it will actually be solved, plus what presolve cost.  The
+    // regular/complementarity split only says something when the model HAS
+    // pairs; the exact-SD form dropped them, so it gets the total alone
     // rather than a "complementarity 0.00s" that is true by construction.
     const bool has_pairs = !model_->bilevel_.pairs.empty() ||
                            !model_->bilevel_.row_pairs.empty();
+    const long long pairs =
+        (long long)(model_->bilevel_.pairs.size() +
+                    model_->bilevel_.row_pairs.size());
+    std::string value = std::to_string(model_->num_row_) + " rows, " +
+                        std::to_string(model_->num_col_) + " cols, " +
+                        std::to_string(
+                            (long long)model_->a_matrix_.value_.size()) +
+                        " nonzeros";
+    if (pairs) value += ", " + std::to_string(pairs) + " compl. pairs";
+    char t[96];
     if (has_pairs)
-      highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
-                   "Presolve %.2fs (regular %.2fs, complementarity %.2fs)\n",
-                   root_timing_presolve,
-                   std::max(0.0, root_timing_presolve - compl_presolve_time),
-                   compl_presolve_time);
+      std::snprintf(t, sizeof(t), " (%.2fs, complementarity %.2fs)",
+                    root_timing_presolve, compl_presolve_time);
     else
-      highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
-                   "Presolve %.2fs\n", root_timing_presolve);
+      std::snprintf(t, sizeof(t), " (%.2fs)", root_timing_presolve);
+    highsLogUser(options_mip_->log_options, HighsLogType::kInfo, "%s",
+                 highs::bilevel::util::log_row("Presolve", value + t).c_str());
+    if (mipdata_->compl_col_total_ || mipdata_->compl_row_total_) {
+      const std::string census =
+          std::to_string(mipdata_->compl_col_total_) + " column (" +
+          std::to_string(mipdata_->compl_col_kept_) + " kept), " +
+          std::to_string(mipdata_->compl_row_total_) + " row (" +
+          std::to_string(mipdata_->compl_row_kept_) + " kept)";
+      highsLogUser(
+          options_mip_->log_options, HighsLogType::kInfo, "%s",
+          highs::bilevel::util::log_row("Compl. presolve", census).c_str());
+    }
   }
   // SD/EF finalization: derive the aggregated strong-duality row on the
   // freshly presolved model and append it (plus the regime corners) as

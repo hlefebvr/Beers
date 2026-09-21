@@ -23,6 +23,7 @@
 #include "io/Filereader.h"
 #include "io/LoadOptions.h"
 #include "ipm/IpxWrapper.h"
+#include "bilevel/data/env_flag.hpp"
 #include "lp_data/HighsCallbackStruct.h"
 #include "lp_data/HighsInfoDebug.h"
 #include "lp_data/HighsLpSolverObject.h"
@@ -1103,7 +1104,13 @@ HighsStatus Highs::run() {
 
   if (status != HighsStatus::kOk) return status;
 
-  this->reportModelStats();
+  // A bilevel model reports its own size and coefficient ranges as rows of
+  // the KKT model block (KktReformulation::print_kkt_model_block), in the
+  // log's one geometry and once rather than twice; a vanilla MIP gets the
+  // stock sentence here.
+  if (!model_.lp_.bilevel_.from_bilevel_driver() ||
+      highs::bilevel::util::hbs_verbose())
+    this->reportModelStats();
 
   // Apply any user objective and bound scaling
   HighsUserScaleData user_scale_data;
@@ -1116,7 +1123,12 @@ HighsStatus Highs::run() {
   // only produces log output here (the suggested scale values are not
   // consumed at this call site), so skip it when logging is off --
   // notably for B&B node LP re-solves, which run with output_flag off.
-  if (this->options_.output_flag)
+  // Same for the "Coefficient ranges:" sub-table: the bilevel block already
+  // carries the four ranges on two rows.  The scan also produces the
+  // suggested user scale values, which nothing consumes at this call site.
+  if (this->options_.output_flag &&
+      (!model_.lp_.bilevel_.from_bilevel_driver() ||
+       highs::bilevel::util::hbs_verbose()))
     assessExcessiveObjectiveBoundScaling(this->options_.log_options,
                                          this->model_, user_scale_data);
 

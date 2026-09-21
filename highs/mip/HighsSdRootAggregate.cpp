@@ -6,6 +6,7 @@
 #include "mip/HighsSdRootAggregate.h"
 
 #include "bilevel/data/env_flag.hpp"
+#include "bilevel/data/log_layout.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -637,6 +638,9 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   // basis seeds nothing: every firstrootbasis seed measured 4-10x tree
   // inflation family-wide on degenerate LPs.
   bool have_agg_row = false;
+  // EF outcome, reported as a block row once the appended-row count is known.
+  bool ef_solved = false;
+  double ef_secs = 0.0;
   std::vector<HighsInt> agg_inds;
   std::vector<double> agg_vals;
   double agg_rhs = 0.0;
@@ -733,11 +737,8 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
         // only part of the SD block that costs measurable wall clock (the
         // monolithic cold EF solve) and the only one whose outcome changes
         // the model that follows.
-        highsLogUser(log_options, HighsLogType::kInfo,
-                     "Extended formulation solved in %.2fs, %s\n",
-                     mipsolver.timer_.read() - ta,
-                     have_agg_row ? "aggregated row derived"
-                                  : "no aggregated row");
+        ef_secs = mipsolver.timer_.read() - ta;
+        ef_solved = true;
         if (sdVerbose())
           highsLogUser(log_options, HighsLogType::kInfo,
                        "[sd-root-agg] EF cold solve: %lld simplex iterations, "
@@ -745,10 +746,13 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
                        (long long)ef.getInfo().simplex_iteration_count,
                        ef.getInfo().objective_function_value);
       } else {
-        highsLogUser(log_options, HighsLogType::kInfo,
-                     "Extended formulation not solved to optimality (%s), no "
-                     "aggregated row\n",
-                     ef.modelStatusToString(ef.getModelStatus()).c_str());
+        highsLogUser(
+            log_options, HighsLogType::kInfo, "%s",
+            highs::bilevel::util::log_row(
+                "Extended form.",
+                "not solved to optimality (" +
+                    ef.modelStatusToString(ef.getModelStatus()) +
+                    "), no aggregated row").c_str());
       }
     }
   }
@@ -824,6 +828,18 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     }
   }
 
+  // The Extended form. row of the KKT model block: what the one LP this
+  // machinery solves cost, what it yielded, and what the solved model gained
+  // by it.  Printed here, where the appended-row count is known.
+  if (ef_solved) {
+    char v[192];
+    std::snprintf(v, sizeof(v), "%s, %d row%s appended (%.2fs)",
+                  have_agg_row ? "aggregated row derived"
+                               : "no aggregated row",
+                  (int)nnew, nnew == 1 ? "" : "s", ef_secs);
+    highsLogUser(log_options, HighsLogType::kInfo, "%s",
+                 highs::bilevel::util::log_row("Extended form.", v).c_str());
+  }
   if (sdVerbose())
     highsLogUser(
       log_options, HighsLogType::kInfo,

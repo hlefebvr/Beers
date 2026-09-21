@@ -19,6 +19,7 @@
 #include "../extern/pdqsort/pdqsort.h"
 #include "bilevel/core/det_effort.hpp"
 #include "bilevel/data/env_flag.hpp"
+#include "bilevel/data/log_layout.hpp"
 #include "lp_data/HighsModelUtils.h"
 #include "mip/HighsCutSafety.h"
 #include "mip/HighsMipHeuristicHook.h"
@@ -3562,8 +3563,16 @@ void HighsMipSolverData::remapComplementarityPairs() {
     }
   }
 
-  if (!mipsolver.submip &&
-      (!orig_pairs.empty() || !orig_row_pairs.empty()))
+  // Record the census for the KKT model block's Compl. presolve row, which
+  // HighsMipSolver::run prints after the Presolve row.  The five-column table
+  // below (what was primal- or dual-fixed, what was released unverified) is
+  // the -V detail behind that row.
+  compl_col_total_ = (int)orig_pairs.size();
+  compl_col_kept_ = (int)col_kept;
+  compl_row_total_ = (int)orig_row_pairs.size();
+  compl_row_kept_ = (int)row_kept;
+  if (!mipsolver.submip && (!orig_pairs.empty() || !orig_row_pairs.empty()) &&
+      highs::bilevel::util::hbs_verbose())
     highsLogUser(
         mipsolver.options_mip_->log_options, HighsLogType::kInfo,
         "Complementarity presolve\n"
@@ -3962,7 +3971,15 @@ void HighsMipSolverData::runSetup() {
   HighsInt num_continuous = continuous_cols.size();
   assert(num_col == num_continuous + num_binary + num_general_integer +
                         num_implied_integer + num_domain_fixed);
-  if (numRestarts == 0) {
+  if (numRestarts == 0 && mipsolver.model_->bilevel_.from_bilevel_driver() &&
+      !highs::bilevel::util::hbs_verbose()) {
+    // Suppressed for a bilevel model: the Presolve row of the KKT model block
+    // already reported exactly this model, in the log's one geometry, and
+    // this block reports it a third time (after "LP has ..." and the presolve
+    // progress lines).  The thread/worker sentence it also carried is
+    // configuration -- the Configuration block states the thread count.
+    numCliqueEntriesAfterFirstPresolve = cliquetable.getNumEntries();
+  } else if (numRestarts == 0) {
     numCliqueEntriesAfterFirstPresolve = cliquetable.getNumEntries();
     highsLogUser(
         mipsolver.options_mip_->log_options, HighsLogType::kInfo,
@@ -5715,16 +5732,24 @@ restart:
   rootlpsolobj = firstlpsolobj;
 
   if (sentence_root_log) {
+    // Opens the search block (and closes the KKT model block above it).
+    if (!bnb_block_open_) {
+      highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+                   "\n%s",
+                   highs::bilevel::util::log_title("Branch and bound").c_str());
+      bnb_block_open_ = true;
+    }
     // Objective reported with the same offset/sense treatment as the tree
     // display's BestBound column.
     double lb, ub;
     limitsToGap(lower_bound, upper_bound, lb, ub);
-    highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-                 "\nRoot relaxation: objective %.6g, %lld simplex iterations, "
-                 "%.2fs\n",
-                 (int)mipsolver.orig_model_->sense_ * lb,
-                 (long long)(total_lp_iterations - sentence_lp_iters0),
-                 mipsolver.timer_.read() - sentence_lp_t0);
+    char v[160];
+    std::snprintf(v, sizeof(v), "%.6g (%lld simplex iterations, %.2fs)",
+                  (int)mipsolver.orig_model_->sense_ * lb,
+                  (long long)(total_lp_iterations - sentence_lp_iters0),
+                  mipsolver.timer_.read() - sentence_lp_t0);
+    highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo, "%s",
+                 highs::bilevel::util::log_row("Root relaxation", v).c_str());
   }
 
   if (getLp().getLpSolver().getBasis().valid &&
@@ -5999,13 +6024,14 @@ restart:
     const HighsInt cuts_in_lp =
         getLp().numRows() > 0 ? getLp().numRows() - getLp().getNumModelRows()
                               : 0;
-    highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-                 "Root cut separation: %" HIGHSINT_FORMAT
-                 " round%s, %" HIGHSINT_FORMAT
-                 " cuts in LP model, objective %.6g, %.2fs\n",
-                 nseparounds, nseparounds == 1 ? "" : "s", cuts_in_lp,
-                 (int)mipsolver.orig_model_->sense_ * lb,
-                 root_sep_time_ - sentence_sep_time0);
+    char v[192];
+    std::snprintf(v, sizeof(v),
+                  "%d round%s, %d cuts in LP model, objective %.6g (%.2fs)",
+                  (int)nseparounds, nseparounds == 1 ? "" : "s",
+                  (int)cuts_in_lp, (int)mipsolver.orig_model_->sense_ * lb,
+                  root_sep_time_ - sentence_sep_time0);
+    highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo, "%s",
+                 highs::bilevel::util::log_row("Root separation", v).c_str());
   }
 
   // Possibly query existence of an external solution

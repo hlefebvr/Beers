@@ -41,6 +41,7 @@
 #pragma clang diagnostic pop
 
 #include <bilevel/data/env_flag.hpp>
+#include <bilevel/data/log_layout.hpp>
 #include <bilevel/data/mip_solver_exit_codes.hpp>
 #include <bilevel/data/pbc.hpp>
 #include <bilevel/data/instance_data.hpp>
@@ -1166,6 +1167,69 @@ namespace highs::bilevel
       Real         mip_obj_val()    const { return ::highs::bilevel::util::hgs_obj_val(model_); }
       Real         mip_dual_bound() const { return ::highs::bilevel::util::hgs_mip_dual_bound(model_); }
       int64_t      mip_node_count() const { return ::highs::bilevel::util::hgs_mip_node_count(model_); }
+
+      // ---------------------------------------------------------------------
+      // The KKT model block (shape: bilevel/data/log_layout.hpp).  Opens the
+      // phase; HiGHS appends the Presolve / Compl. presolve / Extended form.
+      // rows to it as those finish, and closes it with a blank line before
+      // the search.
+      //
+      // The size and the coefficient ranges are printed HERE, in block shape,
+      // instead of by Highs::reportModelStats and
+      // assessExcessiveObjectiveBoundScaling -- those two print a
+      // semicolon-separated sentence and a four-line sub-table in a geometry
+      // of their own, and they report the model TWICE with the "Solving MIP
+      // model with:" block that follows presolve.  Both are suppressed for a
+      // bilevel model (HighsLp::bilevel_::from_bilevel_driver) and a vanilla
+      // MIP still gets them verbatim.
+      // ---------------------------------------------------------------------
+      void
+      print_kkt_model_block(Real build_secs) const
+      {
+        namespace lg = ::highs::bilevel::util;
+        const HighsLp& lp = model_.getLp();
+        const long long nnz = (long long)lp.a_matrix_.value_.size();
+        const long long pairs =
+          (long long)(lp.bilevel_.pairs.size() + lp.bilevel_.row_pairs.size());
+
+        std::ostringstream size;
+        size << lp.num_row_ << " rows, " << lp.num_col_ << " cols, " << nnz
+             << " nonzeros";
+        if (pairs) size << ", " << pairs << " compl. pairs";
+
+        // Ranges over FINITE NONZERO magnitudes, the same convention HiGHS
+        // uses: a zero cost or an infinite bound says nothing about scaling.
+        auto range = [](const std::vector<double>& v) {
+          double lo = std::numeric_limits<double>::infinity(), hi = 0.0;
+          for (double x : v)
+            {
+              const double a = std::abs(x);
+              if (a > 0.0 && a < std::numeric_limits<double>::infinity())
+                { lo = std::min(lo, a); hi = std::max(hi, a); }
+            }
+          char buf[64];
+          if (!(lo <= hi)) return std::string("[0, 0]");
+          std::snprintf(buf, sizeof(buf), "[%.0e, %.0e]", lo, hi);
+          return std::string(buf);
+        };
+        std::vector<double> bounds;
+        bounds.reserve(lp.col_lower_.size() + lp.col_upper_.size());
+        bounds.insert(bounds.end(), lp.col_lower_.begin(), lp.col_lower_.end());
+        bounds.insert(bounds.end(), lp.col_upper_.begin(), lp.col_upper_.end());
+        std::vector<double> rhs;
+        rhs.reserve(lp.row_lower_.size() + lp.row_upper_.size());
+        rhs.insert(rhs.end(), lp.row_lower_.begin(), lp.row_lower_.end());
+        rhs.insert(rhs.end(), lp.row_upper_.begin(), lp.row_upper_.end());
+
+        std::cout << lg::log_title("KKT model", double(build_secs))
+                  << lg::log_row("Reformulation", size.str())
+                  << lg::log_row("Coefficients",
+                                 "matrix " + range(lp.a_matrix_.value_) +
+                                   "   cost " + range(lp.col_cost_))
+                  << lg::log_row_cont("bound  " + range(bounds) +
+                                      "   rhs  " + range(rhs));
+        std::cout << std::flush;
+      }
 
       Real construction_time() const { return Real(construction_time_); }
 

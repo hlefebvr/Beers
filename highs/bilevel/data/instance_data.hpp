@@ -16,6 +16,7 @@
 #include <vector>
 
 #include <bilevel/data/env_flag.hpp>
+#include <bilevel/data/log_layout.hpp>
 #include <bilevel/data/sparse_matrix.hpp>
 #include <bilevel/data/sparse_vector.hpp>
 #include <bilevel/data/variable_vector.hpp>
@@ -287,6 +288,7 @@ namespace highs::bilevel
       report_dimensions(double load_secs, bool ul_relaxed,
                         bool ll_relaxed) const
       {
+        namespace lg = ::highs::bilevel::util;
         auto types = [](Dimension total, Dimension nint, Dimension nbin,
                         bool relaxed) {
           const Dimension i = relaxed ? Dimension(0) : nint;
@@ -296,17 +298,23 @@ namespace highs::bilevel
           oss << c << " cont, " << i << " int, " << b << " bin";
           return oss.str();
         };
-        std::cout << "Read instance in " << std::fixed << std::setprecision(1)
-                  << load_secs << "s:\n"
-                  << "  Upper level  " << ul_num_primal_vars << " vars ("
-                  << types(ul_num_primal_vars, ul_num_integer_vars,
-                           ul_num_binary_vars, ul_relaxed)
-                  << "), " << ul_num_primal_constraints << " constraints\n"
-                  << "  Lower level  " << ll_num_primal_vars << " vars ("
-                  << types(ll_num_primal_vars, ll_num_integer_vars,
-                           ll_num_binary_vars, ll_relaxed)
-                  << "), " << ll_num_primal_constraints << " constraints\n\n"
-                  << std::defaultfloat;
+        auto level = [&](Dimension nvar, Dimension nint, Dimension nbin,
+                         Dimension nrow, bool relaxed) {
+          std::ostringstream oss;
+          oss << nvar << " vars (" << types(nvar, nint, nbin, relaxed)
+              << "), " << nrow << " rows";
+          return oss.str();
+        };
+        std::cout << lg::log_title("Instance", load_secs)
+                  << lg::log_row("Upper level",
+                                 level(ul_num_primal_vars, ul_num_integer_vars,
+                                       ul_num_binary_vars,
+                                       ul_num_primal_constraints, ul_relaxed))
+                  << lg::log_row("Lower level",
+                                 level(ll_num_primal_vars, ll_num_integer_vars,
+                                       ll_num_binary_vars,
+                                       ll_num_primal_constraints, ll_relaxed))
+                  << "\n";
       }
 
       void

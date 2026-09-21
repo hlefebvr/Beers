@@ -3033,13 +3033,15 @@ namespace highs::bilevel
           return;
         const std::ios_base::fmtflags f = std::cout.flags();
         const std::streamsize p = std::cout.precision();
-        std::cout << "Root heuristics\n";
-        // Column 3 is the injection marker, moved to the FRONT: it belongs
-        // to the row it marks, and as a trailing "used" column it was a
-        // header-width's worth of mostly-empty space.
-        std::cout << "    " << std::left << std::setw(18) << "heuristic"
-                  << std::right << std::setw(12) << "objective"
-                  << std::setw(10) << "time(s)" << "\n";
+        // A row of the search block whose value is a small table (shape:
+        // bilevel/data/log_layout.hpp): the label sits in the block's label
+        // column, the per-heuristic rows one level deeper, and the injection
+        // marker takes the two columns before them -- it belongs to the row
+        // it marks, and as a trailing "used" column it was a header-width of
+        // mostly-empty space.
+        namespace lg = ::highs::bilevel::util;
+        std::cout << lg::log_row("Root heuristics",
+                                 std::string(3, ' ') + "objective   time(s)");
         std::cout << std::fixed << std::setprecision(4);
         // The star marks the candidate the manager actually INJECTED (the
         // one the B&B received as first incumbent), not the lowest
@@ -3048,9 +3050,9 @@ namespace highs::bilevel
         for (const auto& h : r_.heur_results_)
           {
             std::cout << "  " << (h.name == r_.injected_heur_ ? '*' : ' ')
-                      << " " << std::left << std::setw(18)
+                      << " " << std::left << std::setw(17)
                       << display_heur_name(h.name) << std::right
-                      << std::setw(12);
+                      << std::setw(10);
             if (h.has_obj) std::cout << h.obj; else std::cout << "--";
             std::cout << std::setw(10) << h.secs << "\n";
           }

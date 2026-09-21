@@ -56,6 +56,7 @@
 #include <vector>
 
 #include <bilevel/data/env_flag.hpp>
+#include <bilevel/data/log_layout.hpp>
 #include <bilevel/data/highs_model_ops.hpp>
 #include <bilevel/data/instance_data.hpp>
 #include <bilevel/data/ll_row_view.hpp>
@@ -1005,35 +1006,30 @@ namespace highs::bilevel
       void
       print_report() const
       {
+        // The "Lower level" part of the Bilevel presolve block; the caller
+        // owns the block title and its wall time (shape:
+        // bilevel/data/log_layout.hpp).
+        namespace lg = ::highs::bilevel::util;
         auto row = [](const std::string& label, const std::string& value) {
-          // An empty value would leave setw's padding as trailing whitespace,
-          // so a value-less row prints the bare label.
-          if (value.empty())
-            std::cout << "  " << label << "\n";
-          else
-            std::cout << "  " << std::left << std::setw(16) << label << value
-                      << "\n";
+          std::cout << ::highs::bilevel::util::log_subrow(label, value);
         };
-        std::cout << "Lower-level presolve\n";
         if (!::highs::bilevel::util::hbs_env_gate_on("HBS_LL_PRESOLVE"))
           {
-            row("Status", std::string("off (HBS_LL_PRESOLVE)") +
+            std::cout << lg::log_row(
+              "Lower level",
+              std::string("off (HBS_LL_PRESOLVE)") +
                 (::highs::bilevel::util::hbs_env_gate_on("HBS_LAMBDA_FBBT")
                    ? ", lambda-ub FBBT on: " +
                      std::to_string(stats_.lambda_ubs_committed) + " committed"
                    : ", lambda-ub FBBT off"));
-            std::cout << "\n";
             return;
           }
         if (!stats_.fired())
           {
-            row("No reductions", "");
-            std::ostringstream oss;
-            oss << std::fixed << std::setprecision(3) << stats_.secs << " s";
-            row("Wall time", oss.str());
-            std::cout << "\n";
+            std::cout << lg::log_row("Lower level", "no reductions");
             return;
           }
+        std::cout << lg::log_row("Lower level");
         // A RULE THAT FIRED NOTHING PRINTS NOTHING.  stats_.fired() above
         // already established that something happened, so the reader wants
         // the rules that did it, not a fixed ten-row form in which most
@@ -1104,12 +1100,6 @@ namespace highs::bilevel
             oss << " (incl " << stats_.mu_ubs_committed << " mu)";
           row("FBBT", oss.str());
         }
-        {
-          std::ostringstream oss;
-          oss << std::fixed << std::setprecision(3) << stats_.secs << " s";
-          row("Wall time", oss.str());
-        }
-        std::cout << "\n";
       }
 
     private:

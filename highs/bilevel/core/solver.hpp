@@ -204,14 +204,27 @@ namespace highs::bilevel
             /*budget_polytope_integral=*/
             problem_.leader_binarization_certified());
 
-        // Upper-level presolve report: pure-leader dominated-column fixings.
-        problem_.ul_presolve().print_report();
+        // The Bilevel presolve block: the two levels are one phase (the
+        // follower-only rules and the pure-leader ones run back to back on
+        // the same model), so they share a title and a wall time instead of
+        // being two three-line blocks that each announce themselves.
+        // Each level prints "no reductions" on its own row, or opens a
+        // sub-block of the rules that fired (ul_presolve.hpp / ll_presolve.hpp).
+        {
+          namespace lg = ::highs::bilevel::util;
+          std::cout << lg::log_title("Bilevel presolve",
+                                     problem_.ul_presolve().stats().secs +
+                                       problem_.ll_presolve().stats().secs);
+          problem_.ul_presolve().print_report();
+          problem_.ll_presolve().print_report();
+          std::cout << "\n";
+        }
 
-        // Lower-level presolve report (C4): duality fixings, dead/forced
-        // rows, bound releases, lambda pins, pairs removed (Delta k),
-        // committed lambda ubs, FBBT rounds and wall time.  One quiet line
-        // when nothing fired, the full block otherwise.
-        problem_.ll_presolve().print_report();
+        // The KKT model block opens here and stays open: HiGHS appends its
+        // Presolve / Compl. presolve / Extended formulation rows to it as
+        // those phases finish (HighsMipSolver, HighsSdRootAggregate), and the
+        // search block's title closes it.
+        problem_.print_kkt_model_block(kkt_build_secs_);
 
         // Slater-type dual bounds (HBS_SLATER=1 report only, =apply
         // tightens the dual column upper bounds, =row additionally adds the
@@ -367,29 +380,23 @@ namespace highs::bilevel
       }
 
       // ------------------------------------------------------------------
-      // Grouped run-configuration banner (Model / Search / Cuts / Heuristics
-      // / Overrides). Static and problem-free on purpose: the app prints it
-      // BEFORE the instance load, so a multi-minute MPS/aux parse on a large
-      // instance is not indistinguishable from a hang (no output at all
-      // until SIGKILL). Everything below it in the log (structure report,
-      // presolve, tree, solving report) comes from HiGHS internals.
+      // The Configuration block -- first phase block of the run log (shape:
+      // bilevel/data/log_layout.hpp).  Static and problem-free on purpose:
+      // the app prints it BEFORE the instance load, so a multi-minute MPS/aux
+      // parse on a large instance is not indistinguishable from a hang (no
+      // output at all until SIGKILL).
+      //
+      // One block, not the former five sub-headings (Model / Search / Cuts /
+      // Heuristics / Overrides): every row is a knob, the groups carried no
+      // information a reader could act on, and five headings for eight rows
+      // was the worst offender in a log that mixed four indent levels.
       // ------------------------------------------------------------------
       static void
       print_config_banner(const Options& options, RelaxationMode relaxation)
       {
+        namespace lg = ::highs::bilevel::util;
         std::cout << "\n" << algorithm_info() << "\n" << copyright() << "\n\n";
 
-        // setw must exceed the longest label ("Leader branching", 16) or that
-        // row prints with no separating space before its value.
-        auto row = [](const std::string& label, const std::string& value) {
-          std::cout << "  " << std::left << std::setw(17) << label << value
-                    << "\n";
-        };
-        auto onoff = [](bool on, bool root, bool node) -> std::string {
-          if (!on) return "off";
-          return std::string("on  (root: ") + (root ? "on" : "off")
-                 + ", node: " + (node ? "on" : "off") + ")";
-        };
         const char* branching =
             options.branching_rule() == 1   ? "pseudocost"
             : options.branching_rule() == 2 ? "probe-seeded pseudocost"
@@ -401,67 +408,67 @@ namespace highs::bilevel
             : options.padm_mode() == 2 ? "stationary"
                                        : "objective-cut improvement";
 
-        std::cout << "Model\n";
-        row("Relaxation", relaxation == RelaxationMode::LP_LP
-                              ? "lp-lp"
-                              : "mip-lp");
-        row("Time limit", std::to_string((long long)options.time_limit()) + " s");
-
-        std::cout << "Search\n";
-        row("Threads", std::to_string((long long)options.threads()));
-        row("Branching", branching);
+        std::cout << lg::log_title("Configuration");
+        std::cout << lg::log_row("Relaxation",
+                                 relaxation == RelaxationMode::LP_LP
+                                     ? "lp-lp" : "mip-lp");
+        std::cout << lg::log_row(
+          "Time limit", std::to_string((long long)options.time_limit()) + " s");
+        std::cout << lg::log_row("Threads",
+                                 std::to_string((long long)options.threads()));
+        std::cout << lg::log_row("Branching", branching);
         // Restarts are NOT a knob: HighsMipSolverData::restartAllowed()
         // suppresses them for pure-pair models (a rebuild discards the basis
         // lineage every pair rule depends on), and the only way they run
         // stock is the SD-exact certificate binarizing the leader -- which
         // announces itself with its own line.  Nothing to configure, so
         // nothing to print.  (measurements: docs/restart_policy.md)
-
-        std::cout << "Cuts\n";
-        row("Complementarity",
-            options.complementarity_cuts()
-                ? onoff(true, options.complementarity_root_cuts(),
-                        options.complementarity_node_cuts())
-                      + "  freq 1"
-                : "off");
+        std::cout << lg::log_row(
+          "Compl. cuts",
+          options.complementarity_cuts()
+              ? (std::string(options.complementarity_root_cuts() ? "root" : "")
+                 + (options.complementarity_root_cuts() &&
+                            options.complementarity_node_cuts()
+                        ? " + " : "")
+                 + (options.complementarity_node_cuts() ? "node" : "")
+                 + (!options.complementarity_root_cuts() &&
+                            !options.complementarity_node_cuts()
+                        ? "off (separation disabled)" : ", freq 1"))
+              : "off");
         // The banner prints before solve() takes the branch, so it shares
         // solve()'s view via resolve_sd_precedence rather than echoing the
         // env state.  (history: docs/solver_options.md)
-        const SdPrecedence sd = resolve_sd_precedence(options);
-        const bool vis_on = sd.vis_on;
+        //
         // Root aggregation is the ONLY surviving SD cut mechanism: the
         // z-free regime corners plus the dual-aggregated row, appended as
         // permanent model rows at the root (HighsSdRootAggregate).  The
         // lazy/projected separator and its Kelley variant are deleted.
-        // (history: docs/sd_lazy_modes.md)
-        row("Strong duality",
-            vis_on ? "on (root aggregation: permanent model rows)" : "off");
-        // HBS_SD_EXACT outranks the SD block where its certificate holds, but
-        // that is per-instance STATE, not configuration: it is decided after
-        // this banner and it either fires or it does not.  The firing path
-        // says so in one line of its own ("Implied-binary leader detected
-        // ..."), so the banner no longer advertises a row that on almost
-        // every instance describes something that never happens.
-        // The former "Initial VIs" row was a relict: -R has been
-        // unconditional since the lazy separator was deleted, so it printed
-        // the same thing as "Strong duality" above.
-
-        std::cout << "Heuristics\n";
-        row("PADM mode", padm);
-        if (options.padm_mode() != 0)
+        // HBS_SD_EXACT outranks it where its certificate holds, but that is
+        // per-instance STATE decided after this banner -- the firing path
+        // prints its own line.  (history: docs/sd_lazy_modes.md)
+        std::cout << lg::log_row(
+          "Strong duality", resolve_sd_precedence(options).vis_on
+                                ? "root aggregation (permanent model rows)"
+                                : "off");
+        if (options.padm_mode() == 0)
+          std::cout << lg::log_row("PADM", "off");
+        else
           {
-            row("PADM penalty", options.padm_penalty() == 0.0
-                                    ? std::string("scale-aware default")
-                                    : std::to_string(options.padm_penalty()));
-            row("PADM max iters",
-                std::to_string((long long)options.padm_max_iteration()));
-            row("PADM seed", options.padm_seed_primal() ? "primal" : "dual");
-            row("PADM node freq",
-                options.padm_node_freq() == 0
-                    ? std::string("root only")
-                    : ("every " + std::to_string(options.padm_node_freq())
-                       + " nodes, min depth "
-                       + std::to_string(options.padm_node_min_depth())));
+            std::string p(padm);
+            p += ", ";
+            p += options.padm_penalty() == 0.0
+                     ? std::string("scale-aware penalty")
+                     : ("penalty " + std::to_string(options.padm_penalty()));
+            p += ", " + std::to_string((long long)options.padm_max_iteration())
+                 + " iters, ";
+            p += options.padm_seed_primal() ? "primal seed" : "dual seed";
+            std::cout << lg::log_row("PADM", p);
+            std::cout << lg::log_row_cont(
+              options.padm_node_freq() == 0
+                  ? std::string("root only")
+                  : ("nodes every " + std::to_string(options.padm_node_freq())
+                     + ", min depth "
+                     + std::to_string(options.padm_node_min_depth())));
           }
 
         // Overrides: HBS_*/HIGHS_*/PADM_* knobs set for this run (HBS_VERBOSE
@@ -483,15 +490,14 @@ namespace highs::bilevel
               knobs.push_back(name);
           }
         std::sort(knobs.begin(), knobs.end());
-        std::cout << "Overrides\n";
         if (knobs.empty())
-          row("Env knobs", "none (all defaults)");
+          std::cout << lg::log_row("Env knobs", "none (all defaults)");
         else
           {
             std::string joined;
             for (std::size_t i = 0; i < knobs.size(); ++i)
               joined += (i ? ", " : "") + knobs[i];
-            row("Env knobs", joined);
+            std::cout << lg::log_row("Env knobs", joined);
           }
         std::cout << "\n";
       }
@@ -538,15 +544,6 @@ namespace highs::bilevel
         // a root-callback heuristic overshoot the wall-clock contract by up
         // to its own cap on prep-heavy runs.
         problem_.set_heuristic_time_budget(bnb_budget);
-
-        // Immediately followed by HiGHS's own model-size line ("LP has N
-        // rows; ... complementarity pairs"), so build cost and model shape
-        // read as one item.
-        {
-          char kbuf[32];
-          std::snprintf(kbuf, sizeof(kbuf), "%.2f", double(kkt_build_secs_));
-          std::cout << "KKT model built in " << kbuf << "s\n" << std::flush;
-        }
 
         MIPSolverExitCode rc = problem_.run_mip(bnb_budget,
                                                        options.branching_rule(),

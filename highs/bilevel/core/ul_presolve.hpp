@@ -112,39 +112,38 @@ namespace highs::bilevel
 
       const UL_Presolve_Stats& stats() const { return stats_; }
 
+      // The "Upper level" part of the Bilevel presolve block; the caller owns
+      // the block title and its wall time (shape: bilevel/data/log_layout.hpp).
+      // A level that reduced nothing says so on its own row instead of opening
+      // a sub-block.
       void
       print_report() const
       {
-        if (!::highs::bilevel::util::hbs_env_gate_on("HBS_UL_PRESOLVE")) return;
-        auto row = [](const std::string& label, const std::string& value) {
-          // An empty value would leave setw's padding as trailing whitespace,
-          // so a value-less row prints the bare label.
-          if (value.empty())
-            std::cout << "  " << label << "\n";
-          else
-            std::cout << "  " << std::left << std::setw(16) << label << value
-                      << "\n";
-        };
-        std::cout << "Upper-level presolve\n";
-        if (!stats_.fired())
-          row("No reductions", "");
-        else
+        namespace lg = ::highs::bilevel::util;
+        if (!::highs::bilevel::util::hbs_env_gate_on("HBS_UL_PRESOLVE"))
           {
-            if (stats_.fbbt_tightened)
-              row("FBBT", "tightened " + std::to_string(stats_.fbbt_tightened) +
-                            " bounds in " + std::to_string(stats_.fbbt_rounds) +
-                            " rounds (" + std::to_string(stats_.fbbt_fixed) +
-                            " fixed)");
-            if (stats_.dualfix_lb + stats_.dualfix_ub)
-              row("Duality fixings",
-                  std::to_string(stats_.dualfix_lb + stats_.dualfix_ub) + " (lb " +
-                  std::to_string(stats_.dualfix_lb) + ", ub " +
-                  std::to_string(stats_.dualfix_ub) + ") of " +
-                  std::to_string(stats_.pure_leader) + " pure-leader cols");
+            std::cout << lg::log_row("Upper level", "off (HBS_UL_PRESOLVE)");
+            return;
           }
-        std::ostringstream oss;
-        oss << std::fixed << std::setprecision(3) << stats_.secs << " s";
-        row("Wall time", oss.str());
+        if (!stats_.fired())
+          {
+            std::cout << lg::log_row("Upper level", "no reductions");
+            return;
+          }
+        std::cout << lg::log_row("Upper level");
+        if (stats_.fbbt_tightened)
+          std::cout << lg::log_subrow(
+            "FBBT", "tightened " + std::to_string(stats_.fbbt_tightened) +
+                      " bounds in " + std::to_string(stats_.fbbt_rounds) +
+                      " rounds (" + std::to_string(stats_.fbbt_fixed) +
+                      " fixed)");
+        if (stats_.dualfix_lb + stats_.dualfix_ub)
+          std::cout << lg::log_subrow(
+            "Duality fixings",
+            std::to_string(stats_.dualfix_lb + stats_.dualfix_ub) + " (lb " +
+              std::to_string(stats_.dualfix_lb) + ", ub " +
+              std::to_string(stats_.dualfix_ub) + ") of " +
+              std::to_string(stats_.pure_leader) + " pure-leader cols");
       }
 
     private:
