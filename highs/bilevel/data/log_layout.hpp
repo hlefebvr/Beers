@@ -1,0 +1,226 @@
+// -----------------------------------------------------------------------------
+/// @file
+/// @brief  ONE geometry for the bilevel run log.
+///
+///         The log is a sequence of PHASE BLOCKS.  Each block opens with a
+///         title at column 0, carrying the phase's wall time right-aligned,
+///         and continues with label/value rows at a single indent:
+///
+///             KKT model                                          0.01s
+///               Reformulation    202 rows, 401 cols, 698 nonzeros
+///               Presolve         206 rows, 401 cols, 1482 nonzeros
+///
+///         Before this existed the log mixed four indents (0, 2, 3, 4) and
+///         three label widths (16, 17, 18), and half the phase results were
+///         bare sentences rather than rows.  Everything that prints a block
+///         goes through these helpers so there is exactly one place to change
+///         the shape -- including the MIP-side sites, which cannot share a
+///         stream with the wrapper but can share the formatting.
+///
+/// @author  Thomas Kleinert
+// -----------------------------------------------------------------------------
+
+#ifndef BILEVEL_DATA_LOG_LAYOUT_HPP
+#define BILEVEL_DATA_LOG_LAYOUT_HPP 1
+
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <iomanip>
+#include <sstream>
+#include <string>
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
+
+namespace highs::bilevel::util
+{
+  // --------------------------------------------------------------------
+  // Styling.  ONLY when stdout is a terminal.  Every benchmark log in this
+  // project is a redirected file that scripts grep and diff
+  // (run_benchmark.py pipes stdout, compare_runs.py parses the result), so
+  // escape sequences in a pipe would change what those files mean and make
+  // two runs differ by their terminal rather than their solver.  Piped
+  // output is therefore byte-identical to the unstyled form.
+  //
+  // Honors NO_COLOR (https://no-color.org) and TERM=dumb.  Evaluated once:
+  // the answer cannot change during a run, and isatty on every row would be
+  // a syscall per line.
+  // --------------------------------------------------------------------
+  inline bool log_styled()
+  {
+    static const bool on = [] {
+      const char* nc = std::getenv("NO_COLOR");
+      if (nc && *nc) return false;
+      const char* term = std::getenv("TERM");
+      if (term && std::string(term) == "dumb") return false;
+#if defined(_WIN32)
+      return false;
+#else
+      return ::isatty(1) != 0;
+#endif
+    }();
+    return on;
+  }
+
+  /// Phase titles: the log's top-level structure.
+  inline std::string log_bold(const std::string& s)
+  {
+    return log_styled() ? "\033[1m" + s + "\033[0m" : s;
+  }
+  /// Secondary text -- units, column headers, the parenthetical timings.
+  inline std::string log_dim(const std::string& s)
+  {
+    return log_styled() ? "\033[2m" + s + "\033[0m" : s;
+  }
+  /// The one mark a reader looks for: the injected heuristic.
+  inline std::string log_accent(const std::string& s)
+  {
+    return log_styled() ? "\033[1;32m" + s + "\033[0m" : s;
+  }
+
+  /// Total width a title line occupies: the wall time ends here.
+  constexpr int kLogWidth = 64;
+  /// Width of the label column in a row (value starts at kLogIndent + this).
+  ///
+  /// 19, not 17 or upstream's 18, so that BOTH levels clear their longest
+  /// label with a separating space and put their values in the SAME column:
+  /// "Max sub-MIP depth" is 17 at the row level, and "Completion (alt)" is 16
+  /// at the sub-row level, whose width is kLogLabel - kLogIndent.  At 17 the
+  /// first exactly filled the column, at 18 the second did, and in each case
+  /// the offending row's value sat one column right of every other value.
+  constexpr int kLogLabel = 19;
+  /// Indent of a row inside a block.
+  constexpr int kLogIndent = 2;
+
+  /// A phase title.  NO wall time: a title carrying one cannot be printed
+  /// until the phase has finished, which is exactly when the reader wants to
+  /// have seen it -- a slow parse or presolve would sit behind a silent
+  /// terminal.  Titles print when the phase STARTS; the cost lands on the
+  /// phase's last row (log_row("Time", ...)) or on the row it belongs to.
+  inline std::string log_title(const std::string& title)
+  {
+    return log_bold(title) + "\n";
+  }
+
+  /// "  Reformulation    202 rows, 401 cols, 698 nonzeros"
+  /// An empty value prints the bare label (no trailing padding).
+  inline std::string log_row(const std::string& label,
+                             const std::string& value = "")
+  {
+    std::ostringstream oss;
+    oss << std::string(kLogIndent, ' ');
+    if (value.empty())
+      oss << label << "\n";
+    else
+      oss << std::left << std::setw(kLogLabel) << label << value << "\n";
+    return oss.str();
+  }
+
+  /// Continuation of the row above: value column, no label.
+  inline std::string log_row_cont(const std::string& value)
+  {
+    return std::string(kLogIndent + kLogLabel, ' ') + value + "\n";
+  }
+
+  /// A row one level deeper -- used where a block has two named parts with
+  /// details under each (the bilevel presolve's upper and lower level).
+  inline std::string log_subrow(const std::string& label,
+                                const std::string& value = "")
+  {
+    std::ostringstream oss;
+    oss << std::string(kLogIndent * 2, ' ');
+    if (value.empty())
+      oss << label << "\n";
+    else
+      oss << std::left << std::setw(kLogLabel - kLogIndent) << label << value
+          << "\n";
+    return oss.str();
+  }
+
+  /// Seconds as they appear in a value, e.g. "0.01s".
+  inline std::string log_secs(double secs)
+  {
+    char t[32];
+    std::snprintf(t, sizeof(t), "%.2fs", secs);
+    return t;
+  }
+
+  // --------------------------------------------------------------------
+  // Phase clock.  Each block closes with an unindented line carrying two
+  // figures: what THIS phase cost, and the total elapsed so far --
+  //
+  //     Bilevel Presolve
+  //       Upper level      no reductions
+  //     0.00s / 0.01s
+  //
+  // A "Time" ROW could not serve for every block: the Single-level
+  // Reformulation block's rows arrive from three places (the wrapper, the
+  // MIP presolve, the SD aggregator), so no single site knows when the phase
+  // is over.  The close line does, because it is printed by whoever opens
+  // the NEXT block.
+  //
+  // Process-global and single-threaded by construction: these phases run
+  // strictly one after another on the main thread, before the tree starts.
+  // --------------------------------------------------------------------
+  inline double log_now()
+  {
+    using clock = std::chrono::steady_clock;
+    static const clock::time_point start = clock::now();
+    return std::chrono::duration<double>(clock::now() - start).count();
+  }
+
+  /// Anchors the process clock; call once, first thing in main, so "total
+  /// elapsed" means elapsed since the program started rather than since the
+  /// first phase happened to ask.
+  inline void log_clock_start() { (void)log_now(); }
+
+  inline double& log_phase_mark()
+  {
+    static double mark = 0.0;
+    return mark;
+  }
+
+  inline bool& log_phase_open()
+  {
+    static bool open = false;
+    return open;
+  }
+
+  /// Opens a phase: call right after printing its title.
+  inline void log_phase_begin()
+  {
+    log_phase_mark() = log_now();
+    log_phase_open() = true;
+  }
+
+  /// Closes a phase: "0.01s / 0.02s total" at column 0, dimmed, and re-marks
+  /// so the next phase measures from here.  The word "total" is what tells a
+  /// reader which figure is which; the slash alone reads as "of" only once
+  /// you already know.
+  /// Closing a phase that is not open is a NO-OP, deliberately: the last
+  /// block is closed by whoever opens the next one, and on the short paths
+  /// (presolve solves the model, the lower level resolves to a plain LP, the
+  /// time limit hits in presolve) there is no next one.  Those paths close it
+  /// themselves, and an unconditional call there must not double-print when
+  /// the ordinary path already did it.
+  inline std::string log_phase_close()
+  {
+    if (!log_phase_open()) return std::string();
+    const double now = log_now();
+    const double phase = now - log_phase_mark();
+    log_phase_mark() = now;
+    log_phase_open() = false;
+    return log_dim(log_secs(phase) + " / " + log_secs(now) + " total") + "\n";
+  }
+
+  /// A trailing parenthetical, e.g. " (0.01s)" -- secondary to the fact the
+  /// row states, so it is dimmed where styling is on.
+  inline std::string log_paren(const std::string& text)
+  {
+    return log_dim(" (" + text + ")");
+  }
+
+}  // namespace highs::bilevel::util
+
+#endif  // BILEVEL_DATA_LOG_LAYOUT_HPP

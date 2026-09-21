@@ -416,6 +416,31 @@ class HighsLp {
     };
     HighsBilevelPrepTime prep_time;
 
+    // Did the bilevel driver produce this model?  Set once, by the driver
+    // itself (Highs::setBilevelDriverModel from KktReformulation::configure),
+    // because the question cannot be answered from the model's contents: the
+    // KKT reformulation carries complementarity pairs, the exact-SD form
+    // binarizes the leader and DROPS every pair, and a lower level that
+    // ll_presolve resolves completely leaves a plain LP with neither.  All
+    // three are bilevel runs and are reported alike (blocks, sentence-style
+    // root phase, the bilevel Timing breakdown); a vanilla MIP keeps stock
+    // HiGHS logging.
+    //
+    // Inferring this from `pairs` -- which is what the first version did --
+    // gets the last two cases wrong, and gets them wrong MID-RUN: a restart
+    // rebuilds the model from the LP relaxation, so anything not explicitly
+    // restored is silently lost.
+    //
+    // REPORTING ONLY.  Anything that manipulates pairs must keep asking for
+    // pairs.  It carries no indices, so like prep_time it is deliberately NOT
+    // part of empty(): marking a model must not trigger routing that expects
+    // pairs to exist.
+    bool from_driver = false;
+
+    bool from_bilevel_driver() const {
+      return from_driver || !pairs.empty() || !row_pairs.empty();
+    }
+
     bool empty() const {
       // Every channel of the template counts, not just `links`: col_links and
       // pair_links are populated independently (column slicing and pair
@@ -436,6 +461,7 @@ class HighsLp {
       row_pairs.clear();
       sd_template = HighsSdTemplate();
       prep_time.clear();
+      from_driver = false;
     }
   };
 

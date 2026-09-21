@@ -11,6 +11,8 @@
 
 #include <bilevel/core/kkt_reformulation.h>
 
+#include <bilevel/data/log_layout.hpp>
+
 namespace highs::bilevel
 {
   namespace core
@@ -33,6 +35,71 @@ KktReformulation::KktReformulation(std::string mps_filename, std::string aux_fil
       }
 
 void
+KktReformulation::run_bilevel_presolve()
+      {
+        if (bilevel_presolve_done_) return;
+        ul_presolve_.run(data_);
+        ll_presolve_.run(data_);
+        bilevel_presolve_done_ = true;
+      }
+
+// The size and the coefficient ranges are printed HERE, in block shape,
+// instead of by Highs::reportModelStats and
+// assessExcessiveObjectiveBoundScaling -- those print a semicolon-separated
+// sentence and a four-line sub-table in a geometry of their own, and they
+// report the model TWICE with the "Solving MIP model with:" block that
+// follows presolve.  All three are suppressed for a bilevel model and a
+// vanilla MIP still gets them verbatim.
+void
+KktReformulation::print_kkt_model_rows(Real build_secs) const
+      {
+        namespace lg = ::highs::bilevel::util;
+        const HighsLp& lp = model_.getLp();
+        const long long nnz = (long long)lp.a_matrix_.value_.size();
+        const long long pairs =
+          (long long)(lp.bilevel_.pairs.size() + lp.bilevel_.row_pairs.size());
+
+        std::ostringstream size;
+        size << lp.num_row_ << " rows, " << lp.num_col_ << " cols, " << nnz
+             << " nonzeros";
+        if (pairs) size << ", " << pairs << " compl. pairs";
+
+        // Ranges over FINITE NONZERO magnitudes, the convention HiGHS uses: a
+        // zero cost or an infinite bound says nothing about scaling.
+        auto range = [](const std::vector<double>& v) {
+          double lo = std::numeric_limits<double>::infinity(), hi = 0.0;
+          for (double x : v)
+            {
+              const double a = std::abs(x);
+              if (a > 0.0 && a < std::numeric_limits<double>::infinity())
+                { lo = std::min(lo, a); hi = std::max(hi, a); }
+            }
+          char buf[64];
+          if (!(lo <= hi)) return std::string("[0, 0]");
+          std::snprintf(buf, sizeof(buf), "[%.0e, %.0e]", lo, hi);
+          return std::string(buf);
+        };
+        std::vector<double> bounds;
+        bounds.reserve(lp.col_lower_.size() + lp.col_upper_.size());
+        bounds.insert(bounds.end(), lp.col_lower_.begin(), lp.col_lower_.end());
+        bounds.insert(bounds.end(), lp.col_upper_.begin(), lp.col_upper_.end());
+        std::vector<double> rhs;
+        rhs.reserve(lp.row_lower_.size() + lp.row_upper_.size());
+        rhs.insert(rhs.end(), lp.row_lower_.begin(), lp.row_lower_.end());
+        rhs.insert(rhs.end(), lp.row_upper_.begin(), lp.row_upper_.end());
+
+        std::cout << lg::log_row("Model",
+                                 size.str() +
+                                   lg::log_paren(lg::log_secs(double(build_secs))))
+                  << lg::log_row("Coefficients",
+                                 "matrix " + range(lp.a_matrix_.value_) +
+                                   "   cost " + range(lp.col_cost_))
+                  << lg::log_row_cont("bound  " + range(bounds) +
+                                      "   rhs  " + range(rhs));
+        std::cout << std::flush;
+      }
+
+void
 KktReformulation::build_model()
       {
         // Lower-level presolve (C1, see ll_presolve.hpp / the spec in
@@ -48,8 +115,7 @@ KktReformulation::build_model()
         // BEFORE ll_presolve so any future leader-box tightening feeds the
         // follower certificates. Pins bounds in data_ only; HBS_UL_PRESOLVE=off
         // disables.
-        ul_presolve_.run(data_);
-        ll_presolve_.run(data_);
+        run_bilevel_presolve();
         // Build HPR (upper + lower level constraints + UL objective)
         ModelBuilder::hpr(model_, data_);
         // Relax all integer/binary variables (LP-LP mode)
@@ -197,7 +263,8 @@ KktReformulation::derive_and_apply_lambda_bounds()
         // NB with the free-dual guard above in place this set is much smaller,
         // and on the current curated set the absorption gate never refuses.
         closed_form_bound_ = res.bound;
-        if (res.derived > 0 || applied > 0 || res.declined_free_dual > 0)
+        if ((res.derived > 0 || applied > 0 || res.declined_free_dual > 0) &&
+            ::highs::bilevel::util::hbs_verbose())
           std::cout << "[lambda-derived] coupled rows " << res.coupled_rows
                     << ", singleton " << res.singleton_rows
                     << ", derived " << res.derived
@@ -329,10 +396,14 @@ KktReformulation::enable_sd_exact_mode()
         publish_capbound_links(consensus());
         binarize_linking_vars();
         sd_exact_mode_ = true;
-        std::cout << "[sd-exact] structural certificate fired: "
+        // Default-view line, not a diagnostic: this changes the model that
+        // gets solved (binary leader, no complementarity, exact SD row), so
+        // it replaces the banner row that used to advertise the possibility
+        // on every instance.
+        std::cout << "Detected implied-binary leader: using the exact "
+                     "strong-duality formulation ("
                   << data_.num_linking_variables
-                  << " linking vars implied binary (binarized), "
-                     "complementarity dropped\n";
+                  << " linking vars binarized, complementarity dropped)\n\n";
       }
 
 void
@@ -360,9 +431,10 @@ KktReformulation::publish_capbound_links(const gated_network::Consensus& S)
         if (!zs.ok || !(zs.ratio > Real(0))) return;
         if (data_.cu.num_nonzeros() != 0)
           {
-            std::cout << "[sd-capbound-lazy] declined: leader objective has "
-                         "own (cu) terms, so the MIP objective is not a pure "
-                         "multiple of phi\n";
+            if (::highs::bilevel::util::hbs_verbose())
+              std::cout << "[sd-capbound-lazy] declined: leader objective has "
+                           "own (cu) terms, so the MIP objective is not a pure "
+                           "multiple of phi\n";
             return;
           }
 
@@ -411,8 +483,9 @@ KktReformulation::publish_capbound_links(const gated_network::Consensus& S)
         capbound.published_num_col =
           HighsInt(::highs::bilevel::util::hgs_num_vars(model_));
         model_.setSdCapBound(capbound);
-        std::cout << "[sd-capbound-lazy] published " << links.size()
-                  << " links (Lambda=" << capbound.lambda << ")\n";
+        if (::highs::bilevel::util::hbs_verbose())
+          std::cout << "[sd-capbound-lazy] published " << links.size()
+                    << " links (Lambda=" << capbound.lambda << ")\n";
       }
 
 void
@@ -913,7 +986,7 @@ KktReformulation::configure_root_heuristic_engines(const PadmRootOptions& opts)
             gate_completion && coupling_gated && heur_.greedy_enabled_;
           if (completion_gated)
             {
-              if (opts.mode != 0)
+              if (opts.mode != 0 && ::highs::bilevel::util::hbs_verbose())
                 std::cout << "[greedy-root] disabled: " << heur_.coupling_frac_
                           << " of all rows are upper-level rows containing "
                              "lower-level variables (> " << coupling_max
@@ -957,7 +1030,8 @@ KktReformulation::configure_root_heuristic_engines(const PadmRootOptions& opts)
         // root FJ is independently gated on threads >= 2, so at -j 1 this
         // flag only controls the node-level FJ burst (HBS_FJ=1 will NOT
         // bring root FJ back at -j 1).
-        if (opts.mode != 0 && !heur_.fj_enabled_ && heur_.rounding_enabled_)
+        if (opts.mode != 0 && !heur_.fj_enabled_ && heur_.rounding_enabled_ &&
+            ::highs::bilevel::util::hbs_verbose())
           {
             // NB: heur_.padm_opts_ is only assigned below -- read the incoming opts
             if (opts.threads >= 2)
@@ -968,7 +1042,8 @@ KktReformulation::configure_root_heuristic_engines(const PadmRootOptions& opts)
                            "enables them; root FJ is separately disabled at "
                            "-j 1 regardless)\n";
           }
-        if (opts.mode != 0 && !heur_.round_nodes_enabled_ && heur_.rounding_enabled_)
+        if (opts.mode != 0 && !heur_.round_nodes_enabled_ &&
+            heur_.rounding_enabled_ && ::highs::bilevel::util::hbs_verbose())
           std::cout << "[round-node] off by default (HBS_ROUND_NODES=1 "
                        "enables)\n";
 
@@ -1024,12 +1099,14 @@ KktReformulation::install_greedy(const PadmRootOptions& opts)
             heur_.greedy_.reset(new GreedyHeuristic(model_, data_, dom_shift));
             if (!heur_.greedy_->ok())
               {
-                std::cout << "[greedy-root] no lower level detected; "
-                             "disabled\n";
+                if (::highs::bilevel::util::hbs_verbose())
+                  std::cout << "[greedy-root] no lower level detected; "
+                               "disabled\n";
                 heur_.greedy_.reset();
                 heur_.greedy_enabled_ = false;
               }
-            else if (opts.mode != 0 && heur_.greedy_->fc_num_elastic() > 0)
+            else if (opts.mode != 0 && heur_.greedy_->fc_num_elastic() > 0 &&
+                     ::highs::bilevel::util::hbs_verbose())
               std::cout << "[greedy-root] completion tie-break armed ("
                         << heur_.greedy_->fc_num_elastic()
                         << " coupling upper-level rows)\n";
@@ -1046,9 +1123,10 @@ KktReformulation::setup_root_heuristics(const PadmRootOptions& opts)
           return;
         if (relaxation_mode_ != RelaxationMode::LP_LP)
           {
-            if (opts.mode != 0)
+            const bool verbose = ::highs::bilevel::util::hbs_verbose();
+            if (opts.mode != 0 && verbose)
               std::cout << "[padm-root] disabled (requires lp-lp relaxation)\n";
-            if (heur_.greedy_enabled_)
+            if (heur_.greedy_enabled_ && verbose)
               std::cout << "[greedy-root] disabled (requires lp-lp "
                            "relaxation)\n";
             heur_.greedy_enabled_ = false;
@@ -1189,9 +1267,17 @@ KktReformulation::setup_sd_aggregate_root_template()
 
         ::highs::bilevel::util::hgs_check(model_.setSdTemplate(t),
                                           "setSdTemplate(aggregate-root)");
-        std::cout << "[sd-root-agg] template installed: " << (long long)links
-                  << " links, compl forms "
-                  << (with_compl ? "on" : "off") << "\n";
+        // A row of the Single-level Reformulation block, which is still
+        // open: the template is the build-time half of the SD machinery --
+        // the link list and the corner DATA computed from committed column
+        // bounds.  No rows enter the KKT model here; the aggregate and the
+        // corner rows are appended post-presolve (HighsSdRootAggregate),
+        // which the Extended form. row of the same block reports.
+        std::cout << ::highs::bilevel::util::log_row(
+          "SD template",
+          std::to_string((long long)links) + " link" +
+            (links == 1 ? "" : "s") + ", compl forms " +
+            (with_compl ? "on" : "off"));
       }
 
 void
@@ -1635,6 +1721,15 @@ void
 KktReformulation::configure(Count threads, bool output,
                 const std::string& presolve)
       {
+        // The app already printed a header naming this HiGHS version; the
+        // library's own one-shot header would otherwise land at the first
+        // model mutation made with output on, which is the strategy-cut pass.
+        model_.suppressLogHeader();
+        // Every model this class builds is a bilevel model, whatever survives
+        // in it: pairs, the binarized exact-SD form, or a plain LP left by a
+        // fully resolved lower level.  The log shape follows the RUN, not the
+        // residue (HighsLp::bilevel_.from_driver).
+        model_.setBilevelDriverModel(true);
         ::highs::bilevel::util::hgs_param(model_, util::SolverIntParam::NUM_THREADS, IntValue(threads), false);
         ::highs::bilevel::util::hgs_param(model_, util::SolverIntParam::OUTPUT_FLAG, IntValue(output ? 1 : 0), false);
         ::highs::bilevel::util::hgs_set_string_option(model_, "presolve", presolve);

@@ -172,6 +172,7 @@ namespace highs::bilevel
 
       TimePoint    time_start_;
       TimePoint    phase_start_;  //< rolling start of the current prep phase
+      Real          kkt_build_secs_ = Real(0);  //< the "reformulation" phase
 
     }; // class HiGHSBilevelSolver
 

@@ -541,6 +541,11 @@ namespace highs::bilevel
       void
       print_heuristics_table();
 
+      /// Mechanism name for a heuristic's internal tag, for the log only
+      /// (kkt_heuristics.cpp).  The tags themselves are an interface: knobs,
+      /// docs and benchmark scripts key on them.
+      static std::string display_heur_name(const std::string& tag);
+
       // Heuristics fire-count summary, printed right after HiGHS's solving
       // report so it reads as one more report section. Lists every heuristic
       // that ran and how many times -- root heuristics fire once each (from

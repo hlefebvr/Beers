@@ -23,6 +23,7 @@
 #include <bilevel/core/solver.h>
 #include <bilevel/core/status_codes.hpp>
 #include <bilevel/data/env_flag.hpp>
+#include <bilevel/data/log_layout.hpp>
 #include <bilevel/data/file_handling.hpp>
 #include <bilevel/data/default_exception.hpp>
 
@@ -194,6 +195,10 @@ main(int argc, char** argv)
     return v;
   };
 
+  // Anchors the phase clock (log_layout.hpp): every block's close line
+  // reports elapsed since here.
+  highs::bilevel::util::log_clock_start();
+
   std::cout << "\n";
   while (true)
     {
@@ -330,24 +335,26 @@ main(int argc, char** argv)
 
       std::string mps = FileHandling::get_mps_filename(instance_path);
       std::string aux = FileHandling::get_aux_filename(instance_path);
+      // Title and source BEFORE the parse: on a large .mps.gz this is the
+      // only output for as long as the parse takes, and a reader needs to
+      // see WHICH phase is running, not learn afterwards that it ran.
+      std::cout << highs::bilevel::util::log_title("Instance")
+                << highs::bilevel::util::log_row("File", mps) << std::flush;
+      highs::bilevel::util::log_phase_begin();
       Problem problem(mps, aux, relaxation);
 
-      // One line of dimensions right after the load so the phase change is
-      // visible in the log; the per-level structure report follows later,
-      // inside solve(), once presolve has run.
-      {
-        const auto& d = problem.instance_data();
-        std::ostringstream dims;
-        dims << "Instance loaded in " << std::fixed << std::setprecision(1)
-             << problem.construction_time() << " s: "
-             << d.num_primal_vars << " variables ("
-             << d.ul_num_primal_vars << " upper + "
-             << d.ll_num_primal_vars << " lower), "
-             << d.num_primal_constraints << " constraints ("
-             << d.ul_num_primal_constraints << " upper + "
-             << d.ll_num_primal_constraints << " lower)";
-        std::cout << dims.str() << "\n" << std::flush;
-      }
+      // Read time + per-level dimensions as one block, right after the load,
+      // so the phase change is visible in the log before the KKT build
+      // starts.  LP-LP relaxes both levels' integrality, MIP-LP keeps the
+      // upper level integer -- the counts are reported as the solved
+      // reformulation sees them.  The structural DIAGNOSTICS (coupling,
+      // interdiction detector) stay inside solve() under -V, since they need
+      // the built model.
+      problem.instance_data().report_dimensions(
+          /*ul_relaxed=*/relaxation == RelaxationMode::LP_LP,
+          /*ll_relaxed=*/true);
+      std::cout << highs::bilevel::util::log_phase_close() << "\n"
+                << std::flush;
 
       Solver solver(problem);
       solver.solve(options);

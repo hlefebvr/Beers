@@ -10,6 +10,8 @@
 
 #include <bilevel/core/ll_presolve.h>
 
+#include <bilevel/data/log_layout.hpp>
+
 namespace highs::bilevel
 {
   namespace core
@@ -498,46 +500,55 @@ LLPresolve::append_dominated_detail(std::ostringstream& oss, const char* side,
 void
 LLPresolve::print_report() const
       {
+        // The "Lower level" part of the Bilevel Presolve block; the caller
+        // owns the block title and its wall time (shape:
+        // bilevel/data/log_layout.hpp).
+        namespace lg = ::highs::bilevel::util;
         auto row = [](const std::string& label, const std::string& value) {
-          std::cout << "  " << std::left << std::setw(16) << label << value
-                    << "\n";
+          std::cout << ::highs::bilevel::util::log_subrow(label, value);
         };
-        std::cout << "Lower-level presolve\n";
         if (!::highs::bilevel::util::hbs_env_gate_on("HBS_LL_PRESOLVE"))
           {
-            row("Status", std::string("off (HBS_LL_PRESOLVE)") +
+            std::cout << lg::log_row(
+              "Lower level",
+              std::string("off (HBS_LL_PRESOLVE)") +
                 (::highs::bilevel::util::hbs_env_gate_on("HBS_LAMBDA_FBBT")
                    ? ", lambda-ub FBBT on: " +
                      std::to_string(stats_.lambda_ubs_committed) + " committed"
                    : ", lambda-ub FBBT off"));
-            std::cout << "\n";
             return;
           }
         if (!stats_.fired())
           {
-            row("No reductions", "");
-            std::ostringstream oss;
-            oss << std::fixed << std::setprecision(3) << stats_.secs << " s";
-            row("Wall time", oss.str());
-            std::cout << "\n";
+            std::cout << lg::log_row("Lower level", "no reductions");
             return;
           }
-        {
-          std::ostringstream oss;
-          oss << (stats_.duality_fix_lb + stats_.duality_fix_ub) << " (lb "
-              << stats_.duality_fix_lb << ", ub " << stats_.duality_fix_ub
-              << ")";
-          row("Duality fixings", oss.str());
-        }
-        row("Dead rows", std::to_string(stats_.dead_rows));
-        row("Empty-D rows", std::to_string(stats_.empty_d_rows));
-        row("Forced rows", std::to_string(stats_.forced_rows));
-        {
-          std::ostringstream oss;
-          oss << stats_.bound_releases() << " (lb " << stats_.bound_releases_lb
-              << ", ub " << stats_.bound_releases_ub << ")";
-          row("Bound releases", oss.str());
-        }
+        std::cout << lg::log_row("Lower level");
+        // A RULE THAT FIRED NOTHING PRINTS NOTHING.  stats_.fired() above
+        // already established that something happened, so the reader wants the
+        // rules that did it, not a fixed ten-row form in which most values
+        // are 0 (the dominated-bounds row has always worked this way).
+        if (stats_.duality_fix_lb + stats_.duality_fix_ub)
+          {
+            std::ostringstream oss;
+            oss << (stats_.duality_fix_lb + stats_.duality_fix_ub) << " (lb "
+                << stats_.duality_fix_lb << ", ub " << stats_.duality_fix_ub
+                << ")";
+            row("Duality fixings", oss.str());
+          }
+        if (stats_.dead_rows)
+          row("Dead rows", std::to_string(stats_.dead_rows));
+        if (stats_.empty_d_rows)
+          row("Empty-D rows", std::to_string(stats_.empty_d_rows));
+        if (stats_.forced_rows)
+          row("Forced rows", std::to_string(stats_.forced_rows));
+        if (stats_.bound_releases())
+          {
+            std::ostringstream oss;
+            oss << stats_.bound_releases() << " (lb " << stats_.bound_releases_lb
+                << ", ub " << stats_.bound_releases_ub << ")";
+            row("Bound releases", oss.str());
+          }
         if (stats_.dominated_ub.any() || stats_.dominated_lb.any())
           {
             std::ostringstream oss;
@@ -548,6 +559,7 @@ LLPresolve::print_report() const
             append_dominated_detail(oss, "ub", stats_.dominated_ub);
             row("Dominated bnds", oss.str());
           }
+        if (stats_.lambda_pinned)
         {
           std::ostringstream oss;
           oss << stats_.lambda_pinned;
@@ -562,25 +574,25 @@ LLPresolve::print_report() const
             }
           row("Lambda pins", oss.str());
         }
-        row("Pairs removed", std::to_string(stats_.pairs_removed));
+        if (stats_.pairs_removed)
+          row("Pairs removed", std::to_string(stats_.pairs_removed));
+        if (stats_.fbbt_rounds)
         {
           // FBBT here commits finite upper bounds on the dual (lambda/mu)
-          // columns; the committed count is what it tightened.
+          // columns; the committed count is what it tightened.  Kept even at
+          // 0 tightened: the round count says it RAN and found nothing, which
+          // is a different statement from a rule that never fired.
           std::ostringstream oss;
           const int tightened =
             stats_.lambda_ubs_committed + stats_.mu_ubs_committed;
-          oss << "tightened " << tightened << " bounds in " << stats_.fbbt_rounds
-              << " rounds";
+          oss << "tightened " << tightened
+              << (tightened == 1 ? " bound in " : " bounds in ")
+              << stats_.fbbt_rounds
+              << (stats_.fbbt_rounds == 1 ? " round" : " rounds");
           if (stats_.mu_ubs_committed)
             oss << " (incl " << stats_.mu_ubs_committed << " mu)";
           row("FBBT", oss.str());
         }
-        {
-          std::ostringstream oss;
-          oss << std::fixed << std::setprecision(3) << stats_.secs << " s";
-          row("Wall time", oss.str());
-        }
-        std::cout << "\n";
       }
 
 int

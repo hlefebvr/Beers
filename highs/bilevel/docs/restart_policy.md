@@ -7,17 +7,20 @@ source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 
 ## Pure-pair restart suppression measurements (from solver.hpp, print_config_banner())
 
-The banner's "Restarts off (pure-pair)" row mirrors
-HighsMipSolverData::restartAllowed(): for a pure-pair model the MIP core
+The banner no longer has a "Restarts" row (removed 2026-09-20: restarts are
+not configurable from the CLI, so the row reported state, not a knob).  What
+it used to say mirrors HighsMipSolverData::restartAllowed(): for a pure-pair model the MIP core
 suppresses ALL restarts, whatever the pair branching rule -- a rebuild
 re-solves the root from a fresh basis, discarding the incremental basis
 lineage every pair rule depends on. Measured on interKP-500-100-1-2 -R:
 value-based rules 408 nodes -> timeout with any rebuild; pseudocost rules an
-order of magnitude in nodes PER rebuild. The hedge, because the banner prints
-before the instance even loads and must not lie: HBS_SD_EXACT (default on),
-when its certificate fires, BINARIZES the leader and drops the pairs -- the
-core model then has integer columns and restarts run stock even though the
-relaxation was LP-LP.
+order of magnitude in nodes PER rebuild. The exception, which the log now
+states where it actually happens instead of hedging in the banner:
+HBS_SD_EXACT (default on), when its certificate fires, BINARIZES the leader
+and drops the pairs -- the core model then has integer columns and restarts
+run stock even though the relaxation was LP-LP.  That path prints
+"Detected implied-binary leader: using the exact strong-duality formulation
+(N linking vars binarized, complementarity dropped)".
 # Restart policy — narratives moved from highs/mip (staging)
 
 ## Tree-restart yield gate for pure pair models (from HighsMipSolver.cpp, restart vote / huge-tree check)

@@ -8980,9 +8980,18 @@ HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
 
   const bool silent = silentLog();
   if (options->presolve != kHighsOffString) {
-    if (!silent)
+    // A bilevel run reports presolve as one row of the KKT model block (the
+    // final size and the wall time, printed by HighsMipSolver::run), so
+    // neither this heading nor the per-round progress lines below belong in
+    // the default view -- the heading names a phase the block already names,
+    // and "202 rows, 401 cols, 698 nonzeros 0s" is an unlabelled repetition
+    // of that row.  Both come back under -V.  A vanilla MIP is untouched.
+    if (!silent && (!model->bilevel_.from_bilevel_driver() ||
+                    highs::bilevel::util::hbs_verbose()))
       highsLogUser(options->log_options, HighsLogType::kInfo,
-                   "Presolving model\n");
+                   model->bilevel_.from_bilevel_driver()
+                       ? "Presolving KKT model\n"
+                       : "Presolving model\n");
   }
   // Set up the logic to allow presolve rules, and logging for their
   // effectiveness
@@ -8993,7 +9002,8 @@ HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
     if (mipsolver) mipsolver->mipdata_->cliquetable.setPresolveFlag(true);
 
     auto report = [&]() {
-      if (!silent) {
+      if (!silent && (!model->bilevel_.from_bilevel_driver() ||
+                      highs::bilevel::util::hbs_verbose())) {
         HighsInt numCol = model->num_col_ - numDeletedCols;
         HighsInt numRow = model->num_row_ - numDeletedRows;
         HighsInt numNonz =

@@ -212,6 +212,9 @@ namespace highs::bilevel
       // only checks the zero-sum/coupling condition -- see the comment on
       // that print for why the two are different and both required).
       void
+      report_dimensions(bool ul_relaxed, bool ll_relaxed) const;
+
+      void
       report_structure(bool ul_relaxed, bool ll_relaxed,
                         bool budget_polytope_integral = false) const;
 

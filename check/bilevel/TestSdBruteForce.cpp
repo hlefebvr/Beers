@@ -125,7 +125,7 @@ namespace
     // (synth_sdbrute) or continuous (synth_sdbrute_cont) -- the latter is
     // the regression this line exists for.
     if (require_sd_exact_fired)
-      check(out.find("[sd-exact] structural certificate fired") != std::string::npos,
+      check(out.find("Detected implied-binary leader") != std::string::npos,
             label + ": sd-exact structural certificate fired");
     double primal_bound = std::numeric_limits<double>::quiet_NaN();
     double dual_bound = std::numeric_limits<double>::quiet_NaN();
@@ -141,7 +141,7 @@ namespace
             label + ": dual bound matches brute force: " +
                 std::to_string(dual_bound) + " vs " + std::to_string(brute_opt));
     if (require_optimal)
-      check(out.find("Status            Optimal") != std::string::npos,
+      check(hbs_test::report_says(out, "Status", "Optimal"),
             label + ": reached Status Optimal");
     if (failures != before)
       std::fprintf(stderr, "--- %s output ---\n%s\n", label.c_str(), out.c_str());

@@ -19,6 +19,7 @@
 #include "../extern/pdqsort/pdqsort.h"
 #include "bilevel/core/det_effort.hpp"
 #include "bilevel/data/env_flag.hpp"
+#include "bilevel/data/log_layout.hpp"
 #include "lp_data/HighsModelUtils.h"
 #include "mip/HighsCutSafety.h"
 #include "mip/HighsMipHeuristicHook.h"
@@ -885,26 +886,33 @@ void HighsMipSolverData::finishSymmetryDetection(
   highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
                "\nSymmetry detection completed in%s\n", symmetry_time.c_str());
 
+  // Upstream closes this block with a blank line because a tree display ROW
+  // follows it.  In a bilevel run the next thing is the tree HEADER, which
+  // opens with its own blank line -- so the block closes with a single
+  // newline and the reader gets one separator, not two.
+  const char* sym_tail =
+      mipsolver.model_->bilevel_.from_bilevel_driver() ? "\n" : "\n\n";
   if (symmetries.numGenerators == 0) {
     detectSymmetries = false;
     highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-                 "No symmetry present\n\n");
+                 "No symmetry present%s", sym_tail);
   } else if (symmetries.orbitopes.size() == 0) {
     highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-                 "Found %d generator(s)\n\n", int(symmetries.numGenerators));
+                 "Found %d generator(s)%s", int(symmetries.numGenerators),
+                 sym_tail);
 
   } else {
     if (symmetries.numPerms != 0) {
       highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
                    "Found %d generator(s) and %d full orbitope(s) acting on %d "
-                   "columns\n\n",
+                   "columns%s",
                    int(symmetries.numPerms), int(symmetries.orbitopes.size()),
-                   int(symmetries.columnToOrbitope.size()));
+                   int(symmetries.columnToOrbitope.size()), sym_tail);
     } else {
       highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-                   "Found %d full orbitope(s) acting on %d columns\n\n",
+                   "Found %d full orbitope(s) acting on %d columns%s",
                    int(symmetries.orbitopes.size()),
-                   int(symmetries.columnToOrbitope.size()));
+                   int(symmetries.columnToOrbitope.size()), sym_tail);
     }
   }
   symData.reset();
@@ -3113,6 +3121,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
     const double _probe_dt = mipsolver.timer_.read() - probe_t0;
     complprobetime += _probe_dt;    // budget tracker (reset per runSetup)
     root_probe_time_ += _probe_dt;  // cumulative timing (never reset)
+    root_probe_decisions_ += (int64_t)decisions.size();
     if (probeEnv().trace)
       fprintf(stderr,
               "[probe-ser] pass #%d found %zu fixings in %.3fs "
@@ -3309,8 +3318,10 @@ void HighsMipSolverData::runMipPresolve(
     reportPresolveReductions(mipsolver.options_mip_->log_options,
                              presolve_status, *mipsolver.orig_model_,
                              *mipsolver.model_);
-
-  finalizeRootModel();
+  // finalizeRootModel() is NOT called here: the caller invokes it after it has
+  // printed the presolve wall-clock line, so the log reads presolve (with its
+  // total) -> extended formulation, and the SD/EF solve is no longer charged
+  // to the presolve figure it printed underneath itself.
 }
 
 // SD/EF finalization phase (see the header comment): the explicit tail of
@@ -3553,8 +3564,16 @@ void HighsMipSolverData::remapComplementarityPairs() {
     }
   }
 
-  if (!mipsolver.submip &&
-      (!orig_pairs.empty() || !orig_row_pairs.empty()))
+  // Record the census for the KKT model block's Compl. presolve row, which
+  // HighsMipSolver::run prints after the Presolve row.  The five-column table
+  // below (what was primal- or dual-fixed, what was released unverified) is
+  // the -V detail behind that row.
+  compl_col_total_ = (int)orig_pairs.size();
+  compl_col_kept_ = (int)col_kept;
+  compl_row_total_ = (int)orig_row_pairs.size();
+  compl_row_kept_ = (int)row_kept;
+  if (!mipsolver.submip && (!orig_pairs.empty() || !orig_row_pairs.empty()) &&
+      highs::bilevel::util::hbs_verbose())
     highsLogUser(
         mipsolver.options_mip_->log_options, HighsLogType::kInfo,
         "Complementarity presolve\n"
@@ -3953,7 +3972,15 @@ void HighsMipSolverData::runSetup() {
   HighsInt num_continuous = continuous_cols.size();
   assert(num_col == num_continuous + num_binary + num_general_integer +
                         num_implied_integer + num_domain_fixed);
-  if (numRestarts == 0) {
+  if (numRestarts == 0 && mipsolver.model_->bilevel_.from_bilevel_driver() &&
+      !highs::bilevel::util::hbs_verbose()) {
+    // Suppressed for a bilevel model: the Presolve row of the KKT model block
+    // already reported exactly this model, in the log's one geometry, and
+    // this block reports it a third time (after "LP has ..." and the presolve
+    // progress lines).  The thread/worker sentence it also carried is
+    // configuration -- the Configuration block states the thread count.
+    numCliqueEntriesAfterFirstPresolve = cliquetable.getNumEntries();
+  } else if (numRestarts == 0) {
     numCliqueEntriesAfterFirstPresolve = cliquetable.getNumEntries();
     highsLogUser(
         mipsolver.options_mip_->log_options, HighsLogType::kInfo,
@@ -4456,6 +4483,12 @@ void HighsMipSolverData::performRestart() {
   auto complementarity_row_pairs =
       std::move(presolvedModel.bilevel_.row_pairs);
   auto sd_template = std::move(presolvedModel.bilevel_.sd_template);
+  // The driver marker rides along for the same reason as the pairs below: the
+  // rebuild takes the LP relaxation, which carries no bilevel annotations, so
+  // anything not restored here is lost for the rest of the solve.  Losing
+  // this one would flip the log back to stock HiGHS shape mid-run on exactly
+  // the models that restart most -- the binarized exact-SD ones.
+  const bool from_driver = presolvedModel.bilevel_.from_driver;
   double offset = presolvedModel.offset_;
   presolvedModel = getLp().getLp();
   presolvedModel.offset_ = offset;
@@ -4481,6 +4514,10 @@ void HighsMipSolverData::performRestart() {
   // is re-derived from the original model by remapSdTemplate either way;
   // restoring it here is harmless.
   presolvedModel.bilevel_.sd_template = std::move(sd_template);
+  presolvedModel.bilevel_.from_driver = from_driver;
+  // A restart re-evaluates the root, so the Root block opens again: its rows
+  // would otherwise arrive under the title of the pass before the rebuild.
+  bnb_block_open_ = false;
 #ifdef HIGHS_DEBUGSOL
   bool debugSolActive = false;
   std::swap(debugSolution.debugSolActive, debugSolActive);
@@ -4552,6 +4589,11 @@ void HighsMipSolverData::performRestart() {
           ? num_reductions + restart_presolve_reduction_limit
           : -1;
   runMipPresolve(further_presolve_reduction_limit);
+  // Restart rebuild: same finalization tail the first presolve gets (it moved
+  // out of runMipPresolve so the solve path can print the presolve line
+  // first).  Self-gates, so a restart after the rows were already delivered
+  // is a no-op.
+  finalizeRootModel();
 
   // Unchanged rebuild -> the post-restart probe pass would re-probe the
   // same pairs at the same cutoff and find nothing; tell runSetup not to
@@ -4910,24 +4952,28 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
       disptime - last_disptime <
           mipsolver.options_mip_->mip_min_logging_interval)
     return;
-  last_disptime = disptime;
-
-  // Bilevel (complementarity pairs present): the root phase is reported as
-  // plain sentences instead (root relaxation / cut separation, printed from
+  // Bilevel (EITHER shape -- complementarity pairs, or the binarized
+  // exact-SD form that has none): the root phase is reported as plain
+  // sentences instead (root relaxation / cut separation, printed from
   // evaluateRootNode), so the B&B table starts only after the end-of-root
   // heuristics query -- during root evaluation the tree columns carry no
   // information (0 nodes, static bounds). Plain MIP output is unchanged.
   // Placed AFTER the min-interval gate so the MIP-logging callback below
   // keeps its stock cadence: monitoring must not go dark for the whole root
   // phase just because the table row is suppressed.
-  if (root_eval_active_ && (!mipsolver.model_->bilevel_.pairs.empty() ||
-                            !mipsolver.model_->bilevel_.row_pairs.empty())) {
+  if (root_eval_active_ && mipsolver.model_->bilevel_.from_bilevel_driver()) {
     mipsolver.callback_->clearHighsCallbackOutput();
     const bool interrupt = interruptFromCallbackWithData(
         kCallbackMipLogging, mipsolver.solution_objective_, "MIP logging");
     assert(!interrupt);
     return;
   }
+  // Consumed only by a line that is actually PRINTED.  While this sat above
+  // the root suppression, every suppressed root-phase call reset the clock,
+  // so the first tree line -- the node-0 row, which carries no solution
+  // source and is therefore interval-gated -- was throttled away: 2AP05-21
+  // opened its table at node 920.
+  last_disptime = disptime;
   std::string time_string =
       timeless_log ? "" : highsFormatToString(" %7.1fs", disptime);
 
@@ -5630,8 +5676,7 @@ restart:
   // lines. Baselines are per root pass -- an in-root restart jumps back here
   // and re-takes them.
   const bool sentence_root_log =
-      !mipsolver.submip && (!mipsolver.model_->bilevel_.pairs.empty() ||
-                            !mipsolver.model_->bilevel_.row_pairs.empty());
+      !mipsolver.submip && mipsolver.model_->bilevel_.from_bilevel_driver();
   const double sentence_sep_time0 = root_sep_time_;
 
   if (detectSymmetries) {
@@ -5702,16 +5747,30 @@ restart:
   rootlpsolobj = firstlpsolobj;
 
   if (sentence_root_log) {
+    // Opens the search block (and closes the KKT model block above it).
+    if (!bnb_block_open_) {
+      // Closes the Single-level Reformulation block, whose rows came from
+      // three sites and which therefore has no site of its own that knows it
+      // is over.
+      highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+                   "%s\n%s",
+                   highs::bilevel::util::log_phase_close().c_str(),
+                   highs::bilevel::util::log_title("Root").c_str());
+      highs::bilevel::util::log_phase_begin();
+      bnb_block_open_ = true;
+    }
     // Objective reported with the same offset/sense treatment as the tree
     // display's BestBound column.
     double lb, ub;
     limitsToGap(lower_bound, upper_bound, lb, ub);
+    char v[160];
+    std::snprintf(v, sizeof(v), "%.6g (%lld simplex iterations, %.2fs)",
+                  (int)mipsolver.orig_model_->sense_ * lb,
+                  (long long)(total_lp_iterations - sentence_lp_iters0),
+                  mipsolver.timer_.read() - sentence_lp_t0);
     highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-                 "\nRoot relaxation: objective %.6g, %lld simplex iterations, "
-                 "%.2fs\n",
-                 (int)mipsolver.orig_model_->sense_ * lb,
-                 (long long)(total_lp_iterations - sentence_lp_iters0),
-                 mipsolver.timer_.read() - sentence_lp_t0);
+                 "%s",
+                 highs::bilevel::util::log_row("Relaxation", v).c_str());
   }
 
   if (getLp().getLpSolver().getBasis().valid &&
@@ -5986,13 +6045,15 @@ restart:
     const HighsInt cuts_in_lp =
         getLp().numRows() > 0 ? getLp().numRows() - getLp().getNumModelRows()
                               : 0;
+    char v[192];
+    std::snprintf(v, sizeof(v),
+                  "%d round%s, %d cuts in LP model, objective %.6g (%.2fs)",
+                  (int)nseparounds, nseparounds == 1 ? "" : "s",
+                  (int)cuts_in_lp, (int)mipsolver.orig_model_->sense_ * lb,
+                  root_sep_time_ - sentence_sep_time0);
     highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-                 "Root cut separation: %" HIGHSINT_FORMAT
-                 " round%s, %" HIGHSINT_FORMAT
-                 " cuts in LP model, objective %.6g, %.2fs\n",
-                 nseparounds, nseparounds == 1 ? "" : "s", cuts_in_lp,
-                 (int)mipsolver.orig_model_->sense_ * lb,
-                 root_sep_time_ - sentence_sep_time0);
+                 "%s",
+                 highs::bilevel::util::log_row("Separation", v).c_str());
   }
 
   // Possibly query existence of an external solution
@@ -7378,18 +7439,15 @@ void HighsMipSolverData::queryExternalSolution(
         interrupt = callback->callbackAction(kCallbackMipUserSolution,
                                              "MIP User solution");
     }
-    // A root-call-point invocation may write its own log block (the bilevel
-    // root heuristics table) between two tree display lines. When it says so
-    // (user_printed_log), re-print the display header afterwards so the block
-    // reads as a section break -- like a restart does -- instead of stray
-    // rows inside the tree table. Gated on the invocation's own signal, not
-    // on the origin alone: an invocation that printed nothing (plain MIP with
-    // a user-solution callback) must leave the log untouched.
-    if (is_hook_point &&
-        external_solution_query_origin !=
-            kExternalMipSolutionQueryOriginDive &&
-        callback->data_in.user_printed_log)
-      num_disp_lines = 0;
+    // NO header re-print here.  A root-call-point invocation may write its own
+    // log block (the bilevel root heuristics table) between two tree display
+    // lines, and this used to reset num_disp_lines so the header came back as
+    // a section break.  In practice that is the ONLY thing that duplicated the
+    // header -- a solve rarely reaches the 20-row cadence -- so the table
+    // header appeared twice for no information gain.  The heuristics table is
+    // self-labelling; the tree columns do not need re-announcing after it.
+    // (user_printed_log still carries the signal for anything else that wants
+    // to know the callback printed.)
     assert(!interrupt);
     if (callback->data_in.user_has_solution) {
       // The armed point still has to be certified -- but if the callback

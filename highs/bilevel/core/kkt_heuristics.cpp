@@ -13,6 +13,8 @@
 
 #include <bilevel/core/kkt_heuristics.h>
 
+#include <bilevel/data/log_layout.hpp>
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -2659,6 +2661,37 @@ namespace highs::bilevel
           }
       }
 
+      // Row label for the log.  The INTERNAL tags (greedy-root, round-cand,
+      // padm-alt, ...) stay exactly as they are -- env knobs, docs, the
+      // attribution diagnostics and every benchmark script key on them -- but
+      // what the tags name is the mechanism, so the table says that instead:
+      // the greedy lane COMPLETES a leader assignment into a bilevel-feasible
+      // point, round-cand POLISHES such a point by decoding its sigma and
+      // re-solving LP(sigma) (it is not a rounding of the LP relaxation; those
+      // lanes were culled), and PADM is PADM.  The suffix names the pass.
+      std::string
+      KktHeuristics::display_heur_name(const std::string& tag)
+      {
+        auto suffix = [&](const char* base, const char* pass) {
+          return std::string(base) + (pass[0] ? std::string(" (") + pass + ")"
+                                              : std::string());
+        };
+        if (tag == "greedy-root")     return suffix("Completion", "");
+        if (tag == "greedy-alt")      return suffix("Completion", "alt");
+        if (tag == "greedy-sepa")     return suffix("Completion", "sepa");
+        if (tag == "round-cand")      return suffix("Polish", "");
+        if (tag == "round-cand-alt")  return suffix("Polish", "alt");
+        if (tag == "round-cand-lane") return suffix("Polish", "lane");
+        if (tag == "round-node")      return suffix("Polish", "nodes");
+        if (tag == "padm-root")       return suffix("PADM", "");
+        if (tag == "padm-alt")        return suffix("PADM", "alt");
+        if (tag == "padm-node")       return suffix("PADM", "nodes");
+        if (tag == "fj-root")         return suffix("Feasibility jump", "");
+        if (tag == "fj-node")         return suffix("Feasibility jump", "nodes");
+        if (tag == "fj-burst")        return suffix("Feasibility jump", "burst");
+        return tag;  // anything new shows its tag rather than vanishing
+      }
+
       void
       KktHeuristics::print_heuristics_table()
       {
@@ -2666,10 +2699,16 @@ namespace highs::bilevel
           return;
         const std::ios_base::fmtflags f = std::cout.flags();
         const std::streamsize p = std::cout.precision();
-        std::cout << "Root heuristics\n";
-        std::cout << "  " << std::left << std::setw(14) << "heuristic"
-                  << std::right << std::setw(14) << "objective"
-                  << std::setw(10) << "time(s)" << "  used\n";
+        // A row of the Root block whose value is a small table (shape:
+        // bilevel/data/log_layout.hpp): the label sits in the block's label
+        // column, the per-heuristic rows one level deeper, and the injection
+        // marker takes the two columns before them -- it belongs to the row it
+        // marks, and as a trailing "used" column it was a header-width of
+        // mostly-empty space.
+        namespace lg = ::highs::bilevel::util;
+        std::cout << lg::log_row(
+          "Heuristics",
+          lg::log_dim(std::string(1, ' ') + "objective   time(s)"));
         std::cout << std::fixed << std::setprecision(4);
         // The star marks the candidate the manager actually INJECTED (the
         // one the B&B received as first incumbent), not the lowest
@@ -2677,12 +2716,14 @@ namespace highs::bilevel
         // relaxation-grade objective no feasible point beats.
         for (const auto& h : r_.heur_.heur_results_)
           {
-            std::cout << "  " << std::left << std::setw(14) << h.name
-                      << std::right << std::setw(14);
+            const bool injected = h.name == r_.heur_.injected_heur_;
+            std::cout << "  " << (injected ? lg::log_accent("*")
+                                           : std::string(" "))
+                      << " " << std::left << std::setw(17)
+                      << display_heur_name(h.name) << std::right
+                      << std::setw(10);
             if (h.has_obj) std::cout << h.obj; else std::cout << "--";
-            std::cout << std::setw(10) << h.secs << "  "
-                      << (h.name == r_.heur_.injected_heur_ ? "*" : "")
-                      << "\n";
+            std::cout << std::setw(10) << h.secs << "\n";
           }
         std::cout.flags(f);
         std::cout.precision(p);
@@ -2703,10 +2744,19 @@ namespace highs::bilevel
         if (rows.empty()) return;
         long long total = 0;
         for (const auto& r : rows) total += r.second;
-        std::cout << "  Heuristics        " << total << "\n";
+        namespace lg = ::highs::bilevel::util;
+        std::cout << lg::log_row("Heuristics", std::to_string(total));
+        // Name first, count second.  "1 (Completion (alt))" nested the pass
+        // inside the count's own parentheses and read as one garbled label.
+        // Same names as the root table -- one vocabulary per log.
         for (const auto& r : rows)
-          std::cout << "                    " << r.second << " (" << r.first
-                    << ")\n";
+          {
+            const std::string nm = display_heur_name(r.first);
+            std::cout << "    " << std::left << std::setw(lg::kLogLabel - 2)
+                      << nm
+                      << ((int)nm.size() >= lg::kLogLabel - 2 ? " " : "")
+                      << r.second << "\n";
+          }
       }
 
       // ---- KktReformulation forwarders that construct KktHeuristics -------

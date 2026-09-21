@@ -9,6 +9,8 @@
 
 #include <bilevel/core/strategy_cuts.h>
 
+#include <bilevel/data/log_layout.hpp>
+
 namespace highs::bilevel
 {
   namespace core
@@ -260,7 +262,8 @@ add_root_cuts(Highs& target, Highs& kel,
         int n_tree = 0;
         for (int c = 0; c < S.num_comps; ++c)
           if (S.comp_is_tree[c]) ++n_tree;
-        std::cout << "[strat-cuts] consensus structure: " << n << " nodes, "
+        if (::highs::bilevel::util::hbs_verbose())
+          std::cout << "[strat-cuts] consensus structure: " << n << " nodes, "
                   << S.edges.size() << " edges, " << S.num_comps
                   << " components (" << n_tree << " trees), gate budget "
                   << S.budget << "\n";
@@ -278,7 +281,8 @@ add_root_cuts(Highs& target, Highs& kel,
             ::highs::bilevel::util::hgs_optimize(kel);
             if (::highs::bilevel::util::hgs_status(kel) != MIPSolverExitCode::OPTIMAL)
               {
-                std::cout << "[strat-cuts] kelley LP not optimal; stop\n";
+                if (::highs::bilevel::util::hbs_verbose())
+                  std::cout << "[strat-cuts] kelley LP not optimal; stop\n";
                 break;
               }
             bound = ::highs::bilevel::util::hgs_obj_val(kel);
@@ -342,14 +346,16 @@ add_root_cuts(Highs& target, Highs& kel,
               std::chrono::steady_clock::now() - t0).count();
             if (elapsed > time_cap)
               {
-                std::cout << "[strat-cuts] time cap hit\n";
+                if (::highs::bilevel::util::hbs_verbose())
+                  std::cout << "[strat-cuts] time cap hit\n";
                 break;
               }
           }
         if (n_cuts > 0) ::highs::bilevel::util::hgs_update(target);
         const Real elapsed = std::chrono::duration<Real>(
           std::chrono::steady_clock::now() - t0).count();
-        std::cout << "[strat-cuts] root bound " << bound0 << " -> " << bound
+        if (::highs::bilevel::util::hbs_verbose())
+          std::cout << "[strat-cuts] root bound " << bound0 << " -> " << bound
                   << " with " << n_cuts << " cuts (" << elapsed << "s)\n";
         return n_cuts;
       }

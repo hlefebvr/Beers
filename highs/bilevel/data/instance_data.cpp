@@ -10,6 +10,8 @@
 
 #include <bilevel/data/instance_data.h>
 
+#include <bilevel/data/log_layout.hpp>
+
 namespace highs::bilevel
 {
   namespace util
@@ -82,12 +84,14 @@ InstanceData::zero_sum_interdiction_certificate() const
         return cert;
       }
 
+// The per-level dimensions, as the rows of the Instance block (shape:
+// bilevel/data/log_layout.hpp).  The app prints these right after the parse,
+// so a long KKT build cannot delay the load confirmation; the block title and
+// the source file are already on screen by then.
 void
-InstanceData::report_structure(bool ul_relaxed, bool ll_relaxed,
-                        bool budget_polytope_integral) const
+InstanceData::report_dimensions(bool ul_relaxed, bool ll_relaxed) const
       {
-        // Compact per-level summary of the solved reformulation's dimensions
-        // and variable types.
+        namespace lg = ::highs::bilevel::util;
         auto types = [](Dimension total, Dimension nint, Dimension nbin,
                         bool relaxed) {
           const Dimension i = relaxed ? Dimension(0) : nint;
@@ -97,19 +101,33 @@ InstanceData::report_structure(bool ul_relaxed, bool ll_relaxed,
           oss << c << " cont, " << i << " int, " << b << " bin";
           return oss.str();
         };
-        std::cout << "Bilevel structure\n"
-                  << "  Upper level     " << ul_num_primal_vars << " vars ("
-                  << types(ul_num_primal_vars, ul_num_integer_vars,
-                           ul_num_binary_vars, ul_relaxed)
-                  << "), " << ul_num_primal_constraints << " constraints\n"
-                  << "  Lower level     " << ll_num_primal_vars << " vars ("
-                  << types(ll_num_primal_vars, ll_num_integer_vars,
-                           ll_num_binary_vars, ll_relaxed)
-                  << "), " << ll_num_primal_constraints << " constraints\n\n";
+        auto level = [&](Dimension nvar, Dimension nint, Dimension nbin,
+                         Dimension nrow, bool relaxed) {
+          std::ostringstream oss;
+          oss << nvar << " vars (" << types(nvar, nint, nbin, relaxed)
+              << "), " << nrow << " rows";
+          return oss.str();
+        };
+        std::cout << lg::log_row("Upper level",
+                                 level(ul_num_primal_vars, ul_num_integer_vars,
+                                       ul_num_binary_vars,
+                                       ul_num_primal_constraints, ul_relaxed))
+                  << lg::log_row("Lower level",
+                                 level(ll_num_primal_vars, ll_num_integer_vars,
+                                       ll_num_binary_vars,
+                                       ll_num_primal_constraints, ll_relaxed));
+      }
 
-        // Diagnostic-only: coupling stats + the interdiction detector. Kept out
-        // of the default view; surfaces under -V (HBS_VERBOSE).
-        if (!hbs_env_on("HBS_VERBOSE", false)) return;
+void
+InstanceData::report_structure(bool ul_relaxed, bool ll_relaxed,
+                        bool budget_polytope_integral) const
+      {
+        // Diagnostic-only: coupling stats + the interdiction detector.  The
+        // dimensions moved to report_dimensions (printed at load time), so
+        // this whole method is now -V material.
+        (void)ul_relaxed;
+        (void)ll_relaxed;
+        if (!hbs_verbose()) return;
 
         std::set<Index> leadvars, folvars, B_llvars, B_ulrows, C_ulvars, C_llrows;
         for (Count p = 0; p < A.num_nonzeros(); ++p) leadvars.insert(A.col(p));

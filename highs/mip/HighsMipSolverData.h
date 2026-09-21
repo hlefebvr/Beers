@@ -134,6 +134,14 @@ struct HighsMipSolverData {
   // after a plunge completes and reads 0 for the entire first plunge.
   // Written serially before workers start; workers only read.
   bool root_eval_active_ = false;
+  // The search block's title is printed once per solve, ahead of the first
+  // root row; a restart re-enters the root but does not re-open the block.
+  bool bnb_block_open_ = false;
+  // Complementarity-presolve census, kept for the KKT model block's row.  It
+  // is computed inside presolve but printed after it, so the block reads
+  // Presolve -> Compl. presolve rather than the order the code runs in.
+  int compl_col_total_ = 0, compl_col_kept_ = 0;
+  int compl_row_total_ = 0, compl_row_kept_ = 0;
 
   // Per-worker cumulative time (seconds) spent inside processNode, to surface
   // worker idleness/imbalance in the [worker-profile] summary. Index = worker id;
@@ -253,6 +261,9 @@ struct HighsMipSolverData {
   // this one is never reset so the [root-timing] delta stays valid across the
   // internal restarts that call runSetup mid-root.
   double root_probe_time_ = 0.0;
+  // Sides the serial root probe decided, summed over its passes -- the Root
+  // block reports the probe next to what it cost (HighsMipSolver::run).
+  int64_t root_probe_decisions_ = 0;
   // Cumulative wall time in the MIP user-solution callback (which in the
   // bilevel wrapper runs the PADM root heuristic); reported as "padm" and
   // subtracted from "other" in the [root-timing] block.

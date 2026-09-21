@@ -241,7 +241,7 @@ main(int argc, char** argv)
     const std::string out0 = run_capture(
         "HBS_WRITE_SOL='" + opt_file + "' '" + bnb_bin + "' -i '" + stem +
         "' -r lp-lp -t 60 -p off 2>&1");
-    check(out0.find("Status            Optimal") != std::string::npos,
+    check(hbs_test::report_says(out0, "Status", "Optimal"),
           "clean run reaches Optimal (optimum-reference lane)");
     {
       const std::string tag = "Primal bound";

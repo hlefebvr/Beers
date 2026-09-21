@@ -137,6 +137,20 @@ namespace highs::bilevel
       void
       build_model();
 
+      // The bilevel presolve phase on its own, so a caller can print the
+      // phase title BEFORE the work rather than after it (log_layout.hpp).
+      // Idempotent: build_model calls it too, and a caller that did not
+      // announce the phase still gets the reductions.
+      void
+      run_bilevel_presolve();
+
+      // The Single-level Reformulation block's content rows: the size of the
+      // reformulation as built (with the build's wall time) and the
+      // coefficient ranges HiGHS would otherwise print in a geometry of its
+      // own.  The caller owns the block title.
+      void
+      print_kkt_model_rows(Real build_secs) const;
+
       // Memoized structural-fingerprint accessor: gated_network::detect() is
       // not free (scans the LL block), so compute it once per instance.
       const gated_network::Consensus&
@@ -751,6 +765,7 @@ namespace highs::bilevel
       // exact SD row present). Guards add_complementarity_pairs()'s
       // registration and assemble_kkt_solution()'s solution-filling branch.
       bool sd_exact_mode_ = false;
+      bool bilevel_presolve_done_ = false;
       struct SdExactLink { Index u_col = -1; Real M = 0; Index x_col = -1; };
       std::vector<SdExactLink> sd_exact_links_by_row_;
 

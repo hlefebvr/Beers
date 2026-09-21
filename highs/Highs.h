@@ -1196,6 +1196,15 @@ class Highs {
       const HighsLp::HighsBilevelAnnotations::HighsBilevelPrepTime& prep);
 
   /**
+   * @brief Mark this model as produced by the bilevel driver.  Reporting
+   * metadata: it selects the bilevel log shape, including for the two model
+   * shapes that carry no complementarity pairs (the binarized exact-SD form,
+   * and a lower level the bilevel presolve resolved completely).  See
+   * HighsBilevelAnnotations::from_bilevel_driver.  It routes nothing.
+   */
+  HighsStatus setBilevelDriverModel(const bool from_driver);
+
+  /**
    * @brief Registers a row-based complementarity pair (row, lam_col): the
    * residual of inequality `row` from one of its own bounds is complementary
    * to dual column `lam_col`.  Branching forces the row active at that bound
@@ -1657,6 +1666,21 @@ class Highs {
   const HighsModelStatus& getModelStatus(const bool scaled_model) const;
 
   void logHeader();
+
+  /**
+   * @brief Mark the one-shot library log header as already written, so it is
+   *        never emitted for this Highs.
+   *
+   * logHeader() fires from the first model-mutating API call made while
+   * output is on, which for an embedder that builds its model in stages puts
+   * "Running HiGHS ..." wherever that first call happens to sit -- for the
+   * bilevel driver, in the middle of the strategy-cut pass.  That driver
+   * prints its own header naming the same HiGHS version, so the library one
+   * is a duplicate in an arbitrary place.  Suppressing it this way rather
+   * than by toggling output_flag keeps genuine warnings from those same
+   * calls visible.
+   */
+  void suppressLogHeader() { written_log_header_ = true; }
 
   void deprecationMessage(const std::string& method_name,
                           const std::string& alt_method_name) const;

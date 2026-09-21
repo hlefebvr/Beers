@@ -14,6 +14,7 @@
 
 #include "bilevel/core/det_effort.hpp"
 #include "bilevel/data/env_flag.hpp"
+#include "bilevel/data/log_layout.hpp"
 #include "lp_data/HighsLpUtils.h"
 #include "lp_data/HighsModelUtils.h"
 #include "mip/HighsCliqueTable.h"
@@ -285,6 +286,40 @@ bool HighsMipSolver::runRootRestartPhase(HighsMipWorker& master_worker,
   mipdata_->root_eval_active_ = true;
   mipdata_->evaluateRootNode(master_worker);
   mipdata_->root_eval_active_ = false;
+  // The handover from the root phase to the tree, stated once: everything
+  // above is preparation reported in blocks, everything below is the tree
+  // table and the report, at column 0.  Only for a bilevel model -- a
+  // vanilla MIP has no root block to hand over from.
+  if (!submip && !options_mip_->timeless_log &&
+      model_->bilevel_.from_bilevel_driver() &&
+      modelstatus_ == HighsModelStatus::kNotset)
+  {
+    // The complementarity probe has no row of its own in the root block --
+    // it runs inside the root evaluation rather than reporting from it --
+    // and on a pair model it is routinely the most expensive thing in that
+    // block (0.10s of 0.12s on interKP-100-100-1-4), so a block that omits
+    // it does not explain its own time.
+    // Worth a row when it cost measurable time OR decided something: a probe
+    // that ran, decided nothing and rounded to 0.00s explains no part of the
+    // block's time and is one more line to read past.
+    if (mipdata_->root_probe_decisions_ > 0 ||
+        mipdata_->root_probe_time_ >= 0.005) {
+      std::string v = std::to_string((long long)mipdata_->root_probe_decisions_)
+                      + " side" +
+                      (mipdata_->root_probe_decisions_ == 1 ? "" : "s") +
+                      " decided";
+      if (mipdata_->bgprobe_fixings_total)
+        v += ", " + std::to_string((long long)mipdata_->bgprobe_fixings_total) +
+             " from the background probe";
+      v += highs::bilevel::util::log_paren(
+          highs::bilevel::util::log_secs(mipdata_->root_probe_time_));
+      highsLogUser(options_mip_->log_options, HighsLogType::kInfo, "%s",
+                   highs::bilevel::util::log_row("Compl. probe", v).c_str());
+    }
+    highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+                 "%s\nStart branch-and-bound\n",
+                 highs::bilevel::util::log_phase_close().c_str());
+  }
   profiling_->stop(kMipClockEvaluateRootNode);
   reportRootTimingBlock(*this, root_eval_index, root_timing_presolve,
                         root_timing_setup, rt_base);
@@ -470,13 +505,55 @@ void HighsMipSolver::run() {
   // model has complementarity pairs, and not for sub-MIPs / timeless logging
   // (keeps the reference test output deterministic).
   if (!submip && !options_mip_->timeless_log &&
-      (!model_->bilevel_.pairs.empty() ||
-       !model_->bilevel_.row_pairs.empty()))
-    highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
-                 "Presolve %.2fs (regular %.2fs, complementarity %.2fs)\n",
-                 root_timing_presolve,
-                 std::max(0.0, root_timing_presolve - compl_presolve_time),
-                 compl_presolve_time);
+      model_->bilevel_.from_bilevel_driver()) {
+    // The Presolve row of the KKT model block the driver opened: the model as
+    // it will actually be solved, plus what presolve cost.  The
+    // regular/complementarity split only says something when the model HAS
+    // pairs; the exact-SD form dropped them, so it gets the total alone
+    // rather than a "complementarity 0.00s" that is true by construction.
+    const bool has_pairs = !model_->bilevel_.pairs.empty() ||
+                           !model_->bilevel_.row_pairs.empty();
+    const long long pairs =
+        (long long)(model_->bilevel_.pairs.size() +
+                    model_->bilevel_.row_pairs.size());
+    std::string value = std::to_string(model_->num_row_) + " rows, " +
+                        std::to_string(model_->num_col_) + " cols, " +
+                        std::to_string(
+                            (long long)model_->a_matrix_.value_.size()) +
+                        " nonzeros";
+    if (pairs) value += ", " + std::to_string(pairs) + " compl. pairs";
+    // The two rows answer different questions: this one is the model as it
+    // will be solved and what presolve cost IN TOTAL, the next is what
+    // happened to the complementarity pairs -- so the complementarity share
+    // of the time belongs to that one, next to the census it explains.
+    (void)has_pairs;
+    highsLogUser(
+        options_mip_->log_options, HighsLogType::kInfo, "%s",
+        highs::bilevel::util::log_row(
+            "Presolve", value + highs::bilevel::util::log_paren(
+                                    highs::bilevel::util::log_secs(
+                                        root_timing_presolve)))
+            .c_str());
+    if (mipdata_->compl_col_total_ || mipdata_->compl_row_total_) {
+      const std::string census =
+          std::to_string(mipdata_->compl_col_total_) + " column (" +
+          std::to_string(mipdata_->compl_col_kept_) + " kept), " +
+          std::to_string(mipdata_->compl_row_total_) + " row (" +
+          std::to_string(mipdata_->compl_row_kept_) + " kept)" +
+          highs::bilevel::util::log_paren(
+              highs::bilevel::util::log_secs(compl_presolve_time));
+      highsLogUser(
+          options_mip_->log_options, HighsLogType::kInfo, "%s",
+          highs::bilevel::util::log_row("Compl. presolve", census).c_str());
+    }
+  }
+  // SD/EF finalization: derive the aggregated strong-duality row on the
+  // freshly presolved model and append it (plus the regime corners) as
+  // permanent rows, before runSetup builds any row-indexed structure.  It
+  // runs HERE, after the presolve line above, so its own summary line follows
+  // the phase it comes after; it self-gates on the template and on
+  // modelstatus_ being unset, which the early return below also requires.
+  mipdata_->finalizeRootModel();
   if (profiling_->mip_ && !submip)
     highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
                  "MIP-Timing: %11.2g - completed presolve\n", timer_.read());
@@ -486,6 +563,11 @@ void HighsMipSolver::run() {
     modelstatus_ = HighsModelStatus::kTimeLimit;
 
   if (modelstatus_ != HighsModelStatus::kNotset) {
+    // Presolve settled it: no root block will open, so nothing else would
+    // close the Single-level Reformulation block the driver opened.
+    if (!submip && model_->bilevel_.from_bilevel_driver())
+      highsLogUser(options_mip_->log_options, HighsLogType::kInfo, "%s\n",
+                   highs::bilevel::util::log_phase_close().c_str());
     highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
                  "Presolve: %s\n",
                  utilModelStatusToString(modelstatus_).c_str());
@@ -2115,43 +2197,58 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
       getGapString(gap_, primal_bound_, options_mip_);
 
   bool timeless_log = options_mip_->timeless_log;
-  highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
-               "\nSolving report\n");
+  // On a bilevel run the report is the log's last block and takes the same
+  // geometry as the blocks before it: label column 17, values at column 19,
+  // continuations aligned under the value.  Upstream's own width is 18, and a
+  // vanilla MIP keeps it -- this is the wrapper's log, not HiGHS's.
+  const bool bl = orig_model_->bilevel_.from_bilevel_driver();
+  const int lw = bl ? highs::bilevel::util::kLogLabel : 18;
+  // A label at least as long as the column ("Max sub-MIP depth" is exactly
+  // 17) would otherwise run into its own value.
+  auto row = [&](const std::string& label, const std::string& value) {
+    std::ostringstream o;
+    o << "  " << std::left << std::setw(lw) << label
+      << ((int)label.size() >= lw ? " " : "") << value << "\n";
+    highsLogUser(options_mip_->log_options, HighsLogType::kInfo, "%s",
+                 o.str().c_str());
+  };
+  auto cont = [&](const std::string& value) {
+    highsLogUser(options_mip_->log_options, HighsLogType::kInfo, "%s%s\n",
+                 std::string(2 + lw, ' ').c_str(), value.c_str());
+  };
+  auto num = [](double v) {
+    char b[64];
+    std::snprintf(b, sizeof(b), "%.12g", v);
+    return std::string(b);
+  };
+  // "Solving report" is NOT retitled: compare_runs.py locates the report with
+  // rfind('Solving report'), so the string is an interface.  Styling only
+  // adds escapes on a terminal, where no script reads.
+  highsLogUser(options_mip_->log_options, HighsLogType::kInfo, "\n%s\n",
+               bl ? highs::bilevel::util::log_bold("Solving report").c_str()
+                  : "Solving report");
   if (this->orig_model_->model_name_.length())
-    highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
-                 "  Model             %s\n",
-                 this->orig_model_->model_name_.c_str());
-  highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
-               "  Status            %s\n"
-               "  Primal bound      %.12g\n"
-               "  Dual bound        %.12g\n"
-               "  Gap               %s\n",
-               utilModelStatusToString(modelstatus_).c_str(), primal_bound_,
-               dual_bound_, gapString.data());
+    row("Model", this->orig_model_->model_name_);
+  row("Status", utilModelStatusToString(modelstatus_));
+  row("Primal bound", num(primal_bound_));
+  row("Dual bound", num(dual_bound_));
+  row("Gap", gapString.data());
   if (!timeless_log)
-    highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
-                 "  P-D integral      %.12g\n",
-                 mipdata_->primal_dual_integral.value);
-  highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
-               "  Solution status   %s\n", solutionstatus.c_str());
+    row("P-D integral", num(mipdata_->primal_dual_integral.value));
+  row("Solution status", solutionstatus);
   if (solutionstatus != "-") {
-    highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
-                 "                    %.12g (objective)\n"
-                 "                    %.12g (bound viol.)\n"
-                 "                    %.12g (int. viol.)\n"
-                 "                    %.12g (row viol.)\n",
-                 solution_objective_, bound_violation_, integrality_violation_,
-                 row_violation_);
+    cont(num(solution_objective_) + " (objective)");
+    cont(num(bound_violation_) + " (bound viol.)");
+    cont(num(integrality_violation_) + " (int. viol.)");
+    cont(num(row_violation_) + " (row viol.)");
     // Only meaningful (and only printed) for models with native
     // complementarity pairs -- i.e. this bilevel solver's KKT
     // reformulation -- so ordinary MIP solves don't get an irrelevant
     // "0 (compl. viol.)" line.
     if (!orig_model_->bilevel_.pairs.empty() ||
         !orig_model_->bilevel_.row_pairs.empty())
-      highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
-                   "                    %d (compl. viol., max %.12g)\n",
-                   (int)complementarity_num_violated_,
-                   complementarity_violation_);
+      cont(std::to_string((int)complementarity_num_violated_) +
+           " (compl. viol., max " + num(complementarity_violation_) + ")");
   }
   if (!timeless_log) {
     auto callRecord = [&](HighsInt clock) {
@@ -2182,6 +2279,43 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
     // and heuristic setup).  Fold it into the headline so "Timing" is true
     // wall time, and break it out like the other phases below.
     const auto& prep = orig_model_->bilevel_.prep_time;
+    if (bl && !highs::bilevel::util::hbs_verbose()) {
+      // FLAT, and in the phases the log already reported live.  The stock
+      // tree is four levels deep (Timing -> phase -> sub-phase -> MIP/subMIP
+      // call counts) and splits the solve across two of them, so reading off
+      // "what did the root cost" meant adding five lines in your head.  The
+      // whole breakdown is one -V away.
+      const double solve_total = profiling_->read(kSolveTime, kMipRecord) +
+                                 profiling_->read(kSolveTime, kSubMipRecord);
+      const double t_heur_node = mipdata_->user_solution_cb_node_time_;
+      const double t_heur_root =
+          std::max(0.0, mipdata_->user_solution_cb_time_ - t_heur_node);
+      const double t_sep = mipdata_->root_sep_time_;
+      const double t_rc = mipdata_->compl_redcost_time_;
+      const double t_pr = mipdata_->root_probe_time_;
+      const double t_lp = std::max(0.0, mipdata_->root_lp_time_ - t_rc - t_pr);
+      const double t_root = t_lp + t_sep + t_heur_root + t_rc + t_pr;
+      const double t_bnb = std::max(0.0, solve_total - t_root - t_heur_node);
+      const double t_pre = profiling_->read(kPresolveTime, kMipRecord) +
+                           profiling_->read(kPresolveTime, kSubMipRecord);
+      const double t_post = profiling_->read(kPostsolveTime, kMipRecord) +
+                            profiling_->read(kPostsolveTime, kSubMipRecord);
+      auto secs = [](double v) { return highs::bilevel::util::log_secs(v); };
+      row("Timing", secs(total + prep.total) + " total");
+      auto sub = [&](const char* label, double v) {
+        std::ostringstream o;
+        o << "    " << std::left << std::setw(lw - 2) << label
+          << ((int)std::string(label).size() >= lw - 2 ? " " : "") << secs(v)
+          << "\n";
+        highsLogUser(options_mip_->log_options, HighsLogType::kInfo, "%s",
+                     o.str().c_str());
+      };
+      if (prep.total > 0.0) sub("Preparation", prep.total);
+      sub("Presolve", t_pre);
+      sub("Root", t_root);
+      sub("Branch & bound", t_bnb + t_heur_node);
+      sub("Postsolve", t_post);
+    } else {
     highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
                  "  Timing            %.2f\n", total + prep.total);
     if (prep.total > 0.0) {
@@ -2198,8 +2332,7 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
     // root_lp_time_ includes the compl redcost/probe calls made within root LP
     // evaluation, so subtract them for the pure root-LP figure (as the old
     // [root-timing] block did); B&B is the residual after all root work.
-    if (!orig_model_->bilevel_.pairs.empty() ||
-        !orig_model_->bilevel_.row_pairs.empty()) {
+    if (orig_model_->bilevel_.from_bilevel_driver()) {
       const double solve_total = profiling_->read(kSolveTime, kMipRecord) +
                                  profiling_->read(kSolveTime, kSubMipRecord);
       const double t_heur = mipdata_->user_solution_cb_time_;
@@ -2226,52 +2359,51 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
                    t_lp, t_sep, t_heur_root, t_pr, t_rc, t_heur_node, t_bnb);
     }
     callRecord(kPostsolveTime);
+    }
   }
-  highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
-               "  Max sub-MIP depth %d\n"
-               "  Nodes             %llu\n",
-               int(max_submip_level), (long long unsigned)mipdata_->num_nodes);
-  if (mipdata_->total_repair_lp) {
-    highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
-                 "  Repair LPs        %llu (%llu feasible; %llu iterations)\n",
-                 (long long unsigned)mipdata_->total_repair_lp,
-                 (long long unsigned)mipdata_->total_repair_lp_feasible,
-                 (long long unsigned)mipdata_->total_repair_lp_iterations);
-  } else {
-    highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
-                 "  Repair LPs        0\n");
-  }
-  highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
-               "  LP iterations     %llu\n",
-               (long long unsigned)mipdata_->total_lp_iterations);
+  row("Max sub-MIP depth", std::to_string(int(max_submip_level)));
+  row("Nodes", std::to_string((long long unsigned)mipdata_->num_nodes));
+  if (mipdata_->total_repair_lp)
+    row("Repair LPs",
+        std::to_string((long long unsigned)mipdata_->total_repair_lp) + " (" +
+            std::to_string(
+                (long long unsigned)mipdata_->total_repair_lp_feasible) +
+            " feasible; " +
+            std::to_string(
+                (long long unsigned)mipdata_->total_repair_lp_iterations) +
+            " iterations)");
+  else
+    row("Repair LPs", "0");
+  row("LP iterations",
+      std::to_string((long long unsigned)mipdata_->total_lp_iterations));
   // Deterministic work measure (see HEkk::cumulative_synthetic_tick_), printed
   // so the tick/second rate can be calibrated against wall clock.
-  highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
-               "  Synthetic ticks   %.0f\n",
-               mipdata_->getLp().getLpSolver().cumulativeSyntheticTick());
-  if (mipdata_->total_lp_iterations)
-    highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
-                 "                    %llu (strong br.)\n"
-                 "                    %llu (separation)\n"
-                 "                    %llu (heuristics)\n",
-                 (long long unsigned)mipdata_->sb_lp_iterations,
-                 (long long unsigned)mipdata_->sepa_lp_iterations,
-                 (long long unsigned)mipdata_->heuristic_lp_iterations);
+  {
+    char tk[64];
+    std::snprintf(tk, sizeof(tk), "%.0f",
+                  mipdata_->getLp().getLpSolver().cumulativeSyntheticTick());
+    row("Synthetic ticks", tk);
+  }
+  if (mipdata_->total_lp_iterations) {
+    cont(std::to_string((long long unsigned)mipdata_->sb_lp_iterations) +
+         " (strong br.)");
+    cont(std::to_string((long long unsigned)mipdata_->sepa_lp_iterations) +
+         " (separation)");
+    cont(std::to_string((long long unsigned)mipdata_->heuristic_lp_iterations) +
+         " (heuristics)");
+  }
   // Cuts added, per separator family (flushed from the workers in
   // cleanupSolve). Names carry a "Separation: " prefix that we strip here.
   if (!mipdata_->sepa_cut_totals.empty()) {
     int64_t total_cuts = 0;
     for (const auto& e : mipdata_->sepa_cut_totals) total_cuts += e.second.first;
-    highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
-                 "  Cuts              %lld\n", (long long)total_cuts);
+    row("Cuts", std::to_string((long long)total_cuts));
     for (const auto& e : mipdata_->sepa_cut_totals) {
       std::string name = e.first;
       const std::string pfx = "Separation: ";
       if (name.rfind(pfx, 0) == 0) name = name.substr(pfx.size());
-      highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
-                   "                    %lld %s (%lld calls)\n",
-                   (long long)e.second.first, name.c_str(),
-                   (long long)e.second.second);
+      cont(std::to_string((long long)e.second.first) + " " + name + " (" +
+           std::to_string((long long)e.second.second) + " calls)");
       // Sub-family split for separators that mix cut families (see
       // HighsSeparator::cutBreakdown).  The family total above is a
       // pool+local-row delta over the whole separator, so on its own it
@@ -2283,9 +2415,10 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
       if (sub != mipdata_->sepa_cut_breakdown.end())
         for (const auto& s : sub->second) {
           if (s.second == 0) continue;
+          // One level under the family line, which sits at the value column.
           highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
-                       "                      %lld %s\n", (long long)s.second,
-                       s.first.c_str());
+                       "%s%lld %s\n", std::string(2 + lw + 2, ' ').c_str(),
+                       (long long)s.second, s.first.c_str());
         }
     }
     // Pool-side fate of the bound-product cuts: unlike the node-local
@@ -2311,6 +2444,9 @@ void HighsMipSolver::runMipPresolve(const HighsInt presolve_reduction_limit) {
   mipdata_ = decltype(mipdata_)(new HighsMipSolverData(*this));
   mipdata_->init();
   mipdata_->runMipPresolve(presolve_reduction_limit);
+  // Same tail as the solve path (which calls it after printing the presolve
+  // line): the SD/EF rows belong to the presolved model this path hands out.
+  mipdata_->finalizeRootModel();
 }
 
 const HighsLp& HighsMipSolver::getPresolvedModel() const {

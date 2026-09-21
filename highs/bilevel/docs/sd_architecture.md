@@ -2,8 +2,12 @@
 
 The design distilled to its load-bearing, measured facts.  Code:
 `highs/mip/HighsSdRootAggregate.cpp/.h` (derivation + delivery), the
-`finalizeRootModel()` phase at the tail of
-`HighsMipSolverData::runMipPresolve` (call site), and the
+`finalizeRootModel()` phase, which `HighsMipSolver::run` invokes right
+after it prints the presolve wall-clock line (moved out of the tail of
+`HighsMipSolverData::runMipPresolve` on 2026-09-20 so the log reads
+presolve -- with its total -- then extended formulation, and so the EF
+solve is no longer charged to the presolve figure printed above it; the
+restart rebuild and the presolve-only API path call it themselves), and the
 `HighsSdTemplate` carrier in `highs/lp_data/HighsLp.h`.  Measurement
 history and per-arm numbers live in `sd_aggregation.md`; the mechanism of
 the retired model-resident z-block is in `sd_lazy_modes.md` and the

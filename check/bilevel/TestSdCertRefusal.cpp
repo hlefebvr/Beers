@@ -78,8 +78,8 @@ main(int argc, char** argv)
   // The certificate must REFUSE: this instance violates one leg of the
   // box+integral-cardinality claim, so firing here is exactly the wrong
   // answer the guards exist to prevent.
-  check(out.find("[sd-exact] structural certificate fired") == std::string::npos,
-        "certificate refused (no [sd-exact] fired line)");
+  check(out.find("Detected implied-binary leader") == std::string::npos,
+        "certificate refused (no implied-binary leader line)");
 
   double primal_bound = std::numeric_limits<double>::quiet_NaN();
   double dual_bound = std::numeric_limits<double>::quiet_NaN();
@@ -94,7 +94,7 @@ main(int argc, char** argv)
     check(near(dual_bound, true_opt),
           "dual bound matches true optimum: " + std::to_string(dual_bound) +
               " vs " + std::to_string(true_opt));
-  check(out.find("Status            Optimal") != std::string::npos,
+  check(hbs_test::report_says(out, "Status", "Optimal"),
         "reached Status Optimal");
 
   if (failures)
