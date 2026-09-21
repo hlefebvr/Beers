@@ -1196,6 +1196,15 @@ class Highs {
       const HighsLp::HighsBilevelAnnotations::HighsBilevelPrepTime& prep);
 
   /**
+   * @brief Mark this model as the bilevel driver's exact strong-duality form:
+   * linking leader variables certified implied binary and binarized, the
+   * exact SD row added, complementarity pairs dropped.  Reporting metadata --
+   * it selects the bilevel log shape for a model that carries no pairs (see
+   * HighsBilevelAnnotations::from_bilevel_driver); it routes nothing.
+   */
+  HighsStatus setBilevelSdExact(const bool sd_exact);
+
+  /**
    * @brief Registers a row-based complementarity pair (row, lam_col): the
    * residual of inequality `row` from one of its own bounds is complementary
    * to dual column `lam_col`.  Branching forces the row active at that bound

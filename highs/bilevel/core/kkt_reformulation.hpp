@@ -496,6 +496,10 @@ namespace highs::bilevel
         publish_capbound_links(consensus());
         binarize_linking_vars();
         sd_exact_mode_ = true;
+        // Tell the MIP core this is still a bilevel model even though the
+        // binarization just removed every complementarity pair -- the log
+        // shape keys on that, not on the pairs (HighsLp::bilevel_.sd_exact).
+        model_.setBilevelSdExact(true);
         // Default-view line, not a diagnostic: this changes the model that
         // gets solved (binary leader, no complementarity, exact SD row), so
         // it replaces the banner row that used to advertise the possibility

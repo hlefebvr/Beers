@@ -470,13 +470,22 @@ void HighsMipSolver::run() {
   // model has complementarity pairs, and not for sub-MIPs / timeless logging
   // (keeps the reference test output deterministic).
   if (!submip && !options_mip_->timeless_log &&
-      (!model_->bilevel_.pairs.empty() ||
-       !model_->bilevel_.row_pairs.empty()))
-    highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
-                 "Presolve %.2fs (regular %.2fs, complementarity %.2fs)\n",
-                 root_timing_presolve,
-                 std::max(0.0, root_timing_presolve - compl_presolve_time),
-                 compl_presolve_time);
+      model_->bilevel_.from_bilevel_driver()) {
+    // The regular/complementarity split only says something when the model
+    // HAS pairs; the exact-SD form dropped them, so it gets the total alone
+    // rather than a "complementarity 0.00s" that is true by construction.
+    const bool has_pairs = !model_->bilevel_.pairs.empty() ||
+                           !model_->bilevel_.row_pairs.empty();
+    if (has_pairs)
+      highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+                   "Presolve %.2fs (regular %.2fs, complementarity %.2fs)\n",
+                   root_timing_presolve,
+                   std::max(0.0, root_timing_presolve - compl_presolve_time),
+                   compl_presolve_time);
+    else
+      highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+                   "Presolve %.2fs\n", root_timing_presolve);
+  }
   // SD/EF finalization: derive the aggregated strong-duality row on the
   // freshly presolved model and append it (plus the regime corners) as
   // permanent rows, before runSetup builds any row-indexed structure.  It
@@ -2205,8 +2214,7 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
     // root_lp_time_ includes the compl redcost/probe calls made within root LP
     // evaluation, so subtract them for the pure root-LP figure (as the old
     // [root-timing] block did); B&B is the residual after all root work.
-    if (!orig_model_->bilevel_.pairs.empty() ||
-        !orig_model_->bilevel_.row_pairs.empty()) {
+    if (orig_model_->bilevel_.from_bilevel_driver()) {
       const double solve_total = profiling_->read(kSolveTime, kMipRecord) +
                                  profiling_->read(kSolveTime, kSubMipRecord);
       const double t_heur = mipdata_->user_solution_cb_time_;

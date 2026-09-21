@@ -4919,16 +4919,16 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
     return;
   last_disptime = disptime;
 
-  // Bilevel (complementarity pairs present): the root phase is reported as
-  // plain sentences instead (root relaxation / cut separation, printed from
+  // Bilevel (EITHER shape -- complementarity pairs, or the binarized
+  // exact-SD form that has none): the root phase is reported as plain
+  // sentences instead (root relaxation / cut separation, printed from
   // evaluateRootNode), so the B&B table starts only after the end-of-root
   // heuristics query -- during root evaluation the tree columns carry no
   // information (0 nodes, static bounds). Plain MIP output is unchanged.
   // Placed AFTER the min-interval gate so the MIP-logging callback below
   // keeps its stock cadence: monitoring must not go dark for the whole root
   // phase just because the table row is suppressed.
-  if (root_eval_active_ && (!mipsolver.model_->bilevel_.pairs.empty() ||
-                            !mipsolver.model_->bilevel_.row_pairs.empty())) {
+  if (root_eval_active_ && mipsolver.model_->bilevel_.from_bilevel_driver()) {
     mipsolver.callback_->clearHighsCallbackOutput();
     const bool interrupt = interruptFromCallbackWithData(
         kCallbackMipLogging, mipsolver.solution_objective_, "MIP logging");
@@ -5637,8 +5637,7 @@ restart:
   // lines. Baselines are per root pass -- an in-root restart jumps back here
   // and re-takes them.
   const bool sentence_root_log =
-      !mipsolver.submip && (!mipsolver.model_->bilevel_.pairs.empty() ||
-                            !mipsolver.model_->bilevel_.row_pairs.empty());
+      !mipsolver.submip && mipsolver.model_->bilevel_.from_bilevel_driver();
   const double sentence_sep_time0 = root_sep_time_;
 
   if (detectSymmetries) {

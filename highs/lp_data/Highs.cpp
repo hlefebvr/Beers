@@ -3096,6 +3096,11 @@ HighsStatus Highs::setBilevelPrepTime(
   return HighsStatus::kOk;
 }
 
+HighsStatus Highs::setBilevelSdExact(const bool sd_exact) {
+  model_.lp_.bilevel_.sd_exact = sd_exact;
+  return HighsStatus::kOk;
+}
+
 HighsStatus Highs::addComplementarityRowPair(HighsInt row, HighsInt lam_col,
                                              HighsInt at_upper) {
   if (row < 0 || row >= model_.lp_.num_row_ || lam_col < 0 ||
