@@ -290,6 +290,7 @@ _srcs = [
     'mip/HighsSdRootAggregate.cpp',
     'mip/HighsTransformedLp.cpp',
     'bilevel/core/kkt_heuristics.cpp',
+    'bilevel/core/slater_dual_bounds.cpp',
     'model/HighsHessian.cpp',
     'model/HighsHessianUtils.cpp',
     'model/HighsModel.cpp',

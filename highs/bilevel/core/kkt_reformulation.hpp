@@ -60,7 +60,7 @@
 #include <bilevel/core/ul_presolve.hpp>
 #include <bilevel/core/heur_manager.hpp>
 #include <bilevel/core/sd_exact_row.hpp>
-#include <bilevel/core/slater_dual_bounds.hpp>
+#include <bilevel/core/slater_dual_bounds.h>
 #include <bilevel/core/strategy_cuts.hpp>
 #include <bilevel/core/dual_bound_provider.hpp>
 #include <bilevel/core/lambda_bound_derivation.hpp>
