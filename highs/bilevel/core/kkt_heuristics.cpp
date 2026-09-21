@@ -1014,7 +1014,20 @@ namespace highs::bilevel
             // heuristic's budget/backoff/dedup guards) count toward the
             // dry streak; a callback where all three were skipped is not a
             // "dry pass".  An improvement resets the streak.
-            if (r_.heur_.node_heur_dry_max_ > Count(0) && r_.heur_.node_heur_ran_this_call_)
+            //
+            // NO-INCUMBENT EXEMPTION.  "No improvement" presupposes an
+            // incumbent to improve: with best-sol = inf the test is
+            // vacuously true on every pass, so the streak filled up and
+            // permanently disabled the only remaining primal effort on
+            // exactly the instances that never found a point (measured:
+            // nidda_50_50 / mine-166-5_50_50, total heuristic time 0.07s of
+            // 300s -- see the unsolved census in the review backlog).
+            // Passes without an incumbent neither count nor reset; the
+            // streak only runs once there is a solution to improve on.
+            const bool have_incumbent =
+              std::fabs(data_out->mip_primal_bound) < Real(1e30);
+            if (r_.heur_.node_heur_dry_max_ > Count(0) &&
+                r_.heur_.node_heur_ran_this_call_ && have_incumbent)
               {
                 if (r_.heur_.node_heur_improved_this_call_)
                   r_.heur_.node_heur_dry_streak_ = Count(0);
