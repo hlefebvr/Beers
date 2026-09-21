@@ -667,7 +667,14 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     const double tl = mipsolver.options_mip_->time_limit;
     Highs probe;
     probe.setOptionValue("output_flag", false);
-    probe.setOptionValue("threads", 1);
+    // No explicit `threads`: an auxiliary Highs must accept whatever the
+    // global scheduler already runs with.  Highs::run() rejects an
+    // instance whose `threads` differs from the initialised scheduler
+    // ("global scheduler has already been initialized"), so `threads=1`
+    // here made this solve fail with kNotset on every -j >= 2 run -- no
+    // EF row, a weaker root bound (interKP-500-100-4-3: 2415 vs 4212)
+    // and a 5x larger tree.  With `threads` at its default 0 the check
+    // is skipped and the instance runs on the existing scheduler.
     if (tl < kHighsInf) {
       const double remaining = tl - t0;
       if (remaining <= 0) return 0;
@@ -716,7 +723,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
       Highs ef;
       ef.setOptionValue("output_flag", false);
       ef.setOptionValue("presolve", kHighsOnString);
-      ef.setOptionValue("threads", 1);
+      // no `threads` (see the probe above: a mismatch fails the solve)
       if (tl < kHighsInf) {
         const double remaining = tl - ta;
         if (remaining <= 0) return 0;

@@ -268,7 +268,10 @@ static void buildWorkerLp(const HighsLambdaCleanup& lc,
   // than re-learning them from zero on each call (see HEkk::initialiseControl).
   lp.setOptionValue("simplex_carry_densities", true);
   lp.setOptionValue("simplex_carry_dse_weights", true);
-  lp.setOptionValue("threads", (HighsInt)1);
+  // No explicit `threads`: Highs::run() rejects an instance whose `threads`
+  // differs from the already-initialised global scheduler, so `threads=1`
+  // made every cleanup solve fail (kNotset -> kUnknown fallback) as soon as
+  // the solver ran with -j >= 2.  Default 0 accepts the existing scheduler.
   lp.setOptionValue("simplex_iteration_limit", (HighsInt)10000);
 
   const HighsLp& full = *mipdata.mipsolver.model_;
