@@ -38,6 +38,11 @@ The 2026-09-16/17 time-limit triage campaign. Harvest map:
   `HBS_SD_EF_FRAC`, `HBS_LAMBDA_CLEANUP_MAXSHARE`, `HBS_PROBE_DEADLINE_FRAC`,
   `HBS_ROOT_LP` selector); verdicts preserved in the harvested triage doc.
 
+**NOT deleted — live work:** `log-cleanup` (worktree
+`.claude/worktrees/logcleanup`) is the owner's active output-diet branch
+(the sdVerbose -V gating series); wrongly listed here in this file's first
+revision.
+
 ## Experiment branches with unique commits — verdict pointers
 
 | branch | verdict / durable source |
@@ -53,7 +58,6 @@ The 2026-09-16/17 time-limit triage campaign. Harvest map:
 | `padm-sd-cut` (4) | incumbent-anchored α NEGATIVE, selection win retracted; memory: padm-sd-cut-probe |
 | `lambda-spatial-branching` (4) | 35→28 solved NEGATIVE; memory: lambda-spatial-branching-negative |
 | `lambda-cert-probe` (4) / `lambda-depth-diag` (2) / `lambda-gate-probe` (1) / `diag-lambda-bounds` (1) | λ diagnostics; memory: lambda-depth-diag, linsd-binding-vs-helping |
-| `log-cleanup` (4) | output-diet WIP; superseded by knob-cull's -V work and the (user-side) sdVerbose branch |
 | `sd-dy-overestimator` (3) | CLOSED NEGATIVE, substrate full / lift zero |
 | `rlt-coupling` (3) | tier-1 tautological, tier-2 zero substrate; memory: rlt-coupling-negative |
 | `c1d-full` (3) / `c1d-greedy-lb-release` (2) / `c1d-lower-bound-side` (1) | C1.d lb-side arcs; landed content merged (memory: duplicate-bound-compl-pairs, heuristic-dual-injection-contract) |
