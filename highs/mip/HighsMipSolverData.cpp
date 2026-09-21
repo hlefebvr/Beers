@@ -5734,9 +5734,14 @@ restart:
   if (sentence_root_log) {
     // Opens the search block (and closes the KKT model block above it).
     if (!bnb_block_open_) {
+      // Closes the Single-level Reformulation block, whose rows came from
+      // three sites and which therefore has no site of its own that knows it
+      // is over.
       highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-                   "\n%s",
+                   "%s\n%s",
+                   highs::bilevel::util::log_phase_close().c_str(),
                    highs::bilevel::util::log_title("Root").c_str());
+      highs::bilevel::util::log_phase_begin();
       bnb_block_open_ = true;
     }
     // Objective reported with the same offset/sense treatment as the tree

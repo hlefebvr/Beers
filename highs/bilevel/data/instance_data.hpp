@@ -313,7 +313,7 @@ namespace highs::bilevel
                                  level(ll_num_primal_vars, ll_num_integer_vars,
                                        ll_num_binary_vars,
                                        ll_num_primal_constraints, ll_relaxed))
-                  << lg::log_row("Time", lg::log_secs(load_secs)) << "\n";
+                  << lg::log_phase_close() << "\n";
       }
 
       void

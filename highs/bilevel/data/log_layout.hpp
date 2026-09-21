@@ -23,6 +23,7 @@
 #ifndef BILEVEL_DATA_LOG_LAYOUT_HPP
 #define BILEVEL_DATA_LOG_LAYOUT_HPP 1
 
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <iomanip>
@@ -136,6 +137,54 @@ namespace highs::bilevel::util
     char t[32];
     std::snprintf(t, sizeof(t), "%.2fs", secs);
     return t;
+  }
+
+  // --------------------------------------------------------------------
+  // Phase clock.  Each block closes with an unindented line carrying two
+  // figures: what THIS phase cost, and the total elapsed so far --
+  //
+  //     Bilevel Presolve
+  //       Upper level      no reductions
+  //     0.00s / 0.01s
+  //
+  // A "Time" ROW could not serve for every block: the Single-level
+  // Reformulation block's rows arrive from three places (the wrapper, the
+  // MIP presolve, the SD aggregator), so no single site knows when the phase
+  // is over.  The close line does, because it is printed by whoever opens
+  // the NEXT block.
+  //
+  // Process-global and single-threaded by construction: these phases run
+  // strictly one after another on the main thread, before the tree starts.
+  // --------------------------------------------------------------------
+  inline double log_now()
+  {
+    using clock = std::chrono::steady_clock;
+    static const clock::time_point start = clock::now();
+    return std::chrono::duration<double>(clock::now() - start).count();
+  }
+
+  /// Anchors the process clock; call once, first thing in main, so "total
+  /// elapsed" means elapsed since the program started rather than since the
+  /// first phase happened to ask.
+  inline void log_clock_start() { (void)log_now(); }
+
+  inline double& log_phase_mark()
+  {
+    static double mark = 0.0;
+    return mark;
+  }
+
+  /// Opens a phase: call right after printing its title.
+  inline void log_phase_begin() { log_phase_mark() = log_now(); }
+
+  /// Closes a phase: "0.01s / 0.02s" at column 0, dimmed, and re-marks so the
+  /// next phase measures from here.
+  inline std::string log_phase_close()
+  {
+    const double now = log_now();
+    const double phase = now - log_phase_mark();
+    log_phase_mark() = now;
+    return log_dim(log_secs(phase) + " / " + log_secs(now)) + "\n";
   }
 
   /// A trailing parenthetical, e.g. " (0.01s)" -- secondary to the fact the

@@ -294,7 +294,8 @@ bool HighsMipSolver::runRootRestartPhase(HighsMipWorker& master_worker,
       model_->bilevel_.from_bilevel_driver() &&
       modelstatus_ == HighsModelStatus::kNotset)
     highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
-                 "\nStart branch-and-bound\n");
+                 "%s\nStart branch-and-bound\n",
+                 highs::bilevel::util::log_phase_close().c_str());
   profiling_->stop(kMipClockEvaluateRootNode);
   reportRootTimingBlock(*this, root_eval_index, root_timing_presolve,
                         root_timing_setup, rt_base);

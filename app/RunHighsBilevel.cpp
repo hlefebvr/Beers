@@ -194,6 +194,10 @@ main(int argc, char** argv)
     return v;
   };
 
+  // Anchors the phase clock (log_layout.hpp): every block's close line
+  // reports elapsed since here.
+  highs::bilevel::util::log_clock_start();
+
   std::cout << "\n";
   while (true)
     {
@@ -335,6 +339,7 @@ main(int argc, char** argv)
       // see WHICH phase is running, not learn afterwards that it ran.
       std::cout << highs::bilevel::util::log_title("Instance")
                 << highs::bilevel::util::log_row("File", mps) << std::flush;
+      highs::bilevel::util::log_phase_begin();
       Problem problem(mps, aux, relaxation);
 
       // Read time + per-level dimensions as one block, right after the load,
