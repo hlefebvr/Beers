@@ -18,6 +18,8 @@
 #include <cstdlib>
 #include <stdlib.h>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include <bilevel/core/kkt_reformulation.h>
 #include <bilevel/core/solver.h>
@@ -52,6 +54,15 @@ enum HighsBilevelExitCode : int {
   kExitNumeric    = 4,  // numerical trouble / any other MIP exit code
   kExitSuboptimal = 5,  // (not currently produced) unproven incumbent
   kExitInProgress = 6   // (not currently produced) solve() set no status
+};
+
+// getopt_long values for the long-only options (no short letter): any
+// value outside the char range works; these just have to be distinct from
+// every character in short_opts_ext.
+enum HighsBilevelLongOpt : int {
+  kOptParallelTree = 1001,  // --parallel-tree
+  kOptSeed         = 1002,  // --seed <n>
+  kOptHighsOption  = 1003   // --highs-option name=value (repeatable)
 };
 
 static int
@@ -90,6 +101,10 @@ main(int argc, char** argv)
     { "padm",                 required_argument, nullptr, 'P' },
     { "padm-penalty",         required_argument, nullptr, 'Q' },
     { "presolve",             required_argument, nullptr, 'p' },
+    // long-only options (no short letter): values above the char range
+    { "parallel-tree",        no_argument,       nullptr, kOptParallelTree },
+    { "seed",                 required_argument, nullptr, kOptSeed },
+    { "highs-option",         required_argument, nullptr, kOptHighsOption },
     { "help",                 no_argument,       nullptr, 'h' },
     // Accept and ignore -s (solver backend) for compatibility with test script
     { nullptr, no_argument, nullptr, 0 }
@@ -114,7 +129,13 @@ main(int argc, char** argv)
   // `-r lp-lp`) is unrelated and very much alive.
   const bool  add_vis       = true;
   int         branching_rule = 0;  // 0=max-product, 1=pseudocost
-  int         threads = 1;         // >1 enables parallel probing + tree search
+  int         threads = 1;         // >1 enables parallel heuristics + probing
+  // Parallel TREE search needs both -j >= 2 and this switch (it maps to the
+  // HiGHS option parallel=on, which -j alone never sets).  Off by default.
+  bool        parallel_tree = false;
+  int         random_seed = 0;     // HiGHS random_seed for the KKT model (0 = default)
+  // --highs-option name=value, repeatable; applied to the KKT model last.
+  std::vector<std::pair<std::string, std::string>> highs_options;
   bool        verbose = false;
   // Complementarity bound tightening happens entirely inside HiGHS presolve
   // (HPresolve::complementarityBoundTighten); there is no external pass.
@@ -158,7 +179,12 @@ main(int argc, char** argv)
       "  -r, --relaxation <mode>   lp-lp (default) | mip-lp\n"
       "  -b, --branching-rule <r>  max-product (default) | pseudocost\n"
       "  -j, --threads <n>         parallel heuristics and probing (default 1).\n"
-      "                            Tree search is deliberately SERIAL.\n"
+      "                            Tree search stays SERIAL unless --parallel-tree.\n"
+      "      --parallel-tree       parallel branch-and-bound tree search on the\n"
+      "                            -j threads (HiGHS parallel=on); needs -j >= 2\n"
+      "      --seed <n>            HiGHS random_seed for the KKT model (default 0)\n"
+      "      --highs-option k=v    raw HiGHS option for the KKT model, applied\n"
+      "                            last; repeatable (measurement passthrough)\n"
       "  -C, --cut-mode <mode>     none | root (default) | node | both\n"
       "  -P, --padm <mode>         off | first | stationary | improve (default)\n"
       "  -Q, --padm-penalty <x>    0 = scale-aware default\n"
@@ -210,6 +236,22 @@ main(int argc, char** argv)
         case 'i': instance_path = optarg;  break;
         case 't': time_limit    = parse_int(optarg, "time limit (-t)"); break;
         case 'j': threads       = std::max(1, parse_int(optarg, "thread count (-j)")); break;
+        case kOptParallelTree: parallel_tree = true; break;
+        case kOptSeed: random_seed = parse_int(optarg, "random seed (--seed)"); break;
+        case kOptHighsOption:
+          {
+            const std::string kv(optarg);
+            const auto eq = kv.find('=');
+            if (eq == std::string::npos || eq == 0 || eq + 1 == kv.size())
+              {
+                std::cerr << "Invalid --highs-option '" << kv
+                          << "': expected name=value\n" << usage_string
+                          << std::endl;
+                return kExitError;
+              }
+            highs_options.emplace_back(kv.substr(0, eq), kv.substr(eq + 1));
+          }
+          break;
         case 'b':
           {
             std::string b(optarg);
@@ -327,7 +369,11 @@ main(int argc, char** argv)
         .padm_node_freq(padm_node_freq)
         .padm_node_min_depth(padm_node_min_depth)
         .presolve(presolve)
-        .threads(threads);
+        .threads(threads)
+        .parallel_tree(parallel_tree)
+        .random_seed(random_seed);
+      for (const auto& kv : highs_options)
+        options.add_highs_option(kv.first, kv.second);
 
       // Banner BEFORE the instance load (see print_config_banner).
       Solver::print_config_banner(options, relaxation);

@@ -3,6 +3,36 @@
 Design rationale, experiment results, and decision records migrated from
 source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 
+## Status 2026-09-21: reachable again, and two corrections
+
+* **Reachability.** Every mode below needs the HiGHS option `parallel=on`
+  (`HighsMipSolver::getMaxNumWorkers()`), which nothing in the bilevel
+  driver set after the `HBS_HIGHS_OPTS` env passthrough was culled on
+  2026-09-11 (`af3c2e732`).  `-j N` alone sets `threads` only.  From
+  2026-09-21 `highs-bilevel --parallel-tree -j N` sets it; `--seed <n>` and
+  `--highs-option k=v` were added alongside (e.g.
+  `--highs-option mip_search_simulate_concurrency=true` runs the parallel
+  round structure serially, for a deterministic tree-growth measurement).
+  The throughput numbers quoted below predate the cull and are
+  **unreproduced** until re-measured through the flag.
+* **The "work-stealing leaks proofs" contract is misattributed.**  The
+  failure it cites is `0ae763f49` (dual proofs built under node-local row
+  pins pooled globally), a SERIAL bug.  Nodes already move between workers
+  at every barrier through the global queue, safely, because
+  `resetGlobalDomain` first makes every worker's global-domain copy
+  identical.  The real hazard of a mid-plunge move is that those copies
+  DIVERGE between barriers while a queued node's reduced change stack is
+  differential against the donor's copy (`HighsMipSolver.cpp`, the
+  `resetGlobalDomain(force = sticky)` comment).  That is a synchronisation
+  gap -- publish the donor's global-domain delta with the node, or keep one
+  shared monotone global domain -- not a property of node transfer.
+* **`-j >= 2` measurements before 2026-09-21 are confounded** by two
+  defects fixed that day (see `solver_options.md`, `-j` row): the SD root
+  aggregate's EF row was silently dropped and λ-cleanup silently failed on
+  every `-j >= 2` run (aux `Highs` instances pinned `threads=1`), and the
+  root PADM portfolio ran to the wall limit whenever greedy had not yet
+  produced a point.
+
 # Parallel tree search — narratives moved from highs/mip (staging)
 
 ## Sticky per-worker subtree mode: status (from HighsMipSolver.cpp, run)

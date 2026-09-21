@@ -9,6 +9,8 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
+#include <stdexcept>
+
 #include <bilevel/core/kkt_reformulation.h>
 
 #include <bilevel/data/log_layout.hpp>
@@ -1731,7 +1733,10 @@ KktReformulation::r_compl_oes()
 
 void
 KktReformulation::configure(Count threads, bool output,
-                const std::string& presolve)
+                const std::string& presolve, bool parallel_tree,
+                int random_seed,
+                const std::vector<std::pair<std::string, std::string>>&
+                  highs_options)
       {
         // The app already printed a header naming this HiGHS version; the
         // library's own one-shot header would otherwise land at the first
@@ -1745,6 +1750,23 @@ KktReformulation::configure(Count threads, bool output,
         ::highs::bilevel::util::hgs_param(model_, util::SolverIntParam::NUM_THREADS, IntValue(threads), false);
         ::highs::bilevel::util::hgs_param(model_, util::SolverIntParam::OUTPUT_FLAG, IntValue(output ? 1 : 0), false);
         ::highs::bilevel::util::hgs_set_string_option(model_, "presolve", presolve);
+        // Parallel tree search is a SEPARATE switch from the thread count:
+        // HighsMipSolver::getMaxNumWorkers() returns 1 unless the HiGHS
+        // option `parallel` is "on" (its default is "choose", which the MIP
+        // side reads as off).  -j alone therefore never reaches the worker
+        // machinery; --parallel-tree does.  Meaningless at one thread.
+        if (parallel_tree && threads >= 2)
+          ::highs::bilevel::util::hgs_set_string_option(model_, "parallel", "on");
+        if (random_seed != 0)
+          ::highs::bilevel::util::hgs_set_int_option(model_, "random_seed",
+                                                     HighsInt(random_seed));
+        // Raw passthrough LAST, so it overrides the values set above.  HiGHS
+        // parses the string into the option's own type; a bad name or value
+        // is a usage error and must not run silently on the defaults.
+        for (const auto& kv : highs_options)
+          if (model_.setOptionValue(kv.first, kv.second) != HighsStatus::kOk)
+            throw std::runtime_error("--highs-option: HiGHS rejected '"
+                                     + kv.first + "=" + kv.second + "'");
       }
 
 bool
