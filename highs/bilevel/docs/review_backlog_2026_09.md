@@ -2131,21 +2131,28 @@ Four of the six original targets were done on branch `refactor`
   installed (finding 5.5). It needed nothing from `HighsMipSolver` but
   `mipdata_` and `options_mip_`, and `HighsMipSolverData` is a struct.
   Still **OPEN**: the `TreeSearchDriver` for the subtree/sticky machinery.
-- **OPEN (smaller than it was)** `highs/bilevel/core/kkt_reformulation.hpp` —
-  now **2902** lines, down from 4085: the SD cut cleanup took the separation
-  models and the lazy template builder with it, so two of the four proposed
-  seams (`separation_models.hpp` ~400, and most of `sd_template_builder.hpp`
-  ~990) no longer exist. What remains worth extracting is
-  `slater_dual_bounds.hpp` (~680) and `sd_exact_row.hpp` (~540).
-
-  **Caveat added 2026-09-09, before anyone starts:** the file is now **3000**
-  lines, and it is a SINGLE monolithic `class KktReformulation` spanning
-  lines 80–2996. Both proposed extractions are member functions of that class
-  reading its members directly, so neither is a file move — either one needs
-  a base class / mixin or free functions taking the state, i.e. a design
-  change, not the "structural, no behaviour change" this section promises.
-  Scope it as a design change or drop it; it is not the cheap split the
-  entry's line counts imply.
+- **DONE 2026-09-21 (both seams, scoped by measurement)** — branch
+  `kkt-restructure`. `slater_dual_bounds.hpp` (743 lines): the whole
+  HBS_SLATER pipeline as free functions over `slater::Inputs` — the caveat's
+  predicted design cost turned out small because the block's REAL member
+  surface was only {model_, data_, first_dual_var_idx_, slater_budget_}
+  (the other underscore hits were column-name string prefixes); the class
+  keeps a 12-line forwarder owning the ensure_c_rows/build_d_rows cache
+  contracts, and slater_budget_ died as a member. `sd_exact_row.hpp` (277):
+  only the PURE leaves moved — leader_binarization_certified (surface:
+  model_+data_, consensus passed by const ref; public forwarder kept for
+  solver.hpp's banner) and SdRowSpec/build_sd_row_spec (data_ only). The
+  entry's old ~540 estimate for this seam included add_exact_sd_row and the
+  mode plumbing, which have since grown stateful couplings (lambda oracle,
+  capbound links, u_sd/link maps, both presolve objects) and stay on the
+  class — extracting them needs an SdExactState design, not a file move.
+  setup_root_heuristics was also re-split (the version dropped at the
+  cleanup-stack rebase, re-derived on the trunk). kkt_reformulation.hpp:
+  3637 → 2792 lines. Still >150 lines inside the class:
+  configure_root_heuristic_engines (~247, mostly the measured coupling-gate
+  narrative), screen_sd_gate (~238), and the b_of_vector..configure tail
+  region the span metric overstates. ctest 51/51; cert coverage =
+  TestSdCertRefusal + both TestSdBruteForce arms.
 - **PREMISE GONE 2026-09-09** `highs/bilevel/core/kkt_heuristics.hpp` — the
   named target no longer exists. `heuristics_callback` was decomposed by the
   `heuristics-rework` merge into a `run_heuristics` dispatcher plus per-phase
