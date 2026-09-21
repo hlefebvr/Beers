@@ -42,7 +42,7 @@ namespace highs::bilevel
     };
 
     inline LLRowView
-    build_ll_row_view(const InstanceData<double, int, int>& data)
+    build_ll_row_view(const InstanceData& data)
     {
       using Index = LLRowView::Index;
       using Count = int;

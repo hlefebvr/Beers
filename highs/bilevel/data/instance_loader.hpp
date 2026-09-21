@@ -63,11 +63,11 @@ namespace highs::bilevel
       using CharVector   = std::vector<char>;
       using StringVector = std::vector<std::string>;
 
-      using SparseVector   = highs::bilevel::util::SparseVector<double, int, int>;
-      using SparseMatrix   = highs::bilevel::util::SparseMatrix<double, int, int>;
-      using VariableVector = highs::bilevel::util::VariableVector<double, int, int>;
+      using SparseVector   = highs::bilevel::util::SparseVector;
+      using SparseMatrix   = highs::bilevel::util::SparseMatrix;
+      using VariableVector = highs::bilevel::util::VariableVector;
 
-      using InstanceData = highs::bilevel::util::InstanceData<double, int, int>;
+      using InstanceData = highs::bilevel::util::InstanceData;
       //@}
 
       InstanceLoader() {};
@@ -144,7 +144,7 @@ namespace highs::bilevel
       void
       get_aux_data()
       {
-	util::AUXFileParser<Real, IntValue, Dimension, Count>::parse_aux_file(
+	util::AUXFileParser::parse_aux_file(
 	  aux_filename_, ll_num_vars_, ll_num_constrs_, ll_var_names_,
 	  ll_constr_names_, ll_obj_coeffs_, ll_obj_sense_);
       }

@@ -36,7 +36,7 @@ namespace highs::bilevel
   {
     namespace strategy_cuts
     {
-      using InstanceData = highs::bilevel::util::InstanceData<double, int, int>;
+      using InstanceData = highs::bilevel::util::InstanceData;
       using Consensus = ::highs::bilevel::core::gated_network::Consensus;
       using ::highs::bilevel::core::gated_network::detect;
       using ::highs::bilevel::core::gated_network::reachability_bounds;
@@ -318,7 +318,7 @@ namespace highs::bilevel
         using Real  = double;
         using Index = int;
         using Count = int;
-        using SparseVector = highs::bilevel::util::SparseVector<double, int, int>;
+        using SparseVector = highs::bilevel::util::SparseVector;
 
         const auto t0 = std::chrono::steady_clock::now();
         auto S = detect(kel, data);

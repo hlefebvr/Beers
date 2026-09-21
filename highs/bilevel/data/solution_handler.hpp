@@ -49,7 +49,7 @@ namespace highs::bilevel
       using IndexVector = std::vector<int>;
       using CharVector  = std::vector<char>;
 
-      using InstanceData = highs::bilevel::util::InstanceData<double, int, int>;
+      using InstanceData = highs::bilevel::util::InstanceData;
       //@}
 
       /**

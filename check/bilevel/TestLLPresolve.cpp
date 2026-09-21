@@ -76,7 +76,7 @@ namespace
   bool near(double a, double b) { return std::fabs(a - b) <= 1e-12; }
 
   using InstanceLoader = highs::bilevel::util::InstanceLoader;
-  using InstanceData   = highs::bilevel::util::InstanceData<double, int, int>;
+  using InstanceData   = highs::bilevel::util::InstanceData;
   using LLPresolve     = highs::bilevel::core::LLPresolve;
   using ModelBuilder   = highs::bilevel::util::ModelBuilder;
   namespace hgs = highs::bilevel::util;
@@ -241,7 +241,7 @@ run_sign_checks(const std::string& stem)
 namespace
 {
   using InstanceLoaderT = highs::bilevel::util::InstanceLoader;
-  using InstanceDataT   = highs::bilevel::util::InstanceData<double, int, int>;
+  using InstanceDataT   = highs::bilevel::util::InstanceData;
   using LLPresolveT     = highs::bilevel::core::LLPresolve;
   using ULPresolveT     = highs::bilevel::core::ULPresolve;
   using ModelBuilderT   = highs::bilevel::util::ModelBuilder;

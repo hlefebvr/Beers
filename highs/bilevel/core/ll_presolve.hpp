@@ -157,7 +157,7 @@ namespace highs::bilevel
       using Real         = double;
       using Index        = int;
       using Count        = int;
-      using InstanceData = highs::bilevel::util::InstanceData<Real, Index, Count>;
+      using InstanceData = highs::bilevel::util::InstanceData;
 
       // --------------------------------------------------------------------
       // C1 -- data-level presolve.  Must run BEFORE ModelBuilder::hpr.

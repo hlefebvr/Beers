@@ -39,17 +39,16 @@ namespace highs::bilevel
     /**
      * @brief  Static parser class for .aux files (keyword format with @).
      */
-    template<typename T_Real, typename T_IntValue, typename T_Dimension, typename T_Count>
-    struct AUXFileParser
+        struct AUXFileParser
     {
     public:
 
       /** @name  Type definitions. */
       //@{
-      using Real        = T_Real;
-      using IntValue    = T_IntValue;
-      using Dimension   = T_Dimension;
-      using Count       = T_Count;
+      using Real        = double;
+      using IntValue    = int;
+      using Dimension   = int;
+      using Count       = int;
       using Index       = Dimension;
 
       using RealVector   = std::vector<Real>;

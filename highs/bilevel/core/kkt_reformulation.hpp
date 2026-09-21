@@ -99,12 +99,12 @@ namespace highs::bilevel
       using IndexVector    = std::vector<int>;
       using CountVector    = std::vector<int>;
 
-      using SparseMatrix   = highs::bilevel::util::SparseMatrix<Real, Dimension, Count>;
-      using SparseVector   = highs::bilevel::util::SparseVector<Real, Dimension, Count>;
-      using VariableVector = highs::bilevel::util::VariableVector<Real, Dimension, Count>;
+      using SparseMatrix   = highs::bilevel::util::SparseMatrix;
+      using SparseVector   = highs::bilevel::util::SparseVector;
+      using VariableVector = highs::bilevel::util::VariableVector;
 
       using InstanceLoader      = highs::bilevel::util::InstanceLoader;
-      using InstanceData        = highs::bilevel::util::InstanceData<Real, Dimension, Count>;
+      using InstanceData        = highs::bilevel::util::InstanceData;
       using ModelBuilder        = highs::bilevel::util::ModelBuilder;
       using ModelSanityChecker = highs::bilevel::util::ModelSanityChecker;
 
@@ -2173,7 +2173,7 @@ namespace highs::bilevel
         highs::bilevel::padm_heuristic::PadmHeuristic;
 
       using GreedyHeuristic =
-        greedy::BilevelGreedy<InstanceData>;
+        greedy::BilevelGreedy;
 
       // PADM plumbing, the root/node heuristics, and their reporting live
       // in KktHeuristics (kkt_heuristics.hpp), a stateless component that

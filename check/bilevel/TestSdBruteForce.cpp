@@ -61,7 +61,7 @@ namespace
 
   using Real         = double;
   using Index        = int;
-  using InstanceData = highs::bilevel::util::InstanceData<double, int, int>;
+  using InstanceData = highs::bilevel::util::InstanceData;
   using ModelBuilder  = highs::bilevel::util::ModelBuilder;
   namespace hgs = highs::bilevel::util;
 

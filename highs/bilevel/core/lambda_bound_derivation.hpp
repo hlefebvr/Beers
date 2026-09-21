@@ -57,7 +57,7 @@ namespace highs::bilevel
   {
     namespace lambda_bounds
     {
-      using InstanceData = highs::bilevel::util::InstanceData<double, int, int>;
+      using InstanceData = highs::bilevel::util::InstanceData;
 
       struct Result
       {

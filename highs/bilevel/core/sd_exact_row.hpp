@@ -42,7 +42,7 @@ namespace highs::bilevel::core::sd_exact
   using Count        = int;
   using RealVector   = std::vector<Real>;
   using IndexVector  = std::vector<Index>;
-  using InstanceData = highs::bilevel::util::InstanceData<Real, Index, Count>;
+  using InstanceData = highs::bilevel::util::InstanceData;
 
       // Certificate that binarizing the linking leader vars is sound
       // (HBS_SD_EXACT gates on this; the structure report reuses it as its

@@ -47,23 +47,22 @@ namespace highs::bilevel
      *              s.t. Cx + Dy <= b
      *
      */
-    template<typename T_Real, typename T_Dimension, typename T_Count>
-    class InstanceData
+        class InstanceData
     {
       /** @name  Type definitions. */
       //@{
-      using Real      = T_Real;
-      using Dimension = T_Dimension;
-      using Count     = T_Count;
+      using Real      = double;
+      using Dimension = int;
+      using Count     = int;
       using Index     = Dimension;
 
       using IndexVector = std::vector<Index>;
       using RealVector  = std::vector<Real>;
       using CharVector  = std::vector<char>;
 
-      using SparseMatrix   = highs::bilevel::util::SparseMatrix<Real, Dimension, Count>;
-      using SparseVector   = highs::bilevel::util::SparseVector<Real, Dimension, Count>;
-      using VariableVector = highs::bilevel::util::VariableVector<Real, Dimension, Count>;
+      using SparseMatrix   = highs::bilevel::util::SparseMatrix;
+      using SparseVector   = highs::bilevel::util::SparseVector;
+      using VariableVector = highs::bilevel::util::VariableVector;
       //@}
 
     public:

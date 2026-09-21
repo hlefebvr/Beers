@@ -76,7 +76,7 @@ namespace
 
 
   using Problem      = highs::bilevel::core::KktReformulation;
-  using InstanceData = highs::bilevel::util::InstanceData<double, int, int>;
+  using InstanceData = highs::bilevel::util::InstanceData;
   using ModelBuilder = highs::bilevel::util::ModelBuilder;
   namespace hgs      = highs::bilevel::util;
 

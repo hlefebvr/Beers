@@ -55,7 +55,7 @@ namespace highs::bilevel
     {
     public:
       using Problem = KktReformulation;
-      using Options = core::Options<double, int>;
+      using Options = core::Options;
 
       using Real    = typename Problem::Real;
       using Index   = typename Problem::Index;

@@ -57,10 +57,10 @@ namespace highs::bilevel::core
     using Count       = int;
     using RealVector  = std::vector<Real>;
     using InstanceData =
-      highs::bilevel::util::InstanceData<Real, Index, Count>;
+      highs::bilevel::util::InstanceData;
     using PadmProblem =
       highs::bilevel::padm_heuristic::PadmReformulation;
-    using GreedyHeuristic = greedy::BilevelGreedy<InstanceData>;
+    using GreedyHeuristic = greedy::BilevelGreedy;
 
       // ---------------------------------------------------------------------
       // PADM root heuristic

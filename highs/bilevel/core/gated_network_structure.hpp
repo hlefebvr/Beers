@@ -35,7 +35,7 @@ namespace highs::bilevel
   {
     namespace gated_network
     {
-      using InstanceData = highs::bilevel::util::InstanceData<double, int, int>;
+      using InstanceData = highs::bilevel::util::InstanceData;
       // -----------------------------------------------------------------
       // Detected structure.  The lower level owns "influence" columns a_v
       // (weight w_v > 0 in the MAX-convention LL objective) and "gate"

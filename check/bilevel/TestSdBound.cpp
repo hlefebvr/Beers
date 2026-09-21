@@ -53,7 +53,7 @@ namespace
 
   using Real         = double;
   using Index        = int;
-  using InstanceData = highs::bilevel::util::InstanceData<double, int, int>;
+  using InstanceData = highs::bilevel::util::InstanceData;
   using ModelBuilder  = highs::bilevel::util::ModelBuilder;
   using Consensus     = highs::bilevel::core::gated_network::Consensus;
   namespace hgs = highs::bilevel::util;

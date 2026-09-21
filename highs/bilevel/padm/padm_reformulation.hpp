@@ -78,9 +78,9 @@ namespace highs::bilevel
       using RealVector   = std::vector<Real>;
       using IndexVector  = std::vector<Index>;
 
-      using SparseMatrix   = highs::bilevel::util::SparseMatrix<Real, Dimension, Count>;
+      using SparseMatrix   = highs::bilevel::util::SparseMatrix;
 
-      using InstanceData        = highs::bilevel::util::InstanceData<Real, Dimension, Count>;
+      using InstanceData        = highs::bilevel::util::InstanceData;
       using ModelBuilder        = highs::bilevel::util::ModelBuilder;
       using ModelSanityChecker = highs::bilevel::util::ModelSanityChecker;
       //@}

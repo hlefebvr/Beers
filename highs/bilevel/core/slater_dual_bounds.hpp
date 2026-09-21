@@ -48,8 +48,8 @@ namespace highs::bilevel::core::slater
   using IntValue     = int;
   using RealVector   = std::vector<Real>;
   using IndexVector  = std::vector<Index>;
-  using InstanceData = highs::bilevel::util::InstanceData<Real, Index, Count>;
-  using SparseVector = highs::bilevel::util::SparseVector<Real, Index, Count>;
+  using InstanceData = highs::bilevel::util::InstanceData;
+  using SparseVector = highs::bilevel::util::SparseVector;
   using ModelBuilder = highs::bilevel::util::ModelBuilder;
 
   /// Everything the pipeline reads or writes outside its own locals.  The

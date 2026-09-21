@@ -71,7 +71,7 @@ namespace highs::bilevel
       using Real         = double;
       using Index        = int;
       using Count        = int;
-      using InstanceData = highs::bilevel::util::InstanceData<Real, Index, Count>;
+      using InstanceData = highs::bilevel::util::InstanceData;
 
       struct UL_Presolve_Stats
       {

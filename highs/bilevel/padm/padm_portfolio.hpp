@@ -34,7 +34,7 @@ namespace highs::bilevel
       using Options     = typename Heur::Options;
       using Real        = typename Heur::Real;
       using RealVector = typename Heur::RealVector;
-      using Incumbent   = SharedIncumbent<Real, RealVector>;
+      using Incumbent   = SharedIncumbent;
 
       /// One portfolio worker: a distinct problem, its options, and a seed
       /// action (a warmstart_1st/2nd call) applied before solve.

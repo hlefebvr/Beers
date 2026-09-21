@@ -51,7 +51,6 @@ namespace highs::bilevel
   {
     namespace greedy
     {
-      template<class TInstanceData>
       class BilevelGreedy
       {
       public:
@@ -83,7 +82,7 @@ namespace highs::bilevel
         // sign of its coefficient decides which side it can serve.
         //
         BilevelGreedy(const Highs& src,
-                       const TInstanceData& data,
+                       const highs::bilevel::util::InstanceData& data,
                        const std::vector<DomShift>& dom_shift
                          = std::vector<DomShift>())
           : data_(data)
@@ -1244,7 +1243,7 @@ namespace highs::bilevel
           std::vector<std::pair<Index, Real>> terms;   // global col, coeff
         };
 
-        const TInstanceData& data_;
+        const highs::bilevel::util::InstanceData& data_;
         bool ok_ = false;
         /// HBS_GREEDY_CUMULATIVE_CLOCK: read HiGHS's time_limit as the
         /// cumulative run clock it actually is (see give_budget)
