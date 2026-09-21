@@ -134,9 +134,10 @@ namespace highs::bilevel
         if (stats_.fbbt_tightened)
           std::cout << lg::log_subrow(
             "FBBT", "tightened " + std::to_string(stats_.fbbt_tightened) +
-                      " bounds in " + std::to_string(stats_.fbbt_rounds) +
-                      " rounds (" + std::to_string(stats_.fbbt_fixed) +
-                      " fixed)");
+                      (stats_.fbbt_tightened == 1 ? " bound in " : " bounds in ") +
+                      std::to_string(stats_.fbbt_rounds) +
+                      (stats_.fbbt_rounds == 1 ? " round (" : " rounds (") +
+                      std::to_string(stats_.fbbt_fixed) + " fixed)");
         if (stats_.dualfix_lb + stats_.dualfix_ub)
           std::cout << lg::log_subrow(
             "Duality fixings",

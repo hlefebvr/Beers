@@ -94,7 +94,7 @@ main(int argc, char** argv)
     check(near(dual_bound, true_opt),
           "dual bound matches true optimum: " + std::to_string(dual_bound) +
               " vs " + std::to_string(true_opt));
-  check(out.find("Status            Optimal") != std::string::npos,
+  check(hbs_test::report_says(out, "Status", "Optimal"),
         "reached Status Optimal");
 
   if (failures)

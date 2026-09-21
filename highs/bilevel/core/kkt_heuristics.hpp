@@ -3083,11 +3083,19 @@ namespace highs::bilevel
         if (rows.empty()) return;
         long long total = 0;
         for (const auto& r : rows) total += r.second;
-        std::cout << "  Heuristics        " << total << "\n";
-        // Same labels as the root table -- one vocabulary per log.
+        namespace lg = ::highs::bilevel::util;
+        std::cout << lg::log_row("Heuristics", std::to_string(total));
+        // Name first, count second.  "1 (Completion (alt))" nested the pass
+        // inside the count's own parentheses and read as a single garbled
+        // label.  Same names as the root table -- one vocabulary per log.
         for (const auto& r : rows)
-          std::cout << "                    " << r.second << " ("
-                    << display_heur_name(r.first) << ")\n";
+          {
+            const std::string nm = display_heur_name(r.first);
+            std::cout << "    " << std::left << std::setw(lg::kLogLabel - 2)
+                      << nm
+                      << ((int)nm.size() >= lg::kLogLabel - 2 ? " " : "")
+                      << r.second << "\n";
+          }
       }
 
     private:

@@ -1094,8 +1094,10 @@ namespace highs::bilevel
           std::ostringstream oss;
           const int tightened =
             stats_.lambda_ubs_committed + stats_.mu_ubs_committed;
-          oss << "tightened " << tightened << " bounds in " << stats_.fbbt_rounds
-              << " rounds";
+          oss << "tightened " << tightened
+              << (tightened == 1 ? " bound in " : " bounds in ")
+              << stats_.fbbt_rounds
+              << (stats_.fbbt_rounds == 1 ? " round" : " rounds");
           if (stats_.mu_ubs_committed)
             oss << " (incl " << stats_.mu_ubs_committed << " mu)";
           row("FBBT", oss.str());

@@ -37,6 +37,23 @@ namespace hbs_test
     return std::fabs(a - b) <= tol;
   }
 
+  // Does the report carry `label` with `value`?  Whitespace-insensitive by
+  // construction: the label column's width is a layout decision
+  // (bilevel/data/log_layout.hpp) that has changed and may change again, and
+  // a test asserting the SOLVER's verdict must not fail over a column width.
+  inline bool report_says(const std::string& out, const std::string& label,
+                          const std::string& value)
+  {
+    for (std::size_t pos = out.find(label); pos != std::string::npos;
+         pos = out.find(label, pos + 1))
+      {
+        std::size_t k = pos + label.size();
+        while (k < out.size() && (out[k] == ' ' || out[k] == '\t')) ++k;
+        if (out.compare(k, value.size(), value) == 0) return true;
+      }
+    return false;
+  }
+
   // Run a command through the shell, capture stdout (callers append their
   // own "2>&1" when stderr matters), return it as a string.
   inline std::string run_capture(const std::string& cmd)

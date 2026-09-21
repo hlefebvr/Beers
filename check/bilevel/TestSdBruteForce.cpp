@@ -141,7 +141,7 @@ namespace
             label + ": dual bound matches brute force: " +
                 std::to_string(dual_bound) + " vs " + std::to_string(brute_opt));
     if (require_optimal)
-      check(out.find("Status            Optimal") != std::string::npos,
+      check(hbs_test::report_says(out, "Status", "Optimal"),
             label + ": reached Status Optimal");
     if (failures != before)
       std::fprintf(stderr, "--- %s output ---\n%s\n", label.c_str(), out.c_str());
