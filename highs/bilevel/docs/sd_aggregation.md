@@ -55,6 +55,26 @@ The corners do NOT depend on the duals, so they are emitted even when the
 aggregation is vacuous (no block row carries a dual). That case is 137 of the
 270, and emitting them there is worth 2AP going 1.55 → 0.94.
 
+### The block-coverage gate accepts ANY covering family per link
+
+Distinct from the per-corner "one family covers all links" rule above: whether
+the block is installed AT ALL is decided per link, and a link is covered when
+ANY of the four families gives it a facet. Classic OE1/OE2 need a finite `C_p x`
+box; the compl-substituted C1/C2 (carried whenever `HBS_R_COMPL_OES=1`) need a
+finite `D_p y` box instead. The gate used to demand a classic OE1/OE2 of every
+link, so it discarded the whole block whenever a link's `C_p x` box was open but
+its `D_p y` box closed — even though the template already carries and the
+builder already emits C1/C2 for exactly that link. `HBS_SD_GATE_MIX` (default
+on) accepts C1/C2 coverage; `=0` restores the classic-only gate. The fix lives
+on both sides so they agree term for term — the build-time
+`first_uncovered_sd_link` and the presolved-space gate in
+`deriveSdBlockAndCorners` — so every accepted link really gets an emitted facet
+and no term is silently dropped. It is inert on the curated 434 (without a
+lambda range the newly-acceptable links have free duals, which C1/C2 decline
+too); it bites only where a link has an open `C_p x` box, a closed `D_p y` box
+and a finite lambda corner. See `HBS_SD_GATE_SCREEN` for the coverage census and
+`check/bilevel/instances/synthetic/synth_gatemix` for a worked one-link case.
+
 ## Why the corners are needed, and why these
 
 Ablating the block's facet families on interKP, where it wins biggest:

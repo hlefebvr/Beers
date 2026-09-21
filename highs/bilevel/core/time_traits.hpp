@@ -35,13 +35,13 @@ namespace highs::bilevel
   //  remaining_time so PADM outlives the caller's -t, and a forwards step
   //  fires the terminator's hard wall stop early.  PadmPortfolio already used
   //  steady_clock, so the two used to disagree about "now".
-  template<class Real>
   struct TimeTraits
   {
+    using Real         = double;
     using TimePoint    = std::chrono::time_point<std::chrono::steady_clock>;
     using TimeDuration = std::chrono::duration<Real>;
 
-  }; // struct TimeTraits<...>
+  }; // struct TimeTraits
 
 } // namespace highs::bilevel
 

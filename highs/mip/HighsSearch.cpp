@@ -1691,7 +1691,7 @@ HighsSearch::NodeResult HighsSearch::branch() {
         // the question is what is still open in THIS node.  Without it a node
         // LP that is only scaled-optimal reports violations of pairs the node
         // has already resolved -- see the comment on the no-op guard below.
-        const auto pairval =
+        auto pairval =
             mipsolver.mipdata_->complementarityPairValue(i, sol, &localdom);
         // A pair is a branching candidate only if it fails the same per-part
         // test the leaf check uses; the product is used only for scoring.
@@ -1725,8 +1725,34 @@ HighsSearch::NodeResult HighsSearch::branch() {
                   ? localdom.col_upper_[pairval.primal_col] <=
                         pairval.col_boundval
                   : localdom.col_lower_[pairval.primal_col] >=
-                        pairval.col_boundval)
-            continue;
+                        pairval.col_boundval) {
+            // Backlog 2.4, the REAL fix.  This guard's own scenario is a
+            // primal side that can sit BELOW its reference bound (the pair
+            // is violated with the pin side already at the reference), and
+            // there the standard one-sided pin never enforced s == 0 in the
+            // first place: with the pin side at the reference, s = 0 means
+            // the column is FIXED there, i.e. the OTHER side must rise to
+            // the reference.  So flip the pin to the side that tightens.
+            // The dichotomy is unchanged -- {column fixed at the reference}
+            // union {lambda = 0} still covers every pair-feasible point --
+            // and both children strictly tighten, so this candidate goes
+            // through the ordinary pair-branch machinery (the reverted
+            // repair's mistake was inventing a NEW exit instead).  If the
+            // flipped side is ALSO at the reference the column is fixed
+            // there, the clamped residual is 0 and the pair was never a
+            // candidate, so this branch is complete.
+            const bool flipped_tightens =
+                pairval.col_boundtype == HighsBoundType::kUpper
+                    ? localdom.col_lower_[pairval.primal_col] <
+                          pairval.col_boundval
+                    : localdom.col_upper_[pairval.primal_col] >
+                          pairval.col_boundval;
+            if (!flipped_tightens) continue;
+            pairval.col_boundtype =
+                pairval.col_boundtype == HighsBoundType::kUpper
+                    ? HighsBoundType::kLower
+                    : HighsBoundType::kUpper;
+          }
         }
         if (lc_rank) lc_cands.emplace_back(i, pairval);
         double score;
@@ -1933,13 +1959,14 @@ HighsSearch::NodeResult HighsSearch::branch() {
       // original space, otherwise the node would not be open. Hence we prune
       // this particular assignment
       //
-      // NOTE (backlog 2.4, tried and reverted): guarding this prune on
-      // `hasViolatedComplementarityPair` is NOT a safe repair.  Returning
-      // kOpen from here leaves opensubtrees == 2 and branchingdecision.column
-      // == -1, which violates the entry precondition of both backtrack paths
-      // and drives a sibling-flip on column -1.  Any future attempt must
-      // supply a disjunction (or queue the node and close it on the stack),
-      // not merely decline to prune.  See review_backlog_2026_09.md 2.4.
+      // NOTE (backlog 2.4, FIXED upstream of here): the candidate loop now
+      // flips the pin side when the standard primal-tight child is a no-op,
+      // so a violated pair always yields a branchable disjunction and this
+      // prune can no longer swallow one.  (The earlier attempt to repair it
+      // HERE by returning kOpen was reverted -- it left opensubtrees == 2
+      // with column == -1 and corrupted the backtrack; the loop-side fix
+      // supplies a real disjunction instead.  See review_backlog_2026_09.md
+      // 2.4.)
       currnode.opensubtrees = 0;
       result = NodeResult::kLpInfeasible;
       return result;

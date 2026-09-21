@@ -35,12 +35,12 @@
 #include <string>
 #include <vector>
 
-#include <bilevel/core/strategy_cuts.hpp>
+#include <bilevel/core/strategy_cuts.h>
 #include <bilevel/data/file_handling.hpp>
-#include <bilevel/data/highs_model_ops.hpp>
-#include <bilevel/data/instance_data.hpp>
-#include <bilevel/data/instance_loader.hpp>
-#include <bilevel/data/model_builder.hpp>
+#include <bilevel/data/highs_model_ops.h>
+#include <bilevel/data/instance_data.h>
+#include <bilevel/data/instance_loader.h>
+#include <bilevel/data/model_builder.h>
 
 #include "TestUtil.hpp"
 
@@ -53,7 +53,7 @@ namespace
 
   using Real         = double;
   using Index        = int;
-  using InstanceData = highs::bilevel::util::InstanceData<double, int, int>;
+  using InstanceData = highs::bilevel::util::InstanceData;
   using ModelBuilder  = highs::bilevel::util::ModelBuilder;
   using Consensus     = highs::bilevel::core::gated_network::Consensus;
   namespace hgs = highs::bilevel::util;

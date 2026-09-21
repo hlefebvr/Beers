@@ -96,11 +96,9 @@ void intersectBox(double live_lo, double live_hi, double stored_lo,
 }
 
 // The -V gate for every [sd-root-agg] detail line below.  The DEFAULT view
-// keeps ONE line out of this whole mechanism -- what the extended formulation
-// cost and whether it yielded the aggregated row -- because that is the only
-// part with a wall-clock price and a model consequence; the per-link coverage,
-// the vacuity margin, the corner bookkeeping and the appended-row census are
-// all diagnostics for a reader who asked for them.
+// keeps ONE row out of this whole mechanism -- what the extended formulation
+// cost, what it yielded and what the solved model gained -- because that is
+// the only part with a wall-clock price and a model consequence.
 bool sdVerbose() { return highs::bilevel::util::hbs_verbose(); }
 
 double envFrac(const char* name, double dflt) {
@@ -188,7 +186,8 @@ bool sdAggregateBlock(const HighsLogOptions& log_options,
   // (review_backlog_2026_09.md entry 1.1)
   for (HighsInt c = ncol0; c < ncol0 + nl; ++c)
     if (std::abs(agg[c]) > 1e-9) {
-      highsLogUser(log_options, HighsLogType::kInfo,
+      if (sdVerbose())
+        highsLogUser(log_options, HighsLogType::kInfo,
                    "[sd-root-agg] z coefficients did not cancel (residual "
                    "%g); no aggregated row\n",
                    agg[c]);
@@ -270,17 +269,36 @@ bool deriveSdBlockAndCorners(const HighsLogOptions& log_options,
     }
   }
 
-  // ---- coverage gate (the mode-1 rule, post-presolve). ----
+  // ---- coverage gate (post-presolve). ----
+  // A link is covered when the block below will emit at least one facet for
+  // its z column; otherwise that z is unbounded above and lin_sd is vacuous
+  // for EVERY link.  Four families are emitted -- classic OE1/OE2 (need a
+  // C_p x box: have1/have2) and, when the link carries the compl-substituted
+  // form, C1/C2 (need a D_p y box: have3/have4).  This mirrors the build-time
+  // gate first_uncovered_sd_link() and, term for term, the emission conditions
+  // for families 1-4 below (C1's dominance suppression only triggers when
+  // Ul==0 and e_hi<inf, i.e. when OE1 is emitted anyway, so no accepted link
+  // is left without a facet).  HBS_SD_GATE_MIX=0 reverts to the classic-only
+  // rule on both sides.  Rejecting a link whose D_p y box is closed but C_p x
+  // box is open was the coverage bug: the template already carries and this
+  // function already emits C1/C2 for it.
+  const bool gate_mix =
+      highs::bilevel::util::hbs_env_on("HBS_SD_GATE_MIX", true);
   for (HighsInt p = 0; p < nl; ++p) {
+    const HighsLp::HighsSdLink& lk = tmpl.links[p];
     const bool have1 = e_hi[p] < kHighsInf && u_lo[p] > -kHighsInf;
     const bool have2 = u_hi[p] < kHighsInf && e_lo[p] > -kHighsInf;
-    if (!have1 && !have2) {
+    const bool have3 = gate_mix && lk.has_compl_form &&
+                       u_lo[p] > -kHighsInf && v_lo[p] > -kHighsInf;
+    const bool have4 = gate_mix && lk.has_compl_form &&
+                       u_hi[p] < kHighsInf && v_hi[p] < kHighsInf;
+    if (!have1 && !have2 && !have3 && !have4) {
       if (sdVerbose())
         highsLogUser(
-            log_options, HighsLogType::kInfo,
-            "[sd-root-agg] skipped: link %d has no classic overestimator in "
-            "presolved space\n",
-            (int)p);
+          log_options, HighsLogType::kInfo,
+          "[sd-root-agg] skipped: link %d has no overestimator (classic or "
+          "compl-substituted) in presolved space\n",
+          (int)p);
       return false;
     }
   }
@@ -556,9 +574,9 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     mipdata.setupDomainPropagation();
     if (sdVerbose())
       highsLogUser(log_options, HighsLogType::kInfo,
-                   "[sd-root-agg] appended 1 PERMANENT row: the degenerate "
-                   "LINEAR lin_sd (%d nonzeros, all links vanished)\n",
-                   (int)bi.size());
+                 "[sd-root-agg] appended 1 PERMANENT row: the degenerate "
+                 "LINEAR lin_sd (%d nonzeros, all links vanished)\n",
+                 (int)bi.size());
     return 1;
   }
 
@@ -689,9 +707,9 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     } else {
       if (sdVerbose())
         highsLogUser(log_options, HighsLogType::kInfo,
-                     "[sd-root-agg] plain probe not optimal (%s); corners "
-                     "only\n",
-                     probe.modelStatusToString(probe.getModelStatus()).c_str());
+                   "[sd-root-agg] plain probe not optimal (%s); corners "
+                   "only\n",
+                   probe.modelStatusToString(probe.getModelStatus()).c_str());
     }
     if (gate_violated) {
       const double ta = mipsolver.timer_.read();
@@ -733,10 +751,6 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
             mipdata.presolvedModel.col_lower_,
             mipdata.presolvedModel.col_upper_, drop_shift_cap, agg_inds,
             agg_vals, agg_rhs);
-        // The ONE line this mechanism gets in the default view: it is the
-        // only part of the SD block that costs measurable wall clock (the
-        // monolithic cold EF solve) and the only one whose outcome changes
-        // the model that follows.
         ef_secs = mipsolver.timer_.read() - ta;
         ef_solved = true;
         if (sdVerbose())
@@ -828,26 +842,25 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     }
   }
 
-  // The Extended form. row of the KKT model block: what the one LP this
-  // machinery solves cost, what it yielded, and what the solved model gained
-  // by it.  Printed here, where the appended-row count is known.
+  // The Extended form. row of the Single-level Reformulation block: what the
+  // one LP this machinery solves cost, what it yielded, and what the solved
+  // model gained by it.  nnew is the aggregate (at most one) PLUS the regime
+  // corner rows, which are a different object -- corners come from box
+  // arithmetic on the links and are valid whether or not the EF yielded an
+  // aggregate -- so the two are counted separately.
   if (ef_solved) {
-    // nnew is the aggregate (at most one) PLUS the regime corner rows, which
-    // are a different object: corners come from box arithmetic on the links
-    // and are valid whether or not the EF yielded an aggregate.  Reporting
-    // only the total made "no aggregated row, 1 row appended" read as a
-    // contradiction.
     const int corners = (int)nnew - (have_agg_row ? 1 : 0);
     char v[224];
     std::snprintf(v, sizeof(v), "%s%s%d corner row%s appended (%.2fs)",
-                  have_agg_row ? "aggregated row derived, " : "no aggregated row, ",
+                  have_agg_row ? "aggregated row derived, "
+                               : "no aggregated row, ",
                   corners ? "" : "no ", corners, corners == 1 ? "" : "s",
                   ef_secs);
     highsLogUser(log_options, HighsLogType::kInfo, "%s",
                  highs::bilevel::util::log_row("Extended form.", v).c_str());
   }
   if (sdVerbose())
-    highsLogUser(
+  highsLogUser(
       log_options, HighsLogType::kInfo,
       "[sd-root-agg] %d link(s), %d facet(s): appended %d PERMANENT row(s) "
       "(%s EF-LP row, %d corner(s))\n",

@@ -26,16 +26,15 @@ namespace highs::bilevel
   namespace util
   {
 
-    template<typename T_Real, typename T_Dimension, typename T_Count>
-    class SparseVector
+        class SparseVector
     {
     public:
 
       /** @name  Type definitions. */
       //@{
-      using Real      = T_Real;
-      using Dimension = T_Dimension;
-      using Count     = T_Count;
+      using Real      = double;
+      using Dimension = int;
+      using Count     = int;
       using Index     = Dimension;
 
       using IndexVector = std::vector<Index>;
