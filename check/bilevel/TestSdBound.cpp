@@ -39,7 +39,7 @@
 #include <bilevel/data/file_handling.hpp>
 #include <bilevel/data/highs_model_ops.h>
 #include <bilevel/data/instance_data.hpp>
-#include <bilevel/data/instance_loader.hpp>
+#include <bilevel/data/instance_loader.h>
 #include <bilevel/data/model_builder.hpp>
 
 #include "TestUtil.hpp"

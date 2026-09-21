@@ -60,7 +60,7 @@
 #include <bilevel/core/ul_presolve.hpp>
 #include <bilevel/data/highs_model_ops.h>
 #include <bilevel/data/instance_data.hpp>
-#include <bilevel/data/instance_loader.hpp>
+#include <bilevel/data/instance_loader.h>
 #include <bilevel/data/ll_row_view.hpp>
 #include <bilevel/data/model_builder.hpp>
 
