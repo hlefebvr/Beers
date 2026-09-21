@@ -46,7 +46,7 @@
 #include <bilevel/data/instance_data.hpp>
 #include <bilevel/data/instance_loader.h>
 #include <bilevel/data/ll_row_view.hpp>
-#include <bilevel/data/model_builder.hpp>
+#include <bilevel/data/model_builder.h>
 #include <bilevel/data/model_sanity_checker.hpp>
 #include <bilevel/data/solution_handler.hpp>
 #include <bilevel/data/solver_parameters.hpp>

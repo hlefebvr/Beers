@@ -47,7 +47,7 @@
 #include <bilevel/data/instance_data.hpp>
 #include <bilevel/data/instance_loader.h>
 #include <bilevel/data/mip_solver_exit_codes.hpp>
-#include <bilevel/data/model_builder.hpp>
+#include <bilevel/data/model_builder.h>
 
 #include "TestUtil.hpp"
 

@@ -1,84 +1,20 @@
 // -----------------------------------------------------------------------------
 /// @file
-/// @brief  Model Builder Methods for MIQP-QP bilevel problem.
+/// @brief  Out-of-line bodies for ModelBuilder (see model_builder.h): assembly
+///         of the HPR relaxation, the lower-level primal/dual blocks, the dual
+///         constraints and the stationarity rows into a Highs model.
 ///
-/// @author  Martin Schmidt
 /// @author  Thomas Kleinert
-/// @author  Fränk Plein
 // -----------------------------------------------------------------------------
 
-#ifndef UTIL_MODEL_BUILDER_CCT
-#define UTIL_MODEL_BUILDER_CCT 1
-
-// ----------------------------------------------------------------------------
-// includes
-// ----------------------------------------------------------------------------
-
-#include <algorithm>  // std::min;
-#include <functional>
-#include <map>
-#include <string>
-#include <set>
-#include <vector>
-
-#include <bilevel/data/pbc.hpp>
-#include <bilevel/data/highs_model_ops.h>
-#include <bilevel/data/instance_data.hpp>
-#include <bilevel/data/sparse_matrix.hpp>
-#include <bilevel/data/sparse_vector.hpp>
-#include <bilevel/data/variable_vector.hpp>
-
-// ----------------------------------------------------------------------------
-// class definitions
-// ----------------------------------------------------------------------------
+#include <bilevel/data/model_builder.h>
 
 namespace highs::bilevel
 {
   namespace util
   {
-
-    /**
-     * @brief  Static model builder class.
-     */
-    class ModelBuilder
-    {
-
-    public:
-
-      /** @name  Type definitions. */
-      //@{
-      using Self  = ModelBuilder;
-      using Real      = double;
-      using IntValue  = int;
-      using Dimension = int;
-      using Count     = int;
-      using Index     = int;
-
-      using RealVector   = std::vector<double>;
-      using IndexVector  = std::vector<int>;
-      using CountVector  = std::vector<int>;
-      using CharVector   = std::vector<char>;
-      using StringVector = std::vector<std::string>;
-
-      using InstanceData   = highs::bilevel::util::InstanceData;
-      using VariableVector = highs::bilevel::util::VariableVector;
-      using SparseMatrix   = highs::bilevel::util::SparseMatrix;
-      using SparseVector   = highs::bilevel::util::SparseVector;
-      //@}
-
-      /**
-       *  @brief Delete empty constructor.
-       */
-      ModelBuilder() = delete;
-
-      /**
-       *  @brief Build HPR.
-       *  @param  model   The Highs object to which the model is added.
-       *  @param  data    The instance data.
-       */
-      void
-      static
-      hpr(Highs& model, const InstanceData& data)
+void
+ModelBuilder::hpr(Highs& model, const InstanceData& data)
       {
         // add all primal variables x, y; they are already ordered: first upper, then lower
         variables(model, data.primal_vars);
@@ -117,15 +53,8 @@ namespace highs::bilevel
 
       }
 
-
-      /**
-       *  @brief Build primal lower level.
-       *  @param  model   The Highs object to which the model is added.
-       *  @param  data    The instance data.
-       */
-      void
-      static
-      lower_level(Highs& lower_level_model, const InstanceData& data)
+void
+ModelBuilder::lower_level(Highs& lower_level_model, const InstanceData& data)
       {
         // add all primal variables x, y; they are already ordered: first upper, then lower
         variables(lower_level_model, data.primal_vars);
@@ -153,18 +82,10 @@ namespace highs::bilevel
         ::highs::bilevel::util::hgs_update(lower_level_model);
         require(::highs::bilevel::util::hgs_num_constrs(lower_level_model) == data.ll_num_primal_constraints);
 
-      } // lower_level
+      }
 
-
-      /**
-       *  @brief Build dual lower level.
-       *  @param  model               The Highs object to which the model is added.
-       *  @param  data                The instance data.
-       *  @param  first_dual_var_idx  The first dual variable index.
-       */
-      void
-      static
-      dual_lower_level(Highs& model,
+void
+ModelBuilder::dual_lower_level(Highs& model,
                        const InstanceData& data,
                        Index first_dual_var_idx)
       {
@@ -183,16 +104,8 @@ namespace highs::bilevel
 
       }
 
-
-      /**
-       *  @brief Build dual lower level without assuming y = -mu.
-       *  @param  model               The Highs object to which the model is added.
-       *  @param  data                The instance data.
-       *  @param  first_dual_var_idx  The first dual variable index.
-       */
-      void
-      static
-      dual_lower_level_native(Highs& model,
+void
+ModelBuilder::dual_lower_level_native(Highs& model,
                               InstanceData& data,
                               Index first_dual_var_idx)
       {
@@ -213,42 +126,21 @@ namespace highs::bilevel
 
       }
 
-    private:
-      /**
-       *  @brief  Add variables.
-       *
-       *  @param  model    The Highs model to which the constrains should be added
-       *  @param  vars     The variable vector that contains lbs, ubs, types, and names
-       */
-      static
-      void
-      variables(Highs& model,
+void
+ModelBuilder::variables(Highs& model,
                   const VariableVector& vars)
       {
         ::highs::bilevel::util::hgs_add_vars(model, vars.size(), vars.lbs(), vars.ubs(), vars.types(), vars.names());
         ::highs::bilevel::util::hgs_update(model);
-      } // variables(...)
+      }
 
-
-      /**
-       *  @brief  Add constraint of the form Ax + By <>= b.
-       *
-       *  @param  model             The Highs model to which the constrains should be added
-       *  @param  x_mat             Sparse Matrix A belonging to the upper level variables
-       *  @param  y_mat             Sparse Matrix B belonging to the lower level variables
-       *  @param  rhs               Sparse Vector of right-hand side
-       *  @param  global_constr_idx Global counter for internal bookkeeping
-       *  @param  constraint_sense  Char Vector indicating constraint sense
-       *  @param  name_pre          String that specifies the constraint name prefix
-       */
-      static
-      void
-      constraints(Highs& model,
+void
+ModelBuilder::constraints(Highs& model,
 		    const SparseMatrix& x_mat,
 		    const SparseMatrix& y_mat,
 		    const SparseVector& rhs,
 		    const CharVector& constraint_sense,
-		    std::string name_pre="")
+		    std::string name_pre)
       {
 	Count total_size =  x_mat.num_nonzeros() + y_mat.num_nonzeros();
 
@@ -333,18 +225,10 @@ namespace highs::bilevel
 	::highs::bilevel::util::hgs_add_constrs(model, xy_senses.size(), total_size, xy_row_begin, xy_cols,
 			 xy_coeffs, xy_senses, xy_rhs, names);
 
-      } // constraints(...)
+      }
 
-      /**
-       *  @brief  Build linear objective terms for two vectors.
-       *          This sets all unset variables to zero.
-       *  @param  model      The Highs model that is edited.
-       *  @param  x_coeffs   Sparse Vector of indices and coeffs.
-       *  @param  y_coeffs   Sparse Vector of indices and coeffs.
-       */
-      static
-      void
-      linear_objective(Highs& model,
+void
+ModelBuilder::linear_objective(Highs& model,
                          const SparseVector& x_coeffs,
                          const SparseVector& y_coeffs)
       {
@@ -363,18 +247,10 @@ namespace highs::bilevel
             coeffs[var_idx] = coeff;
           }
         ::highs::bilevel::util::hgs_obj_coeffs(model, coeffs);
-      } // linear_objective
+      }
 
-
-      /**
-       *  @brief  (Re-)Set quadratic objective.
-       *  @param  model  The model that is edited.
-       *  @param  x_mat  First sparse matrix that is added: 0.5 x * x_mat * x.
-       *  @param  y_mat  Second sparse matrix that is added: 0.5 y * y_mat * y.
-       */
-      static
-      void
-      quadratic_objective(Highs& model,
+void
+ModelBuilder::quadratic_objective(Highs& model,
                             const SparseMatrix& x_mat,
                             const SparseMatrix& y_mat)
       {
@@ -397,15 +273,8 @@ namespace highs::bilevel
         ::highs::bilevel::util::hgs_add_qobj_coeffs(model, y_mat.rows(), y_mat.cols(), y_values);
       }
 
-
-      /**
-       *  @brief  Build all lower level dual variables for primal lower level constraints
-       *  @param  model  The model to which the variables are added to.
-       *  @param  data   The primal model data
-       */
-      static
-      void
-      ll_dual_variables_for_primal_constraints(Highs& model,
+void
+ModelBuilder::ll_dual_variables_for_primal_constraints(Highs& model,
                                                  const InstanceData& data)
       {
         for (Dimension row_idx = data.ul_num_primal_constraints;
@@ -424,18 +293,10 @@ namespace highs::bilevel
                 ::highs::bilevel::util::hgs_add_var(model, -::highs::bilevel::util::hgs_infinity(), ::highs::bilevel::util::hgs_infinity(), 0.0, ::highs::bilevel::util::hgs_continuous(), var_name);
               }
           }
-      } // ll_dual_variables_for_primal_constraints
+      }
 
-
-      /**
-       *  @brief  Build the lower level dual variables corresponding to primal variable bounds.
-       *
-       *  @param  model   The model to which the variables are added to.
-       *  @param  data    The primal model data.
-       */
-      static
-      void
-      ll_dual_variables_for_primal_var_bounds(Highs& model,
+void
+ModelBuilder::ll_dual_variables_for_primal_var_bounds(Highs& model,
                                                 const InstanceData& data)
       {
         for (Index var_idx : data.ll_var_with_lb_idxs)
@@ -450,19 +311,10 @@ namespace highs::bilevel
             std::string var_name = std::string("lambda_ub_") + primal_var_name;
             ::highs::bilevel::util::hgs_add_var(model, 0.0, ::highs::bilevel::util::hgs_infinity(), 0.0, ::highs::bilevel::util::hgs_continuous(), var_name);
           }
-      } // ll_dual_variables_for_primal_var_bounds
+      }
 
-
-      /**
-       *  @brief Add dual variables mu needed in case the lower level is quadratic.
-       *         Usually, the interpretation mu = -y holds.
-       *         Mu variables occur in the dual constraint Gl*mu + D^T lambda = dl.
-       *  @param model  The Highs c model to add the vars to.
-       *  @param data   The primal instance data.
-       */
-      static
-      void
-      ll_dual_variables_for_quadratic_terms(Highs& model,
+void
+ModelBuilder::ll_dual_variables_for_quadratic_terms(Highs& model,
                                               InstanceData& data)
       {
         for (Index ll_primal_var_idx : data.Gl.unique_indices())
@@ -474,17 +326,8 @@ namespace highs::bilevel
           }
       }
 
-
-      /**
-       *  @brief  Build dual constraints Gl*mu + D^T lambda = dl
-       *          This assumes that we first added mu, then lambda, then lambda_bounds
-       *  @param  model               The Highs C model.
-       *  @param  data                The primal instance data.
-       *  @param  first_dual_var_idx  The first dual variable index.
-       */
-      static
-      void
-      ll_dual_constraints(Highs& model,
+void
+ModelBuilder::ll_dual_constraints(Highs& model,
                             InstanceData& data,
                             Index first_dual_var_idx)
       {
@@ -563,18 +406,10 @@ namespace highs::bilevel
 	    ::highs::bilevel::util::hgs_add_constr(model, numnz, vars, coeffs, ::highs::bilevel::util::hgs_equal(), rhs, name);
 	  }
 
-      } // ll_dual_constraints
+      }
 
-
-      /**
-       *  @brief  Build the lower level stationarity constraints Gl * y - D^T lambda = -dl.
-       *  @param  model               The Highs C model.
-       *  @param  data                The primal instance data.
-       *  @param  first_dual_var_idx  The first dual variable index.
-       */
-      static
-      void
-      ll_stationarity_constraints(Highs& model,
+void
+ModelBuilder::ll_stationarity_constraints(Highs& model,
                                     const InstanceData& data,
                                     Index first_dual_var_idx)
       {
@@ -642,14 +477,7 @@ namespace highs::bilevel
 	    ::highs::bilevel::util::hgs_add_constr(model, numnz, vars, coeffs, ::highs::bilevel::util::hgs_equal(), rhs, name);
 	  }
 
-      } // stationarity_constraints
-
-    }; // class ModelBuilder
+      }
 
   } // namespace util
 } // namespace highs::bilevel
-#endif // UTIL_MODEL_BUILDER_CCT
-
-// Local Variables:
-// mode:C++
-// End:

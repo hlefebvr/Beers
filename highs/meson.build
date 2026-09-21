@@ -296,6 +296,7 @@ _srcs = [
     'bilevel/core/slater_dual_bounds.cpp',
     'bilevel/data/highs_model_ops.cpp',
     'bilevel/data/instance_loader.cpp',
+    'bilevel/data/model_builder.cpp',
     'bilevel/padm/padm_heuristic.cpp',
     'bilevel/padm/padm_reformulation.cpp',
     'model/HighsHessian.cpp',
