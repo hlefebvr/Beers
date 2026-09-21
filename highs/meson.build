@@ -291,6 +291,7 @@ _srcs = [
     'mip/HighsTransformedLp.cpp',
     'bilevel/core/bilevel_fj.cpp',
     'bilevel/core/bilevel_rounding.cpp',
+    'bilevel/core/gated_network_structure.cpp',
     'bilevel/core/heur_manager.cpp',
     'bilevel/core/kkt_heuristics.cpp',
     'bilevel/core/kkt_reformulation.cpp',
