@@ -300,6 +300,7 @@ _srcs = [
     'bilevel/core/solver.cpp',
     'bilevel/core/strategy_cuts.cpp',
     'bilevel/core/ul_presolve.cpp',
+    'bilevel/data/aux_file_parser.cpp',
     'bilevel/data/highs_model_ops.cpp',
     'bilevel/data/instance_loader.cpp',
     'bilevel/data/model_builder.cpp',

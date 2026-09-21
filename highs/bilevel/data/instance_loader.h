@@ -24,7 +24,7 @@
 #include <cstdlib>
 #include <algorithm> // for std::find
 
-#include <bilevel/data/aux_file_parser.hpp>
+#include <bilevel/data/aux_file_parser.h>
 #include <bilevel/data/default_exception.hpp>
 #include <bilevel/data/env_flag.hpp>
 #include <bilevel/data/highs_model_ops.h>

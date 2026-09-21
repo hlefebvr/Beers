@@ -412,6 +412,7 @@ set(highs_sources
     bilevel/core/solver.cpp
     bilevel/core/strategy_cuts.cpp
     bilevel/core/ul_presolve.cpp
+    bilevel/data/aux_file_parser.cpp
     bilevel/data/highs_model_ops.cpp
     bilevel/data/instance_loader.cpp
     bilevel/data/model_builder.cpp
@@ -566,6 +567,7 @@ set(highs_headers
     bilevel/core/solver.h
     bilevel/core/strategy_cuts.h
     bilevel/core/ul_presolve.h
+    bilevel/data/aux_file_parser.h
     bilevel/data/highs_model_ops.h
     bilevel/data/instance_loader.h
     bilevel/data/model_builder.h
