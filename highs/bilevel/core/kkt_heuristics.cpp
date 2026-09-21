@@ -644,7 +644,7 @@ namespace highs::bilevel
             // its cap and returns nothing is precisely the spend worth
             // charging.
             if (round_budgeted)
-              r_.heur_.heur_spent_ += pol.secs;
+              r_.heur_.charge_heur_spent(pol.secs);
             if (pol.found)
               {
                 cands.push_back(std::move(pol));
@@ -2203,7 +2203,7 @@ namespace highs::bilevel
         // at that boundary.  HBS_DETERMINISTIC still governs every per-engine
         // budget; this is the one place the wall decides, and it decides a
         // stop, never an allowance.
-        r_.heur_.heur_spent_ += padm_secs;
+        r_.heur_.charge_heur_spent(padm_secs);
         RealVector xy = padm.primal_solution();
         RealVector duals = padm.incumbent_solution_2nd();
         bool have_incumbent = padm.best_upper_bound() < Real(1e40)
@@ -2228,6 +2228,11 @@ namespace highs::bilevel
       bool
       KktHeuristics::greedy_compute_root(const HighsCallbackOutput* data_out)
       {
+        // Runs on the async lane.  greedy_secs_ is lane-local until the
+        // join (the caller reads it only through greedy_candidate, after
+        // .get()); reset it here so an early bail-out cannot leave a STALE
+        // time from a previous run for the join-side charge to re-bill.
+        r_.heur_.greedy_secs_ = Real(0);
         if (!r_.heur_.greedy_)
           return false;
         if (Index(data_out->mip_solution.size()) < r_.data_.num_primal_vars)
@@ -2255,10 +2260,11 @@ namespace highs::bilevel
         // LP cut off mid-solve yields NOTHING, which is the entire mechanism
         // behind the no-primal instances (`follower status 8`, then
         // `greedy-root --`).  Truncating it does not save work, it destroys
-        // the work already done.  Its cost still ACCRUES to heur_spent_, so
-        // the chain's soft budget still sees it -- the between-engine check
-        // is where that is paid for.  HBS_HEUR_COMPLETION_UNCAPPED=0 restores
-        // the pool draw.
+        // the work already done.  Its cost still ACCRUES to heur_spent_ --
+        // on the MAIN thread at the join (greedy_candidate), not here: this
+        // function runs on the async lane, and heur_spent_ is main-writer
+        // only (see the field's note in heur_manager.h).
+        // HBS_HEUR_COMPLETION_UNCAPPED=0 restores the pool draw.
         const bool uncapped_completion =
           ::highs::bilevel::util::hbs_env_on("HBS_HEUR_COMPLETION_UNCAPPED",
                                              true);
@@ -2305,7 +2311,6 @@ namespace highs::bilevel
           }
         r_.heur_.greedy_secs_ = std::chrono::duration<Real>(
           std::chrono::steady_clock::now() - t0).count();
-        r_.heur_.heur_spent_ += r_.heur_.greedy_secs_;
         return found;
       }
 
@@ -2317,6 +2322,12 @@ namespace highs::bilevel
         c.tag = tag;
         c.producer = HeurCandidate::Producer::kGreedy;
         c.secs = r_.heur_.greedy_secs_;
+        // The lane's pool charge lands HERE: every lane join is followed by
+        // exactly one greedy_candidate call on the main thread, so this is
+        // once per run, after the future's synchronization, and it cannot
+        // race the seed-pass rewind (greedy_compute_root resets greedy_secs_
+        // on entry, so a bailed-out lane charges 0).
+        r_.heur_.charge_heur_spent(r_.heur_.greedy_secs_);
         if (!r_.heur_.greedy_)
           return c;
         const Real obj = found ? r_.heur_.greedy_->best_obj() : Real(0);

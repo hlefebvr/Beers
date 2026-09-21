@@ -212,8 +212,11 @@ Two further review corrections, neither changing the decision:
 - `HPresolve.cpp` emits the SAME "model may be relaxed" verdict for column and
   row pairs deleted without resolution at two other sites, both still
   `kWarning`. So "this is the one release reason that actually relaxes the
-  model" is wrong; it is one of three. The other two are candidates for the
-  same treatment and are NOT addressed here.
+  model" is wrong; it is one of three. ~~The other two are candidates for the
+  same treatment and are NOT addressed here.~~ **DONE 2026-09-21:** both
+  `shrinkProblem` release sites (column-pair and row-pair) raised to `kError`,
+  with the comment citing the greppable-prefix reason rather than the
+  retracted "filtered in batch runs" one.
 
 ### 1.6 REFUTED 2026-09-09 · was MEDIUM · integral shift on complementarity members
 > Conclusion CONFIRMED on review, **stated reason RETRACTED.** The entry
@@ -718,7 +721,7 @@ range. Not reproducible today (sizes matched `numCol`/`numRow` at all 63
 instrumented calls). Left alone deliberately: clearing them changes propagation
 state on a path with no measured traffic. The in-code comment says so.
 
-### 2.4 REVERTED 2026-09-09 · MEDIUM · all-columns-fixed prune rests on one guard
+### 2.4 FIXED 2026-09-21 (first repair REVERTED 2026-09-09) · MEDIUM · all-columns-fixed prune rests on one guard
 `highs/mip/HighsSearch.cpp`, `branch()`, the `branchingdecision.column == -1` block
 
 **The premise stands; the attempted repair did not and was backed out.**
@@ -775,6 +778,22 @@ precondition holds. Note the queue route risks livelock: a requeued node returns
 with the same LP, the same violated pair and the same absent candidate. A
 comment at the call site records this. Neither route is worth building on a path
 with zero observed traffic.
+
+**FIXED 2026-09-21, upstream of the prune.** The repair lives in the
+complementarity CANDIDATE loop, not at the prune: when the no-op guard finds
+the standard primal-tight child already implied (`col_upper <= bound_val` /
+`col_lower >= bound_val` for the pair's side), it now FLIPS the pin to the
+opposite side whenever that side still tightens, instead of `continue`. The
+flipped pin plus the existing bound on the original side genuinely enforces
+`residual = 0`, so a violated pair always yields a branchable candidate and
+the prune can no longer swallow one. This supplies the disjunction the
+reverted guard could not: both children strictly tighten, no state-machine
+changes (the sibling flip installs `{compl_sibling_col, kUpper, 0}`
+unconditionally, independent of the first child's boundtype, so the flipped
+pin composes with the existing pair-branch machinery). If NEITHER side
+tightens the pair really is decided and the skip is correct. Verified: build
++ 53/53 ctest, spot checks byte-identical to the cleanupstack2-300 baseline
+(biella1/ex9/interKP-100-100-2-1/mushroom-best objectives and node counts).
 
 ### 2.5 FIXED 2026-09-09 · MEDIUM · node re-evaluation drops row pins
 `highs/mip/HighsSearch.cpp`, the all-integers-fixed `lpCopy` fallback
@@ -2314,12 +2333,23 @@ Four of the six original targets were done on branch `refactor`
 ## 9. PARKED (deliberate, with reason)
 
 - **Concurrency.** `complTiming` / `hpresolve_compl_time_global` non-atomic
-  globals raced by parallel workers; the `heur_spent_` data race between the
-  main thread and the async greedy lane; `DrvTimer` accumulating into plain
+  globals raced by parallel workers; `DrvTimer` accumulating into plain
   doubles from worker threads; the `nodeProfile()` process-wide singleton;
   `shared_incumbent` publish-order tie-breaks. **Reason:** `-j 1` is the
   default, so none of these is reachable in normal use. Revisit if parallel
   search is turned on.
+  **FIXED 2026-09-21 (carved out):** the `heur_spent_` race between the main
+  thread and the async greedy lane. Unlike the others it was reachable
+  whenever the parallel greedy/PADM overlap ran: the lane charged
+  `heur_spent_ += greedy_secs_` at lane end while the main thread charged
+  the polish/PADM and REWOUND the counter for the seed pass — so whether the
+  parallel pass's greedy spend survived the rewind depended on thread
+  timing. Now `heur_spent_` is `std::atomic<Real>` (single-writer: only the
+  main thread assigns/charges via `charge_heur_spent`; the lane only loads
+  it through `heur_pool_left`), the lane's cost is charged at the JOIN in
+  `greedy_candidate` (every join is followed by exactly one call), and
+  `greedy_compute_root` resets `greedy_secs_` on entry so a bailed-out lane
+  charges 0 instead of re-billing a stale time.
 - **Greedy determinism.** `bilevel_greedy.hpp` has zero `det_effort()` uses and
   seven `steady_clock` budgets, so `HBS_DETERMINISTIC` does not actually make it
   deterministic. **Reason:** could not be demonstrated to bite — greedy does not

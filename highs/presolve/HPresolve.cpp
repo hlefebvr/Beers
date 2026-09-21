@@ -1580,7 +1580,12 @@ HPresolve::Result HPresolve::shrinkProblem(
         // row-pair release in dropResolvedComplementarityPairs; dropping it
         // in silence is how a substitution or duplicate-column merge that
         // bypassed removeFixedCol turns into a wrong "proven optimal".
-        highsLogUser(options->log_options, HighsLogType::kWarning,
+        // kError, not kWarning, matching the removed-unresolved verdict in
+        // dropResolvedComplementarityPairs: this release genuinely relaxes
+        // the model.  (highsLogUser gates the two levels identically, so
+        // this buys the greppable prefix and the "defect, not note" reading
+        // -- see review_backlog_2026_09.md 1.5 -- not different filtering.)
+        highsLogUser(options->log_options, HighsLogType::kError,
                      "complementarity column pair (primal col %d, dual col "
                      "%d) released because a member was deleted without a "
                      "recorded resolution; model may be relaxed\n",
@@ -1601,8 +1606,8 @@ HPresolve::Result HPresolve::shrinkProblem(
       if (nr != -1 && nl != -1) {
         remapped.push_back({nr, nl, pair.at_upper, pair.bound_val});
       } else {
-        // Same argument as the column-pair loop above.
-        highsLogUser(options->log_options, HighsLogType::kWarning,
+        // Same argument as the column-pair loop above, kError included.
+        highsLogUser(options->log_options, HighsLogType::kError,
                      "complementarity row pair (row %d, dual col %d) released "
                      "because a member was deleted without a recorded "
                      "resolution; model may be relaxed\n",
