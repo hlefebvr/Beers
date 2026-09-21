@@ -1,100 +1,22 @@
 // -----------------------------------------------------------------------------
 /// @file
-/// @brief  PADM penalty-split reformulation: builds the two alternating models
-///         from the shared bilevel instance for the PADM heuristic solver.
+/// @brief  Out-of-line bodies for PadmReformulation (see padm_reformulation.h):
+///         the two-block penalty-ADM reformulation used by the PADM heuristic
+///         (build/update of the 1st and 2nd block models, strong-duality error
+///         evaluation, objective cut, penalty weights).  Trivial accessors stay
+///         inline in the header.
 ///
-/// @author  Martin Schmidt
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#ifndef PADM_HEURISTIC_PADM_REFORMULATION_CCT
-#define PADM_HEURISTIC_PADM_REFORMULATION_CCT 1
-
-
-// ----------------------------------------------------------------------------
-// includes
-// ----------------------------------------------------------------------------
-
-#include <map>
-#include <string>
-#include <set>
-#include <vector>
-#include <iostream>
-#include <functional> // for bind, which replaces bind1st
-#include <algorithm>
-#include <utility>
-
-#include <bilevel/data/env_flag.hpp>
-#include <bilevel/data/mip_solver_exit_codes.hpp>
-#include <bilevel/data/pbc.hpp>
-#include <bilevel/data/model_builder.hpp>
-#include <bilevel/data/model_sanity_checker.hpp>
-#include <bilevel/data/highs_model_ops.hpp>
-#include <bilevel/data/hgs_options.hpp>
-#include <bilevel/data/solver_parameters.hpp>
-
-#include <bilevel/data/instance_data.hpp>
-#include <bilevel/data/sparse_matrix.hpp>
-#include <bilevel/data/sparse_vector.hpp>
-#include <bilevel/data/variable_vector.hpp>
-
-// ----------------------------------------------------------------------------
-// class definitions
-// ----------------------------------------------------------------------------
+#include <bilevel/padm/padm_reformulation.h>
 
 namespace highs::bilevel
 {
   namespace padm_heuristic
   {
-    /**
-     *  @brief  Relaxation mode for integer/binary variables.
-     *          - NONE: no relaxation (default).
-     *          - MIP_LP: relax lower-level integer/binary to continuous (mip-lp).
-     *          - LP_LP: relax both levels' integer/binary to continuous (lp-lp).
-     */
-    enum class RelaxationMode { NONE, MIP_LP, LP_LP };
-
-    class PadmReformulation
-    {
-
-    public:
-
-      /** @name  Type definitions. */
-      //@{
-      using Real      = double;
-      using IntValue  = int;
-      using Dimension = int;
-      using Count     = int;
-      using Index     = int;
-
-      /// Smallest time limit worth handing a sub-solve.  At or below this the
-      /// solve is skipped and reported as TIME_LIMIT: HiGHS aborts a ~0-second
-      /// solve at iteration 0 with model status kNotset, which becomes
-      /// HighsStatus::kError and throws out of hgs_check.  See solve_1st.
-      static constexpr Real kMinSolveSecs = 1e-4;
-
-      using SolverOptions = highs::bilevel::util::HGSOptions;
-
-      using RealVector   = std::vector<Real>;
-      using IndexVector  = std::vector<Index>;
-
-      using SparseMatrix   = highs::bilevel::util::SparseMatrix;
-
-      using InstanceData        = highs::bilevel::util::InstanceData;
-      using ModelBuilder        = highs::bilevel::util::ModelBuilder;
-      using ModelSanityChecker = highs::bilevel::util::ModelSanityChecker;
-      //@}
-
-      /**
-       *  @brief  Constructor.  Takes the shared, already-parsed instance data
-       *          (parsed once by the host KktReformulation) rather than a file
-       *          pair, so the bilevel problem is never parsed twice.
-       *
-       *  @param  instance_data: the shared parsed bilevel instance
-       *  @param  relaxation_mode: relax integer/binary to continuous (NONE, MIP_LP, LP_LP)
-       */
-      PadmReformulation(const InstanceData& instance_data,
-		      RelaxationMode relaxation_mode = RelaxationMode::NONE)
+PadmReformulation::PadmReformulation(const InstanceData& instance_data,
+		      RelaxationMode relaxation_mode)
 	:	  data_(),
 	  map_Gl_index_to_Gl_unique_pos_(),
 	  relaxation_mode_(relaxation_mode),
@@ -110,11 +32,8 @@ namespace highs::bilevel
 	data_ = instance_data;
       }
 
-      /**
-       *  @brief  Build the two PADM models.
-       */
-      void
-      build_models()
+void
+PadmReformulation::build_models()
       {
 	// idempotent: a persistent instance (in-tree node heuristic) is
 	// solved repeatedly through PadmHeuristic::solve, which calls
@@ -182,25 +101,8 @@ namespace highs::bilevel
 	  }
       }
 
-      /**
-       *  @brief  Deterministic sub-solve clamp: interrupt the given (LP)
-       *          model once THIS solve has spent more than @p tick_clamp
-       *          synthetic ticks.
-       *
-       *  The progress probe used to clamp early sub-solves by WALL seconds
-       *  (probe ticks converted at the reference rate), which made the
-       *  truncate-or-finish verdict on a cold sub-solve a race against
-       *  machine speed: on a machine slower than the reference rate the
-       *  clamp under-allocates and the whole PADM run lives or dies on
-       *  scheduler noise (measured: xuLarge1000-1 flips 119 <-> 557 B&B
-       *  nodes under load / MALLOC_PERTURB_ / binary relink).  Ticks are
-       *  accumulated per simplex iteration and the interrupt is evaluated
-       *  in HEkk::bailout() once per iteration, so this stop is exactly
-       *  reproducible.  The resulting kInterrupt maps to TIME_LIMIT in
-       *  hgs_status.
-       */
-      void
-      arm_tick_clamp(Highs& m, double tick_clamp)
+void
+PadmReformulation::arm_tick_clamp(Highs& m, double tick_clamp)
       {
 	const double stop_tick = m.cumulativeSyntheticTick() + tick_clamp;
 	Highs* mp = &m;
@@ -216,23 +118,16 @@ namespace highs::bilevel
 	m.startCallback(kCallbackSimplexInterrupt);
       }
 
-      void
-      disarm_tick_clamp(Highs& m)
+void
+PadmReformulation::disarm_tick_clamp(Highs& m)
       {
 	// stop only; the (inert) callback stays installed so repeated
 	// arm/disarm cycles are cheap and never leave a dangling activation
 	m.stopCallback(kCallbackSimplexInterrupt);
       }
 
-      /**
-       *  @brief  Solve the 1st model.
-       *
-       *  @param  time_limit  wall-clock cap handed to the sub-solver
-       *  @param  tick_clamp  if > 0, deterministic synthetic-tick cap for
-       *                      THIS solve (LP only; see arm_tick_clamp)
-       */
-      MIPSolverExitCode
-      solve_1st(Real time_limit, double tick_clamp = 0.0)
+MIPSolverExitCode
+PadmReformulation::solve_1st(Real time_limit, double tick_clamp)
       {
 	// Budget already spent: report the deadline instead of asking HiGHS to
 	// solve in ~0 seconds (a limit <= kMinSolveSecs aborts the simplex at
@@ -291,15 +186,8 @@ namespace highs::bilevel
 	  model_1st_, MIPSolverExitCode::NUMERIC);
       }
 
-      /**
-       *  @brief  Solve the 2nd model.
-       *
-       *  @param  time_limit  wall-clock cap handed to the sub-solver
-       *  @param  tick_clamp  if > 0, deterministic synthetic-tick cap for
-       *                      THIS solve (see arm_tick_clamp)
-       */
-      MIPSolverExitCode
-      solve_2nd(Real time_limit, double tick_clamp = 0.0)
+MIPSolverExitCode
+PadmReformulation::solve_2nd(Real time_limit, double tick_clamp)
       {
 	// see solve_1st: an exhausted budget is a deadline, not an error
 	if (time_limit <= kMinSolveSecs) return MIPSolverExitCode::TIME_LIMIT;
@@ -337,81 +225,22 @@ namespace highs::bilevel
 	  model_2nd_, MIPSolverExitCode::NUMERIC);
       }
 
-      /**
-       *  @brief  Solve each model's FIRST solve by barrier, later ones by
-       *          the method set elsewhere (primal simplex for the ADM loop).
-       *          Must be called before the first solve_1st()/solve_2nd().
-       */
-      void
-      use_ipm_init()
+void
+PadmReformulation::use_ipm_init()
       {
 	ipm_pending_1st_ = true;
 	ipm_pending_2nd_ = true;
       }
 
-      /**
-       *  @brief  Seed the 2nd-block (dual) solution for a warm start.
-       *
-       *  solution_2nd() returns these values until the first real
-       *  solve_2nd() overwrites them, so the ADM loop can start with
-       *  update_1st() from an externally provided dual point (e.g. the
-       *  root LP relaxation of a KKT reformulation). Must be called after
-       *  build_models().
-       */
-      void
-      seed_2nd_solution(const RealVector& duals)
+void
+PadmReformulation::seed_2nd_solution(const RealVector& duals)
       {
 	require(Dimension(duals.size()) == ::highs::bilevel::util::hgs_num_vars(model_2nd_));
 	seeded_2nd_ = duals;
       }
 
-      /**
-       *  @brief  Adopt the host KKT model's DUAL COLUMN BOUNDS.
-       *
-       *  `lb`/`ub` are the host's bounds for its dual block, in this model's
-       *  own column order: build_2nd() calls dual_lower_level_native at
-       *  offset 0 and the KKT model's dual block is built by the SAME
-       *  builder from the SAME InstanceData, so entry k describes this
-       *  model's column k over [0, lb.size()).  Extra 2nd-model columns
-       *  beyond that (the Gl mus) are left alone.
-       *
-       *  WHY.  The host commits a whole family of dual-column facts that
-       *  this model, built free-ranged, knows nothing about:
-       *    * LL presolve's dual-side ZERO PINS -- dead rows, released
-       *      bounds, duality-fixed opposite sides, elastic lambda 0-pins,
-       *      C1.d dominated ubs (LLPresolve::apply_dual_side/apply_dominated);
-       *    * FINITE upper bounds -- the C3 stationarity FBBT commit
-       *      (lambda_fbbt_commit), the closed-form singleton bounds
-       *      (derive_and_apply_lambda_bounds), the SD-exact/capacity-bound
-       *      M_v column bounds, the optional Slater bounds.
-       *  Each of them says the host keeps ONE dual representative and drops
-       *  the others.  Left free, the alternation converges to whichever
-       *  representative its own LP lands on, and a candidate carrying a
-       *  discarded one is thrown out wholesale at the user-solution gate on
-       *  a dual bound violation -- or has to be rebuilt by an auxiliary
-       *  repair LP, which is not always even available.  Adopting the host's
-       *  bounds makes the unreachable multipliers structurally unreachable
-       *  HERE, so PADM reproduces the host's representative directly.
-       *
-       *  TIGHTEN-ONLY, deliberately.  Both blocks start from identical
-       *  builder bounds and the host only ever tightens, so intersecting is
-       *  the same thing as copying -- but stated as an intersection it can
-       *  never LOOSEN a bound, in particular it can never clamp a free
-       *  ('='-row) lambda whose lb the host leaves at -inf.
-       *
-       *  SOUNDNESS SCOPE -- read before reusing this anywhere else.  Not all
-       *  of the adopted bounds are globally valid: the capacity/SD-exact M_v
-       *  is derived from an incumbent, so it RETAINS AN OPTIMUM rather than
-       *  every KKT point.  That is fine here and only here, because PADM's
-       *  output is never trusted: it is a CANDIDATE that addIncumbent
-       *  re-certifies against the real model.  Do not reuse this copy for
-       *  anything that needs the duals to be valid at every KKT point.
-       *
-       *  Must be called after build_models(); returns the number of columns
-       *  actually tightened.
-       */
-      Count
-      restrict_dual_columns(const RealVector& lb, const RealVector& ub)
+PadmReformulation::Count
+PadmReformulation::restrict_dual_columns(const RealVector& lb, const RealVector& ub)
       {
 	require(models_built_);
 	require(lb.size() == ub.size());
@@ -436,31 +265,15 @@ namespace highs::bilevel
 	return n_tightened;
       }
 
-      /**
-       *  @brief  Seed the 1st-block (primal) solution for a warm start.
-       *
-       *  Mirror of seed_2nd_solution(): solution_1st() returns these values
-       *  until the first real solve_1st(), so update_2nd() can start the
-       *  alternation from an externally provided primal point.
-       */
-      void
-      seed_1st_solution(const RealVector& primals)
+void
+PadmReformulation::seed_1st_solution(const RealVector& primals)
       {
 	require(Dimension(primals.size()) == ::highs::bilevel::util::hgs_num_vars(model_1st_));
 	seeded_1st_ = primals;
       }
 
-      /**
-       *  @brief  Configure both PADM models' solver (threads, output).
-       *
-       *  When PADM runs embedded in another HiGHS-based solver, its LP
-       *  solves must use the same thread count as the host: HiGHS has one
-       *  global thread scheduler and a mismatching solve breaks later ones.
-       *  Options are set on the solver instances, so this may be called
-       *  before build_models().
-       */
-      void
-      configure_models(IntValue threads, bool output)
+void
+PadmReformulation::configure_models(IntValue threads, bool output)
       {
 	::highs::bilevel::util::hgs_param(model_1st_, util::SolverIntParam::NUM_THREADS, threads, false);
 	::highs::bilevel::util::hgs_param(model_1st_, util::SolverIntParam::OUTPUT_FLAG,
@@ -470,30 +283,8 @@ namespace highs::bilevel
 			  IntValue(output ? 1 : 0), false);
       }
 
-      /**
-       *  @brief  Per-pair penalty weights (option B+).
-       *
-       *  Per-pair weights expand the strong-duality gap into its
-       *  complementarity products,
-       *
-       *    gap = sum_i w_i lambda_i (b - Cx - Dy)_i
-       *        + sum_j w_lb,j lambda_lb,j (y_j - lb_j)
-       *        + sum_j w_ub,j lambda_ub,j (ub_j - y_j),
-       *
-       *  which stays linear per block, so both models remain LPs.  The
-       *  weight vector is indexed like the 2nd model's variables:
-       *  lower-level rows, then lb duals, then ub duals.
-       *
-       *  Bilevel feasibility keeps being decided by the TRUE (unweighted)
-       *  gap, so weights only steer the alternation, never soundness; all
-       *  weights 1 is mathematically equivalent to the uniform path.
-       *  Linear lower level only (no Gl terms); returns false and stays
-       *  uniform otherwise.  Must be called after build_models(), with the
-       *  models unrestricted (the cached bounds must be the real ones).
-       *  (derivation vs the uniform identity: docs/heuristics.md)
-       */
-      bool
-      set_penalty_weights(const RealVector& weights)
+bool
+PadmReformulation::set_penalty_weights(const RealVector& weights)
       {
 	if (data_.Gl.num_nonzeros() > 0) return false;
 	require(models_built_);
@@ -530,13 +321,8 @@ namespace highs::bilevel
 	return true;
       }
 
-      void clear_penalty_weights() { pw_active_ = false; }
-
-      /**
-       *  @brief  Update the objective of the 1st padm model.
-       */
-      void
-      update_1st(Real penalty_param)
+void
+PadmReformulation::update_1st(Real penalty_param)
       {
 	// 1. update the linear coeffs, starting from the invariant part
 	// cu^T x + du^T y (cached on first call)
@@ -671,11 +457,8 @@ namespace highs::bilevel
 	::highs::bilevel::util::hgs_update(model_1st_);
       }
 
-      /**
-       *  @brief  Fix variables in the objective in 2nd model.
-       */
-      void
-      update_2nd()
+void
+PadmReformulation::update_2nd()
       {
 	// 1. update the linear coeffs, starting from the invariant part
 	// b^T lambda - y.lb^T lambda_lower + y.ub^T lambda_upper (cached on
@@ -803,42 +586,21 @@ namespace highs::bilevel
 	::highs::bilevel::util::hgs_update(model_2nd_);
       }
 
-
-      /**
-       *  @brief  Use the primal simplex for the alternating re-solves.
-       *
-       *  Between consecutive PADM solves only objective coefficients change,
-       *  so the previous basis stays primal feasible. The (default) dual
-       *  simplex would have to run a dual phase 1 to restore dual feasibility
-       *  first; the primal simplex re-optimizes directly.
-       */
-      void
-      use_primal_simplex()
+void
+PadmReformulation::use_primal_simplex()
       {
 	::highs::bilevel::util::hgs_param(model_1st_, util::SolverIntParam::LP_METHOD, IntValue(1), false);
 	::highs::bilevel::util::hgs_param(model_2nd_, util::SolverIntParam::LP_METHOD, IntValue(1), false);
       }
 
-      /**
-       *  @brief  True iff the upper-level objective is linear (no Hu/Gu terms).
-       */
-      bool
-      ul_objective_is_linear() const
+bool
+PadmReformulation::ul_objective_is_linear() const
       {
 	return (data_.Hu.num_nonzeros() == 0) && (data_.Gu.num_nonzeros() == 0);
       }
 
-      /**
-       *  @brief  Add (or tighten) the upper-level objective cut
-       *          cu^T x + du^T y <= rhs in the 1st PADM problem.
-       *
-       *  The cut only involves primal variables (x, y) and thus leaves the
-       *  2nd PADM problem (the lower-level dual) untouched. On the first call
-       *  the cut row is appended to the 1st model; subsequent calls only
-       *  tighten its right-hand side.
-       */
-      void
-      add_or_update_objective_cut(Real rhs)
+void
+PadmReformulation::add_or_update_objective_cut(Real rhs)
       {
 	if (!has_objective_cut_)
 	  {
@@ -875,11 +637,8 @@ namespace highs::bilevel
 	::highs::bilevel::util::hgs_update(model_1st_);
       }
 
-      /**
-       *  @brief  Evaluate the current strong duality error.
-       */
-      Real
-      eval_strong_duality_error()
+PadmReformulation::Real
+PadmReformulation::eval_strong_duality_error()
       {
 	if (pw_active_)
 	  {
@@ -934,8 +693,8 @@ namespace highs::bilevel
 	return strong_duality_error_;
       }
 
-      void
-      eval_lower_level_objective_value()
+void
+PadmReformulation::eval_lower_level_objective_value()
       {
 	ll_objective_value_ = 0;
 	/// fetch the 1st solution once instead of one X() call per nonzero
@@ -954,8 +713,8 @@ namespace highs::bilevel
 	  }
       }
 
-      void
-      eval_upper_level_objective_value()
+void
+PadmReformulation::eval_upper_level_objective_value()
       {
 	// Null upper level value
 	ul_objective_value_ = 0;
@@ -987,8 +746,8 @@ namespace highs::bilevel
 	  }
       }
 
-      void
-      eval_upper_level_p_objective_value(Real penalty_param)
+void
+PadmReformulation::eval_upper_level_p_objective_value(Real penalty_param)
       {
 	// the penalized objective the alternation actually minimizes: with
 	// per-pair weights active that is the weighted gap, not the true one
@@ -996,28 +755,8 @@ namespace highs::bilevel
 	  + penalty_param * (pw_active_ ? weighted_gap_ : strong_duality_error_);
       }
 
-
-      /** @name  Accessor for scalar data. */
-      //@{
-      const InstanceData& instance_data() const { return data_; }
-      Real ul_objective_value()            const { return ul_objective_value_; }
-      Real ul_p_objective_value()          const { return ul_p_objective_value_; }
-      Real ll_objective_value()            const { return ll_objective_value_; }
-      std::string solver_name()            const { return ::highs::bilevel::util::hgs_version(model_1st_); }
-      //@}
-
-
-      /**
-       *  @brief  Getter for solution variables.
-       *
-       */
-      // Returned by const reference: the ADM loop fetches these every
-      // iteration, and the old by-value form materialized a fresh
-      // num_vars-sized vector (one hgs_x call per entry) per fetch.  The
-      // model's own col_value vector has identical content after a solve;
-      // callers that must survive the next solve keep their own copy.
-      const RealVector&
-      solution_1st()
+const PadmReformulation::RealVector&
+PadmReformulation::solution_1st()
       {
 	if (!seeded_1st_.empty())
 	  {
@@ -1031,8 +770,8 @@ namespace highs::bilevel
 	return model_1st_.getSolution().col_value;
       }
 
-      const RealVector&
-      solution_2nd()
+const PadmReformulation::RealVector&
+PadmReformulation::solution_2nd()
       {
 	if (!seeded_2nd_.empty())
 	  {
@@ -1043,30 +782,8 @@ namespace highs::bilevel
 	return model_2nd_.getSolution().col_value;
       }
 
-      /**
-       *  @brief  Impose integrality on an explicit set of 1st-block columns
-       *          (primal-space indices, shared with the KKT model's primal
-       *          block -- both HPRs come from ModelBuilder::hpr(data_)).
-       *
-       *          The caller passes the STRUCTURALLY CERTIFIED set -- e.g.
-       *          only the linking leader columns the KKT model re-binarized
-       *          (enable_sd_exact_mode), which can be strictly smaller than
-       *          the source file's integer columns.  This deliberately
-       *          overrides relaxation_mode_ for exactly these columns and no
-       *          others: blanket source integrality would over-constrain the
-       *          alternation on instances where nothing certifies.  Call
-       *          after build_models(); 1st-block solves become MIPs.
-       *
-       *          Warm-starting changes shape: a MIP solve cannot reuse a
-       *          basis or a tree, so solve_1st seeds the PREVIOUS 1st-block
-       *          point as a MIP start.  CONTRACT: that seed stays feasible
-       *          only because the edits between solves never shrink the
-       *          feasible set under it (objective rewrites; a cut rhs the
-       *          point already satisfied) -- an edit that does shrink it
-       *          would invalidate the MIP start.
-       */
-      void
-      impose_integrality(const std::vector<Index>& cols)
+void
+PadmReformulation::impose_integrality(const std::vector<Index>& cols)
       {
 	// batched: the per-column setter is O(num_col) inside HiGHS, and this
 	// runs right after the (batched) relax_integer_vars above -- leaving
@@ -1077,60 +794,15 @@ namespace highs::bilevel
 	mip_1st_ = mip_1st_ || !cols.empty();
       }
 
-      /**
-       *  @brief  Cumulative deterministic simplex work across both ADM
-       *          subproblem solvers.
-       *
-       *  Used instead of the wall clock to bound a PADM run when
-       *  HBS_DETERMINISTIC is set: stopping on elapsed time makes the number
-       *  of ADM alternations depend on machine speed, which changes the point
-       *  PADM returns and hence the whole B&B tree.
-       */
-      double
-      synthetic_ticks() const
+double
+PadmReformulation::synthetic_ticks() const
       {
         return model_1st_.cumulativeSyntheticTick()
              + model_2nd_.cumulativeSyntheticTick();
       }
 
-      /**
-       *  @brief  Whether the 1st model is still the plain HPR.
-       *
-       *  False once anything has RESTRICTED its feasible set relative to the
-       *  high-point relaxation: an upper-level objective cut
-       *  (add_or_update_objective_cut) or imposed integrality
-       *  (impose_integrality).  Only then is the optimal value of the 1st
-       *  model at penalty 0 a valid lower bound on the bilevel value --
-       *  see PadmHeuristic::compute_hpr_bound_.
-       */
-      bool
-      first_model_is_plain_hpr() const
-      { return !has_objective_cut_ && !mip_1st_; }
-
-      /**
-       *  @brief  Largest primal-row/bound violation of the 1st model's
-       *          current solution.
-       *
-       *  The strong-duality gap is only a feasibility certificate BECAUSE
-       *  model_1st_ is the high-point relaxation with every upper- and
-       *  lower-level primal row hard: that is what makes each
-       *  lambda_i * slack_i term non-negative, so a gap of zero forces every
-       *  term to zero instead of letting them cancel.  A sub-solve that came
-       *  back SUBOPTIMAL (HiGHS kUnknown) is exactly the case where that
-       *  premise is not guaranteed, so PadmHeuristic checks it rather than
-       *  assuming it.  (backlog 3.4)
-       */
-      Real
-      first_model_primal_infeasibility() const
-      { return Real(model_1st_.getInfo().max_primal_infeasibility); }
-
-    private:
-
-      /**
-       *  @brief  Build the 1st model.
-       */
-      void
-      build_1st()
+void
+PadmReformulation::build_1st()
       {
 	// build the first PADM models
 	ModelBuilder::hpr(model_1st_, data_);
@@ -1148,12 +820,8 @@ namespace highs::bilevel
 							     data_.ll_num_primal_vars));
       }
 
-      /**
-       *  @brief  Relax integer/binary primal variables to continuous according to relaxation_mode_.
-       *          MIP_LP: lower level only; LP_LP: both levels.
-       */
-      void
-      relax_integer_vars()
+void
+PadmReformulation::relax_integer_vars()
       {
 	if (relaxation_mode_ == RelaxationMode::NONE)
 	  return;
@@ -1165,11 +833,9 @@ namespace highs::bilevel
 	::highs::bilevel::util::hgs_vtype_range(
 	    model_1st_, start, end - 1, ::highs::bilevel::util::hgs_continuous());
       }
-	/**
-       *  @brief  Build the 2nd model without objective.
-       */
-      void
-      build_2nd()
+
+void
+PadmReformulation::build_2nd()
       {
 	ModelBuilder::dual_lower_level_native(model_2nd_, data_, Index(0));
 	/// delete objective of the 2nd padm problem
@@ -1185,69 +851,7 @@ namespace highs::bilevel
 	// constraints at all -- kept as the correct place for the check should
 	// that ever change.
 	ensure(ModelSanityChecker::constraints_all_linear(model_2nd_));
-      } // build_2nd
+      }
 
-
-      /** @name  PADM models init. */
-      //@{
-      Highs model_1st_;
-      Highs model_2nd_;
-      // Certified integrality imposed on the 1st block (impose_integrality):
-      // solves are MIPs; the previous iterate seeds each one as a MIP start.
-      bool mip_1st_ = false;
-      RealVector mip_start_1st_;
-      // A working copy of the shared parsed instance.  NOT a re-parse: it is
-      // copied once (in memory) from the single InstanceData the host
-      // KktReformulation parsed.  A copy (not a shared ref) is required because
-      // model building mutates the instance (ModelBuilder::dual_lower_level_native
-      // takes a non-const InstanceData&, and SparseMatrix caches unique
-      // indices lazily), and portfolio workers build concurrently.
-      InstanceData data_;
-      IndexVector map_Gl_index_to_Gl_unique_pos_;
-      RelaxationMode relaxation_mode_;
-      bool has_objective_cut_;  //< Whether the objective cut row exists in the 1st model
-      Index objective_cut_row_; //< Row index of the objective cut in the 1st model
-      RealVector base_coeffs_1st_; //< Invariant objective part of the 1st model (cu, du)
-      RealVector base_coeffs_2nd_; //< Invariant objective part of the 2nd model (b, bounds)
-      // per-iteration dense objective scratch buffers (see update_1st/2nd)
-      RealVector coeffs_scratch_1st_;
-      RealVector coeffs_scratch_2nd_;
-      // cached triangular hessian maps (see update_1st/2nd): the 0.5 Hu +
-      // 0.5 Gu part of the 1st model and the whole -0.5 Gl map of the 2nd
-      // model are model-constant
-      std::map<std::pair<HighsInt, HighsInt>, double> hess_1st_base_;
-      std::map<std::pair<HighsInt, HighsInt>, double> hess_2nd_;
-      bool hess_1st_base_built_ = false;
-      bool hess_2nd_built_ = false;
-      RealVector seeded_2nd_;      //< Warm-start 2nd-block solution (until first solve_2nd)
-      RealVector seeded_1st_;      //< Warm-start 1st-block solution (until first solve_1st)
-      bool models_built_ = false;    //< build_models() already ran (persistent reuse)
-      bool ipm_pending_1st_ = false; //< Solve the 1st model's first solve by barrier
-      bool ipm_pending_2nd_ = false; //< Solve the 2nd model's first solve by barrier
-      bool pw_active_ = false;  //< Per-pair penalty weights in effect (option B+)
-      RealVector pw_;          //< The weights, indexed like the 2nd model's vars
-      RealVector pw_b_;        //< Dense lower-level rhs (built on first set)
-      std::vector<char> pw_eq_row_; //< 1 for equality lower-level rows
-      RealVector pw_lb_;       //< Original bounds of the bound-paired variables
-      RealVector pw_ub_;
-      RealVector pw_act_;      //< Scratch: dense lower-level row activities
-      Real weighted_gap_ = Real(0); //< Weighted gap of the last 2nd solve
-      //@}
-
-      /** @name  Scalar algorithmic data. */
-      //@{
-      Real strong_duality_error_; //< Dual - primal objecitve of the lower level
-      Real ul_objective_value_;   //< Objective function value of the upper level
-      Real ul_p_objective_value_; //< Penalty objective function (of the 1st PADM)
-      Real ll_objective_value_;   //< Objective function value of the lower level
-      //@}
-
-    }; // class MPSAUXPADMProblem
-  } // namespace padm_heuristics
+  } // namespace padm_heuristic
 } // namespace highs::bilevel
-
-#endif // PADM_HEURISTIC_PADM_REFORMULATION_CCT
-
-// Local Variables:
-// mode:C++
-// End:

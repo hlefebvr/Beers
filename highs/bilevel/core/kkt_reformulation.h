@@ -68,7 +68,7 @@
 #include <bilevel/core/bilevel_greedy.hpp>
 #include <bilevel/core/bilevel_rounding.hpp>
 #include <bilevel/core/bilevel_fj.hpp>
-#include <bilevel/padm/padm_reformulation.hpp>
+#include <bilevel/padm/padm_reformulation.h>
 #include <bilevel/padm/padm_heuristic.hpp>
 #include <bilevel/padm/padm_portfolio.hpp>
 #include "bilevel/core/det_effort.hpp"

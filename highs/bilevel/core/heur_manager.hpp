@@ -46,7 +46,7 @@
 #include <bilevel/data/env_flag.hpp>
 #include <bilevel/data/instance_data.hpp>
 #include <bilevel/padm/padm_heuristic.hpp>
-#include <bilevel/padm/padm_reformulation.hpp>
+#include <bilevel/padm/padm_reformulation.h>
 
 namespace highs::bilevel::core
 {

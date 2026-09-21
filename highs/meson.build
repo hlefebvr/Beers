@@ -293,6 +293,7 @@ _srcs = [
     'bilevel/core/kkt_reformulation.cpp',
     'bilevel/core/ll_presolve.cpp',
     'bilevel/core/slater_dual_bounds.cpp',
+    'bilevel/padm/padm_reformulation.cpp',
     'model/HighsHessian.cpp',
     'model/HighsHessianUtils.cpp',
     'model/HighsModel.cpp',
