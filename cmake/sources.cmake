@@ -403,6 +403,7 @@ set(highs_sources
     mip/HighsTransformedLp.cpp
     bilevel/core/bilevel_fj.cpp
     bilevel/core/bilevel_rounding.cpp
+    bilevel/core/heur_manager.cpp
     bilevel/core/kkt_heuristics.cpp
     bilevel/core/kkt_reformulation.cpp
     bilevel/core/ll_presolve.cpp
@@ -553,6 +554,7 @@ set(highs_headers
     mip/MipTimer.h
     bilevel/core/bilevel_fj.h
     bilevel/core/bilevel_rounding.h
+    bilevel/core/heur_manager.h
     bilevel/core/kkt_heuristics.h
     bilevel/core/kkt_reformulation.h
     bilevel/core/ll_presolve.h

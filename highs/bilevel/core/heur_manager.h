@@ -24,8 +24,8 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#ifndef HIGHS_BILEVEL_HEUR_MANAGER_CCT
-#define HIGHS_BILEVEL_HEUR_MANAGER_CCT 1
+#ifndef HIGHS_BILEVEL_HEUR_MANAGER_H
+#define HIGHS_BILEVEL_HEUR_MANAGER_H 1
 
 #include <atomic>
 #include <chrono>
@@ -261,38 +261,13 @@ namespace highs::bilevel::core
       const bool heur_all_ =
         ::highs::bilevel::util::hbs_env_on("HBS_HEUR_ALL", false);
 
-      Real heur_pool_left() const
-      {
-        return heur_all_ ? heur_pool_
-                         : std::max(Real(0), heur_pool_ - heur_spent_);
-      }
+      Real heur_pool_left() const;
 
       // Size of the soft chain budget.  ONE formula, used by the portfolio
       // pass and by the per-separation-round lane, so the two can never
       // disagree about how big the pool is (they did: the lane re-grew the
       // pool with the root-work formula, which is what let it reach 117 s).
-      Real heur_pool_size(const HighsCallbackOutput* d) const
-      {
-        Real frac = Real(0.05);
-        if (const char* f = std::getenv("HBS_HEUR_POOL_FRAC"))
-          frac = Real(std::atof(f));
-        if (frac > Real(0))
-          return std::max(Real(2), frac * padm_opts_.bnb_time_limit);
-        // --- legacy: pool sized from the root work already spent ---------
-        Real pool_k = Real(1.5);
-        if (const char* k = std::getenv("HBS_HEUR_POOL_K"))
-          pool_k = Real(std::atof(k));
-        if (pool_k <= Real(0))
-          return Real(0);   // per-heuristic fractions, no pool at all
-        const Real root_work = heur_clock(d);
-        const bool pool_full =
-          ::highs::bilevel::util::hbs_env_on("HBS_HEUR_POOL_FULL", false);
-        const Real ceiling = pool_full
-          ? padm_opts_.bnb_time_limit - root_work
-          : std::min(pool_k * root_work,
-                     padm_opts_.bnb_time_limit - root_work);
-        return std::max(Real(2), ceiling);
-      }
+      Real heur_pool_size(const HighsCallbackOutput* d) const;
 
       // LP-point rounding heuristic (side-fix + polish), peer of PADM and
       // greedy; built lazily at the first root callback (model_ is final
@@ -355,12 +330,7 @@ namespace highs::bilevel::core
       // (why ticks, calibration measurements: docs/determinism.md and
       //  det_effort.hpp)
       // "Elapsed", in the seconds every existing budget is written in.
-      static Real heur_clock(const HighsCallbackOutput* d)
-      {
-        return det_effort()
-          ? Real(d->synthetic_ticks) / det_ticks_per_sec()
-          : Real(d->running_time);
-      }
+      static Real heur_clock(const HighsCallbackOutput* d);
       // Effort left in the whole B&B budget, in the same seconds every
       // heuristic cap is written in.  ALWAYS via heur_clock, never via
       // d->running_time: under HBS_DETERMINISTIC (default on) the caps are
@@ -406,22 +376,9 @@ namespace highs::bilevel::core
       // the tick-denominated budgets, never a substitute for them -- it can
       // only ever shorten a cap, so it cannot make a heuristic fire that the
       // deterministic budget would not have fired.
-      void note_callback_entry(const HighsCallbackOutput* d)
-      {
-        heur_wall_at_entry_ = Real(d->running_time);
-        heur_wall_anchor_   = std::chrono::steady_clock::now();
-        heur_wall_valid_    = true;
-      }
+      void note_callback_entry(const HighsCallbackOutput* d);
 
-      Real wall_left(const HighsCallbackOutput* d) const
-      {
-        if (!heur_wall_valid_)              // no entry recorded: fall back to
-          return padm_opts_.bnb_time_limit  // the snapshot, never worse than
-                 - Real(d->running_time);   // the old behaviour
-        return padm_opts_.bnb_time_limit - heur_wall_at_entry_
-          - std::chrono::duration<Real>(
-              std::chrono::steady_clock::now() - heur_wall_anchor_).count();
-      }
+      Real wall_left(const HighsCallbackOutput* d) const;
 
       // The heuristic cap formula: an engine's own cap, clamped against the
       // effort left, floored so a nearly-exhausted budget still buys one
@@ -429,46 +386,13 @@ namespace highs::bilevel::core
       // by hand at seven sites before this; the floor is the part that varies
       // (1s everywhere except fj_time_cap's 0.5s), so it is a parameter.
       Real heur_budget(Real cap, Real floor,
-                       const HighsCallbackOutput* d) const
-      {
-        // TWO clamps, and they are not the same clamp.
-        //
-        // bnb_time_left is TICK-denominated under HBS_DETERMINISTIC (default
-        // on): that is the EFFORT budget, and it is what keeps the search
-        // reproducible across machines.  Keep it.
-        //
-        // But ticks are not seconds.  determinism.md puts the calibration
-        // tolerance at roughly 3x, so a phase that respects its tick budget
-        // can still run far past the wall deadline the user asked for -- and
-        // several phases each doing that COMPOUND.  Measured on
-        // neos-5104907-jarama_0_100 at -t 300: root LP 3.89 + separation 0.47
-        // + root heuristics 116.93 + compl. probe 69.09 + B&B ~156 = 346s of
-        // Solve, every phase inside its own allowance and the total 15% over.
-        //
-        // So also clamp by the WALL time actually remaining.  When the time is
-        // up it is up; that is a contract with the caller, not a modelling
-        // choice, and it has nothing to do with determinism -- this clamp only
-        // ever binds where we were going to break the stated limit anyway.
-        // HBS_HEUR_WALL_CLAMP=0 restores the tick-only budget.
-        const Real tick_left = bnb_time_left(d);
-        Real left = tick_left;
-        if (::highs::bilevel::util::hbs_env_on("HBS_HEUR_WALL_CLAMP", true))
-          {
-            left = std::min(left, std::max(Real(0), wall_left(d)));
-          }
-        return std::max(floor, std::min(cap, left));
-      }
+                       const HighsCallbackOutput* d) const;
 
       // Sum of the three per-engine wall accumulators, i.e. total node-heur
       // wall so far.  Cheap to recompute from the existing *_secs_ members.
       Real node_heur_wall() const
       { return padm_node_secs_ + round_node_secs_ + fj_node_secs_; }
-      bool node_heur_pool_exhausted() const
-      {
-        return node_heur_pool_frac_ > Real(0) &&
-               node_heur_wall() >=
-                   node_heur_pool_frac_ * padm_opts_.bnb_time_limit;
-      }
+      bool node_heur_pool_exhausted() const;
 
       int  sc_diag_nodes_ = 0;             // strat-cut diagnostic node counter
 
@@ -506,4 +430,4 @@ namespace highs::bilevel::core
 
 }  // namespace highs::bilevel::core
 
-#endif  // HIGHS_BILEVEL_HEUR_MANAGER_CCT
+#endif  // HIGHS_BILEVEL_HEUR_MANAGER_H
