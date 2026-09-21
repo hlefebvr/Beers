@@ -177,14 +177,16 @@ namespace highs::bilevel::util
   /// Opens a phase: call right after printing its title.
   inline void log_phase_begin() { log_phase_mark() = log_now(); }
 
-  /// Closes a phase: "0.01s / 0.02s" at column 0, dimmed, and re-marks so the
-  /// next phase measures from here.
+  /// Closes a phase: "0.01s / 0.02s total" at column 0, dimmed, and re-marks
+  /// so the next phase measures from here.  The word "total" is what tells a
+  /// reader which figure is which; the slash alone reads as "of" only once
+  /// you already know.
   inline std::string log_phase_close()
   {
     const double now = log_now();
     const double phase = now - log_phase_mark();
     log_phase_mark() = now;
-    return log_dim(log_secs(phase) + " / " + log_secs(now)) + "\n";
+    return log_dim(log_secs(phase) + " / " + log_secs(now) + " total") + "\n";
   }
 
   /// A trailing parenthetical, e.g. " (0.01s)" -- secondary to the fact the

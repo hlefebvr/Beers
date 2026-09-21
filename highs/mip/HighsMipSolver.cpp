@@ -293,9 +293,33 @@ bool HighsMipSolver::runRootRestartPhase(HighsMipWorker& master_worker,
   if (!submip && !options_mip_->timeless_log &&
       model_->bilevel_.from_bilevel_driver() &&
       modelstatus_ == HighsModelStatus::kNotset)
+  {
+    // The complementarity probe has no row of its own in the root block --
+    // it runs inside the root evaluation rather than reporting from it --
+    // and on a pair model it is routinely the most expensive thing in that
+    // block (0.10s of 0.12s on interKP-100-100-1-4), so a block that omits
+    // it does not explain its own time.
+    // Worth a row when it cost measurable time OR decided something: a probe
+    // that ran, decided nothing and rounded to 0.00s explains no part of the
+    // block's time and is one more line to read past.
+    if (mipdata_->root_probe_decisions_ > 0 ||
+        mipdata_->root_probe_time_ >= 0.005) {
+      std::string v = std::to_string((long long)mipdata_->root_probe_decisions_)
+                      + " side" +
+                      (mipdata_->root_probe_decisions_ == 1 ? "" : "s") +
+                      " decided";
+      if (mipdata_->bgprobe_fixings_total)
+        v += ", " + std::to_string((long long)mipdata_->bgprobe_fixings_total) +
+             " from the background probe";
+      v += highs::bilevel::util::log_paren(
+          highs::bilevel::util::log_secs(mipdata_->root_probe_time_));
+      highsLogUser(options_mip_->log_options, HighsLogType::kInfo, "%s",
+                   highs::bilevel::util::log_row("Compl. probe", v).c_str());
+    }
     highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
                  "%s\nStart branch-and-bound\n",
                  highs::bilevel::util::log_phase_close().c_str());
+  }
   profiling_->stop(kMipClockEvaluateRootNode);
   reportRootTimingBlock(*this, root_eval_index, root_timing_presolve,
                         root_timing_setup, rt_base);

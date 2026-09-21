@@ -3121,6 +3121,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
     const double _probe_dt = mipsolver.timer_.read() - probe_t0;
     complprobetime += _probe_dt;    // budget tracker (reset per runSetup)
     root_probe_time_ += _probe_dt;  // cumulative timing (never reset)
+    root_probe_decisions_ += (int64_t)decisions.size();
     if (probeEnv().trace)
       fprintf(stderr,
               "[probe-ser] pass #%d found %zu fixings in %.3fs "

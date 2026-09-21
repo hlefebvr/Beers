@@ -261,6 +261,9 @@ struct HighsMipSolverData {
   // this one is never reset so the [root-timing] delta stays valid across the
   // internal restarts that call runSetup mid-root.
   double root_probe_time_ = 0.0;
+  // Sides the serial root probe decided, summed over its passes -- the Root
+  // block reports the probe next to what it cost (HighsMipSolver::run).
+  int64_t root_probe_decisions_ = 0;
   // Cumulative wall time in the MIP user-solution callback (which in the
   // bilevel wrapper runs the PADM root heuristic); reported as "padm" and
   // subtracted from "other" in the [root-timing] block.
