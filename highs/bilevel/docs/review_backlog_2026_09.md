@@ -2347,7 +2347,7 @@ Four of the six original targets were done on branch `refactor`
   through the compl-cut checker -- their validity claims are exercised by
   the existing `hbs-test-sd-bound` / `sd-bruteforce` / `rootagg-delivery`
   binaries.
-- **MOSTLY DONE 2026-09-20** `TestLLPresolve.cpp` now dispatches on the
+- **DONE 2026-09-21** `TestLLPresolve.cpp` dispatches on the
   instance stem and covers, each with a hand-derived synthetic instance and a
   mutation check (a broken C1.d ub predicate fails 3 assertions): C1.d
   dominated bounds (ub side, lb side, the slack / non-singleton / fixed-side
@@ -2358,8 +2358,35 @@ Four of the six original targets were done on branch `refactor`
   with elastic gated off to isolate C3), the `apply_dual_side` dual-column
   index arithmetic (via the `lb_dual_pos`/`ub_dual_pos` layout accessors),
   and `ULPresolve` (leader FBBT + pure-leader dominated-column fixing).
-  Still untested: the ub-side bound RELEASE, C1.c flip verification (the
-  relax-and-reverify loop), and the `Gl`/`Hl` stand-down.
+  The three remaining corners are now covered too (each with a firing +
+  control assertion, a gate-off mutation, and a reference-optimum end-to-end
+  + `_llpoff` arm):
+  - **ub-side bound RELEASE** (`synth_release`): FBBT tightens Y1's ub below
+    its declared bound (release -> `mu_ub` pinned to 0), Y2's ub stays
+    attainable (control); the release row is deliberately non-singleton so
+    `dominated_bounds` cannot pin the same column, making the
+    `HBS_LL_DEADROWS=0` mutation a clean isolation.
+  - **C1.c flip verification** (`synth_c1c`): a released `mu_lb` pins
+    `lambda_RF1 = 10`, the relax-and-reverify loop confirms the pin survives
+    the candidate's lb being relaxed to `-inf`, and the row flips to `=`
+    (free eq dual on the model); the control row `RC` stays a live
+    inequality; `HBS_LL_ELASTIC=0` is the mutation. A DYING candidate (pinned
+    on the signed pass, dropped under relaxation) is documented
+    non-constructible through the loader: every positive lambda pin is rooted
+    in a released-mu/fixed-side stationarity EQUALITY that `fbbt_fixpoint`
+    re-derives identically after the relaxation, so the drop branch fires
+    only for a pin propped by a bare sign bound with no equality root, which
+    the stationarity structure cannot produce -- the gate-off mutation
+    carries the burden there.
+  - **`Gl`/`Hl` stand-down** (`synth_glstand`, unit-level -- the `.aux`
+    loader cannot express nonzero `Gl`/`Hl`): injects a `Gl` (and separately
+    `Hl`) nonzero into a loaded `InstanceData`, asserts `enabled()` is false,
+    no stat fires, the primal box is untouched, and `apply_dual_side` /
+    `lambda_fbbt_commit` leave every dual column byte-identical; the
+    un-mutated run is the mutation contrast (the duality fix fires). A
+    read-only `LLPresolve::enabled()` accessor was added for the positive
+    assertion.
+  ctest 228/228 (was 219; +3 unit + 3 end-to-end + 3 `_llpoff`).
 - **DONE 2026-09-21** ~~Upstream's own unit tests only run with `ALL_TESTS=ON`,
   which is not the default build config.~~ CI now configures with
   `-DALL_TESTS=ON`; verified locally first: 219/219 ctest green including

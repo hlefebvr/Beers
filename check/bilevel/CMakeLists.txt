@@ -145,11 +145,24 @@ if(BUILD_BILEVEL)
   _hbs_test(hbs_synth_deadrow "synthetic/synth_deadrow" 30 "_llpoff")
   _hbs_test(hbs_synth_elastic "synthetic/synth_elastic" 30 "_llpoff")
   _hbs_test(hbs_synth_emptyd "synthetic/synth_emptyd" 30 "_llpoff")
+  # End-to-end optima for the three LL-presolve corners pinned by the unit
+  # binary above (C1.b ub release, C1.c elastic flip, Gl/Hl stand-down).
+  # Derivations in reference_optima.txt; each also runs an _llpoff arm so the
+  # reduction is proven to change no optimum.
+  add_hbs_test(hbs_synth_release "synthetic/synth_release" 30)
+  add_hbs_test(hbs_synth_c1c     "synthetic/synth_c1c"     30)
+  add_hbs_test(hbs_synth_glstand "synthetic/synth_glstand" 30)
+  _hbs_test(hbs_synth_release "synthetic/synth_release" 30 "_llpoff")
+  _hbs_test(hbs_synth_c1c     "synthetic/synth_c1c"     30 "_llpoff")
+  _hbs_test(hbs_synth_glstand "synthetic/synth_glstand" 30 "_llpoff")
   set_tests_properties(
     hbs_synth_dualfix_llpoff_highs_bnb
     hbs_synth_deadrow_llpoff_highs_bnb
     hbs_synth_elastic_llpoff_highs_bnb
     hbs_synth_emptyd_llpoff_highs_bnb
+    hbs_synth_release_llpoff_highs_bnb
+    hbs_synth_c1c_llpoff_highs_bnb
+    hbs_synth_glstand_llpoff_highs_bnb
     PROPERTIES ENVIRONMENT
       "HBS_LL_PRESOLVE=off;HBS_LAMBDA_FBBT=off;HIGHS_COMPL_FBBT_ROUNDS=0")
 
@@ -206,6 +219,31 @@ if(BUILD_BILEVEL)
   add_test(
     NAME hbs_unit_ul_presolve
     COMMAND hbs-test-ll-presolve "${HBS_INSTANCE_ROOT}/synthetic/synth_ulpre"
+  )
+  # C1.b ub-side bound RELEASE: FBBT tightens Y1's ub below its declared
+  # bound (release + mu_ub pin), Y2's ub stays attainable (control); the
+  # HBS_LL_DEADROWS=0 arm is the mutation check.
+  add_test(
+    NAME hbs_unit_ll_presolve_release
+    COMMAND hbs-test-ll-presolve "${HBS_INSTANCE_ROOT}/synthetic/synth_release"
+  )
+  # C1.c elastic-chain flip + its relax-and-reverify loop: RF1 pins positive
+  # (mu_lb_S released) and flips to '=', control row RC is untouched; the
+  # HBS_LL_ELASTIC=0 arm is the mutation check.  (The verification loop's
+  # drop branch is documented non-constructible through the loader; see the
+  # run_c1c header in TestLLPresolve.cpp.)
+  add_test(
+    NAME hbs_unit_ll_presolve_c1c
+    COMMAND hbs-test-ll-presolve "${HBS_INSTANCE_ROOT}/synthetic/synth_c1c"
+  )
+  # Gl/Hl (quadratic follower) stand-down: unit-level, because the .aux
+  # loader cannot express nonzero Gl/Hl.  Loads a firing instance, injects a
+  # Gl (and separately Hl) nonzero, and asserts enabled() is false, no stat
+  # fires, the primal box is untouched and the dual-side appliers no-op; the
+  # un-mutated run is the mutation contrast.
+  add_test(
+    NAME hbs_unit_ll_presolve_glstand
+    COMMAND hbs-test-ll-presolve "${HBS_INSTANCE_ROOT}/synthetic/synth_glstand"
   )
 
   # ---------------------------------------------------------------------------

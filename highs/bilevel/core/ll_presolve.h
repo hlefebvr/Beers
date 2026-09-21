@@ -573,6 +573,12 @@ namespace highs::bilevel
 
       const LL_Presolve_Stats& stats() const { return stats_; }
 
+      // Whether the component is live.  run() clears this when the master gate
+      // is off OR the follower is quadratic (nonzero Gl/Hl): none of the C1/C3
+      // certificates cover a quadratic follower, so the whole component stands
+      // down and apply_dual_side no-ops.  Read-only; exposed for the unit test.
+      bool enabled() const { return enabled_; }
+
       // --------------------------------------------------------------------
       // C4 -- runtime report, printed next to "Bilevel structure".  One quiet
       // line when nothing fired, the full block otherwise.
