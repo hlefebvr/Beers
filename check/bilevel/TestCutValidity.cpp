@@ -61,10 +61,10 @@
 #include <string>
 #include <vector>
 
-#include <bilevel/core/kkt_reformulation.hpp>
+#include <bilevel/core/kkt_reformulation.h>
 #include <bilevel/data/file_handling.hpp>
-#include <bilevel/data/highs_model_ops.hpp>
-#include <bilevel/data/model_builder.hpp>
+#include <bilevel/data/highs_model_ops.h>
+#include <bilevel/data/model_builder.h>
 
 #include "TestUtil.hpp"
 

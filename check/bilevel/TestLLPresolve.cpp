@@ -56,13 +56,13 @@
 #include <string>
 #include <vector>
 
-#include <bilevel/core/ll_presolve.hpp>
-#include <bilevel/core/ul_presolve.hpp>
-#include <bilevel/data/highs_model_ops.hpp>
-#include <bilevel/data/instance_data.hpp>
-#include <bilevel/data/instance_loader.hpp>
+#include <bilevel/core/ll_presolve.h>
+#include <bilevel/core/ul_presolve.h>
+#include <bilevel/data/highs_model_ops.h>
+#include <bilevel/data/instance_data.h>
+#include <bilevel/data/instance_loader.h>
 #include <bilevel/data/ll_row_view.hpp>
-#include <bilevel/data/model_builder.hpp>
+#include <bilevel/data/model_builder.h>
 
 #include "TestUtil.hpp"
 

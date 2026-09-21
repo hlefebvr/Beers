@@ -19,7 +19,7 @@
 #include <thread>
 #include <vector>
 
-#include <bilevel/padm/padm_heuristic.hpp>
+#include <bilevel/padm/padm_heuristic.h>
 #include <bilevel/padm/shared_incumbent.hpp>
 
 namespace highs::bilevel

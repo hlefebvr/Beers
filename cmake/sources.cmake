@@ -401,6 +401,29 @@ set(highs_sources
     mip/HighsSdRootAggregate.cpp
     mip/HighsSdCapBoundCuts.cpp
     mip/HighsTransformedLp.cpp
+    bilevel/core/bilevel_fj.cpp
+    bilevel/core/bilevel_greedy.cpp
+    bilevel/core/bilevel_rounding.cpp
+    bilevel/core/dual_bound_provider.cpp
+    bilevel/core/gated_network_structure.cpp
+    bilevel/core/heur_manager.cpp
+    bilevel/core/kkt_heuristics.cpp
+    bilevel/core/sd_exact_row.cpp
+    bilevel/core/kkt_reformulation.cpp
+    bilevel/core/lambda_bound_derivation.cpp
+    bilevel/core/ll_presolve.cpp
+    bilevel/core/slater_dual_bounds.cpp
+    bilevel/core/solver.cpp
+    bilevel/core/strategy_cuts.cpp
+    bilevel/core/ul_presolve.cpp
+    bilevel/data/aux_file_parser.cpp
+    bilevel/data/highs_model_ops.cpp
+    bilevel/data/instance_data.cpp
+    bilevel/data/instance_loader.cpp
+    bilevel/data/model_builder.cpp
+    bilevel/data/solution_handler.cpp
+    bilevel/padm/padm_heuristic.cpp
+    bilevel/padm/padm_reformulation.cpp
     model/HighsHessian.cpp
     model/HighsHessianUtils.cpp
     model/HighsModel.cpp
@@ -539,6 +562,29 @@ set(highs_headers
     mip/HighsSdRootAggregate.h
     mip/HighsTransformedLp.h
     mip/MipTimer.h
+    bilevel/core/bilevel_fj.h
+    bilevel/core/bilevel_greedy.h
+    bilevel/core/bilevel_rounding.h
+    bilevel/core/dual_bound_provider.h
+    bilevel/core/gated_network_structure.h
+    bilevel/core/heur_manager.h
+    bilevel/core/kkt_heuristics.h
+    bilevel/core/sd_exact_row.h
+    bilevel/core/kkt_reformulation.h
+    bilevel/core/lambda_bound_derivation.h
+    bilevel/core/ll_presolve.h
+    bilevel/core/slater_dual_bounds.h
+    bilevel/core/solver.h
+    bilevel/core/strategy_cuts.h
+    bilevel/core/ul_presolve.h
+    bilevel/data/aux_file_parser.h
+    bilevel/data/highs_model_ops.h
+    bilevel/data/instance_data.h
+    bilevel/data/instance_loader.h
+    bilevel/data/model_builder.h
+    bilevel/data/solution_handler.h
+    bilevel/padm/padm_heuristic.h
+    bilevel/padm/padm_reformulation.h
     model/HighsHessian.h
     model/HighsHessianUtils.h
     model/HighsModel.h

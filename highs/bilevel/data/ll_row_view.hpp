@@ -23,7 +23,7 @@
 #include <utility>
 #include <vector>
 
-#include <bilevel/data/instance_data.hpp>
+#include <bilevel/data/instance_data.h>
 
 namespace highs::bilevel
 {

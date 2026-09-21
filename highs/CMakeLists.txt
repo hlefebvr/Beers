@@ -210,6 +210,29 @@ else()
 
   target_sources(highs PRIVATE ${sources} ${headers} ${win_version_file})
 
+  # The bilevel/ layer is C++17 (generic lambdas, std::make_unique, structured
+  # bindings, ...), while the rest of libhighs builds at C++11 (see
+  # CMAKE_CXX_STANDARD).  These translation units used to compile only into the
+  # C++17 highs-bilevel app; now that their bodies live in libhighs, raise just
+  # their standard.  Object files of different standards link fine within one
+  # compiler/libstdc++.  MSVC selects the standard with /std:, every other
+  # compiler with -std=.
+  set(_bilevel_srcs "")
+  foreach(_src ${sources})
+    if(_src MATCHES "^bilevel/")
+      list(APPEND _bilevel_srcs ${_src})
+    endif()
+  endforeach()
+  if(_bilevel_srcs)
+    if(MSVC)
+      set_source_files_properties(${_bilevel_srcs} PROPERTIES
+        COMPILE_OPTIONS "/std:c++17")
+    else()
+      set_source_files_properties(${_bilevel_srcs} PROPERTIES
+        COMPILE_OPTIONS "-std=c++17")
+    endif()
+  endif()
+
   # Shared libhighs defaults to semantic interposition on GCC, which forces calls
   # to exported functions through the PLT and blocks inlining/optimizing them
   # (LTO respects it too). The node-LP hot path is call/branch-bound
