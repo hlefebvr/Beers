@@ -58,6 +58,7 @@
 #include <bilevel/data/variable_vector.hpp>
 #include <bilevel/core/ll_presolve.hpp>
 #include <bilevel/core/ul_presolve.hpp>
+#include <bilevel/core/heur_manager.hpp>
 #include <bilevel/core/sd_exact_row.hpp>
 #include <bilevel/core/slater_dual_bounds.hpp>
 #include <bilevel/core/strategy_cuts.hpp>
@@ -119,8 +120,6 @@ namespace highs::bilevel
                       RelaxationMode relaxation_mode = RelaxationMode::LP_LP)
         : data_()
         , first_dual_var_idx_(0)
-        , heur_root_done_(false)
-        , heur_root_attempted_(false)
         , relaxation_mode_(relaxation_mode)
       {
         // Construction (dominated by parsing the MPS/aux pair) happens before
@@ -937,7 +936,7 @@ namespace highs::bilevel
       Real construction_time() const { return Real(construction_time_); }
 
       // Re-base the heuristic wall budgets on the REDUCED B&B budget (-t
-      // minus preparation).  padm_opts_.bnb_time_limit is captured at
+      // minus preparation).  heur_.padm_opts_.bnb_time_limit is captured at
       // setup_root_heuristics time -- before prep_total exists -- and every
       // heuristic cap of the form bnb_time_limit - running_time measures
       // against the HiGHS MIP timer, which only starts after prep; left
@@ -946,7 +945,7 @@ namespace highs::bilevel
       // Call right before run_mip, alongside publish_prep_time.
       void set_heuristic_time_budget(Real bnb_budget)
       {
-        padm_opts_.bnb_time_limit = bnb_budget;
+        heur_.padm_opts_.bnb_time_limit = bnb_budget;
       }
 
       // Publish the preparation wall time (total + named phases) onto the
@@ -993,31 +992,12 @@ namespace highs::bilevel
         return strategy_cuts::add_root_cuts(model_, kel, data_, time_cap);
       }
 
-      // ---------------------------------------------------------------------
-      // PADM root heuristic
-      //
-      // Registered as a HiGHS user-solution callback: at the end of root-node
-      // evaluation the fork publishes the root LP point (postsolved to the
-      // original KKT space), PADM is warm-started from its dual block, and a
-      // bilevel feasible PADM point is handed back as the first incumbent.
-      // The PADM 1st model is exactly the KKT primal block (x, y) and its
-      // 2nd model is exactly the dual block (row duals, lb duals, ub duals),
-      // so both directions of the mapping are direct copies.
-      // ---------------------------------------------------------------------
-
-      struct PadmRootOptions
-      {
-        int   mode            = 1;        //< 0=off, 1=first feasible, 2=partial minimum, 3=objective-cut rounds
-        Real  initial_penalty = Real(0);  //< 0 => scale-aware default
-        Real  time_limit      = Real(0);  //< seconds; 0 => 10% of the B&B time limit
-        Count max_iteration   = Count(200);
-        Real  bnb_time_limit  = Real(3600);
-        Count threads         = Count(1);
-        bool  ipm_init        = false;    //< barrier for each model's first solve
-        bool  seed_primal     = false;    //< seed root (x,y), open with the 2nd problem
-        int   node_freq       = 0;        //< re-run PADM every K-th open node (0 = root only)
-        int   node_min_depth  = 0;        //< nodes shallower than this neither fire nor count
-      };
+      // PADM root-heuristic options, the results table and the cout
+      // silencer now live on HeurManager (core/heur_manager.hpp) -- the
+      // aliases keep solver.hpp's and the KktHeuristics view's spellings.
+      using PadmRootOptions = HeurManager::PadmRootOptions;
+      using HeurResult      = HeurManager::HeurResult;
+      using CoutSilencer    = HeurManager::CoutSilencer;
 
       // Decide which root-heuristic engines run: thread policy,
       // greedy-first, the greedy coupling gate, rounding, FJ and their node
@@ -1032,7 +1012,7 @@ namespace highs::bilevel
         //   j >= 2 : greedy uses 1 thread, the remaining j-1 go to the PADM
         //            portfolio (see n_workers in padm_run_root).
         // HBS_GREEDY=0 opts out entirely.
-        greedy_enabled_ = opts.threads >= 2;
+        heur_.greedy_enabled_ = opts.threads >= 2;
         // Greedy-first is the DEFAULT at -j 1, where the thread policy above
         // leaves greedy off entirely, so nothing it displaces was running.
         // It targets large pure-continuous LP-LP models where PADM does not
@@ -1042,12 +1022,12 @@ namespace highs::bilevel
         // overlaps PADM for free and running greedy first would only
         // serialize it, so the lane stays.  HBS_GREEDY_FIRST=0 opts out, =1
         // forces it at any thread count.
-        greedy_first_ = ::highs::bilevel::util::hbs_env_on(
+        heur_.greedy_first_ = ::highs::bilevel::util::hbs_env_on(
           "HBS_GREEDY_FIRST", opts.threads == 1);
-        if (greedy_first_)
-          greedy_enabled_ = true;
+        if (heur_.greedy_first_)
+          heur_.greedy_enabled_ = true;
         if (!::highs::bilevel::util::hbs_env_on("HBS_GREEDY", true))
-          greedy_enabled_ = false;
+          heur_.greedy_enabled_ = false;
 
         // ---- Coupling gate -------------------------------------------------
         // Greedy completes a fixed leader to the follower's response.  What
@@ -1130,14 +1110,14 @@ namespace highs::bilevel
           const Index ul_rows = Index(data_.ul_num_primal_constraints);
           const Index ll_rows = Index(data_.ll_num_primal_constraints);
           const Index total_rows = ul_rows + ll_rows;
-          coupling_frac_ = total_rows > 0
+          heur_.coupling_frac_ = total_rows > 0
             ? Real(coupling_rows.size()) / Real(total_rows) : Real(0);
           if (::highs::bilevel::util::hbs_env_on("HBS_COUPLING_DIAG", false))
             std::cout << "[coupling] ul_rows=" << ul_rows
                       << " ul_rows_with_ll_vars=" << coupling_rows.size()
                       << " ll_rows=" << ll_rows
                       << " total=" << total_rows
-                      << " coupling_frac=" << coupling_frac_ << "\n";
+                      << " coupling_frac=" << heur_.coupling_frac_ << "\n";
           // The SWEEP threshold: unchanged at 0.10, where the hit table put
           // it.  Raising it would hand the sweep back to instances whose
           // fraction lies in (0.10, 0.15], which no measurement asked for.
@@ -1149,7 +1129,7 @@ namespace highs::bilevel
           // nothing, and its four improvements did not survive a re-run with
           // it disabled -- so `coupling_gated` now decides only whether
           // greedy runs AT ALL (see the completion gate below).
-          const bool coupling_gated = coupling_frac_ > coupling_max;
+          const bool coupling_gated = heur_.coupling_frac_ > coupling_max;
           // The gate now stops the COMPLETION too, not just the sweep, and
           // that is a REVERT: before the follower-completion merge
           // `coupling > coupling_max` disabled greedy-root entirely.  The
@@ -1192,22 +1172,22 @@ namespace highs::bilevel
             ::highs::bilevel::util::hbs_env_on(
               "HBS_GREEDY_COUPLING_GATES_COMPLETION", true);
           const bool completion_gated =
-            gate_completion && coupling_gated && greedy_enabled_;
+            gate_completion && coupling_gated && heur_.greedy_enabled_;
           if (completion_gated)
             {
               if (opts.mode != 0)
-                std::cout << "[greedy-root] disabled: " << coupling_frac_
+                std::cout << "[greedy-root] disabled: " << heur_.coupling_frac_
                           << " of all rows are upper-level rows containing "
                              "lower-level variables (> " << coupling_max
                           << ")\n";
-              greedy_enabled_ = false;
+              heur_.greedy_enabled_ = false;
             }
         }
 
         // LP-point rounding (side-fix + polish), the cheapest peer: one
         // warm LP per root point.  HBS_ROUND=0 opts out; HBS_ROUND_NODES=0
         // keeps the root run but disables the node re-fires.
-        rounding_enabled_ = ::highs::bilevel::util::hbs_env_on("HBS_ROUND", true);
+        heur_.rounding_enabled_ = ::highs::bilevel::util::hbs_env_on("HBS_ROUND", true);
         // The two rounding lanes did OPPOSITE jobs and the 434 attribution
         // sweep separated them cleanly.  Only ONE is left:
         //
@@ -1224,8 +1204,8 @@ namespace highs::bilevel
         //                at its call site.
         // Node re-fires now default OFF -- see the FJ/node-heuristic note
         // below.  HBS_ROUND_NODES=1 restores them.
-        round_nodes_enabled_ =
-          rounding_enabled_ &&
+        heur_.round_nodes_enabled_ =
+          heur_.rounding_enabled_ &&
           ::highs::bilevel::util::hbs_env_on("HBS_ROUND_NODES", false);
 
         // Pair-aware Feasibility Jump, seeded from the best root candidate
@@ -1233,15 +1213,15 @@ namespace highs::bilevel
         // dry-or-negative at -j 1); kept one flag away (HBS_FJ=1) because
         // the -j >= 2 bus-lane regime was not covered -- re-measure before
         // trusting.  (measurement table: docs/heuristics.md)
-        fj_enabled_ = rounding_enabled_ &&
+        heur_.fj_enabled_ = heur_.rounding_enabled_ &&
                       ::highs::bilevel::util::hbs_env_on("HBS_FJ", false);
-        // What fj_enabled_=false suppresses depends on the thread count:
+        // What heur_.fj_enabled_=false suppresses depends on the thread count:
         // root FJ is independently gated on threads >= 2, so at -j 1 this
         // flag only controls the node-level FJ burst (HBS_FJ=1 will NOT
         // bring root FJ back at -j 1).
-        if (opts.mode != 0 && !fj_enabled_ && rounding_enabled_)
+        if (opts.mode != 0 && !heur_.fj_enabled_ && heur_.rounding_enabled_)
           {
-            // NB: padm_opts_ is only assigned below -- read the incoming opts
+            // NB: heur_.padm_opts_ is only assigned below -- read the incoming opts
             if (opts.threads >= 2)
               std::cout << "[fj] off by default: root FJ and node bursts "
                            "(HBS_FJ=1 enables)\n";
@@ -1250,7 +1230,7 @@ namespace highs::bilevel
                            "enables them; root FJ is separately disabled at "
                            "-j 1 regardless)\n";
           }
-        if (opts.mode != 0 && !round_nodes_enabled_ && rounding_enabled_)
+        if (opts.mode != 0 && !heur_.round_nodes_enabled_ && heur_.rounding_enabled_)
           std::cout << "[round-node] off by default (HBS_ROUND_NODES=1 "
                        "enables)\n";
 
@@ -1259,11 +1239,11 @@ namespace highs::bilevel
         // improvement -- a distinct primal move from padm_run_node (penalty
         // re-solve) and round_run_node (single-sigma polish). Inline like
         // its siblings, same budget/backoff/dedup scaffolding. Default ON
-        // (needs the FJ engine, so gated on fj_enabled_); the shared node
+        // (needs the FJ engine, so gated on heur_.fj_enabled_); the shared node
         // warm-up gate (HBS_NODE_HEUR_START) keeps it off easy instances.
         // HBS_FJ_NODE=0 to disable.
-        fj_nodes_enabled_ =
-          fj_enabled_ &&
+        heur_.fj_nodes_enabled_ =
+          heur_.fj_enabled_ &&
           ::highs::bilevel::util::hbs_env_on("HBS_FJ_NODE", true);
 
       }
@@ -1274,7 +1254,7 @@ namespace highs::bilevel
       void
       install_greedy(const PadmRootOptions& opts)
       {
-        if (greedy_enabled_)
+        if (heur_.greedy_enabled_)
           {
             // Hand greedy the C1.d commits so the duals it reads off its
             // private follower LP can be moved onto the KKT model's dual
@@ -1306,17 +1286,17 @@ namespace highs::bilevel
                 const Index r = ll_presolve_.dominated_ub_row(v);
                 if (r >= 0) dom_shift.push_back({ub_off + Index(p), v, r});
               }
-            greedy_.reset(new GreedyHeuristic(model_, data_, dom_shift));
-            if (!greedy_->ok())
+            heur_.greedy_.reset(new GreedyHeuristic(model_, data_, dom_shift));
+            if (!heur_.greedy_->ok())
               {
                 std::cout << "[greedy-root] no lower level detected; "
                              "disabled\n";
-                greedy_.reset();
-                greedy_enabled_ = false;
+                heur_.greedy_.reset();
+                heur_.greedy_enabled_ = false;
               }
-            else if (opts.mode != 0 && greedy_->fc_num_elastic() > 0)
+            else if (opts.mode != 0 && heur_.greedy_->fc_num_elastic() > 0)
               std::cout << "[greedy-root] completion tie-break armed ("
-                        << greedy_->fc_num_elastic()
+                        << heur_.greedy_->fc_num_elastic()
                         << " coupling upper-level rows)\n";
           }
 
@@ -1331,20 +1311,20 @@ namespace highs::bilevel
       {
         configure_root_heuristic_engines(opts);
 
-        if (opts.mode == 0 && !greedy_enabled_ && !rounding_enabled_)
+        if (opts.mode == 0 && !heur_.greedy_enabled_ && !heur_.rounding_enabled_)
           return;
         if (relaxation_mode_ != RelaxationMode::LP_LP)
           {
             if (opts.mode != 0)
               std::cout << "[padm-root] disabled (requires lp-lp relaxation)\n";
-            if (greedy_enabled_)
+            if (heur_.greedy_enabled_)
               std::cout << "[greedy-root] disabled (requires lp-lp "
                            "relaxation)\n";
-            greedy_enabled_ = false;
-            rounding_enabled_ = false;
+            heur_.greedy_enabled_ = false;
+            heur_.rounding_enabled_ = false;
             return;
           }
-        padm_opts_ = opts;
+        heur_.padm_opts_ = opts;
 
         install_greedy(opts);
 
@@ -1353,7 +1333,7 @@ namespace highs::bilevel
         // gated to nodes at or below a minimum depth; node-level rounding
         // consumes the same publications, so it keeps them on when PADM is
         // disabled
-        if ((opts.mode != 0 || round_nodes_enabled_ || fj_nodes_enabled_) &&
+        if ((opts.mode != 0 || heur_.round_nodes_enabled_ || heur_.fj_nodes_enabled_) &&
             opts.node_freq > 0)
           setenv("HIGHS_USERSOL_NODE_FREQ",
                  std::to_string(opts.node_freq).c_str(), 1);
@@ -2359,409 +2339,11 @@ namespace highs::bilevel
       struct SdExactLink { Index u_col = -1; Real M = 0; Index x_col = -1; };
       std::vector<SdExactLink> sd_exact_links_by_row_;
 
-      bool heur_root_done_;             // root portfolio ran AND returned
-      // Set BEFORE the portfolio pass, so it means "the portfolio has had
-      // its shot", success or not.  sepa_round_heuristics gates on this and
-      // not on heur_root_done_: the lane only has to wait its turn, and
-      // tying it to completion turns a thrown portfolio into a silently
-      // disabled lane for the rest of the solve.
-      bool heur_root_attempted_;
-      // The (original-space) root point the portfolio pass ran from.  The
-      // end-of-root call point re-runs the portfolio only when the point
-      // MOVED -- once per SEED, not once per solve (see
-      // root_done_heuristics) -- and while no incumbent exists.
-      RealVector heur_root_seed_;
-      // Pair-side faces the per-separation-round lane has already tried
-      // (decode_key of the published point): a stalling loop that keeps
-      // re-publishing the same face never pays twice.
-      std::unordered_set<std::string> sepa_round_sigmas_;
-      PadmRootOptions padm_opts_;
-      std::unique_ptr<PadmProblem> padm_problem_;  // persistent across invocations
-
-      // Greedy follower-response heuristic (root, peer of PADM).  HiGHS owns
-      // the incumbent; greedy proposes through the same user-solution channel.
-      bool greedy_enabled_ = false;
-      // Table row name of the candidate inject_best actually injected
-      // (empty: nothing injected).  Drives the report table's "used" star.
-      std::string injected_heur_;
-      Real greedy_secs_ = Real(0);         // wall time of the last greedy run
-      // Cooperative cancel for the concurrent greedy root run: set once PADM
-      // has finished and greedy has had its grace period, so a greedy pass much
-      // longer than PADM is abandoned instead of blocking the callback.
-      std::atomic<bool> greedy_cancel_{false};
-      std::unique_ptr<GreedyHeuristic> greedy_;
-
-      // Greedy runs ahead of PADM and its point becomes PADM's warm start +
-      // objective cut (default at -j 1, see setup_root_heuristics).
-      bool       greedy_first_ = false;
-      bool       have_greedy_seed_ = false;
-      Real       greedy_seed_obj_ = Real(1e300);
-      RealVector greedy_seed_xy_;
-      RealVector greedy_seed_duals_;
-      /// Share of ALL rows that are upper-level rows containing lower-level
-      /// variables; drives the greedy coupling gate.
-      Real       coupling_frac_ = Real(0);
-
-      // Root dual bound as of the root-heuristic callback: a candidate that
-      // attains it is optimal, so the remaining root heuristics are skipped.
-      Real root_dual_bound_ = Real(1e300);
-
-      // ---- Root-heuristic budget (HBS_HEUR_POOL_K, 0 disables) ------------
-      // ONE pool for the whole root-heuristic phase, drawn down in run order,
-      // sized from the work the solve has ALREADY done rather than from a
-      // fraction of the user's time limit.
-      //
-      // The old per-heuristic fractions (greedy 5%, PADM 10% of
-      // bnb_time_limit) had two defects.  They made the SEARCH a function of
-      // -t: on ex9_0_100 greedy got 15.0s / 3.0s / 2.0s at -t 300 / 60 / 40
-      // and produced three different trees, so re-running with a larger limit
-      // could return a worse answer.  And they were independent slices, so a
-      // greedy that finished in 0.008s (2AP05-1) handed PADM nothing back.
-      //
-      // heur_clock() at the root callback measures presolve + root LP +
-      // separation -- the only instance-intrinsic cost available at that
-      // moment, in the same units the heuristics will spend, and (under the
-      // default HBS_DETERMINISTIC) denominated in synthetic ticks rather than
-      // wall clock.  So the pool is deterministic and scales with instance
-      // hardness by construction.
-      // 2026-09-15 REDESIGN.  The pool is now a SOFT budget for the whole
-      // consecutive chain (completion -> PADM -> sweep), sized as a fixed
-      // FRACTION of the user's time limit instead of from root work, and
-      // checked BETWEEN engines rather than inside them:
-      //
-      //   * completion runs UNCAPPED (the wall deadline is its only bound).
-      //     A truncated follower LP yields NOTHING -- that is the whole
-      //     mechanism behind the five no-primal instances -- so cutting an
-      //     engine off mid-run does not save work, it destroys it.
-      //   * PADM then runs unconditionally while we are under the budget.
-      //   * if an engine finishes with a POINT in hand and the accumulated
-      //     heuristic spend is over the budget, the chain stops.  With NO
-      //     point we keep going: a point is worth more than the budget.
-      //
-      // SIZING (HBS_HEUR_POOL_FRAC, default 0.05 -> 15 s at -t 300), and the
-      // value was MEASURED, not assumed.  The old formula's two tails pull
-      // in opposite directions and only one of them is visible from the
-      // instances that motivated this:
-      //
-      //   * upper tail: `1.5 * root_work` gives ~117 s on
-      //     neos-5104907-jarama_0_100 and ~84 s on neos-5049753-cuanza_0_100
-      //     at -t 300 -- 39% and 28% of the user's limit.
-      //   * lower tail, and this is the one that decides k: root_work is
-      //     under a second on most of the curated set, so the pool is its
-      //     `max(2, ...)` FLOOR.  The shipped, measured-best budget for the
-      //     whole chain is therefore ~2 s on a typical instance, and any k
-      //     that puts the pool far above that is not "a budget" -- it is a
-      //     licence for the two engines that expand to fill one.
-      //
-      // Measured with the redesign in place, root-heuristic seconds at -t 300
-      // (`bd131ac21` in brackets), objective identical in every cell:
-      //     tbfp-network_0_100     k=0.10  33.3   k=0.05 15.2   k=0.02  8.4  [8.6]
-      //     eilA101-2_0_100        k=0.10  32.7   k=0.05 (n/a)  k=0.02  6.8  [6.9]
-      //     supportcase6_0_100     k=0.10  43.3                              [4.1]
-      // i.e. the larger pools bought 25-40 s of PADM and bound-move sweep
-      // per instance and changed NO objective.  The two pathologies are far
-      // above any of these values, so they trip the between-engine check at
-      // every k.
-      //
-      // 0.05 (2026-09-15, user decision).  Two things to be honest about.
-      //
-      // First, the sweep above was taken with ROUNDING OUTSIDE the budget:
-      // round-relax and the polish ran whatever the pool said, so a pool
-      // sized against the engines it did bound was sized against an
-      // incomplete chain.  The rounding tax is real and measured -- 9.17 s
-      // on neos-5104907-jarama_0_100 -- and raising the fraction is what
-      // leaves room for it once a rule brings it in.
-      //
-      // Second, and this is the part a later reader would otherwise get
-      // wrong: rounding is NOT in the budget at the shipped default.
-      // HBS_HEUR_ROUND_BUDGETED ships OFF, because round-cand is an
-      // IMPROVER and a blanket stop suppresses it.  So this raise does not
-      // yet buy the
-      // slack it was asked for; it makes the room ahead of the rule, and
-      // what it costs meanwhile is bounded by the sweep above -- the two
-      // capped engines expand into a bigger pool and change no objective.
-      //
-      // 15 s at -t 300, with the cheap end of the set still bounded below
-      // by the same 2 s floor.
-      // HBS_HEUR_POOL_FRAC=0 restores the old root-work formula.
-      // Wall-clock anchor for wall_left(); see note_callback_entry.
-      Real heur_wall_at_entry_ = Real(0);
-      std::chrono::steady_clock::time_point heur_wall_anchor_{};
-      bool heur_wall_valid_ = false;
-
-      // Soft chain budget, WALL seconds (0.05 * bnb_time_limit).  A
-      // wall-clock overshoot detector, not an effort budget: every
-      // per-engine cap is tick-denominated, this one is not.  See the
-      // pool draw in kkt_heuristics.hpp, padm_run_root.
-      Real heur_pool_ = Real(0);      // total pool, WALL seconds
-      Real heur_spent_ = Real(0);     // drawn down by each heuristic in turn
-
-      // ATTRIBUTION MODE (HBS_HEUR_ALL, default OFF).
-      //
-      // The chain has no diminishing-returns rule: it stops only on the wall
-      // deadline, on a proven-optimal candidate, or on (budget spent AND a
-      // good-enough point in hand).  It never stops on "the last several
-      // engines all produced nothing", so a cheap early win guarantees
-      // maximum waste -- `tbfp-network_0_100`, greedy holds the answer at
-      // 0.9 s and the chain then spends 16.0 s producing nothing (`padm-root`
-      // 6.14, `greedy-sweep` 4.20 re-deriving the SAME 67.9797, `round-relax`
-      // 5.44, `round-cand` 0.25) and overruns a 300 s limit by 8.88 s.
-      //
-      // Before ANY gate is added, the per-engine contribution has to be
-      // measured -- twice now something has been gated before it was known
-      // what it did.  This knob is that measurement arm: it removes the
-      // BUDGET from every decision so that each engine actually runs, and
-      // HBS_HEUR_ATTR then reports what each one produced.
-      //
-      // Exactly two things change, and both are budget-only:
-      //   * chain_budget_check() can no longer latch on the pool (the WALL
-      //     branch is untouched: we accept overrun, not runaway), and
-      //   * heur_pool_left() reports the WHOLE pool instead of the
-      //     leftovers, so every engine sized from it gets the same shot as
-      //     the first one rather than 1 s of floor.
-      // Everything else -- the two coupling thresholds that order the chain
-      // and gate the sweep, `!padm_found`, `stopped_at_bound`, the wall
-      // clamp in heur_budget -- is deliberately UNCHANGED.
-      //
-      // NOT changed, and the deviation is deliberate: padm_run_root's
-      // `min_cap` override still consults have_point().  Ignoring it there
-      // would hand PADM the entire remaining time limit on every instance,
-      // which does not make the attribution run more informative -- it makes
-      // every engine after PADM unmeasurable.  The full pool is the fair
-      // shot; the whole limit is not a shot, it is the limit.
-      const bool heur_all_ =
-        ::highs::bilevel::util::hbs_env_on("HBS_HEUR_ALL", false);
-
-      Real heur_pool_left() const
-      {
-        return heur_all_ ? heur_pool_
-                         : std::max(Real(0), heur_pool_ - heur_spent_);
-      }
-
-      // Size of the soft chain budget.  ONE formula, used by the portfolio
-      // pass and by the per-separation-round lane, so the two can never
-      // disagree about how big the pool is (they did: the lane re-grew the
-      // pool with the root-work formula, which is what let it reach 117 s).
-      Real heur_pool_size(const HighsCallbackOutput* d) const
-      {
-        Real frac = Real(0.05);
-        if (const char* f = std::getenv("HBS_HEUR_POOL_FRAC"))
-          frac = Real(std::atof(f));
-        if (frac > Real(0))
-          return std::max(Real(2), frac * padm_opts_.bnb_time_limit);
-        // --- legacy: pool sized from the root work already spent ---------
-        Real pool_k = Real(1.5);
-        if (const char* k = std::getenv("HBS_HEUR_POOL_K"))
-          pool_k = Real(std::atof(k));
-        if (pool_k <= Real(0))
-          return Real(0);   // per-heuristic fractions, no pool at all
-        const Real root_work = heur_clock(d);
-        const bool pool_full =
-          ::highs::bilevel::util::hbs_env_on("HBS_HEUR_POOL_FULL", false);
-        const Real ceiling = pool_full
-          ? padm_opts_.bnb_time_limit - root_work
-          : std::min(pool_k * root_work,
-                     padm_opts_.bnb_time_limit - root_work);
-        return std::max(Real(2), ceiling);
-      }
-
-      // LP-point rounding heuristic (side-fix + polish), peer of PADM and
-      // greedy; built lazily at the first root callback (model_ is final
-      // there).  Reuses compl_pairs_/compl_row_pairs_ directly.
-      bool rounding_enabled_ = false;
-      std::unique_ptr<rounding::BilevelRounding> rounding_;
-
-      // pair-aware Feasibility Jump (root peer, seeded from the best
-      // candidate; see bilevel_fj.hpp).  Owns a dedicated polisher: its
-      // lane overlaps the rounding lane, which mutates rounding_'s model.
-      bool fj_enabled_ = false;
-      std::unique_ptr<fj::FjHeuristic> fj_;
-      std::unique_ptr<rounding::BilevelRounding> fj_polisher_;
-
-      // node-level FJ bursts (Dive origin), round_run_node-style budgeting
-      // plus a node-pattern dedup across fires; reuses fj_/fj_polisher_.
-      bool  fj_nodes_enabled_ = false;
-      Real  fj_node_secs_ = Real(0);
-      Count fj_node_runs_ = Count(0);
-      Count fj_node_seen_ = Count(0);
-      Count fj_node_backoff_ = Count(1);
-      Count fj_node_nonimp_ = Count(0);
-      std::unordered_set<std::string> fj_node_sigmas_;
-
-      // node-level rounding re-fires (Dive origin), padm_run_node-style
-      // budgeting plus a sigma dedup across fires
-      bool  round_nodes_enabled_ = false;
-      Real  round_node_secs_ = Real(0);
-      Count round_node_runs_ = Count(0);
-      Count round_node_seen_ = Count(0);
-      Count round_node_backoff_ = Count(1);
-      Count round_node_nonimp_ = Count(0);
-      std::unordered_set<std::string> round_node_sigmas_;
-
-      // Shared hard-stop for ALL node heuristics (padm/round/fj-node): after
-      // node_heur_dry_max_ CONSECUTIVE Dive callbacks in which at least one
-      // node heuristic actually ran but NONE improved the incumbent, latch
-      // them all off for the rest of the solve.  Conservative: never fires
-      // before a run has had its chance.  HBS_NODE_HEUR_DRY_MAX=0 opts out.
-      // (motivating measurement: docs/heuristics.md)
-      bool  node_heur_off_ = false;             // latched off for the solve
-      Count node_heur_dry_streak_ = Count(0);   // consecutive dry Dive passes
-      bool  node_heur_ran_this_call_ = false;   // any heuristic ran this call
-      bool  node_heur_improved_this_call_ = false;  // any injected this call
-      Count node_heur_dry_max_ = Count(std::max(
-          0, ::highs::bilevel::util::hbs_env_int("HBS_NODE_HEUR_DRY_MAX", 8)));
-      // COMBINED wall-budget cap across all three node heuristics: a single
-      // shared pool (fraction of the B&B time limit) as the hard bound on
-      // node-heuristic overhead; the per-heuristic 5% pools remain as a
-      // secondary guard.  HBS_NODE_HEUR_POOL_FRAC=0 opts out.
-      // (sizing rationale: docs/heuristics.md)
-      Real node_heur_pool_frac_ = [] {
-        const char* s = std::getenv("HBS_NODE_HEUR_POOL_FRAC");
-        return Real(s ? std::max(0.0, std::atof(s)) : 0.02);
-      }();
-      // --- Deterministic effort accounting (HBS_DETERMINISTIC=1) ---------
-      // In deterministic mode the wall-clock heuristic budgets are driven by
-      // cumulative simplex WORK instead (synthetic_ticks, converted to
-      // second-equivalents so every existing constant keeps its meaning).
-      // (why ticks, calibration measurements: docs/determinism.md and
-      //  det_effort.hpp)
-      // "Elapsed", in the seconds every existing budget is written in.
-      static Real heur_clock(const HighsCallbackOutput* d)
-      {
-        return det_effort()
-          ? Real(d->synthetic_ticks) / det_ticks_per_sec()
-          : Real(d->running_time);
-      }
-      // Effort left in the whole B&B budget, in the same seconds every
-      // heuristic cap is written in.  ALWAYS via heur_clock, never via
-      // d->running_time: under HBS_DETERMINISTIC (default on) the caps are
-      // tick-denominated, and a wall read here lets machine speed decide
-      // whether a heuristic fires and thus reshapes the tree.  That is not
-      // hypothetical -- backlog 3.3 is a wall-clock quantity clamping a tick
-      // budget, and the xu coin-flip was a wall race in exactly this spot.
-      Real bnb_time_left(const HighsCallbackOutput* d) const
-      { return padm_opts_.bnb_time_limit - heur_clock(d); }
-
-      // ---- THE ONE definition of "wall time left" ------------------------
-      //
-      // d->running_time is written ONCE per callback, at
-      // HighsMipSolverData::setCallbackDataOut, immediately before the
-      // callback is invoked.  It does NOT advance while the chain runs, and
-      // the chain runs for minutes.  Every wall cap of the form
-      //   bnb_time_limit - d->running_time
-      // is therefore correct for the FIRST engine and stale for every engine
-      // after it: the subtrahend is time already spent, so the clamp stops
-      // binding exactly when it is needed.
-      //
-      // Measured shape of the bug (-t 300, callback entry at running_time
-      // 20 s): the completion burns 150 s and finds nothing, so nothing
-      // latches; padm_run_root is then handed min_cap = bnb_time_left and a
-      // wall_cap of 300 - 20 = 280 s, counted from when PADM STARTS -- i.e.
-      // PADM begins at wall 170 s holding a 280 s deadline.  Worst-case
-      // overrun is one whole bnb_time_limit.
-      //
-      // The correction already existed as a lambda local to
-      // root_portfolio_pass and could not be reached from padm_run_root,
-      // greedy_compute_root or heur_budget (different function, different
-      // class), which is exactly why it was applied once and never
-      // propagated.  It lives here now and there is ONE of it.
-      //
-      // FRAME OF REFERENCE (checked, not assumed): bnb_time_limit is re-based
-      // to `-t minus preparation` by set_heuristic_time_budget, and
-      // running_time is the HiGHS MIP timer, which starts after prep.  Both
-      // sides measure from the same origin, so the subtraction is sound --
-      // the defect was only ever the stale read.
-      //
-      // WALL, deliberately, and NOT via heur_clock: this is the user's
-      // -t contract, which is a wall-clock promise.  It is a CLAMP on top of
-      // the tick-denominated budgets, never a substitute for them -- it can
-      // only ever shorten a cap, so it cannot make a heuristic fire that the
-      // deterministic budget would not have fired.
-      void note_callback_entry(const HighsCallbackOutput* d)
-      {
-        heur_wall_at_entry_ = Real(d->running_time);
-        heur_wall_anchor_   = std::chrono::steady_clock::now();
-        heur_wall_valid_    = true;
-      }
-
-      Real wall_left(const HighsCallbackOutput* d) const
-      {
-        if (!heur_wall_valid_)              // no entry recorded: fall back to
-          return padm_opts_.bnb_time_limit  // the snapshot, never worse than
-                 - Real(d->running_time);   // the old behaviour
-        return padm_opts_.bnb_time_limit - heur_wall_at_entry_
-          - std::chrono::duration<Real>(
-              std::chrono::steady_clock::now() - heur_wall_anchor_).count();
-      }
-
-      // The heuristic cap formula: an engine's own cap, clamped against the
-      // effort left, floored so a nearly-exhausted budget still buys one
-      // usable attempt rather than a degenerate zero-length run.  Written out
-      // by hand at seven sites before this; the floor is the part that varies
-      // (1s everywhere except fj_time_cap's 0.5s), so it is a parameter.
-      Real heur_budget(Real cap, Real floor,
-                       const HighsCallbackOutput* d) const
-      {
-        // TWO clamps, and they are not the same clamp.
-        //
-        // bnb_time_left is TICK-denominated under HBS_DETERMINISTIC (default
-        // on): that is the EFFORT budget, and it is what keeps the search
-        // reproducible across machines.  Keep it.
-        //
-        // But ticks are not seconds.  determinism.md puts the calibration
-        // tolerance at roughly 3x, so a phase that respects its tick budget
-        // can still run far past the wall deadline the user asked for -- and
-        // several phases each doing that COMPOUND.  Measured on
-        // neos-5104907-jarama_0_100 at -t 300: root LP 3.89 + separation 0.47
-        // + root heuristics 116.93 + compl. probe 69.09 + B&B ~156 = 346s of
-        // Solve, every phase inside its own allowance and the total 15% over.
-        //
-        // So also clamp by the WALL time actually remaining.  When the time is
-        // up it is up; that is a contract with the caller, not a modelling
-        // choice, and it has nothing to do with determinism -- this clamp only
-        // ever binds where we were going to break the stated limit anyway.
-        // HBS_HEUR_WALL_CLAMP=0 restores the tick-only budget.
-        const Real tick_left = bnb_time_left(d);
-        Real left = tick_left;
-        if (::highs::bilevel::util::hbs_env_on("HBS_HEUR_WALL_CLAMP", true))
-          {
-            left = std::min(left, std::max(Real(0), wall_left(d)));
-          }
-        return std::max(floor, std::min(cap, left));
-      }
-
-      // Sum of the three per-engine wall accumulators, i.e. total node-heur
-      // wall so far.  Cheap to recompute from the existing *_secs_ members.
-      Real node_heur_wall() const
-      { return padm_node_secs_ + round_node_secs_ + fj_node_secs_; }
-      bool node_heur_pool_exhausted() const
-      {
-        return node_heur_pool_frac_ > Real(0) &&
-               node_heur_wall() >=
-                   node_heur_pool_frac_ * padm_opts_.bnb_time_limit;
-      }
-
-      int  sc_diag_nodes_ = 0;             // strat-cut diagnostic node counter
-
-      // One aggregated root-heuristics table instead of per-heuristic spew.
-      struct HeurResult
-      {
-        std::string name;
-        bool   has_obj;   // heuristic produced a bilevel point
-        Real   obj;
-        Real   secs;
-      };
-      std::vector<HeurResult> heur_results_;
-
-      // RAII: silence std::cout for its lifetime (hides native PADM solver
-      // output -- "Iterate ignored", "Improvement round", etc.).
-      struct CoutSilencer
-      {
-        std::streambuf* old_;
-        std::ostringstream sink_;
-        CoutSilencer() : old_(std::cout.rdbuf()) { std::cout.rdbuf(sink_.rdbuf()); }
-        ~CoutSilencer() { std::cout.rdbuf(old_); }
-      };
+      // ALL root/node heuristic state -- engines, flags, seeds, latches,
+      // budgets, node backoff, results -- lives on the manager (see
+      // core/heur_manager.hpp).  The friend KktHeuristics view reaches it
+      // as r_.heur_.<name>; nothing else may.
+      HeurManager heur_;
 
       // Heuristics fire-count summary -- body in KktHeuristics.
       void
@@ -2769,16 +2351,6 @@ namespace highs::bilevel
       { KktHeuristics<Self>(const_cast<Self&>(*this))
           .print_heuristics_summary(); }
 
-      // Distinct problems for the parallel root PADM portfolio (one per worker,
-      // single-threaded subproblems); built once, cached across invocations.
-      std::vector<std::unique_ptr<PadmProblem>> padm_portfolio_problems_;
-      Real  padm_penalty0_ = Real(64);  // scale-aware penalty; node re-seeds use it
-      Real  padm_ladder_penalty_ = Real(1);  // penalty that opened the last root run
-      Real  padm_node_secs_ = Real(0);  // cumulative node-run wall clock
-      Count padm_node_runs_ = Count(0);
-      Count padm_node_seen_ = Count(0); // published node points seen
-      Count padm_node_backoff_ = Count(1);  // skip cadence after dry runs
-      Count padm_node_nonimp_ = Count(0);   // consecutive non-improving runs
 
       RelaxationMode relaxation_mode_;
 
