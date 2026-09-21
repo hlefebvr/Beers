@@ -223,9 +223,15 @@ namespace highs::bilevel::util
 
   inline std::string log_phase_close_measured(double phase_secs)
   {
+    // Same no-op-when-closed rule as log_phase_close, and the check comes
+    // FIRST for the same reason: a closed phase must leave the mark alone, or
+    // a later close computes its figure from a mark this call moved.  Today
+    // every close is followed by a begin, which resets it -- but a helper
+    // whose correctness depends on its callers' ordering is one refactor away
+    // from a wrong number in the log.
+    if (!log_phase_open()) return std::string();
     const double now = log_now();
     log_phase_mark() = now;
-    if (!log_phase_open()) return std::string();
     log_phase_open() = false;
     return log_dim(log_secs(phase_secs) + " / " + log_secs(now) + " total")
            + "\n";
