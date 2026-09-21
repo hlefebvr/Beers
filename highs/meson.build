@@ -289,6 +289,7 @@ _srcs = [
     'mip/HighsSdCapBoundCuts.cpp',
     'mip/HighsSdRootAggregate.cpp',
     'mip/HighsTransformedLp.cpp',
+    'bilevel/core/kkt_heuristics.cpp',
     'model/HighsHessian.cpp',
     'model/HighsHessianUtils.cpp',
     'model/HighsModel.cpp',

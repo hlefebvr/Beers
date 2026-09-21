@@ -219,6 +219,7 @@ $RECYCLE.BIN/
 *.egg-info
 dist/
 build/
+build-split/
 build_release*/
 build_native/
 build_pgo/

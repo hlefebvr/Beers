@@ -401,6 +401,7 @@ set(highs_sources
     mip/HighsSdRootAggregate.cpp
     mip/HighsSdCapBoundCuts.cpp
     mip/HighsTransformedLp.cpp
+    bilevel/core/kkt_heuristics.cpp
     model/HighsHessian.cpp
     model/HighsHessianUtils.cpp
     model/HighsModel.cpp
@@ -539,6 +540,7 @@ set(highs_headers
     mip/HighsSdRootAggregate.h
     mip/HighsTransformedLp.h
     mip/MipTimer.h
+    bilevel/core/kkt_heuristics.h
     model/HighsHessian.h
     model/HighsHessianUtils.h
     model/HighsModel.h

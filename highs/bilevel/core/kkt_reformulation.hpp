@@ -68,7 +68,6 @@
 #include <bilevel/core/bilevel_greedy.hpp>
 #include <bilevel/core/bilevel_rounding.hpp>
 #include <bilevel/core/bilevel_fj.hpp>
-#include <bilevel/core/kkt_heuristics.hpp>
 #include <bilevel/padm/padm_reformulation.hpp>
 #include <bilevel/padm/padm_heuristic.hpp>
 #include <bilevel/padm/padm_portfolio.hpp>
@@ -80,11 +79,21 @@ namespace highs::bilevel
   {
     using RelaxationMode = highs::bilevel::padm_heuristic::RelaxationMode;
 
+    // heuristics component (kkt_heuristics.h): a plain class that holds a
+    // reference to this object and works on its members through the
+    // friendship.  Only forward-declared here -- its two construction sites
+    // (the HeurHookAdapter override and the print_heuristics_summary
+    // forwarder) have their bodies in kkt_heuristics.cpp, where the complete
+    // type is available.  This one-directional dependency is what lets the
+    // header stop including the heuristics header (the old class template
+    // existed only to break that include cycle).
+    class KktHeuristics;
+
     class KktReformulation
     {
-      // heuristics component (kkt_heuristics.hpp): stateless, works on this
+      // heuristics component (kkt_heuristics.h): stateless, works on this
       // object's members through the friendship
-      template <class> friend class KktHeuristics;
+      friend class KktHeuristics;
 
     public:
       using Self = KktReformulation;
@@ -2276,49 +2285,15 @@ namespace highs::bilevel
       struct HeurHookAdapter final : HighsMipHeuristicHook
       {
         Self* owner = nullptr;
+        // Body in kkt_heuristics.cpp (constructs the complete KktHeuristics).
+        // A heuristic failing must never propagate into the MIP search: this
+        // is the ONLY frame between the handlers and
+        // HighsMipSolverData::queryExternalSolution, so it catches and
+        // swallows LOUDLY -- see the fuller note with the definition.
         void
         runHeuristics(HighsMipHeuristicCallPoint call_point,
                       const HighsCallbackOutput& data_out,
-                      HighsCallbackInput& data_in) override
-        {
-          // A heuristic failing must never propagate into the MIP search.
-          // This is the ONLY frame between the handlers and
-          // HighsMipSolverData::queryExternalSolution: run_heuristics is a
-          // bare switch and the four handlers all do throwing work
-          // (build_models, ensure_padm_problem, build_polish, allocations),
-          // so without this an out-of-memory in a heuristic unwinds through
-          // the middle of the search with the certifier armed and the node
-          // stack live.  Swallowed LOUDLY -- a silent catch would turn a
-          // reproducible failure into "the heuristics just never fire".
-          //
-          // Deliberately NOT cleared here: data_in.user_has_solution.
-          // Clearing it would throw away a point an EARLIER producer armed
-          // just because a later one failed.  Safe to leave armed because
-          // the CONSUMER certifies -- queryExternalSolution's tail runs
-          // `if (!certifyUserSolution(data_in.user_solution)) return;` before
-          // addIncumbent -- so even a half-written vector from a producer
-          // that threw mid-setSolution is rejected there, not trusted.
-          // NB the arming itself carries no verdict: HighsCallbackInput::
-          // setSolution sets user_has_solution unconditionally.  Do not add a
-          // fast path that skips certification on the strength of this flag.
-          try
-            {
-              KktHeuristics<Self>(*owner).run_heuristics(call_point, &data_out,
-                                                         &data_in);
-            }
-          catch (const std::exception& e)
-            {
-              std::cerr << "[heur] call point " << int(call_point)
-                        << " aborted: " << e.what()
-                        << " -- search continues without it\n";
-            }
-          catch (...)
-            {
-              std::cerr << "[heur] call point " << int(call_point)
-                        << " aborted: unknown exception"
-                        << " -- search continues without it\n";
-            }
-        }
+                      HighsCallbackInput& data_in) override;
       };
       HeurHookAdapter heur_hook_;
 
@@ -2382,11 +2357,10 @@ namespace highs::bilevel
       // as r_.heur_.<name>; nothing else may.
       HeurManager heur_;
 
-      // Heuristics fire-count summary -- body in KktHeuristics.
+      // Heuristics fire-count summary -- body in kkt_heuristics.cpp (it
+      // constructs the complete KktHeuristics and forwards).
       void
-      print_heuristics_summary() const
-      { KktHeuristics<Self>(const_cast<Self&>(*this))
-          .print_heuristics_summary(); }
+      print_heuristics_summary() const;
 
 
       RelaxationMode relaxation_mode_;
