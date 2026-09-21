@@ -410,6 +410,7 @@ set(highs_sources
     bilevel/core/ll_presolve.cpp
     bilevel/core/slater_dual_bounds.cpp
     bilevel/core/solver.cpp
+    bilevel/core/strategy_cuts.cpp
     bilevel/data/highs_model_ops.cpp
     bilevel/data/instance_loader.cpp
     bilevel/data/model_builder.cpp
@@ -562,6 +563,7 @@ set(highs_headers
     bilevel/core/ll_presolve.h
     bilevel/core/slater_dual_bounds.h
     bilevel/core/solver.h
+    bilevel/core/strategy_cuts.h
     bilevel/data/highs_model_ops.h
     bilevel/data/instance_loader.h
     bilevel/data/model_builder.h

@@ -35,7 +35,7 @@
 #include <string>
 #include <vector>
 
-#include <bilevel/core/strategy_cuts.hpp>
+#include <bilevel/core/strategy_cuts.h>
 #include <bilevel/data/file_handling.hpp>
 #include <bilevel/data/highs_model_ops.h>
 #include <bilevel/data/instance_data.hpp>
