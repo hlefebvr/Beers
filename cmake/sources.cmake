@@ -402,6 +402,7 @@ set(highs_sources
     mip/HighsSdCapBoundCuts.cpp
     mip/HighsTransformedLp.cpp
     bilevel/core/bilevel_fj.cpp
+    bilevel/core/bilevel_rounding.cpp
     bilevel/core/kkt_heuristics.cpp
     bilevel/core/kkt_reformulation.cpp
     bilevel/core/ll_presolve.cpp
@@ -551,6 +552,7 @@ set(highs_headers
     mip/HighsTransformedLp.h
     mip/MipTimer.h
     bilevel/core/bilevel_fj.h
+    bilevel/core/bilevel_rounding.h
     bilevel/core/kkt_heuristics.h
     bilevel/core/kkt_reformulation.h
     bilevel/core/ll_presolve.h

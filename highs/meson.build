@@ -290,6 +290,7 @@ _srcs = [
     'mip/HighsSdRootAggregate.cpp',
     'mip/HighsTransformedLp.cpp',
     'bilevel/core/bilevel_fj.cpp',
+    'bilevel/core/bilevel_rounding.cpp',
     'bilevel/core/kkt_heuristics.cpp',
     'bilevel/core/kkt_reformulation.cpp',
     'bilevel/core/ll_presolve.cpp',

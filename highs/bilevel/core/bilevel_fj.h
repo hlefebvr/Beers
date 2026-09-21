@@ -34,7 +34,7 @@
 
 #include <Highs.h>
 
-#include <bilevel/core/bilevel_rounding.hpp>
+#include <bilevel/core/bilevel_rounding.h>
 #include <bilevel/data/env_flag.hpp>
 #include "bilevel/core/det_effort.hpp"
 
