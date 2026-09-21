@@ -507,7 +507,7 @@ namespace highs::bilevel
         std::cout << "Detected implied-binary leader: using the exact "
                      "strong-duality formulation ("
                   << data_.num_linking_variables
-                  << " linking vars binarized, complementarity dropped)\n";
+                  << " linking vars binarized, complementarity dropped)\n\n";
       }
 
       // Publish the per-link data the LAZY capacity-bound separator needs

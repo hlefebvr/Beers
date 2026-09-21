@@ -8971,8 +8971,13 @@ HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
   const bool silent = silentLog();
   if (options->presolve != kHighsOffString) {
     if (!silent)
+      // Name the model: on a bilevel run this is the KKT reformulation, not
+      // the instance the user handed in, and the log above it talks about
+      // both.  A vanilla MIP keeps the stock wording.
       highsLogUser(options->log_options, HighsLogType::kInfo,
-                   "Presolving model\n");
+                   model->bilevel_.from_bilevel_driver()
+                       ? "Presolving KKT model\n"
+                       : "Presolving model\n");
   }
   // Set up the logic to allow presolve rules, and logging for their
   // effectiveness

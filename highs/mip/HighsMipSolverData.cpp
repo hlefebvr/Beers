@@ -885,26 +885,33 @@ void HighsMipSolverData::finishSymmetryDetection(
   highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
                "\nSymmetry detection completed in%s\n", symmetry_time.c_str());
 
+  // Upstream closes this block with a blank line because a tree display ROW
+  // follows it.  In a bilevel run the next thing is the tree HEADER, which
+  // opens with its own blank line -- so the block closes with a single
+  // newline and the reader gets one separator, not two.
+  const char* sym_tail =
+      mipsolver.model_->bilevel_.from_bilevel_driver() ? "\n" : "\n\n";
   if (symmetries.numGenerators == 0) {
     detectSymmetries = false;
     highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-                 "No symmetry present\n\n");
+                 "No symmetry present%s", sym_tail);
   } else if (symmetries.orbitopes.size() == 0) {
     highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-                 "Found %d generator(s)\n\n", int(symmetries.numGenerators));
+                 "Found %d generator(s)%s", int(symmetries.numGenerators),
+                 sym_tail);
 
   } else {
     if (symmetries.numPerms != 0) {
       highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
                    "Found %d generator(s) and %d full orbitope(s) acting on %d "
-                   "columns\n\n",
+                   "columns%s",
                    int(symmetries.numPerms), int(symmetries.orbitopes.size()),
-                   int(symmetries.columnToOrbitope.size()));
+                   int(symmetries.columnToOrbitope.size()), sym_tail);
     } else {
       highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-                   "Found %d full orbitope(s) acting on %d columns\n\n",
+                   "Found %d full orbitope(s) acting on %d columns%s",
                    int(symmetries.orbitopes.size()),
-                   int(symmetries.columnToOrbitope.size()));
+                   int(symmetries.columnToOrbitope.size()), sym_tail);
     }
   }
   symData.reset();
