@@ -36,7 +36,7 @@
 #include <bilevel/data/highs_model_ops.hpp>
 #include <bilevel/core/bilevel_greedy.hpp>
 #include <bilevel/core/bilevel_rounding.hpp>
-#include <bilevel/core/bilevel_fj.hpp>
+#include <bilevel/core/bilevel_fj.h>
 #include <bilevel/padm/padm_reformulation.h>
 #include <bilevel/padm/padm_heuristic.h>
 #include <bilevel/padm/padm_portfolio.hpp>

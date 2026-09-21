@@ -39,7 +39,7 @@
 
 #include "Highs.h"
 
-#include <bilevel/core/bilevel_fj.hpp>
+#include <bilevel/core/bilevel_fj.h>
 #include <bilevel/core/bilevel_greedy.hpp>
 #include <bilevel/core/bilevel_rounding.hpp>
 #include <bilevel/core/det_effort.hpp>
