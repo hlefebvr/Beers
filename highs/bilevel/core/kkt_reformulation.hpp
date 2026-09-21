@@ -1241,12 +1241,13 @@ namespace highs::bilevel
         int   node_min_depth  = 0;        //< nodes shallower than this neither fire nor count
       };
 
-      // Root-heuristic manager setup: registers the single user-solution
-      // callback under which every root heuristic (PADM portfolio, greedy
-      // follower-response, LP-point rounding) runs as an isolated peer; the
-      // manager collects their candidates and injects the best one.
+      // Decide which root-heuristic engines run: thread policy,
+      // greedy-first, the greedy coupling gate, rounding, FJ and their node
+      // variants, with the console notes that document each default.
+      // Writes the engine flags on *this; the caller applies the mode /
+      // relaxation early-outs on top.
       void
-      setup_root_heuristics(const PadmRootOptions& opts)
+      configure_root_heuristic_engines(const PadmRootOptions& opts)
       {
         // Greedy follower-response heuristic, peer of PADM.  Thread policy:
         //   j == 1 : PADM only (greedy off) -- no spare thread to run it on.
@@ -1487,21 +1488,14 @@ namespace highs::bilevel
           fj_enabled_ &&
           ::highs::bilevel::util::hbs_env_on("HBS_FJ_NODE", true);
 
-        if (opts.mode == 0 && !greedy_enabled_ && !rounding_enabled_)
-          return;
-        if (relaxation_mode_ != RelaxationMode::LP_LP)
-          {
-            if (opts.mode != 0)
-              std::cout << "[padm-root] disabled (requires lp-lp relaxation)\n";
-            if (greedy_enabled_)
-              std::cout << "[greedy-root] disabled (requires lp-lp "
-                           "relaxation)\n";
-            greedy_enabled_ = false;
-            rounding_enabled_ = false;
-            return;
-          }
-        padm_opts_ = opts;
+      }
 
+      // Build greedy with its C1.d dominated-multiplier shift list (see the
+      // block comment inside); disables greedy when no lower level is
+      // detected.
+      void
+      install_greedy(const PadmRootOptions& opts)
+      {
         if (greedy_enabled_)
           {
             // Hand greedy the C1.d commits so the duals it reads off its
@@ -1547,6 +1541,34 @@ namespace highs::bilevel
                         << greedy_->fc_num_elastic()
                         << " coupling upper-level rows)\n";
           }
+
+      }
+
+      // Root-heuristic manager setup: registers the single user-solution
+      // callback under which every root heuristic (PADM portfolio, greedy
+      // follower-response, LP-point rounding) runs as an isolated peer; the
+      // manager collects their candidates and injects the best one.
+      void
+      setup_root_heuristics(const PadmRootOptions& opts)
+      {
+        configure_root_heuristic_engines(opts);
+
+        if (opts.mode == 0 && !greedy_enabled_ && !rounding_enabled_)
+          return;
+        if (relaxation_mode_ != RelaxationMode::LP_LP)
+          {
+            if (opts.mode != 0)
+              std::cout << "[padm-root] disabled (requires lp-lp relaxation)\n";
+            if (greedy_enabled_)
+              std::cout << "[greedy-root] disabled (requires lp-lp "
+                           "relaxation)\n";
+            greedy_enabled_ = false;
+            rounding_enabled_ = false;
+            return;
+          }
+        padm_opts_ = opts;
+
+        install_greedy(opts);
 
         // the fork publishes the node LP point at every K-th evaluated open
         // node when this is set (read in the fork's runSetup), optionally
