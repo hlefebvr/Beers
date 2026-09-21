@@ -26,7 +26,7 @@
 #include <vector>
 
 #include <bilevel/core/dual_bound_provider.h>
-#include <bilevel/core/lambda_bound_derivation.hpp>
+#include <bilevel/core/lambda_bound_derivation.h>
 
 namespace highs::bilevel
 {

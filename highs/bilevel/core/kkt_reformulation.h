@@ -63,7 +63,7 @@
 #include <bilevel/core/slater_dual_bounds.h>
 #include <bilevel/core/strategy_cuts.h>
 #include <bilevel/core/dual_bound_provider.h>
-#include <bilevel/core/lambda_bound_derivation.hpp>
+#include <bilevel/core/lambda_bound_derivation.h>
 #include <bilevel/core/lambda_bound_oracle.hpp>
 #include <bilevel/core/bilevel_greedy.hpp>
 #include <bilevel/core/bilevel_rounding.h>

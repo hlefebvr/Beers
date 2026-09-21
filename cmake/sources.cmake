@@ -409,6 +409,7 @@ set(highs_sources
     bilevel/core/kkt_heuristics.cpp
     bilevel/core/sd_exact_row.cpp
     bilevel/core/kkt_reformulation.cpp
+    bilevel/core/lambda_bound_derivation.cpp
     bilevel/core/ll_presolve.cpp
     bilevel/core/slater_dual_bounds.cpp
     bilevel/core/solver.cpp
@@ -568,6 +569,7 @@ set(highs_headers
     bilevel/core/kkt_heuristics.h
     bilevel/core/sd_exact_row.h
     bilevel/core/kkt_reformulation.h
+    bilevel/core/lambda_bound_derivation.h
     bilevel/core/ll_presolve.h
     bilevel/core/slater_dual_bounds.h
     bilevel/core/solver.h
