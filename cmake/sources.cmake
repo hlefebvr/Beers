@@ -402,6 +402,7 @@ set(highs_sources
     mip/HighsSdCapBoundCuts.cpp
     mip/HighsTransformedLp.cpp
     bilevel/core/kkt_heuristics.cpp
+    bilevel/core/kkt_reformulation.cpp
     bilevel/core/slater_dual_bounds.cpp
     model/HighsHessian.cpp
     model/HighsHessianUtils.cpp
@@ -542,6 +543,7 @@ set(highs_headers
     mip/HighsTransformedLp.h
     mip/MipTimer.h
     bilevel/core/kkt_heuristics.h
+    bilevel/core/kkt_reformulation.h
     bilevel/core/slater_dual_bounds.h
     model/HighsHessian.h
     model/HighsHessianUtils.h

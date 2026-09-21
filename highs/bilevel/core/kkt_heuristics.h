@@ -41,7 +41,7 @@
 // longer includes this header (it forward-declares KktHeuristics for the friend
 // and its two forwarder bodies live in kkt_heuristics.cpp), so the include
 // cycle the old class template existed to break is gone.
-#include <bilevel/core/kkt_reformulation.hpp>
+#include <bilevel/core/kkt_reformulation.h>
 #include <bilevel/padm/padm_heuristic.hpp>
 
 namespace highs::bilevel

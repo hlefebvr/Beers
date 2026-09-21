@@ -25,7 +25,7 @@
 #include <bilevel/data/mip_solver_exit_codes.hpp>
 #include <bilevel/core/status_codes.hpp>
 #include <bilevel/data/pbc.hpp>
-#include <bilevel/core/kkt_reformulation.hpp>
+#include <bilevel/core/kkt_reformulation.h>
 #include <bilevel/core/options.hpp>
 
 namespace highs::bilevel
