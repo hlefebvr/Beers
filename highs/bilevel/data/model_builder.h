@@ -23,7 +23,7 @@
 
 #include <bilevel/data/pbc.hpp>
 #include <bilevel/data/highs_model_ops.h>
-#include <bilevel/data/instance_data.hpp>
+#include <bilevel/data/instance_data.h>
 #include <bilevel/data/sparse_matrix.hpp>
 #include <bilevel/data/sparse_vector.hpp>
 #include <bilevel/data/variable_vector.hpp>

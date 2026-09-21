@@ -58,7 +58,7 @@
 
 #include <bilevel/data/env_flag.hpp>
 #include <bilevel/data/highs_model_ops.h>
-#include <bilevel/data/instance_data.hpp>
+#include <bilevel/data/instance_data.h>
 
 namespace highs::bilevel
 {

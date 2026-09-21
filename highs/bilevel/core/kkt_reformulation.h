@@ -43,7 +43,7 @@
 #include <bilevel/data/env_flag.hpp>
 #include <bilevel/data/mip_solver_exit_codes.hpp>
 #include <bilevel/data/pbc.hpp>
-#include <bilevel/data/instance_data.hpp>
+#include <bilevel/data/instance_data.h>
 #include <bilevel/data/instance_loader.h>
 #include <bilevel/data/ll_row_view.hpp>
 #include <bilevel/data/model_builder.h>

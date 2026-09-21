@@ -16,7 +16,7 @@
 #include <iostream>
 
 #include <bilevel/data/highs_model_ops.h>
-#include <bilevel/data/instance_data.hpp>
+#include <bilevel/data/instance_data.h>
 
 // ----------------------------------------------------------------------------
 // class definitions

@@ -48,7 +48,7 @@
 #include <vector>
 
 #include <bilevel/data/highs_model_ops.h>
-#include <bilevel/data/instance_data.hpp>
+#include <bilevel/data/instance_data.h>
 #include <bilevel/data/ll_row_view.hpp>
 
 namespace highs::bilevel

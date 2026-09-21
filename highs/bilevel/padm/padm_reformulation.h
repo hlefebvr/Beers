@@ -33,7 +33,7 @@
 #include <bilevel/data/hgs_options.hpp>
 #include <bilevel/data/solver_parameters.hpp>
 
-#include <bilevel/data/instance_data.hpp>
+#include <bilevel/data/instance_data.h>
 #include <bilevel/data/sparse_matrix.hpp>
 #include <bilevel/data/sparse_vector.hpp>
 #include <bilevel/data/variable_vector.hpp>

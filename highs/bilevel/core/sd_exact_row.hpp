@@ -32,7 +32,7 @@
 
 #include <bilevel/core/gated_network_structure.h>
 #include <bilevel/data/highs_model_ops.h>
-#include <bilevel/data/instance_data.hpp>
+#include <bilevel/data/instance_data.h>
 #include <bilevel/data/sparse_vector.hpp>
 
 namespace highs::bilevel::core::sd_exact

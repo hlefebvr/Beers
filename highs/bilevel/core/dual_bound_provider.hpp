@@ -26,7 +26,7 @@
 #include <vector>
 
 #include <bilevel/core/gated_network_structure.h>
-#include <bilevel/data/instance_data.hpp>
+#include <bilevel/data/instance_data.h>
 
 namespace highs::bilevel
 {

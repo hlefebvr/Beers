@@ -44,7 +44,7 @@
 #include <bilevel/core/bilevel_rounding.h>
 #include <bilevel/core/det_effort.hpp>
 #include <bilevel/data/env_flag.hpp>
-#include <bilevel/data/instance_data.hpp>
+#include <bilevel/data/instance_data.h>
 #include <bilevel/padm/padm_heuristic.h>
 #include <bilevel/padm/padm_reformulation.h>
 

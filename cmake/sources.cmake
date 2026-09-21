@@ -414,6 +414,7 @@ set(highs_sources
     bilevel/core/ul_presolve.cpp
     bilevel/data/aux_file_parser.cpp
     bilevel/data/highs_model_ops.cpp
+    bilevel/data/instance_data.cpp
     bilevel/data/instance_loader.cpp
     bilevel/data/model_builder.cpp
     bilevel/padm/padm_heuristic.cpp
@@ -569,6 +570,7 @@ set(highs_headers
     bilevel/core/ul_presolve.h
     bilevel/data/aux_file_parser.h
     bilevel/data/highs_model_ops.h
+    bilevel/data/instance_data.h
     bilevel/data/instance_loader.h
     bilevel/data/model_builder.h
     bilevel/padm/padm_heuristic.h
