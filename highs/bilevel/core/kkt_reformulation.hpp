@@ -1832,10 +1832,18 @@ namespace highs::bilevel
 
         ::highs::bilevel::util::hgs_check(model_.setSdTemplate(t),
                                           "setSdTemplate(aggregate-root)");
-        if (::highs::bilevel::util::hbs_verbose())
-          std::cout << "[sd-root-agg] template installed: " << (long long)links
-                    << " links, compl forms "
-                    << (with_compl ? "on" : "off") << "\n";
+        // A row of the Single-level Reformulation block, which is still open:
+        // the template is the build-time half of the SD machinery -- the link
+        // list and the corner DATA computed from committed column bounds.  No
+        // rows enter the KKT model here; the aggregate and the corner rows are
+        // appended post-presolve (HighsSdRootAggregate), which the Extended
+        // form. row of the same block reports.  Pre-presolve corner rows were
+        // measured and parked: solved parity at a 5-6% geomean time tax.
+        std::cout << ::highs::bilevel::util::log_row(
+          "SD template",
+          std::to_string((long long)links) + " link" +
+            (links == 1 ? "" : "s") + ", compl forms " +
+            (with_compl ? "on" : "off"));
       }
 
       // First pass of prepare_sd_corners: max(C_i x) as an INTERVAL bound

@@ -522,20 +522,26 @@ void HighsMipSolver::run() {
                             (long long)model_->a_matrix_.value_.size()) +
                         " nonzeros";
     if (pairs) value += ", " + std::to_string(pairs) + " compl. pairs";
-    char t[96];
-    if (has_pairs)
-      std::snprintf(t, sizeof(t), " (%.2fs, complementarity %.2fs)",
-                    root_timing_presolve, compl_presolve_time);
-    else
-      std::snprintf(t, sizeof(t), " (%.2fs)", root_timing_presolve);
-    highsLogUser(options_mip_->log_options, HighsLogType::kInfo, "%s",
-                 highs::bilevel::util::log_row("Presolve", value + t).c_str());
+    // The two rows answer different questions: this one is the model as it
+    // will be solved and what presolve cost IN TOTAL, the next is what
+    // happened to the complementarity pairs -- so the complementarity share
+    // of the time belongs to that one, next to the census it explains.
+    (void)has_pairs;
+    highsLogUser(
+        options_mip_->log_options, HighsLogType::kInfo, "%s",
+        highs::bilevel::util::log_row(
+            "Presolve", value + highs::bilevel::util::log_paren(
+                                    highs::bilevel::util::log_secs(
+                                        root_timing_presolve)))
+            .c_str());
     if (mipdata_->compl_col_total_ || mipdata_->compl_row_total_) {
       const std::string census =
           std::to_string(mipdata_->compl_col_total_) + " column (" +
           std::to_string(mipdata_->compl_col_kept_) + " kept), " +
           std::to_string(mipdata_->compl_row_total_) + " row (" +
-          std::to_string(mipdata_->compl_row_kept_) + " kept)";
+          std::to_string(mipdata_->compl_row_kept_) + " kept)" +
+          highs::bilevel::util::log_paren(
+              highs::bilevel::util::log_secs(compl_presolve_time));
       highsLogUser(
           options_mip_->log_options, HighsLogType::kInfo, "%s",
           highs::bilevel::util::log_row("Compl. presolve", census).c_str());

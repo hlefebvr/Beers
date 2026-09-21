@@ -4942,8 +4942,6 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
       disptime - last_disptime <
           mipsolver.options_mip_->mip_min_logging_interval)
     return;
-  last_disptime = disptime;
-
   // Bilevel (EITHER shape -- complementarity pairs, or the binarized
   // exact-SD form that has none): the root phase is reported as plain
   // sentences instead (root relaxation / cut separation, printed from
@@ -4960,6 +4958,12 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
     assert(!interrupt);
     return;
   }
+  // Consumed only by a line that is actually PRINTED.  While this sat above
+  // the root suppression, every suppressed root-phase call reset the clock,
+  // so the first tree line -- the node-0 row, which carries no solution
+  // source and is therefore interval-gated -- was throttled away: 2AP05-21
+  // opened its table at node 920.
+  last_disptime = disptime;
   std::string time_string =
       timeless_log ? "" : highsFormatToString(" %7.1fs", disptime);
 

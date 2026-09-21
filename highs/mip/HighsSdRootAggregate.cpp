@@ -832,11 +832,17 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   // machinery solves cost, what it yielded, and what the solved model gained
   // by it.  Printed here, where the appended-row count is known.
   if (ef_solved) {
-    char v[192];
-    std::snprintf(v, sizeof(v), "%s, %d row%s appended (%.2fs)",
-                  have_agg_row ? "aggregated row derived"
-                               : "no aggregated row",
-                  (int)nnew, nnew == 1 ? "" : "s", ef_secs);
+    // nnew is the aggregate (at most one) PLUS the regime corner rows, which
+    // are a different object: corners come from box arithmetic on the links
+    // and are valid whether or not the EF yielded an aggregate.  Reporting
+    // only the total made "no aggregated row, 1 row appended" read as a
+    // contradiction.
+    const int corners = (int)nnew - (have_agg_row ? 1 : 0);
+    char v[224];
+    std::snprintf(v, sizeof(v), "%s%s%d corner row%s appended (%.2fs)",
+                  have_agg_row ? "aggregated row derived, " : "no aggregated row, ",
+                  corners ? "" : "no ", corners, corners == 1 ? "" : "s",
+                  ef_secs);
     highsLogUser(log_options, HighsLogType::kInfo, "%s",
                  highs::bilevel::util::log_row("Extended form.", v).c_str());
   }
