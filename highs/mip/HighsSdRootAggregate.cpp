@@ -261,15 +261,34 @@ bool deriveSdBlockAndCorners(const HighsLogOptions& log_options,
     }
   }
 
-  // ---- coverage gate (the mode-1 rule, post-presolve). ----
+  // ---- coverage gate (post-presolve). ----
+  // A link is covered when the block below will emit at least one facet for
+  // its z column; otherwise that z is unbounded above and lin_sd is vacuous
+  // for EVERY link.  Four families are emitted -- classic OE1/OE2 (need a
+  // C_p x box: have1/have2) and, when the link carries the compl-substituted
+  // form, C1/C2 (need a D_p y box: have3/have4).  This mirrors the build-time
+  // gate first_uncovered_sd_link() and, term for term, the emission conditions
+  // for families 1-4 below (C1's dominance suppression only triggers when
+  // Ul==0 and e_hi<inf, i.e. when OE1 is emitted anyway, so no accepted link
+  // is left without a facet).  HBS_SD_GATE_MIX=0 reverts to the classic-only
+  // rule on both sides.  Rejecting a link whose D_p y box is closed but C_p x
+  // box is open was the coverage bug: the template already carries and this
+  // function already emits C1/C2 for it.
+  const bool gate_mix =
+      highs::bilevel::util::hbs_env_on("HBS_SD_GATE_MIX", true);
   for (HighsInt p = 0; p < nl; ++p) {
+    const HighsLp::HighsSdLink& lk = tmpl.links[p];
     const bool have1 = e_hi[p] < kHighsInf && u_lo[p] > -kHighsInf;
     const bool have2 = u_hi[p] < kHighsInf && e_lo[p] > -kHighsInf;
-    if (!have1 && !have2) {
+    const bool have3 = gate_mix && lk.has_compl_form &&
+                       u_lo[p] > -kHighsInf && v_lo[p] > -kHighsInf;
+    const bool have4 = gate_mix && lk.has_compl_form &&
+                       u_hi[p] < kHighsInf && v_hi[p] < kHighsInf;
+    if (!have1 && !have2 && !have3 && !have4) {
       highsLogUser(
           log_options, HighsLogType::kInfo,
-          "[sd-root-agg] skipped: link %d has no classic overestimator in "
-          "presolved space\n",
+          "[sd-root-agg] skipped: link %d has no overestimator (classic or "
+          "compl-substituted) in presolved space\n",
           (int)p);
       return false;
     }

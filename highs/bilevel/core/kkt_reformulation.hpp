@@ -1612,6 +1612,24 @@ namespace highs::bilevel
       {
         const Real inf = ::highs::bilevel::util::hgs_infinity();
         const Index n_ll = data_.ll_num_primal_constraints;
+        // The gate must accept EXACTLY the links HighsSdRootAggregate can later
+        // emit a facet for.  The builder emits four families: the classic
+        // overestimators OE1/OE2 (each needs a finite C_p x box) and -- when
+        // the template carries the complementarity-substituted forms
+        // (HBS_R_COMPL_OES=1, its default) -- C1/C2 (each needs a finite D_p y
+        // box instead).  Demanding only OE1/OE2 wrongly discarded the WHOLE
+        // block whenever a link had an open C_p x box but a closed D_p y box,
+        // although the template already carries and the builder already emits
+        // C1/C2 for exactly that link.  So a link is covered when ANY family
+        // covers it; each accepted link then really gets a facet (builder
+        // agreement: HighsSdRootAggregate deriveSdBlockAndCorners, whose
+        // presolved-space gate mirrors this term for term).  HBS_SD_GATE_MIX=0
+        // reverts to the classic-only gate.  (screen census: screen_sd_gate.)
+        const bool gate_mix =
+          ::highs::bilevel::util::hbs_env_on("HBS_SD_GATE_MIX", true) &&
+          r_compl_oes() == 1;
+        std::vector<SparseVector> D_rows;
+        if (gate_mix) D_rows = build_d_rows();
         for (Index p = 0; p < n_ll; ++p)
           {
             // Only links that would actually enter lin_sd can make it vacuous.
@@ -1656,7 +1674,26 @@ namespace highs::bilevel
             // lambda upper corner and
             // a finite min C_i x.
             const bool have2 = vi_lam_hi_[p] < inf && vi_cix_minus_[p] > -inf;
-            if (!have1 && !have2) return p;   // early dropout: one is enough
+            if (have1 || have2) continue;   // a classic overestimator covers it
+            if (gate_mix)
+              {
+                // C1 needs (lambda lower, D_p y lower) finite; C2 needs
+                // (lambda upper, D_p y upper) finite -- verbatim the emission
+                // conditions of families 3/4 in HighsSdRootAggregate.  The
+                // exact D_p == 0 case falls out with a degenerate [0, 0] D_p y
+                // box: it still consults a lambda corner here, because the
+                // builder emits it AS a C1/C2 facet (z <= b*u), which needs
+                // one -- a link whose lambda is free on BOTH sides is covered
+                // by no builder family and must still veto the block.
+                Real Vl = Real(0.0), Vh = Real(0.0);
+                if (p < (Index) D_rows.size())
+                  cix_box_bounds(D_rows[p], Vl, Vh);
+                else { Vl = -inf; Vh = inf; }
+                const bool have3 = vi_lam_lo_[p] > -inf && Vl > -inf;
+                const bool have4 = vi_lam_hi_[p] < inf && Vh < inf;
+                if (have3 || have4) continue;   // a compl form covers it
+              }
+            return p;   // no family covers this link: the whole row is vacuous
           }
         return Index(-1);
       }

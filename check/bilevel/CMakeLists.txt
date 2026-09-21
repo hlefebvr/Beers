@@ -153,6 +153,19 @@ if(BUILD_BILEVEL)
     PROPERTIES ENVIRONMENT
       "HBS_LL_PRESOLVE=off;HBS_LAMBDA_FBBT=off;HIGHS_COMPL_FBBT_ROUNDS=0")
 
+  # SD link-gate C1/C2 coverage: the one link is covered ONLY by the compl-
+  # substituted family C1 (open C_p x box, closed D_p y box, finite lambda
+  # corner), so the classic-only gate discards the whole -R block while the
+  # default gate installs it.  The default arm exercises the fixed gate AND the
+  # builder's C1 emission; the _classicgate arm (HBS_SD_GATE_MIX=0) exercises
+  # the classic gate's "block skipped" path.  BOTH must return 2.0 -- i.e. the
+  # C1 acceptance changes no optimum.  (Derivation: reference_optima.txt.)
+  add_hbs_test(hbs_synth_gatemix "synthetic/synth_gatemix" 30)
+  _hbs_test(hbs_synth_gatemix "synthetic/synth_gatemix" 30 "_classicgate")
+  set_tests_properties(
+    hbs_synth_gatemix_classicgate_highs_bnb
+    PROPERTIES ENVIRONMENT "HBS_SD_GATE_MIX=0")
+
   # Unit test pinning the duality-fixing SIGN CONVENTION (the spec's #1 trap:
   # the fork stores the follower objective dl in MAXIMIZE convention).  Plain
   # assert-style binary; see TestLLPresolve.cpp for the case table.
