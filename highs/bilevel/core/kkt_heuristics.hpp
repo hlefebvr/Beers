@@ -2994,6 +2994,38 @@ namespace highs::bilevel
           }
       }
 
+      // Row label for the log.  The INTERNAL tags (greedy-root, round-cand,
+      // padm-alt, ...) stay exactly as they are -- env knobs, docs, the
+      // attribution diagnostics and every benchmark script key on them --
+      // but what the tags name is the mechanism, so the table says that
+      // instead: the greedy lane COMPLETES a leader assignment into a
+      // bilevel-feasible point, round-cand POLISHES such a point by decoding
+      // its sigma and re-solving LP(sigma) (it is not a rounding of the LP
+      // relaxation; those lanes were culled), and PADM is PADM.  The suffix
+      // names the pass: a second diversified attempt, the separation-round
+      // lane, or the node cadence.
+      static std::string display_heur_name(const std::string& tag)
+      {
+        auto suffix = [&](const char* base, const char* pass) {
+          return std::string(base) + (pass[0] ? std::string(" (") + pass + ")"
+                                              : std::string());
+        };
+        if (tag == "greedy-root")     return suffix("Completion", "");
+        if (tag == "greedy-alt")      return suffix("Completion", "alt");
+        if (tag == "greedy-sepa")     return suffix("Completion", "sepa");
+        if (tag == "round-cand")      return suffix("Polish", "");
+        if (tag == "round-cand-alt")  return suffix("Polish", "alt");
+        if (tag == "round-cand-lane") return suffix("Polish", "lane");
+        if (tag == "round-node")      return suffix("Polish", "nodes");
+        if (tag == "padm-root")       return suffix("PADM", "");
+        if (tag == "padm-alt")        return suffix("PADM", "alt");
+        if (tag == "padm-node")       return suffix("PADM", "nodes");
+        if (tag == "fj-root")         return suffix("Feasibility jump", "");
+        if (tag == "fj-node")         return suffix("Feasibility jump", "nodes");
+        if (tag == "fj-burst")        return suffix("Feasibility jump", "burst");
+        return tag;  // anything new shows its tag rather than vanishing
+      }
+
       void
       print_heuristics_table()
       {
@@ -3002,9 +3034,12 @@ namespace highs::bilevel
         const std::ios_base::fmtflags f = std::cout.flags();
         const std::streamsize p = std::cout.precision();
         std::cout << "Root heuristics\n";
-        std::cout << "  " << std::left << std::setw(14) << "heuristic"
-                  << std::right << std::setw(14) << "objective"
-                  << std::setw(10) << "time(s)" << "  used\n";
+        // Column 3 is the injection marker, moved to the FRONT: it belongs
+        // to the row it marks, and as a trailing "used" column it was a
+        // header-width's worth of mostly-empty space.
+        std::cout << "    " << std::left << std::setw(18) << "heuristic"
+                  << std::right << std::setw(12) << "objective"
+                  << std::setw(10) << "time(s)" << "\n";
         std::cout << std::fixed << std::setprecision(4);
         // The star marks the candidate the manager actually INJECTED (the
         // one the B&B received as first incumbent), not the lowest
@@ -3012,12 +3047,12 @@ namespace highs::bilevel
         // relaxation-grade objective no feasible point beats.
         for (const auto& h : r_.heur_results_)
           {
-            std::cout << "  " << std::left << std::setw(14) << h.name
-                      << std::right << std::setw(14);
+            std::cout << "  " << (h.name == r_.injected_heur_ ? '*' : ' ')
+                      << " " << std::left << std::setw(18)
+                      << display_heur_name(h.name) << std::right
+                      << std::setw(12);
             if (h.has_obj) std::cout << h.obj; else std::cout << "--";
-            std::cout << std::setw(10) << h.secs << "  "
-                      << (h.name == r_.injected_heur_ ? "*" : "")
-                      << "\n";
+            std::cout << std::setw(10) << h.secs << "\n";
           }
         std::cout.flags(f);
         std::cout.precision(p);
@@ -3044,9 +3079,10 @@ namespace highs::bilevel
         long long total = 0;
         for (const auto& r : rows) total += r.second;
         std::cout << "  Heuristics        " << total << "\n";
+        // Same labels as the root table -- one vocabulary per log.
         for (const auto& r : rows)
-          std::cout << "                    " << r.second << " (" << r.first
-                    << ")\n";
+          std::cout << "                    " << r.second << " ("
+                    << display_heur_name(r.first) << ")\n";
       }
 
     private:

@@ -1034,22 +1034,34 @@ namespace highs::bilevel
             std::cout << "\n";
             return;
           }
-        {
-          std::ostringstream oss;
-          oss << (stats_.duality_fix_lb + stats_.duality_fix_ub) << " (lb "
-              << stats_.duality_fix_lb << ", ub " << stats_.duality_fix_ub
-              << ")";
-          row("Duality fixings", oss.str());
-        }
-        row("Dead rows", std::to_string(stats_.dead_rows));
-        row("Empty-D rows", std::to_string(stats_.empty_d_rows));
-        row("Forced rows", std::to_string(stats_.forced_rows));
-        {
-          std::ostringstream oss;
-          oss << stats_.bound_releases() << " (lb " << stats_.bound_releases_lb
-              << ", ub " << stats_.bound_releases_ub << ")";
-          row("Bound releases", oss.str());
-        }
+        // A RULE THAT FIRED NOTHING PRINTS NOTHING.  stats_.fired() above
+        // already established that something happened, so the reader wants
+        // the rules that did it, not a fixed ten-row form in which most
+        // values are 0 (the dominated-bounds row has always worked this way;
+        // the rest now match it).  The Wall time line closes the block
+        // unconditionally, so "block present, few rows" still reads as a
+        // presolve that ran.
+        if (stats_.duality_fix_lb + stats_.duality_fix_ub)
+          {
+            std::ostringstream oss;
+            oss << (stats_.duality_fix_lb + stats_.duality_fix_ub) << " (lb "
+                << stats_.duality_fix_lb << ", ub " << stats_.duality_fix_ub
+                << ")";
+            row("Duality fixings", oss.str());
+          }
+        if (stats_.dead_rows)
+          row("Dead rows", std::to_string(stats_.dead_rows));
+        if (stats_.empty_d_rows)
+          row("Empty-D rows", std::to_string(stats_.empty_d_rows));
+        if (stats_.forced_rows)
+          row("Forced rows", std::to_string(stats_.forced_rows));
+        if (stats_.bound_releases())
+          {
+            std::ostringstream oss;
+            oss << stats_.bound_releases() << " (lb " << stats_.bound_releases_lb
+                << ", ub " << stats_.bound_releases_ub << ")";
+            row("Bound releases", oss.str());
+          }
         if (stats_.dominated_ub.any() || stats_.dominated_lb.any())
           {
             std::ostringstream oss;
@@ -1060,6 +1072,7 @@ namespace highs::bilevel
             append_dominated_detail(oss, "ub", stats_.dominated_ub);
             row("Dominated bnds", oss.str());
           }
+        if (stats_.lambda_pinned)
         {
           std::ostringstream oss;
           oss << stats_.lambda_pinned;
@@ -1074,10 +1087,14 @@ namespace highs::bilevel
             }
           row("Lambda pins", oss.str());
         }
-        row("Pairs removed", std::to_string(stats_.pairs_removed));
+        if (stats_.pairs_removed)
+          row("Pairs removed", std::to_string(stats_.pairs_removed));
+        if (stats_.fbbt_rounds)
         {
           // FBBT here commits finite upper bounds on the dual (lambda/mu)
-          // columns; the committed count is what it tightened.
+          // columns; the committed count is what it tightened.  Kept even at
+          // 0 tightened: the round count says it RAN and found nothing, which
+          // is a different statement from a rule that never fired.
           std::ostringstream oss;
           const int tightened =
             stats_.lambda_ubs_committed + stats_.mu_ubs_committed;
