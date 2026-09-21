@@ -221,7 +221,7 @@ namespace highs::bilevel
         // off-words are "unset", not "arm report-only mode" -- with the old
         // presence test HBS_SLATER=0/off ENABLED the reporting pipeline
         // (solver_options.md Appendix A).
-        if (sl && !highs::bilevel::util::hbs_env_value_off("HBS_SLATER", sl))
+        if (sl && !highs::bilevel::util::hbs_env_is_off_word(sl))
           {
             const std::string s(sl);
             // 10% of the solve budget, capped at 30s, as the per-LP wall
