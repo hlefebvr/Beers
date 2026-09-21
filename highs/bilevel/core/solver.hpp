@@ -170,6 +170,23 @@ namespace highs::bilevel
       setup_model(const Options& options,
                   std::vector<std::pair<std::string, Real>>& prep_phases)
       {
+        namespace lg = ::highs::bilevel::util;
+        // Each phase announces itself BEFORE it works.  A title that carried
+        // the phase's wall time could only be printed once the phase was
+        // over, so a slow presolve or a big reformulation sat behind a silent
+        // terminal; the cost now lands on the phase's last row instead.
+        std::cout << lg::log_title("Bilevel presolve") << std::flush;
+        problem_.run_bilevel_presolve();
+        // Each level prints "no reductions" on its own row, or opens a
+        // sub-block of the rules that fired (ul_presolve.hpp/ll_presolve.hpp).
+        problem_.ul_presolve().print_report();
+        problem_.ll_presolve().print_report();
+        std::cout << lg::log_row(
+          "Time", lg::log_secs(problem_.ul_presolve().stats().secs +
+                               problem_.ll_presolve().stats().secs))
+                  << "\n";
+
+        std::cout << lg::log_title("KKT model") << std::flush;
         // Build the LP model: HPR + dual lower level
         problem_.build_model();
         // Register complementarity conditions (column- and row-based) with
@@ -204,27 +221,13 @@ namespace highs::bilevel
             /*budget_polytope_integral=*/
             problem_.leader_binarization_certified());
 
-        // The Bilevel presolve block: the two levels are one phase (the
-        // follower-only rules and the pure-leader ones run back to back on
-        // the same model), so they share a title and a wall time instead of
-        // being two three-line blocks that each announce themselves.
-        // Each level prints "no reductions" on its own row, or opens a
-        // sub-block of the rules that fired (ul_presolve.hpp / ll_presolve.hpp).
-        {
-          namespace lg = ::highs::bilevel::util;
-          std::cout << lg::log_title("Bilevel presolve",
-                                     problem_.ul_presolve().stats().secs +
-                                       problem_.ll_presolve().stats().secs);
-          problem_.ul_presolve().print_report();
-          problem_.ll_presolve().print_report();
-          std::cout << "\n";
-        }
 
-        // The KKT model block opens here and stays open: HiGHS appends its
-        // Presolve / Compl. presolve / Extended formulation rows to it as
-        // those phases finish (HighsMipSolver, HighsSdRootAggregate), and the
-        // search block's title closes it.
-        problem_.print_kkt_model_block(kkt_build_secs_);
+
+        // The KKT model block stays open: HiGHS appends its Presolve /
+        // Compl. presolve / Extended formulation rows to it as those phases
+        // finish (HighsMipSolver, HighsSdRootAggregate), and the search
+        // block's title closes it.
+        problem_.print_kkt_model_rows(kkt_build_secs_);
 
         // Slater-type dual bounds (HBS_SLATER=1 report only, =apply
         // tightens the dual column upper bounds, =row additionally adds the

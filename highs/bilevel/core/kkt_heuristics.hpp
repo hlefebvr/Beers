@@ -3040,8 +3040,9 @@ namespace highs::bilevel
         // it marks, and as a trailing "used" column it was a header-width of
         // mostly-empty space.
         namespace lg = ::highs::bilevel::util;
-        std::cout << lg::log_row("Root heuristics",
-                                 std::string(3, ' ') + "objective   time(s)");
+        std::cout << lg::log_row(
+          "Root heuristics",
+          lg::log_dim(std::string(3, ' ') + "objective   time(s)"));
         std::cout << std::fixed << std::setprecision(4);
         // The star marks the candidate the manager actually INJECTED (the
         // one the B&B received as first incumbent), not the lowest
@@ -3049,7 +3050,9 @@ namespace highs::bilevel
         // relaxation-grade objective no feasible point beats.
         for (const auto& h : r_.heur_results_)
           {
-            std::cout << "  " << (h.name == r_.injected_heur_ ? '*' : ' ')
+            const bool injected = h.name == r_.injected_heur_;
+            std::cout << "  " << (injected ? lg::log_accent("*")
+                                           : std::string(" "))
                       << " " << std::left << std::setw(17)
                       << display_heur_name(h.name) << std::right
                       << std::setw(10);

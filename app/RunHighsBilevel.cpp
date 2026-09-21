@@ -330,6 +330,11 @@ main(int argc, char** argv)
 
       std::string mps = FileHandling::get_mps_filename(instance_path);
       std::string aux = FileHandling::get_aux_filename(instance_path);
+      // Title and source BEFORE the parse: on a large .mps.gz this is the
+      // only output for as long as the parse takes, and a reader needs to
+      // see WHICH phase is running, not learn afterwards that it ran.
+      std::cout << highs::bilevel::util::log_title("Instance")
+                << highs::bilevel::util::log_row("File", mps) << std::flush;
       Problem problem(mps, aux, relaxation);
 
       // Read time + per-level dimensions as one block, right after the load,

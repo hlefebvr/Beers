@@ -305,8 +305,7 @@ namespace highs::bilevel
               << "), " << nrow << " rows";
           return oss.str();
         };
-        std::cout << lg::log_title("Instance", load_secs)
-                  << lg::log_row("Upper level",
+        std::cout << lg::log_row("Upper level",
                                  level(ul_num_primal_vars, ul_num_integer_vars,
                                        ul_num_binary_vars,
                                        ul_num_primal_constraints, ul_relaxed))
@@ -314,7 +313,7 @@ namespace highs::bilevel
                                  level(ll_num_primal_vars, ll_num_integer_vars,
                                        ll_num_binary_vars,
                                        ll_num_primal_constraints, ll_relaxed))
-                  << "\n";
+                  << lg::log_row("Time", lg::log_secs(load_secs)) << "\n";
       }
 
       void

@@ -24,12 +24,60 @@
 #define BILEVEL_DATA_LOG_LAYOUT_HPP 1
 
 #include <cstdio>
+#include <cstdlib>
 #include <iomanip>
 #include <sstream>
 #include <string>
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
 
 namespace highs::bilevel::util
 {
+  // --------------------------------------------------------------------
+  // Styling.  ONLY when stdout is a terminal.  Every benchmark log in this
+  // project is a redirected file that scripts grep and diff
+  // (run_benchmark.py pipes stdout, compare_runs.py parses the result), so
+  // escape sequences in a pipe would change what those files mean and make
+  // two runs differ by their terminal rather than their solver.  Piped
+  // output is therefore byte-identical to the unstyled form.
+  //
+  // Honors NO_COLOR (https://no-color.org) and TERM=dumb.  Evaluated once:
+  // the answer cannot change during a run, and isatty on every row would be
+  // a syscall per line.
+  // --------------------------------------------------------------------
+  inline bool log_styled()
+  {
+    static const bool on = [] {
+      const char* nc = std::getenv("NO_COLOR");
+      if (nc && *nc) return false;
+      const char* term = std::getenv("TERM");
+      if (term && std::string(term) == "dumb") return false;
+#if defined(_WIN32)
+      return false;
+#else
+      return ::isatty(1) != 0;
+#endif
+    }();
+    return on;
+  }
+
+  /// Phase titles: the log's top-level structure.
+  inline std::string log_bold(const std::string& s)
+  {
+    return log_styled() ? "\033[1m" + s + "\033[0m" : s;
+  }
+  /// Secondary text -- units, column headers, the parenthetical timings.
+  inline std::string log_dim(const std::string& s)
+  {
+    return log_styled() ? "\033[2m" + s + "\033[0m" : s;
+  }
+  /// The one mark a reader looks for: the injected heuristic.
+  inline std::string log_accent(const std::string& s)
+  {
+    return log_styled() ? "\033[1;32m" + s + "\033[0m" : s;
+  }
+
   /// Total width a title line occupies: the wall time ends here.
   constexpr int kLogWidth = 64;
   /// Width of the label column in a row (value starts at kLogIndent + this).
@@ -37,18 +85,14 @@ namespace highs::bilevel::util
   /// Indent of a row inside a block.
   constexpr int kLogIndent = 2;
 
-  /// "KKT model                                                  0.01s"
-  /// secs < 0 prints the title alone (a phase whose cost is reported on its
-  /// own rows, e.g. the search, where HiGHS owns the timing).
-  inline std::string log_title(const std::string& title, double secs = -1.0)
+  /// A phase title.  NO wall time: a title carrying one cannot be printed
+  /// until the phase has finished, which is exactly when the reader wants to
+  /// have seen it -- a slow parse or presolve would sit behind a silent
+  /// terminal.  Titles print when the phase STARTS; the cost lands on the
+  /// phase's last row (log_row("Time", ...)) or on the row it belongs to.
+  inline std::string log_title(const std::string& title)
   {
-    std::ostringstream oss;
-    if (secs < 0.0) return title + "\n";
-    char t[32];
-    std::snprintf(t, sizeof(t), "%.2fs", secs);
-    const int pad = kLogWidth - (int)title.size() - (int)std::string(t).size();
-    oss << title << std::string(pad > 1 ? pad : 1, ' ') << t << "\n";
-    return oss.str();
+    return log_bold(title) + "\n";
   }
 
   /// "  Reformulation    202 rows, 401 cols, 698 nonzeros"
@@ -86,12 +130,19 @@ namespace highs::bilevel::util
     return oss.str();
   }
 
-  /// Seconds as they appear inside a value, e.g. "(0.01s)".
+  /// Seconds as they appear in a value, e.g. "0.01s".
   inline std::string log_secs(double secs)
   {
     char t[32];
     std::snprintf(t, sizeof(t), "%.2fs", secs);
     return t;
+  }
+
+  /// A trailing parenthetical, e.g. " (0.01s)" -- secondary to the fact the
+  /// row states, so it is dimmed where styling is on.
+  inline std::string log_paren(const std::string& text)
+  {
+    return log_dim(" (" + text + ")");
   }
 
 }  // namespace highs::bilevel::util
