@@ -13,6 +13,7 @@
 #include <sstream>
 
 #include "bilevel/core/det_effort.hpp"
+#include "bilevel/data/env_flag.hpp"
 #include "lp_data/HighsLpUtils.h"
 #include "lp_data/HighsModelUtils.h"
 #include "mip/HighsCliqueTable.h"
@@ -103,7 +104,12 @@ void HighsMipSolver::runTask(F&& f, highs::parallel::TaskGroup& tg,
 // Raw tuning dump: -V only (HBS_VERBOSE). The default view gets the wrapper's
 // structured banner instead.
 void HighsMipSolver::reportRunBanner() {
-  if (submip || !std::getenv("HBS_VERBOSE")) return;
+  // Honor output_flag: this dump goes to raw std::cout (it predates the
+  // logging plumbing), so a silenced solve must skip it here -- the one
+  // gate log_options would otherwise have applied (Appendix A residue).
+  if (submip || !options_mip_->output_flag ||
+      !highs::bilevel::util::hbs_env_on("HBS_VERBOSE", false))
+    return;
   const int nthreads = highs::parallel::num_threads();
   const bool has_pairs = !model_->bilevel_.pairs.empty() ||
                          !model_->bilevel_.row_pairs.empty();
@@ -116,9 +122,9 @@ void HighsMipSolver::reportRunBanner() {
       has_pairs && mipdata_->complementarityBackgroundEnabled();
   // PADM portfolio is a wrapper-side root heuristic (LP-LP / complementarity
   // path); report its intended state from the same signals.
-  const char* pf = std::getenv("HBS_PADM_PORTFOLIO");
   const bool padm_portfolio =
-      has_pairs && nthreads > 1 && (pf ? std::atoi(pf) != 0 : true);
+      has_pairs && nthreads > 1 &&
+      highs::bilevel::util::hbs_env_on("HBS_PADM_PORTFOLIO", true);
   const bool tree_on = getMaxNumWorkers() > 1;
   std::cout << "[parallel] threads=" << nthreads
             << "  probing=" << (probe_par ? "on" : "off")
@@ -155,7 +161,7 @@ void HighsMipSolver::reportRunBanner() {
   std::cout << "[config] probe-bg="
             << ev("HIGHS_COMPL_PROBE_BACKGROUND", "auto")
             << " padm-portfolio=" << ev("HBS_PADM_PORTFOLIO", "auto")
-            << " presolve=" << ev("HBS_PRESOLVE", "on") << "\n";
+            << "\n";
 }
 
 namespace {
@@ -172,7 +178,9 @@ static void reportRootTimingBlock(const HighsMipSolver& solver,
                                   const double root_timing_presolve,
                                   const double root_timing_setup,
                                   const RootTimingBaseline& base) {
-  if (solver.submip || !std::getenv("HBS_VERBOSE")) return;
+  if (solver.submip ||
+      !highs::bilevel::util::hbs_env_on("HBS_VERBOSE", false))
+    return;
   const HighsMipSolverData& mipdata = *solver.mipdata_;
   const double rt_total = solver.timer_.read() - base.t0;
   // evaluateRootLp time includes the compl redcost/probe calls made within
@@ -1451,10 +1459,14 @@ restart:
     // interval: subtree mode uses long plunges; otherwise short plunges (15)
     // only when the cut-usefulness detector confirms cuts help
     // (cutuse_phase_ == 1) and we are in parallel; serial keeps 100.
-    // HBS_PLUNGE forces a value. (rationale: docs/parallel_tree_search.md)
-    static const bool env_plunge_set = std::getenv("HBS_PLUNGE") != nullptr;
-    static const HighsInt env_plunge =
-        env_plunge_set ? std::max(1, std::atoi(std::getenv("HBS_PLUNGE"))) : 0;
+    // HBS_PLUNGE forces a value; 0/off means "no override" (adaptive), the
+    // same as unset -- it used to mean a forced plunge length of 1, i.e. an
+    // aggressive best-first search, exactly what "off" does not say
+    // (review backlog 3.13). (rationale: docs/parallel_tree_search.md)
+    static const HighsInt env_plunge_val = (HighsInt)std::max(
+        0, highs::bilevel::util::hbs_env_int("HBS_PLUNGE", 0));
+    static const bool env_plunge_set = env_plunge_val > 0;
+    static const HighsInt env_plunge = env_plunge_val;
     HighsInt plunge_limit;
     if (subtreeActive())
       plunge_limit = subtree_plunge_limit;

@@ -100,6 +100,7 @@
 #include <vector>
 
 #include "Highs.h"
+#include "bilevel/data/env_flag.hpp"
 #include "lp_data/HConst.h"
 #include "lp_data/HighsLp.h"
 #include "mip/HighsCutGeneration.h"
@@ -555,6 +556,8 @@ static GlobalizeStats gstats;
 // per line (a known complementarity-feasible solution in the LP's column
 // space, so only usable with presolve off), every generated cut is evaluated
 // at that point and violations are reported.  Diagnostic only.
+static std::atomic<long> debugCheckCount{0};
+
 static const std::vector<double>& debugCheckSolution() {
   static std::vector<double> sol = [] {
     std::vector<double> s;
@@ -564,6 +567,14 @@ static const std::vector<double>& debugCheckSolution() {
       while (in >> v) s.push_back(v);
       std::fprintf(stderr, "[compl-cut-check] loaded %zu values from %s\n",
                    s.size(), p);
+      // Final tally so a validity test can assert it actually checked
+      // something -- a run where no separator fired must not read as a
+      // pass (see check/bilevel/TestCutValidity.cpp).
+      if (!s.empty())
+        std::atexit([] {
+          std::fprintf(stderr, "[compl-cut-check] total cuts checked: %ld\n",
+                       debugCheckCount.load());
+        });
     }
     return s;
   }();
@@ -984,6 +995,7 @@ void HighsComplementarityCuts::emitBoundProductCuts(SepCtx& ctx) {
 #endif
         const std::vector<double>& ref = debugCheckSolution();
         if ((HighsInt)ref.size() >= numCol) {
+          ++debugCheckCount;
           double act = 0.0;
           for (size_t i = 0; i < bpc_inds.size(); ++i)
             act += bpc_vals[i] * ref[bpc_inds[i]];
@@ -1593,8 +1605,9 @@ bool debugNodeContainsReference(const HighsMipSolver& mip,
     // this node's LP -- model rows and every separator's cut rows alike -- must
     // hold at it.  A violated cut row here is a validity bug no matter which
     // separator produced it, so report it (once per row, per node).
-    if (dbg_node_contains && A.isColwise() &&
-        std::getenv("HBS_DBGSOL_LPSCAN")) {
+    static const bool dbg_lpscan =
+        highs::bilevel::util::hbs_env_on("HBS_DBGSOL_LPSCAN", false);
+    if (dbg_node_contains && A.isColwise() && dbg_lpscan) {
       std::vector<double> ract(numRow, 0.0);
       for (HighsInt j = 0; j < numCol; ++j) {
         const double v = dsol[j];
@@ -1948,6 +1961,7 @@ void HighsComplementarityCuts::debugCheckCut(const SepCtx& ctx, size_t vi,
 #endif
   const std::vector<double>& ref = debugCheckSolution();
   if ((HighsInt)ref.size() < numCol) return;
+  ++debugCheckCount;
   double act = 0.0;
   for (size_t i = 0; i < c.inds.size(); ++i)
     act += c.vals[i] * ref[c.inds[i]];
@@ -2506,16 +2520,16 @@ void HighsComplementarityCuts::separateLpSolution(
   // cap might.
   // Clamped at 0: candidate_limit feeds violated.resize(), so a negative
   // value would convert to SIZE_MAX and throw std::length_error.  0 is a
-  // legitimate setting -- "separate no root cuts".  Non-numeric input reads
-  // as 0 via atoi, i.e. it disables root cuts rather than being rejected.
+  // legitimate setting -- "separate no root cuts".  Parsed via hbs_env_int:
+  // off-words mean 0, and a typo keeps the default instead of silently
+  // disabling root cuts (the old atoi read non-numeric input as 0).
   // Default 30 since 2026-09-09 (was 100, the historical hard-coded value):
   // the cap-30 arm matched cap-100 on solved and cut the per-round volume
   // cost (rootcap30-300 vs rootcuts-300), and 30 is the value the -C root
   // DEFAULT was certified with (boundstall2-rootcap30-300).
-  static const HighsInt env_root_limit = [] {
-    const char* p = std::getenv("HBS_CUT_ROOT_LIMIT");
-    return p ? std::max(HighsInt{0}, (HighsInt)std::atoi(p)) : (HighsInt)30;
-  }();
+  static const HighsInt env_root_limit = std::max(
+      HighsInt{0},
+      (HighsInt)highs::bilevel::util::hbs_env_int("HBS_CUT_ROOT_LIMIT", 30));
   const HighsInt effective_limit =
       (atRoot && mip.options_mip_->mip_complementarity_root_cuts)
           ? env_root_limit

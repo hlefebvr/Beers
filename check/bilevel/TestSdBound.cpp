@@ -42,24 +42,14 @@
 #include <bilevel/data/instance_loader.hpp>
 #include <bilevel/data/model_builder.hpp>
 
+#include "TestUtil.hpp"
+
 namespace
 {
-  int failures = 0;
+  using hbs_test::check;
+  using hbs_test::failures;
+  using hbs_test::near;
 
-  void check(bool ok, const std::string& what)
-  {
-    if (!ok)
-      {
-        std::fprintf(stderr, "FAIL: %s\n", what.c_str());
-        ++failures;
-      }
-    else
-      {
-        std::printf("ok:   %s\n", what.c_str());
-      }
-  }
-
-  bool near(double a, double b, double tol = 1e-6) { return std::fabs(a - b) <= tol; }
 
   using Real         = double;
   using Index        = int;

@@ -18,6 +18,7 @@
 
 #include "../extern/pdqsort/pdqsort.h"
 #include "bilevel/core/det_effort.hpp"
+#include "bilevel/data/env_flag.hpp"
 #include "lp_data/HighsModelUtils.h"
 #include "mip/HighsCutSafety.h"
 #include "mip/HighsMipHeuristicHook.h"
@@ -3802,7 +3803,7 @@ void HighsMipSolverData::runSetup() {
   getDomain().computeRowActivities();
   getDomain().propagate();
   if (getDomain().infeasible()) {
-    if (std::getenv("HBS_SD_ROOT_AGG_DEBUG")) {
+    if (highs::bilevel::util::hbs_env_on("HBS_SD_ROOT_AGG_DEBUG", false)) {
       std::printf("[sd-root-agg] debug: runSetup DOMAIN PROPAGATION proved "
                   "infeasibility (reason type %d index %d, stack pos %d)\n",
                   (int)getDomain().infeasibleReason().type,
@@ -3889,7 +3890,7 @@ void HighsMipSolverData::runSetup() {
           num_domain_fixed++;
           if (fractionality(getDomain().col_lower_[i]) > feastol) {
             // integer variable is fixed to a fractional value -> infeasible
-            if (std::getenv("HBS_SD_ROOT_AGG_DEBUG"))
+            if (highs::bilevel::util::hbs_env_on("HBS_SD_ROOT_AGG_DEBUG", false))
               std::printf("[sd-root-agg] debug: runSetup FRACTIONAL-FIXED "
                           "integer col %d at %.12g\n",
                           (int)i, getDomain().col_lower_[i]);
@@ -4941,7 +4942,9 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
 
   if (num_disp_lines % 20 == 0) {
     // The "Src:" legend is verbose reference material; show it only under -V.
-    if (num_disp_lines == 0 && std::getenv("HBS_VERBOSE")) printSolutionSourceKey();
+    if (num_disp_lines == 0 &&
+        highs::bilevel::util::hbs_env_on("HBS_VERBOSE", false))
+      printSolutionSourceKey();
     std::string work_string0 = timeless_log ? "   Work" : "      Work      ";
     std::string work_string1 = timeless_log ? "LpIters" : "LpIters     Time";
     highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
@@ -6976,10 +6979,11 @@ void SdTemplateRemapper::report(const HighsLogOptions& log_options,
                  "degenerates to a LINEAR row\n",
                  (int)(links_zero + links_folded + links_expr_folded),
                  (int)links_zero, (int)links_folded, (int)links_expr_folded);
-  // PARTIAL collapse was previously invisible: the line above fires only when
-  // EVERY link vanishes, and the full [sd-remap] breakdown sits behind
-  // HBS_SEEDED_CUTS_LOG on stderr.  That is why a whole class of foldable
-  // links went unnoticed.  Report it whenever anything collapsed.
+  // PARTIAL collapse was previously invisible: the line above fires only
+  // when EVERY link vanishes (and the [sd-remap] stderr breakdown that once
+  // showed it went with its HBS_SEEDED_CUTS_LOG knob in the knob cull).
+  // That is why a whole class of foldable links went unnoticed.  Report it
+  // whenever anything collapsed.
   else if (src.aggregate_root && links_kept > 0 &&
            links_zero + links_folded + links_expr_folded > 0)
     highsLogUser(log_options, HighsLogType::kInfo,
@@ -6989,33 +6993,6 @@ void SdTemplateRemapper::report(const HighsLogOptions& log_options,
                  (int)(links_zero + links_folded + links_expr_folded),
                  (int)src.links.size(), (int)links_zero, (int)links_folded,
                  (int)links_expr_folded, (int)links_kept);
-  if (std::getenv("HBS_SEEDED_CUTS_LOG"))
-    // Report ALL THREE channels, not just A. Channels B and C are
-    // all-or-nothing and are silently disabled by several conditions here,
-    // so reporting only `links` made "the extra channels changed nothing"
-    // ambiguous between "their cuts never bind" and "they never ran" --
-    // and those two answers point opposite ways on whether to build more
-    // of them.
-    std::fprintf(stderr,
-                 "[sd-remap] mapped template: links kept %d (%d merged "
-                 "pairs) zero %d folded %d expr-folded %d -> %s under "
-                 "presolve; "
-                 "col-channel %d/%d %s, "
-                 "pair-channel %d/%d %s%s%s\n",
-                 (int)links_kept, (int)links_merged, (int)links_zero,
-                 (int)links_folded, (int)links_expr_folded,
-                 !usable ? "DISABLED"
-                 : links_kept > 0
-                     ? "USABLE"
-                     : (links_zero + links_folded + links_expr_folded > 0
-                            ? "DEGENERATE-LINEAR"
-                            : "DISABLED"),
-                 (int)dst.col_links.size(), (int)src.col_links.size(),
-                 dst.col_links.empty() ? "DISABLED" : "USABLE",
-                 (int)dst.pair_links.size(), (int)src.pair_links.size(),
-                 dst.pair_links.empty() ? "DISABLED" : "USABLE",
-                 !usable ? "; reason " : "",
-                 !usable ? (fail.kind ? fail.kind : "unknown") : "");
 }
 }  // namespace
 
@@ -7041,11 +7018,6 @@ void HighsMipSolverData::validateRowCarriedSdTemplate() {
     }
   }
   if (!ok) dst = HighsLp::HighsSdTemplate();
-  if (std::getenv("HBS_SEEDED_CUTS_LOG"))
-    std::fprintf(stderr,
-                 "[sd-remap] row-carried template %s under presolve "
-                 "(%d links)\n",
-                 ok ? "USABLE" : "DISABLED", (int)dst.links.size());
 }
 
 void HighsMipSolverData::remapSdTemplate() {
@@ -7107,6 +7079,10 @@ void HighsMipSolverData::remapSdTemplate() {
     remap.mapColChannel();
     remap.mapPairChannel();
     remap.publish(dst);
+    // The remap only ever DROPS links relative to the original template
+    // (see the CONTRACT on HighsSdTemplate::links); a grown count would
+    // mean a consumer-visible index-space invention.
+    assert(dst.links.size() <= src.links.size());
     remap.report(mipsolver.options_mip_->log_options, dst);
     return;
   }

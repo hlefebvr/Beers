@@ -49,24 +49,15 @@
 #include <bilevel/data/mip_solver_exit_codes.hpp>
 #include <bilevel/data/model_builder.hpp>
 
+#include "TestUtil.hpp"
+
 namespace
 {
-  int failures = 0;
+  using hbs_test::check;
+  using hbs_test::failures;
+  using hbs_test::near;
+  using hbs_test::run_capture;
 
-  void check(bool ok, const std::string& what)
-  {
-    if (!ok)
-      {
-        std::fprintf(stderr, "FAIL: %s\n", what.c_str());
-        ++failures;
-      }
-    else
-      {
-        std::printf("ok:   %s\n", what.c_str());
-      }
-  }
-
-  bool near(double a, double b, double tol = 1e-6) { return std::fabs(a - b) <= tol; }
 
   using Real         = double;
   using Index        = int;
@@ -98,19 +89,6 @@ namespace
       }
     hgs::hgs_optimize(m);
     return hgs::hgs_obj_val(m);
-  }
-
-  // Run a command, capture stdout, return it as a string.
-  std::string
-  run_capture(const std::string& cmd)
-  {
-    std::string out;
-    FILE* p = popen(cmd.c_str(), "r");
-    if (!p) return out;
-    char buf[4096];
-    while (fgets(buf, sizeof(buf), p)) out += buf;
-    pclose(p);
-    return out;
   }
 
   bool

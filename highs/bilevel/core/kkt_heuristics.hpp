@@ -183,8 +183,7 @@ namespace highs::bilevel
       {
         if (!::highs::bilevel::util::hbs_env_on("HBS_PADM_DUAL_BOUNDS", true))
           return;
-        const Index n_duals = r_.data_.ll_num_primal_constraints
-          + r_.data_.ll_num_var_with_lb + r_.data_.ll_num_var_with_ub;
+        const Index n_duals = r_.data_.num_ll_duals();
         RealVector lb(n_duals), ub(n_duals);
         for (Index k = 0; k < n_duals; ++k)
           {
@@ -208,9 +207,22 @@ namespace highs::bilevel
         if (r_.padm_problem_) return;
         r_.padm_problem_.reset(new PadmProblem(r_.data_, RelaxationMode::LP_LP));
         // same thread count as the host solve: HiGHS has one global thread
-        // scheduler and a mismatching LP solve breaks later ones
+        // scheduler and a mismatching LP solve breaks later ones.
+        //
+        // Output stays OFF regardless of -V.  -V is the HOST solve's verbosity;
+        // PADM's two block LPs are internal machinery re-solved once per ADM
+        // iteration, so forwarding it printed a full HiGHS solve banner per
+        // iteration per block.  Measured: on ctg-paper-defaults-R the single
+        // log for exp-1-500-5-5_50_50 reached 37 MB, 65205 copies of "Solving
+        // LP with useful basis so presolve not used" -- `-V` runs averaged
+        // 64.8 MB/run against 3.5 MB without it, 84% of the whole results
+        // archive.  Every other internal solver the fork builds is already
+        // silent (greedy hardwires 0, rounding uses its own debug_ gate) and
+        // the portfolio path below already passed false; this was the outlier.
+        // PADM block logging keeps its own dedicated opt-in, PADM_SOLVER_LOG,
+        // which build_models() applies after this call and so still wins.
         r_.padm_problem_->configure_models(IntValue(r_.padm_opts_.threads),
-                                         r_.padm_opts_.verbose);
+                                           false);
         r_.padm_problem_->build_models();
         apply_padm_integrality(*r_.padm_problem_);
         apply_padm_dual_bounds(*r_.padm_problem_);
@@ -514,8 +526,10 @@ namespace highs::bilevel
         const bool greedy_lane = r_.greedy_enabled_ && !r_.greedy_first_
           && (!fj_par || r_.padm_opts_.threads >= 3);
         HeurBus bus;
-        const Real fj_cap = fj_time_cap(data_out);
-        std::vector<HeurCandidate> cands;
+        // Budget the FJ lanes only when the engine is enabled -- the cap
+        // computation is harmless but used nowhere without it (Appendix A
+        // residue: it used to run unconditionally).
+        const Real fj_cap = r_.fj_enabled_ ? fj_time_cap(data_out) : Real(0);        std::vector<HeurCandidate> cands;
 
         // The root DUAL bound published with this call is valid whenever
         // it fires -- at kFirstRootLp it is the plain root LP bound (cuts
@@ -1738,8 +1752,7 @@ namespace highs::bilevel
             == ::highs::bilevel::util::hgs_num_vars(r_.model_))
           seed = data_out->mip_solution;
 
-        const Index n_duals = r_.data_.ll_num_primal_constraints
-          + r_.data_.ll_num_var_with_lb + r_.data_.ll_num_var_with_ub;
+        const Index n_duals = r_.data_.num_ll_duals();
         auto publish = [this, bus, n_duals](Real obj, const RealVector& f)
         {
           RealVector xy(f.begin(), f.begin() + r_.data_.num_primal_vars);
@@ -1869,8 +1882,7 @@ namespace highs::bilevel
         Real pw_cap = Real(10);
         if (const char* s = std::getenv("HBS_PADM_PW_CAP"))
           pw_cap = std::max(Real(1), Real(std::atof(s)));
-        const Index n_duals = r_.data_.ll_num_primal_constraints
-          + r_.data_.ll_num_var_with_lb + r_.data_.ll_num_var_with_ub;
+        const Index n_duals = r_.data_.num_ll_duals();
         bool pw_set = false;
         auto apply_fj_weights = [&]() {
           if (!pw_enabled) return;
@@ -2108,8 +2120,7 @@ namespace highs::bilevel
         if (Dimension(data_out->mip_solution.size()) != ::highs::bilevel::util::hgs_num_vars(r_.model_))
           return cand;  // no root point available
 
-        const Index n_duals = r_.data_.ll_num_primal_constraints
-          + r_.data_.ll_num_var_with_lb + r_.data_.ll_num_var_with_ub;
+        const Index n_duals = r_.data_.num_ll_duals();
         RealVector root_duals(n_duals);
         for (Index k = 0; k < n_duals; ++k)
           root_duals[k] = data_out->mip_solution[r_.first_dual_var_idx_ + k];
@@ -2414,8 +2425,11 @@ namespace highs::bilevel
                     // (else node-level PADM is silently disabled).
                     std::unique_ptr<PadmProblem> fresh(
                       new PadmProblem(r_.data_, RelaxationMode::LP_LP));
+                    // output off regardless of -V, same rationale as
+                    // ensure_padm_problem(): this is the NODE-level rebuild,
+                    // the site that produced the 37 MB logs.
                     fresh->configure_models(IntValue(r_.padm_opts_.threads),
-                                             r_.padm_opts_.verbose);
+                                            false);
                     fresh->build_models();
                     apply_padm_integrality(*fresh);
                     apply_padm_dual_bounds(*fresh);
@@ -2669,8 +2683,7 @@ namespace highs::bilevel
           r_.padm_node_seen_, r_.padm_node_backoff_, r_.padm_node_nonimp_,
           [] { return true; },  // no dedup: PADM re-seeds from every point
           [&](Real pool, Real& injected_obj) -> int {
-            const Index n_duals = r_.data_.ll_num_primal_constraints
-              + r_.data_.ll_num_var_with_lb + r_.data_.ll_num_var_with_ub;
+            const Index n_duals = r_.data_.num_ll_duals();
             // node_duals is consumed only by the non-default dual seed side
             // (its other consumer, the node-pattern localization, was
             // removed), so build it lazily instead of on every cadence fire
@@ -2795,8 +2808,7 @@ namespace highs::bilevel
         // apply_padm_dual_bounds is doing anything on this instance.
         if (::highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG", false))
           {
-            const Index n_duals = r_.data_.ll_num_primal_constraints
-              + r_.data_.ll_num_var_with_lb + r_.data_.ll_num_var_with_ub;
+            const Index n_duals = r_.data_.num_ll_duals();
             // split the misses by cause: a column LL presolve PINNED to 0 vs
             // any other dual-block tightening (C3 FBBT ubs, the closed form,
             // the SD-exact/capacity M_v, Slater).  Both are adopted by
@@ -2862,8 +2874,7 @@ namespace highs::bilevel
         RealVector sol(::highs::bilevel::util::hgs_num_vars(r_.model_), Real(0));
         for (Index v = 0; v < r_.data_.num_primal_vars; ++v)
           sol[v] = xy[v];
-        const Index n_duals = r_.data_.ll_num_primal_constraints
-          + r_.data_.ll_num_var_with_lb + r_.data_.ll_num_var_with_ub;
+        const Index n_duals = r_.data_.num_ll_duals();
         for (Index k = 0; k < n_duals; ++k)
           sol[r_.first_dual_var_idx_ + k] = duals[k];
 

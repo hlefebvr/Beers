@@ -126,6 +126,33 @@ namespace highs::bilevel
       Dimension ll_num_var_with_lb = 0;
       Dimension ll_num_var_with_ub = 0;
       Dimension num_linking_variables = 0;
+
+      /// The lower-level DUAL-BLOCK LAYOUT, shared by every consumer (the
+      /// KKT model's dual columns, PADM's 2nd model, greedy's dual
+      /// packaging, ll_presolve's scratch vectors, solution splitting):
+      ///
+      ///   [ row duals lambda_r            (ll_num_primal_constraints)
+      ///   | lb-bound duals mu_lb          (ll_var_with_lb_idxs order)
+      ///   | ub-bound duals mu_ub          (ll_var_with_ub_idxs order) ]
+      ///
+      /// These accessors are the ONE place that layout is written down;
+      /// they return BLOCK-RELATIVE positions (add the consumer's base,
+      /// e.g. first_dual_var_idx, for absolute column indices).  `pos` is
+      /// the position inside ll_var_with_lb_idxs / ll_var_with_ub_idxs,
+      /// NOT a variable index.
+      Dimension num_ll_duals() const
+      {
+        return ll_num_primal_constraints + ll_num_var_with_lb +
+               ll_num_var_with_ub;
+      }
+      Dimension lb_dual_pos(Dimension pos) const
+      {
+        return ll_num_primal_constraints + pos;
+      }
+      Dimension ub_dual_pos(Dimension pos) const
+      {
+        return ll_num_primal_constraints + ll_num_var_with_lb + pos;
+      }
       //@}
 
 

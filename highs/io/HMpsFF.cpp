@@ -1023,6 +1023,14 @@ typename HMpsFF::Parsekey HMpsFF::parseCols(const HighsLogOptions& log_options,
     if (!is_end(strline, end)) {
       // parse second coefficient
       marker = first_word(strline, end, end_marker);
+
+      // here marker is the row name and end marks its end
+      end_marker++;
+      word = first_word(strline, end_marker, end);
+      // NB the guard must test the SECOND pair's freshly parsed coefficient
+      // word; it used to test the stale `word` of the first pair (always
+      // nonempty here), so a second pair with a row name but no value
+      // sailed past it (mps-reader-perf review finding, fixed 2026-09-20).
       if (word == "") {
         trim(marker);
         highsLogUser(log_options, HighsLogType::kError,
@@ -1030,10 +1038,6 @@ typename HMpsFF::Parsekey HMpsFF::parseCols(const HighsLogOptions& log_options,
                      marker.c_str());
         return HMpsFF::Parsekey::kFail;
       }
-
-      // here marker is the row name and end marks its end
-      end_marker++;
-      word = first_word(strline, end_marker, end);
 
       assert(is_end(strline, end));
 
@@ -1254,6 +1258,11 @@ HMpsFF::Parsekey HMpsFF::parseRhs(const HighsLogOptions& log_options,
     if (!is_end(strline, end)) {
       // parse second coefficient
       marker = first_word(strline, end, end_marker);
+
+      // here marker is the row name and end marks its end
+      end_marker++;
+      word = first_word(strline, end_marker, end);
+      // Same stale-`word` relocation as the parseCols second pair above.
       if (word == "") {
         trim(marker);
         highsLogUser(log_options, HighsLogType::kError,
@@ -1261,10 +1270,6 @@ HMpsFF::Parsekey HMpsFF::parseRhs(const HighsLogOptions& log_options,
                      marker.c_str());
         return HMpsFF::Parsekey::kFail;
       }
-
-      // here marker is the row name and end marks its end
-      end_marker++;
-      word = first_word(strline, end_marker, end);
 
       assert(is_end(strline, end));
 

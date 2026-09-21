@@ -570,4 +570,10 @@ Two sources feed the accessor, and both are needed -- neither dominates:
 
 ## Slater "exists" bounds: valid but off by default (from kkt_reformulation.hpp, compute_slater_dual_bounds)
 
-The interdiction-type exists-bounds (HBS_SLATER_EXISTS=1) are valid -- gen-10-4 converges to the exact optimum with them -- and close the coverage gap to 80/80 interdiction duals (magnitudes ~1e5-1.6e6). But they SLOW the complementarity B&B 3-6x: tighter dual boxes make propagation force duals positive more often -> more violated pairs -> more branching. Their intended consumer is the VI/McCormick machinery (-R), which needs finite dual bounds, not the plain B&B. Hence opt-in.
+**Status 2026-09-11: DISABLED, not merely opt-in.** `HBS_SLATER_EXISTS` was
+deleted and `exists_enabled` is now a hardwired `false`. The derivation code is
+kept (it is the expensive part to re-derive) but nothing reaches it: the knob's
+stated consumer below is `-R`, and `-R` no longer exists. Re-enabling means
+flipping that constant and supplying a consumer.
+
+The interdiction-type exists-bounds (formerly HBS_SLATER_EXISTS=1) are valid -- gen-10-4 converges to the exact optimum with them -- and close the coverage gap to 80/80 interdiction duals (magnitudes ~1e5-1.6e6). But they SLOW the complementarity B&B 3-6x: tighter dual boxes make propagation force duals positive more often -> more violated pairs -> more branching. Their intended consumer is the VI/McCormick machinery (-R), which needs finite dual bounds, not the plain B&B. Hence opt-in.

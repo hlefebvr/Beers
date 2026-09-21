@@ -1,0 +1,55 @@
+// -----------------------------------------------------------------------------
+/// @file
+/// @brief  Shared micro-harness for the hbs-test-* binaries: the pass/fail
+///         counter, the tolerance compare and the popen capture.  Every test
+///         binary used to carry byte-identical private copies of these.
+///         Test-side only -- never include from the library.
+///
+/// @author  Thomas Kleinert
+// -----------------------------------------------------------------------------
+
+#ifndef HBS_CHECK_BILEVEL_TEST_UTIL_HPP
+#define HBS_CHECK_BILEVEL_TEST_UTIL_HPP 1
+
+#include <cmath>
+#include <cstdio>
+#include <string>
+
+namespace hbs_test
+{
+  inline int failures = 0;
+
+  inline void check(bool ok, const std::string& what)
+  {
+    if (!ok)
+      {
+        std::fprintf(stderr, "FAIL: %s\n", what.c_str());
+        ++failures;
+      }
+    else
+      {
+        std::printf("ok:   %s\n", what.c_str());
+      }
+  }
+
+  inline bool near(double a, double b, double tol = 1e-6)
+  {
+    return std::fabs(a - b) <= tol;
+  }
+
+  // Run a command through the shell, capture stdout (callers append their
+  // own "2>&1" when stderr matters), return it as a string.
+  inline std::string run_capture(const std::string& cmd)
+  {
+    std::string out;
+    FILE* p = popen(cmd.c_str(), "r");
+    if (!p) return out;
+    char buf[4096];
+    while (fgets(buf, sizeof(buf), p)) out += buf;
+    pclose(p);
+    return out;
+  }
+
+}  // namespace hbs_test
+
+#endif  // HBS_CHECK_BILEVEL_TEST_UTIL_HPP

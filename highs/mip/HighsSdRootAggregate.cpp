@@ -5,6 +5,8 @@
 /*                                                                       */
 #include "mip/HighsSdRootAggregate.h"
 
+#include "bilevel/data/env_flag.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -93,11 +95,10 @@ void intersectBox(double live_lo, double live_hi, double stored_lo,
 }
 
 double envFrac(const char* name, double dflt) {
-  const char* v = std::getenv(name);
-  if (!v || !*v) return dflt;
-  char* end = nullptr;
-  const double x = std::strtod(v, &end);
-  return end && end != v ? x : dflt;
+  // Shared parser: off-words mean 0.0 (the raw strtod fallback used to make
+  // "HBS_X=off" return the default, which for default-ON gates meant ON),
+  // and a non-numeric typo warns and keeps the default.
+  return highs::bilevel::util::hbs_env_double(name, dflt);
 }
 
 // The closed-form vacuity gate at a point x of the base space: the block
@@ -412,9 +413,9 @@ bool deriveSdBlockAndCorners(const HighsLogOptions& log_options,
                                            base.col_upper_, 1e-11,
                                            max_drop_shift);
       if (cr.inds.empty()) continue;
-      if (std::getenv("HBS_SD_ROOT_AGG_DEBUG")) {
-        const size_t cap =
-            envFrac("HBS_SD_ROOT_AGG_DEBUG", 1.0) >= 2.0 ? cr.inds.size() : 12;
+      const double dbg_level = envFrac("HBS_SD_ROOT_AGG_DEBUG", 0.0);
+      if (dbg_level != 0.0) {
+        const size_t cap = dbg_level >= 2.0 ? cr.inds.size() : 12;
         std::printf("[sd-root-agg] debug: corner fam %d rhs %.12g nnz %d:",
                     fam, cr.rhs, (int)cr.inds.size());
         for (size_t k = 0; k < cr.inds.size() && k < cap; ++k)

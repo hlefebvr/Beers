@@ -223,6 +223,7 @@ An EXACTLY tight Slater cap can sit at a value the stationarity rows force. Obse
 - Dense objective flips made the alpha phase dominate: 12.6 s of 14.9 s on bmilplib_410_8 -- hence sparse flips.
 - Charnes-Cooper loop: coverable duals solve in ~1 ms; UNCOVERABLE duals cost a full phase-1 infeasibility proof each and dominate on instances with many of them (bmilplib_410_8: 574 duals, 455 uncoverable, ~22 s total; interdiction/miblp instances: < 0.05 s) -- hence the coverability screen.
 - HBS_SLATER_ALPHA=box (interval arithmetic instead of exact alpha LPs) lost ALL coverage on miblp/bmilplib, whose x boxes are wide; the box value is still used as a fallback attempt before each LP.
+  **Polarity flipped 2026-09-11: box is now the DEFAULT and the exact LP is opt-in (`HBS_SLATER_ALPHA_LP=1`).** This finding was not overturned -- it was accepted. Slater as a whole is opt-in and measured NEGATIVE (geomean 1.275, 64 slower / 0 faster, `slater-apply-300`), so the families where box loses coverage are families where the feature was not paying anyway; the cheap default keeps `HBS_SLATER` usable as a diagnostic without an LP per row. If Slater is ever revived as a performance lever on miblp/bmilplib, set `HBS_SLATER_ALPHA_LP=1` -- and re-measure, because the above was recorded before the aux LPs carried any deadline.
 
 ## optimize_over sparse objective swap: perf history (from kkt_reformulation.hpp, optimize_over)
 

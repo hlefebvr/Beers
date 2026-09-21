@@ -583,9 +583,13 @@ namespace highs::bilevel
         void
         build_follower(const Highs& src)
         {
-          foll_.reset(new Highs()); ::highs::bilevel::util::hgs_init(*foll_);
-          ::highs::bilevel::util::hgs_param(*foll_, highs::bilevel::util::SolverIntParam::OUTPUT_FLAG,
-                        IntValue(0), false);
+          foll_.reset(new Highs());
+          // Shared aux-LP preamble: silent, single-threaded (greedy may run
+          // concurrently with PADM's root portfolio, so keep its LP off the
+          // shared work-stealing pool).  presolve_off=false: THIS site's
+          // presolve is decided by the mode logic right below.
+          ::highs::bilevel::util::hgs_aux_lp(*foll_, 1,
+                                             /*presolve_off=*/false);
           // PRESOLVE.  The model is PERSISTENT and only the leader column
           // bounds move between solves, so from the second solve on HiGHS has
           // a warm basis and presolve is pure overhead -- that is why it was
@@ -614,11 +618,6 @@ namespace highs::bilevel
           warm_enabled_ =
             ::highs::bilevel::util::hbs_env_on("HBS_GREEDY_FOLL_WARMSTART",
                                                false);
-          // single-threaded: greedy may run concurrently with PADM's root
-          // portfolio, so keep its tiny LP off the shared work-stealing pool
-          ::highs::bilevel::util::hgs_param(*foll_, highs::bilevel::util::SolverIntParam::NUM_THREADS,
-                        IntValue(1), false);
-
           // d_l is stored in MAX convention (the follower maximizes d_l^T y,
           // as strategy_cuts documents); HiGHS minimizes, so negate.
           // Kept as a member: the optimal-follower completion below builds a
@@ -678,9 +677,8 @@ namespace highs::bilevel
           // (the shift would divide by it, and such a row cannot carry the
           // multiplier anyway).
           {
-            const Index lb_end =
-              data_.ll_num_primal_constraints + data_.ll_num_var_with_lb;
-            const Index ub_end = lb_end + data_.ll_num_var_with_ub;
+            const Index lb_end = data_.lb_dual_pos(data_.ll_num_var_with_lb);
+            const Index ub_end = data_.num_ll_duals();
             std::vector<Shift> resolved;
             resolved.reserve(dom_shift_.size());
             for (const DomShift& e : dom_shift_)
@@ -1134,8 +1132,7 @@ namespace highs::bilevel
         package_duals(const Highs& m, std::vector<Real>& out) const
         {
           const HighsSolution& sol = m.getSolution();
-          const Index n_duals = data_.ll_num_primal_constraints
-            + data_.ll_num_var_with_lb + data_.ll_num_var_with_ub;
+          const Index n_duals = data_.num_ll_duals();
           out.assign(n_duals, Real(0));
 
           // Model stationarity is  D^T lambda - lambda_lb + lambda_ub = d_l

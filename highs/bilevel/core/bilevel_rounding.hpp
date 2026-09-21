@@ -250,18 +250,12 @@ namespace highs::bilevel
           num_cols_ = Index(lp.num_col_);
 
           polish_.reset(new Highs());
-          ::highs::bilevel::util::hgs_init(*polish_);
-          ::highs::bilevel::util::hgs_param(*polish_,
-            highs::bilevel::util::SolverIntParam::OUTPUT_FLAG,
-            IntValue(debug_ ? 1 : 0), false);
-          ::highs::bilevel::util::hgs_param(*polish_,
-            highs::bilevel::util::SolverIntParam::PRESOLVE,
-            IntValue(0), false);
           // single-threaded: may run concurrently with the PADM portfolio,
           // keep it off the shared work-stealing pool
-          ::highs::bilevel::util::hgs_param(*polish_,
-            highs::bilevel::util::SolverIntParam::NUM_THREADS,
-            IntValue(1), false);
+          ::highs::bilevel::util::hgs_aux_lp(*polish_, 1,
+                                             /*presolve_off=*/true,
+                                             /*time_limit=*/0.0,
+                                             /*output=*/debug_);
           polish_->passModel(lp);
 
           // originals for restore_bounds(): only pair columns / pair rows

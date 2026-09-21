@@ -87,13 +87,6 @@ namespace highs::bilevel
       };
 
     private:
-      static bool env_gate_on(const char* name)
-      {
-        // shared parser (bilevel/data/env_flag.hpp): case-insensitive, and
-        // consistent with the other gates
-        return ::highs::bilevel::util::hbs_env_on(name, /*default_on=*/true);
-      }
-
       static constexpr Real kObjEps = Real(1e-9);
 
     public:
@@ -104,15 +97,15 @@ namespace highs::bilevel
       run(InstanceData& data)
       {
         stats_ = UL_Presolve_Stats{};
-        if (!env_gate_on("HBS_UL_PRESOLVE")) return;
+        if (!::highs::bilevel::util::hbs_env_gate_on("HBS_UL_PRESOLVE")) return;
         const auto t0 = std::chrono::steady_clock::now();
         // FBBT first: tightening (or fixing) leader boxes can (a) enable a
         // dual-fix below by making an infinite bound finite, and (b) narrow the
         // follower RHS b - Cx for C-coupled leader vars, which ll_presolve
         // (running next, on the shared data_) consumes in its LL-row activity
         // bounds -> more follower dead rows / duality fixings.
-        if (env_gate_on("HBS_UL_FBBT")) fbbt_leader_boxes(data);
-        if (env_gate_on("HBS_UL_DUALFIX")) dual_fix_pure_leader(data);
+        if (::highs::bilevel::util::hbs_env_gate_on("HBS_UL_FBBT")) fbbt_leader_boxes(data);
+        if (::highs::bilevel::util::hbs_env_gate_on("HBS_UL_DUALFIX")) dual_fix_pure_leader(data);
         stats_.secs = std::chrono::duration<double>(
                         std::chrono::steady_clock::now() - t0).count();
       }
@@ -122,7 +115,7 @@ namespace highs::bilevel
       void
       print_report() const
       {
-        if (!env_gate_on("HBS_UL_PRESOLVE")) return;
+        if (!::highs::bilevel::util::hbs_env_gate_on("HBS_UL_PRESOLVE")) return;
         auto row = [](const std::string& label, const std::string& value) {
           std::cout << "  " << std::left << std::setw(16) << label << value
                     << "\n";

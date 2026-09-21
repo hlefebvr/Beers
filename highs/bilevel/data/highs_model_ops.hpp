@@ -686,6 +686,26 @@ namespace highs::bilevel
         std::cout << "Set parameter " << param << " to " << val << "." << std::endl;
     }
 
+    /// Standard preamble for a silent single-purpose auxiliary Highs (the
+    /// Slater bound LPs, greedy's follower LP, rounding's polish LP, the
+    /// Kelley loop, ...): hgs_init plus no output, an explicit thread count
+    /// (HiGHS has ONE global scheduler -- an aux solve with a mismatching
+    /// thread count breaks later solves, see KktReformulation::configure),
+    /// optionally presolve off (the warm re-solve pattern: repeated
+    /// objective/rhs flips on one object), and optionally a deadline
+    /// (time_limit > 0; the Slater pipeline once had none and lost 29 of
+    /// 434 runs to setup SIGKILLs before the B&B started).
+    inline void hgs_aux_lp(Highs& m, int threads, bool presolve_off = true,
+                           double time_limit = 0.0, bool output = false)
+    {
+      hgs_init(m, output);
+      hgs_param(m, SolverIntParam::NUM_THREADS, threads, false);
+      hgs_param(m, SolverIntParam::OUTPUT_FLAG, output ? 1 : 0, false);
+      if (presolve_off) hgs_param(m, SolverIntParam::PRESOLVE, 0, false);
+      if (time_limit > 0.0)
+        m.setOptionValue("time_limit", time_limit);
+    }
+
     inline void hgs_param(Highs& m, SolverRealParam name, double val, bool output = true)
     {
       std::string param = hgs_real_param_name(name);

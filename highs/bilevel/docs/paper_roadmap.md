@@ -279,7 +279,9 @@ below yields **exactly 0**:
 Positive controls: the CGLP separator's cuts are re-verified violated at
 their spawning points; the RLT builder provably closes a synthetic LPCC
 (−2 → −1). Tooling: `scripts/cglp_root_prototype.py`,
-`scripts/rlt_root_probe.py`, on `HBS_WRITE_MODEL`/`HBS_WRITE_PAIRS` dumps.
+`scripts/rlt_root_probe.py`, on `HBS_WRITE_MODEL`/`HBS_WRITE_PAIRS` dumps
+(`HBS_WRITE_PAIRS` deleted 2026-09-11 -- reviving this tooling means restoring
+the pair dump).
 
 Honest scope limits (state in the note): 98 of 332 pair multipliers have no
 finite Slater bound and are excluded from RLT products; 34.6k row-products
@@ -290,7 +292,7 @@ the unbounded part needs machinery beyond level-1 boxes.
 
 The "every generic level-1 convexification = 0" claim above is about
 *generic* machinery. A **family-structural** cut family finally bites: the
-strategy-value cuts (`HBS_STRATCUTS`, `incl/highs_bilevel/strategy_cuts.hpp`)
+strategy-value cuts (`highs/bilevel/core/strategy_cuts.hpp`, unconditional)
 — LL-optimality value-function minorants `Σ w_v a_v ≥ Σ_i W(R_i)(1−y(R_i))`
 over gate-budgeted shield regions, separated by exact tree DP — lift the
 root bound from 0 to **17.9 / 20 / 23.8 (tree-50), 34–56 (tree-80)** in

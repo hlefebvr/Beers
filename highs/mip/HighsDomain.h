@@ -368,6 +368,15 @@ class HighsDomain {
   HighsInt& upperPosRef(const HighsDomainChange& c) {
     return c.isRow ? rowUpperPos_[c.column] : colUpperPos_[c.column];
   }
+  // The stack-position slot recording where this change's bound currently
+  // comes from.  The ONE place the (isRow x boundtype) dispatch for stack
+  // bookkeeping lives -- the setDomainChangeStack/backtrack loops must not
+  // re-open-code it (they used to, four times).  Bound APPLICATION
+  // dispatches separately, via changeBound -> changeRowBound.
+  HighsInt& posSlot(const HighsDomainChange& c) {
+    return c.boundtype == HighsBoundType::kLower ? lowerPosRef(c)
+                                                 : upperPosRef(c);
+  }
   // True if any row-active branching change is on the domain-change stack.
   // Row literals cannot be represented in the column-literal conflict
   // machinery, so conflict analysis is skipped when one is present.

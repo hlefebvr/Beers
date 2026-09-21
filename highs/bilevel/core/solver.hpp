@@ -184,7 +184,8 @@ namespace highs::bilevel
         // that is the primary user-facing output and is independent of -V.
         // Verbosity (-V) instead controls the AUXILIARY logging -- the PADM /
         // separation / probing LP solves -- which stay silent by default.
-        problem_.configure(options.threads(), /*main model output=*/true);
+        problem_.configure(options.threads(), /*main model output=*/true,
+                           options.presolve());
 
         // KKT build + UL/LL presolve + complementarity registration +
         // thread-scheduler setup.
@@ -216,12 +217,22 @@ namespace highs::bilevel
         // aggregate certificate row for node-local propagation tightening).
         // Must run after configure() so the aux LP solves use the
         // initialized thread scheduler.
-        if (const char* sl = std::getenv("HBS_SLATER"))
+        const char* sl = std::getenv("HBS_SLATER");
+        // off-words are "unset", not "arm report-only mode" -- with the old
+        // presence test HBS_SLATER=0/off ENABLED the reporting pipeline
+        // (solver_options.md Appendix A).
+        if (sl && !highs::bilevel::util::hbs_env_value_off("HBS_SLATER", sl))
           {
             const std::string s(sl);
+            // 10% of the solve budget, capped at 30s, as the per-LP wall
+            // limit -- the pipeline previously had no deadline at all and
+            // could SIGKILL setup before the B&B started.
+            const Real slater_cap =
+              std::min(Real(30.0), Real(0.1) * options.time_limit());
             problem_.compute_slater_dual_bounds(s == "apply" || s == "row",
                                                  s == "row",
-                                                 options.threads());
+                                                 options.threads(),
+                                                 slater_cap);
           }
       }
 
@@ -284,13 +295,15 @@ namespace highs::bilevel
 
         // Strategy-value root cuts: strict structural detection (consensus
         // interdiction), then a Kelley closure of value-function minorants
-        // -- valid at every bilevel-feasible point.  No-op on non-matching
-        // instances; HBS_STRATCUTS=0 disables.
-        {
-          if (::highs::bilevel::util::hbs_env_on("HBS_STRATCUTS", true))
-            problem_.add_strategy_value_root_cuts(options.time_limit(),
-                                                  options.threads());
-        }
+        // -- valid at every bilevel-feasible point.  Unconditional: the
+        // detection is strict and O(nnz), a verified no-op on every
+        // non-matching family (interdiction/general/T).  Where it DOES
+        // match it is the only technique that moves the tree-* root bound
+        // off 0 (0 -> 17.9-19.8; CGLP closure, level-1 RLT, SD/McCormick
+        // and Slater all measured exactly 0), so there is nothing an
+        // off-switch buys.
+        problem_.add_strategy_value_root_cuts(options.time_limit(),
+                                              options.threads());
         // Kelley closure with real LP solves, capped at
         // min(30, max(5, 0.1*TL)) seconds -- the largest single uncounted
         // block before this timing existed.
@@ -314,7 +327,6 @@ namespace highs::bilevel
           padm_opts.max_iteration   = options.padm_max_iteration();
           padm_opts.bnb_time_limit  = options.time_limit();
           padm_opts.threads         = options.threads();
-          padm_opts.verbose         = options.verbose();
           padm_opts.ipm_init        = options.padm_ipm_init();
           padm_opts.seed_primal     = options.padm_seed_primal();
           padm_opts.node_freq       = options.padm_node_freq();

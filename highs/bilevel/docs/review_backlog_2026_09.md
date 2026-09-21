@@ -1285,14 +1285,18 @@ Latent for whoever tries `=2` next.
 Fix: guard the column-pair loop on `& 1`, or correct the documentation to say
 the low two bits are a single on/off.
 
-### 3.13 OPEN · LOW · `HBS_PLUNGE=0` means plunge length 1, not "off"
+### 3.13 FIXED 2026-09-20 · LOW · `HBS_PLUNGE=0` means plunge length 1, not "off"
 `highs/mip/HighsMipSolver.cpp:1455-1457`
 
 `env_plunge = env_plunge_set ? std::max(1, std::atoi(...)) : 0`, and
-`env_plunge_set` is presence-based. Setting `HBS_PLUNGE=0` therefore takes the
+`env_plunge_set` was presence-based. Setting `HBS_PLUNGE=0` therefore took the
 forced branch with a limit of 1 rather than disabling plunging. Reachable on the
-plain serial default path. Either clamp at 0 with a documented "0 = off", or
-document that the minimum is 1.
+plain serial default path.
+
+Fixed with the env-parsing pass: parsed via `hbs_env_int`, and `0`/`off` now
+means "no override" (the adaptive default, same as unset) — the first of the
+two suggested resolutions. ctest 40/40; behaviour changes only for a run that
+explicitly set `HBS_PLUNGE=0`, which no recorded run ever did.
 
 ---
 
@@ -2265,17 +2269,36 @@ Four of the six original targets were done on branch `refactor`
 
 ## 8. Test coverage
 
-- **OPEN** No test exercises any cut generator's validity claim. A test that
-  builds a small KKT model, enumerates its bilevel-feasible points, calls each
-  separator and asserts every emitted row/cut holds at all of them would have
-  caught S1, S2 and S3 statically. This is the single highest-value item in
-  this file.
-- **OPEN** `TestLLPresolve.cpp` covers C1.a sign decisions on five variables.
-  Untested: C1.d dominated bounds (both sides, all four predicates), the C1.b
-  forced-row flip, the ub-side bound release, C1.c flip verification, C3
-  `lambda_fbbt_commit` (including the fixed-side-mu skip whose absence was the
-  fast0507_0_100 wrong-infeasible bug), the `apply_dual_side` dual-column index
-  arithmetic, the `Gl`/`Hl` stand-down, and the whole of `ULPresolve`.
+- **DONE 2026-09-20 (complementarity-cut lane)** `TestCutValidity.cpp` /
+  `hbs_unit_cut_validity`: constructs VERIFIED bilevel-feasible points of the
+  real KKT model (random HPR vertices -> follower response -> dual completion
+  LP -> complementarity forcing -> full row/bound/pair verification), runs the
+  solver with the per-cut checker (`HIGHS_COMPL_CUT_CHECK_SOL`, via the new
+  `-p off` CLI route) armed on each, and fails on any VIOLATED report, on a
+  vacuous run (the checker now tallies "total cuts checked"), or on the clean
+  optimum diverging from `reference_optima.txt`. Mutation-tested: a +1e3 rhs
+  corruption of every built cut drives the solve to a wrong -245.5 "optimum"
+  and the test fails with 27 findings; the same mutation at +0.5 revealed
+  (and the test documents) that suboptimal reference points can have their
+  violations legitimately suppressed by cutoff-driven domain tightening --
+  which is why the optimum-anchor assertion exists. NOT covered by this
+  lane: the SD root-aggregate row and the capbound cuts, which do not pass
+  through the compl-cut checker -- their validity claims are exercised by
+  the existing `hbs-test-sd-bound` / `sd-bruteforce` / `rootagg-delivery`
+  binaries.
+- **MOSTLY DONE 2026-09-20** `TestLLPresolve.cpp` now dispatches on the
+  instance stem and covers, each with a hand-derived synthetic instance and a
+  mutation check (a broken C1.d ub predicate fails 3 assertions): C1.d
+  dominated bounds (ub side, lb side, the slack / non-singleton / fixed-side
+  negative controls, `apply_dominated`'s commits), the C1.b forced-row flip
+  beside a dead row (data sense + model lambda treatment), C3
+  `lambda_fbbt_commit` (exact interval commit on a free column, dead-row pin,
+  and the fixed-side-mu skip -- the fast0507 wrong-infeasible bug class --
+  with elastic gated off to isolate C3), the `apply_dual_side` dual-column
+  index arithmetic (via the `lb_dual_pos`/`ub_dual_pos` layout accessors),
+  and `ULPresolve` (leader FBBT + pure-leader dominated-column fixing).
+  Still untested: the ub-side bound RELEASE, C1.c flip verification (the
+  relax-and-reverify loop), and the `Gl`/`Hl` stand-down.
 - **OPEN** Upstream's own unit tests only run with `ALL_TESTS=ON`, which is not
   the default build config.
 

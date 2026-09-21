@@ -172,6 +172,28 @@ if(BUILD_BILEVEL)
     COMMAND hbs-test-ll-presolve --emptyd
             "${HBS_INSTANCE_ROOT}/synthetic/synth_emptyd"
   )
+  # C1.d dominated bounds: ub side, lb side, the slack / non-singleton /
+  # fixed-side controls, apply_dominated commits + dual-column arithmetic.
+  add_test(
+    NAME hbs_unit_ll_presolve_domb
+    COMMAND hbs-test-ll-presolve "${HBS_INSTANCE_ROOT}/synthetic/synth_domb"
+  )
+  # C1.b forced-row '=' flip beside a dead row, incl. their model lambdas.
+  add_test(
+    NAME hbs_unit_ll_presolve_forced
+    COMMAND hbs-test-ll-presolve "${HBS_INSTANCE_ROOT}/synthetic/synth_forced"
+  )
+  # C3 lambda_fbbt_commit: the exact interval commit and the fixed-side-mu
+  # skip (fast0507 wrong-infeasible bug class); elastic gated off inside.
+  add_test(
+    NAME hbs_unit_ll_presolve_c3
+    COMMAND hbs-test-ll-presolve "${HBS_INSTANCE_ROOT}/synthetic/synth_c3"
+  )
+  # ULPresolve: leader-row FBBT + pure-leader dominated-column fixing.
+  add_test(
+    NAME hbs_unit_ul_presolve
+    COMMAND hbs-test-ll-presolve "${HBS_INSTANCE_ROOT}/synthetic/synth_ulpre"
+  )
 
   # ---------------------------------------------------------------------------
   # Strong-duality (SD) bounding work: HBS_SD_EXACT
@@ -230,6 +252,34 @@ if(BUILD_BILEVEL)
   # only -- baseline already solves this instance at 0 nodes, so it cannot
   # show the feature helping; see TestSdBruteForce.cpp's SCOPE note and the
   # instance derivation.
+  # Cut-validity acceptance test (review backlog par.8's top item): construct
+  # verified bilevel-feasible points of the KKT model, run the solver with
+  # the per-cut checker (HIGHS_COMPL_CUT_CHECK_SOL) armed on each, assert
+  # cuts were generated (vacuity guard via the checker's own tally) and none
+  # violated.  miblp_20_20_50_0110_15_5: complementarity cuts fire reliably
+  # at the root there under -p off, and the instance is seconds-fast.
+  add_executable(hbs-test-cut-validity TestCutValidity.cpp)
+  target_link_libraries(hbs-test-cut-validity PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(hbs-test-cut-validity PRIVATE cxx_std_17)
+  set_target_properties(hbs-test-cut-validity PROPERTIES UNITY_BUILD OFF)
+  add_test(
+    NAME hbs_unit_cut_validity
+    COMMAND hbs-test-cut-validity
+            "${HBS_INSTANCE_ROOT}/benchmark-pure-integer/miblp_20_20_50_0110_15_5"
+            "$<TARGET_FILE:highs-bilevel-bin>"
+            "${CMAKE_CURRENT_SOURCE_DIR}/reference_optima.txt"
+  )
+  # Second arm on a row-pair-heavy mixed-integer instance, so the row-pair
+  # cut lanes get their own vacuity-guarded run (miblp above is the
+  # column-pair-dominated shape).
+  add_test(
+    NAME hbs_unit_cut_validity_rowpair
+    COMMAND hbs-test-cut-validity
+            "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10"
+            "$<TARGET_FILE:highs-bilevel-bin>"
+            "${CMAKE_CURRENT_SOURCE_DIR}/reference_optima.txt"
+  )
+
   add_executable(hbs-test-sd-bruteforce TestSdBruteForce.cpp)
   target_link_libraries(hbs-test-sd-bruteforce PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(hbs-test-sd-bruteforce PRIVATE cxx_std_17)
