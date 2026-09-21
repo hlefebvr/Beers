@@ -291,6 +291,7 @@ _srcs = [
     'mip/HighsTransformedLp.cpp',
     'bilevel/core/kkt_heuristics.cpp',
     'bilevel/core/kkt_reformulation.cpp',
+    'bilevel/core/ll_presolve.cpp',
     'bilevel/core/slater_dual_bounds.cpp',
     'model/HighsHessian.cpp',
     'model/HighsHessianUtils.cpp',

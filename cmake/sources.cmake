@@ -403,6 +403,7 @@ set(highs_sources
     mip/HighsTransformedLp.cpp
     bilevel/core/kkt_heuristics.cpp
     bilevel/core/kkt_reformulation.cpp
+    bilevel/core/ll_presolve.cpp
     bilevel/core/slater_dual_bounds.cpp
     model/HighsHessian.cpp
     model/HighsHessianUtils.cpp
@@ -544,6 +545,7 @@ set(highs_headers
     mip/MipTimer.h
     bilevel/core/kkt_heuristics.h
     bilevel/core/kkt_reformulation.h
+    bilevel/core/ll_presolve.h
     bilevel/core/slater_dual_bounds.h
     model/HighsHessian.h
     model/HighsHessianUtils.h
