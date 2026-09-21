@@ -42,7 +42,7 @@
 // and its two forwarder bodies live in kkt_heuristics.cpp), so the include
 // cycle the old class template existed to break is gone.
 #include <bilevel/core/kkt_reformulation.h>
-#include <bilevel/padm/padm_heuristic.hpp>
+#include <bilevel/padm/padm_heuristic.h>
 
 namespace highs::bilevel
 {
