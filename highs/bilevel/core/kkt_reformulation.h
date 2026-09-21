@@ -57,7 +57,7 @@
 #include <bilevel/data/sparse_vector.hpp>
 #include <bilevel/data/variable_vector.hpp>
 #include <bilevel/core/ll_presolve.h>
-#include <bilevel/core/ul_presolve.hpp>
+#include <bilevel/core/ul_presolve.h>
 #include <bilevel/core/heur_manager.h>
 #include <bilevel/core/sd_exact_row.hpp>
 #include <bilevel/core/slater_dual_bounds.h>

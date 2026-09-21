@@ -299,6 +299,7 @@ _srcs = [
     'bilevel/core/slater_dual_bounds.cpp',
     'bilevel/core/solver.cpp',
     'bilevel/core/strategy_cuts.cpp',
+    'bilevel/core/ul_presolve.cpp',
     'bilevel/data/highs_model_ops.cpp',
     'bilevel/data/instance_loader.cpp',
     'bilevel/data/model_builder.cpp',

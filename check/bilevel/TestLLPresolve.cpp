@@ -57,7 +57,7 @@
 #include <vector>
 
 #include <bilevel/core/ll_presolve.h>
-#include <bilevel/core/ul_presolve.hpp>
+#include <bilevel/core/ul_presolve.h>
 #include <bilevel/data/highs_model_ops.h>
 #include <bilevel/data/instance_data.hpp>
 #include <bilevel/data/instance_loader.h>
