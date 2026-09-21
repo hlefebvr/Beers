@@ -245,7 +245,7 @@ instances at `-t 20` (`[P16]` instrument on every `transformColumn` shift):
 the code reading stands; there is simply no reachable pair to shift. Nothing
 implemented.
 
-### 1.7 PARKED 2026-09-09 (measured, no near-miss) · MEDIUM · unmargined scratch-FBBT floor
+### 1.7 CLOSED 2026-09-21 (margin measured: REJECTED) · MEDIUM · unmargined scratch-FBBT floor
 > Park CONFIRMED in kind on review (re-measured over 63 instances:
 > `col-slack-zero` 33 scratch-only commits with decisive `r_ub` exactly 0.0,
 > `col-slack-pos` 92 commits with worst margin 0.046 = 46000x eps,
@@ -285,6 +285,41 @@ scale exceeds ~116 -- a behaviour change of unknown sign on a strength-critical
 rule, which is exactly the shape of the two fixes this review round had to
 revert. The follow-up experiment that would settle it: instrument the
 would-be margin at those three sites, count the flips, and only then decide.
+
+**EXPERIMENT RUN 2026-09-21 -- the prediction above was INVERTED, margin
+REJECTED.** Temporary `[P17B]` instrument (env `HBS_P17B`, read-only): for
+every scratch-only commit, re-evaluate the full rule chain on a variant whose
+scratch floor is widened outward by the column's worst one-hop margin
+`maxM = max over live incident rows of complCertMargin(row)/|val|`, and log
+decisive value, margined value, and which rule the margined chain fires.
+Full 434-instance sweep at `-t 20`, `-j 1`, jobs 3:
+
+| rule | scratch-only commits | instances | flips |
+|---|---|---|---|
+| `col-slack-zero` | **262 403** | 13 | **262 403 = ALL** (262 388 to none, 15 to `col-slack-pos`) |
+| `col-slack-pos` | 319 | 4 | 0 (decisive >= 2.20e-2, shave ~1e-5) |
+| `col-dual-pos` | 17 | 2 | 0 (decisive >= 1.0) |
+
+The inversion: every `col-slack-zero` decisive value is exactly `+/-0.0`, and
+the SMALLEST possible margin in the family (`10 * primal_feastol / |val|` ~=
+1e-5 at unit scale) is already 10x the rule's `eps = 1e-6` -- so the margin is
+not "inert on the exact-zero cases", it fails ALL of them, categorically, at
+any row scale. Meanwhile `col-slack-pos` never comes within three orders of
+magnitude of flipping (the "row scale > ~116" arithmetic aimed at the wrong
+rule). Margining the floor would not harden it; it would delete the dominant
+rule outright on 13 instances. (The 15 `col-slack-pos` reroutes are crossed
+scratch boxes where both certificates held and the else-if order picked
+`col-slack-zero`; under the margin they would pin the dual instead of the
+primal -- academic once the margin is rejected.)
+
+Decision: the floor stays unmargined, now by measurement rather than by
+"no near-miss". The soundness comfort is also sharper than before: across all
+262 739 scratch-only commits the decisive value is either exactly `+/-0.0` or
+`>= 2.2e-2` -- nothing anywhere near the threshold on either side, consistent
+with exact propagation arithmetic, not accumulated drift sitting on eps.
+(Counts vs the 2026-09-09 table: `col-slack-zero` 262 403 = identical,
+`col-dual-pos` 17 = identical, `col-slack-pos` 366 -> 319 on the current tip.)
+Instrument stripped after the sweep; this table is its record.
 
 ### 1.8 FIXED 2026-09-09 · MEDIUM · ll_presolve C1.d tolerance points the wrong way
 > Change CONFIRMED correct on review, including the lb-side mirror
