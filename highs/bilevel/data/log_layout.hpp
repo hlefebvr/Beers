@@ -181,18 +181,36 @@ namespace highs::bilevel::util
     return mark;
   }
 
+  inline bool& log_phase_open()
+  {
+    static bool open = false;
+    return open;
+  }
+
   /// Opens a phase: call right after printing its title.
-  inline void log_phase_begin() { log_phase_mark() = log_now(); }
+  inline void log_phase_begin()
+  {
+    log_phase_mark() = log_now();
+    log_phase_open() = true;
+  }
 
   /// Closes a phase: "0.01s / 0.02s total" at column 0, dimmed, and re-marks
   /// so the next phase measures from here.  The word "total" is what tells a
   /// reader which figure is which; the slash alone reads as "of" only once
   /// you already know.
+  /// Closing a phase that is not open is a NO-OP, deliberately: the last
+  /// block is closed by whoever opens the next one, and on the short paths
+  /// (presolve solves the model, the lower level resolves to a plain LP, the
+  /// time limit hits in presolve) there is no next one.  Those paths close it
+  /// themselves, and an unconditional call there must not double-print when
+  /// the ordinary path already did it.
   inline std::string log_phase_close()
   {
+    if (!log_phase_open()) return std::string();
     const double now = log_now();
     const double phase = now - log_phase_mark();
     log_phase_mark() = now;
+    log_phase_open() = false;
     return log_dim(log_secs(phase) + " / " + log_secs(now) + " total") + "\n";
   }
 

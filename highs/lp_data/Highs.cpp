@@ -3108,8 +3108,8 @@ HighsStatus Highs::setBilevelPrepTime(
   return HighsStatus::kOk;
 }
 
-HighsStatus Highs::setBilevelSdExact(const bool sd_exact) {
-  model_.lp_.bilevel_.sd_exact = sd_exact;
+HighsStatus Highs::setBilevelDriverModel(const bool from_driver) {
+  model_.lp_.bilevel_.from_driver = from_driver;
   return HighsStatus::kOk;
 }
 

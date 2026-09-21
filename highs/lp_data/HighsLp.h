@@ -416,25 +416,29 @@ class HighsLp {
     };
     HighsBilevelPrepTime prep_time;
 
-    // The exact strong-duality path fired for this model: the bilevel driver
-    // proved the linking leader variables implied binary, added the exact SD
-    // row, binarized them and DROPPED every complementarity pair.  The model
-    // is then a plain binary MIP by construction, so "does it carry pairs?"
-    // stops being the same question as "did this come from the bilevel
-    // driver?" -- which is what the log shape wants to know (see
-    // from_bilevel_driver()).  Carries no indices, so like prep_time it is
-    // deliberately NOT part of empty(): marking a model must not trigger any
-    // routing that expects pairs to exist.
-    bool sd_exact = false;
+    // Did the bilevel driver produce this model?  Set once, by the driver
+    // itself (Highs::setBilevelDriverModel from KktReformulation::configure),
+    // because the question cannot be answered from the model's contents: the
+    // KKT reformulation carries complementarity pairs, the exact-SD form
+    // binarizes the leader and DROPS every pair, and a lower level that
+    // ll_presolve resolves completely leaves a plain LP with neither.  All
+    // three are bilevel runs and are reported alike (blocks, sentence-style
+    // root phase, the bilevel Timing breakdown); a vanilla MIP keeps stock
+    // HiGHS logging.
+    //
+    // Inferring this from `pairs` -- which is what the first version did --
+    // gets the last two cases wrong, and gets them wrong MID-RUN: a restart
+    // rebuilds the model from the LP relaxation, so anything not explicitly
+    // restored is silently lost.
+    //
+    // REPORTING ONLY.  Anything that manipulates pairs must keep asking for
+    // pairs.  It carries no indices, so like prep_time it is deliberately NOT
+    // part of empty(): marking a model must not trigger routing that expects
+    // pairs to exist.
+    bool from_driver = false;
 
-    // Is this a model the bilevel driver produced?  The two shapes it emits
-    // -- KKT with complementarity pairs, and the binarized exact-SD form --
-    // are reported identically (sentence-style root phase, no tree rows
-    // during root evaluation, bilevel Timing breakdown); a vanilla MIP keeps
-    // stock HiGHS logging.  Reporting predicate ONLY: anything that actually
-    // manipulates pairs must keep asking for pairs.
     bool from_bilevel_driver() const {
-      return !pairs.empty() || !row_pairs.empty() || sd_exact;
+      return from_driver || !pairs.empty() || !row_pairs.empty();
     }
 
     bool empty() const {
@@ -457,7 +461,7 @@ class HighsLp {
       row_pairs.clear();
       sd_template = HighsSdTemplate();
       prep_time.clear();
-      sd_exact = false;
+      from_driver = false;
     }
   };
 

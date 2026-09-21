@@ -4483,6 +4483,12 @@ void HighsMipSolverData::performRestart() {
   auto complementarity_row_pairs =
       std::move(presolvedModel.bilevel_.row_pairs);
   auto sd_template = std::move(presolvedModel.bilevel_.sd_template);
+  // The driver marker rides along for the same reason as the pairs below: the
+  // rebuild takes the LP relaxation, which carries no bilevel annotations, so
+  // anything not restored here is lost for the rest of the solve.  Losing
+  // this one would flip the log back to stock HiGHS shape mid-run on exactly
+  // the models that restart most -- the binarized exact-SD ones.
+  const bool from_driver = presolvedModel.bilevel_.from_driver;
   double offset = presolvedModel.offset_;
   presolvedModel = getLp().getLp();
   presolvedModel.offset_ = offset;
@@ -4508,6 +4514,10 @@ void HighsMipSolverData::performRestart() {
   // is re-derived from the original model by remapSdTemplate either way;
   // restoring it here is harmless.
   presolvedModel.bilevel_.sd_template = std::move(sd_template);
+  presolvedModel.bilevel_.from_driver = from_driver;
+  // A restart re-evaluates the root, so the Root block opens again: its rows
+  // would otherwise arrive under the title of the pass before the rebuild.
+  bnb_block_open_ = false;
 #ifdef HIGHS_DEBUGSOL
   bool debugSolActive = false;
   std::swap(debugSolution.debugSolActive, debugSolActive);

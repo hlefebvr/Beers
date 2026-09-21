@@ -1196,13 +1196,13 @@ class Highs {
       const HighsLp::HighsBilevelAnnotations::HighsBilevelPrepTime& prep);
 
   /**
-   * @brief Mark this model as the bilevel driver's exact strong-duality form:
-   * linking leader variables certified implied binary and binarized, the
-   * exact SD row added, complementarity pairs dropped.  Reporting metadata --
-   * it selects the bilevel log shape for a model that carries no pairs (see
-   * HighsBilevelAnnotations::from_bilevel_driver); it routes nothing.
+   * @brief Mark this model as produced by the bilevel driver.  Reporting
+   * metadata: it selects the bilevel log shape, including for the two model
+   * shapes that carry no complementarity pairs (the binarized exact-SD form,
+   * and a lower level the bilevel presolve resolved completely).  See
+   * HighsBilevelAnnotations::from_bilevel_driver.  It routes nothing.
    */
-  HighsStatus setBilevelSdExact(const bool sd_exact);
+  HighsStatus setBilevelDriverModel(const bool from_driver);
 
   /**
    * @brief Registers a row-based complementarity pair (row, lam_col): the

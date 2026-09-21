@@ -563,6 +563,11 @@ void HighsMipSolver::run() {
     modelstatus_ = HighsModelStatus::kTimeLimit;
 
   if (modelstatus_ != HighsModelStatus::kNotset) {
+    // Presolve settled it: no root block will open, so nothing else would
+    // close the Single-level Reformulation block the driver opened.
+    if (!submip && model_->bilevel_.from_bilevel_driver())
+      highsLogUser(options_mip_->log_options, HighsLogType::kInfo, "%s\n",
+                   highs::bilevel::util::log_phase_close().c_str());
     highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
                  "Presolve: %s\n",
                  utilModelStatusToString(modelstatus_).c_str());

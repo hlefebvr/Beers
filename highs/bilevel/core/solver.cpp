@@ -421,6 +421,13 @@ HiGHSBilevelSolver::run_native_bnb(const Options& options, Real prep_total)
         // to its own cap on prep-heavy runs.
         problem_.set_heuristic_time_budget(bnb_budget);
 
+        // A plain-LP model never reaches the root, so no Root block will
+        // open and nothing downstream would close the Single-level
+        // Reformulation block the driver opened.  Closing it here is exact:
+        // everything that block reports is already done.
+        if (!solves_as_mip)
+          std::cout << ::highs::bilevel::util::log_phase_close() << "\n";
+
         MIPSolverExitCode rc = problem_.run_mip(bnb_budget,
                                                        options.branching_rule(),
                                                        options.complementarity_root_cuts(),
@@ -481,18 +488,20 @@ HiGHSBilevelSolver::run_native_bnb(const Options& options, Real prep_total)
                           have_obj ? double(best_bound_) : double(inf));
             std::snprintf(tbuf, sizeof(tbuf), "%.2f", double(wall_now()));
             std::snprintf(qbuf, sizeof(qbuf), "%.2f", double(prep_total));
+            namespace lg = ::highs::bilevel::util;
             std::cout << "\nLower level fully resolved by presolve -> KKT model "
-                         "is a plain LP (no complementarity pairs).\n"
-                         "\nSolving report\n"
-                      << "  Status            " << exit_msg(status_) << "\n"
-                      << "  Primal bound      " << pbuf << "\n"
-                      << "  Dual bound        " << dbuf << "\n"
-                      << "  Gap               "
-                      << (status_ == StatusCode::OPTIMAL ? "0%" : "inf") << "\n"
-                      << "  Timing            " << tbuf << "\n"
-                      << "                    " << qbuf << " (preparation)\n"
-                      << "  Nodes             " << (long long)nodes_explored_
-                      << "\n";
+                         "is a plain LP (no complementarity pairs).\n\n"
+                      << lg::log_bold("Solving report") << "\n"
+                      << lg::log_row("Status", exit_msg(status_))
+                      << lg::log_row("Primal bound", pbuf)
+                      << lg::log_row("Dual bound", dbuf)
+                      << lg::log_row("Gap", status_ == StatusCode::OPTIMAL
+                                              ? "0%" : "inf")
+                      << lg::log_row("Timing", std::string(tbuf) + "s total")
+                      << lg::log_row_cont(std::string(qbuf) +
+                                          "s (preparation)")
+                      << lg::log_row("Nodes",
+                                     std::to_string((long long)nodes_explored_));
           }
       }
 

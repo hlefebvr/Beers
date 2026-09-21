@@ -396,10 +396,6 @@ KktReformulation::enable_sd_exact_mode()
         publish_capbound_links(consensus());
         binarize_linking_vars();
         sd_exact_mode_ = true;
-        // Tell the MIP core this is still a bilevel model even though the
-        // binarization just removed every complementarity pair -- the log
-        // shape keys on that, not on the pairs (HighsLp::bilevel_.sd_exact).
-        model_.setBilevelSdExact(true);
         // Default-view line, not a diagnostic: this changes the model that
         // gets solved (binary leader, no complementarity, exact SD row), so
         // it replaces the banner row that used to advertise the possibility
@@ -1729,6 +1725,11 @@ KktReformulation::configure(Count threads, bool output,
         // library's own one-shot header would otherwise land at the first
         // model mutation made with output on, which is the strategy-cut pass.
         model_.suppressLogHeader();
+        // Every model this class builds is a bilevel model, whatever survives
+        // in it: pairs, the binarized exact-SD form, or a plain LP left by a
+        // fully resolved lower level.  The log shape follows the RUN, not the
+        // residue (HighsLp::bilevel_.from_driver).
+        model_.setBilevelDriverModel(true);
         ::highs::bilevel::util::hgs_param(model_, util::SolverIntParam::NUM_THREADS, IntValue(threads), false);
         ::highs::bilevel::util::hgs_param(model_, util::SolverIntParam::OUTPUT_FLAG, IntValue(output ? 1 : 0), false);
         ::highs::bilevel::util::hgs_set_string_option(model_, "presolve", presolve);
