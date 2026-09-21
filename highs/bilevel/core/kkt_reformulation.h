@@ -59,7 +59,7 @@
 #include <bilevel/core/ll_presolve.h>
 #include <bilevel/core/ul_presolve.h>
 #include <bilevel/core/heur_manager.h>
-#include <bilevel/core/sd_exact_row.hpp>
+#include <bilevel/core/sd_exact_row.h>
 #include <bilevel/core/slater_dual_bounds.h>
 #include <bilevel/core/strategy_cuts.h>
 #include <bilevel/core/dual_bound_provider.hpp>
