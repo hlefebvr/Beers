@@ -82,7 +82,14 @@ namespace highs::bilevel::util
   /// Total width a title line occupies: the wall time ends here.
   constexpr int kLogWidth = 64;
   /// Width of the label column in a row (value starts at kLogIndent + this).
-  constexpr int kLogLabel = 17;
+  ///
+  /// 19, not 17 or upstream's 18, so that BOTH levels clear their longest
+  /// label with a separating space and put their values in the SAME column:
+  /// "Max sub-MIP depth" is 17 at the row level, and "Completion (alt)" is 16
+  /// at the sub-row level, whose width is kLogLabel - kLogIndent.  At 17 the
+  /// first exactly filled the column, at 18 the second did, and in each case
+  /// the offending row's value sat one column right of every other value.
+  constexpr int kLogLabel = 19;
   /// Indent of a row inside a block.
   constexpr int kLogIndent = 2;
 

@@ -3042,7 +3042,7 @@ namespace highs::bilevel
         namespace lg = ::highs::bilevel::util;
         std::cout << lg::log_row(
           "Heuristics",
-          lg::log_dim(std::string(3, ' ') + "objective   time(s)"));
+          lg::log_dim(std::string(1, ' ') + "objective   time(s)"));
         std::cout << std::fixed << std::setprecision(4);
         // The star marks the candidate the manager actually INJECTED (the
         // one the B&B received as first incumbent), not the lowest
