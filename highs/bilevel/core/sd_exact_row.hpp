@@ -31,7 +31,7 @@
 #include "Highs.h"
 
 #include <bilevel/core/gated_network_structure.hpp>
-#include <bilevel/data/highs_model_ops.hpp>
+#include <bilevel/data/highs_model_ops.h>
 #include <bilevel/data/instance_data.hpp>
 #include <bilevel/data/sparse_vector.hpp>
 

@@ -51,7 +51,7 @@
 #include <bilevel/data/solution_handler.hpp>
 #include <bilevel/data/solver_parameters.hpp>
 #include <bilevel/data/default_exception.hpp>
-#include <bilevel/data/highs_model_ops.hpp>
+#include <bilevel/data/highs_model_ops.h>
 #include <bilevel/data/hgs_options.hpp>
 #include <bilevel/data/sparse_matrix.hpp>
 #include <bilevel/data/sparse_vector.hpp>

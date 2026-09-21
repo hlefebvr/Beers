@@ -5,7 +5,7 @@
 ///
 ///         Internalized into the fork from the wrapper repo. The reformulation
 ///         targets the fork-internal Highs directly (no model-interface template,
-///         no wrapper facade) via the hgs_* helpers in bilevel/data/highs_model_ops.hpp.
+///         no wrapper facade) via the hgs_* helpers in bilevel/data/highs_model_ops.h.
 ///         See docs/bilevel_internalization_plan.md.
 ///
 /// @author  Thomas Kleinert

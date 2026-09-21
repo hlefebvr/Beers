@@ -406,6 +406,7 @@ set(highs_sources
     bilevel/core/kkt_reformulation.cpp
     bilevel/core/ll_presolve.cpp
     bilevel/core/slater_dual_bounds.cpp
+    bilevel/data/highs_model_ops.cpp
     bilevel/padm/padm_heuristic.cpp
     bilevel/padm/padm_reformulation.cpp
     model/HighsHessian.cpp
@@ -551,6 +552,7 @@ set(highs_headers
     bilevel/core/kkt_reformulation.h
     bilevel/core/ll_presolve.h
     bilevel/core/slater_dual_bounds.h
+    bilevel/data/highs_model_ops.h
     bilevel/padm/padm_heuristic.h
     bilevel/padm/padm_reformulation.h
     model/HighsHessian.h

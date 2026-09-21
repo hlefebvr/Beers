@@ -42,7 +42,7 @@
 #include <bilevel/data/env_flag.hpp>
 #include <bilevel/data/mip_solver_exit_codes.hpp>
 #include <bilevel/data/solver_parameters.hpp>
-#include <bilevel/data/highs_model_ops.hpp>
+#include <bilevel/data/highs_model_ops.h>
 #include <bilevel/data/ll_row_view.hpp>
 
 namespace highs::bilevel

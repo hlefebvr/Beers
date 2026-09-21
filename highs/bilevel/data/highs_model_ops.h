@@ -16,8 +16,8 @@
 ///         cached senses/RHS without any per-model cache.
 // -----------------------------------------------------------------------------
 
-#ifndef HIGHS_BILEVEL_DATA_HIGHS_MODEL_OPS_HPP
-#define HIGHS_BILEVEL_DATA_HIGHS_MODEL_OPS_HPP 1
+#ifndef HIGHS_BILEVEL_DATA_HIGHS_MODEL_OPS_H
+#define HIGHS_BILEVEL_DATA_HIGHS_MODEL_OPS_H 1
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-parameter"
@@ -831,52 +831,9 @@ namespace highs::bilevel
 
     // POSIX-shell single-quote: safe against spaces and metacharacters in
     // user-supplied paths handed to std::system.
-    inline std::string hgs_shell_quote(const std::string& s)
-    {
-      std::string q;
-      q.reserve(s.size() + 2);
-      q += '\'';
-      for (char c : s)
-        {
-          if (c == '\'') q += "'\\''";
-          else q += c;
-        }
-      q += '\'';
-      return q;
-    }
+    std::string hgs_shell_quote(const std::string& s);
 
-    inline void hgs_read(Highs& m, std::string filename)
-    {
-      if (filename.size() >= 3 && filename.substr(filename.size() - 3) == ".gz")
-        {
-          // HiGHS reads .mps.gz natively when built with zlib; only fall
-          // back to an external gunzip when that fails.
-          if (m.readModel(filename) == HighsStatus::kOk) return;
-          char tmp_base[] = "/tmp/highs_mps_XXXXXX";
-          int fd = mkstemp(tmp_base);
-          if (fd == -1)
-            throw highs::bilevel::util::DefaultException("HGS_MODEL_OPS::read", "mkstemp failed");
-          ::close(fd);
-          std::string tmp_file = std::string(tmp_base) + ".mps";
-          std::string cmd = "gunzip -c " + hgs_shell_quote(filename) + " > " +
-                            hgs_shell_quote(tmp_file);
-          int rc = std::system(cmd.c_str());
-          if (rc != 0)
-            {
-              std::remove(tmp_base);
-              throw highs::bilevel::util::DefaultException(
-                "HGS_MODEL_OPS::read", "gunzip failed for " + filename);
-            }
-          HighsStatus status = m.readModel(tmp_file);
-          std::remove(tmp_base);
-          std::remove(tmp_file.c_str());
-          hgs_check(status, "read");
-        }
-      else
-        {
-          hgs_check(m.readModel(filename), "read");
-        }
-    }
+    void hgs_read(Highs& m, std::string filename);
 
     inline void hgs_write(const Highs& m, std::string filename = "default.lp")
     {
@@ -917,4 +874,4 @@ namespace highs::bilevel
   } // namespace util
 } // namespace highs::bilevel
 
-#endif // HIGHS_BILEVEL_DATA_HIGHS_MODEL_OPS_HPP
+#endif // HIGHS_BILEVEL_DATA_HIGHS_MODEL_OPS_H
