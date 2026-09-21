@@ -40,7 +40,7 @@
 #include "Highs.h"
 
 #include <bilevel/core/bilevel_fj.h>
-#include <bilevel/core/bilevel_greedy.hpp>
+#include <bilevel/core/bilevel_greedy.h>
 #include <bilevel/core/bilevel_rounding.h>
 #include <bilevel/core/det_effort.hpp>
 #include <bilevel/data/env_flag.hpp>

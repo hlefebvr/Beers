@@ -402,6 +402,7 @@ set(highs_sources
     mip/HighsSdCapBoundCuts.cpp
     mip/HighsTransformedLp.cpp
     bilevel/core/bilevel_fj.cpp
+    bilevel/core/bilevel_greedy.cpp
     bilevel/core/bilevel_rounding.cpp
     bilevel/core/dual_bound_provider.cpp
     bilevel/core/gated_network_structure.cpp
@@ -562,6 +563,7 @@ set(highs_headers
     mip/HighsTransformedLp.h
     mip/MipTimer.h
     bilevel/core/bilevel_fj.h
+    bilevel/core/bilevel_greedy.h
     bilevel/core/bilevel_rounding.h
     bilevel/core/dual_bound_provider.h
     bilevel/core/gated_network_structure.h
