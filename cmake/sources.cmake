@@ -418,6 +418,7 @@ set(highs_sources
     bilevel/data/instance_data.cpp
     bilevel/data/instance_loader.cpp
     bilevel/data/model_builder.cpp
+    bilevel/data/solution_handler.cpp
     bilevel/padm/padm_heuristic.cpp
     bilevel/padm/padm_reformulation.cpp
     model/HighsHessian.cpp
@@ -575,6 +576,7 @@ set(highs_headers
     bilevel/data/instance_data.h
     bilevel/data/instance_loader.h
     bilevel/data/model_builder.h
+    bilevel/data/solution_handler.h
     bilevel/padm/padm_heuristic.h
     bilevel/padm/padm_reformulation.h
     model/HighsHessian.h

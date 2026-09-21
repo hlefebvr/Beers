@@ -48,7 +48,7 @@
 #include <bilevel/data/ll_row_view.hpp>
 #include <bilevel/data/model_builder.h>
 #include <bilevel/data/model_sanity_checker.hpp>
-#include <bilevel/data/solution_handler.hpp>
+#include <bilevel/data/solution_handler.h>
 #include <bilevel/data/solver_parameters.hpp>
 #include <bilevel/data/default_exception.hpp>
 #include <bilevel/data/highs_model_ops.h>

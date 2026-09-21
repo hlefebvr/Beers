@@ -306,6 +306,7 @@ _srcs = [
     'bilevel/data/instance_data.cpp',
     'bilevel/data/instance_loader.cpp',
     'bilevel/data/model_builder.cpp',
+    'bilevel/data/solution_handler.cpp',
     'bilevel/padm/padm_heuristic.cpp',
     'bilevel/padm/padm_reformulation.cpp',
     'model/HighsHessian.cpp',

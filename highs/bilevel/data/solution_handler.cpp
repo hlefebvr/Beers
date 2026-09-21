@@ -1,76 +1,27 @@
 // -----------------------------------------------------------------------------
 /// @file
-/// @brief  Solution handling methods for bilevel problems.
+/// @brief  Out-of-line bodies for SolutionHandler (see solution_handler.h):
+///         KKT solution extraction, the strong-duality error and the
+///         lower-level objective value.
 ///
-/// @author  Martin Schmidt
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#ifndef UTIL_SOLUTION_HANDLER_CCT
-#define UTIL_SOLUTION_HANDLER_CCT 1
-
-// ----------------------------------------------------------------------------
-// includes
-// ----------------------------------------------------------------------------
-
-#include <iostream>
-#include <cmath> // std::fabs
-
-#include <bilevel/data/default_exception.hpp>
-#include <bilevel/data/solver_parameters.hpp>
-#include <bilevel/data/highs_model_ops.h>
-#include <bilevel/data/instance_data.h>
-
-// ----------------------------------------------------------------------------
-// class definitions
-// ----------------------------------------------------------------------------
-
+#include <bilevel/data/solution_handler.h>
 
 namespace highs::bilevel
 {
   namespace util
   {
-
-    /**
-     * @brief  Static solution handling class.
-     */
-    struct SolutionHandler
-    {
-
-      /** @name  Type definitions. */
-      //@{
-      using Real      = double;
-      using IntValue  = int;
-      using Index     = int;
-      using Dimension = int;
-      using Count     = int;
-
-      using RealVector  = std::vector<double>;
-      using IndexVector = std::vector<int>;
-      using CharVector  = std::vector<char>;
-
-      using InstanceData = highs::bilevel::util::InstanceData;
-      //@}
-
-      /**
-       *  @brief  Delete empty constructor.
-       */
-      SolutionHandler() = delete;
-
-
-      /**
-       *  @brief A getter of the (polished) current solution.
-       */
-      static
-      void
-      solution(RealVector& solution,
+void
+SolutionHandler::solution(RealVector& solution,
 	       Highs& model,
 	       const InstanceData& data,
-	       IntValue solution_number=0, // solution number
-	       bool polish=true,
-	       Real int_feas_tol=1e-5,
-	       Real feasibility_tol=1e-6,
-	       Real bound_polishing_tol=1e-12)
+	       IntValue solution_number, // solution number
+	       bool polish,
+	       Real int_feas_tol,
+	       Real feasibility_tol,
+	       Real bound_polishing_tol)
       {
 	// HiGHS has no solution-pool query: only the incumbent is available.
 	// Say so instead of silently returning it for k > 0 (the old
@@ -139,16 +90,8 @@ namespace highs::bilevel
 	  }
       }
 
-      /**
-       *  @brief Evaluate the lower level strong duality error of the given model.
-       *         This evaluation is only correct, if y = -mu holds!!
-       *  @param  data                The instance data.
-       *  @param  solution            The solution vector.
-       *  @param  first_dual_var_idx  The idx of the first dual variable.
-       */
-      static
-      Real
-      strong_duality_error(const InstanceData& data,
+SolutionHandler::Real
+SolutionHandler::strong_duality_error(const InstanceData& data,
 			   const RealVector& solution,
 			   Index first_dual_var_idx)
       {
@@ -219,17 +162,10 @@ namespace highs::bilevel
 
 	return strong_duality_error;
 
-      } // strong_duality_error
+      }
 
-
-      /**
-       *  @brief Evaluate the lower level objective value.
-       *  @param  data      The instance data.
-       *  @param  solution  The current solution.
-       */
-      static
-      Real
-      lower_level_objective_value(const InstanceData& data,
+SolutionHandler::Real
+SolutionHandler::lower_level_objective_value(const InstanceData& data,
 				  const RealVector& solution)
       {
 	Real lower_level_obj_val = 0;
@@ -250,16 +186,7 @@ namespace highs::bilevel
 	    lower_level_obj_val += d * y;
 	  }
 	return lower_level_obj_val;
-      } // lower_level_objective_value
-      //@} // solution evaluation methods.
-
-    }; // struct SolutionHandler
+      }
 
   } // namespace util
 } // namespace highs::bilevel
-
-#endif // UTIL_SOLUTION_HANDLER_CCT
-
-// Local Variables:
-// mode:C++
-// End:
