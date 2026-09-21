@@ -2360,8 +2360,14 @@ Four of the six original targets were done on branch `refactor`
   and `ULPresolve` (leader FBBT + pure-leader dominated-column fixing).
   Still untested: the ub-side bound RELEASE, C1.c flip verification (the
   relax-and-reverify loop), and the `Gl`/`Hl` stand-down.
-- **OPEN** Upstream's own unit tests only run with `ALL_TESTS=ON`, which is not
-  the default build config.
+- **DONE 2026-09-21** ~~Upstream's own unit tests only run with `ALL_TESTS=ON`,
+  which is not the default build config.~~ CI now configures with
+  `-DALL_TESTS=ON`; verified locally first: 219/219 ctest green including
+  `unit_tests_all` (332 upstream test cases, ~1.26M assertions, 13.5 s) on the
+  latent-fixes tip -- the fork passes upstream's own suite for the files it
+  edits (HPresolve, HighsSearch, HighsDomain, ...). Compile cost ~46 test TUs,
+  ccache-absorbed. Local dev builds: add `-DALL_TESTS=ON` when touching
+  upstream files.
 
 ---
 

@@ -68,9 +68,15 @@ jobs:
           restore-keys: |
             ccache-${{ runner.os }}-
 
+      # ALL_TESTS=ON builds upstream's own Catch suite (unit_tests: 332 test
+      # cases, ~1.26M assertions, ~14 s) alongside the fork's bilevel tests.
+      # The fork edits upstream files (HPresolve, HighsSearch, HighsDomain,
+      # ...) constantly, and without this flag upstream's unit tests for
+      # exactly those files never run anywhere.  Compile cost is ~46 extra
+      # test TUs, absorbed by ccache after the first build.
       - name: Configure
         run: >
-          cmake -B build -DCMAKE_BUILD_TYPE=Release
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DALL_TESTS=ON
           -DCMAKE_C_COMPILER_LAUNCHER=ccache
           -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
