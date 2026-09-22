@@ -643,7 +643,17 @@ restart:
   }
 
   mipdata_->updateLowerBound(mipdata_->nodequeue.getBestLowerBound());
-  mipdata_->printDisplayLine();
+  // The node-0 row reports the state the root hands over, so it names the lane
+  // that produced the incumbent it prints.  Every display line a root lane
+  // would have emitted is suppressed for a bilevel model, so this is the only
+  // place that letter can appear; without it the row's Src is blank and the
+  // owner of the root incumbent is unrecoverable from the log.
+  // Vanilla keeps upstream's sourceless handover row: there every lane prints
+  // its own line as it fires, so the letter is already in the table and
+  // repeating it here would restate a solution that is not new.
+  mipdata_->printDisplayLine(model_->bilevel_.from_bilevel_driver()
+                                 ? mipdata_->incumbent_source_
+                                 : kSolutionSourceNone);
 
   // Start the background side-probe (default-on for j>=2; the serial root probe
   // is skipped in that case, so the tree starts immediately and the side probe
@@ -2125,8 +2135,18 @@ void HighsMipSolver::cleanupSolve() {
     }
   }
 
-  // Force a final logging line
-  mipdata_->printDisplayLine(kSolutionSourceCleanup);
+  // Force a final logging line.  Normally sourceless -- it is a summary of
+  // where the solve ended, not a report of a new solution.  The exception is a
+  // bilevel solve the ROOT already closed: the handover row never printed (the
+  // node queue was empty, so run() returned above it), which makes this the
+  // only row in the table, and leaving it blank would hide the lane that
+  // produced the optimum on exactly the instances where a root heuristic
+  // solved the problem outright.
+  const bool root_closed_bilevel_solve =
+      mipdata_->num_disp_lines == 0 && model_->bilevel_.from_bilevel_driver();
+  mipdata_->printDisplayLine(root_closed_bilevel_solve
+                                 ? mipdata_->incumbent_source_
+                                 : kSolutionSourceCleanup);
   // Stop the solve clock - which won't be running if presolve
   // determines the model status
   if (profiling_->running(kSolveTime)) profiling_->stop(kSolveTime);
