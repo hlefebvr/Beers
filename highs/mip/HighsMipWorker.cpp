@@ -67,9 +67,17 @@ bool HighsMipWorker::addIncumbent(const std::vector<double>& sol, double solobj,
             upper_bound, mipsolver_.options_mip_->mip_abs_gap,
             mipsolver_.options_mip_->mip_rel_gap);
         // Asynchronous tree search: let every other worker prune against
-        // this cutoff at its very next node (see async_upper_limit_).  A
-        // no-op for the barrier loop, whose workers read their own copies.
-        mipdata_.publishAsyncLimits(upper_limit, optimality_limit);
+        // this cutoff at its very next node (see async_upper_limit_) -- but
+        // only if the serial acceptance (HighsMipSolverData::addIncumbent at
+        // the next sync) will take this point too.  Its complementarity
+        // test runs on the presolved vector with feastol and fails closed
+        // on unevaluable pairs, i.e. it is not the postsolved-space test
+        // that just passed above; a point it rejects never becomes the
+        // incumbent, and a limit derived from it would prune nodes against
+        // a solution that is not recorded (review 2026-09-22, S1b).  The
+        // atomics are re-based from mipdata at every sync as well.
+        if (mipdata_.complementarityFeasible(sol))
+          mipdata_.publishAsyncLimits(upper_limit, optimality_limit);
       }
     }
     // Can't repair solutions locally, so also buffer infeasible ones

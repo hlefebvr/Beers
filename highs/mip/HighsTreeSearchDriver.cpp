@@ -217,8 +217,12 @@ HighsTreeSearchDriver::HighsTreeSearchDriver(HighsMipSolver& mipsolver,
   num_workers = 1;
   // Asynchronous tree search for pair models (the second half of run()).
   // Plain MIPs keep upstream's barrier loop untouched.
+  // mip_search_simulate_concurrency is the deterministic replay of the
+  // barrier loop's round structure; the asynchronous loop has no serial
+  // replay, so that option selects the barrier loop.
   async_tree =
       !submip && max_num_workers > 1 &&
+      !options_mip_->mip_search_simulate_concurrency &&
       (!model_->bilevel_.pairs.empty() || !model_->bilevel_.row_pairs.empty()) &&
       highs::bilevel::util::hbs_env_on("HBS_TREE_ASYNC", true);
   async_started = false;
@@ -247,8 +251,28 @@ HighsTreeSearchDriver::HighsTreeSearchDriver(HighsMipSolver& mipsolver,
   treeweightLastCheck = 0.0;
   upperLimLastCheck = mipdata_->upper_limit;
   lowerBoundLastCheck = mipdata_->lower_bound;
+  // The lock-free incumbent limits are only ever CAS-min'ed by workers, so
+  // they need an explicit base at every root evaluation: a restart re-bases
+  // upper_limit/optimality_limit by the presolve offset (runSetup /
+  // performRestart), and a stale atomic below the true limit would prune
+  // nodes holding the optimum.  Re-based again after every sync below.
+  mipdata_->async_upper_limit_.store(mipdata_->upper_limit);
+  mipdata_->async_optimality_limit_.store(mipdata_->optimality_limit);
+}
 
-
+// After the serial acceptance ran: every worker copy and the lock-free
+// atomics take mipdata's ACCEPTED limits.  A worker lowers its own copy (and,
+// under complementarityFeasible, the atomics) the moment it accepts a point;
+// if the serial acceptance then rejects that point, nothing else would ever
+// raise them back -- upstream's per-worker copies had that hole too.
+void HighsTreeSearchDriver::rebaseWorkerLimits() {
+  for (HighsMipWorker& w : mipdata_->workers) {
+    w.upper_bound = mipdata_->upper_bound;
+    w.upper_limit = mipdata_->upper_limit;
+    w.optimality_limit = mipdata_->optimality_limit;
+  }
+  mipdata_->async_upper_limit_.store(mipdata_->upper_limit);
+  mipdata_->async_optimality_limit_.store(mipdata_->optimality_limit);
 }
 
 void HighsTreeSearchDriver::destroyOldWorkers() {
@@ -980,8 +1004,11 @@ bool HighsTreeSearchDriver::run() {
     if (limit_reached) break;
 
     // Worker ramp-up policy (nodeLim arming/doubling); see updateWorkerRampUp.
-    updateWorkerRampUp(nodeLim, num_workers, max_num_workers,
-                       [this] { return parallelArmed(); });
+    // Not for the asynchronous hand-off: its serial phase must stay the -j 1
+    // search (full plunges) up to the round that spawns the workers.
+    if (!async_tree)
+      updateWorkerRampUp(nodeLim, num_workers, max_num_workers,
+                         [this] { return parallelArmed(); });
 
     // Process nodes (separation / heuristics / dives). Plunge length = barrier
     // interval: short plunges (15) only when the cut-usefulness detector
@@ -1042,6 +1069,7 @@ bool HighsTreeSearchDriver::run() {
         mipdata_->upper_bound, mipdata_->nodequeue.getBestLowerBound()));
 
     syncSolutions();
+    rebaseWorkerLimits();
 
     // Re-arm the background side-probe with the latest incumbent (tighter
     // cutoff -> more refutations). Monotone; no-op if the probe is inactive.
@@ -1401,6 +1429,7 @@ bool HighsTreeSearchDriver::run() {
       // runs the root reduced-cost tightenings into the master domain and
       // re-arms the side probe's cutoff.
       syncSolutions();
+      rebaseWorkerLimits();
       if (!submip) applyBackgroundProbeResults(*mipdata_, *options_mip_, /*queue_is_complete=*/false);
       if (!submip) mipdata_->backgroundProbeSetCutoff(mipdata_->upper_limit);
       std::vector<HighsInt> all(k);
@@ -1436,8 +1465,6 @@ bool HighsTreeSearchDriver::run() {
               solution_objective_, kExternalMipSolutionQueryOriginBeforeDive);
         infeasible = mipdata_->getDomain().infeasible();
       }
-      mipdata_->async_upper_limit_.store(mipdata_->upper_limit);
-      mipdata_->async_optimality_limit_.store(mipdata_->optimality_limit);
       double lb = mipdata_->nodequeue.getBestLowerBound();
       int64_t open = 0;
       {
@@ -1475,7 +1502,19 @@ bool HighsTreeSearchDriver::run() {
     };
 
     // --- the worker loop ---------------------------------------------------
+    // A worker loop runs for the whole tree.  It is spawned as a scheduler
+    // task, and HiGHS's deque runs stolen tasks INLINE while a thread waits
+    // on a nested TaskGroup -- so any code inside a plunge that spawned tasks
+    // (parallel simplex, the clique table's for_each) could start a second
+    // worker loop on a thread already running one, double-counting `running`
+    // and deadlocking the pause.  Today nothing under the parallel lock
+    // spawns (parallel simplex is disabled upstream, the clique for_each is
+    // lock-gated, sub-MIPs run one worker); this guard turns a future
+    // violation into an assert instead of a hang.
+    static thread_local bool in_worker_loop = false;
     auto workerLoop = [&](HighsInt i) {
+      assert(!in_worker_loop);
+      in_worker_loop = true;
       HighsNodeQueue::OpenNode node;
       bool counted_idle = false;
       if (i > 0) st.running.fetch_add(1);
@@ -1520,6 +1559,7 @@ bool HighsTreeSearchDriver::run() {
         --st.idle;
       }
       if (i > 0) st.running.fetch_sub(1);
+      in_worker_loop = false;
     };
 
     mip_.setParallelLock(true);
@@ -1540,7 +1580,13 @@ bool HighsTreeSearchDriver::run() {
     if (!submip) applyBackgroundProbeResults(*mipdata_, *options_mip_, /*queue_is_complete=*/false);
     // Active nodes only: the suboptimal ones (inside the gap tolerance) are
     // unlinked from both pop trees -- popping them would spin on node -1 --
-    // and nothing would process them anyway.
+    // and nothing would process them anyway.  Their LOWER BOUNDS still count:
+    // the barrier loop leaves such nodes in the global queue and reports a
+    // dual bound below the incumbent; dropping them here would report gap 0
+    // where the true residual is the gap tolerance (review 2026-09-22, S2).
+    double lb_pub = kHighsInf;
+    for (HighsInt i = 0; i < k; ++i)
+      lb_pub = std::min(lb_pub, st.pub[i]->getBestLowerBound());
     for (HighsInt i = 0; i < k; ++i) {
       while (!st.pub[i]->empty()) {
         HighsNodeQueue::OpenNode n(st.pub[i]->popBestNode());
@@ -1554,8 +1600,10 @@ bool HighsTreeSearchDriver::run() {
       mipdata_->nodequeue.clear();
       mipdata_->pruned_treeweight = 1.0;
     }
+    if (st.infeasible.load() || mipdata_->getDomain().infeasible())
+      lb_pub = kHighsInf;
     mipdata_->updateLowerBound(std::min(
-        mipdata_->upper_bound, mipdata_->nodequeue.getBestLowerBound()));
+        {mipdata_->upper_bound, mipdata_->nodequeue.getBestLowerBound(), lb_pub}));
     mipdata_->checkLimits();
     mipdata_->printDisplayLine();
     if (!submip && highs::bilevel::util::hbs_env_on("HBS_VERBOSE", false))

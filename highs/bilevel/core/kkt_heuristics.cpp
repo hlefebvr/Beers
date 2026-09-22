@@ -932,7 +932,8 @@ namespace highs::bilevel
               // greedy filler at j == 2: FJ outranked it off its lane,
               // but an early FJ exit leaves budget -- spend a short
               // grace on greedy's completion, cancellable as usual
-              if (r_.heur_.greedy_enabled_ && !greedy_lane)
+              if (r_.heur_.greedy_enabled_ && !greedy_lane &&
+                  !r_.heur_.greedy_first_)  // greedy-first already ran it
                 {
                   r_.heur_.greedy_cancel_.store(false);
                   auto sfut = std::async(std::launch::async,

@@ -2562,14 +2562,28 @@ void HighsMipSolverData::backgroundProbeLoop(
     // a fresh master-domain copy) before deciding on a sweep; see
     // backgroundProbeRefresh.  Swapped only here, between sweeps.
     {
-      std::lock_guard<std::mutex> lk(bgprobe_mutex_);
-      if (bgprobe_refresh_lp_) {
-        lp_sp = std::move(bgprobe_refresh_lp_);
-        dom_sp = std::move(bgprobe_refresh_dom_);
-        prof_sp = std::move(bgprobe_refresh_prof_);
-        bgprobe_refresh_lp_.reset();
-        bgprobe_refresh_dom_.reset();
-        bgprobe_refresh_prof_.reset();
+      // Take the slot under the mutex, destroy the OLD copies outside it:
+      // the tree side polls this mutex after every plunge
+      // (backgroundProbePending), and an LP-sized destructor under it would
+      // stall every worker for its duration.
+      std::shared_ptr<HighsLpRelaxation> new_lp;
+      std::shared_ptr<HighsDomain> new_dom;
+      std::shared_ptr<HighsProfiling> new_prof;
+      {
+        std::lock_guard<std::mutex> lk(bgprobe_mutex_);
+        if (bgprobe_refresh_lp_) {
+          new_lp = std::move(bgprobe_refresh_lp_);
+          new_dom = std::move(bgprobe_refresh_dom_);
+          new_prof = std::move(bgprobe_refresh_prof_);
+          bgprobe_refresh_lp_.reset();
+          bgprobe_refresh_dom_.reset();
+          bgprobe_refresh_prof_.reset();
+        }
+      }
+      if (new_lp) {
+        lp_sp = std::move(new_lp);    // old LP destroyed here, unlocked;
+        dom_sp = std::move(new_dom);  // before its profiling object below
+        prof_sp = std::move(new_prof);
         // The refreshed domain is at least as tight as anything a sweep at
         // the current cutoff has seen, so treat it as fresh work.
         sweep_again = true;

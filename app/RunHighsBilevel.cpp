@@ -363,6 +363,9 @@ main(int argc, char** argv)
       setenv("HIGHS_COMPL_PROBE_BACKGROUND", "0", 0);
       setenv("HBS_PADM_PORTFOLIO", "0", 0);
     }
+  else if (parallel_tree)
+    std::cerr << "Warning: --parallel-tree needs -j >= 2; ignored at -j "
+              << threads << "\n";
 
   if (instance_path.empty())
     {

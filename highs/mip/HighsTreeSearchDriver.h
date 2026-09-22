@@ -83,6 +83,8 @@ class HighsTreeSearchDriver {
   // One dive of worker i, bounded by nodeLim (kHighsIInf = unbounded);
   // true = stop this worker's plunge loop.
   bool diveWorker(HighsInt i, HighsInt nodeLim);
+  // Worker copies and lock-free atomics <- mipdata's accepted limits.
+  void rebaseWorkerLimits();
 
   void destroyOldWorkers();
   void createNewWorkers(HighsInt num_new_workers);
