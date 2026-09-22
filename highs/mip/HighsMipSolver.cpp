@@ -1626,6 +1626,7 @@ restart:
       std::atomic<int> parked{0};
       std::atomic<uint64_t> epoch{0};
       int idle = 0;                            // under gmx
+      std::atomic<int> running{0};             // workers 1..k-1 inside the loop
       std::atomic<bool> stop{false};
       std::atomic<bool> infeasible{false};
       std::atomic<int64_t> steals{0};
@@ -1811,9 +1812,14 @@ restart:
     };
 
     // --- parking (workers 1..k-1) and the pause (worker 0) ---------------
+    // pausing is read and cleared under park_mx: a worker that saw a stale
+    // `pausing` must not park against an epoch the coordinator has already
+    // advanced (it would wait for the NEXT pause while the coordinator waits
+    // for parked == 0 -- a deadlock).
     auto park = [&](HighsInt i) {
       (void)i;
       std::unique_lock<std::mutex> lk(st.park_mx);
+      if (!st.pausing.load() || st.stop.load()) return;
       const uint64_t e = st.epoch.load();
       st.parked.fetch_add(1);
       st.park_cv.wait(lk, [&] { return st.epoch.load() != e || st.stop.load(); });
@@ -1822,7 +1828,10 @@ restart:
     auto pauseAndSync = [&]() {
       st.pauses.fetch_add(1, std::memory_order_relaxed);
       st.pausing.store(true);
-      while (st.parked.load() < k - 1 && !st.stop.load())
+      // Wait until every OTHER worker is either parked or has left the loop
+      // (a stop request makes them leave instead of parking); only then is
+      // it safe to drop the parallel lock and touch the shared structures.
+      while (st.parked.load() < st.running.load())
         std::this_thread::sleep_for(std::chrono::microseconds(50));
       setParallelLock(false);
       // Solutions first: addIncumbent broadcasts the bounds to every worker,
@@ -1902,6 +1911,7 @@ restart:
     auto workerLoop = [&](HighsInt i) {
       HighsNodeQueue::OpenNode node;
       bool counted_idle = false;
+      if (i > 0) st.running.fetch_add(1);
       while (!st.stop.load()) {
         if (i == 0) {
           if (st.pause_req.load() > 0 ||
@@ -1927,6 +1937,7 @@ restart:
         std::lock_guard<std::mutex> lk(st.gmx);
         --st.idle;
       }
+      if (i > 0) st.running.fetch_sub(1);
     };
 
     setParallelLock(true);

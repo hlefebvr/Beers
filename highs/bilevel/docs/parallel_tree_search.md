@@ -3,6 +3,60 @@
 Design rationale, experiment results, and decision records migrated from
 source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 
+## The asynchronous loop (2026-09-22, `HBS_TREE_ASYNC`, pair models)
+
+Engaged by `--parallel-tree -j N` on any model with complementarity pairs;
+plain MIPs keep upstream's barrier loop, and `HBS_TREE_ASYNC=0` forces it
+for pair models too.  Code: the block after the main loop in
+`HighsMipSolver::run`, plus `async_upper_limit_` / `publishAsyncLimits` in
+`HighsMipSolverData`, the publish in `HighsMipWorker::addIncumbent`, and the
+`min` in `HighsSearch::getUpperLimit` / `getOptimalityLimit`.
+
+**What is shared, and how often.**
+
+| tier | what | mechanism |
+|---|---|---|
+| every node, lock-free | the incumbent OBJECTIVE (upper limit, optimality limit) | the accepting worker CAS-mins two atomics the moment its `addIncumbent` accepts; every worker's `getUpperLimit()` returns the min of its own copy and the atomic |
+| on demand | open nodes | each worker has a LIVE queue (`worker.nodequeue`, written by `HighsSearch` during a plunge, owner-only) and a PUBLIC queue it drains into at every plunge end; refill from the own public queue by estimate, every `mip_best_bound_node_interval` refills the node with the smallest lower bound over ALL public queues, idle workers steal the best-bound node of the fullest public queue.  ONE mutex for all public-queue traffic and the idle count -- a few operations per 100-node plunge |
+| at a pause (rare) | the solutions themselves (serial `addIncumbent`: broadcast, root reduced-cost tightenings, probe cutoff), side-probe fixings and dual proofs, cut pools, pseudocosts, worker global-domain copies (`syncGlobalDomain` up, `resetGlobalDomain` down), bounding of every public queue against the new cutoff, display, limits, the bilevel node-heuristic hook | triggered by a buffered solution, pending probe output, or a heartbeat (`HBS_TREE_ASYNC_HEARTBEAT`, 5 s); workers park at their next plunge end, the main thread (worker 0) does the serial work with the parallel lock off, then releases them |
+| never | conflict clauses (analysis is disabled on pair models, the pool is empty), λ-cleanup state, node estimates, reliability counters, subroot solution, dual proofs under row-active pins (subtree-valid), any private tightening of a worker's global-domain copy | -- |
+
+**Soundness invariant.** Every fact in a worker's global-domain copy is
+globally cutoff-valid: copies receive only the master's changes (at a pause)
+and propagation over globally valid cuts.  A queued node is bounds plus
+branch marks *relative to the donor's copy*; installed against a copy that
+differs by such facts it decodes to a subproblem that is larger or smaller
+by a region containing no improving solution -- wasted work at worst, never
+a lost optimum.  Pauses re-equalise the copies.
+
+**Termination** is exact: a worker that finds nothing to pop or steal marks
+itself idle under the same mutex; when all `k` are idle and every public
+queue is empty the tree is exhausted (nothing can be pushed by an idle
+worker).  A stop request (time limit, infeasible domain) makes workers leave
+at their next plunge end; the pause waits for `parked >= running`.
+
+**Not in this mode:** tree restarts (pure-pair models never restart; the
+huge-tree estimator would need aggregated per-worker statistics),
+determinism (who steals what depends on timing -- measure with several
+seeds), per-node publication of LP points to the heuristic hook (the hook
+runs at pauses only).
+
+**Measured** (4 P-cores, `-j 4`, B&B seconds; serial = 4-seed campaign
+median; barrier = the pre-2026-09-22 loop on the same binary):
+
+| instance | serial | barrier | async | async speedup |
+|---|---|---|---|---|
+| kp500 | 6.97 | 4.62 | 2.29 | 3.0x |
+| enigma | 4.17 | 3.42 | 1.47 | 2.8x |
+| assig | 1.81 | 1.67 | 0.45 | 4.0x |
+| or10x250 | 31.8 | 23.0 | 8.24 | 3.9x |
+| or30x250 (120 s) | 139k nodes, dual 62049 | 188k, 62626 | 458k, 64687 | 3.3x nodes |
+
+Worker busy fraction 99.6-100% on or30x250 (barrier: 46%).  Hardware
+ceiling from four concurrent serial solves: 3.4x / 3.8x / 4.0x.  A
+per-queue best-bound cadence was tried first: same node rate, or30x250 dual
+62427 instead of 64687 -- the global minimum sat unprocessed in one queue.
+
 ## Status 2026-09-21: reachable again, and two corrections
 
 * **Reachability.** Every mode below needs the HiGHS option `parallel=on`
