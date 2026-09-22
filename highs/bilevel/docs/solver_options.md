@@ -75,7 +75,9 @@ surface reduction:
 8. `HIGHS_COMPL_GLOBALIZE` -- 2.4% SLOWER over 434 (`glob-434`, geo 0.9761).
 9. `HIGHS_COMPL_BPC` -- root pass causally inert (`rootnobpc-300`, sgeo 0.9991
    over 429), which is why root BPC is now skipped outright.
-10. `HIGHS_COMPL_PROBE_PAR` -- net-neutral-to-loss; the workers starve each other.
+10. `HIGHS_COMPL_PROBE_PAR` -- WAS net-neutral-to-loss because the fan-out sliced
+    only the column pairs (fixed 2026-09-22, ~2x on 4 workers for small-LP
+    families, ~1.05x on xu; `compl_probe.md`, "Parallel root pass").
 
 **The 31 whose gate was never exercised**, by reason:
 
@@ -439,7 +441,7 @@ that gate has never removed anything in practice.
 | `HBS_SEP_TRACE` | default path | never set in any recorded run | print-only diagnostic added with the probe-efficiency work (8415b4d6d); used to show why no separation stall fires (the bound creeps by ~1 per round, so neither the direction stall nor the bound stall triggers) | set/unset (presence-test) | Stderr trace of the root separation loop |
 | `HBS_COMPL_ROWDIRTY` | default path | never set in any recorded run | `0` disables the row-pair dirty set added in 8ea9ec565. Row-pair propagation previously rescanned every row pair on every call -- 99.8 % of widden's sweep; the dirty set took that sweep 3.55 s -> 0.16 s with bit-identical trajectories | `0` disables, **default 1 (on)** | Dirty-set tracking for row-pair complementarity propagation (`HighsDomain.cpp:3166`) |
 | `HBS_COMPL_ROWDIRTY_CHECK` | `HBS_COMPL_ROWDIRTY` on | never set in any recorded run | debug cross-check: recomputes the full scan and asserts the dirty set found the same pairs. Expensive; diagnostic only | `1` enables, **default off** | Validates the row-pair dirty set against a full rescan (`HighsDomain.cpp:3170`) |
-| `HIGHS_COMPL_PROBE_PAR` | `-j >= 2` + `use_lp` + `pairs >= 64` + not `seed_pseudocost` | **never** — all 157 runs ran `-j 1` | **NEGATIVE (documented, `compl_probe.md:285`):** net-neutral-to-loss on the 4-core dev box — xu800-2 pass serial 13.0 s, k=2 14.4 s, k=4 17.5 s; dense-KKT probe LPs are memory-bandwidth-bound so workers starve each other. Decisions identical (274/274 merged). "Do not enable by default without re-measuring" | int workers, **default 0 (off)** | Fans the root probe scan across N workers (`:2239`, `:2244-2320`) |
+| `HIGHS_COMPL_PROBE_PAR` | `-j >= 2` + `use_lp` + `pairs >= 64` + not `seed_pseudocost` | 2026-09-22 (parprobe sweeps, 6 instances x 2 seeds x k=0/2/4) | **POSITIVE after the 2026-09-22 fix** (`compl_probe.md`, "Parallel root pass"): the old net-neutral-to-loss verdict measured a column-only fan-out that left every row pair on worker 0. With both families sliced, effort gates off for the workers, the iteration cap scaled by k and the fallback gated on own yield: k=4 probe 1.00->0.5 s kp500, 0.9->0.5 s or10x250, 0.6->0.45 s bmilp410, 5.2->4.9 s xu1000 (dense LP, bandwidth-bound), air04 2.5->2.8 s with 2x the decisions. Decisions identical or a superset on every run. Still opt-in pending a 434 sweep | int workers, **default 0 (off)**; `k<0` = min(threads, 4) | Fans the root probe scan (column AND row pairs) across N workers |
 
 #### Probe efficiency family (added 2026-09-11 → 09-15, branch `probe-efficiency`)
 

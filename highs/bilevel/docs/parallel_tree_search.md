@@ -199,3 +199,50 @@ LP iterations per node.  Seed racing is dead on the enumeration class
 (median/min wall over 4 seeds 1.00-1.24).  Per-seed node counts of the real
 parallel run and of `mip_search_simulate_concurrency=true` are identical, so
 the simulated mode is a valid deterministic tree-growth instrument.
+
+## Probe policy at j >= 2: why background-only loses, measured (2026-09-22)
+
+Question: with k tree workers, the serial-first root probe idles k-1 cores
+for its whole duration (xu1000 5.3 s of 14, air04 2.6 of 11).  Why not
+start the tree during the probe and drop whatever the probe later proves
+redundant?  Answer from the probe-policy logs (`scratchpad/prereq/
+probepol`, `-j 4 --parallel-tree`, background-only = HIGHS_COMPL_PROBE_
+BACKGROUND=1 HIGHS_COMPL_PROBE_SERIAL=0):
+
+* **The pause already deletes everything the probe proves dead.**  Every
+  open node gets the fixings propagated; a node whose branching contradicts
+  one dies, a node whose branching is now implied continues with its
+  sibling dead.  What remains is a valid partition of the fixed region,
+  which the serial tree has to cover too.  There is no open node "the
+  serial tree would skip".
+* **No frontier damage either.**  xu1000: 94 nodes explored unfixed before
+  the 353 fixings arrived (17.2 s), then ~100 more to finish -- the whole
+  serial-first tree is 100 nodes.  xu800: 128 unfixed, then 104 more vs
+  138 serial-first.  The frontier left at the pause is as good as a fresh
+  tree; a restart-from-root would buy nothing.
+* **The pre-fixing tree is worthless, and it slows the probe.**  Unfixed
+  xu1000 nodes cost ~270 LP iterations each vs 31 fixed (25.4k iterations
+  for 94 nodes, 3.1k for the whole serial-first tree), made zero bound
+  progress and found no incumbent.  Meanwhile the probe took ~9 s in the
+  background against 5.9 s serial: three tree workers on the same memory.
+  So the fixings arrive later and the tree waits longer for the only input
+  that matters.
+* **Enumeration class: core theft, not tree damage.**  kp500 node counts
+  are within seed noise (9796 vs 10366) but B&B time is 2.01 -> 2.88 s:
+  the background probe re-sweeps on each of 13 incumbent improvements and
+  holds a core for the whole run (2.01 x 4/3 = 2.68).  kp500 also starts
+  from root bound 4211 instead of the 6282 the applied fixings give.
+
+Consequence: the lever is a faster probe, not tree surgery.  The parallel
+root probe (HIGHS_COMPL_PROBE_PAR, fixed the same day, `compl_probe.md`)
+gives ~2x on 4 workers where the LP is small and ~1.05x on xu, where the
+1.8M-nz LP is memory-bandwidth-bound -- exactly the class where the probe
+is the largest share of wall.  On xu the honest position is that the
+serial probe with idle cores is the best measured option; the remaining
+lever there is making the probe itself cheaper (probe-efficiency branch),
+not parallelism.
+
+Branching does not use pseudocosts by default (rule 0 = max product
+|s|*|lambda|, rules 1/2 are the pseudocost rules), so "pseudocost
+pollution" by the unfixed pre-tree is not a mechanism here.
+
