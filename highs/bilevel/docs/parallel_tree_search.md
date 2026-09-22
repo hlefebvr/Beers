@@ -45,6 +45,18 @@ seeds (2 at `-j 2`): kp500 7.15 / 3.85 / 2.42 (2.96x), assig 1.85 / 0.94 /
 xu1000 4.62 / 4.32 / 4.41 (1.05x); or30x250 at 120 s 3.2x the nodes, dual
 61747 -> 64202.
 
+**Frontier-dependent operations are forbidden on the global queue.**
+`HighsNodeQueue::pruneInfeasibleNodes` lifts a column bound into the
+global domain when every queued node shares it -- valid only over the
+complete frontier, which in this mode lives in the per-worker public
+queues.  The pause once called it (through `applyBackgroundProbeResults`)
+on the leftover global queue and lifted `col 261 ub := 0.044` against an
+optimal value of 1 on OR10x250-0.50_1.dat-50 with background-only probing:
+wrong optima on three instances (2026-09-22, fixed the same day; caught by
+the HighsDebugSol assert build with the serial optimum as debug solution).
+Anything that reasons over "all open nodes" must aggregate over the public
+queues or not run at all in this mode.
+
 **Termination** is exact: a worker that finds nothing to pop or steal marks
 itself idle under the same mutex; when all `k` are idle and every public
 queue is empty the tree is exhausted (nothing can be pushed by an idle
