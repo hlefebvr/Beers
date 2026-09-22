@@ -181,7 +181,11 @@ main(int argc, char** argv)
       "  -j, --threads <n>         parallel heuristics and probing (default 1).\n"
       "                            Tree search stays SERIAL unless --parallel-tree.\n"
       "      --parallel-tree       parallel branch-and-bound tree search on the\n"
-      "                            -j threads (HiGHS parallel=on); needs -j >= 2\n"
+      "                            -j threads; needs -j >= 2. The TREE only: the\n"
+      "                            side probe and PADM portfolio that -j alone\n"
+      "                            enables stay off, so root/heuristics are the\n"
+      "                            -j 1 ones (override: HIGHS_COMPL_PROBE_BACKGROUND=1,\n"
+      "                            HBS_PADM_PORTFOLIO=1)\n"
       "      --seed <n>            HiGHS random_seed for the KKT model (default 0)\n"
       "      --highs-option k=v    raw HiGHS option for the KKT model, applied\n"
       "                            last; repeatable (measurement passthrough)\n"
@@ -344,6 +348,21 @@ main(int argc, char** argv)
     setenv("HBS_VERBOSE", "1", 1);
   else
     unsetenv("HBS_VERBOSE");
+  // --parallel-tree parallelises the TREE and nothing else: the two -j >= 2
+  // features outside the tree -- the background side probe (which also
+  // re-arms on every incumbent and lands fixings mid-tree) and the PADM
+  // portfolio (a different root incumbent than the serial chain) -- are
+  // turned off so that a -j N --parallel-tree run has exactly the -j 1
+  // root, presolve and heuristics, and differs from -j 1 in the tree
+  // alone.  That is what makes a speedup measurement attributable.  Both
+  // knobs keep their existing env override: an explicit value set by the
+  // caller wins (overwrite = 0).  -j N without --parallel-tree is unchanged
+  // (side probe + portfolio on, serial tree).
+  if (parallel_tree && threads >= 2)
+    {
+      setenv("HIGHS_COMPL_PROBE_BACKGROUND", "0", 0);
+      setenv("HBS_PADM_PORTFOLIO", "0", 0);
+    }
 
   if (instance_path.empty())
     {
