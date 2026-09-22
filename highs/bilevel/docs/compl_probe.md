@@ -330,10 +330,41 @@ air04 gains no time but finds twice the decisions (each worker runs the
 fallback under its own 5 effort-second budget); tree size within seed
 noise.  k=2 is a loss on bmilp410 (the two slices finish out of step).
 
+k=3 (same day): kp500 0.58/0.58, or10x250 0.60/0.58, bmilp410 0.57/0.56,
+xu800 2.50/2.64, xu1000 4.63/4.74, air04 2.63/2.67.
+
+### Why it scales weakly (`[probe-iters]` trace, seed 1)
+
+Not bandwidth on the small LPs: pass wall tracks LP iterations, and the
+per-worker iteration load is 0.72x serial at k=2 and 0.41x at k=4 on
+kp500 (ideal 0.5 / 0.25).  Two components:
+
+* **Lost cascade.**  The serial pass skips 68 % of the sides on xu800
+  (568 solves for 1794 sides) and 52 % on kp500, mostly pairs already
+  pinned by the propagation of EARLIER decisions.  A worker in a k-slice
+  reaches each pair at 1/k of the serial progress, so fewer decisions
+  exist yet, fewer pairs are skipped (50 % on xu800 k=4: 328 solves for
+  650 sides, 1312 solves in total vs 568) and the remaining solves run
+  on a looser LP.  This is the inherent sequential dependency of probing
+  with propagation; the tree has none (nodes are independent), which is
+  why the same LPs give the tree 3x.
+* **Re-optimisation after drained decisions.**  ~25 % of each worker's
+  iterations (kp500 k=2: 6.7-7.7k of 28k) are the first solve after a
+  peer decision, ~100 iterations vs ~48 for other solves, and every
+  worker pays it.  Batching the drains does not help (measured above):
+  the tightening pays back more than the re-optimisation costs.
+
+On xu the LP wall per worker is FLAT at 2.38 s for k=0/2/4 while solves
+per worker fall 568 -> 408 -> 328 and iterations rise 5.7k -> 11k ->
+11.7k: the per-solve cost (4.2 -> 5.9 -> 7.3 ms at 10-35 iterations per
+solve) is the O(nnz) primal/dual recomputation on the 1.8M-nz matrix,
+which IS bandwidth-sensitive under concurrent workers, times a solve
+count that only halves.  Both effects together give ~1.05x.
+
 Still opt-in (default 0).  Decisions are identical or a superset on every
 run, so default-on at `-j >= 2` is a 434-sweep away, not a correctness
 question; the wall gain is bounded by the probe's share of the solve,
-which is largest exactly on the xu class where the LP is bandwidth-bound.
+which is largest exactly on the xu class where it does not scale.
 
 ## Mid-search probe passes: instance-dependent sign (from HighsMipSolverData.cpp, HIGHS_COMPL_PROBE bitmask)
 
