@@ -2594,6 +2594,7 @@ void HighsMipSolverData::backgroundProbeLoop(HighsDomain& dom,
       const bool proved = probePass(dom, &lp, cutoff, *use_order, stall_limit,
                                     bgprobe_cancel_, found, cfg, sinks);
       ++sweeps_done;
+      bgprobe_first_sweep_done_.store(true, std::memory_order_release);
       // Publish the by-products: monotone atomic max for the bound, the
       // shared queue (with a total cap) for the proofs.
       if (sweep_lb > -kHighsInf) {
@@ -2751,6 +2752,7 @@ void HighsMipSolverData::startBackgroundProbe(HighsLpRelaxation& rootlp) {
 
   bgprobe_cancel_.store(false);
   bgprobe_proved_.store(false);
+  bgprobe_first_sweep_done_.store(false, std::memory_order_relaxed);
   bgprobe_cutoff_.store(upper_limit, std::memory_order_relaxed);
   bgprobe_improving_lb_.store(-kHighsInf, std::memory_order_relaxed);
   bgprobe_active_ = true;
@@ -2767,6 +2769,9 @@ void HighsMipSolverData::startBackgroundProbe(HighsLpRelaxation& rootlp) {
 // Stop and join the fully independent background side-probe (tree termination or
 // restart). Sets cancel first so the loop exits promptly, then joins.
 void HighsMipSolverData::stopBackgroundProbe() {
+  // A gate waiting for the first sweep must not wait on a thread that is
+  // being torn down.
+  bgprobe_first_sweep_done_.store(true, std::memory_order_release);
   if (!bgprobe_active_) return;
   bgprobe_cancel_.store(true, std::memory_order_relaxed);
   {

@@ -344,7 +344,18 @@ struct HighsMipSolverData {
   std::atomic<bool> bgprobe_cancel_{false};
   std::atomic<double> bgprobe_cutoff_{kHighsInf};
   std::atomic<bool> bgprobe_proved_{false};
+  // Set once the side probe's FIRST sweep has completed (or the thread is
+  // torn down).  The asynchronous tree search gates its worker ramp on it
+  // (HBS_TREE_ASYNC_WAIT_PROBE): the tree starts at once on one worker while
+  // the root sweep runs beside it, and the other workers spawn only after
+  // that sweep's fixings have landed -- so the exploration done on the
+  // unfixed root is bounded by one worker's worth instead of k workers'.
+  std::atomic<bool> bgprobe_first_sweep_done_{false};
   bool bgprobe_active_ = false;
+  bool backgroundProbeRampReady() const {
+    return !bgprobe_active_ ||
+           bgprobe_first_sweep_done_.load(std::memory_order_acquire);
+  }
   // Anything queued by the side probe that the tree has not consumed yet
   // (fixings, dual proofs, a no-improvement proof).  Cheap poll used by the
   // asynchronous tree search to decide whether a pause is worth taking.

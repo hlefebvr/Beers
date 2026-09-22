@@ -876,7 +876,19 @@ bool HighsTreeSearchDriver::parallelArmed() {
     if (parallel_armed) return true;
     if (max_num_workers <= 1 || submip) return false;
     if (async_tree) {
-      if (mipdata_->nodequeue.numActiveNodes() >= async_min_open) {
+      // Frontier gate, plus an OPT-IN probe gate (HBS_TREE_ASYNC_WAIT_PROBE=1,
+      // default off): while a background probe runs its first sweep the tree
+      // stays on this one worker and the others spawn once the sweep's
+      // fixings have landed.  Measured 2026-09-22 against background-only
+      // without the gate: no consistent gain -- kp500 3.2 vs 3.0 s, xu1000 and
+      // xu800 the sweep outlasts the tree so nothing changes, or10x500 /
+      // mod010 within single-seed noise -- because the three idle workers cost
+      // more than the bounded early exploration saves.  Kept as a knob for
+      // the probe-policy experiments, not as behaviour.
+      static const bool wait_probe =
+          highs::bilevel::util::hbs_env_on("HBS_TREE_ASYNC_WAIT_PROBE", false);
+      if (mipdata_->nodequeue.numActiveNodes() >= async_min_open &&
+          (!wait_probe || mipdata_->backgroundProbeRampReady())) {
         parallel_armed = true;
         async_armed_at_node = mipdata_->num_nodes;
       }
