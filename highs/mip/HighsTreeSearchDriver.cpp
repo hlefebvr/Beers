@@ -1222,6 +1222,8 @@ bool HighsTreeSearchDriver::run() {
         std::max(0.5, highs::bilevel::util::hbs_env_double(
                           "HBS_TREE_ASYNC_HEARTBEAT", 5.0));
     double last_pause_time = timer_.read();
+    const bool probe_slot = !submip && mipdata_->bgprobe_active_ &&
+        highs::bilevel::util::hbs_env_on("HBS_TREE_ASYNC_PROBE_SLOT", false);
 
     auto setHeuristicWorkers = [&]() {
       const HighsInt num_heur = mipdata_->upper_bound < kHighsInf
@@ -1482,6 +1484,21 @@ bool HighsTreeSearchDriver::run() {
           }
         } else if (st.pausing.load()) {
           park(i);
+          continue;
+        }
+        // Probe slot (HBS_TREE_ASYNC_PROBE_SLOT=1, default off): the last
+        // worker yields its core to the background probe while a sweep is
+        // running -- it takes no node, counts as idle (its public queue is
+        // stolen from), and resumes when the sweep ends.  Keeps k threads
+        // busy on k cores instead of k tree workers plus the probe thread.
+        if (probe_slot && i == k - 1 &&
+            mipdata_->bgprobe_busy_.load(std::memory_order_acquire)) {
+          if (!counted_idle) {
+            std::lock_guard<std::mutex> lk(st.gmx);
+            ++st.idle;
+            counted_idle = true;
+          }
+          std::this_thread::sleep_for(std::chrono::milliseconds(1));
           continue;
         }
         if (takeNode(i, node, counted_idle)) {

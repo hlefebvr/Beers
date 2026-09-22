@@ -2591,8 +2591,10 @@ void HighsMipSolverData::backgroundProbeLoop(HighsDomain& dom,
       sinks.improving_lb = &sweep_lb;
       sinks.proofs = proof_baseline ? &sweep_proofs : nullptr;
       sinks.pair_z = zorder_on ? &pair_z : nullptr;
+      bgprobe_busy_.store(true, std::memory_order_release);
       const bool proved = probePass(dom, &lp, cutoff, *use_order, stall_limit,
                                     bgprobe_cancel_, found, cfg, sinks);
+      bgprobe_busy_.store(false, std::memory_order_release);
       ++sweeps_done;
       bgprobe_first_sweep_done_.store(true, std::memory_order_release);
       // Publish the by-products: monotone atomic max for the bound, the

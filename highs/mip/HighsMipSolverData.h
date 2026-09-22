@@ -351,6 +351,11 @@ struct HighsMipSolverData {
   // that sweep's fixings have landed -- so the exploration done on the
   // unfixed root is bounded by one worker's worth instead of k workers'.
   std::atomic<bool> bgprobe_first_sweep_done_{false};
+  // True while a sweep is running (probePass in flight).  The asynchronous
+  // tree search can dedicate one worker slot to the probe
+  // (HBS_TREE_ASYNC_PROBE_SLOT): that worker takes no nodes while this is
+  // set, so k threads stay busy instead of k+1 on k cores.
+  std::atomic<bool> bgprobe_busy_{false};
   bool bgprobe_active_ = false;
   bool backgroundProbeRampReady() const {
     return !bgprobe_active_ ||
