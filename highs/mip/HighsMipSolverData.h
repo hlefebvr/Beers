@@ -680,6 +680,15 @@ struct HighsMipSolverData {
     // pairs (the pre-2026-09-22 fan-out) left the whole productive loop on
     // worker 0 and the pass structurally serial.
     const std::vector<size_t>* row_order = nullptr;
+    // Effort-clock gates (tail abort, futility abort).  Off for the workers
+    // of a parallel root pass: their thresholds were tuned on the serial
+    // pass, where a futile stretch costs ~0 iterations and so ~0 effort,
+    // but a parallel worker's LP is re-optimised after every drained peer
+    // decision, its futile stretches accrue real effort, and the gates
+    // fired mid-slice (xu1000, 4 workers: three workers stopped after one
+    // decision each, 80 fixings lost, tree 4x).  The stall limits still
+    // bound futile work.
+    bool effort_gates = true;
     // Absolute mipsolver.timer_ deadline: stops the pass once timer_.read()
     // reaches it -- the serial root probe passes the global time limit so a
     // single blocking pass cannot overrun -t; the background side-probe

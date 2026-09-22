@@ -1558,7 +1558,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // deterministic effort units as the futility gate.
   const double tail_min = probeEnv().tail_min;
   const double tail_frac = kProbeTailFrac;
-  const bool tail_on = tail_min > 0.0 && use_lp;
+  const bool tail_on = tail_min > 0.0 && use_lp && config.effort_gates;
   bool tail_seen = false;
   double tail_last_dec = 0.0;
   // Per-loop datum: the allowance is _FRAC x the effort THIS loop spent up
@@ -1888,7 +1888,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // objective-quality signals are family-dependent dead ends.
   // (dead-end catalog + measurements: docs/compl_probe.md)
   auto futileAbort = [&]() -> bool {
-    if (futility_secs <= 0.0 || !use_lp) return false;
+    if (futility_secs <= 0.0 || !use_lp || !config.effort_gates) return false;
     if (!out.empty() || seen_peer_decision || proved) return false;
     if (futilityElapsed() < futility_secs) return false;
     if (probeEnv().trace)
@@ -2438,7 +2438,12 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     }
     if (mode & 1) columnLoop();
     rowLoop();
-    if ((mode & 1) && !proved && scan_phase == 1 && !seen_peer_decision &&
+    // Gated on THIS pass's own yield, not on peer decisions: the fallback
+    // answers an instance-level scan-order failure (the refuting pairs sit
+    // at the large end), and every slice of a parallel pass inherits it.
+    // Gated on peers, the workers of a 4-way air04 pass all skipped it and
+    // lost the 59 of 69 decisions the serial fallback finds.
+    if ((mode & 1) && !proved && scan_phase == 1 &&
         seq_ii < order.size() &&
         (double)(out.size() - presniff_decisions) <
             fallback_frac * (double)phase1_pairs) {
@@ -3106,6 +3111,15 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
       bool proved = false;
     };
     std::vector<ParWorker> workers(num_workers);
+    // Per-solve iteration cap scaled by the worker count: a worker's LP is
+    // re-optimised after every drained peer decision, so its open-side
+    // solves need more iterations than the serial pass's (xu1000, 4
+    // workers: open p90 200 vs 42 serial); at the serial cap they limit out,
+    // return no bound and the decision is lost (238 of 349 found), at 4x
+    // the cap all 349 come back in the same wall.  complprobelp (worker 0)
+    // gets the scaled cap for the pass and the serial cap back after it.
+    const HighsInt par_iter_limit = probeEnv().iter_limit * num_workers;
+    complprobelp->setIterationLimit(par_iter_limit);
     for (int w = 1; w < num_workers; ++w) {
       workers[w].dom.reset(new HighsDomain(probedom));
       workers[w].dom->detachFromPools();
@@ -3125,6 +3139,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
           highs::parallel::initialize_scheduler(1);
           ProbePassConfig cfg;
           cfg.row_order = &row_slices[w];
+          cfg.effort_gates = false;
           cfg.deadline = probe_deadline;
           ProbePassOutputs sinks;
           sinks.improving_lb = &workers[w].lb;
@@ -3140,6 +3155,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
       // path (live-domain proofs, row pairs allowed).
       ProbePassConfig cfg0;
       cfg0.row_order = &row_slices[0];
+      cfg0.effort_gates = false;
       cfg0.deadline = probe_deadline;
       ProbePassOutputs sinks0;
       sinks0.improving_lb = &workers[0].lb;
@@ -3151,6 +3167,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
                     workers[0].dec, cfg0, sinks0);
       for (std::thread& t : threads) t.join();
     }
+    complprobelp->setIterationLimit(probeEnv().iter_limit);
     // The bus holds every decision exactly once (each pushed by its finder).
     decisions = std::move(share.decisions);
     for (const ParWorker& w : workers) {
