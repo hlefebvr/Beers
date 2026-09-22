@@ -1515,6 +1515,11 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // the pass position (evals, LP wall) of the last decision for the
   // dead-tail analysis.
   std::vector<int64_t> dbg_it_refuted, dbg_it_open;
+  // Totals: iterations on the first solve after a drain that applied a peer
+  // decision vs all others, and solves that hit the iteration cap.
+  int64_t dbg_it_after_drain = 0, dbg_it_other = 0, dbg_n_after_drain = 0,
+          dbg_n_capped = 0;
+  bool dbg_drain_pending = false;
   size_t dbg_last_dec_eval = 0;
   double dbg_last_dec_lpwall = 0.0;
   // Yield curve: one point per own decision -- (evals so far, effort so far,
@@ -1685,6 +1690,11 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
             (lp->unscaledDualFeasible(st) && o_now >= cutoff);
         if (refuted_now) dbg_it_ref += dit;
         (refuted_now ? dbg_it_refuted : dbg_it_open).push_back(dit);
+        if (dbg_drain_pending) { dbg_it_after_drain += dit; ++dbg_n_after_drain; dbg_drain_pending = false; }
+        else dbg_it_other += dit;
+        if (st == HighsLpRelaxation::Status::kError &&
+            lp->getLpSolver().getModelStatus() == HighsModelStatus::kIterationLimit)
+          ++dbg_n_capped;
       }
       const double o = lp->getObjective();
       const bool dfeas = lp->unscaledDualFeasible(st);
@@ -1856,6 +1866,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       }
       dom.changeBound(d, HighsDomain::Reason::unspecified());
       lp_dirty = true;
+      dbg_drain_pending = true;
       if (!dom.infeasible() && dec_prop > 0 && ++dec_since_prop >= dec_prop) {
         dec_since_prop = 0;
         dom.propagate();
@@ -2504,6 +2515,12 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
             pct(dbg_it_refuted, 0.9), pct(dbg_it_refuted, 0.99),
             pct(dbg_it_refuted, 1.0), dbg_it_open.size(), pct(dbg_it_open, 0.5),
             pct(dbg_it_open, 0.9), pct(dbg_it_open, 0.99), pct(dbg_it_open, 1.0));
+    fprintf(stderr,
+            "[probe-iters] after-drain solves=%lld iters=%lld | other solves=%zu "
+            "iters=%lld | capped=%lld | lpwall=%.2fs\n",
+            (long long)dbg_n_after_drain, (long long)dbg_it_after_drain,
+            dbg_it_refuted.size() + dbg_it_open.size() - (size_t)dbg_n_after_drain,
+            (long long)dbg_it_other, (long long)dbg_n_capped, dbg_t_lp);
     fprintf(stderr,
             "[probe-tail] last decision at eval %zu/%zu, lp-wall %.2fs/%.2fs "
             "(dead tail %.0f%% of lp wall)\n",
