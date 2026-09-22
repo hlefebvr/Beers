@@ -142,6 +142,19 @@ struct HighsMipSolverData {
   // The search block's title is printed once per solve, ahead of the first
   // root row; a restart re-enters the root but does not re-open the block.
   bool bnb_block_open_ = false;
+  // Source of the incumbent in hand, kept because a bilevel root suppresses
+  // every display line the lanes would have printed: the node-0 row is the
+  // first row that prints, and without this it would carry a blank Src even
+  // though a named lane owns the value it reports.  Last write wins, which
+  // is the winning lane -- addIncumbent only reaches here on ACCEPTANCE, so
+  // the final write is the one that produced the incumbent being displayed.
+  // DELIBERATELY survives a restart, which resets num_disp_lines next to it:
+  // performRestart clears only the reduced-space `incumbent` vector, and the
+  // solution is re-installed from the postsolve stack by assignment rather
+  // than through addIncumbent.  The lane that produced the value still on
+  // display is the one named here; clearing it would blank the letter on
+  // every root point that survives a restart.
+  int incumbent_source_ = kSolutionSourceNone;
   // Complementarity-presolve census, kept for the KKT model block's row.  It
   // is computed inside presolve but printed after it, so the block reads
   // Presolve -> Compl. presolve rather than the order the code runs in.

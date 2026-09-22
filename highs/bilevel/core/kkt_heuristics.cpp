@@ -2740,8 +2740,19 @@ namespace highs::bilevel
         namespace lg = ::highs::bilevel::util;
         std::cout << lg::log_row(
           "Heuristics",
-          lg::log_dim(std::string(1, ' ') + "objective   time(s)"));
-        std::cout << std::fixed << std::setprecision(4);
+          lg::log_dim(std::string(7, ' ') + "objective   time(s)"));
+        // Ten significant digits for the objective, not four decimals: the
+        // value printed here is the one a reader (or a log parser) matches
+        // against the final primal in the report, which carries full
+        // precision.  At four decimals a root incumbent that IS the reported
+        // optimum reads as different from it -- 2155.7370 vs 2155.73700787 --
+        // and ownership of the primal becomes unprovable from the log.
+        auto num = [](double v, int prec, bool fixed) {
+          std::ostringstream os;
+          if (fixed) os << std::fixed;
+          os << std::setprecision(prec) << v;
+          return os.str();
+        };
         // The star marks the candidate the manager actually INJECTED (the
         // one the B&B received as first incumbent), not the lowest
         // objective: an uninjectable fractional candidate can carry a
@@ -2753,9 +2764,9 @@ namespace highs::bilevel
                                            : std::string(" "))
                       << " " << std::left << std::setw(17)
                       << display_heur_name(h.name) << std::right
-                      << std::setw(10);
-            if (h.has_obj) std::cout << h.obj; else std::cout << "--";
-            std::cout << std::setw(10) << h.secs << "\n";
+                      << std::setw(16)
+                      << (h.has_obj ? num(h.obj, 10, false) : std::string("--"))
+                      << std::setw(10) << num(h.secs, 4, true) << "\n";
           }
         std::cout.flags(f);
         std::cout.precision(p);
