@@ -1623,8 +1623,9 @@ HighsSearch::NodeResult HighsSearch::branch() {
             // direction a solobj < upper_bound gate can discard a genuinely
             // improving overlay.  Quality only, never unsound.
             if (addIncumbent(overlay, lp->getObjective(),
-                             inheuristic ? kSolutionSourceHeuristic
-                                         : kSolutionSourceBranching))
+                             inheuristic
+                                 ? kSolutionSourceHeuristic
+                                 : kSolutionSourceBilevelLambdaOverlay))
               ++lc.incumbents_;
             if (getUpperLimit() < cutoffbnd)
               lp->setObjectiveLimit(getUpperLimit());

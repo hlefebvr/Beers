@@ -81,6 +81,13 @@ enum MipSolutionSource : int {
   kSolutionSourceBilevelCompletion,   // G -- greedy follower completion
   kSolutionSourceBilevelPolish,       // O -- polish of a completion point
   kSolutionSourceBilevelPadm,         // A -- PADM (ADM alternation)
+  // Not a heuristic lane: the lambda-cleanup overlay accepted at a gap-zero
+  // node (HighsSearch::branch, via HighsLambdaCleanup).  It shared "B" with
+  // upstream's strong-branching byproduct, which made the fork's own
+  // contribution unmeasurable -- "B" owns the final primal on 76 of 434
+  // instances and improves on the root by a median 6.3%, with no way to say
+  // how much of that is ours.  "D" because lambda are the duals it repairs.
+  kSolutionSourceBilevelLambdaOverlay,  // D
   kSolutionSourceCleanup,
   kSolutionSourceCount
 };
