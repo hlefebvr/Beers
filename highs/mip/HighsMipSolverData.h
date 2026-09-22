@@ -671,9 +671,15 @@ struct HighsMipSolverData {
     // Publish each fixing to bgprobe_queue_ the moment it is found
     // (background side-probe) instead of batching to `out` only.
     bool stream_live = false;
-    // Scan the row-pair loop at all (parallel side workers slice only the
-    // column pairs and leave the row pairs to worker 0).
+    // Scan the row-pair loop at all.
     bool do_row_pairs = true;
+    // Row-pair indices this pass scans, in this order (nullptr = every row
+    // pair in index order).  The parallel root probe hands each worker a
+    // round-robin slice: on the xu / interKP / bmilplib families the row
+    // pins are the only refutation source, so slicing only the column
+    // pairs (the pre-2026-09-22 fan-out) left the whole productive loop on
+    // worker 0 and the pass structurally serial.
+    const std::vector<size_t>* row_order = nullptr;
     // Absolute mipsolver.timer_ deadline: stops the pass once timer_.read()
     // reaches it -- the serial root probe passes the global time limit so a
     // single blocking pass cannot overrun -t; the background side-probe

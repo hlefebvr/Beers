@@ -1433,12 +1433,21 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   const bool force_row_pins = config.force_row_pins;
   const bool stream_live = config.stream_live;
   const bool do_row_pairs = config.do_row_pairs;
+  const std::vector<size_t>* const row_order = config.row_order;
   const double deadline = config.deadline;
   double* const improving_lb = outputs.improving_lb;
   std::vector<ProbeProof>* const proofs = outputs.proofs;
   std::vector<double>* const pair_z = outputs.pair_z;
   std::vector<double>* const pair_minz = outputs.pair_minz;
   ProbeShare* const share = outputs.share;
+  if (probeEnv().trace)
+    fprintf(stderr,
+            "[probe-enter] %zu of %zu column pairs, %zu of %zu row pairs%s\n",
+            order.size(), mipsolver.model_->bilevel_.pairs.size(),
+            row_order ? row_order->size()
+                      : mipsolver.model_->bilevel_.row_pairs.size(),
+            mipsolver.model_->bilevel_.row_pairs.size(),
+            share ? " (parallel worker)" : "");
   // Wall-clock stop for the pass (see the header comment): checked at the
   // same granularity as `cancel`, i.e. between forced-LP evaluations.
   auto pastDeadline = [&]() {
@@ -2261,7 +2270,10 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       (force_row_pins || num_nodes == num_nodes_before_run || (mode & 16));
   size_t missA_r = 0, missB_r = 0;      // row-loop per-side consecutive misses
   bool abortA_r = false, abortB_r = false;
-  for (size_t i = 0; i < row_pairs.size() && allow_row_pins && !proved; ++i) {
+  const size_t num_row_iter = row_order ? row_order->size() : row_pairs.size();
+  for (size_t k = 0; k < num_row_iter && allow_row_pins && !proved; ++k) {
+    const size_t i = row_order ? (*row_order)[k] : k;
+    if (i >= row_pairs.size()) continue;
     if (cancel.load(std::memory_order_relaxed) || pastDeadline()) break;
     drainShare();
     if (proved) break;
@@ -3065,9 +3077,21 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   bool proved_no_improvement = false;
   if (num_workers > 1) {
     ProbeShare share;
+    // Round-robin slices of BOTH pair families.  The row pairs must be
+    // sliced too: on the xu / interKP / bmilplib families every refutation
+    // is a row pin, so a column-only fan-out leaves the whole productive
+    // loop on worker 0 (measured 2026-09-22: kp500 266/0, xu1000 347/0
+    // decisions worker 0 / side workers, pass wall unchanged).
     std::vector<std::vector<size_t>> slices(num_workers);
+    std::vector<std::vector<size_t>> row_slices(num_workers);
     for (size_t ii = 0; ii < order.size(); ++ii)
       slices[ii % num_workers].push_back(order[ii]);
+    for (size_t ii = 0; ii < row_pairs.size(); ++ii)
+      row_slices[ii % num_workers].push_back(ii);
+    if (probeEnv().trace)
+      for (int w = 0; w < num_workers; ++w)
+        fprintf(stderr, "[probe-par] slice %d: %zu column pairs, %zu row pairs\n",
+                w, slices[w].size(), row_slices[w].size());
     // Pristine proof baseline shared read-only by the side workers (worker 0
     // runs on this thread and globalizes against the live domain as before).
     HighsDomain par_proof_baseline(getDomain());
@@ -3100,7 +3124,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
         threads.emplace_back([&, w]() {
           highs::parallel::initialize_scheduler(1);
           ProbePassConfig cfg;
-          cfg.do_row_pairs = false;  // side workers slice the column pairs only
+          cfg.row_order = &row_slices[w];
           cfg.deadline = probe_deadline;
           ProbePassOutputs sinks;
           sinks.improving_lb = &workers[w].lb;
@@ -3115,6 +3139,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
       // Worker 0: this thread, on probedom/complprobelp as in the serial
       // path (live-domain proofs, row pairs allowed).
       ProbePassConfig cfg0;
+      cfg0.row_order = &row_slices[0];
       cfg0.deadline = probe_deadline;
       ProbePassOutputs sinks0;
       sinks0.improving_lb = &workers[0].lb;
