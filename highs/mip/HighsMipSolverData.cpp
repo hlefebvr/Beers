@@ -286,6 +286,9 @@ std::string HighsMipSolverData::solutionSourceToString(
   } else if (solution_source == kSolutionSourceBilevelPadm) {
     if (code) return "A";
     return "PADM";
+  } else if (solution_source == kSolutionSourceBilevelLambdaOverlay) {
+    if (code) return "D";
+    return "Lambda overlay";
   } else if (solution_source == kSolutionSourceHighsSolution) {
     if (code) return "Y";
     return "HiGHS solution";
@@ -4911,9 +4914,15 @@ void HighsMipSolverData::printSolutionSourceKey() const {
   const int last_enum = kSolutionSourceCount - 1;
   // Set the index of the last solution source to be printed in each
   // line of the key. Four or five can be printed, depending on the
-  // lengths of the solution source strings in that line
-  std::vector<int> limits = {4, 9, 14, last_enum};
-  assert(last_enum > limits[limits.size() - 2]);
+  // lengths of the solution source strings in that line.
+  //
+  // GENERATED, not written out: upstream's {4, 9, 14, last_enum} put every
+  // source past the 14th on one line, so each letter the fork adds made that
+  // line longer -- with G/O/A/D it ran to four times the width of the others.
+  std::vector<int> limits;
+  for (int k = 4; k < last_enum; k += 5) limits.push_back(k);
+  if (limits.empty() || limits.back() != last_enum) limits.push_back(last_enum);
+  assert(limits.size() >= 2 && last_enum > limits[limits.size() - 2]);
 
   ss.str(std::string());
   for (int k = 0; k < limits[0]; k++) {
