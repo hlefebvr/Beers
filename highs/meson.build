@@ -272,6 +272,7 @@ _srcs = [
     'mip/HighsMipSolver.cpp',
     'mip/HighsMipSolverData.cpp',
     'mip/HighsMipWorker.cpp',
+    'mip/HighsTreeSearchDriver.cpp',
     'mip/HighsModkSeparator.cpp',
     'mip/HighsNodeQueue.cpp',
     'mip/HighsObjectiveFunction.cpp',

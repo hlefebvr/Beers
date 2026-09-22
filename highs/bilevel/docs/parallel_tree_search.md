@@ -7,8 +7,10 @@ source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 
 Engaged by `--parallel-tree -j N` on any model with complementarity pairs;
 plain MIPs keep upstream's barrier loop, and `HBS_TREE_ASYNC=0` forces it
-for pair models too.  Code: the block after the main loop in
-`HighsMipSolver::run`, plus `async_upper_limit_` / `publishAsyncLimits` in
+for pair models too.  Code: `HighsTreeSearchDriver::run` (`highs/mip/HighsTreeSearchDriver.cpp`;
+since 2026-09-22 the whole tree search -- workers, per-node steps, sync
+primitives, restart vote, barrier loop and async loop -- lives there and
+`HighsMipSolver::run` only constructs the driver), plus `async_upper_limit_` / `publishAsyncLimits` in
 `HighsMipSolverData`, the publish in `HighsMipWorker::addIncumbent`, and the
 `min` in `HighsSearch::getUpperLimit` / `getOptimalityLimit`.
 
