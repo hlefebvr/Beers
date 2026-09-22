@@ -2525,11 +2525,10 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
 // it, until cancelled or root closure is proved. Fully independent of the tree
 // (no plunge/barrier coupling); fixings go to bgprobe_queue_ for the main thread
 // to apply at the sync barrier.
-void HighsMipSolverData::backgroundProbeLoop(HighsDomain& dom,
-                                             HighsLpRelaxation& lp,
-                                             const std::vector<size_t>& order,
-                                             size_t stall_limit,
-                                             const HighsDomain* proof_baseline) {
+void HighsMipSolverData::backgroundProbeLoop(
+    std::shared_ptr<HighsDomain> dom_sp, std::shared_ptr<HighsLpRelaxation> lp_sp,
+    std::shared_ptr<HighsProfiling> prof_sp, const std::vector<size_t>& order,
+    size_t stall_limit, const HighsDomain* proof_baseline) {
   // resolveLp needs a worker deque; a raw std::thread has none until it gets its
   // own thread-local executor. One private worker is enough (the LP solve itself
   // is serial and produces identical results to the main scheduler).
@@ -2559,6 +2558,25 @@ void HighsMipSolverData::backgroundProbeLoop(HighsDomain& dom,
     // out. The side thread is otherwise asleep, so iterating to the fixpoint is
     // free wall-clock. Accumulated `dom` tightenings from a looser cutoff stay
     // valid, so a later tighter-cutoff sweep just finds still more.
+    // Take a pending refresh (fresh LP copy with the global pool's cuts and
+    // a fresh master-domain copy) before deciding on a sweep; see
+    // backgroundProbeRefresh.  Swapped only here, between sweeps.
+    {
+      std::lock_guard<std::mutex> lk(bgprobe_mutex_);
+      if (bgprobe_refresh_lp_) {
+        lp_sp = std::move(bgprobe_refresh_lp_);
+        dom_sp = std::move(bgprobe_refresh_dom_);
+        prof_sp = std::move(bgprobe_refresh_prof_);
+        bgprobe_refresh_lp_.reset();
+        bgprobe_refresh_dom_.reset();
+        bgprobe_refresh_prof_.reset();
+        // The refreshed domain is at least as tight as anything a sweep at
+        // the current cutoff has seen, so treat it as fresh work.
+        sweep_again = true;
+      }
+    }
+    HighsDomain& dom = *dom_sp;
+    HighsLpRelaxation& lp = *lp_sp;
     if (cutoff < last_cutoff || sweep_again) {
       last_cutoff = cutoff;
       std::vector<HighsDomainChange> found;
@@ -2758,9 +2776,17 @@ void HighsMipSolverData::startBackgroundProbe(HighsLpRelaxation& rootlp) {
   bgprobe_cutoff_.store(upper_limit, std::memory_order_relaxed);
   bgprobe_improving_lb_.store(-kHighsInf, std::memory_order_relaxed);
   bgprobe_active_ = true;
+  bgprobe_refresh_cutoff_ = upper_limit;
+  bgprobe_refresh_ncuts_ = getCutPool().getNumCuts();
+  {
+    std::lock_guard<std::mutex> lk(bgprobe_mutex_);
+    bgprobe_refresh_lp_.reset();
+    bgprobe_refresh_dom_.reset();
+    bgprobe_refresh_prof_.reset();
+  }
   bgprobe_thread_ = std::thread(
       [this, dom, lp, prof, order, stall_limit, proof_baseline]() {
-        backgroundProbeLoop(*dom, *lp, *order, stall_limit,
+        backgroundProbeLoop(dom, lp, prof, *order, stall_limit,
                             proof_baseline.get());
       });
   if (probeEnv().trace)
@@ -2797,6 +2823,46 @@ void HighsMipSolverData::stopBackgroundProbe() {
 
 // Re-arm the side probe with a tightened cutoff (called on incumbent
 // improvement). Monotone: only ever lowers the stored cutoff.
+// Hand the side probe a fresh LP (the caller's relaxation, minus its
+// worker-private cut rows -- the same construction that seeds a new worker
+// -- so model rows plus every cut of the GLOBAL pool) and a fresh detached
+// copy of the master domain.  Called at a sync point with the parallel lock
+// off; only when the incumbent improved or the global pool grew since the
+// last refresh, because the copy is an LP-sized allocation plus one
+// re-solve.  HBS_PROBE_BG_REFRESH=0 disables (A/B).
+void HighsMipSolverData::backgroundProbeRefresh(
+    const HighsLpRelaxation& lp_template) {
+  if (!bgprobe_active_) return;
+  static const bool enabled =
+      highs::bilevel::util::hbs_env_on("HBS_PROBE_BG_REFRESH", true);
+  if (!enabled) return;
+  const HighsInt ncuts = getCutPool().getNumCuts();
+  if (!(upper_limit < bgprobe_refresh_cutoff_) && ncuts == bgprobe_refresh_ncuts_)
+    return;
+  if (getDomain().infeasible()) return;
+  auto lp = std::make_shared<HighsLpRelaxation>(lp_template);
+  // Private profiling FIRST: the copy carries the template's (main-thread)
+  // profiling pointer in its inner Highs, which must not be mutated from the
+  // side thread, and initializeProfiling asserts on an already-set one.
+  // removeWorkerSpecificRows re-solves, so it runs after the swap too.
+  auto prof = std::make_shared<HighsProfiling>();
+  lp->getLpSolver().clearProfiling();
+  lp->getLpSolver().initializeSingleThreadedProfiling(prof.get());
+  lp->setProfiling(prof.get());
+  lp->removeWorkerSpecificRows();
+  lp->setSideThreadMode();
+  lp->setNoRecoveryResolve();
+  lp->setIterationLimit(probeEnv().iter_limit);
+  auto dom = std::make_shared<HighsDomain>(getDomain());
+  dom->detachFromPools();
+  bgprobe_refresh_cutoff_ = upper_limit;
+  bgprobe_refresh_ncuts_ = ncuts;
+  std::lock_guard<std::mutex> lk(bgprobe_mutex_);
+  bgprobe_refresh_lp_ = std::move(lp);
+  bgprobe_refresh_dom_ = std::move(dom);
+  bgprobe_refresh_prof_ = std::move(prof);
+}
+
 void HighsMipSolverData::backgroundProbeSetCutoff(double cutoff) {
   if (!bgprobe_active_) return;
   double cur = bgprobe_cutoff_.load(std::memory_order_relaxed);

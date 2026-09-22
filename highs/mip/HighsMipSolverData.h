@@ -357,6 +357,21 @@ struct HighsMipSolverData {
   // set, so k threads stay busy instead of k+1 on k cores.
   std::atomic<bool> bgprobe_busy_{false};
   bool bgprobe_active_ = false;
+  // Refresh slot (under bgprobe_mutex_): the tree side hands the probe a
+  // fresh LP copy (model rows + every cut of the GLOBAL pool, all globally
+  // valid) and a fresh detached copy of the master domain; the probe thread
+  // swaps them in between sweeps, never mid-sweep.  A tighter relaxation and
+  // a tighter domain can only refute more, and every refutation stays
+  // cutoff-valid, so this is done at every sync point where the incumbent
+  // improved or the global pool grew (backgroundProbeRefresh).  Without it
+  // a re-armed sweep refuted from the root-time snapshot, i.e. without the
+  // capacity-bound cuts the new incumbent itself tightened.
+  std::shared_ptr<HighsLpRelaxation> bgprobe_refresh_lp_;
+  std::shared_ptr<HighsDomain> bgprobe_refresh_dom_;
+  std::shared_ptr<HighsProfiling> bgprobe_refresh_prof_;
+  double bgprobe_refresh_cutoff_ = kHighsInf;   // upper_limit at last refresh
+  HighsInt bgprobe_refresh_ncuts_ = -1;         // global pool size at last refresh
+  void backgroundProbeRefresh(const HighsLpRelaxation& lp_template);
   bool backgroundProbeRampReady() const {
     return !bgprobe_active_ ||
            bgprobe_first_sweep_done_.load(std::memory_order_acquire);
@@ -723,7 +738,9 @@ struct HighsMipSolverData {
   // .cpp for why the limit needs an upper bound as well as a floor.
   static size_t complProbeStallLimit(size_t total_pairs);
   // Background side-probe lifecycle (see the members above and the .cpp).
-  void backgroundProbeLoop(HighsDomain& dom, HighsLpRelaxation& lp,
+  void backgroundProbeLoop(std::shared_ptr<HighsDomain> dom,
+                           std::shared_ptr<HighsLpRelaxation> lp,
+                           std::shared_ptr<HighsProfiling> prof,
                            const std::vector<size_t>& order, size_t stall_limit,
                            const HighsDomain* proof_baseline = nullptr);
   void startBackgroundProbe(HighsLpRelaxation& rootlp);

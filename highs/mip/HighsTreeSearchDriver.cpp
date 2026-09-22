@@ -1091,6 +1091,7 @@ bool HighsTreeSearchDriver::run() {
                               mipdata_->nodequeue.numNodes() > num_workers;
     resetGlobalDomain(spawn_more_workers,
                       mipdata_->hasMultipleWorkers());
+    if (!submip) mipdata_->backgroundProbeRefresh(mipdata_->getLp());
 
     if (nodeLim == kHighsIInf && checkWorkerRestartVotes(workerRestartVotes)) {
       // Side-probe's root snapshot is stale after a restart; stop+join it here,
@@ -1424,6 +1425,10 @@ bool HighsTreeSearchDriver::run() {
         // Every worker copy of the global domain back to the master's
         // (serial; workers hold no node here).
         resetGlobalDomain(/*force=*/true, /*resetWorkers=*/true);
+        // The probe's next sweep should refute from the current relaxation
+        // (global-pool cuts) and the current master domain, not the root
+        // snapshot.  Worker 0's LP has just been reset to the master domain.
+        if (!submip) mipdata_->backgroundProbeRefresh(mipdata_->getLp());
         // The bilevel node-heuristic hook (node PADM & co.) runs on the main
         // thread with the lock off, so only here.
         if (!submip)
