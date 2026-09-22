@@ -4775,6 +4775,7 @@ bool HighsMipSolverData::addIncumbent(const std::vector<double>& sol,
 
     // Assigning new incumbent
     incumbent = sol;
+    incumbent_source_ = solution_source;
     double new_upper_limit = computeNewUpperLimit(solobj, 0.0, 0.0);
 
     if (!is_user_solution && !mipsolver.submip)
@@ -4828,9 +4829,11 @@ bool HighsMipSolverData::addIncumbent(const std::vector<double>& sol,
       pruned_treeweight += nodequeue.performBounding(upper_limit);
       printDisplayLine(solution_source);
     }
-  } else if (incumbent.empty())
+  } else if (incumbent.empty()) {
     // Assigning new incumbent
     incumbent = sol;
+    incumbent_source_ = solution_source;
+  }
 
   return true;
 }
