@@ -29,6 +29,20 @@ differs by such facts it decodes to a subproblem that is larger or smaller
 by a region containing no improving solution -- wasted work at worst, never
 a lost optimum.  Pauses re-equalise the copies.
 
+**Frontier gate.** The workers spawn only once the serial search has
+opened `HBS_TREE_ASYNC_MIN_OPEN` nodes (default 8 per thread); until then the
+run IS the `-j 1` run.  Without it, trees the serial search closes in
+100-400 nodes by finding one incumbent early grew 1.6-2.7x under four
+workers diving elsewhere (xuLarge1000-1: 4.6 s -> 6.1 s).  With it xu1000
+stays serial (100 nodes, 1.05x) and the wide trees arm within their first
+plunges (kp500 at node 223 of 9800, enigma at 307 of 35k).  Gated sweep,
+same binary and identical root as `-j 1`, B&B seconds, medians over 4
+seeds (2 at `-j 2`): kp500 7.15 / 3.85 / 2.42 (2.96x), assig 1.85 / 0.94 /
+0.59 (3.14x), enigma 4.18 / 2.81 / 1.43 (2.94x), or10x250 32.9 / 16.9 /
+9.93 (3.31x), air04 5.74 / 5.38 / 4.22 (1.36x, erratic across seeds),
+xu1000 4.62 / 4.32 / 4.41 (1.05x); or30x250 at 120 s 3.2x the nodes, dual
+61747 -> 64202.
+
 **Termination** is exact: a worker that finds nothing to pop or steal marks
 itself idle under the same mutex; when all `k` are idle and every public
 queue is empty the tree is exhausted (nothing can be pushed by an idle

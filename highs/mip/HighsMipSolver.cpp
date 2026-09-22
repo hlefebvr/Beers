@@ -1373,9 +1373,35 @@ restart:
                               (!model_->bilevel_.pairs.empty() ||
                                !model_->bilevel_.row_pairs.empty());
   bool parallel_armed = false;
+  // Frontier gate for the asynchronous loop: ramp only once the serial
+  // search has opened at least async_min_open nodes (default 8 per thread,
+  // HBS_TREE_ASYNC_MIN_OPEN).  Until then the loop below IS the -j 1 search
+  // (one worker, full plunges).  Measured 2026-09-22 without the gate: trees
+  // the serial search closes in 100-400 nodes by finding one incumbent early
+  // (xuLarge1000-1, air04-0.1) grew 1.6-2.7x under four workers diving in
+  // four subtrees before that incumbent appeared -- xu1000 4.6 s -> 6.1 s.
+  // Threshold sweep at -j 4: 16 still armed xu1000 (node 61, tree 136-154
+  // instead of 100); 32 keeps it serial and leaves air04 neutral-to-better;
+  // 64 arms air04 later and cost it on one seed (1233 nodes, 17.9 s).  Wide
+  // trees are untouched by any of these: kp500 (peak 81 open) arms at node
+  // 223 of 9800 and enigma at node 307 of 35k at either 16 or 64.
+  const HighsInt async_min_open = std::max(
+      HighsInt{2},
+      (HighsInt)highs::bilevel::util::hbs_env_int(
+          "HBS_TREE_ASYNC_MIN_OPEN",
+          8 * (int)std::min(max_num_workers,
+                            (HighsInt)highs::parallel::num_threads())));
+  int64_t async_armed_at_node = -1;
   auto parallelArmed = [&]() -> bool {
     if (parallel_armed) return true;
     if (max_num_workers <= 1 || submip) return false;
+    if (async_tree) {
+      if (mipdata_->nodequeue.numActiveNodes() >= async_min_open) {
+        parallel_armed = true;
+        async_armed_at_node = mipdata_->num_nodes;
+      }
+      return parallel_armed;
+    }
     if (!defer_parallel) {
       parallel_armed = true;
       return true;
@@ -1978,7 +2004,9 @@ restart:
     mipdata_->printDisplayLine();
     if (!submip && highs::bilevel::util::hbs_env_on("HBS_VERBOSE", false))
       std::cout << "[async-tree] workers=" << k << " steals=" << st.steals.load()
-                << " pauses=" << st.pauses.load() << "\n";
+                << " pauses=" << st.pauses.load()
+                << " armed-at-node=" << async_armed_at_node
+                << " (min-open " << async_min_open << ")\n";
   }
 
   syncSolutions();
