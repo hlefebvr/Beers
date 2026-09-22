@@ -108,8 +108,23 @@ bool HighsTreeSearchDriver::diveWorker(HighsInt i, HighsInt nodeLim) {
 // Kept out of run() because none of it is vanilla-path code: it is inert
 // unless the model carries complementarity pairs and the side probe is armed
 // (j >= 2), so on a plain MIP it is 60 lines run() has to be read past.
+//
+// `queue_is_complete`: whether mipdata.nodequeue holds EVERY open node of the
+// search.  HighsNodeQueue::pruneInfeasibleNodes does two things: it prunes
+// queued nodes that contradict the tightened global domain, and it LIFTS a
+// column bound into the global domain when every queued node shares it.
+// The lift is valid only over the complete frontier.  The barrier loop calls
+// this at a barrier, where every worker has spilled into the global queue;
+// the asynchronous loop keeps the frontier in per-worker public queues and
+// the global queue holds at most a few leftover nodes, so the lift there
+// tightened the GLOBAL domain from a handful of nodes and cut off the
+// optimum (OR10x250-0.50_1.dat-50 with background-only probing: col 261
+// ub := 0.044 against an optimal value of 1; caught by HighsDebugSol).  With
+// `queue_is_complete == false` the queue is left alone; nodes that
+// contradict the new fixings are pruned when they are installed.
 static void applyBackgroundProbeResults(HighsMipSolverData& mipdata,
-                                        const HighsOptions& options) {
+                                        const HighsOptions& options,
+                                        const bool queue_is_complete) {
   std::vector<HighsDomainChange> bgfix;
   const bool bgproved = mipdata.backgroundProbeDrain(bgfix);
   if (bgproved) {
@@ -124,8 +139,9 @@ static void applyBackgroundProbeResults(HighsMipSolverData& mipdata,
       mipdata.getDomain().changeBound(d, HighsDomain::Reason::unspecified());
     }
     if (!mipdata.getDomain().infeasible()) mipdata.getDomain().propagate();
-    mipdata.pruned_treeweight += mipdata.nodequeue.pruneInfeasibleNodes(
-        mipdata.getDomain(), mipdata.feastol);
+    if (queue_is_complete)
+      mipdata.pruned_treeweight += mipdata.nodequeue.pruneInfeasibleNodes(
+          mipdata.getDomain(), mipdata.feastol);
     const int64_t killed = nodes_before - mipdata.nodequeue.numActiveNodes();
     mipdata.bgprobe_fixings_total += (int64_t)bgfix.size();
     mipdata.bgprobe_nodes_killed += killed;
@@ -156,8 +172,9 @@ static void applyBackgroundProbeResults(HighsMipSolverData& mipdata,
     }
     if (proof_changes) {
       if (!mipdata.getDomain().infeasible()) mipdata.getDomain().propagate();
-      mipdata.pruned_treeweight += mipdata.nodequeue.pruneInfeasibleNodes(
-          mipdata.getDomain(), mipdata.feastol);
+      if (queue_is_complete)
+        mipdata.pruned_treeweight += mipdata.nodequeue.pruneInfeasibleNodes(
+            mipdata.getDomain(), mipdata.feastol);
       highsLogUser(options.log_options, HighsLogType::kInfo,
                    "[probe-bg] %d dual proofs tightened %d global "
                    "bounds\n",
@@ -1040,7 +1057,7 @@ bool HighsTreeSearchDriver::run() {
 
     // Side-probe fixings and by-products land here, at the barrier (see
     // applyBackgroundProbeResults above the definition of run()).
-    if (!submip) applyBackgroundProbeResults(*mipdata_, *options_mip_);
+    if (!submip) applyBackgroundProbeResults(*mipdata_, *options_mip_, /*queue_is_complete=*/true);
 
     if (mipdata_->getDomain().infeasible()) {
       mipdata_->nodequeue.clear();
@@ -1369,7 +1386,7 @@ bool HighsTreeSearchDriver::run() {
       // runs the root reduced-cost tightenings into the master domain and
       // re-arms the side probe's cutoff.
       syncSolutions();
-      if (!submip) applyBackgroundProbeResults(*mipdata_, *options_mip_);
+      if (!submip) applyBackgroundProbeResults(*mipdata_, *options_mip_, /*queue_is_complete=*/false);
       if (!submip) mipdata_->backgroundProbeSetCutoff(mipdata_->upper_limit);
       std::vector<HighsInt> all(k);
       std::iota(all.begin(), all.end(), 0);
@@ -1486,7 +1503,7 @@ bool HighsTreeSearchDriver::run() {
     // Final bookkeeping: buffered solutions, leftover nodes back into the
     // global queue (a time limit leaves some), bound and display.
     syncSolutions();
-    if (!submip) applyBackgroundProbeResults(*mipdata_, *options_mip_);
+    if (!submip) applyBackgroundProbeResults(*mipdata_, *options_mip_, /*queue_is_complete=*/false);
     // Active nodes only: the suboptimal ones (inside the gap tolerance) are
     // unlinked from both pop trees -- popping them would spin on node -1 --
     // and nothing would process them anyway.
