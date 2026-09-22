@@ -131,9 +131,6 @@ void HighsMipSolver::reportRunBanner() {
             << "  probing=" << (probe_par ? "on" : "off")
             << "  padm-portfolio=" << (padm_portfolio ? "on" : "off")
             << "  tree-search=" << (tree_on ? "on" : "off");
-  if (tree_on)
-    std::cout << " (" << (mipdata_->subtree_mode_ ? "subtree" : "plunge")
-              << ")";
   std::cout << '\n';
 
   // Full effective configuration (env value with trailing '*' if overridden,
@@ -144,11 +141,11 @@ void HighsMipSolver::reportRunBanner() {
   };
   std::cout << "[config] max-workers=" << getMaxNumWorkers()
             << " (HBS_TREE_WORKERS=" << ev("HBS_TREE_WORKERS", "j+1")
-            << ")  subtree=" << ev("HBS_TREE_SUBTREE", "0") << "\n";
+            << ")\n";
   std::cout << "[config] defer-secs=" << ev("HBS_PARALLEL_START_SECS", "2.0")
             << " defer-nodes=" << ev("HBS_PARALLEL_START_NODES", "5000")
             << "  plunge=" << ev("HBS_PLUNGE", "adaptive")
-            << " subtree-plunge=" << ev("HBS_TREE_PLUNGE", "100") << "\n";
+            << "\n";
   std::cout << "[config] cut-detector window=" << ev("HBS_CUTUSE_WINDOW", "50")
             << " minfrac=" << ev("HBS_CUTUSE_MINFRAC", "0.15") << "\n";
   std::cout << "[config] cuts compl=" << options_mip_->mip_complementarity_cuts
@@ -611,14 +608,6 @@ void HighsMipSolver::run() {
 
   HighsMipWorker& master_worker = mipdata_->workers[0];
 
-  // Sticky per-worker subtree mode (EXPERIMENTAL, opt-in via
-  // HBS_TREE_SUBTREE=1); off by default -- faster nodes/s but no wall-clock
-  // win yet. (rationale + measurements: docs/parallel_tree_search.md)
-  {
-    const char* ts = std::getenv("HBS_TREE_SUBTREE");
-    mipdata_->subtree_mode_ = (getMaxNumWorkers() > 1) && (ts && std::atoi(ts) != 0);
-  }
-
   // One-time summary of the parallel configuration (before the restart
   // loop); -V only (see reportRunBanner).
   reportRunBanner();
@@ -660,29 +649,6 @@ restart:
   // Per-worker busy-time accounting (idleness diagnostic). resize preserves any
   // accumulation across restarts (max_num_workers is stable).
   mipdata_->worker_busy_time_.resize(std::max(max_num_workers, HighsInt{1}), 0.0);
-
-  // Per-worker plunge length between global barriers in subtree mode. Small =
-  // closer to global best-first (less speculative over-diving below the bound
-  // frontier); large = fewer barriers / LP rebuilds. Tunable via HBS_TREE_PLUNGE.
-  HighsInt subtree_plunge_limit = 100;
-  if (mipdata_->subtree_mode_) {
-    const char* penv = std::getenv("HBS_TREE_PLUNGE");
-    if (penv) subtree_plunge_limit = std::max(1, std::atoi(penv));
-  }
-  // Per-worker "leaves since last best-bound leaf" counter for the subtree-mode
-  // refill cadence (each worker drives its own subtree lower bound).
-  std::vector<int64_t> subtreeLastLbLeave(std::max(max_num_workers, HighsInt{1}),
-                                          0);
-
-  // Sticky per-worker subtree tree search is active once we are fully ramped up
-  // to max_num_workers: before that, work must flow through the global queue so
-  // spawn_more_workers can distribute it. Once active, worker open nodes stay in
-  // the worker's own queue (sticky), the global queue is used only as a
-  // steal/spill pool, and the global lower bound is aggregated across all queues.
-  auto subtreeActive = [&]() -> bool {
-    return mipdata_->subtree_mode_ && max_num_workers > 1 &&
-           num_workers == max_num_workers;
-  };
 
   auto destroyOldWorkers = [&]() {
     if (mipdata_->workers.size() <= 1) return;
@@ -1054,31 +1020,6 @@ restart:
     indices.clear();
     std::fill(restarts.begin(), restarts.end(), RestartVote::kNoCheck);
 
-    if (subtreeActive()) {
-      // A worker is eligible if it already owns a subtree (local nodes) or can
-      // steal one from the global pool. Workers keep their own subtree; only
-      // idle ones consume the (bounded) global pool.
-      int64_t steal_budget = mipdata_->nodequeue.numActiveNodes();
-      for (HighsInt i = 0; i < num_workers; ++i) {
-        assert(!mipdata_->workers[i].search_ptr_->hasNode());
-        if (mipdata_->workers[i].nodequeue.numActiveNodes() > 0) {
-          indices.emplace_back(i);
-        } else if (steal_budget > 0) {
-          indices.emplace_back(i);
-          --steal_budget;
-        }
-      }
-      const HighsInt num_selected = static_cast<HighsInt>(indices.size());
-      const HighsInt num_heuristic_workers =
-          mipdata_->upper_bound < kHighsInf
-              ? std::max(HighsInt{1}, (num_selected + 3) / 4)
-              : std::max(HighsInt{1}, (num_selected + 1) / 2);
-      for (HighsInt k = 0; k < num_selected; ++k)
-        mipdata_->workers[indices[k]].setAllowHeuristics(k <
-                                                         num_heuristic_workers);
-      return;
-    }
-
     const HighsInt num_search_workers =
         std::min(num_workers,
                  static_cast<HighsInt>(mipdata_->nodequeue.numActiveNodes()));
@@ -1115,40 +1056,6 @@ restart:
         options_mip_->mip_best_bound_node_interval > 0
             ? options_mip_->mip_best_bound_node_interval
             : 10;
-
-    if (subtreeActive()) {
-      // Sticky refill: a worker resumes its OWN subtree; an idle worker steals
-      // the global pool's best-bound node. Each worker keeps a PER-WORKER
-      // best-bound cadence, else the aggregate bound freezes.
-      // (rationale: docs/parallel_tree_search.md)
-      for (const HighsInt i : indices) {
-        HighsMipWorker& w = mipdata_->workers[i];
-        if (w.nodequeue.numActiveNodes() > 0) {
-          int64_t& sinceLb = subtreeLastLbLeave[i];
-          if (++sinceLb >= bb_interval) {
-            w.search_ptr_->installNode(w.nodequeue.popBestBoundNode());
-            sinceLb = 0;
-          } else {
-            w.search_ptr_->installNode(w.nodequeue.popBestNode());
-          }
-        } else {
-          w.search_ptr_->installNode(mipdata_->nodequeue.popBestBoundNode());
-        }
-        ++numQueueLeaves;
-
-        if (w.search_ptr_->getCurrentEstimate() >= mipdata_->upper_limit) {
-          ++numStallNodes;
-          if (options_mip_->mip_max_stall_nodes != kHighsIInf &&
-              numStallNodes >= options_mip_->mip_max_stall_nodes) {
-            limit_reached = true;
-            modelstatus_ = HighsModelStatus::kSolutionLimit;
-            break;
-          }
-        } else
-          numStallNodes = 0;
-      }
-      return;
-    }
 
     for (const HighsInt i : indices) {
       if ((indices.size() == 1 && numQueueLeaves - lastLbLeave >= bb_interval) ||
@@ -1422,48 +1329,6 @@ restart:
     worker.resetSepaStats();
   };
 
-  // Best lower bound over every place work can live: the global queue plus each
-  // worker's local queue and its currently-installed node. In subtree mode the
-  // global queue alone is not representative (it may be empty while workers still
-  // hold whole subtrees), so relying on mipdata_->nodequeue.getBestLowerBound()
-  // would spuriously jump the bound to the incumbent and declare optimality.
-  auto aggregateLowerBound = [&]() -> double {
-    double lb = mipdata_->nodequeue.getBestLowerBound();
-    for (HighsInt i = 0; i < num_workers; ++i) {
-      const HighsMipWorker& w = mipdata_->workers[i];
-      lb = std::min(lb, w.nodequeue.getBestLowerBound());
-      if (w.search_ptr_->hasNode())
-        lb = std::min(lb, w.search_ptr_->getCurrentLowerBound());
-    }
-    return lb;
-  };
-
-  // Is there any open work anywhere (global queue or a worker's local queue /
-  // installed node)? Replaces the plain mipdata_->nodequeue.empty() loop test in
-  // subtree mode, where the global queue can drain while workers stay busy.
-  //
-  // This is the loop condition for EVERY model, not just subtree mode, so its
-  // relationship to the upstream test matters.  It is the safe direction of
-  // the two: it returns true whenever `!nodequeue.empty()` would, plus
-  // possibly more, so at worst it costs an extra iteration -- whereas
-  // reverting to the upstream expression could exit while a worker still
-  // holds a node.  What it must never do outside subtree mode is keep the
-  // loop alive on worker-held work that nothing will drain, which would be a
-  // hang rather than a fix.  Outside subtree mode the test is only reached at
-  // a barrier, where workers have spilled back to the global queue, so the
-  // two agree; assert that rather than assume it.
-  auto anyWorkRemaining = [&]() -> bool {
-    if (!mipdata_->nodequeue.empty()) return true;
-    for (HighsInt i = 0; i < num_workers; ++i) {
-      const HighsMipWorker& w = mipdata_->workers[i];
-      if (w.nodequeue.numActiveNodes() > 0 || w.search_ptr_->hasNode()) {
-        assert(subtreeActive());
-        return true;
-      }
-    }
-    return false;
-  };
-
   // Main solve loop
   std::vector<HighsInt> search_indices(1, 0);
   search_indices.reserve(max_num_workers);
@@ -1509,7 +1374,7 @@ restart:
   // Serial until armed (nodeLim = inf); the parallel ramp (nodeLim 1->inf) begins
   // the first time we arm.
   HighsInt nodeLim = kHighsIInf;
-  while (anyWorkRemaining()) {
+  while (!mipdata_->nodequeue.empty()) {
     // Possibly query existence of an external solution
     if (!submip)
       mipdata_->queryExternalSolution(
@@ -1538,9 +1403,9 @@ restart:
     updateWorkerRampUp(nodeLim, num_workers, max_num_workers, parallelArmed);
 
     // Process nodes (separation / heuristics / dives). Plunge length = barrier
-    // interval: subtree mode uses long plunges; otherwise short plunges (15)
-    // only when the cut-usefulness detector confirms cuts help
-    // (cutuse_phase_ == 1) and we are in parallel; serial keeps 100.
+    // interval: short plunges (15) only when the cut-usefulness detector
+    // confirms cuts help (cutuse_phase_ == 1) and we are in parallel; serial
+    // keeps 100.
     // HBS_PLUNGE forces a value; 0/off means "no override" (adaptive), the
     // same as unset -- it used to mean a forced plunge length of 1, i.e. an
     // aggressive best-first search, exactly what "off" does not say
@@ -1550,9 +1415,7 @@ restart:
     static const bool env_plunge_set = env_plunge_val > 0;
     static const HighsInt env_plunge = env_plunge_val;
     HighsInt plunge_limit;
-    if (subtreeActive())
-      plunge_limit = subtree_plunge_limit;
-    else if (env_plunge_set)
+    if (env_plunge_set)
       plunge_limit = env_plunge;
     else if (max_num_workers > 1 &&
              mipdata_->cutuse_phase_.load(std::memory_order_relaxed) == 1)
@@ -1565,10 +1428,6 @@ restart:
     root_node = false;
 
     // Sync statistics, check infeasibility, and flush nodes from worker queues.
-    // In subtree mode the open nodes stay in the worker's OWN queue (sticky):
-    // they are not drained to the global pool, so the subtree -- and its warm
-    // basis -- stays with the worker that built it.
-    const bool sticky = subtreeActive();
     bool infeasible = false;
     for (HighsInt i : search_indices) {
       HighsMipWorker& worker = mipdata_->workers[i];
@@ -1576,34 +1435,19 @@ restart:
         infeasible = true;
       }
       profiling_->start(kMipClockOpenNodesToQueue0);
-      if (sticky) {
-        // Flush the current plunge's leftover open nodes back into the worker's
-        // own queue; do not touch the global pool. (Nodes above the incumbent are
-        // pruned when re-installed and evaluated -- do NOT performBounding() the
-        // local queue here: without a per-queue optimality_limit it demotes valid
-        // nodes onto the suboptimal list, where numActiveNodes() can't see them,
-        // and the search terminates early declaring a wrong "optimal".)
-        worker.search_ptr_->openNodesToQueue(worker.nodequeue);
-      } else {
-        worker.search_ptr_->openNodesToQueue(mipdata_->nodequeue);
-        while (worker.nodequeue.numNodes() > 0) {
-          HighsNodeQueue::OpenNode node =
-              std::move(worker.nodequeue.popBestNode());
-          mipdata_->nodequeue.emplaceNode(
-              std::move(node.domchgstack), std::move(node.branchings),
-              node.lower_bound, node.estimate, node.depth);
-        }
+      worker.search_ptr_->openNodesToQueue(mipdata_->nodequeue);
+      while (worker.nodequeue.numNodes() > 0) {
+        HighsNodeQueue::OpenNode node =
+            std::move(worker.nodequeue.popBestNode());
+        mipdata_->nodequeue.emplaceNode(
+            std::move(node.domchgstack), std::move(node.branchings),
+            node.lower_bound, node.estimate, node.depth);
       }
       profiling_->stop(kMipClockOpenNodesToQueue0);
       worker.search_ptr_->flushStatistics(*this);
       syncSepaStats(worker);
       mipdata_->heuristics.flushStatistics(*this, worker);
     }
-
-    // CONTRACT: cross-worker work-stealing (moving a busy worker's mid-search
-    // node to an idle one) is deliberately NOT done here -- it leaks the donor
-    // subtree's local dual/complementarity proofs into the global domain and
-    // produced wrong "optimal" results. (rationale: docs/parallel_tree_search.md)
 
     if (infeasible) {
       mipdata_->nodequeue.clear();
@@ -1614,8 +1458,7 @@ restart:
     }
 
     mipdata_->updateLowerBound(std::min(
-        mipdata_->upper_bound,
-        sticky ? aggregateLowerBound() : mipdata_->nodequeue.getBestLowerBound()));
+        mipdata_->upper_bound, mipdata_->nodequeue.getBestLowerBound()));
 
     syncSolutions();
 
@@ -1657,21 +1500,15 @@ restart:
     }
 
     mipdata_->updateLowerBound(std::min(
-        mipdata_->upper_bound,
-        sticky ? aggregateLowerBound() : mipdata_->nodequeue.getBestLowerBound()));
+        mipdata_->upper_bound, mipdata_->nodequeue.getBestLowerBound()));
     mipdata_->printDisplayLine();
 
-    if (!anyWorkRemaining()) break;
+    if (mipdata_->nodequeue.empty()) break;
 
-    // Reset global domain and sync worker's global domains. In subtree mode we
-    // force this every barrier: workers keep and exchange nodes across barriers
-    // (sticky queues + steal + spill), so every worker's global domain must stay
-    // identical, otherwise a node's reduced domain-change stack -- created
-    // relative to one worker's domain -- is replayed against another's and
-    // silently decodes to the wrong subproblem (lost complementarity fixings).
+    // Reset global domain and sync worker's global domains.
     bool spawn_more_workers = parallelArmed() && num_workers < max_num_workers &&
                               mipdata_->nodequeue.numNodes() > num_workers;
-    resetGlobalDomain(spawn_more_workers || sticky,
+    resetGlobalDomain(spawn_more_workers,
                       mipdata_->hasMultipleWorkers());
 
     if (nodeLim == kHighsIInf && checkWorkerRestartVotes(workerRestartVotes)) {

@@ -23,7 +23,7 @@ source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
   identical.  The real hazard of a mid-plunge move is that those copies
   DIVERGE between barriers while a queued node's reduced change stack is
   differential against the donor's copy (`HighsMipSolver.cpp`, the
-  `resetGlobalDomain(force = sticky)` comment).  That is a synchronisation
+  `resetGlobalDomain` comment, now removed with the mode).  That is a synchronisation
   gap -- publish the donor's global-domain delta with the node, or keep one
   shared monotone global domain -- not a property of node transfer.
 * **`-j >= 2` measurements before 2026-09-21 are confounded** by two
@@ -35,48 +35,43 @@ source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 
 # Parallel tree search — narratives moved from highs/mip (staging)
 
-## Sticky per-worker subtree mode: status (from HighsMipSolver.cpp, run)
+## Sticky per-worker subtree mode -- DELETED 2026-09-22
 
-HBS_TREE_SUBTREE=1 (EXPERIMENTAL, off by default). Its sticky warm-basis
-machinery has a measured throughput edge (+5-16% nodes/s, ~2x scaling on 2
-workers, better than the plunge model), but that does not yet convert to a
-wall-clock win on hard instances: the bottleneck is one hard subtree, and
-the extra throughput is spent on speculation that does not advance the
-global bound. The correct unlock -- directing idle workers INTO the
-bottleneck subtree without leaking its subtree-local proofs to the global
-domain -- is the open follow-up. See project_parallel_tree_search memory for
-the full analysis.
+`HBS_TREE_SUBTREE=1` / `HBS_TREE_PLUNGE` (sticky per-worker queues, steal
+from the global pool when idle, per-worker best-bound cadence,
+`aggregateLowerBound()`, `anyWorkRemaining()`) is gone.  Record:
 
-## What subtree mode costs the SHARED path (2026-09)
+* The mode was unreachable from `highs-bilevel` from 2026-09-11 until the
+  `--parallel-tree` flag (2026-09-21), so its "+5-16% nodes/s, ~2x scaling on
+  2 workers" claim was never reproduced through a live route.
+* Re-measured 2026-09-22 with the flag (`-j 4 --parallel-tree`, seeds 1-2):
+  on OR10x250-0.50_1.dat-50 it **livelocked** -- from 37 s on the node
+  counter climbed to 3.1M while LP iterations (174132), the open-node count
+  (522) and both bounds stayed frozen until the 400 s limit; the serial
+  solve takes 40k nodes / 32 s.  Combined with defer-off and 4 workers the
+  same run reached 2.1M nodes at the limit.  On OR30x250 (120 s limit) its
+  node rate was 1.33x serial against 1.42x for plain plunge mode with the
+  deferred start off.  On enigma-0.5 it matched plunge mode.
+* The `anyWorkRemaining()` loop test it put on the shared path is reverted
+  to upstream's `!nodequeue.empty()`.
 
-Kept, not deleted: the mode is off by default but carries a measured
-positive result (+5-16% nodes/s, ~2x scaling on 2 workers), so it stays
-available for the bottleneck-steering follow-up above.
+The idea it stood for -- keep a worker on its own subtree so the warm basis
+survives -- is not wrong (cold installs cost 1.3-2.6x the LP iterations per
+node, measured 2026-09-22 with `HBS_PLUNGE=1`), but it belongs in a design
+without the per-plunge global barrier, not bolted onto it.
 
-It puts exactly one thing on the path every model takes: `anyWorkRemaining()`
-replaces upstream's `while (!mipdata_->nodequeue.empty())` loop test, because
-in subtree mode the global queue can drain while workers are still busy.
-`aggregateLowerBound()` is NOT on the shared path -- both its call sites are
-already `sticky ? aggregateLowerBound() : nodequeue.getBestLowerBound()`.
+## Work stealing: the corrected account
 
-`anyWorkRemaining()` is the safe direction of the two possible tests: it
-returns true whenever the upstream expression would, plus possibly more, so
-at worst it costs one extra iteration -- whereas reverting to the upstream
-expression could exit while a worker still holds a node.  What it must never
-do outside subtree mode is keep the loop alive on worker-held work that
-nothing will drain (a hang, not a fix).  Outside subtree mode the test is
-only reached at a barrier, where workers have spilled back to the global
-queue, so the two agree.  That is now ASSERTED rather than assumed, and the
-assertion has been exercised on all 8 bilevel test instances at `-j 1` and
-`-j 4`, plus the 41-case Debug ctest run: it never fired.
-
-## Per-worker best-bound cadence (from HighsMipSolver.cpp, installNodes)
-
-Each worker keeps a PER-WORKER best-bound cadence (own leaf counter): to
-prove its subtree it must drive its own lower bound up, i.e. periodically
-process its worst-bound node. A single shared cadence lets every worker dive
-by estimate and nobody resolves the global min-bound node, so the aggregate
-bound freezes.
+The deleted contract said moving a mid-search node between workers "leaks the
+donor subtree's local dual/complementarity proofs into the global domain"
+and cited a wrong-optimal result.  The cited failure is `0ae763f49`, a
+SERIAL bug (dual proofs built under node-local row pins pooled globally),
+since guarded by `rowBoundsLocallyModified`.  Nodes already move between
+workers through the global queue at every barrier.  The real requirement for
+any transfer is that every fact in every worker's global-domain copy is
+globally cutoff-valid; then two copies that differ decode a moved node into
+a subproblem that is larger or smaller by a region containing no improving
+solution -- wasted work at worst, never a lost optimum.
 
 ## Deferred parallelization (from HighsMipSolver.cpp, run)
 
@@ -88,26 +83,37 @@ before workers spin up. Deferral is a PAIR-model tuning (short bilevel
 instances lose on worker setup); plain MIPs keep the upstream behaviour of
 ramping immediately.
 
+
 ## Plunge length / barrier interval adaptivity (from HighsMipSolver.cpp, run)
 
-In subtree mode a worker stays on its own subtree, so each plunge runs much
-longer between barriers -- fewer global syncs, and load imbalance is bounded
-by one plunge chunk (rebalanced via spill). The non-subtree barrier interval
-(= plunge length) governs how often worker cuts publish to the global pool.
-Short plunge = fresher shared cuts, a big win ONLY when the cuts help; on
-general* (cuts net-negative) it just adds search-order frontier churn. It is
-adapted to the cut-usefulness detector (cutuse_phase_ == 1 means cuts are
-confirmed helpful on this instance -- reliable, unlike globalize_phase_):
-short plunge (15) only then, and only in parallel (serial keeps 100 to avoid
-changing its search).
+The barrier interval (= plunge length) governs how often worker cuts publish
+to the global pool. Short plunge = fresher shared cuts, a big win ONLY when
+the cuts help; on general* (cuts net-negative) it just adds search-order
+frontier churn. It is adapted to the cut-usefulness detector (cutuse_phase_
+== 1 means cuts are confirmed helpful on this instance -- reliable, unlike
+globalize_phase_): short plunge (15) only then, and only in parallel (serial
+keeps 100 to avoid changing its search).
 
-## Why cross-worker work-stealing is not done (from HighsMipSolver.cpp, post-plunge sync)
+## Measured cost structure of the plunge/barrier design (2026-09-22)
 
-Cross-worker work-stealing (moving a busy worker's mid-search node to an
-idle one) is deliberately NOT done. It leaks the donor subtree's local
-dual/complementarity proofs into the global domain (the
-fix_bnb_completeness failure mode) and produced wrong "optimal" results.
-Sticky mode's throughput edge comes from the warm-basis stickiness itself,
-not from stealing; idle workers simply pull remaining nodes from the global
-pool in installNodes(). Directing idle workers INTO the bottleneck subtree
-correctly is the open follow-up (see project_parallel_tree_search memory).
+Sequential campaign, 4 seeds, 4 performance cores, `-j 4 --parallel-tree`
+(5 workers), against solo serial:
+
+| instance | tree growth (simulated concurrency / serial) | node-rate ratio | B&B speedup |
+|---|---|---|---|
+| kp500 | 1.00 | 1.51 | 1.51 |
+| enigma | 1.01 | 1.23 | 1.22 |
+| or10x250 | 1.04 | 1.44 | 1.38 |
+| or30x250 (TL) | 0.91 | 1.36 | -- |
+
+Hardware ceiling from four concurrent independent serial solves: 3.4x
+(enigma), 3.8x (or10x250), 4.0x (or30x250).  Tree growth is 1.0, so the
+whole loss is node rate.  Even with the deferred start off the busiest
+worker is inside node processing for only 40-46% of the B&B wall
+(or10x250: 8.8 s of 21 s; or30x250: 54 s of 118 s): the rest is the main
+thread's serial barrier -- spill, pool/domain sync, prune of the open
+frontier, per-worker domain reset, refill.  Cold re-installs add 1.0-1.6x
+LP iterations per node.  Seed racing is dead on the enumeration class
+(median/min wall over 4 seeds 1.00-1.24).  Per-seed node counts of the real
+parallel run and of `mip_search_simulate_concurrency=true` are identical, so
+the simulated mode is a valid deterministic tree-growth instrument.

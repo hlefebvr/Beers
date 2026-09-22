@@ -85,7 +85,11 @@ surface reduction:
   **All 157 recorded runs ran `-j 1`.**
 * **UNREACHABLE 2026-09-11 .. 2026-09-21** (5): `HBS_TREE_WORKERS`,
   `HBS_TREE_SUBTREE`, `HBS_TREE_PLUNGE`, `HBS_PARALLEL_START_SECS`,
-  `HBS_PARALLEL_START_NODES`.  These need the HiGHS `parallel` option on, and
+  `HBS_PARALLEL_START_NODES`.  **`HBS_TREE_SUBTREE` and `HBS_TREE_PLUNGE`
+  were DELETED 2026-09-22** together with the sticky subtree mode: once
+  reachable again it livelocked on OR10x250-0.50_1.dat-50 (3.1M "nodes" with
+  LP iterations, open-node count and both bounds frozen from 37 s to the
+  400 s limit) and gained nothing on OR30x250 (`parallel_tree_search.md`).  These need the HiGHS `parallel` option on, and
   the only route to it from this binary (`HBS_HIGHS_OPTS="parallel=on"`) was
   deleted on 2026-09-11.  **Reachable again since 2026-09-21 via
   `--parallel-tree`** (and `--highs-option parallel=on`); still OFF by
@@ -507,8 +511,6 @@ measurement.
 | Variable | Gate | Exercised? | Verdict | Values | Meaning |
 |---|---|---|---|---|---|
 | `HBS_TREE_WORKERS` | `parallel=on` + `-j >= 2` | **never** | tree search measured a net loss on ≤4 cores (node inflation ~6×), which is why it is not auto-enabled — see the `-j` CLI row | int, **default `j+1` for pair models** | Overrides `getMaxNumWorkers()` (`HighsMipSolver.h:192`) |
-| `HBS_TREE_SUBTREE` | `parallel=on` + `getMaxNumWorkers() > 1` | **never** | **MIXED, explicitly kept rather than deleted** (`parallel_tree_search.md:10`): "+5-16% nodes/s, ~2x scaling on 2 workers, better than the plunge model", but it does not convert to a wall-clock win — the bottleneck is one hard subtree and the extra throughput is spent on speculation that does not advance the global bound | `0`/`1`, **default 0**, labelled EXPERIMENTAL in the code | Sticky per-worker subtree search (`HighsMipSolver.cpp:528`; consumed `:579`, `:593`, `:1459`, `:1478`) |
-| `HBS_TREE_PLUNGE` | `parallel=on` + `HBS_TREE_SUBTREE=1` + full ramp-up | **never** — triple opt-in | no measurement recorded; `subtreeActive()` outranks `HBS_PLUNGE` anyway | int, **default 100** | `subtree_plunge_limit`, used only when `subtreeActive()` (`:579`, `:1462`) |
 | `HBS_PARALLEL_START_SECS` | `parallel=on` (`parallelArmed()` returns false at `max_num_workers <= 1`) | **never** | no measurement recorded | float, **default 2.0** | Ramp-up threshold (`:1388`, `:1408-1414`). **Name and `[config]` banner say seconds, but the threshold is denominated in simplex TICKS whenever `det_effort()` is on — which is the default** |
 | `HBS_PARALLEL_START_NODES` | `parallel=on` | **never** | no measurement recorded | int, **default 5000** | Same `parallelArmed()` node threshold (`:1392`, `:1415`) |
 | `HBS_PLUNGE` | **default path, plain serial** — the `env_plunge_set` branch precedes the `max_num_workers > 1` branch | never set in any of the 157 recorded runs | no measurement recorded | int; **unset = adaptive (100 serial, 15 parallel-with-cuts)** | Forces the `plunge_limit` passed to `processNodes` (`HighsMipSolver.cpp:1455-1473`). **`HBS_PLUNGE=0` does NOT mean off**: the site is a presence-test plus `max(1, atoi(...))`, so `=0` sets a plunge length of **1** — an aggressive best-first search, on the plain default path. The only behaviour-changing presence-test knob in the tree |

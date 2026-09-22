@@ -107,12 +107,6 @@ struct HighsMipSolverData {
   std::map<std::string, std::map<std::string, int64_t>> sepa_cut_breakdown;
   std::deque<HighsMipWorker> workers;
   bool parallel_lock;
-  // Sticky per-worker subtree tree-search mode (HBS_TREE_SUBTREE). When on, each
-  // worker refills from its OWN local node queue first and only pops from the
-  // global queue to steal when idle, so nodes stay in the worker that created
-  // them (warm basis, best-first LB progress per subtree). Off = upstream
-  // synchronized-plunge shared-queue model. Set in HighsMipSolver::run.
-  bool subtree_mode_ = false;
 
   // Shared complementarity node-cut globalization kill-switch state. The phase
   // decision (probing -> active/disabled once kGlobalizeMinAttempts shifted-apex

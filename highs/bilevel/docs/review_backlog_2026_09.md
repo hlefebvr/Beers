@@ -2184,7 +2184,7 @@ Four of the six original targets were done on branch `refactor`
   would grow `highs/mip/HighsMipSolver.h`, which is in `highs_headers` and so
   installed (finding 5.5). It needed nothing from `HighsMipSolver` but
   `mipdata_` and `options_mip_`, and `HighsMipSolverData` is a struct.
-  Still **OPEN**: the `TreeSearchDriver` for the subtree/sticky machinery.
+  The `TreeSearchDriver` item is MOOT: the subtree/sticky machinery was deleted 2026-09-22 (`parallel_tree_search.md`).
 - **DONE 2026-09-21 (both seams, scoped by measurement)** — branch
   `kkt-restructure`. `slater_dual_bounds.hpp` (743 lines): the whole
   HBS_SLATER pipeline as free functions over `slater::Inputs` — the caveat's
