@@ -7,10 +7,16 @@
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 #include "mip/HighsMipSolver.h"
 
+#include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <iomanip>
 #include <iostream>
+#include <memory>
+#include <mutex>
+#include <numeric>
 #include <sstream>
+#include <thread>
 
 #include "bilevel/core/det_effort.hpp"
 #include "bilevel/data/env_flag.hpp"
@@ -127,10 +133,14 @@ void HighsMipSolver::reportRunBanner() {
       has_pairs && nthreads > 1 &&
       highs::bilevel::util::hbs_env_on("HBS_PADM_PORTFOLIO", true);
   const bool tree_on = getMaxNumWorkers() > 1;
+  const bool tree_async =
+      tree_on && has_pairs &&
+      highs::bilevel::util::hbs_env_on("HBS_TREE_ASYNC", true);
   std::cout << "[parallel] threads=" << nthreads
             << "  probing=" << (probe_par ? "on" : "off")
             << "  padm-portfolio=" << (padm_portfolio ? "on" : "off")
             << "  tree-search=" << (tree_on ? "on" : "off");
+  if (tree_on) std::cout << (tree_async ? " (async)" : " (barrier)");
   std::cout << '\n';
 
   // Full effective configuration (env value with trailing '*' if overridden,
@@ -646,6 +656,13 @@ restart:
   const HighsInt max_num_workers = getMaxNumWorkers();
   HighsInt num_workers = 1;
   highs::parallel::TaskGroup tg;
+  // Asynchronous tree search for pair models (see the block after the main
+  // loop).  Plain MIPs keep upstream's barrier loop untouched.
+  const bool async_tree =
+      !submip && max_num_workers > 1 &&
+      (!model_->bilevel_.pairs.empty() || !model_->bilevel_.row_pairs.empty()) &&
+      highs::bilevel::util::hbs_env_on("HBS_TREE_ASYNC", true);
+  bool async_started = false;
   // Per-worker busy-time accounting (idleness diagnostic). resize preserves any
   // accumulation across restarts (max_num_workers is stable).
   mipdata_->worker_busy_time_.resize(std::max(max_num_workers, HighsInt{1}), 0.0);
@@ -1349,8 +1366,12 @@ restart:
   }();
   // Deferral is a PAIR-model tuning (short bilevel instances lose on worker
   // setup); plain MIPs keep the upstream behaviour of ramping immediately.
-  const bool defer_parallel = !model_->bilevel_.pairs.empty() ||
-                              !model_->bilevel_.row_pairs.empty();
+  // The asynchronous loop ramps at once: its workers cost one LP copy each
+  // and nothing else, and the deferred start was measured (2026-09-22) to
+  // cost 10-20% of node rate on 4-8 s trees under the barrier loop.
+  const bool defer_parallel = !async_tree &&
+                              (!model_->bilevel_.pairs.empty() ||
+                               !model_->bilevel_.row_pairs.empty());
   bool parallel_armed = false;
   auto parallelArmed = [&]() -> bool {
     if (parallel_armed) return true;
@@ -1522,14 +1543,433 @@ restart:
       HighsInt new_max_num_workers =
           std::min(static_cast<HighsInt>(mipdata_->nodequeue.numNodes()),
                    max_num_workers);
+      if (async_tree) {
+        // One worker per scheduler thread (the main thread is worker 0);
+        // they steal, so the queue size does not bound the count.
+        new_max_num_workers = std::min(
+            max_num_workers,
+            static_cast<HighsInt>(highs::parallel::num_threads()));
+      }
       mipdata_->getPseudoCost().removeChanged();
       if (num_workers == 1) {
         constructAdditionalWorkerData(master_worker);
       }
       createNewWorkers(new_max_num_workers - num_workers);
       num_workers = new_max_num_workers;
+      if (async_tree && num_workers > 1) {
+        async_started = true;
+        break;  // hand the tree to the asynchronous loop below
+      }
     }
   }
+
+  // =========================================================================
+  // Asynchronous tree search (pair models, --parallel-tree; HBS_TREE_ASYNC=0
+  // keeps the barrier loop above).  Rationale and measurements:
+  // docs/parallel_tree_search.md.
+  //
+  // Why not the barrier loop: on 4 cores it reaches 1.2-1.65x of the serial
+  // node rate against a hardware ceiling of 3.4-4.0x, and the busiest worker
+  // is inside node processing for only 40-46% of the wall -- the rest is the
+  // main thread's per-plunge serial barrier (spill every open node, sync
+  // pools/domains, prune the frontier, reset every worker's domain, refill).
+  // Tree growth is 1.0 on this class, so the loss is all node rate.
+  //
+  // Design:
+  //  * Every worker owns its subtree.  Its LIVE queue (worker.nodequeue) is
+  //    written by HighsSearch during a plunge and touched by nobody else; at
+  //    every plunge end it drains into the worker's PUBLIC queue.  A worker
+  //    refills from its own public queue (best-estimate, with the usual
+  //    best-bound cadence); an idle worker steals the best-bound node from
+  //    the public queue holding the most open nodes.  All public-queue
+  //    traffic and the idle bookkeeping go through ONE mutex -- a few
+  //    operations per 100-node plunge, so it never contends -- which also
+  //    makes termination exact: all workers idle and all public queues empty.
+  //  * Hot path: the incumbent OBJECTIVE only.  A worker that accepts a
+  //    solution publishes the tightened limits lock-free
+  //    (async_upper_limit_) and every worker prunes against them at its next
+  //    node.  Nothing else is shared between pauses.
+  //  * Everything else moves at a PAUSE: the solutions themselves (the serial
+  //    addIncumbent, which also drives root reduced-cost tightenings and the
+  //    probe cutoff), side-probe fixings and dual proofs, cut / pseudocost /
+  //    global-domain sync, bounding of every queue against the new cutoff,
+  //    display, limits, the node-heuristic hook.  Pauses are event-driven (a
+  //    buffered solution, probe output) plus a heartbeat; workers park at
+  //    their next plunge end, so a pause costs one plunge of straggling and
+  //    happens a handful of times per solve instead of every plunge.
+  //  * Soundness invariant: every fact in a worker's global-domain copy is
+  //    globally cutoff-valid (the copies only ever receive the master's
+  //    changes at a pause plus propagation over globally valid cuts).  Copies
+  //    may then differ between pauses only by such facts, so a node moved
+  //    between workers decodes to a subproblem that differs from the
+  //    original by a region holding no improving solution -- wasted work at
+  //    worst, never a lost optimum.  Each pause re-equalises the copies.
+  //  * No tree restarts in this mode (pure-pair models never restart anyway;
+  //    the estimator would need aggregated per-worker statistics).
+  //  * Not deterministic: who steals what depends on timing.  Measure with
+  //    several seeds, or with mip_search_simulate_concurrency under the
+  //    barrier loop for the tree-growth half.
+  // =========================================================================
+  if (async_started) {
+    const HighsInt k = num_workers;
+    auto& W = mipdata_->workers;
+    struct AsyncState {
+      std::mutex gmx;                          // public queues + idle count
+      std::vector<std::unique_ptr<HighsNodeQueue>> pub;
+      std::vector<int64_t> pubcount;           // active nodes per public queue
+      std::vector<int64_t> sinceLb;            // best-bound cadence per worker
+      std::mutex stats_mx;                     // flushStatistics into mipdata
+      std::mutex park_mx;
+      std::condition_variable park_cv;
+      std::atomic<int> pause_req{0};
+      std::atomic<bool> pausing{false};
+      std::atomic<int> parked{0};
+      std::atomic<uint64_t> epoch{0};
+      int idle = 0;                            // under gmx
+      std::atomic<bool> stop{false};
+      std::atomic<bool> infeasible{false};
+      std::atomic<int64_t> steals{0};
+      std::atomic<int64_t> pauses{0};
+    } st;
+    st.pub.reserve(k);
+    for (HighsInt i = 0; i < k; ++i) {
+      st.pub.emplace_back(new HighsNodeQueue());
+      st.pub.back()->setNumCol(numCol());
+      st.pub.back()->setOptimalityLimit(mipdata_->optimality_limit);
+    }
+    st.pubcount.assign(k, 0);
+    st.sinceLb.assign(k, 0);
+    // The busy-time profile covers exactly the workers that exist here.
+    mipdata_->worker_busy_time_.resize(k);
+    // The open nodes so far are in the global queue; they become worker 0's
+    // subtree and the others steal from it.  Suboptimal nodes (inside the
+    // gap tolerance) stay where they are: nobody processes them anyway.
+    while (!mipdata_->nodequeue.empty()) {
+      HighsNodeQueue::OpenNode n(mipdata_->nodequeue.popBestNode());
+      st.pub[0]->emplaceNode(std::move(n.domchgstack), std::move(n.branchings),
+                             n.lower_bound, n.estimate, n.depth);
+    }
+    st.pubcount[0] = st.pub[0]->numActiveNodes();
+
+    const HighsInt async_bb_interval =
+        options_mip_->mip_best_bound_node_interval > 0
+            ? options_mip_->mip_best_bound_node_interval
+            : 10;
+    const HighsInt async_plunge = std::max(
+        HighsInt{1}, (HighsInt)highs::bilevel::util::hbs_env_int("HBS_PLUNGE", 100));
+    const double heartbeat_secs =
+        std::max(0.5, highs::bilevel::util::hbs_env_double(
+                          "HBS_TREE_ASYNC_HEARTBEAT", 5.0));
+    double last_pause_time = timer_.read();
+
+    auto setHeuristicWorkers = [&]() {
+      const HighsInt num_heur = mipdata_->upper_bound < kHighsInf
+                                    ? std::max(HighsInt{1}, (k + 3) / 4)
+                                    : std::max(HighsInt{1}, (k + 1) / 2);
+      for (HighsInt i = 0; i < k; ++i) W[i].setAllowHeuristics(i < num_heur);
+    };
+    setHeuristicWorkers();
+
+    // --- queue traffic (all under gmx) -----------------------------------
+    auto drainLiveToPublic = [&](HighsInt i) {
+      HighsNodeQueue& live = W[i].nodequeue;
+      if (live.numNodes() == 0) return;
+      std::lock_guard<std::mutex> lk(st.gmx);
+      while (live.numNodes() > 0) {
+        HighsNodeQueue::OpenNode n(live.popBestNode());
+        st.pub[i]->emplaceNode(std::move(n.domchgstack),
+                               std::move(n.branchings), n.lower_bound,
+                               n.estimate, n.depth);
+      }
+      st.pubcount[i] = st.pub[i]->numActiveNodes();
+    };
+    // Refill from my own public queue, else steal the best-bound node from
+    // the public queue with the most open nodes.  Returns false with the
+    // caller marked idle (under the same lock, so the termination test
+    // below cannot see a worker that is about to pop).
+    auto takeNode = [&](HighsInt i, HighsNodeQueue::OpenNode& out,
+                        bool& counted_idle) -> bool {
+      std::lock_guard<std::mutex> lk(st.gmx);
+      if (counted_idle) {
+        --st.idle;
+        counted_idle = false;
+      }
+      // Best-bound cadence: every async_bb_interval refills, take the node
+      // with the smallest lower bound over ALL public queues, not just my
+      // own.  Under the barrier loop worker 0 always took the global
+      // best-bound node; per-queue cadences let the global minimum sit
+      // unprocessed in one worker's queue and the reported dual bound
+      // stalls (measured on OR30x250: 3.6x the nodes, a smaller bound move).
+      if (++st.sinceLb[i] >= async_bb_interval) {
+        st.sinceLb[i] = 0;
+        HighsInt jmin = -1;
+        double lbmin = kHighsInf;
+        for (HighsInt j = 0; j < k; ++j) {
+          if (st.pubcount[j] == 0) continue;
+          const double lbj = st.pub[j]->getBestLowerBound();
+          if (lbj < lbmin) {
+            lbmin = lbj;
+            jmin = j;
+          }
+        }
+        if (jmin >= 0) {
+          out = std::move(st.pub[jmin]->popBestBoundNode());
+          st.pubcount[jmin] = st.pub[jmin]->numActiveNodes();
+          if (jmin != i) st.steals.fetch_add(1, std::memory_order_relaxed);
+          return true;
+        }
+      }
+      HighsNodeQueue& mine = *st.pub[i];
+      if (!mine.empty()) {
+        out = std::move(mine.popBestNode());
+        st.pubcount[i] = mine.numActiveNodes();
+        return true;
+      }
+      HighsInt donor = -1;
+      int64_t best = 0;
+      for (HighsInt j = 0; j < k; ++j)
+        if (j != i && st.pubcount[j] > best) {
+          best = st.pubcount[j];
+          donor = j;
+        }
+      if (donor >= 0) {
+        out = std::move(st.pub[donor]->popBestBoundNode());
+        st.pubcount[donor] = st.pub[donor]->numActiveNodes();
+        st.steals.fetch_add(1, std::memory_order_relaxed);
+        return true;
+      }
+      ++st.idle;
+      counted_idle = true;
+      if (st.idle == k) {
+        // Every worker is idle and no public queue holds an active node, so
+        // nothing can appear any more: the tree is exhausted.
+        bool all_empty = true;
+        for (HighsInt j = 0; j < k; ++j) all_empty = all_empty && st.pubcount[j] == 0;
+        if (all_empty) st.stop.store(true);
+      }
+      return false;
+    };
+
+    // --- one plunge on the installed node (processNode without the barrier
+    //     bookkeeping); ends with the search holding no node -------------
+    auto plunge = [&](HighsInt i) {
+      struct BusyTimer {
+        std::vector<double>& acc;
+        HighsInt idx;
+        std::chrono::steady_clock::time_point t0;
+        BusyTimer(std::vector<double>& a, HighsInt i)
+            : acc(a), idx(i), t0(std::chrono::steady_clock::now()) {}
+        ~BusyTimer() {
+          acc[idx] += std::chrono::duration<double>(
+                          std::chrono::steady_clock::now() - t0)
+                          .count();
+        }
+      } busy_timer(mipdata_->worker_busy_time_, i);
+      HighsMipWorker& worker = W[i];
+      evaluateNode(i);
+      if (!pruneNode(i) && !worker.search_ptr_->checkLocalLimits() &&
+          !separateAndStoreBasis(i)) {
+        worker.getConflictPool().performAging();
+        HighsInt iterlimit =
+            10 * std::max(worker.getLpRelaxation().getAvgSolveIters(),
+                          mipdata_->avgrootlpiters);
+        iterlimit = std::max({HighsInt{10000}, iterlimit,
+                              HighsInt((3 * mipdata_->firstrootlpiters) / 2)});
+        worker.getLpRelaxation().setIterationLimit(iterlimit);
+        bool considerHeuristics = true;
+        while (true) {
+          if (considerHeuristics && worker.getAllowHeuristics() &&
+              mipdata_->moreHeuristicsAllowed()) {
+            if (runHeuristics(i)) break;
+          }
+          considerHeuristics = false;
+          if (worker.getGlobalDomain().infeasible()) break;
+          if (diveWorker(i, kHighsIInf)) break;
+          if (worker.search_ptr_->checkLimits(
+                  worker.search_ptr_->getLocalNodes()))
+            break;
+          if (worker.search_ptr_->getLocalNodes() >= async_plunge) break;
+          if (backtrackPlunge(i)) break;
+        }
+      }
+      if (worker.search_ptr_->hasNode())
+        worker.search_ptr_->openNodesToQueue(worker.nodequeue);
+      drainLiveToPublic(i);
+      {
+        std::lock_guard<std::mutex> lk(st.stats_mx);
+        worker.search_ptr_->flushStatistics(*this);
+        syncSepaStats(worker);
+        mipdata_->heuristics.flushStatistics(*this, worker);
+      }
+      if (!worker.solutions_.empty()) st.pause_req.fetch_add(1);
+      if (worker.getGlobalDomain().infeasible()) {
+        // The worker's global domain is a superset of nothing improving:
+        // the whole tree is done.
+        st.infeasible.store(true);
+        st.stop.store(true);
+      }
+    };
+
+    // --- parking (workers 1..k-1) and the pause (worker 0) ---------------
+    auto park = [&](HighsInt i) {
+      (void)i;
+      std::unique_lock<std::mutex> lk(st.park_mx);
+      const uint64_t e = st.epoch.load();
+      st.parked.fetch_add(1);
+      st.park_cv.wait(lk, [&] { return st.epoch.load() != e || st.stop.load(); });
+      st.parked.fetch_sub(1);
+    };
+    auto pauseAndSync = [&]() {
+      st.pauses.fetch_add(1, std::memory_order_relaxed);
+      st.pausing.store(true);
+      while (st.parked.load() < k - 1 && !st.stop.load())
+        std::this_thread::sleep_for(std::chrono::microseconds(50));
+      setParallelLock(false);
+      // Solutions first: addIncumbent broadcasts the bounds to every worker,
+      // runs the root reduced-cost tightenings into the master domain and
+      // re-arms the side probe's cutoff.
+      syncSolutions();
+      if (!submip) applyBackgroundProbeResults(*mipdata_, *options_mip_);
+      if (!submip) mipdata_->backgroundProbeSetCutoff(mipdata_->upper_limit);
+      std::vector<HighsInt> all(k);
+      std::iota(all.begin(), all.end(), 0);
+      syncPools(all);
+      syncGlobalDomain(all);
+      if (!mipdata_->getDomain().infeasible()) mipdata_->getDomain().propagate();
+      bool infeasible = mipdata_->getDomain().infeasible() || st.infeasible.load();
+      if (!infeasible) {
+        {
+          std::lock_guard<std::mutex> lk(st.gmx);
+          for (HighsInt i = 0; i < k; ++i) {
+            st.pub[i]->setOptimalityLimit(mipdata_->optimality_limit);
+            mipdata_->pruned_treeweight +=
+                st.pub[i]->performBounding(mipdata_->upper_limit);
+            st.pubcount[i] = st.pub[i]->numActiveNodes();
+          }
+        }
+        syncGlobalPseudoCost();
+        for (HighsInt i = 0; i < k; ++i)
+          mipdata_->getPseudoCost().syncPseudoCost(W[i].getPseudocost());
+        // Every worker copy of the global domain back to the master's
+        // (serial; workers hold no node here).
+        resetGlobalDomain(/*force=*/true, /*resetWorkers=*/true);
+        // The bilevel node-heuristic hook (node PADM & co.) runs on the main
+        // thread with the lock off, so only here.
+        if (!submip)
+          mipdata_->queryExternalSolution(
+              solution_objective_, kExternalMipSolutionQueryOriginBeforeDive);
+        infeasible = mipdata_->getDomain().infeasible();
+      }
+      mipdata_->async_upper_limit_.store(mipdata_->upper_limit);
+      mipdata_->async_optimality_limit_.store(mipdata_->optimality_limit);
+      double lb = mipdata_->nodequeue.getBestLowerBound();
+      int64_t open = 0;
+      {
+        std::lock_guard<std::mutex> lk(st.gmx);
+        for (HighsInt i = 0; i < k; ++i) {
+          lb = std::min(lb, st.pub[i]->getBestLowerBound());
+          open += st.pubcount[i];
+        }
+        if (infeasible) {
+          for (HighsInt i = 0; i < k; ++i) st.pub[i]->clear();
+          std::fill(st.pubcount.begin(), st.pubcount.end(), 0);
+          open = 0;
+          mipdata_->nodequeue.clear();
+          mipdata_->pruned_treeweight = 1.0;
+          lb = mipdata_->upper_bound;
+          st.stop.store(true);
+        }
+      }
+      mipdata_->updateLowerBound(std::min(mipdata_->upper_bound, lb));
+      mipdata_->display_open_nodes_override_ = open;
+      mipdata_->printDisplayLine();
+      if (mipdata_->checkLimits()) st.stop.store(true);
+      setHeuristicWorkers();
+      setParallelLock(true);
+      st.pause_req.store(0);
+      last_pause_time = timer_.read();
+      {
+        std::lock_guard<std::mutex> lk(st.park_mx);
+        st.pausing.store(false);
+        st.epoch.fetch_add(1);
+      }
+      st.park_cv.notify_all();
+      while (st.parked.load() > 0)
+        std::this_thread::sleep_for(std::chrono::microseconds(20));
+    };
+
+    // --- the worker loop ---------------------------------------------------
+    auto workerLoop = [&](HighsInt i) {
+      HighsNodeQueue::OpenNode node;
+      bool counted_idle = false;
+      while (!st.stop.load()) {
+        if (i == 0) {
+          if (st.pause_req.load() > 0 ||
+              timer_.read() - last_pause_time >= heartbeat_secs ||
+              (!submip && mipdata_->backgroundProbePending())) {
+            pauseAndSync();
+            if (st.stop.load()) break;
+          }
+        } else if (st.pausing.load()) {
+          park(i);
+          continue;
+        }
+        if (takeNode(i, node, counted_idle)) {
+          W[i].search_ptr_->installNode(std::move(node));
+          plunge(i);
+          if (W[i].search_ptr_->checkLocalLimits()) st.stop.store(true);
+          continue;
+        }
+        if (st.stop.load()) break;
+        std::this_thread::sleep_for(std::chrono::microseconds(200));
+      }
+      if (counted_idle) {
+        std::lock_guard<std::mutex> lk(st.gmx);
+        --st.idle;
+      }
+    };
+
+    setParallelLock(true);
+    for (HighsInt i = 1; i < k; ++i) tg.spawn([&workerLoop, i] { workerLoop(i); });
+    workerLoop(0);
+    st.stop.store(true);
+    {
+      std::lock_guard<std::mutex> lk(st.park_mx);
+      st.epoch.fetch_add(1);
+    }
+    st.park_cv.notify_all();
+    tg.taskWait();
+    setParallelLock(false);
+
+    // Final bookkeeping: buffered solutions, leftover nodes back into the
+    // global queue (a time limit leaves some), bound and display.
+    syncSolutions();
+    if (!submip) applyBackgroundProbeResults(*mipdata_, *options_mip_);
+    // Active nodes only: the suboptimal ones (inside the gap tolerance) are
+    // unlinked from both pop trees -- popping them would spin on node -1 --
+    // and nothing would process them anyway.
+    for (HighsInt i = 0; i < k; ++i) {
+      while (!st.pub[i]->empty()) {
+        HighsNodeQueue::OpenNode n(st.pub[i]->popBestNode());
+        mipdata_->nodequeue.emplaceNode(std::move(n.domchgstack),
+                                        std::move(n.branchings), n.lower_bound,
+                                        n.estimate, n.depth);
+      }
+    }
+    mipdata_->display_open_nodes_override_ = -1;
+    if (st.infeasible.load() || mipdata_->getDomain().infeasible()) {
+      mipdata_->nodequeue.clear();
+      mipdata_->pruned_treeweight = 1.0;
+    }
+    mipdata_->updateLowerBound(std::min(
+        mipdata_->upper_bound, mipdata_->nodequeue.getBestLowerBound()));
+    mipdata_->checkLimits();
+    mipdata_->printDisplayLine();
+    if (!submip && highs::bilevel::util::hbs_env_on("HBS_VERBOSE", false))
+      std::cout << "[async-tree] workers=" << k << " steals=" << st.steals.load()
+                << " pauses=" << st.pauses.load() << "\n";
+  }
+
   syncSolutions();
   profiling_->stop(kMipClockSearch);
 

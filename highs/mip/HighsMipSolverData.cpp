@@ -2823,6 +2823,15 @@ bool HighsMipSolverData::backgroundProbeDrain(
   return bgprobe_proved_.load(std::memory_order_relaxed);
 }
 
+bool HighsMipSolverData::backgroundProbePending() {
+  if (bgprobe_proved_.load(std::memory_order_relaxed)) return true;
+  if (bgprobe_improving_lb_.load(std::memory_order_relaxed) >
+      compl_probe_improving_lb_)
+    return true;
+  std::lock_guard<std::mutex> lk(bgprobe_mutex_);
+  return !bgprobe_queue_.empty() || !bgprobe_proofs_.empty();
+}
+
 double HighsMipSolverData::backgroundProbeDrainByproducts(
     std::vector<ProbeProof>& proofs) {
   {
@@ -5040,7 +5049,9 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
   }
 
   auto print_nodes = convertToPrintString(num_nodes);
-  auto queue_nodes = convertToPrintString(nodequeue.numActiveNodes());
+  auto queue_nodes = convertToPrintString(
+      display_open_nodes_override_ >= 0 ? display_open_nodes_override_
+                                        : nodequeue.numActiveNodes());
   auto print_leaves = convertToPrintString(num_leaves - num_leaves_before_run);
 
   double explored = 100 * double(pruned_treeweight);

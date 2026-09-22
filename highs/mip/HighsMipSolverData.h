@@ -345,6 +345,38 @@ struct HighsMipSolverData {
   std::atomic<double> bgprobe_cutoff_{kHighsInf};
   std::atomic<bool> bgprobe_proved_{false};
   bool bgprobe_active_ = false;
+  // Anything queued by the side probe that the tree has not consumed yet
+  // (fixings, dual proofs, a no-improvement proof).  Cheap poll used by the
+  // asynchronous tree search to decide whether a pause is worth taking.
+  bool backgroundProbePending();
+
+  // --- Asynchronous tree search (pair models, --parallel-tree) ---
+  // The incumbent objective is the ONE shared fact the enumeration tree
+  // consumes at every node, so it travels lock-free and immediately: a
+  // worker that accepts a solution publishes the tightened limits here
+  // (HighsMipWorker::addIncumbent) and every worker's HighsSearch reads the
+  // minimum of its own copy and these (getUpperLimit / getOptimalityLimit).
+  // The solution itself, and everything the incumbent bookkeeping touches
+  // (root reduced-cost tightenings, probe cutoff, queue bounding), waits
+  // for the next pause, where the usual serial addIncumbent runs.  Mutable:
+  // workers hold a const reference to this object.
+  mutable std::atomic<double> async_upper_limit_{kHighsInf};
+  mutable std::atomic<double> async_optimality_limit_{kHighsInf};
+  void publishAsyncLimits(double upper_limit, double optimality_limit) const {
+    double cur = async_upper_limit_.load(std::memory_order_relaxed);
+    while (upper_limit < cur &&
+           !async_upper_limit_.compare_exchange_weak(cur, upper_limit)) {
+    }
+    cur = async_optimality_limit_.load(std::memory_order_relaxed);
+    while (optimality_limit < cur &&
+           !async_optimality_limit_.compare_exchange_weak(cur,
+                                                          optimality_limit)) {
+    }
+  }
+  // Open-node count shown by printDisplayLine while the asynchronous search
+  // owns the nodes (they live in per-worker queues, not in `nodequeue`);
+  // -1 = show nodequeue.numActiveNodes() as usual.
+  int64_t display_open_nodes_override_ = -1;
   // Cumulative side-probe impact, reported at solve end (main thread only).
   int64_t bgprobe_fixings_total = 0;
   int64_t bgprobe_nodes_killed = 0;

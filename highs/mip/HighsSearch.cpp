@@ -2536,7 +2536,12 @@ double HighsSearch::getUpperLimit() const {
   if (!mipsolver.mipdata_->parallelLockActive()) {
     return mipsolver.mipdata_->upper_limit;
   } else {
-    return mipworker.upper_limit;
+    // The worker's own copy, tightened by whatever another worker has
+    // published since the last pause (asynchronous tree search; the
+    // atomic stays +inf under the barrier loop).
+    return std::min(mipworker.upper_limit,
+                    mipsolver.mipdata_->async_upper_limit_.load(
+                        std::memory_order_relaxed));
   }
 }
 
@@ -2546,7 +2551,9 @@ double HighsSearch::getOptimalityLimit() const {
   if (!mipsolver.mipdata_->parallelLockActive()) {
     return mipsolver.mipdata_->optimality_limit;
   } else {
-    return mipworker.optimality_limit;
+    return std::min(mipworker.optimality_limit,
+                    mipsolver.mipdata_->async_optimality_limit_.load(
+                        std::memory_order_relaxed));
   }
 }
 

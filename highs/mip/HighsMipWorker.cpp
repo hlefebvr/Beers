@@ -66,6 +66,10 @@ bool HighsMipWorker::addIncumbent(const std::vector<double>& sol, double solobj,
         optimality_limit = mipdata_.computeNewUpperLimit(
             upper_bound, mipsolver_.options_mip_->mip_abs_gap,
             mipsolver_.options_mip_->mip_rel_gap);
+        // Asynchronous tree search: let every other worker prune against
+        // this cutoff at its very next node (see async_upper_limit_).  A
+        // no-op for the barrier loop, whose workers read their own copies.
+        mipdata_.publishAsyncLimits(upper_limit, optimality_limit);
       }
     }
     // Can't repair solutions locally, so also buffer infeasible ones
