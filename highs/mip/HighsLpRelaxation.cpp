@@ -2120,11 +2120,15 @@ HighsStatus HighsLpRelaxation::runRootRace(double this_time_limit) {
       lane.name = name;
       lane.highs.reset(new Highs());
       Highs& h = *lane.highs;
+      // A lane must solve in the SAME environment as the incumbent dual
+      // lane, so it inherits lpsolver's whole option state and overrides
+      // only what makes it a lane (solver, threads, output, deadline).
+      // LP presolve especially: the relaxation's first root solve runs with
+      // it ON, and on ex10_0_100 IPX costs 28.5 s with presolve and 137 s
+      // without -- 12,626 crossover pushes against 55,254.  Hand-picking
+      // lane options silently measured a different solver.
+      h.passOptions(lpsolver.getOptions());
       h.setOptionValue("output_flag", false);
-      // The relaxation's own first solve runs with LP presolve on (see
-      // evaluateRootNode); the lanes get the same.
-      h.setOptionValue("presolve", kHighsChooseString);
-      h.setOptionValue("random_seed", mo.random_seed);
       if (remaining_wall > 0) h.setOptionValue("time_limit", remaining_wall);
       bool ok = true;
       if (name == "ipx") {
