@@ -167,17 +167,34 @@ namespace highs::bilevel
         void add_var(int j);
         void add_row_vars(int i, int max_candidates);
 
-        // Exact 1-D minimization of the local weighted violation via an
-        // analytic EVENT SWEEP: each term contributes its slope-change
-        // events (negative deltas from the concave min(a,b) pair terms are
-        // fine -- the sweep tracks values, not convexity), the sorted
-        // events are walked once accumulating the value, and the minimum
-        // over all kinks/bounds is exact.  O(E log E) per jump, which is
-        // what makes dense KKT columns affordable.
+        // Exact 1-D minimization of the local weighted violation.  Each
+        // term contributes its slope-change events; almost all deltas are
+        // POSITIVE (row hinges + cutoff are convex), the concave min(a,b)
+        // pair terms contribute the few negative ones (measured ~0.4-1.1
+        // per call on the curated trio vs 4-376 total events).  The
+        // default path exploits that split: the negative events cut the
+        // domain into a handful of segments on which the function is
+        // convex, the convex minimisers of ALL segments come from one
+        // shared weighted-quantile selection pass (wquantile_multi, no
+        // sort), and the candidate values from one batched O(E * P) pass
+        // -- no std::sort, no local_f.  Calls with <= 24 in-range events
+        // still sort (the sweep is cheaper below the selection machinery's
+        // fixed costs), and HBS_FJ_SORT_SWEEP=1 forces the sweep
+        // everywhere; HBS_FJ_CHECK cross-validates the fast path against
+        // a fresh local_f brute force over ALL kinks.
         //
         // best_t is the best NON-current value (usable as an uphill kick),
         // gain relative to the current value decides improvement.
         bool best_jump(int j, Real& best_t, Real& gain);
+
+        // For each target in the ASCENDING list tg[0..m): the first convex
+        // kink t (over cv_t_/cv_d_, ordered by t) at which the cumulative
+        // positive slope mass reaches it -- the crossing points of the
+        // convex part's derivative, one per concave segment.  All targets
+        // must lie in (0, cv_total_].  One shared quickselect-style
+        // partition pass, expected O(E + m log E); permutes the cv_
+        // arrays.  Results land in out[0..m), nondecreasing.
+        void wquantile_multi(const Real* tg, int m, Real* out);
 
       public:
         void enable_check() { check_ = true; }
@@ -193,7 +210,21 @@ namespace highs::bilevel
 
         void bump_weights();
 
-        void kick();
+        void kick(int max_candidates);
+
+        // Per-row hot data for the best_jump build loop, packed so one
+        // row entry touches one struct instead of five parallel arrays
+        // (row bounds, row weight, row-pair weight, pair id, pair dual).
+        // w/wp MIRROR w_row_/w_rpair_ -- their only writers are the
+        // constructor, reset_weights() and bump_weights(), which update
+        // both sides.
+        struct RowPack
+        {
+          Real lo, hi, w, wp;
+          int pair;   // row-pair index, -1 when none
+          int dual;   // that pair's dual column, -1 when none
+        };
+        std::vector<RowPack> rows_;
 
         const FjProblem& p_;
         std::mt19937 rng_;
@@ -206,9 +237,27 @@ namespace highs::bilevel
         std::vector<char> seen_, dual_in_own_row_;
         std::vector<Real> ts_, bp_;
         std::vector<std::pair<Real, Real>> ev_;   // (t, slope delta)
+        // fast-path scratch: positive-delta (convex) events as SoA, the
+        // few negative-delta (concave) events, and the candidate buffers
+        std::vector<Real> cv_t_, cv_d_;
+        std::vector<std::pair<Real, Real>> ng_;
+        std::vector<Real> cand_ts_, cand_fs_;
+        std::vector<Real> tg_, tq_;   // active targets / their crossings
+        // explicit work stack for wquantile_multi (no recursion)
+        struct QNode { int l, r, q0, q1; Real acc; };
+        std::vector<QNode> qstack_;
+        Real cv_total_ = 0;   // convex slope mass of the current call
+        bool sweep_ref_ = false;                  // HBS_FJ_SORT_SWEEP
         bool check_ = false;                      // HBS_FJ_CHECK cross-check
         long long checks_ = 0, check_fails_ = 0;
         long long n_moves_ = 0, n_minima_ = 0;
+
+      public:
+        // structural stats for the [fj-stat] line (HBS_FJ_DEBUG): calls,
+        // in-range events, concave events, column nnz scanned, calls with
+        // > 16 concave events
+        long long stat_calls_ = 0, stat_events_ = 0, stat_neg_ = 0;
+        long long stat_nnz_ = 0, stat_fallback_ = 0;
       };
 
       // ---------------------------------------------------------------
@@ -272,6 +321,8 @@ namespace highs::bilevel
         Real best_obj_ = kInf;
         long long moves_ = 0, triggers_ = 0;
         long long polish_tries_ = 0, polish_feas_ = 0;
+        long long stat_calls_ = 0, stat_events_ = 0, stat_neg_ = 0;
+        long long stat_nnz_ = 0, stat_fallback_ = 0;
         /// Wall spent inside polisher.run(), so the walk's own cost is
         /// separable from the LP cost it triggers.
         Real polish_wall_ = Real(0);

@@ -107,6 +107,19 @@ FjEngine::FjEngine(const FjProblem& p, unsigned seed)
             }
           for (int j = 0; j < p_.num_col; ++j)
             if (p_.obj[j] != 0) obj_support_.push_back(j);
+          rows_.resize(p_.num_row);
+          for (int i = 0; i < p_.num_row; ++i)
+            {
+              RowPack& R = rows_[i];
+              R.lo = p_.row_lo[i];
+              R.hi = p_.row_hi[i];
+              R.w = 1.0;
+              R.wp = 1.0;
+              R.pair = p_.row_row_pair[i];
+              R.dual = R.pair >= 0 ? p_.row_pairs[R.pair].second : -1;
+            }
+          sweep_ref_ =
+            ::highs::bilevel::util::hbs_env_on("HBS_FJ_SORT_SWEEP", false);
         }
 
 void
@@ -124,6 +137,7 @@ FjEngine::reset_weights()
           std::fill(w_row_.begin(), w_row_.end(), 1.0);
           std::fill(w_cpair_.begin(), w_cpair_.end(), 1.0);
           std::fill(w_rpair_.begin(), w_rpair_.end(), 1.0);
+          for (RowPack& R : rows_) { R.w = 1.0; R.wp = 1.0; }
           w_cutoff_ = 1.0;
         }
 
@@ -153,7 +167,9 @@ FjEngine::step(int sample_constraints, int max_candidates)
             }
           ++n_minima_;
           bump_weights();
-          kick();
+          // the kick shares the step's candidate budget (historic cap 20),
+          // so shrinking HBS_FJ_CAND shrinks the minima cost too
+          kick(std::min(20, max_candidates));
           return false;
         }
 
@@ -308,12 +324,15 @@ bool
 FjEngine::best_jump(int j, Real& best_t, Real& gain)
         {
           const Real lo = p_.col_lo[j], hi = p_.col_hi[j];
-          ev_.clear();
+          cv_t_.clear();
+          cv_d_.clear();
+          ng_.clear();
+          bool zero_cand = false;   // the t = 0 marker reached the domain
+          Real ev_min_t = kInf;
           Real base_slope = 0;
-          // PRUNE AT PUSH, because the sort is the single largest cost in the
-          // walk (perf on bmilplib_160_4 with FJ dominating: introsort 34.9%,
-          // best_jump 32.9%) and the sweep below discards every event outside
-          // [t_start, hi] after paying to sort it.
+          // PRUNE AT PUSH, because sorting/scanning events was the single
+          // largest cost in the walk and every event outside [t_start, hi]
+          // is either a constant slope contribution or never read.
           //
           // Semantics are preserved exactly, not approximately:
           //   * t <= lo: the sweep folds these into the running slope before
@@ -321,57 +340,105 @@ FjEngine::best_jump(int j, Real& best_t, Real& gain)
           //     loop, where t_start == lo whenever lo is finite), so folding
           //     them into base_slope here is the same arithmetic, minus the
           //     sort.  With lo == -inf nothing is folded, since t_start then
-          //     depends on ev_.front() itself.
+          //     depends on the smallest event itself.
           //   * t > hi: the sweep stops at `hi + 1e-12` and never reads them.
-          // Guarded by HBS_FJ_CHECK, which re-evaluates the sweep against a
+          // Guarded by HBS_FJ_CHECK, which re-evaluates the result against a
           // fresh objective and reports mismatches.
+          //
+          // In-range events are SPLIT by delta sign: positive deltas form
+          // the convex part (SoA, bulk), negative deltas the concave part
+          // (few) -- the structure the fast path below exploits.
           const bool prune_lo = lo > -kInf;
-          auto event = [&](Real t, Real d) {
+          // Nearest kinks OUTSIDE the |t - x_j| < 1e-12 exclusion band:
+          // moves land ON kinks, so x_j usually IS one, and the constrained
+          // argmin (jump-to-self forbidden) is then at a band-adjacent kink
+          // no slope-crossing argument can find.  The band test below MUST
+          // be the pick loop's own (fabs(t - xj) < 1e-12), not the
+          // algebraically equal t <= xj - 1e-12: at |x| ~ 7000 one ulp is
+          // 9.1e-13, the rounded forms disagree on the adjacent-ulp kinks,
+          // and the nb candidate then lands INSIDE the exclusion band
+          // (measured failure: general30-30-10-20-20-9, fast=5.4e6 vs
+          // brute=4.2e-3).
+          const Real xj = x_[j];
+          Real nb_lo = -kInf, nb_hi = kInf;
+          // always_inline: gcc otherwise emits this capture-heavy lambda as
+          // an out-of-line CALL per event (measured ~20% of the walk)
+          auto event = [&](Real t, Real d) __attribute__((always_inline)) {
             if (prune_lo && t <= lo) { base_slope += d; return; }
             if (t > hi + Real(1e-12)) return;
-            ev_.push_back({t, d});
+            if (t < ev_min_t) ev_min_t = t;
+            if (std::fabs(t - xj) >= Real(1e-12))
+              {
+                if (t < xj)
+                  { if (t > nb_lo) nb_lo = t; }
+                else if (t < nb_hi)
+                  nb_hi = t;
+              }
+            if (d > 0)
+              { cv_t_.push_back(t); cv_d_.push_back(d); cv_total_ += d; }
+            else if (d < 0)
+              ng_.push_back({t, d});
+            else
+              zero_cand = true;
           };
+          cv_total_ = 0;
 
           for (int e = p_.cstart[j]; e < p_.cstart[j + 1]; ++e)
             {
               const int  i = p_.cindex[e];
               const Real a = p_.cvalue[e];
               if (a == 0) continue;
-              const Real w = w_row_[i];
+              const RowPack& R = rows_[i];
+              const Real w = R.w;
               const Real rest = act_[i] - a * x_[j];
+              const Real inv_a = Real(1) / a;   // one divide per entry
               // row hinge: slope -w|a| left of the feasible band, 0 inside,
-              // +w|a| right of it (band endpoints from the finite bounds)
-              if (p_.row_hi[i] < kInf)
+              // +w|a| right of it (band endpoints from the finite bounds).
+              // Equality rows -- the KKT stationarity bulk -- collapse to a
+              // single V kink: one 2w|a| event instead of two w|a| events
+              // at the same t.
+              const Real rhi = R.hi, rlo = R.lo;
+              if (rhi == rlo && rhi < kInf)
                 {
-                  event((p_.row_hi[i] - rest) / a, w * std::fabs(a));
-                  if (a < 0) base_slope -= w * std::fabs(a);
+                  event((rhi - rest) * inv_a, 2 * w * std::fabs(a));
+                  base_slope -= w * std::fabs(a);
                 }
-              if (p_.row_lo[i] > -kInf)
+              else
                 {
-                  event((p_.row_lo[i] - rest) / a, w * std::fabs(a));
-                  if (a > 0) base_slope -= w * std::fabs(a);
+                  if (rhi < kInf)
+                    {
+                      event((rhi - rest) * inv_a, w * std::fabs(a));
+                      if (a < 0) base_slope -= w * std::fabs(a);
+                    }
+                  if (rlo > -kInf)
+                    {
+                      event((rlo - rest) * inv_a, w * std::fabs(a));
+                      if (a > 0) base_slope -= w * std::fabs(a);
+                    }
                 }
               // row-pair term on this row: min(pos(s(t)), dual)
-              const int rp = p_.row_row_pair[i];
+              const int rp = R.pair;
               if (rp >= 0)
                 {
-                  const Real wp = w_rpair_[rp];
+                  const Real wp = R.wp;
                   Real s0, s1;   // slack s(t) = s0 + s1 t (one-sided rows)
-                  if (p_.row_hi[i] < kInf && p_.row_lo[i] <= -kInf)
-                    { s0 = p_.row_hi[i] - rest; s1 = -a; }
-                  else if (p_.row_lo[i] > -kInf && p_.row_hi[i] >= kInf)
-                    { s0 = rest - p_.row_lo[i]; s1 = a; }
+                  if (rhi < kInf && rlo <= -kInf)
+                    { s0 = rhi - rest; s1 = -a; }
+                  else if (rlo > -kInf && rhi >= kInf)
+                    { s0 = rest - rlo; s1 = a; }
                   else
                     goto colpairs_done_row;   // two-sided: term is 0
                   {
-                    const int d = p_.row_pairs[rp].second;
+                    const int d = R.dual;
                     if (d != j)
                       {
                         const Real dv = pos(x_[d]);
                         if (dv > 0)
                           {
                             // slope wp*s1 inside the band 0 < s(t) < dv
-                            const Real r1 = -s0 / s1, r2 = (dv - s0) / s1;
+                            const Real inv_s1 = (s1 == a) ? inv_a : -inv_a;
+                            const Real r1 = -s0 * inv_s1;
+                            const Real r2 = (dv - s0) * inv_s1;
                             event(std::min(r1, r2),  wp * s1);
                             event(std::max(r1, r2), -wp * s1);
                           }
@@ -473,66 +540,341 @@ FjEngine::best_jump(int j, Real& best_t, Real& gain)
             }
           event(0.0, 0.0);   // t = 0 is always a candidate jump target
 
-          std::sort(ev_.begin(), ev_.end());
+          stat_calls_ += 1;
+          stat_events_ += (long long)(cv_t_.size() + ng_.size());
+          stat_neg_ += (long long)ng_.size();
+          stat_nnz_ += (long long)(p_.cstart[j + 1] - p_.cstart[j]);
+          if ((int)ng_.size() > 16) ++stat_fallback_;   // histogram only
 
-          // anchor at the domain start (virtual when lb = -inf)
-          const Real t_start = lo > -kInf
-            ? lo : std::min(std::min(x_[j], ev_.front().first), Real(0)) - 1;
-          const Real f0 = local_f(j, x_[j]);
-          Real cur_t = t_start;
-          Real cur_f = local_f(j, t_start);
-          Real slope = base_slope;
-          size_t idx = 0;
-          while (idx < ev_.size() && ev_[idx].first <= t_start + 1e-12)
-            slope += ev_[idx++].second;
-
-          Real best_f = kInf;
-          bool have = false;
-          auto consider = [&](Real t, Real f)
-          {
-            if (t < lo - 1e-12 || t > hi + 1e-12) return;
-            if (std::fabs(t - x_[j]) < 1e-12) return;
-            if (!have || f < best_f - 1e-12)
-              { best_f = f; best_t = clamp(t, lo, hi); have = true; }
-            if (check_) ts_.push_back(clamp(t, lo, hi));
-          };
-          if (check_) ts_.clear();
-          if (lo > -kInf)
-            consider(t_start, cur_f);
-          while (idx < ev_.size() && ev_[idx].first < hi + 1e-12)
+          // Tiny event lists sort for less than the selection machinery's
+          // fixed costs (target list, batched eval, candidate ordering):
+          // dispatch them to the sweep.  Both paths are exact.
+          if (sweep_ref_ || (int)(cv_t_.size() + ng_.size()) <= 24)
             {
-              const Real tau = ev_[idx].first;
-              cur_f += slope * (tau - cur_t);
-              cur_t = tau;
-              while (idx < ev_.size() && ev_[idx].first <= tau + 1e-12)
+              // Reference / small-E path: the original sort + event sweep.
+              ev_.clear();
+              for (size_t e = 0; e < cv_t_.size(); ++e)
+                ev_.push_back({cv_t_[e], cv_d_[e]});
+              for (const auto& e : ng_) ev_.push_back(e);
+              if (zero_cand) ev_.push_back({0.0, 0.0});
+              if (ev_.empty()) return false;
+              std::sort(ev_.begin(), ev_.end());
+
+              // anchor at the domain start (virtual when lb = -inf)
+              const Real t_start = lo > -kInf
+                ? lo
+                : std::min(std::min(x_[j], ev_.front().first), Real(0)) - 1;
+              const Real f0 = local_f(j, x_[j]);
+              Real cur_t = t_start;
+              Real cur_f = local_f(j, t_start);
+              Real slope = base_slope;
+              size_t idx = 0;
+              while (idx < ev_.size() && ev_[idx].first <= t_start + 1e-12)
                 slope += ev_[idx++].second;
-              consider(tau, cur_f);
+
+              Real best_f = kInf;
+              bool have = false;
+              auto consider = [&](Real t, Real f)
+              {
+                if (t < lo - 1e-12 || t > hi + 1e-12) return;
+                if (std::fabs(t - x_[j]) < 1e-12) return;
+                if (!have || f < best_f - 1e-12)
+                  { best_f = f; best_t = clamp(t, lo, hi); have = true; }
+                if (check_) ts_.push_back(clamp(t, lo, hi));
+              };
+              if (check_) ts_.clear();
+              if (lo > -kInf)
+                consider(t_start, cur_f);
+              while (idx < ev_.size() && ev_[idx].first < hi + 1e-12)
+                {
+                  const Real tau = ev_[idx].first;
+                  cur_f += slope * (tau - cur_t);
+                  cur_t = tau;
+                  while (idx < ev_.size() && ev_[idx].first <= tau + 1e-12)
+                    slope += ev_[idx++].second;
+                  consider(tau, cur_f);
+                }
+              if (hi < kInf)
+                {
+                  cur_f += slope * (hi - cur_t);
+                  consider(hi, cur_f);
+                }
+              if (!have) return false;
+
+              if (check_ && checks_ < 200000)
+                {
+                  ++checks_;
+                  Real brute = kInf;
+                  for (Real t : ts_)
+                    brute = std::min(brute, local_f(j, t));
+                  if (std::fabs(brute - best_f)
+                      > 1e-6 * std::max(Real(1), std::fabs(brute)))
+                    {
+                      ++check_fails_;
+                      std::fprintf(stderr,
+                        "[fj-check] j=%d sweep=%.12g brute=%.12g "
+                        "(fail %lld)\n",
+                        j, best_f, brute, check_fails_);
+                    }
+                }
+
+              gain = f0 - best_f;
+              return gain > 0;
             }
-          if (hi < kInf)
+
+          // ---------------- fast path: selection, no sort ----------------
+          // The concave events cut the domain into |ng_|+1 segments on
+          // which f is convex.  The minimum of f is therefore attained at
+          // a segment boundary (a concave kink or a domain bound), at
+          // t = 0, or at the convex slope's zero crossing WITHIN a segment
+          // -- a weighted quantile of the positive events.  That candidate
+          // set is a provable superset of the argmin; evaluating f there
+          // (relative values -- the common constant cancels in gain) needs
+          // one batched pass over the events.
+          std::sort(ng_.begin(), ng_.end());   // few (avg 0.5-8 measured)
+          cand_ts_.clear();
+          auto push_cand = [&](Real t) {
+            if (t < lo - Real(1e-12) || t > hi + Real(1e-12)) return;
+            cand_ts_.push_back(clamp(t, lo, hi));
+          };
+          // The domain bounds stay UNCONDITIONAL candidates: trimming them
+          // by slope sign is sound for the unconstrained kink minimum but
+          // NOT under the jump-to-self exclusion -- when the crossing kink
+          // sits inside the |t - x_j| band and no kink exists beyond it,
+          // the bound itself is the constrained argmin (measured failure:
+          // interdiction45-1, fast=86.36 vs brute=11.64).
+          if (lo > -kInf) push_cand(lo);
+          if (hi <  kInf) push_cand(hi);
+          if (zero_cand) push_cand(0.0);
+          if (nb_lo > -kInf) push_cand(nb_lo);
+          if (nb_hi <  kInf) push_cand(nb_hi);
+          // with lo = -inf there is no left-bound candidate; the leftmost
+          // kink takes its place (f is linear left of it)
+          if (lo <= -kInf && ev_min_t < kInf) push_cand(ev_min_t);
+          {
+            // Active targets: -(base_slope + png) per segment, strictly
+            // increasing (png only falls).  <= 0 means the segment minimum
+            // is at its left end, > cv_total_ that the slope never turns
+            // -- both covered by the unconditional lo/hi/nb candidates.
+            tg_.clear();
+            Real png = 0;
+            Real T = -base_slope;
+            if (T > 0 && T <= cv_total_) tg_.push_back(T);
+            for (size_t k = 0; k < ng_.size(); ++k)
+              {
+                png += ng_[k].second;
+                T = -(base_slope + png);
+                if (T > 0 && T <= cv_total_) tg_.push_back(T);
+              }
+            if (!tg_.empty())
+              {
+                tq_.resize(tg_.size());
+                wquantile_multi(tg_.data(), (int)tg_.size(), tq_.data());
+                // crossings are nondecreasing; consecutive targets often
+                // cross at the same kink -- push each kink once
+                Real last = -kInf;
+                for (Real t : tq_)
+                  if (t != last) { push_cand(t); last = t; }
+              }
+            // A concave kink is never an interior minimum (the slope only
+            // FALLS there): its only winning roles are band-adjacent or
+            // boundary, covered by nb_lo/nb_hi/lo/hi above.  HBS_FJ_CHECK
+            // brute-forces every kink and polices this claim.
+          }
+          const int ncand = (int)cand_ts_.size();
+          if (ncand == 0) return false;
+          cand_ts_.push_back(x_[j]);   // for f0 / gain, never a target
+
+          // relative objective at all candidates in one pass
+          cand_fs_.resize(ncand + 1);
+          for (int q = 0; q <= ncand; ++q)
+            cand_fs_[q] = base_slope * cand_ts_[q];
+          for (size_t e = 0; e < cv_t_.size(); ++e)
             {
-              cur_f += slope * (hi - cur_t);
-              consider(hi, cur_f);
+              const Real te = cv_t_[e], de = cv_d_[e];
+              for (int q = 0; q <= ncand; ++q)
+                cand_fs_[q] += de * std::max(cand_ts_[q] - te, Real(0));
+            }
+          for (const auto& en : ng_)
+            for (int q = 0; q <= ncand; ++q)
+              cand_fs_[q] += en.second
+                             * std::max(cand_ts_[q] - en.first, Real(0));
+
+          // leftmost-preferred pick, matching the sweep's tie rule
+          // (ascending t, replace only on strict > 1e-12 improvement)
+          for (int a = 1; a < ncand; ++a)
+            {
+              const Real t = cand_ts_[a], f = cand_fs_[a];
+              int b = a - 1;
+              for (; b >= 0 && cand_ts_[b] > t; --b)
+                { cand_ts_[b + 1] = cand_ts_[b]; cand_fs_[b + 1] = cand_fs_[b]; }
+              cand_ts_[b + 1] = t; cand_fs_[b + 1] = f;
+            }
+          Real best_f = kInf, f0 = cand_fs_[ncand];
+          bool have = false;
+          for (int q = 0; q < ncand; ++q)
+            {
+              if (std::fabs(cand_ts_[q] - x_[j]) < 1e-12) continue;
+              if (!have || cand_fs_[q] < best_f - 1e-12)
+                { best_f = cand_fs_[q]; best_t = cand_ts_[q]; have = true; }
             }
           if (!have) return false;
 
           if (check_ && checks_ < 200000)
             {
+              // brute force over ALL kinks with a fresh objective: both
+              // that best_t attains the kink minimum (candidate-set
+              // sufficiency) and that the relative gain bookkeeping
+              // matches absolute local_f differences.
               ++checks_;
+              ts_.clear();
+              for (Real t : cv_t_) ts_.push_back(t);
+              for (const auto& en : ng_) ts_.push_back(en.first);
+              if (zero_cand) ts_.push_back(0.0);
+              if (lo > -kInf) ts_.push_back(lo);
+              if (hi <  kInf) ts_.push_back(hi);
               Real brute = kInf;
               for (Real t : ts_)
-                brute = std::min(brute, local_f(j, t));
-              if (std::fabs(brute - best_f)
+                {
+                  t = clamp(t, lo, hi);
+                  if (std::fabs(t - x_[j]) < 1e-12) continue;
+                  brute = std::min(brute, local_f(j, t));
+                }
+              const Real mine = local_f(j, best_t);
+              if (mine - brute
                   > 1e-6 * std::max(Real(1), std::fabs(brute)))
                 {
                   ++check_fails_;
                   std::fprintf(stderr,
-                    "[fj-check] j=%d sweep=%.12g brute=%.12g (fail %lld)\n",
-                    j, best_f, brute, check_fails_);
+                    "[fj-check] j=%d fast=%.12g brute=%.12g (fail %lld)\n",
+                    j, mine, brute, check_fails_);
+                  if (check_fails_ <= 3)
+                    {
+                      std::fprintf(stderr,
+                        "  lo=%g hi=%g x=%g base_slope=%g best_t=%g\n",
+                        lo, hi, x_[j], base_slope, best_t);
+                      for (size_t e = 0; e < cv_t_.size(); ++e)
+                        std::fprintf(stderr, "  cv t=%.12g d=%.12g\n",
+                                     cv_t_[e], cv_d_[e]);
+                      for (const auto& en : ng_)
+                        std::fprintf(stderr, "  ng t=%.12g d=%.12g\n",
+                                     en.first, en.second);
+                      for (int q = 0; q <= ncand; ++q)
+                        std::fprintf(stderr, "  cand t=%.17g F=%.17g "
+                                     "lf=%.12g dx=%.3g excl=%d\n",
+                                     cand_ts_[q], cand_fs_[q],
+                                     local_f(j, cand_ts_[q]),
+                                     cand_ts_[q] - x_[j],
+                                     std::fabs(cand_ts_[q] - x_[j]) < 1e-12);
+                    }
+                }
+              const Real g2 = local_f(j, x_[j]) - mine;
+              if (std::fabs(g2 - (f0 - best_f))
+                  > 1e-6 * std::max(Real(1), std::fabs(g2)))
+                {
+                  ++check_fails_;
+                  std::fprintf(stderr,
+                    "[fj-check] j=%d gain=%.12g fresh=%.12g (fail %lld)\n",
+                    j, f0 - best_f, g2, check_fails_);
                 }
             }
 
           gain = f0 - best_f;
           return gain > 0;
+        }
+
+void
+FjEngine::wquantile_multi(const Real* tg, int m, Real* out)
+        {
+          // Weighted multi-quantile over (cv_t_, cv_d_): quickselect-style
+          // partitioning, but each node carries the target subrange whose
+          // crossings lie inside it, so all m crossings come out of ONE
+          // pass.  acc = slope mass of kinks strictly left of the node;
+          // node invariant: acc < tg[q] <= acc + mass(node) for q0<=q<q1.
+          qstack_.clear();
+          qstack_.push_back({0, (int)cv_t_.size(), 0, m, Real(0)});
+          while (!qstack_.empty())
+            {
+              QNode nd = qstack_.back();
+              qstack_.pop_back();
+              int l = nd.l, r = nd.r, q0 = nd.q0, q1 = nd.q1;
+              Real acc = nd.acc;
+              while (q0 < q1)
+                {
+                  if (r - l <= 32)
+                    {
+                      // order the window by t (insertion, both arrays)
+                      for (int a2 = l + 1; a2 < r; ++a2)
+                        {
+                          const Real t = cv_t_[a2], d = cv_d_[a2];
+                          int b = a2 - 1;
+                          for (; b >= l && cv_t_[b] > t; --b)
+                            {
+                              cv_t_[b + 1] = cv_t_[b];
+                              cv_d_[b + 1] = cv_d_[b];
+                            }
+                          cv_t_[b + 1] = t;
+                          cv_d_[b + 1] = d;
+                        }
+                      int k = l;
+                      while (k < r && q0 < q1)
+                        {
+                          const Real t = cv_t_[k];
+                          Real w = 0;
+                          while (k < r && cv_t_[k] == t)
+                            { w += cv_d_[k]; ++k; }
+                          acc += w;
+                          while (q0 < q1 && acc >= tg[q0]) out[q0++] = t;
+                        }
+                      // mass exhausted with targets left only via fp
+                      // shortfall in the partition sums: clamp to the
+                      // window's last kink
+                      while (q0 < q1) out[q0++] = cv_t_[r - 1];
+                      break;
+                    }
+                  const Real a2 = cv_t_[l];
+                  const Real b2 = cv_t_[l + (r - l) / 2];
+                  const Real c2 = cv_t_[r - 1];
+                  const Real pv = std::max(std::min(a2, b2),
+                                           std::min(std::max(a2, b2), c2));
+                  // partition: [l, i) strictly below pv, [i, r) >= pv
+                  int i = l;
+                  Real wl = 0;
+                  for (int k = l; k < r; ++k)
+                    if (cv_t_[k] < pv)
+                      {
+                        std::swap(cv_t_[k], cv_t_[i]);
+                        std::swap(cv_d_[k], cv_d_[i]);
+                        wl += cv_d_[i];
+                        ++i;
+                      }
+                  if (i == l)
+                    {
+                      // pivot is the range minimum: fold its kinks
+                      Real wp = 0;
+                      int m2 = l;
+                      for (int k = l; k < r; ++k)
+                        if (cv_t_[k] == pv)
+                          {
+                            std::swap(cv_t_[k], cv_t_[m2]);
+                            std::swap(cv_d_[k], cv_d_[m2]);
+                            wp += cv_d_[m2];
+                            ++m2;
+                          }
+                      acc += wp;
+                      while (q0 < q1 && acc >= tg[q0]) out[q0++] = pv;
+                      l = m2;
+                      continue;
+                    }
+                  // split the target range at acc + wl
+                  int qm = q0;
+                  while (qm < q1 && tg[qm] <= acc + wl) ++qm;
+                  if (qm < q1)   // right side gets [qm, q1)
+                    qstack_.push_back({i, r, qm, q1, acc + wl});
+                  r = i;
+                  q1 = qm;
+                }
+            }
         }
 
 FjEngine::Real
@@ -606,20 +948,24 @@ FjEngine::apply(int j, Real t)
 void
 FjEngine::bump_weights()
         {
-          for (int i : viol_rows_.items)   w_row_[i]   += 1.0;
+          for (int i : viol_rows_.items)
+            { w_row_[i] += 1.0; rows_[i].w += 1.0; }
           // pair bumps also accumulate into never-reset counters: the
           // cumulative per-pair difficulty profile handed to PADM (B+)
           for (int k : viol_cpairs_.items)
             { w_cpair_[k] += 1.0; bump_cpair_[k] += 1.0; }
           for (int k : viol_rpairs_.items)
-            { w_rpair_[k] += 1.0; bump_rpair_[k] += 1.0; }
+            {
+              w_rpair_[k] += 1.0; bump_rpair_[k] += 1.0;
+              rows_[p_.row_pairs[k].first].wp += 1.0;
+            }
           if (cutoff_viol() > kFeasTol) w_cutoff_ += 1.0;
         }
 
 void
-FjEngine::kick()
+FjEngine::kick(int max_candidates)
         {
-          collect_candidates(1, 20);
+          collect_candidates(1, max_candidates);
           int best_j = -1; Real best_t = 0, best_f = kInf;
           for (int j : cand_)
             {
@@ -826,6 +1172,11 @@ FjHeuristic::run(const std::vector<Real>& seed, Real incumbent_obj,
                 }
               moves_ += engine.moves();
               minima += engine.minima();
+              stat_calls_ += engine.stat_calls_;
+              stat_events_ += engine.stat_events_;
+              stat_neg_ += engine.stat_neg_;
+              stat_nnz_ += engine.stat_nnz_;
+              stat_fallback_ += engine.stat_fallback_;
               check_fails += engine.check_fails();
               // fold this walk's pair bumps into the run-spanning profile
               if (bumps_cpair_.size() != problem_.col_pairs.size())
@@ -853,6 +1204,16 @@ FjHeuristic::run(const std::vector<Real>& seed, Real incumbent_obj,
               rng_seed - 43, elapsed(), wall(), polish_wall_,
               wall() - polish_wall_,
               1e6 * (wall() - polish_wall_) / std::max(1LL, moves_));
+          if (::highs::bilevel::util::hbs_env_on("HBS_FJ_DEBUG", false))
+            std::fprintf(stderr,
+              "[fj-stat] jump_calls=%lld ev/call=%.1f neg/call=%.2f "
+              "calls/move=%.1f nnz/call=%.1f fallback=%lld\n",
+              stat_calls_,
+              double(stat_events_) / std::max(1LL, stat_calls_),
+              double(stat_neg_) / std::max(1LL, stat_calls_),
+              double(stat_calls_) / std::max(1LL, moves_),
+              double(stat_nnz_) / std::max(1LL, stat_calls_),
+              stat_fallback_);
           return found;
         }
 
