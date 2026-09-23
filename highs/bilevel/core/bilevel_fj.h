@@ -272,6 +272,9 @@ namespace highs::bilevel
         Real best_obj_ = kInf;
         long long moves_ = 0, triggers_ = 0;
         long long polish_tries_ = 0, polish_feas_ = 0;
+        /// Wall spent inside polisher.run(), so the walk's own cost is
+        /// separable from the LP cost it triggers.
+        Real polish_wall_ = Real(0);
       };
     } // namespace fj
   } // namespace core

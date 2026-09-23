@@ -626,16 +626,39 @@ FjHeuristic::run(const std::vector<Real>& seed, Real incumbent_obj,
           long long fj_steps = 0;
           const double polish_ticks0 =
             det_effort() ? polisher.polish_ticks() : 0.0;
-          auto elapsed = [&] {
-            if (det_effort())
-              return Real(double(fj_steps) / det_fj_steps_per_sec()
-                          + (polisher.polish_ticks() - polish_ticks0)
-                              / det_ticks_per_sec());
+          auto wall = [&] {
             return std::chrono::duration<Real>(
               std::chrono::steady_clock::now() - t0).count();
           };
+          // TWO clamps, for the reason heur_budget documents: ticks are not
+          // seconds.  The effort term keeps the walk reproducible across
+          // machines and must stay; but it is a MODEL, and on bmilplib_160_4
+          // it mis-rates this instance by ~40x -- 493540 moves charged as 2.00
+          // effort-seconds while the lane burned 83s of wall against a 2s cap
+          // (measured 2026-09-23; the whole "root FJ is too expensive to
+          // enable" reputation may be this bug rather than the algorithm).
+          // So take the MAX of the two: whichever budget is exhausted first
+          // stops the walk, and the wall term can only bind where we were
+          // about to break the caller's stated limit anyway.
+          // HBS_FJ_WALL_CLAMP=0 restores the effort-only budget.
+          const bool wall_clamp =
+            ::highs::bilevel::util::hbs_env_on("HBS_FJ_WALL_CLAMP", true);
+          auto elapsed = [&] {
+            if (det_effort())
+              {
+                const Real eff = Real(double(fj_steps) / det_fj_steps_per_sec()
+                                      + (polisher.polish_ticks() - polish_ticks0)
+                                          / det_ticks_per_sec());
+                return wall_clamp ? std::max(eff, wall()) : eff;
+              }
+            return wall();
+          };
 
           const bool check = ::highs::bilevel::util::hbs_env_on("HBS_FJ_CHECK", false);
+          const int fj_sample_ =
+            ::highs::bilevel::util::hbs_env_int("HBS_FJ_SAMPLE", 12);
+          const int fj_cand_ =
+            ::highs::bilevel::util::hbs_env_int("HBS_FJ_CAND", 25);
           Real best = incumbent_obj;
           bool found = false;
           if (!seed.empty())
@@ -724,7 +747,15 @@ FjHeuristic::run(const std::vector<Real>& seed, Real incumbent_obj,
                       || elapsed() - walk_t0 > walk_cap)
                     break;
                   ++fj_steps;
-                  const bool pair_ok = engine.step(12, 25);
+                  // (12, 25) was hardcoded: every step samples 12 violated
+                  // constraints, collects up to 25 candidate variables, and
+                  // runs the full 1-D minimizer on ALL of them to apply ONE
+                  // move.  That is ~25 minimizer evaluations per move, and it
+                  // is why the walk costs 116-594 us/move where the
+                  // deterministic model assumes 4 (measured 2026-09-23:
+                  // walk_wall is 99% of the lane, the polish LPs are 0.01s).
+                  // Tunable so the trade can be measured.
+                  const bool pair_ok = engine.step(fj_sample_, fj_cand_);
                   ++since_polish;
                   if (!pair_ok
                       && !(engine.minima() > 0 && since_polish >= 2000))
@@ -747,8 +778,12 @@ FjHeuristic::run(const std::vector<Real>& seed, Real incumbent_obj,
                   ++polish_tries_;
                   const Real cap = std::max(Real(0.2),
                     std::min(Real(1), time_cap - elapsed()));
-                  if (!polisher.run(engine.point(), cap,
-                                    /*kkt_consistent=*/true))
+                  const auto pol0 = std::chrono::steady_clock::now();
+                  const bool pol_ok = polisher.run(engine.point(), cap,
+                                                   /*kkt_consistent=*/true);
+                  polish_wall_ += std::chrono::duration<Real>(
+                    std::chrono::steady_clock::now() - pol0).count();
+                  if (!pol_ok)
                     continue;
                   ++polish_feas_;
                   const Real obj = polisher.best_obj();
@@ -791,10 +826,13 @@ FjHeuristic::run(const std::vector<Real>& seed, Real incumbent_obj,
           if (::highs::bilevel::util::hbs_env_on("HBS_FJ_DEBUG", false))
             std::fprintf(stderr,
               "[fj-dbg] moves=%lld (%.0f/s) minima=%lld triggers=%lld "
-              "polish=%lld/%lld sigmas=%zu restarts=%u secs=%.2f\n",
-              moves_, moves_ / std::max(Real(1e-9), elapsed()), minima,
+              "polish=%lld/%lld sigmas=%zu restarts=%u secs=%.2f wall=%.2f "
+              "polish_wall=%.2f walk_wall=%.2f us_per_move=%.1f\n",
+              moves_, moves_ / std::max(Real(1e-9), wall()), minima,
               triggers_, polish_feas_, polish_tries_, sigmas_.size(),
-              rng_seed - 43, elapsed());
+              rng_seed - 43, elapsed(), wall(), polish_wall_,
+              wall() - polish_wall_,
+              1e6 * (wall() - polish_wall_) / std::max(1LL, moves_));
           return found;
         }
 
