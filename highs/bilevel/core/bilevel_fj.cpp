@@ -310,7 +310,27 @@ FjEngine::best_jump(int j, Real& best_t, Real& gain)
           const Real lo = p_.col_lo[j], hi = p_.col_hi[j];
           ev_.clear();
           Real base_slope = 0;
-          auto event = [&](Real t, Real d) { ev_.push_back({t, d}); };
+          // PRUNE AT PUSH, because the sort is the single largest cost in the
+          // walk (perf on bmilplib_160_4 with FJ dominating: introsort 34.9%,
+          // best_jump 32.9%) and the sweep below discards every event outside
+          // [t_start, hi] after paying to sort it.
+          //
+          // Semantics are preserved exactly, not approximately:
+          //   * t <= lo: the sweep folds these into the running slope before
+          //     it starts stepping (its `while (ev_[idx].first <= t_start)`
+          //     loop, where t_start == lo whenever lo is finite), so folding
+          //     them into base_slope here is the same arithmetic, minus the
+          //     sort.  With lo == -inf nothing is folded, since t_start then
+          //     depends on ev_.front() itself.
+          //   * t > hi: the sweep stops at `hi + 1e-12` and never reads them.
+          // Guarded by HBS_FJ_CHECK, which re-evaluates the sweep against a
+          // fresh objective and reports mismatches.
+          const bool prune_lo = lo > -kInf;
+          auto event = [&](Real t, Real d) {
+            if (prune_lo && t <= lo) { base_slope += d; return; }
+            if (t > hi + Real(1e-12)) return;
+            ev_.push_back({t, d});
+          };
 
           for (int e = p_.cstart[j]; e < p_.cstart[j + 1]; ++e)
             {
