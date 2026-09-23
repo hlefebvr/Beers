@@ -62,7 +62,8 @@ enum HighsBilevelExitCode : int {
 enum HighsBilevelLongOpt : int {
   kOptParallelTree = 1001,  // --parallel-tree
   kOptSeed         = 1002,  // --seed <n>
-  kOptHighsOption  = 1003   // --highs-option name=value (repeatable)
+  kOptHighsOption  = 1003,  // --highs-option name=value (repeatable)
+  kOptSerialTree   = 1004   // --serial-tree (force serial tree at j >= 2)
 };
 
 static int
@@ -103,6 +104,7 @@ main(int argc, char** argv)
     { "presolve",             required_argument, nullptr, 'p' },
     // long-only options (no short letter): values above the char range
     { "parallel-tree",        no_argument,       nullptr, kOptParallelTree },
+    { "serial-tree",          no_argument,       nullptr, kOptSerialTree },
     { "seed",                 required_argument, nullptr, kOptSeed },
     { "highs-option",         required_argument, nullptr, kOptHighsOption },
     { "help",                 no_argument,       nullptr, 'h' },
@@ -130,9 +132,10 @@ main(int argc, char** argv)
   const bool  add_vis       = true;
   int         branching_rule = 0;  // 0=max-product, 1=pseudocost
   int         threads = 1;         // >1 enables parallel heuristics + probing
-  // Parallel TREE search needs both -j >= 2 and this switch (it maps to the
-  // HiGHS option parallel=on, which -j alone never sets).  Off by default.
-  bool        parallel_tree = false;
+  // Parallel TREE search. Tri-state: -1 = auto (DEFAULT ON at -j >= 2),
+  // 1 = forced on (--parallel-tree), 0 = forced off (--serial-tree). The
+  // effective bool is resolved from this and the thread count below.
+  int         parallel_tree_mode = -1;
   int         random_seed = 0;     // HiGHS random_seed for the KKT model (0 = default)
   // --highs-option name=value, repeatable; applied to the KKT model last.
   std::vector<std::pair<std::string, std::string>> highs_options;
@@ -178,14 +181,14 @@ main(int argc, char** argv)
       "  -t, --time-limit <secs>   wall-clock limit\n"
       "  -r, --relaxation <mode>   lp-lp (default) | mip-lp\n"
       "  -b, --branching-rule <r>  max-product (default) | pseudocost\n"
-      "  -j, --threads <n>         parallel heuristics and probing (default 1).\n"
-      "                            Tree search stays SERIAL unless --parallel-tree.\n"
-      "      --parallel-tree       parallel branch-and-bound tree search on the\n"
-      "                            -j threads; needs -j >= 2. The TREE only: the\n"
-      "                            side probe and PADM portfolio that -j alone\n"
-      "                            enables stay off, so root/heuristics are the\n"
-      "                            -j 1 ones (override: HIGHS_COMPL_PROBE_BACKGROUND=1,\n"
-      "                            HBS_PADM_PORTFOLIO=1)\n"
+      "  -j, --threads <n>         thread count (default 1). At -j >= 2 the\n"
+      "                            root probe and tree run in parallel BY DEFAULT.\n"
+      "      --parallel-tree       force parallel tree on (default at -j >= 2)\n"
+      "      --serial-tree         force the tree SERIAL even at -j >= 2\n"
+      "                            (parallel tree parallelises the TREE only; the\n"
+      "                            side probe and PADM portfolio stay off so\n"
+      "                            root/heuristics match -j 1. Override:\n"
+      "                            HIGHS_COMPL_PROBE_BACKGROUND=1, HBS_PADM_PORTFOLIO=1)\n"
       "      --seed <n>            HiGHS random_seed for the KKT model (default 0)\n"
       "      --highs-option k=v    raw HiGHS option for the KKT model, applied\n"
       "                            last; repeatable (measurement passthrough)\n"
@@ -240,7 +243,8 @@ main(int argc, char** argv)
         case 'i': instance_path = optarg;  break;
         case 't': time_limit    = parse_int(optarg, "time limit (-t)"); break;
         case 'j': threads       = std::max(1, parse_int(optarg, "thread count (-j)")); break;
-        case kOptParallelTree: parallel_tree = true; break;
+        case kOptParallelTree: parallel_tree_mode = 1; break;
+        case kOptSerialTree:   parallel_tree_mode = 0; break;
         case kOptSeed: random_seed = parse_int(optarg, "random seed (--seed)"); break;
         case kOptHighsOption:
           {
@@ -348,24 +352,30 @@ main(int argc, char** argv)
     setenv("HBS_VERBOSE", "1", 1);
   else
     unsetenv("HBS_VERBOSE");
-  // --parallel-tree parallelises the TREE and nothing else: the two -j >= 2
+  // Resolve the parallel-tree tri-state: auto (-1) turns it ON at -j >= 2.
+  // --serial-tree (mode 0) forces it off; --parallel-tree (mode 1) forces on
+  // (and warns if -j < 2, where the tree stays serial regardless).
+  const bool parallel_tree =
+      (parallel_tree_mode == 1) ||
+      (parallel_tree_mode == -1 && threads >= 2);
+  if (parallel_tree_mode == 1 && threads < 2)
+    std::cerr << "Warning: --parallel-tree needs -j >= 2; ignored at -j "
+              << threads << "\n";
+  // Parallel-tree parallelises the TREE and nothing else: the two -j >= 2
   // features outside the tree -- the background side probe (which also
   // re-arms on every incumbent and lands fixings mid-tree) and the PADM
   // portfolio (a different root incumbent than the serial chain) -- are
-  // turned off so that a -j N --parallel-tree run has exactly the -j 1
-  // root, presolve and heuristics, and differs from -j 1 in the tree
-  // alone.  That is what makes a speedup measurement attributable.  Both
-  // knobs keep their existing env override: an explicit value set by the
-  // caller wins (overwrite = 0).  -j N without --parallel-tree is unchanged
-  // (side probe + portfolio on, serial tree).
+  // turned off so that the parallel run has exactly the -j 1 root, presolve
+  // and heuristics, and differs from -j 1 in the tree alone.  That is what
+  // makes a speedup measurement attributable.  Both knobs keep their env
+  // override: an explicit value set by the caller wins (overwrite = 0) --
+  // this is the hook for the background-probe A/B (set
+  // HIGHS_COMPL_PROBE_BACKGROUND=1 to re-enable it under parallel tree).
   if (parallel_tree && threads >= 2)
     {
       setenv("HIGHS_COMPL_PROBE_BACKGROUND", "0", 0);
       setenv("HBS_PADM_PORTFOLIO", "0", 0);
     }
-  else if (parallel_tree)
-    std::cerr << "Warning: --parallel-tree needs -j >= 2; ignored at -j "
-              << threads << "\n";
 
   if (instance_path.empty())
     {

@@ -3080,21 +3080,23 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   // By-products (shared with the background side-probe), always harvested.
   double improving_lb = -kHighsInf;
   std::vector<ProbeProof> proofs;
-  // Parallel root pass (HIGHS_COMPL_PROBE_PAR = N workers; DEFAULT OFF):
-  // fan the value-ordered scan out round-robin across k workers (private
-  // detached domains + hardened LP copies, coupled through the decision bus).
-  // Measured net-neutral-to-loss on the 4-core dev box (bandwidth-bound);
-  // opt-in only for hardware whose bandwidth scales with cores.
-  // (measurements: docs/compl_probe.md)
+  // Parallel root pass (HIGHS_COMPL_PROBE_PAR = N workers): fan the
+  // value-ordered scan out round-robin across k workers (private detached
+  // domains + hardened LP copies, coupled through the decision bus).
+  // DEFAULT ON for j>=2 (auto): the env is now an override -- unset means
+  // "use all j threads", =0 forces the serial pass, =N pins N workers.
+  // (measurements: docs/compl_probe.md; the earlier default-off note was a
+  // 4-core bandwidth-bound reading, superseded by the parallel-prereqs
+  // default.)
   static const int par_env = [] {
     const char* p = std::getenv("HIGHS_COMPL_PROBE_PAR");
-    return p ? std::atoi(p) : 0;
+    return p ? std::atoi(p) : -1;  // -1 = auto (default on at j>=2)
   }();
   int num_workers = 1;
   if (par_env != 0 && !seed_pseudocost && use_lp && pairs.size() >= 64) {
     const int nt = (int)highs::parallel::num_threads();
     if (nt >= 2)
-      num_workers = std::min(nt, par_env > 0 ? par_env : 4);
+      num_workers = std::min(nt, par_env > 0 ? par_env : nt);  // auto -> nt
   }
   bool proved_no_improvement = false;
   if (num_workers > 1) {
