@@ -245,6 +245,15 @@ struct HighsMipSolverData {
   // mipsolver.numCol() and drops it on any mismatch (e.g. a restart
   // re-presolve).
   std::vector<double> sd_plain_rootlpsol;
+  // Vacuous-gate seed (docs/root_lp_racing.md): the probe's optimal basis
+  // on the plain presolved LP.  When the gate was VACUOUS the plain optimum
+  // already satisfies the appended corner rows, so the first root LP is
+  // seeded with this basis plus those rows basic and the cold solve becomes
+  // a few pivots.  EF cases never seed (warm-starting across the EF row was
+  // measured harmful: the row is the bound).  Consumed once by
+  // seedRootLpFromVacuousProbe.
+  HighsBasis sd_probe_basis;
+  bool sd_gate_vacuous = false;
   // Root LP snapshot for complementarityPropagateRootRedcost: reduced
   // costs, values, the lower bounds the LP was solved over, and its
   // objective
@@ -968,6 +977,10 @@ struct HighsMipSolverData {
   HighsLpRelaxation::Status evaluateRootLp(HighsMipWorker& worker);
 
   void evaluateRootNode(HighsMipWorker& worker);
+  // Install sd_probe_basis (extended by the appended rows as basic) on the
+  // root LP before its first solve when the SD gate was vacuous; returns
+  // true iff a basis was installed.  HBS_SD_VACUOUS_SEED=0 disables.
+  bool seedRootLpFromVacuousProbe();
 
   // The root heuristics pass of evaluateRootNode (reduced-cost fixing, RENS,
   // feasibility pump, with the LP re-solves and extra separation rounds they

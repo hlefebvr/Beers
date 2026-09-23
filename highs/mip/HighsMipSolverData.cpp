@@ -5824,6 +5824,37 @@ HighsMipSolverData::RootRestartOutcome HighsMipSolverData::performRootRestart(
   return RootRestartOutcome::kReturnClockOff;
 }
 
+bool HighsMipSolverData::seedRootLpFromVacuousProbe() {
+  static const bool seed_on =
+      ::highs::bilevel::util::hbs_env_on("HBS_SD_VACUOUS_SEED", true);
+  if (!seed_on || !sd_gate_vacuous || !sd_probe_basis.valid) return false;
+  sd_gate_vacuous = false;  // one shot
+  const HighsInt num_col = mipsolver.numCol();
+  const HighsInt num_row = mipsolver.numRow();
+  if ((HighsInt)sd_probe_basis.col_status.size() != num_col ||
+      (HighsInt)sd_probe_basis.row_status.size() > num_row) {
+    sd_probe_basis = HighsBasis();
+    return false;
+  }
+  const HighsInt probe_rows = (HighsInt)sd_probe_basis.row_status.size();
+  HighsBasis basis = sd_probe_basis;
+  sd_probe_basis = HighsBasis();
+  // Rows appended after the probe (the SD corner rows) are basic: the plain
+  // optimum satisfies them, so their slacks sit strictly inside.
+  basis.row_status.resize(num_row, HighsBasisStatus::kBasic);
+  basis.valid = true;
+  basis.alien = true;
+  basis.useful = true;
+  getLp().getLpSolver().setBasis(basis,
+                                 "HighsMipSolverData::seedRootLpFromVacuousProbe");
+  if (highs::bilevel::util::hbs_verbose())
+    highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+                 "[sd-root-agg] vacuous gate: root LP seeded with the probe's "
+                 "basis (%d appended rows basic)\n",
+                 (int)(num_row - probe_rows));
+  return true;
+}
+
 void HighsMipSolverData::evaluateRootNode(HighsMipWorker& worker) {
   // The analytic centre only feeds central rounding (a heuristic that cannot
   // produce complementarity-feasible points) and bound fixing; skip the IPM
@@ -5896,7 +5927,10 @@ restart:
   if (firstrootbasis.valid)
     getLp().getLpSolver().setBasis(firstrootbasis,
                                    "HighsMipSolverData::evaluateRootNode");
-  else if (mipsolver.options_mip_->mip_root_presolve_only)
+  else if (seedRootLpFromVacuousProbe()) {
+    // basis installed; the warm solve skips LP presolve as the
+    // firstrootbasis path does
+  } else if (mipsolver.options_mip_->mip_root_presolve_only)
     getLp().getLpSolver().setOptionValue("presolve", kHighsOffString);
   else
     getLp().getLpSolver().setOptionValue("presolve", kHighsOnString);
