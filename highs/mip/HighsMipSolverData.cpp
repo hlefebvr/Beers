@@ -3290,6 +3290,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
     const double _probe_dt = mipsolver.timer_.read() - probe_t0;
     complprobetime += _probe_dt;    // budget tracker (reset per runSetup)
     root_probe_time_ += _probe_dt;  // cumulative timing (never reset)
+    if (in_root_lp_eval_ > 0) root_probe_time_in_lp_ += _probe_dt;
     root_probe_decisions_ += (int64_t)decisions.size();
     if (probeEnv().trace)
       fprintf(stderr,
@@ -4959,6 +4960,8 @@ bool HighsMipSolverData::addIncumbent(const std::vector<double>& sol,
         const double _rc_t0 = mipsolver.timer_.read();
         complementarityPropagateRootRedcost();
         compl_redcost_time_ += mipsolver.timer_.read() - _rc_t0;
+        if (in_root_lp_eval_ > 0)
+          compl_redcost_time_in_lp_ += mipsolver.timer_.read() - _rc_t0;
       }
       // The probe's only product is complementarity pair fixings, which serve
       // the tree.  Once `lower_bound > optimality_limit` the bound certifies
@@ -5341,6 +5344,14 @@ HighsLpRelaxation::Status HighsMipSolverData::evaluateRootLp(
     double t0;
     ~LpTimeAccum() { acc += t.read() - t0; }
   } _lp_accum{mipsolver.timer_, root_lp_time_, mipsolver.timer_.read()};
+  // Mark the region root_lp_time_ covers, so the probe / redcost passes that
+  // run from inside it can be told from the ones that do not (see the
+  // *_in_lp_ members).
+  struct RootLpEvalScope {
+    int& depth;
+    explicit RootLpEvalScope(int& d) : depth(d) { ++depth; }
+    ~RootLpEvalScope() { --depth; }
+  } _root_lp_scope{in_root_lp_eval_};
   do {
     getDomain().propagate();
 
@@ -5437,6 +5448,8 @@ HighsLpRelaxation::Status HighsMipSolverData::evaluateRootLp(
           const double _rc_t0 = mipsolver.timer_.read();
           complementarityAddRootRedcost(getLp());
           compl_redcost_time_ += mipsolver.timer_.read() - _rc_t0;
+        if (in_root_lp_eval_ > 0)
+          compl_redcost_time_in_lp_ += mipsolver.timer_.read() - _rc_t0;
         }
         complementarityProbeSeedLp(getLp());
         if (upper_limit != kHighsInf) {
@@ -5445,6 +5458,10 @@ HighsLpRelaxation::Status HighsMipSolverData::evaluateRootLp(
             const double _rc_t0 = mipsolver.timer_.read();
             complementarityPropagateRootRedcost();
             compl_redcost_time_ += mipsolver.timer_.read() - _rc_t0;
+            if (in_root_lp_eval_ > 0)
+              compl_redcost_time_in_lp_ += mipsolver.timer_.read() - _rc_t0;
+        if (in_root_lp_eval_ > 0)
+          compl_redcost_time_in_lp_ += mipsolver.timer_.read() - _rc_t0;
           }
           // Same root-closed guard as in addIncumbent: the `lower_bound >
           // optimality_limit` prune below is the very next statement, so

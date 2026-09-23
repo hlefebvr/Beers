@@ -295,6 +295,18 @@ struct HighsMipSolverData {
   // this one is never reset so the [root-timing] delta stays valid across the
   // internal restarts that call runSetup mid-root.
   double root_probe_time_ = 0.0;
+  // The part of compl_redcost_time_ / root_probe_time_ that was accrued
+  // INSIDE evaluateRootLp, i.e. the part that root_lp_time_ contains.  The
+  // report's pure root-LP figure subtracts exactly this, not the totals:
+  // complementarityRootProbe also runs from addIncumbent, outside the root
+  // LP clock, and subtracting that pass too drove the "(root LP)" row to
+  // 0.00 on probe-heavy instances (neos-848589_0_100: probe 97.9 s, root LP
+  // reported 0.00 while its first display line came at 229 s).
+  double root_probe_time_in_lp_ = 0.0;
+  double compl_redcost_time_in_lp_ = 0.0;
+  // True while evaluateRootLp's clock is running (nesting counter: the root
+  // LP loop re-enters through resolveLp).
+  int in_root_lp_eval_ = 0;
   // Sides the serial root probe decided, summed over its passes -- the Root
   // block reports the probe next to what it cost (HighsMipSolver::run).
   int64_t root_probe_decisions_ = 0;

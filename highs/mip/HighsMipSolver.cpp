@@ -1144,7 +1144,14 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
       const double t_sep = mipdata_->root_sep_time_;
       const double t_rc = mipdata_->compl_redcost_time_;
       const double t_pr = mipdata_->root_probe_time_;
-      const double t_lp = std::max(0.0, mipdata_->root_lp_time_ - t_rc - t_pr);
+      // Only the probe / redcost passes that ran INSIDE evaluateRootLp are
+      // part of root_lp_time_; subtracting the totals (which include the
+      // pass complementarityRootProbe makes from addIncumbent) zeroed this
+      // row on probe-heavy instances.
+      const double t_lp =
+          std::max(0.0, mipdata_->root_lp_time_ -
+                            mipdata_->compl_redcost_time_in_lp_ -
+                            mipdata_->root_probe_time_in_lp_);
       const double t_root = t_lp + t_sep + t_heur_root + t_rc + t_pr;
       const double t_bnb = std::max(0.0, solve_total - t_root - t_heur_node);
       const double t_pre = profiling_->read(kPresolveTime, kMipRecord) +
@@ -1181,8 +1188,8 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
     callRecord(kSolveTime);
     // Bilevel: break the solve phase into root sub-phases + branch-and-bound.
     // root_lp_time_ includes the compl redcost/probe calls made within root LP
-    // evaluation, so subtract them for the pure root-LP figure (as the old
-    // [root-timing] block did); B&B is the residual after all root work.
+    // evaluation, so subtract THOSE (the *_in_lp_ counters, not the totals)
+    // for the pure root-LP figure; B&B is the residual after all root work.
     if (orig_model_->bilevel_.from_bilevel_driver()) {
       const double solve_total = profiling_->read(kSolveTime, kMipRecord) +
                                  profiling_->read(kSolveTime, kSubMipRecord);
@@ -1196,7 +1203,14 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
       const double t_sep = mipdata_->root_sep_time_;
       const double t_rc = mipdata_->compl_redcost_time_;
       const double t_pr = mipdata_->root_probe_time_;
-      const double t_lp = std::max(0.0, mipdata_->root_lp_time_ - t_rc - t_pr);
+      // Only the probe / redcost passes that ran INSIDE evaluateRootLp are
+      // part of root_lp_time_; subtracting the totals (which include the
+      // pass complementarityRootProbe makes from addIncumbent) zeroed this
+      // row on probe-heavy instances.
+      const double t_lp =
+          std::max(0.0, mipdata_->root_lp_time_ -
+                            mipdata_->compl_redcost_time_in_lp_ -
+                            mipdata_->root_probe_time_in_lp_);
       const double t_bnb =
           std::max(0.0, solve_total - t_heur - t_sep - t_lp - t_rc - t_pr);
       highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
