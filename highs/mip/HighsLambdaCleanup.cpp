@@ -376,6 +376,23 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
   if (!worker.lp || worker.generation != generation || worker.elastic)
     buildWorkerLp(*this, mipdata, worker, /*elastic=*/false);
   Highs& lp = *worker.lp;
+  // Bound every cleanup solve by the remaining wall time.  worker.lp is a
+  // separate persistent Highs with no deadline of its own; a node whose
+  // branch() runs after -t would otherwise grind a full (often large) LP --
+  // and run() fires several (warm, cold retry, mixed-row probe) -- for
+  // 100+ s past the limit, the tree driver only re-checking the clock at the
+  // next node (the cause of the -j>=2 wall-limit overruns on the pair
+  // models).  getRunTime() + remaining mirrors the node LP
+  // (HighsLpRelaxation::run); once the wall is spent the solves return at
+  // iteration 0 with kTimeLimit, which the !ok path below already treats as
+  // a sound fallback -- never a prune.
+  {
+    const double outer_tl = mipdata.mipsolver.options_mip_->time_limit;
+    if (outer_tl < kHighsInf) {
+      const double remaining = outer_tl - mipdata.mipsolver.timer_.read();
+      lp.setOptionValue("time_limit", lp.getRunTime() + std::max(0.0, remaining));
+    }
+  }
   const HighsInt n = (HighsInt)float_cols.size();
 
   // Float column bounds = the node's local domain (branching fixings + FBBT
@@ -627,6 +644,17 @@ bool HighsLambdaCleanup::repairAtFixedPrimal(
     HighsInt cap = cap_env;
     if (cap < 0) cap = std::max((HighsInt)10000, (HighsInt)(20 * n));
     lp.setOptionValue("simplex_iteration_limit", cap == 0 ? kHighsIInf : cap);
+  }
+  // Same wall-time bound as run(): this caller's cold solves can be very large
+  // (float set seeded from every pair), so an uncapped or high iteration cap
+  // must not let one solve run past -t.  A time-limited LP returns non-optimal,
+  // which the status handling below maps to kNoVerdict (never a prune/repair).
+  {
+    const double outer_tl = mipdata.mipsolver.options_mip_->time_limit;
+    if (outer_tl < kHighsInf) {
+      const double remaining = outer_tl - mipdata.mipsolver.timer_.read();
+      lp.setOptionValue("time_limit", lp.getRunTime() + std::max(0.0, remaining));
+    }
   }
 
   // Float bounds come from the MODEL, which already carries every dual-side

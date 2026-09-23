@@ -1585,17 +1585,37 @@ bool HighsTreeSearchDriver::run() {
     // dual bound below the incumbent; dropping them here would report gap 0
     // where the true residual is the gap tolerance (review 2026-09-22, S2).
     double lb_pub = kHighsInf;
-    for (HighsInt i = 0; i < k; ++i)
-      lb_pub = std::min(lb_pub, st.pub[i]->getBestLowerBound());
+    int64_t open_pub = 0;
     for (HighsInt i = 0; i < k; ++i) {
-      while (!st.pub[i]->empty()) {
-        HighsNodeQueue::OpenNode n(st.pub[i]->popBestNode());
-        mipdata_->nodequeue.emplaceNode(std::move(n.domchgstack),
-                                        std::move(n.branchings), n.lower_bound,
-                                        n.estimate, n.depth);
-      }
+      lb_pub = std::min(lb_pub, st.pub[i]->getBestLowerBound());
+      open_pub += st.pub[i]->numActiveNodes();
     }
-    mipdata_->display_open_nodes_override_ = -1;
+    // Move the leftover frontier back into the global queue so anything after
+    // run() sees it -- but ONLY when the tree finished on its own.  On a LIMIT
+    // stop (time/nodes) the frontier is discarded at the top level anyway, and
+    // draining it is O(N log N) in the open-node count: on a fast pair model
+    // that frontier reaches ~10^6 nodes, and moving them one at a time through
+    // emplaceNode/link ground on for 100+ s PAST -t -- the whole solve then
+    // overran the wall limit and was SIGKILLed with no report.  The reported
+    // dual bound never needed the move (lb_pub already holds the frontier
+    // minimum, suboptimal nodes included); on a limit stop keep the frontier
+    // in the soon-freed public queues and report its size via the override.
+    // On natural termination the public queues are empty, so this is free.
+    const bool limit_stop = mipdata_->checkLimits();
+    if (!limit_stop) {
+      for (HighsInt i = 0; i < k; ++i) {
+        while (!st.pub[i]->empty()) {
+          HighsNodeQueue::OpenNode n(st.pub[i]->popBestNode());
+          mipdata_->nodequeue.emplaceNode(std::move(n.domchgstack),
+                                          std::move(n.branchings), n.lower_bound,
+                                          n.estimate, n.depth);
+        }
+      }
+      mipdata_->display_open_nodes_override_ = -1;
+    } else {
+      mipdata_->display_open_nodes_override_ =
+          mipdata_->nodequeue.numActiveNodes() + open_pub;
+    }
     if (st.infeasible.load() || mipdata_->getDomain().infeasible()) {
       mipdata_->nodequeue.clear();
       mipdata_->pruned_treeweight = 1.0;
