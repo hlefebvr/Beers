@@ -439,6 +439,16 @@ class HighsLpRelaxation {
 
   Status run(bool resolve_on_error = true);
 
+  // Root LP racing (bilevel-only; docs/root_lp_racing.md).  At the main
+  // MIP's first basis-less root solve, dual simplex runs alone for a static
+  // grace period; if it has not finished, IPX / HiPO (and optionally primal
+  // simplex) lanes start on private copies of the LP and the first optimal
+  // finisher wins.  runRootRace returns the call status of the solve that
+  // left its result in lpsolver (an IPM winner's basis has been installed
+  // and re-solved warm).
+  bool rootRaceEligible(bool valid_basis, bool use_simplex) const;
+  HighsStatus runRootRace(double this_time_limit);
+
   Highs& getLpSolver() { return lpsolver; }
   const Highs& getLpSolver() const { return lpsolver; }
 
