@@ -437,6 +437,14 @@ class HighsLpRelaxation {
 
   Status resolveLp(HighsDomain* domain = nullptr);
 
+  // The simplex option block every relaxation instance gets (scaling, DSE
+  // carry, price / update settings, seed, tolerances).  Shared with the SD
+  // root aggregate's plain-LP probe so that LP is solved the way the root
+  // LP is (docs/root_lp_racing.md: opm2-z10-s4 probe 62 s vs root LP 19 s
+  // on the same LP under a default Highs).
+  static void applyRelaxationSolverOptions(Highs& h,
+                                           const HighsOptions& mip_options);
+
   Status run(bool resolve_on_error = true);
 
   // Root LP racing (bilevel-only; docs/root_lp_racing.md).  At the main

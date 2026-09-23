@@ -214,15 +214,15 @@ double HighsLpRelaxation::slackUpper(HighsInt row,
 // Parameter creating_mip_solver_data is false by default, and is only
 // set true when the HighsLpRelaxation instance is created as part of
 // a new HighsMipSolverData instance
-HighsLpRelaxation::HighsLpRelaxation(const HighsMipSolver& mipsolver)
-    : mipsolver(mipsolver), worker_(nullptr) {
+void HighsLpRelaxation::applyRelaxationSolverOptions(
+    Highs& lpsolver, const HighsOptions& mo) {
   lpsolver.setOptionValue("output_flag", false);
   // (temporary A/B experiment) node LPs pay an O(nnz) scale/unscale
   // round-trip on every solve; presolved MIP matrices are usually
   // well-scaled already.
   if (std::getenv("HIGHS_MIP_LP_NO_SCALING"))
     lpsolver.setOptionValue("simplex_scale_strategy", 0);
-  lpsolver.setOptionValue("random_seed", mipsolver.options_mip_->random_seed);
+  lpsolver.setOptionValue("random_seed", mo.random_seed);
   // Forward the simplex tuning options to the node LP solver: they are
   // set on the MIP-level Highs instance, which otherwise only passes
   // logging, seed and tolerances through.
@@ -234,7 +234,7 @@ HighsLpRelaxation::HighsLpRelaxation(const HighsMipSolver& mipsolver)
         "simplex_dual_edge_weight_strategy",
         (HighsInt)highs::bilevel::util::hbs_env_int(
             "HBS_NODE_EDGEWT",
-            (int)mipsolver.options_mip_->simplex_dual_edge_weight_strategy));
+            (int)mo.simplex_dual_edge_weight_strategy));
   }
   // EXPERIMENT: warm B&B node re-solves start from a near-optimal parent basis;
   // cost perturbation then costs extra cleanup pivots.  HBS_NODE_NO_PERTURB=1
@@ -245,7 +245,7 @@ HighsLpRelaxation::HighsLpRelaxation(const HighsMipSolver& mipsolver)
         "dual_simplex_cost_perturbation_multiplier",
         (np && std::atoi(np) != 0)
             ? 0.0
-            : mipsolver.options_mip_->dual_simplex_cost_perturbation_multiplier);
+            : mo.dual_simplex_cost_perturbation_multiplier);
   }
   // The node LP is the warm, same-dimension re-solve pattern the frozen
   // random-vector reuse was measured on, so enable it HERE rather than
@@ -264,25 +264,30 @@ HighsLpRelaxation::HighsLpRelaxation(const HighsMipSolver& mipsolver)
   // read back -- and the only place worth paying the scatter for.
   lpsolver.setOptionValue("simplex_carry_dse_weights", true);
   lpsolver.setOptionValue("simplex_price_strategy",
-                          mipsolver.options_mip_->simplex_price_strategy);
+                          mo.simplex_price_strategy);
   lpsolver.setOptionValue("simplex_update_limit",
-                          mipsolver.options_mip_->simplex_update_limit);
+                          mo.simplex_update_limit);
   // Do NOT let the MIP-level scale strategy clobber the HIGHS_MIP_LP_NO_SCALING
   // override applied above; only forward it when no-scaling wasn't requested.
   if (!std::getenv("HIGHS_MIP_LP_NO_SCALING"))
     lpsolver.setOptionValue("simplex_scale_strategy",
-                            mipsolver.options_mip_->simplex_scale_strategy);
+                            mo.simplex_scale_strategy);
   // Set primal feasibility tolerance for LP solves according to
   // mip_feasibility_tolerance, and smaller tolerance for dual
   // feasibility
   double mip_primal_feasibility_tolerance =
-      mipsolver.options_mip_->mip_feasibility_tolerance;
+      mo.mip_feasibility_tolerance;
   double mip_dual_feasibility_tolerance =
-      mipsolver.options_mip_->mip_feasibility_tolerance * 0.1;
+      mo.mip_feasibility_tolerance * 0.1;
   lpsolver.setOptionValue("primal_feasibility_tolerance",
                           mip_primal_feasibility_tolerance);
   lpsolver.setOptionValue("dual_feasibility_tolerance",
                           mip_dual_feasibility_tolerance);
+}
+
+HighsLpRelaxation::HighsLpRelaxation(const HighsMipSolver& mipsolver)
+    : mipsolver(mipsolver), worker_(nullptr) {
+  applyRelaxationSolverOptions(lpsolver, *mipsolver.options_mip_);
   status = Status::kNotSet;
   numlpiters = 0;
   avgSolveIters = 0;

@@ -19,6 +19,7 @@
 
 #include "Highs.h"
 #include "mip/HighsCutSafety.h"
+#include "mip/HighsLpRelaxation.h"
 #include "mip/HighsCutSense.h"
 #include "mip/HighsMipSolverData.h"
 
@@ -667,6 +668,11 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     const double t0 = mipsolver.timer_.read();
     const double tl = mipsolver.options_mip_->time_limit;
     Highs probe;
+    // Solved the way the root LP is solved (the relaxation's simplex
+    // settings), not as a default Highs: on opm2-z10-s4 the default probe
+    // took 62 s for an LP the root then solved in 19 s.
+    HighsLpRelaxation::applyRelaxationSolverOptions(probe,
+                                                    *mipsolver.options_mip_);
     probe.setOptionValue("output_flag", false);
     // No `threads` here: the solve goes through runAuxiliary(), which sets
     // it to fit the calling thread (mip/HighsAuxiliarySolve.h).  A pinned
