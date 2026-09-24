@@ -83,6 +83,12 @@ namespace highs::bilevel::util
   {
     return log_styled() ? "\033[1;38;5;25m" + s + "\033[0m" : s;
   }
+  /// Any SGR style ("32" green, "33" yellow, "1" bold), terminal only.
+  inline std::string log_sgr(const char* sgr, const std::string& s)
+  {
+    return log_styled() ? std::string("\033[") + sgr + "m" + s + "\033[0m"
+                        : s;
+  }
   /// The one mark a reader looks for: the injected heuristic.
   inline std::string log_accent(const std::string& s)
   {

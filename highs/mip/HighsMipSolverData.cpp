@@ -5210,13 +5210,20 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
       printSolutionSourceKey();
     std::string work_string0 = timeless_log ? "   Work" : "      Work      ";
     std::string work_string1 = timeless_log ? "LpIters" : "LpIters     Time";
+    const std::string hdr0 = highsFormatToString(
+        "        Nodes      |    B&B Tree     |            Objective Bounds              |  Dynamic Constraints |%s %s",
+        compl_hdr0.c_str(), work_string0.c_str());
+    const std::string hdr1 = highsFormatToString(
+        "Src  Proc. InQueue |  Leaves   Expl. | BestBound       BestSol              Gap |   Cuts   InLp Confl. |%s %s",
+        compl_hdr1.c_str(), work_string1.c_str());
+    // Dimmed on a terminal (bilevel runs only), so the rows stand out.
+    const bool dim_hdr = mipsolver.model_->bilevel_.from_bilevel_driver();
     highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-                 // clang-format off
-	"\n        Nodes      |    B&B Tree     |            Objective Bounds              |  Dynamic Constraints |%s %s\n"
-	  "Src  Proc. InQueue |  Leaves   Expl. | BestBound       BestSol              Gap |   Cuts   InLp Confl. |%s %s\n\n",
-                 // clang-format on
-                 compl_hdr0.c_str(), work_string0.c_str(), compl_hdr1.c_str(),
-                 work_string1.c_str());
+                 "\n%s\n%s\n\n",
+                 dim_hdr ? highs::bilevel::util::log_dim(hdr0).c_str()
+                         : hdr0.c_str(),
+                 dim_hdr ? highs::bilevel::util::log_dim(hdr1).c_str()
+                         : hdr1.c_str());
 
     //"   %7s | %10s | %10s | %10s | %10s | %-15s | %-15s | %7s | %7s "
     //"| %8s | %8s\n",
@@ -5263,6 +5270,44 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
     ub = mipsolver.options_mip_->objective_bound;
 
   auto print_lp_iters = convertToPrintString(total_lp_iterations);
+
+  // Colour on an interactive terminal, bilevel runs only (log_sgr and
+  // friends are no-ops when piped, so logs are byte-identical): a row that
+  // brings a new incumbent carries its source letter and BestSol in the
+  // brand colour, a dual bound that moved since the last row is bold, and
+  // the gap turns yellow below 10% and green below 1%.  Fields are padded
+  // BEFORE they are wrapped, so the columns stay aligned.
+  namespace lgc = highs::bilevel::util;
+  const bool colour =
+      lgc::log_styled() && mipsolver.model_->bilevel_.from_bilevel_driver();
+  // A row brings an incumbent when it has a source letter; the closing row
+  // is printed with a source whose letter is blank.
+  const std::string src_letter = solutionSourceToString(solution_source);
+  const bool new_incumbent =
+      src_letter.find_first_not_of(' ') != std::string::npos;
+  const bool lb_moved = colour && num_disp_lines > 1 && lb != last_disp_lb_;
+  last_disp_lb_ = lb;
+  auto field = [](const char* v, int w) {
+    return highsFormatToString("%-*s", w, v);
+  };
+  auto src_field = [&]() {
+    return colour && new_incumbent ? lgc::log_brand(src_letter) : src_letter;
+  };
+  auto lb_field = [&](const char* v) {
+    const std::string f = field(v, 15);
+    return lb_moved ? lgc::log_bold(f) : f;
+  };
+  auto ub_field = [&](const char* v) {
+    const std::string f = field(v, 15);
+    return colour && new_incumbent ? lgc::log_brand(f) : f;
+  };
+  auto gap_field = [&](const char* v, double g) {
+    const std::string f = highsFormatToString("%8s", v);
+    if (!colour) return f;
+    if (g < 1.0) return lgc::log_sgr("32", f);
+    if (g < 10.0) return lgc::log_sgr("33", f);
+    return f;
+  };
   HighsInt dynamic_constraints_in_lp =
       getLp().numRows() > 0 ? getLp().numRows() - getLp().getNumModelRows() : 0;
   if (upper_bound != kHighsInf) {
@@ -5285,11 +5330,12 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
     highsLogUser(
         mipsolver.options_mip_->log_options, HighsLogType::kInfo,
         // clang-format off
-                 " %s %7s %7s   %7s %6.2f%%   %-15s %-15s %8s   %6" HIGHSINT_FORMAT " %6" HIGHSINT_FORMAT " %6" HIGHSINT_FORMAT "%s   %7s%s\n",
+                 " %s %7s %7s   %7s %6.2f%%   %s %s %s   %6" HIGHSINT_FORMAT " %6" HIGHSINT_FORMAT " %6" HIGHSINT_FORMAT "%s   %7s%s\n",
         // clang-format on
-        solutionSourceToString(solution_source).c_str(), print_nodes.data(),
-        queue_nodes.data(), print_leaves.data(), explored, lb_string.data(),
-        ub_string.data(), gap_string.data(), getCutPool().getNumCuts(),
+        src_field().c_str(), print_nodes.data(),
+        queue_nodes.data(), print_leaves.data(), explored,
+        lb_field(lb_string.data()).c_str(), ub_field(ub_string.data()).c_str(),
+        gap_field(gap_string.data(), gap).c_str(), getCutPool().getNumCuts(),
         dynamic_constraints_in_lp, getConflictPool().getNumConflicts(),
         compl_val.c_str(), print_lp_iters.data(), time_string.c_str());
   } else {
@@ -5306,11 +5352,12 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
     highsLogUser(
         mipsolver.options_mip_->log_options, HighsLogType::kInfo,
         // clang-format off
-        " %s %7s %7s   %7s %6.2f%%   %-15s %-15s %8.2f   %6" HIGHSINT_FORMAT " %6" HIGHSINT_FORMAT " %6" HIGHSINT_FORMAT "%s   %7s%s\n",
+        " %s %7s %7s   %7s %6.2f%%   %s %-15s %8.2f   %6" HIGHSINT_FORMAT " %6" HIGHSINT_FORMAT " %6" HIGHSINT_FORMAT "%s   %7s%s\n",
         // clang-format on
-        solutionSourceToString(solution_source).c_str(), print_nodes.data(),
-        queue_nodes.data(), print_leaves.data(), explored, lb_string.data(),
-        ub_string.data(), gap, getCutPool().getNumCuts(),
+        src_field().c_str(), print_nodes.data(),
+        queue_nodes.data(), print_leaves.data(), explored,
+        lb_field(lb_string.data()).c_str(), ub_string.data(), gap,
+        getCutPool().getNumCuts(),
         dynamic_constraints_in_lp, getConflictPool().getNumConflicts(),
         compl_val.c_str(), print_lp_iters.data(), time_string.c_str());
   }
