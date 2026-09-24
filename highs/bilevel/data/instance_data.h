@@ -89,6 +89,9 @@ namespace highs::bilevel
       SparseVector cl;
       SparseMatrix Gl;
       SparseVector dl;
+      /// The follower objective's sense in the instance file (+1 minimize,
+      /// -1 maximize); dl is stored in MAXIMIZE convention, dl = -sense * c.
+      int ll_obj_sense = 1;
       /// lower level constraints
       SparseMatrix C;
       SparseMatrix D;

@@ -4476,6 +4476,17 @@ try_again:
       mipsolver.complementarity_violation_ = complementarity_violation_;
       mipsolver.solution_ = std::move(solution.col_value);
       mipsolver.solution_objective_ = mipsolver_objective_value;
+      // Bilevel: the follower's objective at this incumbent, for the log.
+      // Here and not in saveReportMipSolution, which user solutions (every
+      // bilevel heuristic's) skip.  The wrapper publishes it over the
+      // original columns, solution_'s space.
+      const auto& fo = mipsolver.orig_model_->bilevel_.follower_obj;
+      if (!mipsolver.submip && !fo.empty()) {
+        follower_obj_ = fo.value(mipsolver.solution_);
+        has_follower_obj_ = true;
+        highs::bilevel::util::log_follower_value(follower_obj_,
+                                                 !fo.mirrors_leader);
+      }
     } else {
       bool currentFeasible =
           mipsolver.solution_objective_ != kHighsInf &&
@@ -5164,7 +5175,11 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
     const int sense = (int)mipsolver.orig_model_->sense_;
     const std::string inc_s =
         upper_bound != kHighsInf
-            ? highsFormatToString("incumbent %.10g", sense * fub)
+            ? highsFormatToString("incumbent %.10g", sense * fub) +
+                  (has_follower_obj_
+                       ? highsFormatToString(" \u00b7 follower %.10g",
+                                             follower_obj_)
+                       : std::string())
             : std::string("no incumbent");
     char b[240] = "";
     if (highs::bilevel::util::log_plot_mode()) {
@@ -5172,14 +5187,17 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
       // the stage and its clocks.
     } else
       std::snprintf(b, sizeof(b),
-                    "%s \u00b7 bound %.10g \u00b7 %s \u00b7 %s nodes \u00b7 tree %.1f%%",
+                    "%s \u00b7 bound %.10g \u00b7 %s \u00b7 %s nodes",
                     inc_s.c_str(), sense * flb, gap_s,
-                    convertToPrintString(num_nodes).data(),
-                    100 * double(pruned_treeweight));
+                    convertToPrintString(num_nodes).data());
     highs::bilevel::util::log_footer_detail(b);
-    highs::bilevel::util::log_plot_point(sense * flb, sense * fub,
-                                         upper_bound != kHighsInf, fgap,
-                                         (long long)num_nodes);
+    // The source letter marks the incumbent's step on the chart.
+    const std::string src_s = solutionSourceToString(solution_source);
+    const size_t src_at = src_s.find_first_not_of(' ');
+    highs::bilevel::util::log_plot_point(
+        sense * flb, sense * fub, upper_bound != kHighsInf, fgap,
+        (long long)num_nodes, complPairsDecidedPct(),
+        src_at == std::string::npos ? '\0' : src_s[src_at]);
   }
   if (solution_source == kSolutionSourceNone &&
       disptime - last_disptime <
@@ -5235,8 +5253,8 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
         "        Nodes      |    B&B Tree     |            Objective Bounds              |  Dynamic Constraints |%s %s",
         compl_hdr0.c_str(), work_string0.c_str());
     const std::string hdr1 = highsFormatToString(
-        "Src  Proc. InQueue |  Leaves   Expl. | BestBound       BestSol              Gap |   Cuts   InLp Confl. |%s %s",
-        compl_hdr1.c_str(), work_string1.c_str());
+        "Src  Proc. InQueue |  Leaves   %s | BestBound       BestSol              Gap |   Cuts   InLp Confl. |%s %s",
+        has_compl ? "Pairs" : "Expl.", compl_hdr1.c_str(), work_string1.c_str());
     // The first header of a bilevel run sits right under the
     // Branch-and-bound title, as every block's rows do under theirs.
     const bool under_title =
@@ -5296,7 +5314,14 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
                                         : nodequeue.numActiveNodes());
   auto print_leaves = convertToPrintString(num_leaves - num_leaves_before_run);
 
+  // Bilevel models: the "B&B Tree" group's second column is the share of
+  // complementarity pairs decided (complPairsDecidedPct) instead of the
+  // tree weight explored -- the search's combinatorial progress.
   double explored = 100 * double(pruned_treeweight);
+  if (has_compl) {
+    const double pd = complPairsDecidedPct();
+    if (pd >= 0) explored = pd;
+  }
 
   double lb;
   double ub;
@@ -5350,12 +5375,16 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
       const std::string gap_s =
           gap >= 9999. ? std::string("large")
                        : highsFormatToString("%.2f%%", gap);
+      const std::string foll_s =
+          has_follower_obj_
+              ? highsFormatToString("  follower %-15.10g", follower_obj_)
+              : std::string();
       highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-                   "  %8.1fs  %s  incumbent %s  bound %-15.10g  gap %s\n",
+                   "  %8.1fs  %s  incumbent %s%s  bound %-15.10g  gap %s\n",
                    disptime, lgc::log_bold(src_letter).c_str(),
                    lgc::log_bold(highsFormatToString("%-15.10g", sense * ub))
                        .c_str(),
-                   sense * lb, gap_s.c_str());
+                   foll_s.c_str(), sense * lb, gap_s.c_str());
     }
   } else {
     if (upper_bound != kHighsInf) {
@@ -7556,6 +7585,34 @@ void HighsMipSolverData::remapSdTemplate() {
   // empty template here means they stay silent rather than reverting to
   // original-space indices.
   dst = HighsLp::HighsSdTemplate();
+}
+
+double HighsMipSolverData::complPairsDecidedPct() const {
+  const auto& bl = mipsolver.model_->bilevel_;
+  const size_t total = bl.pairs.size() + bl.row_pairs.size();
+  if (total == 0) return -1.0;
+  const HighsDomain& dom = getDomain();
+  const double feastol = mipsolver.mipdata_->feastol;
+  const HighsInt ncol = (HighsInt)dom.col_upper_.size();
+  const HighsInt nrow = (HighsInt)dom.row_upper_.size();
+  size_t decided = 0;
+  for (const auto& p : bl.pairs) {
+    if (p.first < 0 || p.first >= ncol || p.second < 0 || p.second >= ncol)
+      continue;
+    const bool lam0 = dom.col_upper_[p.second] <= feastol;
+    const bool pinned = p.at_upper ? dom.col_lower_[p.first] >= p.bound_val - feastol
+                                   : dom.col_upper_[p.first] <= p.bound_val + feastol;
+    decided += lam0 || pinned;
+  }
+  for (const auto& p : bl.row_pairs) {
+    if (p.first < 0 || p.first >= nrow || p.second < 0 || p.second >= ncol)
+      continue;
+    const bool lam0 = dom.col_upper_[p.second] <= feastol;
+    const bool pinned = p.at_upper ? dom.row_lower_[p.first] >= p.bound_val - feastol
+                                   : dom.row_upper_[p.first] <= p.bound_val + feastol;
+    decided += lam0 || pinned;
+  }
+  return 100.0 * double(decided) / double(total);
 }
 
 void HighsMipSolverData::saveReportMipSolution(const double new_upper_limit) {

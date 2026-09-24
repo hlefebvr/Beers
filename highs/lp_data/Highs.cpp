@@ -3108,6 +3108,13 @@ HighsStatus Highs::setBilevelPrepTime(
   return HighsStatus::kOk;
 }
 
+HighsStatus Highs::setBilevelFollowerObjective(
+    const HighsLp::HighsBilevelAnnotations::HighsBilevelFollowerObjective&
+        obj) {
+  model_.lp_.bilevel_.follower_obj = obj;
+  return HighsStatus::kOk;
+}
+
 HighsStatus Highs::setBilevelDriverModel(const bool from_driver) {
   model_.lp_.bilevel_.from_driver = from_driver;
   return HighsStatus::kOk;

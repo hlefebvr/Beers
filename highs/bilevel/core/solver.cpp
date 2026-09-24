@@ -51,6 +51,7 @@ HiGHSBilevelSolver::solve(const Options& options)
           Real(std::chrono::duration<double>(std::chrono::steady_clock::now()
                                              - time_start_).count());
         problem_.publish_prep_time(prep_total, std::move(prep_phases));
+        problem_.publish_follower_objective();
 
         run_native_bnb(options, prep_total);
       }

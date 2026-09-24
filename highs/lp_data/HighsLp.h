@@ -415,6 +415,27 @@ class HighsLp {
       }
     };
     HighsBilevelPrepTime prep_time;
+    // The follower's objective over the ORIGINAL model's columns, for the
+    // log only (the tree view shows it per incumbent): a solution's value is
+    // scale * sum_k val[k] * x[idx[k]], in the instance file's own sense.
+    // Reporting-only, like prep_time, and therefore NOT part of empty().
+    // Left empty when the follower objective is not linear.
+    struct HighsBilevelFollowerObjective {
+      std::vector<HighsInt> idx;
+      std::vector<double> val;
+      double scale = 1.0;
+      // The follower's value is a fixed multiple of the leader's (zero-sum
+      // interdiction): a separate follower plot line would only mirror it.
+      bool mirrors_leader = false;
+      bool empty() const { return idx.empty(); }
+      double value(const std::vector<double>& x) const {
+        double v = 0.0;
+        for (size_t k = 0; k < idx.size(); ++k)
+          if (idx[k] < (HighsInt)x.size()) v += val[k] * x[idx[k]];
+        return scale * v;
+      }
+    };
+    HighsBilevelFollowerObjective follower_obj;
 
     // Did the bilevel driver produce this model?  Set once, by the driver
     // itself (Highs::setBilevelDriverModel from KktReformulation::configure),

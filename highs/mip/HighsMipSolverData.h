@@ -151,6 +151,14 @@ struct HighsMipSolverData {
   bool bnb_block_open_ = false;
   // Last refresh of the terminal footer's tree snapshot (printDisplayLine).
   double last_footer_time_ = -1e9;
+  // Share of complementarity pairs (column + row) the GLOBAL domain has
+  // settled, in percent: the dual fixed at zero, or the primal side / row
+  // pinned onto the pair's reference bound -- the propagation's own tests.
+  // One pass over the pairs; for the log.  -1 when the model has none.
+  double complPairsDecidedPct() const;
+  // Follower objective at the current incumbent (bilevel, for the log).
+  double follower_obj_ = 0.0;
+  bool has_follower_obj_ = false;
   // Source of the incumbent in hand, kept because a bilevel root suppresses
   // every display line the lanes would have printed: the node-0 row is the
   // first row that prints, and without this it would carry a blank Src even

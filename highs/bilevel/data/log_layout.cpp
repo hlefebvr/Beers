@@ -165,7 +165,14 @@ namespace highs::bilevel::util
         bool has_primal;
         double gap;
         long long nodes;
+        double follower;
+        bool has_follower;
+        double pairs;                   // % decided, < 0: no pairs
+        char source;                    // incumbent's source letter, or 0
       };
+      double follower = 0.0;            // at the current incumbent
+      bool has_follower = false;
+      bool follower_line = false;       // plot it (not a leader mirror)
       std::vector<Point> points;
     };
 
@@ -203,7 +210,7 @@ namespace highs::bilevel::util
     {
       int rows, cols;
       term_size(rows, cols);
-      const int want = 1 + (f.plot ? plot_rows(rows) : 0);
+      const int want = 2 + (f.plot ? plot_rows(rows) : 0);   // rule + footer
       std::string s;
       if (f.rows != 0)
         for (int r = std::max(1, f.rows - f.reserved + 1); r <= f.rows; ++r)
@@ -251,11 +258,9 @@ namespace highs::bilevel::util
       std::raise(sig);
     }
 
-    // " ━━━━━━━━━━━━  stage 23s · total 31s / 300s  Root › Heuristics · PADM
-    // running": all left-aligned -- the sweep (the only animation: a short
-    // highlight moving back and forth along a dim track), the clocks, then
-    // the stage and what it is doing, which is cut first when the terminal
-    // is narrow.
+    // " ●  stage 23s · total 31s / 300s  Root › Heuristics · PADM running":
+    // a pulsing dot, then all text grey (the footer is context, not
+    // content); the step is cut first when the row is narrow.
     std::string compose_locked(Footer& f, int frame)
     {
       // Both clocks tick on the same whole second of the run clock: each
@@ -277,22 +282,18 @@ namespace highs::bilevel::util
       else
         what = f.detail;
 
-      constexpr int kTrack = 12, kSweep = 3;
-      const int span = kTrack - kSweep, ph = frame % (2 * span);
-      const int pos = ph < span ? ph : 2 * span - ph;
-      std::string bar;
-      for (int c = 0; c < kTrack; ++c)
-        bar += (c >= pos && c < pos + kSweep) ? log_brand("\u2501")
-                                              : log_dim("\u2501");
-
+      // A pulsing dot in front is the only animation: the brand colour
+      // swelling from a small dot to a full one and back, a step every
+      // other frame (~0.8 s a beat).
+      static const char* const kPulse[] = {"\u00b7", "\u2022", "\u25cf",
+                                           "\u2022"};
       const int avail = f.cols - 1;   // never the last column: no autowrap
-      std::string line = " " + bar + "  " + log_dim(times) + "  ";
-      int room = avail - visible_width(line);
-      const std::string stage_s = cut_to(f.stage, room);
-      line += log_bold(stage_s);
-      room -= visible_width(stage_s);
+      std::string text = "  " + times + "  " + f.stage;
+      const int room = avail - 2 - visible_width(text);
       if (!what.empty() && room > 5)
-        line += " \u203a " + cut_to(what, room - 3);
+        text += " \u203a " + cut_to(what, room - 3);
+      std::string line = " " + log_brand(kPulse[(frame / 2) % 4]) +
+                         log_dim(cut_to(text, avail - 2));
       return line;
     }
 
@@ -342,7 +343,16 @@ namespace highs::bilevel::util
     {
       const int H = plot_rows(rows) - 4;
       const int kLab = 11;                    // axis labels, right-aligned
-      const int W = std::max(10, cols - 1 - kLab - 2);
+      // The follower's own axis on the right, when it has a line of its own.
+      bool fline = f.follower_line;
+      if (fline)
+        {
+          bool any = false;
+          for (const auto& p : f.points) any = any || p.has_follower;
+          fline = any;
+        }
+      const int kRLab = fline ? 13 : 0;       // " ├ " + label
+      const int W = std::max(10, cols - 1 - kLab - 2 - kRLab);
       std::vector<std::string> out;
       const auto& P = f.points;
       auto dim = [&](const std::string& x) { return styled ? log_dim(x) : x; };
@@ -372,20 +382,31 @@ namespace highs::bilevel::util
       auto figs = [&](const Footer::Point& p) {
         return std::vector<std::string>{
             secs_text(std::floor(p.t)), p.has_primal ? pct(p.gap) : "--",
-            p.has_primal ? num_text10(p.primal) : "--", num_text10(p.dual),
-            grouped(p.nodes)};
+            p.has_primal ? num_text10(p.primal) : "--",
+            p.has_primal && p.has_follower ? num_text10(p.follower) : "--",
+            num_text10(p.dual), grouped(p.nodes),
+            p.pairs >= 0 ? pct(p.pairs) : std::string()};
       };
       const std::vector<std::string> fr = figs(P.front()), fl = figs(last);
-      std::vector<int> w(5);
-      for (int k = 0; k < 5; ++k)
+      std::vector<int> w(7);
+      for (int k = 0; k < 7; ++k)
         w[k] = std::max(fr[k].size(), fl[k].size());
+      // The follower column only when the model publishes its objective.
+      const bool with_follower = last.has_follower;
       auto dash = [&](const std::string& tag,
                       const std::vector<std::string>& v) {
         return "  " + bold(tag) + std::string(6 - tag.size(), ' ') +
                fieldv("time", v[0], w[0]) + "   " +
                fieldv("gap", v[1], w[1]) + "   " + brand("━") + " " +
-               fieldv("incumbent", v[2], w[2]) + "   " + bold("━") + " " +
-               fieldv("bound", v[3], w[3]) + "   " + fieldv("nodes", v[4], 0);
+               fieldv("incumbent", v[2], w[2]) + "   " +
+               (with_follower
+                    ? (fline ? dim("┄") + " " : std::string()) +
+                          fieldv("follower", v[3], w[3]) + "   "
+                    : std::string()) +
+               bold("━") + " " + fieldv("bound", v[4], w[4]) + "   " +
+               fieldv("nodes", v[5], v[6].empty() ? 0 : w[5]) +
+               (v[6].empty() ? std::string()
+                             : "   " + fieldv("pairs decided", v[6], 0));
       };
       out.push_back(dash("Root", fr));
       out.push_back(dash(final_view ? "Final" : "Live", fl));
@@ -408,9 +429,28 @@ namespace highs::bilevel::util
         const int r = (int)std::lround((hi - v) / (hi - lo) * (H - 1));
         return std::max(0, std::min(H - 1, r));
       };
+      // The follower on its own scale (right axis).
+      double flo = 1e300, fhi = -1e300;
+      if (fline)
+        for (const auto& p : P)
+          if (p.has_primal && p.has_follower)
+            {
+              flo = std::min(flo, p.follower);
+              fhi = std::max(fhi, p.follower);
+            }
+      if (fline && !(fhi > flo))
+        {
+          const double m = std::max(1.0, std::fabs(flo)) * 1e-3;
+          flo -= m;
+          fhi += m;
+        }
+      auto frow_of = [&](double v) {
+        const int r = (int)std::lround((fhi - v) / (fhi - flo) * (H - 1));
+        return std::max(0, std::min(H - 1, r));
+      };
       auto value_at = [&](int r) { return hi - (hi - lo) * r / (H - 1); };
       // Per column: the last point at or before the column's time (a step).
-      std::vector<int> rp(W, -1), rd(W, -1);
+      std::vector<int> rp(W, -1), rd(W, -1), rf(W, -1);
       size_t k = 0;
       for (int c = 0; c < W; ++c)
         {
@@ -419,10 +459,22 @@ namespace highs::bilevel::util
           if (P[k].t > tc) continue;
           rd[c] = row_of(P[k].dual);
           if (P[k].has_primal) rp[c] = row_of(P[k].primal);
+          if (fline && P[k].has_primal && P[k].has_follower)
+            rf[c] = frow_of(P[k].follower);
         }
       // cell[r][c]: 0 empty, 1 gap, 2/3 bound/incumbent level, 4/5 their
-      // vertical step (the incumbent, drawn last, wins a shared cell)
+      // vertical step (the incumbent, drawn last, wins a shared cell).
+      // fcell: the follower's dotted level/step (6/7), shown only where
+      // cell has nothing but gap shading -- any other mark wins over it.
       std::vector<std::vector<int>> cell(H, std::vector<int>(W, 0));
+      std::vector<std::vector<int>> fcell(H, std::vector<int>(W, 0));
+      for (int c = 0; c < W; ++c)
+        {
+          if (rf[c] < 0) continue;
+          const int prev = c > 0 && rf[c - 1] >= 0 ? rf[c - 1] : rf[c];
+          for (int r = std::min(prev, rf[c]); r <= std::max(prev, rf[c]); ++r)
+            fcell[r][c] = r == rf[c] ? 6 : 7;
+        }
       for (int c = 0; c < W; ++c)
         {
           if (rd[c] < 0) continue;
@@ -439,6 +491,17 @@ namespace highs::bilevel::util
           line(rd, 2);
           line(rp, 3);
         }
+      // Source letters: each incumbent's letter on its step, just above the
+      // new level (on it when the level is the top row), over any other mark.
+      std::vector<std::vector<char>> letter(H, std::vector<char>(W, 0));
+      for (const auto& p : P)
+        {
+          if (!p.source || !p.has_primal) continue;
+          int c = (int)std::floor((p.t - t0) / (t1 - t0) * W);
+          c = std::max(0, std::min(W - 1, c));
+          const int r = row_of(p.primal);
+          letter[r > 0 ? r - 1 : r][c] = p.source;
+        }
       // Objective values on the top, middle and bottom rows.
       for (int r = 0; r < H; ++r)
         {
@@ -453,26 +516,45 @@ namespace highs::bilevel::util
             if (run.empty()) return;
             l += run_kind == 3 ? brand(run)
                  : run_kind == 2 ? bold(run)
-                 : run_kind == 1 ? dim(run)
-                                 : run;
+                 : run_kind == 1 || run_kind == 6 ? dim(run)
+                                                  : run;
             run.clear();
           };
           for (int c = 0; c < W; ++c)
             {
-              const int kd = cell[r][c];
+              if (letter[r][c])
+                {
+                  flush();
+                  run_kind = -1;
+                  l += brand(std::string(1, letter[r][c]));
+                  continue;
+                }
+              int kd = cell[r][c];
+              if ((kd == 0 || kd == 1) && fcell[r][c]) kd = fcell[r][c];
               const char* g = kd == 1               ? "░"
                               : kd == 2 || kd == 3  ? "━"
                               : kd == 4 || kd == 5  ? "┃"
+                              : kd == 6             ? "┄"
+                              : kd == 7             ? "┆"
                                                     : " ";
-              const int style = kd == 4 ? 2 : kd == 5 ? 3 : kd;
+              const int style = kd == 4 ? 2 : kd == 5 ? 3 : kd == 7 ? 6 : kd;
               if (style != run_kind) { flush(); run_kind = style; }
               run += g;
             }
           flush();
+          if (fline)
+            {
+              std::string v;
+              if (r == 0) v = num_text(fhi);
+              else if (r == H - 1) v = num_text(flo);
+              else if (r == (H - 1) / 2) v = num_text((fhi + flo) / 2);
+              l += " " + dim(v.empty() ? "│" : "├") + " " + dim(v);
+            }
           out.push_back(l);
         }
       std::string axis = std::string(kLab + 1, ' ') + dim("└");
       for (int c = 0; c < W; ++c) axis += dim("─");
+      if (fline) axis += " " + dim("┘");
       out.push_back(axis);
       const std::string ta = secs_text(0), tb = secs_text(t1 - t0);
       out.push_back(std::string(kLab + 2, ' ') + dim(ta) +
@@ -491,17 +573,20 @@ namespace highs::bilevel::util
           int rows, cols;
           term_size(rows, cols);
           if (rows != f.rows || cols != f.cols ||
-              f.reserved != 1 + (f.plot ? plot_rows(rows) : 0))
+              f.reserved != 2 + (f.plot ? plot_rows(rows) : 0))
             set_region_locked(f);
+          // The pinned area, top down: a thin rule separating it from the
+          // scrolling output, the chart (HBS_BNB_PLOT), the footer row.
+          // The pinned area, top down: the chart (HBS_BNB_PLOT), a thin rule
+          // separating the footer from everything above it, the footer.
           std::string w = "\0337";
+          int r = f.rows - f.reserved + 1;
           if (f.plot)
-            {
-              const std::vector<std::string> pl =
-                  compose_plot(f, f.rows, f.cols, true, false);
-              int r = f.rows - f.reserved + 1;
-              for (const std::string& l : pl)
-                w += "\033[" + std::to_string(r++) + ";1H\033[2K" + l;
-            }
+            for (const std::string& l : compose_plot(f, f.rows, f.cols, true, false))
+              w += "\033[" + std::to_string(r++) + ";1H\033[2K" + l;
+          std::string rule;
+          for (int c = 0; c < f.cols - 1; ++c) rule += "\u2500";
+          w += "\033[" + std::to_string(r++) + ";1H\033[2K" + log_dim(rule);
           w += "\033[" + std::to_string(f.rows) + ";1H\033[2K" +
                compose_locked(f, frame) + "\0338";
           write_all(w);
@@ -573,26 +658,41 @@ namespace highs::bilevel::util
   }
 
   void log_plot_point(double dual, double primal, bool has_primal,
-                      double gap_pct, long long nodes)
+                      double gap_pct, long long nodes, double pairs_pct,
+                      char source)
   {
     Footer& f = footer();
     std::lock_guard<std::mutex> lk(f.m);
     if (!f.plot) return;
     const double t = log_now();
+    // A point that brings an incumbent is never merged away: it carries
+    // the source letter the chart marks its step with.
+    const Footer::Point pt{t, dual, primal, has_primal, gap_pct, nodes,
+                           f.follower, f.has_follower, pairs_pct, source};
     if (!f.points.empty() && t - f.points.back().t < 0.05 &&
-        f.points.back().has_primal == has_primal)
-      f.points.back() = {t, dual, primal, has_primal, gap_pct, nodes};
+        f.points.back().has_primal == has_primal && !source &&
+        !f.points.back().source)
+      f.points.back() = pt;
     else
-      f.points.push_back({t, dual, primal, has_primal, gap_pct, nodes});
+      f.points.push_back(pt);
     // Bounded memory: past 4000 points keep every other one.
     if (f.points.size() > 4000)
       {
         std::vector<Footer::Point> half;
-        for (size_t k = 0; k < f.points.size(); k += 2)
-          half.push_back(f.points[k]);
+        for (size_t k = 0; k < f.points.size(); ++k)
+          if (k % 2 == 0 || f.points[k].source) half.push_back(f.points[k]);
         half.push_back(f.points.back());
         f.points.swap(half);
       }
+  }
+
+  void log_follower_value(double v, bool plot_line)
+  {
+    Footer& f = footer();
+    std::lock_guard<std::mutex> lk(f.m);
+    f.follower = v;
+    f.has_follower = true;
+    f.follower_line = plot_line;
   }
 
   void log_footer_detail(const std::string& text)

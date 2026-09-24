@@ -289,7 +289,13 @@ namespace highs::bilevel::util
   bool log_plot_mode();
   void log_plot_begin();
   void log_plot_point(double dual, double primal, bool has_primal,
-                      double gap_pct, long long nodes);
+                      double gap_pct, long long nodes, double pairs_pct,
+                      char source);
+  /// The follower's objective at the current incumbent (bilevel models):
+  /// shown next to the incumbent on the tree view's dashboard lines and, when
+  /// `plot_line` (it does not merely mirror the leader), as a dotted line on
+  /// the chart's right-hand axis.
+  void log_follower_value(double v, bool plot_line);
 
   /// A row whose work runs long: while it runs, the footer shows its label
   /// and status() ("Heuristics · PADM running, 2 done").  The row itself
