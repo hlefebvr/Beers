@@ -22,6 +22,7 @@
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-parameter"
 #include "Highs.h"
+#include "mip/HighsAuxiliarySolve.h"
 #pragma clang diagnostic pop
 
 #include <vector>
@@ -752,6 +753,23 @@ namespace highs::bilevel
           start.value_valid = true;
           m.setSolution(start);
         }
+      // An explicit thread count that the calling thread's scheduler does
+      // not have makes run() refuse the solve -- silently for the silent aux
+      // models (see mip/HighsAuxiliarySolve.h).  The aux models are built
+      // with threads=1 and solved on fresh std::threads for exactly this
+      // reason; should one ever be solved on a scheduler thread instead, run
+      // it serially rather than not at all.  Where the count already fits,
+      // nothing changes.
+      {
+        const int attached = highs::parallel::attached_num_threads();
+        HighsInt threads = 0;
+        m.getOptionValue("threads", threads);
+        if (attached > 0 && threads != 0 && threads != attached)
+          {
+            m.setOptionValue("threads", (HighsInt)attached);
+            m.setOptionValue("parallel", kHighsOffString);
+          }
+      }
       const HighsStatus rc = m.run();
       // kSolveError is a DIAGNOSED outcome, not an opaque failure: the MIP
       // solver sets it when the solution it would otherwise have reported as
