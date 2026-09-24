@@ -159,7 +159,8 @@ namespace highs::bilevel::util
       int reserved = 0;                 // pinned rows: footer (+ chart)
       // The HBS_BNB_PLOT chart: pinned above the footer once the tree
       // starts, fed by log_plot_point().
-      bool plot = false;
+      bool plot = false;                // the tree view's table is on
+      bool chart = false;               // ... with the chart (HBS_BNB_PLOT)
       struct Point
       {
         double t, dual, primal;
@@ -222,7 +223,8 @@ namespace highs::bilevel::util
     // sits two blank lines above the chart.
     int plot_rows(const Footer& f, int rows)
     {
-      return 3 + live_inc_rows(f) + 2 + curve_rows(rows) + 2;
+      return 3 + live_inc_rows(f) +
+             (f.chart ? 2 + curve_rows(rows) + 2 : 0);
     }
 
     // (Re)pins the bottom rows: the footer, plus the chart when it is on.
@@ -487,6 +489,11 @@ namespace highs::bilevel::util
         }
       out.push_back(head);
       for (const auto& l : lines) out.push_back(l);
+      if (!f.chart)
+        {
+          for (auto& l : out) l = cut_to_styled(l, cols - 1);
+          return out;
+        }
       out.push_back("");   // two blank lines between the table and the chart
       out.push_back("");
 
@@ -721,20 +728,23 @@ namespace highs::bilevel::util
     if (!f.running) footer_start_locked(f);
   }
 
-  bool log_plot_mode()
+  bool log_tree_view() { return live_rows_enabled(); }
+
+  bool log_tree_chart()
   {
     static const bool on =
-        live_rows_enabled() && hbs_env_on("HBS_BNB_PLOT", false);
+        log_tree_view() && hbs_env_on("HBS_BNB_PLOT", false);
     return on;
   }
 
   void log_plot_begin()
   {
-    if (!log_plot_mode()) return;
+    if (!log_tree_view()) return;
     Footer& f = footer();
     std::lock_guard<std::mutex> lk(f.m);
     if (!f.running || f.stop) return;
     f.plot = true;
+    f.chart = log_tree_chart();
     f.points.clear();
     f.incumbents.clear();
   }

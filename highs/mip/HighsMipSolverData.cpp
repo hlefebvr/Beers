@@ -5178,8 +5178,8 @@ void HighsMipSolverData::publishTreeSnapshot(const int solution_source,
                        : std::string())
             : std::string("no incumbent");
     char b[240] = "";
-    if (highs::bilevel::util::log_plot_mode()) {
-      // The chart's dashboard carries the figures: the footer keeps only
+    if (highs::bilevel::util::log_tree_view()) {
+      // The tree view's table carries the figures: the footer keeps only
       // the stage and its clocks.
     } else
       std::snprintf(b, sizeof(b),
@@ -5265,9 +5265,10 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
       !mipsolver.model_->bilevel_.pairs.empty() ||
       !mipsolver.model_->bilevel_.row_pairs.empty();
   const std::string compl_hdr0 = has_compl ? "  Complementarity |" : "";
-  // HBS_BNB_PLOT on a terminal: the chart above the footer replaces the
-  // table; the scrollback gets one line per new incumbent instead.
-  const bool plot_view = highs::bilevel::util::log_plot_mode() &&
+  // The tree view on a terminal (log_tree_view): its own table, pinned above
+  // the footer and left final in the scrollback, replaces this one; piped
+  // output and -V keep it.
+  const bool plot_view = highs::bilevel::util::log_tree_view() &&
                          !mipsolver.submip &&
                          mipsolver.model_->bilevel_.from_bilevel_driver();
   const std::string compl_hdr1 = has_compl ? "  #Viol   MaxViol |" : "";
