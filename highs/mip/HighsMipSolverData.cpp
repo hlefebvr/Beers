@@ -5208,7 +5208,7 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
   const bool has_compl =
       !mipsolver.model_->bilevel_.pairs.empty() ||
       !mipsolver.model_->bilevel_.row_pairs.empty();
-  const std::string compl_hdr0 = has_compl ? " Complementarity |" : "";
+  const std::string compl_hdr0 = has_compl ? "  Complementarity |" : "";
   const std::string compl_hdr1 = has_compl ? "  #Viol   MaxViol |" : "";
 
   if (num_disp_lines % 20 == 0) {
