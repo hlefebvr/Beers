@@ -163,29 +163,20 @@ namespace highs::bilevel::util
   // Process-global and single-threaded by construction: these phases run
   // strictly one after another on the main thread, before the tree starts.
   // --------------------------------------------------------------------
-  inline double log_now()
-  {
-    using clock = std::chrono::steady_clock;
-    static const clock::time_point start = clock::now();
-    return std::chrono::duration<double>(clock::now() - start).count();
-  }
+  // Defined ONCE, in libhighs (log_layout.cpp), with the phase state below.
+  // As header inlines, each binary kept its own copy of the statics: the
+  // highs-bilevel executable's clock started in main, the library's at its
+  // own first call, so a block closed by the library printed a "total"
+  // smaller than the one before it (0.97s, then 0.93s).
+  double log_now();
 
   /// Anchors the process clock; call once, first thing in main, so "total
   /// elapsed" means elapsed since the program started rather than since the
   /// first phase happened to ask.
   inline void log_clock_start() { (void)log_now(); }
 
-  inline double& log_phase_mark()
-  {
-    static double mark = 0.0;
-    return mark;
-  }
-
-  inline bool& log_phase_open()
-  {
-    static bool open = false;
-    return open;
-  }
+  double& log_phase_mark();
+  bool& log_phase_open();
 
   /// Opens a phase: call right after printing its title.
   inline void log_phase_begin()
