@@ -278,9 +278,12 @@ bool HighsMipSolver::runRootRestartPhase(HighsMipWorker& master_worker,
   // above is preparation reported in blocks, everything below is the tree
   // table and the report, at column 0.  Only for a bilevel model -- a
   // vanilla MIP has no root block to hand over from.
+  // The block closes whatever the root's outcome: a time limit or an
+  // optimal root inside it used to skip this whole branch, which dropped the
+  // block's time line and its probe row and left the tree row that follows
+  // under the Root title.  Only the handover itself needs a search to follow.
   if (!submip && !options_mip_->timeless_log &&
-      model_->bilevel_.from_bilevel_driver() &&
-      modelstatus_ == HighsModelStatus::kNotset)
+      model_->bilevel_.from_bilevel_driver())
   {
     // The complementarity probe has no row of its own in the root block --
     // it runs inside the root evaluation rather than reporting from it --
@@ -304,9 +307,19 @@ bool HighsMipSolver::runRootRestartPhase(HighsMipWorker& master_worker,
       highsLogUser(options_mip_->log_options, HighsLogType::kInfo, "%s",
                    highs::bilevel::util::log_row("Compl. probe", v).c_str());
     }
-    highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
-                 "%s\nStart branch-and-bound\n",
-                 highs::bilevel::util::log_phase_close().c_str());
+    // Otherwise the handover says why no search follows: the tree table's
+    // one closing row comes next, and without a line above it that row
+    // reads as the start of a search.
+    const std::string handover =
+        modelstatus_ == HighsModelStatus::kNotset
+            ? "Start branch-and-bound"
+        : modelstatus_ == HighsModelStatus::kTimeLimit
+            ? "Time limit reached during the root"
+            : "Stopped during the root: " +
+                  utilModelStatusToString(modelstatus_);
+    highsLogUser(options_mip_->log_options, HighsLogType::kInfo, "%s\n%s\n",
+                 highs::bilevel::util::log_phase_close().c_str(),
+                 handover.c_str());
   }
   profiling_->stop(kMipClockEvaluateRootNode);
   reportRootTimingBlock(*this, root_eval_index, root_timing_presolve,
