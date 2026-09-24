@@ -560,6 +560,7 @@ set(highs_headers
     mip/HighsSeparator.h
     mip/HighsTableauSeparator.h
     mip/HighsComplementarityCuts.h
+    mip/HighsAuxiliarySolve.h
     mip/HighsLambdaCleanup.h
     mip/HighsSdRootAggregate.h
     mip/HighsTransformedLp.h

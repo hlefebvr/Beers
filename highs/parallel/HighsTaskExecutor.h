@@ -157,6 +157,14 @@ class HighsTaskExecutor {
     return threadLocalWorkerDeque()->getNumWorkers();
   }
 
+  // Whether the calling thread belongs to an executor: the thread that
+  // initialized one, or one of its workers.  A fresh std::thread has none,
+  // and neither has a thread after shutdown -- whose worker deque pointer is
+  // then left dangling, so check this before getNumWorkerThreads().
+  static bool hasExecutor() {
+    return threadLocalExecutorHandle().ptr != nullptr;
+  }
+
   static void initialize(int numThreads) {
     auto& executorHandle = threadLocalExecutorHandle();
     if (executorHandle.ptr == nullptr) {
