@@ -5158,11 +5158,19 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
       std::snprintf(gap_s, sizeof(gap_s), "gap large");
     else
       std::snprintf(gap_s, sizeof(gap_s), "gap %.2f%%", fgap);
-    char b[160];
-    std::snprintf(b, sizeof(b), "%s nodes \u00b7 %s open \u00b7 %s \u00b7 tree %.1f%%",
+    // What a reader wants at a glance first: incumbent, bound, gap (the
+    // clocks are the footer's own), then how far the tree has come.
+    const int sense = (int)mipsolver.orig_model_->sense_;
+    const std::string inc_s =
+        upper_bound != kHighsInf
+            ? highsFormatToString("incumbent %.10g", sense * fub)
+            : std::string("no incumbent");
+    char b[240];
+    std::snprintf(b, sizeof(b),
+                  "%s \u00b7 bound %.10g \u00b7 %s \u00b7 %s nodes \u00b7 tree %.1f%%",
+                  inc_s.c_str(), sense * flb, gap_s,
                   convertToPrintString(num_nodes).data(),
-                  convertToPrintString(nodequeue.numActiveNodes()).data(),
-                  gap_s, 100 * double(pruned_treeweight));
+                  100 * double(pruned_treeweight));
     highs::bilevel::util::log_footer_detail(b);
   }
   if (solution_source == kSolutionSourceNone &&
